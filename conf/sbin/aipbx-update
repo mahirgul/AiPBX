@@ -11,7 +11,7 @@
 # Without either, a person at the terminal is asked; --yes alone stops instead.
 #
 # Asterisk is restarted only when the update needs it
-# (scripts/asterisk-restart-needed.sh of the target release decides); otherwise it
+# (the installed restart checker compares the two Git trees); otherwise it
 # is reloaded and the update runs even while calls are in progress.
 #
 # Flow: checks → backup (database, /etc/ai-pbx.env, /etc/asterisk) → check out
@@ -99,7 +99,7 @@ CURRENT_COMMIT="$(git_in rev-parse HEAD)"
 # --prune-tags: a release tag deleted on GitHub (e.g. when versioning was reset
 # to 1.0.0) must disappear here too; a stale local v2.2.2 was offered as an
 # "update" and would have moved the installation back to old code.
-if ! git_in fetch --quiet --tags --force --prune --prune-tags origin 2>>"$LOG_FILE"; then
+if ! git_in fetch --quiet --no-recurse-submodules --tags --force --prune --prune-tags origin 2>>"$LOG_FILE"; then
     log "ERROR: could not reach GitHub (git fetch)"
     [[ "$MODE" == check ]] && printf '{"ok":false,"error":"GitHub unreachable","current":%s,"checked_at":%s}\n' \
         "$(json_str "$CURRENT")" "$(json_str "$(date -Iseconds)")" | write_check_file
@@ -108,12 +108,11 @@ fi
 LATEST="$(git_in tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -1)"
 
 # "no" or "yes: <reason>" for an update from the installed code to release $1.
-# The target release's own rules decide; a release without them restarts.
+# Only the installed checker may run here, including before update approval.
 restart_needed() {
-    local script
-    script="$(git_in show "$1:scripts/asterisk-restart-needed.sh" 2>/dev/null)"
-    if [[ -z "$script" ]]; then echo "yes: $1 does not say"; return; fi
-    bash -c "$script" _ "$INSTALL_DIR" "$CURRENT_COMMIT" "$1" 2>/dev/null || echo "yes: check failed"
+    local checker=/usr/local/sbin/aipbx-asterisk-restart-needed
+    if [[ ! -x "$checker" ]]; then echo "yes: installed restart checker unavailable"; return; fi
+    "$checker" "$INSTALL_DIR" "$CURRENT_COMMIT" "$1" 2>/dev/null || echo "yes: check failed"
 }
 
 if [[ "$MODE" == check ]]; then
@@ -175,7 +174,8 @@ while IFS= read -r -d '' f; do
 done < <(git_in -c core.fileMode=false diff --name-only -z --diff-filter=M HEAD 2>/dev/null)
 HAND_KEPT=0; HAND_REPLACED=0
 
-RESTART_REASON="$(restart_needed "$TARGET")"
+TARGET_COMMIT="$(git_in rev-parse --verify "refs/tags/$TARGET^{commit}")" || exit 1
+RESTART_REASON="$(restart_needed "$TARGET_COMMIT")"
 if [[ "$RESTART_REASON" == no ]]; then
     export AIPBX_ASTERISK_RESTART=no
 else
@@ -358,10 +358,10 @@ rollback() {
 
 # ------------------------------------------------------------------ apply
 status running "Checking out $TARGET"
-git_in checkout --quiet --force --detach "$TARGET" >>"$LOG_FILE" 2>&1 || rollback "Checkout failed"
+git_in checkout --quiet --force --detach "$TARGET_COMMIT" >>"$LOG_FILE" 2>&1 || rollback "Checkout failed"
 if [[ ${#HAND_FILES[@]} -gt 0 ]]; then
     for f in "${HAND_FILES[@]}"; do
-        if git_in diff --quiet "$CURRENT_COMMIT" "$TARGET" -- "$f" 2>/dev/null; then
+        if git_in diff --no-ext-diff --no-textconv --quiet "$CURRENT_COMMIT" "$TARGET_COMMIT" -- "$f" 2>/dev/null; then
             tar xzf "$BACKUP_DIR/hand-changed-files.tgz" -C "$INSTALL_DIR" -- "$f" 2>>"$LOG_FILE" \
                 && HAND_KEPT=$((HAND_KEPT + 1))
         else
