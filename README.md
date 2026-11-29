@@ -107,7 +107,7 @@ The installer:
    firewalld and fail2ban, and builds the database from migrations
 4. 📄 Prints the credentials and saves them to `/root/aipbx-credentials.txt`
 
-> 💡 **Requirements**: 64-bit OS (Ubuntu 26.04 LTS+, Debian 13+, Raspberry Pi OS 64-bit, or Armbian) · x86_64 or aarch64/arm64 · 2 GB RAM · 10 GB disk · root access
+> 💡 **Requirements**: Ubuntu Server 26.04 LTS or later (64-bit) · x86_64 or aarch64/arm64 · 2 GB RAM · 10 GB disk · root access
 >
 > ☁️ **Cloud Server**: Deploy on **[UpCloud](https://signup.upcloud.com/?promo=affiliate-aipbx250&amp;utm_source=aipbx&amp;utm_medium=affiliate&amp;utm_campaign=affiliate-aipbx250)** (fast MaxIOPS storage) with **$250 free cloud credits** using promo code `affiliate-aipbx250`.
 >
