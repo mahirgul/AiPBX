@@ -1,0 +1,15 @@
+{
+    "slug": "pbx-mcp",
+    "name": "PBX MCP Server",
+    "version": "0.1.0",
+    "author": "AiPBX Official Team",
+    "type": "official",
+    "category": "integration",
+    "icon": "fas fa-plug",
+    "description": "Pilot endpoint for authorized MCP clients to read PBX health, extension status, queue summaries and call statistics.",
+    "experimental": true,
+    "scopes": [],
+    "hooks": {
+        "public_endpoints": ["/api/plugins/pbx-mcp"]
+    }
+}
