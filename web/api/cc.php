@@ -16,7 +16,7 @@ $action = $_GET['action'] ?? $_POST['action'] ?? '';
 // pickup_call/save_call_note need admin/cc_agent/cc_manager.
 // (This role was designed as a "viewer"; being able to see the queue
 // monitoring/board pages must not mean those pages can START calls.)
-$READ_ONLY_SAFE_ACTIONS = ['agent_state', 'get_callbacks', 'get_status', 'get_queues', 'get_live_calls', 'get_supervisor_agents', 'get_board_stats', 'my_cdrs', 'get_call_note', 'get_pending_note'];
+$READ_ONLY_SAFE_ACTIONS = ['live_ticket', 'agent_state', 'get_callbacks', 'get_status', 'get_queues', 'get_live_calls', 'get_supervisor_agents', 'get_board_stats', 'my_cdrs', 'get_call_note', 'get_pending_note'];
 $allowed_roles = ['admin', 'cc_agent', 'cc_manager'];
 if (in_array($action, $READ_ONLY_SAFE_ACTIONS, true)) {
     $allowed_roles[] = 'read_only_admin';
@@ -54,6 +54,29 @@ $user = getCurrentUser();
 // could start calls and pause as 101 and see 101's call records.
 $user_ext = preg_replace('/[^0-9]/', '', (string)($user['extension'] ?? ''));
 $user_name = $user['full_name'] ?? ('Agent ' . $user_ext);
+
+if ($action === 'live_ticket') {
+    header('Cache-Control: no-store');
+    $canWatch = userHasRole('cc_agent') || !empty($user['can_view_queue_monitor'])
+        || hasModulePermission('cc_board', 'view') || hasModulePermission('queue_monitor', 'view')
+        || CcAgentRepository::isAssignedQueueAgent($user_ext);
+    if (!$canWatch && $user_ext !== '') {
+        foreach (CcBoardRepository::activeQueuesForSupervisorScope() as $queue) {
+            if (CcBoardRepository::isSupervisorOf($queue, $user_ext)) {
+                $canWatch = true;
+                break;
+            }
+        }
+    }
+    if (!$canWatch) {
+        http_response_code(403);
+        exit;
+    }
+    require_once __DIR__ . '/../src/services/CcLiveSignal.php';
+    $ticket = CcLiveSignal::ticket((int) ($user['id'] ?? 0));
+    echo json_encode(['ticket' => $ticket]);
+    exit;
+}
 
 define('CC_DISPATCH_ACTIVE', true);
 require_once __DIR__ . '/cc_actions/cc_lib.php';

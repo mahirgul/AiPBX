@@ -24,16 +24,18 @@ import (
 )
 
 type Server struct {
-	cfg *Config
-	hub *Hub
+	cfg    *Config
+	hub    *Hub
+	ccLive *ccLive
 	// Local folder or S3 bucket for chat files (storage.go).
 	storage *Storage
 }
 
 func NewServer(cfg *Config, hub *Hub) *Server {
 	return &Server{
-		cfg: cfg,
-		hub: hub,
+		cfg:    cfg,
+		hub:    hub,
+		ccLive: newCcLive(),
 	}
 }
 
@@ -576,6 +578,9 @@ func (s *Server) files() *Storage {
 
 // GET /chat/ws
 func (s *Server) HandleWS(w http.ResponseWriter, r *http.Request) {
+	if s.tryCcLiveWS(w, r) {
+		return
+	}
 	token := ExtractToken(r)
 	if token == "" {
 		log.Printf("[WS Auth Failed] Missing token for %s (from %s)", r.URL.Path, r.RemoteAddr)

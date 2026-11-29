@@ -1,8 +1,7 @@
 /* Page script of templates/views/cc_board/index.php */
 
 var CAN_SPY = window.CC_BOARD_CAN_SPY;
-var boardUnifiedTimer = null;
-var boardPollFailures = 0;
+var boardState;
 var boardVisibilityBound = false;
 var boardUnifiedClockTimer = null;
 
@@ -13,26 +12,42 @@ function formatBoardSeconds(secs) {
     return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
 }
 
-function loadAllBoardData() {
+function fetchBoardData(state) {
     const qFilterEl = document.getElementById('board-queue-filter');
     const rFilterEl = document.getElementById('board-range-filter');
     if (!qFilterEl || !rFilterEl) return;
 
     const queueFilter = qFilterEl.value;
     const rangeFilter = rFilterEl.value;
+    const current = () => state.root.isConnected && qFilterEl.value === queueFilter && rFilterEl.value === rangeFilter;
+    const filter = JSON.stringify([queueFilter, rangeFilter]);
+    const full = !state.live() || state.filter !== filter || Date.now() - state.historyAt >= 25000;
     const icon = document.getElementById('board-refresh-icon');
     if (icon) icon.classList.add('fa-spin');
 
     // 1. Board KPI statistics
-    const p1 = UIHelper.ccGet('get_board_stats', '&queue=' + encodeURIComponent(queueFilter) + '&range=' + encodeURIComponent(rangeFilter))
+    const p1 = UIHelper.ccGet('get_board_stats', '&queue=' + encodeURIComponent(queueFilter) + '&range=' + encodeURIComponent(rangeFilter) + (full ? '' : '&live_only=1'))
         .then(data => {
-            if (!data || !data.success) return;
+            if (!data || !data.success) throw new Error('Board statistics request failed');
+            if (!current()) return;
 
             const waitEl = document.getElementById('board-waiting-calls');
             if (waitEl) {
                 waitEl.innerText = data.waiting_calls;
                 waitEl.style.color = (parseInt(data.waiting_calls, 10) > 0) ? 'var(--danger)' : 'var(--text-main)';
             }
+            const agLogEl = document.getElementById('board-agents-logged-in');
+            if (agLogEl) agLogEl.innerText = data.agents_logged_in;
+            const agTotEl = document.getElementById('board-agents-total');
+            if (agTotEl) agTotEl.innerText = data.agents_total;
+            const agAvailEl = document.getElementById('board-agents-available');
+            if (agAvailEl) agAvailEl.innerText = data.agents_available;
+            const actCallEl = document.getElementById('board-active-calls');
+            if (actCallEl) actCallEl.innerText = data.active_calls;
+
+            if (!full) return;
+            state.filter = filter;
+            state.historyAt = Date.now();
             const avgWaitEl = document.getElementById('board-avg-wait');
             if (avgWaitEl) avgWaitEl.innerText = formatBoardSeconds(data.avg_wait);
             const avgTalkEl = document.getElementById('board-avg-talk');
@@ -49,15 +64,6 @@ function loadAllBoardData() {
             const totEl = document.getElementById('board-total-calls');
             if (totEl) totEl.innerText = data.total_calls;
 
-            const agLogEl = document.getElementById('board-agents-logged-in');
-            if (agLogEl) agLogEl.innerText = data.agents_logged_in;
-            const agTotEl = document.getElementById('board-agents-total');
-            if (agTotEl) agTotEl.innerText = data.agents_total;
-            const agAvailEl = document.getElementById('board-agents-available');
-            if (agAvailEl) agAvailEl.innerText = data.agents_available;
-            const actCallEl = document.getElementById('board-active-calls');
-            if (actCallEl) actCallEl.innerText = data.active_calls;
-
             const slaPctEl = document.getElementById('board-sla-pct');
             if (slaPctEl) slaPctEl.innerText = data.sla_pct;
             const slaThreshEl = document.getElementById('board-sla-threshold');
@@ -70,31 +76,25 @@ function loadAllBoardData() {
             const abRateEl = document.getElementById('board-abandon-rate');
             if (abRateEl) abRateEl.innerText = data.abandon_rate;
             renderBoardQa(data.qa_agents || []);
-        })
-        .catch(() => {});
+        });
 
     // 2. Live waiting calls
     const p2 = fetch('/api/cc.php?action=get_live_calls')
         .then(res => res.json())
         .then(data => {
-            if (data && data.success) {
-                boardPollFailures = 0;
-                renderWaitingCalls(data.calls || [], queueFilter);
-            }
-        })
-        .catch(() => { boardPollFailures++; });
+            if (!data || !data.success) throw new Error('Live calls request failed');
+            if (current()) renderWaitingCalls(data.calls || [], queueFilter);
+        });
 
     // 3. Live agent states
     const p3 = fetch('/api/cc.php?action=get_supervisor_agents')
         .then(res => res.json())
         .then(data => {
-            if (data && data.success) {
-                renderAgentsStatus(data.agents || [], queueFilter);
-            }
-        })
-        .catch(() => { boardPollFailures++; });
+            if (!data || !data.success) throw new Error('Agent states request failed');
+            if (current()) renderAgentsStatus(data.agents || [], queueFilter);
+        });
 
-    Promise.allSettled([p1, p2, p3]).finally(() => {
+    return Promise.allSettled([p1, p2, p3]).then(results => results.every(result => result.status === 'fulfilled')).finally(() => {
         if (icon) icon.classList.remove('fa-spin');
     });
 }
@@ -124,7 +124,7 @@ function renderWaitingCalls(calls, queueFilter) {
                     <i class="fas fa-phone-alt" style="color: var(--danger); margin-right: 6px;"></i> ${escapeHtml(c.caller)}
                 </td>
                 <td><span class="badge badge-info">${escapeHtml(c.queue_title || c.queue)}</span></td>
-                <td style="font-weight: 700; color: var(--warning); font-family: monospace;">${escapeHtml(c.wait_time)} ${__('js.common.sec')}</td>
+                <td style="font-weight: 700; color: var(--warning); font-family: monospace;"><span ${UIHelper.ccTimerAttrs(c.wait_time)}>${escapeHtml(c.wait_time)}</span> ${__('js.common.sec')}</td>
                 <td class="text-right">
                     <button class="btn btn-success btn-sm" onclick="pickupCall('${escapeJsAttr(c.channel)}')" style="font-weight: 600; padding: 4px 8px; font-size: 12px;">
                         <i class="fas fa-hand-holding-medical"></i> ${__('js.cc.pickup')}
@@ -161,7 +161,7 @@ function renderAgentsStatus(agents, queueFilter) {
         if (a.is_in_call) {
             statusBadge = '<span class="badge badge-danger"><i class="fas fa-phone"></i> ' + __('js.cc.in_call') + '</span>';
             const partner = a.connected_number || a.call_partner;
-            const dur = a.duration_formatted ? ` <span class="badge badge-secondary" style="font-family: monospace; font-size: 10px; margin-left: 4px;">${escapeHtml(a.duration_formatted)}</span>` : '';
+            const dur = a.duration_formatted ? ` <span class="badge badge-secondary" ${UIHelper.ccTimerAttrs(a.duration_formatted)} style="font-family: monospace; font-size: 10px; margin-left: 4px;">${escapeHtml(a.duration_formatted)}</span>` : '';
             detail = partner ? `<span style="color: var(--danger); font-weight: 700;"><i class="fas fa-phone-volume"></i> ${escapeHtml(partner)}</span>${dur}` : __('js.cc.in_call');
         } else if (a.is_ringing) {
             // The phone is ringing: the call has not started yet, no listen buttons.
@@ -170,7 +170,7 @@ function renderAgentsStatus(agents, queueFilter) {
         } else if (a.is_paused) {
             statusBadge = '<span class="badge badge-warning"><i class="fas fa-pause"></i> ' + __('js.cc.paused') + '</span>';
             detail = `<span class="u-warning u-fw-600">${escapeHtml(a.pause_reason || __('js.cc.break'))}</span>`;
-            if (a.pause_duration) detail += ` (${escapeHtml(a.pause_duration)})`;
+            if (a.pause_duration) detail += ` (<span ${UIHelper.ccTimerAttrs(a.pause_duration)}>${escapeHtml(a.pause_duration)}</span>)`;
         } else if (a.is_logged_in) {
             statusBadge = '<span class="badge badge-success"><i class="fas fa-check"></i> ' + __('js.cc.idle') + '</span>';
             detail = '<span style="color: var(--success); font-weight: 500;">' + __('js.cc.waiting_for_call') + '</span>';
@@ -262,30 +262,44 @@ function toggleBoardFullscreen() {
     }
 }
 
-/** One refresh loop: it asks again after a delay that depends on the tab and on failures (UIHelper.pollDelay). */
-function scheduleBoardPoll() {
-    clearTimeout(boardUnifiedTimer);
-    boardUnifiedTimer = setTimeout(boardPoll, UIHelper.pollDelay(boardPollFailures));
-}
-
-function boardPoll() {
-    if (!document.getElementById('cc-board-root')) { clearTimeout(boardUnifiedTimer); return; }   // the page was left
-    loadAllBoardData();
-    scheduleBoardPoll();
+async function loadAllBoardData() {
+    const state = boardState;
+    if (!state?.root.isConnected) return;
+    clearTimeout(state.timer);
+    if (state.loading) {
+        state.queued = true;
+        return;
+    }
+    state.loading = true;
+    try {
+        state.failures = await fetchBoardData(state) ? 0 : state.failures + 1;
+    } catch (_) {
+        state.failures++;
+    } finally {
+        state.loading = false;
+        if (state !== boardState || !state.root.isConnected) return;
+        const delay = state.queued ? 0 : UIHelper.pollDelay(state.failures, state.live() && state.failures === 0 ? 25000 : 5000);
+        state.queued = false;
+        state.timer = setTimeout(loadAllBoardData, delay);
+    }
 }
 
 function initUnifiedBoardPage() {
-    if (!document.getElementById('cc-board-root')) return;
+    const root = document.getElementById('cc-board-root');
+    if (!root || root === boardState?.root) return;
+    clearTimeout(boardState?.timer);
+    const state = {root, failures: 0, loading: false, queued: false, timer: null, filter: '', historyAt: 0};
+    boardState = state;
+    state.live = UIHelper.watchCcLive(root, loadAllBoardData);
 
     loadAllBoardData();
     updateBoardClock();
 
-    scheduleBoardPoll();
     if (!boardVisibilityBound) {
         boardVisibilityBound = true;
         // Back in front: show the current state at once instead of waiting for the slow turn of a hidden tab.
         document.addEventListener('visibilitychange', () => {
-            if (!document.hidden && document.getElementById('cc-board-root')) boardPoll();
+            if (!document.hidden) loadAllBoardData();
         });
     }
 

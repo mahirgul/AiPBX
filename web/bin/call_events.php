@@ -17,6 +17,8 @@ require_once dirname(__DIR__) . '/config.php';
 require_once dirname(__DIR__) . '/src/services/WebhookService.php';
 require_once dirname(__DIR__) . '/src/services/PhonebookService.php';
 require_once dirname(__DIR__) . '/src/services/CallEventTracker.php';
+require_once dirname(__DIR__) . '/src/services/CcLiveSignal.php';
+require_once dirname(__DIR__) . '/src/services/CcAsteriskSnapshot.php';
 if (is_file(dirname(__DIR__) . '/src/core/PluginManager.php')) {
     require_once dirname(__DIR__) . '/src/core/PluginManager.php';
 }
@@ -171,8 +173,30 @@ for (;;) {
     $pendingMsg = [];
     $lineBuf = '';
     $pingSentAt = 0;
+    $lastActivityAt = time();
+    $lastHeartbeat = 0;
+    $nextPush = 0.0;
+    $dirty = true; // resynchronise browsers after an AMI reconnect
+    stream_set_timeout($fp, 0, 250000);
     while (($ev = callEventRead($fp, $pendingMsg, $lineBuf)) !== null) {
         $now = time();
+        if ($ev !== []) {
+            $lastActivityAt = $now;
+            $pingSentAt = 0;
+            $dirty = $dirty || CcLiveSignal::affectsCallCenter((string) ($ev['Event'] ?? ''));
+        }
+        $clock = microtime(true);
+        if ($clock >= $nextPush && $pingSentAt === 0) {
+            if ($dirty) {
+                CcAsteriskSnapshot::invalidate();
+                $dirty = !CcLiveSignal::publish('change');
+                $lastHeartbeat = $now;
+                $nextPush = $clock + ($dirty ? 3.0 : 0.35);
+            } elseif ($now - $lastHeartbeat >= 4) {
+                CcLiveSignal::publish('ready');
+                $lastHeartbeat = $now;
+            }
+        }
         if ($now - $refreshAt >= 60) {
             if (class_exists('PluginManager')) {
                 PluginManager::resetCache();
@@ -187,12 +211,12 @@ for (;;) {
             $refreshAt = $now;
         }
         if ($ev === []) {
-            $tracker->purgeStale($now);
-            if ($pingSentAt > 0 && ($now - $pingSentAt) >= 25) {
+            if ($pingSentAt > 0 && ($now - $pingSentAt) >= 6) {
                 fwrite(STDERR, "call_events: AMI ping timed out; reconnecting\n");
                 break;
             }
-            if ($pingSentAt === 0) {
+            if ($pingSentAt === 0 && $now - $lastActivityAt >= 4) {
+                $tracker->purgeStale($now);
                 $ping = "Action: Ping\r\n\r\n";
                 if (@fwrite($fp, $ping) !== strlen($ping)) {
                     fwrite(STDERR, "call_events: AMI ping write failed; reconnecting\n");
@@ -202,7 +226,6 @@ for (;;) {
             }
             continue;
         }
-        $pingSentAt = 0;
         foreach ($tracker->handle($ev, $now) as [$name, $data]) {
             WebhookService::emit($name, $data);
             if ($print) {
@@ -221,6 +244,7 @@ for (;;) {
         }
     }
     fclose($fp);
+    CcLiveSignal::publish('down');
     $tracker->reset();
     sleep(2); // Asterisk restarted: reconnect; cleared stale calls from previous session
 }

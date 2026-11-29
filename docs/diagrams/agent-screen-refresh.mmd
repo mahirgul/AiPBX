@@ -6,18 +6,22 @@ config:
 ---
 flowchart TB
 %% @plate Refreshing the call-center agent screen
-%% @subtitle One authenticated request carries queue membership, live calls and callbacks.
-%% @scope REQUEST FLOW · BROWSER, PHP AND ASTERISK
-%% @table Local demo · 50 test sessions
+%% @subtitle Asterisk events trigger one authenticated state request.
+%% @scope LIVE NOTIFICATION AND STATE REQUEST
+%% @table State request benchmark · 50 demo sessions
 %% @row Metric|Before|After
 %% @row Requests per round|150|50
 %% @row Whole round|383–392 ms|136–148 ms
 %% @row Per-screen p95|91.8 ms|91.5 ms
 %% @note Measurement setup | Three rounds each on the local Apache demo. Per-screen p95 starts when the test client dispatches the request.
-%% @note Polling cadence | The visible screen refreshes about every five seconds. In a hidden tab it slows to about 45 seconds and refreshes immediately when you return.
-%% @note Snapshot lifetime | The queue and channel output is shared for 1.5 seconds. Call-center actions that change state invalidate it when they finish.
+%% @note Connection loss | The open screen polls about every five seconds while the event stream is unavailable and refreshes as soon as it reconnects.
+%% @note Snapshot lifetime | Queue and channel output is shared for 1.5 seconds. Asterisk events invalidate it before Go notifies the browser.
 %% @note What 304 saves | PHP checks the current response against the browser's ETag. A match removes the response body and leaves the current view in place.
 %% @classes
+  ami["`**Asterisk AMI**
+  Call and queue changes`"]:::core
+  live["`**Go WebSocket**
+  State changed`"]:::svc
   browser["`**Agent screen**
   Queues, calls, callbacks`"]:::client
   request["`**PHP · agent_state**
@@ -36,6 +40,8 @@ flowchart TB
   updated["`**200 · state snapshot**
   Render the response`"]:::client
 
+  ami --> live
+  live --> browser
   browser -->|one GET| request
   request --> snapshot
   request --> sql

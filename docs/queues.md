@@ -60,10 +60,12 @@ active queue to use it. Callback requests are always limited to assigned active 
 
 ### How the screen refreshes
 
-![One agent-state request reads queue and callback data, reuses the Asterisk snapshot, and returns 304 when the state is unchanged](img/agent-screen-refresh.svg)
+![Asterisk sends a change notification through Go and the agent screen reads the updated state](img/agent-screen-refresh.svg)
 
-An active tab refreshes about every five seconds. A hidden tab refreshes about every 45 seconds,
-and the screen refreshes immediately when you return to it.
+On the agent and supervisor screens, Asterisk events trigger a refresh through the existing Go
+WebSocket service. The browser advances call and wait timers locally. When live updates are
+unavailable, the open tab checks for updates about every five seconds. Returning to the tab
+refreshes the screen immediately.
 
 ## Let callers request a callback
 

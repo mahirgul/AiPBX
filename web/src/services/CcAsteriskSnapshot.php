@@ -7,12 +7,12 @@
  * runs the command and writes the lines down; the others read them. Only these two commands can run through it.
  *
  * A mutating action calls invalidate() when it ends, so an agent who has just logged in or paused sees it on the
- * next refresh. A read that was already running can still write an older answer just after that: it is gone within
- * the lifetime below. If the folder cannot be used the command simply runs, so a broken cache never breaks a screen.
+ * next refresh. AMI changes also invalidate it before the Go service wakes the browser.
+ * If the folder cannot be used the command simply runs, so a broken cache never breaks a screen.
  */
 final class CcAsteriskSnapshot
 {
-    /** Seconds an answer is reused. The screens poll every 5 s, so a call shows within this time. */
+    /** Seconds an answer is reused between events. */
     public const LIFETIME = 1.5;
 
     /** The only commands that may run here, and the file each one is kept in. */
@@ -55,10 +55,11 @@ final class CcAsteriskSnapshot
             if ($held && ($fresh = self::read($file)) !== null) {
                 return $fresh;
             }
+            $started = microtime(true);
             [$lines, $exit] = self::run($command);
             if ($held && $exit === 0) {
                 $tmp = $file . '.' . getmypid() . '.tmp';
-                if (@file_put_contents($tmp, json_encode(['t' => microtime(true), 'lines' => $lines])) !== false) {
+                if (@file_put_contents($tmp, json_encode(['t' => $started, 'lines' => $lines])) !== false) {
                     @rename($tmp, $file);
                 }
             }
@@ -71,6 +72,11 @@ final class CcAsteriskSnapshot
     /** Forget the answers: the next read asks Asterisk again. */
     public static function invalidate(): void
     {
+        $marker = self::dir() . '/invalidated';
+        $tmp = $marker . '.' . getmypid() . '.tmp';
+        if (@file_put_contents($tmp, sprintf('%.6F', microtime(true))) !== false) {
+            @rename($tmp, $marker);
+        }
         foreach (self::COMMANDS as $name) {
             @unlink(self::dir() . '/' . $name . '.json');
         }
@@ -84,8 +90,10 @@ final class CcAsteriskSnapshot
         if (!is_array($data) || !isset($data['t'], $data['lines']) || !is_array($data['lines'])) {
             return null;
         }
-        $age = microtime(true) - (float) $data['t'];
-        return ($age >= 0 && $age < self::LIFETIME) ? $data['lines'] : null;
+        $started = (float) $data['t'];
+        $age = microtime(true) - $started;
+        $invalidated = (float) @file_get_contents(dirname($file) . '/invalidated');
+        return ($started > $invalidated && $age >= 0 && $age < self::LIFETIME) ? $data['lines'] : null;
     }
 
     /** @return array{0: list<string>, 1: int} */
