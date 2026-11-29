@@ -11,6 +11,20 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.82.7
+
+### Changed
+
+- **Live call-center screens.** Agent and supervisor screens refresh when Asterisk sends a call or queue event through the Go WebSocket service. Timers advance in the browser. If the live connection drops, the screens resume polling. Supervisor history queries run separately from most live refreshes. On the local demo, a test event reached the supervisor browser's refreshed API response in 39 ms.
+
+### Fixed
+
+- **PJSIP & Net saves in one step.** A single Save submits the transport settings and network addresses together. An invalid address leaves the transport settings untouched.
+
+### Added
+
+- **ClientFence SIP order API.** A dedicated scope provisions one extension per order and supports suspension, resumption, cancellation and a one-time mobile pairing QR. The [ClientFence adapter](https://github.com/mahirgul/AiPBX-ClientFence) is a pilot. Changes to running telephony use the existing Pending Changes Apply workflow.
+
 ## 1.82.6
 
 ### Changed

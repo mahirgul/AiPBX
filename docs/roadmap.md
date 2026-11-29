@@ -4,6 +4,12 @@ Planned work, roughly in the order it is expected. Nothing here is a promise of 
 [issues](https://github.com/mahirgul/AiPBX/issues) hold the discussion of each item, and ideas are
 welcome there.
 
+## Upcoming work
+
+- **PBX MCP server.** Pilot read-only system health, extension status, queue summaries, and
+  call statistics for authorized external MCP clients. Evaluate configuration changes with
+  portal approval and the existing audit and Apply workflow after the pilot.
+
 ## Delivered updates (reviewed 19 November 2026)
 
 The 1.50 maintenance freeze ended on 1 November 2026. Features and fixes have continued since then.
