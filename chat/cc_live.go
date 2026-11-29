@@ -1,0 +1,154 @@
+package main
+
+import (
+	"crypto/hmac"
+	"encoding/hex"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/gorilla/websocket"
+)
+
+const ccLiveProtocol = "aipbx-cc-live"
+
+type ccLiveState struct {
+	Live     bool   `json:"live"`
+	Revision uint64 `json:"revision"`
+}
+
+// The feed carries invalidations only. PHP still authorizes and filters all PBX data.
+type ccLive struct {
+	mu       sync.Mutex
+	alive    time.Time
+	revision uint64
+	watchers map[chan struct{}]struct{}
+}
+
+func newCcLive() *ccLive {
+	return &ccLive{watchers: make(map[chan struct{}]struct{})}
+}
+
+func (c *ccLive) snapshot() ccLiveState {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return ccLiveState{Live: time.Now().Before(c.alive), Revision: c.revision}
+}
+
+func (c *ccLive) signal(event string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := time.Now()
+	wasLive := now.Before(c.alive)
+	if event == "down" {
+		c.alive = time.Time{}
+	} else {
+		c.alive = now.Add(12 * time.Second)
+		if event == "change" || !wasLive {
+			c.revision++
+		}
+	}
+	if event != "change" && wasLive == now.Before(c.alive) {
+		return
+	}
+	for watcher := range c.watchers {
+		select {
+		case watcher <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (s *Server) handleCcLiveSignal(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost || !s.internalRequestAllowed(r) {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	event := r.Header.Get("X-AiPBX-CC-Event")
+	if event != "ready" && event != "change" && event != "down" {
+		http.Error(w, "Invalid event", http.StatusBadRequest)
+		return
+	}
+	s.ccLive.signal(event)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func ccLiveTicketExpiry(protocols []string, secret string, now time.Time) (time.Time, bool) {
+	if len(protocols) != 2 || protocols[0] != ccLiveProtocol || len(protocols[1]) > 110 || len(secret) < 32 {
+		return time.Time{}, false
+	}
+	user, rest, ok := strings.Cut(protocols[1], ".")
+	exp, signature, complete := strings.Cut(rest, ".")
+	userID, idErr := strconv.ParseUint(user, 10, 64)
+	unix, expErr := strconv.ParseInt(exp, 10, 64)
+	expires := time.Unix(unix, 0)
+	if !ok || !complete || idErr != nil || userID == 0 || expErr != nil || !expires.After(now) || expires.After(now.Add(11*time.Minute)) {
+		return time.Time{}, false
+	}
+	mac := hex.EncodeToString(hmacSHA256([]byte(secret), "cc-live:"+user+"."+exp))
+	return expires, hmac.Equal([]byte(signature), []byte(mac))
+}
+
+func (s *Server) handleCcLiveWS(w http.ResponseWriter, r *http.Request, protocols []string) {
+	expires, ok := ccLiveTicketExpiry(protocols, s.cfg.SecretKey, time.Now())
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	changed := make(chan struct{}, 1)
+	s.ccLive.mu.Lock()
+	if len(s.ccLive.watchers) >= 2048 {
+		s.ccLive.mu.Unlock()
+		http.Error(w, "Unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	s.ccLive.watchers[changed] = struct{}{}
+	s.ccLive.mu.Unlock()
+	defer func() {
+		s.ccLive.mu.Lock()
+		delete(s.ccLive.watchers, changed)
+		s.ccLive.mu.Unlock()
+	}()
+
+	ccUpgrader := upgrader
+	ccUpgrader.Subprotocols = []string{ccLiveProtocol}
+	conn, err := ccUpgrader.Upgrade(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+	conn.SetReadLimit(256)
+	_ = conn.SetReadDeadline(expires)
+	closed := make(chan struct{})
+	go func() {
+		defer close(closed)
+		// The browser never sends application messages.
+		_, _, _ = conn.ReadMessage()
+	}()
+
+	tick := time.NewTicker(3 * time.Second)
+	defer tick.Stop()
+	for {
+		_ = conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
+		if !time.Now().Before(expires) || conn.WriteJSON(s.ccLive.snapshot()) != nil {
+			return
+		}
+		select {
+		case <-changed:
+		case <-tick.C:
+		case <-closed:
+			return
+		}
+	}
+}
+
+func (s *Server) tryCcLiveWS(w http.ResponseWriter, r *http.Request) bool {
+	protocols := websocket.Subprotocols(r)
+	if len(protocols) == 0 || protocols[0] != ccLiveProtocol {
+		return false
+	}
+	s.handleCcLiveWS(w, r, protocols)
+	return true
+}

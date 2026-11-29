@@ -128,7 +128,7 @@ function renderAgentLiveCalls(data) {
                     <tr>
                         <td><span class="badge badge-info">${escapeHtml(queueTitle)}</span></td>
                         <td style="font-weight: 700; color: var(--text-main);">${escapeHtml(callerNum)}</td>
-                        <td style="font-weight: 700; color: var(--warning);">${escapeHtml(c.wait_time)} ${__('js.common.sec')}</td>
+                        <td style="font-weight: 700; color: var(--warning);"><span ${UIHelper.ccTimerAttrs(c.wait_time)}>${escapeHtml(c.wait_time)}</span> ${__('js.common.sec')}</td>
                         <td style="text-align: right;">
                             <button class="btn btn-success btn-xs" onclick="pickupCall('${escapeJsAttr(c.channel)}')" style="font-weight: 600;">
                                 <i class="fas fa-phone-alt"></i> ${__('js.agent.pickup')}
@@ -165,7 +165,7 @@ function renderAgentLiveCalls(data) {
                     <tr>
                         <td style="font-weight: 700;">${escapeHtml(ac.channel)}</td>
                         <td>${escapeHtml(callerNum)}</td>
-                        <td>${escapeHtml(ac.duration)} ${__('js.common.sec')}</td>
+                        <td><span ${UIHelper.ccTimerAttrs(ac.duration)}>${escapeHtml(ac.duration)}</span> ${__('js.common.sec')}</td>
                         <td><span class="badge badge-success">${__('js.agent.talking')}</span></td>
                         <td style="text-align: right;">${noteBtn}</td>
                     </tr>
@@ -315,6 +315,7 @@ function initAgentPage() {
     clearTimeout(agentPageState?.timer);
     const state = { root, failures: 0, etag: '', timer: null, loading: false, refreshQueued: false };
     agentPageState = state;
+    state.live = UIHelper.watchCcLive(document.getElementById('cc-agent-root') || root, refreshAgentState);
 
     // WebRTC registration can lag behind page load, so recheck after the first login.
     const refresh = () => {
@@ -373,7 +374,7 @@ function refreshAgentState() {
         .finally(() => {
             state.loading = false;
             if (state.root !== document.getElementById('agent-queues-list')) return;
-            const delay = state.refreshQueued ? 0 : UIHelper.pollDelay(state.failures);
+            const delay = state.refreshQueued ? 0 : UIHelper.pollDelay(state.failures, state.live() && state.failures === 0 ? 25000 : 5000);
             state.refreshQueued = false;
             state.timer = setTimeout(refreshAgentState, delay);
         });

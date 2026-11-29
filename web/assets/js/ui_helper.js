@@ -113,6 +113,143 @@ const UIHelper = {
         return base * (0.9 + Math.random() * 0.2);
     },
 
+    ccTimerAttrs(value) {
+        const text = String(value ?? '');
+        if (!/^\d+(?::\d{2}){0,2}$/.test(text)) return '';
+        const parts = text.split(':');
+        const seconds = parts.reduce((total, part) => total * 60 + Number(part), 0);
+        if (!Number.isSafeInteger(seconds)) return '';
+        return `data-cc-timer="${Date.now() - seconds * 1000}" data-cc-clock="${parts.length}"`;
+    },
+
+    updateCcTimers(root) {
+        const now = Date.now();
+        root.querySelectorAll('[data-cc-timer]').forEach(el => {
+            const seconds = Math.max(0, Math.floor((now - Number(el.dataset.ccTimer)) / 1000));
+            const pad = part => String(part).padStart(2, '0');
+            const minutes = Math.floor(seconds / 60);
+            const clock = Number(el.dataset.ccClock);
+            el.textContent = clock === 1 ? String(seconds)
+                : clock === 2 ? `${pad(minutes)}:${pad(seconds % 60)}`
+                    : `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}:${pad(seconds % 60)}`;
+        });
+    },
+
+    watchCcLive(root, refresh) {
+        let socket, retry, heartbeat, queued;
+        let live = false, stopped = false, connecting = false;
+        let lastRefresh = 0, failures = 0, revision = null;
+        const active = () => !stopped && root.isConnected && !document.hidden;
+
+        const notify = () => {
+            if (queued || !active()) return;
+            queued = setTimeout(() => {
+                queued = null;
+                if (!active()) return;
+                lastRefresh = Date.now();
+                refresh();
+            }, Math.max(0, 750 - (Date.now() - lastRefresh)));
+        };
+
+        const setLive = (value) => {
+            if (live === value) return;
+            live = value;
+            notify();
+        };
+
+        const reconnect = () => {
+            if (!active() || retry) return;
+            const delay = Math.min(1000 * Math.pow(2, failures++), 30000);
+            retry = setTimeout(() => {
+                retry = null;
+                connect();
+            }, delay);
+        };
+
+        const connect = async () => {
+            if (!active() || connecting || socket) return;
+            connecting = true;
+            try {
+                const response = await fetch('/api/cc.php?action=live_ticket', {cache: 'no-store'});
+                if (!response.ok) throw new Error('No live update ticket');
+                const {ticket} = await response.json();
+                if (!ticket) throw new Error('No live update ticket');
+                if (!active()) return;
+                const url = new URL('/chat/ws', window.location.href);
+                url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+                const ws = new WebSocket(url, ['aipbx-cc-live', ticket]);
+                socket = ws;
+                revision = null;
+                const watchHeartbeat = () => {
+                    clearTimeout(heartbeat);
+                    heartbeat = setTimeout(() => {
+                        if (socket === ws) {
+                            setLive(false);
+                            ws.close();
+                        }
+                    }, 8500);
+                };
+                watchHeartbeat();
+                ws.onmessage = (event) => {
+                    if (socket !== ws || !active()) return;
+                    let state;
+                    try { state = JSON.parse(event.data); } catch (_) { return; }
+                    if (typeof state.live !== 'boolean' || !Number.isSafeInteger(state.revision)) return;
+                    watchHeartbeat();
+                    failures = 0;
+                    setLive(state.live);
+                    if (state.live && revision !== state.revision) notify();
+                    revision = state.revision;
+                };
+                ws.onclose = () => {
+                    if (socket !== ws) return;
+                    socket = null;
+                    clearTimeout(heartbeat);
+                    setLive(false);
+                    reconnect();
+                };
+            } catch (_) {
+                reconnect();
+            } finally {
+                connecting = false;
+            }
+        };
+
+        const suspend = () => {
+            clearTimeout(retry);
+            clearTimeout(heartbeat);
+            clearTimeout(queued);
+            retry = queued = null;
+            live = false;
+            const ws = socket;
+            socket = null;
+            if (ws) ws.close();
+        };
+        const visibility = () => {
+            if (active()) {
+                this.updateCcTimers(root);
+                connect();
+            }
+            else suspend();
+        };
+        const clock = setInterval(() => {
+            if (active()) this.updateCcTimers(root);
+            if (!root.isConnected) leave();
+        }, 1000);
+        const leave = () => {
+            if (root.isConnected) return;
+            stopped = true;
+            clearInterval(clock);
+            suspend();
+            document.removeEventListener('visibilitychange', visibility);
+            document.removeEventListener('spa:pageLoaded', leave);
+        };
+        document.addEventListener('visibilitychange', visibility);
+        document.addEventListener('spa:pageLoaded', leave);
+        connect();
+        return () => live;
+    },
+
     /**
      * Universal Table Search Filter
      */

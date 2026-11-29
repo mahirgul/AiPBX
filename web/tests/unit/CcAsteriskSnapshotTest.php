@@ -57,6 +57,18 @@ final class CcAsteriskSnapshotTest extends TestCase
         $this->assertSame(['answer 2 for queue show'], CcAsteriskSnapshot::lines('queue show'));
     }
 
+    public function testAnAnswerStartedBeforeInvalidationIsNotReused(): void
+    {
+        CcAsteriskSnapshot::$runner = static function (): array {
+            usleep(2_000);
+            CcAsteriskSnapshot::invalidate();
+            return [['stale while running'], 0];
+        };
+        CcAsteriskSnapshot::lines('queue show');
+        CcAsteriskSnapshot::$runner = static fn () => [['up to date'], 0];
+        $this->assertSame(['up to date'], CcAsteriskSnapshot::lines('queue show'));
+    }
+
     public function testAnOldAnswerIsNotUsed(): void
     {
         CcAsteriskSnapshot::lines('queue show');
