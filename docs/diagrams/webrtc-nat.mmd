@@ -3,17 +3,23 @@ config:
   layout: elk
 ---
 flowchart TB
+%% @plate How a WebRTC call reaches Asterisk
+%% @subtitle SIP signaling uses a WebSocket. ICE chooses a direct or relayed media path.
+%% @scope NETWORK PATHS · SIGNALING AND MEDIA
+%% @note SIP signaling | The TLS edge routes HTTP ALPN to Apache. Apache proxies the /ws WebSocket to Asterisk.
+%% @note Direct or relayed media | ICE prefers a direct path to Asterisk. If it cannot connect directly, it can use TURN over UDP 3478 or TURNS over the TLS edge.
+%% @note Network changes | Android and the browser phone can request an ICE restart after a network change. The phone waits for signaling to return if the SIP connection is down.
+%% @note What to check | Verify the PBX external address and local networks. Use a trusted certificate and test from the networks the callers actually use.
 %% @classes
-  client["`**Browser / app**
+  client["`**Browser or app**
   WebRTC`"]:::client
-  nginx["`**nginx** :443
-  picks by ALPN`"]:::edge
-  apache["`**Apache**
-  /ws`"]:::svc
+  nginx["`**nginx · TLS 443**
+  Routes by ALPN`"]:::edge
+  apache["`**Apache · /ws**`"]:::svc
   coturn["`**coturn**
-  TURNS media relay`"]:::edge
+  TURNS relay`"]:::edge
   ast["`**Asterisk**
-  signalling + RTP`"]:::core
+  SIP and RTP`"]:::core
 
   client -->|"TLS 443"| nginx
   nginx -->|"ALPN present"| apache

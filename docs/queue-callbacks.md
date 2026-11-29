@@ -27,6 +27,8 @@ requests; existing requests stay visible while the queue remains active.
 
 ## Agent workflow
 
+![How manual and automatic queue callbacks ring the agent first and clear the request after an answered conversation](img/queue-callback-flow.svg)
+
 The **Callback requests** table on the Agent Screen lists pending requests for the agent's assigned
 active queues, oldest first (up to 500 requests). **Call** rings the agent's phone first and then dials the customer using
 that agent's ordinary outbound route group and dialing permissions. An accepted click temporarily

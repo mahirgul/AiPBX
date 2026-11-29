@@ -129,12 +129,6 @@ checks.
 
 ### Wave 3: large projects
 
-#### 3.1 Docker: decided against
-
-Docker is not an official way to run AiPBX (decided 2026-11-02). AiPBX manages the whole machine, so a split stack has to leave out the 443 edge, coturn and DHCP/TFTP, and a complete container needs `privileged`. A second installation path would also double what has to be tested. Containers go the way described in 3.2. The work on this in #127, #143 and #144 by @shido6 found real installer faults, fixed in #141 and #142.
-
----
-
 #### 3.2 Several customers on one server, in Incus/LXD containers
 
 **Goal.** One server hosts separate PBXs for separate customers, managed from one super-admin page.
@@ -183,39 +177,6 @@ signature verification are described in [Plugin development](plugin-development.
 
 The "nefes-0.5" voice (Hugging Face) as a remote engine for announcements; it needs an NVIDIA GPU with
 16 GB, so it runs on a separate machine and AiPBX calls it like a cloud TTS.
-
-#### 3.5 The PBX as a mail server (idea)
-
-Today Postfix only sends (fax, voicemail and alert mails, through a relay if set on *System → E-Mail*).
-The idea: an optional full mail server that receives for a domain (Postfix + Dovecot IMAP, a spam
-filter, DKIM/SPF/DMARC records shown to copy, the PBX's certificate), with mailboxes for portal users,
-and mail-to-fax without an outside mailbox. To weigh first: port 25 is blocked on many clouds and home
-lines, a new server needs a reverse DNS name and a clean IP reputation, and a mail server is a large
-area to secure and keep up to date, so it may suit a community plugin better than the core.
-
-#### 3.6 What other PBX panels have and AiPBX does not (ideas)
-
-A comparison with Issabel's menu (2026-11-07). Not planned yet; each is checked against the code
-before it is built.
-
-- **Calls:** call parking, paging and intercom, Follow Me (ring a list of numbers one after the
-  other), a day/night switch with a phone key (manual override of time conditions), queue priorities,
-  wake-up calls, callback.
-- **Destinations:** change the call's language, add a prefix to the caller's name, send the call into
-  a Custom Dialplan context, a plain number as a destination.
-- **Voicemail:** one message to a group of mailboxes (voicemail blasting).
-- **Limits:** PIN codes for outbound routes (only the night guard has a PIN today), monthly minutes or
-  cost per trunk (today: concurrent calls and calls per minute).
-- **Operations:** Asterisk's log in the portal with its log level, writing a line into the queue log.
-- **Contacts:** done — shared phonebook with an LDAP directory for phones (1.77.1,
-  [Phonebook](phonebook.md)), Active Directory / OpenLDAP contacts (`ldap-sync` plugin) and caller name
-  lookup (`cnam` plugin, #159). Next: the shared contacts in the mobile apps.
-- **Mail:** see 3.5.
-
-Already in AiPBX under other names: Class of Service (Calling Permissions), Dynamic Routes (IVR data
-steps), Dialplan Injection and Custom Extensions (Custom Dialplan), System Recordings and Music on
-Hold (Sounds), Route Congestion Messages (spoken status). Not planned: DAHDI and IAX, pages for the
-manager interface and log files, a DISA page (Custom Dialplan has a recipe).
 
 Also waiting: per-domain apply of pending changes (#120).
 
@@ -442,20 +403,6 @@ administrator picks local or cloud from one list, with an optional fallback (clo
 over its limit → local). The AI applications use these choices *(done in 1.79.0, UI stabilized in 1.79.1)*, so switching from local to cloud
 needs no other change. Paid services get a usage counter and monthly quota limits (`limit_stt_min`, `limit_tts_chars`, `limit_llm_tokens` with 80% warning / 100% exceeded badges and automatic local fallback — *done in 1.79.0*); choosing a cloud
 engine shows that audio and text are sent to that provider (privacy, KVKK/GDPR).
-
-### Ideas from voice-agent products (plan only, 2026-10-10)
-
-Two products seen as examples: **CentraVox** (custom Turkish voice assistant: inbound and
-outbound calls, appointments with calendar and clash checks, confirmation and reminder calls,
-assistants handing over to each other with the whole conversation, recordings with transcripts,
-asking the panel questions; critical promises are spoken by the system, not the language model)
-and **talku.ai** (inbound voice agents as a service, attached to an existing PBX through a SIP
-address, ~650 ms response, n8n/Zapier, priced per minute). For AiPBX this suggests, in order:
-(1) a destination "external AI assistant (SIP)" so any such service can take calls while
-recording and CDR stay here; (2) transcripts of call recordings in the CDR, searchable *(done in 1.79.0 via `cdr_ai`)*;
-(3) an own assistant (cloud language model, local Turkish voice, allowed actions only, hand-over
-to a person when unsure); (4) appointments with a calendar and outbound confirmation calls;
-(5) several assistants with hand-over.
 
 ### AI voice-agent phases (updated 2026-11-15)
 

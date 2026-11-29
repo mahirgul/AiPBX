@@ -3,16 +3,26 @@ config:
   layout: elk
 ---
 flowchart TB
+%% @plate Following a SIP capture through AiPBX
+%% @subtitle Opt-in HEP capture feeds troubleshooting and call-quality views on the PBX.
+%% @scope CAPTURE FLOW · ASTERISK, STORAGE AND PORTAL
+%% @note Enable capture | Open Troubleshooting → SIP capture settings. Capture starts at the next res_hep reload and is off by default.
+%% @note Local handoff | Asterisk sends HEPv3 over UDP to the capture daemon at 127.0.0.1:9061. The daemon batches database writes.
+%% @note Optional capture files | When enabled, SIP messages also go to rotating .pcap files. The age and disk limits are configured separately.
+%% @note Reading RTCP | Jitter in the capture is expressed in RTP timestamp units. Missing report counters remain NULL.
 %% @classes
   ast["`**Asterisk**
-  res_hep, res_hep_pjsip, res_hep_rtcp`"]:::core
+  SIP and RTCP capture`"]:::core
   daemon["`**aipbx-signaling**
-  127.0.0.1:9061`"]:::svc
+  Loopback UDP 9061`"]:::svc
   db[("`**MariaDB**
-  pbx_signaling_events`")]:::db
-  ui["`**Dialplan editor**
-  Echo box`"]:::client
+  Signaling events`")]:::db
+  ui["`**Portal**
+  SIP traffic, Echo, Call quality`"]:::client
+  pcap["`**Rotating SIP .pcap files**`"]:::db
 
   ast -->|"HEPv3 over UDP, loopback"| daemon
   daemon -->|"batched rows"| db
+  daemon -.->|"if enabled"| pcap
   db -->|read| ui
+  pcap -->|"SIP traffic"| ui

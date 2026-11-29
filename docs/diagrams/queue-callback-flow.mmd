@@ -1,0 +1,37 @@
+---
+config:
+  layout: elk
+  elk:
+    nodePlacementStrategy: BRANDES_KOEPF
+---
+flowchart TB
+%% @plate How a queue callback is handled
+%% @subtitle The request is stored while the return call is dispatched and tracked separately.
+%% @scope CALLBACK LIFECYCLE · REQUEST TO CONVERSATION
+%% @note Create a request | In an enabled queue, the caller presses 1. AiPBX records the caller's valid presented number, plays the confirmation, and ends the waiting call.
+%% @note Who gets called first | Both manual and automatic callbacks ring the agent before calling the customer through the agent's allowed outbound routes.
+%% @note Automatic dispatch | The dispatcher checks once a minute, gives waiting callers priority, and takes the oldest available request for an eligible agent.
+%% @note Retry and completion | Automatic attempts are spaced at least two minutes apart, up to three. A completed answered conversation with an assigned queue agent clears the request.
+%% @classes
+  caller["`**Caller presses 1**`"]:::client
+  save[("`**Save request**
+  Play confirmation`")]:::db
+  manual["`**Manual**
+  Agent clicks Call`"]:::svc
+  auto["`**Automatic**
+  Dispatcher picks agent`"]:::svc
+  dial["`**Ring the agent**
+  then dial the customer`"]:::core
+  check{"`**Answered call**
+  completed?`"}:::edge
+  complete["`**Clear request**`"]:::svc
+  retry["`**Keep pending**
+  for another attempt`"]:::client
+  caller --> save
+  save --> manual
+  save --> auto
+  manual --> dial
+  auto --> dial
+  dial --> check
+  check -->|yes| complete
+  check -->|no| retry
