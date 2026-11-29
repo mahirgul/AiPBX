@@ -11,6 +11,18 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.82.8
+
+### Security
+
+- **Update checks use the installed restart checker.** Scheduled checks read release metadata and compare Git trees without executing scripts from the release. An approved update uses the selected commit for the restart decision and installation.
+- **Phone provisioning requires HTTPS and an allowed source network.** Before upgrading, list your phone networks under **Provisioning → Regions**. Use a provisioning hostname that matches the TLS certificate. Enable legacy HTTP there for phones that require it on an isolated network. Apache access logs now redact provisioning URLs and referring URLs that contain them.
+
+### Changed
+
+- **ClientFence SIP orders.** The optional community plugin adds an AiPBX settings page for the reserved extension range, calling permissions and outbound route group. New orders require an active default-deny calling permission group. Existing orders can still be managed when the allocation settings are incomplete.
+- **Supported fresh installs.** Use Ubuntu Server 26.04 LTS or later on amd64 or arm64. Debian 13 and its derivatives need a separate compatible Asterisk 22 package source.
+
 ## 1.82.7
 
 ### Changed
