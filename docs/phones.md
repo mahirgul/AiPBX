@@ -87,7 +87,10 @@ server in the phone's web interface:
 | NEC | The phone's file (configuration) server setting, or DHCP option 66: the copied URL |
 | Cisco 79xx/88xx (CallManager) | Not a URL: these phones ask their server for `SEP<MAC>.cnf.xml` by name, so they are pointed at the PBX by DHCP **option 150** and read the file from the TFTP folder. See [Cisco 7900 / 8800 series](cisco-callmanager.md). |
 
-Files are served over both HTTP and HTTPS. **Copy URL** gives the provisioning address of the phone's region (*Provisioning → Regions*); when that is plain HTTP, an **HTTPS** button gives the one under the portal's name. HTTP on an internal address needs nothing from the phone, but the file, with its SIP password, travels unencrypted. HTTPS needs the phone to reach that name and trust its certificate.
+Files use HTTPS by default and are served only to **Allowed networks** in *Provisioning → Regions*.
+List the phone VLANs there before provisioning, including when using a per-phone token. **Copy URL**
+uses the phone region's provisioning address. The phone must be able to reach the address and trust
+its TLS certificate. Access logs redact provisioning request URLs.
 
 The phone then asks for its own file under that URL; AiPBX checks that the MAC in the file name
 is the phone's:
@@ -128,14 +131,14 @@ Phone networks often have no DNS or no internet access, so a phone cannot resolv
 |-------|-----------------------|
 | **SIP server (registration)** | the registrar in every vendor's file |
 | **Outbound proxy** | the outbound proxy of the line (Yealink, Grandstream, Fanvil, Snom, Poly, Cisco SPA, NEC), same port as the SIP server; empty: none |
-| **Provisioning address** | where phones fetch their files, e.g. `192.168.1.70` (no scheme: HTTP), `192.168.1.70:8080` or `https://pbx.example.com:8443`: the per-phone URLs on the page and DHCP option 66/160 |
+| **Provisioning address** | where phones fetch their files, e.g. `https://pbx.example.com`. Used for per-phone URLs and DHCP option 66/160. Addresses without a scheme use HTTPS by default. |
 | **NTP server** | a name or an IP address (NEC: IP address only); this server's IP with [NTP server](network-services.md#ntp-server-time) on under Network services |
 | **Syslog server** | where phones send their log (UDP 514), an IPv4 address (NEC); this server's IP with *Syslog* on under Network services: read on [Troubleshooting → Phone logs](network-services.md#syslog-phone-logs) |
 
-Re-provision the phones after changing them. `/provision/` is also answered over plain **HTTP**
-(no redirect to HTTPS), for phones that cannot do HTTPS to an IP address or do not follow a
-redirect; the allowed networks and the per-phone token still apply. With an IP over HTTPS the
-certificate does not match the address: most phones accept that, some need HTTP.
+Re-provision the phones after changing these addresses. For a handset that requires HTTP,
+enable **Allow legacy HTTP provisioning** explicitly and limit it to an isolated phone network.
+HTTP exposes SIP credentials to devices that can observe the traffic. Use phone VLANs for
+the allowlist and rotate old per-phone tokens if they were stored in access logs.
 
 **TFTP / FTP.** For phones that read their file from TFTP or FTP (NEC), tick *Also write the
 phones' files into the TFTP/FTP folder*: every assigned phone's file (`dt-<mac>.cfg`, `<mac>.cfg`,
@@ -263,7 +266,7 @@ Limits in this first version:
 - Every request is logged (time, MAC, file, result, IP, User-Agent) on *Troubleshooting → Phone logs*;
   rows are kept 90 days. Passwords and tokens are never logged.
 - **Rate limit:** requests per minute per IP address (default 60); more get HTTP 429.
-- **Allowed networks:** when set, phones outside them get nothing, not even with a valid URL.
+- **Allowed networks:** list the phone VLANs. File downloads require an allowed source, including token URLs.
   When empty, only the per-phone URLs work (from anywhere, e.g. home workers), and MAC-based file
   names are refused.
 - Apache's access log records request paths, which contain the token of a per-phone URL. Keep

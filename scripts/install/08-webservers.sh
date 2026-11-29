@@ -51,16 +51,19 @@ php -r '
 ' "$INSTALL_DIR" | /usr/local/sbin/aipbx-proxy-https install \
     || error "Could not prepare Apache trusted proxy settings"
 
+cat > /etc/apache2/aipbx/provision-log.conf << 'PROVISION_LOG'
+# Provisioning credentials can be in the path or in a referring URL.
+SetEnvIfExpr "unescape(%{THE_REQUEST}) =~ m#(?i)/provision(?:/|[? ]|$)# || unescape(req('Referer')) =~ m#(?i)/provision(?:/|[?]|$)#" aipbx_phone_log=1
+LogFormat "%a %l %u %t \"%m /provision/[redacted] %H\" %>s %O" aipbx_phone_safe
+PROVISION_LOG
+
 cat > /etc/apache2/sites-available/aipbx.conf << VHOST
 <VirtualHost *:80>
     ServerName ${PORTAL_DOMAIN}
     DocumentRoot /var/www/html
 
     # Let's Encrypt HTTP-01 challenge pass-through, redirect all other traffic to HTTPS.
-    # Desk phone files (/provision/) are served over plain HTTP too: many phones
-    # cannot do HTTPS to an IP address or do not follow redirects, and phone
-    # networks often have no DNS. The files are still limited to the allowed
-    # networks and the per-phone token (PhoneProvisionService).
+    # The provisioning controller decides whether legacy HTTP is enabled.
     # The path is checked after Apache has resolved it (/provision/../login is
     # /login); internal redirects to index.php (REDIRECT_STATUS set) are skipped,
     # otherwise /provision/ would be redirected on its second pass.
@@ -89,7 +92,9 @@ cat > /etc/apache2/sites-available/aipbx.conf << VHOST
     ProxyPassReverse /chat/media/ http://127.0.0.1:8086/media/
 
     ErrorLog \${APACHE_LOG_DIR}/aipbx_error.log
-    CustomLog \${APACHE_LOG_DIR}/aipbx_access.log combined
+    Include /etc/apache2/aipbx/provision-log.conf
+    CustomLog \${APACHE_LOG_DIR}/aipbx_access.log combined env=!aipbx_phone_log
+    CustomLog \${APACHE_LOG_DIR}/aipbx_access.log aipbx_phone_safe env=aipbx_phone_log
 </VirtualHost>
 
 <VirtualHost 127.0.0.1:8443>
@@ -127,8 +132,10 @@ cat > /etc/apache2/sites-available/aipbx.conf << VHOST
     LogFormat "%a %l %u %t \\"%r\\" %>s %O \\"%{Referer}i\\" \\"%{User-Agent}i\\"" aipbx_combined
     LogFormat "%a %l %u %t \\"%m %U %H\\" %>s %O \\"%{Referer}i\\" \\"%{User-Agent}i\\"" aipbx_noquery
     SetEnvIf Request_URI "^/chat/(ws|media/)" aipbx_no_query
-    CustomLog \${APACHE_LOG_DIR}/aipbx_ssl_access.log aipbx_combined env=!aipbx_no_query
-    CustomLog \${APACHE_LOG_DIR}/aipbx_ssl_access.log aipbx_noquery env=aipbx_no_query
+    Include /etc/apache2/aipbx/provision-log.conf
+    CustomLog \${APACHE_LOG_DIR}/aipbx_ssl_access.log aipbx_combined "expr=-z reqenv('aipbx_phone_log') && -z reqenv('aipbx_no_query')"
+    CustomLog \${APACHE_LOG_DIR}/aipbx_ssl_access.log aipbx_noquery "expr=-z reqenv('aipbx_phone_log') && -n reqenv('aipbx_no_query')"
+    CustomLog \${APACHE_LOG_DIR}/aipbx_ssl_access.log aipbx_phone_safe env=aipbx_phone_log
 </VirtualHost>
 VHOST
 
