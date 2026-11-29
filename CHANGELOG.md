@@ -11,6 +11,18 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.82.6
+
+### Changed
+
+- **Automatic G.729 installation:** fresh installs and upgrades download and verify the signed module when it matches the installed Asterisk package. AiPBX loads it without an extra Asterisk restart. If a matching verified binary is unavailable, the installer reports that and continues.
+
+- **Call-center screens ask the server less.** Every agent's screen asked Asterisk itself for the queues and the channels every 5 seconds (a new `asterisk -rx` process per request); now the first request in a 1.5-second window asks and the others read the answer, and a login, pause or other change throws the answer away so it shows at once. A screen in a hidden tab asks every 45 seconds instead of every 5 (it still keeps the session alive), after failed requests it waits longer each time, and the agents' screens no longer all ask in the same second. When the tab comes to the front it refreshes at once. On the demo, one poll tick of 50 agents started 2 Asterisk processes instead of one per request, and the median answer time went from 210–430 ms to 70–120 ms. The agent screen now refreshes queues, live calls and callbacks with one request. When the response would be identical, it returns HTTP 304 and the screen keeps the current view.
+
+### Fixes
+
+- **Update warning on servers without Node.js:** the page tests that run after an update counted `{` and `}` in the raw JavaScript files when `node` was missing, and reported "unbalanced braces" for files that are correct (a `'{'` inside a string). The update itself had worked, but the message said "the page tests found problems". Without `node` the JavaScript check is now skipped with a note; every release is still checked with `node --check` in CI.
+
 ## 1.82.5
 
 ### Added
