@@ -59,7 +59,7 @@ self-signed certificate; set your domain names and get a Let's Encrypt certifica
 Useful variables: `AIPBX_FQDN=pbx.example.com` (the portal's name instead of `aipbx.local`), `AIPBX_REF=main` (install the
 development branch instead of the latest release), `AIPBX_INSTALL_DIR` (default `/opt/aipbx`).
 
-To run it in a container instead of on the server itself, see [Incus or LXD](docs/incus-lxd.md). Docker is not supported.
+To run it in a container instead of on the server itself, see [Incus or LXD](docs/incus-lxd.md).
 
 ### What the installer automates:
 1. **TLS without questions**: Installs a **self-signed TLS certificate** (SAN: the portal's name and the server IP). On *System → Certificates* you later enter your domain names (several are fine) and get a free **Let's Encrypt** certificate or upload your own.

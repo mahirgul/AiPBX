@@ -1,0 +1,29 @@
+flowchart TB
+%% @plate Updating AiPBX and recovering from failure
+%% @subtitle Restore points and health checks define the boundary of an automatic rollback.
+%% @scope UPDATE FLOW · BACKUP, INSTALL AND VERIFICATION
+%% @note Two backup purposes | The named pre-update backup is available in the portal. The updater also saves the database and key configuration for automatic rollback.
+%% @note Calls in progress | The target release determines whether Asterisk needs a restart. Updates that only reload can keep calls active. When a restart is needed, the updater asks how to handle calls.
+%% @note When rollback runs | A failed checkout, failed upgrade or failed service and login verification invokes recovery. The updater restores previous code, database and Asterisk configuration.
+%% @note What the page test does | After a successful update, the background smoke test reports portal page problems in the System Update page and update log.
+%% @classes
+  start["`**Select release**`"]:::client
+  backup[("`**Create both backups**
+  Full and rollback`")]:::db
+  stop["`**Stop the update**
+  Keep current release`"]:::failure
+  install["`**Check out release**
+  Run install.sh --upgrade`"]:::svc
+  health["`**Verify services**
+  Check /login returns 200`"]:::core
+  done["`**Keep new release**
+  Run background page test`"]:::svc
+  rollback["`**Restore previous state**
+  Code · DB · Asterisk config`"]:::failure
+  start --> backup
+  backup -->|failure| stop
+  backup -->|ready| install
+  install -->|success| health
+  install -->|failure| rollback
+  health -->|pass| done
+  health -->|failure| rollback

@@ -1,0 +1,36 @@
+---
+config:
+  layout: elk
+  elk:
+    nodePlacementStrategy: BRANDES_KOEPF
+---
+flowchart TB
+%% @plate How inbound calls find their destination
+%% @subtitle The number delivered by the trunk determines which inbound route Asterisk evaluates.
+%% @scope CALL FLOW · TRUNK TO DESTINATION
+%% @note Which number to enter | Use the DID that is present after trunk normalization. A leading plus is kept unless a trunk rule trims it.
+%% @note Matching order | Asterisk tries the exact route first, then the pattern routes. Patterns start with an underscore and can match a block of numbers.
+%% @note Transit and fallback | If transit is enabled, Asterisk can try the trunk's outbound route group and local extensions. Unmatched calls reach from-trunk-notfound or receive congestion.
+%% @note How to inspect a call | Open Troubleshooting → SIP traffic, find the inbound INVITE, and compare the called number with the trunk's DID trimming and the route.
+%% @classes
+  trunk["`**Incoming SIP INVITE**`"]:::client
+  trim["`**Trim the DID**`"]:::svc
+  exact{"`**Exact DID**
+  match?`"}:::edge
+  pattern{"`**Pattern**
+  match?`"}:::edge
+  route["`**Run matching route**`"]:::core
+  transit{"`**Transit**
+  enabled?`"}:::edge
+  allowed["`**Try outbound routes**
+  then local extensions`"]:::svc
+  fallback["`**No route**
+  Fallback or congestion`"]:::failure
+  trunk --> trim --> exact
+  exact -->|yes| route
+  exact -->|no| pattern
+  pattern -->|yes| route
+  pattern -->|no| transit
+  transit -->|yes| allowed
+  transit -->|no| fallback
+  allowed -->|unmatched| fallback

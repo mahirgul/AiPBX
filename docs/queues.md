@@ -58,6 +58,13 @@ The screen shows waiting callers, active calls and recent calls, with call notes
 Agent role can open the screen; an administrator or queue manager must also be assigned to an
 active queue to use it. Callback requests are always limited to assigned active queues.
 
+### How the screen refreshes
+
+![One agent-state request reads queue and callback data, reuses the Asterisk snapshot, and returns 304 when the state is unchanged](img/agent-screen-refresh.svg)
+
+An active tab refreshes about every five seconds. A hidden tab refreshes about every 45 seconds,
+and the screen refreshes immediately when you return to it.
+
 ## Let callers request a callback
 
 Available since **1.75.0**, [manual callbacks](queue-callbacks.md) let callers press **1** while

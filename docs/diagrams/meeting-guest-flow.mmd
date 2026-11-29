@@ -1,0 +1,21 @@
+flowchart TB
+%% @plate How a guest joins an AiPBX meeting
+%% @subtitle The portal admits guests through the lobby, then WebRTC connects them to ConfBridge.
+%% @scope JOIN FLOW · INVITATION TO CONFERENCE
+%% @note Shared and personal links | Shared links require general guest access. Individual invitation tokens grant explicit invitations. Staff use a separate join key.
+%% @note Join window | The lobby opens 30 minutes before the scheduled start and closes 60 minutes after the scheduled end. The window affects new joins.
+%% @note Guest role | An invitation URL grants guest access. Keep links private and use distinct PINs for hosts and participants if PINs are enabled.
+%% @note Before sending invitations | Try the intended link in a signed-out browser. Test camera, microphone and media from the guest network.
+%% @classes
+  link["`**Open invitation link**`"]:::client
+  lobby["`**Load meeting lobby**`"]:::svc
+  check{"`**Valid link?**
+  Window open?`"}:::edge
+  reject["`**Reject join**`"]:::failure
+  grant["`**Authorize guest**`"]:::svc
+  media["`**Connect over WebRTC**`"]:::core
+  bridge["`**Asterisk ConfBridge**`"]:::core
+  link --> lobby --> check
+  check -->|no| reject
+  check -->|yes| grant
+  grant --> media --> bridge

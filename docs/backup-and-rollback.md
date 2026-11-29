@@ -65,6 +65,8 @@ AiPBX's internal [health monitoring engine](health.md#checks) monitors backup fr
 
 ## 2. Updates and automatic rollback (`aipbx-update`)
 
+![AiPBX update flow with backup, installation, health verification and automatic rollback](img/update-rollback.svg)
+
 Update from **System → System Update** or on the server:
 
 ```

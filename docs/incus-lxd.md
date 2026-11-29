@@ -5,8 +5,6 @@ Incus or LXD *system container* is a complete Ubuntu, so the normal installer ru
 works as it does on a server. It is a good way to try AiPBX, to keep a server tidy, and to take a snapshot before an
 update.
 
-Docker is not supported, because it runs one program per container. See the [roadmap](roadmap.md), section 3.1.
-
 Incus is the community continuation of LXD, and the two use almost the same commands. The commands below are for Incus.
 With LXD, type `lxc` instead of `incus`.
 

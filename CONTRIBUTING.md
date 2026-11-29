@@ -155,16 +155,34 @@ Please adhere to the [Conventional Commits](https://www.conventionalcommits.org/
 
 ## 📐 Diagrams in the documentation
 
-Draw diagrams with [Mermaid](https://mermaid.js.org/), not with ASCII arrows: the source goes to
-`docs/diagrams/<name>.mmd` (start it with `%% @classes` for the shared colours), then
+Use the **technical plate** format for new and revised documentation diagrams. Give the figure a
+specific title and a one-line subtitle. Draw the main flow on the left and use the right column for
+operational notes, failure cases, configuration pointers or verified measurements. Keep node labels
+short and split them across two or three lines as needed. Keep decision labels especially compact.
+Use solid arrows for the normal flow and labelled branches for exceptions. Add a comparison table
+when you have measured data, and name the environment and sample. Check the source code and the
+documentation before adding labels, metrics or defaults.
+
+Keep the editable [Mermaid](https://mermaid.js.org/) source in `docs/diagrams/<name>.mmd`.
+Start with [the agent screen plate](docs/diagrams/agent-screen-refresh.mmd) for a comparison
+table or [the Asterisk Apply plate](docs/diagrams/asterisk-apply.mmd) for a flow with notes.
+The source uses these comments.
+
+- `%% @plate Title` enables the plate layout.
+- `%% @subtitle Summary` and `%% @scope Flow label` describe the figure and its left column.
+- `%% @classes` inserts the shared palette.
+- `%% @note Heading | Text` adds a note to the right column.
+- Optional `%% @table Caption` and three-column `%% @row Metric|Before|After` entries add a comparison.
+
+Generate the SVG with the repository command (Node and Chrome/Chromium).
 
 ```bash
-scripts/render-diagrams.sh <name>   # writes docs/img/<name>.svg (needs Node and Chrome/Chromium)
+scripts/render-diagrams.sh <name>
 ```
 
-and put `![What it shows](img/<name>.svg)` on a line of its own in the document. Commit the `.mmd`
-and the `.svg` together. The SVG is shown as it is on GitHub, in the portal's Help page (offline)
-and on aipbx.bid/docs; no JavaScript is needed to read it.
+Add `![What it shows](img/<name>.svg)` on its own line near the relevant text. Preview the rendered
+SVG in a browser and keep the `.mmd` and `.svg` together. The same SVG works on GitHub, in the
+portal's offline Help, and on aipbx.bid/docs.
 
 ## 🌍 Translations
 

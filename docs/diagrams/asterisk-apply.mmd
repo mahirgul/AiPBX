@@ -1,0 +1,33 @@
+flowchart TB
+%% @plate Applying configuration to Asterisk
+%% @subtitle From a saved portal change to a targeted reload, with per-area recovery.
+%% @scope CONFIGURATION FLOW · PORTAL TO ASTERISK
+%% @note When settings take effect | Saving marks an area in sys_pending_sync. Apply runs its generator once for that area and reloads the affected Asterisk configuration.
+%% @note What gets written | The generators write /etc/asterisk/pbx/. ConfWriter keeps the previous version as .prev and replaces files atomically.
+%% @note If Apply fails | The previous files are restored when recovery succeeds. The area stays pending, and the failure is shown in the portal and recorded in Security → Audit log.
+%% @note Changes made during Apply | Only the pending revisions captured before sync are cleared. A later save remains pending for the next Apply.
+%% @classes
+  save["`**Save in the portal**
+  Extensions, routes, queues`"]:::client
+  pending[("`**MariaDB**
+  Pending revisions`")]:::db
+
+  subgraph apply["APPLY · ONE CONFIGURATION AREA AT A TIME"]
+    plan["`**Read revisions**
+    Generate config by area`"]:::svc
+    files["`**Write config**
+    Keep .prev files
+    Reload Asterisk`"]:::core
+    check{"`**Write and reload**
+  succeeded?`"}:::edge
+    plan --> files --> check
+  end
+
+  done["`**Clear applied revisions**
+  New saves stay pending`"]:::svc
+  restore["`**Restore previous files**
+  Keep pending and log error`"]:::failure
+  save --> pending
+  pending -->|Apply| plan
+  check -->|yes| done
+  check -->|no| restore

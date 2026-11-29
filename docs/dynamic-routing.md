@@ -7,6 +7,8 @@ Use a step as a destination anywhere: an inbound route, an IVR key, a time condi
 It shows as **Dynamic Routing** in every destination list. Steps made as "IVR data steps" in earlier
 versions are the same steps; they keep working unchanged.
 
+![A Dynamic Routing step reads the input and source, then chooses a destination for a value, no result or an error](img/dynamic-routing-flow.svg)
+
 ## 1. Input
 
 | Input | What the step uses |

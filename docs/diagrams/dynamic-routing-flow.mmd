@@ -1,0 +1,32 @@
+---
+config:
+  layout: elk
+---
+flowchart TB
+%% @plate Routing a live call by data
+%% @subtitle A Dynamic Routing step takes an input, reads a source and uses the first matching rule.
+%% @scope CALL FLOW · INPUT, LOOKUP AND ROUTE
+%% @note Available inputs | Use digits, caller number, the trunk's called number (DID), or a channel variable. The selected input is available as DR_INPUT.
+%% @note Query and request boundaries | Database sources use named parameters in a read-only query. HTTP sources use public addresses. These two lookup types have a 2.5-second time limit.
+%% @note What becomes visible | The returned value is available as DR_VALUE. Extra result fields can become channel variables with the configured prefix.
+%% @note Test the lookup | Use the form's Test action with a sample number or input. It shows the result, variables and lookup time without saving or making a call.
+%% @classes
+  incoming["`**Inbound route or IVR**
+  Calls a routing step`"]:::client
+  input["`**Read input**`"]:::core
+  source["`**Read source**
+  Database · HTTP · AGI · value`"]:::svc
+  value{"`**Lookup**
+  outcome?`"}:::edge
+  rules["`**Check rules in order**`"]:::svc
+  matched["`**First matching rule**
+  or Found, no rule`"]:::core
+  empty["`**Not found**
+  destination`"]:::client
+  error["`**No answer or error**
+  destination`"]:::failure
+  incoming --> input --> source --> value
+  value -->|value found| rules
+  value -->|no value or invalid input| empty
+  value -->|timeout or error| error
+  rules --> matched
