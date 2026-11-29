@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../asterisk_sync.php';
+require_once __DIR__ . '/NetworkSettingsService.php';
 
 /**
  * Asterisk (PBX) advanced settings service
@@ -136,6 +137,18 @@ class AsteriskSettingsService {
         }
 
         $db = getDB();
+        $addresses = array_intersect_key($post, array_flip(NetworkSettingsService::SERVER_KEYS));
+        $currentAddresses = NetworkSettingsService::serverSettings();
+        $submittedAddresses = $addresses + $currentAddresses;
+        $addressChanges = null;
+        if ($submittedAddresses != $currentAddresses) {
+            try {
+                $validated = NetworkSettingsService::validateServer($submittedAddresses);
+                $addressChanges = $validated != $currentAddresses ? $validated : null;
+            } catch (Exception $e) {
+                return ['success' => false, 'error' => $e->getMessage()];
+            }
+        }
         // Codec names are written straight into the `allow=` line of the pjsip
         // endpoints (SyncExtensions.php). The raw POST value goes through a
         // whitelist so it never reaches the config file — anything not on the
@@ -182,9 +195,6 @@ class AsteriskSettingsService {
             'pjsip_tls_verify_server' => (!empty($post['pjsip_tls_verify_server']) && in_array($post['pjsip_tls_verify_server'], ['yes', '1', 'no', '0'], true))
                 ? (($post['pjsip_tls_verify_server'] === 'yes' || $post['pjsip_tls_verify_server'] === '1') ? 'yes' : 'no')
                 : 'no',
-            // Edited on Network → Network settings (validated there); this form keeps them.
-            'pjsip_external_ip' => (string) getSystemSetting('pjsip_external_ip', ''),
-            'pjsip_local_net' => (string) getSystemSetting('pjsip_local_net', '192.168.1.0/24'),
             'pjsip_codecs' => $submitted_codecs,
             'pjsip_wired_codecs' => $submitted_wired_codecs,
             // SIP User-Agent/Server header (pjsip.conf [global] user_agent) —
@@ -292,12 +302,55 @@ class AsteriskSettingsService {
         $rtp_range_changed = (getSystemSetting('rtp_start', '10000') !== $new_settings['rtp_start'])
                           || (getSystemSetting('rtp_end', '12999') !== $new_settings['rtp_end']);
 
+        $ownsTransaction = !$db->inTransaction();
+        $wasPending = $_SESSION['pending_sync_marked'] ?? null;
+        if ($ownsTransaction) {
+            $db->beginTransaction();
+        }
+        try {
+            self::persistSettings($db, $new_settings, $addressChanges);
+            if ($ownsTransaction) {
+                $db->commit();
+            }
+        } catch (Throwable $e) {
+            if ($ownsTransaction) {
+                if ($db->inTransaction()) {
+                    $db->rollBack();
+                }
+                if ($wasPending === null) {
+                    unset($_SESSION['pending_sync_marked']);
+                } else {
+                    $_SESSION['pending_sync_marked'] = $wasPending;
+                }
+            }
+            throw $e;
+        }
+
+        try {
+            $lang_changed = syncDefaultLanguage($new_settings['system_default_language']);
+        } catch (RuntimeException $e) {
+            return ['success' => false, 'error' => t('srv_asterisk.saved') . ' ' . $e->getMessage()];
+        }
+
+        $message = t('srv_asterisk.saved');
+        if ($lang_changed) {
+            $message .= ' ' . t('srv_asterisk.lang_restart');
+        }
+        if ($rtp_range_changed) {
+            $message .= ' ' . t('srv_asterisk.rtp_restart');
+        }
+
+        return ['success' => true, 'message' => $message];
+    }
+
+    private static function persistSettings(PDO $db, array $new_settings, ?array $addressChanges): void
+    {
         $stmt = $db->prepare('INSERT INTO sys_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)');
         foreach ($new_settings as $k => $v) {
             $stmt->execute([$k, $v]);
         }
 
-        // Mirror the transport-level settings (port/external IP/local networks) into the pjsipsettings table
+        // Mirror the ports and TLS options into the transport settings.
         $pj_stmt = $db->prepare('INSERT INTO pjsipsettings (keyword, data, seq, type) VALUES (?, ?, 1, 0) ON DUPLICATE KEY UPDATE data = VALUES(data)');
         $pj_stmt->execute(['bindport', $new_settings['pjsip_udp_port']]);
         $pj_stmt->execute(['wss_bindport', $new_settings['pjsip_wss_port']]);
@@ -305,22 +358,9 @@ class AsteriskSettingsService {
         $pj_stmt->execute(['tls_domain', $new_settings['pjsip_tls_domain']]);
         $pj_stmt->execute(['tls_method', $new_settings['pjsip_tls_method']]);
         $pj_stmt->execute(['tls_verify_server', $new_settings['pjsip_tls_verify_server']]);
-        $pj_stmt->execute(['externip_val', $new_settings['pjsip_external_ip']]);
-
-        $net_index = 0;
-        foreach (array_filter(array_map('trim', explode(',', $new_settings['pjsip_local_net']))) as $net) {
-            $parts = explode('/', $net, 2);
-            $net_ip = $parts[0];
-            $cidr = isset($parts[1]) ? intval($parts[1]) : 24;
-            if ($cidr < 0 || $cidr > 32) $cidr = 24;
-            $net_mask = long2ip(-1 << (32 - $cidr));
-            $pj_stmt->execute(["localnet_{$net_index}", $net_ip]);
-            $pj_stmt->execute(["netmask_{$net_index}", $net_mask]);
-            $net_index++;
+        if ($addressChanges !== null) {
+            NetworkSettingsService::storeServerSettings($addressChanges);
         }
-        // Drop entries beyond the new list, otherwise a removed network stays active.
-        $stale = $db->prepare("DELETE FROM pjsipsettings WHERE keyword REGEXP '^(localnet|netmask)_[0-9]+$' AND CAST(SUBSTRING_INDEX(keyword, '_', -1) AS UNSIGNED) >= ?");
-        $stale->execute([$net_index]);
 
         // This single save affects SEVERAL domains AT ONCE (port/IP/network
         // changes the transports, codec/timeout changes the extensions +
@@ -344,22 +384,6 @@ class AsteriskSettingsService {
         markPendingSync('rtp', 'system_setting', 'general', $label, 'update', $uid);
         markPendingSync('udptl', 'system_setting', 'general', $label, 'update', $uid);
         markPendingSync('voicemail', 'system_setting', 'general', $label, 'update', $uid);
-
-        try {
-            $lang_changed = syncDefaultLanguage($new_settings['system_default_language']);
-        } catch (RuntimeException $e) {
-            return ['success' => false, 'error' => t('srv_asterisk.saved') . ' ' . $e->getMessage()];
-        }
-
-        $message = t('srv_asterisk.saved');
-        if ($lang_changed) {
-            $message .= ' ' . t('srv_asterisk.lang_restart');
-        }
-        if ($rtp_range_changed) {
-            $message .= ' ' . t('srv_asterisk.rtp_restart');
-        }
-
-        return ['success' => true, 'message' => $message];
     }
 
     public static function enableSipDebug(int $duration = 600): array
