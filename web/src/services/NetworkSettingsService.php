@@ -228,11 +228,20 @@ final class NetworkSettingsService
     /** The stored settings of this page. */
     public static function settings(): array
     {
-        $out = [];
-        foreach (self::SERVER_KEYS as $k) {
-            $out[$k] = (string) getSystemSetting($k, $k === 'pjsip_local_net' ? '192.168.1.0/24' : '');
-        }
-        return $out + PhoneProvisionService::addressSettings();
+        return self::serverSettings() + PhoneProvisionService::addressSettings();
+    }
+
+    /** An empty local-network list is a valid saved value. */
+    public static function serverSettings(): array
+    {
+        $stmt = getDB()->prepare('SELECT setting_key, setting_value FROM sys_settings WHERE setting_key IN (?, ?, ?, ?)');
+        $stmt->execute(self::SERVER_KEYS);
+        return $stmt->fetchAll(PDO::FETCH_KEY_PAIR) + [
+            'server_ip' => '',
+            'pjsip_external_ip' => '',
+            'pjsip_external_media_ip' => '',
+            'pjsip_local_net' => '192.168.1.0/24',
+        ];
     }
 
     /**
@@ -285,11 +294,20 @@ final class NetworkSettingsService
     public static function saveServer(array $data): array
     {
         return PBXHelper::handleAction($data['csrf_token'] ?? '', function () use ($data) {
-            $v = self::validateServer($data);
-            self::storeServer($v);
-            writeAuditLog('network_settings', 'settings', 0, 'Server addresses: ' . ($v['server_ip'] ?: 'auto') . ', public ' . ($v['pjsip_external_ip'] ?: '-'), 'update', $_SESSION['user_id'] ?? null);
+            self::storeServerSettings(self::validateServer($data));
             return t('netset.saved_server');
         });
+    }
+
+    /** Persist the result of validateServer() and record the address change. */
+    public static function storeServerSettings(array $addresses): void
+    {
+        self::storeServer($addresses);
+        writeAuditLog(
+            'network_settings', 'settings', 0,
+            'Server addresses: ' . ($addresses['server_ip'] ?: 'auto') . ', public ' . ($addresses['pjsip_external_ip'] ?: '-'),
+            'update', $_SESSION['user_id'] ?? null
+        );
     }
 
     /** The "addresses for phones" form (PhoneProvisionService keeps them). */

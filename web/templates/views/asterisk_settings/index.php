@@ -194,7 +194,6 @@
             </div>
         </div>
     </div>
-    <!-- The addresses Asterisk uses; their own form (server-address-form) below the page form. -->
     <div class="card">
         <div class="card-header">
             <div class="card-title"><i class="fas fa-network-wired u-primary"></i> <?php echo t('netcfg.pbx_addresses_title'); ?></div>
@@ -204,30 +203,27 @@
                 <?php if ($netset['server_ip'] !== ''): ?>
                 <div class="form-group">
                     <label class="form-label"><?php echo t('netset.server_ip'); ?></label>
-                    <input form="server-address-form" type="text" name="server_ip" class="form-control" list="pbxLocalIps" maxlength="15" value="<?php echo htmlspecialchars((string) $netset['server_ip']); ?>" placeholder="<?php echo htmlspecialchars((string) $netPrimary); ?>">
+                    <input type="text" name="server_ip" class="form-control" list="pbxLocalIps" maxlength="15" value="<?php echo htmlspecialchars((string) $netset['server_ip']); ?>" placeholder="<?php echo htmlspecialchars((string) $netPrimary); ?>">
                     <small class="u-hint"><?php echo t('netset.server_ip_help'); ?></small>
                 </div>
-                <?php else: ?><input form="server-address-form" type="hidden" name="server_ip" value=""><?php endif; ?>
+                <?php else: ?><input type="hidden" name="server_ip" value=""><?php endif; ?>
                 <div class="form-group">
                     <label class="form-label"><?php echo t('asterisk_settings.field_external_ip'); ?></label>
-                    <input form="server-address-form" type="text" name="pjsip_external_ip" class="form-control" maxlength="253" value="<?php echo htmlspecialchars((string) $netset['pjsip_external_ip']); ?>" placeholder="203.0.113.10">
+                    <input type="text" name="pjsip_external_ip" class="form-control" maxlength="253" value="<?php echo htmlspecialchars((string) $netset['pjsip_external_ip']); ?>" placeholder="203.0.113.10">
                     <small class="u-hint"><?php echo t('netset.public_help'); ?></small>
                 </div>
                 <div class="form-group">
                     <label class="form-label"><?php echo t('netset.field_media_ip'); ?></label>
-                    <input form="server-address-form" type="text" name="pjsip_external_media_ip" class="form-control" maxlength="253" value="<?php echo htmlspecialchars((string) $netset['pjsip_external_media_ip']); ?>">
+                    <input type="text" name="pjsip_external_media_ip" class="form-control" maxlength="253" value="<?php echo htmlspecialchars((string) $netset['pjsip_external_media_ip']); ?>">
                     <small class="u-hint"><?php echo t('netset.media_ip_help'); ?></small>
                 </div>
             </div>
             <div class="form-group">
                 <label class="form-label"><?php echo t('asterisk_settings.field_local_net'); ?></label>
-                <input form="server-address-form" type="text" name="pjsip_local_net" class="form-control" maxlength="600" value="<?php echo htmlspecialchars((string) $netset['pjsip_local_net']); ?>" placeholder="192.168.1.0/24,10.0.0.0/24">
+                <input type="text" name="pjsip_local_net" class="form-control" maxlength="600" value="<?php echo htmlspecialchars((string) $netset['pjsip_local_net']); ?>" placeholder="192.168.1.0/24,10.0.0.0/24">
                 <small class="u-hint"><?php echo t('asterisk_settings.local_net_help'); ?></small>
             </div>
-            <div class="form-actions u-ai-center">
-                <span class="u-muted u-fs-12"> · <?php echo t('netset.apply_note'); ?></span>
-                <button type="submit" form="server-address-form" class="btn btn-primary"><i class="fas fa-save"></i> <?php echo t('common.save'); ?></button>
-            </div>
+            <small class="u-hint"><?php echo t('netset.apply_note'); ?></small>
         </div>
     </div>
 
@@ -746,10 +742,6 @@
     </div>
 </form>
 
-<form id="server-address-form" method="POST" autocomplete="off">
-    <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
-    <input type="hidden" name="save_server" value="1">
-</form>
 <datalist id="pbxLocalIps">
     <?php foreach ($localIps as $ip): ?><option value="<?php echo htmlspecialchars((string) $ip); ?>"><?php endforeach; ?>
 </datalist>
