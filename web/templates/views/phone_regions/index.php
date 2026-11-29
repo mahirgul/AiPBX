@@ -70,7 +70,7 @@ if (!isset($regionTabs[$activeRegionTab])) {
             <div class="form-group">
                 <label class="form-label"><?php echo t('phones.base_url'); ?></label>
                 <input type="text" name="provision_base_url" class="form-control" maxlength="300" value="<?php echo $h($settings['provision_base_url']); ?>" placeholder="<?php echo $h(ForgotPasswordService::portalUrl()); ?>">
-                <div class="text-muted u-fs-11"><?php echo t('phones.base_url_help'); ?></div>
+                <div class="text-muted u-fs-11"><?php echo t('phones.provision_base_url_https_help'); ?></div>
             </div>
             <div class="form-group">
                 <label class="form-label"><?php echo t('phones.syslog'); ?></label>
@@ -85,7 +85,15 @@ if (!isset($regionTabs[$activeRegionTab])) {
             <div class="form-group">
                 <label class="form-label"><?php echo t('phones.allowed_networks'); ?></label>
                 <textarea name="provision_allowed_networks" class="form-control" rows="3" placeholder="192.168.1.0/24&#10;10.0.0.0/8"><?php echo $h($settings['provision_allowed_networks']); ?></textarea>
-                <div class="text-muted u-fs-11"><?php echo t('phones.allowed_networks_help'); ?></div>
+                <div class="text-muted u-fs-11"><?php echo t('phones.provision_networks_required'); ?></div>
+            </div>
+            <div class="form-group">
+                <input type="hidden" name="provision_allow_http" value="0">
+                <label class="form-label">
+                    <input type="checkbox" name="provision_allow_http" value="1" <?php echo $settings['provision_allow_http'] === '1' ? 'checked' : ''; ?>>
+                    <?php echo t('phones.allow_legacy_http'); ?>
+                </label>
+                <div class="text-muted u-fs-11"><?php echo t('phones.allow_legacy_http_help'); ?></div>
             </div>
         </div>
         <div class="form-actions"><button type="submit" class="btn btn-primary"><i class="fas fa-save"></i> <?php echo t('common.save'); ?></button></div>

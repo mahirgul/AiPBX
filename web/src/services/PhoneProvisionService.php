@@ -43,6 +43,7 @@ class PhoneProvisionService
         'provision_timezone' => '',
         'provision_language' => 'en',
         'provision_allowed_networks' => '',
+        'provision_allow_http' => '0',
         'provision_rate_limit' => '60',
         // Addresses written to the phones; empty = the installation's domain.
         // On phone networks without DNS (or without internet) an IP is needed.
@@ -88,7 +89,7 @@ class PhoneProvisionService
      * the server's own addresses; the provisioning form keeps the rest.
      */
     public const ADDRESS_KEYS = ['provision_sip_server', 'provision_sip_proxy', 'provision_base_url',
-        'provision_syslog', 'provision_ntp', 'provision_allowed_networks'];
+        'provision_syslog', 'provision_ntp', 'provision_allowed_networks', 'provision_allow_http'];
 
     /** @return array<string, string> the address settings (ADDRESS_KEYS) */
     public static function addressSettings(): array
@@ -125,6 +126,12 @@ class PhoneProvisionService
         if ($bad !== []) {
             throw new \Exception(sprintf(t('phones.err_networks'), implode(', ', $bad)));
         }
+        $allowHttp = array_key_exists('provision_allow_http', $data)
+            ? PBXHelper::boolFlag($data, 'provision_allow_http')
+            : (int) getSystemSetting('provision_allow_http', '0');
+        if ($allowHttp && $networks === []) {
+            throw new \Exception(t('phones.err_http_networks'));
+        }
         $host = function (string $key, string $err) use ($data): string {
             $v = trim((string) ($data[$key] ?? ''));
             if ($v !== '' && !preg_match('/^[A-Za-z0-9]([A-Za-z0-9.-]{0,253}[A-Za-z0-9])?$/', $v)) {
@@ -149,6 +156,7 @@ class PhoneProvisionService
             'provision_syslog' => $syslog,
             'provision_ntp' => $ntp,
             'provision_allowed_networks' => implode("\n", $networks),
+            'provision_allow_http' => (string) $allowHttp,
         ];
     }
 
@@ -315,14 +323,12 @@ class PhoneProvisionService
     }
 
     /**
-     * The URL to enter on the phone over HTTPS, under the portal's own name, which its certificate is
-     * for. Files are served over both, so a phone can use either. Null when the portal has no https
-     * address, or when the phone's URL is that address already.
+     * Offer the portal's HTTPS URL as an alternative to a configured phone or region address.
      */
     public static function httpsProvisioningUrl(array $phone): ?string
     {
         $portal = ForgotPasswordService::portalUrl();
-        if (stripos($portal, 'https://') !== 0 || stripos(self::baseUrl($phone), 'https://') === 0) {
+        if (strcasecmp(rtrim($portal, '/'), self::baseUrl($phone)) === 0) {
             return null;
         }
         return rtrim($portal, '/') . '/provision/' . $phone['token'] . '/';
@@ -694,7 +700,7 @@ class PhoneProvisionService
      * @param string|null $token null for a MAC-based request (/provision/<file>)
      * @return array{status: int, body: string, type: string, result: string}
      */
-    public static function handleRequest(?string $token, string $file, string $ip, string $userAgent): array
+    public static function handleRequest(?string $token, string $file, string $ip, string $userAgent, bool $https = true): array
     {
         $settings = self::settings();
         $networks = self::parseNetworks($settings['provision_allowed_networks']);
@@ -705,7 +711,8 @@ class PhoneProvisionService
         if (self::recentRequests($ip) >= (int) $settings['provision_rate_limit']) {
             return self::answer(429, 'rate_limited');
         }
-        if ($networks !== [] ? !self::ipInNetworks($ip, $networks) : $token === null) {
+        if ($networks === [] || !self::ipInNetworks($ip, $networks)
+            || (!$https && $settings['provision_allow_http'] !== '1')) {
             self::log(null, '', $file, 'denied', $ip, $ua);
             return self::answer(403, 'denied');
         }
@@ -891,8 +898,8 @@ class PhoneProvisionService
     /**
      * Where phones fetch their files (http(s)://host[:port], no slash at the
      * end): the provisioning settings' address, else the portal's address.
-     * An address without a scheme (just an IP or name) means http: phone
-     * networks without DNS rarely have a certificate for an IP. A phone's region can name its own.
+     * A phone's region can name its own address. A legacy HTTP address is used
+     * only when the administrator enables it.
      *
      * @param array<string, mixed>|null $phone
      */
@@ -905,6 +912,9 @@ class PhoneProvisionService
         }
         if ($set === '') {
             return ForgotPasswordService::portalUrl();
+        }
+        if (getSystemSetting('provision_allow_http', '0') !== '1') {
+            return 'https://' . preg_replace('~^https?://~i', '', $set);
         }
         return preg_match('~^https?://~i', $set) ? $set : 'http://' . $set;
     }

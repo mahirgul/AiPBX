@@ -30,11 +30,13 @@ class ProvisionController
             // The real client behind a trusted proxy: the proxy's own address could be inside the
             // allowed networks, which would open the phones' files (SIP passwords) to the internet.
             getClientIP(),
-            (string) ($_SERVER['HTTP_USER_AGENT'] ?? '')
+            (string) ($_SERVER['HTTP_USER_AGENT'] ?? ''),
+            isHttpsRequest()
         );
         http_response_code($res['status']);
         header('Content-Type: ' . $res['type']);
         header('Cache-Control: no-store');
+        header('Referrer-Policy: no-referrer');
         header('X-Robots-Tag: noindex');
         echo $res['body'];
         exit;

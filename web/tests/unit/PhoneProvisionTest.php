@@ -37,6 +37,7 @@ final class PhoneProvisionTest extends TestCase
         date_default_timezone_set('Europe/Istanbul');
         $this->db = getDB();
         $this->cleanUp();
+        $this->setSetting('provision_allowed_networks', '192.0.2.0/24');
         putenv('PORTAL_DOMAIN=pbx.test.example');
         $_SESSION['csrf_token'] = 'phones-test-csrf';
 
@@ -513,6 +514,7 @@ final class PhoneProvisionTest extends TestCase
 
     public function testMacRequestsNeedAllowedNetworks(): void
     {
+        $this->setSetting('provision_allowed_networks', '');
         $this->addPhone('001565aabbcc', 'yealink-t46u');
         $res = PhoneProvisionService::handleRequest(null, '001565aabbcc.cfg', '192.168.1.20', '');
         $this->assertSame(403, $res['status'], 'no allowed networks: MAC-based names are refused');
@@ -525,9 +527,20 @@ final class PhoneProvisionTest extends TestCase
     public function testAllowedNetworksAlsoGuardTokenUrls(): void
     {
         $phone = $this->addPhone('001565aabbcc', 'yealink-t46u');
+        $this->setSetting('provision_allowed_networks', '');
+        $this->assertSame(403, PhoneProvisionService::handleRequest($phone['token'], '001565aabbcc.cfg', '192.0.2.10', '')['status']);
         $this->setSetting('provision_allowed_networks', '10.0.0.0/8');
         $this->assertSame(403, PhoneProvisionService::handleRequest($phone['token'], '001565aabbcc.cfg', '203.0.113.5', '')['status']);
         $this->assertSame(200, PhoneProvisionService::handleRequest($phone['token'], '001565aabbcc.cfg', '10.20.30.40', '')['status']);
+    }
+
+    public function testHttpRequiresAnExplicitOptInAndAllowedNetwork(): void
+    {
+        $phone = $this->addPhone('001565aabbcc', 'yealink-t46u');
+        $this->assertSame(403, PhoneProvisionService::handleRequest($phone['token'], '001565aabbcc.cfg', '192.0.2.10', '', false)['status']);
+        $this->setSetting('provision_allow_http', '1');
+        $this->assertSame(403, PhoneProvisionService::handleRequest($phone['token'], '001565aabbcc.cfg', '203.0.113.5', '', false)['status']);
+        $this->assertSame(200, PhoneProvisionService::handleRequest($phone['token'], '001565aabbcc.cfg', '192.0.2.10', '', false)['status']);
     }
 
     public function testUnknownMacLandsInWaitingPhonesAndCanBeAssigned(): void
@@ -726,9 +739,9 @@ final class PhoneProvisionTest extends TestCase
             $set->execute(['provision_sip_server', '192.168.1.70']);
             $set->execute(['provision_base_url', 'http://192.168.1.70']);
             $this->assertSame('192.168.1.70', PhoneProvisionService::sipServer());
-            $this->assertSame('http://192.168.1.70/provision/', NetworkServicesService::provisioningUrl());
-            $set->execute(['provision_base_url', '192.168.1.70:8080']);           // no scheme: http
-            $this->assertSame('http://192.168.1.70:8080/provision/', NetworkServicesService::provisioningUrl());
+            $this->assertSame('https://192.168.1.70/provision/', NetworkServicesService::provisioningUrl());
+            $set->execute(['provision_base_url', '192.168.1.70:8080']);
+            $this->assertSame('https://192.168.1.70:8080/provision/', NetworkServicesService::provisioningUrl());
         } finally {
             getDB()->exec("DELETE FROM sys_settings WHERE setting_key IN ('provision_sip_server', 'provision_base_url')");
         }

@@ -269,6 +269,7 @@ final class CiscoCallManagerTemplateTest extends TestCase
             PhoneProvisionService::saveSettings([
                 'csrf_token' => 'cm-test-csrf',
                 'provision_cisco_load' => 'SIP42.9-4-2SR3-1S',
+                'provision_allowed_networks' => '192.0.2.0/24',
             ] + ['provision_codecs' => PhoneProvisionService::CODECS] + PhoneProvisionService::settings());
 
             $id = PhoneProvisionService::upsertPhone(0, '00:15:65:AA:BB:CC', 'cisco-cm-7962g', $userId);
