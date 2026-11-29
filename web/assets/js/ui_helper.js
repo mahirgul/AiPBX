@@ -103,6 +103,17 @@ const UIHelper = {
     },
 
     /**
+     * Milliseconds until a screen that refreshes itself asks the server again. A tab in front asks every
+     * `visibleMs`; after failed requests it waits twice as long each time (at most 30 s); a tab behind another
+     * one asks every 45 s, which still keeps the session from idling out. The +-10 % spread keeps the agents'
+     * screens from all asking in the same second.
+     */
+    pollDelay(failures = 0, visibleMs = 5000) {
+        const base = document.hidden ? 45000 : Math.min(visibleMs * Math.pow(2, failures), 30000);
+        return base * (0.9 + Math.random() * 0.2);
+    },
+
+    /**
      * Universal Table Search Filter
      */
     filterTable(inputId, tableId) {

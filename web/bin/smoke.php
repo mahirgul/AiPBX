@@ -800,26 +800,23 @@ function check_lint(): void
     //    was committed without going through a parser — node was not
     //    installed.
     //
-    //    Without node the old rough count is kept as a fallback: a weak check
-    //    is better than none.
+    //    Without node there is no check here. The old fallback counted { and }
+    //    in the raw text and raised false alarms (a '{' inside a string or a
+    //    regular expression is not a brace): on 2026-11-28 a server
+    //    reported "unbalanced braces" for four files that node accepts, after
+    //    a successful update. Every release is checked with node in CI.
     $n++;
     exec('command -v node 2>/dev/null', $nodeOut, $nodeRet);
     $hasNode = ($nodeRet === 0 && !empty($nodeOut));
-    foreach (glob(SMOKE_ROOT . '/assets/js/*.js') as $f) {
+    if (!$hasNode) {
+        echo "  (node is not installed: JavaScript syntax is not checked on this server)\n";
+    }
+    foreach ($hasNode ? glob(SMOKE_ROOT . '/assets/js/*.js') : [] as $f) {
         if (preg_match('/\.min\.js$/', basename($f))) { continue; }
-        if ($hasNode) {
-            $o3 = [];
-            exec('node --check ' . escapeshellarg($f) . ' 2>&1', $o3, $ret3);
-            if ($ret3 !== 0) {
-                fail('lint', basename($f), 'node --check: ' . trim(implode(' | ', array_slice($o3, 0, 3))));
-            }
-        } else {
-            $src = file_get_contents($f);
-            $open = substr_count($src, '{');
-            $close = substr_count($src, '}');
-            if ($open !== $close) {
-                fail('lint', basename($f), "unbalanced braces ({ $open / } $close) [no node]");
-            }
+        $o3 = [];
+        exec('node --check ' . escapeshellarg($f) . ' 2>&1', $o3, $ret3);
+        if ($ret3 !== 0) {
+            fail('lint', basename($f), 'node --check: ' . trim(implode(' | ', array_slice($o3, 0, 3))));
         }
     }
 

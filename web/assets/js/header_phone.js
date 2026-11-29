@@ -152,7 +152,7 @@ function handleHeaderBreakChange(reason) {
             if (data.success) {
                 if (window.notify) window.notify.success(__('js.phone.break_end'));
                 // Refresh the agent screen at once if it is open (there was no checkAgentStatus function).
-                if (typeof loadAgentQueues === "function") loadAgentQueues();
+                if (typeof refreshAgentState === "function") refreshAgentState();
             } else {
                 if (window.notify) window.notify.error(data.error || __('js.phone.err_break_end'));
             }
@@ -171,7 +171,7 @@ function handleHeaderBreakChange(reason) {
             if (data.success) {
                 if (window.notify) window.notify.warning(__("js.phone.break_started", reason));
                 // Refresh the agent screen at once if it is open (there was no checkAgentStatus function).
-                if (typeof loadAgentQueues === "function") loadAgentQueues();
+                if (typeof refreshAgentState === "function") refreshAgentState();
             } else {
                 if (window.notify) window.notify.error(data.error || __('js.phone.err_break'));
             }
