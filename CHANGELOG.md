@@ -11,6 +11,12 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.82.9
+
+### Added
+
+- **PBX MCP Server pilot.** The bundled plugin starts disabled. Enable it under **Integrations → Plugins** and connect a native MCP client over HTTPS with a dedicated `mcp:read` API key. The four tools return health checks, extension status, queue summaries and aggregate call statistics. See the [setup guide](https://github.com/mahirgul/AiPBX/blob/v1.82.9/docs/pbx-mcp.md).
+
 ## 1.82.8
 
 ### Security

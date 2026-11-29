@@ -25,6 +25,7 @@ This directory contains the **official plugins** bundled with AiPBX. Community p
 | [`ai-call-analysis`](./ai-call-analysis/plugin.json) | `ai` | AiPBX Official Team | Call recording transcription, AI summaries, and automatic quality review (Auto-QA) |
 | [`ai-knowledge`](./ai-knowledge/plugin.json) | `ai` | AiPBX Official Team | Upload TXT documents, index chunks via AI Gateway embeddings, and ground Assistant & Voice Apps answers with role-based access control |
 | [`pbx-assistant`](./pbx-assistant/plugin.json) | `ai` | AiPBX Official Team | Experimental. Chat with the PBX: plain-language changes with a preview and undo |
+| [`pbx-mcp`](./pbx-mcp/plugin.json) | `integration` | AiPBX Official Team | Experimental read-only MCP endpoint for health, extensions, queues and call totals |
 
 ## Community Plugins (`type: "community"`)
 

@@ -113,11 +113,11 @@ function turnIceServer(string $user, int $ttl = 3600, ?string $host = null): ?ar
 }
 
 // Hardened Session Configuration for Public Security
-// Stateless /api/v1/* requests carrying an Authorization header (and internal
-// loopback helpers that define AIPBX_NO_SESSION) use an in-memory $_SESSION
-// array so they never write session files or emit Set-Cookie headers.
+// Bearer-authenticated API requests, the MCP endpoint and internal loopback
+// helpers marked AIPBX_NO_SESSION never write session files or emit cookies.
 $_reqUriPath = (string)parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
 if (defined('AIPBX_NO_SESSION')
+    || rtrim($_reqUriPath, '/') === '/api/plugins/pbx-mcp'
     || (str_starts_with($_reqUriPath, '/api/v1/') && !empty($_SERVER['HTTP_AUTHORIZATION']))) {
     if (!isset($_SESSION)) {
         $_SESSION = [];
