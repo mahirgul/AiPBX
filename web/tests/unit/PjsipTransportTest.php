@@ -200,4 +200,47 @@ final class PjsipTransportTest extends TestCase
         $stmt->execute(['tls_method']);
         $this->assertSame('tlsv1_2,tlsv1_3', $stmt->fetchColumn());
     }
+
+    public function testGeneralSaveValidatesAndStoresPjsipPortsAndAddressesTogether(): void
+    {
+        $this->db->beginTransaction();
+        $previousPending = $_SESSION['pending_sync_marked'] ?? null;
+        try {
+            $before = NetworkSettingsService::serverSettings();
+            $tlsPort = getSystemSetting('pjsip_tls_port', '5061');
+            $newPort = $tlsPort === '5071' ? '5072' : '5071';
+            $post = [
+                'csrf_token' => getCSRFToken(),
+                'pjsip_tls_port' => $newPort,
+                'server_ip' => '192.0.2.20',
+                'pjsip_external_media_ip' => '203.0.113.20',
+                'pjsip_local_net' => '',
+            ];
+
+            $result = AsteriskSettingsService::saveSettings($post + ['pjsip_external_ip' => '']);
+            $this->assertFalse($result['success']);
+            $this->assertSame($tlsPort, getSystemSetting('pjsip_tls_port', '5061'));
+            $this->assertSame($before, NetworkSettingsService::serverSettings());
+
+            $result = AsteriskSettingsService::saveSettings($post + ['pjsip_external_ip' => 'pbx.example.test']);
+            $this->assertTrue($result['success'], $result['error'] ?? '');
+            $this->assertSame($newPort, getSystemSetting('pjsip_tls_port'));
+            $settings = NetworkSettingsService::serverSettings();
+            $this->assertSame('192.0.2.20', $settings['server_ip']);
+            $this->assertSame('', $settings['pjsip_local_net']);
+            $stmt = $this->db->query("SELECT keyword, data FROM pjsipsettings WHERE keyword IN ('externip_val', 'externmedia_val', 'tls_bindport', 'localnet_0')");
+            $mirrored = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
+            $this->assertSame('pbx.example.test', $mirrored['externip_val']);
+            $this->assertSame('203.0.113.20', $mirrored['externmedia_val']);
+            $this->assertSame($newPort, $mirrored['tls_bindport']);
+            $this->assertArrayNotHasKey('localnet_0', $mirrored);
+        } finally {
+            $this->db->rollBack();
+            if ($previousPending === null) {
+                unset($_SESSION['pending_sync_marked']);
+            } else {
+                $_SESSION['pending_sync_marked'] = $previousPending;
+            }
+        }
+    }
 }
