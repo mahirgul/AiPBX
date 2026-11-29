@@ -108,6 +108,7 @@ catalog or as uploaded ZIPs. See each guide for its minimum version and installa
 | 🧠 [Local TTS (Plugin)](local-ai.md) | `ailocal` | Local TTS & detectors (`aipbx-ai`): EMA Lightning, Piper and Kokoro voices, plus Silero VAD and Smart Turn |
 | 🤖 [AI Voice Agent & Settings](ai-settings.md) | Built-in `/ai-agent` | Cascade and Realtime voice agents, ARI and AudioSocket, external DB tools, DTMF and outbound IVR navigation |
 | ✨ [PBX Assistant (experimental)](assistant.md) | `pbx-assistant` | Plain-language PBX changes with a preview before apply, the audit trail, undo, read-only reports, shortcuts to pages and settings, and answers from the Knowledge Base |
+| [PBX MCP Server (pilot)](pbx-mcp.md) | `pbx-mcp` | Read system health, extension status, queue summaries and aggregate call statistics from an MCP client |
 | 📡 [Signaling capture](signaling.md) | Troubleshooting → SIP capture settings | What `res_hep` sends to the local `aipbx-signaling` daemon, the `pbx_signaling_events` table, `.pcap` capture files, and retention (off by default) |
 | 📮 [Voicemail](voicemail.md) | PBX settings → Voicemail | Mailboxes, listening (\*97/\*98, portal, apps, e-mail), message limits and PIN rules |
 | 📈 [Call quality](call-quality.md) | Troubleshooting → Call quality | Packet loss in both directions and jitter per trunk and extension from RTCP; a health check alarms when audio is lost |

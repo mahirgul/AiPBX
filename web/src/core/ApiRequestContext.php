@@ -22,8 +22,9 @@ final class ApiRequestContext
     /**
      * Authenticate the incoming API request via Bearer token (`apbx_...`)
      * or an active admin browser session (for interactive OpenAPI / admin tools).
+     * A dedicated bearer-only scope disables session authentication and wildcard grants.
      */
-    public static function authenticate(): void
+    public static function authenticate(?string $bearerOnlyScope = null): void
     {
         $authHeader = (string)($_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
         if ($authHeader === '' && function_exists('getallheaders')) {
@@ -32,8 +33,13 @@ final class ApiRequestContext
         }
 
         if (preg_match('/^Bearer\s+(apbx_[A-Za-z0-9_-]{20,80})$/i', trim($authHeader), $m)) {
-            self::authenticateBearerToken($m[1]);
+            self::authenticateBearerToken($m[1], $bearerOnlyScope);
             return;
+        }
+
+        if ($bearerOnlyScope !== null) {
+            header('WWW-Authenticate: Bearer');
+            ApiResponse::error('UNAUTHORIZED', 'An API bearer token is required.', 401);
         }
 
         // Allow logged-in admin session for browser-based GETs or CSRF-verified mutations.
@@ -59,7 +65,7 @@ final class ApiRequestContext
         );
     }
 
-    private static function authenticateBearerToken(string $rawToken): void
+    private static function authenticateBearerToken(string $rawToken, ?string $bearerOnlyScope): void
     {
         $hash = hash('sha256', $rawToken);
         $db = getDB();
@@ -68,11 +74,23 @@ final class ApiRequestContext
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$row || empty($row['is_active'])) {
+            if ($bearerOnlyScope !== null) {
+                header('WWW-Authenticate: Bearer error="invalid_token"');
+            }
             ApiResponse::error('INVALID_TOKEN', 'API token is invalid or has been revoked.', 401);
         }
 
         if (!empty($row['expires_at']) && strtotime((string)$row['expires_at']) < time()) {
+            if ($bearerOnlyScope !== null) {
+                header('WWW-Authenticate: Bearer error="invalid_token"');
+            }
             ApiResponse::error('TOKEN_EXPIRED', 'API token has expired.', 401);
+        }
+
+        $decodedScopes = json_decode((string)($row['scopes_json'] ?? '[]'), true);
+        $scopes = is_array($decodedScopes) ? array_values(array_map('strval', $decodedScopes)) : [];
+        if ($bearerOnlyScope !== null && $scopes !== [$bearerOnlyScope]) {
+            ApiResponse::error('FORBIDDEN_SCOPE', "A dedicated API token with only {$bearerOnlyScope} is required.", 403);
         }
 
         $clientIp = function_exists('getClientIP') ? getClientIP() : (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
@@ -95,8 +113,10 @@ final class ApiRequestContext
         }
 
         self::$tokenRow = $row;
-        $decodedScopes = json_decode((string)($row['scopes_json'] ?? '[]'), true);
-        self::$scopes = is_array($decodedScopes) ? array_values(array_map('strval', $decodedScopes)) : [];
+        self::$scopes = $scopes;
+        if ($bearerOnlyScope !== null) {
+            return;
+        }
 
         // Populate in-memory request context so existing services work without cookies
         self::$internalCsrf = bin2hex(random_bytes(32));

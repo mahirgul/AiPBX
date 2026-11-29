@@ -6,9 +6,9 @@ welcome there.
 
 ## Upcoming work
 
-- **PBX MCP server.** Pilot read-only system health, extension status, queue summaries, and
-  call statistics for authorized external MCP clients. Evaluate configuration changes with
-  portal approval and the existing audit and Apply workflow after the pilot.
+- **PBX MCP server.** Test the [read-only pilot](pbx-mcp.md) with MCP clients that can send a
+  bearer header. Add OAuth discovery and delegated PBX permissions for remote clients, then
+  evaluate configuration changes with portal approval, auditing and the existing Apply workflow.
 
 ## Delivered updates (reviewed 19 November 2026)
 
