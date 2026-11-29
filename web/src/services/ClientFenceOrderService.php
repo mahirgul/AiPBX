@@ -5,17 +5,12 @@ declare(strict_types=1);
 require_once __DIR__ . '/ExtensionService.php';
 require_once __DIR__ . '/MobilePairingService.php';
 require_once dirname(__DIR__) . '/asterisk_sync.php';
+require_once dirname(__DIR__) . '/core/PluginManager.php';
 
 final class ClientFenceOrderService
 {
     public static function process(int $tokenId, int $orderId, string $action, string $csrf): array
     {
-        $start = filter_var(portalEnv('AIPBX_CLIENTFENCE_EXTENSION_START'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 100, 'max_range' => 999999]]);
-        $end = filter_var(portalEnv('AIPBX_CLIENTFENCE_EXTENSION_END'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 100, 'max_range' => 999999]]);
-        if ($start === false || $end === false || $end < $start || $end - $start >= 1000) {
-            throw new DomainException('ClientFence provisioning is not configured on this PBX.', 503);
-        }
-
         $db = getDB();
         $lock = 'aipbx_clientfence_' . substr(hash('sha256', DB_NAME), 0, 24);
         if ((int) DBHelper::fetchColumn('SELECT GET_LOCK(?, 5)', [$lock]) !== 1) {
@@ -37,10 +32,10 @@ final class ClientFenceOrderService
                 throw new DomainException('No SIP account has been provisioned for this order.', 404);
             }
             if (!$mapping) {
-                $mapping = self::allocate($start, $end, $orderId, $csrf);
+                $mapping = self::allocate($orderId, $csrf);
                 DBHelper::insert('sys_clientfence_orders', ['token_id' => $tokenId, 'order_id' => $orderId] + $mapping);
             } elseif ($mapping['user_id'] === null && $action === 'resume') {
-                $mapping = self::allocate($start, $end, $orderId, $csrf);
+                $mapping = self::allocate($orderId, $csrf);
                 $db->prepare('UPDATE sys_clientfence_orders SET user_id = ?, extension = ?, state = ? WHERE token_id = ? AND order_id = ?')
                     ->execute([$mapping['user_id'], $mapping['extension'], $mapping['state'], $tokenId, $orderId]);
             }
@@ -70,12 +65,34 @@ final class ClientFenceOrderService
         }
     }
 
-    private static function allocate(int $start, int $end, int $orderId, string $csrf): array
+    private static function settings(): array
     {
-        $group = filter_var(portalEnv('AIPBX_CLIENTFENCE_PERMISSION_GROUP'), FILTER_VALIDATE_INT);
-        $outbound = filter_var(portalEnv('AIPBX_CLIENTFENCE_OUTBOUND_GROUP'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 99]]);
-        if (!$group || $outbound === false || !DBHelper::fetchColumn('SELECT id FROM pbx_permission_groups WHERE id = ? AND is_active = 1', [$group])) {
-            throw new DomainException('Set an active calling permission group and an outbound route group on the PBX.', 503);
+        if (PluginManager::isEnabled('clientfence-orders')) {
+            return PluginManager::getAllSettings('clientfence-orders');
+        }
+        return [
+            'extension_start' => portalEnv('AIPBX_CLIENTFENCE_EXTENSION_START'),
+            'extension_end' => portalEnv('AIPBX_CLIENTFENCE_EXTENSION_END'),
+            'permission_group' => portalEnv('AIPBX_CLIENTFENCE_PERMISSION_GROUP'),
+            'outbound_group' => portalEnv('AIPBX_CLIENTFENCE_OUTBOUND_GROUP'),
+        ];
+    }
+
+    private static function allocate(int $orderId, string $csrf): array
+    {
+        $settings = self::settings();
+        $bounds = ['options' => ['min_range' => 100, 'max_range' => 999999]];
+        $start = filter_var($settings['extension_start'] ?? '', FILTER_VALIDATE_INT, $bounds);
+        $end = filter_var($settings['extension_end'] ?? '', FILTER_VALIDATE_INT, $bounds);
+        if ($start === false || $end === false || $end < $start || $end - $start >= 1000) {
+            throw new DomainException('ClientFence provisioning is not configured on this PBX.', 503);
+        }
+
+        $group = filter_var($settings['permission_group'] ?? '', FILTER_VALIDATE_INT);
+        $outbound = filter_var($settings['outbound_group'] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 99]]);
+        if ($group === false || $group <= 1 || $outbound === false
+            || !DBHelper::fetchColumn("SELECT id FROM pbx_permission_groups WHERE id = ? AND is_active = 1 AND default_action = 'deny'", [$group])) {
+            throw new DomainException('Set an active default-deny calling permission group and an outbound route group on the PBX.', 503);
         }
 
         $reservations = getDB()->prepare('SELECT extension FROM sys_clientfence_orders WHERE CAST(extension AS UNSIGNED) BETWEEN ? AND ?');
