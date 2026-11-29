@@ -83,6 +83,19 @@ data, password-reset tokens and phones' admin passwords are left out of every re
   - `GET|POST /api/v1/conferences`, `GET|PATCH|DELETE /api/v1/conferences/{id}`
   - `GET|POST /api/v1/time-conditions`, `GET|POST /api/v1/time-groups`
   - `GET|POST /api/v1/web-widgets`, `GET|DELETE /api/v1/web-widgets/{id}`
+- **ClientFence SIP products**:
+  - `PUT /api/v1/clientfence/{order_id}` allocates a single extension for the order.
+    Retrying returns the original account, even after suspension or cancellation.
+  - `GET /api/v1/clientfence/{order_id}` returns the extension, order state,
+    whether the account is enabled, and whether its extension change awaits Apply.
+  - `POST /api/v1/clientfence/{order_id}/{suspend|resume|cancel|pairing}` changes
+    the linked account or generates a one-time mobile sign-in link for an active order.
+    Cancellation disables the account and retains the number and order mapping.
+    Cancelling before activation records the cancellation so a delayed activation retry
+    cannot open a SIP account for that order.
+  - Use one dedicated bearer token with `clientfence:write` per ClientFence installation.
+    Order IDs are scoped to the token's database ID. Keep that token record for the
+    lifetime of its orders. Apply queued changes from the PBX portal.
 - **Live Calls & Records**:
   - `GET /api/v1/calls/active`
   - `POST /api/v1/calls/originate` — `{"from_extension": "19000", "to_number": "0532…",

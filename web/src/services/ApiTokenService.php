@@ -15,6 +15,7 @@ class ApiTokenService
         'users:write'   => 'Users & Roles (Write)',
         'pbx:read'      => 'Extensions, Trunks, Routes, IVRs, Time Conditions, Ring Groups, Conferences (Read)',
         'pbx:write'     => 'Extensions, Trunks, Routes, IVRs, Time Conditions, Ring Groups, Conferences (Write)',
+        'clientfence:write' => 'ClientFence SIP orders (Provision, Suspend, Pair)',
         'queues:read'   => 'Queues, Agents, Wallboard & Queue Reports (Read)',
         'queues:write'  => 'Queues & Live Agent Control (Write)',
         'calls:read'    => 'Active Calls, CDRs, Recordings & Voicemail (Read)',
