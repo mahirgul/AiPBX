@@ -2,6 +2,8 @@
 
 var CAN_SPY = window.CC_BOARD_CAN_SPY;
 var boardUnifiedTimer = null;
+var boardPollFailures = 0;
+var boardVisibilityBound = false;
 var boardUnifiedClockTimer = null;
 
 function formatBoardSeconds(secs) {
@@ -76,10 +78,11 @@ function loadAllBoardData() {
         .then(res => res.json())
         .then(data => {
             if (data && data.success) {
+                boardPollFailures = 0;
                 renderWaitingCalls(data.calls || [], queueFilter);
             }
         })
-        .catch(() => {});
+        .catch(() => { boardPollFailures++; });
 
     // 3. Live agent states
     const p3 = fetch('/api/cc.php?action=get_supervisor_agents')
@@ -89,7 +92,7 @@ function loadAllBoardData() {
                 renderAgentsStatus(data.agents || [], queueFilter);
             }
         })
-        .catch(() => {});
+        .catch(() => { boardPollFailures++; });
 
     Promise.allSettled([p1, p2, p3]).finally(() => {
         if (icon) icon.classList.remove('fa-spin');
@@ -259,20 +262,32 @@ function toggleBoardFullscreen() {
     }
 }
 
+/** One refresh loop: it asks again after a delay that depends on the tab and on failures (UIHelper.pollDelay). */
+function scheduleBoardPoll() {
+    clearTimeout(boardUnifiedTimer);
+    boardUnifiedTimer = setTimeout(boardPoll, UIHelper.pollDelay(boardPollFailures));
+}
+
+function boardPoll() {
+    if (!document.getElementById('cc-board-root')) { clearTimeout(boardUnifiedTimer); return; }   // the page was left
+    loadAllBoardData();
+    scheduleBoardPoll();
+}
+
 function initUnifiedBoardPage() {
     if (!document.getElementById('cc-board-root')) return;
 
     loadAllBoardData();
     updateBoardClock();
 
-    if (boardUnifiedTimer) clearInterval(boardUnifiedTimer);
-    boardUnifiedTimer = setInterval(() => {
-        if (document.getElementById('cc-board-root')) {
-            loadAllBoardData();
-        } else {
-            clearInterval(boardUnifiedTimer);
-        }
-    }, 5000);
+    scheduleBoardPoll();
+    if (!boardVisibilityBound) {
+        boardVisibilityBound = true;
+        // Back in front: show the current state at once instead of waiting for the slow turn of a hidden tab.
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden && document.getElementById('cc-board-root')) boardPoll();
+        });
+    }
 
     if (boardUnifiedClockTimer) clearInterval(boardUnifiedClockTimer);
     boardUnifiedClockTimer = setInterval(() => {

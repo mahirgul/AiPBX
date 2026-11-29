@@ -6,6 +6,7 @@
  */
 require_once __DIR__ . '/../config.php';
 require_once __DIR__ . '/../auth.php';
+require_once __DIR__ . '/../src/services/CcAsteriskSnapshot.php';
 header('Content-Type: application/json');
 
 $action = $_GET['action'] ?? $_POST['action'] ?? '';
@@ -15,7 +16,7 @@ $action = $_GET['action'] ?? $_POST['action'] ?? '';
 // pickup_call/save_call_note need admin/cc_agent/cc_manager.
 // (This role was designed as a "viewer"; being able to see the queue
 // monitoring/board pages must not mean those pages can START calls.)
-$READ_ONLY_SAFE_ACTIONS = ['get_callbacks', 'get_status', 'get_queues', 'get_live_calls', 'get_supervisor_agents', 'get_board_stats', 'my_cdrs', 'get_call_note', 'get_pending_note'];
+$READ_ONLY_SAFE_ACTIONS = ['agent_state', 'get_callbacks', 'get_status', 'get_queues', 'get_live_calls', 'get_supervisor_agents', 'get_board_stats', 'my_cdrs', 'get_call_note', 'get_pending_note'];
 $allowed_roles = ['admin', 'cc_agent', 'cc_manager'];
 if (in_array($action, $READ_ONLY_SAFE_ACTIONS, true)) {
     $allowed_roles[] = 'read_only_admin';
@@ -42,6 +43,8 @@ if (!in_array($action, $READ_ONLY_SAFE_ACTIONS, true)) {
         echo json_encode(['success' => false, 'error' => t('common.invalid_csrf')]);
         exit;
     }
+    // The queues or the channels may be different when this action ends: the next read asks Asterisk again.
+    register_shutdown_function([CcAsteriskSnapshot::class, 'invalidate']);
 }
 
 $db = getDB();
@@ -57,7 +60,8 @@ require_once __DIR__ . '/cc_actions/cc_lib.php';
 
 // Action → file map (exact whitelist)
 $ACTION_FILES = [
-    'get_callbacks'         => 'callbacks.php',
+    'agent_state'           => 'agent_state.php',
+    'get_callbacks'         => 'agent_state.php',
     'originate_callback'    => 'calls.php',
     'originate'             => 'calls.php',
     'hangup'                => 'calls.php',
@@ -70,10 +74,10 @@ $ACTION_FILES = [
     'unpause'               => 'agent.php',
     'get_status'            => 'agent.php',
     'auto_login'            => 'agent.php',
-    'get_queues'            => 'queues.php',
+    'get_queues'            => 'agent_state.php',
     'toggle_queue'          => 'queues.php',
     'get_supervisor_agents' => 'queues.php',
-    'get_live_calls'        => 'queues.php',
+    'get_live_calls'        => 'agent_state.php',
     'get_board_stats'       => 'board.php',
     'my_cdrs'               => 'cdrs.php',
     'get_call_note'         => 'notes.php',
@@ -88,3 +92,7 @@ if (!isset($ACTION_FILES[$action])) {
 }
 
 require __DIR__ . '/cc_actions/' . $ACTION_FILES[$action];
+
+if ($ACTION_FILES[$action] === 'agent_state.php') {
+    ccSendAgentState($action, $db, $user_ext, (int)$user['id']);
+}

@@ -75,7 +75,7 @@ if ($action === 'get_board_stats') {
     $abandon_rate = $total_calls > 0 ? round(($abandoned_calls / $total_calls) * 100) : 0;
 
     // --- Live state (current queue/agent state, independent of the date range) ---
-    @exec("asterisk -rx " . escapeshellarg("queue show"), $raw_q_output);
+    $raw_q_output = CcAsteriskSnapshot::lines('queue show');
     $parsed = parseAsteriskQueuesOutput($raw_q_output);
 
     $db_queues_stmt = $db->query("SELECT queue_name, members_json FROM pbx_queues WHERE is_active = 1");
