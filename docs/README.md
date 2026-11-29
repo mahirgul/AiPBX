@@ -2,7 +2,7 @@
 
 # AiPBX Documentation
 
-Administrator documentation for AiPBX on 64-bit Linux (Ubuntu 26.04 LTS+, Debian 13+, Raspberry Pi OS 64-bit, and Armbian on x86_64 & ARM64). Start with the
+Administrator documentation for AiPBX on Ubuntu Server 26.04 LTS or later on amd64 and arm64. Start with the
 [installation guide](../INSTALL.md), then use the pages below while configuring the system.
 
 > 🖥️ **Live demo:** [aipbx.bid/demo](https://aipbx.bid/demo/) shows every page of the portal with made-up data, without installing anything.

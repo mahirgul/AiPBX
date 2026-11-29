@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ============================================================================
 # AI PBX — Fresh Install Script
-# Supported: Ubuntu 26.04 LTS+, Debian 13+, 64-bit Raspberry Pi OS / Armbian
+# Supported for fresh installs: Ubuntu 26.04 LTS+ (64-bit)
 # Architectures: x86_64 (amd64), aarch64 (arm64)
 #
 # Usage:
@@ -110,40 +110,28 @@ case "$ARCH" in
         ;;
 esac
 
-# --- Supported OS: Ubuntu 26.04 LTS+, Debian 13+, or Debian-derivatives (Raspberry Pi OS 64-bit, Armbian) ---
-# The PHP dependencies (Symfony 8 via Phinx, composer.lock) need PHP >= 8.4.1
-# and the portal targets Asterisk 22. Ubuntu 26.04+ and Debian 13+ (Trixie) provide
-# these out of the box. Other Debian derivatives are supported if PHP >= 8.4 is present.
-# Set AIPBX_SKIP_OS_CHECK=1 to bypass.
+# Ubuntu 26.04 supplies PHP and Asterisk 22 on both supported architectures.
+# Existing installations with compatible packages can still receive upgrades.
 if [[ "${AIPBX_SKIP_OS_CHECK:-0}" != 1 ]]; then
     OS_ID="$(. /etc/os-release 2>/dev/null; echo "${ID:-unknown}")"
-    OS_ID_LIKE="$(. /etc/os-release 2>/dev/null; echo "${ID_LIKE:-}")"
     OS_VER="$(. /etc/os-release 2>/dev/null; echo "${VERSION_ID:-0}")"
 
     IS_SUPPORTED=0
-    if [[ "$OS_ID" == "ubuntu" ]]; then
-        if [[ "$(printf '%s\n' 26.04 "$OS_VER" | sort -V | head -1)" == 26.04 ]]; then
-            IS_SUPPORTED=1
-        fi
-    elif [[ "$OS_ID" == "debian" || "$OS_ID" == "raspbian" || "$OS_ID" == "armbian" || "$OS_ID_LIKE" =~ (debian|ubuntu) ]]; then
-        if [[ "$OS_VER" =~ ^[0-9]+$ ]] && [[ "$OS_VER" -ge 13 ]]; then
-            IS_SUPPORTED=1
-        elif [[ "$OS_VER" == "0" || -z "$OS_VER" ]]; then
-            # Debian testing/sid has VERSION_ID empty or 0
-            IS_SUPPORTED=1
-        fi
+    if [[ "$OS_ID" == ubuntu && "$(printf '%s\n' 26.04 "$OS_VER" | sort -V | head -1)" == 26.04 ]]; then
+        IS_SUPPORTED=1
+    else
+        for arg in "$@"; do
+            if [[ "$arg" == --upgrade && -f /etc/ai-pbx.env ]] &&
+                [[ "$(php -r 'echo PHP_VERSION_ID;' 2>/dev/null || echo 0)" -ge 80401 ]] &&
+                asterisk -V 2>/dev/null | grep -qE '^Asterisk 22([.]|$)'; then
+                IS_SUPPORTED=1
+                warn "Upgrading an existing installation with PHP 8.4.1+ and Asterisk 22 on ${OS_ID} ${OS_VER}."
+                break
+            fi
+        done
     fi
-
-    # Fallback: if on a Debian-family OS and PHP >= 8.4 is already installed (e.g. via Sury PPA on Debian 12 / RPi OS)
-    if [[ "$IS_SUPPORTED" -eq 0 ]] && command -v php >/dev/null 2>&1; then
-        PHP_VER="$(php -r 'echo PHP_VERSION;' 2>/dev/null || echo 0)"
-        if [[ "$(printf '%s\n' 8.4.1 "$PHP_VER" | sort -V | head -1)" == 8.4.1 ]]; then
-            IS_SUPPORTED=1
-        fi
-    fi
-
     if [[ "$IS_SUPPORTED" -eq 0 ]]; then
-        error "AiPBX officially supports 64-bit Ubuntu 26.04 LTS+, Debian 13 (Trixie)+, or 64-bit Raspberry Pi OS / Armbian (detected: ${OS_ID} ${OS_VER} on ${ARCH}). Prerequisites: PHP >= 8.4 and Asterisk 22. If your system meets these prerequisites (e.g. via Sury PPA or backports), set AIPBX_SKIP_OS_CHECK=1 to try anyway."
+        error "Fresh installs are supported on 64-bit Ubuntu 26.04 LTS or later (detected: ${OS_ID} ${OS_VER} on ${ARCH}). If your configured APT repositories provide PHP >= 8.4.1 and Asterisk 22, set AIPBX_SKIP_OS_CHECK=1 for a custom installation."
     fi
 fi
 
