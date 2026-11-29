@@ -90,6 +90,12 @@ Three brakes, all off until switched on:
   **Before 1.76.0 the rules of a group never matched** and only its default action applied: after
   updating, check each group's rules, because they now take effect.
 
+The built-in dial permission group (ID 1) allows calls to every destination an outbound
+route can reach. Before connecting a paid trunk, assign extensions to an active group with
+default action **Deny** and add rules for the destinations they need. Apply matching
+destination restrictions and a spend limit with the SIP provider. New ClientFence orders
+require an active default-deny group.
+
 One brake is on from the start: a user can send 30 faxes an hour (*Fax → Fax Settings*; 0 turns it off,
 administrators are not limited). Deleting faxes does not free the limit, so a stolen account cannot
 hide what it sends and carry on.
