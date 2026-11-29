@@ -28,6 +28,8 @@ Size the server and network for the number of media streams and test the intende
 
 ## Join as a guest
 
+![The guest link opens a lobby that verifies admission before connecting the browser to the meeting](img/meeting-guest-flow.svg)
+
 Open the shared `/meet/<token>` link or the individual link from the invitation email. The lobby
 shows the meeting and its current availability. Allow microphone/camera access in the browser and
 join when the room is open. HTTPS, WebSocket signaling and the WebRTC media path must be reachable;

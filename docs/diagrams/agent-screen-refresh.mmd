@@ -1,0 +1,48 @@
+---
+config:
+  layout: elk
+  elk:
+    nodePlacementStrategy: BRANDES_KOEPF
+---
+flowchart TB
+%% @plate Refreshing the call-center agent screen
+%% @subtitle One authenticated request carries queue membership, live calls and callbacks.
+%% @scope REQUEST FLOW · BROWSER, PHP AND ASTERISK
+%% @table Local demo · 50 test sessions
+%% @row Metric|Before|After
+%% @row Requests per round|150|50
+%% @row Whole round|383–392 ms|136–148 ms
+%% @row Per-screen p95|91.8 ms|91.5 ms
+%% @note Measurement setup | Three rounds each on the local Apache demo. Per-screen p95 starts when the test client dispatches the request.
+%% @note Polling cadence | The visible screen refreshes about every five seconds. In a hidden tab it slows to about 45 seconds and refreshes immediately when you return.
+%% @note Snapshot lifetime | The queue and channel output is shared for 1.5 seconds. Call-center actions that change state invalidate it when they finish.
+%% @note What 304 saves | PHP checks the current response against the browser's ETag. A match removes the response body and leaves the current view in place.
+%% @classes
+  browser["`**Agent screen**
+  Queues, calls, callbacks`"]:::client
+  request["`**PHP · agent_state**
+  Check access`"]:::svc
+  snapshot["`**Asterisk snapshot**
+  Shared for 1.5 seconds`"]:::svc
+  sql[("`**MariaDB**
+  Queues and callbacks`")]:::db
+  cli["`**Asterisk CLI**
+  Queue and channel status`"]:::core
+  assemble["`**Build state response**`"]:::svc
+  compare{"`**ETag**
+  matches?`"}:::edge
+  unchanged["`**304 · unchanged**
+  Keep the current view`"]:::client
+  updated["`**200 · state snapshot**
+  Render the response`"]:::client
+
+  browser -->|one GET| request
+  request --> snapshot
+  request --> sql
+  snapshot -->|cache hit| assemble
+  snapshot -->|cache miss| cli
+  cli -->|fresh output| assemble
+  sql --> assemble
+  assemble --> compare
+  compare -->|yes| unchanged
+  compare -->|no| updated

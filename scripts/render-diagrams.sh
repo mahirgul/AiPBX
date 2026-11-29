@@ -37,10 +37,24 @@ fi
 
 for n in "${names[@]}"; do
     [ -f "$SRC/$n.mmd" ] || { echo "No such diagram: $n" >&2; exit 1; }
-    # "%% @classes" pulls in the shared colours, so every diagram looks the same.
-    sed -e "/^%% @classes$/{r $SRC/_classes.mmd" -e 'd}' "$SRC/$n.mmd" > "$TMP/$n.mmd"
+    classes="$SRC/_classes.mmd"
+    config="$SRC/mermaid-config.json"
+    svg_id="diagram-$n"
+    plate=false
+    if grep -q '^%% @plate ' "$SRC/$n.mmd"; then
+        classes="$SRC/_plate-classes.mmd"
+        config="$SRC/mermaid-plate-config.json"
+        svg_id="$svg_id-flow"
+        plate=true
+    fi
+    sed -e "/^%% @classes$/{r $classes" -e 'd}' "$SRC/$n.mmd" > "$TMP/$n.mmd"
     PUPPETEER_SKIP_DOWNLOAD=1 npx -y "@mermaid-js/mermaid-cli@$MMDC_VERSION" -q \
-        -i "$TMP/$n.mmd" -o "$OUT/$n.svg" -c "$SRC/mermaid-config.json" \
-        -p "$TMP/puppeteer.json" -b white -I "diagram-$n"
+        -i "$TMP/$n.mmd" -o "$TMP/$n.svg" -c "$config" \
+        -p "$TMP/puppeteer.json" -b white -I "$svg_id"
+    if "$plate"; then
+        node "$ROOT/scripts/diagram-plate.mjs" "$SRC/$n.mmd" "$TMP/$n.svg" "$OUT/$n.svg" "diagram-$n"
+    else
+        cp "$TMP/$n.svg" "$OUT/$n.svg"
+    fi
     echo "docs/img/$n.svg"
 done

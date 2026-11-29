@@ -143,6 +143,8 @@ Never paste either environment file or `settings.key` into a ticket: they hold e
 
 ## 5. Apply: from the database to Asterisk
 
+![Apply saves pending revisions, regenerates one area at a time, and restores previous files if a reload fails](img/asterisk-apply.svg)
+
 1. A page saves to the database and marks its area as pending (`sys_pending_sync`).
 2. **Apply** (or `php /opt/aipbx/web/src/asterisk_sync.php`, which regenerates everything) runs the
    generators in `web/src/sync/`, writes each file atomically, keeps the previous one as `.prev`, and

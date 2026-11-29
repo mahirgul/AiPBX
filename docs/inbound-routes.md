@@ -6,6 +6,8 @@ Optional per route: call recording and the channel language.
 
 ## Matching
 
+![How an inbound call tries exact routes, pattern matching and transit routing](img/inbound-route-matching.svg)
+
 - **A leading `+`** is kept. A carrier such as Twilio can deliver `+1844…`, and you can write the route that way or trim the number on the trunk.
 - The DID is compared with the number the trunk sends, **after** the trunk's
   [DID trimming](trunks.md#inbound-did-normalization). Define routes in exactly that format — if a NEC
