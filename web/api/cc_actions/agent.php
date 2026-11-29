@@ -148,7 +148,7 @@ if ($action === 'unpause') {
 }
 
 if ($action === 'get_status') {
-    @exec("asterisk -rx " . escapeshellarg("queue show"), $raw_q_output);
+    $raw_q_output = CcAsteriskSnapshot::lines('queue show');
     $parsed_queues = parseAsteriskQueuesOutput($raw_q_output);
 
     $in_queue = false;
