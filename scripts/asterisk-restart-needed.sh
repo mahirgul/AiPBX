@@ -22,7 +22,7 @@
 repo="${1:?repo}"; from="${2:?from}"; to="${3:?to}"
 g() { git -c safe.directory="$repo" -C "$repo" "$@"; }
 
-if ! status_lines="$(g diff --name-status -M "$from" "$to" 2>/dev/null)"; then
+if ! status_lines="$(g diff --no-ext-diff --no-textconv --name-status -M "$from" "$to" -- 2>/dev/null)"; then
     echo "yes: cannot compare $from and $to"; exit 0
 fi
 epoch() { g show "$1:install.sh" 2>/dev/null | sed -n 's/^ASTERISK_RESTART_EPOCH=\([0-9][0-9]*\).*/\1/p' | head -1; }

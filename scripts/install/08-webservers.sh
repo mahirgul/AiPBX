@@ -422,6 +422,7 @@ for handler in /usr/local/lib/aipbx-priv/*.sh; do
     [[ -e "$INSTALL_DIR/conf/sbin/aipbx-priv.d/${handler##*/}" ]] || rm -f "$handler"
 done
 # Update command (sudo aipbx-update); the portal calls it through aipbx-priv.
+install -o root -g root -m 0755 "$INSTALL_DIR/scripts/asterisk-restart-needed.sh" /usr/local/sbin/aipbx-asterisk-restart-needed
 install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-update" /usr/local/sbin/aipbx-update
 # Daily database/configuration backup (cron below).
 install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-backup" /usr/local/sbin/aipbx-backup
