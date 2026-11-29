@@ -34,6 +34,20 @@ class MobilePairingService
             $stmt->execute([(int) $idOrExtension]);
             $user = $stmt->fetch(PDO::FETCH_ASSOC);
         }
+        return self::issueForAccount($user);
+    }
+
+    /** Pair an already-authorized account by its exact row ID. */
+    public static function issueForUserId(int $userId): array
+    {
+        $stmt = getDB()->prepare("SELECT id, username, role, extension, two_factor_enabled FROM sys_users
+                                 WHERE id = ? AND extension IS NOT NULL AND extension != '' LIMIT 1");
+        $stmt->execute([$userId]);
+        return self::issueForAccount($stmt->fetch(PDO::FETCH_ASSOC));
+    }
+
+    private static function issueForAccount(array|false $user): array
+    {
         if (!$user) {
             return ['success' => false, 'status' => 404, 'error' => t('srv_qr.err_pairing_none')];
         }

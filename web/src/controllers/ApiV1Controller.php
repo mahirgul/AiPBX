@@ -59,6 +59,8 @@ final class ApiV1Controller
                     self::handleRoles($method, $idOrSub);
                 case 'extensions':
                     ApiV1PbxHandlers::handleExtensions($method, $idOrSub, $subAction);
+                case 'clientfence':
+                    self::handleClientFence($method, $idOrSub, $subAction, $subId);
                 case 'trunks':
                     ApiV1PbxHandlers::handleTrunks($method, $idOrSub, $subAction);
                 case 'did-routes':
@@ -114,6 +116,36 @@ final class ApiV1Controller
             error_log('[ApiV1] ' . $e->getMessage());
             ApiResponse::error('SERVER_ERROR', 'Internal server error.', 500);
         }
+    }
+
+    private static function handleClientFence(string $method, ?string $order, ?string $action, ?string $extra): never
+    {
+        $token = ApiRequestContext::tokenRow();
+        if (!$token) {
+            ApiResponse::error('UNAUTHORIZED', 'A dedicated ClientFence API token is required.', 401);
+        }
+        ApiRequestContext::requireScope('clientfence:write');
+        header('Cache-Control: no-store');
+        $orderId = filter_var($order, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($orderId === false || $extra !== null) {
+            ApiResponse::error('INVALID_ORDER', 'A positive ClientFence order ID is required.', 400);
+        }
+        $operation = match (true) {
+            $method === 'PUT' && $action === null => 'activate',
+            $method === 'GET' && $action === null => 'status',
+            $method === 'POST' && in_array($action, ['suspend', 'resume', 'cancel', 'pairing'], true) => $action,
+            default => null,
+        };
+        if ($operation === null) {
+            ApiResponse::error('METHOD_NOT_ALLOWED', 'Unsupported ClientFence order operation.', 405);
+        }
+        require_once dirname(__DIR__) . '/services/ClientFenceOrderService.php';
+        try {
+            $result = ClientFenceOrderService::process((int) $token['id'], $orderId, $operation, ApiRequestContext::csrfToken());
+        } catch (DomainException $e) {
+            ApiResponse::error('CLIENTFENCE_ORDER', $e->getMessage(), $e->getCode());
+        }
+        ApiResponse::success($result);
     }
 
     // ------------------------------------------------------------------ System
