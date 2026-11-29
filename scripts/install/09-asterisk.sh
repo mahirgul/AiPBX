@@ -312,6 +312,14 @@ info "Syncing database endpoints and dialplan to Asterisk..."
 php /var/www/html/src/asterisk_sync.php \
     || warn "Asterisk configuration sync reported an error — open the portal and apply the pending changes"
 
+# Fresh installs and upgrades try the same signed binary for this Asterisk package.
+# Load it with the CLI so a running PBX needs no additional restart.
+if APT_LOCK_WAIT="$APT_LOCK_WAIT" /usr/local/sbin/aipbx-codec-g729 install --prebuilt-only; then
+    ok "G.729 codec available"
+else
+    warn "G.729 codec unavailable. For manual installation, run: sudo aipbx-codec-g729 install"
+fi
+
 systemctl restart aipbx-webhook-worker.service 2>/dev/null || true
 systemctl restart aipbx-call-events.service 2>/dev/null || true
 

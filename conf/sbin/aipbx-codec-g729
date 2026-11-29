@@ -1,0 +1,183 @@
+#!/bin/bash
+# aipbx-codec-g729 — install the G.729 codec module for Asterisk.
+#
+#   aipbx-codec-g729 install    download or build codec_g729.so and load it
+#   aipbx-codec-g729 install --prebuilt-only    install only a matching signed release
+#   aipbx-codec-g729 remove     unload and delete it
+#   aipbx-codec-g729 status     print "installed" or "not installed"
+#
+# Asterisk does not ship G.729. https://github.com/mahirgul/AiPBX-g729 builds
+# the open source asterisk-g72x translator against the open source bcg729
+# library (both GPL-3.0-or-later; no licence key, no Intel IPP) for each
+# supported system and signs the result. install downloads the file that
+# matches this system's Asterisk package, checks the Ed25519 signature and the
+# SHA-256, and loads it. If no prebuilt file matches, it builds the same
+# module from source here (installs asterisk-dev, libbcg729-dev, gcc, git).
+#
+# bcg729 is slower than the commercial codec: budget about one CPU core per
+# 100 simultaneously transcoded G.729 calls. A call that uses G.729 on both
+# sides is passed through and costs nothing extra.
+#
+# Needs Debian/Ubuntu, root and internet access. The module is a separate file
+# under Asterisk's module directory; a normal AiPBX update never touches it.
+# install.sh COPIES this file to /usr/local/sbin as root:root 0755.
+
+set -uo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export LC_ALL=C.UTF-8
+
+RELEASE_URL=https://github.com/mahirgul/AiPBX-g729/releases/latest/download
+REPO=https://github.com/arkadijs/asterisk-g72x.git
+COMMIT=5106838f3aabf8fe09fa3780a8e9d3ed4c2a0063
+MODULE=codec_g729.so
+
+# Public key that signs SHA256SUMS in AiPBX-g729 (also in its signing-public.pem).
+read -r -d '' SIGNING_KEY <<'EOF'
+-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAZQ733840xVFhLUl9rA8/GlC3UI/BtbODuHLjbNXskoY=
+-----END PUBLIC KEY-----
+EOF
+
+die() { echo "aipbx-codec-g729: $*" >&2; exit 1; }
+
+module_dir() {
+    local m
+    m="$(find /usr/lib /usr/local/lib -name codec_ulaw.so 2>/dev/null | head -1)"
+    [ -n "$m" ] || return 1
+    dirname "$m"
+}
+
+ast_cli() { timeout 10 asterisk -rx "$1" 2>/dev/null; }
+
+module_is_loaded() {
+    ast_cli "module show like $MODULE" | grep -E '^codec_g729\.so[[:space:]].*[[:space:]]Running[[:space:]]' >/dev/null
+}
+
+load_module() {
+    module_is_loaded && return 0
+    ast_cli "module load $MODULE" >/dev/null || return 1
+    module_is_loaded
+}
+
+cmd_status() {
+    local dir
+    dir="$(module_dir)" || { echo "not installed"; return 0; }
+    if [ -f "$dir/$MODULE" ]; then echo "installed"; else echo "not installed"; fi
+}
+
+# Downloads, verifies and prints the path of a prebuilt module for this system.
+# Returns 1 when none matches (the caller then builds from source) and 2 when a
+# signature or checksum check fails; the caller must stop on 2, so nothing from
+# a failed check is ever installed.
+fetch_prebuilt() {
+    local work="$1" ast_version os_id os_ver arch file
+    command -v curl >/dev/null && command -v openssl >/dev/null || return 1
+    # shellcheck disable=SC1091
+    . /etc/os-release
+    os_id="$ID"; os_ver="${VERSION_ID:-}"
+    arch="$(dpkg --print-architecture)"
+    ast_version="$(dpkg-query -W -f='${Version}' asterisk-modules 2>/dev/null)"
+    [ -n "$ast_version" ] || return 1
+
+    for f in MANIFEST.tsv SHA256SUMS SHA256SUMS.sig; do
+        curl -fsSL --connect-timeout 5 --max-time 15 -o "$work/$f" "$RELEASE_URL/$f" || return 1
+    done
+    printf '%s\n' "$SIGNING_KEY" > "$work/pub.pem"
+    openssl pkeyutl -verify -rawin -pubin -inkey "$work/pub.pem" \
+        -in "$work/SHA256SUMS" -sigfile "$work/SHA256SUMS.sig" >/dev/null 2>&1 \
+        || { echo "aipbx-codec-g729: signature of the download list is INVALID; refusing to install" >&2; return 2; }
+    (cd "$work" && grep ' MANIFEST.tsv$' SHA256SUMS | sha256sum -c --status) \
+        || { echo "aipbx-codec-g729: MANIFEST.tsv does not match the signed checksums" >&2; return 2; }
+
+    file="$(awk -F'\t' -v v="$ast_version" -v o="$os_id" -v r="$os_ver" -v a="$arch" \
+        '$1==v && $2==o && $3==r && $4==a {print $5; exit}' "$work/MANIFEST.tsv")"
+    [ -n "$file" ] || return 1
+
+    curl -fsSL --connect-timeout 5 --max-time 20 -o "$work/$file" "$RELEASE_URL/$file" || return 1
+    (cd "$work" && grep " $file\$" SHA256SUMS | sha256sum -c --status) \
+        || { echo "aipbx-codec-g729: $file does not match the signed checksums; refusing to install" >&2; return 2; }
+    printf '%s' "$work/$file"
+}
+
+build_local() {
+    local work="$1"
+    apt-get install -y --no-install-recommends gcc git libc6-dev asterisk-dev libbcg729-dev \
+        >/dev/null || die "could not install build dependencies"
+    git clone --quiet "$REPO" "$work/src" || die "could not download the source"
+    git -C "$work/src" checkout --quiet "$COMMIT" || die "pinned commit missing"
+    # G72X_ASTERISK >= 160 selects the current Asterisk API.
+    gcc -shared -fPIC -O2 -DG72X_ASTERISK=220 -DG72X_BCG729 -DG72X_9 \
+        -I/usr/include -I"$work/src" "$work/src/codec_g72x.c" \
+        -o "$work/$MODULE" -lbcg729 || die "build failed"
+    printf '%s' "$work/$MODULE"
+}
+
+cmd_install() (
+    [ "$(id -u)" -eq 0 ] || die "run as root"
+    command -v apt-get >/dev/null || die "only Debian/Ubuntu is supported"
+    local mode="${1:-}" dir built
+    staged=""
+    [[ -z "$mode" || "$mode" == --prebuilt-only ]] || die "unknown install option: $mode"
+    dir="$(module_dir)" || die "Asterisk modules not found"
+
+    if [[ -f "$dir/$MODULE" ]]; then
+        if ast_cli "core show version" >/dev/null; then
+            load_module || die "$MODULE exists but Asterisk could not load it"
+        fi
+        echo "already installed"
+        return 0
+    fi
+
+    work="$(mktemp -d /tmp/aipbx-g729.XXXXXX)" || die "mktemp failed"
+    trap 'rm -rf -- "$work"; [[ -z "$staged" ]] || rm -f -- "$staged"' EXIT
+
+    built="$(fetch_prebuilt "$work")"
+    case $? in
+        0) echo "using the prebuilt module" ;;
+        2) exit 1 ;;
+        *)
+            [[ "$mode" != --prebuilt-only ]] || die "no matching signed prebuilt module available"
+            echo "no prebuilt module for this system; building from source"
+            built="$(build_local "$work")" || exit 1
+            ;;
+    esac
+
+    if [[ "$(dpkg-query -W -f='${db:Status-Status}' libbcg729-0 2>/dev/null)" != installed ]]; then
+        DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install -y --no-install-recommends \
+            -o "DPkg::Lock::Timeout=${APT_LOCK_WAIT:-120}" -o Acquire::Retries=0 \
+            -o Acquire::http::Timeout=10 -o Acquire::https::Timeout=10 libbcg729-0 >/dev/null \
+            || die "could not install libbcg729-0"
+    fi
+
+    # Stage on the module filesystem, then publish the complete file without
+    # overwriting an existing module if another install finished first.
+    staged="$(mktemp "$dir/.aipbx-g729.XXXXXX")" || die "could not stage the module"
+    install -o root -g root -m 0755 "$built" "$staged" || die "could not stage the module"
+    ln -T -- "$staged" "$dir/$MODULE" || die "could not install $MODULE"
+    if ast_cli "core show version" >/dev/null && ! load_module; then
+        [[ ! "$staged" -ef "$dir/$MODULE" ]] || rm -f -- "$dir/$MODULE"
+        die "Asterisk did not load $MODULE; check the Asterisk log"
+    fi
+    echo "installed"
+)
+
+cmd_remove() {
+    [ "$(id -u)" -eq 0 ] || die "run as root"
+    local dir
+    dir="$(module_dir)" || die "Asterisk modules not found"
+    if module_is_loaded; then
+        ast_cli "module unload $MODULE" >/dev/null
+        if module_is_loaded; then
+            die "$MODULE is still loaded; finish calls that use it before removing it"
+        fi
+    fi
+    rm -f -- "$dir/$MODULE" || die "could not remove $MODULE"
+    echo "not installed"
+}
+
+case "${1:-}" in
+    install) cmd_install "${2:-}" ;;
+    remove)  cmd_remove ;;
+    status)  cmd_status ;;
+    *) echo "usage: aipbx-codec-g729 install [--prebuilt-only] | remove | status" >&2; exit 2 ;;
+esac

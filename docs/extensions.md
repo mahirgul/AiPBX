@@ -73,5 +73,29 @@ For the extension's desk phone or softphone only; the web phone and the mobile a
 | RTP timeout, RTP keepalive | seconds | Timeout controls how long missing RTP is tolerated; keepalive sends periodic RTP to maintain NAT state. Empty inherits the system value. |
 | Prompt language | a language | The language of the prompts this extension hears. |
 
+### G.729
+
+![AiPBX checks for a compatible signed G.729 package, loads it in Asterisk, and continues with a warning if it is unavailable](img/g729-install.svg)
+
+AiPBX installs the matching signed G.729 module during installation and upgrade. If the package
+is unavailable or fails verification, the rest of the installation continues. G.729 is used for calls
+when it is allowed in Asterisk Settings or the extension codec list. On the server, as root:
+
+```
+aipbx-codec-g729 install    # downloads the prebuilt codec_g729.so, verifies it, loads it
+aipbx-codec-g729 status     # installed / not installed
+aipbx-codec-g729 remove
+```
+
+[AiPBX-g729](https://github.com/mahirgul/AiPBX-g729) builds the GPL-3.0 module for Ubuntu 26.04
+on amd64 and arm64 using bcg729. The helper checks the Ed25519 signature and SHA-256 before loading
+a downloaded module. If there is no prebuilt file for your Asterisk version, manual
+`aipbx-codec-g729 install` can build it locally using `asterisk-dev`, `libbcg729-dev` and `gcc`.
+The automatic step uses signed prebuilt packages. If you remove the module, the next AiPBX upgrade
+will try to install it again.
+
+Budget about one CPU core per 100 calls converted to or from G.729 with bcg729. Calls that use
+G.729 on both sides can pass the encoded audio through without transcoding.
+
 For anything not listed, use [Advanced Configuration](advanced-config.md), which can also apply a
 setting to all extensions at once.

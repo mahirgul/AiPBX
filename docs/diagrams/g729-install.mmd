@@ -1,0 +1,43 @@
+flowchart TB
+%% @plate Installing the signed G.729 module
+%% @subtitle The same codec installation step runs during a fresh install and an upgrade.
+%% @scope INSTALLER FLOW · PACKAGE TO ASTERISK
+%% @note Binary compatibility | The release manifest matches the operating system, architecture, and exact Asterisk modules package version.
+%% @note Authenticated downloads | Ed25519 authenticates the checksum list. SHA-256 checks the manifest and the selected binary before installation.
+%% @note Runtime behavior | Asterisk loads codec_g729.so through its CLI. Calls can negotiate G.729 when the codec is allowed in their settings.
+%% @note Package unavailable | Setup reports the codec status and continues. The manual install command can compile the codec when a matching build is unavailable.
+%% @classes
+  start["`**Install or upgrade**
+  Asterisk is running`"]:::client
+  installed{"`**Module already**
+  installed?`"}:::edge
+
+  subgraph package["AIPBX-G729 · SIGNED RELEASE"]
+    match["`**Verify release**
+    Match a compatible build`"]:::svc
+    verify{"`**Compatible binary**
+    verified?`"}:::edge
+    stage["`**Install the codec**
+    Add bcg729 if needed`"]:::svc
+    match --> verify
+    verify -->|yes| stage
+  end
+
+  load["`**Asterisk CLI**
+  Load the module`"]:::core
+  running{"`**Module**
+  running?`"}:::edge
+  ready["`**G.729 available**
+  Allow it in the codec list`"]:::svc
+  warn["`**Warn and continue**
+  Discard a rejected new module`"]:::failure
+
+  start --> installed
+  installed -->|yes| load
+  installed -->|no| match
+  stage -->|installed| load
+  stage -.->|install fails| warn
+  load --> running
+  running -->|yes| ready
+  running -->|no| warn
+  verify -->|no| warn
