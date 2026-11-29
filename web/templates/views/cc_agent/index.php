@@ -1,4 +1,4 @@
-<div class="u-d-flex u-col u-gap-14">
+<div id="cc-agent-root" class="u-d-flex u-col u-gap-14">
     <div class="card page-header-card u-mb-0">
         <?php echo uiPageHeader('fa-headset', t('cc_agent.title'), 'ccAgentHelpBox'); ?>
         <?php echo uiHelpBoxOpen('ccAgentHelpBox', t('common.module_guide')); ?><?php echo t('cc_agent.help_body'); ?><?php echo uiHelpBoxClose(); ?>

@@ -1,11 +1,69 @@
 <?php
 // Call-center board (wallboard) statistics action: get_board_stats
 if (!defined('CC_DISPATCH_ACTIVE')) { http_response_code(403); exit; }
-require_once dirname(__DIR__, 2) . '/src/services/CdrAiService.php';
 
 if ($action === 'get_board_stats') {
     $queue_filter = preg_replace('/[^a-zA-Z0-9_-]/', '', $_GET['queue'] ?? 'ALL');
-    $range = $_GET['range'] ?? 'today';
+    // --- Live state (current queue/agent state, independent of the date range) ---
+    $raw_q_output = CcAsteriskSnapshot::lines('queue show');
+    $parsed = parseAsteriskQueuesOutput($raw_q_output);
+
+    $db_queues_stmt = $db->query("SELECT queue_name, members_json FROM pbx_queues WHERE is_active = 1");
+    $db_queues = $db_queues_stmt->fetchAll(PDO::FETCH_ASSOC);
+
+    $logged_in = 0;
+    $agents_total = 0;
+    $available = 0;
+    $active_calls_live = 0;
+    foreach ($db_queues as $q) {
+        if ($queue_filter !== '' && $queue_filter !== 'ALL' && $q['queue_name'] !== $queue_filter) continue;
+        $members = json_decode($q['members_json'] ?? '[]', true) ?: [];
+        $agents_total += count($members);
+        $qmembers = $parsed[$q['queue_name']]['members'] ?? [];
+        foreach ($qmembers as $m) {
+            // "queue show" lists every extension ADDED to the queue (dynamic
+            // member) — even when its device is completely offline
+            // (Unavailable), even if it was added hours ago and never logged
+            // out. On the board "Logged-in agents" means what the user expects:
+            // the number of really REACHABLE agents, so is_unavailable is
+            // excluded here too (as in the available count).
+            if (!empty($m['in_queue']) && empty($m['is_unavailable'])) {
+                $logged_in++;
+                // An agent whose phone is ringing is not available (the call is going to them).
+                if (empty($m['is_paused']) && empty($m['is_busy']) && empty($m['is_ringing'])) $available++;
+                if (!empty($m['is_busy'])) $active_calls_live++;
+            }
+        }
+    }
+
+    $waiting_now = 0;
+    if (is_array($raw_q_output)) {
+        foreach ($raw_q_output as $line) {
+            $clean = preg_replace("/\x1b\[[0-9;]*[a-zA-Z]/", "", $line);
+            if (preg_match('/^([a-zA-Z0-9_-]+)\s+has\s+(\d+)\s+calls/i', trim($clean), $m)) {
+                if ($queue_filter === '' || $queue_filter === 'ALL' || $m[1] === $queue_filter) {
+                    $waiting_now += (int)$m[2];
+                }
+            }
+        }
+    }
+
+    $live = [
+        'success' => true,
+        'waiting_calls' => $waiting_now,
+        'agents_logged_in' => $logged_in,
+        'agents_total' => $agents_total,
+        'agents_available' => $available,
+        'active_calls' => $active_calls_live,
+    ];
+    $history = ($_GET['live_only'] ?? '') === '1' ? [] : ccBoardHistory($db, $queue_filter, (string) ($_GET['range'] ?? 'today'));
+    echo json_encode($live + $history);
+    exit;
+}
+
+function ccBoardHistory(PDO $db, string $queue_filter, string $range): array
+{
+    require_once dirname(__DIR__, 2) . '/src/services/CdrAiService.php';
 
     switch ($range) {
         case 'week':
@@ -74,55 +132,9 @@ if ($action === 'get_board_stats') {
     $missed_rate = $total_calls > 0 ? round(($missed_calls / $total_calls) * 100) : 0;
     $abandon_rate = $total_calls > 0 ? round(($abandoned_calls / $total_calls) * 100) : 0;
 
-    // --- Live state (current queue/agent state, independent of the date range) ---
-    $raw_q_output = CcAsteriskSnapshot::lines('queue show');
-    $parsed = parseAsteriskQueuesOutput($raw_q_output);
-
-    $db_queues_stmt = $db->query("SELECT queue_name, members_json FROM pbx_queues WHERE is_active = 1");
-    $db_queues = $db_queues_stmt->fetchAll(PDO::FETCH_ASSOC);
-
-    $logged_in = 0;
-    $agents_total = 0;
-    $available = 0;
-    $active_calls_live = 0;
-    foreach ($db_queues as $q) {
-        if ($queue_filter !== '' && $queue_filter !== 'ALL' && $q['queue_name'] !== $queue_filter) continue;
-        $members = json_decode($q['members_json'] ?? '[]', true) ?: [];
-        $agents_total += count($members);
-        $qmembers = $parsed[$q['queue_name']]['members'] ?? [];
-        foreach ($qmembers as $m) {
-            // "queue show" lists every extension ADDED to the queue (dynamic
-            // member) — even when its device is completely offline
-            // (Unavailable), even if it was added hours ago and never logged
-            // out. On the board "Logged-in agents" means what the user expects:
-            // the number of really REACHABLE agents, so is_unavailable is
-            // excluded here too (as in the available count).
-            if (!empty($m['in_queue']) && empty($m['is_unavailable'])) {
-                $logged_in++;
-                // An agent whose phone is ringing is not available (the call is going to them).
-                if (empty($m['is_paused']) && empty($m['is_busy']) && empty($m['is_ringing'])) $available++;
-                if (!empty($m['is_busy'])) $active_calls_live++;
-            }
-        }
-    }
-
-    $waiting_now = 0;
-    if (is_array($raw_q_output)) {
-        foreach ($raw_q_output as $line) {
-            $clean = preg_replace("/\x1b\[[0-9;]*[a-zA-Z]/", "", $line);
-            if (preg_match('/^([a-zA-Z0-9_-]+)\s+has\s+(\d+)\s+calls/i', trim($clean), $m)) {
-                if ($queue_filter === '' || $queue_filter === 'ALL' || $m[1] === $queue_filter) {
-                    $waiting_now += (int)$m[2];
-                }
-            }
-        }
-    }
-
-    echo json_encode([
-        'success' => true,
+    return [
         'range' => $range,
         'sla_threshold' => $sla_threshold,
-        'waiting_calls' => $waiting_now,
         'avg_wait' => $avg_wait,
         'avg_talk' => $avg_talk,
         'max_wait' => $max_wait,
@@ -131,15 +143,10 @@ if ($action === 'get_board_stats') {
         'answered_calls' => $answered_calls,
         'total_calls' => $total_calls,
         'sla_pct' => $sla_pct,
-        'agents_logged_in' => $logged_in,
-        'agents_total' => $agents_total,
-        'agents_available' => $available,
-        'active_calls' => $active_calls_live,
         'answered_rate' => $answered_rate,
         'missed_rate' => $missed_rate,
         'abandon_rate' => $abandon_rate,
-        // Call quality review per agent (AI → Cloud services → Call quality review), same queue and range.
+        // Call quality review per agent, same queue and range.
         'qa_agents' => CdrAiService::qaByAgent($since, $queue_filter !== 'ALL' ? $queue_filter : ''),
-    ]);
-    exit;
+    ];
 }
