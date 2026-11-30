@@ -118,6 +118,7 @@ function turnIceServer(string $user, int $ttl = 3600, ?string $host = null): ?ar
 $_reqUriPath = (string)parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
 if (defined('AIPBX_NO_SESSION')
     || rtrim($_reqUriPath, '/') === '/api/plugins/pbx-mcp'
+    || rtrim($_reqUriPath, '/') === '/.well-known/oauth-protected-resource/api/plugins/pbx-mcp'
     || (str_starts_with($_reqUriPath, '/api/v1/') && !empty($_SERVER['HTTP_AUTHORIZATION']))) {
     if (!isset($_SESSION)) {
         $_SESSION = [];

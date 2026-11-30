@@ -6,9 +6,8 @@ welcome there.
 
 ## Upcoming work
 
-- **PBX MCP server.** Test the [read-only pilot](pbx-mcp.md) with MCP clients that can send a
-  bearer header. Add OAuth discovery and delegated PBX permissions for remote clients, then
-  evaluate configuration changes with portal approval, auditing and the existing Apply workflow.
+- **PBX MCP server.** Validate the [OAuth connection and approval workflow](pbx-mcp.md)
+  with hosted MCP clients and evaluate additional configuration proposals.
 
 ## Delivered updates (reviewed 19 November 2026)
 

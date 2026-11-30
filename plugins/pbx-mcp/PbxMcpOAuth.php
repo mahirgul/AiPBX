@@ -1,0 +1,144 @@
+<?php
+
+declare(strict_types=1);
+
+require_once dirname(__DIR__, 2) . '/web/src/services/ForgotPasswordService.php';
+
+final class PbxMcpOAuth
+{
+    public const READ = 'mcp:read';
+    public const PROPOSE = 'mcp:propose';
+    public const CDR = 'mcp:cdr';
+    public const RECORDINGS = 'mcp:recordings';
+    public const PATH = '/api/plugins/pbx-mcp';
+    public const METADATA_PATH = '/.well-known/oauth-protected-resource' . self::PATH;
+
+    public static function configuration(): ?array
+    {
+        $issuer = (string) portalEnv('AIPBX_MCP_OAUTH_ISSUER', '');
+        $endpoint = (string) portalEnv('AIPBX_MCP_OAUTH_INTROSPECTION_URL', '');
+        $client = (string) portalEnv('AIPBX_MCP_OAUTH_CLIENT_ID', '');
+        $secret = (string) portalEnv('AIPBX_MCP_OAUTH_CLIENT_SECRET', '');
+        $subjects = json_decode((string) portalEnv('AIPBX_MCP_OAUTH_SUBJECTS', ''), true);
+        $issuerOrigin = self::origin($issuer);
+        if ($issuerOrigin === null || $issuerOrigin !== self::origin($endpoint) || $client === '' || $secret === ''
+            || !is_array($subjects) || $subjects === []) {
+            return null;
+        }
+        $resource = rtrim(ForgotPasswordService::portalUrl(), '/') . self::PATH;
+        if (self::origin($resource) === null) {
+            return null;
+        }
+        return [
+            'issuer' => $issuer, 'endpoint' => $endpoint, 'client' => $client, 'secret' => $secret, 'subjects' => $subjects,
+            'resource' => $resource,
+        ];
+    }
+
+    public static function metadata(array $config): array
+    {
+        return [
+            'resource' => $config['resource'], 'authorization_servers' => [$config['issuer']],
+            'scopes_supported' => [self::READ, self::PROPOSE, self::CDR, self::RECORDINGS], 'bearer_methods_supported' => ['header'],
+        ];
+    }
+
+    public static function toolScope(string $name): ?string
+    {
+        return match ($name) {
+            'call_history' => self::CDR,
+            'recording_search' => self::RECORDINGS,
+            'propose_extension_dnd' => self::PROPOSE,
+            default => null,
+        };
+    }
+
+    public static function hasToolScope(string $scope, array $principal): bool
+    {
+        return $scope === self::PROPOSE ? $principal['propose'] : in_array($scope, $principal['scopes'] ?? [], true);
+    }
+
+    public static function challenge(int $status = 401, string $error = '', string $scope = self::READ): never
+    {
+        $parameters = [];
+        if ($error !== '') {
+            $parameters[] = 'error="' . $error . '"';
+        }
+        if (self::configuration() !== null) {
+            $parameters[] = 'resource_metadata="' . rtrim(ForgotPasswordService::portalUrl(), '/') . self::METADATA_PATH . '"';
+            $parameters[] = 'scope="' . $scope . '"';
+        }
+        header('WWW-Authenticate: Bearer' . ($parameters === [] ? '' : ' ' . implode(', ', $parameters)));
+        ApiResponse::error($status === 403 ? 'FORBIDDEN_SCOPE' : ($error === '' ? 'UNAUTHORIZED' : 'INVALID_TOKEN'), 'MCP authorization is required.', $status);
+    }
+
+    public static function authenticate(string $token, array $config): array
+    {
+        // Bound provider calls even when the access token is invalid.
+        ApiRequestContext::rateLimitClient('mcp-oauth-ip:' . getClientIP(), 120);
+        $curl = curl_init($config['endpoint']);
+        $body = '';
+        curl_setopt_array($curl, [
+            CURLOPT_PROTOCOLS => CURLPROTO_HTTPS, CURLOPT_FOLLOWLOCATION => false, CURLOPT_PROXY => '',
+            CURLOPT_CONNECTTIMEOUT => 2, CURLOPT_TIMEOUT => 5, CURLOPT_HTTPAUTH => CURLAUTH_BASIC,
+            CURLOPT_USERPWD => urlencode($config['client']) . ':' . urlencode($config['secret']),
+            CURLOPT_POSTFIELDS => http_build_query(['token' => $token, 'token_type_hint' => 'access_token']),
+            CURLOPT_HTTPHEADER => ['Content-Type: application/x-www-form-urlencoded', 'Accept: application/json'],
+            CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$body): int {
+                if (strlen($body) + strlen($chunk) > 16384) {
+                    return 0;
+                }
+                $body .= $chunk;
+                return strlen($chunk);
+            },
+        ]);
+        if (curl_exec($curl) !== true || curl_getinfo($curl, CURLINFO_RESPONSE_CODE) !== 200) {
+            ApiResponse::error('OAUTH_UNAVAILABLE', 'The MCP authorization server is unavailable.', 503);
+        }
+        $claims = json_decode($body, true);
+        $principal = self::principal(is_array($claims) ? $claims : [], $config, time());
+        if ($principal === null) {
+            self::challenge(401, 'invalid_token');
+        }
+        if (!$principal['read'] || !self::isActiveAdmin($principal['user_id'])) {
+            self::challenge(403, 'insufficient_scope');
+        }
+        return $principal;
+    }
+
+    public static function principal(array $claims, array $config, int $now): ?array
+    {
+        $audience = $claims['aud'] ?? [];
+        $subject = $claims['sub'] ?? null;
+        $ttl = $claims['exp'] ?? 0;
+        if (($claims['active'] ?? false) !== true || ($claims['iss'] ?? '') !== $config['issuer']
+            || (isset($claims['token_type']) && (!is_string($claims['token_type']) || strcasecmp($claims['token_type'], 'Bearer') !== 0))
+            || !is_int($ttl) || $ttl <= $now || (isset($claims['nbf']) && (!is_int($claims['nbf']) || $claims['nbf'] > $now))
+            || !in_array($config['resource'], is_array($audience) ? $audience : [$audience], true)
+            || !is_string($subject) || $subject === '') {
+            return null;
+        }
+        $userId = $config['subjects'][$subject] ?? null;
+        if (!is_int($userId) || $userId <= 0) {
+            return null;
+        }
+        $scopes = explode(' ', is_string($claims['scope'] ?? null) ? $claims['scope'] : '');
+        return ['user_id' => $userId, 'subject' => $subject, 'issuer' => $config['issuer'], 'read' => in_array(self::READ, $scopes, true), 'propose' => in_array(self::PROPOSE, $scopes, true), 'scopes' => $scopes];
+    }
+
+    public static function isActiveAdmin(int $userId): bool
+    {
+        return (bool) DBHelper::fetchColumn("SELECT 1 FROM sys_users WHERE id = ? AND is_active = 1 AND role = 'admin'", [$userId]);
+    }
+
+    private static function origin(string $url): ?string
+    {
+        $parts = parse_url($url);
+        if (!is_array($parts) || ($parts['scheme'] ?? '') !== 'https' || empty($parts['host'])
+            || isset($parts['user']) || isset($parts['pass']) || isset($parts['fragment']) || isset($parts['query'])
+            || preg_match('/[\s"\\\\]/', $url)) {
+            return null;
+        }
+        return strtolower($parts['host']) . ':' . ($parts['port'] ?? 443);
+    }
+}

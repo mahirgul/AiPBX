@@ -11,6 +11,16 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.82.10
+
+### Added
+
+- **PBX MCP Server 0.2.0.** The bundled plugin has a settings screen with the server URL, a local HTTPS test, API key management and per-key tool permissions. New tools report device registrations, SIP trunk registrations and queue performance.
+- **OAuth for remote MCP clients.** AiPBX can discover and verify access with a configured external OAuth provider. Dedicated scopes enable grouped call history and call recording search. Recording results link to the signed-in AiPBX player.
+- **MCP change policy.** Administrators can disable writes, approve requests in the portal or allow automatic application. The first operation changes Do Not Disturb for a SIP extension. Automatic reload leaves unrelated pending changes in the Apply queue.
+
+See the [PBX MCP setup guide](https://github.com/mahirgul/AiPBX/blob/v1.82.10/docs/pbx-mcp.md).
+
 ## 1.82.9
 
 ### Added

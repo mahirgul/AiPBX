@@ -24,7 +24,7 @@ final class ApiRequestContext
      * or an active admin browser session (for interactive OpenAPI / admin tools).
      * A dedicated bearer-only scope disables session authentication and wildcard grants.
      */
-    public static function authenticate(?string $bearerOnlyScope = null): void
+    public static function authenticate(?string $bearerOnlyScope = null, array $additionalScopes = []): void
     {
         $authHeader = (string)($_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
         if ($authHeader === '' && function_exists('getallheaders')) {
@@ -33,7 +33,7 @@ final class ApiRequestContext
         }
 
         if (preg_match('/^Bearer\s+(apbx_[A-Za-z0-9_-]{20,80})$/i', trim($authHeader), $m)) {
-            self::authenticateBearerToken($m[1], $bearerOnlyScope);
+            self::authenticateBearerToken($m[1], $bearerOnlyScope, $additionalScopes);
             return;
         }
 
@@ -65,7 +65,7 @@ final class ApiRequestContext
         );
     }
 
-    private static function authenticateBearerToken(string $rawToken, ?string $bearerOnlyScope): void
+    private static function authenticateBearerToken(string $rawToken, ?string $bearerOnlyScope, array $additionalScopes): void
     {
         $hash = hash('sha256', $rawToken);
         $db = getDB();
@@ -88,10 +88,11 @@ final class ApiRequestContext
         }
 
         $decodedScopes = json_decode((string)($row['scopes_json'] ?? '[]'), true);
-        $scopes = is_array($decodedScopes) ? array_values(array_map('strval', $decodedScopes)) : [];
-        if ($bearerOnlyScope !== null && $scopes !== [$bearerOnlyScope]) {
-            ApiResponse::error('FORBIDDEN_SCOPE', "A dedicated API token with only {$bearerOnlyScope} is required.", 403);
+        if ($bearerOnlyScope !== null && (!is_array($decodedScopes)
+            || !self::matchesDedicatedScopes($decodedScopes, $bearerOnlyScope, $additionalScopes))) {
+            ApiResponse::error('FORBIDDEN_SCOPE', "A dedicated API token for {$bearerOnlyScope} is required.", 403);
         }
+        $scopes = is_array($decodedScopes) ? array_values(array_map('strval', $decodedScopes)) : [];
 
         $clientIp = function_exists('getClientIP') ? getClientIP() : (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
         if (!self::isIpAllowed($clientIp, (string)($row['allowed_ips'] ?? ''))) {
@@ -165,6 +166,12 @@ final class ApiRequestContext
         return false;
     }
 
+    public static function matchesDedicatedScopes(array $scopes, string $requiredScope, array $additionalScopes = []): bool
+    {
+        return array_is_list($scopes) && in_array($requiredScope, $scopes, true)
+            && array_all($scopes, static fn(mixed $scope): bool => $scope === $requiredScope || in_array($scope, $additionalScopes, true));
+    }
+
     public static function csrfToken(): string
     {
         if (self::$internalCsrf === '') {
@@ -217,6 +224,12 @@ final class ApiRequestContext
     public static function tokenRow(): ?array
     {
         return self::$tokenRow;
+    }
+
+    /** @return list<string> */
+    public static function grantedScopes(): array
+    {
+        return self::$scopes;
     }
 
     public static function userId(): ?int
@@ -287,7 +300,12 @@ final class ApiRequestContext
         return false;
     }
 
-    private static function enforceRateLimit(int $tokenId, int $limitPerMin): void
+    public static function rateLimitClient(string $key, int $limitPerMin): void
+    {
+        self::enforceRateLimit('external_' . hash('sha256', $key), $limitPerMin);
+    }
+
+    private static function enforceRateLimit(int|string $tokenId, int $limitPerMin): void
     {
         $window = (int)floor(time() / 60);
         $resetAt = ($window + 1) * 60;

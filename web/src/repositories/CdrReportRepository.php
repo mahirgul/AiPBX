@@ -447,6 +447,21 @@ class CdrReportRepository extends BaseRepository
         return $rows;
     }
 
+    /** Grouped history without call parties, notes, transcripts or recording paths in the result. */
+    public static function historySummaries(string $from, string $to, string $status, string $direction, bool $recordingsOnly, int $limit): array
+    {
+        [$sql, $params] = static::groupedCallsSql(true, '', $from, $to, $status, '', '', '', $direction, '');
+        $limit = max(1, min(51, $limit));
+        $where = $recordingsOnly ? " WHERE recording_path IS NOT NULL AND recording_path <> ''" : '';
+        static::db()->exec('SET SESSION group_concat_max_len = 65535');
+        $stmt = static::db()->prepare(
+            "SELECT id, start_time, status, direction, duration, billsec, (recording_path IS NOT NULL AND recording_path <> '') AS has_recording
+             FROM ({$sql}) calls{$where} ORDER BY start_time DESC, id DESC LIMIT {$limit}"
+        );
+        $stmt->execute($params);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
     /**
      * Fetches all sub-legs of the given linkedid list and enriches them with
      * human-friendly descriptions.

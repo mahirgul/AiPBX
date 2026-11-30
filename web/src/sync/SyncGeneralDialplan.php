@@ -12,6 +12,43 @@ function syncGeneralDialplan() {
 }
 
 /**
+ * Reload a committed change when it is the only pending change. Read from one
+ * snapshot so edits committed during generation stay pending for a later Apply.
+ */
+function applyIsolatedGeneralDialplanChange(int $id, int $revision, int $userId): bool
+{
+    return withSyncLock('general_dialplan', static function () use ($id, $revision, $userId): bool {
+        $db = getDB();
+        try {
+            $db->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+            $db->beginTransaction();
+            $rows = $db->query('SELECT id, revision, domain FROM sys_pending_sync LIMIT 2')->fetchAll(PDO::FETCH_ASSOC);
+            $row = $rows[0] ?? null;
+            if (count($rows) !== 1 || (int) $row['id'] !== $id || (int) $row['revision'] !== $revision || $row['domain'] !== 'general_dialplan') {
+                $db->commit();
+                return false;
+            }
+            if (!__syncGeneralDialplanBody()) {
+                throw new RuntimeException('General dialplan reload failed');
+            }
+            $delete = $db->prepare('DELETE FROM sys_pending_sync WHERE id = ? AND revision = ?');
+            $delete->execute([$id, $revision]);
+            $applied = $delete->rowCount() === 1;
+            writeAuditLog('general_dialplan', 'sync_apply', 'general_dialplan', 'Automatic MCP dialplan change', 'apply', $userId);
+            $db->commit();
+            return $applied;
+        } catch (Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            writeAuditLog('general_dialplan', 'sync_apply', 'general_dialplan', 'Automatic MCP dialplan reload failed', 'apply_failed', $userId);
+            error_log('Automatic MCP dialplan reload: ' . $e->getMessage());
+            return false;
+        }
+    });
+}
+
+/**
  * Fax users have no SIP device, so they are left out of the direct-dial list and
  * their number used to fall through to an outbound route. An outbound route such
  * as _9[0-5]XX then sent a fax for our own 9276 to the other exchange. A number
