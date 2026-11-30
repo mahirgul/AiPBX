@@ -15,16 +15,18 @@ import (
 const ccLiveProtocol = "aipbx-cc-live"
 
 type ccLiveState struct {
-	Live     bool   `json:"live"`
-	Revision uint64 `json:"revision"`
+	Live          bool   `json:"live"`
+	Revision      uint64 `json:"revision"`
+	AgentRevision uint64 `json:"agent_revision"`
 }
 
 // The feed carries invalidations only. PHP still authorizes and filters all PBX data.
 type ccLive struct {
-	mu       sync.Mutex
-	alive    time.Time
-	revision uint64
-	watchers map[chan struct{}]struct{}
+	mu            sync.Mutex
+	alive         time.Time
+	revision      uint64
+	agentRevision uint64
+	watchers      map[chan struct{}]struct{}
 }
 
 func newCcLive() *ccLive {
@@ -34,7 +36,7 @@ func newCcLive() *ccLive {
 func (c *ccLive) snapshot() ccLiveState {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return ccLiveState{Live: time.Now().Before(c.alive), Revision: c.revision}
+	return ccLiveState{Live: time.Now().Before(c.alive), Revision: c.revision, AgentRevision: c.agentRevision}
 }
 
 func (c *ccLive) signal(event string) {
@@ -44,13 +46,22 @@ func (c *ccLive) signal(event string) {
 	wasLive := now.Before(c.alive)
 	if event == "down" {
 		c.alive = time.Time{}
+	} else if event == "agent-edit" {
+		if !wasLive {
+			return
+		}
+		c.agentRevision++
+		c.revision++
 	} else {
 		c.alive = now.Add(12 * time.Second)
-		if event == "change" || !wasLive {
+		if event == "agent-change" || !wasLive {
+			c.agentRevision++
+		}
+		if event == "change" || event == "agent-change" || !wasLive {
 			c.revision++
 		}
 	}
-	if event != "change" && wasLive == now.Before(c.alive) {
+	if event != "change" && event != "agent-change" && event != "agent-edit" && wasLive == now.Before(c.alive) {
 		return
 	}
 	for watcher := range c.watchers {
@@ -67,7 +78,7 @@ func (s *Server) handleCcLiveSignal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	event := r.Header.Get("X-AiPBX-CC-Event")
-	if event != "ready" && event != "change" && event != "down" {
+	if event != "ready" && event != "change" && event != "agent-change" && event != "agent-edit" && event != "down" {
 		http.Error(w, "Invalid event", http.StatusBadRequest)
 		return
 	}

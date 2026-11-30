@@ -11,6 +11,17 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.82.11
+
+### Added
+
+- **AiPBX Browser notifications.** Chrome and Edge receive incoming calls, missed calls and new voicemail through the PBX's existing HTTPS connection. Firefox checks for missed calls and voicemail once a minute. Notifications are opt-in, scoped to the signed-in user's extension, and open the relevant view in My Phone.
+- **Local text-to-speech rate.** Adjust the speaking rate for the local voice and hear the result in preview.
+
+### Changed
+
+- **Agent status in the portal header.** The header refreshes through the Go event feed while connected and resumes PHP polling when the connection drops. Polling stops again after the live feed reconnects.
+
 ## 1.82.10
 
 ### Added

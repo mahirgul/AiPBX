@@ -4,13 +4,11 @@ if (!defined('CC_DISPATCH_ACTIVE')) { http_response_code(403); exit; }
 require_once __DIR__ . '/../../src/queue_helper.php';
 require_once __DIR__ . '/../../src/services/QueueCallbackService.php';
 
-function ccAgentQueues(PDO $db, string $user_ext, array $queueLines): array
+function ccAgentQueues(PDO $db, string $user_ext, array $parsed_queues): array
 {
     // Fetch all active queues from database
     $stmt = $db->query("SELECT id, queue_name, title, members_json, static_members_json FROM pbx_queues WHERE is_active = 1 ORDER BY queue_name ASC");
     $db_queues = $stmt->fetchAll(PDO::FETCH_ASSOC);
-
-    $parsed_queues = parseAsteriskQueuesOutput($queueLines);
 
     $queues = [];
     foreach ($db_queues as $q) {
@@ -142,7 +140,8 @@ function ccSendAgentState(string $action, PDO $db, string $user_ext, int $userId
     if ($action !== 'agent_state') {
         $payload = match ($action) {
             'get_callbacks' => ['success' => true, 'callbacks' => QueueCallbackService::pending($user_ext)],
-            'get_queues' => ccAgentQueues($db, $user_ext, CcAsteriskSnapshot::lines('queue show')),
+            'get_queues' => ccAgentQueues($db, $user_ext, parseAsteriskQueuesOutput(CcAsteriskSnapshot::lines('queue show'))),
+            'break_status' => ['success' => true] + ccAgentBreakStatus($db, $user_ext, parseAsteriskQueuesOutput(CcAsteriskSnapshot::lines('queue show'))),
             'get_live_calls' => ccLiveCalls(
                 $db,
                 CcAsteriskSnapshot::lines('queue show'),
@@ -155,9 +154,10 @@ function ccSendAgentState(string $action, PDO $db, string $user_ext, int $userId
     }
 
     $queueLines = CcAsteriskSnapshot::lines('queue show');
-    $payload = ccAgentQueues($db, $user_ext, $queueLines)
+    $queues = parseAsteriskQueuesOutput($queueLines);
+    $payload = ccAgentQueues($db, $user_ext, $queues)
         + ccLiveCalls($db, $queueLines, CcAsteriskSnapshot::lines('core show channels concise'))
-        + ['callbacks' => QueueCallbackService::pending($user_ext)];
+        + ['callbacks' => QueueCallbackService::pending($user_ext), 'break_status' => ccAgentBreakStatus($db, $user_ext, $queues)];
 
     $body = json_encode($payload, JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
     $etag = '"' . hash('sha256', $userId . ':' . $body) . '"';

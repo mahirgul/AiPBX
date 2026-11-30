@@ -115,6 +115,7 @@ if ($action === 'pause') {
         } catch (\Throwable $e) {
         }
     }
+    if ($user_ext !== '') signalAgentBreakChange();
     echo json_encode(['success' => true, 'message' => sprintf(t('api_cc.break_started'), $reason), 'reason' => $reason]);
     exit;
 }
@@ -143,41 +144,23 @@ if ($action === 'unpause') {
         } catch (\Throwable $e) {
         }
     }
+    if ($user_ext !== '') signalAgentBreakChange();
     echo json_encode(['success' => true, 'message' => t('api_cc.break_ended')]);
     exit;
 }
 
+function signalAgentBreakChange(): void
+{
+    // Runs after the dispatcher's snapshot invalidation, including DB-only pauses.
+    register_shutdown_function(static function (): void {
+        require_once __DIR__ . '/../../src/services/CcLiveSignal.php';
+        CcLiveSignal::publish('agent-edit');
+    });
+}
+
 if ($action === 'get_status') {
-    $raw_q_output = CcAsteriskSnapshot::lines('queue show');
-    $parsed_queues = parseAsteriskQueuesOutput($raw_q_output);
-
-    $in_queue = false;
-    $is_paused = false;
-    $current_reason = '';
-
-    foreach ($parsed_queues as $q_name => $q_data) {
-        if (isset($q_data['members'][$user_ext])) {
-            $m = $q_data['members'][$user_ext];
-            if ($m['in_queue']) {
-                $in_queue = true;
-                if ($m['is_paused']) {
-                    $is_paused = true;
-                }
-            }
-        }
-    }
-
-    // Fetch active break log from DB
-    $stmt = $db->prepare("SELECT id, pause_reason, start_time FROM cc_pause_logs WHERE agent_extension = ? AND status = 'PAUSED' ORDER BY id DESC LIMIT 1");
-    $stmt->execute([$user_ext]);
-    $active_break = $stmt->fetch();
-
-    if ($active_break) {
-        $is_paused = true;
-        if (empty($current_reason)) {
-            $current_reason = $active_break['pause_reason'];
-        }
-    }
+    $queues = parseAsteriskQueuesOutput(CcAsteriskSnapshot::lines('queue show'));
+    $status = ccAgentBreakStatus($db, $user_ext, $queues);
 
     // Fetch break reasons configuration & auto-login setting
     $stmt = $db->query("SELECT setting_key, setting_value FROM sys_settings WHERE setting_key IN ('cc_auto_queue_login', 'cc_break_reasons')");
@@ -209,10 +192,7 @@ if ($action === 'get_status') {
     echo json_encode([
         'success' => true,
         'agent_extension' => $user_ext,
-        'in_queue' => $in_queue,
-        'is_paused' => $is_paused,
-        'pause_reason' => $current_reason ?: ($active_break['pause_reason'] ?? ''),
-        'pause_start' => $active_break['start_time'] ?? null,
+        ...$status,
         'auto_login' => $auto_login,
         'reasons' => $reasons,
         'reason_icons' => $reason_icons,

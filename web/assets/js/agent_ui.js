@@ -360,6 +360,7 @@ function refreshAgentState() {
                 renderAgentQueues(data, state.root);
                 renderAgentCallbacks(data);
                 renderAgentLiveCalls(data);
+                if (data.break_status) document.dispatchEvent(new CustomEvent('cc:break-status', { detail: data.break_status }));
                 state.etag = response.headers.get('ETag') || '';
             }
             state.failures = 0;

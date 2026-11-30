@@ -87,6 +87,8 @@ func main() {
 		})
 		mux.HandleFunc(prefix+"/api/internal/presence", server.HandleInternalPresence)
 		mux.HandleFunc(prefix+"/api/internal/notify", server.HandleInternalNotify)
+		mux.HandleFunc(prefix+"/api/browser-notices", server.handleBrowserNoticePoll)
+		mux.HandleFunc(prefix+"/api/internal/browser-call-notices", server.handleInternalBrowserCallNotices)
 		mux.HandleFunc(prefix+"/api/internal/cc-live", server.handleCcLiveSignal)
 		mux.HandleFunc(prefix+"/api/internal/call/ended", server.HandleInternalCallEnded)
 		mux.HandleFunc(prefix+"/api/internal/files", server.HandlePbxFiles)

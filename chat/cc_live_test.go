@@ -58,13 +58,22 @@ func TestCcLiveSignalAndReconnectState(t *testing.T) {
 	if read().Live || signal("change", true) != 403 {
 		t.Fatal("unavailable or proxied signal was treated as live")
 	}
-	if signal("ready", false) != 204 || read() != (ccLiveState{true, 1}) {
+	if signal("ready", false) != 204 || read() != (ccLiveState{Live: true, Revision: 1, AgentRevision: 1}) {
 		t.Fatal("AMI availability was not delivered")
 	}
-	if signal("change", false) != 204 || read() != (ccLiveState{true, 2}) {
+	if signal("change", false) != 204 || read() != (ccLiveState{Live: true, Revision: 2, AgentRevision: 1}) {
 		t.Fatal("change was not delivered")
 	}
-	if signal("down", false) != 204 || read() != (ccLiveState{false, 2}) {
+	if signal("agent-change", false) != 204 || read() != (ccLiveState{Live: true, Revision: 3, AgentRevision: 2}) {
+		t.Fatal("agent pause or membership change was not delivered")
+	}
+	if signal("agent-edit", false) != 204 || read() != (ccLiveState{Live: true, Revision: 4, AgentRevision: 3}) {
+		t.Fatal("database-only agent change was not delivered")
+	}
+	if signal("down", false) != 204 || read() != (ccLiveState{Live: false, Revision: 4, AgentRevision: 3}) {
 		t.Fatal("AMI outage was not delivered")
+	}
+	if signal("agent-edit", false) != 204 || s.ccLive.snapshot().Live {
+		t.Fatal("a portal edit incorrectly restored AMI availability")
 	}
 }

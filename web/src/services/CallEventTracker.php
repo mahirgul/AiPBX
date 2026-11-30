@@ -26,6 +26,9 @@ final class CallEventTracker
     /** @var array<string, string> channel uniqueid => linkedid (survives transfers changing Linkedid) */
     private array $uidToCall = [];
 
+    /** @var list<array{extension: string, event: string, call_id: string}> */
+    private array $browserNotices = [];
+
     /** @var array<string, true> */
     private array $trunks;
 
@@ -53,6 +56,44 @@ final class CallEventTracker
     {
         $this->calls = [];
         $this->uidToCall = [];
+        $this->browserNotices = [];
+    }
+
+    /** @return list<array{extension: string, event: string, call_id: string}> */
+    public function takeBrowserNotices(): array
+    {
+        $notices = $this->browserNotices;
+        $this->browserNotices = [];
+        return $notices;
+    }
+
+    private function browserNotice(string $event, string $extension, string $linked): void
+    {
+        if (preg_match('/^\d{3,6}$/D', $extension)) {
+            $this->browserNotices[] = ['extension' => $extension, 'event' => $event, 'call_id' => hash('sha256', $linked)];
+        }
+    }
+
+    private function stopBrowserRinging(array &$call, string $extension, string $linked): void
+    {
+        if (isset($call['browser_ringing'][$extension])) {
+            unset($call['browser_ringing'][$extension]);
+            $this->browserNotice('call-ring-ended', $extension, $linked);
+        }
+    }
+
+    private function finishBrowserCall(array $call, string $linked): void
+    {
+        foreach ($call['browser_ringing'] ?? [] as $extension => $_) {
+            $this->browserNotice('call-ring-ended', (string) $extension, $linked);
+        }
+
+        // An unanswered call offered directly to one extension has an owner.
+        // A queue or multi-member offer does not create a missed call for every agent.
+        $recipients = array_keys($call['browser_offered'] ?? []);
+        if (!isset($call['answered_at']) && empty($call['queue']) && count($recipients) === 1) {
+            $this->browserNotice('missed-call', (string) $recipients[0], $linked);
+        }
     }
 
     /** Forget calls older than STALE_SECONDS even when AMI is idle. */
@@ -195,6 +236,11 @@ final class CallEventTracker
                     }
                     if ($open === 0 && ($c['from_ext'] ?? '') !== $name) {
                         $out[] = ['call.offered', $this->data($linked, ['agent_extension' => $name])];
+                        if (in_array($c['direction'] ?? '', ['inbound', 'internal'], true)) {
+                            $c['browser_offered'][$name] = true;
+                            $c['browser_ringing'][$name] = true;
+                            $this->browserNotice('call-ringing', $name, $linked);
+                        }
                     }
                 } elseif ($kind === 'trunk') {
                     if ($destUid !== '') {
@@ -219,8 +265,14 @@ final class CallEventTracker
                 $isTrunk = str_starts_with($who, 'trunk:');
                 if (!$isTrunk) {
                     $c['ringing'][$who] = max(0, ($c['ringing'][$who] ?? 1) - 1);
+                    if ($c['ringing'][$who] === 0) {
+                        $this->stopBrowserRinging($c, $who, $linked);
+                    }
                 }
                 if (strtoupper((string) ($ev['DialStatus'] ?? '')) === 'ANSWER') {
+                    foreach ($c['browser_ringing'] ?? [] as $extension => $_) {
+                        $this->stopBrowserRinging($c, (string) $extension, $linked);
+                    }
                     $agent = $isTrunk ? (string) ($c['from_ext'] ?? '') : $who;
                     if (!isset($c['answered_at'])) {
                         $c['answered_at'] = $now;
@@ -257,10 +309,14 @@ final class CallEventTracker
                             unset($this->calls[$cid]['dest'][$uid]);
                             if (!str_starts_with($destWho, 'trunk:')) {
                                 $this->calls[$cid]['ringing'][$destWho] = max(0, ($this->calls[$cid]['ringing'][$destWho] ?? 1) - 1);
+                                if ($this->calls[$cid]['ringing'][$destWho] === 0) {
+                                    $this->stopBrowserRinging($this->calls[$cid], $destWho, $cid);
+                                }
                             }
                         }
                     }
                     if ($this->calls[$cid]['channels'] === []) {
+                        $this->finishBrowserCall($this->calls[$cid], $cid);
                         if (!empty($this->calls[$cid]['rang'])) {
                             $this->calls[$cid]['ended_at'] = $now;
                             $out[] = ['call.completed', $this->data($cid)];

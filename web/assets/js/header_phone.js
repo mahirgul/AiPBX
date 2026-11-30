@@ -185,6 +185,8 @@ function handleHeaderBreakChange(reason) {
 }
 
 var _syncHeaderBreakStatusInFlight = false;
+var _syncHeaderBreakStatusQueued = false;
+var _headerBreakStatusHealthy = false;
 /** The pill shows the chosen option's icon and name (only the icon on a phone). */
 function showHeaderBreak(selectEl, paused, reason) {
     const opt = selectEl.options[selectEl.selectedIndex];
@@ -197,25 +199,37 @@ function showHeaderBreak(selectEl, paused, reason) {
     if (pill) pill.classList.toggle("is-paused", paused);
 }
 
-function syncHeaderBreakStatus() {
-    if (!window.IS_CC_AGENT || !document.getElementById("header-break-select")) return;
-    // The 15 s polling loop did not check whether the previous request had
-    // finished — on a slow network responses could come back out of order and
-    // old data could overwrite new data (a low-impact but real race
-    // condition, found in the 2026-08-21 audit).
-    if (_syncHeaderBreakStatusInFlight) return;
-    _syncHeaderBreakStatusInFlight = true;
+function updateHeaderBreakStatus(data) {
+    const selectEl = document.getElementById("header-break-select");
+    if (!selectEl) return;
+    const reason = data.is_paused && data.pause_reason ? data.pause_reason : "";
+    selectEl.value = reason;
+    showHeaderBreak(selectEl, !!data.is_paused, reason);
+}
 
-    UIHelper.ccGet('get_status')
+function syncHeaderBreakStatus() {
+    if (!window.IS_CC_AGENT || !document.getElementById("header-break-select") ||
+        document.hidden) return;
+    // The agent screen already includes break status in its refresh.
+    if (document.getElementById('agent-queues-list')) return;
+    if (_syncHeaderBreakStatusInFlight) {
+        _syncHeaderBreakStatusQueued = true;
+        return;
+    }
+    _syncHeaderBreakStatusInFlight = true;
+    UIHelper.ccGet('break_status')
         .then(data => {
-            if (!data.success) return;
-            const selectEl = document.getElementById("header-break-select");
-            if (selectEl) {
-                const reason = data.is_paused && data.pause_reason ? data.pause_reason : "";
-                selectEl.value = reason;
-                showHeaderBreak(selectEl, !!data.is_paused, reason);
+            _headerBreakStatusHealthy = !!data.success;
+            if (data.success && !document.getElementById('agent-queues-list')) updateHeaderBreakStatus(data);
+        })
+        .catch(() => { _headerBreakStatusHealthy = false; })
+        .finally(() => {
+            _syncHeaderBreakStatusInFlight = false;
+            if (_syncHeaderBreakStatusQueued) {
+                _syncHeaderBreakStatusQueued = false;
+                syncHeaderBreakStatus();
             }
-        }).catch(e => {}).finally(() => { _syncHeaderBreakStatusInFlight = false; });
+        });
 }
 
 // =========================================================================
@@ -1559,9 +1573,14 @@ document.addEventListener("visibilitychange", () => {
 
 document.addEventListener("DOMContentLoaded", () => {
     updateHeaderPhoneModeUI();
-    if (window.IS_CC_AGENT) {
+    const breakPill = document.getElementById('header-break-pill');
+    if (window.IS_CC_AGENT && breakPill) {
+        document.addEventListener('cc:break-status', event => updateHeaderBreakStatus(event.detail));
+        const live = UIHelper.watchCcLive(breakPill, syncHeaderBreakStatus, 'agent_revision');
         syncHeaderBreakStatus();
-        setInterval(syncHeaderBreakStatus, 15000);
+        setInterval(() => { if (!live() || !_headerBreakStatusHealthy) syncHeaderBreakStatus(); }, 15000);
+        document.addEventListener('visibilitychange', syncHeaderBreakStatus);
+        document.addEventListener('spa:pageLoaded', syncHeaderBreakStatus);
     }
     initHeaderWebRTCPhone();
     applyRingVolume();
