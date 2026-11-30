@@ -3,13 +3,14 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/PbxMcpQueries.php';
+require_once __DIR__ . '/PbxMcpProposals.php';
 
 final class PbxMcpServer
 {
     private const VERSIONS = ['2025-11-25', '2025-06-18'];
 
     /** @return array{int, array<string, mixed>|null} */
-    public static function dispatch(string $body, string $versionHeader): array
+    public static function dispatch(string $body, string $versionHeader, ?array $enabledTools = null, ?array $principal = null): array
     {
         try {
             $request = json_decode($body, false, 32, JSON_THROW_ON_ERROR);
@@ -36,13 +37,24 @@ final class PbxMcpServer
         if (!$hasId) {
             return [202, null];
         }
+        $name = $params->name ?? null;
+        $tools = in_array($request->method, ['tools/list', 'tools/call'], true) ? self::tools($enabledTools, $principal) : [];
+        if ($request->method === 'tools/call' && $principal !== null && is_string($name)
+            && isset($tools[$name])) {
+            $scope = PbxMcpOAuth::toolScope($name);
+            if ($scope !== null && !PbxMcpOAuth::hasToolScope($scope, $principal)) {
+                $failure = self::error($id, -32602, 'Additional OAuth scope required');
+                $failure['error']['data'] = ['required_scope' => $scope];
+                return [403, $failure];
+            }
+        }
 
         try {
             $result = match ($request->method) {
                 'initialize' => self::initialize($params),
                 'ping' => new stdClass(),
-                'tools/list' => ['tools' => array_values(PbxMcpQueries::TOOLS)],
-                'tools/call' => self::call($params),
+                'tools/list' => ['tools' => array_values($tools)],
+                'tools/call' => self::call($params, $tools, $principal),
                 default => null,
             };
         } catch (InvalidArgumentException $e) {
@@ -62,19 +74,40 @@ final class PbxMcpServer
         return [
             'protocolVersion' => in_array($version, self::VERSIONS, true) ? $version : self::VERSIONS[0],
             'capabilities' => ['tools' => new stdClass()],
-            'serverInfo' => ['name' => 'aipbx-pbx-mcp', 'version' => '0.1.0'],
+            'serverInfo' => ['name' => 'aipbx-pbx-mcp', 'version' => '0.2.0'],
         ];
     }
 
-    private static function call(stdClass $params): array
+    private static function tools(?array $enabled, ?array $principal): array
+    {
+        $tools = PbxMcpQueries::enabledTools($enabled);
+        if ($principal === null) {
+            return array_filter($tools, static fn(string $name): bool => PbxMcpOAuth::toolScope($name) === null, ARRAY_FILTER_USE_KEY);
+        }
+        if (PbxMcpProposals::enabled()) {
+            $tools[PbxMcpProposals::TOOL] = PbxMcpProposals::DESCRIPTOR;
+        }
+        foreach ($tools as $name => &$tool) {
+            $extraScope = PbxMcpOAuth::toolScope($name);
+            $scopes = $extraScope === null ? [PbxMcpOAuth::READ] : [PbxMcpOAuth::READ, $extraScope];
+            $tool['securitySchemes'] = [['type' => 'oauth2', 'scopes' => $scopes]];
+            $tool['_meta']['securitySchemes'] = $tool['securitySchemes'];
+        }
+        unset($tool);
+        return $tools;
+    }
+
+    private static function call(stdClass $params, array $tools, ?array $principal): array
     {
         $name = $params->name ?? null;
         $arguments = property_exists($params, 'arguments') ? $params->arguments : new stdClass();
-        if (!is_string($name) || !isset(PbxMcpQueries::TOOLS[$name]) || !$arguments instanceof stdClass) {
+        if (!is_string($name) || !isset($tools[$name]) || !$arguments instanceof stdClass) {
             throw new InvalidArgumentException('Unknown tool or invalid arguments');
         }
         try {
-            $data = PbxMcpQueries::run($name, get_object_vars($arguments));
+            $data = $name === PbxMcpProposals::TOOL && $principal !== null
+                ? PbxMcpProposals::submit(get_object_vars($arguments), $principal)
+                : PbxMcpQueries::run($name, get_object_vars($arguments));
         } catch (InvalidArgumentException $e) {
             return ['isError' => true, 'content' => [['type' => 'text', 'text' => $e->getMessage()]]];
         }

@@ -1,0 +1,151 @@
+<?php
+
+declare(strict_types=1);
+
+use PHPUnit\Framework\TestCase;
+
+require_once dirname(__DIR__, 3) . '/plugins/pbx-mcp/PbxMcpServer.php';
+
+final class PbxMcpOAuthTest extends TestCase
+{
+    public function testIntrospectionRequiresActiveTokenForExactIssuerAndAudience(): void
+    {
+        $config = ['issuer' => 'https://issuer.example', 'resource' => 'https://pbx.example/api/plugins/pbx-mcp', 'subjects' => ['tester' => 42]];
+        $claims = [
+            'active' => true, 'iss' => $config['issuer'], 'aud' => [$config['resource']],
+            'exp' => 200, 'sub' => 'tester', 'scope' => 'mcp:read mcp:propose',
+        ];
+        self::assertSame(42, PbxMcpOAuth::principal($claims, $config, 100)['user_id']);
+        self::assertTrue(PbxMcpOAuth::principal($claims, $config, 100)['propose']);
+        foreach ([
+            ['active' => false], ['iss' => 'https://wrong.example'], ['aud' => 'https://pbx.example'],
+            ['exp' => 100], ['nbf' => 101], ['sub' => 'unmapped'], ['token_type' => 'DPoP'],
+        ] as $change) {
+            self::assertNull(PbxMcpOAuth::principal(array_replace($claims, $change), $config, 100));
+        }
+    }
+
+    public function testCallHistoryAndRecordingSearchHaveSeparateScopes(): void
+    {
+        $db = getDB();
+        $call = 'mcp-cdr-' . bin2hex(random_bytes(6));
+        $statement = $db->prepare("INSERT INTO asteriskcdr (calldate, src, dst, clid, dcontext, channel, dstchannel, lastapp, duration, billsec, disposition, linkedid, uniqueid, userfield)
+            VALUES (?, '559990101', '4001', 'Private caller', 'from-internal-pbx', 'PJSIP/4000-0001', 'PJSIP/4001-0002', 'Dial', 30, 22, 'ANSWERED', ?, ?, ?)");
+        $statement->execute([date('Y-m-d H:i:s', time() - 1), $call, $call . '-recorded', 's3:recordings/private-fixture.wav']);
+        $recorded = (int) $db->lastInsertId();
+        $statement->execute([date('Y-m-d H:i:s', time() - 3), $call . '-other', $call . '-unrecorded', '']);
+        $unrecorded = (int) $db->lastInsertId();
+        $selection = ['call_history', 'recording_search'];
+        $callTool = static function (string $name, ?array $principal, array $arguments = []) use ($selection): array {
+            $body = json_encode(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call',
+                'params' => ['name' => $name, 'arguments' => (object) ($arguments + ['hours' => 1, 'limit' => 50])]]);
+            return PbxMcpServer::dispatch($body, '', $selection, $principal);
+        };
+        $principal = ['user_id' => 1, 'propose' => false, 'scopes' => ['mcp:read', 'mcp:cdr']];
+        try {
+            self::assertSame(-32602, $callTool('call_history', null)[1]['error']['code']);
+            self::assertSame('mcp:recordings', $callTool('recording_search', $principal)[1]['error']['data']['required_scope']);
+            $history = $callTool('call_history', $principal)[1]['result']['structuredContent']['records'];
+            $byId = array_column($history, null, 'id');
+            self::assertArrayHasKey($unrecorded, $byId);
+            self::assertArrayNotHasKey('portal_url', $byId[$recorded]);
+            self::assertStringNotContainsString('559990101', json_encode($history));
+            $principal['scopes'] = ['mcp:read', 'mcp:recordings'];
+            self::assertSame('mcp:cdr', $callTool('call_history', $principal)[1]['error']['data']['required_scope']);
+            $recordings = array_column($callTool('recording_search', $principal)[1]['result']['structuredContent']['records'], null, 'id');
+            self::assertArrayNotHasKey($unrecorded, $recordings);
+            self::assertStringEndsWith('/api/cc_audio.php?id=' . $recorded, $recordings[$recorded]['portal_url']);
+            self::assertStringNotContainsString('s3:recordings', json_encode($recordings));
+            self::assertTrue($callTool('recording_search', $principal, ['hours' => 169])[1]['result']['isError']);
+        } finally {
+            $db->prepare('DELETE FROM asteriskcdr WHERE id IN (?, ?)')->execute([$recorded, $unrecorded]);
+        }
+    }
+
+    public function testProposalRequiresOAuthScopeAndUpdatesOnlyAfterApproval(): void
+    {
+        $db = getDB();
+        $extension = (string) random_int(920000, 929999);
+        $user = DBHelper::insert('sys_users', ['username' => 'mcp-oauth-' . $extension, 'password_hash' => '', 'full_name' => 'MCP test',
+            'extension' => $extension, 'extension_type' => 'sip', 'role' => 'admin', 'is_active' => 1, 'dnd_enabled' => 0]);
+        $csrfFlag = $_SESSION['pending_sync_marked'] ?? null;
+        $env = [
+            'AIPBX_MCP_OAUTH_ISSUER' => 'https://issuer.example/oauth', 'AIPBX_MCP_OAUTH_INTROSPECTION_URL' => 'https://issuer.example/introspect',
+            'AIPBX_MCP_OAUTH_CLIENT_ID' => 'test-client', 'AIPBX_MCP_OAUTH_CLIENT_SECRET' => 'fake-secret',
+            'AIPBX_MCP_OAUTH_SUBJECTS' => json_encode(['tester' => (int) $user]), 'PORTAL_DOMAIN' => 'pbx.example',
+        ];
+        $previous = [];
+        foreach ($env as $key => $value) {
+            $previous[$key] = getenv($key);
+            putenv($key . '=' . $value);
+        }
+        $proposal = null;
+        $automaticProposal = null;
+        $appliedProposal = null;
+        try {
+            DBHelper::insert('sys_plugins', ['slug' => 'pbx-mcp', 'name' => 'PBX MCP Server', 'version' => '0.2.0', 'enabled' => 1]);
+            PluginManager::resetCache();
+            PluginManager::setSetting('pbx-mcp', 'allow_dnd_proposals', '1');
+            $config = PbxMcpOAuth::configuration();
+            self::assertNotNull($config);
+            self::assertSame('https://pbx.example/api/plugins/pbx-mcp', PbxMcpOAuth::metadata($config)['resource']);
+            $request = json_encode(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call',
+                'params' => ['name' => 'propose_extension_dnd', 'arguments' => ['extension' => $extension, 'enabled' => true]]]);
+            $principal = ['user_id' => (int) $user, 'subject' => 'tester', 'issuer' => $config['issuer'], 'read' => true, 'propose' => false];
+            self::assertSame(-32602, PbxMcpServer::dispatch($request, '')[1]['error']['code']);
+            self::assertSame(403, PbxMcpServer::dispatch($request, '', null, $principal)[0]);
+            $principal['propose'] = true;
+            $proposal = PbxMcpServer::dispatch($request, '', null, $principal)[1]['result']['structuredContent']['proposal_id'];
+            self::assertSame(0, (int) DBHelper::fetchColumn('SELECT dnd_enabled FROM sys_users WHERE id = ?', [$user]));
+            PbxMcpProposals::review($proposal, true, (int) $user);
+            self::assertSame(1, (int) DBHelper::fetchColumn('SELECT dnd_enabled FROM sys_users WHERE id = ?', [$user]));
+            self::assertSame('general_dialplan', DBHelper::fetchColumn('SELECT domain FROM sys_pending_sync WHERE entity_id = ? AND entity_type = ?', [$extension, 'extension']));
+            PluginManager::setSetting('pbx-mcp', 'write_mode', 'automatic');
+            $autoRequest = str_replace('"enabled":true', '"enabled":false', $request);
+            $auto = PbxMcpServer::dispatch($autoRequest, '', null, $principal)[1]['result']['structuredContent'];
+            $automaticProposal = $auto['proposal_id'];
+            self::assertSame('pending_apply', $auto['status']);
+            self::assertSame(0, (int) DBHelper::fetchColumn('SELECT dnd_enabled FROM sys_users WHERE id = ?', [$user]));
+            self::assertSame('executed_automatically', PluginManager::kvGet('pbx-mcp', 'proposals', $automaticProposal)['value']['state']);
+            self::assertSame('pending_apply', PbxMcpServer::dispatch($autoRequest, '', null, $principal)[1]['result']['structuredContent']['status']);
+            $definition = $db->query('SHOW CREATE TABLE sys_pending_sync')->fetch(PDO::FETCH_NUM)[1];
+            $db->exec(preg_replace('/^CREATE TABLE /', 'CREATE TEMPORARY TABLE ', $definition));
+            try {
+                $isolated = PbxMcpServer::dispatch($request, '', null, $principal)[1]['result']['structuredContent'];
+                $appliedProposal = $isolated['proposal_id'];
+                self::assertSame('applied', $isolated['status']);
+                self::assertSame(0, (int) DBHelper::fetchColumn('SELECT COUNT(*) FROM sys_pending_sync'));
+                self::assertStringContainsString("NoOp(DND on - {$extension})", file_get_contents(ASTERISK_PBX_DIR . '/extensions_general.conf'));
+            } finally {
+                $db->exec('DROP TEMPORARY TABLE sys_pending_sync');
+            }
+            PluginManager::setSetting('pbx-mcp', 'write_mode', 'disabled');
+            self::assertSame(-32602, PbxMcpServer::dispatch($request, '', null, $principal)[1]['error']['code']);
+            $this->expectException(InvalidArgumentException::class);
+            PbxMcpProposals::review($proposal, true, (int) $user);
+        } finally {
+            if ($proposal !== null) {
+                PluginManager::kvDelete('pbx-mcp', 'proposals', $proposal);
+            }
+            if ($automaticProposal !== null) {
+                PluginManager::kvDelete('pbx-mcp', 'proposals', $automaticProposal);
+            }
+            if ($appliedProposal !== null) {
+                PluginManager::kvDelete('pbx-mcp', 'proposals', $appliedProposal);
+            }
+            $db->prepare('DELETE FROM sys_pending_sync WHERE entity_id = ? AND entity_type = ?')->execute([$extension, 'extension']);
+            $db->exec("DELETE FROM sys_plugin_settings WHERE plugin_slug = 'pbx-mcp' AND setting_key IN ('allow_dnd_proposals', 'write_mode')");
+            $db->exec("DELETE FROM sys_plugins WHERE slug = 'pbx-mcp'");
+            PluginManager::resetCache();
+            $db->prepare('DELETE FROM sys_users WHERE id = ?')->execute([$user]);
+            foreach ($previous as $key => $value) {
+                putenv($value === false ? $key : $key . '=' . $value);
+            }
+            if ($csrfFlag === null) {
+                unset($_SESSION['pending_sync_marked']);
+            } else {
+                $_SESSION['pending_sync_marked'] = $csrfFlag;
+            }
+        }
+    }
+}

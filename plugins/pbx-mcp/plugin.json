@@ -1,7 +1,7 @@
 {
     "slug": "pbx-mcp",
     "name": "PBX MCP Server",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "author": "AiPBX Official Team",
     "type": "official",
     "category": "integration",
@@ -10,6 +10,10 @@
     "experimental": true,
     "scopes": [],
     "hooks": {
+        "admin_page": {
+            "route": "/plugins/pbx-mcp",
+            "group": "integrations"
+        },
         "public_endpoints": ["/api/plugins/pbx-mcp"]
     }
 }
