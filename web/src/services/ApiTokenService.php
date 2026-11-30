@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/helpers.php';
+require_once dirname(__DIR__) . '/core/ApiRequestContext.php';
 
 /**
  * Service for managing REST API (/api/v1/*) Bearer tokens (`sys_api_tokens`).
@@ -36,17 +37,23 @@ class ApiTokenService
     /**
      * @return list<array<string, mixed>>
      */
-    public static function all(): array
+    public static function all(?string $onlyScope = null, array $additionalScopes = []): array
     {
+        $scopeFilter = $onlyScope === null ? '' : ' WHERE JSON_CONTAINS(IF(JSON_VALID(t.scopes_json), t.scopes_json, NULL), ?)';
         $rows = DBHelper::fetchAll(
             "SELECT t.*, u.username AS created_by_username, u.full_name AS created_by_name
              FROM sys_api_tokens t
-             LEFT JOIN sys_users u ON u.id = t.created_by
-             ORDER BY t.id DESC"
+             LEFT JOIN sys_users u ON u.id = t.created_by{$scopeFilter}
+             ORDER BY t.id DESC",
+            $onlyScope === null ? [] : [json_encode([$onlyScope], JSON_THROW_ON_ERROR)]
         );
         foreach ($rows as &$r) {
             unset($r['token_hash']);
             $r['scopes'] = json_decode((string)($r['scopes_json'] ?? '[]'), true) ?: [];
+        }
+        if ($onlyScope !== null) {
+            return array_values(array_filter($rows, static fn(array $row): bool => is_array($row['scopes'])
+                && ApiRequestContext::matchesDedicatedScopes($row['scopes'], $onlyScope, $additionalScopes)));
         }
         return $rows;
     }
@@ -117,11 +124,11 @@ class ApiTokenService
      * @param array<string, mixed> $data
      * @return array<string, mixed>
      */
-    public static function create(array $data): array
+    public static function create(array $data, array $additionalScopes = []): array
     {
         $rawToken = '';
         $tokenId = 0;
-        $res = PBXHelper::handleAction($data['csrf_token'] ?? '', function () use ($data, &$rawToken, &$tokenId) {
+        $res = PBXHelper::handleAction($data['csrf_token'] ?? '', function () use ($data, $additionalScopes, &$rawToken, &$tokenId) {
             $name = trim((string)($data['name'] ?? ''));
             if ($name === '') {
                 throw new \Exception(t('api_keys.err_name_required', 'Token name is required.'));
@@ -135,7 +142,7 @@ class ApiTokenService
                 throw new \Exception(t('api_keys.err_scopes_required', 'Select at least one permission scope.'));
             }
 
-            $validScopeKeys = array_keys(self::AVAILABLE_SCOPES);
+            $validScopeKeys = array_merge(array_keys(self::AVAILABLE_SCOPES), $additionalScopes);
             $scopes = [];
             foreach ($scopesIn as $s) {
                 $s = trim((string)$s);
@@ -247,16 +254,53 @@ class ApiTokenService
     /**
      * @return array<string, mixed>
      */
-    public static function delete(int $id, string $csrfToken): array
+    public static function delete(int $id, string $csrfToken, ?string $onlyScope = null, array $additionalScopes = []): array
     {
-        return PBXHelper::handleAction($csrfToken, function () use ($id) {
-            $row = DBHelper::fetchOne('SELECT id, name, token_prefix FROM sys_api_tokens WHERE id = ?', [$id]);
-            if (!$row) {
+        return PBXHelper::handleAction($csrfToken, function () use ($id, $onlyScope, $additionalScopes) {
+            $row = self::findManagedKey($id, $onlyScope, $additionalScopes);
+            $where = ' WHERE id = ?';
+            $params = [$id];
+            if ($onlyScope !== null) {
+                $where .= ' AND BINARY scopes_json = ?';
+                $params[] = $row['scopes_json'];
+            }
+            $delete = getDB()->prepare('DELETE FROM sys_api_tokens' . $where);
+            $delete->execute($params);
+            if ($delete->rowCount() === 0) {
                 throw new \Exception(t('common.not_found', 'Record not found.'));
             }
-            DBHelper::delete('sys_api_tokens', 'id', $id);
             writeAuditLog('api_keys', 'api_token', $id, "API Token: {$row['name']} ({$row['token_prefix']}) revoked", 'delete', $_SESSION['user_id'] ?? null);
             return t('api_keys.msg_deleted', 'API token revoked and deleted.');
         });
+    }
+
+    public static function updateDedicatedScopes(int $id, string $csrfToken, string $onlyScope, array $scopes, array $additionalScopes): array
+    {
+        return PBXHelper::handleAction($csrfToken, function () use ($id, $onlyScope, $scopes, $additionalScopes) {
+            $row = self::findManagedKey($id, $onlyScope, $additionalScopes);
+            if (!ApiRequestContext::matchesDedicatedScopes($scopes, $onlyScope, $additionalScopes)) {
+                throw new \InvalidArgumentException(t('api_keys.err_scopes_required'));
+            }
+            $json = json_encode($scopes, JSON_THROW_ON_ERROR);
+            if ($json !== $row['scopes_json']) {
+                $update = getDB()->prepare('UPDATE sys_api_tokens SET scopes_json = ? WHERE id = ? AND BINARY scopes_json = ?');
+                $update->execute([$json, $id, $row['scopes_json']]);
+                if ($update->rowCount() === 0) {
+                    throw new \RuntimeException(t('common.not_found'));
+                }
+                writeAuditLog('api_keys', 'api_token', $id, "API key permissions updated: {$row['name']}", 'update', $_SESSION['user_id'] ?? null);
+            }
+            return t('common.saved');
+        });
+    }
+
+    private static function findManagedKey(int $id, ?string $scope, array $additionalScopes): array
+    {
+        $row = DBHelper::fetchOne('SELECT id, name, token_prefix, scopes_json FROM sys_api_tokens WHERE id = ?', [$id]);
+        $scopes = json_decode((string) ($row['scopes_json'] ?? ''), true);
+        if (!$row || ($scope !== null && (!is_array($scopes) || !ApiRequestContext::matchesDedicatedScopes($scopes, $scope, $additionalScopes)))) {
+            throw new \RuntimeException(t('common.not_found'));
+        }
+        return $row;
     }
 }

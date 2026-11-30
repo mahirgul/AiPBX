@@ -3,8 +3,21 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__, 3) . '/web/src/core/ApiRequestContext.php';
+require_once dirname(__DIR__) . '/PbxMcpAccess.php';
+require_once dirname(__DIR__) . '/PbxMcpOAuth.php';
 
 return static function (string $subPath, array $settings): void {
+    $oauth = PbxMcpOAuth::configuration();
+    if ($subPath === 'oauth-metadata' && $oauth !== null && isHttpsRequest()) {
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') {
+            header('Allow: GET');
+            http_response_code(405);
+            return;
+        }
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(PbxMcpOAuth::metadata($oauth), JSON_THROW_ON_ERROR);
+        return;
+    }
     if ($subPath !== '') {
         http_response_code(404);
         return;
@@ -13,7 +26,16 @@ return static function (string $subPath, array $settings): void {
         http_response_code(403);
         return;
     }
-    ApiRequestContext::authenticate('mcp:read');
+    $principal = null;
+    $authorization = trim((string) ($_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? ''));
+    if ($oauth !== null && !preg_match('/^Bearer\s+apbx_/i', $authorization)) {
+        if (!preg_match('/^Bearer\s+([A-Za-z0-9._~+\/=-]{1,4096})$/i', $authorization, $matches)) {
+            PbxMcpOAuth::challenge();
+        }
+        $principal = PbxMcpOAuth::authenticate($matches[1], $oauth);
+    } else {
+        ApiRequestContext::authenticate(PbxMcpAccess::SCOPE, PbxMcpAccess::additionalScopes());
+    }
 
     if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
         header('Allow: POST');
@@ -33,7 +55,11 @@ return static function (string $subPath, array $settings): void {
     }
 
     require_once dirname(__DIR__) . '/PbxMcpServer.php';
-    [$status, $response] = PbxMcpServer::dispatch($body, $_SERVER['HTTP_MCP_PROTOCOL_VERSION'] ?? '');
+    $selection = PbxMcpAccess::effectiveSelection(PbxMcpQueries::savedToolSelection(), ApiRequestContext::grantedScopes());
+    [$status, $response] = PbxMcpServer::dispatch($body, $_SERVER['HTTP_MCP_PROTOCOL_VERSION'] ?? '', $selection, $principal);
+    if ($status === 403 && $principal !== null) {
+        PbxMcpOAuth::challenge(403, 'insufficient_scope', PbxMcpOAuth::READ . ' ' . $response['error']['data']['required_scope']);
+    }
     http_response_code($status);
     if ($response !== null) {
         header('Content-Type: application/json; charset=utf-8');

@@ -105,6 +105,11 @@ if ($path === '/api/v1' || str_starts_with($path, '/api/v1/')) {
 }
 
 // 0e. Public Plugin Endpoints (/api/plugins/<slug> and /api/plugins/<slug>/*)
+if ($path === '/.well-known/oauth-protected-resource/api/plugins/pbx-mcp') {
+    require_once __DIR__ . '/src/core/PluginManager.php';
+    PluginManager::servePublicEndpoint('pbx-mcp', 'oauth-metadata');
+    exit;
+}
 if (preg_match('#^/api/plugins/([a-z0-9][a-z0-9-]{1,48})(?:/(.*))?$#', $path, $_pubPluginMatch)) {
     require_once __DIR__ . '/src/core/PluginManager.php';
     PluginManager::servePublicEndpoint($_pubPluginMatch[1], (string)($_pubPluginMatch[2] ?? ''));
