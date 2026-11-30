@@ -135,26 +135,56 @@ const UIHelper = {
         });
     },
 
-    watchCcLive(root, refresh) {
-        let socket, retry, heartbeat, queued;
-        let live = false, stopped = false, connecting = false;
-        let lastRefresh = 0, failures = 0, revision = null;
-        const active = () => !stopped && root.isConnected && !document.hidden;
-
-        const notify = () => {
-            if (queued || !active()) return;
+    watchCcLive(root, refresh, revisionKey = 'revision') {
+        const feed = this.ccLiveFeed ??= this.openCcLive();
+        let revision = null;
+        let live = false;
+        let queued = null;
+        let lastRefresh = 0;
+        const update = (state) => {
+            const nextLive = state.live && Number.isSafeInteger(state[revisionKey]);
+            const nextRevision = nextLive ? state[revisionKey] : null;
+            if (nextLive === live && nextRevision === revision) return;
+            live = nextLive;
+            revision = nextRevision;
+            if (queued !== null || document.hidden || !root.isConnected) return;
             queued = setTimeout(() => {
                 queued = null;
-                if (!active()) return;
+                if (document.hidden || !root.isConnected) return;
                 lastRefresh = Date.now();
                 refresh();
             }, Math.max(0, 750 - (Date.now() - lastRefresh)));
         };
+        const checkRoot = () => {
+            if (!root.isConnected) {
+                clearInterval(clock);
+                clearTimeout(queued);
+                document.removeEventListener('spa:pageLoaded', checkRoot);
+                feed.listeners.delete(update);
+                if (!feed.listeners.size) {
+                    feed.close();
+                    this.ccLiveFeed = null;
+                }
+            } else if (revisionKey === 'revision' && !document.hidden) {
+                this.updateCcTimers(root);
+            }
+        };
+        const clock = setInterval(checkRoot, 1000);
+        document.addEventListener('spa:pageLoaded', checkRoot);
+        feed.listeners.add(update);
+        update(feed.state);
+        return () => live;
+    },
 
-        const setLive = (value) => {
-            if (live === value) return;
-            live = value;
-            notify();
+    openCcLive() {
+        const feed = { listeners: new Set(), state: { live: false } };
+        let socket, retry, heartbeat;
+        let stopped = false, connecting = false;
+        let failures = 0;
+        const active = () => !stopped && !document.hidden;
+        const update = (state) => {
+            feed.state = state;
+            for (const listener of feed.listeners) listener(state);
         };
 
         const reconnect = () => {
@@ -179,12 +209,11 @@ const UIHelper = {
                 url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
                 const ws = new WebSocket(url, ['aipbx-cc-live', ticket]);
                 socket = ws;
-                revision = null;
                 const watchHeartbeat = () => {
                     clearTimeout(heartbeat);
                     heartbeat = setTimeout(() => {
                         if (socket === ws) {
-                            setLive(false);
+                            update({ live: false });
                             ws.close();
                         }
                     }, 8500);
@@ -197,15 +226,13 @@ const UIHelper = {
                     if (typeof state.live !== 'boolean' || !Number.isSafeInteger(state.revision)) return;
                     watchHeartbeat();
                     failures = 0;
-                    setLive(state.live);
-                    if (state.live && revision !== state.revision) notify();
-                    revision = state.revision;
+                    update(state);
                 };
                 ws.onclose = () => {
                     if (socket !== ws) return;
                     socket = null;
                     clearTimeout(heartbeat);
-                    setLive(false);
+                    update({ live: false });
                     reconnect();
                 };
             } catch (_) {
@@ -218,36 +245,24 @@ const UIHelper = {
         const suspend = () => {
             clearTimeout(retry);
             clearTimeout(heartbeat);
-            clearTimeout(queued);
-            retry = queued = null;
-            live = false;
+            retry = null;
+            update({ live: false });
             const ws = socket;
             socket = null;
             if (ws) ws.close();
         };
         const visibility = () => {
-            if (active()) {
-                this.updateCcTimers(root);
-                connect();
-            }
+            if (active()) connect();
             else suspend();
         };
-        const clock = setInterval(() => {
-            if (active()) this.updateCcTimers(root);
-            if (!root.isConnected) leave();
-        }, 1000);
-        const leave = () => {
-            if (root.isConnected) return;
+        feed.close = () => {
             stopped = true;
-            clearInterval(clock);
             suspend();
             document.removeEventListener('visibilitychange', visibility);
-            document.removeEventListener('spa:pageLoaded', leave);
         };
         document.addEventListener('visibilitychange', visibility);
-        document.addEventListener('spa:pageLoaded', leave);
         connect();
-        return () => live;
+        return feed;
     },
 
     /**

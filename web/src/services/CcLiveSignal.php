@@ -24,6 +24,11 @@ final class CcLiveSignal
         ], true);
     }
 
+    public static function affectsAgentBreak(string $event): bool
+    {
+        return in_array($event, ['QueueMemberPause', 'QueueMemberAdded', 'QueueMemberRemoved', 'QueueReload'], true);
+    }
+
     /** A failed local push never delays the webhook worker by more than 150 ms. */
     public static function publish(string $event): bool
     {

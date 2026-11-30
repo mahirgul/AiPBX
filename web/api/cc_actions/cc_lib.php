@@ -341,3 +341,29 @@ function sendAMICommand($cmd) {
     fclose($fp);
     return $response;
 }
+
+/** Read the signed-in extension's queue membership and active break. */
+function ccAgentBreakStatus(PDO $db, string $extension, array $queues): array
+{
+    $inQueue = false;
+    $paused = false;
+    foreach ($queues as $queue) {
+        $member = $queue['members'][$extension] ?? null;
+        if (!empty($member['in_queue'])) {
+            $inQueue = true;
+            if (!empty($member['is_paused'])) {
+                $paused = true;
+                break;
+            }
+        }
+    }
+    $stmt = $db->prepare("SELECT pause_reason, start_time FROM cc_pause_logs WHERE agent_extension = ? AND status = 'PAUSED' ORDER BY id DESC LIMIT 1");
+    $stmt->execute([$extension]);
+    $activeBreak = $stmt->fetch(PDO::FETCH_ASSOC);
+    return [
+        'in_queue' => $inQueue,
+        'is_paused' => $paused || $activeBreak !== false,
+        'pause_reason' => (string) ($activeBreak['pause_reason'] ?? ''),
+        'pause_start' => $activeBreak['start_time'] ?? null,
+    ];
+}

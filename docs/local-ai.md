@@ -76,8 +76,11 @@ Small voices can be as fast on the CPU; Kokoro gains the most.
 
 ### Voice settings
 
-Each voice has a folded *Voice settings* section on the Hugging Face tab: speed, speaker (voices
-with several speakers) and the pause between sentences.
+Open *Voice settings* under an installed TTS voice on the Hugging Face tab and set its speed
+from 0.50× to 2.00× (1.00× is normal). This also applies to Turkish EMA Lightning.
+Voices that support speaker selection or adjustable sentence pauses show those controls.
+The saved speed is the voice's default. An individual synthesis or call setting multiplies it
+and the final speed stays within 0.50× to 2.00×.
 
 ### Kokoro
 
