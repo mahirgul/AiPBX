@@ -125,7 +125,22 @@ if (defined('AIPBX_NO_SESSION')
     }
 } elseif (session_status() === PHP_SESSION_NONE) {
     ini_set('session.cookie_httponly', '1');
-    ini_set('session.cookie_secure', '1');
+    // Secure only where the browser's hop is HTTPS, directly or through a
+    // reverse proxy that terminated TLS. Forced on a plain-HTTP portal (a LAN
+    // address, a port forward, an installer before TLS) the browser drops the
+    // cookie, so every request starts a new session and every CSRF check fails
+    // with "Invalid security token".
+    //
+    // Decided inline rather than with isHttpsRequest(): that helper loads the
+    // service layer, which pulls auth.php while config.php is still running.
+    // The forwarded headers can only ever promote the cookie to Secure, never
+    // strip it, so an unverifiable header cannot downgrade an HTTPS request.
+    $aipbx_forwarded = strtolower(trim(explode(',', (string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''))[0]));
+    $aipbx_is_https = (!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off')
+        || (isset($_SERVER['SERVER_PORT']) && (int) $_SERVER['SERVER_PORT'] === 443)
+        || $aipbx_forwarded === 'https'
+        || strtolower(trim((string) ($_SERVER['HTTP_X_FORWARDED_SSL'] ?? ''))) === 'on';
+    ini_set('session.cookie_secure', $aipbx_is_https ? '1' : '0');
     // Lax, not Strict: the browser must send the session cookie when Google
     // sends the user back (Google sign-in, #9). With Strict the callback saw no
     // session (state check failed) and neither did the page after it, so the
