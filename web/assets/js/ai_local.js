@@ -119,22 +119,25 @@
             .then(res => { piperVoices = (res && res.success) ? (res.voices || []) : []; ailRender(); });
     };
 
-    // Speed, speaker (voices with several) and pause between sentences: folded away until wanted.
+    // All voices support speed. Some engines also let the user set speaker and pause.
     function ailTtsSettings(m) {
-        if (m.kind !== 'tts' || !m.tts || !m.tts_options || !['installed', 'ready', 'loading'].includes(m.state)) return '';
+        if (m.kind !== 'tts' || !m.tts || !['installed', 'ready', 'loading'].includes(m.state)) return '';
         const speakers = m.speakers || [];
         const cur = m.tts.speaker === null || m.tts.speaker === undefined ? '' : String(m.tts.speaker);
-        const speakerHtml = speakers.length
+        const speakerHtml = m.tts_options && speakers.length
             ? `<label class="u-fs-11">${esc(HF_TXT.speaker)} <select class="form-control form-control-sm" data-tts="speaker"><option value=""></option>`
                 + speakers.map(s => `<option value="${esc(String(s.id))}"${String(s.id) === cur ? ' selected' : ''}>${esc(s.name)}</option>`).join('') + '</select></label>'
             : '';
-        return `<details class="u-mt-6"><summary class="u-fs-11 u-muted">${esc(HF_TXT.tts)}</summary>
-            <div class="u-d-flex u-gap-8 u-wrap u-ai-center u-mt-6" data-tts-box data-id="${esc(m.id)}" data-speaker="${esc(cur)}">
-                <label class="u-fs-11">${esc(HF_TXT.speed)} <input type="number" class="form-control form-control-sm u-maxw-100" data-tts="speed" min="0.5" max="2" step="0.05" value="${esc(String(m.tts.speed))}"></label>
-                ${speakerHtml}
-                <label class="u-fs-11">${esc(HF_TXT.pause)} <select class="form-control form-control-sm" data-tts="pause">`
+        const pauseHtml = m.tts_options
+            ? `<label class="u-fs-11">${esc(HF_TXT.pause)} <select class="form-control form-control-sm" data-tts="pause">`
                 + ['short', 'normal', 'long'].map(p => `<option value="${p}"${m.tts.pause === p ? ' selected' : ''}>${esc(HF_TXT.pauses[p])}</option>`).join('')
-                + `</select></label>
+                + '</select></label>'
+            : '';
+        return `<details class="u-mt-6"><summary class="u-fs-11 u-muted">${esc(HF_TXT.tts)}</summary>
+            <div class="u-d-flex u-gap-8 u-wrap u-ai-center u-mt-6" data-tts-box data-id="${esc(m.id)}" data-speaker="${esc(cur)}" data-pause="${esc(m.tts.pause)}">
+                <label class="u-fs-11">${esc(HF_TXT.speed)} (×) <input type="number" class="form-control form-control-sm u-maxw-100" data-tts="speed" min="0.5" max="2" step="0.01" value="${esc(String(m.tts.speed))}" required></label>
+                ${speakerHtml}
+                ${pauseHtml}
                 <button type="button" class="btn btn-primary btn-xs" data-ail-action="tts_settings"><i class="fas fa-save"></i> ${esc(HF_TXT.save)}</button>
             </div></details>`;
     }
@@ -209,9 +212,14 @@
             else if (act === 'model_remove' && confirm(HF_TXT.remove)) ailApi('model_remove', { id: btn.dataset.id || '' });
             else if (act === 'tts_settings') {
                 const box = btn.closest('[data-tts-box]');
-                const val = (k) => (box.querySelector(`[data-tts="${k}"]`)?.value ?? '');
-                const sel = box.querySelector('[data-tts="speaker"]');
-                ailApi('tts_settings', { id: box.dataset.id || '', speed: val('speed'), speaker: sel ? sel.value : (box.dataset.speaker || ''), pause: val('pause') });
+                const speed = box.querySelector('[data-tts="speed"]');
+                if (!speed.reportValidity()) return;
+                ailApi('tts_settings', {
+                    id: box.dataset.id,
+                    speed: speed.value,
+                    speaker: box.querySelector('[data-tts="speaker"]')?.value ?? box.dataset.speaker,
+                    pause: box.querySelector('[data-tts="pause"]')?.value ?? box.dataset.pause,
+                });
             }
             else if (act === 'add_piper') ailApi('add_piper', { key: btn.dataset.key || '', accept_license: 1 });
         });

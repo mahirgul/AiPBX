@@ -18,6 +18,7 @@ require_once dirname(__DIR__) . '/src/services/WebhookService.php';
 require_once dirname(__DIR__) . '/src/services/PhonebookService.php';
 require_once dirname(__DIR__) . '/src/services/CallEventTracker.php';
 require_once dirname(__DIR__) . '/src/services/CcLiveSignal.php';
+require_once dirname(__DIR__) . '/src/services/BrowserCallNotice.php';
 require_once dirname(__DIR__) . '/src/services/CcAsteriskSnapshot.php';
 if (is_file(dirname(__DIR__) . '/src/core/PluginManager.php')) {
     require_once dirname(__DIR__) . '/src/core/PluginManager.php';
@@ -176,20 +177,23 @@ for (;;) {
     $lastActivityAt = time();
     $lastHeartbeat = 0;
     $nextPush = 0.0;
-    $dirty = true; // resynchronise browsers after an AMI reconnect
+    $dirty = $agentDirty = true; // resynchronise browsers after an AMI reconnect
     stream_set_timeout($fp, 0, 250000);
     while (($ev = callEventRead($fp, $pendingMsg, $lineBuf)) !== null) {
         $now = time();
         if ($ev !== []) {
             $lastActivityAt = $now;
             $pingSentAt = 0;
-            $dirty = $dirty || CcLiveSignal::affectsCallCenter((string) ($ev['Event'] ?? ''));
+            $eventName = (string) ($ev['Event'] ?? '');
+            $agentDirty = $agentDirty || CcLiveSignal::affectsAgentBreak($eventName);
+            $dirty = $dirty || CcLiveSignal::affectsCallCenter($eventName);
         }
         $clock = microtime(true);
         if ($clock >= $nextPush && $pingSentAt === 0) {
-            if ($dirty) {
+            if ($dirty || $agentDirty) {
                 CcAsteriskSnapshot::invalidate();
-                $dirty = !CcLiveSignal::publish('change');
+                $dirty = !CcLiveSignal::publish($agentDirty ? 'agent-change' : 'change');
+                $agentDirty = $agentDirty && $dirty;
                 $lastHeartbeat = $now;
                 $nextPush = $clock + ($dirty ? 3.0 : 0.35);
             } elseif ($now - $lastHeartbeat >= 4) {
@@ -226,7 +230,9 @@ for (;;) {
             }
             continue;
         }
-        foreach ($tracker->handle($ev, $now) as [$name, $data]) {
+        $events = $tracker->handle($ev, $now);
+        BrowserCallNotice::publish($tracker->takeBrowserNotices());
+        foreach ($events as [$name, $data]) {
             WebhookService::emit($name, $data);
             if ($print) {
                 echo json_encode(['event' => $name, 'data' => $data], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n";

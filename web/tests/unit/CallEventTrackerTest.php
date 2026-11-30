@@ -199,4 +199,60 @@ final class CallEventTrackerTest extends TestCase
         $this->t->reset();
         $this->assertSame(0, $this->t->openCalls());
     }
+    public function testBrowserNoticesFollowDirectCallAndDoNotDuplicateRingingEndpoints(): void
+    {
+        $id = '2500.1';
+        $callId = hash('sha256', $id);
+        $this->feed(['Event' => 'Newchannel', 'Uniqueid' => $id, 'Linkedid' => $id, 'Channel' => 'PJSIP/netgsm-00000001']);
+        foreach (['2500.2', '2500.3'] as $leg) {
+            $this->feed(['Event' => 'Newchannel', 'Uniqueid' => $leg, 'Linkedid' => $id]);
+            $this->feed(['Event' => 'DialBegin', 'Uniqueid' => $id, 'Linkedid' => $id,
+                'DestUniqueid' => $leg, 'DestChannel' => 'PJSIP/19000-webrtc-00000001']);
+        }
+        $this->assertSame([['extension' => '19000', 'event' => 'call-ringing', 'call_id' => $callId]],
+            $this->t->takeBrowserNotices());
+        foreach (['2500.2', '2500.3'] as $leg) {
+            $this->feed(['Event' => 'DialEnd', 'Uniqueid' => $id, 'Linkedid' => $id,
+                'DestUniqueid' => $leg, 'DialStatus' => 'NOANSWER']);
+            $this->feed(['Event' => 'Hangup', 'Uniqueid' => $leg, 'Linkedid' => $id]);
+        }
+        $this->assertSame([['extension' => '19000', 'event' => 'call-ring-ended', 'call_id' => $callId]],
+            $this->t->takeBrowserNotices());
+        $this->feed(['Event' => 'Hangup', 'Uniqueid' => $id, 'Linkedid' => $id]);
+        $this->assertSame([['extension' => '19000', 'event' => 'missed-call', 'call_id' => $callId]],
+            $this->t->takeBrowserNotices());
+    }
+
+    public function testBrowserNoticesCloseOffersWhenAnotherExtensionAnswers(): void
+    {
+        $id = '2600.1';
+        $this->feed(['Event' => 'Newchannel', 'Uniqueid' => $id, 'Linkedid' => $id, 'Channel' => 'PJSIP/netgsm-00000002']);
+        foreach (['2600.2' => '19000', '2600.3' => '19001'] as $leg => $extension) {
+            $this->feed(['Event' => 'Newchannel', 'Uniqueid' => $leg, 'Linkedid' => $id]);
+            $this->feed(['Event' => 'DialBegin', 'Uniqueid' => $id, 'Linkedid' => $id,
+                'DestUniqueid' => $leg, 'DestChannel' => "PJSIP/{$extension}-sip-00000002"]);
+        }
+        $this->assertSame(['19000', '19001'], array_column($this->t->takeBrowserNotices(), 'extension'));
+        $this->feed(['Event' => 'DialEnd', 'Uniqueid' => $id, 'Linkedid' => $id, 'DestUniqueid' => '2600.3', 'DialStatus' => 'ANSWER']);
+        $closed = $this->t->takeBrowserNotices();
+        $this->assertSame(['call-ring-ended', 'call-ring-ended'], array_column($closed, 'event'));
+        $this->assertSame(['19001', '19000'], array_column($closed, 'extension'));
+        foreach (['2600.2', '2600.3', $id] as $leg) {
+            $this->feed(['Event' => 'Hangup', 'Uniqueid' => $leg, 'Linkedid' => $id]);
+        }
+        $this->assertSame([], $this->t->takeBrowserNotices());
+    }
+
+    public function testAnUnansweredQueueCallDoesNotMarkItsAgentAsMissed(): void
+    {
+        $id = '2700.1';
+        $leg = '2700.2';
+        $this->feed(['Event' => 'Newchannel', 'Uniqueid' => $id, 'Linkedid' => $id, 'Channel' => 'PJSIP/netgsm-00000003']);
+        $this->feed(['Event' => 'QueueCallerJoin', 'Uniqueid' => $id, 'Linkedid' => $id, 'Queue' => 'sales']);
+        $this->feed(['Event' => 'Newchannel', 'Uniqueid' => $leg, 'Linkedid' => $id]);
+        $this->feed(['Event' => 'DialBegin', 'Uniqueid' => $id, 'Linkedid' => $id, 'DestUniqueid' => $leg, 'DestChannel' => 'PJSIP/19000-sip-00000003']);
+        $this->feed(['Event' => 'Hangup', 'Uniqueid' => $leg, 'Linkedid' => $id]);
+        $this->feed(['Event' => 'Hangup', 'Uniqueid' => $id, 'Linkedid' => $id]);
+        $this->assertSame(['call-ringing', 'call-ring-ended'], array_column($this->t->takeBrowserNotices(), 'event'));
+    }
 }

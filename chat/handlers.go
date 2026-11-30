@@ -24,18 +24,20 @@ import (
 )
 
 type Server struct {
-	cfg    *Config
-	hub    *Hub
-	ccLive *ccLive
+	cfg            *Config
+	hub            *Hub
+	ccLive         *ccLive
+	browserNotices *browserNoticeFeed
 	// Local folder or S3 bucket for chat files (storage.go).
 	storage *Storage
 }
 
 func NewServer(cfg *Config, hub *Hub) *Server {
 	return &Server{
-		cfg:    cfg,
-		hub:    hub,
-		ccLive: newCcLive(),
+		cfg:            cfg,
+		hub:            hub,
+		ccLive:         newCcLive(),
+		browserNotices: newBrowserNoticeFeed(),
 	}
 }
 
@@ -578,7 +580,7 @@ func (s *Server) files() *Storage {
 
 // GET /chat/ws
 func (s *Server) HandleWS(w http.ResponseWriter, r *http.Request) {
-	if s.tryCcLiveWS(w, r) {
+	if s.tryCcLiveWS(w, r) || s.tryBrowserNoticesWS(w, r) {
 		return
 	}
 	token := ExtractToken(r)
@@ -1123,6 +1125,7 @@ func (s *Server) HandleInternalNotify(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, "invalid request")
 		return
 	}
+	s.browserNotices.publish(req.Extension, browserNoticeMessage{Event: req.Event})
 	msg, _ := json.Marshal(map[string]interface{}{"event": req.Event, "data": req.Data})
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"success":   true,
