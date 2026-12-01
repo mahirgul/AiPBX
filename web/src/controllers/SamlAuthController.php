@@ -22,8 +22,15 @@ class SamlAuthController extends BaseController
             return;
         }
 
+        // Identity providers require an HTTPS Assertion Consumer Service URL, and
+        // browsers store the Secure SameSite=None state cookie only on an HTTPS
+        // connection. Over plain HTTP the round trip cannot complete, so say so
+        // here instead of after the user has left for the IdP.
         if (!isHttpsRequest()) {
-            notify(t('saml.err_https_required'), 'warning');
+            notify(t(
+                'saml.err_https_required',
+                'SAML sign-in requires HTTPS. Open the portal over HTTPS, or enable Reverse Proxy mode when TLS ends at a proxy.'
+            ), 'danger');
             static::redirect('/login');
             return;
         }
@@ -67,7 +74,10 @@ class SamlAuthController extends BaseController
             return;
         }
 
-        $result = SamlAuthService::processResponse($samlResponse);
+        $result = SamlAuthService::processResponse(
+            $samlResponse,
+            isset($_POST['RelayState']) ? (string)$_POST['RelayState'] : null
+        );
         $isMobile = !empty($result['is_mobile']);
 
         if (!$result['success'] || empty($result['user'])) {

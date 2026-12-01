@@ -35,6 +35,7 @@ final class SamlAuthTest extends TestCase
         }
         $this->db->exec("DELETE FROM sys_users WHERE username LIKE 'saml_test_%'");
         $this->db->exec('DELETE FROM sys_saml_used_assertions');
+        $this->db->exec('DELETE FROM sys_saml_pending_requests');
         $this->db->exec("DELETE FROM sys_plugin_settings WHERE plugin_slug = 'saml-auth'");
         PluginManager::resetCache();
         unset($_COOKIE['aipbx_saml_request']);
@@ -388,11 +389,42 @@ XML;
         $this->assertFalse(SamlAuthService::verifyXmlSignature($this->dom($xslt), $r['cert'])['valid']);
     }
 
-    private function process(array $r, ?string $cookieRequest = null, bool $mobile = false): array
-    {
+    private function process(
+        array $r,
+        ?string $cookieRequest = null,
+        bool $mobile = false,
+        ?string $relayState = null,
+        bool $withCookie = true
+    ): array {
         PluginManager::setSetting('saml-auth', 'idp_x509_cert', $r['cert']);
-        $_COOKIE['aipbx_saml_request'] = ($cookieRequest ?? $r['request']) . '.' . ($mobile ? '1' : '0');
-        return SamlAuthService::processResponse(base64_encode($r['xml']));
+        if ($withCookie) {
+            $_COOKIE['aipbx_saml_request'] = ($cookieRequest ?? $r['request']) . '.' . ($mobile ? '1' : '0');
+        } else {
+            unset($_COOKIE['aipbx_saml_request']);
+        }
+        return SamlAuthService::processResponse(base64_encode($r['xml']), $relayState);
+    }
+
+    /**
+     * Starts a sign-in as a given browser and returns the request id and the RelayState
+     * the IdP would echo back.
+     *
+     * @return array{id: string, relay: string}
+     */
+    private function startSignIn(string $userAgent, string $ip, bool $mobile = false): array
+    {
+        PluginManager::setSetting('saml-auth', 'idp_sso_url', 'https://idp.example.com/sso');
+        $_SERVER['HTTP_USER_AGENT'] = $userAgent;
+        $_SERVER['REMOTE_ADDR'] = $ip;
+
+        $req = SamlAuthService::buildAuthnRequest($mobile);
+        $this->assertNotNull($req);
+        parse_str((string)parse_url($req['url'], PHP_URL_QUERY), $query);
+        $this->assertArrayHasKey('RelayState', $query);
+        // The bindings specification caps RelayState at 80 bytes and strict IdPs refuse longer.
+        $this->assertLessThanOrEqual(80, strlen((string)$query['RelayState']));
+
+        return ['id' => $req['id'], 'relay' => (string)$query['RelayState']];
     }
 
     public function testFullResponseSignsInOnceAndKeepsTheMobileFlag(): void
@@ -459,6 +491,115 @@ XML;
         $pending = SamlAuthService::pendingRequest();
         $this->assertSame($req['id'], $pending['id']);
         $this->assertTrue($pending['mobile']);
+    }
+
+    public function testRelayStateSignsInWhenTheStateCookieIsGone(): void
+    {
+        $this->db->exec("INSERT INTO sys_users (username, full_name, email, password_hash, role, is_active) VALUES ('saml_test_relay', 'Relay', 'saml_test_relay@example.com', 'x', 'user', 1)");
+
+        $start = $this->startSignIn('Mozilla/5.0 (RelayState test)', '203.0.113.10', true);
+        $r = $this->signedResponse(['in_response_to' => $start['id'], 'email' => 'saml_test_relay@example.com']);
+
+        $ok = $this->process($r, null, true, $start['relay'], false);
+        $this->assertTrue($ok['success'], (string)($ok['error'] ?? ''));
+        $this->assertSame('saml_test_relay@example.com', $ok['user']['email']);
+        $this->assertTrue($ok['is_mobile'], 'the mobile flag travels in RelayState');
+    }
+
+    public function testRelayStateSignsInOnlyOnce(): void
+    {
+        $this->db->exec("INSERT INTO sys_users (username, full_name, email, password_hash, role, is_active) VALUES ('saml_test_relay', 'Relay', 'saml_test_relay@example.com', 'x', 'user', 1)");
+
+        $start = $this->startSignIn('Mozilla/5.0 (RelayState test)', '203.0.113.10');
+        $r = $this->signedResponse(['in_response_to' => $start['id'], 'email' => 'saml_test_relay@example.com']);
+
+        $this->assertTrue($this->process($r, null, false, $start['relay'], false)['success']);
+
+        // The same form posted again, from the same browser, with the same RelayState.
+        $replay = $this->process($r, null, false, $start['relay'], false);
+        $this->assertFalse($replay['success']);
+        $this->assertStringContainsString('already been used', (string)$replay['error']);
+    }
+
+    public function testRelayStateFromAnotherBrowserIsRefused(): void
+    {
+        $this->db->exec("INSERT INTO sys_users (username, full_name, email, password_hash, role, is_active) VALUES ('saml_test_relay', 'Relay', 'saml_test_relay@example.com', 'x', 'user', 1)");
+
+        // Login CSRF: an attacker starts a sign-in as themselves, then makes the victim's browser
+        // post that valid response and RelayState. A matching InResponseTo is not enough, because
+        // the attacker knows it; the response is bound to the browser that asked for it.
+        $start = $this->startSignIn('Mozilla/5.0 (attacker)', '198.51.100.7');
+        $r = $this->signedResponse(['in_response_to' => $start['id'], 'email' => 'saml_test_relay@example.com']);
+
+        $_SERVER['HTTP_USER_AGENT'] = 'Mozilla/5.0 (victim)';
+        $_SERVER['REMOTE_ADDR'] = '198.51.100.99';
+        $csrf = $this->process($r, null, false, $start['relay'], false);
+        $this->assertFalse($csrf['success']);
+        $this->assertStringContainsString('different browser', (string)$csrf['error']);
+
+        // The same pair is still good in the browser that started it.
+        $_SERVER['HTTP_USER_AGENT'] = 'Mozilla/5.0 (attacker)';
+        $_SERVER['REMOTE_ADDR'] = '198.51.100.7';
+        $this->assertTrue($this->process($r, null, false, $start['relay'], false)['success']);
+    }
+
+    public function testRelayStateMustBeOneThisPbxIssued(): void
+    {
+        $start = $this->startSignIn('Mozilla/5.0 (RelayState test)', '203.0.113.10');
+        $r = $this->signedResponse(['in_response_to' => $start['id'], 'email' => 'saml_test_relay@example.com']);
+
+        $forged = substr($start['relay'], 0, 12) . (($start['relay'][12] ?? 'A') === 'A' ? 'B' : 'A')
+            . substr($start['relay'], 13);
+        $this->assertNotSame($start['relay'], $forged);
+
+        $res = $this->process($r, null, false, $forged, false);
+        $this->assertFalse($res['success']);
+        $this->assertStringContainsString('RelayState', (string)$res['error']);
+    }
+
+    public function testRelayStateDoesNotAnswerSomeOtherRequest(): void
+    {
+        $start = $this->startSignIn('Mozilla/5.0 (RelayState test)', '203.0.113.10');
+        $r = $this->signedResponse(['in_response_to' => '_' . str_repeat('c', 32)]);
+
+        $res = $this->process($r, null, false, $start['relay'], false);
+        $this->assertFalse($res['success']);
+        $this->assertStringContainsString('started in this browser', (string)$res['error']);
+    }
+
+    public function testRelayStateMustAgreeWithTheStateCookie(): void
+    {
+        $this->db->exec("INSERT INTO sys_users (username, full_name, email, password_hash, role, is_active) VALUES ('saml_test_relay', 'Relay', 'saml_test_relay@example.com', 'x', 'user', 1)");
+
+        $start = $this->startSignIn('Mozilla/5.0 (RelayState test)', '203.0.113.10');
+        $second = $this->startSignIn('Mozilla/5.0 (RelayState test)', '203.0.113.10');
+        $r = $this->signedResponse([
+            'in_response_to' => $start['id'],
+            'email' => 'saml_test_relay@example.com',
+        ]);
+
+        // The cookie names the newer request, RelayState the older one. Refuse instead of picking
+        // whichever of the two is more convenient.
+        $res = $this->process($r, $second['id'], false, $start['relay']);
+        $this->assertFalse($res['success']);
+        $this->assertStringContainsString('does not match the sign-in this browser started', (string)$res['error']);
+    }
+
+    public function testRelayStateExpiresWithTheRequest(): void
+    {
+        $start = $this->startSignIn('Mozilla/5.0 (RelayState test)', '203.0.113.10');
+        $this->db->exec(
+            'UPDATE sys_saml_pending_requests SET created_at = DATE_SUB(NOW(), INTERVAL 700 SECOND)'
+            . ' WHERE request_id = ' . $this->db->quote($start['id'])
+        );
+        $r = $this->signedResponse([
+            'in_response_to' => $start['id'],
+            'email' => 'saml_test_relay@example.com',
+        ]);
+
+        $res = $this->process($r, null, false, $start['relay'], false);
+        $this->assertFalse($res['success']);
+        $this->assertStringContainsString('expired', (string)$res['error']);
     }
 
     public function testDefaultRoleOffersTheRolesThePluginLists(): void

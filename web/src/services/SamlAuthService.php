@@ -215,6 +215,14 @@ XML;
      */
     private static function rememberRequest(string $requestId, bool $isMobile): void
     {
+        // RelayState can only carry the ID (the bindings spec caps it at 80 bytes), so what the
+        // ACS needs to recognise this browser is kept here. Purged on the next sign-in after the
+        // window in which RelayState is accepted.
+        $db = getDB();
+        $db->exec('DELETE FROM sys_saml_pending_requests WHERE created_at < DATE_SUB(NOW(), INTERVAL ' . (self::STATE_TTL * 2) . ' SECOND)');
+        $stmt = $db->prepare('INSERT INTO sys_saml_pending_requests (request_id, client_hash, is_mobile, created_at) VALUES (?, ?, ?, NOW())');
+        $stmt->execute([$requestId, self::clientBinding(), $isMobile ? 1 : 0]);
+
         $value = $requestId . '.' . ($isMobile ? '1' : '0');
         $_COOKIE[self::STATE_COOKIE] = $value;
         if (!headers_sent()) {
@@ -254,6 +262,60 @@ XML;
                 'samesite' => 'None',
             ]);
         }
+    }
+
+    /**
+     * RelayState carries the request ID and nothing else: the SAML bindings specification caps
+     * RelayState at 80 bytes, and strict identity providers refuse a longer value.
+     */
+    private static function relayRequestId(?string $value): string
+    {
+        $value = trim((string)$value);
+        return preg_match('/^_[0-9a-f]{32}$/', $value) === 1 ? $value : '';
+    }
+
+    /**
+     * Looks up the request a RelayState names.
+     *
+     * RelayState is the fallback for a browser that dropped the state cookie, so the binding the
+     * cookie would have provided comes from the row instead: the browser that started the request,
+     * and the ten minutes it stays valid.
+     *
+     * @return array{ok: bool, mobile?: bool, error?: string}
+     */
+    private static function lookupPendingRequest(string $requestId): array
+    {
+        $stmt = getDB()->prepare(
+            'SELECT client_hash, is_mobile, (created_at < DATE_SUB(NOW(), INTERVAL '
+            . (self::STATE_TTL * 1) . ' SECOND)) AS expired'
+            . ' FROM sys_saml_pending_requests WHERE request_id = ? LIMIT 1'
+        );
+        $stmt->execute([$requestId]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        if (!$row) {
+            return ['ok' => false, 'error' => 'SAML RelayState does not match a sign-in this PBX started'];
+        }
+        if ((int)$row['expired'] === 1) {
+            return ['ok' => false, 'error' => 'SAML RelayState has expired'];
+        }
+        // Sign-in CSRF: a response minted for one browser must not sign in another. Without the
+        // state cookie this is what separates the two, so a mismatch is a refusal, not a hint.
+        if (!hash_equals((string)$row['client_hash'], self::clientBinding())) {
+            return ['ok' => false, 'error' => 'SAML RelayState was issued to a different browser'];
+        }
+        return ['ok' => true, 'mobile' => (bool)$row['is_mobile']];
+    }
+
+    /**
+     * What stays the same across the IdP round trip in one browser: its user agent, and its address
+     * for the ten minutes the request lives. A handset that switches network mid-flow falls back to
+     * starting the sign-in again, which is the safe direction to fail in.
+     */
+    private static function clientBinding(): string
+    {
+        $ua = (string)($_SERVER['HTTP_USER_AGENT'] ?? '');
+        $ip = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+        return substr(hash('sha256', $ua . "\n" . $ip), 0, 32);
     }
 
     /**
@@ -317,9 +379,14 @@ XML;
         }
         $samlRequestB64 = base64_encode($deflated);
 
+        // RelayState comes back from the IdP untouched. The ACS normally matches the response
+        // against the state cookie, but a browser that drops that cookie (privacy settings, an
+        // in-app webview, a blocked third-party context) would otherwise fail every sign-in, so
+        // the request ID travels in RelayState too.
         $separator = str_contains($idpSsoUrl, '?') ? '&' : '?';
         $redirectUrl = $idpSsoUrl . $separator . http_build_query([
             'SAMLRequest' => $samlRequestB64,
+            'RelayState'  => $reqId,
         ]);
 
         return [
@@ -736,11 +803,31 @@ XML;
      *
      * @return array{success: bool, user?: array<string, mixed>, error?: string, is_mobile?: bool, name_id?: string, session_index?: string}
      */
-    public static function processResponse(string $samlResponseB64): array
+    public static function processResponse(string $samlResponseB64, ?string $relayState = null): array
     {
         $pending = self::pendingRequest();
-        $isMobile = $pending['mobile'];
+        $relayState = trim((string)$relayState);
+        $relayId = '';
+        $relay = null;
+        if ($relayState !== '') {
+            $relayId = self::relayRequestId($relayState);
+            $relay = $relayId !== ''
+                ? self::lookupPendingRequest($relayId)
+                : ['ok' => false, 'error' => 'SAML RelayState is malformed'];
+        }
+        $isMobile = ($relay !== null && $relay['ok']) ? (bool)$relay['mobile'] : $pending['mobile'];
         $fail = static fn(string $error): array => ['success' => false, 'error' => $error, 'is_mobile' => $isMobile];
+
+        // The response must answer the request this browser was part of. The state cookie names it
+        // when the browser kept the cookie; otherwise the RelayState the IdP echoed back does, and
+        // it must name a request this PBX issued to this browser.
+        if ($relay !== null && !$relay['ok']) {
+            return $fail(($relay['error'] ?? 'SAML RelayState was refused') . '. Start the sign-in from the AiPBX login page.');
+        }
+        if ($relay !== null && $pending['id'] !== '' && !hash_equals($pending['id'], $relayId)) {
+            return $fail('SAML RelayState does not match the sign-in this browser started. Start the sign-in from the AiPBX login page.');
+        }
+        $expectedRequestId = $pending['id'] !== '' ? $pending['id'] : $relayId;
 
         if (empty($samlResponseB64)) {
             return $fail('Empty SAMLResponse received');
@@ -823,7 +910,7 @@ XML;
         if ($inResponseTo === '' && ($sigResult['signed'] ?? '') === 'response') {
             $inResponseTo = (string)$dom->documentElement->getAttribute('InResponseTo');
         }
-        if ($pending['id'] === '' || $inResponseTo === '' || !hash_equals($pending['id'], $inResponseTo)) {
+        if ($expectedRequestId === '' || $inResponseTo === '' || !hash_equals($expectedRequestId, $inResponseTo)) {
             return $fail('SAML response does not match a sign-in started in this browser. Start the sign-in from the AiPBX login page.');
         }
 
