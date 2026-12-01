@@ -42,7 +42,9 @@ class ChatController extends BaseController
             'path' => '/',
             'httponly' => true,
             'samesite' => 'Lax',
-            'secure' => true,
+            // Same rule as the session cookie: this is a 24-hour bearer token,
+            // and over plain HTTP the browser would send it in the clear.
+            'secure' => isHttpsRequest(),
         ]);
         $page_title = function_exists('t') ? t('sidebar.item_chat') : 'Sohbet';
 
