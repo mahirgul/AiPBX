@@ -1,83 +1,64 @@
 <?php
+
+declare(strict_types=1);
+
+namespace tests\unit;
+
 use PHPUnit\Framework\TestCase;
+
+require_once dirname(__DIR__, 2) . '/src/core/RequestScheme.php';
 
 /**
  * The session cookie must be Secure only where the browser's hop is HTTPS.
  *
  * Forced on a plain-HTTP portal (a LAN address, a port forward, an installer
- * before TLS) the browser drops the cookie: every request starts a new
- * session and every CSRF check fails with "Invalid security token".
+ * before TLS) the browser drops the cookie: every request starts a new session
+ * and every CSRF check fails with "Invalid security token".
  */
 final class SessionCookieSecureTest extends TestCase
 {
-    /**
-     * Run config.php in its own PHP process, with the given $_SERVER values,
-     * and return the value it set for session.cookie_secure.
-     *
-     * @param array<string, string> $server
-     */
-    private function cookieSecureWith(array $server): string
+    /** @param array<string, scalar> $server */
+    private function isHttps(array $server): bool
     {
-        $config = realpath(__DIR__ . '/../../config.php');
-        $this->assertNotFalse($config);
-
-        $env = $server + [
-            'PATH' => (string) getenv('PATH'),
-            // A value the test bootstrap already proved safe; the database
-            // itself is not needed to decide the scheme.
-            'DB_NAME' => 'asterisk_test',
-        ];
-
-        $cmd = [
-            PHP_BINARY,
-            '-r',
-            '$_SERVER = array_merge($_SERVER, ' . var_export($server, true) . ');'
-                . ' require ' . var_export($config, true) . '; echo ini_get("session.cookie_secure");',
-        ];
-        $proc = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
-        $this->assertIsResource($proc);
-
-        $out = (string) stream_get_contents($pipes[1]);
-        $err = (string) stream_get_contents($pipes[2]);
-        fclose($pipes[1]);
-        fclose($pipes[2]);
-        $code = proc_close($proc);
-
-        $this->assertSame(0, $code, 'config.php failed: ' . $err);
-        return trim($out);
+        return \aipbx_request_is_https($server);
     }
 
-    public function testCookieIsSecureOverDirectHttps(): void
+    public function testDirectHttps(): void
     {
-        $this->assertSame('1', $this->cookieSecureWith(['HTTPS' => 'on', 'SERVER_PORT' => '8443']));
+        $this->assertTrue($this->isHttps(['HTTPS' => 'on', 'SERVER_PORT' => '8443']));
     }
 
-    public function testCookieIsSecureOnTheHttpsPort(): void
+    public function testTheHttpsPort(): void
     {
-        $this->assertSame('1', $this->cookieSecureWith(['SERVER_PORT' => '443']));
+        $this->assertTrue($this->isHttps(['SERVER_PORT' => '443']));
     }
 
-    public function testCookieIsNotSecureOnPlainHttp(): void
+    public function testPlainHttp(): void
     {
         // The portal on a LAN address (or a port forward) must still be able
         // to keep a session, or signing in fails before the password is read.
-        $this->assertSame('0', $this->cookieSecureWith(['SERVER_PORT' => '8899']));
+        $this->assertFalse($this->isHttps(['SERVER_PORT' => '8899']));
+        $this->assertFalse($this->isHttps([]));
     }
 
-    public function testCookieIsNotSecureWhenHttpsIsOff(): void
+    public function testHttpsOffIsNotHttps(): void
     {
-        $this->assertSame('0', $this->cookieSecureWith(['HTTPS' => 'off', 'SERVER_PORT' => '8080']));
+        $this->assertFalse($this->isHttps(['HTTPS' => 'off', 'SERVER_PORT' => '8080']));
     }
 
-    public function testCookieIsSecureBehindATlsTerminatingProxy(): void
+    public function testBehindATlsTerminatingProxy(): void
     {
         // Caddy/Traefik/Cloudflare terminate TLS and speak HTTP to the portal:
         // the browser's hop is HTTPS, so the cookie must stay Secure.
-        $this->assertSame('1', $this->cookieSecureWith([
+        $this->assertTrue($this->isHttps([
             'SERVER_PORT' => '80',
             'HTTP_X_FORWARDED_PROTO' => 'https',
         ]));
-        $this->assertSame('1', $this->cookieSecureWith([
+        $this->assertTrue($this->isHttps([
+            'SERVER_PORT' => '80',
+            'HTTP_X_FORWARDED_PROTO' => 'https, http',
+        ]));
+        $this->assertTrue($this->isHttps([
             'SERVER_PORT' => '80',
             'HTTP_X_FORWARDED_SSL' => 'on',
         ]));
@@ -85,9 +66,25 @@ final class SessionCookieSecureTest extends TestCase
 
     public function testForwardedHeadersCannotDowngradeAnHttpsRequest(): void
     {
-        $this->assertSame('1', $this->cookieSecureWith([
+        $this->assertTrue($this->isHttps([
             'HTTPS' => 'on',
             'HTTP_X_FORWARDED_PROTO' => 'http',
         ]));
+    }
+
+    public function testPlainHttpIsNotPromotedByAJunkHeader(): void
+    {
+        $this->assertFalse($this->isHttps([
+            'SERVER_PORT' => '8899',
+            'HTTP_X_FORWARDED_PROTO' => 'http',
+        ]));
+    }
+
+    public function testConfigUsesThisRule(): void
+    {
+        // The rule is tested above; this only makes sure config.php keeps using it.
+        $config = (string)file_get_contents(dirname(__DIR__, 2) . '/config.php');
+        $this->assertStringContainsString('aipbx_request_is_https($_SERVER)', $config);
+        $this->assertStringNotContainsString("ini_set('session.cookie_secure', '1')", $config);
     }
 }

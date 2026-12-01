@@ -54,6 +54,11 @@ AiPBX honors forwarded headers only when reverse proxy mode is enabled and the
 immediate connection comes from a configured trusted proxy. Untrusted forwarded
 headers do not establish client identity or HTTPS.
 
+The portal's session cookie follows the same decision: over HTTPS, directly or
+through a proxy that forwards the scheme, it is sent with `Secure`, and over
+plain HTTP it is sent without it. A browser discards a `Secure` cookie that arrives over HTTP, so every
+request would start a new session and every form would fail its CSRF check.
+
 The HTTP listener applies the same enabled/trusted-proxy settings before serving
 the portal or proxying WebSocket connections. A direct client sending
 `X-Forwarded-Proto: https` is still redirected to HTTPS. The decision uses the TCP

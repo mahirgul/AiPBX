@@ -43,6 +43,9 @@ function portalEnv($key, $default = '') {
     return ($v === null || $v === '') ? $default : $v;
 }
 
+// Decides the request scheme from $_SERVER only, for the session cookie set below.
+require_once __DIR__ . '/src/core/RequestScheme.php';
+
 define('DB_HOST', portalEnv('DB_HOST', 'localhost'));
 // MariaDB's port is a deployment setting, not a constant: the compose stack
 // publishes it on 127.0.0.1:${AIPBX_DB_PORT} and passes it in as DB_PORT.
@@ -131,16 +134,11 @@ if (defined('AIPBX_NO_SESSION')
     // cookie, so every request starts a new session and every CSRF check fails
     // with "Invalid security token".
     //
-    // Decided inline rather than with isHttpsRequest(): that helper loads the
-    // service layer, which pulls auth.php while config.php is still running.
-    // The forwarded headers can only ever promote the cookie to Secure, never
-    // strip it, so an unverifiable header cannot downgrade an HTTPS request.
-    $aipbx_forwarded = strtolower(trim(explode(',', (string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''))[0]));
-    $aipbx_is_https = (!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off')
-        || (isset($_SERVER['SERVER_PORT']) && (int) $_SERVER['SERVER_PORT'] === 443)
-        || $aipbx_forwarded === 'https'
-        || strtolower(trim((string) ($_SERVER['HTTP_X_FORWARDED_SSL'] ?? ''))) === 'on';
-    ini_set('session.cookie_secure', $aipbx_is_https ? '1' : '0');
+    // aipbx_request_is_https() is a plain function, not isHttpsRequest(): that
+    // helper loads the service layer, which pulls auth.php while config.php is
+    // still running. The forwarded headers can only ever promote the answer,
+    // never strip it, so an unverifiable header cannot downgrade HTTPS.
+    ini_set('session.cookie_secure', aipbx_request_is_https($_SERVER) ? '1' : '0');
     // Lax, not Strict: the browser must send the session cookie when Google
     // sends the user back (Google sign-in, #9). With Strict the callback saw no
     // session (state check failed) and neither did the page after it, so the
