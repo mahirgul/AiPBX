@@ -342,15 +342,18 @@ results), `intents.py` (matching).
 | `DELETE /v1/apps/{id}` | `{"deleted":true\|false}` |
 
 ```json
-{"type":"voice_requests","tts_model":"ema-lightning","stt_model":"vosk-tr-small","speed":1.0,
+{"type":"voice_requests","tts_model":"ema-lightning","stt_model":"cloud:deepgram","speed":1.0,
+ "stt_cloud":{"provider":"deepgram","secret_ref":"app:902:stt:deepgram","lang":"tr"},
  "greeting":"Merhaba, nasıl yardımcı olabilirim?","retry":"Anlayamadım, isteğinizi tekrar söyler misiniz?",
  "not_understood":"Sizi resepsiyona aktarıyorum.","listen_seconds":7,"retries":1,"threshold":0.5,
  "intents":[{"id":"towels","name":"Havlu","keywords":["havlu"],"examples":["İki havlu daha alabilir miyim?"],
              "reply":"Havlu talebiniz alındı, en kısa sürede getirilecek."}]}
 ```
 
-Checks: `type` must be `voice_requests`; `tts_model`/`stt_model` known models of the right kind
-(they may still be downloading — calls are refused until they are ready); `greeting` required;
+The portal generates the application ID, configured cloud account and secret reference. This example uses
+local TTS and cloud STT. See the [AI privacy controls](privacy.md#5-live-agiai-pii-redaction--cross-border-cloud-ai-lock).
+
+Checks: `type` must be `voice_requests`; the selected TTS model and STT account must be usable; `greeting` required;
 `retry`, `not_understood` and each `reply` may be empty (then nothing is said); every text ≤ 1000
 characters; `speed` 0.5–2 (default 1); `listen_seconds` 2–15 whole seconds (default 7); `retries`
 0–2 (default 1); `threshold` 0–1 (default 0.5); 1–30 intents with unique ids `[a-z0-9_-]{1,40}`
@@ -377,8 +380,8 @@ exten => s,1,Answer()
 
 **The call.** greeting → listen → (if not understood and retries left: retry prompt → listen) → the
 intent's reply, or `not_understood` → the result is saved → *terminate*, so the result is there as
-soon as `AudioSocket()` returns. There is no barge-in: what the caller says while a prompt plays is
-ignored. Between prompts the service sends silence frames — Asterisk's `AudioSocket()` hangs up
+soon as `AudioSocket()` returns. When barge-in is enabled, caller speech can interrupt the greeting
+and retry prompt. Between prompts the service sends silence frames — Asterisk's `AudioSocket()` hangs up
 after 2 s without a message from the server.
 
 **Listening** (energy VAD on 20 ms frames, `voice_requests.Listener`): the first 300 ms set the noise

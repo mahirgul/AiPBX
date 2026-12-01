@@ -103,7 +103,7 @@ try {
         $res = MailTemplateService::send('ai_request', $to, $lang, [
             'request' => $intent['name'] ?? (string) $app['title'], 'caller' => trim($callerName . ' ' . $caller), 'caller_name' => $callerName,
             'caller_number' => $caller, 'transcript' => $transcript !== '' ? $transcript : '—', 'app' => (string) $app['title'],
-            'date' => date('d.m.Y H:i'), 'portal_link' => 'https://' . $domain . '/ai-agent',
+            'date' => formatDateTime(), 'portal_link' => 'https://' . $domain . '/ai-agent',
         ], [], $attachments);
         if ($tmp) {
             @unlink($tmp);

@@ -165,13 +165,34 @@
             if (!cells[colIdx]) return '';
             const text = cells[colIdx].textContent.trim();
 
-            // Turkish date/datetime format used across the portal (d.m.Y or d.m.Y H:i:s).
-            // Without this, dates get compared as plain strings (day-first), which sorts
-            // "05.01.2026" before "17.08.2025" — wrong. Convert to a real timestamp instead.
-            const dateMatch = text.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
-            if (dateMatch) {
-                const [, d, m, y, h, mi, s] = dateMatch;
-                return new Date(+y, +m - 1, +d, +(h || 0), +(mi || 0), +(s || 0)).getTime();
+            // Portal date/datetime sorting across configured date/time formats (DD.MM.YYYY,
+            // YYYY-MM-DD, DD/MM/YYYY, MM/DD/YYYY, YYYY年M月D日, 24h and 12h AM/PM).
+            function to24h(hStr, ap) {
+                let h = +(hStr || 0);
+                if (ap) {
+                    const upper = ap.toUpperCase();
+                    if (upper === 'PM' && h < 12) h += 12;
+                    else if (upper === 'AM' && h === 12) h = 0;
+                }
+                return h;
+            }
+            const isoMatch = text.match(/^(\d{4})[-./](\d{1,2})[-./](\d{1,2})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*(AM|PM))?)?$/i)
+                || text.match(/^(\d{4})年(\d{1,2})月(\d{1,2})日(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*(AM|PM))?)?$/i);
+            if (isoMatch) {
+                const [, y, m, d, h, mi, s, ap] = isoMatch;
+                return new Date(+y, +m - 1, +d, to24h(h, ap), +(mi || 0), +(s || 0)).getTime();
+            }
+            const dotMatch = text.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*(AM|PM))?)?$/i);
+            if (dotMatch) {
+                const [, a, b, y, h, mi, s, ap] = dotMatch;
+                const mdy = window.AIPBX_DATETIME_FORMAT && window.AIPBX_DATETIME_FORMAT.order === 'mdy';
+                return new Date(+y, (mdy ? +a : +b) - 1, mdy ? +b : +a, to24h(h, ap), +(mi || 0), +(s || 0)).getTime();
+            }
+            const slashMatch = text.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*(AM|PM))?)?$/i);
+            if (slashMatch) {
+                const [, a, b, y, h, mi, s, ap] = slashMatch;
+                const mdy = window.AIPBX_DATETIME_FORMAT && window.AIPBX_DATETIME_FORMAT.order === 'mdy';
+                return new Date(+y, (mdy ? +a : +b) - 1, mdy ? +b : +a, to24h(h, ap), +(mi || 0), +(s || 0)).getTime();
             }
 
             const numClean = text.replace(/^#/, '').replace(/\s+/g, '').replace(/KB|MB|GB/i, '');

@@ -255,4 +255,22 @@ final class CallEventTrackerTest extends TestCase
         $this->feed(['Event' => 'Hangup', 'Uniqueid' => $id, 'Linkedid' => $id]);
         $this->assertSame(['call-ringing', 'call-ring-ended'], array_column($this->t->takeBrowserNotices(), 'event'));
     }
+
+    public function testBrowserNoticesAcceptTwoToEightDigitExtensionsOnly(): void
+    {
+        $id = '2800.1';
+        $this->feed(['Event' => 'Newchannel', 'Uniqueid' => $id, 'Linkedid' => $id, 'Channel' => 'PJSIP/netgsm-00000004']);
+        foreach ([['2800.2', '10'], ['2800.3', '12345678'], ['2800.4', '9'], ['2800.5', '123456789']] as [$leg, $ext]) {
+            $this->feed(['Event' => 'Newchannel', 'Uniqueid' => $leg, 'Linkedid' => $id]);
+            $this->feed([
+                'Event' => 'DialBegin',
+                'Uniqueid' => $id,
+                'Linkedid' => $id,
+                'DestUniqueid' => $leg,
+                'DestChannel' => "PJSIP/{$ext}-sip-00000001",
+            ]);
+        }
+        $notices = $this->t->takeBrowserNotices();
+        $this->assertSame(['10', '12345678'], array_column($notices, 'extension'));
+    }
 }

@@ -113,6 +113,7 @@ if (!$is_cc_agent && !empty($user['extension'])) {
             'fps' => (int) getSystemSetting('video_max_framerate', '24'),
         ]); ?>;
         window.LANG_APPLYING = <?php echo json_encode(t('topbar.applying'), JSON_UNESCAPED_UNICODE); ?>;
+        window.AIPBX_DATETIME_FORMAT = <?php echo json_encode(dateTimeFormatJsConfig(), JSON_UNESCAPED_UNICODE); ?>;
         if ("serviceWorker" in navigator && window.isSecureContext) {
             var isSelfSignedHost = location.protocol === 'https:' && (location.hostname === 'localhost' || location.hostname === '127.0.0.1' || /^\d+\.\d+\.\d+\.\d+$/.test(location.hostname));
             if (!isSelfSignedHost) {

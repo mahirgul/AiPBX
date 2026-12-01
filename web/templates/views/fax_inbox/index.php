@@ -48,7 +48,7 @@
                                 <?php if (empty($fax['is_read'])): ?><i class="fas fa-circle u-fs-6 u-primary u-mr-6" title="<?php echo t('fax_inbox.unread_tooltip'); ?>"></i><?php endif; ?>
                                 <?php echo htmlspecialchars($fax['caller_id']); ?>
                             </td>
-                            <td><?php echo date('d.m.Y H:i', strtotime($fax['received_at'])); ?></td>
+                            <td><?php echo htmlspecialchars(formatDateTime($fax['received_at'])); ?></td>
                             <td class="col-hide-mobile"><?php echo $fax['pages']; ?> <?php echo t('fax_inbox.pages_suffix'); ?></td>
                             <td class="col-hide-mobile">
                                 <?php

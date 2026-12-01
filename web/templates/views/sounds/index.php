@@ -73,7 +73,7 @@
                                     <?php
                                         $full_p = $custom_dir . '/' . $file_name . '.wav';
                                         if (file_exists($full_p)) {
-                                            echo round(filesize($full_p) / 1024, 1) . ' KB | ' . date('d.m.Y H:i', filemtime($full_p));
+                                            echo round(filesize($full_p) / 1024, 1) . ' KB | ' . htmlspecialchars(formatDateTime(filemtime($full_p) ?: null));
                                         } else {
                                             echo '<span class="u-muted">' . t('sounds.available') . '</span>';
                                         }

@@ -22,6 +22,14 @@ final class PluginManager
     private const MAX_UNPACKED_BYTES = 209715200;
     private const MAX_ZIP_ENTRIES = 20000;
     private const MAX_ZIP_BYTES = 25 * 1024 * 1024;
+    private const LEGACY_CONFIG_SETTINGS = [
+        'clientfence_sip_orders' => [
+            'clientfence_extension_start',
+            'clientfence_extension_end',
+            'clientfence_permission_group',
+            'clientfence_outbound_group',
+        ],
+    ];
 
     /** @var array<string, array<string, mixed>>|null */
     private static ?array $dbCache = null;
@@ -313,7 +321,7 @@ final class PluginManager
                 ->execute([$slug]);
             getDB()->prepare("DELETE FROM sys_plugin_settings WHERE plugin_slug = ? AND setting_key = '_worker_api_token'")
                 ->execute([$slug]);
-            ApiTokenService::revokePluginTokens($slug);
+            ApiTokenService::revokePluginWorkerTokens($slug);
             self::cleanupPluginAsteriskConf($slug);
             self::resetCache();
 
@@ -353,6 +361,7 @@ final class PluginManager
             $db = getDB();
             $db->prepare('DELETE FROM sys_plugins WHERE slug = ?')->execute([$slug]);
             $db->prepare('DELETE FROM sys_plugin_settings WHERE plugin_slug = ?')->execute([$slug]);
+            self::clearLegacyConfigSettings($m['hooks']['configures'] ?? null);
             $db->prepare('DELETE FROM sys_plugin_kv WHERE plugin_slug = ?')->execute([$slug]);
             $db->prepare('DELETE FROM sys_webhook_queue WHERE plugin_slug = ?')->execute([$slug]);
             ApiTokenService::revokePluginTokens($slug);
@@ -629,8 +638,7 @@ final class PluginManager
         $cache = self::customDir() . '/.catalog.json';
         if (!is_file($cache) || time() - (int) filemtime($cache) > 3600) {
             // The Plugins page waits for this, so a slow or unreachable GitHub may cost it 8 s once an hour.
-            $json = self::download(self::CATALOG_BASE . 'catalog.json', 1024 * 1024, 8);
-            $json = $json !== null && self::catalogIsGenuine($json, $cache) ? $json : null;
+            $json = self::downloadCatalog($cache);
             // Only when missing: the page test counts a warning even behind @.
             is_dir(dirname($cache)) || @mkdir(dirname($cache), 0750, true);
             if ($json !== null && is_array(json_decode($json, true))) {
@@ -657,13 +665,32 @@ final class PluginManager
         return $out;
     }
 
+    private static function downloadCatalog(string $cache): ?string
+    {
+        $size = 1024 * 1024;
+        $signed = self::download(self::CATALOG_BASE . 'catalog.signed.json', 2 * $size, 4);
+        if ($signed !== null) {
+            $envelope = json_decode($signed, true);
+            $payload = $envelope['payload'] ?? null;
+            $signature = $envelope['signature'] ?? null;
+            $json = is_string($payload) ? base64_decode($payload, true) : false;
+            return is_string($json) && strlen($json) <= $size && is_string($signature)
+                && self::catalogIsGenuine($json, $signature, $cache) ? $json : null;
+        }
+
+        // Compatibility with a catalog published before the signed envelope.
+        $json = self::download(self::CATALOG_BASE . 'catalog.json', $size, 8);
+        $signature = $json === null ? null : self::download(self::CATALOG_BASE . 'catalog.json.sig', 1024, 8);
+        return $json !== null && $signature !== null && self::catalogIsGenuine($json, $signature, $cache) ? $json : null;
+    }
+
     /**
      * Is this catalog.json signed by the catalog's key, and not older than the one in use?
      * An unsigned or altered list is refused (and recorded); the last good list stays in use.
      */
-    private static function catalogIsGenuine(string $json, string $cache): bool
+    private static function catalogIsGenuine(string $json, string $signature, string $cache): bool
     {
-        $sig = base64_decode(trim((string) self::download(self::CATALOG_BASE . 'catalog.json.sig', 1024, 8)), true);
+        $sig = base64_decode(trim($signature), true);
         $key = base64_decode(self::$catalogKey, true);
         $signed = is_string($sig) && strlen($sig) === SODIUM_CRYPTO_SIGN_BYTES
             && is_string($key) && strlen($key) === SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES
@@ -696,7 +723,9 @@ final class PluginManager
             if ($entry === null) {
                 throw new \Exception(t('plugins.err_catalog_missing'));
             }
-            $data = self::download(self::CATALOG_BASE . rawurlencode($slug) . '.zip', self::MAX_ZIP_BYTES);
+            $expectedAsset = $slug . '-' . $entry['sha256'] . '.zip';
+            $asset = ($entry['asset'] ?? null) === $expectedAsset ? $expectedAsset : $slug . '.zip';
+            $data = self::download(self::CATALOG_BASE . rawurlencode($asset), self::MAX_ZIP_BYTES);
             if ($data === null || !hash_equals((string) $entry['sha256'], hash('sha256', $data))) {
                 throw new \Exception(t('plugins.err_catalog_download'));
             }
@@ -782,6 +811,7 @@ final class PluginManager
             }
 
             $schema = $p['settings_schema'] ?? [];
+            $changes = [];
             foreach ($schema as $field) {
                 $key = (string)($field['key'] ?? '');
                 if ($key === '') {
@@ -792,7 +822,7 @@ final class PluginManager
 
                 if ($type === 'boolean' || $type === 'checkbox') {
                     $val = (string)PBXHelper::boolFlag($input, $key, 0);
-                    self::setSetting($slug, $key, $val, false);
+                    $changes[$key] = [$val, false];
                     continue;
                 }
 
@@ -803,15 +833,41 @@ final class PluginManager
                 if ($isSecret && $rawVal === '') {
                     // Empty password/secret field on form submit preserves existing secret unless clear_secret is requested
                     if (!empty($input['clear_' . $key])) {
-                        self::setSetting($slug, $key, '', true);
+                        $changes[$key] = ['', true];
                     }
                     continue;
                 }
-                self::setSetting($slug, $key, $rawVal, $isSecret);
+                $changes[$key] = [$rawVal, $isSecret];
             }
 
-            getDB()->prepare('UPDATE sys_plugins SET config_version = config_version + 1, updated_at = NOW() WHERE slug = ?')
-                ->execute([$slug]);
+            $db = getDB();
+            $db->beginTransaction();
+            try {
+                if (!empty($p['hooks']['settings_validate'])) {
+                    $lock = $db->prepare('SELECT slug FROM sys_plugins WHERE slug = ? FOR UPDATE');
+                    $lock->execute([$slug]);
+                    $manifest = self::discoverManifests()[$slug];
+                    $validatorFile = $manifest['dir'] . '/admin/validate-settings.php';
+                    if (!is_file($validatorFile)) {
+                        throw new \RuntimeException('Plugin settings validator is missing.');
+                    }
+                    $validator = require $validatorFile;
+                    if (!is_callable($validator)) {
+                        throw new RuntimeException('Invalid plugin settings validator.');
+                    }
+                    $validator(array_replace(self::getAllSettings($slug), array_map(static fn(array $change): string => $change[0], $changes)));
+                }
+                foreach ($changes as $key => [$value, $secret]) {
+                    self::setSetting($slug, $key, $value, $secret);
+                }
+                self::clearLegacyConfigSettings($p['hooks']['configures'] ?? null);
+                $db->prepare('UPDATE sys_plugins SET config_version = config_version + 1, updated_at = NOW() WHERE slug = ?')
+                    ->execute([$slug]);
+                $db->commit();
+            } catch (Throwable $e) {
+                $db->rollBack();
+                throw $e;
+            }
 
             if (!empty($p['hooks']['sync_domain'])) {
                 try {
@@ -980,6 +1036,29 @@ final class PluginManager
 
     // ------------------------------------------------------------------ Hooks
 
+    /** @return array{enabled: bool, settings: array}|null */
+    public static function configurationProvider(string $key): ?array
+    {
+        $installed = self::installedMap();
+        foreach (self::discoverManifests() as $slug => $manifest) {
+            if (isset($installed[$slug]) && ($manifest['hooks']['configures'] ?? null) === $key) {
+                $enabled = !empty($installed[$slug]['enabled']);
+                return ['enabled' => $enabled, 'settings' => $enabled ? self::getAllSettings($slug) : []];
+            }
+        }
+        return null;
+    }
+
+    private static function clearLegacyConfigSettings(mixed $capability): void
+    {
+        if (!is_string($capability) || !isset(self::LEGACY_CONFIG_SETTINGS[$capability])) {
+            return;
+        }
+        $keys = self::LEGACY_CONFIG_SETTINGS[$capability];
+        $placeholders = implode(', ', array_fill(0, count($keys), '?'));
+        getDB()->prepare("DELETE FROM sys_settings WHERE setting_key IN ({$placeholders})")->execute($keys);
+    }
+
     /**
      * Return all enabled plugins that subscribe to `$eventName` in `hooks.events`.
      *
@@ -1089,7 +1168,7 @@ final class PluginManager
                     ->execute([$slug]);
                 getDB()->prepare("DELETE FROM sys_plugin_settings WHERE plugin_slug = ? AND setting_key = '_worker_api_token'")
                     ->execute([$slug]);
-                ApiTokenService::revokePluginTokens($slug);
+                ApiTokenService::revokePluginWorkerTokens($slug);
                 self::cleanupPluginAsteriskConf($slug);
                 self::resetCache();
                 writeAuditLog('plugins', 'plugin_safe_mode', $slug, "Plugin auto-disabled (Safe Mode) after 5 consecutive errors: {$msg}", 'update', null);
@@ -1101,7 +1180,7 @@ final class PluginManager
     /**
      * Serve `/api/plugins/<slug>/<subPath>` for an enabled plugin that provides `public/handler.php`.
      */
-    public static function servePublicEndpoint(string $slug, string $subPath = ''): void
+    public static function servePublicEndpoint(string $slug, string $subPath = '', bool $oauthMetadata = false): void
     {
         header('Cache-Control: no-store');
         if (!self::isEnabled($slug)) {
@@ -1112,6 +1191,13 @@ final class PluginManager
         }
         $manifests = self::discoverManifests();
         $m = $manifests[$slug] ?? null;
+        if ($oauthMetadata) {
+            $subPath = $m['hooks']['oauth_resource_metadata'] ?? '';
+            if (!is_string($subPath) || $subPath === '') {
+                http_response_code(404);
+                return;
+            }
+        }
         $handlerFile = ($m && !empty($m['dir'])) ? $m['dir'] . '/public/handler.php' : '';
         if ($handlerFile === '' || !is_file($handlerFile)) {
             http_response_code(404);
@@ -1215,7 +1301,8 @@ final class PluginManager
             }
             $adminHook = $p['hooks']['admin_page'] ?? null;
             // Built-in routes (/google-integration, /ms-teams, /web-widgets, /ai-*) are already placed in their respective groups
-            if (is_array($adminHook) && !empty($adminHook['route'])) {
+            $genericRoute = '/plugins/' . $p['slug'];
+            if (is_array($adminHook) && !empty($adminHook['route']) && $adminHook['route'] !== $genericRoute) {
                 continue;
             }
             $pluginGroup = is_array($adminHook) && !empty($adminHook['group'])
@@ -1224,9 +1311,9 @@ final class PluginManager
             if ($pluginGroup !== $targetGroup) {
                 continue;
             }
-            if ($p['settings_url'] === '/plugins/' . $p['slug']) {
+            if ($p['settings_url'] === $genericRoute) {
                 $items[] = [
-                    'href'       => '/plugins/' . $p['slug'],
+                    'href'       => $genericRoute,
                     'icon'       => $p['icon'],
                     'icon_style' => $p['icon_style'] !== '' ? $p['icon_style'] : null,
                     'label'      => ['plugin.' . $p['slug'], $p['name']],

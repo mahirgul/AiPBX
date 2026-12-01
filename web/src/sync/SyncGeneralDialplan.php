@@ -15,37 +15,52 @@ function syncGeneralDialplan() {
  * Reload a committed change when it is the only pending change. Read from one
  * snapshot so edits committed during generation stay pending for a later Apply.
  */
-function applyIsolatedGeneralDialplanChange(int $id, int $revision, int $userId): bool
+function applyIsolatedGeneralDialplanChange(int $id, int $revision, int $userId, string $source): bool
 {
-    return withSyncLock('general_dialplan', static function () use ($id, $revision, $userId): bool {
-        $db = getDB();
-        try {
-            $db->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
-            $db->beginTransaction();
-            $rows = $db->query('SELECT id, revision, domain FROM sys_pending_sync LIMIT 2')->fetchAll(PDO::FETCH_ASSOC);
-            $row = $rows[0] ?? null;
-            if (count($rows) !== 1 || (int) $row['id'] !== $id || (int) $row['revision'] !== $revision || $row['domain'] !== 'general_dialplan') {
+    try {
+        return (bool) withSyncLock('general_dialplan', static function () use ($id, $revision, $userId, $source): bool {
+            $db = getDB();
+            try {
+                $db->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+                $db->beginTransaction();
+                $rows = $db->query('SELECT id, revision, domain, entity_id FROM sys_pending_sync LIMIT 2')->fetchAll(PDO::FETCH_ASSOC);
+                $row = $rows[0] ?? null;
+                if (count($rows) !== 1 || (int) $row['id'] !== $id || (int) $row['revision'] !== $revision || $row['domain'] !== 'general_dialplan') {
+                    $db->commit();
+                    return false;
+                }
+                $conf = buildGeneralDialplanConf($db);
+                $lamp = $db->prepare("SELECT dnd_enabled FROM sys_users WHERE extension = ? AND is_active = 1 AND COALESCE(extension_type, 'sip') = 'sip' LIMIT 1");
+                $lamp->execute([$row['entity_id']]);
+                $dnd = $lamp->fetchColumn();
                 $db->commit();
+
+                if (!publishGeneralDialplanConf($conf)) {
+                    throw new RuntimeException('General dialplan reload failed');
+                }
+                $delete = $db->prepare('DELETE FROM sys_pending_sync WHERE id = ? AND revision = ?');
+                $delete->execute([$id, $revision]);
+                if ($delete->rowCount() !== 1) {
+                    return false;
+                }
+                if ($dnd !== false) {
+                    LampService::refreshDnd((string) $row['entity_id'], (bool) $dnd);
+                }
+                writeAuditLog('general_dialplan', 'sync_apply', 'general_dialplan', "Automatic {$source} dialplan change", 'apply', $userId);
+                return true;
+            } catch (Throwable $e) {
+                if ($db->inTransaction()) {
+                    $db->rollBack();
+                }
+                writeAuditLog('general_dialplan', 'sync_apply', 'general_dialplan', "Automatic {$source} dialplan reload failed", 'apply_failed', $userId);
+                error_log("Automatic {$source} dialplan reload: " . $e->getMessage());
                 return false;
             }
-            if (!__syncGeneralDialplanBody()) {
-                throw new RuntimeException('General dialplan reload failed');
-            }
-            $delete = $db->prepare('DELETE FROM sys_pending_sync WHERE id = ? AND revision = ?');
-            $delete->execute([$id, $revision]);
-            $applied = $delete->rowCount() === 1;
-            writeAuditLog('general_dialplan', 'sync_apply', 'general_dialplan', 'Automatic MCP dialplan change', 'apply', $userId);
-            $db->commit();
-            return $applied;
-        } catch (Throwable $e) {
-            if ($db->inTransaction()) {
-                $db->rollBack();
-            }
-            writeAuditLog('general_dialplan', 'sync_apply', 'general_dialplan', 'Automatic MCP dialplan reload failed', 'apply_failed', $userId);
-            error_log('Automatic MCP dialplan reload: ' . $e->getMessage());
-            return false;
-        }
-    });
+        }, true);
+    } catch (Throwable $e) {
+        error_log("Automatic {$source} dialplan reload: " . $e->getMessage());
+        return false;
+    }
 }
 
 /**
@@ -79,7 +94,14 @@ function buildInternalFaxLines(PDO $db, array $sipExtensions): string {
 }
 
 function __syncGeneralDialplanBody() {
-    $db = getDB();
+    $ok = publishGeneralDialplanConf(buildGeneralDialplanConf(getDB()));
+    if ($ok) {
+        LampService::refresh();
+    }
+    return $ok;
+}
+
+function buildGeneralDialplanConf(PDO $db): string {
     // Fax users (extension_type='fax') have no PJSIP registration at all —
     // they are not part of the extension-to-extension (direct dial) list.
     $active_exts = $db->query("SELECT extension, full_name FROM sys_users WHERE extension IS NOT NULL AND extension != '' AND is_active = 1 AND extension_type = 'sip'")->fetchAll();
@@ -245,7 +267,7 @@ function __syncGeneralDialplanBody() {
     // Why it is built this way: group 1 stays untouched, so nothing changes
     // on installs without groups or for the Local/...@from-internal-pbx calls
     // in the queues.
-    $groups = getDB()->query(
+    $groups = $db->query(
         "SELECT DISTINCT route_group FROM pbx_outbound_routes WHERE is_active = 1 AND route_group <> 1 ORDER BY route_group"
     )->fetchAll(PDO::FETCH_COLUMN);
 
@@ -418,10 +440,11 @@ function __syncGeneralDialplanBody() {
     $conf .= "exten => s,1,System(/usr/local/bin/queue_callback.php complete '\${FILTER(0-9+,\${ARG1})}' '\${FILTER(0-9,\${ARG2})}' '\${FILTER(0-9,\${ARG3})}')\n";
     $conf .= " same => n,Return()\n\n";
 
-    $ok = writeConfWithRollback('extensions_general.conf', $conf, function() {
+    return $conf;
+}
+
+function publishGeneralDialplanConf(string $conf): bool {
+    return writeConfWithRollback('extensions_general.conf', $conf, function() {
         AsteriskHelper::assertReloadsOk([AsteriskHelper::reloadDialplan()], t('sync.ctx_general'));
     }, t('sync.ctx_general'));
-    // DND / forwarding may have changed (My Phone, mobile app, feature codes).
-    LampService::refresh();
-    return $ok;
 }

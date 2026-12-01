@@ -344,11 +344,18 @@ final class ReverseProxyTest extends TestCase
             'HTTP_X_FORWARDED_PROTO' => 'https',
         ]));
 
-        // Multi-hop X-Forwarded-Proto: "https, http" from trusted proxy -> true
         $this->assertTrue(ReverseProxyService::isHttps([
             'REMOTE_ADDR' => '127.0.0.1',
-            'HTTP_X_FORWARDED_PROTO' => 'https, http',
+            'HTTP_X_FORWARDED_PROTO' => 'http, https',
         ]));
+        foreach ([
+            ['HTTP_X_FORWARDED_PROTO' => 'https, http'],
+            ['HTTP_X_FORWARDED_PROTO' => 'http', 'HTTP_X_FORWARDED_SSL' => 'on'],
+            ['HTTP_X_FORWARDED_PROTO' => 'http', 'HTTPS' => 'on'],
+            ['HTTP_X_FORWARDED_SSL' => 'on'],
+        ] as $headers) {
+            $this->assertFalse(ReverseProxyService::isHttps($headers + ['REMOTE_ADDR' => '127.0.0.1']));
+        }
 
         // Untrusted remote spoofing X-Forwarded-Proto: https -> false
         $this->assertFalse(ReverseProxyService::isHttps([

@@ -25,6 +25,25 @@ final class PbxMcpOAuthTest extends TestCase
         }
     }
 
+    public function testOnlyActiveHumanAdministratorsCanUseADelegatedSubject(): void
+    {
+        $name = 'mcp-auth-test-' . bin2hex(random_bytes(5));
+        $id = (int) DBHelper::insert('sys_users', ['username' => $name, 'full_name' => 'MCP Authorization Test',
+            'password_hash' => password_hash(bin2hex(random_bytes(8)), PASSWORD_DEFAULT), 'role' => 'user', 'is_active' => 1]);
+        try {
+            self::assertFalse(PbxMcpOAuth::isActiveAdmin($id));
+            getDB()->prepare("INSERT INTO sys_user_roles (user_id, role_key) VALUES (?, 'admin')")->execute([$id]);
+            self::assertTrue(PbxMcpOAuth::isActiveAdmin($id));
+            getDB()->prepare('UPDATE sys_users SET is_device = 1 WHERE id = ?')->execute([$id]);
+            self::assertFalse(PbxMcpOAuth::isActiveAdmin($id));
+            getDB()->prepare('UPDATE sys_users SET is_device = 0, is_active = 0 WHERE id = ?')->execute([$id]);
+            self::assertFalse(PbxMcpOAuth::isActiveAdmin($id));
+        } finally {
+            getDB()->prepare('DELETE FROM sys_user_roles WHERE user_id = ?')->execute([$id]);
+            getDB()->prepare('DELETE FROM sys_users WHERE id = ?')->execute([$id]);
+        }
+    }
+
     public function testCallHistoryAndRecordingSearchHaveSeparateScopes(): void
     {
         $db = getDB();
@@ -98,6 +117,7 @@ final class PbxMcpOAuthTest extends TestCase
             $proposal = PbxMcpServer::dispatch($request, '', null, $principal)[1]['result']['structuredContent']['proposal_id'];
             self::assertSame(0, (int) DBHelper::fetchColumn('SELECT dnd_enabled FROM sys_users WHERE id = ?', [$user]));
             PbxMcpProposals::review($proposal, true, (int) $user);
+            self::assertSame(1, $_SESSION['pending_sync_marked'] ?? null);
             self::assertSame(1, (int) DBHelper::fetchColumn('SELECT dnd_enabled FROM sys_users WHERE id = ?', [$user]));
             self::assertSame('general_dialplan', DBHelper::fetchColumn('SELECT domain FROM sys_pending_sync WHERE entity_id = ? AND entity_type = ?', [$extension, 'extension']));
             PluginManager::setSetting('pbx-mcp', 'write_mode', 'automatic');
@@ -147,5 +167,61 @@ final class PbxMcpOAuthTest extends TestCase
                 $_SESSION['pending_sync_marked'] = $csrfFlag;
             }
         }
+    }
+
+    public function testDisablePreservesManualMcpKeysWhileUninstallRevokesThemAndCorruptShardSelfHeals(): void
+    {
+        require_once dirname(__DIR__, 3) . '/plugins/pbx-mcp/PbxMcpAccess.php';
+        require_once dirname(__DIR__, 2) . '/src/services/ApiTokenService.php';
+        require_once dirname(__DIR__, 2) . '/src/core/ApiRequestContext.php';
+
+        $db = getDB();
+        $csrf = getCSRFToken();
+        $created = ApiTokenService::create([
+            'name' => 'MCP Key Lifecycle Test',
+            'csrf_token' => $csrf,
+            'scopes' => [PbxMcpAccess::SCOPE],
+        ], PbxMcpAccess::additionalScopes(), 'pbx-mcp');
+        self::assertTrue($created['success']);
+        $keyId = (int) $created['id'];
+        $workerRaw = ApiTokenService::issuePluginToken('pbx-mcp', 'PBX MCP Server', []);
+        $workerId = (int) DBHelper::fetchColumn('SELECT id FROM sys_api_tokens WHERE token_hash = ?', [hash('sha256', $workerRaw)]);
+        self::assertGreaterThan(0, $workerId);
+
+        try {
+            DBHelper::insert('sys_plugins', ['slug' => 'pbx-mcp', 'name' => 'PBX MCP Server', 'version' => '0.2.0', 'enabled' => 1]);
+            PluginManager::resetCache();
+
+            self::assertTrue(PluginManager::disable('pbx-mcp', $csrf)['success']);
+            self::assertSame($keyId, (int) DBHelper::fetchColumn('SELECT id FROM sys_api_tokens WHERE id = ?', [$keyId]));
+            self::assertFalse(DBHelper::fetchColumn('SELECT id FROM sys_api_tokens WHERE id = ?', [$workerId]));
+
+            self::assertTrue(PluginManager::uninstall('pbx-mcp', $csrf)['success']);
+            self::assertFalse(DBHelper::fetchColumn('SELECT id FROM sys_api_tokens WHERE id = ?', [$keyId]));
+        } finally {
+            $db->prepare('DELETE FROM sys_api_tokens WHERE id IN (?, ?)')->execute([$keyId, $workerId]);
+            $db->exec("DELETE FROM sys_plugin_settings WHERE plugin_slug = 'pbx-mcp'");
+            $db->exec("DELETE FROM sys_plugins WHERE slug = 'pbx-mcp'");
+            PluginManager::resetCache();
+        }
+
+        $dir = ApiRequestContext::rateLimitDirectory();
+        $before = glob($dir . '/client-*.json') ?: [];
+        $unique = 'corrupt-shard-' . bin2hex(random_bytes(8));
+        ApiRequestContext::rateLimitClient($unique, 5, false, 'client');
+        $after = glob($dir . '/client-*.json') ?: [];
+        $touched = array_values(array_diff($after, $before));
+        $shard = $touched[0] ?? null;
+        if ($shard === null) {
+            usort($after, static fn(string $a, string $b): int => filemtime($b) <=> filemtime($a));
+            $shard = $after[0] ?? null;
+        }
+        self::assertNotNull($shard);
+        file_put_contents($shard, '{corrupt');
+        ApiRequestContext::rateLimitClient($unique, 5, false, 'client');
+        $decoded = json_decode((string) file_get_contents($shard), true);
+        self::assertIsArray($decoded);
+        self::assertIsInt($decoded['window'] ?? null);
+        self::assertIsArray($decoded['counts'] ?? null);
     }
 }

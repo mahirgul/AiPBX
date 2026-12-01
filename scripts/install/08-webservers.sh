@@ -333,6 +333,7 @@ if sip443_lines="$(php -r "require '$INSTALL_DIR/web/config.php'; require_once '
         esac
     done <<< "$sip443_lines"
 fi
+mkdir -p /etc/nginx/aipbx-stream.d
 cat > /etc/nginx/aipbx-stream.conf << 'STREAM'
 # AI PBX edge multiplexer on 443 (managed by install.sh)
 stream {
@@ -389,6 +390,8 @@ stream {
         proxy_timeout 3600s;
         proxy_connect_timeout 5s;
     }
+
+    include /etc/nginx/aipbx-stream.d/*.conf;
 }
 STREAM
 # Older installs had the stream block inline in nginx.conf: replace it.
@@ -523,6 +526,8 @@ install -d -o root -g root -m 0755 /var/lib/aipbx-netsvc
 install -d -o www-data -g www-data -m 0755 /var/lib/aipbx/tftp
 install -d -o www-data -g www-data -m 0750 /var/lib/aipbx/plugins
 install -d -o www-data -g www-data -m 0750 /var/lib/aipbx/api-ratelimit
+# Pre-sharding counters are unused after this upgrade.
+find /var/lib/aipbx/api-ratelimit -maxdepth 1 -type f -name 'tok_*.cnt' -delete
 # Backup page: an upload is collected here piece by piece, then aipbx-restore checks it.
 install -d -o www-data -g www-data -m 0700 /var/lib/aipbx/backup-upload
 

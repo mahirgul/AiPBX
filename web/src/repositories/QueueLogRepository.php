@@ -215,8 +215,8 @@ class QueueLogRepository extends BaseRepository
                 $journeySteps[] = [
                     'id' => $ev['id'],
                     'timestamp' => $evTs,
-                    'time' => date('H:i:s', $evTs),
-                    'datetime' => date('d.m.Y H:i:s', $evTs),
+                    'time' => formatTime($evTs, true),
+                    'datetime' => formatDateTime($evTs, true),
                     'event' => $evName,
                     'agent' => $evAgent,
                     'agent_ext' => $agentExt,
@@ -248,7 +248,7 @@ class QueueLogRepository extends BaseRepository
             $groupedCalls[] = [
                 'call_id' => $cid,
                 'start_ts' => (int)$cRow['first_ts'],
-                'datetime' => date('d.m.Y H:i:s', (int)$cRow['first_ts']),
+                'datetime' => formatDateTime((int)$cRow['first_ts'], true),
                 'queue_name' => $queueName ?: '-',
                 'caller_num' => $callerNum ?: '-',
                 'status' => $status,
@@ -344,7 +344,7 @@ class QueueLogRepository extends BaseRepository
             $parsed_logs[] = [
                 'id' => $row['id'],
                 'timestamp' => $ts,
-                'datetime' => date('d.m.Y H:i:s', $ts),
+                'datetime' => formatDateTime($ts, true),
                 'call_id' => $row['call_id'] ?? '',
                 'queue_name' => $row['queue_name'] ?? '',
                 'agent' => $agent,

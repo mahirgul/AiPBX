@@ -259,33 +259,23 @@ final class ReverseProxyService
             $server = $_SERVER;
         }
 
-        if ((!empty($server['HTTPS']) && strtolower((string) $server['HTTPS']) !== 'off')
-            || (isset($server['SERVER_PORT']) && (int) $server['SERVER_PORT'] === 443)
-        ) {
-            return true;
-        }
-
+        $direct = isset($server['HTTPS'])
+            ? in_array(strtolower((string) $server['HTTPS']), ['on', '1'], true)
+            : (int) ($server['SERVER_PORT'] ?? 0) === 443;
         $remote = trim((string) ($server['REMOTE_ADDR'] ?? ''));
-        if ($remote === '') {
-            return false;
+        if ($remote === '' || !isset($server['HTTP_X_FORWARDED_PROTO'])) {
+            return $direct;
         }
 
         $settings = self::getSettings();
         if (!$settings['enabled'] || !self::isIpTrusted($remote, $settings['trusted_proxies'])) {
-            return false;
+            return $direct;
         }
 
-        $proto = strtolower(trim((string) ($server['HTTP_X_FORWARDED_PROTO'] ?? '')));
-        if ($proto !== '') {
-            // If multiple proxies appended protocols (e.g. "https, http"), check the client-facing first hop
-            $firstProto = trim(explode(',', $proto)[0]);
-            if ($firstProto === 'https') {
-                return true;
-            }
-        }
-
-        $ssl = strtolower(trim((string) ($server['HTTP_X_FORWARDED_SSL'] ?? '')));
-        return $ssl === 'on';
+        // Even when the backend connection is TLS, the last trusted hop's
+        // scheme describes the client connection. Older SSL aliases are ignored.
+        $protocols = explode(',', (string) $server['HTTP_X_FORWARDED_PROTO']);
+        return strtolower(trim(end($protocols))) === 'https';
     }
 
     /**
@@ -738,11 +728,18 @@ upstream aipbx_web_backend {
     keepalive 32;
 }
 
+# Provisioning paths contain credentials.
+map \$uri \$aipbx_log_request {
+    default 1;
+    ~^/provision(?:/|$) 0;
+}
+
 # Redirect HTTP to HTTPS
 server {
     listen 80;
     listen [::]:80;
     server_name {$fqdn};
+    access_log /var/log/nginx/aipbx-access.log combined if=\$aipbx_log_request;
 
     location /.well-known/acme-challenge/ {
         root /var/www/html;
@@ -758,6 +755,7 @@ server {
     listen 443 ssl http2;
     listen [::]:443 ssl http2;
     server_name {$fqdn};
+    access_log /var/log/nginx/aipbx-access.log combined if=\$aipbx_log_request;
 
     # TLS Certificates (manage via certbot or centralized PKI)
     ssl_certificate /etc/letsencrypt/live/{$fqdn}/fullchain.pem;
@@ -780,6 +778,7 @@ server {
         proxy_set_header X-Real-IP \$remote_addr;
         proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_set_header X-Forwarded-SSL "";
 
         # Keep alive for long WebRTC sessions
         proxy_read_timeout 3600s;
@@ -796,6 +795,7 @@ server {
         proxy_set_header X-Real-IP \$remote_addr;
         proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_set_header X-Forwarded-SSL "";
         proxy_set_header X-Forwarded-Host \$host;
         proxy_set_header X-Forwarded-Port \$server_port;
 
@@ -821,6 +821,9 @@ NGINX;
 
 {$fqdn} {
     encode zstd gzip
+    # Caddy 2.8+
+    @provisioning path /provision /provision/*
+    log_skip @provisioning
 
     # Web Portal, Phone Provisioning and the WebSockets (/ws, /chat/ws)
     reverse_proxy http://{$backendIp}:{$backendPort} {
@@ -828,6 +831,7 @@ NGINX;
         header_up X-Real-IP {remote_host}
         header_up X-Forwarded-For {remote_host}
         header_up X-Forwarded-Proto {scheme}
+        header_up -X-Forwarded-SSL
         header_up X-Forwarded-Host {host}
     }
 }
@@ -861,6 +865,25 @@ http:
       tls:
         certResolver: "letsencrypt"
 
+    # Traefik 3.3+ can omit access logs for these credential-bearing routes.
+    aipbx-provision-http:
+      rule: "Host(`{$fqdn}`) && (Path(`/provision`) || PathPrefix(`/provision/`))"
+      entryPoints: ["web"]
+      middlewares: ["redirect-to-https"]
+      service: "noop@internal"
+      observability:
+        accessLogs: false
+
+    aipbx-provision:
+      rule: "Host(`{$fqdn}`) && (Path(`/provision`) || PathPrefix(`/provision/`))"
+      entryPoints: ["websecure"]
+      service: "aipbx-web-svc"
+      middlewares: ["forwarded-https"]
+      tls:
+        certResolver: "letsencrypt"
+      observability:
+        accessLogs: false
+
   middlewares:
     redirect-to-https:
       redirectScheme:
@@ -871,6 +894,7 @@ http:
       headers:
         customRequestHeaders:
           X-Forwarded-Proto: "https"
+          X-Forwarded-SSL: ""
 
   services:
     aipbx-web-svc:
@@ -897,7 +921,9 @@ YAML;
 frontend http_in
     bind *:80
     bind *:443 ssl crt /etc/ssl/certs/{$fqdn}.pem alpn h2,http/1.1
-    redirect scheme https code 301 if !{ ssl_fc }
+    http-request set-log-level silent if { path,url_dec -m beg /provision/ } || { path,url_dec -m str /provision }
+    http-request del-header X-Forwarded-SSL
+    http-request redirect scheme https code 301 unless { ssl_fc }
 
     acl is_aipbx hdr(host) -i {$fqdn}
     acl is_websocket hdr(Upgrade) -i WebSocket
@@ -910,6 +936,7 @@ backend aipbx_web_backend
     mode http
     option forwardfor
     http-request set-header X-Forwarded-Proto https if { ssl_fc }
+    http-request set-header X-Forwarded-Proto http unless { ssl_fc }
     http-request set-header X-Forwarded-Host %[req.hdr(host)]
     server aipbx1 {$backendIp}:{$backendPort} check{$backendTls}
 
@@ -918,6 +945,7 @@ backend aipbx_ws_backend
     option forwardfor
     timeout tunnel 3600s
     http-request set-header X-Forwarded-Proto https if { ssl_fc }
+    http-request set-header X-Forwarded-Proto http unless { ssl_fc }
     server aipbx_ws1 {$backendIp}:{$backendPort} check{$backendTls}
 HAPROXY;
     }
@@ -930,18 +958,22 @@ HAPROXY;
 # AiPBX Reverse Proxy Configuration (Apache 2.4)
 # External FQDN: {$fqdn}
 #
-# Required modules: a2enmod proxy proxy_http proxy_wstunnel ssl rewrite headers
+# Required modules: a2enmod proxy proxy_http proxy_wstunnel ssl rewrite headers setenvif
 # IMPORTANT: SIP (5060/5061) and RTP (10000-20000 UDP) MUST route directly.
 # ==============================================================================
 
 <VirtualHost *:80>
     ServerName {$fqdn}
+    SetEnvIf Request_URI "^/provision(?:/|$)" aipbx_provision
+    CustomLog \${APACHE_LOG_DIR}/aipbx-proxy-access.log combined env=!aipbx_provision
     RewriteEngine On
     RewriteRule ^ https://%{SERVER_NAME}%{REQUEST_URI} [END,NE,R=permanent]
 </VirtualHost>
 
 <VirtualHost *:443>
     ServerName {$fqdn}
+    SetEnvIf Request_URI "^/provision(?:/|$)" aipbx_provision
+    CustomLog \${APACHE_LOG_DIR}/aipbx-proxy-access.log combined env=!aipbx_provision
 
     SSLEngine on
     SSLCertificateFile /etc/letsencrypt/live/{$fqdn}/fullchain.pem
@@ -949,6 +981,7 @@ HAPROXY;
 
     ProxyPreserveHost On
     RequestHeader set X-Forwarded-Proto "https"
+    RequestHeader unset X-Forwarded-SSL
     RequestHeader set X-Forwarded-Port "443"
 
     # WebRTC WebSocket Signaling

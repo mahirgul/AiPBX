@@ -175,7 +175,7 @@ $tabs = [
                     $isMusicRow = str_starts_with((string) $r['voice'], 'music:');
                 ?>
                     <tr>
-                        <td class="u-nowrap"><?php echo date('d.m.Y H:i', strtotime($r['created_at'])); ?><div class="u-muted u-fs-11"><?php echo $h($r['created_by_name'] ?? ''); ?></div></td>
+                        <td class="u-nowrap"><?php echo htmlspecialchars(formatDateTime($r['created_at'])); ?><div class="u-muted u-fs-11"><?php echo $h($r['created_by_name'] ?? ''); ?></div></td>
                         <td><?php echo $h($titles[$r['provider']] ?? $r['provider']); ?></td>
                         <td class="u-fs-12">
                             <i class="fas <?php echo $isMusicRow ? 'fa-music u-primary' : 'fa-microphone u-muted'; ?>"></i>

@@ -105,7 +105,15 @@ if ! git_in fetch --quiet --no-recurse-submodules --tags --force --prune --prune
         "$(json_str "$CURRENT")" "$(json_str "$(date -Iseconds)")" | write_check_file
     exit 2
 fi
-LATEST="$(git_in tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -1)"
+release_tags() {
+    git_in tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/'
+}
+release_commit() {
+    [[ "$1" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
+    git_in rev-parse --verify "refs/tags/$1^{commit}"
+}
+mapfile -t RELEASE_TAGS < <(release_tags)
+LATEST="${RELEASE_TAGS[0]:-}"
 
 # "no" or "yes: <reason>" for an update from the installed code to release $1.
 # Only the installed checker may run here, including before update approval.
@@ -120,14 +128,18 @@ if [[ "$MODE" == check ]]; then
     if [[ -n "$LATEST" ]] && ver_lt "$CURRENT" "$LATEST"; then
         available=true
         # Notes of every release newer than the installed one (tag messages).
-        while read -r t; do
+        for t in "${RELEASE_TAGS[@]}"; do
             ver_lt "$CURRENT" "$t" || continue
             notes+="## ${t}"$'\n'"$(git_in tag -l --format='%(contents)' "$t")"$'\n\n'
-        done < <(git_in tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname)
+        done
     fi
     restart=true; restart_reason=""
     if [[ "$available" == true ]]; then
-        r="$(restart_needed "$LATEST")"
+        if latest_commit="$(release_commit "$LATEST" 2>/dev/null)"; then
+            r="$(restart_needed "$latest_commit")"
+        else
+            r="yes: release commit unavailable"
+        fi
         [[ "$r" == no ]] && restart=false || restart_reason="${r#yes: }"
     fi
     printf '{"ok":true,"current":%s,"latest":%s,"available":%s,"restart":%s,"restart_reason":%s,"notes":%s,"checked_at":%s}\n' \
@@ -140,7 +152,7 @@ fi
 # ------------------------------------------------------------------ target release
 [[ -n "$TARGET" ]] || TARGET="$LATEST"
 [[ "$TARGET" == v* ]] || TARGET="v$TARGET"
-if [[ -z "$TARGET" || -z "$(git_in tag -l "$TARGET")" ]]; then
+if ! TARGET_COMMIT="$(release_commit "$TARGET" 2>/dev/null)"; then
     echo "Release not found: ${TARGET:-(no tags)}" >&2; exit 1
 fi
 if ! ver_lt "$CURRENT" "$TARGET"; then
@@ -151,9 +163,12 @@ fi
 # version or newer (install.sh --upgrade refuses older ones). An older
 # installation goes to the bridge release first, then on to the target.
 FINAL_TARGET=""
-need_from="$(git_in show "$TARGET:UPGRADE_FROM" 2>/dev/null | tr -d '[:space:]')"
+need_from="$(git_in show "$TARGET_COMMIT:UPGRADE_FROM" 2>/dev/null | tr -d '[:space:]')"
+if [[ -n "$need_from" && ! "$need_from" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "$TARGET has an invalid UPGRADE_FROM version." >&2; exit 1
+fi
 if [[ -n "$need_from" ]] && ver_lt "$CURRENT" "v$need_from"; then
-    if [[ -z "$(git_in tag -l "v$need_from")" ]]; then
+    if ! TARGET_COMMIT="$(release_commit "v$need_from" 2>/dev/null)"; then
         echo "$TARGET needs AiPBX $need_from first, but release v$need_from was not found." >&2; exit 1
     fi
     log "$TARGET needs $need_from or newer: updating to the bridge release v$need_from first"
@@ -174,7 +189,6 @@ while IFS= read -r -d '' f; do
 done < <(git_in -c core.fileMode=false diff --name-only -z --diff-filter=M HEAD 2>/dev/null)
 HAND_KEPT=0; HAND_REPLACED=0
 
-TARGET_COMMIT="$(git_in rev-parse --verify "refs/tags/$TARGET^{commit}")" || exit 1
 RESTART_REASON="$(restart_needed "$TARGET_COMMIT")"
 if [[ "$RESTART_REASON" == no ]]; then
     export AIPBX_ASTERISK_RESTART=no

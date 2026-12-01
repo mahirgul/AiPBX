@@ -221,7 +221,7 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
                                     
                                     <!-- Date & time -->
                                     <td class="u-fw-600 u-nowrap">
-                                        <?php echo date('d.m.Y H:i:s', strtotime($c['calldate'])); ?>
+                                        <?php echo htmlspecialchars(formatDateTime($c['calldate'], true)); ?>
                                     </td>
 
                                     <!-- Direction badge -->
@@ -302,7 +302,7 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
                                     <td class="text-right u-nowrap">
                                         <div class="u-d-inline-flex u-ai-center u-gap-6">
                                             <?php if ($hasRec): ?>
-                                                <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick="playCdrAudio(<?php echo $c['id']; ?>, '<?php echo htmlspecialchars(addslashes($party), ENT_QUOTES); ?>', '<?php echo date('d.m.Y H:i', strtotime($c['calldate'])); ?>')" title="<?php echo t('my_phone.listen_recording'); ?>">
+                                                <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick="playCdrAudio(<?php echo $c['id']; ?>, '<?php echo htmlspecialchars(addslashes($party), ENT_QUOTES); ?>', '<?php echo htmlspecialchars(addslashes(formatDateTime($c['calldate'])), ENT_QUOTES); ?>')" title="<?php echo t('my_phone.listen_recording'); ?>">
                                                     <i class="fas fa-play"></i>
                                                 </button>
                                                 <a href="/api/cc_audio.php?id=<?php echo $c['id']; ?>&download=1" class="btn btn-icon btn-secondary btn-sm" title="<?php echo t('my_phone.download_recording'); ?>">

@@ -23,7 +23,7 @@ final class XlsxWriter
     /** @var list<array{name: string, rows: array, widths: array, freeze: ?int, filter: ?array}> */
     private array $sheets = [];
 
-    public function __construct(private string $accentHex = '0284C7')
+    public function __construct(private string $accentHex = '0284C7', private ?string $dateTimeFormatCode = null)
     {
         $this->accentHex = strtoupper(ltrim($accentHex, '#'));
         if (!preg_match('/^[0-9A-F]{6}$/', $this->accentHex)) {
@@ -149,9 +149,14 @@ final class XlsxWriter
         // Header text: white on dark accents, near-black on light ones.
         [$r, $g, $b] = array_map('hexdec', str_split($this->accentHex, 2));
         $headerText = (0.299 * $r + 0.587 * $g + 0.114 * $b) > 160 ? 'FF0F172A' : 'FFFFFFFF';
+        $dtFmt = htmlspecialchars(
+            $this->dateTimeFormatCode ?? (function_exists('xlsxDateTimeFormatCode') ? xlsxDateTimeFormatCode() : 'dd.mm.yyyy hh:mm:ss'),
+            ENT_QUOTES | ENT_XML1,
+            'UTF-8'
+        );
         return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             . '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            . '<numFmts count="3"><numFmt numFmtId="164" formatCode="[h]:mm:ss"/><numFmt numFmtId="165" formatCode="0.0%"/><numFmt numFmtId="166" formatCode="dd.mm.yyyy hh:mm:ss"/></numFmts>'
+            . '<numFmts count="3"><numFmt numFmtId="164" formatCode="[h]:mm:ss"/><numFmt numFmtId="165" formatCode="0.0%"/><numFmt numFmtId="166" formatCode="' . $dtFmt . '"/></numFmts>'
             . '<fonts count="5">'
             . '<font><sz val="11"/><name val="Calibri"/></font>'
             . '<font><b/><sz val="11"/><color rgb="' . $headerText . '"/><name val="Calibri"/></font>'

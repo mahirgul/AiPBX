@@ -102,7 +102,7 @@
                     ?>
                     <?php foreach ($logs as $log): ?>
                         <tr>
-                            <td class="u-nowrap u-fs-12 u-muted"><?php echo htmlspecialchars($log['created_at']); ?></td>
+                            <td class="u-nowrap u-fs-12 u-muted"><?php echo htmlspecialchars(formatDateTime($log['created_at'], true)); ?></td>
                             <td><?php echo htmlspecialchars($log['username'] ?? t('pending_sync.unknown_user')); ?></td>
                             <td>
                                 <?php if (!empty($log['effective_domain'])): ?>
@@ -167,7 +167,7 @@
                     <?php $loginBadgeMap = ['SUCCESS' => 'success', 'FAILED' => 'danger', 'RESET_REQ' => 'info']; ?>
                     <?php foreach ($login_attempts as $la): ?>
                         <tr>
-                            <td class="u-nowrap u-fs-12 u-muted"><?php echo htmlspecialchars($la['created_at']); ?></td>
+                            <td class="u-nowrap u-fs-12 u-muted"><?php echo htmlspecialchars(formatDateTime($la['created_at'], true)); ?></td>
                             <td><?php echo htmlspecialchars($la['username']); ?></td>
                             <td><?php echo uiStatusBadge($la['status'], $loginBadgeMap, 'info', ['SUCCESS' => t('audit_log.login_success'), 'RESET_REQ' => t('audit_log.login_reset_request')][$la['status']] ?? t('audit_log.login_failed')); ?></td>
                             <td class="col-hide-mobile u-mono u-fs-12 u-muted"><?php echo htmlspecialchars($la['ip_address']); ?></td>

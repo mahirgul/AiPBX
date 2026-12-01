@@ -27,7 +27,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2563EB?style=flat-square" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/Asterisk-22-F68F1E?style=flat-square&logo=asterisk&logoColor=white" alt="Asterisk 22">
   <img src="https://img.shields.io/badge/PHP-8.4%2B-777BB4?style=flat-square&logo=php&logoColor=white" alt="PHP 8.4+">
-  <img src="https://img.shields.io/badge/Ubuntu_%7C_Debian-amd64_%7C_arm64-E95420?style=flat-square&logo=linux&logoColor=white" alt="Ubuntu and Debian, amd64 and arm64">
+  <img src="https://img.shields.io/badge/Ubuntu-amd64_%7C_arm64-E95420?style=flat-square&logo=linux&logoColor=white" alt="Ubuntu, amd64 and arm64">
   <img src="https://img.shields.io/badge/Development-Agentic_Engineering_%7C_AI--Assisted-0EA5E9?style=flat-square" alt="Agentic Engineering | AI-Assisted">
 </p>
 
@@ -74,7 +74,7 @@ Legacy open-source PBXs feel stuck in the 2000s or lock essential features behin
 > 🖥️ **Look around first:** [aipbx.bid/demo](https://aipbx.bid/demo/) is the portal itself with a made-up company (English, Türkçe, Deutsch): every page, live call figures, nothing to install. Changes are not saved there.
 
 ```bash
-# 1. Install the latest release on Ubuntu / Debian (64-bit)
+# 1. Install the latest release on Ubuntu Server (64-bit)
 curl -fsSL aipbx.bid/i | sudo bash
 
 # 2. Check your generated admin credentials (also printed at the end of install)

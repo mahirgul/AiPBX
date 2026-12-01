@@ -166,6 +166,7 @@ for attempt in 1 2; do
     for _ in $(seq 1 30); do tail -n +"$mark" /var/log/asterisk/messages.log | grep -q 'E2E tr=' && break; sleep 1; done
     tail -n +"$mark" /var/log/asterisk/messages.log | grep -q 'E2E tr=SUCCESS' && break
 done
+check "portal user can write to /var/lib/asterisk/sounds/custom" runuser -u www-data -- test -w /var/lib/asterisk/sounds/custom
 check "Asterisk plays an uploaded (custom) sound" bash -c "grep 'E2E custom=' /var/log/asterisk/messages.log | tail -n 1 | grep -q SUCCESS"
 check "Asterisk plays a Turkish prompt" bash -c "grep 'E2E tr=' /var/log/asterisk/messages.log | tail -n 1 | grep -q SUCCESS"
 rm -f "$E2E_DP"; asterisk -rx "dialplan reload" >/dev/null

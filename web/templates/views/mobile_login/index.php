@@ -77,7 +77,7 @@
             <div class="u-fs-12 u-muted u-ta-center u-lh-1-6">
                 <i class="fas fa-lock"></i>
                 <?php echo t('mobile_login.security_note'); ?>
-                <?php echo htmlspecialchars(date('d.m.Y H:i', $expires_at)); ?>
+                <?php echo htmlspecialchars(formatDateTime($expires_at)); ?>
             </div>
         <?php endif; ?>
     </div>

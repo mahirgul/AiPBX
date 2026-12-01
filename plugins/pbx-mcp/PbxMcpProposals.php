@@ -61,7 +61,7 @@ final class PbxMcpProposals
         }
         $previous = (bool) $row['dnd_enabled'];
         if ($previous === $enabled) {
-            $pending = DBHelper::fetchColumn("SELECT 1 FROM sys_pending_sync WHERE domain = 'general_dialplan' AND entity_type = 'extension' AND entity_id = ?", [$extension]);
+            $pending = DBHelper::fetchColumn("SELECT 1 FROM sys_pending_sync WHERE domain = 'general_dialplan' AND entity_id = ? LIMIT 1", [$extension]);
             return ['status' => $pending ? 'pending_apply' : 'already_set', 'enabled' => $enabled];
         }
         $id = bin2hex(random_bytes(16));
@@ -74,9 +74,18 @@ final class PbxMcpProposals
         writeAuditLog('plugins', 'mcp_proposal', $id, "MCP DND change proposed for {$extension}", 'create', $requester);
         $result = ['proposal_id' => $id, 'status' => 'pending_approval', 'extension' => $extension, 'previous' => $previous, 'enabled' => $enabled, 'expires_at' => gmdate('c', $expires)];
         if (self::mode() === 'automatic') {
-            $pending = self::resolve($id, true, $requester, true);
+            try {
+                $pending = self::resolve($id, true, $requester, true);
+            } catch (Throwable $e) {
+                try {
+                    getDB()->prepare("DELETE FROM sys_plugin_kv WHERE plugin_slug = ? AND collection = ? AND item_key = ? AND JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.state')) = 'pending'")
+                        ->execute([self::SLUG, self::COLLECTION, $id]);
+                } catch (Throwable) {
+                }
+                throw $e;
+            }
             unset($result['expires_at']);
-            $result['status'] = $pending !== null && applyIsolatedGeneralDialplanChange((int) $pending['id'], (int) $pending['revision'], $requester)
+            $result['status'] = $pending !== null && applyIsolatedGeneralDialplanChange((int) $pending['id'], (int) $pending['revision'], $requester, 'MCP')
                 ? 'applied' : 'pending_apply';
         }
         return $result;
@@ -95,6 +104,7 @@ final class PbxMcpProposals
         }
         $db = getDB();
         $pending = null;
+        $committed = false;
         $pendingBefore = $_SESSION['pending_sync_marked'] ?? null;
         $db->beginTransaction();
         try {
@@ -133,14 +143,18 @@ final class PbxMcpProposals
                 ->execute([json_encode($proposal, JSON_THROW_ON_ERROR), self::SLUG, self::COLLECTION, $id]);
             writeAuditLog('plugins', 'mcp_proposal', $id, 'MCP DND change ' . $proposal['state'], 'update', $reviewer);
             $db->commit();
+            $committed = true;
         } catch (Throwable $e) {
             $db->rollBack();
-            if ($pendingBefore === null) {
-                unset($_SESSION['pending_sync_marked']);
-            } else {
-                $_SESSION['pending_sync_marked'] = $pendingBefore;
-            }
             throw $e;
+        } finally {
+            if (!$committed || $automatic) {
+                if ($pendingBefore === null) {
+                    unset($_SESSION['pending_sync_marked']);
+                } else {
+                    $_SESSION['pending_sync_marked'] = $pendingBefore;
+                }
+            }
         }
         return $pending;
     }

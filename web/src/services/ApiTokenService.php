@@ -17,7 +17,6 @@ class ApiTokenService
         'pbx:read'      => 'Extensions, Trunks, Routes, IVRs, Time Conditions, Ring Groups, Conferences (Read)',
         'pbx:write'     => 'Extensions, Trunks, Routes, IVRs, Time Conditions, Ring Groups, Conferences (Write)',
         'clientfence:write' => 'ClientFence SIP orders (Provision, Suspend, Pair)',
-        'mcp:read'      => 'PBX MCP pilot (Read-only summaries)',
         'queues:read'   => 'Queues, Agents, Wallboard & Queue Reports (Read)',
         'queues:write'  => 'Queues & Live Agent Control (Write)',
         'calls:read'    => 'Active Calls, CDRs, Recordings & Voicemail (Read)',
@@ -124,11 +123,11 @@ class ApiTokenService
      * @param array<string, mixed> $data
      * @return array<string, mixed>
      */
-    public static function create(array $data, array $additionalScopes = []): array
+    public static function create(array $data, array $additionalScopes = [], ?string $ownerPlugin = null): array
     {
         $rawToken = '';
         $tokenId = 0;
-        $res = PBXHelper::handleAction($data['csrf_token'] ?? '', function () use ($data, $additionalScopes, &$rawToken, &$tokenId) {
+        $res = PBXHelper::handleAction($data['csrf_token'] ?? '', function () use ($data, $additionalScopes, $ownerPlugin, &$rawToken, &$tokenId) {
             $name = trim((string)($data['name'] ?? ''));
             if ($name === '') {
                 throw new \Exception(t('api_keys.err_name_required', 'Token name is required.'));
@@ -180,7 +179,7 @@ class ApiTokenService
                 'rate_limit_per_min' => $rateLimit,
                 'expires_at'         => $expiresAt,
                 'created_by'         => $_SESSION['user_id'] ?? null,
-                'plugin_slug'        => null,
+                'plugin_slug'        => $ownerPlugin,
                 'is_active'          => 1,
                 'created_at'         => date('Y-m-d H:i:s'),
             ]);
@@ -203,8 +202,7 @@ class ApiTokenService
      */
     public static function issuePluginToken(string $pluginSlug, string $pluginName, array $scopes = []): string
     {
-        $db = getDB();
-        $db->prepare('DELETE FROM sys_api_tokens WHERE plugin_slug = ?')->execute([$pluginSlug]);
+        self::revokePluginWorkerTokens($pluginSlug);
 
         $finalScopes = array_values(array_unique(array_merge(['plugin:' . $pluginSlug], $scopes)));
         $rawToken = self::generateRawToken();
@@ -226,6 +224,36 @@ class ApiTokenService
         ]);
 
         return $rawToken;
+    }
+
+    /** Replace a dedicated key in place so ClientFence keeps the same order owner. */
+    public static function rotateClientFenceKey(int $id, string $csrfToken): array
+    {
+        $raw = '';
+        $result = PBXHelper::handleAction($csrfToken, static function () use ($id, &$raw): string {
+            $row = DBHelper::fetchOne('SELECT token_hash, scopes_json FROM sys_api_tokens WHERE id = ?', [$id]);
+            if (!$row || json_decode((string) $row['scopes_json'], true) !== ['clientfence:write']) {
+                throw new InvalidArgumentException(t('common.not_found'));
+            }
+            $raw = self::generateRawToken();
+            $prefix = substr($raw, 0, 13) . '…';
+            $update = getDB()->prepare('UPDATE sys_api_tokens SET token_hash = ?, token_prefix = ?, last_used_at = NULL, last_used_ip = NULL WHERE id = ? AND token_hash = ?');
+            $update->execute([hash('sha256', $raw), $prefix, $id, $row['token_hash']]);
+            if ($update->rowCount() !== 1) {
+                throw new RuntimeException(t('api_keys.rotate_retry'));
+            }
+            writeAuditLog('api_keys', 'api_token', $id, "ClientFence key rotated ({$prefix})", 'update', $_SESSION['user_id'] ?? null);
+            return t('api_keys.msg_rotated');
+        });
+        if (!empty($result['success'])) {
+            $result['raw_token'] = $raw;
+        }
+        return $result;
+    }
+
+    public static function revokePluginWorkerTokens(string $pluginSlug): void
+    {
+        getDB()->prepare("DELETE FROM sys_api_tokens WHERE plugin_slug = ? AND name LIKE 'Plugin Worker:%'")->execute([$pluginSlug]);
     }
 
     public static function revokePluginTokens(string $pluginSlug): void

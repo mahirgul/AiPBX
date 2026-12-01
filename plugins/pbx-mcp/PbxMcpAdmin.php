@@ -39,7 +39,7 @@ final class PbxMcpAdmin
         }
 
         return match ($post['mcp_action'] ?? null) {
-            'create_key' => self::createKey($post, $csrf),
+            'create_key' => self::createKey($slug, $post, $csrf),
             'revoke_key' => self::notice(ApiTokenService::delete(
                 (int) filter_var($post['token_id'] ?? null, FILTER_VALIDATE_INT),
                 $csrf,
@@ -61,7 +61,7 @@ final class PbxMcpAdmin
         };
     }
 
-    private static function createKey(array $post, string $csrf): array
+    private static function createKey(string $slug, array $post, string $csrf): array
     {
         $sent = $post['creation_nonce'] ?? '';
         $nonce = $_SESSION[self::NONCE] ?? '';
@@ -78,7 +78,7 @@ final class PbxMcpAdmin
             'allowed_ips' => is_string($post['allowed_ips'] ?? null) ? $post['allowed_ips'] : '',
             'expires_at' => date('Y-m-d H:i:s', time() + 86400 * $days),
             'rate_limit_per_min' => filter_var($post['rate_limit'] ?? null, FILTER_VALIDATE_INT) ?: 30,
-        ], PbxMcpAccess::additionalScopes());
+        ], PbxMcpAccess::additionalScopes(), $slug);
         self::$newToken = (string) ($result['raw_token'] ?? '');
         if (self::$newToken !== '') {
             header('Cache-Control: no-store');

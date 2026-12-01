@@ -113,12 +113,12 @@ function turnIceServer(string $user, int $ttl = 3600, ?string $host = null): ?ar
 }
 
 // Hardened Session Configuration for Public Security
-// Bearer-authenticated API requests, the MCP endpoint and internal loopback
+// Bearer-authenticated API requests, public plugin endpoints and internal loopback
 // helpers marked AIPBX_NO_SESSION never write session files or emit cookies.
 $_reqUriPath = (string)parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
 if (defined('AIPBX_NO_SESSION')
-    || rtrim($_reqUriPath, '/') === '/api/plugins/pbx-mcp'
-    || rtrim($_reqUriPath, '/') === '/.well-known/oauth-protected-resource/api/plugins/pbx-mcp'
+    || str_starts_with($_reqUriPath, '/api/plugins/')
+    || str_starts_with($_reqUriPath, '/.well-known/oauth-protected-resource/api/plugins/')
     || (str_starts_with($_reqUriPath, '/api/v1/') && !empty($_SERVER['HTTP_AUTHORIZATION']))) {
     if (!isset($_SESSION)) {
         $_SESSION = [];
@@ -200,7 +200,7 @@ function renderFatalErrorPage($title, $message, $logDetail = '', $httpCode = 503
     <button onclick="location.reload()" class="btn btn-primary" style="display:inline-flex; align-items:center; gap:8px; margin:0 auto;">
         <i class="fas fa-rotate-right"></i> <?php echo htmlspecialchars(t('error_page.retry')); ?>
     </button>
-    <p style="color:var(--text-muted); font-size:11px; margin-top:20px;"><?php echo htmlspecialchars(t('error_page.time')); ?>: <?php echo date('d.m.Y H:i:s'); ?></p>
+    <p style="color:var(--text-muted); font-size:11px; margin-top:20px;"><?php echo htmlspecialchars(t('error_page.time')); ?>: <?php echo function_exists('formatDateTime') ? formatDateTime(null, true) : date('d.m.Y H:i:s'); ?></p>
 </div>
 </body>
 </html>
@@ -305,10 +305,15 @@ function setSystemSetting(string $key, string $value): void {
         $db = getDB();
         $stmt = $db->prepare("INSERT INTO sys_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)");
         $stmt->execute([$key, $value]);
+        if (($key === 'date_format' || $key === 'time_format') && function_exists('resetDateTimeFormatCache')) {
+            resetDateTimeFormatCache();
+        }
     } catch (\Throwable $e) {
         error_log("setSystemSetting failed for {$key}: " . $e->getMessage());
     }
 }
+
+require_once __DIR__ . '/src/datetime_format.php';
 
 /**
  * Injects the custom main colours (--primary/--secondary) set on the Brand &

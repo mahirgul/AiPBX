@@ -138,6 +138,18 @@ class RealtimeTest(unittest.TestCase):
         self.assertTrue(rt._gave_up and rt._stop.is_set())
         self.assertEqual(notes, ["caller turn: silence (1 of 2)", "caller turn: silence (1 of 2)", "caller turn: no_audio (2 of 2)"])
 
+    def test_silence_clock_waits_during_tools_and_dtmf(self) -> None:
+        rt = RealtimeCall(_FakeCall("ws://localhost/"))
+        rt._last_activity -= SILENCE_NUDGE_SECONDS + 1
+        rt._collecting_dtmf = True
+        self.assertIsNone(rt._silence_note())
+        rt._collecting_dtmf = False
+        with patch.object(rt, "_execute_tool", side_effect=lambda *_: (False, rt._silence_note())):
+            self.assertEqual(rt._run_tool("test", {}), (False, None))
+        self.assertFalse(rt._tool_running)
+        self.assertIsNone(rt._silence_note())
+        self.assertEqual(rt._nudges, 0)
+
     def test_given_up_on_silence_goes_to_the_not_understood_destination(self) -> None:
         session = CallSession(1, "test", "100", "200", "test-call")
         session.config = {"conversation": True, "intents": [],
@@ -707,6 +719,51 @@ class RealtimeSettingsTest(unittest.TestCase):
         self.assertEqual(session.heard, ["Fatura durumum nedir?"])
         self.assertIn("Caller: Fatura durumum nedir?", session.transcript)
         self.assertIn("Assistant: Hemen kontrol ediyorum.", session.transcript)
+
+    def test_gemini_output_transcription_does_not_reset_nudges(self) -> None:
+        session = CallSession(7, "realtime", "19000", "", "gem-nudge-call")
+        session.config = {
+            "language": "tr",
+            "language_name": "Turkish",
+            "conversation": True,
+            "intents": [],
+            "realtime_cloud": {"provider": "google_ai", "api_key": "g-test", "lang": "tr"},
+        }
+        registry = SimpleNamespace(results=Mock())
+        call = VoiceRequestsCall(registry, Mock(), session, SimpleNamespace(audio=queue.Queue(), gone=threading.Event()))
+        call._pump_thread.start()
+        rt = RealtimeCall(call)
+        rt._nudges = 2
+        rt._last_activity = 0.0
+
+        class _CheckWs:
+            close_code = 1000
+            close_reason = ""
+            def __init__(self):
+                self._step = 0
+            def send_json(self, _obj):
+                pass
+            def recv_json(self):
+                self._step += 1
+                if self._step == 1:
+                    return {"setupComplete": {}}
+                if self._step == 2:
+                    return {"serverContent": {"outputTranscription": {"text": "Orada mısınız?"}}}
+                if self._step == 3:
+                    if rt._nudges != 2 or rt._last_activity <= 0.0:
+                        raise AssertionError("nudges should stay 2 after assistant outputTranscription")
+                    return {"serverContent": {"inputTranscription": {"text": "Evet"}}}
+                if self._step == 4:
+                    if rt._nudges != 0:
+                        raise AssertionError("nudges should reset to 0 after caller inputTranscription")
+                    return None
+                return None
+            def close(self):
+                pass
+
+        with patch("aipbx_ai.realtime.RealtimeSocket", return_value=_CheckWs()):
+            self.assertTrue(rt.run())
+        self.assertEqual(rt._nudges, 0)
 
     def test_stateful_resamplers_secret_ref_close_reason_and_silence_accounting(self) -> None:
         up = _Upsampler8to16()

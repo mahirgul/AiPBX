@@ -35,6 +35,9 @@ KNOWN_HOOKS = {
     "ai_provider",
     "tts_provider",
     "public_endpoints",
+    "oauth_resource_metadata",
+    "configures",
+    "settings_validate",
     "sync_domain",
     "events",
     "worker",
@@ -237,6 +240,22 @@ class PluginValidator:
             elif hook_name == "sync_domain":
                 if not isinstance(hook_val, str) or not hook_val.strip():
                     self.add_error("hooks.sync_domain must be a non-empty string domain name")
+
+            elif hook_name == "oauth_resource_metadata":
+                if not isinstance(hook_val, str) or not hook_val.strip():
+                    self.add_error("hooks.oauth_resource_metadata must be a non-empty handler subpath")
+                elif not os.path.isfile(os.path.join(self.plugin_dir, "public", "handler.php")):
+                    self.add_error("hooks.oauth_resource_metadata requires public/handler.php, which was not found")
+
+            elif hook_name == "configures":
+                if not isinstance(hook_val, str) or not re.match(r"^[a-z0-9_]{1,64}$", hook_val):
+                    self.add_error("hooks.configures must be a lowercase alphanumeric/underscore capability name")
+
+            elif hook_name == "settings_validate":
+                if not isinstance(hook_val, bool):
+                    self.add_error("hooks.settings_validate must be a boolean")
+                elif hook_val and not os.path.isfile(os.path.join(self.plugin_dir, "admin", "validate-settings.php")):
+                    self.add_error("hooks.settings_validate is enabled, but admin/validate-settings.php was not found")
 
     def _validate_settings_schema(self) -> None:
         data = self.manifest_data

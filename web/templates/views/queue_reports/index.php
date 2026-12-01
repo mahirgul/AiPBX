@@ -122,7 +122,7 @@ $tile = function (string $label, string $value, string $sub, string $color = 'va
             <input type="number" name="sl" min="5" max="300" value="<?php echo (int) $sl; ?>" class="form-control form-control-sm u-w-72"> <?php echo t('queue_reports.seconds_short'); ?>
         </label>
         <button type="submit" class="btn btn-icon btn-primary btn-sm"><i class="fas fa-filter"></i></button>
-        <span class="u-muted u-fs-12"><?php echo date('d.m.Y', $from); ?><?php echo date('Y-m-d', $from) !== date('Y-m-d', $to) ? ' – ' . date('d.m.Y', $to) : ''; ?></span>
+        <span class="u-muted u-fs-12"><?php echo htmlspecialchars(formatDate($from)); ?><?php echo date('Y-m-d', $from) !== date('Y-m-d', $to) ? ' – ' . htmlspecialchars(formatDate($to)) : ''; ?></span>
         <span class="u-ml-auto u-d-inline-flex u-gap-8"><?php require dirname(__DIR__, 2) . '/export_buttons.php'; ?></span>
     </form>
 </div>
@@ -186,7 +186,7 @@ $tile = function (string $label, string $value, string $sub, string $color = 'va
         <?php if (count($dist['days']) > 1):
             $dayRows = [];
             foreach ($dist['days'] as $d => $v) {
-                $dayRows[date('d.m', strtotime($d))] = $v;
+                $dayRows[formatShortDate($d)] = $v;
             }
         ?>
             <div class="u-mt-24">
@@ -298,14 +298,14 @@ $tile = function (string $label, string $value, string $sub, string $color = 'va
                 <?php endif; ?>
                 <?php foreach (array_slice($list, 0, 500) as $l): ?>
                     <tr>
-                        <td class="u-nowrap"><?php echo date('d.m.Y H:i:s', $l['enter_ts']); ?></td>
+                        <td class="u-nowrap"><?php echo htmlspecialchars(formatDateTime($l['enter_ts'], true)); ?></td>
                         <td class="u-strong"><?php echo $h($l['caller'] ?: '-'); ?></td>
                         <td><?php echo $h($queues[$l['queue_name']] ?? $l['queue_name']); ?></td>
                         <td><?php echo $dur($l['wait']); ?><?php echo $l['wait'] < QueueStats::SHORT_ABANDON ? ' <span class="badge badge-secondary u-fs-10">' . t('queue_reports.short') . '</span>' : ''; ?></td>
                         <td><?php echo t($l['lost'] === 'abandon' ? 'queue_reports.reason_abandon' : 'queue_reports.reason_timeout'); ?></td>
                         <td>
                             <?php if ($l['resolved_at'] !== null): ?>
-                                <span class="u-success u-fs-12"><i class="fas fa-check"></i> <?php echo t('queue_reports.resolved_' . $l['resolved_how']); ?> · <?php echo date('d.m H:i', $l['resolved_at']); ?></span>
+                                <span class="u-success u-fs-12"><i class="fas fa-check"></i> <?php echo t('queue_reports.resolved_' . $l['resolved_how']); ?> · <?php echo htmlspecialchars(formatShortDateTime($l['resolved_at'])); ?></span>
                             <?php else: ?>
                                 <span class="badge badge-warning u-fs-11"><i class="fas fa-triangle-exclamation"></i> <?php echo t('queue_reports.unresolved'); ?></span>
                             <?php endif; ?>
@@ -334,8 +334,8 @@ $tile = function (string $label, string $value, string $sub, string $color = 'va
                         <td class="u-strong"><?php echo $r['calls']; ?></td>
                         <td><?php echo $r['answered']; ?></td>
                         <td class="<?php echo $r['lost'] ? 'u-danger' : ''; ?>"><?php echo $r['lost']; ?></td>
-                        <td><?php echo date('d.m.Y H:i', $r['first']); ?></td>
-                        <td><?php echo date('d.m.Y H:i', $r['last']); ?></td>
+                        <td><?php echo htmlspecialchars(formatDateTime($r['first'])); ?></td>
+                        <td><?php echo htmlspecialchars(formatDateTime($r['last'])); ?></td>
                     </tr>
                 <?php endforeach; ?>
                 <?php echo uiTableClose(); ?>

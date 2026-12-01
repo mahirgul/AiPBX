@@ -143,7 +143,7 @@ find /var/lib/asterisk/moh -type f -exec chown asterisk:asterisk {} + -exec chmo
 # announcement and Turkish prompt failed with "does not exist in any format".
 link_sound_dir() {  # link_sound_dir TARGET LINK
     if [[ -d "$2" && ! -L "$2" ]]; then
-        cp -an "$2"/. "$1"/ 2>/dev/null || true
+        find "$2" -mindepth 1 -maxdepth 1 -exec cp -an -t "$1" -- {} + 2>/dev/null || true
         rm -rf "$2"
     fi
     mkdir -p "$(dirname "$2")"
@@ -151,6 +151,10 @@ link_sound_dir() {  # link_sound_dir TARGET LINK
 }
 link_sound_dir /var/lib/asterisk/sounds/custom /usr/local/share/asterisk/sounds
 link_sound_dir /var/lib/asterisk/sounds/tr /usr/share/asterisk/sounds/tr
+chown -R asterisk:asterisk /var/lib/asterisk/sounds/custom /var/lib/asterisk/sounds/tr
+chmod 2775 /var/lib/asterisk/sounds/custom
+chmod 755 /var/lib/asterisk/sounds/tr
+find /var/lib/asterisk/sounds/custom -maxdepth 1 -type f -exec chmod 664 {} +
 
 # Turkish prompts: AiPBX's own asterisk-core-sounds-tr packages (built by
 # scripts/build_tr_sounds.sh, texts in sounds/core-sounds-tr.txt), one per

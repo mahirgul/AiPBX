@@ -126,7 +126,7 @@ func (s *Server) handleInternalBrowserCallNotices(w http.ResponseWriter, r *http
 	}
 	for _, notice := range notices {
 		_, hexErr := hex.DecodeString(notice.CallID)
-		if len(notice.Extension) < 3 || len(notice.Extension) > 6 || strings.Trim(notice.Extension, "0123456789") != "" ||
+		if len(notice.Extension) < 2 || len(notice.Extension) > 8 || strings.Trim(notice.Extension, "0123456789") != "" ||
 			len(notice.CallID) != 64 || hexErr != nil ||
 			(notice.Event != "call-ringing" && notice.Event != "call-ring-ended" && notice.Event != "missed-call") {
 			http.Error(w, "Invalid call notice", http.StatusBadRequest)
@@ -151,7 +151,7 @@ func parseBrowserNoticeTicket(ticket, secret string, now time.Time) (browserNoti
 		return browserNoticeClaims{}, false
 	}
 	parts := strings.Split(ticket, ".")
-	if len(parts) != 5 || len(parts[1]) < 3 || len(parts[1]) > 6 ||
+	if len(parts) != 5 || len(parts[1]) < 2 || len(parts[1]) > 8 ||
 		strings.Trim(parts[1], "0123456789") != "" {
 		return browserNoticeClaims{}, false
 	}

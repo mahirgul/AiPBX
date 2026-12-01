@@ -50,7 +50,7 @@ class MeetingLobbyController
             renderFatalErrorPage(
                 $notStarted ? t('meetings.err_not_started_title') : t('meetings.err_ended_title'),
                 $notStarted
-                    ? sprintf(t('meetings.err_not_started_desc'), date('d.m.Y H:i', (int)strtotime((string)$meeting['scheduled_start'])))
+                    ? sprintf(t('meetings.err_not_started_desc'), formatDateTime((string)$meeting['scheduled_start']))
                     : t('meetings.err_ended_desc'),
                 "Meeting not open for joining ({$joinState}): {$token}",
                 403
