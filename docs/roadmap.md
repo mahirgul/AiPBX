@@ -9,6 +9,25 @@ welcome there.
 - **PBX MCP server.** Validate the [OAuth connection and approval workflow](pbx-mcp.md)
   with hosted MCP clients and evaluate additional configuration proposals.
 
+### Enterprise integration gaps
+
+- **Microsoft SQL Server phonebook sync.** Add a supported SQL Server connection and a scheduled,
+  read-only contact import with stable source IDs. The current [external database connections](external-databases.md)
+  support MySQL/MariaDB and PostgreSQL. [Active Directory and OpenLDAP contact import](phonebook.md)
+  is already available through the community LDAP plugin.
+- **Directory user lifecycle.** Add opt-in user and group sync, extension assignment, and
+  deactivation for Microsoft 365 / Entra ID and on-premises Active Directory. Verify Red Hat SSO /
+  Keycloak with the existing OIDC and SAML plugins, then scope scheduled user sync. Current
+  [SSO](sso.md) covers Google and Microsoft sign-in and optional user creation on sign-in.
+- **Remote archive destinations.** Add managed SFTP export with retries and upload verification.
+  Evaluate Google Cloud Storage interoperability, SharePoint and FTPS for legacy FTP deployments.
+  [AWS S3 and S3-compatible storage](file-storage.md) already cover remote files, including optional
+  recording, fax and heard voicemail archiving. [Scheduled tasks](scheduled-tasks.md) can run custom
+  SFTP exports, and the [FTP service](network-services.md) serves desk-phone provisioning.
+
+The [community plugins roadmap](https://github.com/mahirgul/aipbx-plugins/blob/main/ROADMAP.md)
+tracks provider-specific CRM, helpdesk, messaging and Outlook connectors.
+
 ## Delivered updates (reviewed 19 November 2026)
 
 The 1.50 maintenance freeze ended on 1 November 2026. Features and fixes have continued since then.
