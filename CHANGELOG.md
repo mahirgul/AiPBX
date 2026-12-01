@@ -11,6 +11,31 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.82.12
+
+### Added
+
+- **Browser phone companion endpoint (`/api/browser_phone.php`).** Supports signed-in web-phone directory presence (`available`, `busy`, `ringing`, `dnd`, `offline`), Do Not Disturb toggles with isolated dialplan reload, and two-party call parking (`AnnounceChannel` + slot readout) and transfer backed by a shared `AgentCallControl` service.
+- **Regional date & time formatting (#179).** Added configurable display date format presets, safe custom token patterns, and 12h/24h time format under Language & Region, applied across portal views and XLSX exports; normalized `Etc/UTC` system timezone aliases to `UTC`.
+- **ClientFence order deletion & key rotation.** Added `DELETE /api/v1/clientfence/{order_id}` with registration expiry checks, in-place ClientFence API key rotation with confirmation prompt, and legacy plugin setting cleanup when uninstalling providers.
+- **Signed plugin catalog envelope.** Added support for atomic `catalog.signed.json` and content-addressed `<slug>-<sha256>.zip` downloads in `PluginManager`.
+
+### Security
+
+- **Rate limiting & audit attribution.** Split API/MCP rate-limit shards cleanly across `token-`, `peer-`, `oauth-`, and `client-` buckets with HMAC-keyed prefixes and corrupt-shard auto-recovery; preserved `AIPBX_AUDIT_ACTOR` on bearer-only endpoints (`clientfence:write`, `mcp:read`).
+- **Reverse proxy, provisioning & auth hardening.** Enforced rightmost trusted-proxy `X-Forwarded-Proto` evaluation and ignored spoofable `X-Forwarded-SSL`, preserved HTTPS defaults for schemeless provisioning hosts, expanded HAProxy `/provision` log redaction, added `/etc/nginx/aipbx-stream.d/*.conf` drop-in support, enforced HTTPS on SAML SSO login with `FROM_UNIXTIME()` replay expiry, marked `chat_token` cookies `Secure`, and capped `cc_live` WebSockets at 8 per user.
+
+### Changed
+
+- **ClientFence live deactivation.** Suspending, cancelling, or deleting an order now removes the live PJSIP endpoint and ends active calls immediately.
+- **Passive browser extension polling.** Background `/api/browser_notices.php` and `GET /api/browser_phone.php` requests no longer extend session idle/last-seen timestamps or trigger false multi-admin alerts.
+
+### Fixed
+
+- **Sound uploads (#176), HEP signaling capture (#177) & queue sync (#178).** Fixed `/var/lib/asterisk/sounds/custom` SGID `2775` permissions, loaded declined `res_hep_pjsip.so`/`res_hep_rtcp.so` modules on enable, and marked all destination domains pending sync when saving queues.
+- **MCP plugin lifecycle & approvals.** Preserved manual MCP API keys when disabling or entering Safe Mode (deleting only worker tokens until uninstall), preserved `pending_sync_auto_apply` on manual proposal approvals, handled isolated sync lock errors cleanly, fixed table CLI failure detection, and registered new plugin hooks in `check_plugins.py`.
+- **Browser notice range & AI voice silence.** Allowed 2–8 digit extensions in Go/PHP browser notices and fixed long faint utterance detection plus Gemini Live `outputTranscription` silence nudge accounting.
+
 ## 1.82.11
 
 ### Added
