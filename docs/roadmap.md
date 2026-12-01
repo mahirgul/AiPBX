@@ -411,6 +411,10 @@ engine shows that audio and text are sent to that provider (privacy, KVKK/GDPR).
 
 ### AI voice-agent phases (updated 2026-11-15)
 
+- Run the [Turkish call evaluation](ai-apps.md#turkish-call-evaluation) on the demo with the existing
+  Cascade and Realtime agents. Record the first baseline for destination accuracy, interruption
+  handling and response time.
+
 Structured implementation phases for AiPBX AI (`ai-apps`, Cloud AI, CDR AI, and voice agents):
 
 **Phase 1 — Quick wins *(done in 1.79.0 & 1.79.1)*:**

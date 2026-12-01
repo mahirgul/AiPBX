@@ -22,6 +22,12 @@ class SamlAuthController extends BaseController
             return;
         }
 
+        if (!isHttpsRequest()) {
+            notify(t('saml.err_https_required'), 'warning');
+            static::redirect('/login');
+            return;
+        }
+
         $isMobile = !empty($_GET['mobile']) || (isset($_GET['platform']) && in_array($_GET['platform'], ['android', 'ios'], true));
 
         if (session_status() === PHP_SESSION_ACTIVE) {

@@ -59,7 +59,7 @@ class AsteriskHelper {
         return preg_match('/^(\d+) active calls?$/m', (string) ($res['output'] ?? ''), $m) ? (int) $m[1] : null;
     }
 
-    public static function execCLI($command) {
+    public static function execCLI($command, bool $tableOutput = false) {
         // TEST LOCK: automated tests must NEVER send commands to the live
         // Asterisk. Generators such as syncAllTrunks() trigger reloads from
         // inside writeConfWithRollback(); without this lock the unit tests
@@ -74,7 +74,7 @@ class AsteriskHelper {
         exec($cmd . ' 2>&1', $out, $ret);
         $output = implode("\n", $out);
         return [
-            'success' => !self::looksLikeCliFailure($output),
+            'success' => $ret === 0 && !self::looksLikeCliFailure($output, $tableOutput),
             'output' => $output
         ];
     }
@@ -84,9 +84,12 @@ class AsteriskHelper {
      * output — split into its own method so the other places that process
      * `asterisk -rx` output share the same check as execCLI().
      */
-    public static function looksLikeCliFailure($output) {
-        // "You don't have permissions to run ...": a command the CLI allow-list refuses for this user
-        // (cli_permissions.conf) did nothing and must not count as done.
+    public static function looksLikeCliFailure($output, bool $tableOutput = false) {
+        // Read-only tables can contain words such as "failed" in trunk names
+        // and SIP User-Agent values. Match CLI diagnostics there, not fields.
+        if ($tableOutput) {
+            return (bool) preg_match("/^\s*(?:No such command|Usage:|Unable to|Error:|Failed to (?:connect|execute)|Invalid command|You don't have permissions to run)/im", (string) $output);
+        }
         return (bool) preg_match("/no such command|not found|unable to|error|failed|invalid|usage:|don't have permissions to run/i", (string) $output);
     }
 
@@ -232,7 +235,7 @@ class AsteriskHelper {
         if (empty($raw)) return null;
         $r = strtolower($raw);
         if (strpos($r, 'not in use') !== false) return 'idle';
-        if (strpos($r, 'in use') !== false) return 'busy';
+        if (strpos($r, 'in use') !== false || in_array($r, ['ring+inuse', 'on hold', 'busy'], true)) return 'busy';
         if (strpos($r, 'unavailable') !== false || strpos($r, 'unreachable') !== false) return 'down';
         return 'unknown';
     }

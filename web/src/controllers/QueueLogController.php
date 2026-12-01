@@ -107,7 +107,7 @@ class QueueLogController extends BaseController
         }
         return [
             'title' => t('queue_logs.title'),
-            'period' => date('d.m.Y', $from) . (date('Ymd', $from) !== date('Ymd', $to) ? ' – ' . date('d.m.Y', $to) : ''),
+            'period' => formatDate($from) . (date('Ymd', $from) !== date('Ymd', $to) ? ' – ' . formatDate($to) : ''),
             'filters' => $filters,
             'kpis' => [
                 [t('queue_logs.stat_entered'), (string) ($r['stat_total_enter'] ?? 0), ''],

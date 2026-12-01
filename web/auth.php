@@ -82,7 +82,7 @@ function refreshOwnSessionEpoch(int $changedUserId): void {
  * by api/_bootstrap.php — gathers into one place the "every api file writes
  * its own auth check by hand/inconsistently" risk found in the 2026-08-23 review.
  */
-function requireApiLogin() {
+function requireApiLogin(bool $recordActivity = true) {
     $valid = isset($_SESSION['user_id']) && _isSessionActivityFresh() && _isSessionEpochCurrent();
     if (!$valid) {
         if (isset($_SESSION['user_id'])) {
@@ -94,8 +94,10 @@ function requireApiLogin() {
         echo json_encode(['success' => false, 'error' => 'Unauthorized']);
         exit;
     }
-    $_SESSION['last_activity'] = time();
-    _touchLastSeen($_SESSION['user_id']);
+    if ($recordActivity) {
+        $_SESSION['last_activity'] = time();
+        _touchLastSeen($_SESSION['user_id']);
+    }
 }
 
 /**
@@ -384,6 +386,17 @@ function userEffectiveRole(): string {
 function hasModulePermission($module_key, $action = 'access') {
     foreach (userRoles() as $role) {
         if (roleHasModulePermission($role, $module_key, $action)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** The agent screen's access permission includes operating the signed-in agent's phone and queues. */
+function canOperateOwnCallCenterAgent(): bool
+{
+    foreach (userRoles() as $role) {
+        if ($role !== 'read_only_admin' && roleHasModulePermission($role, 'cc_agent', 'access')) {
             return true;
         }
     }

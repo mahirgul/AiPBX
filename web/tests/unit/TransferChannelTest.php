@@ -23,6 +23,16 @@ require_once dirname(__DIR__, 2) . '/api/cc_actions/cc_lib.php';
  */
 final class TransferChannelTest extends TestCase
 {
+    public function testParkSlotOnlyMatchesTheOwnedChannel(): void
+    {
+        $events = "Response: Success\r\nEventList: start\r\n\r\n"
+            . "Event: ParkedCall\r\nParkeeChannel: PJSIP/2002-sip-00000111\r\nParkingSpace: 701\r\n\r\n"
+            . "Event: ParkedCall\r\nParkeeChannel: Local/3002@queue-00000001;1\r\nParkingSpace: 702\r\n\r\n"
+            . "Event: ParkedCallsComplete\r\n";
+        $this->assertSame('702', parkedSlotForChannel($events, 'Local/3002@queue-00000001;1'));
+        $this->assertNull(parkedSlotForChannel($events, 'Local/3002@queue-00000001;2'));
+    }
+
     /** Builds a core show channels concise line (14 columns, '!'-separated). */
     private function row(string $channel, string $bridge, string $cid = ''): string
     {
@@ -85,6 +95,23 @@ final class TransferChannelTest extends TestCase
         ];
 
         $this->assertNull(findCallerChannelForAgent('3002', $lines));
+    }
+
+    public function testExactDeviceDoesNotMoveAnotherCallOrAConferenceParticipant(): void
+    {
+        $device = 'PJSIP/3002-webrtc-00000114';
+        $caller = 'PJSIP/carrier-00000115';
+        $lines = [
+            $this->row('PJSIP/3002-sip-00000112', 'desk'),
+            $this->row('PJSIP/carrier-00000113', 'desk'),
+            $this->row($device, 'browser'),
+            $this->row($caller, 'browser'),
+        ];
+
+        $this->assertSame($caller, findCallerChannelForAgent('3002', $lines, $device));
+        $this->assertNull(findCallerChannelForAgent('3002', $lines, 'PJSIP/3002-webrtc-00000999'));
+        $lines[] = $this->row('PJSIP/3003-sip-00000116', 'browser');
+        $this->assertNull(findCallerChannelForAgent('3002', $lines, $device));
     }
 
     /** The duration is column 11; column 10 is amaflags (always 3) — every call used to show "00:03". */

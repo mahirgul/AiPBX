@@ -369,7 +369,7 @@ $resultClass = static fn (string $r, bool $notes): string => match (true) {
     <?php foreach ($ai_calls as $c): ?>
         <?php $late = (int) ($c['late_frames'] ?? 0); $notes = (array) ($c['notes'] ?? []); ?>
         <tr>
-            <td class="u-nowrap u-fs-12"><?php echo $h(date('d.m H:i:s', (int) ($c['started'] ?? 0))); ?></td>
+            <td class="u-nowrap u-fs-12"><?php echo $h(formatShortDateTime((int) ($c['started'] ?? 0), true)); ?></td>
             <td><?php echo $h($appTitles[$c['app'] ?? 0] ?? ('#' . (int) ($c['app'] ?? 0))); ?></td>
             <td class="u-fs-12"><?php echo $h($c['caller'] ?? '—'); ?></td>
             <td><span class="badge <?php echo $resultClass((string) ($c['result'] ?? ''), $notes !== []); ?>"><?php echo $h($c['result'] ?? '—'); ?></span></td>

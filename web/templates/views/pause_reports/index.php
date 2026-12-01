@@ -131,9 +131,9 @@
                                     <?php echo htmlspecialchars($rIcon . ' ' . $l['pause_reason']); ?>
                                 </span>
                             </td>
-                            <td><?php echo date('d.m.Y H:i:s', strtotime($l['start_time'])); ?></td>
+                            <td><?php echo htmlspecialchars(formatDateTime($l['start_time'], true)); ?></td>
                             <td>
-                                <?php echo $endTimeFormatted = $l['end_time'] ? date('d.m.Y H:i:s', strtotime($l['end_time'])) : '<span class="u-warning u-fw-700">' . t('pause_reports.ongoing') . '</span>'; ?>
+                                <?php echo $endTimeFormatted = $l['end_time'] ? htmlspecialchars(formatDateTime($l['end_time'], true)) : '<span class="u-warning u-fw-700">' . t('pause_reports.ongoing') . '</span>'; ?>
                             </td>
                             <td class="u-fw-700">
                                 <?php echo PauseReportRepository::formatSeconds($l['duration_sec']); ?>

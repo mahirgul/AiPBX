@@ -515,7 +515,7 @@ class MailTemplateService
                 'name' => 'Alex Morgan', 'username' => 'alex', 'extension' => '1001', 'email' => 'alex@example.com',
                 'brand' => $brand, 'reset_link' => $link . '/reset-password?token=…',
                 'mailbox' => '1001', 'caller' => 'John Smith <+43 1 234 5678>', 'caller_name' => 'John Smith', 'caller_number' => '+43 1 234 5678',
-                'date' => date('d.m.Y H:i'), 'duration' => '0:42', 'portal_link' => $link . '/my-phone?tab=voicemail',
+                'date' => formatDateTime(), 'duration' => '0:42', 'portal_link' => $link . '/my-phone?tab=voicemail',
                 'department' => 'Sales', 'did' => '19276', 'pages' => '3', 'destination' => '+43 1 999 0000', 'fax_id' => '128',
                 'error' => 'NO ANSWER', 'from_name' => 'AiPBX', 'from_address' => 'no-reply@example.com', 'to' => 'admin@example.com',
                 'host' => gethostname() ?: 'pbx',
@@ -542,8 +542,8 @@ class MailTemplateService
             }
             if ($key === 'meeting_invite') {
                 $vars['title'] = 'Weekly Team Sync';
-                $vars['start_time'] = date('Y-m-d H:i', strtotime('+1 day 10:00'));
-                $vars['end_time'] = date('Y-m-d H:i', strtotime('+1 day 11:00'));
+                $vars['start_time'] = formatDateTime(strtotime('+1 day 10:00'));
+                $vars['end_time'] = formatDateTime(strtotime('+1 day 11:00'));
                 $vars['host_name'] = 'Alex Morgan';
                 $vars['join_link'] = $link . '/meet/g_sample_token';
                 $vars['pin'] = '1234';

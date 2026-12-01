@@ -89,16 +89,7 @@ if ($action === 'transfer') {
     // dial anything: the transfer went out past the agent's own restrictions.
     // It now takes the agent's group and the agent's outbound routes; when the
     // group cannot be set the call is not transferred.
-    [$transfer_context, $perm_grp] = agentDialScope($user, $db);
-    if ($transfer_context === 'from-internal-web') {
-        $transfer_context = 'cc-internal';
-    }
-    $res = sendAMICommand("Action: Setvar\r\nChannel: $caller_channel\r\nVariable: __PERMISSION_GROUP_ID\r\nValue: $perm_grp\r\n\r\n");
-    $ok = ($res && strpos($res, 'Response: Success') !== false);
-    if ($ok) {
-        $res = sendAMICommand("Action: Redirect\r\nChannel: $caller_channel\r\nContext: $transfer_context\r\nExten: $to\r\nPriority: 1\r\n\r\n");
-        $ok = ($res && strpos($res, 'Response: Success') !== false);
-    }
+    $ok = redirectAgentCaller($caller_channel, $to, $user, $db);
     echo json_encode(['success' => $ok, 'message' => $ok ? sprintf(t('api_cc.transferring'), $to) : t('api_cc.err_transfer')]);
     exit;
 }

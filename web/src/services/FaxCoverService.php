@@ -186,7 +186,7 @@ final class FaxCoverService
             'name' => (string) ($row['full_name'] ?? ''),
             'number' => (string) (($row['cid_external'] ?? '') ?: $senderExt),
             'to_number' => $toNumber,
-            'date' => date('Y-m-d H:i'),
+            'date' => formatDateTime(),
             'pages' => $pages,
         ];
     }

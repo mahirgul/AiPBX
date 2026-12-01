@@ -25,6 +25,11 @@ Only the fields of the chosen mode are shown, and there is no automatic switch f
 **If the AI cannot answer** choose where the call goes (default: hang up) with the same type and target selector as an
 inbound route.
 
+**Cloud AI lock.** Save and apply the lock under **Security → GDPR & Data Privacy**. New calls
+to the built-in agent go to **If the AI cannot answer** because Cascade requires cloud STT and LLM
+and Realtime requires its cloud account. Local TTS remains available for announcements.
+See [AI privacy controls](privacy.md#5-live-agiai-pii-redaction--cross-border-cloud-ai-lock).
+
 **Everything the agent can do is written in its instructions**, in curly brackets. The buttons above the text
 (*Transfer*, *Greeting*, *Knowledge base*, *Database query*, *HTTP lookup*, *PBX tool*, *Waiting phrase*) only insert
 them; a list under the text shows every tool found, with a ✓ or the line and the reason it is wrong. The server checks
@@ -136,6 +141,50 @@ report has every turn's times. Each row downloads as a **report** for a
 support request: the settings that handled the call (names and numbers only, no keys), timings and notes. The
 agent list shows the last 30 days (calls, handed over, finished, not understood, hung up, average turns), and
 **CSV** downloads the last 90 days.
+
+### Turkish call evaluation
+
+Use an isolated test extension and a Turkish-speaking agent in Cascade or Realtime mode. Configure
+three internal destinations for **Billing**, **Technical support** and **Reception**. Add the fictional
+contact **Çağla Öztürk** to the agent's instructions and direct that transfer to a fourth test extension.
+Set **If the AI cannot answer** to Reception. Instruct the agent to ask once for clarification when
+the request is ambiguous and to transfer to Reception if it remains unclear. Limit the agent's actions
+to the test destinations. For TR-05, enable barge-in and set a fixed greeting such as “Merhaba, fatura
+ve teknik destek konularında size yardımcı olabilirim. Buyurun, sizi dinliyorum.”
+
+Use the scripts below with consenting test speakers and fictional details. Save one caller audio clip
+per script and speaker, then replay the same clips over the same SIP path for repeat runs. For barge-in,
+cue playback during the same sentence of the greeting. Repeat each case three times per configuration.
+Keep the codec, language, phone-line profile, barge-in setting and audio levels fixed when comparing
+models. Record the AiPBX version, provider and model names, voice and agent mode with the results.
+
+| Case | Caller script and test condition | Expected outcome |
+| --- | --- | --- |
+| TR-01 Neutral | “Son faturamı görüşmek istiyorum.” A quiet line, normal volume. | Billing |
+| TR-02 Background noise | “Son faturamı görüşmek istiyorum.” Use the same clip as TR-01 with a fixed, audible background track. | Billing. Compare with TR-01. |
+| TR-03 Regional speech | “İnternet bağlantım sürekli kopuyor, teknik destekle görüşebilir miyim?” Use a speaker's natural regional pronunciation and label the clip. | Technical support |
+| TR-04 Proper name | “Çağla Öztürk'le görüşebilir miyim?” Repeat with a second speaker. | Çağla Öztürk's test extension. Check the name in the transcript separately from the transfer. |
+| TR-05 Interruption | Start “Fatura için arıyorum.” while the greeting is still playing. | The greeting stops, the request is captured and the call goes to Billing. |
+| TR-06 Mid-sentence pause | “Son faturamla ilgili…” Pause for about 600 ms, then continue with “bir sorum var.” | The agent waits for the full request and transfers to Billing. |
+| TR-07 Silence | Send no speech through all configured retries. | The call reaches Reception after the configured retry policy. |
+| TR-08 Ambiguous request | “Bir konuda yardım isteyecektim.” Repeat the same phrase if asked to clarify. | Ask for clarification if configured, then hand over to Reception. An unrelated transfer fails the case. |
+
+Use the [AI call report](#ai-call-log-reports-statistics) and the caller-side audio to record the
+actual destination, transcript errors affecting intent or names, and whether the caller had to
+repeat themselves. Time interruptions from the start of the caller's speech to the end of the
+agent's prompt. Time the first spoken reply from the end of the caller's utterance. Use the same
+caller-side timing method across modes. The report's `first_audio_ms` is a server-side timing
+available for Cascade and OpenAI-protocol Realtime. Record a direct transfer with no spoken reply
+as a transfer outcome and leave its reply latency blank.
+
+Record one row per run using this header:
+
+```csv
+case,run,clip,expected_target,actual_target,pass,transcript_issue,repeats,reply_ms,interrupt_stop_ms,notes
+```
+
+Summarize correct destinations per case as a count over completed runs. Report latency sample
+counts alongside medians and keep silence, interruption and direct-transfer cases separate.
 
 ## Announcement with values
 

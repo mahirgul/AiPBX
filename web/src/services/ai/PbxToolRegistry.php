@@ -492,7 +492,7 @@ final class PbxToolRegistry
                     'caller_number' => $caller,
                     'transcript' => $message,
                     'app' => 'AI Assistant',
-                    'date' => date('d.m.Y H:i'),
+                    'date' => formatDateTime(),
                     'portal_link' => '/ai-agent',
                 ]);
             } catch (\Throwable $e) {

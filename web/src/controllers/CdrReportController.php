@@ -270,8 +270,8 @@ class CdrReportController extends BaseController
         if (!$from || !$to) {
             return t('export.all_time');
         }
-        $a = date('d.m.Y', strtotime($from));
-        $b = date('d.m.Y', strtotime($to));
+        $a = formatDate($from);
+        $b = formatDate($to);
         return $a === $b ? $a : "{$a} – {$b}";
     }
 }

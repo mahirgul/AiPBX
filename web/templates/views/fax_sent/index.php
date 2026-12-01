@@ -27,8 +27,8 @@
                             <td class="col-hide-mobile text-muted u-fs-12">#<?php echo $fax['id']; ?></td>
                             <td><span class="badge badge-info"><?php echo htmlspecialchars($fax['sender_extension']); ?></span></td>
                             <td class="u-strong"><?php echo htmlspecialchars($fax['destination_number']); ?></td>
-                            <td><?php echo date('d.m.Y H:i', strtotime($fax['created_at'])); ?></td>
-                            <td class="col-hide-mobile"><?php echo $fax['completed_at'] ? date('d.m.Y H:i', strtotime($fax['completed_at'])) : '-'; ?></td>
+                            <td><?php echo htmlspecialchars(formatDateTime($fax['created_at'])); ?></td>
+                            <td class="col-hide-mobile"><?php echo $fax['completed_at'] ? htmlspecialchars(formatDateTime($fax['completed_at'])) : '-'; ?></td>
                             <td class="col-hide-mobile"><?php echo $fax['pages']; ?> <?php echo t('fax_sent.pages_suffix'); ?></td>
                             <td>
                                 <?php echo uiStatusBadge($fax['status'], ['SUCCESS' => 'success', 'FAILED' => 'danger'], 'warning'); ?>

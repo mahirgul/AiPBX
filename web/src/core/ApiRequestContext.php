@@ -67,6 +67,11 @@ final class ApiRequestContext
 
     private static function authenticateBearerToken(string $rawToken, ?string $bearerOnlyScope, array $additionalScopes): void
     {
+        $peer = (string) ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+        // Admission before resolving trusted proxy settings or looking up the token.
+        self::rateLimitClient('api-bearer-peer:' . $peer, 10_000, false, 'peer');
+        $clientIp = getClientIP();
+        self::rateLimitClient('api-bearer-ip:' . $clientIp, 1200, false, 'client');
         $hash = hash('sha256', $rawToken);
         $db = getDB();
         $stmt = $db->prepare('SELECT * FROM sys_api_tokens WHERE token_hash = ? LIMIT 1');
@@ -94,7 +99,6 @@ final class ApiRequestContext
         }
         $scopes = is_array($decodedScopes) ? array_values(array_map('strval', $decodedScopes)) : [];
 
-        $clientIp = function_exists('getClientIP') ? getClientIP() : (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
         if (!self::isIpAllowed($clientIp, (string)($row['allowed_ips'] ?? ''))) {
             ApiResponse::error('IP_NOT_ALLOWED', "Client IP ({$clientIp}) is not in the token's allowlist.", 403);
         }
@@ -115,6 +119,11 @@ final class ApiRequestContext
 
         self::$tokenRow = $row;
         self::$scopes = $scopes;
+        if (!empty($row['plugin_slug'])) {
+            $GLOBALS['AIPBX_AUDIT_ACTOR'] = '[Plugin: ' . $row['plugin_slug'] . ']';
+        } else {
+            $GLOBALS['AIPBX_AUDIT_ACTOR'] = '[API: ' . $row['name'] . ']';
+        }
         if ($bearerOnlyScope !== null) {
             return;
         }
@@ -124,12 +133,6 @@ final class ApiRequestContext
         $_SESSION['csrf_token'] = self::$internalCsrf;
         $_SESSION['user_id'] = !empty($row['created_by']) ? (int)$row['created_by'] : null;
         $_SESSION['user_role'] = 'admin';
-
-        if (!empty($row['plugin_slug'])) {
-            $GLOBALS['AIPBX_AUDIT_ACTOR'] = '[Plugin: ' . $row['plugin_slug'] . ']';
-        } else {
-            $GLOBALS['AIPBX_AUDIT_ACTOR'] = '[API: ' . $row['name'] . ']';
-        }
     }
 
     /**
@@ -300,43 +303,78 @@ final class ApiRequestContext
         return false;
     }
 
-    public static function rateLimitClient(string $key, int $limitPerMin): void
+    public static function rateLimitClient(string $key, int $limitPerMin, bool $sendHeaders = true, string $bucket = 'client'): void
     {
-        self::enforceRateLimit('external_' . hash('sha256', $key), $limitPerMin);
+        $bucket = in_array($bucket, ['client', 'peer', 'oauth'], true) ? $bucket : 'client';
+        self::enforceRateLimit('external:' . $key, $limitPerMin, $sendHeaders, $bucket);
     }
 
-    private static function enforceRateLimit(int|string $tokenId, int $limitPerMin): void
+    public static function rateLimitDirectory(): string
     {
-        $window = (int)floor(time() / 60);
+        $dir = (string) portalEnv('AIPBX_API_RATE_LIMIT_DIR', '/var/lib/aipbx/api-ratelimit');
+        if (!is_dir($dir) && !@mkdir($dir, 0770, true) && !is_dir($dir)) {
+            ApiResponse::error('RATE_LIMIT_UNAVAILABLE', 'The request limiter is temporarily unavailable.', 503);
+        }
+        return $dir;
+    }
+
+    private static function rateLimitSecret(): string
+    {
+        $secret = portalEnv('APP_KEY') ?: portalEnv('JWT_SECRET') ?: portalEnv('CHAT_JWT_SECRET');
+        if ($secret !== '') {
+            return (string) $secret;
+        }
+        $dbPass = defined('DB_PASS') ? (string) constant('DB_PASS') : '';
+        return $dbPass !== '' ? $dbPass : __FILE__;
+    }
+
+    private static function enforceRateLimit(int|string $tokenId, int $limitPerMin, bool $sendHeaders = true, string $bucket = 'client'): void
+    {
+        $window = intdiv(time(), 60);
         $resetAt = ($window + 1) * 60;
-        $dir = is_dir('/var/lib/aipbx') ? '/var/lib/aipbx/api-ratelimit' : sys_get_temp_dir() . '/aipbx_api_ratelimit';
-        if (!is_dir($dir)) {
-            @mkdir($dir, 0770, true);
+        $key = hash_hmac('sha256', (string) $tokenId, self::rateLimitSecret());
+        // Keep anonymous traffic, proxy peers, OAuth principals, and tokens in isolated shards.
+        $prefix = is_int($tokenId) ? 'token-' : ($bucket . '-');
+        $base = self::rateLimitDirectory() . '/' . $prefix . substr($key, 0, 2);
+        $lock = @fopen($base . '.lock', 'c');
+        if ($lock === false || !flock($lock, LOCK_EX)) {
+            ApiResponse::error('RATE_LIMIT_UNAVAILABLE', 'The request limiter is temporarily unavailable.', 503);
         }
-        // Single per-token counter file storing "<window>:<count>" so files never accumulate per minute
-        $file = $dir . '/tok_' . $tokenId . '.cnt';
-        $count = 1;
-        $fp = @fopen($file, 'c+');
-        if ($fp !== false) {
-            if (flock($fp, LOCK_EX)) {
-                $raw = trim((string)stream_get_contents($fp));
-                $parts = explode(':', $raw, 2);
-                $storedWin = (int)$parts[0];
-                $storedCnt = isset($parts[1]) ? (int)$parts[1] : 0;
-                $count = ($storedWin === $window) ? ($storedCnt + 1) : 1;
-                ftruncate($fp, 0);
-                rewind($fp);
-                fwrite($fp, $window . ':' . $count);
-                flock($fp, LOCK_UN);
+
+        try {
+            $file = $base . '.json';
+            $raw = is_file($file) ? @file_get_contents($file, false, null, 0, 65536) : null;
+            $stored = is_string($raw) ? json_decode($raw, true) : null;
+            if ($raw !== null && (!is_array($stored) || !is_int($stored['window'] ?? null) || !is_array($stored['counts'] ?? null))) {
+                error_log('ApiRequestContext: resetting corrupt rate-limit shard ' . basename($file));
+                $stored = null;
             }
-            fclose($fp);
+            $counts = (is_array($stored) && ($stored['window'] ?? null) === $window) ? $stored['counts'] : [];
+            if (!isset($counts[$key]) && count($counts) >= 512) {
+                $count = $limitPerMin + 1;
+            } else {
+                $count = ($counts[$key] ?? 0) + 1;
+                // Saturated counters do not need another disk write.
+                if ($count <= $limitPerMin) {
+                    $counts[$key] = $count;
+                    $encoded = json_encode(['window' => $window, 'counts' => $counts], JSON_THROW_ON_ERROR);
+                    $temp = $base . '.next';
+                    if (@file_put_contents($temp, $encoded) !== strlen($encoded) || !@rename($temp, $file)) {
+                        throw new RuntimeException('Request limiter state could not be saved');
+                    }
+                }
+            }
+        } catch (Throwable $e) {
+            ApiResponse::error('RATE_LIMIT_UNAVAILABLE', 'The request limiter is temporarily unavailable.', 503);
+        } finally {
+            fclose($lock);
         }
 
-        $remaining = max(0, $limitPerMin - $count);
-        header('X-RateLimit-Limit: ' . $limitPerMin);
-        header('X-RateLimit-Remaining: ' . $remaining);
-        header('X-RateLimit-Reset: ' . $resetAt);
-
+        if ($sendHeaders || $count > $limitPerMin) {
+            header('X-RateLimit-Limit: ' . $limitPerMin);
+            header('X-RateLimit-Remaining: ' . max(0, $limitPerMin - $count));
+            header('X-RateLimit-Reset: ' . $resetAt);
+        }
         if ($count > $limitPerMin) {
             $retryAfter = max(1, $resetAt - time());
             header('Retry-After: ' . $retryAfter);

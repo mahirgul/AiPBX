@@ -12,7 +12,7 @@ final class PbxMcpAccess
 
     public static function additionalScopes(): array
     {
-        return [self::RESTRICTED, ...array_map(static fn(string $tool): string => self::TOOL_PREFIX . $tool, array_keys(PbxMcpQueries::TOOLS))];
+        return [self::SCOPE, self::RESTRICTED, ...array_map(static fn(string $tool): string => self::TOOL_PREFIX . $tool, array_keys(PbxMcpQueries::TOOLS))];
     }
 
     public static function scopesForSelection(bool $inherits, array $submitted): array

@@ -74,13 +74,46 @@ final class PbxMcpOAuth
 
     public static function authenticate(string $token, array $config): array
     {
-        // Bound provider calls even when the access token is invalid.
-        ApiRequestContext::rateLimitClient('mcp-oauth-ip:' . getClientIP(), 120);
+        $slot = self::acquireIntrospectionSlot();
+        try {
+            $claims = self::introspect($token, $config);
+        } finally {
+            fclose($slot);
+        }
+        $principal = self::principal($claims, $config, time());
+        if ($principal === null) {
+            self::challenge(401, 'invalid_token');
+        }
+        ApiRequestContext::rateLimitClient('mcp-oauth-user:' . $principal['user_id'], 120, true, 'oauth');
+        if (!$principal['read'] || !self::isActiveAdmin($principal['user_id'])) {
+            self::challenge(403, 'insufficient_scope');
+        }
+        return $principal;
+    }
+
+    private static function acquireIntrospectionSlot()
+    {
+        $dir = ApiRequestContext::rateLimitDirectory();
+        for ($i = 0; $i < 4; $i++) {
+            $fp = @fopen($dir . '/mcp-introspection-' . $i . '.lock', 'c');
+            if ($fp !== false) {
+                if (flock($fp, LOCK_EX | LOCK_NB)) {
+                    return $fp;
+                }
+                fclose($fp);
+            }
+        }
+        header('Retry-After: 1');
+        ApiResponse::error('OAUTH_BUSY', 'MCP authorization is busy. Retry shortly.', 503);
+    }
+
+    private static function introspect(string $token, array $config): array
+    {
         $curl = curl_init($config['endpoint']);
         $body = '';
         curl_setopt_array($curl, [
             CURLOPT_PROTOCOLS => CURLPROTO_HTTPS, CURLOPT_FOLLOWLOCATION => false, CURLOPT_PROXY => '',
-            CURLOPT_CONNECTTIMEOUT => 2, CURLOPT_TIMEOUT => 5, CURLOPT_HTTPAUTH => CURLAUTH_BASIC,
+            CURLOPT_CONNECTTIMEOUT_MS => 1000, CURLOPT_TIMEOUT_MS => 2000, CURLOPT_HTTPAUTH => CURLAUTH_BASIC,
             CURLOPT_USERPWD => urlencode($config['client']) . ':' . urlencode($config['secret']),
             CURLOPT_POSTFIELDS => http_build_query(['token' => $token, 'token_type_hint' => 'access_token']),
             CURLOPT_HTTPHEADER => ['Content-Type: application/x-www-form-urlencoded', 'Accept: application/json'],
@@ -96,14 +129,7 @@ final class PbxMcpOAuth
             ApiResponse::error('OAUTH_UNAVAILABLE', 'The MCP authorization server is unavailable.', 503);
         }
         $claims = json_decode($body, true);
-        $principal = self::principal(is_array($claims) ? $claims : [], $config, time());
-        if ($principal === null) {
-            self::challenge(401, 'invalid_token');
-        }
-        if (!$principal['read'] || !self::isActiveAdmin($principal['user_id'])) {
-            self::challenge(403, 'insufficient_scope');
-        }
-        return $principal;
+        return is_array($claims) ? $claims : [];
     }
 
     public static function principal(array $claims, array $config, int $now): ?array
@@ -128,7 +154,11 @@ final class PbxMcpOAuth
 
     public static function isActiveAdmin(int $userId): bool
     {
-        return (bool) DBHelper::fetchColumn("SELECT 1 FROM sys_users WHERE id = ? AND is_active = 1 AND role = 'admin'", [$userId]);
+        return (bool) DBHelper::fetchColumn(
+            "SELECT 1 FROM sys_users u WHERE u.id = ? AND u.is_active = 1 AND u.is_device = 0
+             AND (u.role = 'admin' OR EXISTS (SELECT 1 FROM sys_user_roles r WHERE r.user_id = u.id AND r.role_key = 'admin'))",
+            [$userId]
+        );
     }
 
     private static function origin(string $url): ?string

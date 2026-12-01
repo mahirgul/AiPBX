@@ -29,9 +29,18 @@ func TestBrowserNoticeTicketAudienceAndExpiry(t *testing.T) {
 		ticket("browser-notices:", now.Add(-time.Second)),
 		ticket("browser-notices:", now.Add(time.Hour)),
 		strings.Replace(valid, ".4001.", ".4002.", 1),
+		strings.Replace(valid, ".4001.", ".9.", 1),
+		strings.Replace(valid, ".4001.", ".123456789.", 1),
 	} {
 		if _, ok := parseBrowserNoticeTicket(token, secret, now); ok {
 			t.Fatal("accepted a ticket with the wrong audience, expiry or extension")
+		}
+	}
+	for _, ext := range []string{"10", "12345678"} {
+		claimStr := "9." + ext + ".3." + strconv.FormatInt(now.Add(5*time.Minute).Unix(), 10)
+		tok := claimStr + "." + hex.EncodeToString(hmacSHA256([]byte(secret), "browser-notices:"+claimStr))
+		if parsed, ok := parseBrowserNoticeTicket(tok, secret, now); !ok || parsed.extension != ext {
+			t.Fatalf("expected ticket extension %q to be accepted", ext)
 		}
 	}
 	ordinaryPage := httptest.NewRequest(http.MethodGet, "/chat/ws", nil)
@@ -92,6 +101,18 @@ func TestBrowserCallNoticesAuthenticateAndScopeEvents(t *testing.T) {
 	}
 	if s.browserNotices.latest["4002"].latest() != 0 {
 		t.Fatal("unrelated extension got a poll marker")
+	}
+	for _, ext := range []string{"10", "12345678"} {
+		body := fmt.Sprintf(`[{"extension":%q,"event":"call-ringing","call_id":%q}]`, ext, callID)
+		if code := send(token, body); code != http.StatusNoContent {
+			t.Fatalf("extension %q returned %d, want 204", ext, code)
+		}
+	}
+	for _, ext := range []string{"9", "123456789"} {
+		body := fmt.Sprintf(`[{"extension":%q,"event":"call-ringing","call_id":%q}]`, ext, callID)
+		if code := send(token, body); code != http.StatusBadRequest {
+			t.Fatalf("out-of-range extension %q returned %d, want 400", ext, code)
+		}
 	}
 }
 

@@ -31,6 +31,38 @@ function signalingCaptureConf(bool $enabled): string
         . 'enabled = ' . ($enabled ? 'yes' : 'no') . "\n";
 }
 
+/**
+ * Check whether an Asterisk `module show like` reply reports the module as Running.
+ * Declined modules appear as `0  Not Running`, so substring matching alone is unsafe.
+ */
+function signalingModuleIsRunning(string $module, string $cliOutput): bool
+{
+    return (bool) preg_match('/^' . preg_quote($module, '/') . '\b.*\s\d+\s+Running\b/m', $cliOutput);
+}
+
+/**
+ * Reload res_hep.so and, when enabling capture, load any consumer modules that
+ * declined to load at Asterisk startup because res_hep was disabled.
+ *
+ * @param callable(string): array{success: bool, output: string}|null $execCli
+ */
+function signalingApplyAsterisk(bool $enabled, ?callable $execCli = null): void
+{
+    $run = $execCli ?? static fn(string $cmd): array => AsteriskHelper::execCLI($cmd);
+    // res_hep reads hep.conf and its includes again; calls are not touched.
+    $run('module reload res_hep.so');
+    if (!$enabled) {
+        return;
+    }
+
+    foreach (['res_hep_pjsip.so', 'res_hep_rtcp.so'] as $module) {
+        $status = $run("module show like {$module}");
+        if (!signalingModuleIsRunning($module, (string) ($status['output'] ?? ''))) {
+            $run("module load {$module}");
+        }
+    }
+}
+
 function __syncSignalingCaptureBody()
 {
     $enabled = getSystemSetting('signaling_capture', '0') === '1';
@@ -39,7 +71,6 @@ function __syncSignalingCaptureBody()
     if (is_file($legacy)) {
         @unlink($legacy);
     }
-    // res_hep reads hep.conf and its includes again; calls are not touched.
-    AsteriskHelper::execCLI('module reload res_hep.so');
+    signalingApplyAsterisk($enabled);
     return true;
 }

@@ -13,6 +13,7 @@ import (
 )
 
 const ccLiveProtocol = "aipbx-cc-live"
+const ccLiveMaxPerUser = 8
 
 type ccLiveState struct {
 	Live          bool   `json:"live"`
@@ -27,10 +28,11 @@ type ccLive struct {
 	revision      uint64
 	agentRevision uint64
 	watchers      map[chan struct{}]struct{}
+	perUser       map[uint64]int
 }
 
 func newCcLive() *ccLive {
-	return &ccLive{watchers: make(map[chan struct{}]struct{})}
+	return &ccLive{watchers: make(map[chan struct{}]struct{}), perUser: make(map[uint64]int)}
 }
 
 func (c *ccLive) snapshot() ccLiveState {
@@ -86,9 +88,9 @@ func (s *Server) handleCcLiveSignal(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func ccLiveTicketExpiry(protocols []string, secret string, now time.Time) (time.Time, bool) {
+func ccLiveTicket(protocols []string, secret string, now time.Time) (uint64, time.Time, bool) {
 	if len(protocols) != 2 || protocols[0] != ccLiveProtocol || len(protocols[1]) > 110 || len(secret) < 32 {
-		return time.Time{}, false
+		return 0, time.Time{}, false
 	}
 	user, rest, ok := strings.Cut(protocols[1], ".")
 	exp, signature, complete := strings.Cut(rest, ".")
@@ -96,14 +98,14 @@ func ccLiveTicketExpiry(protocols []string, secret string, now time.Time) (time.
 	unix, expErr := strconv.ParseInt(exp, 10, 64)
 	expires := time.Unix(unix, 0)
 	if !ok || !complete || idErr != nil || userID == 0 || expErr != nil || !expires.After(now) || expires.After(now.Add(11*time.Minute)) {
-		return time.Time{}, false
+		return 0, time.Time{}, false
 	}
 	mac := hex.EncodeToString(hmacSHA256([]byte(secret), "cc-live:"+user+"."+exp))
-	return expires, hmac.Equal([]byte(signature), []byte(mac))
+	return userID, expires, hmac.Equal([]byte(signature), []byte(mac))
 }
 
 func (s *Server) handleCcLiveWS(w http.ResponseWriter, r *http.Request, protocols []string) {
-	expires, ok := ccLiveTicketExpiry(protocols, s.cfg.SecretKey, time.Now())
+	userID, expires, ok := ccLiveTicket(protocols, s.cfg.SecretKey, time.Now())
 	if !ok {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
@@ -115,11 +117,21 @@ func (s *Server) handleCcLiveWS(w http.ResponseWriter, r *http.Request, protocol
 		http.Error(w, "Unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	if s.ccLive.perUser[userID] >= ccLiveMaxPerUser {
+		s.ccLive.mu.Unlock()
+		http.Error(w, "Too many connections", http.StatusTooManyRequests)
+		return
+	}
 	s.ccLive.watchers[changed] = struct{}{}
+	s.ccLive.perUser[userID]++
 	s.ccLive.mu.Unlock()
 	defer func() {
 		s.ccLive.mu.Lock()
 		delete(s.ccLive.watchers, changed)
+		s.ccLive.perUser[userID]--
+		if s.ccLive.perUser[userID] == 0 {
+			delete(s.ccLive.perUser, userID)
+		}
 		s.ccLive.mu.Unlock()
 	}()
 

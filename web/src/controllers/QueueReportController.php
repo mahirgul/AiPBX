@@ -141,9 +141,9 @@ class QueueReportController extends BaseController
             $days = $d['dist']['days'];
             $sections[] = [
                 'title' => t('queue_reports.chart_daily'),
-                'chart' => ['labels' => array_map(fn($x) => date('d.m', strtotime($x)), array_keys($days)), 'series' => $series(array_values($days))],
+                'chart' => ['labels' => array_map(fn($x) => formatShortDate($x), array_keys($days)), 'series' => $series(array_values($days))],
                 'columns' => [[t('export.col_date'), 'text'], [t('queue_reports.col_offered'), 'int'], [t('queue_reports.answered'), 'int'], [t('queue_reports.lost'), 'int']],
-                'rows' => array_map(fn($x, $v) => [date('d.m.Y', strtotime($x)), $v['offered'], $v['answered'], $v['lost']], array_keys($days), array_values($days)),
+                'rows' => array_map(fn($x, $v) => [formatDate($x), $v['offered'], $v['answered'], $v['lost']], array_keys($days), array_values($days)),
             ];
         }
         $sections[] = [
@@ -199,7 +199,7 @@ class QueueReportController extends BaseController
 
         return [
             'title' => t('queue_reports.title'),
-            'period' => date('d.m.Y', $d['from']) . (date('Ymd', $d['from']) !== date('Ymd', $d['to']) ? ' – ' . date('d.m.Y', $d['to']) : ''),
+            'period' => formatDate($d['from']) . (date('Ymd', $d['from']) !== date('Ymd', $d['to']) ? ' – ' . formatDate($d['to']) : ''),
             'filters' => array_filter([
                 t('queue_reports.col_queue') => $d['queue'] !== '' ? $qt($d['queue']) : '',
                 t('queue_reports.sl_target') => $d['sl'] . ' ' . t('queue_reports.seconds_short'),

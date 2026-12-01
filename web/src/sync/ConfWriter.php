@@ -165,7 +165,7 @@ function writeConfsWithRollback(array $files, callable $reloadFn, string $contex
  * continues without a lock — it never blocks the sync completely, at worst
  * it falls back to the old (lock-free) behaviour.
  */
-function withSyncLock($lock_name, callable $fn) {
+function withSyncLock($lock_name, callable $fn, bool $requireLock = false) {
     // One directory for Apache (www-data), Asterisk's feature codes (asterisk)
     // and root: /tmp does not work (Apache has its own PrivateTmp, and a
     // directory root made with 0700 locked www-data out, which then ran
@@ -185,10 +185,15 @@ function withSyncLock($lock_name, callable $fn) {
     if ($lock_fp === false) {
         $lock_fp = @fopen($lock_file, 'r');   // flock() works on a read-only handle too
     }
-    if ($lock_fp === false) {
+    if ($lock_fp === false || !flock($lock_fp, LOCK_EX)) {
+        if (is_resource($lock_fp)) {
+            fclose($lock_fp);
+        }
+        if ($requireLock) {
+            throw new RuntimeException("Cannot lock {$lock_name} sync");
+        }
         return $fn();
     }
-    flock($lock_fp, LOCK_EX);
     try {
         return $fn();
     } finally {

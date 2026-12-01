@@ -911,12 +911,12 @@ class PhoneProvisionService
             $set = trim((string) (PhoneRegionService::forPhone($phone)['base_url'] ?? '')) ?: $set;
         }
         if ($set === '') {
-            return ForgotPasswordService::portalUrl();
+            $set = ForgotPasswordService::portalUrl();
         }
         if (getSystemSetting('provision_allow_http', '0') !== '1') {
             return 'https://' . preg_replace('~^https?://~i', '', $set);
         }
-        return preg_match('~^https?://~i', $set) ? $set : 'http://' . $set;
+        return preg_match('~^https?://~i', $set) ? $set : 'https://' . $set;
     }
 
     private static function sipPort(string $transport): int

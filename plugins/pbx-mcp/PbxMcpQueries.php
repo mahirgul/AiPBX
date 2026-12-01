@@ -199,7 +199,7 @@ final class PbxMcpQueries
 
     private static function registrations(): array
     {
-        $result = AsteriskHelper::execCLI('database show registrar');
+        $result = AsteriskHelper::execCLI('database show registrar', true);
         if (empty($result['success'])) {
             return ['available' => false];
         }
@@ -233,7 +233,7 @@ final class PbxMcpQueries
 
     private static function trunkRegistrations(): array
     {
-        $result = AsteriskHelper::execCLI('pjsip show registrations');
+        $result = AsteriskHelper::execCLI('pjsip show registrations', true);
         if (empty($result['success'])) {
             return ['available' => false];
         }

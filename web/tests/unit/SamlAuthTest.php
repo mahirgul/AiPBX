@@ -13,6 +13,7 @@ use PDO;
 
 require_once dirname(__DIR__, 2) . '/src/services/SamlAuthService.php';
 require_once dirname(__DIR__, 2) . '/src/core/PluginManager.php';
+require_once dirname(__DIR__, 2) . '/src/services/LoginAlertService.php';
 
 final class SamlAuthTest extends TestCase
 {
@@ -407,6 +408,23 @@ XML;
         $replay = $this->process($r);
         $this->assertFalse($replay['success']);
         $this->assertStringContainsString('already been used', (string)$replay['error']);
+    }
+
+    public function testReplayExpiryUsesDatabaseTimeZone(): void
+    {
+        $previousZone = (string) $this->db->query('SELECT @@session.time_zone')->fetchColumn();
+        $previousPhpZone = date_default_timezone_get();
+        $consume = new \ReflectionMethod(SamlAuthService::class, 'consumeAssertion');
+        $assertion = 'timezone-fixture-' . bin2hex(random_bytes(8));
+        try {
+            $this->db->exec("SET time_zone = '+03:00'");
+            date_default_timezone_set('UTC');
+            $this->assertTrue($consume->invoke(null, $assertion, time() + 120));
+            $this->assertFalse($consume->invoke(null, $assertion, time() + 120));
+        } finally {
+            date_default_timezone_set($previousPhpZone);
+            $this->db->exec('SET time_zone = ' . $this->db->quote($previousZone));
+        }
     }
 
     public function testResponsesThisBrowserDidNotAskForAreRefused(): void

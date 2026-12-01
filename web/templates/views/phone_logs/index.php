@@ -69,7 +69,7 @@ $tabs = ['syslog' => ['fa-scroll', 'Syslog'], 'http' => ['fa-lock', 'HTTPS'], 'f
             <?php endif; ?>
             <?php foreach ($events as $e): ?>
                 <tr>
-                    <td class="u-nowrap"><?php echo $h(date('d.m.Y H:i:s', strtotime($e['time']) ?: time())); ?></td>
+                    <td class="u-nowrap"><?php echo $h(formatDateTime(strtotime($e['time']) ?: time(), true)); ?></td>
                     <td><a href="<?php echo $h('/phone-logs?' . http_build_query(['tab' => $tab, 'who' => $e['ip']])); ?>"><?php echo $h($e['ip']); ?></a></td>
                     <td><?php if ($e['mac'] !== ''): ?><a href="<?php echo $h('/phone-logs?' . http_build_query(['tab' => $tab, 'who' => $e['mac']])); ?>"><code><?php echo $h($e['mac']); ?></code></a>
                         <?php if (isset($labels[$e['mac']])): ?><span class="u-muted"> · <?php echo $h($labels[$e['mac']]); ?></span><?php endif; ?><?php endif; ?></td>

@@ -37,7 +37,7 @@ if ($action === 'status') {
         'success' => true,
         'backups' => array_map(static function (array $b): array {
             $b['size'] = BackupService::humanSize($b['bytes']);
-            $b['date'] = date('d.m.Y H:i', $b['time']);
+            $b['date'] = formatDateTime($b['time']);
             return $b;
         }, BackupService::all()),
         'creating' => BackupService::creating(),

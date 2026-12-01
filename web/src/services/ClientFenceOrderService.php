@@ -4,13 +4,19 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/ExtensionService.php';
 require_once __DIR__ . '/MobilePairingService.php';
+require_once __DIR__ . '/RegistrationService.php';
 require_once dirname(__DIR__) . '/asterisk_sync.php';
 require_once dirname(__DIR__) . '/core/PluginManager.php';
+require_once dirname(__DIR__) . '/sync/SyncExtensions.php';
 
 final class ClientFenceOrderService
 {
     public static function process(int $tokenId, int $orderId, string $action, string $csrf): array
     {
+        $provider = PluginManager::configurationProvider('clientfence_sip_orders');
+        if ($provider !== null && !$provider['enabled'] && in_array($action, ['activate', 'resume', 'pairing'], true)) {
+            throw new DomainException('ClientFence provisioning is disabled on this PBX.', 503);
+        }
         $db = getDB();
         $lock = 'aipbx_clientfence_' . substr(hash('sha256', DB_NAME), 0, 24);
         if ((int) DBHelper::fetchColumn('SELECT GET_LOCK(?, 5)', [$lock]) !== 1) {
@@ -24,7 +30,7 @@ final class ClientFenceOrderService
                 'SELECT user_id, extension, state FROM sys_clientfence_orders WHERE token_id = ? AND order_id = ?',
                 [$tokenId, $orderId]
             );
-            if (!$mapping && $action === 'cancel') {
+            if (!$mapping && in_array($action, ['cancel', 'delete'], true)) {
                 $mapping = ['user_id' => null, 'extension' => null, 'state' => 'cancelled'];
                 DBHelper::insert('sys_clientfence_orders', ['token_id' => $tokenId, 'order_id' => $orderId] + $mapping);
             }
@@ -32,16 +38,16 @@ final class ClientFenceOrderService
                 throw new DomainException('No SIP account has been provisioned for this order.', 404);
             }
             if (!$mapping) {
-                $mapping = self::allocate($orderId, $csrf);
+                $mapping = self::allocate($orderId, $csrf, $provider['settings'] ?? []);
                 DBHelper::insert('sys_clientfence_orders', ['token_id' => $tokenId, 'order_id' => $orderId] + $mapping);
             } elseif ($mapping['user_id'] === null && $action === 'resume') {
-                $mapping = self::allocate($orderId, $csrf);
+                $mapping = self::allocate($orderId, $csrf, $provider['settings'] ?? []);
                 $db->prepare('UPDATE sys_clientfence_orders SET user_id = ?, extension = ?, state = ? WHERE token_id = ? AND order_id = ?')
                     ->execute([$mapping['user_id'], $mapping['extension'], $mapping['state'], $tokenId, $orderId]);
             }
             if ($mapping['user_id'] === null) {
-                if ($action === 'pairing') {
-                    throw new DomainException('This SIP service is not active.', 409);
+                if (in_array($action, ['activate', 'pairing'], true)) {
+                    throw new DomainException('This SIP service is not active. Resume the order to enable it again.', 409);
                 }
                 $db->commit();
                 return ['extension' => null, 'state' => 'cancelled', 'enabled' => false, 'pending_apply' => false];
@@ -49,38 +55,52 @@ final class ClientFenceOrderService
             $account = self::ownedAccount($mapping);
             $result = self::applyAction($tokenId, $orderId, $action, $mapping, $account);
             $db->commit();
+            if (in_array($action, ['suspend', 'cancel', 'delete'], true)) {
+                try {
+                    removeLiveSipExtension((string) $mapping['extension']);
+                } catch (Throwable $e) {
+                    error_log('ClientFence SIP deactivation: ' . $e->getMessage());
+                    throw new DomainException('AiPBX could not confirm live SIP deactivation. Retry the order change.', 503);
+                }
+            }
+            if ($action === 'delete') {
+                self::releaseExtension($tokenId, $orderId, $mapping, $csrf);
+                $result['extension'] = null;
+            }
             return $result;
         } catch (Throwable $e) {
             if ($db->inTransaction()) {
                 $db->rollBack();
             }
+            throw $e;
+        } finally {
             if ($pendingBefore === null) {
                 unset($_SESSION['pending_sync_marked']);
             } else {
                 $_SESSION['pending_sync_marked'] = $pendingBefore;
             }
-            throw $e;
-        } finally {
             DBHelper::fetchColumn('SELECT RELEASE_LOCK(?)', [$lock]);
         }
     }
 
-    private static function settings(): array
+    private static function settings(array $plugin): array
     {
-        if (PluginManager::isEnabled('clientfence-orders')) {
-            return PluginManager::getAllSettings('clientfence-orders');
+        $settings = [];
+        foreach (['extension_start', 'extension_end', 'permission_group', 'outbound_group'] as $key) {
+            $settings[$key] = $plugin[$key] ?? '';
         }
-        return [
-            'extension_start' => portalEnv('AIPBX_CLIENTFENCE_EXTENSION_START'),
-            'extension_end' => portalEnv('AIPBX_CLIENTFENCE_EXTENSION_END'),
-            'permission_group' => portalEnv('AIPBX_CLIENTFENCE_PERMISSION_GROUP'),
-            'outbound_group' => portalEnv('AIPBX_CLIENTFENCE_OUTBOUND_GROUP'),
-        ];
+        if (array_filter($settings, static fn($value): bool => trim((string) $value) !== '') !== []) {
+            return $settings;
+        }
+        foreach ($settings as $key => $_) {
+            $settings[$key] = getSystemSetting('clientfence_' . $key, portalEnv('AIPBX_CLIENTFENCE_' . strtoupper($key)));
+        }
+        return $settings;
     }
 
-    private static function allocate(int $orderId, string $csrf): array
+    /** @return array{int, int, int, int} */
+    public static function validateSettings(array $settings): array
     {
-        $settings = self::settings();
         $bounds = ['options' => ['min_range' => 100, 'max_range' => 999999]];
         $start = filter_var($settings['extension_start'] ?? '', FILTER_VALIDATE_INT, $bounds);
         $end = filter_var($settings['extension_end'] ?? '', FILTER_VALIDATE_INT, $bounds);
@@ -95,6 +115,12 @@ final class ClientFenceOrderService
             throw new DomainException('Set an active default-deny calling permission group and an outbound route group on the PBX.', 503);
         }
 
+        return [$start, $end, $group, $outbound];
+    }
+
+    private static function allocate(int $orderId, string $csrf, array $pluginSettings): array
+    {
+        [$start, $end, $group, $outbound] = self::validateSettings(self::settings($pluginSettings));
         $reservations = getDB()->prepare('SELECT extension FROM sys_clientfence_orders WHERE CAST(extension AS UNSIGNED) BETWEEN ? AND ?');
         $reservations->execute([$start, $end]);
         $reserved = array_fill_keys(array_map('intval', $reservations->fetchAll(PDO::FETCH_COLUMN)), true);
@@ -125,7 +151,15 @@ final class ClientFenceOrderService
             throw new DomainException('The PBX could not reserve a SIP extension for this order.', 409);
         }
 
-        return ['user_id' => DBHelper::lastSavedId(), 'extension' => $extension, 'state' => 'active'];
+        $userId = (int) DBHelper::fetchColumn(
+            "SELECT id FROM sys_users WHERE extension = ? AND COALESCE(extension_type, 'sip') = 'sip' LIMIT 1",
+            [$extension]
+        );
+        if ($userId <= 0) {
+            throw new DomainException('The PBX could not verify the reserved SIP extension.', 500);
+        }
+
+        return ['user_id' => $userId, 'extension' => $extension, 'state' => 'active'];
     }
 
     private static function ownedAccount(array $mapping): array
@@ -157,13 +191,16 @@ final class ClientFenceOrderService
         $state = match ($action) {
             'suspend' => $mapping['state'] === 'cancelled' ? 'cancelled' : 'suspended',
             'resume' => 'active',
-            'cancel' => 'cancelled',
+            'cancel', 'delete' => 'cancelled',
             default => $mapping['state'],
         };
         $active = (bool) $account['is_active'];
-        if (in_array($action, ['resume', 'suspend', 'cancel'], true)) {
+        if ($action === 'activate' && ($state !== 'active' || !$active)) {
+            throw new DomainException('This SIP service is not active. Resume the order to enable it again.', 409);
+        }
+        if (in_array($action, ['resume', 'suspend', 'cancel', 'delete'], true)) {
             $newActive = $state === 'active';
-            if ($active !== $newActive) {
+            if ($active !== $newActive || $state !== $mapping['state']) {
                 self::setActive((int) $account['id'], (string) $account['extension'], $newActive);
                 $active = $newActive;
             }
@@ -179,10 +216,43 @@ final class ClientFenceOrderService
         return ['extension' => $mapping['extension'], 'state' => $state, 'enabled' => $active, 'pending_apply' => (bool) $pending];
     }
 
+    private static function releaseExtension(int $tokenId, int $orderId, array $mapping, string $csrf): void
+    {
+        $extension = (string) $mapping['extension'];
+        $registrar = AsteriskHelper::execCLI('database show registrar', true);
+        if (!$registrar['success']) {
+            throw new DomainException('The SIP registration state is unavailable. Retry the deletion.', 503);
+        }
+        $contacts = RegistrationService::parseRegistrar($registrar['output']);
+        foreach ([$extension, $extension . '-sip', $extension . '-webrtc', $extension . '-mob-webrtc'] as $aor) {
+            foreach ($contacts[$aor] ?? [] as $contact) {
+                if ($contact['expires'] <= 0 || $contact['expires'] > time()) {
+                    throw new DomainException('Wait for the old SIP registrations to expire, then retry deletion.', 409);
+                }
+            }
+        }
+
+        $db = getDB();
+        $db->beginTransaction();
+        $account = self::ownedAccount($mapping);
+        if (!empty($account['is_active'])) {
+            throw new DomainException('The extension was re-enabled. Retry deletion after reviewing it.', 409);
+        }
+        $result = ExtensionService::removeExtension((int) $mapping['user_id'], $csrf);
+        if (empty($result['success'])) {
+            throw new DomainException('AiPBX could not release the SIP extension. Retry deletion.', 503);
+        }
+        $db->prepare('UPDATE sys_clientfence_orders SET user_id = NULL, extension = NULL WHERE token_id = ? AND order_id = ?')
+            ->execute([$tokenId, $orderId]);
+        $db->commit();
+    }
+
     private static function setActive(int $userId, string $extension, bool $active): void
     {
-        getDB()->prepare('UPDATE sys_users SET is_active = ?, token_epoch = token_epoch + 1 WHERE id = ?')
-            ->execute([(int) $active, $userId]);
+        $secret = bin2hex(random_bytes(24));
+        getDB()->prepare('UPDATE sys_users SET is_active = ?, sip_password = ?, token_epoch = token_epoch + 1 WHERE id = ?')
+            ->execute([(int) $active, $secret, $userId]);
+        SIPHelper::setSettings($extension, ['secret' => $secret]);
         if (!$active) {
             getDB()->prepare('DELETE FROM sys_user_qr_tokens WHERE user_id = ? AND used_at IS NULL')->execute([$userId]);
         }

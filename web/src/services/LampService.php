@@ -61,6 +61,16 @@ class LampService
     }
 
     /**
+     * Pushes a single extension's DND lamp state immediately.
+     */
+    public static function refreshDnd(string $extension, bool $enabled): void
+    {
+        if (preg_match('/^[0-9]+$/D', $extension)) {
+            self::pushStates(['DND' . $extension => $enabled ? 'INUSE' : 'NOT_INUSE'], false, false);
+        }
+    }
+
+    /**
      * Pushes the lamps that changed since the last push (all of them with
      * $force, e.g. after an install when Asterisk's own store may be empty).
      *
@@ -68,9 +78,14 @@ class LampService
      */
     public static function refresh(bool $force = false): int
     {
+        return self::pushStates(null, $force, true);
+    }
+
+    private static function pushStates(?array $states, bool $force, bool $forgetMissing): int
+    {
         try {
             $db = getDB();
-            $want = self::desired();
+            $want = $states ?? self::desired();
             $have = $force ? [] : $db->query('SELECT name, state FROM pbx_lamp_states')->fetchAll(PDO::FETCH_KEY_PAIR);
             $upsert = $db->prepare('INSERT INTO pbx_lamp_states (name, state, updated_at) VALUES (?, ?, NOW())
                                     ON DUPLICATE KEY UPDATE state = VALUES(state), updated_at = NOW()');
@@ -86,7 +101,7 @@ class LampService
                 }
             }
             // Users that are gone: forget their lamps.
-            $gone = array_diff(array_keys($have), array_keys($want));
+            $gone = $forgetMissing ? array_diff(array_keys($have), array_keys($want)) : [];
             if ($gone) {
                 $del = $db->prepare('DELETE FROM pbx_lamp_states WHERE name = ?');
                 foreach ($gone as $name) {

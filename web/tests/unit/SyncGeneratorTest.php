@@ -719,6 +719,61 @@ final class SyncGeneratorTest extends TestCase
         }
     }
 
+    public function testSignalingCaptureLoadsDeclinedHepModulesOnEnable(): void
+    {
+        $notRunning = "Module                         Description                              Use Count  Status      Support Level\n"
+            . "res_hep_pjsip.so               PJSIP HEPv3 Logger                       0          Not Running          core\n";
+        $runningPjsip = "res_hep_pjsip.so               PJSIP HEPv3 Logger                       0          Running              core\n";
+        $notRunningRtcp = "res_hep_rtcp.so                RTCP HEPv3 Logger                        0          Not Running          core\n";
+        $runningRtcp = "res_hep_rtcp.so                RTCP HEPv3 Logger                        0          Running              core\n";
+
+        $this->assertFalse(signalingModuleIsRunning('res_hep_pjsip.so', $notRunning));
+        $this->assertTrue(signalingModuleIsRunning('res_hep_pjsip.so', $runningPjsip));
+
+        $cmds = [];
+        signalingApplyAsterisk(true, static function (string $cmd) use (&$cmds, $notRunning, $notRunningRtcp): array {
+            $cmds[] = $cmd;
+            if ($cmd === 'module show like res_hep_pjsip.so') {
+                return ['success' => true, 'output' => $notRunning];
+            }
+            if ($cmd === 'module show like res_hep_rtcp.so') {
+                return ['success' => true, 'output' => $notRunningRtcp];
+            }
+            return ['success' => true, 'output' => ''];
+        });
+        $this->assertSame([
+            'module reload res_hep.so',
+            'module show like res_hep_pjsip.so',
+            'module load res_hep_pjsip.so',
+            'module show like res_hep_rtcp.so',
+            'module load res_hep_rtcp.so',
+        ], $cmds);
+
+        $cmdsAlreadyRunning = [];
+        signalingApplyAsterisk(true, static function (string $cmd) use (&$cmdsAlreadyRunning, $runningPjsip, $runningRtcp): array {
+            $cmdsAlreadyRunning[] = $cmd;
+            if ($cmd === 'module show like res_hep_pjsip.so') {
+                return ['success' => true, 'output' => $runningPjsip];
+            }
+            if ($cmd === 'module show like res_hep_rtcp.so') {
+                return ['success' => true, 'output' => $runningRtcp];
+            }
+            return ['success' => true, 'output' => ''];
+        });
+        $this->assertSame([
+            'module reload res_hep.so',
+            'module show like res_hep_pjsip.so',
+            'module show like res_hep_rtcp.so',
+        ], $cmdsAlreadyRunning);
+
+        $cmdsDisable = [];
+        signalingApplyAsterisk(false, static function (string $cmd) use (&$cmdsDisable): array {
+            $cmdsDisable[] = $cmd;
+            return ['success' => true, 'output' => ''];
+        });
+        $this->assertSame(['module reload res_hep.so'], $cmdsDisable);
+    }
+
     public function testTrunkLimitsAreCheckedInboundAndOutbound(): void
     {
         $db = getDB();

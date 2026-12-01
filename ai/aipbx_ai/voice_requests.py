@@ -78,7 +78,7 @@ MIN_SPEECH_RMS = 250         # ... and at least this (about -42 dBFS)
 # "faint" hears quieter callers; barge-in keeps the normal level on a faint profile (noise would stop prompts).
 PROFILES = {"normal": (SPEECH_FACTOR, MIN_SPEECH_RMS), "noisy": (4.5, 400), "faint": (2.2, 150)}
 FAINT_FACTOR, MIN_FAINT_RMS = 1.8, 60.0   # below speech level but clearly above the floor ...
-FAINT_FRAMES = 10            # ... for 200 ms in all: a voice too quiet to use
+FAINT_FRAMES = 10            # ... for 200 ms in a row: a voice too quiet to use
 MIN_FLOOR, MAX_FLOOR = 20.0, 800.0   # RMS; 800 is about -32 dBFS, louder line noise is capped
 FLOOR_FALL = 0.3            # the floor falls quickly to quieter frames ...
 FLOOR_ADAPT = 0.05           # ... and rises slowly to louder ones (before speech)
@@ -953,7 +953,7 @@ class Listener:
         self.speech_factor, self.min_speech_rms = PROFILES.get(profile, PROFILES["normal"])
         self.frames = []             # every frame since listening started
         self.levels = []
-        self.floor = self.base_floor = None
+        self.floor = None
         self.loud_run = 0
         self._pending_pause = 0
         self.start = None            # index of the first frame of the utterance (with pre-roll)
@@ -987,7 +987,6 @@ class Listener:
             if index + 1 >= CALIBRATION_FRAMES:
                 quiet = sorted(self.levels)[:max(1, len(self.levels) // 2)]
                 self.floor = min(MAX_FLOOR, max(MIN_FLOOR, sum(quiet) / len(quiet)))
-                self.base_floor = self.floor   # faint(): the floor before a faint voice pulls it up
                 # frames of the calibration window may already be speech
                 for j, lv in enumerate(self.levels):
                     if self._level(lv, j, now, self.voices[j]):
@@ -1071,8 +1070,20 @@ class Listener:
         """No speech, but sound clearly above the floor for a while: a voice too quiet to use."""
         if self.start is not None or self.floor is None:
             return False
-        level = max(FAINT_FACTOR * min(self.floor, self.base_floor), MIN_FAINT_RMS)
-        return sum(lv >= level for lv in self.levels) >= FAINT_FRAMES
+        # Skip leading digital silence, then estimate the background from the quietest fifth
+        # so a long faint utterance does not raise its own threshold.
+        first_nz = next((i for i, lv in enumerate(self.levels) if lv > 0), len(self.levels))
+        active = sorted(self.levels[first_nz:])
+        if not active:
+            return False
+        background = active[len(active) // 5]
+        threshold = max(FAINT_FACTOR * background, MIN_FAINT_RMS)
+        run = 0
+        for level, voice in zip(self.levels, self.voices):
+            run = run + 1 if level >= threshold and voice else 0
+            if run >= FAINT_FRAMES:
+                return True
+        return False
 
     def utterance(self):
         """The caller's speech as PCM (b"" when nothing was said)."""

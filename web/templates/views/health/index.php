@@ -38,7 +38,7 @@ $problems = count(array_filter($checks, fn($c) => $c['interval'] > 0 && in_array
                             <?php endif; ?>
                         </td>
                         <td class="u-fs-12"><?php echo $h($c['message']); ?></td>
-                        <td class="u-fs-12 u-muted u-nowrap"><?php echo $c['checked_at'] ? $h(date('d.m H:i', strtotime($c['checked_at']))) : '—'; ?></td>
+                        <td class="u-fs-12 u-muted u-nowrap"><?php echo $c['checked_at'] ? $h(formatShortDateTime($c['checked_at'])) : '—'; ?></td>
                         <td>
                             <select name="interval[<?php echo $h($key); ?>]" class="form-control u-minw-120">
                                 <?php foreach (HealthChecks::INTERVALS as $m): ?>

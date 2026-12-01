@@ -32,7 +32,7 @@ $state_colors = ['running' => 'var(--info, #0ea5e9)', 'done' => 'var(--success)'
             <div class="u-fs-24 u-fw-800" id="su-latest"><?php echo htmlspecialchars($latest ?: '—'); ?></div>
             <div class="u-muted u-fs-11" id="su-checked">
                 <?php if (!empty($check['checked_at'])): ?>
-                    <?php echo t('system_update.checked_at'); ?>: <?php echo htmlspecialchars(date('d.m.Y H:i', strtotime($check['checked_at']))); ?>
+                    <?php echo t('system_update.checked_at'); ?>: <?php echo htmlspecialchars(formatDateTime($check['checked_at'])); ?>
                 <?php else: ?>
                     <?php echo t('system_update.never_checked'); ?>
                 <?php endif; ?>
@@ -68,7 +68,7 @@ $state_colors = ['running' => 'var(--info, #0ea5e9)', 'done' => 'var(--success)'
 
     <div id="su-state" class="u-fw-600" style="margin-bottom: 10px; color: <?php echo $state_colors[$state] ?? 'inherit'; ?>;">
         <?php if ($state !== ''): ?>
-            <?php echo htmlspecialchars(($state_labels[$state] ?? $state) . (!empty($status['step']) ? ' — ' . $status['step'] : '') . (!empty($status['updated_at']) ? ' (' . date('d.m.Y H:i', strtotime($status['updated_at'])) . ')' : '')); ?>
+            <?php echo htmlspecialchars(($state_labels[$state] ?? $state) . (!empty($status['step']) ? ' — ' . $status['step'] : '') . (!empty($status['updated_at']) ? ' (' . formatDateTime($status['updated_at']) . ')' : '')); ?>
         <?php endif; ?>
     </div>
 

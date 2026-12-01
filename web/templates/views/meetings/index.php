@@ -70,11 +70,11 @@ $canDelete = $can_delete ?? hasModulePermission('meetings', 'delete');
                             <td>
                                 <?php if ($start > 0): ?>
                                     <div class="u-fs-12 u-fw-600">
-                                        <i class="far fa-calendar-alt text-muted"></i> <?php echo date('d.m.Y H:i', $start); ?>
+                                        <i class="far fa-calendar-alt text-muted"></i> <?php echo htmlspecialchars(formatDateTime($start)); ?>
                                     </div>
                                     <?php if ($end > 0): ?>
                                         <div class="u-fs-11 text-muted">
-                                            <i class="far fa-clock"></i> <?php echo t('meetings.until', 'until'); ?> <?php echo date('H:i', $end); ?>
+                                            <i class="far fa-clock"></i> <?php echo t('meetings.until', 'until'); ?> <?php echo htmlspecialchars(formatTime($end)); ?>
                                         </div>
                                     <?php endif; ?>
                                 <?php else: ?>

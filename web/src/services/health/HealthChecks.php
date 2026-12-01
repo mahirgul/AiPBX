@@ -286,7 +286,7 @@ final class HealthChecks
             foreach ($m as [, $trunk, $first, $count, $reason, $last]) {
                 if ($now - (int) $last < 900) {
                     $refused[] = sprintf(t('health.msg_trunk_limits_refused'), $trunk, (int) $count,
-                        t('health.limit_' . $reason), date('H:i', (int) $first));
+                        t('health.limit_' . $reason), formatTime((int) $first));
                 }
             }
         }
@@ -460,7 +460,7 @@ final class HealthChecks
             return ['warn', sprintf(t('health.msg_backup_none'), $dir)];
         }
         $hours = (int) floor((time() - $newest) / 3600);
-        $msg = sprintf(t('health.msg_backup_age'), date('Y-m-d H:i', $newest), $hours);
+        $msg = sprintf(t('health.msg_backup_age'), formatDateTime($newest), $hours);
         return [$hours > 26 ? 'warn' : 'ok', $msg];
     }
 

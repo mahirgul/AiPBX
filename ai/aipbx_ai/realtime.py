@@ -392,6 +392,7 @@ class RealtimeCall:
         self._out_q: queue.Queue[bytes] = queue.Queue(maxsize=400)
         self._dtmf_q: queue.Queue[str] = queue.Queue()
         self._collecting_dtmf = False
+        self._tool_running = False
         self._stop = threading.Event()
         self._closing = threading.Event()
         self._upstream_ready = threading.Event()
@@ -720,7 +721,8 @@ class RealtimeCall:
         Past `retries` notes it stops the session: the call goes to its not-understood destination."""
         now = time.monotonic()
         wait = self._nudge_seconds()
-        if self._closing.is_set() or not self._out_q.empty() or now - self._last_activity < wait:
+        if (self._closing.is_set() or self._collecting_dtmf or self._tool_running
+                or not self._out_q.empty() or now - self._last_activity < wait):
             return None
         self._last_activity = now
         self._nudges += 1
@@ -926,6 +928,14 @@ class RealtimeCall:
 
         return False, json.dumps({"ok": False, "error": f"Unknown tool: {name}"})
 
+    def _run_tool(self, name: str, args: dict[str, Any]) -> tuple[bool, str]:
+        self._tool_running = True
+        try:
+            return self._execute_tool(name, args)
+        finally:
+            self._last_activity = time.monotonic()
+            self._tool_running = False
+
     def _handle_function_call(self, ws: RealtimeSocket, ev: dict[str, Any]) -> bool:
         name = str(ev.get("name") or "")
         call_id = str(ev.get("call_id") or "")
@@ -933,9 +943,7 @@ class RealtimeCall:
             args = json.loads(str(ev.get("arguments") or "{}"))
         except json.JSONDecodeError:
             args = {}
-        self._last_activity = time.monotonic()
-        ended, output = self._execute_tool(name, args if isinstance(args, dict) else {})
-        self._last_activity = time.monotonic()
+        ended, output = self._run_tool(name, args if isinstance(args, dict) else {})
         if ended:
             self._closing.set()
         try:
@@ -959,10 +967,8 @@ class RealtimeCall:
             name = str(fc.get("name") or "")
             call_id = str(fc.get("id") or "")
             args = fc.get("args") if isinstance(fc.get("args"), dict) else {}
-            self._last_activity = time.monotonic()
-            ended, output = self._execute_tool(name, args)
+            ended, output = self._run_tool(name, args)
             log.info("Realtime tool %s ended=%s", name, ended)
-            self._last_activity = time.monotonic()
             should_end = should_end or ended
             responses.append({
                 "id": call_id,
@@ -1385,7 +1391,6 @@ class RealtimeCall:
                         self._spoke_in_turn = True
                     self._out_tr.append(str(out_tr["text"]))
                     self._last_activity = time.monotonic()
-                    self._nudges = 0
                 if sc.get("turnComplete") or sc.get("generationComplete"):
                     self._flush_transcript("caller")
                     self._flush_transcript("assistant")

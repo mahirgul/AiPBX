@@ -72,7 +72,7 @@ final class ReportExport
             case 'pct':
                 return '%' . number_format((float) $v, 1, ',', '.');
             case 'datetime':
-                return date('d.m.Y H:i:s', (int) $v);
+                return formatDateTime((int) $v, true);
             case 'int':
                 return number_format((int) $v, 0, ',', '.');
             case 'number':
@@ -103,7 +103,7 @@ final class ReportExport
     {
         $user = function_exists('getCurrentUser') ? (getCurrentUser() ?: []) : [];
         return [
-            'generated' => date('d.m.Y H:i'),
+            'generated' => formatDateTime(),
             'by' => trim((string) ($user['full_name'] ?? $user['username'] ?? '')),
         ];
     }

@@ -177,15 +177,20 @@ class QueueService {
             // Not pushed to Asterisk right away — it waits until the admin
             // presses Apply on the "Apply" page (2026-08-24, deferred reload
             // system). The real regen+reload: applyPendingSync().
-            markPendingSync('queues', 'queue', $queue_name, "Queue: {$title} ({$queue_name})", $is_new ? 'create' : 'update', $_SESSION['user_id'] ?? null);
-            markPendingSync('ai_apps', 'queue', $queue_name, "Pre-queue AI: {$title}", 'update', $_SESSION['user_id'] ?? null);
-            markPendingSync('general_dialplan', 'queue', $queue_name, "Queue callbacks: {$title}", 'update', $_SESSION['user_id'] ?? null);
-            markPendingSync('outbound_dialplan', 'queue', $queue_name, "Queue callbacks: {$title}", 'update', $_SESSION['user_id'] ?? null);
-            // When a number was added, changed or removed, the internal targets context must be rebuilt too.
-            if ($internal_number !== $old_number) {
+            $uid = $_SESSION['user_id'] ?? null;
+            markPendingSync('queues', 'queue', $queue_name, "Queue: {$title} ({$queue_name})", $is_new ? 'create' : 'update', $uid);
+            markPendingSync('ai_apps', 'queue', $queue_name, "Pre-queue AI: {$title}", 'update', $uid);
+            markPendingSync('general_dialplan', 'queue', $queue_name, "Queue callbacks: {$title}", 'update', $uid);
+            markPendingSync('outbound_dialplan', 'queue', $queue_name, "Queue callbacks: {$title}", 'update', $uid);
+            // Destination generators inline Queue() + join_announce/timeout/language/survey via buildDestinationLines('queue').
+            foreach (['inbound_dialplan', 'ivrs', 'time_conditions', 'ring_groups', 'widgets', 'parking'] as $destDomain) {
+                markPendingSync($destDomain, 'queue', $queue_name, "Queue destination dialplan: {$title} ({$queue_name})", 'update', $uid);
+            }
+            // Rebuild internal_numbers whenever the queue had or still has an internal number (inlined via buildDestinationLines()).
+            if ($internal_number !== '' || $old_number !== '') {
                 markPendingSync('internal_numbers', 'queue', $id,
                     "Internal number: " . ($internal_number !== '' ? $internal_number : 'removed'),
-                    'update', $_SESSION['user_id'] ?? null);
+                    'update', $uid);
             }
 
             return sprintf(t('srv_queue.saved'), $title, $queue_name);

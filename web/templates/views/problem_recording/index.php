@@ -10,7 +10,7 @@ $diag = $diag ?? ['running' => false, 'zips' => []];
         <input type="hidden" name="csrf_token" value="<?php echo $h($csrf); ?>">
         <?php if (!empty($diag['running'])): ?>
             <div class="u-d-flex u-ai-center u-gap-8 u-wrap">
-                <span class="badge badge-danger"><i class="fas fa-circle"></i> <?php echo $h(sprintf(t('diag.running_since'), date('H:i:s', (int) $diag['start']), (int) $diag['minutes'])); ?></span>
+                <span class="badge badge-danger"><i class="fas fa-circle"></i> <?php echo $h(sprintf(t('diag.running_since'), formatTime((int) $diag['start'], true), (int) $diag['minutes'])); ?></span>
                 <button type="submit" name="diag_stop" value="1" class="btn btn-primary btn-sm"><i class="fas fa-stop"></i> <?php echo t('diag.stop'); ?></button>
             </div>
         <?php else: ?>

@@ -47,7 +47,9 @@ Log in to the AiPBX portal as an administrator and navigate to **Network → Rev
 4. **TLS Termination Mode**:
    - `Edge Termination` (recommended): The reverse proxy handles SSL certificates and connects to AiPBX via HTTP.
    - `Re-encryption`: The reverse proxy terminates external SSL and connects to AiPBX via internal HTTPS. HAProxy only, and the page generates no configuration for the others: port 443 of AiPBX tells HTTPS from TURNS by ALPN, which they do not send on the connections softphones need, so softphones would get 502. Use Edge Termination over a private network with them.
-5. **Trusted Reverse Proxies**: The IP addresses of your reverse proxies; the default is this host only (`127.0.0.1, ::1`). Add the exact address of a proxy on another machine, and avoid whole private networks: every device in a trusted range can claim any client IP in `X-Forwarded-For`, which avoids sign-in lockouts and passes the allowed networks of phone provisioning.
+5. **Trusted Reverse Proxies**: The IP addresses of your reverse proxies; the default is this host only (`127.0.0.1, ::1`). Add the exact address of a proxy on another machine, and avoid whole private networks: every device in a trusted range can claim any client IP in `X-Forwarded-For`, which avoids sign-in lockouts and passes the allowed networks of phone provisioning. Configure the final proxy to overwrite `X-Forwarded-Proto` with the client-facing scheme. AiPBX uses the last protocol value from a trusted hop and ignores `X-Forwarded-SSL`.
+
+The generated configurations suppress provisioning paths in access logs. For older Caddy or Traefik versions and hand-written proxy configurations, filter `/provision/` at the proxy before enabling phone provisioning.
 
 ### Security: Spoofing Prevention
 AiPBX honors forwarded headers only when reverse proxy mode is enabled and the

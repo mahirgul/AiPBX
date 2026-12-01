@@ -484,7 +484,7 @@ ApiV1Controller::serve(" . var_export($path, true) . ");
 
     public function testRateLimitingEnforcementIfTestable(): void
     {
-        $dir = is_dir('/var/lib/aipbx') ? '/var/lib/aipbx/api-ratelimit' : sys_get_temp_dir() . '/aipbx_api_ratelimit';
+        $dir = (string) getenv('AIPBX_API_RATE_LIMIT_DIR');
         if (!is_dir($dir)) {
             @mkdir($dir, 0770, true);
         }

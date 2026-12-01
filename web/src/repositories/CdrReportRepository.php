@@ -249,7 +249,7 @@ class CdrReportRepository extends BaseRepository
      *
      * @return array{0: string, 1: array}
      */
-    protected static function groupedCallsSql(bool $canViewAll, string $userExt, ?string $startTs, ?string $endTs, string $statusFilter, string $agentFilter, string $searchQuery, string $deviceFilter, string $directionFilter, string $trunkFilter): array
+    protected static function groupedCallsSql(bool $canViewAll, string $userExt, ?string $startTs, ?string $endTs, string $statusFilter, string $agentFilter, string $searchQuery, string $deviceFilter, string $directionFilter, string $trunkFilter, bool $includeDetails = true): array
     {
         $where = " WHERE 1=1";
         $params = [];
@@ -300,20 +300,36 @@ class CdrReportRepository extends BaseRepository
                 MAX(CASE WHEN {$answered} THEN c.billsec END),
                 0)";
 
+        $detailColumns = !$includeDetails ? '' : "
+            SUBSTRING_INDEX(GROUP_CONCAT(c.src ORDER BY (c.channel LIKE 'AudioSocket/%' OR c.channel LIKE 'UnicastRTP/%'), c.calldate, (c.channel LIKE 'Local/%'), c.id SEPARATOR '\n'), '\n', 1) AS caller_num,
+            GROUP_CONCAT(c.dstchannel ORDER BY c.id SEPARATOR '\n') AS dst_channels,
+            MAX(n.customer_name) AS note_customer_name,
+            MAX(n.phone) AS note_phone,
+            MAX(n.disposition) AS note_disposition,
+            MAX(n.notes) AS note_text,";
+        $notesJoin = $includeDetails || $searchQuery !== ''
+            ? " LEFT JOIN callcenter_notes n ON (n.call_id = c.uniqueid OR n.call_id = c.linkedid)" : '';
+        $firstChannel = "SUBSTRING_INDEX(GROUP_CONCAT(c.channel ORDER BY (c.channel LIKE 'AudioSocket/%' OR c.channel LIKE 'UnicastRTP/%'), c.calldate, (c.channel LIKE 'Local/%'), c.id SEPARATOR '\n'), '\n', 1)";
+        if (!$includeDetails) {
+            // Same order as the detailed report, encoded as a fixed-width 42-byte
+            // key. MIN keeps one channel instead of concatenating every leg.
+            $firstChannel = "CONVERT(SUBSTRING(MIN(BINARY CONCAT(
+                IF(c.channel LIKE 'AudioSocket/%' OR c.channel LIKE 'UnicastRTP/%', '1', '0'),
+                DATE_FORMAT(c.calldate, '%Y%m%d%H%i%s%f'), IF(c.channel LIKE 'Local/%', '1', '0'),
+                LPAD(c.id, 20, '0'), c.channel)), 43) USING utf8mb4)";
+        }
         $inner = "SELECT
             coalesce(nullif(c.linkedid, ''), c.uniqueid) AS linkedid,
             MIN(c.calldate) AS start_time,
             GREATEST(0, TIMESTAMPDIFF(SECOND, MIN(c.calldate), MAX(c.calldate + INTERVAL greatest(c.duration, c.billsec) SECOND))) AS duration,
-            COUNT(*) AS total_legs,
+            COUNT(*) AS total_legs, {$detailColumns}
             COALESCE(
                 MAX(CASE WHEN c.userfield IS NOT NULL AND c.userfield != '' THEN c.id END),
                 MAX(CASE WHEN c.disposition = 'ANSWERED' AND c.channel NOT LIKE 'AudioSocket/%' AND c.channel NOT LIKE 'UnicastRTP/%' THEN c.id END),
                 MAX(CASE WHEN c.disposition = 'ANSWERED' THEN c.id END),
                 MAX(c.id)
             ) AS id,
-            SUBSTRING_INDEX(GROUP_CONCAT(c.src ORDER BY (c.channel LIKE 'AudioSocket/%' OR c.channel LIKE 'UnicastRTP/%'), c.calldate, (c.channel LIKE 'Local/%'), c.id SEPARATOR '\n'), '\n', 1) AS caller_num,
-            SUBSTRING_INDEX(GROUP_CONCAT(c.channel ORDER BY (c.channel LIKE 'AudioSocket/%' OR c.channel LIKE 'UnicastRTP/%'), c.calldate, (c.channel LIKE 'Local/%'), c.id SEPARATOR '\n'), '\n', 1) AS first_channel,
-            GROUP_CONCAT(c.dstchannel ORDER BY c.id SEPARATOR '\\n') AS dst_channels,
+            {$firstChannel} AS first_channel,
             MAX(c.lastapp IN ('Dial', 'Queue') AND " . $isTrunk('c.dstchannel') . ") AS out_trunk,
             MAX(c.disposition = 'ANSWERED' AND c.lastapp IN ('Dial', 'Queue')
                 AND (c.dstchannel REGEXP {$ext} OR c.dstchannel REGEXP '^Local/[0-9]+@')) AS ext_answered,
@@ -331,13 +347,8 @@ class CdrReportRepository extends BaseRepository
                 ELSE 'NO ANSWER'
             END AS status,
             {$answeredBilled} AS billsec,
-            MAX(CASE WHEN c.userfield IS NOT NULL AND c.userfield != '' THEN c.userfield END) AS recording_path,
-            MAX(n.customer_name) AS note_customer_name,
-            MAX(n.phone) AS note_phone,
-            MAX(n.disposition) AS note_disposition,
-            MAX(n.notes) AS note_text
-        FROM asteriskcdr c
-        LEFT JOIN callcenter_notes n ON (n.call_id = c.uniqueid OR n.call_id = c.linkedid)"
+            MAX(CASE WHEN c.userfield IS NOT NULL AND c.userfield != '' THEN c.userfield END) AS recording_path
+        FROM asteriskcdr c" . $notesJoin
         . $where
         . " GROUP BY coalesce(nullif(c.linkedid, ''), c.uniqueid)";
 
@@ -450,10 +461,9 @@ class CdrReportRepository extends BaseRepository
     /** Grouped history without call parties, notes, transcripts or recording paths in the result. */
     public static function historySummaries(string $from, string $to, string $status, string $direction, bool $recordingsOnly, int $limit): array
     {
-        [$sql, $params] = static::groupedCallsSql(true, '', $from, $to, $status, '', '', '', $direction, '');
+        [$sql, $params] = static::groupedCallsSql(true, '', $from, $to, $status, '', '', '', $direction, '', false);
         $limit = max(1, min(51, $limit));
         $where = $recordingsOnly ? " WHERE recording_path IS NOT NULL AND recording_path <> ''" : '';
-        static::db()->exec('SET SESSION group_concat_max_len = 65535');
         $stmt = static::db()->prepare(
             "SELECT id, start_time, status, direction, duration, billsec, (recording_path IS NOT NULL AND recording_path <> '') AS has_recording
              FROM ({$sql}) calls{$where} ORDER BY start_time DESC, id DESC LIMIT {$limit}"

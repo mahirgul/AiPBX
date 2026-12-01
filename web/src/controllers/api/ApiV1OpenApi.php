@@ -41,7 +41,7 @@ final class ApiV1OpenApi
                 '/roles'                   => ['get' => ['summary' => 'List roles and RBAC permissions', 'tags' => ['Users']]],
                 '/extensions'              => ['get' => ['summary' => 'List SIP/Fax extensions', 'tags' => ['PBX']], 'post' => ['summary' => 'Create extension', 'tags' => ['PBX']]],
                 '/extensions/{id}/pairing' => ['post' => ['summary' => 'One-time mobile sign-in link and QR for an extension (scope users:write; extension users and agents only)', 'tags' => ['PBX']]],
-                '/clientfence/{order_id}'   => ['get' => ['summary' => 'Get the SIP account owned by a ClientFence order (clientfence:write)', 'tags' => ['PBX']], 'put' => ['summary' => 'Provision one SIP account per ClientFence order (clientfence:write)', 'tags' => ['PBX']]],
+                '/clientfence/{order_id}'   => ['get' => ['summary' => 'Get the SIP account owned by a ClientFence order (clientfence:write)', 'tags' => ['PBX']], 'put' => ['summary' => 'Provision one SIP account per ClientFence order (clientfence:write)', 'tags' => ['PBX']], 'delete' => ['summary' => 'Disable and release the SIP extension owned by a ClientFence order (clientfence:write)', 'tags' => ['PBX']]],
                 '/clientfence/{order_id}/suspend' => ['post' => ['summary' => 'Suspend the SIP account owned by this order', 'tags' => ['PBX']]],
                 '/clientfence/{order_id}/resume' => ['post' => ['summary' => 'Resume the SIP account owned by this order', 'tags' => ['PBX']]],
                 '/clientfence/{order_id}/cancel' => ['post' => ['summary' => 'Disable and retain the SIP account owned by this order', 'tags' => ['PBX']]],

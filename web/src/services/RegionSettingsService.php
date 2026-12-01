@@ -65,6 +65,26 @@ class RegionSettingsService
         if ($tone !== '' && !self::validTone($tone)) {
             return ['success' => false, 'error' => t('region.err_tone')];
         }
+
+        $newDateFormat = null;
+        if (array_key_exists('date_format', $post)) {
+            $rawDateFormat = trim((string) $post['date_format']);
+            $newDateFormat = $rawDateFormat === '__custom__'
+                ? trim((string) ($post['date_format_custom'] ?? ''))
+                : $rawDateFormat;
+            if (!isValidDateFormat($newDateFormat)) {
+                return ['success' => false, 'error' => t('region.err_date_format')];
+            }
+        }
+
+        $newTimeFormat = null;
+        if (array_key_exists('time_format', $post)) {
+            $newTimeFormat = trim((string) $post['time_format']);
+            if (!isValidTimeFormat($newTimeFormat)) {
+                return ['success' => false, 'error' => t('region.err_time_format')];
+            }
+        }
+
         $uid = $_SESSION['user_id'] ?? null;
 
         if ($tone !== '' && $tone !== self::toneCountry()) {
@@ -73,6 +93,19 @@ class RegionSettingsService
                 return ['success' => false, 'error' => $res['output']];
             }
             writeAuditLog('settings', 'system', 'tones', "Ring and busy tones: {$tone}", 'update', $uid);
+        }
+
+        $formatChanges = [];
+        if ($newDateFormat !== null && $newDateFormat !== getDateFormatSetting()) {
+            setSystemSetting('date_format', $newDateFormat);
+            $formatChanges[] = "date={$newDateFormat}";
+        }
+        if ($newTimeFormat !== null && $newTimeFormat !== getTimeFormatSetting()) {
+            setSystemSetting('time_format', $newTimeFormat);
+            $formatChanges[] = "time={$newTimeFormat}";
+        }
+        if ($formatChanges !== []) {
+            writeAuditLog('settings', 'system', 'datetime_format', 'Display date/time format: ' . implode(', ', $formatChanges), 'update', $uid);
         }
 
         $zoneChanged = $zone !== self::systemTimezone() || $zone !== self::portalTimezone();
