@@ -1,6 +1,7 @@
 <?php
 // Shared helpers for the call-center API actions (loaded by the dispatcher)
 if (!defined('CC_DISPATCH_ACTIVE')) { http_response_code(403); exit; }
+require_once __DIR__ . '/../../src/services/AgentCallControl.php';
 
 /**
  * Builds the AMI Originate command for click-to-call.
@@ -10,26 +11,6 @@ if (!defined('CC_DISPATCH_ACTIVE')) { http_response_code(403); exit; }
  * without it sub-check-dial-permission saw an empty group and let every
  * restricted extension call barred destinations through this API.
  */
-/**
- * Where a call started by this agent goes out and what it may dial: the context of
- * the agent's outbound route group and the agent's permission group. A call made
- * and a call transferred use the same pair.
- *
- * @return array{0: string, 1: int} [context, permission group]
- */
-function agentDialScope(array $user, PDO $db): array
-{
-    $group = max(1, intval($user['outbound_group'] ?? 1));
-    // getCurrentUser() does not select the column, so read it when needed.
-    $perm = intval($user['permission_group_id'] ?? 0);
-    if ($perm < 1 && !empty($user['id'])) {
-        $st = $db->prepare('SELECT permission_group_id FROM sys_users WHERE id = ?');
-        $st->execute([intval($user['id'])]);
-        $perm = intval($st->fetchColumn());
-    }
-    return [$group > 1 ? "from-internal-web-{$group}" : 'from-internal-web', max(1, $perm)];
-}
-
 function buildOriginateCommand(string $user_ext, string $to, string $outbound_context, int $perm_group, int $automaticCallbackId = 0, int $automaticAttempt = 0): string
 {
     $perm_group = max(1, $perm_group);
@@ -103,106 +84,6 @@ function parseAsteriskQueuesOutput($raw_output) {
     }
 
     return $queues;
-}
-
-/**
- * Finds the REAL active channel names of an extension in the dual-endpoint
- * architecture. There is NO "PJSIP/<ext>" channel — the real names look like
- * PJSIP/<ext>-sip-XXXXXXXX, PJSIP/<ext>-webrtc-XXXXXXXX or Local/<ext>@....
- * Note: the AMI CoreShowChannels action is NOT in the manager user's
- * restricted privilege class (read=originate,call) (it returns "Permission
- * denied") — instead of widening the privileges, the CLI is used (through the
- * OS user; the first field, the channel name, is stable across Asterisk
- * versions).
- */
-function findAgentChannels($ext) {
-    $ext = preg_replace('/[^0-9]/', '', $ext);
-    if ($ext === '') return [];
-
-    @exec("asterisk -rx " . escapeshellarg("core show channels concise"), $lines);
-    $channels = [];
-    $pattern = '#^(PJSIP/' . preg_quote($ext, '#') . '-(sip|webrtc|mob-webrtc)-|Local/' . preg_quote($ext, '#') . '@)#';
-    foreach ($lines as $line) {
-        $chan = explode('!', $line)[0] ?? '';
-        if ($chan !== '' && preg_match($pattern, $chan)) {
-            $channels[] = $chan;
-        }
-    }
-    return $channels;
-}
-
-/**
- * Finds the CALLER's channel for a transfer.
- *
- * The bug measured on 2026-09-15: the transfer Redirected the AGENT's
- * channel. A single-channel Redirect pulls that channel out of the bridge;
- * the caller is left alone, drops out of Queue() and hangs up in the `h`
- * extension. In the live log the caller got Hangup in the same second the
- * agent went to 8915.
- *
- * The difficulty: queue calls get a Local channel pair in between, which is
- * not optimized away (because of MixMonitor + Queue 'tT'):
- *
- *   bridge A:  PJSIP/3002-webrtc  +  Local/3002@from-internal-pbx;2
- *   bridge B:  Local/3002@from-internal-pbx;1  +  PJSIP/ccisgw   <- caller
- *
- * So the bridge chain is walked across the Local pair.
- *
- * @param string     $ext   the agent's extension
- * @param array|null $lines "core show channels concise" lines (for tests)
- * @return string|null the caller's channel name, null if not found
- */
-function findCallerChannelForAgent($ext, $lines = null) {
-    $ext = preg_replace('/[^0-9]/', '', $ext);
-    if ($ext === '') return null;
-
-    if ($lines === null) {
-        $lines = [];
-        @exec("asterisk -rx " . escapeshellarg("core show channels concise"), $lines);
-    }
-
-    // "core show channels concise" has 14 columns separated by '!'
-    // (see Asterisk main/cli.c CONCISE_FORMAT_STRING): [12] is the bridge id.
-    $kopru = [];
-    $bridgeMembers = [];
-    foreach ($lines as $l) {
-        $c = explode('!', $l);
-        if (count($c) < 14 || $c[0] === '') continue;
-        $kopru[$c[0]] = $c[12];
-        if ($c[12] !== '') $bridgeMembers[$c[12]][] = $c[0];
-    }
-
-    $bridgePeer = function ($channel) use ($kopru, $bridgeMembers) {
-        $b = $kopru[$channel] ?? '';
-        if ($b === '') return null;
-        foreach ($bridgeMembers[$b] ?? [] as $k) {
-            if ($k !== $channel) return $k;
-        }
-        return null;
-    };
-
-    $devicePattern = '#^PJSIP/' . preg_quote($ext, '#') . '-(sip|webrtc|mob-webrtc)-#';
-    $ownPattern = '#^(PJSIP/' . preg_quote($ext, '#') . '-|Local/' . preg_quote($ext, '#') . '@)#';
-
-    foreach (array_keys($kopru) as $channel) {
-        if (!preg_match($devicePattern, $channel)) continue;
-
-        $es = $bridgePeer($channel);
-        if ($es === null) continue;
-
-        // If a Local pair sits in between, move on to the other half's bridge.
-        if (preg_match('#^(Local/.*);2$#', $es, $m)) {
-            $es = $bridgePeer($m[1] . ';1');
-            if ($es === null) continue;
-        }
-
-        // The agent's own legs cannot be the caller.
-        if (preg_match($ownPattern, $es)) continue;
-
-        return $es;
-    }
-
-    return null;
 }
 
 /**
@@ -280,66 +161,6 @@ function withAgentPauseLock($db, $ext, callable $fn) {
     } finally {
         $db->query("SELECT RELEASE_LOCK(" . $db->quote($lock_name) . ")");
     }
-}
-
-function sendAMICommand($cmd) {
-    // AMI credentials come from the config.php constants via /etc/ai-pbx.env
-    $fp = @fsockopen(AMI_HOST, AMI_PORT, $errno, $errstr, 3);
-    if (!$fp) return false;
-
-    stream_set_timeout($fp, 3);
-    $ami_user = AMI_USER;
-    $ami_pass = AMI_PASS;
-
-    fputs($fp, "Action: Login\r\nUsername: {$ami_user}\r\nSecret: {$ami_pass}\r\n\r\n");
-
-    $authenticated = false;
-    $start = time();
-    while (!feof($fp) && (time() - $start < 3)) {
-        $line = fgets($fp, 4096);
-        if (strpos($line, 'Response: Success') !== false) {
-            $authenticated = true;
-        }
-        if (trim($line) === '' && $authenticated) {
-            break;
-        }
-    }
-
-    if (!$authenticated) {
-        fclose($fp);
-        return false;
-    }
-
-    fputs($fp, $cmd);
-    $response = "";
-    $start = time();
-    $saw_event = false;
-    $saw_complete = false;
-    while (!feof($fp) && (time() - $start < 3)) {
-        $line = fgets($fp, 4096);
-        $response .= $line;
-        if (stripos($line, 'Event:') === 0) {
-            $saw_event = true;
-            if (stripos($line, 'Complete') !== false) {
-                $saw_complete = true;
-            }
-        }
-        if (trim($line) === '') {
-            // Single-response actions (Originate/Hangup/Redirect etc.): stop at
-            // the first empty line. Multi-event actions (CoreShowChannels etc.):
-            // keep reading until the "...Complete" event is seen.
-            if (!$saw_event && strpos($response, 'Response:') !== false) {
-                break;
-            }
-            if ($saw_complete) {
-                break;
-            }
-        }
-    }
-
-    fputs($fp, "Action: Logoff\r\n\r\n");
-    fclose($fp);
-    return $response;
 }
 
 /** Read the signed-in extension's queue membership and active break. */

@@ -77,3 +77,37 @@ func TestCcLiveSignalAndReconnectState(t *testing.T) {
 		t.Fatal("a portal edit incorrectly restored AMI availability")
 	}
 }
+
+func TestCcLiveCapsConcurrentSocketsPerUser(t *testing.T) {
+	secret := strings.Repeat("x", 32)
+	s := NewServer(&Config{SecretKey: secret}, NewHub())
+	api := httptest.NewServer(http.HandlerFunc(s.HandleWS))
+	defer api.Close()
+	url := "ws" + strings.TrimPrefix(api.URL, "http")
+	open := func(user string) (*websocket.Conn, *http.Response, error) {
+		claim := user + "." + strconv.FormatInt(time.Now().Add(5*time.Minute).Unix(), 10)
+		ticket := claim + "." + hex.EncodeToString(hmacSHA256([]byte(secret), "cc-live:"+claim))
+		dialer := websocket.Dialer{Subprotocols: []string{ccLiveProtocol, ticket}}
+		return dialer.Dial(url, nil)
+	}
+	for i := 0; i < ccLiveMaxPerUser; i++ {
+		conn, _, err := open("42")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+	}
+	beyond, response, err := open("42")
+	if beyond != nil {
+		beyond.Close()
+	}
+	if err == nil || response == nil || response.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("socket beyond the user's limit was not refused: %v", err)
+	}
+	response.Body.Close()
+	other, _, err := open("43")
+	if err != nil {
+		t.Fatalf("another user is affected by the connection limit: %v", err)
+	}
+	other.Close()
+}

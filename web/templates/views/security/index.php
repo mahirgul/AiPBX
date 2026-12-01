@@ -174,10 +174,10 @@
                                         </div>
                                     </td>
                                     <td class="u-fs-12-5 u-muted">
-                                        <?php echo date('d.m.Y H:i', strtotime($pk['created_at'])); ?>
+                                        <?php echo htmlspecialchars(formatDateTime($pk['created_at'])); ?>
                                     </td>
                                     <td class="u-fs-12-5 u-muted">
-                                        <?php echo !empty($pk['last_used_at']) ? date('d.m.Y H:i', strtotime($pk['last_used_at'])) : '—'; ?>
+                                        <?php echo !empty($pk['last_used_at']) ? htmlspecialchars(formatDateTime($pk['last_used_at'])) : '—'; ?>
                                     </td>
                                     <td class="u-text-right">
                                         <button type="button" class="btn btn-icon btn-outline-danger btn-xs" onclick="deletePasskey(<?php echo (int)$pk['id']; ?>, '<?php echo htmlspecialchars(addslashes($pk['device_name'])); ?>')" title="<?php echo t('common.delete'); ?>">

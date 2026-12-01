@@ -207,7 +207,7 @@ $configuredModels = PhoneDiscoveryService::parseModels($discovery['provision_dis
         <?php endif; ?>
         <span class="text-muted">
             <?php if ($engineRan): ?>
-                — <?php echo sprintf(t('phonedisc.engine_last_run'), htmlspecialchars((string) (($engineState['at'] ?? 0) ? date('Y-m-d H:i', (int) $engineState['at']) : '')),
+                — <?php echo sprintf(t('phonedisc.engine_last_run'), htmlspecialchars((string) (($engineState['at'] ?? 0) ? formatDateTime((int) $engineState['at']) : '')),
                     (int) ($engineState['seen'] ?? 0), (int) ($engineState['new'] ?? 0)); ?>
             <?php else: ?>
                 — <strong><?php echo t('phonedisc.engine_never'); ?></strong>

@@ -88,8 +88,8 @@ class PauseReportController extends BaseController
         }
         uasort($byReason, fn($x, $y) => $y['sec'] <=> $x['sec']);
         uasort($byAgent, fn($x, $y) => $y['sec'] <=> $x['sec']);
-        $a = date('d.m.Y', strtotime($startDate) ?: time());
-        $b = date('d.m.Y', strtotime($endDate) ?: time());
+        $a = formatDate(strtotime($startDate) ?: time());
+        $b = formatDate(strtotime($endDate) ?: time());
         return [
             'title' => t('pause_reports.title'),
             'period' => $a === $b ? $a : "{$a} – {$b}",

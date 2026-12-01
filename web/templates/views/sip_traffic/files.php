@@ -1,7 +1,7 @@
 <?php
 /** @var string $csrf @var array $files @var array $settings */
 $h = fn($s) => htmlspecialchars((string) $s, ENT_QUOTES);
-$fmt = fn(int $t) => $t ? date('Y-m-d H:i:s', $t) : '—';
+$fmt = fn(int $t) => $t ? formatDateTime($t, true) : '—';
 ?>
 <div class="card">
     <?php echo uiPageHeaderOpen('fa-route', t('siptrace.title'), 'sipFilesHelp'); ?>

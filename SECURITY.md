@@ -6,8 +6,8 @@ Security updates are published as new releases on the `main` branch and can be a
 
 | Version | Supported |
 | ------- | --------- |
-| `1.34.x` (latest) | :white_check_mark: |
-| `< 1.34.0` | :x: (upgrade via `sudo aipbx-update`) |
+| [Latest stable release](https://github.com/mahirgul/AiPBX/releases/latest) | :white_check_mark: |
+| Older releases | Upgrade via `sudo aipbx-update` |
 
 ---
 
@@ -40,4 +40,4 @@ Under **Security → GDPR & Data Privacy** (shown as **KVKK ve Veri Gizliliği**
 - **Pre-Call Disclosure & Consent (`[sub-privacy-consent]`):** Announcement-only, Opt-Out (`Press 9 for unrecorded call`), or Opt-In (`Press 1 to allow recording`), plus optional FCC periodic recording beep (`MixMonitor B(15)`).
 - **Automated Data Retention Purge (`privacy_purge.php`):** Configurable retention windows for audio recordings, voicemails/AI transcripts, faxes, chat messages, and CDR PII anonymization (`REDACTED`).
 - **Subject Access Request (SAR) & Right to Erasure:** One-click JSON data export or permanent erasure/anonymization with an immutable `PRIVACY_ERASURE` audit record.
-- **Cross-Border Cloud AI Lock:** One-click toggle to block outbound audio/text requests to external Cloud AI services and keep all speech/AI processing strictly local.
+- **Cross-Border Cloud AI Lock:** Blocks the built-in agent's cloud speech recognition, language model, cloud voice and Realtime connection. Local text-to-speech features remain available. Save and apply the change so new calls to an unavailable agent use its configured fallback destination. See [AI privacy controls](docs/privacy.md#5-live-agiai-pii-redaction--cross-border-cloud-ai-lock).

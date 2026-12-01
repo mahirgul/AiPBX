@@ -41,10 +41,10 @@ final class ApiV1Controller
         }
 
         // Authenticate Bearer token (or active admin session)
-        ApiRequestContext::authenticate();
-
         $segments = array_values(array_filter(explode('/', $rel), fn($s) => $s !== ''));
         $domain = $segments[0] ?? '';
+        ApiRequestContext::authenticate($domain === 'clientfence' ? 'clientfence:write' : null);
+
         $idOrSub = $segments[1] ?? null;
         $subAction = $segments[2] ?? null;
         $subId = $segments[3] ?? null;
@@ -133,6 +133,7 @@ final class ApiV1Controller
         $operation = match (true) {
             $method === 'PUT' && $action === null => 'activate',
             $method === 'GET' && $action === null => 'status',
+            $method === 'DELETE' && $action === null => 'delete',
             $method === 'POST' && in_array($action, ['suspend', 'resume', 'cancel', 'pairing'], true) => $action,
             default => null,
         };

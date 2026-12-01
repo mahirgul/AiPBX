@@ -35,7 +35,7 @@ if ($path === '/set-language') {
     setcookie('aipbx_lang', $lang, [
         'expires'  => time() + 365 * 86400,
         'path'     => '/',
-        'secure'   => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
+        'secure'   => isHttpsRequest(),
         'httponly' => true,
         'samesite' => 'Lax',
     ]);
@@ -105,9 +105,9 @@ if ($path === '/api/v1' || str_starts_with($path, '/api/v1/')) {
 }
 
 // 0e. Public Plugin Endpoints (/api/plugins/<slug> and /api/plugins/<slug>/*)
-if ($path === '/.well-known/oauth-protected-resource/api/plugins/pbx-mcp') {
+if (preg_match('#^/\.well-known/oauth-protected-resource/api/plugins/([a-z0-9][a-z0-9-]{1,48})$#D', $path, $_metadataMatch)) {
     require_once __DIR__ . '/src/core/PluginManager.php';
-    PluginManager::servePublicEndpoint('pbx-mcp', 'oauth-metadata');
+    PluginManager::servePublicEndpoint($_metadataMatch[1], '', true);
     exit;
 }
 if (preg_match('#^/api/plugins/([a-z0-9][a-z0-9-]{1,48})(?:/(.*))?$#', $path, $_pubPluginMatch)) {

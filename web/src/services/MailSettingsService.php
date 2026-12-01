@@ -152,7 +152,7 @@ class MailSettingsService
         // The test mail uses the "test" template, so it also shows how mails look.
         $token = 'aipbx-test-' . bin2hex(random_bytes(8));
         $res = MailTemplateService::send('test', $toEmail, MailTemplateService::languageFor($toEmail), [
-            'date' => date('d.m.Y H:i:s'),
+            'date' => formatDateTime(null, true),
             'from_name' => $fromName,
             'from_address' => $fromAddress,
             'to' => $toEmail,

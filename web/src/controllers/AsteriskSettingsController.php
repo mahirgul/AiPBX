@@ -53,6 +53,8 @@ class AsteriskSettingsController extends BaseController
             'system_timezone' => RegionSettingsService::systemTimezone(),
             'portal_timezone' => RegionSettingsService::portalTimezone(),
             'tone_country' => RegionSettingsService::toneCountry(),
+            'date_format' => getDateFormatSetting(),
+            'time_format' => getTimeFormatSetting(),
             // The addresses Asterisk uses (NetworkSettingsService keeps them; Network settings moves them).
             'netset' => NetworkSettingsService::settings(),
             'netPrimary' => NetworkSettingsService::system()['primary'],

@@ -222,7 +222,7 @@ $filter_url = function (array $override) {
                                 #<?php echo $c['id']; ?>
                             </td>
                             <td class="u-fw-600 u-nowrap">
-                                <?php echo date('d.m.Y H:i:s', strtotime($c['start_time'])); ?>
+                                <?php echo htmlspecialchars(formatDateTime($c['start_time'], true)); ?>
                             </td>
                             <?php
                                 $f = $c['flow'] ?? null;
@@ -352,7 +352,7 @@ $filter_url = function (array $override) {
                             </td>
                             <td class="u-text-right u-nowrap">
                                 <?php if ($has_rec && $can_listen_row): ?>
-                                    <button class="btn btn-icon btn-secondary btn-sm" onclick="playCdrAudio(<?php echo $c['id']; ?>, '<?php echo htmlspecialchars(addslashes($c['caller_num']), ENT_QUOTES); ?>', '<?php echo date('d.m.Y H:i', strtotime($c['start_time'])); ?>')" title="<?php echo t('cdr_reports.listen_tooltip'); ?>">
+                                    <button class="btn btn-icon btn-secondary btn-sm" onclick="playCdrAudio(<?php echo $c['id']; ?>, '<?php echo htmlspecialchars(addslashes($c['caller_num']), ENT_QUOTES); ?>', '<?php echo htmlspecialchars(addslashes(formatDateTime($c['start_time'])), ENT_QUOTES); ?>')" title="<?php echo t('cdr_reports.listen_tooltip'); ?>">
                                         <i class="fas fa-play"></i>
                                     </button>
                                     <a href="/api/cc_audio.php?id=<?php echo $c['id']; ?>&download=1" class="btn btn-icon btn-secondary btn-sm" title="<?php echo t('cdr_reports.download_tooltip'); ?>">
@@ -426,7 +426,7 @@ $filter_url = function (array $override) {
                                             <?php foreach ($c['legs'] as $leg):
                                                 $info = $leg['leg_info'];
                                                 $legHasRec = (!empty($leg['userfield']) && (str_starts_with($leg['userfield'], 's3:') || file_exists($leg['userfield'])));
-                                                $legTime = date('H:i:s', strtotime($leg['calldate']));
+                                                $legTime = formatTime($leg['calldate'], true);
                                                 $isAnsweredLeg = ($leg['disposition'] === 'ANSWERED');
                                                 $nodeColor = $isAnsweredLeg ? 'var(--success)' : ($leg['disposition'] === 'BUSY' ? 'var(--info)' : 'var(--warning)');
                                                 if ($leg['disposition'] === 'FAILED' || $leg['disposition'] === 'ABANDON') {
@@ -459,7 +459,7 @@ $filter_url = function (array $override) {
 
                                                         <div class="u-d-flex u-ai-center u-gap-6 u-nowrap">
                                                             <?php if ($legHasRec && $can_listen_row): ?>
-                                                                <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick="playCdrAudio(<?php echo $leg['id']; ?>, '<?php echo htmlspecialchars(addslashes($leg['src']), ENT_QUOTES); ?>', '<?php echo date('d.m.Y H:i', strtotime($leg['calldate'])); ?>')" title="<?php echo t('cdr_reports.listen_tooltip'); ?>">
+                                                                <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick="playCdrAudio(<?php echo $leg['id']; ?>, '<?php echo htmlspecialchars(addslashes($leg['src']), ENT_QUOTES); ?>', '<?php echo htmlspecialchars(addslashes(formatDateTime($leg['calldate'])), ENT_QUOTES); ?>')" title="<?php echo t('cdr_reports.listen_tooltip'); ?>">
                                                                     <i class="fas fa-play"></i>
                                                                 </button>
                                                             <?php endif; ?>

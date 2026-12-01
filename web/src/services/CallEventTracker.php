@@ -69,7 +69,7 @@ final class CallEventTracker
 
     private function browserNotice(string $event, string $extension, string $linked): void
     {
-        if (preg_match('/^\d{3,6}$/D', $extension)) {
+        if (preg_match('/^\d{2,8}$/D', $extension)) {
             $this->browserNotices[] = ['extension' => $extension, 'event' => $event, 'call_id' => hash('sha256', $linked)];
         }
     }

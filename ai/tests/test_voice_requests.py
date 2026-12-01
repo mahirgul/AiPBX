@@ -1166,6 +1166,21 @@ class ListenerTest(unittest.TestCase):
         lst.feed(self.frames(50, 15) + self.frames(8000, 50) + self.frames(50, 60))
         self.assertFalse(lst.faint())                      # speech was heard
 
+    def test_faint_voice_ignores_separate_clicks_and_steady_hiss(self):
+        for noise in [
+            (self.frames(400, 1) + self.frames(50, 5)) * 20,
+            self.frames(220, 180),
+        ]:
+            with self.subTest(length=len(noise)):
+                lst = Listener(7)
+                self.assertEqual(lst.feed(self.frames(0, 25) + noise + self.frames(50, 200)), "silence")
+                self.assertFalse(lst.faint())
+
+    def test_faint_voice_detects_long_quiet_utterance(self):
+        lst = Listener(7)
+        self.assertEqual(lst.feed(self.frames(50, 55) + self.frames(250, 145)), "silence")
+        self.assertTrue(lst.faint())
+
     def test_silence_seconds_and_line_profiles(self):
         lst = Listener(10, silence_seconds=6)
         self.assertIsNone(lst.feed(self.frames(50, 250)))                # 5 s: still listening

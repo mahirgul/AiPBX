@@ -47,7 +47,7 @@ foreach (['creating', 'btn_create', 'upload_choose', 'upload_progress', 'upload_
                             <?php if ($b['uploaded']): ?><span class="badge badge-warning"><?php echo t('backup.kind_uploaded'); ?></span><?php endif; ?>
                             <?php if ($b['safety']): ?><span class="badge badge-info"><?php echo t('backup.kind_safety'); ?></span><?php endif; ?>
                         </td>
-                        <td><?php echo htmlspecialchars(date('d.m.Y H:i', $b['time'])); ?></td>
+                        <td><?php echo htmlspecialchars(formatDateTime($b['time'])); ?></td>
                         <td><?php echo htmlspecialchars(BackupService::humanSize($b['bytes'])); ?></td>
                         <td><?php echo htmlspecialchars($b['version'] !== '' ? 'v' . $b['version'] : '—'); ?></td>
                         <td class="u-flex-gap u-wrap">

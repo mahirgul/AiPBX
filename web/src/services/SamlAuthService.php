@@ -266,9 +266,9 @@ XML;
         }
         $db = getDB();
         $db->exec('DELETE FROM sys_saml_used_assertions WHERE expires_at < NOW()');
-        $stmt = $db->prepare('INSERT IGNORE INTO sys_saml_used_assertions (assertion_hash, expires_at) VALUES (?, ?)');
-        // Kept beyond the assertion's own lifetime, by more than the allowed clock skew.
-        $stmt->execute([hash('sha256', $assertionId), date('Y-m-d H:i:s', $validUntil + 600)]);
+        $stmt = $db->prepare('INSERT IGNORE INTO sys_saml_used_assertions (assertion_hash, expires_at) VALUES (?, FROM_UNIXTIME(?))');
+        // Keep the grace period in the database clock used for expiry above.
+        $stmt->execute([hash('sha256', $assertionId), $validUntil + 600]);
         return $stmt->rowCount() === 1;
     }
 

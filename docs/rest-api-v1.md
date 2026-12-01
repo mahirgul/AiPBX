@@ -85,17 +85,22 @@ data, password-reset tokens and phones' admin passwords are left out of every re
   - `GET|POST /api/v1/web-widgets`, `GET|DELETE /api/v1/web-widgets/{id}`
 - **ClientFence SIP products**:
   - `PUT /api/v1/clientfence/{order_id}` allocates a single extension for the order.
-    Retrying returns the original account, even after suspension or cancellation.
+    Retrying returns the original active account. Use Resume to reactivate an inactive order.
   - `GET /api/v1/clientfence/{order_id}` returns the extension, order state,
     whether the account is enabled, and whether its extension change awaits Apply.
   - `POST /api/v1/clientfence/{order_id}/{suspend|resume|cancel|pairing}` changes
     the linked account or generates a one-time mobile sign-in link for an active order.
-    Cancellation disables the account and retains the number and order mapping.
+    Suspension and cancellation disable the live SIP endpoints and end their calls. They
+    retain the order mapping and rotate the SIP credentials. Resuming rotates the credentials
+    again and queues the extension for Apply.
     Cancelling before activation records the cancellation so a delayed activation retry
     cannot open a SIP account for that order.
+  - `DELETE /api/v1/clientfence/{order_id}` cancels the order and releases the number
+    after its previous SIP registrations expire. HTTP 409 means the deletion needs a retry.
   - Use one dedicated bearer token with `clientfence:write` per ClientFence installation.
-    Order IDs are scoped to the token's database ID. Keep that token record for the
-    lifetime of its orders. Apply queued changes from the PBX portal.
+    Order IDs are scoped to the token's database ID. Use **Replace ClientFence key**
+    on the API Keys page to rotate the secret while retaining its orders. Copy the new
+    secret to the ClientFence server. Apply queued changes from the PBX portal.
 - **Live Calls & Records**:
   - `GET /api/v1/calls/active`
   - `POST /api/v1/calls/originate` — `{"from_extension": "19000", "to_number": "0532…",

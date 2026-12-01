@@ -92,7 +92,7 @@ $disabledAttr = ($plugin_enabled && $can_edit) ? '' : ' disabled';
                 ?>
                     <tr>
                         <td class="u-fs-12 u-nowrap"><?php echo $h($row['time']); ?>
-                            <?php if ($row['origtime'] > 0): ?><div class="u-muted u-fs-11"><?php echo $h(date('Y-m-d H:i', $row['origtime'])); ?></div><?php endif; ?></td>
+                            <?php if ($row['origtime'] > 0): ?><div class="u-muted u-fs-11"><?php echo $h(formatDateTime($row['origtime'])); ?></div><?php endif; ?></td>
                         <td><span class="badge badge-info"><?php echo $h($row['mailbox']); ?></span></td>
                         <td><span class="badge badge-<?php echo $badge; ?>"><?php echo $h($status); ?></span>
                             <?php if ($row['attempts'] !== '' && $status !== 'succeeded'): ?><div class="u-muted u-fs-11"><?php echo $h($row['attempts']); ?></div><?php endif; ?></td>

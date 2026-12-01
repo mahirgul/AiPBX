@@ -11,7 +11,7 @@ $mode_labels = [
     'selfsigned' => t('certificates.mode_selfsigned'),
     '' => t('certificates.mode_unknown'),
 ];
-$fmt = fn(?int $ts) => $ts ? date('d.m.Y H:i', $ts) : '—';
+$fmt = fn(?int $ts) => $ts ? formatDateTime($ts) : '—';
 $is_le = $st['mode'] === 'letsencrypt' && $st['le_lineage'];
 $h = fn($s) => htmlspecialchars((string) $s, ENT_QUOTES);
 ?>

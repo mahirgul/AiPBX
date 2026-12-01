@@ -230,7 +230,7 @@ if (!isset($netsvcTabs[$activeNetsvcTab])) {
                             <td><?php echo $h($l['ip']); ?></td>
                             <td><?php echo $h($l['hostname']); ?></td>
                             <td><?php echo $l['vendor'] !== '' ? '<span class="badge badge-info">' . $h(PhoneModels::VENDORS[$l['vendor']] ?? $l['vendor']) . '</span>' : ''; ?></td>
-                            <td class="u-muted u-fs-12"><?php echo $l['expires'] > 0 ? $h(date('Y-m-d H:i', $l['expires'])) : t('netsvc.never'); ?></td>
+                            <td class="u-muted u-fs-12"><?php echo $l['expires'] > 0 ? $h(formatDateTime($l['expires'])) : t('netsvc.never'); ?></td>
                         </tr>
                     <?php endforeach; ?>
                 <?php endif; ?>

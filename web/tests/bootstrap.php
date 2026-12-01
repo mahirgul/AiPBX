@@ -39,6 +39,7 @@ putenv('ASTERISK_PBX_DIR=' . $tmpConf);
 // Asterisk's own files (rtp.conf, udptl.conf, …) too — they used to be written to the live /etc/asterisk.
 if (!is_dir($tmpConf . '/etc')) { mkdir($tmpConf . '/etc', 0755, true); }
 putenv('ASTERISK_CONF_DIR=' . $tmpConf . '/etc');
+putenv('AIPBX_API_RATE_LIMIT_DIR=' . $tmpConf . '/rate-limit');
 
 // Sounds, Cloud TTS audio and the settings key stay in the temp dir too.
 foreach (['sounds', 'tts'] as $d) {

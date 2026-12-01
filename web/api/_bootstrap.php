@@ -19,4 +19,4 @@
  */
 require_once __DIR__ . '/../config.php';
 require_once __DIR__ . '/../auth.php';
-requireApiLogin();
+requireApiLogin(!defined('AIPBX_API_PASSIVE_SESSION') || !AIPBX_API_PASSIVE_SESSION);

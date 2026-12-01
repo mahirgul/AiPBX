@@ -490,7 +490,7 @@ class HealthService
     {
         return [
             'host' => gethostname() ?: 'pbx',
-            'date' => date('d.m.Y H:i'),
+            'date' => formatDateTime(),
             'portal_link' => rtrim(ForgotPasswordService::portalUrl(), '/') . '/health',
         ];
     }

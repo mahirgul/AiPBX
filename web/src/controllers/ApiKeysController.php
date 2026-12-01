@@ -25,6 +25,10 @@ class ApiKeysController extends BaseController
                     $res = ApiTokenService::create($_POST);
                     ['message' => $message, 'error' => $error] = static::notices($res);
                     $createdRawToken = (string)($res['raw_token'] ?? '');
+                } elseif (isset($_POST['rotate_token_id'])) {
+                    $res = ApiTokenService::rotateClientFenceKey((int) $_POST['rotate_token_id'], $csrf);
+                    ['message' => $message, 'error' => $error] = static::notices($res);
+                    $createdRawToken = (string) ($res['raw_token'] ?? '');
                 } elseif (isset($_POST['toggle_token_id'])) {
                     $res = ApiTokenService::toggle((int)$_POST['toggle_token_id'], $csrf);
                     ['message' => $message, 'error' => $error] = static::notices($res);
@@ -33,6 +37,10 @@ class ApiKeysController extends BaseController
                     ['message' => $message, 'error' => $error] = static::notices($res);
                 }
             }
+        }
+
+        if ($createdRawToken !== '') {
+            header('Cache-Control: no-store');
         }
 
         static::renderPage('api_keys/index', [

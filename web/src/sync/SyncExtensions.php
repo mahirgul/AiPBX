@@ -123,6 +123,63 @@ function syncAllExtensions() {
     return withSyncLock('extensions', '__syncAllExtensionsBody');
 }
 
+/** Disable one endpoint using the applied config, preserving all other extensions. */
+function removeLiveSipExtension(string $extension): void
+{
+    if (!preg_match('/^[0-9]{2,8}$/D', $extension)) {
+        throw new InvalidArgumentException('Invalid extension number');
+    }
+    if (getenv('AIPBX_NO_ASTERISK') === '1') {
+        return;
+    }
+    withSyncLock('extensions', static function () use ($extension): void {
+        $filename = 'pjsip_endpoints.conf';
+        $applied = @file_get_contents(ASTERISK_PBX_DIR . '/' . $filename);
+        if (!is_string($applied)) {
+            throw new RuntimeException('Cannot read the active SIP endpoint configuration');
+        }
+        $conf = withoutSipExtension($applied, $extension);
+        // Reload on retries only when Asterisk still holds the endpoint.
+        $reload = static function (): void {
+            AsteriskHelper::assertReloadsOk([AsteriskHelper::reloadPJSIP()], t('sync.ctx_extensions'));
+        };
+        $liveCheck = static fn(): array => AsteriskHelper::execCLI('pjsip show endpoints', true);
+        $hasLiveEndpoint = static fn(string $output): bool => (bool) preg_match(
+            '/^\s*Endpoint:\s+' . $extension . '-(?:sip|webrtc|mob-webrtc)(?:[\/\s])/m',
+            $output
+        );
+        if ($conf !== $applied) {
+            writeConfWithRollback($filename, $conf, $reload, t('sync.ctx_extensions'));
+            $endpoints = $liveCheck();
+        } else {
+            $endpoints = $liveCheck();
+            if ($endpoints['success'] && $hasLiveEndpoint($endpoints['output'])) {
+                $reload();
+                $endpoints = $liveCheck();
+            }
+        }
+        if (!$endpoints['success'] || $hasLiveEndpoint($endpoints['output'])) {
+            throw new RuntimeException('The extension is still present in Asterisk');
+        }
+        $channels = AsteriskHelper::execCLI('core show channels concise', true);
+        AsteriskHelper::assertReloadsOk([$channels], t('sync.ctx_extensions'));
+        preg_match_all('#^PJSIP/' . $extension . '-(?:sip|webrtc|mob-webrtc)-[a-fA-F0-9]{8}(?=!)#m', $channels['output'], $matches);
+        foreach ($matches[0] as $channel) {
+            $hangup = AsteriskHelper::execCLI('channel request hangup ' . $channel);
+            if (!$hangup['success'] && !str_contains($hangup['output'], 'is not a known channel')) {
+                throw new RuntimeException('Could not end a call on the disabled endpoint');
+            }
+        }
+    }, true);
+}
+
+function withoutSipExtension(string $conf, string $extension): string
+{
+    $prefix = preg_quote($extension, '/');
+    $section = '(?:' . $prefix . '(?:-(?:sip(?:-identify)?|webrtc|mob-webrtc))?|auth' . $prefix . '-(?:sip|webrtc|mob-webrtc))';
+    return preg_replace('/^\[' . $section . '\][^\r\n]*\R.*?(?=^\[|^#|^; (?:Extension [0-9]+:|Video Meeting)|\z)/ms', '', $conf) ?? $conf;
+}
+
 function __syncAllExtensionsBody() {
     $db = getDB();
     // Fax users (extension_type='fax') never register over SIP (an incoming

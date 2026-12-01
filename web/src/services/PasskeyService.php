@@ -133,7 +133,7 @@ class PasskeyService
 
             $cleanDeviceName = trim($deviceName);
             if (empty($cleanDeviceName)) {
-                $cleanDeviceName = 'Passkey (' . date('d.m.Y H:i') . ')';
+                $cleanDeviceName = 'Passkey (' . formatDateTime() . ')';
             }
             if (mb_strlen($cleanDeviceName) > 100) {
                 $cleanDeviceName = mb_substr($cleanDeviceName, 0, 100);

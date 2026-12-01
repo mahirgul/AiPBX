@@ -26,6 +26,17 @@ return static function (string $subPath, array $settings): void {
         http_response_code(403);
         return;
     }
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+        header('Allow: POST');
+        http_response_code(405);
+        return;
+    }
+    $contentType = strtolower(trim(explode(';', (string) ($_SERVER['CONTENT_TYPE'] ?? ''), 2)[0]));
+    if ($contentType !== 'application/json') {
+        http_response_code(415);
+        return;
+    }
+    ApiRequestContext::rateLimitClient('mcp-ip:' . getClientIP(), 120, false);
     $principal = null;
     $authorization = trim((string) ($_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? ''));
     if ($oauth !== null && !preg_match('/^Bearer\s+apbx_/i', $authorization)) {
@@ -37,16 +48,6 @@ return static function (string $subPath, array $settings): void {
         ApiRequestContext::authenticate(PbxMcpAccess::SCOPE, PbxMcpAccess::additionalScopes());
     }
 
-    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
-        header('Allow: POST');
-        http_response_code(405);
-        return;
-    }
-    $contentType = strtolower(trim(explode(';', (string) ($_SERVER['CONTENT_TYPE'] ?? ''), 2)[0]));
-    if ($contentType !== 'application/json') {
-        http_response_code(415);
-        return;
-    }
     $maxBody = 16384;
     $body = file_get_contents('php://input', false, null, 0, $maxBody + 1);
     if ($body === false || strlen($body) > $maxBody) {

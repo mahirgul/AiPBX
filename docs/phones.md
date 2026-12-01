@@ -90,7 +90,8 @@ server in the phone's web interface:
 Files use HTTPS by default and are served only to **Allowed networks** in *Provisioning → Regions*.
 List the phone VLANs there before provisioning, including when using a per-phone token. **Copy URL**
 uses the phone region's provisioning address. The phone must be able to reach the address and trust
-its TLS certificate. Access logs redact provisioning request URLs.
+its TLS certificate. AiPBX’s Apache access log redacts provisioning request URLs. When
+using a reverse proxy, use the generated logging rules or redact those paths independently.
 
 The phone then asks for its own file under that URL; AiPBX checks that the MAC in the file name
 is the phone's:
@@ -136,7 +137,8 @@ Phone networks often have no DNS or no internet access, so a phone cannot resolv
 | **Syslog server** | where phones send their log (UDP 514), an IPv4 address (NEC); this server's IP with *Syslog* on under Network services: read on [Troubleshooting → Phone logs](network-services.md#syslog-phone-logs) |
 
 Re-provision the phones after changing these addresses. For a handset that requires HTTP,
-enable **Allow legacy HTTP provisioning** explicitly and limit it to an isolated phone network.
+enable **Allow legacy HTTP provisioning** explicitly, enter an address beginning with `http://`,
+and limit the allowlist to an isolated phone network.
 HTTP exposes SIP credentials to devices that can observe the traffic. Use phone VLANs for
 the allowlist and rotate old per-phone tokens if they were stored in access logs.
 

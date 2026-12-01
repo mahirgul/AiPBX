@@ -95,7 +95,7 @@ class LoginAlertService
                 'name' => (string) (($user['full_name'] ?? '') ?: $user['username']),
                 'username' => (string) $user['username'],
                 'ip' => $ip,
-                'date' => date('d.m.Y H:i'),
+                'date' => formatDateTime(),
                 'browser' => mb_substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 200),
                 'portal_link' => rtrim(ForgotPasswordService::portalUrl(), '/'),
             ]);

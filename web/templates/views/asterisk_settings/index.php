@@ -480,7 +480,7 @@
         <?php endif; ?>
         <div class="form-group u-maxw-320">
             <label class="form-label"><?php echo t('region.timezone'); ?></label>
-            <select name="system_timezone" form="region-form" class="form-control">
+            <select name="system_timezone" id="region_system_timezone" data-initial-zone="<?php echo htmlspecialchars($system_timezone); ?>" form="region-form" class="form-control">
                 <?php foreach (DateTimeZone::listIdentifiers() as $zone): ?>
                     <option value="<?php echo htmlspecialchars($zone); ?>" <?php echo $zone === $system_timezone ? 'selected' : ''; ?>><?php echo htmlspecialchars($zone); ?></option>
                 <?php endforeach; ?>
@@ -495,11 +495,95 @@
             </select>
             <small class="u-hint"><?php echo t('region.tones_help'); ?></small>
         </div>
+        <?php $isPresetDateFormat = array_key_exists($date_format, DATE_FORMAT_PRESETS); ?>
+        <div class="u-d-grid u-gtc-repeat-auto-fit-minmax-220-1fr u-gap-16 u-maxw-640">
+            <div class="form-group">
+                <label class="form-label" for="region_date_format"><?php echo t('region.date_format'); ?></label>
+                <select name="date_format" id="region_date_format" form="region-form" class="form-control">
+                    <?php foreach (DATE_FORMAT_PRESETS as $phpFmt => $labelFmt): ?>
+                        <option value="<?php echo htmlspecialchars($phpFmt); ?>" data-tokens="<?php echo htmlspecialchars($labelFmt); ?>" <?php echo $phpFmt === $date_format ? 'selected' : ''; ?>><?php echo htmlspecialchars($labelFmt); ?></option>
+                    <?php endforeach; ?>
+                    <option value="__custom__" <?php echo !$isPresetDateFormat ? 'selected' : ''; ?>><?php echo t('region.date_format_custom'); ?></option>
+                </select>
+                <small class="u-hint"><?php echo t('region.date_format_help'); ?></small>
+            </div>
+            <div class="form-group" id="region_date_custom_group" style="<?php echo $isPresetDateFormat ? 'display:none;' : ''; ?>">
+                <label class="form-label" for="region_date_format_custom"><?php echo t('region.date_format_custom'); ?></label>
+                <input type="text" name="date_format_custom" id="region_date_format_custom" form="region-form" class="form-control" maxlength="24"
+                       value="<?php echo htmlspecialchars($isPresetDateFormat ? dateTimeTokenPattern($date_format) : $date_format); ?>"
+                       placeholder="<?php echo htmlspecialchars(t('region.date_format_custom_placeholder')); ?>">
+            </div>
+            <div class="form-group">
+                <label class="form-label" for="region_time_format"><?php echo t('region.time_format'); ?></label>
+                <select name="time_format" id="region_time_format" form="region-form" class="form-control">
+                    <option value="24h" <?php echo $time_format === '24h' ? 'selected' : ''; ?>><?php echo t('region.time_24h'); ?></option>
+                    <option value="12h" <?php echo $time_format === '12h' ? 'selected' : ''; ?>><?php echo t('region.time_12h'); ?></option>
+                </select>
+            </div>
+        </div>
+        <div class="u-fs-12 u-muted u-mb-12">
+            <?php echo t('region.format_preview'); ?>:
+            <strong id="region_datetime_preview" class="u-text-main"><?php echo htmlspecialchars(formatDateTime(strtotime('2026-04-09 14:35:09'), true)); ?></strong>
+        </div>
+        <script>
+        (function() {
+            var selDate = document.getElementById('region_date_format');
+            var customGroup = document.getElementById('region_date_custom_group');
+            var customInput = document.getElementById('region_date_format_custom');
+            var selTime = document.getElementById('region_time_format');
+            var previewEl = document.getElementById('region_datetime_preview');
+            if (!selDate || !selTime || !previewEl) return;
+
+            var presetTokens = <?php echo json_encode(DATE_FORMAT_PRESETS, JSON_UNESCAPED_UNICODE); ?>;
+            var tokenMap = { YYYY: '2026', YY: '26', MM: '04', M: '4', DD: '09', D: '9' };
+            var allowedSeps = new Set(['-', '.', '/', ' ', ',', '年', '月', '日']);
+
+            function compilePreviewDate(pattern) {
+                if (!pattern || pattern.length < 4 || pattern.length > 24) return null;
+                var out = '', hasY = false, hasM = false, hasD = false, i = 0;
+                while (i < pattern.length) {
+                    var matched = false;
+                    for (var tok in tokenMap) {
+                        if (pattern.slice(i, i + tok.length) === tok) {
+                            out += tokenMap[tok];
+                            if (tok[0] === 'Y') hasY = true;
+                            else if (tok[0] === 'M') hasM = true;
+                            else hasD = true;
+                            i += tok.length;
+                            matched = true;
+                            break;
+                        }
+                    }
+                    if (!matched) {
+                        var ch = pattern[i];
+                        if (!allowedSeps.has(ch)) return null;
+                        out += ch;
+                        i++;
+                    }
+                }
+                return (hasY && hasM && hasD) ? out : null;
+            }
+
+            function refreshPreview() {
+                var isCustom = selDate.value === '__custom__';
+                if (customGroup) customGroup.style.display = isCustom ? '' : 'none';
+                var tokens = isCustom ? (customInput ? customInput.value.trim() : '') : (presetTokens[selDate.value] || 'DD.MM.YYYY');
+                var datePart = compilePreviewDate(tokens);
+                var timePart = selTime.value === '12h' ? '2:35:09 PM' : '14:35:09';
+                previewEl.textContent = datePart ? (datePart + ' ' + timePart) : '—';
+            }
+
+            selDate.addEventListener('change', refreshPreview);
+            if (customInput) customInput.addEventListener('input', refreshPreview);
+            selTime.addEventListener('change', refreshPreview);
+            refreshPreview();
+        })();
+        </script>
         <?php if (hasModulePermission('asterisk_settings', 'edit')): ?>
             <label class="u-check-label u-fs-12 u-mb-12" style="display: block;">
                 <input type="checkbox" name="end_calls" value="1" form="region-form" class="u-accent"> <?php echo t('region.end_calls'); ?>
             </label>
-            <button type="submit" form="region-form" class="btn btn-primary" onclick="return confirm(<?php echo jsArg(t('region.confirm')); ?>);">
+            <button type="submit" form="region-form" class="btn btn-primary" onclick="var tz=document.getElementById('region_system_timezone'); return !tz || tz.value===tz.dataset.initialZone || confirm(<?php echo jsArg(t('region.confirm')); ?>);">
                 <i class="fas fa-save"></i> <?php echo t('region.save'); ?>
             </button>
         <?php endif; ?>

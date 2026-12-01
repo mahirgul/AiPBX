@@ -145,6 +145,14 @@
                                         <i class="fas fa-power-off"></i>
                                     </button>
                                 </form>
+                                <?php if (($tok['scopes'] ?? []) === ['clientfence:write']): ?>
+                                    <form method="POST" class="u-d-inline" onsubmit="return confirm(<?php echo jsArg(t('api_keys.confirm_rotate_clientfence', 'Replace this ClientFence API key? The current key will stop working immediately until updated in ClientFence.')); ?>);">
+                                        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
+                                        <button type="submit" class="btn btn-secondary btn-sm" name="rotate_token_id" value="<?php echo (int) $tok['id']; ?>">
+                                            <?php echo htmlspecialchars(t('api_keys.rotate_clientfence')); ?>
+                                        </button>
+                                    </form>
+                                <?php endif; ?>
                                 <form method="POST" class="u-d-inline" onsubmit="return confirm(<?php echo jsArg(t('api_keys.confirm_revoke', 'Revoke and permanently delete this API token?')); ?>);">
                                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
                                     <input type="hidden" name="delete_token_id" value="<?php echo (int)$tok['id']; ?>">

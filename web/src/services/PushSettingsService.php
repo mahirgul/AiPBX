@@ -164,7 +164,7 @@ class PushSettingsService
         $payload = [
             'action' => 'test_push',
             'title' => 'AI PBX Test Bildirimi',
-            'body' => sprintf(t('srv_push.test_body'), date('H:i:s')),
+            'body' => sprintf(t('srv_push.test_body'), formatTime(null, true)),
             'timestamp' => (string)time()
         ];
 

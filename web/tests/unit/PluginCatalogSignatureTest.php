@@ -66,6 +66,21 @@ final class PluginCatalogSignatureTest extends TestCase
         $this->assertSame(['signed-one'], $this->listed());
     }
 
+    public function testSignedEnvelopeDoesNotNeedSeparateMetadataFiles(): void
+    {
+        $json = $this->publish('envelope', 100);
+        $signature = $this->files['catalog.json.sig'];
+        $this->files = ['catalog.signed.json' => json_encode([
+            'payload' => base64_encode($json), 'signature' => $signature,
+        ], JSON_THROW_ON_ERROR)];
+        $this->assertSame(['envelope'], $this->listed());
+
+        $this->files['catalog.signed.json'] = json_encode([
+            'payload' => base64_encode(str_replace('envelope', 'other-one', $json)), 'signature' => $signature,
+        ], JSON_THROW_ON_ERROR);
+        $this->assertSame(['envelope'], $this->listed());
+    }
+
     public function testWithoutAValidSignatureTheLastGoodListStays(): void
     {
         $this->publish('good-one', 100);
