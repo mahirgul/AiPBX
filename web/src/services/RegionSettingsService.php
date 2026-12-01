@@ -22,18 +22,27 @@ class RegionSettingsService
         'us' => 'United States / North America', 've' => 'Venezuela / South America',
     ];
 
+    public static function normalizeTimezone(string $zone): string
+    {
+        $zone = trim($zone);
+        if (in_array($zone, ['Etc/UTC', 'Etc/UCT', 'Etc/GMT', 'Etc/GMT+0', 'Etc/GMT-0', 'Etc/GMT0', 'Etc/Universal', 'Etc/Zulu', 'GMT', 'GMT0', 'UCT', 'Universal', 'Zulu'], true)) {
+            return 'UTC';
+        }
+        return $zone;
+    }
+
     public static function systemTimezone(): string
     {
         $link = @readlink('/etc/localtime');
         if (is_string($link) && preg_match('~zoneinfo/(.+)$~', $link, $m) === 1) {
-            return $m[1];
+            return self::normalizeTimezone($m[1]);
         }
-        return trim((string) @file_get_contents('/etc/timezone')) ?: 'UTC';
+        return self::normalizeTimezone((string) @file_get_contents('/etc/timezone') ?: 'UTC');
     }
 
     public static function portalTimezone(): string
     {
-        return (string) portalEnv('TIMEZONE', date_default_timezone_get());
+        return self::normalizeTimezone((string) portalEnv('TIMEZONE', date_default_timezone_get()));
     }
 
     public static function toneCountry(): string
@@ -57,7 +66,7 @@ class RegionSettingsService
         if (!verifyCSRFToken($post['csrf_token'] ?? '')) {
             return ['success' => false, 'error' => t('common.invalid_csrf')];
         }
-        $zone = trim((string) ($post['system_timezone'] ?? ''));
+        $zone = self::normalizeTimezone((string) ($post['system_timezone'] ?? ''));
         $tone = trim((string) ($post['tone_country'] ?? ''));
         if (!self::validTimezone($zone)) {
             return ['success' => false, 'error' => t('region.err_timezone')];
