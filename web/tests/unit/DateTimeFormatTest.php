@@ -117,6 +117,8 @@ final class DateTimeFormatTest extends TestCase
         $_SESSION['user_id'] = null;
         try {
             $zone = RegionSettingsService::systemTimezone();
+            $this->assertSame('UTC', RegionSettingsService::normalizeTimezone('Etc/UTC'));
+            $this->assertTrue(RegionSettingsService::validTimezone(RegionSettingsService::normalizeTimezone('Etc/UTC')));
             putenv('TIMEZONE=' . $zone);
 
             $bad = RegionSettingsService::save([
