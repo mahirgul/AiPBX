@@ -250,10 +250,43 @@ LOG;
     {
         $this->assertSame(['ok', 'warn', 'fail', 'info', 'off', 'unknown'], HealthChecks::STATUSES);
         $this->assertSame([0, 5, 15, 60, 360, 1440], HealthChecks::INTERVALS);
-        $this->assertCount(23, HealthChecks::DEFAULTS);
+        $this->assertCount(24, HealthChecks::DEFAULTS);
 
         foreach (HealthChecks::DEFAULTS as $k => $interval) {
             $this->assertContains($interval, HealthChecks::INTERVALS);
         }
+    }
+
+    public function testDeskPhoneStatus(): void
+    {
+        $hdr = ' Endpoint:  <Endpoint/CID.....................................>  <State.....>  <Channels.>';
+        $row = fn(string $name, string $state) => sprintf(' Endpoint:  %-48s %-13s 0 of inf', $name, $state);
+
+        $up = $hdr . "\n" . $row('1000-sip/1000', 'Not in use') . "\n" . $row('1001-sip/1001', 'Not in use')
+            . "\n" . $row('1000-webrtc/1000', 'Unavailable');
+        [$status, $message] = HealthChecks::deskPhoneStatus($up);
+        $this->assertSame('ok', $status);
+        $this->assertStringContainsString('1000, 1001', $message);
+
+        $down = $hdr . "\n" . $row('1000-sip/1000', 'Not in use') . "\n" . $row('1001-sip/1001', 'Unavailable');
+        [$status, $message] = HealthChecks::deskPhoneStatus($down);
+        $this->assertSame('fail', $status);
+        $this->assertStringContainsString('1001', $message);
+        $this->assertStringNotContainsString('1000', $message);
+
+        // A closed browser tab is not a fault, and host800 is not an extension.
+        $browser = $hdr . "\n" . $row('1000-webrtc/1000', 'Unavailable') . "\n" . $row('host800', 'Unavailable');
+        [$status, $message] = HealthChecks::deskPhoneStatus($browser);
+        $this->assertSame('ok', $status);
+        $this->assertStringContainsString('No desk-phone extensions', $message);
+
+        // A fresh install has the endpoints and no phones: a warning, not an install failure,
+        // until this check has seen the phone up once.
+        [$status, $message] = HealthChecks::deskPhoneStatus($down, false);
+        $this->assertSame('warn', $status);
+        $this->assertStringContainsString('1001', $message);
+
+        [$status] = HealthChecks::deskPhoneStatus('');
+        $this->assertSame('warn', $status);
     }
 }

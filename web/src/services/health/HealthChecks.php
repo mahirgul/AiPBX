@@ -23,6 +23,7 @@ final class HealthChecks
         'web' => 5,
         'chat' => 5,
         'trunks' => 5,
+        'desk_phones' => 15,
         'trunk_limits' => 5,
         'disk' => 60,
         'memory' => 15,
@@ -56,6 +57,7 @@ final class HealthChecks
                 'web' => self::web(),
                 'chat' => self::service('aipbx-chat'),
                 'trunks' => self::trunks(),
+                'desk_phones' => self::deskPhones(),
                 'trunk_limits' => self::trunkLimits(),
                 'disk' => self::disk(),
                 'memory' => self::memory(),
@@ -330,6 +332,56 @@ final class HealthChecks
             }
         }
         return $n;
+    }
+
+    /**
+     * Desk phones. The portal generates one "<ext>-sip" endpoint per extension, so such an
+     * endpoint exists only where somebody configured a phone — and it should have a contact.
+     * "-webrtc" and "-mob-webrtc" are the browser and the app: a closed tab is not a fault.
+     */
+    private static function deskPhones(): array
+    {
+        // "Never registered" and "stopped registering" look identical in Asterisk: no contact.
+        // The difference is history. A fresh install has the seeded extensions and no phones, and
+        // failing the install's own self-test for that would make the check worse than useless.
+        // Once this check has seen a phone up, a missing contact is a failure.
+        $previous = (string) (getDB()->query("SELECT status FROM health_checks WHERE check_key = 'desk_phones'")
+            ->fetchColumn() ?: '');
+        return self::deskPhoneStatus(
+            self::sh('asterisk -rx "pjsip show endpoints"'),
+            in_array($previous, ['ok', 'fail'], true)
+        );
+    }
+
+    /** Split from the shell call so the rule can be tested against fixture output. */
+    public static function deskPhoneStatus(string $endpoints, bool $seenRegistered = true): array
+    {
+        if (trim($endpoints) === '') {
+            return ['warn', t('health.msg_asterisk_down')];
+        }
+        $configured = [];
+        $missing = [];
+        foreach (preg_split('/\R/', $endpoints) ?: [] as $line) {
+            if (!preg_match('/^\s*Endpoint:\s+(\d+)-sip\/\d+\s+(.+)$/', $line, $m)) {
+                continue;
+            }
+            $configured[$m[1]] = true;
+            if (str_starts_with(trim($m[2]), 'Unavailable')) {
+                $missing[$m[1]] = true;
+            }
+        }
+        if (!$configured) {
+            return ['ok', t('health.msg_desk_phones_none')];
+        }
+        if ($missing && !$seenRegistered) {
+            return ['warn', sprintf(t('health.msg_desk_phones_never'), implode(', ', array_keys($missing)))];
+        }
+        if ($missing) {
+            // A phone that is merely unplugged fails too, and that is the point: the
+            // failure should be seen here rather than by whoever tries to call it.
+            return ['fail', sprintf(t('health.msg_desk_phones_missing'), implode(', ', array_keys($missing)))];
+        }
+        return ['ok', sprintf(t('health.msg_desk_phones_ok'), implode(', ', array_keys($configured)))];
     }
 
     public static function failedRegistrations(): array
