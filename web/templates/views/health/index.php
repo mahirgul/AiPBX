@@ -49,6 +49,14 @@ $problems = count(array_filter($checks, fn($c) => $c['interval'] > 0 && in_array
                     </tr>
                 <?php endforeach; ?>
             <?php echo uiTableClose(); ?>
+    <div class="u-card-pad">
+        <div class="form-group">
+            <label for="healthDeskPhones" class="form-label"><?php echo t('health.desk_phones'); ?></label>
+            <input id="healthDeskPhones" name="health_desk_phones" class="form-control" type="text"
+                   value="<?php echo $h(implode(', ', $monitoredDeskPhones)); ?>">
+            <small class="u-hint u-fs-11"><?php echo t('health.desk_phones_help'); ?></small>
+        </div>
+    </div>
     <div class="u-p-12-20 u-d-flex u-gap-8 u-wrap u-ai-center">
         <button type="submit" name="save_health" value="1" class="btn btn-primary"><i class="fas fa-check"></i> <?php echo t('health.save'); ?></button>
         <button type="submit" name="run_all" value="1" class="btn btn-secondary"><i class="fas fa-rotate"></i> <?php echo t('health.run_now'); ?></button>

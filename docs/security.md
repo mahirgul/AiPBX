@@ -68,6 +68,11 @@ from the PROXY protocol) and `sshd`. Ban time, find time, max retries and the ig
 it overrides the installer's defaults. Add your internal networks and carrier to the ignore list so a
 misconfigured phone cannot lock them out.
 
+When SIP transports are applied, AiPBX updates the Asterisk jail's destination ports from the
+generated UDP, TCP and TLS listeners. If Asterisk is still listening on an old port, the jail
+covers both ports. Reapply the transports after restarting Asterisk to remove old ports from the
+rule. WebSocket ports are handled separately from these SIP listeners.
+
 - **Failed registration alarm:** The [Failed registrations](health.md#checks) health check monitors
   Asterisk's security log and alarms in the bell and by e-mail when failed SIP authentication attempts
   exceed the configured threshold (see [PBX fine tuning](pbx-tuning.md#failed-registration-alarm)).

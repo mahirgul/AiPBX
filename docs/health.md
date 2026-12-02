@@ -13,6 +13,7 @@ managers: yesterday's calls and faxes and the state of every check.
 | Web portal | 5 min | the sign-in page does not answer 200 |
 | Chat service | 5 min | `aipbx-chat` is not running |
 | Trunks | 5 min | an active trunk is unreachable (qualify) or its registration is rejected/unregistered |
+| Desk phone registrations | 5 min | a selected SIP extension has no registered desk phone contact, or all its desk phone contacts fail qualify |
 | Disk space | 1 h | warning from 85 %, failed from 95 % (`/`, `/var`, `/var/spool/asterisk`) |
 | Memory | 15 min | warning under 10 % available, failed under 5 % |
 | E-mail sending | 1 h | postfix not running (failed); messages queued for over an hour (warning) |
@@ -33,6 +34,12 @@ managers: yesterday's calls and faxes and the state of every check.
 
 Each check's **interval** can be changed on the page (off, 5 or 15 minutes, 1 or 6 hours, daily).
 A check that does not apply to the server (no trunks, FTP switched off) shows *Not used*.
+
+Enter the active SIP extension numbers expected to stay online in **Monitor desk phone extensions**.
+You can select a device-only extension. The check looks at each selected extension's desk phone
+contacts, so browser and mobile registrations do not cover a disconnected desk phone. When several
+desk phones share the same extension, one working registration is enough. Registrations without
+qualify are checked for presence only. An empty selection shows *Not used*.
 
 ## Alarms
 

@@ -115,6 +115,8 @@ sed -i "s/^;security\.log => security/security.log => security/" /etc/asterisk/l
 asterisk -rx "logger reload" 2>/dev/null || true
 
 # 13c. Fail2ban configuration
+# Step 09 syncs the configured SIP ports into za-ai-pbx-sip-ports.local.
+# The defaults here cover installs where transport sync has not run yet.
 cat > /etc/fail2ban/jail.d/asterisk.local << 'JAIL'
 [asterisk]
 enabled  = true

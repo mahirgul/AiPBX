@@ -73,6 +73,11 @@ The SAML plugin operates as an enterprise **Service Provider (SP)**, receiving a
 
 > **Start the sign-in from the AiPBX login page.** A SAML response must answer a request started in the same browser and is accepted once, so a sign-in started from the Identity Provider's own portal (IdP-initiated) is refused. Assertions must carry a bearer subject confirmation and an audience restriction, as the SAML Web Browser SSO profile requires.
 
+If your browser withholds the SAML cookie on the identity provider's cross-site POST, AiPBX
+offers **Continue SAML sign-in**. This submits the response from the PBX's own page and checks a
+short-lived first-party cookie from the start of the sign-in. If the browser blocked both cookies,
+allow cookies for the PBX and start a new sign-in.
+
 ## Just-In-Time (JIT) Auto-Provisioning & Role Mapping
 
 When a user signs in through corporate SSO for the first time:

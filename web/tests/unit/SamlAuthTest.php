@@ -37,7 +37,7 @@ final class SamlAuthTest extends TestCase
         $this->db->exec('DELETE FROM sys_saml_used_assertions');
         $this->db->exec("DELETE FROM sys_plugin_settings WHERE plugin_slug = 'saml-auth'");
         PluginManager::resetCache();
-        unset($_COOKIE['aipbx_saml_request']);
+        unset($_COOKIE['aipbx_saml_request'], $_COOKIE['__Host-aipbx_saml_continue']);
         parent::tearDown();
     }
 
@@ -459,6 +459,30 @@ XML;
         $pending = SamlAuthService::pendingRequest();
         $this->assertSame($req['id'], $pending['id']);
         $this->assertTrue($pending['mobile']);
+        $this->assertSame($pending, SamlAuthService::pendingRequest(true));
+    }
+
+    public function testContinuationChecksTheFirstPartyCookieAndConsumesTheAssertionOnce(): void
+    {
+        $this->db->exec("INSERT INTO sys_users (username, full_name, email, password_hash, role, is_active) VALUES ('saml_test_low', 'Low', 'saml_test_low@example.com', 'x', 'user', 1)");
+        $r = $this->signedResponse();
+        $response = base64_encode($r['xml']);
+        PluginManager::setSetting('saml-auth', 'idp_x509_cert', $r['cert']);
+        $this->assertFalse(SamlAuthService::processResponse($response, true)['success']);
+        $_COOKIE['aipbx_saml_request'] = $r['request'] . '.1';
+        $_COOKIE['__Host-aipbx_saml_continue'] = '_' . str_repeat('b', 32) . '.1';
+        $this->assertFalse(SamlAuthService::processResponse($response, true)['success']);
+
+        unset($_COOKIE['aipbx_saml_request']);
+        $_COOKIE['__Host-aipbx_saml_continue'] = $r['request'] . '.1';
+        $this->assertFalse(SamlAuthService::processResponse($response)['success']);
+        $continued = SamlAuthService::processResponse($response, true);
+        $this->assertTrue($continued['success'], (string) ($continued['error'] ?? ''));
+        $this->assertTrue($continued['is_mobile']);
+        $this->assertArrayNotHasKey('__Host-aipbx_saml_continue', $_COOKIE);
+
+        $_COOKIE['__Host-aipbx_saml_continue'] = $r['request'] . '.1';
+        $this->assertStringContainsString('already been used', SamlAuthService::processResponse($response, true)['error']);
     }
 
     public function testDefaultRoleOffersTheRolesThePluginLists(): void
@@ -469,5 +493,19 @@ XML;
         }
         PluginManager::setSetting('saml-auth', 'default_role', 'nonsense');
         $this->assertSame('user', SamlAuthService::resolveRoleFromAttributes([]));
+    }
+
+    public function testProcessResponseRejectsOversizedOrMalformedBase64BeforeDecoding(): void
+    {
+        $_COOKIE['aipbx_saml_request'] = '_' . str_repeat('a', 32) . '.0';
+        $tooBig = str_repeat('A', 524289);
+        $resBig = SamlAuthService::processResponse($tooBig);
+        $this->assertFalse($resBig['success']);
+        $this->assertStringContainsString('Malformed', (string) ($resBig['error'] ?? ''));
+
+        $badChars = 'not!valid!base64===';
+        $resBad = SamlAuthService::processResponse($badChars);
+        $this->assertFalse($resBad['success']);
+        $this->assertStringContainsString('Malformed', (string) ($resBad['error'] ?? ''));
     }
 }

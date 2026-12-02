@@ -60,6 +60,27 @@ LOG;
         $this->assertStringContainsString('8', $msg4);
     }
 
+    public function testDeskPhoneCheckUsesOnlySelectedDeskPhoneContacts(): void
+    {
+        $contacts = <<<'CONTACTS'
+  Contact:  1000-sip/sip:1000@192.0.2.1:5060         0123456789 Avail 0.1
+  Contact:  1001-sip/sip:1001@192.0.2.2:5060         1123456789 Unavail nan
+  Contact:  1001-webrtc/sip:1001@192.0.2.3:5060      2123456789 Avail 0.1
+  Contact:  1002-mob-webrtc/sip:1002@192.0.2.3:5060  3123456789 Avail 0.1
+  Contact:  1003-sip/sip:1003@192.0.2.4:5060         4123456789 NonQual nan
+  Contact:  1003-sip/sip:1003@192.0.2.5:5060         5123456789 Unavail nan
+  Contact:  1004-sip/sip:1004@192.0.2.6:5060         6123456789 Unknown nan
+Objects found: 7
+CONTACTS;
+        [$status, $message] = HealthChecks::deskPhoneStatus(['1000', '1001', '1002', '1003'], $contacts);
+        $this->assertSame('fail', $status);
+        $this->assertStringContainsString('1001, 1002', $message);
+        $this->assertSame('ok', HealthChecks::deskPhoneStatus(['1000', '1003'], $contacts)[0]);
+        $this->assertSame('info', HealthChecks::deskPhoneStatus(['1004'], $contacts)[0]);
+        $this->assertSame('info', HealthChecks::deskPhoneStatus(['1000'], 'Unable to connect')[0]);
+        $this->assertSame('fail', HealthChecks::deskPhoneStatus(['1000'], 'No objects found.')[0]);
+    }
+
     public function testTrunkLimitsStatusThresholds(): void
     {
         $now = 1_700_000_900;
@@ -250,10 +271,32 @@ LOG;
     {
         $this->assertSame(['ok', 'warn', 'fail', 'info', 'off', 'unknown'], HealthChecks::STATUSES);
         $this->assertSame([0, 5, 15, 60, 360, 1440], HealthChecks::INTERVALS);
-        $this->assertCount(23, HealthChecks::DEFAULTS);
+        $this->assertCount(24, HealthChecks::DEFAULTS);
 
         foreach (HealthChecks::DEFAULTS as $k => $interval) {
             $this->assertContains($interval, HealthChecks::INTERVALS);
+        }
+    }
+
+    public function testMonitoredDeskPhonesSkipsBlankAndDuplicateExtensions(): void
+    {
+        $db = getDB();
+        $prev = getSystemSetting('health_desk_phone_ids', '[]');
+        $db->exec("DELETE FROM sys_users WHERE username LIKE 'zz_hp_%'");
+        $db->exec("INSERT INTO sys_users (username, full_name, password_hash, role, extension, extension_type, is_active) VALUES
+            ('zz_hp_1', 'HP1', 'x', 'user', '7910', 'sip', 1),
+            ('zz_hp_2', 'HP2', 'x', 'user', '', 'sip', 1),
+            ('zz_hp_3', 'HP3', 'x', 'user', '7910', 'sip', 1),
+            ('zz_hp_4', 'HP4', 'x', 'user', '7911', 'sip', 0)");
+        $ids = array_map('intval', $db->query("SELECT id FROM sys_users WHERE username LIKE 'zz_hp_%' ORDER BY id")->fetchAll(PDO::FETCH_COLUMN));
+        try {
+            $db->prepare("INSERT INTO sys_settings (setting_key, setting_value) VALUES ('health_desk_phone_ids', ?)
+                ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)")->execute([json_encode($ids)]);
+            $this->assertSame(['7910'], HealthService::monitoredDeskPhones());
+        } finally {
+            $db->prepare("INSERT INTO sys_settings (setting_key, setting_value) VALUES ('health_desk_phone_ids', ?)
+                ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)")->execute([$prev]);
+            $db->exec("DELETE FROM sys_users WHERE username LIKE 'zz_hp_%'");
         }
     }
 }

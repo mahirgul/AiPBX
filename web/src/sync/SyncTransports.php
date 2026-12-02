@@ -5,6 +5,39 @@
  */
 
 require_once __DIR__ . '/ConfWriter.php';
+require_once __DIR__ . '/../priv_helper.php';
+
+/** Match only generated SIP transport listeners, excluding HTTP/WebSocket. */
+function transportJailPorts(string $config): array
+{
+    preg_match_all('/^\[[^\r\n\]]+\]\r?\ntype=transport\r?\nprotocol=(?:udp|tcp|tls)\r?\nbind=[0-9a-fA-F:.\[\]]+:([0-9]{1,5})\r?$/m', $config, $matches);
+    $ports = array_filter($matches[1], static fn(string $p): bool => (int) $p >= 1 && (int) $p <= 65535);
+    return array_values(array_unique($ports));
+}
+
+function formatTransportBind(string $addr, int $port): string
+{
+    if ($addr !== '' && str_contains($addr, ':') && $addr[0] !== '[') {
+        $addr = "[{$addr}]";
+    }
+    return "{$addr}:{$port}";
+}
+
+function syncTransportJailPorts(): void
+{
+    if (ASTERISK_CONF_DIR !== '/etc/asterisk' || getenv('AIPBX_NO_ASTERISK') === '1') {
+        return;
+    }
+    $generated = ASTERISK_PBX_DIR . '/pjsip_transports.conf';
+    $config = is_file($generated) ? file_get_contents($generated) : '';
+    if ($config === false) {
+        throw new RuntimeException('Cannot read the generated SIP transports for Fail2ban.');
+    }
+    $result = PrivHelper::run(['f2b', 'sync-sip-ports', implode(',', transportJailPorts($config))]);
+    if (!$result['success']) {
+        throw new RuntimeException('Fail2ban SIP port update failed: ' . $result['output']);
+    }
+}
 
 /**
  * A transport the administrator added (Transports page). symmetric_transport makes Asterisk answer
@@ -18,7 +51,9 @@ function buildCustomTransport(array $t, string $localNets, string $external, str
     $name = (string) preg_replace('/[^a-z0-9-]/', '', (string) $t['name']);
     $protocol = in_array($t['protocol'], ['udp', 'tcp', 'tls'], true) ? $t['protocol'] : 'udp';
     $addr = (string) preg_replace('/[^0-9a-fA-F:.]/', '', (string) $t['bind_addr']);
-    $conf = "[{$name}]\ntype=transport\nprotocol={$protocol}\nbind={$addr}:" . (int) $t['port'] . "\nsymmetric_transport=yes\n";
+    $port = max(1, min(65535, (int) $t['port']));
+    $bind = formatTransportBind($addr, $port);
+    $conf = "[{$name}]\ntype=transport\nprotocol={$protocol}\nbind={$bind}\nsymmetric_transport=yes\n";
     if ($protocol === 'tls') {
         $conf .= ($cert !== '' ? "cert_file={$cert}\n" : '') . ($key !== '' ? "priv_key_file={$key}\n" : '') . "method={$method}\n";
         if (is_file('/etc/ssl/certs/ca-certificates.crt')) {
@@ -146,7 +181,7 @@ function __syncTransportsBody() {
         $conf .= "[transport-udp]\n";
         $conf .= "type=transport\n";
         $conf .= "protocol=udp\n";
-        $conf .= "bind={$bind_udp}:{$bind_udp_port}\n";
+        $conf .= "bind=" . formatTransportBind($bind_udp, (int) $bind_udp_port) . "\n";
         $conf .= $local_net_lines;
         $conf .= $external_lines;
         $conf .= "\n";
@@ -157,7 +192,7 @@ function __syncTransportsBody() {
         $conf .= "[transport-tcp]\n";
         $conf .= "type=transport\n";
         $conf .= "protocol=tcp\n";
-        $conf .= "bind={$bind_tcp}:{$bind_tcp_port}\n";
+        $conf .= "bind=" . formatTransportBind($bind_tcp, (int) $bind_tcp_port) . "\n";
         $conf .= $local_net_lines;
         $conf .= $external_lines;
         $conf .= "\n";
@@ -168,7 +203,7 @@ function __syncTransportsBody() {
         $conf .= "[transport-tls]\n";
         $conf .= "type=transport\n";
         $conf .= "protocol=tls\n";
-        $conf .= "bind={$bind_tls}:{$bind_tls_port}\n";
+        $conf .= "bind=" . formatTransportBind($bind_tls, (int) $bind_tls_port) . "\n";
         if (!empty($tls_cert)) {
             $conf .= "cert_file={$tls_cert}\n";
         }
@@ -201,7 +236,7 @@ function __syncTransportsBody() {
         $conf .= "[transport-wss]\n";
         $conf .= "type=transport\n";
         $conf .= "protocol=wss\n";
-        $conf .= "bind={$wss_bind}:{$wss_port}\n";
+        $conf .= "bind=" . formatTransportBind($wss_bind, (int) $wss_port) . "\n";
         if (!empty($tls_cert)) {
             $conf .= "cert_file={$tls_cert}\n";
         }
@@ -218,7 +253,7 @@ function __syncTransportsBody() {
         $conf .= "[transport-ws]\n";
         $conf .= "type=transport\n";
         $conf .= "protocol=ws\n";
-        $conf .= "bind={$ws_bind}:{$ws_port}\n";
+        $conf .= "bind=" . formatTransportBind($ws_bind, (int) $ws_port) . "\n";
         $conf .= $local_net_lines;
         $conf .= $external_lines;
         $conf .= "\n";
@@ -228,9 +263,13 @@ function __syncTransportsBody() {
         $conf .= buildCustomTransport($t, $local_net_lines, $external_lines, (string) $tls_cert, (string) $tls_priv_key, $tls_method);
     }
 
-    return writeConfWithRollback("pjsip_transports.conf", $conf, function() {
+    $ok = writeConfWithRollback("pjsip_transports.conf", $conf, function() {
         AsteriskHelper::assertReloadsOk([AsteriskHelper::reloadPJSIP()], t('pending_sync.domain_transports'));
     }, t('pending_sync.domain_transports'));
+    if ($ok) {
+        syncTransportJailPorts();
+    }
+    return $ok;
 }
 
 

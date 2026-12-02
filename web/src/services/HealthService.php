@@ -127,6 +127,12 @@ class HealthService
                 'health_summary_enabled' => !empty($data['health_summary_enabled']) ? '1' : '0',
                 'health_summary_time' => $time,
             ];
+            if (array_key_exists('health_desk_phones', $data)) {
+                if (!is_string($data['health_desk_phones'])) {
+                    throw new InvalidArgumentException(t('health.err_desk_phones'));
+                }
+                $v['health_desk_phone_ids'] = json_encode(self::deskPhoneIds($db, $data['health_desk_phones']), JSON_THROW_ON_ERROR);
+            }
             $stmt = $db->prepare('INSERT INTO sys_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)');
             foreach ($v as $k => $val) {
                 $stmt->execute([$k, $val]);
@@ -144,6 +150,36 @@ class HealthService
             writeAuditLog('health', 'settings', 0, 'Health checks: ' . count($ids) . ' users, ' . count(self::extraEmails($extraText)) . ' extra addresses', 'update', $_SESSION['user_id'] ?? null);
             return t('health.saved');
         });
+    }
+
+    /** @return list<string> */
+    public static function monitoredDeskPhones(): array
+    {
+        return HealthChecks::monitoredDeskPhones();
+    }
+
+    /** @return list<int> */
+    public static function deskPhoneIds(PDO $db, string $input): array
+    {
+        if (strlen($input) > 5000) {
+            throw new InvalidArgumentException(t('health.err_desk_phones'));
+        }
+        $extensions = array_values(array_unique(preg_split('/[\s,]+/', trim($input), -1, PREG_SPLIT_NO_EMPTY)));
+        if (count($extensions) > 200 || preg_grep('/^[0-9]{1,20}$/D', $extensions, PREG_GREP_INVERT)) {
+            throw new InvalidArgumentException(t('health.err_desk_phones'));
+        }
+        if ($extensions === []) {
+            return [];
+        }
+        $placeholders = implode(',', array_fill(0, count($extensions), '?'));
+        $stmt = $db->prepare("SELECT id, extension FROM sys_users WHERE extension IN ($placeholders)
+            AND is_active = 1 AND extension_type = 'sip' ORDER BY id");
+        $stmt->execute($extensions);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        if (array_diff($extensions, array_column($rows, 'extension'))) {
+            throw new InvalidArgumentException(t('health.err_desk_phones'));
+        }
+        return array_map('intval', array_column($rows, 'id'));
     }
 
     /** "Check now" on the page: the cron run of the next minute does every check. */

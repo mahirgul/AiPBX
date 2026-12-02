@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../VpnService.php';
+require_once __DIR__ . '/../RegistrationService.php';
 /**
  * The checks of Admin → Health checks (docs/health.md). Each one returns
  * [status, message]:
@@ -23,6 +24,7 @@ final class HealthChecks
         'web' => 5,
         'chat' => 5,
         'trunks' => 5,
+        'desk_phones' => 5,
         'trunk_limits' => 5,
         'disk' => 60,
         'memory' => 15,
@@ -56,6 +58,7 @@ final class HealthChecks
                 'web' => self::web(),
                 'chat' => self::service('aipbx-chat'),
                 'trunks' => self::trunks(),
+                'desk_phones' => self::deskPhones(),
                 'trunk_limits' => self::trunkLimits(),
                 'disk' => self::disk(),
                 'memory' => self::memory(),
@@ -161,6 +164,68 @@ final class HealthChecks
         }
         $msg = sprintf(t('health.msg_trunks_ok'), count($trunks) - $unchecked);
         return ['ok', $unchecked ? $msg . ' ' . sprintf(t('health.msg_trunks_unchecked'), $unchecked) : $msg];
+    }
+
+    /** @return list<string> Active SIP extensions selected for desk phone monitoring. */
+    public static function monitoredDeskPhones(): array
+    {
+        $ids = json_decode((string) getSystemSetting('health_desk_phone_ids', '[]'), true);
+        $ids = array_values(array_filter(is_array($ids) ? $ids : [], fn($id) => is_int($id) && $id > 0));
+        if ($ids === []) {
+            return [];
+        }
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $stmt = getDB()->prepare("SELECT DISTINCT extension FROM sys_users WHERE id IN ($placeholders)
+            AND is_active = 1 AND extension_type = 'sip' AND extension IS NOT NULL AND extension <> ''
+            ORDER BY extension + 0, extension");
+        $stmt->execute($ids);
+        return array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+    }
+
+    private static function deskPhones(): array
+    {
+        $extensions = self::monitoredDeskPhones();
+        if ($extensions === []) {
+            return ['off', t('health.msg_desk_phones_none')];
+        }
+        if (getenv('AIPBX_NO_ASTERISK') === '1') {
+            return ['info', t('health.msg_desk_phones_unread')];
+        }
+        return self::deskPhoneStatus($extensions, self::sh('asterisk -rx "pjsip show contacts"'));
+    }
+
+    /** @param list<string> $extensions */
+    public static function deskPhoneStatus(array $extensions, string $contacts): array
+    {
+        if (!preg_match('/^\s*(?:Objects found:\s*\d+|No objects found\.)\s*$/mi', $contacts)) {
+            return ['info', t('health.msg_desk_phones_unread')];
+        }
+
+        $states = [];
+        foreach (RegistrationService::parseContactStates($contacts) as $key => $contact) {
+            $states[explode('/', $key, 2)[0]][] = $contact['status'];
+        }
+        $offline = [];
+        $pending = 0;
+        foreach ($extensions as $extension) {
+            $phoneStates = $states[$extension . '-sip'] ?? [];
+            if (in_array('Avail', $phoneStates, true) || in_array('NonQual', $phoneStates, true)) {
+                continue;
+            }
+            if ($phoneStates === [] || array_diff($phoneStates, ['Unavail']) === []) {
+                $offline[] = $extension;
+            } else {
+                ++$pending;
+            }
+        }
+
+        if ($offline !== []) {
+            return ['fail', sprintf(t('health.msg_desk_phones_down'), count($offline), implode(', ', array_slice($offline, 0, 15)))];
+        }
+        if ($pending > 0) {
+            return ['info', sprintf(t('health.msg_desk_phones_pending'), $pending)];
+        }
+        return ['ok', sprintf(t('health.msg_desk_phones_ok'), count($extensions))];
     }
 
     private static function disk(): array
