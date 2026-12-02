@@ -110,6 +110,10 @@ final class SyncTransportsCoverageTest extends TestCase
         $file = ASTERISK_PBX_DIR . '/pjsip_transports.conf';
         $this->assertFileExists($file);
         $conf = (string)file_get_contents($file);
+        $custom = buildCustomTransport(['name' => 'lab', 'protocol' => 'tls', 'bind_addr' => '::1',
+            'port' => 7060, 'external_address' => ''], '', '', '', '', 'tlsv1_2');
+        $this->assertStringContainsString("bind=[::1]:7060\n", $custom);
+        $this->assertSame(['5060', '5061', '7060'], transportJailPorts($conf . $custom));
 
         // [system] section
         $this->assertStringContainsString("[system]\ntype=system\ntimer_t1=600\ntimer_b=35000", $conf);

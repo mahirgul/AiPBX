@@ -22,6 +22,7 @@ class HealthController extends BaseController
             'settings' => HealthService::settings(),
             'recipientIds' => HealthService::recipientIds(),
             'users' => HealthService::candidateUsers(),
+            'monitoredDeskPhones' => HealthService::monitoredDeskPhones(),
             'runQueued' => (string) getSystemSetting('health_run_all', '0') === '1',
         ], ['title' => t('health.title')] + $notices);
     }

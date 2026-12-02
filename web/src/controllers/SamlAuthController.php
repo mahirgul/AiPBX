@@ -59,15 +59,41 @@ class SamlAuthController extends BaseController
             return;
         }
 
-        $samlResponse = trim((string)($_POST['SAMLResponse'] ?? ''));
+        $postedResponse = $_POST['SAMLResponse'] ?? '';
+        $samlResponse = is_string($postedResponse) ? trim($postedResponse) : '';
 
         if (empty($samlResponse)) {
             notify(t('saml.err_no_response', 'No SAMLResponse received from Identity Provider.'), 'danger');
             static::redirect('/login');
             return;
         }
+        if (strlen($samlResponse) > 524288 || !preg_match('/^[A-Za-z0-9+\/\r\n]+=*$/D', $samlResponse)) {
+            notify(sprintf(t('saml.err_auth_failed', 'SAML Single Sign-On failed: %s'), 'Malformed SAMLResponse'), 'danger');
+            static::redirect('/login');
+            return;
+        }
 
-        $result = SamlAuthService::processResponse($samlResponse);
+        if (!isHttpsRequest()) {
+            notify(t('saml.err_https_required'), 'warning');
+            static::redirect('/login');
+            return;
+        }
+
+        $continuation = ($_POST['saml_continue'] ?? '') === '1';
+        if ($continuation && ($_SERVER['HTTP_SEC_FETCH_SITE'] ?? 'same-origin') !== 'same-origin') {
+            http_response_code(403);
+            return;
+        }
+        if (!$continuation && SamlAuthService::pendingRequest()['id'] === '') {
+            header('Cache-Control: no-store');
+            header('Content-Type: text/html; charset=UTF-8');
+            header('Referrer-Policy: no-referrer');
+            header("Content-Security-Policy: default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+            require dirname(__DIR__, 2) . '/templates/views/saml_auth/continuation.php';
+            return;
+        }
+
+        $result = SamlAuthService::processResponse($samlResponse, $continuation);
         $isMobile = !empty($result['is_mobile']);
 
         if (!$result['success'] || empty($result['user'])) {
