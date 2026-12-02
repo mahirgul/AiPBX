@@ -11,6 +11,12 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.82.14
+
+### Changed
+
+- **Complete portal localization across all 22 languages.** Updated all 22 portal translation catalogs (`web/lang/*.php`: `az`, `bg`, `cs`, `da`, `de`, `el`, `es`, `fi`, `fr`, `hr`, `hu`, `it`, `nb`, `nl`, `pl`, `pt`, `ro`, `ru`, `sr`, `sv`, `tr`, `uk`) to full 7,298/7,298 string coverage matching English placeholders and HTML tags.
+
 ## 1.82.13
 
 ### Added
