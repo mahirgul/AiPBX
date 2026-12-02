@@ -11,6 +11,21 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.82.13
+
+### Added
+
+- **Opt-in desk phone registration health check (#180).** Added **Desk phone registrations** under **Admin → Health checks** (`HealthService` / `HealthChecks`), monitoring selected active SIP extensions' desk-phone contacts (`-sip`) while ignoring browser/mobile-only registrations.
+- **SAML first-party continuation step (#175).** When browsers withhold the cross-site `SameSite=None` state cookie on the IdP POST to `/auth/saml/acs`, AiPBX serves a strict CSP continuation form backed by the `__Host-aipbx_saml_continue` (`SameSite=Lax`) cookie issued at sign-in start, with 512 KiB / base64 validation and early request-ID verification.
+
+### Security
+
+- **Fail2ban dynamic SIP port synchronization (#181).** Applying PJSIP transports now updates `/etc/fail2ban/jail.d/za-ai-pbx-sip-ports.local` via `aipbx-priv f2b sync-sip-ports` using configured UDP/TCP/TLS ports (plus active transitional listeners), with `0600` lockfile permissions and bounded `flock` / `fail2ban-client` timeouts; bracketed IPv6 transport binds (`bind=[addr]:port`) and kept `Header always set` for Apache `X-Frame-Options` and `Content-Security-Policy`.
+
+### Changed
+
+- **Turkish localization & streamlined README.** Added Turkish translations for the desk-phone health check and SAML continuation flow, removed the stale What's New block from `README.md`, and trimmed `README.md` for readability.
+
 ## 1.82.12
 
 ### Added

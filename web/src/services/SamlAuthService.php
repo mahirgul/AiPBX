@@ -39,6 +39,7 @@ class SamlAuthService
     private const XMLDSIG_NS = 'http://www.w3.org/2000/09/xmldsig#';
     private const EXC_C14N = 'http://www.w3.org/2001/10/xml-exc-c14n#';
     private const STATE_COOKIE = 'aipbx_saml_request';
+    private const CONTINUATION_COOKIE = '__Host-aipbx_saml_continue';
     private const STATE_TTL = 600;
 
     private const DIGEST_ALGORITHMS = [
@@ -210,21 +211,37 @@ XML;
     /**
      * Remembers in this browser which AuthnRequest it started.
      *
-     * A cookie of its own: the IdP posts the response cross-site, and the Lax session cookie is
-     * not sent with that POST, so nothing in the session can be read at the ACS.
+     * The IdP posts cross-site, so its initial response uses the SameSite=None cookie.
+     * If the browser withholds it, the portal's continuation form uses the Lax cookie
+     * issued for the same request at sign-in start.
      */
     private static function rememberRequest(string $requestId, bool $isMobile): void
     {
         $value = $requestId . '.' . ($isMobile ? '1' : '0');
-        $_COOKIE[self::STATE_COOKIE] = $value;
-        if (!headers_sent()) {
-            setcookie(self::STATE_COOKIE, $value, [
-                'expires'  => time() + self::STATE_TTL,
-                'path'     => '/auth/saml/',
-                'secure'   => true,
-                'httponly' => true,
-                'samesite' => 'None',
-            ]);
+        self::writeRequestCookies($value, time() + self::STATE_TTL);
+    }
+
+    private static function writeRequestCookies(string $value, int $expires): void
+    {
+        $cookies = [
+            self::STATE_COOKIE => ['/auth/saml/', 'None'],
+            self::CONTINUATION_COOKIE => ['/', 'Lax'],
+        ];
+        foreach ($cookies as $name => [$path, $sameSite]) {
+            if ($value === '') {
+                unset($_COOKIE[$name]);
+            } else {
+                $_COOKIE[$name] = $value;
+            }
+            if (!headers_sent()) {
+                setcookie($name, $value, [
+                    'expires' => $expires,
+                    'path' => $path,
+                    'secure' => true,
+                    'httponly' => true,
+                    'samesite' => $sameSite,
+                ]);
+            }
         }
     }
 
@@ -233,9 +250,13 @@ XML;
      *
      * @return array{id: string, mobile: bool}
      */
-    public static function pendingRequest(): array
+    public static function pendingRequest(bool $continuation = false): array
     {
-        $value = (string)($_COOKIE[self::STATE_COOKIE] ?? '');
+        $primary = (string) ($_COOKIE[self::STATE_COOKIE] ?? '');
+        $value = $continuation ? (string) ($_COOKIE[self::CONTINUATION_COOKIE] ?? '') : $primary;
+        if ($continuation && $primary !== '' && !hash_equals($primary, $value)) {
+            return ['id' => '', 'mobile' => false];
+        }
         if (!preg_match('/^(_[0-9a-f]{32})\\.([01])$/', $value, $m)) {
             return ['id' => '', 'mobile' => false];
         }
@@ -244,16 +265,7 @@ XML;
 
     private static function clearPendingRequest(): void
     {
-        unset($_COOKIE[self::STATE_COOKIE]);
-        if (!headers_sent()) {
-            setcookie(self::STATE_COOKIE, '', [
-                'expires'  => time() - 3600,
-                'path'     => '/auth/saml/',
-                'secure'   => true,
-                'httponly' => true,
-                'samesite' => 'None',
-            ]);
-        }
+        self::writeRequestCookies('', time() - 3600);
     }
 
     /**
@@ -736,14 +748,21 @@ XML;
      *
      * @return array{success: bool, user?: array<string, mixed>, error?: string, is_mobile?: bool, name_id?: string, session_index?: string}
      */
-    public static function processResponse(string $samlResponseB64): array
+    public static function processResponse(string $samlResponseB64, bool $continuation = false): array
     {
-        $pending = self::pendingRequest();
+        $pending = self::pendingRequest($continuation);
         $isMobile = $pending['mobile'];
         $fail = static fn(string $error): array => ['success' => false, 'error' => $error, 'is_mobile' => $isMobile];
 
-        if (empty($samlResponseB64)) {
+        if ($pending['id'] === '') {
+            return $fail('SAML response does not match a sign-in started in this browser. Start the sign-in from the AiPBX login page.');
+        }
+
+        if ($samlResponseB64 === '') {
             return $fail('Empty SAMLResponse received');
+        }
+        if (strlen($samlResponseB64) > 524288 || !preg_match('/^[A-Za-z0-9+\/\r\n]+=*$/D', $samlResponseB64)) {
+            return $fail('Malformed base64 SAMLResponse');
         }
 
         $xml = base64_decode($samlResponseB64, true);
@@ -823,7 +842,7 @@ XML;
         if ($inResponseTo === '' && ($sigResult['signed'] ?? '') === 'response') {
             $inResponseTo = (string)$dom->documentElement->getAttribute('InResponseTo');
         }
-        if ($pending['id'] === '' || $inResponseTo === '' || !hash_equals($pending['id'], $inResponseTo)) {
+        if ($inResponseTo === '' || !hash_equals($pending['id'], $inResponseTo)) {
             return $fail('SAML response does not match a sign-in started in this browser. Start the sign-in from the AiPBX login page.');
         }
 
