@@ -556,4 +556,27 @@ final class PluginAndApiV1Test extends TestCase
             exec('rm -rf ' . escapeshellarg($dir));
         }
     }
+
+    public function testEnablingAPluginRestoresItsWorkerFlag(): void
+    {
+        $this->installMovedPluginFixture('auto-dialer');
+        $db = getDB();
+        try {
+            PluginManager::disable('auto-dialer', 'test-csrf-token');
+            $this->assertSame(0, (int) $db->query("SELECT worker_enabled FROM sys_plugins WHERE slug = 'auto-dialer'")->fetchColumn());
+
+            $this->assertTrue(PluginManager::enable('auto-dialer', 'test-csrf-token')['success']);
+            $this->assertSame(1, (int) $db->query("SELECT worker_enabled FROM sys_plugins WHERE slug = 'auto-dialer'")->fetchColumn(),
+                're-enabling must restore worker_enabled from the manifest');
+            $this->assertTrue(PluginManager::getPlugin('auto-dialer')['worker_enabled']);
+
+            // A row installed before the worker hook existed is healed by the manifest.
+            $db->exec("UPDATE sys_plugins SET worker_enabled = 0 WHERE slug = 'auto-dialer'");
+            PluginManager::resetCache();
+            $this->assertTrue(PluginManager::getPlugin('auto-dialer')['worker_enabled'],
+                'the manifest worker hook must not stay masked by a stale flag');
+        } finally {
+            PluginManager::disable('auto-dialer', 'test-csrf-token');
+        }
+    }
 }
