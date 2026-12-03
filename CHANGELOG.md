@@ -11,6 +11,16 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.82.15
+
+### Added
+
+- **Remote & encrypted backup storage (#182).** Added `aipbx-backup-storage` and extended `aipbx-backup`, `aipbx-restore`, `aipbx-priv`, `BackupService`, `BackupController`, and **System → Backup & Restore** with:
+  - Configurable backup schedule (`daily`, `weekly`, `monthly`, or `disabled` with hour/minute selection) and count-based + day-based retention.
+  - Pre-storage client-side archive encryption (`openssl` AES-256-CBC PBKDF2 + SHA-256 manifest) and passphrase prompt on fresh-server restore.
+  - Off-site remote storage targets (`S3`, `SFTP`, `FTP/FTPS`, `NFS`), connection testing, remote backup listing, and one-click remote pull & restore (DR).
+  - Structured `backup-status.json` reporting, admin health/notice alerts, and failed-backup notifications.
+
 ## 1.82.14
 
 ### Changed

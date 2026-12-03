@@ -47,6 +47,11 @@ PACKAGES=(
   sox
   libsox-fmt-all
   rsync
+  age
+  rclone
+  restic
+  sshpass
+  nfs-common
   libtiff-tools
   postfix
   libsasl2-modules
@@ -60,7 +65,7 @@ PACKAGES=(
   curl
   # Problem recording (System -> Problem recording) captures RTP audio with it.
   tcpdump
-  # Reads /etc/cron.d/aipbx (queue sync, the 02:30 backup, phone discovery,
+  # Reads /etc/cron.d/aipbx (queue sync, the backup scheduler, phone discovery,
   # retention). Ubuntu server images ship it; a minimal one — a cloud image,
   # the container — does not, and then every scheduled job silently never runs.
   cron

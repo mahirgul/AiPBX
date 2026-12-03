@@ -63,8 +63,8 @@ cat > /etc/cron.d/aipbx << 'CRON'
 # Daily check for a new AiPBX release (shown on the portal's System Update page)
 37 4 * * * root /usr/local/sbin/aipbx-update --check >/dev/null 2>&1
 
-# Daily backup of the database and configuration (/var/backups/aipbx-daily, 14 days)
-30 2 * * * root /usr/local/sbin/aipbx-backup >/dev/null 2>&1
+# Database and configuration backup (default: daily at 02:30, configurable in the portal)
+* * * * * root /usr/local/sbin/aipbx-backup --scheduled >/dev/null 2>&1
 
 # Health checks: the checks that are due, alarm e-mails, daily summary (Admin -> Health checks)
 * * * * * root /usr/local/bin/aipbx_health.php >/dev/null 2>&1

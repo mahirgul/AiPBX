@@ -1,0 +1,591 @@
+#!/usr/bin/python3 -I
+"""Root-only encryption, transport and incremental storage for AiPBX backups."""
+
+import configparser
+from contextlib import contextmanager
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+from urllib.parse import quote, urlsplit
+
+STATE = Path('/var/lib/aipbx-system')
+PRIVATE = STATE / 'private'
+SETTINGS = PRIVATE / 'backup-storage.json'
+RESTORE = '/usr/local/sbin/aipbx-restore'
+NAME = r'aipbx-[0-9]{8}-[0-9]{4}(?:-[a-z-]{1,20})?'
+ARCHIVE = re.compile(rf'({NAME})\.(tar\.gz(?:\.age)?)\Z')
+SNAPSHOT = re.compile(r'[0-9a-f]{64}\Z')
+HOST = re.compile(r'(?:[A-Za-z0-9][A-Za-z0-9.-]{0,252}|\[[0-9A-Fa-f:]{2,45}\])\Z')
+SEGMENT = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z')
+IDENTITY = re.compile(r'AGE-SECRET-KEY-1[023456789ACDEFGHJKLMNPQRSTUVWXYZ]{58}\Z')
+SECRET_FIELDS = ('identity', 'secret', 'ssh_key', 'restic_password')
+TOOLS = {'age': '/usr/bin/age', 'age-keygen': '/usr/bin/age-keygen',
+         'rclone': '/usr/bin/rclone', 'restic': '/usr/bin/restic',
+         'mount': '/usr/bin/mount', 'umount': '/usr/bin/umount', 'tar': '/usr/bin/tar', 'curl': '/usr/bin/curl'}
+
+
+class BackupError(Exception):
+    pass
+
+
+def run(tool, args, *, data=None, source=None, output=None, cwd=None, timeout=21600, config=None, environment=None):
+    env = {'PATH': '/usr/bin:/usr/sbin:/bin:/sbin', 'HOME': '/root', 'LC_ALL': 'C'}
+    if config:
+        env.update(RCLONE_CONFIG=str(config), RCLONE_CONTIMEOUT='8s',
+                   RCLONE_TIMEOUT='30s', RCLONE_RETRIES='2', RCLONE_LOW_LEVEL_RETRIES='2')
+    if environment:
+        env.update(environment)
+    try:
+        # Publish only fixed diagnostics. Provider responses can contain credentials.
+        with subprocess.Popen([TOOLS[tool], *map(str, args)], cwd=cwd, env=env,
+                              stdin=source if source is not None else subprocess.PIPE, stdout=output or subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, start_new_session=True) as child:
+            try:
+                captured, _ = child.communicate(data, timeout=timeout)
+            except BaseException:
+                try:
+                    os.killpg(child.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                child.wait()
+                raise
+            if child.returncode:
+                raise BackupError(f'{tool} operation failed')
+            return captured
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise BackupError(f'{tool} is unavailable or timed out') from error
+
+
+def atomic(path, value, public=False):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as out:
+        temporary = Path(out.name)
+        try:
+            out.write(json.dumps(value).encode())
+            out.flush()
+            os.fsync(out.fileno())
+            if public:
+                os.fchmod(out.fileno(), 0o644)
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def settings():
+    try:
+        return json.loads(SETTINGS.read_text())
+    except FileNotFoundError:
+        return {'type': 'none', 'mode': 'archive', 'encrypted': False}
+
+
+def clean_path(value):
+    return not value or all(SEGMENT.fullmatch(part) for part in value.split('/'))
+
+
+def secret_file(directory, name, value):
+    path = directory / name
+    fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    with os.fdopen(fd, 'w') as stream:
+        stream.write(value + '\n')
+    return path
+
+
+def recipient(directory, identity):
+    if not IDENTITY.fullmatch(identity):
+        raise BackupError('Enter an age X25519 recovery key')
+    path = secret_file(directory, 'identity', identity)
+    public = run('age-keygen', ['-y', path], timeout=10).decode().strip()
+    return path, public
+
+
+def text(value, maximum=4096):
+    if not isinstance(value, str) or len(value) > maximum or '\0' in value or '\r' in value:
+        raise BackupError('Invalid backup storage setting')
+    return value
+
+
+def validate(data, old, work):
+    if not isinstance(data, dict):
+        raise BackupError('Invalid backup storage settings')
+    kind = text(data.get('type', 'none'), 16)
+    mode = text(data.get('mode', 'archive'), 16)
+    if kind not in ('none', 's3', 'sftp', 'ftp', 'ftps', 'nfs') or mode not in ('archive', 'restic'):
+        raise BackupError('Unknown storage protocol or backup mode')
+    result = {'type': kind, 'mode': mode, 'encrypted': data.get('encrypted') is True,
+              'recordings': mode == 'restic' and data.get('recordings') is True}
+    keep = text(data.get('remote_keep', '14'), 3)
+    if not re.fullmatch(r'[0-9]{1,3}', keep) or not 1 <= int(keep) <= 365:
+        raise BackupError('Remote retention must be between 1 and 365')
+    result['remote_keep'] = int(keep)
+    for field in SECRET_FIELDS:
+        provided = text(data.get(field, ''), 8192)
+        if field in ('identity', 'ssh_key'):
+            provided = provided.strip()
+        elif any(ord(character) < 32 for character in provided):
+            raise BackupError('Enter storage passwords on a single line')
+        previous = old.get(field, '') if field in ('identity', 'restic_password') or old.get('type') == kind else ''
+        result[field] = provided or previous
+    if result['encrypted']:
+        _, result['recipient'] = recipient(work, result['identity'])
+    if mode == 'restic' and (len(result['restic_password']) < 12 or '\n' in result['restic_password']):
+        raise BackupError('Enter a restic recovery password of at least 12 characters')
+    if kind == 'none':
+        return result
+
+    # Restrict protocol fields before passing them to a client or into a config file.
+    for field in ('host', 'port', 'endpoint', 'region', 'bucket', 'path', 'export', 'user', 'known_hosts'):
+        result[field] = text(data.get(field, ''), 16384 if field == 'known_hosts' else 512).strip()
+        if field != 'known_hosts' and '\n' in result[field]:
+            raise BackupError('Invalid multiline storage setting')
+    if not clean_path(result['path']):
+        raise BackupError('Enter a relative backup folder without traversal')
+    if kind == 's3':
+        if not re.fullmatch(r'[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]', result['bucket']):
+            raise BackupError('Invalid S3 bucket')
+        if not SEGMENT.fullmatch(result['region'] or 'us-east-1'):
+            raise BackupError('Invalid S3 region')
+        endpoint = urlsplit(result['endpoint'])
+        if result['endpoint'] and (endpoint.scheme != 'https' or not endpoint.hostname or endpoint.username
+                                   or endpoint.password or endpoint.path not in ('', '/')
+                                   or endpoint.query or endpoint.fragment or not 1 <= (endpoint.port or 443) <= 65535):
+            raise BackupError('Enter an HTTPS S3 endpoint')
+        if not re.fullmatch(r'[A-Za-z0-9_=-]{1,128}', result['user']) or not result['secret'] or '\n' in result['secret']:
+            raise BackupError('Enter S3 access and secret keys')
+        result['path_style'] = data.get('path_style') is True
+        return result
+
+    if not HOST.fullmatch(result['host']):
+        raise BackupError('Invalid remote host')
+    if kind == 'nfs':
+        if not result['export'].startswith('/') or not clean_path(result['export'][1:]):
+            raise BackupError('Enter an absolute NFS export path')
+        return result
+
+    port = result['port'] or ('22' if kind == 'sftp' else '21')
+    if not re.fullmatch(r'[0-9]{1,5}', port) or not 1 <= int(port) <= 65535:
+        raise BackupError('Invalid storage port')
+    result['port'] = str(int(port))
+    if not re.fullmatch(r'[A-Za-z0-9_@.+-]{1,128}', result['user']):
+        raise BackupError('Invalid storage login')
+    if not result['secret'] and not (kind == 'sftp' and result['ssh_key']):
+        raise BackupError('Enter storage credentials')
+    if kind == 'sftp':
+        keys = result['known_hosts'].splitlines()
+        if not keys or any(not re.fullmatch(r'[^\s]+ (?:ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)) [A-Za-z0-9+/=]+(?: [^\r\n]*)?', line) for line in keys):
+            raise BackupError('Enter the pinned SSH server key in known_hosts format')
+    if kind == 'ftp' and not result['encrypted']:
+        raise BackupError('Plain FTP requires encrypted archives')
+    return result
+
+
+@contextmanager
+def temporary():
+    with tempfile.TemporaryDirectory(prefix='backup-storage.', dir=PRIVATE) as directory:
+        yield Path(directory)
+
+
+@contextmanager
+def backend(cfg, work):
+    kind = cfg['type']
+    if kind == 'none':
+        raise BackupError('Configure a remote backup destination first')
+    config = work / 'rclone.conf'
+    parser = configparser.ConfigParser(interpolation=None)
+    if kind == 'nfs':
+        # Keep the mount outside TemporaryDirectory's recursive cleanup. A failed
+        # unmount must never cause cleanup to traverse files on the backup server.
+        mountpoint = Path(tempfile.mkdtemp(prefix='backup-nfs.', dir=PRIVATE))
+        try:
+            run('mount', ['-t', 'nfs', '-o', 'nosuid,nodev,noexec,nosymfollow,soft,timeo=50,retrans=2,retry=0',
+                          cfg['host'] + ':' + cfg['export'], mountpoint], timeout=25)
+        except BackupError:
+            mountpoint.rmdir()
+            raise
+        try:
+            secret_file(work, 'rclone.conf', '')
+            yield config, str(mountpoint / cfg['path'])
+        finally:
+            run('umount', ['-l', mountpoint], timeout=10)
+            mountpoint.rmdir()
+        return
+    if kind == 's3':
+        options = {'type': 's3', 'provider': 'Other' if cfg['endpoint'] else 'AWS',
+                   'region': cfg['region'] or 'us-east-1', 'endpoint': cfg['endpoint'],
+                   'access_key_id': cfg['user'], 'secret_access_key': cfg['secret'],
+                   'force_path_style': str(cfg['path_style']).lower()}
+        base = 'aipbx:' + cfg['bucket']
+    else:
+        options = {'type': 'sftp' if kind == 'sftp' else 'ftp', 'host': cfg['host'].strip('[]'),
+                   'port': cfg['port'], 'user': cfg['user']}
+        base = 'aipbx:'
+        if cfg['secret']:
+            options['pass'] = run('rclone', ['obscure', '-'], data=cfg['secret'].encode(), timeout=10).decode().strip()
+        if kind == 'sftp':
+            options['known_hosts_file'] = str(secret_file(work, 'known_hosts', cfg['known_hosts']))
+            options['disable_hashcheck'] = 'true'
+            options['shell_type'] = 'none'
+            if cfg['ssh_key']:
+                options['key_file'] = str(secret_file(work, 'ssh_key', cfg['ssh_key']))
+        elif kind == 'ftps':
+            options['explicit_tls'] = 'true'
+    parser['aipbx'] = options
+    with config.open('x') as out:
+        parser.write(out)
+    yield config, location(base, cfg['path']) if cfg['path'] else base
+
+
+def location(base, path):
+    return base.rstrip('/') + ('' if base.endswith(':') else '/') + path
+
+
+def rclone(config, command, *args, timeout=21600):
+    return run('rclone', ['--contimeout', '8s', '--timeout', '30s', '--retries', '2',
+                         '--low-level-retries', '2', command, *args], config=config, timeout=timeout)
+
+
+def encrypt(directory, cfg):
+    if not cfg.get('encrypted'):
+        return
+    archive = directory / 'backup.age'
+    files = [directory.name + '/' + p for p in ('db.sql.gz', 'config.tgz', 'version') if (directory / p).is_file()]
+    command = [TOOLS['tar'], '-czf', '-', '-C', directory.parent, *files]
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as packed:
+        try:
+            run('age', ['-r', cfg['recipient'], '-o', archive], source=packed.stdout)
+        finally:
+            packed.stdout.close()
+        if packed.wait():
+            raise BackupError('Could not package the backup for encryption')
+    for filename in ('db.sql.gz', 'config.tgz'):
+        (directory / filename).unlink()
+
+
+def decrypt(source, output, cfg, work):
+    custom = sys.stdin.buffer.read(257).decode().strip()
+    path, _ = recipient(work, custom or cfg.get('identity', ''))
+    run('age', ['-d', '-i', path, '-o', output, source])
+
+
+def archive_catalog(config, base):
+    try:
+        raw = rclone(config, 'cat', location(base, 'archives/catalog.json'), '--count', '1048577', timeout=10)
+        catalog = json.loads(raw) if len(raw) <= 1048576 else {}
+    except (BackupError, ValueError):
+        return {}
+    if not isinstance(catalog, dict):
+        return {}
+    return {name: item for name, item in catalog.items()
+            if ARCHIVE.fullmatch(name) and isinstance(item, dict)
+            and re.fullmatch(r'[0-9a-f]{64}', str(item.get('sha256', '')))
+            and re.fullmatch(r'(?:[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5})?', str(item.get('version', '')))}
+
+
+def archives(config, base, catalog=None):
+    raw = rclone(config, 'lsjson', location(base, 'archives'), '--files-only', '--max-depth', '1', timeout=20)
+    if catalog is None:
+        catalog = archive_catalog(config, base)
+    rows = []
+    for item in json.loads(raw):
+        name = item.get('Name', '')
+        if ARCHIVE.fullmatch(name):
+            rows.append({'name': name, 'size': int(item['Size']), 'date': str(item.get('ModTime', ''))[:40],
+                         'version': catalog.get(name, {}).get('version', ''), 'encrypted': name.endswith('.age')})
+    return sorted(rows, key=lambda row: row['name'].split('.', 1)[0], reverse=True)
+
+
+def digest(source):
+    with source.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def transfer(cfg, config, local, remote, upload, timeout=21600):
+    if cfg['type'] != 'ftps':
+        source, destination = (local, remote) if upload else (remote, local)
+        rclone(config, 'copyto', source, destination, timeout=timeout)
+        return
+    # Some bundled rclone FTP clients close the TLS data connection before the
+    # last buffers are written. Use curl for the FTPS data stream while rclone
+    # continues to handle listing, renames and retention.
+    path = quote(remote.removeprefix('aipbx:').lstrip('/'), safe='/')
+    url = f'ftp://{cfg["host"]}:{cfg["port"]}/{path}'
+    credentials = f'{cfg["user"]}:{cfg["secret"]}'.replace('\\', '\\\\').replace('"', '\\"')
+    arguments = ['--disable', '--config', '-', '--ssl-reqd', '--fail', '--silent', '--show-error',
+                 '--connect-timeout', '8', '--speed-time', '30', '--speed-limit', '1',
+                 '--retry', '2', '--retry-all-errors', '--upload-file' if upload else '--output', local, url]
+    run('curl', arguments, data=f'user = "{credentials}"\n'.encode(), timeout=timeout)
+
+
+def publish(cfg, config, source, final):
+    partial = final + '.partial-' + secrets.token_hex(8)
+    try:
+        transfer(cfg, config, source, partial, upload=True)
+        rclone(config, 'moveto', partial, final, '--ignore-times')
+    except BackupError:
+        try:
+            rclone(config, 'deletefile', partial, timeout=15)
+        except BackupError:
+            pass
+        raise
+
+
+def prepare_archive_path(cfg, config):
+    # Older FTP servers cannot list a nested path until each parent exists.
+    if cfg['type'] in ('ftp', 'ftps'):
+        folder = 'aipbx:'
+        for part in filter(None, [*cfg['path'].split('/'), 'archives']):
+            folder = location(folder, part)
+            rclone(config, 'mkdir', folder, timeout=15)
+
+
+def push_archive(cfg, directory, name, work):
+    source = directory / 'backup.age'
+    suffix = '.tar.gz.age'
+    if not source.is_file():
+        if cfg.get('encrypted'):
+            raise BackupError('An encrypted backup archive is required for this destination')
+        source = work / 'archive.tar.gz'
+        suffix = '.tar.gz'
+        members = [name + '/' + p for p in ('db.sql.gz', 'config.tgz', 'version') if (directory / p).is_file()]
+        run('tar', ['-czf', source, '-C', directory.parent, *members])
+    version_file = directory / 'version'
+    version = version_file.read_text().strip() if version_file.is_file() else ''
+    metadata = {'version': version, 'sha256': digest(source)}
+    with backend(cfg, work) as (config, base):
+        prepare_archive_path(cfg, config)
+        prefix = location(base, 'archives/')
+        filename = name + suffix
+        publish(cfg, config, source, prefix + filename)
+        catalog = archive_catalog(config, base)
+        catalog[filename] = metadata
+        # Always retain the archive we just published, including on hosts with clocks
+        # that went backwards.
+        others = [row['name'] for row in archives(config, base, catalog) if row['name'] != filename]
+        kept = [filename] + others[:cfg['remote_keep'] - 1]
+        index = work / 'catalog.json'
+        index.write_text(json.dumps({entry: catalog[entry] for entry in kept if entry in catalog}))
+        publish(cfg, config, index, prefix + 'catalog.json')
+        for entry in others[cfg['remote_keep'] - 1:]:
+            rclone(config, 'deletefile', prefix + entry, timeout=20)
+
+
+@contextmanager
+def restic_repository(cfg, work):
+    password = secret_file(work, 'restic-password', cfg.get('restic_password', ''))
+    options = ['--password-file', str(password), '--no-cache']
+    kind = cfg['type']
+    if kind in ('none', 'ftp', 'ftps'):
+        repository = Path('/var/backups/aipbx-restic')
+        repository.mkdir(mode=0o700, exist_ok=True)
+        yield ['--repo', str(repository), *options], None
+    elif kind == 'nfs':
+        with backend(cfg, work) as (_, base):
+            yield ['--repo', location(base, 'snapshots'), *options], None
+    elif kind == 's3':
+        region = cfg['region'] or 'us-east-1'
+        endpoint = cfg['endpoint'].rstrip('/') or f'https://s3.{region}.amazonaws.com'
+        base = location(endpoint, cfg['bucket'])
+        if cfg['path']:
+            base = location(base, cfg['path'])
+        env = {'AWS_ACCESS_KEY_ID': cfg['user'], 'AWS_SECRET_ACCESS_KEY': cfg['secret'],
+               'AWS_DEFAULT_REGION': region}
+        bucket_lookup = 'path' if cfg['path_style'] else 'auto'
+        yield ['--repo', 's3:' + location(base, 'snapshots'), *options,
+               '-o', 's3.bucket-lookup=' + bucket_lookup], env
+    else:
+        known_hosts = secret_file(work, 'known_hosts', cfg['known_hosts'])
+        config = ['Host aipbx-backup', f'Hostname {cfg["host"].strip("[]")}', f'Port {cfg["port"]}',
+                  f'User {cfg["user"]}', 'ConnectTimeout 8', 'ServerAliveInterval 15', 'ServerAliveCountMax 2',
+                  'StrictHostKeyChecking yes', f'UserKnownHostsFile {known_hosts}',
+                  'GlobalKnownHostsFile /dev/null', 'IdentityAgent none']
+        if cfg['ssh_key']:
+            key = secret_file(work, 'ssh_key', cfg['ssh_key'])
+            config += [f'IdentityFile {key}', 'IdentitiesOnly yes']
+        ssh_config = secret_file(work, 'ssh_config', '\n'.join(config))
+        command = f'/usr/bin/ssh -F {ssh_config} -s aipbx-backup sftp'
+        if cfg['secret']:
+            secret = secret_file(work, 'ssh_password', cfg['secret'])
+            command = f'/usr/bin/sshpass -f {secret} ' + command
+        folder = location(cfg['path'], 'snapshots') if cfg['path'] else 'snapshots'
+        yield ['--repo', 'sftp:aipbx-backup:' + folder, *options, '-o', 'sftp.command=' + command], None
+
+
+def snapshot(cfg, directory, work, maximum, days):
+    # Stable paths let restic select a parent snapshot. Staging copies are hard links on
+    # the usual single filesystem and streamed copies when the backup directory is separate.
+    staging = PRIVATE / 'restic-input'
+    if staging.exists():
+        shutil.rmtree(staging)
+    staging.mkdir(mode=0o700)
+    try:
+        files = []
+        for name in ('db.sql.gz', 'config.tgz', 'version'):
+            source = directory / name
+            if source.is_file():
+                dest = staging / name
+                try:
+                    os.link(source, dest)
+                except OSError:
+                    shutil.copyfile(source, dest)
+                files.append(dest)
+        recordings = Path('/var/spool/asterisk/monitor')
+        if cfg.get('recordings') and recordings.is_dir():
+            files.append(recordings)
+        with restic_repository(cfg, work) as (arguments, environment):
+            try:
+                run('restic', [*arguments, 'cat', 'config'], environment=environment, timeout=30)
+            except BackupError:
+                run('restic', [*arguments, 'init'], environment=environment, timeout=45)
+            run('restic', [*arguments, 'backup', '--host', 'aipbx', '--tag', 'aipbx', *files], environment=environment)
+            retention = ['--keep-last', maximum] if int(maximum) else ['--keep-within', days + 'd']
+            run('restic', [*arguments, 'forget', '--host', 'aipbx', '--tag', 'aipbx',
+                           '--group-by', 'host,tags', *retention, '--prune'], environment=environment)
+    finally:
+        shutil.rmtree(staging)
+
+
+def restore_archive(file):
+    result = subprocess.run([RESTORE, '--import', file], stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False, timeout=3600)
+    name = result.stdout.decode().strip().splitlines()[-1:] if result.returncode == 0 else []
+    if not name or not re.fullmatch(NAME, name[0]):
+        raise BackupError('The downloaded archive could not be imported')
+    return name[0]
+
+
+def pull(cfg, name, work):
+    if not ARCHIVE.fullmatch(name):
+        raise BackupError('Invalid remote backup name')
+    with backend(cfg, work) as (config, base):
+        metadata = archive_catalog(config, base).get(name)
+        transfer(cfg, config, work / name, location(base, 'archives/') + name, upload=False)
+    if metadata and digest(work / name) != metadata['sha256']:
+        raise BackupError('The downloaded archive checksum does not match')
+    return restore_archive(work / name)
+
+
+def snapshots(cfg, work):
+    with restic_repository(cfg, work) as (arguments, environment):
+        data = json.loads(run('restic', [*arguments, 'snapshots', '--json', '--tag', 'aipbx',
+                                         '--host', 'aipbx'], environment=environment, timeout=20))
+        return [{'name': item['id'], 'date': item['time'], 'size': 0} for item in data if SNAPSHOT.fullmatch(item['id'])]
+
+
+def pull_snapshot(cfg, name, work):
+    if not SNAPSHOT.fullmatch(name):
+        raise BackupError('Invalid snapshot ID')
+    folder = work / 'aipbx-archive'
+    folder.mkdir()
+    with restic_repository(cfg, work) as (arguments, environment):
+        for file in ('db.sql.gz', 'config.tgz', 'version'):
+            with (folder / file).open('wb') as out:
+                run('restic', [*arguments, 'dump', name, str(PRIVATE / 'restic-input' / file)], output=out, environment=environment)
+    bundle = work / 'restore.tar.gz'
+    run('tar', ['-czf', bundle, '-C', work, folder.name])
+    return restore_archive(bundle)
+
+
+def extract_recordings(cfg, name, target, work):
+    if not SNAPSHOT.fullmatch(name) or not target.is_absolute() or target.exists() or target.is_symlink():
+        raise BackupError('Specify a snapshot ID and a new absolute destination directory')
+    target.mkdir(mode=0o700)
+    with restic_repository(cfg, work) as (arguments, environment):
+        run('restic', [*arguments, 'restore', name, '--target', target,
+                       '--include', '/var/spool/asterisk/monitor'], environment=environment)
+
+
+def test_destination(cfg, work):
+    with backend(cfg, work) as (config, base):
+        prepare_archive_path(cfg, config)
+        remote = location(base, 'archives/aipbx-probe-') + secrets.token_hex(16)
+        probe = work / 'probe'
+        probe.write_bytes(b'AiPBX storage connection test\n')
+        try:
+            transfer(cfg, config, probe, remote, upload=True, timeout=15)
+        finally:
+            rclone(config, 'deletefile', remote, timeout=15)
+
+
+def main(args):
+    if os.geteuid() != 0:
+        raise BackupError('Root required')
+    if not args:
+        raise BackupError('Specify a backup storage operation')
+    if not PRIVATE.is_dir():
+        subprocess.run(['/usr/local/sbin/aipbx-system-state', 'prepare'], check=True)
+    operation, *params = args
+    cfg = settings()
+    with temporary() as work:
+        if operation == 'configure' and not params:
+            data = json.loads(sys.stdin.buffer.read(65537))
+            with open('/run/aipbx-restore.lock', 'a') as restore_lock, open('/run/aipbx-backup.lock', 'a') as backup_lock:
+                try:
+                    fcntl.flock(restore_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    fcntl.flock(backup_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError as error:
+                    raise BackupError('Wait until the backup or restore finishes') from error
+                atomic(SETTINGS, validate(data, settings(), work))
+        elif operation == 'settings' and not params:
+            print(json.dumps({key: value for key, value in cfg.items() if key not in SECRET_FIELDS}))
+        elif operation == 'target' and not params:
+            print(cfg['type'])
+        elif operation == 'seal' and len(params) == 1:
+            encrypt(Path(params[0]), cfg)
+        elif operation == 'decrypt' and len(params) == 2:
+            decrypt(Path(params[0]), Path(params[1]), cfg, work)
+        elif operation == 'snapshot' and len(params) == 3:
+            path, count, days = params
+            if cfg['mode'] == 'restic':
+                snapshot(cfg, Path(path), work, count, days)
+        elif operation == 'push' and len(params) == 2:
+            if cfg['type'] != 'none':
+                push_archive(cfg, Path(params[0]), params[1], work)
+        elif operation == 'test' and not params:
+            test_destination(cfg, work)
+        elif operation == 'remote-list' and not params:
+            with backend(cfg, work) as (config, base):
+                print(json.dumps(archives(config, base)))
+        elif operation == 'snapshot-list' and not params:
+            print(json.dumps(snapshots(cfg, work)))
+        elif operation in ('remote-pull', 'snapshot-pull') and len(params) == 1:
+            print((pull if operation == 'remote-pull' else pull_snapshot)(cfg, params[0], work))
+        elif operation == 'extract-recordings' and len(params) == 2:
+            extract_recordings(cfg, params[0], Path(params[1]), work)
+        elif operation == 'pull-status' and len(params) == 1 and params[0] in ('running', 'failed'):
+            atomic(STATE / 'backup-pull.json', {'state': params[0]}, public=True)
+        elif operation == 'pull-job' and len(params) == 2 and params[0] in ('remote-pull', 'snapshot-pull'):
+            status = STATE / 'backup-pull.json'
+            atomic(status, {'state': 'running'}, public=True)
+            try:
+                name = (pull if params[0] == 'remote-pull' else pull_snapshot)(cfg, params[1], work)
+            except Exception:
+                atomic(status, {'state': 'failed'}, public=True)
+                raise
+            atomic(status, {'state': 'success', 'name': name}, public=True)
+        else:
+            raise BackupError('Invalid backup storage operation')
+
+
+def interrupted(_signum, _frame):
+    raise BackupError('Backup storage operation interrupted')
+
+
+if __name__ == '__main__':
+    signal.signal(signal.SIGTERM, interrupted)
+    signal.signal(signal.SIGINT, interrupted)
+    os.umask(0o077)
+    try:
+        main(sys.argv[1:])
+    except BackupError as error:
+        print(str(error), file=sys.stderr)
+        sys.exit(1)
+    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
+        print('Backup storage operation failed', file=sys.stderr)
+        sys.exit(1)

@@ -9,15 +9,17 @@ priv_backup() {
         BACKUP_DIR="$(sed -n 's/^AIPBX_BACKUP_DIR=//p' /etc/ai-pbx.env 2>/dev/null | tail -n 1 | tr -d "\"'")"
         BACKUP_DIR="${BACKUP_DIR:-/var/backups/aipbx-daily}"
         sub="${1:-}"; [ $# -gt 0 ] && shift
+        local storage=/usr/local/sbin/aipbx-backup-storage
         case "$sub" in
             list)
                 # One line per backup: name, bytes, epoch, version, uploaded (0/1)
                 [ $# -eq 0 ] || die "usage: backup list"
                 for d in "$BACKUP_DIR"/aipbx-*/; do
-                    [ -f "$d/db.sql.gz" ] || continue
+                    [[ -f "$d/db.sql.gz" || -f "$d/backup.age" ]] || continue
                     n="$(basename "$d")"; [[ "$n" =~ $RE_BACKUP ]] || continue
-                    printf '%s\t%s\t%s\t%s\t%s\n' "$n" "$(du -sb "$d" | cut -f1)" "$(stat -c %Y "$d")" \
-                        "$(cat "$d/version" 2>/dev/null)" "$([ -f "$d/uploaded" ] && echo 1 || echo 0)"
+                    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$n" "$(du -sb "$d" | cut -f1)" "$(stat -c %Y "$d")" \
+                        "$(cat "$d/version" 2>/dev/null)" "$([ -f "$d/uploaded" ] && echo 1 || echo 0)" \
+                        "$([ -f "$d/backup.age" ] && echo 1 || echo 0)"
                 done
                 ;;
             create)
@@ -29,11 +31,18 @@ priv_backup() {
                 ;;
             creating)
                 [ $# -eq 0 ] || die "usage: backup creating"
-                systemctl is-active --quiet aipbx-backup-now.service && echo yes || echo no
+                if systemctl is-active --quiet aipbx-backup-now.service \
+                    || { [[ -e /run/aipbx-backup.lock ]] && ! flock -n /run/aipbx-backup.lock true; }; then
+                    echo yes
+                else
+                    echo no
+                fi
                 ;;
             delete)
                 [ $# -eq 1 ] || die "usage: backup delete NAME"
                 match "$1" "$RE_BACKUP"
+                exec 8>/run/aipbx-restore.lock
+                flock -n 8 || die "backup or restore is running"
                 [ -d "$BACKUP_DIR/$1" ] || die "no such backup"
                 rm -rf "${BACKUP_DIR:?}/$1"
                 ;;
@@ -41,6 +50,7 @@ priv_backup() {
                 # The archive to stdout (Download).
                 [ $# -eq 1 ] || die "usage: backup fetch NAME"
                 match "$1" "$RE_BACKUP"
+                if [[ -f "$BACKUP_DIR/$1/backup.age" ]]; then exec cat "$BACKUP_DIR/$1/backup.age"; fi
                 [ -f "$BACKUP_DIR/$1/db.sql.gz" ] || die "no such backup"
                 exec tar czf - -C "$BACKUP_DIR" --exclude=uploaded "$1"
                 ;;
@@ -73,6 +83,30 @@ priv_backup() {
                 [ $# -eq 1 ] || die "usage: backup keep DAYS"
                 match "$1" '^[1-9][0-9]{0,2}$'
                 exec /usr/local/sbin/aipbx-system-state keep "$1"
+                ;;
+            policy)
+                [ $# -eq 7 ] || die "usage: backup policy FREQUENCY HOUR MINUTE WEEKDAY MONTHDAY DAYS COUNT"
+                exec /usr/local/sbin/aipbx-system-state backup-policy "$@"
+                ;;
+            storage-settings|storage-configure|storage-test|remote-list|snapshot-list)
+                [ $# -eq 0 ] || die "unexpected backup storage arguments"
+                exec "$storage" "${sub#storage-}"
+                ;;
+            remote-pull|snapshot-pull)
+                [ $# -eq 1 ] || die "expected a backup or snapshot name"
+                if [[ "$sub" == remote-pull ]]; then
+                    match "$1" "${RE_BACKUP%$}\.tar\.gz(\.age)?$"
+                else
+                    match "$1" '^[0-9a-f]{64}$'
+                fi
+                exec 6>/run/aipbx-backup-pull.lock
+                flock -n 6 || die "another archive is being imported"
+                systemctl is-active --quiet aipbx-backup-pull.service && die "another archive is being imported"
+                "$storage" pull-status running || exit 1
+                if ! systemd-run --quiet --collect --unit=aipbx-backup-pull "$storage" pull-job "$sub" "$1"; then
+                    "$storage" pull-status failed
+                    exit 1
+                fi
                 ;;
             *) die "unknown backup command: $sub" ;;
         esac

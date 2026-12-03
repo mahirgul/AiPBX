@@ -9,6 +9,18 @@ require_once dirname(__DIR__, 2) . '/src/services/BackupService.php';
 
 final class BackupServiceTest extends TestCase
 {
+    public function testBackupPolicyValidatesBeforeCallingPrivilegedHelper(): void
+    {
+        $policy = ['frequency' => 'weekly', 'hour' => '02', 'minute' => '30',
+            'weekday' => '0', 'monthday' => '28', 'days' => '14', 'count' => '7'];
+        $this->assertSame(['frequency' => 'weekly', 'hour' => 2, 'minute' => 30,
+            'weekday' => 0, 'monthday' => 28, 'days' => 14, 'count' => 7], BackupService::validatePolicy($policy));
+        foreach (['frequency' => 'hourly', 'hour' => '24', 'minute' => '0; date', 'weekday' => '7',
+            'monthday' => '29', 'days' => '0', 'count' => ['7']] as $key => $value) {
+            $this->assertNull(BackupService::validatePolicy(array_replace($policy, [$key => $value])), $key);
+        }
+    }
+
     public function testOnlyTheNamesOfBackupsAreAccepted(): void
     {
         $this->assertTrue(BackupService::validName('aipbx-20261103-0230'));

@@ -15,7 +15,10 @@ class BackupController extends BaseController
         static::renderPage('backup/index', [
             'backups' => BackupService::all(),
             'creating' => BackupService::creating(),
-            'keep_days' => BackupService::keepDays(),
+            'policy' => BackupService::policy(),
+            'storage' => BackupService::storage(),
+            'pull' => BackupService::pullStatus(),
+            'backup_summary' => BackupService::backupSummary(),
             'status' => BackupService::status(),
             'log_tail' => BackupService::logTail(),
             'sso_only' => SsoOnlyService::isActive(),
