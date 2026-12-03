@@ -1,17 +1,10 @@
 /* Page script of templates/views/ms_teams/index.php */
 
-function openTeamsTab(tabName) {
-    document.querySelectorAll('.teams-tab-btn').forEach(btn => btn.classList.remove('active'));
-    document.querySelectorAll('.teams-tab-pane').forEach(pane => pane.classList.remove('active'));
-
-    const activeBtn = document.querySelector(`.teams-tab-btn[onclick*="${tabName}"]`);
-    if (activeBtn) activeBtn.classList.add('active');
-
-    const activePane = document.getElementById(`tab-${tabName}`);
-    if (activePane) activePane.classList.add('active');
+function openTeamsTab(button) {
+    UIHelper.selectTab(button);
 
     const url = new URL(window.location);
-    url.searchParams.set('tab', tabName);
+    url.searchParams.set('tab', button.dataset.tab);
     window.history.replaceState({}, '', url);
 }
 

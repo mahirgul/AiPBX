@@ -7,16 +7,42 @@
  * @var array<string, mixed> $masked_settings
  * @var string|null $custom_view_path
  * @var string $csrf_token
+ *
+ * A custom view can define $pluginTabs as pane ID => uiTabs() item and can
+ * override $pluginSettingsLabel for the standard settings pane and
+ * $pluginDefaultTab for links that open a specific workflow.
  */
 
 $slug = (string) ($plugin['slug'] ?? '');
-$isUnifiedTabbed = in_array($slug, ['cnam', 'sms', 'auto-dialer'], true) && $custom_view_path !== null && is_file($custom_view_path);
-$schema = ($slug === 'pbx-assistant' || $isUnifiedTabbed) ? [] : ($plugin['settings_schema'] ?? []);
+$schema = $slug === 'pbx-assistant' ? [] : ($plugin['settings_schema'] ?? []);
 $lang = function_exists('getUserLanguage') ? getUserLanguage() : 'en';
+$pluginTabs = [];
+$pluginSettingsLabel = t('common.settings', 'Settings');
+$pluginDefaultTab = '';
+$customContent = '';
+if ($custom_view_path !== null && is_file($custom_view_path)) {
+    ob_start();
+    try {
+        (static function () use (
+            $custom_view_path, $plugin, $settings, $masked_settings, $csrf_token, $lang, $slug, $schema,
+            &$pluginTabs, &$pluginSettingsLabel, &$pluginDefaultTab
+        ): void {
+            require $custom_view_path;
+        })();
+        $customContent = ob_get_clean();
+    } catch (\Throwable $pluginUiErr) {
+        ob_end_clean();
+        $pluginTabs = [];
+        $customContent = '<div class="alert alert-danger"><i class="fas fa-exclamation-triangle"></i> Plugin UI Error: '
+            . htmlspecialchars($pluginUiErr->getMessage()) . '</div>';
+    }
+}
+if ($pluginTabs !== [] && !empty($schema)) {
+    $pluginTabs = ['plugin-settings' => ['label' => $pluginSettingsLabel, 'icon' => 'fa-cog']] + $pluginTabs;
+}
 ?>
 
-<?php if ($isUnifiedTabbed): ?>
-<div class="card">
+<div class="card u-mb-20"<?= $pluginTabs !== [] ? ' data-plugin-settings-tabs' : '' ?>>
     <?php echo uiPageHeaderOpen((string) $plugin['icon'], htmlspecialchars($plugin['name']), 'pluginDetailHelpBox'); ?>
         <span class="badge badge-secondary u-fs-11 u-ml-8">v<?php echo htmlspecialchars($plugin['version']); ?></span>
         <?php if ($plugin['enabled']): ?>
@@ -34,48 +60,17 @@ $lang = function_exists('getUserLanguage') ? getUserLanguage() : 'en';
         <?php echo htmlspecialchars($plugin['description']); ?>
     <?php echo uiHelpBoxClose(); ?>
 
-    <?php
-    ob_start();
-    try {
-        require $custom_view_path;
-        echo ob_get_clean();
-    } catch (\Throwable $pluginUiErr) {
-        ob_end_clean();
-        echo '<div class="alert alert-danger"><i class="fas fa-exclamation-triangle"></i> Plugin UI Error: '
-            . htmlspecialchars($pluginUiErr->getMessage()) . '</div>';
-    }
-    ?>
-</div>
-<?php else: ?>
-<div class="card u-mb-20">
-    <div class="card-header">
-        <div class="card-title">
-            <i class="<?php echo htmlspecialchars($plugin['icon']); ?>" <?php echo $plugin['icon_style'] !== '' ? 'style="' . htmlspecialchars($plugin['icon_style']) . '"' : ''; ?>></i>
-            <?php echo htmlspecialchars($plugin['name']); ?>
-            <span class="badge badge-secondary u-fs-11 u-ml-8">v<?php echo htmlspecialchars($plugin['version']); ?></span>
-            <?php if ($plugin['enabled']): ?>
-                <span class="badge badge-success u-fs-11 u-ml-4"><?php echo htmlspecialchars(t('common.active', 'Enabled')); ?></span>
-            <?php else: ?>
-                <span class="badge badge-warning u-fs-11 u-ml-4"><?php echo htmlspecialchars(t('common.passive', 'Disabled')); ?></span>
-            <?php endif; ?>
-        </div>
-        <div class="u-flex-center u-gap-8">
-            <a href="/plugins" class="btn btn-secondary btn-sm">
-                <i class="fas fa-arrow-left"></i> <?php echo htmlspecialchars(t('plugins.back_to_catalog', 'Back to Plugin Catalog')); ?>
-            </a>
-        </div>
-    </div>
-
-    <div class="u-p-16-20 u-border-bottom-1-solid-border-color u-muted u-fs-13">
-        <?php echo htmlspecialchars($plugin['description']); ?>
-    </div>
+    <?php if ($pluginTabs !== []): ?>
+        <template data-plugin-tab-bar><?php echo uiTabs($pluginTabs, isset($pluginTabs[$pluginDefaultTab]) ? $pluginDefaultTab : array_key_first($pluginTabs)); ?></template>
+    <?php endif; ?>
 
     <?php if (!empty($schema)): ?>
-        <form method="POST" class="u-p-20">
+        <?php if ($pluginTabs !== []): ?><section id="plugin-settings" class="u-pt-16"><?php endif; ?>
+        <form method="POST"<?= $pluginTabs === [] ? ' class="u-p-20"' : '' ?>>
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
             <input type="hidden" name="save_plugin_settings" value="1">
 
-            <div class="u-d-grid u-gtc-repeat-auto-fit-minmax-280-1fr u-gap-16">
+            <div class="<?= $pluginTabs !== [] ? 'u-grid-2' : 'u-d-grid u-gtc-repeat-auto-fit-minmax-280-1fr u-gap-16' ?>">
                 <?php foreach ($schema as $field): ?>
                     <?php
                     $fKey = (string)($field['key'] ?? '');
@@ -136,20 +131,13 @@ $lang = function_exists('getUserLanguage') ? getUserLanguage() : 'en';
                 </button>
             </div>
         </form>
+        <?php if ($pluginTabs !== []): ?></section><?php endif; ?>
     <?php endif; ?>
+    <?php if ($pluginTabs !== []): ?><?= $customContent ?><?php endif; ?>
 </div>
 
-<?php if ($custom_view_path !== null && is_file($custom_view_path)): ?>
-    <?php
-    ob_start();
-    try {
-        require $custom_view_path;
-        echo ob_get_clean();
-    } catch (\Throwable $pluginUiErr) {
-        ob_end_clean();
-        echo '<div class="alert alert-danger"><i class="fas fa-exclamation-triangle"></i> Plugin UI Error: '
-            . htmlspecialchars($pluginUiErr->getMessage()) . '</div>';
-    }
-    ?>
-<?php endif; ?>
+<?php if ($pluginTabs === []): ?>
+    <?= $customContent ?>
+<?php else: ?>
+    <script src="<?php echo asset('/assets/js/plugin-settings-tabs.js'); ?>" defer></script>
 <?php endif; ?>
