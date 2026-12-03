@@ -20,7 +20,7 @@ if (!$cert['exists']) {
 <link rel="stylesheet" href="<?php echo asset('/assets/css/pages/ms_teams.css'); ?>">
 
 <div class="card">
-    <?php echo uiPageHeaderOpen('fab fa-microsoft', t('ms_teams.title'), 'teamsHelpBox'); ?>
+    <?php echo uiPageHeaderOpen('fas fa-users-rectangle u-info', t('ms_teams.title'), 'teamsHelpBox'); ?>
 <?php if ($is_teams_enabled): ?>
                 <span class="teams-header-badge badge-active"><i class="fas fa-check-circle"></i> <?php echo t('ms_teams.badge_dr_active'); ?></span>
             <?php else: ?>
@@ -207,7 +207,7 @@ if (!$cert['exists']) {
                                     <strong><?php echo htmlspecialchars($m['full_name'] ?: '-'); ?></strong>
                                 </td>
                                 <td>
-                                    <i class="fab fa-microsoft u-c-6264a7 u-mr-4"></i>
+                                    <i class="fas fa-users-rectangle u-info u-mr-4"></i>
                                     <code><?php echo htmlspecialchars($m['teams_upn']); ?></code>
                                 </td>
                                 <td>

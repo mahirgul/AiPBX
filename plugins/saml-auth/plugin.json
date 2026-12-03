@@ -10,8 +10,7 @@
     "author_url": "https://github.com/mahirgul/AiPBX",
     "type": "official",
     "category": "integration",
-    "icon": "fas fa-shield-alt",
-    "icon_style": "color: #0284c7;",
+    "icon": "fas fa-id-badge u-primary",
     "description": "Enterprise Single Sign-On (SSO) via SAML 2.0 with JIT auto-provisioning for Microsoft Entra ID (Azure AD), Okta, Keycloak, Authentik, and ADFS.",
     "description_i18n": {
         "tr": "Microsoft Entra ID (Azure AD), Okta, Keycloak, Authentik ve ADFS gibi kurumsal kimlik sağlayıcılar için SAML 2.0 ile tek noktadan giriş (SSO) ve otomatik kullanıcı açma (auto-provisioning) sağlar.",

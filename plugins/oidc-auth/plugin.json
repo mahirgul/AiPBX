@@ -10,8 +10,7 @@
     "author_url": "https://github.com/mahirgul/AiPBX",
     "type": "official",
     "category": "integration",
-    "icon": "fas fa-shield-alt",
-    "icon_style": "color: #3b82f6;",
+    "icon": "fas fa-fingerprint u-primary",
     "description": "Enterprise Single Sign-On (SSO) via OpenID Connect (OIDC) with auto-provisioning for Keycloak, Microsoft Entra ID, Authentik, Okta, and Google Workspace.",
     "description_i18n": {
         "tr": "Keycloak, Microsoft Entra ID (Azure AD), Authentik, Okta ve kurumsal kimlik sağlayıcılar için OpenID Connect (OIDC) ile tek noktadan giriş (SSO) ve otomatik kullanıcı açma (auto-provisioning) sağlar.",

@@ -11,13 +11,29 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.82.16
+
+### Changed
+
+- **Plugin catalog layout.** The version and Community or Official badge appear below the plugin name. Integration icons use shared theme colors, and authorless custom packages omit the byline.
+- **Community link.** The project README links to the AiPBX subreddit.
+
+### Fixed
+
+- **Realtime AI transfer closing line.** A transfer could leave the AI session before the model finished its spoken hand-over, cutting the sentence and its transcript mid-word. The session now keeps reading the response/turn and plays the queued audio before the call is transferred.
+
+### Documentation
+
+- **Backup recovery.** Corrected the 1.82.15 notes to distinguish the age X25519 private archive recovery key from the restic snapshot password.
+
 ## 1.82.15
 
 ### Added
 
 - **Remote & encrypted backup storage (#182).** Added `aipbx-backup-storage` and extended `aipbx-backup`, `aipbx-restore`, `aipbx-priv`, `BackupService`, `BackupController`, and **System → Backup & Restore** with:
   - Configurable backup schedule (`daily`, `weekly`, `monthly`, or `disabled` with hour/minute selection) and count-based + day-based retention.
-  - Pre-storage client-side archive encryption (`openssl` AES-256-CBC PBKDF2 + SHA-256 manifest) and passphrase prompt on fresh-server restore.
+  - Optional client-side archive encryption with age. Keep the matching age X25519 private recovery key offline to restore `.tar.gz.age` archives, including on a fresh server.
+  - Optional encrypted incremental snapshots with restic. They use a separate restic recovery password.
   - Off-site remote storage targets (`S3`, `SFTP`, `FTP/FTPS`, `NFS`), connection testing, remote backup listing, and one-click remote pull & restore (DR).
   - Structured `backup-status.json` reporting, admin health/notice alerts, and failed-backup notifications.
 

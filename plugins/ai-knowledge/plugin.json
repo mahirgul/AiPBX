@@ -8,8 +8,7 @@
     "version": "1.0.0",
     "author": "AiPBX Official Team",
     "category": "ai",
-    "icon": "fas fa-book-open",
-    "icon_style": "color: var(--primary);",
+    "icon": "fas fa-book-open u-info",
     "description": "Upload TXT documents, index chunks via AI Gateway embeddings, and ground Assistant & Voice Apps answers with role-based access control.",
     "description_i18n": {
         "tr": "TXT dokümanları yükleyin, AI Gateway embedding ile indeksleyin ve Asistan ile Sesli Uygulamaların kaynaklı yanıt vermesini sağlayın.",
