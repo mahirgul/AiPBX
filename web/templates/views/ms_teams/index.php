@@ -17,17 +17,15 @@ if (!$cert['exists']) {
 }
 ?>
 
-<link rel="stylesheet" href="<?php echo asset('/assets/css/pages/ms_teams.css'); ?>">
-
 <div class="card">
     <?php echo uiPageHeaderOpen('fas fa-users-rectangle u-info', t('ms_teams.title'), 'teamsHelpBox'); ?>
 <?php if ($is_teams_enabled): ?>
-                <span class="teams-header-badge badge-active"><i class="fas fa-check-circle"></i> <?php echo t('ms_teams.badge_dr_active'); ?></span>
+                <span class="badge badge-success"><i class="fas fa-check-circle"></i> <?php echo t('ms_teams.badge_dr_active'); ?></span>
             <?php else: ?>
-                <span class="teams-header-badge badge-inactive"><i class="fas fa-pause-circle"></i> <?php echo t('ms_teams.badge_dr_inactive'); ?></span>
+                <span class="badge badge-secondary"><i class="fas fa-pause-circle"></i> <?php echo t('ms_teams.badge_dr_inactive'); ?></span>
             <?php endif; ?>
             <?php if ($is_webhook_enabled): ?>
-                <span class="teams-header-badge badge-active"><i class="fas fa-bell"></i> <?php echo t('ms_teams.badge_webhook_active'); ?></span>
+                <span class="badge badge-success"><i class="fas fa-bell"></i> <?php echo t('ms_teams.badge_webhook_active'); ?></span>
             <?php endif; ?>
 <?php echo uiPageHeaderActions(); ?>
 <?php echo uiPageHeaderClose(); ?>
@@ -44,31 +42,22 @@ if (!$cert['exists']) {
         </ul>
 <?php echo uiHelpBoxClose(); ?>
 
-    <!-- Sekmeler (Tabs) -->
-    <div class="teams-tabs">
-        <button type="button" class="teams-tab-btn <?php echo $active_tab === 'direct_routing' ? 'active' : ''; ?>" onclick="openTeamsTab('direct_routing')">
-            <i class="fas fa-network-wired"></i> <span><?php echo t('ms_teams.tab_direct_routing'); ?></span>
-        </button>
-        <button type="button" class="teams-tab-btn <?php echo $active_tab === 'users' ? 'active' : ''; ?>" onclick="openTeamsTab('users')">
-            <i class="fas fa-users-cog"></i> <span><?php echo t('ms_teams.tab_users'); ?> (<?php echo count($mappings); ?>)</span>
-        </button>
-        <button type="button" class="teams-tab-btn <?php echo $active_tab === 'webhooks' ? 'active' : ''; ?>" onclick="openTeamsTab('webhooks')">
-            <i class="fas fa-paper-plane"></i> <span><?php echo t('ms_teams.tab_webhooks'); ?></span>
-        </button>
-        <button type="button" class="teams-tab-btn <?php echo $active_tab === 'powershell' ? 'active' : ''; ?>" onclick="openTeamsTab('powershell')">
-            <i class="fas fa-terminal"></i> <span><?php echo t('ms_teams.tab_powershell'); ?></span>
-        </button>
-    </div>
+    <?php echo uiTabs([
+        'direct_routing' => ['label' => t('ms_teams.tab_direct_routing'), 'icon' => 'fa-network-wired', 'onclick' => 'openTeamsTab(this)'],
+        'users' => ['label' => t('ms_teams.tab_users'), 'icon' => 'fa-users-cog', 'badge' => (string) count($mappings), 'onclick' => 'openTeamsTab(this)'],
+        'webhooks' => ['label' => t('ms_teams.tab_webhooks'), 'icon' => 'fa-paper-plane', 'onclick' => 'openTeamsTab(this)'],
+        'powershell' => ['label' => t('ms_teams.tab_powershell'), 'icon' => 'fa-terminal', 'onclick' => 'openTeamsTab(this)'],
+    ], $active_tab); ?>
 
     <!-- ========================================== -->
     <!-- TAB 1: Direct Routing (SBC / SIP)       -->
     <!-- ========================================== -->
-    <div id="tab-direct_routing" class="teams-tab-pane <?php echo $active_tab === 'direct_routing' ? 'active' : ''; ?>">
+    <div id="tab-direct_routing" data-tab-pane="direct_routing"<?php echo $active_tab !== 'direct_routing' ? ' hidden' : ''; ?>>
         <form method="POST" autocomplete="off">
             <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
             <input type="hidden" name="save_direct_routing" value="1">
 
-            <div class="u-d-grid u-gtc-repeat-auto-fit-minmax-320-1fr u-gap-20 u-mb-20">
+            <div class="u-grid-2 u-mb-20">
                 <div class="form-group">
                     <label class="form-label u-fw-600"><?php echo t('ms_teams.dr_status'); ?></label>
                     <select name="teams_enabled" class="form-control" <?php echo !$can_edit ? 'disabled' : ''; ?>>
@@ -85,7 +74,7 @@ if (!$cert['exists']) {
                 </div>
             </div>
 
-            <div class="u-d-grid u-gtc-repeat-auto-fit-minmax-320-1fr u-gap-20 u-mb-20">
+            <div class="u-grid-2 u-mb-20">
                 <div class="form-group">
                     <label class="form-label u-fw-600"><?php echo t('ms_teams.sip_tls_port'); ?></label>
                     <input type="number" name="teams_sip_port" class="form-control" value="<?php echo htmlspecialchars($settings['teams_sip_port'] ?: '5061'); ?>" min="1" max="65535" <?php echo !$can_edit ? 'disabled' : ''; ?>>
@@ -100,11 +89,11 @@ if (!$cert['exists']) {
             </div>
 
             <!-- Certificate status and paths -->
-            <div style="background: var(--bg-surface, #f8fafc); border: 1px solid var(--border-color, #e2e8f0); border-radius: 8px; padding: 18px; margin-bottom: 24px;">
+            <div class="u-bg-bg-input u-bd-1-solid-border-color u-p-16 u-mb-24">
                 <h4 class="u-mt-0 u-fs-15 u-fw-700 u-d-flex u-ai-center u-gap-8">
                     <i class="fas fa-lock u-success"></i> <?php echo t('ms_teams.tls_section_title'); ?>
                 </h4>
-                <div class="u-d-grid u-gtc-repeat-auto-fit-minmax-320-1fr u-gap-16">
+                <div class="u-grid-2">
                     <div class="form-group">
                         <label class="form-label u-fs-13 u-fw-600"><?php echo t('ms_teams.tls_cert_path'); ?></label>
                         <input type="text" name="teams_tls_cert_path" class="form-control" value="<?php echo htmlspecialchars($settings['teams_tls_cert_path']); ?>" <?php echo !$can_edit ? 'disabled' : ''; ?>>
@@ -116,7 +105,7 @@ if (!$cert['exists']) {
                 </div>
 
                 <!-- Certificate inspection badge -->
-                <div class="cert-card">
+                <div class="u-bg-bg-card u-bd-1-solid-border-color u-p-16 u-mt-10">
                     <div class="u-d-flex u-ai-center u-jc-space-between u-wrap u-gap-8">
                         <div>
                             <span class="badge badge-<?php echo htmlspecialchars($cert['color'] ?? 'secondary'); ?> u-fs-12 u-p-4-8">
@@ -153,7 +142,7 @@ if (!$cert['exists']) {
 
             <?php if ($can_edit): ?>
                 <div class="u-d-flex u-jc-flex-end">
-                    <button type="submit" class="btn btn-teams u-fw-600">
+                    <button type="submit" class="btn btn-primary u-fw-600">
                         <i class="fas fa-save"></i> <?php echo t('ms_teams.save_dr_settings'); ?>
                     </button>
                 </div>
@@ -164,7 +153,7 @@ if (!$cert['exists']) {
     <!-- ========================================== -->
     <!-- TAB 2: User mapping                        -->
     <!-- ========================================== -->
-    <div id="tab-users" class="teams-tab-pane <?php echo $active_tab === 'users' ? 'active' : ''; ?>">
+    <div id="tab-users" data-tab-pane="users"<?php echo $active_tab !== 'users' ? ' hidden' : ''; ?>>
         <div class="u-d-flex u-jc-space-between u-ai-center u-mb-16 u-wrap u-gap-10">
             <div>
                 <h4 class="u-title u-m-0"><?php echo t('ms_teams.users_title'); ?></h4>
@@ -173,7 +162,7 @@ if (!$cert['exists']) {
                 </p>
             </div>
             <?php if ($can_edit): ?>
-                <button type="button" class="btn btn-teams btn-sm" onclick="openMappingModal()">
+                <button type="button" class="btn btn-primary btn-sm" onclick="openMappingModal()">
                     <i class="fas fa-plus"></i> <?php echo t('ms_teams.btn_new_mapping'); ?>
                 </button>
             <?php endif; ?>
@@ -187,14 +176,9 @@ if (!$cert['exists']) {
             ['label' => t('ms_teams.col_direct_route'), 'class' => 'u-ta-center u-w-100-2'],
             t('ms_teams.col_notes'),
             $can_edit || $can_delete ? ['label' => t('ms_teams.col_actions'), 'class' => 'u-ta-right u-w-120'] : null,
-        ], ['class' => 'mapping-table']); ?>
+        ]); ?>
                     <?php if (empty($mappings)): ?>
-                        <tr>
-                            <td colspan="7" class="u-text-center u-p-30 u-muted">
-                                <i class="fas fa-user-slash u-fs-24 u-mb-8" style="display: block;"></i>
-                                <?php echo t('ms_teams.empty_mappings'); ?>
-                            </td>
-                        </tr>
+                        <?php echo uiTableEmptyRow($can_edit || $can_delete ? 7 : 6, t('ms_teams.empty_mappings'), 'fa-user-slash'); ?>
                     <?php else: ?>
                         <?php foreach ($mappings as $m): ?>
                             <tr id="mapping-row-<?php echo $m['id']; ?>">
@@ -248,12 +232,12 @@ if (!$cert['exists']) {
     <!-- ========================================== -->
     <!-- TAB 3: Webhook & notifications            -->
     <!-- ========================================== -->
-    <div id="tab-webhooks" class="teams-tab-pane <?php echo $active_tab === 'webhooks' ? 'active' : ''; ?>">
+    <div id="tab-webhooks" data-tab-pane="webhooks"<?php echo $active_tab !== 'webhooks' ? ' hidden' : ''; ?>>
         <form method="POST" autocomplete="off">
             <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
             <input type="hidden" name="save_webhook_settings" value="1">
 
-            <div style="background: var(--bg-surface, #f8fafc); border: 1px solid var(--border-color, #e2e8f0); border-radius: 8px; padding: 20px; margin-bottom: 24px;">
+            <div class="u-bg-bg-input u-bd-1-solid-border-color u-p-20 u-mb-24">
                 <h4 class="u-mt-0 u-fs-16 u-fw-700 u-c-464775 u-d-flex u-ai-center u-gap-8">
                     <i class="fas fa-plug"></i> <?php echo t('ms_teams.webhook_section_title'); ?>
                 </h4>
@@ -288,7 +272,7 @@ if (!$cert['exists']) {
             </div>
 
             <!-- Notification events (event toggles) -->
-            <div style="background: var(--bg-card); border: 1px solid var(--border-color, #e2e8f0); border-radius: 8px; padding: 20px; margin-bottom: 24px;">
+            <div class="u-bd-1-solid-border-color u-p-20 u-mb-24">
                 <h4 class="u-mt-0 u-fs-15 u-fw-700 u-mb-16">
                     <i class="fas fa-bell u-primary"></i> <?php echo t('ms_teams.events_title'); ?>
                 </h4>
@@ -338,7 +322,7 @@ if (!$cert['exists']) {
 
             <?php if ($can_edit): ?>
                 <div class="u-d-flex u-jc-flex-end">
-                    <button type="submit" class="btn btn-teams u-fw-600">
+                    <button type="submit" class="btn btn-primary u-fw-600">
                         <i class="fas fa-save"></i> <?php echo t('ms_teams.save_webhook_settings'); ?>
                     </button>
                 </div>
@@ -349,7 +333,7 @@ if (!$cert['exists']) {
     <!-- ========================================== -->
     <!-- TAB 4: M365 PowerShell guide             -->
     <!-- ========================================== -->
-    <div id="tab-powershell" class="teams-tab-pane <?php echo $active_tab === 'powershell' ? 'active' : ''; ?>">
+    <div id="tab-powershell" data-tab-pane="powershell"<?php echo $active_tab !== 'powershell' ? ' hidden' : ''; ?>>
         <div class="u-d-flex u-jc-space-between u-ai-center u-mb-16 u-wrap u-gap-10">
             <div>
                 <h4 class="u-title u-m-0"><?php echo t('ms_teams.ps_title'); ?></h4>
@@ -361,15 +345,15 @@ if (!$cert['exists']) {
                 <button type="button" class="btn btn-sm btn-outline-secondary" onclick="copyPowerShellScript()">
                     <i class="fas fa-copy"></i> <?php echo t('ms_teams.btn_copy'); ?>
                 </button>
-                <a href="/ms-teams?action=download_powershell" class="btn btn-sm btn-teams">
+                <a href="/ms-teams?action=download_powershell" class="btn btn-sm btn-primary">
                     <i class="fas fa-download"></i> <?php echo t('ms_teams.btn_download_ps'); ?>
                 </a>
             </div>
         </div>
 
-        <div class="code-box" id="powerShellCodeBlock"><?php echo htmlspecialchars($powerShellScript); ?></div>
+        <pre class="u-bg-bg-input u-bd-1-solid-border-color u-fs-13 u-lh-1-5 u-p-16 u-overflow-x-auto" id="powerShellCodeBlock"><?php echo htmlspecialchars($powerShellScript); ?></pre>
 
-        <div style="margin-top: 20px; background: var(--bg-surface, #f8fafc); border: 1px solid var(--border-color, #e2e8f0); border-radius: 8px; padding: 18px;">
+        <div class="u-mt-20 u-bg-bg-input u-bd-1-solid-border-color u-p-16">
             <h5 class="u-mt-0 u-fs-14 u-fw-700">
                 <i class="fas fa-info-circle u-primary"></i> <?php echo t('ms_teams.ps_steps_title'); ?>
             </h5>

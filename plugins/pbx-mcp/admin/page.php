@@ -10,10 +10,17 @@ $mcpRenderPolicy = require __DIR__ . '/tool_policy.php';
 $mcpCsrf = $mcpEscape(getCSRFToken());
 $mcpOAuthConfigured = PbxMcpOAuth::configuration() !== null;
 $mcpPending = PbxMcpProposals::pending();
+
+$pluginTabs = [
+    'mcp-connection' => ['label' => t('pbx_mcp.connection'), 'icon' => 'fa-plug'],
+    'mcp-keys' => ['label' => t('pbx_mcp.keys'), 'icon' => 'fa-key'],
+    'mcp-tools' => ['label' => t('pbx_mcp.tools'), 'icon' => 'fa-wrench'],
+    'mcp-proposals' => ['label' => t('pbx_mcp.proposals'), 'icon' => 'fa-clipboard-check'],
+];
 ?>
 
-<section class="card u-mb-20 u-p-20">
-    <h2 class="card-title"><?php echo t('pbx_mcp.connection'); ?></h2>
+<section id="mcp-connection" class="u-pt-16 u-mb-20">
+    <h2 class="u-fs-16 u-m-0-0-12"><?php echo t('pbx_mcp.connection'); ?></h2>
     <label class="form-label" for="mcp-endpoint"><?php echo t('pbx_mcp.endpoint'); ?></label>
     <div class="u-d-flex u-gap-8">
         <input class="form-control" id="mcp-endpoint" type="text" value="<?php echo $mcpEscape(PbxMcpAdmin::endpoint()); ?>" readonly>
@@ -31,8 +38,8 @@ $mcpPending = PbxMcpProposals::pending();
     </form>
 </section>
 
-<section class="card u-mb-20 u-p-20">
-    <h2 class="card-title"><?php echo t('pbx_mcp.keys'); ?></h2>
+<section id="mcp-keys" class="u-pt-16 u-mb-20">
+    <h2 class="u-fs-16 u-m-0-0-12"><?php echo t('pbx_mcp.keys'); ?></h2>
     <?php if ($mcpNewToken !== ''): ?>
         <div class="alert alert-success">
             <label class="form-label" for="mcp-new-token"><?php echo t('api_keys.new_token_warning'); ?></label>
@@ -118,8 +125,8 @@ $mcpPending = PbxMcpProposals::pending();
     <?php echo uiTableClose(); ?>
 </section>
 
-<section class="card u-mb-20 u-p-20">
-    <h2 class="card-title"><?php echo t('pbx_mcp.tools'); ?></h2>
+<section id="mcp-tools" class="u-pt-16 u-mb-20">
+    <h2 class="u-fs-16 u-m-0-0-12"><?php echo t('pbx_mcp.tools'); ?></h2>
     <p class="u-muted"><?php echo t('pbx_mcp.tools_help'); ?></p>
     <form method="post">
         <input type="hidden" name="csrf_token" value="<?php echo $mcpCsrf; ?>">
@@ -136,8 +143,8 @@ $mcpPending = PbxMcpProposals::pending();
     </form>
 </section>
 
-<section class="card u-mb-20 u-p-20">
-    <h2 class="card-title"><?php echo t('pbx_mcp.proposals'); ?></h2>
+<section id="mcp-proposals" class="u-pt-16 u-mb-20">
+    <h2 class="u-fs-16 u-m-0-0-12"><?php echo t('pbx_mcp.proposals'); ?></h2>
     <form method="post" class="u-mb-20">
         <input type="hidden" name="csrf_token" value="<?php echo $mcpCsrf; ?>">
         <input type="hidden" name="mcp_action" value="save_proposals">
