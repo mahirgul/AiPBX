@@ -195,7 +195,10 @@ final class PluginManager
                 'source'          => (string)($m['source'] ?? $dbRow['source'] ?? 'official'),
                 'installed'       => $dbRow !== null,
                 'enabled'         => $dbRow !== null && !empty($dbRow['enabled']),
-                'worker_enabled'  => $dbRow !== null && !empty($dbRow['worker_enabled']),
+                // A manifest that declares a worker is the source of truth: rows installed
+                // before that hook existed (or updated without re-enabling) carry a stale 0.
+                'worker_enabled'  => $dbRow !== null && !empty($dbRow['enabled'])
+                    && (!empty($dbRow['worker_enabled']) || !empty($hooks['worker'])),
                 'has_worker'      => !empty($hooks['worker']),
                 'settings_url'    => $settingsUrl,
                 'scopes'          => is_array($m['scopes'] ?? null) ? $m['scopes'] : [],
@@ -246,7 +249,8 @@ final class PluginManager
             $stmt = $db->prepare(
                 "INSERT INTO sys_plugins (slug, name, version, source, enabled, worker_enabled, config_version, installed_at, updated_at)
                  VALUES (?, ?, ?, ?, 1, ?, 1, NOW(), NOW())
-                 ON DUPLICATE KEY UPDATE name = VALUES(name), version = VALUES(version), enabled = 1, updated_at = NOW()"
+                 ON DUPLICATE KEY UPDATE name = VALUES(name), version = VALUES(version), enabled = 1,
+                 worker_enabled = VALUES(worker_enabled), updated_at = NOW()"
             );
             $hasWorker = !empty($m['hooks']['worker']) ? 1 : 0;
             $stmt->execute([
@@ -568,7 +572,8 @@ final class PluginManager
         $db->prepare(
             "INSERT INTO sys_plugins (slug, name, version, source, enabled, worker_enabled, config_version, installed_at, updated_at)
              VALUES (?, ?, ?, 'custom', 1, ?, 1, NOW(), NOW())
-             ON DUPLICATE KEY UPDATE name = VALUES(name), version = VALUES(version), source = 'custom', enabled = 1, updated_at = NOW()"
+             ON DUPLICATE KEY UPDATE name = VALUES(name), version = VALUES(version), source = 'custom', enabled = 1,
+             worker_enabled = VALUES(worker_enabled), updated_at = NOW()"
         )->execute([$slug, $name, $version, $hasWorker]);
 
         if (!empty($manifest['settings_schema']) && is_array($manifest['settings_schema'])) {
@@ -629,29 +634,37 @@ final class PluginManager
         return getSystemSetting('plugins_community_catalog', '0') === '1';
     }
 
-    /** @return array<string, array<string, mixed>> slug => catalog entry; empty when off or unreachable */
-    public static function communityCatalog(): array
+    /**
+     * @param bool $refresh Fetch a fresh signed list even when the cached one is recent.
+     * @return array<string, array<string, mixed>> slug => catalog entry; empty when off or unreachable
+     */
+    public static function communityCatalog(bool $refresh = false): array
     {
         if (!self::communityCatalogOn()) {
             return [];
         }
         $cache = self::customDir() . '/.catalog.json';
-        if (!is_file($cache) || time() - (int) filemtime($cache) > 3600) {
-            // The Plugins page waits for this, so a slow or unreachable GitHub may cost it 8 s once an hour.
+        $cached = is_file($cache) ? (string) @file_get_contents($cache) : '';
+        if ($refresh || $cached === '' || time() - (int) @filemtime($cache) > 3600) {
+            // The Plugins page waits for this, so a slow or unreachable GitHub may cost it a few seconds.
             $json = self::downloadCatalog($cache);
             // Only when missing: the page test counts a warning even behind @.
             is_dir(dirname($cache)) || @mkdir(dirname($cache), 0750, true);
             if ($json !== null && is_array(json_decode($json, true))) {
-                $tmp = $cache . '.' . bin2hex(random_bytes(4));
-                if (@file_put_contents($tmp, $json) !== false) {
-                    if (!@rename($tmp, $cache)) {
-                        @unlink($tmp);
-                    } // whole or not at all: a half-written list is never read
+                if ($json !== $cached) {
+                    $tmp = $cache . '.' . bin2hex(random_bytes(4));
+                    if (@file_put_contents($tmp, $json) !== false) {
+                        if (!@rename($tmp, $cache)) {
+                            @unlink($tmp);
+                        } // whole or not at all: a half-written list is never read
+                    }
+                } else {
+                    @touch($cache); // same list: keep it fresh for readers that do not force a refresh
                 }
-            } elseif (is_file($cache)) {
-                @touch($cache); // keep the last good list, ask again in an hour
+            } elseif ($cached !== '') {
+                @touch($cache); // keep the last good list, ask again later
             } else {
-                @file_put_contents($cache, '{"plugins":[]}'); // nothing yet: ask again in an hour, not on every visit
+                @file_put_contents($cache, '{"plugins":[]}'); // nothing yet: ask again on the next visit
             }
         }
         $out = [];
@@ -741,9 +754,9 @@ final class PluginManager
     }
 
     /** The plugins list with the community catalog: rows to install, and newer versions of installed ones. */
-    public static function withCatalog(array $plugins): array
+    public static function withCatalog(array $plugins, bool $refresh = false): array
     {
-        $catalog = self::communityCatalog();
+        $catalog = self::communityCatalog($refresh);
         foreach ($plugins as &$p) {
             $c = $catalog[$p['slug']] ?? null;
             if ($c !== null && $p['source'] === 'custom' && version_compare((string) $c['version'], (string) $p['version'], '>')) {

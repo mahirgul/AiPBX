@@ -11,6 +11,13 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.82.18
+
+### Fixed
+
+- **Plugin workers after an update.** A plugin that gained a background worker, or was disabled and enabled again, could keep `worker_enabled = 0`, so its `worker/tick.php` never ran. Enabling or updating now refreshes the flag from the manifest, and a stale value no longer stops a declared worker.
+- **Plugin catalog freshness.** The Plugins page now fetches the current community catalog on every visit instead of showing a list cached for up to an hour. If GitHub is unreachable, the last good list stays in use.
+
 ## 1.82.17
 
 ### Changed
