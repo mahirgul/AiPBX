@@ -14,6 +14,8 @@ class BackupService
     public const STATUS_FILE = '/var/lib/aipbx-system/restore-status.json';
     public const LOG_FILE = '/var/log/aipbx/restore.log';
     public const UPLOAD_DIR = '/var/lib/aipbx/backup-upload';
+    private const POLICY_FILE = '/var/lib/aipbx-system/backup-policy.json';
+    private const BACKUP_STATUS_FILE = '/var/lib/aipbx-system/backup-status.json';
     public const KEEP_FILE = '/var/lib/aipbx-system/backup-keep-days';
     public const CHUNK_BYTES = 1048576;
     public const MAX_UPLOAD_GB = 5;
@@ -24,7 +26,7 @@ class BackupService
         return preg_match(self::RE_NAME, $name) === 1;
     }
 
-    /** @return list<array{name:string,bytes:int,time:int,version:string,uploaded:bool,safety:bool}> */
+    /** @return list<array{name:string,bytes:int,time:int,version:string,uploaded:bool,safety:bool,encrypted:bool}> */
     public static function parseList(string $output): array
     {
         $rows = [];
@@ -39,6 +41,7 @@ class BackupService
                 'time' => (int) $f[2],
                 'version' => $f[3],
                 'uploaded' => $f[4] === '1',
+                'encrypted' => ($f[5] ?? '') === '1',
                 'safety' => str_ends_with($f[0], '-before-restore'),
             ];
         }
@@ -46,7 +49,7 @@ class BackupService
         return $rows;
     }
 
-    /** @return list<array{name:string,bytes:int,time:int,version:string,uploaded:bool,safety:bool}> */
+    /** @return list<array{name:string,bytes:int,time:int,version:string,uploaded:bool,safety:bool,encrypted:bool}> */
     public static function all(): array
     {
         $res = PrivHelper::run(['backup', 'list']);
@@ -85,6 +88,11 @@ class BackupService
 
     public static function keepDays(): int
     {
+        return self::policy()['days'];
+    }
+
+    private static function legacyKeepDays(): int
+    {
         $v = is_readable(self::KEEP_FILE) ? (int) trim((string) file_get_contents(self::KEEP_FILE)) : 0;
         return $v > 0 ? $v : (int) (portalEnv('AIPBX_BACKUP_KEEP_DAYS', '14') ?: 14);
     }
@@ -103,6 +111,160 @@ class BackupService
         return ['success' => true, 'message' => t('backup.keep_saved')];
     }
 
+    /** @return array{frequency:string,hour:int,minute:int,weekday:int,monthday:int,days:int,count:int} */
+    public static function policy(): array
+    {
+        $raw = is_readable(self::POLICY_FILE) ? file_get_contents(self::POLICY_FILE) : false;
+        $data = is_string($raw) ? json_decode($raw, true) : null;
+        return self::validatePolicy(is_array($data) ? $data : []) ?? [
+            'frequency' => 'daily', 'hour' => 2, 'minute' => 30, 'weekday' => 0,
+            'monthday' => 1, 'days' => self::legacyKeepDays(), 'count' => 0,
+        ];
+    }
+
+    /** @return array{frequency:string,hour:int,minute:int,weekday:int,monthday:int,days:int,count:int}|null */
+    public static function validatePolicy(array $data): ?array
+    {
+        $frequency = $data['frequency'] ?? null;
+        if (!is_string($frequency) || !in_array($frequency, ['daily', 'weekly', 'monthly', 'disabled'], true)) {
+            return null;
+        }
+        $limits = ['hour' => [0, 23], 'minute' => [0, 59], 'weekday' => [0, 6],
+            'monthday' => [1, 28], 'days' => [1, 999], 'count' => [0, 365]];
+        $values = [];
+        foreach ($limits as $key => [$min, $max]) {
+            $value = $data[$key] ?? null;
+            if ((!is_int($value) && !is_string($value)) || !preg_match('/^[0-9]{1,3}$/D', (string) $value)
+                || (int) $value < $min || (int) $value > $max) {
+                return null;
+            }
+            $values[$key] = (int) $value;
+        }
+        return ['frequency' => $frequency, 'hour' => $values['hour'], 'minute' => $values['minute'],
+            'weekday' => $values['weekday'], 'monthday' => $values['monthday'], 'days' => $values['days'], 'count' => $values['count']];
+    }
+
+    /** @return array{success:bool,error?:string,message?:string} */
+    public static function savePolicy(array $input): array
+    {
+        $policy = self::validatePolicy($input);
+        if ($policy === null) {
+            return ['success' => false, 'error' => t('backup.policy_invalid')];
+        }
+        $res = PrivHelper::run(['backup', 'policy', ...array_map('strval', array_values($policy))]);
+        if (!$res['success']) {
+            return ['success' => false, 'error' => $res['output']];
+        }
+        writeAuditLog('backup', 'backup', '', 'Backup schedule and retention updated', 'update', $_SESSION['user_id'] ?? null);
+        return ['success' => true, 'message' => t('backup.policy_saved')];
+    }
+
+    /** @return array{state:string,last_run_at:int,last_success_at:int,finished_at:int,bytes:int,error:string,remote_status:string} */
+    public static function backupRun(): array
+    {
+        $raw = is_readable(self::BACKUP_STATUS_FILE) ? file_get_contents(self::BACKUP_STATUS_FILE) : false;
+        $data = is_string($raw) ? json_decode($raw, true) : null;
+        $state = $data['state'] ?? '';
+        $error = $data['error'] ?? '';
+        return [
+            'state' => in_array($state, ['running', 'success', 'failed'], true) ? $state : 'idle',
+            'last_run_at' => (int) ($data['last_run_at'] ?? 0),
+            'last_success_at' => (int) ($data['last_success_at'] ?? 0),
+            'finished_at' => (int) ($data['finished_at'] ?? 0),
+            'bytes' => (int) ($data['bytes'] ?? 0),
+            'remote_status' => in_array($data['remote_status'] ?? '', ['success', 'failed'], true) ? $data['remote_status'] : '',
+            'error' => in_array($error, ['destination', 'database', 'archive', 'publish', 'retention', 'copy', 'interrupted', 'encryption', 'snapshot'], true) ? $error : '',
+        ];
+    }
+
+    public static function backupSummary(): string
+    {
+        $run = self::backupRun();
+        $summary = [t('backup.run_' . $run['state'])];
+        if ($run['last_run_at'] > 0) {
+            $summary[] = formatDateTime($run['last_run_at']);
+        }
+        if ($run['bytes'] > 0) {
+            $summary[] = self::humanSize($run['bytes']);
+        }
+        if ($run['remote_status'] === 'success') {
+            $summary[] = t('backup.remote_state_success');
+        }
+        if ($run['error'] !== '') {
+            $summary[] = t('backup.error_' . $run['error']);
+        }
+        if ($run['state'] === 'failed' && $run['last_success_at'] > 0) {
+            $summary[] = sprintf(t('backup.last_success'), formatDateTime($run['last_success_at']));
+        }
+        return implode(' · ', $summary);
+    }
+
+    /** @return array<string,mixed> */
+    public static function storage(): array
+    {
+        $result = PrivHelper::run(['backup', 'storage-settings']);
+        $data = $result['success'] ? json_decode($result['output'], true) : null;
+        return is_array($data) ? $data : [];
+    }
+
+    /** @return array<string,mixed> */
+    public static function storageAction(string $action, array $input): array
+    {
+        $args = ['backup', $action];
+        $data = null;
+        if ($action === 'storage-configure') {
+            $fields = ['type', 'mode', 'remote_keep', 'host', 'port', 'endpoint', 'region',
+                'bucket', 'path', 'export', 'user', 'known_hosts', 'identity', 'secret', 'ssh_key', 'restic_password'];
+            $values = array_intersect_key($input, array_flip($fields));
+            foreach ($values as $value) {
+                if (!is_string($value)) {
+                    return ['success' => false, 'error' => t('backup.storage_invalid')];
+                }
+            }
+            foreach (['encrypted', 'recordings', 'path_style'] as $option) {
+                $values[$option] = ($input[$option] ?? '') === '1';
+            }
+            $data = json_encode($values, JSON_INVALID_UTF8_SUBSTITUTE);
+            if ($data === false || strlen($data) > 65536) {
+                return ['success' => false, 'error' => t('backup.storage_invalid')];
+            }
+        }
+        if ($action === 'remote-pull' || $action === 'snapshot-pull') {
+            $name = $input['name'] ?? '';
+            $valid = is_string($name) && ($action === 'remote-pull'
+                ? preg_match('/^aipbx-[0-9]{8}-[0-9]{4}(?:-[a-z-]{1,20})?\.tar\.gz(?:\.age)?$/D', $name)
+                : preg_match('/^[0-9a-f]{64}$/D', $name));
+            if (!$valid) {
+                return ['success' => false, 'error' => t('backup.err_name')];
+            }
+            $args[] = $name;
+        }
+
+        $result = PrivHelper::run($args, $data);
+        if (!$result['success']) {
+            return ['success' => false, 'error' => $result['output'] ?: t('backup.storage_failed')];
+        }
+        if ($action === 'remote-list' || $action === 'snapshot-list') {
+            $rows = json_decode($result['output'], true);
+            return ['success' => true, 'rows' => is_array($rows) ? $rows : []];
+        }
+        writeAuditLog('backup', 'backup', $args[2] ?? '', 'Backup storage action: ' . $action,
+            'update', $_SESSION['user_id'] ?? null);
+        return ['success' => true, 'message' => t('backup.storage_' . str_replace('-', '_', $action) . '_ok')];
+    }
+
+    /** @return array{state:string,name:string} */
+    public static function pullStatus(): array
+    {
+        $file = '/var/lib/aipbx-system/backup-pull.json';
+        $raw = is_readable($file) ? file_get_contents($file) : false;
+        $data = is_string($raw) ? json_decode($raw, true) : null;
+        $state = $data['state'] ?? '';
+        $name = $data['name'] ?? '';
+        return ['state' => in_array($state, ['running', 'success', 'failed'], true) ? $state : '',
+            'name' => is_string($name) && self::validName($name) ? $name : ''];
+    }
+
     /** Sends the backup to the browser. It holds every secret, so the download is on record. */
     public static function download(string $name): void
     {
@@ -115,8 +277,9 @@ class BackupService
         while (ob_get_level() > 0) {
             ob_end_clean();
         }
-        header('Content-Type: application/gzip');
-        header('Content-Disposition: attachment; filename="' . $name . '.tar.gz"');
+        $encrypted = in_array($name, array_column(array_filter(self::all(), static fn ($row) => $row['encrypted']), 'name'), true);
+        header('Content-Type: ' . ($encrypted ? 'application/octet-stream' : 'application/gzip'));
+        header('Content-Disposition: attachment; filename="' . $name . '.tar.gz' . ($encrypted ? '.age' : '') . '"');
         header('Cache-Control: no-store');
         header('X-Content-Type-Options: nosniff');
         passthru('sudo -n ' . PrivHelper::BIN . ' backup fetch ' . escapeshellarg($name));
@@ -166,13 +329,16 @@ class BackupService
         return ['success' => true, 'received' => $size + $piece];
     }
 
-    public static function uploadFinish(string $token): array
+    public static function uploadFinish(string $token, string $recoveryKey = ''): array
     {
         $path = self::partPath($token);
         if ($path === null || !is_file($path)) {
             return ['success' => false, 'error' => t('backup.err_upload_state')];
         }
-        $res = PrivHelper::run(['backup', 'import', "{$token}.part"]);
+        if ($recoveryKey !== '' && !preg_match('/^AGE-SECRET-KEY-1[A-Z0-9]{58}$/D', $recoveryKey)) {
+            return ['success' => false, 'error' => t('backup.storage_invalid')];
+        }
+        $res = PrivHelper::run(['backup', 'import', "{$token}.part"], $recoveryKey);
         @unlink($path);
         if (!$res['success']) {
             $lines = preg_split('/\r?\n/', trim($res['output'])) ?: [];

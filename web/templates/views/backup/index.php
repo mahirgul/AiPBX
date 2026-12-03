@@ -8,7 +8,8 @@ $state = $status['state'] ?? '';
 $js_text = [];
 foreach (['creating', 'btn_create', 'upload_choose', 'upload_progress', 'upload_checking', 'upload_failed', 'confirm_delete',
     'kind_uploaded', 'kind_safety', 'btn_download', 'btn_restore', 'btn_delete', 'empty', 'restore_title', 'state_signin',
-    'state_running', 'state_done', 'state_failed'] as $k) {
+    'state_running', 'state_done', 'state_failed', 'policy_request_failed', 'kind_encrypted',
+    'storage_invalid', 'storage_failed', 'storage_import', 'storage_no_results', 'pull_running', 'pull_success', 'pull_failed'] as $k) {
     $js_text[$k] = t('backup.' . $k);
 }
 ?>
@@ -16,21 +17,99 @@ foreach (['creating', 'btn_create', 'upload_choose', 'upload_progress', 'upload_
     <?php echo uiPageHeader('fa-box-archive', t('backup.page_title'), 'backupHelpBox'); ?>
 
     <?php echo uiHelpBoxOpen('backupHelpBox', t('backup.help_title')); ?>
-        <?php echo t('backup.help_body'); ?>
+        <?php echo t('backup.help_body_schedule'); ?>
 <?php echo uiHelpBoxClose(); ?>
 
     <div class="u-flex-gap u-wrap u-ai-flex-end u-mb-20">
         <button type="button" class="btn btn-primary" id="bk-create" onclick="bkCreate()" <?php echo $creating ? 'disabled' : ''; ?>>
             <i class="fas fa-box-archive"></i> <span id="bk-create-label"><?php echo $creating ? t('backup.creating') : t('backup.btn_create'); ?></span>
         </button>
-        <div class="form-group u-m-0">
-            <label class="form-label u-fs-12" for="bk-keep"><?php echo t('backup.keep_days'); ?></label>
-            <div class="u-flex-gap">
-                <input type="number" id="bk-keep" class="form-control u-w-100-2" min="1" max="999" value="<?php echo (int) $keep_days; ?>">
-                <button type="button" class="btn btn-icon btn-secondary" onclick="bkSaveKeep()"><i class="fas fa-save"></i></button>
-            </div>
-        </div>
+        <p id="bk-backup-summary" class="u-m-0" aria-live="polite"><?php echo htmlspecialchars($backup_summary); ?></p>
     </div>
+
+    <details class="u-mb-20">
+        <summary><?php echo t('backup.policy_title'); ?></summary>
+        <form id="bk-policy" class="u-flex-gap u-wrap u-ai-flex-end u-mb-20">
+            <div class="form-group u-m-0">
+                <label class="form-label" for="bk-frequency"><?php echo t('backup.frequency'); ?></label>
+                <select class="form-control" id="bk-frequency" name="frequency">
+                    <?php foreach (['daily', 'weekly', 'monthly', 'disabled'] as $frequency): ?>
+                        <option value="<?php echo $frequency; ?>" <?php echo $policy['frequency'] === $frequency ? 'selected' : ''; ?>><?php echo t('backup.frequency_' . $frequency); ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="form-group u-m-0">
+                <label class="form-label" for="bk-time"><?php echo t('backup.schedule_time'); ?></label>
+                <input type="time" id="bk-time" class="form-control" required value="<?php echo sprintf('%02d:%02d', $policy['hour'], $policy['minute']); ?>">
+            </div>
+            <div class="form-group u-m-0" id="bk-weekday-group" <?php echo $policy['frequency'] !== 'weekly' ? 'hidden' : ''; ?>>
+                <label class="form-label" for="bk-weekday"><?php echo t('backup.weekday'); ?></label>
+                <select class="form-control" id="bk-weekday" name="weekday">
+                    <?php foreach (['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as $number => $day): ?>
+                        <option value="<?php echo $number; ?>" <?php echo $policy['weekday'] === $number ? 'selected' : ''; ?>><?php echo t('backup.day_' . $day); ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <?php foreach (['monthday' => [1, 28, 'monthday'], 'days' => [1, 999, 'keep_days'], 'count' => [0, 365, 'keep_count']] as $field => [$min, $max, $key]): ?>
+                <div class="form-group u-m-0"<?php if ($field === 'monthday'): ?> id="bk-monthday-group" <?php echo $policy['frequency'] !== 'monthly' ? 'hidden' : ''; ?><?php endif; ?>>
+                    <label class="form-label" for="bk-<?php echo $field; ?>"><?php echo t('backup.' . $key); ?></label>
+                    <input type="number" id="bk-<?php echo $field; ?>" name="<?php echo $field; ?>" class="form-control u-w-100-2" min="<?php echo $min; ?>" max="<?php echo $max; ?>" value="<?php echo $policy[$field]; ?>" required>
+                </div>
+            <?php endforeach; ?>
+            <?php echo uiSaveButton(); ?>
+        </form>
+        <p class="u-muted u-fs-12"><?php echo t('backup.policy_help'); ?></p>
+    </details>
+
+    <details class="u-mb-20">
+        <summary><?php echo t('backup.storage_title'); ?></summary>
+        <p class="u-muted u-fs-12"><?php echo t('backup.storage_help'); ?></p>
+        <form id="bk-storage-form" class="u-flex-gap u-wrap u-ai-flex-end u-mb-20">
+            <?php foreach (['type' => ['none', 's3', 'sftp', 'ftp', 'ftps', 'nfs'], 'mode' => ['archive', 'restic']] as $control => $options): ?>
+                <div class="form-group u-m-0">
+                    <label class="form-label" for="bk-storage-<?php echo $control; ?>"><?php echo t('backup.storage_' . $control); ?></label>
+                    <select class="form-control" id="bk-storage-<?php echo $control; ?>" name="<?php echo $control; ?>">
+                        <?php foreach ($options as $option): ?>
+                            <option value="<?php echo $option; ?>" <?php echo ($storage[$control] ?? $options[0]) === $option ? 'selected' : ''; ?>><?php echo t('backup.storage_' . $option); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+            <?php endforeach; ?>
+            <?php foreach (['encrypted' => '', 'recordings' => 'restic', 'path_style' => 's3'] as $option => $requires): ?>
+                <label class="u-check-label" data-storage-show="<?php echo $requires; ?>">
+                    <input type="checkbox" class="u-accent" id="bk-storage-<?php echo $option; ?>" name="<?php echo $option; ?>" value="1" <?php echo !empty($storage[$option]) ? 'checked' : ''; ?>>
+                    <?php echo t('backup.storage_' . $option); ?>
+                </label>
+            <?php endforeach; ?>
+            <?php foreach ([
+                'host' => ['text','sftp ftp ftps nfs'], 'port' => ['number','sftp ftp ftps'],
+                'endpoint' => ['url','s3'], 'region' => ['text','s3'], 'bucket' => ['text','s3'],
+                'export' => ['text','nfs'], 'path' => ['text','remote'],
+                'user' => ['text','s3 sftp ftp ftps'], 'secret' => ['password','s3 sftp ftp ftps'],
+                'remote_keep' => ['number','remote'], 'identity' => ['password','encrypted'],
+                'restic_password' => ['password','restic'], 'known_hosts' => ['textarea','sftp'],
+                'ssh_key' => ['textarea','sftp'],
+            ] as $field => [$inputType, $requires]): ?>
+                <div class="form-group u-m-0" data-storage-show="<?php echo $requires; ?>" hidden>
+                    <label class="form-label" for="bk-storage-<?php echo $field; ?>"><?php echo t('backup.storage_' . $field); ?></label>
+                    <?php if ($inputType === 'textarea'): ?>
+                        <textarea class="form-control" rows="2" id="bk-storage-<?php echo $field; ?>" name="<?php echo $field; ?>" autocomplete="off"><?php echo $field === 'known_hosts' ? htmlspecialchars((string) ($storage[$field] ?? '')) : ''; ?></textarea>
+                    <?php else: ?>
+                        <input type="<?php echo $inputType; ?>" class="form-control" id="bk-storage-<?php echo $field; ?>" name="<?php echo $field; ?>" autocomplete="off"
+                            value="<?php echo $inputType === 'password' ? '' : htmlspecialchars((string) ($storage[$field] ?? ($field === 'remote_keep' ? 14 : ''))); ?>">
+                    <?php endif; ?>
+                </div>
+            <?php endforeach; ?>
+            <?php echo uiSaveButton(); ?>
+        </form>
+        <div class="u-flex-gap u-wrap">
+            <button type="button" class="btn btn-secondary btn-sm" data-backup-storage-action="storage-test"><?php echo t('backup.storage_test'); ?></button>
+            <button type="button" class="btn btn-secondary btn-sm" data-backup-storage-action="remote-list"><?php echo t('backup.storage_remote_list'); ?></button>
+            <button type="button" class="btn btn-secondary btn-sm" data-backup-storage-action="snapshot-list"><?php echo t('backup.storage_snapshot_list'); ?></button>
+        </div>
+        <div id="bk-storage-results" class="u-mb-10"></div>
+        <div id="bk-pull-state" role="status" class="u-fs-13"><?php echo $pull['state'] !== '' ? htmlspecialchars(trim(t('backup.pull_' . $pull['state']) . ' ' . $pull['name'])) : ''; ?></div>
+    </details>
 
     <h4 class="u-fw-700 u-m-0-0-12"><?php echo t('backup.list_title'); ?></h4>
     <?php echo uiTableOpen([
@@ -44,6 +123,7 @@ foreach (['creating', 'btn_create', 'upload_choose', 'upload_progress', 'upload_
                     <tr data-name="<?php echo htmlspecialchars($b['name']); ?>">
                         <td>
                             <code><?php echo htmlspecialchars($b['name']); ?></code>
+                            <?php if ($b['encrypted']): ?><span class="badge badge-info"><?php echo t('backup.kind_encrypted'); ?></span><?php endif; ?>
                             <?php if ($b['uploaded']): ?><span class="badge badge-warning"><?php echo t('backup.kind_uploaded'); ?></span><?php endif; ?>
                             <?php if ($b['safety']): ?><span class="badge badge-info"><?php echo t('backup.kind_safety'); ?></span><?php endif; ?>
                         </td>
@@ -92,7 +172,9 @@ foreach (['creating', 'btn_create', 'upload_choose', 'upload_progress', 'upload_
     <h4 class="u-fw-700 u-m-0-0-8"><?php echo t('backup.upload_title'); ?></h4>
     <p class="u-muted u-fs-12 u-m-0-0-12"><?php echo t('backup.upload_help'); ?></p>
     <div class="u-flex-gap u-wrap u-ai-center u-mb-24">
-        <input type="file" id="bk-file" accept=".gz,.tgz,application/gzip">
+        <input type="file" id="bk-file" accept=".gz,.tgz,.age,application/gzip">
+        <label for="bk-upload-key"><?php echo t('backup.storage_upload_key'); ?></label>
+        <input type="password" id="bk-upload-key" autocomplete="off" class="form-control u-w-100-2">
         <button type="button" class="btn btn-secondary" id="bk-upload" onclick="bkUpload()"><i class="fas fa-upload"></i> <?php echo t('backup.btn_upload'); ?></button>
         <span class="u-fs-12 u-muted" id="bk-upload-state"></span>
     </div>
@@ -113,6 +195,7 @@ foreach (['creating', 'btn_create', 'upload_choose', 'upload_progress', 'upload_
 window.BACKUP_PAGE = {
     running: <?php echo json_encode($state === 'running'); ?>,
     creating: <?php echo json_encode((bool) $creating); ?>,
+    pulling: <?php echo json_encode($pull['state'] === 'running'); ?>,
     ssoOnly: <?php echo json_encode((bool) $sso_only); ?>,
     text: <?php echo json_encode($js_text, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP); ?>
 };

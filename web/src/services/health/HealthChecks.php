@@ -516,17 +516,31 @@ final class HealthChecks
 
     private static function backup(): array
     {
+        require_once dirname(__DIR__) . '/BackupService.php';
+        $run = BackupService::backupRun();
+        if ($run['state'] === 'failed') {
+            return ['fail', BackupService::backupSummary()];
+        }
+        $frequency = BackupService::policy()['frequency'];
+        if ($frequency === 'disabled') {
+            return ['off', t('backup.frequency_disabled')];
+        }
+
         $dir = getenv('AIPBX_BACKUP_DIR') ?: '/var/backups/aipbx-daily';
         $newest = 0;
-        foreach (glob($dir . '/*') ?: [] as $f) {
-            $newest = max($newest, (int) @filemtime($f));
+        foreach (glob($dir . '/aipbx-*', GLOB_ONLYDIR) ?: [] as $folder) {
+            if (!is_file($folder . '/uploaded') && !str_ends_with($folder, '-before-restore')
+                && (is_file($folder . '/backup.age') || is_file($folder . '/db.sql.gz') && is_file($folder . '/config.tgz'))) {
+                $newest = max($newest, (int) @filemtime($folder));
+            }
         }
         if ($newest === 0) {
             return ['warn', sprintf(t('health.msg_backup_none'), $dir)];
         }
         $hours = (int) floor((time() - $newest) / 3600);
+        $limit = match ($frequency) { 'weekly' => 170, 'monthly' => 746, default => 26 };
         $msg = sprintf(t('health.msg_backup_age'), formatDateTime($newest), $hours);
-        return [$hours > 26 ? 'warn' : 'ok', $msg];
+        return [$hours > $limit ? 'warn' : 'ok', $msg];
     }
 
     /** What install.sh sets up: helper, sudo rule, cron, folders and their owners, masked units. */

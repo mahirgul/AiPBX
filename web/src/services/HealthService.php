@@ -333,14 +333,24 @@ class HealthService
                 bad_streak = VALUES(bad_streak), alerted_status = VALUES(alerted_status), alerted_at = VALUES(alerted_at)');
         $event = $db->prepare('INSERT INTO health_events (check_key, status, message) VALUES (?, ?, ?)');
 
-        foreach (self::due($checks, $now, $all) as $key) {
+        $due = self::due($checks, $now, $all);
+        if (($checks['backup']['interval'] ?? 0) > 0) {
+            require_once __DIR__ . '/BackupService.php';
+            $finished = BackupService::backupRun()['finished_at'];
+            if ($finished > 0 && $finished >= (int) strtotime($checks['backup']['checked_at'] ?? '') && !in_array('backup', $due, true)) {
+                $due[] = 'backup';
+            }
+        }
+        foreach ($due as $key) {
             $prev = $checks[$key];
             [$status, $message] = HealthChecks::run($key);
             $message = mb_substr($message, 0, 500);
             $results[$key] = [$status, $message];
 
             // Without e-mails (aipbx-selftest) nothing counts as reported.
-            $decision = $mail ? self::decide($prev, $status, $prev['interval'], $now, $repeat, $quiet) : null;
+            // The backup job reports a confirmed failure, so it needs no second sample.
+            $alertInterval = $key === 'backup' && $status === 'fail' ? max(16, $prev['interval']) : $prev['interval'];
+            $decision = $mail ? self::decide($prev, $status, $alertInterval, $now, $repeat, $quiet) : null;
             $bad = in_array($status, ['warn', 'fail'], true);
             $streak = $bad ? (in_array($prev['status'], ['warn', 'fail'], true) ? $prev['bad_streak'] + 1 : 1) : 0;
             $alertedStatus = $prev['alerted_status'];

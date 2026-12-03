@@ -13,8 +13,7 @@
 #   aipbx-backup [--label WORD]   a labelled backup is named aipbx-YYYYmmdd-HHMM-WORD
 #                                 and is not copied off the server
 #
-# How many days to keep: /var/lib/aipbx-system/backup-keep-days (the Backup page), else
-# AIPBX_BACKUP_KEEP_DAYS.
+# The portal policy overrides the legacy backup-keep-days file and AIPBX_BACKUP_KEEP_DAYS.
 #
 # Optional settings in /etc/ai-pbx.env:
 #   AIPBX_BACKUP_DIR        default /var/backups/aipbx-daily
@@ -22,8 +21,7 @@
 #   AIPBX_BACKUP_COPY_TO    rsync destination for an off-server copy,
 #                           e.g. backup@nas.example.com:/srv/aipbx (root's SSH key)
 #
-# Call recordings are not included (they are large); copy
-# /var/spool/asterisk/monitor separately if needed.
+# Standard archives exclude call recordings. The optional restic mode can include them.
 
 set -uo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
@@ -31,40 +29,79 @@ export LC_ALL=C
 
 ENV_FILE=/etc/ai-pbx.env
 LOG_FILE=/var/log/aipbx/backup.log
-/usr/local/sbin/aipbx-log-init backup || exit 1
-/usr/local/sbin/aipbx-system-state prepare || exit 1
 
 env_get() { [[ -r "$ENV_FILE" ]] && sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1 | sed "s/^[\"']//; s/[\"']\$//"; }
 log() { echo "$(date '+%F %T') $*" | tee -a "$LOG_FILE"; }
 
 DEST="$(env_get AIPBX_BACKUP_DIR)"; DEST="${DEST:-/var/backups/aipbx-daily}"
 LABEL=""
-if [[ "${1:-}" == "--label" ]]; then
-    LABEL="${2:-}"
-    [[ "$LABEL" =~ ^[a-z-]{1,20}$ ]] || { echo "invalid label" >&2; exit 64; }
-fi
-KEEP="$(cat /var/lib/aipbx-system/backup-keep-days 2>/dev/null || true)"
-[[ -n "$KEEP" ]] || KEEP="$(env_get AIPBX_BACKUP_KEEP_DAYS)"
-KEEP="${KEEP:-14}"
-[[ "$KEEP" =~ ^[0-9]+$ ]] || KEEP=14
+case "${1:-}" in
+    --scheduled)
+        /usr/local/sbin/aipbx-system-state backup-due
+        case $? in 0) ;; 3) exit 0 ;; *) exit 1 ;; esac
+        ;;
+    --label)
+        LABEL="${2:-}"
+        [[ "$LABEL" =~ ^[a-z-]{1,20}$ ]] || { echo "invalid label" >&2; exit 64; }
+        ;;
+    '') ;;
+    *) echo "invalid backup option" >&2; exit 64 ;;
+esac
+/usr/local/sbin/aipbx-log-init backup || exit 1
+/usr/local/sbin/aipbx-system-state prepare || exit 1
 COPY_TO="$(env_get AIPBX_BACKUP_COPY_TO)"
 DB="$(env_get DB_NAME)"; DB="${DB:-asterisk}"
 
+# A regular backup and a restore must not overlap. The restore already holds
+# this lock when it asks for its own safety backup.
+if [[ "$LABEL" != before-restore ]]; then
+    exec 8>/run/aipbx-restore.lock
+    flock -n 8 || { log "a restore is running"; exit 3; }
+fi
 exec 9>/run/aipbx-backup.lock
-flock -n 9 || { log "another backup is running"; exit 0; }
+flock -n 9 || { log "another backup is running"; exit 3; }
 
 umask 077
-mkdir -p "$DEST"
-STAMP="$(date +%Y%m%d-%H%M)${LABEL:+-$LABEL}"
-WORK="$DEST/.aipbx-$STAMP.partial"
-rm -rf "$WORK"
-mkdir -p "$WORK"
+STARTED="$(date +%s)"
+NAME=""
+SIZE=0
+WORK=""
+ERROR=interrupted
+REMOTE_STATUS=none
+REMOTE_TARGET=none
+record_status() {
+    [[ -n "$LABEL" ]] || /usr/local/sbin/aipbx-system-state backup-status "$1" "$STARTED" "$NAME" "$SIZE" "$2" "$REMOTE_STATUS" "$REMOTE_TARGET"
+}
+finish() {
+    local code=$?
+    [[ -z "$WORK" ]] || rm -rf -- "$WORK"
+    if (( code != 0 )); then
+        log "FAILED: $ERROR"
+        record_status failed "$ERROR"
+    fi
+}
+trap finish EXIT
+trap 'exit 1' HUP INT TERM
+record_status running '' || exit 1
 
+ERROR=destination
+mkdir -p "$DEST" || exit 1
+STAMP="$(date +%Y%m%d-%H%M)"
+NAME="aipbx-$STAMP${LABEL:+-$LABEL}"
+if [[ -e "$DEST/$NAME" || -L "$DEST/$NAME" ]]; then
+    (( ${#LABEL} <= 18 )) || exit 1
+    for suffix in {a..z}; do
+        NAME="aipbx-$STAMP-$suffix${LABEL:+-$LABEL}"
+        [[ ! -e "$DEST/$NAME" && ! -L "$DEST/$NAME" ]] && break
+    done
+    [[ ! -e "$DEST/$NAME" && ! -L "$DEST/$NAME" ]] || exit 1
+fi
+WORK="$(mktemp -d "$DEST/.$NAME.partial.XXXXXXXX")" || exit 1
+
+ERROR=database
 if ! mysqldump --single-transaction --routines --triggers --events --hex-blob --databases "$DB" 2>>"$LOG_FILE" \
         | gzip > "$WORK/db.sql.gz" \
    || ! zcat "$WORK/db.sql.gz" | tail -n 1 | grep -q 'Dump completed'; then
-    log "FAILED: database dump of '$DB' is incomplete"
-    rm -rf "$WORK"
     exit 1
 fi
 
@@ -78,24 +115,56 @@ for p in etc/ai-pbx.env etc/ai-pbx-migrator.env etc/asterisk var/lib/asterisk/so
     [[ -e "/$p" ]] && paths+=("$p")
 done
 # run/ is generated from the state on every start, and holds sockets.
+ERROR=archive
 if ! tar czf "$WORK/config.tgz" --exclude=var/lib/aipbx-vpn/run -C / "${paths[@]}" 2>>"$LOG_FILE"; then
-    log "FAILED: configuration archive"
-    rm -rf "$WORK"
     exit 1
 fi
 
 # Which release wrote it: a backup from a newer release must not be restored on an older one.
 tr -d '[:space:]' < "${AIPBX_INSTALL_DIR:-/opt/aipbx}/VERSION" > "$WORK/version" 2>/dev/null || rm -f "$WORK/version"
-rm -rf "${DEST:?}/aipbx-$STAMP"
-mv "$WORK" "$DEST/aipbx-$STAMP"
-find "$DEST" -maxdepth 1 -type d -name 'aipbx-*' -mtime +"$KEEP" -exec rm -rf {} +
-log "OK: $DEST/aipbx-$STAMP ($(du -sh "$DEST/aipbx-$STAMP" | cut -f1)), keeping $KEEP days"
+STORAGE=/usr/local/sbin/aipbx-backup-storage
+SNAPSHOT_OK=true
+if [[ -z "$LABEL" ]]; then
+    read -r keep_count keep_days < <(/usr/local/sbin/aipbx-system-state backup-retention "$(env_get AIPBX_BACKUP_KEEP_DAYS)") || exit 1
+    "$STORAGE" snapshot "$WORK" "$keep_count" "$keep_days" >>"$LOG_FILE" 2>&1 || SNAPSHOT_OK=false
+    ERROR=encryption
+    "$STORAGE" seal "$WORK" >>"$LOG_FILE" 2>&1 || exit 1
+fi
+ERROR=publish
+mv -T -- "$WORK" "$DEST/$NAME" || exit 1
+WORK=""
+SIZE="$(du -sb -- "$DEST/$NAME" | cut -f1)" || exit 1
+log "OK: $DEST/$NAME ($SIZE bytes)"
 
-if [[ -n "$COPY_TO" && -z "$LABEL" ]]; then
-    if rsync -a --delete -e "ssh -o BatchMode=yes -o ConnectTimeout=20" "$DEST"/ "$COPY_TO"/ 2>>"$LOG_FILE"; then
-        log "OK: copied to $COPY_TO"
-    else
-        log "FAILED: copy to $COPY_TO"
-        exit 1
+if [[ -z "$LABEL" ]]; then
+    ERROR=retention
+    /usr/local/sbin/aipbx-system-state backup-prune "$DEST" "$NAME" "$(env_get AIPBX_BACKUP_KEEP_DAYS)" || exit 1
+    ERROR=copy
+    REMOTE_TARGET="$("$STORAGE" target)" || exit 1
+    if [[ "$REMOTE_TARGET" != none ]]; then
+        REMOTE_STATUS=failed
+        "$STORAGE" push "$DEST/$NAME" "$NAME" >>"$LOG_FILE" 2>&1 || exit 1
+        REMOTE_STATUS=success
+    fi
+    if [[ -n "$COPY_TO" ]]; then
+        REMOTE_TARGET=ssh
+        REMOTE_STATUS=failed
+    fi
+    if [[ -n "$COPY_TO" && -f "$DEST/$NAME/backup.age" ]]; then
+        rsync -a -e "ssh -o BatchMode=yes -o ConnectTimeout=20" \
+            "$DEST/$NAME/backup.age" "$COPY_TO/$NAME.tar.gz.age" 2>>"$LOG_FILE" || exit 1
+        REMOTE_STATUS=success
+        log "OK: encrypted off-server copy completed"
+    elif [[ -n "$COPY_TO" ]]; then
+        ERROR=copy
+        rsync -a --delete --exclude='/.aipbx-*.partial*' -e "ssh -o BatchMode=yes -o ConnectTimeout=20" \
+            "$DEST/" "$COPY_TO/" 2>>"$LOG_FILE" || exit 1
+        REMOTE_STATUS=success
+        log "OK: off-server copy completed"
     fi
 fi
+ERROR=snapshot
+[[ "$SNAPSHOT_OK" == true ]] || exit 1
+ERROR=publish
+record_status success '' || exit 1
+printf 'BACKUP_NAME=%s\n' "$NAME"

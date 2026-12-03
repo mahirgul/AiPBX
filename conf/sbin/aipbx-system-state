@@ -1,5 +1,6 @@
 #!/usr/bin/python3 -I
 """Root job state and bounded snapshots of portal-owned uploads."""
+from datetime import datetime, timedelta
 import errno
 import fcntl
 import grp
@@ -9,8 +10,10 @@ from pathlib import Path
 import pwd
 import re
 import secrets
+import shutil
 import stat
 import sys
+import time
 
 ROOT = Path('/var/lib/aipbx-system')
 LEGACY = Path('/var/lib/aipbx')
@@ -196,6 +199,133 @@ def snapshot(kind, destination, filename=None):
             os.close(parent)
 
 
+BACKUP_POLICY = 'backup-policy.json'
+
+
+def backup_policy(args):
+    frequency, hour, minute, weekday, monthday, days, count = args
+    if frequency not in ('daily', 'weekly', 'monthly', 'disabled'):
+        raise ValueError('invalid backup frequency')
+    fields = {
+        'hour': (hour, 0, 23), 'minute': (minute, 0, 59),
+        'weekday': (weekday, 0, 6), 'monthday': (monthday, 1, 28),
+        'days': (days, 1, 999), 'count': (count, 0, 365),
+    }
+    policy = {'frequency': frequency}
+    for key, (value, lower, upper) in fields.items():
+        if not re.fullmatch(r'[0-9]{1,3}', value) or not lower <= int(value) <= upper:
+            raise ValueError('invalid backup policy number')
+        policy[key] = int(value)
+    return policy
+
+
+def update_backup_policy(values, gid, root=ROOT):
+    path = root / BACKUP_POLICY
+    with (root / 'private' / 'backup-policy.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if 'frequency' in values:
+            policy = values
+        else:
+            try:
+                policy = json.loads(path.read_text())
+            except FileNotFoundError:
+                atomic(root / 'backup-keep-days', f"{values['days']}\n".encode(), gid)
+                return
+            policy.update(values)
+        atomic(path, json.dumps(policy).encode(), gid)
+
+
+def backup_due(now, root=ROOT, previous_minute=None):
+    if now.fold:
+        return False  # Do not repeat a backup during the autumn clock change.
+    try:
+        policy = json.loads((root / BACKUP_POLICY).read_text())
+    except FileNotFoundError:
+        policy = {'frequency': 'daily', 'hour': 2, 'minute': 30}
+
+    slot = now.replace(second=0, microsecond=0)
+    # Keep cron's behaviour for a fixed-time job when the clock jumps forward.
+    scheduled = slot.replace(hour=policy['hour'], minute=policy['minute'])
+    if scheduled != slot:
+        if previous_minute is None or not previous_minute < scheduled < slot:
+            return False
+        if slot - previous_minute > timedelta(hours=3):
+            return False
+
+    frequency = policy['frequency']
+    return (frequency == 'daily'
+            or frequency == 'weekly' and (scheduled.weekday() + 1) % 7 == policy['weekday']
+            or frequency == 'monthly' and scheduled.day == policy['monthday'])
+
+
+def backup_retention(env_days, root=ROOT):
+    try:
+        policy = json.loads((root / BACKUP_POLICY).read_text())
+    except FileNotFoundError:
+        policy = {}
+    try:
+        legacy_days = (root / 'backup-keep-days').read_text().strip()
+    except FileNotFoundError:
+        legacy_days = ''
+    fallback = legacy_days or env_days
+    days = policy.get('days', int(fallback) if re.fullmatch(r'[0-9]+', fallback) else 14)
+    return policy.get('count', 0), days
+
+
+def backup_prune(directory, current, env_days, root=ROOT, now=None):
+    count, days = backup_retention(env_days, root)
+    cutoff = (time.time() if now is None else now) - (days + 1) * 86400
+    candidates = []
+    for entry in Path(directory).iterdir():
+        if (entry.name == current or entry.name.endswith('-before-restore')
+                or not re.fullmatch(r'aipbx-[0-9]{8}-[0-9]{4}(?:-[a-z-]{1,20})?', entry.name)
+                or entry.is_symlink() or not ((entry / 'backup.age').is_file()
+                or (entry / 'db.sql.gz').is_file() and (entry / 'config.tgz').is_file())):
+            continue
+        candidates.append((entry.stat().st_mtime, entry))
+    candidates.sort(reverse=True)
+    for position, (modified, entry) in enumerate(candidates, 2):
+        if modified < cutoff or (count and position > count):
+            shutil.rmtree(entry)
+
+
+def backup_status(args, root=ROOT, gid=None):
+    if gid is None:
+        gid = grp.getgrnam('www-data').gr_gid
+    state, started, name, size, error, *remote = args
+    remote_status, remote_target = remote or ('none', 'none')
+    if remote_status not in ('none', 'success', 'failed') or remote_target not in ('none', 's3', 'sftp', 'ftp', 'ftps', 'nfs', 'ssh'):
+        raise ValueError('invalid remote backup status')
+    if (state, error) not in {
+        ('running', ''), ('success', ''), ('failed', 'destination'),
+        ('failed', 'database'), ('failed', 'archive'), ('failed', 'publish'),
+        ('failed', 'retention'), ('failed', 'copy'), ('failed', 'interrupted'),
+        ('failed', 'encryption'), ('failed', 'snapshot'),
+    }:
+        raise ValueError('invalid backup status')
+    if name and not re.fullmatch(r'aipbx-[0-9]{8}-[0-9]{4}(?:-[a-z-]{1,20})?', name):
+        raise ValueError('invalid backup name')
+    path = root / 'backup-status.json'
+    try:
+        previous = json.loads(path.read_text())
+    except (FileNotFoundError, ValueError):
+        previous = {}
+    finished = int(time.time()) if state != 'running' else 0
+    data = {
+        'state': state,
+        'last_run_at': int(started),
+        'last_success_at': finished if state == 'success' else previous.get('last_success_at', 0),
+        'finished_at': finished,
+        'duration_sec': max(0, finished - int(started)) if finished else 0,
+        'name': name,
+        'bytes': int(size),
+        'error': error,
+        'remote_status': remote_status,
+        'remote_target': remote_target,
+    }
+    atomic(path, json.dumps(data).encode(), gid)
+
+
 def main():
     if os.geteuid() != 0:
         raise ValueError('root required')
@@ -204,7 +334,21 @@ def main():
         prepare()
     elif len(args) == 2 and args[0] == 'keep' and re.fullmatch(r'[1-9][0-9]{0,2}', args[1]):
         prepare()
-        atomic(ROOT / 'backup-keep-days', (args[1] + '\n').encode(), grp.getgrnam('www-data').gr_gid)
+        update_backup_policy({'days': int(args[1])}, grp.getgrnam('www-data').gr_gid)
+    elif len(args) == 8 and args[0] == 'backup-policy':
+        policy = backup_policy(args[1:])
+        prepare()
+        update_backup_policy(policy, grp.getgrnam('www-data').gr_gid)
+    elif args == ['backup-due']:
+        now = int(time.time()) // 60 * 60
+        due = backup_due(datetime.fromtimestamp(now), previous_minute=datetime.fromtimestamp(now - 60))
+        sys.exit(0 if due else 3)
+    elif len(args) == 2 and args[0] == 'backup-retention':
+        print(*backup_retention(args[1]))
+    elif len(args) == 4 and args[0] == 'backup-prune':
+        backup_prune(*args[1:])
+    elif len(args) in (6, 8) and args[0] == 'backup-status':
+        backup_status(args[1:])
     elif len(args) in (3, 4) and args[0] == 'snapshot':
         snapshot(args[1], Path(args[2]), args[3] if len(args) == 4 else None)
     else:

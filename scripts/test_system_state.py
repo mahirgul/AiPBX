@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+from datetime import datetime
 import importlib.machinery
 import importlib.util
 import json
@@ -6,11 +7,19 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 loader = importlib.machinery.SourceFileLoader('system_state', str(Path(__file__).resolve().parents[1] / 'conf/sbin/aipbx-system-state'))
 spec = importlib.util.spec_from_loader('system_state', loader)
 state = importlib.util.module_from_spec(spec)
 loader.exec_module(state)
+
+
+storage_loader = importlib.machinery.SourceFileLoader(
+    'backup_storage', str(Path(__file__).resolve().parents[1] / 'conf/sbin/aipbx-backup-storage'))
+storage_spec = importlib.util.spec_from_loader('backup_storage', storage_loader)
+storage = importlib.util.module_from_spec(storage_spec)
+storage_loader.exec_module(storage)
 
 
 class SystemStateTest(unittest.TestCase):
@@ -24,6 +33,168 @@ class SystemStateTest(unittest.TestCase):
 
     def prepare(self):
         state.prepare(self.root, self.legacy, os.getgid(), self.base / 'lock')
+
+    def test_remote_storage_paths_and_transport_options_are_bounded(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            nfs = {'type': 'nfs', 'host': 'nas.example.net', 'export': '/archive', 'path': 'pbx/backups'}
+            cfg = storage.validate(nfs, {}, folder)
+            self.assertEqual('pbx/backups', cfg['path'])
+            for change in ({'path': '../data'}, {'path': '/absolute'}, {'host': '-o'},
+                           {'export': '/backup/../../outside'}, {'remote_keep': '366'}):
+                with self.assertRaises(storage.BackupError):
+                    storage.validate(nfs | change, {}, folder)
+            with patch.object(storage, 'run') as command, patch.object(storage, 'PRIVATE', self.base):
+                with storage.backend(cfg, folder) as (config, base):
+                    self.assertEqual(folder / 'rclone.conf', config)
+                    mountpoint = command.call_args.args[1][-1]
+                    self.assertEqual(str(mountpoint / 'pbx/backups'), base)
+                    self.assertIn('nosuid,nodev,noexec,nosymfollow', command.call_args.args[1][3])
+                self.assertEqual('umount', command.call_args.args[0])
+                self.assertFalse(mountpoint.exists())
+            self.assertEqual('aipbx:archives/x', storage.location('aipbx:', 'archives/x'))
+            self.assertEqual('aipbx:bucket/pbx/archives', storage.location('aipbx:bucket/pbx', 'archives'))
+
+    def test_failed_nfs_unmount_does_not_remove_remote_files(self):
+        work = self.base / 'workspace'
+        work.mkdir()
+        remote = None
+
+        def command(operation, arguments, **options):
+            nonlocal remote
+            if operation == 'mount':
+                remote = arguments[-1] / 'remote-backup'
+                remote.write_text('leave this intact')
+            else:
+                raise storage.BackupError('umount failed')
+
+        cfg = storage.validate({'type': 'nfs', 'host': 'nas.example.net', 'export': '/archive'}, {}, work)
+        with patch.object(storage, 'run', command), patch.object(storage, 'PRIVATE', self.base):
+            with self.assertRaises(storage.BackupError), storage.backend(cfg, work):
+                pass
+        self.assertEqual('leave this intact', remote.read_text())
+        self.assertNotEqual(work, remote.parent.parent)
+
+    def test_storage_validates_recovery_and_sftp_fields(self):
+        valid = {'type': 'sftp', 'host': 'new.example', 'user': 'backup', 'secret': 'private',
+                 'port': '2222', 'known_hosts': '[new.example]:2222 ssh-ed25519 YWJj'}
+        cfg = storage.validate(valid, {}, self.base)
+        self.assertEqual('2222', cfg['port'])
+        self.assertEqual('private', storage.validate(valid | {'secret': ''}, cfg, self.base)['secret'])
+        for change in ({'known_hosts': ''}, {'port': '65536'}, {'secret': 'one\ntwo'},
+                       {'type': 'ftp'}, {'mode': 'restic', 'restic_password': 'short'}):
+            with self.assertRaises(storage.BackupError):
+                storage.validate(valid | change, {}, self.base)
+        for value in ('aipbx-20261202-0230.tar.gz', 'aipbx-20261202-0230-a.tar.gz.age'):
+            self.assertRegex(value, storage.ARCHIVE)
+        for value in ('aipbx-20261202-0230.tar.gz.age.partial', '../aipbx-20261202-0230.tar.gz.age'):
+            self.assertIsNone(storage.ARCHIVE.fullmatch(value))
+
+    def test_ftps_transfer_requires_tls_and_passes_credentials_on_stdin(self):
+        cfg = {'type': 'ftps', 'host': 'ftp.example', 'port': '21', 'user': 'backup', 'secret': 'secret-test'}
+        archive = self.base / 'test.age'
+        with patch.object(storage, 'run') as command:
+            storage.transfer(cfg, None, archive, 'aipbx:archive/test.age', upload=True)
+            operation, args = command.call_args.args
+            self.assertEqual('curl', operation)
+            self.assertEqual('--disable', args[0])
+            self.assertIn('--ssl-reqd', args)
+            self.assertNotIn(cfg['secret'], ' '.join(map(str, args)))
+            self.assertIn(b'secret-test', command.call_args.kwargs['data'])
+
+    def test_encrypted_destination_refuses_to_send_plaintext(self):
+        with patch.object(storage, 'run') as command:
+            with self.assertRaises(storage.BackupError):
+                storage.push_archive({'encrypted': True}, self.base, 'aipbx-20261202-0230', self.base)
+            command.assert_not_called()
+
+    def test_backup_policy_validates_and_selects_schedule(self):
+        self.prepare()
+        sunday = datetime(2026, 12, 6, 2, 30)
+        self.assertTrue(state.backup_due(sunday, self.root))
+        self.assertFalse(state.backup_due(sunday.replace(minute=31), self.root))
+        path = self.root / state.BACKUP_POLICY
+        for frequency, date, other in [
+            ('weekly', sunday, sunday.replace(day=7)),
+            ('monthly', sunday, sunday.replace(day=13)),
+        ]:
+            args = [frequency, '02', '30', '0', '6', '14', '4']
+            path.write_text(json.dumps(state.backup_policy(args)))
+            self.assertTrue(state.backup_due(date, self.root))
+            self.assertFalse(state.backup_due(other, self.root))
+        args[0] = 'disabled'
+        path.write_text(json.dumps(state.backup_policy(args)))
+        self.assertFalse(state.backup_due(sunday, self.root))
+        for index, value in [(0, 'hourly'), (1, '24'), (2, '0;'), (3, '7'), (4, '29'), (5, '0'), (6, '366')]:
+            invalid = args.copy()
+            invalid[index] = value
+            with self.assertRaises(ValueError):
+                state.backup_policy(invalid)
+
+    def test_legacy_keep_command_updates_the_active_policy(self):
+        self.prepare()
+        state.update_backup_policy({'days': 21}, os.getgid(), self.root)
+        self.assertEqual('21\n', (self.root / 'backup-keep-days').read_text())
+        path = self.root / state.BACKUP_POLICY
+        policy = state.backup_policy(['weekly', '02', '30', '0', '6', '21', '4'])
+        state.update_backup_policy(policy, os.getgid(), self.root)
+        state.update_backup_policy({'days': 28}, os.getgid(), self.root)
+        policy['days'] = 28
+        self.assertEqual(policy, json.loads(path.read_text()))
+
+    def test_backup_clock_change_runs_the_missing_slot_once(self):
+        self.prepare()
+        spring = datetime(2026, 3, 29, 3, 0)
+        self.assertTrue(state.backup_due(spring, self.root, spring.replace(hour=1, minute=59)))
+        self.assertFalse(state.backup_due(spring.replace(minute=1), self.root, spring))
+        autumn = datetime(2026, 10, 25, 2, 30)
+        self.assertTrue(state.backup_due(autumn, self.root))
+        self.assertFalse(state.backup_due(autumn.replace(fold=1), self.root))
+
+    def test_backup_pruning_preserves_safety_current_and_incomplete_directories(self):
+        self.prepare()
+        directory = self.base / 'backups'
+        directory.mkdir()
+        (self.root / state.BACKUP_POLICY).write_text(json.dumps({'days': 14, 'count': 2}))
+        now = 1765000000
+
+        def backup(name, age, complete=True):
+            path = directory / name
+            path.mkdir()
+            (path / 'db.sql.gz').touch()
+            if complete:
+                (path / 'config.tgz').touch()
+            os.utime(path, (now - age, now - age))
+            return path
+
+        current = backup('aipbx-20261206-0230', 0)
+        newest = backup('aipbx-20261205-0230', 86400)
+        excess = backup('aipbx-20261204-0230', 2 * 86400)
+        old = backup('aipbx-20261106-0230', 30 * 86400)
+        safety = backup('aipbx-20261102-0240-a-before-restore', 34 * 86400)
+        incomplete = backup('aipbx-20261102-0230', 34 * 86400, False)
+        state.backup_prune(directory, current.name, '', self.root, now)
+        self.assertEqual(set(directory.iterdir()), {current, newest, safety, incomplete})
+        self.assertFalse(excess.exists())
+        self.assertFalse(old.exists())
+
+    def test_backup_status_keeps_last_success_on_a_failed_run(self):
+        self.prepare()
+        name = 'aipbx-20261206-0230'
+        state.backup_status(['success', '1765000000', name, '123', ''], self.root, os.getgid())
+        path = self.root / 'backup-status.json'
+        previous = json.loads(path.read_text())
+        state.backup_status(['running', '1765000001', '', '0', ''], self.root, os.getgid())
+        self.assertEqual('running', json.loads(path.read_text())['state'])
+        state.backup_status(['failed', '1765000001', name, '125', 'copy'], self.root, os.getgid())
+        failed = json.loads(path.read_text())
+        self.assertEqual('failed', failed['state'])
+        self.assertEqual('copy', failed['error'])
+        self.assertEqual(125, failed['bytes'])
+        self.assertEqual(previous['finished_at'], failed['last_success_at'])
+        self.assertEqual(0o640, path.stat().st_mode & 0o777)
+        with self.assertRaises(ValueError):
+            state.backup_status(['failed', '1765000001', name, '0', 'raw logs'], self.root, os.getgid())
 
     def test_retention_and_catalog_migrate_once_but_job_states_do_not(self):
         (self.legacy / 'backup-keep-days').write_text('21\n')
