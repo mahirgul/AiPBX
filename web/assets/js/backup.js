@@ -17,6 +17,7 @@ function bkPost(action, extra) {
 
 function bkRowHtml(b) {
     var badges = '';
+    if (b.encrypted) badges += ' <span class="badge badge-info">' + escapeHtml(BK.text.kind_encrypted) + '</span>';
     if (b.uploaded) badges += ' <span class="badge badge-warning">' + escapeHtml(BK.text.kind_uploaded) + '</span>';
     if (b.safety) badges += ' <span class="badge badge-info">' + escapeHtml(BK.text.kind_safety) + '</span>';
     return '<tr data-name="' + escapeHtml(b.name) + '"><td><code>' + escapeHtml(b.name) + '</code>' + badges + '</td>'
@@ -42,10 +43,17 @@ function bkRender(d) {
         btn.disabled = BK.creating;
         document.getElementById('bk-create-label').textContent = BK.creating ? BK.text.creating : BK.text.btn_create;
     }
+    var summary = document.getElementById('bk-backup-summary');
+    if (summary && typeof d.backup_summary === 'string') summary.textContent = d.backup_summary;
     if (d.status) bkShowState(d.status.state, d.status.step);
     var log = document.getElementById('bk-log');
     if (log && typeof d.log === 'string') { log.textContent = d.log; log.scrollTop = log.scrollHeight; }
-    if (BK.creating || Date.now() < bkWatchUntil || (d.status && d.status.state === 'running')) bkPoll();
+    if (d.pull && d.pull.state) {
+        var pullState = document.getElementById('bk-pull-state');
+        if (pullState) pullState.textContent = [BK.text['pull_' + d.pull.state], d.pull.name].filter(Boolean).join(' ');
+        BK.pulling = d.pull.state === 'running';
+    }
+    if (BK.creating || BK.pulling || Date.now() < bkWatchUntil || (d.status && d.status.state === 'running')) bkPoll();
     else if (!bkToken) bkStopPoll();
 }
 
@@ -103,11 +111,104 @@ function bkCreate() {
     });
 }
 
-function bkSaveKeep() {
-    bkPost('keep', { days: document.getElementById('bk-keep').value }).then(function (res) {
-        bkToast(res.success ? res.message : res.error, res.success ? 'success' : 'error');
+var bkPolicyForm = document.getElementById('bk-policy');
+if (bkPolicyForm) {
+    document.getElementById('bk-frequency').addEventListener('change', function (event) {
+        document.getElementById('bk-weekday-group').hidden = event.target.value !== 'weekly';
+        document.getElementById('bk-monthday-group').hidden = event.target.value !== 'monthly';
+    });
+    bkPolicyForm.addEventListener('submit', function (event) {
+        event.preventDefault();
+        var values = Object.fromEntries(new FormData(bkPolicyForm));
+        var time = document.getElementById('bk-time').value.split(':');
+        values.hour = time[0];
+        values.minute = time[1];
+        var save = bkPolicyForm.querySelector('button[type="submit"]');
+        save.disabled = true;
+        bkPost('policy', values).then(function (res) {
+            bkToast(res.success ? res.message : res.error, res.success ? 'success' : 'error');
+        }).catch(function () {
+            bkToast(BK.text.policy_request_failed, 'error');
+        }).finally(function () { save.disabled = false; });
     });
 }
+
+var bkStorageForm = document.getElementById('bk-storage-form');
+if (bkStorageForm) {
+    var bkStorageVisibility = function () {
+        var elements = bkStorageForm.elements;
+        var flags = [elements.type.value, elements.mode.value];
+        if (elements.type.value !== 'none') flags.push('remote');
+        if (elements.encrypted.checked) flags.push('encrypted');
+        bkStorageForm.querySelectorAll('[data-storage-show]').forEach(function (item) {
+            var rule = item.dataset.storageShow;
+            item.hidden = !!rule && !rule.split(' ').some(function (flag) { return flags.includes(flag); });
+        });
+    };
+    bkStorageVisibility();
+    bkStorageForm.addEventListener('change', bkStorageVisibility);
+    bkStorageForm.addEventListener('submit', function (event) {
+        event.preventDefault();
+        var values = Object.fromEntries(new FormData(bkStorageForm));
+        var button = bkStorageForm.querySelector('button[type="submit"]');
+        button.disabled = true;
+        bkPost('storage-configure', values).then(function (res) {
+            bkToast(res.success ? res.message : res.error, res.success ? 'success' : 'error');
+            if (res.success) bkStorageForm.querySelectorAll('input[type="password"], [name="ssh_key"]').forEach(function (field) {
+                field.value = '';
+            });
+        }).catch(function () {
+            bkToast(BK.text.storage_failed, 'error');
+        }).finally(function () { button.disabled = false; });
+    });
+}
+
+function bkStorageRequest(button, action, name) {
+    button.disabled = true;
+    bkPost(action, name ? { name: name } : {}).then(function (res) {
+        if (!res.success) { bkToast(res.error, 'error'); return; }
+        if (action.endsWith('-list')) {
+            var results = document.getElementById('bk-storage-results');
+            results.replaceChildren();
+            if (!res.rows.length) {
+                results.textContent = BK.text.storage_no_results;
+                return;
+            }
+            var list = document.createElement('ul');
+            res.rows.forEach(function (row) {
+                var item = document.createElement('li');
+                var details = [action === 'snapshot-list' ? row.name.slice(0, 12) : row.name, row.date];
+                if (row.version) details.push('v' + row.version);
+                if (row.size) details.push((row.size / 1048576).toFixed(1) + ' MB');
+                if (row.encrypted) details.push(BK.text.kind_encrypted);
+                item.textContent = details.filter(Boolean).join(' · ') + ' ';
+                var importButton = document.createElement('button');
+                importButton.type = 'button';
+                importButton.className = 'btn btn-secondary btn-sm';
+                importButton.textContent = BK.text.storage_import;
+                importButton.addEventListener('click', function () {
+                    bkStorageRequest(importButton, action === 'snapshot-list' ? 'snapshot-pull' : 'remote-pull', row.name);
+                });
+                item.appendChild(importButton);
+                list.appendChild(item);
+            });
+            results.appendChild(list);
+            return;
+        }
+        bkToast(res.message, 'success');
+        if (action.endsWith('-pull')) {
+            BK.pulling = true;
+            bkWatchUntil = Date.now() + 15000;
+            bkPoll();
+            bkRefresh();
+        }
+    }).catch(function () {
+        bkToast(BK.text.storage_failed, 'error');
+    }).finally(function () { button.disabled = false; });
+}
+document.querySelectorAll('[data-backup-storage-action]').forEach(function (button) {
+    button.addEventListener('click', function () { bkStorageRequest(button, button.dataset.backupStorageAction); });
+});
 
 function bkDownload(name) {
     window.location.href = '/api/backup.php?action=download&name=' + encodeURIComponent(name) + '&csrf_token=' + encodeURIComponent(bkCsrf());
@@ -164,6 +265,8 @@ function bkUpload() {
     var file = input.files && input.files[0];
     if (!file) { bkToast(BK.text.upload_choose, 'error'); return; }
     var btn = document.getElementById('bk-upload');
+    var keyInput = document.getElementById('bk-upload-key');
+    var recoveryKey = keyInput.value.trim();
     btn.disabled = true;
     var stop = function (msg) { btn.disabled = false; state.textContent = ''; bkToast(msg, 'error'); };
 
@@ -173,11 +276,12 @@ function bkUpload() {
         var send = function (offset) {
             if (offset >= file.size) {
                 state.textContent = BK.text.upload_checking;
-                return bkPost('upload_finish', { token: start.token }).then(function (res) {
+                return bkPost('upload_finish', { token: start.token, recovery_key: recoveryKey }).then(function (res) {
                     btn.disabled = false;
                     state.textContent = '';
                     bkToast(res.success ? res.message : res.error, res.success ? 'success' : 'error');
                     input.value = '';
+                    keyInput.value = '';
                     bkRefresh();
                 });
             }
@@ -211,5 +315,5 @@ function bkUpload() {
             if (btn.getAttribute('data-act') === 'delete') bkDelete(name);
         });
     }
-    if (BK.running || BK.creating) bkPoll();
+    if (BK.running || BK.creating || BK.pulling) bkPoll();
 })();

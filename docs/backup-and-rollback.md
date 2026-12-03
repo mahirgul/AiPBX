@@ -7,9 +7,9 @@ AiPBX provides daily database/configuration backups and automatic recovery when 
 
 ---
 
-## 1. Automated Daily Backups (`aipbx-backup`)
+## 1. Automated AiPBX Backups (`aipbx-backup`)
 
-AiPBX automatically configures a daily cron job (`/etc/cron.d/aipbx`) that executes `/usr/local/sbin/aipbx-backup` at **02:30** local time.
+AiPBX schedules backups daily at **02:30** in the server time zone by default. In **System → Backup & Restore → Schedule and retention**, set the time and select daily, weekly, monthly (days 1–28), or disabled. Manual and maintenance backups are always available.
 
 ### 1.1. Archive Structure & Contents
 
@@ -22,7 +22,7 @@ Each backup execution produces a timestamped directory under `/var/backups/aipbx
 └── version        # AiPBX release that created the backup
 ```
 
-The configuration archive (`config.tgz`) preserves the full appliance state:
+The configuration archive (`config.tgz`) includes the following AiPBX files and directories. Call recordings and the host operating system are outside this backup’s scope.
 - `/etc/ai-pbx.env` (runtime credentials and deployment settings)
 - `/etc/ai-pbx-migrator.env` (root-only migration credentials, when present)
 - `/etc/asterisk/` (complete telephony dialplan, PJSIP, queues, voicemail configs)
@@ -38,9 +38,9 @@ The configuration archive (`config.tgz`) preserves the full appliance state:
 
 ### 1.2. Configuration & Off-Site Replication
 
-The retention setting on **System → Backup & Restore** takes precedence. It is kept in the
-root-owned `/var/lib/aipbx-system/backup-keep-days`. If not set there, the helper uses
-`AIPBX_BACKUP_KEEP_DAYS` from `/etc/ai-pbx.env`, then 14 days. Other backup options are in that env file:
+In **Schedule and retention**, enter the maximum backup age in days and optionally the maximum number of backups. A value of 0 for the count uses the age limit alone. Cleanup runs after a new regular backup and applies both limits. Automatic cleanup preserves `-before-restore` safety backups. Delete them from the portal once you have confirmed the restore.
+
+The root-owned `/var/lib/aipbx-system/backup-policy.json` holds the portal settings and persists across upgrades. Until the new settings are saved, the previous portal retention value takes precedence, followed by `AIPBX_BACKUP_KEEP_DAYS` in `/etc/ai-pbx.env` and the default of 14 days. The local destination and optional SSH mirror remain in the env file:
 
 ```bash
 # Destination directory on local disk (default: /var/backups/aipbx-daily)
@@ -59,7 +59,114 @@ Use a dedicated remote directory: files removed by local retention are removed f
 
 ### 1.3. Health Check Monitoring
 
-AiPBX's internal [health monitoring engine](health.md#checks) monitors backup freshness every hour. If the newest backup directory in `/var/backups/aipbx-daily` is older than **26 hours**, the system immediately raises an alarm via the portal bell and sends an automated email notification to administrators.
+The backup page shows the latest scheduled or manual run. It reports whether the run completed and where a failure occurred. The local backup remains available when the SSH copy fails.
+
+The [health monitoring engine](health.md#checks) checks each completed run and monitors backup age using the configured schedule. The default daily schedule warns when the latest backup is over 26 hours old. Configure email recipients under **Health checks**. Disabling scheduled backups turns off the age warning. Failed manual backups still appear in the backup status and Health checks.
+
+---
+
+### 1.4. Encrypting backup archives
+
+Use **System → Backup & Restore → Encryption, remote storage and incremental backups**.
+Create an age X25519 recovery key on a trusted machine:
+
+```bash
+umask 077
+age-keygen -o aipbx-recovery.key
+```
+
+Paste the `AGE-SECRET-KEY-1…` line and enable **Encrypt archives with age**. Keep the key
+offline. The saved key is root-only and is kept separately from the backups. Standard
+scheduled and manually created archives are stored and downloaded as `.tar.gz.age`.
+Local maintenance and rollback snapshots stay under root-only permissions for automatic
+rollback. They are never published to the managed remote destination. With encryption
+enabled, the legacy SSH mirror receives only new encrypted archive files and does
+not mirror or prune the directory. Clean up any plaintext files already copied to the
+legacy mirror separately.
+
+For manual recovery on a machine with age installed:
+
+```bash
+age -d -i aipbx-recovery.key -o backup.tar.gz backup.tar.gz.age
+sudo aipbx-restore --import backup.tar.gz
+```
+
+You can also upload a `.tar.gz.age` in the portal with its recovery key. The server
+checks the archive before importing it. Keep old keys after rotating. To restore an
+archive made with an old key, download the encrypted file and import it using that
+old key.
+
+### 1.5. Remote archives and recovery
+
+Set a destination, save, then use **Test destination**. Give each PBX its own backup
+folder or S3 prefix. **Create backup** uploads a fresh archive on demand. The target
+keeps up to its configured number of archives. It removes older archives after the new
+upload and its catalog are published. Transfer errors leave the local archive available.
+
+- **S3-compatible** uses AWS or the HTTPS endpoint you specify. Enable path-style
+  addressing where the provider requires it.
+- **SFTP** requires the expected server host key in OpenSSH `known_hosts` format.
+  Supply either a password or a private SSH key.
+- **Explicit FTPS** verifies the server certificate using the operating system trust
+  store. Plain **FTP** requires age encryption because it transports data and login
+  credentials without TLS.
+- **NFS** mounts the configured export for a single operation. The backup host needs
+  read and write access to the export, including when root squashing is enabled.
+
+A remote archive's SHA-256 catalog entry detects accidental corruption in transfer.
+The age payload also authenticates the ciphertext before AiPBX uses its contents.
+The catalog contains filenames, versions and hashes. All imports still pass the
+existing archive validation and follow the regular restore confirmation workflow.
+
+For recovery on a clean AiPBX install, set the remote destination and recovery key,
+then use **List remote archives → Import**. Wait for the import to complete and restore
+the new row from the local list. The equivalent root commands are:
+
+```bash
+sudo aipbx-backup-storage remote-list
+sudo aipbx-restore --from-remote aipbx-20261202-0230.tar.gz.age
+```
+
+To configure a clean host before the portal is available, pass a root-readable JSON
+file via standard input to `sudo aipbx-backup-storage configure`. For example, an S3
+target takes the following fields. Substitute the endpoint, credentials and recovery
+key on the clean host. Keep the configuration file root-readable only.
+
+```json
+{
+  "type": "s3",
+  "mode": "archive",
+  "encrypted": true,
+  "identity": "<AGE-SECRET-KEY-1...>",
+  "endpoint": "https://storage.example.com",
+  "region": "us-east-1",
+  "bucket": "aipbx-backups",
+  "path": "office-pbx",
+  "user": "<access key>",
+  "secret": "<secret key>",
+  "remote_keep": "14",
+  "path_style": true
+}
+```
+
+### 1.6. Incremental snapshots and call recordings
+
+Select **Incremental snapshot (restic)**, enter a recovery password of at least
+12 characters, and store it offline. Each run keeps the standard local AiPBX archive
+and updates the encrypted restic repository. The repository is
+`/var/backups/aipbx-restic` in local-only mode or the `snapshots` folder on an S3, SFTP or NFS target. With FTP and FTPS, the
+snapshot repository stays local and standard archives are copied remotely. Snapshot retention uses the local keep count if set, otherwise the local age
+limit. Call recordings are included only if their checkbox is selected.
+
+**List snapshots → Import** stages database and configuration from the snapshot in
+the local list. For console recovery, use `aipbx-backup-storage snapshot-list` and
+`aipbx-restore --from-snapshot SNAPSHOT_ID`. Restoring configuration leaves the live
+recordings folder intact. Recover recordings separately to a new directory so you
+can review the files before copying them back:
+
+```bash
+sudo aipbx-backup-storage extract-recordings SNAPSHOT_ID /root/recovered-aipbx-recordings
+```
 
 ---
 

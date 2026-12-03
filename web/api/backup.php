@@ -3,7 +3,8 @@
  * Backup API (admin only).
  *   GET  ?action=status              list, whether a backup is running, last restore, log
  *   GET  ?action=download&name=N&csrf_token=T   the backup as .tar.gz
- *   POST action=create|delete|keep|upload_start|upload_chunk|upload_finish|restore
+ *   POST action=create|delete|keep|policy|upload_start|upload_chunk|upload_finish|restore
+ *   POST action=storage-configure|storage-test|remote-list|remote-pull|snapshot-list|snapshot-pull
  */
 require_once __DIR__ . '/_bootstrap.php';
 require_once __DIR__ . '/../src/services/BackupService.php';
@@ -41,6 +42,8 @@ if ($action === 'status') {
             return $b;
         }, BackupService::all()),
         'creating' => BackupService::creating(),
+        'backup_summary' => BackupService::backupSummary(),
+        'pull' => BackupService::pullStatus(),
         'status' => BackupService::status(),
         'log' => BackupService::logTail(),
     ], JSON_UNESCAPED_UNICODE);
@@ -58,13 +61,18 @@ if (!verifyCSRFToken($_POST['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? ''
     exit;
 }
 
+$recoveryKey = $_POST['recovery_key'] ?? '';
 $result = match ($action) {
     'create' => BackupService::create(),
     'delete' => BackupService::delete((string) ($_POST['name'] ?? '')),
+    'policy' => BackupService::savePolicy($_POST),
     'keep' => BackupService::setKeepDays((int) ($_POST['days'] ?? 0)),
     'upload_start' => BackupService::uploadStart(),
     'upload_chunk' => BackupService::uploadChunk((string) ($_POST['token'] ?? ''), (int) ($_POST['offset'] ?? -1), $_FILES['chunk'] ?? []),
-    'upload_finish' => BackupService::uploadFinish((string) ($_POST['token'] ?? '')),
+    'upload_finish' => (is_string($recoveryKey)
+        ? BackupService::uploadFinish((string) ($_POST['token'] ?? ''), trim($recoveryKey))
+        : ['success' => false, 'error' => t('backup.storage_invalid')]),
+    'storage-configure', 'storage-test', 'remote-list', 'remote-pull', 'snapshot-list', 'snapshot-pull' => BackupService::storageAction($action, $_POST),
     'restore' => BackupService::restore($_POST, (int) ($_SESSION['user_id'] ?? 0)),
     default => null,
 };
