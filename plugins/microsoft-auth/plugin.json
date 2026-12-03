@@ -10,8 +10,7 @@
     "author_url": "https://github.com/mahirgul/AiPBX",
     "type": "official",
     "category": "integration",
-    "icon": "fab fa-microsoft",
-    "icon_style": "color: #00a4ef;",
+    "icon": "fas fa-building-shield u-info",
     "description": "Allow portal users to sign in with their Microsoft 365, Entra ID (Azure AD), or personal Microsoft accounts via OAuth 2.0.",
     "description_i18n": {
         "tr": "Web paneli kullanıcılarının Microsoft 365, Entra ID (Azure AD) veya kişisel Microsoft hesaplarıyla tek tıkla giriş yapmasını sağlar.",

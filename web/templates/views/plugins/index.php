@@ -79,24 +79,28 @@ $renderPluginCategoryTables = static function (array $listByCat) use ($categorie
                     <tr>
                         <td>
                             <div class="u-d-flex u-ai-center u-gap-10">
-                                <div class="u-w-36 u-h-36 u-r-8 u-flex-center u-jc-center u-fs-16 u-bg-bg-input">
+                                <div class="u-w-36 u-h-36 u-r-8 u-flex-center u-jc-center u-fs-16 u-bg-bg-input u-flex-shrink-0">
                                     <i class="<?php echo htmlspecialchars($p['icon']); ?>" <?php echo $p['icon_style'] !== '' ? 'style="' . htmlspecialchars($p['icon_style']) . '"' : ''; ?>></i>
                                 </div>
-                                <div>
+                                <div class="u-minw-0 u-overflow-wrap-anywhere">
                                     <strong><?php echo htmlspecialchars($p['name']); ?></strong>
-                                    <span class="badge badge-secondary u-fs-11">v<?php echo htmlspecialchars($p['version']); ?></span>
-                                    <?php if (($p['type'] ?? 'official') === 'official'): ?>
-                                        <span class="badge badge-primary u-fs-11"><i class="fas fa-shield-alt"></i> <?php echo htmlspecialchars(t('plugins.badge_official', 'Official')); ?></span>
-                                    <?php else: ?>
-                                        <span class="badge badge-warning u-fs-11"><i class="fas fa-users"></i> <?php echo htmlspecialchars(t('plugins.badge_community', 'Community')); ?></span>
-                                    <?php endif; ?>
+                                    <div class="u-d-flex u-ai-center u-wrap u-gap-6 u-mt-4">
+                                        <span class="badge badge-secondary u-fs-11">v<?php echo htmlspecialchars($p['version']); ?></span>
+                                        <?php if (($p['type'] ?? 'official') === 'official'): ?>
+                                            <span class="badge badge-primary u-fs-11"><i class="fas fa-shield-alt"></i> <?php echo htmlspecialchars(t('plugins.badge_official', 'Official')); ?></span>
+                                        <?php else: ?>
+                                            <span class="badge badge-warning u-fs-11"><i class="fas fa-users"></i> <?php echo htmlspecialchars(t('plugins.badge_community', 'Community')); ?></span>
+                                        <?php endif; ?>
+                                    </div>
                                     <div class="text-muted u-fs-11 u-mt-2">
                                         <code><?php echo htmlspecialchars($p['slug']); ?></code>
-                                        · <?php echo htmlspecialchars(t('common.by', 'by')); ?>
-                                        <?php if (!empty($p['author_url'])): ?>
-                                            <a class="u-text-decoration-underline u-c-inherit u-fw-500" href="<?php echo htmlspecialchars($p['author_url']); ?>" target="_blank" rel="noopener noreferrer"><?php echo htmlspecialchars($p['author']); ?></a>
-                                        <?php else: ?>
-                                            <?php echo htmlspecialchars($p['author']); ?>
+                                        <?php if ($p['author'] !== ''): ?>
+                                            · <?php echo htmlspecialchars(t('common.by', 'by')); ?>
+                                            <?php if (!empty($p['author_url'])): ?>
+                                                <a class="u-text-decoration-underline u-c-inherit u-fw-500" href="<?php echo htmlspecialchars($p['author_url']); ?>" target="_blank" rel="noopener noreferrer"><?php echo htmlspecialchars($p['author']); ?></a>
+                                            <?php else: ?>
+                                                <?php echo htmlspecialchars($p['author']); ?>
+                                            <?php endif; ?>
                                         <?php endif; ?>
                                     </div>
                                 </div>

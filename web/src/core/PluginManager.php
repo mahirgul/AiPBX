@@ -186,7 +186,7 @@ final class PluginManager
                 'name'            => $name,
                 'description'     => $desc,
                 'version'         => (string)($m['version'] ?? $dbRow['version'] ?? '1.0.0'),
-                'author'          => (string)($m['author'] ?? 'AiPBX Official Team'),
+                'author'          => trim((string)($m['author'] ?? ($source === 'official' ? 'AiPBX Official Team' : ''))),
                 'author_url'      => $authorUrl,
                 'type'            => $type,
                 'category'        => $category,
@@ -757,7 +757,7 @@ final class PluginManager
             $plugins[] = [
                 'slug' => $slug, 'name' => (string) ($c['name_i18n'][$lang] ?? $c['name'] ?? $slug),
                 'description' => (string) ($c['description_i18n'][$lang] ?? $c['description'] ?? ''),
-                'version' => (string) ($c['version'] ?? ''), 'author' => (string) ($c['author'] ?? ''),
+                'version' => (string) ($c['version'] ?? ''), 'author' => trim((string) ($c['author'] ?? '')),
                 'author_url' => preg_match('#^https://#', (string) ($c['author_url'] ?? '')) ? (string) $c['author_url'] : '',
                 'type' => 'community', 'category' => 'integration', 'icon' => (string) ($c['icon'] ?? 'fas fa-puzzle-piece'),
                 'icon_style' => '', 'source' => 'custom', 'installed' => false, 'enabled' => false, 'settings_url' => null,

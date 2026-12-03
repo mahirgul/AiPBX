@@ -930,7 +930,10 @@ class RealtimeSettingsTest(unittest.TestCase):
         xfer_tool = next(t for t in rt._build_tools() if t["name"] == "transfer_call")
         self.assertIn("do NOT call transfer_call", xfer_tool["description"])
 
-    def test_closing_turn_skips_duplicate_prompt_when_model_already_spoke_in_same_turn(self) -> None:
+    def test_closing_turn_keeps_inflight_audio_when_model_already_spoke(self) -> None:
+        # A toolCall can arrive between the audio chunks of the model's hand-over sentence.
+        # Closing the session on the tool call cut that sentence in half, so the remaining
+        # chunks must be read until the provider finishes the turn.
         session = CallSession(7, "realtime", "19000", "976286", "gem-xfer-already-spoke")
         session.config = {
             "language": "tr",
@@ -945,7 +948,8 @@ class RealtimeSettingsTest(unittest.TestCase):
         call._send_pcm = lambda frame: call.sent_pcm.append(frame)
         call._pump_thread.start()
         rt = RealtimeCall(call)
-        audio24_b64 = base64.b64encode(struct.pack("<480h", *([700, -700] * 240))).decode("ascii")
+        first24 = base64.b64encode(struct.pack("<480h", *([700, -700] * 240))).decode("ascii")
+        rest24 = base64.b64encode(struct.pack("<240h", *([500, -500] * 120))).decode("ascii")
         sent_to_ws: list[dict] = []
 
         class _GeminiAlreadySpokeWs:
@@ -964,12 +968,18 @@ class RealtimeSettingsTest(unittest.TestCase):
                     return {"setupComplete": {}}
                 if self._step == 2:
                     return {"serverContent": {
-                        "modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm;rate=24000", "data": audio24_b64}}]},
+                        "modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm;rate=24000", "data": first24}}]},
                         "outputTranscription": {"text": "Sizi hemen muhasebeye aktarıyorum."},
                     }}
                 if self._step == 3:
                     return {"toolCall": {"functionCalls": [{"id": "c2", "name": "transfer_call", "args": {"target": "muhasebe", "summary": "Muhasebe"}}]}}
-                raise AssertionError("Should break immediately after sending toolResponse when already spoken in turn")
+                if self._step == 4:
+                    return {"serverContent": {
+                        "modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm;rate=24000", "data": rest24}}]},
+                    }}
+                if self._step == 5:
+                    return {"serverContent": {"generationComplete": True}}
+                raise AssertionError("Should stop once the closing generation completes")
 
             def close(self) -> None:
                 pass
@@ -981,7 +991,34 @@ class RealtimeSettingsTest(unittest.TestCase):
         self.assertEqual("muhasebe", session.intent)
         self.assertEqual("matched", session.result)
         self.assertEqual(["Assistant: Sizi hemen muhasebeye aktarıyorum."], rt._transcript_lines)
-        self.assertTrue(any(frame != b"\x00" * 320 for frame in call.sent_pcm))
+        # Both halves of the sentence reached the caller.
+        self.assertGreaterEqual(sum(1 for frame in call.sent_pcm if frame != b"\x00" * 320), 2)
+
+        # OpenAI Realtime: response.done is the point where all audio of the response has
+        # arrived; a function call in the middle must not drop the rest of it.
+        call2 = _FakeCall("ws://127.0.0.1:1/rt")
+        rt2 = RealtimeCall(call2)
+        rt2._upstream_ready.set()
+        first = base64.b64encode(b"\x55" * 160).decode("ascii")
+        rest = base64.b64encode(b"\x66" * 160).decode("ascii")
+        events = [
+            {"type": "response.output_audio.delta", "item_id": "i1", "delta": first},
+            {"type": "response.function_call_arguments.done", "name": "transfer_call", "call_id": "oc2",
+             "arguments": json.dumps({"target": "sales", "summary": "Satış talebi"})},
+            {"type": "response.output_audio.delta", "item_id": "i1", "delta": rest},
+            {"type": "response.done"},
+        ]
+
+        class _OpenAiInFlightWs:
+            def send_json(self, obj: dict) -> None:
+                pass
+
+            def recv_json(self):
+                return events.pop(0) if events else None
+
+        rt2._run_openai_protocol(_OpenAiInFlightWs())
+        self.assertEqual("sales", call2.session.intent)
+        self.assertEqual(2, rt2._out_q.qsize())
 
 
 if __name__ == "__main__":

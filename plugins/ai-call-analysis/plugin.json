@@ -8,8 +8,7 @@
     "version": "1.0.0",
     "author": "AiPBX Official Team",
     "category": "ai",
-    "icon": "fas fa-chart-line",
-    "icon_style": "color: var(--primary);",
+    "icon": "fas fa-chart-line u-primary",
     "description": "Call recording transcription, AI summaries, and automatic quality review (Auto-QA).",
     "description_i18n": {
         "tr": "Çağrı kaydı metne dökümü, AI özetleri ve otomatik kalite değerlendirmesi (Auto-QA).",

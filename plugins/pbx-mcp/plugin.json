@@ -5,7 +5,7 @@
     "author": "AiPBX Official Team",
     "type": "official",
     "category": "integration",
-    "icon": "fas fa-plug",
+    "icon": "fas fa-diagram-project u-info",
     "description": "Pilot endpoint for authorized MCP clients to read PBX health, extension status, queue summaries and call statistics.",
     "experimental": true,
     "scopes": [],

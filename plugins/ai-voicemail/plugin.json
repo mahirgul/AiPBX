@@ -8,8 +8,7 @@
     "version": "1.0.0",
     "author": "AiPBX Official Team",
     "category": "ai",
-    "icon": "fas fa-voicemail",
-    "icon_style": "color: var(--purple);",
+    "icon": "fas fa-voicemail u-warning",
     "description": "Automatic speech-to-text transcription and one-sentence summaries for voicemail messages.",
     "description_i18n": {
         "tr": "Sesli mesajlar için otomatik konuşmadan metne dönüştürme ve tek cümlelik özetleme.",

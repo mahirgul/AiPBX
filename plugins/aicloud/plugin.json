@@ -8,8 +8,7 @@
     "version": "1.0.0",
     "author": "AiPBX Official Team",
     "category": "ai",
-    "icon": "fas fa-cloud",
-    "icon_style": "color: var(--primary);",
+    "icon": "fas fa-cloud u-info",
     "description": "Cloud AI provider accounts, models, usage limits, and cloud inference testing.",
     "description_i18n": {
         "tr": "Bulut AI sağlayıcı hesapları, modelleri, kullanım sınırları ve bulut çıkarım denemesi.",

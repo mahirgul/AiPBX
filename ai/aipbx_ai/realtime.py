@@ -1120,6 +1120,7 @@ class RealtimeCall:
         ws.send_json({"type": "response.create"})
         closing_deadline: float | None = None
         closing_got_audio = False
+        closing_already_spoke = False
         closing_done_events = 0
 
         while not self._stop.is_set() and not self.call.gone():
@@ -1188,8 +1189,9 @@ class RealtimeCall:
                 log.info("Realtime tool %s", ev.get("name") or "")
                 if self._handle_function_call(ws, ev):
                     self._closing.set()
-                    if self._spoke_in_turn:
-                        break
+                    # A transfer/end call can arrive while the rest of the spoken sentence is still
+                    # streaming. Read until the response is done so the caller hears all of it.
+                    closing_already_spoke = self._spoke_in_turn
                     closing_deadline = time.monotonic() + CLOSING_TURN_TIMEOUT
                     closing_got_audio = False
                     closing_done_events = 0
@@ -1198,7 +1200,7 @@ class RealtimeCall:
                     self._spoke_in_turn = False
                 else:
                     closing_done_events += 1
-                    if closing_got_audio or closing_done_events >= 2:
+                    if closing_got_audio or closing_already_spoke or closing_done_events >= 2:
                         break
             elif etype == "error":
                 log.warning("Realtime error event: %s", ev.get("error"))
@@ -1297,6 +1299,7 @@ class RealtimeCall:
         downsampler = _Downsampler24to8()
         closing_deadline: float | None = None
         closing_got_audio = False
+        closing_already_spoke = False
         closing_turn_completes = 0
 
         while not self._stop.is_set() and not self.call.gone():
@@ -1332,8 +1335,9 @@ class RealtimeCall:
                 self._saw_out_tr_turn = False
                 if self._handle_gemini_tool_calls(ws, ev["toolCall"]):
                     self._closing.set()
-                    if self._spoke_in_turn:
-                        break
+                    # The tool call can interrupt the model's spoken hand-over. Do not close the
+                    # socket on the tool call itself: keep reading until the turn completes.
+                    closing_already_spoke = self._spoke_in_turn
                     closing_deadline = time.monotonic() + CLOSING_TURN_TIMEOUT
                     closing_got_audio = False
                     closing_turn_completes = 0
@@ -1398,7 +1402,7 @@ class RealtimeCall:
                     if not self._closing.is_set():
                         self._spoke_in_turn = False
                     else:
-                        if closing_got_audio:
+                        if closing_got_audio or closing_already_spoke:
                             break
                         if sc.get("turnComplete"):
                             closing_turn_completes += 1
