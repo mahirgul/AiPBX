@@ -17,7 +17,7 @@ $lang = function_exists('getUserLanguage') ? getUserLanguage() : 'en';
 
 <?php if ($isUnifiedTabbed): ?>
 <div class="card">
-    <?php echo uiPageHeaderOpen(htmlspecialchars(str_replace('fas ', '', (string) $plugin['icon'])), htmlspecialchars($plugin['name']), 'pluginDetailHelpBox'); ?>
+    <?php echo uiPageHeaderOpen((string) $plugin['icon'], htmlspecialchars($plugin['name']), 'pluginDetailHelpBox'); ?>
         <span class="badge badge-secondary u-fs-11 u-ml-8">v<?php echo htmlspecialchars($plugin['version']); ?></span>
         <?php if ($plugin['enabled']): ?>
             <span class="badge badge-success u-fs-11 u-ml-4"><?php echo htmlspecialchars(t('common.active', 'Enabled')); ?></span>

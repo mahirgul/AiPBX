@@ -8,8 +8,7 @@
     "version": "1.1.0",
     "author": "AiPBX Official Team",
     "category": "integration",
-    "icon": "fab fa-google",
-    "icon_style": "color: #ea4335;",
+    "icon": "fas fa-user-shield u-primary",
     "description": "Allow portal and mobile users to sign in with their corporate Google Workspace or Gmail accounts via OAuth 2.0.",
     "description_i18n": {
         "tr": "Web paneli ve mobil uygulama kullanıcılarının kurumsal Google Workspace veya Gmail hesaplarıyla tek tıkla giriş yapmasını sağlar.",

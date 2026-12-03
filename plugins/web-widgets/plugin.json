@@ -8,8 +8,7 @@
     "version": "1.2.0",
     "author": "AiPBX Official Team",
     "category": "integration",
-    "icon": "fas fa-headset",
-    "icon_style": "color: #0284c7;",
+    "icon": "fas fa-headset u-info",
     "description": "Embed click-to-call WebRTC audio buttons and callback forms on any website or WordPress site with origin allowlists and daily rate limits.",
     "description_i18n": {
         "tr": "Web sitelerinize veya WordPress sitenize tek satır kodla WebRTC tarayıcıdan sesli arama butonu ve geri arama formu ekler.",
