@@ -11,6 +11,16 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.82.17
+
+### Changed
+
+- **Plugin management.** Settings, actions, and setup guides use the shared UI Kit. Microsoft Teams, PBX MCP, OIDC, and SAML use the standard portal tabs. Community plugins can place their settings and management screens in the same card.
+
+### Fixed
+
+- **CNAM, SMS/MMS, and Auto Dialer settings.** The plugin settings form is visible alongside the custom management screens again, including the CNAM provider selector and credentials.
+
 ## 1.82.16
 
 ### Changed
