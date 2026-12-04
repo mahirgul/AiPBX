@@ -46,7 +46,8 @@ class PluginsController extends BaseController
         }
 
         static::renderPage('plugins/index', [
-            'plugins'    => PluginManager::withCatalog(PluginManager::allPlugins()),
+            // Every visit asks for the current catalog; the cached list is the fallback when GitHub is unreachable.
+            'plugins'    => PluginManager::withCatalog(PluginManager::allPlugins(), true),
             'catalog_on' => PluginManager::communityCatalogOn(),
             'csrf_token' => getCSRFToken(),
             'new_token'  => $newToken,

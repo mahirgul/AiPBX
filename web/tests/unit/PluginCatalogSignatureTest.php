@@ -118,6 +118,17 @@ final class PluginCatalogSignatureTest extends TestCase
         $this->assertSame([], $this->listed());
     }
 
+    public function testForcedRefreshIgnoresAFreshCache(): void
+    {
+        $this->publish('first-one', 100);
+        $this->assertSame(['first-one'], array_keys(PluginManager::communityCatalog(true)));
+
+        $this->publish('second-one', 200);
+        // The list on disk is only seconds old, but a page visit asks for the current one.
+        $this->assertSame(['second-one'], array_keys(PluginManager::communityCatalog(true)));
+        $this->assertSame(['second-one'], array_column(PluginManager::withCatalog([], true), 'slug'));
+    }
+
     public function testThePinnedKeyVerifiesWhatTheCatalogBuilderSigns(): void
     {
         $keyFile = dirname(__DIR__, 4) . '/aipbx-plugins/secrets/catalog-signing.key';
