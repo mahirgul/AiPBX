@@ -23,6 +23,7 @@ LAYERS = {
     "sysinfo": 0,
     "textnorm": 0,
     "credential_broker": 0,
+    "net": 0,
     "kokoro_backend": 0,
     "secret_refs": 1,
     "call_session": 1,

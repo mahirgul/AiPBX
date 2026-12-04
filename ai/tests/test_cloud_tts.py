@@ -131,7 +131,7 @@ class CloudTtsTest(unittest.TestCase):
             raise AssertionError(f"unexpected URL {url}")
 
         with patch("aipbx_ai.cloud_tts.assert_public_url", side_effect=lambda u, **kw: u), \
-             patch.object(cloud_tts._OPENER, "open", side_effect=fake_open):
+             patch.object(cloud_tts.OPENER, "open", side_effect=fake_open):
             pcm_oai = cloud_tts.synthesize({"provider": "openai", "api_key": "sk-oai"}, "Merhaba", lang="tr")
             self.assertEqual(len(pcm_oai) % 2, 0)
             self.assertAlmostEqual(len(pcm_oai), 1600, delta=64)

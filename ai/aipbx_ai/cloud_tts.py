@@ -17,7 +17,8 @@ import xml.sax.saxutils
 from array import array
 
 from . import langs
-from .cloud_llm import _NoRedirect, assert_public_url
+from .cloud_llm import assert_public_url
+from .net import OPENER
 from .cloud_stt import _is_local_http
 
 PROVIDERS = ("openai", "azure", "elevenlabs", "google", "openai_compat")
@@ -133,14 +134,11 @@ def validate(cfg):
     return out
 
 
-_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
-
-
 def _http_post(url, headers, body, allow_private=ALLOW_PRIVATE_URLS):
     assert_public_url(url, resolve=True, allow_private=allow_private, allow_loopback=allow_private)
     req = urllib.request.Request(url, data=body, headers=dict(headers), method="POST")
     try:
-        with _OPENER.open(req, timeout=TIMEOUT) as resp:
+        with OPENER.open(req, timeout=TIMEOUT) as resp:
             return resp.read(MAX_RESPONSE_BYTES)
     except urllib.error.HTTPError as e:
         e.close()

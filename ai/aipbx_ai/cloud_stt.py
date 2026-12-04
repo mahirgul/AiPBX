@@ -18,7 +18,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import langs, providers
+from . import langs, net, providers
 from .cloud_llm import ALLOW_PRIVATE_URLS, DEFAULT_MODELS, ENDPOINTS, _BASE_URL, assert_public_url, check_model
 
 PROVIDERS = ("openai", "groq", "deepgram", "azure", "elevenlabs", "google_ai", "openai_compat")
@@ -89,19 +89,11 @@ def validate(cfg):
     return out
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        raise urllib.error.HTTPError(req.full_url, code, msg, headers, fp)
-
-
-_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
-
-
 def _request(url, headers, body, allow_private=ALLOW_PRIVATE_URLS):
     try:
         assert_public_url(url, resolve=True, allow_private=allow_private, allow_loopback=allow_private)
         req = urllib.request.Request(url, data=body, headers=dict(headers, **{"User-Agent": "aipbx-ai"}), method="POST")
-        with _OPENER.open(req, timeout=TIMEOUT) as resp:
+        with net.OPENER.open(req, timeout=TIMEOUT) as resp:
             return json.loads(resp.read(2 * 1024 * 1024).decode("utf-8"))
     except urllib.error.HTTPError as e:
         e.close()
