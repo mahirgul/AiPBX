@@ -51,10 +51,14 @@ install -d -o www-data -g www-data -m 0700 /var/lib/aipbx/backup-upload
 runuser -u www-data -- python3 -c 'import sys; open(sys.argv[1],"xb").write(sys.stdin.buffer.read())' "$STAGED" < "$WORK/good.tgz"
 UP="$(aipbx-priv backup import "${STAGED##*/}" 2>/dev/null | tail -n 1)"
 if [[ "$UP" == *-upload* && -f "$DEST/$UP/uploaded" ]]; then pass "a good upload is accepted: $UP"; else fail "a good upload is accepted" "$UP"; fi
-sleep 61   # the safety backup is named by the minute
 aipbx-restore "$UP" >/dev/null 2>&1
 code=$?
 if [[ $code -eq 0 ]]; then pass "the restore finishes"; else fail "the restore finishes" "exit $code: $(cat /var/lib/aipbx-system/restore-status.json)"; fi
+if runuser -u www-data -- test -x /opt/aipbx/chat/aipbx-chat; then
+    pass "the restored chat service executable can run as www-data"
+else
+    fail "the restored chat service executable can run as www-data"
+fi
 if [[ "$(marker)" == before ]]; then pass "the data is back"; else fail "the data is back" "$(marker)"; fi
 SAFETY="$(newest -before-restore)"
 if zcat "$DEST/$SAFETY/db.sql.gz" | grep -q "e2e_backup_marker','after'"; then pass "the safety backup holds the data from before"; else fail "the safety backup holds the data from before"; fi

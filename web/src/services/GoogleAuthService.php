@@ -9,7 +9,6 @@ class GoogleAuthService
     private const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
     private const TOKEN_URL = 'https://oauth2.googleapis.com/token';
     private const USERINFO_URL = 'https://openidconnect.googleapis.com/v1/userinfo';
-    private const TOKENINFO_URL = 'https://oauth2.googleapis.com/tokeninfo';
 
     /**
      * Checks whether Google sign-in is enabled.
@@ -220,44 +219,15 @@ class GoogleAuthService
      */
     public static function verifyIdToken(string $idToken): ?array
     {
-        if (empty($idToken)) {
+        require_once __DIR__ . '/OidcAuthService.php';
+        $issuer = OidcAuthService::parseJwtClaims($idToken)['iss'] ?? '';
+        if (!in_array($issuer, ['accounts.google.com', 'https://accounts.google.com'], true)) {
             return null;
         }
-
-        $url = self::TOKENINFO_URL . '?id_token=' . urlencode($idToken);
-        $ch = curl_init($url);
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => 10,
-            CURLOPT_SSL_VERIFYPEER => true
-        ]);
-
-        $response = curl_exec($ch);
-        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-
-        if ($httpCode !== 200 || empty($response)) {
-            return null;
-        }
-
-        $data = json_decode($response, true);
-        if (!is_array($data) || empty($data['email'])) {
-            return null;
-        }
-
-        // Has Google verified the email?
-        if (!self::isEmailVerified($data)) {
-            return null;
-        }
-
-        // The token must have been issued for THIS server's Google client
-        // (aud). It used to be unchecked: a Google token obtained for any
-        // other app also signed in to that email's AiPBX account.
-        $clientId = self::getClientId();
-        if ($clientId === '' || !hash_equals($clientId, (string)($data['aud'] ?? ''))) {
-            return null;
-        }
-
-        return $data;
+        $claims = OidcAuthService::verifyProviderToken(
+            $idToken, self::getClientId(), 'https://www.googleapis.com/oauth2/v3/certs', $issuer, 'google-auth'
+        );
+        return $claims !== null && is_string($claims['email'] ?? null) && self::isEmailVerified($claims) ? $claims : null;
     }
 
     public const MOBILE_NONCE_PREFIX = 'apx_';

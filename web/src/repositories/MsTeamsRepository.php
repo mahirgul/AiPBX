@@ -28,6 +28,7 @@ class MsTeamsRepository extends BaseRepository
             'teams_notify_queue_alerts'  => '1',
             'teams_notify_cdr_summary'   => '0',
             'teams_notify_fax'           => '1',
+            'teams_mask_numbers'         => '0',
         ];
 
         $placeholders = implode(',', array_fill(0, count($defaults), '?'));
@@ -58,6 +59,7 @@ class MsTeamsRepository extends BaseRepository
             'teams_notify_queue_alerts',
             'teams_notify_cdr_summary',
             'teams_notify_fax',
+            'teams_mask_numbers',
         ];
 
         $stmt = $db->prepare("

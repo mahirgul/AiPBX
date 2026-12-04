@@ -196,6 +196,24 @@ class SystemStateTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             state.backup_status(['failed', '1765000001', name, '0', 'raw logs'], self.root, os.getgid())
 
+    def test_safety_and_manual_backups_do_not_refresh_the_scheduled_check(self):
+        self.prepare()
+        status = self.root / 'backup-status.json'
+        name = 'aipbx-20261206-0230'
+        with patch.object(state.time, 'time', side_effect=[1000, 2000, 3000, 4000]):
+            state.backup_status(['success', '900', name, '100', '', 'success', 'ssh', 'scheduled', '1'], self.root, os.getgid())
+            state.backup_status(['success', '1900', name + '-before-update', '100', '', 'none', 'none', 'safety', '1'], self.root, os.getgid())
+            state.backup_status(['success', '2900', name, '100', '', 'none', 'none', 'manual', '1'], self.root, os.getgid())
+            self.assertEqual(1000, json.loads(status.read_text())['last_scheduled_at'])
+            state.backup_status(['failed', '3900', name, '100', 'copy', 'failed', 'ssh', 'scheduled', '1'], self.root, os.getgid())
+        health = json.loads(status.read_text())
+        self.assertEqual('success', health['scheduled_state'])
+        self.assertEqual(4000, health['last_scheduled_at'])
+        self.assertEqual(3000, health['last_manual_at'])
+        self.assertEqual(2000, health['last_safety_at'])
+        self.assertEqual(1000, health['last_remote_at'])
+        self.assertEqual('failed', health['remote_outcome'])
+
     def test_retention_and_catalog_migrate_once_but_job_states_do_not(self):
         (self.legacy / 'backup-keep-days').write_text('21\n')
         (self.legacy / 'update-status.json').write_text('{"state":"running","waiting_calls":999}')

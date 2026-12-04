@@ -85,6 +85,7 @@ class AiCloudController extends BaseController
             'plugin_enabled'  => $pluginEnabled,
             'privacy_blocked' => $privacyBlocked,
             'providers'       => CloudAiService::forPage(),
+            'feature_usage'   => AiUsageMeter::featuresThisMonth(),
             'types'           => CloudAiService::typesForPage(),
             'dependencies'    => AiBindingService::dependenciesForScope('cloud'),
             'csrf_token'      => getCSRFToken(),

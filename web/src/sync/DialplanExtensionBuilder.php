@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/DialplanRecording.php';
 /**
  * Extension Dialing, DND, Call Forwarding & Mobile Push Wait Dialplan Builder
  *
@@ -160,9 +161,9 @@ function buildExtensionDialLines(string $ext, PDO $db, string $labelPrefix = '')
         if (($u['record_policy'] ?? '') !== 'always') {
             $lines[] = " same => n,GotoIf(\$[\"\${AIPBX_REC_POLICY}\" != \"always\"]?rec_skip_{$lbl})";
         }
-        $lines[] = " same => n,Set(REC_FILE=/var/spool/asterisk/monitor/internal_\${STRFTIME(\${EPOCH},,%Y%m%d_%H%M%S)}_\${FILTER(0-9+,\${CALLERID(num)})}_to_{$ext}.wav)";
+        $lines[] = " same => n,Set(REC_FILE=" . dialplanRecordingPath('internal', $ext) . ")";
         $lines[] = " same => n,MixMonitor(\${REC_FILE}" . PrivacyService::mixMonitorOptionSuffix() . ")";
-        $lines[] = " same => n,Set(CDR(userfield)=\${REC_FILE})";
+        $lines[] = " same => n,Set(CDR(userfield)=\${MIXMONITOR_FILENAME})";
         $lines[] = " same => n(rec_skip_{$lbl}),NoOp()";
     }
 

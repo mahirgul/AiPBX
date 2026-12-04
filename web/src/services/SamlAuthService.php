@@ -88,7 +88,7 @@ class SamlAuthService
 
         $idpSsoUrl = self::getSetting('idp_sso_url', '');
         $idpEntityId = self::getSetting('idp_entity_id', '');
-        $idpCert = self::getSetting('idp_x509_cert', '');
+        $idpCert = self::trustedCertificates()[0] ?? '';
 
         return !empty($idpSsoUrl) && !empty($idpEntityId) && !empty($idpCert);
     }
@@ -343,6 +343,14 @@ XML;
     /**
      * Formats an X.509 certificate string into clean PEM format.
      */
+    public static function trustedCertificates(): array
+    {
+        return array_values(array_unique(array_filter([
+            trim(self::getSetting('idp_x509_cert', '')),
+            trim(self::getSetting('idp_x509_next_cert', '')),
+        ])));
+    }
+
     public static function formatCertPem(string $cert): string
     {
         $clean = trim($cert);
@@ -805,11 +813,17 @@ XML;
         $assertion = $assertions->item(0);
 
         // 3. Verify XML-DSig signature using IdP X.509 Certificate
-        $idpCert = self::getSetting('idp_x509_cert', '');
-        if (empty($idpCert)) {
+        $trustedCertificates = self::trustedCertificates();
+        if ($trustedCertificates === []) {
             return $fail('IdP X.509 certificate is not configured in settings');
         }
-        $sigResult = self::verifyXmlSignature($dom, $idpCert);
+        $sigResult = ['valid' => false];
+        foreach ($trustedCertificates as $idpCert) {
+            $sigResult = self::verifyXmlSignature($dom, $idpCert);
+            if ($sigResult['valid']) {
+                break;
+            }
+        }
         if (!$sigResult['valid']) {
             return $fail($sigResult['error'] ?? 'Invalid XML signature');
         }

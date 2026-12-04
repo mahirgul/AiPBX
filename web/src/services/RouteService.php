@@ -92,58 +92,69 @@ class RouteService {
                 $geolocation_routing = 'yes';
             }
 
-            // Trunks: no primary/backup split — a list added one by one and tried in
-            // order. Every row can have its own caller ID masking value.
-            // trunk_name is limited to names that really exist in pbx_trunks — both
-            // for functional correctness and as a defence against dialplan injection.
-            $valid_trunk_names = array_column(getDB()->query("SELECT trunk_name FROM pbx_trunks")->fetchAll(PDO::FETCH_ASSOC), 'trunk_name');
-            $trunk_names = (array)($data['trunk_name'] ?? []);
-            $trunk_cids = (array)($data['trunk_cid'] ?? []);
-            $trunks = [];
-            foreach ($trunk_names as $i => $tn) {
-                $tn = trim($tn);
-                if ($tn === '' || !in_array($tn, $valid_trunk_names, true)) continue;
-                $trunks[] = ['trunk_name' => $tn, 'callerid_override' => cleanRoutePrefix((string) ($trunk_cids[$i] ?? ''))];
-            }
+            $db = getDB();
+            $db->beginTransaction();
+            try {
+                // Trunks: no primary/backup split — a list added one by one and tried in
+                // order. Every row can have its own caller ID masking value.
+                // trunk_name is limited to names that really exist in pbx_trunks — both
+                // for functional correctness and as a defence against dialplan injection.
+                $valid_trunk_names = array_column(getDB()->query('SELECT trunk_name FROM pbx_trunks' . ($is_active ? ' WHERE is_active = 1' : '') . ' ORDER BY id LOCK IN SHARE MODE')->fetchAll(PDO::FETCH_ASSOC), 'trunk_name');
+                $trunk_names = (array)($data['trunk_name'] ?? []);
+                $trunk_cids = (array)($data['trunk_cid'] ?? []);
+                $trunks = [];
+                foreach ($trunk_names as $i => $tn) {
+                    $tn = trim($tn);
+                    if ($tn === '') continue;
+                    if (!in_array($tn, $valid_trunk_names, true)) {
+                        throw new RuntimeException(sprintf(t('srv_route.err_trunk_unavailable'), $tn));
+                    }
+                    $trunks[] = ['trunk_name' => $tn, 'callerid_override' => cleanRoutePrefix((string) ($trunk_cids[$i] ?? ''))];
+                }
 
-            if (empty($route_name) || empty($match_pattern)) {
-                throw new \Exception(t('srv_route.err_out'));
-            }
-            if (empty($trunks)) {
-                throw new \Exception(t('srv_route.err_trunk'));
-            }
-            // Asterisk keeps only the first of two identical patterns in a context.
-            $dup = DBHelper::fetchOne(
-                "SELECT route_name FROM pbx_outbound_routes WHERE match_pattern = ? AND route_group = ? AND id <> ?",
-                [$match_pattern, $route_group, $route_id]
-            );
-            if ($dup) {
-                throw new \Exception(sprintf(t('srv_route.err_dup'), $match_pattern, $dup['route_name']));
-            }
+                if (empty($route_name) || empty($match_pattern)) {
+                    throw new \Exception(t('srv_route.err_out'));
+                }
+                if (empty($trunks)) {
+                    throw new \Exception(t('srv_route.err_trunk'));
+                }
+                // Asterisk keeps only the first of two identical patterns in a context.
+                $dup = DBHelper::fetchOne(
+                    "SELECT route_name FROM pbx_outbound_routes WHERE match_pattern = ? AND route_group = ? AND id <> ?",
+                    [$match_pattern, $route_group, $route_id]
+                );
+                if ($dup) {
+                    throw new \Exception(sprintf(t('srv_route.err_dup'), $match_pattern, $dup['route_name']));
+                }
 
-            $is_new = ($route_id <= 0);
-            $saved_id = DBHelper::save('pbx_outbound_routes', [
-                'id' => $route_id,
-                'route_name' => $route_name,
-                'match_pattern' => $match_pattern,
-                'prepend' => $prepend,
-                'append' => $append,
-                'strip_front' => $strip_front,
-                'strip_back' => $strip_back,
-                'trunks_json' => json_encode($trunks),
-                'is_internal' => $is_internal,
-                'is_emergency' => $is_emergency,
-                'geolocation_uri' => $geolocation_uri !== '' ? $geolocation_uri : null,
-                'geolocation_routing' => $geolocation_routing,
-                'route_group' => $route_group,
-                'is_active' => $is_active
-            ]);
-            if ($is_new) {
-                getDB()->prepare("UPDATE pbx_outbound_routes SET sort_order = (SELECT m FROM (SELECT COALESCE(MAX(sort_order), 0) + 1 AS m FROM pbx_outbound_routes) x) WHERE id = ?")->execute([$saved_id]);
-            }
+                $is_new = ($route_id <= 0);
+                $saved_id = DBHelper::save('pbx_outbound_routes', [
+                    'id' => $route_id,
+                    'route_name' => $route_name,
+                    'match_pattern' => $match_pattern,
+                    'prepend' => $prepend,
+                    'append' => $append,
+                    'strip_front' => $strip_front,
+                    'strip_back' => $strip_back,
+                    'trunks_json' => json_encode($trunks),
+                    'is_internal' => $is_internal,
+                    'is_emergency' => $is_emergency,
+                    'geolocation_uri' => $geolocation_uri !== '' ? $geolocation_uri : null,
+                    'geolocation_routing' => $geolocation_routing,
+                    'route_group' => $route_group,
+                    'is_active' => $is_active
+                ]);
+                if ($is_new) {
+                    getDB()->prepare("UPDATE pbx_outbound_routes SET sort_order = (SELECT m FROM (SELECT COALESCE(MAX(sort_order), 0) + 1 AS m FROM pbx_outbound_routes) x) WHERE id = ?")->execute([$saved_id]);
+                }
 
-            markPendingSync('outbound_dialplan', 'outbound_route', $route_name, "Outbound route: {$route_name}", $is_new ? 'create' : 'update', $_SESSION['user_id'] ?? null);
-            markPendingSync('ivrs', 'outbound_route', $route_name, "Outbound route: {$route_name}", $is_new ? 'create' : 'update', $_SESSION['user_id'] ?? null);
+                markPendingSync('outbound_dialplan', 'outbound_route', $route_name, "Outbound route: {$route_name}", $is_new ? 'create' : 'update', $_SESSION['user_id'] ?? null);
+                markPendingSync('ivrs', 'outbound_route', $route_name, "Outbound route: {$route_name}", $is_new ? 'create' : 'update', $_SESSION['user_id'] ?? null);
+                $db->commit();
+            } catch (Throwable $e) {
+                if ($db->inTransaction()) $db->rollBack();
+                throw $e;
+            }
             return sprintf(t('srv_route.out_saved'), $route_name);
         });
     }

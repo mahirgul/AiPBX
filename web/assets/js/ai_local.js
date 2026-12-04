@@ -179,8 +179,8 @@
                 <td><strong>${esc(m.title || m.id)}</strong><div class="u-fs-11 u-muted">${sub}</div>${ailTtsSettings(m)}</td>
                 <td class="u-fs-12">${esc(String(m.kind).toUpperCase())}</td>
                 <td class="u-fs-12">${esc((m.languages || []).join(', '))}</td>
-                <td class="u-fs-12 u-mono">${esc((st === 'absent' ? m.download_mb : (m.disk_mb || m.download_mb)) + ' MB')}</td>
-                <td>${stateBadge(st)}${st === 'downloading' && m.progress ? ' ' + esc(m.progress + '%') : ''}</td>
+                <td class="u-fs-12 u-mono">${esc((st === 'absent' ? m.download_mb : (m.disk_mb || m.download_mb)) + ' MB')}${m.measured?.memory_mb ? '<div class="u-fs-11 u-muted">Measured RAM: ' + esc(m.measured.memory_mb) + ' MB</div>' : ''}</td>
+                <td>${stateBadge(st)}${st === 'downloading' ? ' ' + esc((m.progress || 0) + '%') : ''}${st === 'error' && m.error ? '<div class="u-fs-11 u-danger">' + esc(m.error) + '</div>' : ''}</td>
                 <td class="u-text-right u-nowrap">${ailModelActions(m)}</td></tr>` });
         }
         for (const v of piperVoices || []) {

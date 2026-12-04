@@ -53,7 +53,10 @@ final class AiPhase4JobsTest extends TestCase
     private function cleanupTestRows(): void
     {
         $db = getDB();
-        $db->exec("DELETE FROM ai_jobs WHERE idempotency_key LIKE 'test-p4-%' OR idempotency_key IN ('vm:99999901', 'vm:9999901:1700000999', 'cdr:99999902')");
+        $db->exec("DELETE FROM ai_jobs WHERE idempotency_key LIKE 'test-p4-%' OR idempotency_key IN (
+            'vm:99999901', 'vm:archive:99999901', 'vm:9999901:1700000999',
+            'vm:9999901:1700000880', 'vm:9999902:1700000880', 'cdr:99999902'
+        )");
         $db->exec("DELETE FROM ai_bindings WHERE feature IN ('ai_voicemail', 'ai_call_analysis') AND scope_ref = 'global'");
         $db->exec("DELETE FROM voicemail_ai WHERE mailbox = '9999901'");
         $db->exec("DELETE FROM cdr_ai WHERE cdr_id = 99999902");

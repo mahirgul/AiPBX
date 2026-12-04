@@ -292,51 +292,79 @@ function headerPhoneFollowExtension(ext) {
         headerJsSipUA = null;
     }
     headerSipRegistered = false;
-    window.HEADER_WEBRTC_INITIALIZED = false;
-    updateHeaderPhoneStatus("connecting", "var(--warning)");
+    const previousRequest = headerPhoneSetupRequest;
+    headerPhoneSetupRequest = null;
+    previousRequest?.abort();
+    clearTimeout(headerPhoneSetupTimer);
+    headerPhoneSetupTimer = null;
+    headerPhoneSetupState = "idle";
+    headerPhoneSetupAttempt = 0;
     initHeaderWebRTCPhone();
 }
 
-function initHeaderWebRTCPhone() {
-    if (window.HEADER_WEBRTC_INITIALIZED || headerSipRegistered) {
-        return;
-    }
+let headerPhoneSetupState = "idle";
+let headerPhoneSetupAttempt = 0;
+let headerPhoneSetupTimer = null;
+let headerPhoneSetupRequest = null;
 
-    const extFallback = window.CURRENT_USER_EXT || "";
-    if (!extFallback) {
-        return;
-    }
+async function initHeaderWebRTCPhone() {
+    if (headerJsSipUA || headerPhoneSetupState !== "idle" || !window.CURRENT_USER_EXT) return;
 
-    window.HEADER_WEBRTC_INITIALIZED = true;
-
-    // Fetch SIP credentials securely on demand
-    fetch("/api/sip_credentials.php", {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/x-www-form-urlencoded",
-            "X-CSRF-Token": window.CSRF_TOKEN || ""
-        },
-        body: "csrf_token=" + encodeURIComponent(window.CSRF_TOKEN || "")
-    })
-    .then(res => res.json())
-    .then(data => {
-        if (!data.success || !data.sip_password) {
-            console.warn("SIP credentials unavailable. Softphone running in AMI Originate Mode.");
-            updateHeaderPhoneStatus("ready", "var(--text-muted)");
+    const request = new AbortController();
+    headerPhoneSetupRequest = request;
+    headerPhoneSetupState = "connecting";
+    updateHeaderPhoneStatus("connecting", "var(--warning)");
+    const deadline = setTimeout(() => request.abort(), 15000);
+    try {
+        const response = await fetch("/api/sip_credentials.php", {
+            method: "POST",
+            signal: request.signal,
+            headers: {
+                "Content-Type": "application/x-www-form-urlencoded",
+                "X-CSRF-Token": window.CSRF_TOKEN || ""
+            },
+            body: "csrf_token=" + encodeURIComponent(window.CSRF_TOKEN || "")
+        });
+        if (headerPhoneSetupRequest !== request) return;
+        if (response.redirected || response.status === 401 || response.status === 403) {
+            headerPhoneSetupState = "blocked";
+            updateHeaderPhoneStatus("session_required", "var(--danger)");
             return;
         }
-        if (data.turn && data.turn.urls) {
-            // TURN relay for callers from outside / behind symmetric NAT
-            // (STUN alone is not enough). The credential is time-limited
-            // (1 hour), so it is refreshed periodically while the page is open.
-            applyHeaderPhoneTurn(data.turn);
-            startHeaderPhoneTurnRefresh();
+        if (response.status === 429 || response.status >= 500) throw new Error("SIP credentials temporarily unavailable");
+        const data = response.ok ? await response.json() : null;
+        if (headerPhoneSetupRequest !== request) return;
+        if (!data?.success || !data.sip_password || !data.sip_username) {
+            headerPhoneSetupState = "blocked";
+            updateHeaderPhoneStatus(data?.disabled ? "ready" : "unavailable", "var(--text-muted)");
+            return;
         }
-        initHeaderJsSIPPhone(data.extension || window.CURRENT_USER_EXT || "", data.sip_username || "", data.sip_password);
-    })
-    .catch(err => {
-        console.error("SIP credentials fetch failed. AMI Originate Mode active:", err);
-    });
+        initHeaderJsSIPPhone(data.extension || window.CURRENT_USER_EXT, data.sip_username, data.sip_password);
+        if (!headerJsSipUA) {
+            headerPhoneSetupState = "blocked";
+            updateHeaderPhoneStatus("unavailable", "var(--danger)");
+            return;
+        }
+        applyHeaderPhoneTurn(data.turn);
+        if (data.turn?.urls) startHeaderPhoneTurnRefresh();
+        headerPhoneSetupState = "started";
+        headerPhoneSetupAttempt = 0;
+    } catch (error) {
+        if (headerPhoneSetupRequest !== request) return;
+        console.warn("WebRTC setup will retry:", error.message);
+        headerPhoneSetupState = "retry";
+        updateHeaderPhoneStatus("retrying", "var(--warning)");
+        const delay = Math.min(60000, 2000 * (2 ** headerPhoneSetupAttempt));
+        headerPhoneSetupAttempt = Math.min(5, headerPhoneSetupAttempt + 1);
+        headerPhoneSetupTimer = setTimeout(() => {
+            headerPhoneSetupTimer = null;
+            headerPhoneSetupState = "idle";
+            initHeaderWebRTCPhone();
+        }, delay);
+    } finally {
+        clearTimeout(deadline);
+        if (headerPhoneSetupRequest === request) headerPhoneSetupRequest = null;
+    }
 }
 
 // Wires the remote/local media event listeners of an RTCPeerConnection.
@@ -555,6 +583,7 @@ function initHeaderJsSIPPhone(ext, webrtcUsername, pass) {
         headerJsSipUA.start();
 
     } catch (err) {
+        headerJsSipUA = null;
         console.error("JsSIP Init Error:", err);
     }
 }

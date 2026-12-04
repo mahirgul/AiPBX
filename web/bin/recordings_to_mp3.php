@@ -13,7 +13,7 @@ if (PHP_SAPI !== 'cli') {   // cron/dialplan tool; never over HTTP
     exit;
 }
 require_once dirname(__DIR__) . '/config.php';
-require_once dirname(__DIR__) . '/src/services/RecordingStorage.php';
+require_once dirname(__DIR__) . '/src/services/privacy/PrivacyRecordingRemoval.php';
 require_once dirname(__DIR__) . '/src/services/WebhookService.php';
 if (is_file(dirname(__DIR__) . '/src/core/PluginManager.php')) {
     require_once dirname(__DIR__) . '/src/core/PluginManager.php';
@@ -44,6 +44,22 @@ $lock = fopen('/run/aipbx-recordings-to-mp3.lock', 'c');
 if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
     exit(0);
 }
+$db = getDB();
+if (!PrivacyRecordingRemoval::acquire($db)) {
+    exit(0);
+}
+PrivacyRecordingRemoval::processDue($db);
+foreach ($db->query('SELECT cdr_id FROM cdr_recording_deletions WHERE next_attempt_at <= NOW()
+    ORDER BY next_attempt_at, cdr_id LIMIT 20')->fetchAll(PDO::FETCH_COLUMN) as $cdrId) {
+    try {
+        CdrRecordingDeletion::process($db, (int) $cdrId);
+    } catch (Throwable $e) {
+        $db->prepare('UPDATE cdr_recording_deletions SET next_attempt_at = DATE_ADD(NOW(), INTERVAL 5 MINUTE)
+            WHERE cdr_id = ?')->execute([$cdrId]);
+        error_log('CDR deletion ' . $cdrId . ': ' . $e->getMessage());
+    }
+}
+
 if (!is_executable('/usr/bin/lame')) {
     fwrite(STDERR, "recordings_to_mp3: /usr/bin/lame is not installed\n");
     exit(1);
@@ -55,7 +71,7 @@ if (!is_dir($root)) {
     exit(0);
 }
 
-$db = getDB();
+$queued = array_fill_keys($db->query('SELECT recording_path FROM privacy_recording_removals')->fetchAll(PDO::FETCH_COLUMN), true);
 $updateCdr = $db->prepare('UPDATE asteriskcdr SET userfield = ? WHERE userfield = ?');
 $cutoff = time() - MIN_AGE_SECONDS;
 $converted = 0;
@@ -67,6 +83,7 @@ foreach ($it as $f) {
         continue;
     }
     $wav = $f->getPathname();
+    if (isset($queued[$wav])) continue;
     $base = substr($wav, 0, -4);
     $mp3 = $base . '.mp3';
 
@@ -104,7 +121,8 @@ foreach ($it as $f) {
 // Recordings from before the switch move a batch at a time.
 $uploaded = 0;
 if (RecordingStorage::enabled()) {
-    $rows = $db->prepare("SELECT DISTINCT userfield FROM asteriskcdr WHERE userfield LIKE ? AND userfield LIKE '%.mp3' LIMIT " . MAX_UPLOADS_PER_RUN);
+    $rows = $db->prepare("SELECT DISTINCT userfield FROM asteriskcdr WHERE userfield LIKE ? AND userfield LIKE '%.mp3'
+        AND NOT EXISTS (SELECT 1 FROM privacy_recording_removals WHERE path_hash = SHA2(asteriskcdr.userfield, 256)) LIMIT " . MAX_UPLOADS_PER_RUN);
     $rows->execute([$root . '/%']);
     foreach ($rows->fetchAll(PDO::FETCH_COLUMN) as $mp3) {
         $key = is_file($mp3) && filemtime($mp3) <= $cutoff ? RecordingStorage::keyFor($mp3) : '';

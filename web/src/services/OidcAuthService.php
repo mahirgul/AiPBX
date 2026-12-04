@@ -135,17 +135,16 @@ class OidcAuthService
             return null;
         }
 
-        // Check cache in sys_plugin_kv
-        $cached = PluginManager::kvGet(self::PLUGIN_SLUG, 'discovery_cache', 'endpoints');
-        if (is_array($cached) && !empty($cached['data']) && !empty($cached['time'])) {
-            if ((time() - (int)$cached['time']) < self::DISCOVERY_CACHE_TTL) {
-                return $cached['data'];
-            }
+        $cacheKey = 'endpoints:' . hash('sha256', $discoveryUrl);
+        $cached = PluginManager::kvGet(self::PLUGIN_SLUG, 'discovery_cache', $cacheKey)['value'] ?? null;
+        if (is_array($cached) && !empty($cached['data']) && !empty($cached['time'])
+            && (time() - (int) $cached['time']) < self::DISCOVERY_CACHE_TTL) {
+            return $cached['data'];
         }
 
         $endpoints = self::discover($discoveryUrl);
         if ($endpoints !== null) {
-            PluginManager::kvSet(self::PLUGIN_SLUG, 'discovery_cache', 'endpoints', [
+            PluginManager::kvSet(self::PLUGIN_SLUG, 'discovery_cache', $cacheKey, [
                 'data' => $endpoints,
                 'time' => time(),
             ]);
@@ -467,6 +466,96 @@ class OidcAuthService
             }
         }
         return false;
+    }
+
+    /**
+     * Verify a first-party provider token against a key endpoint chosen by the caller.
+     * Token fields never supply the key URL. Cache only public keys.
+     */
+    public static function verifyProviderToken(string $token, string $clientId, string $jwksUrl, string $issuer, string $provider, ?string $nonce = null, ?callable $keyAllowed = null): ?array
+    {
+        if ($clientId === '' || strlen($token) > 16384) {
+            return null;
+        }
+        $parts = explode('.', $token);
+        $header = json_decode((string) self::base64UrlDecode($parts[0]), true);
+        $claims = self::parseJwtClaims($token);
+        $now = time();
+        if (count($parts) !== 3 || !is_array($header) || ($header['alg'] ?? null) !== 'RS256'
+            || !is_string($header['kid'] ?? null) || $header['kid'] === '' || strlen($header['kid']) > 128
+            || !is_array($claims) || ($claims['iss'] ?? null) !== $issuer
+            || !is_int($claims['exp'] ?? null) || $claims['exp'] <= $now
+            || (isset($claims['nbf']) && (!is_int($claims['nbf']) || $claims['nbf'] > $now + 60))
+            || !in_array($clientId, (array) ($claims['aud'] ?? []), true)
+            || (isset($claims['azp']) && $claims['azp'] !== $clientId)
+            || (count((array) $claims['aud']) > 1 && ($claims['azp'] ?? null) !== $clientId)
+            || !is_string($claims['sub'] ?? null) || $claims['sub'] === ''
+            || ($nonce !== null && ($nonce === '' || !is_string($claims['nonce'] ?? null) || !hash_equals($nonce, $claims['nonce'])))) {
+            return null;
+        }
+
+        $cacheKey = hash('sha256', $jwksUrl);
+        $cache = PluginManager::kvGet($provider, 'signing_keys', $cacheKey)['value'] ?? [];
+        $matches = static fn(array $keys): array => array_values(array_filter($keys, static fn($key): bool =>
+            is_array($key) && ($key['kid'] ?? null) === $header['kid'] && ($keyAllowed === null || $keyAllowed($key))));
+        $keys = $matches($cache['keys'] ?? []);
+        $expired = (int) ($cache['expires'] ?? 0) <= $now;
+        if (($expired || $keys === []) && $now - (int) ($cache['checked'] ?? 0) >= 30) {
+            $fresh = self::requestProviderKeys($jwksUrl);
+            if ($fresh !== null) {
+                $cache = $fresh;
+                $keys = $matches($cache['keys']);
+                $expired = false;
+            }
+            $cache['checked'] = $now;
+            PluginManager::kvSet($provider, 'signing_keys', $cacheKey, $cache);
+        }
+        return !$expired && self::verifyIdTokenSignature($token, $keys) ? $claims : null;
+    }
+
+    public static function getFixedProviderDiscovery(string $provider, string $url): ?array
+    {
+        $key = hash('sha256', $url);
+        $cached = PluginManager::kvGet($provider, 'issuer_discovery', $key)['value'] ?? [];
+        if (($cached['expires'] ?? 0) > time()) {
+            return $cached['metadata'];
+        }
+        $metadata = self::discover($url);
+        if ($metadata !== null) {
+            PluginManager::kvSet($provider, 'issuer_discovery', $key, ['expires' => time() + 3600, 'metadata' => $metadata]);
+        }
+        return $metadata;
+    }
+
+    private static function requestProviderKeys(string $url): ?array
+    {
+        $curl = curl_init($url);
+        $body = '';
+        $maxAge = 600;
+        curl_setopt_array($curl, [
+            CURLOPT_CONNECTTIMEOUT => 3,
+            CURLOPT_TIMEOUT => 5,
+            CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_HEADERFUNCTION => static function ($handle, string $line) use (&$maxAge): int {
+                if (preg_match('/^Cache-Control:.*\bmax-age=(\d+)/i', $line, $match)) {
+                    $maxAge = min(3600, (int) $match[1]);
+                }
+                return strlen($line);
+            },
+            CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$body): int {
+                if (strlen($body) + strlen($chunk) > 262144) {
+                    return 0;
+                }
+                $body .= $chunk;
+                return strlen($chunk);
+            },
+        ]);
+        if (curl_exec($curl) === false || (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE) !== 200) {
+            return null;
+        }
+        $keys = json_decode($body, true)['keys'] ?? null;
+        return is_array($keys) && $keys !== [] ? ['keys' => $keys, 'expires' => time() + $maxAge] : null;
     }
 
     private static function base64UrlDecode(string $value): ?string

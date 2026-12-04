@@ -9,10 +9,10 @@
     "author": "AiPBX Official Team",
     "category": "integration",
     "icon": "fas fa-users-rectangle u-info",
-    "description": "Connect AiPBX as a Session Border Controller (SBC) for Microsoft Teams Direct Routing and send real-time call/fax/voicemail Adaptive Cards to Teams channels.",
+    "description": "Connect AiPBX as a Session Border Controller (SBC) for Microsoft Teams Direct Routing and send real-time call/fax/voicemail MessageCards to Teams channels.",
     "description_i18n": {
         "tr": "AiPBX'i Microsoft Teams Direct Routing için SBC olarak bağlar; cevapsız çağrı, faks ve sesli mesaj bildirimlerini Teams kanallarına gönderir.",
-        "en": "Connect AiPBX as a Session Border Controller (SBC) for Microsoft Teams Direct Routing and send real-time call/fax/voicemail Adaptive Cards to Teams channels."
+        "en": "Connect AiPBX as a Session Border Controller (SBC) for Microsoft Teams Direct Routing and send real-time call/fax/voicemail MessageCards to Teams channels."
     },
     "scopes": [
         "pbx:write",

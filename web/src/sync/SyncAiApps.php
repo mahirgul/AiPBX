@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/DialplanRecording.php';
 /**
  * AI applications (/etc/asterisk/pbx/extensions_ai_apps.conf), see
  * src/services/ai/AiAppService.php and docs/ai-apps.md.
@@ -168,9 +169,9 @@ function aiAppRecordingLines(int $id, bool $recordCall): string {
     if (!$recordCall) {
         $c .= " same => n,GotoIf(\$[\"\${AIPBX_REC_POLICY}\" != \"always\"]?rec_skip)\n";
     }
-    $c .= " same => n,Set(REC_FILE=/var/spool/asterisk/monitor/ai_agent_\${STRFTIME(\${EPOCH},,%Y%m%d_%H%M%S)}_\${FILTER(0-9+,\${CALLERID(num)})}_app{$id}.wav)\n";
+    $c .= " same => n,Set(REC_FILE=" . dialplanRecordingPath('ai_agent', 'app' . $id) . ")\n";
     $c .= " same => n,MixMonitor(\${REC_FILE}" . PrivacyService::mixMonitorOptionSuffix() . ")\n";
-    $c .= " same => n,Set(CDR(userfield)=\${REC_FILE})\n";
+    $c .= " same => n,Set(CDR(userfield)=\${MIXMONITOR_FILENAME})\n";
     $c .= " same => n(rec_skip),NoOp()\n";
     return $c;
 }

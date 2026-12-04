@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/DialplanRecording.php';
 /**
  * Sync Ring Groups Dialplan (/etc/asterisk/pbx/extensions_ringgroups.conf)
  */
@@ -48,9 +49,9 @@ function __syncRingGroupsBody() {
             $beepOpt = PrivacyService::mixMonitorOptionSuffix();
             $conf .= " same => n,GotoIf(\$[\"\${PRIVACY_NO_RECORD}\" = \"1\"]?rg_rec_exists_{$id})\n";
             $conf .= " same => n,GotoIf(\$[\"\${MIXMONITOR_FILENAME}\" != \"\"]?rg_rec_exists_{$id})\n";
-            $conf .= " same => n,Set(REC_FILE=/var/spool/asterisk/monitor/rg_\${STRFTIME(\${EPOCH},,%Y%m%d_%H%M%S)}_\${FILTER(0-9+,\${CALLERID(num)})}.wav)\n";
+            $conf .= " same => n,Set(REC_FILE=" . dialplanRecordingPath('rg') . ")\n";
             $conf .= " same => n,MixMonitor(\${REC_FILE}{$beepOpt})\n";
-            $conf .= " same => n,Set(CDR(userfield)=\${REC_FILE})\n";
+            $conf .= " same => n,Set(CDR(userfield)=\${MIXMONITOR_FILENAME})\n";
             $conf .= " same => n(rg_rec_exists_{$id}),NoOp(Ring Group Record: \${MIXMONITOR_FILENAME})\n";
         }
 

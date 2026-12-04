@@ -90,6 +90,22 @@ final class AssistantPlanServiceTest extends TestCase
         $this->assertStringContainsString('Forward', $summary);
     }
 
+    public function testUndoDoesNotOverwriteANewerForwardDestination(): void
+    {
+        $this->extension('101');
+        $first = AssistantPlanService::apply($this->planForward(true, '203'), 'Forward to 203');
+        AssistantPlanService::apply($this->planForward(true, '204'), 'Forward to 204');
+
+        try {
+            AssistantPlanService::rollback($first);
+            $this->fail('An older change must not overwrite a newer destination.');
+        } catch (RuntimeException $error) {
+            $this->assertSame(t('ai_assistant.err_undo_conflict'), $error->getMessage());
+        }
+        $this->assertSame('204', getDB()->query('SELECT call_forward_number FROM sys_users WHERE extension = "101"')->fetchColumn());
+        $this->assertSame('applied', AssistantPlanService::get($first)['status']);
+    }
+
     public function testVoicemailAppliesAndRollbacks(): void
     {
         $uid = $this->extension('101');

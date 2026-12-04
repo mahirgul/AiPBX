@@ -646,16 +646,22 @@ final class AiKnowledgeService
         $qTokens = self::tokenize($query);
         $hits = [];
 
+        // Rank a bounded candidate set in MariaDB before loading PHP vectors. Use a
+        // small tie sample so semantic-only matches remain possible.
+        $candidateTokens = array_slice($qTokens, 0, 12);
+        $rank = $candidateTokens === [] ? '0 + k.id * 0' : implode(' + ', array_fill(0, count($candidateTokens), '(LOCATE(?, LOWER(k.chunk_text)) > 0)'));
+        $limit = max(256, min(2048, $topK * 16));
         $st = $db->prepare(
-            'SELECT k.collection_id, k.doc_id, k.chunk_text, k.embedding_json, k.model_ref, k.dimensions,
+            "SELECT k.collection_id, k.doc_id, k.chunk_text, k.embedding_json, k.model_ref, k.dimensions,
                     d.title AS doc_title
              FROM ai_knowledge_chunks k
              JOIN ai_knowledge_docs d ON d.id = k.doc_id
-             WHERE k.collection_id = ? AND k.index_version = ? AND d.is_active = 1'
+             WHERE k.collection_id = ? AND k.index_version = ? AND d.is_active = 1
+             ORDER BY ({$rank}) DESC, k.id ASC LIMIT {$limit}"
         );
 
         foreach ($allowedCols as $cid => $c) {
-            $st->execute([$cid, (int) $c['active_index_version']]);
+            $st->execute([$cid, (int) $c['active_index_version'], ...$candidateTokens]);
             $b = trim((string) ($c['embedding_binding'] ?? ''));
             $qv = $b !== '' ? ($queryVectors[$b] ?? null) : null;
 

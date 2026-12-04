@@ -485,6 +485,44 @@ final class PluginAndApiV1Test extends TestCase
             // is left behind. A test cannot reproduce that mount boundary; the
             // fix was verified by uploading through the portal on a real install.
             $this->assertSame([], glob($dir . '/.stage-*', GLOB_ONLYDIR));
+
+            getDB()->exec("UPDATE sys_plugins SET enabled = 0, worker_enabled = 0 WHERE slug = 'zip-upload-test'");
+            $replaceArchive = static function (string $version, bool $invalidSchema, string $name = 'Zip Upload Test') use ($zipFile): void {
+                $archive = new ZipArchive();
+                $archive->open($zipFile, ZipArchive::OVERWRITE);
+                $archive->addFromString('plugin.json', json_encode([
+                    'slug' => 'zip-upload-test',
+                    'name' => $name,
+                    'version' => $version,
+                    'hooks' => ['worker' => true],
+                ]));
+                $archive->addFromString('worker/tick.php', "<?php return static function () {};");
+                if ($invalidSchema) {
+                    $archive->addFromString('schema.sql', 'SELECT 1;');
+                }
+                $archive->close();
+                clearstatcache(true, $zipFile);
+            };
+            $install = static fn(): array => PluginManager::installFromZip(
+                ['error' => UPLOAD_ERR_OK, 'tmp_name' => $zipFile, 'size' => filesize($zipFile)],
+                'test-csrf-token'
+            );
+            $replaceArchive('1.0.1', true);
+            $this->assertFalse($install()['success']);
+            $this->assertFileExists($dir . '/zip-upload-test/admin/page.php');
+            $this->assertSame('1.0.0', DBHelper::fetchColumn("SELECT version FROM sys_plugins WHERE slug = 'zip-upload-test'"));
+
+            $replaceArchive('1.0.1', false, str_repeat('A', 200));
+            $this->assertFalse($install()['success']);
+            $this->assertFileExists($dir . '/zip-upload-test/admin/page.php');
+            $this->assertSame('1.0.0', DBHelper::fetchColumn("SELECT version FROM sys_plugins WHERE slug = 'zip-upload-test'"));
+
+            $replaceArchive('1.0.1', false);
+            $update = $install();
+            $this->assertTrue($update['success'], (string) ($update['error'] ?? ''));
+            $this->assertFalse(PluginManager::isEnabled('zip-upload-test'));
+            $this->assertSame('1.0.1', DBHelper::fetchColumn("SELECT version FROM sys_plugins WHERE slug = 'zip-upload-test'"));
+            $this->assertSame(0, (int) DBHelper::fetchColumn("SELECT worker_enabled FROM sys_plugins WHERE slug = 'zip-upload-test'"));
         } finally {
             PluginManager::uninstall('zip-upload-test', 'test-csrf-token');
             putenv($prev === false ? 'AIPBX_CUSTOM_PLUGINS_DIR' : 'AIPBX_CUSTOM_PLUGINS_DIR=' . $prev);

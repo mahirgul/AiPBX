@@ -61,7 +61,11 @@ class PrivacyController extends BaseController
                     return ['success' => false, 'error' => t('common.invalid_csrf')];
                 }
                 $res = PrivacyService::runRetentionPurge();
-                return ['success' => true, 'message' => sprintf(t('privacy.msg_purge_done'), $res['summary'])];
+                if ($res['recordings_deferred']) {
+                    return ['success' => false, 'error' => t('privacy.err_recording_scan_failed')];
+                }
+                $key = $res['counts']['recordings_pending'] > 0 ? 'privacy.msg_purge_pending' : 'privacy.msg_purge_done';
+                return ['success' => true, 'message' => sprintf(t($key), $res['summary'])];
             },
             'erase_subject'   => fn() => !verifyCSRFToken($csrf)
                 ? ['success' => false, 'error' => t('common.invalid_csrf')]

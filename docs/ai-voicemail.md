@@ -31,3 +31,7 @@ The voicemail player, e-mail and mobile notifications use the result stored by V
 Transcript redaction runs when the privacy settings enable it, and the *block cloud AI* privacy lock stops every
 request to a cloud account, so a voicemail is then not transcribed. Speech to text and summaries are cloud only (there are
 no local speech or language models); Local TTS is for voices.
+
+New transcripts are keyed by the mailbox and Asterisk message ID where available.
+Older transcripts retain their timestamp identity. Messages with different native
+IDs can share a timestamp without sharing a transcript.

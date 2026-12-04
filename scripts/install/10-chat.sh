@@ -20,6 +20,9 @@ if [[ -f "$INSTALL_DIR/chat/main.go" ]]; then
     fi
 
     if [[ -f "$INSTALL_DIR/chat/aipbx-chat" ]]; then
+        # Restore runs with umask 077 for the recovery files. The service
+        # executable still has to be runnable by its www-data account.
+        chmod 0755 "$INSTALL_DIR/chat/aipbx-chat" || error "Cannot set chat service executable permissions"
         # LDAP phonebook for desk phones (off until turned on in the portal):
         # ports 389/636 need the bind capability; the portal certificate is
         # handed over via a systemd drop-in so www-data never reads the key file

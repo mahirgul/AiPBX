@@ -66,7 +66,8 @@ class WidgetApiController
                 $ip,
                 $ua,
                 (string) ($_POST['number'] ?? ''),
-                (string) ($_POST['name'] ?? '')
+                (string) ($_POST['name'] ?? ''),
+                (string) ($_POST['request_id'] ?? '')
             );
             self::answer($res['status'], $res['body']);
         }

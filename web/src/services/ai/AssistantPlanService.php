@@ -34,7 +34,25 @@ class AssistantPlanService
         }
         $action = $plan['action'] ?? '';
         $arguments = $plan['arguments'] ?? [];
-        $before = self::captureBefore($action, $arguments);
+        if (!isset(self::UNDO[$action])) {
+            return self::applyPlan($plan, $request, $action, $arguments);
+        }
+
+        $db = getDB();
+        $pendingBefore = $_SESSION['pending_sync_marked'] ?? null;
+        $db->beginTransaction();
+        try {
+            $id = self::applyPlan($plan, $request, $action, $arguments, self::captureBefore($action, $arguments));
+            $db->commit();
+            return $id;
+        } catch (\Throwable $e) {
+            self::rollbackTransaction($db, $pendingBefore);
+            throw $e;
+        }
+    }
+
+    private static function applyPlan(array $plan, string $request, string $action, array $arguments, ?array $before = null): int
+    {
 
         switch ($action) {
             case 'extension.forward':
@@ -67,6 +85,9 @@ class AssistantPlanService
                 throw new RuntimeException("no applier for action {$action}");
         }
 
+        if ($before !== null) {
+            $before['after'] = self::captureBefore($action, $arguments);
+        }
         $summary = self::summary($action, $arguments);
         return self::record($request, $plan, $summary, $before, 'applied');
     }
@@ -74,25 +95,45 @@ class AssistantPlanService
     /** Undo one applied change from its recorded before-value. */
     public static function rollback(int $id): string
     {
-        $row = self::get($id);
-        if ($row === null) {
-            throw new RuntimeException(t('ai_assistant.err_no_row'));
+        $db = getDB();
+        $pendingBefore = $_SESSION['pending_sync_marked'] ?? null;
+        $db->beginTransaction();
+        try {
+            $st = $db->prepare('SELECT * FROM pbx_ai_changes WHERE id = ? FOR UPDATE');
+            $st->execute([$id]);
+            $row = $st->fetch(PDO::FETCH_ASSOC);
+            if (!$row) {
+                throw new RuntimeException(t('ai_assistant.err_no_row'));
+            }
+            $before = json_decode((string) $row['before_json'], true);
+            $action = self::UNDO[(string) $row['action']] ?? null;
+            if ($row['status'] !== 'applied' || $action === null || empty($before['after']) || empty($before['arguments'])) {
+                throw new RuntimeException(t('ai_assistant.err_not_undoable'));
+            }
+            if (self::captureBefore($action, $before['arguments']) !== $before['after']) {
+                throw new RuntimeException(t('ai_assistant.err_undo_conflict'));
+            }
+            self::run($action, $before['arguments']);
+            $db->prepare("UPDATE pbx_ai_changes SET status = 'rolled_back', rolled_back_at = NOW() WHERE id = ?")
+                ->execute([$id]);
+            $db->commit();
+            return (string) ($row['summary'] ?? '');
+        } catch (\Throwable $e) {
+            self::rollbackTransaction($db, $pendingBefore);
+            throw $e;
         }
-        if (($row['status'] ?? '') !== 'applied' || $row['before_json'] === null || $row['before_json'] === '') {
-            throw new RuntimeException(t('ai_assistant.err_not_undoable'));
+    }
+
+    private static function rollbackTransaction(PDO $db, mixed $pendingBefore): void
+    {
+        if ($pendingBefore === null) {
+            unset($_SESSION['pending_sync_marked']);
+        } else {
+            $_SESSION['pending_sync_marked'] = $pendingBefore;
         }
-        $before = json_decode((string) $row['before_json'], true);
-        if (!is_array($before) || ($before['undone'] ?? false)) {
-            throw new RuntimeException(t('ai_assistant.err_not_undoable'));
+        if ($db->inTransaction()) {
+            $db->rollBack();
         }
-        $action = self::UNDO[(string) $row['action']] ?? '';
-        if ($action === '') {
-            throw new RuntimeException(t('ai_assistant.err_not_undoable'));
-        }
-        self::run($action, $before['arguments'] ?? []);
-        getDB()->prepare("UPDATE pbx_ai_changes SET status = 'rolled_back', rolled_back_at = NOW() WHERE id = ?")
-            ->execute([$id]);
-        return (string) ($row['summary'] ?? '');
     }
 
     public static function get(int $id): ?array
@@ -123,7 +164,7 @@ class AssistantPlanService
         // (timeout seconds, membership list) from the current row, so undo
         // re-applies the SAME action with the previous value.
         if (isset($a['group'])) {
-            $st = getDB()->prepare('SELECT ring_timeout, numbers_list FROM pbx_ring_groups WHERE id = ?');
+            $st = getDB()->prepare('SELECT ring_timeout, numbers_list FROM pbx_ring_groups WHERE id = ? FOR UPDATE');
             $st->execute([(int) $a['group']]);
             $g = $st->fetch(PDO::FETCH_ASSOC);
             if (!$g) {
@@ -141,7 +182,7 @@ class AssistantPlanService
             return ['action' => $action, 'arguments' => $args];
         }
         if (isset($a['queue'])) {
-            $st = getDB()->prepare('SELECT timeout, members_json, static_members_json FROM pbx_queues WHERE id = ?');
+            $st = getDB()->prepare('SELECT timeout, members_json, static_members_json FROM pbx_queues WHERE id = ? FOR UPDATE');
             $st->execute([(int) $a['queue']]);
             $q = $st->fetch(PDO::FETCH_ASSOC);
             if (!$q) {
@@ -163,7 +204,7 @@ class AssistantPlanService
         if ($ext === null) {
             return null;
         }
-        $st = getDB()->prepare('SELECT id, call_forward_number, cf_busy_number, cf_noanswer_number, dnd_enabled, voicemail_enabled, full_name FROM sys_users WHERE extension = ?');
+        $st = getDB()->prepare('SELECT id, call_forward_number, cf_busy_number, cf_noanswer_number, dnd_enabled, voicemail_enabled, full_name FROM sys_users WHERE extension = ? FOR UPDATE');
         $st->execute([(string) $ext]);
         $u = $st->fetch(PDO::FETCH_ASSOC);
         if (!$u) {
@@ -188,12 +229,14 @@ class AssistantPlanService
                 $args['condition'] = $cond;
             }
             return [
+                'user_id'   => (int) $u['id'],
                 'action'    => 'extension.forward',
                 'arguments' => $args,
             ];
         }
         if ($action === 'extension.dnd') {
             return [
+                'user_id'   => (int) $u['id'],
                 'action'    => 'extension.dnd',
                 'arguments' => [
                     'extension' => $a['extension'],
@@ -203,6 +246,7 @@ class AssistantPlanService
         }
         if ($action === 'extension.voicemail') {
             return [
+                'user_id'   => (int) $u['id'],
                 'action'    => 'extension.voicemail',
                 'arguments' => [
                     'extension' => $a['extension'],

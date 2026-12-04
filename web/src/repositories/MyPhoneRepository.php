@@ -247,9 +247,9 @@ class MyPhoneRepository extends BaseRepository
                     in_array($dstRaw, $extList, true)
                 );
 
-                // 1. Extract destination from recording userfield (/.../outbound_..._to_<num>.wav)
+                // 1. Extract destination from recording userfield (/.../outbound_..._to_<num>[_<uniqueid>].wav)
                 $targetFromUserfield = '';
-                if (!empty($row['userfield']) && preg_match('/[_\/]to_([0-9+*#]+)(?:\.[a-zA-Z0-9]+)?$/i', $row['userfield'], $m)) {
+                if (!empty($row['userfield']) && preg_match('/[_\/]to_([0-9+*#]+)(?:_[0-9A-Za-z._]+)?\.[a-zA-Z0-9]+$/i', $row['userfield'], $m)) {
                     $targetFromUserfield = $m[1];
                 }
 

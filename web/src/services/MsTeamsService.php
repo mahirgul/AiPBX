@@ -158,6 +158,7 @@ class MsTeamsService
             'teams_notify_queue_alerts' => !empty($post['teams_notify_queue_alerts']) ? '1' : '0',
             'teams_notify_cdr_summary'  => !empty($post['teams_notify_cdr_summary']) ? '1' : '0',
             'teams_notify_fax'          => !empty($post['teams_notify_fax']) ? '1' : '0',
+            'teams_mask_numbers'        => !empty($post['teams_mask_numbers']) ? '1' : '0',
         ];
 
         MsTeamsRepository::saveSettings($settings);
@@ -227,7 +228,11 @@ class MsTeamsService
         $facts = [];
         foreach (['src', 'dst', 'caller', 'caller_id', 'extension', 'did_number', 'pages', 'duration'] as $key) {
             if (isset($data[$key]) && is_scalar($data[$key])) {
-                $facts[] = ['name' => $key, 'value' => htmlspecialchars(mb_substr((string)$data[$key], 0, 200), ENT_QUOTES, 'UTF-8')];
+                $value = (string) $data[$key];
+                if (($cfg['teams_mask_numbers'] ?? '0') === '1' && !in_array($key, ['pages', 'duration'], true)) {
+                    $value = preg_replace('/\d(?=(?:\D*\d){2})/', '*', $value);
+                }
+                $facts[] = ['name' => $key, 'value' => htmlspecialchars(mb_substr($value, 0, 200), ENT_QUOTES, 'UTF-8')];
             }
         }
         $result = self::sendCard($cfg['teams_webhook_url'], [

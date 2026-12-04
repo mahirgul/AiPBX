@@ -365,7 +365,7 @@ final class PrivacyService
     /**
      * Execute retention purge now (either from portal button or nightly cron).
      *
-     * @return array{counts: array<string, int>, summary: string}
+     * @return array{counts: array<string, int>, summary: string, recordings_deferred: bool}
      */
     public static function runRetentionPurge(): array
     {

@@ -67,7 +67,7 @@ $pluginTabs = [
 <section id="saml-import" class="u-pt-16 u-mb-20">
     <h2 class="u-fs-16 u-m-0-0-12"><?php echo htmlspecialchars(t('saml.import_idp_title', 'Quick Setup: Parse & Import IdP XML Metadata')); ?></h2>
     <p class="u-muted u-fs-13">
-        <?php echo htmlspecialchars(t('saml.import_idp_desc', 'Paste the XML Federation Metadata downloaded from your Identity Provider. AiPBX will automatically extract the Entity ID, SingleSignOnService URL, and X.509 Certificate and populate the form fields above.')); ?>
+        <?= htmlspecialchars(t('saml.preview_idp_desc', 'Paste IdP metadata to preview the entity ID, sign-in URL and public certificate before updating settings.')) ?>
     </p>
 
     <form method="POST" action="/plugins/saml-auth#plugin-settings">
@@ -79,9 +79,30 @@ $pluginTabs = [
         </div>
 
         <button type="submit" class="btn btn-primary u-nowrap">
-            <i class="fas fa-file-import"></i> <?php echo htmlspecialchars(t('saml.btn_parse_metadata', 'Parse & Populate Settings')); ?>
+            <i class="fas fa-file-import"></i> <?= htmlspecialchars(t('saml.preview_metadata', 'Preview metadata')) ?>
         </button>
     </form>
+    <?php
+    $xml = $_POST['idp_metadata_xml'] ?? null;
+    $preview = is_string($xml) && strlen($xml) <= 262144 && isset($_POST['parse_saml_idp_metadata'])
+        && is_string($_POST['csrf_token'] ?? null) && verifyCSRFToken($_POST['csrf_token'])
+        ? SamlAuthService::parseIdpMetadataXml($xml) : null;
+    ?>
+    <?php if ($preview !== null): ?>
+        <dl class="u-mt-12">
+            <dt>IdP Entity ID</dt><dd><code><?= htmlspecialchars($preview['entity_id']) ?></code></dd>
+            <dt>Sign-in URL</dt><dd><code><?= htmlspecialchars($preview['sso_url']) ?></code></dd>
+        </dl>
+        <label class="form-label" for="saml-preview-cert">Public certificate</label>
+        <textarea class="form-control" id="saml-preview-cert" readonly rows="4"><?= htmlspecialchars($preview['x509_cert']) ?></textarea>
+    <?php endif; ?>
+    <?php foreach (SamlAuthService::trustedCertificates() as $certificate): ?>
+        <?php $info = @openssl_x509_parse(SamlAuthService::formatCertPem($certificate)); ?>
+        <?php if (!empty($info['validTo_time_t']) && $info['validTo_time_t'] < time() + 30 * 86400): ?>
+            <p class="alert alert-warning u-mt-12">A trusted IdP certificate expires on <?= htmlspecialchars(gmdate('Y-m-d', $info['validTo_time_t'])) ?> (UTC).</p>
+        <?php endif; ?>
+    <?php endforeach; ?>
+
 </section>
 
 <section id="saml-guides" class="u-pt-16 u-mb-20">

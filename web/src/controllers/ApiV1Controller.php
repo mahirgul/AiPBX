@@ -143,6 +143,8 @@ final class ApiV1Controller
         require_once dirname(__DIR__) . '/services/ClientFenceOrderService.php';
         try {
             $result = ClientFenceOrderService::process((int) $token['id'], $orderId, $operation, ApiRequestContext::csrfToken());
+        } catch (ClientFenceLiveSipException $e) {
+            ApiResponse::error('CLIENTFENCE_LIVE_SIP_UNCONFIRMED', $e->getMessage(), 503, $e->order);
         } catch (DomainException $e) {
             ApiResponse::error('CLIENTFENCE_ORDER', $e->getMessage(), $e->getCode());
         }

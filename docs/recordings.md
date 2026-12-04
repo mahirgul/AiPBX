@@ -41,7 +41,7 @@ MinIO …), tick **Call recordings in the bucket too**. Then:
 - recordings from before the switch follow, 200 per run;
 - playing and downloading work as before, with the same access rules: the portal fetches the file
   through the chat service, so the bucket stays **private** (no public access needed);
-- deleting a call record deletes its recording in the bucket too;
+- deleting a call record also removes its recording from the bucket. If storage is unavailable, the CDR stays visible and the recording worker retries the removal.
 - when the bucket cannot be reached, recordings stay on the disk and are uploaded on a later run;
   nothing is lost.
 

@@ -159,7 +159,9 @@ class BackupService
         return ['success' => true, 'message' => t('backup.policy_saved')];
     }
 
-    /** @return array{state:string,last_run_at:int,last_success_at:int,finished_at:int,bytes:int,error:string,remote_status:string} */
+    /** @return array{state:string,last_run_at:int,last_success_at:int,finished_at:int,bytes:int,error:string,
+     *   remote_status:string,last_scheduled_at:int,scheduled_state:string,last_manual_at:int,last_safety_at:int,
+     *   last_remote_at:int,last_remote_target:string,remote_outcome:string,remote_outcome_target:string} */
     public static function backupRun(): array
     {
         $raw = is_readable(self::BACKUP_STATUS_FILE) ? file_get_contents(self::BACKUP_STATUS_FILE) : false;
@@ -168,6 +170,14 @@ class BackupService
         $error = $data['error'] ?? '';
         return [
             'state' => in_array($state, ['running', 'success', 'failed'], true) ? $state : 'idle',
+            'last_scheduled_at' => (int) ($data['last_scheduled_at'] ?? 0),
+            'last_manual_at' => (int) ($data['last_manual_at'] ?? 0),
+            'last_safety_at' => (int) ($data['last_safety_at'] ?? 0),
+            'last_remote_at' => (int) ($data['last_remote_at'] ?? 0),
+            'last_remote_target' => (string) ($data['last_remote_target'] ?? ''),
+            'scheduled_state' => (string) ($data['scheduled_state'] ?? ''),
+            'remote_outcome' => (string) ($data['remote_outcome'] ?? ''),
+            'remote_outcome_target' => (string) ($data['remote_outcome_target'] ?? ''),
             'last_run_at' => (int) ($data['last_run_at'] ?? 0),
             'last_success_at' => (int) ($data['last_success_at'] ?? 0),
             'finished_at' => (int) ($data['finished_at'] ?? 0),

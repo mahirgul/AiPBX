@@ -88,6 +88,13 @@ data, password-reset tokens and phones' admin passwords are left out of every re
     Retrying returns the original active account. Use Resume to reactivate an inactive order.
   - `GET /api/v1/clientfence/{order_id}` returns the extension, order state,
     whether the account is enabled, and whether its extension change awaits Apply.
+    `live_sip_deactivation` tracks the separate runtime step. It is `pending` after the
+    database commits, `confirmed` after Asterisk verifies the endpoints are absent and
+    accepts the hangup requests, or `unconfirmed` if that step failed. `not_required`
+    means the order never had a SIP account. Active and older unverified orders may return `null`.
+    HTTP 503 with `CLIENTFENCE_LIVE_SIP_UNCONFIRMED` includes the committed order state
+    in `error.details`. Retry the same suspend, cancel, or delete operation to check
+    live SIP again. A retry of the same state does not rotate credentials again.
   - `POST /api/v1/clientfence/{order_id}/{suspend|resume|cancel|pairing}` changes
     the linked account or generates a one-time mobile sign-in link for an active order.
     Suspension and cancellation disable the live SIP endpoints and end their calls. They

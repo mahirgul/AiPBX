@@ -15,6 +15,7 @@ if (PHP_SAPI !== 'cli') {
 }
 require_once dirname(__DIR__) . '/config.php';
 require_once dirname(__DIR__) . '/src/services/BucketFiles.php';
+require_once dirname(__DIR__) . '/src/services/VoicemailAiService.php';
 
 const MAX_PER_RUN = 200;
 // A mailbox Asterisk changed this recently may be in use (someone listening): next run.
@@ -30,7 +31,7 @@ if ($days <= 0 || !BucketFiles::bucketInUse()) {
 }
 
 $db = getDB();
-$insert = $db->prepare('INSERT INTO voicemail_archive (mailbox, callerid, origtime, duration, object_key) VALUES (?, ?, ?, ?, ?)');
+$insert = $db->prepare('INSERT INTO voicemail_archive (mailbox, callerid, origtime, duration, object_key, message_key) VALUES (?, ?, ?, ?, ?, ?)');
 $cutoff = time() - $days * 86400;
 $archived = 0;
 $failed = 0;
@@ -61,13 +62,15 @@ foreach (glob('/var/spool/asterisk/voicemail/default/*/Old', GLOB_ONLYDIR) ?: []
         if ($origtime <= 0 || $origtime > $cutoff || $wav === '') {
             continue;
         }
-        $key = 'voicemail/' . $ext . '/' . $origtime . '-' . basename($base) . '.wav';
+        $messageKey = VoicemailAiService::messageKey($txt, $origtime);
+        $objectId = str_starts_with($messageKey, 'legacy:') ? basename($base) : $messageKey;
+        $key = 'voicemail/' . $ext . '/' . $origtime . '-' . $objectId . '.wav';
         if (!BucketFiles::upload($wav, $key, 'audio/wav')) {
             $failed++;
             fwrite(STDERR, "voicemail_to_bucket: upload failed: {$wav}\n");
             break 2; // bucket or chat service down: next run
         }
-        $insert->execute([$ext, (string) ($info['callerid'] ?? ''), $origtime, (int) ($info['duration'] ?? 0), $key]);
+        $insert->execute([$ext, (string) ($info['callerid'] ?? ''), $origtime, (int) ($info['duration'] ?? 0), $key, $messageKey]);
         foreach (glob($base . '.*') ?: [] as $f) {
             @unlink($f);
         }

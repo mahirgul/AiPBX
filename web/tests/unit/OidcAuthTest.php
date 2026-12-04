@@ -42,6 +42,29 @@ final class OidcAuthTest extends TestCase
         $this->assertFalse(OidcAuthService::isEnabled());
     }
 
+    public function testDiscoveryCacheFollowsTheConfiguredProvider(): void
+    {
+        $old = PluginManager::getSetting('oidc-auth', 'discovery_url');
+        $urls = ['https://oidc-a.example.test/discovery', 'https://oidc-b.example.test/discovery'];
+        $keys = array_map(static fn(string $url): string => 'endpoints:' . hash('sha256', $url), $urls);
+        try {
+            foreach ($urls as $i => $url) {
+                PluginManager::kvSet('oidc-auth', 'discovery_cache', $keys[$i], [
+                    'time' => time(),
+                    'data' => ['issuer' => $url],
+                ]);
+            }
+            foreach ($urls as $url) {
+                PluginManager::setSetting('oidc-auth', 'discovery_url', $url);
+                $this->assertSame($url, OidcAuthService::getEndpoints()['issuer'] ?? null);
+            }
+        } finally {
+            PluginManager::setSetting('oidc-auth', 'discovery_url', $old);
+            $this->db->prepare("DELETE FROM sys_plugin_kv WHERE plugin_slug = 'oidc-auth' AND collection = 'discovery_cache' AND item_key IN (?, ?)")
+                ->execute($keys);
+        }
+    }
+
     public function testOidcAuthPublicSettings(): void
     {
         $public = OidcAuthService::getPublicSettings();
