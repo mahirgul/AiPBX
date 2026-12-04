@@ -141,6 +141,75 @@ final class AiTtsServiceTest extends TestCase
         AiTtsService::saveAsAnnouncement((int) $row['id'], '../..', 'x');
     }
 
+    public function testQuotaReservesBeforeCallingProviderAndKeepsCompletedChunks(): void
+    {
+        AiTtsService::saveProvider('google', ['api_key' => 'k']);
+        $text = str_repeat('Bir cümle daha geliyor. ', 220);
+        $first = AiTtsService::chunks($text, GoogleTts::maxChars())[0];
+        $limitKey = 'ai_limit.google.tts_chars';
+        $oldLimit = (string) getSystemSetting($limitKey, '0');
+        $usedBefore = CloudAiService::usageThisMonth()['google']['tts_chars'] ?? 0;
+        try {
+            setSystemSetting($limitKey, (string) ($usedBefore + mb_strlen($first)));
+            try {
+                AiTtsService::synthesize('google', 'tr-TR-Standard-A', 'tr-TR', $text, 1.0);
+                $this->fail('The provider must not be called when the request exceeds the remaining quota.');
+            } catch (TtsException $error) {
+                $this->assertSame(t('ai_cloud.err_quota_exceeded'), $error->getMessage());
+            }
+            $this->assertSame(0, $this->calls);
+
+            setSystemSetting($limitKey, (string) ($usedBefore + mb_strlen($text) + 10));
+            TtsHttp::$transport = function (): array {
+                if (++$this->calls === 1) {
+                    return ['status' => 200, 'type' => 'application/json', 'body' => json_encode(['audioContent' => base64_encode(self::$mp3)])];
+                }
+                return ['status' => 400, 'type' => 'application/json', 'body' => '{"error":{"message":"second chunk rejected"}}'];
+            };
+            try {
+                AiTtsService::synthesize('google', 'tr-TR-Standard-A', 'tr-TR', $text, 1.0);
+                $this->fail('A failed chunk should fail the synthesis.');
+            } catch (TtsException) {
+                $this->assertSame(2, $this->calls);
+            }
+            $this->assertSame($usedBefore + mb_strlen($first), CloudAiService::usageThisMonth()['google']['tts_chars']);
+            $this->assertSame(0, (int) getDB()->query('SELECT COUNT(*) FROM ai_tts_history')->fetchColumn());
+        } finally {
+            setSystemSetting($limitKey, $oldLimit);
+        }
+    }
+
+    public function testCompletedSynthesisStillCountsWhenAudioCannotBeSaved(): void
+    {
+        AiTtsService::saveProvider('google', ['api_key' => 'k']);
+        $originalDir = getenv('AI_TTS_DIR');
+        $dir = sys_get_temp_dir() . '/aipbx-tts-store-' . bin2hex(random_bytes(6));
+        mkdir($dir, 0700);
+        putenv('AI_TTS_DIR=' . $dir);
+        $usedBefore = CloudAiService::usageThisMonth()['google']['tts_chars'] ?? 0;
+        $text = 'Merhaba';
+        TtsHttp::$transport = static function () use ($dir): array {
+            rmdir($dir);
+            file_put_contents($dir, 'Audio directory unavailable');
+            return ['status' => 200, 'type' => 'application/json', 'body' => json_encode(['audioContent' => base64_encode(self::$mp3)])];
+        };
+        try {
+            AiTtsService::synthesize('google', 'tr-TR-Standard-A', 'tr-TR', $text, 1.0);
+            $this->fail('A disk failure should fail the history entry.');
+        } catch (TtsException $error) {
+            $this->assertSame(t('ai_tts.err_store'), $error->getMessage());
+            $this->assertSame(0, (int) getDB()->query('SELECT COUNT(*) FROM ai_tts_history')->fetchColumn());
+            $this->assertSame($usedBefore + mb_strlen($text), CloudAiService::usageThisMonth()['google']['tts_chars']);
+        } finally {
+            if (is_file($dir)) {
+                unlink($dir);
+            } elseif (is_dir($dir)) {
+                rmdir($dir);
+            }
+            putenv($originalDir === false ? 'AI_TTS_DIR' : 'AI_TTS_DIR=' . $originalDir);
+        }
+    }
+
     /**
      * api/ai_tts.php loads only config.php + auth.php before the service:
      * the service must bring its own dependencies (writeAuditLog was missing

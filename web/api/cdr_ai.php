@@ -53,13 +53,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $leaseOwner = (string) ($job['lease_owner'] ?? '');
         try {
             $result = CdrAiService::processJob($job);
-            AiJobService::complete($jobId, $result, $leaseOwner);
+            if (AiJobService::complete($jobId, $result, $leaseOwner) && $result['status'] === 'succeeded') {
+                $item = CdrAiService::find($id);
+            }
         } catch (\Throwable $e) {
-            AiJobService::fail($jobId, $e->getMessage(), false, $leaseOwner);
+            AiJobService::fail($jobId, $e->getMessage(), true, $leaseOwner);
         }
-        $item = CdrAiService::forCdr($id, $lang, false);
-    } else {
-        $item = CdrAiService::forCdr($id, $lang, $force);
+    } elseif (!$force) {
+        $item = CdrAiService::find($id);
     }
     if ($item !== null) {
         // The words of a recorded call were read out (maybe by a cloud service): who, which call, which engine.

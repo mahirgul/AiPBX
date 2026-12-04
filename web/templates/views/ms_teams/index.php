@@ -243,6 +243,7 @@ if (!$cert['exists']) {
                 </h4>
                 <p class="u-fs-13 u-muted u-mb-16">
                     <?php echo t('ms_teams.webhook_section_desc'); ?>
+                    <span>Notification format: MessageCard</span>
                 </p>
 
                 <div class="u-d-grid u-gtc-200-1fr u-gap-16 u-ai-start">
@@ -268,6 +269,10 @@ if (!$cert['exists']) {
                     </div>
                 </div>
 
+                <label class="u-flex-gap">
+                    <input type="checkbox" name="teams_mask_numbers" value="1" <?= !empty($settings['teams_mask_numbers']) ? 'checked' : '' ?> <?= !$can_edit ? 'disabled' : '' ?>>
+                    <span>Mask caller and destination numbers in notifications</span>
+                </label>
                 <div class="u-mt-12" id="webhookTestResult" style="display: none;"></div>
             </div>
 

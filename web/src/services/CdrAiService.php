@@ -245,7 +245,7 @@ class CdrAiService
                     return ['', ''];
                 }
                 try {
-                    return [trim(CloudAiService::stt($providerId, $wav, $lang)['text']), $selection];
+                    return [trim(CloudAiService::stt($providerId, $wav, $lang, feature: 'call_analysis')['text']), $selection];
                 } catch (\Throwable $e) {
                     require_once __DIR__ . '/ai/AiJobService.php';
                     AiJobService::releaseReservedQuota($providerId, 'stt_seconds');
@@ -278,7 +278,7 @@ class CdrAiService
                 throw new \RuntimeException('Cloud AI quota exceeded.');
             }
             try {
-                return CloudAiService::chat($providerId, $prompt, $maxTokens, 25);
+                return CloudAiService::chat($providerId, $prompt, $maxTokens, 25, feature: 'call_analysis');
             } catch (\Throwable $e) {
                 if ($scope === 'cloud') {
                     require_once __DIR__ . '/ai/AiJobService.php';
@@ -299,12 +299,16 @@ class CdrAiService
         }
         $lang = (string) ($payload['lang'] ?? CloudAiService::language(strtolower(substr((string) getSystemSetting('default_lang', 'tr'), 0, 2))));
         $bindingRef = self::resolveSelection('stt');
+        $key = 'cdr:' . $id;
+        if (!empty($payload['force'])) {
+            $key .= ':force:' . bin2hex(random_bytes(8));
+        }
         return AiJobService::enqueue(
             'ai_call_analysis',
             'analyze',
             'cdr',
             (string) $id,
-            'cdr:' . $id,
+            $key,
             $payload + ['cdr_id' => $id, 'lang' => $lang],
             $bindingRef
         );
@@ -380,40 +384,28 @@ class CdrAiService
         if (!self::cdrExists($cdrId)) {
             return null;
         }
-        $stored = false;
-        try {
-            getDB()->prepare(
-                'INSERT INTO cdr_ai (cdr_id, call_id, transcript, summary, engine, qa_score, qa_sentiment, qa_resolved, qa_notes, source)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                 ON DUPLICATE KEY UPDATE
-                   call_id = VALUES(call_id),
-                   transcript = VALUES(transcript),
-                   summary = VALUES(summary),
-                   engine = VALUES(engine),
-                   qa_score = VALUES(qa_score),
-                   qa_sentiment = VALUES(qa_sentiment),
-                   qa_resolved = VALUES(qa_resolved),
-                   qa_notes = VALUES(qa_notes),
-                   source = VALUES(source),
-                   created_at = CURRENT_TIMESTAMP'
-            )->execute([$cdrId, $callId, $text, mb_substr($summary, 0, 500), mb_substr($engine, 0, 100),
-                $qa['qa_score'] ?? null, $qa['qa_sentiment'] ?? '', isset($qa['qa_resolved']) ? (int) $qa['qa_resolved'] : null,
-                $qa['qa_notes'] ?? '', $source === 'auto' ? 'auto' : 'manual']);
-            $stored = true;
-        } catch (\Throwable $e) {
-            error_log('cdr AI: not stored: ' . $e->getMessage());
-        }
-        if ($stored) {
+        getDB()->prepare(
+            'INSERT INTO cdr_ai (cdr_id, call_id, transcript, summary, engine, qa_score, qa_sentiment, qa_resolved, qa_notes, source)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE
+               call_id = VALUES(call_id),
+               transcript = VALUES(transcript),
+               summary = VALUES(summary),
+               engine = VALUES(engine),
+               qa_score = VALUES(qa_score),
+               qa_sentiment = VALUES(qa_sentiment),
+               qa_resolved = VALUES(qa_resolved),
+               qa_notes = VALUES(qa_notes),
+               source = VALUES(source),
+               created_at = CURRENT_TIMESTAMP'
+        )->execute([$cdrId, $callId, $text, mb_substr($summary, 0, 500), mb_substr($engine, 0, 100),
+            $qa['qa_score'] ?? null, $qa['qa_sentiment'] ?? '', isset($qa['qa_resolved']) ? (int) $qa['qa_resolved'] : null,
+            $qa['qa_notes'] ?? '', $source === 'auto' ? 'auto' : 'manual']);
+        $item = self::find($cdrId);
+        if ($item !== null) {
             self::emitCompleted($cdrId, $text, $summary, $qa);
         }
-        return self::find($cdrId) ?? [
-            'cdr_id' => $cdrId,
-            'call_id' => $callId,
-            'transcript' => $text,
-            'summary' => $summary,
-            'engine' => $engine,
-            'created_at' => date('Y-m-d H:i:s'),
-        ];
+        return $item;
     }
 
     /**
@@ -590,8 +582,11 @@ class CdrAiService
             return 0;
         }
         $st = $db->prepare("SELECT c.id FROM cdrs c LEFT JOIN cdr_ai a ON a.cdr_id = c.id
+            LEFT JOIN ai_jobs j ON j.idempotency_key = CONCAT('cdr:', c.id)
             WHERE a.cdr_id IS NULL AND c.recording_path != '' AND c.billsec >= 10
               AND c.start_time >= NOW() - INTERVAL 1 DAY AND c.end_time <= NOW() - INTERVAL 2 MINUTE
+              AND (j.id IS NULL OR (j.attempts < j.max_attempts AND
+                  (j.status = 'pending' OR (j.status = 'running' AND j.lease_expires_at < NOW()))))
             ORDER BY c.id DESC LIMIT " . (int) $left);
         $st->execute();
         $lang = strtolower(substr((string) getSystemSetting('default_lang', 'tr'), 0, 2));
@@ -603,22 +598,22 @@ class CdrAiService
             $cdrId = (int) $id;
             $jobId = self::enqueue((string) $cdrId, ['lang' => $lang, 'source' => 'auto']);
             $job = AiJobService::claimById($jobId, $workerId, 180);
-            if ($job !== null) {
-                $leaseOwner = (string) ($job['lease_owner'] ?? '');
-                try {
-                    $result = self::processJob($job);
-                    AiJobService::complete($jobId, $result, $leaseOwner);
-                    $ok = ($result['status'] ?? '') === 'succeeded';
-                } catch (\Throwable $e) {
-                    AiJobService::fail($jobId, $e->getMessage(), true, $leaseOwner);
-                    $ok = false;
-                }
-            } else {
-                $ok = self::forCdr($cdrId, $lang, false, null, 'auto') !== null;
+            if ($job === null) {
+                continue;
             }
-            if ($ok) {
+            $leaseOwner = (string) ($job['lease_owner'] ?? '');
+            try {
+                $result = self::processJob($job);
+                if (!AiJobService::complete($jobId, $result, $leaseOwner)) {
+                    continue;
+                }
+            } catch (\Throwable $e) {
+                AiJobService::fail($jobId, $e->getMessage(), true, $leaseOwner);
+                continue;
+            }
+            if ($result['status'] === 'succeeded') {
                 $n++;
-            } else {
+            } elseif (!isset($result['reason'])) {
                 // Not transcribable (no audio, no engine): remembered so it is not tried every 10 minutes.
                 $db->prepare("INSERT IGNORE INTO cdr_ai (cdr_id, transcript, source) VALUES (?, '', 'auto')")->execute([$cdrId]);
             }

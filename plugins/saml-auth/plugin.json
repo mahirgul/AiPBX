@@ -121,6 +121,13 @@
             }
         },
         {
+            "key": "idp_x509_next_cert",
+            "type": "textarea",
+            "default": "",
+            "label": "Additional trusted IdP X.509 certificate",
+            "help": "Use during a certificate rollover. Remove the old certificate after the identity provider switches."
+        },
+        {
             "key": "sp_entity_id",
             "type": "text",
             "default": "",

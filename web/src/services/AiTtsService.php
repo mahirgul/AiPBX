@@ -357,37 +357,56 @@ class AiTtsService
         $provider = self::resolveProvider($provider, $language);
         $client = self::client($provider);
         $cls = self::providerClass($provider);
-        if (!$cls::local()) {
-            require_once __DIR__ . '/ai/CloudAiService.php';
-            if (CloudAiService::overLimit($provider, 'tts')) {
+        $dir = self::writableDir();
+        $pieces = self::chunks($text, $cls::maxChars());
+        $cloud = !$cls::local();
+        $month = date('Y-m');
+        if ($cloud) {
+            require_once __DIR__ . '/ai/AiJobService.php';
+            $requested = array_sum(array_map('mb_strlen', $pieces));
+            if (!AiJobService::checkAndReserveQuota($provider, 'tts_chars', $requested, $month)) {
                 throw new TtsException(t('ai_cloud.err_quota_exceeded'));
             }
         }
 
         $audio = '';
-        foreach (self::chunks($text, $cls::maxChars()) as $piece) {
-            // MP3 frames can simply follow each other: players read one stream.
-            $audio .= $client->synthesize($piece, $voice, $language === '*' ? '' : $language, $speed);
+        $used = 0;
+        try {
+            foreach ($pieces as $piece) {
+                // MP3 frames can simply follow each other: players read one stream.
+                $audio .= $client->synthesize($piece, $voice, $language === '*' ? '' : $language, $speed);
+                $used += mb_strlen($piece);
+            }
+        } finally {
+            if ($cloud && $used > 0) {
+                AiUsageMeter::count($provider, 'tts_chars', $used, $month, 'tts_studio');
+            } elseif ($cloud) {
+                AiJobService::releaseReservedQuota($provider, 'tts_chars', $month);
+            }
         }
 
         $db = getDB();
         $db->prepare('INSERT INTO ai_tts_history (provider, voice, language, speed, text, chars, bytes, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
             ->execute([$provider, $voice, $language, $speed, $text, mb_strlen($text), strlen($audio), $_SESSION['user_id'] ?? null]);
         $id = (int) $db->lastInsertId();
-        $path = self::writableDir() . '/' . $id . '.mp3';
-        if (file_put_contents($path, $audio) === false) {
+        $path = $dir . '/' . $id . '.mp3';
+        $tempPath = $dir . '/.tts-' . bin2hex(random_bytes(8)) . '.tmp';
+        try {
+            if (@file_put_contents($tempPath, $audio) !== strlen($audio) || !@rename($tempPath, $path)) {
+                throw new TtsException(t('ai_tts.err_store'));
+            }
+        } catch (\Throwable $e) {
+            if (is_file($tempPath)) {
+                unlink($tempPath);
+            }
             $db->prepare('DELETE FROM ai_tts_history WHERE id = ?')->execute([$id]);
-            throw new TtsException(t('ai_tts.err_store'));
+            throw $e;
         }
         $ms = self::durationMs($path);
         if ($ms !== null) {
             $db->prepare('UPDATE ai_tts_history SET duration_ms = ? WHERE id = ?')->execute([$ms, $id]);
         }
         writeAuditLog(null, 'ai_tts', (string) $id, $cls::title() . ' · ' . $voice . ' · ' . mb_strlen($text) . ' chars', 'create', $_SESSION['user_id'] ?? null);
-        if (!$cls::local()) {
-            require_once __DIR__ . '/ai/CloudAiService.php';
-            CloudAiService::count($provider, 'tts_chars', mb_strlen($text));
-        }
         return self::get($id);
     }
 
@@ -538,7 +557,7 @@ class AiTtsService
 
         $uid = $_SESSION['user_id'] ?? null;
         writeAuditLog(null, 'ai_tts', (string) $id, "ElevenLabs Music · {$durationSec}s · " . ($instrumental ? 'instrumental' : 'vocal'), 'create', $uid);
-        CloudAiService::count($provider, 'tts_chars', mb_strlen($prompt));
+        CloudAiService::count($provider, 'tts_chars', mb_strlen($prompt), 'tts_studio');
         return self::get($id);
     }
 

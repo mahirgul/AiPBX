@@ -9,6 +9,12 @@ welcome there.
 - **PBX MCP server.** Validate the [OAuth connection and approval workflow](pbx-mcp.md)
   with hosted MCP clients and evaluate additional configuration proposals.
 
+### Code maintenance
+
+- Follow the [code simplification plan](code-simplification.md). Inventory duplicate
+  portal UI and backend behavior, migrate existing callers to shared components in
+  small batches, and extend the current smoke checks to cover new violations.
+
 ### Enterprise integration gaps
 
 - **Microsoft SQL Server phonebook sync.** Add a supported SQL Server connection and a scheduled,

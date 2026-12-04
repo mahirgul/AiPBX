@@ -499,6 +499,13 @@ final class PluginManager
         $stageDir = $targetBase . '/.stage-' . bin2hex(random_bytes(8));
         is_dir($stageDir) || @mkdir($stageDir, 0700, true);
 
+        $targetDir = $targetBase . '/' . $slug;
+        $lock = null;
+        $oldDir = '';
+        $swapped = false;
+        $db = null;
+        $ownTransaction = false;
+        $savepoint = null;
         try {
             $written = 0;
             for ($i = 0; $i < $zip->numFiles; $i++) {
@@ -520,7 +527,7 @@ final class PluginManager
                 }
                 $stream = $zip->getStream($entryName);
                 if ($stream === false) {
-                    continue;
+                    throw new \RuntimeException("Could not read plugin archive entry {$entryName}.");
                 }
                 // The sizes in a zip are only what the zip says they are.
                 $left = self::MAX_UNPACKED_BYTES - $written;
@@ -530,7 +537,9 @@ final class PluginManager
                 if ($written > self::MAX_UNPACKED_BYTES) {
                     throw new \Exception(t('plugins.err_zip_unpacked'));
                 }
-                file_put_contents($destFile, $data);
+                if ($data === false || file_put_contents($destFile, $data) !== strlen($data)) {
+                    throw new \RuntimeException("Could not stage plugin file {$relPath}.");
+                }
 
                 if (str_ends_with(strtolower($destFile), '.php')) {
                     $lintOut = [];
@@ -543,42 +552,47 @@ final class PluginManager
             }
             $zip->close();
 
-            // An update moves the installed version aside first and puts it back if the new one
-            // cannot take its place, so a failed move never leaves the plugin missing.
-            $targetDir = $targetBase . '/' . $slug;
-            $oldDir = is_dir($targetDir) ? $targetBase . '/.old-' . bin2hex(random_bytes(8)) : '';
-            if ($oldDir !== '' && !@rename($targetDir, $oldDir)) {
-                throw new \Exception('Failed to move extracted plugin into plugins directory.');
+            $lock = fopen($targetBase . '/.install-' . $slug . '.lock', 'c');
+            if ($lock === false || !flock($lock, LOCK_EX)) {
+                throw new \RuntimeException('Could not lock the plugin for installation.');
+            }
+
+            if (is_dir($targetDir)) {
+                $backup = $targetBase . '/.old-' . bin2hex(random_bytes(8));
+                if (!@rename($targetDir, $backup)) {
+                    throw new \RuntimeException('Could not move the previous plugin package aside.');
+                }
+                $oldDir = $backup;
             }
             if (!@rename($stageDir, $targetDir)) {
-                if ($oldDir !== '') {
-                    @rename($oldDir, $targetDir);
-                }
-                throw new \Exception('Failed to move extracted plugin into plugins directory.');
+                throw new \RuntimeException('Could not move the new plugin package into place.');
             }
-            if ($oldDir !== '') {
-                self::removeDirectoryRecursive($oldDir);
+            $swapped = true;
+            self::resetCache();
+
+            // The privilege broker reads the installed path. Run additive DDL before
+            // starting the portal transaction, since MariaDB DDL can commit implicitly.
+            self::applyPluginSchema($slug, $targetDir);
+            $db = getDB();
+            if ($db->inTransaction()) {
+                $db->exec('SAVEPOINT aipbx_plugin_install');
+                $savepoint = 'aipbx_plugin_install';
+            } else {
+                $db->beginTransaction();
+                $ownTransaction = true;
             }
-        } catch (\Throwable $e) {
-            self::removeDirectoryRecursive($stageDir);
-            throw $e;
-        }
+            $hasWorker = !empty($manifest['hooks']['worker']) ? 1 : 0;
+            $db->prepare(
+                "INSERT INTO sys_plugins (slug, name, version, source, enabled, worker_enabled, config_version, installed_at, updated_at)
+                 VALUES (?, ?, ?, 'custom', 1, ?, 1, NOW(), NOW())
+                 ON DUPLICATE KEY UPDATE name = VALUES(name), version = VALUES(version), source = 'custom',
+                 worker_enabled = IF(enabled = 1, VALUES(worker_enabled), 0), updated_at = NOW()"
+            )->execute([$slug, $name, $version, $hasWorker]);
+            $enabled = (int) DBHelper::fetchColumn('SELECT enabled FROM sys_plugins WHERE slug = ?', [$slug]) === 1;
 
-        self::resetCache();
-
-        // Register and enable the custom plugin in sys_plugins
-        $db = getDB();
-        $hasWorker = !empty($manifest['hooks']['worker']) ? 1 : 0;
-        $db->prepare(
-            "INSERT INTO sys_plugins (slug, name, version, source, enabled, worker_enabled, config_version, installed_at, updated_at)
-             VALUES (?, ?, ?, 'custom', 1, ?, 1, NOW(), NOW())
-             ON DUPLICATE KEY UPDATE name = VALUES(name), version = VALUES(version), source = 'custom', enabled = 1,
-             worker_enabled = VALUES(worker_enabled), updated_at = NOW()"
-        )->execute([$slug, $name, $version, $hasWorker]);
-
-        if (!empty($manifest['settings_schema']) && is_array($manifest['settings_schema'])) {
-            foreach ($manifest['settings_schema'] as $field) {
-                $k = (string)($field['key'] ?? '');
+            $settingsSchema = $manifest['settings_schema'] ?? [];
+            foreach (is_array($settingsSchema) ? $settingsSchema : [] as $field) {
+                $k = (string) ($field['key'] ?? '');
                 if ($k === '' || !isset($field['default'])) {
                     continue;
                 }
@@ -587,33 +601,61 @@ final class PluginManager
                     [$slug, $k]
                 );
                 if ($existing === false) {
-                    self::setSetting($slug, $k, (string)$field['default'], !empty($field['secret']));
+                    self::setSetting($slug, $k, (string) $field['default'], !empty($field['secret']));
                 }
             }
+
+            if ($enabled && ($hasWorker || !empty($manifest['scopes']))) {
+                $scopes = is_array($manifest['scopes'] ?? null) ? $manifest['scopes'] : [];
+                $rawToken = ApiTokenService::issuePluginToken($slug, $name, $scopes);
+                self::setSetting($slug, '_worker_api_token', $rawToken, true);
+            }
+            if ($ownTransaction) {
+                $db->commit();
+            } else {
+                $db->exec('RELEASE SAVEPOINT ' . $savepoint);
+            }
+        } catch (\Throwable $e) {
+            try {
+                if ($ownTransaction && $db !== null && $db->inTransaction()) {
+                    $db->rollBack();
+                } elseif ($savepoint !== null && $db !== null && $db->inTransaction()) {
+                    $db->exec('ROLLBACK TO SAVEPOINT ' . $savepoint);
+                    $db->exec('RELEASE SAVEPOINT ' . $savepoint);
+                }
+            } finally {
+                if ($swapped && !@rename($targetDir, $stageDir)) {
+                    throw new \RuntimeException('Could not move the failed plugin package aside. The previous package was preserved.', 0, $e);
+                }
+                if ($oldDir !== '' && !@rename($oldDir, $targetDir)) {
+                    throw new \RuntimeException('Could not restore the previous plugin package from ' . basename($oldDir) . '.', 0, $e);
+                }
+            }
+            throw $e;
+        } finally {
+            self::removeDirectoryRecursive($stageDir);
+            self::resetCache();
+            if (is_resource($lock)) {
+                fclose($lock);
+            }
+        }
+        if ($oldDir !== '') {
+            self::removeDirectoryRecursive($oldDir);
         }
 
-        if ($hasWorker || !empty($manifest['scopes'])) {
-            $scopes = is_array($manifest['scopes'] ?? null) ? $manifest['scopes'] : [];
-            $rawToken = ApiTokenService::issuePluginToken($slug, $name, $scopes);
-            self::setSetting($slug, '_worker_api_token', $rawToken, true);
-        }
-
-        // Apply plugin database schema (schema.sql -> plg_* tables only)
-        self::applyPluginSchema($slug, $targetDir);
-
-        if (!empty($manifest['hooks']['sync_domain'])) {
+        if ($enabled && !empty($manifest['hooks']['sync_domain'])) {
             try {
                 require_once dirname(__DIR__) . '/asterisk_sync.php';
                 $dom = (string)$manifest['hooks']['sync_domain'];
                 $targetDom = defined('PENDING_SYNC_DOMAIN_MAP') && isset(PENDING_SYNC_DOMAIN_MAP[$dom]) ? $dom : 'general_dialplan';
-                markPendingSync($targetDom, 'plugin', $slug, "Custom plugin uploaded & enabled: {$name}", 'update', $_SESSION['user_id'] ?? null);
+                markPendingSync($targetDom, 'plugin', $slug, "Custom plugin {$how}: {$name}", 'update', $_SESSION['user_id'] ?? null);
             } catch (\Throwable $e) {
             }
         }
 
         self::resetCache();
-        writeAuditLog('plugins', 'plugin', $slug, "Custom plugin {$how} & enabled: {$name} (v{$version})", 'create', $_SESSION['user_id'] ?? null);
-        return sprintf(t('plugins.msg_uploaded', 'Custom plugin "%s" (v%s) uploaded and enabled.'), $name, $version);
+        writeAuditLog('plugins', 'plugin', $slug, "Custom plugin {$how}: {$name} (v{$version})", 'create', $_SESSION['user_id'] ?? null);
+        return sprintf(t('plugins.msg_uploaded', 'Custom plugin uploaded: %s'), $name);
     }
 
     // --- Community catalog (github.com/mahirgul/aipbx-plugins) ---
@@ -1414,24 +1456,55 @@ final class PluginManager
         }
 
         $statements = self::parseAndValidatePluginSchemaSql($rawSql);
-
-        // schema.sql may only CREATE plg_* tables: when they all exist there is nothing to do.
-        // Plugins call this on every request and worker tick, and the worker (NoNewPrivileges)
-        // cannot use sudo: without this check it failed five times and the plugin turned itself off.
-        if (self::tablesExist(array_column($statements, 'table'))) {
-            return array_column($statements, 'table');
+        $tables = array_column($statements, 'table');
+        require_once __DIR__ . '/PluginSchemaMigrations.php';
+        $versions = PluginSchemaMigrations::load($pluginDir, $tables);
+        if ($versions !== []) {
+            $manifest = json_decode((string) file_get_contents($pluginDir . '/plugin.json'), true);
+            $declared = $manifest['tables'] ?? [];
+            if (array_diff($tables, $declared) !== []) {
+                throw new RuntimeException('Migrated plugin tables must be declared in the manifest.');
+            }
+            foreach (self::discoverManifests() as $otherSlug => $other) {
+                if ($otherSlug === $slug) {
+                    continue;
+                }
+                $otherTables = (array) ($other['tables'] ?? []);
+                foreach (['/schema.sql', '/migrations/install.sql'] as $candidate) {
+                    $file = $other['dir'] . $candidate;
+                    if (is_file($file)) {
+                        try {
+                            $otherTables = array_merge($otherTables, array_column(self::parseAndValidatePluginSchemaSql((string) file_get_contents($file)), 'table'));
+                        } catch (Throwable $e) {
+                            // Invalid schemas could not have created tables through this path.
+                        }
+                        break;
+                    }
+                }
+                if (array_intersect($tables, $otherTables) !== []) {
+                    throw new RuntimeException('Plugin migrations cannot modify a table declared by another plugin.');
+                }
+            }
         }
 
+        $tablesExist = self::tablesExist($tables);
+        if ($tablesExist && PluginSchemaMigrations::pending(getDB(), $slug, $versions) === []) {
+            return $tables;
+        }
         if (self::delegatePrivilegedSchema('apply', $slug)) {
-            return array_column($statements, 'table');
+            return $tables;
         }
 
         $db = self::getSchemaDB();
-        $tables = [];
-        foreach ($statements as $item) {
-            $db->exec($item['sql']);
-            $tables[] = $item['table'];
+        if ($db->inTransaction()) {
+            throw new \RuntimeException('Plugin schema changes require a connection outside the current transaction.');
         }
+        if (!$tablesExist) {
+            foreach ($statements as $item) {
+                $db->exec($item['sql']);
+            }
+        }
+        PluginSchemaMigrations::apply($db, $slug, $versions);
         return $tables;
     }
 
@@ -1552,6 +1625,7 @@ final class PluginManager
                 }
             }
         }
+        $db->prepare('DELETE FROM sys_plugin_schema_versions WHERE plugin_slug = ?')->execute([$slug]);
     }
 
     /**

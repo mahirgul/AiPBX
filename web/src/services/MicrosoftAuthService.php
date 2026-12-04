@@ -42,6 +42,7 @@ class MicrosoftAuthService
         $state = bin2hex(random_bytes(24));
         $_SESSION['microsoft_oauth_state'] = $state;
         $_SESSION['microsoft_oauth_state_at'] = time();
+        $_SESSION['microsoft_oauth_nonce'] = bin2hex(random_bytes(24));
 
         $params = [
             'client_id'     => trim((string) ($s['client_id'] ?? '')),
@@ -50,6 +51,7 @@ class MicrosoftAuthService
             'response_mode' => 'query',
             'scope'         => 'openid profile email User.Read',
             'state'         => $state,
+            'nonce'         => $_SESSION['microsoft_oauth_nonce'],
             'prompt'        => 'select_account',
         ];
         return 'https://login.microsoftonline.com/' . rawurlencode(self::getTenant()) . '/oauth2/v2.0/authorize?' . http_build_query($params);
@@ -61,9 +63,14 @@ class MicrosoftAuthService
         $at = (int) ($_SESSION['microsoft_oauth_state_at'] ?? 0);
         unset($_SESSION['microsoft_oauth_state'], $_SESSION['microsoft_oauth_state_at']);
         if ($state === '' || $expected === '' || (time() - $at) > 600) {
+            unset($_SESSION['microsoft_oauth_nonce']);
             return false;
         }
-        return hash_equals($expected, $state);
+        $valid = hash_equals($expected, $state);
+        if (!$valid) {
+            unset($_SESSION['microsoft_oauth_nonce']);
+        }
+        return $valid;
     }
 
     /** @return array<string, mixed>|null */
@@ -96,65 +103,90 @@ class MicrosoftAuthService
         return is_array($data) ? $data : null;
     }
 
-    /**
-     * Extract user email and display name from id_token claims or Microsoft Graph.
-     *
-     * @param array<string, mixed> $tokenData
-     * @return array{email: string, name: string}|null
-     */
+    /** @return array{email: string, name: string, identity_key: string, app_key: string}|null */
     public static function resolveProfile(array $tokenData): ?array
     {
-        $email = '';
-        $name = '';
-
-        if (!empty($tokenData['id_token']) && is_string($tokenData['id_token'])) {
-            $parts = explode('.', $tokenData['id_token']);
-            if (count($parts) === 3) {
-                $b64 = strtr($parts[1], '-_', '+/');
-                $pad = strlen($b64) % 4;
-                if ($pad > 0) {
-                    $b64 .= str_repeat('=', 4 - $pad);
-                }
-                $claims = json_decode((string) base64_decode($b64), true);
-                if (is_array($claims)) {
-                    if (!self::isClaimsEmailVerified($claims)) {
-                        return null;
-                    }
-                    $email = trim((string) ($claims['email'] ?? $claims['preferred_username'] ?? $claims['upn'] ?? ''));
-                    $name = trim((string) ($claims['name'] ?? ''));
-                }
-            }
-        }
-
-        if ($email === '' && !empty($tokenData['access_token'])) {
-            $ch = curl_init('https://graph.microsoft.com/oidc/userinfo');
-            if ($ch !== false) {
-                curl_setopt_array($ch, [
-                    CURLOPT_RETURNTRANSFER => true,
-                    CURLOPT_TIMEOUT        => 10,
-                    CURLOPT_HTTPHEADER     => ['Authorization: Bearer ' . (string) $tokenData['access_token']],
-                ]);
-                $raw = curl_exec($ch);
-                $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-                if (is_string($raw) && $code >= 200 && $code < 300) {
-                    $info = json_decode($raw, true);
-                    if (is_array($info)) {
-                        if (!self::isClaimsEmailVerified($info)) {
-                            return null;
-                        }
-                        $email = trim((string) ($info['email'] ?? $info['preferred_username'] ?? ''));
-                        if ($name === '') {
-                            $name = trim((string) ($info['name'] ?? ''));
-                        }
-                    }
-                }
-            }
-        }
-
-        if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        require_once __DIR__ . '/OidcAuthService.php';
+        $nonce = (string) ($_SESSION['microsoft_oauth_nonce'] ?? '');
+        unset($_SESSION['microsoft_oauth_nonce']);
+        $token = $tokenData['id_token'] ?? null;
+        if ($nonce === '' || !is_string($token)) {
             return null;
         }
-        return ['email' => strtolower($email), 'name' => $name !== '' ? $name : $email];
+        $raw = OidcAuthService::parseJwtClaims($token);
+        $tenantId = $raw['tid'] ?? '';
+        if (!is_string($tenantId) || !preg_match('/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/D', $tenantId)) {
+            return null;
+        }
+        $base = 'https://login.microsoftonline.com/';
+        $issuer = $base . $tenantId . '/v2.0';
+        $configured = strtolower(self::getTenant());
+        $personal = $tenantId === '9188040d-6c67-4c5b-b112-36a304b66dad';
+        $tenantAllowed = match ($configured) {
+            'common' => true,
+            'organizations' => !$personal,
+            'consumers' => $personal,
+            default => $tenantId === $configured,
+        };
+        if (!$tenantAllowed && str_contains($configured, '.')) {
+            $metadata = OidcAuthService::getFixedProviderDiscovery(self::SLUG, $base . rawurlencode($configured) . '/v2.0');
+            $tenantAllowed = ($metadata['issuer'] ?? null) === $issuer;
+        }
+        if (!$tenantAllowed || ($raw['iss'] ?? null) !== $issuer) {
+            return null;
+        }
+        $clientId = trim((string) (self::settings()['client_id'] ?? ''));
+        $claims = OidcAuthService::verifyProviderToken(
+            $token, $clientId, $base . 'common/discovery/v2.0/keys', $issuer, self::SLUG, $nonce,
+            static fn(array $key): bool => in_array($key['issuer'] ?? '', [$issuer, $base . '{tenantid}/v2.0'], true)
+        );
+        if ($claims === null || !self::isClaimsEmailVerified($claims)) {
+            return null;
+        }
+        $email = trim((string) ($claims['email'] ?? $claims['preferred_username'] ?? $claims['upn'] ?? ''));
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return null;
+        }
+        $name = trim((string) ($claims['name'] ?? ''));
+        return [
+            'email' => strtolower($email), 'name' => $name !== '' ? $name : $email,
+            'identity_key' => hash('sha256', $clientId . "\0" . $issuer . "\0" . $claims['sub']),
+            'app_key' => hash('sha256', $clientId),
+        ];
+    }
+
+    public static function findOrLinkVerifiedUser(array $profile): ?array
+    {
+        require_once __DIR__ . '/SsoOnlyService.php';
+        if (SsoOnlyService::isActive()) {
+            return null;
+        }
+        $db = getDB();
+        $find = $db->prepare('SELECT u.* FROM sys_microsoft_identity m JOIN sys_users u ON u.id = m.user_id WHERE m.identity_key = ?');
+        $find->execute([$profile['identity_key']]);
+        $user = $find->fetch(PDO::FETCH_ASSOC);
+        if ($user !== false) {
+            return !empty($user['is_active']) && empty($user['is_device']) ? $user : null;
+        }
+
+        $db->beginTransaction();
+        try {
+            $user = self::findOrProvisionUser($profile['email'], $profile['name']);
+            if ($user === null) {
+                $db->rollBack();
+                return null;
+            }
+            $db->prepare('INSERT INTO sys_microsoft_identity (identity_key, app_key, user_id) VALUES (?, ?, ?)')
+                ->execute([$profile['identity_key'], $profile['app_key'], $user['id']]);
+            $db->commit();
+            return $user;
+        } catch (Throwable $e) {
+            $db->rollBack();
+            if ($e instanceof PDOException && (int) ($e->errorInfo[1] ?? 0) === 1062) {
+                return null;
+            }
+            throw $e;
+        }
     }
 
     /**
@@ -171,7 +203,7 @@ class MicrosoftAuthService
         if (array_key_exists('xms_edov', $claims) && !in_array($claims['xms_edov'], $truthy, true)) {
             return false;
         }
-        if (in_array(strtolower(self::getTenant()), ['common', 'consumers'], true)) {
+        if (in_array(strtolower(self::getTenant()), ['common', 'organizations', 'consumers'], true)) {
             return in_array($claims['email_verified'] ?? null, $truthy, true)
                 || in_array($claims['xms_edov'] ?? null, $truthy, true);
         }
@@ -196,9 +228,12 @@ class MicrosoftAuthService
         if (SsoOnlyService::isActive()) {
             return null;
         }
-        $user = GoogleAuthService::findUserByEmail($email);
-        if ($user) {
-            return $user;
+        $db = getDB();
+        $matches = $db->prepare('SELECT * FROM sys_users WHERE LOWER(TRIM(email)) = ? AND is_active = 1 AND is_device = 0 LIMIT 2');
+        $matches->execute([$email]);
+        $users = $matches->fetchAll(PDO::FETCH_ASSOC);
+        if ($users !== []) {
+            return count($users) === 1 ? $users[0] : null;
         }
         $s = self::settings();
         if (($s['auto_provision'] ?? '0') !== '1') {
@@ -210,7 +245,6 @@ class MicrosoftAuthService
         }
         $base = preg_replace('/[^a-z0-9._-]/', '', strtolower((string) strstr($email, '@', true) ?: 'msuser')) ?: 'msuser';
         $username = substr($base, 0, 32);
-        $db = getDB();
         $chk = $db->prepare('SELECT 1 FROM sys_users WHERE username = ? LIMIT 1');
         $suffix = 0;
         $candidate = $username;
@@ -225,6 +259,7 @@ class MicrosoftAuthService
         $passHash = password_hash(bin2hex(random_bytes(24)), PASSWORD_DEFAULT);
         $stmt = $db->prepare('INSERT INTO sys_users (username, password_hash, full_name, email, role, is_active, is_device) VALUES (?, ?, ?, ?, ?, 1, 0)');
         $stmt->execute([$candidate, $passHash, $fullName, $email, $role]);
-        return GoogleAuthService::findUserByEmail($email);
+        $created = DBHelper::fetchOne('SELECT * FROM sys_users WHERE id = ?', [(int) $db->lastInsertId()]);
+        return $created ?: null;
     }
 }

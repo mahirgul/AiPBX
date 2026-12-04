@@ -444,6 +444,10 @@ function buildGeneralDialplanConf(PDO $db): string {
 }
 
 function publishGeneralDialplanConf(string $conf): bool {
+    // A restore can compare the generated revision with the active Asterisk dialplan.
+    $revision = hash('sha256', $conf);
+    $conf .= "\n[aipbx-config-health]\nexten => s,1,NoOp(AiPBX dialplan {$revision})\n same => n,Hangup()\n";
+
     return writeConfWithRollback('extensions_general.conf', $conf, function() {
         AsteriskHelper::assertReloadsOk([AsteriskHelper::reloadDialplan()], t('sync.ctx_general'));
     }, t('sync.ctx_general'));

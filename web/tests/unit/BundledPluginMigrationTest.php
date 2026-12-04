@@ -11,10 +11,18 @@ final class BundledPluginMigrationTest extends TestCase
         $previous=getenv('AIPBX_CUSTOM_PLUGINS_DIR');
         putenv('AIPBX_CUSTOM_PLUGINS_DIR='.$dir);
         $_SESSION['csrf_token']='move-test';$_SESSION['role']='admin';$_SESSION['user_role']='admin';$_SESSION['user_id']=1;
-        $db=getDB();$db->beginTransaction();
+        $db=getDB();
+        // The installer applies plugin DDL before it opens its transaction, so the
+        // tables must already exist for this rollback-isolated test.
+        $zip=dirname(__DIR__,3).'/conf/plugin-transitions/auto-dialer-1.1.0.zip';
+        $archive=new ZipArchive();$archive->open($zip);
+        $schema=(string)$archive->getFromName('schema.sql');$archive->close();
+        foreach (PluginManager::parseAndValidatePluginSchemaSql($schema) as $statement) {
+            $db->exec($statement['sql']);
+        }
+        $db->beginTransaction();
         try {
             $db->exec("DELETE FROM sys_plugins WHERE slug='auto-dialer'");
-            $zip=dirname(__DIR__,3).'/conf/plugin-transitions/auto-dialer-1.1.0.zip';
             $result=PluginManager::installFromZip(['error'=>UPLOAD_ERR_OK,'tmp_name'=>$zip,'size'=>filesize($zip)],'move-test');
             $this->assertTrue($result['success'],json_encode($result));
             $p=PluginManager::getPlugin('auto-dialer');

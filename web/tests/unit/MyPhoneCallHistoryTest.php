@@ -76,6 +76,28 @@ final class MyPhoneCallHistoryTest extends TestCase
         $this->assertSame('', $found['party_name'], 'Caller own name Alice should NOT be set as partyName for outbound call');
     }
 
+    public function testOutboundPartyResolvesFromRecordingNameWithUniqueIdSuffix(): void
+    {
+        $db = getDB();
+        $linkedid = 'test-myphone-call-uniqueid';
+        $db->prepare("INSERT INTO asteriskcdr
+            (calldate, clid, src, dst, dcontext, channel, dstchannel, lastapp, lastdata, billsec, duration, disposition, linkedid, uniqueid, userfield)
+            VALUES (NOW() - INTERVAL 10 SECOND, '\"Alice Temsilci\" <3002>', '3002', 'CHANUNAVAIL', 'sub-outbound-status', 'PJSIP/3002-sip-0003', '', 'Hangup', '21', 0, 0, 'NO ANSWER', ?, ?, ?)"
+        )->execute([$linkedid, $linkedid, '/var/spool/asterisk/monitor/outbound_20260923_123232_03704187840_to_05379902352_1699999999.123.wav']);
+
+        $calls = MyPhoneRepository::getRecentCalls('3002', null, null, 10);
+        $found = null;
+        foreach ($calls as $c) {
+            if ($c['party'] === '05379902352') {
+                $found = $c;
+                break;
+            }
+        }
+
+        $this->assertNotNull($found, 'The recording name with a unique-ID suffix must still resolve the dialed number.');
+        $this->assertSame('05379902352', $found['party']);
+    }
+
     public function testOutboundCallWhereAsteriskCopiedSelfExtensionResolvesFromLastdata(): void
     {
         $db = getDB();

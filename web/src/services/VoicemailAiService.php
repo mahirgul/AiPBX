@@ -7,7 +7,7 @@
  * (`local_default` / `cloud_default` / `explicit` / `off`, never silently
  * falling back from local to cloud).
  *
- * Made once per message (table voicemail_ai, key mailbox + origtime). Nothing
+ * Made once per message (table voicemail_ai, key mailbox + message identity). Nothing
  * here may stop a notification: every failure just leaves the text out.
  */
 
@@ -125,6 +125,13 @@ final class VoicemailAiService
         return (int) ($info['origtime'] ?? 0);
     }
 
+    public static function messageKey(string $txtPath, int $origtime): string
+    {
+        $info = $txtPath !== '' && is_file($txtPath) ? (@parse_ini_file($txtPath, false, INI_SCANNER_RAW) ?: []) : [];
+        $id = trim((string) ($info['msg_id'] ?? ''));
+        return $id !== '' ? hash('sha256', $id) : 'legacy:' . $origtime;
+    }
+
     /**
      * Everything Voicemail AI did, one row per voicemail, newest first: the queued, running and failed jobs and the finished
      * transcripts and summaries in one list.
@@ -135,8 +142,8 @@ final class VoicemailAiService
     {
         $db = getDB();
         $rows = [];
-        foreach ($db->query('SELECT mailbox, origtime, transcript, summary, engine, created_at FROM voicemail_ai ORDER BY id DESC LIMIT ' . $limit)->fetchAll(PDO::FETCH_ASSOC) as $r) {
-            $rows[$r['mailbox'] . ':' . $r['origtime']] = ['time' => (string) $r['created_at'], 'mailbox' => (string) $r['mailbox'],
+        foreach ($db->query('SELECT mailbox, origtime, message_key, transcript, summary, engine, created_at FROM voicemail_ai ORDER BY id DESC LIMIT ' . $limit)->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $rows[$r['mailbox'] . ':' . ($r['message_key'] ?? ('legacy:' . $r['origtime']))] = ['time' => (string) $r['created_at'], 'mailbox' => (string) $r['mailbox'],
                 'origtime' => (int) $r['origtime'], 'status' => 'succeeded', 'job_id' => 0, 'engine' => (string) $r['engine'],
                 'summary' => (string) $r['summary'], 'transcript' => (string) $r['transcript'], 'error' => '', 'attempts' => ''];
         }
@@ -154,7 +161,7 @@ final class VoicemailAiService
                 } catch (\Throwable $e) {
                 }
             }
-            $key = $mailbox . ':' . $origtime;
+            $key = $mailbox . ':' . ($payload['message_key'] ?? ('legacy:' . $origtime));
             $status = (string) $job['status'];
             $have = $rows[$key] ?? null;
             if ($have !== null && $status === 'succeeded') {
@@ -184,7 +191,25 @@ final class VoicemailAiService
         $bindingRef = self::resolveEngine('stt');
         $mailbox = preg_replace('/[^0-9]/', '', (string) ($payload['mailbox'] ?? ''));
         $origtime = (int) ($payload['origtime'] ?? 0);
-        $key = $mailbox !== '' && $origtime > 0 ? "vm:{$mailbox}:{$origtime}" : "vm:archive:{$voicemailId}";
+        $txtPath = (string) ($payload['txt_path'] ?? '');
+        if ($voicemailId > 0) {
+            $st = getDB()->prepare('SELECT mailbox, origtime, message_key FROM voicemail_archive WHERE id = ?');
+            $st->execute([$voicemailId]);
+            $archive = $st->fetch(PDO::FETCH_ASSOC);
+            if ($archive !== false) {
+                $mailbox = (string) $archive['mailbox'];
+                $origtime = (int) $archive['origtime'];
+                $payload['mailbox'] = $mailbox;
+                $payload['origtime'] = $origtime;
+                $payload['message_key'] = $archive['message_key'] ?? ('legacy:' . $origtime);
+            }
+        }
+        $payload['message_key'] ??= self::messageKey($txtPath, $origtime);
+        $key = "vm:archive:{$voicemailId}";
+        if ($mailbox !== '' && $origtime > 0) {
+            $identity = str_starts_with($payload['message_key'], 'legacy:') ? (string) $origtime : $payload['message_key'];
+            $key = "vm:{$mailbox}:{$identity}";
+        }
         return AiJobService::enqueue(
             'ai_voicemail',
             'transcribe',
@@ -212,23 +237,28 @@ final class VoicemailAiService
             return ['skipped' => 'transcribe_disabled'];
         }
 
-        $voicemailId = (int) ($job['entity_id'] ?? 0);
+        $entityId = (string) ($job['entity_id'] ?? '');
+        $voicemailId = ctype_digit($entityId) ? (int) $entityId : 0;
         $payload = is_array($job['payload'] ?? null) ? $job['payload'] : [];
         $mailbox = preg_replace('/[^0-9]/', '', (string) ($payload['mailbox'] ?? ''));
         $origtime = (int) ($payload['origtime'] ?? 0);
         $wavPath = (string) ($payload['wav_path'] ?? '');
         $txtPath = (string) ($payload['txt_path'] ?? '');
         $objectKey = '';
+        $messageKey = (string) ($payload['message_key'] ?? '');
 
-        if ($voicemailId > 0 && ($mailbox === '' || $origtime <= 0)) {
+        if ($voicemailId > 0) {
             try {
-                $st = getDB()->prepare('SELECT mailbox, origtime, object_key FROM voicemail_archive WHERE id = ? LIMIT 1');
+                $st = getDB()->prepare('SELECT mailbox, origtime, object_key, message_key FROM voicemail_archive WHERE id = ? LIMIT 1');
                 $st->execute([$voicemailId]);
                 $arch = $st->fetch(PDO::FETCH_ASSOC);
                 if ($arch) {
                     $mailbox = preg_replace('/[^0-9]/', '', (string) $arch['mailbox']);
                     $origtime = (int) $arch['origtime'];
                     $objectKey = (string) ($arch['object_key'] ?? '');
+                    $messageKey = (string) ($arch['message_key'] ?? '');
+                } else {
+                    return ['skipped' => 'voicemail_deleted'];
                 }
             } catch (\Throwable $e) {
             }
@@ -237,19 +267,20 @@ final class VoicemailAiService
         if ($txtPath !== '' && $origtime <= 0 && is_file($txtPath)) {
             $origtime = self::origtime($txtPath);
         }
-        if ($txtPath !== '' && (!is_file($txtPath) || self::origtime($txtPath) !== $origtime)) {
+        $messageKey = $messageKey !== '' ? $messageKey : self::messageKey($txtPath, $origtime);
+        if ($txtPath !== '' && (!is_file($txtPath) || self::origtime($txtPath) !== $origtime || self::messageKey($txtPath, $origtime) !== $messageKey)) {
             // Asterisk may renumber files when messages move between folders.
-            $txtPath = self::spoolMessage($mailbox, $origtime);
+            $txtPath = self::spoolMessage($mailbox, $origtime, $messageKey);
             $wavPath = '';
         } elseif ($txtPath === '' && $wavPath === '') {
-            $txtPath = self::spoolMessage($mailbox, $origtime);
+            $txtPath = self::spoolMessage($mailbox, $origtime, $messageKey);
         }
 
-        if ($mailbox === '' || $origtime <= 0 || !self::voicemailExists($mailbox, $origtime, $voicemailId, $txtPath)) {
+        if ($mailbox === '' || $origtime <= 0 || !self::voicemailExists($mailbox, $origtime, $voicemailId, $txtPath, $messageKey)) {
             return ['skipped' => 'voicemail_deleted'];
         }
 
-        $existing = self::find($mailbox, $origtime);
+        $existing = self::find($mailbox, $origtime, $messageKey);
         if ($existing !== null) {
             return [
                 'mailbox' => $mailbox,
@@ -267,7 +298,7 @@ final class VoicemailAiService
         $wav = '';
         if ($wavPath !== '' && is_file($wavPath)) {
             $wav = (string) @file_get_contents($wavPath);
-            if ($txtPath !== '' && self::origtime($txtPath) !== $origtime) {
+            if ($txtPath !== '' && (self::origtime($txtPath) !== $origtime || self::messageKey($txtPath, $origtime) !== $messageKey)) {
                 $wav = '';
             }
         } elseif (!empty($payload['wav_base64']) && is_string($payload['wav_base64'])) {
@@ -275,8 +306,8 @@ final class VoicemailAiService
             $wav = is_string($decoded) ? $decoded : '';
         }
         if ($wav === '' && $objectKey === '') {
-            $st = getDB()->prepare('SELECT object_key FROM voicemail_archive WHERE mailbox = ? AND origtime = ? ORDER BY id DESC LIMIT 1');
-            $st->execute([$mailbox, $origtime]);
+            $st = getDB()->prepare('SELECT object_key FROM voicemail_archive WHERE mailbox = ? AND origtime = ? AND COALESCE(message_key, CONCAT(\'legacy:\', origtime)) = ? ORDER BY id DESC LIMIT 1');
+            $st->execute([$mailbox, $origtime, $messageKey]);
             $objectKey = (string) $st->fetchColumn();
         }
         if ($wav === '' && $objectKey !== '') {
@@ -309,12 +340,12 @@ final class VoicemailAiService
 
         // Re-verify existence right before persisting so late jobs never write for deleted voicemails.
         /** @phpstan-ignore booleanNot.alwaysFalse */
-        if (!self::voicemailExists($mailbox, $origtime, $voicemailId, $txtPath)) {
+        if (!self::voicemailExists($mailbox, $origtime, $voicemailId, $txtPath, $messageKey)) {
             return ['skipped' => 'voicemail_deleted'];
         }
 
-        getDB()->prepare('INSERT IGNORE INTO voicemail_ai (mailbox, origtime, transcript, summary, engine) VALUES (?, ?, ?, ?, ?)')
-            ->execute([$mailbox, $origtime, $text, mb_substr($summary, 0, 500), $engine]);
+        getDB()->prepare('INSERT IGNORE INTO voicemail_ai (mailbox, origtime, message_key, transcript, summary, engine) VALUES (?, ?, ?, ?, ?, ?)')
+            ->execute([$mailbox, $origtime, $messageKey, $text, mb_substr($summary, 0, 500), $engine]);
 
         return [
             'mailbox' => $mailbox,
@@ -329,43 +360,34 @@ final class VoicemailAiService
      * Verifies that the voicemail still exists (either in `voicemail_archive` or on the spool)
      * before writing late AI results to `voicemail_ai`.
      */
-    public static function voicemailExists(string $mailbox, int $origtime, int $voicemailId = 0, string $txtPath = ''): bool
+    public static function voicemailExists(string $mailbox, int $origtime, int $voicemailId = 0, string $txtPath = '', string $messageKey = ''): bool
     {
-        if ($txtPath !== '' && is_file($txtPath) && ($origtime <= 0 || self::origtime($txtPath) === $origtime)) {
+        if ($voicemailId > 0) {
+            $st = getDB()->prepare('SELECT 1 FROM voicemail_archive WHERE id = ? LIMIT 1');
+            $st->execute([$voicemailId]);
+            return $st->fetchColumn() !== false;
+        }
+        $messageKey = $messageKey !== '' ? $messageKey : self::messageKey($txtPath, $origtime);
+        if ($txtPath !== '' && is_file($txtPath) && self::origtime($txtPath) === $origtime
+            && self::messageKey($txtPath, $origtime) === $messageKey) {
             return true;
         }
-        if ($voicemailId > 0 && ($mailbox === '' || $origtime <= 0)) {
-            try {
-                $st = getDB()->prepare('SELECT 1 FROM voicemail_archive WHERE id = ? LIMIT 1');
-                $st->execute([$voicemailId]);
-                if ($st->fetchColumn() !== false) {
-                    return true;
-                }
-            } catch (\Throwable $e) {
-            }
+        if ($mailbox === '' || $origtime <= 0) {
+            return false;
         }
-        $cleanBox = preg_replace('/[^0-9]/', '', $mailbox);
-        if ($cleanBox !== '' && $origtime > 0) {
-            try {
-                $st = getDB()->prepare('SELECT 1 FROM voicemail_archive WHERE mailbox = ? AND origtime = ? LIMIT 1');
-                $st->execute([$cleanBox, $origtime]);
-                if ($st->fetchColumn() !== false) {
-                    return true;
-                }
-            } catch (\Throwable $e) {
-            }
-            return self::spoolMessage($cleanBox, $origtime) !== '';
-        }
-        return false;
+        $st = getDB()->prepare("SELECT 1 FROM voicemail_archive WHERE mailbox = ? AND origtime = ?
+                                 AND COALESCE(message_key, CONCAT('legacy:', origtime)) = ? LIMIT 1");
+        $st->execute([$mailbox, $origtime, $messageKey]);
+        return $st->fetchColumn() !== false || self::spoolMessage($mailbox, $origtime, $messageKey) !== '';
     }
 
-    private static function spoolMessage(string $mailbox, int $origtime): string
+    private static function spoolMessage(string $mailbox, int $origtime, string $messageKey): string
     {
         if ($mailbox === '' || $origtime <= 0) {
             return '';
         }
         foreach (glob(sprintf('%s/%s/{INBOX,Old,Urgent}/msg*.txt', self::SPOOL, $mailbox), GLOB_BRACE) ?: [] as $txt) {
-            if (self::origtime($txt) === $origtime) {
+            if (self::origtime($txt) === $origtime && self::messageKey($txt, $origtime) === $messageKey) {
                 return $txt;
             }
         }
@@ -426,7 +448,7 @@ final class VoicemailAiService
                 AiJobService::fail($jobId, $e->getMessage(), true, $leaseOwner);
             }
         }
-        return $origtime > 0 ? self::find($mailbox, $origtime) : null;
+        return $origtime > 0 ? self::find($mailbox, $origtime, (string) ($job['payload']['message_key'] ?? '')) : null;
     }
 
     /** Signature of the internal request (same secret as the mobile tokens). */
@@ -437,10 +459,10 @@ final class VoicemailAiService
     }
 
     /** The stored result of a message, or null. */
-    public static function find(string $mailbox, int $origtime): ?array
+    public static function find(string $mailbox, int $origtime, string $messageKey = ''): ?array
     {
-        $st = getDB()->prepare('SELECT transcript, summary FROM voicemail_ai WHERE mailbox = ? AND origtime = ?');
-        $st->execute([$mailbox, $origtime]);
+        $st = getDB()->prepare('SELECT transcript, summary FROM voicemail_ai WHERE mailbox = ? AND COALESCE(message_key, CONCAT(\'legacy:\', origtime)) = ?');
+        $st->execute([$mailbox, $messageKey !== '' ? $messageKey : 'legacy:' . $origtime]);
         $r = $st->fetch(PDO::FETCH_ASSOC);
         return $r ?: null;
     }
@@ -458,7 +480,8 @@ final class VoicemailAiService
         if ($origtime <= 0) {
             return null;
         }
-        $done = self::find($mailbox, $origtime);
+        $messageKey = self::messageKey($txtPath, $origtime);
+        $done = self::find($mailbox, $origtime, $messageKey);
         if ($done !== null) {
             return ['transcript' => (string) $done['transcript'], 'summary' => (string) $done['summary']];
         }
@@ -472,12 +495,12 @@ final class VoicemailAiService
         $text = PrivacyService::redactTranscriptIfEnabled($text);
         $summary = self::summaryOn() ? PrivacyService::redactTranscriptIfEnabled(self::summarize($text, $lang)) : '';
 
-        if (!self::voicemailExists($mailbox, $origtime, 0, $txtPath)) {
+        if (!self::voicemailExists($mailbox, $origtime, 0, $txtPath, $messageKey)) {
             return null;
         }
         try {
-            getDB()->prepare('INSERT IGNORE INTO voicemail_ai (mailbox, origtime, transcript, summary, engine) VALUES (?, ?, ?, ?, ?)')
-                ->execute([$mailbox, $origtime, $text, mb_substr($summary, 0, 500), $engine]);
+            getDB()->prepare('INSERT IGNORE INTO voicemail_ai (mailbox, origtime, message_key, transcript, summary, engine) VALUES (?, ?, ?, ?, ?, ?)')
+                ->execute([$mailbox, $origtime, $messageKey, $text, mb_substr($summary, 0, 500), $engine]);
         } catch (\Throwable $e) {
             error_log('voicemail AI: not stored: ' . $e->getMessage());
         }
@@ -501,7 +524,7 @@ final class VoicemailAiService
                     return ['', ''];
                 }
                 try {
-                    return [trim(CloudAiService::stt($providerId, $wav, $lang)['text']), $engine];
+                    return [trim(CloudAiService::stt($providerId, $wav, $lang, feature: 'voicemail')['text']), $engine];
                 } catch (\Throwable $e) {
                     AiJobService::releaseReservedQuota($providerId, 'stt_seconds');
                     throw $e;
@@ -537,7 +560,7 @@ final class VoicemailAiService
                     return '';
                 }
                 try {
-                    $s = CloudAiService::chat($providerId, $prompt, 120, 20);
+                    $s = CloudAiService::chat($providerId, $prompt, 120, 20, feature: 'voicemail');
                 } finally {
                     AiJobService::releaseReservedQuota($providerId, 'llm_tokens');
                 }

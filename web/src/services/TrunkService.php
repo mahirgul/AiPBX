@@ -348,13 +348,33 @@ class TrunkService {
     public static function deleteTrunk($trunk_id, $csrf_token) {
         return PBXHelper::handleAction($csrf_token, function() use ($trunk_id) {
             $trunk_id = intval($trunk_id);
-            $t_row = DBHelper::fetchOne("SELECT trunk_name, title FROM pbx_trunks WHERE id = ?", [$trunk_id]);
-            $t_name = $t_row['trunk_name'] ?? null;
-            if (!empty($t_name)) {
+            $db = getDB();
+            $db->beginTransaction();
+            try {
+                $t_row = DBHelper::fetchOne("SELECT trunk_name, title FROM pbx_trunks WHERE id = ? FOR UPDATE", [$trunk_id]);
+                $t_name = $t_row['trunk_name'] ?? '';
+                if ($t_name === '') {
+                    throw new RuntimeException(t('srv_trunk.err_missing'));
+                }
+                $affected = [];
+                $routes = $db->query("SELECT route_name, trunks_json FROM pbx_outbound_routes ORDER BY route_name");
+                foreach ($routes as $route) {
+                    $chain = json_decode((string) $route['trunks_json'], true);
+                    if (is_array($chain) && in_array($t_name, array_column($chain, 'trunk_name'), true)) {
+                        $affected[] = $route['route_name'];
+                    }
+                }
+                if ($affected) {
+                    throw new RuntimeException(sprintf(t('srv_trunk.err_route_references'), implode(', ', $affected)));
+                }
                 SIPHelper::deleteSettings($t_name);
+                DBHelper::delete('pbx_trunks', 'id', $trunk_id);
+                markPendingSync('trunks', 'trunk', $t_name, "Trunk: {$t_row['title']} (deleted)", 'delete', $_SESSION['user_id'] ?? null);
+                $db->commit();
+            } catch (Throwable $e) {
+                if ($db->inTransaction()) $db->rollBack();
+                throw $e;
             }
-            DBHelper::delete('pbx_trunks', 'id', $trunk_id);
-            markPendingSync('trunks', 'trunk', $t_name ?: ('id_' . $trunk_id), "Trunk: " . ($t_row['title'] ?? $t_name ?? $trunk_id) . " (deleted)", 'delete', $_SESSION['user_id'] ?? null);
             return t('srv_trunk.deleted');
         });
     }

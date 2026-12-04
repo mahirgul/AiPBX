@@ -88,6 +88,18 @@ final class CdrAiServiceTest extends TestCase
 
         $db->exec("INSERT INTO sys_webhooks (name, target_url, events_json, is_active) VALUES ('zz ai event', 'https://crm.example.com/h', '[\"call.ai_completed\"]', 1)");
         $hookId = (int) $db->lastInsertId();
+        $db->exec('CREATE TEMPORARY TABLE cdr_ai (cdr_id INT NOT NULL)');
+        try {
+            try {
+                CdrAiService::forCdr($cdrId, 'tr', false, self::wav(1.0));
+                $this->fail('A failed write must reach the job caller.');
+            } catch (PDOException $error) {
+                $this->assertStringContainsString('call_id', $error->getMessage());
+            }
+            $this->assertSame(0, (int) $db->query("SELECT COUNT(*) FROM sys_webhook_queue WHERE webhook_id = {$hookId}")->fetchColumn());
+        } finally {
+            $db->exec('DROP TEMPORARY TABLE cdr_ai');
+        }
         $item = CdrAiService::forCdr($cdrId, 'tr', false, self::wav(1.0));
         $queued = $db->query("SELECT payload_json FROM sys_webhook_queue WHERE webhook_id = {$hookId} AND event_name = 'call.ai_completed'")->fetchColumn();
         $db->exec("DELETE FROM sys_webhook_queue WHERE webhook_id = {$hookId}");

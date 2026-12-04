@@ -26,6 +26,7 @@ may wait for it, more get ServiceBusy (HTTP 503).
 import json
 import logging
 import os
+import shutil
 import threading
 import time
 from dataclasses import dataclass, field
@@ -418,6 +419,26 @@ class ModelManager:
                 used += b
         return round(used / (1024 * 1024)) + downloading_mb
 
+    def _check_download_space(self, spec):
+        reserved = self._reserved_disk_mb()
+        if reserved + spec.download_mb > self.disk_limit_mb:
+            raise DiskLimit(spec.id)
+        path = self._state_file.parent
+        while not path.exists():
+            path = path.parent
+        disk = shutil.disk_usage(path)
+        already_on_disk = sum(self._disk_bytes(entry) for entry in self._entries.values())
+        promised = max(0, reserved * 1024**2 - already_on_disk)
+        if disk.free < promised + spec.download_mb * 1024**2:
+            raise DiskLimit(spec.id)
+
+    @staticmethod
+    def _disk_bytes(entry):
+        try:
+            return entry.backend.disk_bytes()
+        except OSError:
+            return 0
+
     # ---- lifecycle -------------------------------------------------------
 
     def start(self):
@@ -450,8 +471,8 @@ class ModelManager:
             if state in (DOWNLOADING, LOADING, READY):
                 return state
             download = not entry.backend.installed()
-            if download and self._reserved_disk_mb() + entry.spec.download_mb > self.disk_limit_mb:
-                raise DiskLimit(model_id)
+            if download:
+                self._check_download_space(entry.spec)
             entry.state = DOWNLOADING if download else LOADING
             entry.progress, entry.error, entry.cancel = 0, None, False
             state = entry.state
@@ -498,8 +519,8 @@ class ModelManager:
             entry = _Entry(spec, self._make(spec))
             if persist is not None:
                 download = not entry.backend.installed()
-                if download and self._reserved_disk_mb() + spec.download_mb > self.disk_limit_mb:
-                    raise DiskLimit(spec.id)
+                if download:
+                    self._check_download_space(spec)
                 # A rejected installation must not publish a catalogue manifest.
                 persist(spec)
                 state = entry.state = DOWNLOADING if download else LOADING

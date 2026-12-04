@@ -11,6 +11,23 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.82.19
+
+### Added
+
+- **Durable recording deletion queues.** Failed object-storage recording deletions from CDR removal and privacy purge are queued in `cdr_recording_deletions` and `privacy_recording_removals` for retry instead of leaving orphaned bucket objects or hiding the record.
+- **Additive plugin schema tracking & Microsoft identity binding.** Added `sys_plugin_schema_versions` (`PluginSchemaMigrations`) for checksum-verified additive plugin migrations, `sys_microsoft_identity` for tenant/app-scoped Microsoft OIDC binding, `ai_cloud_feature_usage` for per-feature Cloud AI metering, and `live_sip_deactivation` state tracking on ClientFence orders.
+- **Code simplification guide.** Added `docs/code-simplification.md` and `ProviderAuditTest`.
+
+### Changed
+
+- **Backup, restore & upgrade verification.** Extracted shared `aipbx-runtime-health` checks for `aipbx-restore` and `aipbx-update`, separated scheduled vs. manual/safety backup status in Health Checks, and hardened rollback recovery.
+- **Voicemail AI & dialplan.** Keyed new Voicemail AI transcripts by mailbox and Asterisk message ID (`message_key`) while preserving legacy timestamp keys, and consolidated dialplan recording helpers (`DialplanRecording`).
+
+### Fixed
+
+- **SSO, MCP, Web Widgets & translations.** Hardened SAML, OIDC, Microsoft Auth, MS Teams, PBX MCP proposals, and Web Widget daily callback quota reservation; updated all 23 language catalogs.
+
 ## 1.82.18
 
 ### Fixed

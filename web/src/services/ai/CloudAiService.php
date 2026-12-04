@@ -75,9 +75,9 @@ class CloudAiService
     }
 
     /** Adds to this month's use of a provider (seconds of audio, characters, tokens). */
-    public static function count(string $provider, string $unit, float $amount): void
+    public static function count(string $provider, string $unit, float $amount, string $feature = 'other'): void
     {
-        AiUsageMeter::count($provider, $unit, $amount);
+        AiUsageMeter::count($provider, $unit, $amount, feature: $feature);
     }
 
     /** @return array<string, array{stt_seconds: float, tts_chars: int, llm_tokens: int}> */
@@ -236,18 +236,18 @@ class CloudAiService
      * Text of a WAV file with a cloud provider.
      * @return array{text: string, ms: int}
      */
-    public static function stt(string $id, string $wav, string $lang): array
+    public static function stt(string $id, string $wav, string $lang, string $feature = 'other'): array
     {
-        return AiProviderClient::stt($id, $wav, $lang);
+        return AiProviderClient::stt($id, $wav, $lang, $feature);
     }
 
     /**
      * One answer of a cloud language model (temperature 0, except Claude). Google AI uses
      * Gemini's own API, every other provider the OpenAI chat API.
      */
-    public static function chat(string $id, string $prompt, int $maxTokens = 300, int $timeout = 30): string
+    public static function chat(string $id, string $prompt, int $maxTokens = 300, int $timeout = 30, string $feature = 'other'): string
     {
-        return AiProviderClient::chat($id, $prompt, $maxTokens, $timeout);
+        return AiProviderClient::chat($id, $prompt, $maxTokens, $timeout, $feature);
     }
 
     /** Credential resolver bridge; never expose this array to browser/worker job JSON. */

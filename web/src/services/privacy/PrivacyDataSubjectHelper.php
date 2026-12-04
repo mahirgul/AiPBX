@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/FaxStorage.php';
 require_once dirname(__DIR__) . '/RecordingStorage.php';
 require_once dirname(__DIR__) . '/BucketFiles.php';
+require_once __DIR__ . '/PrivacyRecordingRemoval.php';
 
 /**
  * Data Retention Auto-Purge & Subject Access Request (SAR) / Right-to-Erasure
@@ -16,7 +17,7 @@ final class PrivacyDataSubjectHelper
      *
      * @param array<string, mixed> $cfg
      * @param callable(array<string, string>): void $upsertSettings
-     * @return array{counts: array<string, int>, summary: string}
+     * @return array{counts: array<string, int>, summary: string, recordings_deferred: bool}
      */
     public static function runRetentionPurge(array $cfg, callable $upsertSettings): array
     {
@@ -29,50 +30,28 @@ final class PrivacyDataSubjectHelper
             'cdr'        => 0,
         ];
 
+        $recordingsDeferred = false;
+        $counts['recordings_pending'] = 0;
         // 1. Call recordings older than ret_recordings_days
-        $recDays = (int)$cfg['ret_recordings_days'];
+        $recDays = (int) $cfg['ret_recordings_days'];
         if ($recDays > 0) {
-            $cutoffTs = time() - ($recDays * 86400);
-            $monitorDir = '/var/spool/asterisk/monitor';
-            if (is_dir($monitorDir)) {
-                $files = glob($monitorDir . '/*.{wav,mp3,ogg,gsm}', GLOB_BRACE) ?: [];
-                foreach ($files as $file) {
-                    if (is_file($file) && @filemtime($file) !== false && @filemtime($file) < $cutoffTs) {
-                        if (@unlink($file)) {
-                            $counts['recordings']++;
-                        }
-                    }
+            if (PrivacyRecordingRemoval::acquire($db)) {
+                try {
+                    $removal = PrivacyRecordingRemoval::expire($db, $recDays);
+                    $counts['recordings'] = $removal['deleted'];
+                    $counts['recordings_pending'] = $removal['pending'];
+                } catch (Throwable $e) {
+                    $recordingsDeferred = true;
+                    error_log('Privacy retention could not finish scheduling recording removals');
+                } finally {
+                    PrivacyRecordingRemoval::release($db);
                 }
+            } else {
+                $recordingsDeferred = true;
             }
             // A transcript is the recording written down: it goes with the recording.
             try {
                 $db->prepare("DELETE FROM cdr_ai WHERE cdr_id IN (SELECT id FROM asteriskcdr WHERE calldate < DATE_SUB(NOW(), INTERVAL ? DAY))")->execute([$recDays]);
-            } catch (\Throwable $e) {
-            }
-            try {
-                $stS3 = $db->prepare("SELECT DISTINCT userfield FROM asteriskcdr WHERE calldate < DATE_SUB(NOW(), INTERVAL ? DAY) AND userfield LIKE 's3:%'");
-                $stS3->execute([$recDays]);
-                foreach ($stS3->fetchAll(PDO::FETCH_COLUMN) as $s3f) {
-                    if (!empty($s3f)) {
-                        RecordingStorage::delete(BucketFiles::key($s3f));
-                        $counts['recordings']++;
-                    }
-                }
-                $stmt = $db->prepare("UPDATE asteriskcdr SET userfield = '' WHERE calldate < DATE_SUB(NOW(), INTERVAL ? DAY) AND userfield != ''");
-                $stmt->execute([$recDays]);
-            } catch (\Throwable $e) {
-            }
-            try {
-                $stCdrsS3 = $db->prepare("SELECT DISTINCT recording_path FROM cdrs WHERE start_time < DATE_SUB(NOW(), INTERVAL ? DAY) AND recording_path LIKE 's3:%'");
-                $stCdrsS3->execute([$recDays]);
-                foreach ($stCdrsS3->fetchAll(PDO::FETCH_COLUMN) as $s3f) {
-                    if (!empty($s3f)) {
-                        RecordingStorage::delete(BucketFiles::key($s3f));
-                        $counts['recordings']++;
-                    }
-                }
-                $stmt = $db->prepare("UPDATE cdrs SET recording_path = '' WHERE start_time < DATE_SUB(NOW(), INTERVAL ? DAY) AND recording_path IS NOT NULL AND recording_path != ''");
-                $stmt->execute([$recDays]);
             } catch (\Throwable $e) {
             }
         }
@@ -164,60 +143,42 @@ final class PrivacyDataSubjectHelper
             } catch (\Throwable $e) {
             }
             try {
-                if ($cfg['ret_cdr_action'] === 'delete') {
-                    $stmt = $db->prepare("DELETE FROM asteriskcdr WHERE calldate < DATE_SUB(NOW(), INTERVAL ? DAY)");
-                    $stmt->execute([$cdrDays]);
-                    $counts['cdr'] += $stmt->rowCount();
-                } else {
-                    $stmt = $db->prepare(
-                        "UPDATE asteriskcdr
-                         SET src = 'REDACTED', dst = 'REDACTED', clid = 'REDACTED', userfield = ''
-                         WHERE calldate < DATE_SUB(NOW(), INTERVAL ? DAY)
-                           AND (src != 'REDACTED' OR dst != 'REDACTED' OR clid != 'REDACTED')"
-                    );
-                    $stmt->execute([$cdrDays]);
-                    $counts['cdr'] += $stmt->rowCount();
-                }
-            } catch (\Throwable $e) {
+                $notes = $cfg['ret_cdr_action'] === 'delete'
+                    ? "DELETE FROM callcenter_notes WHERE call_id IN (SELECT call_id FROM cdrs WHERE start_time < DATE_SUB(NOW(), INTERVAL ? DAY))"
+                    : "UPDATE callcenter_notes SET customer_name = 'REDACTED', phone = 'REDACTED', notes = '[REDACTED]'
+                       WHERE call_id IN (SELECT call_id FROM cdrs WHERE start_time < DATE_SUB(NOW(), INTERVAL ? DAY))";
+                $db->prepare($notes)->execute([$cdrDays]);
+            } catch (Throwable $e) {
             }
-
             try {
-                if ($cfg['ret_cdr_action'] === 'delete') {
-                    try {
-                        $stmtNotes = $db->prepare("DELETE FROM callcenter_notes WHERE call_id IN (SELECT call_id FROM cdrs WHERE start_time < DATE_SUB(NOW(), INTERVAL ? DAY))");
-                        $stmtNotes->execute([$cdrDays]);
-                    } catch (\Throwable $e) {
-                    }
-                    $stmt = $db->prepare("DELETE FROM cdrs WHERE start_time < DATE_SUB(NOW(), INTERVAL ? DAY)");
-                    $stmt->execute([$cdrDays]);
-                    $counts['cdr'] += $stmt->rowCount();
-                } else {
-                    try {
-                        $stmtNotes = $db->prepare(
-                            "UPDATE callcenter_notes
-                             SET customer_name = 'REDACTED', phone = 'REDACTED', notes = '[REDACTED]'
-                             WHERE call_id IN (SELECT call_id FROM cdrs WHERE start_time < DATE_SUB(NOW(), INTERVAL ? DAY))"
-                        );
-                        $stmtNotes->execute([$cdrDays]);
-                    } catch (\Throwable $e) {
-                    }
-                    $stmt = $db->prepare(
-                        "UPDATE cdrs
-                         SET caller_num = 'REDACTED', recording_path = ''
-                         WHERE start_time < DATE_SUB(NOW(), INTERVAL ? DAY)
-                           AND caller_num != 'REDACTED'"
-                    );
-                    $stmt->execute([$cdrDays]);
+                $delete = $cfg['ret_cdr_action'] === 'delete';
+                if ($delete) {
+                    // Recording retention is independent of CDR retention. Keep only the
+                    // anonymized CDR and its storage reference until the worker removes it.
+                    $unconfirmed = $recDays > 0 ? "AND LOCATE(?, userfield) <> 1 AND userfield NOT LIKE 's3:recordings/%'" : '';
+                    $stmt = $db->prepare("DELETE FROM asteriskcdr WHERE calldate < DATE_SUB(NOW(), INTERVAL ? DAY)
+                        AND NOT EXISTS (SELECT 1 FROM privacy_recording_removals WHERE path_hash = SHA2(asteriskcdr.userfield, 256))
+                        {$unconfirmed}");
+                    $stmt->execute($recDays > 0 ? [$cdrDays, PrivacyRecordingRemoval::monitorPrefix()] : [$cdrDays]);
                     $counts['cdr'] += $stmt->rowCount();
                 }
+                $stmt = $db->prepare(
+                    "UPDATE asteriskcdr
+                     SET src = 'REDACTED', dst = 'REDACTED', clid = 'REDACTED'
+                     WHERE calldate < DATE_SUB(NOW(), INTERVAL ? DAY)
+                       AND (src != 'REDACTED' OR dst != 'REDACTED' OR clid != 'REDACTED')"
+                );
+                $stmt->execute([$cdrDays]);
+                $counts['cdr'] += $stmt->rowCount();
             } catch (\Throwable $e) {
             }
         }
 
         $now = date('Y-m-d H:i:s');
         $summary = sprintf(
-            'recordings=%d, voicemail=%d, fax=%d, chat=%d, cdr=%d',
+            'recordings=%d, recordings_pending=%d, voicemail=%d, fax=%d, chat=%d, cdr=%d',
             $counts['recordings'],
+            $counts['recordings_pending'],
             $counts['voicemail'],
             $counts['fax'],
             $counts['chat'],
@@ -229,10 +190,10 @@ final class PrivacyDataSubjectHelper
         ]);
 
         if (function_exists('writeAuditLog')) {
-            writeAuditLog('privacy', 'retention_purge', 'purge', "Retention purge completed: {$summary}", 'delete', $_SESSION['user_id'] ?? null);
+            writeAuditLog('privacy', 'retention_purge', 'purge', "Retention purge: {$summary}; recording scan deferred=" . (int) $recordingsDeferred, 'delete', $_SESSION['user_id'] ?? null);
         }
 
-        return ['counts' => $counts, 'summary' => $summary];
+        return ['counts' => $counts, 'summary' => $summary, 'recordings_deferred' => $recordingsDeferred];
     }
 
     /**
@@ -256,7 +217,9 @@ final class PrivacyDataSubjectHelper
             $tail = substr($digits, -10);
             return ['%' . $tail . '%', '%' . $tail . '%', '%' . $tail . '%', ['*' . $tail . '*']];
         }
-        return [$digits, '%<' . $digits . '>%', '%:' . $digits . '@%', ['*_' . $digits . '_*', '*_to_' . $digits]];
+        // Recording names end in _<uniqueid> since 1.82; keep the old exact form too.
+        return [$digits, '%<' . $digits . '>%', '%:' . $digits . '@%',
+            ['*_' . $digits . '_*', '*_to_' . $digits, '*_to_' . $digits . '_*']];
     }
 
     public static function lookupSubject(string $rawNumber): ?array
@@ -283,7 +246,7 @@ final class PrivacyDataSubjectHelper
             $cdrs = $stmt->fetchAll(PDO::FETCH_ASSOC);
             foreach ($cdrs as $c) {
                 $uf = trim((string)($c['userfield'] ?? ''));
-                if ($uf !== '' && (str_starts_with($uf, 's3:') || (str_starts_with($uf, '/var/spool/asterisk/monitor/') && is_file($uf)))) {
+                if ($uf !== '' && PrivacyRecordingRemoval::isRecordingPath($uf) && (RecordingStorage::isRemote($uf) || is_file($uf))) {
                     $recordingFiles[$uf] = $uf;
                 }
             }
@@ -304,7 +267,7 @@ final class PrivacyDataSubjectHelper
             $stmt->execute([$clean, $digitsOnly, $like]);
             foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $cRow) {
                 $uf = trim((string)($cRow['userfield'] ?? ''));
-                if ($uf !== '' && (str_starts_with($uf, 's3:') || (str_starts_with($uf, '/var/spool/asterisk/monitor/') && is_file($uf)))) {
+                if ($uf !== '' && PrivacyRecordingRemoval::isRecordingPath($uf) && (RecordingStorage::isRemote($uf) || is_file($uf))) {
                     $recordingFiles[$uf] = $uf;
                 }
                 if (count($cdrs) < 200) {
@@ -317,7 +280,7 @@ final class PrivacyDataSubjectHelper
         // Also scan monitor filename matches
         $globbed = [];
         foreach ($globs as $g) {
-            $globbed = array_merge($globbed, glob('/var/spool/asterisk/monitor/' . $g . '.{wav,mp3,ogg}', GLOB_BRACE) ?: []);
+            $globbed = array_merge($globbed, glob(PrivacyRecordingRemoval::monitorPrefix() . $g . '.{wav,WAV,mp3,ogg,gsm,ulaw,alaw,sln,g722}', GLOB_BRACE) ?: []);
         }
         foreach ($globbed as $gf) {
             if (is_file($gf)) {
@@ -331,7 +294,7 @@ final class PrivacyDataSubjectHelper
                 "SELECT va.id, va.mailbox AS mailboxuser, va.callerid, va.origtime, va.duration,
                         COALESCE(vai.transcript, '') AS transcript
                  FROM voicemail_archive va
-                 LEFT JOIN voicemail_ai vai ON vai.mailbox = va.mailbox AND vai.origtime = va.origtime
+                 LEFT JOIN voicemail_ai vai ON vai.mailbox = va.mailbox AND vai.message_key = COALESCE(va.message_key, CONCAT('legacy:', va.origtime))
                  WHERE va.mailbox = ? OR va.callerid LIKE ?
                  ORDER BY va.origtime DESC LIMIT 100"
             );
@@ -427,55 +390,45 @@ final class PrivacyDataSubjectHelper
      */
     public static function eraseSubject(string $rawNumber): array
     {
-        $info = self::lookupSubject($rawNumber);
-        if ($info === null) {
-            return ['success' => false, 'error' => t('privacy.err_subject_short')];
-        }
-
         $db = getDB();
-        $clean = $info['query'];
-        $digits = $info['digits'];
-        [$like, $cidLike, $uriLike] = self::subjectPatterns($digits);
-
-        $allRecordingFiles = [];
-        foreach ($info['recording_files'] as $file) {
-            if (is_string($file) && $file !== '') {
-                $allRecordingFiles[$file] = $file;
-            }
+        if (!PrivacyRecordingRemoval::acquire($db)) {
+            return ['success' => false, 'error' => t('privacy.err_recording_scan_busy')];
         }
         try {
-            $stmtRec = $db->prepare("SELECT userfield FROM asteriskcdr WHERE (src = ? OR dst = ? OR src LIKE ? OR dst LIKE ?) AND userfield IS NOT NULL AND userfield <> ''");
-            $stmtRec->execute([$clean, $clean, $like, $like]);
-            foreach ($stmtRec->fetchAll(PDO::FETCH_COLUMN) as $uf) {
-                $uf = trim((string)$uf);
-                if ($uf !== '' && (str_starts_with($uf, 's3:') || (str_starts_with($uf, '/var/spool/asterisk/monitor/') && is_file($uf)))) {
-                    $allRecordingFiles[$uf] = $uf;
-                }
+            $info = self::lookupSubject($rawNumber);
+            if ($info === null) {
+                return ['success' => false, 'error' => t('privacy.err_subject_short')];
             }
-        } catch (\Throwable $e) {
+            $clean = $info['query'];
+            $digits = $info['digits'];
+            [$like, $cidLike, $uriLike] = self::subjectPatterns($digits);
+            $paths = $info['recording_files'];
+            $stmt = $db->prepare("SELECT userfield FROM asteriskcdr
+                WHERE (src = ? OR dst = ? OR src LIKE ? OR dst LIKE ?) AND userfield <> ''");
+            $stmt->execute([$clean, $clean, $like, $like]);
+            $paths = array_merge($paths, $stmt->fetchAll(PDO::FETCH_COLUMN));
+            $stmt = $db->prepare("SELECT recording_path FROM cdrs
+                WHERE (caller_num = ? OR agent_extension = ? OR caller_num LIKE ?) AND recording_path <> ''");
+            $stmt->execute([$clean, $digits, $like]);
+            $paths = array_merge($paths, $stmt->fetchAll(PDO::FETCH_COLUMN));
+            $removal = PrivacyRecordingRemoval::erase($db, $digits, $paths);
+        } catch (Throwable $e) {
+            error_log('Subject erasure could not finish scheduling recording removals');
+            return ['success' => false, 'error' => t('privacy.err_recording_scan_failed')];
+        } finally {
+            PrivacyRecordingRemoval::release($db);
         }
-        try {
-            $stmtRec2 = $db->prepare("SELECT recording_path FROM cdrs WHERE (caller_num = ? OR agent_extension = ? OR caller_num LIKE ?) AND recording_path IS NOT NULL AND recording_path <> ''");
-            $stmtRec2->execute([$clean, $digits, $like]);
-            foreach ($stmtRec2->fetchAll(PDO::FETCH_COLUMN) as $uf) {
-                $uf = trim((string)$uf);
-                if ($uf !== '' && (str_starts_with($uf, 's3:') || (str_starts_with($uf, '/var/spool/asterisk/monitor/') && is_file($uf)))) {
-                    $allRecordingFiles[$uf] = $uf;
-                }
-            }
-        } catch (\Throwable $e) {
-        }
+        $deletedRecs = $removal['deleted'];
+        $pendingRecs = $removal['pending'];
 
-        $deletedRecs = 0;
-        foreach ($allRecordingFiles as $file) {
-            if (str_starts_with($file, 's3:')) {
-                RecordingStorage::delete(BucketFiles::key($file));
-                $deletedRecs++;
-            } elseif (str_starts_with($file, '/var/spool/asterisk/monitor/') && is_file($file)) {
-                if (@unlink($file)) {
-                    $deletedRecs++;
-                }
-            }
+        try {
+            $stmtNotes = $db->prepare(
+                "UPDATE callcenter_notes
+                 SET customer_name = 'REDACTED', phone = 'REDACTED', notes = '[REDACTED]'
+                 WHERE phone LIKE ? OR call_id IN (SELECT call_id FROM cdrs WHERE caller_num = ? OR caller_num LIKE ?)"
+            );
+            $stmtNotes->execute([$like, $clean, $like]);
+        } catch (Throwable $e) {
         }
 
         $anonCdrs = 0;
@@ -498,31 +451,10 @@ final class PrivacyDataSubjectHelper
                 "UPDATE asteriskcdr
                  SET src = IF(src = ? OR src LIKE ?, 'REDACTED', src),
                      dst = IF(dst = ? OR dst LIKE ?, 'REDACTED', dst),
-                     clid = 'REDACTED',
-                     userfield = ''
+                     clid = 'REDACTED'
                  WHERE src = ? OR dst = ? OR src LIKE ? OR dst LIKE ?"
             );
             $stmt->execute([$clean, $like, $clean, $like, $clean, $clean, $like, $like]);
-            $anonCdrs += $stmt->rowCount();
-        } catch (\Throwable $e) {
-        }
-
-        try {
-            try {
-                $stmtNotes = $db->prepare(
-                    "UPDATE callcenter_notes
-                     SET customer_name = 'REDACTED', phone = 'REDACTED', notes = '[REDACTED]'
-                     WHERE phone LIKE ? OR call_id IN (SELECT call_id FROM cdrs WHERE caller_num = ? OR caller_num LIKE ?)"
-                );
-                $stmtNotes->execute([$like, $clean, $like]);
-            } catch (\Throwable $e) {
-            }
-            $stmt = $db->prepare(
-                "UPDATE cdrs
-                 SET caller_num = 'REDACTED', recording_path = ''
-                 WHERE caller_num = ? OR caller_num LIKE ?"
-            );
-            $stmt->execute([$clean, $like]);
             $anonCdrs += $stmt->rowCount();
         } catch (\Throwable $e) {
         }
@@ -627,10 +559,15 @@ final class PrivacyDataSubjectHelper
                 'privacy',
                 'subject_erasure',
                 $maskedTarget,
-                "Erased subject {$maskedTarget}: cdr_anonymized={$anonCdrs}, recordings_deleted={$deletedRecs}, voicemail_deleted={$delVm}, fax_deleted={$delFax}, signaling_deleted={$delSig}",
+                "Subject erasure {$maskedTarget}: cdr_anonymized={$anonCdrs}, recordings_deleted={$deletedRecs}, recordings_pending={$pendingRecs}, voicemail_deleted={$delVm}, fax_deleted={$delFax}, signaling_deleted={$delSig}",
                 'delete',
                 $_SESSION['user_id'] ?? null
             );
+        }
+
+        if ($pendingRecs > 0) {
+            return ['success' => false, 'error' => sprintf(t('privacy.msg_erased_pending'), $pendingRecs),
+                'recordings_deleted' => $deletedRecs, 'recordings_pending' => $pendingRecs];
         }
 
         return [

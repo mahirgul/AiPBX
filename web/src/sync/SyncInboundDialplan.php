@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/DialplanRecording.php';
 /**
  * Sync Inbound DIDs Dialplan (/etc/asterisk/pbx/extensions_inbound.conf)
  */
@@ -289,12 +290,11 @@ function __syncInboundDialplanBody() {
             // Mandatory call recording (unless caller opted out via KVKK/GDPR consent key).
             // Never for a fax number: the recording is modem noise and only costs disk.
             if (!empty($d['record_call']) && $d['dest_type'] !== 'fax') {
-                $rec = "/var/spool/asterisk/monitor/inbound_"
-                     . "\${STRFTIME(\${EPOCH},,%Y%m%d_%H%M%S)}_\${FILTER(0-9+,\${CALLERID(num)})}_to_{$rec_to}.wav";
-                $conf .= " same => n,GotoIf(\$[\"\${PRIVACY_NO_RECORD}\" = \"1\"]?skip_did_rec_{$label_id})\n";
+                $rec = dialplanRecordingPath('inbound', $rec_to);
+                $conf .= " same => n,GotoIf(\$[\"\${PRIVACY_NO_RECORD}\" = \"1\" | \"\${MIXMONITOR_FILENAME}\" != \"\"]?skip_did_rec_{$label_id})\n";
                 $conf .= " same => n,Set(REC_FILE={$rec})\n";
                 $conf .= " same => n,MixMonitor(\${REC_FILE}{$beepOpt})\n";
-                $conf .= " same => n,Set(CDR(userfield)=\${REC_FILE})\n";
+                $conf .= " same => n,Set(CDR(userfield)=\${MIXMONITOR_FILENAME})\n";
                 $conf .= " same => n(skip_did_rec_{$label_id}),NoOp(DID Recording check done)\n";
             }
 

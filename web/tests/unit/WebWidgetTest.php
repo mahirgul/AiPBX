@@ -234,6 +234,82 @@ final class WebWidgetTest extends TestCase
         $this->assertSame(1, WebWidgetService::countedToday((int) $w['id']));
     }
 
+    public function testCallbackReservationBlocksConcurrentCallbackReplayAndBrowserClaim(): void
+    {
+        $w = $this->widget([
+            'callback_enabled' => 1, 'callback_prefixes' => '05',
+            'outbound_route_id' => $this->routeId, 'daily_limit' => 1,
+        ]);
+        $id = (int) $w['id'];
+        $pid = $w['public_id'];
+        $requestId = str_repeat('a', 32);
+        $sipToken = $this->token(WebWidgetService::requestCall($pid, self::SITE, '198.51.100.7', 'UA'));
+        $submitCount = 0;
+        $concurrent = null;
+
+        $result = WebWidgetService::requestCallback(
+            $pid, self::SITE, '198.51.100.7', 'UA', '05321234567', 'Ali', $requestId,
+            function () use ($id, $pid, $sipToken, $requestId, &$submitCount, &$concurrent): void {
+                $submitCount++;
+                $script = sprintf(
+                    'require %s; require_once %s; echo json_encode([
+                        WebWidgetService::requestCallback(%s, %s, "198.51.100.8", "UA", "05321234567", "", %s),
+                        WebWidgetService::requestCallback(%s, %s, "198.51.100.8", "UA", "05321234568", "", str_repeat("b", 32)),
+                        WebWidgetService::claim(%d, %s),
+                    ], JSON_THROW_ON_ERROR);',
+                    var_export(dirname(__DIR__) . '/bootstrap.php', true),
+                    var_export(dirname(__DIR__, 2) . '/src/services/WebWidgetService.php', true),
+                    var_export($pid, true), var_export(self::SITE, true), var_export($requestId, true),
+                    var_export($pid, true), var_export(self::SITE, true),
+                    $id, var_export($sipToken, true)
+                );
+                $process = proc_open([PHP_BINARY, '-r', $script], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+                if (!is_resource($process)) {
+                    throw new RuntimeException('Could not launch the concurrent callback process');
+                }
+                $stdout = stream_get_contents($pipes[1]);
+                $stderr = stream_get_contents($pipes[2]);
+                fclose($pipes[1]);
+                fclose($pipes[2]);
+                if (proc_close($process) !== 0) {
+                    throw new RuntimeException((string) $stderr);
+                }
+                $concurrent = json_decode((string) $stdout, true, 512, JSON_THROW_ON_ERROR);
+            }
+        );
+        $this->assertSame('started', $result['body']['state'] ?? null);
+        $this->assertSame(202, $concurrent[0]['status']);
+        $this->assertSame('pending', $concurrent[0]['body']['state']);
+        $this->assertSame('limit_daily', $concurrent[1]['body']['error']);
+        $this->assertSame('DENY|limit_daily', $concurrent[2]);
+        $this->assertSame($result, WebWidgetService::requestCallback($pid, self::SITE, '198.51.100.7', 'UA', '05321234567', 'Ali', $requestId));
+        $this->assertSame(409, WebWidgetService::requestCallback($pid, self::SITE, '198.51.100.7', 'UA', '05321234569', 'Ali', $requestId)['status']);
+        $this->assertSame(1, $submitCount);
+        $this->assertSame(1, WebWidgetService::countedToday($id));
+        $this->assertSame(1, (int) $this->db->query("SELECT COUNT(*) FROM pbx_web_widget_sessions WHERE result = 'callback'")->fetchColumn());
+    }
+
+    public function testFailedCallbackReleasesQuotaAndReplaysFailure(): void
+    {
+        $w = $this->widget([
+            'callback_enabled' => 1, 'callback_prefixes' => '05',
+            'outbound_route_id' => $this->routeId, 'daily_limit' => 1,
+        ]);
+        $args = [$w['public_id'], self::SITE, '198.51.100.7', 'UA', '05321234567', 'Ali'];
+        $failed = WebWidgetService::requestCallback(...[
+            ...$args, str_repeat('a', 32), static function (): never {
+                throw new RuntimeException('Simulated spool write failure');
+            },
+        ]);
+        $this->assertSame(503, $failed['status']);
+        $this->assertSame('failed', $failed['body']['state']);
+        $this->assertSame($failed, WebWidgetService::requestCallback(...[...$args, str_repeat('a', 32)]));
+        $this->assertSame(0, WebWidgetService::countedToday((int) $w['id']));
+        $this->assertSame('started', WebWidgetService::requestCallback(...[...$args, str_repeat('b', 32)])['body']['state']);
+        $this->assertSame('started', WebWidgetService::requestCallback(...$args)['body']['state']);
+        $this->assertSame(1, WebWidgetService::countedToday((int) $w['id']));
+    }
+
     // ------------------------------------------------------------ PBX config
 
     public function testDialplanGuardsTheRoutingBehindTheToken(): void

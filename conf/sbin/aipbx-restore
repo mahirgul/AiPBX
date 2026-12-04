@@ -386,6 +386,8 @@ if [[ "${calls:-0}" -gt 0 && "$ALLOW_CALLS" != true ]]; then
     fail "${calls} call(s) in progress. Try again when they have ended."
 fi
 
+source "$INSTALL_DIR/conf/sbin/aipbx-runtime-health" || fail "Runtime verification helper is unavailable"
+
 status running "Saving the present state first"
 SAFETY_LOG="$(/usr/local/sbin/aipbx-backup --label before-restore 2>&1)" || fail "The safety backup failed: $SAFETY_LOG"
 SAFETY_NAME="${SAFETY_LOG##*$'\n'BACKUP_NAME=}"
@@ -429,41 +431,46 @@ import_db() {  # folder [uploaded]
     [[ "$(mysql -N "$DB_NAME" -e 'SELECT COUNT(*) FROM sys_users' 2>>"$LOG_FILE")" =~ ^[1-9] ]]
 }
 
-reapply() {  # database settings, packages, permissions, generated files, services
-    bash "$INSTALL_DIR/install.sh" --upgrade </dev/null >>"$LOG_FILE" 2>&1 || return 1
-    (cd "$INSTALL_DIR/web" && runuser -u www-data -- php src/asterisk_sync.php) >>"$LOG_FILE" 2>&1 || true
+reapply() {
+    local restart=yes output
+    if [[ "$ALLOW_CALLS" == true ]]; then restart=no; fi
+    AIPBX_ASTERISK_RESTART="$restart" bash "$INSTALL_DIR/install.sh" --upgrade </dev/null >>"$LOG_FILE" 2>&1 ||
+        { log "The installer could not reapply the settings"; return 1; }
+    aipbx_sync_runtime "$INSTALL_DIR" || return 1
     if [[ "$ALLOW_CALLS" == true ]]; then
-        asterisk -rx 'core reload' >>"$LOG_FILE" 2>&1 || true
+        output="$(timeout 30 asterisk -rx 'core reload' 2>&1)" &&
+            ! grep -Eiq 'error|failed|unable to|no such command|permission denied' <<<"$output" ||
+            { log "Asterisk reload failed: $output"; return 1; }
+        printf '%s\n' "$output" >>"$LOG_FILE"
     else
         systemctl restart asterisk >>"$LOG_FILE" 2>&1 || return 1
     fi
+    # aipbx-chat is absent when the Go build was skipped or failed; verify() still
+    # requires the webhook worker to be active, so a start failure is not fatal here.
+    systemctl start aipbx-webhook-worker aipbx-chat >>"$LOG_FILE" 2>&1 ||
+        log "WARNING: a service could not be started; verification will decide"
 }
 
 verify() {
-    local svc code domain
-    for wait_s in 3 8; do
-        sleep "$wait_s"
-        for svc in mariadb apache2 nginx asterisk aipbx-webhook-worker; do
-            systemctl is-active --quiet "$svc" || { log "$svc is not running"; return 1; }
-        done
-    done
-    domain="$(env_get PORTAL_DOMAIN)"; [[ -n "$domain" ]] || domain=127.0.0.1
-    code="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 15 --resolve "${domain}:443:127.0.0.1" "https://${domain}/login")"
-    [[ "$code" == 200 ]] || { log "Portal not responding (HTTP $code)"; return 1; }
+    aipbx_verify_runtime "$(env_get PORTAL_DOMAIN)" "$DB_NAME"
+}
+
+restore_recovery_failed() {
+    log "ERROR: recovery stopped at $1. Safety backup: $SAFETY"
+    status failed "Recovery incomplete ($1). Operator action required. Safety backup: $(basename "$SAFETY")"
+    exit 4
 }
 
 go_back() {  # reason
     log "!!! $1 — putting the safety backup back"
-    status running "$1. Putting the state from before the restore back"
-    if ! import_db "$SAFETY"; then
-        log "ERROR: the safety backup could not be restored. By hand: zcat $SAFETY/db.sql.gz | mysql --binary-mode"
-        status failed "Restoring failed and so did going back. By hand: zcat $SAFETY/db.sql.gz | mysql --binary-mode, then: bash $INSTALL_DIR/install.sh --upgrade"
-        exit 4
-    fi
-    py extract-config "$SAFETY" 0 2>>"$LOG_FILE" || log "WARNING: the configuration of the safety backup could not be restored"
-    reapply || log "WARNING: could not apply the settings again after going back"
+    status running "$1. Recovering the database from the safety backup"
+    import_db "$SAFETY" || restore_recovery_failed "database restore"
+    status running "Safety database restored. Recovering PBX configuration"
+    py extract-config "$SAFETY" 0 2>>"$LOG_FILE" || restore_recovery_failed "configuration restore"
+    reapply || restore_recovery_failed "PBX configuration apply"
+    verify || restore_recovery_failed "runtime verification"
     log "===== Back to the state before the restore ($1) ====="
-    status failed "$1. The state from before the restore was put back."
+    status failed "$1. The previous database and verified PBX configuration were recovered."
     exit 1
 }
 
@@ -485,12 +492,11 @@ if [[ "$DB_ONLY" != true ]]; then
     log "Configuration restored"
 fi
 
-status running "Applying the settings and restarting services"
+status running "Database restored. Applying PBX configuration"
 reapply || go_back "The settings could not be applied"
-systemctl start aipbx-webhook-worker aipbx-chat 2>/dev/null
 
-status running "Verifying"
+status running "Verifying the active PBX configuration"
 verify || go_back "The system did not come back after the restore"
 
 log "===== Restore of $NAME finished ====="
-status "done" "Restored from $NAME. Safety backup: $(basename "$SAFETY")"
+status "done" "Restored and verified from $NAME. Safety backup: $(basename "$SAFETY")"

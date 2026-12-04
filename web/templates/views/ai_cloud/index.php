@@ -63,7 +63,24 @@ $realtimeTypes = array_keys(AiProviderManifest::realtimeModels());
                         <?php endif; ?>
                         <span class="badge badge-info u-fs-11">Cascade</span>
                     </td>
-                    <td class="col-hide-mobile u-fs-12 u-muted"><?php echo $h($usageParts ? implode(' · ', $usageParts) : '—'); ?></td>
+                    <td class="col-hide-mobile u-fs-12 u-muted">
+                        <?= $h($usageParts ? implode(' · ', $usageParts) : '—') ?>
+                        <?php if (!empty($p['quota']['warn']) || !empty($p['quota']['exceeded'])): ?>
+                            <span class="badge badge-warning"><?= (int) $p['quota']['pct'] ?>% of quota</span>
+                        <?php endif; ?>
+                        <?php if (!empty($feature_usage[$p['id']])): ?>
+                            <details>
+                                <summary>Recorded usage by feature</summary>
+                                <?php foreach ($feature_usage[$p['id']] as $feature => $units): ?>
+                                    <div><?= $h(ucfirst(str_replace('_', ' ', $feature))) ?> ·
+                                        <?php foreach ($units as $unit => $amount): ?>
+                                            <?= $h($fmtNum($amount) . ' ' . str_replace('_', ' ', strtoupper($unit))) ?>
+                                        <?php endforeach; ?>
+                                    </div>
+                                <?php endforeach; ?>
+                            </details>
+                        <?php endif; ?>
+                    </td>
                     <td>
                         <?php if (empty($p['enabled'])): ?>
                             <span class="badge badge-secondary"><?php echo $h(t('ai_cloud.account_off')); ?></span>

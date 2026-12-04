@@ -1,0 +1,37 @@
+# Shared checks for update and restore. The caller provides log, LOG_FILE,
+# the configured portal domain, and the expected database name.
+aipbx_sync_runtime() {
+    (cd "$1/web" && timeout 180 runuser -u www-data -- php src/asterisk_sync.php) >>"$LOG_FILE" 2>&1 ||
+        { log "Asterisk configuration generation or sync failed"; return 1; }
+}
+
+aipbx_verify_runtime() {
+    local domain="${1:-127.0.0.1}" database="$2" wait_s svc code output revision
+    local -a services=(mariadb apache2 nginx asterisk aipbx-webhook-worker)
+    if systemctl is-enabled --quiet aipbx-chat; then services+=(aipbx-chat); fi
+    for wait_s in 3 8; do
+        sleep "$wait_s"
+        for svc in "${services[@]}"; do
+            systemctl is-active --quiet "$svc" || { log "$svc is not running"; return 1; }
+        done
+    done
+    output="$(mysql -N "$database" -e 'SELECT id FROM sys_users LIMIT 1' 2>&1)" &&
+        [[ "$output" =~ ^[0-9]+$ ]] ||
+        { log "The AiPBX database could not be verified: $output"; return 1; }
+    code="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 15 --resolve "${domain}:443:127.0.0.1" "https://${domain}/login")" &&
+        [[ "$code" == 200 ]] || { log "Portal not responding (HTTP $code)"; return 1; }
+    output="$(timeout 15 asterisk -rx 'core show channels count' 2>&1)" &&
+        grep -Eq '^[0-9]+ active channels?$' <<<"$output" ||
+        { log "Asterisk did not report its channel state: $output"; return 1; }
+    output="$(timeout 15 asterisk -rx 'dialplan show from-internal-pbx' 2>&1)" &&
+        grep -Fq 'from-internal-pbx-ortak' <<<"$output" ||
+        { log "The internal dialplan is not loaded: $output"; return 1; }
+    # New releases publish a probe derived from the generated internal dialplan.
+    # Older rollback targets are verified with the internal context above.
+    revision="$(sed -n 's/^exten => s,1,NoOp(AiPBX dialplan \([a-f0-9]\{64\}\))$/\1/p' /etc/asterisk/pbx/extensions_general.conf)"
+    if [[ -n "$revision" ]]; then
+        output="$(timeout 15 asterisk -rx 'dialplan show s@aipbx-config-health' 2>&1)" &&
+            grep -Fq "NoOp(AiPBX dialplan $revision)" <<<"$output" ||
+            { log "Asterisk is serving a different internal dialplan revision: $output"; return 1; }
+    fi
+}

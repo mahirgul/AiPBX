@@ -57,6 +57,17 @@ final class TrunkRouteBehaviorTest extends TestCase
         $this->assertSame(0, (int)$db->query("SELECT COUNT(*) FROM pbx_trunks WHERE trunk_name = '" . Fixtures::TRUNK_NAME . "'")->fetchColumn());
     }
 
+    public function testTrunkDeletionNamesRoutesThatStillReferenceIt(): void
+    {
+        $trunk = $this->fixtureTrunkId();
+        $route = RouteService::saveOutboundRoute($this->routeForm('Audit route', '_64XX', 1));
+        $this->assertTrue($route['success'], $route['error'] ?? '');
+        $result = TrunkService::deleteTrunk($trunk, self::CSRF);
+        $this->assertFalse($result['success']);
+        $this->assertStringContainsString('Audit route', $result['error']);
+        $this->assertSame($trunk, $this->fixtureTrunkId());
+    }
+
     public function testANewTrunkCannotReuseAnExistingName(): void
     {
         $res = TrunkService::saveTrunk($this->trunkForm(['trunk_name' => Fixtures::TRUNK_NAME]));

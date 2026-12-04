@@ -84,6 +84,9 @@ final class PbxMcpServer
         if ($principal === null) {
             return array_filter($tools, static fn(string $name): bool => PbxMcpOAuth::toolScope($name) === null, ARRAY_FILTER_USE_KEY);
         }
+        if (!empty($principal['subject']) && !empty($principal['issuer'])) {
+            $tools[PbxMcpProposals::STATUS_TOOL] = PbxMcpProposals::STATUS_DESCRIPTOR;
+        }
         if (PbxMcpProposals::enabled()) {
             $tools[PbxMcpProposals::TOOL] = PbxMcpProposals::DESCRIPTOR;
         }
@@ -105,9 +108,12 @@ final class PbxMcpServer
             throw new InvalidArgumentException('Unknown tool or invalid arguments');
         }
         try {
-            $data = $name === PbxMcpProposals::TOOL && $principal !== null
-                ? PbxMcpProposals::submit(get_object_vars($arguments), $principal)
-                : PbxMcpQueries::run($name, get_object_vars($arguments));
+            $args = get_object_vars($arguments);
+            $data = match ($name) {
+                PbxMcpProposals::TOOL => PbxMcpProposals::submit($args, $principal ?? []),
+                PbxMcpProposals::STATUS_TOOL => PbxMcpProposals::status($args, $principal ?? []),
+                default => PbxMcpQueries::run($name, $args),
+            };
         } catch (InvalidArgumentException $e) {
             return ['isError' => true, 'content' => [['type' => 'text', 'text' => $e->getMessage()]]];
         }

@@ -51,7 +51,7 @@ class WebWidgetService
     private const LOG_KEEP_DAYS = 90;
 
     /** Results that count as a call for the daily limit. */
-    private const COUNTED = ['claimed', 'callback'];
+    private const COUNTED_SQL = "'claimed', 'callback', 'callback_pending'";
 
     // ------------------------------------------------------------ widgets
 
@@ -60,7 +60,7 @@ class WebWidgetService
         $rows = getDB()->query(
             "SELECT w.*,
                     (SELECT COUNT(*) FROM pbx_web_widget_sessions s
-                      WHERE s.widget_id = w.id AND s.result IN ('claimed', 'callback') AND s.created_at >= CURDATE()) AS calls_today
+                      WHERE s.widget_id = w.id AND s.result IN (" . self::COUNTED_SQL . ") AND s.created_at >= CURDATE()) AS calls_today
              FROM pbx_web_widgets w ORDER BY w.name ASC, w.id ASC"
         )->fetchAll(PDO::FETCH_ASSOC);
         return $rows ?: [];
@@ -338,13 +338,24 @@ class WebWidgetService
             return self::refuse(404, 'not_found');
         }
         $name = self::cleanName($name);
-        $refused = self::gate($w, 'call', $origin, $ip, $ua, $name, '');
-        if ($refused !== null) {
-            return $refused;
-        }
-
         $token = bin2hex(random_bytes(16));
-        self::log((int) $w['id'], 'call', 'issued', $origin, $ip, $ua, $name, '', $token);
+        self::pruneSessions();
+        $result = self::withLockedWidget((int) $w['id'], static function (?array $current) use ($origin, $ip, $ua, $name, $token): array {
+            if ($current === null) {
+                return self::refuse(404, 'not_found');
+            }
+            $refused = self::gate($current, 'call', $origin, $ip, $ua, $name, '')
+                ?? self::checkLimits($current, 'call', $origin, $ip, $ua, $name, '');
+            if ($refused !== null) {
+                return $refused;
+            }
+            self::log((int) $current['id'], 'call', 'issued', $origin, $ip, $ua, $name, '', $token);
+            return ['widget' => $current];
+        });
+        if (!isset($result['widget'])) {
+            return $result;
+        }
+        $w = $result['widget'];
 
         $host = (string) parse_url(ForgotPasswordService::portalUrl(), PHP_URL_HOST);
         $hostPort = (string) preg_replace('#^https://#', '', ForgotPasswordService::portalUrl());
@@ -369,26 +380,100 @@ class WebWidgetService
      *
      * @return array{status: int, body: array}
      */
-    public static function requestCallback(string $publicId, string $origin, string $ip, string $ua, string $number, string $name = ''): array
-    {
+    public static function requestCallback(
+        string $publicId,
+        string $origin,
+        string $ip,
+        string $ua,
+        string $number,
+        string $name = '',
+        string $requestId = '',
+        ?Closure $submitCall = null
+    ): array {
         $w = self::getByPublicId($publicId);
         if ($w === null) {
             return self::refuse(404, 'not_found');
         }
+        if ($requestId !== '' && !preg_match('/^[0-9a-f]{32}$/D', $requestId)) {
+            return self::refuse(422, 'bad_request_id');
+        }
         $name = self::cleanName($name);
         $number = self::cleanNumber($number);
-        $refused = self::gate($w, 'callback', $origin, $ip, $ua, $name, $number);
-        if ($refused !== null) {
-            return $refused;
-        }
-        if (!self::callbackNumberAllowed($w, $number)) {
-            self::log((int) $w['id'], 'callback', 'bad_number', $origin, $ip, $ua, $name, $number);
-            return self::refuse(422, 'bad_number');
+        self::pruneSessions();
+        $reservation = self::withLockedWidget((int) $w['id'], static function (?array $current) use ($origin, $ip, $ua, $name, $number, $requestId): array {
+            if ($current === null) {
+                return self::refuse(404, 'not_found');
+            }
+            $refused = self::gate($current, 'callback', $origin, $ip, $ua, $name, $number);
+            if ($refused !== null) {
+                return $refused;
+            }
+
+            $id = (int) $current['id'];
+            $token = $requestId === '' ? null : substr(hash('sha256', $id . "\0" . $origin . "\0" . $requestId), 0, 32);
+            $previous = self::previousCallback($id, $token, $origin, $ip, $number);
+            if ($previous !== null) {
+                return $previous['caller_number'] === $number
+                    ? self::callbackResponse($previous['result'])
+                    : self::refuse(409, 'request_conflict');
+            }
+
+            $refused = self::checkLimits($current, 'callback', $origin, $ip, $ua, $name, $number);
+            if ($refused !== null) {
+                return $refused;
+            }
+            if (!self::callbackNumberAllowed($current, $number)) {
+                self::log($id, 'callback', 'bad_number', $origin, $ip, $ua, $name, $number);
+                return self::refuse(422, 'bad_number');
+            }
+
+            $sessionId = self::log($id, 'callback', 'callback_pending', $origin, $ip, $ua, $name, $number, $token);
+            return ['session_id' => $sessionId, 'widget' => $current];
+        });
+        if (!isset($reservation['session_id'])) {
+            return $reservation;
         }
 
-        self::placeCallback($w, $number, $name);
-        self::log((int) $w['id'], 'callback', 'callback', $origin, $ip, $ua, $name, $number);
-        return ['status' => 200, 'body' => ['success' => true]];
+        // A crash after publication must leave the reservation in place. A replay
+        // then reports pending instead of publishing a second Asterisk call file.
+        $result = 'callback';
+        try {
+            ($submitCall ?? self::placeCallback(...))($reservation['widget'], $number, $name);
+        } catch (Throwable $e) {
+            error_log('Web widget callback: ' . $e->getMessage());
+            $result = 'callback_failed';
+        }
+        getDB()->prepare('UPDATE pbx_web_widget_sessions SET result = ? WHERE id = ?')
+            ->execute([$result, $reservation['session_id']]);
+        return self::callbackResponse($result);
+    }
+
+    private static function previousCallback(int $widgetId, ?string $token, string $origin, string $ip, string $number): ?array
+    {
+        if ($token !== null) {
+            return DBHelper::fetchOne(
+                "SELECT result, caller_number FROM pbx_web_widget_sessions WHERE token = ? AND widget_id = ? AND kind = 'callback'",
+                [$token, $widgetId]
+            ) ?: null;
+        }
+        // Older embeds did not send a request ID. Coalesce rapid retries of
+        // the same number without changing their request format.
+        return DBHelper::fetchOne(
+            "SELECT result, caller_number FROM pbx_web_widget_sessions
+             WHERE widget_id = ? AND kind = 'callback' AND ip = ? AND origin = ? AND caller_number = ?
+               AND result IN ('callback', 'callback_pending') AND created_at >= NOW() - INTERVAL 60 SECOND
+             ORDER BY id DESC LIMIT 1",
+            [$widgetId, mb_substr($ip, 0, 45), mb_substr(self::cleanText($origin), 0, 255), $number]
+        ) ?: null;
+    }
+
+    private static function callbackResponse(string $result): array
+    {
+        return match ($result) {
+            'callback' => ['status' => 200, 'body' => ['success' => true, 'state' => 'started']],
+            'callback_pending' => ['status' => 202, 'body' => ['success' => true, 'state' => 'pending']],
+            default => ['status' => 503, 'body' => ['success' => false, 'state' => 'failed', 'error' => 'failed']],
+        };
     }
 
     /** The number is 6-15 digits and starts with one of the widget's prefixes. */
@@ -414,38 +499,58 @@ class WebWidgetService
      */
     public static function claim(int $widgetId, string $token): string
     {
-        $w = self::getWidget($widgetId);
-        if ($w === null || (int) $w['is_active'] !== 1 || (int) $w['call_enabled'] !== 1) {
-            return 'DENY|disabled';
-        }
         if (!preg_match('/^[0-9a-f]{32}$/', $token)) {
             return 'DENY|bad_token';
         }
+        return self::withLockedWidget($widgetId, static function (?array $w) use ($widgetId, $token): string {
+            if ($w === null || (int) $w['is_active'] !== 1 || (int) $w['call_enabled'] !== 1) {
+                return 'DENY|disabled';
+            }
+            $db = getDB();
+            $stmt = $db->prepare(
+                "SELECT id, caller_name, created_at < (NOW() - INTERVAL " . self::TOKEN_TTL . " SECOND) AS expired
+                 FROM pbx_web_widget_sessions WHERE token = ? AND widget_id = ? AND result = 'issued'"
+            );
+            $stmt->execute([$token, $widgetId]);
+            $s = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$s) {
+                return 'DENY|bad_token';
+            }
+            if ((int) $s['expired'] === 1) {
+                $db->prepare("UPDATE pbx_web_widget_sessions SET result = 'expired', token = NULL WHERE id = ?")->execute([$s['id']]);
+                return 'DENY|expired';
+            }
+            if ((int) $w['daily_limit'] > 0 && self::countedToday($widgetId) >= (int) $w['daily_limit']) {
+                $db->prepare("UPDATE pbx_web_widget_sessions SET result = 'limit_daily', token = NULL WHERE id = ?")->execute([$s['id']]);
+                return 'DENY|limit_daily';
+            }
+            // The token is spent: a second INVITE with it finds no 'issued' row.
+            $upd = $db->prepare("UPDATE pbx_web_widget_sessions SET result = 'claimed', token = NULL, claimed_at = NOW() WHERE id = ? AND result = 'issued'");
+            $upd->execute([$s['id']]);
+            if ($upd->rowCount() !== 1) {
+                return 'DENY|bad_token';
+            }
+            return 'OK|' . self::dialplanName((string) $s['caller_name']);
+        });
+    }
+
+    /** Serialize quota checks and their writes for this widget. */
+    private static function withLockedWidget(int $widgetId, Closure $operation): mixed
+    {
         $db = getDB();
-        $stmt = $db->prepare(
-            "SELECT id, caller_name, created_at < (NOW() - INTERVAL " . self::TOKEN_TTL . " SECOND) AS expired
-             FROM pbx_web_widget_sessions WHERE token = ? AND widget_id = ? AND result = 'issued'"
-        );
-        $stmt->execute([$token, $widgetId]);
-        $s = $stmt->fetch(PDO::FETCH_ASSOC);
-        if (!$s) {
-            return 'DENY|bad_token';
+        $db->beginTransaction();
+        try {
+            $stmt = $db->prepare('SELECT * FROM pbx_web_widgets WHERE id = ? FOR UPDATE');
+            $stmt->execute([$widgetId]);
+            $result = $operation($stmt->fetch(PDO::FETCH_ASSOC) ?: null);
+            $db->commit();
+            return $result;
+        } catch (Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            throw $e;
         }
-        if ((int) $s['expired'] === 1) {
-            $db->prepare("UPDATE pbx_web_widget_sessions SET result = 'expired', token = NULL WHERE id = ?")->execute([$s['id']]);
-            return 'DENY|expired';
-        }
-        if ((int) $w['daily_limit'] > 0 && self::countedToday($widgetId) >= (int) $w['daily_limit']) {
-            $db->prepare("UPDATE pbx_web_widget_sessions SET result = 'limit_daily', token = NULL WHERE id = ?")->execute([$s['id']]);
-            return 'DENY|limit_daily';
-        }
-        // The token is spent: a second INVITE with it finds no 'issued' row.
-        $upd = $db->prepare("UPDATE pbx_web_widget_sessions SET result = 'claimed', token = NULL, claimed_at = NOW() WHERE id = ? AND result = 'issued'");
-        $upd->execute([$s['id']]);
-        if ($upd->rowCount() !== 1) {
-            return 'DENY|bad_token';
-        }
-        return 'OK|' . self::dialplanName((string) $s['caller_name']);
     }
 
     // ------------------------------------------------------------ PBX side
@@ -488,12 +593,13 @@ class WebWidgetService
         // system), the same way FaxSendService::submitCallFile() does it.
         $file = 'widget_' . $id . '_' . bin2hex(random_bytes(6)) . '.call';
         $tmp = FAX_OUTGOING_SPOOL . '/.' . $file . '.tmp';
-        if (file_put_contents($tmp, $content) === false) {
+        if (@file_put_contents($tmp, $content) !== strlen($content)) {
+            @unlink($tmp);
             throw new \RuntimeException('Call file could not be written: ' . $tmp);
         }
         @chgrp($tmp, 'asterisk');
         chmod($tmp, 0660);
-        if (!rename($tmp, ASTERISK_CALL_SPOOL . '/' . $file)) {
+        if (!@rename($tmp, ASTERISK_CALL_SPOOL . '/' . $file)) {
             @unlink($tmp);
             throw new \RuntimeException('Call file could not be placed in the Asterisk spool: ' . ASTERISK_CALL_SPOOL);
         }
@@ -518,6 +624,12 @@ class WebWidgetService
             self::log($id, $kind, 'denied_origin', $origin, $ip, $ua, $name, $number);
             return self::refuse(403, 'denied_origin');
         }
+        return null;
+    }
+
+    private static function checkLimits(array $w, string $kind, string $origin, string $ip, string $ua, string $name, string $number): ?array
+    {
+        $id = (int) $w['id'];
         // Rate limit before the daily limit: a flood must not fill the log
         // with daily-limit rows nor use up the day.
         if (self::requestsThisHour($id, $ip) >= (int) $w['ip_hourly_limit']) {
@@ -549,13 +661,13 @@ class WebWidgetService
     {
         $stmt = getDB()->prepare(
             "SELECT COUNT(*) FROM pbx_web_widget_sessions
-             WHERE widget_id = ? AND result IN ('" . implode("', '", self::COUNTED) . "') AND created_at >= CURDATE()"
+             WHERE widget_id = ? AND result IN (" . self::COUNTED_SQL . ") AND created_at >= CURDATE()"
         );
         $stmt->execute([$widgetId]);
         return (int) $stmt->fetchColumn();
     }
 
-    private static function log(int $widgetId, string $kind, string $result, string $origin, string $ip, string $ua, string $name, string $number, ?string $token = null): void
+    private static function log(int $widgetId, string $kind, string $result, string $origin, string $ip, string $ua, string $name, string $number, ?string $token = null): int
     {
         $db = getDB();
         $db->prepare(
@@ -566,8 +678,13 @@ class WebWidgetService
             mb_substr(self::cleanText($origin), 0, 255), mb_substr(self::cleanText($ua), 0, 255),
             $name, mb_substr($number, 0, 32),
         ]);
+        return (int) $db->lastInsertId();
+    }
+
+    private static function pruneSessions(): void
+    {
         if (random_int(1, 200) === 1) {
-            $db->exec('DELETE FROM pbx_web_widget_sessions WHERE created_at < (NOW() - INTERVAL ' . self::LOG_KEEP_DAYS . ' DAY)');
+            getDB()->exec('DELETE FROM pbx_web_widget_sessions WHERE created_at < (NOW() - INTERVAL ' . self::LOG_KEEP_DAYS . ' DAY)');
         }
     }
 
