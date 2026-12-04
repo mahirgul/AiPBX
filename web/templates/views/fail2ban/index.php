@@ -24,9 +24,7 @@ if (!isset($f2bTabs[$activeF2bTab])) {
 ?>
 <div class="card">
     <?php echo uiPageHeaderOpen('fa-user-shield', t('fail2ban.header_title'), 'fail2banHelpBox'); ?>
-<span class="badge <?php echo !empty($service_active) ? 'badge-success' : 'badge-danger'; ?> u-ml-8 u-fs-11">
-                <?php echo !empty($service_active) ? t('firewall.service_active') : t('firewall.service_inactive'); ?>
-            </span>
+<?php echo uiBoolBadge(!empty($service_active), t('firewall.service_active'), t('firewall.service_inactive'), 'u-ml-8 u-fs-11', 'danger'); ?>
 <?php echo uiPageHeaderActions(); ?>
 
 <?php echo uiPageHeaderClose(); ?>
@@ -45,9 +43,7 @@ if (!isset($f2bTabs[$activeF2bTab])) {
     ?>
         <div data-tab-pane="<?php echo htmlspecialchars($jKey); ?>"<?php echo $activeF2bTab === $jKey ? '' : ' hidden'; ?>>
             <div class="u-d-flex u-ai-center u-gap-8 u-wrap u-mb-12">
-                <span class="badge <?php echo $j['currently_banned'] > 0 ? 'badge-danger' : 'badge-success'; ?> u-fs-11">
-                    <?php echo sprintf(t('fail2ban.currently_banned_badge'), $j['currently_banned']); ?>
-                </span>
+                <?php echo uiBoolBadge($j['currently_banned'] === 0, sprintf(t('fail2ban.currently_banned_badge'), $j['currently_banned']), null, 'u-fs-11', 'danger'); ?>
                 <span class="badge badge-info u-fs-11"><?php echo sprintf(t('fail2ban.total_banned_badge'), $j['total_banned']); ?></span>
             </div>
 

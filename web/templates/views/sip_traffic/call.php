@@ -1,6 +1,5 @@
 <?php
 /** @var string $file @var string $callId @var array $messages */
-$h = fn($s) => htmlspecialchars((string) $s, ENT_QUOTES);
 // The ends of the dialog, in the order they appear.
 $hosts = [];
 foreach ($messages as $m) {
@@ -25,9 +24,9 @@ $t0 = $messages[0]['ts'] ?? 0;
 <div class="card">
     <?php echo uiPageHeaderOpen('fa-stream', t('siptrace.call_title')); ?>
 <?php echo uiPageHeaderActions(); ?>
-        <a href="/sip-calls?file=<?php echo $h(urlencode($file)); ?>" class="btn btn-secondary btn-sm"><i class="fas fa-arrow-left"></i> <?php echo t('siptrace.back_calls'); ?></a>
+        <a href="/sip-calls?file=<?php echo h(urlencode($file)); ?>" class="btn btn-secondary btn-sm"><i class="fas fa-arrow-left"></i> <?php echo t('siptrace.back_calls'); ?></a>
 <?php echo uiPageHeaderClose(); ?>
-    <p class="u-fs-12 u-muted u-mono">Call-ID: <?php echo $h($callId); ?> · <?php echo count($messages); ?> <?php echo t('siptrace.col_messages'); ?></p>
+    <p class="u-fs-12 u-muted u-mono">Call-ID: <?php echo h($callId); ?> · <?php echo count($messages); ?> <?php echo t('siptrace.col_messages'); ?></p>
     <?php if (!$messages): ?>
         <p class="u-muted"><?php echo t('siptrace.no_messages'); ?></p>
     <?php else: ?>
@@ -37,7 +36,7 @@ $t0 = $messages[0]['ts'] ?? 0;
                     <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker>
                 </defs>
                 <?php foreach ($hosts as $host => $i): $hx = $left + $i * $colW + $colW / 2; ?>
-                    <text x="<?php echo $hx; ?>" y="18" text-anchor="middle" font-weight="700" fill="currentColor"><?php echo $h($host); ?></text>
+                    <text x="<?php echo $hx; ?>" y="18" text-anchor="middle" font-weight="700" fill="currentColor"><?php echo h($host); ?></text>
                     <line x1="<?php echo $hx; ?>" y1="28" x2="<?php echo $hx; ?>" y2="<?php echo $height - 10; ?>" stroke="currentColor" stroke-opacity=".25" stroke-dasharray="4 4"/>
                 <?php endforeach; ?>
                 <?php foreach ($messages as $n => $m):
@@ -47,9 +46,9 @@ $t0 = $messages[0]['ts'] ?? 0;
                     $c = $color($m); ?>
                     <g class="sip-msg u-pointer" data-n="<?php echo $n; ?>">
                         <rect x="0" y="<?php echo $y - 22; ?>" width="<?php echo $width; ?>" height="<?php echo $rowH; ?>" fill="transparent"/>
-                        <text x="6" y="<?php echo $y; ?>" fill="currentColor" fill-opacity=".6">+<?php echo $h(number_format($m['ts'] - $t0, 3)); ?></text>
+                        <text x="6" y="<?php echo $y; ?>" fill="currentColor" fill-opacity=".6">+<?php echo h(number_format($m['ts'] - $t0, 3)); ?></text>
                         <line x1="<?php echo $x1; ?>" y1="<?php echo $y; ?>" x2="<?php echo $x2; ?>" y2="<?php echo $y; ?>" stroke="<?php echo $c; ?>" stroke-width="2" marker-end="url(#arr)"/>
-                        <text x="<?php echo ($x1 + $x2) / 2; ?>" y="<?php echo $y - 6; ?>" text-anchor="middle" fill="<?php echo $c; ?>" font-weight="600"><?php echo $h($m['label']); ?></text>
+                        <text x="<?php echo ($x1 + $x2) / 2; ?>" y="<?php echo $y - 6; ?>" text-anchor="middle" fill="<?php echo $c; ?>" font-weight="600"><?php echo h($m['label']); ?></text>
                     </g>
                 <?php endforeach; ?>
             </svg>

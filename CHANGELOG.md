@@ -22,10 +22,12 @@ the git tag message and the GitHub Release notes, and installations show it as
 ### Changed
 
 - **Backup, restore & upgrade verification.** Extracted shared `aipbx-runtime-health` checks for `aipbx-restore` and `aipbx-update`, separated scheduled vs. manual/safety backup status in Health Checks, and hardened rollback recovery.
+- **Portal UI and AI HTTP reuse.** Consolidated view escaping and status badges, extended UI Kit checks to plugin views and JavaScript markup, and shared the no-redirect HTTP transport across cloud AI requests.
 - **Voicemail AI & dialplan.** Keyed new Voicemail AI transcripts by mailbox and Asterisk message ID (`message_key`) while preserving legacy timestamp keys, and consolidated dialplan recording helpers (`DialplanRecording`).
 
 ### Fixed
 
+- **Calls and recordings.** WebRTC retries an interrupted first connection, concurrent calls get separate recording paths, and an outbound route keeps its configured trunk boundaries. Trunk deletion lists the routes still using it.
 - **SSO, MCP, Web Widgets & translations.** Hardened SAML, OIDC, Microsoft Auth, MS Teams, PBX MCP proposals, and Web Widget daily callback quota reservation; updated all 23 language catalogs.
 
 ## 1.82.18

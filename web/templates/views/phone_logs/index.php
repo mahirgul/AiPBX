@@ -14,7 +14,6 @@
  * @var list<array{time: string, ip: string, mac: string, result: string, ok: bool, file: string, detail: string}> $events
  * @var array<string, bool> $serviceOn
  */
-$h = fn($s) => htmlspecialchars((string) $s, ENT_QUOTES);
 $tabUrl = fn(string $t) => '/phone-logs?' . http_build_query(array_filter(['tab' => $t === 'syslog' ? '' : $t, 'who' => $who]));
 $tabs = ['syslog' => ['fa-scroll', 'Syslog'], 'http' => ['fa-lock', 'HTTPS'], 'ftp' => ['fa-folder-open', 'FTP'],
     'tftp' => ['fa-folder', 'TFTP'], 'dhcp' => ['fa-network-wired', 'DHCP'], 'discovery' => ['fa-wifi', 'Discovery']];
@@ -23,7 +22,7 @@ $tabs = ['syslog' => ['fa-scroll', 'Syslog'], 'http' => ['fa-lock', 'HTTPS'], 'f
     <?php echo uiPageHeader('fa-scroll', t('sidebar.item_phone_logs')); ?>
 <div class="sub-tab-nav">
     <?php foreach ($tabs as $key => [$icon, $label]): ?>
-        <a href="<?php echo $h($tabUrl($key)); ?>" class="sub-tab-btn<?php echo $tab === $key ? ' active' : ''; ?> u-text-decoration-none"><i class="fas <?php echo $icon; ?>"></i> <?php echo $label; ?></a>
+        <a href="<?php echo h($tabUrl($key)); ?>" class="sub-tab-btn<?php echo $tab === $key ? ' active' : ''; ?> u-text-decoration-none"><i class="fas <?php echo $icon; ?>"></i> <?php echo $label; ?></a>
     <?php endforeach; ?>
 </div>
 <?php if ($tab === 'discovery'): ?>
@@ -36,7 +35,7 @@ $tabs = ['syslog' => ['fa-scroll', 'Syslog'], 'http' => ['fa-lock', 'HTTPS'], 'f
         <?php if ($discoveryLog === []): ?>
             <p class="u-muted"><?php echo t('phonelogs.discovery_empty'); ?></p>
         <?php else: ?>
-            <pre class="u-fs-11"><?php echo $h(implode("\n", $discoveryLog)); ?></pre>
+            <pre class="u-fs-11"><?php echo h(implode("\n", $discoveryLog)); ?></pre>
         <?php endif; ?>
     </div>
 </div>
@@ -50,9 +49,9 @@ $tabs = ['syslog' => ['fa-scroll', 'Syslog'], 'http' => ['fa-lock', 'HTTPS'], 'f
         <div class="alert alert-warning u-card-text"><i class="fas fa-exclamation-triangle"></i> <?php echo t('phonelogs.service_off'); ?> <a href="/network-services"><?php echo t('sidebar.item_network_services'); ?></a></div>
     <?php endif; ?>
     <form method="GET" action="/phone-logs" class="u-flex-gap u-mb-10 u-wrap u-ai-center u-p-0-20">
-        <input type="hidden" name="tab" value="<?php echo $h($tab); ?>">
-        <input type="text" name="who" class="form-control u-maxw-260" maxlength="64" value="<?php echo $h($who); ?>" placeholder="<?php echo $h(t('phonelogs.who_placeholder')); ?>">
-        <input type="text" name="text" class="form-control u-maxw-260" maxlength="200" value="<?php echo $h($text); ?>" placeholder="<?php echo $h(t('phonelogs.text_placeholder_events')); ?>">
+        <input type="hidden" name="tab" value="<?php echo h($tab); ?>">
+        <input type="text" name="who" class="form-control u-maxw-260" maxlength="64" value="<?php echo h($who); ?>" placeholder="<?php echo h(t('phonelogs.who_placeholder')); ?>">
+        <input type="text" name="text" class="form-control u-maxw-260" maxlength="200" value="<?php echo h($text); ?>" placeholder="<?php echo h(t('phonelogs.text_placeholder_events')); ?>">
         <button type="submit" class="btn btn-primary btn-sm"><i class="fas fa-rotate"></i> <?php echo t('phonelogs.refresh'); ?></button>
         <span class="text-muted u-fs-11"><?php echo sprintf(t('js.phonelogs.lines'), count($events)); ?></span>
     </form>
@@ -69,13 +68,13 @@ $tabs = ['syslog' => ['fa-scroll', 'Syslog'], 'http' => ['fa-lock', 'HTTPS'], 'f
             <?php endif; ?>
             <?php foreach ($events as $e): ?>
                 <tr>
-                    <td class="u-nowrap"><?php echo $h(formatDateTime(strtotime($e['time']) ?: time(), true)); ?></td>
-                    <td><a href="<?php echo $h('/phone-logs?' . http_build_query(['tab' => $tab, 'who' => $e['ip']])); ?>"><?php echo $h($e['ip']); ?></a></td>
-                    <td><?php if ($e['mac'] !== ''): ?><a href="<?php echo $h('/phone-logs?' . http_build_query(['tab' => $tab, 'who' => $e['mac']])); ?>"><code><?php echo $h($e['mac']); ?></code></a>
-                        <?php if (isset($labels[$e['mac']])): ?><span class="u-muted"> · <?php echo $h($labels[$e['mac']]); ?></span><?php endif; ?><?php endif; ?></td>
-                    <td><span class="badge <?php echo $e['ok'] ? 'badge-success' : 'badge-danger'; ?> u-fs-10"><?php echo $h($tab === 'http' ? t('phones.result_' . $e['result'], $e['result']) : $e['result']); ?></span></td>
-                    <td><code><?php echo $h($e['file']); ?></code></td>
-                    <td class="u-muted u-word-break-break-all"><?php echo $h($e['detail']); ?></td>
+                    <td class="u-nowrap"><?php echo h(formatDateTime(strtotime($e['time']) ?: time(), true)); ?></td>
+                    <td><a href="<?php echo h('/phone-logs?' . http_build_query(['tab' => $tab, 'who' => $e['ip']])); ?>"><?php echo h($e['ip']); ?></a></td>
+                    <td><?php if ($e['mac'] !== ''): ?><a href="<?php echo h('/phone-logs?' . http_build_query(['tab' => $tab, 'who' => $e['mac']])); ?>"><code><?php echo h($e['mac']); ?></code></a>
+                        <?php if (isset($labels[$e['mac']])): ?><span class="u-muted"> · <?php echo h($labels[$e['mac']]); ?></span><?php endif; ?><?php endif; ?></td>
+                    <td><span class="badge <?php echo $e['ok'] ? 'badge-success' : 'badge-danger'; ?> u-fs-10"><?php echo h($tab === 'http' ? t('phones.result_' . $e['result'], $e['result']) : $e['result']); ?></span></td>
+                    <td><code><?php echo h($e['file']); ?></code></td>
+                    <td class="u-muted u-word-break-break-all"><?php echo h($e['detail']); ?></td>
                 </tr>
             <?php endforeach; ?>
             <?php echo uiTableClose(); ?>
@@ -85,9 +84,7 @@ $tabs = ['syslog' => ['fa-scroll', 'Syslog'], 'http' => ['fa-lock', 'HTTPS'], 'f
     <div class="card-header">
         <div class="card-title">
             <i class="fas fa-scroll u-primary"></i> <?php echo t('phonelogs.header_title'); ?>
-            <span class="badge <?php echo $receiving ? 'badge-success' : 'badge-warning'; ?> u-ml-8 u-fs-11">
-                <?php echo $receiving ? t('phonelogs.receiving') : t('phonelogs.not_receiving'); ?>
-            </span>
+            <?php echo uiBoolBadge($receiving, t('phonelogs.receiving'), t('phonelogs.not_receiving'), 'u-ml-8 u-fs-11', 'warning'); ?>
         </div>
         <?php echo uiHelpButton('phoneLogsHelpBox'); ?>
     </div>
@@ -104,12 +101,12 @@ $tabs = ['syslog' => ['fa-scroll', 'Syslog'], 'http' => ['fa-lock', 'HTTPS'], 'f
         </div>
     <?php endif; ?>
 
-    <div id="phoneLogs" data-labels="<?php echo $h(json_encode($labels)); ?>" class="u-card-pad">
+    <div id="phoneLogs" data-labels="<?php echo h(json_encode($labels)); ?>" class="u-card-pad">
         <div class="u-flex-gap u-mb-10 u-wrap u-ai-center">
             <input type="text" id="plWho" class="form-control u-maxw-260" maxlength="64"
-                   value="<?php echo $h($who); ?>" placeholder="<?php echo $h(t('phonelogs.who_placeholder')); ?>">
+                   value="<?php echo h($who); ?>" placeholder="<?php echo h(t('phonelogs.who_placeholder')); ?>">
             <input type="text" id="plText" class="form-control u-maxw-260" maxlength="200"
-                   placeholder="<?php echo $h(t('phonelogs.text_placeholder')); ?>">
+                   placeholder="<?php echo h(t('phonelogs.text_placeholder')); ?>">
             <select id="plLevel" class="form-control u-maxw-180">
                 <option value="7"><?php echo t('phonelogs.level_all'); ?></option>
                 <option value="4"><?php echo t('phonelogs.level_warning'); ?></option>

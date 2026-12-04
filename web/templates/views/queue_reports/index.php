@@ -1,5 +1,4 @@
 <?php
-$h = fn($s) => htmlspecialchars((string) $s, ENT_QUOTES);
 $dur = function ($sec) {
     $sec = max(0, (int) $sec);
     return $sec >= 3600 ? sprintf('%d:%02d:%02d', intdiv($sec, 3600), intdiv($sec % 3600, 60), $sec % 60) : sprintf('%02d:%02d', intdiv($sec, 60), $sec % 60);
@@ -19,7 +18,7 @@ $series = [
  * Stacked bar chart (inline SVG). $rows: label => [series key => value].
  * Answered and lost are stacked so the full bar is what was offered.
  */
-$barChart = function (array $rows, array $series, string $ariaLabel, int $width = 640) use ($h) {
+$barChart = function (array $rows, array $series, string $ariaLabel, int $width = 640) {
     $n = count($rows);
     if ($n === 0) {
         return '';
@@ -35,7 +34,7 @@ $barChart = function (array $rows, array $series, string $ariaLabel, int $width 
     // its size and a few bars still fill the chart.
     $step = ($width - $left - 8) / $n;
     $barW = max(4, min(48, (int) round($step * 0.62)));
-    $svg = '<svg viewBox="0 0 ' . $width . ' ' . $height . '" width="100%" style="display: block;" role="img" aria-label="' . $h($ariaLabel) . '">';
+    $svg = '<svg viewBox="0 0 ' . $width . ' ' . $height . '" width="100%" style="display: block;" role="img" aria-label="' . h($ariaLabel) . '">';
     foreach ([0, 0.5, 1] as $f) {
         $y = 8 + $plotH - $plotH * $f;
         $svg .= '<line x1="' . $left . '" x2="' . ($width - 4) . '" y1="' . $y . '" y2="' . $y . '" style="stroke: var(--border-color);" stroke-width="1"/>';
@@ -59,18 +58,18 @@ $barChart = function (array $rows, array $series, string $ariaLabel, int $width 
             $svg .= '<rect x="' . $x . '" y="' . ($y + 1) . '" width="' . $barW . '" height="' . max(1, $bh - 2) . '" rx="2" style="fill: ' . $color . ';"/>';
         }
         // Hit target: the whole column, bigger than the bar.
-        $svg .= '<rect x="' . ($left + $i * $step) . '" y="8" width="' . $step . '" height="' . $plotH . '" fill="transparent"><title>' . $h(implode("\n", $type)) . '</title></rect>';
+        $svg .= '<rect x="' . ($left + $i * $step) . '" y="8" width="' . $step . '" height="' . $plotH . '" fill="transparent"><title>' . h(implode("\n", $type)) . '</title></rect>';
         if ($i % $labelEvery === 0) {
-            $svg .= '<text x="' . ($left + $i * $step + $step / 2) . '" y="' . ($height - 6) . '" text-anchor="middle" font-size="10" style="fill: var(--text-muted);">' . $h($label) . '</text>';
+            $svg .= '<text x="' . ($left + $i * $step + $step / 2) . '" y="' . ($height - 6) . '" text-anchor="middle" font-size="10" style="fill: var(--text-muted);">' . h($label) . '</text>';
         }
         $i++;
     }
     return $svg . '</svg>';
 };
-$legend = function (array $series) use ($h) {
+$legend = function (array $series) {
     $out = '<div class="u-flex-gap u-fs-12 u-wrap u-mb-6">';
     foreach ($series as [, $label, $color]) {
-        $out .= '<span class="u-d-inline-flex u-ai-center u-gap-6"><span style="width: 10px; height: 10px; border-radius: 2px; background: ' . $color . ';"></span>' . $h($label) . '</span>';
+        $out .= '<span class="u-d-inline-flex u-ai-center u-gap-6"><span style="width: 10px; height: 10px; border-radius: 2px; background: ' . $color . ';"></span>' . h($label) . '</span>';
     }
     return $out . '</div>';
 };
@@ -83,9 +82,9 @@ $tabs = [
     'repeat' => ['fa-rotate', t('queue_reports.tab_repeat')],
     'notes' => ['fa-clipboard-list', t('queue_reports.tab_notes')],
 ];
-$tile = function (string $label, string $value, string $sub, string $color = 'var(--text-main)', string $hint = '') use ($h) {
-    return '<div class="card u-mb-0" style="padding: 14px 16px;" title="' . $h($hint) . '">'
-        . '<div class="u-muted u-fs-12 u-fw-600">' . $h($label) . '</div>'
+$tile = function (string $label, string $value, string $sub, string $color = 'var(--text-main)', string $hint = '') {
+    return '<div class="card u-mb-0" style="padding: 14px 16px;" title="' . h($hint) . '">'
+        . '<div class="u-muted u-fs-12 u-fw-600">' . h($label) . '</div>'
         . '<div style="font-size: 24px; font-weight: 800; margin-top: 4px; color: ' . $color . ';">' . $value . '</div>'
         . '<div class="u-muted u-fs-11 u-mt-4">' . $sub . '</div></div>';
 };
@@ -100,24 +99,24 @@ $tile = function (string $label, string $value, string $sub, string $color = 'va
 <?php echo uiHelpBoxClose(); ?>
 
     <form class="u-d-flex u-gap-12 u-wrap u-ai-center u-bg-bg-input u-p-16-16 u-r-12 u-bd-1-solid-border-color" method="GET" autocomplete="off">
-        <input type="hidden" name="tab" value="<?php echo $h($tab); ?>">
+        <input type="hidden" name="tab" value="<?php echo h($tab); ?>">
         <select name="date_range" class="form-control form-control-sm u-w-auto" onchange="document.getElementById('qrCustom').style.display = this.value === 'custom' ? 'flex' : 'none'; if (this.value !== 'custom') this.form.submit();">
             <?php foreach (['today', 'yesterday', 'week', 'month', 'custom'] as $r): ?>
                 <option value="<?php echo $r; ?>" <?php echo $range === $r ? 'selected' : ''; ?>><?php echo t('cdr_reports.range_' . $r); ?></option>
             <?php endforeach; ?>
         </select>
         <div id="qrCustom" style="display: <?php echo $range === 'custom' ? 'flex' : 'none'; ?>; gap: 8px; align-items: center;">
-            <input type="date" name="start_date" class="form-control form-control-sm u-w-auto" value="<?php echo $h($start_date); ?>">
+            <input type="date" name="start_date" class="form-control form-control-sm u-w-auto" value="<?php echo h($start_date); ?>">
             <span class="u-muted">-</span>
-            <input type="date" name="end_date" class="form-control form-control-sm u-w-auto" value="<?php echo $h($end_date); ?>">
+            <input type="date" name="end_date" class="form-control form-control-sm u-w-auto" value="<?php echo h($end_date); ?>">
         </div>
         <select name="queue" class="form-control form-control-sm u-w-auto" onchange="this.form.submit()">
             <option value=""><?php echo t('queue_reports.all_queues'); ?></option>
             <?php foreach ($queues as $qn => $qt): ?>
-                <option value="<?php echo $h($qn); ?>" <?php echo $queue === $qn ? 'selected' : ''; ?>><?php echo $h($qt); ?></option>
+                <option value="<?php echo h($qn); ?>" <?php echo $queue === $qn ? 'selected' : ''; ?>><?php echo h($qt); ?></option>
             <?php endforeach; ?>
         </select>
-        <label class="u-fs-12 u-muted u-d-inline-flex u-ai-center u-gap-6" title="<?php echo $h(t('queue_reports.sl_hint')); ?>">
+        <label class="u-fs-12 u-muted u-d-inline-flex u-ai-center u-gap-6" title="<?php echo h(t('queue_reports.sl_hint')); ?>">
             <?php echo t('queue_reports.sl_target'); ?>
             <input type="number" name="sl" min="5" max="300" value="<?php echo (int) $sl; ?>" class="form-control form-control-sm u-w-72"> <?php echo t('queue_reports.seconds_short'); ?>
         </label>
@@ -136,7 +135,7 @@ $tile = function (string $label, string $value, string $sub, string $color = 'va
     echo $tile(t('queue_reports.kpi_asa'), $dur($k['asa']), sprintf(t('queue_reports.kpi_max_wait'), $dur($k['max_wait'])), 'var(--text-main)', t('queue_reports.asa_hint'));
     echo $tile(t('queue_reports.kpi_aht'), $dur($k['aht']), sprintf(t('queue_reports.kpi_talk_total'), $dur($k['talk_total'])), 'var(--text-main)', t('queue_reports.aht_hint'));
     if (isset($unresolved)) {
-        echo '<a href="' . $h($url(['tab' => 'lost', 'unresolved' => '1'])) . '" style="text-decoration: none;">'
+        echo '<a href="' . h($url(['tab' => 'lost', 'unresolved' => '1'])) . '" style="text-decoration: none;">'
             . $tile(t('queue_reports.kpi_unresolved'), (string) $unresolved, t('queue_reports.kpi_unresolved_sub'), $unresolved ? 'var(--warning)' : 'var(--success)')
             . '</a>';
     }
@@ -146,7 +145,7 @@ $tile = function (string $label, string $value, string $sub, string $color = 'va
 <div class="card">
     <div class="u-d-flex u-gap-4 u-wrap u-border-bottom-1-solid-border-color u-mb-16">
         <?php foreach ($tabs as $tk => [$ticon, $tlabel]): ?>
-            <a href="<?php echo $h($url(['tab' => $tk, 'unresolved' => null])); ?>"
+            <a href="<?php echo h($url(['tab' => $tk, 'unresolved' => null])); ?>"
                style="padding: 10px 14px; font-size: 13px; font-weight: 600; text-decoration: none; border-bottom: 2px solid <?php echo $tab === $tk ? 'var(--primary)' : 'transparent'; ?>; color: <?php echo $tab === $tk ? 'var(--primary)' : 'var(--text-muted)'; ?>;">
                 <i class="fas <?php echo $ticon; ?>"></i> <?php echo $tlabel; ?>
             </a>
@@ -223,7 +222,7 @@ $tile = function (string $label, string $value, string $sub, string $color = 'va
         ]); ?>
                 <?php foreach ($by_queue as $qn => $q): ?>
                     <tr>
-                        <td class="u-strong"><?php echo $h($queues[$qn] ?? $qn); ?></td>
+                        <td class="u-strong"><?php echo h($queues[$qn] ?? $qn); ?></td>
                         <td><?php echo $q['offered']; ?></td>
                         <td><?php echo $q['answered']; ?> <span class="u-muted u-fs-11">%<?php echo $q['answer_rate']; ?></span></td>
                         <td><?php echo $q['lost']; ?> <span class="u-muted u-fs-11">%<?php echo $q['lost_rate']; ?></span></td>
@@ -253,7 +252,7 @@ $tile = function (string $label, string $value, string $sub, string $color = 'va
         ]); ?>
                 <?php foreach ($by_agent as $ext => $a): ?>
                     <tr>
-                        <td class="u-strong"><?php echo $h($agentLabel($ext)); ?></td>
+                        <td class="u-strong"><?php echo h($agentLabel($ext)); ?></td>
                         <td class="u-minw-140">
                             <div class="u-d-flex u-ai-center u-gap-8">
                                 <span class="u-strong u-minw-28"><?php echo $a['answered']; ?></span>
@@ -280,7 +279,7 @@ $tile = function (string $label, string $value, string $sub, string $color = 'va
         $list = $onlyOpen ? array_values(array_filter($lost, fn($l) => $l['resolved_at'] === null)) : $lost;
     ?>
         <div class="u-flex-gap u-mb-10 u-ai-center">
-            <a href="<?php echo $h($url(['unresolved' => $onlyOpen ? null : '1'])); ?>" class="btn btn-sm <?php echo $onlyOpen ? 'btn-primary' : 'btn-secondary'; ?>">
+            <a href="<?php echo h($url(['unresolved' => $onlyOpen ? null : '1'])); ?>" class="btn btn-sm <?php echo $onlyOpen ? 'btn-primary' : 'btn-secondary'; ?>">
                 <i class="fas fa-filter"></i> <?php echo sprintf(t('queue_reports.only_unresolved'), $unresolved); ?>
             </a>
             <span class="u-muted u-fs-12"><?php echo t('queue_reports.lost_hint'); ?></span>
@@ -299,8 +298,8 @@ $tile = function (string $label, string $value, string $sub, string $color = 'va
                 <?php foreach (array_slice($list, 0, 500) as $l): ?>
                     <tr>
                         <td class="u-nowrap"><?php echo htmlspecialchars(formatDateTime($l['enter_ts'], true)); ?></td>
-                        <td class="u-strong"><?php echo $h($l['caller'] ?: '-'); ?></td>
-                        <td><?php echo $h($queues[$l['queue_name']] ?? $l['queue_name']); ?></td>
+                        <td class="u-strong"><?php echo h($l['caller'] ?: '-'); ?></td>
+                        <td><?php echo h($queues[$l['queue_name']] ?? $l['queue_name']); ?></td>
                         <td><?php echo $dur($l['wait']); ?><?php echo $l['wait'] < QueueStats::SHORT_ABANDON ? ' <span class="badge badge-secondary u-fs-10">' . t('queue_reports.short') . '</span>' : ''; ?></td>
                         <td><?php echo t($l['lost'] === 'abandon' ? 'queue_reports.reason_abandon' : 'queue_reports.reason_timeout'); ?></td>
                         <td>
@@ -330,7 +329,7 @@ $tile = function (string $label, string $value, string $sub, string $color = 'va
                 <?php endif; ?>
                 <?php foreach (array_slice($repeat, 0, 300) as $r): ?>
                     <tr>
-                        <td class="u-strong"><a href="/cdr-reports?<?php echo $h(http_build_query(['date_range' => 'custom', 'start_date' => date('Y-m-d', $r['first']), 'end_date' => date('Y-m-d', $r['last']), 'search' => $r['caller']])); ?>"><?php echo $h($r['caller']); ?></a></td>
+                        <td class="u-strong"><a href="/cdr-reports?<?php echo h(http_build_query(['date_range' => 'custom', 'start_date' => date('Y-m-d', $r['first']), 'end_date' => date('Y-m-d', $r['last']), 'search' => $r['caller']])); ?>"><?php echo h($r['caller']); ?></a></td>
                         <td class="u-strong"><?php echo $r['calls']; ?></td>
                         <td><?php echo $r['answered']; ?></td>
                         <td class="<?php echo $r['lost'] ? 'u-danger' : ''; ?>"><?php echo $r['lost']; ?></td>
@@ -350,12 +349,12 @@ $tile = function (string $label, string $value, string $sub, string $color = 'va
         <?php else: ?>
         <?php echo uiTableOpen([
             t('queue_reports.col_disposition'),
-            ...array_map(fn($e) => $h($agentLabel($e)), $exts),
+            ...array_map(fn($e) => h($agentLabel($e)), $exts),
             t('queue_reports.col_total'),
         ]); ?>
                 <?php foreach ($perDisp as $disp => $per): ?>
                     <tr>
-                        <td class="u-strong"><?php echo $h($disp === '-' ? t('queue_reports.no_disposition') : $disp); ?></td>
+                        <td class="u-strong"><?php echo h($disp === '-' ? t('queue_reports.no_disposition') : $disp); ?></td>
                         <?php foreach ($exts as $e): ?><td><?php echo $per[$e] ?? '-'; ?></td><?php endforeach; ?>
                         <td class="u-strong"><?php echo array_sum($per); ?></td>
                     </tr>

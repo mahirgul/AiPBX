@@ -73,6 +73,11 @@ $sample = ['id' => 1, 'name' => 'Sample'];
                 <td><?php echo uiStatusBadge('active', ['active' => 'success'], 'secondary', 'Active'); ?></td>
                 <td class="text-right"><?php echo uiRowActions($sample, 'void', 'id', 'none', 'Example only'); ?></td>
             </tr>
+            <tr>
+                <td>Boolean state: <code>uiBoolBadge()</code></td>
+                <td><?php echo uiBoolBadge(true, 'Active', 'Passive'); ?> <?php echo uiBoolBadge(false, 'Active', 'Passive', 'u-fs-11', 'warning'); ?></td>
+                <td class="text-right"><?php echo uiRowActions($sample, 'void', 'id', 'none', 'Example only'); ?></td>
+            </tr>
             <?php echo uiTableEmptyRow(3, 'The text for an empty table.', 'fa-inbox'); ?>
         <?php echo uiTableClose(); ?>
 </div>

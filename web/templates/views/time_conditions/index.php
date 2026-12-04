@@ -1,5 +1,5 @@
 <?php use PBX\Destinations\DestinationRegistry;
-$h = static fn($v): string => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8'); ?>
+?>
 
 <!-- Tabs Header -->
 <div class="card tabbed-page">
@@ -12,7 +12,7 @@ $h = static fn($v): string => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8')
         <i class="fas fa-calendar-alt"></i> <?php echo t('tc.tab_groups'); ?> (<?php echo count($time_groups); ?>)
     </button>
     <button class="tc-tab-btn" id="tab-btn-hcs" onclick="switchTcTab('hcs')">
-        <i class="fas fa-umbrella-beach"></i> <?php echo $h(t('holidays.tab')); ?> (<?php echo count($holiday_calendars); ?>)
+        <i class="fas fa-umbrella-beach"></i> <?php echo h(t('holidays.tab')); ?> (<?php echo count($holiday_calendars); ?>)
     </button>
 </div>
 
@@ -186,17 +186,17 @@ $h = static fn($v): string => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8')
     <div class="card">
         <div class="card-header">
             <div class="card-title">
-                <i class="fas fa-umbrella-beach u-primary"></i> <?php echo $h(t('holidays.title')); ?>
+                <i class="fas fa-umbrella-beach u-primary"></i> <?php echo h(t('holidays.title')); ?>
             </div>
             <div class="u-flex-gap">
                 <?php if (hasModulePermission('time_conditions', 'edit')): ?>
-                    <button class="btn btn-icon btn-primary btn-sm" onclick="openHcModal(null)" title="<?php echo $h(t('common.add_new')); ?>">
+                    <button class="btn btn-icon btn-primary btn-sm" onclick="openHcModal(null)" title="<?php echo h(t('common.add_new')); ?>">
                         <i class="fas fa-plus-circle"></i>
                     </button>
                 <?php endif; ?>
             </div>
         </div>
-        <p class="u-hint"><?php echo $h(t('holidays.help')); ?></p>
+        <p class="u-hint"><?php echo h(t('holidays.help')); ?></p>
 
         <?php echo uiTableOpen([
             t('holidays.col_name'),
@@ -210,18 +210,18 @@ $h = static fn($v): string => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8')
             <?php else: ?>
                 <?php foreach ($holiday_calendars as $hc): ?>
                     <tr>
-                        <td class="u-strong"><?php echo $h($hc['name']); ?></td>
+                        <td class="u-strong"><?php echo h($hc['name']); ?></td>
                         <td><span class="badge badge-info"><?php echo count($hc['dates']); ?></span></td>
-                        <td class="col-hide-mobile"><?php echo $h($hc['next'] !== '' ? $hc['next'] : '-'); ?></td>
+                        <td class="col-hide-mobile"><?php echo h($hc['next'] !== '' ? $hc['next'] : '-'); ?></td>
                         <td class="col-hide-mobile">
                             <?php if (!empty($hc['ics_url'])): ?>
-                                <span class="badge badge-secondary"><i class="fas fa-link"></i> <?php echo $h(t('holidays.source_url')); ?></span>
-                                <small class="u-muted"><?php echo $h((string) ($hc['fetched_at'] ?? '')); ?></small>
+                                <span class="badge badge-secondary"><i class="fas fa-link"></i> <?php echo h(t('holidays.source_url')); ?></span>
+                                <small class="u-muted"><?php echo h((string) ($hc['fetched_at'] ?? '')); ?></small>
                                 <?php if (!empty($hc['fetch_error'])): ?>
-                                    <br><small class="u-danger"><?php echo $h($hc['fetch_error']); ?></small>
+                                    <br><small class="u-danger"><?php echo h($hc['fetch_error']); ?></small>
                                 <?php endif; ?>
                             <?php else: ?>
-                                <span class="badge badge-secondary"><?php echo $h(t('holidays.source_manual')); ?></span>
+                                <span class="badge badge-secondary"><?php echo h(t('holidays.source_manual')); ?></span>
                             <?php endif; ?>
                         </td>
                         <td class="text-right">
@@ -372,11 +372,11 @@ $h = static fn($v): string => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8')
 
                 <?php if (!empty($holiday_calendars)): ?>
                 <div class="form-group">
-                    <label class="form-label"><?php echo $h(t('holidays.field_calendars')); ?></label>
+                    <label class="form-label"><?php echo h(t('holidays.field_calendars')); ?></label>
                     <?php foreach ($holiday_calendars as $hc): ?>
                         <label class="u-check-label">
                             <input type="checkbox" name="holiday_calendars[]" value="<?php echo (int) $hc['id']; ?>" class="u-check tg-holiday-cal">
-                            <span><?php echo $h($hc['name']); ?> <small class="u-muted">(<?php echo count($hc['dates']); ?>)</small></span>
+                            <span><?php echo h($hc['name']); ?> <small class="u-muted">(<?php echo count($hc['dates']); ?>)</small></span>
                         </label>
                     <?php endforeach; ?>
                 </div>
@@ -398,7 +398,7 @@ $h = static fn($v): string => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8')
 <div class="modal-overlay" id="hcModal">
     <div class="modal-card u-maxw-540 u-maxh-90vh u-overflow-y-auto">
         <div class="modal-header">
-            <h3 class="u-title" id="hcModalTitle"><i class="fas fa-umbrella-beach u-primary"></i> <?php echo $h(t('holidays.title')); ?></h3>
+            <h3 class="u-title" id="hcModalTitle"><i class="fas fa-umbrella-beach u-primary"></i> <?php echo h(t('holidays.title')); ?></h3>
             <button class="btn btn-icon btn-secondary u-btn-pad" onclick="closeHcModal()"><i class="fas fa-times"></i></button>
         </div>
         <div class="modal-body">
@@ -407,21 +407,21 @@ $h = static fn($v): string => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8')
                 <input type="hidden" name="save_holiday_calendar" value="1">
                 <input type="hidden" name="hc_id" id="modal_hc_id" value="0">
                 <div class="form-group">
-                    <label class="form-label" for="modal_hc_name"><?php echo $h(t('holidays.field_name')); ?></label>
-                    <input type="text" name="name" id="modal_hc_name" class="form-control" required maxlength="100" placeholder="<?php echo $h(t('holidays.name_ph')); ?>">
+                    <label class="form-label" for="modal_hc_name"><?php echo h(t('holidays.field_name')); ?></label>
+                    <input type="text" name="name" id="modal_hc_name" class="form-control" required maxlength="100" placeholder="<?php echo h(t('holidays.name_ph')); ?>">
                 </div>
                 <div class="form-group">
-                    <label class="form-label" for="modal_hc_url"><?php echo $h(t('holidays.field_url')); ?></label>
+                    <label class="form-label" for="modal_hc_url"><?php echo h(t('holidays.field_url')); ?></label>
                     <input type="url" name="ics_url" id="modal_hc_url" class="form-control" maxlength="500" placeholder="https://example.com/holidays.ics">
-                    <small class="u-hint"><?php echo $h(t('holidays.url_help')); ?></small>
+                    <small class="u-hint"><?php echo h(t('holidays.url_help')); ?></small>
                 </div>
                 <div class="form-group">
-                    <label class="form-label" for="modal_hc_dates"><?php echo $h(t('holidays.field_dates')); ?></label>
+                    <label class="form-label" for="modal_hc_dates"><?php echo h(t('holidays.field_dates')); ?></label>
                     <textarea name="dates" id="modal_hc_dates" class="form-control u-mono" rows="8" placeholder="2026-01-01 New Year&#10;2026-12-24..2026-12-26 Christmas"></textarea>
-                    <small class="u-hint"><?php echo $h(t('holidays.dates_help')); ?></small>
+                    <small class="u-hint"><?php echo h(t('holidays.dates_help')); ?></small>
                 </div>
                 <div class="form-group">
-                    <label class="form-label" for="modal_hc_file"><?php echo $h(t('holidays.field_file')); ?></label>
+                    <label class="form-label" for="modal_hc_file"><?php echo h(t('holidays.field_file')); ?></label>
                     <input type="file" name="ics_file" id="modal_hc_file" class="form-control" accept=".ics,text/calendar">
                 </div>
                 <?php echo uiModalFooter('closeHcModal()'); ?>

@@ -197,9 +197,7 @@
                         <i class="fab fa-google u-c-ea4335"></i>
                         <?php echo t('security.google_oauth_title'); ?>
                     </h4>
-                    <span class="badge <?php echo (!empty($googleSettings['enabled'])) ? 'badge-success' : 'badge-secondary'; ?> u-fs-11">
-                        <?php echo (!empty($googleSettings['enabled'])) ? t('common.active') : t('common.passive'); ?>
-                    </span>
+                    <?php echo uiBoolBadge(!empty($googleSettings['enabled']), t('common.active'), t('common.passive'), 'u-fs-11'); ?>
                 </div>
                 <div style="background: var(--bg-hover, rgba(0,0,0,0.02)); border: 1px solid var(--border-color); border-radius: 8px; padding: 14px 16px; margin-bottom: 14px;">
                     <p class="u-fs-13 u-muted u-mb-12 u-lh-1-5">

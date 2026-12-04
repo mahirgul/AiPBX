@@ -1,6 +1,5 @@
 <?php
 /** @var string $csrf @var array $settings @var array $status */
-$h = fn($s) => htmlspecialchars((string) $s, ENT_QUOTES);
 ?>
 <div class="card">
     <?php echo uiPageHeaderOpen('fa-sliders', t('siptrace.settings_title')); ?>
@@ -11,12 +10,12 @@ $h = fn($s) => htmlspecialchars((string) $s, ENT_QUOTES);
 
     <div class="alert alert-info u-fs-13 u-mb-12 u-d-flex u-wrap u-gap-16">
         <span><strong><?php echo t('siptrace.status_events_24h'); ?>:</strong> <?php echo (int) ($status['rows'] ?? 0); ?></span>
-        <span><strong><?php echo t('siptrace.status_last_event'); ?>:</strong> <?php echo $h(!empty($status['last']) ? $status['last'] : '—'); ?></span>
-        <span><strong><?php echo t('siptrace.status_files'); ?>:</strong> <?php echo (int) ($status['files'] ?? 0); ?> (<?php echo $h(number_format(((int) ($status['bytes'] ?? 0)) / 1048576, 2)); ?> MB)</span>
+        <span><strong><?php echo t('siptrace.status_last_event'); ?>:</strong> <?php echo h(!empty($status['last']) ? $status['last'] : '—'); ?></span>
+        <span><strong><?php echo t('siptrace.status_files'); ?>:</strong> <?php echo (int) ($status['files'] ?? 0); ?> (<?php echo h(number_format(((int) ($status['bytes'] ?? 0)) / 1048576, 2)); ?> MB)</span>
     </div>
 
     <form method="POST" autocomplete="off">
-        <input type="hidden" name="csrf_token" value="<?php echo $h($csrf); ?>">
+        <input type="hidden" name="csrf_token" value="<?php echo h($csrf); ?>">
         <div class="form-group">
             <label class="form-label u-check-label">
                 <input type="hidden" name="capture" value="0">

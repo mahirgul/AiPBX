@@ -84,7 +84,7 @@
       html += '<div class="u-strong">' + esc(p.title) + '</div>';
     }
     if (Array.isArray(p.rows) && p.rows.length > 0) {
-      html += '<div class="u-mt-6 u-overflow-x-auto"><table class="table table-sm u-fs-12 u-mb-0">';
+      html += '<div class="table-responsive u-mt-6"><table class="data-table u-fs-12">';
       if (Array.isArray(p.labels) && p.labels.length > 0) {
         html += '<thead><tr>' + p.labels.map((l) => '<th>' + esc(l) + '</th>').join('') + '</tr></thead>';
       }
