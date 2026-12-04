@@ -550,6 +550,23 @@ function check_conventions(): void
         }
     }
 
+    // 0i) HTML built in JavaScript follows the same UI Kit as the views: the old table and modal
+    //     markup is not allowed in assets/js either. assistant.js built a "table table-sm" with its
+    //     own frame until 2026-12-04, invisible to rule 0h, which reads only templates/views.
+    //     Proven with a passing and a failing fixture: a temporary assets/js file containing
+    //     class="table table-sm" fails this rule, the tree without it passes.
+    $n++;
+    foreach (glob(SMOKE_ROOT . '/assets/js/*.js') ?: [] as $f) {
+        if (preg_match('/\.min\.js$/', basename($f))) { continue; }
+        $src = (string) file_get_contents($f);
+        if (preg_match('/class=["\']table(?:[ "\'])/', $src)) {
+            fail('conventions', $rel($f), 'JS builds old table markup: use the data-table/table-responsive classes of uiTableOpen(), see /ui-kit');
+        }
+        if (preg_match('/class=["\'](?:modal fade|modal-dialog|modal-content|modal-backdrop|btn-close)["\']/', $src, $m)) {
+            fail('conventions', $rel($f), "JS builds old markup {$m[0]}: use the shared modal, see /ui-kit");
+        }
+    }
+
     // 0d) Every <div> a view opens it closes. My Phone closed one too many, which closed the page's
     //     .app-container early and pushed its window and the footer out of it (2026-11-06).
     $n++;

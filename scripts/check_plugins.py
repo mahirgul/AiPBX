@@ -110,6 +110,7 @@ class PluginValidator:
         self._validate_settings_schema()
         self._validate_settings_usage_in_code()
         self._validate_database_schema()
+        self._validate_view_markup()
 
         if self.check_php_syntax:
             self._validate_php_syntax()
@@ -382,6 +383,39 @@ class PluginValidator:
                 for created in created_tables:
                     if created not in declared_tables:
                         self.add_warning(f"schema.sql creates table '{created}', but it is not listed in plugin.json 'tables'")
+
+    def _validate_view_markup(self) -> None:
+        """A plugin's admin/user pages are portal screens: the shared UI Kit owns the table frame
+        and fixed inline styles drift exactly like templates/views (web/bin/smoke.php rules 0c
+        and 0h, 2026-11-06). The same limits apply to plugin view files; lib/, worker/ and other
+        code that only builds strings is out of scope."""
+        for view_dir in ("admin", "user"):
+            dir_path = os.path.join(self.plugin_dir, view_dir)
+            if not os.path.isdir(dir_path):
+                continue
+            for root_dir, _, files in os.walk(dir_path):
+                for file_name in sorted(files):
+                    if not file_name.endswith(".php"):
+                        continue
+                    path = os.path.join(root_dir, file_name)
+                    rel = os.path.relpath(path, self.plugin_dir)
+                    try:
+                        with open(path, "r", encoding="utf-8", errors="replace") as f:
+                            src = f.read()
+                    except OSError:
+                        continue
+
+                    if re.search(r"<table\b", src, re.IGNORECASE):
+                        self.add_error(f"{rel}: hand-written <table>: use uiTableOpen() / uiTableClose() (see /ui-kit)")
+
+                    # Fixed inline styles: strip script/style blocks and PHP first — display:
+                    # toggles and values PHP computes are allowed, like smoke rule 0c.
+                    html = re.sub(r"<script\b.*?</script>|<style\b.*?</style>|<\?(?:php|=).*?\?>", "", src, flags=re.IGNORECASE | re.DOTALL)
+                    for m in re.finditer(r'<[a-zA-Z][^<>]*?\sstyle="([^"@]*)"', html):
+                        style = m.group(1)
+                        if re.match(r"^\s*(display:\s*[\w-]+;?\s*)?$", style) or "url(" in style or "--" in style:
+                            continue
+                        self.add_error(f'{rel}: fixed inline style "{style}": use a class (see assets/css/ui/utilities.css)')
 
     def _validate_php_syntax(self) -> None:
         """Run php -l on every PHP file in this plugin."""

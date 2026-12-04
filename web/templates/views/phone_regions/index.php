@@ -1,5 +1,4 @@
 <?php
-$h = static fn($v): string => htmlspecialchars((string) $v, ENT_QUOTES);
 $regionTabs = [
     'regions'  => ['label' => t('phones.region_title'), 'icon' => 'fa-map-marker-alt', 'badge' => (string) count($regions)],
     'defaults' => ['label' => t('phones.region_defaults_title'), 'icon' => 'fa-phone'],
@@ -29,15 +28,15 @@ if (!isset($regionTabs[$activeRegionTab])) {
     ]); ?>
         <?php foreach ($regions as $r): ?>
             <tr>
-                <td><?php echo $h($r['name']); ?><?php if (!empty($r['is_default'])): ?> <span class="badge badge-secondary"><?php echo t('phones.region_default'); ?></span><?php endif; ?></td>
-                <td><?php echo $r['sip_server'] !== '' ? $h($r['sip_server']) : '<span class="u-muted">' . t('phones.region_general') . '</span>'; ?></td>
-                <td><?php echo $r['transport'] !== '' ? $h(strtoupper((string) $r['transport'])) : '<span class="u-muted">' . t('phones.region_general') . '</span>'; ?></td>
+                <td><?php echo h($r['name']); ?><?php if (!empty($r['is_default'])): ?> <span class="badge badge-secondary"><?php echo t('phones.region_default'); ?></span><?php endif; ?></td>
+                <td><?php echo $r['sip_server'] !== '' ? h($r['sip_server']) : '<span class="u-muted">' . t('phones.region_general') . '</span>'; ?></td>
+                <td><?php echo $r['transport'] !== '' ? h(strtoupper((string) $r['transport'])) : '<span class="u-muted">' . t('phones.region_general') . '</span>'; ?></td>
                 <td><?php echo (int) ($phoneCounts[(int) $r['id']] ?? 0); ?></td>
                 <td class="text-right u-nowrap">
                     <button type="button" class="btn btn-icon btn-xs btn-secondary" onclick="phonesEditRegion(<?php echo (int) $r['id']; ?>)"><i class="fas fa-edit"></i></button>
                     <?php if (empty($r['is_default'])): ?>
-                    <form method="POST" class="u-inline" onsubmit="return confirm(<?php echo $h(json_encode(t('phones.region_delete_confirm'))); ?>);">
-                        <input type="hidden" name="csrf_token" value="<?php echo $h($csrf); ?>">
+                    <form method="POST" class="u-inline" onsubmit="return confirm(<?php echo h(json_encode(t('phones.region_delete_confirm'))); ?>);">
+                        <input type="hidden" name="csrf_token" value="<?php echo h($csrf); ?>">
                         <input type="hidden" name="delete_region" value="1">
                         <input type="hidden" name="region_id" value="<?php echo (int) $r['id']; ?>">
                         <button type="submit" class="btn btn-icon btn-xs btn-danger"><i class="fas fa-trash"></i></button>
@@ -50,41 +49,41 @@ if (!isset($regionTabs[$activeRegionTab])) {
     </div>
 
 <datalist id="regionLocalIps">
-    <?php foreach ($localIps as $ip): ?><option value="<?php echo $h($ip); ?>"><?php endforeach; ?>
+    <?php foreach ($localIps as $ip): ?><option value="<?php echo h($ip); ?>"><?php endforeach; ?>
 </datalist>
 
 <div data-tab-pane="defaults"<?php echo $activeRegionTab === 'defaults' ? '' : ' hidden'; ?>>
     <div class="u-muted u-fs-12 u-mb-12"><?php echo t('phones.region_defaults_help'); ?> <?php echo t('phones.addresses_help'); ?></div>
     <form method="POST" action="/phone-regions?tab=defaults" autocomplete="off">
-        <input type="hidden" name="csrf_token" value="<?php echo $h($csrf); ?>">
+        <input type="hidden" name="csrf_token" value="<?php echo h($csrf); ?>">
         <input type="hidden" name="save_phones" value="1">
         <div class="u-grid-2">
             <div class="form-group">
                 <label class="form-label"><?php echo t('phones.sip_server'); ?></label>
-                <input type="text" name="provision_sip_server" class="form-control" maxlength="255" list="regionLocalIps" value="<?php echo $h($settings['provision_sip_server']); ?>" placeholder="<?php echo $h(PhoneProvisionService::sipServer() === $settings['provision_sip_server'] ? '' : PhoneProvisionService::sipServer()); ?>">
+                <input type="text" name="provision_sip_server" class="form-control" maxlength="255" list="regionLocalIps" value="<?php echo h($settings['provision_sip_server']); ?>" placeholder="<?php echo h(PhoneProvisionService::sipServer() === $settings['provision_sip_server'] ? '' : PhoneProvisionService::sipServer()); ?>">
             </div>
             <div class="form-group">
                 <label class="form-label"><?php echo t('phones.sip_proxy'); ?></label>
-                <input type="text" name="provision_sip_proxy" class="form-control" maxlength="255" value="<?php echo $h($settings['provision_sip_proxy']); ?>" placeholder="<?php echo $h(t('phones.sip_proxy_none')); ?>">
+                <input type="text" name="provision_sip_proxy" class="form-control" maxlength="255" value="<?php echo h($settings['provision_sip_proxy']); ?>" placeholder="<?php echo h(t('phones.sip_proxy_none')); ?>">
             </div>
             <div class="form-group">
                 <label class="form-label"><?php echo t('phones.base_url'); ?></label>
-                <input type="text" name="provision_base_url" class="form-control" maxlength="300" value="<?php echo $h($settings['provision_base_url']); ?>" placeholder="<?php echo $h(ForgotPasswordService::portalUrl()); ?>">
+                <input type="text" name="provision_base_url" class="form-control" maxlength="300" value="<?php echo h($settings['provision_base_url']); ?>" placeholder="<?php echo h(ForgotPasswordService::portalUrl()); ?>">
                 <div class="text-muted u-fs-11"><?php echo t('phones.provision_base_url_https_help'); ?></div>
             </div>
             <div class="form-group">
                 <label class="form-label"><?php echo t('phones.syslog'); ?></label>
-                <input type="text" name="provision_syslog" class="form-control" maxlength="15" list="regionLocalIps" value="<?php echo $h($settings['provision_syslog']); ?>" placeholder="<?php echo $h(t('phones.sip_proxy_none')); ?>">
+                <input type="text" name="provision_syslog" class="form-control" maxlength="15" list="regionLocalIps" value="<?php echo h($settings['provision_syslog']); ?>" placeholder="<?php echo h(t('phones.sip_proxy_none')); ?>">
                 <div class="text-muted u-fs-11"><?php echo t('phones.syslog_help'); ?></div>
             </div>
             <div class="form-group">
                 <label class="form-label"><?php echo t('phones.ntp'); ?></label>
-                <input type="text" name="provision_ntp" class="form-control" value="<?php echo $h($settings['provision_ntp']); ?>" required>
+                <input type="text" name="provision_ntp" class="form-control" value="<?php echo h($settings['provision_ntp']); ?>" required>
                 <div class="text-muted u-fs-11"><?php echo t('phones.ntp_help'); ?></div>
             </div>
             <div class="form-group">
                 <label class="form-label"><?php echo t('phones.allowed_networks'); ?></label>
-                <textarea name="provision_allowed_networks" class="form-control" rows="3" placeholder="192.168.1.0/24&#10;10.0.0.0/8"><?php echo $h($settings['provision_allowed_networks']); ?></textarea>
+                <textarea name="provision_allowed_networks" class="form-control" rows="3" placeholder="192.168.1.0/24&#10;10.0.0.0/8"><?php echo h($settings['provision_allowed_networks']); ?></textarea>
                 <div class="text-muted u-fs-11"><?php echo t('phones.provision_networks_required'); ?></div>
             </div>
             <div class="form-group">
@@ -165,7 +164,7 @@ if (!isset($regionTabs[$activeRegionTab])) {
                 </div>
                 <div class="form-group">
                     <label class="form-label"><?php echo t('phones.region_sip443_sources'); ?></label>
-                    <input type="text" name="sip443_sources" id="region_sip443_sources" class="form-control" maxlength="1000" placeholder="203.0.113.7, 198.51.100.0/24" data-portal="<?php echo $h(strtolower(CertificateService::domain())); ?>">
+                    <input type="text" name="sip443_sources" id="region_sip443_sources" class="form-control" maxlength="1000" placeholder="203.0.113.7, 198.51.100.0/24" data-portal="<?php echo h(strtolower(CertificateService::domain())); ?>">
                     <small class="u-hint"><?php echo t('phones.region_sip443_sources_help'); ?></small>
                 </div>
                 <div class="form-group">

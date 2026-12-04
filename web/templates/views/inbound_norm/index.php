@@ -4,7 +4,6 @@
  * Laid out like Outbound Call Normalization. Script: assets/js/inbound_norm.js,
  * styles: assets/css/pages/dialplan_rules.css.
  */
-$h = static fn($v): string => htmlspecialchars((string) $v, ENT_QUOTES);
 $tabs = [
     'all' => ['fa-list', t('inbound_norm.tab_all')],
     'caller' => ['fa-user', t('inbound_norm.target_caller')],
@@ -12,7 +11,7 @@ $tabs = [
 ];
 $trunkOptions = '<option value="">' . t('inbound_norm.all_trunks') . '</option>';
 foreach ($trunks as $trunk) {
-    $trunkOptions .= '<option value="' . $h($trunk) . '">' . $h($trunk) . '</option>';
+    $trunkOptions .= '<option value="' . h($trunk) . '">' . h($trunk) . '</option>';
 }
 ?>
 <link rel="stylesheet" href="<?php echo asset('/assets/css/pages/dialplan_rules.css'); ?>">
@@ -43,12 +42,12 @@ foreach ($trunks as $trunk) {
                 <div class="dpr-setting-title"><?php echo t('inbound_norm.presets_title'); ?></div>
                 <div class="dpr-setting-desc"><?php echo t('inbound_norm.presets_help'); ?></div>
             </div>
-            <form method="POST" class="dpr-country-form" onsubmit="return confirmLoadDefaults(this);" data-confirm-tmpl="<?php echo $h(t('inbound_norm.confirm_presets')); ?>" data-msg-required="<?php echo $h(t('dialplan_rules.err_country_required')); ?>">
-                <input type="hidden" name="csrf_token" value="<?php echo $h($csrf); ?>">
+            <form method="POST" class="dpr-country-form" onsubmit="return confirmLoadDefaults(this);" data-confirm-tmpl="<?php echo h(t('inbound_norm.confirm_presets')); ?>" data-msg-required="<?php echo h(t('dialplan_rules.err_country_required')); ?>">
+                <input type="hidden" name="csrf_token" value="<?php echo h($csrf); ?>">
                 <input type="hidden" name="load_presets" value="1">
                 <select name="country_code" class="form-control form-control-sm">
                     <option value=""><?php echo t('dialplan_rules.country_none'); ?></option>
-                    <?php foreach ($countries as $cc => $name): ?><option value="<?php echo $h($cc); ?>"><?php echo $h($name); ?> (+<?php echo $h($cc); ?>)</option><?php endforeach; ?>
+                    <?php foreach ($countries as $cc => $name): ?><option value="<?php echo h($cc); ?>"><?php echo h($name); ?> (+<?php echo h($cc); ?>)</option><?php endforeach; ?>
                 </select>
                 <button type="submit" class="btn btn-secondary btn-sm"><i class="fas fa-magic"></i> <?php echo t('inbound_norm.presets_load'); ?></button>
             </form>
@@ -86,21 +85,21 @@ foreach ($trunks as $trunk) {
                 <?php foreach ($shown as $r):
                     $steps = [];
                     if ((int) $r['strip_front'] > 0) { $steps[] = t('dialplan_rules.strip_front') . ' <b>' . (int) $r['strip_front'] . '</b>'; }
-                    if ((string) $r['prepend'] !== '') { $steps[] = t('dialplan_rules.prepend') . ' <code>' . $h($r['prepend']) . '</code>'; }
+                    if ((string) $r['prepend'] !== '') { $steps[] = t('dialplan_rules.prepend') . ' <code>' . h($r['prepend']) . '</code>'; }
                 ?>
                     <tr class="<?php echo empty($r['is_active']) ? 'dpr-row-off' : ''; ?>">
-                        <td><div class="u-strong"><?php echo $h($r['rule_name']); ?></div></td>
-                        <td><code class="dpr-pattern"><?php echo $h($r['match_pattern']); ?></code></td>
+                        <td><div class="u-strong"><?php echo h($r['rule_name']); ?></div></td>
+                        <td><code class="dpr-pattern"><?php echo h($r['match_pattern']); ?></code></td>
                         <td class="col-hide-mobile u-fs-12"><?php echo $steps ? implode(' · ', $steps) : '<span class="text-muted">—</span>'; ?></td>
-                        <td><?php echo $r['trunk_name'] !== null ? '<span class="badge badge-secondary">' . $h($r['trunk_name']) . '</span>' : '<span class="badge badge-secondary">' . t('inbound_norm.all_trunks') . '</span>'; ?></td>
+                        <td><?php echo $r['trunk_name'] !== null ? '<span class="badge badge-secondary">' . h($r['trunk_name']) . '</span>' : '<span class="badge badge-secondary">' . t('inbound_norm.all_trunks') . '</span>'; ?></td>
                         <?php if ($key === 'all'): ?><td><?php echo t('inbound_norm.target_' . $r['target']); ?></td><?php endif; ?>
                         <td><?php echo uiStatusToggleForm($r['id'], $r['is_active'], 'rule_id'); ?></td>
                         <?php if ($canEdit): ?>
                             <td class="text-right"><div class="table-actions-cell">
-                                <button type="button" class="btn btn-sm btn-icon" data-rule="<?php echo $h(json_encode($r)); ?>" onclick="openEditInboundRule(this)" title="<?php echo t('common.edit'); ?>"><i class="fas fa-edit"></i></button>
-                                <button type="button" class="btn btn-sm btn-icon" data-rule="<?php echo $h(json_encode($r)); ?>" onclick="openCopyInboundRule(this)" title="<?php echo t('inbound_norm.copy'); ?>"><i class="fas fa-copy"></i></button>
-                                <form method="POST" class="u-d-inline" onsubmit="return confirm(<?php echo $h(json_encode(sprintf(t('dialplan_rules.confirm_delete'), $r['rule_name']))); ?>);">
-                                    <input type="hidden" name="csrf_token" value="<?php echo $h($csrf); ?>">
+                                <button type="button" class="btn btn-sm btn-icon" data-rule="<?php echo h(json_encode($r)); ?>" onclick="openEditInboundRule(this)" title="<?php echo t('common.edit'); ?>"><i class="fas fa-edit"></i></button>
+                                <button type="button" class="btn btn-sm btn-icon" data-rule="<?php echo h(json_encode($r)); ?>" onclick="openCopyInboundRule(this)" title="<?php echo t('inbound_norm.copy'); ?>"><i class="fas fa-copy"></i></button>
+                                <form method="POST" class="u-d-inline" onsubmit="return confirm(<?php echo h(json_encode(sprintf(t('dialplan_rules.confirm_delete'), $r['rule_name']))); ?>);">
+                                    <input type="hidden" name="csrf_token" value="<?php echo h($csrf); ?>">
                                     <input type="hidden" name="delete_rule" value="1">
                                     <input type="hidden" name="rule_id" value="<?php echo (int) $r['id']; ?>">
                                     <button type="submit" class="btn btn-sm btn-icon text-danger" title="<?php echo t('common.delete'); ?>"><i class="fas fa-trash-alt"></i></button>
@@ -128,7 +127,7 @@ foreach ($trunks as $trunk) {
             t('inbound_norm.field_target'),
             t('dialplan_rules.sim_col_rule'),
             ['label' => t('inbound_norm.sim_col_result'), 'class' => 'text-right'],
-        ], ['id' => 'inbound_sim_table', 'search' => false, 'class' => 'dpr-sim-table', 'attrs' => 'data-txt-waiting="' . $h(t('dialplan_rules.sim_waiting')) . '"' . ' ' . 'data-txt-no-rule="' . $h(t('inbound_norm.no_rule')) . '"' . ' ' . 'data-txt-caller="' . $h(t('inbound_norm.target_caller')) . '"' . ' ' . 'data-txt-did="' . $h(t('inbound_norm.target_did')) . '"']); ?><tr><td colspan="3" class="text-muted text-center"><?php echo t('dialplan_rules.sim_waiting'); ?></td></tr><?php echo uiTableClose(); ?>
+        ], ['id' => 'inbound_sim_table', 'search' => false, 'class' => 'dpr-sim-table', 'attrs' => 'data-txt-waiting="' . h(t('dialplan_rules.sim_waiting')) . '"' . ' ' . 'data-txt-no-rule="' . h(t('inbound_norm.no_rule')) . '"' . ' ' . 'data-txt-caller="' . h(t('inbound_norm.target_caller')) . '"' . ' ' . 'data-txt-did="' . h(t('inbound_norm.target_did')) . '"']); ?><tr><td colspan="3" class="text-muted text-center"><?php echo t('dialplan_rules.sim_waiting'); ?></td></tr><?php echo uiTableClose(); ?>
     </div>
 </div>
 
@@ -139,7 +138,7 @@ foreach ($trunks as $trunk) {
             <button type="button" class="btn btn-icon btn-secondary u-btn-pad" onclick="UIHelper.closeOverlayModal('inboundRuleModal')"><i class="fas fa-times"></i></button>
         </div>
         <form method="POST" id="inboundRuleForm">
-            <input type="hidden" name="csrf_token" value="<?php echo $h($csrf); ?>">
+            <input type="hidden" name="csrf_token" value="<?php echo h($csrf); ?>">
             <input type="hidden" name="save_rule" value="1">
             <input type="hidden" name="rule_id" id="inbound_rule_id" value="0">
             <div class="modal-body">

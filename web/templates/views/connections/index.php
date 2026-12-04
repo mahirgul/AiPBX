@@ -1,20 +1,19 @@
 <?php
-$h = fn($v) => htmlspecialchars((string) $v, ENT_QUOTES);
 $kindLabel = fn(string $k): string => match ($k) { 'odoo' => 'Odoo', 'erpnext' => 'ERPNext', default => t('connections.kind_generic') };
 ?>
 
 <?php if (!empty($message)): ?>
-    <div class="alert alert-success"><i class="fas fa-check-circle"></i> <?php echo $h($message); ?></div>
+    <div class="alert alert-success"><i class="fas fa-check-circle"></i> <?php echo h($message); ?></div>
 <?php endif; ?>
 <?php if (!empty($error)): ?>
-    <div class="alert alert-danger"><i class="fas fa-exclamation-triangle"></i> <?php echo $h($error); ?></div>
+    <div class="alert alert-danger"><i class="fas fa-exclamation-triangle"></i> <?php echo h($error); ?></div>
 <?php endif; ?>
 
 <?php if (!empty($pack)): ?>
 <div class="card u-mb-16">
     <?php echo uiPageHeader('fa-box-open', t('connections.pack_title')); ?>
     <p class="u-fs-13"><?php echo t('connections.pack_desc'); ?></p>
-    <textarea id="connectionPack" class="form-control u-fs-12" rows="14" readonly><?php echo $h($pack); ?></textarea>
+    <textarea id="connectionPack" class="form-control u-fs-12" rows="14" readonly><?php echo h($pack); ?></textarea>
     <button type="button" class="btn btn-primary btn-sm u-mt-10" onclick="UIHelper.copyToClipboard(document.getElementById('connectionPack').value, <?php echo jsArg(t('connections.pack_copied')); ?>)">
         <i class="fas fa-copy"></i> <?php echo t('connections.pack_copy'); ?>
     </button>
@@ -47,25 +46,25 @@ $kindLabel = fn(string $k): string => match ($k) { 'odoo' => 'Odoo', 'erpnext' =
         <?php else: ?>
             <?php foreach ($connections as $c): $code = (int) ($c['last_status_code'] ?? 0); ?>
                 <tr>
-                    <td class="u-strong"><?php echo $h($c['name']); ?>
+                    <td class="u-strong"><?php echo h($c['name']); ?>
                         <?php if (empty($c['is_active'])): ?> <span class="badge badge-secondary"><?php echo t('connections.off'); ?></span><?php endif; ?>
                     </td>
-                    <td><span class="badge badge-secondary"><?php echo $h($kindLabel((string) $c['kind'])); ?></span></td>
-                    <td class="col-hide-mobile u-fs-12"><code><?php echo $h($c['target_url'] ?? ''); ?></code></td>
+                    <td><span class="badge badge-secondary"><?php echo h($kindLabel((string) $c['kind'])); ?></span></td>
+                    <td class="col-hide-mobile u-fs-12"><code><?php echo h($c['target_url'] ?? ''); ?></code></td>
                     <td class="u-fs-12">
                         <?php if (empty($c['last_triggered_at'])): ?>
                             <span class="u-muted"><?php echo t('connections.never'); ?></span>
                         <?php else: ?>
-                            <span class="badge <?php echo $code >= 200 && $code < 300 ? 'badge-success' : 'badge-danger'; ?>"><?php echo $code ?: '—'; ?></span>
-                            <?php echo $h($c['last_triggered_at']); ?>
+                            <?php echo uiBoolBadge($code >= 200 && $code < 300, (string) ($code ?: '—'), null, '', 'danger'); ?>
+                            <?php echo h($c['last_triggered_at']); ?>
                             <?php if (!empty($c['last_error']) && ($code < 200 || $code >= 300)): ?>
-                                <div class="u-muted u-fs-11"><?php echo $h(mb_substr((string) $c['last_error'], 0, 120)); ?></div>
+                                <div class="u-muted u-fs-11"><?php echo h(mb_substr((string) $c['last_error'], 0, 120)); ?></div>
                             <?php endif; ?>
                         <?php endif; ?>
                     </td>
                     <td class="col-hide-mobile u-fs-12">
-                        <code><?php echo $h($c['token_prefix'] ?? ''); ?></code>
-                        <div class="u-muted u-fs-11"><?php echo !empty($c['last_used_at']) ? $h($c['last_used_at'] . ' · ' . ($c['last_used_ip'] ?? '')) : t('connections.never'); ?></div>
+                        <code><?php echo h($c['token_prefix'] ?? ''); ?></code>
+                        <div class="u-muted u-fs-11"><?php echo !empty($c['last_used_at']) ? h($c['last_used_at'] . ' · ' . ($c['last_used_ip'] ?? '')) : t('connections.never'); ?></div>
                     </td>
                     <td class="text-right u-nowrap">
                         <?php $on = !empty($c['is_active']); ?>
@@ -73,14 +72,14 @@ $kindLabel = fn(string $k): string => match ($k) { 'odoo' => 'Odoo', 'erpnext' =
                             <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
                             <input type="hidden" name="action" value="<?php echo $on ? 'disable' : 'enable'; ?>">
                             <input type="hidden" name="connection_id" value="<?php echo (int) $c['id']; ?>">
-                            <button type="submit" class="btn btn-icon <?php echo $on ? 'btn-success' : 'btn-secondary'; ?> btn-sm" title="<?php echo $h(t($on ? 'connections.act_disable' : 'connections.act_enable')); ?>"><i class="fas <?php echo $on ? 'fa-toggle-on' : 'fa-toggle-off'; ?>"></i></button>
+                            <button type="submit" class="btn btn-icon <?php echo $on ? 'btn-success' : 'btn-secondary'; ?> btn-sm" title="<?php echo h(t($on ? 'connections.act_disable' : 'connections.act_enable')); ?>"><i class="fas <?php echo $on ? 'fa-toggle-on' : 'fa-toggle-off'; ?>"></i></button>
                         </form>
                         <?php foreach (['test' => ['fa-paper-plane', 'btn-secondary', ''], 'rotate' => ['fa-rotate', 'btn-secondary', t('connections.confirm_rotate')], 'delete' => ['fa-trash-alt', 'btn-danger', t('connections.confirm_delete')]] as $act => [$icon, $cls, $confirm]): ?>
                             <form method="POST" class="u-d-inline"<?php echo $confirm !== '' ? ' onsubmit="return confirm(' . jsArg($confirm) . ');"' : ''; ?>>
                                 <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
                                 <input type="hidden" name="action" value="<?php echo $act; ?>">
                                 <input type="hidden" name="connection_id" value="<?php echo (int) $c['id']; ?>">
-                                <button type="submit" class="btn btn-icon <?php echo $cls; ?> btn-sm" title="<?php echo $h(t('connections.act_' . $act)); ?>"><i class="fas <?php echo $icon; ?>"></i></button>
+                                <button type="submit" class="btn btn-icon <?php echo $cls; ?> btn-sm" title="<?php echo h(t('connections.act_' . $act)); ?>"><i class="fas <?php echo $icon; ?>"></i></button>
                             </form>
                         <?php endforeach; ?>
                     </td>

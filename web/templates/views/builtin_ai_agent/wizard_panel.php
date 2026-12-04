@@ -15,11 +15,11 @@ $icons = ['plugins' => '🧩', 'models' => '🧠', 'voice' => '🔊', 'knowledge
 $n = 0;
 ?>
 <link rel="stylesheet" href="<?php echo asset('/assets/css/pages/ai_wizard.css'); ?>">
-    <p><?php echo $h(t('builtin_ai_agent.wizard_help')); ?></p>
+    <p><?php echo h(t('builtin_ai_agent.wizard_help')); ?></p>
     <div class="u-card-pad">
-        <progress class="aiw-progress" max="<?php echo $total; ?>" value="<?php echo $done; ?>" aria-label="<?php echo $h(sprintf(t('builtin_ai_agent.wizard_progress'), $done, $total)); ?>"></progress>
+        <progress class="aiw-progress" max="<?php echo $total; ?>" value="<?php echo $done; ?>" aria-label="<?php echo h(sprintf(t('builtin_ai_agent.wizard_progress'), $done, $total)); ?>"></progress>
         <?php if ($current === null): ?>
-            <div class="aiw-finished"><span class="aiw-emoji" aria-hidden="true">🎉</span> <?php echo $h(t('builtin_ai_agent.wizard_finished')); ?></div>
+            <div class="aiw-finished"><span class="aiw-emoji" aria-hidden="true">🎉</span> <?php echo h(t('builtin_ai_agent.wizard_finished')); ?></div>
         <?php endif; ?>
         <ol class="aiw-steps">
             <?php foreach ($steps as $key => $step): $n++;
@@ -29,14 +29,14 @@ $n = 0;
                     <div class="aiw-card">
                         <div class="aiw-head">
                             <span class="aiw-emoji" aria-hidden="true"><?php echo $icons[$key] ?? '•'; ?></span>
-                            <strong class="aiw-title"><?php echo $h(t('builtin_ai_agent.wizard_' . $key)); ?></strong>
-                            <span class="aiw-chip"><?php echo $h($step['done'] ? t('builtin_ai_agent.wizard_done') : ($key === $current ? t('builtin_ai_agent.wizard_current') : t('builtin_ai_agent.wizard_open'))); ?></span>
+                            <strong class="aiw-title"><?php echo h(t('builtin_ai_agent.wizard_' . $key)); ?></strong>
+                            <span class="aiw-chip"><?php echo h($step['done'] ? t('builtin_ai_agent.wizard_done') : ($key === $current ? t('builtin_ai_agent.wizard_current') : t('builtin_ai_agent.wizard_open'))); ?></span>
                         </div>
-                        <?php if ($step['info'] !== ''): ?><div class="aiw-info"><?php echo $h($step['info']); ?></div><?php endif; ?>
+                        <?php if ($step['info'] !== ''): ?><div class="aiw-info"><?php echo h($step['info']); ?></div><?php endif; ?>
                         <?php if ($key === $current): ?>
-                            <p class="aiw-help"><?php echo $h(t('builtin_ai_agent.wizard_' . $key . '_help')); ?></p>
+                            <p class="aiw-help"><?php echo h(t('builtin_ai_agent.wizard_' . $key . '_help')); ?></p>
                             <?php if ($key === 'test' && ($step['number'] ?? '') !== ''): ?>
-                                <p class="aiw-help"><strong><?php echo $h(sprintf(t('builtin_ai_agent.wizard_call'), $step['number'])); ?></strong></p>
+                                <p class="aiw-help"><strong><?php echo h(sprintf(t('builtin_ai_agent.wizard_call'), $step['number'])); ?></strong></p>
                             <?php endif; ?>
                         <?php endif; ?>
                         <div class="aiw-actions">
@@ -44,14 +44,14 @@ $n = 0;
                                 <?php foreach ($plugins as $slug => $enabled): ?>
                                     <?php if (!$enabled): ?>
                                         <form method="post" class="u-inline">
-                                            <input type="hidden" name="csrf_token" value="<?php echo $h($csrf_token); ?>">
-                                            <button type="submit" name="enable_plugin" value="<?php echo $h($slug); ?>" class="btn <?php echo $key === $current ? 'btn-sm btn-primary' : 'btn-xs btn-secondary'; ?>"><i class="fas fa-power-off"></i> <?php echo $h(sprintf(t('builtin_ai_agent.wizard_enable'), $slug)); ?></button>
+                                            <input type="hidden" name="csrf_token" value="<?php echo h($csrf_token); ?>">
+                                            <button type="submit" name="enable_plugin" value="<?php echo h($slug); ?>" class="btn <?php echo $key === $current ? 'btn-sm btn-primary' : 'btn-xs btn-secondary'; ?>"><i class="fas fa-power-off"></i> <?php echo h(sprintf(t('builtin_ai_agent.wizard_enable'), $slug)); ?></button>
                                         </form>
                                     <?php endif; ?>
                                 <?php endforeach; ?>
                             <?php endif; ?>
                             <?php foreach ($step['links'] as $href => $label): ?>
-                                <a href="<?php echo $h($href); ?>" class="btn <?php echo $key === $current ? 'btn-sm btn-primary' : 'btn-xs btn-ghost'; ?>"><?php echo $h(t($label)); ?> <i class="fas fa-arrow-right"></i></a>
+                                <a href="<?php echo h($href); ?>" class="btn <?php echo $key === $current ? 'btn-sm btn-primary' : 'btn-xs btn-ghost'; ?>"><?php echo h(t($label)); ?> <i class="fas fa-arrow-right"></i></a>
                             <?php endforeach; ?>
                         </div>
                     </div>

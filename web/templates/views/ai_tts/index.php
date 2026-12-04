@@ -5,7 +5,6 @@ $prompt_templates ??= [];
 $music_presets ??= [];
 $music_models ??= ['music_v1', 'music_v2', 'music_v2_5'];
 $max_music_prompt ??= 2000;
-$h = fn($s) => htmlspecialchars((string) $s, ENT_QUOTES);
 $localEnabled = class_exists('PluginManager') ? PluginManager::isEnabled('ailocal') : true;
 $cloudEnabled = class_exists('PluginManager') ? PluginManager::isEnabled('aicloud') : true;
 $configured = array_values(array_filter($providers, fn($p) => $p['configured'] && ((!empty($p['local']) && $localEnabled) || (empty($p['local']) && $cloudEnabled))));
@@ -42,7 +41,7 @@ $tabs = [
                         <label class="form-label"><?php echo t('ai_tts.field_provider'); ?></label>
                         <select id="ttsProvider" class="form-control">
                             <?php foreach ($configured as $p): ?>
-                                <option value="<?php echo $h($p['id']); ?>" data-max="<?php echo (int) $p['max_chars']; ?>"><?php echo $h($p['title']); ?></option>
+                                <option value="<?php echo h($p['id']); ?>" data-max="<?php echo (int) $p['max_chars']; ?>"><?php echo h($p['title']); ?></option>
                             <?php endforeach; ?>
                         </select>
                     </div>
@@ -52,7 +51,7 @@ $tabs = [
                     </div>
                     <div class="form-group">
                         <label class="form-label"><?php echo t('ai_tts.field_voice'); ?>
-                            <a href="#" onclick="ttsLoadVoices(true); return false;" class="u-fs-11 u-ml-6" title="<?php echo $h(t('ai_tts.refresh_voices')); ?>"><i class="fas fa-rotate"></i></a></label>
+                            <a href="#" onclick="ttsLoadVoices(true); return false;" class="u-fs-11 u-ml-6" title="<?php echo h(t('ai_tts.refresh_voices')); ?>"><i class="fas fa-rotate"></i></a></label>
                         <select id="ttsVoice" class="form-control"></select>
                     </div>
                     <div class="form-group">
@@ -67,7 +66,7 @@ $tabs = [
                             <select id="ttsTemplate" class="form-control">
                                 <option value=""><?php echo t('ai_tts.template_custom'); ?></option>
                                 <?php foreach ($prompt_templates as $tpl): ?>
-                                    <option value="<?php echo $h($tpl['id']); ?>"><?php echo $h($tpl['title']); ?></option>
+                                    <option value="<?php echo h($tpl['id']); ?>"><?php echo h($tpl['title']); ?></option>
                                 <?php endforeach; ?>
                             </select>
                             <small class="u-hint"><?php echo t('ai_tts.template_help'); ?></small>
@@ -75,7 +74,7 @@ $tabs = [
                     <?php endif; ?>
                     <div class="form-group">
                         <label class="form-label"><?php echo t('ai_tts.field_text'); ?></label>
-                        <textarea id="ttsText" class="form-control" rows="8" maxlength="<?php echo (int) $max_text; ?>" placeholder="<?php echo $h(t('ai_tts.text_placeholder')); ?>"></textarea>
+                        <textarea id="ttsText" class="form-control" rows="8" maxlength="<?php echo (int) $max_text; ?>" placeholder="<?php echo h(t('ai_tts.text_placeholder')); ?>"></textarea>
                         <div class="u-flex-between u-fs-11 u-muted u-mt-4"><span id="ttsCount">0</span><span id="ttsChunks"></span></div>
                     </div>
                     <?php if ($can_edit): ?>
@@ -103,7 +102,7 @@ $tabs = [
                         <label class="form-label" for="musicProvider"><?php echo t('ai_tts.field_provider'); ?></label>
                         <select id="musicProvider" class="form-control">
                             <?php foreach ($musicProviders as $mp): ?>
-                                <option value="<?php echo $h($mp['id']); ?>"><?php echo $h($mp['title']); ?></option>
+                                <option value="<?php echo h($mp['id']); ?>"><?php echo h($mp['title']); ?></option>
                             <?php endforeach; ?>
                         </select>
                     </div>
@@ -113,7 +112,7 @@ $tabs = [
                             <select id="musicPreset" class="form-control">
                                 <option value=""><?php echo t('ai_tts.music_preset_custom'); ?></option>
                                 <?php foreach ($music_presets as $pr): ?>
-                                    <option value="<?php echo $h($pr['id']); ?>"><?php echo $h($pr['label']); ?></option>
+                                    <option value="<?php echo h($pr['id']); ?>"><?php echo h($pr['label']); ?></option>
                                 <?php endforeach; ?>
                             </select>
                         </div>
@@ -131,7 +130,7 @@ $tabs = [
                         <label class="form-label" for="musicModel"><?php echo t('ai_tts.field_music_model'); ?></label>
                         <select id="musicModel" class="form-control">
                             <?php foreach ($music_models as $mm): ?>
-                                <option value="<?php echo $h($mm); ?>"><?php echo $h($mm); ?></option>
+                                <option value="<?php echo h($mm); ?>"><?php echo h($mm); ?></option>
                             <?php endforeach; ?>
                         </select>
                     </div>
@@ -145,7 +144,7 @@ $tabs = [
                 <div>
                     <div class="form-group">
                         <label class="form-label" for="musicPrompt"><?php echo t('ai_tts.field_music_prompt'); ?></label>
-                        <textarea id="musicPrompt" class="form-control" rows="8" maxlength="<?php echo (int) $max_music_prompt; ?>" placeholder="<?php echo $h(t('ai_tts.music_prompt_placeholder')); ?>"></textarea>
+                        <textarea id="musicPrompt" class="form-control" rows="8" maxlength="<?php echo (int) $max_music_prompt; ?>" placeholder="<?php echo h(t('ai_tts.music_prompt_placeholder')); ?>"></textarea>
                         <div class="u-flex-between u-fs-11 u-muted u-mt-4"><span id="musicCount">0</span><span><?php echo t('ai_tts.music_hint'); ?></span></div>
                     </div>
                     <?php if ($can_edit): ?>
@@ -175,23 +174,23 @@ $tabs = [
                     $isMusicRow = str_starts_with((string) $r['voice'], 'music:');
                 ?>
                     <tr>
-                        <td class="u-nowrap"><?php echo htmlspecialchars(formatDateTime($r['created_at'])); ?><div class="u-muted u-fs-11"><?php echo $h($r['created_by_name'] ?? ''); ?></div></td>
-                        <td><?php echo $h($titles[$r['provider']] ?? $r['provider']); ?></td>
+                        <td class="u-nowrap"><?php echo htmlspecialchars(formatDateTime($r['created_at'])); ?><div class="u-muted u-fs-11"><?php echo h($r['created_by_name'] ?? ''); ?></div></td>
+                        <td><?php echo h($titles[$r['provider']] ?? $r['provider']); ?></td>
                         <td class="u-fs-12">
                             <i class="fas <?php echo $isMusicRow ? 'fa-music u-primary' : 'fa-microphone u-muted'; ?>"></i>
-                            <?php echo $h($r['voice']); ?>
-                            <div class="u-muted u-fs-11"><?php echo $h($r['language']); ?></div>
+                            <?php echo h($r['voice']); ?>
+                            <div class="u-muted u-fs-11"><?php echo h($r['language']); ?></div>
                         </td>
-                        <td class="u-fs-12 u-maxw-360" title="<?php echo $h($r['text']); ?>"><?php echo $h(mb_strlen($r['text']) > 120 ? mb_substr($r['text'], 0, 120) . '…' : $r['text']); ?></td>
+                        <td class="u-fs-12 u-maxw-360" title="<?php echo h($r['text']); ?>"><?php echo h(mb_strlen($r['text']) > 120 ? mb_substr($r['text'], 0, 120) . '…' : $r['text']); ?></td>
                         <td><?php echo number_format((int) $r['chars'], 0, ',', '.'); ?></td>
                         <td><?php echo $dur($r['duration_ms'] !== null ? (int) $r['duration_ms'] : null); ?></td>
-                        <td class="u-fs-12"><?php echo $r['announcement'] ? '<i class="fas fa-check u-success"></i> ' . $h($r['announcement']) : '-'; ?></td>
+                        <td class="u-fs-12"><?php echo $r['announcement'] ? '<i class="fas fa-check u-success"></i> ' . h($r['announcement']) : '-'; ?></td>
                         <td class="u-text-right u-nowrap">
-                            <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick="ttsShow(<?php echo (int) $r['id']; ?>, <?php echo $h(json_encode(mb_substr($r['text'], 0, 60))); ?>, { isMusic: <?php echo $isMusicRow ? 'true' : 'false'; ?> })" title="<?php echo $h(t('ai_tts.play')); ?>"><i class="fas fa-play"></i></button>
+                            <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick="ttsShow(<?php echo (int) $r['id']; ?>, <?php echo h(json_encode(mb_substr($r['text'], 0, 60))); ?>, { isMusic: <?php echo $isMusicRow ? 'true' : 'false'; ?> })" title="<?php echo h(t('ai_tts.play')); ?>"><i class="fas fa-play"></i></button>
                             <a href="/api/ai_tts.php?action=audio&id=<?php echo (int) $r['id']; ?>&download=1" class="btn btn-icon btn-secondary btn-sm" data-no-spa="true" download title="MP3"><i class="fas fa-download"></i></a>
                             <?php if ($can_delete): ?>
-                                <form method="POST" class="u-inline" onsubmit="return confirm(<?php echo $h(json_encode(t('ai_tts.confirm_delete'))); ?>)">
-                                    <input type="hidden" name="csrf_token" value="<?php echo $h($csrf_token); ?>">
+                                <form method="POST" class="u-inline" onsubmit="return confirm(<?php echo h(json_encode(t('ai_tts.confirm_delete'))); ?>)">
+                                    <input type="hidden" name="csrf_token" value="<?php echo h($csrf_token); ?>">
                                     <input type="hidden" name="_tab" value="history">
                                     <input type="hidden" name="delete_tts_id" value="<?php echo (int) $r['id']; ?>">
                                     <button type="submit" class="btn btn-icon btn-danger btn-sm"><i class="fas fa-trash-alt"></i></button>
@@ -221,7 +220,7 @@ $tabs = [
                     <label class="form-label u-fs-11" for="ttsMohClass"><?php echo t('ai_tts.field_moh_class'); ?></label>
                     <select id="ttsMohClass" class="form-control form-control-sm u-w-180">
                         <?php foreach ($moh_classes as $mc): ?>
-                            <option value="<?php echo $h($mc['name']); ?>"><?php echo $h($mc['name']); ?></option>
+                            <option value="<?php echo h($mc['name']); ?>"><?php echo h($mc['name']); ?></option>
                         <?php endforeach; ?>
                         <?php if (!$moh_classes): ?>
                             <option value="default">default</option>

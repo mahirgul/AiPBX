@@ -1,6 +1,5 @@
 <?php
 /** @var string $csrf @var array $status @var int $logId @var ?string $log */
-$h = fn($s) => htmlspecialchars((string) $s, ENT_QUOTES);
 $caps = $status['caps'];
 $tunnels = $status['tunnels'];
 ?>
@@ -18,7 +17,7 @@ $tunnels = $status['tunnels'];
 <?php echo uiHelpBoxClose(); ?>
 
     <form method="POST" enctype="multipart/form-data" autocomplete="off" class="u-card-pad">
-        <input type="hidden" name="csrf_token" value="<?php echo $h($csrf); ?>">
+        <input type="hidden" name="csrf_token" value="<?php echo h($csrf); ?>">
         <div class="form-group">
             <label class="form-label" for="tunnel_name"><?php echo t('vpn.connection_name'); ?></label>
             <input type="text" name="tunnel_name" id="tunnel_name" class="form-control" maxlength="40" required>
@@ -70,26 +69,24 @@ $tunnels = $status['tunnels'];
 <div class="card u-mt-16">
     <div class="card-header">
         <div class="card-title">
-            <i class="fas fa-plug u-primary"></i> <?php echo $h($tunnel['name']); ?>
-            <span class="u-muted u-fs-12"><?php echo $tunnel['type'] === 'wg' ? 'WireGuard' : 'OpenVPN'; ?> · <?php echo $h($tunnel['remote']); ?></span>
-            <span class="badge <?php echo !empty($tunnel['online']) ? 'badge-success' : 'badge-warning'; ?> u-ml-8 u-fs-11">
-                <?php echo !$tunnel['enabled'] ? t('vpn.off') : (!empty($tunnel['online']) ? t('vpn.connected') : t('vpn.not_connected')); ?>
-            </span>
+            <i class="fas fa-plug u-primary"></i> <?php echo h($tunnel['name']); ?>
+            <span class="u-muted u-fs-12"><?php echo $tunnel['type'] === 'wg' ? 'WireGuard' : 'OpenVPN'; ?> · <?php echo h($tunnel['remote']); ?></span>
+            <?php echo uiBoolBadge(!empty($tunnel['online']), t('vpn.connected'), !$tunnel['enabled'] ? t('vpn.off') : t('vpn.not_connected'), 'u-ml-8 u-fs-11', 'warning'); ?>
         </div>
     </div>
     <div class="u-card-pad">
         <?php if ($tunnel['address'] !== ''): ?>
-            <p class="u-muted u-fs-12"><?php echo t('vpn.address'); ?>: <code><?php echo $h($tunnel['address']); ?></code> · <code><?php echo $h($tunnel['iface']); ?></code></p>
+            <p class="u-muted u-fs-12"><?php echo t('vpn.address'); ?>: <code><?php echo h($tunnel['address']); ?></code> · <code><?php echo h($tunnel['iface']); ?></code></p>
         <?php endif; ?>
         <?php if (!empty($tunnel['ignored'])): ?>
-            <p class="u-warning u-fs-12"><i class="fas fa-triangle-exclamation"></i> <?php echo sprintf(t('vpn.ignored'), $h(implode(', ', $tunnel['ignored']))); ?></p>
+            <p class="u-warning u-fs-12"><i class="fas fa-triangle-exclamation"></i> <?php echo sprintf(t('vpn.ignored'), h(implode(', ', $tunnel['ignored']))); ?></p>
         <?php endif; ?>
         <form method="POST" autocomplete="off">
-            <input type="hidden" name="csrf_token" value="<?php echo $h($csrf); ?>">
+            <input type="hidden" name="csrf_token" value="<?php echo h($csrf); ?>">
             <input type="hidden" name="tunnel_id" value="<?php echo (int) $tunnel['id']; ?>">
             <div class="form-group">
                 <label class="form-label" for="routes<?php echo (int) $tunnel['id']; ?>"><?php echo t('vpn.routes'); ?></label>
-                <input type="text" name="tunnel_routes" id="routes<?php echo (int) $tunnel['id']; ?>" class="form-control" value="<?php echo $h(implode(', ', $tunnel['routes'])); ?>">
+                <input type="text" name="tunnel_routes" id="routes<?php echo (int) $tunnel['id']; ?>" class="form-control" value="<?php echo h(implode(', ', $tunnel['routes'])); ?>">
             </div>
             <div class="form-group">
                 <label class="u-check-label-6">
@@ -114,7 +111,7 @@ $tunnels = $status['tunnels'];
 <?php if ($log !== null): ?>
 <div class="card u-mt-16" id="vpnLog">
     <div class="card-header"><div class="card-title"><i class="fas fa-scroll u-primary"></i> <?php echo t('vpn.show_log'); ?></div></div>
-    <pre class="u-card-pad u-m-0 u-overflow-x-auto u-fs-12"><?php echo $h($log !== '' ? $log : t('vpn.log_empty')); ?></pre>
+    <pre class="u-card-pad u-m-0 u-overflow-x-auto u-fs-12"><?php echo h($log !== '' ? $log : t('vpn.log_empty')); ?></pre>
 </div>
 <?php endif; ?>
 

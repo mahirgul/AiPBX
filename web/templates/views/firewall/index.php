@@ -11,7 +11,6 @@ $realCards = array_values(array_filter($cards, static fn(array $c): bool => empt
 $useCommon = count($realCards) > 1;
 $canEdit = hasModulePermission('firewall', 'edit');
 $canRemove = $canEdit || hasModulePermission('firewall', 'delete');
-$h = static fn($v): string => htmlspecialchars((string) $v, ENT_QUOTES);
 
 // Tabs: Common first (with more than one card), then every card. After a change the page stays on its tab.
 $tabs = [];
@@ -43,27 +42,27 @@ $confirmFor = static function (array $r, string $scope, ?array $card): string {
 };
 
 /** A small form with one button; $fields are its hidden inputs. */
-$button = static function (string $scope, array $fields, string $class, string $icon, string $label, string $confirm = '') use ($h, $csrf_token): string {
+$button = static function (string $scope, array $fields, string $class, string $icon, string $label, string $confirm = '') use ($csrf_token): string {
     $html = '<form method="POST" action="/firewall?card=' . urlencode($scope) . '" class="u-inline" autocomplete="off"'
-        . ($confirm !== '' ? ' onsubmit="return confirm(' . $h(json_encode($confirm)) . ');"' : '') . '>'
-        . '<input type="hidden" name="csrf_token" value="' . $h($csrf_token) . '">';
+        . ($confirm !== '' ? ' onsubmit="return confirm(' . h(json_encode($confirm)) . ');"' : '') . '>'
+        . '<input type="hidden" name="csrf_token" value="' . h($csrf_token) . '">';
     foreach ($fields as $k => $v) {
-        $html .= '<input type="hidden" name="' . $h($k) . '" value="' . $h($v) . '">';
+        $html .= '<input type="hidden" name="' . h($k) . '" value="' . h($v) . '">';
     }
-    return $html . '<button type="submit" class="btn ' . $class . '" title="' . $h($label) . '"><i class="fas ' . $icon . '"></i>'
-        . (str_contains($class, 'btn-icon') ? '' : ' ' . $h($label)) . '</button></form>';
+    return $html . '<button type="submit" class="btn ' . $class . '" title="' . h($label) . '"><i class="fas ' . $icon . '"></i>'
+        . (str_contains($class, 'btn-icon') ? '' : ' ' . h($label)) . '</button></form>';
 };
 
 /** One rule row. $scope: 'common' or an interface; $off: the rule is turned off (fw_disabled_rules). */
-$row = static function (array $r, string $scope, bool $off, ?array $card) use ($h, $button, $confirmFor, $canEdit, $canRemove, $useCommon, $realCards): string {
+$row = static function (array $r, string $scope, bool $off, ?array $card) use ($button, $confirmFor, $canEdit, $canRemove, $useCommon, $realCards): string {
     $custom = !empty($r['custom']);
     $dim = $off ? ' u-opacity-0-5' : '';
     $html = '<tr>';
-    $html .= '<td class="u-fw-700' . $dim . '">' . $h($r['port'] !== '' ? $r['port'] : '—') . '</td>';
-    $html .= '<td class="' . trim($dim) . '">' . ($r['protocol'] !== '' ? '<span class="badge badge-info">' . strtoupper($h($r['protocol'])) . '</span>' : '<span class="u-muted">—</span>') . '</td>';
-    $html .= '<td class="u-fs-12' . $dim . '">' . ($custom ? '<code class="u-fs-11 u-overflow-wrap-anywhere">' . $h($r['value']) . '</code>'
-        : ($r['source'] !== '' ? $h($r['source']) : '<span class="u-muted">' . t('firewall.source_any') . '</span>')) . '</td>';
-    $html .= '<td class="u-fs-12">' . $h($custom ? t('firewall.use_custom') : $r['use']) . ($off ? ' <span class="badge badge-secondary">' . t('firewall.off') . '</span>' : '') . '</td>';
+    $html .= '<td class="u-fw-700' . $dim . '">' . h($r['port'] !== '' ? $r['port'] : '—') . '</td>';
+    $html .= '<td class="' . trim($dim) . '">' . ($r['protocol'] !== '' ? '<span class="badge badge-info">' . strtoupper(h($r['protocol'])) . '</span>' : '<span class="u-muted">—</span>') . '</td>';
+    $html .= '<td class="u-fs-12' . $dim . '">' . ($custom ? '<code class="u-fs-11 u-overflow-wrap-anywhere">' . h($r['value']) . '</code>'
+        : ($r['source'] !== '' ? h($r['source']) : '<span class="u-muted">' . t('firewall.source_any') . '</span>')) . '</td>';
+    $html .= '<td class="u-fs-12">' . h($custom ? t('firewall.use_custom') : $r['use']) . ($off ? ' <span class="badge badge-secondary">' . t('firewall.off') . '</span>' : '') . '</td>';
     if ($scope === 'common' && $useCommon) {
         // Where the rule is open: a card's button closes or opens it on that card only.
         $html .= '<td class="u-fs-12">';
@@ -77,7 +76,7 @@ $row = static function (array $r, string $scope, bool $off, ?array $card) use ($
                 $html .= $canEdit && !$custom
                     ? $button('common', $fields, 'btn-xs ' . ($closed ? 'btn-secondary' : 'btn-success'), $closed ? 'fa-xmark' : 'fa-check', $c['iface'],
                         $closed ? '' : sprintf(t('firewall.close_on_card_confirm'), $c['iface'])) . ' '
-                    : '<span class="badge ' . ($closed ? 'badge-secondary' : 'badge-success') . '">' . $h($c['iface']) . '</span> ';
+                    : uiBoolBadge(!$closed, h($c['iface'])) . ' ';
             }
         }
         $html .= '</td>';
@@ -116,20 +115,18 @@ $table = static function (array $rules, array $off, string $scope, ?array $card,
 };
 
 /** Adding a rule, inside the tab it applies to. */
-$addForm = static function (string $scope) use ($h, $csrf_token): string {
+$addForm = static function (string $scope) use ($csrf_token): string {
     return '<form method="POST" action="/firewall?card=' . urlencode($scope) . '" autocomplete="off" class="u-flex-gap u-wrap u-ai-flex-end u-card-pad">'
-        . '<input type="hidden" name="csrf_token" value="' . $h($csrf_token) . '"><input type="hidden" name="add_rule" value="1"><input type="hidden" name="target" value="' . $h($scope) . '">'
+        . '<input type="hidden" name="csrf_token" value="' . h($csrf_token) . '"><input type="hidden" name="add_rule" value="1"><input type="hidden" name="target" value="' . h($scope) . '">'
         . '<div class="form-group u-m-0"><label class="form-label">' . t('firewall.field_port') . '</label><input type="text" name="port" class="form-control" placeholder="8080" required></div>'
         . '<div class="form-group u-m-0"><label class="form-label">' . t('firewall.field_protocol') . '</label><select name="protocol" class="form-control"><option value="tcp">TCP</option><option value="udp">UDP</option></select></div>'
-        . '<div class="form-group u-m-0"><label class="form-label">' . t('firewall.field_source') . '</label><input type="text" name="source_subnet" class="form-control" placeholder="192.168.1.0/24" title="' . $h(t('firewall.source_help')) . '"></div>'
+        . '<div class="form-group u-m-0"><label class="form-label">' . t('firewall.field_source') . '</label><input type="text" name="source_subnet" class="form-control" placeholder="192.168.1.0/24" title="' . h(t('firewall.source_help')) . '"></div>'
         . '<button type="submit" class="btn btn-primary"><i class="fas fa-plus"></i> ' . t('firewall.add_rule_submit') . '</button></form>';
 };
 ?>
 <div class="card">
     <?php echo uiPageHeaderOpen('fa-shield-halved', t('firewall.header_title'), 'firewallHelpBox'); ?>
-<span class="badge <?php echo $firewall['active'] ? 'badge-success' : 'badge-danger'; ?> u-fs-11">
-                <?php echo $firewall['active'] ? t('firewall.service_active') : t('firewall.service_inactive'); ?>
-            </span>
+<?php echo uiBoolBadge($firewall['active'], t('firewall.service_active'), t('firewall.service_inactive'), 'u-fs-11', 'danger'); ?>
 <?php echo uiPageHeaderActions(); ?>
 <?php echo uiPageHeaderClose(); ?>
 
@@ -141,7 +138,7 @@ $addForm = static function (string $scope) use ($h, $csrf_token): string {
     <div class="settings-tabs u-p-0-20">
         <?php foreach ($tabs as $key => $tab): ?>
             <button type="button" class="settings-tab-btn<?php echo $key === $active ? ' active' : ''; ?>" data-tab="fw<?php echo md5((string) $key); ?>" onclick="switchSettingsTab('fw<?php echo md5((string) $key); ?>', this)">
-                <i class="fas <?php echo $tab['icon']; ?>"></i> <?php echo $h($tab['label']); ?>
+                <i class="fas <?php echo $tab['icon']; ?>"></i> <?php echo h($tab['label']); ?>
             </button>
         <?php endforeach; ?>
     </div>
@@ -167,8 +164,8 @@ $addForm = static function (string $scope) use ($h, $csrf_token): string {
     <div id="tab_fw<?php echo md5($iface); ?>" class="settings-tab-pane<?php echo $iface === $active ? ' active' : ''; ?>"<?php echo $iface === $active ? '' : ' style="display: none;"'; ?>>
         <div class="u-p-4-20-12 u-d-flex u-wrap u-gap-8-12 u-ai-center u-jc-space-between">
             <div class="u-fs-12">
-                <strong><?php echo $h($iface); ?></strong>
-                <span class="u-muted"><?php echo $h($card['ips'] ? implode(', ', $card['ips']) : t('firewall.no_address')); ?></span>
+                <strong><?php echo h($iface); ?></strong>
+                <span class="u-muted"><?php echo h($card['ips'] ? implode(', ', $card['ips']) : t('firewall.no_address')); ?></span>
                 <?php if ($diffOnly): ?>
                     <span class="badge <?php echo $card['own'] ? 'badge-warning' : 'badge-info'; ?> u-ml-6">
                         <?php echo $card['own'] ? t('firewall.own_rules') : t('firewall.general_rules'); ?>
@@ -195,9 +192,9 @@ $addForm = static function (string $scope) use ($h, $csrf_token): string {
                     <div class="u-fw-700 u-fs-13 u-mb-8"><?php echo t('firewall.closed_common_title'); ?></div>
                     <?php foreach ($card['closed_common'] as $r): ?>
                         <div class="u-d-flex u-ai-center u-gap-8 u-fs-12 u-mb-6">
-                            <span class="u-fw-700"><?php echo $h($r['port'] !== '' ? $r['port'] : $r['value']); ?></span>
-                            <?php if ($r['protocol'] !== ''): ?><span class="badge badge-info"><?php echo strtoupper($h($r['protocol'])); ?></span><?php endif; ?>
-                            <span class="u-muted"><?php echo $h($r['source'] !== '' ? $r['source'] : $r['use']); ?></span>
+                            <span class="u-fw-700"><?php echo h($r['port'] !== '' ? $r['port'] : $r['value']); ?></span>
+                            <?php if ($r['protocol'] !== ''): ?><span class="badge badge-info"><?php echo strtoupper(h($r['protocol'])); ?></span><?php endif; ?>
+                            <span class="u-muted"><?php echo h($r['source'] !== '' ? $r['source'] : $r['use']); ?></span>
                             <?php if ($canEdit && empty($r['custom'])) {
                                 echo $button($iface, ['common_on_card' => 1, 'iface' => $iface, 'kind' => $r['kind'], 'value' => $r['value'], 'on' => 1], 'btn-xs btn-success', 'fa-check', t('firewall.open_here'));
                             } ?>

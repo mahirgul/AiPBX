@@ -317,6 +317,61 @@ class PluginValidatorTests(unittest.TestCase):
             self.assertFalse(v.validate())
             self.assertTrue(any("PHP syntax error" in e for e in v.errors))
 
+    def test_view_hand_written_table_rejected(self):
+        slug = "sample-plugin"
+        files = {
+            "plugin.json": valid_manifest(slug),
+            "admin/page.php": "<div><table class=\"table\"><tr><td>x</td></tr></table></div>",
+        }
+        with TempPluginTree(slug, files) as path:
+            v = PluginValidator(path, slug=slug, check_php_syntax=False)
+            self.assertFalse(v.validate())
+            self.assertTrue(any("hand-written <table>" in e for e in v.errors), v.errors)
+
+    def test_view_ui_table_helper_passes(self):
+        slug = "sample-plugin"
+        files = {
+            "plugin.json": valid_manifest(slug),
+            "admin/page.php": "<?php echo uiTableOpen(['Name']); ?><?php echo uiTableClose(); ?>",
+        }
+        with TempPluginTree(slug, files) as path:
+            v = PluginValidator(path, slug=slug, check_php_syntax=False)
+            self.assertTrue(v.validate(), v.errors)
+
+    def test_view_fixed_inline_style_rejected(self):
+        slug = "sample-plugin"
+        files = {
+            "plugin.json": valid_manifest(slug),
+            "user/page.php": "<span style=\"margin-top: 4px\">x</span>",
+        }
+        with TempPluginTree(slug, files) as path:
+            v = PluginValidator(path, slug=slug, check_php_syntax=False)
+            self.assertFalse(v.validate())
+            self.assertTrue(any("fixed inline style" in e for e in v.errors), v.errors)
+
+    def test_view_display_toggle_and_php_computed_style_pass(self):
+        slug = "sample-plugin"
+        files = {
+            "plugin.json": valid_manifest(slug),
+            "user/page.php": (
+                "<span style=\"display: none\">x</span>"
+                "<span style=\"<?php echo 'width:' . (int)$w . 'px'; ?>\">y</span>"
+            ),
+        }
+        with TempPluginTree(slug, files) as path:
+            v = PluginValidator(path, slug=slug, check_php_syntax=False)
+            self.assertTrue(v.validate(), v.errors)
+
+    def test_lib_code_with_table_not_scoped(self):
+        slug = "sample-plugin"
+        files = {
+            "plugin.json": valid_manifest(slug),
+            "lib/helper.php": "<?php $html = '<table class=\"table\"><tr><td>x</td></tr></table>'; ",
+        }
+        with TempPluginTree(slug, files) as path:
+            v = PluginValidator(path, slug=slug, check_php_syntax=False)
+            self.assertTrue(v.validate(), v.errors)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

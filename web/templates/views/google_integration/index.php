@@ -8,9 +8,7 @@ $redirect_uri = $settings['redirect_uri'] ?? '';
 
 <div class="card">
     <?php echo uiPageHeaderOpen('fas fa-user-shield u-primary', t('google_integration.header_title'), 'googleHelpBox'); ?>
-<span class="badge <?php echo $is_enabled ? 'badge-success' : 'badge-secondary'; ?> u-ml-8 u-fs-11">
-                <?php echo $is_enabled ? t('common.active') : t('common.passive'); ?>
-            </span>
+<?php echo uiBoolBadge($is_enabled, t('common.active'), t('common.passive'), 'u-ml-8 u-fs-11'); ?>
 <?php echo uiPageHeaderActions(); ?>
 
 <?php echo uiPageHeaderClose(); ?>

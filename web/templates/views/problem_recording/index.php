@@ -1,16 +1,15 @@
 <?php
 /** @var string $csrf @var array $diag */
-$h = fn($s) => htmlspecialchars((string) $s, ENT_QUOTES);
 $diag = $diag ?? ['running' => false, 'zips' => []];
 ?>
 <div class="card">
     <?php echo uiPageHeader('fa-file-medical', t('diag.title')); ?>
     <p class="u-fs-13 u-muted"><?php echo t('diag.desc'); ?></p>
     <form method="POST">
-        <input type="hidden" name="csrf_token" value="<?php echo $h($csrf); ?>">
+        <input type="hidden" name="csrf_token" value="<?php echo h($csrf); ?>">
         <?php if (!empty($diag['running'])): ?>
             <div class="u-d-flex u-ai-center u-gap-8 u-wrap">
-                <span class="badge badge-danger"><i class="fas fa-circle"></i> <?php echo $h(sprintf(t('diag.running_since'), formatTime((int) $diag['start'], true), (int) $diag['minutes'])); ?></span>
+                <span class="badge badge-danger"><i class="fas fa-circle"></i> <?php echo h(sprintf(t('diag.running_since'), formatTime((int) $diag['start'], true), (int) $diag['minutes'])); ?></span>
                 <button type="submit" name="diag_stop" value="1" class="btn btn-primary btn-sm"><i class="fas fa-stop"></i> <?php echo t('diag.stop'); ?></button>
             </div>
         <?php else: ?>
@@ -26,7 +25,7 @@ $diag = $diag ?? ['running' => false, 'zips' => []];
                 <div class="u-d-grid u-gtc-repeat-auto-fill-minmax-260-1fr u-gap-8">
                     <?php foreach (DiagService::OPT_KEYS as $optKey): ?>
                         <label class="u-check-label u-fs-12">
-                            <input type="checkbox" name="opt_<?php echo $h($optKey); ?>" value="1" class="u-check" <?php echo !empty($defaults[$optKey]) ? 'checked' : ''; ?>>
+                            <input type="checkbox" name="opt_<?php echo h($optKey); ?>" value="1" class="u-check" <?php echo !empty($defaults[$optKey]) ? 'checked' : ''; ?>>
                             <span><?php echo t('diag.opt_' . $optKey); ?></span>
                         </label>
                     <?php endforeach; ?>
@@ -38,12 +37,12 @@ $diag = $diag ?? ['running' => false, 'zips' => []];
         <?php echo uiTableOpen([t('diag.col_file'), t('diag.col_size'), ['label' => t('common.actions'), 'class' => 'text-right']], ['search' => false]); ?>
             <?php foreach ($diag['zips'] as $z): ?>
                 <tr>
-                    <td><code><?php echo $h($z['name']); ?></code></td>
-                    <td><?php echo $h(number_format($z['size'] / 1024, 0) . ' KB'); ?></td>
+                    <td><code><?php echo h($z['name']); ?></code></td>
+                    <td><?php echo h(number_format($z['size'] / 1024, 0) . ' KB'); ?></td>
                     <td class="text-right">
                         <form method="POST" class="u-d-inline" data-no-spa="true">
-                            <input type="hidden" name="csrf_token" value="<?php echo $h($csrf); ?>">
-                            <input type="hidden" name="name" value="<?php echo $h($z['name']); ?>">
+                            <input type="hidden" name="csrf_token" value="<?php echo h($csrf); ?>">
+                            <input type="hidden" name="name" value="<?php echo h($z['name']); ?>">
                             <button type="submit" name="diag_download" value="1" class="btn btn-xs btn-primary"><i class="fas fa-download"></i> <?php echo t('diag.download'); ?></button>
                             <button type="submit" name="diag_delete" value="1" class="btn btn-icon btn-xs btn-danger" title="<?php echo t('common.delete'); ?>" onclick="return confirm(<?php echo jsArg(t('diag.confirm_delete')); ?>);"><i class="fas fa-trash"></i></button>
                         </form>

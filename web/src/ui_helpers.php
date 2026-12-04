@@ -23,6 +23,15 @@ function uiStylesheets(): string {
 }
 
 /**
+ * HTML-escape for output, the same on every page. Until 2026-12-04 each view declared its own
+ * $h closure for this (four near-identical variants); they all became h() calls. Like the old
+ * closures it stringifies anything and quotes single and double quotes.
+ */
+function h(mixed $value): string {
+    return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
+/**
  * The title of a page, the same everywhere: bar, icon tile, title, then status badges on the left and
  * actions on the right, with the help button first. See /ui-kit.
  *
@@ -223,6 +232,19 @@ function uiRowActions(array $row, $editJsFn, $idFieldName, $deleteField, $confir
         $html .= uiDeleteForm($id, $idFieldName, $deleteField, $confirmMessage, $deleteTitle, $deleteIcon, $extraHidden);
     }
     return $html . '</div>';
+}
+
+/**
+ * The badge of a boolean state, the same on every page: green when $on, $offClass (grey by default)
+ * when not. $onLabel and $offLabel are ready HTML like t(); $offLabel falls back to $onLabel when
+ * null (a badge whose text stays and only the color changes), and a null $onLabel prints no text.
+ * $extraClass carries size and spacing utilities such as 'u-fs-11 u-ml-8'. A state with more than
+ * two looks, or one driven by a value rather than a boolean, is uiStatusBadge().
+ */
+function uiBoolBadge(bool $on, $onLabel = null, $offLabel = null, string $extraClass = '', string $offClass = 'secondary'): string {
+    $label = ($on ? $onLabel : $offLabel) ?? $onLabel;
+    return '<span class="badge badge-' . ($on ? 'success' : $offClass) . ($extraClass !== '' ? ' ' . $extraClass : '') . '">'
+        . ($label ?? '') . '</span>';
 }
 
 /**

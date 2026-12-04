@@ -1,6 +1,5 @@
 <?php
 /** @var string $csrf @var array $settings @var string $maskedSecret @var array $status */
-$h = fn($s) => htmlspecialchars((string) $s, ENT_QUOTES);
 $backend = $settings['storage_backend'];
 $inUse = $status['backend'] ?? '';
 $migration = $status['migration'] ?? [];
@@ -22,7 +21,7 @@ $localFiles = (int) ($status['local_files'] ?? 0);
 <?php echo uiHelpBoxClose(); ?>
 
     <form method="POST" autocomplete="off" class="u-card-pad" id="storageForm">
-        <input type="hidden" name="csrf_token" value="<?php echo $h($csrf); ?>">
+        <input type="hidden" name="csrf_token" value="<?php echo h($csrf); ?>">
 
         <div class="form-group">
             <label class="form-label"><?php echo t('storage.backend'); ?></label>
@@ -39,30 +38,30 @@ $localFiles = (int) ($status['local_files'] ?? 0);
             <div class="u-grid-2">
                 <div class="form-group">
                     <label class="form-label"><?php echo t('storage.endpoint'); ?></label>
-                    <input type="text" name="storage_s3_endpoint" class="form-control" value="<?php echo $h($settings['storage_s3_endpoint']); ?>" placeholder="https://minio.example.com:9000">
+                    <input type="text" name="storage_s3_endpoint" class="form-control" value="<?php echo h($settings['storage_s3_endpoint']); ?>" placeholder="https://minio.example.com:9000">
                     <small class="u-hint u-fs-11"><?php echo t('storage.endpoint_help'); ?></small>
                 </div>
                 <div class="form-group">
                     <label class="form-label"><?php echo t('storage.region'); ?></label>
-                    <input type="text" name="storage_s3_region" class="form-control" value="<?php echo $h($settings['storage_s3_region']); ?>" placeholder="us-east-1">
+                    <input type="text" name="storage_s3_region" class="form-control" value="<?php echo h($settings['storage_s3_region']); ?>" placeholder="us-east-1">
                 </div>
                 <div class="form-group">
                     <label class="form-label"><?php echo t('storage.bucket'); ?></label>
-                    <input type="text" name="storage_s3_bucket" class="form-control" value="<?php echo $h($settings['storage_s3_bucket']); ?>" placeholder="aipbx-chat">
+                    <input type="text" name="storage_s3_bucket" class="form-control" value="<?php echo h($settings['storage_s3_bucket']); ?>" placeholder="aipbx-chat">
                 </div>
                 <div class="form-group">
                     <label class="form-label"><?php echo t('storage.prefix'); ?></label>
-                    <input type="text" name="storage_s3_prefix" class="form-control" value="<?php echo $h($settings['storage_s3_prefix']); ?>" placeholder="pbx1">
+                    <input type="text" name="storage_s3_prefix" class="form-control" value="<?php echo h($settings['storage_s3_prefix']); ?>" placeholder="pbx1">
                     <small class="u-hint u-fs-11"><?php echo t('storage.prefix_help'); ?></small>
                 </div>
                 <div class="form-group">
                     <label class="form-label"><?php echo t('storage.access_key'); ?></label>
-                    <input type="text" name="storage_s3_access_key" class="form-control" value="<?php echo $h($settings['storage_s3_access_key']); ?>" autocomplete="off">
+                    <input type="text" name="storage_s3_access_key" class="form-control" value="<?php echo h($settings['storage_s3_access_key']); ?>" autocomplete="off">
                 </div>
                 <div class="form-group">
                     <label class="form-label"><?php echo t('storage.secret_key'); ?></label>
                     <input type="password" name="storage_s3_secret_key" class="form-control" value="" autocomplete="new-password"
-                           placeholder="<?php echo $h($maskedSecret !== '' ? $maskedSecret . ' · ' . t('storage.secret_keep') : ''); ?>">
+                           placeholder="<?php echo h($maskedSecret !== '' ? $maskedSecret . ' · ' . t('storage.secret_keep') : ''); ?>">
                 </div>
             </div>
             <label class="u-check-label-6" style="display: block;">
@@ -106,13 +105,13 @@ $localFiles = (int) ($status['local_files'] ?? 0);
                     ? sprintf(t('storage.migrate_running'), (int) $migration['moved'], (int) $migration['total'])
                     : sprintf(t('storage.migrate_done'), (int) $migration['moved'], (int) $migration['failed']); ?>
                 <?php if (!empty($migration['last_error'])): ?>
-                    <br><?php echo $h(t('storage.migrate_last_error') . ' ' . $migration['last_error']); ?>
+                    <br><?php echo h(t('storage.migrate_last_error') . ' ' . $migration['last_error']); ?>
                 <?php endif; ?>
             </p>
         <?php endif; ?>
         <?php if ($inUse === 's3' && $localFiles > 0 && empty($migration['running'])): ?>
             <form method="POST" class="u-m-0">
-                <input type="hidden" name="csrf_token" value="<?php echo $h($csrf); ?>">
+                <input type="hidden" name="csrf_token" value="<?php echo h($csrf); ?>">
                 <button type="submit" name="migrate_storage" value="1" class="btn btn-secondary"><i class="fas fa-truck-moving"></i> <?php echo t('storage.migrate'); ?></button>
             </form>
             <small class="u-hint u-fs-11"><?php echo t('storage.migrate_help'); ?></small>

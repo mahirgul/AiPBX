@@ -7,7 +7,6 @@
  * @var string $csrf_token
  */
 
-$h = fn($s) => htmlspecialchars((string) $s, ENT_QUOTES);
 $proxyTypes = ['nginx' => 'Nginx', 'caddy' => 'Caddy', 'traefik' => 'Traefik', 'haproxy' => 'HAProxy', 'apache' => 'Apache'];
 $tlsModes = [
     'edge' => t('reverse_proxy.tls_edge'),
@@ -49,7 +48,7 @@ $fqdn = $settings['external_fqdn'] ?: 'pbx.example.com';
             <div class="u-d-grid u-gtc-repeat-auto-fit-minmax-220-1fr u-gap-12 u-fs-12">
                 <div>
                     <span class="u-muted"><?php echo t('reverse_proxy.diag_remote_addr'); ?>:</span><br>
-                    <code class="u-fs-12"><?php echo $h($diagnostics['remote_addr']); ?></code>
+                    <code class="u-fs-12"><?php echo h($diagnostics['remote_addr']); ?></code>
                     <?php if ($diagnostics['is_trusted']): ?>
                         <span class="badge badge-success u-fs-11 u-ml-4"><?php echo t('reverse_proxy.diag_trusted'); ?></span>
                     <?php else: ?>
@@ -58,22 +57,22 @@ $fqdn = $settings['external_fqdn'] ?: 'pbx.example.com';
                 </div>
                 <div>
                     <span class="u-muted"><?php echo t('reverse_proxy.diag_forwarded_for'); ?>:</span><br>
-                    <code class="u-fs-12"><?php echo $h($diagnostics['forwarded_for'] ?: '—'); ?></code>
+                    <code class="u-fs-12"><?php echo h($diagnostics['forwarded_for'] ?: '—'); ?></code>
                 </div>
                 <div>
                     <span class="u-muted"><?php echo t('reverse_proxy.diag_forwarded_proto'); ?>:</span><br>
-                    <code class="u-fs-12"><?php echo $h($diagnostics['forwarded_proto'] ?: '—'); ?></code>
+                    <code class="u-fs-12"><?php echo h($diagnostics['forwarded_proto'] ?: '—'); ?></code>
                 </div>
                 <div>
                     <span class="u-muted"><?php echo t('reverse_proxy.diag_resolved_ip'); ?>:</span><br>
-                    <strong style="color: var(--primary, #0284c7); font-size: 13px;"><?php echo $h($diagnostics['resolved_client_ip']); ?></strong>
+                    <strong style="color: var(--primary, #0284c7); font-size: 13px;"><?php echo h($diagnostics['resolved_client_ip']); ?></strong>
                 </div>
             </div>
         </div>
 
         <!-- Reverse Proxy Settings Form -->
         <form method="POST" autocomplete="off" class="u-mb-30">
-            <input type="hidden" name="csrf_token" value="<?php echo $h($csrf_token); ?>">
+            <input type="hidden" name="csrf_token" value="<?php echo h($csrf_token); ?>">
             <input type="hidden" name="action" value="save_settings">
 
             <div class="form-group u-mb-16">
@@ -87,7 +86,7 @@ $fqdn = $settings['external_fqdn'] ?: 'pbx.example.com';
             <div class="u-d-grid u-gtc-repeat-auto-fit-minmax-280-1fr u-gap-16 u-mb-16">
                 <div class="form-group">
                     <label class="form-label"><?php echo t('reverse_proxy.field_external_fqdn'); ?></label>
-                    <input type="text" name="proxy_external_fqdn" id="proxyFqdnInput" class="form-control" value="<?php echo $h($settings['external_fqdn']); ?>" placeholder="pbx.example.com">
+                    <input type="text" name="proxy_external_fqdn" id="proxyFqdnInput" class="form-control" value="<?php echo h($settings['external_fqdn']); ?>" placeholder="pbx.example.com">
                     <div class="u-hint"><?php echo t('reverse_proxy.fqdn_hint'); ?></div>
                 </div>
 
@@ -101,7 +100,7 @@ $fqdn = $settings['external_fqdn'] ?: 'pbx.example.com';
                     <label class="form-label"><?php echo t('reverse_proxy.field_tls_mode'); ?></label>
                     <select name="proxy_tls_termination" class="form-control">
                         <?php foreach ($tlsModes as $val => $lbl): ?>
-                            <option value="<?php echo $h($val); ?>" <?php echo $settings['tls_termination'] === $val ? 'selected' : ''; ?>><?php echo $h($lbl); ?></option>
+                            <option value="<?php echo h($val); ?>" <?php echo $settings['tls_termination'] === $val ? 'selected' : ''; ?>><?php echo h($lbl); ?></option>
                         <?php endforeach; ?>
                     </select>
                     <div class="u-hint"><?php echo t('reverse_proxy.tls_mode_hint'); ?></div>
@@ -111,7 +110,7 @@ $fqdn = $settings['external_fqdn'] ?: 'pbx.example.com';
                     <label class="form-label"><?php echo t('reverse_proxy.field_proxy_type'); ?></label>
                     <select name="proxy_type" class="form-control">
                         <?php foreach ($proxyTypes as $pt => $ptName): ?>
-                            <option value="<?php echo $h($pt); ?>" <?php echo $settings['proxy_type'] === $pt ? 'selected' : ''; ?>><?php echo $h($ptName); ?></option>
+                            <option value="<?php echo h($pt); ?>" <?php echo $settings['proxy_type'] === $pt ? 'selected' : ''; ?>><?php echo h($ptName); ?></option>
                         <?php endforeach; ?>
                     </select>
                 </div>
@@ -119,7 +118,7 @@ $fqdn = $settings['external_fqdn'] ?: 'pbx.example.com';
 
             <div class="form-group u-mb-20">
                 <label class="form-label"><?php echo t('reverse_proxy.field_trusted_proxies'); ?></label>
-                <textarea name="proxy_trusted_proxies" class="form-control u-mono u-fs-13" rows="3" placeholder="127.0.0.1, ::1"><?php echo $h($settings['trusted_proxies']); ?></textarea>
+                <textarea name="proxy_trusted_proxies" class="form-control u-mono u-fs-13" rows="3" placeholder="127.0.0.1, ::1"><?php echo h($settings['trusted_proxies']); ?></textarea>
                 <div class="u-hint"><?php echo t('reverse_proxy.trusted_proxies_hint'); ?></div>
             </div>
 
@@ -158,7 +157,7 @@ $fqdn = $settings['external_fqdn'] ?: 'pbx.example.com';
                     </button>
                 </div>
                 <pre class="u-bg-0f172a u-c-e2e8f0 u-p-16-20 u-r-8 u-fs-12 u-lh-1-5 u-maxh-460 u-of-auto u-white-space-pre u-m-0" id="proxySnippet_<?php echo $pKey; ?>"><?php
-                    echo $h(ReverseProxyService::generateProxyConfig($pKey, $fqdn, $backendIp, $backendPort, $settings['tls_termination']));
+                    echo h(ReverseProxyService::generateProxyConfig($pKey, $fqdn, $backendIp, $backendPort, $settings['tls_termination']));
                 ?></pre>
             </div>
         <?php endforeach; ?>
@@ -185,13 +184,13 @@ $fqdn = $settings['external_fqdn'] ?: 'pbx.example.com';
         ], ['frame' => 'u-mb-24']); ?>
                     <?php foreach ($ports as $port): ?>
                     <tr>
-                        <td class="u-mono u-fw-700"><?php echo $h($port['port']); ?></td>
-                        <td><span class="badge badge-secondary u-fs-11"><?php echo $h($port['proto']); ?></span></td>
-                        <td><strong><?php echo $h($port['service']); ?></strong></td>
-                        <td><?php echo $h($port['scope']); ?></td>
+                        <td class="u-mono u-fw-700"><?php echo h($port['port']); ?></td>
+                        <td><span class="badge badge-secondary u-fs-11"><?php echo h($port['proto']); ?></span></td>
+                        <td><strong><?php echo h($port['service']); ?></strong></td>
+                        <td><?php echo h($port['scope']); ?></td>
                         <td>
                             <?php if ($port['bypass']): ?>
-                                <span class="badge badge-warning u-fs-11" title="<?php echo $h(t('reverse_proxy.bypass_badge_hint')); ?>">
+                                <span class="badge badge-warning u-fs-11" title="<?php echo h(t('reverse_proxy.bypass_badge_hint')); ?>">
                                     <i class="fas fa-arrow-right"></i> <?php echo t('reverse_proxy.bypass_yes'); ?>
                                 </span>
                             <?php else: ?>
@@ -200,7 +199,7 @@ $fqdn = $settings['external_fqdn'] ?: 'pbx.example.com';
                                 </span>
                             <?php endif; ?>
                         </td>
-                        <td class="u-fs-12 u-muted"><?php echo $h($port['description']); ?></td>
+                        <td class="u-fs-12 u-muted"><?php echo h($port['description']); ?></td>
                     </tr>
                     <?php endforeach; ?>
                 <?php echo uiTableClose(); ?>
@@ -225,7 +224,7 @@ $fqdn = $settings['external_fqdn'] ?: 'pbx.example.com';
                     </button>
                 </div>
                 <pre class="u-bg-0f172a u-c-e2e8f0 u-p-16-20 u-r-8 u-fs-12 u-lh-1-5 u-maxh-380 u-of-auto u-white-space-pre u-m-0" id="fwSnippet_<?php echo $fwKey; ?>"><?php
-                    echo $h(ReverseProxyService::generateFirewallCommands($fwKey));
+                    echo h(ReverseProxyService::generateFirewallCommands($fwKey));
                 ?></pre>
             </div>
         <?php endforeach; ?>
