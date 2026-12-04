@@ -10,6 +10,7 @@ import re
 import threading
 import unicodedata
 import urllib.request
+from . import net
 from .cloud_llm import assert_public_url
 
 
@@ -138,14 +139,6 @@ def lookup_url(url, caller, did, app):
                                     urllib.parse.urlencode(query), ""))
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        return None
-
-
-_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
-
-
 def fetch_values(url, timeout=LOOKUP_TIMEOUT):
     """GETs the lookup URL; returns the values or raises ValueError (hard time limit)."""
     result = {}
@@ -155,7 +148,7 @@ def fetch_values(url, timeout=LOOKUP_TIMEOUT):
             assert_public_url(url, resolve=True, allow_private=ALLOW_PRIVATE_LOOKUP, allow_loopback=ALLOW_PRIVATE_LOOKUP)
             req = urllib.request.Request(url, headers={"Accept": "application/json",
                                                        "User-Agent": "aipbx-ai"})
-            with _OPENER.open(req, timeout=timeout) as resp:
+            with net.OPENER.open(req, timeout=timeout) as resp:
                 if resp.status != 200:
                     raise ValueError(f"HTTP {resp.status}")
                 raw = resp.read(LOOKUP_MAX_BYTES + 1)
