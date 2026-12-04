@@ -26,7 +26,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import providers
+from . import net, providers
 
 # The addresses, default models and provider rules come from providers.json (providers.py): the portal reads the
 # same file. OpenAI-compatible chat completions and Google's Gemini API; NVIDIA NIM and Qwen speak the OpenAI API
@@ -45,14 +45,6 @@ _BASE_URL = re.compile(r"^https?://[^\s/?#@]+(/[^\s?#]*)?$")
 TIMEOUT = 6           # the caller is waiting on the line
 _MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$")
 ALLOW_PRIVATE_URLS = False
-
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        return None
-
-
-_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
 
 
 def _is_forbidden_ip(ip, allow_private=False, allow_loopback=False):
@@ -222,7 +214,7 @@ def _post(url, headers, body, allow_private=ALLOW_PRIVATE_URLS):
         req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"),
                                      headers=dict(headers, **{"Content-Type": "application/json", "User-Agent": "aipbx-ai"}),
                                      method="POST")
-        with _OPENER.open(req, timeout=TIMEOUT) as resp:
+        with net.OPENER.open(req, timeout=TIMEOUT) as resp:
             return json.loads(resp.read(1024 * 1024).decode("utf-8"))
     except urllib.error.HTTPError as e:
         e.close()
