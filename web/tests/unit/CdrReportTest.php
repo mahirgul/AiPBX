@@ -207,6 +207,33 @@ final class CdrReportTest extends TestCase
         $this->assertEquals(0, $remaining, 'All legs belonging to the linkedid should be deleted');
     }
 
+    public function testFailedRecordingRemovalKeepsCdrAndRetries(): void
+    {
+        $db = getDB();
+        // A directory at the recording path is not a file the worker may remove.
+        $path = MONITOR_STORAGE_PATH . '/cdr-delete-test-' . bin2hex(random_bytes(5)) . '.wav';
+        mkdir($path);
+        $db->prepare("INSERT INTO asteriskcdr (uniqueid, userfield) VALUES ('test-cdr-delete-pending', ?)")->execute([$path]);
+        $id = (int) $db->lastInsertId();
+        $_SESSION['csrf_token'] = 'test-token';
+        try {
+            $this->assertFalse(CdrReportService::deleteCdr($id, 'test-token', true));
+            $this->assertSame($path, $db->query("SELECT userfield FROM asteriskcdr WHERE id = {$id}")->fetchColumn());
+            $this->assertSame([$path], json_decode($db->query("SELECT recordings FROM cdr_recording_deletions WHERE cdr_id = {$id}")->fetchColumn(), true));
+
+            rmdir($path);
+            file_put_contents($path, 'audio fixture');
+            $this->assertTrue(CdrReportService::deleteCdr($id, 'test-token', true));
+            $this->assertFileDoesNotExist($path);
+            $this->assertFalse($db->query("SELECT id FROM asteriskcdr WHERE id = {$id}")->fetchColumn());
+        } finally {
+            if (is_dir($path)) rmdir($path);
+            if (is_file($path)) unlink($path);
+            $db->exec("DELETE FROM asteriskcdr WHERE id = {$id}");
+            $db->exec("DELETE FROM cdr_recording_deletions WHERE cdr_id = {$id}");
+        }
+    }
+
     public function testAiAgentCallRecognizedAndSearchableWithoutAudioSocketGhostLeg(): void
     {
         $db = getDB();

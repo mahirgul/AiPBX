@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/DialplanRecording.php';
 require_once __DIR__ . '/ConfWriter.php';
 
 require_once dirname(__DIR__) . '/services/TrunkService.php';
@@ -34,7 +35,7 @@ function __syncOutboundDialplanBody() {
         // Monthly limit that refuses calls (TrunkUsageService sets astdb trunkmonth/<trunk>).
         $trunk_monthly[$tm['trunk_name']] = TrunkUsageService::limited($tm) && !empty($tm['monthly_block']);
     }
-    foreach (getDB()->query("SELECT trunk_name, max_channels, max_calls_per_minute, cid_keep_last, cid_prepend, carrier_strip_prefix, carrier_add_prefix, carrier_e164_country, custom_sip_headers FROM pbx_trunks")->fetchAll(PDO::FETCH_ASSOC) as $tl) {
+    foreach (getDB()->query("SELECT trunk_name, max_channels, max_calls_per_minute, cid_keep_last, cid_prepend, carrier_strip_prefix, carrier_add_prefix, carrier_e164_country, custom_sip_headers FROM pbx_trunks WHERE is_active = 1")->fetchAll(PDO::FETCH_ASSOC) as $tl) {
         $trunk_limits[$tl['trunk_name']] = intval($tl['max_channels']);
         $trunk_rates[$tl['trunk_name']] = intval($tl['max_calls_per_minute'] ?? 0);
         $trunk_cid_norm[$tl['trunk_name']] = [
@@ -120,23 +121,14 @@ function __syncOutboundDialplanBody() {
             // Also here: rows saved by older versions, and the system setting, were never checked.
             $geo_uri = $geo_uri === '' ? '' : (string)(cleanGeolocationUri($geo_uri) ?? '');
 
-            // Trunk list: no primary/backup split — a chain of trunks added one
-            // by one and tried in order. Every entry can have its own caller ID
-            // masking value. Empty/undefined trunk names are dropped; if no
-            // trunk is left (new/empty install) the single active trunk in the
-            // system is used, and without one it ends with Congestion().
-            $trunks_raw = !empty($r['trunks_json']) ? (json_decode($r['trunks_json'], true) ?: []) : [];
+            // Keep the configured order of active trunks. An explicit route
+            // with no available trunk must fail instead of using an unrelated one.
+            $trunks_raw = json_decode((string) ($r['trunks_json'] ?? ''), true);
             $trunk_chain = [];
-            foreach ($trunks_raw as $t) {
-                $tn = preg_replace('/[^a-zA-Z0-9_-]/', '', trim($t['trunk_name'] ?? ''));
-                if ($tn === '') continue;
-                $trunk_chain[] = ['trunk_name' => $tn, 'callerid_override' => trim($t['callerid_override'] ?? ''), 'max_channels' => intval($trunk_limits[$tn] ?? 0)];
-            }
-            if (empty($trunk_chain)) {
-                $fallback = AsteriskHelper::getPrimaryTrunkName();
-                if ($fallback !== null) {
-                    $trunk_chain[] = ['trunk_name' => $fallback, 'callerid_override' => '', 'max_channels' => intval($trunk_limits[$fallback] ?? 0)];
-                }
+            foreach (is_array($trunks_raw) ? $trunks_raw : [] as $trunk) {
+                $tn = $trunk['trunk_name'] ?? '';
+                if (!is_string($tn) || !isset($trunk_limits[$tn])) continue;
+                $trunk_chain[] = ['trunk_name' => $tn, 'callerid_override' => trim($trunk['callerid_override'] ?? ''), 'max_channels' => $trunk_limits[$tn]];
             }
 
             $trunk_label = !empty($trunk_chain) ? implode(' -> ', array_column($trunk_chain, 'trunk_name')) : 'NONE (no defined/active trunk)';
@@ -187,10 +179,10 @@ function __syncOutboundDialplanBody() {
             // recording itself can be switched off (Privacy page).
             // A user's own choice (endpoint set_var AIPBX_REC_POLICY) wins over the system setting.
             $policySkip = $record_outbound ? '"${AIPBX_REC_POLICY}" = "never"' : '"${AIPBX_REC_POLICY}" != "always"';
-            $conf .= " same => n,GotoIf(\$[\"\${AIPBX_FAX}\" = \"1\" | \"\${PRIVACY_NO_RECORD}\" = \"1\" | {$policySkip}]?norec)\n";
-            $conf .= " same => n,Set(REC_FILE=/var/spool/asterisk/monitor/outbound_\${STRFTIME(\${EPOCH},,%Y%m%d_%H%M%S)}_\${FILTER(0-9+,\${CALLERID(num)})}_to_{$dial_num}.wav)\n";
+            $conf .= " same => n,GotoIf(\$[\"\${AIPBX_FAX}\" = \"1\" | \"\${PRIVACY_NO_RECORD}\" = \"1\" | \"\${MIXMONITOR_FILENAME}\" != \"\" | {$policySkip}]?norec)\n";
+            $conf .= " same => n,Set(REC_FILE=" . dialplanRecordingPath('outbound', $dial_num) . ")\n";
             $conf .= " same => n,MixMonitor(\${REC_FILE}" . PrivacyService::mixMonitorOptionSuffix() . ")\n";
-            $conf .= " same => n,Set(CDR(userfield)=\${REC_FILE})\n";
+            $conf .= " same => n,Set(CDR(userfield)=\${MIXMONITOR_FILENAME})\n";
             $conf .= " same => n(norec),NoOp()\n";
             $conf .= " same => n,Set(CHANNEL(accountcode)=\${CALLERID(num)})\n";
 
@@ -223,7 +215,7 @@ function __syncOutboundDialplanBody() {
                 // Channels (inbound and outbound together) and calls per minute:
                 // sub-trunk-limit (SyncInboundDialplan) leaves TRUNK_LIMIT empty
                 // or says why the call is refused.
-                $limit = intval($t['max_channels'] ?? 0);
+                $limit = $t['max_channels'];
                 $rate = intval($trunk_rates[$t['trunk_name']] ?? 0);
                 // An emergency route is never held back by a monthly limit.
                 $monthly = !$is_emergency && !empty($trunk_monthly[$t['trunk_name']]);

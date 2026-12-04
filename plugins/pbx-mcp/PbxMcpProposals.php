@@ -17,6 +17,15 @@ final class PbxMcpProposals
         ],
         'annotations' => ['readOnlyHint' => false, 'destructiveHint' => false, 'openWorldHint' => false],
     ];
+    public const STATUS_TOOL = 'dnd_proposal_status';
+    public const STATUS_DESCRIPTOR = [
+        'name' => self::STATUS_TOOL,
+        'description' => 'Check the approval, saved DND value and Asterisk synchronization of your proposal.',
+        'inputSchema' => ['type' => 'object', 'properties' => [
+            'proposal_id' => ['type' => 'string', 'pattern' => '^[0-9a-f]{32}$'],
+        ], 'required' => ['proposal_id'], 'additionalProperties' => false],
+        'annotations' => ['readOnlyHint' => true, 'openWorldHint' => false],
+    ];
     private const SLUG = 'pbx-mcp';
     private const COLLECTION = 'proposals';
     private const TTL = 900;
@@ -87,7 +96,41 @@ final class PbxMcpProposals
             unset($result['expires_at']);
             $result['status'] = $pending !== null && applyIsolatedGeneralDialplanChange((int) $pending['id'], (int) $pending['revision'], $requester, 'MCP')
                 ? 'applied' : 'pending_apply';
+            if ($result['status'] === 'applied') {
+                getDB()->prepare("UPDATE sys_plugin_kv SET payload_json = JSON_SET(payload_json, '$.live_confirmed', TRUE)
+                                  WHERE plugin_slug = ? AND collection = ? AND item_key = ?")
+                    ->execute([self::SLUG, self::COLLECTION, $id]);
+            }
         }
+        return $result;
+    }
+
+    public static function status(array $args, array $principal): array
+    {
+        $id = $args['proposal_id'] ?? null;
+        if (!is_string($id) || !preg_match('/^[a-f0-9]{32}$/D', $id) || count($args) !== 1) {
+            throw new InvalidArgumentException('A proposal ID is required');
+        }
+        $proposal = PluginManager::kvGet(self::SLUG, self::COLLECTION, $id)['value'] ?? null;
+        if (!is_array($proposal) || ($proposal['issuer'] ?? null) !== ($principal['issuer'] ?? null)
+            || ($proposal['subject'] ?? null) !== ($principal['subject'] ?? null)
+            || ($proposal['requester'] ?? null) !== ($principal['user_id'] ?? null)) {
+            throw new InvalidArgumentException('Proposal is unavailable');
+        }
+        $decision = $proposal['state'];
+        if ($decision === 'pending' && $proposal['expires'] <= time()) {
+            $decision = 'expired';
+        }
+        $result = ['proposal_id' => $id, 'decision' => $decision, 'database' => 'unchanged', 'asterisk' => 'not_requested'];
+        if (!in_array($decision, ['approved', 'executed_automatically'], true)) {
+            return $result;
+        }
+        $stored = DBHelper::fetchOne('SELECT dnd_enabled FROM sys_users WHERE id = ? AND extension = ? AND is_active = 1',
+            [$proposal['extension_id'], $proposal['extension']]);
+        $result['database'] = $stored && (bool) $stored['dnd_enabled'] === $proposal['enabled'] ? 'saved' : 'changed_since_proposal';
+        $pending = DBHelper::fetchColumn("SELECT 1 FROM sys_pending_sync WHERE domain = 'general_dialplan' AND entity_type = 'extension' AND entity_id = ?",
+            [$proposal['extension']]);
+        $result['asterisk'] = $pending ? 'pending_apply' : (($proposal['live_confirmed'] ?? false) ? 'confirmed_at_apply' : 'unverified');
         return $result;
     }
 

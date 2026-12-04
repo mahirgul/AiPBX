@@ -297,16 +297,25 @@ fi
 DB_NAME="$(grep -m1 '^DB_NAME=' /etc/ai-pbx.env 2>/dev/null | cut -d= -f2- | tr -d "\"'" || true)"
 [[ "$DB_NAME" =~ ^[A-Za-z0-9_]+$ ]] || DB_NAME=asterisk
 BACKUP_DIR="$BACKUP_ROOT/$(date +%Y%m%d-%H%M%S)_${CURRENT}"
-mkdir -p "$BACKUP_DIR"
-echo "$CURRENT_COMMIT" > "$BACKUP_DIR/commit"
-echo "$CURRENT" > "$BACKUP_DIR/version"
-cp -p /etc/ai-pbx.env "$BACKUP_DIR/ai-pbx.env"
-tar czf "$BACKUP_DIR/etc-asterisk.tgz" -C / etc/asterisk 2>>"$LOG_FILE"
+require_backup_step() {
+    local step="$1"; shift
+    if ! "$@" >>"$LOG_FILE" 2>&1; then
+        log "ERROR: $step failed before applying the update"
+        status failed "$step failed. The update was not applied."
+        exit 1
+    fi
+}
+require_backup_step "Backup directory creation" mkdir -p "$BACKUP_DIR"
+printf '%s\n' "$CURRENT_COMMIT" > "$BACKUP_DIR/commit"
+printf '%s\n' "$CURRENT" > "$BACKUP_DIR/version"
+require_backup_step "Environment backup" cp -p /etc/ai-pbx.env "$BACKUP_DIR/ai-pbx.env"
+require_backup_step "Asterisk configuration backup" tar czf "$BACKUP_DIR/etc-asterisk.tgz" -C / etc/asterisk
 if [[ -d /var/lib/aipbx/plugins ]]; then
-    tar czf "$BACKUP_DIR/custom-plugins.tgz" -C / var/lib/aipbx/plugins 2>>"$LOG_FILE" || true
+    require_backup_step "Plugin directory backup" tar czf "$BACKUP_DIR/custom-plugins.tgz" -C / var/lib/aipbx/plugins
 fi
-mysqldump --single-transaction --routines --triggers --databases "$DB_NAME" 2>>"$LOG_FILE" | gzip > "$BACKUP_DIR/asterisk-db.sql.gz"
-if ! zcat "$BACKUP_DIR/asterisk-db.sql.gz" 2>/dev/null | tail -n 1 | grep -q 'Dump completed'; then
+if ! mysqldump --single-transaction --routines --triggers --events --hex-blob --databases "$DB_NAME" 2>>"$LOG_FILE" |
+        gzip > "$BACKUP_DIR/asterisk-db.sql.gz" ||
+        ! zcat "$BACKUP_DIR/asterisk-db.sql.gz" 2>/dev/null | tail -n 1 | grep -q 'Dump completed'; then
     log "ERROR: database backup failed, nothing was changed"
     status failed "Database backup failed"
     exit 1
@@ -321,49 +330,51 @@ log "Backup: $BACKUP_DIR"
 # folders (<date>-<time>_<version>): BACKUP_ROOT may be shared with aipbx-backup.
 ls -1dt "$BACKUP_ROOT"/[0-9]*_*/ 2>/dev/null | tail -n +$((KEEP_BACKUPS + 1)) | xargs -r rm -rf
 
-# ------------------------------------------------------------------ rollback
+# Load the checks before any checkout can replace them.
+source "$INSTALL_DIR/conf/sbin/aipbx-runtime-health" || { status failed "Runtime verification helper is unavailable"; exit 1; }
+
+update_verify() {
+    local domain
+    domain="$(sed -n 's/^PORTAL_DOMAIN=//p' /etc/ai-pbx.env | tail -n 1 | tr -d "\"'")"
+    aipbx_verify_runtime "$domain" "$DB_NAME"
+}
+
+rollback_failed() {
+    log "ERROR: rollback stopped at $1. Recovery files: $BACKUP_DIR"
+    status failed "Rollback incomplete ($1). Operator action required. Recovery files: $BACKUP_DIR"
+    exit 4
+}
+
 rollback() {
     log "!!! $1 — returning to the previous release ($CURRENT)"
-    status running "Rolling back: $1"
-    git_in checkout --quiet --force "$CURRENT_COMMIT" >>"$LOG_FILE" 2>&1
-    [[ -s "$BACKUP_DIR/hand-changed-files.tgz" ]] && tar xzf "$BACKUP_DIR/hand-changed-files.tgz" -C "$INSTALL_DIR" 2>>"$LOG_FILE"
-    # Restore the database exactly as backed up: tables added by the new
-    # migrations are not in the dump, so the database is dropped first — but
-    # ONLY when the dump is complete.
-    if zcat "$BACKUP_DIR/asterisk-db.sql.gz" | tail -n 1 | grep -q 'Dump completed'; then
-        if mysql -e "DROP DATABASE IF EXISTS \`${DB_NAME}\`" 2>>"$LOG_FILE" \
-           && zcat "$BACKUP_DIR/asterisk-db.sql.gz" | mysql 2>>"$LOG_FILE"; then
-            log "Database restored from backup"
-        else
-            # The dropped database is gone, so one more try. Then stop: carrying on
-            # would start the services on half a database, and the admin must see it.
-            log "WARNING: database restore failed, trying once more"
-            sleep 5
-            if mysql -e "DROP DATABASE IF EXISTS \`${DB_NAME}\`" 2>>"$LOG_FILE" \
-               && zcat "$BACKUP_DIR/asterisk-db.sql.gz" | mysql 2>>"$LOG_FILE"; then
-                log "Database restored from backup on the second try"
-            else
-                log "ERROR: database restore failed. Restore it by hand: zcat $BACKUP_DIR/asterisk-db.sql.gz | mysql, then run: bash $INSTALL_DIR/install.sh --upgrade"
-                status failed "Database restore failed: zcat $BACKUP_DIR/asterisk-db.sql.gz | mysql, then run: bash $INSTALL_DIR/install.sh --upgrade"
-                exit 4
-            fi
+    status running "Rolling back: restoring previous checkout"
+    git_in checkout --quiet --force "$CURRENT_COMMIT" >>"$LOG_FILE" 2>&1 || rollback_failed "checkout"
+    [[ "$(git_in rev-parse HEAD)" == "$CURRENT_COMMIT" ]] || rollback_failed "checkout verification"
+    if [[ -s "$BACKUP_DIR/hand-changed-files.tgz" ]]; then
+        tar xzf "$BACKUP_DIR/hand-changed-files.tgz" -C "$INSTALL_DIR" 2>>"$LOG_FILE" || rollback_failed "local file restore"
+    fi
+    status running "Rolling back: restoring database"
+    zcat "$BACKUP_DIR/asterisk-db.sql.gz" | tail -n 1 | grep -q 'Dump completed' || rollback_failed "incomplete database backup"
+    if ! { mysql -e "DROP DATABASE IF EXISTS \`${DB_NAME}\`" 2>>"$LOG_FILE" &&
+           zcat "$BACKUP_DIR/asterisk-db.sql.gz" | mysql 2>>"$LOG_FILE"; }; then
+        log "WARNING: database restore failed, trying once more"
+        sleep 5
+        mysql -e "DROP DATABASE IF EXISTS \`${DB_NAME}\`" 2>>"$LOG_FILE" &&
+            zcat "$BACKUP_DIR/asterisk-db.sql.gz" | mysql 2>>"$LOG_FILE" || rollback_failed "database restore"
+    fi
+    log "Database restored from backup"
+    status running "Rolling back: restoring configuration"
+    cp -p "$BACKUP_DIR/ai-pbx.env" /etc/ai-pbx.env || rollback_failed "environment restore"
+    for archive in etc-asterisk custom-plugins; do
+        if [[ -s "$BACKUP_DIR/$archive.tgz" ]]; then
+            tar xzf "$BACKUP_DIR/$archive.tgz" -C / 2>>"$LOG_FILE" || rollback_failed "$archive restore"
         fi
-    else
-        log "WARNING: backup looks incomplete, database left untouched: $BACKUP_DIR"
-    fi
-    cp -p "$BACKUP_DIR/ai-pbx.env" /etc/ai-pbx.env
-    # install.sh below rewrites most of /etc/asterisk again; the backup also
-    # brings back files it does not write (keys, hand-edited files).
-    if [[ -s "$BACKUP_DIR/etc-asterisk.tgz" ]]; then
-        tar xzf "$BACKUP_DIR/etc-asterisk.tgz" -C / 2>>"$LOG_FILE" \
-            && log "Asterisk configuration restored from backup" \
-            || log "WARNING: /etc/asterisk restore failed — by hand: tar xzf $BACKUP_DIR/etc-asterisk.tgz -C /"
-    fi
-    if [[ -s "$BACKUP_DIR/custom-plugins.tgz" ]]; then
-        tar xzf "$BACKUP_DIR/custom-plugins.tgz" -C / 2>>"$LOG_FILE" || true
-    fi
-    bash "$INSTALL_DIR/install.sh" --upgrade >>"$LOG_FILE" 2>&1 \
-        || log "WARNING: could not re-apply the previous release's system settings"
+    done
+    status running "Rolling back: reapplying previous release"
+    bash "$INSTALL_DIR/install.sh" --upgrade >>"$LOG_FILE" 2>&1 || rollback_failed "previous release reapply"
+    aipbx_sync_runtime "$INSTALL_DIR" || rollback_failed "previous PBX configuration sync"
+    status running "Rolling back: verifying previous release"
+    update_verify || rollback_failed "runtime verification"
     log "===== Rolled back to $CURRENT ($1) ====="
     status rolled_back "$1"
     /bin/bash "${AIPBX_UPDATE_REEXEC:-$0}" --check >/dev/null 2>&1 || true
@@ -416,18 +427,8 @@ fi
 
 # ------------------------------------------------------------------ verification
 status running "Verifying"
-# Twice: a service that crashes on start looks active between two of its restarts.
-for wait_s in 3 8; do
-    sleep "$wait_s"
-    for svc in mariadb apache2 nginx asterisk aipbx-webhook-worker; do
-        systemctl is-active --quiet "$svc" || rollback "$svc is not running"
-    done
-done
-domain="$(grep -m1 '^PORTAL_DOMAIN=' /etc/ai-pbx.env 2>/dev/null | cut -d= -f2- | tr -d "\"'" || true)"
-domain="${domain#[\"\']}"; domain="${domain%[\"\']}"
-[[ -z "$domain" ]] && domain=127.0.0.1
-code="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 15 --resolve "${domain}:443:127.0.0.1" "https://${domain}/login" || echo 000)"
-[[ "$code" == 200 ]] || rollback "Portal not responding (HTTP $code)"
+aipbx_sync_runtime "$INSTALL_DIR" || rollback "Updated PBX configuration sync failed"
+update_verify || rollback "Updated runtime did not pass verification"
 # The services and the portal are up, so the update is done. The test of every page takes minutes on a
 # small server and decides nothing here, so it runs afterwards and only reports: the System Update page
 # shows the result file if it found a problem.

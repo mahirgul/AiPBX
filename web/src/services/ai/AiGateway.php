@@ -175,7 +175,7 @@ final class AiGateway
                 throw new AiGatewayException(preg_match('/^[a-z_]{1,40}$/', $code) ? $code : 'provider_unavailable');
             }
             if (isset($connection['provider']) && $draft === []) {
-                CloudAiService::count($connection['provider'], 'llm_tokens', (float) ($data['usage']['amount'] ?? 0));
+                CloudAiService::count($connection['provider'], 'llm_tokens', (float) ($data['usage']['amount'] ?? 0), $feature);
             }
             return $data;
         } catch (TtsException $e) {

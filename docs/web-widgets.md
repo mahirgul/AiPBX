@@ -81,9 +81,14 @@ prefix check, a call file dials `Local/<number>@widget-<id>-out` (the outbound r
 caller ID above); when the visitor answers, the call continues in `[widget-<id>-callback]` and
 reaches the destination like a widget call.
 
-Every request (call or call-back, served or refused) is in the **Recent widget requests** list
-with the website, the visitor's address and browser: the abuse log. Rows older than 90 days are
-removed.
+A call-back reserves a slot in the widget's daily quota before AiPBX writes the call file.
+A retry with the same request ID returns the original result. **Pending confirmation** holds the
+slot and prevents a duplicate if the original worker has yet to confirm submission.
+**Queued** means the file reached the Asterisk spool. **Submission failed** releases the daily
+slot and lets the visitor start a fresh request, subject to the hourly limit.
+
+The **Recent widget requests** list shows the website, visitor address, browser, and result.
+Call-back retries with the same request ID share one row. Rows older than 90 days are removed.
 
 ## Notes
 

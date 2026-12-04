@@ -137,7 +137,7 @@ final class BuiltinAiAgentModeTest extends TestCase
             $confPolicy = buildAiAppsDialplan([$policyOnly], str_repeat('ab', 32));
             $this->assertStringContainsString('${AIPBX_REC_POLICY}" != "always"', $confPolicy);
             $this->assertStringContainsString('MixMonitor(${REC_FILE}', $confPolicy);
-            $this->assertStringContainsString('Set(CDR(userfield)=${REC_FILE})', $confPolicy);
+            $this->assertStringContainsString('Set(CDR(userfield)=${MIXMONITOR_FILENAME})', $confPolicy);
             $this->assertStringContainsString('Set(AI_REQ_LOGGED=1)', $confPolicy);
             $this->assertStringContainsString('exten => h,1,GotoIf($["${AI_REQ_LOGGED}" = "1"', $confPolicy);
 

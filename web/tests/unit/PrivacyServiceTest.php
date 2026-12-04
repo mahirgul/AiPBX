@@ -106,6 +106,96 @@ final class PrivacyServiceTest extends TestCase
         }
     }
 
+    public function testRetentionPreservesPendingRecordingAndItsCdrReference(): void
+    {
+        $db = getDB();
+        $path = 's3:recordings/retention-' . bin2hex(random_bytes(5)) . '.mp3';
+        $db->beginTransaction();
+        try {
+            $db->prepare("INSERT INTO asteriskcdr (calldate, src, dst, userfield)
+                VALUES (NOW() - INTERVAL 3 DAY, '48210199001', '48210199002', ?)")->execute([$path]);
+            $id = (int) $db->lastInsertId();
+
+            $result = PrivacyDataSubjectHelper::runRetentionPurge([
+                'ret_recordings_days' => 1, 'ret_voicemail_days' => 0, 'ret_fax_days' => 0,
+                'ret_chat_days' => 0, 'ret_cdr_days' => 1, 'ret_cdr_action' => 'delete',
+            ], static function (): void {});
+            $row = $db->query("SELECT src, userfield FROM asteriskcdr WHERE id = {$id}")->fetch(PDO::FETCH_ASSOC);
+            $this->assertSame(['src' => 'REDACTED', 'userfield' => $path], $row);
+            $this->assertGreaterThanOrEqual(1, $result['counts']['recordings_pending']);
+            $this->assertStringContainsString('recordings_pending=', $result['summary']);
+            $stmt = $db->prepare('SELECT recording_path FROM privacy_recording_removals WHERE path_hash = ?');
+            $stmt->execute([hash('sha256', $path)]);
+            $this->assertSame($path, $stmt->fetchColumn());
+        } finally {
+            $db->rollBack();
+        }
+    }
+
+    public function testSubjectErasureRetriesBucketFailureAndKeepsItsPendingStatus(): void
+    {
+        $db = getDB();
+        $path = 's3:recordings/subject-' . bin2hex(random_bytes(5)) . '.mp3';
+        $key = hash('sha256', $path);
+        $mock = <<<'MOCK'
+$server = stream_socket_server('tcp://127.0.0.1:0');
+echo stream_socket_get_name($server, false), "\n";
+foreach (['502 Bad Gateway', '200 OK'] as $status) {
+    $request = stream_socket_accept($server, 15);
+    if ($request === false) exit(1);
+    stream_set_timeout($request, 3);
+    if (!str_starts_with((string) fgets($request), 'DELETE /api/internal/files?key=recordings%2Fsubject-')) exit(2);
+    while (($line = fgets($request)) !== false && trim($line) !== '') {}
+    fwrite($request, "HTTP/1.1 {$status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+    fclose($request);
+}
+MOCK;
+        $server = proc_open([PHP_BINARY, '-r', $mock], [1 => ['pipe', 'w']], $pipes);
+        $this->assertIsResource($server);
+        $previousPort = getenv('CHAT_PORT');
+        $db->beginTransaction();
+        try {
+            stream_set_timeout($pipes[1], 3);
+            $address = (string) fgets($pipes[1]);
+            $this->assertMatchesRegularExpression('/^127\.0\.0\.1:[0-9]+$/', trim($address));
+            putenv('CHAT_PORT=' . substr(trim($address), strlen('127.0.0.1:')));
+
+            $number = '48210199327';
+            $db->prepare("INSERT INTO asteriskcdr (calldate, src, dst, userfield) VALUES (NOW(), ?, '3000', ?)")
+                ->execute([$number, $path]);
+            $id = (int) $db->lastInsertId();
+            $first = PrivacyService::eraseSubject($number);
+            $this->assertFalse($first['success']);
+            $this->assertSame(0, $first['recordings_deleted']);
+            $this->assertSame(1, $first['recordings_pending']);
+            $this->assertSame('REDACTED', $db->query("SELECT src FROM asteriskcdr WHERE id = {$id}")->fetchColumn());
+            $this->assertSame(1, PrivacyService::eraseSubject('+' . $number)['recordings_pending']);
+
+            $this->assertTrue(PrivacyRecordingRemoval::acquire($db));
+            try {
+                PrivacyRecordingRemoval::processDue($db);
+                $this->assertSame($path, $db->query("SELECT userfield FROM asteriskcdr WHERE id = {$id}")->fetchColumn());
+                $stmt = $db->prepare('SELECT attempts FROM privacy_recording_removals WHERE path_hash = ?');
+                $stmt->execute([$key]);
+                $this->assertSame(1, (int) $stmt->fetchColumn());
+                $db->prepare('UPDATE privacy_recording_removals SET next_attempt_at = NOW() WHERE path_hash = ?')->execute([$key]);
+                PrivacyRecordingRemoval::processDue($db);
+            } finally {
+                PrivacyRecordingRemoval::release($db);
+            }
+            $this->assertSame('', $db->query("SELECT userfield FROM asteriskcdr WHERE id = {$id}")->fetchColumn());
+            $stmt->execute([$key]);
+            $this->assertFalse($stmt->fetchColumn());
+            $this->assertTrue(PrivacyService::eraseSubject($number)['success']);
+        } finally {
+            $db->rollBack();
+            putenv($previousPort === false ? 'CHAT_PORT' : 'CHAT_PORT=' . $previousPort);
+            fclose($pipes[1]);
+            proc_terminate($server);
+            proc_close($server);
+        }
+    }
+
     public function testApplyGlobalJurisdictionPresetsAndPeriodicBeep(): void
     {
         $res = PrivacyService::applyProfile(['csrf_token' => 'priv', 'jurisdiction_profile' => 'us_two_party']);

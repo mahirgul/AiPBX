@@ -29,7 +29,8 @@
             callback_hint: 'Leave your number and we call you right away.',
             connecting: 'Connecting…', ringing: 'Ringing…', in_call: 'In call', ended: 'Call ended',
             hangup: 'Hang up', mute: 'Mute', unmute: 'Unmute', keypad: 'Keypad', close: 'Close',
-            calling_you: 'We are calling you now.',
+            callback_queued: 'Your call-back is queued.',
+            callback_pending: 'Your call-back is pending.',
             err_mic: 'Microphone access is needed for the call.',
             err_mic_policy: 'This website does not allow the microphone (its Permissions-Policy header says microphone=()). The site owner has to allow it: microphone=(self).', err_mic_denied: 'The browser blocked the microphone. Allow it for this site (lock icon next to the address) and try again.', err_mic_none: 'No microphone was found on this device.', err_mic_busy: 'The microphone is in use by another program.', err_mic_insecure: 'Calls need a secure (https) page.',
             err_busy: 'All lines are busy. Please try again later.',
@@ -47,7 +48,8 @@
             callback_hint: 'Numaranızı bırakın, sizi hemen arayalım.',
             connecting: 'Bağlanıyor…', ringing: 'Çalıyor…', in_call: 'Görüşmede', ended: 'Görüşme bitti',
             hangup: 'Kapat', mute: 'Sessiz', unmute: 'Sesi aç', keypad: 'Tuşlar', close: 'Kapat',
-            calling_you: 'Sizi şimdi arıyoruz.',
+            callback_queued: 'Geri arama isteğiniz sıraya alındı.',
+            callback_pending: 'Geri arama isteğiniz işleniyor.',
             err_mic: 'Arama için mikrofon izni gerekiyor.',
             err_mic_policy: 'Bu web sitesi mikrofona izin vermiyor (Permissions-Policy başlığında microphone=() var). Site sahibinin izin vermesi gerekir: microphone=(self).', err_mic_denied: 'Tarayıcı mikrofonu engelledi. Bu site için izin verin (adres çubuğundaki kilit simgesi) ve tekrar deneyin.', err_mic_none: 'Bu cihazda mikrofon bulunamadı.', err_mic_busy: 'Mikrofon başka bir program tarafından kullanılıyor.', err_mic_insecure: 'Arama için güvenli (https) bir sayfa gerekir.',
             err_busy: 'Tüm hatlar meşgul. Lütfen daha sonra tekrar deneyin.',
@@ -65,7 +67,8 @@
             callback_hint: 'Hinterlassen Sie Ihre Nummer, wir rufen sofort zurück.',
             connecting: 'Verbinde…', ringing: 'Es klingelt…', in_call: 'Im Gespräch', ended: 'Gespräch beendet',
             hangup: 'Auflegen', mute: 'Stumm', unmute: 'Ton an', keypad: 'Tastatur', close: 'Schließen',
-            calling_you: 'Wir rufen Sie jetzt an.',
+            callback_queued: 'Ihr Rückruf steht in der Warteschlange.',
+            callback_pending: 'Ihr Rückruf wird verarbeitet.',
             err_mic: 'Für den Anruf wird das Mikrofon benötigt.',
             err_mic_policy: 'Diese Website erlaubt das Mikrofon nicht (ihr Permissions-Policy-Header enthält microphone=()). Der Betreiber muss es erlauben: microphone=(self).', err_mic_denied: 'Der Browser hat das Mikrofon blockiert. Erlauben Sie es für diese Seite (Schloss-Symbol neben der Adresse) und versuchen Sie es erneut.', err_mic_none: 'Auf diesem Gerät wurde kein Mikrofon gefunden.', err_mic_busy: 'Das Mikrofon wird von einem anderen Programm verwendet.', err_mic_insecure: 'Anrufe brauchen eine sichere (https) Seite.',
             err_busy: 'Alle Leitungen sind besetzt. Bitte später erneut versuchen.',
@@ -83,7 +86,8 @@
             callback_hint: 'Laissez votre numéro, nous vous rappelons tout de suite.',
             connecting: 'Connexion…', ringing: 'Ça sonne…', in_call: 'En communication', ended: 'Appel terminé',
             hangup: 'Raccrocher', mute: 'Muet', unmute: 'Son', keypad: 'Clavier', close: 'Fermer',
-            calling_you: 'Nous vous appelons maintenant.',
+            callback_queued: 'Votre rappel est en file d’attente.',
+            callback_pending: 'Votre rappel est en cours de traitement.',
             err_mic: "L'accès au micro est nécessaire pour l'appel.",
             err_mic_policy: 'Ce site n\'autorise pas le micro (son en-tête Permissions-Policy contient microphone=()). Le propriétaire du site doit l\'autoriser : microphone=(self).', err_mic_denied: 'Le navigateur a bloqué le micro. Autorisez-le pour ce site (cadenas à côté de l\'adresse) et réessayez.', err_mic_none: 'Aucun micro n\'a été trouvé sur cet appareil.', err_mic_busy: 'Le micro est utilisé par un autre programme.', err_mic_insecure: 'Les appels nécessitent une page sécurisée (https).',
             err_busy: 'Toutes les lignes sont occupées. Réessayez plus tard.',
@@ -101,7 +105,8 @@
             callback_hint: 'Deje su número y le llamamos enseguida.',
             connecting: 'Conectando…', ringing: 'Sonando…', in_call: 'En llamada', ended: 'Llamada finalizada',
             hangup: 'Colgar', mute: 'Silenciar', unmute: 'Activar sonido', keypad: 'Teclado', close: 'Cerrar',
-            calling_you: 'Le estamos llamando ahora.',
+            callback_queued: 'Su devolución de llamada está en cola.',
+            callback_pending: 'Su solicitud de devolución de llamada se está procesando.',
             err_mic: 'Se necesita acceso al micrófono para la llamada.',
             err_mic_policy: 'Este sitio web no permite el micrófono (su cabecera Permissions-Policy contiene microphone=()). El propietario del sitio debe permitirlo: microphone=(self).', err_mic_denied: 'El navegador bloqueó el micrófono. Permítalo para este sitio (candado junto a la dirección) e inténtelo de nuevo.', err_mic_none: 'No se encontró ningún micrófono en este dispositivo.', err_mic_busy: 'El micrófono está siendo usado por otro programa.', err_mic_insecure: 'Las llamadas necesitan una página segura (https).',
             err_busy: 'Todas las líneas están ocupadas. Inténtelo más tarde.',
@@ -122,6 +127,7 @@
     var stream = null;
     var timer = null;
     var muted = false;
+    var callbackRequests = new Map();
 
     function api(path, params, method) {
         var url = BASE + '/widget-api/' + path;
@@ -435,19 +441,32 @@
     // ------------------------------------------------------------ call-back
 
     function requestCallback() {
-        var number = ui.cbNumber.value.replace(/[^0-9+]/g, '');
+        var number = ui.cbNumber.value.replace(/[^0-9]/g, '');
         if (number.length < 6) {
             setStatus(ui.cbStatus, T.err_bad_number, true);
             return;
         }
+        if (!callbackRequests.has(number)) {
+            var bytes = window.crypto.getRandomValues(new Uint8Array(16));
+            callbackRequests.set(number, Array.from(bytes, function (byte) {
+                return byte.toString(16).padStart(2, '0');
+            }).join(''));
+        }
         ui.cbGo.disabled = true;
         setStatus(ui.cbStatus, T.connecting);
-        api('callback', { w: WIDGET_ID, number: number, name: ui.cbName.value }).then(function (res) {
-            if (res && res.success) {
-                setStatus(ui.cbStatus, T.calling_you);
+        api('callback', { w: WIDGET_ID, number: number, name: ui.cbName.value, request_id: callbackRequests.get(number) }).then(function (res) {
+            if (res && res.state === 'pending') {
+                setStatus(ui.cbStatus, T.callback_pending);
+                ui.cbGo.disabled = false;
+            } else if (res && res.success) {
+                callbackRequests.delete(number);
+                setStatus(ui.cbStatus, T.callback_queued);
                 ui.cbNumber.value = '';
                 setTimeout(function () { ui.cbGo.disabled = false; }, 30000);
             } else {
+                if (res && res.state === 'failed') {
+                    callbackRequests.delete(number);
+                }
                 setStatus(ui.cbStatus, errorText(res && res.error), true);
                 ui.cbGo.disabled = false;
             }

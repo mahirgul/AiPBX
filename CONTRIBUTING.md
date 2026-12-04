@@ -4,6 +4,10 @@ Thank you for your interest in contributing to **AI PBX**! 🎉
 
 AI PBX is an open-source enterprise IP PBX and Unified Communications platform created by [Mahir Gül](https://mhrgl.com) ([LinkedIn](https://www.linkedin.com/in/mhrgl/)). We welcome contributions from developers, VoIP engineers, sysadmins, and technical writers worldwide.
 
+Before adding implementation code or portal UI, follow the
+[code simplification and reuse plan](docs/code-simplification.md) and inspect the
+nearest existing implementation.
+
 ---
 
 ## 🧭 Code of Conduct

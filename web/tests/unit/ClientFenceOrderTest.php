@@ -95,8 +95,28 @@ final class ClientFenceOrderTest extends TestCase
             $this->assertStringStartsWith('data:image/svg+xml;base64,', $pairing['qr_data_uri']);
 
             $previousSecret = SIPHelper::getSettingsMap($range)['secret'];
-            $suspended = ClientFenceOrderService::process($owner, $order, 'suspend', $csrf);
+            $pending = null;
+            try {
+                ClientFenceOrderService::process($owner, $order, 'suspend', $csrf, static function () use ($owner, $order, $csrf, &$pending): void {
+                    $pending = ClientFenceOrderService::process($owner, $order, 'status', $csrf);
+                    throw new RuntimeException('Simulated Asterisk failure after commit');
+                });
+                $this->fail('Live SIP failure was reported as success.');
+            } catch (ClientFenceLiveSipException $e) {
+                $this->assertSame(503, $e->getCode());
+                $this->assertSame('suspended', $e->order['state']);
+                $this->assertFalse($e->order['enabled']);
+                $this->assertSame('unconfirmed', $e->order['live_sip_deactivation']);
+                $this->assertSame($e->order, ClientFenceOrderService::process($owner, $order, 'status', $csrf));
+            }
+            $this->assertSame('pending', $pending['live_sip_deactivation']);
+            $this->assertSame('suspended', $pending['state']);
+            $this->assertFalse($pending['enabled']);
             $suspendedSecret = SIPHelper::getSettingsMap($range)['secret'];
+            $suspended = ClientFenceOrderService::process($owner, $order, 'suspend', $csrf);
+            $this->assertSame('confirmed', $suspended['live_sip_deactivation']);
+            $this->assertSame($suspended, ClientFenceOrderService::process($owner, $order, 'status', $csrf));
+            $this->assertSame($suspendedSecret, SIPHelper::getSettingsMap($range)['secret']);
             $this->assertNotSame($previousSecret, $suspendedSecret);
             $this->assertSame($suspendedSecret, DBHelper::fetchColumn('SELECT sip_password FROM sys_users WHERE id = ?', [$userId]));
             $this->assertSame('suspended', $suspended['state']);
@@ -104,6 +124,7 @@ final class ClientFenceOrderTest extends TestCase
             $this->assertSame(0, (int) DBHelper::fetchColumn('SELECT COUNT(*) FROM sys_user_qr_tokens WHERE user_id = ?', [$userId]));
             $this->assertActivationRefused($owner, $order, $csrf);
             $this->assertTrue(ClientFenceOrderService::process($owner, $order, 'resume', $csrf)['enabled']);
+            $this->assertNull(ClientFenceOrderService::process($owner, $order, 'status', $csrf)['live_sip_deactivation']);
             $this->assertNotSame($suspendedSecret, SIPHelper::getSettingsMap($range)['secret']);
             $cancelled = ClientFenceOrderService::process($owner, $order, 'cancel', $csrf);
             $this->assertSame('cancelled', $cancelled['state']);

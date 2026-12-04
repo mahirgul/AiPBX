@@ -73,7 +73,7 @@ class MicrosoftAuthController extends BaseController
             return;
         }
 
-        $user = MicrosoftAuthService::findOrProvisionUser($email, $profile['name']);
+        $user = MicrosoftAuthService::findOrLinkVerifiedUser($profile);
         if (!$user) {
             notify(sprintf(t('microsoft.err_no_user'), htmlspecialchars($email)), 'danger');
             static::redirect('/login');

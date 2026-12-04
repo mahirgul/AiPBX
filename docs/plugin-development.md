@@ -370,3 +370,28 @@ percentage alone does not establish correct authorization, billing behavior or c
 Develop and test in a workspace or isolated installation. Do not edit the managed `/opt/aipbx` checkout
 on live servers. Distribute bundled changes through tagged AiPBX releases and community changes through
 the supported plugin package/catalog update path.
+
+### Additive community schema versions
+
+Keep the original table declarations in `schema.sql` and declare every table
+in `plugin.json`. To add a nullable column or a non-unique index, ship
+`migrations/versions.json` with a consecutive, append-only list of versions:
+
+```json
+[
+  {
+    "version": 1,
+    "steps": [
+      {"table": "plg_example_records", "operation": "add_column", "name": "reviewed_at", "type": "datetime"},
+      {"table": "plg_example_records", "operation": "add_index", "name": "idx_reviewed_at", "columns": ["reviewed_at"]}
+    ]
+  }
+]
+```
+
+Supported column types are `boolean`, `integer`, `datetime`, `text`, and
+`string` (up to 255 characters). Use a new version for a new change. The runner
+checks the recorded checksum of applied versions. If an upgrade stops before a
+version is recorded, the additive statements can be replayed. Keep the package
+compatible with older versions during a retry or a code rollback. Uninstalling
+the plugin drops its declared tables and their version records.

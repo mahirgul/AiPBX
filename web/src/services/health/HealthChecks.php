@@ -41,6 +41,8 @@ final class HealthChecks
         'local_ai' => 15,
         'certificate' => 1440,
         'backup' => 1440,
+        'backup_safety' => 1440,
+        'backup_remote' => 1440,
         'installation' => 1440,
         'update' => 1440,
     ];
@@ -75,6 +77,8 @@ final class HealthChecks
                 'local_ai' => self::localAi(),
                 'certificate' => self::certificate(),
                 'backup' => self::backup(),
+                'backup_safety' => self::backupSafety(),
+                'backup_remote' => self::backupRemote(),
                 'installation' => self::installation(),
                 'update' => self::update(),
                 default => ['fail', 'unknown check'],
@@ -518,28 +522,60 @@ final class HealthChecks
     {
         require_once dirname(__DIR__) . '/BackupService.php';
         $run = BackupService::backupRun();
-        if ($run['state'] === 'failed') {
-            return ['fail', BackupService::backupSummary()];
-        }
         $frequency = BackupService::policy()['frequency'];
         if ($frequency === 'disabled') {
             return ['off', t('backup.frequency_disabled')];
         }
+        if ($run['scheduled_state'] === 'failed') {
+            return ['fail', t('health.msg_backup_scheduled_failed')];
+        }
+        if ($run['last_scheduled_at'] === 0) {
+            return ['warn', t('health.msg_backup_scheduled_none')];
+        }
+        return self::backupAge($run['last_scheduled_at'], $frequency);
+    }
 
-        $dir = getenv('AIPBX_BACKUP_DIR') ?: '/var/backups/aipbx-daily';
-        $newest = 0;
+    private static function backupSafety(): array
+    {
+        require_once dirname(__DIR__) . '/BackupService.php';
+        $run = BackupService::backupRun();
+        $newest = max($run['last_safety_at'], $run['last_manual_at']);
+        $dir = portalEnv('AIPBX_BACKUP_DIR', '/var/backups/aipbx-daily');
         foreach (glob($dir . '/aipbx-*', GLOB_ONLYDIR) ?: [] as $folder) {
-            if (!is_file($folder . '/uploaded') && !str_ends_with($folder, '-before-restore')
-                && (is_file($folder . '/backup.age') || is_file($folder . '/db.sql.gz') && is_file($folder . '/config.tgz'))) {
-                $newest = max($newest, (int) @filemtime($folder));
+            if (preg_match('/-before-(?:restore|update)$/', $folder)
+                && is_file($folder . '/db.sql.gz') && is_file($folder . '/config.tgz')) {
+                $newest = max($newest, (int) filemtime($folder));
             }
         }
-        if ($newest === 0) {
-            return ['warn', sprintf(t('health.msg_backup_none'), $dir)];
+        return ['info', $newest > 0 ? formatDateTime($newest) : t('health.msg_backup_safety_none')];
+    }
+
+    private static function backupRemote(): array
+    {
+        require_once dirname(__DIR__) . '/BackupService.php';
+        $storage = BackupService::storage();
+        $target = (string) ($storage['type'] ?? '');
+        if ($target === '') return ['unknown', t('health.msg_backup_target_unknown')];
+        $ssh = (string) portalEnv('AIPBX_BACKUP_COPY_TO', '') !== '';
+        if ($target === 'none' && !$ssh) return ['off', t('health.msg_backup_remote_off')];
+        $run = BackupService::backupRun();
+        $targets = $ssh ? [$target, 'ssh'] : [$target];
+        if ($run['remote_outcome'] === 'failed' && in_array($run['remote_outcome_target'], $targets, true)) {
+            return ['fail', t('health.msg_backup_remote_failed')];
         }
-        $hours = (int) floor((time() - $newest) / 3600);
+        if ($run['last_remote_at'] === 0 || $run['last_remote_target'] !== ($ssh ? 'ssh' : $target)) {
+            return ['warn', t('health.msg_backup_remote_none')];
+        }
+        $frequency = BackupService::policy()['frequency'];
+        if ($frequency === 'disabled') return ['info', formatDateTime($run['last_remote_at'])];
+        return self::backupAge($run['last_remote_at'], $frequency);
+    }
+
+    private static function backupAge(int $timestamp, string $frequency): array
+    {
+        $hours = (int) floor((time() - $timestamp) / 3600);
         $limit = match ($frequency) { 'weekly' => 170, 'monthly' => 746, default => 26 };
-        $msg = sprintf(t('health.msg_backup_age'), formatDateTime($newest), $hours);
+        $msg = sprintf(t('health.msg_backup_age'), formatDateTime($timestamp), $hours);
         return [$hours > $limit ? 'warn' : 'ok', $msg];
     }
 

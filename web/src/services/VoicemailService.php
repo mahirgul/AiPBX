@@ -97,6 +97,8 @@ class VoicemailService {
                         }
                     }
                 }
+                require_once __DIR__ . '/VoicemailAiService.php';
+                $info['message_key'] = VoicemailAiService::messageKey($txt, $info['origtime']);
                 $messages[] = $info;
             }
         }
@@ -115,19 +117,21 @@ class VoicemailService {
                 'duration_formatted' => sprintf('%02d:%02d', floor($sec / 60), $sec % 60),
                 'has_audio' => true,
                 'origtime' => (int) $row['origtime'],
+                'message_key' => $row['message_key'] ?? ('legacy:' . $row['origtime']),
             ];
         }
 
         // Voicemail as text (VoicemailAiService), when it was made.
         try {
-            $st = getDB()->prepare('SELECT origtime, transcript, summary FROM voicemail_ai WHERE mailbox = ?');
+            $st = getDB()->prepare('SELECT COALESCE(message_key, CONCAT(\'legacy:\', origtime)) AS message_key, transcript, summary FROM voicemail_ai WHERE mailbox = ?');
             $st->execute([(string) $ext]);
             $texts = [];
             foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
-                $texts[(int) $r['origtime']] = $r;
+                $texts[$r['message_key']] = $r;
             }
             foreach ($messages as &$m) {
-                $t = $texts[$m['origtime']] ?? null;
+                $t = $texts[$m['message_key']] ?? null;
+                unset($m['message_key']);
                 $m['transcript'] = (string) ($t['transcript'] ?? '');
                 $m['summary'] = (string) ($t['summary'] ?? '');
             }
@@ -153,17 +157,18 @@ class VoicemailService {
             if ($key === null) {
                 throw new \Exception(t('srv_vm.err_not_found'));
             }
-            $origtime = 0;
+            $messageKey = '';
             try {
-                $st = getDB()->prepare('SELECT origtime FROM voicemail_archive WHERE id = ? AND mailbox = ?');
+                $st = getDB()->prepare('SELECT origtime, message_key FROM voicemail_archive WHERE id = ? AND mailbox = ?');
                 $st->execute([(int) $a[1], $ext]);
-                $origtime = (int) $st->fetchColumn();
+                $record = $st->fetch(PDO::FETCH_ASSOC);
+                $messageKey = $record['message_key'] ?? ('legacy:' . ($record['origtime'] ?? 0));
             } catch (\Throwable $e) {
             }
             require_once __DIR__ . '/BucketFiles.php';
             BucketFiles::delete($key);
             getDB()->prepare('DELETE FROM voicemail_archive WHERE id = ? AND mailbox = ?')->execute([(int) $a[1], $ext]);
-            self::deleteAiTranscript($ext, $origtime);
+            self::deleteAiTranscript($ext, $messageKey);
             return t('srv_vm.deleted');
         }
         if ($ext === '' || !preg_match('/^(INBOX|Old):(msg[0-9]{4})$/', $msgId, $m)) {
@@ -184,24 +189,26 @@ class VoicemailService {
                 }
             }
         }
+        require_once __DIR__ . '/VoicemailAiService.php';
+        $messageKey = VoicemailAiService::messageKey($txtFile, $origtime);
         foreach ($files as $f) {
             // The error used to be swallowed and "deleted" was reported even when it could not be deleted.
             if (!@unlink($f)) {
                 throw new \Exception(t('srv_vm.err_delete'));
             }
         }
-        self::deleteAiTranscript($ext, $origtime);
+        self::deleteAiTranscript($ext, $messageKey);
         self::syncInboxCount($ext);
         return t('srv_vm.deleted');
     }
 
-    private static function deleteAiTranscript(string $ext, int $origtime): void
+    private static function deleteAiTranscript(string $ext, string $messageKey): void
     {
-        if ($ext === '' || $origtime <= 0) {
+        if ($ext === '' || $messageKey === '') {
             return;
         }
         try {
-            getDB()->prepare('DELETE FROM voicemail_ai WHERE mailbox = ? AND origtime = ?')->execute([$ext, $origtime]);
+            getDB()->prepare('DELETE FROM voicemail_ai WHERE mailbox = ? AND message_key = ?')->execute([$ext, $messageKey]);
         } catch (\Throwable $e) {
         }
     }
@@ -322,7 +329,7 @@ class VoicemailService {
     public static function archived(string $ext): array
     {
         try {
-            $stmt = getDB()->prepare('SELECT id, callerid, origtime, duration FROM voicemail_archive WHERE mailbox = ? ORDER BY origtime DESC');
+            $stmt = getDB()->prepare('SELECT id, callerid, origtime, duration, message_key FROM voicemail_archive WHERE mailbox = ? ORDER BY origtime DESC');
             $stmt->execute([$ext]);
             return $stmt->fetchAll(PDO::FETCH_ASSOC);
         } catch (\PDOException $e) {

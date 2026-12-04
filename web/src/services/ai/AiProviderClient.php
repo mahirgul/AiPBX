@@ -21,7 +21,7 @@ final class AiProviderClient
      * Text of a WAV file with a cloud provider.
      * @return array{text: string, ms: int}
      */
-    public static function stt(string $id, string $wav, string $lang): array
+    public static function stt(string $id, string $wav, string $lang, string $feature = 'other'): array
     {
         if (!in_array('stt', AiAccountStore::provider($id)['caps'], true) || !AiAccountStore::configured($id)) {
             throw new CloudAiException(t('ai_cloud.err_no_stt'));
@@ -93,7 +93,7 @@ final class AiProviderClient
                 throw new CloudAiException(t('ai_cloud.err_no_stt'));
         }
         $seconds = self::wavSeconds($wav);
-        AiUsageMeter::count($id, 'stt_seconds', $seconds);
+        AiUsageMeter::count($id, 'stt_seconds', $seconds, feature: $feature);
         return ['text' => trim($text), 'ms' => (int) round((microtime(true) - $started) * 1000), 'seconds' => round($seconds, 2)];
     }
 
@@ -101,7 +101,7 @@ final class AiProviderClient
      * One answer of a cloud language model (temperature 0, except Claude). Google AI uses
      * Gemini's own API, every other provider the OpenAI chat API.
      */
-    public static function chat(string $id, string $prompt, int $maxTokens = 300, int $timeout = 30): string
+    public static function chat(string $id, string $prompt, int $maxTokens = 300, int $timeout = 30, string $feature = 'other'): string
     {
         if (!in_array('llm', AiAccountStore::provider($id)['caps'], true) || !AiAccountStore::configured($id)) {
             throw new CloudAiException(t('ai_cloud.err_no_llm'));
@@ -120,7 +120,7 @@ final class AiProviderClient
                 ['x-goog-api-key' => $gCfg['api_key'] ?? '', 'Content-Type' => 'application/json'],
                 (string) json_encode(['contents' => [['parts' => [['text' => $prompt]]]],
                                       'generationConfig' => ['temperature' => 0, 'maxOutputTokens' => $maxTokens]]), $timeout), $id);
-            AiUsageMeter::count($id, 'llm_tokens', (float) ($d['usageMetadata']['totalTokenCount'] ?? 0));
+            AiUsageMeter::count($id, 'llm_tokens', (float) ($d['usageMetadata']['totalTokenCount'] ?? 0), feature: $feature);
             return trim((string) ($d['candidates'][0]['content']['parts'][0]['text'] ?? ''));
         }
         [$base, $model, $key] = self::llmTarget($id);
@@ -137,7 +137,7 @@ final class AiProviderClient
             ] + (preg_match('/^claude-(haiku|sonnet|opus|fable|mythos)-5/', $model) ? ['output_config' => ['effort' => 'low']] : [])),
                 $timeout), $id);
             $usage = (float) (($d['usage']['input_tokens'] ?? 0) + ($d['usage']['output_tokens'] ?? 0));
-            AiUsageMeter::count($id, 'llm_tokens', $usage);
+            AiUsageMeter::count($id, 'llm_tokens', $usage, feature: $feature);
             foreach ((array) ($d['content'] ?? []) as $block) {
                 if (is_array($block) && ($block['type'] ?? 'text') === 'text') {
                     return trim((string) ($block['text'] ?? ''));
@@ -153,7 +153,7 @@ final class AiProviderClient
             'model' => $model, 'temperature' => 0, 'max_tokens' => $maxTokens,
             'messages' => [['role' => 'user', 'content' => $prompt]],
         ]), $timeout), $id);
-        AiUsageMeter::count($id, 'llm_tokens', (float) ($d['usage']['total_tokens'] ?? 0));
+        AiUsageMeter::count($id, 'llm_tokens', (float) ($d['usage']['total_tokens'] ?? 0), feature: $feature);
         return trim((string) ($d['choices'][0]['message']['content'] ?? ''));
     }
 

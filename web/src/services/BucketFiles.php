@@ -105,7 +105,7 @@ final class BucketFiles
     public static function delete(string $key): bool
     {
         $ch = self::curl('DELETE', $key);
-        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 10);
         curl_exec($ch);
         return (int) curl_getinfo($ch, CURLINFO_HTTP_CODE) === 200;
     }

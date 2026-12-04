@@ -9,10 +9,22 @@ require_once dirname(__DIR__) . '/asterisk_sync.php';
 require_once dirname(__DIR__) . '/core/PluginManager.php';
 require_once dirname(__DIR__) . '/sync/SyncExtensions.php';
 
+final class ClientFenceLiveSipException extends DomainException
+{
+    public function __construct(public readonly array $order)
+    {
+        parent::__construct('The order was disabled in the PBX database, but live SIP deactivation could not be confirmed. Retry the same order operation.', 503);
+    }
+}
+
 final class ClientFenceOrderService
 {
-    public static function process(int $tokenId, int $orderId, string $action, string $csrf): array
+    public static function process(int $tokenId, int $orderId, string $action, string $csrf, ?Closure $removeLiveSip = null): array
     {
+        if ($action === 'status') {
+            return self::status($tokenId, $orderId);
+        }
+
         $provider = PluginManager::configurationProvider('clientfence_sip_orders');
         if ($provider !== null && !$provider['enabled'] && in_array($action, ['activate', 'resume', 'pairing'], true)) {
             throw new DomainException('ClientFence provisioning is disabled on this PBX.', 503);
@@ -27,7 +39,7 @@ final class ClientFenceOrderService
         try {
             $db->beginTransaction();
             $mapping = DBHelper::fetchOne(
-                'SELECT user_id, extension, state FROM sys_clientfence_orders WHERE token_id = ? AND order_id = ?',
+                'SELECT user_id, extension, state, live_sip_deactivation FROM sys_clientfence_orders WHERE token_id = ? AND order_id = ?',
                 [$tokenId, $orderId]
             );
             if (!$mapping && in_array($action, ['cancel', 'delete'], true)) {
@@ -42,7 +54,7 @@ final class ClientFenceOrderService
                 DBHelper::insert('sys_clientfence_orders', ['token_id' => $tokenId, 'order_id' => $orderId] + $mapping);
             } elseif ($mapping['user_id'] === null && $action === 'resume') {
                 $mapping = self::allocate($orderId, $csrf, $provider['settings'] ?? []);
-                $db->prepare('UPDATE sys_clientfence_orders SET user_id = ?, extension = ?, state = ? WHERE token_id = ? AND order_id = ?')
+                $db->prepare('UPDATE sys_clientfence_orders SET user_id = ?, extension = ?, state = ?, live_sip_deactivation = NULL WHERE token_id = ? AND order_id = ?')
                     ->execute([$mapping['user_id'], $mapping['extension'], $mapping['state'], $tokenId, $orderId]);
             }
             if ($mapping['user_id'] === null) {
@@ -50,18 +62,31 @@ final class ClientFenceOrderService
                     throw new DomainException('This SIP service is not active. Resume the order to enable it again.', 409);
                 }
                 $db->commit();
-                return ['extension' => null, 'state' => 'cancelled', 'enabled' => false, 'pending_apply' => false];
+                return [
+                    'extension' => null, 'state' => 'cancelled', 'enabled' => false, 'pending_apply' => false,
+                    'live_sip_deactivation' => $mapping['live_sip_deactivation'] ?? 'not_required',
+                ];
             }
             $account = self::ownedAccount($mapping);
             $result = self::applyAction($tokenId, $orderId, $action, $mapping, $account);
+            $deactivating = in_array($action, ['suspend', 'cancel', 'delete'], true);
+            if ($deactivating) {
+                self::setLiveSipStatus($tokenId, $orderId, 'pending');
+            } elseif ($action === 'resume') {
+                self::setLiveSipStatus($tokenId, $orderId, null);
+            }
             $db->commit();
-            if (in_array($action, ['suspend', 'cancel', 'delete'], true)) {
+
+            if ($deactivating) {
                 try {
-                    removeLiveSipExtension((string) $mapping['extension']);
+                    ($removeLiveSip ?? removeLiveSipExtension(...))((string) $mapping['extension']);
                 } catch (Throwable $e) {
                     error_log('ClientFence SIP deactivation: ' . $e->getMessage());
-                    throw new DomainException('AiPBX could not confirm live SIP deactivation. Retry the order change.', 503);
+                    self::setLiveSipStatus($tokenId, $orderId, 'unconfirmed');
+                    throw new ClientFenceLiveSipException($result + ['live_sip_deactivation' => 'unconfirmed']);
                 }
+                self::setLiveSipStatus($tokenId, $orderId, 'confirmed');
+                $result['live_sip_deactivation'] = 'confirmed';
             }
             if ($action === 'delete') {
                 self::releaseExtension($tokenId, $orderId, $mapping, $csrf);
@@ -81,6 +106,40 @@ final class ClientFenceOrderService
             }
             DBHelper::fetchColumn('SELECT RELEASE_LOCK(?)', [$lock]);
         }
+    }
+
+    private static function status(int $tokenId, int $orderId): array
+    {
+        $row = DBHelper::fetchOne(
+            "SELECT o.extension, o.state, o.user_id, o.live_sip_deactivation, u.is_active,
+                    EXISTS (SELECT 1 FROM sys_pending_sync p
+                            WHERE p.domain = 'extensions' AND p.entity_type = 'extension' AND p.entity_id = BINARY o.extension) AS pending_apply
+             FROM sys_clientfence_orders o
+             LEFT JOIN sys_users u ON u.id = o.user_id AND u.extension = BINARY o.extension
+               AND u.role = 'user' AND u.is_device = 0 AND u.extension_type = 'sip'
+               AND NOT EXISTS (SELECT 1 FROM sys_users other WHERE other.extension = BINARY o.extension AND other.id <> u.id)
+             WHERE o.token_id = ? AND o.order_id = ?",
+            [$tokenId, $orderId]
+        );
+        if (!$row) {
+            throw new DomainException('No SIP account has been provisioned for this order.', 404);
+        }
+        if ($row['user_id'] !== null && $row['is_active'] === null) {
+            throw new DomainException('The linked account was changed in AiPBX. Ask the PBX administrator to review the order.', 409);
+        }
+        return [
+            'extension' => $row['extension'],
+            'state' => $row['state'],
+            'enabled' => (bool) $row['is_active'],
+            'pending_apply' => (bool) $row['pending_apply'],
+            'live_sip_deactivation' => $row['live_sip_deactivation'] ?? ($row['user_id'] === null ? 'not_required' : null),
+        ];
+    }
+
+    private static function setLiveSipStatus(int $tokenId, int $orderId, ?string $status): void
+    {
+        getDB()->prepare('UPDATE sys_clientfence_orders SET live_sip_deactivation = ? WHERE token_id = ? AND order_id = ?')
+            ->execute([$status, $tokenId, $orderId]);
     }
 
     private static function settings(array $plugin): array

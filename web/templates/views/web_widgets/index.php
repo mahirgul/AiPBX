@@ -15,6 +15,7 @@ $csrf = getCSRFToken();
 $labelCache = [];
 $resultBadges = [
     'claimed' => 'success', 'callback' => 'success', 'issued' => 'info',
+    'callback_pending' => 'warning', 'callback_failed' => 'danger',
     'expired' => 'secondary', 'disabled' => 'secondary',
     'denied_origin' => 'danger', 'limit_daily' => 'warning', 'bad_number' => 'danger',
 ];

@@ -35,7 +35,7 @@ final class AiUsageMeter
     }
 
     /** Adds to this month's use of a provider (seconds of audio, characters, tokens). */
-    public static function count(string $provider, string $unit, float $amount): void
+    public static function count(string $provider, string $unit, float $amount, ?string $month = null, string $feature = 'other'): void
     {
         if (!in_array($unit, ['stt_seconds', 'tts_chars', 'llm_tokens'], true) || $amount <= 0) {
             return;
@@ -43,13 +43,30 @@ final class AiUsageMeter
         $reserved = self::consumeReservedQuota($provider, $unit);
         $delta = $amount - $reserved;
         $insertVal = max(0.0, $delta);
+        $month = $month ?? date('Y-m');
         try {
             getDB()->prepare("INSERT INTO ai_cloud_usage (provider, month, {$unit}) VALUES (?, ?, ?)
                               ON DUPLICATE KEY UPDATE {$unit} = GREATEST(0, {$unit} + ?)")
-                ->execute([$provider, date('Y-m'), $insertVal, $delta]);
+                ->execute([$provider, $month, $insertVal, $delta]);
+            $feature = preg_match('/^[a-z0-9_]{1,40}$/D', $feature) ? $feature : 'other';
+            getDB()->prepare('INSERT INTO ai_cloud_feature_usage (provider, month, feature, unit, amount) VALUES (?, ?, ?, ?, ?)
+                              ON DUPLICATE KEY UPDATE amount = amount + VALUES(amount)')
+                ->execute([$provider, $month, $feature, $unit, $amount]);
         } catch (\Throwable $e) {
             // Counting never breaks the call itself.
         }
+    }
+
+    /** Recorded usage by feature. Provider requests with missing usage remain absent. */
+    public static function featuresThisMonth(): array
+    {
+        $st = getDB()->prepare('SELECT provider, feature, unit, amount FROM ai_cloud_feature_usage WHERE month = ? ORDER BY feature, unit');
+        $st->execute([date('Y-m')]);
+        $out = [];
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $out[$row['provider']][$row['feature']][$row['unit']] = (float) $row['amount'];
+        }
+        return $out;
     }
 
     /** @return array<string, array{stt_seconds: float, tts_chars: int, llm_tokens: int}> */

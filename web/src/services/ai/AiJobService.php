@@ -23,7 +23,7 @@ final class AiJobService
         return AiUsageMeter::consumeReservedQuota($providerId, $col);
     }
 
-    public static function releaseReservedQuota(string $providerId, string $col): void
+    public static function releaseReservedQuota(string $providerId, string $col, ?string $month = null): void
     {
         $v = self::consumeReservedQuota($providerId, $col);
         if ($v <= 0 || !in_array($col, ['stt_seconds', 'tts_chars', 'llm_tokens'], true)) {
@@ -31,7 +31,7 @@ final class AiJobService
         }
         try {
             getDB()->prepare("UPDATE ai_cloud_usage SET {$col} = GREATEST(0, {$col} - ?) WHERE provider = ? AND month = ?")
-                ->execute([$v, $providerId, date('Y-m')]);
+                ->execute([$v, $providerId, $month ?? date('Y-m')]);
         } catch (\Throwable) {
         }
     }
@@ -349,7 +349,7 @@ final class AiJobService
      * `$units` in `ai_cloud_usage` for the current month so concurrent workers do not
      * overshoot paid cloud quotas or blindly retry uncertain paid requests.
      */
-    public static function checkAndReserveQuota(string $providerId, string $metric, int $units = 1): bool
+    public static function checkAndReserveQuota(string $providerId, string $metric, int $units = 1, ?string $month = null): bool
     {
         $providerId = trim($providerId);
         if ($providerId === '') {
@@ -378,7 +378,7 @@ final class AiJobService
         }
 
         $db = getDB();
-        $month = date('Y-m');
+        $month ??= date('Y-m');
         $col = $map['col'];
         $ownTx = !$db->inTransaction();
         if ($ownTx) {

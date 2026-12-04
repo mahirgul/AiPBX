@@ -61,7 +61,7 @@ Use a dedicated remote directory: files removed by local retention are removed f
 
 The backup page shows the latest scheduled or manual run. It reports whether the run completed and where a failure occurred. The local backup remains available when the SSH copy fails.
 
-The [health monitoring engine](health.md#checks) checks each completed run and monitors backup age using the configured schedule. The default daily schedule warns when the latest backup is over 26 hours old. Configure email recipients under **Health checks**. Disabling scheduled backups turns off the age warning. Failed manual backups still appear in the backup status and Health checks.
+Health Checks shows the last scheduled local backup, the last manual or safety backup and the last off-server copy separately. The default daily check warns if the last scheduled backup is over 26 hours old. Manual backups and upgrade snapshots do not reset this check. A failed off-server copy can raise an alarm even when the local backup succeeded. Configure email recipients under **Health checks**. The backup page shows the result of the latest manual run. [Health Checks](health.md#checks)
 
 ---
 

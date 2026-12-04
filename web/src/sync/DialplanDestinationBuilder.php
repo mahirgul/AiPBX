@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/DialplanRecording.php';
 /**
  * PBX Destination & Call Center Fallback Dialplan Builder
  *
@@ -113,7 +114,7 @@ function buildDestinationLines($dest_type, $dest_id, $orig_did = '', $depth = 0)
                 $rec_format = in_array($q['record_format'] ?? '', QUEUE_RECORD_FORMATS, true) ? $q['record_format'] : 'wav';
                 require_once __DIR__ . '/../services/PrivacyService.php';
                 $recordOptions = ltrim(PrivacyService::mixMonitorOptionSuffix(), ',');
-                $lines[] = " same => n,Set(AIPBX_QUEUE_REC_FILE=/var/spool/asterisk/monitor/inbound_\${STRFTIME(\${EPOCH},,%Y%m%d_%H%M%S)}_\${FILTER(0-9+,\${CALLERID(num)})}_\${UNIQUEID}.{$rec_format})";
+                $lines[] = " same => n,Set(AIPBX_QUEUE_REC_FILE=" . dialplanRecordingPath('inbound', '', $rec_format) . ")";
                 $lines[] = " same => n,Set(AIPBX_QUEUE_REC_OPTIONS={$recordOptions})";
                 if (($q['record_mode'] ?? 'answer') === 'enter') {
                     // From entering the queue (hold music included), as before 1.80. Not over a
