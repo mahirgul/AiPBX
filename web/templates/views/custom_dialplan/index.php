@@ -91,9 +91,7 @@ $can_delete = $canDelete ?? false;
                                         </button>
                                     </form>
                                 <?php else: ?>
-                                    <span class="badge <?php echo !empty($e['is_active']) ? 'badge-success' : 'badge-secondary'; ?>">
-                                        <?php echo !empty($e['is_active']) ? t('common.active') : t('common.inactive'); ?>
-                                    </span>
+                                    <?php echo uiBoolBadge(!empty($e['is_active']), t('common.active'), t('common.inactive')); ?>
                                 <?php endif; ?>
                             </td>
                             <td class="text-right">

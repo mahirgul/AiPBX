@@ -1,6 +1,5 @@
 <?php
 /** @var string $csrf @var array $files @var array $settings */
-$h = fn($s) => htmlspecialchars((string) $s, ENT_QUOTES);
 $fmt = fn(int $t) => $t ? formatDateTime($t, true) : '—';
 ?>
 <div class="card">
@@ -22,15 +21,15 @@ $fmt = fn(int $t) => $t ? formatDateTime($t, true) : '—';
         <?php endif; ?>
         <?php foreach ($files as $f): ?>
             <tr>
-                <td class="u-mono u-fs-13"><?php echo $h($fmt($f['start'])); ?></td>
-                <td class="u-mono u-fs-13"><?php echo $h($fmt($f['end'])); ?>
+                <td class="u-mono u-fs-13"><?php echo h($fmt($f['start'])); ?></td>
+                <td class="u-mono u-fs-13"><?php echo h($fmt($f['end'])); ?>
                     <?php if ($f['open']): ?> <span class="badge badge-success"><?php echo t('siptrace.being_written'); ?></span><?php endif; ?></td>
-                <td><?php echo $h(number_format($f['size'] / 1048576, 2) . ' MB'); ?></td>
+                <td><?php echo h(number_format($f['size'] / 1048576, 2) . ' MB'); ?></td>
                 <td class="text-right">
                     <a href="/sip-calls?file=<?php echo urlencode($f['name']); ?>" class="btn btn-xs btn-primary"><i class="fas fa-list"></i> <?php echo t('siptrace.show_calls'); ?></a>
                     <form method="POST" class="u-d-inline" data-no-spa="true">
-                        <input type="hidden" name="csrf_token" value="<?php echo $h($csrf); ?>">
-                        <input type="hidden" name="name" value="<?php echo $h($f['name']); ?>">
+                        <input type="hidden" name="csrf_token" value="<?php echo h($csrf); ?>">
+                        <input type="hidden" name="name" value="<?php echo h($f['name']); ?>">
                         <button type="submit" name="download" value="1" class="btn btn-xs btn-secondary" title="<?php echo t('siptrace.download_hint'); ?>"><i class="fas fa-download"></i> .pcap</button>
                     </form>
                 </td>

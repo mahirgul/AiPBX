@@ -1,5 +1,4 @@
 <?php
-$h = static fn($v): string => htmlspecialchars((string) $v, ENT_QUOTES);
 ?>
 <?php if ($restartNeeded): ?>
 <div class="alert alert-warning"><i class="fas fa-exclamation-triangle"></i> <?php echo t('transports.restart_needed'); ?> <a href="/"><?php echo t('transports.restart_link'); ?></a></div>
@@ -22,14 +21,14 @@ $h = static fn($v): string => htmlspecialchars((string) $v, ENT_QUOTES);
     ]); ?>
         <?php foreach ($builtin as $b): ?>
             <tr>
-                <td><?php echo $h($b['name']); ?></td>
-                <td><?php echo $h(strtoupper($b['protocol'])); ?></td>
-                <td><?php echo $h($b['bind_addr']); ?></td>
+                <td><?php echo h($b['name']); ?></td>
+                <td><?php echo h(strtoupper($b['protocol'])); ?></td>
+                <td><?php echo h($b['bind_addr']); ?></td>
                 <td><?php echo (int) $b['port']; ?></td>
-                <td><span class="badge <?php echo $b['enabled'] ? 'badge-success' : 'badge-secondary'; ?>"><?php echo t($b['enabled'] ? 'transports.state_on' : 'transports.state_off'); ?></span></td>
+                <td><?php echo uiBoolBadge($b['enabled'], t('transports.state_on'), t('transports.state_off')); ?></td>
                 <td class="text-right">
                     <?php if ($b['editable']): ?>
-                        <button type="button" class="btn btn-icon btn-xs btn-secondary" onclick="transportEditBuiltin(<?php echo $h(json_encode($b)); ?>)"><i class="fas fa-edit"></i></button>
+                        <button type="button" class="btn btn-icon btn-xs btn-secondary" onclick="transportEditBuiltin(<?php echo h(json_encode($b)); ?>)"><i class="fas fa-edit"></i></button>
                     <?php else: ?>
                         <span class="u-muted u-fs-11" title="<?php echo t('transports.web_note'); ?>"><i class="fas fa-lock"></i></span>
                     <?php endif; ?>
@@ -38,15 +37,15 @@ $h = static fn($v): string => htmlspecialchars((string) $v, ENT_QUOTES);
         <?php endforeach; ?>
         <?php foreach ($custom as $c): ?>
             <tr>
-                <td><?php echo $h($c['name']); ?><?php if ($c['external_address'] !== ''): ?><div class="u-muted u-fs-11"><?php echo $h($c['external_address']); ?></div><?php endif; ?></td>
-                <td><?php echo $h(strtoupper((string) $c['protocol'])); ?></td>
-                <td><?php echo $h($c['bind_addr']); ?></td>
+                <td><?php echo h($c['name']); ?><?php if ($c['external_address'] !== ''): ?><div class="u-muted u-fs-11"><?php echo h($c['external_address']); ?></div><?php endif; ?></td>
+                <td><?php echo h(strtoupper((string) $c['protocol'])); ?></td>
+                <td><?php echo h($c['bind_addr']); ?></td>
                 <td><?php echo (int) $c['port']; ?></td>
-                <td><span class="badge <?php echo !empty($c['is_active']) ? 'badge-success' : 'badge-secondary'; ?>"><?php echo t(!empty($c['is_active']) ? 'transports.state_on' : 'transports.state_off'); ?></span></td>
+                <td><?php echo uiBoolBadge(!empty($c['is_active']), t('transports.state_on'), t('transports.state_off')); ?></td>
                 <td class="text-right u-nowrap">
                     <button type="button" class="btn btn-icon btn-xs btn-secondary" onclick="transportEditCustom(<?php echo (int) $c['id']; ?>)"><i class="fas fa-edit"></i></button>
-                    <form method="POST" class="u-inline" onsubmit="return confirm(<?php echo $h(json_encode(t('transports.delete_confirm'))); ?>);">
-                        <input type="hidden" name="csrf_token" value="<?php echo $h($csrf); ?>">
+                    <form method="POST" class="u-inline" onsubmit="return confirm(<?php echo h(json_encode(t('transports.delete_confirm'))); ?>);">
+                        <input type="hidden" name="csrf_token" value="<?php echo h($csrf); ?>">
                         <input type="hidden" name="delete_custom" value="1">
                         <input type="hidden" name="id" value="<?php echo (int) $c['id']; ?>">
                         <button type="submit" class="btn btn-icon btn-xs btn-danger"><i class="fas fa-trash"></i></button>
@@ -71,7 +70,7 @@ $h = static fn($v): string => htmlspecialchars((string) $v, ENT_QUOTES);
         </div>
         <div class="modal-body">
             <form method="POST" autocomplete="off">
-                <input type="hidden" name="csrf_token" value="<?php echo $h($csrf); ?>">
+                <input type="hidden" name="csrf_token" value="<?php echo h($csrf); ?>">
                 <input type="hidden" name="save_builtin" value="1">
                 <input type="hidden" name="key" id="builtin_key">
                 <div class="u-grid-2">
@@ -101,7 +100,7 @@ $h = static fn($v): string => htmlspecialchars((string) $v, ENT_QUOTES);
         </div>
         <div class="modal-body">
             <form method="POST" autocomplete="off">
-                <input type="hidden" name="csrf_token" value="<?php echo $h($csrf); ?>">
+                <input type="hidden" name="csrf_token" value="<?php echo h($csrf); ?>">
                 <input type="hidden" name="save_custom" value="1">
                 <input type="hidden" name="id" id="custom_id" value="0">
                 <div class="u-grid-2">
@@ -112,7 +111,7 @@ $h = static fn($v): string => htmlspecialchars((string) $v, ENT_QUOTES);
                     <div class="form-group">
                         <label class="form-label"><?php echo t('transports.col_protocol'); ?></label>
                         <select name="protocol" id="custom_protocol" class="form-control">
-                            <?php foreach ($protocols as $p): ?><option value="<?php echo $h($p); ?>"><?php echo $h(strtoupper($p)); ?></option><?php endforeach; ?>
+                            <?php foreach ($protocols as $p): ?><option value="<?php echo h($p); ?>"><?php echo h(strtoupper($p)); ?></option><?php endforeach; ?>
                         </select>
                     </div>
                     <div class="form-group">

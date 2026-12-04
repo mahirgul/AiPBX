@@ -1,6 +1,5 @@
 <?php
 /** @var array $settings */
-$h = fn($s) => htmlspecialchars((string) $s, ENT_QUOTES);
 ?>
 <div class="card">
     <?php echo uiPageHeaderOpen('fa-satellite-dish', t('siptrace.live_title')); ?>

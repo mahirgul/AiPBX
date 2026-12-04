@@ -104,9 +104,7 @@
                             <td>
                                 <?php if (!empty($wh['last_triggered_at'])): ?>
                                     <?php $okCode = (int)($wh['last_status_code'] ?? 0); ?>
-                                    <span class="badge <?php echo ($okCode >= 200 && $okCode < 300) ? 'badge-success' : 'badge-danger'; ?>">
-                                        HTTP <?php echo $okCode; ?>
-                                    </span>
+                                    <?php echo uiBoolBadge($okCode >= 200 && $okCode < 300, 'HTTP ' . $okCode, null, '', 'danger'); ?>
                                     <span class="text-muted u-fs-11"><?php echo htmlspecialchars((string)$wh['last_triggered_at']); ?></span>
                                     <?php if (!empty($wh['last_error'])): ?>
                                         <div class="text-danger u-fs-11"><?php echo htmlspecialchars((string)$wh['last_error']); ?></div>

@@ -1,6 +1,5 @@
 <?php
 /** @var array $reg */
-$h = fn($s) => htmlspecialchars((string) $s, ENT_QUOTES);
 $kinds = ['desk' => ['fa-phone', t('registrations.kind_desk')], 'web' => ['fa-globe', t('registrations.kind_web')], 'mobile' => ['fa-mobile-alt', t('registrations.kind_mobile')]];
 $stateBadge = static function (string $status): string {
     $s = strtolower($status);
@@ -33,7 +32,7 @@ $c = $reg['counts'];
         <span class="badge badge-success"><i class="fas fa-phone"></i> <?php echo (int) $c['desk']; ?></span>
         <span class="badge badge-success"><i class="fas fa-globe"></i> <?php echo (int) $c['web']; ?></span>
         <span class="badge badge-success"><i class="fas fa-mobile-alt"></i> <?php echo (int) $c['mobile']; ?></span>
-        <span class="badge badge-secondary"><?php echo $h(sprintf(t('registrations.none_count'), (int) $c['none'])); ?></span>
+        <span class="badge badge-secondary"><?php echo h(sprintf(t('registrations.none_count'), (int) $c['none'])); ?></span>
     </p>
     <?php echo uiTableOpen([t('registrations.col_extension'), t('registrations.col_device'), t('registrations.col_state'),
         ['label' => t('registrations.col_address'), 'class' => 'col-hide-mobile'], ['label' => t('registrations.col_agent'), 'class' => 'col-hide-mobile'],
@@ -51,13 +50,13 @@ $c = $reg['counts'];
             } ?>
             <?php foreach ($rows as [$kind, $dev]): ?>
                 <tr>
-                    <td><strong><?php echo $h($e['extension']); ?></strong> <span class="u-muted u-fs-12"><?php echo $h($e['name']); ?></span></td>
-                    <td><?php echo $kind ? '<i class="fas ' . $kinds[$kind][0] . '"></i> ' . $h($kinds[$kind][1]) : '<span class="u-muted">—</span>'; ?></td>
-                    <td><?php echo $dev ? $stateBadge((string) $dev['status']) : '<span class="badge badge-secondary">' . $h(t('registrations.not_registered')) . '</span>'; ?></td>
-                    <td class="col-hide-mobile u-mono u-fs-12"><?php echo $h($dev['address'] ?? ''); ?></td>
-                    <td class="col-hide-mobile u-fs-12"><?php echo $h($dev['user_agent'] ?? ''); ?></td>
-                    <td class="col-hide-mobile u-fs-12"><?php echo isset($dev['rtt']) && $dev['rtt'] !== null ? $h($dev['rtt'] . ' ms') : '—'; ?></td>
-                    <td class="col-hide-mobile u-fs-12"><?php echo $h($dev ? $ago($dev['expires_in']) : '—'); ?></td>
+                    <td><strong><?php echo h($e['extension']); ?></strong> <span class="u-muted u-fs-12"><?php echo h($e['name']); ?></span></td>
+                    <td><?php echo $kind ? '<i class="fas ' . $kinds[$kind][0] . '"></i> ' . h($kinds[$kind][1]) : '<span class="u-muted">—</span>'; ?></td>
+                    <td><?php echo $dev ? $stateBadge((string) $dev['status']) : '<span class="badge badge-secondary">' . h(t('registrations.not_registered')) . '</span>'; ?></td>
+                    <td class="col-hide-mobile u-mono u-fs-12"><?php echo h($dev['address'] ?? ''); ?></td>
+                    <td class="col-hide-mobile u-fs-12"><?php echo h($dev['user_agent'] ?? ''); ?></td>
+                    <td class="col-hide-mobile u-fs-12"><?php echo isset($dev['rtt']) && $dev['rtt'] !== null ? h($dev['rtt'] . ' ms') : '—'; ?></td>
+                    <td class="col-hide-mobile u-fs-12"><?php echo h($dev ? $ago($dev['expires_in']) : '—'); ?></td>
                 </tr>
             <?php endforeach; ?>
         <?php endforeach; ?>
@@ -73,13 +72,13 @@ $c = $reg['counts'];
         <?php endif; ?>
         <?php foreach ($reg['trunks'] as $t): ?>
             <tr>
-                <td><strong><?php echo $h($t['title'] !== '' ? $t['title'] : $t['name']); ?></strong> <code class="u-fs-11"><?php echo $h($t['name']); ?></code>
+                <td><strong><?php echo h($t['title'] !== '' ? $t['title'] : $t['name']); ?></strong> <code class="u-fs-11"><?php echo h($t['name']); ?></code>
                     <?php if (!$t['active']): ?><span class="badge badge-secondary"><?php echo t('common.passive'); ?></span><?php endif; ?></td>
-                <td class="col-hide-mobile u-mono u-fs-12"><?php echo $h($t['host']); ?></td>
-                <td><?php echo !$t['registers'] ? '<span class="u-muted u-fs-12">' . $h(t('registrations.ip_trunk')) . '</span>'
+                <td class="col-hide-mobile u-mono u-fs-12"><?php echo h($t['host']); ?></td>
+                <td><?php echo !$t['registers'] ? '<span class="u-muted u-fs-12">' . h(t('registrations.ip_trunk')) . '</span>'
                     : ($t['registration'] ? $stateBadge((string) $t['registration']['status']) : $stateBadge(t('registrations.no_registration'))); ?></td>
                 <td><?php echo $t['reach'] ? $stateBadge((string) $t['reach']['status']) : $stateBadge((string) $t['state']); ?></td>
-                <td class="col-hide-mobile u-fs-12"><?php echo isset($t['reach']['rtt']) && $t['reach']['rtt'] !== null ? $h($t['reach']['rtt'] . ' ms') : '—'; ?></td>
+                <td class="col-hide-mobile u-fs-12"><?php echo isset($t['reach']['rtt']) && $t['reach']['rtt'] !== null ? h($t['reach']['rtt'] . ' ms') : '—'; ?></td>
             </tr>
         <?php endforeach; ?>
     <?php echo uiTableClose(); ?>

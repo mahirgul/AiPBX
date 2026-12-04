@@ -1,6 +1,5 @@
 <?php
 /** @var string $csrf @var string $active_tab @var array $status @var ?array $qr @var string $suggestedEndpoint @var ?string $serverLog @var ?string $clientLog @var int $logId */
-$h = fn($s) => htmlspecialchars((string) $s, ENT_QUOTES);
 $server = $status['server'];
 $caps = $status['caps'];
 $type = $server['type'];
@@ -27,22 +26,20 @@ $tabs = [
 
 <div class="card">
     <?php echo uiPageHeaderOpen('fa-shield-halved', 'VPN', 'vpnHelpBox'); ?>
-        <span class="badge <?php echo $server['active'] ? 'badge-success' : 'badge-warning'; ?> u-fs-11">
-            <?php echo $type === 'off' ? t('vpn.off') : ($server['active'] ? t('vpn.running') : t('vpn.not_running')); ?>
-        </span>
+        <?php echo uiBoolBadge($server['active'], $type === 'off' ? t('vpn.off') : t('vpn.running'), $type === 'off' ? t('vpn.off') : t('vpn.not_running'), 'u-fs-11', 'warning'); ?>
     <?php echo uiPageHeaderActions(); ?>
     <?php echo uiPageHeaderClose(); ?>
     <?php echo uiTabs($tabs, $active_tab); ?>
 
     <?php echo uiHelpBoxOpen('vpnHelpBox', 'VPN'); ?>
-        <p class="u-mt-0 u-mb-8"><strong><?php echo $h(t('vpn.server_title')); ?>:</strong> <?php echo t('vpn.server_help'); ?></p>
-        <p class="u-m-0"><strong><?php echo $h(t('vpn.client_title')); ?>:</strong> <?php echo t('vpn.client_help'); ?></p>
+        <p class="u-mt-0 u-mb-8"><strong><?php echo h(t('vpn.server_title')); ?>:</strong> <?php echo t('vpn.server_help'); ?></p>
+        <p class="u-m-0"><strong><?php echo h(t('vpn.client_title')); ?>:</strong> <?php echo t('vpn.client_help'); ?></p>
     <?php echo uiHelpBoxClose(); ?>
 
     <!-- TAB: VPN SERVER -->
     <div data-tab-pane="server"<?php echo $active_tab === 'server' ? '' : ' hidden'; ?>>
         <form method="POST" autocomplete="off" id="vpnServerForm">
-            <input type="hidden" name="csrf_token" value="<?php echo $h($csrf); ?>">
+            <input type="hidden" name="csrf_token" value="<?php echo h($csrf); ?>">
             <input type="hidden" name="_tab" value="server">
 
             <div class="form-group">
@@ -57,7 +54,7 @@ $tabs = [
             <div id="vpnServerFields" style="<?php echo $type === 'off' ? 'display: none;' : ''; ?>">
                 <div class="form-group">
                     <label class="form-label" for="vpn_endpoint"><?php echo t('vpn.endpoint'); ?></label>
-                    <input type="text" name="vpn_endpoint" id="vpn_endpoint" class="form-control" value="<?php echo $h($server['endpoint'] !== '' ? $server['endpoint'] : $suggestedEndpoint); ?>">
+                    <input type="text" name="vpn_endpoint" id="vpn_endpoint" class="form-control" value="<?php echo h($server['endpoint'] !== '' ? $server['endpoint'] : $suggestedEndpoint); ?>">
                     <div class="u-muted u-fs-12"><?php echo t('vpn.endpoint_hint'); ?></div>
                 </div>
                 <div class="form-group">
@@ -73,7 +70,7 @@ $tabs = [
                 </div>
                 <div class="form-group">
                     <label class="form-label" for="vpn_net"><?php echo t('vpn.net'); ?></label>
-                    <input type="text" name="vpn_net" id="vpn_net" class="form-control" value="<?php echo $h($server['net']); ?>">
+                    <input type="text" name="vpn_net" id="vpn_net" class="form-control" value="<?php echo h($server['net']); ?>">
                     <div class="u-muted u-fs-12"><?php echo t('vpn.net_hint'); ?></div>
                 </div>
             </div>
@@ -88,14 +85,14 @@ $tabs = [
         <hr class="u-mt-16 u-mb-16">
         <h3 class="card-title u-mb-8"><i class="fas fa-laptop u-primary"></i> <?php echo t('vpn.devices'); ?></h3>
         <p class="u-muted u-fs-12">
-            <?php echo sprintf(t('vpn.server_address'), '<strong>' . $h($server['address']) . '</strong>'); ?>
+            <?php echo sprintf(t('vpn.server_address'), '<strong>' . h($server['address']) . '</strong>'); ?>
             <?php if ($server['public_key'] !== ''): ?>
-                · <?php echo t('vpn.public_key'); ?>: <code><?php echo $h($server['public_key']); ?></code>
+                · <?php echo t('vpn.public_key'); ?>: <code><?php echo h($server['public_key']); ?></code>
             <?php endif; ?>
         </p>
 
         <form method="POST" autocomplete="off" class="u-d-flex u-gap-8 u-mb-16">
-            <input type="hidden" name="csrf_token" value="<?php echo $h($csrf); ?>">
+            <input type="hidden" name="csrf_token" value="<?php echo h($csrf); ?>">
             <input type="hidden" name="_tab" value="server">
             <input type="text" name="peer_name" class="form-control" maxlength="40" required placeholder="<?php echo t('vpn.device_name'); ?>" aria-label="<?php echo t('vpn.device_name'); ?>">
             <button type="submit" name="peer_add" value="1" class="btn btn-primary u-nowrap"><i class="fas fa-plus"></i> <?php echo t('vpn.add_device'); ?></button>
@@ -113,13 +110,13 @@ $tabs = [
         ]); ?>
             <?php foreach ($server['peers'] as $peer): $live = $peer['live'] ?? null; $online = is_array($live) && !empty($live['online']); ?>
                 <tr>
-                    <td><?php echo $h($peer['name']); ?></td>
-                    <td><code><?php echo $h($peer['ip']); ?></code></td>
-                    <td><span class="badge <?php echo $online ? 'badge-success' : 'badge-warning'; ?>"><?php echo $online ? t('vpn.connected') : t('vpn.not_connected'); ?></span></td>
+                    <td><?php echo h($peer['name']); ?></td>
+                    <td><code><?php echo h($peer['ip']); ?></code></td>
+                    <td><?php echo uiBoolBadge($online, t('vpn.connected'), t('vpn.not_connected'), '', 'warning'); ?></td>
                     <td class="u-fs-12"><?php echo is_array($live) ? '↓ ' . $size((int) $live['rx']) . ' · ↑ ' . $size((int) $live['tx']) : '–'; ?></td>
                     <td class="u-nowrap u-ta-right">
                         <form method="POST" class="u-d-inline">
-                            <input type="hidden" name="csrf_token" value="<?php echo $h($csrf); ?>">
+                            <input type="hidden" name="csrf_token" value="<?php echo h($csrf); ?>">
                             <input type="hidden" name="_tab" value="server">
                             <input type="hidden" name="peer_id" value="<?php echo (int) $peer['id']; ?>">
                             <button type="submit" name="peer_download" value="1" class="btn btn-xs btn-secondary" title="<?php echo t('vpn.download'); ?>"><i class="fas fa-download"></i> <?php echo t('vpn.download'); ?></button>
@@ -139,8 +136,8 @@ $tabs = [
 
         <?php if ($qr !== null): ?>
             <div class="u-mt-16 u-ta-center">
-                <p><strong><?php echo $h($qr['name']); ?></strong> · <?php echo t('vpn.qr_hint'); ?></p>
-                <img class="u-w-320 u-maxw-100pc u-bg-fff" src="<?php echo $h($qr['image']); ?>" alt="<?php echo t('vpn.qr'); ?>">
+                <p><strong><?php echo h($qr['name']); ?></strong> · <?php echo t('vpn.qr_hint'); ?></p>
+                <img class="u-w-320 u-maxw-100pc u-bg-fff" src="<?php echo h($qr['image']); ?>" alt="<?php echo t('vpn.qr'); ?>">
             </div>
         <?php endif; ?>
         <?php endif; ?>
@@ -148,7 +145,7 @@ $tabs = [
         <?php if ($serverLog !== null): ?>
         <div class="u-mt-16" id="vpnLog">
             <h4 class="u-fs-13 u-fw-700 u-mb-6"><i class="fas fa-scroll u-primary"></i> <?php echo t('vpn.show_log'); ?></h4>
-            <pre class="u-card-pad u-m-0 u-overflow-x-auto u-fs-12 u-bg-bg-input u-r-8"><?php echo $h($serverLog !== '' ? $serverLog : t('vpn.log_empty')); ?></pre>
+            <pre class="u-card-pad u-m-0 u-overflow-x-auto u-fs-12 u-bg-bg-input u-r-8"><?php echo h($serverLog !== '' ? $serverLog : t('vpn.log_empty')); ?></pre>
         </div>
         <?php endif; ?>
     </div>
@@ -156,7 +153,7 @@ $tabs = [
     <!-- TAB: VPN CLIENT -->
     <div data-tab-pane="client"<?php echo $active_tab === 'client' ? '' : ' hidden'; ?>>
         <form method="POST" enctype="multipart/form-data" autocomplete="off">
-            <input type="hidden" name="csrf_token" value="<?php echo $h($csrf); ?>">
+            <input type="hidden" name="csrf_token" value="<?php echo h($csrf); ?>">
             <input type="hidden" name="_tab" value="client">
             <div class="u-grid-2 u-gap-12">
                 <div class="form-group">
@@ -212,25 +209,23 @@ $tabs = [
         <hr class="u-mt-16 u-mb-16">
         <div class="u-mb-12">
             <div class="u-d-flex u-ai-center u-gap-8 u-wrap u-mb-8">
-                <strong><i class="fas fa-plug u-primary"></i> <?php echo $h($tunnel['name']); ?></strong>
-                <span class="u-muted u-fs-12"><?php echo $tunnel['type'] === 'wg' ? 'WireGuard' : 'OpenVPN'; ?> · <?php echo $h($tunnel['remote']); ?></span>
-                <span class="badge <?php echo !empty($tunnel['online']) ? 'badge-success' : 'badge-warning'; ?> u-fs-11">
-                    <?php echo !$tunnel['enabled'] ? t('vpn.off') : (!empty($tunnel['online']) ? t('vpn.connected') : t('vpn.not_connected')); ?>
-                </span>
+                <strong><i class="fas fa-plug u-primary"></i> <?php echo h($tunnel['name']); ?></strong>
+                <span class="u-muted u-fs-12"><?php echo $tunnel['type'] === 'wg' ? 'WireGuard' : 'OpenVPN'; ?> · <?php echo h($tunnel['remote']); ?></span>
+                <?php echo uiBoolBadge(!empty($tunnel['online']), t('vpn.connected'), !$tunnel['enabled'] ? t('vpn.off') : t('vpn.not_connected'), 'u-fs-11', 'warning'); ?>
             </div>
             <?php if ($tunnel['address'] !== ''): ?>
-                <p class="u-muted u-fs-12"><?php echo t('vpn.address'); ?>: <code><?php echo $h($tunnel['address']); ?></code> · <code><?php echo $h($tunnel['iface']); ?></code></p>
+                <p class="u-muted u-fs-12"><?php echo t('vpn.address'); ?>: <code><?php echo h($tunnel['address']); ?></code> · <code><?php echo h($tunnel['iface']); ?></code></p>
             <?php endif; ?>
             <?php if (!empty($tunnel['ignored'])): ?>
-                <p class="u-warning u-fs-12"><i class="fas fa-triangle-exclamation"></i> <?php echo sprintf(t('vpn.ignored'), $h(implode(', ', $tunnel['ignored']))); ?></p>
+                <p class="u-warning u-fs-12"><i class="fas fa-triangle-exclamation"></i> <?php echo sprintf(t('vpn.ignored'), h(implode(', ', $tunnel['ignored']))); ?></p>
             <?php endif; ?>
             <form method="POST" autocomplete="off">
-                <input type="hidden" name="csrf_token" value="<?php echo $h($csrf); ?>">
+                <input type="hidden" name="csrf_token" value="<?php echo h($csrf); ?>">
                 <input type="hidden" name="_tab" value="client">
                 <input type="hidden" name="tunnel_id" value="<?php echo (int) $tunnel['id']; ?>">
                 <div class="form-group">
                     <label class="form-label" for="routes<?php echo (int) $tunnel['id']; ?>"><?php echo t('vpn.routes'); ?></label>
-                    <input type="text" name="tunnel_routes" id="routes<?php echo (int) $tunnel['id']; ?>" class="form-control" value="<?php echo $h(implode(', ', $tunnel['routes'])); ?>">
+                    <input type="text" name="tunnel_routes" id="routes<?php echo (int) $tunnel['id']; ?>" class="form-control" value="<?php echo h(implode(', ', $tunnel['routes'])); ?>">
                 </div>
                 <div class="form-group">
                     <label class="u-check-label-6 u-mb-4" style="display: block;">
@@ -254,7 +249,7 @@ $tabs = [
         <?php if ($clientLog !== null): ?>
         <div class="u-mt-16" id="vpnLog">
             <h4 class="u-fs-13 u-fw-700 u-mb-6"><i class="fas fa-scroll u-primary"></i> <?php echo t('vpn.show_log'); ?></h4>
-            <pre class="u-card-pad u-m-0 u-overflow-x-auto u-fs-12 u-bg-bg-input u-r-8"><?php echo $h($clientLog !== '' ? $clientLog : t('vpn.log_empty')); ?></pre>
+            <pre class="u-card-pad u-m-0 u-overflow-x-auto u-fs-12 u-bg-bg-input u-r-8"><?php echo h($clientLog !== '' ? $clientLog : t('vpn.log_empty')); ?></pre>
         </div>
         <?php endif; ?>
     </div>

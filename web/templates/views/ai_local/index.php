@@ -1,7 +1,6 @@
 <?php
 /** @var bool $plugin_enabled @var array $local_models @var array $status @var array $dependencies @var string $csrf_token */
-$h = fn($s) => htmlspecialchars((string) $s, ENT_QUOTES);
-$csrf = '<input type="hidden" name="csrf_token" value="' . $h($csrf_token) . '">';
+$csrf = '<input type="hidden" name="csrf_token" value="' . h($csrf_token) . '">';
 ?>
 <div class="card">
     <?php echo uiPageHeaderOpen('fa-microchip', t('ai_local.title', 'Local TTS'), 'aiLocalHelpBox'); ?>
@@ -14,24 +13,24 @@ $csrf = '<input type="hidden" name="csrf_token" value="' . $h($csrf_token) . '">
             default => 'badge-secondary',
         };
         ?>
-        <span class="u-fs-12 u-muted" title="<?php echo $h(t('ai_models.runtime', 'Local AI Runtime')); ?>"><?php echo $h(t('ai_models.runtime', 'Local AI Runtime')); ?>:</span>
-        <span id="ail-runtime-badge" class="badge <?php echo $rtBadgeCls; ?>"><?php echo $h($rtState); ?></span>
+        <span class="u-fs-12 u-muted" title="<?php echo h(t('ai_models.runtime', 'Local AI Runtime')); ?>"><?php echo h(t('ai_models.runtime', 'Local AI Runtime')); ?>:</span>
+        <span id="ail-runtime-badge" class="badge <?php echo $rtBadgeCls; ?>"><?php echo h($rtState); ?></span>
     <?php echo uiPageHeaderActions(); ?>
-        <button type="button" class="btn btn-primary btn-sm" onclick="ailApi('runtime_install')"><i class="fas fa-download"></i> <?php echo $h(t('ai_models.btn_runtime_install', 'Install Runtime')); ?></button>
-        <button type="button" class="btn btn-danger btn-sm" onclick="if(confirm('Remove runtime and models?')) ailApi('runtime_remove')"><i class="fas fa-trash"></i> <?php echo $h(t('ai_models.btn_runtime_remove', 'Remove Runtime')); ?></button>
+        <button type="button" class="btn btn-primary btn-sm" onclick="ailApi('runtime_install')"><i class="fas fa-download"></i> <?php echo h(t('ai_models.btn_runtime_install', 'Install Runtime')); ?></button>
+        <button type="button" class="btn btn-danger btn-sm" onclick="if(confirm('Remove runtime and models?')) ailApi('runtime_remove')"><i class="fas fa-trash"></i> <?php echo h(t('ai_models.btn_runtime_remove', 'Remove Runtime')); ?></button>
     <?php echo uiPageHeaderClose(); ?>
         <?php echo uiHelpBoxOpen('aiLocalHelpBox', t('ai_local.title', 'Local TTS')); ?>
-        <?php echo $h(t('ai_local.help_body')); ?>
-        <p class="u-mt-8 u-mb-0"><strong><?php echo $h(t('ai_local.help_gpu_title', 'GPU or CPU')); ?>:</strong>
-            <?php echo $h(t('ai_local.help_gpu', 'The models use an NVIDIA GPU when the server has one, otherwise the CPU. Install the NVIDIA driver first (nvidia-smi must list the GPU), then install the runtime: the GPU packages (a few GB) are added automatically. If the GPU is added or the driver installed later, click Install Runtime again (your models are kept). If the GPU does not work, the models fall back to the CPU. To force the CPU, run systemctl edit aipbx-ai, add Environment=AIPBX_AI_DEVICE=cpu under [Service], and restart the service.')); ?></p>
-        <p class="u-mt-8 u-mb-0"><strong><?php echo $h(t('ai_models.tts_settings', 'Voice settings')); ?>:</strong>
-            <?php echo $h(t('ai_local.help_tts', 'Open "Voice settings" under a downloaded voice to set its speed, its speaker (voices with several speakers) and the pause between sentences.')); ?></p>
+        <?php echo h(t('ai_local.help_body')); ?>
+        <p class="u-mt-8 u-mb-0"><strong><?php echo h(t('ai_local.help_gpu_title', 'GPU or CPU')); ?>:</strong>
+            <?php echo h(t('ai_local.help_gpu', 'The models use an NVIDIA GPU when the server has one, otherwise the CPU. Install the NVIDIA driver first (nvidia-smi must list the GPU), then install the runtime: the GPU packages (a few GB) are added automatically. If the GPU is added or the driver installed later, click Install Runtime again (your models are kept). If the GPU does not work, the models fall back to the CPU. To force the CPU, run systemctl edit aipbx-ai, add Environment=AIPBX_AI_DEVICE=cpu under [Service], and restart the service.')); ?></p>
+        <p class="u-mt-8 u-mb-0"><strong><?php echo h(t('ai_models.tts_settings', 'Voice settings')); ?>:</strong>
+            <?php echo h(t('ai_local.help_tts', 'Open "Voice settings" under a downloaded voice to set its speed, its speaker (voices with several speakers) and the pause between sentences.')); ?></p>
     <?php echo uiHelpBoxClose(); ?>
 
 <?php if (!$plugin_enabled): ?>
     <div class="alert alert-warning u-mb-12">
         <i class="fas fa-plug-circle-xmark"></i>
-        <?php echo $h(t('ai_local.plugin_disabled', 'Local AI plugin (ailocal) is currently disabled. Enable it from Plugins to run local models.')); ?>
+        <?php echo h(t('ai_local.plugin_disabled', 'Local AI plugin (ailocal) is currently disabled. Enable it from Plugins to run local models.')); ?>
     </div>
 <?php endif; ?>
 
@@ -49,10 +48,10 @@ $csrf = '<input type="hidden" name="csrf_token" value="' . $h($csrf_token) . '">
 
 <?php if (!empty($dependencies)): ?>
     <div class="card u-mt-12">
-        <div class="u-fs-12 u-fw-700 u-mb-6"><i class="fas fa-link u-primary"></i> <?php echo $h(t('ai_local.active_deps', 'Active local consumers')); ?></div>
+        <div class="u-fs-12 u-fw-700 u-mb-6"><i class="fas fa-link u-primary"></i> <?php echo h(t('ai_local.active_deps', 'Active local consumers')); ?></div>
         <div class="u-d-flex u-wrap u-gap-6">
             <?php foreach ($dependencies as $dep): ?>
-                <span class="badge badge-info u-fs-11"><?php echo $h($dep['label'] . ' → ' . $dep['target']); ?></span>
+                <span class="badge badge-info u-fs-11"><?php echo h($dep['label'] . ' → ' . $dep['target']); ?></span>
             <?php endforeach; ?>
         </div>
     </div>
