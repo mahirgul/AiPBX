@@ -11,6 +11,19 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.82.23
+
+### Added
+
+- **Browser / PWA Web Push (VAPID, RFC 8291 `aes128gcm`).** Added pure-PHP OpenSSL `WebPushCrypto` and `WebPushProvider` integrated into `PushService`, `web_push_subscriptions` migration, `/api/web_push.php`, Admin → Push settings toggle with automatic VAPID key generation, `sw.js` push/notificationclick handlers, `header_phone.js` auto-subscription, and `WebPushTest`.
+- **Mobile Call Center Agent API (`/api/mobile/agent.php`).** Added Bearer-authenticated `GET`/`POST` endpoint for mobile agent status, queue login/logout, break pause/resume with reason icons, waiting caller counts, and dynamic queue toggles.
+- **Complete Turkish portal translations.** Added the remaining 104 Turkish strings in `web/lang/tr.php` (bringing Turkish coverage to 100.0%) along with `push.web_*` keys.
+
+### Fixed
+
+- **Security & auth hardening.** Closed `cc.php` `requireRole()` view-only bypass on mutating call-center actions, enforced `SsoOnlyService::inRecovery()` in `roleMayUsePassword()`, preserved positive Passkey `signCount` high-water marks, serialized 2FA recovery code consumption with `SELECT ... FOR UPDATE`, and encrypted `mail_smtp_pass` with `SecretBox`.
+- **Go chat, AI navigator, and signaling.** Fixed `GetUserByExt` transaction pool deadlock and `VARCHAR(255)` clipping in `chat/db.go`, trimmed whitespace in direct conversation creation, prevented `outbound_navigator.py` `wait`-mode hangup on pre-bridge failures and handled Asterisk 22 `422 not in Stasis` on `nav_uuid`, and guarded `hep.py` against non-ASCII Unicode digits.
+
 ## 1.82.22
 
 ### Added
