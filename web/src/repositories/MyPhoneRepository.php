@@ -428,6 +428,52 @@ class MyPhoneRepository extends BaseRepository
     }
 
     /**
+     * Check whether saving these phone settings would change the stored row.
+     *
+     * @param array<string, mixed> $current
+     */
+    public static function phoneSettingsChanged(
+        array $current,
+        ?int $dnd,
+        string $forward,
+        string $mode,
+        string $forwardBusy = '',
+        string $forwardNoAnswer = '',
+        int $noAnswerTimeout = 20
+    ): bool {
+        if ($dnd !== null && (int) ($current['dnd_enabled'] ?? 0) !== $dnd) {
+            return true;
+        }
+        $norm = static fn(string $v): ?string => $v !== '' ? $v : null;
+        return ($current['call_forward_number'] ?? null) !== $norm($forward)
+            || ($current['cf_busy_number'] ?? null) !== $norm($forwardBusy)
+            || ($current['cf_noanswer_number'] ?? null) !== $norm($forwardNoAnswer)
+            || (int) ($current['cf_noanswer_timeout'] ?? 20) !== max(5, min(120, $noAnswerTimeout))
+            || (string) ($current['allowed_phone_mode'] ?? '') !== $mode;
+    }
+
+    /**
+     * Check whether Follow Me columns differ from the stored extension row.
+     *
+     * @param array<string, mixed> $current
+     * @param array<string, mixed> $cols ExtensionService::followMeColumns()
+     */
+    public static function followMeChanged(array $current, array $cols): bool
+    {
+        foreach ($cols as $col => $val) {
+            $stored = $current[$col] ?? null;
+            if (is_int($val)) {
+                if ((int) ($stored ?? 0) !== $val) {
+                    return true;
+                }
+            } elseif (($stored !== '' ? $stored : null) !== $val) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Update the user's call settings (DND, forwarding, phone modes).
      * A null DND value leaves it unchanged for partial mobile updates.
      * Voicemail has its own form and method: updateVoicemailSettings().

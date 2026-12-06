@@ -107,4 +107,31 @@ final class MyPhoneDndContractTest extends TestCase
         $missing = (int) $this->db->query('SELECT MAX(id) FROM sys_users')->fetchColumn() + 1000;
         $this->assertSame(['changed' => false, 'previous' => null], MyPhoneRepository::setDnd($missing, true));
     }
+
+    public function testPhoneSettingsAndFollowMeNoOpDetection(): void
+    {
+        MyPhoneRepository::updatePhoneSettings($this->id, 1, '100', 'web', '101', '102', 30);
+        $current = MyPhoneRepository::getUserExtensionDetails($this->id);
+        $this->assertNotNull($current);
+
+        $this->assertFalse(MyPhoneRepository::phoneSettingsChanged($current, 1, '100', 'web', '101', '102', 30));
+        $this->assertFalse(MyPhoneRepository::phoneSettingsChanged($current, null, '100', 'web', '101', '102', 30));
+        $this->assertTrue(MyPhoneRepository::phoneSettingsChanged($current, 0, '100', 'web', '101', '102', 30));
+        $this->assertTrue(MyPhoneRepository::phoneSettingsChanged($current, 1, '105', 'web', '101', '102', 30));
+        $this->assertTrue(MyPhoneRepository::phoneSettingsChanged($current, 1, '100', 'web,mobil', '101', '102', 30));
+
+        $this->assertFalse(MyPhoneRepository::followMeChanged($current, []));
+        $this->assertFalse(MyPhoneRepository::followMeChanged($current, [
+            'followme_numbers' => null,
+            'followme_mode' => 'sequential',
+            'followme_ring_time' => 20,
+            'followme_confirm' => 1,
+        ]));
+        $this->assertTrue(MyPhoneRepository::followMeChanged($current, [
+            'followme_numbers' => '05320000000',
+            'followme_mode' => 'sequential',
+            'followme_ring_time' => 20,
+            'followme_confirm' => 1,
+        ]));
+    }
 }
