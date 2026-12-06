@@ -277,6 +277,27 @@ class AsteriskHelper {
     {
         return $raw !== null && stripos($raw, 'not in use') !== false;
     }
+
+    /**
+     * Resolve a user's unified presence state across their SIP, WebRTC, and mobile endpoints.
+     *
+     * @param array<string, string> $statuses result of getPJSIPStatuses()
+     * @return 'dnd'|'busy'|'ringing'|'available'|'unknown'|'offline'
+     */
+    public static function resolveUserPresence(array $statuses, string $ext, bool $dndEnabled): string
+    {
+        $own = self::endpointStatuses($statuses, $ext);
+        $raw = [$own['sip'] ?? '', $own['webrtc'] ?? '', $own['mobile'] ?? ''];
+        $classified = array_map([self::class, 'classifyStatus'], $raw);
+        return match (true) {
+            $dndEnabled => 'dnd',
+            in_array('busy', $classified, true), in_array('Busy', $raw, true) => 'busy',
+            in_array('Ringing', $raw, true) => 'ringing',
+            in_array('idle', $classified, true) => 'available',
+            !$own['available'] => 'unknown',
+            default => 'offline',
+        };
+    }
 }
 
 /**

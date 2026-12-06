@@ -11,6 +11,13 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.82.22
+
+### Added
+
+- **Live Contacts & Favorites page (`/contacts`).** Added a card-grid directory showing real-time colleague availability (`available`, `busy`, `ringing`, `dnd`, `offline`), per-user favorite toggling backed by `sys_user_favorites` and `/api/contacts_presence.php`, quick audio/video call buttons, and direct `/chat?ext=` links.
+- **Shared presence resolution.** Extracted `AsteriskHelper::resolveUserPresence()` for both `/contacts` and the browser extension directory, plus `ContactsFavoritesTest`.
+
 ## 1.82.21
 
 ### Fixed

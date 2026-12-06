@@ -59,18 +59,11 @@ if ($method === 'GET') {
         $contacts = [];
         foreach ($rows as $item) {
             $ext = (string) $item['extension'];
-            $own = AsteriskHelper::endpointStatuses($devices, $ext);
-            $statuses = [$own['sip'] ?? '', $own['webrtc'] ?? '', $own['mobile'] ?? ''];
-            $classified = array_map([AsteriskHelper::class, 'classifyStatus'], $statuses);
-            $presence = match (true) {
-                (bool) $item['dnd_enabled'] => 'dnd',
-                in_array('busy', $classified, true), in_array('Busy', $statuses, true) => 'busy',
-                in_array('Ringing', $statuses, true) => 'ringing',
-                in_array('idle', $classified, true) => 'available',
-                !$own['available'] => 'unknown',
-                default => 'offline',
-            };
-            $contacts[] = ['extension' => $ext, 'name' => (string) $item['name'], 'presence' => $presence];
+            $contacts[] = [
+                'extension' => $ext,
+                'name' => (string) $item['name'],
+                'presence' => AsteriskHelper::resolveUserPresence($devices, $ext, (bool) $item['dnd_enabled']),
+            ];
         }
         $reply(['success' => true, 'contacts' => $contacts]);
         return;
