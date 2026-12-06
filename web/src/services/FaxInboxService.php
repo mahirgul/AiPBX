@@ -26,7 +26,7 @@ class FaxInboxService {
         }
 
         $db = getDB();
-        $stmt = $db->prepare("SELECT pdf_path, tif_path, caller_id, did_extension, received_at FROM fax_received WHERE id = ?");
+        $stmt = $db->prepare("SELECT caller_id, did_extension, received_at FROM fax_received WHERE id = ?");
         $stmt->execute([$fax_id]);
         $fax = $stmt->fetch();
 
@@ -43,10 +43,10 @@ class FaxInboxService {
         }
 
         require_once __DIR__ . '/FaxStorage.php';
-        FaxStorage::remove($fax['pdf_path'] ?? null);
-        FaxStorage::remove($fax['tif_path'] ?? null);
-
-        $db->prepare("DELETE FROM fax_received WHERE id = ?")->execute([$fax_id]);
+        $removed = FaxStorage::deleteRecord($db, 'fax_received', $fax_id);
+        if ($removed !== 'deleted') {
+            return ['success' => false, 'error' => t($removed === 'busy' ? 'srv_fax.err_storage_busy' : 'srv_fax.err_delete_retry')];
+        }
 
         writeAuditLog(null, 'fax_inbox', $fax_id, "Incoming fax: " . ($fax['caller_id'] ?? '?') . " -> " . ($fax['did_extension'] ?? '?') . " (" . ($fax['received_at'] ?? '') . ", deleted)", 'delete', $_SESSION['user_id'] ?? null);
         return ['success' => true, 'message' => t('srv_fax.in_deleted')];

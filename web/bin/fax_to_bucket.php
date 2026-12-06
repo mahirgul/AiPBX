@@ -4,7 +4,7 @@
  * Faxes into the S3 bucket (Admin → File storage, #69). Runs from cron.
  *
  *   fax_to_bucket.php                 upload the files of faxes finished more than an hour ago
- *   fax_to_bucket.php --delete KEY…   delete bucket files (fax_cleanup.sh, retention)
+ *   fax_to_bucket.php --prune DAYS   remove expired fax records and their unshared files
  *
  * A file is moved only when no fax that uses it is still pending or younger
  * than an hour (a fax sent again reuses the same TIFF and PDF).
@@ -19,14 +19,25 @@ require_once dirname(__DIR__) . '/src/services/FaxStorage.php';
 const MAX_UPLOADS_PER_RUN = 200;
 
 $args = $_SERVER['argv'] ?? [];
+if (($args[1] ?? '') === '--prune') {
+    $days = filter_var($args[2] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    if ($days === false) {
+        fwrite(STDERR, "fax retention requires a positive number of days\n");
+        exit(1);
+    }
+    $result = FaxStorage::prune(getDB(), $days);
+    printf("Fax archive: %d deleted, %d pending\n", $result['deleted'], $result['pending']);
+    exit($result['pending'] > 0 ? 1 : 0);
+}
 if (($args[1] ?? '') === '--delete') {
+    $failed = false;
     foreach (array_slice($args, 2) as $key) {
-        $key = BucketFiles::isRemote($key) ? BucketFiles::key($key) : $key;
-        if (str_starts_with($key, 'faxes/')) {
-            BucketFiles::delete($key);
+        $path = BucketFiles::isRemote($key) ? $key : BucketFiles::PREFIX . $key;
+        if (FaxStorage::remove($path) === 'retry') {
+            $failed = true;
         }
     }
-    exit(0);
+    exit($failed ? 1 : 0);
 }
 
 $lock = fopen('/run/aipbx-fax-to-bucket.lock', 'c');
@@ -60,27 +71,50 @@ $busy = $db->prepare("SELECT COUNT(*) FROM fax_sent WHERE (pdf_path = :p1 OR tif
 $setReceived = [$db->prepare('UPDATE fax_received SET pdf_path = ? WHERE pdf_path = ?'), $db->prepare('UPDATE fax_received SET tif_path = ? WHERE tif_path = ?')];
 $setSent = [$db->prepare('UPDATE fax_sent SET pdf_path = ? WHERE pdf_path = ?'), $db->prepare('UPDATE fax_sent SET tif_path = ? WHERE tif_path = ?')];
 
+$referenced = $db->prepare('SELECT 1 FROM fax_received WHERE pdf_path = ? OR tif_path = ?
+    UNION ALL SELECT 1 FROM fax_sent WHERE pdf_path = ? OR tif_path = ? LIMIT 1');
+$updates = array_merge($setReceived, $setSent);
 $uploaded = 0;
 $failed = 0;
 foreach (array_slice(array_keys($candidates), 0, MAX_UPLOADS_PER_RUN) as $path) {
-    $busy->execute(['p1' => $path, 'p2' => $path]);
-    if ((int) $busy->fetchColumn() > 0 || !is_file($path)) {
-        continue;
-    }
-    $key = FaxStorage::keyFor($path);
-    if ($key === '') {
-        continue;
-    }
-    if (!BucketFiles::upload($path, $key, FaxStorage::contentType($path))) {
+    $result = FaxStorage::withMutationLock($db, static function () use ($path, $busy, $referenced, $updates, $db): string {
+        $busy->execute(['p1' => $path, 'p2' => $path]);
+        if ((int) $busy->fetchColumn() > 0) {
+            return 'skip';
+        }
+        // A deletion may have removed the references since candidate selection.
+        $referenced->execute([$path, $path, $path, $path]);
+        if ($referenced->fetchColumn() === false || !is_file($path)) {
+            return 'skip';
+        }
+        $key = FaxStorage::keyFor($path);
+        if ($key === '') {
+            return 'skip';
+        }
+        if (!BucketFiles::upload($path, $key, FaxStorage::contentType($path))) {
+            return 'failed';
+        }
+        $db->beginTransaction();
+        try {
+            foreach ($updates as $stmt) {
+                $stmt->execute([BucketFiles::PREFIX . $key, $path]);
+            }
+            $db->commit();
+        } catch (Throwable $e) {
+            $db->rollBack();
+            throw $e;
+        }
+        unlink($path);
+        return 'uploaded';
+    }, 0);
+    if ($result === 'failed') {
         $failed++;
         fwrite(STDERR, "fax_to_bucket: upload failed: {$path}\n");
         break; // bucket or chat service down: next run
     }
-    foreach (array_merge($setReceived, $setSent) as $stmt) {
-        $stmt->execute([BucketFiles::PREFIX . $key, $path]);
+    if ($result === 'uploaded') {
+        $uploaded++;
     }
-    unlink($path);
-    $uploaded++;
 }
 if ($uploaded > 0 || $failed > 0) {
     echo "fax_to_bucket: uploaded {$uploaded}, failed {$failed}\n";

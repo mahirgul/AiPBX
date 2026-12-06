@@ -52,32 +52,7 @@ final class RecordingStorage
     /** @return 'deleted'|'missing'|'retry' */
     public static function removeForCdr(string $path): string
     {
-        if (self::isRemote($path)) {
-            $key = self::key($path);
-            if (!str_starts_with($key, 'recordings/') || str_contains($key, '..') || str_contains($key, '\\') || str_contains($key, "\0")) {
-                return 'retry';
-            }
-            // S3 DELETE is idempotent and acknowledges already absent objects.
-            return self::delete($key) ? 'deleted' : 'retry';
-        }
-
-        $root = rtrim(MONITOR_STORAGE_PATH, '/');
-        $allowed = realpath($root);
-        if (!$allowed || !str_starts_with($path, $root . '/')
-            || preg_match('~(?:^|/)\.{1,2}(?:/|$)|\x00~', $path) || is_link($path)) {
-            return 'retry';
-        }
-        clearstatcache(true, $path);
-        $file = realpath($path);
-        if ($file === false) {
-            $parent = realpath(dirname($path));
-            return $parent !== false && ($parent === $allowed || str_starts_with($parent, $allowed . '/'))
-                && is_readable($parent) && is_executable($parent) ? 'missing' : 'retry';
-        }
-        if (!str_starts_with($file, $allowed . '/') || !is_file($file)) {
-            return 'retry';
-        }
-        return @unlink($file) ? 'deleted' : 'retry';
+        return BucketFiles::removeStoredFile($path, MONITOR_STORAGE_PATH, 'recordings');
     }
 
     private const MIME = ['wav' => 'audio/wav', 'mp3' => 'audio/mpeg', 'gsm' => 'audio/x-gsm', 'ogg' => 'audio/ogg'];
@@ -103,8 +78,8 @@ final class RecordingStorage
             return false;
         }
         if (self::isRemote($path)) {
-            $key = self::key($path);
-            if (!str_starts_with($key, 'recordings/') || str_contains($key, '..') || str_contains($key, '\\') || str_contains($key, "\0")) {
+            $key = BucketFiles::keyIn($path, 'recordings');
+            if ($key === null) {
                 return false;
             }
             $ext = preg_replace('/[^a-z0-9]/', '', strtolower(pathinfo($key, PATHINFO_EXTENSION))) ?? '';
