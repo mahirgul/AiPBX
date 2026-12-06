@@ -196,6 +196,35 @@ class SystemStateTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             state.backup_status(['failed', '1765000001', name, '0', 'raw logs'], self.root, os.getgid())
 
+    def test_backup_snapshot_status_is_independent_of_the_archive_result(self):
+        self.prepare()
+        name = 'aipbx-20261206-0230'
+        state.backup_status(['success', '1765000000', name, '123', '', 'success', 's3', 'scheduled', '1'],
+                            self.root, os.getgid())
+        path = self.root / 'backup-status.json'
+        with patch.object(state.time, 'time', return_value=1765000100):
+            state.backup_snapshot(['ok'], self.root, os.getgid())
+        data = json.loads(path.read_text())
+        self.assertEqual('ok', data['snapshot_status'])
+        self.assertEqual(1765000100, data['last_snapshot_ok'])
+        self.assertEqual('success', data['state'])
+        self.assertEqual('success', data['scheduled_state'], 'a snapshot does not rewrite the archive result')
+
+        with patch.object(state.time, 'time', return_value=1765000200):
+            state.backup_snapshot(['failed'], self.root, os.getgid())
+        data = json.loads(path.read_text())
+        self.assertEqual('failed', data['snapshot_status'])
+        self.assertEqual(1765000100, data['last_snapshot_ok'], 'a failure keeps the last successful time')
+        self.assertEqual('success', data['state'], 'the local archive stays successful')
+
+        # A later archive/failed status keeps the snapshot fields.
+        state.backup_status(['failed', '1765000001', name, '125', 'copy'], self.root, os.getgid())
+        data = json.loads(path.read_text())
+        self.assertEqual('failed', data['snapshot_status'])
+        self.assertEqual('failed', data['state'])
+        with self.assertRaises(ValueError):
+            state.backup_snapshot(['maybe'], self.root, os.getgid())
+
     def test_safety_and_manual_backups_do_not_refresh_the_scheduled_check(self):
         self.prepare()
         status = self.root / 'backup-status.json'
