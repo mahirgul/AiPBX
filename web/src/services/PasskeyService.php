@@ -263,16 +263,19 @@ class PasskeyService
             $rawAuthenticatorData = base64_decode($authenticatorData, true) ?: $authenticatorData;
             $rawSignature = base64_decode($signature, true) ?: $signature;
 
-            // Platform keys (Android, Apple, Windows Hello) return signCount = 0.
-            // When the device sends signCount = 0, the counter is not compared (null is passed).
-            $prevCounter = (int)$passkey['counter'];
-            try {
-                $authObj = new \lbuchs\WebAuthn\Attestation\AuthenticatorData($rawAuthenticatorData);
-                if ($authObj->getSignCount() === 0) {
-                    $prevCounter = null;
+            // Platform keys (Android, Apple, Windows Hello) return signCount = 0 when counter is 0.
+            // If a counter > 0 was already recorded, enforce monotonic counter validation.
+            $storedCounter = (int)$passkey['counter'];
+            $prevCounter = $storedCounter;
+            if ($storedCounter === 0) {
+                try {
+                    $authObj = new \lbuchs\WebAuthn\Attestation\AuthenticatorData($rawAuthenticatorData);
+                    if ($authObj->getSignCount() === 0) {
+                        $prevCounter = null;
+                    }
+                } catch (\Exception $e) {
+                    // ignore
                 }
-            } catch (\Exception $e) {
-                // ignore
             }
 
             $webAuthn = self::getWebAuthn();
@@ -289,10 +292,9 @@ class PasskeyService
                 true   // requireUserPresent
             );
 
-            // Update the counter: store it only when a hardware key (YubiKey etc.) returns an increasing counter;
-            // keep 0 for platform keys that return 0 (no artificial increment).
+            // Preserve any positive high-water counter; keep 0 only for platform keys that stay at 0.
             $signCount = $webAuthn->getSignatureCounter();
-            $newCounter = ($signCount !== null && $signCount > 0) ? $signCount : 0;
+            $newCounter = ($signCount !== null && $signCount > 0) ? max($storedCounter, $signCount) : $storedCounter;
 
             $upd = $db->prepare('UPDATE sys_user_passkeys SET counter = ?, last_used_at = NOW() WHERE id = ?');
             $upd->execute([$newCounter, $passkey['passkey_id']]);
