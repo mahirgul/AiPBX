@@ -271,7 +271,7 @@ CONTACTS;
     {
         $this->assertSame(['ok', 'warn', 'fail', 'info', 'off', 'unknown'], HealthChecks::STATUSES);
         $this->assertSame([0, 5, 15, 60, 360, 1440], HealthChecks::INTERVALS);
-        $this->assertCount(26, HealthChecks::DEFAULTS);
+        $this->assertCount(27, HealthChecks::DEFAULTS);
 
         foreach (HealthChecks::DEFAULTS as $k => $interval) {
             $this->assertContains($interval, HealthChecks::INTERVALS);

@@ -161,7 +161,8 @@ class BackupService
 
     /** @return array{state:string,last_run_at:int,last_success_at:int,finished_at:int,bytes:int,error:string,
      *   remote_status:string,last_scheduled_at:int,scheduled_state:string,last_manual_at:int,last_safety_at:int,
-     *   last_remote_at:int,last_remote_target:string,remote_outcome:string,remote_outcome_target:string} */
+     *   last_remote_at:int,last_remote_target:string,remote_outcome:string,remote_outcome_target:string,
+     *   snapshot_status:string,last_snapshot_ok:int} */
     public static function backupRun(): array
     {
         $raw = is_readable(self::BACKUP_STATUS_FILE) ? file_get_contents(self::BACKUP_STATUS_FILE) : false;
@@ -184,6 +185,10 @@ class BackupService
             'bytes' => (int) ($data['bytes'] ?? 0),
             'remote_status' => in_array($data['remote_status'] ?? '', ['success', 'failed'], true) ? $data['remote_status'] : '',
             'error' => in_array($error, ['destination', 'database', 'archive', 'publish', 'retention', 'copy', 'interrupted', 'encryption', 'snapshot'], true) ? $error : '',
+            // The restic stage is recorded on its own; a failed snapshot does
+            // not turn the local archive result into a failure.
+            'snapshot_status' => in_array($data['snapshot_status'] ?? '', ['ok', 'failed'], true) ? $data['snapshot_status'] : '',
+            'last_snapshot_ok' => (int) ($data['last_snapshot_ok'] ?? 0),
         ];
     }
 
@@ -202,6 +207,9 @@ class BackupService
         }
         if ($run['error'] !== '') {
             $summary[] = t('backup.error_' . $run['error']);
+        }
+        if ($run['snapshot_status'] === 'failed' && $run['error'] !== 'snapshot') {
+            $summary[] = t('health.msg_backup_snapshot_failed');
         }
         if ($run['state'] === 'failed' && $run['last_success_at'] > 0) {
             $summary[] = sprintf(t('backup.last_success'), formatDateTime($run['last_success_at']));

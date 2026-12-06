@@ -28,7 +28,10 @@ managers: yesterday's calls and faxes and the state of every check.
 | Server address | 60 min | a stored address (server, phones, coturn, mDNS) is not this server's any more: see [Network settings](network-settings.md#when-the-servers-ip-address-changed) |
 | Local AI service | 15 min | installed and enabled, but not running |
 | TLS certificate | daily | warning 14 days before it ends, failed 3 days before |
-| Daily backup | daily | the newest file in `/var/backups/aipbx-daily` is older than 26 h |
+| Scheduled local backup | daily | the latest scheduled archive failed or its age exceeds the configured schedule (26 h for daily) |
+| Last manual or safety backup | daily | shows the latest successful manual or safety archive |
+| Off-server backup copy | daily | the configured remote archive copy failed, is missing or is too old |
+| Restic snapshot | daily | the incremental snapshot failed, is missing or is too old when restic is enabled |
 | Installation | daily | something `install.sh` sets up is missing or has the wrong owner/rights (helper, sudo rule, cron, TFTP folder, voicemail folders, masked vsftpd unit) |
 | AiPBX version | daily | a newer release is out — information only, never an alarm |
 

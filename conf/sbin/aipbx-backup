@@ -130,7 +130,20 @@ STORAGE=/usr/local/sbin/aipbx-backup-storage
 SNAPSHOT_OK=true
 if [[ -z "$LABEL" ]]; then
     read -r keep_count keep_days < <(/usr/local/sbin/aipbx-system-state backup-retention "$(env_get AIPBX_BACKUP_KEEP_DAYS)") || exit 1
-    "$STORAGE" snapshot "$WORK" "$keep_count" "$keep_days" >>"$LOG_FILE" 2>&1 || SNAPSHOT_OK=false
+    SNAPSHOT_STATUS=
+    if mode="$("$STORAGE" snapshot "$WORK" "$keep_count" "$keep_days" 2>>"$LOG_FILE")"; then
+        if [[ "$mode" == restic ]]; then
+            SNAPSHOT_STATUS=ok
+        fi
+    else
+        # The local archive below is still published: the stages are independent.
+        SNAPSHOT_OK=false
+        SNAPSHOT_STATUS=failed
+    fi
+    if [[ -n "$SNAPSHOT_STATUS" ]]; then
+        /usr/local/sbin/aipbx-system-state backup-snapshot "$SNAPSHOT_STATUS" >>"$LOG_FILE" 2>&1 ||
+            log "Could not record the incremental backup status"
+    fi
     ERROR=encryption
     "$STORAGE" seal "$WORK" >>"$LOG_FILE" 2>&1 || exit 1
 fi

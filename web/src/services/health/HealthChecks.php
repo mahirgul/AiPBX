@@ -43,6 +43,7 @@ final class HealthChecks
         'backup' => 1440,
         'backup_safety' => 1440,
         'backup_remote' => 1440,
+        'backup_snapshot' => 1440,
         'installation' => 1440,
         'update' => 1440,
     ];
@@ -79,6 +80,7 @@ final class HealthChecks
                 'backup' => self::backup(),
                 'backup_safety' => self::backupSafety(),
                 'backup_remote' => self::backupRemote(),
+                'backup_snapshot' => self::backupSnapshot(),
                 'installation' => self::installation(),
                 'update' => self::update(),
                 default => ['fail', 'unknown check'],
@@ -569,6 +571,30 @@ final class HealthChecks
         $frequency = BackupService::policy()['frequency'];
         if ($frequency === 'disabled') return ['info', formatDateTime($run['last_remote_at'])];
         return self::backupAge($run['last_remote_at'], $frequency);
+    }
+
+    private static function backupSnapshot(): array
+    {
+        require_once dirname(__DIR__) . '/BackupService.php';
+        $storage = BackupService::storage();
+        if ($storage === []) {
+            return ['warn', t('health.msg_backup_target_unknown')];
+        }
+        // Restic is the only mode that produces a snapshot; the archive mode
+        // writes local folders and an off-server copy, checked separately.
+        if (($storage['mode'] ?? '') !== 'restic') {
+            return ['off', t('health.msg_backup_snapshot_off')];
+        }
+        $run = BackupService::backupRun();
+        if ($run['snapshot_status'] === 'failed') {
+            return ['fail', t('health.msg_backup_snapshot_failed')];
+        }
+        if ($run['last_snapshot_ok'] === 0) {
+            return ['warn', t('health.msg_backup_snapshot_none')];
+        }
+        $frequency = BackupService::policy()['frequency'];
+        if ($frequency === 'disabled') return ['info', formatDateTime($run['last_snapshot_ok'])];
+        return self::backupAge($run['last_snapshot_ok'], $frequency);
     }
 
     private static function backupAge(int $timestamp, string $frequency): array
