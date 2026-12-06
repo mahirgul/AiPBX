@@ -589,6 +589,119 @@ class MyPhoneRepository extends BaseRepository
         return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
     }
 
+    /**
+     * Active SIP extensions with the current user's favorite flag, ordered
+     * with favorites first for the live Contacts & Favorites board.
+     *
+     * @return list<array{id: int, extension: string, name: string, dnd_enabled: int, is_favorite: bool}>
+     */
+    public static function getDirectoryContacts(int $userId): array
+    {
+        $stmt = static::db()->prepare(
+            "SELECT u.id, u.extension, u.full_name AS name, u.dnd_enabled,
+                    CASE WHEN f.id IS NULL THEN 0 ELSE 1 END AS is_favorite
+             FROM sys_users u
+             LEFT JOIN sys_user_favorites f
+                    ON f.target_user_id = u.id AND f.user_id = ?
+             WHERE u.is_active = 1
+               AND u.extension REGEXP '^[0-9]{2,8}$'
+               AND COALESCE(u.extension_type, 'sip') = 'sip'
+             ORDER BY is_favorite DESC, u.full_name ASC, u.extension ASC"
+        );
+        $stmt->execute([$userId]);
+        $out = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
+            $out[] = [
+                'id' => (int) $row['id'],
+                'extension' => (string) $row['extension'],
+                'name' => (string) $row['name'],
+                'dnd_enabled' => (int) $row['dnd_enabled'],
+                'is_favorite' => (int) $row['is_favorite'] === 1,
+            ];
+        }
+        return $out;
+    }
+
+    /**
+     * Directory contacts enriched with live PJSIP presence and summary counts.
+     *
+     * @return array{
+     *   contacts: list<array{id: int, extension: string, name: string, presence: string, is_favorite: bool}>,
+     *   counts: array{total: int, favorites: int, available: int, busy: int, ringing: int, dnd: int, offline: int}
+     * }
+     */
+    public static function getContactsSnapshot(int $userId): array
+    {
+        require_once dirname(__DIR__) . '/asterisk_helper.php';
+        $rows = self::getDirectoryContacts($userId);
+        $statuses = $rows === [] ? [] : AsteriskHelper::getPJSIPStatuses();
+        $contacts = [];
+        $counts = [
+            'total' => 0,
+            'favorites' => 0,
+            'available' => 0,
+            'busy' => 0,
+            'ringing' => 0,
+            'dnd' => 0,
+            'offline' => 0,
+        ];
+        foreach ($rows as $row) {
+            $presence = AsteriskHelper::resolveUserPresence($statuses, $row['extension'], (bool) $row['dnd_enabled']);
+            $contacts[] = [
+                'id' => $row['id'],
+                'extension' => $row['extension'],
+                'name' => $row['name'],
+                'presence' => $presence,
+                'is_favorite' => $row['is_favorite'],
+            ];
+            $counts['total']++;
+            if ($row['is_favorite']) {
+                $counts['favorites']++;
+            }
+            if (isset($counts[$presence])) {
+                $counts[$presence]++;
+            } else {
+                $counts['offline']++;
+            }
+        }
+        return ['contacts' => $contacts, 'counts' => $counts];
+    }
+
+    /**
+     * Toggle a favorite contact for the user. Returns true when added,
+     * false when removed, or null when the target is not an active SIP user.
+     */
+    public static function toggleFavorite(int $userId, int $targetUserId): ?bool
+    {
+        if ($userId <= 0 || $targetUserId <= 0) {
+            return null;
+        }
+        $db = static::db();
+        $valid = $db->prepare(
+            "SELECT 1 FROM sys_users
+             WHERE id = ? AND is_active = 1
+               AND extension REGEXP '^[0-9]{2,8}$'
+               AND COALESCE(extension_type, 'sip') = 'sip'
+             LIMIT 1"
+        );
+        $valid->execute([$targetUserId]);
+        if ($valid->fetchColumn() === false) {
+            return null;
+        }
+
+        $exists = $db->prepare('SELECT id FROM sys_user_favorites WHERE user_id = ? AND target_user_id = ? LIMIT 1');
+        $exists->execute([$userId, $targetUserId]);
+        if ($exists->fetchColumn() !== false) {
+            $db->prepare('DELETE FROM sys_user_favorites WHERE user_id = ? AND target_user_id = ?')
+                ->execute([$userId, $targetUserId]);
+            return false;
+        }
+
+        $db->prepare('INSERT IGNORE INTO sys_user_favorites (user_id, target_user_id) VALUES (?, ?)')
+            ->execute([$userId, $targetUserId]);
+        return true;
+    }
+
     /** @param array<string, mixed> $cols ExtensionService::followMeColumns() */
     public static function updateFollowMe(int $userId, array $cols): void
     {
