@@ -32,6 +32,10 @@ function initChatPage() {
     initChatWebSocket();
     loadConversations();
     loadContacts();
+    const targetExt = new URLSearchParams(window.location.search).get('ext');
+    if (targetExt && /^[0-9]{2,8}$/.test(targetExt)) {
+        startDirectChatWith(targetExt, '');
+    }
 }
 
 // SPA page-change listener (registered once)

@@ -1,0 +1,269 @@
+/* Contacts & Favorites live BLF presence directory (/contacts) */
+
+.contacts-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.contacts-search-box {
+    position: relative;
+    flex: 1 1 240px;
+    max-width: 340px;
+}
+
+.contacts-search-icon {
+    position: absolute;
+    left: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--text-muted);
+    pointer-events: none;
+    font-size: 13px;
+}
+
+.contacts-search-input {
+    padding-left: 34px;
+}
+
+.contacts-status-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.contacts-filter-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--border-color);
+    background: var(--bg-input);
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.contacts-filter-pill:hover {
+    border-color: var(--primary);
+    color: var(--text-main);
+}
+
+.contacts-filter-pill.is-active {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #fff;
+}
+
+.contacts-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(265px, 1fr));
+    gap: 14px;
+}
+
+.contact-card {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+    padding: 16px;
+    border-radius: 12px;
+    border: 1px solid var(--border-color);
+    background: var(--bg-card);
+    transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.contact-card:hover {
+    border-color: rgba(59, 130, 246, 0.45);
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08);
+    transform: translateY(-1px);
+}
+
+.contact-avatar-wrap {
+    position: relative;
+    flex-shrink: 0;
+    width: 52px;
+    height: 52px;
+}
+
+.contact-avatar {
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    font-size: 17px;
+    letter-spacing: 0.02em;
+    color: #fff;
+}
+
+.contact-avatar--0 { background: #2563eb; }
+.contact-avatar--1 { background: #0d9488; }
+.contact-avatar--2 { background: #7c3aed; }
+.contact-avatar--3 { background: #d97706; }
+.contact-avatar--4 { background: #db2777; }
+.contact-avatar--5 { background: #0284c7; }
+
+.contact-presence-dot {
+    position: absolute;
+    right: -1px;
+    bottom: -1px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 2px solid var(--bg-card);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 9px;
+    color: #fff;
+    background: var(--text-muted);
+}
+
+.contact-presence-dot.is-available { background: var(--success); }
+.contact-presence-dot.is-busy { background: var(--danger); }
+.contact-presence-dot.is-dnd { background: var(--danger); }
+.contact-presence-dot.is-ringing { background: var(--warning); }
+.contact-presence-dot.is-offline,
+.contact-presence-dot.is-unknown { background: #64748b; }
+
+.contact-body {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.contact-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.contact-name {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text-main);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.contact-fav-btn {
+    border: 0;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    padding: 2px 4px;
+    border-radius: 6px;
+    font-size: 14px;
+    line-height: 1;
+    flex-shrink: 0;
+    transition: color 0.15s ease, transform 0.15s ease;
+}
+
+.contact-fav-btn:hover {
+    color: #f59e0b;
+    transform: scale(1.1);
+}
+
+.contact-fav-btn.is-favorite {
+    color: #f59e0b;
+}
+
+.contact-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 2px;
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.contact-ext {
+    font-weight: 600;
+    color: var(--text-main);
+}
+
+.contact-state-label {
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.contact-state-label.is-available { color: var(--success); }
+.contact-state-label.is-busy,
+.contact-state-label.is-dnd { color: var(--danger); }
+.contact-state-label.is-ringing { color: var(--warning); }
+.contact-state-label.is-offline,
+.contact-state-label.is-unknown { color: var(--text-muted); }
+
+.contact-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+.contact-action-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    border: 1px solid rgba(59, 130, 246, 0.25);
+    background: rgba(59, 130, 246, 0.08);
+    color: var(--primary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    cursor: pointer;
+    text-decoration: none;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.contact-action-btn:hover {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #fff;
+}
+
+.contacts-empty {
+    text-align: center;
+    padding: 36px 20px;
+    border: 1px dashed var(--border-color);
+    border-radius: 12px;
+    color: var(--text-muted);
+}
+
+.contacts-empty-icon {
+    font-size: 28px;
+    margin-bottom: 10px;
+    color: var(--text-muted);
+}
+
+.contacts-empty-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text-main);
+    margin-bottom: 6px;
+}
+
+.contacts-empty-desc {
+    font-size: 13px;
+    margin-bottom: 14px;
+}
+
+@media (max-width: 640px) {
+    .contacts-grid {
+        grid-template-columns: 1fr;
+    }
+    .contacts-search-box {
+        max-width: none;
+    }
+}

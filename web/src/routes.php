@@ -29,6 +29,7 @@ return [
     '/security'        => ['controller' => SecurityController::class, 'action' => 'index', 'module' => 'security.php'],
     '/dashboard'       => ['controller' => DashboardController::class, 'action' => 'index', 'module' => 'dashboard.php'],
     '/my-phone'        => ['controller' => MyPhoneController::class, 'action' => 'index', 'module' => 'my_phone.php'],
+    '/contacts'        => ['controller' => ContactsController::class, 'action' => 'index', 'module' => 'my_phone.php'],
     '/reminders'       => ['controller' => RemindersController::class, 'action' => 'index', 'module' => 'my_phone.php'],
     '/chat'            => ['controller' => ChatController::class, 'action' => 'index', 'module' => 'chat.php'],
     '/trunks'          => ['controller' => TrunkController::class, 'action' => 'index', 'module' => 'trunks.php'],

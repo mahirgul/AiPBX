@@ -34,6 +34,7 @@ return [
             ['href' => '/assistant', 'icon' => 'fas fa-wand-magic-sparkles', 'label' => 'sidebar.item_assistant', 'show' => $can('assistant') && $pluginOn('pbx-assistant'), 'pages' => ['assistant.php'], 'experimental' => true],
             ['href' => '/dashboard', 'icon' => 'fas fa-tachometer-alt', 'label' => 'sidebar.item_dashboard_overview', 'show' => $can('dashboard'), 'pages' => ['dashboard.php']],
             ['href' => '/my-phone', 'icon' => 'fas fa-phone-volume', 'label' => 'sidebar.item_my_phone', 'show' => $can('my_phone'), 'pages' => ['my_phone.php']],
+            ['href' => '/contacts', 'icon' => 'fas fa-star', 'label' => 'sidebar.item_contacts', 'show' => $can('my_phone'), 'pages' => ['contacts.php'], 'uri' => '/contacts'],
             ['href' => '/reminders', 'icon' => 'fas fa-bell', 'label' => 'sidebar.item_reminders', 'show' => $can('my_phone'), 'pages' => ['my_phone.php']],
             ['href' => '/chat', 'icon' => 'fas fa-comments', 'label' => 'sidebar.item_chat', 'show' => $can('chat'), 'pages' => ['chat.php']],
             ['href' => '/meetings', 'icon' => 'fas fa-video', 'label' => 'sidebar.item_meetings', 'show' => $can('meetings'), 'pages' => ['meetings.php'], 'uri' => '/meetings'],
