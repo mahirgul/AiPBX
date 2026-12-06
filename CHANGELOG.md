@@ -11,6 +11,17 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.82.20
+
+### Changed
+
+- **Backend consolidation & storage safety.** Consolidated DND writes in `MyPhoneRepository::setDnd()` with no-op detection on portal and mobile call settings, shared PJSIP endpoint status resolution (`AsteriskHelper::endpointStatuses()`), unified voicemail streaming (`VoicemailService::streamAudio()`), centralized queue partial edits (`QueueService::editPayload()`), shared bucket file removal (`BucketFiles::removeStoredFile()`), and moved fax deletion, retention pruning, and privacy erasure under `FaxStorage` with mutation locking.
+- **Portal UI & validation.** Replaced fixed inline JavaScript styles with stylesheet classes, moved Queue and Time Conditions tabs onto `uiTabs()`, shared the `AbortController`-backed destination selector, and enforced JS inline-style rules in `smoke.php`.
+
+### Fixed
+
+- **Backup snapshot health.** Tracked restic snapshot status independently of local archives and off-server copies (`backup_snapshot` health check).
+
 ## 1.82.19
 
 ### Added
