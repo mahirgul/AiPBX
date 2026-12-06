@@ -72,15 +72,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
+    $changed = MyPhoneRepository::phoneSettingsChanged($currentDetails, $dnd, $forward, $mode, $forwardBusy, $forwardNoAnswer, $noAnswerTimeout);
     MyPhoneRepository::updatePhoneSettings($userId, $dnd, $forward, $mode, $forwardBusy, $forwardNoAnswer, $noAnswerTimeout);
 
     // Asterisk is updated after the database write. Report both outcomes so
     // older clients can still consume the stored settings on a reload failure.
-    $applied = false;
-    try {
-        $applied = (bool) syncGeneralDialplan();
-    } catch (\Throwable $e) {
-        error_log('mobile/features.php dialplan sync error: ' . $e->getMessage());
+    $applied = true;
+    $dialplanStatus = 'unchanged';
+    if ($changed) {
+        $applied = false;
+        try {
+            $applied = (bool) syncGeneralDialplan();
+        } catch (\Throwable $e) {
+            error_log('mobile/features.php dialplan sync error: ' . $e->getMessage());
+        }
+        $dialplanStatus = $applied ? 'applied' : 'apply_failed';
     }
 
     $updated = MyPhoneRepository::getUserExtensionDetails($userId);
@@ -93,6 +99,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'success' => true,
         'message' => t($applied ? 'mobile_api.settings_updated' : 'my_phone.msg_settings_saved_apply_failed'),
         'dialplan_applied' => $applied,
+        'dialplan_status' => $dialplanStatus,
         'features' => [
             'extension' => $updated['extension'] ?? '',
             'dnd_enabled' => (bool)($updated['dnd_enabled'] ?? false),
