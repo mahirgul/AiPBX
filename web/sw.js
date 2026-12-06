@@ -1,5 +1,45 @@
-// Minimal service worker — exists only for the PWA installability requirement,
-// caches nothing (so live PBX/call data never goes stale).
+// Minimal service worker — keeps live PBX data uncached and delivers Web Push
+// notifications (incoming calls, chats, voicemails) when tabs are backgrounded.
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener("fetch", () => {}); // every request goes to the network as usual
+
+self.addEventListener("push", (event) => {
+    let data = {};
+    try {
+        data = event.data ? event.data.json() : {};
+    } catch (_) {
+        data = { title: "AiPBX", body: event.data ? event.data.text() : "" };
+    }
+    const title = data.title || "AiPBX";
+    const options = {
+        body: data.body || "",
+        tag: data.tag || "aipbx-alert",
+        icon: "/assets/images/icon-192.png",
+        badge: "/assets/images/icon-192.png",
+        renotify: data.type === "incoming_call",
+        requireInteraction: data.type === "incoming_call",
+        data: { url: data.url || "/my-phone" },
+    };
+    event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener("notificationclick", (event) => {
+    event.notification.close();
+    const targetUrl = (event.notification.data && event.notification.data.url) || "/my-phone";
+    event.waitUntil((async () => {
+        const list = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+        for (const client of list) {
+            if ("focus" in client) {
+                await client.focus();
+                if ("navigate" in client && targetUrl && !client.url.endsWith(targetUrl)) {
+                    try { await client.navigate(targetUrl); } catch (_) {}
+                }
+                return;
+            }
+        }
+        if (self.clients.openWindow) {
+            await self.clients.openWindow(targetUrl);
+        }
+    })());
+});
