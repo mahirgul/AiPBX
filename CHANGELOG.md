@@ -11,6 +11,12 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.82.21
+
+### Fixed
+
+- **PBX MCP extension status keys.** Restored the `desk`, `web`, and `mobile` device keys in the MCP `extension_status` tool response while keeping the shared `AsteriskHelper::endpointStatuses()` lookup.
+
 ## 1.82.20
 
 ### Changed
