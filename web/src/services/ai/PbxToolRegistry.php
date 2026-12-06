@@ -569,13 +569,37 @@ final class PbxToolRegistry
         if ($ext === '') {
             return ['ok' => false, 'kind' => 'action', 'text' => 'Invalid extension.'];
         }
-        $st = getDB()->prepare('UPDATE sys_users SET dnd_enabled = ? WHERE extension = ? AND is_active = 1');
-        $st->execute([$enabled ? 1 : 0, $ext]);
-        if ($st->rowCount() === 0) {
-            return ['ok' => false, 'kind' => 'action', 'text' => "Extension {$ext} not found."];
+        $db = getDB();
+        $ownTransaction = !$db->inTransaction();
+        if ($ownTransaction) {
+            $db->beginTransaction();
         }
-        if (function_exists('markPendingSync')) {
-            markPendingSync('extensions', 'extension', $ext, 'AI Tool: DND ' . ($enabled ? 'on' : 'off'), 'update', null);
+        try {
+            $st = $db->prepare('SELECT id, dnd_enabled FROM sys_users WHERE extension = ? AND is_active = 1 LIMIT 1 FOR UPDATE');
+            $st->execute([$ext]);
+            $row = $st->fetch(PDO::FETCH_ASSOC);
+            if (!$row) {
+                if ($ownTransaction) {
+                    $db->rollBack();
+                }
+                return ['ok' => false, 'kind' => 'action', 'text' => "Extension {$ext} not found."];
+            }
+            $result = MyPhoneRepository::setDnd((int) $row['id'], $enabled, (bool) $row['dnd_enabled']);
+            if ($result['changed'] && function_exists('markPendingSync')) {
+                markPendingSync('extensions', 'extension', $ext, 'AI Tool: DND ' . ($enabled ? 'on' : 'off'), 'update', null);
+            }
+            if ($ownTransaction) {
+                $db->commit();
+            }
+        } catch (Throwable $e) {
+            if ($ownTransaction) {
+                try {
+                    $db->rollBack();
+                } catch (PDOException) {
+                    // InnoDB may already have rolled back after a deadlock.
+                }
+            }
+            throw $e;
         }
         return ['ok' => true, 'kind' => 'action', 'text' => sprintf('DND %s for extension %s.', $enabled ? 'enabled' : 'disabled', $ext)];
     }

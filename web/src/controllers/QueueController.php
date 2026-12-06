@@ -16,7 +16,7 @@ class QueueController extends BaseController
 
         $notices = static::handlePost([
             'save_queue' => fn() => QueueService::saveQueue($_POST),
-            'toggle_status' => fn() => PBXHelper::toggleStatus('pbx_queues', $_POST['queue_id'] ?? 0, static::csrfToken()),
+            'toggle_status' => fn() => QueueService::toggleStatus($_POST['queue_id'] ?? 0, static::csrfToken()),
             'delete_queue' => fn() => QueueService::deleteQueue($_POST['queue_id'] ?? 0, static::csrfToken()),
         ]);
 

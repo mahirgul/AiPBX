@@ -403,12 +403,38 @@ class MyPhoneRepository extends BaseRepository
     }
 
     /**
+     * Set DND alone, leaving forwarding and phone modes untouched. Callers
+     * that already hold the user row lock may pass the current value.
+     *
+     * @return array{changed: bool, previous: ?bool}
+     */
+    public static function setDnd(int $userId, bool $on, ?bool $previous = null): array
+    {
+        if ($previous === null) {
+            $stmt = static::db()->prepare('SELECT dnd_enabled FROM sys_users WHERE id = ?');
+            $stmt->execute([$userId]);
+            $value = $stmt->fetchColumn();
+            if ($value === false) {
+                return ['changed' => false, 'previous' => null];
+            }
+            $previous = (bool) $value;
+        } elseif ($previous === $on) {
+            return ['changed' => false, 'previous' => $previous];
+        }
+
+        $stmt = static::db()->prepare('UPDATE sys_users SET dnd_enabled = ? WHERE id = ? AND NOT (dnd_enabled <=> ?)');
+        $stmt->execute([(int) $on, $userId, (int) $on]);
+        return ['changed' => $stmt->rowCount() > 0, 'previous' => $previous];
+    }
+
+    /**
      * Update the user's call settings (DND, forwarding, phone modes).
+     * A null DND value leaves it unchanged for partial mobile updates.
      * Voicemail has its own form and method: updateVoicemailSettings().
      */
     public static function updatePhoneSettings(
         int $userId,
-        int $dnd,
+        ?int $dnd,
         string $forward,
         string $mode,
         string $forwardBusy = '',
@@ -417,7 +443,7 @@ class MyPhoneRepository extends BaseRepository
     ): bool {
         $stmt = static::db()->prepare(
             "UPDATE sys_users
-             SET dnd_enabled = ?,
+             SET dnd_enabled = COALESCE(?, dnd_enabled),
                  call_forward_number = ?,
                  cf_busy_number = ?,
                  cf_noanswer_number = ?,

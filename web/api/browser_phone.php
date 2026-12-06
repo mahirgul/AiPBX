@@ -5,6 +5,7 @@ declare(strict_types=1);
 define('AIPBX_API_PASSIVE_SESSION', ($_SERVER['REQUEST_METHOD'] ?? '') === 'GET');
 require_once __DIR__ . '/_bootstrap.php';
 require_once __DIR__ . '/../src/asterisk_helper.php';
+require_once __DIR__ . '/../src/repositories/MyPhoneRepository.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -58,14 +59,15 @@ if ($method === 'GET') {
         $contacts = [];
         foreach ($rows as $item) {
             $ext = (string) $item['extension'];
-            $statuses = array_map(static fn(string $suffix) => $devices[$ext . $suffix] ?? '', ['-sip', '-webrtc', '-mob-webrtc']);
+            $own = AsteriskHelper::endpointStatuses($devices, $ext);
+            $statuses = [$own['sip'] ?? '', $own['webrtc'] ?? '', $own['mobile'] ?? ''];
             $classified = array_map([AsteriskHelper::class, 'classifyStatus'], $statuses);
             $presence = match (true) {
                 (bool) $item['dnd_enabled'] => 'dnd',
                 in_array('busy', $classified, true), in_array('Busy', $statuses, true) => 'busy',
                 in_array('Ringing', $statuses, true) => 'ringing',
                 in_array('idle', $classified, true) => 'available',
-                $devices === [] => 'unknown',
+                !$own['available'] => 'unknown',
                 default => 'offline',
             };
             $contacts[] = ['extension' => $ext, 'name' => (string) $item['name'], 'presence' => $presence];
@@ -120,10 +122,10 @@ if ($method === 'POST' && $action === 'dnd') {
             $reply(['success' => false], 403);
             return;
         }
-        $changed = (bool) $dnd !== ($enabled === '1');
+        $result = MyPhoneRepository::setDnd($userId, $enabled === '1', (bool) $dnd);
+        $changed = $result['changed'];
         if ($changed) {
             $queueWasEmpty = !$db->query('SELECT 1 FROM sys_pending_sync LIMIT 1')->fetchColumn();
-            $db->prepare('UPDATE sys_users SET dnd_enabled = ? WHERE id = ?')->execute([(int) $enabled, $userId]);
             markPendingSync('general_dialplan', 'browser_phone_dnd', $extension, 'Browser phone DND', 'update', $userId);
             writeAuditLog('my_phone', 'user_settings', 'phone', 'Browser phone DND: ' . $enabled, 'update', $userId);
             if ($queueWasEmpty) {

@@ -50,12 +50,12 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
                     <?php endif; ?>
 <span class="badge badge-secondary"><i class="fas fa-user-tag"></i> <?php echo htmlspecialchars($details['role_name'] ?? ($details['role'] ?? '')); ?></span>
 <!-- WebRTC status badge -->
-            <?php $isWebrtcOnline = ($webrtcStatus && stripos($webrtcStatus, 'not in use') !== false); ?>
+            <?php $isWebrtcOnline = !empty($webrtcIdle); ?>
             <span id="my-phone-webrtc-pill" class="badge u-bg-bg-input u-bd-1-solid-border-color u-muted u-p-4-12 u-fs-12 u-r-8 u-ai-center u-gap-8" style="display: inline-flex;">
                 <i class="fas fa-globe"></i> WebRTC: <strong id="my-phone-webrtc-text" style="color: <?php echo $isWebrtcOnline ? 'var(--success)' : 'var(--text-muted)'; ?>;"><?php echo $isWebrtcOnline ? t('my_phone.webrtc_status_online') : t('my_phone.webrtc_status_offline'); ?></strong>
             </span>
             <!-- SIP status badge -->
-            <?php $isSipOnline = ($sipStatus && stripos($sipStatus, 'not in use') !== false); ?>
+            <?php $isSipOnline = !empty($sipIdle); ?>
             <span class="badge u-bg-bg-input u-bd-1-solid-border-color u-muted u-p-4-12 u-fs-12 u-r-8 u-d-inline-flex u-ai-center u-gap-8">
                 <i class="fas fa-phone-square-alt"></i> SIP: 
                 <strong style="color: <?php echo $isSipOnline ? 'var(--success)' : 'var(--text-muted)'; ?>;">
@@ -63,7 +63,7 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
                 </strong>
             </span>
             <!-- Mobile status badge -->
-            <?php $isMobileOnline = (!empty($mobileStatus) && stripos($mobileStatus, 'not in use') !== false); ?>
+            <?php $isMobileOnline = !empty($mobileIdle); ?>
             <span class="badge u-bg-bg-input u-bd-1-solid-border-color u-muted u-p-4-12 u-fs-12 u-r-8 u-d-inline-flex u-ai-center u-gap-8">
                 <i class="fas fa-mobile-alt"></i> <?php echo t('my_phone.lbl_mobile'); ?>: 
                 <strong style="color: <?php echo $isMobileOnline ? 'var(--success)' : 'var(--text-muted)'; ?>;">

@@ -6,6 +6,37 @@ require_once dirname(__DIR__, 2) . '/modules/destinations/DestinationRegistry.ph
  */
 
 class QueueService {
+    /**
+     * Merge a partial edit from the API or Assistant into the queue form shape.
+     * Use the stored ID even when the edit supplies a different form ID.
+     *
+     * @param array<string, mixed> $queue
+     * @param array<string, mixed> $changes
+     * @return array<string, mixed>
+     */
+    public static function editPayload(array $queue, array $changes): array
+    {
+        $data = array_replace($queue, $changes);
+        $data['queue_id'] = (int) $queue['id'];
+        foreach (['members', 'static_members', 'supervisors'] as $field) {
+            if (!isset($data[$field])) {
+                $saved = json_decode((string) ($queue[$field . '_json'] ?? ''), true);
+                $data[$field] = is_array($saved) ? $saved : [];
+            }
+        }
+        // An explicitly empty list clears supervisors. Old queues may still
+        // store just supervisor_extension, which saveQueue reads as a fallback.
+        if (array_key_exists('supervisors', $changes) && $changes['supervisors'] === []) {
+            $data['supervisor_extension'] = null;
+        }
+        // A form mode explicitly supplied by the caller controls recording.
+        // Partial edits keep the stored trigger and enabled flag separate.
+        if (array_key_exists('record_mode', $changes)) {
+            unset($data['record_enabled']);
+        }
+        return $data;
+    }
+
     public static function saveQueue($data) {
         return PBXHelper::handleAction($data['csrf_token'] ?? '', function() use ($data) {
             $queue_id = intval($data['queue_id'] ?? 0);
@@ -49,7 +80,9 @@ class QueueService {
             $fallback_target = preg_replace('/[^0-9]/', '', trim($data['fallback_target'] ?? '')) ?: null;
             // One list on the form: off, from the agent's answer, from entering the queue.
             $record_mode = (string) ($data['record_mode'] ?? 'answer');
-            $record_enabled = in_array($record_mode, ['answer', 'enter'], true) ? 1 : 0;
+            $record_enabled = in_array($record_mode, ['answer', 'enter'], true)
+                ? PBXHelper::boolFlag($data, 'record_enabled', 1)
+                : 0;
             $record_mode = $record_mode === 'enter' ? 'enter' : 'answer';
             $record_format = trim($data['record_format'] ?? 'wav');
             if (!in_array($record_format, QUEUE_RECORD_FORMATS, true)) {
@@ -172,6 +205,7 @@ class QueueService {
 
             $is_new = ($queue_id <= 0);
             $id = DBHelper::save('pbx_queues', $q_data);
+            $q_data['id'] = $id;
             QueueHelper::syncQueueToDetails($q_data);
 
             // Not pushed to Asterisk right away — it waits until the admin
@@ -188,13 +222,37 @@ class QueueService {
             }
             // Rebuild internal_numbers whenever the queue had or still has an internal number (inlined via buildDestinationLines()).
             if ($internal_number !== '' || $old_number !== '') {
-                markPendingSync('internal_numbers', 'queue', $id,
-                    "Internal number: " . ($internal_number !== '' ? $internal_number : 'removed'),
-                    'update', $uid);
+                self::markInternalNumber($id, "Internal number: " . ($internal_number !== '' ? $internal_number : 'removed'), 'update');
             }
 
             return sprintf(t('srv_queue.saved'), $title, $queue_name);
         });
+    }
+
+    public static function toggleStatus($queue_id, $csrf_token)
+    {
+        return PBXHelper::handleAction($csrf_token, function () use ($queue_id) {
+            $id = (int) $queue_id;
+            $row = DBHelper::fetchOne('SELECT title, is_active, internal_number FROM pbx_queues WHERE id = ?', [$id]);
+            if (!$row || $row['is_active'] === null) {
+                throw new \Exception(t('common.not_found'));
+            }
+
+            $active = (int) $row['is_active'] !== 1;
+            DBHelper::update('pbx_queues', ['is_active' => (int) $active], 'id', $id);
+            $status = t($active ? 'common.active' : 'common.passive');
+            $label = $row['title'] ?: $id;
+            markPendingSync('queues', 'queue', $id, "{$label} ({$status})", 'update', $_SESSION['user_id'] ?? null);
+            if (!empty($row['internal_number'])) {
+                self::markInternalNumber($id, "{$label} ({$status}, ext {$row['internal_number']})", 'update');
+            }
+            return sprintf(t('common.status_set_apply'), $status);
+        });
+    }
+
+    private static function markInternalNumber(int $id, string $label, string $action): void
+    {
+        markPendingSync('internal_numbers', 'queue', $id, $label, $action, $_SESSION['user_id'] ?? null);
     }
 
     /**
@@ -208,7 +266,7 @@ class QueueService {
     public static function deleteQueue($queue_id, $csrf_token) {
         return PBXHelper::handleAction($csrf_token, function() use ($queue_id) {
             $queue_id = intval($queue_id);
-            $q_row = DBHelper::fetchOne("SELECT queue_name, title FROM pbx_queues WHERE id = ?", [$queue_id]);
+            $q_row = DBHelper::fetchOne("SELECT queue_name, title, internal_number FROM pbx_queues WHERE id = ?", [$queue_id]);
             $q_name = $q_row['queue_name'] ?? null;
             if (!empty($q_name)) {
                 $refs = \PBX\Destinations\DestinationRegistry::usageCount('queue', [$q_name, (string) $queue_id]);
@@ -217,14 +275,12 @@ class QueueService {
                 }
                 QueueHelper::deleteDetails($q_name);
             }
-            $removed_number = (string) (DBHelper::fetchColumn("SELECT internal_number FROM pbx_queues WHERE id = ?", [$queue_id]) ?? '');
+            $removed_number = (string) ($q_row['internal_number'] ?? '');
             getDB()->prepare('DELETE FROM cc_callbacks WHERE queue_id = ?')->execute([$queue_id]);
             DBHelper::delete('pbx_queues', 'id', $queue_id);
             markPendingSync('queues', 'queue', $q_name ?: ('id_' . $queue_id), "Queue: " . ($q_row['title'] ?? $q_name ?? $queue_id) . " (deleted)", 'delete', $_SESSION['user_id'] ?? null);
             if ($removed_number !== '') {
-                markPendingSync('internal_numbers', 'queue', $queue_id,
-                    "Internal number removed: {$removed_number}", 'delete',
-                    $_SESSION['user_id'] ?? null);
+                self::markInternalNumber($queue_id, "Internal number removed: {$removed_number}", 'delete');
             }
 
             return t('srv_queue.deleted');

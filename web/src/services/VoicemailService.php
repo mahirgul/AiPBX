@@ -217,19 +217,43 @@ class VoicemailService {
      * Path of the audio of a message ("INBOX:msg0003"), or null. Only the
      * mailbox's own INBOX/Old folders and msgNNNN names are accepted.
      */
-    public static function audioPath(string $ext, string $msgId): ?string
+    public static function audioPath(string $ext, string $msgId, ?string $spool = null): ?string
     {
         $ext = preg_replace('/[^0-9]/', '', $ext);
-        if ($ext === '' || !preg_match('/^(INBOX|Old):(msg[0-9]{4})$/', $msgId, $m)) {
+        if ($ext === '' || !preg_match('/^(INBOX|Old):(msg[0-9]{4})$/D', $msgId, $m)) {
             return null;
         }
-        $base = "/var/spool/asterisk/voicemail/default/{$ext}/{$m[1]}/{$m[2]}";
+        $base = ($spool ?? '/var/spool/asterisk/voicemail/default') . "/{$ext}/{$m[1]}/{$m[2]}";
         foreach (['wav', 'WAV'] as $suffix) {
             if (is_file("{$base}.{$suffix}")) {
                 return "{$base}.{$suffix}";
             }
         }
         return null;
+    }
+
+    /**
+     * Stream audio after the caller has authorized access to the mailbox.
+     *
+     * @param array<string, string> $headers
+     */
+    public static function streamAudio(string $ext, string $msgId, array $headers = []): bool
+    {
+        $headers = ['Content-Type' => 'audio/wav'] + $headers;
+        if (str_starts_with($msgId, 'Archive:')) {
+            $key = self::archivedKey($ext, $msgId);
+            require_once __DIR__ . '/BucketFiles.php';
+            return $key !== null && BucketFiles::passthru($key, $headers);
+        }
+        $path = self::audioPath($ext, $msgId);
+        if ($path === null || ($size = filesize($path)) === false) {
+            return false;
+        }
+        header('Content-Length: ' . $size);
+        foreach ($headers as $name => $value) {
+            header($name . ': ' . $value);
+        }
+        return readfile($path) !== false;
     }
 
     /**
@@ -340,7 +364,7 @@ class VoicemailService {
     /** Bucket key of an archived message of this mailbox ("Archive:<id>"), or null. */
     public static function archivedKey(string $ext, string $msgId): ?string
     {
-        if (!preg_match('/^Archive:(\d+)$/', $msgId, $m)) {
+        if (!preg_match('/^Archive:(\d+)$/D', $msgId, $m)) {
             return null;
         }
         $stmt = getDB()->prepare('SELECT object_key FROM voicemail_archive WHERE id = ? AND mailbox = ?');
