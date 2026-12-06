@@ -146,50 +146,73 @@ class TwoFactorService
         }
 
         $db = getDB();
-        $stmt = $db->prepare('SELECT two_factor_recovery_codes, username FROM sys_users WHERE id = ?');
-        $stmt->execute([$userId]);
-        $user = $stmt->fetch(PDO::FETCH_ASSOC);
-
-        if (!$user || empty($user['two_factor_recovery_codes'])) {
-            return false;
+        $startedTx = !$db->inTransaction();
+        if ($startedTx) {
+            $db->beginTransaction();
         }
+        try {
+            $stmt = $db->prepare('SELECT two_factor_recovery_codes, username FROM sys_users WHERE id = ? FOR UPDATE');
+            $stmt->execute([$userId]);
+            $user = $stmt->fetch(PDO::FETCH_ASSOC);
 
-        $hashedList = json_decode($user['two_factor_recovery_codes'], true);
-        if (!is_array($hashedList) || empty($hashedList)) {
-            return false;
-        }
-
-        $matchedIndex = -1;
-        foreach ($hashedList as $index => $hash) {
-            if (password_verify($clean, $hash)) {
-                $matchedIndex = $index;
-                break;
+            if (!$user || empty($user['two_factor_recovery_codes'])) {
+                if ($startedTx) {
+                    $db->rollBack();
+                }
+                return false;
             }
-        }
 
-        if ($matchedIndex >= 0) {
-            // Remove the used recovery code from the list
+            $hashedList = json_decode($user['two_factor_recovery_codes'], true);
+            if (!is_array($hashedList) || empty($hashedList)) {
+                if ($startedTx) {
+                    $db->rollBack();
+                }
+                return false;
+            }
+
+            $matchedIndex = -1;
+            foreach ($hashedList as $index => $hash) {
+                if (password_verify($clean, $hash)) {
+                    $matchedIndex = $index;
+                    break;
+                }
+            }
+
+            if ($matchedIndex < 0) {
+                if ($startedTx) {
+                    $db->rollBack();
+                }
+                return false;
+            }
+
+            // Remove the used recovery code from the list atomically.
             unset($hashedList[$matchedIndex]);
             $updatedList = array_values($hashedList);
 
             $upd = $db->prepare('UPDATE sys_users SET two_factor_recovery_codes = ? WHERE id = ?');
             $upd->execute([json_encode($updatedList), $userId]);
-
-            if (function_exists('writeAuditLog')) {
-                writeAuditLog(
-                    'security',
-                    'sys_users',
-                    (string)$userId,
-                    "User '{$user['username']}' signed in with a 2FA recovery code. Recovery codes left: " . count($updatedList),
-                    'login_recovery_code',
-                    (int)$userId
-                );
+            if ($startedTx) {
+                $db->commit();
             }
-
-            return true;
+        } catch (\Throwable $e) {
+            if ($startedTx) {
+                $db->rollBack();
+            }
+            throw $e;
         }
 
-        return false;
+        if (function_exists('writeAuditLog')) {
+            writeAuditLog(
+                'security',
+                'sys_users',
+                (string)$userId,
+                "User '{$user['username']}' signed in with a 2FA recovery code. Recovery codes left: " . count($updatedList),
+                'login_recovery_code',
+                (int)$userId
+            );
+        }
+
+        return true;
     }
 
     /**

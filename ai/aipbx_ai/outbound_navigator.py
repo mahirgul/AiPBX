@@ -369,7 +369,15 @@ class OutboundNavigator:
                 channel_id=job.nav_uuid,
                 data=job.nav_uuid,
             )
-            self.ari.client.add_channel(job.bridge_id, job.nav_uuid)
+            for attempt in range(15):
+                try:
+                    self.ari.client.add_channel(job.bridge_id, job.nav_uuid)
+                    break
+                except Exception as add_err:
+                    if "not in Stasis" in str(add_err) and attempt < 14 and not job.ended_ev.is_set():
+                        time.sleep(0.1)
+                        continue
+                    raise
             job.state = "navigating"
             give_up = ""
 
@@ -485,14 +493,16 @@ class OutboundNavigator:
                 except Exception:
                     pass
             with self._lock:
+                hangup_candidates = [
+                    job.originated_id,
+                    job.outbound_channel_id,
+                    job.callback_originated_id,
+                    job.bridge_channel_id,
+                ]
+                if job.mode != "wait" or job.state == "bridged":
+                    hangup_candidates.append(job.caller_channel_id)
                 hangup_ids = [
-                    cid for cid in dict.fromkeys([
-                        job.originated_id,
-                        job.outbound_channel_id,
-                        job.callback_originated_id,
-                        job.bridge_channel_id,
-                        job.caller_channel_id,
-                    ])
+                    cid for cid in dict.fromkeys(hangup_candidates)
                     if cid and cid not in job.destroyed_channels
                 ]
             for cid in hangup_ids:

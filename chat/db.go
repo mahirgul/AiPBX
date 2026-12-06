@@ -204,6 +204,21 @@ func GetUserByExt(ext string) (*User, error) {
 	return &u, nil
 }
 
+func getUserNameTx(tx *sql.Tx, ext string) string {
+	var fullName, username string
+	err := tx.QueryRow("SELECT COALESCE(full_name, ''), username FROM v_chat_users WHERE extension = ? AND is_active = 1 AND is_device = 0 LIMIT 1", ext).Scan(&fullName, &username)
+	if err != nil {
+		return ext
+	}
+	if fullName != "" {
+		return fullName
+	}
+	if username != "" {
+		return username
+	}
+	return ext
+}
+
 func GetContacts(currentExt string) ([]Contact, error) {
 	query := `
 		SELECT u.extension, COALESCE(u.full_name, u.username), u.role,
@@ -490,10 +505,11 @@ func SaveMessage(convID int, senderExt, msgType, message, attachmentURL, fileNam
 	}
 	defer tx.Rollback()
 
+	clippedName := clipRunes(fileName, 250)
 	res, err := tx.Exec(`
 		INSERT INTO chat_messages (conversation_id, sender_ext, msg_type, message, attachment_url, file_name, file_size, mime_type, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())
-	`, convID, senderExt, msgType, message, attachmentURL, fileName, fileSize, mimeType)
+	`, convID, senderExt, msgType, message, attachmentURL, clippedName, fileSize, mimeType)
 	if err != nil {
 		return nil, err
 	}
@@ -832,12 +848,9 @@ func CreateGroupConversation(title, creatorExt, avatarURL, description string, m
 	}
 
 	// Save a system message
-	creatorName := creatorExt
-	if u, _ := GetUserByExt(creatorExt); u != nil {
-		creatorName = u.FullName
-	}
-	sysMsgText := fmt.Sprintf("%s \"%s\" grubunu oluşturdu", creatorName, title)
-	sysMeta := systemMeta(map[string]string{"actor": creatorExt, "value": title})
+	creatorName := getUserNameTx(tx, creatorExt)
+	sysMsgText := clipRunes(fmt.Sprintf("%s \"%s\" grubunu oluşturdu", creatorName, title), 250)
+	sysMeta := clipRunes(systemMeta(map[string]string{"actor": creatorExt, "value": title}), 250)
 
 	sRes, err := tx.Exec(`
 		INSERT INTO chat_messages (conversation_id, sender_ext, msg_type, message, system_event, system_meta, created_at)
@@ -1009,22 +1022,15 @@ func AddGroupMembers(convID int, actorExt string, exts []string) ([]string, *Mes
 		return nil, nil, userError("Could not add the members")
 	}
 
-	actorName := actorExt
-	if u, _ := GetUserByExt(actorExt); u != nil {
-		actorName = u.FullName
-	}
+	actorName := getUserNameTx(tx, actorExt)
 
 	var targetNames []string
 	for _, ae := range added {
-		nm := ae
-		if u, _ := GetUserByExt(ae); u != nil {
-			nm = u.FullName
-		}
-		targetNames = append(targetNames, nm)
+		targetNames = append(targetNames, getUserNameTx(tx, ae))
 	}
 
-	sysMsgText := fmt.Sprintf("%s, %s kullanıcısını gruba ekledi", actorName, strings.Join(targetNames, ", "))
-	sysMeta := systemMeta(map[string]string{"actor": actorExt, "target": strings.Join(added, ",")})
+	sysMsgText := clipRunes(fmt.Sprintf("%s, %s kullanıcısını gruba ekledi", actorName, strings.Join(targetNames, ", ")), 250)
+	sysMeta := clipRunes(systemMeta(map[string]string{"actor": actorExt, "target": strings.Join(added, ",")}), 250)
 
 	sRes, err := tx.Exec(`
 		INSERT INTO chat_messages (conversation_id, sender_ext, msg_type, message, system_event, system_meta, created_at)
