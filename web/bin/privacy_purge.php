@@ -24,4 +24,4 @@ if (!$force && empty($settings['retention_enabled'])) {
 $res = PrivacyService::runRetentionPurge();
 echo "[privacy_purge] " . $res['summary'] . "\n";
 
-exit($res['recordings_deferred'] ? 1 : 0);
+exit($res['recordings_deferred'] || $res['counts']['fax_pending'] > 0 ? 1 : 0);

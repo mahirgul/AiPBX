@@ -28,10 +28,10 @@ class FaxSentService {
 
         $db = getDB();
         if ($userRole === 'admin') {
-            $stmt = $db->prepare("SELECT pdf_path, tif_path, sender_extension, destination_number, created_at FROM fax_sent WHERE id = ?");
+            $stmt = $db->prepare("SELECT sender_extension, destination_number, created_at FROM fax_sent WHERE id = ?");
             $stmt->execute([$fax_id]);
         } else {
-            $stmt = $db->prepare("SELECT pdf_path, tif_path, sender_extension, destination_number, created_at FROM fax_sent WHERE id = ? AND user_id = ?");
+            $stmt = $db->prepare("SELECT sender_extension, destination_number, created_at FROM fax_sent WHERE id = ? AND user_id = ?");
             $stmt->execute([$fax_id, $userId]);
         }
         $fax = $stmt->fetch();
@@ -40,27 +40,10 @@ class FaxSentService {
             return ['success' => false, 'error' => t('srv_fax.err_access_nf')];
         }
 
-        // Physical files are deleted ONLY when no other record uses the same
-        // path: resendFax() copies the SAME pdf/tif path into the new row, and
-        // a blind unlink would break the other record's preview/download. The
-        // .tif also used to be never deleted (with fax_retention_days=0 the
-        // cron does not collect it either) — a permanent disk leak (found in
-        // the 2026-08-31 audit).
-        foreach (['pdf_path', 'tif_path'] as $path_col) {
-            $path = $fax[$path_col] ?? '';
-            if ($path === '' || (!str_starts_with($path, 's3:') && !file_exists($path))) continue;
-            $ref_stmt = $db->prepare("SELECT COUNT(*) FROM fax_sent WHERE id != ? AND (pdf_path = ? OR tif_path = ?)");
-            $ref_stmt->execute([$fax_id, $path, $path]);
-            if ((int) $ref_stmt->fetchColumn() === 0) {
-                require_once __DIR__ . '/FaxStorage.php';
-                FaxStorage::remove($path); // local file or bucket object (#69)
-            }
-        }
-
-        if ($userRole === 'admin') {
-            $db->prepare("DELETE FROM fax_sent WHERE id = ?")->execute([$fax_id]);
-        } else {
-            $db->prepare("DELETE FROM fax_sent WHERE id = ? AND user_id = ?")->execute([$fax_id, $userId]);
+        require_once __DIR__ . '/FaxStorage.php';
+        $removed = FaxStorage::deleteRecord($db, 'fax_sent', $fax_id);
+        if ($removed !== 'deleted') {
+            return ['success' => false, 'error' => t($removed === 'busy' ? 'srv_fax.err_storage_busy' : 'srv_fax.err_delete_retry')];
         }
 
         writeAuditLog(null, 'fax_sent', $fax_id, "Sent fax: " . ($fax['sender_extension'] ?? '?') . " -> " . ($fax['destination_number'] ?? '?') . " (" . ($fax['created_at'] ?? '') . ", deleted)", 'delete', $_SESSION['user_id'] ?? null);
@@ -87,7 +70,14 @@ class FaxSentService {
             return ['success' => false, 'error' => t('srv_fax.err_record')];
         }
 
+        require_once __DIR__ . '/FaxStorage.php';
         $db = getDB();
+        return FaxStorage::withMutationLock($db, static fn() => self::resendLocked($db, $fax_id, $userRole, $userId))
+            ?? ['success' => false, 'error' => t('srv_fax.err_storage_busy')];
+    }
+
+    private static function resendLocked(PDO $db, int $fax_id, string $userRole, int $userId): array
+    {
         if ($userRole === 'admin') {
             $stmt = $db->prepare("SELECT * FROM fax_sent WHERE id = ?");
             $stmt->execute([$fax_id]);
@@ -112,7 +102,6 @@ class FaxSentService {
         }
         // Moved to the bucket (#69)? The TIFF is needed on the disk to send it;
         // the new record then uses the local copies (moved again an hour after it finished).
-        require_once __DIR__ . '/FaxStorage.php';
         $tif = FaxStorage::local($fax['tif_path'] ?? null);
         if ($tif === null) {
             return ['success' => false, 'error' => t('srv_fax.err_source_gone')];

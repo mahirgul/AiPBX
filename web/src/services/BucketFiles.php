@@ -23,6 +23,51 @@ final class BucketFiles
         return substr($path, strlen(self::PREFIX));
     }
 
+    /** Returns the key only if the stored reference belongs to this media namespace. */
+    public static function keyIn(string $path, string $namespace): ?string
+    {
+        if (!self::isRemote($path)) {
+            return null;
+        }
+        $key = self::key($path);
+        return str_starts_with($key, $namespace . '/') && !str_contains($key, '..')
+            && !str_contains($key, '\\') && !str_contains($key, "\0") ? $key : null;
+    }
+
+    /** @return 'deleted'|'missing'|'retry' */
+    public static function removeStoredFile(string $path, string $root, string $namespace): string
+    {
+        if (self::isRemote($path)) {
+            $key = self::keyIn($path, $namespace);
+            if ($key === null) {
+                return 'retry';
+            }
+            // S3 DELETE is idempotent and acknowledges already absent objects.
+            return self::delete($key) ? 'deleted' : 'retry';
+        }
+
+        $root = rtrim($root, '/');
+        $allowed = realpath($root);
+        if (!$allowed || !str_starts_with($path, $root . '/')
+            || preg_match('~(?:^|/)\.{1,2}(?:/|$)|\x00~', $path)) {
+            return 'retry';
+        }
+        clearstatcache(true, $path);
+        if (is_link($path)) {
+            return 'retry';
+        }
+        $file = realpath($path);
+        if ($file === false) {
+            $parent = realpath(dirname($path));
+            return $parent !== false && ($parent === $allowed || str_starts_with($parent, $allowed . '/'))
+                && is_readable($parent) && is_executable($parent) ? 'missing' : 'retry';
+        }
+        if (!str_starts_with($file, $allowed . '/') || !is_file($file)) {
+            return 'retry';
+        }
+        return @unlink($file) ? 'deleted' : 'retry';
+    }
+
     /**
      * Bucket key of a file below $root: <dir>/<path below root>, or '' when the
      * file is outside it or its name has characters keys do not allow.
