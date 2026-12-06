@@ -32,7 +32,6 @@
         if (document.getElementById('spa-progress-bar')) return;
         progressBar = document.createElement('div');
         progressBar.id = 'spa-progress-bar';
-        progressBar.style.cssText = 'position: fixed; top: 0; left: 0; width: 0%; height: 3px; background: linear-gradient(90deg, #00f2fe, #4facfe); z-index: 99999; transition: width 0.2s ease, opacity 0.3s ease; opacity: 0; pointer-events: none;';
         document.body.appendChild(progressBar);
     }
 

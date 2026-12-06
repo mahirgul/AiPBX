@@ -295,11 +295,9 @@
 .fax-compose-tab-btn,
 .tab-btn,
 .sub-tab-btn,
-    .tc-tab-btn,
     .settings-tab-btn,
     .modal-tab-btn,
-    .trunk-tab-btn,
-    .queue-tab-btn {
+    .trunk-tab-btn {
         padding: 8px 11px;
         font-size: 12.5px;
     }
@@ -312,7 +310,6 @@
 .fax-compose-tabs,
 .tabs-nav,
 .sub-tab-nav,
-.tc-tabs,
 .settings-tabs,
 .modal-tabs {
     display: flex;
@@ -335,7 +332,6 @@
 .portal-tabs::-webkit-scrollbar,
 .ui-tabs::-webkit-scrollbar,
 .sub-tab-nav::-webkit-scrollbar,
-.tc-tabs::-webkit-scrollbar,
 .settings-tabs::-webkit-scrollbar,
 .modal-tabs::-webkit-scrollbar {
     height: 3px;
@@ -344,7 +340,6 @@
 .portal-tabs::-webkit-scrollbar-thumb,
 .ui-tabs::-webkit-scrollbar-thumb,
 .sub-tab-nav::-webkit-scrollbar-thumb,
-.tc-tabs::-webkit-scrollbar-thumb,
 .settings-tabs::-webkit-scrollbar-thumb,
 .modal-tabs::-webkit-scrollbar-thumb {
     background: var(--border-color);
@@ -357,11 +352,9 @@
 .fax-compose-tab-btn,
 .tab-btn,
 .sub-tab-btn,
-.tc-tab-btn,
 .settings-tab-btn,
 .modal-tab-btn,
-.trunk-tab-btn,
-.queue-tab-btn {
+.trunk-tab-btn {
     position: relative;
     background: transparent;
     border: 1px solid transparent;
@@ -382,17 +375,20 @@
     white-space: nowrap;
 }
 
+.ui-tab:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
+}
+
 .portal-tab-btn:hover,
 .ui-tab:hover,
 .teams-tab-btn:hover,
 .fax-compose-tab-btn:hover,
 .tab-btn:hover,
 .sub-tab-btn:hover,
-.tc-tab-btn:hover,
 .settings-tab-btn:hover,
 .modal-tab-btn:hover,
-.trunk-tab-btn:hover,
-.queue-tab-btn:hover {
+.trunk-tab-btn:hover {
     color: var(--text-main);
     background: rgba(125, 125, 125, 0.05);
 }
@@ -403,11 +399,9 @@
 .fax-compose-tab-btn.active,
 .tab-btn.active,
 .sub-tab-btn.active,
-.tc-tab-btn.active,
 .settings-tab-btn.active,
 .modal-tab-btn.active,
-.trunk-tab-btn.active,
-.queue-tab-btn.active {
+.trunk-tab-btn.active {
     color: var(--primary);
     font-weight: 700;
     /* The colour of the page below, so the tab and the page read as one piece. */
@@ -418,21 +412,17 @@
 
 .portal-tab-pane,
 .tab-pane,
-.tc-tab-pane,
 .settings-tab-pane,
 .modal-tab-pane,
-.trunk-tab-pane,
-.queue-tab-pane {
+.trunk-tab-pane {
     display: none;
 }
 
 .portal-tab-pane.active,
 .tab-pane.active,
-.tc-tab-pane.active,
 .settings-tab-pane.active,
 .modal-tab-pane.active,
-.trunk-tab-pane.active,
-.queue-tab-pane.active {
+.trunk-tab-pane.active {
     display: block;
 }
 
@@ -511,7 +501,6 @@
 .sub-tab-nav ~ .tab-pane > .card:first-child,
 .sub-tab-nav ~ .card,
 .settings-tabs ~ .settings-tab-pane > .card:first-child,
-.tc-tabs ~ .tc-tab-pane > .card:first-child,
 .teams-tabs ~ .card,
 .tabs-nav ~ .card {
     margin-top: 0;
@@ -523,13 +512,11 @@
 .card .ui-tabs,
 .card .settings-tabs,
 .card .sub-tab-nav,
-.card .tc-tabs,
 .card .tabs-nav,
 .card .teams-tabs,
 .card .fax-compose-tabs,
 .modal-card .ui-tabs,
 .modal-card .settings-tabs,
-.modal-card .tc-tabs,
 .modal-card .modal-tabs {
     margin-bottom: 0;
     z-index: auto;
@@ -538,13 +525,9 @@
 
 /* The pane under them is on the same surface, so it only needs air. */
 .card .settings-tab-pane.active,
-.card .tc-tab-pane.active,
 .card .trunk-tab-pane.active,
-.card .queue-tab-pane.active,
 .modal-card .settings-tab-pane.active,
-.modal-card .tc-tab-pane.active,
 .modal-card .trunk-tab-pane.active,
-.modal-card .queue-tab-pane.active,
 .modal-card .modal-tab-pane.active,
 .tabs-nav ~ .proxy-tab-content,
 .tabs-nav ~ .fw-tab-content,
@@ -604,4 +587,17 @@
     height: 1em;
     background: url("/assets/img/telegram.svg") center / contain no-repeat;
     vertical-align: -0.125em;
+}
+
+#spa-progress-bar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 0%;
+    height: 3px;
+    background: linear-gradient(90deg, #00f2fe, #4facfe);
+    z-index: 99999;
+    transition: width 0.2s ease, opacity 0.3s ease;
+    opacity: 0;
+    pointer-events: none;
 }

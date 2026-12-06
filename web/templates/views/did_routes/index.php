@@ -102,7 +102,7 @@ $destOptionsCache = [];
                 <div class="u-grid-2">
                     <div class="form-group">
                         <label class="form-label"><?php echo t('did.field_dest_type'); ?></label>
-                        <select name="dest_type" id="modal_dest_type" class="form-control">
+                        <select name="dest_type" id="modal_dest_type" data-dest-context="did" class="form-control">
                             <?php foreach ($modules as $m): ?>
                                 <option value="<?php echo htmlspecialchars($m['key']); ?>"><?php echo htmlspecialchars($m['name']); ?></option>
                             <?php endforeach; ?>
@@ -168,6 +168,5 @@ $destOptionsCache = [];
     </div>
 </div>
 
-<script>window.DEST_CONTEXT = 'did';</script>
 <script src="<?php echo asset('/assets/js/destinations_helper.js'); ?>"></script>
 <script src="<?php echo asset('/assets/js/did_routes.js'); ?>"></script>

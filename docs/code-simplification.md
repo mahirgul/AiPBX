@@ -94,13 +94,41 @@ width. Extend the existing component when the missing capability is common.
   modules together after each batch, and use the repository's existing checks
   for PHP, Go, Python, the install flow and UI as applicable.
 
-## First review candidates
+## Queue, routing and voicemail review
+
+| Behavior | Decision | Current owner and verification |
+| --- | --- | --- |
+| Partial queue edits from REST and the Assistant | Consolidate | `QueueService::editPayload()` merges both callers. Queue and Assistant tests cover the saved identifier, separate recording mode and enabled flag, and assignment preservation. |
+| Queue save, toggle and delete | Reuse | `QueueService` owns the lifecycle and uses the existing pending Apply mechanism. Keep each action's domain, entity key and audit action. Verify active state and internal numbers on Asterisk. |
+| Queue and time condition tabs | Reuse | The portal UI Kit controls the panes. The queue modal reveals a field with a validation error. |
+| Routing destination selectors | Reuse | IVR, inbound routes, time conditions and ring groups share one loader. Reopening an editor restores the saved selection. An older response cannot overwrite a newer selection, and DID context belongs to its own selector. |
+| Local and archived voicemail playback | Consolidate | The portal and mobile endpoints authorize their callers and delegate audio lookup and streaming to `VoicemailService`. |
+| Outbound and fallback trunk guards | Extract the shared lines | Both use the same generator for hairpin protection and trunk limits. Emergency, failover and dialing behavior stay in their respective branches. |
+
+## Recording and fax storage review
+
+| Behavior | Decision | Current owner and verification |
+| --- | --- | --- |
+| Local file and bucket deletion | Consolidate | `BucketFiles` checks the media namespace and local root and distinguishes confirmed removal from a storage failure. Existing recording jobs retain their retry schedules. |
+| Fax deletion and retention | Consolidate | `FaxStorage` keeps shared files and retains the fax record on removal failure. Users can repeat the portal action. Scheduled retention retries expired records on the next run. The fax archive worker and resend use the same storage lock. The storage regression test simulates a failed bucket delete followed by recovery. |
+
+## Review closeout
+
+| Area | Result |
+| --- | --- |
+| Form CSRF | Controllers use `BaseController::verifyCsrf()` for POST form tokens and keep their own error responses. Dialplan simulation also accepts an AJAX header and keeps its existing 403 JSON response. |
+| REST partial updates | `ResourceNormalizer` maps the selected record onto the service's form ID and preserves omitted fields. The tests cover the eleven resources handled by the normalizer, outbound trunks, time rules and holidays, ring group members, and feature role lists. Queue has its own service and partial-edit test. |
+| Fixed JavaScript styles | First-party portal JavaScript uses UI utilities and the owning stylesheets for markup. The existing smoke check rejects inline style attributes and bulk CSS assignments. Runtime values such as sender color and progress still update individual DOM properties. |
+| AI HTTP and quota | Provider requests already use `TtsHttp` where their transport contracts match. Other callers keep their distinct network and response policies. CDR processing uses the existing quota reservation directly. |
+| Browser, iOS and website | Each repository records its review in its own roadmap. The website 404 stays independent of locale redirects. iOS build verification requires macOS and Xcode. |
+
+## Maintenance checks
 
 | Candidate | First action |
 | --- | --- |
-| Portal and plugin markup coverage | The current smoke rules for hand-written tables and fixed inline styling scan `templates/views/*/*.php`. Compare that coverage with bundled and Community views and JavaScript-built elements. Record missed cases with exact paths. |
-| WhatsApp and Telegram inboxes | Both `public/inbox.js` files implement the same request sequence for CSRF, JSON errors and attachment responses. Compare their request and timeline behavior. Preserve provider-specific action fields, routes and delivery status, and verify the host version contract before sharing code. |
-| Existing public-site includes | Check page headers, navigation, locale routing and styles for copies outside existing shared includes. Keep this inventory in the website roadmap. |
+| Portal and plugin markup coverage | Use the portal smoke check for views and first-party JavaScript. Use the plugin validator for bundled and Community PHP views. Use stylesheet classes for static presentation and keep provider package checks in the catalog workflow. |
+| WhatsApp and Telegram inboxes | Both use the shared transport, polling, timeline ordering and media helpers. Future changes should preserve the provider action fields, delivery states and minimum host version. |
+| Existing public-site includes | Use the website roadmap and the existing shared header, navigation and footer before adding a section. Preserve the standalone localized 404 response. |
 
 A batch is ready for review when real callers use the chosen shared component, the
 replacement avoids a second live implementation, and relevant behavior and visual

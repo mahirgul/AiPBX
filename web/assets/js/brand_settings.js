@@ -14,7 +14,7 @@ function updateBrandPreview() {
     const box = document.getElementById('brand_logo_preview_box');
     if (type === 'icon') {
         const iconName = document.getElementById('logo_icon_input').value.trim() || 'fa-network-wired';
-        box.innerHTML = '<i class="fas ' + iconName.replace(/[^a-z0-9-]/gi, '') + '" style="font-size: 28px; color: var(--primary);"></i>';
+        box.innerHTML = '<i class="fas ' + iconName.replace(/[^a-z0-9-]/gi, '') + ' u-fs-28 u-primary"></i>';
     }
 }
 
@@ -31,7 +31,7 @@ function previewFileInput(input, imgId) {
             // into a real <img> so the preview works on the first upload.
             const img = document.createElement('img');
             img.id = imgId;
-            img.style.cssText = 'max-width:100%; max-height:100%; object-fit:contain;';
+            img.className = 'brand-preview-image';
             img.src = e.target.result;
             existing.replaceWith(img);
         }

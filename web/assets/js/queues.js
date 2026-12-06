@@ -1,12 +1,19 @@
 /**
  * Multi-Queue Management Client Module
  */
+function showLegacyQueueAssignees(members = [], supervisors = []) {
+    const assigned = {member: new Set(members), supervisor: new Set(supervisors)};
+    document.querySelectorAll('.modal-legacy-assignee').forEach(row => {
+        row.style.display = assigned[row.dataset.kind]?.has(row.dataset.ext) ? '' : 'none';
+    });
+}
+
 function openCreateQueueModal() {
     document.getElementById('modal_callback_enabled').checked = false;
     document.getElementById('modal_callback_auto_enabled').checked = false;
     document.getElementById('modal_callback_announce').value = '';
     const title = document.getElementById('queueModalTitle');
-    if (title) title.innerHTML = '<i class="fas fa-plus-circle" style="color: var(--primary);"></i> ' + __('js.queues.new_title') + '';
+    if (title) title.innerHTML = '<i class="fas fa-plus-circle u-primary"></i> ' + __('js.queues.new_title') + '';
 
     const idEl = document.getElementById('modal_queue_id');
     const nameEl = document.getElementById('modal_queue_name');
@@ -71,14 +78,9 @@ function openCreateQueueModal() {
     document.querySelectorAll('.modal-agent-mode').forEach(sel => sel.value = '');
     document.querySelectorAll('.modal-supervisor-checkbox').forEach(cb => cb.checked = false);
 
-    const firstTabBtn = document.querySelector('.queue-tab-btn[data-tab="basic"]');
-    switchQueueTab('basic', firstTabBtn);
-
-    const modal = document.getElementById('queueModal');
-    if (modal) {
-        modal.style.display = 'flex';
-        modal.classList.add('active');
-    }
+    showLegacyQueueAssignees();
+    document.querySelector('#queueModal .ui-tab[data-tab="basic"]')?.click();
+    UIHelper.openOverlayModal('queueModal');
 }
 
 function openEditQueueModal(item) {
@@ -88,7 +90,7 @@ function openEditQueueModal(item) {
     document.getElementById('modal_callback_announce').value = item.callback_announce || '';
 
     const title = document.getElementById('queueModalTitle');
-    if (title) title.innerHTML = '<i class="fas fa-edit" style="color: var(--primary);"></i> ' + __('js.queues.edit_title') + '' + escapeHtml(item.title || item.queue_name || '');
+    if (title) title.innerHTML = '<i class="fas fa-edit u-primary"></i> ' + __('js.queues.edit_title') + '' + escapeHtml(item.title || item.queue_name || '');
 
     const idEl = document.getElementById('modal_queue_id');
     const nameEl = document.getElementById('modal_queue_name');
@@ -179,37 +181,9 @@ function openEditQueueModal(item) {
         cb.checked = supervisors.map(String).includes(cb.value);
     });
 
-    const firstTabBtn = document.querySelector('.queue-tab-btn[data-tab="basic"]');
-    switchQueueTab('basic', firstTabBtn);
-
-    const modal = document.getElementById('queueModal');
-    if (modal) {
-        modal.style.display = 'flex';
-        modal.classList.add('active');
-    }
-}
-
-function switchQueueTab(tabKey, btn) {
-    const panes = document.querySelectorAll('.queue-tab-pane');
-    panes.forEach(pane => {
-        pane.style.display = 'none';
-        pane.classList.remove('active');
-    });
-
-    const target = document.getElementById('queue_tab_' + tabKey);
-    if (target) {
-        target.style.display = 'block';
-        target.classList.add('active');
-    }
-
-    const buttons = document.querySelectorAll('.queue-tab-btn');
-    buttons.forEach(b => {
-        b.classList.remove('active');
-    });
-
-    if (btn) {
-        btn.classList.add('active');
-    }
+    showLegacyQueueAssignees(members, supervisors.map(String));
+    document.querySelector('#queueModal .ui-tab[data-tab="basic"]')?.click();
+    UIHelper.openOverlayModal('queueModal');
 }
 
 function toggleQueueFallbackTarget() {

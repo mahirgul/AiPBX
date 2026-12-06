@@ -22,7 +22,7 @@ function switchSoundTab(tabName) {
 }
 
 function openUploadSoundModal() {
-    document.getElementById('soundModalTitle').innerHTML = '<i class="fas fa-file-audio" style="color: var(--primary);"></i> ' + __('js.sounds.new_title') + '';
+    document.getElementById('soundModalTitle').innerHTML = '<i class="fas fa-file-audio u-primary"></i> ' + __('js.sounds.new_title') + '';
     document.getElementById('modal_action_upload').value = '1';
     document.getElementById('modal_action_upload').disabled = false;
     document.getElementById('modal_action_save').value = '0';
@@ -54,7 +54,7 @@ function openUploadSoundModal() {
 function openEditSoundModal(anc) {
     if (!anc) return;
 
-    document.getElementById('soundModalTitle').innerHTML = '<i class="fas fa-edit" style="color: var(--primary);"></i> ' + __('js.sounds.edit_title') + '' + anc.id;
+    document.getElementById('soundModalTitle').innerHTML = '<i class="fas fa-edit u-primary"></i> ' + __('js.sounds.edit_title') + '' + anc.id;
     document.getElementById('modal_action_upload').value = '0';
     document.getElementById('modal_action_upload').disabled = true;
     document.getElementById('modal_action_save').value = '1';

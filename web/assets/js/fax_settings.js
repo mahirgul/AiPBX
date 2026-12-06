@@ -32,14 +32,14 @@ function faxLoginChanged() {
 
 function openCreateFaxDidModal() {
     const title = document.getElementById('didModalTitle');
-    if (title) title.innerHTML = '<i class="fas fa-plus-circle" style="color: var(--primary);"></i> ' + __('js.fax_settings.title_new');
+    if (title) title.innerHTML = '<i class="fas fa-plus-circle u-primary"></i> ' + __('js.fax_settings.title_new');
     fillFaxAccount({});
 }
 
 function openEditFaxDidModal(item) {
     if (!item) return;
     const title = document.getElementById('didModalTitle');
-    if (title) title.innerHTML = '<i class="fas fa-edit" style="color: var(--primary);"></i> ' + escapeHtml(item.department_name || '');
+    if (title) title.innerHTML = '<i class="fas fa-edit u-primary"></i> ' + escapeHtml(item.department_name || '');
     fillFaxAccount(item);
 }
 

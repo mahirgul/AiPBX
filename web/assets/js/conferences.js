@@ -61,28 +61,28 @@ function showLiveMembers(roomNumber, roomTitle) {
 function refreshLiveMembers() {
     if (!currentActiveRoomNumber) return;
     const body = document.getElementById('liveMembersBody');
-    body.innerHTML = '<div class="text-center text-muted" style="padding: 20px;"><i class="fas fa-spinner fa-spin"></i> ' + __('js.conf.loading_members') + '</div>';
+    body.innerHTML = '<div class="text-center text-muted u-p-20"><i class="fas fa-spinner fa-spin"></i> ' + __('js.conf.loading_members') + '</div>';
 
     fetch('/api/conferences.php?action=members&room=' + encodeURIComponent(currentActiveRoomNumber))
         .then(r => r.json())
         .then(data => {
             if (!data.success || !data.members || data.members.length === 0) {
-                body.innerHTML = '<div class="text-center text-muted" style="padding: 30px;"><i class="fas fa-coffee fa-2x" style="opacity: 0.5;"></i><br><br>' + __('js.conf.no_members') + '</div>';
+                body.innerHTML = '<div class="text-center text-muted u-p-30"><i class="fas fa-coffee fa-2x u-opacity-0-5"></i><br><br>' + __('js.conf.no_members') + '</div>';
                 return;
             }
 
-            let html = '<div style="display: flex; flex-direction: column; gap: 8px;">';
+            let html = '<div class="u-d-flex u-col u-gap-8">';
             data.members.forEach(m => {
-                html += '<div style="padding: 10px 14px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 8px; display: flex; align-items: center; justify-content: space-between;">';
+                html += '<div class="conference-member">';
                 html += '<div>';
-                html += '<span style="font-weight: 700; color: var(--text-main); font-size: 13px;">' + escapeHtml(m.callerid || m.channel) + '</span>';
+                html += '<span class="u-fw-700 u-text-main u-fs-13">' + escapeHtml(m.callerid || m.channel) + '</span>';
                 if (m.is_admin) html += ' <span class="badge badge-warning u-fs-10"><i class="fas fa-crown"></i> ' + __('js.conf.admin') + '</span>';
                 if (m.is_muted) html += ' <span class="badge badge-danger u-fs-10"><i class="fas fa-microphone-slash"></i> ' + __('js.conf.muted') + '</span>';
-                html += '<div style="font-size: 11px; color: var(--text-muted); font-family: monospace;">' + escapeHtml(m.channel) + '</div>';
+                html += '<div class="u-fs-11 u-muted u-mono">' + escapeHtml(m.channel) + '</div>';
                 html += '</div>';
 
                 const safeChan = escapeJsAttr(m.channel);
-                html += '<div style="display: inline-flex; gap: 6px;">';
+                html += '<div class="u-d-inline-flex u-gap-6">';
                 if (m.is_muted) {
                     html += '<button type="button" class="btn btn-secondary btn-sm" onclick="toggleMuteMember(\'' + safeChan + '\', false)" title="' + __('js.conf.unmute') + '"><i class="fas fa-microphone"></i> ' + __('js.conf.unmute') + '</button>';
                 } else {

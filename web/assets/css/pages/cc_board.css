@@ -22,3 +22,8 @@
         grid-template-columns: 1fr !important;
     }
 }
+
+.cc-agent-ringing {
+    color: var(--info, #0ea5e9);
+    font-weight: 600;
+}

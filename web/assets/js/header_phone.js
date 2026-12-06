@@ -1098,29 +1098,28 @@ function showIncomingCallBanner(caller, isVideo) {
     if (!banner) {
         banner = document.createElement("div");
         banner.id = "globalIncomingCallBanner";
-        banner.style.cssText = "position: fixed; top: 20px; right: 20px; z-index: 999999; background: var(--bg-card, #ffffff); border: 2px solid var(--primary, #0284c7); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.3); padding: 16px 20px; min-width: 320px; display: flex; flex-direction: column; gap: 12px; transition: all 0.2s ease;";
         document.body.appendChild(banner);
     }
     const safeCaller = escapeHtml(caller || __("js.phone.pbx_call"));
     banner.innerHTML = `
-        <div style="display: flex; align-items: center; gap: 12px;">
-            <div style="width: 44px; height: 44px; border-radius: 50%; background: rgba(34, 197, 94, 0.15); color: var(--success, #22c55e); display: flex; align-items: center; justify-content: center; font-size: 20px;" class="header-btn-pulse">
+        <div class="u-d-flex u-ai-center u-gap-12">
+            <div class="header-btn-pulse header-incoming-icon">
                 <i class="fas fa-phone-volume"></i>
             </div>
-            <div style="flex: 1; overflow: hidden;">
-                <div style="font-size: 11px; font-weight: 700; color: var(--warning, #f59e0b); text-transform: uppercase; letter-spacing: 0.5px;">${isVideo ? '<i class="fas fa-video"></i> ' + __("js.phone.incoming_video") : __("js.phone.st_incoming")}</div>
-                <div style="font-size: 16px; font-weight: 700; color: var(--text-main, #1e293b); text-overflow: ellipsis; overflow: hidden; white-space: nowrap;">${safeCaller}</div>
+            <div class="u-flex-1 u-of-hidden">
+                <div class="header-incoming-kind">${isVideo ? '<i class="fas fa-video"></i> ' + __("js.phone.incoming_video") : __("js.phone.st_incoming")}</div>
+                <div class="header-incoming-caller">${safeCaller}</div>
                 <div id="incomingCallContact" class="u-fs-12 u-muted"></div>
             </div>
         </div>
-        <div style="display: flex; gap: 10px; margin-top: 4px;">
-            ${isVideo ? `<button type="button" class="btn btn-primary" onclick="headerPhoneAnswerCall(true)" style="flex: 1; padding: 9px 14px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 6px;">
+        <div class="u-d-flex u-gap-10 u-mt-4">
+            ${isVideo ? `<button type="button" class="btn btn-primary header-incoming-action" onclick="headerPhoneAnswerCall(true)">
                 <i class="fas fa-video"></i> ${__("js.phone.answer_video")}
             </button>` : ""}
-            <button type="button" class="btn btn-success" onclick="headerPhoneAnswerCall()" style="flex: 1; padding: 9px 14px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 6px;">
+            <button type="button" class="btn btn-success header-incoming-action" onclick="headerPhoneAnswerCall()">
                 <i class="fas fa-phone"></i> ${__("js.phone.answer")}
             </button>
-            <button type="button" class="btn btn-danger" onclick="headerPhoneRejectCall()" style="flex: 1; padding: 9px 14px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 6px;">
+            <button type="button" class="btn btn-danger header-incoming-action" onclick="headerPhoneRejectCall()">
                 <i class="fas fa-phone-slash"></i> ${__("js.phone.reject")}
             </button>
         </div>
@@ -1325,12 +1324,11 @@ function headerVideoPanel() {
     if (panel) return panel;
     panel = document.createElement("div");
     panel.id = "headerVideoPanel";
-    panel.style.cssText = "position: fixed; right: 20px; bottom: 20px; z-index: 999998; width: min(420px, calc(100vw - 32px)); aspect-ratio: 16 / 9; background: #000; border-radius: 12px; overflow: hidden; box-shadow: 0 10px 30px rgba(0,0,0,0.4); display: none;";
     panel.innerHTML = `
-        <video id="headerRemoteVideo" autoplay playsinline muted style="width: 100%; height: 100%; object-fit: contain; background: #000;"></video>
-        <video id="headerLocalVideo" autoplay playsinline muted style="position: absolute; right: 8px; bottom: 8px; width: 28%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; border: 2px solid rgba(255,255,255,0.7); background: #111; transform: scaleX(-1); display: none;"></video>
-        <div id="headerVideoName" style="position: absolute; left: 10px; top: 8px; color: #fff; font-size: 13px; font-weight: 700; text-shadow: 0 1px 3px rgba(0,0,0,0.8);"></div>
-        <button type="button" onclick="headerVideoFullscreen()" title="${__("js.phone.fullscreen")}" style="position: absolute; right: 8px; top: 8px; background: rgba(0,0,0,0.45); color: #fff; border: 0; border-radius: 6px; padding: 4px 8px; cursor: pointer;">
+        <video id="headerRemoteVideo" autoplay playsinline muted></video>
+        <video id="headerLocalVideo" autoplay playsinline muted></video>
+        <div id="headerVideoName"></div>
+        <button type="button" onclick="headerVideoFullscreen()" title="${__("js.phone.fullscreen")}" class="header-video-fullscreen">
             <i class="fas fa-expand"></i>
         </button>`;
     document.body.appendChild(panel);

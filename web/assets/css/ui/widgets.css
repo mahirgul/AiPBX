@@ -115,6 +115,18 @@
 .perm-edit { accent-color: var(--warning); }
 .perm-delete { accent-color: var(--danger); }
 
+/* Time condition rules keep the action reachable on narrow displays. */
+.tc-rule-card {
+    display: grid;
+    grid-template-columns: 2rem minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.5fr) auto;
+}
+
+@media (max-width: 600px) {
+    .tc-rule-card { grid-template-columns: minmax(0, 1fr) auto; }
+    .tc-rule-card > select { grid-column: 1 / -1; }
+    .tc-rule-card > button { grid-column: 2; grid-row: 1; }
+}
+
 /* ===== Time Condition Days Grid ===== */
 .tc-days-grid {
     display: grid;
@@ -164,3 +176,57 @@
     accent-color: var(--primary);
     cursor: pointer;
 }
+
+.qr-login-spinner {
+    font-size: 28px;
+    color: var(--primary);
+    margin-bottom: 8px;
+    display: block;
+}
+
+.qr-login-image {
+    width: 100%;
+    max-width: 220px;
+    height: auto;
+    display: block;
+    margin: 0 auto;
+    user-select: none;
+}
+
+.cc-agent-queue-summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px;
+    background: var(--bg-input);
+    border-radius: 6px;
+    border: 1px solid var(--border-color);
+    min-width: 180px;
+    font-size: 11px;
+}
+
+.conference-member {
+    padding: 10px 14px;
+    background: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.brand-preview-image {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+}
+
+.phone-log-cell {
+    padding: 2px 8px;
+    border: 0;
+    white-space: nowrap;
+    vertical-align: top;
+}
+
+.phone-log-source { opacity: 0.75; }
+.phone-log-cell.phone-log-message { white-space: pre-wrap; word-break: break-all; }
