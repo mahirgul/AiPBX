@@ -157,9 +157,11 @@ final class PbxMcpQueries
         }
         $statuses = AsteriskHelper::getPJSIPStatuses();
         $own = AsteriskHelper::endpointStatuses($statuses, $number);
+        // Keys stay the RegistrationService::KINDS values ("desk", "web",
+        // "mobile"); the endpoint suffixes are only the lookup mechanism.
         $rawByKind = [
-            'sip' => $own['sip'] ?? ($statuses[$number] ?? null),
-            'webrtc' => $own['webrtc'],
+            'desk' => $own['sip'] ?? ($statuses[$number] ?? null),
+            'web' => $own['webrtc'],
             'mobile' => $own['mobile'],
         ];
         $devices = [];
