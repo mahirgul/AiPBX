@@ -43,10 +43,23 @@ class MyPhoneController extends BaseController
                     }
                 }
 
+                $changed = MyPhoneRepository::phoneSettingsChanged(
+                    $currentExtDetails,
+                    $dnd,
+                    $forwardAlways,
+                    $mode,
+                    $forwardBusy,
+                    $forwardNoAnswer,
+                    $noAnswerTimeout
+                );
                 MyPhoneRepository::updatePhoneSettings($userId, $dnd, $forwardAlways, $mode, $forwardBusy, $forwardNoAnswer, $noAnswerTimeout);
                 try {
                     require_once dirname(__DIR__) . '/services/ExtensionService.php';
-                    MyPhoneRepository::updateFollowMe($userId, ExtensionService::followMeColumns($_POST));
+                    $followMeCols = ExtensionService::followMeColumns($_POST);
+                    if (MyPhoneRepository::followMeChanged($currentExtDetails, $followMeCols)) {
+                        $changed = true;
+                    }
+                    MyPhoneRepository::updateFollowMe($userId, $followMeCols);
                 } catch (\Exception $e) {
                     static::notifyError($e->getMessage());
                 }
@@ -54,13 +67,16 @@ class MyPhoneController extends BaseController
                 // Update session state for current user
                 $_SESSION['allowed_phone_mode'] = $mode;
 
-                $applied = false;
-                try {
-                    $dialplanApplied = syncGeneralDialplan();
-                    $voicemailApplied = syncVoicemail();
-                    $applied = $dialplanApplied && $voicemailApplied;
-                } catch (\Throwable $e) {
-                    error_log('My Phone call settings sync: ' . $e->getMessage());
+                $applied = true;
+                if ($changed) {
+                    $applied = false;
+                    try {
+                        $dialplanApplied = syncGeneralDialplan();
+                        $voicemailApplied = syncVoicemail();
+                        $applied = $dialplanApplied && $voicemailApplied;
+                    } catch (\Throwable $e) {
+                        error_log('My Phone call settings sync: ' . $e->getMessage());
+                    }
                 }
 
                 $logDetail = "DND: {$dnd}, CFA: {$forwardAlways}, CFB: {$forwardBusy}, CFNA: {$forwardNoAnswer} ({$noAnswerTimeout}s), Mode: {$mode}";

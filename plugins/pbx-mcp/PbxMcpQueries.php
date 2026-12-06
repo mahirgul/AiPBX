@@ -156,9 +156,14 @@ final class PbxMcpQueries
             return ['active' => false];
         }
         $statuses = AsteriskHelper::getPJSIPStatuses();
+        $own = AsteriskHelper::endpointStatuses($statuses, $number);
+        $rawByKind = [
+            'sip' => $own['sip'] ?? ($statuses[$number] ?? null),
+            'webrtc' => $own['webrtc'],
+            'mobile' => $own['mobile'],
+        ];
         $devices = [];
-        foreach (RegistrationService::KINDS as $suffix => $kind) {
-            $raw = $statuses[$number . '-' . $suffix] ?? ($suffix === 'sip' ? ($statuses[$number] ?? null) : null);
+        foreach ($rawByKind as $kind => $raw) {
             $devices[$kind] = match ($raw) {
                 'Busy', 'On Hold' => 'busy',
                 'Ringing', 'Ring+Inuse' => 'ringing',
