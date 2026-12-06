@@ -11,6 +11,12 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.82.25
+
+### Fixed
+
+- **Passkey registration CSRF token.** Included `csrf_token` in `registerPasskey()` (`web/assets/js/security.js`) `register-verify` requests to `/api/passkey.php`.
+
 ## 1.82.24
 
 ### Changed
