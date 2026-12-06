@@ -23,7 +23,7 @@ function applyAdminOnlyModuleLock(roleKey) {
 }
 
 function openCreateRoleModal() {
-    document.getElementById('roleModalTitle').innerHTML = '<i class="fas fa-plus-circle" style="color: var(--primary);"></i> ' + __('js.roles.new_title') + '';
+    document.getElementById('roleModalTitle').innerHTML = '<i class="fas fa-plus-circle u-primary"></i> ' + __('js.roles.new_title') + '';
     document.getElementById('modal_role_id').value = '';
     document.getElementById('modal_role_key').value = '';
     document.getElementById('modal_role_key').readOnly = false;
@@ -39,7 +39,7 @@ function openCreateRoleModal() {
 }
 
 function openEditRoleModal(role) {
-    document.getElementById('roleModalTitle').innerHTML = '<i class="fas fa-user-shield" style="color: var(--warning);"></i> ' + __('js.roles.edit_title') + '' + escapeHtml(role.role_name || '');
+    document.getElementById('roleModalTitle').innerHTML = '<i class="fas fa-user-shield u-warning"></i> ' + __('js.roles.edit_title') + '' + escapeHtml(role.role_name || '');
     document.getElementById('modal_role_id').value = role.id;
     document.getElementById('modal_role_key').value = role.role_key;
     document.getElementById('modal_role_key').readOnly = (role.is_system == 1);

@@ -14,7 +14,7 @@ document.addEventListener('change', e => {
 });
 
 function openCreateUserModal() {
-    document.getElementById('userModalTitle').innerHTML = '<i class="fas fa-user-plus" style="color: var(--primary);"></i> ' + __('js.users.new_title') + '';
+    document.getElementById('userModalTitle').innerHTML = '<i class="fas fa-user-plus u-primary"></i> ' + __('js.users.new_title') + '';
     document.getElementById('modal_user_id').value = '0';
     document.getElementById('modal_username').value = '';
     document.getElementById('modal_username').readOnly = false;
@@ -52,7 +52,7 @@ function openCreateUserModal() {
 function openEditUserModal(u) {
     if (!u) return;
 
-    document.getElementById('userModalTitle').innerHTML = '<i class="fas fa-user-edit" style="color: var(--primary);"></i> ' + __('js.users.edit_title') + '' + escapeHtml(u.username || '');
+    document.getElementById('userModalTitle').innerHTML = '<i class="fas fa-user-edit u-primary"></i> ' + __('js.users.edit_title') + '' + escapeHtml(u.username || '');
     document.getElementById('modal_user_id').value = u.id;
     document.getElementById('modal_username').value = u.username || '';
     document.getElementById('modal_password_group').style.display = 'none';

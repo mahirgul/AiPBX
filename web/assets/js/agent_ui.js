@@ -67,14 +67,14 @@ function renderAgentQueues(data, container) {
             : `<button class="btn btn-success btn-xs" onclick="toggleQueueStatus('${safeQueueName}', 1)" title="${__('js.agent.join_title')}"><i class="fas fa-sign-in-alt"></i> ${__('js.agent.join')}</button>`;
 
         html += `
-            <div style="display: flex; align-items: center; gap: 8px; padding: 4px 8px; background: var(--bg-input); border-radius: 6px; border: 1px solid var(--border-color); min-width: 180px; font-size: 11px;">
-                <div style="display: flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; flex: 1;">
-                    <div style="font-weight: 700; color: var(--text-main); font-size: 11px; text-overflow: ellipsis; overflow: hidden;" title="${escapeHtml(q.title || q.queue_name)} (${escapeHtml(q.queue_name)})">
+            <div class="cc-agent-queue-summary">
+                <div class="u-d-flex u-ai-center u-gap-6 u-of-hidden u-nowrap u-flex-1">
+                    <div title="${escapeHtml(q.title || q.queue_name)} (${escapeHtml(q.queue_name)})" class="u-fw-700 u-text-main u-fs-11 u-text-overflow-ellipsis u-of-hidden">
                         🎧 ${escapeHtml(q.title || q.queue_name)}
                     </div>
                     ${statusTag}
                 </div>
-                <div style="flex-shrink: 0;">
+                <div class="u-flex-shrink-0">
                     ${btnAction}
                 </div>
             </div>
@@ -82,7 +82,7 @@ function renderAgentQueues(data, container) {
     });
 
     if (!html) {
-        container.innerHTML = '<div class="text-muted" style="padding:4px; font-size:12px;">' + __('js.agent.no_queues') + '</div>';
+        container.innerHTML = '<div class="text-muted u-p-4 u-fs-12">' + __('js.agent.no_queues') + '</div>';
     } else {
         container.innerHTML = html;
     }
@@ -118,7 +118,7 @@ function renderAgentLiveCalls(data) {
 
     if (wTbody) {
         if (waiting.length === 0) {
-            wTbody.innerHTML = '<tr><td colspan="4" style="text-align: center; color: var(--text-muted); padding: 14px; font-size: 12px;"><i class="fas fa-check-circle" style="color: var(--success); margin-right: 6px;"></i> ' + __('js.agent.no_waiting') + '</td></tr>';
+            wTbody.innerHTML = '<tr><td colspan="4" class="u-ta-center u-muted u-p-14 u-fs-12"><i class="fas fa-check-circle u-success u-mr-6"></i> ' + __('js.agent.no_waiting') + '</td></tr>';
         } else {
             let wHtml = '';
             waiting.forEach(c => {
@@ -127,10 +127,10 @@ function renderAgentLiveCalls(data) {
                 wHtml += `
                     <tr>
                         <td><span class="badge badge-info">${escapeHtml(queueTitle)}</span></td>
-                        <td style="font-weight: 700; color: var(--text-main);">${escapeHtml(callerNum)}</td>
-                        <td style="font-weight: 700; color: var(--warning);"><span ${UIHelper.ccTimerAttrs(c.wait_time)}>${escapeHtml(c.wait_time)}</span> ${__('js.common.sec')}</td>
-                        <td style="text-align: right;">
-                            <button class="btn btn-success btn-xs" onclick="pickupCall('${escapeJsAttr(c.channel)}')" style="font-weight: 600;">
+                        <td class="u-fw-700 u-text-main">${escapeHtml(callerNum)}</td>
+                        <td class="u-fw-700 u-warning"><span ${UIHelper.ccTimerAttrs(c.wait_time)}>${escapeHtml(c.wait_time)}</span> ${__('js.common.sec')}</td>
+                        <td class="u-text-right">
+                            <button class="btn btn-success btn-xs u-fw-600" onclick="pickupCall('${escapeJsAttr(c.channel)}')">
                                 <i class="fas fa-phone-alt"></i> ${__('js.agent.pickup')}
                             </button>
                         </td>
@@ -150,7 +150,7 @@ function renderAgentLiveCalls(data) {
 
     if (aTbody) {
         if (active.length === 0) {
-            aTbody.innerHTML = '<tr><td colspan="5" style="text-align: center; color: var(--text-muted); padding: 14px; font-size: 12px;">' + __('js.agent.no_active') + '</td></tr>';
+            aTbody.innerHTML = '<tr><td colspan="5" class="u-ta-center u-muted u-p-14 u-fs-12">' + __('js.agent.no_active') + '</td></tr>';
         } else {
             let aHtml = '';
             active.forEach(ac => {
@@ -160,14 +160,14 @@ function renderAgentLiveCalls(data) {
                 const isMine = window.AGENT_EXT && String(ac.exten || '') === String(window.AGENT_EXT);
                 const noteBtn = isMine
                     ? `<button class="btn btn-secondary btn-xs" onclick="openNoteModal(null, true)" title="${__('js.agent.note_title_live')}"><i class="fas fa-sticky-note"></i></button>`
-                    : '<span class="text-muted" style="font-size: 11px;">-</span>';
+                    : '<span class="text-muted u-fs-11">-</span>';
                 aHtml += `
                     <tr>
-                        <td style="font-weight: 700;">${escapeHtml(ac.channel)}</td>
+                        <td class="u-fw-700">${escapeHtml(ac.channel)}</td>
                         <td>${escapeHtml(callerNum)}</td>
                         <td><span ${UIHelper.ccTimerAttrs(ac.duration)}>${escapeHtml(ac.duration)}</span> ${__('js.common.sec')}</td>
                         <td><span class="badge badge-success">${__('js.agent.talking')}</span></td>
-                        <td style="text-align: right;">${noteBtn}</td>
+                        <td class="u-text-right">${noteBtn}</td>
                     </tr>
                 `;
             });
@@ -195,7 +195,7 @@ function loadCdrs() {
     UIHelper.ccGet('my_cdrs')
         .then(data => {
             if (!data.success || !data.cdrs || data.cdrs.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 20px;">' + __('js.agent.no_cdr') + '</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="6" class="u-text-center u-muted u-p-20">' + __('js.agent.no_cdr') + '</td></tr>';
                 return;
             }
 
@@ -206,7 +206,7 @@ function loadCdrs() {
                     ? '<span class="badge badge-success">' + __('js.agent.answered') + '</span>'
                     : '<span class="badge badge-danger">' + __('js.agent.missed') + '</span>';
 
-                let audioBtn = '<span class="text-muted" style="font-size: 11px;">' + __('js.agent.none') + '</span>';
+                let audioBtn = '<span class="text-muted u-fs-11">' + __('js.agent.none') + '</span>';
                 if (cdr.has_recording && cdr.can_listen) {
                     if (typeof playCdrAudio === 'function' && cdr.id) {
                         audioBtn = `<button type="button" class="btn btn-icon btn-secondary btn-xs" onclick="playCdrAudio(${Number(cdr.id)}, '${escapeJsAttr(cdr.caller_num || '')}', '${escapeJsAttr(cdr.start_time || '')}')" title="${__('js.cc.spy')}"><i class="fas fa-play"></i></button>`
@@ -216,26 +216,26 @@ function loadCdrs() {
                     }
                 }
 
-                let noteBtn = '<span class="text-muted" style="font-size: 11px;">-</span>';
+                let noteBtn = '<span class="text-muted u-fs-11">-</span>';
                 if (cdr.call_id) {
                     noteBtn = `<button class="btn btn-secondary btn-xs" onclick="openNoteModal('${escapeJsAttr(cdr.call_id)}')" title="${__('js.agent.note_title')}"><i class="fas fa-sticky-note"></i></button>`;
                 }
 
                 html += `
                     <tr>
-                        <td style="font-size: 12px;">${escapeHtml(cdr.start_time)}</td>
-                        <td style="font-weight: 700; color: var(--text-main);">${escapeHtml(cdr.caller_num)}</td>
+                        <td class="u-fs-12">${escapeHtml(cdr.start_time)}</td>
+                        <td class="u-fw-700 u-text-main">${escapeHtml(cdr.caller_num)}</td>
                         <td>${escapeHtml(cdr.duration)} ${__('js.common.sec')}</td>
                         <td>${statusBadge}</td>
-                        <td style="text-align: right;">${audioBtn}</td>
-                        <td style="text-align: right;">${noteBtn}</td>
+                        <td class="u-text-right">${audioBtn}</td>
+                        <td class="u-text-right">${noteBtn}</td>
                     </tr>
                 `;
             });
             tbody.innerHTML = html;
         })
         .catch(e => {
-            tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 20px;">' + __('js.agent.cdr_load_failed') + '</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="6" class="u-text-center u-muted u-p-20">' + __('js.agent.cdr_load_failed') + '</td></tr>';
         });
 }
 

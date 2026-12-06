@@ -2,22 +2,16 @@
 ?>
 
 <!-- Tabs Header -->
-<div class="card tabbed-page">
+<div class="card tabbed-page time-conditions-page">
     <?php echo uiPageHeader('fa-clock', t('sidebar.item_time_conditions')); ?>
-<div class="tc-tabs">
-    <button class="tc-tab-btn active" id="tab-btn-tcs" onclick="switchTcTab('tcs')">
-        <i class="fas fa-clock"></i> <?php echo t('tc.tab_conditions'); ?>
-    </button>
-    <button class="tc-tab-btn" id="tab-btn-tgs" onclick="switchTcTab('tgs')">
-        <i class="fas fa-calendar-alt"></i> <?php echo t('tc.tab_groups'); ?> (<?php echo count($time_groups); ?>)
-    </button>
-    <button class="tc-tab-btn" id="tab-btn-hcs" onclick="switchTcTab('hcs')">
-        <i class="fas fa-umbrella-beach"></i> <?php echo h(t('holidays.tab')); ?> (<?php echo count($holiday_calendars); ?>)
-    </button>
-</div>
+    <?php echo uiTabs([
+        'tcs' => ['label' => t('tc.tab_conditions'), 'icon' => 'fa-clock'],
+        'tgs' => ['label' => t('tc.tab_groups') . ' (' . count($time_groups) . ')', 'icon' => 'fa-calendar-alt'],
+        'hcs' => ['label' => t('holidays.tab') . ' (' . count($holiday_calendars) . ')', 'icon' => 'fa-umbrella-beach'],
+    ], 'tcs'); ?>
 
 <!-- TAB 1: time condition list -->
-<div class="tc-tab-pane" id="tab-pane-tcs" style="display: block;">
+<div role="tabpanel" data-tab-pane="tcs">
     <div class="card">
         <div class="card-header">
             <div class="card-title">
@@ -115,7 +109,7 @@
 </div>
 
 <!-- TAB 2: time groups / office-hours templates -->
-<div class="tc-tab-pane" id="tab-pane-tgs" style="display: none;">
+<div role="tabpanel" data-tab-pane="tgs" hidden>
     <div class="card">
         <div class="card-header">
             <div class="card-title">
@@ -182,7 +176,7 @@
     </div>
 </div>
 <!-- TAB 3: holiday calendars -->
-<div class="tc-tab-pane" id="tab-pane-hcs" style="display: none;">
+<div role="tabpanel" data-tab-pane="hcs" hidden>
     <div class="card">
         <div class="card-header">
             <div class="card-title">

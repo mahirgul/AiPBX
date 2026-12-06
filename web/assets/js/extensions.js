@@ -77,7 +77,7 @@ function fillSipOptions(stored) {
 function openCreateExtensionModal() {
     fillSipOptions({});
     const title = document.getElementById('extensionModalTitle');
-    if (title) title.innerHTML = '<i class="fas fa-plus-circle" style="color: var(--primary);"></i> ' + __('js.ext.new_title') + '';
+    if (title) title.innerHTML = '<i class="fas fa-plus-circle u-primary"></i> ' + __('js.ext.new_title') + '';
 
     const firstTabBtn = document.querySelector('.ext-tab-btn[data-tab="basic"], .extension-tab-btn[data-tab="basic"]');
     if (firstTabBtn) switchExtensionTab('basic', firstTabBtn);
@@ -154,7 +154,7 @@ function openEditExtensionModal(item) {
     if (!item) return;
 
     const title = document.getElementById('extensionModalTitle');
-    if (title) title.innerHTML = '<i class="fas fa-edit" style="color: var(--primary);"></i> ' + __('js.ext.edit_title') + '' + escapeHtml(item.extension || '');
+    if (title) title.innerHTML = '<i class="fas fa-edit u-primary"></i> ' + __('js.ext.edit_title') + '' + escapeHtml(item.extension || '');
 
     const firstTabBtn = document.querySelector('.ext-tab-btn[data-tab="basic"], .extension-tab-btn[data-tab="basic"]');
     if (firstTabBtn) switchExtensionTab('basic', firstTabBtn);

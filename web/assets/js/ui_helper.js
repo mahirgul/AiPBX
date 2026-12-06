@@ -614,10 +614,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
 // Auto-switch to tab containing invalid input on form submission
 document.addEventListener('invalid', function(e) {
-    const pane = e.target.closest('.settings-tab-pane, .modal-tab-pane, .trunk-tab-pane, .queue-tab-pane');
+    const pane = e.target.closest('.settings-tab-pane, .modal-tab-pane, .trunk-tab-pane, [data-tab-pane]');
     if (pane && (pane.style.display === 'none' || getComputedStyle(pane).display === 'none')) {
-        const tabId = pane.id.replace(/^tab_/, '').replace(/^trunk_tab_/, '').replace(/^queue_tab_/, '');
-        const btn = document.querySelector(`[data-tab="${tabId}"]`);
+        const tabKey = pane.dataset.tabPane;
+        const btn = tabKey === undefined
+            ? document.querySelector(`[data-tab="${pane.id.replace(/^tab_/, '').replace(/^trunk_tab_/, '')}"]`)
+            : Array.from(pane.parentElement.querySelectorAll('.ui-tab')).find(tab => tab.dataset.tab === tabKey);
         if (btn) btn.click();
         setTimeout(() => {
             try { e.target.focus(); } catch(err) {}

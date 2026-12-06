@@ -96,33 +96,18 @@
                 <input type="hidden" name="save_queue" value="1">
                 <input type="hidden" name="queue_id" id="modal_queue_id" value="">
 
-                <!-- Queue Modal Single-Line Fixed Tabs -->
-                <div class="modal-tabs">
-                    <button type="button" class="modal-tab-btn active queue-tab-btn" data-tab="basic" onclick="switchQueueTab('basic', this)">
-                        <i class="fas fa-info-circle"></i> <?php echo t('queues.tab_basic'); ?>
-                    </button>
-                    <button type="button" class="modal-tab-btn queue-tab-btn" data-tab="strategy" onclick="switchQueueTab('strategy', this)">
-                        <i class="fas fa-random"></i> <?php echo t('queues.tab_strategy'); ?>
-                    </button>
-                    <button type="button" class="modal-tab-btn queue-tab-btn" data-tab="announcements" onclick="switchQueueTab('announcements', this)">
-                        <i class="fas fa-music"></i> <?php echo t('queues.tab_announcements'); ?>
-                    </button>
-                    <button type="button" class="modal-tab-btn queue-tab-btn" data-tab="behavior" onclick="switchQueueTab('behavior', this)">
-                        <i class="fas fa-cogs"></i> <?php echo t('queues.tab_behavior'); ?>
-                    </button>
-                    <button type="button" class="modal-tab-btn queue-tab-btn" data-tab="timeout" onclick="switchQueueTab('timeout', this)">
-                        <i class="fas fa-hourglass-half"></i> <?php echo t('queues.tab_timeout'); ?>
-                    </button>
-                    <button type="button" class="modal-tab-btn queue-tab-btn" data-tab="agents" onclick="switchQueueTab('agents', this)">
-                        <i class="fas fa-users-cog"></i> <?php echo t('queues.tab_agents'); ?>
-                    </button>
-                    <button type="button" class="modal-tab-btn queue-tab-btn" data-tab="survey" onclick="switchQueueTab('survey', this)">
-                        <i class="fas fa-star"></i> <?php echo t('queues.survey_enabled'); ?>
-                    </button>
-                </div>
+                <?php echo uiTabs([
+                    'basic' => ['label' => t('queues.tab_basic'), 'icon' => 'fa-info-circle'],
+                    'strategy' => ['label' => t('queues.tab_strategy'), 'icon' => 'fa-random'],
+                    'announcements' => ['label' => t('queues.tab_announcements'), 'icon' => 'fa-music'],
+                    'behavior' => ['label' => t('queues.tab_behavior'), 'icon' => 'fa-cogs'],
+                    'timeout' => ['label' => t('queues.tab_timeout'), 'icon' => 'fa-hourglass-half'],
+                    'agents' => ['label' => t('queues.tab_agents'), 'icon' => 'fa-users-cog'],
+                    'survey' => ['label' => t('queues.survey_enabled'), 'icon' => 'fa-star'],
+                ], 'basic'); ?>
 
                 <!-- 1. Basic definitions -->
-                <div id="queue_tab_basic" class="queue-tab-pane active">
+                <div role="tabpanel" data-tab-pane="basic">
                     <div class="form-group">
                         <label class="form-label u-check-label">
                             <input type="checkbox" name="callback_enabled" id="modal_callback_enabled" value="1" class="u-check">
@@ -176,7 +161,7 @@
                 </div>
 
                 <!-- 2. Strategy and timers -->
-                <div id="queue_tab_strategy" class="queue-tab-pane" style="display: none;">
+                <div role="tabpanel" data-tab-pane="strategy" hidden>
                     <div class="form-group">
                         <label class="form-label form-label-help">
                             <span><?php echo t('queues.field_strategy'); ?></span>
@@ -211,7 +196,7 @@
                 </div>
 
                 <!-- 3. Announcement and MOH settings -->
-                <div id="queue_tab_announcements" class="queue-tab-pane" style="display: none;">
+                <div role="tabpanel" data-tab-pane="announcements" hidden>
                     <div class="u-grid-2">
                         <div class="form-group">
                             <label class="form-label"><?php echo t('queues.field_musicclass'); ?></label>
@@ -241,7 +226,7 @@
                 </div>
 
                 <!-- 4. Advanced Asterisk queue behaviour -->
-                <div id="queue_tab_behavior" class="queue-tab-pane" style="display: none;">
+                <div role="tabpanel" data-tab-pane="behavior" hidden>
                     <div class="u-grid-2">
                         <div class="form-group">
                             <label class="form-label form-label-help">
@@ -343,7 +328,7 @@
                 </div>
 
                 <!-- 5. Timeout, routing & call recording -->
-                <div id="queue_tab_timeout" class="queue-tab-pane" style="display: none;">
+                <div role="tabpanel" data-tab-pane="timeout" hidden>
                     <div class="u-grid-2">
                         <div class="form-group">
                             <label class="form-label"><?php echo t('queues.field_max_wait_seconds'); ?></label>
@@ -404,7 +389,7 @@
                 </div>
 
                 <!-- 6. Agents & managers -->
-                <div id="queue_tab_agents" class="queue-tab-pane" style="display: none;">
+                <div role="tabpanel" data-tab-pane="agents" hidden>
                     <div class="form-group">
                         <label class="form-label form-label-help">
                             <span><i class="fas fa-users-cog"></i> <?php echo t('queues.section_members'); ?></span>
@@ -417,7 +402,7 @@
                             <?php foreach (array_merge($queue_agents, $legacy_agents) as $agent):
                                 $is_legacy = !in_array($agent['role'], QueueRepository::AGENT_ROLES, true);
                             ?>
-                                <div class="<?php echo $is_legacy ? 'modal-legacy-assignee' : ''; ?>" data-ext="<?php echo htmlspecialchars($agent['extension']); ?>" data-kind="member" style="display: <?php echo $is_legacy ? 'none' : 'flex'; ?>; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; padding: 6px 10px; background: var(--bg-input); border-radius: 6px; border: 1px solid var(--border-color);">
+                                <div class="u-flex-between u-gap-8 u-fs-12 u-p-8 u-bg-bg-input u-r-8 u-bd-1-solid-border-color<?php echo $is_legacy ? ' modal-legacy-assignee' : ''; ?>" data-ext="<?php echo htmlspecialchars($agent['extension']); ?>" data-kind="member"<?php echo $is_legacy ? ' style="display: none;"' : ''; ?>>
                                     <span class="u-of-hidden u-text-overflow-ellipsis u-nowrap">
                                         <strong><?php echo htmlspecialchars($agent['extension']); ?></strong> - <?php echo htmlspecialchars($agent['full_name']); ?>
                                         <?php if ($is_legacy): ?><span class="badge badge-danger u-fs-10 u-p-2-4" title="<?php echo t('queues.legacy_role_tooltip'); ?>"><?php echo htmlspecialchars($agent['role']); ?></span><?php endif; ?>
@@ -449,7 +434,7 @@
                             <?php foreach (array_merge($queue_managers, $legacy_managers) as $manager):
                                 $is_legacy = !in_array($manager['role'], QueueRepository::MANAGER_ROLES, true);
                             ?>
-                                <label class="<?php echo $is_legacy ? 'modal-legacy-assignee' : ''; ?>" data-ext="<?php echo htmlspecialchars($manager['extension']); ?>" data-kind="supervisor" style="display: <?php echo $is_legacy ? 'none' : 'flex'; ?>; align-items: center; gap: 8px; font-size: 12px; cursor: pointer; padding: 5px 8px; background: var(--bg-input); border-radius: 6px; border: 1px solid var(--border-color);">
+                                <label class="u-d-flex u-ai-center u-gap-8 u-fs-12 u-pointer u-p-4-8 u-bg-bg-input u-r-8 u-bd-1-solid-border-color<?php echo $is_legacy ? ' modal-legacy-assignee' : ''; ?>" data-ext="<?php echo htmlspecialchars($manager['extension']); ?>" data-kind="supervisor"<?php echo $is_legacy ? ' style="display: none;"' : ''; ?>>
                                     <input type="checkbox" name="supervisors[]" class="modal-supervisor-checkbox" value="<?php echo htmlspecialchars($manager['extension']); ?>">
                                     <span><strong><?php echo htmlspecialchars($manager['extension']); ?></strong> - <?php echo htmlspecialchars($manager['full_name']); ?>
                                         <?php if ($manager['role'] === 'admin'): ?><span class="badge badge-warning u-fs-10 u-p-2-4"><?php echo t('queues.role_admin'); ?></span><?php endif; ?>
@@ -465,7 +450,7 @@
                 </div>
 
                 <!-- 7. After-call survey -->
-                <div id="queue_tab_survey" class="queue-tab-pane" style="display: none;">
+                <div role="tabpanel" data-tab-pane="survey" hidden>
                     <div class="form-group u-bg-bg-card u-p-12 u-r-8 u-bd-1-solid-border-color">
                         <label class="u-d-inline-flex u-ai-center u-gap-6 u-fs-12 u-pointer u-fw-600">
                             <input type="hidden" name="survey_enabled" value="0">

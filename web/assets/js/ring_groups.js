@@ -1,34 +1,5 @@
 /* Page script of templates/views/ring_groups/index.php */
 
-var currentRgDestId = '';
-
-function loadRgDestOptions(callback) {
-    const type = document.getElementById('modal_rg_dest_type').value;
-    const destSelect = document.getElementById('modal_rg_dest_id');
-    destSelect.innerHTML = '<option value="">' + __('js.common.loading') + '</option>';
-
-    fetch('/api/destinations.php?module=' + encodeURIComponent(type))
-        .then(r => r.json())
-        .then(data => {
-            destSelect.innerHTML = '';
-            if (data.success && data.options && data.options.length > 0) {
-                data.options.forEach(opt => {
-                    const el = document.createElement('option');
-                    el.value = opt.id;
-                    el.textContent = opt.name;
-                    if (String(opt.id) === String(currentRgDestId)) el.selected = true;
-                    destSelect.appendChild(el);
-                });
-            } else {
-                destSelect.innerHTML = '<option value="">' + __('js.common.no_destination') + '</option>';
-            }
-            if (callback) callback();
-        })
-        .catch(() => {
-            destSelect.innerHTML = '<option value="">' + __('js.common.error_paren') + '</option>';
-        });
-}
-
 function openCreateRgModal() {
     document.getElementById('rgModalTitle').innerHTML = '<i class="fas fa-plus-circle u-primary"></i> ' + __('js.rg.new_title') + '';
     document.getElementById('modal_rg_id').value = '0';
@@ -41,9 +12,7 @@ function openCreateRgModal() {
     document.getElementById('modal_rg_record').checked = true;
     document.getElementById('modal_rg_active').checked = true;
 
-    document.getElementById('modal_rg_dest_type').value = 'hangup';
-    currentRgDestId = 'busy';
-    loadRgDestOptions();
+    setDestinationSelection('modal_rg_dest_type', 'modal_rg_dest_id', 'hangup', 'busy');
     UIHelper.openOverlayModal('rgModal');
 }
 
@@ -59,8 +28,6 @@ function openEditRgModal(rg) {
     document.getElementById('modal_rg_record').checked = (rg.record_call == 1);
     document.getElementById('modal_rg_active').checked = (rg.is_active == 1);
 
-    document.getElementById('modal_rg_dest_type').value = rg.fallback_dest_type || 'hangup';
-    currentRgDestId = rg.fallback_dest_id || 'busy';
-    loadRgDestOptions();
+    setDestinationSelection('modal_rg_dest_type', 'modal_rg_dest_id', rg.fallback_dest_type || 'hangup', rg.fallback_dest_id || 'busy');
     UIHelper.openOverlayModal('rgModal');
 }

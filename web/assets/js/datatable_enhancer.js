@@ -123,7 +123,7 @@
             if (!th.querySelector('.dt-sort-icon')) {
                 const icon = document.createElement('i');
                 icon.className = 'fas fa-sort dt-sort-icon';
-                icon.style.cssText = 'margin-left: 6px; font-size: 11px; opacity: 0.4;';
+                icon.classList.add('u-ml-6', 'u-fs-11', 'u-opacity-0-4');
                 th.appendChild(icon);
             }
 
@@ -248,7 +248,7 @@
                     emptyMsgRow = document.createElement('tr');
                     emptyMsgRow.className = 'dt-no-match-row';
                     const colSpan = headerCells.length || 6;
-                    emptyMsgRow.innerHTML = `<td colspan="${colSpan}" style="text-align: center; padding: 24px; color: var(--text-muted); font-size: 13px;"><i class="fas fa-search" style="margin-right: 6px; opacity: 0.6;"></i> ${__('js.dt.no_match')}</td>`;
+                    emptyMsgRow.innerHTML = `<td colspan="${colSpan}" class="u-text-center u-p-24 u-muted u-fs-13"><i class="fas fa-search u-mr-6 u-opacity-0-6"></i> ${__('js.dt.no_match')}</td>`;
                     tbody.appendChild(emptyMsgRow);
                 }
                 emptyMsgRow.style.display = '';

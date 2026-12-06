@@ -1,24 +1,17 @@
 /**
  * IVR Management Client Module
  */
-function bindIvrDestinationSelectors() {
-    bindDestinationSelector('modal_timeout_dest_type', 'modal_timeout_dest_id');
-    bindDestinationSelector('modal_invalid_dest_type', 'modal_invalid_dest_id');
-}
-bindIvrDestinationSelectors();
-
 function toggleDirectDialTimeout() {
     const cb = document.getElementById('modal_allow_direct_dial');
     const dtInput = document.getElementById('modal_digit_timeout');
     if (cb && dtInput) {
         dtInput.disabled = !cb.checked;
-        dtInput.style.opacity = cb.checked ? '1' : '0.5';
+        dtInput.classList.toggle('u-opacity-0-5', dtInput.disabled);
     }
 }
 
 function openCreateIvrModal() {
-    bindIvrDestinationSelectors();
-    document.getElementById('ivrModalTitle').innerHTML = '<i class="fas fa-microphone-alt" style="color: var(--primary);"></i> ' + __('js.ivr.new_title') + '';
+    document.getElementById('ivrModalTitle').innerHTML = '<i class="fas fa-microphone-alt u-primary"></i> ' + __('js.ivr.new_title') + '';
     document.getElementById('modal_ivr_id').value = '0';
     document.getElementById('modal_title').value = '';
     var inEl = document.getElementById('modal_internal_number');
@@ -26,8 +19,6 @@ function openCreateIvrModal() {
 
     document.getElementById('modal_prompt_file').value = 'custom/welcome';
     document.getElementById('modal_timeout_seconds').value = '10';
-    document.getElementById('modal_timeout_dest_type').value = 'queue';
-    document.getElementById('modal_invalid_dest_type').value = 'hangup';
     document.getElementById('modal_max_failures').value = '3';
     document.getElementById('modal_timeout_repeat').checked = false;
     const actCb = document.getElementById('modal_is_active');
@@ -40,20 +31,16 @@ function openCreateIvrModal() {
     const langSel = document.getElementById('modal_language');
     if (langSel) langSel.value = '';
 
-    loadDestinationOptions('modal_timeout_dest_type', 'modal_timeout_dest_id', '');
-    loadDestinationOptions('modal_invalid_dest_type', 'modal_invalid_dest_id', '');
+    setDestinationSelection('modal_timeout_dest_type', 'modal_timeout_dest_id', 'queue');
+    setDestinationSelection('modal_invalid_dest_type', 'modal_invalid_dest_id', 'hangup');
 
-    const modal = document.getElementById('ivrModal');
-    if (modal) {
-        modal.style.display = 'flex';
-        modal.classList.add('active');
-    }
+    UIHelper.openOverlayModal('ivrModal');
 }
 
 function openEditIvrModal(ivr) {
     if (!ivr) return;
 
-    document.getElementById('ivrModalTitle').innerHTML = '<i class="fas fa-edit" style="color: var(--primary);"></i> ' + __('js.ivr.edit_title') + '' + ivr.id;
+    document.getElementById('ivrModalTitle').innerHTML = '<i class="fas fa-edit u-primary"></i> ' + __('js.ivr.edit_title') + '' + ivr.id;
     document.getElementById('modal_ivr_id').value = ivr.id;
     document.getElementById('modal_title').value = ivr.title || '';
     var inEl = document.getElementById('modal_internal_number');
@@ -61,8 +48,6 @@ function openEditIvrModal(ivr) {
 
     document.getElementById('modal_prompt_file').value = ivr.prompt_file || 'custom/welcome';
     document.getElementById('modal_timeout_seconds').value = ivr.timeout_seconds || '10';
-    document.getElementById('modal_timeout_dest_type').value = ivr.timeout_dest_type || 'queue';
-    document.getElementById('modal_invalid_dest_type').value = ivr.invalid_dest_type || 'hangup';
     document.getElementById('modal_max_failures').value = ivr.max_failures || '3';
     document.getElementById('modal_timeout_repeat').checked = parseInt(ivr.timeout_repeat || 0) === 1;
     const actCb = document.getElementById('modal_is_active');
@@ -75,14 +60,10 @@ function openEditIvrModal(ivr) {
     const langSel = document.getElementById('modal_language');
     if (langSel) langSel.value = ivr.language || '';
 
-    loadDestinationOptions('modal_timeout_dest_type', 'modal_timeout_dest_id', ivr.timeout_dest_id);
-    loadDestinationOptions('modal_invalid_dest_type', 'modal_invalid_dest_id', ivr.invalid_dest_id);
+    setDestinationSelection('modal_timeout_dest_type', 'modal_timeout_dest_id', ivr.timeout_dest_type || 'queue', ivr.timeout_dest_id);
+    setDestinationSelection('modal_invalid_dest_type', 'modal_invalid_dest_id', ivr.invalid_dest_type || 'hangup', ivr.invalid_dest_id);
 
-    const modal = document.getElementById('ivrModal');
-    if (modal) {
-        modal.style.display = 'flex';
-        modal.classList.add('active');
-    }
+    UIHelper.openOverlayModal('ivrModal');
 }
 
 function closeIvrModal() {
@@ -120,11 +101,7 @@ function openIvrEntriesModal(ivrId, title) {
     bindDestinationSelector('modal_entry_dest_type', 'modal_entry_dest_id');
     loadDestinationOptions('modal_entry_dest_type', 'modal_entry_dest_id', '');
 
-    const modal = document.getElementById('ivrEntriesModal');
-    if (modal) {
-        modal.style.display = 'flex';
-        modal.classList.add('active');
-    }
+    UIHelper.openOverlayModal('ivrEntriesModal');
 }
 
 function closeIvrEntriesModal() {
@@ -148,11 +125,7 @@ function openIvrFlowModal(ivrId, title) {
         };
     }
 
-    const modal = document.getElementById('ivrFlowModal');
-    if (modal) {
-        modal.style.display = 'flex';
-        modal.classList.add('active');
-    }
+    UIHelper.openOverlayModal('ivrFlowModal');
 }
 
 function closeIvrFlowModal() {

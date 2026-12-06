@@ -13,17 +13,16 @@
     const empty = document.getElementById('plEmpty');
     const count = document.getElementById('plCount');
     const LEVELS = { emerg: 0, alert: 1, crit: 2, err: 3, error: 3, warning: 4, warn: 4, notice: 5, info: 6, debug: 7 };
-    const COLORS = { 0: 'var(--danger, #dc2626)', 1: 'var(--danger, #dc2626)', 2: 'var(--danger, #dc2626)', 3: 'var(--danger, #dc2626)', 4: 'var(--warning, #d97706)' };
     const MAX_ROWS = 3000;
     let cursor = null;
     let busy = false;
     let generation = 0;
 
     const fmtMac = m => m ? m.toUpperCase().match(/../g).join(':') : '';
-    const cell = (txt, style) => {
+    const cell = (txt, ...classes) => {
         const td = document.createElement('td');
         td.textContent = txt;
-        td.style.cssText = 'padding: 2px 8px; border: 0; white-space: nowrap; vertical-align: top;' + (style || '');
+        td.classList.add('phone-log-cell', ...classes);
         return td;
     };
 
@@ -34,10 +33,10 @@
             const sev = LEVELS[l.severity] ?? 6;
             if (sev > max) continue;
             const tr = document.createElement('tr');
-            const color = COLORS[sev] ? 'color:' + COLORS[sev] + ';' : '';
+            const severity = sev <= 3 ? ['u-danger'] : sev === 4 ? ['u-warning'] : [];
             const phone = l.mac ? (labels[l.mac] ? labels[l.mac] + ' · ' : '') + fmtMac(l.mac) : '';
-            tr.append(cell(l.time.replace('T', ' ').slice(0, 19)), cell(l.ip), cell(phone, 'opacity:.75;'),
-                cell(l.severity, color), cell(l.message, 'white-space: pre-wrap; word-break: break-all;' + color));
+            tr.append(cell(l.time.replace('T', ' ').slice(0, 19)), cell(l.ip), cell(phone, 'phone-log-source'),
+                cell(l.severity, ...severity), cell(l.message, 'phone-log-message', ...severity));
             rows.append(tr);
         }
         while (rows.children.length > MAX_ROWS) rows.firstChild.remove();

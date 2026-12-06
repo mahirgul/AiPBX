@@ -112,7 +112,7 @@ function renderWaitingCalls(calls, queueFilter) {
     if (badge) badge.innerText = __('js.cc.waiting_count', filtered.length);
 
     if (!filtered || filtered.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted u-p-24"><i class="fas fa-check-circle" style="color: var(--success); margin-right: 6px;"></i> ' + __('js.cc.no_waiting_queues') + '</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted u-p-24"><i class="fas fa-check-circle u-success u-mr-6"></i> ' + __('js.cc.no_waiting_queues') + '</td></tr>';
         return;
     }
 
@@ -120,13 +120,13 @@ function renderWaitingCalls(calls, queueFilter) {
     filtered.forEach(c => {
         html += `
             <tr>
-                <td style="font-weight: 700; color: var(--text-main); font-size: 13px;">
-                    <i class="fas fa-phone-alt" style="color: var(--danger); margin-right: 6px;"></i> ${escapeHtml(c.caller)}
+                <td class="u-fw-700 u-text-main u-fs-13">
+                    <i class="fas fa-phone-alt u-danger u-mr-6"></i> ${escapeHtml(c.caller)}
                 </td>
                 <td><span class="badge badge-info">${escapeHtml(c.queue_title || c.queue)}</span></td>
-                <td style="font-weight: 700; color: var(--warning); font-family: monospace;"><span ${UIHelper.ccTimerAttrs(c.wait_time)}>${escapeHtml(c.wait_time)}</span> ${__('js.common.sec')}</td>
+                <td class="u-fw-700 u-warning u-mono"><span ${UIHelper.ccTimerAttrs(c.wait_time)}>${escapeHtml(c.wait_time)}</span> ${__('js.common.sec')}</td>
                 <td class="text-right">
-                    <button class="btn btn-success btn-sm" onclick="pickupCall('${escapeJsAttr(c.channel)}')" style="font-weight: 600; padding: 4px 8px; font-size: 12px;">
+                    <button class="btn btn-success btn-sm u-fw-600 u-p-4-8 u-fs-12" onclick="pickupCall('${escapeJsAttr(c.channel)}')">
                         <i class="fas fa-hand-holding-medical"></i> ${__('js.cc.pickup')}
                     </button>
                 </td>
@@ -149,7 +149,7 @@ function renderAgentsStatus(agents, queueFilter) {
     if (countBadge) countBadge.innerText = filtered.length + ' Temsilci';
 
     if (!filtered || filtered.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="' + (CAN_SPY ? 5 : 4) + '" class="text-center text-muted u-p-24"><i class="fas fa-info-circle" style="margin-right: 6px;"></i> ' + __('js.cc.no_agents') + '</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="' + (CAN_SPY ? 5 : 4) + '" class="text-center text-muted u-p-24"><i class="fas fa-info-circle u-mr-6"></i> ' + __('js.cc.no_agents') + '</td></tr>';
         return;
     }
 
@@ -161,39 +161,39 @@ function renderAgentsStatus(agents, queueFilter) {
         if (a.is_in_call) {
             statusBadge = '<span class="badge badge-danger"><i class="fas fa-phone"></i> ' + __('js.cc.in_call') + '</span>';
             const partner = a.connected_number || a.call_partner;
-            const dur = a.duration_formatted ? ` <span class="badge badge-secondary" ${UIHelper.ccTimerAttrs(a.duration_formatted)} style="font-family: monospace; font-size: 10px; margin-left: 4px;">${escapeHtml(a.duration_formatted)}</span>` : '';
-            detail = partner ? `<span style="color: var(--danger); font-weight: 700;"><i class="fas fa-phone-volume"></i> ${escapeHtml(partner)}</span>${dur}` : __('js.cc.in_call');
+            const dur = a.duration_formatted ? ` <span class="badge badge-secondary u-mono u-fs-10 u-ml-4" ${UIHelper.ccTimerAttrs(a.duration_formatted)}>${escapeHtml(a.duration_formatted)}</span>` : '';
+            detail = partner ? `<span class="u-danger u-fw-700"><i class="fas fa-phone-volume"></i> ${escapeHtml(partner)}</span>${dur}` : __('js.cc.in_call');
         } else if (a.is_ringing) {
             // The phone is ringing: the call has not started yet, no listen buttons.
             statusBadge = '<span class="badge badge-info"><i class="fas fa-bell"></i> ' + __('js.cc.ringing') + '</span>';
-            detail = '<span style="color: var(--info, #0ea5e9); font-weight: 600;">' + __('js.cc.call_ringing') + '</span>';
+            detail = '<span class="cc-agent-ringing">' + __('js.cc.call_ringing') + '</span>';
         } else if (a.is_paused) {
             statusBadge = '<span class="badge badge-warning"><i class="fas fa-pause"></i> ' + __('js.cc.paused') + '</span>';
             detail = `<span class="u-warning u-fw-600">${escapeHtml(a.pause_reason || __('js.cc.break'))}</span>`;
             if (a.pause_duration) detail += ` (<span ${UIHelper.ccTimerAttrs(a.pause_duration)}>${escapeHtml(a.pause_duration)}</span>)`;
         } else if (a.is_logged_in) {
             statusBadge = '<span class="badge badge-success"><i class="fas fa-check"></i> ' + __('js.cc.idle') + '</span>';
-            detail = '<span style="color: var(--success); font-weight: 500;">' + __('js.cc.waiting_for_call') + '</span>';
+            detail = '<span class="u-success u-fw-500">' + __('js.cc.waiting_for_call') + '</span>';
         }
 
         let actions = '';
         if (CAN_SPY && a.is_in_call) {
             const ext = escapeJsAttr(a.extension);
             actions = `
-                <div style="display: inline-flex; gap: 4px;">
-                    <button class="btn btn-outline-info btn-sm" onclick="spyCall('${ext}', 'spy')" title="${__('js.cc.spy_title')}" style="padding: 2px 8px; font-size: 11px;"><i class="fas fa-headphones"></i> ${__('js.cc.spy')}</button>
-                    <button class="btn btn-outline-warning btn-sm" onclick="spyCall('${ext}', 'whisper')" title="${__('js.cc.whisper_title')}" style="padding: 2px 8px; font-size: 11px;"><i class="fas fa-comment-dots"></i> ${__('js.cc.whisper')}</button>
-                    <button class="btn btn-outline-danger btn-sm" onclick="spyCall('${ext}', 'barge')" title="${__('js.cc.barge_title')}" style="padding: 2px 8px; font-size: 11px;"><i class="fas fa-users"></i> ${__('js.cc.barge')}</button>
+                <div class="u-d-inline-flex u-gap-4">
+                    <button class="btn btn-outline-info btn-sm u-p-2-8 u-fs-11" onclick="spyCall('${ext}', 'spy')" title="${__('js.cc.spy_title')}"><i class="fas fa-headphones"></i> ${__('js.cc.spy')}</button>
+                    <button class="btn btn-outline-warning btn-sm u-p-2-8 u-fs-11" onclick="spyCall('${ext}', 'whisper')" title="${__('js.cc.whisper_title')}"><i class="fas fa-comment-dots"></i> ${__('js.cc.whisper')}</button>
+                    <button class="btn btn-outline-danger btn-sm u-p-2-8 u-fs-11" onclick="spyCall('${ext}', 'barge')" title="${__('js.cc.barge_title')}"><i class="fas fa-users"></i> ${__('js.cc.barge')}</button>
                 </div>`;
         }
 
         html += `
             <tr>
-                <td style="font-weight: 700; font-family: monospace; color: var(--text-main); font-size: 13px;">${escapeHtml(a.extension)}</td>
+                <td class="u-fw-700 u-mono u-text-main u-fs-13">${escapeHtml(a.extension)}</td>
                 <td class="u-fw-600">${escapeHtml(a.full_name || a.extension)}</td>
-                <td style="white-space: nowrap;">${statusBadge}</td>
+                <td class="u-nowrap">${statusBadge}</td>
                 <td class="u-fs-12">${detail}</td>
-                ${CAN_SPY ? `<td class="text-right" style="white-space: nowrap;">${actions}</td>` : ''}
+                ${CAN_SPY ? `<td class="text-right u-nowrap">${actions}</td>` : ''}
             </tr>
         `;
     });

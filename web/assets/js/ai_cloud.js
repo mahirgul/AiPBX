@@ -71,7 +71,7 @@ function aiCloudRenderFields() {
             input = '<select class="form-control" data-model-for="' + name + '" data-kind="' + kind + '" data-default="'
                 + escapeHtml(f.placeholder || f.default || '') + '" onchange="aiCloudPickModel(this)"></select>'
                 + '<input type="text" name="' + name + '" class="form-control u-mt-6" value="' + escapeHtml(f.value || '')
-                + '" placeholder="' + escapeHtml(__('js.ai_cloud.model_other_hint')) + '" style="display:none">';
+                + '" placeholder="' + escapeHtml(__('js.ai_cloud.model_other_hint')) + '" hidden>';
         } else {
             input = '<input type="text" name="' + name + '" class="form-control" value="' + escapeHtml(f.value || '') + '" placeholder="' + escapeHtml(f.placeholder || f.default || '') + '">';
         }
@@ -125,7 +125,7 @@ function aiCloudFillModels(sel, models, known) {
         + list.map(m => '<option value="' + escapeHtml(m) + '"' + (m === current ? ' selected' : '') + '>' + escapeHtml(m) + '</option>').join('')
         + '<option value="__other">' + escapeHtml(__('js.ai_cloud.model_other')) + '</option>'
         + (known ? '<option value="" disabled>' + escapeHtml(__('js.ai_cloud.model_list_note')) + '</option>' : '');
-    input.style.display = 'none';
+    input.hidden = true;
 }
 
 /** Which model list a field takes: language, speech-to-text, text-to-speech or Realtime models. */
@@ -190,12 +190,12 @@ function aiCloudPickModel(sel) {
     const input = document.getElementById('aiCloudAccountForm').querySelector('[name="' + sel.dataset.modelFor + '"]');
     if (sel.value === '__other') {
         input.value = '';
-        input.style.display = '';
+        input.hidden = false;
         input.focus();
         return;
     }
     input.value = sel.value;
-    input.style.display = 'none';
+    input.hidden = true;
 }
 
 /** Tests what is typed in the dialog (a stored secret is used when its field is left empty). */
