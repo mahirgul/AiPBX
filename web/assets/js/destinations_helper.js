@@ -1,47 +1,60 @@
 /**
  * Universal Dynamic PBX Destination Helper
  */
+// The portal can reload this page script when navigating between views.
+var destinationRequests = new WeakMap();
+
 function loadDestinationOptions(typeSelectId, idSelectId, selectedValue = '') {
     const typeEl = document.getElementById(typeSelectId);
     const idEl = document.getElementById(idSelectId);
     if (!typeEl || !idEl) return;
 
+    destinationRequests.get(idEl)?.abort();
     const moduleKey = typeEl.value;
-    idEl.innerHTML = '<option value="">' + __('js.common.loading') + '</option>';
-
     if (!moduleKey) {
-        idEl.innerHTML = '<option value="">' + __('js.common.no_destination_dash') + '</option>';
+        destinationRequests.delete(idEl);
+        idEl.replaceChildren(new Option(__('js.common.no_destination_dash'), ''));
         return;
     }
 
-    // window.DEST_CONTEXT = 'did' on the inbound route page: adds the "extension = DID" option
-    const ctx = window.DEST_CONTEXT ? '&context=' + encodeURIComponent(window.DEST_CONTEXT) : '';
-    fetch('/api/destinations.php?module=' + encodeURIComponent(moduleKey) + ctx)
+    const request = new AbortController();
+    destinationRequests.set(idEl, request);
+    idEl.replaceChildren(new Option(__('js.common.loading'), ''));
+    const params = new URLSearchParams({module: moduleKey});
+    // Only the inbound DID selector offers "extension = DID".
+    if (typeEl.dataset.destContext) params.set('context', typeEl.dataset.destContext);
+
+    return fetch('/api/destinations.php?' + params, {signal: request.signal})
         .then(response => response.json())
         .then(data => {
-            if (data.success && Array.isArray(data.options)) {
-                idEl.innerHTML = '';
-                if (data.options.length === 0) {
-                    idEl.innerHTML = '<option value="">' + __('js.common.no_options') + '</option>';
-                } else {
-                    data.options.forEach(item => {
-                        const opt = document.createElement('option');
-                        opt.value = item.id;
-                        opt.textContent = item.name;
-                        if (String(item.id) === String(selectedValue)) {
-                            opt.selected = true;
-                        }
-                        idEl.appendChild(opt);
-                    });
-                }
+            if (destinationRequests.get(idEl) !== request) return;
+            if (!data.success || !Array.isArray(data.options)) {
+                idEl.replaceChildren(new Option(__('js.common.load_error'), ''));
+            } else if (data.options.length === 0) {
+                idEl.replaceChildren(new Option(__('js.common.no_options'), ''));
             } else {
-                idEl.innerHTML = '<option value="">' + __('js.common.load_error') + '</option>';
+                idEl.replaceChildren(...data.options.map(item =>
+                    new Option(item.name, item.id, false, String(item.id) === String(selectedValue))
+                ));
             }
         })
         .catch(err => {
+            if (destinationRequests.get(idEl) !== request || request.signal.aborted) return;
             console.error('Destination load error:', err);
-            idEl.innerHTML = '<option value="">' + __('js.common.connection_error') + '</option>';
+            idEl.replaceChildren(new Option(__('js.common.connection_error'), ''));
+        })
+        .finally(() => {
+            if (destinationRequests.get(idEl) === request) destinationRequests.delete(idEl);
         });
+}
+
+/** Fill the type and reload the target when opening an editor or adding a row. */
+function setDestinationSelection(typeSelectId, idSelectId, moduleKey, selectedValue = '') {
+    const typeEl = document.getElementById(typeSelectId);
+    if (!typeEl) return;
+    typeEl.value = moduleKey;
+    bindDestinationSelector(typeSelectId, idSelectId);
+    return loadDestinationOptions(typeSelectId, idSelectId, selectedValue);
 }
 
 function bindDestinationSelector(typeSelectId, idSelectId) {

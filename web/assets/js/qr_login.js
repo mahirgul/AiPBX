@@ -28,7 +28,7 @@ function generateNewQrCode() {
     const successAlert = document.getElementById("qrSuccessAlert");
 
     if (spinner) {
-        spinner.innerHTML = '<i class="fas fa-spinner fa-spin" style="font-size: 28px; color: var(--primary); margin-bottom: 8px; display: block;"></i> ' + __('js.my_phone.qr_generating') + '';
+        spinner.innerHTML = '<i class="fas fa-spinner fa-spin qr-login-spinner"></i> ' + __('js.my_phone.qr_generating') + '';
         spinner.style.display = "block";
     }
     if (svgWrapper) {
@@ -55,7 +55,7 @@ function generateNewQrCode() {
             _qrToken = data.qr_token;
             if (spinner) spinner.style.display = "none";
             if (svgWrapper) {
-                svgWrapper.innerHTML = '<img src="' + escapeHtml(data.qr_data_uri) + '" alt="' + __('js.my_phone.qr_alt') + '" style="width: 100%; max-width: 220px; height: auto; display: block; margin: 0 auto; user-select: none;">';
+                svgWrapper.innerHTML = '<img src="' + escapeHtml(data.qr_data_uri) + '" alt="' + __('js.my_phone.qr_alt') + '" class="qr-login-image">';
                 svgWrapper.style.display = "block";
             }
             _qrSecondsLeft = data.expires_in || 600;

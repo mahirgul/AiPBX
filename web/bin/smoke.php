@@ -565,6 +565,12 @@ function check_conventions(): void
         if (preg_match('/class=["\'](?:modal fade|modal-dialog|modal-content|modal-backdrop|btn-close)["\']/', $src, $m)) {
             fail('conventions', $rel($f), "JS builds old markup {$m[0]}: use the shared modal, see /ui-kit");
         }
+        // First-party JavaScript keeps presentation in stylesheets. Runtime
+        // changes to individual properties remain available for live UI state.
+        if (basename($f) !== 'quill.js'
+            && preg_match('/<[^<>\r\n]+\bstyle\s*=\s*["\x27]|\.style\.cssText\s*=/', $src, $m)) {
+            fail('conventions', $rel($f), 'inline JS markup styles: use existing UI classes or the owning stylesheet');
+        }
     }
 
     // 0d) Every <div> a view opens it closes. My Phone closed one too many, which closed the page's

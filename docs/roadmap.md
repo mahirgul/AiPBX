@@ -14,6 +14,11 @@ welcome there.
 - Follow the [code simplification plan](code-simplification.md). Inventory duplicate
   portal UI and backend behavior, migrate existing callers to shared components in
   small batches, and extend the current smoke checks to cover new violations.
+- Queue configuration uses the queue service for partial edits and Apply entries. The
+  portal and mobile voicemail endpoints use the same local and archived audio handling.
+  Routing forms share a destination loader, and time conditions use the portal tab component.
+  Review the remaining [maintenance candidates](code-simplification.md#maintenance-checks)
+  against their current callers before consolidating them.
 
 ### Enterprise integration gaps
 

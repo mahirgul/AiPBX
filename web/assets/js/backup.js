@@ -23,7 +23,7 @@ function bkRowHtml(b) {
     return '<tr data-name="' + escapeHtml(b.name) + '"><td><code>' + escapeHtml(b.name) + '</code>' + badges + '</td>'
         + '<td>' + escapeHtml(b.date) + '</td><td>' + escapeHtml(b.size) + '</td>'
         + '<td>' + escapeHtml(b.version ? 'v' + b.version : '—') + '</td>'
-        + '<td class="u-flex-gap" style="flex-wrap: wrap;">'
+        + '<td class="u-flex-gap u-wrap">'
         + '<button type="button" class="btn btn-secondary btn-sm" data-act="download"><i class="fas fa-download"></i> ' + escapeHtml(BK.text.btn_download) + '</button> '
         + '<button type="button" class="btn btn-warning btn-sm" data-act="restore"><i class="fas fa-rotate-left"></i> ' + escapeHtml(BK.text.btn_restore) + '</button> '
         + '<button type="button" class="btn btn-danger btn-sm" data-act="delete"><i class="fas fa-trash"></i> ' + escapeHtml(BK.text.btn_delete) + '</button>'

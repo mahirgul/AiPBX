@@ -174,7 +174,7 @@ use PBX\Destinations\DestinationRegistry;
                 <div class="u-grid-2">
                     <div class="form-group">
                         <label class="form-label"><?php echo t('ring_groups.fallback'); ?></label>
-                        <select name="fallback_dest_type" id="modal_rg_dest_type" class="form-control" onchange="loadRgDestOptions()">
+                        <select name="fallback_dest_type" id="modal_rg_dest_type" class="form-control">
                             <?php foreach ($modules as $m): ?>
                                 <option value="<?php echo htmlspecialchars($m['key']); ?>"><?php echo htmlspecialchars($m['name']); ?></option>
                             <?php endforeach; ?>
@@ -202,4 +202,5 @@ use PBX\Destinations\DestinationRegistry;
     </div>
 </div>
 
+<script src="<?php echo asset('/assets/js/destinations_helper.js'); ?>"></script>
 <script src="<?php echo asset('/assets/js/ring_groups.js'); ?>"></script>

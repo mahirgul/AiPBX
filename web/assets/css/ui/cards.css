@@ -56,7 +56,7 @@
 .tabbed-page {
     backdrop-filter: none;
 }
-:is(.tabbed-page > .card, .tabbed-page .settings-tab-pane > .card, .tabbed-page .tc-tab-pane > .card, .tabbed-page .tab-pane > .card) {
+:is(.tabbed-page > .card, .tabbed-page .settings-tab-pane > .card, .time-conditions-page > [data-tab-pane] > .card, .tabbed-page .tab-pane > .card) {
     --card-pad: 0px;
     padding: 0;
     margin: 0 0 24px 0;
@@ -66,27 +66,27 @@
     box-shadow: none;
     backdrop-filter: none;
 }
-:is(.tabbed-page > .card, .tabbed-page .settings-tab-pane > .card, .tabbed-page .tc-tab-pane > .card, .tabbed-page .tab-pane > .card):last-child {
+:is(.tabbed-page > .card, .tabbed-page .settings-tab-pane > .card, .time-conditions-page > [data-tab-pane] > .card, .tabbed-page .tab-pane > .card):last-child {
     margin-bottom: 0;
 }
-:is(.tabbed-page > .card, .tabbed-page .settings-tab-pane > .card, .tabbed-page .tc-tab-pane > .card, .tabbed-page .tab-pane > .card) > .card-header {
+:is(.tabbed-page > .card, .tabbed-page .settings-tab-pane > .card, .time-conditions-page > [data-tab-pane] > .card, .tabbed-page .tab-pane > .card) > .card-header {
     border-left: 0;
     margin-left: 0;
     padding-left: 0;
     min-height: 0;
     margin-bottom: 14px;
 }
-:is(.tabbed-page > .card, .tabbed-page .settings-tab-pane > .card, .tabbed-page .tc-tab-pane > .card, .tabbed-page .tab-pane > .card) > .card-header .card-title {
+:is(.tabbed-page > .card, .tabbed-page .settings-tab-pane > .card, .time-conditions-page > [data-tab-pane] > .card, .tabbed-page .tab-pane > .card) > .card-header .card-title {
     font-size: 14px;
 }
-:is(.tabbed-page > .card, .tabbed-page .settings-tab-pane > .card, .tabbed-page .tc-tab-pane > .card, .tabbed-page .tab-pane > .card) > .card-header .card-title > i:first-child {
+:is(.tabbed-page > .card, .tabbed-page .settings-tab-pane > .card, .time-conditions-page > [data-tab-pane] > .card, .tabbed-page .tab-pane > .card) > .card-header .card-title > i:first-child {
     width: auto;
     height: auto;
     flex: none;
     background: none;
     font-size: 14px !important;
 }
-.tabbed-page > :is(.settings-tabs, .tc-tabs, .sub-tab-nav) + .card {
+.tabbed-page > :is(.settings-tabs, .sub-tab-nav) + .card {
     margin-top: 16px;
 }
 /* Panes laid out as a grid of boxes (My Phone): the boxes stay, flat and outlined. */
@@ -98,7 +98,7 @@
 .tabbed-page > .ui-tabs {
     margin-top: 16px;
 }
-.tabbed-page > :is(.tc-tab-pane, .tab-pane),
+.tabbed-page > .tab-pane,
 .tabbed-page > .ui-tabs ~ [data-tab-pane] {
     padding-top: 16px;
 }
