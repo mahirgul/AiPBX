@@ -63,10 +63,10 @@ if ($type === 'sent') {
 
 session_write_close();
 
-// In the S3 bucket (#69): streamed through the chat service, after the checks above.
+$disposition = ($is_view ? 'inline' : 'attachment') . '; filename="fax_' . $fax_id . '.pdf"';
 if (BucketFiles::isRemote($fax['pdf_path'])) {
-    $disposition = ($is_view ? 'inline' : 'attachment') . '; filename="fax_' . $fax_id . '.pdf"';
-    if (!BucketFiles::passthru(BucketFiles::key($fax['pdf_path']), ['Content-Type' => 'application/pdf', 'Content-Disposition' => $disposition])) {
+    $key = BucketFiles::keyIn($fax['pdf_path'], 'faxes');
+    if ($key === null || !BucketFiles::passthru($key, ['Content-Type' => 'application/pdf', 'Content-Disposition' => $disposition])) {
         http_response_code(404);
         die(t('api.err_fax_file'));
     }
@@ -76,20 +76,14 @@ if (BucketFiles::isRemote($fax['pdf_path'])) {
 $file_path = realpath($fax['pdf_path']);
 $allowed_dir = realpath(FAX_STORAGE_PATH);
 
-// Trailing '/': a plain prefix comparison would also accept sibling directories such as "/var/www/faxes2/...".
-if (!$file_path || !$allowed_dir || strpos($file_path, rtrim($allowed_dir, '/') . '/') !== 0 || !is_file($file_path)) {
+// The trailing slash excludes sibling directories such as "/var/www/faxes2/".
+if (!$file_path || !$allowed_dir || !str_starts_with($file_path, rtrim($allowed_dir, '/') . '/') || !is_file($file_path)) {
     http_response_code(404);
     die(t('api.err_fax_file'));
 }
 
 header('Content-Type: application/pdf');
-
-if ($is_view) {
-    header('Content-Disposition: inline; filename="fax_' . $fax_id . '.pdf"');
-} else {
-    header('Content-Disposition: attachment; filename="fax_' . $fax_id . '.pdf"');
-}
-
+header('Content-Disposition: ' . $disposition);
 header('Content-Length: ' . filesize($file_path));
 readfile($file_path);
 exit;

@@ -31,37 +31,11 @@ log "=== Cleanup start: retention=${RETENTION_DAYS}d spool=${SPOOL_DAYS}d ==="
 
 # 1. Archive retention (0 = unlimited, leave alone)
 if [ "$RETENTION_DAYS" -gt 0 ]; then
-    for TABLE_COL in "fax_received:received_at" "fax_sent:created_at"; do
-        TABLE="${TABLE_COL%%:*}"
-        COL="${TABLE_COL##*:}"
-        # status != 'PENDING': outgoing fax records that have not finished yet
-        # (the target never answered, the h extension never fired) are not
-        # deleted silently — fax_pending_sweep.sh first turns them into
-        # FAILED, then they fall under the normal retention period.
-        if [ "$TABLE" = "fax_sent" ]; then
-            OLD_FILES=$($MYSQL_CMD -e "SELECT old_f.pdf_path FROM fax_sent old_f WHERE old_f.created_at < DATE_SUB(NOW(), INTERVAL $RETENTION_DAYS DAY) AND old_f.pdf_path != '' AND old_f.status != 'PENDING' AND NOT EXISTS (SELECT 1 FROM fax_sent new_f WHERE new_f.id != old_f.id AND new_f.pdf_path = old_f.pdf_path AND (new_f.created_at >= DATE_SUB(NOW(), INTERVAL $RETENTION_DAYS DAY) OR new_f.status = 'PENDING'));" 2>/dev/null)
-            OLD_TIFS=$($MYSQL_CMD -e "SELECT old_f.tif_path FROM fax_sent old_f WHERE old_f.created_at < DATE_SUB(NOW(), INTERVAL $RETENTION_DAYS DAY) AND old_f.tif_path != '' AND old_f.status != 'PENDING' AND NOT EXISTS (SELECT 1 FROM fax_sent new_f WHERE new_f.id != old_f.id AND new_f.tif_path = old_f.tif_path AND (new_f.created_at >= DATE_SUB(NOW(), INTERVAL $RETENTION_DAYS DAY) OR new_f.status = 'PENDING'));" 2>/dev/null)
-        else
-            OLD_FILES=$($MYSQL_CMD -e "SELECT pdf_path FROM $TABLE WHERE $COL < DATE_SUB(NOW(), INTERVAL $RETENTION_DAYS DAY) AND pdf_path != '' AND status != 'PENDING';" 2>/dev/null)
-            OLD_TIFS=$($MYSQL_CMD -e "SELECT tif_path FROM $TABLE WHERE $COL < DATE_SUB(NOW(), INTERVAL $RETENTION_DAYS DAY) AND tif_path != '' AND status != 'PENDING';" 2>/dev/null)
-        fi
-        COUNT=$($MYSQL_CMD -e "SELECT COUNT(*) FROM $TABLE WHERE $COL < DATE_SUB(NOW(), INTERVAL $RETENTION_DAYS DAY) AND status != 'PENDING';" 2>/dev/null)
-
-        # Local files are removed here; files in the S3 bucket ("s3:faxes/…", #69) by fax_to_bucket.php.
-        for LIST in "$OLD_FILES" "$OLD_TIFS"; do
-            [ -n "$LIST" ] || continue
-            echo "$LIST" | while IFS= read -r f; do
-                case "$f" in
-                    '') ;;
-                    s3:*) /usr/local/bin/fax_to_bucket.php --delete "$f" >/dev/null 2>&1 ;;
-                    *) rm -f "$f" ;;
-                esac
-            done
-        done
-
-        $MYSQL_CMD -e "DELETE FROM $TABLE WHERE $COL < DATE_SUB(NOW(), INTERVAL $RETENTION_DAYS DAY) AND status != 'PENDING';" 2>/dev/null
-        log "$TABLE: $COUNT old records deleted (retention=${RETENTION_DAYS}d)"
-    done
+    if CLEANUP_OUTPUT=$(/usr/local/bin/fax_to_bucket.php --prune "$((10#$RETENTION_DAYS))" 2>&1); then
+        log "$CLEANUP_OUTPUT"
+    else
+        log "Archive cleanup incomplete (will retry): $CLEANUP_OUTPUT"
+    fi
 else
     log "Retention unlimited (0), archive cleanup skipped"
 fi

@@ -14,7 +14,7 @@ class PrivacyController extends BaseController
 
         // JSON Subject Access Request (SAR) export download
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['export_subject'])) {
-            if (!verifyCSRFToken(static::csrfToken())) {
+            if (!static::verifyCsrf()) {
                 http_response_code(403);
                 exit('Invalid CSRF token.');
             }
@@ -45,32 +45,34 @@ class PrivacyController extends BaseController
             }
         }
 
-        $csrf = static::csrfToken();
         $notices = static::handlePost([
-            'apply_profile'   => fn() => !verifyCSRFToken($csrf)
+            'apply_profile'   => fn() => !static::verifyCsrf()
                 ? ['success' => false, 'error' => t('common.invalid_csrf')]
                 : PrivacyService::applyProfile($_POST),
-            'save_notice'     => fn() => !verifyCSRFToken($csrf)
+            'save_notice'     => fn() => !static::verifyCsrf()
                 ? ['success' => false, 'error' => t('common.invalid_csrf')]
                 : PrivacyService::saveNotice($_POST),
-            'save_retention'  => fn() => !verifyCSRFToken($csrf)
+            'save_retention'  => fn() => !static::verifyCsrf()
                 ? ['success' => false, 'error' => t('common.invalid_csrf')]
                 : PrivacyService::saveRetention($_POST),
-            'run_purge'       => function () use ($csrf): array {
-                if (!verifyCSRFToken($csrf)) {
+            'run_purge'       => function (): array {
+                if (!static::verifyCsrf()) {
                     return ['success' => false, 'error' => t('common.invalid_csrf')];
                 }
                 $res = PrivacyService::runRetentionPurge();
                 if ($res['recordings_deferred']) {
                     return ['success' => false, 'error' => t('privacy.err_recording_scan_failed')];
                 }
+                if ($res['counts']['fax_pending'] > 0) {
+                    return ['success' => false, 'error' => sprintf(t('privacy.msg_fax_purge_pending'), $res['counts']['fax_pending'])];
+                }
                 $key = $res['counts']['recordings_pending'] > 0 ? 'privacy.msg_purge_pending' : 'privacy.msg_purge_done';
                 return ['success' => true, 'message' => sprintf(t($key), $res['summary'])];
             },
-            'erase_subject'   => fn() => !verifyCSRFToken($csrf)
+            'erase_subject'   => fn() => !static::verifyCsrf()
                 ? ['success' => false, 'error' => t('common.invalid_csrf')]
                 : PrivacyService::eraseSubject((string)($_POST['subject_number'] ?? '')),
-            'save_compliance' => fn() => !verifyCSRFToken($csrf)
+            'save_compliance' => fn() => !static::verifyCsrf()
                 ? ['success' => false, 'error' => t('common.invalid_csrf')]
                 : PrivacyService::saveCompliance($_POST),
         ]);

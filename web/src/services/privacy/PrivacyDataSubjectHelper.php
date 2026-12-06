@@ -26,6 +26,7 @@ final class PrivacyDataSubjectHelper
             'recordings' => 0,
             'voicemail'  => 0,
             'fax'        => 0,
+            'fax_pending' => 0,
             'chat'       => 0,
             'cdr'        => 0,
         ];
@@ -89,33 +90,12 @@ final class PrivacyDataSubjectHelper
             }
         }
 
-        // 3. Fax logs older than ret_fax_days (fax_received, fax_sent, and legacy pbx_fax_log)
-        $faxDays = (int)$cfg['ret_fax_days'];
+        // 3. Fax archive retention uses the same storage checks as the portal and fax cron.
+        $faxDays = (int) $cfg['ret_fax_days'];
         if ($faxDays > 0) {
-            $faxTables = [
-                ['table' => 'fax_received', 'ts' => 'received_at', 'cols' => ['tif_path', 'pdf_path']],
-                ['table' => 'fax_sent',     'ts' => 'created_at',  'cols' => ['tif_path', 'pdf_path']],
-                ['table' => 'pbx_fax_log',  'ts' => 'created_at',  'cols' => ['file_path', 'pdf_path']],
-            ];
-            foreach ($faxTables as $ft) {
-                try {
-                    $colList = implode(', ', $ft['cols']);
-                    $stmt = $db->prepare("SELECT id, {$colList} FROM {$ft['table']} WHERE {$ft['ts']} < DATE_SUB(NOW(), INTERVAL ? DAY)");
-                    $stmt->execute([$faxDays]);
-                    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-                        foreach ($ft['cols'] as $col) {
-                            $p = (string)($row[$col] ?? '');
-                            if ($p !== '') {
-                                FaxStorage::remove($p);
-                            }
-                        }
-                    }
-                    $del = $db->prepare("DELETE FROM {$ft['table']} WHERE {$ft['ts']} < DATE_SUB(NOW(), INTERVAL ? DAY)");
-                    $del->execute([$faxDays]);
-                    $counts['fax'] += $del->rowCount();
-                } catch (\Throwable $e) {
-                }
-            }
+            $faxes = FaxStorage::prune($db, $faxDays, true);
+            $counts['fax'] = $faxes['deleted'];
+            $counts['fax_pending'] = $faxes['pending'];
         }
 
         // 4. Chat messages older than ret_chat_days
@@ -176,11 +156,12 @@ final class PrivacyDataSubjectHelper
 
         $now = date('Y-m-d H:i:s');
         $summary = sprintf(
-            'recordings=%d, recordings_pending=%d, voicemail=%d, fax=%d, chat=%d, cdr=%d',
+            'recordings=%d, recordings_pending=%d, voicemail=%d, fax=%d, fax_pending=%d, chat=%d, cdr=%d',
             $counts['recordings'],
             $counts['recordings_pending'],
             $counts['voicemail'],
             $counts['fax'],
+            $counts['fax_pending'],
             $counts['chat'],
             $counts['cdr']
         );
@@ -494,56 +475,9 @@ final class PrivacyDataSubjectHelper
         } catch (\Throwable $e) {
         }
 
-        $delFax = 0;
-        $faxFilePaths = [];
-        foreach ($info['faxes'] as $fax) {
-            foreach (['file_path', 'pdf_path', 'tif_path'] as $col) {
-                $p = (string)($fax[$col] ?? '');
-                if ($p !== '') {
-                    $faxFilePaths[$p] = $p;
-                }
-            }
-        }
-        foreach ([
-            ['SELECT tif_path, pdf_path FROM fax_received WHERE caller_id LIKE ? OR did_extension LIKE ?', ['tif_path', 'pdf_path']],
-            ['SELECT tif_path, pdf_path FROM fax_sent WHERE sender_extension LIKE ? OR destination_number LIKE ?', ['tif_path', 'pdf_path']],
-            ['SELECT file_path, pdf_path FROM pbx_fax_log WHERE caller_id LIKE ? OR destination LIKE ?', ['file_path', 'pdf_path']],
-        ] as [$sql, $cols]) {
-            try {
-                $stmtFax = $db->prepare($sql);
-                $stmtFax->execute([$like, $like]);
-                foreach ($stmtFax->fetchAll(PDO::FETCH_ASSOC) as $faxRow) {
-                    foreach ($cols as $col) {
-                        $p = (string)($faxRow[$col] ?? '');
-                        if ($p !== '') {
-                            $faxFilePaths[$p] = $p;
-                        }
-                    }
-                }
-            } catch (\Throwable $e) {
-            }
-        }
-        foreach ($faxFilePaths as $p) {
-            FaxStorage::remove($p);
-        }
-        try {
-            $stmt = $db->prepare("DELETE FROM fax_received WHERE caller_id LIKE ? OR did_extension LIKE ?");
-            $stmt->execute([$like, $like]);
-            $delFax += $stmt->rowCount();
-        } catch (\Throwable $e) {
-        }
-        try {
-            $stmt = $db->prepare("DELETE FROM fax_sent WHERE sender_extension LIKE ? OR destination_number LIKE ?");
-            $stmt->execute([$like, $like]);
-            $delFax += $stmt->rowCount();
-        } catch (\Throwable $e) {
-        }
-        try {
-            $stmt = $db->prepare("DELETE FROM pbx_fax_log WHERE caller_id LIKE ? OR destination LIKE ?");
-            $stmt->execute([$like, $like]);
-            $delFax += $stmt->rowCount();
-        } catch (\Throwable $e) {
-        }
+        $faxes = FaxStorage::eraseSubject($db, $like);
+        $delFax = $faxes['deleted'];
+        $pendingFaxes = $faxes['pending'];
 
         $delSig = 0;
         try {
@@ -559,15 +493,22 @@ final class PrivacyDataSubjectHelper
                 'privacy',
                 'subject_erasure',
                 $maskedTarget,
-                "Subject erasure {$maskedTarget}: cdr_anonymized={$anonCdrs}, recordings_deleted={$deletedRecs}, recordings_pending={$pendingRecs}, voicemail_deleted={$delVm}, fax_deleted={$delFax}, signaling_deleted={$delSig}",
+                "Subject erasure {$maskedTarget}: cdr_anonymized={$anonCdrs}, recordings_deleted={$deletedRecs}, recordings_pending={$pendingRecs}, voicemail_deleted={$delVm}, fax_deleted={$delFax}, fax_pending={$pendingFaxes}, signaling_deleted={$delSig}",
                 'delete',
                 $_SESSION['user_id'] ?? null
             );
         }
 
+        $pending = [];
         if ($pendingRecs > 0) {
-            return ['success' => false, 'error' => sprintf(t('privacy.msg_erased_pending'), $pendingRecs),
-                'recordings_deleted' => $deletedRecs, 'recordings_pending' => $pendingRecs];
+            $pending[] = sprintf(t('privacy.msg_erased_pending'), $pendingRecs);
+        }
+        if ($pendingFaxes > 0) {
+            $pending[] = sprintf(t('privacy.msg_fax_erased_pending'), $pendingFaxes);
+        }
+        if ($pending !== []) {
+            return ['success' => false, 'error' => implode(' ', $pending),
+                'recordings_deleted' => $deletedRecs, 'recordings_pending' => $pendingRecs, 'fax_pending' => $pendingFaxes];
         }
 
         return [
