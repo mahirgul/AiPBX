@@ -6,6 +6,7 @@ require_once __DIR__ . '/PushProviderInterface.php';
 require_once __DIR__ . '/NullPushProvider.php';
 require_once __DIR__ . '/FcmPushProvider.php';
 require_once __DIR__ . '/ApnsPushProvider.php';
+require_once __DIR__ . '/WebPushProvider.php';
 require_once __DIR__ . '/CompositePushProvider.php';
 require_once __DIR__ . '/../../../config.php';
 
@@ -32,13 +33,16 @@ class PushService
             return self::$providerInstance;
         }
 
-        // Android (FCM) and iOS (APNs) are independent channels: both can be on.
+        // Android (FCM), iOS (APNs), and Browser/PWA (Web Push) are independent channels.
         $providers = [];
         if ((string)getSystemSetting('push_provider', 'none') === 'fcm') {
             $providers[] = new FcmPushProvider();
         }
         if ((string)getSystemSetting('push_apns_enabled', '0') === '1') {
             $providers[] = new ApnsPushProvider();
+        }
+        if ((string)getSystemSetting('push_web_enabled', '0') === '1') {
+            $providers[] = new WebPushProvider();
         }
 
         if ($providers === []) {
@@ -62,7 +66,8 @@ class PushService
         }
         // Only FCM sends to Android; any other stored value is "none".
         return (string)getSystemSetting('push_provider', 'none') === 'fcm'
-            || (string)getSystemSetting('push_apns_enabled', '0') === '1';
+            || (string)getSystemSetting('push_apns_enabled', '0') === '1'
+            || (string)getSystemSetting('push_web_enabled', '0') === '1';
     }
 
     /**

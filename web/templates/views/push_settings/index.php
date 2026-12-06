@@ -180,6 +180,32 @@ $apns_on = ($settings['push_apns_enabled'] ?? '0') === '1';
             </div>
         </div>
 
+        <div class="card u-mb-20">
+            <h3 class="u-m-0-0-16 u-fs-16"><i class="fas fa-bell u-primary"></i> <?php echo t('push.web_title'); ?></h3>
+            <div class="form-grid">
+                <div class="form-group">
+                    <label><?php echo t('push.web_enabled'); ?></label>
+                    <select name="push_web_enabled" class="form-control">
+                        <option value="0" <?php echo ($settings['push_web_enabled'] ?? '0') !== '1' ? 'selected' : ''; ?>><?php echo t('push.apns_off'); ?></option>
+                        <option value="1" <?php echo ($settings['push_web_enabled'] ?? '0') === '1' ? 'selected' : ''; ?>><?php echo t('push.apns_on'); ?></option>
+                    </select>
+                    <small class="u-hint"><?php echo t('push.web_enabled_hint'); ?></small>
+                </div>
+                <div class="form-group">
+                    <label>
+                        <?php echo t('push.web_subject'); ?>
+                        <?php if (!empty($settings['push_web_vapid_public'])): ?>
+                            <span class="badge u-bg-28a745 u-c-fff u-fs-11 u-p-4-8 u-r-4">
+                                <i class="fas fa-check-circle"></i> <?php echo t('push.web_vapid_ready'); ?>
+                            </span>
+                        <?php endif; ?>
+                    </label>
+                    <input type="text" name="push_web_vapid_subject" class="form-control" value="<?php echo htmlspecialchars($settings['push_web_vapid_subject'] ?? 'mailto:admin@aipbx.local'); ?>" placeholder="mailto:admin@example.com">
+                    <small class="u-hint"><?php echo t('push.web_vapid_auto'); ?></small>
+                </div>
+            </div>
+        </div>
+
         <?php if (hasModulePermission('push_settings', 'edit')): ?>
         <div class="push-save-actions u-d-flex u-jc-flex-end u-gap-12">
             <button type="submit" name="save_push_settings" class="btn btn-primary">

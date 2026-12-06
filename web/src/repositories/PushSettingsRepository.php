@@ -29,6 +29,10 @@ class PushSettingsRepository extends BaseRepository
             'push_apns_bundle_id' => 'com.mhrgl.AiPBX',
             'push_apns_key' => '',
             'push_apns_environment' => 'production',
+            'push_web_enabled' => '0',
+            'push_web_vapid_public' => '',
+            'push_web_vapid_private' => '',
+            'push_web_vapid_subject' => 'mailto:admin@aipbx.local',
         ];
 
         $placeholders = implode(',', array_fill(0, count($keys), '?'));

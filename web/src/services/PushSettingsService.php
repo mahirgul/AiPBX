@@ -1,11 +1,13 @@
 <?php
 
 require_once __DIR__ . '/push/PushService.php';
+require_once __DIR__ . '/push/WebPushCrypto.php';
 require_once __DIR__ . '/../repositories/PushSettingsRepository.php';
 require_once __DIR__ . '/../asterisk_sync.php';
 
 use App\Services\Push\PushService;
 use App\Services\Push\FcmPushProvider;
+use App\Services\Push\WebPushCrypto;
 
 /**
  * Admin → Push: Firebase (FCM, Android) and APNs (iOS) settings, validated and
@@ -105,6 +107,19 @@ class PushSettingsService
             }
         }
 
+        $webEnabled = (string)($post['push_web_enabled'] ?? ($current['push_web_enabled'] ?? '0')) === '1' ? '1' : '0';
+        $webSubject = trim((string)($post['push_web_vapid_subject'] ?? ($current['push_web_vapid_subject'] ?? 'mailto:admin@aipbx.local')));
+        if ($webSubject === '' || (!str_starts_with($webSubject, 'mailto:') && !str_starts_with($webSubject, 'https://'))) {
+            $webSubject = 'mailto:admin@aipbx.local';
+        }
+        $webPublic = trim((string)($current['push_web_vapid_public'] ?? ''));
+        $webPrivate = trim((string)($current['push_web_vapid_private'] ?? ''));
+        if ($webEnabled === '1' && ($webPublic === '' || $webPrivate === '' || !empty($post['regenerate_vapid']))) {
+            $vapid = WebPushCrypto::generateVapidKeys();
+            $webPublic = $vapid['public_key'];
+            $webPrivate = $vapid['private_key'];
+        }
+
         $newSettings = [
             'push_enabled' => $enabled,
             'push_provider' => $provider,
@@ -120,6 +135,10 @@ class PushSettingsService
             'push_apns_bundle_id' => $apnsBundleId,
             'push_apns_key' => $apnsKey,
             'push_apns_environment' => $apnsEnvironment,
+            'push_web_enabled' => $webEnabled,
+            'push_web_vapid_public' => $webPublic,
+            'push_web_vapid_private' => $webPrivate,
+            'push_web_vapid_subject' => $webSubject,
         ];
 
         $changed = false;

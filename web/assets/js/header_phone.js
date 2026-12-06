@@ -1551,10 +1551,65 @@ function toggleUserProfileDropdown(e) {
 // 8. EVENT LISTENERS & BACKGROUND WATCHDOG
 // =========================================================================
 
+let _webPushSynced = false;
+
+function _urlBase64ToUint8Array(base64String) {
+    const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+    const raw = atob(base64);
+    const out = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+}
+
+async function syncWebPushSubscription() {
+    if (_webPushSynced) return;
+    if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) return;
+    if (Notification.permission !== "granted") return;
+    _webPushSynced = true;
+    try {
+        const cfgRes = await fetch("/api/web_push.php?action=vapid_key", { credentials: "same-origin" });
+        if (!cfgRes.ok) return;
+        const cfg = await cfgRes.json();
+        if (!cfg || !cfg.enabled || !cfg.public_key) return;
+
+        const reg = await navigator.serviceWorker.ready;
+        let sub = await reg.pushManager.getSubscription();
+        if (!sub) {
+            sub = await reg.pushManager.subscribe({
+                userVisibleOnly: true,
+                applicationServerKey: _urlBase64ToUint8Array(cfg.public_key),
+            });
+        }
+        const json = sub.toJSON ? sub.toJSON() : null;
+        if (!json || !json.endpoint || !json.keys) return;
+        await fetch("/api/web_push.php", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {
+                "Content-Type": "application/json",
+                "X-CSRF-Token": window.CSRF_TOKEN || "",
+            },
+            body: JSON.stringify({
+                action: "subscribe",
+                endpoint: json.endpoint,
+                keys: json.keys,
+            }),
+        });
+    } catch (_) {}
+}
+
 function ensureNotificationPermission() {
-    if ("Notification" in window && Notification.permission === "default") {
+    if (!("Notification" in window)) return;
+    if (Notification.permission === "granted") {
+        syncWebPushSubscription();
+        return;
+    }
+    if (Notification.permission === "default") {
         try {
-            Notification.requestPermission().catch(() => {});
+            Notification.requestPermission().then((perm) => {
+                if (perm === "granted") syncWebPushSubscription();
+            }).catch(() => {});
         } catch (e) {}
     }
 }
