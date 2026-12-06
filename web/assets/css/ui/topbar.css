@@ -411,15 +411,17 @@
 }
 
 .footer-stat-pill {
+    box-sizing: border-box;
     display: inline-flex;
     align-items: center;
     gap: 6px;
     white-space: nowrap;
+    height: 36px;
     background: var(--bg-input);
     border: 1px solid var(--border-color);
-    border-radius: 999px;
-    padding: 3px 10px;
-    font-size: 11px;
+    border-radius: 10px;
+    padding: 0 12px;
+    font-size: 12px;
     font-weight: 600;
     color: var(--text-muted);
 }
