@@ -16,7 +16,7 @@ class PhoneLogController extends BaseController
         static::requireRole('admin');
 
         if (static::isPost() && ($_POST['action'] ?? '') === 'read') {
-            if (!verifyCSRFToken($_POST['csrf_token'] ?? '')) {
+            if (!static::verifyCsrf()) {
                 static::json(['success' => false, 'message' => t('common.invalid_csrf')]);
             }
             $cursor = isset($_POST['ino'], $_POST['pos']) ? ['ino' => (int) $_POST['ino'], 'pos' => (int) $_POST['pos']] : null;

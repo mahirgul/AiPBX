@@ -13,6 +13,7 @@ require_once dirname(__DIR__) . '/core/PluginManager.php';
 require_once __DIR__ . '/ai/CloudAiService.php';
 require_once __DIR__ . '/ai/AiBindingService.php';
 require_once __DIR__ . '/ai/AiGateway.php';
+require_once __DIR__ . '/ai/AiJobService.php';
 require_once __DIR__ . '/LocalAiService.php';
 require_once __DIR__ . '/PrivacyService.php';
 require_once __DIR__ . '/RecordingStorage.php';
@@ -218,16 +219,6 @@ class CdrAiService
         return function_exists('getSystemSetting') && getSystemSetting('privacy_block_cloud_ai', '0') === '1';
     }
 
-    private static function reserveQuotaIfAvailable(string $providerId, string $metric): bool
-    {
-        $jobSvc = __DIR__ . '/ai/AiJobService.php';
-        if (is_file($jobSvc)) {
-            require_once $jobSvc;
-            return AiJobService::checkAndReserveQuota($providerId, $metric, 1);
-        }
-        return !CloudAiService::overLimit($providerId, $metric);
-    }
-
     /** @return array{0: string, 1: string} text and engine ref ('' when none) */
     public static function transcribeAudio(string $wav, string $lang): array
     {
@@ -241,13 +232,12 @@ class CdrAiService
                 if (($fromBinding && !self::scopePluginEnabled('cloud')) || self::cloudBlocked()) {
                     return ['', ''];
                 }
-                if (!self::reserveQuotaIfAvailable($providerId, 'stt')) {
+                if (!AiJobService::checkAndReserveQuota($providerId, 'stt', 1)) {
                     return ['', ''];
                 }
                 try {
                     return [trim(CloudAiService::stt($providerId, $wav, $lang, feature: 'call_analysis')['text']), $selection];
                 } catch (\Throwable $e) {
-                    require_once __DIR__ . '/ai/AiJobService.php';
                     AiJobService::releaseReservedQuota($providerId, 'stt_seconds');
                     throw $e;
                 }
@@ -274,14 +264,13 @@ class CdrAiService
             if ($scope === 'cloud' && self::cloudBlocked()) {
                 throw new \RuntimeException('Cloud AI is blocked by privacy settings.');
             }
-            if ($scope === 'cloud' && !self::reserveQuotaIfAvailable($providerId, 'llm')) {
+            if ($scope === 'cloud' && !AiJobService::checkAndReserveQuota($providerId, 'llm', 1)) {
                 throw new \RuntimeException('Cloud AI quota exceeded.');
             }
             try {
                 return CloudAiService::chat($providerId, $prompt, $maxTokens, 25, feature: 'call_analysis');
             } catch (\Throwable $e) {
                 if ($scope === 'cloud') {
-                    require_once __DIR__ . '/ai/AiJobService.php';
                     AiJobService::releaseReservedQuota($providerId, 'llm_tokens');
                 }
                 throw $e;
@@ -292,7 +281,6 @@ class CdrAiService
 
     public static function enqueue(string $cdrId, array $payload = []): int
     {
-        require_once __DIR__ . '/ai/AiJobService.php';
         $id = (int) $cdrId;
         if ($id <= 0) {
             throw new \InvalidArgumentException('Invalid CDR ID');
@@ -333,7 +321,6 @@ class CdrAiService
         $jobId = (int) ($job['id'] ?? 0);
         $leaseOwner = isset($job['lease_owner']) ? (string) $job['lease_owner'] : null;
         if ($jobId > 0 && $leaseOwner !== null && $leaseOwner !== '') {
-            require_once __DIR__ . '/ai/AiJobService.php';
             if (!AiJobService::isLeaseActive($jobId, $leaseOwner)) {
                 return ['status' => 'skipped', 'reason' => 'lease_lost', 'cdr_id' => $cdrId];
             }
@@ -591,7 +578,6 @@ class CdrAiService
         $st->execute();
         $lang = strtolower(substr((string) getSystemSetting('default_lang', 'tr'), 0, 2));
         $lang = CloudAiService::language($lang);
-        require_once __DIR__ . '/ai/AiJobService.php';
         $workerId = 'cdr-qa:' . getmypid();
         $n = 0;
         foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $id) {

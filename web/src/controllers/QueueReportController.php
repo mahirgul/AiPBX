@@ -64,8 +64,8 @@ class QueueReportController extends BaseController
                 break;
         }
 
-        $format = $_GET['export'] ?? '';
-        if (in_array($format, ['pdf', 'xlsx'], true)) {
+        $format = ReportExport::requestedFormat($_GET['export'] ?? null);
+        if ($format !== null) {
             // The export is the whole report, whatever tab is open.
             $notes = QueueReportRepository::notes($from, $to);
             $data['dist'] = QueueStats::distribution($calls);

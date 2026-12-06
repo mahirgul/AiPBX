@@ -6,7 +6,6 @@ require_once __DIR__ . '/../src/services/VoicemailService.php';
 requireLogin();
 
 $user = getCurrentUser();
-$role = $_SESSION['user_role'] ?? 'user';
 $userExt = trim($user['extension'] ?? '');
 
 $action = $_GET['action'] ?? ($_POST['action'] ?? 'list');
@@ -34,49 +33,22 @@ if ($action === 'delete' && !hasModulePermission('my_phone', 'delete')) {
 
 if ($action === 'play') {
     session_write_close();
-    $folder = preg_replace('/[^a-zA-Z]/', '', $_GET['folder'] ?? 'INBOX');
-    $msg = preg_replace('/[^a-zA-Z0-9_-]/', '', $_GET['msg'] ?? '');
-
-    // Archived to the S3 bucket (#69): streamed through the chat service.
-    if ($folder === 'Archive') {
-        $key = VoicemailService::archivedKey($targetExt, 'Archive:' . $msg);
-        require_once __DIR__ . '/../src/services/BucketFiles.php';
-        $headers = ['Content-Type' => 'audio/wav'];
-        if (isset($_GET['download']) && $_GET['download'] == 1) {
-            $headers['Content-Disposition'] = 'attachment; filename="voicemail_' . $msg . '.wav"';
-        }
-        if ($key === null || !BucketFiles::passthru($key, $headers)) {
-            http_response_code(404);
-            die(t('api.err_audio_not_found'));
-        }
-        exit;
-    }
-
-    if (empty($targetExt) || empty($msg)) {
+    $folder = is_string($_GET['folder'] ?? null) ? $_GET['folder'] : 'INBOX';
+    $msg = is_string($_GET['msg'] ?? null) ? $_GET['msg'] : '';
+    if ($folder !== 'Archive' && ($targetExt === '' || $msg === '')) {
         http_response_code(400);
         die(t('api.err_param'));
     }
-
-    $basePath = "/var/spool/asterisk/voicemail/default/{$targetExt}/{$folder}/{$msg}";
-    $filePath = null;
-
-    if (file_exists("{$basePath}.wav")) {
-        $filePath = "{$basePath}.wav";
-    } elseif (file_exists("{$basePath}.WAV")) {
-        $filePath = "{$basePath}.WAV";
+    $headers = [];
+    if (!empty($_GET['download']) && $_GET['download'] == 1) {
+        $filename = ($folder === 'Archive' ? 'voicemail_' : '') . $msg . '.wav';
+        // Only a valid message ID can reach the streaming headers.
+        $headers['Content-Disposition'] = 'attachment; filename="' . $filename . '"';
     }
-
-    if (!$filePath || !file_exists($filePath)) {
+    if (!VoicemailService::streamAudio($targetExt, $folder . ':' . $msg, $headers)) {
         http_response_code(404);
         die(t('api.err_audio_not_found'));
     }
-
-    header('Content-Type: audio/wav');
-    header('Content-Length: ' . filesize($filePath));
-    if (isset($_GET['download']) && $_GET['download'] == 1) {
-        header('Content-Disposition: attachment; filename="' . $msg . '.wav"');
-    }
-    readfile($filePath);
     exit;
 }
 

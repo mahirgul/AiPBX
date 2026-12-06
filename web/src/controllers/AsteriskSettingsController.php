@@ -17,18 +17,17 @@ class AsteriskSettingsController extends BaseController
     {
         static::requireRole('admin');
 
-        $csrf = static::csrfToken();
         $notices = static::handlePost([
             'save_asterisk_settings' => fn() => AsteriskSettingsService::saveSettings($_POST),
             'save_region' => fn() => RegionSettingsService::save($_POST),
             'save_server' => fn() => NetworkSettingsService::saveServer($_POST),
-            'enable_sip_debug' => fn() => !verifyCSRFToken($csrf)
+            'enable_sip_debug' => fn() => !static::verifyCsrf()
                 ? ['success' => false, 'error' => t('common.invalid_csrf')]
                 : AsteriskSettingsService::enableSipDebug(600),
-            'disable_sip_debug' => fn() => !verifyCSRFToken($csrf)
+            'disable_sip_debug' => fn() => !static::verifyCsrf()
                 ? ['success' => false, 'error' => t('common.invalid_csrf')]
                 : AsteriskSettingsService::disableSipDebug(),
-            'rotate_logs' => fn() => !verifyCSRFToken($csrf)
+            'rotate_logs' => fn() => !static::verifyCsrf()
                 ? ['success' => false, 'error' => t('common.invalid_csrf')]
                 : AsteriskSettingsService::rotateLogs(),
         ]);

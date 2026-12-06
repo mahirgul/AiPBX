@@ -54,19 +54,22 @@ class MyPhoneController extends BaseController
                 // Update session state for current user
                 $_SESSION['allowed_phone_mode'] = $mode;
 
-                // Sync dialplan and voicemail so changes take effect immediately
+                $applied = false;
                 try {
-                    require_once dirname(__DIR__) . '/sync/SyncGeneralDialplan.php';
-                    syncGeneralDialplan();
-                    require_once dirname(__DIR__) . '/sync/SyncVoicemail.php';
-                    syncVoicemail();
+                    $dialplanApplied = syncGeneralDialplan();
+                    $voicemailApplied = syncVoicemail();
+                    $applied = $dialplanApplied && $voicemailApplied;
                 } catch (\Throwable $e) {
-                    // Non-fatal if reload fails; pending sync will catch it
+                    error_log('My Phone call settings sync: ' . $e->getMessage());
                 }
 
                 $logDetail = "DND: {$dnd}, CFA: {$forwardAlways}, CFB: {$forwardBusy}, CFNA: {$forwardNoAnswer} ({$noAnswerTimeout}s), Mode: {$mode}";
                 writeAuditLog(null, 'user_settings', 'phone', $logDetail, 'update', $userId);
-                static::notifySuccess(t('my_phone.msg_settings_saved'));
+                if ($applied) {
+                    static::notifySuccess(t('my_phone.msg_settings_saved'));
+                } else {
+                    static::notifyError(t('my_phone.msg_settings_saved_apply_failed'));
+                }
             }
             static::redirect('/my-phone?tab=calls');
             return;
@@ -126,9 +129,10 @@ class MyPhoneController extends BaseController
         $directory = MyPhoneRepository::getInternalDirectory();
 
         $pjsipStatuses = AsteriskHelper::getPJSIPStatuses();
-        $sipStatus = $ext !== '' ? ($pjsipStatuses["{$ext}-sip"] ?? null) : null;
-        $webrtcStatus = $ext !== '' ? ($pjsipStatuses["{$ext}-webrtc"] ?? null) : null;
-        $mobileStatus = $ext !== '' ? ($pjsipStatuses["{$ext}-mob-webrtc"] ?? null) : null;
+        $ownStatuses = AsteriskHelper::endpointStatuses($pjsipStatuses, $ext);
+        $sipStatus = $ownStatuses['sip'];
+        $webrtcStatus = $ownStatuses['webrtc'];
+        $mobileStatus = $ownStatuses['mobile'];
 
         $page_title = t('my_phone.title');
         static::renderPage('my_phone/index', [
@@ -140,9 +144,9 @@ class MyPhoneController extends BaseController
             'filter' => $filter,
             'search' => $search,
             'tab' => $tab,
-            'sipStatus' => $sipStatus,
-            'webrtcStatus' => $webrtcStatus,
-            'mobileStatus' => $mobileStatus,
+            'sipIdle' => AsteriskHelper::isEndpointIdle($sipStatus),
+            'webrtcIdle' => AsteriskHelper::isEndpointIdle($webrtcStatus),
+            'mobileIdle' => AsteriskHelper::isEndpointIdle($mobileStatus),
             'mobileDevices' => MyPhoneRepository::getUserMobileDevices($userId),
             'voicemailMessages' => $voicemailMessages,
         ], ['title' => $page_title]);

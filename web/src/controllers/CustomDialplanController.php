@@ -59,8 +59,7 @@ class CustomDialplanController extends BaseController
         $notices = ['message' => '', 'error' => '', 'warnings' => []];
 
         if (static::isPost()) {
-            $csrf = (string)($_POST['csrf_token'] ?? '');
-            if (!verifyCSRFToken($csrf)) {
+            if (!static::verifyCsrf()) {
                 $notices['error'] = t('common.invalid_csrf');
             } else {
                 $postAction = (string)($_POST['action'] ?? '');

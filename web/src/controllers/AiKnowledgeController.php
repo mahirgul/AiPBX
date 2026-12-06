@@ -21,7 +21,7 @@ class AiKnowledgeController extends BaseController
         }
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-            if (!verifyCSRFToken($_POST['csrf_token'] ?? '')) {
+            if (!static::verifyCsrf()) {
                 $error = t('common.invalid_csrf');
             } else {
                 $action = (string) ($_POST['action'] ?? '');

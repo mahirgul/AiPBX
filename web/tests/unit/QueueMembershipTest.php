@@ -153,12 +153,57 @@ final class QueueMembershipTest extends TestCase
             syncAllQueues();
             $file = ASTERISK_PBX_DIR . '/queues_pbx.conf';
             $this->assertStringContainsString('[' . $name . ']', file_get_contents($file));
-            getDB()->prepare('UPDATE pbx_queues SET is_active = 0 WHERE queue_name = ?')->execute([$name]);
+            $queueId = (int) DBHelper::fetchColumn('SELECT id FROM pbx_queues WHERE queue_name = ?', [$name]);
+            $this->assertTrue(QueueService::toggleStatus($queueId, 'test-token')['success']);
             syncAllQueues();
             $this->assertStringNotContainsString('[' . $name . ']', file_get_contents($file));
         } finally {
             getDB()->prepare('DELETE FROM pbx_queues WHERE queue_name = ?')->execute([$name]);
             syncAllQueues();
+        }
+    }
+
+    public function testPartialQueueEditPreservesSettingsAndBindsTheStoredId(): void
+    {
+        $_SESSION['csrf_token'] = 'test-token';
+        $name = 'zz_partial_queue';
+        try {
+            $saved = QueueService::saveQueue([
+                'csrf_token' => 'test-token', 'queue_name' => $name, 'title' => 'Partial edit',
+                'record_mode' => 'off', 'members' => ['2001', '2002'], 'static_members' => ['2001'],
+                'supervisors' => ['2004'],
+            ]);
+            $this->assertTrue($saved['success']);
+            $read = static fn() => DBHelper::fetchOne('SELECT * FROM pbx_queues WHERE queue_name = ?', [$name]);
+            // The database can retain an entry trigger while recording is disabled.
+            getDB()->prepare("UPDATE pbx_queues SET record_mode = 'enter' WHERE queue_name = ?")->execute([$name]);
+            $before = $read();
+            $edit = QueueService::editPayload($before, [
+                'csrf_token' => 'test-token', 'queue_id' => 0, 'timeout' => 23,
+            ]);
+            $this->assertSame((int) $before['id'], $edit['queue_id']);
+            $this->assertTrue(QueueService::saveQueue($edit)['success']);
+            $after = $read();
+            $this->assertSame(23, (int) $after['timeout']);
+            $this->assertSame(0, (int) $after['record_enabled']);
+            $this->assertSame('enter', $after['record_mode']);
+            foreach (['members_json', 'static_members_json', 'supervisors_json'] as $field) {
+                $this->assertSame($before[$field], $after[$field]);
+            }
+
+            $this->assertTrue(QueueService::saveQueue(QueueService::editPayload($after, [
+                'csrf_token' => 'test-token', 'supervisors' => [], 'record_mode' => 'enter',
+            ]))['success']);
+            $after = $read();
+            $this->assertSame('[]', $after['supervisors_json']);
+            $this->assertNull($after['supervisor_extension']);
+            $this->assertSame(1, (int) $after['record_enabled']);
+            $this->assertSame('enter', $after['record_mode']);
+        } finally {
+            $id = (int) DBHelper::fetchColumn('SELECT id FROM pbx_queues WHERE queue_name = ?', [$name]);
+            if ($id > 0) {
+                QueueService::deleteQueue($id, 'test-token');
+            }
         }
     }
 

@@ -82,4 +82,20 @@ final class ReportExportTest extends TestCase
         $this->assertStringContainsString('fill="#dc2626"', $svg);
         $this->assertStringNotContainsString('var(', $svg, 'no CSS variables in a PDF');
     }
+
+    public function testRequestedExportFormatAndRowLimit(): void
+    {
+        // The page itself, an unknown value, an array (untrusted GET) and the
+        // wrong case are not exports.
+        foreach ([null, '', 'csv', 'PDF', 'XLSX', ['pdf']] as $notAnExport) {
+            $this->assertNull(ReportExport::requestedFormat($notAnExport));
+        }
+        $this->assertSame('pdf', ReportExport::requestedFormat('pdf'));
+        $this->assertSame('xlsx', ReportExport::requestedFormat('xlsx'));
+
+        $this->assertSame(ReportExport::PDF_MAX_ROWS, ReportExport::rowLimit('pdf'));
+        $this->assertSame(ReportExport::XLSX_MAX_ROWS, ReportExport::rowLimit('xlsx'));
+        // Never called with anything else by the controllers; keep the safe default.
+        $this->assertSame(ReportExport::PDF_MAX_ROWS, ReportExport::rowLimit('csv'));
+    }
 }

@@ -5,6 +5,7 @@ use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../bootstrap.php';
 require_once __DIR__ . '/../../src/services/ai/PbxToolRegistry.php';
+require_once __DIR__ . '/../../src/asterisk_sync.php';
 
 final class PbxToolRegistryTest extends TestCase
 {
@@ -90,6 +91,22 @@ final class PbxToolRegistryTest extends TestCase
         $dnd = PbxToolRegistry::execute('set_dnd', ['extension' => '7891', 'enabled' => false, 'confirmed' => true], ['caller' => '7891']);
         $this->assertTrue($dnd['ok']);
         $this->assertSame(0, (int) $db->query("SELECT dnd_enabled FROM sys_users WHERE extension = '7891'")->fetchColumn());
+
+        // Writing the value the row already holds is a success, not
+        // "Extension not found" (the old UPDATE inspected rowCount()).
+        $pending = $db->query("SELECT revision FROM sys_pending_sync WHERE domain = 'extensions' AND entity_type = 'extension' AND entity_id = '7891'");
+        $revision = $pending->fetchColumn();
+        $this->assertNotFalse($revision);
+        $sameDnd = PbxToolRegistry::execute('set_dnd', ['extension' => '7891', 'enabled' => false, 'confirmed' => true], ['caller' => '7891']);
+        $pending->execute();
+        $this->assertSame($revision, $pending->fetchColumn());
+
+        $this->assertTrue($sameDnd['ok']);
+        $this->assertStringContainsString('disabled', $sameDnd['text']);
+
+        $missingDnd = PbxToolRegistry::execute('set_dnd', ['extension' => '7999', 'enabled' => true, 'confirmed' => true], ['caller' => '7999']);
+        $this->assertFalse($missingDnd['ok']);
+        $this->assertStringContainsString('not found', $missingDnd['text']);
 
         $cf = PbxToolRegistry::execute('set_forward', ['extension' => '7891', 'target' => '7892', 'confirmed' => true], ['caller' => '7891']);
         $this->assertTrue($cf['ok']);

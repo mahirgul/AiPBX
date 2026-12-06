@@ -20,6 +20,7 @@
  */
 
 require_once __DIR__ . '/AssistantPlanner.php';
+require_once __DIR__ . '/../../repositories/MyPhoneRepository.php';
 require_once __DIR__ . '/../RingGroupService.php';
 require_once __DIR__ . '/../QueueService.php';
 require_once __DIR__ . '/../TimeConditionService.php';
@@ -292,8 +293,10 @@ class AssistantPlanService
         if (!$uid) {
             throw new RuntimeException(t('ai_assistant.err_missing', ['field' => 'extension']));
         }
-        getDB()->prepare('UPDATE sys_users SET dnd_enabled = ? WHERE id = ?')
-            ->execute([$a['enabled'] ? 1 : 0, (int) $uid]);
+        $change = MyPhoneRepository::setDnd((int) $uid, (bool) $a['enabled']);
+        if (!$change['changed']) {
+            return;
+        }
         markPendingSync('extensions', 'extension', (string) $a['extension'],
             'Assistant: DND ' . $a['extension'] . ($a['enabled'] ? ' on' : ' off'),
             'update', $_SESSION['user_id'] ?? null);
@@ -365,54 +368,20 @@ class AssistantPlanService
         if (!$q) {
             throw new RuntimeException(t('ai_assistant.err_missing', ['field' => 'queue']));
         }
-        // Same rule as the ring group: build from the CURRENT record so only
-        // what was asked for changes. members are decoded from members_json;
-        // a new member_mode array marks every member static, matching how
-        // the page's own multi-select posts them.
-        $membersBefore = is_array(json_decode($q['members_json'] ?? '[]', true))
-            ? json_decode($q['members_json'] ?: '[]', true) : [];
-        $static = is_array(json_decode($q['static_members_json'] ?? '[]', true))
-            ? json_decode($q['static_members_json'] ?: '[]', true) : [];
-        $supervisors = is_array(json_decode($q['supervisors_json'] ?? '[]', true))
-            ? json_decode($q['supervisors_json'] ?: '[]', true) : [];
-        $data = $q;
-        // QueueService::saveQueue keys UPDATE vs INSERT on the FORM field
-        // `queue_id`, not on the row's `id` — without this the assistant's
-        // edit turns into an INSERT and dies with a duplicate queue_name.
-        $data['queue_id'] = (int) $q['id'];
-        $data['csrf_token'] = self::csrf();
-        $data['supervisors'] = $supervisors;
+        $data = QueueService::editPayload($q, ['csrf_token' => self::csrf()]);
         if (isset($a['seconds'])) {
             $data['timeout'] = (int) $a['seconds'];
         }
-        $members = $membersBefore;
-        $staticList = array_map('strval', $static);
         if (isset($a['extensions'])) {
-            // Membership is a SET, not a merge: exactly like the page's own
-            // multi-select (and ring groups), so the undo's before-value can
-            // actually REMOVE members. "add the queue member X" plans carry
-            // the final list — the planner merges the current members in.
+            // The requested membership is the final set, including on undo.
             $members = array_values(array_unique(array_map('strval', (array) $a['extensions'])));
-            $data['members_json'] = null; // recomputed by saveQueue
-            $hasStatic = isset($a['static_members']) && is_array($a['static_members']);
-            $targetStatic = $hasStatic ? array_map('strval', $a['static_members']) : $staticList;
-            $beforeList = array_map('strval', $membersBefore);
-            $mode = [];
-            foreach ($members as $m) {
-                $ms = (string) $m;
-                $mode[$ms] = ($hasStatic
-                    ? in_array($ms, $targetStatic, true)
-                    : !(in_array($ms, $beforeList, true) && !in_array($ms, $staticList, true)))
-                    ? 'static' : 'dynamic';
-            }
-            $data['member_mode'] = $mode;
-        } else {
-            $mode = [];
-            foreach ($members as $m) {
-                $ms = (string) $m;
-                $mode[$ms] = in_array($ms, $staticList, true) ? 'static' : 'dynamic';
-            }
-            $data['member_mode'] = $mode;
+            $data['static_members'] = isset($a['static_members']) && is_array($a['static_members'])
+                ? $a['static_members']
+                : array_merge(
+                    $data['static_members'],
+                    array_diff($members, array_map('strval', $data['members']))
+                );
+            $data['members'] = $members;
         }
         self::assertApplied(QueueService::saveQueue($data));
     }

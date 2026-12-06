@@ -102,10 +102,10 @@ class CdrReportController extends BaseController
         $stat_avg_talk         = $summary['avg_talk'];
         $stat_avg_ring         = $summary['avg_ring'];
 
-        $format = $_GET['export'] ?? '';
-        if (in_array($format, ['pdf', 'xlsx'], true)) {
+        $format = ReportExport::requestedFormat($_GET['export'] ?? null);
+        if ($format !== null) {
             // Every filtered call, not just this page (capped per format).
-            $limit = min($stat_total, $format === 'pdf' ? ReportExport::PDF_MAX_ROWS : ReportExport::XLSX_MAX_ROWS);
+            $limit = min($stat_total, ReportExport::rowLimit($format));
             $all = [];
             for ($p = 1; count($all) < $limit; $p++) {
                 $batch = CdrReportRepository::search($can_view_all, $user_ext, $start_ts, $end_ts, $status_filter, $agent_filter, $search_query, $p, 1000, $device_filter, $view_mode, $direction_filter, $trunk_filter);

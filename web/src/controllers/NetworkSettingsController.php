@@ -16,7 +16,7 @@ class NetworkSettingsController extends BaseController
         static::requireRole('admin');
 
         $natResults = null;
-        if (static::isPost() && ($_POST['action'] ?? '') === 'nat_check' && verifyCSRFToken($_POST['csrf_token'] ?? '')) {
+        if (static::isPost() && ($_POST['action'] ?? '') === 'nat_check' && static::verifyCsrf()) {
             $natResults = NatDiagnosticsService::evaluate(NatDiagnosticsService::gather());
         }
         $notices = static::handlePost([

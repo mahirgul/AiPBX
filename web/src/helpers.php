@@ -76,7 +76,6 @@ class PBXHelper {
                 'pbx_trunks' => ['domain' => 'trunks', 'label_col' => 'title', 'entity_type' => 'trunk'],
                 'pbx_dids' => ['domain' => 'inbound_dialplan', 'label_col' => 'title', 'entity_type' => 'did_route'],
                 'pbx_outbound_routes' => ['domain' => 'outbound_dialplan', 'label_col' => 'route_name', 'entity_type' => 'outbound_route'],
-                'pbx_queues' => ['domain' => 'queues', 'label_col' => 'title', 'entity_type' => 'queue', 'has_internal_number' => true],
                 'pbx_time_conditions' => ['domain' => 'time_conditions', 'label_col' => 'title', 'entity_type' => 'time_condition', 'has_internal_number' => true],
                 'pbx_ivrs' => ['domain' => 'ivrs', 'label_col' => 'title', 'entity_type' => 'ivr', 'has_internal_number' => true],
                 'pbx_announcements' => ['domain' => 'inbound_dialplan', 'label_col' => 'title', 'entity_type' => 'announcement', 'has_internal_number' => true],

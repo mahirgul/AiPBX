@@ -35,7 +35,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $dnd = isset($json['dnd_enabled'])
         ? ($json['dnd_enabled'] ? 1 : 0)
-        : (isset($_POST['dnd_enabled']) ? ((int)$_POST['dnd_enabled'] ? 1 : 0) : (int)($currentDetails['dnd_enabled'] ?? 0));
+        : (isset($_POST['dnd_enabled']) ? ((int)$_POST['dnd_enabled'] ? 1 : 0) : null);
 
     $forward = isset($json['call_forward_number'])
         ? preg_replace('/[^0-9+*#]/', '', trim((string)$json['call_forward_number']))
@@ -74,40 +74,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     MyPhoneRepository::updatePhoneSettings($userId, $dnd, $forward, $mode, $forwardBusy, $forwardNoAnswer, $noAnswerTimeout);
 
-    // Asterisk dialplan sync.
-    //
-    // The old `require_once dirname(__DIR__, 2) . '/sync/SyncGeneralDialplan.php'`
-    // line here looked for /var/www/html/sync/... — no such directory exists
-    // (the right one is /src/sync/). In PHP 8.5 require_once with a missing
-    // file throws a catchable Error, the catch below swallowed it silently and
-    // syncGeneralDialplan() was NEVER called: the user turned DND on from
-    // mobile, got a "success" answer and sys_users was updated, but the PBX
-    // behaviour did not change (2026-09-05 audit, bulgu2.md B2-1).
-    //
-    // The line was removed completely: the function is already loaded —
-    // features.php:16 -> src/asterisk_sync.php -> sync/SyncGeneralDialplan.php.
+    // Asterisk is updated after the database write. Report both outcomes so
+    // older clients can still consume the stored settings on a reload failure.
+    $applied = false;
     try {
-        if (function_exists('syncGeneralDialplan')) {
-            syncGeneralDialplan();
-        } else {
-            error_log('mobile/features.php: syncGeneralDialplan() not loaded, dialplan not updated');
-        }
+        $applied = (bool) syncGeneralDialplan();
     } catch (\Throwable $e) {
-        // The setting was written to the DB but the dialplan could not be
-        // generated. Do not swallow it silently — this bug stayed invisible
-        // exactly because of silent swallowing.
         error_log('mobile/features.php dialplan sync error: ' . $e->getMessage());
     }
 
+    $updated = MyPhoneRepository::getUserExtensionDetails($userId);
+    $dnd ??= (int) ($updated['dnd_enabled'] ?? 0);
     if (function_exists('writeAuditLog')) {
         writeAuditLog(null, 'mobile_settings', 'phone', "DND: {$dnd}, CFA: {$forward}, CFB: {$forwardBusy}, CFNA: {$forwardNoAnswer} ({$noAnswerTimeout}s), Mode: {$mode}", 'update', $userId);
     }
 
-    $updated = MyPhoneRepository::getUserExtensionDetails($userId);
-
     mobileJson([
         'success' => true,
-        'message' => t('mobile_api.settings_updated'),
+        'message' => t($applied ? 'mobile_api.settings_updated' : 'my_phone.msg_settings_saved_apply_failed'),
+        'dialplan_applied' => $applied,
         'features' => [
             'extension' => $updated['extension'] ?? '',
             'dnd_enabled' => (bool)($updated['dnd_enabled'] ?? false),
