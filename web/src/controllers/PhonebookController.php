@@ -22,7 +22,7 @@ class PhonebookController extends BaseController
         $notices = ['message' => '', 'error' => ''];
 
         if (static::isPost()) {
-            if (!verifyCSRFToken((string) ($_POST['csrf_token'] ?? ''))) {
+            if (!static::verifyCsrf()) {
                 $notices['error'] = t('common.invalid_csrf');
             } else {
                 $notices = self::applyAction((string) ($_POST['action'] ?? ''), $canEdit, $canDelete, $canAdmin);

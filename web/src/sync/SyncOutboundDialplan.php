@@ -21,6 +21,23 @@ function syncOutboundDialplan() {
     return withSyncLock('outbound_dialplan', '__syncOutboundDialplanBody');
 }
 
+/** Forwarding can return through a trunk, but an ordinary transit call cannot. */
+function outboundTrunkHairpinLine(string $trunk, string $refused): string
+{
+    $hp = preg_quote($trunk, '/');
+    return " same => n,GotoIf(\$[\"\${CF_HOPS}\" = \"\" & \${REGEX(\"^PJSIP/{$hp}-[0-9a-f]+\$\" \${CHANNEL(name)})}]?{$refused})\n";
+}
+
+/** Use the same channel, rate and monthly limit syntax for routed and fallback calls. */
+function outboundTrunkLimitLines(string $trunk, int $limit, int $rate, bool $monthly, string $refused): string
+{
+    if ($limit <= 0 && $rate <= 0 && !$monthly) {
+        return '';
+    }
+    $lines = " same => n,Gosub(sub-trunk-limit,s,1({$trunk},{$limit},{$rate},trunk" . ($monthly ? ',1' : '') . "))\n";
+    return $lines . " same => n,GotoIf(\$[\"\${TRUNK_LIMIT}\" != \"\"]?{$refused})\n";
+}
+
 function __syncOutboundDialplanBody() {
     $record_outbound = PrivacyService::settings()['record_outbound'];
     // Trunk channel limits. The route's trunks_json does not have them; the
@@ -210,20 +227,14 @@ function __syncOutboundDialplanBody() {
                 // us and we route back looped, thousands of calls an hour
                 // (production NEC trunk, October 2026). Call forwarding of an
                 // extension (CF_HOPS set) may still go back out.
-                $hp = preg_quote($t['trunk_name'], '/');
-                $conf .= " same => n,GotoIf(\$[\"\${CF_HOPS}\" = \"\" & \${REGEX(\"^PJSIP/{$hp}-[0-9a-f]+\$\" \${CHANNEL(name)})}]?hairpin{$step})\n";
-                // Channels (inbound and outbound together) and calls per minute:
-                // sub-trunk-limit (SyncInboundDialplan) leaves TRUNK_LIMIT empty
-                // or says why the call is refused.
-                $limit = $t['max_channels'];
+                $limit = (int) $t['max_channels'];
                 $rate = intval($trunk_rates[$t['trunk_name']] ?? 0);
                 // An emergency route is never held back by a monthly limit.
                 $monthly = !$is_emergency && !empty($trunk_monthly[$t['trunk_name']]);
-                $limited = $limit > 0 || $rate > 0 || $monthly;
-                if ($limited) {
-                    $conf .= " same => n,Gosub(sub-trunk-limit,s,1({$t['trunk_name']},{$limit},{$rate},trunk" . ($monthly ? ',1' : '') . "))\n";
-                    $conf .= " same => n,GotoIf(\$[\"\${TRUNK_LIMIT}\" != \"\"]?trunkfull{$step})\n";
-                }
+                $conf .= outboundTrunkHairpinLine($t['trunk_name'], 'hairpin' . $step);
+                $limitLines = outboundTrunkLimitLines($t['trunk_name'], $limit, $rate, $monthly, 'trunkfull' . $step);
+                $conf .= $limitLines;
+                $limited = $limitLines !== '';
                 // Per-trunk carrier dialed number normalization
                 $conf .= buildTrunkCarrierDialLine($trunk_carrier_norm[$t['trunk_name']] ?? null);
                 // D-1: the 'r' option was removed (only 'T' is used).
@@ -278,17 +289,12 @@ function __syncOutboundDialplanBody() {
             $limit = intval($trunk_limits[$fallback_trunk] ?? 0);
             $rate = intval($trunk_rates[$fallback_trunk] ?? 0);
             $monthly = !empty($trunk_monthly[$fallback_trunk]);
-            $limited = $limit > 0 || $rate > 0 || $monthly;
-            $hp = preg_quote($fallback_trunk, '/');
             foreach (['_NXXXXXX' => 'Fallback Outbound Call', '_05XXXXXXXXX' => 'Fallback Mobile Outbound Call'] as $fbPattern => $fbLabel) {
                 $conf .= "exten => {$fbPattern},1,NoOp({$fbLabel})\n";
                 $conf .= " same => n,Set(CDR(direction)=outbound)\n";
                 $conf .= dialPermissionCheckLines();
-                $conf .= " same => n,GotoIf(\$[\"\${CF_HOPS}\" = \"\" & \${REGEX(\"^PJSIP/{$hp}-[0-9a-f]+\$\" \${CHANNEL(name)})}]?refused)\n";
-                if ($limited) {
-                    $conf .= " same => n,Gosub(sub-trunk-limit,s,1({$fallback_trunk},{$limit},{$rate},trunk" . ($monthly ? ',1' : '') . "))\n";
-                    $conf .= " same => n,GotoIf(\$[\"\${TRUNK_LIMIT}\" != \"\"]?refused)\n";
-                }
+                $conf .= outboundTrunkHairpinLine($fallback_trunk, 'refused');
+                $conf .= outboundTrunkLimitLines($fallback_trunk, $limit, $rate, $monthly, 'refused');
                 $conf .= " same => n,Set(AIPBX_DIAL_TARGET=\${EXTEN})\n";
                 $conf .= buildTrunkCarrierDialLine($trunk_carrier_norm[$fallback_trunk] ?? null);
                 $conf .= jitterBufferLine();

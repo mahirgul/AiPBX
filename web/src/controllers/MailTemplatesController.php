@@ -52,7 +52,7 @@ class MailTemplatesController extends BaseController
     /** In-page actions: preview, save, reset, test (JSON). */
     private static function ajax(): never
     {
-        if (!verifyCSRFToken($_POST['csrf_token'] ?? '')) {
+        if (!static::verifyCsrf()) {
             static::json(['success' => false, 'error' => t('common.invalid_csrf')]);
         }
         $key = (string) ($_POST['template'] ?? '');

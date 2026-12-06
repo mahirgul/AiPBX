@@ -239,6 +239,44 @@ class AsteriskHelper {
         if (strpos($r, 'unavailable') !== false || strpos($r, 'unreachable') !== false) return 'down';
         return 'unknown';
     }
+
+    /**
+     * One user's SIP / WebRTC / mobile endpoint statuses from a
+     * getPJSIPStatuses() snapshot.
+     *
+     * The endpoint-key convention ("3001-sip", "3001-webrtc",
+     * "3001-mob-webrtc") lives here, not in each caller: My Phone, the browser
+     * phone and the mobile directory used to build the same keys by hand.
+     * Labels and priority stay in the callers — the browser phone shows DND
+     * before busy, the mobile directory also counts chat presence, My Phone
+     * only shows the idle pill.
+     *
+     * @param array<string, string> $statuses result of getPJSIPStatuses()
+     * @return array{sip: ?string, webrtc: ?string, mobile: ?string, available: bool}
+     */
+    public static function endpointStatuses(array $statuses, string $ext): array
+    {
+        $ext = trim($ext);
+        $at = static fn(string $suffix): ?string => $ext !== '' ? ($statuses[$ext . $suffix] ?? null) : null;
+        return [
+            'sip' => $at('-sip'),
+            'webrtc' => $at('-webrtc'),
+            'mobile' => $at('-mob-webrtc'),
+            // getPJSIPStatuses() returns [] both when Asterisk has no endpoints and
+            // when the CLI call failed; callers show "unknown" for that case.
+            'available' => $statuses !== [],
+        ];
+    }
+
+    /**
+     * The state My Phone shows as "online": the endpoint is registered but idle
+     * ("Not in use"). "In use" is online for the directory and browser phone,
+     * but My Phone deliberately shows only the idle state in that pill.
+     */
+    public static function isEndpointIdle(?string $raw): bool
+    {
+        return $raw !== null && stripos($raw, 'not in use') !== false;
+    }
 }
 
 /**

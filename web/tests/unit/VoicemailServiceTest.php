@@ -44,6 +44,16 @@ final class VoicemailServiceTest extends TestCase
         $this->assertNull(VoicemailService::audioPath('1001', 'Archive:12'), 'archived messages are not on the disk');
     }
 
+    public function testPlaybackResolvesTheMailboxWavAndItsUppercaseFallback(): void
+    {
+        $base = "{$this->spool}/1001/INBOX/msg0000";
+        $this->assertSame("{$base}.wav", VoicemailService::audioPath('1001', 'INBOX:msg0000', $this->spool));
+        unlink("{$base}.wav");
+        $this->assertSame("{$base}.WAV", VoicemailService::audioPath('1001', 'INBOX:msg0000', $this->spool));
+        $this->assertNull(VoicemailService::audioPath('1002', 'INBOX:msg0000', $this->spool));
+        $this->assertNull(VoicemailService::audioPath('1001', "INBOX:msg0000\n", $this->spool));
+    }
+
     public function testArchiveDaysOnlyWithTheBucket(): void
     {
         $this->assertSame('0', FileStorageService::validate(['storage_backend' => 'local', 'voicemail_archive_days' => '30'], '')['voicemail_archive_days']);

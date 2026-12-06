@@ -47,9 +47,9 @@ class QueueLogController extends BaseController
 
         $result = QueueLogRepository::searchAndParse($start_ts, $end_ts, $event_filter, $agent_filter, $search_query, $agent_map, $view_mode, $current_page, $page_size);
 
-        $format = $_GET['export'] ?? '';
-        if (in_array($format, ['pdf', 'xlsx'], true)) {
-            $limit = $format === 'pdf' ? ReportExport::PDF_MAX_ROWS : ReportExport::XLSX_MAX_ROWS;
+        $format = ReportExport::requestedFormat($_GET['export'] ?? null);
+        if ($format !== null) {
+            $limit = ReportExport::rowLimit($format);
             $all = QueueLogRepository::searchAndParse($start_ts, $end_ts, $event_filter, $agent_filter, $search_query, $agent_map, $view_mode, 1, $limit);
             ReportExport::send(static::exportDoc($all, $view_mode, $start_ts, $end_ts, array_filter([
                 t('queue_logs.col_event') => $event_filter,

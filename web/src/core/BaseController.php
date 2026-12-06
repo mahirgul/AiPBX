@@ -38,7 +38,8 @@ abstract class BaseController
     /** CSRF token submitted with the current form (empty when missing). */
     protected static function csrfToken(): string
     {
-        return (string) ($_POST['csrf_token'] ?? '');
+        $token = $_POST['csrf_token'] ?? '';
+        return is_string($token) ? $token : '';
     }
 
     /**

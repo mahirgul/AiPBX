@@ -33,8 +33,7 @@ class SecurityController extends BaseController
         $twoFactorEnabled = !empty($uData['two_factor_enabled']);
 
         if (static::isPost()) {
-            $csrf = $_POST['csrf_token'] ?? '';
-            if (!verifyCSRFToken($csrf)) {
+            if (!static::verifyCsrf()) {
                 $error = t('login.csrf_error');
             } else {
                 $action = $_POST['action'] ?? '';

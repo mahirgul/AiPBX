@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/PbxMcpOAuth.php';
 require_once dirname(__DIR__, 2) . '/web/src/asterisk_sync.php';
+require_once dirname(__DIR__, 2) . '/web/src/repositories/MyPhoneRepository.php';
 
 final class PbxMcpProposals
 {
@@ -174,7 +175,9 @@ final class PbxMcpProposals
                     throw new InvalidArgumentException(t('pbx_mcp.proposal_stale'));
                 }
                 $queueWasEmpty = $automatic && !DBHelper::fetchColumn('SELECT 1 FROM sys_pending_sync LIMIT 1');
-                $db->prepare('UPDATE sys_users SET dnd_enabled = ? WHERE id = ?')->execute([(int) $proposal['enabled'], $target['id']]);
+                // The stale check above guarantees this is a real change; the
+                // write itself stays in MyPhoneRepository.
+                MyPhoneRepository::setDnd((int) $target['id'], (bool) $proposal['enabled'], (bool) $target['dnd_enabled']);
                 markPendingSync('general_dialplan', 'extension', $proposal['extension'], $automatic ? 'Automatic MCP DND change' : 'Approved MCP DND change', 'update', $reviewer);
                 if ($queueWasEmpty) {
                     $pending = DBHelper::fetchOne("SELECT id, revision FROM sys_pending_sync WHERE domain = 'general_dialplan' AND entity_type = 'extension' AND entity_id = ?", [$proposal['extension']]) ?: null;

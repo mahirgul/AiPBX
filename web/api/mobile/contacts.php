@@ -45,9 +45,10 @@ foreach ($directory as $contact) {
         continue;
     }
 
-    $sipStatus = $pjsipStatuses["{$cExt}-sip"] ?? 'Unavailable';
-    $webrtcStatus = $pjsipStatuses["{$cExt}-webrtc"] ?? 'Unavailable';
-    $mobWebrtcStatus = $pjsipStatuses["{$cExt}-mob-webrtc"] ?? 'Unavailable';
+    $own = AsteriskHelper::endpointStatuses($pjsipStatuses, $cExt);
+    $sipStatus = $own['sip'] ?? 'Unavailable';
+    $webrtcStatus = $own['webrtc'] ?? 'Unavailable';
+    $mobWebrtcStatus = $own['mobile'] ?? 'Unavailable';
     $isChatOnline = isset($chatOnline[$cExt]);
 
     // Status: 'online' when active on any of SIP, WebRTC or chat

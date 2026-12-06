@@ -32,6 +32,18 @@ final class ReportExport
     public const PDF_MAX_ROWS = 2000;
     public const XLSX_MAX_ROWS = 100000;
 
+    /** Accept only an explicit PDF or XLSX request. */
+    public static function requestedFormat(mixed $raw): ?string
+    {
+        return is_string($raw) && in_array($raw, ['pdf', 'xlsx'], true) ? $raw : null;
+    }
+
+    /** Row cap for an export: the renderers cap again, this bounds the query. */
+    public static function rowLimit(string $format): int
+    {
+        return $format === 'xlsx' ? self::XLSX_MAX_ROWS : self::PDF_MAX_ROWS;
+    }
+
     /** @return array{title: string, sub: string, color: string, logo: ?string} */
     public static function brand(): array
     {

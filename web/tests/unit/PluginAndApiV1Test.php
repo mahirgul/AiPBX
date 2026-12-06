@@ -91,6 +91,46 @@ final class PluginAndApiV1Test extends TestCase
         $this->assertSame(1, PBXHelper::boolFlag($merged, 'is_active'));
     }
 
+    public function testPartialUpdatesUseTheRouteRecordAndPortalIdentityField(): void
+    {
+        $fields = [
+            'user' => 'user_id', 'extension' => 'user_id', 'trunk' => 'trunk_id',
+            'did_route' => 'route_id', 'outbound_route' => 'route_id', 'ivr' => 'ivr_id',
+            'time_condition' => 'tc_id', 'time_group' => 'tg_id', 'ring_group' => 'id',
+            'conference' => 'id', 'feature_code' => 'feature_id',
+        ];
+        foreach ($fields as $resource => $field) {
+            $saved = ['id' => 42, 'title' => 'Original', 'is_active' => 1];
+            $input = ['id' => 99, $field => 99, 'title' => 'Updated'];
+            $payload = ResourceNormalizer::mergeForService($resource, $saved, $input);
+            $this->assertSame(42, $payload[$field], $resource);
+            $this->assertSame(42, $payload['id'], $resource);
+            $this->assertSame('Updated', $payload['title'], $resource);
+            $this->assertSame(1, $payload['is_active'], $resource);
+        }
+    }
+
+    public function testStructuredApiFieldsUsePortalServiceShapes(): void
+    {
+        $routes = ResourceNormalizer::mergeForService('outbound_route', ['id' => 42], [
+            'trunks' => ['a', ['trunk_name' => 'b', 'callerid_override' => '123']],
+        ]);
+        $this->assertSame(['a', 'b'], $routes['trunk_name']);
+        $this->assertSame(['', '123'], $routes['trunk_cid']);
+        $this->assertSame([], ResourceNormalizer::mergeForService('outbound_route',
+            ['trunks_json' => '["a"]'], ['trunks' => []])['trunk_name']);
+        $this->assertSame([], ResourceNormalizer::mergeForService('time_condition',
+            ['rules_json' => '[{"day":"mon"}]'], ['rules' => []])['rules']);
+        $this->assertSame('2026-12-25', ResourceNormalizer::mergeForService('time_group',
+            ['holidays_json' => '["2026-12-24"]'], ['holidays' => ['2026-12-25']])['holidays']);
+        $this->assertSame('201,202', ResourceNormalizer::mergeForService('ring_group',
+            ['numbers_list' => '101'], ['members' => ['201', '202']])['numbers_list']);
+        $this->assertSame('', ResourceNormalizer::mergeForService('ring_group',
+            ['numbers_list' => '101'], ['members' => []])['numbers_list']);
+        $this->assertSame('admin,agent', ResourceNormalizer::mergeForService('feature_code',
+            [], ['allowed_roles' => ['admin', 'agent']])['allowed_roles']);
+    }
+
     public function testApiTokenLifecycleAndIpMatch(): void
     {
         $res = ApiTokenService::create([

@@ -42,22 +42,10 @@ if (($_GET['action'] ?? 'list') === 'play') {
     if (session_status() === PHP_SESSION_ACTIVE) {
         session_write_close();
     }
-    $archived = VoicemailService::archivedKey($ext, (string) ($_GET['id'] ?? ''));
-    if ($archived !== null) {
-        require_once __DIR__ . '/../../src/services/BucketFiles.php';
-        if (!BucketFiles::passthru($archived, ['Content-Type' => 'audio/wav', 'Cache-Control' => 'private, no-store'])) {
-            mobileError(t('api.err_audio_not_found'), 404);
-        }
-        exit;
-    }
-    $path = VoicemailService::audioPath($ext, (string) ($_GET['id'] ?? ''));
-    if ($path === null) {
+    $id = is_string($_GET['id'] ?? null) ? $_GET['id'] : '';
+    if (!VoicemailService::streamAudio($ext, $id, ['Cache-Control' => 'private, no-store'])) {
         mobileError(t('api.err_audio_not_found'), 404);
     }
-    header('Content-Type: audio/wav');
-    header('Content-Length: ' . filesize($path));
-    header('Cache-Control: private, no-store');
-    readfile($path);
     exit;
 }
 

@@ -15,7 +15,7 @@ class FaxSendController extends BaseController
         $user_ext = (string)($_SESSION['extension'] ?? '');
         $user_role = userEffectiveRole();
 
-        if (static::isPost() && !empty($_POST['cover_preview']) && verifyCSRFToken($_POST['csrf_token'] ?? '')) {
+        if (static::isPost() && !empty($_POST['cover_preview']) && static::verifyCsrf()) {
             $settings = FaxCoverService::settingsFor($_POST, (int) $user_id, (string) $user_role);
             // The settings page previews what is in its form, before it is saved.
             if (isset($_POST['fax_cover_company']) && $user_role === 'admin') {

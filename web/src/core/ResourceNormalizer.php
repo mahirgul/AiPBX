@@ -94,30 +94,26 @@ final class ResourceNormalizer
     {
         $merged = array_merge($existingRow, $input);
 
+        $identity = match ($resource) {
+            'user', 'extension' => 'user_id',
+            'trunk' => 'trunk_id',
+            'did_route', 'outbound_route' => 'route_id',
+            'ivr' => 'ivr_id',
+            'time_condition' => 'tc_id',
+            'time_group' => 'tg_id',
+            'feature_code' => 'feature_id',
+            'ring_group', 'conference' => 'id',
+            default => null,
+        };
+        // The API route selects the record. Services receive its stored ID
+        // through the same field used by their portal form.
+        if ($identity !== null && isset($existingRow['id'])) {
+            $merged['id'] = $existingRow['id'];
+            $merged[$identity] = (int) $existingRow['id'];
+        }
+
         switch ($resource) {
-            case 'user':
-            case 'extension':
-                if (isset($existingRow['id']) && !isset($merged['user_id'])) {
-                    $merged['user_id'] = (int)$existingRow['id'];
-                }
-                break;
-
-            case 'trunk':
-                if (isset($existingRow['id']) && !isset($merged['trunk_id'])) {
-                    $merged['trunk_id'] = (int)$existingRow['id'];
-                }
-                break;
-
-            case 'did_route':
-                if (isset($existingRow['id']) && !isset($merged['route_id'])) {
-                    $merged['route_id'] = (int)$existingRow['id'];
-                }
-                break;
-
             case 'outbound_route':
-                if (isset($existingRow['id']) && !isset($merged['route_id'])) {
-                    $merged['route_id'] = (int)$existingRow['id'];
-                }
                 // Map JSON `trunks: [{"trunk_name": "...", "callerid_override": "..."}]` or existing `trunks_json`
                 if (!isset($merged['trunk_name'])) {
                     $trunksList = $merged['trunks'] ?? null;
@@ -142,58 +138,26 @@ final class ResourceNormalizer
                 }
                 break;
 
-            case 'queue':
-                if (isset($existingRow['id']) && !isset($merged['queue_id'])) {
-                    $merged['queue_id'] = (int)$existingRow['id'];
-                }
-                if (!isset($merged['members']) && !empty($existingRow['members_json'])) {
-                    $merged['members'] = json_decode((string)$existingRow['members_json'], true) ?: [];
-                }
-                if (!isset($merged['static_members']) && !empty($existingRow['static_members_json'])) {
-                    $merged['static_members'] = json_decode((string)$existingRow['static_members_json'], true) ?: [];
-                }
-                if (!isset($merged['supervisors']) && !empty($existingRow['supervisors_json'])) {
-                    $merged['supervisors'] = json_decode((string)$existingRow['supervisors_json'], true) ?: [];
-                }
-                break;
-
-            case 'ivr':
-                if (isset($existingRow['id']) && !isset($merged['ivr_id'])) {
-                    $merged['ivr_id'] = (int)$existingRow['id'];
-                }
-                break;
-
             case 'time_condition':
-                if (isset($existingRow['id']) && !isset($merged['tc_id'])) {
-                    $merged['tc_id'] = (int)$existingRow['id'];
-                }
                 if (!isset($merged['rules']) && !empty($existingRow['rules_json'])) {
                     $merged['rules'] = json_decode((string)$existingRow['rules_json'], true) ?: [];
                 }
                 break;
 
             case 'time_group':
-                if (isset($existingRow['id']) && !isset($merged['tg_id'])) {
-                    $merged['tg_id'] = (int)$existingRow['id'];
-                }
-                if (!isset($merged['holidays']) && !empty($existingRow['holidays_json'])) {
-                    $hArr = json_decode((string)$existingRow['holidays_json'], true);
-                    if (is_array($hArr)) {
-                        $merged['holidays'] = implode(',', $hArr);
-                    }
+                $holidays = $merged['holidays'] ?? json_decode((string) ($existingRow['holidays_json'] ?? ''), true);
+                if (is_array($holidays)) {
+                    $merged['holidays'] = implode(',', $holidays);
                 }
                 break;
 
             case 'ring_group':
-                if (isset($merged['members']) && is_array($merged['members']) && !isset($merged['numbers_list'])) {
-                    $merged['numbers_list'] = implode(',', $merged['members']);
+                if (is_array($input['members'] ?? null) && !isset($input['numbers_list'])) {
+                    $merged['numbers_list'] = implode(',', $input['members']);
                 }
                 break;
 
             case 'feature_code':
-                if (isset($existingRow['id']) && !isset($merged['feature_id'])) {
-                    $merged['feature_id'] = (int)$existingRow['id'];
-                }
                 if (isset($merged['allowed_roles']) && is_array($merged['allowed_roles'])) {
                     $merged['allowed_roles'] = implode(',', $merged['allowed_roles']);
                 }

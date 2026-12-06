@@ -40,7 +40,6 @@ class TwoFactorLoginController extends BaseController
                 return;
             }
 
-            $csrf = $_POST['csrf_token'] ?? '';
             // Brute force: failed 2FA attempts were logged but the lockout was
             // not checked — someone knowing the password could try the 6-digit
             // code without limit. The same IP/user lockout as the web login.
@@ -50,7 +49,7 @@ class TwoFactorLoginController extends BaseController
                 static::redirect('/login');
                 return;
             }
-            if (!verifyCSRFToken($csrf)) {
+            if (!static::verifyCsrf()) {
                 $error = t('login.csrf_error');
             } else {
                 $authMode = $_POST['auth_mode'] ?? 'totp';

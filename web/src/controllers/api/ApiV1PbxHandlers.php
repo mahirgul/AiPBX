@@ -824,7 +824,7 @@ final class ApiV1PbxHandlers
 
         if ($method === 'POST' && $subAction === 'toggle') {
             ApiRequestContext::requireScope('queues:write');
-            $res = PBXHelper::toggleStatus('pbx_queues', (int)$idStr, ApiRequestContext::csrfToken());
+            $res = QueueService::toggleStatus((int)$idStr, ApiRequestContext::csrfToken());
             $saved = DBHelper::fetchOne('SELECT * FROM pbx_queues WHERE id = ?', [(int)$idStr]);
             ApiResponse::fromServiceResult($res, $saved ? ResourceNormalizer::sanitizeRow($saved) : null);
         }
@@ -835,7 +835,7 @@ final class ApiV1PbxHandlers
             if (!$existing) {
                 ApiResponse::error('NOT_FOUND', 'Queue not found.', 404);
             }
-            $payload = ResourceNormalizer::mergeForService('queue', $existing, ApiRequestContext::jsonBody());
+            $payload = QueueService::editPayload($existing, ApiRequestContext::jsonBody());
             $res = QueueService::saveQueue($payload);
             $saved = DBHelper::fetchOne('SELECT * FROM pbx_queues WHERE id = ?', [(int)$idStr]);
             ApiResponse::fromServiceResult($res, $saved ? ResourceNormalizer::sanitizeRow($saved) : null);

@@ -16,7 +16,7 @@ class InboundNormController extends BaseController
 
         if (static::isPost() && ($_POST['action'] ?? '') === 'simulate') {
             header('Content-Type: application/json; charset=utf-8');
-            if (!verifyCSRFToken($_POST['csrf_token'] ?? '')) {
+            if (!static::verifyCsrf()) {
                 echo json_encode(['success' => false]);
                 exit;
             }

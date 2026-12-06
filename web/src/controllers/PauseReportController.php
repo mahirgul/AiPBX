@@ -23,8 +23,8 @@ class PauseReportController extends BaseController
         $agent_filter = trim($_GET['agent_filter'] ?? '');
         $reason_filter = trim($_GET['reason_filter'] ?? '');
 
-        $format = $_GET['export'] ?? '';
-        $exporting = in_array($format, ['pdf', 'xlsx'], true);
+        $format = ReportExport::requestedFormat($_GET['export'] ?? null);
+        $exporting = $format !== null;
         // The page lists the latest 500; an export takes all of the period.
         $logs = PauseReportRepository::search($start_date, $end_date, $can_view_all, $user_ext, $agent_filter, $reason_filter, $exporting ? ReportExport::XLSX_MAX_ROWS : 500);
 
@@ -47,7 +47,7 @@ class PauseReportController extends BaseController
         arsort($reasons_count);
         $top_reason = !empty($reasons_count) ? array_key_first($reasons_count) : '-';
 
-        if ($exporting) {
+        if ($format !== null) {
             ReportExport::send(static::exportDoc($logs, $start_date, $end_date, array_filter([
                 t('pause_reports.field_agent_filter') => $agent_filter,
                 t('pause_reports.field_reason_filter') => $reason_filter,

@@ -273,6 +273,17 @@ final class AssistantPlanServiceTest extends TestCase
                  'arguments' => ['extension' => '19009', 'enabled' => true]];
         $change = AssistantPlanService::apply($plan, 'enable DND for 19009');
         $this->assertSame(1, (int) getDB()->query("SELECT dnd_enabled FROM sys_users WHERE id = $id")->fetchColumn());
+        $pending = $db->prepare("SELECT domain, entity_id, revision FROM sys_pending_sync
+            WHERE (domain = 'extensions' AND entity_id = '19009')
+                OR (domain = 'general_dialplan' AND entity_type = 'general_dialplan' AND entity_id = 'dialplan')
+            ORDER BY domain");
+        $pending->execute();
+        $before = $pending->fetchAll(PDO::FETCH_ASSOC);
+        $this->assertCount(2, $before);
+        AssistantPlanService::apply($plan, 'repeat DND for 19009');
+        $pending->execute();
+        $this->assertSame($before, $pending->fetchAll(PDO::FETCH_ASSOC));
+
         AssistantPlanService::rollback($change);
         $this->assertSame(0, (int) getDB()->query("SELECT dnd_enabled FROM sys_users WHERE id = $id")->fetchColumn());
         $this->assertSame('203', getDB()->query("SELECT call_forward_number FROM sys_users WHERE id = $id")->fetchColumn());
