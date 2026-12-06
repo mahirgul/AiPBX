@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../file_helper.php';
 require_once __DIR__ . '/../priv_helper.php';
+require_once __DIR__ . '/../secret_box.php';
 
 /**
  * Admin → E-mail: SMTP relay settings. The portal does not send mail itself:
@@ -64,9 +65,9 @@ class MailSettingsService
             'mail_sync_postfix' => $sync_postfix,
         ];
 
-        // Only update password if not blank
+        // Only update password if not blank (stored encrypted via SecretBox)
         if ($pass !== '') {
-            $settings['mail_smtp_pass'] = $pass;
+            $settings['mail_smtp_pass'] = SecretBox::encrypt($pass);
         }
 
         $stmt = $db->prepare('INSERT INTO sys_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)');
@@ -79,7 +80,9 @@ class MailSettingsService
         if ($sync_postfix === 'yes') {
             $current_pass = $pass;
             if ($current_pass === '') {
-                $current_pass = (string)getSystemSetting('mail_smtp_pass', '');
+                $rawPass = (string)getSystemSetting('mail_smtp_pass', '');
+                $decPass = SecretBox::decrypt($rawPass);
+                $current_pass = $decPass !== '' ? $decPass : $rawPass;
             }
             $postfix_res = self::syncPostfix($host, $port, $security, $auth, $user, $current_pass);
             if (!$postfix_res['success']) {

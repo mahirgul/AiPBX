@@ -264,7 +264,8 @@ def rtcp_summary(text: str) -> Optional[dict]:
             "jitter": _rtcp_int(report.get("jitter", report.get("ia_jitter"))),
         }
 
-    name = _RTCP_TYPES.get(int(rtype), "") if str(rtype).isdigit() else ""
+    rtype_str = str(rtype)
+    name = _RTCP_TYPES.get(int(rtype_str), "") if (rtype_str.isascii() and rtype_str.isdigit()) else ""
     label = "RTCP %s" % (name or rtype) if (name or rtype != "") else "RTCP"
     summary = {
         "first_line": ("RTCP %s SSRC=%s" % (name, ssrc)).strip()[:160] if name

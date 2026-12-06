@@ -133,12 +133,16 @@ func (s *Server) HandleCreateDirectConversation(w http.ResponseWriter, r *http.R
 	var body struct {
 		TargetExtension string `json:"target_extension"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.TargetExtension == "" {
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "target_extension is required.")
 		return
 	}
 
 	targetExt := strings.TrimSpace(body.TargetExtension)
+	if targetExt == "" {
+		writeJSONError(w, http.StatusBadRequest, "target_extension is required.")
+		return
+	}
 	if targetExt == user.Extension {
 		writeJSONError(w, http.StatusBadRequest, "You cannot start a conversation with yourself.")
 		return

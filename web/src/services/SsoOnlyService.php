@@ -66,7 +66,7 @@ final class SsoOnlyService
     /** During recovery the password works for administrators only. */
     public static function roleMayUsePassword(string $role): bool
     {
-        return !self::isActive() || $role === 'admin';
+        return !self::isActive() || (self::inRecovery() && $role === 'admin');
     }
 
     public static function saveSettings(array $post): array

@@ -604,14 +604,28 @@ function requireRole($allowed_roles) {
             http_response_code(403);
             exit;
         }
-        $cc_modules = ['cc_agent', 'queue_monitor', 'cc_board', 'cc_reports'];
-        foreach ($cc_modules as $cm) {
-            if (hasModulePermission($cm, 'access') || hasModulePermission($cm, 'view')) {
-                return;
+        $readOnlyAllowed = in_array('read_only_admin', $allowed_roles, true);
+        if ($readOnlyAllowed) {
+            $cc_modules = ['cc_agent', 'queue_monitor', 'cc_board', 'cc_reports'];
+            foreach ($cc_modules as $cm) {
+                if (hasModulePermission($cm, 'access') || hasModulePermission($cm, 'view')) {
+                    return;
+                }
             }
-        }
-        if ($setForAllRoles($cc_modules)) {
-            $forbidden();
+            if ($setForAllRoles($cc_modules)) {
+                $forbidden();
+            }
+        } else {
+            // Mutating call-center actions must never pass via view-only board/report permissions.
+            $cc_write_modules = ['cc_agent', 'queue_monitor'];
+            foreach ($cc_write_modules as $cm) {
+                if (hasModulePermission($cm, 'edit') || hasModulePermission($cm, 'access')) {
+                    return;
+                }
+            }
+            if ($setForAllRoles($cc_write_modules)) {
+                $forbidden();
+            }
         }
     }
 
