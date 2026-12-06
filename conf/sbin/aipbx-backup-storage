@@ -544,6 +544,7 @@ def main(args):
             path, count, days = params
             if cfg['mode'] == 'restic':
                 snapshot(cfg, Path(path), work, count, days)
+            print(cfg['mode'])
         elif operation == 'push' and len(params) == 2:
             if cfg['type'] != 'none':
                 push_archive(cfg, Path(params[0]), params[1], work)
