@@ -2,8 +2,8 @@
 require_once __DIR__ . '/PhoneTemplate.php';
 
 /**
- * Yealink T3x/T4x/T5x: <mac>.cfg (lowercase MAC) in Yealink's key = value
- * format. The shared y0000000000xx.cfg is not served: everything is in the
+ * Yealink T19/T2x/T3x/T4x/T5x, AX83H, W60B–W90B DECT and CP9xx: <mac>.cfg (lowercase MAC)
+ * in Yealink's key = value format. The shared y0000000000xx.cfg is not served: everything is in the
  * per-phone file.
  */
 final class YealinkTemplate extends PhoneTemplate
@@ -17,6 +17,8 @@ final class YealinkTemplate extends PhoneTemplate
         'en' => 'English', 'tr' => 'Turkish', 'de' => 'German', 'fr' => 'French', 'es' => 'Spanish',
         'it' => 'Italian', 'pt' => 'Portuguese', 'ru' => 'Russian', 'pl' => 'Polish', 'nl' => 'Dutch',
         'cs' => 'Czech', 'sv' => 'Swedish', 'uk' => 'Ukrainian', 'hu' => 'Hungarian',
+        'da' => 'Danish', 'fi' => 'Finnish', 'nb' => 'Norwegian', 'ro' => 'Romanian',
+        'bg' => 'Bulgarian', 'el' => 'Greek', 'hr' => 'Croatian', 'sr' => 'Serbian',
     ];
 
     public function vendor(): string
@@ -68,13 +70,17 @@ final class YealinkTemplate extends PhoneTemplate
         }
 
         $lines[] = '';
+        $lines[] = 'local_time.dhcp_time = 0';
         $lines[] = 'local_time.ntp_server1 = ' . self::clean($ctx['ntp'], 255);
         $lines[] = 'local_time.time_zone = ' . self::offsetHours((int) $ctx['utc_offset']);
+        $lines[] = 'local_time.summer_time = 2';
         $lines[] = 'lang.gui = ' . (self::LANGUAGES[$ctx['language']] ?? 'English');
         $lines[] = 'lang.wui = ' . (self::LANGUAGES[$ctx['language']] ?? 'English');
         // Pressing a ringing BLF key picks the call up with *21<extension>.
         $lines[] = 'features.pickup.direct_pickup_enable = 1';
         $lines[] = 'features.pickup.direct_pickup_code = ' . self::clean($ctx['pickup_prefix']);
+        $lines[] = 'features.blf_led_mode = 1';
+        $lines[] = 'features.enhanced_dss_keys.enable = 1';
         $lines[] = 'static.security.user_password = admin:' . self::clean($ctx['admin_password'], 128);
 
         if (!empty($ctx['keys'])) {
@@ -118,6 +124,8 @@ final class YealinkTemplate extends PhoneTemplate
             "{$a}.outbound_proxy.1.address = " . self::clean($ctx['proxy'], 255),
             "{$a}.outbound_proxy.1.port = " . ($ctx['proxy'] !== '' ? (int) $ctx['port'] : ''),
             "{$a}.srtp_encryption = " . (int) $ctx['srtp'],
+            "{$a}.nat.udp_update_enable = 3",
+            "{$a}.dtmf.type = 1",
             "{$a}.subscribe_mwi = 1",
             "voice_mail.number.{$n} = " . self::clean($ctx['voicemail']),
         ];

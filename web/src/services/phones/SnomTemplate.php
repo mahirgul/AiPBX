@@ -105,8 +105,8 @@ final class SnomTemplate extends PhoneTemplate
             ['http_user', 'admin', null],
             ['http_pass', self::xml($ctx['admin_password'], 128), null],
         );
-        // The D865's new web interface has its own logins; the settings above still serve its old one.
-        if ($ctx['model'] === 'snom-d865') {
+        // The D8xx series' new web interface has its own logins; the settings above still serve its old one.
+        if (str_starts_with($ctx['model'], 'snom-d8')) {
             $s[] = ['webserver_admin_name', 'admin', null];
             $s[] = ['webserver_admin_password', self::xml($ctx['admin_password'], 128), null];
             $s[] = ['webserver_user_name', 'user', null];
