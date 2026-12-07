@@ -7,6 +7,7 @@ require_once __DIR__ . '/CiscoSpaTemplate.php';
 require_once __DIR__ . '/CiscoCallManagerTemplate.php';
 require_once __DIR__ . '/PolyTemplate.php';
 require_once __DIR__ . '/NecTemplate.php';
+require_once __DIR__ . '/GigasetTemplate.php';
 
 /** The template of each vendor. */
 final class PhoneTemplates
@@ -22,6 +23,7 @@ final class PhoneTemplates
             'cisco-cm' => new CiscoCallManagerTemplate(),
             'poly' => new PolyTemplate(),
             'nec' => new NecTemplate(),
+            'gigaset' => new GigasetTemplate(),
             default => null,
         };
     }
