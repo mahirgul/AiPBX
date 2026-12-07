@@ -12,15 +12,47 @@
 final class PhoneModels
 {
     public const MODELS = [
-        // Yealink (EXP43: 20 keys x 3 pages per module)
+        // Yealink (EXP40: 20x2; EXP43/EXP50: 20x3 per module)
+        'yealink-t19pe2' => ['vendor' => 'yealink', 'label' => 'Yealink T19P E2', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
+        'yealink-t21pe2' => ['vendor' => 'yealink', 'label' => 'Yealink T21P E2', 'keys' => 2, 'exp_keys' => 0, 'exp_max' => 0],
+        'yealink-t23g' => ['vendor' => 'yealink', 'label' => 'Yealink T23G', 'keys' => 3, 'exp_keys' => 0, 'exp_max' => 0],
+        'yealink-t27g' => ['vendor' => 'yealink', 'label' => 'Yealink T27G', 'keys' => 21, 'exp_keys' => 40, 'exp_max' => 6],
+        'yealink-t29g' => ['vendor' => 'yealink', 'label' => 'Yealink T29G', 'keys' => 27, 'exp_keys' => 40, 'exp_max' => 6],
+        'yealink-t30' => ['vendor' => 'yealink', 'label' => 'Yealink T30', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
+        'yealink-t30p' => ['vendor' => 'yealink', 'label' => 'Yealink T30P', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
+        'yealink-t31' => ['vendor' => 'yealink', 'label' => 'Yealink T31', 'keys' => 2, 'exp_keys' => 0, 'exp_max' => 0],
+        'yealink-t31p' => ['vendor' => 'yealink', 'label' => 'Yealink T31P', 'keys' => 2, 'exp_keys' => 0, 'exp_max' => 0],
         'yealink-t31g' => ['vendor' => 'yealink', 'label' => 'Yealink T31G', 'keys' => 2, 'exp_keys' => 0, 'exp_max' => 0],
+        'yealink-t31w' => ['vendor' => 'yealink', 'label' => 'Yealink T31W', 'keys' => 2, 'exp_keys' => 0, 'exp_max' => 0],
+        'yealink-t33p' => ['vendor' => 'yealink', 'label' => 'Yealink T33P', 'keys' => 4, 'exp_keys' => 0, 'exp_max' => 0],
         'yealink-t33g' => ['vendor' => 'yealink', 'label' => 'Yealink T33G', 'keys' => 4, 'exp_keys' => 0, 'exp_max' => 0],
+        'yealink-t34w' => ['vendor' => 'yealink', 'label' => 'Yealink T34W', 'keys' => 4, 'exp_keys' => 0, 'exp_max' => 0],
+        'yealink-t40g' => ['vendor' => 'yealink', 'label' => 'Yealink T40G', 'keys' => 3, 'exp_keys' => 0, 'exp_max' => 0],
+        'yealink-t41s' => ['vendor' => 'yealink', 'label' => 'Yealink T41S', 'keys' => 15, 'exp_keys' => 0, 'exp_max' => 0],
+        'yealink-t42s' => ['vendor' => 'yealink', 'label' => 'Yealink T42S', 'keys' => 15, 'exp_keys' => 0, 'exp_max' => 0],
+        'yealink-t42u' => ['vendor' => 'yealink', 'label' => 'Yealink T42U', 'keys' => 15, 'exp_keys' => 0, 'exp_max' => 0],
         'yealink-t43u' => ['vendor' => 'yealink', 'label' => 'Yealink T43U', 'keys' => 21, 'exp_keys' => 0, 'exp_max' => 0],
+        'yealink-t44u' => ['vendor' => 'yealink', 'label' => 'Yealink T44U', 'keys' => 21, 'exp_keys' => 0, 'exp_max' => 0],
+        'yealink-t44w' => ['vendor' => 'yealink', 'label' => 'Yealink T44W', 'keys' => 21, 'exp_keys' => 0, 'exp_max' => 0],
+        'yealink-t46s' => ['vendor' => 'yealink', 'label' => 'Yealink T46S', 'keys' => 27, 'exp_keys' => 60, 'exp_max' => 6],
         'yealink-t46u' => ['vendor' => 'yealink', 'label' => 'Yealink T46U', 'keys' => 27, 'exp_keys' => 60, 'exp_max' => 3],
+        'yealink-t48s' => ['vendor' => 'yealink', 'label' => 'Yealink T48S', 'keys' => 29, 'exp_keys' => 60, 'exp_max' => 6],
         'yealink-t48u' => ['vendor' => 'yealink', 'label' => 'Yealink T48U', 'keys' => 29, 'exp_keys' => 60, 'exp_max' => 3],
+        'yealink-t53' => ['vendor' => 'yealink', 'label' => 'Yealink T53', 'keys' => 21, 'exp_keys' => 60, 'exp_max' => 3],
         'yealink-t53w' => ['vendor' => 'yealink', 'label' => 'Yealink T53W', 'keys' => 21, 'exp_keys' => 0, 'exp_max' => 0],
         'yealink-t54w' => ['vendor' => 'yealink', 'label' => 'Yealink T54W', 'keys' => 27, 'exp_keys' => 60, 'exp_max' => 3],
         'yealink-t57w' => ['vendor' => 'yealink', 'label' => 'Yealink T57W', 'keys' => 29, 'exp_keys' => 60, 'exp_max' => 3],
+        'yealink-t58a' => ['vendor' => 'yealink', 'label' => 'Yealink T58A', 'keys' => 27, 'exp_keys' => 60, 'exp_max' => 3],
+        'yealink-t58w' => ['vendor' => 'yealink', 'label' => 'Yealink T58W', 'keys' => 27, 'exp_keys' => 60, 'exp_max' => 3],
+        'yealink-ax83h' => ['vendor' => 'yealink', 'label' => 'Yealink AX83H (Wi-Fi)', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
+        'yealink-w60b' => ['vendor' => 'yealink', 'label' => 'Yealink W60B (DECT)', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
+        'yealink-w70b' => ['vendor' => 'yealink', 'label' => 'Yealink W70B (DECT)', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
+        'yealink-w80b' => ['vendor' => 'yealink', 'label' => 'Yealink W80B (DECT)', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
+        'yealink-w90b' => ['vendor' => 'yealink', 'label' => 'Yealink W90B (DECT)', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
+        'yealink-cp920' => ['vendor' => 'yealink', 'label' => 'Yealink CP920', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
+        'yealink-cp925' => ['vendor' => 'yealink', 'label' => 'Yealink CP925', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
+        'yealink-cp960' => ['vendor' => 'yealink', 'label' => 'Yealink CP960', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
+        'yealink-cp965' => ['vendor' => 'yealink', 'label' => 'Yealink CP965', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
         // Grandstream (multi-purpose keys; GXP2200EXT not written yet)
         'grandstream-grp2612' => ['vendor' => 'grandstream', 'label' => 'Grandstream GRP2612', 'keys' => 2, 'exp_keys' => 0, 'exp_max' => 0],
         'grandstream-grp2614' => ['vendor' => 'grandstream', 'label' => 'Grandstream GRP2614', 'keys' => 4, 'exp_keys' => 0, 'exp_max' => 0],
@@ -33,13 +65,36 @@ final class PhoneModels
         'fanvil-x5u' => ['vendor' => 'fanvil', 'label' => 'Fanvil X5U', 'keys' => 48, 'exp_keys' => 0, 'exp_max' => 0],
         'fanvil-x6u' => ['vendor' => 'fanvil', 'label' => 'Fanvil X6U', 'keys' => 60, 'exp_keys' => 0, 'exp_max' => 0],
         // Snom (D7 module: 18 keys, numbered after the phone's keys)
+        'snom-d120' => ['vendor' => 'snom', 'label' => 'Snom D120', 'keys' => 4, 'exp_keys' => 0, 'exp_max' => 0],
+        'snom-d140' => ['vendor' => 'snom', 'label' => 'Snom D140', 'keys' => 2, 'exp_keys' => 0, 'exp_max' => 0],
+        'snom-d150' => ['vendor' => 'snom', 'label' => 'Snom D150', 'keys' => 2, 'exp_keys' => 0, 'exp_max' => 0],
+        'snom-d305' => ['vendor' => 'snom', 'label' => 'Snom D305', 'keys' => 4, 'exp_keys' => 0, 'exp_max' => 0],
         'snom-d315' => ['vendor' => 'snom', 'label' => 'Snom D315', 'keys' => 5, 'exp_keys' => 0, 'exp_max' => 0],
+        'snom-d335' => ['vendor' => 'snom', 'label' => 'Snom D335', 'keys' => 32, 'exp_keys' => 18, 'exp_max' => 3],
+        'snom-d345' => ['vendor' => 'snom', 'label' => 'Snom D345', 'keys' => 12, 'exp_keys' => 18, 'exp_max' => 3],
+        'snom-d375' => ['vendor' => 'snom', 'label' => 'Snom D375', 'keys' => 12, 'exp_keys' => 18, 'exp_max' => 3],
         'snom-d385' => ['vendor' => 'snom', 'label' => 'Snom D385', 'keys' => 12, 'exp_keys' => 18, 'exp_max' => 3],
+        'snom-d712' => ['vendor' => 'snom', 'label' => 'Snom D712', 'keys' => 5, 'exp_keys' => 18, 'exp_max' => 3],
+        'snom-d713' => ['vendor' => 'snom', 'label' => 'Snom D713', 'keys' => 4, 'exp_keys' => 18, 'exp_max' => 3],
         'snom-d715' => ['vendor' => 'snom', 'label' => 'Snom D715', 'keys' => 5, 'exp_keys' => 18, 'exp_max' => 3],
+        'snom-d717' => ['vendor' => 'snom', 'label' => 'Snom D717', 'keys' => 3, 'exp_keys' => 18, 'exp_max' => 3],
+        'snom-d725' => ['vendor' => 'snom', 'label' => 'Snom D725', 'keys' => 18, 'exp_keys' => 18, 'exp_max' => 3],
         'snom-d735' => ['vendor' => 'snom', 'label' => 'Snom D735', 'keys' => 32, 'exp_keys' => 18, 'exp_max' => 3],
+        'snom-d745' => ['vendor' => 'snom', 'label' => 'Snom D745', 'keys' => 8, 'exp_keys' => 18, 'exp_max' => 3],
+        'snom-d765' => ['vendor' => 'snom', 'label' => 'Snom D765', 'keys' => 16, 'exp_keys' => 18, 'exp_max' => 3],
         'snom-d785' => ['vendor' => 'snom', 'label' => 'Snom D785', 'keys' => 24, 'exp_keys' => 18, 'exp_max' => 3],
-        // 10 keys on 4 pages (data sheet). The D8C module's numbering is not confirmed, so none is written.
+        // D8xx series (multi-page keys). D8C module numbering is not confirmed, so none is written.
+        'snom-d812' => ['vendor' => 'snom', 'label' => 'Snom D812', 'keys' => 32, 'exp_keys' => 0, 'exp_max' => 0],
+        'snom-d815' => ['vendor' => 'snom', 'label' => 'Snom D815', 'keys' => 32, 'exp_keys' => 0, 'exp_max' => 0],
+        'snom-d862' => ['vendor' => 'snom', 'label' => 'Snom D862', 'keys' => 32, 'exp_keys' => 0, 'exp_max' => 0],
         'snom-d865' => ['vendor' => 'snom', 'label' => 'Snom D865', 'keys' => 40, 'exp_keys' => 0, 'exp_max' => 0],
+        'snom-d892' => ['vendor' => 'snom', 'label' => 'Snom D892', 'keys' => 40, 'exp_keys' => 0, 'exp_max' => 0],
+        'snom-d895' => ['vendor' => 'snom', 'label' => 'Snom D895', 'keys' => 40, 'exp_keys' => 0, 'exp_max' => 0],
+        'snom-m400' => ['vendor' => 'snom', 'label' => 'Snom M400 (DECT)', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
+        'snom-m700' => ['vendor' => 'snom', 'label' => 'Snom M700 (DECT)', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
+        'snom-m900' => ['vendor' => 'snom', 'label' => 'Snom M900 (DECT)', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
+        'snom-c520' => ['vendor' => 'snom', 'label' => 'Snom C520', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
+        'snom-c620' => ['vendor' => 'snom', 'label' => 'Snom C620', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
         // Cisco SPA (Linksys-style XML; SPA500S: 32 keys per module)
         'cisco-spa303' => ['vendor' => 'cisco', 'label' => 'Cisco SPA303', 'keys' => 3, 'exp_keys' => 0, 'exp_max' => 0],
         'cisco-spa504g' => ['vendor' => 'cisco', 'label' => 'Cisco SPA504G', 'keys' => 4, 'exp_keys' => 32, 'exp_max' => 2],
@@ -80,12 +135,24 @@ final class PhoneModels
         'nec-dt750' => ['vendor' => 'nec', 'label' => 'NEC DT750', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
         'nec-dt820' => ['vendor' => 'nec', 'label' => 'NEC DT820', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
         'nec-dt830' => ['vendor' => 'nec', 'label' => 'NEC DT830', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
+        // Gigaset PRO (N-series DECT bases & Maxwell desk phones)
+        'gigaset-n510' => ['vendor' => 'gigaset', 'label' => 'Gigaset N510 IP PRO (DECT)', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
+        'gigaset-n670' => ['vendor' => 'gigaset', 'label' => 'Gigaset N670 IP PRO (DECT)', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
+        'gigaset-n720' => ['vendor' => 'gigaset', 'label' => 'Gigaset N720 IP PRO (DECT)', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
+        'gigaset-n870' => ['vendor' => 'gigaset', 'label' => 'Gigaset N870 IP PRO (DECT)', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
+        'gigaset-maxwell-basic' => ['vendor' => 'gigaset', 'label' => 'Gigaset Maxwell Basic', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
+        'gigaset-maxwell-2' => ['vendor' => 'gigaset', 'label' => 'Gigaset Maxwell 2', 'keys' => 8, 'exp_keys' => 0, 'exp_max' => 0],
+        'gigaset-maxwell-3' => ['vendor' => 'gigaset', 'label' => 'Gigaset Maxwell 3', 'keys' => 8, 'exp_keys' => 0, 'exp_max' => 0],
+        'gigaset-maxwell-4' => ['vendor' => 'gigaset', 'label' => 'Gigaset Maxwell 4', 'keys' => 8, 'exp_keys' => 0, 'exp_max' => 0],
+        'gigaset-maxwell-10' => ['vendor' => 'gigaset', 'label' => 'Gigaset Maxwell 10', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
+        'gigaset-c530ip' => ['vendor' => 'gigaset', 'label' => 'Gigaset C530 IP', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
+        'gigaset-dx800a' => ['vendor' => 'gigaset', 'label' => 'Gigaset DX800A', 'keys' => 6, 'exp_keys' => 0, 'exp_max' => 0],
     ];
 
     public const VENDORS = [
         'yealink' => 'Yealink', 'grandstream' => 'Grandstream', 'fanvil' => 'Fanvil',
         'snom' => 'Snom', 'cisco' => 'Cisco SPA', 'cisco-cm' => 'Cisco (CallManager)',
-        'poly' => 'Poly', 'nec' => 'NEC',
+        'poly' => 'Poly', 'nec' => 'NEC', 'gigaset' => 'Gigaset',
     ];
 
     /**
@@ -105,6 +172,7 @@ final class PhoneModels
         'snom' => ['000413'],
         'poly' => ['0004f2', '64167f', '482567'],
         'nec' => ['0060b9'],
+        'gigaset' => ['002104', '581626'],
     ];
 
     /**
@@ -113,12 +181,27 @@ final class PhoneModels
      * More than one lets a "line" key carry a device-only extension (docs/phones.md).
      */
     private const ACCOUNTS = [
-        'yealink-t31g' => 2, 'yealink-t33g' => 4, 'yealink-t43u' => 12, 'yealink-t46u' => 16,
-        'yealink-t48u' => 16, 'yealink-t53w' => 12, 'yealink-t54w' => 16, 'yealink-t57w' => 16,
+        'yealink-t19pe2' => 1, 'yealink-t21pe2' => 2, 'yealink-t23g' => 3, 'yealink-t27g' => 6,
+        'yealink-t29g' => 16, 'yealink-t30' => 1, 'yealink-t30p' => 1, 'yealink-t31' => 2,
+        'yealink-t31p' => 2, 'yealink-t31g' => 2, 'yealink-t31w' => 2, 'yealink-t33p' => 4,
+        'yealink-t33g' => 4, 'yealink-t34w' => 4, 'yealink-t40g' => 3, 'yealink-t41s' => 6,
+        'yealink-t42s' => 12, 'yealink-t42u' => 12, 'yealink-t43u' => 12, 'yealink-t44u' => 12,
+        'yealink-t44w' => 12, 'yealink-t46s' => 16, 'yealink-t46u' => 16, 'yealink-t48s' => 16,
+        'yealink-t48u' => 16, 'yealink-t53' => 12, 'yealink-t53w' => 12, 'yealink-t54w' => 16,
+        'yealink-t57w' => 16, 'yealink-t58a' => 16, 'yealink-t58w' => 16, 'yealink-ax83h' => 4,
+        'yealink-w60b' => 8, 'yealink-w70b' => 10, 'yealink-w80b' => 10, 'yealink-w90b' => 10,
         'grandstream-grp2612' => 2, 'grandstream-grp2614' => 4, 'grandstream-gxp2135' => 4,
         'grandstream-gxp2160' => 4, 'grandstream-gxp2170' => 4,
-        'snom-d315' => 4, 'snom-d385' => 12, 'snom-d715' => 4, 'snom-d735' => 12,
-        'snom-d785' => 12, 'snom-d865' => 12,
+        'snom-d120' => 2, 'snom-d140' => 2, 'snom-d150' => 2, 'snom-d305' => 4,
+        'snom-d315' => 4, 'snom-d335' => 12, 'snom-d345' => 12, 'snom-d375' => 12,
+        'snom-d385' => 12, 'snom-d712' => 4, 'snom-d713' => 4, 'snom-d715' => 4,
+        'snom-d717' => 6, 'snom-d725' => 12, 'snom-d735' => 12, 'snom-d745' => 12,
+        'snom-d765' => 12, 'snom-d785' => 12, 'snom-d812' => 8, 'snom-d815' => 8,
+        'snom-d862' => 12, 'snom-d865' => 12, 'snom-d892' => 12, 'snom-d895' => 12,
+        'snom-m400' => 10, 'snom-m700' => 10, 'snom-m900' => 10, 'snom-c520' => 3, 'snom-c620' => 3,
+        'gigaset-n510' => 6, 'gigaset-n670' => 20, 'gigaset-n720' => 20, 'gigaset-n870' => 20,
+        'gigaset-maxwell-basic' => 4, 'gigaset-maxwell-2' => 6, 'gigaset-maxwell-3' => 6,
+        'gigaset-maxwell-4' => 6, 'gigaset-maxwell-10' => 12, 'gigaset-c530ip' => 6, 'gigaset-dx800a' => 6,
     ];
 
     public static function accountCount(string $model): int
