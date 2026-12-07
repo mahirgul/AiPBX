@@ -44,6 +44,11 @@ class AiCallAnalysisController extends BaseController
                         }
 
                         CdrAiService::saveQaSettings($_POST);
+                        require_once dirname(__DIR__) . '/services/ai/AiMemoryService.php';
+                        AiMemoryService::saveSettings(
+                            !empty($_POST['ai_memory_enabled']),
+                            (int) ($_POST['ai_memory_retention_days'] ?? AiMemoryService::DEFAULT_RETENTION_DAYS)
+                        );
                         $message = t('common.saved', 'Saved.');
                         $activeTab = 'settings';
                     } elseif (isset($_POST['cancel_job'])) {
@@ -66,12 +71,14 @@ class AiCallAnalysisController extends BaseController
             $jobs = [];
         }
 
+        require_once dirname(__DIR__) . '/services/ai/AiMemoryService.php';
         static::renderPage('ai_call_analysis/index', [
-            'plugin_enabled' => $pluginEnabled,
-            'active_tab'     => $activeTab,
-            'qa_settings'    => CdrAiService::qaSettings(),
-            'jobs'           => $jobs,
-            'csrf_token'     => getCSRFToken(),
+            'plugin_enabled'  => $pluginEnabled,
+            'active_tab'      => $activeTab,
+            'qa_settings'     => CdrAiService::qaSettings(),
+            'memory_settings' => AiMemoryService::settings(),
+            'jobs'            => $jobs,
+            'csrf_token'      => getCSRFToken(),
         ], ['title' => t('ai_call_analysis.title', 'Call Analysis'), 'message' => $message, 'error' => $error]);
     }
 }

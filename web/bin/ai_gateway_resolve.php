@@ -15,12 +15,15 @@ try {
         $number = $data['caller_number'];
         $name = '';
         $custId = '';
+        $memory = '';
         if (is_string($number) && preg_match('/^\+?[0-9(). -]{3,40}$/D', $number)) {
             $name = PhonebookService::namesFor([$number])[$number] ?? '';
             $resolved = DataSourceService::withDefaults(['caller_id' => $number]);
             $custId = (string) ($resolved['customer_id'] ?? '');
+            require_once dirname(__DIR__) . '/src/services/ai/AiMemoryService.php';
+            $memory = AiMemoryService::formatContext(AiMemoryService::recall('caller', $number, '', 5));
         }
-        $result = ['name' => $name, 'customer_id' => $custId];
+        $result = ['name' => $name, 'customer_id' => $custId, 'memory' => $memory];
     } elseif (isset($data['db_app'])) {
         require_once dirname(__DIR__) . '/src/services/ai/AiAppService.php';
         $result = AiAppDbLookup::run((int) $data['db_app'], (string) ($data['query_id'] ?? ''),

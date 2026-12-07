@@ -187,8 +187,9 @@ class CallRegistry:
             session.verified_customer = customer
         self._reserve(session, limit)
         try:
-            raw_name, _ = secret_refs.caller_info(session.caller)
+            raw_name, _, raw_memory = secret_refs.caller_profile(session.caller)
             session.caller_name = display_name(raw_name)
+            session.caller_memory = raw_memory
             session.greeting = choose_greeting(config, session.lang, session.caller_name)
             if realtime:
                 session.prepare_ms = int((time.monotonic() - session.created) * 1000)
