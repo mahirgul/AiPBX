@@ -122,6 +122,7 @@ async function registerNewPasskey() {
         // 3. Send it to the server for verification
         const payload = {
             action: 'register-verify',
+            csrf_token: CSRF_TOKEN,
             deviceName: deviceName.trim() || 'Passkey',
             id: credential.id || (credential.rawId ? arrayBufferToBase64(credential.rawId) : ''),
             clientDataJSON: arrayBufferToBase64(credential.response.clientDataJSON),
