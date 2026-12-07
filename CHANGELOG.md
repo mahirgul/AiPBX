@@ -11,6 +11,12 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.82.27
+
+### Added
+
+- **Expanded Yealink, Snom & new Gigaset provisioning (#185).** Expanded Yealink to 44 models (T19/T2x/T3x/T4x/T5x/T7x, AX83H, W60B–W90B, CP9xx) and Snom to 29 models (D1xx/D3xx/D7xx/D8xx, M400–M900, C520/C620), updated `YealinkTemplate` (DST/NTP, BLF LEDs, NAT keepalive, RFC2833 DTMF, 22 UI languages) and `SnomTemplate` (D8xx web UI credentials), and added `GigasetTemplate` (`<mac>.xml` for N510/N670/N720/N870, Maxwell, C530 IP, DX800A) with `pjsip_notify.conf` resync/reboot entries.
+
 ## 1.82.26
 
 ### Added
