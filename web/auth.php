@@ -156,7 +156,7 @@ function roleHomePath(string $role): string {
         'cc_agent' => '/cc-agent',
         'cc_manager' => '/cc-supervisor',
         'fax_user' => '/fax-inbox',
-        default => '/my-phone',
+        default => '/contacts',
     };
 }
 

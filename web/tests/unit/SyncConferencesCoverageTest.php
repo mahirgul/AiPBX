@@ -255,7 +255,8 @@ final class SyncConferencesCoverageTest extends TestCase
         // Check dispatch context and routing
         $this->assertStringContainsString('[app-confbridge-dispatch]', $conf);
         $this->assertStringContainsString("exten => 7928,1,Goto(app-confbridge-{$id},s,1)", $conf);
-        $this->assertStringContainsString('exten => _.,1,NoOp(Dynamic/Ad-hoc Conference Room ${EXTEN}', $conf);
+        $this->assertStringContainsString('exten => _[0-9A-Za-z].,1,NoOp(Dynamic/Ad-hoc Conference Room ${EXTEN}', $conf);
+        $this->assertStringNotContainsString('exten => _.,', $conf);
         $this->assertStringContainsString('same => n,ConfBridge(${EXTEN})', $conf);
     }
 

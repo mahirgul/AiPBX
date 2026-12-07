@@ -112,7 +112,7 @@ class AssistantSettingsService
             'cc_agent' => '/cc-agent',
             'cc_manager' => '/cc-supervisor',
             'fax_user' => '/fax-inbox',
-            default => '/my-phone',
+            default => '/contacts',
         };
     }
 
@@ -131,9 +131,6 @@ class AssistantSettingsService
                 }
                 $out[$role] = ($target === 'assistant' || $target === '/assistant') ? 'assistant' : 'default';
             }
-        }
-        if (!isset($out['admin'])) {
-            $out['admin'] = 'assistant';
         }
         return $out;
     }
@@ -158,7 +155,7 @@ class AssistantSettingsService
             return self::defaultHomePath($role);
         }
         $homeRoles = self::homeRolesConfig();
-        $choice = $homeRoles[$role] ?? ($role === 'admin' ? 'assistant' : 'default');
+        $choice = $homeRoles[$role] ?? 'default';
         if ($choice === 'assistant' && self::canAsk($role)) {
             return '/assistant';
         }

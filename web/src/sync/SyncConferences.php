@@ -29,7 +29,7 @@ function __syncConferencesBody() {
         }
     }
     // Dynamic / Ad-hoc room fallback (e.g. mobile chat group rooms; blocked for external web-guest)
-    $conf .= "exten => _.,1,NoOp(Dynamic/Ad-hoc Conference Room \${EXTEN} by \${CALLERID(num)})\n";
+    $conf .= "exten => _[0-9A-Za-z].,1,NoOp(Dynamic/Ad-hoc Conference Room \${EXTEN} by \${CALLERID(num)})\n";
     $conf .= " same => n,GotoIf(\$[\"\${AIPBX_CLIENT_TYPE}\" = \"web-guest\"]?hangup_guest)\n";
     $conf .= " same => n,Set(CDR(direction)=internal)\n";
     $conf .= " same => n,Answer()\n";

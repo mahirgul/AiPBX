@@ -84,8 +84,8 @@ final class AssistantSettingsTest extends TestCase
         $this->assertTrue(AssistantSettingsService::canChange('admin'));
         $this->assertFalse(AssistantSettingsService::canAsk('user'));
         $this->assertFalse(AssistantSettingsService::canChange('user'));
-        $this->assertSame('/assistant', roleHomePath('admin'));
-        $this->assertSame('/my-phone', roleHomePath('user'));
+        $this->assertSame('/dashboard', roleHomePath('admin'));
+        $this->assertSame('/contacts', roleHomePath('user'));
         $this->assertSame('/cc-agent', roleHomePath('cc_agent'));
         $this->assertSame(10, AssistantSettingsService::historyDays());
         $this->assertSame(AssistantSettingsService::defaultSuggestions(), AssistantSettingsService::suggestions());
