@@ -22,6 +22,7 @@ OUI: dict[str, tuple[str, ...]] = {
     "snom": ("000413",),
     "poly": ("0004f2", "64167f", "482567"),
     "nec": ("0060b9",),
+    "gigaset": ("002104", "581626"),
 }
 
 #: The portal's vendor list, key -> the name shown on the page. It is copied
@@ -39,6 +40,7 @@ VENDORS: dict[str, str] = {
     "cisco-cm": "Cisco (CallManager)",
     "poly": "Poly",
     "nec": "NEC",
+    "gigaset": "Gigaset",
 }
 
 #: prefix -> vendor, built once from OUI.
