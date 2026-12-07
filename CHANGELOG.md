@@ -11,6 +11,16 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.82.26
+
+### Added
+
+- **Optional per-extension Call Screening (#183).** Added `call_screening_enabled` (default off) in My Phone and the mobile features API (`/api/mobile/features.php`); when enabled, callers record their name/reason before ringing and the callee can press `1` to accept, `2` to decline, or `3` to send to voicemail.
+
+### Changed
+
+- **Complete portal translations.** Completed all remaining missing translation keys across all 22 non-English languages (7,453 / 7,453 keys at 100%).
+
 ## 1.82.25
 
 ### Fixed
