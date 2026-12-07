@@ -11,6 +11,12 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.82.24
+
+### Changed
+
+- **Portal footer button sizing.** Matched `.footer-stat-pill` and `.user-badge` in `.app-footer-bar` to the top bar's `36px` control height and `10px` radius on both desktop and mobile (`50px` bar height).
+
 ## 1.82.23
 
 ### Added
