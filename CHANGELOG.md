@@ -11,6 +11,13 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.82.28
+
+### Added
+
+- **Grandstream model expansion.** Added 34 more Grandstream models across GXP16xx/17xx/21xx, GRP26xx, WP8xx Wi-Fi, DP75x DECT, GAC2500, and GXV33xx (39 total).
+- **Persistent Caller AI Memory (MariaDB Vector).** Opt-in per-caller cross-session memory (`ai_memories` table + `AiMemoryService`) using MariaDB `VEC_DISTANCE_COSINE` (with PHP cosine fallback), automatic post-call fact extraction in `CdrAiService`, voice AI prompt context injection via `ai_gateway_resolve.php`, and KVKK/GDPR retention controls under **AI → Call Analysis**.
+
 ## 1.82.27
 
 ### Added
