@@ -78,11 +78,12 @@ function buildExtensionDialLines(string $ext, PDO $db, string $labelPrefix = '')
     $seq++;
     $lbl = ($labelPrefix !== '' ? $labelPrefix . '_' : '') . $ext . '_' . $seq;
 
-    $stmt = $db->prepare("SELECT record_policy, dnd_enabled, call_forward_number, cf_busy_number, cf_noanswer_number, cf_noanswer_timeout, allowed_phone_mode, voicemail_enabled, vm_on_noanswer, vm_on_busy, vm_on_unavail, vm_always, permission_group_id, outbound_group, followme_numbers, followme_mode, followme_ring_time, followme_confirm FROM sys_users WHERE extension = ?");
+    $stmt = $db->prepare("SELECT record_policy, dnd_enabled, call_screening_enabled, call_forward_number, cf_busy_number, cf_noanswer_number, cf_noanswer_timeout, allowed_phone_mode, voicemail_enabled, vm_on_noanswer, vm_on_busy, vm_on_unavail, vm_always, permission_group_id, outbound_group, followme_numbers, followme_mode, followme_ring_time, followme_confirm FROM sys_users WHERE extension = ?");
     $stmt->execute([$ext]);
     $u = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
 
     $dnd = !empty($u['dnd_enabled']);
+    $callScreening = !empty($u['call_screening_enabled']);
     $cfAlways = preg_replace('/[^0-9+]/', '', trim($u['call_forward_number'] ?? ''));
     $cfBusy = preg_replace('/[^0-9+]/', '', trim($u['cf_busy_number'] ?? ''));
     $cfNoAnswer = preg_replace('/[^0-9+]/', '', trim($u['cf_noanswer_number'] ?? ''));
@@ -239,7 +240,23 @@ function buildExtensionDialLines(string $ext, PDO $db, string $labelPrefix = '')
     if (($jb = rtrim(jitterBufferLine())) !== '') {
         $lines[] = $jb;
     }
-    $lines[] = " same => n,Dial(\${DIAL_CONTACTS},{$dialTimeout},tTb(sub-callee-jb^s^1)U(aipbx-callback-answered^\${FILTER(0-9+,\${CALLERID(num)})}^{$ext}))";
+    if ($callScreening) {
+        $lines[] = " same => n,GotoIf(\$[\"\${SCREENED}\" = \"1\" | \"\${FM_ACTIVE}\" = \"1\" | \"\${AIPBX_FAX}\" = \"1\"]?dial_plain_{$lbl})";
+        $lines[] = " same => n,Answer(250)";
+        $lines[] = " same => n,Playback(priv-recordintro)";
+        $lines[] = " same => n,Set(SCREEN_FILE=/tmp/aipbx-screen-\${UNIQUEID})";
+        $lines[] = " same => n,Record(\${SCREEN_FILE}.wav,3,10,q)";
+        $lines[] = " same => n,Set(__SCREENED=1)";
+        $lines[] = " same => n,Dial(\${DIAL_CONTACTS},{$dialTimeout},tTb(sub-callee-jb^s^1)U(sub-call-screen^{$ext}^\${SCREEN_FILE}^\${CHANNEL(name)}))";
+        $lines[] = " same => n,System(rm -f \${SCREEN_FILE}.wav)";
+        $lines[] = " same => n,GotoIf(\$[\"\${SHARED(AIPBX_SCREEN_VM)}\" = \"1\"]?lbl_screen_vm_{$lbl})";
+        $lines[] = " same => n,GotoIf(\$[\"\${SHARED(AIPBX_SCREEN_DECLINE)}\" = \"1\"]?lbl_screen_decline_{$lbl})";
+        $lines[] = " same => n,Goto(post_dial_{$lbl})";
+        $lines[] = " same => n(dial_plain_{$lbl}),Dial(\${DIAL_CONTACTS},{$dialTimeout},tTb(sub-callee-jb^s^1)U(aipbx-callback-answered^\${FILTER(0-9+,\${CALLERID(num)})}^{$ext}))";
+        $lines[] = " same => n(post_dial_{$lbl}),NoOp()";
+    } else {
+        $lines[] = " same => n,Dial(\${DIAL_CONTACTS},{$dialTimeout},tTb(sub-callee-jb^s^1)U(aipbx-callback-answered^\${FILTER(0-9+,\${CALLERID(num)})}^{$ext}))";
+    }
 
     // 5. Post-Dial status routing
     $lines[] = " same => n,GotoIf(\$[\"\${DIALSTATUS}\" = \"BUSY\"]?lbl_busy_{$lbl})";
@@ -322,6 +339,19 @@ function buildExtensionDialLines(string $ext, PDO $db, string $labelPrefix = '')
     if ($hasAnyCf) {
         $lines[] = " same => n(cf_loop_{$lbl}),NoOp(Call forwarding loop blocked - {$ext})";
         $lines[] = " same => n,Hangup(17)";
+    }
+
+    if ($callScreening) {
+        $lines[] = " same => n(lbl_screen_vm_{$lbl}),NoOp(Call screening -> voicemail - {$ext})";
+        if (!empty($u['voicemail_enabled'])) {
+            $lines[] = " same => n,VoiceMail({$ext}@default,u)";
+        } else {
+            array_push($lines, ...statusPromptLines('noanswer', $ext));
+        }
+        $lines[] = " same => n,Hangup()";
+        $lines[] = " same => n(lbl_screen_decline_{$lbl}),NoOp(Call screening declined - {$ext})";
+        array_push($lines, ...statusPromptLines('noanswer', $ext));
+        $lines[] = " same => n,Hangup()";
     }
 
     // 10. Follow Me, one number after the other (reached by Gosub from no answer / unreachable).

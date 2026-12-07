@@ -37,6 +37,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ? ($json['dnd_enabled'] ? 1 : 0)
         : (isset($_POST['dnd_enabled']) ? ((int)$_POST['dnd_enabled'] ? 1 : 0) : null);
 
+    $callScreening = isset($json['call_screening_enabled'])
+        ? ($json['call_screening_enabled'] ? 1 : 0)
+        : (isset($_POST['call_screening_enabled']) ? ((int)$_POST['call_screening_enabled'] ? 1 : 0) : null);
+
     $forward = isset($json['call_forward_number'])
         ? preg_replace('/[^0-9+*#]/', '', trim((string)$json['call_forward_number']))
         : (isset($_POST['call_forward_number'])
@@ -72,8 +76,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    $changed = MyPhoneRepository::phoneSettingsChanged($currentDetails, $dnd, $forward, $mode, $forwardBusy, $forwardNoAnswer, $noAnswerTimeout);
-    MyPhoneRepository::updatePhoneSettings($userId, $dnd, $forward, $mode, $forwardBusy, $forwardNoAnswer, $noAnswerTimeout);
+    $changed = MyPhoneRepository::phoneSettingsChanged($currentDetails, $dnd, $forward, $mode, $forwardBusy, $forwardNoAnswer, $noAnswerTimeout, $callScreening);
+    MyPhoneRepository::updatePhoneSettings($userId, $dnd, $forward, $mode, $forwardBusy, $forwardNoAnswer, $noAnswerTimeout, $callScreening);
 
     // Asterisk is updated after the database write. Report both outcomes so
     // older clients can still consume the stored settings on a reload failure.
@@ -103,6 +107,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'features' => [
             'extension' => $updated['extension'] ?? '',
             'dnd_enabled' => (bool)($updated['dnd_enabled'] ?? false),
+            'call_screening_enabled' => (bool)($updated['call_screening_enabled'] ?? false),
             'call_forward_number' => $updated['call_forward_number'] ?? '',
             'cf_busy_number' => $updated['cf_busy_number'] ?? '',
             'cf_noanswer_number' => $updated['cf_noanswer_number'] ?? '',
@@ -124,6 +129,7 @@ mobileJson([
     'features' => [
         'extension' => $details['extension'] ?? '',
         'dnd_enabled' => (bool)($details['dnd_enabled'] ?? false),
+        'call_screening_enabled' => (bool)($details['call_screening_enabled'] ?? false),
         'call_forward_number' => $details['call_forward_number'] ?? '',
         'cf_busy_number' => $details['cf_busy_number'] ?? '',
         'cf_noanswer_number' => $details['cf_noanswer_number'] ?? '',

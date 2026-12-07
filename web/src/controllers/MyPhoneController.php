@@ -26,6 +26,7 @@ class MyPhoneController extends BaseController
                 static::notifyError(t('roles.read_only_badge'));
             } else {
                 $dnd = isset($_POST['dnd_enabled']) ? 1 : 0;
+                $callScreening = isset($_POST['call_screening_enabled']) ? 1 : 0;
                 $forwardAlways = preg_replace('/[^0-9+*#]/', '', trim($_POST['call_forward_number'] ?? ''));
                 $forwardBusy = preg_replace('/[^0-9+*#]/', '', trim($_POST['cf_busy_number'] ?? ''));
                 $forwardNoAnswer = preg_replace('/[^0-9+*#]/', '', trim($_POST['cf_noanswer_number'] ?? ''));
@@ -50,9 +51,10 @@ class MyPhoneController extends BaseController
                     $mode,
                     $forwardBusy,
                     $forwardNoAnswer,
-                    $noAnswerTimeout
+                    $noAnswerTimeout,
+                    $callScreening
                 );
-                MyPhoneRepository::updatePhoneSettings($userId, $dnd, $forwardAlways, $mode, $forwardBusy, $forwardNoAnswer, $noAnswerTimeout);
+                MyPhoneRepository::updatePhoneSettings($userId, $dnd, $forwardAlways, $mode, $forwardBusy, $forwardNoAnswer, $noAnswerTimeout, $callScreening);
                 try {
                     require_once dirname(__DIR__) . '/services/ExtensionService.php';
                     $followMeCols = ExtensionService::followMeColumns($_POST);

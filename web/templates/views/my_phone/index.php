@@ -6,6 +6,7 @@
 $ext = $ext ?? '';
 $details = $extDetails ?? [];
 $isDnd = !empty($details['dnd_enabled']);
+$isCallScreening = !empty($details['call_screening_enabled']);
 $cfNum = $details['call_forward_number'] ?? '';
 $cfBusyNum = $details['cf_busy_number'] ?? '';
 $cfNoAnsNum = $details['cf_noanswer_number'] ?? '';
@@ -335,6 +336,26 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
                 <label class="u-d-flex u-ai-center u-jc-space-between u-gap-12 u-pointer u-m-0-0-20">
                     <small class="u-muted u-fs-12 u-lh-1-4"><?php echo t('my_phone.dnd_desc'); ?></small>
                     <input class="u-w-20 u-h-20 u-pointer u-flex-shrink-0" type="checkbox" name="dnd_enabled" value="1" <?php echo $isDnd ? 'checked' : ''; ?>>
+                </label>
+                    <?php if (hasModulePermission('my_phone', 'edit')): ?>
+                        <div class="form-actions"><button type="submit" class="btn btn-primary">
+                            <i class="fas fa-check"></i> <?php echo t('my_phone.btn_save_settings'); ?>
+                        </button></div>
+                    <?php else: ?>
+                        <button type="button" class="btn btn-secondary u-w-100 u-r-8 u-fw-700" disabled title="<?php echo t('roles.read_only_badge'); ?>">
+                            <i class="fas fa-lock"></i> <?php echo t('roles.read_only_badge'); ?>
+                        </button>
+                    <?php endif; ?>
+            </div>
+
+            <!-- Card: call screening -->
+            <div class="card u-p-24 u-r-12">
+                <h3 class="u-fs-16 u-fw-700 u-mb-16 u-text-main u-d-flex u-ai-center u-gap-8">
+                    <i class="fas fa-user-shield u-primary"></i> <?php echo t('my_phone.call_screening_label'); ?>
+                </h3>
+                <label class="u-d-flex u-ai-center u-jc-space-between u-gap-12 u-pointer u-m-0-0-20">
+                    <small class="u-muted u-fs-12 u-lh-1-4"><?php echo t('my_phone.call_screening_desc'); ?></small>
+                    <input class="u-w-20 u-h-20 u-pointer u-flex-shrink-0" type="checkbox" name="call_screening_enabled" value="1" <?php echo $isCallScreening ? 'checked' : ''; ?>>
                 </label>
                     <?php if (hasModulePermission('my_phone', 'edit')): ?>
                         <div class="form-actions"><button type="submit" class="btn btn-primary">
