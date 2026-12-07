@@ -391,6 +391,7 @@ class CdrAiService
         $item = self::find($cdrId);
         if ($item !== null) {
             self::emitCompleted($cdrId, $text, $summary, $qa);
+            self::extractCallerMemory($cdrId, $text, $lang);
         }
         return $item;
     }
@@ -420,6 +421,24 @@ class CdrAiService
             ]);
         } catch (\Throwable $e) {
             // An event must never cost the analysis.
+        }
+    }
+
+    private static function extractCallerMemory(int $cdrId, string $text, string $lang): void
+    {
+        try {
+            require_once __DIR__ . '/ai/AiMemoryService.php';
+            if (!AiMemoryService::isEnabled()) {
+                return;
+            }
+            $st = getDB()->prepare('SELECT caller_num FROM cdrs WHERE id = ? LIMIT 1');
+            $st->execute([$cdrId]);
+            $caller = (string) ($st->fetchColumn() ?: '');
+            if ($caller !== '') {
+                AiMemoryService::extractAndStore('caller', $caller, $text, 'cdr:' . $cdrId, $lang);
+            }
+        } catch (\Throwable $e) {
+            // Memory extraction must never cost the CDR analysis.
         }
     }
 

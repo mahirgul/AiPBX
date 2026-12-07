@@ -26,6 +26,7 @@ class CallSession:
         self.model = model
         self.caller = caller
         self.caller_name = ""
+        self.caller_memory = ""
         self.lang = ""                 # the call's language code (channel language when the PBX has it)
         self.lang_name = ""
         self.lang_locale = ""

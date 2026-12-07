@@ -38,19 +38,26 @@ def _ask(request, timeout=10):
     return json.loads(data)
 
 
-def caller_info(number):
-    """(display_name, customer_id) over the local resolver's UTF-8 JSON."""
+def caller_profile(number):
+    """(display_name, customer_id, memory_context) over the local resolver's UTF-8 JSON."""
     if not number:
-        return "", ""
+        return "", "", ""
     try:
         result = _ask({'caller_number': number}, timeout=0.75)
         if result.get('ok'):
             name = result['name'] if isinstance(result.get('name'), str) else ""
             cust = result['customer_id'] if isinstance(result.get('customer_id'), str) else ""
-            return name, cust
+            mem = result['memory'] if isinstance(result.get('memory'), str) else ""
+            return name, cust, mem
     except (OSError, ValueError, AttributeError):
         pass
-    return "", ""
+    return "", "", ""
+
+
+def caller_info(number):
+    """(display_name, customer_id) over the local resolver's UTF-8 JSON."""
+    name, cust, _ = caller_profile(number)
+    return name, cust
 
 
 def caller_name(number):
