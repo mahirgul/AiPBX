@@ -11,6 +11,18 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.82.29
+
+### Changed
+
+- **Default landing pages.** Standard users now land on `/contacts` after sign-in, while administrators open on `/dashboard` by default.
+- **Plugin saved queries (`PluginData`).** Exposed `savedQueries()`, `savedQuery()`, `runSavedQuery()` and `runSavedWrite()` so plugins (such as `auto-dialer`) can reuse queries from **Integration → Database Connections → Saved Queries**.
+- **Complete AI Memory translations.** Translated all 3 `ai_call_analysis.memory_*` keys across all 22 portal languages (`7,456 / 7,456`, 100%).
+
+### Fixed
+
+- **Asterisk conference catch-all warning.** Replaced `exten => _.,1,...` in `app-confbridge-dispatch` (`SyncConferences.php`) with `_[0-9A-Za-z].` to eliminate `pbx_config.c: The use of '_.' for an extension is strongly discouraged` warnings.
+
 ## 1.82.28
 
 ### Added
