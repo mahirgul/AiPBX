@@ -43,14 +43,14 @@
 }
 
 .user-badge {
-    height: 28px;
+    height: 36px;
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    padding: 0 10px;
+    padding: 0 12px;
     background: var(--bg-input);
     border: 1px solid var(--border-color);
-    border-radius: 999px;
+    border-radius: 10px;
     box-sizing: border-box;
     cursor: pointer;
     user-select: none;
@@ -209,7 +209,7 @@
     bottom: 0;
     left: 0;
     right: 0;
-    height: 40px;
+    height: 50px;
     background: var(--bg-sidebar);
     backdrop-filter: blur(12px);
     border-top: 1px solid var(--border-color);
@@ -238,9 +238,9 @@
 @media (max-width: 768px) {
     .app-footer-bar {
         height: auto;
-        min-height: 40px;
-        padding: 6px 14px;
-        padding-bottom: max(6px, env(safe-area-inset-bottom, 0px));
+        min-height: 50px;
+        padding: 7px 14px;
+        padding-bottom: max(7px, env(safe-area-inset-bottom, 0px));
         flex-wrap: wrap;
         row-gap: 6px;
         column-gap: 12px;
@@ -269,13 +269,15 @@
         row-gap: 6px;
     }
     .footer-stat-pill {
-        padding: 3px 8px;
-        font-size: 11px;
-        gap: 5px;
+        height: 36px;
+        padding: 0 10px;
+        font-size: 12px;
+        gap: 6px;
     }
     .user-badge {
-        padding: 2px 8px;
-        gap: 5px;
+        height: 36px;
+        padding: 0 10px;
+        gap: 6px;
     }
     .user-badge-role {
         display: none !important;
