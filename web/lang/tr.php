@@ -2255,6 +2255,8 @@ return [
     'my_phone.mode_video_sub' => 'Görüntülü Arama (VP8)',
     'my_phone.dnd_label' => 'Rahatsız Etmeyin (DND)',
     'my_phone.dnd_desc' => 'Aktif edildiğinde gelen tüm aramalar doğrudan meşgule düşer.',
+    'my_phone.call_screening_label' => 'Çağrı Filtreleme',
+    'my_phone.call_screening_desc' => 'Aktif edildiğinde arayanlar çalmadan önce adını ve arama nedenini söyler; kabul için 1, reddetmek için 2, sesli mesaj için 3 tuşlanır.',
     'my_phone.cf_card_title' => 'Gelişmiş Çağrı Yönlendirme',
     'my_phone.cf_status_active' => 'Yönlendirme Aktif',
     'my_phone.cf_status_disabled' => 'Devre Dışı',

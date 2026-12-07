@@ -421,6 +421,21 @@ function buildGeneralDialplanConf(PDO $db): string {
     $conf .= " same => n,Set(GOSUB_RESULT=CONTINUE)\n";
     $conf .= " same => n(ok),Return()\n\n";
 
+    $conf .= "[sub-call-screen]\n";
+    $conf .= "exten => s,1,Playback(priv-callpending)\n";
+    $conf .= " same => n,GotoIf(\$[\"\${ARG2}\" = \"\"]?prompt)\n";
+    $conf .= " same => n,Playback(\${ARG2})\n";
+    $conf .= " same => n(prompt),Read(SCREEN_OPT,followme/options,1,,2,5)\n";
+    $conf .= " same => n,GotoIf(\$[\"\${SCREEN_OPT}\" = \"1\"]?accept)\n";
+    $conf .= " same => n,GotoIf(\$[\"\${SCREEN_OPT}\" = \"3\"]?voicemail)\n";
+    $conf .= " same => n,Set(SHARED(AIPBX_SCREEN_DECLINE,\${ARG3})=1)\n";
+    $conf .= " same => n,Set(GOSUB_RESULT=CONTINUE)\n";
+    $conf .= " same => n,Return()\n";
+    $conf .= " same => n(voicemail),Set(SHARED(AIPBX_SCREEN_VM,\${ARG3})=1)\n";
+    $conf .= " same => n,Set(GOSUB_RESULT=CONTINUE)\n";
+    $conf .= " same => n,Return()\n";
+    $conf .= " same => n(accept),Return()\n\n";
+
     // After-call survey of a queue (DialplanDestinationBuilder): the agent hung up, the caller
     // rates the call 1-5 with a key. ARG1 the queue, ARG2 the question (an announcement).
     // The agent is the extension in MEMBERINTERFACE (Local/<ext>@from-internal-pbx/n).

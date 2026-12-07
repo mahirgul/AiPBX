@@ -2258,6 +2258,8 @@ return [
     'my_phone.mode_video_sub' => 'Video Calling (VP8)',
     'my_phone.dnd_label' => 'Do Not Disturb (DND)',
     'my_phone.dnd_desc' => 'When enabled, all incoming calls are rejected with busy signal.',
+    'my_phone.call_screening_label' => 'Call Screening',
+    'my_phone.call_screening_desc' => 'When enabled, callers state their name and reason before ringing; press 1 to accept, 2 to decline, or 3 for voicemail.',
     'my_phone.cf_card_title' => 'Advanced Call Forwarding',
     'my_phone.cf_status_active' => 'Forwarding Active',
     'my_phone.cf_status_disabled' => 'Disabled',
