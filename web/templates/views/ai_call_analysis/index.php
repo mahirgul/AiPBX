@@ -1,5 +1,5 @@
 <?php
-/** @var bool $plugin_enabled @var string $active_tab @var array $qa_settings @var array $jobs @var string $csrf_token */
+/** @var bool $plugin_enabled @var string $active_tab @var array $qa_settings @var array $memory_settings @var array $jobs @var string $csrf_token */
 $csrf = '<input type="hidden" name="csrf_token" value="' . h($csrf_token) . '">';
 $tabs = [
     'settings' => ['label' => t('common.settings', 'Settings'), 'icon' => 'fa-sliders'],
@@ -9,6 +9,8 @@ $tabs = [
 $qaCriteria = (string) ($qa_settings['criteria'] ?? '');
 $qaAuto = !empty($qa_settings['auto']);
 $qaDailyMax = (int) ($qa_settings['daily_max'] ?? 30);
+$memEnabled = !empty($memory_settings['enabled']);
+$memRetentionDays = (int) ($memory_settings['retention_days'] ?? 90);
 ?>
 <div class="card">
     <?php echo uiPageHeaderOpen('fa-chart-line', t('ai_call_analysis.title', 'Call Analysis'), 'aiCallAnalysisHelpBox'); ?>
@@ -65,6 +67,20 @@ $qaDailyMax = (int) ($qa_settings['daily_max'] ?? 30);
                 <div class="form-group">
                     <label class="form-label" for="ca-qa-daily-max"><?php echo h(t('ai_call_analysis.qa_daily_max', 'Daily maximum')); ?></label>
                     <input type="number" id="ca-qa-daily-max" name="qa_daily_max" class="form-control u-maxw-180" min="1" max="1000" value="<?php echo $qaDailyMax; ?>">
+                </div>
+            </div>
+
+            <div class="card u-p-16 u-mb-16">
+                <h3 class="card-title u-mb-12"><?php echo h(t('ai_call_analysis.memory_title', 'Caller AI Memory (MariaDB Vector)')); ?></h3>
+                <div class="form-group">
+                    <label class="u-d-flex u-ai-center u-gap-8 u-pointer">
+                        <input type="checkbox" name="ai_memory_enabled" value="1"<?php echo $memEnabled ? ' checked' : ''; ?>>
+                        <span><?php echo h(t('ai_call_analysis.memory_enabled', 'Remember caller facts and preferences across calls')); ?></span>
+                    </label>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="ca-mem-retention"><?php echo h(t('ai_call_analysis.memory_retention', 'Retention (days)')); ?></label>
+                    <input type="number" id="ca-mem-retention" name="ai_memory_retention_days" class="form-control u-maxw-180" min="1" max="3650" value="<?php echo $memRetentionDays; ?>">
                 </div>
             </div>
 

@@ -246,6 +246,8 @@ class VoiceRequestsCall(CallTools, CallTurn, CallMedia):
         }
         if session.caller_name:
             cfg["caller_name"] = session.caller_name
+        if getattr(session, "caller_memory", ""):
+            cfg["caller_memory"] = session.caller_memory
         lang = session.lang or cfg.get("language") or "tr"
         cfg["call_language"] = lang
         if session.lang:
