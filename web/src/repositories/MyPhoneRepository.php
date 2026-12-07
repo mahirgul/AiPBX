@@ -16,7 +16,7 @@ class MyPhoneRepository extends BaseRepository
     {
         $stmt = static::db()->prepare(
             "SELECT u.id, u.username, u.full_name, u.email, u.extension, u.sip_password, u.sip_auth_digest,
-                    u.role, COALESCE(r.role_name, u.role) AS role_name, u.allowed_phone_mode, dnd_enabled, call_forward_number,
+                    u.role, COALESCE(r.role_name, u.role) AS role_name, u.allowed_phone_mode, dnd_enabled, call_screening_enabled, call_forward_number,
                     cf_busy_number, cf_noanswer_number, cf_noanswer_timeout,
                     followme_numbers, followme_mode, followme_ring_time, followme_confirm,
                     cid_internal, cid_external, outbound_group, is_active,
@@ -439,9 +439,13 @@ class MyPhoneRepository extends BaseRepository
         string $mode,
         string $forwardBusy = '',
         string $forwardNoAnswer = '',
-        int $noAnswerTimeout = 20
+        int $noAnswerTimeout = 20,
+        ?int $callScreening = null
     ): bool {
         if ($dnd !== null && (int) ($current['dnd_enabled'] ?? 0) !== $dnd) {
+            return true;
+        }
+        if ($callScreening !== null && (int) ($current['call_screening_enabled'] ?? 0) !== $callScreening) {
             return true;
         }
         $norm = static fn(string $v): ?string => $v !== '' ? $v : null;
@@ -485,11 +489,13 @@ class MyPhoneRepository extends BaseRepository
         string $mode,
         string $forwardBusy = '',
         string $forwardNoAnswer = '',
-        int $noAnswerTimeout = 20
+        int $noAnswerTimeout = 20,
+        ?int $callScreening = null
     ): bool {
         $stmt = static::db()->prepare(
             "UPDATE sys_users
              SET dnd_enabled = COALESCE(?, dnd_enabled),
+                 call_screening_enabled = COALESCE(?, call_screening_enabled),
                  call_forward_number = ?,
                  cf_busy_number = ?,
                  cf_noanswer_number = ?,
@@ -499,6 +505,7 @@ class MyPhoneRepository extends BaseRepository
         );
         return $stmt->execute([
             $dnd,
+            $callScreening,
             $forward !== '' ? $forward : null,
             $forwardBusy !== '' ? $forwardBusy : null,
             $forwardNoAnswer !== '' ? $forwardNoAnswer : null,
