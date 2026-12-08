@@ -11,6 +11,12 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.82.33
+
+### Added
+
+- **OS package updates on System Update (`/system-update`).** Added an **OS Packages (`apt update & upgrade`)** button that runs non-interactive `apt-get update` and `apt-get upgrade` (`--force-confdef --force-confold`) in an isolated `systemd-run` unit (`aipbx-apt-upgrade.service`) via `aipbx-priv` with live progress and log streaming.
+
 ## 1.82.32
 
 ### Added
