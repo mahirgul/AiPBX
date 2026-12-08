@@ -88,3 +88,27 @@ Settings stored in `sys_settings`:
   - Architecture: [`docs/reverse-proxy.md`](../reverse-proxy.md)
   - Ports Matrix: [`docs/network-ports.md`](../network-ports.md)
   - Certificates: [`docs/certificates.md`](../certificates.md)
+
+---
+
+## 5. Follow-up: changing the portal HTTPS port (#187)
+
+- **Status:** Implemented
+- **GitHub Issue:** [#187](https://github.com/mahirgul/AiPBX/issues/187)
+
+`proxy_external_port` was stored but unused, and there was no supported way to
+move the portal off 443. Both are now handled:
+
+| Concern | Where |
+|---|---|
+| External port in every generated proxy sample (Nginx listen/redirect, Caddy site address, Traefik redirect port, HAProxy bind, Apache vhost + `X-Forwarded-Port`) | `ReverseProxyService::generateProxyConfig()` |
+| Portal's own HTTPS port (`portal_https_port`, default 443) validated against the ports AiPBX binds itself | `ReverseProxyService::portalPortIsUsable()`, `RESERVED_PORTAL_PORTS` |
+| nginx listener on the chosen port, added beside 443 and still pointing at Apache's `127.0.0.1:8443` with the PROXY protocol | `conf/sbin/aipbx-priv.d/webport.sh` (`aipbx-priv web-port apply PORT`), written to `/etc/nginx/aipbx-stream.d/portal-port.conf`, rolled back if `nginx -t` fails |
+| firewalld rule (live + permanent) opened, previous port closed | `ReverseProxyService::syncPortalServices()` |
+| `aipbx-web` fail2ban jail port list | `aipbx-priv f2b sync-web-ports PORT` |
+| Generated links (password reset, meetings, pairing, SSO callbacks) via `ForgotPasswordService::portalUrl()` | uses the external port behind a proxy, else the portal port |
+| UI: field, hint, unreachable-port warnings, firewall samples and ports matrix follow the value | `web/templates/views/reverse_proxy/index.php` |
+| Firewall page treats the configured port as critical (cannot lock the admin out) | `FirewallService::portalPort()`, `coversProtectedPort()` |
+
+443 is never removed: it keeps serving the portal and stays reserved for TURNS,
+SIP-TLS and the ALPN multiplexer (`/etc/nginx/aipbx-stream.conf`).
