@@ -90,9 +90,20 @@ $is_collapsed_cookie = $is_collapsed_cookie ?? (isset($_COOKIE['sidebar_collapse
                 <button type="button" id="header-hold-btn" class="topbar-btn btn-warning" onclick="headerPhoneToggleHold()" title="<?php echo t('topbar.hold_tooltip'); ?>">
                     <i class="fas fa-pause"></i> <span id="header-hold-text" class="topbar-btn-label"><?php echo t('topbar.hold_label'); ?></span>
                 </button>
-                <button type="button" class="topbar-btn btn-primary" onclick="headerPhonePromptTransfer()" title="<?php echo t('topbar.transfer_tooltip'); ?>">
+                <button type="button" id="header-transfer-btn" class="topbar-btn btn-primary" onclick="headerPhonePromptTransfer()" title="<?php echo t('topbar.transfer_tooltip'); ?>">
                     <i class="fas fa-exchange-alt"></i> <span class="topbar-btn-label"><?php echo t('topbar.transfer_label'); ?></span>
                 </button>
+                <button type="button" id="header-consult-btn" class="topbar-btn btn-primary" onclick="headerPhonePromptConsult()" title="<?php echo t('topbar.consult_tooltip'); ?>">
+                    <i class="fas fa-people-arrows"></i> <span class="topbar-btn-label"><?php echo t('topbar.consult_label'); ?></span>
+                </button>
+                <span id="header-consult-controls" style="display: none; align-items: center; gap: 6px;">
+                    <button type="button" id="header-consult-complete-btn" class="topbar-btn btn-success" onclick="headerConsultComplete()" title="<?php echo t('topbar.consult_complete_label'); ?>" disabled>
+                        <i class="fas fa-check"></i> <span class="topbar-btn-label"><?php echo t('topbar.consult_complete_label'); ?></span>
+                    </button>
+                    <button type="button" class="topbar-btn btn-warning" onclick="headerConsultBack()" title="<?php echo t('topbar.consult_back_label'); ?>">
+                        <i class="fas fa-undo"></i> <span class="topbar-btn-label"><?php echo t('topbar.consult_back_label'); ?></span>
+                    </button>
+                </span>
                 <button type="button" class="topbar-btn btn-danger" onclick="headerPhoneHangup()" title="<?php echo t('topbar.hangup_tooltip'); ?>">
                     <i class="fas fa-phone-slash"></i> <span class="topbar-btn-label"><?php echo t('topbar.hangup_label'); ?></span>
                 </button>

@@ -45,7 +45,7 @@ $state_colors = ['running' => 'var(--info, #0ea5e9)', 'done' => 'var(--success)'
         <button type="button" class="btn btn-secondary" id="su-check-btn" onclick="suCheck()">
             <i class="fas fa-rotate"></i> <?php echo t('system_update.btn_check'); ?>
         </button>
-        <button type="button" class="btn btn-primary" id="su-start-btn" onclick="suStart()" <?php echo ($available && $state !== 'running') ? '' : 'disabled'; ?>>
+        <button type="button" class="btn btn-primary" id="su-start-btn" onclick="suStart()" <?php echo ($available && $state !== 'running' && $aptState !== 'running') ? '' : 'disabled'; ?>>
             <i class="fas fa-download"></i> <?php echo t('system_update.btn_update'); ?>
         </button>
         <button type="button" class="btn btn-secondary" id="su-apt-btn" onclick="suAptUpgrade()" <?php echo ($state === 'running' || $aptState === 'running') ? 'disabled' : ''; ?>>

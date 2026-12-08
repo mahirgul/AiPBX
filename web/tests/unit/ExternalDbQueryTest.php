@@ -90,6 +90,27 @@ final class ExternalDbQueryTest extends TestCase
                 $this->assertSame(['auto_braces_test', 'auto_verified_dollar'], $validated['agent_config']['db_queries']);
                 $this->assertCount(2, $validated['agent_config']['db_lookups']);
             }
+
+            $adReadId = ExternalDbQueryService::save([
+                'query_key' => 'autodial_leads_test',
+                'external_db_id' => $connection,
+                'is_active' => 1,
+                'description' => 'Auto Dialer leads by campaign',
+                'query_sql' => 'SELECT phone, name, id AS external_id FROM leads WHERE campaign_id = :campaign',
+            ]);
+            $this->assertSame('public', ExternalDbQueryService::find($adReadId)['access_mode'] ?? null);
+
+            $adWriteId = ExternalDbQueryService::save([
+                'query_key' => 'autodial_wb_test',
+                'external_db_id' => $rwConn,
+                'is_active' => 1,
+                'access_mode' => 'write',
+                'description' => 'Auto Dialer writeback',
+                'query_sql' => 'UPDATE leads SET result = :result, attempts = :attempts, duration = :duration, amd = :amd, agent = :agent, called_at = :called_at, phone = :phone, name = :name WHERE campaign_id = :campaign AND id = :external_id',
+            ]);
+            $adWrite = ExternalDbQueryService::find($adWriteId);
+            $this->assertNotNull($adWrite);
+            $this->assertTrue(ExternalDbQueryService::writeAvailable($adWrite));
         } finally {
             $db->rollBack();
         }

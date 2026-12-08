@@ -39,23 +39,13 @@
                 <?php else: ?>
                     <?php foreach ($extensions as $e): ?>
                         <?php
-                        // Dual endpoint: every extension has two separate PJSIP states,
-                        // -sip and -webrtc; the most "alive" of the two (In call > Idle >
-                        // Unreachable) is shown (2026-08-19 fix — see AsteriskHelper::getPJSIPStatuses()).
-                        $status_priority = ['busy' => 3, 'idle' => 2, 'unknown' => 1, 'down' => 0];
-                        $best_status = null;
-                        foreach (['-sip', '-webrtc', '-mob-webrtc'] as $suffix) {
-                            $cls = AsteriskHelper::classifyStatus($pjsip_statuses[$e['extension'] . $suffix] ?? null);
-                            if ($cls !== null && ($best_status === null || $status_priority[$cls] > $status_priority[$best_status])) {
-                                $best_status = $cls;
-                            }
-                        }
-                        switch ($best_status) {
-                            case 'busy': $status_badge = 'badge-info'; $status_text = t('extensions.status_busy'); break;
-                            case 'idle': $status_badge = 'badge-success'; $status_text = t('extensions.status_idle'); break;
-                            case 'down': $status_badge = 'badge-warning'; $status_text = t('extensions.status_down'); break;
-                            default: $status_badge = 'badge-secondary'; $status_text = t('extensions.status_unknown');
-                        }
+                        // Dual endpoint: every extension has up to three separate PJSIP contacts,
+                        // -sip, -webrtc, -mob-webrtc; the most alive state is shown (issue #198).
+                        $extStatusMeta = ExtensionRepository::statusMeta(
+                            ExtensionRepository::resolveStatus((string) $e['extension'], $pjsip_statuses)
+                        );
+                        $status_badge = $extStatusMeta['badge'];
+                        $status_text = $extStatusMeta['label'];
                         ?>
                         <tr>
                             <td class="col-hide-mobile text-muted u-fs-12">#<?php echo $e['id']; ?></td>
@@ -95,7 +85,7 @@
                                 <?php if ($e['extension_type'] === 'fax'): ?>
                                     <span class="badge badge-secondary u-opacity-0-6">-</span>
                                 <?php else: ?>
-                                    <span class="badge <?php echo $status_badge; ?>"><?php echo htmlspecialchars($status_text); ?></span>
+                                    <span class="badge <?php echo $status_badge; ?>" data-ext-status="<?php echo htmlspecialchars((string) $e['extension']); ?>"><?php echo htmlspecialchars($status_text); ?></span>
                                 <?php endif; ?>
                             </td>
                             <td class="col-hide-mobile">
