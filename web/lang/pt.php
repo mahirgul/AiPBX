@@ -7477,4 +7477,7 @@ O seu telefone vai tocar.',
     'mailtpl.mobile_qr.subject' => 'O seu início de sessão por QR da app móvel {brand}',
     'mailtpl.mobile_qr.body' => '<p>Olá {name},</p><p>O administrador do {brand} enviou um código QR de emparelhamento para a aplicação móvel da conta <strong>{username}</strong> (extensão <strong>{extension}</strong>). Abra a imagem PNG em anexo e leia-a na aplicação móvel AiPBX, ou utilize o botão abaixo:</p>{mobile_section}<p>O código QR expira dentro de 10 minutos.</p>',
     'mail_templates.name.mobile_qr' => 'Início de sessão por QR móvel',
+    'builtin_ai_agent.export_json_help' => 'Transferir as chamadas dos últimos 90 dias como ficheiro JSON',
+    'scheduled_tasks.env_vars' => 'Variáveis de ambiente (encriptadas)',
+    'scheduled_tasks.env_vars_help' => 'Uma CHAVE=VALOR por linha (maiúsculas, dígitos, sublinhado). Os valores são guardados encriptados e mascarados ao editar; mantenha ******** para preservar o segredo existente.',
 ];

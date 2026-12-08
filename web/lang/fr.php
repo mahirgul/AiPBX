@@ -7477,4 +7477,7 @@ Votre téléphone va sonner.',
     'mailtpl.mobile_qr.subject' => 'Votre connexion par code QR de l\'application mobile {brand}',
     'mailtpl.mobile_qr.body' => '<p>Bonjour {name},</p><p>Votre administrateur {brand} vous a envoyé un code QR d\'appairage pour l\'application mobile du compte <strong>{username}</strong> (poste <strong>{extension}</strong>). Ouvrez l\'image PNG jointe et scannez-la dans l\'application mobile AiPBX, ou utilisez le bouton ci-dessous :</p>{mobile_section}<p>Le code QR expire dans 10 minutes.</p>',
     'mail_templates.name.mobile_qr' => 'Connexion QR mobile',
+    'builtin_ai_agent.export_json_help' => 'Télécharger les appels des 90 derniers jours au format JSON',
+    'scheduled_tasks.env_vars' => 'Variables d\'environnement (chiffrées)',
+    'scheduled_tasks.env_vars_help' => 'Une CLÉ=VALEUR par ligne (majuscules, chiffres, tiret bas). Les valeurs sont chiffrées et masquées lors de l\'édition ; conservez ******** pour garder le secret existant.',
 ];

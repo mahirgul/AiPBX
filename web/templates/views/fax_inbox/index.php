@@ -74,7 +74,7 @@
                                     <button class="btn btn-icon btn-secondary btn-sm" onclick="viewPdf('/api/fax_download.php?id=<?php echo $fax['id']; ?>&view=1')" title="<?php echo t('fax_inbox.view_tooltip'); ?>">
                                         <i class="fas fa-eye"></i>
                                     </button>
-                                    <a href="/api/fax_download.php?id=<?php echo $fax['id']; ?>" class="btn btn-icon btn-primary btn-sm" target="_blank" title="<?php echo t('fax_inbox.download_tooltip'); ?>">
+                                    <a href="/api/fax_download.php?id=<?php echo $fax['id']; ?>" class="btn btn-icon btn-primary btn-sm" target="_blank" rel="noopener" title="<?php echo t('fax_inbox.download_tooltip'); ?>">
                                         <i class="fas fa-download"></i>
                                     </a>
                                     <?php endif; ?>

@@ -195,30 +195,38 @@ class ScheduledTaskRunner
      *
      * @param array<string, mixed> $task
      */
+    /**
+     * Writes an 0400 systemd EnvironmentFile with decrypted custom env_vars and (when linked)
+     * external database credentials, so secrets never appear in `ps` or systemd unit properties.
+     *
+     * @param array<string, mixed> $task
+     */
     public static function prepareExternalDbEnv(array $task): ?string
     {
+        require_once __DIR__ . '/ScheduledTaskService.php';
+        $vars = ScheduledTaskService::decodeEnvVars(isset($task['env_vars']) ? (string) $task['env_vars'] : null, false);
+
         $dbId = (int) ($task['external_db_id'] ?? 0);
-        if ($dbId <= 0) {
+        if ($dbId > 0) {
+            require_once __DIR__ . '/../repositories/ExternalDbRepository.php';
+            require_once __DIR__ . '/../secret_box.php';
+            $conn = ExternalDbRepository::findById($dbId);
+            if ($conn && !empty($conn['is_active'])) {
+                $password = !empty($conn['password_encrypted']) ? SecretBox::decrypt((string) $conn['password_encrypted']) : '';
+                $vars['AIPBX_DB_DRIVER'] = (string) ($conn['driver'] ?? 'mysql');
+                $vars['AIPBX_DB_HOST'] = (string) ($conn['host'] ?? '');
+                $vars['AIPBX_DB_PORT'] = (string) ((int) ($conn['port'] ?? 3306));
+                $vars['AIPBX_DB_NAME'] = (string) ($conn['database_name'] ?? '');
+                $vars['AIPBX_DB_USER'] = (string) ($conn['username'] ?? '');
+                $vars['AIPBX_DB_PASS'] = $password;
+            }
+        }
+        if ($vars === []) {
             return null;
         }
-        require_once __DIR__ . '/../repositories/ExternalDbRepository.php';
-        require_once __DIR__ . '/../secret_box.php';
-        $conn = ExternalDbRepository::findById($dbId);
-        if (!$conn || empty($conn['is_active'])) {
-            return null;
-        }
-        $password = !empty($conn['password_encrypted']) ? SecretBox::decrypt((string) $conn['password_encrypted']) : '';
-        $vars = [
-            'AIPBX_DB_DRIVER' => (string) ($conn['driver'] ?? 'mysql'),
-            'AIPBX_DB_HOST' => (string) ($conn['host'] ?? ''),
-            'AIPBX_DB_PORT' => (string) ((int) ($conn['port'] ?? 3306)),
-            'AIPBX_DB_NAME' => (string) ($conn['database_name'] ?? ''),
-            'AIPBX_DB_USER' => (string) ($conn['username'] ?? ''),
-            'AIPBX_DB_PASS' => $password,
-        ];
         $lines = [];
         foreach ($vars as $k => $v) {
-            $clean = str_replace(["\r", "\n", "\0"], '', $v);
+            $clean = str_replace(["\r", "\n", "\0"], '', (string) $v);
             $lines[] = $k . '=' . $clean;
         }
         $dir = self::SCRIPT_DIR;

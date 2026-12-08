@@ -7477,4 +7477,7 @@ Telefon zadzwoni.',
     'mailtpl.mobile_qr.subject' => 'Twój kod QR logowania do aplikacji mobilnej {brand}',
     'mailtpl.mobile_qr.body' => '<p>Cześć {name},</p><p>Twój administrator {brand} wysłał kod QR parowania aplikacji mobilnej dla konta <strong>{username}</strong> (numer wewnętrzny <strong>{extension}</strong>). Otwórz załączony obraz PNG i zeskanuj go w aplikacji mobilnej AiPBX lub użyj poniższego przycisku:</p>{mobile_section}<p>Kod QR wygasa za 10 minut.</p>',
     'mail_templates.name.mobile_qr' => 'Mobilne logowanie QR',
+    'builtin_ai_agent.export_json_help' => 'Pobierz połączenia z ostatnich 90 dni jako plik JSON',
+    'scheduled_tasks.env_vars' => 'Zmienne środowiskowe (zaszyfrowane)',
+    'scheduled_tasks.env_vars_help' => 'Jedna para KLUCZ=WARTOŚĆ w wierszu (wielkie litery, cyfry, podkreślenie). Wartości są szyfrowane i maskowane podczas edycji; pozostaw ********, aby zachować istniejący sekret.',
 ];

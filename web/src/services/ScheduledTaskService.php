@@ -2,12 +2,16 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/../secret_box.php';
+
 /**
  * Service for Scheduled Tasks management and execution (Roadmap 2.1).
  */
 class ScheduledTaskService
 {
     public const SETTING_KEY = 'scheduled_tasks_enabled';
+    public const ENV_MASK = '********';
+    private const RESERVED_ENV_KEYS = ['PATH', 'HOME', 'USER', 'SHELL', 'IFS', 'LD_PRELOAD', 'LD_LIBRARY_PATH'];
 
     public static function isEnabled(): bool
     {
@@ -84,20 +88,19 @@ class ScheduledTaskService
 
         $db = getDB();
         $id = !empty($data['id']) ? (int)$data['id'] : null;
+        $existing = $id !== null ? ScheduledTaskRepository::findById($id) : null;
+        if ($id !== null && !$existing) {
+            return ['ok' => false, 'errors' => ['id' => t('scheduled_tasks.err_not_found')]];
+        }
         $isActive = !empty($data['is_active']) ? 1 : 0;
         $networkAccess = !empty($data['network_access']) ? 1 : 0;
         $allowPersonal = !empty($data['allow_personal_data']) ? 1 : 0;
         $description = trim((string)($data['description'] ?? ''));
-        $envVars = is_array($data['env_vars'] ?? null) ? json_encode($data['env_vars']) : (string)($data['env_vars'] ?? '');
+        $envVars = self::encodeEnvVars($data['env_vars'] ?? '', is_array($existing) ? (string)($existing['env_vars'] ?? '') : null);
         $dataScopes = is_array($data['data_scopes'] ?? null) ? json_encode($data['data_scopes']) : (string)($data['data_scopes'] ?? '');
         $apiScopes = is_array($data['api_scopes'] ?? null) ? json_encode($data['api_scopes']) : (string)($data['api_scopes'] ?? '');
 
         if ($id !== null) {
-            $existing = ScheduledTaskRepository::findById($id);
-            if (!$existing) {
-                return ['ok' => false, 'errors' => ['id' => t('scheduled_tasks.err_not_found')]];
-            }
-
             $stmt = $db->prepare(
                 'UPDATE pbx_scheduled_tasks
                  SET name = ?, description = ?, is_active = ?, cron_expression = ?, script_type = ?,
@@ -179,7 +182,99 @@ class ScheduledTaskService
         $task['versions'] = ScheduledTaskRepository::getVersions($taskId);
         $task['next_runs'] = CronScheduleHelper::getNextRuns((string)$task['cron_expression'], 5);
         $task['is_running'] = ScheduledTaskRepository::isTaskRunning($taskId);
+        $task['env_vars'] = self::formatMaskedEnvLines(isset($task['env_vars']) ? (string)$task['env_vars'] : null);
 
         return $task;
+    }
+
+    /**
+     * Parses KEY=VALUE lines or an associative array and encrypts every value with SecretBox.
+     * Existing encrypted values are preserved when the submitted value matches ENV_MASK.
+     */
+    public static function encodeEnvVars(mixed $input, ?string $existingJson = null): string
+    {
+        $pairs = [];
+        if (is_array($input)) {
+            foreach ($input as $k => $v) {
+                $pairs[(string)$k] = (string)$v;
+            }
+        } else {
+            $text = str_replace(["\r\n", "\r"], "\n", (string)$input);
+            foreach (explode("\n", $text) as $line) {
+                $trimmed = trim($line);
+                if ($trimmed === '' || str_starts_with($trimmed, '#') || !str_contains($trimmed, '=')) {
+                    continue;
+                }
+                [$k, $v] = explode('=', $trimmed, 2);
+                $pairs[trim($k)] = $v;
+            }
+        }
+        if ($pairs === []) {
+            return '';
+        }
+
+        $prevRaw = [];
+        if ($existingJson !== null && $existingJson !== '') {
+            $decoded = json_decode($existingJson, true);
+            if (is_array($decoded)) {
+                $prevRaw = $decoded;
+            }
+        }
+
+        $out = [];
+        foreach ($pairs as $key => $val) {
+            if (!preg_match('/^[A-Z_][A-Z0-9_]{0,63}$/', $key)) {
+                continue;
+            }
+            if (in_array($key, self::RESERVED_ENV_KEYS, true) || str_starts_with($key, 'AIPBX_DB_')) {
+                continue;
+            }
+            $cleanVal = str_replace(["\r", "\n", "\0"], '', $val);
+            if ($cleanVal === self::ENV_MASK && isset($prevRaw[$key]) && is_string($prevRaw[$key])) {
+                $out[$key] = $prevRaw[$key];
+                continue;
+            }
+            $out[$key] = SecretBox::encrypt($cleanVal);
+        }
+
+        return $out === [] ? '' : (string)json_encode($out, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    }
+
+    /**
+     * Decodes stored environment variables (masked for UI/API or decrypted for the sandbox runner).
+     *
+     * @return array<string, string>
+     */
+    public static function decodeEnvVars(?string $raw, bool $maskSecrets = true): array
+    {
+        if ($raw === null || $raw === '') {
+            return [];
+        }
+        $decoded = json_decode($raw, true);
+        if (!is_array($decoded)) {
+            return [];
+        }
+        $out = [];
+        foreach ($decoded as $key => $val) {
+            $k = (string)$key;
+            if (!preg_match('/^[A-Z_][A-Z0-9_]{0,63}$/', $k) || in_array($k, self::RESERVED_ENV_KEYS, true)) {
+                continue;
+            }
+            if ($maskSecrets) {
+                $out[$k] = self::ENV_MASK;
+            } else {
+                $out[$k] = SecretBox::decrypt((string)$val);
+            }
+        }
+        return $out;
+    }
+
+    public static function formatMaskedEnvLines(?string $raw): string
+    {
+        $lines = [];
+        foreach (self::decodeEnvVars($raw, true) as $k => $masked) {
+            $lines[] = $k . '=' . $masked;
+        }
+        return implode("\n", $lines);
     }
 }

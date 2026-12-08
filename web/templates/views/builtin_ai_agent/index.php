@@ -8,6 +8,7 @@ $collectionNames = array_column($collections, 'name', 'id');
     <button type="button" class="btn btn-secondary btn-sm" id="builtinAgentClearCache" title="<?php echo h(t('builtin_ai_agent.clear_cache_help')); ?>"
             data-confirm="<?php echo h(t('builtin_ai_agent.clear_cache_confirm')); ?>" data-csrf="<?php echo h($csrf_token); ?>"><i class="fas fa-eraser"></i> <?php echo h(t('builtin_ai_agent.clear_cache')); ?></button>
     <a href="/ai-agent?export=csv" class="btn btn-secondary btn-sm" title="<?php echo h(t('builtin_ai_agent.export_help')); ?>"><i class="fas fa-file-csv"></i> CSV</a>
+    <a href="/ai-agent?export=json" class="btn btn-secondary btn-sm" title="<?php echo h(t('builtin_ai_agent.export_json_help')); ?>"><i class="fas fa-file-code"></i> JSON</a>
     <a href="/ai-agent?new=1" class="btn btn-primary btn-sm"><i class="fas fa-plus"></i> <?php echo h(t('ai_agents.btn_new')); ?></a>
     <?php echo uiPageHeaderClose(); ?>
     <?php echo uiHelpBoxOpen('builtinAgentHelp', t('builtin_ai_agent.title')); ?>

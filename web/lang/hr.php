@@ -7477,4 +7477,7 @@ Vaš će telefon zazvoniti.',
     'mailtpl.mobile_qr.subject' => 'Vaš QR kod za prijavu u mobilnu aplikaciju {brand}',
     'mailtpl.mobile_qr.body' => '<p>Pozdrav {name},</p><p>Vaš administrator sustava {brand} poslao je QR kod za uparivanje mobilne aplikacije za račun <strong>{username}</strong> (lokal <strong>{extension}</strong>). Otvorite priloženu PNG sliku i skenirajte je u mobilnoj aplikaciji AiPBX ili upotrijebite gumb u nastavku:</p>{mobile_section}<p>QR kod istječe za 10 minuta.</p>',
     'mail_templates.name.mobile_qr' => 'Mobilna QR prijava',
+    'builtin_ai_agent.export_json_help' => 'Preuzmite pozive iz zadnjih 90 dana kao JSON datoteku',
+    'scheduled_tasks.env_vars' => 'Varijable okruženja (šifrirane)',
+    'scheduled_tasks.env_vars_help' => 'Jedan KLJUČ=VRIJEDNOST po retku (velika slova, znamenke, podvlaka). Vrijednosti se pohranjuju šifrirano i maskiraju pri uređivanju; ostavite ******** da sačuvate postojeću tajnu.',
 ];
