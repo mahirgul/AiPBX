@@ -64,6 +64,11 @@ done
 mkdir -p "$STATE_DIR" "$BACKUP_ROOT"
 chmod 700 "$BACKUP_ROOT"
 
+if [[ "${MODE:-}" != check && -z "${AIPBX_UPDATE_REEXEC:-}" ]]; then
+    exec 9>/run/aipbx-update.lock
+    flock -n 9 || { echo "Another AiPBX or OS update is already running" >&2; exit 1; }
+fi
+
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" | tee -a "$LOG_FILE"; }
 json_str() { printf '%s' "$1" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))'; }
 
