@@ -28,3 +28,17 @@
 .op-btn.op-btn-go:hover { background: var(--success); border-color: var(--success); color: #fff; }
 .op-hint { margin-bottom: 10px; padding: 8px 12px; border-radius: 8px; background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.3); font-size: 13px; }
 .op-empty { padding: 8px; font-size: 13px; color: var(--text-muted); }
+
+/* Mini chat with one colleague */
+.op-btn-chat { position: relative; }
+.op-chat-dot { position: absolute; top: -5px; right: -5px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--danger); color: #fff; font-size: 10px; line-height: 16px; text-align: center; }
+.op-chat { margin-top: 14px; border: 1px solid var(--border-color); border-radius: 10px; padding: 10px 12px; }
+.op-chat-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.op-chat-title { flex: 1; font-weight: 600; font-size: 13px; }
+.op-chat-list { max-height: 240px; min-height: 80px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 4px 2px; }
+.op-msg { max-width: 75%; align-self: flex-start; background: rgba(100, 116, 139, 0.12); border-radius: 10px; padding: 6px 10px; }
+.op-msg.is-mine { align-self: flex-end; background: rgba(59, 130, 246, 0.15); }
+.op-msg-text { font-size: 13px; white-space: pre-wrap; word-break: break-word; }
+.op-msg-time { font-size: 10px; color: var(--text-muted); text-align: right; }
+.op-chat-input-row { display: flex; gap: 8px; margin-top: 8px; }
+.op-recent.has-unread { border-color: var(--danger); }
