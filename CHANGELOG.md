@@ -11,6 +11,20 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.82.36
+
+### Added
+
+- **WebPhone attended transfer (`Consult`) (#192) & searchable target picker (#196).** Added consultation calls with automatic music-on-hold, 25 s ring timeout, automatic return to the caller on busy / no-answer / missing extensions, **Back to caller**, **Complete transfer** (`REFER` with `Replaces` + `Contact`), and a searchable extension/phonebook target modal (`/api/phonebook_search.php`, `phone_target_modal.php`) across all 24 languages (`7,522 / 7,522`, 100%).
+- **Operator panel on `/cc-agent` (#195) & in-call controls on `/contacts` (#197).** Added a live search & favorite-presence operator panel for transferring, consulting, or calling colleagues directly from the Call Center Agent and Contacts views.
+
+### Fixed
+
+- **WebPhone Hold/Resume fast-click race (#191) & second-call busy handling (#193, #194).** Locked the Hold button until JsSIP's re-offer callback settles (with a 5 s safety timer) so fast clicks keep UI and SIP state synchronized, and refused incoming calls during an active call with `486 Busy Here` so the active call is preserved and busy forwarding rules run.
+- **Extensions page live status after full reload (#198).** Added admin-only `/api/extensions_status.php` polling and `phone:registered` refresh in `extensions.js` so full page loads no longer leave the user's own WebPhone stuck on *Unreachable*.
+- **Portal HTTPS port helper (#187) & shared System/OS update lock.** Fixed the `aipbx-priv.d/webport.sh` argument count check for custom HTTPS ports, enforced the shared `/run/aipbx-update.lock` across re-exec in `aipbx-update` and `aipbx-priv update apt-upgrade`, added `apt-upgrade` to `aipbx-log-init` with atomic status writes, and disabled the update button during OS upgrades.
+- **Auto Dialer saved-query placeholders.** Allowed `:campaign` in saved read queries and `:attempts`, `:duration`, `:amd`, `:called_at`, `:campaign`, `:phone`, `:name` in saved write queries (`ExternalDbQueryService`), enabling Auto Dialer `1.4.1` migration & execution.
+
 ## 1.82.35
 
 ### Fixed
