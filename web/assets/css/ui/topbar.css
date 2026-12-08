@@ -606,3 +606,13 @@
     box-shadow: 0 10px 30px rgba(0,0,0,0.4);
     display: none;
 }
+
+/* Web phone: transfer / consultation target picker (phone_target_modal.php) */
+.phone-target-results { margin-top: 10px; max-height: 320px; overflow-y: auto; }
+.phone-target-group { font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--text-muted); padding: 8px 10px 4px; }
+.phone-target-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+.phone-target-item:hover, .phone-target-item.selected { background: var(--bg-hover, rgba(99, 102, 241, 0.12)); }
+.phone-target-item .phone-target-name { font-weight: 600; }
+.phone-target-item .phone-target-sub { font-size: 12px; color: var(--text-muted); }
+.phone-target-item .phone-target-number { font-family: monospace; white-space: nowrap; }
+.phone-target-empty { padding: 10px; font-size: 13px; color: var(--text-muted); }

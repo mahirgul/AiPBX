@@ -34,6 +34,9 @@
             'all'       => ['label' => t('contacts.tab_all'), 'icon' => 'fa-users', 'badge' => (string) $counts['total']],
         ], $counts['favorites'] > 0 ? 'favorites' : 'all'); ?>
 
+        <div id="contacts-incall-hint" class="contacts-incall-hint" style="display: none;">
+            <i class="fas fa-phone-volume"></i> <?php echo t('contacts.incall_hint'); ?>
+        </div>
         <div id="contacts-grid" class="contacts-grid"></div>
     </div>
 </div>
