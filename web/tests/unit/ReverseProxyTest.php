@@ -4,6 +4,7 @@ declare(strict_types=1);
 use PHPUnit\Framework\TestCase;
 
 require_once dirname(__DIR__, 2) . '/src/services/ReverseProxyService.php';
+require_once dirname(__DIR__, 2) . '/src/services/FirewallService.php';
 
 final class ReverseProxyTest extends TestCase
 {
@@ -16,7 +17,7 @@ final class ReverseProxyTest extends TestCase
         PrivHelper::$fake = static fn(array $args, ?string $input): array => ['success' => true, 'output' => ''];
         // Reset sys_settings for proxy keys
         $db = getDB();
-        $db->exec("DELETE FROM sys_settings WHERE setting_key LIKE 'proxy_%'");
+        $db->exec("DELETE FROM sys_settings WHERE setting_key LIKE 'proxy_%' OR setting_key = 'portal_https_port'");
     }
 
     protected function tearDown(): void
@@ -396,5 +397,110 @@ final class ReverseProxyTest extends TestCase
         $apache = ReverseProxyService::generateProxyConfig('apache', 'pbx.example.com', '10.0.0.5', 80, 'edge', 8443);
         $this->assertStringContainsString('<VirtualHost *:8443>', $apache);
         $this->assertStringContainsString('RequestHeader set X-Forwarded-Port "8443"', $apache);
+    }
+
+    public function testPortalPortDefaultsTo443AndRejectsServicePorts(): void
+    {
+        $this->assertSame(443, ReverseProxyService::getSettings()['portal_port'], 'nothing configured: 443');
+
+        $this->assertTrue(ReverseProxyService::portalPortIsUsable(8444));
+        $this->assertTrue(ReverseProxyService::portalPortIsUsable(9443));
+        $this->assertTrue(ReverseProxyService::portalPortIsUsable(443));
+        $this->assertFalse(ReverseProxyService::portalPortIsUsable(0));
+        $this->assertFalse(ReverseProxyService::portalPortIsUsable(70000));
+        foreach ([21, 22, 69, 80, 5060, 5061, 3478, 5349, 8088, 8089, 8443, 15349, 15000, 40010] as $taken) {
+            $this->assertFalse(ReverseProxyService::portalPortIsUsable($taken), "port {$taken} belongs to another service");
+        }
+    }
+
+    public function testPortalPortIsSavedAndAppliedToTheListener(): void
+    {
+        $calls = [];
+        PrivHelper::$fake = static function (array $args, ?string $input) use (&$calls): array {
+            $calls[] = $args;
+            return ['success' => true, 'output' => ''];
+        };
+
+        $this->assertTrue(ReverseProxyService::saveSettings(['enabled' => 0, 'portal_port' => 8444])['success']);
+        $this->assertSame(8444, ReverseProxyService::getSettings()['portal_port']);
+        $this->assertContains(['web-port', 'apply', '8444'], $calls, 'the nginx listener is written');
+        $this->assertContains(['f2b', 'sync-web-ports', '8444'], $calls, 'the fail2ban jail follows the port');
+
+        // A save that does not mention the port keeps it.
+        $calls = [];
+        $this->assertTrue(ReverseProxyService::saveSettings(['enabled' => 0])['success']);
+        $this->assertSame(8444, ReverseProxyService::getSettings()['portal_port']);
+        $this->assertContains(['web-port', 'apply', '8444'], $calls);
+
+        // Back to 443: the extra listener is removed again.
+        $calls = [];
+        $this->assertTrue(ReverseProxyService::saveSettings(['enabled' => 0, 'portal_port' => 443])['success']);
+        $this->assertContains(['web-port', 'apply', '443'], $calls);
+    }
+
+    public function testPortalPortValidationHappensBeforeAnyPrivilegedCall(): void
+    {
+        PrivHelper::$fake = static function (): array {
+            throw new \LogicException('an invalid port reached the privileged helper');
+        };
+        foreach ([0, 80, 8443, 5060, 10001, 40001, 99999] as $bad) {
+            $res = ReverseProxyService::saveSettings(['enabled' => 0, 'portal_port' => $bad]);
+            $this->assertFalse($res['success'], (string) $bad);
+            $this->assertNotSame('', (string) $res['error'], 'the error is a translated message');
+        }
+        $this->assertSame(443, ReverseProxyService::getSettings()['portal_port']);
+    }
+
+    public function testRefusedListenerRestoresSettingsAndApachevPolicy(): void
+    {
+        $this->assertTrue(ReverseProxyService::saveSettings(['enabled' => 1, 'portal_port' => 443])['success']);
+
+        $calls = [];
+        PrivHelper::$fake = static function (array $args, ?string $input) use (&$calls): array {
+            $calls[] = $args;
+            if ($args === ['web-port', 'apply', '8444']) {
+                return ['success' => false, 'output' => 'nginx: [emerg] bind() to 0.0.0.0:8444 failed'];
+            }
+            return ['success' => true, 'output' => ''];
+        };
+
+        $res = ReverseProxyService::saveSettings(['enabled' => 1, 'portal_port' => 8444]);
+        $this->assertFalse($res['success']);
+        $this->assertNotSame('', (string) $res['error'], 'the listener error is shown, not a generic one');
+        $this->assertSame(443, ReverseProxyService::getSettings()['portal_port'], 'the port was not saved');
+        // The privileged handler restores nginx's previous file itself when it
+        // refuses a port, so the failed port is tried exactly once.
+        $attempts = array_filter($calls, static fn(array $c): bool => $c === ['web-port', 'apply', '8444']);
+        $this->assertCount(1, $attempts);
+    }
+
+    public function testPortsMatrixAndFirewallScriptsFollowThePortalPort(): void
+    {
+        $ports = ReverseProxyService::portsMatrix(8444);
+        $values = array_column($ports, 'port');
+        $this->assertContains('8444', $values);
+        $this->assertContains('443', $values, '443 stays in the matrix');
+        $this->assertNotContains('8444', array_column(ReverseProxyService::portsMatrix(443), 'port'), 'default: no extra row');
+
+        foreach (['ufw', 'firewalld', 'iptables'] as $tool) {
+            $script = ReverseProxyService::generateFirewallCommands($tool, [8444]);
+            $this->assertStringContainsString('8444', $script, $tool);
+        }
+        // The generated sample keeps 443 open for TURNS / SIP-TLS.
+        $this->assertStringContainsString('443', ReverseProxyService::generateFirewallCommands('ufw', [8444]));
+        // 443 as the only "extra" port adds no duplicate rule.
+        $this->assertSame(
+            ReverseProxyService::generateFirewallCommands('ufw'),
+            ReverseProxyService::generateFirewallCommands('ufw', [443])
+        );
+    }
+
+    public function testFirewallTreatsThePortalPortAsCritical(): void
+    {
+        $this->assertTrue(ReverseProxyService::saveSettings(['enabled' => 0, 'portal_port' => 8444])['success']);
+
+        $this->assertTrue(FirewallService::isProtected('8444'), 'the portal port cannot be closed by accident');
+        $this->assertTrue(FirewallService::isProtected('8400-8500'), 'a range covering it is protected too');
+        $this->assertFalse(FirewallService::isProtected('9443'), 'another free port is not');
     }
 }
