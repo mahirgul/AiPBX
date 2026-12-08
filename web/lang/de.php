@@ -7480,4 +7480,8 @@ Ihr Telefon wird klingeln.',
     'builtin_ai_agent.export_json_help' => 'Anrufe der letzten 90 Tage als JSON-Datei herunterladen',
     'scheduled_tasks.env_vars' => 'Umgebungsvariablen (verschlüsselt)',
     'scheduled_tasks.env_vars_help' => 'Ein SCHLÜSSEL=WERT pro Zeile (Großbuchstaben, Ziffern, Unterstrich). Werte werden verschlüsselt gespeichert und beim Bearbeiten maskiert; ******** beibehalten, um ein bestehendes Geheimnis zu erhalten.',
+    'system_update.btn_apt_upgrade' => 'OS-Pakete (apt update & upgrade)',
+    'system_update.apt_log' => 'Protokoll der OS-Paketaktualisierung',
+    'system_update.confirm_apt' => 'Auf dem Server apt update und apt upgrade ausführen? Bestehende Konfigurationsdateien bleiben erhalten.',
+    'system_update.apt_started' => 'OS-Paketaktualisierung gestartet.',
 ];

@@ -7480,4 +7480,8 @@ A telefonja csörögni fog.',
     'builtin_ai_agent.export_json_help' => 'Az elmúlt 90 nap hívásainak letöltése JSON-fájlként',
     'scheduled_tasks.env_vars' => 'Környezeti változók (titkosított)',
     'scheduled_tasks.env_vars_help' => 'Soronként egy KULCS=ÉRTÉK (nagybetűk, számjegyek, aláhúzás). Az értékek titkosítva tárolódnak és szerkesztéskor maszkoltak; hagyja meg a ******** értéket a meglévő titok megőrzéséhez.',
+    'system_update.btn_apt_upgrade' => 'OS-csomagok (apt update & upgrade)',
+    'system_update.apt_log' => 'OS-csomagfrissítési napló',
+    'system_update.confirm_apt' => 'Futtatja az apt update és apt upgrade parancsokat a szerveren? A meglévő konfigurációs fájlok megmaradnak.',
+    'system_update.apt_started' => 'Az OS-csomagok frissítése elindult.',
 ];

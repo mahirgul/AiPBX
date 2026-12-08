@@ -7480,4 +7480,8 @@ return [
     'builtin_ai_agent.export_json_help' => 'Завантажити дзвінки за останні 90 днів у вигляді файлу JSON',
     'scheduled_tasks.env_vars' => 'Змінні середовища (зашифровані)',
     'scheduled_tasks.env_vars_help' => 'По одній парі КЛЮЧ=ЗНАЧЕННЯ на рядок (великі літери, цифри, підкреслення). Значення зберігаються зашифрованими та маскуються під час редагування; залиште ********, щоб зберегти наявний секрет.',
+    'system_update.btn_apt_upgrade' => 'Пакети ОС (apt update & upgrade)',
+    'system_update.apt_log' => 'Журнал оновлення пакетів ОС',
+    'system_update.confirm_apt' => 'Виконати apt update та apt upgrade на сервері? Наявні файли конфігурації буде збережено.',
+    'system_update.apt_started' => 'Оновлення пакетів ОС розпочато.',
 ];

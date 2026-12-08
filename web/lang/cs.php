@@ -7480,4 +7480,8 @@ Váš telefon zazvoní.',
     'builtin_ai_agent.export_json_help' => 'Stáhnout hovory za posledních 90 dní jako soubor JSON',
     'scheduled_tasks.env_vars' => 'Proměnné prostředí (šifrované)',
     'scheduled_tasks.env_vars_help' => 'Jeden pár KLÍČ=HODNOTA na řádek (velká písmena, číslice, podtržítko). Hodnoty jsou uloženy šifrovaně a při úpravě maskovány; pro zachování stávajícího tajemství ponechte ********.',
+    'system_update.btn_apt_upgrade' => 'Balíčky OS (apt update & upgrade)',
+    'system_update.apt_log' => 'Protokol aktualizace balíčků OS',
+    'system_update.confirm_apt' => 'Spustit na serveru apt update a apt upgrade? Stávající konfigurační soubory zůstanou zachovány.',
+    'system_update.apt_started' => 'Aktualizace balíčků OS byla spuštěna.',
 ];

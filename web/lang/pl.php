@@ -7480,4 +7480,8 @@ Telefon zadzwoni.',
     'builtin_ai_agent.export_json_help' => 'Pobierz połączenia z ostatnich 90 dni jako plik JSON',
     'scheduled_tasks.env_vars' => 'Zmienne środowiskowe (zaszyfrowane)',
     'scheduled_tasks.env_vars_help' => 'Jedna para KLUCZ=WARTOŚĆ w wierszu (wielkie litery, cyfry, podkreślenie). Wartości są szyfrowane i maskowane podczas edycji; pozostaw ********, aby zachować istniejący sekret.',
+    'system_update.btn_apt_upgrade' => 'Pakiety systemu (apt update & upgrade)',
+    'system_update.apt_log' => 'Dziennik aktualizacji pakietów systemu',
+    'system_update.confirm_apt' => 'Uruchomić apt update i apt upgrade na serwerze? Istniejące pliki konfiguracyjne zostaną zachowane.',
+    'system_update.apt_started' => 'Rozpoczęto aktualizację pakietów systemu.',
 ];

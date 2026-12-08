@@ -7480,4 +7480,8 @@ Telefonunuz çalacaq.',
     'builtin_ai_agent.export_json_help' => 'Son 90 günün zənglərini JSON faylı kimi endirin',
     'scheduled_tasks.env_vars' => 'Mühit dəyişənləri (şifrəli)',
     'scheduled_tasks.env_vars_help' => 'Hər sətirdə bir AÇAR=DƏYƏR yazın (böyük hərflər, rəqəmlər, alt xətt). Dəyərlər şifrələnmiş saxlanılır və redaktədə maskalanır; mövcud sirri qorumaq üçün ******** saxlayın.',
+    'system_update.btn_apt_upgrade' => 'ƏS paketləri (apt update & upgrade)',
+    'system_update.apt_log' => 'ƏS paket yeniləmə jurnalı',
+    'system_update.confirm_apt' => 'Serverdə apt update və apt upgrade işə salınsın? Mövcud konfiqurasiya faylları qorunacaq.',
+    'system_update.apt_started' => 'ƏS paket yeniləməsi başladıldı.',
 ];

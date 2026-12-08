@@ -7480,4 +7480,8 @@ Telefonen din vil ringe.',
     'builtin_ai_agent.export_json_help' => 'Last ned samtalene fra de siste 90 dagene som en JSON-fil',
     'scheduled_tasks.env_vars' => 'Miljøvariabler (kryptert)',
     'scheduled_tasks.env_vars_help' => 'Én NØKKEL=VERDI per linje (store bokstaver, sifre, understrek). Verdier lagres kryptert og maskeres ved redigering; behold ******** for å bevare en eksisterende hemmelighet.',
+    'system_update.btn_apt_upgrade' => 'OS-pakker (apt update & upgrade)',
+    'system_update.apt_log' => 'Logg for OS-pakkeoppgradering',
+    'system_update.confirm_apt' => 'Kjøre apt update og apt upgrade på serveren? Eksisterende konfigurasjonsfiler beholdes.',
+    'system_update.apt_started' => 'Oppgradering av OS-pakker startet.',
 ];

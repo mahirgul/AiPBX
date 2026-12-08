@@ -163,6 +163,36 @@ case "$cmd" in
                 grep -q '"waiting_calls":[1-9]' /var/lib/aipbx-system/update-status.json 2>/dev/null || die "no update is waiting for calls"
                 if [ "$sub" = end-calls ]; then touch /run/aipbx-update-end-calls; else touch /run/aipbx-update-cancel; fi
                 ;;
+            apt-upgrade)
+                [ $# -eq 0 ] || die "usage: update apt-upgrade"
+                if systemctl is-active --quiet aipbx-update.service || systemctl is-active --quiet aipbx-apt-upgrade.service; then
+                    die "an update is already running"
+                fi
+                systemctl reset-failed aipbx-apt-upgrade.service >/dev/null 2>&1 || true
+                exec systemd-run --quiet --collect --unit=aipbx-apt-upgrade \
+                    --setenv=HOME=/root \
+                    --setenv=DEBIAN_FRONTEND=noninteractive \
+                    --description="AiPBX OS package upgrade" \
+                    /bin/bash -c '
+                        set -o pipefail
+                        mkdir -p /var/lib/aipbx-system /var/log/aipbx
+                        LOG=/var/log/aipbx/apt-upgrade.log
+                        ST=/var/lib/aipbx-system/apt-upgrade-status.json
+                        write_st() { printf "{\"state\":\"%s\",\"step\":\"%s\",\"updated_at\":\"%s\"}\n" "$1" "$2" "$(date -Iseconds)" > "$ST"; }
+                        : > "$LOG"
+                        write_st running "apt-get update"
+                        if ! apt-get update >> "$LOG" 2>&1; then
+                            write_st failed "apt-get update failed"
+                            exit 1
+                        fi
+                        write_st running "apt-get upgrade"
+                        if ! apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" upgrade >> "$LOG" 2>&1; then
+                            write_st failed "apt-get upgrade failed"
+                            exit 1
+                        fi
+                        write_st done "OS packages up to date"
+                    '
+                ;;
             *) die "unknown update command: $sub" ;;
         esac
         ;;

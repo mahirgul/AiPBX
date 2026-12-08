@@ -7480,4 +7480,8 @@ Il suo telefono squillerà.',
     'builtin_ai_agent.export_json_help' => 'Scarica le chiamate degli ultimi 90 giorni come file JSON',
     'scheduled_tasks.env_vars' => 'Variabili d\'ambiente (crittografate)',
     'scheduled_tasks.env_vars_help' => 'Una CHIAVE=VALORE per riga (lettere maiuscole, cifre, trattino basso). I valori vengono salvati crittografati e mascherati in modifica; mantieni ******** per conservare il segreto esistente.',
+    'system_update.btn_apt_upgrade' => 'Pacchetti OS (apt update & upgrade)',
+    'system_update.apt_log' => 'Registro aggiornamento pacchetti OS',
+    'system_update.confirm_apt' => 'Eseguire apt update e apt upgrade sul server? I file di configurazione esistenti verranno mantenuti.',
+    'system_update.apt_started' => 'Aggiornamento dei pacchetti OS avviato.',
 ];

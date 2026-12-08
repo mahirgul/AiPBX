@@ -7480,4 +7480,8 @@ Puhelimesi soi.',
     'builtin_ai_agent.export_json_help' => 'Lataa viimeisten 90 päivän puhelut JSON-tiedostona',
     'scheduled_tasks.env_vars' => 'Ympäristömuuttujat (salatut)',
     'scheduled_tasks.env_vars_help' => 'Yksi AVAIN=ARVO per rivi (isot kirjaimet, numerot, alaviiva). Arvot tallennetaan salattuina ja peitetään muokattaessa; säilytä ******** säilyttääksesi nykyisen salaisuuden.',
+    'system_update.btn_apt_upgrade' => 'Käyttöjärjestelmäpaketit (apt update & upgrade)',
+    'system_update.apt_log' => 'Käyttöjärjestelmäpakettien päivitysloki',
+    'system_update.confirm_apt' => 'Suoritetaanko palvelimella apt update ja apt upgrade? Nykyiset asetustiedostot säilytetään.',
+    'system_update.apt_started' => 'Käyttöjärjestelmäpakettien päivitys käynnistetty.',
 ];
