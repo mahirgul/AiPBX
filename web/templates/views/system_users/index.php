@@ -456,15 +456,6 @@
             <button class="btn btn-icon btn-secondary u-btn-pad" onclick="closeResetUserModal()" title="<?php echo t('system_users.close_tooltip'); ?>"><i class="fas fa-times"></i></button>
         </div>
         <div class="modal-body">
-            <div class="tab-nav u-mb-16" id="userModalTabs" hidden>
-                <button type="button" class="tab-btn active" data-user-tab="settings" onclick="switchUserModalTab('settings')">
-                    <i class="fas fa-sliders-h"></i> <?php echo t('system_users.tab_settings'); ?>
-                </button>
-                <button type="button" class="tab-btn" data-user-tab="qr" onclick="switchUserModalTab('qr')">
-                    <i class="fas fa-qrcode"></i> <?php echo t('system_users.tab_qr'); ?>
-                </button>
-            </div>
-            <div id="userModalPaneSettings">
             <form method="POST" autocomplete="off">
                 <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
                 <input type="hidden" name="reset_password" value="1">
