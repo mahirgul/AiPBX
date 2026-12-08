@@ -186,10 +186,18 @@ case "$cmd" in
                     --description="AiPBX OS package upgrade" \
                     /bin/bash -c '
                         set -o pipefail
-                        mkdir -p /var/lib/aipbx-system /var/log/aipbx
+                        /usr/local/sbin/aipbx-log-init apt-upgrade || exit 1
+                        /usr/local/sbin/aipbx-system-state prepare || exit 1
                         LOG=/var/log/aipbx/apt-upgrade.log
                         ST=/var/lib/aipbx-system/apt-upgrade-status.json
-                        write_st() { printf "{\"state\":\"%s\",\"step\":\"%s\",\"updated_at\":\"%s\"}\n" "$1" "$2" "$(date -Iseconds)" > "$ST"; }
+                        write_st() {
+                            local tmpf
+                            tmpf="$(mktemp /var/lib/aipbx-system/.apt-upgrade-status.XXXXXX)"
+                            python3 -c '\''import json,sys; print(json.dumps({"state":sys.argv[1],"step":sys.argv[2],"updated_at":sys.argv[3]}))'\'' "$1" "$2" "$(date -Iseconds)" > "$tmpf"
+                            chmod 644 "$tmpf"
+                            [[ -L "$ST" ]] && rm -f "$ST"
+                            mv -f "$tmpf" "$ST"
+                        }
                         exec 9>/run/aipbx-update.lock
                         if ! flock -n 9; then
                             write_st failed "another update is already running"

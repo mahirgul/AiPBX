@@ -325,6 +325,7 @@ function check_api(): void
         ['api/system_update.php', 'action=status'],
         ['api/backup.php', 'action=status'],
         ['api/conferences.php', 'action=members&room=1001'],
+        ['api/extensions_status.php', ''],
     ];
     $n = 0;
 

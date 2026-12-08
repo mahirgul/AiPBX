@@ -464,6 +464,7 @@ function initHeaderJsSIPPhone(ext, webrtcUsername, pass) {
             const videoBtn = document.getElementById("header-video-call-btn");
             if (videoBtn) videoBtn.style.display = headerVideoAllowed() ? "" : "none";
             syncAgentAutoLogin();
+            document.dispatchEvent(new CustomEvent("phone:registered"));
         });
 
         headerJsSipUA.on("unregistered", () => {
@@ -482,11 +483,14 @@ function initHeaderJsSIPPhone(ext, webrtcUsername, pass) {
         // Incoming / Outgoing Call Event
         headerJsSipUA.on("newRTCSession", (data) => {
             const session = data.session;
+            // The consultation leg has its own handlers (headerConsultStart): it must
+            // not become the main call nor reset the UI when it ends.
+            if (headerConsultCreating) return;
             // The web phone has one line: a call arriving while another one is up is
             // refused as busy, so the PBX applies the extension's busy handling
             // (busy forward / voicemail on busy / status prompt). It used to replace
             // the call in progress, which was then lost (#193).
-            if (session.direction === "incoming" && headerJsSipSession && !headerJsSipSession.isEnded()) {
+            if (session.direction === "incoming" && (headerConsult || (headerJsSipSession && !headerJsSipSession.isEnded()))) {
                 try { session.terminate({ status_code: 486, reason_phrase: "Busy Here" }); } catch (e) {}
                 return;
             }
@@ -551,6 +555,7 @@ function initHeaderJsSIPPhone(ext, webrtcUsername, pass) {
             });
 
             session.on("ended", () => {
+                if (headerConsultOnMainEnded(session)) return;
                 if (_headerCallRinging) {
                     if (window.notify) window.notify.info(__('js.phone.incoming_ended'));
                 }
@@ -558,6 +563,7 @@ function initHeaderJsSIPPhone(ext, webrtcUsername, pass) {
             });
 
             session.on("failed", (e) => {
+                if (headerConsultOnMainEnded(session)) return;
                 if (session.direction === "incoming") {
                     if (_headerCallRinging && window.notify) {
                         window.notify.info(__('js.phone.incoming_ended_other'));
@@ -669,6 +675,10 @@ function headerPhoneRejectCall() {
 }
 
 function headerPhoneHangup() {
+    if (headerConsult) {
+        headerConsultBack();
+        return;
+    }
     headerIsOnHold = false;
     _headerCallRinging = false;
     stopRingtone();
@@ -798,23 +808,36 @@ function headerPhoneMakeCallAMI(target) {
 }
 
 function headerPhoneToggleHold() {
-    if (!headerJsSipSession) return;
-
-    if (!headerIsOnHold) {
-        try {
-            headerJsSipSession.hold({ useUpdate: true });
-        } catch (e) {}
-        headerIsOnHold = true;
-        updateHoldButtonUI(true);
-    } else {
-        try {
-            headerJsSipSession.unhold({ useUpdate: true });
-        } catch (e) {}
-        headerIsOnHold = false;
-        updateHoldButtonUI(false);
+    if (!headerJsSipSession || headerHoldBusy || headerConsult) return;
+    // A second click while the re-INVITE/UPDATE of the first is still running was
+    // dropped by JsSIP (hold()/unhold() return false). JsSIP fires "hold"/"unhold"
+    // synchronously at the start of hold()/unhold(), so we lock until the transaction
+    // callback fires (plus a 5s safety timer) so UI state never drifts (#191).
+    const wantHold = !headerIsOnHold;
+    headerSetHoldBusy(true);
+    let sent = false;
+    const onDone = () => headerSetHoldBusy(false);
+    try {
+        sent = wantHold
+            ? headerJsSipSession.hold({ useUpdate: true }, onDone)
+            : headerJsSipSession.unhold({ useUpdate: true }, onDone);
+    } catch (e) {}
+    if (sent === false) {
+        headerSetHoldBusy(false);
+        return;
     }
-
     UIHelper.ccPost('hold').catch(err => {});
+}
+
+let headerHoldBusy = false;
+let headerHoldBusyTimer = null;
+function headerSetHoldBusy(busy) {
+    headerHoldBusy = !!busy;
+    clearTimeout(headerHoldBusyTimer);
+    // Safety net: never leave the button disabled when no event comes back.
+    if (headerHoldBusy) headerHoldBusyTimer = setTimeout(() => headerSetHoldBusy(false), 5000);
+    const holdBtn = document.getElementById("header-hold-btn");
+    if (holdBtn) holdBtn.disabled = headerHoldBusy;
 }
 
 function updateHoldButtonUI(isOnHold) {
@@ -1040,6 +1063,246 @@ function headerPhoneTransfer(target) {
     }
 
     amiTransfer();
+}
+
+// -------------------------------------------------------------------------
+// Transfer with consultation, run by the web phone itself: the caller is put
+// on hold and a second call goes to the target. When the target does not
+// answer, is busy or does not exist, the second call fails and the caller is
+// taken back automatically. "Complete" joins the two calls with a REFER that
+// carries Replaces (attended transfer, done by Asterisk).
+// -------------------------------------------------------------------------
+const HEADER_CONSULT_RING_TIMEOUT_MS = 25000;
+let headerConsult = null;          // { main, leg, target, answered, completing, timer }
+let headerConsultCreating = false; // set while UA.call() fires newRTCSession for the leg
+
+function headerPhonePromptConsult() {
+    if (headerConsult) return;
+    if (document.getElementById("phoneTargetModal") && typeof headerTargetOpen === "function") {
+        headerTargetOpen("consult");
+        return;
+    }
+    const target = prompt(__("js.phone.consult_prompt"));
+    if (!target || !target.trim()) return;
+    headerConsultStart(target.trim());
+}
+
+function headerConsultStart(target) {
+    const main = headerJsSipSession;
+    if (!main || main.isEnded() || !headerJsSipUA || headerConsult) {
+        if (window.notify) window.notify.error(__("js.phone.err_consult"));
+        return;
+    }
+    const dial = String(target).replace(/^\+/, "00").replace(/[^0-9*#]/g, "");
+    if (!dial) return;
+
+    headerConsult = { main: main, leg: null, target: target, answered: false, completing: false, timer: null };
+    headerSetConsultUI("ringing");
+    // The caller hears the music on hold while we talk to the target.
+    if (!headerIsOnHold) {
+        try { main.hold({ useUpdate: true }); } catch (e) {}
+    }
+
+    const options = {
+        mediaConstraints: { audio: getPreferredMicConstraint(), video: false },
+        pcConfig: { iceServers: HEADER_PHONE_ICE_SERVERS },
+        sessionTimersExpires: 120,
+        eventHandlers: {
+            peerconnection: (e) => attachPeerConnectionHandlers(e.peerconnection),
+            progress: () => {
+                if (headerConsult && headerConsult.leg) playRingback();
+            },
+            confirmed: () => {
+                if (!headerConsult) return;
+                stopRingback();
+                clearTimeout(headerConsult.timer);
+                headerConsult.answered = true;
+                headerSetConsultUI("talking");
+            },
+            failed: (e) => {
+                // Busy, no answer, no such number, or cancelled by us.
+                stopRingback();
+                if (!headerConsult || headerConsult.completing) return;
+                const cancelledByUs = e && e.originator === "local";
+                if (!cancelledByUs && window.notify) {
+                    window.notify.warning(__("js.phone.consult_no_answer", headerConsult.target) + (e && e.cause ? " (" + e.cause + ")" : ""));
+                }
+                headerConsultResumeCaller();
+            },
+            ended: () => {
+                // The target hung up, or the transfer completed.
+                if (!headerConsult) return;
+                if (headerConsult.completing) return;
+                headerConsultResumeCaller();
+            }
+        }
+    };
+    try {
+        headerConsultCreating = true;
+        headerConsult.leg = headerJsSipUA.call("sip:" + dial + "@" + window.location.hostname, options);
+    } catch (err) {
+        console.warn("Consultation call failed:", err);
+        if (window.notify) window.notify.error(__("js.phone.err_consult"));
+        headerConsultResumeCaller();
+        return;
+    } finally {
+        headerConsultCreating = false;
+    }
+    headerConsult.timer = setTimeout(() => {
+        if (headerConsult && !headerConsult.answered && headerConsult.leg && !headerConsult.leg.isEnded()) {
+            try { headerConsult.leg.terminate(); } catch (e) {}
+            if (window.notify) window.notify.warning(__("js.phone.consult_no_answer", headerConsult.target));
+        }
+    }, HEADER_CONSULT_RING_TIMEOUT_MS);
+    if (window.notify) window.notify.info(__("js.phone.consult_started", target));
+}
+window.headerConsultStart = headerConsultStart;
+
+// "Back to caller": drop the target's leg and take the caller back.
+function headerConsultBack() {
+    if (!headerConsult) return;
+    const leg = headerConsult.leg;
+    if (leg && !leg.isEnded()) {
+        try { leg.terminate(); } catch (e) {}   // its failed/ended handler resumes the caller
+    } else {
+        headerConsultResumeCaller();
+    }
+}
+
+function headerConsultResumeCaller() {
+    if (!headerConsult) return;
+    const main = headerConsult.main;
+    clearTimeout(headerConsult.timer);
+    stopRingback();
+    headerConsult = null;
+    headerSetConsultUI(null);
+    if (main && !main.isEnded()) {
+        headerJsSipSession = main;
+        headerAttachSessionAudio(main);
+        const tryUnhold = (attempt) => {
+            if (!main || main.isEnded() || headerConsult) return;
+            if (attempt > 0 && typeof main.isOnHold === "function" && !main.isOnHold().local) return;
+            let ok = false;
+            try { ok = main.unhold({ useUpdate: true }) !== false; } catch (e) {}
+            if (!ok && attempt < 6) {
+                setTimeout(() => tryUnhold(attempt + 1), 250);
+            }
+        };
+        tryUnhold(0);
+    }
+}
+
+// "Complete": the caller goes to the target (REFER with Replaces).
+function headerConsultComplete() {
+    if (!headerConsult || !headerConsult.answered) return;
+    const main = headerConsult.main;
+    const leg = headerConsult.leg;
+    const dialog = leg && leg._dialog && leg._dialog.id;
+    if (!main || main.isEnded() || !dialog) {
+        if (window.notify) window.notify.error(__("js.phone.err_transfer"));
+        return;
+    }
+    headerConsult.completing = true;
+    // From Asterisk's side (the recipient of Replaces) its local tag is our remote tag.
+    const replaces = { request: { call_id: dialog.call_id }, to_tag: dialog.remote_tag, from_tag: dialog.local_tag };
+    const contact = main._contact || (headerJsSipUA && headerJsSipUA.contact ? headerJsSipUA.contact.toString() : "");
+    const fail = (why) => {
+        if (!headerConsult) return;
+        headerConsult.completing = false;
+        if (window.notify) window.notify.error(__("js.phone.err_transfer") + (why ? " (" + why + ")" : ""));
+    };
+    try {
+        main.refer(leg.remote_identity.uri.toString(), {
+            replaces: replaces,
+            extraHeaders: contact ? ["Contact: " + contact] : [],
+            eventHandlers: {
+                requestFailed: (e) => fail(e && e.response ? e.response.status_code + " " + (e.response.reason_phrase || "") : (e && e.cause)),
+                failed: (e) => fail(e && e.status_line ? e.status_line.status_code + " " + (e.status_line.reason_phrase || "") : ""),
+                accepted: () => {
+                    // NOTIFY "200 OK": the caller is now talking to the target. As a
+                    // desk phone does (RFC 5589), we hang up both of our calls ourselves:
+                    // Asterisk does not, and the phone stayed in the consultation state.
+                    if (window.notify) window.notify.success(__("js.phone.transferring", headerConsult ? headerConsult.target : ""));
+                    headerConsultFinish();
+                }
+            }
+        });
+    } catch (e) {
+        console.warn("Attended transfer failed:", e);
+        fail("");
+    }
+}
+
+// Attended transfer done: drop both of our calls and go back to the idle phone.
+function headerConsultFinish() {
+    const c = headerConsult;
+    if (!c) return;
+    clearTimeout(c.timer);
+    headerConsult = null;
+    [c.leg, c.main].forEach(sess => {
+        if (sess && !sess.isEnded()) { try { sess.terminate(); } catch (e) {} }
+    });
+    headerSetConsultUI(null);
+    headerJsSipSession = null;
+    headerPhoneResetUI();
+}
+
+// The caller hung up while we were consulting: the target's leg becomes the call.
+function headerConsultOnMainEnded(session) {
+    if (!headerConsult || session !== headerConsult.main) return false;
+    const leg = headerConsult.leg;
+    const completing = headerConsult.completing;
+    clearTimeout(headerConsult.timer);
+    headerConsult = null;
+    headerSetConsultUI(null);
+    if (completing || !leg || leg.isEnded()) {
+        // Transfer done (Asterisk hangs up both legs) or nothing left: normal end.
+        if (leg && !leg.isEnded()) { try { leg.terminate(); } catch (e) {} }
+        headerJsSipSession = null;
+        headerPhoneResetUI();
+        return true;
+    }
+    if (window.notify) window.notify.info(__("js.phone.consult_caller_left"));
+    headerJsSipSession = leg;
+    headerIsOnHold = false;
+    updateHoldButtonUI(false);
+    // From now on the leg behaves as the call: hanging up or its end resets the phone.
+    leg.on("ended", () => { if (headerJsSipSession === leg) headerPhoneResetUI(); });
+    leg.on("failed", () => { if (headerJsSipSession === leg) headerPhoneResetUI(); });
+    headerPhoneCallStateChanged();
+    return true;
+}
+
+function headerConsultClear() {
+    if (!headerConsult) return;
+    clearTimeout(headerConsult.timer);
+    const leg = headerConsult.leg;
+    headerConsult = null;
+    if (leg && !leg.isEnded()) { try { leg.terminate(); } catch (e) {} }
+    headerSetConsultUI(null);
+}
+
+function headerAttachSessionAudio(session) {
+    const audioEl = document.getElementById("globalRemoteAudio");
+    const pc = session && session.connection;
+    if (!audioEl || !pc || typeof pc.getReceivers !== "function") return;
+    const tracks = pc.getReceivers().map(r => r.track).filter(t => t && t.kind === "audio");
+    if (!tracks.length) return;
+    audioEl.srcObject = new MediaStream(tracks);
+    audioEl.play().catch(() => {});
+}
+
+// state: null (normal call), "ringing" (target not answered yet), "talking".
+function headerSetConsultUI(state) {
+    const bar = document.getElementById("header-consult-controls");
+    if (bar) bar.style.display = state ? "flex" : "none";
+    const complete = document.getElementById("header-consult-complete-btn");
+    if (complete) complete.disabled = state !== "talking";
+    ["header-transfer-btn", "header-consult-btn", "header-hold-btn"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.style.display = state ? "none" : "";
+    });
+    headerPhoneCallStateChanged();
 }
 
 // =========================================================================
@@ -1516,6 +1779,8 @@ function headerPhoneCallStateChanged() {
 }
 
 function headerPhoneResetUI() {
+    headerConsultClear();
+    headerSetHoldBusy(false);
     setTimeout(headerPhoneCallStateChanged, 0);
     headerHideVideo();
     headerIncomingVideo = false;

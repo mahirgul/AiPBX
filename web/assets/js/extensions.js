@@ -268,3 +268,58 @@ function extSetFollowMe(item) {
     const c = document.getElementById('modal_followme_confirm');
     if (c) c.checked = item.followme_confirm === undefined || parseInt(item.followme_confirm) === 1;
 }
+
+// Refresh live PJSIP status badges after load (resolves full-page reload race for
+// the user's own web phone in issue #198) and keep statuses live while visible.
+(() => {
+    const POLL_MS = 10000;
+    let pollTimer = null;
+    let initTimer = null;
+    let regTimer = null;
+
+    const badges = () => document.querySelectorAll('[data-ext-status]');
+
+    async function refreshStatuses() {
+        const nodes = badges();
+        if (!nodes.length || document.hidden) return;
+        try {
+            const res = await fetch('/api/extensions_status.php', { cache: 'no-store', credentials: 'same-origin' });
+            if (!res.ok) return;
+            const json = await res.json();
+            if (!json.success || !json.statuses) return;
+            nodes.forEach((el) => {
+                const info = json.statuses[el.getAttribute('data-ext-status') || ''];
+                if (!info) return;
+                el.className = 'badge ' + info.badge;
+                el.textContent = info.label;
+            });
+        } catch (_) {}
+    }
+
+    function stopTimers() {
+        if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+        if (initTimer) { clearTimeout(initTimer); initTimer = null; }
+        if (regTimer) { clearTimeout(regTimer); regTimer = null; }
+    }
+
+    function initExtStatusPolling() {
+        stopTimers();
+        if (!badges().length) return;
+        initTimer = setTimeout(refreshStatuses, 1500);
+        pollTimer = setInterval(refreshStatuses, POLL_MS);
+    }
+
+    if (!window._extStatusHooks) {
+        window._extStatusHooks = true;
+        document.addEventListener('spa:pageLoaded', initExtStatusPolling);
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden && badges().length) refreshStatuses();
+        });
+        document.addEventListener('phone:registered', () => {
+            if (!badges().length) return;
+            if (regTimer) clearTimeout(regTimer);
+            regTimer = setTimeout(refreshStatuses, 600);
+        });
+    }
+    initExtStatusPolling();
+})();

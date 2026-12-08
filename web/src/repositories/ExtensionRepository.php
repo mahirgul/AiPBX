@@ -1,5 +1,7 @@
 <?php
 
+require_once dirname(__DIR__) . '/asterisk_helper.php';
+
 /**
  * Database access for the Extensions page.
  * Tables: sys_users (extensions are users), pbx_permission_groups, pbx_boss_secretary_groups.
@@ -32,5 +34,38 @@ class ExtensionRepository extends BaseRepository
     public static function livePjsipStatuses(): array
     {
         return AsteriskHelper::getPJSIPStatuses();
+    }
+
+    /**
+     * Resolve best live PJSIP status for an extension across its endpoints.
+     *
+     * @param array<string, mixed> $pjsipStatuses
+     */
+    public static function resolveStatus(string $extension, array $pjsipStatuses): string
+    {
+        $priority = ['busy' => 3, 'idle' => 2, 'unknown' => 1, 'down' => 0];
+        $best = null;
+        foreach (['-sip', '-webrtc', '-mob-webrtc'] as $suffix) {
+            $cls = AsteriskHelper::classifyStatus($pjsipStatuses[$extension . $suffix] ?? null);
+            if ($cls !== null && ($best === null || $priority[$cls] > $priority[$best])) {
+                $best = $cls;
+            }
+        }
+        return $best ?? 'unknown';
+    }
+
+    /**
+     * Badge class and translated label for a resolved extension status.
+     *
+     * @return array{status: string, badge: string, label: string}
+     */
+    public static function statusMeta(string $status): array
+    {
+        return match ($status) {
+            'busy' => ['status' => 'busy', 'badge' => 'badge-info', 'label' => t('extensions.status_busy')],
+            'idle' => ['status' => 'idle', 'badge' => 'badge-success', 'label' => t('extensions.status_idle')],
+            'down' => ['status' => 'down', 'badge' => 'badge-warning', 'label' => t('extensions.status_down')],
+            default => ['status' => 'unknown', 'badge' => 'badge-secondary', 'label' => t('extensions.status_unknown')],
+        };
     }
 }
