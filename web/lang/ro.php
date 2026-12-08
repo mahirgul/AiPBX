@@ -7480,4 +7480,8 @@ Telefonul dvs. va suna.',
     'builtin_ai_agent.export_json_help' => 'Descărcați apelurile din ultimele 90 de zile ca fișier JSON',
     'scheduled_tasks.env_vars' => 'Variabile de mediu (criptate)',
     'scheduled_tasks.env_vars_help' => 'Câte o CHEIE=VALOARE pe linie (majuscule, cifre, liniuță de subliniere). Valorile sunt stocate criptat și mascate la editare; păstrați ******** pentru a menține secretul existent.',
+    'system_update.btn_apt_upgrade' => 'Pachete SO (apt update & upgrade)',
+    'system_update.apt_log' => 'Jurnal actualizare pachete SO',
+    'system_update.confirm_apt' => 'Rulați apt update și apt upgrade pe server? Fișierele de configurare existente vor fi păstrate.',
+    'system_update.apt_started' => 'Actualizarea pachetelor SO a început.',
 ];

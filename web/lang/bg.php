@@ -7480,4 +7480,8 @@ return [
     'builtin_ai_agent.export_json_help' => 'Изтеглете обажданията от последните 90 дни като JSON файл',
     'scheduled_tasks.env_vars' => 'Променливи на средата (шифровани)',
     'scheduled_tasks.env_vars_help' => 'По един КЛЮЧ=СТОЙНОСТ на ред (главни букви, цифри, долна черта). Стойностите се съхраняват шифровани и се маскират при редакция; оставете ********, за да запазите текущата тайна.',
+    'system_update.btn_apt_upgrade' => 'ОС пакети (apt update & upgrade)',
+    'system_update.apt_log' => 'Дневник за обновяване на ОС пакети',
+    'system_update.confirm_apt' => 'Да се изпълни ли apt update и apt upgrade на сървъра? Съществуващите конфигурационни файлове ще бъдат запазени.',
+    'system_update.apt_started' => 'Обновяването на ОС пакетите започна.',
 ];

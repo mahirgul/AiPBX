@@ -7480,4 +7480,8 @@ Votre téléphone va sonner.',
     'builtin_ai_agent.export_json_help' => 'Télécharger les appels des 90 derniers jours au format JSON',
     'scheduled_tasks.env_vars' => 'Variables d\'environnement (chiffrées)',
     'scheduled_tasks.env_vars_help' => 'Une CLÉ=VALEUR par ligne (majuscules, chiffres, tiret bas). Les valeurs sont chiffrées et masquées lors de l\'édition ; conservez ******** pour garder le secret existant.',
+    'system_update.btn_apt_upgrade' => 'Paquets système (apt update & upgrade)',
+    'system_update.apt_log' => 'Journal de mise à jour des paquets système',
+    'system_update.confirm_apt' => 'Exécuter apt update et apt upgrade sur le serveur ? Les fichiers de configuration existants seront conservés.',
+    'system_update.apt_started' => 'Mise à jour des paquets système démarrée.',
 ];

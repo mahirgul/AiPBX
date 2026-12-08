@@ -16,6 +16,8 @@ class SystemUpdateController extends BaseController
             'current' => SystemUpdateService::currentVersion(),
             'check' => SystemUpdateService::lastCheck(),
             'status' => SystemUpdateService::status(),
+            'apt_status' => SystemUpdateService::aptStatus(),
+            'apt_log_tail' => SystemUpdateService::aptLogTail(),
             'pageTestFailedAt' => SystemUpdateService::pageTestFailedAt(),
             'log_tail' => SystemUpdateService::logTail(),
         ], ['title' => t('system_update.page_title')]);
