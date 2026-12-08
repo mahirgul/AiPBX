@@ -5,6 +5,7 @@ use chillerlan\QRCode\QRCode;
 use chillerlan\QRCode\QROptions;
 use chillerlan\QRCode\Common\EccLevel;
 use chillerlan\QRCode\Output\QRMarkupSVG;
+use chillerlan\QRCode\Output\QRGdImagePNG;
 
 /**
  * Mobile QR Code Quick Login Service
@@ -27,7 +28,7 @@ class QrLoginService
      *
      * @param int $userId user ID in sys_users
      * @param int $ttlSeconds QR code lifetime (default 600 seconds = 10 minutes)
-     * @return array{success: bool, qr_token?: string, qr_data_uri?: string, expires_at?: string, expires_in?: int, server_url?: string, error?: string}
+     * @return array{success: bool, qr_token?: string, qr_data_uri?: string, payload?: array<string, mixed>, expires_at?: string, expires_in?: int, server_url?: string, error?: string}
      */
     public static function generateQr(int $userId, int $ttlSeconds = 600): array
     {
@@ -165,6 +166,95 @@ class QrLoginService
             'scale' => 5,
         ]);
         return (new QRCode($options))->render($payloadJson);
+    }
+
+    /** Renders the QR payload as raw PNG bytes (for email attachment). */
+    public static function renderQrPngBytes(array $payload): string
+    {
+        if (!class_exists(QRCode::class) || !class_exists(QRGdImagePNG::class)) {
+            return '';
+        }
+        $payloadJson = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $options = new QROptions([
+            'outputInterface' => QRGdImagePNG::class,
+            'outputBase64' => false,
+            'eccLevel' => EccLevel::M,
+            'addQuietzone' => true,
+            'scale' => 6,
+        ]);
+        return (string) (new QRCode($options))->render($payloadJson);
+    }
+
+    /**
+     * Generates a fresh mobile pairing QR PNG and emails it (with a 7-day pairing link when allowed)
+     * to the chosen recipient (admin or user).
+     *
+     * @return array{success: bool, message?: string, error?: string}
+     */
+    public static function emailQrTo(int $targetUserId, string $recipientEmail, string $lang = 'en'): array
+    {
+        $recipientEmail = trim($recipientEmail);
+        if (!filter_var($recipientEmail, FILTER_VALIDATE_EMAIL)) {
+            return ['success' => false, 'error' => t('srv_mail.err_to')];
+        }
+        $qr = self::generateQr($targetUserId, 600);
+        if (empty($qr['success']) || empty($qr['payload'])) {
+            return ['success' => false, 'error' => (string) ($qr['error'] ?? t('system_users.qr_generate_failed'))];
+        }
+        $stmt = getDB()->prepare('SELECT id, username, full_name, extension, role, two_factor_enabled, preferred_language FROM sys_users WHERE id = ? LIMIT 1');
+        $stmt->execute([$targetUserId]);
+        $user = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$user) {
+            return ['success' => false, 'error' => t('srv_invite.err_not_found')];
+        }
+
+        require_once __DIR__ . '/MailTemplateService.php';
+        require_once __DIR__ . '/UserInvitationService.php';
+        $mailLang = $lang !== '' ? $lang : ((string) ($user['preferred_language'] ?? '') ?: 'en');
+        $mobileBlock = ['html' => '', 'text' => ''];
+        if (self::emailLinkAllowed($user)) {
+            $link = self::createEmailLink($targetUserId);
+            if (!empty($link['success']) && !empty($link['url'])) {
+                $mobileBlock = MailTemplateService::inLanguage($mailLang, static fn () => [
+                    'html' => MailTemplateService::buttonBlock((string) $link['url'], t('srv_invite.mobile_button'))['html'],
+                    'text' => MailTemplateService::buttonBlock((string) $link['url'], t('srv_invite.mobile_button'))['text'],
+                ]);
+            }
+        }
+
+        $attachments = [];
+        $tmpPng = null;
+        $pngBytes = self::renderQrPngBytes($qr['payload']);
+        if ($pngBytes !== '') {
+            $tmp = tempnam(sys_get_temp_dir(), 'aipbx_qr_');
+            if ($tmp !== false && file_put_contents($tmp, $pngBytes) !== false) {
+                $tmpPng = $tmp;
+                $attachments[] = [
+                    'path' => $tmpPng,
+                    'name' => 'aipbx-mobile-qr-' . preg_replace('/[^A-Za-z0-9_-]/', '', (string) ($user['username'] ?? 'user')) . '.png',
+                    'type' => 'image/png',
+                ];
+            }
+        }
+
+        try {
+            $brand = MailTemplateService::brand();
+            $res = MailTemplateService::send('mobile_qr', $recipientEmail, $mailLang, [
+                'name' => (string) ($user['full_name'] ?: $user['username']),
+                'username' => (string) $user['username'],
+                'extension' => (string) ($user['extension'] ?? ''),
+                'brand' => (string) ($brand['title'] ?: 'AiPBX'),
+            ], ['mobile_section' => $mobileBlock], $attachments);
+        } finally {
+            if ($tmpPng !== null && is_file($tmpPng)) {
+                @unlink($tmpPng);
+            }
+        }
+
+        if (empty($res['success'])) {
+            return ['success' => false, 'error' => (string) ($res['error'] ?? t('srv_mail.err_unknown'))];
+        }
+        return ['success' => true, 'message' => sprintf(t('system_users.qr_mail_sent'), $recipientEmail)];
     }
 
     /**

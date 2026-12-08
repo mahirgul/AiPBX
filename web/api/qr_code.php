@@ -17,6 +17,8 @@ if (empty($_SESSION['user_id'])) {
 }
 
 $action = trim($_REQUEST['action'] ?? 'generate');
+$sessionUserId = (int) $_SESSION['user_id'];
+$isAdmin = ($_SESSION['user_role'] ?? '') === 'admin';
 
 if ($action === 'generate') {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -30,9 +32,56 @@ if ($action === 'generate') {
         echo json_encode(['success' => false, 'error' => t('common.invalid_csrf')], JSON_UNESCAPED_UNICODE);
         exit;
     }
+    $targetUserId = isset($_POST['user_id']) && (int) $_POST['user_id'] > 0 ? (int) $_POST['user_id'] : $sessionUserId;
+    if ($targetUserId !== $sessionUserId && !$isAdmin) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => t('auth.permission_denied')], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
 
-    $res = QrLoginService::generateQr((int)$_SESSION['user_id'], 600);
+    $res = QrLoginService::generateQr($targetUserId, 600);
     if (!$res['success']) {
+        http_response_code(400);
+    }
+    echo json_encode($res, JSON_UNESCAPED_UNICODE);
+    exit;
+} elseif ($action === 'email_qr') {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        http_response_code(405);
+        echo json_encode(['success' => false, 'error' => t('api.err_post_only')], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    $csrf = $_POST['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
+    if (!verifyCSRFToken($csrf)) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => t('common.invalid_csrf')], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    if (!$isAdmin) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => t('auth.permission_denied')], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    $targetUserId = (int) ($_POST['user_id'] ?? 0);
+    $recipient = trim((string) ($_POST['recipient'] ?? 'user'));
+    if ($targetUserId <= 0 || !in_array($recipient, ['admin', 'user'], true)) {
+        http_response_code(400);
+        echo json_encode(['success' => false, 'error' => t('api.err_invalid_action')], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    $lookupId = $recipient === 'admin' ? $sessionUserId : $targetUserId;
+    $st = getDB()->prepare('SELECT email, preferred_language FROM sys_users WHERE id = ? LIMIT 1');
+    $st->execute([$lookupId]);
+    $row = $st->fetch(PDO::FETCH_ASSOC) ?: [];
+    $toEmail = trim((string) ($row['email'] ?? ''));
+    if (!filter_var($toEmail, FILTER_VALIDATE_EMAIL)) {
+        http_response_code(400);
+        echo json_encode(['success' => false, 'error' => t($recipient === 'admin' ? 'system_users.qr_admin_no_email' : 'system_users.qr_user_no_email')], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    $lang = (string) ($row['preferred_language'] ?? (function_exists('getUserLanguage') ? getUserLanguage() : 'en'));
+    $res = QrLoginService::emailQrTo($targetUserId, $toEmail, $lang);
+    if (empty($res['success'])) {
         http_response_code(400);
     }
     echo json_encode($res, JSON_UNESCAPED_UNICODE);
@@ -44,8 +93,14 @@ if ($action === 'generate') {
         echo json_encode(['success' => false, 'error' => t('mobile_api.qr_token_required')], JSON_UNESCAPED_UNICODE);
         exit;
     }
+    $targetUserId = isset($_REQUEST['user_id']) && (int) $_REQUEST['user_id'] > 0 ? (int) $_REQUEST['user_id'] : $sessionUserId;
+    if ($targetUserId !== $sessionUserId && !$isAdmin) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => t('auth.permission_denied')], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
 
-    $status = QrLoginService::checkStatus($token, (int)$_SESSION['user_id']);
+    $status = QrLoginService::checkStatus($token, $targetUserId);
     echo json_encode(['success' => true, 'data' => $status], JSON_UNESCAPED_UNICODE);
     exit;
 } else {
