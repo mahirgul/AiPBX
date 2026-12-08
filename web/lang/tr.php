@@ -4395,6 +4395,8 @@ return [
     'js.operator.group_phonebook' => 'Rehber',
     'js.operator.no_results' => 'Dahili veya kişi bulunamadı.',
     'js.operator.no_favorites' => 'Henüz favori yok: Kişiler ve favoriler sayfasında yıldızla ekleyin.',
+    'js.chat_global.from' => '%s kişisinden mesaj',
+    'js.chat_global.attachment' => 'Ek',
     'js.phone.transferring' => 'Çağrı %s dahilisine aktarılıyor...',
     'js.phone.err_transfer' => 'Aktarma başarısız',
     'js.phone.err_transfer_req' => 'Aktarma işlemi sırasında hata oluştu',

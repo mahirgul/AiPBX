@@ -4475,6 +4475,8 @@ return [
     'js.operator.group_phonebook' => 'Puhelinluettelo',
     'js.operator.no_results' => 'Alanumeroa tai yhteystietoa ei löytynyt.',
     'js.operator.no_favorites' => 'Ei vielä suosikkeja: lisää ne tähdellä kohdassa Yhteystiedot ja suosikit.',
+    'js.chat_global.from' => 'Viesti käyttäjältä %s',
+    'js.chat_global.attachment' => 'Liite',
     'js.phone.transferring' => 'Siirretään puhelua kohteeseen %s...',
     'js.phone.err_transfer' => 'Siirto epäonnistui',
     'js.phone.err_transfer_req' => 'Virhe siirron aikana',

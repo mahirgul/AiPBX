@@ -4475,6 +4475,8 @@ return [
     'js.operator.group_phonebook' => 'Telefonbog',
     'js.operator.no_results' => 'Intet lokalnummer eller kontakt fundet.',
     'js.operator.no_favorites' => 'Ingen favoritter endnu: tilføj dem med stjernen under Kontakter og favoritter.',
+    'js.chat_global.from' => 'Besked fra %s',
+    'js.chat_global.attachment' => 'Vedhæftet fil',
     'js.phone.transferring' => 'Viderestiller opkaldet til %s...',
     'js.phone.err_transfer' => 'Viderestilling mislykkedes',
     'js.phone.err_transfer_req' => 'Fejl under viderestillingen',

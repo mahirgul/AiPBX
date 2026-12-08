@@ -4475,6 +4475,8 @@ return [
     'js.operator.group_phonebook' => 'Telefonbok',
     'js.operator.no_results' => 'Ingen anknytning eller kontakt hittades.',
     'js.operator.no_favorites' => 'Inga favoriter än: lägg till dem med stjärnan under Kontakter och favoriter.',
+    'js.chat_global.from' => 'Meddelande från %s',
+    'js.chat_global.attachment' => 'Bilaga',
     'js.phone.transferring' => 'Kopplar samtalet till %s...',
     'js.phone.err_transfer' => 'Kopplingen misslyckades',
     'js.phone.err_transfer_req' => 'Fel under kopplingen',

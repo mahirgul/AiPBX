@@ -4475,6 +4475,8 @@ return [
     'js.operator.group_phonebook' => 'Telefonbok',
     'js.operator.no_results' => 'Fant ingen internnummer eller kontakt.',
     'js.operator.no_favorites' => 'Ingen favoritter ennå: legg dem til med stjernen under Kontakter og favoritter.',
+    'js.chat_global.from' => 'Melding fra %s',
+    'js.chat_global.attachment' => 'Vedlegg',
     'js.phone.transferring' => 'Overfører samtalen til %s...',
     'js.phone.err_transfer' => 'Overføringen mislyktes',
     'js.phone.err_transfer_req' => 'Feil under overføringen',

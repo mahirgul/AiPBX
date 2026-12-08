@@ -4475,6 +4475,8 @@ return [
     'js.operator.group_phonebook' => 'Telefon kitabçası',
     'js.operator.no_results' => 'Daxili və ya kontakt tapılmadı.',
     'js.operator.no_favorites' => 'Hələ seçilmiş yoxdur: Kontaktlar və seçilmişlər səhifəsində ulduzla əlavə edin.',
+    'js.chat_global.from' => '%s tərəfindən mesaj',
+    'js.chat_global.attachment' => 'Əlavə',
     'js.phone.transferring' => 'Zəng %s nömrəsinə yönləndirilir...',
     'js.phone.err_transfer' => 'Yönləndirmə alınmadı',
     'js.phone.err_transfer_req' => 'Yönləndirmə zamanı xəta',

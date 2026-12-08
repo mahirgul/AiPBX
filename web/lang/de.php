@@ -4475,6 +4475,8 @@ return [
     'js.operator.group_phonebook' => 'Telefonbuch',
     'js.operator.no_results' => 'Keine Nebenstelle und kein Kontakt gefunden.',
     'js.operator.no_favorites' => 'Noch keine Favoriten: Fügen Sie sie mit dem Stern unter Kontakte & Favoriten hinzu.',
+    'js.chat_global.from' => 'Nachricht von %s',
+    'js.chat_global.attachment' => 'Anhang',
     'js.phone.transferring' => 'Anruf wird an %s weitergeleitet...',
     'js.phone.err_transfer' => 'Weiterleitung fehlgeschlagen',
     'js.phone.err_transfer_req' => 'Fehler bei der Weiterleitung',

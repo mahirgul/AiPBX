@@ -4475,6 +4475,8 @@ return [
     'js.operator.group_phonebook' => 'Agendă',
     'js.operator.no_results' => 'Niciun interior sau contact găsit.',
     'js.operator.no_favorites' => 'Încă nu aveți favorite: adăugați-le cu steaua din Contacte și favorite.',
+    'js.chat_global.from' => 'Mesaj de la %s',
+    'js.chat_global.attachment' => 'Atașament',
     'js.phone.transferring' => 'Se transferă apelul către %s...',
     'js.phone.err_transfer' => 'Transferul a eșuat',
     'js.phone.err_transfer_req' => 'Eroare în timpul transferului',

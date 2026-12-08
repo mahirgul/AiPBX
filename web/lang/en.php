@@ -4491,6 +4491,8 @@ return [
     'js.operator.group_phonebook' => 'Phone book',
     'js.operator.no_results' => 'No extension or contact found.',
     'js.operator.no_favorites' => 'No favourites yet: add them with the star in Contacts & favourites.',
+    'js.chat_global.from' => 'Message from %s',
+    'js.chat_global.attachment' => 'Attachment',
     'js.phone.transferring' => 'Transferring the call to %s...',
     'js.phone.err_transfer' => 'Transfer failed',
     'js.phone.err_transfer_req' => 'Error during the transfer',

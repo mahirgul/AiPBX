@@ -4475,6 +4475,8 @@ return [
     'js.operator.group_phonebook' => 'Telefonní seznam',
     'js.operator.no_results' => 'Nenalezena žádná linka ani kontakt.',
     'js.operator.no_favorites' => 'Zatím žádné oblíbené: přidejte je hvězdičkou v Kontakty a oblíbené.',
+    'js.chat_global.from' => 'Zpráva od %s',
+    'js.chat_global.attachment' => 'Příloha',
     'js.phone.transferring' => 'Přepojování hovoru na %s...',
     'js.phone.err_transfer' => 'Přepojení se nezdařilo',
     'js.phone.err_transfer_req' => 'Chyba během přepojení',

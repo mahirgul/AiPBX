@@ -4488,6 +4488,8 @@ return [
     'js.operator.group_phonebook' => '通讯录',
     'js.operator.no_results' => '未找到分机或联系人。',
     'js.operator.no_favorites' => '还没有收藏：请在“联系人和收藏”中点星标添加。',
+    'js.chat_global.from' => '来自 %s 的消息',
+    'js.chat_global.attachment' => '附件',
     'js.phone.transferring' => '正在将通话转接到 %s...',
     'js.phone.err_transfer' => '转接失败',
     'js.phone.err_transfer_req' => '转接过程中出错',
