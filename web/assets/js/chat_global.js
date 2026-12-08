@@ -174,10 +174,26 @@
             gb.textContent = st.unread > 99 ? '99+' : String(st.unread);
             gb.style.display = st.unread > 0 ? '' : 'none';
         }
+        // Sidebar split into Operations / Settings: repeat it on the section button
+        // the Chat group belongs to, hidden while that section is the one shown.
+        const group = link ? link.closest('.nav-group') : null;
+        const secBtn = group ? document.getElementById('sb-sec-' + (group.getAttribute('data-section') || 'ops')) : null;
+        if (secBtn) {
+            let sb = secBtn.querySelector('.chat-unread-section');
+            if (!sb) {
+                sb = document.createElement('span');
+                sb.className = 'badge badge-danger chat-unread-section';
+                sb.style.marginLeft = '4px';
+                secBtn.appendChild(sb);
+            }
+            sb.textContent = st.unread > 99 ? '99+' : String(st.unread);
+            sb.style.display = st.unread > 0 ? '' : 'none';
+        }
         if (!document.getElementById('chat-unread-style')) {
             const css = document.createElement('style');
             css.id = 'chat-unread-style';
             css.textContent = '.nav-group.open .chat-unread-group{display:none!important}'
+                + '[aria-selected="true"] > .chat-unread-section{display:none!important}'
                 // Icon-only (collapsed) sidebar: no text, so show the count on the group icon.
                 + '.sidebar.collapsed .chat-unread-group{position:absolute;top:2px;right:4px;font-size:9px;padding:1px 4px}'
                 + '.sidebar.collapsed .nav-toggle-btn{position:relative}';
