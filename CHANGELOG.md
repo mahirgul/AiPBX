@@ -11,6 +11,12 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.82.30
+
+### Changed
+
+- **Compact Contacts layout.** Merged the `/contacts` header and directory into a single card, removed redundant status count badges from the header, and placed the narrow search input and status filter pills directly in the header toolbar.
+
 ## 1.82.29
 
 ### Changed
