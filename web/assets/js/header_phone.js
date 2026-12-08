@@ -482,6 +482,14 @@ function initHeaderJsSIPPhone(ext, webrtcUsername, pass) {
         // Incoming / Outgoing Call Event
         headerJsSipUA.on("newRTCSession", (data) => {
             const session = data.session;
+            // The web phone has one line: a call arriving while another one is up is
+            // refused as busy, so the PBX applies the extension's busy handling
+            // (busy forward / voicemail on busy / status prompt). It used to replace
+            // the call in progress, which was then lost (#193).
+            if (session.direction === "incoming" && headerJsSipSession && !headerJsSipSession.isEnded()) {
+                try { session.terminate({ status_code: 486, reason_phrase: "Busy Here" }); } catch (e) {}
+                return;
+            }
             headerJsSipSession = session;
 
             // Stream / Media Attachment
