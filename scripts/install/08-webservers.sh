@@ -415,7 +415,7 @@ InaccessiblePaths=/boot /root -/etc/ssh -/etc/apt -/etc/.git -/etc/.svn -/etc/ai
 # ProtectSystem=full makes /etc read-only for Apache and for aipbx-priv run
 # through sudo inside it: "Apply" writes generated dialplan/endpoint files under /etc/asterisk/pbx and settings in /etc/asterisk;
 # phone regions write nginx's lists for SIP on 443.
-ReadWritePaths=/etc/asterisk /etc/postfix /etc/fail2ban/jail.d -/etc/chrony/conf.d -/etc/nginx/aipbx-sip443 /etc/apache2/aipbx
+ReadWritePaths=/etc/asterisk /etc/postfix /etc/fail2ban/jail.d -/etc/chrony/conf.d -/etc/nginx/aipbx-sip443 /etc/nginx/aipbx-stream.d /etc/apache2/aipbx
 APACHEOVERRIDE
 systemctl daemon-reload
 

@@ -73,4 +73,22 @@ final class ForgotPasswordTest extends TestCase
         $this->assertStringStartsWith('https://', ForgotPasswordService::portalUrl());
         unset($_SERVER['HTTP_HOST']);
     }
+
+    public function testPortalUrlHonorsReverseProxyExternalPort(): void
+    {
+        $db = getDB();
+        $db->beginTransaction();
+        try {
+            $db->exec("INSERT INTO sys_settings (setting_key, setting_value) VALUES
+                ('pjsip_external_domain', 'pbx.example.com'),
+                ('proxy_enabled', '1'),
+                ('proxy_external_port', '8443')
+                ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)");
+            $url = ForgotPasswordService::portalUrl();
+            $this->assertStringStartsWith('https://', $url);
+            $this->assertSame(8443, parse_url($url, PHP_URL_PORT));
+        } finally {
+            $db->rollBack();
+        }
+    }
 }

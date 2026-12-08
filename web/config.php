@@ -352,6 +352,7 @@ const LANGUAGE_LABELS = [
     'sv' => 'Svenska (sv)',
     'pt' => 'Português (pt)',
     'pt_BR' => 'Português - Brasil (pt_BR)',
+    'zh' => '简体中文 (zh)',
 ];
 
 /**
@@ -620,7 +621,7 @@ const UI_LANGUAGES = [
     'da' => 'Dansk', 'de' => 'Deutsch', 'el' => 'Ελληνικά', 'es' => 'Español', 'fi' => 'Suomi', 'fr' => 'Français',
     'hr' => 'Hrvatski', 'hu' => 'Magyar', 'it' => 'Italiano', 'nb' => 'Norsk bokmål', 'nl' => 'Nederlands',
     'pl' => 'Polski', 'pt' => 'Português', 'ro' => 'Română', 'ru' => 'Русский', 'sr' => 'Srpski', 'sv' => 'Svenska',
-    'uk' => 'Українська',
+    'uk' => 'Українська', 'zh' => '简体中文',
 ];
 
 /** Phone or tablet browser (sign-in page layout, app download button). */

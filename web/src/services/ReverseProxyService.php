@@ -23,6 +23,15 @@ final class ReverseProxyService
     public const SETTING_EXTERNAL_FQDN = 'proxy_external_fqdn';
     public const SETTING_EXTERNAL_PORT = 'proxy_external_port';
     public const SETTING_PROXY_TYPE = 'proxy_type';
+    /** The port the portal itself listens on for HTTPS, beside 443 (default 443). */
+    public const SETTING_PORTAL_PORT = 'portal_https_port';
+
+    /**
+     * Ports AiPBX binds for other services. Binding one of them a second time in
+     * nginx would fail: Apache's HTTPS backend (8443), the ALPN multiplexer's
+     * internal sockets, Asterisk, coturn, TFTP, FTP and SIP/RTP.
+     */
+    public const RESERVED_PORTAL_PORTS = [21, 22, 69, 80, 5060, 5061, 3478, 5349, 8088, 8089, 8443, 15349];
 
     /**
      * Get all reverse proxy settings with defaults.
@@ -33,6 +42,7 @@ final class ReverseProxyService
      *   tls_termination: string,
      *   external_fqdn: string,
      *   external_port: int,
+     *   portal_port: int,
      *   proxy_type: string
      * }
      */
@@ -47,6 +57,7 @@ final class ReverseProxyService
                 self::SETTING_TLS_TERMINATION,
                 self::SETTING_EXTERNAL_FQDN,
                 self::SETTING_EXTERNAL_PORT,
+                self::SETTING_PORTAL_PORT,
                 self::SETTING_PROXY_TYPE,
             ];
             $placeholders = implode(',', array_fill(0, count($keys), '?'));
@@ -60,6 +71,7 @@ final class ReverseProxyService
         }
 
         $defaultFqdn = strtolower(trim((string) portalEnv('PORTAL_DOMAIN', '')));
+        $portalPort = (int) ($pairs[self::SETTING_PORTAL_PORT] ?? 443);
 
         return [
             'enabled' => ($pairs[self::SETTING_ENABLED] ?? '0') === '1',
@@ -69,11 +81,60 @@ final class ReverseProxyService
                 : 'edge',
             'external_fqdn' => $pairs[self::SETTING_EXTERNAL_FQDN] ?? $defaultFqdn,
             'external_port' => max(1, min(65535, (int) ($pairs[self::SETTING_EXTERNAL_PORT] ?? 443))),
+            'portal_port' => self::portalPortIsUsable($portalPort) ? $portalPort : 443,
             'proxy_type' => in_array($pairs[self::SETTING_PROXY_TYPE] ?? '', ['nginx', 'caddy', 'traefik', 'haproxy', 'apache'], true)
                 ? $pairs[self::SETTING_PROXY_TYPE]
                 : 'nginx',
         ];
     }
+
+    /**
+     * Is the portal allowed to listen on this HTTPS port? 443 is the default;
+     * 80 and the ports of the other services AiPBX runs are not available.
+     */
+    public static function portalPortIsUsable(int $port): bool
+    {
+        if ($port < 1 || $port > 65535) {
+            return false;
+        }
+        if (in_array($port, self::RESERVED_PORTAL_PORTS, true)) {
+            return false;
+        }
+        // RTP media and the FTP passive range belong to other listeners.
+        return !($port >= 10000 && $port <= 20000) && !($port >= 40000 && $port <= 40049);
+    }
+
+    /**
+     * Is anything on this machine listening on the TCP port? Read from
+     * /proc/net/tcp{,6} so it needs no root and no `ss` call from the portal.
+     */
+    public static function portHasListener(int $port): bool
+    {
+        if ($port < 1 || $port > 65535) {
+            return false;
+        }
+        $needle = strtoupper(str_pad(dechex($port), 4, '0', STR_PAD_LEFT));
+        foreach (['/proc/net/tcp', '/proc/net/tcp6'] as $file) {
+            $lines = @file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+            if ($lines === false) {
+                continue;
+            }
+            array_shift($lines); // header
+            foreach ($lines as $line) {
+                $fields = preg_split('/\s+/', trim($line));
+                if ($fields === false || count($fields) < 4 || $fields[3] !== '0A') {
+                    continue; // 0A = LISTEN
+                }
+                $local = $fields[1];
+                $colon = strrpos($local, ':');
+                if ($colon !== false && strtoupper(substr($local, $colon + 1)) === $needle) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
 
     /**
      * Save reverse proxy settings.
@@ -106,6 +167,15 @@ final class ReverseProxyService
             $port = 443;
         }
 
+        // A partial save (enabled/trusted proxies only) must not drop a port that
+        // was configured earlier, so an absent key keeps the stored value.
+        $portalPort = array_key_exists('portal_port', $input)
+            ? (int) $input['portal_port']
+            : self::getSettings()['portal_port'];
+        if (!self::portalPortIsUsable($portalPort)) {
+            return ['success' => false, 'error' => t('reverse_proxy.err_invalid_portal_port')];
+        }
+
         $proxyType = (string) ($input['proxy_type'] ?? 'nginx');
         if (!in_array($proxyType, ['nginx', 'caddy', 'traefik', 'haproxy', 'apache'], true)) {
             $proxyType = 'nginx';
@@ -122,10 +192,13 @@ final class ReverseProxyService
             self::SETTING_TLS_TERMINATION => $tlsTermination,
             self::SETTING_EXTERNAL_FQDN => $fqdn,
             self::SETTING_EXTERNAL_PORT => (string) $port,
+            self::SETTING_PORTAL_PORT => (string) $portalPort,
             self::SETTING_PROXY_TYPE => $proxyType,
         ];
 
         $applied = false;
+        $listener = false;
+        $portStage = false;
         $started = false;
         $before = null;
         try {
@@ -142,10 +215,24 @@ final class ReverseProxyService
                 throw new \RuntimeException('Apache proxy policy could not be applied');
             }
             $applied = true;
+            // The listener goes in before the commit: nginx validating its own
+            // configuration is what proves the port can really be served.
+            $portStage = true;
+            $result = PrivHelper::run(['web-port', 'apply', (string) $portalPort]);
+            if (!$result['success']) {
+                throw new \RuntimeException('Portal HTTPS listener could not be applied');
+            }
+            $listener = true;
             $db->commit();
         } catch (\Throwable $e) {
             if ($started && $db->inTransaction()) {
                 $db->rollBack();
+            }
+            if ($listener) {
+                $restored = PrivHelper::run(['web-port', 'apply', (string) $before['portal_port']]);
+                if (!$restored['success']) {
+                    error_log('Reverse proxy settings: portal HTTPS listener rollback failed');
+                }
             }
             if ($applied) {
                 $restored = PrivHelper::run(['proxy-https', 'apply'], self::httpsPolicyInput($before['enabled'], $before['trusted_proxies']));
@@ -153,12 +240,42 @@ final class ReverseProxyService
                     error_log('Reverse proxy settings: Apache policy rollback failed');
                 }
             }
-            return ['success' => false, 'error' => t('reverse_proxy.err_apply_failed')];
+            $errorKey = ($portStage && !$listener) ? 'reverse_proxy.err_port_apply' : 'reverse_proxy.err_apply_failed';
+            return ['success' => false, 'error' => t($errorKey)];
         }
 
-        writeAuditLog('security', 'reverse_proxy', 'update', "Updated reverse proxy settings (enabled={$enabled}, fqdn={$fqdn})", 'update', $userId);
+        self::syncPortalServices($portalPort, (int) $before['portal_port']);
+
+        writeAuditLog('security', 'reverse_proxy', 'update', "Updated reverse proxy settings (enabled={$enabled}, fqdn={$fqdn}, portal_port={$portalPort})", 'update', $userId);
 
         return ['success' => true];
+    }
+
+    /**
+     * Keeps fail2ban and firewalld in step with the portal port. The listener is
+     * already live, so a failure here is logged instead of undoing the save.
+     */
+    private static function syncPortalServices(int $portalPort, int $previousPort): void
+    {
+        $res = PrivHelper::run(['f2b', 'sync-web-ports', (string) $portalPort]);
+        if (!$res['success']) {
+            error_log('Reverse proxy settings: the aipbx-web jail ports could not be updated: ' . $res['output']);
+        }
+
+        require_once __DIR__ . '/FirewallService.php';
+        if (!function_exists('firewalld_is_active') || !firewalld_is_active()) {
+            return;
+        }
+        // Close the port the portal used before, unless it is 443 or still one
+        // of the ports the other services need.
+        if ($previousPort !== $portalPort && $previousPort !== 443 && self::portalPortIsUsable($previousPort)) {
+            PrivHelper::run(['fw', 'remove-port', (string) $previousPort, 'tcp']);
+            PrivHelper::run(['fw', 'remove-port', (string) $previousPort, 'tcp', '--permanent']);
+        }
+        if ($portalPort !== 443) {
+            PrivHelper::run(['fw', 'add-port', (string) $portalPort, 'tcp']);
+            PrivHelper::run(['fw', 'add-port', (string) $portalPort, 'tcp', '--permanent']);
+        }
     }
 
     private static function httpsPolicyInput(bool $enabled, string $trustedProxies): string
@@ -377,6 +494,7 @@ final class ReverseProxyService
     /**
      * Complete network ports matrix for AiPBX.
      *
+     * @param ?int $portalPort the portal's own HTTPS port when it is not 443
      * @return list<array{
      *   port: string,
      *   proto: string,
@@ -386,9 +504,9 @@ final class ReverseProxyService
      *   description: string
      * }>
      */
-    public static function portsMatrix(): array
+    public static function portsMatrix(?int $portalPort = null): array
     {
-        return [
+        $ports = [
             [
                 'port' => '5060',
                 'proto' => 'UDP / TCP',
@@ -429,6 +547,14 @@ final class ReverseProxyService
                 'bypass' => false,
                 'description' => 'Encrypted Web portal, REST API endpoints, and WebSocket proxying.',
             ],
+            ...($portalPort !== null && $portalPort !== 443 ? [[
+                'port' => (string) $portalPort,
+                'proto' => 'TCP',
+                'service' => 'HTTPS Web Portal (configured port)',
+                'scope' => 'Public / LAN',
+                'bypass' => false,
+                'description' => 'The portal HTTPS port set on this page. It is served in addition to 443, which stays open for SIP-TLS, TURNS and the ALPN multiplexer.',
+            ]] : []),
             [
                 'port' => '8089',
                 'proto' => 'TCP',
@@ -486,6 +612,8 @@ final class ReverseProxyService
                 'description' => 'Core PBX database. Bound to 127.0.0.1 only.',
             ],
         ];
+
+        return $ports;
     }
 
     /**
@@ -530,19 +658,34 @@ final class ReverseProxyService
 
     /**
      * Generate firewall configuration commands.
+     *
+     * @param list<int> $extraPorts additional TCP ports the portal is served on
      */
-    public static function generateFirewallCommands(string $tool = 'ufw'): string
+    public static function generateFirewallCommands(string $tool = 'ufw', array $extraPorts = []): string
     {
+        $extra = [];
+        foreach ($extraPorts as $extraPort) {
+            $extraPort = (int) $extraPort;
+            if ($extraPort > 0 && $extraPort <= 65535 && $extraPort !== 443) {
+                $extra[$extraPort] = $extraPort;
+            }
+        }
+        ksort($extra);
         return match ($tool) {
-            'iptables' => self::generateIptablesRules(),
-            'firewalld' => self::generateFirewalldRules(),
-            default => self::generateUfwRules(),
+            'iptables' => self::generateIptablesRules(array_values($extra)),
+            'firewalld' => self::generateFirewalldRules(array_values($extra)),
+            default => self::generateUfwRules(array_values($extra)),
         };
     }
 
-    private static function generateUfwRules(): string
+    /** @param list<int> $extra */
+    private static function generateUfwRules(array $extra = []): string
     {
-        return <<<'BASH'
+        $extraRules = '';
+        foreach ($extra as $port) {
+            $extraRules .= "ufw allow {$port}/tcp comment 'AiPBX portal HTTPS (configured port)'\n";
+        }
+        return <<<BASH
 #!/usr/bin/env bash
 # AiPBX UFW Firewall Rules Setup
 # Run with root privileges
@@ -557,7 +700,7 @@ ufw default allow outgoing
 ufw allow 22/tcp comment 'SSH Access'
 ufw allow 80/tcp comment 'AiPBX Web Portal / HTTP-01'
 ufw allow 443/tcp comment 'AiPBX Web Portal / HTTPS'
-
+{$extraRules}
 # 3. VoIP Signaling (MUST route directly to server)
 ufw allow 5060/udp comment 'SIP Signaling UDP'
 ufw allow 5060/tcp comment 'SIP Signaling TCP'
@@ -580,9 +723,14 @@ ufw status verbose
 BASH;
     }
 
-    private static function generateFirewalldRules(): string
+    /** @param list<int> $extra */
+    private static function generateFirewalldRules(array $extra = []): string
     {
-        return <<<'BASH'
+        $extraRules = '';
+        foreach ($extra as $port) {
+            $extraRules .= "firewall-cmd --permanent --add-port={$port}/tcp\n";
+        }
+        return <<<BASH
 #!/usr/bin/env bash
 # AiPBX firewalld Rules Setup (RHEL, Rocky, AlmaLinux, Fedora)
 # Run with root privileges
@@ -593,7 +741,7 @@ set -euo pipefail
 firewall-cmd --permanent --add-service=ssh
 firewall-cmd --permanent --add-service=http
 firewall-cmd --permanent --add-service=https
-
+{$extraRules}
 # VoIP Signaling & Media (MUST bypass reverse proxy)
 firewall-cmd --permanent --add-port=5060/udp
 firewall-cmd --permanent --add-port=5060/tcp
@@ -611,9 +759,14 @@ firewall-cmd --list-all
 BASH;
     }
 
-    private static function generateIptablesRules(): string
+    /** @param list<int> $extra */
+    private static function generateIptablesRules(array $extra = []): string
     {
-        return <<<'BASH'
+        $extraRules = '';
+        foreach ($extra as $port) {
+            $extraRules .= "iptables -A INPUT -p tcp --dport {$port} -j ACCEPT\n";
+        }
+        return <<<BASH
 #!/usr/bin/env bash
 # AiPBX iptables Stateful Firewall Rules
 # Run with root privileges
@@ -641,7 +794,7 @@ iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 iptables -A INPUT -p tcp --dport 22 -j ACCEPT
 iptables -A INPUT -p tcp --dport 80 -j ACCEPT
 iptables -A INPUT -p tcp --dport 443 -j ACCEPT
-
+{$extraRules}
 # SIP Signaling (Direct)
 iptables -A INPUT -p udp --dport 5060 -j ACCEPT
 iptables -A INPUT -p tcp --dport 5060 -j ACCEPT
@@ -668,11 +821,13 @@ BASH;
         string $fqdn,
         string $backendIp = '127.0.0.1',
         int $backendPort = 80,
-        string $tlsMode = 'edge'
+        string $tlsMode = 'edge',
+        int $externalPort = 443
     ): string {
         $fqdn = trim($fqdn) ?: 'pbx.example.com';
         $backendIp = trim($backendIp) ?: '127.0.0.1';
         $backendPort = ($backendPort > 0 && $backendPort <= 65535) ? $backendPort : 80;
+        $externalPort = ($externalPort > 0 && $externalPort <= 65535) ? $externalPort : 443;
 
         $names = ['nginx' => 'Nginx', 'caddy' => 'Caddy', 'traefik' => 'Traefik', 'apache' => 'Apache'];
         if ($tlsMode === 're_encrypt' && isset($names[$type])) {
@@ -680,11 +835,11 @@ BASH;
         }
 
         return match ($type) {
-            'caddy' => self::generateCaddyConfig($fqdn, $backendIp, $backendPort, $tlsMode),
-            'traefik' => self::generateTraefikConfig($fqdn, $backendIp, $backendPort, $tlsMode),
-            'haproxy' => self::generateHAProxyConfig($fqdn, $backendIp, $backendPort, $tlsMode),
-            'apache' => self::generateApacheConfig($fqdn, $backendIp, $backendPort, $tlsMode),
-            default => self::generateNginxConfig($fqdn, $backendIp, $backendPort, $tlsMode),
+            'caddy' => self::generateCaddyConfig($fqdn, $backendIp, $backendPort, $tlsMode, $externalPort),
+            'traefik' => self::generateTraefikConfig($fqdn, $backendIp, $backendPort, $tlsMode, $externalPort),
+            'haproxy' => self::generateHAProxyConfig($fqdn, $backendIp, $backendPort, $tlsMode, $externalPort),
+            'apache' => self::generateApacheConfig($fqdn, $backendIp, $backendPort, $tlsMode, $externalPort),
+            default => self::generateNginxConfig($fqdn, $backendIp, $backendPort, $tlsMode, $externalPort),
         };
     }
 
@@ -705,13 +860,16 @@ BASH;
 TEXT;
     }
 
-    private static function generateNginxConfig(string $fqdn, string $backendIp, int $backendPort, string $tlsMode): string
+    private static function generateNginxConfig(string $fqdn, string $backendIp, int $backendPort, string $tlsMode, int $externalPort = 443): string
     {
+        $redirectTarget = $externalPort === 443
+            ? 'https://$host$request_uri'
+            : "https://\$host:{$externalPort}\$request_uri";
         return <<<NGINX
 # ==============================================================================
 # /etc/nginx/sites-available/aipbx.conf
 # AiPBX Reverse Proxy Configuration (Nginx)
-# External FQDN: {$fqdn}
+# External FQDN: {$fqdn} (HTTPS Port: {$externalPort})
 # Backend Target: http://{$backendIp}:{$backendPort}
 #
 # IMPORTANT: VoIP protocols (SIP 5060/5061 and RTP 10000-20000 UDP) MUST bypass
@@ -746,14 +904,14 @@ server {
     }
 
     location / {
-        return 301 https://\$host\$request_uri;
+        return 301 {$redirectTarget};
     }
 }
 
 # Main HTTPS Server
 server {
-    listen 443 ssl http2;
-    listen [::]:443 ssl http2;
+    listen {$externalPort} ssl http2;
+    listen [::]:{$externalPort} ssl http2;
     server_name {$fqdn};
     access_log /var/log/nginx/aipbx-access.log combined if=\$aipbx_log_request;
 
@@ -808,18 +966,19 @@ server {
 NGINX;
     }
 
-    private static function generateCaddyConfig(string $fqdn, string $backendIp, int $backendPort, string $tlsMode): string
+    private static function generateCaddyConfig(string $fqdn, string $backendIp, int $backendPort, string $tlsMode, int $externalPort = 443): string
     {
+        $siteAddr = $externalPort === 443 ? $fqdn : "{$fqdn}:{$externalPort}";
         return <<<CADDY
 # ==============================================================================
 # /etc/caddy/Caddyfile
 # AiPBX Reverse Proxy Configuration (Caddy)
-# External FQDN: {$fqdn}
+# External FQDN: {$fqdn} (HTTPS Port: {$externalPort})
 #
 # IMPORTANT: SIP (5060/5061) and RTP (10000-20000 UDP) MUST route directly.
 # ==============================================================================
 
-{$fqdn} {
+{$siteAddr} {
     encode zstd gzip
     # Caddy 2.8+
     @provisioning path /provision /provision/*
@@ -838,13 +997,14 @@ NGINX;
 CADDY;
     }
 
-    private static function generateTraefikConfig(string $fqdn, string $backendIp, int $backendPort, string $tlsMode): string
+    private static function generateTraefikConfig(string $fqdn, string $backendIp, int $backendPort, string $tlsMode, int $externalPort = 443): string
     {
+        $portLine = $externalPort === 443 ? '' : "\n        port: \"{$externalPort}\"";
         return <<<YAML
 # ==============================================================================
 # traefik-dynamic.yaml
 # AiPBX Reverse Proxy Configuration (Traefik Dynamic File Provider)
-# External FQDN: {$fqdn}
+# External FQDN: {$fqdn} (HTTPS Port: {$externalPort})
 #
 # IMPORTANT: SIP (5060/5061) and RTP (10000-20000 UDP) MUST route directly.
 # ==============================================================================
@@ -887,7 +1047,7 @@ http:
   middlewares:
     redirect-to-https:
       redirectScheme:
-        scheme: "https"
+        scheme: "https"{$portLine}
         permanent: true
     # Traefik says "wss" for a WebSocket, and the portal redirects anything but "https".
     forwarded-https:
@@ -905,7 +1065,7 @@ http:
 YAML;
     }
 
-    private static function generateHAProxyConfig(string $fqdn, string $backendIp, int $backendPort, string $tlsMode): string
+    private static function generateHAProxyConfig(string $fqdn, string $backendIp, int $backendPort, string $tlsMode, int $externalPort = 443): string
     {
         // The portal's certificate is often its own self-signed one.
         $backendTls = ($tlsMode === 're_encrypt') ? ' ssl verify none alpn http/1.1' : '';
@@ -913,14 +1073,14 @@ YAML;
         return <<<HAPROXY
 # ==============================================================================
 # /etc/haproxy/haproxy.cfg (Snippet for AiPBX)
-# External FQDN: {$fqdn}
+# External FQDN: {$fqdn} (HTTPS Port: {$externalPort})
 #
 # IMPORTANT: SIP (5060/5061) and RTP (10000-20000 UDP) MUST route directly.
 # ==============================================================================
 
 frontend http_in
     bind *:80
-    bind *:443 ssl crt /etc/ssl/certs/{$fqdn}.pem alpn h2,http/1.1
+    bind *:{$externalPort} ssl crt /etc/ssl/certs/{$fqdn}.pem alpn h2,http/1.1
     http-request set-log-level silent if { path,url_dec -m beg /provision/ } || { path,url_dec -m str /provision }
     http-request del-header X-Forwarded-SSL
     http-request redirect scheme https code 301 unless { ssl_fc }
@@ -950,13 +1110,16 @@ backend aipbx_ws_backend
 HAPROXY;
     }
 
-    private static function generateApacheConfig(string $fqdn, string $backendIp, int $backendPort, string $tlsMode): string
+    private static function generateApacheConfig(string $fqdn, string $backendIp, int $backendPort, string $tlsMode, int $externalPort = 443): string
     {
+        $apacheRedirect = $externalPort === 443
+            ? 'https://%{SERVER_NAME}%{REQUEST_URI}'
+            : "https://%{SERVER_NAME}:{$externalPort}%{REQUEST_URI}";
         return <<<APACHE
 # ==============================================================================
 # /etc/apache2/sites-available/aipbx-reverse-proxy.conf
 # AiPBX Reverse Proxy Configuration (Apache 2.4)
-# External FQDN: {$fqdn}
+# External FQDN: {$fqdn} (HTTPS Port: {$externalPort})
 #
 # Required modules: a2enmod proxy proxy_http proxy_wstunnel ssl rewrite headers setenvif
 # IMPORTANT: SIP (5060/5061) and RTP (10000-20000 UDP) MUST route directly.
@@ -967,10 +1130,10 @@ HAPROXY;
     SetEnvIf Request_URI "^/provision(?:/|$)" aipbx_provision
     CustomLog \${APACHE_LOG_DIR}/aipbx-proxy-access.log combined env=!aipbx_provision
     RewriteEngine On
-    RewriteRule ^ https://%{SERVER_NAME}%{REQUEST_URI} [END,NE,R=permanent]
+    RewriteRule ^ {$apacheRedirect} [END,NE,R=permanent]
 </VirtualHost>
 
-<VirtualHost *:443>
+<VirtualHost *:{$externalPort}>
     ServerName {$fqdn}
     SetEnvIf Request_URI "^/provision(?:/|$)" aipbx_provision
     CustomLog \${APACHE_LOG_DIR}/aipbx-proxy-access.log combined env=!aipbx_provision
@@ -982,7 +1145,7 @@ HAPROXY;
     ProxyPreserveHost On
     RequestHeader set X-Forwarded-Proto "https"
     RequestHeader unset X-Forwarded-SSL
-    RequestHeader set X-Forwarded-Port "443"
+    RequestHeader set X-Forwarded-Port "{$externalPort}"
 
     # WebRTC WebSocket Signaling
     ProxyPass /ws ws://{$backendIp}:{$backendPort}/ws

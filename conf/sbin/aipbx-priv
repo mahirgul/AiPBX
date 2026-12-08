@@ -98,6 +98,11 @@ case "$cmd" in
         exec /usr/bin/python3 -I /usr/local/sbin/aipbx-proxy-https apply
         ;;
 
+    web-port)
+        load webport
+        priv_webport "$@"
+        ;;
+
     service)
         # service restart|reload UNIT
         [ $# -eq 2 ] || die "usage: service restart|reload UNIT"
