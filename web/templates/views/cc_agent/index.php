@@ -1,3 +1,4 @@
+<link rel="stylesheet" href="<?php echo asset('/assets/css/pages/operator_panel.css'); ?>">
 <div id="cc-agent-root" class="u-d-flex u-col u-gap-14">
     <div class="card page-header-card u-mb-0">
         <?php echo uiPageHeader('fa-headset', t('cc_agent.title'), 'ccAgentHelpBox'); ?>
@@ -9,6 +10,22 @@
         <div id="agent-queues-list" class="u-d-flex u-wrap u-gap-8">
             <div class="u-muted u-p-4 u-fs-12">
                 <?php echo t('cc_agent.queues_loading'); ?>
+            </div>
+        </div>
+    </div>
+
+    <!-- Operator panel: transfer / consult / call by search or favourite (operator_panel.js) -->
+    <div class="card u-p-16-20 u-mb-0" id="operator-panel">
+        <div class="card-title"><i class="fas fa-random"></i> <?php echo t('operator_panel.title'); ?></div>
+        <div id="operator-incall-hint" class="op-hint" style="display: none;"><i class="fas fa-phone-volume"></i> <?php echo t('operator_panel.incall_hint'); ?></div>
+        <div class="op-layout">
+            <div class="op-search">
+                <input type="text" id="operator-search" class="form-control" autocomplete="off" placeholder="<?php echo htmlspecialchars(t('operator_panel.search_placeholder')); ?>">
+                <div id="operator-results" class="op-results"></div>
+            </div>
+            <div>
+                <div class="u-fs-12 u-fw-700 u-muted u-mb-8"><i class="fas fa-star"></i> <?php echo t('operator_panel.favorites'); ?></div>
+                <div id="operator-favorites" class="op-favorites"></div>
             </div>
         </div>
     </div>
@@ -126,3 +143,5 @@
 </div>
 
 <?php require dirname(__DIR__, 2) . '/cdr_audio_player.php'; ?>
+
+<script src="<?php echo asset('/assets/js/operator_panel.js'); ?>"></script>

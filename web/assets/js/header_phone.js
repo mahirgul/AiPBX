@@ -482,6 +482,14 @@ function initHeaderJsSIPPhone(ext, webrtcUsername, pass) {
         // Incoming / Outgoing Call Event
         headerJsSipUA.on("newRTCSession", (data) => {
             const session = data.session;
+            // The web phone has one line: a call arriving while another one is up is
+            // refused as busy, so the PBX applies the extension's busy handling
+            // (busy forward / voicemail on busy / status prompt). It used to replace
+            // the call in progress, which was then lost (#193).
+            if (session.direction === "incoming" && headerJsSipSession && !headerJsSipSession.isEnded()) {
+                try { session.terminate({ status_code: 486, reason_phrase: "Busy Here" }); } catch (e) {}
+                return;
+            }
             headerJsSipSession = session;
 
             // Stream / Media Attachment
@@ -531,6 +539,7 @@ function initHeaderJsSIPPhone(ext, webrtcUsername, pass) {
             });
 
             session.on("confirmed", () => {
+                headerPhoneCallStateChanged();
                 _headerCallRinging = false;
                 stopRingtone();
                 stopRingback();
@@ -829,9 +838,138 @@ function updateHoldButtonUI(isOnHold) {
 }
 
 function headerPhonePromptTransfer() {
-    const target = prompt(__("js.phone.transfer_prompt"));
-    if (!target || !target.trim()) return;
-    headerPhoneTransfer(target.trim());
+    headerTargetOpen("transfer");
+}
+
+// -------------------------------------------------------------------------
+// Transfer target picker: type an extension or number, or a name; matches
+// come from the extensions (window.SYSTEM_EXTENSIONS) and from the phone book
+// (api/phonebook_search.php). headerTargetOpen("consult") serves an attended
+// transfer (headerConsultStart) when the web phone has one.
+// -------------------------------------------------------------------------
+let headerTargetMode = null;   // "transfer" | "consult"
+let headerTargetItems = [];    // [{name, sub, number}]
+let headerTargetIndex = -1;
+let headerTargetTimer = null;
+let headerTargetSeq = 0;
+
+function headerTargetOpen(mode) {
+    headerTargetMode = mode;
+    const consult = mode === "consult";
+    document.getElementById("phone-target-title").textContent = __(consult ? "js.phone.target_title_consult" : "js.phone.target_title_transfer");
+    document.getElementById("phone-target-icon").className = "fas " + (consult ? "fa-people-arrows" : "fa-exchange-alt") + " u-primary";
+    document.getElementById("phone-target-go").textContent = __(consult ? "js.phone.target_go_consult" : "js.phone.target_go_transfer");
+    const input = document.getElementById("phone-target-input");
+    input.value = "";
+    headerTargetRender([], "");
+    UIHelper.openOverlayModal("phoneTargetModal");
+    setTimeout(() => input.focus(), 50);
+}
+
+function headerTargetClose() {
+    headerTargetMode = null;
+    clearTimeout(headerTargetTimer);
+    UIHelper.closeOverlayModal("phoneTargetModal");
+}
+
+function headerTargetInput(val) {
+    const q = val.trim();
+    const ql = q.toLowerCase();
+    const exts = (q && window.SYSTEM_EXTENSIONS) ? window.SYSTEM_EXTENSIONS.filter(e =>
+        (e.extension && String(e.extension).toLowerCase().includes(ql)) ||
+        (e.full_name && e.full_name.toLowerCase().includes(ql))
+    ).slice(0, 6).map(e => ({ group: "ext", name: e.full_name || e.extension, sub: "", number: String(e.extension) })) : [];
+    headerTargetRender(exts, q);
+    clearTimeout(headerTargetTimer);
+    if (q.length < 2) return;
+    const seq = ++headerTargetSeq;
+    headerTargetTimer = setTimeout(() => {
+        fetch("/api/phonebook_search.php?q=" + encodeURIComponent(q), { credentials: "same-origin" })
+            .then(r => r.json())
+            .then(data => {
+                if (seq !== headerTargetSeq || !headerTargetMode) return;
+                const book = [];
+                (data && data.contacts || []).forEach(c => (c.numbers || []).forEach(n => book.push({
+                    group: "book", name: c.name, sub: [c.company, n.label].filter(Boolean).join(" · "), number: n.number
+                })));
+                headerTargetRender(exts.concat(book.slice(0, 12)), q);
+            })
+            .catch(() => {});
+    }, 250);
+}
+
+function headerTargetRender(items, q) {
+    headerTargetItems = items;
+    headerTargetIndex = items.length ? 0 : -1;
+    const box = document.getElementById("phone-target-results");
+    if (!box) return;
+    if (!items.length) {
+        box.innerHTML = q && !/^[0-9+*#\s]+$/.test(q) ? '<div class="phone-target-empty">' + escapeHtml(__("js.phone.target_no_results")) + "</div>" : "";
+        return;
+    }
+    let html = "", last = "";
+    items.forEach((it, i) => {
+        if (it.group !== last) {
+            last = it.group;
+            html += '<div class="phone-target-group">' + escapeHtml(__(it.group === "ext" ? "js.phone.target_group_extensions" : "js.phone.target_group_phonebook")) + "</div>";
+        }
+        html += '<div class="phone-target-item' + (i === headerTargetIndex ? " selected" : "") + '" data-i="' + i + '" onclick="headerTargetPick(' + i + ')">'
+            + "<div><div class=\"phone-target-name\">" + escapeHtml(it.name) + "</div>"
+            + (it.sub ? '<div class="phone-target-sub">' + escapeHtml(it.sub) + "</div>" : "") + "</div>"
+            + '<div class="phone-target-number">' + escapeHtml(it.number) + "</div></div>";
+    });
+    box.innerHTML = html;
+}
+
+function headerTargetHighlight() {
+    document.querySelectorAll("#phone-target-results .phone-target-item").forEach(el => {
+        const on = Number(el.getAttribute("data-i")) === headerTargetIndex;
+        el.classList.toggle("selected", on);
+        if (on) el.scrollIntoView({ block: "nearest" });
+    });
+}
+
+function headerTargetKeydown(e) {
+    const n = headerTargetItems.length;
+    if (e.key === "ArrowDown" && n) {
+        e.preventDefault(); headerTargetIndex = (headerTargetIndex + 1) % n; headerTargetHighlight();
+    } else if (e.key === "ArrowUp" && n) {
+        e.preventDefault(); headerTargetIndex = (headerTargetIndex - 1 + n) % n; headerTargetHighlight();
+    } else if (e.key === "Enter") {
+        e.preventDefault(); headerTargetConfirm();
+    } else if (e.key === "Escape") {
+        e.preventDefault(); headerTargetClose();
+    }
+}
+
+function headerTargetPick(i) {
+    const it = headerTargetItems[i];
+    if (it) headerTargetGo(it.number);
+}
+
+// Enter / the button: a typed number is used as it is; a name takes the highlighted match.
+function headerTargetConfirm() {
+    const typed = document.getElementById("phone-target-input").value.trim();
+    if (/^[0-9+*#\s()./-]+$/.test(typed) && typed.replace(/[^0-9]/g, "") !== "") {
+        const exact = headerTargetItems.find(it => it.number === typed);
+        if (exact || headerTargetIndex < 0 || !headerTargetItems[headerTargetIndex] || headerTargetItems[headerTargetIndex].number.indexOf(typed) === -1) {
+            headerTargetGo(typed.replace(/[\s()./-]/g, ""));
+            return;
+        }
+    }
+    if (headerTargetIndex >= 0) {
+        headerTargetPick(headerTargetIndex);
+    } else if (typed) {
+        if (window.notify) window.notify.warning(__("js.phone.target_no_results"));
+    }
+}
+
+function headerTargetGo(number) {
+    const mode = headerTargetMode;
+    headerTargetClose();
+    if (!number) return;
+    if (mode === "consult" && typeof headerConsultStart === "function") headerConsultStart(number);
+    else headerPhoneTransfer(number);
 }
 
 function headerPhoneTransfer(target) {
@@ -1362,7 +1500,23 @@ function updateHeaderPhoneStatus(state, color, detail) {
     }
 }
 
+// For other pages (the operator panel on the agent page): is there an answered
+// call that can be transferred now? "phone:callstate" is fired on the document
+// whenever this may have changed.
+function headerPhoneCanTransfer() {
+    const consulting = typeof headerConsult !== "undefined" && !!headerConsult;
+    return !!(headerJsSipSession && !headerJsSipSession.isEnded()
+        && typeof headerJsSipSession.isEstablished === "function" && headerJsSipSession.isEstablished()
+        && !consulting);
+}
+window.headerPhoneCanTransfer = headerPhoneCanTransfer;
+
+function headerPhoneCallStateChanged() {
+    document.dispatchEvent(new CustomEvent("phone:callstate", { detail: { canTransfer: headerPhoneCanTransfer() } }));
+}
+
 function headerPhoneResetUI() {
+    setTimeout(headerPhoneCallStateChanged, 0);
     headerHideVideo();
     headerIncomingVideo = false;
     const answerVideoBtn = document.getElementById("header-answer-video-btn");

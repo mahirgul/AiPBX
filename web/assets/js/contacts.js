@@ -86,6 +86,10 @@
 
         const videoOn = typeof headerVideoAllowed === 'function' ? headerVideoAllowed() : false;
         const items = state.contacts.filter(matchesFilter);
+        // Operator panel: during an answered call each colleague offers Transfer and Consult.
+        const inCall = typeof window.headerPhoneCanTransfer === 'function' && window.headerPhoneCanTransfer();
+        const hint = document.getElementById('contacts-incall-hint');
+        if (hint) hint.style.display = inCall ? '' : 'none';
 
         if (items.length === 0) {
             const isFavEmpty = state.tab === 'favorites' && state.query === '' && state.status === 'all';
@@ -123,12 +127,20 @@
             const videoBtn = videoOn
                 ? `<button type="button" class="contact-action-btn" data-action="video" data-ext="${escapeHtml(c.extension)}" title="${escapeHtml(__('js.contacts.video_call'))}" aria-label="${escapeHtml(__('js.contacts.video_call'))}"><i class="fas fa-video"></i></button>`
                 : '';
+            const consultBtn = typeof window.headerConsultStart === 'function'
+                ? `<button type="button" class="contact-action-btn is-consult" data-action="consult" data-ext="${escapeHtml(c.extension)}" title="${escapeHtml(__('js.contacts.consult'))}" aria-label="${escapeHtml(__('js.contacts.consult'))}"><i class="fas fa-people-arrows"></i></button>`
+                : '';
+            const callBtns = inCall
+                ? `<button type="button" class="contact-action-btn is-transfer" data-action="transfer" data-ext="${escapeHtml(c.extension)}" title="${escapeHtml(__('js.contacts.transfer'))}" aria-label="${escapeHtml(__('js.contacts.transfer'))}"><i class="fas fa-exchange-alt"></i></button>
+                   ${consultBtn}`
+                : `<button type="button" class="contact-action-btn" data-action="call" data-ext="${escapeHtml(c.extension)}" title="${escapeHtml(__('js.contacts.call'))}" aria-label="${escapeHtml(__('js.contacts.call'))}"><i class="fas fa-phone"></i></button>`;
+            const dimmed = inCall && p !== 'available' ? ' is-not-available' : '';
             const chatBtn = state.canChat
                 ? `<a class="contact-action-btn" href="/chat?ext=${encodeURIComponent(c.extension)}" title="${escapeHtml(__('js.contacts.chat'))}" aria-label="${escapeHtml(__('js.contacts.chat'))}"><i class="fas fa-comment-dots"></i></a>`
                 : '';
 
             return `
-                <article class="contact-card" data-user-id="${c.id}">
+                <article class="contact-card${dimmed}" data-user-id="${c.id}">
                     <div class="contact-avatar-wrap">
                         <div class="contact-avatar contact-avatar--${avatarVariant(c.extension)}">${escapeHtml(initials(c.name, c.extension))}</div>
                         <span class="contact-presence-dot is-${p}" title="${escapeHtml(__(meta.key))}"><i class="fas ${meta.icon}"></i></span>
@@ -146,10 +158,8 @@
                             <span class="contact-state-label is-${p}">${escapeHtml(__(meta.key))}</span>
                         </div>
                         <div class="contact-actions">
-                            <button type="button" class="contact-action-btn" data-action="call" data-ext="${escapeHtml(c.extension)}" title="${escapeHtml(__('js.contacts.call'))}" aria-label="${escapeHtml(__('js.contacts.call'))}">
-                                <i class="fas fa-phone"></i>
-                            </button>
-                            ${videoBtn}
+                            ${callBtns}
+                            ${inCall ? '' : videoBtn}
                             ${chatBtn}
                         </div>
                     </div>
@@ -278,6 +288,10 @@
                     dialContact(btn.dataset.ext, false);
                 } else if (action === 'video') {
                     dialContact(btn.dataset.ext, true);
+                } else if (action === 'transfer' && typeof window.headerPhoneTransfer === 'function') {
+                    window.headerPhoneTransfer(btn.dataset.ext);
+                } else if (action === 'consult' && typeof window.headerConsultStart === 'function') {
+                    window.headerConsultStart(btn.dataset.ext);
                 } else if (action === 'toggle-fav') {
                     toggleFavorite(Number(btn.dataset.userId), btn);
                 }
@@ -300,6 +314,9 @@
             if (!document.hidden && pageRoot()) refreshPresence();
         });
         document.addEventListener('spa:pageLoaded', initContactsPage);
+        document.addEventListener('phone:callstate', () => {
+            if (pageRoot()) renderContacts();
+        });
     }
 
     initContactsPage();
