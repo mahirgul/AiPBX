@@ -11,6 +11,17 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.82.31
+
+### Added
+
+- **Admin Mobile QR tab in User Edit modal (`/system-users`).** Added a second `Mobile QR` tab inside the user edit dialog so administrators can generate and inspect a user's mobile pairing QR code and email it (with PNG attachment and 7-day pairing link when eligible) to either the logged-in admin or the user (`mobile_qr` mail template, translated across all 22 portal languages).
+- **GitHub issue templates & community documentation.** Added structured YAML issue templates in `.github/ISSUE_TEMPLATE/` (including mandatory **Troubleshooting → Problem recording** logs on bug reports), `CODE_OF_CONDUCT.md`, and `ACCESSIBILITY.md`.
+
+### Changed
+
+- **Contacts page header cleanup.** Removed the redundant title from `/contacts` for a cleaner directory toolbar.
+
 ## 1.82.30
 
 ### Changed
