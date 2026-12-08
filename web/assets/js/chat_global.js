@@ -195,7 +195,8 @@
         }
         // The Chat item may sit in a closed sidebar group: repeat the counter on
         // the group header (hidden while the group is open and the item shows it).
-        const toggle = link && link.closest('.nav-group') ? link.closest('.nav-group').querySelector('.nav-toggle-btn .toggle-title') : null;
+        const group = link ? link.closest('.nav-group') : null;
+        const toggle = group ? group.querySelector('.nav-toggle-btn .toggle-title') : null;
         if (toggle) {
             let gb = toggle.querySelector('.chat-unread-group');
             if (!gb) {
@@ -205,6 +206,19 @@
             }
             gb.textContent = st.unread > 99 ? '99+' : String(st.unread);
             gb.style.display = st.unread > 0 ? '' : 'none';
+        }
+        // Sidebar split into Operations / Settings: repeat it on the section button
+        // the Chat group belongs to, hidden while that section is the one shown.
+        const secBtn = group ? document.getElementById('sb-sec-' + (group.getAttribute('data-section') || 'ops')) : null;
+        if (secBtn) {
+            let sb = secBtn.querySelector('.chat-unread-section');
+            if (!sb) {
+                sb = document.createElement('span');
+                sb.className = 'badge badge-danger chat-unread-section';
+                secBtn.appendChild(sb);
+            }
+            sb.textContent = st.unread > 99 ? '99+' : String(st.unread);
+            sb.style.display = st.unread > 0 ? '' : 'none';
         }
         const base = document.title.replace(/^\(\d+\+?\)\s*/, '');
         document.title = st.unread > 0 ? '(' + (st.unread > 99 ? '99+' : st.unread) + ') ' + base : base;

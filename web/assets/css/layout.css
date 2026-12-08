@@ -396,3 +396,5 @@ html:not([data-theme="light"]) .brand-logo-dark { display: block !important; }
 .nav-group.open .chat-unread-group { display: none !important; }
 .sidebar.collapsed .nav-toggle-btn { position: relative; }
 .sidebar.collapsed .chat-unread-group { position: absolute; top: 2px; right: 4px; font-size: 9px; padding: 1px 4px; margin-left: 0; }
+.chat-unread-section { margin-left: 4px; }
+[aria-selected="true"] > .chat-unread-section { display: none !important; }
