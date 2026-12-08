@@ -11,6 +11,22 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.82.32
+
+### Added
+
+- **AI call statistics JSON export & diagnostic masking.** Added `/ai-agent?export=json` alongside CSV on **Built-in AI Agent** and recursive masking (`[REDACTED]`) for sensitive tool arguments, headers, Bearer tokens, and PII/PCI patterns in diagnostic & export outputs (`BuiltinAiAgentService::maskDiagnosticEntry()`).
+- **Encrypted environment variables for Scheduled Tasks.** Added `SecretBox`-encrypted `env_vars` storage, masked UI editing (`********` preservation), and `0400` `EnvironmentFile` injection in `ScheduledTaskRunner`.
+- **`target="_blank"` `rel="noopener"` convention check.** Extended `web/bin/smoke.php` (`0j`) to require `rel="noopener"` or `rel="noreferrer"` on new-tab links and updated all existing views.
+
+### Changed
+
+- **Consolidated roadmap.** Merged `IDEAS.md` open proposals into `docs/roadmap.md` and marked already-shipped items (`2.4` number normalization, portal Asterisk log viewer) as complete.
+
+### Fixed
+
+- **Contacts header alignment.** Prevented `.page-actions` from wrapping onto a second line below the star icon on `/contacts` at tablet/medium widths.
+
 ## 1.82.31
 
 ### Added
