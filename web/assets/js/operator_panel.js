@@ -22,9 +22,17 @@
     const root = () => document.getElementById('operator-panel');
     const inCall = () => typeof window.headerPhoneCanTransfer === 'function' && window.headerPhoneCanTransfer();
     const canConsult = () => typeof window.headerConsultStart === 'function';
+    const canChat = () => !!window.AiPBXChat;
+    let chatUnread = {};   // extension -> unread messages from that colleague
+    let mini = null;       // open mini chat: { ext, name, convId, lastId }
+    let recentChats = [];  // direct conversations, unread first, then the latest
 
     function act(action, number) {
         if (!number) return;
+        if (action === 'chat') {
+            openMini(number);
+            return;
+        }
         if (action === 'transfer' && typeof window.headerPhoneTransfer === 'function') {
             window.headerPhoneTransfer(number);
         } else if (action === 'consult' && canConsult()) {
@@ -37,6 +45,12 @@
         const search = document.getElementById('operator-search');
         if (search) search.value = '';
         renderResults([], '');
+    }
+
+    function chatButton(ext) {
+        if (!canChat() || !ext || String(ext) === String(window.AiPBXChat.ext)) return '';
+        const dot = chatUnread[ext] ? `<span class="op-chat-dot">${chatUnread[ext] > 9 ? '9+' : chatUnread[ext]}</span>` : '';
+        return `<button type="button" class="op-btn op-btn-chat" data-op="chat" data-number="${escapeHtml(ext)}" title="${escapeHtml(__('js.operator.chat'))}"><i class="fas fa-comment-dots"></i>${dot}</button>`;
     }
 
     function buttons(number) {
@@ -68,12 +82,13 @@
                 <span class="op-dot is-${escapeHtml(p)}"></span>
                 <div class="op-fav-text"><div class="op-fav-name" title="${escapeHtml(c.name)}">${escapeHtml(c.name)}</div>
                 <div class="op-fav-ext">${escapeHtml(c.extension)}</div></div>
-                <div class="op-actions">${buttons(String(c.extension))}</div>
+                <div class="op-actions">${chatButton(String(c.extension))}${buttons(String(c.extension))}</div>
             </div>`;
         }).join('');
     }
 
     async function refreshFavorites() {
+        ensureChat();
         if (!root() || document.hidden) return;
         try {
             const res = await fetch('/api/contacts_presence.php', { cache: 'no-store', credentials: 'same-origin' });
@@ -104,7 +119,7 @@
             html += `<div class="op-result${i === resultIndex ? ' selected' : ''}" data-i="${i}">
                 <div class="op-fav-text"><div class="op-fav-name">${escapeHtml(it.name)}</div>${it.sub ? `<div class="op-fav-ext">${escapeHtml(it.sub)}</div>` : ''}</div>
                 <span class="op-number">${escapeHtml(it.number)}</span>
-                <div class="op-actions">${buttons(it.number)}</div>
+                <div class="op-actions">${it.group === 'ext' ? chatButton(it.number) : ''}${buttons(it.number)}</div>
             </div>`;
         });
         box.innerHTML = html;
@@ -165,8 +180,149 @@
         });
     }
 
-    function rerender() {
+    // ---- mini chat with one colleague ----------------------------------------
+    function nameOf(ext) {
+        const f = favorites.find(c => String(c.extension) === String(ext));
+        if (f) return f.name;
+        const e = (window.SYSTEM_EXTENSIONS || []).find(x => String(x.extension) === String(ext));
+        return e ? (e.full_name || ext) : ext;
+    }
+
+    function renderMiniActions() {
+        const box = document.getElementById('op-chat-actions');
+        if (box && mini) box.innerHTML = buttons(mini.ext);
+    }
+
+    function appendMini(m) {
+        const list = document.getElementById('op-chat-list');
+        if (!list || !m) return;
+        const empty = list.querySelector('.op-empty');
+        if (empty) empty.remove();
+        const mine = String(m.sender_ext) === String(window.AiPBXChat.ext);
+        const text = m.msg_type === 'text' || !m.msg_type ? String(m.message || '') : '📎 ' + (m.file_name || '');
+        const time = m.created_at ? String(m.created_at).replace('T', ' ').slice(11, 16) : '';
+        const el = document.createElement('div');
+        el.className = 'op-msg' + (mine ? ' is-mine' : '');
+        el.innerHTML = `<div class="op-msg-text">${escapeHtml(text)}</div><div class="op-msg-time">${escapeHtml(time)}</div>`;
+        list.appendChild(el);
+        list.scrollTop = list.scrollHeight;
+        if (m.id) mini.lastId = Math.max(mini.lastId || 0, Number(m.id));
+    }
+
+    async function openMini(ext) {
+        if (!canChat()) return;
+        const box = document.getElementById('operator-chat');
+        if (!box) return;
+        mini = { ext: String(ext), name: nameOf(ext), convId: null, lastId: 0 };
+        box.style.display = '';
+        document.getElementById('op-chat-title').textContent = __('js.operator.chat_with', mini.name + ' (' + mini.ext + ')');
+        const list = document.getElementById('op-chat-list');
+        list.innerHTML = `<div class="op-empty">${escapeHtml(__('js.common.loading'))}</div>`;
+        renderMiniActions();
+        const input = document.getElementById('op-chat-input');
+        if (input) { input.value = ''; input.focus(); }
+        try {
+            const conv = await window.AiPBXChat.openDirect(ext);
+            if (!mini || mini.ext !== String(ext)) return;
+            if (!conv) throw new Error('no conversation');
+            mini.convId = conv.id;
+            window.AiPBXChat.setViewing(conv.id);
+            const msgs = await window.AiPBXChat.messages(conv.id, 30);
+            if (!mini || mini.convId !== conv.id) return;
+            list.innerHTML = msgs.length ? '' : `<div class="op-empty">${escapeHtml(__('js.operator.chat_empty'))}</div>`;
+            msgs.forEach(appendMini);
+            window.AiPBXChat.markRead(conv.id, mini.lastId);
+            chatUnread[mini.ext] = 0;
+            renderFavorites();
+            renderRecent();
+        } catch (_) {
+            list.innerHTML = `<div class="op-empty">${escapeHtml(__('js.operator.chat_unavailable'))}</div>`;
+        }
+    }
+
+    function closeMini() {
+        mini = null;
+        if (window.AiPBXChat) window.AiPBXChat.setViewing(null);
+        const box = document.getElementById('operator-chat');
+        if (box) box.style.display = 'none';
+    }
+
+    async function sendMini() {
+        const input = document.getElementById('op-chat-input');
+        const text = input ? input.value.trim() : '';
+        if (!text || !mini || !mini.convId) return;
+        input.value = '';
+        const ok = await window.AiPBXChat.send(mini.convId, text);
+        if (!ok && window.notify) window.notify.error(__('js.operator.chat_unavailable'));
+    }
+
+    // Recent direct chats: anyone who wrote, favourite or not, can be answered here.
+    function renderRecent() {
+        const wrap = document.getElementById('operator-recent-wrap');
+        const box = document.getElementById('operator-recent');
+        if (!wrap || !box) return;
+        wrap.style.display = canChat() ? '' : 'none';
+        if (!recentChats.length) {
+            box.innerHTML = `<div class="op-empty">${escapeHtml(__('js.operator.no_recent_chats'))}</div>`;
+            return;
+        }
+        box.innerHTML = recentChats.map(c => {
+            const ext = String(c.target_ext);
+            const unread = chatUnread[ext] || 0;
+            return `<div class="op-fav op-recent${unread ? ' has-unread' : ''}">
+                <span class="op-dot ${c.target_online ? 'is-available' : 'is-offline'}"></span>
+                <div class="op-fav-text"><div class="op-fav-name">${escapeHtml(c.target_name || ext)} <span class="op-fav-ext">${escapeHtml(ext)}</span></div>
+                <div class="op-fav-ext">${escapeHtml(String(c.last_message_text || '').slice(0, 60))}</div></div>
+                <div class="op-actions">${chatButton(ext)}${buttons(ext)}</div>
+            </div>`;
+        }).join('');
+    }
+
+    function onChatEvent(evt) {
+        if (!root()) return;
+        if (evt.event === 'conversations') {
+            const map = {};
+            const direct = (evt.data || []).filter(c => c.type === 'direct' && c.target_ext);
+            direct.forEach(c => { map[String(c.target_ext)] = Number(c.unread_count) || 0; });
+            if (mini) map[mini.ext] = 0;
+            chatUnread = map;
+            recentChats = direct
+                .filter(c => c.last_message_at)
+                .sort((a, b) => ((map[b.target_ext] > 0) - (map[a.target_ext] > 0)) || String(b.last_message_at).localeCompare(String(a.last_message_at)))
+                .slice(0, 6);
+            renderRecent();
+            renderFavorites();
+        } else if (evt.event === 'new_message' && evt.data) {
+            const m = evt.data;
+            if (mini && m.conversation_id === mini.convId) {
+                appendMini(m);
+                if (String(m.sender_ext) !== String(window.AiPBXChat.ext) && !document.hidden) window.AiPBXChat.markRead(mini.convId, m.id);
+            }
+        }
+    }
+
+    // chat_global.js loads after this page script on a full page load: hook in when it is there.
+    let chatHooked = false;
+    function ensureChat() {
+        if (chatHooked || !window.AiPBXChat) return;
+        chatHooked = true;
+        window.AiPBXChat.on(onChatEvent);
+        // A desktop notification clicked while this page is open opens the mini chat.
+        window.AiPBXChat.openHandler = (ext) => {
+            if (!root()) return false;
+            openMini(ext);
+            const box = document.getElementById('operator-chat');
+            if (box) box.scrollIntoView({ block: 'nearest' });
+            return true;
+        };
+        if (window.AiPBXChat.conversations.length) onChatEvent({ event: 'conversations', data: window.AiPBXChat.conversations });
         renderFavorites();
+    }
+
+    function rerender() {
+        renderMiniActions();
+        renderFavorites();
+        renderRecent();
         const search = document.getElementById('operator-search');
         if (search && search.value.trim()) renderResults(results, search.value.trim());
     }
@@ -181,12 +337,25 @@
                 const btn = e.target.closest('button[data-op]');
                 if (btn) act(btn.dataset.op, btn.dataset.number);
             });
+            const chatInput = document.getElementById('op-chat-input');
+            if (chatInput) {
+                chatInput.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMini(); }
+                    else if (e.key === 'Escape') closeMini();
+                });
+            }
+            const sendBtn = document.getElementById('op-chat-send');
+            if (sendBtn) sendBtn.addEventListener('click', sendMini);
+            const closeBtn = document.getElementById('op-chat-close');
+            if (closeBtn) closeBtn.addEventListener('click', closeMini);
             const search = document.getElementById('operator-search');
             if (search) {
                 search.addEventListener('input', () => onSearch(search.value));
                 search.addEventListener('keydown', onSearchKey);
             }
         }
+        closeMini();
+        setTimeout(ensureChat, 300);
         renderFavorites();
         refreshFavorites();
         pollTimer = setInterval(refreshFavorites, POLL_MS);
@@ -195,6 +364,8 @@
     if (!window._operatorPanelHooks) {
         window._operatorPanelHooks = true;
         document.addEventListener('phone:callstate', () => { if (root()) rerender(); });
+        // Leaving the page: the mini chat is gone, notices for it come back.
+        document.addEventListener('spa:pageLoaded', () => { if (!root() && window.AiPBXChat) window.AiPBXChat.setViewing(null); });
         document.addEventListener('spa:pageLoaded', init);
         document.addEventListener('visibilitychange', () => { if (!document.hidden && root()) refreshFavorites(); });
     }
