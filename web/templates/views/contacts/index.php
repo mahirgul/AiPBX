@@ -8,7 +8,7 @@
 
 <div id="contacts-page">
     <div class="card">
-        <?php echo uiPageHeaderOpen('fa-star', t('contacts.title'), 'contactsHelpBox'); ?>
+        <?php echo uiPageHeaderOpen('fa-star', '', 'contactsHelpBox'); ?>
         <?php echo uiPageHeaderActions(); ?>
         <div class="contacts-status-filters" role="group" aria-label="<?php echo t('contacts.filter_label'); ?>">
             <button type="button" class="contacts-filter-pill is-active" data-status="all"><?php echo t('contacts.filter_all'); ?></button>
