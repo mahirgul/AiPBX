@@ -258,6 +258,26 @@ class PrivilegeIsolationTest(unittest.TestCase):
         self.assertFalse(re.match(re_pattern, '../evil'))
         self.assertFalse(re.match(re_pattern, 'plugin;rm -rf /'))
 
+    def test_web_port_handler_is_dispatched_and_validates_ports(self):
+        """#187: the portal's own HTTPS port. The handler is only reachable through
+        a literal in aipbx-priv, and it refuses the ports other AiPBX services bind."""
+        priv_sh = (ROOT_DIR / 'conf/sbin/aipbx-priv').read_text()
+        self.assertRegex(priv_sh, r'\n    web-port\)\n        load webport\n')
+        handler = (ROOT_DIR / 'conf/sbin/aipbx-priv.d/webport.sh').read_text()
+        self.assertIn('usage: web-port apply PORT', handler)
+        self.assertIn('match "$port" \'^[0-9]{1,5}$\'', handler)
+        # Every port the installer already binds is refused, so a change cannot
+        # take nginx or Asterisk offline by binding their port a second time.
+        for reserved in ['22', '80', '5060', '5061', '8443', '8089', '15349']:
+            self.assertIn(reserved, handler, f'port {reserved} must be refused')
+        # nginx must validate before the reload, and the previous file is restored.
+        self.assertIn('nginx -t -q', handler)
+        self.assertIn('restore_webport', handler)
+        # fail2ban keeps banning the portal port too.
+        f2b = (ROOT_DIR / 'conf/sbin/aipbx-priv.d/f2b.sh').read_text()
+        self.assertIn('sync-web-ports', f2b)
+        self.assertIn('[aipbx-web]', f2b)
+
     def test_nginx_stream_connection_limits(self):
         install_sh = self._get_installer_code()
         self.assertIn('limit_conn_zone $binary_remote_addr zone=aipbx_stream_conn:10m', install_sh)

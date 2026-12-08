@@ -859,13 +859,25 @@ function headerPhoneTransfer(target) {
         try {
             const targetUri = "sip:" + target + "@" + window.location.hostname;
             let settled = false;
+            // RFC 3515: a REFER must carry a Contact. JsSIP 3.1.2 does not add one and
+            // Asterisk (pjsip evsub) answers "400 Missing Contact header", so every
+            // REFER failed and only the server-side transfer used to move the call.
+            const contact = headerJsSipSession._contact
+                || (headerJsSipUA && headerJsSipUA.contact ? headerJsSipUA.contact.toString() : "");
             headerJsSipSession.refer(targetUri, {
+                extraHeaders: contact ? ["Contact: " + contact] : [],
                 eventHandlers: {
-                    // 202 Accepted: Asterisk found the target and takes the transfer over.
+                    // 202 Accepted only means Asterisk will try: the result comes later
+                    // in a NOTIFY (refer_blind_progress), e.g. "404" for a missing target.
                     requestSucceeded: () => {
                         if (settled) return;
                         settled = true;
-                        if (window.notify) window.notify.success(__("js.phone.transferring", target));
+                        if (window.notify) window.notify.info(__("js.phone.transferring", target));
+                    },
+                    failed: (e) => {
+                        const line = e && e.status_line;
+                        const why = line ? (line.status_code + (line.reason_phrase ? " " + line.reason_phrase : "")) : "";
+                        if (window.notify) window.notify.error(__('js.phone.err_transfer') + (why ? " (" + why + ")" : ""));
                     },
                     requestFailed: (e) => {
                         if (settled) return;
