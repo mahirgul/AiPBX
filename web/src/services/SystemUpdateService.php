@@ -132,7 +132,7 @@ class SystemUpdateService
     /** Starts the update in the background. */
     public static function start(string $calls = 'wait'): array
     {
-        if (self::isRunning()) {
+        if (self::isRunning() || self::isAptRunning()) {
             return ['success' => false, 'error' => t('system_update.already_running')];
         }
         $args = ['update', 'start'];

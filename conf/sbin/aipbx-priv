@@ -153,7 +153,10 @@ case "$cmd" in
                 [ $# -le 1 ] || die "usage: update start [--allow-calls|--wait-calls]"
                 extra=""
                 case "${1:-}" in '') ;; --allow-calls) extra="--allow-calls" ;; --wait-calls) extra="--wait-calls" ;; *) die "unexpected argument: $1" ;; esac
-                if systemctl is-active --quiet aipbx-update.service; then
+                if systemctl is-active --quiet aipbx-update.service || systemctl is-active --quiet aipbx-apt-upgrade.service; then
+                    die "an update is already running"
+                fi
+                if ! flock -n /run/aipbx-update.lock true 2>/dev/null; then
                     die "an update is already running"
                 fi
                 systemctl reset-failed aipbx-update.service >/dev/null 2>&1 || true
@@ -173,6 +176,9 @@ case "$cmd" in
                 if systemctl is-active --quiet aipbx-update.service || systemctl is-active --quiet aipbx-apt-upgrade.service; then
                     die "an update is already running"
                 fi
+                if ! flock -n /run/aipbx-update.lock true 2>/dev/null; then
+                    die "an update is already running"
+                fi
                 systemctl reset-failed aipbx-apt-upgrade.service >/dev/null 2>&1 || true
                 exec systemd-run --quiet --collect --unit=aipbx-apt-upgrade \
                     --setenv=HOME=/root \
@@ -184,6 +190,11 @@ case "$cmd" in
                         LOG=/var/log/aipbx/apt-upgrade.log
                         ST=/var/lib/aipbx-system/apt-upgrade-status.json
                         write_st() { printf "{\"state\":\"%s\",\"step\":\"%s\",\"updated_at\":\"%s\"}\n" "$1" "$2" "$(date -Iseconds)" > "$ST"; }
+                        exec 9>/run/aipbx-update.lock
+                        if ! flock -n 9; then
+                            write_st failed "another update is already running"
+                            exit 1
+                        fi
                         : > "$LOG"
                         write_st running "apt-get update"
                         if ! apt-get update >> "$LOG" 2>&1; then

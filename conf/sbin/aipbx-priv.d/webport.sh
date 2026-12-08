@@ -9,8 +9,8 @@ priv_webport() {
         # already sends HTTPS there. Any other port gets one extra stream listener
         # that hands the TLS connection to Apache's 127.0.0.1:8443 unchanged, so
         # 443 stays free for TURNS, SIP-TLS and the ALPN multiplexer.
-        [ "${1:-}" = apply ] && [ $# -eq 1 ] || die "usage: web-port apply PORT"
-        port="$1"
+        [ "${1:-}" = apply ] && [ $# -eq 2 ] || die "usage: web-port apply PORT"
+        port="$2"
         match "$port" '^[0-9]{1,5}$'
         (( 10#$port >= 1 && 10#$port <= 65535 )) || die "port outside the allowed range"
         case "$((10#$port))" in
