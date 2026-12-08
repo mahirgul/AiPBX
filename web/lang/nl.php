@@ -7480,4 +7480,8 @@ Je telefoon gaat over.',
     'builtin_ai_agent.export_json_help' => 'Download de oproepen van de afgelopen 90 dagen als JSON-bestand',
     'scheduled_tasks.env_vars' => 'Omgevingsvariabelen (versleuteld)',
     'scheduled_tasks.env_vars_help' => 'Eén SLEUTEL=WAARDE per regel (hoofdletters, cijfers, underscore). Waarden worden versleuteld opgeslagen en gemaskeerd bij bewerken; behoud ******** om een bestaand geheim te bewaren.',
+    'system_update.btn_apt_upgrade' => 'OS-pakketten (apt update & upgrade)',
+    'system_update.apt_log' => 'Logboek van OS-pakketupgrade',
+    'system_update.confirm_apt' => 'apt update en apt upgrade op de server uitvoeren? Bestaande configuratiebestanden blijven behouden.',
+    'system_update.apt_started' => 'Upgrade van OS-pakketten gestart.',
 ];

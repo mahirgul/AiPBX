@@ -25,6 +25,8 @@ if ($action === 'status') {
         'success' => true,
         'current' => SystemUpdateService::currentVersion(),
         'status' => SystemUpdateService::status(),
+        'apt_status' => SystemUpdateService::aptStatus(),
+        'apt_log' => SystemUpdateService::aptLogTail(),
         'check' => SystemUpdateService::lastCheck(),
         'log' => SystemUpdateService::logTail(),
     ], JSON_UNESCAPED_UNICODE);
@@ -48,6 +50,10 @@ if ($action === 'check') {
 }
 if ($action === 'start') {
     echo json_encode(SystemUpdateService::start((string) ($_POST['calls'] ?? 'wait')), JSON_UNESCAPED_UNICODE);
+    exit;
+}
+if ($action === 'apt_upgrade') {
+    echo json_encode(SystemUpdateService::startAptUpgrade(), JSON_UNESCAPED_UNICODE);
     exit;
 }
 if ($action === 'end_calls' || $action === 'cancel') {

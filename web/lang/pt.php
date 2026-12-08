@@ -7480,4 +7480,8 @@ O seu telefone vai tocar.',
     'builtin_ai_agent.export_json_help' => 'Transferir as chamadas dos últimos 90 dias como ficheiro JSON',
     'scheduled_tasks.env_vars' => 'Variáveis de ambiente (encriptadas)',
     'scheduled_tasks.env_vars_help' => 'Uma CHAVE=VALOR por linha (maiúsculas, dígitos, sublinhado). Os valores são guardados encriptados e mascarados ao editar; mantenha ******** para preservar o segredo existente.',
+    'system_update.btn_apt_upgrade' => 'Pacotes do SO (apt update & upgrade)',
+    'system_update.apt_log' => 'Registo de atualização de pacotes do SO',
+    'system_update.confirm_apt' => 'Executar apt update e apt upgrade no servidor? Os ficheiros de configuração existentes serão mantidos.',
+    'system_update.apt_started' => 'Atualização de pacotes do SO iniciada.',
 ];

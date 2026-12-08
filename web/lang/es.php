@@ -7480,4 +7480,8 @@ Su teléfono sonará.',
     'builtin_ai_agent.export_json_help' => 'Descargar las llamadas de los últimos 90 días como archivo JSON',
     'scheduled_tasks.env_vars' => 'Variables de entorno (cifradas)',
     'scheduled_tasks.env_vars_help' => 'Una CLAVE=VALOR por línea (letras mayúsculas, dígitos, guion bajo). Los valores se guardan cifrados y se enmascaran al editar; mantenga ******** para conservar el secreto existente.',
+    'system_update.btn_apt_upgrade' => 'Paquetes del SO (apt update & upgrade)',
+    'system_update.apt_log' => 'Registro de actualización de paquetes del SO',
+    'system_update.confirm_apt' => '¿Ejecutar apt update y apt upgrade en el servidor? Se conservarán los archivos de configuración existentes.',
+    'system_update.apt_started' => 'Actualización de paquetes del SO iniciada.',
 ];

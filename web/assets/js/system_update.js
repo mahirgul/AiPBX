@@ -23,8 +23,12 @@ function suRender(d) {
         stateEl.textContent = (SU_TEXT[st.state] || st.state) + (st.step ? ' — ' + st.step : '');
     }
     const running = st.state === 'running';
-    document.getElementById('su-start-btn').disabled = running || !ck.available;
-    document.getElementById('su-check-btn').disabled = running;
+    const aptSt = d.apt_status || {};
+    const aptRunning = aptSt.state === 'running';
+    document.getElementById('su-start-btn').disabled = running || aptRunning || !ck.available;
+    document.getElementById('su-check-btn').disabled = running || aptRunning;
+    const aptBtn = document.getElementById('su-apt-btn');
+    if (aptBtn) aptBtn.disabled = running || aptRunning;
     // Older updaters do not say: then the update restarts Asterisk.
     const restart = ck.restart !== false;
     const rEl = document.getElementById('su-restart');
@@ -47,7 +51,22 @@ function suRender(d) {
         logEl.textContent = d.log;
         logEl.scrollTop = logEl.scrollHeight;
     }
-    if (running) suPoll(); else suStopPoll();
+    const aptBox = document.getElementById('su-apt-box');
+    if (aptBox && (aptSt.state || d.apt_log)) {
+        aptBox.hidden = false;
+        const aptStateEl = document.getElementById('su-apt-state');
+        if (aptStateEl && aptSt.state) {
+            const color = { running: 'var(--info, #0ea5e9)', done: 'var(--success)', failed: 'var(--danger)' }[aptSt.state] || 'inherit';
+            aptStateEl.style.color = color;
+            aptStateEl.textContent = (SU_TEXT[aptSt.state] || aptSt.state) + (aptSt.step ? ' — ' + aptSt.step : '');
+        }
+        if (d.apt_log) {
+            const aptLogEl = document.getElementById('su-apt-log');
+            aptLogEl.textContent = d.apt_log;
+            aptLogEl.scrollTop = aptLogEl.scrollHeight;
+        }
+    }
+    if (running || aptRunning) suPoll(); else suStopPoll();
 }
 
 function suRefresh() {
@@ -89,5 +108,26 @@ function suWhileWaiting(action) {
     });
 }
 
-(function () { const l = document.getElementById('su-log'); if (l) l.scrollTop = l.scrollHeight; })();
-if (window.SYSTEM_UPDATE_PAGE.running) suPoll();
+function suAptUpgrade() {
+    if (!confirm(SU_TEXT.confirm_apt)) return;
+    const btn = document.getElementById('su-apt-btn');
+    if (btn) btn.disabled = true;
+    suPost('apt_upgrade').then(res => {
+        if (!res.success) {
+            if (btn) btn.disabled = false;
+            suToast(res.error || SU_TEXT.unreachable, 'error');
+            return;
+        }
+        suToast(SU_TEXT.apt_started, 'success');
+        const aptBox = document.getElementById('su-apt-box');
+        if (aptBox) aptBox.hidden = false;
+        suPoll();
+        setTimeout(suRefresh, 1500);
+    }).catch(() => { if (btn) btn.disabled = false; suToast(SU_TEXT.unreachable, 'error'); });
+}
+
+(function () {
+    const l = document.getElementById('su-log'); if (l) l.scrollTop = l.scrollHeight;
+    const a = document.getElementById('su-apt-log'); if (a) a.scrollTop = a.scrollHeight;
+})();
+if (window.SYSTEM_UPDATE_PAGE.running || window.SYSTEM_UPDATE_PAGE.apt_running) suPoll();

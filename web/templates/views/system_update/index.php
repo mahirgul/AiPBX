@@ -7,6 +7,7 @@ $available = !empty($check['available']);
 // Older updaters did not say; then the update restarts Asterisk.
 $restart = !array_key_exists('restart', $check ?? []) || !empty($check['restart']);
 $state = $status['state'] ?? '';
+$aptState = $apt_status['state'] ?? '';
 $state_labels = [
     'running' => t('system_update.state_running'),
     'done' => t('system_update.state_done'),
@@ -47,6 +48,9 @@ $state_colors = ['running' => 'var(--info, #0ea5e9)', 'done' => 'var(--success)'
         <button type="button" class="btn btn-primary" id="su-start-btn" onclick="suStart()" <?php echo ($available && $state !== 'running') ? '' : 'disabled'; ?>>
             <i class="fas fa-download"></i> <?php echo t('system_update.btn_update'); ?>
         </button>
+        <button type="button" class="btn btn-secondary" id="su-apt-btn" onclick="suAptUpgrade()" <?php echo ($state === 'running' || $aptState === 'running') ? 'disabled' : ''; ?>>
+            <i class="fas fa-boxes-stacked"></i> <?php echo t('system_update.btn_apt_upgrade'); ?>
+        </button>
     </div>
 
     <div id="su-calls-choice" class="u-fs-12" style="margin-bottom: 12px; <?php echo $restart ? '' : 'display: none;'; ?>">
@@ -81,11 +85,22 @@ $state_colors = ['running' => 'var(--info, #0ea5e9)', 'done' => 'var(--success)'
         <div class="u-strong u-mb-6"><?php echo t('system_update.log'); ?></div>
         <pre class="u-white-space-pre-wrap u-bg-0f172a u-c-e2e8f0 u-r-8 u-p-12 u-fs-11 u-maxh-360 u-of-auto" id="su-log"><?php echo htmlspecialchars($log_tail ?: '—'); ?></pre>
     </div>
+
+    <div id="su-apt-box" class="u-mt-16"<?php echo ($aptState !== '' || ($apt_log_tail ?? '') !== '') ? '' : ' hidden'; ?>>
+        <div class="u-strong u-mb-6"><?php echo t('system_update.apt_log'); ?></div>
+        <div id="su-apt-state" class="u-fw-600 u-mb-8">
+            <?php if ($aptState !== ''): ?>
+                <?php echo htmlspecialchars(($state_labels[$aptState] ?? $aptState) . (!empty($apt_status['step']) ? ' — ' . $apt_status['step'] : '') . (!empty($apt_status['updated_at']) ? ' (' . formatDateTime($apt_status['updated_at']) . ')' : '')); ?>
+            <?php endif; ?>
+        </div>
+        <pre class="u-white-space-pre-wrap u-bg-0f172a u-c-e2e8f0 u-r-8 u-p-12 u-fs-11 u-maxh-360 u-of-auto" id="su-apt-log"><?php echo htmlspecialchars(($apt_log_tail ?? '') ?: '—'); ?></pre>
+    </div>
 </div>
 
 <script>
 window.SYSTEM_UPDATE_PAGE = {
     running: <?php echo json_encode($state === 'running'); ?>,
+    apt_running: <?php echo json_encode($aptState === 'running'); ?>,
     restart: <?php echo json_encode($restart); ?>,
     text: {
     running: <?php echo json_encode(t('system_update.state_running')); ?>,
@@ -95,6 +110,8 @@ window.SYSTEM_UPDATE_PAGE = {
     confirm: <?php echo json_encode(t('system_update.confirm')); ?>,
     confirm_no_restart: <?php echo json_encode(t('system_update.confirm_no_restart')); ?>,
     confirm_end_calls: <?php echo json_encode(t('system_update.confirm_end_calls')); ?>,
+    confirm_apt: <?php echo json_encode(t('system_update.confirm_apt')); ?>,
+    apt_started: <?php echo json_encode(t('system_update.apt_started')); ?>,
     restart_yes: <?php echo json_encode(t('system_update.restart_yes')); ?>,
     restart_no: <?php echo json_encode(t('system_update.restart_no')); ?>,
     up_to_date: <?php echo json_encode(t('system_update.up_to_date')); ?>,

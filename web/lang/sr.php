@@ -7480,4 +7480,8 @@ Vaš telefon će zazvoniti.',
     'builtin_ai_agent.export_json_help' => 'Preuzmite pozive iz poslednjih 90 dana kao JSON datoteku',
     'scheduled_tasks.env_vars' => 'Promenljive okruženja (šifrovane)',
     'scheduled_tasks.env_vars_help' => 'Jedan KLJUČ=VREDNOST po redu (velika slova, cifre, donja crta). Vrednosti se čuvaju šifrovano i maskiraju pri uređivanju; ostavite ******** da sačuvate postojeću tajnu.',
+    'system_update.btn_apt_upgrade' => 'Paketi OS-a (apt update & upgrade)',
+    'system_update.apt_log' => 'Evidencija nadogradnje paketa OS-a',
+    'system_update.confirm_apt' => 'Pokrenuti apt update i apt upgrade na serveru? Postojeće konfiguracione datoteke biće sačuvane.',
+    'system_update.apt_started' => 'Nadogradnja paketa OS-a je pokrenuta.',
 ];

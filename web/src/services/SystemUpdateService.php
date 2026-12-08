@@ -13,8 +13,10 @@ class SystemUpdateService
 {
     public const CHECK_FILE = '/var/lib/aipbx-system/update-check.json';
     public const STATUS_FILE = '/var/lib/aipbx-system/update-status.json';
+    public const APT_STATUS_FILE = '/var/lib/aipbx-system/apt-upgrade-status.json';
     private const PAGE_TEST_FAILED = '/var/lib/aipbx-system/update-page-test-failed';
     public const LOG_FILE = '/var/log/aipbx/update.log';
+    public const APT_LOG_FILE = '/var/log/aipbx/apt-upgrade.log';
 
     public static function currentVersion(): string
     {
@@ -56,9 +58,9 @@ class SystemUpdateService
         return $now - $at > ((int) ($status['waiting_calls'] ?? 0) > 0 ? 120 : 3600);
     }
 
-    private static function unitActive(): bool
+    private static function unitActive(string $unit = 'aipbx-update.service'): bool
     {
-        exec('systemctl is-active --quiet aipbx-update.service 2>/dev/null', $out, $rc);
+        exec('systemctl is-active --quiet ' . escapeshellarg($unit) . ' 2>/dev/null', $out, $rc);
         return $rc === 0;
     }
 
@@ -68,14 +70,42 @@ class SystemUpdateService
         return $st !== null && ($st['state'] ?? '') === 'running';
     }
 
+    /** State of the last / running OS package upgrade (apt update && apt upgrade). */
+    public static function aptStatus(): ?array
+    {
+        $status = self::readJson(self::APT_STATUS_FILE);
+        if ($status !== null && self::isAbandoned($status, time(), self::unitActive('aipbx-apt-upgrade.service'))) {
+            $status['state'] = 'failed';
+            $status['step'] = t('system_update.interrupted');
+        }
+        return $status;
+    }
+
+    public static function isAptRunning(): bool
+    {
+        $st = self::aptStatus();
+        return $st !== null && ($st['state'] ?? '') === 'running';
+    }
+
     /** Last lines of the update log (progress in the UI). */
     public static function logTail(int $lines = 60): string
     {
-        if (!is_readable(self::LOG_FILE)) {
+        return self::readLogTail(self::LOG_FILE, $lines);
+    }
+
+    /** Last lines of the OS package upgrade log. */
+    public static function aptLogTail(int $lines = 120): string
+    {
+        return self::readLogTail(self::APT_LOG_FILE, $lines);
+    }
+
+    private static function readLogTail(string $file, int $lines): string
+    {
+        if (!is_readable($file)) {
             return '';
         }
-        $size = filesize(self::LOG_FILE);
-        $fh = fopen(self::LOG_FILE, 'rb');
+        $size = filesize($file);
+        $fh = fopen($file, 'rb');
         if (!$fh) {
             return '';
         }
@@ -112,6 +142,20 @@ class SystemUpdateService
             return ['success' => false, 'error' => $res['output'] ?: t('system_update.start_failed')];
         }
         writeAuditLog(null, 'system', 'update', 'System update started (from ' . AIPBX_VERSION . ')', 'update', $_SESSION['user_id'] ?? null);
+        return ['success' => true];
+    }
+
+    /** Starts OS package upgrade (apt-get update && apt-get upgrade) in the background. */
+    public static function startAptUpgrade(): array
+    {
+        if (self::isRunning() || self::isAptRunning()) {
+            return ['success' => false, 'error' => t('system_update.already_running')];
+        }
+        $res = PrivHelper::run(['update', 'apt-upgrade']);
+        if (!$res['success']) {
+            return ['success' => false, 'error' => $res['output'] ?: t('system_update.start_failed')];
+        }
+        writeAuditLog(null, 'system', 'apt_upgrade', 'OS package upgrade started (apt update && apt upgrade)', 'update', $_SESSION['user_id'] ?? null);
         return ['success' => true];
     }
 
