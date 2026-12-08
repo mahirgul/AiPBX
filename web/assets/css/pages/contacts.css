@@ -271,3 +271,32 @@
         max-width: none;
     }
 }
+
+/* Operator panel: Transfer / Consult on each colleague during a call */
+.contacts-incall-hint {
+    margin: 12px 0 4px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    background: rgba(16, 185, 129, 0.1);
+    border: 1px solid rgba(16, 185, 129, 0.3);
+    color: var(--text-main, inherit);
+    font-size: 13px;
+}
+.contacts-incall-hint i { color: var(--success); margin-right: 6px; }
+.contact-action-btn.is-transfer,
+.contact-action-btn.is-consult {
+    width: 36px;
+    height: 36px;
+    font-size: 14px;
+    background: rgba(16, 185, 129, 0.12);
+    border-color: rgba(16, 185, 129, 0.4);
+    color: var(--success);
+}
+.contact-action-btn.is-transfer:hover,
+.contact-action-btn.is-consult:hover {
+    background: var(--success);
+    border-color: var(--success);
+    color: #fff;
+}
+.contact-card.is-not-available { opacity: 0.55; }
+.contact-card.is-not-available:hover { opacity: 1; }
