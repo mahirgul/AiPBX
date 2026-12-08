@@ -7477,4 +7477,7 @@ Din telefon kommer att ringa.',
     'mailtpl.mobile_qr.subject' => 'Din QR-inloggning för mobilappen {brand}',
     'mailtpl.mobile_qr.body' => '<p>Hej {name},</p><p>Din {brand}-administratör har skickat en parkopplings-QR-kod för mobilappen för kontot <strong>{username}</strong> (anknytning <strong>{extension}</strong>). Öppna den bifogade PNG-bilden och skanna den i mobilappen AiPBX, eller använd knappen nedan:</p>{mobile_section}<p>QR-koden upphör att gälla om 10 minuter.</p>',
     'mail_templates.name.mobile_qr' => 'Mobil QR-inloggning',
+    'builtin_ai_agent.export_json_help' => 'Ladda ner samtalen från de senaste 90 dagarna som en JSON-fil',
+    'scheduled_tasks.env_vars' => 'Miljövariabler (krypterade)',
+    'scheduled_tasks.env_vars_help' => 'En NYCKEL=VÄRDE per rad (versaler, siffror, understreck). Värden sparas krypterat och maskeras vid redigering; behåll ******** för att bevara en befintlig hemlighet.',
 ];

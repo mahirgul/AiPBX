@@ -6,6 +6,7 @@ require_once __DIR__ . '/AiAppService.php';
 require_once __DIR__ . '/AiKnowledgeService.php';
 require_once __DIR__ . '/PbxToolRegistry.php';
 require_once __DIR__ . '/AgentInstructions.php';
+require_once __DIR__ . '/../PrivacyService.php';
 
 use PBX\Destinations\DestinationRegistry;
 
@@ -293,19 +294,103 @@ final class BuiltinAiAgentService
         return $out;
     }
 
-    /** The calls of every agent (newest first, at most 90 days) as CSV rows, header first. */
-    public static function callsCsv(): array
+    /**
+     * Raw recent call rows for built-in AI agents (newest first, at most 90 days).
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function recentCallRows(): array
     {
         $stmt = getDB()->prepare("SELECT r.created_at, a.title, r.caller, r.caller_name, r.result, r.intent_name, r.turns, r.transcript
             FROM ai_requests r JOIN pbx_ai_apps a ON a.id = r.app_id
             WHERE a.app_type = ? AND r.created_at >= NOW() - INTERVAL 90 DAY ORDER BY r.id DESC LIMIT 20000");
         $stmt->execute([AiAppService::BUILTIN_AGENT]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /** The calls of every agent (newest first, at most 90 days) as CSV rows, header first. */
+    public static function callsCsv(): array
+    {
         $rows = [['time', 'agent', 'caller', 'caller_name', 'result', 'handed_to', 'turns', 'conversation']];
-        foreach ($stmt->fetchAll(PDO::FETCH_NUM) as $row) {
+        foreach (self::recentCallRows() as $row) {
+            $cells = [
+                $row['created_at'] ?? '',
+                $row['title'] ?? '',
+                $row['caller'] ?? '',
+                $row['caller_name'] ?? '',
+                $row['result'] ?? '',
+                $row['intent_name'] ?? '',
+                $row['turns'] ?? '',
+                PrivacyService::redactTranscriptIfEnabled((string) ($row['transcript'] ?? '')),
+            ];
             // A cell starting with = + - @ would run as a formula in a spreadsheet.
-            $rows[] = array_map(static fn ($v) => preg_match('/^[=+\-@\t\r]/', (string) $v) ? "'" . $v : (string) $v, $row);
+            $rows[] = array_map(static fn ($v) => preg_match('/^[=+\-@\t\r]/', (string) $v) ? "'" . $v : (string) $v, $cells);
         }
         return $rows;
+    }
+
+    /**
+     * Structured JSON export of recent AI agent call statistics (newest first, at most 90 days).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function callsJson(): array
+    {
+        $out = [];
+        foreach (self::recentCallRows() as $row) {
+            $out[] = [
+                'time' => (string) ($row['created_at'] ?? ''),
+                'agent' => (string) ($row['title'] ?? ''),
+                'caller' => (string) ($row['caller'] ?? ''),
+                'caller_name' => (string) ($row['caller_name'] ?? ''),
+                'result' => (string) ($row['result'] ?? ''),
+                'handed_to' => (string) ($row['intent_name'] ?? ''),
+                'turns' => (int) ($row['turns'] ?? 0),
+                'conversation' => PrivacyService::redactTranscriptIfEnabled((string) ($row['transcript'] ?? '')),
+            ];
+        }
+        return $out;
+    }
+
+    /**
+     * Masks sensitive tool argument keys/values and PII/PCI patterns in an AI call diagnostic report.
+     *
+     * @param array<string, mixed> $entry
+     * @return array<string, mixed>
+     */
+    public static function maskDiagnosticEntry(array $entry): array
+    {
+        $masked = self::maskSensitiveValue($entry, false);
+        return is_array($masked) ? $masked : $entry;
+    }
+
+    private static function maskSensitiveValue(mixed $value, bool $inToolContext, string $keyName = ''): mixed
+    {
+        if (is_array($value)) {
+            $toolKeys = ['args', 'arguments', 'tool_args', 'tool_calls', 'params', 'headers', 'body', 'payload', 'query_params'];
+            $out = [];
+            foreach ($value as $k => $v) {
+                $kStr = is_string($k) ? $k : '';
+                if ($kStr !== '' && preg_match('/(?:^|_)(?:password|passwd|secret|token|api_?key|access_?key|private_?key|auth(?:orization)?|bearer|cookie|session|pin|cvv|cvc|ssn|tckn|iban|credit_card|card_number)(?:$|_)/i', $kStr)) {
+                    $out[$k] = '[REDACTED]';
+                    continue;
+                }
+                $nextToolCtx = $inToolContext || ($kStr !== '' && in_array(strtolower($kStr), $toolKeys, true));
+                $out[$k] = self::maskSensitiveValue($v, $nextToolCtx, $kStr);
+            }
+            return $out;
+        }
+        if (is_string($value)) {
+            $str = preg_replace('/\bBearer\s+[A-Za-z0-9._~+\/=-]+/i', 'Bearer [REDACTED]', $value) ?? $value;
+            if ($inToolContext) {
+                return PrivacyService::redactText($str);
+            }
+            if (in_array(strtolower($keyName), ['transcript', 'transcripts', 'conversation'], true)) {
+                return PrivacyService::redactTranscriptIfEnabled($str);
+            }
+            return $str;
+        }
+        return $value;
     }
 
     /** Which optional detectors are installed (Local AI plugin on and the model downloaded): ['vad' => bool, 'turn' => bool]. */

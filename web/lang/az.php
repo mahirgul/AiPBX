@@ -7477,4 +7477,7 @@ Telefonunuz çalacaq.',
     'mailtpl.mobile_qr.subject' => '{brand} mobil tətbiq QR giriş kodunuz',
     'mailtpl.mobile_qr.body' => '<p>Salam {name},</p><p>{brand} administratorunuz <strong>{username}</strong> hesabı (daxili <strong>{extension}</strong>) üçün mobil tətbiq qoşulma QR kodu göndərdi. Əlavədəki PNG şəklini açın və AiPBX mobil tətbiqində oxudun və ya aşağıdakı düymədən istifadə edin:</p>{mobile_section}<p>QR kod 10 dəqiqə ərzində etibarlıdır.</p>',
     'mail_templates.name.mobile_qr' => 'Mobil QR girişi',
+    'builtin_ai_agent.export_json_help' => 'Son 90 günün zənglərini JSON faylı kimi endirin',
+    'scheduled_tasks.env_vars' => 'Mühit dəyişənləri (şifrəli)',
+    'scheduled_tasks.env_vars_help' => 'Hər sətirdə bir AÇAR=DƏYƏR yazın (böyük hərflər, rəqəmlər, alt xətt). Dəyərlər şifrələnmiş saxlanılır və redaktədə maskalanır; mövcud sirri qorumaq üçün ******** saxlayın.',
 ];

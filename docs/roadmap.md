@@ -39,6 +39,26 @@ welcome there.
 The [community plugins roadmap](https://github.com/mahirgul/aipbx-plugins/blob/main/ROADMAP.md)
 tracks provider-specific CRM, helpdesk, messaging and Outlook connectors.
 
+## Proposals and research
+
+Consolidated from `IDEAS.md` so all open plans and research notes live in one place.
+
+### Quick wins & smaller proposals
+
+- ~~**AI call statistics JSON export.**~~ *(Done: added `/ai-agent?export=json` alongside CSV and recursive tool-argument / PII masking in `BuiltinAiAgentService::maskDiagnosticEntry()` for diagnostic & export outputs.)*
+- **Unify OpenStage and OpenScape Desk Phone provisioning.** Pilot via the [community WPI plugin](https://github.com/mahirgul/AiPBX-plugins/tree/main/plugins/community/unify-provisioning) (HTTPS trust, device discovery, mapping to extension, credential delivery, reboot registration, two-way audio).
+- **PBX API support for a ClientFence SIP product.** Pilot order API binding token + order ID to one AiPBX account; evaluate automatic Apply for order changes while preserving unrelated pending changes and key rotation that keeps account mapping ([issue #167](https://github.com/mahirgul/AiPBX/issues/167#issuecomment-7256920481)).
+
+### Larger proposals & research notes
+
+- **The PBX as a mail server.** Optional full mail server (Postfix + Dovecot IMAP, spam filter, DKIM/SPF/DMARC, mail-to-fax). Likely better suited as a community plugin due to port 25 blocking, reverse DNS/IP reputation, and security surface.
+- **Optional QUIC gateway integration.** Revisit PBX integration once the gateway passes two-way Asterisk calls and the Android pilot reports results (optional install, UDP 443 rule, cert renewal, gateway health, capability discovery).
+- **Remaining comparison items (Issabel & voice-agent research).** Most items from earlier comparisons (call parking, Follow Me, holiday calendars, shared phonebook/LDAP, CNAM, searchable CDR transcripts, built-in AI assistant) are shipped. Open candidates still worth evaluating:
+  - Paging & intercom, day/night switch with a phone key, queue priorities, wake-up calls, voicemail blasting.
+  - PIN codes for outbound routes, monthly minutes/cost limits per trunk.
+  - Writing custom lines into queue log, shared contacts in mobile apps *(Asterisk log viewer with log level is shipped in `AsteriskLogController`)*.
+  - Appointments with calendar clash checks, outbound confirmation calls, and multi-assistant hand-over.
+
 ## Delivered updates (reviewed 19 November 2026)
 
 The 1.50 maintenance freeze ended on 1 November 2026. Features and fixes have continued since then.
@@ -83,10 +103,10 @@ All of them are off (or unchanged) until switched on.
 All of them are off (or unchanged) until switched on.
 
 **Still open from wave 2:** the scheduled tasks' data access (curated views in `aipbx_export`, a MariaDB
-user per task, a REST API token per task, encrypted environment variables) — tasks run, but bring their
-own credentials for now; number normalisation of dialled numbers by extensions (2.4, first point);
-a failed-registration threshold inside Asterisk itself (2.6 has the alarm only). The sections below are
-the full plan.
+user per task, a REST API token per task; encrypted environment variables are now shipped in `ScheduledTaskService` / `ScheduledTaskRunner`) — tasks run, but bring their
+own DB/API credentials for now; and a failed-registration threshold inside Asterisk itself (2.6 has the health alarm only).
+*(2.4 Number normalisation is shipped via `/dialplan-rules` in `SyncOutboundDialplan.php` and `/inbound-normalization`.)*
+The sections below are the full plan.
 
 #### 2.1 Scheduled tasks
 

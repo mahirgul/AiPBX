@@ -144,4 +144,51 @@ final class ScheduledTasksTest extends TestCase
         }
         $this->assertStringContainsString('install -d -o root -g root -m 0755 /var/lib/aipbx-tasks', $install);
     }
+
+    public function testEncryptedEnvVarsAreStoredEncryptedMaskedInUiAndDecryptedForRunner(): void
+    {
+        $save = ScheduledTaskService::saveTask([
+            'name' => 'Env Secret Task',
+            'cron_expression' => '0 3 * * *',
+            'script_type' => 'shell',
+            'script_content' => 'echo ok',
+            'env_vars' => "API_TOKEN=super-secret-123\nLD_PRELOAD=/tmp/evil.so\nAIPBX_DB_PASS=override\nSFTP_HOST=sftp.example.com",
+        ], 1);
+        $this->assertTrue($save['ok']);
+        $this->taskId = (int) $save['id'];
+
+        $rawRow = ScheduledTaskRepository::findById($this->taskId);
+        $this->assertIsArray($rawRow);
+        $storedJson = (string) ($rawRow['env_vars'] ?? '');
+        $this->assertStringNotContainsString('super-secret-123', $storedJson);
+        $this->assertStringNotContainsString('LD_PRELOAD', $storedJson);
+        $this->assertStringNotContainsString('AIPBX_DB_PASS', $storedJson);
+
+        // UI details mask secrets while preserving keys
+        $details = ScheduledTaskService::getTaskDetails($this->taskId);
+        $this->assertSame("API_TOKEN=********\nSFTP_HOST=********", $details['env_vars'] ?? '');
+
+        // Decryption for runner restores original plaintext
+        $decrypted = ScheduledTaskService::decodeEnvVars($storedJson, false);
+        $this->assertSame([
+            'API_TOKEN' => 'super-secret-123',
+            'SFTP_HOST' => 'sftp.example.com',
+        ], $decrypted);
+
+        // Updating with ******** preserves existing secret, while changing SFTP_HOST updates it
+        $upd = ScheduledTaskService::saveTask([
+            'id' => $this->taskId,
+            'name' => 'Env Secret Task',
+            'cron_expression' => '0 3 * * *',
+            'script_type' => 'shell',
+            'script_content' => 'echo ok',
+            'env_vars' => "API_TOKEN=********\nSFTP_HOST=new.example.com",
+        ], 1);
+        $this->assertTrue($upd['ok']);
+        $updatedRow = ScheduledTaskRepository::findById($this->taskId);
+        $this->assertSame([
+            'API_TOKEN' => 'super-secret-123',
+            'SFTP_HOST' => 'new.example.com',
+        ], ScheduledTaskService::decodeEnvVars((string) ($updatedRow['env_vars'] ?? ''), false));
+    }
 }

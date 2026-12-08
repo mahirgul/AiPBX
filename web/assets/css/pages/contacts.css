@@ -1,9 +1,18 @@
 /* Contacts & Favorites live BLF presence directory (/contacts) */
 
+#contacts-page .card-header > .card-title {
+    flex: 0 0 auto;
+    min-width: 0;
+}
+
+#contacts-page .card-header > .page-actions {
+    flex: 1 1 auto;
+}
+
 .contacts-search-box {
     position: relative;
-    flex: 0 1 190px;
-    width: 190px;
+    flex: 0 1 170px;
+    width: 170px;
     max-width: 100%;
 }
 

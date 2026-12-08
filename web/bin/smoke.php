@@ -573,6 +573,20 @@ function check_conventions(): void
         }
     }
 
+    // 0j) Links opening a new tab (target="_blank") must include rel="noopener" or rel="noreferrer"
+    //     to prevent reverse-tabnabbing / opener window access.
+    $n++;
+    foreach (glob(SMOKE_ROOT . '/templates/views/*/*.php') ?: [] as $f) {
+        $html = (string) preg_replace('/<\?(php|=).*?\?>/s', ' ', (string) file_get_contents($f));
+        if (preg_match_all('/<a\b[^>]*\btarget\s*=\s*["\']_blank["\'][^>]*>/i', $html, $m)) {
+            foreach ($m[0] as $tag) {
+                if (!preg_match('/\brel\s*=\s*["\'][^"\']*\b(?:noopener|noreferrer)\b[^"\']*["\']/i', $tag)) {
+                    fail('conventions', $rel($f), 'target="_blank" link without rel="noopener" or rel="noreferrer"');
+                }
+            }
+        }
+    }
+
     // 0d) Every <div> a view opens it closes. My Phone closed one too many, which closed the page's
     //     .app-container early and pushed its window and the footer out of it (2026-11-06).
     $n++;

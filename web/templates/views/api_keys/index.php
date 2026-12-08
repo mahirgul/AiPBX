@@ -35,7 +35,7 @@
 <span class="badge badge-secondary u-fs-11 u-ml-8"><?php echo count($tokens); ?></span>
 <?php echo uiPageHeaderActions(); ?>
 <div class="u-flex-center u-gap-8">
-            <a href="/api/v1/openapi.json" target="_blank" class="btn btn-secondary btn-sm">
+            <a href="/api/v1/openapi.json" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">
                 <i class="fas fa-file-code"></i> OpenAPI 3.1 JSON
             </a>
             <button type="button" class="btn btn-primary btn-sm" onclick="document.getElementById('createTokenBox').style.display = document.getElementById('createTokenBox').style.display === 'none' ? 'block' : 'none';">

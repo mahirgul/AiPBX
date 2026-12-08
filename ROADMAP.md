@@ -1,4 +1,4 @@
 # AiPBX roadmap
 
-The [AiPBX roadmap](docs/roadmap.md) contains the implementation phases, shipped work,
-and current plans. [Ideas](IDEAS.md) holds proposals for the core repository.
+All active plans, proposals, and delivery history are maintained in one place:
+[docs/roadmap.md](docs/roadmap.md).

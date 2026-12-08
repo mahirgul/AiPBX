@@ -19,7 +19,11 @@ final class BuiltinAiAgentController extends BaseController
             }
             header('Content-Type: application/json; charset=utf-8');
             header('Content-Disposition: attachment; filename="ai-call-' . $uuid . '.json"');
-            echo json_encode(['report' => 'aipbx ai call', 'created' => date('c'), 'call' => $entry], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            echo json_encode([
+                'report' => 'aipbx ai call',
+                'created' => date('c'),
+                'call' => BuiltinAiAgentService::maskDiagnosticEntry($entry),
+            ], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
             exit;
         }
         if (($_GET['export'] ?? '') === 'csv') {
@@ -31,6 +35,15 @@ final class BuiltinAiAgentController extends BaseController
                 fputcsv($out, $row, ',', '"', '');
             }
             fclose($out);
+            exit;
+        }
+        if (($_GET['export'] ?? '') === 'json') {
+            header('Content-Type: application/json; charset=utf-8');
+            header('Content-Disposition: attachment; filename="ai-agent-calls-' . date('Ymd') . '.json"');
+            echo json_encode([
+                'exported_at' => date('c'),
+                'calls' => BuiltinAiAgentService::callsJson(),
+            ], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
             exit;
         }
         $token = (string) ($_POST['csrf_token'] ?? '');

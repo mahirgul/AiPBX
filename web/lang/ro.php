@@ -7477,4 +7477,7 @@ Telefonul dvs. va suna.',
     'mailtpl.mobile_qr.subject' => 'Conectarea dvs. prin cod QR pentru aplicația mobilă {brand}',
     'mailtpl.mobile_qr.body' => '<p>Bună {name},</p><p>Administratorul {brand} a trimis un cod QR de asociere pentru aplicația mobilă pentru contul <strong>{username}</strong> (interior <strong>{extension}</strong>). Deschideți imaginea PNG atașată și scanați-o în aplicația mobilă AiPBX sau folosiți butonul de mai jos:</p>{mobile_section}<p>Codul QR expiră în 10 minute.</p>',
     'mail_templates.name.mobile_qr' => 'Conectare QR mobilă',
+    'builtin_ai_agent.export_json_help' => 'Descărcați apelurile din ultimele 90 de zile ca fișier JSON',
+    'scheduled_tasks.env_vars' => 'Variabile de mediu (criptate)',
+    'scheduled_tasks.env_vars_help' => 'Câte o CHEIE=VALOARE pe linie (majuscule, cifre, liniuță de subliniere). Valorile sunt stocate criptat și mascate la editare; păstrați ******** pentru a menține secretul existent.',
 ];

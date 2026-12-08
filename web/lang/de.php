@@ -7477,4 +7477,7 @@ Ihr Telefon wird klingeln.',
     'mailtpl.mobile_qr.subject' => 'Ihr {brand} QR-Anmeldecode für die mobile App',
     'mailtpl.mobile_qr.body' => '<p>Hallo {name},</p><p>Ihr {brand}-Administrator hat einen Kopplungs-QR-Code für die mobile App für das Konto <strong>{username}</strong> (Nebenstelle <strong>{extension}</strong>) gesendet. Öffnen Sie das angehängte PNG-Bild und scannen Sie es in der AiPBX-App, oder nutzen Sie die Schaltfläche unten:</p>{mobile_section}<p>Der QR-Code läuft in 10 Minuten ab.</p>',
     'mail_templates.name.mobile_qr' => 'Mobile QR-Anmeldung',
+    'builtin_ai_agent.export_json_help' => 'Anrufe der letzten 90 Tage als JSON-Datei herunterladen',
+    'scheduled_tasks.env_vars' => 'Umgebungsvariablen (verschlüsselt)',
+    'scheduled_tasks.env_vars_help' => 'Ein SCHLÜSSEL=WERT pro Zeile (Großbuchstaben, Ziffern, Unterstrich). Werte werden verschlüsselt gespeichert und beim Bearbeiten maskiert; ******** beibehalten, um ein bestehendes Geheimnis zu erhalten.',
 ];

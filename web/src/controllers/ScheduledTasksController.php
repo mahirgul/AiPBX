@@ -119,6 +119,7 @@ class ScheduledTasksController extends BaseController
             $cronExpr = (string)($task['cron_expression'] ?? '0 3 * * *');
             $task['next_runs'] = CronScheduleHelper::getNextRuns($cronExpr, 5);
             $task['is_running'] = ScheduledTaskRepository::isTaskRunning((int)$task['id']);
+            $task['env_vars'] = ScheduledTaskService::formatMaskedEnvLines(isset($task['env_vars']) ? (string)$task['env_vars'] : null);
         }
         unset($task);
 

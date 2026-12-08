@@ -7477,4 +7477,7 @@ A telefonja csörögni fog.',
     'mailtpl.mobile_qr.subject' => 'Az Ön {brand} mobilalkalmazás QR-bejelentkezése',
     'mailtpl.mobile_qr.body' => '<p>Üdvözöljük, {name}!</p><p>A(z) {brand} rendszergazdája párosító QR-kódot küldött a mobilalkalmazáshoz a(z) <strong>{username}</strong> fiókhoz (mellék: <strong>{extension}</strong>). Nyissa meg a csatolt PNG-képet, és olvassa be az AiPBX mobilalkalmazásban, vagy használja az alábbi gombot:</p>{mobile_section}<p>A QR-kód 10 perc múlva lejár.</p>',
     'mail_templates.name.mobile_qr' => 'Mobil QR-bejelentkezés',
+    'builtin_ai_agent.export_json_help' => 'Az elmúlt 90 nap hívásainak letöltése JSON-fájlként',
+    'scheduled_tasks.env_vars' => 'Környezeti változók (titkosított)',
+    'scheduled_tasks.env_vars_help' => 'Soronként egy KULCS=ÉRTÉK (nagybetűk, számjegyek, aláhúzás). Az értékek titkosítva tárolódnak és szerkesztéskor maszkoltak; hagyja meg a ******** értéket a meglévő titok megőrzéséhez.',
 ];
