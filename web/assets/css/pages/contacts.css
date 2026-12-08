@@ -1,45 +1,40 @@
 /* Contacts & Favorites live BLF presence directory (/contacts) */
 
-.contacts-toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    margin-bottom: 16px;
-}
-
 .contacts-search-box {
     position: relative;
-    flex: 1 1 240px;
-    max-width: 340px;
+    flex: 0 1 190px;
+    width: 190px;
+    max-width: 100%;
 }
 
 .contacts-search-icon {
     position: absolute;
-    left: 12px;
+    left: 10px;
     top: 50%;
     transform: translateY(-50%);
     color: var(--text-muted);
     pointer-events: none;
-    font-size: 13px;
+    font-size: 12px;
 }
 
 .contacts-search-input {
-    padding-left: 34px;
+    height: 34px;
+    padding: 5px 10px 5px 30px;
+    font-size: 13px;
 }
 
 .contacts-status-filters {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    align-items: center;
+    gap: 5px;
 }
 
 .contacts-filter-pill {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 6px 12px;
+    gap: 5px;
+    padding: 5px 10px;
     border-radius: 999px;
     border: 1px solid var(--border-color);
     background: var(--bg-input);
