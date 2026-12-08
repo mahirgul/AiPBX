@@ -208,7 +208,7 @@ $delete_window = (int) ($delete_window ?? 0);
 <div class="u-pos-fixed u-inset-0 u-bg-rgba-0-0-0-0-85 u-z-index-99999 u-ai-center u-jc-center u-p-20" id="chat-lightbox-modal" style="display: none;" onclick="closeLightbox()">
     <div class="u-relative u-maxw-90vw u-maxh-90vh">
         <img class="u-maxw-100pc u-maxh-85vh u-r-8 u-box-shadow-0-10-40-rgba-0-0-0-0-5" id="chat-lightbox-img" src="" onclick="event.stopPropagation()">
-        <a class="u-pos-absolute u-top-10 u-right-10 u-bg-rgba-0-0-0-0-6 u-c-fff u-p-8-16 u-r-8 u-fs-13 u-text-decoration-none" id="chat-lightbox-download" href="" target="_blank" download onclick="event.stopPropagation()">
+        <a class="u-pos-absolute u-top-10 u-right-10 u-bg-rgba-0-0-0-0-6 u-c-fff u-p-8-16 u-r-8 u-fs-13 u-text-decoration-none" id="chat-lightbox-download" href="" target="_blank" rel="noopener" download onclick="event.stopPropagation()">
             <i class="fas fa-download"></i> <?php echo t('common.download'); ?>
         </a>
     </div>

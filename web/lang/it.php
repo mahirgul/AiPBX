@@ -7477,4 +7477,7 @@ Il suo telefono squillerà.',
     'mailtpl.mobile_qr.subject' => 'Il tuo accesso QR all\'app mobile {brand}',
     'mailtpl.mobile_qr.body' => '<p>Ciao {name},</p><p>Il tuo amministratore {brand} ha inviato un codice QR di associazione per l\'app mobile per l\'account <strong>{username}</strong> (interno <strong>{extension}</strong>). Apri l\'immagine PNG allegata e scansionala nell\'app mobile AiPBX, oppure usa il pulsante qui sotto:</p>{mobile_section}<p>Il codice QR scade tra 10 minuti.</p>',
     'mail_templates.name.mobile_qr' => 'Accesso QR mobile',
+    'builtin_ai_agent.export_json_help' => 'Scarica le chiamate degli ultimi 90 giorni come file JSON',
+    'scheduled_tasks.env_vars' => 'Variabili d\'ambiente (crittografate)',
+    'scheduled_tasks.env_vars_help' => 'Una CHIAVE=VALORE per riga (lettere maiuscole, cifre, trattino basso). I valori vengono salvati crittografati e mascherati in modifica; mantieni ******** per conservare il segreto esistente.',
 ];

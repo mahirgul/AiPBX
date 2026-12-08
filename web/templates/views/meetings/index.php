@@ -120,7 +120,7 @@ $canDelete = $can_delete ?? hasModulePermission('meetings', 'delete');
                             <td class="text-right">
                                 <div class="u-d-inline-flex u-gap-4">
                                     <?php if (!$isCancelled): ?>
-                                        <a href="/meet/<?php echo urlencode($guestToken); ?>" target="_blank" class="btn btn-success btn-sm" title="<?php echo t('meetings.btn_join', 'Join Room'); ?>">
+                                        <a href="/meet/<?php echo urlencode($guestToken); ?>" target="_blank" rel="noopener" class="btn btn-success btn-sm" title="<?php echo t('meetings.btn_join', 'Join Room'); ?>">
                                             <i class="fas fa-video"></i> <?php echo t('meetings.btn_join', 'Join'); ?>
                                         </a>
                                         <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick="copyGuestLink(<?php echo jsArg($guestUrl); ?>)" title="<?php echo t('meetings.btn_copy_link', 'Copy Link'); ?>">

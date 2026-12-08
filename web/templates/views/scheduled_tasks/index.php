@@ -130,6 +130,12 @@ $csrf = getCSRFToken();
             </div>
 
             <div class="u-mb-16">
+                <label class="form-label" for="task_env_vars"><?php echo htmlspecialchars(t('scheduled_tasks.env_vars')); ?></label>
+                <textarea name="env_vars" id="task_env_vars" class="form-control u-mono u-fs-13" rows="3" placeholder="API_TOKEN=secret_value&#10;SFTP_HOST=backup.example.com"></textarea>
+                <small class="u-hint"><?php echo htmlspecialchars(t('scheduled_tasks.env_vars_help')); ?></small>
+            </div>
+
+            <div class="u-mb-16">
                 <label class="form-label" for="task_script_content"><strong><?php echo htmlspecialchars(t('scheduled_tasks.script_content', 'Script Code')); ?> *</strong></label>
                 <textarea name="script_content" id="task_script_content" class="form-control u-mono u-fs-13 u-tab-size-4" rows="10" required placeholder="#!/bin/bash&#10;echo &quot;Running task...&quot;"></textarea>
             </div>
@@ -322,6 +328,7 @@ function editTask(t) {
     document.getElementById('task_cpu').value = t.cpu_limit_pct || 50;
     document.getElementById('task_network').checked = parseInt(t.network_access) === 1;
     document.getElementById('task_external_db').value = t.external_db_id || '';
+    document.getElementById('task_env_vars').value = t.env_vars || '';
     document.getElementById('task_script_content').value = t.script_content || '';
     document.getElementById('task_active').checked = parseInt(t.is_active) === 1;
 

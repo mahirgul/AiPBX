@@ -7477,4 +7477,7 @@ Puhelimesi soi.',
     'mailtpl.mobile_qr.subject' => '{brand}-mobiilisovelluksen QR-kirjautumisesi',
     'mailtpl.mobile_qr.body' => '<p>Hei {name},</p><p>{brand}-ylläpitäjäsi lähetti mobiilisovelluksen pariliitos-QR-koodin tilille <strong>{username}</strong> (alanumero <strong>{extension}</strong>). Avaa liitteenä oleva PNG-kuva ja skannaa se AiPBX-mobiilisovelluksessa tai käytä alla olevaa painiketta:</p>{mobile_section}<p>QR-koodi vanhenee 10 minuutissa.</p>',
     'mail_templates.name.mobile_qr' => 'Mobiili-QR-kirjautuminen',
+    'builtin_ai_agent.export_json_help' => 'Lataa viimeisten 90 päivän puhelut JSON-tiedostona',
+    'scheduled_tasks.env_vars' => 'Ympäristömuuttujat (salatut)',
+    'scheduled_tasks.env_vars_help' => 'Yksi AVAIN=ARVO per rivi (isot kirjaimet, numerot, alaviiva). Arvot tallennetaan salattuina ja peitetään muokattaessa; säilytä ******** säilyttääksesi nykyisen salaisuuden.',
 ];

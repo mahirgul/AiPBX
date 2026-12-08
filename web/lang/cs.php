@@ -7477,4 +7477,7 @@ Váš telefon zazvoní.',
     'mailtpl.mobile_qr.subject' => 'Váš QR kód pro přihlášení do mobilní aplikace {brand}',
     'mailtpl.mobile_qr.body' => '<p>Dobrý den, {name},</p><p>Váš správce {brand} vám poslal párovací QR kód mobilní aplikace pro účet <strong>{username}</strong> (klapka <strong>{extension}</strong>). Otevřete přiložený obrázek PNG a naskenujte jej v mobilní aplikaci AiPBX, nebo použijte tlačítko níže:</p>{mobile_section}<p>Platnost QR kódu vyprší za 10 minut.</p>',
     'mail_templates.name.mobile_qr' => 'Přihlášení mobilním QR',
+    'builtin_ai_agent.export_json_help' => 'Stáhnout hovory za posledních 90 dní jako soubor JSON',
+    'scheduled_tasks.env_vars' => 'Proměnné prostředí (šifrované)',
+    'scheduled_tasks.env_vars_help' => 'Jeden pár KLÍČ=HODNOTA na řádek (velká písmena, číslice, podtržítko). Hodnoty jsou uloženy šifrovaně a při úpravě maskovány; pro zachování stávajícího tajemství ponechte ********.',
 ];

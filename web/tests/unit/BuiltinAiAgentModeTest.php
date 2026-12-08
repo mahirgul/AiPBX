@@ -153,4 +153,50 @@ final class BuiltinAiAgentModeTest extends TestCase
             SecretBox::useKey(null);
         }
     }
+
+    public function testDiagnosticMaskingRedactsSensitiveToolArgsAndPii(): void
+    {
+        $entry = [
+            'uuid' => '11111111-2222-3333-4444-555555555555',
+            'result' => 'matched',
+            'turns' => [
+                [
+                    'stt_ms' => 120,
+                    'tool_calls' => [
+                        [
+                            'name' => 'lookup_order',
+                            'args' => [
+                                'order_id' => 'ORD-100',
+                                'api_key' => 'sk-secret-123',
+                                'customer_email' => 'user@example.com',
+                                'note' => 'Bearer abc.def.ghi',
+                            ],
+                            'headers' => [
+                                'Authorization' => 'Bearer top-secret-jwt',
+                            ],
+                        ],
+                    ],
+                ],
+            ],
+        ];
+        $masked = BuiltinAiAgentService::maskDiagnosticEntry($entry);
+        $call = $masked['turns'][0]['tool_calls'][0];
+        $this->assertSame('ORD-100', $call['args']['order_id']);
+        $this->assertSame('[REDACTED]', $call['args']['api_key']);
+        $this->assertSame('[REDACTED-EMAIL]', $call['args']['customer_email']);
+        $this->assertSame('Bearer [REDACTED]', $call['args']['note']);
+        $this->assertSame('[REDACTED]', $call['headers']['Authorization']);
+    }
+
+    public function testCallsJsonReturnsStructuredArray(): void
+    {
+        $rows = BuiltinAiAgentService::callsJson();
+        $this->assertIsArray($rows);
+        if ($rows !== []) {
+            $this->assertArrayHasKey('time', $rows[0]);
+            $this->assertArrayHasKey('agent', $rows[0]);
+            $this->assertArrayHasKey('turns', $rows[0]);
+            $this->assertArrayHasKey('conversation', $rows[0]);
+        }
+    }
 }

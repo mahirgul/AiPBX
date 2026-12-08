@@ -7477,4 +7477,7 @@ Je telefoon gaat over.',
     'mailtpl.mobile_qr.subject' => 'Uw {brand} QR-aanmelding voor de mobiele app',
     'mailtpl.mobile_qr.body' => '<p>Hallo {name},</p><p>Uw {brand}-beheerder heeft een koppelings-QR-code voor de mobiele app verzonden voor account <strong>{username}</strong> (toestel <strong>{extension}</strong>). Open de bijgevoegde PNG-afbeelding en scan deze in de AiPBX-app, of gebruik de knop hieronder:</p>{mobile_section}<p>De QR-code verloopt over 10 minuten.</p>',
     'mail_templates.name.mobile_qr' => 'Mobiele QR-aanmelding',
+    'builtin_ai_agent.export_json_help' => 'Download de oproepen van de afgelopen 90 dagen als JSON-bestand',
+    'scheduled_tasks.env_vars' => 'Omgevingsvariabelen (versleuteld)',
+    'scheduled_tasks.env_vars_help' => 'Eén SLEUTEL=WAARDE per regel (hoofdletters, cijfers, underscore). Waarden worden versleuteld opgeslagen en gemaskeerd bij bewerken; behoud ******** om een bestaand geheim te bewaren.',
 ];
