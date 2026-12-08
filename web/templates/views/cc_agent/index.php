@@ -26,6 +26,22 @@
             <div>
                 <div class="u-fs-12 u-fw-700 u-muted u-mb-8"><i class="fas fa-star"></i> <?php echo t('operator_panel.favorites'); ?></div>
                 <div id="operator-favorites" class="op-favorites"></div>
+                <div id="operator-recent-wrap" style="display: none;">
+                    <div class="u-fs-12 u-fw-700 u-muted u-mb-8 u-mt-12"><i class="fas fa-comments"></i> <?php echo t('operator_panel.recent_chats'); ?></div>
+                    <div id="operator-recent" class="op-favorites"></div>
+                </div>
+            </div>
+        </div>
+        <div id="operator-chat" class="op-chat" style="display: none;">
+            <div class="op-chat-head">
+                <div class="op-chat-title"><i class="fas fa-comment-dots"></i> <span id="op-chat-title"></span></div>
+                <div class="op-actions" id="op-chat-actions"></div>
+                <button type="button" class="op-btn" id="op-chat-close" title="<?php echo htmlspecialchars(t('common.close')); ?>"><i class="fas fa-times"></i></button>
+            </div>
+            <div id="op-chat-list" class="op-chat-list"></div>
+            <div class="op-chat-input-row">
+                <input type="text" id="op-chat-input" class="form-control" autocomplete="off" placeholder="<?php echo htmlspecialchars(t('operator_panel.chat_placeholder')); ?>">
+                <button type="button" class="btn btn-primary" id="op-chat-send"><i class="fas fa-paper-plane"></i></button>
             </div>
         </div>
     </div>

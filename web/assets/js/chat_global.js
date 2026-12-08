@@ -19,7 +19,7 @@
  */
 (() => {
     if (window._chatGlobal) return;
-    const st = window._chatGlobal = { ws: null, token: '', ext: '', retry: 0, timer: null, unread: 0, unreadTimer: null, baseTitle: document.title };
+    const st = window._chatGlobal = { ws: null, token: '', ext: '', retry: 0, timer: null, unread: 0, unreadTimer: null, baseTitle: document.title, convs: [], listeners: [], viewing: null };
 
     const onChatPage = () => window.location.pathname.startsWith('/chat');
 
@@ -51,6 +51,7 @@
         ws.onmessage = (e) => {
             let evt;
             try { evt = JSON.parse(e.data); } catch (_) { return; }
+            st.listeners.forEach(fn => { try { fn(evt); } catch (_) {} });
             if (evt.event === 'new_message' && evt.data) onMessage(evt.data);
             else if (evt.event === 'messages_read' || evt.event === 'conversation_deleted') refreshUnreadSoon();
         };
@@ -82,7 +83,7 @@
             refreshUnreadSoon();
             return;
         }
-        const looking = onChatPage() && !document.hidden && window.currentConvId === m.conversation_id;
+        const looking = !document.hidden && ((onChatPage() && window.currentConvId === m.conversation_id) || st.viewing === m.conversation_id);
         refreshUnreadSoon();
         if (looking) return;
         const who = m.sender_name || m.sender_ext || '';
@@ -102,6 +103,9 @@
     }
 
     function openChat(m) {
+        // A page that can answer in place (the operator panel's mini chat) goes first.
+        if (m && m.sender_ext && window.AiPBXChat && typeof window.AiPBXChat.openHandler === 'function'
+            && window.AiPBXChat.openHandler(String(m.sender_ext))) return;
         const url = '/chat' + (m && m.sender_ext ? '?ext=' + encodeURIComponent(m.sender_ext) : '');
         if (typeof window.loadSPAPage === 'function') window.loadSPAPage(url, true);
         else window.location.href = url;
@@ -136,6 +140,8 @@
             if (!res.ok) return;
             const json = await res.json();
             const list = Array.isArray(json) ? json : (json.conversations || json.data || []);
+            st.convs = list;
+            st.listeners.forEach(fn => { try { fn({ event: 'conversations', data: list }); } catch (_) {} });
             st.unread = list.reduce((sum, c) => sum + (Number(c.unread_count) || 0), 0);
             showUnread();
         } catch (_) {}
@@ -180,6 +186,46 @@
         const base = document.title.replace(/^\(\d+\+?\)\s*/, '');
         document.title = st.unread > 0 ? '(' + (st.unread > 99 ? '99+' : st.unread) + ') ' + base : base;
     }
+
+    // Small API for other page scripts (the operator panel's mini chat).
+    async function api(path, opts) {
+        if (!st.token && !(await getToken())) throw new Error('no token');
+        const o = Object.assign({}, opts || {});
+        o.headers = Object.assign({ Authorization: 'Bearer ' + st.token }, o.body ? { 'Content-Type': 'application/json' } : {}, o.headers || {});
+        const res = await fetch('/chat/api/' + path, o);
+        return res.json();
+    }
+    window.AiPBXChat = {
+        get ext() { return st.ext; },
+        get conversations() { return st.convs; },
+        on(fn) { st.listeners.push(fn); },
+        off(fn) { st.listeners = st.listeners.filter(f => f !== fn); },
+        // The conversation shown by a page script: no toast / notification for it.
+        setViewing(convId) { st.viewing = convId || null; },
+        async openDirect(ext) {
+            const j = await api('conversations/direct', { method: 'POST', body: JSON.stringify({ target_extension: String(ext) }) });
+            return j && j.success ? j.conversation : null;
+        },
+        async messages(convId, limit) {
+            const j = await api('messages?conversation_id=' + encodeURIComponent(convId) + '&limit=' + (limit || 30));
+            return j && j.success && Array.isArray(j.messages) ? j.messages : [];
+        },
+        async send(convId, text) {
+            const payload = { action: 'send_message', conversation_id: convId, msg_type: 'text', message: text };
+            if (st.ws && st.ws.readyState === WebSocket.OPEN) {
+                st.ws.send(JSON.stringify(payload));
+                return true;
+            }
+            const j = await api('messages', { method: 'POST', body: JSON.stringify(payload) });
+            return !!(j && j.success);
+        },
+        markRead(convId, lastId) {
+            if (st.ws && st.ws.readyState === WebSocket.OPEN) {
+                st.ws.send(JSON.stringify({ action: 'mark_read', conversation_id: convId, last_message_id: lastId || 0 }));
+            }
+            refreshUnreadSoon();
+        }
+    };
 
     // SPA navigation rebuilds the title (and possibly the sidebar): put the counter back.
     document.addEventListener('spa:pageLoaded', () => setTimeout(refreshUnread, 800));
