@@ -389,3 +389,10 @@ html:not([data-theme="light"]) .brand-logo-dark { display: block !important; }
     100% { box-shadow: none; }
 }
 .aipbx-search-highlight { animation: aipbxHighlightPulse 2.4s ease-out; border-radius: 6px; }
+
+/* Sidebar chat unread counters (assets/js/chat_global.js) */
+.chat-unread-badge { margin-left: auto; }
+.chat-unread-group { margin-left: 6px; }
+.nav-group.open .chat-unread-group { display: none !important; }
+.sidebar.collapsed .nav-toggle-btn { position: relative; }
+.sidebar.collapsed .chat-unread-group { position: absolute; top: 2px; right: 4px; font-size: 9px; padding: 1px 4px; margin-left: 0; }
