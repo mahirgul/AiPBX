@@ -11,6 +11,17 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.82.37
+
+### Added
+
+- **Always-on chat connection & `window.AiPBXChat` API (#199).** Added `chat_global.js` on all portal pages for chat-enabled extensions to maintain online presence outside `/chat`, keep unread counters synchronized across the sidebar (item, collapsed group, and Operations/Settings section toggle) and tab title, deliver toasts and desktop notifications, and expose a decoupled event/API bus (`window.AiPBXChat`) with newline-delimited WebSocket frame parsing, 401 token retry, and HTTP send/read fallbacks.
+- **Operator panel mini chat & recent chats (#200).** Added a **Recent chats** list and inline colleague mini chat directly inside the Call Center Agent operator panel (`/cc-agent`) with unread dots, live presence updates, message deduplication, and in-place Call / Transfer / Consult actions across all 24 languages (`7,531 / 7,531`, 100%).
+
+### Fixed
+
+- **GitHub Actions `PR scope` workflow & Node 24 upgrade.** Configured a repository Actions policy allowing `pull_request_target` exclusively for `.github/workflows/pr-scope.yml` (resolving GitHub's Dec 2026 default public-repo `startup_failure`) and upgraded `actions/github-script` to `v9.0.0` (Node 24) in `pr-scope.yml` and `issue-thanks.yml`.
+
 ## 1.82.36
 
 ### Added
