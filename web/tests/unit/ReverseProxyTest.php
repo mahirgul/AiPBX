@@ -22,6 +22,7 @@ final class ReverseProxyTest extends TestCase
 
     protected function tearDown(): void
     {
+        getDB()->exec("DELETE FROM sys_settings WHERE setting_key LIKE 'proxy_%' OR setting_key = 'portal_https_port'");
         PrivHelper::$fake = $this->previousPrivFake;
         parent::tearDown();
     }
