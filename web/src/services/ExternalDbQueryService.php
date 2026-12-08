@@ -8,7 +8,11 @@ final class ExternalDbQueryService
 {
     public const KEY_PATTERN = '/^[a-z0-9_]{1,30}$/D';
     public const CUSTOMER = 'var_verified_customer_id';
-    public const WRITE_VARS = ['queue', 'agent', 'caller', 'score', 'uniqueid', 'result', 'external_id'];
+    public const READ_VARS = ['campaign'];
+    public const WRITE_VARS = [
+        'queue', 'agent', 'caller', 'score', 'uniqueid', 'result', 'external_id',
+        'attempts', 'duration', 'amd', 'called_at', 'campaign', 'phone', 'name',
+    ];
 
     public static function all(): array
     {
@@ -75,7 +79,7 @@ final class ExternalDbQueryService
             }
             if (!empty($db['allow_write']) || !in_array($access, ['public', 'verified'], true)
                 || ($hasCustomer !== ($access === 'verified'))
-                || DataSourceService::unknownPlaceholders($sql, true)) {
+                || array_diff(DataSourceService::unknownPlaceholders($sql, true), self::READ_VARS)) {
                 throw new InvalidArgumentException(t('external_dbs.query_invalid'));
             }
             try {

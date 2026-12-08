@@ -64,7 +64,7 @@ done
 mkdir -p "$STATE_DIR" "$BACKUP_ROOT"
 chmod 700 "$BACKUP_ROOT"
 
-if [[ "${MODE:-}" != check && -z "${AIPBX_UPDATE_REEXEC:-}" ]]; then
+if [[ "${MODE:-}" != check ]]; then
     exec 9>/run/aipbx-update.lock
     flock -n 9 || { echo "Another AiPBX or OS update is already running" >&2; exit 1; }
 fi
