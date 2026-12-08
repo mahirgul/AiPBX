@@ -11,6 +11,19 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.82.34
+
+### Added
+
+- **Simplified Chinese (`zh` / 简体中文) portal language (#186).** Added full portal translation (`7,489 / 7,489` strings, `100%`) in `web/lang/zh.php` and registered `zh` in `UI_LANGUAGES` and `LANGUAGE_LABELS` (`web/config.php`).
+- **Configurable portal HTTPS port & Reverse Proxy External Port support (#187).** Added `Portal HTTPS Port` (`aipbx-priv web-port` Nginx stream listener + firewall rule) while keeping `443` reserved for SIP-TLS/TURNS/ALPN, honored `proxy_external_port` in `ReverseProxyService::generateProxyConfig()` and `ForgotPasswordService::portalUrl()`, and added UI warnings when a configured port has no listener.
+- **Separate WebPhone ringtone output device (#188).** Added a dedicated **Ringtone device** selector and test button in Phone Settings and My Phone (`localStorage: phone_ringer_device_id`) so incoming calls can ring on PC speakers while call audio stays on a headset.
+
+### Fixed
+
+- **WebPhone transfer to non-existent extension (#189).** Added `requestSucceeded` / `requestFailed` handlers to `session.refer()` in `header_phone.js` so SIP final errors (e.g. `404 Not Found`) keep the call with the user instead of unconditionally triggering the AMI fallback and dropping the caller.
+- **Pre-upgrade reverse-proxy save compatibility.** Skipped calling `aipbx-priv web-port` when keeping default port `443` with no custom listener file.
+
 ## 1.82.33
 
 ### Added
