@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/PluginManager.php';
 require_once dirname(__DIR__) . '/services/DataSourceService.php';
+require_once dirname(__DIR__) . '/services/ExternalDbQueryService.php';
 require_once dirname(__DIR__) . '/services/ExternalDbService.php';
 
 /**
@@ -74,5 +75,78 @@ final class PluginData
     public static function writeProblem(string $sql, array $allowed): ?string
     {
         return DataSourceService::writeProblem($sql, $allowed);
+    }
+
+    /**
+     * Active saved queries from Integrations -> Database Connections -> Saved Queries.
+     *
+     * @return list<array{query_key: string, description: string, connection_name: string, external_db_id: int, access_mode: string, allow_write: bool}>
+     */
+    public static function savedQueries(string $slug, string $mode = 'read'): array
+    {
+        self::requireScope($slug, $mode === 'write' ? self::SCOPE_WRITE : self::SCOPE_READ);
+        $out = [];
+        foreach (ExternalDbQueryService::all() as $q) {
+            if (empty($q['is_active']) || empty($q['connection_active'])) {
+                continue;
+            }
+            $isWrite = ($q['access_mode'] ?? '') === 'write';
+            if ($mode === 'write' && (!$isWrite || empty($q['allow_write']))) {
+                continue;
+            }
+            if ($mode !== 'write' && $isWrite) {
+                continue;
+            }
+            $out[] = [
+                'query_key' => (string) $q['query_key'],
+                'description' => (string) ($q['description'] ?? ''),
+                'connection_name' => (string) ($q['connection_name'] ?? ''),
+                'external_db_id' => (int) $q['external_db_id'],
+                'access_mode' => (string) ($q['access_mode'] ?? 'read'),
+                'allow_write' => !empty($q['allow_write']),
+            ];
+        }
+        return $out;
+    }
+
+    /** @return array<string, mixed>|null */
+    public static function savedQuery(string $slug, string $key, string $mode = 'read'): ?array
+    {
+        self::requireScope($slug, $mode === 'write' ? self::SCOPE_WRITE : self::SCOPE_READ);
+        $q = ExternalDbQueryService::find($key);
+        if (!$q || empty($q['is_active']) || empty($q['connection_active'])) {
+            return null;
+        }
+        $isWrite = ($q['access_mode'] ?? '') === 'write';
+        if ($mode === 'write' && (!$isWrite || empty($q['allow_write']))) {
+            return null;
+        }
+        if ($mode !== 'write' && $isWrite) {
+            return null;
+        }
+        return $q;
+    }
+
+    /**
+     * @param array<string, string> $values
+     * @return list<array<string, mixed>>
+     */
+    public static function runSavedQuery(string $slug, string $key, array $values = []): array
+    {
+        $q = self::savedQuery($slug, $key, 'read');
+        if ($q === null) {
+            throw new RuntimeException("Saved read query '{$key}' is missing or inactive.");
+        }
+        return self::query($slug, (int) $q['external_db_id'], (string) $q['query_sql'], $values);
+    }
+
+    /** @param array<string, string> $values */
+    public static function runSavedWrite(string $slug, string $key, array $values): int
+    {
+        $q = self::savedQuery($slug, $key, 'write');
+        if ($q === null) {
+            throw new RuntimeException("Saved write query '{$key}' is missing or inactive.");
+        }
+        return self::write($slug, (int) $q['external_db_id'], (string) $q['query_sql'], $values);
     }
 }
