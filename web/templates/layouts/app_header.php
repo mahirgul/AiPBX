@@ -148,6 +148,7 @@ if (!$is_cc_agent && !empty($user['extension'])) {
         <?php require_once dirname(__DIR__) . '/topbar.php'; ?>
         <?php require_once dirname(__DIR__) . '/softphone_drawer.php'; ?>
         <?php require_once dirname(__DIR__) . '/phone_settings_modal.php'; ?>
+        <?php require_once dirname(__DIR__) . '/phone_target_modal.php'; ?>
         <?php require_once dirname(__DIR__) . '/qr_login_modal.php'; ?>
 
         <section class="content-area">
