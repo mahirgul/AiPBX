@@ -4475,6 +4475,8 @@ return [
     'js.operator.group_phonebook' => 'Telefoonboek',
     'js.operator.no_results' => 'Geen toestel of contact gevonden.',
     'js.operator.no_favorites' => 'Nog geen favorieten: voeg ze toe met de ster bij Contacten & favorieten.',
+    'js.chat_global.from' => 'Bericht van %s',
+    'js.chat_global.attachment' => 'Bijlage',
     'js.phone.transferring' => 'Gesprek wordt doorverbonden naar %s...',
     'js.phone.err_transfer' => 'Doorverbinden mislukt',
     'js.phone.err_transfer_req' => 'Fout tijdens het doorverbinden',

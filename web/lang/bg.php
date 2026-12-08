@@ -4475,6 +4475,8 @@ return [
     'js.operator.group_phonebook' => 'Указател',
     'js.operator.no_results' => 'Не е намерен вътрешен номер или контакт.',
     'js.operator.no_favorites' => 'Все още няма любими: добавете ги със звездичката в Контакти и любими.',
+    'js.chat_global.from' => 'Съобщение от %s',
+    'js.chat_global.attachment' => 'Прикачен файл',
     'js.phone.transferring' => 'Прехвърляне на разговора към %s...',
     'js.phone.err_transfer' => 'Прехвърлянето не бе успешно',
     'js.phone.err_transfer_req' => 'Грешка по време на прехвърлянето',

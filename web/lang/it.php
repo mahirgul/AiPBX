@@ -4475,6 +4475,8 @@ return [
     'js.operator.group_phonebook' => 'Rubrica',
     'js.operator.no_results' => 'Nessun interno o contatto trovato.',
     'js.operator.no_favorites' => 'Nessun preferito: aggiungili con la stellina in Contatti e preferiti.',
+    'js.chat_global.from' => 'Messaggio da %s',
+    'js.chat_global.attachment' => 'Allegato',
     'js.phone.transferring' => 'Trasferimento della chiamata a %s in corso...',
     'js.phone.err_transfer' => 'Trasferimento non riuscito',
     'js.phone.err_transfer_req' => 'Errore durante il trasferimento',
