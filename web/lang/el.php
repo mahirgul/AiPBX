@@ -4475,6 +4475,8 @@ return [
     'js.operator.group_phonebook' => 'Τηλεφωνικός κατάλογος',
     'js.operator.no_results' => 'Δεν βρέθηκε εσωτερικό ή επαφή.',
     'js.operator.no_favorites' => 'Δεν υπάρχουν ακόμη αγαπημένα: προσθέστε τα με το αστέρι στις Επαφές και αγαπημένα.',
+    'js.chat_global.from' => 'Μήνυμα από %s',
+    'js.chat_global.attachment' => 'Συνημμένο',
     'js.phone.transferring' => 'Μεταβίβαση της κλήσης στο %s...',
     'js.phone.err_transfer' => 'Η μεταβίβαση απέτυχε',
     'js.phone.err_transfer_req' => 'Σφάλμα κατά τη μεταβίβαση',

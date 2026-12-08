@@ -4475,6 +4475,8 @@ return [
     'js.operator.group_phonebook' => 'Agenda',
     'js.operator.no_results' => 'No se encontró ninguna extensión ni contacto.',
     'js.operator.no_favorites' => 'Aún no hay favoritos: añádalos con la estrella en Contactos y favoritos.',
+    'js.chat_global.from' => 'Mensaje de %s',
+    'js.chat_global.attachment' => 'Adjunto',
     'js.phone.transferring' => 'Transfiriendo la llamada a %s...',
     'js.phone.err_transfer' => 'Error en la transferencia',
     'js.phone.err_transfer_req' => 'Error durante la transferencia',

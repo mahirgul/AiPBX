@@ -4475,6 +4475,8 @@ return [
     'js.operator.group_phonebook' => 'Telefonkönyv',
     'js.operator.no_results' => 'Nem található mellék vagy névjegy.',
     'js.operator.no_favorites' => 'Még nincs kedvenc: adja hozzá a csillaggal a Névjegyek és kedvencek oldalon.',
+    'js.chat_global.from' => 'Üzenet tőle: %s',
+    'js.chat_global.attachment' => 'Melléklet',
     'js.phone.transferring' => 'A hívás átadása ide: %s...',
     'js.phone.err_transfer' => 'Az átadás sikertelen',
     'js.phone.err_transfer_req' => 'Hiba az átadás közben',

@@ -4475,6 +4475,8 @@ return [
     'js.operator.group_phonebook' => 'Телефонна книга',
     'js.operator.no_results' => 'Внутрішній номер або контакт не знайдено.',
     'js.operator.no_favorites' => 'Обраного поки немає: додайте колег зірочкою в розділі «Контакти й обране».',
+    'js.chat_global.from' => 'Повідомлення від %s',
+    'js.chat_global.attachment' => 'Вкладення',
     'js.phone.transferring' => 'Переведення дзвінка на %s...',
     'js.phone.err_transfer' => 'Переведення не вдалося',
     'js.phone.err_transfer_req' => 'Помилка під час переведення',

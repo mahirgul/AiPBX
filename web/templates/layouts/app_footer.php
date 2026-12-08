@@ -246,6 +246,7 @@ function submitAipbxLicenseAccept(btn) {
 <script src="<?php echo asset('/assets/js/modal.js'); ?>"></script>
 <script src="<?php echo asset('/assets/js/qr_login.js'); ?>"></script>
 <script src="<?php echo asset('/assets/js/footer_notify.js'); ?>"></script>
+<?php $chatUser = getCurrentUser(); if (!empty($chatUser['extension']) && hasModulePermission('chat', 'view')): ?><script src="<?php echo asset('/assets/js/chat_global.js'); ?>"></script><?php endif; ?>
 <?php if (userHasRole('admin')): ?><script src="<?php echo asset('/assets/js/notices.js'); ?>"></script><?php endif; ?>
 <script src="<?php echo asset('/assets/js/datatable_enhancer.js'); ?>"></script>
 

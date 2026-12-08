@@ -4475,6 +4475,8 @@ return [
     'js.operator.group_phonebook' => 'Annuaire',
     'js.operator.no_results' => 'Aucun poste ni contact trouvé.',
     'js.operator.no_favorites' => 'Aucun favori : ajoutez-en avec l\'étoile dans Contacts et favoris.',
+    'js.chat_global.from' => 'Message de %s',
+    'js.chat_global.attachment' => 'Pièce jointe',
     'js.phone.transferring' => 'Transfert de l\'appel vers %s...',
     'js.phone.err_transfer' => 'Échec du transfert',
     'js.phone.err_transfer_req' => 'Erreur lors du transfert',

@@ -4475,6 +4475,8 @@ return [
     'js.operator.group_phonebook' => 'Imenik',
     'js.operator.no_results' => 'Nije pronađen nijedan lokal ni kontakt.',
     'js.operator.no_favorites' => 'Još nema favorita: dodajte ih zvjezdicom u Kontakti i favoriti.',
+    'js.chat_global.from' => 'Poruka od %s',
+    'js.chat_global.attachment' => 'Privitak',
     'js.phone.transferring' => 'Preusmjeravanje poziva na %s...',
     'js.phone.err_transfer' => 'Preusmjeravanje nije uspjelo',
     'js.phone.err_transfer_req' => 'Pogreška tijekom preusmjeravanja',

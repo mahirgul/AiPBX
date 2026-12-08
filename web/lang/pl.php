@@ -4475,6 +4475,8 @@ return [
     'js.operator.group_phonebook' => 'Książka telefoniczna',
     'js.operator.no_results' => 'Nie znaleziono numeru wewnętrznego ani kontaktu.',
     'js.operator.no_favorites' => 'Brak ulubionych: dodaj je gwiazdką w Kontakty i ulubione.',
+    'js.chat_global.from' => 'Wiadomość od %s',
+    'js.chat_global.attachment' => 'Załącznik',
     'js.phone.transferring' => 'Przekazywanie połączenia do %s...',
     'js.phone.err_transfer' => 'Przekazanie nie powiodło się',
     'js.phone.err_transfer_req' => 'Błąd podczas przekazywania',
