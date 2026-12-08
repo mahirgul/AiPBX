@@ -4,7 +4,7 @@ The web portal speaks English (`en`), Turkish (`tr`), Azerbaijani (`az`), Bulgar
 Czech (`cs`), Danish (`da`), German (`de`), Greek (`el`), Spanish (`es`), Finnish (`fi`),
 French (`fr`), Croatian (`hr`), Hungarian (`hu`), Italian (`it`), Norwegian Bokmål (`nb`),
 Dutch (`nl`), Polish (`pl`), Portuguese (`pt`), Romanian (`ro`), Russian (`ru`),
-Serbian in Latin script (`sr`), Swedish (`sv`) and Ukrainian (`uk`).
+Serbian in Latin script (`sr`), Swedish (`sv`), Ukrainian (`uk`) and Simplified Chinese (`zh`).
 Every user picks a language from the **language dropdown**: on the sign-in
 page, and in the user menu (bottom right) after signing in. Corrections and
 new languages are welcome as pull requests.
@@ -92,6 +92,7 @@ corrections and the Greek split under the table.
 | sv | Provisionerad | Identifiering | Anknytning | Trunk |
 | tr | Tanımlandı | Keşif | Dahili | Dış Hat |
 | uk | Підготовлений † | Виявлення | Внутрішній номер | Транк |
+| zh | 已自动配置 | 发现 | 分机 | 中继 |
 
 † **Three of those cells are corrections, not a description of today's labels.**
 Hungarian `Beállítva`, Russian `Настроен` and Ukrainian `Налаштований` are all

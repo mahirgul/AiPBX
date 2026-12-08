@@ -54,12 +54,60 @@ sync_sip_jail_ports() (
     fi
 )
 
+sync_web_jail_ports() (
+    local port ports target work
+    port="$1"
+    [[ "$port" =~ ^[0-9]{1,5}$ ]] || die "invalid web port"
+    (( 10#$port >= 1 && 10#$port <= 65535 )) || die "web port outside the allowed range"
+
+    umask 077
+    [[ ! -L /run/aipbx-f2b-web-ports.lock ]] || die "unsafe lock path"
+    exec 9>/run/aipbx-f2b-web-ports.lock || exit 1
+    chmod 0600 /run/aipbx-f2b-web-ports.lock || exit 1
+    flock -w 30 -x 9 || exit 1
+
+    # The base jail (13-security.sh) already protects 80 and 443; this override
+    # adds the portal's own HTTPS port so a ban also cuts that listener.
+    ports='http,https'
+    [[ "$((10#$port))" = 443 ]] || ports="http,https,${port}"
+
+    [[ -d /etc/fail2ban/jail.d ]] || exit 0
+    target=/etc/fail2ban/jail.d/za-ai-pbx-web-ports.local
+    work=$(mktemp -d /etc/fail2ban/jail.d/.aipbx-web-ports.XXXXXX) || exit 1
+    trap 'rm -rf -- "$work"' EXIT
+    printf '[aipbx-web]\nport = %s\n' "$ports" > "$work/new" || exit 1
+    chmod 0644 "$work/new" || exit 1
+    cmp -s "$work/new" "$target" && exit 0
+    if [[ -f "$target" ]]; then
+        cp -p -- "$target" "$work/previous" || exit 1
+    fi
+    mv -T -- "$work/new" "$target" || exit 1
+    # A fresh install creates the jail in the security step.
+    if [[ -f /etc/fail2ban/jail.d/aipbx-web.local ]] && systemctl is-active --quiet fail2ban; then
+        if ! timeout 15 fail2ban-client reload --restart --if-exists aipbx-web; then
+            if [[ -f "$work/previous" ]]; then
+                mv -T -- "$work/previous" "$target" || exit 1
+            else
+                rm -f -- "$target" || exit 1
+            fi
+            timeout 15 fail2ban-client reload --restart --if-exists aipbx-web || true
+            exit 1
+        fi
+    fi
+)
+
 priv_f2b() {
         sub="${1:-}"; [ $# -gt 0 ] && shift
         case "$sub" in
             sync-sip-ports)
                 [ $# -eq 1 ] || die "usage: f2b sync-sip-ports PORTS"
                 sync_sip_jail_ports "$1"
+                ;;
+            sync-web-ports)
+                # f2b sync-web-ports PORT — the portal's own HTTPS port goes into
+                # the aipbx-web jail, or 443 means only http,https.
+                [ $# -eq 1 ] || die "usage: f2b sync-web-ports PORT"
+                sync_web_jail_ports "$1"
                 ;;
             status)
                 # f2b status [JAIL]

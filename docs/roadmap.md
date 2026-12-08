@@ -53,6 +53,7 @@ Consolidated from `IDEAS.md` so all open plans and research notes live in one pl
 
 - **The PBX as a mail server.** Optional full mail server (Postfix + Dovecot IMAP, spam filter, DKIM/SPF/DMARC, mail-to-fax). Likely better suited as a community plugin due to port 25 blocking, reverse DNS/IP reputation, and security surface.
 - **Optional QUIC gateway integration.** Revisit PBX integration once the gateway passes two-way Asterisk calls and the Android pilot reports results (optional install, UDP 443 rule, cert renewal, gateway health, capability discovery).
+- **Per-plugin systemd & Unix socket isolation.** Isolate third-party/uploaded plugins without containers using per-plugin systemd units (`DynamicUser=yes`, `ProtectSystem=strict`, `NoNewPrivileges=yes`, dedicated `StateDirectory`) listening only on a Unix socket (`/run/aipbx-plugins/<slug>.sock`) behind the front-end web server (keeping TLS termination solely at the proxy). Start with background `worker`/`events` and `public` endpoints before decoupling `admin/page.php` hooks from the portal PHP process via scoped API tokens.
 - **Remaining comparison items (Issabel & voice-agent research).** Most items from earlier comparisons (call parking, Follow Me, holiday calendars, shared phonebook/LDAP, CNAM, searchable CDR transcripts, built-in AI assistant) are shipped. Open candidates still worth evaluating:
   - Paging & intercom, day/night switch with a phone key, queue priorities, wake-up calls, voicemail blasting.
   - PIN codes for outbound routes, monthly minutes/cost limits per trunk.
