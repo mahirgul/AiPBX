@@ -28,6 +28,16 @@
                     <button type="button" class="btn btn-secondary" onclick="testPhoneSpeaker()" title="<?php echo t('phone_settings.test_sound_tooltip'); ?>"><i class="fas fa-play"></i></button>
                 </div>
             </div>
+            <div class="form-group" id="phone_ringer_select_wrapper">
+                <label class="form-label"><i class="fas fa-bell"></i> <?php echo t('phone_settings.field_ringer'); ?></label>
+                <div class="u-flex-gap">
+                    <select id="phone_ringer_select" class="form-control u-flex-1" onchange="savePhoneRingerDevice(this.value)">
+                        <option value=""><?php echo t('phone_settings.ringer_same_as_speaker'); ?></option>
+                    </select>
+                    <button type="button" class="btn btn-secondary" onclick="testPhoneRinger()" title="<?php echo t('phone_settings.test_sound_tooltip'); ?>"><i class="fas fa-play"></i></button>
+                </div>
+                <small class="u-muted u-fs-11"><?php echo t('phone_settings.ringer_help'); ?></small>
+            </div>
             <div class="form-group" id="phone_speaker_unsupported" style="display: none;">
                 <small class="u-muted u-fs-11"><i class="fas fa-info-circle"></i> <?php echo t('phone_settings.speaker_unsupported'); ?></small>
             </div>

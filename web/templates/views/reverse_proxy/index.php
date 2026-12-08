@@ -17,6 +17,19 @@ $tlsModes = [
 $backendIp = $primary_ip ?: '127.0.0.1';
 $backendPort = 80;
 $fqdn = $settings['external_fqdn'] ?: 'pbx.example.com';
+$portalPort = (int) ($settings['portal_port'] ?? 443);
+$proxyPort = (int) ($settings['external_port'] ?? 443);
+$portWarnings = [];
+if (!$settings['enabled'] && $proxyPort !== $portalPort) {
+    $portWarnings[] = sprintf(t('reverse_proxy.warn_external_port_unused'), (string) $proxyPort, (string) $portalPort);
+}
+if ($portalPort !== 443 && !ReverseProxyService::portHasListener($portalPort)) {
+    $portWarnings[] = sprintf(t('reverse_proxy.warn_portal_port_no_listener'), (string) $portalPort);
+}
+$extraFwPorts = [$portalPort];
+if ($settings['enabled']) {
+    $extraFwPorts[] = $proxyPort;
+}
 ?>
 <div class="card">
     <?php echo uiPageHeaderOpen('fa-shield-alt', t('reverse_proxy.header_title'), 'proxyHelpBox'); ?>
@@ -97,6 +110,12 @@ $fqdn = $settings['external_fqdn'] ?: 'pbx.example.com';
                 </div>
 
                 <div class="form-group">
+                    <label class="form-label"><?php echo t('reverse_proxy.field_portal_port'); ?></label>
+                    <input type="number" name="proxy_portal_port" class="form-control" value="<?php echo (int) $settings['portal_port']; ?>" min="1" max="65535">
+                    <div class="u-hint"><?php echo t('reverse_proxy.portal_port_hint'); ?></div>
+                </div>
+
+                <div class="form-group">
                     <label class="form-label"><?php echo t('reverse_proxy.field_tls_mode'); ?></label>
                     <select name="proxy_tls_termination" class="form-control">
                         <?php foreach ($tlsModes as $val => $lbl): ?>
@@ -115,6 +134,14 @@ $fqdn = $settings['external_fqdn'] ?: 'pbx.example.com';
                     </select>
                 </div>
             </div>
+
+            <?php if ($portWarnings !== []): ?>
+                <div style="background: rgba(234, 179, 8, 0.1); border-left: 4px solid var(--warning, #eab308); padding: 12px 16px; border-radius: 4px; margin-bottom: 16px;">
+                    <?php foreach ($portWarnings as $portWarning): ?>
+                        <div class="u-fs-13 u-lh-1-5"><i class="fas fa-triangle-exclamation" style="color: var(--warning, #eab308);"></i> <?php echo h($portWarning); ?></div>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
 
             <div class="form-group u-mb-20">
                 <label class="form-label"><?php echo t('reverse_proxy.field_trusted_proxies'); ?></label>
@@ -157,7 +184,7 @@ $fqdn = $settings['external_fqdn'] ?: 'pbx.example.com';
                     </button>
                 </div>
                 <pre class="u-bg-0f172a u-c-e2e8f0 u-p-16-20 u-r-8 u-fs-12 u-lh-1-5 u-maxh-460 u-of-auto u-white-space-pre u-m-0" id="proxySnippet_<?php echo $pKey; ?>"><?php
-                    echo h(ReverseProxyService::generateProxyConfig($pKey, $fqdn, $backendIp, $backendPort, $settings['tls_termination']));
+                    echo h(ReverseProxyService::generateProxyConfig($pKey, $fqdn, $backendIp, $backendPort, $settings['tls_termination'], (int) ($settings['external_port'] ?? 443)));
                 ?></pre>
             </div>
         <?php endforeach; ?>
@@ -224,7 +251,7 @@ $fqdn = $settings['external_fqdn'] ?: 'pbx.example.com';
                     </button>
                 </div>
                 <pre class="u-bg-0f172a u-c-e2e8f0 u-p-16-20 u-r-8 u-fs-12 u-lh-1-5 u-maxh-380 u-of-auto u-white-space-pre u-m-0" id="fwSnippet_<?php echo $fwKey; ?>"><?php
-                    echo h(ReverseProxyService::generateFirewallCommands($fwKey));
+                    echo h(ReverseProxyService::generateFirewallCommands($fwKey, $extraFwPorts));
                 ?></pre>
             </div>
         <?php endforeach; ?>

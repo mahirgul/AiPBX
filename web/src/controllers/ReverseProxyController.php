@@ -24,14 +24,18 @@ class ReverseProxyController extends BaseController
                 $action = (string) ($_POST['action'] ?? '');
                 if ($action === 'save_settings') {
                     $userId = $_SESSION['user_id'] ?? null;
-                    $res = ReverseProxyService::saveSettings([
+                    $input = [
                         'enabled' => !empty($_POST['proxy_enabled']),
                         'trusted_proxies' => (string) ($_POST['proxy_trusted_proxies'] ?? ''),
                         'tls_termination' => (string) ($_POST['proxy_tls_termination'] ?? 'edge'),
                         'external_fqdn' => (string) ($_POST['proxy_external_fqdn'] ?? ''),
                         'external_port' => (int) ($_POST['proxy_external_port'] ?? 443),
                         'proxy_type' => (string) ($_POST['proxy_type'] ?? 'nginx'),
-                    ], $userId);
+                    ];
+                    if (array_key_exists('proxy_portal_port', $_POST)) {
+                        $input['portal_port'] = (int) $_POST['proxy_portal_port'];
+                    }
+                    $res = ReverseProxyService::saveSettings($input, $userId);
 
                     if ($res['success']) {
                         $message = t('reverse_proxy.msg_saved_ok');
@@ -39,11 +43,12 @@ class ReverseProxyController extends BaseController
                         $error = $res['error'] ?? t('reverse_proxy.err_save_failed');
                     }
                 }
+
             }
         }
 
         $settings = ReverseProxyService::getSettings();
-        $ports = ReverseProxyService::portsMatrix();
+        $ports = ReverseProxyService::portsMatrix((int) $settings['portal_port']);
         $diagnostics = ReverseProxyService::inspectCurrentRequest($_SERVER);
 
         // System primary LAN IP for backend config generation

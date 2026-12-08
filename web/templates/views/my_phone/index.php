@@ -585,6 +585,22 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
                     </div>
                 </div>
 
+                <!-- Ringtone device -->
+                <div class="form-group" id="my_phone_ringer_select_wrapper">
+                    <label class="form-label u-fs-12 u-fw-600">
+                        <i class="fas fa-bell"></i> <?php echo t('phone_settings.field_ringer'); ?>
+                    </label>
+                    <div class="u-flex-gap">
+                        <select id="my_phone_ringer_select" class="form-control u-flex-1 u-fs-12-5" onchange="savePhoneRingerDevice(this.value)">
+                            <option value=""><?php echo t('phone_settings.ringer_same_as_speaker'); ?></option>
+                        </select>
+                        <button type="button" class="btn btn-icon btn-secondary" onclick="testPhoneRinger()" title="<?php echo t('phone_settings.test_sound_tooltip'); ?>">
+                            <i class="fas fa-play"></i>
+                        </button>
+                    </div>
+                    <small class="u-muted u-fs-11"><?php echo t('phone_settings.ringer_help'); ?></small>
+                </div>
+
                 <!-- Ringtone volume -->
                 <div class="form-group u-mb-0">
                     <label class="form-label u-fs-12 u-fw-600 u-d-flex u-jc-space-between">

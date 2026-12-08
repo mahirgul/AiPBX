@@ -47,7 +47,31 @@ class FirewallService {
         foreach (self::PROTECTED_RANGES as [$rf, $rt]) {
             if ($from <= $rt && $to >= $rf) return true; // ranges overlap
         }
-        return false;
+        // A configured portal HTTPS port is as critical as 443: closing it cuts
+        // the connection the administrator is working through.
+        $portal = self::portalPort();
+        return $portal >= $from && $portal <= $to;
+    }
+
+    /** The portal's own HTTPS port; 443 when the setting cannot be read. */
+    public static function portalPort(): int {
+        require_once __DIR__ . '/ReverseProxyService.php';
+        try {
+            return (int) ReverseProxyService::getSettings()['portal_port'];
+        } catch (\Throwable $e) {
+            return 443;
+        }
+    }
+
+    /** What a plain port is for, including the configured portal port. */
+    private static function portUse(string $port): string {
+        $use = self::PORT_USES[$port] ?? '';
+        return $use !== '' ? $use : ($port === (string) self::portalPort() ? 'Web' : '');
+    }
+
+    /** Web and SSH: closing them on the card you are connected through locks you out. */
+    private static function isAccessPort(string $port): bool {
+        return in_array($port, self::ACCESS_PORTS, true) || $port === (string) self::portalPort();
     }
 
     /**
@@ -153,11 +177,11 @@ class FirewallService {
         $rules = [];
         foreach ($services as $name) {
             [$port, $proto] = self::SERVICE_PORTS[$name] ?? ['', ''];
-            $rules[] = ['kind' => 'service', 'value' => $name, 'port' => $port, 'protocol' => $proto, 'source' => '', 'use' => self::PORT_USES[$port] ?? $name];
+            $rules[] = ['kind' => 'service', 'value' => $name, 'port' => $port, 'protocol' => $proto, 'source' => '', 'use' => self::portUse($port) ?: $name];
         }
         foreach ($ports as $spec) {
             [$port, $proto] = array_pad(explode('/', $spec, 2), 2, 'tcp');
-            $rules[] = ['kind' => 'port', 'value' => $spec, 'port' => $port, 'protocol' => $proto, 'source' => '', 'use' => self::PORT_USES[$port] ?? ''];
+            $rules[] = ['kind' => 'port', 'value' => $spec, 'port' => $port, 'protocol' => $proto, 'source' => '', 'use' => self::portUse($port)];
         }
         foreach ($rich as $rule) {
             $plain = preg_match('/^rule family="ipv4" source address="([^"]+)" port port="([0-9-]+)" protocol="(tcp|udp)" accept$/', $rule, $m) === 1;
@@ -165,7 +189,7 @@ class FirewallService {
                 'kind' => 'rich', 'value' => $rule,
                 'port' => $plain ? $m[2] : '', 'protocol' => $plain ? $m[3] : '', 'source' => $plain ? $m[1] : '',
                 // Anything else (log, reject, a service...) is shown as written.
-                'use' => $plain ? (self::PORT_USES[$m[2]] ?? '') : '', 'custom' => !$plain,
+                'use' => $plain ? self::portUse($m[2]) : '', 'custom' => !$plain,
             ];
         }
         usort($rules, static fn(array $a, array $b): int => [(int) $a['port'], $a['protocol'], $a['source']] <=> [(int) $b['port'], $b['protocol'], $b['source']]);
@@ -262,7 +286,7 @@ class FirewallService {
             // Removing a common rule takes it off every card.
             $critical = ($rule['kind'] === 'service' && in_array(strtolower($rule['value']), self::PROTECTED_SERVICES, true))
                 || ($rule['port'] !== '' && self::coversProtectedPort($rule['port']));
-            $common[$j]['warn'] = !$critical ? '' : (in_array($rule['port'], self::ACCESS_PORTS, true) ? 'session' : 'last');
+            $common[$j]['warn'] = !$critical ? '' : (self::isAccessPort($rule['port']) ? 'session' : 'last');
         }
         foreach ($others as $i => $card) {
             $others[$i]['extra'] = $card['rules'];
@@ -287,7 +311,7 @@ class FirewallService {
         if (!$critical && ($rule['port'] === '' || !self::coversProtectedPort($rule['port']))) {
             return '';
         }
-        if (in_array($rule['port'], self::ACCESS_PORTS, true)
+        if (self::isAccessPort($rule['port'])
             && ($sessionIface === null || $sessionIface === $card['iface'])) {
             return 'session';
         }
@@ -651,7 +675,7 @@ class FirewallService {
         $by = [];
         try {
             foreach (getDB()->query('SELECT * FROM fw_disabled_rules ORDER BY disabled_at')->fetchAll(PDO::FETCH_ASSOC) as $r) {
-                $r['use'] = self::PORT_USES[$r['port']] ?? ($r['kind'] === 'service' ? $r['value'] : '');
+                $r['use'] = self::portUse($r['port']) ?: ($r['kind'] === 'service' ? $r['value'] : '');
                 $by[$r['scope']][] = $r;
             }
         } catch (\PDOException $e) {

@@ -837,26 +837,59 @@ function headerPhonePromptTransfer() {
 function headerPhoneTransfer(target) {
     if (!target) return;
 
+    // Server-side transfer (AMI Redirect of the caller). It is only a fallback for
+    // when SIP signalling gives no answer: it does not check that the target exists,
+    // so sending it next to a REFER the PBX rejected used to move the caller to a
+    // missing extension and drop the call (no "i" handler in cc-internal).
+    const amiTransfer = () => {
+        UIHelper.ccPost('transfer', { to: target })
+        .then(data => {
+            if (data.success) {
+                if (window.notify) window.notify.success(__("js.phone.transferring", target));
+            } else {
+                if (window.notify) window.notify.error(data.error || __('js.phone.err_transfer'));
+            }
+        })
+        .catch(err => {
+            if (window.notify) window.notify.error(__('js.phone.err_transfer_req'));
+        });
+    };
+
     if (headerJsSipSession && typeof headerJsSipSession.refer === "function") {
         try {
             const targetUri = "sip:" + target + "@" + window.location.hostname;
-            headerJsSipSession.refer(targetUri);
+            let settled = false;
+            headerJsSipSession.refer(targetUri, {
+                eventHandlers: {
+                    // 202 Accepted: Asterisk found the target and takes the transfer over.
+                    requestSucceeded: () => {
+                        if (settled) return;
+                        settled = true;
+                        if (window.notify) window.notify.success(__("js.phone.transferring", target));
+                    },
+                    requestFailed: (e) => {
+                        if (settled) return;
+                        settled = true;
+                        if (e && e.response) {
+                            // The PBX answered with a final error (e.g. 404: no such
+                            // extension). The call stays with this phone: no fallback.
+                            const why = e.response.status_code + (e.response.reason_phrase ? " " + e.response.reason_phrase : "");
+                            if (window.notify) window.notify.error(__('js.phone.err_transfer') + " (" + why + ")");
+                        } else {
+                            // No answer at all (timeout, connection error): try the server side.
+                            console.warn("JsSIP transfer got no answer (" + (e && e.cause) + "), trying the server-side transfer");
+                            amiTransfer();
+                        }
+                    }
+                }
+            });
+            return;
         } catch (e) {
             console.warn("JsSIP transfer error:", e);
         }
     }
 
-    UIHelper.ccPost('transfer', { to: target })
-    .then(data => {
-        if (data.success) {
-            if (window.notify) window.notify.success(__("js.phone.transferring", target));
-        } else {
-            if (window.notify) window.notify.error(data.error || __('js.phone.err_transfer'));
-        }
-    })
-    .catch(err => {
-        if (window.notify) window.notify.error(__('js.phone.err_transfer_req'));
-    });
+    amiTransfer();
 }
 
 // =========================================================================
@@ -883,17 +916,26 @@ function isSpeakerSelectionSupported() {
     return !!(remoteAudio && typeof remoteAudio.setSinkId === "function");
 }
 
+function setAudioSink(el, deviceId, what) {
+    if (!el || typeof el.setSinkId !== "function") return;
+    // "" is the browser's default output; "default" is stored by the select for the same thing.
+    const sink = deviceId && deviceId !== "default" ? deviceId : "";
+    if (el.sinkId === sink) return;
+    el.setSinkId(sink).catch(err => console.warn("Could not set the saved " + what + ":", err));
+}
+
+// The ringtone can ring on another output than the call audio (PC speakers while the call
+// stays on a headset). An empty or missing phone_ringer_device_id means "same as speaker".
+function getRingerDeviceId() {
+    const ringerId = localStorage.getItem("phone_ringer_device_id");
+    return ringerId ? ringerId : (localStorage.getItem("phone_speaker_device_id") || "default");
+}
+
 function applySavedSpeakerDevice() {
-    const savedId = localStorage.getItem("phone_speaker_device_id");
-    const remoteAudio = document.getElementById("globalRemoteAudio");
-    if (savedId && savedId !== "default") {
-        if (remoteAudio && typeof remoteAudio.setSinkId === "function") {
-            remoteAudio.setSinkId(savedId).catch(err => console.warn("Could not set the saved speaker:", err));
-        }
-        if (ringerAudio && typeof ringerAudio.setSinkId === "function") {
-            ringerAudio.setSinkId(savedId).catch(err => console.warn("Could not set the saved ringer speaker:", err));
-        }
-    }
+    const speakerId = localStorage.getItem("phone_speaker_device_id") || "default";
+    setAudioSink(document.getElementById("globalRemoteAudio"), speakerId, "speaker");
+    setAudioSink(ringbackAudio, speakerId, "ringback speaker");
+    setAudioSink(ringerAudio, getRingerDeviceId(), "ringer speaker");
 }
 
 function applyRingVolume() {
@@ -915,12 +957,16 @@ function closePhoneSettingsModal() {
 function populatePhoneDeviceSelects() {
     const micSelects = [document.getElementById("phone_mic_select"), document.getElementById("my_phone_mic_select")].filter(Boolean);
     const spkSelects = [document.getElementById("phone_speaker_select"), document.getElementById("my_phone_speaker_select")].filter(Boolean);
+    const ringerSelects = [document.getElementById("phone_ringer_select"), document.getElementById("my_phone_ringer_select")].filter(Boolean);
+    const ringerWrappers = [document.getElementById("phone_ringer_select_wrapper"), document.getElementById("my_phone_ringer_select_wrapper")].filter(Boolean);
     const spkWrapper = document.getElementById("phone_speaker_select_wrapper");
     const spkUnsupported = document.getElementById("phone_speaker_unsupported");
     const speakerSupported = isSpeakerSelectionSupported();
 
     if (spkWrapper) spkWrapper.style.display = speakerSupported ? "" : "none";
     if (spkUnsupported) spkUnsupported.style.display = speakerSupported ? "none" : "";
+    ringerWrappers.forEach(w => w.style.display = speakerSupported ? "" : "none");
+    const ringerFallbackHtml = '<option value="">' + __('js.phone.ringer_same_as_speaker') + '</option>';
 
     const volSlider = document.getElementById("phone_ring_volume_slider");
     if (volSlider) {
@@ -939,12 +985,14 @@ function populatePhoneDeviceSelects() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
         micSelects.forEach(s => s.innerHTML = '<option value="default">' + __('js.phone.system_default') + '</option>');
         spkSelects.forEach(s => s.innerHTML = '<option value="default">' + __('js.phone.system_default') + '</option>');
+        ringerSelects.forEach(s => s.innerHTML = ringerFallbackHtml);
         return;
     }
 
     const applyDevices = (devices) => {
         const savedMic = localStorage.getItem("phone_mic_device_id") || "default";
         const savedSpk = localStorage.getItem("phone_speaker_device_id") || "default";
+        const savedRinger = localStorage.getItem("phone_ringer_device_id") || "";
 
         if (micSelects.length > 0) {
             let html = '<option value="default">' + __('js.phone.system_default') + '</option>';
@@ -965,6 +1013,17 @@ function populatePhoneDeviceSelects() {
             });
             spkSelects.forEach(s => s.innerHTML = html);
         }
+
+        if (ringerSelects.length > 0) {
+            let html = '<option value=""' + (savedRinger === "" ? " selected" : "") + '>' + __('js.phone.ringer_same_as_speaker') + '</option>';
+            html += '<option value="default"' + (savedRinger === "default" ? " selected" : "") + '>' + __('js.phone.system_default') + '</option>';
+            let ringerIdx = 1;
+            devices.filter(d => d.kind === "audiooutput" && d.deviceId !== "default").forEach(d => {
+                const label = d.label || (__("js.phone.speaker") + " " + (ringerIdx++));
+                html += '<option value="' + escapeHtml(d.deviceId) + '"' + (d.deviceId === savedRinger ? " selected" : "") + '>' + escapeHtml(label) + '</option>';
+            });
+            ringerSelects.forEach(s => s.innerHTML = html);
+        }
     };
 
     navigator.mediaDevices.enumerateDevices().then(devices => {
@@ -984,6 +1043,7 @@ function populatePhoneDeviceSelects() {
         console.warn("Could not get the device list:", err);
         micSelects.forEach(s => s.innerHTML = '<option value="default">' + __('js.phone.system_default') + '</option>');
         spkSelects.forEach(s => s.innerHTML = '<option value="default">' + __('js.phone.system_default') + '</option>');
+        ringerSelects.forEach(s => s.innerHTML = ringerFallbackHtml);
     });
 }
 
@@ -1004,6 +1064,16 @@ function savePhoneSpeakerDevice(val) {
     if (s2 && s2.value !== val) s2.value = val;
     applySavedSpeakerDevice();
     if (window.notify) window.notify.success(__('js.phone.speaker_saved'));
+}
+
+function savePhoneRingerDevice(val) {
+    localStorage.setItem("phone_ringer_device_id", val || "");
+    const r1 = document.getElementById("phone_ringer_select");
+    const r2 = document.getElementById("my_phone_ringer_select");
+    if (r1 && r1.value !== val) r1.value = val;
+    if (r2 && r2.value !== val) r2.value = val;
+    applySavedSpeakerDevice();
+    if (window.notify) window.notify.success(__('js.phone.ringer_saved'));
 }
 
 function savePhoneRingVolume(val) {
@@ -1032,6 +1102,23 @@ function testPhoneSpeaker() {
     } else {
         testAudio.play().catch(() => {});
     }
+}
+
+function testPhoneRinger() {
+    const ringerSelect = document.getElementById("phone_ringer_select") || document.getElementById("my_phone_ringer_select");
+    const selected = ringerSelect ? ringerSelect.value : (localStorage.getItem("phone_ringer_device_id") || "");
+    const deviceId = selected ? selected : (localStorage.getItem("phone_speaker_device_id") || "default");
+    const testAudio = new Audio(window.WEBRTC_RING_INCOMING_URL || "/assets/sounds/ringtone.mp3");
+    testAudio.volume = parseFloat(localStorage.getItem("phone_ring_volume")) || 1;
+    if (deviceId && deviceId !== "default" && typeof testAudio.setSinkId === "function") {
+        testAudio.setSinkId(deviceId).then(() => testAudio.play()).catch(err => {
+            console.warn("Could not set the test ringer:", err);
+            testAudio.play().catch(() => {});
+        });
+    } else {
+        testAudio.play().catch(() => {});
+    }
+    setTimeout(() => { try { testAudio.pause(); } catch (e) {} }, 4000);
 }
 
 // =========================================================================
