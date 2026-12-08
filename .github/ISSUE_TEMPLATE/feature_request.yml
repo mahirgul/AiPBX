@@ -1,0 +1,34 @@
+name: Feature request
+description: Suggest a new feature or improvement for AiPBX
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Have an idea to make AiPBX better? Please describe the use case and how you'd like it to work.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What problem does this feature solve, or what workflow would it improve?
+      placeholder: e.g. As an administrator, I want to...
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: Describe the behavior, UI, or API changes you would like to see.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives or additional context
+      description: Any workarounds you currently use, screenshots, or references to other systems.
+    validations:
+      required: false

@@ -271,6 +271,15 @@
             <button class="btn btn-icon btn-secondary u-btn-pad" onclick="closeUserModal()"><i class="fas fa-times"></i></button>
         </div>
         <div class="modal-body">
+            <div class="tab-nav u-mb-16" id="userModalTabs" hidden>
+                <button type="button" class="tab-btn active" data-user-tab="settings" onclick="switchUserModalTab('settings')">
+                    <i class="fas fa-sliders-h"></i> <?php echo t('system_users.tab_settings'); ?>
+                </button>
+                <button type="button" class="tab-btn" data-user-tab="qr" onclick="switchUserModalTab('qr')">
+                    <i class="fas fa-qrcode"></i> <?php echo t('system_users.tab_qr'); ?>
+                </button>
+            </div>
+            <div id="userModalPaneSettings">
             <form method="POST" autocomplete="off">
                 <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
                 <input type="hidden" name="save_system_user" value="1">
@@ -406,6 +415,35 @@
 
                 <?php echo uiModalFooter('closeUserModal()'); ?>
             </form>
+            </div>
+            <div id="userModalPaneQr" hidden>
+                <p class="u-fs-13 u-muted u-mb-12"><?php echo t('system_users.qr_desc'); ?></p>
+                <div class="u-jc-center u-ai-center u-minh-240 u-bg-ffffff u-p-16 u-r-12 u-bd-1-solid-border-color u-m-0-auto u-maxw-250 u-d-flex">
+                    <div id="adminQrLoading" class="u-muted u-text-center">
+                        <i class="fas fa-spinner fa-spin u-fs-20"></i>
+                        <div class="u-mt-8 u-fs-12"><?php echo t('my_phone.qr_generating'); ?></div>
+                    </div>
+                    <div id="adminQrWrapper" class="u-w-100" hidden></div>
+                </div>
+                <div id="adminQrCountdownWrap" class="u-mt-12 u-fs-12 u-muted u-d-flex u-ai-center u-jc-center u-gap-8">
+                    <i class="fas fa-clock"></i> <?php echo t('my_phone.qr_remaining'); ?>: <strong id="adminQrCountdown" class="u-primary">10:00</strong>
+                    <button type="button" class="btn btn-ghost btn-xs" onclick="loadAdminUserQr()" title="<?php echo t('my_phone.qr_new'); ?>">
+                        <i class="fas fa-sync-alt"></i>
+                    </button>
+                </div>
+                <div id="adminQrMailStatus" class="u-mt-12 u-fs-13" hidden></div>
+                <div class="u-d-flex u-wrap u-gap-10 u-jc-center u-mt-16">
+                    <button type="button" id="adminQrSendAdminBtn" class="btn btn-secondary"
+                        data-admin-email="<?php echo htmlspecialchars($current_admin_email ?? '', ENT_QUOTES); ?>"
+                        onclick="emailAdminUserQr('admin')"
+                        <?php echo empty($current_admin_email) ? 'disabled title="' . htmlspecialchars(t('system_users.qr_admin_no_email'), ENT_QUOTES) . '"' : ''; ?>>
+                        <i class="fas fa-envelope"></i> <?php echo t('system_users.qr_send_admin'); ?>
+                    </button>
+                    <button type="button" id="adminQrSendUserBtn" class="btn btn-primary" onclick="emailAdminUserQr('user')">
+                        <i class="fas fa-paper-plane"></i> <?php echo t('system_users.qr_send_user'); ?>
+                    </button>
+                </div>
+            </div>
         </div>
     </div>
 </div>
@@ -418,6 +456,15 @@
             <button class="btn btn-icon btn-secondary u-btn-pad" onclick="closeResetUserModal()" title="<?php echo t('system_users.close_tooltip'); ?>"><i class="fas fa-times"></i></button>
         </div>
         <div class="modal-body">
+            <div class="tab-nav u-mb-16" id="userModalTabs" hidden>
+                <button type="button" class="tab-btn active" data-user-tab="settings" onclick="switchUserModalTab('settings')">
+                    <i class="fas fa-sliders-h"></i> <?php echo t('system_users.tab_settings'); ?>
+                </button>
+                <button type="button" class="tab-btn" data-user-tab="qr" onclick="switchUserModalTab('qr')">
+                    <i class="fas fa-qrcode"></i> <?php echo t('system_users.tab_qr'); ?>
+                </button>
+            </div>
+            <div id="userModalPaneSettings">
             <form method="POST" autocomplete="off">
                 <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
                 <input type="hidden" name="reset_password" value="1">

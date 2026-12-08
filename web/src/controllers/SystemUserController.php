@@ -136,11 +136,16 @@ class SystemUserController extends BaseController
 
         $page_title = t('system_users.title');
         require_once __DIR__ . '/../internal_numbers.php';
+        $adminStmt = getDB()->prepare('SELECT email FROM sys_users WHERE id = ? LIMIT 1');
+        $adminStmt->execute([(int) ($_SESSION['user_id'] ?? 0)]);
+        $currentAdminEmail = (string) ($adminStmt->fetchColumn() ?: '');
+
         static::renderPage('system_users/index', [
             'users' => $users,
             'next_extension' => nextFreeExtension(),
             'all_roles' => $all_roles,
             'sys_roles_full' => $sys_roles_full,
+            'current_admin_email' => $currentAdminEmail,
             'generated_password' => $generated_password,
             'generated_for' => $generated_for,
             'import_preview' => $import_preview,

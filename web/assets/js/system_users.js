@@ -42,6 +42,10 @@ function openCreateUserModal() {
     const actCb = document.getElementById('modal_is_active');
     if (actCb) actCb.checked = true;
 
+    const tabs = document.getElementById('userModalTabs');
+    if (tabs) tabs.hidden = true;
+    switchUserModalTab('settings');
+
     const modal = document.getElementById('userModal');
     if (modal) {
         modal.style.display = 'flex';
@@ -96,6 +100,20 @@ function openEditUserModal(u) {
     const actCb = document.getElementById('modal_is_active');
     if (actCb) actCb.checked = (parseInt(u.is_active) === 1);
 
+    const tabs = document.getElementById('userModalTabs');
+    if (tabs) tabs.hidden = false;
+    const sendUserBtn = document.getElementById('adminQrSendUserBtn');
+    if (sendUserBtn) {
+        const hasEmail = Boolean((u.email || '').trim());
+        sendUserBtn.disabled = !hasEmail;
+        sendUserBtn.title = hasEmail ? '' : __('js.users.qr_user_no_email');
+    }
+    const mailSt = document.getElementById('adminQrMailStatus');
+    if (mailSt) { mailSt.hidden = true; mailSt.textContent = ''; }
+    const wrap = document.getElementById('adminQrWrapper');
+    if (wrap) { wrap.hidden = true; wrap.innerHTML = ''; }
+    switchUserModalTab('settings');
+
     const modal = document.getElementById('userModal');
     if (modal) {
         modal.style.display = 'flex';
@@ -103,7 +121,112 @@ function openEditUserModal(u) {
     }
 }
 
+let _adminQrTimer = null;
+
+function switchUserModalTab(tab) {
+    const settingsPane = document.getElementById('userModalPaneSettings');
+    const qrPane = document.getElementById('userModalPaneQr');
+    if (settingsPane) settingsPane.hidden = (tab !== 'settings');
+    if (qrPane) qrPane.hidden = (tab !== 'qr');
+    document.querySelectorAll('#userModalTabs .tab-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.userTab === tab);
+    });
+    if (tab === 'qr') {
+        loadAdminUserQr();
+    } else if (_adminQrTimer) {
+        clearInterval(_adminQrTimer);
+        _adminQrTimer = null;
+    }
+}
+
+function _adminCsrfToken() {
+    const inp = document.querySelector('#userModalPaneSettings input[name="csrf_token"]');
+    return inp ? inp.value : (window.CSRF_TOKEN || '');
+}
+
+function loadAdminUserQr() {
+    const userId = parseInt(document.getElementById('modal_user_id')?.value || '0', 10);
+    if (userId <= 0) return;
+    const loading = document.getElementById('adminQrLoading');
+    const wrapper = document.getElementById('adminQrWrapper');
+    const countdown = document.getElementById('adminQrCountdown');
+    if (loading) loading.hidden = false;
+    if (wrapper) { wrapper.hidden = true; wrapper.innerHTML = ''; }
+    if (_adminQrTimer) { clearInterval(_adminQrTimer); _adminQrTimer = null; }
+
+    const body = new URLSearchParams({ action: 'generate', user_id: String(userId), csrf_token: _adminCsrfToken() });
+    fetch('/api/qr_code.php', { method: 'POST', body })
+        .then(r => r.json())
+        .then(data => {
+            if (loading) loading.hidden = true;
+            if (!data.success || !data.qr_data_uri) {
+                const st = document.getElementById('adminQrMailStatus');
+                if (st) {
+                    st.hidden = false;
+                    st.className = 'u-mt-12 u-fs-13 u-danger';
+                    st.textContent = data.error || __('js.users.qr_generate_failed');
+                }
+                return;
+            }
+            if (wrapper) {
+                const img = document.createElement('img');
+                img.src = data.qr_data_uri;
+                img.alt = 'QR';
+                img.className = 'u-w-100 u-d-block';
+                wrapper.replaceChildren(img);
+                wrapper.hidden = false;
+            }
+            let left = parseInt(data.expires_in || 600, 10);
+            const renderTick = () => {
+                if (!countdown) return;
+                const m = String(Math.floor(left / 60)).padStart(2, '0');
+                const s = String(left % 60).padStart(2, '0');
+                countdown.textContent = m + ':' + s;
+            };
+            renderTick();
+            _adminQrTimer = setInterval(() => {
+                left = Math.max(0, left - 1);
+                renderTick();
+                if (left === 0) { clearInterval(_adminQrTimer); _adminQrTimer = null; }
+            }, 1000);
+        })
+        .catch(() => {
+            if (loading) loading.hidden = true;
+        });
+}
+
+function emailAdminUserQr(recipient) {
+    const userId = parseInt(document.getElementById('modal_user_id')?.value || '0', 10);
+    const st = document.getElementById('adminQrMailStatus');
+    const btn = document.getElementById(recipient === 'admin' ? 'adminQrSendAdminBtn' : 'adminQrSendUserBtn');
+    if (userId <= 0) return;
+    if (btn) btn.disabled = true;
+    if (st) { st.hidden = true; st.textContent = ''; }
+
+    const body = new URLSearchParams({ action: 'email_qr', user_id: String(userId), recipient, csrf_token: _adminCsrfToken() });
+    fetch('/api/qr_code.php', { method: 'POST', body })
+        .then(r => r.json())
+        .then(data => {
+            if (st) {
+                st.hidden = false;
+                st.className = data.success ? 'u-mt-12 u-fs-13 u-success u-fw-600' : 'u-mt-12 u-fs-13 u-danger';
+                st.textContent = data.success ? (data.message || '') : (data.error || __('js.users.qr_mail_failed'));
+            }
+        })
+        .catch(() => {
+            if (st) {
+                st.hidden = false;
+                st.className = 'u-mt-12 u-fs-13 u-danger';
+                st.textContent = __('js.users.qr_mail_failed');
+            }
+        })
+        .finally(() => {
+            if (btn) btn.disabled = false;
+        });
+}
+
 function closeUserModal() {
+    if (_adminQrTimer) { clearInterval(_adminQrTimer); _adminQrTimer = null; }
     UIHelper.closeOverlayModal('userModal');
 }
 
