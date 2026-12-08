@@ -531,6 +531,7 @@ function initHeaderJsSIPPhone(ext, webrtcUsername, pass) {
             });
 
             session.on("confirmed", () => {
+                headerPhoneCallStateChanged();
                 _headerCallRinging = false;
                 stopRingtone();
                 stopRingback();
@@ -1362,7 +1363,23 @@ function updateHeaderPhoneStatus(state, color, detail) {
     }
 }
 
+// For other pages (the operator panel on the agent page): is there an answered
+// call that can be transferred now? "phone:callstate" is fired on the document
+// whenever this may have changed.
+function headerPhoneCanTransfer() {
+    const consulting = typeof headerConsult !== "undefined" && !!headerConsult;
+    return !!(headerJsSipSession && !headerJsSipSession.isEnded()
+        && typeof headerJsSipSession.isEstablished === "function" && headerJsSipSession.isEstablished()
+        && !consulting);
+}
+window.headerPhoneCanTransfer = headerPhoneCanTransfer;
+
+function headerPhoneCallStateChanged() {
+    document.dispatchEvent(new CustomEvent("phone:callstate", { detail: { canTransfer: headerPhoneCanTransfer() } }));
+}
+
 function headerPhoneResetUI() {
+    setTimeout(headerPhoneCallStateChanged, 0);
     headerHideVideo();
     headerIncomingVideo = false;
     const answerVideoBtn = document.getElementById("header-answer-video-btn");
