@@ -217,12 +217,19 @@ final class ReverseProxyService
             $applied = true;
             // The listener goes in before the commit: nginx validating its own
             // configuration is what proves the port can really be served.
-            $portStage = true;
-            $result = PrivHelper::run(['web-port', 'apply', (string) $portalPort]);
-            if (!$result['success']) {
-                throw new \RuntimeException('Portal HTTPS listener could not be applied');
+            // Skip when keeping default 443 with no custom listener file so
+            // pre-upgrade callers (older aipbx-priv without web-port) succeed.
+            $needsWebPortApply = $portalPort !== 443
+                || $before['portal_port'] !== 443
+                || is_file('/etc/nginx/aipbx-stream.d/portal-port.conf');
+            if ($needsWebPortApply) {
+                $portStage = true;
+                $result = PrivHelper::run(['web-port', 'apply', (string) $portalPort]);
+                if (!$result['success']) {
+                    throw new \RuntimeException('Portal HTTPS listener could not be applied');
+                }
+                $listener = true;
             }
-            $listener = true;
             $db->commit();
         } catch (\Throwable $e) {
             if ($started && $db->inTransaction()) {
