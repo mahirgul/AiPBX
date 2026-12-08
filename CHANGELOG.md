@@ -11,6 +11,13 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.82.35
+
+### Fixed
+
+- **WebPhone blind transfer `Contact` header & `NOTIFY` sipfrag parsing (#189).** Added the session `Contact:` header to `session.refer()` in `header_phone.js` (so Asterisk `pjsip evsub` accepts `REFER` instead of returning `400 Missing Contact header`), trimmed `request.body` in `jssip.min.js` `ReferSubscriber.receiveNotify()` before parsing `Status_Line` (`\r\n` sipfrag bodies), and added a `failed` handler so `404` / failed `NOTIFY` responses surface cleanly while keeping the call.
+- **Reverse proxy test & privilege isolation coverage.** Added `ReverseProxyTest::tearDown()` cleanup, portal HTTPS port privilege isolation tests, and spec notes (`docs/specs/003-reverse-proxy.md`).
+
 ## 1.82.34
 
 ### Added
