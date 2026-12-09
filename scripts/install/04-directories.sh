@@ -63,6 +63,9 @@ cat > /etc/cron.d/aipbx << 'CRON'
 # Daily check for a new AiPBX release (shown on the portal's System Update page)
 37 4 * * * root /usr/local/sbin/aipbx-update --check >/dev/null 2>&1
 
+# Scheduled automatic updates (opt-in; disabled by default, configurable in System Update)
+* * * * * root /usr/local/sbin/aipbx-auto-update --scheduled >/dev/null 2>&1
+
 # Database and configuration backup (default: daily at 02:30, configurable in the portal)
 * * * * * root /usr/local/sbin/aipbx-backup --scheduled >/dev/null 2>&1
 

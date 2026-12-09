@@ -8,11 +8,15 @@ $available = !empty($check['available']);
 $restart = !array_key_exists('restart', $check ?? []) || !empty($check['restart']);
 $state = $status['state'] ?? '';
 $aptState = $apt_status['state'] ?? '';
+$autoState = $auto_status['state'] ?? '';
+$policyData = $policy ?? SystemUpdateService::defaultPolicy();
+$anyRunning = ($state === 'running' || $aptState === 'running' || $autoState === 'running');
 $state_labels = [
     'running' => t('system_update.state_running'),
     'done' => t('system_update.state_done'),
     'failed' => t('system_update.state_failed'),
     'rolled_back' => t('system_update.state_rolled_back'),
+    'deferred' => t('system_update.auto_state_deferred'),
 ];
 $state_colors = ['running' => 'var(--info, #0ea5e9)', 'done' => 'var(--success)', 'failed' => 'var(--danger)', 'rolled_back' => 'var(--warning)'];
 ?>
@@ -45,10 +49,10 @@ $state_colors = ['running' => 'var(--info, #0ea5e9)', 'done' => 'var(--success)'
         <button type="button" class="btn btn-secondary" id="su-check-btn" onclick="suCheck()">
             <i class="fas fa-rotate"></i> <?php echo t('system_update.btn_check'); ?>
         </button>
-        <button type="button" class="btn btn-primary" id="su-start-btn" onclick="suStart()" <?php echo ($available && $state !== 'running' && $aptState !== 'running') ? '' : 'disabled'; ?>>
+        <button type="button" class="btn btn-primary" id="su-start-btn" onclick="suStart()" <?php echo ($available && !$anyRunning) ? '' : 'disabled'; ?>>
             <i class="fas fa-download"></i> <?php echo t('system_update.btn_update'); ?>
         </button>
-        <button type="button" class="btn btn-secondary" id="su-apt-btn" onclick="suAptUpgrade()" <?php echo ($state === 'running' || $aptState === 'running') ? 'disabled' : ''; ?>>
+        <button type="button" class="btn btn-secondary" id="su-apt-btn" onclick="suAptUpgrade()" <?php echo $anyRunning ? 'disabled' : ''; ?>>
             <i class="fas fa-boxes-stacked"></i> <?php echo t('system_update.btn_apt_upgrade'); ?>
         </button>
     </div>
@@ -95,23 +99,111 @@ $state_colors = ['running' => 'var(--info, #0ea5e9)', 'done' => 'var(--success)'
         </div>
         <pre class="u-white-space-pre-wrap u-bg-0f172a u-c-e2e8f0 u-r-8 u-p-12 u-fs-11 u-maxh-360 u-of-auto" id="su-apt-log"><?php echo htmlspecialchars(($apt_log_tail ?? '') ?: '—'); ?></pre>
     </div>
+
+    <details class="u-mt-16" id="su-auto-details"<?php echo ($policyData['frequency'] !== 'disabled' || $autoState !== '') ? ' open' : ''; ?>>
+        <summary><?php echo htmlspecialchars(t('system_update.auto_title')); ?></summary>
+        <p class="u-muted u-fs-12 u-mt-12 u-mb-12"><?php echo htmlspecialchars(t('system_update.auto_help')); ?></p>
+        <form id="su-policy-form" class="u-mb-16">
+            <div class="u-flex-gap u-wrap u-ai-flex-end u-mb-12">
+                <div class="form-group u-m-0">
+                    <label class="form-label" for="su-frequency"><?php echo htmlspecialchars(t('system_update.auto_frequency')); ?></label>
+                    <select class="form-control" id="su-frequency" name="frequency">
+                        <?php foreach (['disabled', 'daily', 'weekly', 'monthly'] as $freq): ?>
+                            <option value="<?php echo $freq; ?>" <?php echo $policyData['frequency'] === $freq ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('backup.frequency_' . $freq)); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="form-group u-m-0">
+                    <label class="form-label" for="su-time"><?php echo htmlspecialchars(t('backup.schedule_time')); ?></label>
+                    <input type="time" id="su-time" class="form-control" required value="<?php echo sprintf('%02d:%02d', (int) $policyData['hour'], (int) $policyData['minute']); ?>">
+                </div>
+                <div class="form-group u-m-0" id="su-weekday-group"<?php echo $policyData['frequency'] !== 'weekly' ? ' hidden' : ''; ?>>
+                    <label class="form-label" for="su-weekday"><?php echo htmlspecialchars(t('backup.weekday')); ?></label>
+                    <select class="form-control" id="su-weekday" name="weekday">
+                        <?php foreach (['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as $number => $day): ?>
+                            <option value="<?php echo $number; ?>" <?php echo (int) $policyData['weekday'] === $number ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('backup.day_' . $day)); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="form-group u-m-0" id="su-monthday-group"<?php echo $policyData['frequency'] !== 'monthly' ? ' hidden' : ''; ?>>
+                    <label class="form-label" for="su-monthday"><?php echo htmlspecialchars(t('backup.monthday')); ?></label>
+                    <input type="number" id="su-monthday" name="monthday" class="form-control u-w-100-2" min="1" max="28" value="<?php echo (int) $policyData['monthday']; ?>" required>
+                </div>
+                <div class="form-group u-m-0">
+                    <label class="form-label" for="su-calls-policy"><?php echo htmlspecialchars(t('system_update.auto_calls_policy')); ?></label>
+                    <select class="form-control" id="su-calls-policy" name="calls_policy">
+                        <option value="skip" <?php echo $policyData['calls_policy'] === 'skip' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('system_update.auto_calls_skip')); ?></option>
+                        <option value="wait" <?php echo $policyData['calls_policy'] === 'wait' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('system_update.auto_calls_wait')); ?></option>
+                    </select>
+                </div>
+            </div>
+            <div class="u-flex-gap u-wrap u-mb-12">
+                <label class="u-check-label">
+                    <input type="checkbox" class="u-accent" id="su-update-os" name="update_os" value="1" <?php echo !empty($policyData['update_os']) ? 'checked' : ''; ?>>
+                    <?php echo htmlspecialchars(t('system_update.auto_update_os')); ?>
+                </label>
+                <label class="u-check-label">
+                    <input type="checkbox" class="u-accent" id="su-update-aipbx" name="update_aipbx" value="1" <?php echo !empty($policyData['update_aipbx']) ? 'checked' : ''; ?>>
+                    <?php echo htmlspecialchars(t('system_update.auto_update_aipbx')); ?>
+                </label>
+                <label class="u-check-label">
+                    <input type="checkbox" class="u-accent" id="su-update-plugins" name="update_plugins" value="1" <?php echo !empty($policyData['update_plugins']) ? 'checked' : ''; ?>>
+                    <?php echo htmlspecialchars(t('system_update.auto_update_plugins')); ?>
+                </label>
+                <label class="u-check-label">
+                    <input type="checkbox" class="u-accent" id="su-auto-reload" name="auto_reload" value="1" <?php echo !empty($policyData['auto_reload']) ? 'checked' : ''; ?>>
+                    <?php echo htmlspecialchars(t('system_update.auto_reload')); ?>
+                </label>
+            </div>
+            <?php if (empty($catalog_enabled)): ?>
+                <div class="u-muted u-fs-12 u-mb-12"><?php echo htmlspecialchars(t('system_update.auto_catalog_off')); ?></div>
+            <?php endif; ?>
+            <div class="u-flex-gap u-wrap">
+                <?php echo uiSaveButton(); ?>
+                <button type="button" class="btn btn-secondary btn-sm" id="su-auto-run-btn"<?php echo $anyRunning ? ' disabled' : ''; ?>>
+                    <i class="fas fa-play"></i> <?php echo htmlspecialchars(t('system_update.auto_run_now')); ?>
+                </button>
+            </div>
+        </form>
+
+        <div id="su-reboot-alert" class="alert alert-warning u-mb-12"<?php echo !empty($auto_status['reboot_required']) ? '' : ' hidden'; ?>>
+            <i class="fas fa-rotate-right"></i> <?php echo htmlspecialchars(t('system_update.auto_reboot_required')); ?>
+        </div>
+
+        <div id="su-auto-state" class="u-fw-600 u-mb-8">
+            <?php if ($autoState !== ''): ?>
+                <?php echo htmlspecialchars(($state_labels[$autoState] ?? $autoState) . (!empty($auto_status['step']) ? ' — ' . $auto_status['step'] : '') . (!empty($auto_status['updated_at']) ? ' (' . formatDateTime($auto_status['updated_at']) . ')' : '')); ?>
+            <?php endif; ?>
+        </div>
+
+        <div id="su-auto-log-box"<?php echo ($autoState !== '' || ($auto_log_tail ?? '') !== '') ? '' : ' hidden'; ?>>
+            <div class="u-strong u-mb-6"><?php echo htmlspecialchars(t('system_update.auto_log')); ?></div>
+            <pre class="u-white-space-pre-wrap u-bg-0f172a u-c-e2e8f0 u-r-8 u-p-12 u-fs-11 u-maxh-360 u-of-auto" id="su-auto-log"><?php echo htmlspecialchars(($auto_log_tail ?? '') ?: '—'); ?></pre>
+        </div>
+    </details>
 </div>
 
 <script>
 window.SYSTEM_UPDATE_PAGE = {
     running: <?php echo json_encode($state === 'running'); ?>,
     apt_running: <?php echo json_encode($aptState === 'running'); ?>,
+    auto_running: <?php echo json_encode($autoState === 'running'); ?>,
     restart: <?php echo json_encode($restart); ?>,
     text: {
     running: <?php echo json_encode(t('system_update.state_running')); ?>,
     done: <?php echo json_encode(t('system_update.state_done')); ?>,
     failed: <?php echo json_encode(t('system_update.state_failed')); ?>,
     rolled_back: <?php echo json_encode(t('system_update.state_rolled_back')); ?>,
+    deferred: <?php echo json_encode(t('system_update.auto_state_deferred')); ?>,
     confirm: <?php echo json_encode(t('system_update.confirm')); ?>,
     confirm_no_restart: <?php echo json_encode(t('system_update.confirm_no_restart')); ?>,
     confirm_end_calls: <?php echo json_encode(t('system_update.confirm_end_calls')); ?>,
     confirm_apt: <?php echo json_encode(t('system_update.confirm_apt')); ?>,
     apt_started: <?php echo json_encode(t('system_update.apt_started')); ?>,
+    confirm_auto_run: <?php echo json_encode(t('system_update.auto_confirm_run')); ?>,
+    auto_started: <?php echo json_encode(t('system_update.auto_started')); ?>,
+    policy_saved: <?php echo json_encode(t('system_update.auto_policy_saved')); ?>,
+    policy_invalid: <?php echo json_encode(t('system_update.auto_policy_invalid')); ?>,
     restart_yes: <?php echo json_encode(t('system_update.restart_yes')); ?>,
     restart_no: <?php echo json_encode(t('system_update.restart_no')); ?>,
     up_to_date: <?php echo json_encode(t('system_update.up_to_date')); ?>,

@@ -54,6 +54,11 @@ if ($pluginTabs !== [] && !empty($schema)) {
             <span class="badge badge-warning u-fs-11 u-ml-4"><?php echo htmlspecialchars(t('common.passive', 'Disabled')); ?></span>
         <?php endif; ?>
     <?php echo uiPageHeaderActions(); ?>
+        <?php if (!empty($plugin['settings_url']) && (string)$plugin['settings_url'] !== '/plugins/' . $slug): ?>
+            <a href="<?php echo htmlspecialchars((string)$plugin['settings_url']); ?>" class="btn btn-primary btn-sm">
+                <i class="fas fa-sliders-h"></i> <?php echo htmlspecialchars(t('plugins.btn_configure', 'Open / Configure')); ?>
+            </a>
+        <?php endif; ?>
         <a href="/plugins" class="btn btn-secondary btn-sm">
             <i class="fas fa-arrow-left"></i> <?php echo htmlspecialchars(t('plugins.back_to_catalog', 'Back to Plugin Catalog')); ?>
         </a>
@@ -195,9 +200,10 @@ if ($pluginTabs !== [] && !empty($schema)) {
             : t('plugins.socket_offline', 'Offline');
         $netMode = (string)($svcStatus['network'] ?? 'none');
         $netHint = match ($netMode) {
-            'loopback' => t('plugins.network_loopback', 'loopback (localhost only)'),
-            'outbound' => t('plugins.network_outbound', 'outbound (AF_UNIX + AF_INET/6)'),
-            default    => t('plugins.network_none', 'none (PrivateNetwork, AF_UNIX only)'),
+            'loopback'        => t('plugins.network_loopback', 'loopback (localhost only)'),
+            'outbound'        => t('plugins.network_outbound', 'outbound (AF_UNIX + AF_INET/6)'),
+            'outbound_public' => t('plugins.network_outbound_public', 'outbound_public (public internet only; private & loopback IPs blocked)'),
+            default           => t('plugins.network_none', 'none (PrivateNetwork, AF_UNIX only)'),
         };
         ?>
         <div class="plugin-isolation-grid">

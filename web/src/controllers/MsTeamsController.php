@@ -83,6 +83,12 @@ class MsTeamsController extends BaseController
         }
 
         $settings = MsTeamsRepository::currentSettings();
+        if (($settings['teams_webhook_enabled'] ?? '0') === '1' && is_file(__DIR__ . '/../core/PluginManager.php')) {
+            require_once __DIR__ . '/../core/PluginManager.php';
+            if (PluginManager::getSetting('ms-teams', 'teams_webhook_enabled', '') === '') {
+                MsTeamsService::syncPluginWebhookSettings($settings);
+            }
+        }
         $mappings = MsTeamsRepository::allUserMappings();
         $extensions = MsTeamsRepository::availableExtensions();
         $certInfo = MsTeamsService::inspectTlsCert($settings['teams_tls_cert_path'] ?? '');

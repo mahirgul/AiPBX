@@ -163,10 +163,21 @@ case "$cmd" in
         ;;
 
     update)
-        # System Update page: version check and starting an update. The update
-        # runs in the background as a separate systemd unit (the portal's Apache
-        # is restarted during it, so it cannot run inside a request); progress
-        # is read from /var/lib/aipbx-system/update-status.json.
+        # System Update page: version check, manual updates, and scheduled policy.
+        # Updates run in background systemd units (Apache may restart), sharing
+        # /run/aipbx-update.lock and /run/aipbx-auto-update.lock so manual and
+        # scheduled maintenance never overlap.
+        check_update_idle() {
+            if systemctl is-active --quiet aipbx-update.service \
+               || systemctl is-active --quiet aipbx-apt-upgrade.service \
+               || systemctl is-active --quiet aipbx-auto-update.service; then
+                die "an update is already running"
+            fi
+            if ! flock -n /run/aipbx-update.lock true 2>/dev/null \
+               || ! flock -n /run/aipbx-auto-update.lock true 2>/dev/null; then
+                die "an update is already running"
+            fi
+        }
         sub="${1:-}"; [ $# -gt 0 ] && shift
         case "$sub" in
             check)
@@ -178,12 +189,7 @@ case "$cmd" in
                 [ $# -le 1 ] || die "usage: update start [--allow-calls|--wait-calls]"
                 extra=""
                 case "${1:-}" in '') ;; --allow-calls) extra="--allow-calls" ;; --wait-calls) extra="--wait-calls" ;; *) die "unexpected argument: $1" ;; esac
-                if systemctl is-active --quiet aipbx-update.service || systemctl is-active --quiet aipbx-apt-upgrade.service; then
-                    die "an update is already running"
-                fi
-                if ! flock -n /run/aipbx-update.lock true 2>/dev/null; then
-                    die "an update is already running"
-                fi
+                check_update_idle
                 systemctl reset-failed aipbx-update.service >/dev/null 2>&1 || true
                 exec systemd-run --quiet --collect --unit=aipbx-update \
                     --setenv=HOME=/root \
@@ -198,12 +204,7 @@ case "$cmd" in
                 ;;
             apt-upgrade)
                 [ $# -eq 0 ] || die "usage: update apt-upgrade"
-                if systemctl is-active --quiet aipbx-update.service || systemctl is-active --quiet aipbx-apt-upgrade.service; then
-                    die "an update is already running"
-                fi
-                if ! flock -n /run/aipbx-update.lock true 2>/dev/null; then
-                    die "an update is already running"
-                fi
+                check_update_idle
                 systemctl reset-failed aipbx-apt-upgrade.service >/dev/null 2>&1 || true
                 exec systemd-run --quiet --collect --unit=aipbx-apt-upgrade \
                     --setenv=HOME=/root \
@@ -241,6 +242,30 @@ case "$cmd" in
                         fi
                         write_st done "OS packages up to date"
                     '
+                ;;
+            policy)
+                [ $# -eq 10 ] || die "usage: update policy FREQ HOUR MIN WDAY MDAY OS AIPBX PLUGINS CALLS RELOAD"
+                match "$1" '^(disabled|daily|weekly|monthly)$'
+                match "$2" '^[0-9]{1,2}$'
+                match "$3" '^[0-9]{1,2}$'
+                match "$4" '^[0-6]$'
+                match "$5" '^[0-9]{1,2}$'
+                match "$6" '^[01]$'
+                match "$7" '^[01]$'
+                match "$8" '^[01]$'
+                match "$9" '^(skip|wait)$'
+                match "${10}" '^[01]$'
+                exec /usr/local/sbin/aipbx-system-state update-policy "$@"
+                ;;
+            auto-run)
+                [ $# -eq 0 ] || die "usage: update auto-run"
+                check_update_idle
+                systemctl reset-failed aipbx-auto-update.service >/dev/null 2>&1 || true
+                exec systemd-run --quiet --collect --unit=aipbx-auto-update \
+                    --setenv=HOME=/root \
+                    --setenv=DEBIAN_FRONTEND=noninteractive \
+                    --description="AiPBX scheduled update" \
+                    /usr/local/sbin/aipbx-auto-update --run-now
                 ;;
             *) die "unknown update command: $sub" ;;
         esac

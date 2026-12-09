@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../services/SystemUpdateService.php';
+require_once __DIR__ . '/../core/PluginManager.php';
 
 /**
  * /system-update — installed version, latest release and updating (admin only).
@@ -18,6 +19,10 @@ class SystemUpdateController extends BaseController
             'status' => SystemUpdateService::status(),
             'apt_status' => SystemUpdateService::aptStatus(),
             'apt_log_tail' => SystemUpdateService::aptLogTail(),
+            'auto_status' => SystemUpdateService::autoStatus(),
+            'auto_log_tail' => SystemUpdateService::autoLogTail(),
+            'policy' => SystemUpdateService::policy(),
+            'catalog_enabled' => PluginManager::communityCatalogOn(),
             'pageTestFailedAt' => SystemUpdateService::pageTestFailedAt(),
             'log_tail' => SystemUpdateService::logTail(),
         ], ['title' => t('system_update.page_title')]);

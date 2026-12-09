@@ -55,7 +55,7 @@ VALID_SETTING_TYPES = {
 }
 
 SERVICE_RUNTIMES = {"php", "python", "binary"}
-SERVICE_NETWORK_MODES = {"none", "loopback", "outbound"}
+SERVICE_NETWORK_MODES = {"none", "loopback", "outbound", "outbound_public"}
 ALLOWED_SERVICE_KEYS = {
     "runtime",
     "entry",
@@ -260,7 +260,7 @@ class PluginValidator:
         network = service.get("network", "none")
         if not isinstance(network, str) or network not in SERVICE_NETWORK_MODES:
             self.add_error(
-                f"Invalid service.network '{network}': must be 'none', 'loopback', or 'outbound'"
+                f"Invalid service.network '{network}': must be 'none', 'loopback', 'outbound', or 'outbound_public'"
             )
 
         if "memory_max" in service:

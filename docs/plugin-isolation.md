@@ -14,7 +14,7 @@ See also: [Plugin system & developer guide](plugin-development.md) · [Security 
 | **Execution context** | Runs inside Apache / `www-data` PHP or CLI worker | Dedicated `aipbx-plugin-<slug>.service` (`DynamicUser=yes`) |
 | **Supported runtimes** | PHP | `php`, `python`, or compiled `binary` |
 | **Filesystem access** | Shares `www-data` permissions | Staged root-owned `/var/lib/aipbx-plugin-code/<slug>`, `ProtectSystem=strict`, `InaccessiblePaths` hiding `/etc/aipbx`, `/etc/asterisk`, `/var/lib/aipbx`, `/etc/ai-pbx*.env` |
-| **Network policy** | Inherits host `www-data` network | Explicit `none` (`PrivateNetwork=yes`), `loopback`, or `outbound` |
+| **Network policy** | Inherits host `www-data` network | Explicit `none` (`PrivateNetwork=yes`), `loopback`, `outbound`, or `outbound_public` |
 | **IPC & HTTP routing** | Direct PHP `require` | `/run/aipbx-plugins/<slug>/plugin.sock` (`0660 www-data:www-data`) + `X-AiPBX-Plugin-Token` |
 | **Failure containment** | Uncaught fatal error can abort request | Process-isolated + 5-error Safe Mode disables DB row and systemd unit |
 
@@ -48,7 +48,7 @@ Add a `"service"` object to the plugin's `plugin.json` manifest:
 | --- | --- | --- | --- |
 | `runtime` | Yes | — | `"php"`, `"python"`, or `"binary"` |
 | `entry` | Yes | — | Relative path inside the plugin directory (no leading `/`, no `..`, symlinks rejected) |
-| `network` | No | `"none"` | `"none"`, `"loopback"`, or `"outbound"` |
+| `network` | No | `"none"` | `"none"`, `"loopback"`, `"outbound"`, or `"outbound_public"` |
 | `memory_max` | No | `"256M"` | `^[0-9]{1,5}[KMG]$` → systemd `MemoryMax=` |
 | `cpu_quota` | No | `"50%"` | `^[0-9]{1,3}%$` → systemd `CPUQuota=` |
 | `public_http` | No | `false` | Boolean; exposes `/api/plugins/<slug>/` through Apache Unix-socket proxy |
@@ -58,7 +58,8 @@ Add a `"service"` object to the plugin's `plugin.json` manifest:
 
 - **`"none"` *(default)*:** Sets `PrivateNetwork=yes` and `RestrictAddressFamilies=AF_UNIX`. The plugin has no IP network interfaces at all and can only talk over Unix-domain sockets.
 - **`"loopback"`:** Sets `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6`, `IPAddressDeny=any`, and `IPAddressAllow=localhost` for talking to a local database or daemon on `127.0.0.1` / `::1`.
-- **`"outbound"`:** Sets `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6` without IP allow-list restrictions so webhook/CRM connectors can reach external HTTPS APIs.
+- **`"outbound"`:** Sets `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6` without IP allow-list restrictions so webhook/CRM connectors can reach external HTTPS APIs (as well as LAN directories such as LDAP or self-hosted CNAM servers).
+- **`"outbound_public"`:** Sets `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6` together with `IPAddressDeny=127.0.0.0/8 ::1/128 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10 fc00::/7 fe80::/10` and `IPAddressAllow` for `systemd-resolved` stubs (`127.0.0.53/32`, `127.0.0.54/32`) plus any private DNS `nameserver` listed in `/etc/resolv.conf` (excluding `127.0.0.1` and `::1`). Recommended for cloud-API connectors so kernel cgroup rules block loopback, RFC1918 LAN, cloud metadata (`169.254.169.254`), and CGNAT/ULA egress underneath application SSRF/DNS-pinning checks.
 
 ### Forbidden TCP & TLS keys
 

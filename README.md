@@ -99,7 +99,7 @@ Updates can also be triggered from **System → System Update** in the portal.
 - **Diagnostics & Health:** Live `.pcap` SIP capture + interactive ladder diagrams (`aipbx-signaling`), one-click masked diagnostic bundle (`aipbx-diag`), RTCP call quality, 28 automated health checks (including post-quantum TLS `tls_pqc`, encrypted remote backups, and opt-in desk-phone registration checks), and failed-registration alarms.
 - **Privacy & Compliance (`/privacy`):** Opt-in presets for KVKK, GDPR, HIPAA, PCI-DSS, FCC/CCPA; pre-call DTMF opt-in/opt-out, periodic recording beep, PII redaction, retention purge, SAR export / erasure, and Cloud AI lock. See [docs/privacy.md](docs/privacy.md).
 - **Security & Optional PQC:** TOTP 2FA, WebAuthn Passkeys, SSO (Google, Microsoft, OIDC, SAML 2.0), RBAC, Fail2ban (following custom SIP ports), Let's Encrypt certificates, configurable Post-Quantum Cryptography (`X25519MLKEM768` hybrid TLS, PQ `age` offsite backups, WireGuard PSK rotation, per-transport `tlsv1_3` SIP-TLS), containerless per-plugin `systemd` + Unix-socket isolation, `SecretBox` encryption at rest, systemd Apache sandboxing, and `aipbx-priv` least-privilege helper. See [docs/post-quantum-cryptography.md](docs/post-quantum-cryptography.md) and [docs/plugin-isolation.md](docs/plugin-isolation.md).
-- **24 Languages:** Full portal parity across 24 languages (`7,531` keys) plus complete Turkish Asterisk prompt packs (`asterisk-core-sounds-tr`).
+- **24 Languages:** Full portal parity across 24 languages (`7,669` keys) plus complete Turkish Asterisk prompt packs (`asterisk-core-sounds-tr`).
 
 ---
 

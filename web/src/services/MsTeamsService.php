@@ -162,6 +162,7 @@ class MsTeamsService
         ];
 
         MsTeamsRepository::saveSettings($settings);
+        self::syncPluginWebhookSettings($settings);
         writeAuditLog('ms_teams', 'settings', 0, 'MS Teams: notifications ' . ($enabled === '1' ? 'on' : 'off'), 'update', $_SESSION['user_id'] ?? null);
 
         return [
@@ -243,6 +244,37 @@ class MsTeamsService
         if (!$result['success']) { throw new RuntimeException('Teams event delivery failed'); }
     }
 
+    /**
+     * Mirror Microsoft Teams notification settings into `sys_plugin_settings` so
+     * the isolated `ms-teams` service receives them over its Unix socket without DB access.
+     *
+     * @param array<string, mixed>|null $settings
+     */
+    public static function syncPluginWebhookSettings(?array $settings = null): void
+    {
+        if (!is_file(dirname(__DIR__) . '/core/PluginManager.php')) {
+            return;
+        }
+        require_once dirname(__DIR__) . '/core/PluginManager.php';
+        $cfg = $settings ?? MsTeamsRepository::currentSettings();
+        $keys = [
+            'teams_webhook_enabled'     => false,
+            'teams_webhook_url'         => true,
+            'teams_notify_missed_calls' => false,
+            'teams_notify_voicemail'    => false,
+            'teams_notify_fax'          => false,
+            'teams_mask_numbers'        => false,
+        ];
+        try {
+            foreach ($keys as $key => $isSecret) {
+                if (array_key_exists($key, $cfg)) {
+                    PluginManager::setSetting('ms-teams', $key, (string)$cfg[$key], $isSecret);
+                }
+            }
+        } catch (\Throwable $ignore) {
+        }
+    }
+
     private static function sendCard(string $webhookUrl, array $payload): array
     {
         $curlResolve = [];
@@ -251,6 +283,34 @@ class MsTeamsService
         }
         if (self::$webhookHttp !== null) {
             return (self::$webhookHttp)($webhookUrl, $payload, $curlResolve);
+        }
+        if (is_file(dirname(__DIR__) . '/core/PluginManager.php')) {
+            require_once dirname(__DIR__) . '/core/PluginManager.php';
+            if (PluginManager::isServiceEnforced('ms-teams')) {
+                try {
+                    $res = PluginManager::callServiceHook('ms-teams', 'sendCard', [
+                        'webhook_url' => $webhookUrl,
+                        'card'        => $payload,
+                    ], 12000);
+                } catch (\Throwable $e) {
+                    return ['success' => false, 'error' => rtrim(t('ms_teams.msg_err_curl'), ': ')];
+                }
+                if (!empty($res['ok'])) {
+                    return ['success' => true, 'message' => t('ms_teams.msg_webhook_test_success')];
+                }
+                if (($res['error'] ?? '') === 'invalid_webhook_url') {
+                    return ['success' => false, 'error' => t('ms_teams.msg_err_invalid_webhook_url')];
+                }
+                $httpCode = (int)($res['http_code'] ?? 0);
+                $curlErrno = (int)($res['curl_errno'] ?? 0);
+                if ($curlErrno !== 0 || $httpCode === 0) {
+                    return ['success' => false, 'error' => rtrim(t('ms_teams.msg_err_curl'), ': ')];
+                }
+                return [
+                    'success' => false,
+                    'error'   => rtrim(t('ms_teams.msg_err_teams_response'), ': ') . " (HTTP {$httpCode})",
+                ];
+            }
         }
         $jsonPayload = (string) json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 

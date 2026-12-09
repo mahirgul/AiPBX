@@ -370,6 +370,12 @@ class PrivilegeIsolationTest(unittest.TestCase):
         # vpn must expose peer-rotate-psk in allowlist
         self.assertIn('peer-rotate-psk', priv_sh)
 
+        # update subcommands enforce shared locks and validate scheduled policy arguments
+        self.assertIn('check_update_idle', priv_sh)
+        self.assertIn('/run/aipbx-auto-update.lock', priv_sh)
+        self.assertIn('/usr/local/sbin/aipbx-system-state update-policy', priv_sh)
+        self.assertIn('/usr/local/sbin/aipbx-auto-update --run-now', priv_sh)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -439,6 +439,7 @@ done
 # Update command (sudo aipbx-update); the portal calls it through aipbx-priv.
 install -o root -g root -m 0755 "$INSTALL_DIR/scripts/asterisk-restart-needed.sh" /usr/local/sbin/aipbx-asterisk-restart-needed
 install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-update" /usr/local/sbin/aipbx-update
+install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-auto-update" /usr/local/sbin/aipbx-auto-update
 # Daily database/configuration backup (cron below).
 install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-backup" /usr/local/sbin/aipbx-backup
 install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-backup-storage" /usr/local/sbin/aipbx-backup-storage
@@ -482,6 +483,10 @@ case "$WEB_TLS_POLICY" in
     *) WEB_TLS_POLICY="hybrid" ;;
 esac
 /usr/local/sbin/aipbx-tls-policy apply-web "$WEB_TLS_POLICY" --no-reload || warn "Could not apply Web TLS policy: $WEB_TLS_POLICY"
+
+if [[ -f "$INSTALL_DIR/web/src/services/MsTeamsService.php" ]]; then
+    php -r "require '$INSTALL_DIR/web/config.php'; require_once '$INSTALL_DIR/web/src/services/MsTeamsService.php'; MsTeamsService::syncPluginWebhookSettings();" 2>/dev/null || true
+fi
 
 if [[ -f "$INSTALL_DIR/web/src/core/PluginManager.php" ]]; then
     php -r "require '$INSTALL_DIR/web/config.php'; require_once '$INSTALL_DIR/web/src/core/PluginManager.php'; foreach (PluginManager::allPlugins() as \$p) { if (!empty(\$p['enabled']) && !empty(\$p['is_isolated'])) { echo \$p['slug'], PHP_EOL; } }" 2>/dev/null | while read -r pslug; do

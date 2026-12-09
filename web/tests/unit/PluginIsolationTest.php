@@ -40,9 +40,12 @@ final class PluginIsolationTest extends TestCase
         PluginManager::resetCache();
         try {
             $db = getDB();
-            $db->prepare('DELETE FROM sys_plugins WHERE slug = ?')->execute(['iso-sample']);
-            $db->prepare('DELETE FROM sys_plugin_settings WHERE plugin_slug = ?')->execute(['iso-sample']);
-            $db->prepare('DELETE FROM sys_plugin_kv WHERE plugin_slug = ?')->execute(['iso-sample']);
+            foreach (['iso-sample', 'hybrid-sample', 'ms-teams'] as $cleanupSlug) {
+                $db->prepare('DELETE FROM sys_plugins WHERE slug = ?')->execute([$cleanupSlug]);
+                $db->prepare('DELETE FROM sys_plugin_settings WHERE plugin_slug = ?')->execute([$cleanupSlug]);
+                $db->prepare('DELETE FROM sys_plugin_kv WHERE plugin_slug = ?')->execute([$cleanupSlug]);
+            }
+            $db->exec("DELETE FROM sys_settings WHERE setting_key LIKE 'teams_%'");
         } catch (\Throwable $e) {
         }
         $this->removeDir($this->tmpRoot);
@@ -274,6 +277,11 @@ PHP);
             $this->assertTrue($threw, "Expected rejection for forbidden key {$badKey}");
         }
 
+        PluginManager::validateServiceStructure([
+            'slug' => 'iso-cloud',
+            'service' => ['runtime' => 'php', 'entry' => 'service/runner.php', 'network' => 'outbound_public'],
+        ]);
+
         $privCalls = [];
         PrivHelper::$fake = static function (array $args) use (&$privCalls): array {
             $privCalls[] = $args;
@@ -325,5 +333,158 @@ PHP);
         $un = PluginManager::uninstall('iso-sample', 'test-csrf-token');
         $this->assertTrue($un['success']);
         $this->assertContains(['plugin-unit', 'remove', 'iso-sample'], $privCalls);
+    }
+
+    public function testHybridSidecarDispatchLargeWriteLoopAndMsTeamsRunner(): void
+    {
+        require_once dirname(__DIR__, 2) . '/src/services/MsTeamsService.php';
+        require_once dirname(__DIR__, 2) . '/src/repositories/MsTeamsRepository.php';
+
+        // 1. Large (>512 KB) Unix-socket payload & response roundtrip verifies runner write loop
+        $largeCode = <<<'PHP'
+<?php
+return [
+    'hooks' => [
+        'echoBig' => static function (array $payload): array {
+            $data = (string)($payload['blob'] ?? '');
+            return ['ok' => true, 'len' => strlen($data), 'blob' => strrev($data)];
+        },
+    ],
+];
+PHP;
+        $bigEnv = $this->startTempRunner('big-echo', $largeCode);
+        $bigClient = new PluginSocketClient($bigEnv['run_dir'], $bigEnv['token_dir']);
+        $blob = str_repeat('AiPBX-0123456789', 40000); // 640,000 bytes (> kernel SO_SNDBUF)
+        $bigRes = $bigClient->callHook('big-echo', 'echoBig', ['blob' => $blob], 10000);
+        $this->assertTrue($bigRes['ok'], $bigRes['error']);
+        $this->assertSame(strlen($blob), $bigRes['json']['len'] ?? 0);
+        $this->assertSame(strrev($blob), $bigRes['json']['blob'] ?? '');
+
+        // 2. Hybrid/sidecar plugin keeps DB/PHP event+worker+public handlers while calling service hook
+        $customDir = $this->tmpRoot . '/hybrid-plugins';
+        $hybDir = $customDir . '/hybrid-sample';
+        mkdir($hybDir . '/events', 0750, true);
+        mkdir($hybDir . '/worker', 0750, true);
+        mkdir($hybDir . '/public', 0750, true);
+        mkdir($hybDir . '/service', 0750, true);
+
+        $markerFile = $this->tmpRoot . '/hybrid-markers.json';
+        file_put_contents($markerFile, json_encode([]));
+
+        $serviceCode = <<<'PHP'
+<?php
+return [
+    'hooks' => [
+        'httpRequest' => static function (array $payload): array {
+            return ['ok' => true, 'sandbox_echo' => (string)($payload['url'] ?? '')];
+        },
+    ],
+];
+PHP;
+        file_put_contents($hybDir . '/service/runner.php', $serviceCode);
+        file_put_contents($hybDir . '/events/handler.php', "<?php\nreturn static function (string \$ev, array \$env, array \$cfg) {\n"
+            . "  \$m = json_decode((string)file_get_contents(" . var_export($markerFile, true) . "), true) ?: [];\n"
+            . "  if (PluginManager::isServiceEnforced('hybrid-sample')) {\n"
+            . "    \$svc = PluginManager::callServiceHook('hybrid-sample', 'httpRequest', ['url' => 'https://example.test/' . \$ev]);\n"
+            . "    \$m['event'] = \$svc['sandbox_echo'] ?? '';\n"
+            . "  }\n"
+            . "  file_put_contents(" . var_export($markerFile, true) . ", json_encode(\$m));\n"
+            . "};\n");
+        file_put_contents($hybDir . '/worker/tick.php', "<?php\nreturn static function (string \$slug, array \$cfg) {\n"
+            . "  \$m = json_decode((string)file_get_contents(" . var_export($markerFile, true) . "), true) ?: [];\n"
+            . "  if (PluginManager::isServiceEnforced('hybrid-sample')) {\n"
+            . "    \$svc = PluginManager::callServiceHook('hybrid-sample', 'httpRequest', ['url' => 'https://example.test/worker']);\n"
+            . "    \$m['worker'] = \$svc['sandbox_echo'] ?? '';\n"
+            . "  }\n"
+            . "  file_put_contents(" . var_export($markerFile, true) . ", json_encode(\$m));\n"
+            . "};\n");
+        file_put_contents($hybDir . '/public/handler.php', "<?php\nreturn static function (string \$subPath, array \$cfg) {\n"
+            . "  echo 'hybrid-public:' . \$subPath;\n"
+            . "};\n");
+        file_put_contents($hybDir . '/plugin.json', json_encode([
+            'slug'    => 'hybrid-sample',
+            'name'    => 'Hybrid Sample Plugin',
+            'version' => '1.0.0',
+            'author'  => 'Test Author',
+            'type'    => 'community',
+            'service' => [
+                'runtime'     => 'php',
+                'entry'       => 'service/runner.php',
+                'network'     => 'outbound',
+                'memory_max'  => '128M',
+                'cpu_quota'   => '25%',
+                'public_http' => false,
+                'hooks'       => ['httpRequest'],
+            ],
+            'hooks' => [
+                'events'           => ['call.completed'],
+                'worker'           => true,
+                'public_endpoints' => true,
+            ],
+        ], JSON_PRETTY_PRINT));
+
+        putenv('AIPBX_CUSTOM_PLUGINS_DIR=' . $customDir);
+        PluginManager::resetCache();
+        PrivHelper::$fake = static fn(array $args): array => ['success' => true, 'output' => 'ok'];
+
+        $hybEnable = PluginManager::enable('hybrid-sample', 'test-csrf-token');
+        $this->assertTrue($hybEnable['success'], (string)($hybEnable['error'] ?? ''));
+
+        $hybEnv = $this->startTempRunner('hybrid-sample', $serviceCode);
+        PluginManager::$socketClient = new PluginSocketClient($hybEnv['run_dir'], $hybEnv['token_dir']);
+        $this->assertTrue(PluginManager::isServiceEnforced('hybrid-sample'));
+
+        PluginManager::deliverEventToPlugin('hybrid-sample', 'call.completed', ['data' => []]);
+        PluginManager::tickAllEnabledWorkers();
+
+        $markers = json_decode((string)file_get_contents($markerFile), true);
+        $this->assertSame('https://example.test/call.completed', $markers['event'] ?? null);
+        $this->assertSame('https://example.test/worker', $markers['worker'] ?? null);
+
+        ob_start();
+        PluginManager::servePublicEndpoint('hybrid-sample', 'webhook');
+        $pubOut = (string)ob_get_clean();
+        $this->assertSame('hybrid-public:webhook', $pubOut);
+
+        // 3. Official ms-teams isolated runner verification
+        $teamsMeta = PluginManager::getPlugin('ms-teams');
+        $this->assertNotNull($teamsMeta);
+        $this->assertTrue($teamsMeta['is_isolated']);
+
+        $teamsEnable = PluginManager::enable('ms-teams', 'test-csrf-token');
+        $this->assertTrue($teamsEnable['success'], (string)($teamsEnable['error'] ?? ''));
+
+        $teamsRunnerCode = (string)file_get_contents(dirname(__DIR__, 3) . '/plugins/ms-teams/service/runner.php');
+        $teamsEnv = $this->startTempRunner('ms-teams', $teamsRunnerCode);
+        $teamsClient = new PluginSocketClient($teamsEnv['run_dir'], $teamsEnv['token_dir']);
+        PluginManager::$socketClient = $teamsClient;
+
+        $teamsHealth = $teamsClient->health('ms-teams');
+        $this->assertTrue($teamsHealth['ok'], $teamsHealth['error']);
+
+        // saveWebhookSettings mirrors keys into sys_plugin_settings for isolated runner consumption
+        $saved = MsTeamsService::saveWebhookSettings([
+            'teams_webhook_enabled'     => '1',
+            'teams_webhook_url'         => 'https://firma.webhook.office.com/webhookb2/test',
+            'teams_notify_missed_calls' => '0',
+            'teams_notify_voicemail'    => '1',
+            'teams_notify_fax'          => '1',
+            'teams_mask_numbers'        => '1',
+        ]);
+        $this->assertTrue($saved['success']);
+        $this->assertSame('1', PluginManager::getSetting('ms-teams', 'teams_webhook_enabled'));
+        $this->assertSame('1', PluginManager::getSetting('ms-teams', 'teams_mask_numbers'));
+
+        // call.missed is skipped cleanly by runner because teams_notify_missed_calls === '0'
+        PluginManager::deliverEventToPlugin('ms-teams', 'call.missed', ['data' => ['caller' => '+905321112233']]);
+        $this->assertSame('0', PluginManager::getSetting('ms-teams', '_error_streak', '0'));
+
+        // Runner rejects private IP URL inside sendCard without external network calls
+        $badCard = PluginManager::callServiceHook('ms-teams', 'sendCard', [
+            'webhook_url' => 'https://127.0.0.1/private',
+            'card'        => ['summary' => 'test'],
+        ]);
+        $this->assertFalse($badCard['ok'] ?? true);
+        $this->assertSame('invalid_webhook_url', $badCard['error'] ?? null);
     }
 }

@@ -5,7 +5,7 @@
         "en": "Microsoft Teams",
         "tr": "Microsoft Teams"
     },
-    "version": "1.2.0",
+    "version": "1.3.0",
     "author": "AiPBX Official Team",
     "category": "integration",
     "icon": "fas fa-users-rectangle u-info",
@@ -18,6 +18,20 @@
         "pbx:write",
         "calls:read"
     ],
+    "service": {
+        "runtime": "php",
+        "entry": "service/runner.php",
+        "network": "outbound_public",
+        "memory_max": "128M",
+        "cpu_quota": "25%",
+        "public_http": false,
+        "hooks": [
+            "onCallMissed",
+            "onFaxReceived",
+            "onVoicemailCreated",
+            "sendCard"
+        ]
+    },
     "hooks": {
         "sync_domain": "trunks",
         "events": [

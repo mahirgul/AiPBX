@@ -294,3 +294,5 @@ The restore helper makes a safety backup, imports through the restricted migrati
 applies the installation and checks services. Review the portal address, certificates, network
 settings and VPN enrolments before returning the recovered system to service. Historical call records
 in the database return with the dump; call-recording audio and fax files need a separate backup.
+
+For multi-host failover planning, standby service fencing, and hypervisor HA recommendations, see [High Availability & Standby Deployments](high-availability.md).

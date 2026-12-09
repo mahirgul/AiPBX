@@ -429,6 +429,27 @@ class PluginValidatorTests(unittest.TestCase):
             v = PluginValidator(path, slug=slug, check_php_syntax=False)
             self.assertTrue(v.validate(), v.errors)
 
+    def test_valid_php_service_plugin_outbound_public(self):
+        slug = "iso-cloud"
+        manifest = valid_manifest(
+            slug,
+            service={
+                "runtime": "php",
+                "entry": "service/runner.php",
+                "network": "outbound_public",
+                "memory_max": "128M",
+                "cpu_quota": "25%",
+                "hooks": ["onCallEnded"],
+            },
+        )
+        files = {
+            "plugin.json": manifest,
+            "service/runner.php": "<?php return [];",
+        }
+        with TempPluginTree(slug, files) as path:
+            v = PluginValidator(path, slug=slug, check_php_syntax=False)
+            self.assertTrue(v.validate(), v.errors)
+
     def test_service_rejects_invalid_runtime_and_network(self):
         slug = "iso-bad"
         for bad_service in (

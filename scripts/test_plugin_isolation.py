@@ -45,6 +45,7 @@ class PluginIsolationUnitTest(unittest.TestCase):
             runtime_dir=root / 'run' / 'aipbx-plugins',
             state_dir=root / 'var-lib' / 'aipbx-plugins',
             private_state_dir=root / 'var-lib-private' / 'aipbx-plugins',
+            resolv_conf_path=root / 'resolv.conf',
         )
 
     def test_slug_validation_strict(self):
@@ -197,6 +198,32 @@ class PluginIsolationUnitTest(unittest.TestCase):
             staged_bin = paths.code_dir / 'bin-out' / 'bin' / 'worker'
             self.assertTrue(staged_bin.is_file())
             self.assertTrue(bool(staged_bin.stat().st_mode & 0o100))
+
+            # Outbound public + private DNS resolver allowlist (excluding 127.0.0.1 / ::1)
+            paths.resolv_conf_path.write_text(
+                '# comment\n'
+                'nameserver 127.0.0.1\n'
+                'nameserver ::1\n'
+                'nameserver 10.218.49.1\n'
+                'nameserver fd00::53\n'
+                'nameserver 1.1.1.1\n',
+                encoding='utf-8',
+            )
+            make_plugin(
+                paths.custom_plugins_dir,
+                'cloud-pub',
+                {'slug': 'cloud-pub', 'service': {'runtime': 'php', 'entry': 'svc.php', 'network': 'outbound_public'}},
+                {'svc.php': '<?php return [];'},
+            )
+            unit_mgr.sync_plugin('cloud-pub', paths=paths, run_systemctl=False, reload_apache=False)
+            pub_unit = (paths.systemd_dir / 'aipbx-plugin-cloud-pub.service').read_text(encoding='utf-8')
+            self.assertIn('RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6', pub_unit)
+            self.assertIn(f'IPAddressDeny={unit_mgr.OUTBOUND_PUBLIC_DENY}', pub_unit)
+            self.assertNotIn('IPAddressDeny=localhost', pub_unit)
+            self.assertIn('IPAddressAllow=127.0.0.53/32 127.0.0.54/32 10.218.49.1/32 fd00::53/128', pub_unit)
+            self.assertNotIn('127.0.0.1/32', pub_unit)
+            self.assertNotIn('::1/128 10.', pub_unit.split('IPAddressAllow=')[1])
+            self.assertNotIn('1.1.1.1/32', pub_unit)
 
     def test_public_http_writes_apache_proxy_and_rolls_back_on_configtest_error(self):
         with tempfile.TemporaryDirectory() as tmp:
