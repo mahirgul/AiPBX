@@ -86,6 +86,8 @@ A restore also goes back in time for call records, recordings and everything els
 container took 39 seconds to snapshot and 11 seconds to restore on the plain `dir` storage driver. Calls in progress drop
 when the container restarts.
 
+For automated snapshot-based E2E runs against a disposable LXD container (`scripts/e2e/run.sh`, using `pristine` and `installed-200` snapshots) and the `v*` release-tag `install-test.yml` workflow, see [Security regression tests](security-regression-tests.md#disposable-installed-systems).
+
 ## Several customers on one server
 
 Running one container per customer, with a super-admin page to manage them, is planned. See the [roadmap](roadmap.md),

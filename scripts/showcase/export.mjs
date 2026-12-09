@@ -19,6 +19,9 @@ const readApis = [
     '/api/cc.php?action=get_status',
     '/api/cc.php?action=get_board_stats&queue=ALL&range=today',
     '/sip-live?poll=1&file=sip-20261114-120000.pcap&offset=0',
+    '/api/backup.php?action=status',
+    '/api/contacts_presence.php',
+    '/api/extensions_status.php',
 ];
 
 // --- a signed-in session ---
@@ -61,6 +64,9 @@ const clean = (html, csrf = '') => {
         .replaceAll('aipbx-showcase.local', 'pbx.northwind.example')
         .replace(/\b10\.218\.49\.\d+\b/g, '192.0.2.10')
         .replace(/\bDemo-[0-9a-f]{12}\b/g, 'demo-only')
+        .replace(/\bAGE-SECRET-KEY-PQ-1[A-Z0-9]+\b/g, 'AGE-SECRET-KEY-PQ-1DEMOONLY00000000000000000000000000000000000000000000000000')
+        .replace(/\bAGE-SECRET-KEY-1[A-Z0-9]{58}\b/g, 'AGE-SECRET-KEY-1DEMOONLY00000000000000000000000000000000000000000000000000')
+        .replace(/\bapbx_[A-Za-z0-9]{16,}\b/g, 'apbx_demo_only_token')
         .replace(/\bdata-pw="[^"]*"/g, 'data-pw="demo-only"')
         .replace(/("sip_password"\s*:\s*")[^"]*(")/g, '$1demo-only$2')
         .replace(/(&quot;sip_password&quot;\s*:\s*&quot;).*?(&quot;)/g, '$1demo-only$2')
@@ -92,6 +98,15 @@ for (const lang of langs) {
         '/dashboard',
         ...fromMenu,
         ...agentForms,
+        '/certificates',
+        '/plugins',
+        '/vpn-server',
+        '/vpn-client',
+        '/backup',
+        '/transports',
+        '/health',
+        '/contacts',
+        '/reverse-proxy',
         '/my-phone',
         '/chat',
         '/apps/sms?n=1&peer=%2B15550142',

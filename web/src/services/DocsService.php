@@ -27,6 +27,7 @@ class DocsService
     /** Documentation pages for optional plugins, grouped at the bottom of the Help sidebar. */
     private const PLUGINS = [
         'plugin-development',
+        'plugin-isolation',
         'auto-dialer',
         'ai-voicemail',
         'assistant',
@@ -78,6 +79,7 @@ class DocsService
         'pbx-tuning' => 'PBX Tuning',
         'phones' => 'Desk Phones',
         'portal' => 'Portal Basics',
+        'post-quantum-cryptography' => 'Post-Quantum Crypto',
         'privacy' => 'Data Privacy',
         'queue-callbacks' => 'Queue Callbacks',
         'queues' => 'Queues & Agents',
@@ -96,6 +98,7 @@ class DocsService
         'vpn' => 'VPN',
         'webrtc-nat' => 'WebRTC & NAT',
         'plugin-development' => 'Developer Guide',
+        'plugin-isolation' => 'Plugin Isolation',
         'ai-voicemail' => 'AI Voicemail',
         'assistant' => 'PBX Assistant',
         'auto-dialer' => 'Auto Dialer',

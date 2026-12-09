@@ -161,6 +161,14 @@ locations are opened to the required helpers; arbitrary web input is not an Apac
 
 Scheduled background scripts run in a hardened `systemd-run` sandbox as the unprivileged user `aipbx-task` with an isolated filesystem, strict resource limits, and private network namespaces (see [Scheduled tasks](scheduled-tasks.md#sandbox-security)).
 
+## Containerless plugin isolation & Safe Mode
+
+Third-party and official plugins can opt into a `"service"` block in `plugin.json` to run inside dedicated `DynamicUser=yes` `systemd` units (`aipbx-plugin-<slug>.service`, `ProtectSystem=strict`, `NoNewPrivileges=yes`, `PrivateNetwork=yes` by default, `LoadCredential=api_token`, `InaccessiblePaths` hiding `/etc/aipbx`, `/etc/asterisk`, `/var/lib/aipbx`, `/etc/ai-pbx*.env`). Communication flows strictly over `/run/aipbx-plugins/<slug>/plugin.sock` (`0660 www-data:www-data`), edge TLS terminates only at Nginx/Apache, and 5 consecutive plugin errors trigger Safe Mode (disabling both the plugin record and systemd unit). See [Containerless plugin isolation](plugin-isolation.md).
+
+## Optional post-quantum cryptography
+
+AiPBX offers configurable post-quantum TLS policies (`web_tls_policy` and `turns_tls_policy` managed by `aipbx-tls-policy` on OpenSSL 3.5+), per-transport optional `tlsv1_3` SIP-TLS (`pbx_transports.tls_method`), `ML-KEM-768 + X25519` `age` remote backups (`age >= 1.3.0`), live WireGuard `PresharedKey` rotation, and OpenVPN `tls-crypt`, verified via `/certificates` live handshake probes and the daily `tls_pqc` health check. See [Post-quantum cryptography](post-quantum-cryptography.md).
+
 ## Read-only external databases
 
 External database queries from Dynamic Routing, the AI Agent and plugins run in read-only sessions with a 2.5-second statement timeout, one statement at a time, values always bound as parameters, and encrypted credentials. Writing needs **Allow writing** on the connection, and then only one `INSERT` or `UPDATE` (used by the auto-dialer's write-back) (see [External databases](external-databases.md#supported-engines-and-security)).

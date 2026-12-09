@@ -282,3 +282,27 @@ sudo journalctl -u aipbx-chat -f
 sudo journalctl -u aipbx-ai -f
 sudo journalctl -u asterisk -f
 ```
+
+---
+
+## 🔐 Security, TLS Policy, Backups, VPN & Plugin Isolation
+
+```bash
+# Post-quantum TLS policy & live handshake probes
+sudo aipbx-tls-policy status
+sudo aipbx-tls-policy apply-web hybrid          # hybrid | strict_tls13 | classical
+sudo aipbx-tls-policy apply-turns default       # default | tls13_only
+sudo aipbx-tls-policy probe 127.0.0.1 8443 http/1.1
+
+# Offsite encrypted backup storage & PQ age key generation
+sudo aipbx-backup-storage age-capability
+sudo aipbx-backup-storage keygen auto           # auto | pq | x25519
+sudo aipbx-backup-storage remote-list
+
+# WireGuard live PSK rotation (no tunnel restart)
+sudo aipbx-vpn peer-rotate-psk <iface> <pubkey>
+
+# Isolated plugin systemd unit & journalctl inspection
+sudo aipbx-plugin-unit status <slug>
+sudo aipbx-plugin-unit logs <slug> 80
+```
