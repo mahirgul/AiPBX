@@ -338,6 +338,38 @@ class PrivilegeIsolationTest(unittest.TestCase):
         self.assertIn('for reserved in root admin mysql mariadb.sys', install_sh)
         self.assertIn('Runtime database user cannot be reserved user', install_sh)
 
+    def test_aipbx_priv_validates_plugin_unit_and_tls_policy_and_vpn_psk(self):
+        priv_sh = (ROOT_DIR / 'conf/sbin/aipbx-priv').read_text()
+
+        # plugin-unit must validate slug format and dispatch via systemd-run
+        self.assertIn('plugin-unit)', priv_sh)
+        self.assertIn('/usr/local/sbin/aipbx-plugin-unit', priv_sh)
+        unit_slug = re.search(r'plugin-unit\).*?match "\$2" \'([^\']+)\'', priv_sh, re.DOTALL)
+        self.assertIsNotNone(unit_slug)
+        self.assertTrue(re.match(unit_slug.group(1), 'auto-dialer'))
+        self.assertFalse(re.match(unit_slug.group(1), '../evil'))
+        self.assertFalse(re.match(unit_slug.group(1), 'bad_slug'))
+
+        # tls-policy must validate strict modes, probe host (Bash ERE), ALPN allowlist, and dispatch apply-turns
+        self.assertIn('tls-policy)', priv_sh)
+        self.assertIn('/usr/local/sbin/aipbx-tls-policy', priv_sh)
+        self.assertIn('match "$1" \'^(hybrid|strict_tls13|classical)$\'', priv_sh)
+        self.assertIn('match "$1" \'^(default|tls13_only)$\'', priv_sh)
+        probe_host = re.search(r'probe\).*?match "\$1" \'([^\']+)\'', priv_sh, re.DOTALL)
+        self.assertIsNotNone(probe_host)
+        bash_re = probe_host.group(1)
+        self.assertTrue(re.match(bash_re, '127.0.0.1'))
+        self.assertTrue(re.match(bash_re, '[::1]'))
+        self.assertFalse(re.match(bash_re, '127.0.0.1;rm -rf /'))
+        check_bash = subprocess.run(
+            ['bash', '-c', '[[ "127.0.0.1" =~ $1 ]] && [[ "[::1]" =~ $1 ]] && ! [[ "evil;x" =~ $1 ]]', '_', bash_re],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(0, check_bash.returncode)
+
+        # vpn must expose peer-rotate-psk in allowlist
+        self.assertIn('peer-rotate-psk', priv_sh)
+
 
 if __name__ == '__main__':
     unittest.main()

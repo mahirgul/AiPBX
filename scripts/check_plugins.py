@@ -54,6 +54,35 @@ VALID_SETTING_TYPES = {
     "url",
 }
 
+SERVICE_RUNTIMES = {"php", "python", "binary"}
+SERVICE_NETWORK_MODES = {"none", "loopback", "outbound"}
+ALLOWED_SERVICE_KEYS = {
+    "runtime",
+    "entry",
+    "network",
+    "memory_max",
+    "cpu_quota",
+    "public_http",
+    "hooks",
+}
+FORBIDDEN_SERVICE_KEYS = {
+    "listen",
+    "port",
+    "ports",
+    "tls",
+    "ssl",
+    "https",
+    "bind",
+    "bind_address",
+    "listen_addr",
+    "listen_port",
+    "host",
+    "address",
+    "addr",
+    "cert",
+    "key",
+}
+
 FORBIDDEN_SQL_KEYWORDS = re.compile(
     r"\b(DROP|TRUNCATE|ALTER|GRANT|REVOKE|INTO\s+OUTFILE|LOAD_FILE|sys_users|sys_settings|sys_api_tokens|sys_plugins)\b",
     re.IGNORECASE,
@@ -77,6 +106,8 @@ class PluginValidator:
         self.warnings: list[str] = []
         self.manifest_data: dict = {}
         self.declared_settings: set[str] = set()
+        self.has_service: bool = False
+        self.service_public_http: bool = False
 
     def add_error(self, message: str) -> None:
         self.errors.append(f"[{self.slug}] ERROR: {message}")
@@ -106,6 +137,7 @@ class PluginValidator:
             return False
 
         self._validate_manifest_fields()
+        self._validate_service()
         self._validate_hooks()
         self._validate_settings_schema()
         self._validate_settings_usage_in_code()
@@ -174,6 +206,98 @@ class PluginValidator:
             if not isinstance(data["scopes"], list) or not all(isinstance(s, str) for s in data["scopes"]):
                 self.add_error("'scopes' must be a list of strings")
 
+    def _validate_service(self) -> None:
+        service = self.manifest_data.get("service")
+        if service is None:
+            self.has_service = False
+            self.service_public_http = False
+            return
+
+        if not isinstance(service, dict):
+            self.add_error("'service' must be a JSON object")
+            return
+
+        self.has_service = True
+
+        # Reject any TCP/TLS/port/listen configuration: isolated plugins listen ONLY on a Unix socket.
+        for key in service:
+            kl = str(key).lower()
+            if kl in FORBIDDEN_SERVICE_KEYS or any(tok in kl for tok in ("listen", "port", "tls", "ssl")):
+                self.add_error(
+                    f"service.{key} is forbidden: isolated plugins listen only on their dedicated Unix socket (no TCP ports or TLS)"
+                )
+            elif key not in ALLOWED_SERVICE_KEYS:
+                self.add_error(
+                    f"Unknown key 'service.{key}'. Supported: {', '.join(sorted(ALLOWED_SERVICE_KEYS))}"
+                )
+
+        runtime = service.get("runtime")
+        if not isinstance(runtime, str) or runtime not in SERVICE_RUNTIMES:
+            self.add_error("service.runtime is required and must be one of: php, python, binary")
+
+        entry = service.get("entry")
+        if not isinstance(entry, str) or not entry.strip():
+            self.add_error("service.entry is required and must be a relative path inside the plugin directory")
+        else:
+            if (
+                entry.startswith("/")
+                or entry.startswith("\\")
+                or entry.endswith("/")
+                or "\x00" in entry
+                or "\\" in entry
+                or ".." in entry.split("/")
+                or not re.fullmatch(r"[A-Za-z0-9._/-]{1,200}", entry)
+            ):
+                self.add_error(f"Invalid service.entry '{entry}': must be a safe relative path with no '..' or leading '/'")
+            else:
+                plugin_real = os.path.realpath(self.plugin_dir)
+                entry_real = os.path.realpath(os.path.join(plugin_real, entry))
+                if entry_real == plugin_real or not entry_real.startswith(plugin_real + os.sep):
+                    self.add_error(f"service.entry '{entry}' escapes plugin directory")
+                elif not os.path.isfile(entry_real):
+                    self.add_error(f"service.entry file not found: '{entry}'")
+
+        network = service.get("network", "none")
+        if not isinstance(network, str) or network not in SERVICE_NETWORK_MODES:
+            self.add_error(
+                f"Invalid service.network '{network}': must be 'none', 'loopback', or 'outbound'"
+            )
+
+        if "memory_max" in service:
+            memory_max = service["memory_max"]
+            if (
+                not isinstance(memory_max, str)
+                or not re.fullmatch(r"[0-9]{1,5}[KMG]", memory_max)
+                or int(memory_max[:-1]) <= 0
+            ):
+                self.add_error(
+                    f"Invalid service.memory_max '{memory_max}': must match ^[0-9]{{1,5}}[KMG]$ (e.g. '256M')"
+                )
+
+        if "cpu_quota" in service:
+            cpu_quota = service["cpu_quota"]
+            if (
+                not isinstance(cpu_quota, str)
+                or not re.fullmatch(r"[0-9]{1,3}%", cpu_quota)
+                or int(cpu_quota[:-1]) <= 0
+            ):
+                self.add_error(
+                    f"Invalid service.cpu_quota '{cpu_quota}': must match ^[0-9]{{1,3}}%$ (e.g. '50%')"
+                )
+
+        if "public_http" in service:
+            if type(service["public_http"]) is not bool:
+                self.add_error("service.public_http must be a boolean")
+            else:
+                self.service_public_http = service["public_http"]
+
+        if "hooks" in service:
+            svc_hooks = service["hooks"]
+            if not isinstance(svc_hooks, list) or not all(
+                isinstance(h, str) and re.fullmatch(r"[A-Za-z0-9_.:*-]{1,64}", h) for h in svc_hooks
+            ):
+                self.add_error("service.hooks must be a list of valid hook names (e.g. ['onCallEnded'])")
+
     def _validate_hooks(self) -> None:
         data = self.manifest_data
         hooks = data.get("hooks")
@@ -206,19 +330,19 @@ class PluginValidator:
                             self.add_error("hooks.admin_page requires a route or settings_schema; admin/page.php was not found")
 
             elif hook_name == "worker":
-                if hook_val:
+                if hook_val and not self.has_service:
                     tick_php = os.path.join(self.plugin_dir, "worker", "tick.php")
                     if not os.path.isfile(tick_php):
                         self.add_error("hooks.worker is enabled, but worker/tick.php was not found")
 
             elif hook_name == "public_endpoints":
-                if hook_val is True:
+                if hook_val is True and not self.service_public_http:
                     public_handler = os.path.join(self.plugin_dir, "public", "handler.php")
                     if not os.path.isfile(public_handler):
                         self.add_error("hooks.public_endpoints is enabled, but public/handler.php was not found")
                 elif isinstance(hook_val, list):
                     # List of custom route endpoints (e.g. ['/widget-api'])
-                    if not is_official:
+                    if not is_official and not self.service_public_http:
                         public_handler = os.path.join(self.plugin_dir, "public", "handler.php")
                         if not os.path.isfile(public_handler):
                             self.add_error("hooks.public_endpoints list specified, but public/handler.php was not found")
@@ -228,8 +352,9 @@ class PluginValidator:
                     self.add_error("hooks.events must be a list of event strings (e.g. ['call.ended'])")
                 else:
                     # In community plugins or standalone plugins with events, events/handler.php should exist
+                    # unless the plugin declares an isolated service daemon handling events over Unix socket.
                     events_handler = os.path.join(self.plugin_dir, "events", "handler.php")
-                    if not os.path.isfile(events_handler) and not is_official:
+                    if not os.path.isfile(events_handler) and not is_official and not self.has_service:
                         self.add_error("hooks.events declared, but events/handler.php was not found")
 
             elif hook_name == "user_page":

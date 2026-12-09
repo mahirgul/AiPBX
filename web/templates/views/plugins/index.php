@@ -91,6 +91,9 @@ $renderPluginCategoryTables = static function (array $listByCat) use ($categorie
                                         <?php else: ?>
                                             <span class="badge badge-warning u-fs-11"><i class="fas fa-users"></i> <?php echo htmlspecialchars(t('plugins.badge_community', 'Community')); ?></span>
                                         <?php endif; ?>
+                                        <?php if (!empty($p['is_isolated'])): ?>
+                                            <span class="badge badge-info u-fs-11"><i class="fas fa-shield-halved"></i> <?php echo htmlspecialchars(t('plugins.badge_isolated', 'Isolated')); ?></span>
+                                        <?php endif; ?>
                                     </div>
                                     <div class="text-muted u-fs-11 u-mt-2">
                                         <code><?php echo htmlspecialchars($p['slug']); ?></code>
@@ -110,9 +113,12 @@ $renderPluginCategoryTables = static function (array $listByCat) use ($categorie
                             <div class="u-fs-13 u-text-main u-mb-4">
                                 <?php echo htmlspecialchars($p['description']); ?>
                             </div>
-                            <?php if (!empty($p['hooks']) || !empty($p['scopes'])): ?>
+                            <?php if (!empty($p['hooks']) || !empty($p['scopes']) || !empty($p['service'])): ?>
                                 <details class="plugin-tech">
                                     <summary><?php echo htmlspecialchars(t('plugins.tech_details', 'Technical details')); ?></summary>
+                                    <?php if (!empty($p['service']) && is_array($p['service'])): ?>
+                                        <div><span class="text-muted"><?php echo htmlspecialchars(t('plugins.tech_isolation', 'Isolation')); ?>:</span> <code><?php echo htmlspecialchars((string)($p['service']['runtime'] ?? '') . ' · network=' . (string)($p['service']['network'] ?? 'none') . ' · mem=' . (string)($p['service']['memory_max'] ?? '256M')); ?></code></div>
+                                    <?php endif; ?>
                                     <?php if (!empty($p['hooks'])): ?>
                                         <div><span class="text-muted"><?php echo htmlspecialchars(t('plugins.tech_hooks', 'Hooks')); ?>:</span> <code><?php echo htmlspecialchars(implode(', ', array_map('strval', array_keys($p['hooks'])))); ?></code></div>
                                     <?php endif; ?>

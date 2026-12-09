@@ -91,6 +91,9 @@ cat > /etc/apache2/sites-available/aipbx.conf << VHOST
     ProxyPass /chat/media/ http://127.0.0.1:8086/media/
     ProxyPassReverse /chat/media/ http://127.0.0.1:8086/media/
 
+    # Isolated plugin HTTP proxies (managed by aipbx-plugin-unit when public_http=true)
+    IncludeOptional /etc/apache2/aipbx/plugins/*.conf
+
     ErrorLog \${APACHE_LOG_DIR}/aipbx_error.log
     Include /etc/apache2/aipbx/provision-log.conf
     CustomLog \${APACHE_LOG_DIR}/aipbx_access.log combined env=!aipbx_phone_log
@@ -112,6 +115,8 @@ cat > /etc/apache2/sites-available/aipbx.conf << VHOST
     SSLCertificateKeyFile /etc/ssl/aipbx/active.key
     SSLProtocol TLSv1.2 TLSv1.3
     SSLHonorCipherOrder on
+    IncludeOptional /etc/apache2/aipbx/tls-policy.conf
+    IncludeOptional /etc/apache2/aipbx/plugins/*.conf
     Header always set Strict-Transport-Security "max-age=31536000"
 
     # Asterisk WebRTC WebSocket Reverse Proxy
@@ -458,6 +463,31 @@ install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-vpn" /usr/local/sb
 # Problem recording (Health checks): Asterisk log + call data of a test, as one masked zip.
 # The zips are read by the portal for the download: group www-data, nothing else.
 install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-diag" /usr/local/sbin/aipbx-diag
+install -o root -g root -m 0750 "$INSTALL_DIR/conf/sbin/aipbx-tls-policy" /usr/local/sbin/aipbx-tls-policy
+install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-plugin-unit" /usr/local/sbin/aipbx-plugin-unit
+
+# Post-Quantum TLS policy drop-ins & containerless plugin isolation directories
+install -d -o root -g root -m 0755 /etc/aipbx /etc/apache2/aipbx /etc/nginx/aipbx-stream.d
+install -d -o root -g www-data -m 0750 /etc/aipbx/plugins /etc/apache2/aipbx/plugins
+install -d -o root -g root -m 0755 /var/lib/aipbx-plugin-code
+install -d -o root -g root -m 0711 /run/aipbx-plugins
+cat > /etc/tmpfiles.d/aipbx-plugins.conf << 'PLUGINTMP'
+d /run/aipbx-plugins 0711 root root -
+PLUGINTMP
+systemd-tmpfiles --create /etc/tmpfiles.d/aipbx-plugins.conf 2>/dev/null || true
+
+WEB_TLS_POLICY=$(mysql -sN asterisk -e "SELECT setting_value FROM sys_settings WHERE setting_key='web_tls_policy' LIMIT 1;" 2>/dev/null | tr -cd 'a-z0-9_' || true)
+case "$WEB_TLS_POLICY" in
+    hybrid|strict_tls13|classical) ;;
+    *) WEB_TLS_POLICY="hybrid" ;;
+esac
+/usr/local/sbin/aipbx-tls-policy apply-web "$WEB_TLS_POLICY" --no-reload || warn "Could not apply Web TLS policy: $WEB_TLS_POLICY"
+
+if [[ -f "$INSTALL_DIR/web/src/core/PluginManager.php" ]]; then
+    php -r "require '$INSTALL_DIR/web/config.php'; require_once '$INSTALL_DIR/web/src/core/PluginManager.php'; foreach (PluginManager::allPlugins() as \$p) { if (!empty(\$p['enabled']) && !empty(\$p['is_isolated'])) { echo \$p['slug'], PHP_EOL; } }" 2>/dev/null | while read -r pslug; do
+        [[ -n "$pslug" ]] && /usr/local/sbin/aipbx-plugin-unit enable "$pslug" || warn "Could not sync isolated plugin unit: $pslug"
+    done
+fi
 install -d -o root -g www-data -m 0750 /var/lib/aipbx/diag
 chown -R root:www-data /var/lib/aipbx/diag  # after the chown -R of 04-directories.sh
 # The server's own address (Network settings); a change on trial goes back at a reboot.
