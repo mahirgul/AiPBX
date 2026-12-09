@@ -15,19 +15,11 @@ on:
       - 'signaling/**'
       - 'engine/**'
       - 'plugins/**'
-      - 'scripts/check_plugins.py'
-      - 'scripts/test_check_plugins.py'
-      - 'scripts/i18n.py'
-      - 'scripts/test_proxy_https.py'
-      - 'conf/sbin/aipbx-proxy-https'
-      - 'conf/sbin/aipbx-netcfg'
-      - 'scripts/test_aipbx_netcfg.py'
-      - 'conf/sbin/aipbx-log-init'
-      - 'scripts/test_log_paths.py'
-      - 'conf/sbin/aipbx-system-state'
-      - 'scripts/test_system_state.py'
-      - 'scripts/test_privilege_isolation.py'
+      - 'conf/sbin/**'
       - 'conf/asterisk/cli_permissions.conf'
+      - 'scripts/check_plugins.py'
+      - 'scripts/i18n.py'
+      - 'scripts/test_*.py'
       - '.github/workflows/web-ci.yml'
   pull_request:
     paths:
@@ -37,19 +29,11 @@ on:
       - 'signaling/**'
       - 'engine/**'
       - 'plugins/**'
-      - 'scripts/check_plugins.py'
-      - 'scripts/test_check_plugins.py'
-      - 'scripts/i18n.py'
-      - 'scripts/test_proxy_https.py'
-      - 'conf/sbin/aipbx-proxy-https'
-      - 'conf/sbin/aipbx-netcfg'
-      - 'scripts/test_aipbx_netcfg.py'
-      - 'conf/sbin/aipbx-log-init'
-      - 'scripts/test_log_paths.py'
-      - 'conf/sbin/aipbx-system-state'
-      - 'scripts/test_system_state.py'
-      - 'scripts/test_privilege_isolation.py'
+      - 'conf/sbin/**'
       - 'conf/asterisk/cli_permissions.conf'
+      - 'scripts/check_plugins.py'
+      - 'scripts/i18n.py'
+      - 'scripts/test_*.py'
       - '.github/workflows/web-ci.yml'
   workflow_dispatch:
 
@@ -223,5 +207,9 @@ jobs:
         run: python3 scripts/test_log_paths.py && python3 scripts/test_system_state.py
       - name: Privilege isolation security tests (P1.3 / P1.4)
         run: python3 scripts/test_privilege_isolation.py
+      - name: TLS policy & PQC unit tests
+        run: python3 scripts/test_tls_policy.py
+      - name: Plugin isolation security tests
+        run: python3 scripts/test_plugin_isolation.py
       - name: Validate catalog plugins
         run: python3 scripts/check_plugins.py --no-php-lint
