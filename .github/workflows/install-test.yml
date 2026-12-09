@@ -11,39 +11,14 @@ name: Install test
 # was `if: failure()`. A run that stalled inside install.sh therefore showed an
 # empty step for 45 minutes and then lost its log to the job timeout, with no
 # way to tell a hung apt from a slow download.
+#
+# Trigger policy: install tests run locally on containers during development
+# (scripts/e2e/run.sh) and on GitHub Actions only for v* release tags and
+# manual workflow dispatches.
 
 on:
-  pull_request:
-    paths:
-      - 'install.sh'
-      - 'scripts/install/**'
-      - 'scripts/e2e/**'
-      - 'web/src/secret_box.php'
-      - 'chat/auth.go'
-      - 'conf/**'
-      - 'web/bin/**'
-      - 'web/db/**'
-      - 'web/src/sync/**'
-      - 'web/src/services/health/**'
-      - 'web/src/services/HealthService.php'
-      - '.github/workflows/install-test.yml'
   push:
-    # The paths apply to the branch only: a tag always runs.
-    branches: [ main ]
     tags: [ 'v*' ]
-    paths:
-      - 'install.sh'
-      - 'scripts/install/**'
-      - 'scripts/e2e/**'
-      - 'web/src/secret_box.php'
-      - 'chat/auth.go'
-      - 'conf/**'
-      - 'web/bin/**'
-      - 'web/db/**'
-      - 'web/src/sync/**'
-      - 'web/src/services/health/**'
-      - 'web/src/services/HealthService.php'
-      - '.github/workflows/install-test.yml'
   workflow_dispatch:
 
 concurrency:

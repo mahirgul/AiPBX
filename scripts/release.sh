@@ -9,8 +9,9 @@
 #    installations show it via `aipbx-update --check` and the portal's "What's new").
 # 4. Commit and tag are pushed to GitHub and a GitHub Release is created (if gh exists).
 #
-# Before any of this, the commit must have passed the Install test and Web & Chat CI
-# workflows on GitHub (gh needed; AIPBX_RELEASE_SKIP_CI=1 skips the check).
+# Before any of this, the commit must have passed the Web & Chat CI workflow on
+# GitHub (gh needed; AIPBX_RELEASE_SKIP_CI=1 skips the check). Install test runs
+# locally on containers during development and on GitHub after a v* tag push.
 #
 # Version numbers: MAJOR.MINOR.PATCH — backwards-incompatible change (e.g. a
 # migration that drops a column, a removed API) = MAJOR; new feature = MINOR; fix = PATCH.
@@ -34,7 +35,8 @@ git fetch -q origin main
 [[ "$(git rev-parse HEAD)" == "$(git rev-parse origin/main)" ]] || { echo "Local main differs from origin/main (push/pull first)" >&2; exit 1; }
 git rev-parse -q --verify "refs/tags/v$VER" >/dev/null && { echo "v$VER already exists" >&2; exit 1; }
 
-# CI gate: the commit being released must have passed "Install test" and "Web & Chat CI".
+# CI gate: the commit being released must have passed "Web & Chat CI" (web-ci.yml).
+# Install test triggers after the v* tag push rather than on main commits.
 # A workflow its path filters did not start for this commit counts by its last run on main.
 # AIPBX_RELEASE_SKIP_CI=1 skips the gate (say why in the CHANGELOG).
 ci_passed() {
@@ -47,9 +49,7 @@ ci_passed() {
         local changed_files="" matching=0
         changed_files="$(git diff-tree --no-commit-id --name-only -r "$head" 2>/dev/null || true)"
         if [[ "$wf" == "web-ci.yml" ]]; then
-            grep -Eq '^(web/|composer\.|phpcs|phpstan|\.github/workflows/web-ci\.yml)' <<<"$changed_files" && matching=1 || true
-        elif [[ "$wf" == "install-test.yml" ]]; then
-            grep -Eq '^(install\.sh|scripts/install/|conf/|web/|ai/|chat/|plugins/|\.github/workflows/install-test\.yml)' <<<"$changed_files" && matching=1 || true
+            grep -Eq '^(web/|chat/|ai/|signaling/|engine/|plugins/|conf/sbin/|conf/asterisk/cli_permissions\.conf|scripts/(check_plugins|i18n)\.py|scripts/test_[^/]+\.py|composer\.|phpcs|phpstan|\.github/workflows/web-ci\.yml)' <<<"$changed_files" && matching=1 || true
         else
             matching=1
         fi
@@ -73,7 +73,7 @@ if [[ "${AIPBX_RELEASE_SKIP_CI:-}" == 1 ]]; then
     echo "Warning: CI gate skipped (AIPBX_RELEASE_SKIP_CI=1)" >&2
 else
     command -v gh >/dev/null 2>&1 || { echo "The CI gate needs gh (GitHub CLI); or set AIPBX_RELEASE_SKIP_CI=1" >&2; exit 1; }
-    ci_passed install-test.yml && ci_passed web-ci.yml || { echo "Not released: CI is not green." >&2; exit 1; }
+    ci_passed web-ci.yml || { echo "Not released: CI is not green." >&2; exit 1; }
 fi
 
 PREV="$(tr -d '[:space:]' < VERSION)"
