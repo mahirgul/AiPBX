@@ -372,6 +372,101 @@ class PluginValidatorTests(unittest.TestCase):
             v = PluginValidator(path, slug=slug, check_php_syntax=False)
             self.assertTrue(v.validate(), v.errors)
 
+    def test_valid_php_service_plugin_minimal(self):
+        slug = "iso-php"
+        manifest = valid_manifest(
+            slug,
+            service={"runtime": "php", "entry": "service.php"},
+        )
+        files = {
+            "plugin.json": manifest,
+            "service.php": "<?php return [];",
+        }
+        with TempPluginTree(slug, files) as path:
+            v = PluginValidator(path, slug=slug, check_php_syntax=False)
+            self.assertTrue(v.validate(), v.errors)
+
+    def test_valid_python_service_plugin_with_hooks_and_public_http(self):
+        slug = "iso-py"
+        manifest = valid_manifest(
+            slug,
+            hooks={"events": ["call.ended"], "public_endpoints": True},
+            service={
+                "runtime": "python",
+                "entry": "bin/server.py",
+                "network": "loopback",
+                "memory_max": "128M",
+                "cpu_quota": "25%",
+                "public_http": True,
+                "hooks": ["onCallEnded"],
+            },
+        )
+        files = {
+            "plugin.json": manifest,
+            "bin/server.py": "print('ok')\n",
+        }
+        with TempPluginTree(slug, files) as path:
+            v = PluginValidator(path, slug=slug, check_php_syntax=False)
+            self.assertTrue(v.validate(), v.errors)
+
+    def test_valid_binary_service_plugin_outbound(self):
+        slug = "iso-bin"
+        manifest = valid_manifest(
+            slug,
+            service={
+                "runtime": "binary",
+                "entry": "daemon",
+                "network": "outbound",
+                "memory_max": "512M",
+                "cpu_quota": "100%",
+            },
+        )
+        files = {
+            "plugin.json": manifest,
+            "daemon": "ELF",
+        }
+        with TempPluginTree(slug, files) as path:
+            v = PluginValidator(path, slug=slug, check_php_syntax=False)
+            self.assertTrue(v.validate(), v.errors)
+
+    def test_service_rejects_invalid_runtime_and_network(self):
+        slug = "iso-bad"
+        for bad_service in (
+            {"runtime": "node", "entry": "app.js"},
+            {"entry": "service.php"},
+            {"runtime": "php", "entry": "service.php", "network": "internet"},
+            {"runtime": "php", "entry": "service.php", "memory_max": "256MB"},
+            {"runtime": "php", "entry": "service.php", "memory_max": "0M"},
+            {"runtime": "php", "entry": "service.php", "cpu_quota": "50"},
+            {"runtime": "php", "entry": "service.php", "cpu_quota": "0%"},
+            {"runtime": "php", "entry": "service.php", "public_http": "yes"},
+            {"runtime": "php", "entry": "service.php", "hooks": "onCallEnded"},
+        ):
+            manifest = valid_manifest(slug, service=bad_service)
+            with TempPluginTree(slug, {"plugin.json": manifest, "service.php": "<?php", "app.js": ""}) as path:
+                v = PluginValidator(path, slug=slug, check_php_syntax=False)
+                self.assertFalse(v.validate(), f"Expected failure for {bad_service}")
+
+    def test_service_rejects_entry_path_traversal_and_missing_file(self):
+        slug = "iso-traversal"
+        for bad_entry in ("../outside.php", "/etc/passwd", "sub/../escape.php", "missing.php"):
+            manifest = valid_manifest(slug, service={"runtime": "php", "entry": bad_entry})
+            with TempPluginTree(slug, {"plugin.json": manifest, "service.php": "<?php"}) as path:
+                v = PluginValidator(path, slug=slug, check_php_syntax=False)
+                self.assertFalse(v.validate(), f"Expected rejection for entry={bad_entry}")
+
+    def test_service_rejects_tcp_port_listen_and_tls_keys(self):
+        slug = "iso-netkeys"
+        for bad_key in ("listen", "port", "ports", "tls", "ssl", "https", "listen_port", "tls_cert"):
+            manifest = valid_manifest(
+                slug,
+                service={"runtime": "php", "entry": "service.php", bad_key: "127.0.0.1:8080"},
+            )
+            with TempPluginTree(slug, {"plugin.json": manifest, "service.php": "<?php"}) as path:
+                v = PluginValidator(path, slug=slug, check_php_syntax=False)
+                self.assertFalse(v.validate(), f"Expected rejection for forbidden key={bad_key}")
+                self.assertTrue(any("Unix socket" in e for e in v.errors), v.errors)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

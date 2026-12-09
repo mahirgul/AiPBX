@@ -73,6 +73,31 @@ case "$cmd" in
         fi
         ;;
 
+    plugin-unit)
+        # plugin-unit sync|enable|disable|restart|remove|status|logs SLUG [LINES]
+        [ $# -ge 2 ] && [ $# -le 3 ] || die "usage: plugin-unit sync|enable|disable|restart|remove|status|logs SLUG [LINES]"
+        case "$1" in
+            sync|enable|disable|restart|remove|status)
+                [ $# -eq 2 ] || die "usage: plugin-unit $1 SLUG"
+                match "$2" '^[a-z0-9][a-z0-9-]{0,47}$'
+                ;;
+            logs)
+                match "$2" '^[a-z0-9][a-z0-9-]{0,47}$'
+                [ $# -eq 2 ] || match "$3" '^[0-9]{1,4}$'
+                ;;
+            *)
+                die "invalid plugin-unit operation: $1"
+                ;;
+        esac
+        [ -x /usr/local/sbin/aipbx-plugin-unit ] || die "aipbx-plugin-unit not found"
+        if command -v systemd-run >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+            exec systemd-run --pipe --wait --service-type=exec -q \
+                /usr/local/sbin/aipbx-plugin-unit "$@"
+        else
+            exec /usr/local/sbin/aipbx-plugin-unit "$@"
+        fi
+        ;;
+
     asterisk-conf)
         # asterisk-conf write FILE < content
         [ $# -eq 2 ] && [ "$1" = write ] || die "usage: asterisk-conf write FILE < content"
@@ -378,10 +403,47 @@ case "$cmd" in
         # value (profiles arrive on stdin) and is what holds the keys; "run" is for its
         # own systemd unit and is not offered here.
         case "${1:-}" in
-            status|server-set|peer-add|peer-del|peer-profile|peer-yealink|tunnel-add|tunnel-set|tunnel-del|log) ;;
+            status|server-set|peer-add|peer-del|peer-profile|peer-rotate-psk|peer-yealink|tunnel-add|tunnel-set|tunnel-del|log) ;;
             *) die "unknown vpn command: ${1:-<empty>}" ;;
         esac
         exec /usr/local/sbin/aipbx-vpn "$@"
+        ;;
+
+    tls-policy)
+        sub="${1:-}"
+        [ -n "$sub" ] && shift || die "usage: tls-policy apply-web|apply-turns|status|probe ..."
+        case "$sub" in
+            status)
+                [ $# -eq 0 ] || die "unexpected tls-policy status arguments"
+                exec /usr/local/sbin/aipbx-tls-policy status
+                ;;
+            probe)
+                [ $# -ge 2 ] && [ $# -le 3 ] || die "usage: tls-policy probe HOST PORT [ALPN]"
+                match "$1" '^(\[[0-9A-Fa-f:]+\]|[A-Za-z0-9.:_-]{1,253})$'
+                match "$2" '^[0-9]{1,5}$'
+                if [ $# -eq 3 ]; then
+                    match "$3" '^(http/1\.1|h2,http/1\.1|stun\.turn)$'
+                fi
+                exec /usr/local/sbin/aipbx-tls-policy probe "$@"
+                ;;
+            apply-web)
+                [ $# -eq 1 ] || die "usage: tls-policy apply-web <hybrid|strict_tls13|classical>"
+                match "$1" '^(hybrid|strict_tls13|classical)$'
+                exec /usr/local/sbin/aipbx-tls-policy apply-web "$1"
+                ;;
+            apply-turns)
+                [ $# -eq 1 ] || die "usage: tls-policy apply-turns <default|tls13_only>"
+                match "$1" '^(default|tls13_only)$'
+                # coturn's /etc/turnserver.conf sits outside Apache's ReadWritePaths; run as transient unit.
+                if command -v systemd-run >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+                    exec systemd-run --pipe --wait --service-type=exec -q \
+                        /usr/local/sbin/aipbx-tls-policy apply-turns "$1"
+                else
+                    exec /usr/local/sbin/aipbx-tls-policy apply-turns "$1"
+                fi
+                ;;
+            *) die "unknown tls-policy command: $sub" ;;
+        esac
         ;;
 
     *)
