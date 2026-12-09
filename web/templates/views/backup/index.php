@@ -9,7 +9,8 @@ $js_text = [];
 foreach (['creating', 'btn_create', 'upload_choose', 'upload_progress', 'upload_checking', 'upload_failed', 'confirm_delete',
     'kind_uploaded', 'kind_safety', 'btn_download', 'btn_restore', 'btn_delete', 'empty', 'restore_title', 'state_signin',
     'state_running', 'state_done', 'state_failed', 'policy_request_failed', 'kind_encrypted',
-    'storage_invalid', 'storage_failed', 'storage_import', 'storage_no_results', 'pull_running', 'pull_success', 'pull_failed'] as $k) {
+    'storage_invalid', 'storage_failed', 'storage_import', 'storage_no_results', 'pull_running', 'pull_success', 'pull_failed',
+    'storage_scheme_pq', 'storage_scheme_x25519'] as $k) {
     $js_text[$k] = t('backup.' . $k);
 }
 ?>
@@ -64,6 +65,24 @@ foreach (['creating', 'btn_create', 'upload_choose', 'upload_progress', 'upload_
     <details class="u-mb-20">
         <summary><?php echo t('backup.storage_title'); ?></summary>
         <p class="u-muted u-fs-12"><?php echo t('backup.storage_help'); ?></p>
+        <?php
+            $bkKeyType = (string) ($storage['key_type'] ?? 'none');
+            $bkAgePq = !empty($storage['pq_supported']);
+            $bkAgeVer = (string) ($storage['age_version'] ?? '');
+        ?>
+        <div class="u-flex-gap u-wrap u-ai-center u-mb-10">
+            <?php if ($bkKeyType === 'pq'): ?>
+                <span class="badge badge-success"><?php echo t('backup.storage_scheme_label'); ?>: <?php echo t('backup.storage_scheme_pq'); ?></span>
+            <?php elseif ($bkKeyType === 'x25519'): ?>
+                <span class="badge badge-info"><?php echo t('backup.storage_scheme_label'); ?>: <?php echo t('backup.storage_scheme_x25519'); ?></span>
+            <?php else: ?>
+                <span class="badge badge-secondary"><?php echo t('backup.storage_scheme_label'); ?>: <?php echo t('backup.storage_scheme_none'); ?></span>
+            <?php endif; ?>
+            <span class="badge <?php echo $bkAgePq ? 'badge-success' : 'badge-secondary'; ?>">
+                <?php echo $bkAgePq ? t('backup.storage_age_pq_ready') : t('backup.storage_age_pq_unavailable'); ?>
+                <?php if ($bkAgeVer !== ''): ?>(<?php echo htmlspecialchars($bkAgeVer); ?>)<?php endif; ?>
+            </span>
+        </div>
         <form id="bk-storage-form" class="u-flex-gap u-wrap u-ai-flex-end u-mb-20">
             <?php foreach (['type' => ['none', 's3', 'sftp', 'ftp', 'ftps', 'nfs'], 'mode' => ['archive', 'restic']] as $control => $options): ?>
                 <div class="form-group u-m-0">
@@ -101,7 +120,19 @@ foreach (['creating', 'btn_create', 'upload_choose', 'upload_progress', 'upload_
                 </div>
             <?php endforeach; ?>
             <?php echo uiSaveButton(); ?>
+            <button type="button" class="btn btn-secondary btn-sm" id="bk-storage-keygen" data-storage-show="encrypted" hidden>
+                <i class="fas fa-key"></i> <?php echo t('backup.storage_keygen'); ?>
+            </button>
         </form>
+        <div id="bk-keygen-output" class="alert alert-warning u-mb-10 u-fs-12" hidden>
+            <i class="fas fa-key"></i>
+            <div>
+                <div class="u-fw-600 u-mb-4"><?php echo t('backup.storage_keygen_title'); ?> (<span id="bk-keygen-scheme"></span>)</div>
+                <div><?php echo t('backup.storage_keygen_secret'); ?>: <code id="bk-keygen-secret" class="u-user-select-all"></code></div>
+                <div><?php echo t('backup.storage_keygen_recipient'); ?>: <code id="bk-keygen-recipient" class="u-user-select-all"></code></div>
+                <div class="u-muted u-mt-4"><?php echo t('backup.storage_keygen_save_hint'); ?></div>
+            </div>
+        </div>
         <div class="u-flex-gap u-wrap">
             <button type="button" class="btn btn-secondary btn-sm" data-backup-storage-action="storage-test"><?php echo t('backup.storage_test'); ?></button>
             <button type="button" class="btn btn-secondary btn-sm" data-backup-storage-action="remote-list"><?php echo t('backup.storage_remote_list'); ?></button>

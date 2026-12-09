@@ -72,7 +72,7 @@ $result = match ($action) {
     'upload_finish' => (is_string($recoveryKey)
         ? BackupService::uploadFinish((string) ($_POST['token'] ?? ''), trim($recoveryKey))
         : ['success' => false, 'error' => t('backup.storage_invalid')]),
-    'storage-configure', 'storage-test', 'remote-list', 'remote-pull', 'snapshot-list', 'snapshot-pull' => BackupService::storageAction($action, $_POST),
+    'storage-configure', 'storage-test', 'storage-keygen', 'remote-list', 'remote-pull', 'snapshot-list', 'snapshot-pull' => BackupService::storageAction($action, $_POST),
     'restore' => BackupService::restore($_POST, (int) ($_SESSION['user_id'] ?? 0)),
     default => null,
 };

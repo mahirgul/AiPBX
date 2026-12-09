@@ -38,7 +38,7 @@
         <?php foreach ($custom as $c): ?>
             <tr>
                 <td><?php echo h($c['name']); ?><?php if ($c['external_address'] !== ''): ?><div class="u-muted u-fs-11"><?php echo h($c['external_address']); ?></div><?php endif; ?></td>
-                <td><?php echo h(strtoupper((string) $c['protocol'])); ?></td>
+                <td><?php echo h(strtoupper((string) $c['protocol'])); ?><?php if (($c['protocol'] ?? '') === 'tls' && !empty($c['tls_method'])): ?> <span class="badge badge-info u-ml-8"><?php echo h((string) $c['tls_method']); ?></span><?php endif; ?></td>
                 <td><?php echo h($c['bind_addr']); ?></td>
                 <td><?php echo (int) $c['port']; ?></td>
                 <td><?php echo uiBoolBadge(!empty($c['is_active']), t('transports.state_on'), t('transports.state_off')); ?></td>
@@ -128,10 +128,22 @@
                     <input type="text" name="external_address" id="custom_external" class="form-control" maxlength="255">
                     <small class="u-hint"><?php echo t('transports.field_external_help'); ?></small>
                 </div>
-                <div class="form-group" id="custom_verify_group" style="display:none;">
-                    <label class="u-check-label u-mb-12">
-                        <input type="checkbox" name="verify_server" id="custom_verify_server" value="1" class="u-accent"> <?php echo t('transports.field_verify_server', 'Verify Server Certificate (TLS)'); ?>
-                    </label>
+                <div id="custom_verify_group" style="display:none;">
+                    <div class="form-group">
+                        <label class="form-label"><?php echo t('transports.field_tls_method'); ?></label>
+                        <select name="tls_method" id="custom_tls_method" class="form-control">
+                            <option value=""><?php echo t('transports.tls_method_inherit'); ?></option>
+                            <option value="tlsv1_2">TLSv1.2</option>
+                            <option value="tlsv1_2,tlsv1_3">TLSv1.2 + TLSv1.3</option>
+                            <option value="tlsv1_3">TLSv1.3 (PQC-capable)</option>
+                        </select>
+                        <small class="u-hint"><?php echo t('transports.field_tls_method_help'); ?></small>
+                    </div>
+                    <div class="form-group">
+                        <label class="u-check-label u-mb-12">
+                            <input type="checkbox" name="verify_server" id="custom_verify_server" value="1" class="u-accent"> <?php echo t('transports.field_verify_server', 'Verify Server Certificate (TLS)'); ?>
+                        </label>
+                    </div>
                 </div>
                 <label class="u-check-label u-mb-12">
                     <input type="checkbox" name="is_active" id="custom_active" value="1" class="u-accent" checked> <?php echo t('transports.state_on'); ?>

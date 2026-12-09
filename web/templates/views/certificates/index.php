@@ -217,6 +217,98 @@ $is_le = $st['mode'] === 'letsencrypt' && $st['le_lineage'];
     </form>
 </div>
 
+<!-- Post-Quantum TLS Policy -->
+<div class="card">
+    <div class="card-header"><div class="card-title"><i class="fas fa-shield-halved u-primary"></i> <?php echo t('pqc.card_title'); ?></div></div>
+    <div class="u-p-16-20">
+        <p class="u-fs-12 u-mt-0"><?php echo t('pqc.card_intro'); ?></p>
+        <div class="u-flex-gap u-wrap u-ai-center u-mb-16">
+            <span class="badge <?php echo !empty($pqc['pq_kem_supported']) ? 'badge-success' : 'badge-secondary'; ?>">
+                <?php echo t('pqc.cap_openssl'); ?>:
+                <?php echo !empty($pqc['pq_kem_supported']) ? h(implode(', ', (array) ($pqc['supported_pq_groups'] ?? []))) : t('pqc.cap_unavailable'); ?>
+                <?php if (!empty($pqc['openssl_version'])): ?>(<?php echo h((string) $pqc['openssl_version']); ?>)<?php endif; ?>
+            </span>
+            <span class="badge <?php echo !empty($pqc['nginx_preread_present']) ? 'badge-success' : 'badge-secondary'; ?>">
+                <?php echo t('pqc.cap_nginx_preread'); ?>: <?php echo !empty($pqc['nginx_preread_present']) ? t('pqc.state_active') : t('pqc.state_default'); ?>
+            </span>
+            <?php $ageCap = (array) ($pqc['age'] ?? []); ?>
+            <span class="badge <?php echo !empty($ageCap['pq_supported']) ? 'badge-success' : 'badge-info'; ?>">
+                <?php echo t('pqc.cap_age'); ?>: <?php echo h((string) ($ageCap['scheme'] ?? 'X25519')); ?>
+                <?php if (!empty($ageCap['version'])): ?>(<?php echo h((string) $ageCap['version']); ?>)<?php endif; ?>
+            </span>
+            <?php $turnsTls13 = !empty($pqc['turns_tls13_supported']); ?>
+            <span class="badge <?php echo $turnsTls13 ? 'badge-success' : 'badge-info'; ?>">
+                <?php echo t('pqc.cap_turns'); ?>: <?php echo $turnsTls13 ? t('pqc.turns_tls13_ready') : t('pqc.turns_tls12_max'); ?>
+            </span>
+            <?php if (!empty($pqc['turns_has_ec_curve_name'])): ?>
+                <span class="badge badge-danger"><?php echo t('pqc.warn_turn_ec_curve'); ?></span>
+            <?php endif; ?>
+        </div>
+
+        <form method="POST" class="cert-form u-mb-16" autocomplete="off">
+            <input type="hidden" name="csrf_token" value="<?php echo h($csrf_token); ?>">
+            <input type="hidden" name="action" value="tls_policy">
+            <div class="u-grid-2">
+                <div class="form-group">
+                    <label class="form-label" for="pqc_web_policy"><?php echo t('pqc.field_web_policy'); ?></label>
+                    <select name="web_tls_policy" id="pqc_web_policy" class="form-control">
+                        <option value="hybrid" <?php echo (($pqc['web_mode'] ?? 'hybrid') === 'hybrid') ? 'selected' : ''; ?>><?php echo t('pqc.web_mode_hybrid'); ?></option>
+                        <option value="strict_tls13" <?php echo (($pqc['web_mode'] ?? '') === 'strict_tls13') ? 'selected' : ''; ?>><?php echo t('pqc.web_mode_strict_tls13'); ?></option>
+                        <option value="classical" <?php echo (($pqc['web_mode'] ?? '') === 'classical') ? 'selected' : ''; ?>><?php echo t('pqc.web_mode_classical'); ?></option>
+                    </select>
+                    <div class="u-hint"><?php echo t('pqc.web_policy_help'); ?></div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="pqc_turns_policy"><?php echo t('pqc.field_turns_policy'); ?></label>
+                    <select name="turns_tls_policy" id="pqc_turns_policy" class="form-control">
+                        <option value="default" <?php echo (($pqc['turns_mode'] ?? 'default') === 'default') ? 'selected' : ''; ?>><?php echo t('pqc.turns_mode_default'); ?></option>
+                        <option value="tls13_only" <?php echo (($pqc['turns_mode'] ?? '') === 'tls13_only') ? 'selected' : ''; ?> <?php echo !$turnsTls13 ? 'disabled' : ''; ?>>
+                            <?php echo $turnsTls13 ? t('pqc.turns_mode_tls13_only') : t('pqc.turns_mode_tls13_only_unavailable'); ?>
+                        </option>
+                    </select>
+                    <div class="u-hint"><?php echo t('pqc.turns_policy_help'); ?></div>
+                </div>
+            </div>
+            <button type="submit" class="btn btn-primary"><i class="fas fa-save"></i> <?php echo t('pqc.btn_apply'); ?></button>
+        </form>
+
+        <form method="POST" class="cert-form u-flex-gap u-wrap u-ai-flex-end" autocomplete="off">
+            <input type="hidden" name="csrf_token" value="<?php echo h($csrf_token); ?>">
+            <input type="hidden" name="action" value="tls_probe">
+            <div class="form-group u-m-0">
+                <label class="form-label" for="pqc_probe_target"><?php echo t('pqc.field_probe_target'); ?></label>
+                <select name="probe_target" id="pqc_probe_target" class="form-control">
+                    <option value="web" <?php echo ($probe_target ?? 'web') === 'web' ? 'selected' : ''; ?>><?php echo t('pqc.probe_web'); ?></option>
+                    <option value="turns" <?php echo ($probe_target ?? '') === 'turns' ? 'selected' : ''; ?>><?php echo t('pqc.probe_turns'); ?></option>
+                    <option value="coturn" <?php echo ($probe_target ?? '') === 'coturn' ? 'selected' : ''; ?>><?php echo t('pqc.probe_coturn'); ?></option>
+                </select>
+            </div>
+            <button type="submit" class="btn btn-secondary"><i class="fas fa-stethoscope"></i> <?php echo t('pqc.btn_probe'); ?></button>
+        </form>
+
+        <?php if (!empty($probe_result) && is_array($probe_result)): ?>
+            <div class="u-mt-12">
+                <?php echo uiTableOpen([]); ?>
+                    <tr><td class="u-muted u-w-220"><?php echo t('pqc.probe_endpoint'); ?></td><td class="u-mono u-fs-12"><?php echo h(($probe_result['host'] ?? '127.0.0.1') . ':' . (int) ($probe_result['port'] ?? 0)); ?></td></tr>
+                    <tr><td class="u-muted"><?php echo t('pqc.probe_protocol'); ?></td><td><?php echo h((string) ($probe_result['protocol'] ?: '—')); ?></td></tr>
+                    <tr><td class="u-muted"><?php echo t('pqc.probe_cipher'); ?></td><td class="u-mono u-fs-12"><?php echo h((string) ($probe_result['cipher'] ?: '—')); ?></td></tr>
+                    <tr>
+                        <td class="u-muted"><?php echo t('pqc.probe_group'); ?></td>
+                        <td>
+                            <span class="u-mono u-fs-12"><?php echo h((string) ($probe_result['group'] ?: '—')); ?></span>
+                            <?php if (!empty($probe_result['ok'])): ?>
+                                <span class="badge <?php echo !empty($probe_result['pq_negotiated']) ? 'badge-success' : 'badge-secondary'; ?> u-fs-11 u-ml-8">
+                                    <?php echo !empty($probe_result['pq_negotiated']) ? t('pqc.probe_badge_pq') : t('pqc.probe_badge_classical'); ?>
+                                </span>
+                            <?php endif; ?>
+                        </td>
+                    </tr>
+                <?php echo uiTableClose(); ?>
+            </div>
+        <?php endif; ?>
+    </div>
+</div>
+
 <!-- Self-signed -->
 <?php if ($st['mode'] !== 'selfsigned'): ?>
 <div class="card">

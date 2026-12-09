@@ -1,0 +1,562 @@
+#!/usr/bin/python3 -I
+"""Manage optional Post-Quantum TLS policy for Apache, Nginx stream preread, and coturn."""
+
+import fcntl
+import grp
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+
+APACHE_DIR = Path('/etc/apache2/aipbx')
+APACHE_MAIN_CONF = Path('/etc/apache2/apache2.conf')
+NGINX_MAIN_CONF = Path('/etc/nginx/nginx.conf')
+NGINX_STREAM_CONF = Path('/etc/nginx/aipbx-stream.conf')
+NGINX_STREAM_DIR = Path('/etc/nginx/aipbx-stream.d')
+COTURN_CONF = Path('/etc/turnserver.conf')
+ENV_FILE = Path('/etc/ai-pbx.env')
+
+WEB_MODES = ('hybrid', 'strict_tls13', 'classical')
+TURNS_MODES = ('default', 'tls13_only')
+PQ_GROUPS = ('X25519MLKEM768', 'SecP256r1MLKEM768')
+HYBRID_GROUPS = 'X25519MLKEM768:SecP256r1MLKEM768:X25519:prime256v1:secp384r1'
+STRICT_TLS13_GROUPS = 'X25519MLKEM768:SecP256r1MLKEM768:X25519:prime256v1'
+CLASSICAL_GROUPS = 'X25519:prime256v1:secp384r1'
+ALLOWED_ALPNS = {'', 'http/1.1', 'h2,http/1.1', 'stun.turn'}
+
+RE_HOSTNAME = re.compile(r'^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$')
+
+
+def which_bin(name, fallbacks=()):
+    found = shutil.which(name, path='/usr/sbin:/usr/bin:/sbin:/bin')
+    if found:
+        return found
+    for candidate in fallbacks:
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
+def group_gid(name):
+    if os.geteuid() != 0:
+        return None
+    try:
+        return grp.getgrnam(name).gr_gid
+    except KeyError:
+        return os.getegid()
+
+
+def ensure_safe_dir(directory, mode=0o755):
+    directory.mkdir(mode=mode, exist_ok=True)
+    info = directory.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o022:
+        raise ValueError(f'unsafe configuration directory: {directory}')
+
+
+def ensure_safe_file(path, max_size=65536):
+    if path.exists() or path.is_symlink():
+        info = path.lstat()
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                or info.st_mode & 0o022 or info.st_size > max_size):
+            raise ValueError(f'unsafe configuration file: {path}')
+        return path.read_bytes()
+    return None
+
+
+def atomic_write(path, content, mode=0o644, gid=None):
+    fd, name = tempfile.mkstemp(prefix='.tls-policy-', dir=path.parent)
+    try:
+        with os.fdopen(fd, 'wb') as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+            if gid is not None:
+                os.fchown(stream.fileno(), os.geteuid(), gid)
+            os.fchmod(stream.fileno(), mode)
+        os.replace(name, path)
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
+
+
+def restore_file(path, previous, mode=0o644, gid=None):
+    if previous is None:
+        path.unlink(missing_ok=True)
+    else:
+        atomic_write(path, previous, mode=mode, gid=gid)
+
+
+def render_web(mode):
+    if mode not in WEB_MODES:
+        raise ValueError(f'invalid web TLS policy: {mode}')
+    if mode == 'hybrid':
+        protocol = '-all +TLSv1.2 +TLSv1.3'
+        groups = HYBRID_GROUPS
+    elif mode == 'strict_tls13':
+        protocol = '-all +TLSv1.3'
+        groups = STRICT_TLS13_GROUPS
+    else:
+        protocol = '-all +TLSv1.2 +TLSv1.3'
+        groups = CLASSICAL_GROUPS
+    return (
+        f'# Managed by aipbx-tls-policy (mode: {mode}); do not edit.\n'
+        f'SSLProtocol {protocol}\n'
+        f'SSLOpenSSLConfCmd Groups {groups}\n'
+    )
+
+
+def render_nginx_preread():
+    return '# Managed by aipbx-tls-policy; do not edit.\npreread_buffer_size 32k;\n'
+
+
+def render_turns(existing_text, mode):
+    if mode not in TURNS_MODES:
+        raise ValueError(f'invalid TURNS TLS policy: {mode}')
+    drop_keys = {'no-tlsv1', 'no-tlsv1_1', 'no-tlsv1_2', 'ec-curve-name'}
+    kept = []
+    for line in existing_text.splitlines():
+        stripped = line.strip()
+        if stripped and not stripped.startswith('#'):
+            key = stripped.split('=', 1)[0].strip().lower()
+            if key in drop_keys:
+                continue
+        kept.append(line)
+    while kept and kept[-1] == '':
+        kept.pop()
+    kept.append('no-tlsv1')
+    kept.append('no-tlsv1_1')
+    if mode == 'tls13_only':
+        kept.append('no-tlsv1_2')
+    return '\n'.join(kept) + '\n'
+
+
+def service_active(unit):
+    systemctl = which_bin('systemctl', ('/usr/bin/systemctl', '/bin/systemctl'))
+    if not systemctl:
+        return False
+    res = subprocess.run([systemctl, 'is-active', '--quiet', unit], capture_output=True, timeout=10)
+    return res.returncode == 0
+
+
+def service_reload(unit, action='reload'):
+    systemctl = which_bin('systemctl', ('/usr/bin/systemctl', '/bin/systemctl'))
+    if not systemctl:
+        return
+    subprocess.run([systemctl, action, unit], check=True, capture_output=True, timeout=30)
+
+
+def nginx_stream_includes_dropin(stream_conf=NGINX_STREAM_CONF):
+    if not stream_conf.is_file() or stream_conf.is_symlink():
+        return False
+    try:
+        text = stream_conf.read_text(encoding='utf-8', errors='replace')
+    except OSError:
+        return False
+    return 'aipbx-stream.d' in text
+
+
+def configure_web(
+    mode,
+    reload=True,
+    apache_dir=APACHE_DIR,
+    apache_main_conf=APACHE_MAIN_CONF,
+    nginx_main_conf=NGINX_MAIN_CONF,
+    nginx_stream_conf=NGINX_STREAM_CONF,
+    nginx_stream_dir=NGINX_STREAM_DIR,
+):
+    content = render_web(mode).encode('ascii')
+    ensure_safe_dir(apache_dir, mode=0o755)
+    lock_fd = os.open(apache_dir / '.tls-policy.lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(lock_fd, 'rb') as lock:
+        info = os.fstat(lock.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_nlink != 1:
+            raise ValueError('unsafe TLS policy lock file')
+        os.fchmod(lock.fileno(), 0o600)
+        fcntl.flock(lock, fcntl.LOCK_EX)
+
+        www_gid = group_gid('www-data')
+        apache_path = apache_dir / 'tls-policy.conf'
+        old_apache = ensure_safe_file(apache_path)
+        atomic_write(apache_path, content, mode=0o644, gid=www_gid)
+
+        nginx_path = nginx_stream_dir / '10-tls-preread.conf'
+        old_nginx = None
+        nginx_managed = False
+        apache_reloaded = False
+        nginx_reloaded = False
+
+        try:
+            apache2ctl = which_bin('apache2ctl', ('/usr/sbin/apache2ctl',))
+            if apache2ctl and apache_main_conf.is_file():
+                subprocess.run([apache2ctl, '-t'], check=True, capture_output=True, timeout=30)
+
+            if nginx_stream_includes_dropin(nginx_stream_conf):
+                ensure_safe_dir(nginx_stream_dir, mode=0o755)
+                old_nginx = ensure_safe_file(nginx_path)
+                atomic_write(nginx_path, render_nginx_preread().encode('ascii'), mode=0o644)
+                nginx_managed = True
+                nginx_bin = which_bin('nginx', ('/usr/sbin/nginx',))
+                if nginx_bin and nginx_main_conf.is_file():
+                    subprocess.run([nginx_bin, '-t', '-q'], check=True, capture_output=True, timeout=30)
+
+            if reload:
+                if service_active('apache2'):
+                    service_reload('apache2', 'reload')
+                    apache_reloaded = True
+                if nginx_managed and service_active('nginx'):
+                    service_reload('nginx', 'reload')
+                    nginx_reloaded = True
+        except (subprocess.SubprocessError, OSError, ValueError):
+            if nginx_managed:
+                restore_file(nginx_path, old_nginx, mode=0o644)
+                if nginx_reloaded and service_active('nginx'):
+                    subprocess.run([which_bin('systemctl', ('/usr/bin/systemctl',)), 'reload', 'nginx'],
+                                   capture_output=True, timeout=30)
+            restore_file(apache_path, old_apache, mode=0o644, gid=www_gid)
+            if apache_reloaded and service_active('apache2'):
+                subprocess.run([which_bin('systemctl', ('/usr/bin/systemctl',)), 'reload', 'apache2'],
+                               capture_output=True, timeout=30)
+            raise RuntimeError('Web server refused TLS policy; previous configuration restored') from None
+
+    return {'mode': mode, 'apache_path': str(apache_path), 'nginx_preread': nginx_managed}
+
+
+def configure_turns(mode, reload=True, coturn_conf=COTURN_CONF, tls13_supported=None):
+    if mode not in TURNS_MODES:
+        raise ValueError(f'invalid TURNS TLS policy: {mode}')
+    if not coturn_conf.exists() and not coturn_conf.is_symlink():
+        if not which_bin('turnserver', ('/usr/bin/turnserver', '/usr/sbin/turnserver')):
+            return {'mode': mode, 'applied': False, 'reason': 'coturn_not_installed'}
+        raise FileNotFoundError(f'{coturn_conf} not found')
+
+    if mode == 'tls13_only':
+        supported = turns_tls13_supported(coturn_conf=coturn_conf) if tls13_supported is None else bool(tls13_supported)
+        if not supported:
+            raise ValueError(
+                'Installed coturn does not support TLS 1.3 (coturn 4.6.x caps at TLS 1.2); '
+                'keeping TLS 1.2 + TLS 1.3 compatibility to avoid breaking WebRTC TURNS.'
+            )
+
+    old_bytes = ensure_safe_file(coturn_conf, max_size=262144)
+    old_text = (old_bytes or b'').decode('utf-8', errors='strict')
+    new_bytes = render_turns(old_text, mode).encode('utf-8')
+    turn_gid = group_gid('turnserver')
+
+    if new_bytes != old_bytes:
+        atomic_write(coturn_conf, new_bytes, mode=0o640, gid=turn_gid)
+        if reload and service_active('coturn'):
+            try:
+                service_reload('coturn', 'restart')
+            except (subprocess.SubprocessError, OSError):
+                restore_file(coturn_conf, old_bytes, mode=0o640, gid=turn_gid)
+                subprocess.run([which_bin('systemctl', ('/usr/bin/systemctl',)), 'restart', 'coturn'],
+                               capture_output=True, timeout=60)
+                raise RuntimeError('coturn failed to restart with updated TLS policy; restored previous config') from None
+
+    return {'mode': mode, 'applied': True, 'changed': new_bytes != old_bytes}
+
+
+def openssl_capabilities():
+    openssl_bin = which_bin('openssl', ('/usr/bin/openssl',))
+    version = ''
+    kem_out = ''
+    if openssl_bin:
+        res = subprocess.run([openssl_bin, 'version'], capture_output=True, text=True, timeout=5, check=False)
+        if res.returncode == 0:
+            version = res.stdout.strip()
+        kem = subprocess.run([openssl_bin, 'list', '-kem-algorithms'], capture_output=True, text=True, timeout=5, check=False)
+        if kem.returncode == 0:
+            kem_out = kem.stdout
+    supported = [grp_name for grp_name in PQ_GROUPS if grp_name in kem_out]
+    return {
+        'openssl_version': version,
+        'pq_kem_supported': len(supported) > 0,
+        'supported_pq_groups': supported,
+    }
+
+
+def detect_web_policy(apache_dir=APACHE_DIR):
+    policy_file = apache_dir / 'tls-policy.conf'
+    if not policy_file.is_file() or policy_file.is_symlink():
+        return {'present': False, 'policy': '', 'protocols': '', 'groups': ''}
+    text = policy_file.read_text(encoding='utf-8', errors='replace')
+    protocols = ''
+    groups = ''
+    for line in text.splitlines():
+        s = line.strip()
+        if s.startswith('SSLProtocol '):
+            protocols = s[len('SSLProtocol '):].strip()
+        elif s.startswith('SSLOpenSSLConfCmd Groups '):
+            groups = s[len('SSLOpenSSLConfCmd Groups '):].strip()
+    if '-all +TLSv1.3' in protocols and '+TLSv1.2' not in protocols:
+        policy = 'strict_tls13'
+    elif 'X25519MLKEM768' in groups or 'MLKEM' in groups:
+        policy = 'hybrid'
+    else:
+        policy = 'classical'
+    return {'present': True, 'policy': policy, 'protocols': protocols, 'groups': groups}
+
+
+def detect_turns_policy(coturn_conf=COTURN_CONF):
+    if not coturn_conf.is_file() or coturn_conf.is_symlink():
+        return {'present': False, 'policy': 'default', 'has_ec_curve_name': False}
+    text = coturn_conf.read_text(encoding='utf-8', errors='replace')
+    has_no_tls12 = False
+    has_ec_curve = False
+    for line in text.splitlines():
+        s = line.strip()
+        if not s or s.startswith('#'):
+            continue
+        key = s.split('=', 1)[0].strip().lower()
+        if key == 'no-tlsv1_2':
+            has_no_tls12 = True
+        elif key == 'ec-curve-name':
+            has_ec_curve = True
+    return {
+        'present': True,
+        'policy': 'tls13_only' if has_no_tls12 else 'default',
+        'has_ec_curve_name': has_ec_curve,
+    }
+
+
+def turns_tls13_supported(coturn_conf=COTURN_CONF, port=5349):
+    if not coturn_conf.exists() or coturn_conf.is_symlink():
+        return False
+    if not which_bin('turnserver', ('/usr/bin/turnserver', '/usr/sbin/turnserver')):
+        return False
+    openssl_bin = which_bin('openssl', ('/usr/bin/openssl',))
+    if not openssl_bin or not service_active('coturn'):
+        return False
+    try:
+        res = subprocess.run(
+            [openssl_bin, 's_client', '-connect', f'127.0.0.1:{int(port)}', '-tls1_3'],
+            input='',
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return False
+    parsed = parse_probe_output((res.stdout or '') + '\n' + (res.stderr or ''), '127.0.0.1', int(port))
+    return bool(parsed.get('ok')) and parsed.get('protocol') == 'TLSv1.3'
+
+
+def read_status(apache_dir=APACHE_DIR, nginx_stream_dir=NGINX_STREAM_DIR, coturn_conf=COTURN_CONF):
+    caps = openssl_capabilities()
+    web = detect_web_policy(apache_dir)
+    turns = detect_turns_policy(coturn_conf)
+    preread_path = nginx_stream_dir / '10-tls-preread.conf'
+    return {
+        'openssl_version': caps['openssl_version'],
+        'pq_kem_supported': caps['pq_kem_supported'],
+        'supported_pq_groups': caps['supported_pq_groups'],
+        'web_policy': web['policy'],
+        'web_policy_file_present': web['present'],
+        'web_protocols': web['protocols'],
+        'web_groups': web['groups'],
+        'nginx_preread_present': preread_path.is_file() and not preread_path.is_symlink(),
+        'turns_policy': turns['policy'],
+        'turns_config_present': turns['present'],
+        'turns_has_ec_curve_name': turns['has_ec_curve_name'],
+        'turns_tls13_supported': turns_tls13_supported(coturn_conf=coturn_conf),
+    }
+
+
+def configured_portal_domain(env_file=ENV_FILE):
+    if not env_file.is_file() or env_file.is_symlink():
+        return ''
+    try:
+        for line in env_file.read_text(encoding='utf-8', errors='replace').splitlines():
+            if line.startswith('PORTAL_DOMAIN='):
+                val = line.split('=', 1)[1].strip().strip('"\'').lower()
+                if RE_HOSTNAME.fullmatch(val):
+                    return val
+    except OSError:
+        pass
+    return ''
+
+
+def local_interface_ips():
+    ips = {'127.0.0.1', '::1'}
+    ip_bin = which_bin('ip', ('/sbin/ip', '/usr/sbin/ip', '/bin/ip'))
+    if ip_bin:
+        res = subprocess.run([ip_bin, '-j', 'addr', 'show'], capture_output=True, text=True, timeout=5, check=False)
+        if res.returncode == 0 and res.stdout.strip():
+            try:
+                for iface in json.loads(res.stdout):
+                    for addr in iface.get('addr_info', []):
+                        local = addr.get('local', '')
+                        if local:
+                            try:
+                                ips.add(str(ipaddress.ip_address(local)))
+                            except ValueError:
+                                pass
+            except ValueError:
+                pass
+    return ips
+
+
+def validate_probe_target(host, port_raw, env_file=ENV_FILE, allowed_ips=None):
+    if not isinstance(port_raw, (int, str)) or not re.fullmatch(r'[0-9]{1,5}', str(port_raw)):
+        raise ValueError('invalid probe port')
+    port = int(port_raw)
+    if not 1 <= port <= 65535:
+        raise ValueError('probe port out of range')
+    if not isinstance(host, str):
+        raise ValueError('invalid probe host')
+    host_clean = host.strip().strip('[]')
+    if not host_clean or len(host_clean) > 253 or host_clean.startswith('-') or any(ord(c) < 32 for c in host_clean):
+        raise ValueError('invalid probe host')
+
+    domain = configured_portal_domain(env_file)
+    local_ips = allowed_ips if allowed_ips is not None else local_interface_ips()
+
+    normalized_ip = None
+    try:
+        normalized_ip = str(ipaddress.ip_address(host_clean))
+    except ValueError:
+        pass
+
+    if normalized_ip is not None:
+        if normalized_ip not in local_ips:
+            raise ValueError('probe host must be loopback or a configured local IP')
+        connect_host = f'[{normalized_ip}]' if ':' in normalized_ip else normalized_ip
+        sni = domain if domain and not _is_ip(domain) else ''
+        return connect_host, port, sni, normalized_ip
+
+    host_lower = host_clean.lower()
+    if host_lower == 'localhost':
+        return '127.0.0.1', port, domain if domain and not _is_ip(domain) else 'localhost', 'localhost'
+    if domain and host_lower == domain:
+        return '127.0.0.1', port, domain, domain
+    raise ValueError('probe host must be loopback or configured PORTAL_DOMAIN')
+
+
+def _is_ip(value):
+    try:
+        ipaddress.ip_address(value)
+        return True
+    except ValueError:
+        return False
+
+
+def parse_probe_output(output, host, port):
+    protocol = ''
+    cipher = ''
+    group = ''
+    for line in output.splitlines():
+        s = line.strip()
+        if s.startswith('Protocol') and ':' in s:
+            val = s.split(':', 1)[1].strip()
+            if val and val != '(NONE)':
+                protocol = val
+        elif (s.startswith('Cipher') or s.startswith('Ciphersuite')) and ':' in s:
+            val = s.split(':', 1)[1].strip()
+            if val and val not in ('(NONE)', '0000'):
+                cipher = val
+        elif 'Cipher is ' in s:
+            val = s.split('Cipher is ', 1)[1].split(',', 1)[0].strip()
+            if val and val not in ('(NONE)', '0000'):
+                cipher = val
+        elif (s.startswith('Negotiated TLS1.3 group:')
+              or s.startswith('Server Temp Key:')
+              or s.startswith('Peer Temp Key:')) and ':' in s:
+            val = s.split(':', 1)[1].split(',', 1)[0].strip()
+            if val and val not in ('<NULL>', '(NONE)', 'NONE'):
+                group = val
+    ok = bool(protocol and cipher)
+    return {
+        'ok': ok,
+        'host': host,
+        'port': port,
+        'protocol': protocol,
+        'cipher': cipher,
+        'group': group,
+        'pq_negotiated': 'MLKEM' in group.upper() or 'KYBER' in group.upper(),
+    }
+
+
+def probe_endpoint(host, port_raw, alpn='', env_file=ENV_FILE, timeout=5):
+    connect_host, port, sni, display_host = validate_probe_target(host, port_raw, env_file=env_file)
+    if alpn not in ALLOWED_ALPNS:
+        raise ValueError('invalid ALPN value')
+    effective_alpn = alpn or ('http/1.1' if port == 443 else '')
+    openssl_bin = which_bin('openssl', ('/usr/bin/openssl',))
+    if not openssl_bin:
+        return {
+            'ok': False, 'host': display_host, 'port': port,
+            'protocol': '', 'cipher': '', 'group': '', 'pq_negotiated': False,
+            'error': 'openssl binary not found',
+        }
+    cmd = [
+        openssl_bin, 's_client',
+        '-connect', f'{connect_host}:{port}',
+        '-groups', HYBRID_GROUPS,
+    ]
+    if sni:
+        cmd.extend(['-servername', sni])
+    if effective_alpn:
+        cmd.extend(['-alpn', effective_alpn])
+    try:
+        res = subprocess.run(cmd, input='', capture_output=True, text=True, timeout=timeout, check=False)
+    except subprocess.TimeoutExpired:
+        return {
+            'ok': False, 'host': display_host, 'port': port,
+            'protocol': '', 'cipher': '', 'group': '', 'pq_negotiated': False,
+            'error': 'TLS probe timed out',
+        }
+    parsed = parse_probe_output(res.stdout + '\n' + res.stderr, display_host, port)
+    if not parsed['ok']:
+        err_lines = [ln.strip() for ln in (res.stderr or '').splitlines() if ln.strip()]
+        parsed['error'] = err_lines[-1][:240] if err_lines else 'TLS handshake failed'
+    return parsed
+
+
+def main():
+    args = sys.argv[1:]
+    if not args:
+        raise ValueError('usage: aipbx-tls-policy apply-web|apply-turns|status|probe ...')
+    cmd, *rest = args
+    if cmd == 'status' and not rest:
+        print(json.dumps(read_status()))
+        return
+    if cmd == 'probe' and len(rest) in (2, 3):
+        alpn = rest[2] if len(rest) == 3 else ''
+        print(json.dumps(probe_endpoint(rest[0], rest[1], alpn=alpn)))
+        return
+    if os.geteuid() != 0:
+        raise ValueError('root required')
+    if cmd == 'apply-web':
+        reload_flag = True
+        if rest and rest[-1] == '--no-reload':
+            reload_flag = False
+            rest = rest[:-1]
+        if len(rest) != 1:
+            raise ValueError('usage: aipbx-tls-policy apply-web <hybrid|strict_tls13|classical> [--no-reload]')
+        print(json.dumps(configure_web(rest[0], reload=reload_flag)))
+    elif cmd == 'apply-turns':
+        reload_flag = True
+        if rest and rest[-1] == '--no-reload':
+            reload_flag = False
+            rest = rest[:-1]
+        if len(rest) != 1:
+            raise ValueError('usage: aipbx-tls-policy apply-turns <default|tls13_only> [--no-reload]')
+        print(json.dumps(configure_turns(rest[0], reload=reload_flag)))
+    else:
+        raise ValueError('unknown tls-policy subcommand')
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as error:
+        print('aipbx-tls-policy: ' + str(error), file=sys.stderr)
+        sys.exit(1)

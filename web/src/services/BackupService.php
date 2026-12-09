@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../db_helper.php';
 require_once __DIR__ . '/../priv_helper.php';
+require_once __DIR__ . '/PqcService.php';
 require_once __DIR__ . '/SsoOnlyService.php';
 
 /**
@@ -222,7 +223,25 @@ class BackupService
     {
         $result = PrivHelper::run(['backup', 'storage-settings']);
         $data = $result['success'] ? json_decode($result['output'], true) : null;
-        return is_array($data) ? $data : [];
+        $storage = is_array($data) ? $data : [];
+        $cap = PqcService::ageCapability();
+        if (!isset($storage['pq_supported'])) {
+            $storage['pq_supported'] = $cap['pq_supported'];
+        }
+        if (!isset($storage['age_version']) || $storage['age_version'] === '') {
+            $storage['age_version'] = $cap['version'];
+        }
+        if (!isset($storage['key_type'])) {
+            $recipient = (string) ($storage['recipient'] ?? '');
+            if (str_starts_with($recipient, 'age1pq1')) {
+                $storage['key_type'] = 'pq';
+            } elseif (str_starts_with($recipient, 'age1')) {
+                $storage['key_type'] = 'x25519';
+            } else {
+                $storage['key_type'] = 'none';
+            }
+        }
+        return $storage;
     }
 
     /** @return array<string,mixed> */
@@ -230,6 +249,26 @@ class BackupService
     {
         $args = ['backup', $action];
         $data = null;
+        if ($action === 'storage-keygen') {
+            $scheme = trim((string) ($input['scheme'] ?? ''));
+            if (!in_array($scheme, ['', 'pq', 'x25519'], true)) {
+                return ['success' => false, 'error' => t('backup.storage_invalid')];
+            }
+            if ($scheme !== '') {
+                $args[] = $scheme;
+            }
+            $result = PrivHelper::run($args);
+            if (!$result['success']) {
+                return ['success' => false, 'error' => $result['output'] ?: t('backup.storage_failed')];
+            }
+            $decoded = json_decode($result['output'], true);
+            if (!is_array($decoded) || empty($decoded['secret'])) {
+                return ['success' => false, 'error' => t('backup.storage_failed')];
+            }
+            writeAuditLog('backup', 'backup', '', 'Backup encryption key generated (' . ($decoded['key_type'] ?? 'x25519') . ')',
+                'update', $_SESSION['user_id'] ?? null);
+            return ['success' => true, 'key' => $decoded, 'message' => t('backup.storage_keygen_ok')];
+        }
         if ($action === 'storage-configure') {
             $fields = ['type', 'mode', 'remote_keep', 'host', 'port', 'endpoint', 'region',
                 'bucket', 'path', 'export', 'user', 'known_hosts', 'identity', 'secret', 'ssh_key', 'restic_password'];
@@ -238,6 +277,10 @@ class BackupService
                 if (!is_string($value)) {
                     return ['success' => false, 'error' => t('backup.storage_invalid')];
                 }
+            }
+            $identity = trim((string) ($values['identity'] ?? ''));
+            if ($identity !== '' && !PqcService::isValidAgeIdentity($identity)) {
+                return ['success' => false, 'error' => t('backup.storage_invalid')];
             }
             foreach (['encrypted', 'recordings', 'path_style'] as $option) {
                 $values[$option] = ($input[$option] ?? '') === '1';
@@ -353,7 +396,7 @@ class BackupService
         if ($path === null || !is_file($path)) {
             return ['success' => false, 'error' => t('backup.err_upload_state')];
         }
-        if ($recoveryKey !== '' && !preg_match('/^AGE-SECRET-KEY-1[A-Z0-9]{58}$/D', $recoveryKey)) {
+        if ($recoveryKey !== '' && !PqcService::isValidAgeIdentity($recoveryKey)) {
             return ['success' => false, 'error' => t('backup.storage_invalid')];
         }
         $res = PrivHelper::run(['backup', 'import', "{$token}.part"], $recoveryKey);

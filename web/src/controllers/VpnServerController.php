@@ -20,7 +20,7 @@ class VpnServerController extends BaseController
         }
         if (isset($_POST['tunnel_add']) || isset($_POST['tunnel_save']) || isset($_POST['tunnel_delete'])) {
             $activeTab = 'client';
-        } elseif (isset($_POST['save_server']) || isset($_POST['peer_add']) || isset($_POST['peer_delete'])) {
+        } elseif (isset($_POST['save_server']) || isset($_POST['peer_add']) || isset($_POST['peer_delete']) || isset($_POST['peer_rotate_psk'])) {
             $activeTab = 'server';
         }
 
@@ -47,6 +47,7 @@ class VpnServerController extends BaseController
                 'save_server' => fn() => VpnService::saveServer($_POST),
                 'peer_add' => fn() => VpnService::addPeer($_POST),
                 'peer_delete' => fn() => VpnService::deletePeer($_POST),
+                'peer_rotate_psk' => fn() => VpnService::rotatePeerPsk($_POST),
                 'tunnel_add' => fn() => VpnService::addTunnel($_POST, $_FILES['tunnel_file'] ?? null),
                 'tunnel_save' => fn() => VpnService::setTunnel($_POST),
                 'tunnel_delete' => fn() => VpnService::deleteTunnel($_POST),

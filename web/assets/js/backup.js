@@ -210,6 +210,42 @@ document.querySelectorAll('[data-backup-storage-action]').forEach(function (butt
     button.addEventListener('click', function () { bkStorageRequest(button, button.dataset.backupStorageAction); });
 });
 
+var bkKeygenBtn = document.getElementById('bk-storage-keygen');
+if (bkKeygenBtn) {
+    bkKeygenBtn.addEventListener('click', function () {
+        bkKeygenBtn.disabled = true;
+        bkPost('storage-keygen', {}).then(function (res) {
+            if (!res.success || !res.key) {
+                bkToast(res.error || BK.text.storage_failed, 'error');
+                return;
+            }
+            var identityInput = document.getElementById('bk-storage-identity');
+            if (identityInput) {
+                identityInput.value = res.key.secret || '';
+            }
+            var out = document.getElementById('bk-keygen-output');
+            if (out) {
+                out.hidden = false;
+                var secEl = document.getElementById('bk-keygen-secret');
+                var recEl = document.getElementById('bk-keygen-recipient');
+                var schemeEl = document.getElementById('bk-keygen-scheme');
+                if (secEl) secEl.textContent = res.key.secret || '';
+                if (recEl) recEl.textContent = res.key.recipient || '';
+                if (schemeEl) {
+                    schemeEl.textContent = res.key.key_type === 'pq'
+                        ? BK.text.storage_scheme_pq
+                        : BK.text.storage_scheme_x25519;
+                }
+            }
+            bkToast(res.message, 'success');
+        }).catch(function () {
+            bkToast(BK.text.storage_failed, 'error');
+        }).finally(function () {
+            bkKeygenBtn.disabled = false;
+        });
+    });
+}
+
 function bkDownload(name) {
     window.location.href = '/api/backup.php?action=download&name=' + encodeURIComponent(name) + '&csrf_token=' + encodeURIComponent(bkCsrf());
 }
