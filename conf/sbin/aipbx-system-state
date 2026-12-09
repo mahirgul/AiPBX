@@ -235,13 +235,12 @@ def update_backup_policy(values, gid, root=ROOT):
         atomic(path, json.dumps(policy).encode(), gid)
 
 
-def backup_due(now, root=ROOT, previous_minute=None):
+def _schedule_due(policy, now, previous_minute=None):
     if now.fold:
-        return False  # Do not repeat a backup during the autumn clock change.
-    try:
-        policy = json.loads((root / BACKUP_POLICY).read_text())
-    except FileNotFoundError:
-        policy = {'frequency': 'daily', 'hour': 2, 'minute': 30}
+        return False  # Do not repeat a scheduled job during the autumn clock change.
+    frequency = policy.get('frequency', 'disabled')
+    if frequency == 'disabled':
+        return False
 
     slot = now.replace(second=0, microsecond=0)
     # Keep cron's behaviour for a fixed-time job when the clock jumps forward.
@@ -252,10 +251,71 @@ def backup_due(now, root=ROOT, previous_minute=None):
         if slot - previous_minute > timedelta(hours=3):
             return False
 
-    frequency = policy['frequency']
     return (frequency == 'daily'
             or frequency == 'weekly' and (scheduled.weekday() + 1) % 7 == policy['weekday']
             or frequency == 'monthly' and scheduled.day == policy['monthday'])
+
+
+def backup_due(now, root=ROOT, previous_minute=None):
+    try:
+        policy = json.loads((root / BACKUP_POLICY).read_text())
+    except FileNotFoundError:
+        policy = {'frequency': 'daily', 'hour': 2, 'minute': 30}
+    return _schedule_due(policy, now, previous_minute)
+
+
+UPDATE_POLICY = 'update-policy.json'
+DEFAULT_UPDATE_POLICY = {
+    'frequency': 'disabled',
+    'hour': 3,
+    'minute': 30,
+    'weekday': 0,
+    'monthday': 1,
+    'update_os': 0,
+    'update_aipbx': 0,
+    'update_plugins': 0,
+    'calls_policy': 'skip',
+    'auto_reload': 1,
+}
+
+
+def update_policy(args):
+    (frequency, hour, minute, weekday, monthday,
+     update_os, update_aipbx, update_plugins, calls_policy, auto_reload) = args
+    if frequency not in ('disabled', 'daily', 'weekly', 'monthly'):
+        raise ValueError('invalid update frequency')
+    if calls_policy not in ('skip', 'wait'):
+        raise ValueError('invalid update calls policy')
+    fields = {
+        'hour': (hour, 0, 23), 'minute': (minute, 0, 59),
+        'weekday': (weekday, 0, 6), 'monthday': (monthday, 1, 28),
+        'update_os': (update_os, 0, 1), 'update_aipbx': (update_aipbx, 0, 1),
+        'update_plugins': (update_plugins, 0, 1), 'auto_reload': (auto_reload, 0, 1),
+    }
+    policy = {'frequency': frequency, 'calls_policy': calls_policy}
+    for key, (value, lower, upper) in fields.items():
+        if not re.fullmatch(r'[0-9]{1,2}', value) or not lower <= int(value) <= upper:
+            raise ValueError('invalid update policy number')
+        policy[key] = int(value)
+    return policy
+
+
+def save_update_policy(policy, gid, root=ROOT):
+    path = root / UPDATE_POLICY
+    with (root / 'private' / 'update-policy.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        atomic(path, json.dumps(policy).encode(), gid)
+
+
+def update_due(now, root=ROOT, previous_minute=None):
+    try:
+        loaded = json.loads((root / UPDATE_POLICY).read_text())
+        policy = {**DEFAULT_UPDATE_POLICY, **(loaded if isinstance(loaded, dict) else {})}
+    except (FileNotFoundError, ValueError):
+        policy = dict(DEFAULT_UPDATE_POLICY)
+    if not (policy.get('update_os') or policy.get('update_aipbx') or policy.get('update_plugins')):
+        return False
+    return _schedule_due(policy, now, previous_minute)
 
 
 def backup_retention(env_days, root=ROOT):
@@ -379,6 +439,14 @@ def main():
     elif args == ['backup-due']:
         now = int(time.time()) // 60 * 60
         due = backup_due(datetime.fromtimestamp(now), previous_minute=datetime.fromtimestamp(now - 60))
+        sys.exit(0 if due else 3)
+    elif len(args) == 11 and args[0] == 'update-policy':
+        policy = update_policy(args[1:])
+        prepare()
+        save_update_policy(policy, grp.getgrnam('www-data').gr_gid)
+    elif args == ['update-due']:
+        now = int(time.time()) // 60 * 60
+        due = update_due(datetime.fromtimestamp(now), previous_minute=datetime.fromtimestamp(now - 60))
         sys.exit(0 if due else 3)
     elif len(args) == 2 and args[0] == 'backup-retention':
         print(*backup_retention(args[1]))

@@ -14,9 +14,12 @@ class SystemUpdateService
     public const CHECK_FILE = '/var/lib/aipbx-system/update-check.json';
     public const STATUS_FILE = '/var/lib/aipbx-system/update-status.json';
     public const APT_STATUS_FILE = '/var/lib/aipbx-system/apt-upgrade-status.json';
+    public const POLICY_FILE = '/var/lib/aipbx-system/update-policy.json';
+    public const AUTO_STATUS_FILE = '/var/lib/aipbx-system/auto-update-status.json';
     private const PAGE_TEST_FAILED = '/var/lib/aipbx-system/update-page-test-failed';
     public const LOG_FILE = '/var/log/aipbx/update.log';
     public const APT_LOG_FILE = '/var/log/aipbx/apt-upgrade.log';
+    public const AUTO_LOG_FILE = '/var/log/aipbx/auto-update.log';
 
     public static function currentVersion(): string
     {
@@ -87,6 +90,149 @@ class SystemUpdateService
         return $st !== null && ($st['state'] ?? '') === 'running';
     }
 
+    /** @return array{frequency:string,hour:int,minute:int,weekday:int,monthday:int,update_os:int,update_aipbx:int,update_plugins:int,calls_policy:string,auto_reload:int} */
+    public static function defaultPolicy(): array
+    {
+        return [
+            'frequency'      => 'disabled',
+            'hour'           => 3,
+            'minute'         => 30,
+            'weekday'        => 0,
+            'monthday'       => 1,
+            'update_os'      => 0,
+            'update_aipbx'   => 0,
+            'update_plugins' => 0,
+            'calls_policy'   => 'skip',
+            'auto_reload'    => 1,
+        ];
+    }
+
+    /** @return array{frequency:string,hour:int,minute:int,weekday:int,monthday:int,update_os:int,update_aipbx:int,update_plugins:int,calls_policy:string,auto_reload:int} */
+    public static function policy(?string $file = null): array
+    {
+        $data = self::readJson($file ?? self::POLICY_FILE);
+        return self::validatePolicy(is_array($data) ? $data : []) ?? self::defaultPolicy();
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     * @return array{frequency:string,hour:int,minute:int,weekday:int,monthday:int,update_os:int,update_aipbx:int,update_plugins:int,calls_policy:string,auto_reload:int}|null
+     */
+    public static function validatePolicy(array $data): ?array
+    {
+        $frequency = $data['frequency'] ?? null;
+        if (!is_string($frequency) || !in_array($frequency, ['disabled', 'daily', 'weekly', 'monthly'], true)) {
+            return null;
+        }
+        $callsPolicy = $data['calls_policy'] ?? 'skip';
+        if (!is_string($callsPolicy) || !in_array($callsPolicy, ['skip', 'wait'], true)) {
+            return null;
+        }
+
+        if ((!isset($data['hour']) || !isset($data['minute'])) && isset($data['time'])) {
+            if (!is_string($data['time']) || preg_match('/^([01]?[0-9]|2[0-3]):([0-5][0-9])$/D', trim($data['time']), $m) !== 1) {
+                return null;
+            }
+            $data['hour'] = (int) $m[1];
+            $data['minute'] = (int) $m[2];
+        }
+
+        $limits = ['hour' => [0, 23], 'minute' => [0, 59], 'weekday' => [0, 6], 'monthday' => [1, 28]];
+        $values = [];
+        foreach ($limits as $key => [$min, $max]) {
+            $value = $data[$key] ?? null;
+            if ((!is_int($value) && !is_string($value)) || preg_match('/^[0-9]{1,2}$/D', (string) $value) !== 1
+                || (int) $value < $min || (int) $value > $max) {
+                return null;
+            }
+            $values[$key] = (int) $value;
+        }
+
+        $flags = [];
+        foreach (['update_os', 'update_aipbx', 'update_plugins', 'auto_reload'] as $flagKey) {
+            $raw = $data[$flagKey] ?? 0;
+            if (is_bool($raw)) {
+                $flags[$flagKey] = $raw ? 1 : 0;
+            } elseif (is_int($raw) && ($raw === 0 || $raw === 1)) {
+                $flags[$flagKey] = $raw;
+            } elseif (is_string($raw) && in_array($raw, ['0', '1'], true)) {
+                $flags[$flagKey] = (int) $raw;
+            } else {
+                return null;
+            }
+        }
+
+        return [
+            'frequency'      => $frequency,
+            'hour'           => $values['hour'],
+            'minute'         => $values['minute'],
+            'weekday'        => $values['weekday'],
+            'monthday'       => $values['monthday'],
+            'update_os'      => $flags['update_os'],
+            'update_aipbx'   => $flags['update_aipbx'],
+            'update_plugins' => $flags['update_plugins'],
+            'calls_policy'   => $callsPolicy,
+            'auto_reload'    => $flags['auto_reload'],
+        ];
+    }
+
+    /**
+     * Save scheduled automatic update policy via aipbx-priv.
+     *
+     * @param array<string, mixed> $input
+     * @return array{success:bool,error?:string,message?:string,policy?:array<string,mixed>}
+     */
+    public static function savePolicy(array $input): array
+    {
+        $valid = self::validatePolicy($input);
+        if ($valid === null) {
+            return ['success' => false, 'error' => t('system_update.auto_policy_invalid')];
+        }
+        $args = [
+            'update',
+            'policy',
+            $valid['frequency'],
+            (string) $valid['hour'],
+            (string) $valid['minute'],
+            (string) $valid['weekday'],
+            (string) $valid['monthday'],
+            (string) $valid['update_os'],
+            (string) $valid['update_aipbx'],
+            (string) $valid['update_plugins'],
+            $valid['calls_policy'],
+            (string) $valid['auto_reload'],
+        ];
+        $res = PrivHelper::run($args);
+        if (!$res['success']) {
+            return ['success' => false, 'error' => $res['output'] ?: t('system_update.auto_policy_invalid')];
+        }
+        writeAuditLog(null, 'system', 'update_policy', 'Scheduled automatic update policy updated (' . $valid['frequency'] . ')', 'update', $_SESSION['user_id'] ?? null);
+        return ['success' => true, 'message' => t('system_update.auto_policy_saved'), 'policy' => $valid];
+    }
+
+    /** State of the last / running scheduled update. */
+    public static function autoStatus(): ?array
+    {
+        $status = self::readJson(self::AUTO_STATUS_FILE);
+        if ($status !== null && self::isAbandoned($status, time(), self::unitActive('aipbx-auto-update.service'))) {
+            $status['state'] = 'failed';
+            $status['step'] = t('system_update.interrupted');
+        }
+        return $status;
+    }
+
+    public static function isAutoRunning(): bool
+    {
+        $st = self::autoStatus();
+        return $st !== null && ($st['state'] ?? '') === 'running';
+    }
+
+    /** Last lines of the scheduled update log. */
+    public static function autoLogTail(int $lines = 80): string
+    {
+        return self::readLogTail(self::AUTO_LOG_FILE, $lines);
+    }
+
     /** Last lines of the update log (progress in the UI). */
     public static function logTail(int $lines = 60): string
     {
@@ -132,7 +278,7 @@ class SystemUpdateService
     /** Starts the update in the background. */
     public static function start(string $calls = 'wait'): array
     {
-        if (self::isRunning() || self::isAptRunning()) {
+        if (self::isRunning() || self::isAptRunning() || self::isAutoRunning()) {
             return ['success' => false, 'error' => t('system_update.already_running')];
         }
         $args = ['update', 'start'];
@@ -148,7 +294,7 @@ class SystemUpdateService
     /** Starts OS package upgrade (apt-get update && apt-get upgrade) in the background. */
     public static function startAptUpgrade(): array
     {
-        if (self::isRunning() || self::isAptRunning()) {
+        if (self::isRunning() || self::isAptRunning() || self::isAutoRunning()) {
             return ['success' => false, 'error' => t('system_update.already_running')];
         }
         $res = PrivHelper::run(['update', 'apt-upgrade']);
@@ -157,6 +303,20 @@ class SystemUpdateService
         }
         writeAuditLog(null, 'system', 'apt_upgrade', 'OS package upgrade started (apt update && apt upgrade)', 'update', $_SESSION['user_id'] ?? null);
         return ['success' => true];
+    }
+
+    /** Starts configured scheduled updates immediately in the background. */
+    public static function startAutoRun(): array
+    {
+        if (self::isRunning() || self::isAptRunning() || self::isAutoRunning()) {
+            return ['success' => false, 'error' => t('system_update.already_running')];
+        }
+        $res = PrivHelper::run(['update', 'auto-run']);
+        if (!$res['success']) {
+            return ['success' => false, 'error' => $res['output'] ?: t('system_update.start_failed')];
+        }
+        writeAuditLog(null, 'system', 'auto_update', 'Scheduled automatic update run started manually', 'update', $_SESSION['user_id'] ?? null);
+        return ['success' => true, 'message' => t('system_update.auto_started')];
     }
 
     /** While the update waits for calls: stop waiting and end them, or give the update up. */

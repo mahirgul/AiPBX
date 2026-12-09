@@ -3,7 +3,10 @@
  * System Update API (admin only).
  *   GET  ?action=status  → state + log tail (the page polls progress)
  *   POST action=check    → is a newer release available on GitHub
- *   POST action=start    → start the update in the background (calls=wait or calls=end)
+ *   POST action=start       → start the update in the background (calls=wait or calls=end)
+ *   POST action=apt_upgrade → start apt update && apt upgrade in the background
+ *   POST action=save_policy → save scheduled automatic update policy
+ *   POST action=auto_run    → trigger scheduled automatic update immediately
  *   POST action=end_calls / action=cancel → while it waits for calls
  */
 require_once __DIR__ . '/_bootstrap.php';
@@ -27,6 +30,9 @@ if ($action === 'status') {
         'status' => SystemUpdateService::status(),
         'apt_status' => SystemUpdateService::aptStatus(),
         'apt_log' => SystemUpdateService::aptLogTail(),
+        'auto_status' => SystemUpdateService::autoStatus(),
+        'auto_log' => SystemUpdateService::autoLogTail(),
+        'policy' => SystemUpdateService::policy(),
         'check' => SystemUpdateService::lastCheck(),
         'log' => SystemUpdateService::logTail(),
     ], JSON_UNESCAPED_UNICODE);
@@ -54,6 +60,14 @@ if ($action === 'start') {
 }
 if ($action === 'apt_upgrade') {
     echo json_encode(SystemUpdateService::startAptUpgrade(), JSON_UNESCAPED_UNICODE);
+    exit;
+}
+if ($action === 'save_policy') {
+    echo json_encode(SystemUpdateService::savePolicy($_POST), JSON_UNESCAPED_UNICODE);
+    exit;
+}
+if ($action === 'auto_run') {
+    echo json_encode(SystemUpdateService::startAutoRun(), JSON_UNESCAPED_UNICODE);
     exit;
 }
 if ($action === 'end_calls' || $action === 'cancel') {

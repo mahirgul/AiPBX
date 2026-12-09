@@ -12,6 +12,7 @@ before using options that restart services, replace data or change network conne
 | Command | Purpose | Typical Usage | Requires Root? |
 |---------|---------|---------------|----------------|
 | [`aipbx-update`](#aipbx-update) | Upgrades, checks, or rolls back AiPBX releases | `sudo aipbx-update` | Yes |
+| [`aipbx-auto-update`](#aipbx-update) | Opt-in scheduled maintenance updates (AiPBX, plugins, OS) | `sudo aipbx-auto-update --scheduled` | Yes |
 | [`aipbx-backup`](#aipbx-backup) | Creates full DB and configuration backups | `sudo aipbx-backup --label pre-change` | Yes |
 | [`aipbx-restore`](#aipbx-restore) | Restores system state from backup archives | `sudo aipbx-restore <backup-name>` | Yes |
 | [`aipbx-selftest`](#aipbx-selftest) | Immediate diagnostic check of all subsystems | `sudo aipbx-selftest` | Yes |
@@ -48,6 +49,10 @@ sudo aipbx-update --to v1.72.10
 # When an Asterisk restart is required:
 sudo aipbx-update --wait-calls    # Waits until active calls finish before restarting
 sudo aipbx-update --allow-calls   # Drops active calls immediately to apply update
+
+# Scheduled automatic maintenance updates (configured on System Update page, off by default):
+sudo aipbx-auto-update --scheduled   # Exit quietly unless maintenance window is due
+sudo aipbx-auto-update --run-now     # Run configured OS / AiPBX / plugin updates immediately
 ```
 
 ### Call handling and rollback

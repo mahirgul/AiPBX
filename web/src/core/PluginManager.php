@@ -822,21 +822,108 @@ final class PluginManager
             if ($entry === null) {
                 throw new \Exception(t('plugins.err_catalog_missing'));
             }
-            $expectedAsset = $slug . '-' . $entry['sha256'] . '.zip';
-            $asset = ($entry['asset'] ?? null) === $expectedAsset ? $expectedAsset : $slug . '.zip';
-            $data = self::download(self::CATALOG_BASE . rawurlencode($asset), self::MAX_ZIP_BYTES);
-            if ($data === null || !hash_equals((string) $entry['sha256'], hash('sha256', $data))) {
-                throw new \Exception(t('plugins.err_catalog_download'));
-            }
-            is_dir(self::customDir()) || @mkdir(self::customDir(), 0750, true);
-            $zipPath = self::customDir() . '/.download-' . bin2hex(random_bytes(8)) . '.zip';
-            file_put_contents($zipPath, $data);
-            try {
-                return self::installArchive($zipPath, 'installed from the catalog', $slug, (string) $entry['version']);
-            } finally {
-                @unlink($zipPath);
-            }
+            return self::installCatalogEntry($slug, $entry);
         });
+    }
+
+    /**
+     * Download, SHA-256 verify, and install a single community catalog entry.
+     *
+     * @param array<string, mixed> $entry
+     */
+    private static function installCatalogEntry(string $slug, array $entry): string
+    {
+        $expectedAsset = $slug . '-' . $entry['sha256'] . '.zip';
+        $asset = ($entry['asset'] ?? null) === $expectedAsset ? $expectedAsset : $slug . '.zip';
+        $data = self::download(self::CATALOG_BASE . rawurlencode($asset), self::MAX_ZIP_BYTES);
+        if ($data === null || !hash_equals((string) $entry['sha256'], hash('sha256', $data))) {
+            throw new \Exception(t('plugins.err_catalog_download'));
+        }
+        is_dir(self::customDir()) || @mkdir(self::customDir(), 0750, true);
+        $zipPath = self::customDir() . '/.download-' . bin2hex(random_bytes(8)) . '.zip';
+        file_put_contents($zipPath, $data);
+        try {
+            return self::installArchive($zipPath, 'installed from the catalog', $slug, (string) $entry['version']);
+        } finally {
+            @unlink($zipPath);
+        }
+    }
+
+    /**
+     * CLI-only batch updater for installed community catalog plugins (used by scheduled updates).
+     *
+     * @return array{
+     *     enabled: bool,
+     *     checked: int,
+     *     updated: list<array{slug: string, from: string, to: string}>,
+     *     skipped: list<array{slug: string, from: string, to: string, reason: string, requires_aipbx?: string}>,
+     *     errors: list<array{slug: string, error: string}>
+     * }
+     */
+    public static function updateInstalledCatalogPluginsCli(bool $refresh = true): array
+    {
+        if (PHP_SAPI !== 'cli' && getenv('DB_NAME') !== 'asterisk_test') {
+            throw new \RuntimeException('CLI only');
+        }
+        if (!self::communityCatalogOn()) {
+            return ['enabled' => false, 'checked' => 0, 'updated' => [], 'skipped' => [], 'errors' => []];
+        }
+        self::resetCache();
+        $catalog = self::communityCatalog($refresh);
+        $checked = 0;
+        $updated = [];
+        $skipped = [];
+        $errors = [];
+
+        foreach (self::allPlugins() as $p) {
+            if (($p['source'] ?? '') !== 'custom' || empty($p['installed'])) {
+                continue;
+            }
+            $checked++;
+            $slug = (string) ($p['slug'] ?? '');
+            $entry = $catalog[$slug] ?? null;
+            if ($entry === null) {
+                continue;
+            }
+            $currentVersion = (string) ($p['version'] ?? '0.0.0');
+            $targetVersion = (string) ($entry['version'] ?? '0.0.0');
+            if (!version_compare($targetVersion, $currentVersion, '>')) {
+                continue;
+            }
+            $needs = (string) ($entry['requires_aipbx'] ?? '');
+            if ($needs !== '' && AIPBX_VERSION !== 'dev' && version_compare(AIPBX_VERSION, $needs, '<')) {
+                $skipped[] = [
+                    'slug'           => $slug,
+                    'from'           => $currentVersion,
+                    'to'             => $targetVersion,
+                    'reason'         => 'requires_aipbx',
+                    'requires_aipbx' => $needs,
+                ];
+                continue;
+            }
+            try {
+                self::installCatalogEntry($slug, $entry);
+                $updated[] = ['slug' => $slug, 'from' => $currentVersion, 'to' => $targetVersion];
+                writeAuditLog(
+                    'plugins',
+                    'plugin',
+                    $slug,
+                    "Scheduled update upgraded plugin {$slug} from {$currentVersion} to {$targetVersion}",
+                    'update',
+                    null
+                );
+            } catch (\Throwable $e) {
+                $errors[] = ['slug' => $slug, 'error' => $e->getMessage()];
+            }
+        }
+
+        return [
+            'enabled' => true,
+            'checked' => $checked,
+            'updated' => $updated,
+            'skipped' => $skipped,
+            'errors'  => $errors,
+        ];
     }
 
     /** The plugins list with the community catalog: rows to install, and newer versions of installed ones. */
@@ -1205,9 +1292,16 @@ final class PluginManager
         if (!$m || empty($m['dir'])) {
             return;
         }
+        $handlerFile = $m['dir'] . '/events/handler.php';
         $svc = self::normalizeServiceConfig($m['service'] ?? null);
-        if ($svc !== null) {
-            $camel = self::eventToHookName($eventName);
+        $camel = self::eventToHookName($eventName);
+        $routeEventToSocket = $svc !== null && (
+            in_array('*', $svc['hooks'], true)
+            || in_array($eventName, $svc['hooks'], true)
+            || in_array($camel, $svc['hooks'], true)
+            || !is_file($handlerFile)
+        );
+        if ($routeEventToSocket) {
             $hookName = in_array($camel, $svc['hooks'], true) ? $camel : $eventName;
             try {
                 $pluginSettings = self::getAllSettings($slug, false);
@@ -1215,7 +1309,7 @@ final class PluginManager
                     'event'    => $eventName,
                     'envelope' => $envelope,
                     'settings' => $pluginSettings,
-                ]);
+                ], 12000);
                 if (!$res['ok']) {
                     throw new \RuntimeException($res['error'] !== '' ? $res['error'] : ('HTTP ' . $res['status']));
                 }
@@ -1225,7 +1319,6 @@ final class PluginManager
             }
             return;
         }
-        $handlerFile = $m['dir'] . '/events/handler.php';
         if (is_file($handlerFile)) {
             try {
                 $pluginSettings = self::getAllSettings($slug, false);
@@ -1336,18 +1429,18 @@ final class PluginManager
                 return;
             }
         }
+        $handlerFile = ($m && !empty($m['dir'])) ? $m['dir'] . '/public/handler.php' : '';
         $svc = ($m !== null) ? self::normalizeServiceConfig($m['service'] ?? null) : null;
-        if ($svc !== null) {
-            if (empty($svc['public_http'])) {
-                http_response_code(404);
-                header('Content-Type: application/json; charset=utf-8');
-                echo json_encode(['success' => false, 'error' => 'Public HTTP endpoint is disabled for this plugin']);
-                return;
-            }
+        if ($svc !== null && !empty($svc['public_http'])) {
             self::proxyServiceHttp($slug, $subPath);
             return;
         }
-        $handlerFile = ($m && !empty($m['dir'])) ? $m['dir'] . '/public/handler.php' : '';
+        if ($svc !== null && ($handlerFile === '' || !is_file($handlerFile) || empty($m['hooks']['public_endpoints']))) {
+            http_response_code(404);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['success' => false, 'error' => 'Public HTTP endpoint is disabled for this plugin']);
+            return;
+        }
         if ($handlerFile === '' || !is_file($handlerFile)) {
             http_response_code(404);
             header('Content-Type: application/json; charset=utf-8');
@@ -1738,15 +1831,21 @@ final class PluginManager
             if (!$m || empty($m['dir'])) {
                 continue;
             }
+            $tickFile = $m['dir'] . '/worker/tick.php';
             $svc = self::normalizeServiceConfig($m['service'] ?? null);
-            if ($svc !== null) {
+            $routeWorkerToSocket = $svc !== null && (
+                in_array('worker', $svc['hooks'], true)
+                || in_array('*', $svc['hooks'], true)
+                || !is_file($tickFile)
+            );
+            if ($routeWorkerToSocket) {
                 if (!empty($m['hooks']['worker']) || in_array('worker', $svc['hooks'], true)) {
                     try {
                         $settings = self::getAllSettings($slug, false);
                         $res = self::socketClient()->callHook($slug, 'worker', [
                             'slug'     => $slug,
                             'settings' => $settings,
-                        ]);
+                        ], 15000);
                         if (!$res['ok']) {
                             throw new \RuntimeException($res['error'] !== '' ? $res['error'] : ('HTTP ' . $res['status']));
                         }
@@ -1757,7 +1856,6 @@ final class PluginManager
                 }
                 continue;
             }
-            $tickFile = $m['dir'] . '/worker/tick.php';
             if (is_file($tickFile)) {
                 try {
                     $settings = self::getAllSettings($slug, false);
@@ -1948,8 +2046,8 @@ final class PluginManager
         }
 
         $network = $service['network'] ?? 'none';
-        if (!in_array($network, ['none', 'loopback', 'outbound'], true)) {
-            throw new \InvalidArgumentException('service.network must be none, loopback, or outbound.');
+        if (!in_array($network, ['none', 'loopback', 'outbound', 'outbound_public'], true)) {
+            throw new \InvalidArgumentException('service.network must be none, loopback, outbound, or outbound_public.');
         }
 
         if (array_key_exists('memory_max', $service)) {
@@ -2030,6 +2128,42 @@ final class PluginManager
             self::recordPluginError($slug, 'hook:' . $hookName, new \RuntimeException($res['error'] !== '' ? $res['error'] : ('HTTP ' . $res['status'])));
         }
         return $res;
+    }
+
+    /**
+     * Returns true when an isolated service plugin must execute its external hooks
+     * inside its systemd + Unix-socket sandbox rather than in-process PHP.
+     */
+    public static function isServiceEnforced(string $slug): bool
+    {
+        $m = self::discoverManifests()[$slug] ?? null;
+        if (!$m || self::normalizeServiceConfig($m['service'] ?? null) === null) {
+            return false;
+        }
+        if (self::$socketClient !== null) {
+            return self::$socketClient->socketExists($slug);
+        }
+        if (getenv('DB_NAME') === 'asterisk_test') {
+            return false;
+        }
+        return self::isEnabled($slug) && is_dir(PluginSocketClient::DEFAULT_SOCKET_DIR);
+    }
+
+    /**
+     * Call an isolated sidecar hook without incrementing Safe Mode error counters
+     * when remote APIs return expected application errors or unreachable upstream states.
+     *
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     */
+    public static function callServiceHook(string $slug, string $hookName, array $payload = [], int $timeoutMs = 15000): array
+    {
+        $res = self::socketClient()->callHook($slug, $hookName, $payload, $timeoutMs);
+        if (!$res['ok']) {
+            $detail = $res['error'] !== '' ? $res['error'] : ('HTTP ' . $res['status']);
+            throw new \RuntimeException("Isolated plugin service '{$slug}' hook '{$hookName}' failed: {$detail}");
+        }
+        return $res['json'] ?? [];
     }
 
     /**

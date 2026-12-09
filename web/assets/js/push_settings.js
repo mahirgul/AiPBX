@@ -55,3 +55,130 @@ function sendTestPush() {
         resultBox.innerHTML = '<div class="alert alert-danger"><i class="fas fa-times-circle"></i> ' + __('js.common.request_failed_colon') + '' + err + '</div>';
     });
 }
+
+(function () {
+    var section = document.getElementById('fcmConfigSection');
+    if (!section) return;
+
+    function showImportNotice(level, msg) {
+        var box = document.getElementById('fcmJsonImportNotice');
+        if (box) {
+            box.replaceChildren();
+            var alertDiv = document.createElement('div');
+            alertDiv.className = 'alert alert-' + level + ' u-mb-0';
+            alertDiv.textContent = msg;
+            box.appendChild(alertDiv);
+            box.hidden = false;
+        }
+        if (window.showFooterToast) {
+            window.showFooterToast(msg, level === 'danger' ? 'error' : (level === 'warning' ? 'warning' : 'success'));
+        }
+    }
+
+    function setField(name, value) {
+        if (!value) return;
+        var el = section.querySelector('[name="' + name + '"]');
+        if (el) el.value = value;
+    }
+
+    function pickAndroidClient(clients) {
+        var ciMatch = null;
+        for (var i = 0; i < clients.length; i++) {
+            var c = clients[i];
+            if (!c || typeof c !== 'object') continue;
+            var pkg = c.client_info && c.client_info.android_client_info ? String(c.client_info.android_client_info.package_name || '') : '';
+            if (pkg === 'com.mhrgl.AiPBX') return c;
+            if (!ciMatch && pkg.toLowerCase() === 'com.mhrgl.aipbx') ciMatch = c;
+        }
+        return ciMatch || clients.find(function (c) { return c && typeof c === 'object'; }) || null;
+    }
+
+    function extractApiKey(client) {
+        var list = Array.isArray(client && client.api_key) ? client.api_key : [];
+        for (var i = 0; i < list.length; i++) {
+            var k = list[i] && list[i].current_key ? String(list[i].current_key).trim() : '';
+            if (k) return k;
+        }
+        return '';
+    }
+
+    function applyFirebaseJson(rawText) {
+        var parsed;
+        try {
+            parsed = JSON.parse(rawText);
+        } catch (e) {
+            showImportNotice('danger', section.dataset.textJsonInvalid || 'Invalid JSON file.');
+            return;
+        }
+        if (!parsed || typeof parsed !== 'object') {
+            showImportNotice('danger', section.dataset.textJsonInvalid || 'Invalid JSON file.');
+            return;
+        }
+
+        // Case 1: Firebase Service Account JSON
+        if (parsed.type === 'service_account' || (parsed.client_email && parsed.private_key)) {
+            setField('push_fcm_service_account', rawText.trim());
+            if (parsed.project_id) {
+                setField('push_fcm_project_id', String(parsed.project_id).trim());
+            }
+            showImportNotice('success', section.dataset.textSaLoaded || 'Service Account JSON loaded.');
+            return;
+        }
+
+        // Case 2: google-services.json
+        if (parsed.project_info && Array.isArray(parsed.client)) {
+            var selected = pickAndroidClient(parsed.client);
+            var appId = selected && selected.client_info && selected.client_info.mobilesdk_app_id
+                ? String(selected.client_info.mobilesdk_app_id).trim() : '';
+            var apiKey = extractApiKey(selected);
+            if (!appId || !apiKey) {
+                showImportNotice('danger', section.dataset.textJsonInvalid || 'Invalid google-services.json.');
+                return;
+            }
+            var projectId = String(parsed.project_info.project_id || '').trim();
+            var senderId = String(parsed.project_info.project_number || '').trim();
+            var pkgName = selected && selected.client_info && selected.client_info.android_client_info
+                ? String(selected.client_info.android_client_info.package_name || '').trim() : '';
+
+            setField('push_fcm_project_id', projectId);
+            setField('push_fcm_sender_id', senderId);
+            setField('push_fcm_app_id', appId);
+            setField('push_fcm_api_key', apiKey);
+
+            var warnEl = document.getElementById('fcmClientMissingWarn');
+            if (warnEl) warnEl.hidden = true;
+
+            if (pkgName && pkgName !== 'com.mhrgl.AiPBX') {
+                var tpl = section.dataset.textGsPkgWarn || 'Loaded, but package name is %s instead of com.mhrgl.AiPBX.';
+                showImportNotice('warning', tpl.replace('%s', pkgName));
+            } else {
+                showImportNotice('success', section.dataset.textGsLoaded || 'google-services.json parameters loaded.');
+            }
+            return;
+        }
+
+        showImportNotice('danger', section.dataset.textJsonInvalid || 'Unrecognized Firebase JSON file.');
+    }
+
+    function wireJsonButton(btnId, inputId) {
+        var btn = document.getElementById(btnId);
+        var input = document.getElementById(inputId);
+        if (!btn || !input) return;
+        btn.addEventListener('click', function () {
+            input.value = '';
+            input.click();
+        });
+        input.addEventListener('change', function () {
+            var file = input.files && input.files[0];
+            if (!file) return;
+            var reader = new FileReader();
+            reader.onload = function (ev) {
+                applyFirebaseJson(String((ev && ev.target && ev.target.result) || ''));
+            };
+            reader.readAsText(file);
+        });
+    }
+
+    wireJsonButton('btnLoadFcmSaJson', 'fcmSaJsonFile');
+    wireJsonButton('btnLoadGoogleServicesJson', 'fcmGoogleServicesFile');
+})();

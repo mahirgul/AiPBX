@@ -16,7 +16,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 const RUNNER_MAX_HEADER_BYTES = 65536;
-const RUNNER_MAX_BODY_BYTES = 10485760;
+const RUNNER_MAX_BODY_BYTES = 20971520;
 
 /**
  * @return array{plugin: string, entry: string, socket: string, token_file: string}
@@ -150,7 +150,25 @@ function runnerWriteResponse($conn, int $status, string $body, array $headers = 
         $out .= "{$name}: {$val}\r\n";
     }
     $out .= "\r\n" . $body;
-    @fwrite($conn, $out);
+    $total = strlen($out);
+    $written = 0;
+    $stalls = 0;
+    while ($written < $total) {
+        $n = @fwrite($conn, substr($out, $written, 65536));
+        if ($n === false) {
+            break;
+        }
+        if ($n === 0) {
+            $meta = stream_get_meta_data($conn);
+            if (!empty($meta['timed_out']) || !empty($meta['eof']) || ++$stalls >= 5) {
+                break;
+            }
+            usleep(1000);
+            continue;
+        }
+        $stalls = 0;
+        $written += $n;
+    }
 }
 
 /**
@@ -160,7 +178,7 @@ function runnerWriteResponse($conn, int $status, string $body, array $headers = 
  */
 function runnerWriteJson($conn, int $status, array $payload, array $headers = []): void
 {
-    $json = (string)json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    $json = (string)json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
     $headers['Content-Type'] = 'application/json; charset=utf-8';
     runnerWriteResponse($conn, $status, $json, $headers);
 }
@@ -171,7 +189,7 @@ function runnerWriteJson($conn, int $status, array $payload, array $headers = []
  */
 function runnerReadHttpRequest($conn): array
 {
-    stream_set_timeout($conn, 5);
+    stream_set_timeout($conn, 15);
     $buf = '';
     $headerEnd = false;
     while (strlen($buf) < RUNNER_MAX_HEADER_BYTES) {

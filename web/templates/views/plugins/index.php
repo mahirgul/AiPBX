@@ -143,6 +143,11 @@ $renderPluginCategoryTables = static function (array $listByCat) use ($categorie
                                     <a href="<?php echo htmlspecialchars((string)$p['settings_url']); ?>" class="btn btn-primary btn-sm">
                                         <i class="fas fa-sliders-h"></i> <?php echo htmlspecialchars(t('plugins.btn_configure', 'Open / Configure')); ?>
                                     </a>
+                                    <?php if (!empty($p['is_isolated']) && (string)$p['settings_url'] !== '/plugins/' . $p['slug']): ?>
+                                        <a href="/plugins/<?php echo rawurlencode((string)$p['slug']); ?>" class="btn btn-secondary btn-sm">
+                                            <i class="fas fa-shield-halved"></i> <?php echo htmlspecialchars(t('plugins.btn_sandbox', 'Sandbox')); ?>
+                                        </a>
+                                    <?php endif; ?>
                                 <?php endif; ?>
 
                                 <?php if (!empty($p['from_catalog']) || !empty($p['catalog_update'])): ?>
