@@ -11,6 +11,20 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.82.38
+
+### Added
+
+- **Optional Post-Quantum Cryptography (PQC) & TLS policy controls.** Added `PqcService`, `/usr/local/sbin/aipbx-tls-policy` (via `aipbx-priv tls-policy`), Apache TLS policy drop-in (`/etc/apache2/aipbx/tls-policy.conf`), and Nginx `stream` `preread_buffer_size 32k;` (`/etc/nginx/aipbx-stream.d/10-tls-preread.conf`) supporting `hybrid` (`X25519MLKEM768`, backwards-compatible with TLS 1.2/1.3), `strict_tls13`, and `classical` modes from **Security → Certificates** with live local handshake probing and daily `tls_pqc` health checks.
+- **Capability-gated TURNS & optional per-transport SIP-TLS.** Preserves `no-tlsv1`/`no-tlsv1_1` without emitting legacy `ec-curve-name` in `/etc/turnserver.conf` (gating `tls13_only` cleanly when installed `coturn` caps at TLS 1.2), keeps `pjsip_tls_method` defaulting to `tlsv1_2` while bumping `transports_changed_at` on changes, and adds optional nullable `pbx_transports.tls_method` overrides for custom TLS transports.
+- **Post-quantum backup recovery keys & WireGuard PSK controls.** Added runtime `age >= 1.3.0` `-pq` detection with X25519 fallback, dual `AGE-SECRET-KEY-1...` / `AGE-SECRET-KEY-PQ-1...` validation and `storage-keygen` generation on `/backup`, plus WireGuard `has_psk` / OpenVPN `tls_crypt` visibility and live `peer-rotate-psk` rotation on VPN pages.
+- **Containerless per-plugin `systemd` & Unix-socket isolation.** Added `/usr/local/sbin/aipbx-plugin-unit`, `PluginSocketClient`, `plugin_service_runner.php`, `/api/plugin_service.php`, and optional `plugin.json` `"service"` manifest sandboxing (`DynamicUser=yes`, `ProtectSystem=strict`, `NoNewPrivileges=yes`, `InaccessiblePaths`, `LoadCredential=api_token`, `PrivateNetwork`/address filters, and `/run/aipbx-plugins/<slug>/plugin.sock`) with edge-only TLS termination and full backwards compatibility for existing PHP-hook plugins.
+- **Documentation & showcase demo updates.** Added `docs/post-quantum-cryptography.md` and `docs/plugin-isolation.md` (registered in `DocsService` and `DOC_LINKS`), refreshed root and feature documentation for `v1.82.38`, and updated `scripts/showcase/` fixture seeding and static demo export helpers.
+
+### Changed
+
+- **CI workflow scoping.** Restricted `.github/workflows/install-test.yml` to `v*` release tags and `workflow_dispatch`, added `test_tls_policy.py` and `test_plugin_isolation.py` to `.github/workflows/web-ci.yml`, and updated `scripts/release.sh` to gate on `web-ci.yml`.
+
 ## 1.82.37
 
 ### Added
