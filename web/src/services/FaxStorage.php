@@ -14,9 +14,25 @@ final class FaxStorage
     /** Finished faxes wait this long before they move to the bucket. */
     public const MIN_AGE_SECONDS = 3600;
 
+    /** Configured destination for faxes ('local', 's3', or 'sftp'). */
+    public static function target(): string
+    {
+        $target = (string) getSystemSetting('faxes_storage', 'local');
+        return in_array($target, ['s3', 'sftp'], true) ? $target : 'local';
+    }
+
     public static function enabled(): bool
     {
-        return getSystemSetting('faxes_storage', 'local') === 's3' && BucketFiles::bucketInUse();
+        return match (self::target()) {
+            's3' => BucketFiles::bucketInUse(),
+            'sftp' => BucketFiles::sftpInUse(),
+            default => false,
+        };
+    }
+
+    public static function remotePrefix(): string
+    {
+        return BucketFiles::prefixFor(self::target());
     }
 
     public static function keyFor(string $localPath): string
@@ -184,6 +200,6 @@ final class FaxStorage
         if (!is_dir(dirname($target))) {
             @mkdir(dirname($target), 0775, true);
         }
-        return BucketFiles::download($key, $target) ? $target : null;
+        return BucketFiles::download($path, $target) ? $target : null;
     }
 }

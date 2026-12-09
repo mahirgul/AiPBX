@@ -20,6 +20,8 @@ require_once __DIR__ . '/../../api/mobile/auth_helper.php';
 class FileStorageService
 {
     public const BACKENDS = ['local', 's3'];
+    public const ARCHIVE_TARGETS = ['local', 's3', 'sftp'];
+    public const VOICEMAIL_TARGETS = ['s3', 'sftp'];
 
     /** sys_settings keys and their defaults. */
     public const DEFAULTS = [
@@ -31,12 +33,23 @@ class FileStorageService
         'storage_s3_access_key' => '',
         'storage_s3_secret_key' => '',
         'storage_s3_path_style' => '1',
-        // Call recordings into the same bucket (RecordingStorage, #69).
+        // Call recordings storage backend ('local', 's3', or 'sftp').
         'recordings_storage' => 'local',
-        // Faxes into the same bucket (FaxStorage, #69).
+        // Faxes storage backend ('local', 's3', or 'sftp').
         'faxes_storage' => 'local',
-        // Heard voicemail older than this many days is archived to the bucket (0 = never).
+        // Heard voicemail older than this many days is archived (0 = never).
         'voicemail_archive_days' => '0',
+        // Destination for aged voicemail archive ('s3' or 'sftp').
+        'voicemail_archive_target' => 's3',
+        // Managed SFTP archive destination settings.
+        'archive_sftp_host' => '',
+        'archive_sftp_port' => '22',
+        'archive_sftp_user' => '',
+        'archive_sftp_password' => '',
+        'archive_sftp_key' => '',
+        'archive_sftp_known_hosts' => '',
+        'archive_sftp_base_path' => '',
+        'archive_sftp_retries' => '3',
     ];
 
     /** @return array<string, string> stored values (the secret still encrypted) */
@@ -59,6 +72,27 @@ class FileStorageService
     }
 
     /**
+     * Masked indicators for stored SFTP password and SSH private key.
+     *
+     * @return array{password: string, key: string, key_configured: bool}
+     */
+    public static function maskedSftpSecrets(array $settings): array
+    {
+        $password = SecretBox::decrypt($settings['archive_sftp_password'] ?? '');
+        $key = SecretBox::decrypt($settings['archive_sftp_key'] ?? '');
+        return [
+            'password' => SecretBox::mask($password),
+            'key' => $key !== '' ? '••••' : '',
+            'key_configured' => $key !== '',
+        ];
+    }
+
+    public static function sftpConfigured(?array $settings = null): bool
+    {
+        return SftpArchiveDriver::isConfigured($settings);
+    }
+
+    /**
      * Checks the form. An empty secret keeps the stored one.
      *
      * @return array<string, string> the values to store, the secret in plain text
@@ -69,11 +103,21 @@ class FileStorageService
         if (!in_array($backend, self::BACKENDS, true)) {
             throw new \Exception(t('storage.err_backend'));
         }
+        $recRaw = (string) ($data['recordings_storage'] ?? '');
+        $faxRaw = (string) ($data['faxes_storage'] ?? '');
+        $vmTarget = (string) ($data['voicemail_archive_target'] ?? 's3');
+
         $v = [
             'storage_backend' => $backend,
-            'recordings_storage' => $backend === 's3' && !empty($data['recordings_storage']) ? 's3' : 'local',
-            'faxes_storage' => $backend === 's3' && !empty($data['faxes_storage']) ? 's3' : 'local',
-            'voicemail_archive_days' => $backend === 's3' ? (string) max(0, min(3650, (int) ($data['voicemail_archive_days'] ?? 0))) : '0',
+            'recordings_storage' => $recRaw === 'sftp'
+                ? 'sftp'
+                : ($backend === 's3' && !empty($data['recordings_storage']) ? 's3' : 'local'),
+            'faxes_storage' => $faxRaw === 'sftp'
+                ? 'sftp'
+                : ($backend === 's3' && !empty($data['faxes_storage']) ? 's3' : 'local'),
+            'voicemail_archive_days' => ($backend === 's3' || $vmTarget === 'sftp')
+                ? (string) max(0, min(3650, (int) ($data['voicemail_archive_days'] ?? 0)))
+                : '0',
         ];
         if ($backend === 'local') {
             return $v;
@@ -161,6 +205,16 @@ class FileStorageService
         return PBXHelper::handleAction($data['csrf_token'] ?? '', function () use ($data) {
             $stored = self::settings();
             $v = self::validate($data, SecretBox::decrypt($stored['storage_s3_secret_key']));
+            // Preserve SFTP archive assignments configured in the SFTP card when the S3 card is saved without changing them.
+            if (($stored['recordings_storage'] ?? 'local') === 'sftp' && empty($data['recordings_storage'])) {
+                $v['recordings_storage'] = 'sftp';
+            }
+            if (($stored['faxes_storage'] ?? 'local') === 'sftp' && empty($data['faxes_storage'])) {
+                $v['faxes_storage'] = 'sftp';
+            }
+            if ($v['storage_backend'] === 'local' && ($stored['voicemail_archive_target'] ?? 's3') === 'sftp') {
+                $v['voicemail_archive_days'] = (string) max(0, min(3650, (int) ($stored['voicemail_archive_days'] ?? '0')));
+            }
             if ($v['storage_backend'] === 's3') {
                 // Never switch to a bucket the PBX cannot write to: chat uploads would fail.
                 $res = self::callChat('POST', 'test', self::testPayload($v));
@@ -176,6 +230,142 @@ class FileStorageService
             $label = $v['storage_backend'] === 's3' ? 'S3 bucket ' . $v['storage_s3_bucket'] : 'local disk';
             writeAuditLog('file_storage', 'settings', 0, 'File storage: ' . $label, 'update', $_SESSION['user_id'] ?? null);
             return t('storage.saved_' . $v['storage_backend']);
+        });
+    }
+
+    /**
+     * Validates Managed SFTP archive configuration and optional target routing.
+     *
+     * @param array $storedPlainSecrets ['password' => string, 'key' => string]
+     * @return array{config: array, settings: array<string, string>}
+     */
+    public static function validateSftp(array $data, array $storedPlainSecrets = [], array $currentSettings = []): array
+    {
+        $password = (string) ($data['archive_sftp_password'] ?? '');
+        if (!empty($data['sftp_clear_password'])) {
+            $password = '';
+        } elseif ($password === '') {
+            $password = (string) ($storedPlainSecrets['password'] ?? '');
+        }
+
+        $key = (string) ($data['archive_sftp_key'] ?? '');
+        if (!empty($data['sftp_clear_key'])) {
+            $key = '';
+        } elseif (trim($key) === '') {
+            $key = (string) ($storedPlainSecrets['key'] ?? '');
+        }
+
+        try {
+            $config = SftpArchiveDriver::validateConfig([
+                'host' => $data['archive_sftp_host'] ?? '',
+                'port' => $data['archive_sftp_port'] ?? '22',
+                'user' => $data['archive_sftp_user'] ?? '',
+                'password' => $password,
+                'key' => $key,
+                'known_hosts' => $data['archive_sftp_known_hosts'] ?? '',
+                'base_path' => $data['archive_sftp_base_path'] ?? '',
+                'retries' => $data['archive_sftp_retries'] ?? (string) SftpArchiveDriver::DEFAULT_RETRIES,
+            ]);
+        } catch (\InvalidArgumentException $e) {
+            throw new \Exception($e->getMessage(), 0, $e);
+        }
+
+        $s3Enabled = ($currentSettings['storage_backend'] ?? self::DEFAULTS['storage_backend']) === 's3';
+        $recTarget = (string) ($data['recordings_storage'] ?? ($currentSettings['recordings_storage'] ?? 'local'));
+        $faxTarget = (string) ($data['faxes_storage'] ?? ($currentSettings['faxes_storage'] ?? 'local'));
+        $vmTarget = (string) ($data['voicemail_archive_target'] ?? ($currentSettings['voicemail_archive_target'] ?? 's3'));
+        $vmDays = (string) max(0, min(3650, (int) ($data['voicemail_archive_days'] ?? ($currentSettings['voicemail_archive_days'] ?? '0'))));
+
+        if (!in_array($recTarget, self::ARCHIVE_TARGETS, true)) {
+            throw new \Exception(t('storage.err_sftp_target'));
+        }
+        if (!in_array($faxTarget, self::ARCHIVE_TARGETS, true)) {
+            throw new \Exception(t('storage.err_sftp_target'));
+        }
+        if (!in_array($vmTarget, self::VOICEMAIL_TARGETS, true)) {
+            throw new \Exception(t('storage.err_sftp_target'));
+        }
+        if (!$s3Enabled && ($recTarget === 's3' || $faxTarget === 's3' || ($vmTarget === 's3' && (int) $vmDays > 0))) {
+            throw new \Exception(t('storage.err_sftp_s3_inactive'));
+        }
+
+        return [
+            'config' => $config,
+            'settings' => [
+                'archive_sftp_host' => $config['host'],
+                'archive_sftp_port' => (string) $config['port'],
+                'archive_sftp_user' => $config['user'],
+                'archive_sftp_password' => $config['password'],
+                'archive_sftp_key' => $config['key'],
+                'archive_sftp_known_hosts' => $config['known_hosts'],
+                'archive_sftp_base_path' => $config['base_path'],
+                'archive_sftp_retries' => (string) $config['retries'],
+                'recordings_storage' => $recTarget,
+                'faxes_storage' => $faxTarget,
+                'voicemail_archive_target' => $vmTarget,
+                'voicemail_archive_days' => ($s3Enabled || $vmTarget === 'sftp') ? $vmDays : '0',
+            ],
+        ];
+    }
+
+    /** Saves and verifies the Managed SFTP archive configuration. */
+    public static function saveSftp(array $data): array
+    {
+        return PBXHelper::handleAction($data['csrf_token'] ?? '', function () use ($data) {
+            $stored = self::settings();
+            $secrets = [
+                'password' => SecretBox::decrypt($stored['archive_sftp_password']),
+                'key' => SecretBox::decrypt($stored['archive_sftp_key']),
+            ];
+            $validated = self::validateSftp($data, $secrets, $stored);
+            $config = $validated['config'];
+
+            try {
+                (new SftpArchiveDriver($config))->testConnection();
+            } catch (\Throwable $e) {
+                throw new \Exception(sprintf(t('storage.err_sftp_test'), $e->getMessage()), 0, $e);
+            }
+
+            $toSave = $validated['settings'];
+            $toSave['archive_sftp_password'] = $toSave['archive_sftp_password'] !== ''
+                ? SecretBox::encrypt($toSave['archive_sftp_password'])
+                : '';
+            $toSave['archive_sftp_key'] = $toSave['archive_sftp_key'] !== ''
+                ? SecretBox::encrypt($toSave['archive_sftp_key'])
+                : '';
+
+            $stmt = getDB()->prepare('INSERT INTO sys_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)');
+            foreach ($toSave as $k => $val) {
+                $stmt->execute([$k, $val]);
+            }
+            writeAuditLog(
+                'file_storage',
+                'settings',
+                0,
+                'File storage: SFTP archive ' . $config['user'] . '@' . $config['host'] . ':' . $config['port'],
+                'update',
+                $_SESSION['user_id'] ?? null
+            );
+            return t('storage.sftp_saved');
+        });
+    }
+
+    /** Tests Managed SFTP archive credentials with a round-trip probe (nothing is saved). */
+    public static function testSftp(array $data): array
+    {
+        return PBXHelper::handleAction($data['csrf_token'] ?? '', function () use ($data) {
+            $stored = self::settings();
+            $secrets = [
+                'password' => SecretBox::decrypt($stored['archive_sftp_password']),
+                'key' => SecretBox::decrypt($stored['archive_sftp_key']),
+            ];
+            $validated = self::validateSftp($data, $secrets, $stored);
+            try {
+                (new SftpArchiveDriver($validated['config']))->testConnection();
+            } catch (\Throwable $e) {
+                throw new \Exception(sprintf(t('storage.err_sftp_test'), $e->getMessage()), 0, $e);
+            }
+            return sprintf(t('storage.sftp_test_ok'), $validated['config']['host']);
         });
     }
 

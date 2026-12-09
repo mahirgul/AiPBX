@@ -160,4 +160,84 @@ final class ExternalDbServiceTest extends TestCase
         $this->assertSame(123, (int)$rows[0]['test_col']);
         $this->assertSame('#vip', (string)$rows[0]['tag_col']);
     }
+
+    public function testMssqlDriverIsSupportedAndDefaultsPort1433(): void
+    {
+        $this->assertArrayHasKey('mssql', ExternalDbService::SUPPORTED_DRIVERS);
+        $this->assertSame(1433, ExternalDbService::defaultPort('mssql'));
+
+        $save = ExternalDbService::saveConnection([
+            'name' => 'ERP MSSQL',
+            'driver' => 'mssql',
+            'host' => 'sql.example.com',
+            'database_name' => 'erp_db',
+            'username' => 'erp_ro',
+            'password' => 'Secret123',
+            'ssl_mode' => 'require',
+            'is_active' => 1,
+        ], 1);
+
+        $this->assertTrue($save['ok']);
+        $this->connectionId = (int)$save['id'];
+        $row = ExternalDbRepository::findById($this->connectionId);
+        $this->assertNotNull($row);
+        $this->assertSame('mssql', $row['driver']);
+        $this->assertSame(1433, (int)$row['port']);
+        $this->assertSame('require', $row['ssl_mode']);
+    }
+
+    public function testMssqlDsnSelectionAndMissingDriverError(): void
+    {
+        $cfg = [
+            'host' => 'sql.example.com',
+            'port' => 1433,
+            'database_name' => 'crm_db',
+            'ssl_mode' => 'prefer',
+        ];
+
+        $dblib = ExternalDbService::mssqlDsn($cfg, true, true);
+        $this->assertSame('dblib', $dblib['backend']);
+        $this->assertSame('dblib:host=sql.example.com:1433;dbname=crm_db;charset=UTF-8', $dblib['dsn']);
+
+        $odbcPrefer = ExternalDbService::mssqlDsn($cfg, false, true);
+        $this->assertSame('odbc', $odbcPrefer['backend']);
+        $this->assertSame('odbc:Driver=FreeTDS;Server=sql.example.com;Port=1433;Database=crm_db;TDS_Version=7.4', $odbcPrefer['dsn']);
+
+        $odbcRequire = ExternalDbService::mssqlDsn(['ssl_mode' => 'require'] + $cfg, false, true);
+        $this->assertSame('odbc', $odbcRequire['backend']);
+        $this->assertSame('odbc:Driver=FreeTDS;Server=sql.example.com;Port=1433;Database=crm_db;TDS_Version=7.4;Encrypt=Yes', $odbcRequire['dsn']);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('php-sybase');
+        $this->expectExceptionMessage('tdsodbc');
+        ExternalDbService::mssqlDsn($cfg, false, false);
+    }
+
+    public function testAssertReadOnlyQueryBlocksMssqlSideEffectsAndCommentTricks(): void
+    {
+        // Valid queries must continue to pass
+        ExternalDbService::assertReadOnlyQuery("SELECT id, 'INTO' AS note, 'EXEC' AS op FROM customers WHERE executed_at >= '2026-01-01'");
+        ExternalDbService::assertReadOnlyQuery('WITH c AS (SELECT id FROM customers) SELECT id FROM c');
+
+        $blocked = [
+            'SELECT * INTO #tmp FROM sys_users',
+            'SELECT id INTO dbo.shadow FROM customers',
+            'WITH c AS (SELECT * INTO t2 FROM t1) SELECT * FROM c',
+            'EXEC sp_who',
+            "EXECUTE('DROP TABLE users')",
+            "SELECT * FROM OPENROWSET('SQLNCLI', 'Server=evil;', 'SELECT 1')",
+            "SELECT * FROM OPENDATASOURCE('SQLNCLI', 'Data Source=evil')",
+            "SELECT * FROM OPENROWSET(BULK '/etc/passwd', SINGLE_CLOB) AS x",
+            "SELECT /* ' */ * INTO evil FROM users /* ' */",
+        ];
+
+        foreach ($blocked as $sql) {
+            try {
+                ExternalDbService::assertReadOnlyQuery($sql);
+                $this->fail('Expected InvalidArgumentException for: ' . $sql);
+            } catch (InvalidArgumentException $e) {
+                $this->assertNotSame('', $e->getMessage());
+            }
+        }
+    }
 }

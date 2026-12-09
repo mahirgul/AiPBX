@@ -111,7 +111,7 @@ function uiTabs(array $items, string $active): string {
         $class = 'ui-tab' . ($on ? ' active' : '');
         $data = ' data-tab="' . htmlspecialchars((string) $key, ENT_QUOTES) . '" role="tab" aria-selected="' . ($on ? 'true' : 'false') . '"';
         if (!empty($item['href'])) {
-            $html .= '<a href="' . htmlspecialchars($item['href'], ENT_QUOTES) . '" class="' . $class . '"' . $data . ' style="text-decoration: none;">' . $inner . '</a>';
+            $html .= '<a href="' . htmlspecialchars($item['href'], ENT_QUOTES) . '" class="' . $class . ' u-text-decoration-none"' . $data . '>' . $inner . '</a>';
         } else {
             $click = $item['onclick'] ?? 'UIHelper.selectTab(this)';
             $html .= '<button type="button" class="' . $class . '"' . $data . ' onclick="' . htmlspecialchars($click, ENT_QUOTES) . '">' . $inner . '</button>';
@@ -135,14 +135,19 @@ function uiCancelButton($onclick = '', $title = null) {
     return '<button type="button" class="btn btn-secondary" ' . $click_attr . ' title="' . htmlspecialchars($title, ENT_QUOTES) . '"><i class="fas fa-times"></i><span class="btn-label">' . htmlspecialchars($title, ENT_QUOTES) . '</span></button>';
 }
 
-function uiModalFooter($close_fn = '', $save_title = null, $save_attr = '', $save_icon = 'fa-save') {
-    $save_title = $save_title ?? t('common.save');
+function uiModalFooter($close_fn = '', $save_title = null, $save_attr = '', $save_icon = 'fa-save', ?string $customActionsHtml = null) {
     $module = getModuleKeyForPage();
     $can_edit = hasModulePermission($module, 'edit');
-    $close_label = $can_edit ? t('common.cancel') : t('common.close');
-    return '<div style="display: flex; gap: 12px; justify-content: flex-end; margin-top: 24px;">' .
+    if ($customActionsHtml !== null) {
+        $close_btn = ($close_fn !== false && $close_fn !== '') ? uiCancelButton($close_fn, t('common.cancel')) : '';
+        return '<div class="modal-footer">' . $close_btn . $customActionsHtml . '</div>';
+    }
+    $has_save = $save_title !== false;
+    $save_title = $save_title ?? t('common.save');
+    $close_label = (!$has_save || !$can_edit) ? t('common.close') : t('common.cancel');
+    return '<div class="modal-footer">' .
                uiCancelButton($close_fn, $close_label) .
-               ($can_edit ? uiSaveButton($save_title, $save_attr, $save_icon) : '') .
+               ($has_save && $can_edit ? uiSaveButton($save_title, $save_attr, $save_icon) : '') .
            '</div>';
 }
 
@@ -158,16 +163,16 @@ function uiStatusToggleForm($id, $isActive, $idFieldName, $toggleField = 'toggle
     $module = getModuleKeyForPage();
     if (!hasModulePermission($module, 'edit')) {
         $badgeClass = $active ? 'badge-success' : 'badge-danger';
-        return '<span class="badge ' . $badgeClass . '" style="padding: 3px 8px; font-size: 11px;">'
+        return '<span class="badge ' . $badgeClass . ' u-p-2-8 u-fs-11">'
             . '<i class="fas ' . $icon . '"></i> ' . $label
             . '</span>';
     }
     $btnClass = $active ? 'btn-success' : 'btn-danger';
-    return '<form method="POST" autocomplete="off" style="display:inline;">'
+    return '<form method="POST" autocomplete="off" class="u-inline">'
         . '<input type="hidden" name="csrf_token" value="' . getCSRFToken() . '">'
         . '<input type="hidden" name="' . htmlspecialchars($toggleField) . '" value="1">'
         . '<input type="hidden" name="' . htmlspecialchars($idFieldName) . '" value="' . htmlspecialchars($id) . '">'
-        . '<button type="submit" class="btn btn-sm ' . $btnClass . '" title="' . htmlspecialchars(t('common.toggle_status'), ENT_QUOTES) . '" style="padding: 2px 8px; font-size: 11px;">'
+        . '<button type="submit" class="btn btn-sm ' . $btnClass . ' u-p-2-8 u-fs-11" title="' . htmlspecialchars(t('common.toggle_status'), ENT_QUOTES) . '">'
         . '<i class="fas ' . $icon . '"></i> ' . $label
         . '</button></form>';
 }
@@ -177,7 +182,7 @@ function uiStatusToggleForm($id, $isActive, $idFieldName, $toggleField = 'toggle
  * $extraHidden lets pages with a compound delete key (e.g. roles.php's role_key) add extra hidden
  * fields after the id field, in insertion order, without needing their own copy of this form.
  */
-function uiDeleteForm($id, $idFieldName, $deleteField, $confirmMessage = null, $title = null, $icon = 'fa-trash-alt', array $extraHidden = [], $formStyle = 'display:inline;') {
+function uiDeleteForm($id, $idFieldName, $deleteField, $confirmMessage = null, $title = null, $icon = 'fa-trash-alt', array $extraHidden = [], $formStyle = '') {
     $confirmMessage = $confirmMessage ?? t('common.confirm_delete');
     $title = $title ?? t('common.delete');
     $module = getModuleKeyForPage();
@@ -188,7 +193,10 @@ function uiDeleteForm($id, $idFieldName, $deleteField, $confirmMessage = null, $
     foreach ($extraHidden as $name => $val) {
         $extraHtml .= '<input type="hidden" name="' . htmlspecialchars($name) . '" value="' . htmlspecialchars($val) . '">';
     }
-    return '<form method="POST" autocomplete="off" style="' . htmlspecialchars($formStyle) . '" onsubmit="return confirm(' . jsArg($confirmMessage) . ');">'
+    $formAttr = ($formStyle === '' || $formStyle === 'display:inline;')
+        ? 'class="u-inline"'
+        : 'style="' . htmlspecialchars($formStyle) . '"';
+    return '<form method="POST" autocomplete="off" ' . $formAttr . ' onsubmit="return confirm(' . jsArg($confirmMessage) . ');">'
         . '<input type="hidden" name="csrf_token" value="' . getCSRFToken() . '">'
         . '<input type="hidden" name="' . htmlspecialchars($deleteField) . '" value="1">'
         . '<input type="hidden" name="' . htmlspecialchars($idFieldName) . '" value="' . htmlspecialchars($id) . '">'

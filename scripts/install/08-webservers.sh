@@ -77,7 +77,7 @@ cat > /etc/apache2/sites-available/aipbx.conf << VHOST
     # the PBX itself (Asterisk CURL() to http://127.0.0.1/api/...; CURL() does
     # not follow a redirect); everyone else is sent to HTTPS like the rest of
     # the portal (sign-in callbacks, widgets).
-    RewriteCond %{REQUEST_URI} !^/api/(plugins/|ivr_data_lookup\.php\$|meeting_join_check\.php\$|chat_call_check\.php\$|phonebook_name\.php\$|queue_survey\.php\$) [OR]
+    RewriteCond %{REQUEST_URI} !^/api/(v1/|plugins/|ivr_data_lookup\.php\$|meeting_join_check\.php\$|chat_call_check\.php\$|phonebook_name\.php\$|queue_survey\.php\$) [OR]
     RewriteCond %{CONN_REMOTE_ADDR} !^(127\.0\.0\.1|::1)\$
     RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [END,NE,R=permanent]
 
@@ -466,6 +466,7 @@ install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-vpn" /usr/local/sb
 install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-diag" /usr/local/sbin/aipbx-diag
 install -o root -g root -m 0750 "$INSTALL_DIR/conf/sbin/aipbx-tls-policy" /usr/local/sbin/aipbx-tls-policy
 install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-plugin-unit" /usr/local/sbin/aipbx-plugin-unit
+install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-ha" /usr/local/sbin/aipbx-ha
 
 # Post-Quantum TLS policy drop-ins & containerless plugin isolation directories
 install -d -o root -g root -m 0755 /etc/aipbx /etc/apache2/aipbx /etc/nginx/aipbx-stream.d
@@ -488,7 +489,7 @@ if [[ -f "$INSTALL_DIR/web/src/services/MsTeamsService.php" ]]; then
     php -r "require '$INSTALL_DIR/web/config.php'; require_once '$INSTALL_DIR/web/src/services/MsTeamsService.php'; MsTeamsService::syncPluginWebhookSettings();" 2>/dev/null || true
 fi
 
-if [[ -f "$INSTALL_DIR/web/src/core/PluginManager.php" ]]; then
+if [[ ! -f /var/lib/aipbx-system/ha-standby.fence && -f "$INSTALL_DIR/web/src/core/PluginManager.php" ]]; then
     php -r "require '$INSTALL_DIR/web/config.php'; require_once '$INSTALL_DIR/web/src/core/PluginManager.php'; foreach (PluginManager::allPlugins() as \$p) { if (!empty(\$p['enabled']) && !empty(\$p['is_isolated'])) { echo \$p['slug'], PHP_EOL; } }" 2>/dev/null | while read -r pslug; do
         [[ -n "$pslug" ]] && /usr/local/sbin/aipbx-plugin-unit enable "$pslug" || warn "Could not sync isolated plugin unit: $pslug"
     done

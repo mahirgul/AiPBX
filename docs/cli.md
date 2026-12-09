@@ -14,6 +14,7 @@ before using options that restart services, replace data or change network conne
 | [`aipbx-update`](#aipbx-update) | Upgrades, checks, or rolls back AiPBX releases | `sudo aipbx-update` | Yes |
 | [`aipbx-auto-update`](#aipbx-update) | Opt-in scheduled maintenance updates (AiPBX, plugins, OS) | `sudo aipbx-auto-update --scheduled` | Yes |
 | [`aipbx-backup`](#aipbx-backup) | Creates full DB and configuration backups | `sudo aipbx-backup --label pre-change` | Yes |
+| [`aipbx-ha`](#aipbx-ha) | Manages Active/Standby replication, fencing, promotion & VRRP VIP | `sudo aipbx-ha status --json` | Yes |
 | [`aipbx-restore`](#aipbx-restore) | Restores system state from backup archives | `sudo aipbx-restore <backup-name>` | Yes |
 | [`aipbx-selftest`](#aipbx-selftest) | Immediate diagnostic check of all subsystems | `sudo aipbx-selftest` | Yes |
 | [`aipbx-diag`](troubleshooting.md#problem-recording) | Problem recording start/stop/status/delete (masked diagnostic zip) | `sudo aipbx-diag start minutes=15` | Yes |
@@ -311,3 +312,30 @@ sudo aipbx-vpn peer-rotate-psk <iface> <pubkey>
 sudo aipbx-plugin-unit status <slug>
 sudo aipbx-plugin-unit logs <slug> 80
 ```
+
+---
+
+## 🔁 `aipbx-ha` — Active/Standby High Availability
+
+Manages dual-node Active/Standby replication, deterministic standby service fencing, coordinated switchover/failover, and optional Keepalived VRRP Virtual IP configuration (paired with **System → High Availability**).
+
+```bash
+# Inspect local role, sync lag, fenced service state, and VIP health
+sudo aipbx-ha status --json
+
+# Check peer reachability, version parity, and split-brain guards
+sudo aipbx-ha check --json
+
+# Trigger immediate state replication from primary to standby
+sudo aipbx-ha sync --force
+
+# Promote standby to primary (or coordinated switchover / failback)
+sudo aipbx-ha promote --switchover
+sudo aipbx-ha demote
+
+# Enable or disable optional VRRP Floating VIP
+sudo aipbx-ha vip-configure --stdin-json
+sudo aipbx-ha vip-disable
+```
+
+See [High Availability](high-availability.md#option-3--managed-activestandby-aipbx-ha) for pairing and security details.

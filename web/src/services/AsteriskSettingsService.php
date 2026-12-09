@@ -102,6 +102,8 @@ class AsteriskSettingsService {
 
             // Failed Registration Threshold & ACL Alarm (Roadmap 2.6)
             'failed_reg_threshold' => '10',
+            'failed_reg_acl_enabled' => '0',
+            'failed_reg_acl_duration_min' => '60',
 
             // 10-Minute SIP Debug
             'sip_debug_until' => '0',
@@ -254,8 +256,10 @@ class AsteriskSettingsService {
             'night_restart_window_start' => preg_match('/^\d{2}:\d{2}$/', trim((string)($post['night_restart_window_start'] ?? ''))) ? trim((string)$post['night_restart_window_start']) : '03:00',
             'night_restart_window_end' => preg_match('/^\d{2}:\d{2}$/', trim((string)($post['night_restart_window_end'] ?? ''))) ? trim((string)$post['night_restart_window_end']) : '05:00',
 
-            // Failed Registration Threshold
+            // Failed Registration Threshold & Auto-Block ACL
             'failed_reg_threshold' => (string)max(1, min(1000, intval($post['failed_reg_threshold'] ?? 10))),
+            'failed_reg_acl_enabled' => (($post['failed_reg_acl_enabled'] ?? '0') === '1') ? '1' : '0',
+            'failed_reg_acl_duration_min' => (string)max(1, min(43200, intval($post['failed_reg_acl_duration_min'] ?? 60))),
         ];
         require_once __DIR__ . '/VoicemailPolicy.php';
         $new_settings += VoicemailPolicy::fromPost($post);

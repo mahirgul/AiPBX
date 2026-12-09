@@ -252,6 +252,18 @@ function buildGeneralDialplanConf(PDO $db): string {
         // Pre-migration safety: ignore when pbx_parking does not exist yet.
     }
 
+    try {
+        $tcToggleIds = $db->query("SELECT id FROM pbx_time_conditions WHERE is_active = 1 ORDER BY id ASC")->fetchAll(PDO::FETCH_COLUMN);
+        foreach ($tcToggleIds as $tcToggleId) {
+            $tcToggleId = (int) $tcToggleId;
+            if ($tcToggleId > 0) {
+                $conf .= "include => app-tc-toggle-{$tcToggleId}\n";
+            }
+        }
+    } catch (\Throwable $e) {
+        // Ignore when pbx_time_conditions is unavailable.
+    }
+
     $conf .= "\n; Default (group 1) — internal + outbound routes\n";
     $conf .= "[from-internal-pbx]\n";
     $conf .= "include => from-internal-pbx-ortak\n";
@@ -454,6 +466,24 @@ function buildGeneralDialplanConf(PDO $db): string {
     $conf .= "[aipbx-callback-finished]\n";
     $conf .= "exten => s,1,System(/usr/local/bin/queue_callback.php complete '\${FILTER(0-9+,\${ARG1})}' '\${FILTER(0-9,\${ARG2})}' '\${FILTER(0-9,\${ARG3})}')\n";
     $conf .= " same => n,Return()\n\n";
+
+    $conf .= "[aipbx-wakeup-answer]\n";
+    $conf .= "exten => s,1,NoOp(Wake-up Call Answered ID=\${AIPBX_REMINDER_ID})\n";
+    $conf .= " same => n,Answer()\n";
+    $conf .= " same => n,Wait(0.5)\n";
+    $conf .= " same => n,GotoIf(\$[\"\${AIPBX_WAKEUP_TTS_UUID}\" = \"\"]?wakeup_fallback)\n";
+    $conf .= " same => n,AudioSocket(\${AIPBX_WAKEUP_TTS_UUID},127.0.0.1:8791)\n";
+    $conf .= " same => n,Goto(wakeup_prompt)\n";
+    $conf .= " same => n(wakeup_fallback),Playback(beep)\n";
+    $conf .= " same => n,SayUnixTime(,,kM)\n";
+    $conf .= " same => n(wakeup_prompt),Read(WAKEUP_CHOICE,beep,1,,2,10)\n";
+    $conf .= " same => n,GotoIf(\$[\"\${WAKEUP_CHOICE}\" = \"2\"]?wakeup_snooze)\n";
+    $conf .= " same => n,System(/usr/local/bin/wakeup_dialplan.php ack \${FILTER(0-9,\${AIPBX_REMINDER_ID})})\n";
+    $conf .= " same => n,Playback(auth-thankyou)\n";
+    $conf .= " same => n,Hangup()\n";
+    $conf .= " same => n(wakeup_snooze),System(/usr/local/bin/wakeup_dialplan.php snooze \${FILTER(0-9,\${AIPBX_REMINDER_ID})} 10)\n";
+    $conf .= " same => n,Playback(auth-thankyou)\n";
+    $conf .= " same => n,Hangup()\n\n";
 
     return $conf;
 }

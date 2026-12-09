@@ -173,10 +173,7 @@ foreach ($trunks as $trunk) {
                     <span class="custom-control-label"><?php echo t('dialplan_rules.field_active'); ?></span>
                 </label></div>
             </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" onclick="UIHelper.closeOverlayModal('inboundRuleModal')"><?php echo t('common.cancel'); ?></button>
-                <button type="submit" class="btn btn-primary"><i class="fas fa-save"></i> <?php echo t('common.save'); ?></button>
-            </div>
+            <?php echo uiModalFooter("UIHelper.closeOverlayModal('inboundRuleModal')"); ?>
         </form>
     </div>
 </div>

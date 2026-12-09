@@ -2,7 +2,6 @@
 (function () {
     const D = window.AI_LOCAL || {};
     const CSRF = D.csrf;
-    const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const safeHttpUrl = u => /^https?:\/\//i.test(String(u || '').trim()) ? String(u).trim() : '';
     const toast = (m, t) => { if (window.showFooterToast) window.showFooterToast(m, t || 'info'); };
     let localModels = D.models;
@@ -21,7 +20,7 @@
     }
 
     function emptyRowHtml(colspan, msg) {
-        return `<tr><td colspan="${colspan}"><div class="empty-table-box"><i class="fas fa-inbox"></i><span>${esc(msg)}</span></div></td></tr>`;
+        return `<tr><td colspan="${colspan}"><div class="empty-table-box"><i class="fas fa-inbox"></i><span>${escapeHtml(msg)}</span></div></td></tr>`;
     }
 
     function ailReenhanceTable(tableId) {
@@ -125,36 +124,36 @@
         const speakers = m.speakers || [];
         const cur = m.tts.speaker === null || m.tts.speaker === undefined ? '' : String(m.tts.speaker);
         const speakerHtml = m.tts_options && speakers.length
-            ? `<label class="u-fs-11">${esc(HF_TXT.speaker)} <select class="form-control form-control-sm" data-tts="speaker"><option value=""></option>`
-                + speakers.map(s => `<option value="${esc(String(s.id))}"${String(s.id) === cur ? ' selected' : ''}>${esc(s.name)}</option>`).join('') + '</select></label>'
+            ? `<label class="u-fs-11">${escapeHtml(HF_TXT.speaker)} <select class="form-control form-control-sm" data-tts="speaker"><option value=""></option>`
+                + speakers.map(s => `<option value="${escapeHtml(String(s.id))}"${String(s.id) === cur ? ' selected' : ''}>${escapeHtml(s.name)}</option>`).join('') + '</select></label>'
             : '';
         const pauseHtml = m.tts_options
-            ? `<label class="u-fs-11">${esc(HF_TXT.pause)} <select class="form-control form-control-sm" data-tts="pause">`
-                + ['short', 'normal', 'long'].map(p => `<option value="${p}"${m.tts.pause === p ? ' selected' : ''}>${esc(HF_TXT.pauses[p])}</option>`).join('')
+            ? `<label class="u-fs-11">${escapeHtml(HF_TXT.pause)} <select class="form-control form-control-sm" data-tts="pause">`
+                + ['short', 'normal', 'long'].map(p => `<option value="${p}"${m.tts.pause === p ? ' selected' : ''}>${escapeHtml(HF_TXT.pauses[p])}</option>`).join('')
                 + '</select></label>'
             : '';
-        return `<details class="u-mt-6"><summary class="u-fs-11 u-muted">${esc(HF_TXT.tts)}</summary>
-            <div class="u-d-flex u-gap-8 u-wrap u-ai-center u-mt-6" data-tts-box data-id="${esc(m.id)}" data-speaker="${esc(cur)}" data-pause="${esc(m.tts.pause)}">
-                <label class="u-fs-11">${esc(HF_TXT.speed)} (×) <input type="number" class="form-control form-control-sm u-maxw-100" data-tts="speed" min="0.5" max="2" step="0.01" value="${esc(String(m.tts.speed))}" required></label>
+        return `<details class="u-mt-6"><summary class="u-fs-11 u-muted">${escapeHtml(HF_TXT.tts)}</summary>
+            <div class="u-d-flex u-gap-8 u-wrap u-ai-center u-mt-6" data-tts-box data-id="${escapeHtml(m.id)}" data-speaker="${escapeHtml(cur)}" data-pause="${escapeHtml(m.tts.pause)}">
+                <label class="u-fs-11">${escapeHtml(HF_TXT.speed)} (×) <input type="number" class="form-control form-control-sm u-maxw-100" data-tts="speed" min="0.5" max="2" step="0.01" value="${escapeHtml(String(m.tts.speed))}" required></label>
                 ${speakerHtml}
                 ${pauseHtml}
-                <button type="button" class="btn btn-primary btn-xs" data-ail-action="tts_settings"><i class="fas fa-save"></i> ${esc(HF_TXT.save)}</button>
+                <button type="button" class="btn btn-primary btn-xs" data-ail-action="tts_settings"><i class="fas fa-save"></i> ${escapeHtml(HF_TXT.save)}</button>
             </div></details>`;
     }
 
     function ailModelActions(m) {
-        const id = esc(m.id), st = m.state || 'absent';
+        const id = escapeHtml(m.id), st = m.state || 'absent';
         if (st === 'absent' || st === 'error') {
-            return `<button type="button" class="btn btn-primary btn-xs" data-ail-action="model_install" data-id="${id}"><i class="fas fa-download"></i> ${esc(HF_TXT.download)}</button>`
+            return `<button type="button" class="btn btn-primary btn-xs" data-ail-action="model_install" data-id="${id}"><i class="fas fa-download"></i> ${escapeHtml(HF_TXT.download)}</button>`
                 + (st === 'error' ? ` <button type="button" class="btn btn-danger btn-xs" data-ail-action="model_remove" data-id="${id}"><i class="fas fa-trash"></i></button>` : '');
         }
         if (st === 'downloading') {
-            return `<button type="button" class="btn btn-warning btn-xs" data-ail-action="model_cancel" data-id="${id}"><i class="fas fa-ban"></i> ${esc(HF_TXT.cancel)}</button>`;
+            return `<button type="button" class="btn btn-warning btn-xs" data-ail-action="model_cancel" data-id="${id}"><i class="fas fa-ban"></i> ${escapeHtml(HF_TXT.cancel)}</button>`;
         }
         if (st === 'loading') return '';
         return (st === 'ready'
-            ? `<button type="button" class="btn btn-warning btn-xs" data-ail-action="model_stop" data-id="${id}"><i class="fas fa-stop"></i> ${esc(HF_TXT.stop)}</button> `
-            : `<button type="button" class="btn btn-success btn-xs" data-ail-action="model_run" data-id="${id}"><i class="fas fa-play"></i> ${esc(HF_TXT.run)}</button> `)
+            ? `<button type="button" class="btn btn-warning btn-xs" data-ail-action="model_stop" data-id="${id}"><i class="fas fa-stop"></i> ${escapeHtml(HF_TXT.stop)}</button> `
+            : `<button type="button" class="btn btn-success btn-xs" data-ail-action="model_run" data-id="${id}"><i class="fas fa-play"></i> ${escapeHtml(HF_TXT.run)}</button> `)
             + `<button type="button" class="btn btn-danger btn-xs" data-ail-action="model_remove" data-id="${id}"><i class="fas fa-trash"></i></button>`;
     }
 
@@ -164,35 +163,35 @@
         if (!tbody) return;
         const stateBadge = (st) => {
             const cls = { ready: 'badge-success', installed: 'badge-success', downloading: 'badge-info', loading: 'badge-info', error: 'badge-danger' }[st] || 'badge-secondary';
-            return `<span class="badge ${cls} u-fs-10">${esc(st)}</span>`;
+            return `<span class="badge ${cls} u-fs-10">${escapeHtml(st)}</span>`;
         };
         const rows = [];
         for (const m of localModels) {
             if (!['tts', 'vad', 'turn'].includes(m.kind)) continue;
             const st = m.state || 'absent';
                         const licUrl = safeHttpUrl(m.license_url);
-            const sub = esc(HF_TXT.license) + ': ' + (licUrl ? `<a href="${esc(licUrl)}" target="_blank" rel="noopener">${esc(m.license || '?')}</a>` : esc(m.license || '?'))
-                + (m.commercial === false ? ' <span class="badge badge-warning u-fs-10">' + esc(HF_TXT.noncommercial) + '</span>' : '')
-                + (m.kind !== 'tts' ? `<div class="u-fs-11 u-muted">${esc(m.note || '')}</div>` : '');
+            const sub = escapeHtml(HF_TXT.license) + ': ' + (licUrl ? `<a href="${escapeHtml(licUrl)}" target="_blank" rel="noopener">${escapeHtml(m.license || '?')}</a>` : escapeHtml(m.license || '?'))
+                + (m.commercial === false ? ' <span class="badge badge-warning u-fs-10">' + escapeHtml(HF_TXT.noncommercial) + '</span>' : '')
+                + (m.kind !== 'tts' ? `<div class="u-fs-11 u-muted">${escapeHtml(m.note || '')}</div>` : '');
             const order = st === 'ready' || st === 'loading' ? 0 : (st === 'installed' || st === 'downloading' ? 1 : (st === 'error' ? 2 : 3));
             rows.push({ order, html: `<tr>
-                <td><strong>${esc(m.title || m.id)}</strong><div class="u-fs-11 u-muted">${sub}</div>${ailTtsSettings(m)}</td>
-                <td class="u-fs-12">${esc(String(m.kind).toUpperCase())}</td>
-                <td class="u-fs-12">${esc((m.languages || []).join(', '))}</td>
-                <td class="u-fs-12 u-mono">${esc((st === 'absent' ? m.download_mb : (m.disk_mb || m.download_mb)) + ' MB')}${m.measured?.memory_mb ? '<div class="u-fs-11 u-muted">Measured RAM: ' + esc(m.measured.memory_mb) + ' MB</div>' : ''}</td>
-                <td>${stateBadge(st)}${st === 'downloading' ? ' ' + esc((m.progress || 0) + '%') : ''}${st === 'error' && m.error ? '<div class="u-fs-11 u-danger">' + esc(m.error) + '</div>' : ''}</td>
+                <td><strong>${escapeHtml(m.title || m.id)}</strong><div class="u-fs-11 u-muted">${sub}</div>${ailTtsSettings(m)}</td>
+                <td class="u-fs-12">${escapeHtml(String(m.kind).toUpperCase())}</td>
+                <td class="u-fs-12">${escapeHtml((m.languages || []).join(', '))}</td>
+                <td class="u-fs-12 u-mono">${escapeHtml((st === 'absent' ? m.download_mb : (m.disk_mb || m.download_mb)) + ' MB')}${m.measured?.memory_mb ? '<div class="u-fs-11 u-muted">Measured RAM: ' + escapeHtml(m.measured.memory_mb) + ' MB</div>' : ''}</td>
+                <td>${stateBadge(st)}${st === 'downloading' ? ' ' + escapeHtml((m.progress || 0) + '%') : ''}${st === 'error' && m.error ? '<div class="u-fs-11 u-danger">' + escapeHtml(m.error) + '</div>' : ''}</td>
                 <td class="u-text-right u-nowrap">${ailModelActions(m)}</td></tr>` });
         }
         for (const v of piperVoices || []) {
             if (v.registered) continue;
             const cardUrl = safeHttpUrl(v.card_url);
             rows.push({ order: 4, html: `<tr>
-                <td><strong>Piper ${esc(v.name)}</strong> <span class="u-fs-11 u-muted">${esc(v.quality)}</span>${cardUrl ? `<div class="u-fs-11"><a href="${esc(cardUrl)}" target="_blank" rel="noopener">${esc(HF_TXT.license)}</a></div>` : ''}</td>
+                <td><strong>Piper ${escapeHtml(v.name)}</strong> <span class="u-fs-11 u-muted">${escapeHtml(v.quality)}</span>${cardUrl ? `<div class="u-fs-11"><a href="${escapeHtml(cardUrl)}" target="_blank" rel="noopener">${escapeHtml(HF_TXT.license)}</a></div>` : ''}</td>
                 <td class="u-fs-12">TTS</td>
-                <td class="u-fs-12">${esc(v.language_name)}${v.country ? ' (' + esc(v.country) + ')' : ''}</td>
-                <td class="u-fs-12 u-mono">${esc(v.size_mb + ' MB')}</td>
+                <td class="u-fs-12">${escapeHtml(v.language_name)}${v.country ? ' (' + escapeHtml(v.country) + ')' : ''}</td>
+                <td class="u-fs-12 u-mono">${escapeHtml(v.size_mb + ' MB')}</td>
                 <td>${stateBadge('absent')}</td>
-                <td class="u-text-right"><button type="button" class="btn btn-primary btn-xs" data-ail-action="add_piper" data-key="${esc(v.key)}"><i class="fas fa-download"></i> ${esc(HF_TXT.download)}</button></td></tr>` });
+                <td class="u-text-right"><button type="button" class="btn btn-primary btn-xs" data-ail-action="add_piper" data-key="${escapeHtml(v.key)}"><i class="fas fa-download"></i> ${escapeHtml(HF_TXT.download)}</button></td></tr>` });
         }
         rows.sort((x, y) => x.order - y.order);
         tbody.innerHTML = rows.length ? rows.map(r => r.html).join('') : emptyRowHtml(6, HF_TXT.none);

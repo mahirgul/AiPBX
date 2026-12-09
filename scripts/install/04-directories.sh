@@ -26,15 +26,23 @@ ln -sf "$INSTALL_DIR/web" /var/www/html
 # fax processing).
 # A root-only 750 bin/ silently broke *60/*72 because System(... &) logs nothing.
 chmod 755 "$INSTALL_DIR/web/bin"
-for script in queue_callback.php queue_record.php feature_code_action.php widget_claim.php ai_request.php ai_job_worker.php push_dispatcher.php process_incoming_fax.sh process_outgoing_fax_result.sh fax_cleanup.sh fax_pending_sweep.sh sync_queue_logs.php recordings_to_mp3.php aipbx_health.php voicemail_notify.php fax_to_bucket.php voicemail_to_bucket.php provision_tftp.php privacy_purge.php phonebook_extdb_sync.php reminder_worker.php task_dispatcher.php cdr_qa.php assistant_prune.php; do
+for script in queue_callback.php queue_record.php feature_code_action.php widget_claim.php ai_request.php ai_job_worker.php push_dispatcher.php process_incoming_fax.sh process_outgoing_fax_result.sh fax_cleanup.sh fax_pending_sweep.sh sync_queue_logs.php recordings_to_mp3.php aipbx_health.php voicemail_notify.php fax_to_bucket.php voicemail_to_bucket.php provision_tftp.php privacy_purge.php phonebook_extdb_sync.php reminder_worker.php task_dispatcher.php cdr_qa.php assistant_prune.php wakeup_dialplan.php directory_sync.php; do
     if [[ -f "$INSTALL_DIR/web/bin/$script" ]]; then
         ln -sf "$INSTALL_DIR/web/bin/$script" "/usr/local/bin/$script"
         chmod 755 "$INSTALL_DIR/web/bin/$script"
     fi
 done
 
-# AI PBX automated maintenance and queue sync crons
-cat > /etc/cron.d/aipbx << 'CRON'
+# AI PBX automated maintenance and queue sync crons (fenced standbys stage cron offline)
+AIPBX_CRON_TARGET="/etc/cron.d/aipbx"
+AIPBX_CRON_MODE=644
+if [[ -f /var/lib/aipbx-system/ha-standby.fence ]]; then
+    install -d -o root -g root -m 0700 /var/lib/aipbx-system /var/lib/aipbx-system/private
+    rm -f /etc/cron.d/aipbx
+    AIPBX_CRON_TARGET="/var/lib/aipbx-system/private/cron-aipbx.standby"
+    AIPBX_CRON_MODE=600
+fi
+cat > "$AIPBX_CRON_TARGET" << 'CRON'
 # AI PBX Automated Maintenance & Synchronization Crons
 # Asterisk Queue Log to MariaDB DB Synchronization
 * * * * * root /usr/local/bin/sync_queue_logs.php >/dev/null 2>&1
@@ -98,8 +106,11 @@ cat > /etc/cron.d/aipbx << 'CRON'
 # the engine looks, then the portal provisions what its settings allow. Both halves
 # are in one script so the second can never run without the first.
 */5 * * * * www-data /usr/local/sbin/aipbx-phone-discovery >/dev/null 2>&1
+
+# Directory user lifecycle sync (Integration -> Directory Sync)
+*/5 * * * * root /usr/local/bin/directory_sync.php >/dev/null 2>&1
 CRON
-chmod 644 /etc/cron.d/aipbx
+chmod "$AIPBX_CRON_MODE" "$AIPBX_CRON_TARGET"
 
 # Scheduled tasks run as this user only (never root, never www-data), in a
 # systemd sandbox where nothing but their own folder is writable.
@@ -212,7 +223,7 @@ chmod -R g+rX /var/spool/asterisk/voicemail /var/spool/asterisk/monitor 2>/dev/n
 # Root owns the directory; only this individual file is writable by the portal.
 # Its ownership is restored on rotation too (aipbx-web Fail2ban jail).
 cat > /etc/logrotate.d/aipbx << 'ROT'
-/var/log/aipbx/backup.log /var/log/aipbx/restore.log /var/log/aipbx/update.log /var/log/aipbx/sound-packs.log {
+/var/log/aipbx/backup.log /var/log/aipbx/restore.log /var/log/aipbx/update.log /var/log/aipbx/sound-packs.log /var/log/aipbx/ha.log {
     daily
     maxsize 10M
     missingok

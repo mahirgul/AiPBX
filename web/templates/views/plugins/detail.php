@@ -300,11 +300,7 @@ if ($pluginTabs !== [] && !empty($schema)) {
                     </button>
                 </div>
                 <pre id="pluginLogsOutput" class="plugin-logs-pre"><?php echo htmlspecialchars(t('common.loading', 'Loading…')); ?></pre>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" id="pluginLogsFooterCloseBtn">
-                        <i class="fas fa-times"></i> <?php echo htmlspecialchars(t('common.close', 'Close')); ?>
-                    </button>
-                </div>
+                <?php echo uiModalFooter(false, false, '', '', '<button type="button" class="btn btn-secondary" id="pluginLogsFooterCloseBtn"><i class="fas fa-times"></i> ' . htmlspecialchars(t('common.close', 'Close')) . '</button>'); ?>
             </div>
         </div>
     </div>

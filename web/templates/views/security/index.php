@@ -2,11 +2,11 @@
     <!-- Header & info card -->
     <div class="card page-header-card">
         <?php echo uiPageHeaderOpen('fa-shield-alt', t('security.page_title'), 'securityHelpBox'); ?>
-<span class="badge" style="padding: 8px 14px; font-size: 12.5px; border-radius: 20px; font-weight: 700; background: <?php echo $twoFactorEnabled ? 'rgba(34, 197, 94, 0.15)' : 'rgba(239, 68, 68, 0.15)'; ?>; color: <?php echo $twoFactorEnabled ? 'var(--success)' : 'var(--danger)'; ?>; border: 1px solid <?php echo $twoFactorEnabled ? 'var(--success)' : 'var(--danger)'; ?>;">
+                <span class="badge <?php echo $twoFactorEnabled ? 'badge-success' : 'badge-danger'; ?> u-fs-12-5 u-fw-700">
                     <i class="fas <?php echo $twoFactorEnabled ? 'fa-lock' : 'fa-unlock-alt'; ?>"></i>
                     2FA: <?php echo $twoFactorEnabled ? t('security.status_enabled') : t('security.status_disabled'); ?>
                 </span>
-                <span class="badge" style="padding: 8px 14px; font-size: 12.5px; border-radius: 20px; font-weight: 700; background: <?php echo !empty($passkeys) ? 'rgba(2, 132, 199, 0.15)' : 'rgba(148, 163, 184, 0.15)'; ?>; color: <?php echo !empty($passkeys) ? 'var(--primary)' : 'var(--text-muted)'; ?>; border: 1px solid <?php echo !empty($passkeys) ? 'var(--primary)' : 'var(--border-color)'; ?>;">
+                <span class="badge <?php echo !empty($passkeys) ? 'badge-info' : 'badge-secondary'; ?> u-fs-12-5 u-fw-700">
                     <i class="fas fa-fingerprint"></i>
                     Passkey: <?php echo count($passkeys); ?> <?php echo t('security.unit_registered'); ?>
                 </span>
@@ -199,7 +199,7 @@
                     </h4>
                     <?php echo uiBoolBadge(!empty($googleSettings['enabled']), t('common.active'), t('common.passive'), 'u-fs-11'); ?>
                 </div>
-                <div style="background: var(--bg-hover, rgba(0,0,0,0.02)); border: 1px solid var(--border-color); border-radius: 8px; padding: 14px 16px; margin-bottom: 14px;">
+                <div class="u-bg-rgba-0-0-0-0-02 u-bd-1-solid-border-color u-r-8 u-p-16 u-mb-14">
                     <p class="u-fs-13 u-muted u-mb-12 u-lh-1-5">
                         <?php echo t('security.google_moved_notice'); ?>
                     </p>
@@ -263,10 +263,7 @@
                     <input type="password" name="current_password" class="form-control" required autofocus>
                 </div>
             </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" onclick="closeDisable2faModal()"><?php echo t('common.cancel'); ?></button>
-                <button type="submit" class="btn btn-danger"><?php echo t('security.btn_confirm_disable'); ?></button>
-            </div>
+            <?php echo uiModalFooter('closeDisable2faModal()', false, '', '', '<button type="submit" class="btn btn-danger">' . t('security.btn_confirm_disable') . '</button>'); ?>
         </form>
     </div>
 </div>
@@ -290,10 +287,7 @@
                     <input type="password" name="current_password" class="form-control" required autofocus>
                 </div>
             </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" onclick="closeRegenCodesModal()"><?php echo t('common.cancel'); ?></button>
-                <button type="submit" class="btn btn-primary"><?php echo t('security.btn_confirm_regen'); ?></button>
-            </div>
+            <?php echo uiModalFooter('closeRegenCodesModal()', false, '', '', '<button type="submit" class="btn btn-primary">' . t('security.btn_confirm_regen') . '</button>'); ?>
         </form>
     </div>
 </div>

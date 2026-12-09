@@ -30,6 +30,13 @@ function toggleEmergencyFields(show) {
     }
 }
 
+function togglePinFields(show) {
+    const box = document.getElementById('outbound_pin_fields');
+    if (box) {
+        box.style.display = show ? 'block' : 'none';
+    }
+}
+
 function openCreateRouteModal() {
     const title = document.getElementById('routeModalTitle');
     if (title) title.innerHTML = '<i class="fas fa-plus-circle u-primary"></i> ' + __('js.out.new_title') + '';
@@ -52,6 +59,14 @@ function openCreateRouteModal() {
     const geoRouting = document.getElementById('modal_geolocation_routing');
     if (geoRouting) geoRouting.value = 'yes';
     toggleEmergencyFields(false);
+
+    const pinCb = document.getElementById('modal_pin_required');
+    if (pinCb) pinCb.checked = false;
+    const pinCodes = document.getElementById('modal_pin_codes');
+    if (pinCodes) pinCodes.value = '';
+    const pinHint = document.getElementById('modal_pin_existing_hint');
+    if (pinHint) pinHint.style.display = 'none';
+    togglePinFields(false);
 
     const actCb = document.getElementById('modal_is_active');
     if (actCb) actCb.checked = true;
@@ -87,6 +102,15 @@ function openEditRouteModal(item) {
     if (geoRouting) geoRouting.value = item.geolocation_routing || 'yes';
     toggleEmergencyFields(isEmergency);
 
+    const hasPin = (parseInt(item.pin_required) === 1);
+    const pinCb = document.getElementById('modal_pin_required');
+    if (pinCb) pinCb.checked = hasPin;
+    const pinCodes = document.getElementById('modal_pin_codes');
+    if (pinCodes) pinCodes.value = '';
+    const pinHint = document.getElementById('modal_pin_existing_hint');
+    if (pinHint) pinHint.style.display = (hasPin && !!item.has_pins) ? 'block' : 'none';
+    togglePinFields(hasPin);
+
     const actCb = document.getElementById('modal_is_active');
     if (actCb) actCb.checked = (parseInt(item.is_active) === 1);
 
@@ -120,6 +144,8 @@ function openCopyRouteModal(item) {
     openEditRouteModal(item);
     document.getElementById('modal_route_id').value = '';
     document.getElementById('modal_route_name').value = (item.route_name || '') + ' (kopya)';
+    const pinHint = document.getElementById('modal_pin_existing_hint');
+    if (pinHint) pinHint.style.display = 'none';
     const title = document.getElementById('routeModalTitle');
     if (title) title.innerHTML = '<i class="fas fa-copy u-primary"></i> ' + __('js.out.copy_title') + '' + escapeHtml(item.route_name || item.match_pattern || '');
     const pat = document.getElementById('modal_match_pattern');

@@ -471,6 +471,11 @@ case "$cmd" in
         esac
         ;;
 
+    ha)
+        load ha
+        priv_ha "$@"
+        ;;
+
     *)
         die "unknown command: ${cmd:-<empty>}"
         ;;

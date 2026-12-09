@@ -12,10 +12,26 @@ final class RecordingStorage
 {
     public const PREFIX = BucketFiles::PREFIX;
 
-    /** Upload recordings to the bucket (Admin → File storage). */
+    /** Configured destination for recordings ('local', 's3', or 'sftp'). */
+    public static function target(): string
+    {
+        $target = (string) getSystemSetting('recordings_storage', 'local');
+        return in_array($target, ['s3', 'sftp'], true) ? $target : 'local';
+    }
+
+    /** Upload recordings to a remote archive destination (S3 bucket or Managed SFTP). */
     public static function enabled(): bool
     {
-        return getSystemSetting('recordings_storage', 'local') === 's3' && BucketFiles::bucketInUse();
+        return match (self::target()) {
+            's3' => BucketFiles::bucketInUse(),
+            'sftp' => BucketFiles::sftpInUse(),
+            default => false,
+        };
+    }
+
+    public static function remotePrefix(): string
+    {
+        return BucketFiles::prefixFor(self::target());
     }
 
     public static function isRemote(?string $path): bool
@@ -34,9 +50,13 @@ final class RecordingStorage
         return BucketFiles::keyBelow(MONITOR_STORAGE_PATH, $localPath, 'recordings');
     }
 
-    public static function upload(string $localPath, string $key, string $contentType = 'audio/mpeg'): bool
+    public static function upload(string $localPath, string $key, string $contentType = 'audio/mpeg', ?string $scheme = null): bool
     {
-        return BucketFiles::upload($localPath, $key, $contentType);
+        $target = $scheme ?? self::target();
+        if (!in_array($target, BucketFiles::SCHEMES, true)) {
+            $target = 's3';
+        }
+        return BucketFiles::upload($localPath, $key, $contentType, $target);
     }
 
     public static function passthru(string $key, array $headers): bool
@@ -92,7 +112,7 @@ final class RecordingStorage
                 $safeName = self::sanitizeDownloadName($downloadName);
                 $headers['Content-Disposition'] = 'attachment; filename="' . $safeName . '.' . ($ext !== '' ? $ext : 'mp3') . '"';
             }
-            return self::passthru($key, $headers);
+            return self::passthru($path, $headers);
         }
         $file = realpath($path);
         $allowed = realpath(MONITOR_STORAGE_PATH);

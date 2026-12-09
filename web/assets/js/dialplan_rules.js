@@ -13,10 +13,6 @@ function getCsrfToken() {
            (document.querySelector('input[name="csrf_token"]')?.value) || '';
 }
 
-function escapeHtml(str) {
-    return String(str ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
-
 document.addEventListener('DOMContentLoaded', function () {
     ['modal_preview_test', 'modal_strip_front', 'modal_strip_back', 'modal_prepend', 'modal_append'].forEach(function (id) {
         document.getElementById(id)?.addEventListener('input', updateModalPreview);

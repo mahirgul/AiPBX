@@ -174,6 +174,8 @@ class DestinationRegistry {
             'call_modifier'  => 'badge-purple',
             'time_condition' => 'badge-teal',
             'outbound_route' => 'badge-indigo',
+            'paging'         => 'badge-warning',
+            'voicemail_blast' => 'badge-indigo',
             'hangup'         => 'badge-danger',
         ];
         return $map[$destType] ?? 'badge-info';

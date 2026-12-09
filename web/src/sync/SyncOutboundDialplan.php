@@ -2,6 +2,7 @@
 require_once __DIR__ . '/DialplanRecording.php';
 require_once __DIR__ . '/ConfWriter.php';
 
+require_once dirname(__DIR__) . '/secret_box.php';
 require_once dirname(__DIR__) . '/services/TrunkService.php';
 require_once dirname(__DIR__) . '/services/PrivacyService.php';
 require_once dirname(__DIR__) . '/services/TrunkUsageService.php';
@@ -36,6 +37,54 @@ function outboundTrunkLimitLines(string $trunk, int $limit, int $rate, bool $mon
     }
     $lines = " same => n,Gosub(sub-trunk-limit,s,1({$trunk},{$limit},{$rate},trunk" . ($monthly ? ',1' : '') . "))\n";
     return $lines . " same => n,GotoIf(\$[\"\${TRUNK_LIMIT}\" != \"\"]?{$refused})\n";
+}
+
+/**
+ * Pure helper decoding encrypted route PIN codes (supports SecretBox JSON or newline format).
+ *
+ * @return list<string>
+ */
+function decryptOutboundRoutePins(?string $encrypted): array
+{
+    $encrypted = trim((string) $encrypted);
+    if ($encrypted === '') {
+        return [];
+    }
+    $plain = SecretBox::decrypt($encrypted);
+    if ($plain === '') {
+        return [];
+    }
+    $decoded = json_decode($plain, true);
+    $candidates = is_array($decoded) ? $decoded : (preg_split('/[\r\n,]+/', $plain) ?: []);
+    $out = [];
+    foreach ($candidates as $c) {
+        $pin = trim((string) $c);
+        if (preg_match('/^\d{4,12}$/', $pin)) {
+            $out[$pin] = $pin;
+        }
+    }
+    return array_values($out);
+}
+
+/**
+ * Pure helper emitting outbound route PIN Authenticate() dialplan lines with fax bypass.
+ *
+ * @param list<string> $pins
+ */
+function outboundRoutePinLines(int $routeId, string $pinFilePath, array $pins): string
+{
+    $maxDigits = 4;
+    foreach ($pins as $pin) {
+        $len = strlen($pin);
+        if ($len > $maxDigits) {
+            $maxDigits = min(12, $len);
+        }
+    }
+    $lines = " same => n,GotoIf(\$[\"\${AIPBX_FAX}\" = \"1\"]?pinok_{$routeId})\n";
+    $lines .= " same => n,Answer()\n";
+    $lines .= " same => n,Authenticate({$pinFilePath},,{$maxDigits})\n";
+    $lines .= " same => n(pinok_{$routeId}),NoOp(Outbound Route {$routeId} PIN verified)\n";
+    return $lines;
 }
 
 function __syncOutboundDialplanBody() {
@@ -114,6 +163,7 @@ function __syncOutboundDialplanBody() {
     // Each route's body is also published as [outbound-route-<id>] (any number),
     // so a destination "outbound route" sends calls straight to that route.
     $route_blocks = [];
+    $activePinFiles = [];
 
     foreach ($groups as $group_no => $group_routes) {
         $conf .= "; ---- Outbound route group {$group_no} ----\n";
@@ -164,6 +214,20 @@ function __syncOutboundDialplanBody() {
                 }
             }
             $conf .= dialPermissionCheckLines();
+
+            $routeId = (int) ($r['id'] ?? 0);
+            $pinRequired = !empty($r['pin_required']);
+            if ($pinRequired && !$is_emergency && $routeId > 0) {
+                $pins = decryptOutboundRoutePins((string) ($r['pin_codes_encrypted'] ?? ''));
+                $pinFilePath = ASTERISK_PBX_DIR . "/pinsets/route_{$routeId}.conf";
+                $pinContent = !empty($pins) ? (implode("\n", $pins) . "\n") : '';
+                if (FileHelper::writeFile($pinFilePath, $pinContent, 'asterisk', 'asterisk', 0640) === false) {
+                    $err = error_get_last()['message'] ?? 'unknown error';
+                    throw new \Exception(sprintf(t('sync.err_write'), $pinFilePath, $err));
+                }
+                $activePinFiles[$pinFilePath] = true;
+                $conf .= outboundRoutePinLines($routeId, $pinFilePath, $pins);
+            }
 
             if (empty($trunk_chain)) {
                 $conf .= " same => n,NoOp(No defined/active trunk for this route)\n";
@@ -305,6 +369,14 @@ function __syncOutboundDialplanBody() {
         }
     }
     } // end of the group loop
+
+    // Remove stale outbound route pinset files no longer referenced by any active PIN-protected route
+    $existingPinFiles = glob(ASTERISK_PBX_DIR . '/pinsets/route_*.conf') ?: [];
+    foreach ($existingPinFiles as $pinFile) {
+        if (!isset($activePinFiles[$pinFile])) {
+            FileHelper::deleteFile($pinFile);
+        }
+    }
 
     foreach ($route_blocks as $route_id => [$pattern, $block]) {
         $conf .= "[outbound-route-{$route_id}]\n";

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../secret_box.php';
+require_once __DIR__ . '/ApiTokenService.php';
 
 /**
  * Service for Scheduled Tasks management and execution (Roadmap 2.1).
@@ -12,6 +13,51 @@ class ScheduledTaskService
     public const SETTING_KEY = 'scheduled_tasks_enabled';
     public const ENV_MASK = '********';
     private const RESERVED_ENV_KEYS = ['PATH', 'HOME', 'USER', 'SHELL', 'IFS', 'LD_PRELOAD', 'LD_LIBRARY_PATH'];
+    private const RESERVED_ENV_PREFIXES = ['AIPBX_DB_', 'AIPBX_API_', 'AIPBX_EXPORT_'];
+
+    public const DATA_SCOPES = [
+        'cdrs' => [
+            'label_key' => 'scheduled_tasks.scope_cdrs',
+            'view' => 'v_export_cdrs',
+            'pii_view' => 'v_export_cdrs_pii',
+        ],
+        'queue_logs' => [
+            'label_key' => 'scheduled_tasks.scope_queue_logs',
+            'view' => 'v_export_queue_logs',
+            'pii_view' => null,
+        ],
+        'extensions' => [
+            'label_key' => 'scheduled_tasks.scope_extensions',
+            'view' => 'v_export_extensions',
+            'pii_view' => 'v_export_extensions_pii',
+        ],
+        'faxes' => [
+            'label_key' => 'scheduled_tasks.scope_faxes',
+            'view' => 'v_export_faxes',
+            'pii_view' => null,
+        ],
+        'voicemail' => [
+            'label_key' => 'scheduled_tasks.scope_voicemail',
+            'view' => 'v_export_voicemail',
+            'pii_view' => null,
+        ],
+        'phonebook' => [
+            'label_key' => 'scheduled_tasks.scope_phonebook',
+            'view' => null,
+            'pii_view' => 'v_export_phonebook_pii',
+        ],
+    ];
+
+    public const ALL_EXPORT_VIEWS = [
+        'v_export_cdrs',
+        'v_export_cdrs_pii',
+        'v_export_queue_logs',
+        'v_export_extensions',
+        'v_export_extensions_pii',
+        'v_export_faxes',
+        'v_export_voicemail',
+        'v_export_phonebook_pii',
+    ];
 
     public static function isEnabled(): bool
     {
@@ -82,6 +128,21 @@ class ScheduledTaskService
             }
         }
 
+        $allowPersonal = !empty($data['allow_personal_data']) ? 1 : 0;
+        $rawDataScopes = self::parseRawScopeList($data['data_scopes'] ?? []);
+        $unknownDataScopes = array_diff($rawDataScopes, array_keys(self::DATA_SCOPES));
+        if ($unknownDataScopes !== []) {
+            $errors['data_scopes'] = t('scheduled_tasks.err_data_scopes');
+        } elseif (in_array('phonebook', $rawDataScopes, true) && $allowPersonal === 0) {
+            $errors['data_scopes'] = t('scheduled_tasks.err_phonebook_requires_pii');
+        }
+
+        $rawApiScopes = self::parseRawScopeList($data['api_scopes'] ?? []);
+        $unknownApiScopes = array_diff($rawApiScopes, ApiTokenService::TASK_ALLOWED_SCOPES);
+        if ($unknownApiScopes !== []) {
+            $errors['api_scopes'] = t('scheduled_tasks.err_api_scopes');
+        }
+
         if (!empty($errors)) {
             return ['ok' => false, 'errors' => $errors];
         }
@@ -94,11 +155,10 @@ class ScheduledTaskService
         }
         $isActive = !empty($data['is_active']) ? 1 : 0;
         $networkAccess = !empty($data['network_access']) ? 1 : 0;
-        $allowPersonal = !empty($data['allow_personal_data']) ? 1 : 0;
         $description = trim((string)($data['description'] ?? ''));
         $envVars = self::encodeEnvVars($data['env_vars'] ?? '', is_array($existing) ? (string)($existing['env_vars'] ?? '') : null);
-        $dataScopes = is_array($data['data_scopes'] ?? null) ? json_encode($data['data_scopes']) : (string)($data['data_scopes'] ?? '');
-        $apiScopes = is_array($data['api_scopes'] ?? null) ? json_encode($data['api_scopes']) : (string)($data['api_scopes'] ?? '');
+        $dataScopes = (string)json_encode($rawDataScopes, JSON_UNESCAPED_SLASHES);
+        $apiScopes = (string)json_encode($rawApiScopes, JSON_UNESCAPED_SLASHES);
 
         if ($id !== null) {
             $stmt = $db->prepare(
@@ -183,8 +243,102 @@ class ScheduledTaskService
         $task['next_runs'] = CronScheduleHelper::getNextRuns((string)$task['cron_expression'], 5);
         $task['is_running'] = ScheduledTaskRepository::isTaskRunning($taskId);
         $task['env_vars'] = self::formatMaskedEnvLines(isset($task['env_vars']) ? (string)$task['env_vars'] : null);
+        $task['data_scopes_list'] = self::parseDataScopes($task['data_scopes'] ?? '');
+        $task['api_scopes_list'] = self::parseApiScopes($task['api_scopes'] ?? '');
 
         return $task;
+    }
+
+    /**
+     * Parses validated data_scopes from JSON, array, or comma-separated string.
+     *
+     * @return list<string>
+     */
+    public static function parseDataScopes(mixed $raw): array
+    {
+        return array_values(array_intersect(array_keys(self::DATA_SCOPES), self::parseRawScopeList($raw)));
+    }
+
+    /**
+     * Parses validated api_scopes from JSON, array, or comma-separated string.
+     *
+     * @return list<string>
+     */
+    public static function parseApiScopes(mixed $raw): array
+    {
+        return array_values(array_intersect(ApiTokenService::TASK_ALLOWED_SCOPES, self::parseRawScopeList($raw)));
+    }
+
+    /**
+     * Returns the exact list of v_export_* SQL views permitted for a scheduled task.
+     *
+     * @return list<string>
+     */
+    public static function allowedViewsForTask(array $task): array
+    {
+        $scopes = self::parseDataScopes($task['data_scopes'] ?? '');
+        $allowPii = !empty($task['allow_personal_data']);
+        $views = [];
+
+        foreach ($scopes as $scope) {
+            $def = self::DATA_SCOPES[$scope] ?? null;
+            if (!is_array($def)) {
+                continue;
+            }
+            if (!empty($def['view'])) {
+                $views[] = (string)$def['view'];
+            }
+            if ($allowPii && !empty($def['pii_view'])) {
+                $views[] = (string)$def['pii_view'];
+            }
+        }
+
+        return array_values(array_unique($views));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function parseRawScopeList(mixed $raw): array
+    {
+        if (is_array($raw)) {
+            $items = $raw;
+        } elseif (is_string($raw)) {
+            $trimmed = trim($raw);
+            if ($trimmed === '') {
+                return [];
+            }
+            if (str_starts_with($trimmed, '[')) {
+                $decoded = json_decode($trimmed, true);
+                $items = is_array($decoded) ? $decoded : [];
+            } else {
+                $items = explode(',', $trimmed);
+            }
+        } else {
+            return [];
+        }
+
+        $clean = [];
+        foreach ($items as $item) {
+            $val = trim((string)$item);
+            if ($val !== '') {
+                $clean[$val] = true;
+            }
+        }
+        return array_keys($clean);
+    }
+
+    private static function isReservedEnvKey(string $key): bool
+    {
+        if (in_array($key, self::RESERVED_ENV_KEYS, true)) {
+            return true;
+        }
+        foreach (self::RESERVED_ENV_PREFIXES as $prefix) {
+            if (str_starts_with($key, $prefix)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -226,7 +380,7 @@ class ScheduledTaskService
             if (!preg_match('/^[A-Z_][A-Z0-9_]{0,63}$/', $key)) {
                 continue;
             }
-            if (in_array($key, self::RESERVED_ENV_KEYS, true) || str_starts_with($key, 'AIPBX_DB_')) {
+            if (self::isReservedEnvKey($key)) {
                 continue;
             }
             $cleanVal = str_replace(["\r", "\n", "\0"], '', $val);
@@ -257,7 +411,7 @@ class ScheduledTaskService
         $out = [];
         foreach ($decoded as $key => $val) {
             $k = (string)$key;
-            if (!preg_match('/^[A-Z_][A-Z0-9_]{0,63}$/', $k) || in_array($k, self::RESERVED_ENV_KEYS, true)) {
+            if (!preg_match('/^[A-Z_][A-Z0-9_]{0,63}$/', $k) || self::isReservedEnvKey($k)) {
                 continue;
             }
             if ($maskSecrets) {

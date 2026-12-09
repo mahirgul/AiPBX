@@ -154,6 +154,17 @@ switch ($action) {
         QueueHelper::unpauseMember($ext);
         break;
 
+    case 'tc_toggle':
+        $needs_dialplan_sync = false;
+        require_once dirname(__DIR__) . '/src/services/TimeConditionService.php';
+        $tcId = (int) $ext;
+        $requestedMode = trim((string) ($argv[3] ?? ''));
+        $res = $requestedMode !== ''
+            ? TimeConditionService::setOverride($tcId, $requestedMode)
+            : TimeConditionService::toggleOverride($tcId);
+        echo (string) ($res['mode'] ?? 'auto');
+        break;
+
     default:
         fwrite(STDERR, "Unknown action: {$action}\n");
         exit(1);

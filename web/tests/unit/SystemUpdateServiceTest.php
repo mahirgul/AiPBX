@@ -43,8 +43,8 @@ final class SystemUpdateServiceTest extends TestCase
         PluginManager::resetCache();
         try {
             $db = getDB();
-            $db->prepare('DELETE FROM sys_plugins WHERE slug = ?')->execute(['cli-sample']);
-            $db->prepare('DELETE FROM sys_plugin_settings WHERE plugin_slug = ?')->execute(['cli-sample']);
+            $db->prepare("DELETE FROM sys_plugins WHERE slug IN ('cli-sample', 'cli-sample-two', 'cli-sample-broken', 'cli-sample-future')")->execute();
+            $db->prepare("DELETE FROM sys_plugin_settings WHERE plugin_slug IN ('cli-sample', 'cli-sample-two', 'cli-sample-broken', 'cli-sample-future')")->execute();
         } catch (\Throwable $e) {
         }
         exec('rm -rf ' . escapeshellarg($this->tmpDir));
@@ -191,6 +191,99 @@ final class SystemUpdateServiceTest extends TestCase
             $this->assertSame([], $skipRes['errors']);
             $this->assertCount(1, $skipRes['skipped']);
             $this->assertSame('requires_aipbx', $skipRes['skipped'][0]['reason']);
+        }
+    }
+
+    public function testUpdateAllFromCatalogUpgradesAllInstalledPluginsAndReportsPartialResults(): void
+    {
+        $customDir = $this->tmpDir . '/custom';
+        foreach (['cli-sample', 'cli-sample-two', 'cli-sample-broken'] as $slug) {
+            mkdir($customDir . '/' . $slug, 0750, true);
+            file_put_contents($customDir . '/' . $slug . '/plugin.json', json_encode([
+                'slug' => $slug, 'name' => 'Plugin ' . $slug, 'version' => '1.0.0', 'author' => 'Test',
+            ]));
+            getDB()->prepare(
+                "INSERT INTO sys_plugins (slug, name, version, source, enabled) VALUES (?, ?, '1.0.0', 'custom', 1)"
+            )->execute([$slug, 'Plugin ' . $slug]);
+        }
+        putenv('AIPBX_CUSTOM_PLUGINS_DIR=' . $customDir);
+        PluginManager::resetCache();
+
+        $_SESSION['csrf_token'] = 'test-batch-csrf-token';
+        $badCsrf = PluginManager::updateAllFromCatalog('wrong-token');
+        $this->assertFalse($badCsrf['success']);
+
+        setSystemSetting('plugins_community_catalog', '0');
+        $disabledRes = PluginManager::updateAllFromCatalog('test-batch-csrf-token');
+        $this->assertFalse($disabledRes['success']);
+        $this->assertStringContainsString('Enable the community plugin catalog first', (string) ($disabledRes['error'] ?? ''));
+
+        setSystemSetting('plugins_community_catalog', '1');
+        $zipOne = $this->buildSignedPluginZip('cli-sample', '1.1.0');
+        $shaOne = hash('sha256', $zipOne);
+        $assetOne = "cli-sample-{$shaOne}.zip";
+        $this->files[$assetOne] = $zipOne;
+
+        $zipTwo = $this->buildSignedPluginZip('cli-sample-two', '1.2.0');
+        $shaTwo = hash('sha256', $zipTwo);
+        $assetTwo = "cli-sample-two-{$shaTwo}.zip";
+        $this->files[$assetTwo] = $zipTwo;
+
+        $this->publishCatalog([
+            ['slug' => 'cli-sample', 'name' => 'Plugin cli-sample', 'version' => '1.1.0', 'sha256' => $shaOne, 'asset' => $assetOne],
+            ['slug' => 'cli-sample-two', 'name' => 'Plugin cli-sample-two', 'version' => '1.2.0', 'sha256' => $shaTwo, 'asset' => $assetTwo],
+        ], 300);
+
+        $allOk = PluginManager::updateAllFromCatalog('test-batch-csrf-token');
+        $this->assertTrue($allOk['success']);
+        $this->assertSame('', $allOk['error'] ?? '');
+        $this->assertStringContainsString('Updated 2 plugin(s):', (string) ($allOk['message'] ?? ''));
+        $this->assertStringContainsString('cli-sample (1.0.0 -> 1.1.0)', (string) ($allOk['message'] ?? ''));
+        $this->assertStringContainsString('cli-sample-two (1.0.0 -> 1.2.0)', (string) ($allOk['message'] ?? ''));
+
+        $noneLeft = PluginManager::updateAllFromCatalog('test-batch-csrf-token');
+        $this->assertTrue($noneLeft['success']);
+        $this->assertSame('All installed community plugins are already up to date.', $noneLeft['message'] ?? '');
+
+        if (AIPBX_VERSION !== 'dev') {
+            mkdir($customDir . '/cli-sample-future', 0750, true);
+            file_put_contents($customDir . '/cli-sample-future/plugin.json', json_encode([
+                'slug' => 'cli-sample-future', 'name' => 'Plugin cli-sample-future', 'version' => '1.0.0', 'author' => 'Test',
+            ]));
+            getDB()->prepare(
+                "INSERT INTO sys_plugins (slug, name, version, source, enabled) VALUES ('cli-sample-future', 'Plugin cli-sample-future', '1.0.0', 'custom', 1)"
+            )->execute();
+            PluginManager::resetCache();
+
+            $zipOneNext = $this->buildSignedPluginZip('cli-sample', '1.2.0');
+            $shaOneNext = hash('sha256', $zipOneNext);
+            $assetOneNext = "cli-sample-{$shaOneNext}.zip";
+            $this->files[$assetOneNext] = $zipOneNext;
+
+            $badSha = str_repeat('a', 64);
+            $this->files["cli-sample-broken-{$badSha}.zip"] = 'corrupt-zip-bytes';
+
+            $futureZip = $this->buildSignedPluginZip('cli-sample-future', '2.0.0');
+            $futureSha = hash('sha256', $futureZip);
+
+            $this->publishCatalog([
+                ['slug' => 'cli-sample', 'name' => 'Plugin cli-sample', 'version' => '1.2.0', 'sha256' => $shaOneNext, 'asset' => $assetOneNext],
+                ['slug' => 'cli-sample-broken', 'name' => 'Plugin cli-sample-broken', 'version' => '1.1.0', 'sha256' => $badSha, 'asset' => "cli-sample-broken-{$badSha}.zip"],
+                ['slug' => 'cli-sample-future', 'name' => 'Plugin cli-sample-future', 'version' => '2.0.0', 'requires_aipbx' => '99.99.99', 'sha256' => $futureSha, 'asset' => "cli-sample-future-{$futureSha}.zip"],
+            ], 400);
+
+            $withCat = PluginManager::withCatalog(PluginManager::allPlugins(), true);
+            $bySlug = [];
+            foreach ($withCat as $row) {
+                $bySlug[$row['slug']] = $row;
+            }
+            $this->assertSame('99.99.99', $bySlug['cli-sample-future']['catalog_update_requires_aipbx'] ?? '');
+
+            $partial = PluginManager::updateAllFromCatalog('test-batch-csrf-token');
+            $this->assertFalse($partial['success']);
+            $this->assertStringContainsString('Updated 1 plugin(s): cli-sample (1.1.0 -> 1.2.0)', (string) ($partial['message'] ?? ''));
+            $this->assertStringContainsString('Skipped 1 requiring a newer AiPBX version: cli-sample-future (AiPBX >= 99.99.99)', (string) ($partial['message'] ?? ''));
+            $this->assertStringContainsString('Failed to update 1 plugin(s): cli-sample-broken:', (string) ($partial['error'] ?? ''));
         }
     }
 }
