@@ -76,8 +76,9 @@ class PluginsController extends BaseController
 
         $manifests = PluginManager::discoverManifests();
         $manifest = $manifests[$slug] ?? [];
+        $isServicePlugin = !empty($plugin['is_isolated']);
         $adminRoute = (string)($manifest['hooks']['admin_page']['route'] ?? '');
-        if ($adminRoute !== '' && empty($manifest['settings_schema']) && (empty($manifest['dir']) || !is_file($manifest['dir'] . '/admin/page.php'))) {
+        if ($adminRoute !== '' && $adminRoute !== '/plugins/' . $slug && !$isServicePlugin && empty($manifest['settings_schema']) && (empty($manifest['dir']) || !is_file($manifest['dir'] . '/admin/page.php'))) {
             header('Location: ' . $adminRoute);
             exit;
         }
@@ -100,6 +101,9 @@ class PluginsController extends BaseController
                     $res = PluginManager::savePluginSettings($slug, $_POST, $csrf);
                     ['message' => $message, 'error' => $error] = static::notices($res);
                     $plugin = PluginManager::getPlugin($slug) ?? $plugin;
+                } elseif (isset($_POST['restart_plugin_service'])) {
+                    $res = PluginManager::restartService($slug, $csrf);
+                    ['message' => $message, 'error' => $error] = static::notices($res);
                 }
             }
         }
@@ -128,16 +132,23 @@ class PluginsController extends BaseController
             $customViewPath = $manifest['dir'] . '/admin/page.php';
         }
 
+        $serviceStatus = PluginManager::serviceStatus($slug);
+        $extraJs = !empty($serviceStatus['isolated'])
+            ? '<script src="' . asset('/assets/js/plugin_isolation.js') . '" defer></script>'
+            : '';
+
         static::renderPage('plugins/detail', [
             'plugin'           => $plugin,
             'settings'         => PluginManager::getAllSettings($slug, false),
             'masked_settings'  => PluginManager::getAllSettings($slug, true),
             'custom_view_path' => $customViewPath,
+            'service_status'   => $serviceStatus,
             'csrf_token'       => getCSRFToken(),
         ], [
-            'title'   => $plugin['name'],
-            'message' => $message,
-            'error'   => $error,
+            'title'    => $plugin['name'],
+            'message'  => $message,
+            'error'    => $error,
+            'extra_js' => $extraJs,
         ]);
     }
 

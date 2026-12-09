@@ -1,0 +1,683 @@
+#!/usr/bin/python3 -I
+"""Root-only manager for isolated per-plugin systemd units and Apache Unix-socket proxies."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import fcntl
+import grp
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+
+SLUG_RE = re.compile(r'^[a-z0-9][a-z0-9-]{0,47}\Z')
+ENTRY_RE = re.compile(r'^[A-Za-z0-9._/-]{1,200}\Z')
+MEMORY_RE = re.compile(r'^[0-9]{1,5}[KMG]\Z')
+CPU_RE = re.compile(r'^[0-9]{1,3}%\Z')
+HOOK_RE = re.compile(r'^[A-Za-z0-9_.:*-]{1,64}\Z')
+
+RUNTIMES = {'php', 'python', 'binary'}
+NETWORK_MODES = {'none', 'loopback', 'outbound'}
+ALLOWED_SERVICE_KEYS = {'runtime', 'entry', 'network', 'memory_max', 'cpu_quota', 'public_http', 'hooks'}
+FORBIDDEN_SERVICE_KEYS = {
+    'listen', 'port', 'ports', 'tls', 'ssl', 'https', 'bind',
+    'bind_address', 'listen_addr', 'listen_port', 'host', 'address', 'addr', 'cert', 'key',
+}
+
+
+@dataclass(frozen=True)
+class PluginUnitPaths:
+    custom_plugins_dir: Path = Path('/var/lib/aipbx/plugins')
+    official_plugins_dir: Path = Path('/opt/aipbx/plugins')
+    web_dir: Path | None = None
+    systemd_dir: Path = Path('/etc/systemd/system')
+    apache_plugins_dir: Path = Path('/etc/apache2/aipbx/plugins')
+    secrets_dir: Path = Path('/etc/aipbx/plugins')
+    code_dir: Path = Path('/var/lib/aipbx-plugin-code')
+    runtime_dir: Path = Path('/run/aipbx-plugins')
+    state_dir: Path = Path('/var/lib/aipbx-plugins')
+    private_state_dir: Path = Path('/var/lib/private/aipbx-plugins')
+
+
+def validate_slug(slug: str) -> str:
+    if not isinstance(slug, str) or not SLUG_RE.fullmatch(slug):
+        raise ValueError(f'invalid plugin slug: {slug!r}')
+    return slug
+
+
+def resolve_www_data_gid(default_gid: int | None = None) -> int:
+    if default_gid is not None:
+        return default_gid
+    if os.geteuid() != 0:
+        return os.getegid()
+    try:
+        return grp.getgrnam('www-data').gr_gid
+    except KeyError:
+        return 0
+
+
+def resolve_runner_path(paths: PluginUnitPaths) -> Path:
+    if paths.web_dir is not None:
+        return paths.web_dir / 'bin' / 'plugin_service_runner.php'
+    for candidate in (
+        Path('/var/www/html/bin/plugin_service_runner.php'),
+        Path('/opt/aipbx/web/bin/plugin_service_runner.php'),
+        Path('/var/www/aipbx/web/bin/plugin_service_runner.php'),
+    ):
+        if candidate.exists():
+            return candidate
+    return Path('/var/www/html/bin/plugin_service_runner.php')
+
+
+def resolve_official_plugins_dir(paths: PluginUnitPaths) -> Path:
+    if paths.official_plugins_dir != Path('/opt/aipbx/plugins') or paths.official_plugins_dir.is_dir():
+        return paths.official_plugins_dir
+    html_link = Path('/var/www/html')
+    if html_link.exists():
+        candidate = html_link.resolve().parent / 'plugins'
+        if candidate.is_dir():
+            return candidate
+    return paths.official_plugins_dir
+
+
+def find_plugin_dir(slug: str, paths: PluginUnitPaths) -> Path:
+    validate_slug(slug)
+    official_dir = resolve_official_plugins_dir(paths)
+    for base in (paths.custom_plugins_dir, official_dir):
+        candidate = base / slug
+        if candidate.is_symlink():
+            raise ValueError(f'plugin directory must not be a symlink: {candidate}')
+        if candidate.is_dir():
+            return candidate
+    raise FileNotFoundError(f'plugin directory not found for {slug}')
+
+
+def parse_and_validate_manifest(plugin_dir: Path, slug: str) -> dict:
+    validate_slug(slug)
+    if plugin_dir.is_symlink() or not plugin_dir.is_dir():
+        raise ValueError(f'invalid plugin directory: {plugin_dir}')
+    manifest_path = plugin_dir / 'plugin.json'
+    if manifest_path.is_symlink() or not manifest_path.is_file():
+        raise ValueError(f'missing regular plugin.json in {plugin_dir}')
+    raw = manifest_path.read_bytes()
+    if len(raw) > 512 * 1024:
+        raise ValueError('plugin.json exceeds maximum size')
+    manifest = json.loads(raw.decode('utf-8'))
+    if not isinstance(manifest, dict):
+        raise ValueError('plugin.json root must be an object')
+    manifest_slug = manifest.get('slug')
+    if manifest_slug != slug:
+        raise ValueError(f'manifest slug {manifest_slug!r} does not match {slug!r}')
+
+    service = manifest.get('service')
+    if not isinstance(service, dict):
+        raise ValueError(f'plugin {slug} does not declare a service block')
+
+    for k in service:
+        kl = str(k).lower()
+        if kl in FORBIDDEN_SERVICE_KEYS or any(tok in kl for tok in ('listen', 'port', 'tls', 'ssl')):
+            raise ValueError(f'forbidden key service.{k}: isolated plugins may only use Unix sockets')
+        if k not in ALLOWED_SERVICE_KEYS:
+            raise ValueError(f'unknown key service.{k}')
+
+    runtime = service.get('runtime')
+    if not isinstance(runtime, str) or runtime not in RUNTIMES:
+        raise ValueError('service.runtime must be php, python, or binary')
+
+    entry = service.get('entry')
+    if (
+        not isinstance(entry, str)
+        or not entry
+        or entry.startswith('/')
+        or entry.startswith('\\')
+        or entry.endswith('/')
+        or '\x00' in entry
+        or '\\' in entry
+        or '..' in entry.split('/')
+        or not ENTRY_RE.fullmatch(entry)
+    ):
+        raise ValueError(f'invalid service.entry: {entry!r}')
+
+    plugin_real = plugin_dir.resolve()
+    entry_candidate = plugin_dir / entry
+    if entry_candidate.is_symlink():
+        raise ValueError('service.entry must not be a symlink')
+    entry_real = entry_candidate.resolve()
+    if entry_real == plugin_real or not str(entry_real).startswith(str(plugin_real) + os.sep):
+        raise ValueError('service.entry escapes plugin directory')
+    if not entry_real.is_file():
+        raise ValueError(f'service.entry file not found: {entry}')
+
+    network = service.get('network', 'none')
+    if not isinstance(network, str) or network not in NETWORK_MODES:
+        raise ValueError(f'invalid service.network: {network!r}')
+
+    memory_max = service.get('memory_max', '256M')
+    if not isinstance(memory_max, str) or not MEMORY_RE.fullmatch(memory_max) or int(memory_max[:-1]) <= 0:
+        raise ValueError(f'invalid service.memory_max: {memory_max!r}')
+
+    cpu_quota = service.get('cpu_quota', '50%')
+    if not isinstance(cpu_quota, str) or not CPU_RE.fullmatch(cpu_quota) or int(cpu_quota[:-1]) <= 0:
+        raise ValueError(f'invalid service.cpu_quota: {cpu_quota!r}')
+
+    public_http = service.get('public_http', False)
+    if type(public_http) is not bool:
+        raise ValueError('service.public_http must be a boolean')
+
+    hooks = service.get('hooks', [])
+    if not isinstance(hooks, list) or not all(isinstance(h, str) and HOOK_RE.fullmatch(h) for h in hooks):
+        raise ValueError('service.hooks must be a list of hook names')
+
+    return {
+        'slug': slug,
+        'runtime': runtime,
+        'entry': entry,
+        'network': network,
+        'memory_max': memory_max,
+        'cpu_quota': cpu_quota,
+        'public_http': public_http,
+        'hooks': list(hooks),
+    }
+
+
+def _atomic_write_bytes(path: Path, data: bytes, mode: int, gid: int | None = None) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f'.{path.name}.', dir=path.parent)
+    try:
+        with os.fdopen(fd, 'wb') as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+            if gid is not None and os.geteuid() == 0:
+                os.fchown(handle.fileno(), 0, gid)
+            os.fchmod(handle.fileno(), mode)
+        os.replace(tmp_name, path)
+    finally:
+        if os.path.exists(tmp_name):
+            os.unlink(tmp_name)
+
+
+def _ensure_secure_dir(path: Path, mode: int, gid: int | None = None) -> None:
+    path.mkdir(mode=mode, parents=True, exist_ok=True)
+    if path.is_symlink():
+        raise ValueError(f'refusing symlink directory: {path}')
+    if gid is not None and os.geteuid() == 0:
+        os.chown(path, 0, gid)
+    os.chmod(path, mode)
+
+
+def ensure_token(slug: str, paths: PluginUnitPaths, www_gid: int | None = None) -> str:
+    validate_slug(slug)
+    gid = resolve_www_data_gid(www_gid)
+    if paths.secrets_dir.parent == Path('/etc/aipbx'):
+        _ensure_secure_dir(paths.secrets_dir.parent, 0o755)
+    _ensure_secure_dir(paths.secrets_dir, 0o750, gid)
+    plugin_secret_dir = paths.secrets_dir / slug
+    _ensure_secure_dir(plugin_secret_dir, 0o750, gid)
+
+    token_path = plugin_secret_dir / 'api_token'
+    if token_path.is_symlink():
+        raise ValueError(f'unsafe token symlink: {token_path}')
+    if token_path.exists():
+        info = token_path.lstat()
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError(f'unsafe token file type: {token_path}')
+        existing = token_path.read_text(encoding='utf-8').strip()
+        if existing and re.fullmatch(r'[A-Za-z0-9_-]{32,128}', existing):
+            if os.geteuid() == 0:
+                os.chown(token_path, 0, gid)
+            os.chmod(token_path, 0o640)
+            return existing
+
+    token = secrets.token_hex(32)
+    _atomic_write_bytes(token_path, token.encode('ascii'), 0o640, gid)
+    return token
+
+
+def stage_plugin_code(plugin_dir: Path, slug: str, service_cfg: dict, paths: PluginUnitPaths) -> Path:
+    validate_slug(slug)
+    _ensure_secure_dir(paths.code_dir, 0o755)
+    target_dir = paths.code_dir / slug
+    if target_dir.is_symlink():
+        raise ValueError(f'refusing symlink target code directory: {target_dir}')
+
+    stage_tmp = Path(tempfile.mkdtemp(prefix=f'.stage-{slug}-', dir=paths.code_dir))
+    old_dir = paths.code_dir / f'.old-{slug}-{secrets.token_hex(4)}'
+    try:
+        os.chmod(stage_tmp, 0o755)
+        for root, dirs, files in os.walk(plugin_dir, followlinks=False):
+            root_path = Path(root)
+            rel_root = root_path.relative_to(plugin_dir)
+            for d in list(dirs):
+                src_d = root_path / d
+                if src_d.is_symlink():
+                    raise ValueError(f'symlinks are not permitted inside plugin package: {src_d}')
+                dst_d = stage_tmp / rel_root / d
+                dst_d.mkdir(mode=0o755, exist_ok=True)
+                os.chmod(dst_d, 0o755)
+            for f in files:
+                src_f = root_path / f
+                if src_f.is_symlink():
+                    raise ValueError(f'symlinks are not permitted inside plugin package: {src_f}')
+                if not src_f.is_file():
+                    continue
+                dst_f = stage_tmp / rel_root / f
+                shutil.copyfile(src_f, dst_f)
+                src_mode = src_f.lstat().st_mode
+                os.chmod(dst_f, 0o755 if (src_mode & stat.S_IXUSR) else 0o644)
+
+        staged_entry = stage_tmp / service_cfg['entry']
+        if not staged_entry.is_file():
+            raise ValueError(f'staged entry missing: {staged_entry}')
+        if service_cfg['runtime'] == 'binary' or os.access(plugin_dir / service_cfg['entry'], os.X_OK):
+            os.chmod(staged_entry, 0o755)
+
+        if target_dir.exists():
+            os.replace(target_dir, old_dir)
+        os.replace(stage_tmp, target_dir)
+    except BaseException:
+        if old_dir.exists() and not target_dir.exists():
+            os.replace(old_dir, target_dir)
+        if stage_tmp.exists():
+            shutil.rmtree(stage_tmp, ignore_errors=True)
+        raise
+    if old_dir.exists():
+        shutil.rmtree(old_dir, ignore_errors=True)
+    return target_dir
+
+
+def render_unit(slug: str, service_cfg: dict, staged_dir: Path, paths: PluginUnitPaths) -> str:
+    validate_slug(slug)
+    staged_entry = staged_dir / service_cfg['entry']
+    runtime = service_cfg['runtime']
+    if runtime == 'php':
+        runner = resolve_runner_path(paths)
+        exec_start = f'/usr/bin/php {runner} --plugin={slug} --entry={staged_entry}'
+        extra_env = ''
+    elif runtime == 'python':
+        exec_start = f'/usr/bin/python3 -u {staged_entry}'
+        extra_env = 'Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1\n'
+    elif runtime == 'binary':
+        exec_start = f'{staged_entry}'
+        extra_env = ''
+    else:
+        raise ValueError(f'unsupported runtime: {runtime}')
+
+    network = service_cfg['network']
+    if network == 'none':
+        net_block = 'PrivateNetwork=yes\nRestrictAddressFamilies=AF_UNIX'
+    elif network == 'loopback':
+        net_block = 'RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6\nIPAddressDeny=any\nIPAddressAllow=localhost'
+    elif network == 'outbound':
+        net_block = 'RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6'
+    else:
+        raise ValueError(f'unsupported network mode: {network}')
+
+    sock_path = paths.runtime_dir / slug / 'plugin.sock'
+    sock_dir = paths.runtime_dir / slug
+    token_file = paths.secrets_dir / slug / 'api_token'
+    state_dir = paths.state_dir / slug
+
+    exec_post = (
+        "+/bin/sh -c 'chmod 0711 " + str(paths.runtime_dir) + " 2>/dev/null || true; "
+        "for i in $$(seq 1 50); do "
+        "[ -S " + str(sock_path) + " ] && "
+        "chgrp www-data " + str(sock_dir) + " && "
+        "chmod 0750 " + str(sock_dir) + " && "
+        "chown www-data:www-data " + str(sock_path) + " && "
+        "chmod 0660 " + str(sock_path) + " && "
+        "exit 0; sleep 0.1; done; exit 1'"
+    )
+
+    return (
+        '# Managed by aipbx-plugin-unit; do not edit.\n'
+        '[Unit]\n'
+        f'Description=AiPBX Isolated Plugin Service ({slug})\n'
+        'After=network-online.target\n'
+        'Wants=network-online.target\n\n'
+        '[Service]\n'
+        'Type=simple\n'
+        'DynamicUser=yes\n'
+        f'WorkingDirectory={staged_dir}\n'
+        f'ExecStartPre=+/bin/rm -f {sock_path}\n'
+        f'ExecStart={exec_start}\n'
+        f'ExecStartPost={exec_post}\n'
+        'Restart=on-failure\n'
+        'RestartSec=3\n'
+        'TimeoutStartSec=15\n'
+        f"MemoryMax={service_cfg['memory_max']}\n"
+        f"CPUQuota={service_cfg['cpu_quota']}\n"
+        'ProtectSystem=strict\n'
+        'ProtectHome=yes\n'
+        'PrivateTmp=yes\n'
+        'NoNewPrivileges=yes\n'
+        'ProtectKernelTunables=yes\n'
+        'ProtectKernelModules=yes\n'
+        'ProtectControlGroups=yes\n'
+        'ProtectClock=yes\n'
+        'ProtectHostname=yes\n'
+        'LockPersonality=yes\n'
+        'RestrictSUIDSGID=yes\n'
+        'RestrictRealtime=yes\n'
+        'CapabilityBoundingSet=\n'
+        'SystemCallFilter=@system-service\n'
+        'SystemCallArchitectures=native\n'
+        f'RuntimeDirectory=aipbx-plugins/{slug}\n'
+        'RuntimeDirectoryMode=0750\n'
+        f'StateDirectory=aipbx-plugins/{slug}\n'
+        'StateDirectoryMode=0750\n'
+        f'LoadCredential=api_token:{token_file}\n'
+        'InaccessiblePaths=-/etc/aipbx -/etc/asterisk -/var/lib/aipbx -/root -/home -/etc/ai-pbx.env -/etc/ai-pbx-migrator.env\n'
+        f'{net_block}\n'
+        f'Environment=AIPBX_PLUGIN_SLUG={slug} AIPBX_PLUGIN_SOCKET={sock_path} AIPBX_PLUGIN_STATE_DIR={state_dir}\n'
+        f'{extra_env}\n'
+        '[Install]\n'
+        'WantedBy=multi-user.target\n'
+    )
+
+
+def render_apache_conf(slug: str, token: str, paths: PluginUnitPaths) -> str:
+    validate_slug(slug)
+    if not re.fullmatch(r'[A-Za-z0-9_-]{32,128}', token):
+        raise ValueError('invalid API token format')
+    sock_path = paths.runtime_dir / slug / 'plugin.sock'
+    return (
+        '# Managed by aipbx-plugin-unit; do not edit.\n'
+        f'<Location /api/plugins/{slug}/>\n'
+        f'    RequestHeader set X-AiPBX-Plugin-Token "{token}"\n'
+        '</Location>\n'
+        f'ProxyPass /api/plugins/{slug}/ unix:{sock_path}|http://localhost/\n'
+        f'ProxyPassReverse /api/plugins/{slug}/ unix:{sock_path}|http://localhost/\n'
+    )
+
+
+def _run_cmd(args: list[str], check: bool = True, timeout: int = 30) -> subprocess.CompletedProcess:
+    return subprocess.run(args, check=check, capture_output=True, text=True, timeout=timeout)
+
+
+def _apache_active() -> bool:
+    res = subprocess.run(['/usr/bin/systemctl', 'is-active', '--quiet', 'apache2'], capture_output=True, timeout=10)
+    return res.returncode == 0
+
+
+def apply_apache_proxy(
+    slug: str,
+    enabled: bool,
+    token: str,
+    paths: PluginUnitPaths,
+    reload_apache: bool = True,
+    www_gid: int | None = None,
+) -> bool:
+    validate_slug(slug)
+    gid = resolve_www_data_gid(www_gid)
+    _ensure_secure_dir(paths.apache_plugins_dir.parent, 0o755)
+    _ensure_secure_dir(paths.apache_plugins_dir, 0o750, gid)
+
+    lock_fd = os.open(paths.apache_plugins_dir / '.lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(lock_fd, 'rb') as lock_file:
+        fcntl.flock(lock_file, fcntl.LOCK_EX)
+        conf_path = paths.apache_plugins_dir / f'{slug}.conf'
+        if conf_path.is_symlink():
+            raise ValueError(f'unsafe symlink Apache config: {conf_path}')
+        old = conf_path.read_bytes() if conf_path.exists() else None
+        changed = False
+        attempted_reload = False
+
+        if enabled:
+            new_bytes = render_apache_conf(slug, token, paths).encode('ascii')
+            if old != new_bytes:
+                _atomic_write_bytes(conf_path, new_bytes, 0o640, gid)
+                changed = True
+        else:
+            if conf_path.exists():
+                conf_path.unlink()
+                changed = True
+
+        if not changed or not reload_apache:
+            return changed
+
+        try:
+            _run_cmd(['/usr/sbin/apache2ctl', 'configtest'], check=True)
+            if _apache_active():
+                attempted_reload = True
+                _run_cmd(['/usr/bin/systemctl', 'reload', 'apache2'], check=True)
+        except (subprocess.SubprocessError, OSError):
+            if old is None:
+                if conf_path.exists():
+                    conf_path.unlink()
+            else:
+                _atomic_write_bytes(conf_path, old, 0o640, gid)
+            if attempted_reload and _apache_active():
+                subprocess.run(['/usr/bin/systemctl', 'reload', 'apache2'], capture_output=True, timeout=30)
+            raise RuntimeError('Apache refused plugin proxy config; previous state restored') from None
+
+        return changed
+
+
+def unit_name(slug: str) -> str:
+    validate_slug(slug)
+    return f'aipbx-plugin-{slug}.service'
+
+
+def sync_plugin(
+    slug: str,
+    paths: PluginUnitPaths = PluginUnitPaths(),
+    run_systemctl: bool = True,
+    reload_apache: bool = True,
+    www_gid: int | None = None,
+) -> dict:
+    validate_slug(slug)
+    plugin_dir = find_plugin_dir(slug, paths)
+    service_cfg = parse_and_validate_manifest(plugin_dir, slug)
+    token = ensure_token(slug, paths, www_gid=www_gid)
+    staged_dir = stage_plugin_code(plugin_dir, slug, service_cfg, paths)
+    unit_content = render_unit(slug, service_cfg, staged_dir, paths).encode('utf-8')
+
+    paths.systemd_dir.mkdir(mode=0o755, parents=True, exist_ok=True)
+    unit_path = paths.systemd_dir / unit_name(slug)
+    if unit_path.is_symlink():
+        raise ValueError(f'unsafe unit symlink: {unit_path}')
+    _atomic_write_bytes(unit_path, unit_content, 0o644)
+
+    apply_apache_proxy(slug, service_cfg['public_http'], token, paths, reload_apache=reload_apache, www_gid=www_gid)
+
+    if run_systemctl:
+        _run_cmd(['/usr/bin/systemctl', 'daemon-reload'], check=True)
+        is_act = subprocess.run(['/usr/bin/systemctl', 'is-active', '--quiet', unit_name(slug)], capture_output=True, timeout=10)
+        if is_act.returncode == 0:
+            _run_cmd(['/usr/bin/systemctl', 'restart', unit_name(slug)], check=True)
+
+    return service_cfg
+
+
+def enable_plugin(
+    slug: str,
+    paths: PluginUnitPaths = PluginUnitPaths(),
+    run_systemctl: bool = True,
+    reload_apache: bool = True,
+) -> None:
+    sync_plugin(slug, paths=paths, run_systemctl=run_systemctl, reload_apache=reload_apache)
+    if run_systemctl:
+        _run_cmd(['/usr/bin/systemctl', 'enable', '--now', unit_name(slug)], check=True)
+
+
+def disable_plugin(
+    slug: str,
+    paths: PluginUnitPaths = PluginUnitPaths(),
+    run_systemctl: bool = True,
+    reload_apache: bool = True,
+) -> None:
+    validate_slug(slug)
+    if run_systemctl:
+        subprocess.run(['/usr/bin/systemctl', 'disable', '--now', unit_name(slug)], capture_output=True, timeout=30)
+    apply_apache_proxy(slug, False, '', paths, reload_apache=reload_apache)
+
+
+def restart_plugin(slug: str, paths: PluginUnitPaths = PluginUnitPaths()) -> None:
+    validate_slug(slug)
+    sync_plugin(slug, paths=paths, run_systemctl=True, reload_apache=True)
+    is_act = subprocess.run(['/usr/bin/systemctl', 'is-active', '--quiet', unit_name(slug)], capture_output=True, timeout=10)
+    if is_act.returncode != 0:
+        _run_cmd(['/usr/bin/systemctl', 'restart', unit_name(slug)], check=True)
+
+
+def remove_plugin(
+    slug: str,
+    paths: PluginUnitPaths = PluginUnitPaths(),
+    run_systemctl: bool = True,
+    reload_apache: bool = True,
+) -> None:
+    validate_slug(slug)
+    if run_systemctl:
+        subprocess.run(['/usr/bin/systemctl', 'disable', '--now', unit_name(slug)], capture_output=True, timeout=30)
+
+    unit_path = paths.systemd_dir / unit_name(slug)
+    if unit_path.exists() or unit_path.is_symlink():
+        unit_path.unlink()
+        if run_systemctl:
+            _run_cmd(['/usr/bin/systemctl', 'daemon-reload'], check=False)
+
+    apply_apache_proxy(slug, False, '', paths, reload_apache=reload_apache)
+
+    for target in (
+        paths.code_dir / slug,
+        paths.secrets_dir / slug,
+        paths.runtime_dir / slug,
+        paths.state_dir / slug,
+        paths.private_state_dir / slug,
+    ):
+        if target.is_symlink():
+            target.unlink()
+        elif target.is_dir():
+            shutil.rmtree(target)
+
+
+def parse_systemctl_show(slug: str, show_output: str, paths: PluginUnitPaths = PluginUnitPaths()) -> dict:
+    validate_slug(slug)
+    kv = {}
+    for line in show_output.splitlines():
+        if '=' in line:
+            k, v = line.split('=', 1)
+            kv[k.strip()] = v.strip()
+
+    sock_path = paths.runtime_dir / slug / 'plugin.sock'
+    sock_exists = False
+    try:
+        sock_exists = stat.S_ISSOCK(sock_path.lstat().st_mode)
+    except OSError:
+        sock_exists = False
+
+    apache_conf = paths.apache_plugins_dir / f'{slug}.conf'
+    unit_file = paths.systemd_dir / unit_name(slug)
+    mem_raw = kv.get('MemoryCurrent', '')
+    mem_bytes = int(mem_raw) if mem_raw.isdigit() else None
+    main_pid = int(kv.get('MainPID', '0')) if kv.get('MainPID', '0').isdigit() else 0
+
+    return {
+        'slug': slug,
+        'unit': unit_name(slug),
+        'unit_installed': unit_file.is_file() or kv.get('LoadState') == 'loaded',
+        'enabled': kv.get('UnitFileState', '') in ('enabled', 'enabled-runtime', 'static'),
+        'active_state': kv.get('ActiveState', 'inactive'),
+        'sub_state': kv.get('SubState', 'dead'),
+        'main_pid': main_pid,
+        'memory_current': mem_bytes,
+        'socket_path': str(sock_path),
+        'socket_exists': sock_exists,
+        'apache_conf_exists': apache_conf.is_file(),
+    }
+
+
+def status_plugin(slug: str, paths: PluginUnitPaths = PluginUnitPaths()) -> dict:
+    validate_slug(slug)
+    res = subprocess.run(
+        [
+            '/usr/bin/systemctl', 'show',
+            '--property=LoadState,ActiveState,SubState,UnitFileState,MainPID,MemoryCurrent',
+            unit_name(slug),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    return parse_systemctl_show(slug, res.stdout if res.returncode == 0 else '', paths=paths)
+
+
+def logs_plugin(slug: str, lines: int = 100) -> str:
+    validate_slug(slug)
+    bounded = max(1, min(500, int(lines)))
+    res = subprocess.run(
+        [
+            '/usr/bin/journalctl',
+            '-u', unit_name(slug),
+            '-n', str(bounded),
+            '--no-pager',
+            '-o', 'short-iso',
+        ],
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    if res.returncode != 0:
+        raise RuntimeError(res.stderr.strip() or f'journalctl failed with exit {res.returncode}')
+    return res.stdout
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    if os.geteuid() != 0:
+        raise PermissionError('aipbx-plugin-unit must run as root')
+    if len(args) < 2:
+        raise ValueError('usage: aipbx-plugin-unit <sync|enable|disable|restart|remove|status|logs> <slug> [lines]')
+
+    cmd = args[0]
+    slug = validate_slug(args[1])
+
+    if cmd == 'sync' and len(args) == 2:
+        sync_plugin(slug)
+        print(f'synced {slug}')
+        return 0
+    if cmd == 'enable' and len(args) == 2:
+        enable_plugin(slug)
+        print(f'enabled {slug}')
+        return 0
+    if cmd == 'disable' and len(args) == 2:
+        disable_plugin(slug)
+        print(f'disabled {slug}')
+        return 0
+    if cmd == 'restart' and len(args) == 2:
+        restart_plugin(slug)
+        print(f'restarted {slug}')
+        return 0
+    if cmd == 'remove' and len(args) == 2:
+        remove_plugin(slug)
+        print(f'removed {slug}')
+        return 0
+    if cmd == 'status' and len(args) == 2:
+        print(json.dumps(status_plugin(slug), sort_keys=True))
+        return 0
+    if cmd == 'logs' and len(args) in (2, 3):
+        lines = 100
+        if len(args) == 3:
+            if not re.fullmatch(r'[0-9]{1,4}', args[2]):
+                raise ValueError('lines must be an integer')
+            lines = int(args[2])
+        sys.stdout.write(logs_plugin(slug, lines=lines))
+        return 0
+
+    raise ValueError(f'invalid command or arguments: {args!r}')
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main())
+    except (ValueError, PermissionError, FileNotFoundError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
+        print(f'aipbx-plugin-unit: {exc}', file=sys.stderr)
+        sys.exit(1)

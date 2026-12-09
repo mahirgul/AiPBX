@@ -21,3 +21,47 @@
     font-size: 11px;
     word-break: break-word;
 }
+
+/* Isolation & Sandbox panel (/plugins/<slug>) */
+.plugin-isolation-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 12px;
+}
+.plugin-isolation-item {
+    background: var(--bg-input);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    padding: 12px 14px;
+}
+.plugin-isolation-label {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    color: var(--text-muted);
+    margin-bottom: 6px;
+}
+.plugin-isolation-value {
+    font-size: 13px;
+    color: var(--text-main);
+    word-break: break-word;
+}
+.plugin-logs-modal-card {
+    max-width: 860px;
+}
+.plugin-logs-pre {
+    background: var(--bg-body);
+    color: var(--text-main);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 12px;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    line-height: 1.5;
+    max-height: 420px;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+    margin: 0;
+}
