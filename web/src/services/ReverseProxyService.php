@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/helpers.php';
 require_once dirname(__DIR__) . '/audit_log.php';
 require_once dirname(__DIR__) . '/priv_helper.php';
+require_once __DIR__ . '/PqcService.php';
 
 /**
  * Service for Reverse Proxy management, client IP resolution behind trusted proxies,
@@ -829,7 +830,8 @@ BASH;
         string $backendIp = '127.0.0.1',
         int $backendPort = 80,
         string $tlsMode = 'edge',
-        int $externalPort = 443
+        int $externalPort = 443,
+        ?string $pqcMode = null
     ): string {
         $fqdn = trim($fqdn) ?: 'pbx.example.com';
         $backendIp = trim($backendIp) ?: '127.0.0.1';
@@ -842,11 +844,11 @@ BASH;
         }
 
         return match ($type) {
-            'caddy' => self::generateCaddyConfig($fqdn, $backendIp, $backendPort, $tlsMode, $externalPort),
-            'traefik' => self::generateTraefikConfig($fqdn, $backendIp, $backendPort, $tlsMode, $externalPort),
-            'haproxy' => self::generateHAProxyConfig($fqdn, $backendIp, $backendPort, $tlsMode, $externalPort),
-            'apache' => self::generateApacheConfig($fqdn, $backendIp, $backendPort, $tlsMode, $externalPort),
-            default => self::generateNginxConfig($fqdn, $backendIp, $backendPort, $tlsMode, $externalPort),
+            'caddy' => self::generateCaddyConfig($fqdn, $backendIp, $backendPort, $tlsMode, $externalPort, $pqcMode),
+            'traefik' => self::generateTraefikConfig($fqdn, $backendIp, $backendPort, $tlsMode, $externalPort, $pqcMode),
+            'haproxy' => self::generateHAProxyConfig($fqdn, $backendIp, $backendPort, $tlsMode, $externalPort, $pqcMode),
+            'apache' => self::generateApacheConfig($fqdn, $backendIp, $backendPort, $tlsMode, $externalPort, $pqcMode),
+            default => self::generateNginxConfig($fqdn, $backendIp, $backendPort, $tlsMode, $externalPort, $pqcMode),
         };
     }
 
@@ -867,8 +869,22 @@ BASH;
 TEXT;
     }
 
-    private static function generateNginxConfig(string $fqdn, string $backendIp, int $backendPort, string $tlsMode, int $externalPort = 443): string
+    private static function effectivePqcPolicy(?string $pqcMode): array
     {
+        $mode = ($pqcMode !== null && in_array($pqcMode, PqcService::WEB_MODES, true))
+            ? $pqcMode
+            : PqcService::webMode();
+        return [
+            'mode' => $mode,
+            'nginx_protocols' => PqcService::proxyProtocols($mode),
+            'apache_protocols' => PqcService::apacheProtocols($mode),
+            'curves' => PqcService::proxyCurves($mode),
+        ];
+    }
+
+    private static function generateNginxConfig(string $fqdn, string $backendIp, int $backendPort, string $tlsMode, int $externalPort = 443, ?string $pqcMode = null): string
+    {
+        $pqc = self::effectivePqcPolicy($pqcMode);
         $redirectTarget = $externalPort === 443
             ? 'https://$host$request_uri'
             : "https://\$host:{$externalPort}\$request_uri";
@@ -923,9 +939,11 @@ server {
     access_log /var/log/nginx/aipbx-access.log combined if=\$aipbx_log_request;
 
     # TLS Certificates (manage via certbot or centralized PKI)
+    # PQC TLS Policy: {$pqc['mode']}
     ssl_certificate /etc/letsencrypt/live/{$fqdn}/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/{$fqdn}/privkey.pem;
-    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_protocols {$pqc['nginx_protocols']};
+    ssl_ecdh_curve {$pqc['curves']};
     ssl_ciphers HIGH:!aNULL:!MD5;
     ssl_prefer_server_ciphers on;
     ssl_session_cache shared:SSL:10m;
@@ -973,14 +991,16 @@ server {
 NGINX;
     }
 
-    private static function generateCaddyConfig(string $fqdn, string $backendIp, int $backendPort, string $tlsMode, int $externalPort = 443): string
+    private static function generateCaddyConfig(string $fqdn, string $backendIp, int $backendPort, string $tlsMode, int $externalPort = 443, ?string $pqcMode = null): string
     {
+        $pqc = self::effectivePqcPolicy($pqcMode);
         $siteAddr = $externalPort === 443 ? $fqdn : "{$fqdn}:{$externalPort}";
         return <<<CADDY
 # ==============================================================================
 # /etc/caddy/Caddyfile
 # AiPBX Reverse Proxy Configuration (Caddy)
 # External FQDN: {$fqdn} (HTTPS Port: {$externalPort})
+# PQC TLS Policy: {$pqc['mode']} (Protocols: {$pqc['nginx_protocols']}, Curves: {$pqc['curves']})
 #
 # IMPORTANT: SIP (5060/5061) and RTP (10000-20000 UDP) MUST route directly.
 # ==============================================================================
@@ -1004,14 +1024,16 @@ NGINX;
 CADDY;
     }
 
-    private static function generateTraefikConfig(string $fqdn, string $backendIp, int $backendPort, string $tlsMode, int $externalPort = 443): string
+    private static function generateTraefikConfig(string $fqdn, string $backendIp, int $backendPort, string $tlsMode, int $externalPort = 443, ?string $pqcMode = null): string
     {
+        $pqc = self::effectivePqcPolicy($pqcMode);
         $portLine = $externalPort === 443 ? '' : "\n        port: \"{$externalPort}\"";
         return <<<YAML
 # ==============================================================================
 # traefik-dynamic.yaml
 # AiPBX Reverse Proxy Configuration (Traefik Dynamic File Provider)
 # External FQDN: {$fqdn} (HTTPS Port: {$externalPort})
+# PQC TLS Policy: {$pqc['mode']} (Protocols: {$pqc['nginx_protocols']}, Curves: {$pqc['curves']})
 #
 # IMPORTANT: SIP (5060/5061) and RTP (10000-20000 UDP) MUST route directly.
 # ==============================================================================
@@ -1072,8 +1094,9 @@ http:
 YAML;
     }
 
-    private static function generateHAProxyConfig(string $fqdn, string $backendIp, int $backendPort, string $tlsMode, int $externalPort = 443): string
+    private static function generateHAProxyConfig(string $fqdn, string $backendIp, int $backendPort, string $tlsMode, int $externalPort = 443, ?string $pqcMode = null): string
     {
+        $pqc = self::effectivePqcPolicy($pqcMode);
         // The portal's certificate is often its own self-signed one.
         $backendTls = ($tlsMode === 're_encrypt') ? ' ssl verify none alpn http/1.1' : '';
 
@@ -1081,6 +1104,7 @@ YAML;
 # ==============================================================================
 # /etc/haproxy/haproxy.cfg (Snippet for AiPBX)
 # External FQDN: {$fqdn} (HTTPS Port: {$externalPort})
+# PQC TLS Policy: {$pqc['mode']} (Protocols: {$pqc['nginx_protocols']}, Curves: {$pqc['curves']})
 #
 # IMPORTANT: SIP (5060/5061) and RTP (10000-20000 UDP) MUST route directly.
 # ==============================================================================
@@ -1117,8 +1141,9 @@ backend aipbx_ws_backend
 HAPROXY;
     }
 
-    private static function generateApacheConfig(string $fqdn, string $backendIp, int $backendPort, string $tlsMode, int $externalPort = 443): string
+    private static function generateApacheConfig(string $fqdn, string $backendIp, int $backendPort, string $tlsMode, int $externalPort = 443, ?string $pqcMode = null): string
     {
+        $pqc = self::effectivePqcPolicy($pqcMode);
         $apacheRedirect = $externalPort === 443
             ? 'https://%{SERVER_NAME}%{REQUEST_URI}'
             : "https://%{SERVER_NAME}:{$externalPort}%{REQUEST_URI}";
@@ -1145,7 +1170,10 @@ HAPROXY;
     SetEnvIf Request_URI "^/provision(?:/|$)" aipbx_provision
     CustomLog \${APACHE_LOG_DIR}/aipbx-proxy-access.log combined env=!aipbx_provision
 
+    # PQC TLS Policy: {$pqc['mode']}
     SSLEngine on
+    SSLProtocol {$pqc['apache_protocols']}
+    SSLOpenSSLConfCmd Groups {$pqc['curves']}
     SSLCertificateFile /etc/letsencrypt/live/{$fqdn}/fullchain.pem
     SSLCertificateKeyFile /etc/letsencrypt/live/{$fqdn}/privkey.pem
 

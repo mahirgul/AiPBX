@@ -126,6 +126,31 @@ class VpnService
         });
     }
 
+    public static function rotatePeerPsk(array $data): array
+    {
+        return PBXHelper::handleAction($data['csrf_token'] ?? '', function () use ($data) {
+            $id = (int) ($data['peer_id'] ?? 0);
+            $status = self::status();
+            $server = (array) $status['server'];
+            if (($server['type'] ?? 'off') !== 'wg') {
+                throw new \Exception(t('vpn.err_psk_wg_only'));
+            }
+            $target = null;
+            foreach ((array) ($server['peers'] ?? []) as $peer) {
+                if ((int) ($peer['id'] ?? 0) === $id) {
+                    $target = $peer;
+                    break;
+                }
+            }
+            if (!is_array($target) || empty($target['public'])) {
+                throw new \Exception(t('vpn.err_no_peer'));
+            }
+            self::helper(['peer-rotate-psk', 'aipbxs0', (string) $target['public']]);
+            self::audit('device', $id, (string) ($target['name'] ?? ('VPN device ' . $id)), 'rotate_psk');
+            return sprintf(t('vpn.psk_rotated'), (string) ($target['name'] ?? ''));
+        });
+    }
+
     /**
      * A device's profile: it holds the device's private key, so every read is in the audit log.
      *

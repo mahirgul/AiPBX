@@ -32,6 +32,10 @@ function transportEditCustom(id) {
     if (verifyBox) {
         verifyBox.checked = Number(c.verify_server || 0) === 1;
     }
+    const tlsMethod = document.getElementById('custom_tls_method');
+    if (tlsMethod) {
+        tlsMethod.value = c.tls_method || '';
+    }
     updateCustomProtocol();
     UIHelper.openOverlayModal('transportCustomModal');
 }

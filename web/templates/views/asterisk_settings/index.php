@@ -56,11 +56,12 @@
             <div class="form-group">
                 <label class="form-label"><?php echo t('asterisk_settings.field_tls_method'); ?></label>
                 <select name="pjsip_tls_method" class="form-control">
-                    <option value="tlsv1_2" <?php echo (($s['pjsip_tls_method'] ?? 'tlsv1_2') === 'tlsv1_2') ? 'selected' : ''; ?>>TLSv1.2 (Default)</option>
-                    <option value="tlsv1_2,tlsv1_3" <?php echo (($s['pjsip_tls_method'] ?? '') === 'tlsv1_2,tlsv1_3') ? 'selected' : ''; ?>>TLSv1.2 + TLSv1.3</option>
-                    <option value="tlsv1_3" <?php echo (($s['pjsip_tls_method'] ?? '') === 'tlsv1_3') ? 'selected' : ''; ?>>TLSv1.3</option>
+                    <option value="tlsv1_2" <?php echo (($s['pjsip_tls_method'] ?? 'tlsv1_2') === 'tlsv1_2') ? 'selected' : ''; ?>><?php echo t('asterisk_settings.tls_method_tlsv1_2'); ?></option>
+                    <option value="tlsv1_2,tlsv1_3" <?php echo (($s['pjsip_tls_method'] ?? '') === 'tlsv1_2,tlsv1_3') ? 'selected' : ''; ?>><?php echo t('asterisk_settings.tls_method_tlsv1_2_3'); ?></option>
+                    <option value="tlsv1_3" <?php echo (($s['pjsip_tls_method'] ?? '') === 'tlsv1_3') ? 'selected' : ''; ?>><?php echo t('asterisk_settings.tls_method_tlsv1_3'); ?></option>
                 </select>
                 <small class="u-hint"><?php echo t('asterisk_settings.tls_method_help'); ?></small>
+                <small class="u-hint"><?php echo t('asterisk_settings.tls_method_pqc_note'); ?></small>
             </div>
         </div>
 

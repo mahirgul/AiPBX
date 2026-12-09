@@ -19,8 +19,11 @@ priv_webport() {
         (( 10#$port >= 10000 && 10#$port <= 20000 )) && die "port belongs to the RTP media range"
         (( 10#$port >= 40000 && 10#$port <= 40049 )) && die "port belongs to the FTP passive range"
 
+        # Only manage portal-port.conf; preserve sibling drop-ins such as
+        # /etc/nginx/aipbx-stream.d/10-tls-preread.conf and /etc/apache2/aipbx/tls-policy.conf.
         dir=/etc/nginx/aipbx-stream.d
         file="$dir/portal-port.conf"
+        [ ! -L "$file" ] || die "$file must not be a symlink"
         install -d -o root -g root -m 0755 "$dir" || die "cannot prepare $dir"
         work="$(mktemp)" busy="$(mktemp -d "$dir/.webport.XXXXXX")" || die "cannot stage the portal listener"
         trap 'rm -f "$work"; rm -rf "$busy"' EXIT

@@ -40,6 +40,7 @@ final class HealthChecks
         'server_address' => 60,
         'local_ai' => 15,
         'certificate' => 1440,
+        'tls_pqc' => 1440,
         'backup' => 1440,
         'backup_safety' => 1440,
         'backup_remote' => 1440,
@@ -77,6 +78,7 @@ final class HealthChecks
                 'server_address' => self::serverAddress(),
                 'local_ai' => self::localAi(),
                 'certificate' => self::certificate(),
+                'tls_pqc' => self::tlsPqc(),
                 'backup' => self::backup(),
                 'backup_safety' => self::backupSafety(),
                 'backup_remote' => self::backupRemote(),
@@ -518,6 +520,43 @@ final class HealthChecks
         $days = (int) floor(($cert['validTo_time_t'] - time()) / 86400);
         $msg = sprintf(t('health.msg_cert_days'), $days, date('Y-m-d', $cert['validTo_time_t']));
         return [$days < 3 ? 'fail' : ($days < 14 ? 'warn' : 'ok'), $msg];
+    }
+
+    private static function tlsPqc(): array
+    {
+        require_once dirname(__DIR__) . '/PqcService.php';
+        return self::tlsPqcStatus(PqcService::status());
+    }
+
+    /**
+     * Pure status evaluation for Post-Quantum TLS policy health.
+     *
+     * @param array<string, mixed> $st PqcService::status() payload
+     * @return array{0: string, 1: string}
+     */
+    public static function tlsPqcStatus(array $st): array
+    {
+        if (!empty($st['turns_has_ec_curve_name'])) {
+            return ['fail', t('health.msg_tls_pqc_turn_ec_curve')];
+        }
+        $mode = (string) ($st['web_mode'] ?? 'hybrid');
+        if ($mode === 'classical') {
+            return ['info', t('health.msg_tls_pqc_classical')];
+        }
+        if (empty($st['status_available'])) {
+            return ['info', t('health.msg_tls_pqc_status_unavailable')];
+        }
+        if (empty($st['pq_kem_supported'])) {
+            return ['warn', sprintf(t('health.msg_tls_pqc_no_kem'), (string) (($st['openssl_version'] ?? '') ?: 'unknown'))];
+        }
+        if (empty($st['web_policy_file_present'])) {
+            return ['warn', t('health.msg_tls_pqc_missing_dropin')];
+        }
+        if (strpos((string) ($st['web_groups'] ?? ''), 'MLKEM') === false) {
+            return ['warn', t('health.msg_tls_pqc_no_pq_group')];
+        }
+        $groups = implode(', ', (array) ($st['supported_pq_groups'] ?? ['X25519MLKEM768']));
+        return ['ok', sprintf(t('health.msg_tls_pqc_ok'), $mode, $groups)];
     }
 
     private static function backup(): array

@@ -301,6 +301,7 @@ class AsteriskSettingsService {
         // is needed — compared with the previous value so the user can be told.
         $rtp_range_changed = (getSystemSetting('rtp_start', '10000') !== $new_settings['rtp_start'])
                           || (getSystemSetting('rtp_end', '12999') !== $new_settings['rtp_end']);
+        $tls_method_changed = (getSystemSetting('pjsip_tls_method', 'tlsv1_2') !== $new_settings['pjsip_tls_method']);
 
         $ownsTransaction = !$db->inTransaction();
         $wasPending = $_SESSION['pending_sync_marked'] ?? null;
@@ -308,7 +309,7 @@ class AsteriskSettingsService {
             $db->beginTransaction();
         }
         try {
-            self::persistSettings($db, $new_settings, $addressChanges);
+            self::persistSettings($db, $new_settings, $addressChanges, $tls_method_changed);
             if ($ownsTransaction) {
                 $db->commit();
             }
@@ -343,11 +344,14 @@ class AsteriskSettingsService {
         return ['success' => true, 'message' => $message];
     }
 
-    private static function persistSettings(PDO $db, array $new_settings, ?array $addressChanges): void
+    private static function persistSettings(PDO $db, array $new_settings, ?array $addressChanges, bool $tlsMethodChanged = false): void
     {
         $stmt = $db->prepare('INSERT INTO sys_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)');
         foreach ($new_settings as $k => $v) {
             $stmt->execute([$k, $v]);
+        }
+        if ($tlsMethodChanged) {
+            $stmt->execute(['transports_changed_at', (string) time()]);
         }
 
         // Mirror the ports and TLS options into the transport settings.

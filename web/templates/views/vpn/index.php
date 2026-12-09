@@ -89,6 +89,9 @@ $tabs = [
             <?php if ($server['public_key'] !== ''): ?>
                 · <?php echo t('vpn.public_key'); ?>: <code><?php echo h($server['public_key']); ?></code>
             <?php endif; ?>
+            <?php if ($type === 'ovpn' && !empty($server['tls_crypt'])): ?>
+                · <span class="badge badge-success"><?php echo t('vpn.tls_crypt_badge'); ?></span>
+            <?php endif; ?>
         </p>
 
         <form method="POST" autocomplete="off" class="u-d-flex u-gap-8 u-mb-16">
@@ -110,7 +113,14 @@ $tabs = [
         ]); ?>
             <?php foreach ($server['peers'] as $peer): $live = $peer['live'] ?? null; $online = is_array($live) && !empty($live['online']); ?>
                 <tr>
-                    <td><?php echo h($peer['name']); ?></td>
+                    <td>
+                        <?php echo h($peer['name']); ?>
+                        <?php if ($type === 'wg'): ?>
+                            <span class="badge <?php echo !empty($peer['has_psk']) ? 'badge-success' : 'badge-secondary'; ?> u-ml-8"><?php echo !empty($peer['has_psk']) ? t('vpn.psk_badge_on') : t('vpn.psk_badge_off'); ?></span>
+                        <?php elseif (!empty($server['tls_crypt'])): ?>
+                            <span class="badge badge-success u-ml-8"><?php echo t('vpn.tls_crypt_badge'); ?></span>
+                        <?php endif; ?>
+                    </td>
                     <td><code><?php echo h($peer['ip']); ?></code></td>
                     <td><?php echo uiBoolBadge($online, t('vpn.connected'), t('vpn.not_connected'), '', 'warning'); ?></td>
                     <td class="u-fs-12"><?php echo is_array($live) ? '↓ ' . $size((int) $live['rx']) . ' · ↑ ' . $size((int) $live['tx']) : '–'; ?></td>
@@ -125,6 +135,7 @@ $tabs = [
                             <?php endif; ?>
                             <?php if ($type === 'wg'): ?>
                                 <button type="submit" name="peer_qr" value="1" class="btn btn-xs btn-secondary" title="<?php echo t('vpn.qr'); ?>"><i class="fas fa-qrcode"></i> <?php echo t('vpn.qr'); ?></button>
+                                <button type="submit" name="peer_rotate_psk" value="1" class="btn btn-xs btn-warning" title="<?php echo t('vpn.rotate_psk_hint'); ?>" onclick="return confirm(<?php echo jsArg(t('vpn.confirm_rotate_psk')); ?>);"><i class="fas fa-rotate"></i> <?php echo t('vpn.rotate_psk'); ?></button>
                             <?php endif; ?>
                             <button type="submit" name="peer_delete" value="1" class="btn btn-icon btn-xs btn-danger" title="<?php echo t('common.delete'); ?>" onclick="return confirm(<?php echo jsArg(t('vpn.confirm_delete_device')); ?>);"><i class="fas fa-trash"></i></button>
                         </form>
@@ -212,6 +223,11 @@ $tabs = [
                 <strong><i class="fas fa-plug u-primary"></i> <?php echo h($tunnel['name']); ?></strong>
                 <span class="u-muted u-fs-12"><?php echo $tunnel['type'] === 'wg' ? 'WireGuard' : 'OpenVPN'; ?> · <?php echo h($tunnel['remote']); ?></span>
                 <?php echo uiBoolBadge(!empty($tunnel['online']), t('vpn.connected'), !$tunnel['enabled'] ? t('vpn.off') : t('vpn.not_connected'), 'u-fs-11', 'warning'); ?>
+                <?php if ($tunnel['type'] === 'wg'): ?>
+                    <span class="badge <?php echo !empty($tunnel['has_psk']) ? 'badge-success' : 'badge-secondary'; ?> u-fs-11"><?php echo !empty($tunnel['has_psk']) ? t('vpn.psk_badge_on') : t('vpn.psk_badge_off'); ?></span>
+                <?php elseif (!empty($tunnel['tls_crypt'])): ?>
+                    <span class="badge badge-success u-fs-11"><?php echo t('vpn.tls_crypt_badge'); ?></span>
+                <?php endif; ?>
             </div>
             <?php if ($tunnel['address'] !== ''): ?>
                 <p class="u-muted u-fs-12"><?php echo t('vpn.address'); ?>: <code><?php echo h($tunnel['address']); ?></code> · <code><?php echo h($tunnel['iface']); ?></code></p>
