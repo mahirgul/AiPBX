@@ -11,6 +11,19 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.82.39
+
+### Added
+
+- **Opt-in scheduled automatic updates (#190).** Added `/usr/local/sbin/aipbx-auto-update`, `/usr/local/sbin/aipbx-system-state` policy/due/state actions, `/var/www/html/bin/plugin_catalog_update.php`, shared `/run/aipbx-update.lock` / `/run/aipbx-auto-update.lock` locking in `aipbx-priv` and `aipbx-log-init`, cron trigger in `/etc/cron.d/aipbx`, and the **Scheduled Automatic Updates** card on **System → System Update** (disabled by default) supporting OS packages (`apt`), AiPBX releases, and signed community catalog plugins with active-call skip/wait deferral and reboot-required detection.
+- **Kernel-level private-IP egress restriction (`outbound_public`) & isolated Microsoft Teams plugin.** Added `service.network: "outbound_public"` to `aipbx-plugin-unit`, `check_plugins.py`, `PluginManager`, and `/plugins/<slug>` (blocking RFC1918, loopback, link-local, CGNAT, and ULA destinations while allowing `/etc/resolv.conf` DNS resolvers), and migrated the bundled `ms-teams` plugin (`1.3.0`) to an isolated `DynamicUser` Unix-socket service (`plugins/ms-teams/service/runner.php`).
+- **One-click Firebase JSON import on System → Push Notifications.** Added `PushSettingsService::parseGoogleServicesJson()` and auto-detecting JSON file upload buttons on `/push-settings` for both Firebase Service Account JSON and Android `google-services.json` (preferring `com.mhrgl.AiPBX`, auto-filling `project_id`, `sender_id`, `app_id`, `api_key`, and `service_account`, and warning when Android FCM client credentials are incomplete).
+- **High Availability & Standby deployment guide (#203).** Added `docs/high-availability.md` (registered in `DocsService` and `docs/README.md`) covering Hypervisor HA, Warm-Standby failover with `aipbx-backup` / `aipbx-restore`, standby service fencing, split-brain prevention, and the phased `aipbx-ha` roadmap.
+
+### Changed
+
+- **Complete 24-language portal translation parity (#186).** Brought all 24 portal languages (`7,669 / 7,669` keys, `100%`) into full parity including Simplified Chinese (`zh`) and all new scheduled-update, plugin-sandbox, and push-settings strings.
+
 ## 1.82.38
 
 ### Added
