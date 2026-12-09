@@ -53,7 +53,7 @@ Consolidated from `IDEAS.md` so all open plans and research notes live in one pl
 
 - **The PBX as a mail server.** Optional full mail server (Postfix + Dovecot IMAP, spam filter, DKIM/SPF/DMARC, mail-to-fax). Likely better suited as a community plugin due to port 25 blocking, reverse DNS/IP reputation, and security surface.
 - **Optional QUIC gateway integration.** Revisit PBX integration once the gateway passes two-way Asterisk calls and the Android pilot reports results (optional install, UDP 443 rule, cert renewal, gateway health, capability discovery).
-- **Per-plugin systemd & Unix socket isolation.** Isolate third-party/uploaded plugins without containers using per-plugin systemd units (`DynamicUser=yes`, `ProtectSystem=strict`, `NoNewPrivileges=yes`, dedicated `StateDirectory`) listening only on a Unix socket (`/run/aipbx-plugins/<slug>.sock`) behind the front-end web server (keeping TLS termination solely at the proxy). Start with background `worker`/`events` and `public` endpoints before decoupling `admin/page.php` hooks from the portal PHP process via scoped API tokens.
+- ~~**Per-plugin systemd & Unix socket isolation.**~~ *(Done: added opt-in `"service"` manifest support in `plugin.json`, root unit manager `aipbx-plugin-unit` generating hardened `DynamicUser=yes` units, `PluginSocketClient` + `web/bin/plugin_service_runner.php` IPC over `/run/aipbx-plugins/<slug>/plugin.sock`, edge Apache proxy for `public_http`, Safe Mode auto-disable, and `/plugins/<slug>` Isolation & Sandbox UI — keeping legacy in-process PHP plugins backward-compatible. See [Plugin Isolation](plugin-isolation.md).)* Future work may decouple custom `admin/page.php` UI fragments cleanly as well.
 - **Remaining comparison items (Issabel & voice-agent research).** Most items from earlier comparisons (call parking, Follow Me, holiday calendars, shared phonebook/LDAP, CNAM, searchable CDR transcripts, built-in AI assistant) are shipped. Open candidates still worth evaluating:
   - Paging & intercom, day/night switch with a phone key, queue priorities, wake-up calls, voicemail blasting.
   - PIN codes for outbound routes, monthly minutes/cost limits per trunk.
@@ -75,6 +75,9 @@ and the [changelog](../CHANGELOG.md) describe shipped behavior.
 | VPN server/client, network-address workflow and per-card firewall rules | [VPN](vpn.md), [Network settings](network-settings.md), [Security](security.md) |
 | Backup/restore portal and restricted uploaded-backup import | [Backup and recovery](backup-and-rollback.md) |
 | Video meetings and guest scheduling (1.60.0), separate mobile client repositories | [Video calls](video-calls.md), [Meetings](meetings.md) |
+| Configurable portal HTTPS port (`web-port`), WebPhone attended transfer (`Consult` + searchable target picker), always-on chat widget (`AiPBXChat`), live Contacts & Favorites, operator panel | [Portal basics](portal.md), [Queues](queues.md), [Network settings](network-settings.md) |
+| Optional post-quantum cryptography (`X25519MLKEM768` hybrid TLS, Coturn TURNS policy, per-transport `tlsv1_3` SIP-TLS, PQ `age` offsite backups, WireGuard PSK rotation, `tls_pqc` health check) | [Post-Quantum Cryptography](post-quantum-cryptography.md) |
+| Containerless per-plugin `systemd` + Unix-socket isolation (`"service"` manifest, `aipbx-plugin-unit`, `PluginSocketClient`, Safe Mode) | [Plugin Isolation](plugin-isolation.md) |
 
 ## Earlier implementation waves
 

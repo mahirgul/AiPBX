@@ -44,7 +44,7 @@ Log in to the AiPBX portal as an administrator and navigate to **Network → Rev
 1. **Enable Reverse Proxy Mode**: Check the toggle.
 2. **External FQDN**: Enter your public domain (e.g., `pbx.example.com`).
 3. **External Port**: Enter `443` (or your public HTTPS port).
-4. **Portal HTTPS Port** (no reverse proxy needed): the port AiPBX itself listens on for HTTPS. The default `443` needs nothing extra. Any other port (e.g. `8443`) is opened as one additional nginx stream listener that hands the TLS connection to Apache untouched: no Nginx/Apache edit by hand, and it survives upgrades. `443` stays in place — it keeps serving HTTPS and remains reserved for TURNS, SIP-TLS and the ALPN multiplexer, so the phones on 443 are not disturbed. Saving the page:
+4. **Portal HTTPS Port** (no reverse proxy needed): the port AiPBX itself listens on for HTTPS. The default `443` needs nothing extra. Any other valid port (e.g. `8444`; `8443` is reserved for Apache) is opened as one additional nginx stream listener (`/etc/nginx/aipbx-stream.d/portal-port.conf`) that hands the TLS connection to Apache untouched: no Nginx/Apache edit by hand, and it survives upgrades. `443` stays in place — it keeps serving HTTPS and remains reserved for TURNS, SIP-TLS and the ALPN multiplexer, so the phones on 443 are not disturbed. Saving the page:
    - writes and reloads the nginx listener through the privileged helper (`aipbx-priv web-port`), rolling the page back if nginx refuses the port;
    - opens the port in firewalld (live and permanent) and closes the previously used one;
    - adds the port to the `aipbx-web` fail2ban jail;
@@ -56,6 +56,8 @@ Log in to the AiPBX portal as an administrator and navigate to **Network → Rev
 6. **Trusted Reverse Proxies**: The IP addresses of your reverse proxies; the default is this host only (`127.0.0.1, ::1`). Add the exact address of a proxy on another machine, and avoid whole private networks: every device in a trusted range can claim any client IP in `X-Forwarded-For`, which avoids sign-in lockouts and passes the allowed networks of phone provisioning. Configure the final proxy to overwrite `X-Forwarded-Proto` with the client-facing scheme. AiPBX uses the last protocol value from a trusted hop and ignores `X-Forwarded-SSL`.
 
 The generated configurations suppress provisioning paths in access logs. For older Caddy or Traefik versions and hand-written proxy configurations, filter `/provision/` at the proxy before enabling phone provisioning.
+
+**Synchronized PQC TLS policy:** Generated proxy snippets automatically align their TLS protocol and curve directives (`ssl_ecdh_curve`, `SSLOpenSSLConfCmd Groups`, or policy header notes for Caddy/Traefik/HAProxy) with the server's active `web_tls_policy` (`hybrid`, `strict_tls13`, or `classical`). See [Post-Quantum Cryptography](post-quantum-cryptography.md#external-reverse-proxy-integration).
 
 ### Security: Spoofing Prevention
 AiPBX honors forwarded headers only when reverse proxy mode is enabled and the

@@ -81,6 +81,8 @@ TURNS is TLS: browsers refuse a self-signed certificate or one for another name 
 error**, and every call that needs the relay is silent. Check **Security → Certificates**; see
 [Certificates](certificates.md).
 
+Under **Security → Certificates → Post-Quantum TLS Policy**, administrators can set **Coturn TURNS TLS Policy** (`turns_tls_policy`) to `default` (TLS 1.2 + 1.3 compatibility) or `tls13_only`. `/etc/turnserver.conf` intentionally omits `ec-curve-name` so OpenSSL 3.5 negotiates post-quantum hybrid groups (`X25519MLKEM768`) natively on TLS 1.3; `/etc/nginx/aipbx-stream.d/10-tls-preread.conf` sets `preread_buffer_size 32k;` so large ML-KEM ClientHello packets do not overflow Nginx ALPN multiplexing. See [Post-Quantum Cryptography](post-quantum-cryptography.md).
+
 ### 4. Firewall
 
 | Port | Used for |

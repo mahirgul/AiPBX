@@ -18,6 +18,8 @@ After saving, press **Apply**, then restart Asterisk. Asterisk keeps a port it h
 
 Add one for a group of phones, for example phones outside your network on their own port. Give it a name, protocol, address and port, and a public address if it differs from the one under *PBX Settings → PJSIP & Net*. It answers phones from the port they registered on.
 
+For custom **TLS** transports, **TLS Method** lets you inherit the global default from *PBX Settings → PJSIP & Net* (`pjsip_tls_method`, which defaults to `tlsv1_2` for legacy desk-phone compatibility) or override that transport to `tlsv1_2`, `tlsv1_2,tlsv1_3`, or `tlsv1_3` (**TLSv1.3 (PQC-capable)**). See [Post-Quantum Cryptography & Configurable TLS](post-quantum-cryptography.md#3-sip-tls-transport-method-pjsip_tls_method--pbx_transportstls_method).
+
 To point phones at it, set the protocol and SIP port on their region under *Provisioning → Regions*. To use it for a trunk or for one object, use Advanced Configuration.
 
 ## One extension

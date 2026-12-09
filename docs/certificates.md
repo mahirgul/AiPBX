@@ -60,6 +60,18 @@ From the page an admin can:
 Switching the certificate reloads Apache, restarts coturn (TURNS connections drop for a few seconds)
 and reloads Asterisk's PJSIP module.
 
+## Post-Quantum TLS policy & live probe
+
+The **Post-Quantum TLS Policy** card on **Security → Certificates** lets administrators choose
+optional hybrid post-quantum key exchange (`web_tls_policy`: `hybrid` [default `X25519MLKEM768`],
+`strict_tls13`, or `classical`) and Coturn TURNS policy (`turns_tls_policy`: `default` or
+`tls13_only`), backed by `/etc/apache2/aipbx/tls-policy.conf` and `/etc/nginx/aipbx-stream.d/10-tls-preread.conf`
+(`preread_buffer_size 32k;`). Administrators can run a live OpenSSL handshake probe against local
+`web`, `turns`, `apache` (`8443`), and `coturn` (`5349`) listeners directly from the page, and
+the daily `tls_pqc` health check verifies ML-KEM availability and `/etc/turnserver.conf` compliance.
+
+See [Post-Quantum Cryptography & Configurable TLS](post-quantum-cryptography.md) for full details.
+
 ## From the command line
 
 The page runs `aipbx-cert` through the root helper; you can run it directly:

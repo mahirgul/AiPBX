@@ -34,7 +34,14 @@ bash scripts/e2e/rollback.sh
 AIPBX_E2E=1 php scripts/e2e/proxy_https.php
 AIPBX_E2E=1 python3 scripts/e2e/turn_security.py
 AIPBX_E2E=1 python3 scripts/e2e/log_security.py
+AIPBX_E2E=1 python3 scripts/e2e/plugin_isolation.py
 ```
+
+### Continuous Integration vs. Local LXD Testing
+
+- **Push / PR CI (`.github/workflows/web-ci.yml`):** Runs fast unit, static, and contract checks (`phpunit`, `phpstan`, `web/bin/lint_lang.php`, Go `go vet`/`go test -race`, Python `test_tls_policy.py`, `test_plugin_isolation.py`, `test_proxy_https.py`, `test_privilege_isolation.py`, `check_plugins.py`, etc.) without spinning up full systemd containers.
+- **Full-Stack Install & E2E CI (`.github/workflows/install-test.yml`):** Runs fresh and upgrade LXD container tests automatically on `v*` release tags and manual `workflow_dispatch`.
+- **Isolated Plugin E2E (`scripts/e2e/plugin_isolation.py`):** Stages real `php` and `python` service plugins inside `DynamicUser` systemd units via `aipbx-plugin-unit`, enforces `PrivateNetwork=yes` (`network: none`) and `/run/aipbx-plugins/<slug>/plugin.sock` permissions, exercises hooks and `public_http` routing, and verifies Safe Mode unit shutdown. See [Plugin Isolation](plugin-isolation.md) and [Post-Quantum Cryptography](post-quantum-cryptography.md).
 
 `chat_security.php` creates and removes its own users and conversation. It tests successful authorized access as well as forbidden reads/writes, anonymous media access and malicious attachments. It does not use existing users.
 

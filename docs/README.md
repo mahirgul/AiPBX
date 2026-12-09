@@ -43,7 +43,7 @@ Administrator documentation for AiPBX on Ubuntu Server 26.04 LTS or later on amd
 | 🔢 [How numbers change on a call](number-normalization.md) | The order of every number setting on routes, trunks and normalization pages, with a diagram |
 | 🪪 [Caller ID](caller-id.md) | Which number and name a call shows, outgoing and incoming, with diagrams |
 | 💻 [Custom Dialplan](custom-dialplan.md) | Custom Asterisk context injection, syntax validator, internal aggregator, recipe templates (Intercom, Spy, Paging, DISA) |
-| ☎️ [Desk phones](phones.md) | Provisioning Yealink, Grandstream, Fanvil, Snom, Cisco SPA and Poly phones over HTTPS, CSV import, waiting phones, phones found on the network, key layouts (BLF, speed dial, park), re-provision, regions, SIP over TLS on port 443 |
+| ☎️ [Desk phones](phones.md) | Provisioning Yealink, Grandstream, Fanvil, Snom, Gigaset, Cisco SPA and Poly phones over HTTPS, CSV import, waiting phones, phones found on the network, key layouts (BLF, speed dial, park), re-provision, regions, SIP over TLS on port 443 |
 | 📒 [Phonebook](phonebook.md) | Shared company contacts, VIP queue priority, LDAP phonebook, Active Directory and OpenLDAP contacts |
 | 🔵 [Cisco 7841 / 7900 / 8800](cisco-callmanager.md) | Enterprise CallManager firmware, model-specific TFTP configuration and the usecallmanager.nz Asterisk patch |
 | 🖧 [Network settings](network-settings.md) | The server's network cards, and moving every address after an IP change in one step |
@@ -77,7 +77,8 @@ Administrator documentation for AiPBX on Ubuntu Server 26.04 LTS or later on amd
 | 🖧 [Network ports & firewall](network-ports.md) | Complete matrix of all TCP/UDP ports, public vs LAN scopes, NAT guidelines, UFW/firewalld/iptables recipes |
 | 🛡️ [Threat model & attack surface](threat-model.md) | Security architecture, SIP exposure boundaries, WebRTC/TURNS credentials, recording retention, mobile push tokens, and AI least privilege guardrails |
 | ⚖️ [GDPR, KVKK & data privacy](privacy.md) | Optional regulatory presets (KVKK, GDPR, CCPA/FCC, HIPAA, PCI-DSS, LGPD), pre-call opt-in/opt-out, periodic beep, retention purge, SAR export, Right to Erasure, and Cloud AI lock |
-| 📜 [Certificates](certificates.md) | One certificate for portal, TURNS and SIP-TLS; Let's Encrypt, upload, renewals |
+| 📜 [Certificates](certificates.md) | One certificate for portal, TURNS and SIP-TLS; Let's Encrypt, upload, renewals, live TLS probe |
+| 🔐 [Post-quantum & configurable TLS](post-quantum-cryptography.md) | Optional hybrid ML-KEM (`X25519MLKEM768`) TLS policy, Coturn TURNS policy, per-transport `tlsv1_3` SIP-TLS, PQ `age` backups, WireGuard PSK rotation, and `tls_pqc` checks |
 | 💡 [Busy lamps (BLF)](blf.md) | Desk phone keys for colleagues, do-not-disturb, forwarding and queue login; pickup; voicemail lamp |
 | ✉️ [E-mail](mail.md) | Mail relay and e-mail templates (fax, voicemail, invitations, password e-mails) |
 | 🗄️ [File storage](file-storage.md) | Chat attachments on the local disk or in an S3-compatible bucket (AWS S3, MinIO, Wasabi, Backblaze B2), moving existing files |
@@ -95,7 +96,8 @@ catalog or as uploaded ZIPs. See each guide for its minimum version and installa
 
 | Page | Plugin slug | What it covers |
 |------|-------------|----------------|
-| 🧩 [Plugin system & developer guide](plugin-development.md) | — | The bundled plugin catalog (`plugins/`), `plg_*` database tables, enabling/disabling integrations (`google-auth`, `microsoft-auth`, `ms-teams`, …), and building custom `.zip` plugins |
+| 🧩 [Plugin system & developer guide](plugin-development.md) | — | The 14 bundled official plugins (`plugins/`), `plg_*` database tables, enabling/disabling integrations (`google-auth`, `microsoft-auth`, `ms-teams`, …), and building custom `.zip` plugins |
+| 🛡️ [Containerless plugin isolation](plugin-isolation.md) | — | Opt-in `"service"` manifest, hardened `systemd` units (`DynamicUser=yes`), Unix-socket IPC (`/run/aipbx-plugins/<slug>/plugin.sock`), `PluginSocketClient`, and Safe Mode |
 | 🔑 [Corporate SSO: OpenID Connect, Microsoft & SAML 2.0 (Plugins)](sso.md) | `microsoft-auth`, `oidc-auth`, `saml-auth` | Enterprise Single Sign-On (SSO) with Microsoft Entra ID (Azure AD), Okta, Keycloak, Authentik, Google Workspace, and ADFS with JIT auto-provisioning |
 | 🤖 [Auto dialer & AMD campaigns (Plugin)](auto-dialer.md) | `auto-dialer` | Automated outbound calling campaigns with Answering Machine Detection (`AMD`), queue free-agent pacing, voicemail drop, and CSV call results |
 | 🪪 [Caller Name (CNAM) Lookup (Plugin)](cnam.md) | `cnam` | Inbound caller name lookup: local phonebook & extensions first, then BulkVS, Telnyx, Twilio, Vonage, OpenCNAM, SignalWire, NumVerify, AbstractAPI or Custom URL with 30-day cache |

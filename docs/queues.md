@@ -54,7 +54,7 @@ Open **Agent Screen** and check the queues shown for your extension. Join a dyna
 ready, pause with a break reason when unavailable, and resume when ready to take calls. Static
 membership is managed by the administrator; the agent pauses rather than leaving that queue.
 
-The screen shows waiting callers, active calls and recent calls, with call notes. The built-in
+The screen shows waiting callers, active calls, recent calls with call notes, and a live search & favorite-presence operator panel for placing or consulting transfers directly—paired with the floating always-on chat drawer (`window.AiPBXChat`) and operator mini-chat. The built-in
 Agent role can open the screen; an administrator or queue manager must also be assigned to an
 active queue to use it. Callback requests are always limited to assigned active queues.
 

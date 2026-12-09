@@ -765,6 +765,32 @@ foreach ($sms as [$n, $peer, $dir, $text, $sec]) {
 Sms::saveContact(1, '+15550142', 'Acme Freight');
 Sms::saveContact(1, '+447700900123', 'Kestrel Foods');
 Sms::saveContact(2, '+15550163', 'Orchid Labs');
+
+// --- Post-quantum TLS defaults, TLS transport & directory favorites ---
+setSystemSetting('web_tls_policy', 'hybrid');
+setSystemSetting('turns_tls_policy', 'default');
+if (!$db->query("SELECT 1 FROM pbx_transports WHERE name = 'carrier-tls'")->fetchColumn()) {
+    $hasTlsMethod = (bool) $db->query("SHOW COLUMNS FROM pbx_transports LIKE 'tls_method'")->fetchColumn();
+    $row = [
+        'name' => 'carrier-tls',
+        'protocol' => 'tls',
+        'bind_addr' => '0.0.0.0',
+        'port' => 5062,
+        'external_address' => 'pbx.northwind.example',
+        'is_active' => 1,
+        'verify_server' => 1,
+    ];
+    if ($hasTlsMethod) {
+        $row['tls_method'] = 'tlsv1_2,tlsv1_3';
+    }
+    $ins('pbx_transports', [$row]);
+}
+foreach (['1001', '1002', '1004'] as $favExt) {
+    if (!empty($uid[$favExt])) {
+        $db->prepare('INSERT IGNORE INTO sys_user_favorites (user_id, target_user_id) VALUES (1, ?)')->execute([$uid[$favExt]]);
+    }
+}
+
 $db->exec('DELETE FROM sys_notices');
 $db->exec('DELETE FROM sys_pending_sync');
 echo "seeded sms\n";

@@ -17,6 +17,11 @@ Deleting a device shuts it out at once; the other devices stay connected.
 
 **What a device can reach:** this PBX only: the portal, SIP, call audio, fax (T.38) and TURN. The server does not route between networks, so a device cannot reach other devices or the networks behind the server, and SSH, FTP and TFTP are not open to it.
 
+### Pre-shared keys and control-channel encryption
+
+- **WireGuard (`PSK`):** Every WireGuard server peer and client profile receives a 256-bit symmetric `PresharedKey` (`wg genpsk`) for post-quantum resistance on handshake transcripts. Both **VPN Server** and **VPN Client** inspect live kernel state (`wg show <iface> preshared-keys`) to show `PSK` status badges, and peers support live **Rotate PSK** (`sudo aipbx-vpn peer-rotate-psk <iface> <pubkey>`) without dropping the tunnel.
+- **OpenVPN (`tls-crypt`):** Server and client profiles wrap the TLS control channel with symmetric `tls-crypt` / `tls-crypt-v2` keys, indicated by `tls_crypt` badges on the VPN pages. See [Post-Quantum Cryptography & Configurable TLS](post-quantum-cryptography.md#5-wireguard-psk--openvpn-tls-crypt).
+
 Changing the type, the port or the public address means loading the profiles again. Devices of the other type are kept and work again when you go back. To change the VPN network, remove the devices first.
 
 ### Yealink phones
