@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../services/CertificateService.php';
+require_once __DIR__ . '/../services/PqcService.php';
 
 /**
  * /certificates — TLS certificate of the portal, TURNS and SIP-TLS (admin only).
@@ -17,17 +18,42 @@ class CertificateController extends BaseController
         $valMethod = 'http01';
         $wildcard = false;
         $email = '';
+        $probeTarget = 'web';
+        $probeResult = null;
 
         if (static::isPost()) {
             $valMethod = (string) ($_POST['validation_method'] ?? 'http01');
             $cfToken = (string) ($_POST['cf_api_token'] ?? '');
             $wildcard = !empty($_POST['cf_wildcard']);
             $email = trim((string) ($_POST['email'] ?? ''));
+            $postAction = (string) ($_POST['action'] ?? '');
 
             if (!static::verifyCsrf()) {
                 $res = ['success' => false, 'error' => t('common.invalid_csrf')];
+            } elseif ($postAction === 'tls_probe') {
+                $probeTarget = (string) ($_POST['probe_target'] ?? 'web');
+                $portalPort = max(1, min(65535, (int) getSystemSetting('portal_https_port', '443')));
+                [$probePort, $probeAlpn] = match ($probeTarget) {
+                    'turns' => [$portalPort, 'stun.turn'],
+                    'coturn' => [5349, ''],
+                    default => [$portalPort, 'http/1.1'],
+                };
+                if (!in_array($probeTarget, ['web', 'turns', 'coturn'], true)) {
+                    $probeTarget = 'web';
+                }
+                $probeResult = PqcService::probeStatus('127.0.0.1', $probePort, $probeAlpn);
+                if (!empty($probeResult['ok'])) {
+                    $res = ['success' => true];
+                    $message = sprintf(
+                        t('pqc.msg_probe_ok'),
+                        (string) ($probeResult['protocol'] ?: 'TLS'),
+                        (string) ($probeResult['group'] ?: '—')
+                    );
+                } else {
+                    $res = ['success' => false, 'error' => (string) ($probeResult['error'] ?: t('pqc.err_probe_failed'))];
+                }
             } else {
-                $res = match ($_POST['action'] ?? '') {
+                $res = match ($postAction) {
                     'le_test' => CertificateService::letsEncrypt(true, $email, $valMethod, $cfToken, $wildcard),
                     'le_issue' => CertificateService::letsEncrypt(false, $email, $valMethod, $cfToken, $wildcard),
                     'renew_test' => CertificateService::renew(true),
@@ -35,6 +61,7 @@ class CertificateController extends BaseController
                     'selfsigned' => CertificateService::selfSigned(),
                     'names' => CertificateService::saveNames((string) ($_POST['names'] ?? '')),
                     'upload' => CertificateService::installCustom($_FILES, (string) ($_POST['password'] ?? ''), !empty($_POST['allow_mismatch'])),
+                    'tls_policy' => PqcService::applyPolicies((string) ($_POST['web_tls_policy'] ?? 'hybrid'), (string) ($_POST['turns_tls_policy'] ?? 'default')),
                     default => ['success' => false, 'error' => t('certificates.action_failed')],
                 };
                 $done = [
@@ -45,9 +72,10 @@ class CertificateController extends BaseController
                     'selfsigned' => 'certificates.msg_selfsigned_ok',
                     'names' => 'certificates.msg_names_ok',
                     'upload' => 'certificates.msg_upload_ok',
+                    'tls_policy' => 'pqc.msg_policy_ok',
                 ];
                 if ($res['success']) {
-                    $message = t($done[$_POST['action']]);
+                    $message = t($done[$postAction]);
                     if (!empty($res['warnings'])) {
                         $warning = implode(' ', array_map(fn($w) => sprintf(t('certificates.issue_' . $w), CertificateService::domain()), $res['warnings']));
                     }
@@ -61,6 +89,9 @@ class CertificateController extends BaseController
 
         static::renderPage('certificates/index', [
             'st' => CertificateService::status(),
+            'pqc' => PqcService::status(),
+            'probe_target' => $probeTarget,
+            'probe_result' => $probeResult,
             'output' => $output,
             'val_method' => $valMethod,
             'cf_wildcard' => $wildcard,

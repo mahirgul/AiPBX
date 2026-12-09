@@ -26,6 +26,20 @@ for turn_config in /etc/turnserver.conf /etc/turnserver.conf.new /etc/turnserver
         chmod 0640 "$turn_config"
     fi
 done
+# Optional TURNS TLS policy from sys_settings (default|tls13_only; default: default).
+# Never emit ec-curve-name: coturn 4.6.1 uses legacy EC_KEY_new_by_curve_name() and
+# rejects PQ groups, whereas OpenSSL 3.5 negotiates X25519MLKEM768 natively on TLS 1.3.
+TURNS_TLS_POLICY="$(mysql -N -B asterisk -e "SELECT setting_value FROM sys_settings WHERE setting_key='turns_tls_policy'" 2>/dev/null | tr -cd 'a-z0-9_' || true)"
+case "$TURNS_TLS_POLICY" in
+    tls13_only)
+        TURN_TLS_BLOCK=$'no-tlsv1\nno-tlsv1_1\nno-tlsv1_2'
+        ;;
+    *)
+        TURN_TLS_POLICY="default"
+        TURN_TLS_BLOCK=$'no-tlsv1\nno-tlsv1_1'
+        ;;
+esac
+
 # mktemp creates mode 0600 before any secret is written; never use a predictable
 # world-readable .new file. A failed install may leave this private file behind.
 TURN_CONFIG_TMP="$(mktemp /etc/turnserver.conf.XXXXXXXX)"
@@ -39,6 +53,7 @@ realm=${PORTAL_DOMAIN}
 server-name=${PORTAL_DOMAIN}
 cert=/etc/coturn/aipbx.crt
 pkey=/etc/coturn/aipbx.key
+${TURN_TLS_BLOCK}
 no-cli
 no-multicast-peers
 stale-nonce=600

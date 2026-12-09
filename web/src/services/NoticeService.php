@@ -31,7 +31,7 @@ class NoticeService
     private const HISTORY_DAYS = 7;
 
     /** Health checks whose own page explains them better than /health. */
-    private const HEALTH_LINKS = ['call_quality' => '/call-quality', 'backup' => '/backup'];
+    private const HEALTH_LINKS = ['call_quality' => '/call-quality', 'backup' => '/backup', 'tls_pqc' => '/certificates'];
 
     /**
      * Opens or updates a problem. Raising the same key again keeps its first

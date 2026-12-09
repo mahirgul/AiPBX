@@ -952,6 +952,21 @@ def wg_dump(iface):
     return out
 
 
+def wg_preshared_keys(iface):
+    """peer public key -> bool (True when a non-empty 256-bit preshared key is configured)."""
+    out = {}
+    done = subprocess.run(['wg', 'show', iface, 'preshared-keys'], capture_output=True, text=True, timeout=20)
+    if done.returncode != 0:
+        return out
+    for line in done.stdout.splitlines():
+        parts = line.split('\t')
+        if len(parts) < 2:
+            parts = line.split()
+        if len(parts) >= 2 and RE_WG_KEY.match(parts[0]):
+            out[parts[0]] = parts[1] != '(none)' and bool(RE_WG_KEY.match(parts[1]))
+    return out
+
+
 def ovpn_status():
     """common name -> (connected since, rx, tx), from OpenVPN's own status file."""
     out = {}
@@ -988,13 +1003,27 @@ def cmd_status(_args):
     server = state['server']
     active = server['type'] != 'off' and is_active('server')
     live = {}
+    psks = {}
     if active:
         live = wg_dump(SERVER_IF) if server['type'] == 'wg' else ovpn_status()
+        if server['type'] == 'wg':
+            psks = wg_preshared_keys(SERVER_IF)
+    server_tls_crypt = server['type'] == 'ovpn' and os.path.exists(priv('ovpn', 'tls-crypt.key'))
     peers = []
     if server['type'] != 'off':
         for p in server['peers'][server['type']]:
             key = p.get('public') if server['type'] == 'wg' else p.get('cn')
-            peers.append({'id': p['id'], 'name': p['name'], 'ip': p['ip'], 'live': live.get(key)})
+            if server['type'] == 'wg':
+                has_psk = psks[key] if key in psks else bool(p.get('psk'))
+                peers.append({
+                    'id': p['id'], 'name': p['name'], 'ip': p['ip'], 'public': key,
+                    'has_psk': has_psk, 'live': live.get(key),
+                })
+            else:
+                peers.append({
+                    'id': p['id'], 'name': p['name'], 'ip': p['ip'],
+                    'has_psk': server_tls_crypt, 'live': live.get(key),
+                })
     tunnels = []
     for t in state['tunnels']:
         running = t.get('enabled', True) and is_active(f't{int(t["id"])}')
@@ -1004,6 +1033,14 @@ def cmd_status(_args):
                 'login': bool(t['profile'].get('login')), 'manage': bool(t.get('manage'))}
         if t['type'] == 'wg':
             info['remote'] = next((p.get('host', '') for p in t['profile']['peers'] if p.get('host')), '')
+            t_psks = wg_preshared_keys(iface) if running else {}
+            t_pubs = [p.get('public', '') for p in t['profile']['peers']]
+            info['has_psk'] = (
+                bool(t_pubs) and all(t_psks.get(pk, False) for pk in t_pubs)
+                if running and t_psks
+                else bool(t['profile']['peers']) and all(bool(p.get('psk')) for p in t['profile']['peers'])
+            )
+            info['tls_crypt'] = False
             if running:
                 d = wg_dump(iface)
                 info['since'] = max((v['since'] for v in d.values()), default=0)
@@ -1011,7 +1048,10 @@ def cmd_status(_args):
                 info['rx'] = sum(v['rx'] for v in d.values())
                 info['tx'] = sum(v['tx'] for v in d.values())
         else:
+            inline = t['profile'].get('inline') or {}
             info['remote'] = t['profile']['remotes'][0]['host']
+            info['has_psk'] = False
+            info['tls_crypt'] = ('tls-crypt' in inline) or ('tls-crypt-v2' in inline)
             info['online'] = running and info['address'] != ''
         tunnels.append(info)
     print(json.dumps({
@@ -1019,7 +1059,8 @@ def cmd_status(_args):
         'server': {'type': server['type'], 'port': server['port'], 'proto': server['proto'], 'net': server['net'],
                    'endpoint': server['endpoint'], 'active': active, 'address': str(server_address(server['net'])),
                    'peers': peers, 'counts': {k: len(v) for k, v in server['peers'].items()},
-                   'public_key': wg_server_keys()[1] if server['type'] == 'wg' else ''},
+                   'public_key': wg_server_keys()[1] if server['type'] == 'wg' else '',
+                   'tls_crypt': server_tls_crypt},
         'tunnels': tunnels,
     }))
 
@@ -1171,6 +1212,65 @@ def cmd_peer_profile(args):
     print(wg_profile_peer(state, peer) if state['server']['type'] == 'wg' else ovpn_profile_peer(state, peer), end='')
 
 
+def cmd_peer_rotate_psk(args):
+    if len(args) != 2:
+        raise Refused('usage: peer-rotate-psk <iface> <pubkey>')
+    iface, pubkey = args
+    if not RE_WG_KEY.match(pubkey):
+        raise Refused('Invalid WireGuard public key.')
+    state = load_state()
+    if iface == SERVER_IF:
+        if state['server']['type'] != 'wg':
+            raise Refused('WireGuard server is not configured.')
+        target = next((p for p in state['server']['peers']['wg'] if p.get('public') == pubkey), None)
+        if target is None:
+            raise Refused('No such device.')
+        new_psk = run(['wg', 'genpsk'])
+        if not RE_WG_KEY.match(new_psk):
+            raise Refused('Generated preshared key has invalid format.')
+        old_psk = target.get('psk', '')
+        conf_path = priv('run', 'server.conf')
+        try:
+            target['psk'] = new_psk
+            write_private(conf_path, wg_conf_server(state))
+            save_state(state)
+            if is_active('server'):
+                run(['wg', 'set', SERVER_IF, 'peer', pubkey, 'preshared-key', '/dev/stdin'], input_text=new_psk + '\n')
+        except BaseException:
+            target['psk'] = old_psk
+            write_private(conf_path, wg_conf_server(state))
+            save_state(state)
+            raise
+    else:
+        match = re.fullmatch(r'aipbxc([1-9][0-9]{0,4})', iface)
+        if not match:
+            raise Refused('Invalid WireGuard interface name.')
+        tid = int(match.group(1))
+        tunnel = next((t for t in state['tunnels'] if int(t['id']) == tid and t['type'] == 'wg'), None)
+        if tunnel is None:
+            raise Refused('No such WireGuard tunnel.')
+        target = next((p for p in tunnel['profile']['peers'] if p.get('public') == pubkey), None)
+        if target is None:
+            raise Refused('No such peer on tunnel.')
+        new_psk = run(['wg', 'genpsk'])
+        if not RE_WG_KEY.match(new_psk):
+            raise Refused('Generated preshared key has invalid format.')
+        old_psk = target.get('psk', '')
+        conf_path = priv('run', f't{tid}.conf')
+        try:
+            target['psk'] = new_psk
+            write_private(conf_path, wg_conf_tunnel(tunnel))
+            save_state(state)
+            if tunnel.get('enabled', True) and is_active(f't{tid}'):
+                run(['wg', 'set', iface, 'peer', pubkey, 'preshared-key', '/dev/stdin'], input_text=new_psk + '\n')
+        except BaseException:
+            target['psk'] = old_psk
+            write_private(conf_path, wg_conf_tunnel(tunnel))
+            save_state(state)
+            raise
+    print(json.dumps({'rotated': True, 'iface': iface, 'public': pubkey, 'has_psk': True}))
+
+
 def cmd_peer_yealink(args):
     """The Yealink .tar of an OpenVPN device, base64 (the portal reads text)."""
     import base64
@@ -1316,10 +1416,11 @@ def cmd_reapply(_args):
 
 COMMANDS = {
     'status': cmd_status, 'server-set': cmd_server_set, 'peer-add': cmd_peer_add, 'peer-del': cmd_peer_del,
-    'peer-profile': cmd_peer_profile, 'peer-yealink': cmd_peer_yealink, 'tunnel-add': cmd_tunnel_add, 'tunnel-set': cmd_tunnel_set,
-    'tunnel-del': cmd_tunnel_del, 'log': cmd_log, 'reapply': cmd_reapply, 'run': cmd_run,
+    'peer-profile': cmd_peer_profile, 'peer-rotate-psk': cmd_peer_rotate_psk, 'peer-yealink': cmd_peer_yealink,
+    'tunnel-add': cmd_tunnel_add, 'tunnel-set': cmd_tunnel_set, 'tunnel-del': cmd_tunnel_del,
+    'log': cmd_log, 'reapply': cmd_reapply, 'run': cmd_run,
 }
-LOCKED = {'server-set', 'peer-add', 'peer-del', 'tunnel-add', 'tunnel-set', 'tunnel-del', 'reapply'}
+LOCKED = {'server-set', 'peer-add', 'peer-del', 'peer-rotate-psk', 'tunnel-add', 'tunnel-set', 'tunnel-del', 'reapply'}
 
 
 def main():

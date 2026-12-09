@@ -92,6 +92,13 @@ priv_backup() {
                 [ $# -eq 0 ] || die "unexpected backup storage arguments"
                 exec "$storage" "${sub#storage-}"
                 ;;
+            storage-keygen)
+                [ $# -le 1 ] || die "usage: backup storage-keygen [pq|x25519]"
+                if [ $# -eq 1 ]; then
+                    match "$1" '^(pq|x25519)$'
+                fi
+                exec "$storage" keygen "$@"
+                ;;
             remote-pull|snapshot-pull)
                 [ $# -eq 1 ] || die "expected a backup or snapshot name"
                 if [[ "$sub" == remote-pull ]]; then

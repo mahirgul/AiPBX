@@ -55,7 +55,10 @@ function buildCustomTransport(array $t, string $localNets, string $external, str
     $bind = formatTransportBind($addr, $port);
     $conf = "[{$name}]\ntype=transport\nprotocol={$protocol}\nbind={$bind}\nsymmetric_transport=yes\n";
     if ($protocol === 'tls') {
-        $conf .= ($cert !== '' ? "cert_file={$cert}\n" : '') . ($key !== '' ? "priv_key_file={$key}\n" : '') . "method={$method}\n";
+        $allowedMethods = ['tlsv1_2', 'tlsv1_2,tlsv1_3', 'tlsv1_3'];
+        $customMethod = trim((string) ($t['tls_method'] ?? ''));
+        $effectiveMethod = in_array($customMethod, $allowedMethods, true) ? $customMethod : $method;
+        $conf .= ($cert !== '' ? "cert_file={$cert}\n" : '') . ($key !== '' ? "priv_key_file={$key}\n" : '') . "method={$effectiveMethod}\n";
         if (is_file('/etc/ssl/certs/ca-certificates.crt')) {
             $conf .= "ca_list_file=/etc/ssl/certs/ca-certificates.crt\n";
         }

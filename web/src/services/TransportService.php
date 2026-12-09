@@ -15,6 +15,7 @@ require_once __DIR__ . '/FirewallService.php';
 final class TransportService
 {
     public const PROTOCOLS = ['udp', 'tcp', 'tls'];
+    public const TLS_METHODS = ['', 'tlsv1_2', 'tlsv1_2,tlsv1_3', 'tlsv1_3'];
     private const CHANGED_SETTING = 'transports_changed_at';
 
     /** Ports other services of AiPBX use. Ranges of settings are checked apart. */
@@ -207,6 +208,7 @@ final class TransportService
             }
             $active = empty($data['is_active']) ? 0 : 1;
             $verifyServer = !empty($data['verify_server']) ? 1 : 0;
+            $tlsMethod = self::normalizeTlsMethod($protocol, (string) ($data['tls_method'] ?? ''));
             $taken = in_array($name, ['transport-udp', 'transport-tcp', 'transport-tls', 'transport-ws', 'transport-wss'], true);
             $db = getDB();
             $same = $db->prepare('SELECT id FROM pbx_transports WHERE name = ? AND id <> ?');
@@ -215,11 +217,11 @@ final class TransportService
                 throw new \Exception(t('transports.err_name_taken'));
             }
             if ($id > 0) {
-                $db->prepare('UPDATE pbx_transports SET name = ?, protocol = ?, bind_addr = ?, port = ?, external_address = ?, is_active = ?, verify_server = ? WHERE id = ?')
-                    ->execute([$name, $protocol, $addr, $port, $external, $active, $verifyServer, $id]);
+                $db->prepare('UPDATE pbx_transports SET name = ?, protocol = ?, bind_addr = ?, port = ?, external_address = ?, is_active = ?, verify_server = ?, tls_method = ? WHERE id = ?')
+                    ->execute([$name, $protocol, $addr, $port, $external, $active, $verifyServer, $tlsMethod, $id]);
             } else {
-                $db->prepare('INSERT INTO pbx_transports (name, protocol, bind_addr, port, external_address, is_active, verify_server) VALUES (?, ?, ?, ?, ?, ?, ?)')
-                    ->execute([$name, $protocol, $addr, $port, $external, $active, $verifyServer]);
+                $db->prepare('INSERT INTO pbx_transports (name, protocol, bind_addr, port, external_address, is_active, verify_server, tls_method) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+                    ->execute([$name, $protocol, $addr, $port, $external, $active, $verifyServer, $tlsMethod]);
             }
             return self::afterChange($name, $active ? $port : 0, $protocol, $id > 0 ? 'update' : 'create', (string) ($data['csrf_token'] ?? ''));
         });
@@ -239,6 +241,21 @@ final class TransportService
             self::markChanged((string) $row['name'], 'delete');
             return sprintf(t('transports.deleted'), (int) $row['port']);
         });
+    }
+
+    public static function normalizeTlsMethod(string $protocol, string $method): ?string
+    {
+        if ($protocol !== 'tls') {
+            return null;
+        }
+        $trimmed = trim($method);
+        if ($trimmed === '') {
+            return null;
+        }
+        if (!in_array($trimmed, ['tlsv1_2', 'tlsv1_2,tlsv1_3', 'tlsv1_3'], true)) {
+            throw new \Exception(t('transports.err_tls_method'));
+        }
+        return $trimmed;
     }
 
     /** The new port opens in the firewall now; an old one stays open until somebody closes it. */
