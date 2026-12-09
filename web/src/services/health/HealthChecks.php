@@ -45,6 +45,7 @@ final class HealthChecks
         'backup_safety' => 1440,
         'backup_remote' => 1440,
         'backup_snapshot' => 1440,
+        'high_availability' => 5,
         'installation' => 1440,
         'update' => 1440,
     ];
@@ -83,6 +84,7 @@ final class HealthChecks
                 'backup_safety' => self::backupSafety(),
                 'backup_remote' => self::backupRemote(),
                 'backup_snapshot' => self::backupSnapshot(),
+                'high_availability' => self::highAvailability(),
                 'installation' => self::installation(),
                 'update' => self::update(),
                 default => ['fail', 'unknown check'],
@@ -418,11 +420,31 @@ final class HealthChecks
         $out = self::sh('tail -n 200000 ' . escapeshellarg($logFile)
             . ' | grep -E \'SecurityEvent="(InvalidAccountID|ChallengeResponseFailed|InvalidPassword|FailedACL)"\' | tail -n 5000');
         $failedCount = self::countRecentFailures((string) $out, time() - 900);
+        $aclNote = '';
+        if (getSystemSetting('failed_reg_acl_enabled', '0') === '1') {
+            try {
+                $aclCount = (int) getDB()->query(
+                    "SELECT COUNT(*) FROM sys_asterisk_acl_blocks WHERE is_active = 1 AND (expires_at IS NULL OR expires_at > NOW())"
+                )->fetchColumn();
+                if ($aclCount > 0) {
+                    $aclNote = ' ' . sprintf(t('health.msg_failed_reg_acl_active'), $aclCount);
+                }
+            } catch (\Throwable $e) {
+                // Pre-migration safety: ignore missing ACL table.
+            }
+        }
         if ($failedCount >= $threshold) {
-            return ['warn', sprintf(t('health.msg_failed_reg_warn'), $failedCount, $threshold)];
+            return ['warn', sprintf(t('health.msg_failed_reg_warn'), $failedCount, $threshold) . $aclNote];
         }
 
-        return ['ok', sprintf(t('health.msg_failed_reg_ok'), $failedCount)];
+        return ['ok', sprintf(t('health.msg_failed_reg_ok'), $failedCount) . $aclNote];
+    }
+
+    /** @return array{0: string, 1: string} */
+    private static function highAvailability(): array
+    {
+        require_once dirname(__DIR__) . '/HighAvailabilityService.php';
+        return HighAvailabilityService::healthEvaluation(HighAvailabilityService::status(), time());
     }
 
     private static function faxQueue(): array

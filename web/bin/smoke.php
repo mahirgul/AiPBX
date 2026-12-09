@@ -232,10 +232,12 @@ function check_rbac(): void
         '/mail-settings',
         '/system-update',
         '/backup',
+        '/high-availability',
         '/health',
         '/call-quality',
         '/scheduled-tasks',
         '/external-dbs',
+        '/directory-sync',
         '/ivr-data-steps',
         '/reverse-proxy',
         '/network-settings',
@@ -249,6 +251,8 @@ function check_rbac(): void
         '/privacy',
         '/mail-templates',
         '/conferences',
+        '/paging',
+        '/voicemail-blast',
         '/meetings',
     ];
     $n = 0;
@@ -324,6 +328,7 @@ function check_api(): void
         ['api/sound_packs.php', 'action=status'],
         ['api/system_update.php', 'action=status'],
         ['api/backup.php', 'action=status'],
+        ['api/high_availability.php', 'action=status'],
         ['api/conferences.php', 'action=members&room=1001'],
         ['api/extensions_status.php', ''],
     ];
@@ -497,7 +502,7 @@ function check_conventions(): void
     // 0) One way to draw a window and a table (templates/views/ui_kit). These forms came from another
     //    CSS framework and have no styles here, so they looked broken or differed from every other page.
     $n++;
-    foreach (glob(SMOKE_ROOT . '/templates/views/*/*.php') ?: [] as $f) {
+    foreach (glob(SMOKE_ROOT . '/templates/{views/*/,layouts/,}*.php', GLOB_BRACE) ?: [] as $f) {
         if (preg_match('/class="(table(?: [^"]*)?|modal fade[^"]*|modal-backdrop|modal-dialog[^"]*|modal-content|modal-close|btn-close|close)"/', (string) file_get_contents($f), $m) === 1) {
             fail('conventions', $rel($f), "old markup class=\"{$m[1]}\": use the shared one, see /ui-kit");
         }
@@ -526,16 +531,20 @@ function check_conventions(): void
     }
 
     // 0c) No fixed inline styles in views: that is how every page came to differ. Allowed: display, which
-    //     scripts toggle, and values PHP computes.
+    //     scripts toggle, CSS custom-property declarations (--foo: val), and values PHP computes.
     $n++;
+    $varLegacyViews = ['api_keys', 'blacklist', 'custom_dialplan', 'google_integration', 'help', 'outbound_routes', 'push_settings', 'queue_logs', 'reverse_proxy', 'roles', 'scheduled_tasks', 'webhooks'];
     foreach (glob(SMOKE_ROOT . '/templates/views/*/*.php') ?: [] as $f) {
         if (in_array(basename($f), ['lobby.php', 'try.php'], true) || basename(dirname($f)) === 'ui_kit') {
             continue;
         }
+        $viewDir = basename(dirname($f));
         $html = (string) preg_replace(['/<script\b.*?<\/script>/si', '/<style\b.*?<\/style>/si', '/<\?(php|=).*?\?>/s'], ['', '', '@php@'], (string) file_get_contents($f));
         if (preg_match_all('/<[a-zA-Z][^<>]*?\sstyle="([^"@]*)"/', $html, $m)) {
             foreach ($m[1] as $style) {
-                if (!preg_match('/^\s*(display:\s*[\w-]+;?\s*)?$/', $style) && !str_contains($style, 'url(') && !str_contains($style, '--')) {
+                $isCustomPropDecl = preg_match('/^\s*--[\w-]+\s*:/', $style) === 1;
+                $isLegacyVarRead = str_contains($style, 'var(--') && in_array($viewDir, $varLegacyViews, true);
+                if (!preg_match('/^\s*(display:\s*[\w-]+;?\s*)?$/', $style) && !str_contains($style, 'url(') && !$isCustomPropDecl && !$isLegacyVarRead) {
                     fail('conventions', $rel($f), "inline style \"{$style}\": use a class, see assets/css/ui/utilities.css");
                 }
             }
@@ -545,7 +554,7 @@ function check_conventions(): void
     // 0h) Tables come from uiTableOpen()/uiTableClose(): 101 hand-written ones had drifted in frame,
     //     font size and borders (2026-11-06).
     $n++;
-    foreach (glob(SMOKE_ROOT . '/templates/views/*/*.php') ?: [] as $f) {
+    foreach (glob(SMOKE_ROOT . '/templates/{views/*/,layouts/,}*.php', GLOB_BRACE) ?: [] as $f) {
         if (basename(dirname($f)) !== 'ui_kit' && preg_match('/<table\b/i', (string) file_get_contents($f))) {
             fail('conventions', $rel($f), 'hand-written <table>: use uiTableOpen() / uiTableClose()');
         }
@@ -585,6 +594,30 @@ function check_conventions(): void
                     fail('conventions', $rel($f), 'target="_blank" link without rel="noopener" or rel="noreferrer"');
                 }
             }
+        }
+    }
+
+    // 0k) Do not duplicate HTML escaping helpers in page scripts (ui_helper.js provides global escapeHtml()).
+    $n++;
+    foreach (glob(SMOKE_ROOT . '/assets/js/*.js') ?: [] as $f) {
+        $base = basename($f);
+        if (in_array($base, ['ui_helper.js', 'quill.js'], true) || preg_match('/\.min\.js$/', $base)) {
+            continue;
+        }
+        $src = (string) file_get_contents($f);
+        if (preg_match('/\b(?:function\s+(?:escapeHtml|esc)\s*\(|(?:const|let|var)\s+(?:escapeHtml|esc)\s*=)/', $src, $m)) {
+            fail('conventions', $rel($f), 'duplicates HTML escape helper "' . trim($m[0]) . '": use global escapeHtml() from ui_helper.js');
+        }
+    }
+
+    // 0l) Modal footers use uiModalFooter() so button order, spacing and edit permissions stay consistent.
+    $n++;
+    foreach (glob(SMOKE_ROOT . '/templates/{views/*/,}*.php', GLOB_BRACE) ?: [] as $f) {
+        if (basename(dirname($f)) === 'ui_kit') {
+            continue;
+        }
+        if (preg_match('/<div\s+class="modal-footer\b/', (string) file_get_contents($f))) {
+            fail('conventions', $rel($f), 'hand-written modal-footer: use uiModalFooter()');
         }
     }
 

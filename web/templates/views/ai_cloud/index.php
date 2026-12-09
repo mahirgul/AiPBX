@@ -162,10 +162,7 @@ $realtimeTypes = array_keys(AiProviderManifest::realtimeModels());
                 </details>
                 <div class="u-fs-12 u-mt-10" id="aiCloudTestResult"></div>
             </div>
-            <div class="modal-footer u-d-flex u-gap-8 u-jc-flex-end">
-                <button type="button" class="btn btn-secondary" onclick="aiCloudTestAccount()"><i class="fas fa-vial"></i> <?php echo h(t('ai_cloud.account_test')); ?></button>
-                <button type="submit" class="btn btn-primary"><i class="fas fa-save"></i> <?php echo h(t('common.save', 'Save')); ?></button>
-            </div>
+            <?php echo uiModalFooter("UIHelper.closeOverlayModal('aiCloudAccountModal')", false, '', '', '<button type="button" class="btn btn-secondary" onclick="aiCloudTestAccount()"><i class="fas fa-vial"></i> ' . h(t('ai_cloud.account_test')) . '</button>' . uiSaveButton(h(t('common.save', 'Save')))); ?>
         </form>
     </div>
 </div>

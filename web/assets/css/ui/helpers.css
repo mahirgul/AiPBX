@@ -225,6 +225,12 @@ tr.row-dragging { opacity: 0.45; }
     margin-top: 24px;
 }
 
+.modal-card > .modal-footer,
+.modal-card > form > .modal-footer {
+    padding: 0 24px 20px;
+    margin-top: 0;
+}
+
 /* Everyday helper classes. Pages used them for years with no rule behind them, so "muted" text was not
    muted and spacing did nothing. They live here, on the portal's own values. */
 .text-muted { color: var(--text-muted); }

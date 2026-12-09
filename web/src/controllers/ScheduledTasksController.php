@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../services/ScheduledTaskService.php';
+require_once __DIR__ . '/../services/ApiTokenService.php';
 require_once __DIR__ . '/../services/ScheduledTaskRunner.php';
 require_once __DIR__ . '/../services/CronScheduleHelper.php';
 require_once __DIR__ . '/../repositories/ScheduledTaskRepository.php';
@@ -120,6 +121,8 @@ class ScheduledTasksController extends BaseController
             $task['next_runs'] = CronScheduleHelper::getNextRuns($cronExpr, 5);
             $task['is_running'] = ScheduledTaskRepository::isTaskRunning((int)$task['id']);
             $task['env_vars'] = ScheduledTaskService::formatMaskedEnvLines(isset($task['env_vars']) ? (string)$task['env_vars'] : null);
+            $task['data_scopes_list'] = ScheduledTaskService::parseDataScopes($task['data_scopes'] ?? '');
+            $task['api_scopes_list'] = ScheduledTaskService::parseApiScopes($task['api_scopes'] ?? '');
         }
         unset($task);
 
@@ -128,6 +131,9 @@ class ScheduledTasksController extends BaseController
             'isEnabled' => ScheduledTaskService::isEnabled(),
             'presets' => CronScheduleHelper::PRESETS,
             'externalDbs' => array_values(array_filter(ExternalDbRepository::findAll('name ASC'), fn (array $d): bool => !empty($d['is_active']))),
+            'dataScopes' => ScheduledTaskService::DATA_SCOPES,
+            'apiScopes' => ApiTokenService::TASK_ALLOWED_SCOPES,
+            'apiScopeLabels' => ApiTokenService::AVAILABLE_SCOPES,
         ];
     }
 }

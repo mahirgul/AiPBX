@@ -22,7 +22,6 @@
     if (!form) return;
     const P = JSON.parse(form.dataset.palette || '{}');
     const ta = document.getElementById('builtin_agent_instructions');
-    const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 
     function showMode() {
         const checked = form.querySelector('[data-agent-mode]:checked');
@@ -114,10 +113,10 @@
         });
         const ds = found.dataset;
         const why = { unknown: ds.unknown, ambiguous: ds.ambiguous, format: ds.format, name: ds.name, reserved: ds.reserved, language: ds.language, 'unknown-item': ds.unknownItem, email: ds.email };
-        found.innerHTML = '<div class="u-fs-12 u-fw-600">' + esc(ds.title) + '</div>' + (rows.length ? rows.map(r => r.err
-            ? '<div class="u-fs-12 u-danger"><i class="fas fa-xmark"></i> ' + esc(ds.line.replace('%d', r.line)) + ' · <code>' + esc(r.word) + '</code> ' + esc(why[r.err] || r.err) + '</div>'
-            : '<div class="u-fs-12 u-success"><i class="fas fa-check"></i> <code>' + esc(r.word) + '</code> ' + esc(r.ok) + '</div>').join('')
-            : '<div class="u-fs-12 u-muted">' + esc(ds.none) + '</div>');
+        found.innerHTML = '<div class="u-fs-12 u-fw-600">' + escapeHtml(ds.title) + '</div>' + (rows.length ? rows.map(r => r.err
+            ? '<div class="u-fs-12 u-danger"><i class="fas fa-xmark"></i> ' + escapeHtml(ds.line.replace('%d', r.line)) + ' · <code>' + escapeHtml(r.word) + '</code> ' + escapeHtml(why[r.err] || r.err) + '</div>'
+            : '<div class="u-fs-12 u-success"><i class="fas fa-check"></i> <code>' + escapeHtml(r.word) + '</code> ' + escapeHtml(r.ok) + '</div>').join('')
+            : '<div class="u-fs-12 u-muted">' + escapeHtml(ds.none) + '</div>');
     }
 
     // ---- counter and inserting

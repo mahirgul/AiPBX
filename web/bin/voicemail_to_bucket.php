@@ -15,6 +15,7 @@ if (PHP_SAPI !== 'cli') {
 }
 require_once dirname(__DIR__) . '/config.php';
 require_once dirname(__DIR__) . '/src/services/BucketFiles.php';
+require_once dirname(__DIR__) . '/src/services/NoticeService.php';
 require_once dirname(__DIR__) . '/src/services/VoicemailAiService.php';
 
 const MAX_PER_RUN = 200;
@@ -26,7 +27,9 @@ if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
     exit(0);
 }
 $days = (int) getSystemSetting('voicemail_archive_days', '0');
-if ($days <= 0 || !BucketFiles::bucketInUse()) {
+$target = getSystemSetting('voicemail_archive_target', 's3') === 'sftp' ? 'sftp' : 's3';
+$backendReady = $target === 'sftp' ? BucketFiles::sftpInUse() : BucketFiles::bucketInUse();
+if ($days <= 0 || !$backendReady) {
     exit(0);
 }
 
@@ -65,16 +68,36 @@ foreach (glob('/var/spool/asterisk/voicemail/default/*/Old', GLOB_ONLYDIR) ?: []
         $messageKey = VoicemailAiService::messageKey($txt, $origtime);
         $objectId = str_starts_with($messageKey, 'legacy:') ? basename($base) : $messageKey;
         $key = 'voicemail/' . $ext . '/' . $origtime . '-' . $objectId . '.wav';
-        if (!BucketFiles::upload($wav, $key, 'audio/wav')) {
+        if (!BucketFiles::upload($wav, $key, 'audio/wav', $target)) {
             $failed++;
-            fwrite(STDERR, "voicemail_to_bucket: upload failed: {$wav}\n");
-            break 2; // bucket or chat service down: next run
+            $err = BucketFiles::lastError();
+            $msg = $err !== '' ? $err : 'Upload to ' . $target . ' failed';
+            fwrite(STDERR, "voicemail_to_bucket: {$msg}: {$wav}\n");
+            try {
+                NoticeService::raise(
+                    'archive_voicemail_upload',
+                    'warn',
+                    'Voicemail archive upload failed',
+                    $msg,
+                    '/file-storage',
+                    'storage'
+                );
+            } catch (Throwable $ignored) {
+            }
+            break 2; // destination unreachable or verification failed: leave spool intact and retry next run
         }
-        $insert->execute([$ext, (string) ($info['callerid'] ?? ''), $origtime, (int) ($info['duration'] ?? 0), $key, $messageKey]);
+        $storedKey = $target === 'sftp' ? BucketFiles::SFTP_PREFIX . $key : $key;
+        $insert->execute([$ext, (string) ($info['callerid'] ?? ''), $origtime, (int) ($info['duration'] ?? 0), $storedKey, $messageKey]);
         foreach (glob($base . '.*') ?: [] as $f) {
             @unlink($f);
         }
         $archived++;
+    }
+}
+if ($archived > 0 && $failed === 0) {
+    try {
+        NoticeService::resolve('archive_voicemail_upload');
+    } catch (Throwable $ignored) {
     }
 }
 if ($archived > 0 || $failed > 0) {

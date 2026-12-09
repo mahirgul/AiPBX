@@ -16,16 +16,6 @@
 
   if (!mainEl || !messagesEl || !inputEl) return;
 
-  function esc(v) {
-    return String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({
-      '&': '&amp;',
-      '<': '&lt;',
-      '>': '&gt;',
-      '"': '&quot;',
-      "'": '&#39;'
-    }[c]));
-  }
-
   function postApi(action, params) {
     const fd = new FormData();
     fd.append('action', action);
@@ -52,7 +42,7 @@
   function appendUserBubble(text) {
     const wrap = document.createElement('div');
     wrap.className = 'assistant-msg user';
-    wrap.innerHTML = '<div class="assistant-bubble">' + esc(text) + '</div>';
+    wrap.innerHTML = '<div class="assistant-bubble">' + escapeHtml(text) + '</div>';
     messagesEl.appendChild(wrap);
     scrollToBottom();
   }
@@ -64,7 +54,7 @@
     wrap.innerHTML =
       '<div class="assistant-bubble">' +
         '<span class="assistant-thinking">' +
-          esc(T.thinking || 'Thinking') +
+          escapeHtml(T.thinking || 'Thinking') +
           '<span class="assistant-thinking-dots"><span>.</span><span>.</span><span>.</span></span>' +
         '</span>' +
       '</div>';
@@ -81,37 +71,37 @@
     const p = payload || {};
     let html = '';
     if (p.title) {
-      html += '<div class="u-strong">' + esc(p.title) + '</div>';
+      html += '<div class="u-strong">' + escapeHtml(p.title) + '</div>';
     }
     if (Array.isArray(p.rows) && p.rows.length > 0) {
       html += '<div class="table-responsive u-mt-6"><table class="data-table u-fs-12">';
       if (Array.isArray(p.labels) && p.labels.length > 0) {
-        html += '<thead><tr>' + p.labels.map((l) => '<th>' + esc(l) + '</th>').join('') + '</tr></thead>';
+        html += '<thead><tr>' + p.labels.map((l) => '<th>' + escapeHtml(l) + '</th>').join('') + '</tr></thead>';
       }
       html += '<tbody>';
       p.rows.forEach((row) => {
         const vals = Object.values(row || {});
         html += '<tr>' + vals.map((v) => {
           const val = typeof v === 'number' ? (Math.round(v * 10) / 10) : v;
-          return '<td>' + esc(val) + '</td>';
+          return '<td>' + escapeHtml(val) + '</td>';
         }).join('') + '</tr>';
       });
       html += '</tbody></table></div>';
     }
     if (p.narration) {
-      html += '<div class="u-mt-6">' + esc(p.narration) + '</div>';
+      html += '<div class="u-mt-6">' + escapeHtml(p.narration) + '</div>';
     }
-    return html || esc(p.title || T.err_generic || 'OK');
+    return html || escapeHtml(p.title || T.err_generic || 'OK');
   }
 
   function renderNavBody(text, payload) {
     const links = (payload && Array.isArray(payload.links)) ? payload.links : [];
-    let html = '<div>' + esc(text || T.nav_intro || '') + '</div>';
+    let html = '<div>' + escapeHtml(text || T.nav_intro || '') + '</div>';
     if (links.length > 0) {
       html += '<div class="assistant-nav-links">';
       links.forEach((lnk) => {
-        html += '<a class="assistant-nav-link" href="' + esc(lnk.href) + '">' +
-          '<i class="fas fa-arrow-right"></i> ' + esc(lnk.label) + '</a>';
+        html += '<a class="assistant-nav-link" href="' + escapeHtml(lnk.href) + '">' +
+          '<i class="fas fa-arrow-right"></i> ' + escapeHtml(lnk.label) + '</a>';
       });
       html += '</div>';
     }
@@ -120,10 +110,10 @@
 
   function renderUnknownBody(text, payload) {
     const askable = (payload && payload.askable) ? payload.askable : (cfg.echoAskable || '');
-    let html = '<div>' + esc(text || T.unknown_intro || '') + '</div>';
+    let html = '<div>' + escapeHtml(text || T.unknown_intro || '') + '</div>';
     if (askable) {
       html += '<div class="u-fs-12 u-muted u-mt-6">' +
-        '<strong>' + esc(T.echo_askable || 'You can ask') + ':</strong> ' + esc(askable) +
+        '<strong>' + escapeHtml(T.echo_askable || 'You can ask') + ':</strong> ' + escapeHtml(askable) +
         '</div>';
     }
     return html;
@@ -143,12 +133,12 @@
     if (msg.plan_id) {
       container.innerHTML =
         '<div class="assistant-preview">' +
-          '<div class="u-strong">' + esc(title) + '</div>' +
-          '<div class="u-fs-12 u-muted u-mt-6">' + esc(argsText) + '</div>' +
+          '<div class="u-strong">' + escapeHtml(title) + '</div>' +
+          '<div class="u-fs-12 u-muted u-mt-6">' + escapeHtml(argsText) + '</div>' +
           '<div class="u-mt-8">' +
-            '<span class="u-fs-12 u-success u-strong">' + esc(T.applied || 'Applied') + '</span> ' +
-            '<button type="button" class="btn btn-secondary u-fs-12 asst-undo-btn" data-plan-id="' + esc(msg.plan_id) + '">' +
-              esc(T.undo || 'Undo') +
+            '<span class="u-fs-12 u-success u-strong">' + escapeHtml(T.applied || 'Applied') + '</span> ' +
+            '<button type="button" class="btn btn-secondary u-fs-12 asst-undo-btn" data-plan-id="' + escapeHtml(msg.plan_id) + '">' +
+              escapeHtml(T.undo || 'Undo') +
             '</button>' +
           '</div>' +
         '</div>';
@@ -161,11 +151,11 @@
 
     container.innerHTML =
       '<div class="assistant-preview">' +
-        '<div class="u-strong">' + esc(title) + esc(risk) + '</div>' +
-        '<div class="u-fs-12 u-muted u-mt-6">' + esc(argsText) + '</div>' +
+        '<div class="u-strong">' + escapeHtml(title) + escapeHtml(risk) + '</div>' +
+        '<div class="u-fs-12 u-muted u-mt-6">' + escapeHtml(argsText) + '</div>' +
         '<div class="u-d-flex u-gap-8 u-mt-10">' +
-          '<button type="button" class="btn btn-primary asst-apply-btn">' + esc(T.preview_apply || 'Apply') + '</button>' +
-          '<button type="button" class="btn btn-secondary asst-cancel-btn">' + esc(T.preview_discard || 'Cancel') + '</button>' +
+          '<button type="button" class="btn btn-primary asst-apply-btn">' + escapeHtml(T.preview_apply || 'Apply') + '</button>' +
+          '<button type="button" class="btn btn-secondary asst-cancel-btn">' + escapeHtml(T.preview_discard || 'Cancel') + '</button>' +
         '</div>' +
       '</div>';
 
@@ -174,7 +164,7 @@
 
     if (cancelBtn) {
       cancelBtn.addEventListener('click', () => {
-        container.innerHTML = '<div class="u-fs-12 u-muted">' + esc(T.cancelled || 'Cancelled') + '</div>';
+        container.innerHTML = '<div class="u-fs-12 u-muted">' + escapeHtml(T.cancelled || 'Cancelled') + '</div>';
       });
     }
 
@@ -192,13 +182,13 @@
             applyBtn.disabled = false;
             if (cancelBtn) cancelBtn.disabled = false;
             container.insertAdjacentHTML('beforeend',
-              '<div class="u-fs-12 u-danger u-mt-6">' + esc((res && res.error) || T.err_generic) + '</div>');
+              '<div class="u-fs-12 u-danger u-mt-6">' + escapeHtml((res && res.error) || T.err_generic) + '</div>');
             return;
           }
-          let html = '<div class="assistant-preview"><div class="u-strong">' + esc(res.summary || T.applied || 'Applied') + '</div>';
+          let html = '<div class="assistant-preview"><div class="u-strong">' + escapeHtml(res.summary || T.applied || 'Applied') + '</div>';
           if (res.undoable) {
             html += '<div class="u-mt-8"><button type="button" class="btn btn-secondary u-fs-12 asst-undo-btn">' +
-              esc(T.undo || 'Undo') + '</button></div>';
+              escapeHtml(T.undo || 'Undo') + '</button></div>';
           }
           html += '</div>';
           container.innerHTML = html;
@@ -222,7 +212,7 @@
         btn.disabled = false;
         return;
       }
-      btn.parentElement.innerHTML = '<span class="u-fs-12 u-muted">' + esc(T.undo_done || 'Undone') + '</span>';
+      btn.parentElement.innerHTML = '<span class="u-fs-12 u-muted">' + escapeHtml(T.undo_done || 'Undone') + '</span>';
     }).catch(() => {
       btn.disabled = false;
     });
@@ -243,13 +233,13 @@
     } else if (msg.kind === 'plan') {
       renderPlanPreview(bubble, msg);
     } else if (msg.kind === 'settings') {
-      bubble.innerHTML = '<div class="u-fw-700 u-mb-8"><i class="fas fa-compass u-primary"></i> ' + esc(msg.text || '') + '</div>'
+      bubble.innerHTML = '<div class="u-fw-700 u-mb-8"><i class="fas fa-compass u-primary"></i> ' + escapeHtml(msg.text || '') + '</div>'
         + settingsLinksHtml((msg.payload && msg.payload.matches) || []);
     } else if (msg.kind === 'knowledge') {
       const src = ((msg.payload && msg.payload.sources) || []).map((s, i) =>
-        '<div>[' + (i + 1) + '] ' + esc(s.title) + ' <span class="u-muted">(' + esc(s.collection) + ')</span></div>').join('');
-      bubble.innerHTML = '<div class="u-white-space-pre-wrap">' + esc(msg.text || '') + '</div>' +
-        (src ? '<div class="u-fs-12 u-mt-8"><div class="u-strong">' + esc(T.knowledge_sources || 'Sources') + '</div>' + src + '</div>' : '');
+        '<div>[' + (i + 1) + '] ' + escapeHtml(s.title) + ' <span class="u-muted">(' + escapeHtml(s.collection) + ')</span></div>').join('');
+      bubble.innerHTML = '<div class="u-white-space-pre-wrap">' + escapeHtml(msg.text || '') + '</div>' +
+        (src ? '<div class="u-fs-12 u-mt-8"><div class="u-strong">' + escapeHtml(T.knowledge_sources || 'Sources') + '</div>' + src + '</div>' : '');
     } else {
       bubble.textContent = msg.text || T.err_generic || '';
     }
@@ -317,12 +307,12 @@
     let html = '<div class="u-d-flex u-col u-gap-6">';
     matches.forEach((m) => {
       const snippets = Array.isArray(m.snippets) && m.snippets.length
-        ? '<div class="u-fs-11 u-muted u-mt-2">' + m.snippets.map(esc).join(' • ') + '</div>'
+        ? '<div class="u-fs-11 u-muted u-mt-2">' + m.snippets.map(escapeHtml).join(' • ') + '</div>'
         : '';
-      html += '<a href="' + esc(m.href) + '" class="assistant-result-link">'
+      html += '<a href="' + escapeHtml(m.href) + '" class="assistant-result-link">'
         + '<div class="u-flex-between">'
-        + '<span class="u-fw-700"><i class="' + esc(m.icon || 'fas fa-sliders-h') + ' u-primary"></i> ' + esc(m.title) + '</span>'
-        + '<span class="badge badge-secondary u-fs-10">' + esc(m.group) + '</span>'
+        + '<span class="u-fw-700"><i class="' + escapeHtml(m.icon || 'fas fa-sliders-h') + ' u-primary"></i> ' + escapeHtml(m.title) + '</span>'
+        + '<span class="badge badge-secondary u-fs-10">' + escapeHtml(m.group) + '</span>'
         + '</div>'
         + snippets
         + '</a>';
@@ -340,16 +330,16 @@
     bubble.className = 'assistant-bubble';
 
     let html = '<div class="u-fw-700 u-mb-8"><i class="fas fa-compass u-primary"></i> '
-      + esc(T.nav_intro || 'Settings shortcuts') + ' (<code>' + esc(query) + '</code>)</div>';
+      + escapeHtml(T.nav_intro || 'Settings shortcuts') + ' (<code>' + escapeHtml(query) + '</code>)</div>';
 
     if (Array.isArray(matches) && matches.length > 0) {
       html += settingsLinksHtml(matches);
     } else {
-      html += '<div class="u-fs-12 u-muted">' + esc(T.no_settings_results || '') + '</div>';
+      html += '<div class="u-fs-12 u-muted">' + escapeHtml(T.no_settings_results || '') + '</div>';
     }
 
     html += '<div class="u-mt-10"><button type="button" class="btn btn-secondary btn-sm" id="asst-ask-ai-search">'
-      + '<i class="fas fa-wand-magic-sparkles"></i> ' + esc(T.ask || 'Ask AI') + '</button></div>';
+      + '<i class="fas fa-wand-magic-sparkles"></i> ' + escapeHtml(T.ask || 'Ask AI') + '</button></div>';
 
     bubble.innerHTML = html;
     wrap.appendChild(bubble);

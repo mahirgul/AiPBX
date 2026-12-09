@@ -174,6 +174,68 @@
             },
         };
     };
+    const haStatusPayload = () => ({
+        success: true,
+        demo: true,
+        status: {
+            role: 'standalone',
+            peer_host: '',
+            ssh_port: 22,
+            has_peer_pubkey: false,
+            has_known_hosts: false,
+            promoted_at: 0,
+            pubkey: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDemoOnlyKeyMaterial000000000000000000000 aipbx-ha',
+            pubkey_fingerprint: 'SHA256:DemoOnlyKeyFingerprint00000000000000000000',
+            sync_interval_min: 5,
+            sync_media: false,
+            last_sync_at: 0,
+            last_sync_attempt_at: 0,
+            last_sync_status: '',
+            last_sync_lag_sec: null,
+            last_sync_bytes: 0,
+            last_sync_duration_ms: 0,
+            last_sync_error: '',
+            version: '1.83.0',
+            peer_version: '',
+            peer_role: '',
+            standby_fenced: false,
+            fenced_units_active: ['asterisk.service', 'aipbx-chat.service', 'aipbx-signaling.service'],
+            vip: { enabled: false, interface: '', vip_cidr: '', virtual_router_id: 51, priority: 100, unicast_peer: '', vrrp_state: '', vrrp_updated_at: 0 },
+            keepalived_installed: false,
+            watchdog: {
+                enabled: false,
+                preferred_role: 'primary',
+                check_interval_sec: 5,
+                failover_timeout_sec: 20,
+                auto_failback: false,
+                failback_stable_sec: 60,
+                failback_wait_idle: true,
+                quorum_host: '',
+                readdress_on_failover: false,
+                failover_old_ip: '',
+                failover_new_ip: '',
+                service_active: false,
+            },
+            watchdog_state: {
+                phase: 'disabled',
+                peer_down_sec: 0,
+                peer_stable_sec: 0,
+                last_probe_ok: null,
+                last_ping_ok: null,
+                last_probe_at: 0,
+                last_probe_role: '',
+                last_probe_error: '',
+                quorum_ok: null,
+                waiting_idle: false,
+                active_calls: 0,
+                last_event: '',
+                last_event_at: 0,
+            },
+            job: { state: 'idle', op: '', step: '', updated_at: '' },
+        },
+        health: { status: 'ok', message: 'Standalone mode (HA not enabled in static demo)' },
+        log: '[demo] aipbx-ha status: standalone\n',
+    });
     const isProbeAction = (action) => /^(probe[_-]?(tls|pqc)?|tls[_-]?probe|pqc[_-]?probe)$/i.test(action || '');
     const isBackupReadAction = (action) => /^(status|list|storage[_-]?test|remote[_-]?list|snapshot[_-]?list)$/i.test(action || '');
     const isPluginStatusAction = (action) => /^(status|logs|isolation[_-]?status|worker[_-]?status|runtime[_-]?status)$/i.test(action || '');
@@ -231,6 +293,9 @@
         if (path === '/api/backup.php' && action === 'status') {
             return { success: true, age_installed: true, restic_installed: true, backups: [], schedules: [], storages: [], snapshots: [], restore_history: [] };
         }
+        if (path === '/api/high_availability.php' && action === 'status') {
+            return haStatusPayload();
+        }
         if (/plugin_service\.php$|\/plugins|plugin_isolation/i.test(path) && isPluginStatusAction(action)) {
             return pluginIsolationPayload(u, action);
         }
@@ -258,6 +323,9 @@
             }
             if (path === '/api/backup.php' && isBackupReadAction(action)) {
                 return { status: 200, text: body({ success: true, ok: true, age_installed: true, restic_installed: true, message: readOnlyText(), items: [], snapshots: [], backups: [] }) };
+            }
+            if (path === '/api/high_availability.php' && action === 'status') {
+                return { status: 200, text: body(haStatusPayload()) };
             }
             if (/plugin_service\.php$|\/plugins|plugin_isolation/i.test(path) && isPluginStatusAction(action)) {
                 return { status: 200, text: body(pluginIsolationPayload(u, action)) };

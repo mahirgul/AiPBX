@@ -1,0 +1,3345 @@
+#!/usr/bin/python3 -I
+"""aipbx-ha — Active/Standby High Availability manager for AiPBX (issue #203).
+
+Manages warm-standby replication, standby service fencing, controlled switchover
+and failover promotion, preflight/split-brain audits, and optional Keepalived VRRP
+Virtual IP failover. Invoked as root on the CLI or by the web portal via
+`aipbx-priv ha ...`.
+"""
+from __future__ import annotations
+
+import base64
+from dataclasses import dataclass
+import errno
+import fcntl
+import glob
+import grp
+import gzip
+import hashlib
+import ipaddress
+import json
+import os
+from pathlib import Path
+import posixpath
+import pwd
+import re
+import secrets
+import shutil
+import signal
+import sqlite3
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+
+
+CONFIG_PATH = '/var/lib/aipbx-system/private/ha-config.json'
+KEY_PATH = '/var/lib/aipbx-system/private/ha-id_ed25519'
+STATUS_PATH = '/var/lib/aipbx-system/ha-status.json'
+JOB_PATH = '/var/lib/aipbx-system/ha-job.json'
+FENCE_FILE = '/var/lib/aipbx-system/ha-standby.fence'
+FENCE_CRON_BACKUP = '/var/lib/aipbx-system/private/cron-aipbx.standby'
+HA_CRON_FILE = '/etc/cron.d/aipbx-ha'
+LOCK_FILE = '/run/aipbx-ha.lock'
+BACKUP_LOCK = '/run/aipbx-backup.lock'
+UPDATE_LOCK = '/run/aipbx-update.lock'
+LOG_FILE = '/var/log/aipbx/ha.log'
+
+ACTIVE_CRON_FILE = '/etc/cron.d/aipbx'
+AUTHORIZED_KEYS_PATH = '/root/.ssh/authorized_keys'
+KEEPALIVED_CONF_PATH = '/etc/keepalived/keepalived.conf'
+ENV_FILE = '/etc/ai-pbx.env'
+MIGRATOR_ENV_FILE = '/etc/ai-pbx-migrator.env'
+ASTDB_PATH = '/var/lib/asterisk/astdb.sqlite3'
+VERSION_PATH = '/opt/aipbx/VERSION'
+SYSTEMD_DIR = '/etc/systemd/system'
+
+FENCE_DROPIN_NAME = '90-ha-standby.conf'
+AUTHORIZED_KEYS_MARKER = '# aipbx-ha managed'
+KEEPALIVED_MANAGED_MARKER = '# Managed by aipbx-ha'
+HA_MANAGED_UNIT_MARKER = '# Managed by aipbx-ha'
+WATCHDOG_UNIT_NAME = 'aipbx-ha-watchdog.service'
+BOOT_GUARD_UNIT_NAME = 'aipbx-ha-boot-guard.service'
+
+DEFAULT_CHECK_INTERVAL_SEC = 5
+DEFAULT_FAILOVER_TIMEOUT_SEC = 20
+DEFAULT_FAILBACK_STABLE_SEC = 60
+
+# 10 deterministic active-only units + 2 glob-discovered unit families = 12 total
+FENCED_STATIC_UNITS = (
+    'asterisk.service',
+    'aipbx-webhook-worker.service',
+    'aipbx-call-events.service',
+    'aipbx-agi.service',
+    'aipbx-chat.service',
+    'aipbx-signaling.service',
+    'aipbx-dnsmasq.service',
+    'aipbx-vsftpd.service',
+    'aipbx-syslog.service',
+    'aipbx-mdns.service',
+)
+FENCED_GLOB_PATTERNS = (
+    'aipbx-plugin-*.service',
+    'aipbx-vpn@*.service',
+)
+
+PROTECTED_ENV_KEYS = ('DB_USER', 'DB_PASS', 'ODBC_DB_PASS', 'AMI_USER', 'AMI_PASS')
+RESERVED_DB_USERS = {'root', 'admin', 'mysql', 'mariadb.sys', 'debian-sys-maint', 'asterisk_odbc', 'asterisk'}
+SKIP_ON_RECEIVE_ASTERISK = {
+    'etc/asterisk/asterisk.conf',
+    'etc/asterisk/manager.conf',
+    'etc/asterisk/res_odbc.conf',
+}
+
+HA_ALLOWED_FILES = (
+    'etc/ai-pbx.env',
+    'var/lib/aipbx/settings.key',
+)
+HA_ALLOWED_ROOTS = (
+    'etc/asterisk',
+    'etc/letsencrypt',
+    'etc/ssl/aipbx',
+    'etc/aipbx',
+    'var/lib/aipbx/plugins',
+    'var/lib/aipbx-vpn',
+    'var/www/html/assets/images/brand',
+    'var/lib/asterisk/sounds/custom',
+    'var/lib/asterisk/moh/custom',
+    'var/spool/asterisk/monitor',
+    'var/spool/asterisk/voicemail',
+    'var/www/faxes',
+    'var/lib/aipbx/chat_files',
+    'var/lib/aipbx/tts',
+)
+
+MAX_STDIN_JSON_BYTES = 65536
+MAX_SYNC_HEADER_BYTES = 65536
+MAX_DB_BYTES = 200 * 1024 ** 3
+MAX_ASTDB_BYTES = 64 * 1024 * 1024
+MAX_CONFIG_BYTES = 50 * 1024 ** 3
+
+RE_HOST = re.compile(
+    r'^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?'
+    r'(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\Z'
+)
+RE_KNOWN_HOST = re.compile(
+    r'^(?:\[?[A-Za-z0-9.:_-]+\]?(?::[0-9]{1,5})?(?:,\[?[A-Za-z0-9.:_-]+\]?(?::[0-9]{1,5})?)*'
+    r'|\|1\|[A-Za-z0-9+/=]+\|[A-Za-z0-9+/=]+) '
+    r'(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)'
+    r'|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) '
+    r'([A-Za-z0-9+/=]+)(?: [^\r\n\x00]*)?\Z'
+)
+RE_SSH_PUBKEY = re.compile(
+    r'^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)) '
+    r'([A-Za-z0-9+/=]{16,})(?: ([A-Za-z0-9._@:/+-]{1,128}))?\Z'
+)
+RE_IFACE = re.compile(r'^[A-Za-z0-9_.:-]{1,15}\Z')
+RE_AUTH_PASS = re.compile(r'^[A-Za-z0-9._!@#%^&*+-]{1,8}\Z')
+RE_DB_NAME = re.compile(r'^[A-Za-z0-9_]{1,64}\Z')
+RE_DB_USER = re.compile(r'^[A-Za-z0-9_]{1,32}\Z')
+
+ENV_KEY = re.compile(r'^[A-Z][A-Z0-9_]{0,63}\Z')
+ENV_USER_KEY = re.compile(r'^(DB_USER|MIGRATOR_DB_USER)\Z')
+ENV_USER_VALUE = re.compile(r'^[A-Za-z0-9_]{1,32}\Z')
+ENV_SECRET_KEY = re.compile(r'(PASS|SECRET|TOKEN|KEY)')
+ENV_SECRET_VALUE = re.compile(r'^[A-Za-z0-9._@:/+=,%~!^*#?-]*\Z')
+ENV_NAME_KEY = re.compile(r'_NAME\Z')
+ENV_NAME_VALUE = re.compile(r'^[^\x00-\x1f`$"\'\\;<>|&{}()\[\]]*\Z')
+ENV_VALUE = re.compile(r'^[A-Za-z0-9._@:/+=,%~-]*\Z')
+EXEC_DIRECTIVE = re.compile(rb'^[ \t]*#[ \t]*(?:try)?exec\b', re.M | re.I)
+
+
+class HaError(ValueError):
+    """Refused operation or validation failure safe to show to administrators."""
+
+
+@dataclass(frozen=True)
+class HaPaths:
+    state_dir: Path = Path('/var/lib/aipbx-system')
+    private_dir: Path = Path('/var/lib/aipbx-system/private')
+    config_path: Path = Path(CONFIG_PATH)
+    key_path: Path = Path(KEY_PATH)
+    status_path: Path = Path(STATUS_PATH)
+    job_path: Path = Path(JOB_PATH)
+    fence_file: Path = Path(FENCE_FILE)
+    fence_cron_backup: Path = Path(FENCE_CRON_BACKUP)
+    ha_cron_file: Path = Path(HA_CRON_FILE)
+    active_cron_file: Path = Path(ACTIVE_CRON_FILE)
+    lock_file: Path = Path(LOCK_FILE)
+    backup_lock: Path = Path(BACKUP_LOCK)
+    log_file: Path = Path(LOG_FILE)
+    authorized_keys_path: Path = Path(AUTHORIZED_KEYS_PATH)
+    keepalived_conf_path: Path = Path(KEEPALIVED_CONF_PATH)
+    env_file: Path = Path(ENV_FILE)
+    migrator_env_file: Path = Path(MIGRATOR_ENV_FILE)
+    astdb_path: Path = Path(ASTDB_PATH)
+    version_path: Path = Path(VERSION_PATH)
+    systemd_dir: Path = Path(SYSTEMD_DIR)
+    brand_dir: Path = Path('/var/www/html/assets/images/brand')
+    settings_key_path: Path = Path('/var/lib/aipbx/settings.key')
+    netsvc_dir: Path = Path('/var/lib/aipbx-netsvc')
+    update_lock: Path = Path(UPDATE_LOCK)
+
+
+# ------------------------------------------------------------------ pure validators & renderers
+
+
+def validate_ip_or_host(value: object) -> str:
+    """Validate an IPv4/IPv6 address or RFC 1123 hostname without SSH flag prefixes."""
+    if not isinstance(value, str):
+        raise HaError('Invalid peer host')
+    cleaned = value.strip()
+    if not cleaned or len(cleaned) > 253 or cleaned.startswith('-'):
+        raise HaError('Invalid peer host')
+    if any(ch in cleaned for ch in ('\x00', '\r', '\n', ' ', '\t', '@', ';', '"', "'", '/', '\\')):
+        raise HaError('Invalid peer host')
+    candidate = cleaned[1:-1] if (cleaned.startswith('[') and cleaned.endswith(']')) else cleaned
+    try:
+        ip = ipaddress.ip_address(candidate)
+    except ValueError:
+        if not RE_HOST.fullmatch(cleaned):
+            raise HaError(f'Invalid peer host: {cleaned[:64]}') from None
+        return cleaned
+    if ip.is_unspecified or ip.is_multicast:
+        raise HaError('Peer host cannot be unspecified or multicast')
+    return str(ip)
+
+
+def validate_port(value: object) -> int:
+    """Validate TCP port 1..65535 (rejects booleans and malformed strings)."""
+    if isinstance(value, bool):
+        raise HaError('Invalid SSH port')
+    if isinstance(value, int):
+        port = value
+    elif isinstance(value, str) and re.fullmatch(r'[0-9]{1,5}', value.strip()):
+        port = int(value.strip())
+    else:
+        raise HaError('Invalid SSH port')
+    if not 1 <= port <= 65535:
+        raise HaError('SSH port must be between 1 and 65535')
+    return port
+
+
+def validate_known_hosts(text: object) -> str:
+    """Validate OpenSSH known_hosts lines (no markers, comments, or shell metacharacters)."""
+    if not isinstance(text, str) or '\x00' in text or '\r' in text or len(text) > 16384:
+        raise HaError('Invalid SSH known_hosts payload')
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if not lines:
+        raise HaError('Enter at least one pinned SSH host key in known_hosts format')
+    cleaned: list[str] = []
+    for line in lines:
+        if line.startswith('#') or line.startswith('@') or line.startswith('-'):
+            raise HaError('known_hosts lines cannot contain comments, markers, or options')
+        match = RE_KNOWN_HOST.fullmatch(line)
+        if not match:
+            raise HaError('Invalid SSH known_hosts line format')
+        b64 = match.group(2)
+        try:
+            decoded = base64.b64decode(b64.encode('ascii'), validate=True)
+        except Exception as exc:
+            raise HaError('Invalid base64 key in known_hosts') from exc
+        if not decoded:
+            raise HaError('Empty key in known_hosts')
+        cleaned.append(line)
+    return '\n'.join(cleaned) + '\n'
+
+
+def validate_ssh_pubkey(pubkey: object) -> str:
+    """Validate a single-line SSH public key (ed25519, ecdsa, or rsa)."""
+    if not isinstance(pubkey, str) or '\x00' in pubkey or '\r' in pubkey or '\n' in pubkey:
+        raise HaError('SSH public key must be a single line')
+    cleaned = pubkey.strip()
+    if not cleaned or len(cleaned) > 4096:
+        raise HaError('Invalid SSH public key')
+    match = RE_SSH_PUBKEY.fullmatch(cleaned)
+    if not match:
+        raise HaError('Invalid SSH public key format')
+    key_type, b64, comment = match.groups()
+    try:
+        decoded = base64.b64decode(b64.encode('ascii'), validate=True)
+    except Exception as exc:
+        raise HaError('Invalid base64 encoding in SSH public key') from exc
+    if not decoded:
+        raise HaError('Empty SSH public key data')
+    return f'{key_type} {b64}' + (f' {comment}' if comment else '')
+
+
+def validate_interface(iface: object) -> str:
+    """Validate a Linux network interface name (rejecting loopback and path chars)."""
+    if not isinstance(iface, str):
+        raise HaError('Invalid network interface')
+    cleaned = iface.strip()
+    if (
+        not RE_IFACE.fullmatch(cleaned)
+        or cleaned in ('lo', '.', '..')
+        or cleaned.startswith('-')
+    ):
+        raise HaError(f'Invalid network interface: {cleaned[:32]}')
+    return cleaned
+
+
+def validate_vip_cidr(vip_cidr: object) -> str:
+    """Validate a VRRP Virtual IP in CIDR notation (e.g. 10.0.0.100/24)."""
+    if not isinstance(vip_cidr, str) or '/' not in vip_cidr:
+        raise HaError('Virtual IP must include a CIDR prefix (e.g. 10.0.0.100/24)')
+    cleaned = vip_cidr.strip()
+    try:
+        iface = ipaddress.ip_interface(cleaned)
+    except ValueError as exc:
+        raise HaError(f'Invalid Virtual IP CIDR: {cleaned[:64]}') from exc
+    ip = iface.ip
+    if ip.is_loopback or ip.is_unspecified or ip.is_multicast:
+        raise HaError('Virtual IP cannot be loopback, unspecified, or multicast')
+    if iface.network.prefixlen == 0:
+        raise HaError('Virtual IP prefix cannot be /0')
+    if isinstance(ip, ipaddress.IPv4Address) and iface.network.prefixlen <= 30:
+        if ip == iface.network.network_address or ip == iface.network.broadcast_address:
+            raise HaError('Virtual IP cannot be the subnet network or broadcast address')
+    return str(iface)
+
+
+def parse_keyscan_output(raw_text: str) -> tuple[str, list[str]]:
+    """Strip ssh-keyscan banner comments, validate host keys, and return SHA-256 fingerprints."""
+    if not isinstance(raw_text, str):
+        raise HaError('Empty ssh-keyscan output')
+    lines = [
+        line.strip()
+        for line in raw_text.splitlines()
+        if line.strip() and not line.strip().startswith('#')
+    ]
+    if not lines:
+        raise HaError('No SSH host keys returned by peer')
+    cleaned = validate_known_hosts('\n'.join(lines))
+    fingerprints: list[str] = []
+    seen: set[str] = set()
+    for line in cleaned.splitlines():
+        parts = line.split()
+        if len(parts) >= 3:
+            fp = pubkey_fingerprint(f'{parts[1]} {parts[2]}')
+            if fp and fp not in seen:
+                seen.add(fp)
+                fingerprints.append(fp)
+    return cleaned, fingerprints
+
+
+def _parse_bool_flag(value: object, default: bool = False) -> bool:
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(int(value))
+    if isinstance(value, str):
+        s = value.strip().lower()
+        if s in ('1', 'true', 'yes', 'on'):
+            return True
+        if s in ('0', 'false', 'no', 'off', ''):
+            return False
+    raise HaError('Invalid boolean field in watchdog configuration')
+
+
+def _parse_bounded_int(value: object, name: str, lo: int, hi: int, default: int) -> int:
+    if value is None or (isinstance(value, str) and value.strip() == ''):
+        return default
+    if isinstance(value, bool):
+        raise HaError(f'{name} must be an integer between {lo} and {hi}')
+    if isinstance(value, int):
+        num = value
+    elif isinstance(value, str) and re.fullmatch(r'[0-9]{1,5}', value.strip()):
+        num = int(value.strip())
+    else:
+        raise HaError(f'{name} must be an integer between {lo} and {hi}')
+    if not lo <= num <= hi:
+        raise HaError(f'{name} must be between {lo} and {hi}')
+    return num
+
+
+def validate_watchdog_config(data: object, default_role: str = 'primary') -> dict:
+    """Validate automatic failover & failback watchdog policy parameters."""
+    if not isinstance(data, dict):
+        raise HaError('Invalid watchdog configuration payload')
+
+    fallback_role = default_role if default_role in ('primary', 'standby') else 'primary'
+    pref_raw = str(data.get('preferred_role') or fallback_role).strip().lower()
+    if pref_raw not in ('primary', 'standby'):
+        raise HaError('preferred_role must be primary or standby')
+
+    check_interval = _parse_bounded_int(
+        data.get('check_interval_sec'), 'check_interval_sec', 2, 30, DEFAULT_CHECK_INTERVAL_SEC
+    )
+    failover_timeout = _parse_bounded_int(
+        data.get('failover_timeout_sec'), 'failover_timeout_sec', 10, 600, DEFAULT_FAILOVER_TIMEOUT_SEC
+    )
+    if failover_timeout < check_interval:
+        raise HaError('failover_timeout_sec must be greater than or equal to check_interval_sec')
+
+    failback_stable = _parse_bounded_int(
+        data.get('failback_stable_sec'), 'failback_stable_sec', 10, 3600, DEFAULT_FAILBACK_STABLE_SEC
+    )
+    if failback_stable < check_interval:
+        raise HaError('failback_stable_sec must be greater than or equal to check_interval_sec')
+
+    raw_quorum = str(data.get('quorum_host') or '').strip()
+    quorum_host = validate_ip_or_host(raw_quorum) if raw_quorum else ''
+
+    readdress = _parse_bool_flag(data.get('readdress_on_failover'), False)
+    old_ip = str(data.get('failover_old_ip') or '').strip()
+    new_ip = str(data.get('failover_new_ip') or '').strip()
+    if readdress:
+        try:
+            old_ip = str(ipaddress.IPv4Address(old_ip))
+            new_ip = str(ipaddress.IPv4Address(new_ip))
+        except ValueError as exc:
+            raise HaError('Failover readdress old/new must be valid IPv4 addresses') from exc
+        if old_ip == new_ip:
+            raise HaError('Failover readdress old and new IPs must differ')
+    else:
+        old_ip = ''
+        new_ip = ''
+
+    return {
+        'enabled': _parse_bool_flag(data.get('enabled'), False),
+        'preferred_role': pref_raw,
+        'check_interval_sec': check_interval,
+        'failover_timeout_sec': failover_timeout,
+        'auto_failback': _parse_bool_flag(data.get('auto_failback'), False),
+        'failback_stable_sec': failback_stable,
+        'failback_wait_idle': _parse_bool_flag(data.get('failback_wait_idle'), True),
+        'quorum_host': quorum_host,
+        'readdress_on_failover': readdress,
+        'failover_old_ip': old_ip,
+        'failover_new_ip': new_ip,
+    }
+
+
+def _is_ephemeral_astdb_key(key: object) -> bool:
+    if not isinstance(key, str) or not key or '\x00' in key:
+        return True
+    norm = key if key.startswith('/') else '/' + key
+    return (
+        norm == '/registrar'
+        or norm.startswith('/registrar/')
+        or norm == '/dundi'
+        or norm.startswith('/dundi/')
+    )
+
+
+def filter_astdb_entries(entries):
+    """Drop ephemeral /registrar/ and /dundi/ AstDB entries while keeping persistent state."""
+    if isinstance(entries, dict):
+        return {k: v for k, v in entries.items() if not _is_ephemeral_astdb_key(k)}
+    if isinstance(entries, (list, tuple)):
+        out = []
+        for item in entries:
+            if isinstance(item, dict):
+                key = item.get('key', '')
+                if not _is_ephemeral_astdb_key(key):
+                    out.append(item)
+            elif isinstance(item, (list, tuple)) and len(item) >= 2:
+                if not _is_ephemeral_astdb_key(item[0]):
+                    out.append((item[0], item[1]))
+            elif isinstance(item, str):
+                if not _is_ephemeral_astdb_key(item):
+                    out.append(item)
+        return out
+    raise HaError('AstDB entries must be a dict or sequence')
+
+
+def check_env_text(text: str) -> None:
+    """Validate untrusted env text to block shell/unit injection."""
+    if not isinstance(text, str) or '\x00' in text:
+        raise HaError('Invalid environment file')
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith('#'):
+            continue
+        key, sep, value = line.partition('=')
+        key = key.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
+            value = value[1:-1]
+        if ENV_USER_KEY.fullmatch(key):
+            allowed = ENV_USER_VALUE
+            if key == 'DB_USER' and value.lower() in RESERVED_DB_USERS:
+                raise HaError(f'Refused reserved database user {value[:32]!r}')
+        elif ENV_SECRET_KEY.search(key):
+            allowed = ENV_SECRET_VALUE
+        elif ENV_NAME_KEY.search(key):
+            allowed = ENV_NAME_VALUE
+        else:
+            allowed = ENV_VALUE
+        if not sep or not ENV_KEY.fullmatch(key) or not allowed.fullmatch(value):
+            raise HaError(f'Refused unsafe environment line for {key[:40]!r}')
+
+
+def merge_runtime_env(standby_env_text: str, primary_env_text: str) -> str:
+    """Merge primary shared env settings onto standby while preserving standby credentials."""
+    if not isinstance(standby_env_text, str) or not isinstance(primary_env_text, str):
+        raise HaError('Invalid environment content')
+    check_env_text(primary_env_text)
+
+    local_protected: dict[str, str] = {}
+    for line in standby_env_text.splitlines():
+        key, sep, value = line.partition('=')
+        k = key.strip()
+        if sep and k in PROTECTED_ENV_KEYS:
+            local_protected[k] = value
+
+    if not local_protected.get('DB_USER') or not local_protected.get('DB_PASS'):
+        raise HaError('Standby runtime database credentials (DB_USER/DB_PASS) are missing')
+
+    merged_lines: list[str] = []
+    for line in primary_env_text.splitlines():
+        key, sep, _ = line.partition('=')
+        k = key.strip() if sep else ''
+        if k in PROTECTED_ENV_KEYS or k.startswith('MIGRATOR_DB_'):
+            continue
+        merged_lines.append(line)
+
+    for k in PROTECTED_ENV_KEYS:
+        if k in local_protected:
+            merged_lines.append(f'{k}={local_protected[k]}')
+
+    return '\n'.join(merged_lines) + '\n'
+
+
+def _clean_tar_path(name: str) -> str:
+    p = name[2:] if name.startswith('./') else name
+    p = p.rstrip('/')
+    if not p or p.startswith('/') or '\\' in p or '\x00' in p or any(s in ('', '.', '..') for s in p.split('/')):
+        raise HaError(f'Refused unsafe archive path: {name!r}')
+    return p
+
+
+def _tar_root_of(path: str) -> str | None:
+    if path in HA_ALLOWED_FILES:
+        return path
+    for root in HA_ALLOWED_ROOTS:
+        if path == root or path.startswith(root + '/'):
+            return root
+    return None
+
+
+def _is_tar_parent_dir(path: str) -> bool:
+    return any(a == path or a.startswith(path + '/') for a in HA_ALLOWED_ROOTS + HA_ALLOWED_FILES)
+
+
+def validate_tar_members(members, reader=None) -> list[tuple[tarfile.TarInfo, str]]:
+    """Validate tar members against path traversal, escaping symlinks, devices, hardlinks, and #exec."""
+    tar_obj = members if isinstance(members, tarfile.TarFile) else None
+    validated: list[tuple[tarfile.TarInfo, str]] = []
+    total_size = 0
+
+    for entry in members:
+        inline_data = None
+        if isinstance(entry, tuple) and len(entry) == 2:
+            member, inline_data = entry
+        else:
+            member = entry
+        if not isinstance(member, tarfile.TarInfo):
+            raise HaError('Invalid tar member entry')
+
+        path = _clean_tar_path(member.name)
+        if path == 'etc/ai-pbx-migrator.env' or path.startswith('etc/ai-pbx-migrator.env/'):
+            raise HaError('Refused migrator credential file in HA archive')
+        if path == 'var/lib/aipbx-vpn/run' or path.startswith('var/lib/aipbx-vpn/run/'):
+            raise HaError('Refused runtime VPN socket directory in HA archive')
+
+        root = _tar_root_of(path)
+        if root is None:
+            if member.isdir() and _is_tar_parent_dir(path):
+                validated.append((member, path))
+                continue
+            raise HaError(f'Refused path outside HA allowlist: {path}')
+
+        if member.islnk():
+            raise HaError(f'Refused hardlink in HA archive: {path}')
+        if not (member.isfile() or member.isdir() or member.issym()):
+            raise HaError(f'Refused special/device file in HA archive: {path}')
+
+        if member.issym():
+            if root in HA_ALLOWED_FILES:
+                raise HaError(f'Refused symlink for protected file: {path}')
+            if '\x00' in member.linkname or member.linkname.startswith('/'):
+                raise HaError(f'Refused absolute symlink in HA archive: {path}')
+            resolved = posixpath.normpath(posixpath.join(posixpath.dirname(path), member.linkname))
+            if not (resolved == root or resolved.startswith(root + '/')):
+                raise HaError(f'Refused symlink escaping root {root}: {path} -> {member.linkname}')
+
+        if member.size < 0:
+            raise HaError(f'Refused negative size member: {path}')
+        total_size += member.size
+        if total_size > MAX_CONFIG_BYTES:
+            raise HaError('Refused HA archive exceeding maximum size')
+
+        if member.isfile():
+            content: bytes | None = inline_data
+            if content is None and hasattr(member, '_ha_data'):
+                content = getattr(member, '_ha_data')
+            if content is None and reader is not None:
+                content = reader(member)
+            if content is None and tar_obj is not None:
+                extracted = tar_obj.extractfile(member)
+                content = extracted.read() if extracted is not None else b''
+            if content is not None:
+                if path.startswith('etc/asterisk/') and EXEC_DIRECTIVE.search(content):
+                    raise HaError(f'Refused #exec directive in {path}')
+                if path == 'etc/ai-pbx.env':
+                    check_env_text(content.decode('utf-8', 'strict'))
+
+        validated.append((member, path))
+
+    return validated
+
+
+def render_authorized_keys_line(peer_ip: str, pubkey: str) -> str:
+    """Render a forced-command OpenSSH authorized_keys entry pinned to peer IP/host."""
+    clean_peer = validate_ip_or_host(peer_ip)
+    clean_pubkey = validate_ssh_pubkey(pubkey)
+    return (
+        f'restrict,from="{clean_peer}",command="/usr/local/sbin/aipbx-ha receive" '
+        f'{clean_pubkey}'
+    )
+
+
+def render_keepalived_conf(cfg: dict) -> str:
+    """Render Keepalived VRRP config with chk_aipbx health script and mandatory nopreempt."""
+    if not isinstance(cfg, dict):
+        raise HaError('Invalid Keepalived configuration payload')
+    iface = validate_interface(cfg.get('interface', ''))
+    vip_cidr = validate_vip_cidr(cfg.get('vip_cidr', ''))
+
+    vrid_raw = cfg.get('virtual_router_id', 51)
+    if isinstance(vrid_raw, bool) or not isinstance(vrid_raw, (int, str)) or not re.fullmatch(r'[0-9]{1,3}', str(vrid_raw)):
+        raise HaError('Invalid virtual_router_id')
+    vrid = int(vrid_raw)
+    if not 1 <= vrid <= 255:
+        raise HaError('virtual_router_id must be between 1 and 255')
+
+    prio_raw = cfg.get('priority', 100)
+    if isinstance(prio_raw, bool) or not isinstance(prio_raw, (int, str)) or not re.fullmatch(r'[0-9]{1,3}', str(prio_raw)):
+        raise HaError('Invalid VRRP priority')
+    priority = int(prio_raw)
+    if not 1 <= priority <= 254:
+        raise HaError('priority must be between 1 and 254')
+
+    auth_pass = str(cfg.get('auth_pass') or '').strip()
+    if not auth_pass or not RE_AUTH_PASS.fullmatch(auth_pass):
+        raise HaError('auth_pass must be 1..8 safe ASCII characters')
+
+    unicast_peer = str(cfg.get('unicast_peer') or '').strip()
+    unicast_block = ''
+    if unicast_peer:
+        try:
+            peer_ip = str(ipaddress.ip_address(unicast_peer))
+        except ValueError as exc:
+            raise HaError('Invalid unicast_peer IP address') from exc
+        unicast_block = f'    unicast_peer {{\n        {peer_ip}\n    }}\n'
+
+    return (
+        f'{KEEPALIVED_MANAGED_MARKER}\n'
+        'vrrp_script chk_aipbx {\n'
+        '    script "/usr/local/sbin/aipbx-ha vrrp-check"\n'
+        '    interval 2\n'
+        '    timeout 2\n'
+        '    fall 2\n'
+        '    rise 2\n'
+        '}\n\n'
+        'vrrp_instance VI_AIPBX {\n'
+        '    state BACKUP\n'
+        f'    interface {iface}\n'
+        f'    virtual_router_id {vrid}\n'
+        f'    priority {priority}\n'
+        '    advert_int 1\n'
+        '    nopreempt\n'
+        '    authentication {\n'
+        '        auth_type PASS\n'
+        f'        auth_pass {auth_pass}\n'
+        '    }\n'
+        f'{unicast_block}'
+        '    virtual_ipaddress {\n'
+        f'        {vip_cidr}\n'
+        '    }\n'
+        '    track_script {\n'
+        '        chk_aipbx\n'
+        '    }\n'
+        '    notify_master "/usr/local/sbin/aipbx-ha vrrp-notify MASTER"\n'
+        '    notify_backup "/usr/local/sbin/aipbx-ha vrrp-notify BACKUP"\n'
+        '    notify_fault "/usr/local/sbin/aipbx-ha vrrp-notify FAULT"\n'
+        '}\n'
+    )
+
+
+def pubkey_fingerprint(pubkey: str) -> str:
+    """Compute OpenSSH SHA256:<digest> fingerprint from a validated public key line."""
+    if not pubkey:
+        return ''
+    parts = pubkey.strip().split()
+    if len(parts) < 2:
+        return ''
+    try:
+        raw = base64.b64decode(parts[1].encode('ascii'), validate=True)
+    except Exception:
+        return ''
+    digest = base64.b64encode(hashlib.sha256(raw).digest()).decode('ascii').rstrip('=')
+    return f'SHA256:{digest}'
+
+
+def render_boot_guard_unit() -> str:
+    """Render systemd oneshot unit preventing split-brain when a downed primary reboots."""
+    return (
+        f'{HA_MANAGED_UNIT_MARKER}\n'
+        '[Unit]\n'
+        'Description=AiPBX HA Boot Split-Brain Guard\n'
+        'After=network-online.target ssh.service\n'
+        'Wants=network-online.target\n'
+        'Before=asterisk.service aipbx-webhook-worker.service aipbx-call-events.service aipbx-agi.service aipbx-chat.service aipbx-signaling.service\n\n'
+        '[Service]\n'
+        'Type=oneshot\n'
+        'Environment=HOME=/root\n'
+        'ExecStart=/usr/local/sbin/aipbx-ha boot-guard\n'
+        'TimeoutStartSec=30\n\n'
+        '[Install]\n'
+        'WantedBy=multi-user.target\n'
+    )
+
+
+def render_watchdog_unit() -> str:
+    """Render systemd daemon unit running the automatic failover/failback watchdog."""
+    return (
+        f'{HA_MANAGED_UNIT_MARKER}\n'
+        '[Unit]\n'
+        'Description=AiPBX HA Auto-Failover & Failback Watchdog\n'
+        f'After=network-online.target {BOOT_GUARD_UNIT_NAME}\n'
+        'Wants=network-online.target\n\n'
+        '[Service]\n'
+        'Type=simple\n'
+        'Environment=HOME=/root\n'
+        'ExecStart=/usr/local/sbin/aipbx-ha watchdog\n'
+        'Restart=on-failure\n'
+        'RestartSec=3\n\n'
+        '[Install]\n'
+        'WantedBy=multi-user.target\n'
+    )
+
+
+def install_watchdog_units(paths: HaPaths, enabled: bool, run_systemctl: bool = True) -> None:
+    """Install and enable/restart or disable the HA boot-guard and watchdog systemd units."""
+    boot_unit = paths.systemd_dir / BOOT_GUARD_UNIT_NAME
+    wd_unit = paths.systemd_dir / WATCHDOG_UNIT_NAME
+    paths.systemd_dir.mkdir(mode=0o755, parents=True, exist_ok=True)
+    atomic_write_bytes(boot_unit, render_boot_guard_unit().encode('utf-8'), mode=0o644)
+    atomic_write_bytes(wd_unit, render_watchdog_unit().encode('utf-8'), mode=0o644)
+
+    if run_systemctl and _systemctl_available():
+        _run(['systemctl', 'daemon-reload'], check=False, timeout=30)
+        if enabled:
+            _run(['systemctl', 'enable', BOOT_GUARD_UNIT_NAME], check=False, timeout=20)
+            _run(['systemctl', 'enable', WATCHDOG_UNIT_NAME], check=False, timeout=20)
+            _run(['systemctl', 'reset-failed', WATCHDOG_UNIT_NAME], check=False, timeout=15)
+            _run(['systemctl', 'restart', WATCHDOG_UNIT_NAME], check=True, timeout=30)
+        else:
+            _run(['systemctl', 'disable', '--now', WATCHDOG_UNIT_NAME], check=False, timeout=30)
+            _run(['systemctl', 'disable', BOOT_GUARD_UNIT_NAME], check=False, timeout=20)
+
+
+def remove_watchdog_units(paths: HaPaths, run_systemctl: bool = True) -> None:
+    """Stop, disable, and remove managed HA watchdog and boot-guard systemd units."""
+    if run_systemctl and _systemctl_available():
+        _run(['systemctl', 'disable', '--now', WATCHDOG_UNIT_NAME], check=False, timeout=30)
+        _run(['systemctl', 'disable', BOOT_GUARD_UNIT_NAME], check=False, timeout=20)
+    for name in (WATCHDOG_UNIT_NAME, BOOT_GUARD_UNIT_NAME):
+        unit_file = paths.systemd_dir / name
+        if unit_file.is_file() and not unit_file.is_symlink():
+            try:
+                if HA_MANAGED_UNIT_MARKER in unit_file.read_text(encoding='utf-8', errors='replace'):
+                    unit_file.unlink()
+            except OSError:
+                pass
+    if run_systemctl and _systemctl_available():
+        _run(['systemctl', 'daemon-reload'], check=False, timeout=30)
+
+
+# ------------------------------------------------------------------ safe filesystem & logging
+
+
+def _www_data_gid() -> int:
+    if os.geteuid() != 0:
+        return os.getegid()
+    try:
+        return grp.getgrnam('www-data').gr_gid
+    except KeyError:
+        return os.getegid()
+
+
+def _asterisk_ids() -> tuple[int, int]:
+    if os.geteuid() != 0:
+        return os.geteuid(), os.getegid()
+    try:
+        return pwd.getpwnam('asterisk').pw_uid, grp.getgrnam('asterisk').gr_gid
+    except KeyError:
+        return os.geteuid(), os.getegid()
+
+
+def _www_data_ids() -> tuple[int, int]:
+    if os.geteuid() != 0:
+        return os.geteuid(), os.getegid()
+    try:
+        return pwd.getpwnam('www-data').pw_uid, grp.getgrnam('www-data').gr_gid
+    except KeyError:
+        return os.geteuid(), os.getegid()
+
+
+def _clear_acl(fd: int, default: bool = False) -> None:
+    names = ('system.posix_acl_access', 'system.posix_acl_default') if default else ('system.posix_acl_access',)
+    for name in names:
+        try:
+            os.removexattr(fd, name)
+        except OSError as err:
+            if err.errno not in (errno.ENODATA, errno.ENOTSUP, errno.EINVAL):
+                raise
+
+
+def _secure_dir(path: Path, gid: int, mode: int) -> None:
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(fd)
+        if info.st_uid != os.geteuid() or info.st_mode & 0o022:
+            raise HaError(f'Unsafe state directory ownership/permissions: {path}')
+        os.fchmod(fd, 0o700)
+        _clear_acl(fd)
+        if os.geteuid() == 0:
+            os.fchown(fd, 0, gid)
+        os.fchmod(fd, mode)
+    finally:
+        os.close(fd)
+
+
+def ensure_state_dirs(paths: HaPaths) -> None:
+    www_gid = _www_data_gid()
+    _secure_dir(paths.state_dir, www_gid, 0o750)
+    _secure_dir(paths.private_dir, os.getegid(), 0o700)
+
+
+def atomic_write_bytes(path: Path, data: bytes, mode: int = 0o600, uid: int | None = None, gid: int | None = None) -> None:
+    path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    if path.is_symlink():
+        path.unlink()
+    fd, tmp_name = tempfile.mkstemp(prefix=f'.{path.name}.', dir=path.parent)
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, 'wb') as out:
+            out.write(data)
+            out.flush()
+            os.fsync(out.fileno())
+            if os.geteuid() == 0:
+                os.fchown(out.fileno(), 0 if uid is None else uid, os.getegid() if gid is None else gid)
+            os.fchmod(out.fileno(), mode)
+        os.replace(tmp_path, path)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
+def atomic_write_json(path: Path, payload: dict, mode: int = 0o600, gid: int | None = None) -> None:
+    encoded = (json.dumps(payload, indent=2, sort_keys=True) + '\n').encode('utf-8')
+    atomic_write_bytes(path, encoded, mode=mode, gid=gid)
+
+
+def ensure_safe_log_file(log_path: Path) -> None:
+    """Prepare /var/log/aipbx/ha.log safely without following symlinks (aipbx-log-init pattern)."""
+    directory = log_path.parent
+    directory.mkdir(mode=0o750, parents=True, exist_ok=True)
+    www_gid = _www_data_gid()
+    dir_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        if os.geteuid() == 0:
+            os.fchown(dir_fd, 0, www_gid)
+        os.fchmod(dir_fd, 0o750)
+        _clear_acl(dir_fd, default=True)
+
+        name = log_path.name
+        try:
+            st = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            st = None
+
+        if st is not None and stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and st.st_uid == os.geteuid() and not (st.st_mode & 0o022):
+            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
+            try:
+                _clear_acl(fd)
+                os.fchmod(fd, 0o600)
+                if os.geteuid() == 0:
+                    os.fchown(fd, 0, www_gid)
+                os.fchmod(fd, 0o640)
+            finally:
+                os.close(fd)
+            return
+
+        tmp = f'.{name}.{secrets.token_hex(8)}'
+        tfd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dir_fd)
+        try:
+            with os.fdopen(tfd, 'wb') as out:
+                out.flush()
+                os.fsync(out.fileno())
+                if os.geteuid() == 0:
+                    os.fchown(out.fileno(), 0, www_gid)
+                os.fchmod(out.fileno(), 0o640)
+            os.replace(tmp, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+        finally:
+            try:
+                os.unlink(tmp, dir_fd=dir_fd)
+            except FileNotFoundError:
+                pass
+    finally:
+        os.close(dir_fd)
+
+
+def ha_log(message: str, paths: HaPaths) -> None:
+    line = f"{time.strftime('%Y-%m-%d %H:%M:%S')} {message}\n"
+    try:
+        ensure_safe_log_file(paths.log_file)
+        fd = os.open(paths.log_file, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW, 0o640)
+        with os.fdopen(fd, 'a', encoding='utf-8') as f:
+            f.write(line)
+    except OSError:
+        pass
+
+
+def read_json(path: Path, default=None):
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+        return data if isinstance(data, dict) else (default if default is not None else {})
+    except (FileNotFoundError, ValueError, OSError):
+        return {} if default is None else default
+
+
+def read_env_value(env_path: Path, key: str, default: str = '') -> str:
+    try:
+        lines = env_path.read_text(encoding='utf-8', errors='replace').splitlines()
+    except OSError:
+        return default
+    found = default
+    for raw in lines:
+        s = raw.strip()
+        if not s or s.startswith('#') or '=' not in s:
+            continue
+        k, _, v = s.partition('=')
+        if k.strip() == key:
+            v = v.strip()
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in ('"', "'"):
+                v = v[1:-1]
+            found = v
+    return found
+
+
+def read_local_version(paths: HaPaths) -> str:
+    candidates = [paths.version_path]
+    if paths.version_path == Path(VERSION_PATH):
+        env_dir = os.environ.get('AIPBX_INSTALL_DIR', '').strip()
+        if env_dir:
+            candidates.insert(0, Path(env_dir) / 'VERSION')
+        html = Path('/var/www/html')
+        if html.exists():
+            candidates.append(html.resolve().parent / 'VERSION')
+    for candidate in candidates:
+        try:
+            return candidate.read_text(encoding='utf-8').strip()
+        except OSError:
+            continue
+    return ''
+
+
+def _resolve_install_dir() -> Path:
+    env_dir = os.environ.get('AIPBX_INSTALL_DIR', '').strip()
+    if env_dir:
+        return Path(env_dir)
+    html = Path('/var/www/html')
+    if html.exists():
+        return html.resolve().parent
+    return Path('/opt/aipbx')
+
+
+def acquire_lock(lock_path: Path, nonblocking: bool = False):
+    lock_path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    stream = os.fdopen(fd, 'rb')
+    try:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_nlink != 1:
+            raise HaError(f'Unsafe lock file: {lock_path}')
+        os.fchmod(stream.fileno(), 0o600)
+        flags = fcntl.LOCK_EX | (fcntl.LOCK_NB if nonblocking else 0)
+        fcntl.flock(stream, flags)
+        return stream
+    except BaseException:
+        stream.close()
+        raise
+
+
+def _read_stdin_json(limit: int = MAX_STDIN_JSON_BYTES) -> dict:
+    raw = sys.stdin.buffer.read(limit + 1)
+    if len(raw) > limit:
+        raise HaError('Input JSON payload is too large')
+    if not raw.strip():
+        return {}
+    try:
+        data = json.loads(raw.decode('utf-8'))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise HaError('Invalid JSON payload on stdin') from exc
+    if not isinstance(data, dict):
+        raise HaError('Expected JSON object on stdin')
+    return data
+
+
+def _run(
+    args: list[str],
+    *,
+    input_bytes: bytes | None = None,
+    check: bool = False,
+    timeout: int = 120,
+    extra_env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess:
+    env = {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'HOME': '/root', 'LC_ALL': 'C'}
+    if extra_env:
+        env.update(extra_env)
+    res = subprocess.run(args, input=input_bytes, capture_output=True, timeout=timeout, env=env)
+    if check and res.returncode != 0:
+        err = (res.stderr or res.stdout).decode('utf-8', errors='replace').strip()[:400]
+        raise HaError(f"{args[0]} failed: {err or f'exit {res.returncode}'}")
+    return res
+
+
+def _systemctl_available() -> bool:
+    return shutil.which('systemctl') is not None and Path('/run/systemd/system').is_dir()
+
+
+def _unit_is_active(unit: str) -> bool:
+    if not _systemctl_available():
+        return False
+    res = subprocess.run(['systemctl', 'is-active', '--quiet', unit], capture_output=True, timeout=10)
+    return res.returncode == 0
+
+
+def _discover_fenced_units(paths: HaPaths, include_systemctl: bool = True) -> list[str]:
+    units: list[str] = list(FENCED_STATIC_UNITS)
+    seen = set(units)
+
+    if paths.systemd_dir.is_dir():
+        for pattern in FENCED_GLOB_PATTERNS:
+            for p in sorted(paths.systemd_dir.glob(pattern)):
+                if p.name not in seen:
+                    units.append(p.name)
+                    seen.add(p.name)
+        wants_dir = paths.systemd_dir / 'multi-user.target.wants'
+        if wants_dir.is_dir():
+            for p in sorted(wants_dir.glob('aipbx-vpn@*.service')):
+                if p.name not in seen:
+                    units.append(p.name)
+                    seen.add(p.name)
+
+    if include_systemctl and _systemctl_available():
+        for pattern in FENCED_GLOB_PATTERNS:
+            res = subprocess.run(
+                ['systemctl', 'list-units', '--all', '--no-legend', '--plain', pattern],
+                capture_output=True, text=True, timeout=10,
+            )
+            if res.returncode == 0:
+                for line in res.stdout.splitlines():
+                    parts = line.split()
+                    if parts and parts[0].endswith('.service') and parts[0] not in seen:
+                        units.append(parts[0])
+                        seen.add(parts[0])
+    return units
+
+
+def active_fenced_units(paths: HaPaths) -> list[str]:
+    if not _systemctl_available():
+        return []
+    active: list[str] = []
+    for unit in _discover_fenced_units(paths, include_systemctl=True):
+        if _unit_is_active(unit):
+            active.append(unit)
+    return active
+
+
+def _dropin_units(paths: HaPaths) -> list[str]:
+    units: list[str] = list(FENCED_STATIC_UNITS) + ['aipbx-vpn@.service']
+    seen = set(units)
+    for u in _discover_fenced_units(paths, include_systemctl=False):
+        if u not in seen:
+            units.append(u)
+            seen.add(u)
+    return units
+
+
+def apply_standby_fence(paths: HaPaths, run_systemctl: bool = True, no_block: bool = False) -> None:
+    """Create standby fence, systemd drop-ins, stop/disable active units, and fence active cron."""
+    ensure_state_dirs(paths)
+    fence_content = f"standby_fenced_at={int(time.time())}\n".encode('utf-8')
+    atomic_write_bytes(paths.fence_file, fence_content, mode=0o644, gid=_www_data_gid())
+
+    dropin_body = f"# Managed by aipbx-ha\n[Unit]\nConditionPathExists=!{paths.fence_file}\n".encode('utf-8')
+    for unit in _dropin_units(paths):
+        drop_dir = paths.systemd_dir / f'{unit}.d'
+        drop_dir.mkdir(mode=0o755, parents=True, exist_ok=True)
+        atomic_write_bytes(drop_dir / FENCE_DROPIN_NAME, dropin_body, mode=0o644)
+
+    if paths.active_cron_file.exists() and not paths.active_cron_file.is_symlink():
+        cron_bytes = paths.active_cron_file.read_bytes()
+        atomic_write_bytes(paths.fence_cron_backup, cron_bytes, mode=0o600)
+        paths.active_cron_file.unlink()
+
+    if run_systemctl and _systemctl_available():
+        _run(['systemctl', 'daemon-reload'], check=False, timeout=30)
+        stop_cmd = ['systemctl', 'stop', '--no-block'] if no_block else ['systemctl', 'stop']
+        for unit in _discover_fenced_units(paths, include_systemctl=True):
+            _run([*stop_cmd, unit], check=False, timeout=60)
+            _run(['systemctl', 'disable', unit], check=False, timeout=30)
+
+
+def remove_standby_fence(paths: HaPaths, start_units: bool = True, run_systemctl: bool = True) -> None:
+    """Remove standby fence, systemd drop-ins, restore active cron, and optionally start services."""
+    if paths.systemd_dir.is_dir():
+        for drop_dir in sorted(paths.systemd_dir.glob('*.service.d')):
+            dropin = drop_dir / FENCE_DROPIN_NAME
+            if dropin.exists() or dropin.is_symlink():
+                dropin.unlink()
+            try:
+                if not any(drop_dir.iterdir()):
+                    drop_dir.rmdir()
+            except OSError:
+                pass
+
+    paths.fence_file.unlink(missing_ok=True)
+
+    if paths.fence_cron_backup.is_file() and not paths.fence_cron_backup.is_symlink():
+        cron_bytes = paths.fence_cron_backup.read_bytes()
+        atomic_write_bytes(paths.active_cron_file, cron_bytes, mode=0o644)
+        paths.fence_cron_backup.unlink()
+
+    if run_systemctl and _systemctl_available():
+        _run(['systemctl', 'daemon-reload'], check=False, timeout=30)
+        for unit in FENCED_STATIC_UNITS:
+            _run(['systemctl', 'unmask', unit], check=False, timeout=20)
+        if start_units:
+            _start_active_node_services(paths)
+
+
+def _start_active_node_services(paths: HaPaths) -> None:
+    """Start and enable active-only services after promote or disable."""
+    if not _systemctl_available():
+        return
+    always_units = ['mariadb.service', 'asterisk.service', 'aipbx-webhook-worker.service', 'aipbx-call-events.service', 'aipbx-agi.service']
+    for unit in always_units:
+        _run(['systemctl', 'enable', unit], check=False, timeout=20)
+        _run(['systemctl', 'start', unit], check=True, timeout=60)
+
+    for opt_unit in ('aipbx-chat.service', 'aipbx-signaling.service', 'aipbx-mdns.service'):
+        if (paths.systemd_dir / opt_unit).is_file() or Path(f'/lib/systemd/system/{opt_unit}').is_file():
+            _run(['systemctl', 'enable', opt_unit], check=False, timeout=20)
+            _run(['systemctl', 'start', opt_unit], check=False, timeout=30)
+
+    cond_map = (
+        ('aipbx-dnsmasq.service', paths.netsvc_dir / 'dnsmasq.conf'),
+        ('aipbx-vsftpd.service', paths.netsvc_dir / 'vsftpd.conf'),
+        ('aipbx-syslog.service', paths.netsvc_dir / 'syslog.conf'),
+    )
+    for unit, marker in cond_map:
+        if marker.is_file():
+            _run(['systemctl', 'enable', unit], check=False, timeout=20)
+            _run(['systemctl', 'start', unit], check=False, timeout=30)
+
+    if Path('/usr/local/sbin/aipbx-vpn').is_file():
+        _run(['/usr/local/sbin/aipbx-vpn', 'reapply'], check=False, timeout=60)
+
+    if Path('/usr/local/sbin/aipbx-plugin-unit').is_file() and Path('/var/www/html/src/core/PluginManager.php').is_file():
+        res = _run([
+            '/usr/bin/php', '-r',
+            "require '/var/www/html/config.php'; "
+            "require_once '/var/www/html/src/core/PluginManager.php'; "
+            "foreach (PluginManager::allPlugins() as $p) { "
+            "if (!empty($p['enabled']) && !empty($p['is_isolated'])) { echo $p['slug'], PHP_EOL; } }",
+        ], check=False, timeout=30)
+        for slug in res.stdout.decode('utf-8', errors='replace').splitlines():
+            slug = slug.strip()
+            if re.fullmatch(r'[a-z0-9][a-z0-9-]{0,47}', slug):
+                _run(['/usr/local/sbin/aipbx-plugin-unit', 'enable', slug], check=False, timeout=60)
+
+    if _unit_is_active('coturn.service') or Path('/etc/turnserver.conf').is_file():
+        _run(['systemctl', 'try-restart', 'coturn.service'], check=False, timeout=30)
+
+
+def ensure_ssh_keypair(paths: HaPaths) -> str:
+    """Generate Ed25519 HA SSH keypair if absent and return public key line."""
+    ensure_state_dirs(paths)
+    pub_path = Path(str(paths.key_path) + '.pub')
+    if not paths.key_path.is_file() or not pub_path.is_file():
+        paths.key_path.unlink(missing_ok=True)
+        pub_path.unlink(missing_ok=True)
+        _run(
+            ['ssh-keygen', '-t', 'ed25519', '-N', '', '-C', 'aipbx-ha', '-f', str(paths.key_path)],
+            check=True,
+            timeout=20,
+        )
+    if os.geteuid() == 0:
+        os.chown(paths.key_path, 0, 0)
+        os.chown(pub_path, 0, 0)
+    os.chmod(paths.key_path, 0o600)
+    os.chmod(pub_path, 0o644)
+    return validate_ssh_pubkey(pub_path.read_text(encoding='utf-8').rstrip('\r\n'))
+
+
+def read_local_pubkey(paths: HaPaths) -> str:
+    pub_path = Path(str(paths.key_path) + '.pub')
+    if not pub_path.is_file():
+        return ''
+    try:
+        return validate_ssh_pubkey(pub_path.read_text(encoding='utf-8').rstrip('\r\n'))
+    except HaError:
+        return ''
+
+
+def update_authorized_keys(paths: HaPaths, peer_host: str | None, peer_pubkey: str | None) -> None:
+    """Write or remove the managed aipbx-ha forced-command entry in authorized_keys."""
+    ssh_dir = paths.authorized_keys_path.parent
+    ssh_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(ssh_dir, 0o700)
+
+    existing_lines: list[str] = []
+    if paths.authorized_keys_path.is_file() and not paths.authorized_keys_path.is_symlink():
+        existing_lines = paths.authorized_keys_path.read_text(encoding='utf-8', errors='replace').splitlines()
+
+    kept: list[str] = []
+    for line in existing_lines:
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if AUTHORIZED_KEYS_MARKER in stripped or 'command="/usr/local/sbin/aipbx-ha receive"' in stripped:
+            continue
+        kept.append(stripped)
+
+    if peer_host and peer_pubkey:
+        managed = render_authorized_keys_line(peer_host, peer_pubkey)
+        kept.append(f'{managed} {AUTHORIZED_KEYS_MARKER}')
+
+    content = ('\n'.join(kept) + '\n') if kept else ''
+    atomic_write_bytes(paths.authorized_keys_path, content.encode('utf-8'), mode=0o600)
+
+
+def install_ha_cron(paths: HaPaths) -> None:
+    cron_text = (
+        '# Managed by aipbx-ha\n'
+        '* * * * * root /usr/local/sbin/aipbx-ha sync --scheduled >/dev/null 2>&1\n'
+    )
+    atomic_write_bytes(paths.ha_cron_file, cron_text.encode('utf-8'), mode=0o644)
+
+
+def remove_ha_cron(paths: HaPaths) -> None:
+    paths.ha_cron_file.unlink(missing_ok=True)
+
+
+def write_job_state(paths: HaPaths, state: str, op: str, step: str) -> None:
+    ensure_state_dirs(paths)
+    payload = {
+        'state': state,
+        'op': op,
+        'step': step,
+        'updated_at': time.strftime('%Y-%m-%dT%H:%M:%S%z'),
+    }
+    atomic_write_json(paths.job_path, payload, mode=0o640, gid=_www_data_gid())
+
+
+def build_status(paths: HaPaths, cfg: dict | None = None, prev_status: dict | None = None, include_systemctl: bool = True) -> dict:
+    """Build sanitized, non-secret status dictionary matching portal & CLI contract."""
+    cfg = cfg if cfg is not None else read_json(paths.config_path)
+    prev = prev_status if prev_status is not None else read_json(paths.status_path)
+    job = read_json(paths.job_path, {'state': 'idle', 'op': '', 'step': '', 'updated_at': ''})
+
+    role = cfg.get('role', 'standalone')
+    if role not in ('standalone', 'primary', 'standby'):
+        role = 'standalone'
+
+    pubkey = read_local_pubkey(paths)
+    last_sync_at = int(prev.get('last_sync_at') or 0)
+    now = int(time.time())
+    lag_sec = max(0, now - last_sync_at) if last_sync_at > 0 else None
+
+    vip_cfg = cfg.get('vip') if isinstance(cfg.get('vip'), dict) else {}
+    prev_vip = prev.get('vip') if isinstance(prev.get('vip'), dict) else {}
+    vip_public = {
+        'enabled': bool(vip_cfg.get('enabled', False)),
+        'interface': str(vip_cfg.get('interface', '')),
+        'vip_cidr': str(vip_cfg.get('vip_cidr', '')),
+        'virtual_router_id': int(vip_cfg.get('virtual_router_id') or 51),
+        'priority': int(vip_cfg.get('priority') or (150 if role == 'primary' else 100)),
+        'unicast_peer': str(vip_cfg.get('unicast_peer', '')),
+        'vrrp_state': str(prev_vip.get('vrrp_state', '')),
+        'vrrp_updated_at': int(prev_vip.get('vrrp_updated_at') or 0),
+    }
+
+    keepalived_installed = (
+        Path('/usr/sbin/keepalived').is_file()
+        or shutil.which('keepalived') is not None
+    )
+
+    fenced_active = active_fenced_units(paths) if include_systemctl else []
+
+    wd_cfg = cfg.get('watchdog') if isinstance(cfg.get('watchdog'), dict) else {}
+    pref_default = role if role in ('primary', 'standby') else 'primary'
+    pref_role = str(wd_cfg.get('preferred_role') or pref_default)
+    if pref_role not in ('primary', 'standby'):
+        pref_role = pref_default
+    watchdog_public = {
+        'enabled': bool(wd_cfg.get('enabled', False)),
+        'preferred_role': pref_role,
+        'check_interval_sec': int(wd_cfg.get('check_interval_sec') or DEFAULT_CHECK_INTERVAL_SEC),
+        'failover_timeout_sec': int(wd_cfg.get('failover_timeout_sec') or DEFAULT_FAILOVER_TIMEOUT_SEC),
+        'auto_failback': bool(wd_cfg.get('auto_failback', False)),
+        'failback_stable_sec': int(wd_cfg.get('failback_stable_sec') or DEFAULT_FAILBACK_STABLE_SEC),
+        'failback_wait_idle': bool(wd_cfg.get('failback_wait_idle', True)),
+        'quorum_host': str(wd_cfg.get('quorum_host', '')),
+        'readdress_on_failover': bool(wd_cfg.get('readdress_on_failover', False)),
+        'failover_old_ip': str(wd_cfg.get('failover_old_ip', '')),
+        'failover_new_ip': str(wd_cfg.get('failover_new_ip', '')),
+        'service_active': _unit_is_active(WATCHDOG_UNIT_NAME) if include_systemctl else False,
+    }
+
+    prev_wd = prev.get('watchdog_state') if isinstance(prev.get('watchdog_state'), dict) else {}
+    watchdog_state = {
+        'phase': str(prev_wd.get('phase') or ('watching' if watchdog_public['enabled'] else 'disabled')),
+        'peer_down_sec': max(0, int(prev_wd.get('peer_down_sec') or 0)),
+        'peer_stable_sec': max(0, int(prev_wd.get('peer_stable_sec') or 0)),
+        'last_probe_ok': prev_wd['last_probe_ok'] if isinstance(prev_wd.get('last_probe_ok'), bool) else None,
+        'last_ping_ok': prev_wd['last_ping_ok'] if isinstance(prev_wd.get('last_ping_ok'), bool) else None,
+        'last_probe_at': int(prev_wd.get('last_probe_at') or 0),
+        'last_probe_role': str(prev_wd.get('last_probe_role') or ''),
+        'last_probe_error': str(prev_wd.get('last_probe_error') or ''),
+        'quorum_ok': prev_wd['quorum_ok'] if isinstance(prev_wd.get('quorum_ok'), bool) else None,
+        'waiting_idle': bool(prev_wd.get('waiting_idle', False)),
+        'active_calls': max(0, int(prev_wd.get('active_calls') or 0)),
+        'last_event': str(prev_wd.get('last_event') or ''),
+        'last_event_at': int(prev_wd.get('last_event_at') or 0),
+    }
+
+    status = {
+        'role': role,
+        'peer_host': str(cfg.get('peer_host', '')),
+        'ssh_port': int(cfg.get('ssh_port') or 22),
+        'has_peer_pubkey': bool(cfg.get('peer_pubkey')),
+        'has_known_hosts': bool(cfg.get('known_hosts')),
+        'promoted_at': int(cfg.get('promoted_at') or 0),
+        'pubkey': pubkey,
+        'pubkey_fingerprint': pubkey_fingerprint(pubkey),
+        'sync_interval_min': int(cfg.get('sync_interval_min') or 5),
+        'sync_media': bool(cfg.get('sync_media', False)),
+        'last_sync_at': last_sync_at,
+        'last_sync_attempt_at': int(prev.get('last_sync_attempt_at') or 0),
+        'last_sync_status': str(prev.get('last_sync_status', '')),
+        'last_sync_lag_sec': lag_sec,
+        'last_sync_bytes': int(prev.get('last_sync_bytes') or 0),
+        'last_sync_duration_ms': int(prev.get('last_sync_duration_ms') or 0),
+        'last_sync_error': str(prev.get('last_sync_error', '')),
+        'version': read_local_version(paths),
+        'peer_version': str(prev.get('peer_version', '')),
+        'peer_role': str(prev.get('peer_role', '')),
+        'standby_fenced': paths.fence_file.exists(),
+        'fenced_units_active': fenced_active,
+        'vip': vip_public,
+        'keepalived_installed': keepalived_installed,
+        'watchdog': watchdog_public,
+        'watchdog_state': watchdog_state,
+        'job': job,
+    }
+    if 'peer_reachable' in prev:
+        status['peer_reachable'] = bool(prev['peer_reachable'])
+    return status
+
+
+def save_status(paths: HaPaths, status: dict) -> dict:
+    ensure_state_dirs(paths)
+    atomic_write_json(paths.status_path, status, mode=0o640, gid=_www_data_gid())
+    return status
+
+
+# ------------------------------------------------------------------ SSH client helper
+
+
+def _ssh_call(cfg: dict, paths: HaPaths, payload: bytes, timeout: int = 3600, connect_timeout: int = 10) -> dict:
+    """Call forced-command `aipbx-ha receive` on the peer over pinned SSH."""
+    peer_host = validate_ip_or_host(cfg.get('peer_host', ''))
+    ssh_port = validate_port(cfg.get('ssh_port', 22))
+    known_hosts = validate_known_hosts(cfg.get('known_hosts', ''))
+    if not paths.key_path.is_file():
+        raise HaError('Local HA SSH private key is missing')
+
+    conn_timeout = max(1, int(connect_timeout))
+    ensure_state_dirs(paths)
+    with tempfile.TemporaryDirectory(prefix='ha-ssh.', dir=paths.private_dir) as tmp:
+        work = Path(tmp)
+        kh_file = work / 'known_hosts'
+        atomic_write_bytes(kh_file, known_hosts.encode('utf-8'), mode=0o600)
+
+        ssh_cfg_lines = [
+            'Host aipbx-ha-peer',
+            f'    Hostname {peer_host}',
+            f'    Port {ssh_port}',
+            '    User root',
+            f'    IdentityFile {paths.key_path}',
+            '    IdentitiesOnly yes',
+            '    IdentityAgent none',
+            '    BatchMode yes',
+            '    StrictHostKeyChecking yes',
+            f'    UserKnownHostsFile {kh_file}',
+            '    GlobalKnownHostsFile /dev/null',
+            f'    ConnectTimeout {conn_timeout}',
+            '    ServerAliveInterval 15',
+            '    ServerAliveCountMax 3',
+        ]
+        ssh_cfg = work / 'ssh_config'
+        atomic_write_bytes(ssh_cfg, ('\n'.join(ssh_cfg_lines) + '\n').encode('utf-8'), mode=0o600)
+
+        res = _run(
+            ['/usr/bin/ssh', '-F', str(ssh_cfg), 'aipbx-ha-peer', 'receive'],
+            input_bytes=payload,
+            check=False,
+            timeout=timeout,
+        )
+        stdout = res.stdout.decode('utf-8', errors='replace').strip()
+        stderr = res.stderr.decode('utf-8', errors='replace').strip()
+        parsed = None
+        for line in reversed(stdout.splitlines()):
+            try:
+                obj = json.loads(line)
+                if isinstance(obj, dict):
+                    parsed = obj
+                    break
+            except ValueError:
+                continue
+        if res.returncode != 0:
+            msg = (parsed or {}).get('error') or stderr or stdout or f'SSH exited with {res.returncode}'
+            raise HaError(msg[:400])
+        if not parsed or not parsed.get('ok'):
+            msg = (parsed or {}).get('error') or stderr or 'Peer rejected HA request'
+            raise HaError(msg[:400])
+        return parsed
+
+
+def _ssh_stream_sync(cfg: dict, paths: HaPaths, header: dict, files: list[Path], timeout: int = 3600) -> dict:
+    """Stream SYNC_V1 header + binary files over pinned SSH without buffering whole payload in RAM."""
+    peer_host = validate_ip_or_host(cfg.get('peer_host', ''))
+    ssh_port = validate_port(cfg.get('ssh_port', 22))
+    known_hosts = validate_known_hosts(cfg.get('known_hosts', ''))
+    if not paths.key_path.is_file():
+        raise HaError('Local HA SSH private key is missing')
+
+    ensure_state_dirs(paths)
+    with tempfile.TemporaryDirectory(prefix='ha-ssh.', dir=paths.private_dir) as tmp:
+        work = Path(tmp)
+        kh_file = work / 'known_hosts'
+        atomic_write_bytes(kh_file, known_hosts.encode('utf-8'), mode=0o600)
+        ssh_cfg_lines = [
+            'Host aipbx-ha-peer',
+            f'    Hostname {peer_host}',
+            f'    Port {ssh_port}',
+            '    User root',
+            f'    IdentityFile {paths.key_path}',
+            '    IdentitiesOnly yes',
+            '    IdentityAgent none',
+            '    BatchMode yes',
+            '    StrictHostKeyChecking yes',
+            f'    UserKnownHostsFile {kh_file}',
+            '    GlobalKnownHostsFile /dev/null',
+            '    ConnectTimeout 10',
+            '    ServerAliveInterval 15',
+            '    ServerAliveCountMax 3',
+        ]
+        ssh_cfg = work / 'ssh_config'
+        atomic_write_bytes(ssh_cfg, ('\n'.join(ssh_cfg_lines) + '\n').encode('utf-8'), mode=0o600)
+
+        env = {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'HOME': '/root', 'LC_ALL': 'C'}
+        proc = subprocess.Popen(
+            ['/usr/bin/ssh', '-F', str(ssh_cfg), 'aipbx-ha-peer', 'receive'],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=env,
+            start_new_session=True,
+        )
+        try:
+            assert proc.stdin is not None
+            proc.stdin.write((json.dumps(header, separators=(',', ':')) + '\n').encode('utf-8'))
+            for file_path in files:
+                with file_path.open('rb') as src:
+                    while True:
+                        chunk = src.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        proc.stdin.write(chunk)
+            proc.stdin.flush()
+            proc.stdin.close()
+            out_bytes, err_bytes = proc.communicate(timeout=timeout)
+        except BaseException:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.wait()
+            raise
+
+        stdout = out_bytes.decode('utf-8', errors='replace').strip()
+        stderr = err_bytes.decode('utf-8', errors='replace').strip()
+        parsed = None
+        for line in reversed(stdout.splitlines()):
+            try:
+                obj = json.loads(line)
+                if isinstance(obj, dict):
+                    parsed = obj
+                    break
+            except ValueError:
+                continue
+        if proc.returncode != 0 or not parsed or not parsed.get('ok'):
+            msg = (parsed or {}).get('error') or stderr or stdout or f'SSH sync failed (exit {proc.returncode})'
+            raise HaError(msg[:400])
+        return parsed
+
+
+# ------------------------------------------------------------------ AstDB & DB & archive helpers
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open('rb') as f:
+        while True:
+            chunk = f.read(1024 * 1024)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _export_astdb_json(astdb_path: Path) -> bytes:
+    if not astdb_path.is_file():
+        return b'{}'
+    src = sqlite3.connect(f'file:{astdb_path}?mode=ro', uri=True, timeout=10)
+    mem = sqlite3.connect(':memory:')
+    try:
+        src.backup(mem)
+        rows = mem.execute('SELECT key, value FROM astdb').fetchall()
+    except sqlite3.Error:
+        rows = []
+    finally:
+        mem.close()
+        src.close()
+    filtered = filter_astdb_entries({str(k): str(v) for k, v in rows})
+    return json.dumps(filtered, ensure_ascii=False, sort_keys=True).encode('utf-8')
+
+
+def _import_astdb_json(astdb_path: Path, raw_json: bytes, check_asterisk: bool = True) -> None:
+    if check_asterisk and _unit_is_active('asterisk.service'):
+        raise HaError('Refused to write AstDB while asterisk.service is active')
+    data = json.loads(raw_json.decode('utf-8'))
+    if not isinstance(data, dict):
+        raise HaError('Invalid AstDB JSON payload')
+    filtered = filter_astdb_entries({str(k): str(v) for k, v in data.items()})
+
+    astdb_path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    ast_uid, ast_gid = _asterisk_ids()
+    fd, tmp_name = tempfile.mkstemp(prefix='.astdb-ha-', dir=astdb_path.parent)
+    os.close(fd)
+    tmp_path = Path(tmp_name)
+    try:
+        conn = sqlite3.connect(str(tmp_path), timeout=10)
+        try:
+            conn.execute('CREATE TABLE astdb (key VARCHAR(256), value VARCHAR(256), PRIMARY KEY(key))')
+            conn.executemany(
+                'INSERT INTO astdb (key, value) VALUES (?, ?)',
+                [(str(k)[:256], str(v)[:256]) for k, v in filtered.items()],
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        if os.geteuid() == 0:
+            os.chown(tmp_path, ast_uid, ast_gid)
+        os.chmod(tmp_path, 0o660)
+        for suffix in ('-wal', '-shm', '-journal'):
+            Path(str(astdb_path) + suffix).unlink(missing_ok=True)
+        os.replace(tmp_path, astdb_path)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
+def _dump_mariadb_gz(db_name: str, out_gz: Path) -> None:
+    if not RE_DB_NAME.fullmatch(db_name):
+        raise HaError(f'Invalid DB_NAME: {db_name}')
+    env = {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'HOME': '/root', 'LC_ALL': 'C'}
+    proc = subprocess.Popen(
+        [
+            'mysqldump', '--single-transaction', '--routines', '--triggers',
+            '--events', '--hex-blob', '--databases', db_name,
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=env,
+        start_new_session=True,
+    )
+    tail = b''
+    try:
+        assert proc.stdout is not None
+        with gzip.open(out_gz, 'wb') as gz:
+            while True:
+                chunk = proc.stdout.read(1024 * 1024)
+                if not chunk:
+                    break
+                gz.write(chunk)
+                tail = (tail + chunk)[-4096:]
+        _, err_bytes = proc.communicate(timeout=3600)
+    except BaseException:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.wait()
+        raise
+    if proc.returncode != 0 or b'Dump completed' not in tail:
+        err = err_bytes.decode('utf-8', errors='replace').strip()[:300]
+        raise HaError(f'mysqldump failed: {err or "incomplete dump"}')
+
+
+def _validate_dump_gz(dump_gz: Path) -> None:
+    size = 0
+    tail = b''
+    try:
+        with gzip.open(dump_gz, 'rb') as f:
+            while True:
+                block = f.read(1024 * 1024)
+                if not block:
+                    break
+                size += len(block)
+                if size > MAX_DB_BYTES:
+                    raise HaError('Database dump exceeds maximum allowed size')
+                tail = (tail + block)[-4096:]
+    except (OSError, EOFError) as exc:
+        raise HaError(f'Corrupt database dump: {exc}') from exc
+    if b'Dump completed' not in tail:
+        raise HaError('Database dump is incomplete')
+
+
+def _strip_sql_definers(line: bytes) -> bytes:
+    if re.match(rb'^/\*!50013 DEFINER=.* SQL SECURITY (?:DEFINER|INVOKER) \*/\r?\n?\Z', line):
+        return b''
+    line = re.sub(rb'/\*!50(?:017|020|117) DEFINER=[^*]*\*/ ?', b'', line)
+    line = re.sub(rb'^CREATE DEFINER=`[^`]*`@`[^`]*` ', b'CREATE ', line)
+    return line
+
+
+def _restore_mariadb_gz(paths: HaPaths, dump_gz: Path) -> None:
+    db_name = read_env_value(paths.env_file, 'DB_NAME', 'asterisk')
+    if not RE_DB_NAME.fullmatch(db_name):
+        db_name = 'asterisk'
+
+    user = read_env_value(paths.migrator_env_file, 'MIGRATOR_DB_USER')
+    password = read_env_value(paths.migrator_env_file, 'MIGRATOR_DB_PASS')
+    if not user or not password:
+        raise HaError('Migrator database credentials missing in /etc/ai-pbx-migrator.env')
+    if not RE_DB_USER.fullmatch(user) or user.lower() in RESERVED_DB_USERS:
+        raise HaError('Invalid or reserved migrator database user')
+
+    _run(
+        [
+            'mysql', '-e',
+            f'DROP DATABASE IF EXISTS `{db_name}`; CREATE DATABASE `{db_name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci',
+        ],
+        check=True,
+        timeout=120,
+    )
+
+    cnf_fd, cnf_name = tempfile.mkstemp(prefix='.ha-mycnf-', dir=paths.private_dir)
+    os.close(cnf_fd)
+    cnf_path = Path(cnf_name)
+    try:
+        esc_user = user.replace('\\', '\\\\').replace('"', '\\"')
+        esc_pass = password.replace('\\', '\\\\').replace('"', '\\"')
+        atomic_write_bytes(cnf_path, f'[client]\nuser="{esc_user}"\npassword="{esc_pass}"\n'.encode('utf-8'), mode=0o600)
+
+        env = {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'HOME': '/root', 'LC_ALL': 'C'}
+        proc = subprocess.Popen(
+            ['mysql', f'--defaults-extra-file={cnf_path}', '--binary-mode', '--one-database', db_name],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=env,
+            start_new_session=True,
+        )
+        try:
+            assert proc.stdin is not None
+            with gzip.open(dump_gz, 'rb') as gz:
+                for line in gz:
+                    cleaned = _strip_sql_definers(line)
+                    if cleaned:
+                        proc.stdin.write(cleaned)
+            proc.stdin.flush()
+            proc.stdin.close()
+            _, err_bytes = proc.communicate(timeout=3600)
+        except BaseException:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.wait()
+            raise
+        if proc.returncode != 0:
+            err = err_bytes.decode('utf-8', errors='replace').strip()[:400]
+            raise HaError(f'Database restore failed: {err or f"exit {proc.returncode}"}')
+    finally:
+        cnf_path.unlink(missing_ok=True)
+
+    check = _run(['mysql', '-N', db_name, '-e', 'SELECT COUNT(*) FROM sys_users'], check=True, timeout=30)
+    count_str = check.stdout.decode('utf-8', errors='replace').strip()
+    if not re.fullmatch(r'[1-9][0-9]*', count_str):
+        raise HaError('Restored database failed sys_users verification')
+
+
+def _build_config_tar(paths: HaPaths, out_tgz: Path, sync_media: bool) -> dict[str, str]:
+    """Package allowed AiPBX files and directories into config.tgz."""
+    rel_sources: list[tuple[Path, str]] = [
+        (paths.env_file, 'etc/ai-pbx.env'),
+        (paths.settings_key_path, 'var/lib/aipbx/settings.key'),
+        (Path('/etc/asterisk'), 'etc/asterisk'),
+        (Path('/etc/letsencrypt'), 'etc/letsencrypt'),
+        (Path('/etc/ssl/aipbx'), 'etc/ssl/aipbx'),
+        (Path('/etc/aipbx'), 'etc/aipbx'),
+        (Path('/var/lib/aipbx/plugins'), 'var/lib/aipbx/plugins'),
+        (Path('/var/lib/aipbx-vpn'), 'var/lib/aipbx-vpn'),
+        (paths.brand_dir.resolve() if paths.brand_dir.exists() else paths.brand_dir, 'var/www/html/assets/images/brand'),
+        (Path('/var/lib/asterisk/sounds/custom'), 'var/lib/asterisk/sounds/custom'),
+        (Path('/var/lib/asterisk/moh/custom'), 'var/lib/asterisk/moh/custom'),
+    ]
+    if sync_media:
+        rel_sources.extend([
+            (Path('/var/spool/asterisk/monitor'), 'var/spool/asterisk/monitor'),
+            (Path('/var/spool/asterisk/voicemail'), 'var/spool/asterisk/voicemail'),
+            (Path('/var/www/faxes'), 'var/www/faxes'),
+            (Path('/var/lib/aipbx/chat_files'), 'var/lib/aipbx/chat_files'),
+            (Path('/var/lib/aipbx/tts'), 'var/lib/aipbx/tts'),
+        ])
+
+    def _tar_filter(info: tarfile.TarInfo) -> tarfile.TarInfo | None:
+        arc = _clean_tar_path(info.name)
+        if arc in SKIP_ON_RECEIVE_ASTERISK or arc == 'etc/ai-pbx-migrator.env':
+            return None
+        if arc == 'var/lib/aipbx-vpn/run' or arc.startswith('var/lib/aipbx-vpn/run/'):
+            return None
+        return info
+
+    manifest: dict[str, str] = {}
+    with tarfile.open(out_tgz, 'w:gz') as tar:
+        for src_path, arc_prefix in rel_sources:
+            if not src_path.exists():
+                continue
+            tar.add(str(src_path), arcname=arc_prefix, recursive=True, filter=_tar_filter)
+            if src_path.is_file():
+                manifest[arc_prefix] = _sha256_file(src_path)
+    return manifest
+
+
+def _extract_tar_member(tar: tarfile.TarFile, member: tarfile.TarInfo, dest_path: Path) -> None:
+    dest_path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    if member.isdir():
+        dest_path.mkdir(mode=member.mode & 0o777 or 0o755, parents=True, exist_ok=True)
+        return
+    if member.issym():
+        if dest_path.exists() or dest_path.is_symlink():
+            dest_path.unlink()
+        os.symlink(member.linkname, dest_path)
+        return
+    if member.isfile():
+        src = tar.extractfile(member)
+        if src is None:
+            return
+        data = src.read()
+        uid = None
+        gid = None
+        if os.geteuid() == 0:
+            try:
+                uid = pwd.getpwnam(member.uname).pw_uid if member.uname else member.uid
+            except KeyError:
+                uid = member.uid
+            try:
+                gid = grp.getgrnam(member.gname).gr_gid if member.gname else member.gid
+            except KeyError:
+                gid = member.gid
+        atomic_write_bytes(dest_path, data, mode=(member.mode & 0o777) or 0o644, uid=uid, gid=gid)
+
+
+def _extract_config_tar(paths: HaPaths, tar_path: Path) -> None:
+    root_fs = Path('/')
+    brand_real = paths.brand_dir.resolve() if paths.brand_dir.exists() else paths.brand_dir
+    with tarfile.open(tar_path, 'r:gz') as tar:
+        validated = validate_tar_members(tar)
+        for member, path in validated:
+            if path in SKIP_ON_RECEIVE_ASTERISK or path == 'etc/ai-pbx-migrator.env':
+                continue
+            if path == 'etc/ai-pbx.env':
+                if not member.isfile():
+                    continue
+                extracted = tar.extractfile(member)
+                primary_env = extracted.read().decode('utf-8', 'strict') if extracted else ''
+                current_env = paths.env_file.read_text(encoding='utf-8') if paths.env_file.is_file() else ''
+                merged = merge_runtime_env(current_env, primary_env)
+                _, ast_gid = _asterisk_ids()
+                atomic_write_bytes(paths.env_file, merged.encode('utf-8'), mode=0o640, gid=ast_gid)
+                continue
+
+            if path == 'var/www/html/assets/images/brand' or path.startswith('var/www/html/assets/images/brand/'):
+                rel = path[len('var/www/html/assets/images/brand'):].lstrip('/')
+                dest = brand_real / rel if rel else brand_real
+                _extract_tar_member(tar, member, dest)
+                if os.geteuid() == 0 and dest.exists():
+                    w_uid, w_gid = _www_data_ids()
+                    os.chown(dest, w_uid, w_gid)
+                continue
+
+            if path == 'var/lib/aipbx/settings.key':
+                if not member.isfile():
+                    continue
+                _extract_tar_member(tar, member, paths.settings_key_path)
+                if paths.settings_key_path.is_file():
+                    w_uid, w_gid = _www_data_ids()
+                    if os.geteuid() == 0:
+                        os.chown(paths.settings_key_path, w_uid, w_gid)
+                    os.chmod(paths.settings_key_path, 0o600)
+                continue
+
+            if member.isdir() and _tar_root_of(path) is None:
+                continue
+
+            dest = root_fs / path
+            parent_real = Path(os.path.realpath(dest.parent))
+            root = _tar_root_of(path)
+            if root is not None:
+                allowed = Path(os.path.realpath(root_fs / Path(root).parent if root in HA_ALLOWED_FILES else root_fs / root))
+                if not (parent_real == allowed or str(parent_real).startswith(str(allowed) + os.sep) or str(allowed).startswith(str(parent_real) + os.sep)):
+                    raise HaError(f'Refused path escaping root: {path}')
+
+            _extract_tar_member(tar, member, dest)
+
+
+# ------------------------------------------------------------------ subcommands
+
+
+def cmd_init_primary(args: list[str], paths: HaPaths = HaPaths(), run_systemctl: bool = True) -> int:
+    if any(a != '--stdin-json' for a in args):
+        raise HaError('Usage: init-primary [--stdin-json]')
+    data = _read_stdin_json() if ('--stdin-json' in args or not sys.stdin.isatty()) else {}
+    peer_host = validate_ip_or_host(data.get('peer_host', ''))
+    ssh_port = validate_port(data.get('ssh_port', 22))
+    known_hosts = validate_known_hosts(data.get('known_hosts', ''))
+    interval_raw = data.get('sync_interval_min', 5)
+    if isinstance(interval_raw, bool) or not isinstance(interval_raw, (int, str)) or not re.fullmatch(r'[0-9]{1,4}', str(interval_raw)):
+        raise HaError('Invalid sync_interval_min')
+    sync_interval_min = int(interval_raw)
+    if not 1 <= sync_interval_min <= 1440:
+        raise HaError('sync_interval_min must be between 1 and 1440')
+    sync_media = bool(data.get('sync_media', False))
+
+    ensure_state_dirs(paths)
+    ensure_ssh_keypair(paths)
+    existing = read_json(paths.config_path)
+    raw_peer_pubkey = str(data.get('peer_pubkey') or '').strip()
+    peer_pubkey = validate_ssh_pubkey(raw_peer_pubkey) if raw_peer_pubkey else str(existing.get('peer_pubkey') or '')
+
+    cfg = {
+        'role': 'primary',
+        'peer_host': peer_host,
+        'ssh_port': ssh_port,
+        'known_hosts': known_hosts,
+        'sync_interval_min': sync_interval_min,
+        'sync_media': sync_media,
+        'vip': existing.get('vip', {}),
+        'promoted_at': int(existing.get('promoted_at') or int(time.time())),
+    }
+    if peer_pubkey:
+        cfg['peer_pubkey'] = peer_pubkey
+        update_authorized_keys(paths, peer_host, peer_pubkey)
+    if isinstance(existing.get('watchdog'), dict) and existing['watchdog']:
+        cfg['watchdog'] = existing['watchdog']
+    atomic_write_json(paths.config_path, cfg, mode=0o600)
+    if paths.fence_file.exists():
+        remove_standby_fence(paths, start_units=False, run_systemctl=run_systemctl)
+    install_ha_cron(paths)
+
+    status = save_status(paths, build_status(paths, cfg=cfg, include_systemctl=run_systemctl))
+    ha_log(f'Configured node as primary (peer={peer_host}:{ssh_port}, interval={sync_interval_min}m)', paths)
+    print(json.dumps(status, indent=2))
+    return 0
+
+
+def cmd_init_standby(args: list[str], paths: HaPaths = HaPaths(), run_systemctl: bool = True) -> int:
+    if any(a != '--stdin-json' for a in args):
+        raise HaError('Usage: init-standby [--stdin-json]')
+    data = _read_stdin_json() if ('--stdin-json' in args or not sys.stdin.isatty()) else {}
+    peer_host = validate_ip_or_host(data.get('peer_host', ''))
+    ssh_port = validate_port(data.get('ssh_port', 22))
+    peer_pubkey = validate_ssh_pubkey(data.get('peer_pubkey', ''))
+    raw_kh = str(data.get('known_hosts') or '').strip()
+    known_hosts = validate_known_hosts(raw_kh) if raw_kh else ''
+    sync_media = bool(data.get('sync_media', False))
+
+    ensure_state_dirs(paths)
+    ensure_ssh_keypair(paths)
+    existing = read_json(paths.config_path)
+    cfg = {
+        'role': 'standby',
+        'peer_host': peer_host,
+        'ssh_port': ssh_port,
+        'known_hosts': known_hosts,
+        'peer_pubkey': peer_pubkey,
+        'sync_interval_min': int(existing.get('sync_interval_min') or 5),
+        'sync_media': sync_media,
+        'vip': existing.get('vip', {}),
+        'promoted_at': 0,
+    }
+    if isinstance(existing.get('watchdog'), dict) and existing['watchdog']:
+        cfg['watchdog'] = existing['watchdog']
+    atomic_write_json(paths.config_path, cfg, mode=0o600)
+    update_authorized_keys(paths, peer_host, peer_pubkey)
+    remove_ha_cron(paths)
+    apply_standby_fence(paths, run_systemctl=run_systemctl)
+
+    status = save_status(paths, build_status(paths, cfg=cfg, include_systemctl=run_systemctl))
+    ha_log(f'Configured node as standby (peer={peer_host}:{ssh_port})', paths)
+    print(json.dumps(status, indent=2))
+    return 0
+
+
+def _read_stream_exact(stream, total_bytes: int, dest_path: Path) -> str:
+    h = hashlib.sha256()
+    remaining = total_bytes
+    with dest_path.open('wb') as out:
+        while remaining > 0:
+            chunk = stream.read(min(1024 * 1024, remaining))
+            if not chunk:
+                raise HaError('Unexpected EOF in HA replication stream')
+            out.write(chunk)
+            h.update(chunk)
+            remaining -= len(chunk)
+    return h.hexdigest()
+
+
+def receive_stream(stdin_buf, paths: HaPaths = HaPaths(), run_db: bool = True, run_systemctl: bool = True) -> dict:
+    """Process a forced-command stdin frame (PROBE_V1, DEMOTE_V1, PROMOTE_V1, SYNC_V1)."""
+    header_line = stdin_buf.readline(MAX_SYNC_HEADER_BYTES + 1)
+    if not header_line or len(header_line) > MAX_SYNC_HEADER_BYTES:
+        raise HaError('Invalid or oversized HA control frame')
+    try:
+        header = json.loads(header_line.decode('utf-8'))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise HaError('Malformed HA JSON control frame') from exc
+    if not isinstance(header, dict):
+        raise HaError('HA control frame must be a JSON object')
+
+    frame = header.get('frame')
+    cfg = read_json(paths.config_path)
+    role = cfg.get('role', 'standalone')
+
+    if frame == 'PROBE_V1':
+        st = build_status(paths, cfg=cfg, include_systemctl=run_systemctl)
+        wd_cfg = st.get('watchdog') if isinstance(st.get('watchdog'), dict) else {}
+        return {
+            'ok': True,
+            'frame': 'PROBE_V1',
+            'role': st['role'],
+            'version': st['version'],
+            'standby_fenced': st['standby_fenced'],
+            'fenced_units_active': st['fenced_units_active'],
+            'last_sync_at': st['last_sync_at'],
+            'asterisk_active': _unit_is_active('asterisk.service') if run_systemctl else (st['role'] == 'primary' and not st['standby_fenced']),
+            'preferred_role': str(wd_cfg.get('preferred_role') or st['role']),
+            'promoted_at': int(cfg.get('promoted_at') or 0),
+            'watchdog_enabled': bool(wd_cfg.get('enabled', False)),
+        }
+
+    if frame == 'DEMOTE_V1':
+        with acquire_lock(paths.lock_file):
+            if role == 'standby' and paths.fence_file.exists():
+                return {'ok': True, 'frame': 'DEMOTE_V1', 'role': 'standby', 'already': True}
+            remove_ha_cron(paths)
+            apply_standby_fence(paths, run_systemctl=run_systemctl)
+            cfg['role'] = 'standby'
+            cfg['promoted_at'] = 0
+            atomic_write_json(paths.config_path, cfg, mode=0o600)
+            if cfg.get('peer_host') and cfg.get('peer_pubkey'):
+                update_authorized_keys(paths, cfg['peer_host'], cfg['peer_pubkey'])
+            st = save_status(paths, build_status(paths, cfg=cfg, include_systemctl=run_systemctl))
+            ha_log('Remote switchover demote completed (now standby)', paths)
+            return {'ok': True, 'frame': 'DEMOTE_V1', 'role': st['role'], 'standby_fenced': st['standby_fenced']}
+
+    if frame == 'PROMOTE_V1':
+        wd = cfg.get('watchdog') if isinstance(cfg.get('watchdog'), dict) else {}
+        if role == 'primary' and not paths.fence_file.exists():
+            return {'ok': True, 'frame': 'PROMOTE_V1', 'role': 'primary', 'already': True}
+        if role != 'standby' or not paths.fence_file.exists() or not bool(wd.get('enabled', False)):
+            raise HaError('Refused PROMOTE_V1: receiver must be a fenced standby with watchdog enabled')
+
+        promote_args = ['--yes']
+        if wd.get('readdress_on_failover') and wd.get('failover_old_ip') and wd.get('failover_new_ip'):
+            promote_args.extend(['--readdress', str(wd['failover_old_ip']), str(wd['failover_new_ip'])])
+
+        if run_systemctl and _systemctl_available():
+            _run(['systemctl', 'reset-failed', 'aipbx-ha-promote.service'], check=False, timeout=15)
+            _run(
+                [
+                    'systemd-run', '--pipe', '--wait', '--collect',
+                    '--unit=aipbx-ha-promote', '--setenv=HOME=/root',
+                    '--description=AiPBX HA failback promote',
+                    '/usr/local/sbin/aipbx-ha', 'promote', *promote_args,
+                ],
+                check=True,
+                timeout=180,
+            )
+            st = build_status(paths, include_systemctl=True)
+            ha_log('Remote PROMOTE_V1 completed (now primary)', paths)
+            return {'ok': True, 'frame': 'PROMOTE_V1', 'role': st['role'], 'standby_fenced': st['standby_fenced']}
+
+        with acquire_lock(paths.lock_file):
+            remove_standby_fence(paths, start_units=False, run_systemctl=False)
+            cfg['role'] = 'primary'
+            cfg['promoted_at'] = int(time.time())
+            atomic_write_json(paths.config_path, cfg, mode=0o600)
+            st = save_status(paths, build_status(paths, cfg=cfg, include_systemctl=False))
+            ha_log('Remote PROMOTE_V1 completed in sandbox mode (now primary)', paths)
+            return {'ok': True, 'frame': 'PROMOTE_V1', 'role': st['role'], 'standby_fenced': st['standby_fenced']}
+
+    if frame != 'SYNC_V1':
+        raise HaError(f'Unsupported HA frame: {frame!r}')
+
+    with acquire_lock(paths.lock_file):
+        if role != 'standby' or not paths.fence_file.exists():
+            raise HaError('Refused SYNC_V1: receiver must be a fenced standby node')
+
+        local_version = read_local_version(paths)
+        peer_version = str(header.get('version') or '').strip()
+        if local_version and peer_version and local_version != peer_version:
+            prev = read_json(paths.status_path)
+            prev.update({'peer_version': peer_version, 'last_sync_status': 'failed',
+                         'last_sync_error': f'version mismatch (primary={peer_version}, standby={local_version})'})
+            save_status(paths, build_status(paths, cfg=cfg, prev_status=prev, include_systemctl=run_systemctl))
+            raise HaError(f'Version mismatch: primary={peer_version}, standby={local_version}')
+
+        db_bytes = int(header.get('db_bytes', -1))
+        astdb_bytes = int(header.get('astdb_bytes', -1))
+        config_bytes = int(header.get('config_bytes', -1))
+        if not (0 < db_bytes <= MAX_DB_BYTES and 0 <= astdb_bytes <= MAX_ASTDB_BYTES and 0 < config_bytes <= MAX_CONFIG_BYTES):
+            raise HaError('Invalid payload byte lengths in SYNC_V1')
+
+        db_sha_expected = str(header.get('db_sha256') or '')
+        astdb_sha_expected = str(header.get('astdb_sha256') or '')
+        config_sha_expected = str(header.get('config_sha256') or '')
+        for hx in (db_sha_expected, astdb_sha_expected, config_sha_expected):
+            if not re.fullmatch(r'[0-9a-f]{64}', hx):
+                raise HaError('Invalid SHA-256 digest in SYNC_V1')
+
+        ensure_state_dirs(paths)
+        started = time.monotonic()
+        with tempfile.TemporaryDirectory(prefix='ha-recv.', dir=paths.private_dir) as tmp:
+            work = Path(tmp)
+            dump_gz = work / 'db.sql.gz'
+            astdb_json = work / 'astdb.json'
+            cfg_tgz = work / 'config.tgz'
+
+            if _read_stream_exact(stdin_buf, db_bytes, dump_gz) != db_sha_expected:
+                raise HaError('Database dump SHA-256 checksum mismatch')
+            if _read_stream_exact(stdin_buf, astdb_bytes, astdb_json) != astdb_sha_expected:
+                raise HaError('AstDB JSON SHA-256 checksum mismatch')
+            if _read_stream_exact(stdin_buf, config_bytes, cfg_tgz) != config_sha_expected:
+                raise HaError('Config archive SHA-256 checksum mismatch')
+
+            _validate_dump_gz(dump_gz)
+            with tarfile.open(cfg_tgz, 'r:gz') as tar:
+                validate_tar_members(tar)
+
+            _extract_config_tar(paths, cfg_tgz)
+            if run_db:
+                _restore_mariadb_gz(paths, dump_gz)
+            _import_astdb_json(paths.astdb_path, astdb_json.read_bytes(), check_asterisk=run_systemctl)
+
+        now = int(time.time())
+        duration_ms = max(1, int((time.monotonic() - started) * 1000))
+        total_bytes = db_bytes + astdb_bytes + config_bytes
+        prev = read_json(paths.status_path)
+        prev.update({
+            'last_sync_at': now,
+            'last_sync_attempt_at': now,
+            'last_sync_status': 'ok',
+            'last_sync_bytes': total_bytes,
+            'last_sync_duration_ms': duration_ms,
+            'last_sync_error': '',
+            'peer_version': peer_version,
+            'peer_role': 'primary',
+        })
+        save_status(paths, build_status(paths, cfg=cfg, prev_status=prev, include_systemctl=run_systemctl))
+        ha_log(f'SYNC_V1 applied ({total_bytes} bytes in {duration_ms} ms)', paths)
+        return {'ok': True, 'frame': 'SYNC_V1', 'bytes': total_bytes, 'duration_ms': duration_ms, 'version': local_version}
+
+
+def cmd_receive(paths: HaPaths = HaPaths()) -> int:
+    try:
+        res = receive_stream(sys.stdin.buffer, paths=paths)
+        print(json.dumps(res))
+        return 0
+    except Exception as exc:
+        err = str(exc) or type(exc).__name__
+        ha_log(f'receive failed: {err}', paths)
+        print(json.dumps({'ok': False, 'error': err}))
+        return 1
+
+
+def _perform_sync_locked(cfg: dict, paths: HaPaths, prev: dict, ha_lock, bk_lock, *, write_job: bool = True) -> dict:
+    started = time.monotonic()
+    if write_job:
+        write_job_state(paths, 'running', 'sync', 'Probing peer node')
+    try:
+        with ha_lock, bk_lock:
+            prev['last_sync_attempt_at'] = int(time.time())
+            probe = _ssh_call(cfg, paths, (json.dumps({'frame': 'PROBE_V1'}) + '\n').encode('utf-8'), timeout=30)
+            peer_version = str(probe.get('version') or '').strip()
+            peer_role = str(probe.get('role') or '')
+            local_version = read_local_version(paths)
+            prev['peer_version'] = peer_version
+            prev['peer_role'] = peer_role
+            prev['peer_reachable'] = True
+
+            if peer_role != 'standby' or not probe.get('standby_fenced'):
+                raise HaError(f'Peer is not a fenced standby node (role={peer_role}, fenced={probe.get("standby_fenced")})')
+            if local_version and peer_version and local_version != peer_version:
+                raise HaError(f'Version mismatch: primary={local_version}, standby={peer_version}')
+
+            if write_job:
+                write_job_state(paths, 'running', 'sync', 'Exporting MariaDB, AstDB, and config bundle')
+            with tempfile.TemporaryDirectory(prefix='ha-send.', dir=paths.private_dir) as tmp:
+                work = Path(tmp)
+                dump_gz = work / 'db.sql.gz'
+                astdb_file = work / 'astdb.json'
+                cfg_tgz = work / 'config.tgz'
+
+                db_name = read_env_value(paths.env_file, 'DB_NAME', 'asterisk')
+                _dump_mariadb_gz(db_name, dump_gz)
+                astdb_bytes = _export_astdb_json(paths.astdb_path)
+                astdb_file.write_bytes(astdb_bytes)
+                manifest = _build_config_tar(paths, cfg_tgz, bool(cfg.get('sync_media', False)))
+
+                header = {
+                    'frame': 'SYNC_V1',
+                    'version': local_version,
+                    'sync_media': bool(cfg.get('sync_media', False)),
+                    'db_bytes': dump_gz.stat().st_size,
+                    'db_sha256': _sha256_file(dump_gz),
+                    'astdb_bytes': astdb_file.stat().st_size,
+                    'astdb_sha256': _sha256_file(astdb_file),
+                    'config_bytes': cfg_tgz.stat().st_size,
+                    'config_sha256': _sha256_file(cfg_tgz),
+                    'manifest': manifest,
+                }
+                if write_job:
+                    write_job_state(paths, 'running', 'sync', 'Streaming replication state to standby')
+                resp = _ssh_stream_sync(cfg, paths, header, [dump_gz, astdb_file, cfg_tgz], timeout=3600)
+
+            now_done = int(time.time())
+            duration_ms = max(1, int((time.monotonic() - started) * 1000))
+            total_bytes = int(header['db_bytes']) + int(header['astdb_bytes']) + int(header['config_bytes'])
+            prev.update({
+                'last_sync_at': now_done,
+                'last_sync_attempt_at': now_done,
+                'last_sync_status': 'ok',
+                'last_sync_bytes': total_bytes,
+                'last_sync_duration_ms': duration_ms,
+                'last_sync_error': '',
+                'peer_version': peer_version,
+                'peer_role': peer_role,
+                'peer_reachable': True,
+            })
+            save_status(paths, build_status(paths, cfg=cfg, prev_status=prev))
+            if write_job:
+                write_job_state(paths, 'done', 'sync', f'Synced {total_bytes} bytes in {duration_ms} ms')
+            ha_log(f'Sync succeeded ({total_bytes} bytes in {duration_ms} ms)', paths)
+            return {'ok': True, 'bytes': total_bytes, 'duration_ms': duration_ms, 'peer': resp}
+    except Exception as exc:
+        err = str(exc) or type(exc).__name__
+        prev['last_sync_status'] = 'failed'
+        prev['last_sync_error'] = err[:300]
+        if 'unreachable' in err.lower() or 'timed out' in err.lower() or 'refused' in err.lower():
+            prev['peer_reachable'] = False
+        save_status(paths, build_status(paths, cfg=cfg, prev_status=prev))
+        if write_job:
+            write_job_state(paths, 'failed', 'sync', err[:300])
+        ha_log(f'Sync failed: {err}', paths)
+        raise
+
+
+def cmd_sync(args: list[str], paths: HaPaths = HaPaths()) -> int:
+    scheduled = '--scheduled' in args
+    force = '--force' in args
+    for arg in args:
+        if arg not in ('--scheduled', '--force'):
+            raise HaError(f'Unknown sync option: {arg}')
+
+    cfg = read_json(paths.config_path)
+    if cfg.get('role') != 'primary':
+        if scheduled:
+            return 0
+        raise HaError('Sync may only run on a primary node')
+
+    prev = read_json(paths.status_path)
+    now = int(time.time())
+    interval_sec = max(1, int(cfg.get('sync_interval_min') or 5)) * 60
+    last_attempt = int(prev.get('last_sync_attempt_at') or 0)
+    if scheduled and not force and last_attempt > 0 and (now - last_attempt) < (interval_sec - 30):
+        return 0
+
+    try:
+        ha_lock = acquire_lock(paths.lock_file, nonblocking=True)
+    except BlockingIOError:
+        if scheduled:
+            return 0
+        raise HaError('Another HA operation is already running')
+
+    try:
+        try:
+            bk_lock = acquire_lock(paths.backup_lock, nonblocking=True)
+        except BlockingIOError:
+            if scheduled:
+                return 0
+            raise HaError('Wait until the active backup finishes before syncing HA')
+    except BaseException:
+        ha_lock.close()
+        raise
+
+    try:
+        res = _perform_sync_locked(cfg, paths, prev, ha_lock, bk_lock, write_job=True)
+        print(json.dumps(res))
+        return 0
+    except Exception as exc:
+        err = str(exc) or type(exc).__name__
+        print(json.dumps({'ok': False, 'error': err}))
+        return 1
+
+
+def cmd_status(args: list[str], paths: HaPaths = HaPaths()) -> int:
+    if any(a != '--json' for a in args):
+        raise HaError('Usage: status [--json]')
+    st = build_status(paths)
+    if '--json' in args:
+        print(json.dumps(st, indent=2))
+    else:
+        print(
+            f"role={st['role']} peer={st['peer_host'] or '-'} "
+            f"last_sync={st['last_sync_status'] or 'none'} "
+            f"fenced={st['standby_fenced']} active_fenced={len(st['fenced_units_active'])}"
+        )
+    return 0
+
+
+def evaluate_check(paths: HaPaths, probe_peer: bool = True, include_systemctl: bool = True) -> tuple[int, dict]:
+    """Run preflight / split-brain audit; returns (exit_code 0|1|2, report_dict)."""
+    cfg = read_json(paths.config_path)
+    st = build_status(paths, cfg=cfg, include_systemctl=include_systemctl)
+    issues: list[dict[str, str]] = []
+    code = 0
+
+    def add(level: str, msg: str) -> None:
+        nonlocal code
+        issues.append({'level': level, 'message': msg})
+        if level == 'fail':
+            code = 1
+        elif level == 'warn' and code == 0:
+            code = 2
+
+    role = st['role']
+    if role == 'standalone':
+        return 0, {'code': 0, 'status': 'ok', 'role': 'standalone', 'issues': [], 'summary': 'HA is disabled (standalone)'}
+
+    for tool in ('ssh', 'ssh-keygen', 'mysqldump', 'mysql', 'tar'):
+        if shutil.which(tool) is None:
+            add('fail', f'Required tool missing: {tool}')
+
+    if role == 'standby':
+        if not st['standby_fenced']:
+            add('fail', 'Standby fence file is missing')
+        if st['fenced_units_active']:
+            add('fail', 'Split-brain risk: active telephony units running on standby: ' + ', '.join(st['fenced_units_active']))
+        if paths.active_cron_file.exists():
+            add('fail', f'Active cron file {paths.active_cron_file} still present on standby')
+    elif role == 'primary':
+        if st['standby_fenced']:
+            add('fail', 'Standby fence file is present on primary node')
+        if not paths.key_path.is_file():
+            add('fail', 'Primary SSH key is missing')
+        if probe_peer and cfg.get('peer_host') and cfg.get('known_hosts') and paths.key_path.is_file():
+            try:
+                probe = _ssh_call(cfg, paths, (json.dumps({'frame': 'PROBE_V1'}) + '\n').encode('utf-8'), timeout=15)
+                st['peer_version'] = str(probe.get('version') or '')
+                st['peer_role'] = str(probe.get('role') or '')
+                st['peer_reachable'] = True
+                if probe.get('role') == 'primary':
+                    add('fail', 'Dual-primary split-brain detected: peer also reports primary')
+                elif probe.get('role') != 'standby' or not probe.get('standby_fenced'):
+                    add('fail', 'Peer standby is not fenced')
+                elif probe.get('fenced_units_active'):
+                    add('fail', 'Peer standby has active fenced units running')
+            except Exception as exc:
+                st['peer_reachable'] = False
+                add('warn', f'Peer unreachable: {exc}')
+
+    if st['last_sync_status'] == 'failed':
+        add('fail', f"Last sync failed: {st['last_sync_error'] or 'unknown error'}")
+    elif st['last_sync_at'] <= 0:
+        add('warn', 'No successful replication sync recorded yet')
+    else:
+        lag = st['last_sync_lag_sec'] or 0
+        limit = 3 * max(1, st['sync_interval_min']) * 60
+        if lag > limit:
+            add('warn', f'Replication lag ({lag}s) exceeds threshold ({limit}s)')
+
+    if st['version'] and st['peer_version'] and st['version'] != st['peer_version']:
+        add('warn', f"Version mismatch: local {st['version']} vs peer {st['peer_version']}")
+
+    if st['vip'].get('enabled') and include_systemctl and not _unit_is_active('keepalived.service'):
+        add('warn', 'Keepalived VRRP VIP is configured but keepalived.service is inactive')
+
+    wd = st.get('watchdog') if isinstance(st.get('watchdog'), dict) else {}
+    if wd.get('enabled'):
+        if include_systemctl and not wd.get('service_active'):
+            add('warn', 'Auto-failover watchdog is enabled but aipbx-ha-watchdog.service is inactive')
+        if role == 'primary' and wd.get('auto_failback') and not st.get('has_peer_pubkey'):
+            add('warn', 'Auto-failback is enabled on primary without standby SSH public key')
+
+    save_status(paths, st)
+    summary = issues[0]['message'] if issues else f'HA {role} audit passed'
+    return code, {'code': code, 'status': ('ok' if code == 0 else ('fail' if code == 1 else 'warn')),
+                  'role': role, 'issues': issues, 'summary': summary}
+
+
+def cmd_check(args: list[str], paths: HaPaths = HaPaths()) -> int:
+    if any(a != '--json' for a in args):
+        raise HaError('Usage: check [--json]')
+    code, report = evaluate_check(paths)
+    if '--json' in args:
+        print(json.dumps(report, indent=2))
+    else:
+        print(f"[{report['status'].upper()}] {report['summary']}")
+        for item in report['issues']:
+            print(f" - ({item['level']}) {item['message']}")
+    return code
+
+
+def cmd_promote(args: list[str], paths: HaPaths = HaPaths()) -> int:
+    yes = '--yes' in args
+    force = '--force' in args
+    switchover = '--switchover' in args
+    readdress_old = ''
+    readdress_new = ''
+
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a in ('--yes', '--force', '--switchover'):
+            i += 1
+        elif a == '--readdress':
+            if i + 2 >= len(args):
+                raise HaError('Usage: promote [--force] [--switchover] [--readdress OLD NEW] --yes')
+            try:
+                readdress_old = str(ipaddress.IPv4Address(args[i + 1]))
+                readdress_new = str(ipaddress.IPv4Address(args[i + 2]))
+            except ValueError as exc:
+                raise HaError('Readdress OLD and NEW must be valid IPv4 addresses') from exc
+            if readdress_old == readdress_new:
+                raise HaError('Readdress OLD and NEW IPs must differ')
+            i += 3
+        else:
+            raise HaError(f'Unknown promote argument: {a}')
+
+    if not yes:
+        raise HaError('Refused promote without --yes confirmation')
+
+    cfg = read_json(paths.config_path)
+    if cfg.get('role') not in ('standby', 'primary'):
+        raise HaError('Node is standalone; initialize HA before promoting')
+
+    with acquire_lock(paths.lock_file):
+        write_job_state(paths, 'running', 'promote', 'Probing peer before promotion')
+        try:
+            if cfg.get('peer_host') and cfg.get('known_hosts') and paths.key_path.is_file():
+                try:
+                    probe = _ssh_call(cfg, paths, (json.dumps({'frame': 'PROBE_V1'}) + '\n').encode('utf-8'), timeout=15)
+                    if probe.get('role') == 'primary':
+                        if switchover:
+                            write_job_state(paths, 'running', 'promote', 'Demoting peer node (controlled switchover)')
+                            _ssh_call(cfg, paths, (json.dumps({'frame': 'DEMOTE_V1'}) + '\n').encode('utf-8'), timeout=60)
+                        elif not force:
+                            raise HaError('Peer still reports role=primary; pass --switchover or --force')
+                except HaError as exc:
+                    if switchover:
+                        raise HaError(f'Controlled switchover aborted (peer demote failed): {exc}') from exc
+                    if 'Peer still reports role=primary' in str(exc):
+                        raise
+                    ha_log(f'Peer unreachable during failover promote (proceeding): {exc}', paths)
+            elif switchover:
+                raise HaError('Controlled switchover requires peer known_hosts and local SSH key')
+
+            write_job_state(paths, 'running', 'promote', 'Removing standby fence and restoring cron')
+            remove_standby_fence(paths, start_units=False)
+
+            cfg['role'] = 'primary'
+            cfg['promoted_at'] = int(time.time())
+            atomic_write_json(paths.config_path, cfg, mode=0o600)
+            if cfg.get('peer_host') and cfg.get('known_hosts'):
+                install_ha_cron(paths)
+
+            write_job_state(paths, 'running', 'promote', 'Starting active telephony and worker services')
+            _start_active_node_services(paths)
+            if _systemctl_available():
+                for _ in range(20):
+                    ctl_res = _run(['asterisk', '-rx', 'core show uptime'], check=False, timeout=5)
+                    if ctl_res.returncode == 0:
+                        break
+                    time.sleep(0.5)
+
+            if readdress_old and readdress_new:
+                write_job_state(paths, 'running', 'promote', f'Readdressing {readdress_old} -> {readdress_new}')
+                _run(['/usr/local/sbin/aipbx-readdress', readdress_old, readdress_new, '--yes'], check=True, timeout=180)
+
+            write_job_state(paths, 'running', 'promote', 'Synchronizing Asterisk runtime configs')
+            if Path('/var/www/html/src/asterisk_sync.php').is_file():
+                _run(['runuser', '-u', 'www-data', '--', 'php', '/var/www/html/src/asterisk_sync.php'], check=True, timeout=180)
+
+            write_job_state(paths, 'running', 'promote', 'Verifying runtime health')
+            health_helper = _resolve_install_dir() / 'conf/sbin/aipbx-runtime-health'
+            if health_helper.is_file() and _systemctl_available():
+                domain = read_env_value(paths.env_file, 'PORTAL_DOMAIN', '127.0.0.1')
+                db_name = read_env_value(paths.env_file, 'DB_NAME', 'asterisk')
+                _run(
+                    [
+                        '/bin/bash', '-c',
+                        'log() { echo "$*"; }; LOG_FILE="$1"; source "$2" && aipbx_verify_runtime "$3" "$4"',
+                        '_', str(paths.log_file), str(health_helper), domain, db_name,
+                    ],
+                    check=True,
+                    timeout=120,
+                )
+
+            st = save_status(paths, build_status(paths, cfg=cfg))
+            write_job_state(paths, 'done', 'promote', 'Node promoted to primary and verified')
+            ha_log('Promote completed (node is now primary)', paths)
+            print(json.dumps({'ok': True, 'status': st}))
+            return 0
+        except Exception as exc:
+            err = str(exc) or type(exc).__name__
+            write_job_state(paths, 'failed', 'promote', err[:300])
+            ha_log(f'Promote failed: {err}', paths)
+            raise
+
+
+def cmd_demote(args: list[str], paths: HaPaths = HaPaths()) -> int:
+    if args != ['--yes']:
+        raise HaError('Usage: demote --yes')
+    cfg = read_json(paths.config_path)
+    with acquire_lock(paths.lock_file):
+        write_job_state(paths, 'running', 'demote', 'Stopping active units and applying standby fence')
+        try:
+            remove_ha_cron(paths)
+            apply_standby_fence(paths)
+            cfg['role'] = 'standby'
+            cfg['promoted_at'] = 0
+            atomic_write_json(paths.config_path, cfg, mode=0o600)
+            if cfg.get('peer_host') and cfg.get('peer_pubkey'):
+                update_authorized_keys(paths, cfg['peer_host'], cfg['peer_pubkey'])
+            st = save_status(paths, build_status(paths, cfg=cfg))
+            write_job_state(paths, 'done', 'demote', 'Node demoted and fenced as standby')
+            ha_log('Demote completed (node is now fenced standby)', paths)
+            print(json.dumps({'ok': True, 'status': st}))
+            return 0
+        except Exception as exc:
+            err = str(exc) or type(exc).__name__
+            write_job_state(paths, 'failed', 'demote', err[:300])
+            ha_log(f'Demote failed: {err}', paths)
+            raise
+
+
+def cmd_disable(args: list[str], paths: HaPaths = HaPaths()) -> int:
+    if args != ['--yes']:
+        raise HaError('Usage: disable --yes')
+    with acquire_lock(paths.lock_file):
+        write_job_state(paths, 'running', 'disable', 'Disabling HA and cleaning up managed config')
+        try:
+            remove_ha_cron(paths)
+            remove_watchdog_units(paths)
+            _disable_vip_internal(paths)
+            update_authorized_keys(paths, None, None)
+            was_fenced = paths.fence_file.exists()
+            remove_standby_fence(paths, start_units=was_fenced)
+            cfg = {'role': 'standalone'}
+            atomic_write_json(paths.config_path, cfg, mode=0o600)
+            st = save_status(paths, build_status(paths, cfg=cfg, prev_status={}))
+            write_job_state(paths, 'done', 'disable', 'HA disabled (standalone mode)')
+            ha_log('HA disabled (node returned to standalone mode)', paths)
+            print(json.dumps({'ok': True, 'status': st}))
+            return 0
+        except Exception as exc:
+            err = str(exc) or type(exc).__name__
+            write_job_state(paths, 'failed', 'disable', err[:300])
+            raise
+
+
+def _disable_vip_internal(paths: HaPaths) -> None:
+    if _systemctl_available():
+        _run(['systemctl', 'disable', '--now', 'keepalived.service'], check=False, timeout=30)
+    if paths.keepalived_conf_path.is_file() and not paths.keepalived_conf_path.is_symlink():
+        try:
+            if KEEPALIVED_MANAGED_MARKER in paths.keepalived_conf_path.read_text(encoding='utf-8', errors='replace'):
+                paths.keepalived_conf_path.unlink()
+        except OSError:
+            pass
+
+
+def cmd_vip_configure(args: list[str], paths: HaPaths = HaPaths()) -> int:
+    if any(a != '--stdin-json' for a in args):
+        raise HaError('Usage: vip-configure [--stdin-json]')
+    data = _read_stdin_json() if ('--stdin-json' in args or not sys.stdin.isatty()) else {}
+    if not Path('/usr/sbin/keepalived').is_file() and shutil.which('keepalived') is None:
+        raise HaError('keepalived is not installed (run: apt-get install -y keepalived)')
+
+    ensure_state_dirs(paths)
+    cfg = read_json(paths.config_path)
+    old_vip = cfg.get('vip') if isinstance(cfg.get('vip'), dict) else {}
+    auth_pass = str(data.get('auth_pass') or '').strip() or str(old_vip.get('auth_pass') or '').strip()
+    if not auth_pass:
+        alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
+        auth_pass = ''.join(secrets.choice(alphabet) for _ in range(8))
+
+    vrid_raw = data.get('virtual_router_id')
+    if vrid_raw in (None, ''):
+        vrid_raw = 51
+    prio_raw = data.get('priority')
+    if prio_raw in (None, ''):
+        prio_raw = 150 if cfg.get('role') == 'primary' else 100
+
+    vip_cfg = {
+        'enabled': True,
+        'interface': validate_interface(data.get('interface', '')),
+        'vip_cidr': validate_vip_cidr(data.get('vip_cidr', '')),
+        'virtual_router_id': vrid_raw,
+        'priority': prio_raw,
+        'unicast_peer': str(data.get('unicast_peer') or '').strip(),
+        'auth_pass': auth_pass,
+    }
+    rendered = render_keepalived_conf(vip_cfg)
+    vip_cfg['virtual_router_id'] = int(vip_cfg['virtual_router_id'])
+    vip_cfg['priority'] = int(vip_cfg['priority'])
+    if not Path(f'/sys/class/net/{vip_cfg["interface"]}').exists():
+        raise HaError(f'Network interface does not exist: {vip_cfg["interface"]}')
+
+    paths.keepalived_conf_path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    atomic_write_bytes(paths.keepalived_conf_path, rendered.encode('utf-8'), mode=0o600)
+
+    cfg['vip'] = vip_cfg
+    atomic_write_json(paths.config_path, cfg, mode=0o600)
+    if _systemctl_available():
+        _run(['systemctl', 'enable', 'keepalived.service'], check=False, timeout=20)
+        _run(['systemctl', 'restart', 'keepalived.service'], check=True, timeout=30)
+
+    st = save_status(paths, build_status(paths, cfg=cfg))
+    ha_log(f"Configured Keepalived VIP {vip_cfg['vip_cidr']} on {vip_cfg['interface']} (VRID {vip_cfg['virtual_router_id']})", paths)
+    print(json.dumps(st, indent=2))
+    return 0
+
+
+def cmd_vip_disable(paths: HaPaths = HaPaths()) -> int:
+    cfg = read_json(paths.config_path)
+    _disable_vip_internal(paths)
+    if isinstance(cfg.get('vip'), dict):
+        cfg['vip']['enabled'] = False
+    atomic_write_json(paths.config_path, cfg, mode=0o600)
+    st = save_status(paths, build_status(paths, cfg=cfg))
+    ha_log('Disabled Keepalived VRRP VIP', paths)
+    print(json.dumps(st, indent=2))
+    return 0
+
+
+def cmd_vrrp_check(paths: HaPaths = HaPaths()) -> int:
+    cfg = read_json(paths.config_path)
+    if cfg.get('role') == 'standby' or paths.fence_file.exists():
+        return 1
+    for unit in ('asterisk.service', 'mariadb.service', 'nginx.service', 'apache2.service'):
+        if not _unit_is_active(unit):
+            return 1
+    return 0
+
+
+def cmd_vrrp_notify(args: list[str], paths: HaPaths = HaPaths()) -> int:
+    if len(args) != 1 or args[0] not in ('MASTER', 'BACKUP', 'FAULT'):
+        raise HaError('Usage: vrrp-notify <MASTER|BACKUP|FAULT>')
+    state = args[0]
+    cfg = read_json(paths.config_path)
+    prev = read_json(paths.status_path)
+    vip_prev = prev.get('vip') if isinstance(prev.get('vip'), dict) else {}
+    vip_prev['vrrp_state'] = state
+    vip_prev['vrrp_updated_at'] = int(time.time())
+    prev['vip'] = vip_prev
+    save_status(paths, build_status(paths, cfg=cfg, prev_status=prev))
+    ha_log(f'Keepalived VRRP transition -> {state}', paths)
+    return 0
+
+
+def cmd_ensure_key(args: list[str], paths: HaPaths = HaPaths()) -> int:
+    if any(a != '--json' for a in args):
+        raise HaError('Usage: ensure-key [--json]')
+    pubkey = ensure_ssh_keypair(paths)
+    st = save_status(paths, build_status(paths))
+    print(json.dumps({
+        'ok': True,
+        'pubkey': pubkey,
+        'pubkey_fingerprint': pubkey_fingerprint(pubkey),
+        'status': st,
+    }, indent=2))
+    return 0
+
+
+def cmd_scan_host(args: list[str], paths: HaPaths = HaPaths()) -> int:
+    if any(a != '--stdin-json' for a in args):
+        raise HaError('Usage: scan-host [--stdin-json]')
+    data = _read_stdin_json() if ('--stdin-json' in args or not sys.stdin.isatty()) else {}
+    peer_host = validate_ip_or_host(data.get('peer_host', ''))
+    ssh_port = validate_port(data.get('ssh_port', 22))
+    keyscan_bin = shutil.which('ssh-keyscan') or '/usr/bin/ssh-keyscan'
+    res = _run([keyscan_bin, '-T', '5', '-p', str(ssh_port), '-t', 'ed25519', peer_host], check=False, timeout=15)
+    raw = res.stdout.decode('utf-8', errors='replace')
+    try:
+        cleaned, fps = parse_keyscan_output(raw)
+    except HaError:
+        res2 = _run([keyscan_bin, '-T', '5', '-p', str(ssh_port), '-t', 'ed25519,ecdsa,rsa', peer_host], check=False, timeout=15)
+        raw2 = res2.stdout.decode('utf-8', errors='replace')
+        cleaned, fps = parse_keyscan_output(raw2)
+    print(json.dumps({
+        'ok': True,
+        'known_hosts': cleaned.rstrip('\n'),
+        'fingerprints': fps,
+    }, indent=2))
+    return 0
+
+
+def cmd_install_keepalived(args: list[str], paths: HaPaths = HaPaths()) -> int:
+    if args:
+        raise HaError('Usage: install-keepalived')
+    try:
+        up_lock = acquire_lock(paths.update_lock, nonblocking=True)
+    except BlockingIOError:
+        raise HaError('Another OS or AiPBX update is already running') from None
+    try:
+        ha_lock = acquire_lock(paths.lock_file, nonblocking=True)
+    except BlockingIOError:
+        up_lock.close()
+        raise HaError('Another HA operation is already running') from None
+
+    write_job_state(paths, 'running', 'install-keepalived', 'Checking Keepalived package')
+    try:
+        with up_lock, ha_lock:
+            already = Path('/usr/sbin/keepalived').is_file() or shutil.which('keepalived') is not None
+            if not already:
+                apt_env = {'DEBIAN_FRONTEND': 'noninteractive'}
+                write_job_state(paths, 'running', 'install-keepalived', 'Updating apt package index')
+                _run(['apt-get', 'update'], check=True, timeout=300, extra_env=apt_env)
+                write_job_state(paths, 'running', 'install-keepalived', 'Installing keepalived package')
+                _run(
+                    [
+                        'apt-get', '-y',
+                        '-o', 'Dpkg::Options::=--force-confdef',
+                        '-o', 'Dpkg::Options::=--force-confold',
+                        'install', 'keepalived',
+                    ],
+                    check=True,
+                    timeout=300,
+                    extra_env=apt_env,
+                )
+            cfg = read_json(paths.config_path)
+            vip_cfg = cfg.get('vip') if isinstance(cfg.get('vip'), dict) else {}
+            if not vip_cfg.get('enabled') and _systemctl_available():
+                _run(['systemctl', 'disable', '--now', 'keepalived.service'], check=False, timeout=20)
+            st = save_status(paths, build_status(paths, cfg=cfg))
+            write_job_state(paths, 'done', 'install-keepalived', 'Keepalived installed and ready')
+            ha_log('Keepalived installed via HA workflow', paths)
+            print(json.dumps({'ok': True, 'status': st}))
+            return 0
+    except Exception as exc:
+        err = str(exc) or type(exc).__name__
+        write_job_state(paths, 'failed', 'install-keepalived', err[:300])
+        ha_log(f'Keepalived install failed: {err}', paths)
+        raise
+
+
+def cmd_watchdog_configure(args: list[str], paths: HaPaths = HaPaths(), run_systemctl: bool = True) -> int:
+    if any(a != '--stdin-json' for a in args):
+        raise HaError('Usage: watchdog-configure [--stdin-json]')
+    data = _read_stdin_json() if ('--stdin-json' in args or not sys.stdin.isatty()) else {}
+
+    cfg = read_json(paths.config_path)
+    role = cfg.get('role', 'standalone')
+    if role not in ('primary', 'standby'):
+        raise HaError('Initialize node as primary or standby before enabling automatic failover')
+
+    wd = validate_watchdog_config(data, default_role=role)
+    if wd['enabled']:
+        if not cfg.get('peer_host') or not cfg.get('known_hosts'):
+            raise HaError('Save peer host and pinned SSH known_hosts before enabling automatic failover')
+        if not paths.key_path.is_file():
+            raise HaError('Local HA SSH key is missing; initialize HA first')
+
+    ensure_state_dirs(paths)
+    cfg['watchdog'] = wd
+    atomic_write_json(paths.config_path, cfg, mode=0o600)
+
+    prev = read_json(paths.status_path)
+    prev_wd = prev.get('watchdog_state') if isinstance(prev.get('watchdog_state'), dict) else {}
+    prev['watchdog_state'] = {
+        **prev_wd,
+        'phase': 'watching' if wd['enabled'] else 'disabled',
+        'peer_down_sec': 0,
+        'peer_stable_sec': 0,
+        'waiting_idle': False,
+        'last_event': f"Watchdog {'enabled' if wd['enabled'] else 'disabled'} ({wd['failover_timeout_sec']}s failover / {wd['failback_stable_sec']}s failback)",
+        'last_event_at': int(time.time()),
+    }
+    install_watchdog_units(paths, enabled=wd['enabled'], run_systemctl=run_systemctl)
+    st = save_status(paths, build_status(paths, cfg=cfg, prev_status=prev, include_systemctl=run_systemctl))
+    ha_log(
+        f"Configured HA watchdog (enabled={wd['enabled']}, preferred={wd['preferred_role']}, "
+        f"interval={wd['check_interval_sec']}s, failover={wd['failover_timeout_sec']}s, "
+        f"auto_failback={wd['auto_failback']}, failback={wd['failback_stable_sec']}s)",
+        paths,
+    )
+    print(json.dumps(st, indent=2))
+    return 0
+
+
+def cmd_watchdog_disable(paths: HaPaths = HaPaths(), run_systemctl: bool = True) -> int:
+    cfg = read_json(paths.config_path)
+    if isinstance(cfg.get('watchdog'), dict):
+        cfg['watchdog']['enabled'] = False
+        atomic_write_json(paths.config_path, cfg, mode=0o600)
+    install_watchdog_units(paths, enabled=False, run_systemctl=run_systemctl)
+
+    prev = read_json(paths.status_path)
+    prev_wd = prev.get('watchdog_state') if isinstance(prev.get('watchdog_state'), dict) else {}
+    prev['watchdog_state'] = {
+        **prev_wd,
+        'phase': 'disabled',
+        'peer_down_sec': 0,
+        'peer_stable_sec': 0,
+        'waiting_idle': False,
+        'last_event': 'Watchdog disabled',
+        'last_event_at': int(time.time()),
+    }
+    st = save_status(paths, build_status(paths, cfg=cfg, prev_status=prev, include_systemctl=run_systemctl))
+    ha_log('Disabled HA watchdog', paths)
+    print(json.dumps(st, indent=2))
+    return 0
+
+
+def _ping_host(host: str) -> bool:
+    if not host:
+        return False
+    ping_bin = shutil.which('ping') or '/bin/ping'
+    args = [ping_bin, '-c', '1', '-W', '2']
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.version == 6:
+            args.append('-6')
+    except ValueError:
+        pass
+    args.append(host)
+    try:
+        res = _run(args, check=False, timeout=5)
+        return res.returncode == 0
+    except Exception:
+        return False
+
+
+def _active_asterisk_calls() -> int:
+    ast_bin = shutil.which('asterisk') or '/usr/sbin/asterisk'
+    try:
+        res = _run([ast_bin, '-rx', 'core show channels count'], check=False, timeout=5)
+    except Exception:
+        return 0
+    if res.returncode != 0:
+        return 0
+    out = res.stdout.decode('utf-8', errors='replace')
+    m = re.search(r'(\d+)\s+active\s+calls?\b', out, re.IGNORECASE)
+    if m:
+        return int(m.group(1))
+    m2 = re.search(r'(\d+)\s+active\s+channels?\b', out, re.IGNORECASE)
+    if m2:
+        return int(m2.group(1))
+    return 0
+
+
+def cmd_boot_guard(paths: HaPaths = HaPaths(), run_systemctl: bool = True, max_attempts: int = 5, retry_delay: float = 2.0) -> int:
+    """Prevent split-brain on rebooted primary if peer already promoted to active primary."""
+    try:
+        cfg = read_json(paths.config_path)
+        if cfg.get('role') != 'primary':
+            return 0
+        wd = cfg.get('watchdog') if isinstance(cfg.get('watchdog'), dict) else {}
+        if not wd.get('enabled'):
+            return 0
+        if not (cfg.get('peer_host') and cfg.get('known_hosts') and paths.key_path.is_file()):
+            return 0
+
+        probe = None
+        for attempt in range(max(1, max_attempts)):
+            try:
+                probe = _ssh_call(
+                    cfg, paths,
+                    (json.dumps({'frame': 'PROBE_V1'}) + '\n').encode('utf-8'),
+                    timeout=5, connect_timeout=2,
+                )
+                break
+            except Exception:
+                if attempt + 1 < max(1, max_attempts) and retry_delay > 0:
+                    time.sleep(retry_delay)
+
+        if not probe or probe.get('role') != 'primary':
+            return 0
+
+        with acquire_lock(paths.lock_file):
+            cfg = read_json(paths.config_path)
+            if cfg.get('role') != 'primary':
+                return 0
+            remove_ha_cron(paths)
+            apply_standby_fence(paths, run_systemctl=run_systemctl, no_block=True)
+            cfg['role'] = 'standby'
+            cfg['promoted_at'] = 0
+            atomic_write_json(paths.config_path, cfg, mode=0o600)
+            if cfg.get('peer_host') and cfg.get('peer_pubkey'):
+                update_authorized_keys(paths, cfg['peer_host'], cfg['peer_pubkey'])
+            prev = read_json(paths.status_path)
+            prev_wd = prev.get('watchdog_state') if isinstance(prev.get('watchdog_state'), dict) else {}
+            prev['peer_role'] = 'primary'
+            prev['peer_reachable'] = True
+            prev['watchdog_state'] = {
+                **prev_wd,
+                'phase': 'watching',
+                'peer_down_sec': 0,
+                'peer_stable_sec': 0,
+                'last_probe_ok': True,
+                'last_probe_role': 'primary',
+                'last_event': 'Boot guard fenced rebooted node as standby (peer is active primary)',
+                'last_event_at': int(time.time()),
+            }
+            save_status(paths, build_status(paths, cfg=cfg, prev_status=prev, include_systemctl=run_systemctl))
+            ha_log('Boot guard fenced rebooted primary as standby (peer is active primary)', paths)
+    except Exception as exc:
+        ha_log(f'Boot guard warning (non-fatal): {exc}', paths)
+    return 0
+
+
+def watchdog_tick(
+    cfg: dict,
+    state: dict,
+    now: int,
+    *,
+    probe_fn,
+    ping_fn,
+    active_calls_fn,
+    promote_fn,
+    demote_fn,
+    sync_fn,
+    remote_promote_fn,
+    log_fn,
+) -> str:
+    """Execute one deterministic watchdog cycle (failover, split-brain guard, failback)."""
+    role = str(cfg.get('role') or 'standalone')
+    wd = cfg.get('watchdog') if isinstance(cfg.get('watchdog'), dict) else {}
+    if role == 'standalone' or not wd.get('enabled'):
+        state['phase'] = 'disabled'
+        return 'disabled'
+
+    cooldown_until = int(state.get('cooldown_until') or 0)
+    if now < cooldown_until:
+        state['phase'] = 'cooldown'
+        return 'cooldown'
+
+    try:
+        probe = probe_fn()
+        if not isinstance(probe, dict):
+            probe = {'ok': False, 'error': 'Invalid probe response'}
+    except Exception as exc:
+        probe = {'ok': False, 'ssh_ok': False, 'error': str(exc) or type(exc).__name__}
+
+    check_interval = max(2, int(wd.get('check_interval_sec') or DEFAULT_CHECK_INTERVAL_SEC))
+    failover_timeout = max(check_interval, int(wd.get('failover_timeout_sec') or DEFAULT_FAILOVER_TIMEOUT_SEC))
+    auto_failback = bool(wd.get('auto_failback', False))
+    failback_stable = max(check_interval, int(wd.get('failback_stable_sec') or DEFAULT_FAILBACK_STABLE_SEC))
+    failback_wait_idle = bool(wd.get('failback_wait_idle', True))
+    preferred_role = str(wd.get('preferred_role') or role)
+    quorum_host = str(wd.get('quorum_host') or '').strip()
+
+    probe_ok = bool(probe.get('ok', False))
+    peer_role = str(probe.get('role') or '')
+    peer_fenced = bool(probe.get('standby_fenced', False))
+    peer_asterisk = bool(probe.get('asterisk_active', probe_ok and peer_role == 'primary'))
+    peer_promoted_at = int(probe.get('promoted_at') or 0)
+    peer_version = str(probe.get('version') or '')
+
+    state['last_probe_at'] = now
+    state['last_probe_role'] = peer_role
+    state['last_probe_error'] = '' if probe_ok else str(probe.get('error') or 'unreachable')[:300]
+    if 'ping_ok' in probe and probe['ping_ok'] is not None:
+        state['last_ping_ok'] = bool(probe['ping_ok'])
+    else:
+        state['last_ping_ok'] = probe_ok
+
+    if role == 'standby':
+        state['peer_stable_since'] = None
+        state['peer_stable_sec'] = 0
+        state['waiting_idle'] = False
+
+        if probe_ok and peer_role == 'primary' and peer_asterisk:
+            state['last_probe_ok'] = True
+            state['peer_down_since'] = None
+            state['peer_down_sec'] = 0
+            state['quorum_ok'] = None
+            state['phase'] = 'watching'
+            return 'healthy'
+
+        if quorum_host:
+            q_ok = bool(ping_fn(quorum_host))
+            state['quorum_ok'] = q_ok
+            if not q_ok:
+                state['last_probe_ok'] = False
+                state['peer_down_since'] = None
+                state['peer_down_sec'] = 0
+                state['phase'] = 'quorum_blocked'
+                log_fn(f'Standby watchdog suppressed failover: peer and quorum {quorum_host} both unreachable')
+                return 'quorum_blocked'
+        else:
+            state['quorum_ok'] = None
+
+        state['last_probe_ok'] = False
+        if state.get('peer_down_since') is None:
+            state['peer_down_since'] = now
+        down_sec = max(0, now - int(state['peer_down_since']))
+        state['peer_down_sec'] = down_sec
+        state['phase'] = 'peer_down'
+
+        if down_sec >= failover_timeout:
+            use_switchover = bool(probe_ok and peer_role == 'primary' and not peer_asterisk)
+            state['phase'] = 'promoting'
+            log_fn(f'Auto-failover triggered after {down_sec}s peer outage (switchover={use_switchover})')
+            try:
+                promote_fn(switchover=use_switchover, force=False)
+            except Exception as exc:
+                err = str(exc) or type(exc).__name__
+                log_fn(f'Auto-failover promote failed: {err}')
+                state['last_probe_error'] = err[:300]
+                state['peer_down_since'] = None
+                state['peer_down_sec'] = 0
+                state['cooldown_until'] = now + max(15, check_interval * 3)
+                state['phase'] = 'watching'
+                state['last_event'] = f'Auto-failover failed: {err[:180]}'
+                state['last_event_at'] = now
+                return 'promote_failed'
+            state['peer_down_since'] = None
+            state['peer_down_sec'] = 0
+            state['peer_stable_since'] = None
+            state['peer_stable_sec'] = 0
+            state['cooldown_until'] = now + max(20, check_interval * 4)
+            state['phase'] = 'watching'
+            state['last_event'] = f'Auto-failover promoted node to primary after {down_sec}s outage'
+            state['last_event_at'] = now
+            return 'promoted'
+        return 'counting_down'
+
+    if role == 'primary':
+        if probe_ok and peer_role == 'primary':
+            local_promoted_at = int(cfg.get('promoted_at') or 0)
+            if peer_promoted_at > local_promoted_at:
+                state['last_probe_ok'] = True
+                state['peer_down_since'] = None
+                state['peer_down_sec'] = 0
+                state['peer_stable_since'] = None
+                state['peer_stable_sec'] = 0
+                state['waiting_idle'] = False
+                state['phase'] = 'self_fencing'
+                log_fn(
+                    f'Dual-primary split-brain detected (peer promoted_at={peer_promoted_at} > local={local_promoted_at}); self-fencing'
+                )
+                demote_fn()
+                state['cooldown_until'] = now + max(20, check_interval * 4)
+                state['phase'] = 'watching'
+                state['last_event'] = 'Self-fenced as standby due to newer peer primary'
+                state['last_event_at'] = now
+                return 'self_fenced_split_brain'
+
+        if not probe_ok:
+            state['last_probe_ok'] = False
+            state['peer_stable_since'] = None
+            state['peer_stable_sec'] = 0
+            state['waiting_idle'] = False
+            if quorum_host:
+                q_ok = bool(ping_fn(quorum_host))
+                state['quorum_ok'] = q_ok
+                if not q_ok:
+                    if state.get('peer_down_since') is None:
+                        state['peer_down_since'] = now
+                    down_sec = max(0, now - int(state['peer_down_since']))
+                    state['peer_down_sec'] = down_sec
+                    state['phase'] = 'peer_and_quorum_down'
+                    if down_sec >= failover_timeout:
+                        state['phase'] = 'self_fencing'
+                        log_fn(f'Primary lost both peer and quorum {quorum_host} for {down_sec}s; self-fencing')
+                        demote_fn()
+                        state['peer_down_since'] = None
+                        state['peer_down_sec'] = 0
+                        state['cooldown_until'] = now + max(20, check_interval * 4)
+                        state['phase'] = 'watching'
+                        state['last_event'] = f'Self-fenced due to quorum isolation ({down_sec}s)'
+                        state['last_event_at'] = now
+                        return 'self_fenced_quorum'
+                    return 'quorum_down_counting'
+                state['peer_down_since'] = None
+                state['peer_down_sec'] = 0
+                state['phase'] = 'peer_unreachable'
+                return 'peer_unreachable'
+            state['quorum_ok'] = None
+            state['peer_down_since'] = None
+            state['peer_down_sec'] = 0
+            state['phase'] = 'peer_unreachable'
+            return 'peer_unreachable'
+
+        state['last_probe_ok'] = True
+        state['peer_down_since'] = None
+        state['peer_down_sec'] = 0
+        state['quorum_ok'] = None
+
+        if preferred_role == 'standby' and auto_failback:
+            if peer_role == 'standby' and peer_fenced:
+                if state.get('peer_stable_since') is None:
+                    state['peer_stable_since'] = now
+                stable_sec = max(0, now - int(state['peer_stable_since']))
+                state['peer_stable_sec'] = stable_sec
+                state['phase'] = 'failback_counting'
+
+                if stable_sec >= failback_stable:
+                    if failback_wait_idle:
+                        calls = max(0, int(active_calls_fn()))
+                        state['active_calls'] = calls
+                        if calls > 0:
+                            state['waiting_idle'] = True
+                            state['phase'] = 'waiting_idle'
+                            return 'waiting_idle'
+                        state['waiting_idle'] = False
+
+                    local_ver = str(cfg.get('_local_version') or '').strip()
+                    if local_ver and peer_version and local_ver != peer_version:
+                        state['last_probe_error'] = f'Version mismatch ({local_ver} vs {peer_version})'
+                        state['phase'] = 'watching'
+                        log_fn(f'Auto-failback paused: version mismatch local={local_ver} peer={peer_version}')
+                        return 'failback_blocked_version'
+
+                    state['phase'] = 'failing_back'
+                    log_fn(f'Auto-failback starting after {stable_sec}s continuous primary recovery')
+                    try:
+                        sync_fn()
+                    except Exception as exc:
+                        err = str(exc) or type(exc).__name__
+                        log_fn(f'Auto-failback aborted before demote (reverse sync failed): {err}')
+                        state['last_probe_error'] = err[:300]
+                        state['peer_stable_since'] = None
+                        state['peer_stable_sec'] = 0
+                        state['phase'] = 'watching'
+                        state['last_event'] = 'Auto-failback aborted: reverse sync failed'
+                        state['last_event_at'] = now
+                        return 'failback_sync_failed'
+
+                    demote_fn()
+                    try:
+                        remote_promote_fn()
+                    except Exception as exc:
+                        err = str(exc) or type(exc).__name__
+                        log_fn(f'Auto-failback PROMOTE_V1 failed after demote ({err}); rolling back local primary')
+                        promote_fn(switchover=False, force=True, allow_readdress=False)
+                        state['peer_stable_since'] = None
+                        state['peer_stable_sec'] = 0
+                        state['cooldown_until'] = now + max(20, check_interval * 4)
+                        state['phase'] = 'watching'
+                        state['last_event'] = f'Auto-failback rolled back: {err[:180]}'
+                        state['last_event_at'] = now
+                        return 'failback_rolled_back'
+
+                    state['peer_down_since'] = None
+                    state['peer_down_sec'] = 0
+                    state['peer_stable_since'] = None
+                    state['peer_stable_sec'] = 0
+                    state['cooldown_until'] = now + max(20, check_interval * 4)
+                    state['phase'] = 'watching'
+                    state['last_event'] = f'Auto-failback completed; preferred primary restored after {stable_sec}s'
+                    state['last_event_at'] = now
+                    log_fn('Auto-failback completed successfully')
+                    return 'failed_back'
+                return 'failback_counting'
+
+            state['peer_stable_since'] = None
+            state['peer_stable_sec'] = 0
+            state['waiting_idle'] = False
+            state['phase'] = 'watching'
+            return 'watching'
+
+        state['peer_stable_since'] = None
+        state['peer_stable_sec'] = 0
+        state['waiting_idle'] = False
+        state['phase'] = 'watching'
+        return 'watching'
+
+    state['phase'] = 'disabled'
+    return 'disabled'
+
+
+def _save_watchdog_status(paths: HaPaths, mem_state: dict) -> None:
+    cfg = read_json(paths.config_path)
+    prev = read_json(paths.status_path)
+    prev_wd = prev.get('watchdog_state') if isinstance(prev.get('watchdog_state'), dict) else {}
+    wd_public = {
+        'phase': str(mem_state.get('phase') or 'watching'),
+        'peer_down_sec': max(0, int(mem_state.get('peer_down_sec') or 0)),
+        'peer_stable_sec': max(0, int(mem_state.get('peer_stable_sec') or 0)),
+        'last_probe_ok': mem_state.get('last_probe_ok'),
+        'last_ping_ok': mem_state.get('last_ping_ok'),
+        'last_probe_at': int(mem_state.get('last_probe_at') or 0),
+        'last_probe_role': str(mem_state.get('last_probe_role') or ''),
+        'last_probe_error': str(mem_state.get('last_probe_error') or ''),
+        'quorum_ok': mem_state.get('quorum_ok'),
+        'waiting_idle': bool(mem_state.get('waiting_idle', False)),
+        'active_calls': max(0, int(mem_state.get('active_calls') or 0)),
+        'last_event': str(mem_state.get('last_event') or prev_wd.get('last_event') or ''),
+        'last_event_at': int(mem_state.get('last_event_at') or prev_wd.get('last_event_at') or 0),
+    }
+    prev['watchdog_state'] = wd_public
+    if mem_state.get('last_probe_ok') is not None:
+        prev['peer_reachable'] = bool(mem_state['last_probe_ok'])
+    if mem_state.get('last_probe_role'):
+        prev['peer_role'] = str(mem_state['last_probe_role'])
+    save_status(paths, build_status(paths, cfg=cfg, prev_status=prev))
+
+
+def cmd_watchdog(paths: HaPaths = HaPaths()) -> int:
+    """Continuous background HA watchdog loop managed by aipbx-ha-watchdog.service."""
+    stop_flag = {'stop': False}
+
+    def _handle_sig(_signum, _frame):
+        stop_flag['stop'] = True
+
+    signal.signal(signal.SIGTERM, _handle_sig)
+    signal.signal(signal.SIGINT, _handle_sig)
+
+    mem_state: dict = {
+        'phase': 'watching',
+        'peer_down_since': None,
+        'peer_down_sec': 0,
+        'peer_stable_since': None,
+        'peer_stable_sec': 0,
+        'cooldown_until': 0,
+        'last_probe_ok': None,
+        'last_ping_ok': None,
+        'last_probe_at': 0,
+        'last_probe_role': '',
+        'last_probe_error': '',
+        'quorum_ok': None,
+        'waiting_idle': False,
+        'active_calls': 0,
+        'last_event': '',
+        'last_event_at': 0,
+    }
+    ha_log('HA watchdog daemon started', paths)
+
+    while not stop_flag['stop']:
+        cfg = read_json(paths.config_path)
+        role = cfg.get('role', 'standalone')
+        wd = cfg.get('watchdog') if isinstance(cfg.get('watchdog'), dict) else {}
+        interval = max(2, min(30, int(wd.get('check_interval_sec') or DEFAULT_CHECK_INTERVAL_SEC)))
+
+        if role == 'standalone' or not wd.get('enabled'):
+            mem_state['phase'] = 'disabled'
+            _save_watchdog_status(paths, mem_state)
+            break
+
+        # Skip ticks while a manual/scheduled sync or promote/demote job holds lock_file
+        lock_busy = False
+        try:
+            probe_lock = acquire_lock(paths.lock_file, nonblocking=True)
+            probe_lock.close()
+        except BlockingIOError:
+            lock_busy = True
+        except Exception:
+            lock_busy = False
+
+        if lock_busy:
+            mem_state['phase'] = 'paused_ha_op'
+            _save_watchdog_status(paths, mem_state)
+            time.sleep(interval)
+            continue
+
+        cfg_eval = dict(cfg)
+        cfg_eval['_local_version'] = read_local_version(paths)
+        peer_host = str(cfg.get('peer_host') or '')
+
+        def _probe():
+            try:
+                res = _ssh_call(
+                    cfg, paths,
+                    (json.dumps({'frame': 'PROBE_V1'}) + '\n').encode('utf-8'),
+                    timeout=5, connect_timeout=3,
+                )
+                return {**res, 'ok': True, 'ssh_ok': True, 'ping_ok': True}
+            except Exception as exc:
+                ping_ok = _ping_host(peer_host) if peer_host else False
+                return {
+                    'ok': False,
+                    'ssh_ok': False,
+                    'ping_ok': ping_ok,
+                    'error': str(exc) or type(exc).__name__,
+                }
+
+        def _promote(*, switchover: bool = False, force: bool = False, allow_readdress: bool = True):
+            args_list = ['--yes']
+            if switchover:
+                args_list.append('--switchover')
+            elif force:
+                args_list.append('--force')
+            if allow_readdress and wd.get('readdress_on_failover') and wd.get('failover_old_ip') and wd.get('failover_new_ip'):
+                args_list.extend(['--readdress', str(wd['failover_old_ip']), str(wd['failover_new_ip'])])
+            cmd_promote(args_list, paths=paths)
+
+        def _demote():
+            cmd_demote(['--yes'], paths=paths)
+
+        def _reverse_sync():
+            latest_cfg = read_json(paths.config_path)
+            latest_prev = read_json(paths.status_path)
+            ha_l = acquire_lock(paths.lock_file)
+            try:
+                bk_l = acquire_lock(paths.backup_lock)
+            except BaseException:
+                ha_l.close()
+                raise
+            _perform_sync_locked(latest_cfg, paths, latest_prev, ha_l, bk_l, write_job=True)
+
+        def _remote_promote():
+            _ssh_call(
+                cfg, paths,
+                (json.dumps({'frame': 'PROMOTE_V1'}) + '\n').encode('utf-8'),
+                timeout=180, connect_timeout=5,
+            )
+
+        watchdog_tick(
+            cfg_eval,
+            mem_state,
+            int(time.time()),
+            probe_fn=_probe,
+            ping_fn=_ping_host,
+            active_calls_fn=_active_asterisk_calls,
+            promote_fn=_promote,
+            demote_fn=_demote,
+            sync_fn=_reverse_sync,
+            remote_promote_fn=_remote_promote,
+            log_fn=lambda msg: ha_log(msg, paths),
+        )
+        _save_watchdog_status(paths, mem_state)
+
+        for _ in range(interval):
+            if stop_flag['stop']:
+                break
+            time.sleep(1)
+
+    ha_log('HA watchdog daemon stopped', paths)
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    if os.geteuid() != 0:
+        raise PermissionError('aipbx-ha must run as root')
+    if not args:
+        raise HaError(
+            'Usage: aipbx-ha <init-primary|init-standby|ensure-key|scan-host|sync|receive|status|check|'
+            'promote|demote|disable|vip-configure|vip-disable|install-keepalived|vrrp-check|vrrp-notify|'
+            'watchdog-configure|watchdog-disable|boot-guard|watchdog>'
+        )
+    sub, rest = args[0], args[1:]
+    paths = HaPaths()
+
+    if sub == 'init-primary':
+        return cmd_init_primary(rest, paths)
+    if sub == 'init-standby':
+        return cmd_init_standby(rest, paths)
+    if sub == 'ensure-key':
+        return cmd_ensure_key(rest, paths)
+    if sub == 'scan-host':
+        return cmd_scan_host(rest, paths)
+    if sub == 'sync':
+        return cmd_sync(rest, paths)
+    if sub == 'receive':
+        if rest:
+            raise HaError('receive takes no arguments')
+        return cmd_receive(paths)
+    if sub == 'status':
+        return cmd_status(rest, paths)
+    if sub == 'check':
+        return cmd_check(rest, paths)
+    if sub == 'promote':
+        return cmd_promote(rest, paths)
+    if sub == 'demote':
+        return cmd_demote(rest, paths)
+    if sub == 'disable':
+        return cmd_disable(rest, paths)
+    if sub == 'vip-configure':
+        return cmd_vip_configure(rest, paths)
+    if sub == 'vip-disable':
+        if rest:
+            raise HaError('Usage: vip-disable')
+        return cmd_vip_disable(paths)
+    if sub == 'install-keepalived':
+        return cmd_install_keepalived(rest, paths)
+    if sub == 'vrrp-check':
+        return cmd_vrrp_check(paths)
+    if sub == 'vrrp-notify':
+        return cmd_vrrp_notify(rest, paths)
+    if sub == 'watchdog-configure':
+        return cmd_watchdog_configure(rest, paths)
+    if sub == 'watchdog-disable':
+        if rest:
+            raise HaError('Usage: watchdog-disable')
+        return cmd_watchdog_disable(paths)
+    if sub == 'boot-guard':
+        if rest:
+            raise HaError('Usage: boot-guard')
+        return cmd_boot_guard(paths)
+    if sub == 'watchdog':
+        if rest:
+            raise HaError('Usage: watchdog')
+        return cmd_watchdog(paths)
+
+    raise HaError(f'Unknown aipbx-ha subcommand: {sub}')
+
+
+if __name__ == '__main__':
+    os.umask(0o077)
+    try:
+        sys.exit(main())
+    except HaError as error:
+        print(f'aipbx-ha: {error}', file=sys.stderr)
+        sys.exit(1)
+    except (OSError, PermissionError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        print(f'aipbx-ha: operation failed ({type(error).__name__}): {error}', file=sys.stderr)
+        sys.exit(1)

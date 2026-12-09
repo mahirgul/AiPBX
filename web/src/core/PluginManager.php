@@ -850,6 +850,87 @@ final class PluginManager
     }
 
     /**
+     * Batch-update all installed community catalog plugins from the web UI (admin only).
+     *
+     * @return array{success: bool, message?: string, error?: string, result?: array<string, mixed>}
+     */
+    public static function updateAllFromCatalog(string $csrfToken): array
+    {
+        if (!verifyCSRFToken($csrfToken)) {
+            return ['success' => false, 'error' => t('common.invalid_csrf')];
+        }
+        if (PHP_SAPI !== 'cli' && function_exists('set_time_limit')) {
+            @set_time_limit(300);
+        }
+
+        $actorId = isset($_SESSION['user_id']) ? (int) $_SESSION['user_id'] : null;
+        $res = self::runInstalledCatalogUpdates(true, $actorId, 'Batch update');
+        if (!$res['enabled']) {
+            return [
+                'success' => false,
+                'error'   => t('plugins.err_catalog_disabled', 'Enable the community plugin catalog first to update plugins from it.'),
+                'result'  => $res,
+            ];
+        }
+
+        $updated = $res['updated'];
+        $skipped = $res['skipped'];
+        $errors = $res['errors'];
+        $updatedLabels = array_map(
+            static fn(array $u): string => $u['slug'] . ' (' . $u['from'] . ' -> ' . $u['to'] . ')',
+            $updated
+        );
+        $skippedLabels = array_map(
+            static fn(array $s): string => $s['slug'] . ' (AiPBX >= ' . ($s['requires_aipbx'] ?? '') . ')',
+            $skipped
+        );
+        $errorLabels = array_map(
+            static fn(array $e): string => $e['slug'] . ': ' . $e['error'],
+            $errors
+        );
+
+        $message = '';
+        if ($updated !== [] && $skipped !== []) {
+            $message = sprintf(
+                t('plugins.msg_update_all_partial_skipped', 'Updated %d plugin(s): %s. Skipped %d requiring a newer AiPBX version: %s'),
+                count($updated),
+                implode(', ', $updatedLabels),
+                count($skipped),
+                implode(', ', $skippedLabels)
+            );
+        } elseif ($updated !== []) {
+            $message = sprintf(
+                t('plugins.msg_update_all_done', 'Updated %d plugin(s): %s'),
+                count($updated),
+                implode(', ', $updatedLabels)
+            );
+        } elseif ($skipped !== []) {
+            $message = sprintf(
+                t('plugins.msg_update_all_only_skipped', 'No plugins updated. Skipped %d plugin(s) requiring a newer AiPBX version: %s'),
+                count($skipped),
+                implode(', ', $skippedLabels)
+            );
+        } elseif ($errors === []) {
+            $message = t('plugins.msg_update_all_none', 'All installed community plugins are already up to date.');
+        }
+
+        $error = $errors !== []
+            ? sprintf(
+                t('plugins.err_update_all_failed', 'Failed to update %d plugin(s): %s'),
+                count($errors),
+                implode('; ', $errorLabels)
+            )
+            : '';
+
+        return [
+            'success' => $errors === [],
+            'message' => $message,
+            'error'   => $error,
+            'result'  => $res,
+        ];
+    }
+
+    /**
      * CLI-only batch updater for installed community catalog plugins (used by scheduled updates).
      *
      * @return array{
@@ -865,65 +946,95 @@ final class PluginManager
         if (PHP_SAPI !== 'cli' && getenv('DB_NAME') !== 'asterisk_test') {
             throw new \RuntimeException('CLI only');
         }
+        return self::runInstalledCatalogUpdates($refresh, null, 'Scheduled update');
+    }
+
+    /**
+     * Shared locked runner that upgrades all installed custom plugins present in the signed catalog.
+     *
+     * @return array{
+     *     enabled: bool,
+     *     checked: int,
+     *     updated: list<array{slug: string, from: string, to: string}>,
+     *     skipped: list<array{slug: string, from: string, to: string, reason: string, requires_aipbx?: string}>,
+     *     errors: list<array{slug: string, error: string}>
+     * }
+     */
+    private static function runInstalledCatalogUpdates(bool $refresh, ?int $actorUserId, string $auditPrefix): array
+    {
         if (!self::communityCatalogOn()) {
             return ['enabled' => false, 'checked' => 0, 'updated' => [], 'skipped' => [], 'errors' => []];
         }
-        self::resetCache();
-        $catalog = self::communityCatalog($refresh);
-        $checked = 0;
-        $updated = [];
-        $skipped = [];
-        $errors = [];
-
-        foreach (self::allPlugins() as $p) {
-            if (($p['source'] ?? '') !== 'custom' || empty($p['installed'])) {
-                continue;
-            }
-            $checked++;
-            $slug = (string) ($p['slug'] ?? '');
-            $entry = $catalog[$slug] ?? null;
-            if ($entry === null) {
-                continue;
-            }
-            $currentVersion = (string) ($p['version'] ?? '0.0.0');
-            $targetVersion = (string) ($entry['version'] ?? '0.0.0');
-            if (!version_compare($targetVersion, $currentVersion, '>')) {
-                continue;
-            }
-            $needs = (string) ($entry['requires_aipbx'] ?? '');
-            if ($needs !== '' && AIPBX_VERSION !== 'dev' && version_compare(AIPBX_VERSION, $needs, '<')) {
-                $skipped[] = [
-                    'slug'           => $slug,
-                    'from'           => $currentVersion,
-                    'to'             => $targetVersion,
-                    'reason'         => 'requires_aipbx',
-                    'requires_aipbx' => $needs,
-                ];
-                continue;
-            }
-            try {
-                self::installCatalogEntry($slug, $entry);
-                $updated[] = ['slug' => $slug, 'from' => $currentVersion, 'to' => $targetVersion];
-                writeAuditLog(
-                    'plugins',
-                    'plugin',
-                    $slug,
-                    "Scheduled update upgraded plugin {$slug} from {$currentVersion} to {$targetVersion}",
-                    'update',
-                    null
-                );
-            } catch (\Throwable $e) {
-                $errors[] = ['slug' => $slug, 'error' => $e->getMessage()];
-            }
+        $customDir = self::customDir();
+        is_dir($customDir) || @mkdir($customDir, 0750, true);
+        $lock = @fopen($customDir . '/.catalog-update.lock', 'c');
+        if (is_resource($lock)) {
+            @flock($lock, LOCK_EX);
         }
 
-        return [
-            'enabled' => true,
-            'checked' => $checked,
-            'updated' => $updated,
-            'skipped' => $skipped,
-            'errors'  => $errors,
-        ];
+        try {
+            self::resetCache();
+            $catalog = self::communityCatalog($refresh);
+            $checked = 0;
+            $updated = [];
+            $skipped = [];
+            $errors = [];
+
+            foreach (self::allPlugins() as $p) {
+                if (($p['source'] ?? '') !== 'custom' || empty($p['installed'])) {
+                    continue;
+                }
+                $checked++;
+                $slug = (string) ($p['slug'] ?? '');
+                $entry = $catalog[$slug] ?? null;
+                if ($entry === null) {
+                    continue;
+                }
+                $currentVersion = (string) ($p['version'] ?? '0.0.0');
+                $targetVersion = (string) ($entry['version'] ?? '0.0.0');
+                if (!version_compare($targetVersion, $currentVersion, '>')) {
+                    continue;
+                }
+                $needs = (string) ($entry['requires_aipbx'] ?? '');
+                if ($needs !== '' && AIPBX_VERSION !== 'dev' && version_compare(AIPBX_VERSION, $needs, '<')) {
+                    $skipped[] = [
+                        'slug'           => $slug,
+                        'from'           => $currentVersion,
+                        'to'             => $targetVersion,
+                        'reason'         => 'requires_aipbx',
+                        'requires_aipbx' => $needs,
+                    ];
+                    continue;
+                }
+                try {
+                    self::installCatalogEntry($slug, $entry);
+                    $updated[] = ['slug' => $slug, 'from' => $currentVersion, 'to' => $targetVersion];
+                    writeAuditLog(
+                        'plugins',
+                        'plugin',
+                        $slug,
+                        "{$auditPrefix} upgraded plugin {$slug} from {$currentVersion} to {$targetVersion}",
+                        'update',
+                        $actorUserId
+                    );
+                } catch (\Throwable $e) {
+                    $errors[] = ['slug' => $slug, 'error' => $e->getMessage()];
+                }
+            }
+
+            return [
+                'enabled' => true,
+                'checked' => $checked,
+                'updated' => $updated,
+                'skipped' => $skipped,
+                'errors'  => $errors,
+            ];
+        } finally {
+            if (is_resource($lock)) {
+                @flock($lock, LOCK_UN);
+                @fclose($lock);
+            }
+        }
     }
 
     /** The plugins list with the community catalog: rows to install, and newer versions of installed ones. */
@@ -934,6 +1045,10 @@ final class PluginManager
             $c = $catalog[$p['slug']] ?? null;
             if ($c !== null && $p['source'] === 'custom' && version_compare((string) $c['version'], (string) $p['version'], '>')) {
                 $p['catalog_update'] = (string) $c['version'];
+                $needs = (string) ($c['requires_aipbx'] ?? '');
+                if ($needs !== '' && AIPBX_VERSION !== 'dev' && version_compare(AIPBX_VERSION, $needs, '<')) {
+                    $p['catalog_update_requires_aipbx'] = $needs;
+                }
             }
             unset($catalog[$p['slug']]);
         }

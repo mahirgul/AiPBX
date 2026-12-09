@@ -136,6 +136,38 @@ $csrf = getCSRFToken();
             </div>
 
             <div class="u-mb-16">
+                <label class="form-label"><strong><?php echo htmlspecialchars(t('scheduled_tasks.data_scopes')); ?></strong></label>
+                <div class="u-grid-3 u-gap-8">
+                    <?php foreach (($dataScopes ?? []) as $scopeKey => $scopeMeta): ?>
+                        <label class="u-check-label u-fs-13">
+                            <input type="checkbox" name="data_scopes[]" value="<?php echo h($scopeKey); ?>" class="u-accent task-data-scope">
+                            <span><?php echo htmlspecialchars(t($scopeMeta['label_key'])); ?></span>
+                        </label>
+                    <?php endforeach; ?>
+                </div>
+                <div class="u-mt-8">
+                    <label class="u-check-label u-fs-13">
+                        <input type="checkbox" name="allow_personal_data" id="task_allow_personal" value="1" class="u-accent">
+                        <strong><?php echo htmlspecialchars(t('scheduled_tasks.allow_personal_data')); ?></strong>
+                    </label>
+                </div>
+                <small class="u-hint"><?php echo htmlspecialchars(t('scheduled_tasks.data_scopes_help')); ?></small>
+            </div>
+
+            <div class="u-mb-16">
+                <label class="form-label"><strong><?php echo htmlspecialchars(t('scheduled_tasks.api_scopes')); ?></strong></label>
+                <div class="u-grid-3 u-gap-8">
+                    <?php foreach (($apiScopes ?? []) as $apiScope): ?>
+                        <label class="u-check-label u-fs-12" title="<?php echo h((string) (($apiScopeLabels ?? [])[$apiScope] ?? $apiScope)); ?>">
+                            <input type="checkbox" name="api_scopes[]" value="<?php echo h($apiScope); ?>" class="u-accent task-api-scope">
+                            <code><?php echo h($apiScope); ?></code>
+                        </label>
+                    <?php endforeach; ?>
+                </div>
+                <small class="u-hint"><?php echo htmlspecialchars(t('scheduled_tasks.api_scopes_help')); ?></small>
+            </div>
+
+            <div class="u-mb-16">
                 <label class="form-label" for="task_script_content"><strong><?php echo htmlspecialchars(t('scheduled_tasks.script_content', 'Script Code')); ?> *</strong></label>
                 <textarea name="script_content" id="task_script_content" class="form-control u-mono u-fs-13 u-tab-size-4" rows="10" required placeholder="#!/bin/bash&#10;echo &quot;Running task...&quot;"></textarea>
             </div>
@@ -195,6 +227,12 @@ $csrf = getCSRFToken();
                                 <span class="badge badge-info u-fs-11"><?php echo htmlspecialchars((string)$t['script_type']); ?></span>
                                 <?php if (!empty($t['network_access'])): ?>
                                     <span class="badge badge-warning u-fs-11" title="Network Access Enabled"><i class="fas fa-globe"></i></span>
+                                <?php endif; ?>
+                                <?php if (!empty($t['data_scopes_list'])): ?>
+                                    <span class="badge badge-secondary u-fs-11" title="<?php echo htmlspecialchars(t('scheduled_tasks.data_scopes')); ?>"><i class="fas fa-database"></i></span>
+                                <?php endif; ?>
+                                <?php if (!empty($t['api_scopes_list'])): ?>
+                                    <span class="badge badge-secondary u-fs-11" title="<?php echo htmlspecialchars(t('scheduled_tasks.api_scopes')); ?>"><i class="fas fa-key"></i></span>
                                 <?php endif; ?>
                             </td>
                             <td>
@@ -312,6 +350,8 @@ function showNewTaskForm() {
     document.getElementById('task_memory').value = '256';
     document.getElementById('task_cpu').value = '50';
     document.getElementById('task_active').checked = true;
+    document.getElementById('task_allow_personal').checked = false;
+    document.querySelectorAll('input.task-data-scope, input.task-api-scope').forEach(function(cb) { cb.checked = false; });
     document.getElementById('taskFormBox').style.display = 'block';
     document.getElementById('taskFormBox').scrollIntoView({ behavior: 'smooth' });
 }
@@ -331,6 +371,15 @@ function editTask(t) {
     document.getElementById('task_env_vars').value = t.env_vars || '';
     document.getElementById('task_script_content').value = t.script_content || '';
     document.getElementById('task_active').checked = parseInt(t.is_active) === 1;
+    document.getElementById('task_allow_personal').checked = parseInt(t.allow_personal_data || 0, 10) === 1;
+    var dataScopes = Array.isArray(t.data_scopes_list) ? t.data_scopes_list : [];
+    document.querySelectorAll('input.task-data-scope').forEach(function(cb) {
+        cb.checked = dataScopes.indexOf(cb.value) !== -1;
+    });
+    var apiScopes = Array.isArray(t.api_scopes_list) ? t.api_scopes_list : [];
+    document.querySelectorAll('input.task-api-scope').forEach(function(cb) {
+        cb.checked = apiScopes.indexOf(cb.value) !== -1;
+    });
 
     document.getElementById('taskFormBox').style.display = 'block';
     document.getElementById('taskFormBox').scrollIntoView({ behavior: 'smooth' });

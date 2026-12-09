@@ -400,14 +400,30 @@ final class PhonebookService
         return self::store($id, $in)[1];
     }
 
+    public static function externalDbSource(int $connectionId): string
+    {
+        return substr('extdb_' . max(0, $connectionId), 0, 40);
+    }
+
+    public static function normalizeSource(?string $source): string
+    {
+        $s = trim((string) ($source ?? 'manual'));
+        if ($s === '' || $s === 'manual') {
+            return 'manual';
+        }
+        $s = preg_replace('/[^A-Za-z0-9_.-]/', '_', $s) ?? 'manual';
+        return substr($s, 0, 40);
+    }
+
     /**
      * save() that also says which row: an external_id (CRM sync over the API) updates the
      * contact it was stored with instead of adding a second one.
      *
      * @return array{0: int, 1: string} the id (0 when refused) and the error key
      */
-    public static function store(int $id, array $in, ?bool $vip = null): array
+    public static function store(int $id, array $in, ?bool $vip = null, string $source = 'manual'): array
     {
+        $source = self::normalizeSource($source);
         [$row, $err] = self::clean($in);
         if ($row === null) {
             return [0, $err];
@@ -426,19 +442,19 @@ final class PhonebookService
             : (string) ($in['external_id'] ?? ($in['customer_id'] ?? ''));
         $externalId = mb_substr(trim(preg_replace('/[\x00-\x1F\x7F]/u', '', $rawExtId) ?? ''), 0, 191);
         if ($id <= 0 && $externalId !== '') {
-            $st = $db->prepare("SELECT id FROM phonebook_contacts WHERE source = 'manual' AND external_id = ?");
-            $st->execute([$externalId]);
+            $st = $db->prepare('SELECT id FROM phonebook_contacts WHERE source = ? AND external_id = ?');
+            $st->execute([$source, $externalId]);
             $id = (int) $st->fetchColumn();
         }
         if ($id > 0) {
-            if (!self::exists($id)) {
+            if (!self::exists($id, $source)) {
                 return [0, 'common.action_failed'];
             }
             if ($hasExtIdKey) {
                 $conflict = false;
                 if ($externalId !== '') {
-                    $chk = $db->prepare("SELECT 1 FROM phonebook_contacts WHERE source = 'manual' AND external_id = ? AND id <> ? LIMIT 1");
-                    $chk->execute([$externalId, $id]);
+                    $chk = $db->prepare('SELECT 1 FROM phonebook_contacts WHERE source = ? AND external_id = ? AND id <> ? LIMIT 1');
+                    $chk->execute([$source, $externalId, $id]);
                     $conflict = (bool) $chk->fetchColumn();
                 }
                 if (!$conflict) {
@@ -447,10 +463,10 @@ final class PhonebookService
                 }
             }
             $set = implode(', ', array_map(fn($c) => "$c = ?", $cols));
-            $db->prepare("UPDATE phonebook_contacts SET $set WHERE id = ? AND source = 'manual'")->execute([...array_values($row), $id]);
+            $db->prepare("UPDATE phonebook_contacts SET $set WHERE id = ? AND source = ?")->execute([...array_values($row), $id, $source]);
         } else {
-            $db->prepare('INSERT INTO phonebook_contacts (source, external_id, ' . implode(', ', $cols) . ") VALUES ('manual', ?, " . implode(', ', array_fill(0, count($cols), '?')) . ')')
-                ->execute([$externalId !== '' ? $externalId : null, ...array_values($row)]);
+            $db->prepare('INSERT INTO phonebook_contacts (source, external_id, ' . implode(', ', $cols) . ') VALUES (?, ?, ' . implode(', ', array_fill(0, count($cols), '?')) . ')')
+                ->execute([$source, $externalId !== '' ? $externalId : null, ...array_values($row)]);
             $id = (int) $db->lastInsertId();
         }
         self::writeNumbers($id, $numbers);
@@ -500,10 +516,10 @@ final class PhonebookService
         return [self::withNumbers($st->fetchAll(PDO::FETCH_ASSOC) ?: []), $total];
     }
 
-    private static function exists(int $id): bool
+    private static function exists(int $id, string $source = 'manual'): bool
     {
-        $st = getDB()->prepare("SELECT 1 FROM phonebook_contacts WHERE id = ? AND source = 'manual'");
-        $st->execute([$id]);
+        $st = getDB()->prepare('SELECT 1 FROM phonebook_contacts WHERE id = ? AND source = ?');
+        $st->execute([$id, self::normalizeSource($source)]);
         return (bool) $st->fetchColumn();
     }
 
@@ -623,14 +639,15 @@ final class PhonebookService
 
     // ---- External DB phonebook sync (D3) ----
 
-    /** @return array{db_id: int, sql: string, enabled: bool, query_key: string} */
+    /** @return array{db_id: int, sql: string, enabled: bool, query_key: string, scope_source: bool, source: string} */
     public static function externalDbSettings(): array
     {
-        $st = getDB()->query("SELECT setting_key, setting_value FROM sys_settings WHERE setting_key IN ('phonebook_extdb_id', 'phonebook_extdb_sql', 'phonebook_extdb_sync_enabled', 'phonebook_extdb_query_key')");
+        $st = getDB()->query("SELECT setting_key, setting_value FROM sys_settings WHERE setting_key IN ('phonebook_extdb_id', 'phonebook_extdb_sql', 'phonebook_extdb_sync_enabled', 'phonebook_extdb_query_key', 'phonebook_extdb_scope_source')");
         $s = $st ? $st->fetchAll(PDO::FETCH_KEY_PAIR) : [];
         $dbId = max(0, (int) ($s['phonebook_extdb_id'] ?? 0));
         $sql = (string) ($s['phonebook_extdb_sql'] ?? '');
         $queryKey = trim((string) ($s['phonebook_extdb_query_key'] ?? ''));
+        $scopeSource = ($s['phonebook_extdb_scope_source'] ?? '0') === '1';
         if ($queryKey !== '') {
             $q = ExternalDbQueryService::find($queryKey);
             $dbId = 0;
@@ -646,10 +663,12 @@ final class PhonebookService
             'sql' => $sql,
             'enabled' => $dbId > 0 && $sql !== '' && ($s['phonebook_extdb_sync_enabled'] ?? '0') === '1',
             'query_key' => $queryKey,
+            'scope_source' => $scopeSource,
+            'source' => ($scopeSource && $dbId > 0) ? self::externalDbSource($dbId) : 'manual',
         ];
     }
 
-    public static function saveExternalDbSettings(int $dbId, string $sql, bool $enabled, string $queryKey = ''): void
+    public static function saveExternalDbSettings(int $dbId, string $sql, bool $enabled, string $queryKey = '', ?bool $scopeSource = null): void
     {
         $sql = trim($sql);
         if ($dbId > 0) {
@@ -664,34 +683,40 @@ final class PhonebookService
             throw new \InvalidArgumentException(t('phonebook.err_extdb_sql'));
         }
 
-        $st = getDB()->prepare('INSERT INTO sys_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)');
-        foreach ([
+        $pairs = [
             'phonebook_extdb_id' => (string) max(0, $dbId),
             'phonebook_extdb_sql' => $sql,
             'phonebook_extdb_sync_enabled' => $enabled ? '1' : '0',
             'phonebook_extdb_query_key' => trim($queryKey),
-        ] as $k => $v) {
+        ];
+        if ($scopeSource !== null) {
+            $pairs['phonebook_extdb_scope_source'] = $scopeSource ? '1' : '0';
+        }
+        $st = getDB()->prepare('INSERT INTO sys_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)');
+        foreach ($pairs as $k => $v) {
             $st->execute([$k, $v]);
         }
     }
 
     /**
-     * Imports rows from an external SELECT query into manual phonebook contacts,
-     * updating existing rows when external_id matches.
+     * Imports rows from an external SELECT query into phonebook contacts under $source
+     * ('manual' by default, or 'extdb_<connectionId>' for isolated per-connection sync),
+     * updating existing rows when (source, external_id) matches.
      *
      * @param list<array<string, mixed>> $rows
      * @return array{added: int, updated: int, skipped: int}
      */
-    public static function importExternalRows(array $rows): array
+    public static function importExternalRows(array $rows, string $source = 'manual'): array
     {
+        $source = self::normalizeSource($source);
         $added = $updated = $skipped = 0;
-        $check = getDB()->prepare("SELECT id FROM phonebook_contacts WHERE source = 'manual' AND external_id = ?");
+        $check = getDB()->prepare('SELECT id FROM phonebook_contacts WHERE source = ? AND external_id = ?');
 
         foreach ($rows as $row) {
             $extId = mb_substr(trim((string) ($row['customer_id'] ?? $row['external_id'] ?? '')), 0, 191);
             $existed = false;
             if ($extId !== '') {
-                $check->execute([$extId]);
+                $check->execute([$source, $extId]);
                 $existed = (bool) $check->fetchColumn();
             }
 
@@ -707,7 +732,7 @@ final class PhonebookService
                 'phone_other' => (string) ($row['phone_other'] ?? ''),
                 'email' => (string) ($row['email'] ?? ''),
             ];
-            [$savedId, $err] = self::store(0, $in);
+            [$savedId, $err] = self::store(0, $in, null, $source);
             if ($err !== '' || $savedId <= 0) {
                 $skipped++;
             } elseif ($existed) {
@@ -721,7 +746,7 @@ final class PhonebookService
     }
 
     /** @return array{added: int, updated: int, skipped: int} */
-    public static function syncFromExternalDb(?int $connectionId = null, ?string $sql = null): array
+    public static function syncFromExternalDb(?int $connectionId = null, ?string $sql = null, ?string $source = null): array
     {
         $cfg = self::externalDbSettings();
         $dbId = $connectionId ?? $cfg['db_id'];
@@ -729,7 +754,12 @@ final class PhonebookService
         if ($dbId <= 0 || $query === '') {
             throw new \InvalidArgumentException(t('phonebook.err_extdb_sql'));
         }
+        if ($source === null) {
+            $source = ($connectionId === null || $connectionId === $cfg['db_id'])
+                ? $cfg['source']
+                : 'manual';
+        }
         $rows = ExternalDbService::executeQuery($dbId, $query);
-        return self::importExternalRows($rows);
+        return self::importExternalRows($rows, $source);
     }
 }

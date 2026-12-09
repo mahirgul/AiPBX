@@ -11,6 +11,24 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.83.0
+
+### Added
+
+- **Active/Standby High Availability (`aipbx-ha`, #203).** Added `/usr/local/sbin/aipbx-ha`, `/usr/local/sbin/aipbx-priv.d/ha.sh`, `/high-availability` (`HighAvailabilityController` / `HighAvailabilityService`, `/api/high_availability.php`), and the `high_availability` health check supporting zero-CLI 100% web pairing (`ensure-key`, `scan-host`, bidirectional Ed25519 keys, 1-click Keepalived install), configurable automatic failover (`aipbx-ha-watchdog.service`, default 20 s) and continuous-recovery automatic failback with reverse replication (`PROMOTE_V1`, default 60 s, optional idle-call & quorum checks), `aipbx-ha-boot-guard.service` split-brain prevention, deterministic standby fencing, and optional Keepalived VRRP Virtual IP (`nopreempt`).
+- **Directory User Lifecycle Sync (`/directory-sync`).** Added Microsoft Entra ID Graph and LDAP/Active Directory synchronization (`DirectorySyncService`, `DirectorySyncController`, `web/bin/directory_sync.php`, `20261209100000_create_directory_sync_tables.php`) with group-to-role mapping, optional extension syncing, dry-run preview approval, and safe soft-deactivation.
+- **Managed SFTP Archive & MSSQL External DB Isolation.** Added `SftpArchiveDriver` with pinned `known_hosts`, atomic `rclone` transfers, remote byte-size verification, and scheme-aware `sftp:` routing in `BucketFiles` for recordings, faxes, and aged voicemail; added `mssql` (`pdo_dblib` / FreeTDS `pdo_odbc`, `LOCK_TIMEOUT`, `Encrypt=Yes`) in `ExternalDbService` alongside per-source `extdb_<id>` phonebook sync isolation.
+- **Scheduled Tasks Isolated Data Access.** Added read-only SQL views (`v_export_cdrs`, `v_export_queue_logs`, `v_export_extensions`, `v_export_faxes`, `v_export_voicemail`, `20261209101000_create_scheduled_task_export_views.php`), ephemeral per-run MariaDB credentials, and scoped loopback REST API tokens for sandboxed scheduled tasks (`ScheduledTaskRunner`, `ScheduledTaskService`).
+- **PBX Operations & Failed-Registration PJSIP ACL.** Added **Paging & Intercom** (`/paging`, `*54`), **Voicemail Blast** (`/voicemail-blast`), **Day/Night manual override & BLF hints** (`TC<id>`, `*28<id>` via `LampService`), **Wake-Up Call** self-service (`*88` + interactive answer snooze via `web/bin/wakeup_dialplan.php`), encrypted **Outbound Route PIN codes** (`Authenticate()`), and Asterisk `res_pjsip_acl` automatic/manual IP blocking (`AsteriskAclService`, `SyncPjsipAcl`, `20261209102000_add_pbx_operations_features.php`).
+- **One-Click Batch Community Plugin Updates.** Added `PluginManager::updateAllFromCatalog()` and an **Update All** action on `/plugins` (`PluginsController`) sharing locked, `requires_aipbx`-checked catalog batch updates with `updateInstalledCatalogPluginsCli()`.
+
+### Changed
+
+- **24-language complete portal translation parity.** Translated all 24 portal languages (`8,166 / 8,166` strings, `100%`) across HA auto-failover/failback, directory sync, SFTP archive, PBX operations, and batch plugin updates.
+- **Portal UI Kit consolidation & smoke ratchets.** Migrated remaining modal footers to `uiModalFooter()`, converted `data_source_help.php` to `uiTableOpen()`, removed residual inline styles in `ui_helpers.php` and `security/index.php`, deduplicated page scripts onto global `escapeHtml()`, made `footer_notify.js` DOM-safe, and enforced `smoke.php` layout/theme/UI ratchets (`0`/`0c`/`0h`/`0k`/`0l`).
+
+---
+
 ## 1.82.39
 
 ### Added

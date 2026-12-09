@@ -116,11 +116,13 @@ foreach ($it as $f) {
     }
 }
 
-// Recordings in the S3 bucket (Admin → File storage, #69): finished MP3s are
-// uploaded and leave the disk; the CDR then points at "s3:recordings/…".
-// Recordings from before the switch move a batch at a time.
+// Recordings in the remote archive (S3 bucket or Managed SFTP, Admin → File storage):
+// finished MP3s are uploaded, verified, and removed locally; CDR points to "s3:..." or "sftp:...".
 $uploaded = 0;
 if (RecordingStorage::enabled()) {
+    require_once dirname(__DIR__) . '/src/services/NoticeService.php';
+    $target = RecordingStorage::target();
+    $prefix = BucketFiles::prefixFor($target);
     $rows = $db->prepare("SELECT DISTINCT userfield FROM asteriskcdr WHERE userfield LIKE ? AND userfield LIKE '%.mp3'
         AND NOT EXISTS (SELECT 1 FROM privacy_recording_removals WHERE path_hash = SHA2(asteriskcdr.userfield, 256)) LIMIT " . MAX_UPLOADS_PER_RUN);
     $rows->execute([$root . '/%']);
@@ -129,15 +131,35 @@ if (RecordingStorage::enabled()) {
         if ($key === '') {
             continue;
         }
-        if (!RecordingStorage::upload($mp3, $key)) {
+        if (!RecordingStorage::upload($mp3, $key, 'audio/mpeg', $target)) {
             $failed++;
-            fwrite(STDERR, "recordings_to_mp3: upload to the bucket failed: {$mp3}\n");
-            break; // bucket or chat service down: try again next run
+            $err = BucketFiles::lastError();
+            $msg = $err !== '' ? $err : 'Upload to ' . $target . ' failed';
+            fwrite(STDERR, "recordings_to_mp3: {$msg}: {$mp3}\n");
+            try {
+                NoticeService::raise(
+                    'archive_recordings_upload',
+                    'warn',
+                    'Recording archive upload failed',
+                    $msg,
+                    '/file-storage',
+                    'storage'
+                );
+            } catch (Throwable $ignored) {
+            }
+            break; // destination unreachable or verification failed: leave local file and retry next run
         }
-        $updateCdr->execute([RecordingStorage::PREFIX . $key, $mp3]);
+        $remoteRef = $prefix . $key;
+        $updateCdr->execute([$remoteRef, $mp3]);
         unlink($mp3);
         $uploaded++;
-        emitRecordingReady($db, RecordingStorage::PREFIX . $key);
+        emitRecordingReady($db, $remoteRef);
+    }
+    if ($uploaded > 0 && $failed === 0) {
+        try {
+            NoticeService::resolve('archive_recordings_upload');
+        } catch (Throwable $ignored) {
+        }
     }
 }
 

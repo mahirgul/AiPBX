@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/../helpers.php';
 require_once __DIR__ . '/../internal_numbers.php';
 require_once dirname(__DIR__, 2) . '/modules/destinations/DestinationRegistry.php';
 /**
@@ -55,8 +56,32 @@ class TimeConditionService {
                 throw new \Exception(t('srv_tc.err_timezone'));
             }
 
+            $override_code = preg_replace('/[^0-9*#]/', '', trim((string) ($data['override_code'] ?? '')));
+            if (strlen($override_code) > 20) {
+                throw new \Exception(t('srv_tc.err_override_code'));
+            }
+            if ($override_code !== '') {
+                $dupTc = DBHelper::fetchColumn(
+                    "SELECT title FROM pbx_time_conditions WHERE override_code = ? AND id <> ?",
+                    [$override_code, $tc_id]
+                );
+                if ($dupTc !== false && $dupTc !== null) {
+                    throw new \Exception(sprintf(t('srv_tc.err_override_code_used'), $override_code, (string) $dupTc));
+                }
+                $dupFc = DBHelper::fetchColumn(
+                    "SELECT title FROM pbx_feature_codes WHERE code = ?",
+                    [$override_code]
+                );
+                if ($dupFc !== false && $dupFc !== null) {
+                    throw new \Exception(sprintf(t('srv_tc.err_override_code_used'), $override_code, (string) $dupFc));
+                }
+            }
+            $old_override_code = $tc_id > 0
+                ? (string) (DBHelper::fetchColumn("SELECT override_code FROM pbx_time_conditions WHERE id = ?", [$tc_id]) ?? '')
+                : '';
+
             $is_new = ($tc_id <= 0);
-            $id = DBHelper::save('pbx_time_conditions', [
+            $payload = [
                 'id' => $tc_id,
                 'title' => $title,
                 'time_group_id' => $time_group_id,
@@ -67,10 +92,18 @@ class TimeConditionService {
                 'rules_json' => $rules_json,
                 'internal_number' => $internal_number !== '' ? $internal_number : null,
                 'timezone' => $timezone !== '' ? $timezone : null,
+                'override_code' => $override_code !== '' ? $override_code : null,
                 'is_active' => $is_active
-            ]);
+            ];
+            if ($is_new) {
+                $payload['override_mode'] = 'auto';
+            }
+            $id = DBHelper::save('pbx_time_conditions', $payload);
 
             markPendingSync('time_conditions', 'time_condition', $id, "Time condition: {$title}", $is_new ? 'create' : 'update', $_SESSION['user_id'] ?? null);
+            if ($is_new || $override_code !== $old_override_code) {
+                markPendingSync('general_dialplan', 'time_condition', $id, "Time condition toggle: {$title}", $is_new ? 'create' : 'update', $_SESSION['user_id'] ?? null);
+            }
             // When a number was added, changed or removed, the internal targets context must be rebuilt too.
             if ($internal_number !== $old_number) {
                 markPendingSync('internal_numbers', 'time_condition', $id,
@@ -94,6 +127,7 @@ class TimeConditionService {
             $removed_number = (string) (DBHelper::fetchColumn("SELECT internal_number FROM pbx_time_conditions WHERE id = ?", [$tc_id]) ?? '');
             DBHelper::delete('pbx_time_conditions', 'id', $tc_id);
             markPendingSync('time_conditions', 'time_condition', $tc_id, "Time condition: " . ($tc_title ?: $tc_id) . " (deleted)", 'delete', $_SESSION['user_id'] ?? null);
+            markPendingSync('general_dialplan', 'time_condition', $tc_id, "Time condition toggle removed: " . ($tc_title ?: $tc_id), 'delete', $_SESSION['user_id'] ?? null);
             if ($removed_number !== '') {
                 markPendingSync('internal_numbers', 'time_condition', $tc_id,
                     "Internal number removed: {$removed_number}", 'delete',
@@ -180,5 +214,90 @@ class TimeConditionService {
             writeAuditLog('time_conditions', 'time_group', $tg_id, $label, 'delete', $_SESSION['user_id'] ?? null);
             return t('srv_tc.group_deleted');
         });
+    }
+
+    /**
+     * Maps override mode to Asterisk Custom:TC<id> device state.
+     */
+    public static function overrideLampState(string $mode): string
+    {
+        return match ($mode) {
+            'force_closed' => 'BUSY',
+            'force_open' => 'RINGING',
+            default => 'NOT_INUSE',
+        };
+    }
+
+    /**
+     * Immediately updates a time condition's Day/Night manual override (DB + AstDB + BLF lamp)
+     * without requiring a full dialplan reload.
+     */
+    public static function setOverride(int $id, string $mode): array
+    {
+        $allowed = ['auto', 'force_open', 'force_closed'];
+        if (!in_array($mode, $allowed, true)) {
+            throw new \InvalidArgumentException(t('srv_tc.err_override_mode'));
+        }
+        if ($id <= 0) {
+            throw new \Exception(t('common.not_found'));
+        }
+
+        $db = getDB();
+        $st = $db->prepare("SELECT id, title, override_mode FROM pbx_time_conditions WHERE id = ?");
+        $st->execute([$id]);
+        $tc = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$tc) {
+            throw new \Exception(t('common.not_found'));
+        }
+
+        $upd = $db->prepare("UPDATE pbx_time_conditions SET override_mode = ? WHERE id = ?");
+        $upd->execute([$mode, $id]);
+
+        if ($mode === 'auto') {
+            @AsteriskHelper::execCLI("database del TC_OVERRIDE {$id}");
+        } else {
+            @AsteriskHelper::execCLI("database put TC_OVERRIDE {$id} {$mode}");
+        }
+
+        $lampState = self::overrideLampState($mode);
+        require_once __DIR__ . '/LampService.php';
+        LampService::refreshTimeCondition($id, $lampState);
+
+        return [
+            'success' => true,
+            'id' => $id,
+            'mode' => $mode,
+            'lamp_state' => $lampState,
+            'message' => sprintf(t('srv_tc.override_saved'), (string) $tc['title'], $mode),
+        ];
+    }
+
+    /**
+     * Web UI CSRF wrapper around setOverride().
+     */
+    public static function setOverrideAction(int $id, string $mode, string $csrf_token = ''): array
+    {
+        return PBXHelper::handleAction($csrf_token, function () use ($id, $mode) {
+            $res = self::setOverride($id, $mode);
+            return (string) ($res['message'] ?? t('common.done'));
+        });
+    }
+
+    /**
+     * Cycles Day/Night override state: auto -> force_closed -> force_open -> auto.
+     */
+    public static function toggleOverride(int $id): array
+    {
+        $st = getDB()->prepare("SELECT override_mode FROM pbx_time_conditions WHERE id = ?");
+        $st->execute([$id]);
+        $current = (string) ($st->fetchColumn() ?: 'auto');
+
+        $nextMap = [
+            'auto' => 'force_closed',
+            'force_closed' => 'force_open',
+            'force_open' => 'auto',
+        ];
+        $nextMode = $nextMap[$current] ?? 'force_closed';
+        return self::setOverride($id, $nextMode);
     }
 }

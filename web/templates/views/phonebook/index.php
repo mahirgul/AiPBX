@@ -4,7 +4,9 @@ $can_delete = $canDelete ?? false;
 $can_admin = $canAdmin ?? false;
 $ldap = $ldap ?? ['enabled' => false, 'anonymous' => false, 'password' => ''];
 $host = ($host ?? '') !== '' ? $host : 'pbx.example.com';
-$sourceLabel = fn(string $s): string => $s === 'manual' ? t('phonebook.source_manual') : $s;
+$sourceLabel = fn(string $s): string => $s === 'manual'
+    ? t('phonebook.source_manual')
+    : (str_starts_with($s, 'extdb_') ? sprintf(t('phonebook.source_extdb'), substr($s, 6)) : $s);
 $pbTabs = [
     'contacts' => ['label' => t('phonebook.title'), 'icon' => 'fa-address-book'],
 ];
@@ -260,7 +262,7 @@ if (!isset($pbTabs[$activePbTab])) {
     </div>
 </div>
 
-<?php $extCfg = $extdb_settings ?? ['db_id' => 0, 'sql' => '', 'enabled' => false, 'query_key' => '']; ?>
+<?php $extCfg = $extdb_settings ?? ['db_id' => 0, 'sql' => '', 'enabled' => false, 'query_key' => '', 'scope_source' => false]; ?>
 <div class="modal-overlay" id="phonebookExtDbModal">
     <div class="modal-card u-maxw-480">
         <div class="modal-header">
@@ -282,6 +284,13 @@ if (!isset($pbTabs[$activePbTab])) {
                         <?php endforeach; ?>
                     </select>
                     <small class="u-hint u-fs-11"><a href="/external-dbs?tab=queries"><?php echo htmlspecialchars(t('external_dbs.tab_queries')); ?></a></small>
+                </div>
+                <div class="form-group">
+                    <label class="u-d-inline-flex u-ai-center u-gap-6 u-fs-12 u-pointer">
+                        <input type="checkbox" name="scope_source" value="1" class="u-accent" <?php echo !empty($extCfg['scope_source']) ? 'checked' : ''; ?>>
+                        <span><?php echo t('phonebook.extdb_scope_source'); ?></span>
+                    </label>
+                    <small class="u-hint u-fs-11"><?php echo t('phonebook.extdb_scope_source_help'); ?></small>
                 </div>
                 <?php if ($can_admin): ?>
                 <div class="form-group">

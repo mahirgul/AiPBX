@@ -200,6 +200,8 @@ function getModuleKeyForPage($page = null) {
         'call_modifiers.php'    => 'call_modifiers',
         'ring_groups.php'       => 'ring_groups',
         'conferences.php'       => 'conferences',
+        'paging.php'            => 'paging',
+        'voicemail_blast.php'   => 'voicemail_blast',
         'meetings.php'          => 'meetings',
         'boss_secretary.php'    => 'boss_secretary',
         'users.php'             => 'system_users',
@@ -235,6 +237,7 @@ function getModuleKeyForPage($page = null) {
         'certificates.php'          => 'certificates',
         'system_update.php'         => 'system_update',
         'backup.php'                => 'backup',
+        'high_availability.php'     => 'high_availability',
         'scheduled_tasks.php'       => 'scheduled_tasks',
         // Admin → Help (system guide): admins only (HelpController), listed with System update.
         'help.php'                  => 'system_update',
@@ -244,6 +247,7 @@ function getModuleKeyForPage($page = null) {
         'webhooks.php'              => 'webhooks',
         'connections.php'           => 'connections',
         'external_dbs.php'          => 'external_dbs',
+        'directory_sync.php'        => 'directory_sync',
         'google_integration.php'    => 'google_integration',
         'ms_teams.php'              => 'ms_teams',
         'web_widgets.php'           => 'web_widgets',
@@ -436,7 +440,7 @@ function roleHasModulePermission(string $role, $module_key, $action = 'access') 
         return $role === 'admin';
     }
 
-    if (in_array($module_key, ['advanced_config', 'roles', 'system_users', 'firewall', 'fail2ban', 'mail_settings', 'system_update', 'backup', 'scheduled_tasks', 'certificates', 'privacy', 'plugins', 'api_keys', 'webhooks', 'connections', 'external_dbs', 'google_integration', 'phones', 'web_widgets', 'file_storage', 'ai_local', 'ai_cloud', 'builtin_ai_agent', 'ai_voicemail', 'ai_call_analysis', 'ai_knowledge', 'ai_assistant', 'health', 'call_quality', 'custom_dialplan', 'custom_configs', 'troubleshooting', 'call_modifiers', 'parking'], true)) {
+    if (in_array($module_key, ['advanced_config', 'roles', 'system_users', 'firewall', 'fail2ban', 'mail_settings', 'system_update', 'backup', 'high_availability', 'scheduled_tasks', 'certificates', 'privacy', 'plugins', 'api_keys', 'webhooks', 'connections', 'external_dbs', 'directory_sync', 'google_integration', 'phones', 'web_widgets', 'file_storage', 'ai_local', 'ai_cloud', 'builtin_ai_agent', 'ai_voicemail', 'ai_call_analysis', 'ai_knowledge', 'ai_assistant', 'health', 'call_quality', 'custom_dialplan', 'custom_configs', 'troubleshooting', 'call_modifiers', 'parking', 'paging', 'voicemail_blast'], true)) {
         return $role === 'admin';
     }
 

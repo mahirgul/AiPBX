@@ -17,6 +17,8 @@ require_once dirname(__DIR__) . '/config.php';
 require_once dirname(__DIR__) . '/src/helpers.php';
 require_once dirname(__DIR__) . '/src/audit_log.php';
 require_once dirname(__DIR__) . '/src/services/HealthService.php';
+require_once dirname(__DIR__) . '/src/services/AsteriskAclService.php';
+require_once dirname(__DIR__) . '/src/sync/SyncPjsipAcl.php';
 
 $args = $_SERVER['argv'] ?? [];
 $all = in_array('--all', $args, true);
@@ -37,6 +39,15 @@ try {
 }
 
 if (!$all) {
+    try {
+        $aclRes = AsteriskAclService::enforceFailedRegistrationThreshold();
+        if (!empty($aclRes['changed'])) {
+            syncPjsipAcl();
+        }
+    } catch (\Throwable $e) {
+        fwrite(STDERR, 'aipbx-health pjsip_acl: ' . $e->getMessage() . "\n");
+        syslog(LOG_ERR, 'aipbx-health pjsip_acl: ' . $e->getMessage());
+    }
     exit(0);
 }
 $failed = 0;

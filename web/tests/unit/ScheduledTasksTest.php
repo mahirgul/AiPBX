@@ -182,7 +182,7 @@ final class ScheduledTasksTest extends TestCase
             'cron_expression' => '0 3 * * *',
             'script_type' => 'shell',
             'script_content' => 'echo ok',
-            'env_vars' => "API_TOKEN=********\nSFTP_HOST=new.example.com",
+            'env_vars' => "API_TOKEN=********\nSFTP_HOST=new.example.com\nAIPBX_API_TOKEN=forged\nAIPBX_EXPORT_DB_USER=forged",
         ], 1);
         $this->assertTrue($upd['ok']);
         $updatedRow = ScheduledTaskRepository::findById($this->taskId);
@@ -190,5 +190,131 @@ final class ScheduledTasksTest extends TestCase
             'API_TOKEN' => 'super-secret-123',
             'SFTP_HOST' => 'new.example.com',
         ], ScheduledTaskService::decodeEnvVars((string) ($updatedRow['env_vars'] ?? ''), false));
+    }
+
+    public function testDataScopesPersonalDataAndAllowedViews(): void
+    {
+        $noPii = ScheduledTaskService::allowedViewsForTask([
+            'data_scopes' => json_encode(['cdrs', 'extensions', 'phonebook', 'faxes', 'voicemail', 'queue_logs']),
+            'allow_personal_data' => 0,
+        ]);
+        $this->assertSame(
+            ['v_export_cdrs', 'v_export_queue_logs', 'v_export_extensions', 'v_export_faxes', 'v_export_voicemail'],
+            $noPii
+        );
+        $this->assertNotContains('v_export_cdrs_pii', $noPii);
+        $this->assertNotContains('v_export_extensions_pii', $noPii);
+        $this->assertNotContains('v_export_phonebook_pii', $noPii);
+
+        $withPii = ScheduledTaskService::allowedViewsForTask([
+            'data_scopes' => json_encode(['cdrs', 'extensions', 'phonebook']),
+            'allow_personal_data' => 1,
+        ]);
+        $this->assertSame(
+            ['v_export_cdrs', 'v_export_cdrs_pii', 'v_export_extensions', 'v_export_extensions_pii', 'v_export_phonebook_pii'],
+            $withPii
+        );
+
+        // Saving phonebook scope without allow_personal_data is rejected.
+        $badPii = ScheduledTaskService::saveTask([
+            'name' => 'Phonebook Missing PII Flag',
+            'cron_expression' => '0 3 * * *',
+            'script_type' => 'shell',
+            'script_content' => 'echo hi',
+            'data_scopes' => ['phonebook'],
+            'allow_personal_data' => 0,
+        ]);
+        $this->assertFalse($badPii['ok']);
+        $this->assertArrayHasKey('data_scopes', $badPii['errors']);
+
+        // Disallowed wildcard API scope is rejected.
+        $badApi = ScheduledTaskService::saveTask([
+            'name' => 'Wildcard API Forbidden',
+            'cron_expression' => '0 3 * * *',
+            'script_type' => 'shell',
+            'script_content' => 'echo hi',
+            'api_scopes' => ['*'],
+        ]);
+        $this->assertFalse($badApi['ok']);
+        $this->assertArrayHasKey('api_scopes', $badApi['errors']);
+
+        // Valid scopes persist and restore cleanly.
+        $ok = ScheduledTaskService::saveTask([
+            'name' => 'Scoped Analytics Task',
+            'cron_expression' => '0 4 * * *',
+            'script_type' => 'python',
+            'script_content' => 'print("ok")',
+            'data_scopes' => ['cdrs', 'queue_logs'],
+            'allow_personal_data' => 0,
+            'api_scopes' => ['calls:read', 'queues:read'],
+        ], 1);
+        $this->assertTrue($ok['ok']);
+        $this->taskId = (int) $ok['id'];
+        $details = ScheduledTaskService::getTaskDetails($this->taskId);
+        $this->assertSame(['cdrs', 'queue_logs'], $details['data_scopes_list']);
+        $this->assertSame(['calls:read', 'queues:read'], $details['api_scopes_list']);
+    }
+
+    public function testLoopbackSandboxAndExportDbStatements(): void
+    {
+        $loopbackCmd = ScheduledTaskRunner::sandboxCommand([
+            'id' => 9,
+            'network_access' => 0,
+            'api_scopes' => json_encode(['calls:read']),
+        ], 4, '/var/lib/aipbx-tasks/9', '/run/aipbx-tasks/x.sh', '/bin/bash');
+
+        $this->assertStringContainsString("'IPAddressDeny=any'", $loopbackCmd);
+        $this->assertStringContainsString("'IPAddressAllow=localhost'", $loopbackCmd);
+        $this->assertStringNotContainsString('PrivateNetwork=yes', $loopbackCmd);
+
+        $stmts = ScheduledTaskRunner::buildExportGrantStatements(
+            'asterisk_test',
+            'aipbx_exp_0123456789',
+            'deadbeef1234',
+            ['v_export_cdrs', 'v_export_faxes'],
+            getDB()
+        );
+        $joined = implode("\n", $stmts);
+        $this->assertStringContainsString("CREATE USER 'aipbx_exp_0123456789'@'localhost'", $joined);
+        $this->assertStringContainsString("GRANT SELECT ON `asterisk_test`.`v_export_cdrs`", $joined);
+        $this->assertStringContainsString("GRANT SELECT ON `asterisk_test`.`v_export_faxes`", $joined);
+        $this->assertStringNotContainsString('asterisk_test.*', $joined);
+
+        $drops = ScheduledTaskRunner::buildExportDropStatements('aipbx_exp_0123456789', getDB());
+        $this->assertCount(2, $drops);
+        $this->assertStringContainsString("DROP USER IF EXISTS 'aipbx_exp_0123456789'@'localhost'", $drops[0]);
+    }
+
+    public function testIssueAndRevokeScheduledTaskApiTokenAndViewsExist(): void
+    {
+        $issued = ApiTokenService::issueScheduledTaskToken(42, 'Nightly Report', ['calls:read', 'system:write', '*'], 900);
+        try {
+            $this->assertGreaterThan(0, $issued['id']);
+            $this->assertSame(['calls:read'], $issued['scopes']);
+            $row = DBHelper::fetchOne('SELECT allowed_ips, scopes_json, is_active FROM sys_api_tokens WHERE id = ?', [$issued['id']]);
+            $this->assertIsArray($row);
+            $this->assertSame('127.0.0.1, ::1', $row['allowed_ips']);
+            $this->assertSame(['calls:read'], json_decode((string) $row['scopes_json'], true));
+        } finally {
+            ApiTokenService::revokeTokenById((int) $issued['id']);
+        }
+        $afterRevoke = DBHelper::fetchOne('SELECT id FROM sys_api_tokens WHERE id = ?', [$issued['id']]);
+        $this->assertFalse($afterRevoke);
+
+        // Verify least-privilege export SQL views exist in test DB and exclude password_hash / sip_password.
+        $db = getDB();
+        $views = $db->query("SHOW FULL TABLES WHERE Table_type = 'VIEW'")->fetchAll(PDO::FETCH_COLUMN);
+        foreach (ScheduledTaskService::ALL_EXPORT_VIEWS as $v) {
+            $this->assertContains($v, $views, "Missing SQL view {$v}");
+        }
+        $extCols = $db->query('SHOW COLUMNS FROM `v_export_extensions`')->fetchAll(PDO::FETCH_COLUMN);
+        $this->assertNotContains('password_hash', $extCols);
+        $this->assertNotContains('sip_password', $extCols);
+        $this->assertNotContains('email', $extCols);
+
+        $extPiiCols = $db->query('SHOW COLUMNS FROM `v_export_extensions_pii`')->fetchAll(PDO::FETCH_COLUMN);
+        $this->assertContains('email', $extPiiCols);
+        $this->assertNotContains('password_hash', $extPiiCols);
+        $this->assertNotContains('sip_password', $extPiiCols);
     }
 }
