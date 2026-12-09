@@ -16,7 +16,56 @@ class ExternalDbService
     public const SUPPORTED_DRIVERS = [
         'mysql'  => 'MySQL / MariaDB',
         'pgsql'  => 'PostgreSQL',
+        'mssql'  => 'Microsoft SQL Server',
     ];
+
+    public static function defaultPort(string $driver): int
+    {
+        return match (strtolower(trim($driver))) {
+            'pgsql' => 5432,
+            'mssql' => 1433,
+            default => 3306,
+        };
+    }
+
+    /**
+     * Builds the PDO DSN and backend ('dblib' or 'odbc') for Microsoft SQL Server.
+     *
+     * @param array<string, mixed> $config
+     * @return array{backend: 'dblib'|'odbc', dsn: string}
+     */
+    public static function mssqlDsn(array $config, ?bool $hasDblib = null, ?bool $hasOdbc = null): array
+    {
+        $available = PDO::getAvailableDrivers();
+        $hasDblib ??= in_array('dblib', $available, true) || extension_loaded('pdo_dblib');
+        $hasOdbc ??= in_array('odbc', $available, true) || extension_loaded('pdo_odbc');
+
+        $host = trim((string)($config['host'] ?? 'localhost'));
+        $port = (isset($config['port']) && $config['port'] !== '') ? (int)$config['port'] : self::defaultPort('mssql');
+        $dbName = trim((string)($config['database_name'] ?? ''));
+        $ssl = in_array($config['ssl_mode'] ?? 'prefer', ['disable', 'prefer', 'require'], true)
+            ? (string)$config['ssl_mode']
+            : 'prefer';
+
+        if ($hasDblib) {
+            return [
+                'backend' => 'dblib',
+                'dsn' => "dblib:host={$host}:{$port};dbname={$dbName};charset=UTF-8",
+            ];
+        }
+        if ($hasOdbc) {
+            $dsn = "odbc:Driver=FreeTDS;Server={$host};Port={$port};Database={$dbName};TDS_Version=7.4";
+            if ($ssl === 'require') {
+                $dsn .= ';Encrypt=Yes';
+            }
+            return [
+                'backend' => 'odbc',
+                'dsn' => $dsn,
+            ];
+        }
+
+        throw new RuntimeException('Microsoft SQL Server PDO driver is not installed. Install php-sybase (pdo_dblib) or tdsodbc (pdo_odbc).');
+    }
 
     /** Longest a lookup may take on the remote server (an IVR caller is waiting). */
     public const STATEMENT_TIMEOUT_MS = 2500;
@@ -45,7 +94,7 @@ class ExternalDbService
             $errors['host'] = t('external_dbs.err_host');
         }
 
-        $port = (int)($data['port'] ?? ($driver === 'pgsql' ? 5432 : 3306));
+        $port = (isset($data['port']) && $data['port'] !== '') ? (int)$data['port'] : self::defaultPort($driver);
         if ($port <= 0 || $port > 65535) {
             $errors['port'] = t('external_dbs.err_port');
         }
@@ -227,12 +276,17 @@ class ExternalDbService
 
     public static function assertReadOnlyQuery(string $sql): void
     {
-        // Strict read-only query guard: strip single-quoted string literals and comments only for validation
-        $validationSql = preg_replace("/'(?:''|\\\\'|[^'])*'/s", "''", $sql) ?? $sql;
-        $validationSql = trim(preg_replace('#/\*.*?\*/#s', '', $validationSql) ?? '');
-        $validationSql = trim(preg_replace('#(--|\#).*?(\r?\n|$)#', '', $validationSql) ?? '');
-        // Writing files on the database server is not reading.
-        if (preg_match('/\bINTO\s+(OUTFILE|DUMPFILE)\b|\bLOAD_FILE\s*\(/i', $validationSql)) {
+        // Strict read-only query guard: strip string literals and comments in a single pass
+        // so quotes inside comments cannot obscure dangerous tokens.
+        $validationSql = preg_replace_callback(
+            "~'(?:''|\\\\.|[^'\\\\])*'|/\\*[\\s\\S]*?\\*/|(?:--|\\#)[^\\r\\n]*~",
+            static fn(array $m): string => str_starts_with($m[0], "'") ? "''" : ' ',
+            $sql
+        ) ?? $sql;
+        $validationSql = trim($validationSql);
+
+        // Block file writes, table creation (SELECT ... INTO), stored procedure calls, and MSSQL remote/bulk rowsets.
+        if (preg_match('/\bINTO\b|\bLOAD_FILE\s*\(|\bEXEC(?:UTE)?\b|\bOPENROWSET\b|\bOPENDATASOURCE\b|\bOPENQUERY\b|\bBULK\b/i', $validationSql)) {
             throw new InvalidArgumentException('Only read-only SELECT or WITH queries are permitted on external connections');
         }
 
@@ -245,7 +299,6 @@ class ExternalDbService
         if ($semiCount > 0) {
             throw new InvalidArgumentException('Multiple SQL statements in a single query are not allowed');
         }
-
     }
 
     /**
@@ -259,7 +312,7 @@ class ExternalDbService
     {
         $driver = strtolower(trim((string)($config['driver'] ?? 'mysql')));
         $host = trim((string)($config['host'] ?? 'localhost'));
-        $port = (int)($config['port'] ?? ($driver === 'pgsql' ? 5432 : 3306));
+        $port = (isset($config['port']) && $config['port'] !== '') ? (int)$config['port'] : self::defaultPort($driver);
         $dbName = trim((string)($config['database_name'] ?? ''));
         $username = trim((string)($config['username'] ?? ''));
         $timeout = max(1, min(10, (int)($config['timeout_sec'] ?? 3)));
@@ -285,6 +338,18 @@ class ExternalDbService
             PDO::ATTR_EMULATE_PREPARES => false,
         ];
         $ms = self::STATEMENT_TIMEOUT_MS;
+        if ($driver === 'mssql') {
+            $mssql = self::mssqlDsn($config);
+            // pdo_dblib rejects PDO::ATTR_EMULATE_PREPARES => false; FreeTDS pdo_odbc needs emulation for :named params.
+            $mssqlOptions = [
+                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                PDO::ATTR_TIMEOUT => $timeout,
+                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+            ];
+            $pdo = new PDO($mssql['dsn'], $username, $password, $mssqlOptions);
+            $pdo->exec('SET LOCK_TIMEOUT ' . $ms);
+            return $pdo;
+        }
         if ($driver === 'pgsql') {
             $ssl = in_array($config['ssl_mode'] ?? 'prefer', ['disable', 'prefer', 'require'], true) ? $config['ssl_mode'] : 'prefer';
             $pdo = new PDO("pgsql:host={$host};port={$port};dbname={$dbName};sslmode={$ssl}", $username, $password, $options);

@@ -108,10 +108,7 @@
                     </label>
                 </div>
             </div>
-            <div class="modal-footer u-d-flex u-gap-8 u-jc-flex-end">
-                <button type="button" class="btn btn-secondary" onclick="UIHelper.closeOverlayModal('pauseReasonModal')"><?php echo h(t('common.cancel')); ?></button>
-                <button type="submit" class="btn btn-primary"><i class="fas fa-save"></i> <?php echo h(t('common.save')); ?></button>
-            </div>
+            <?php echo uiModalFooter("UIHelper.closeOverlayModal('pauseReasonModal')"); ?>
         </form>
     </div>
 </div>

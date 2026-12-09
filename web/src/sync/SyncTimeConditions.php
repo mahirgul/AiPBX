@@ -121,6 +121,12 @@ function __syncTimeConditionBody($tc_id) {
     $conf .= "[app-timecondition-{$tc_id}]\n";
     $conf .= "exten => s,1,NoOp(Evaluating Native Time Condition ID {$tc_id}: {$title})\n";
 
+    // Instant manual Day/Night override via AstDB (set from portal or *28<id> phone key)
+    $openLabel = !empty($resolved_rules) ? 'tc_rule_0' : 'tc_force_open';
+    $conf .= " same => n,Set(TC_OVERRIDE=\${DB(TC_OVERRIDE/{$tc_id})})\n";
+    $conf .= " same => n,GotoIf(\$[\"\${TC_OVERRIDE}\" = \"force_open\"]?{$openLabel})\n";
+    $conf .= " same => n,GotoIf(\$[\"\${TC_OVERRIDE}\" = \"force_closed\"]?tc_nomatch)\n";
+
     // The holiday check comes BEFORE the working-hours rules: a holiday is
     // closed whatever weekday it falls on.
     //
@@ -148,6 +154,38 @@ function __syncTimeConditionBody($tc_id) {
     $conf .= " same => n(tc_nomatch),NoOp(Time Condition {$tc_id} Not Matched -> {$tc['nomatch_dest_type']})\n";
     $conf .= buildDestinationLines($tc['nomatch_dest_type'], $tc['nomatch_dest_id']) . "\n\n";
 
+    if (empty($resolved_rules)) {
+        $fallbackMatchType = $tc['match_dest_type'] ?: 'hangup';
+        $fallbackMatchId = $tc['match_dest_id'] ?? '';
+        $conf .= " same => n(tc_force_open),NoOp(Time Condition {$tc_id} Forced Open -> {$fallbackMatchType})\n";
+        $conf .= buildDestinationLines($fallbackMatchType, $fallbackMatchId) . "\n\n";
+    }
+
+    $conf .= " same => n,Hangup()\n\n";
+
+    // Phone Day/Night toggle & BLF subscription hint context
+    $togglePrefix = '*28';
+    try {
+        $fcCode = $db->query("SELECT code FROM pbx_feature_codes WHERE feature_key = 'day_night_toggle' AND is_active = 1 LIMIT 1")->fetchColumn();
+        if (is_string($fcCode) && preg_replace('/[^0-9*#]/', '', $fcCode) !== '') {
+            $togglePrefix = preg_replace('/[^0-9*#]/', '', $fcCode);
+        }
+    } catch (\Throwable $e) {
+        $togglePrefix = '*28';
+    }
+    $defaultToggleCode = "{$togglePrefix}{$tc_id}";
+    $customOverrideCode = preg_replace('/[^0-9*#]/', '', (string) ($tc['override_code'] ?? ''));
+
+    $conf .= "[app-tc-toggle-{$tc_id}]\n";
+    $conf .= "exten => TC{$tc_id},hint,Custom:TC{$tc_id}\n";
+    $conf .= "exten => {$defaultToggleCode},1,Goto(s,1)\n";
+    if ($customOverrideCode !== '' && $customOverrideCode !== $defaultToggleCode) {
+        $conf .= "exten => {$customOverrideCode},1,Goto(s,1)\n";
+    }
+    $conf .= "exten => s,1,NoOp(Toggle Day/Night Time Condition {$tc_id})\n";
+    $conf .= " same => n,Answer()\n";
+    $conf .= " same => n,Set(TC_NEW_MODE=\${FILTER(a-z_,\${SHELL(/usr/local/bin/feature_code_action.php tc_toggle {$tc_id})})})\n";
+    $conf .= " same => n,ExecIf(\$[\"\${TC_NEW_MODE}\" = \"force_closed\"]?Playback(beep&beep):Playback(beep))\n";
     $conf .= " same => n,Hangup()\n";
 
     return writeConfWithRollback($filename, $conf, function() use ($tc_id) {

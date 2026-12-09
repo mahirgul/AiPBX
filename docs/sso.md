@@ -143,3 +143,13 @@ sudo php /opt/aipbx/web/bin/aipbx_sso_recovery.php --off
 ### Which providers have been tried
 
 SAML was tested against SimpleSAMLphp. Microsoft Entra, Okta and others have not been tried yet, so reports are welcome.
+
+---
+
+## Directory User Lifecycle Sync
+
+Under **Integration → Directory Sync** (`/directory-sync`), administrators can automatically provision, update, and soft-deactivate portal users from **Microsoft Entra ID** (Microsoft Graph client credentials) or **LDAP / Active Directory** (LDAPS or StartTLS):
+
+- **Scheduled & on-demand sync:** Runs automatically on the configured interval (`directory_sync.php`, every 5 minutes cron dispatcher) or manually from the UI with a non-destructive **Preview (Dry Run)** and **Run Sync Now** view.
+- **Role & extension mapping:** Maps Entra group object IDs or LDAP group DNs/CNs to local `sys_roles` role keys (`Group=role_key`, falling back to a configured default role), and optionally synchronizes extension numbers.
+- **Safety invariants:** Device-only SIP accounts, unmanaged local accounts (users without a `sys_directory_links` binding), and the last active `admin` user are never deactivated or overwritten. Missing upstream accounts are soft-deactivated (`is_active = 0`) and their sessions invalidated cleanly via `token_epoch`.

@@ -3,6 +3,7 @@
  * Inbound & Outbound Route Service
  */
 require_once __DIR__ . '/../helpers.php';
+require_once __DIR__ . '/../secret_box.php';
 require_once dirname(__DIR__, 2) . '/modules/destinations/DestinationRegistry.php';
 
 class RouteService {
@@ -92,6 +93,29 @@ class RouteService {
                 $geolocation_routing = 'yes';
             }
 
+            $pin_required = PBXHelper::boolFlag($data, 'pin_required', 0);
+            if ($pin_required === 1 && $is_emergency === 1) {
+                throw new \Exception(t('srv_route.err_pin_emergency'));
+            }
+            $parsedPins = self::parsePinCodes((string) ($data['pin_codes'] ?? ''));
+            $pin_codes_encrypted = null;
+            if (!empty($parsedPins)) {
+                $pin_codes_encrypted = SecretBox::encrypt((string) json_encode($parsedPins));
+            } elseif ($pin_required === 1) {
+                if ($route_id > 0) {
+                    $existingEnc = (string) (DBHelper::fetchColumn(
+                        "SELECT pin_codes_encrypted FROM pbx_outbound_routes WHERE id = ?",
+                        [$route_id]
+                    ) ?? '');
+                    if ($existingEnc !== '' && !empty(self::decryptPinCodes($existingEnc))) {
+                        $pin_codes_encrypted = $existingEnc;
+                    }
+                }
+                if ($pin_codes_encrypted === null) {
+                    throw new \Exception(t('srv_route.err_pin_required'));
+                }
+            }
+
             $db = getDB();
             $db->beginTransaction();
             try {
@@ -139,6 +163,8 @@ class RouteService {
                     'trunks_json' => json_encode($trunks),
                     'is_internal' => $is_internal,
                     'is_emergency' => $is_emergency,
+                    'pin_required' => $pin_required,
+                    'pin_codes_encrypted' => $pin_codes_encrypted,
                     'geolocation_uri' => $geolocation_uri !== '' ? $geolocation_uri : null,
                     'geolocation_routing' => $geolocation_routing,
                     'route_group' => $route_group,
@@ -174,5 +200,60 @@ class RouteService {
             markPendingSync('ivrs', 'outbound_route', $route_name ?: ('id_' . $route_id), "Outbound route: " . ($route_name ?: $route_id) . " (deleted)", 'delete', $_SESSION['user_id'] ?? null);
             return t('srv_route.out_deleted');
         });
+    }
+
+    /**
+     * Validates and deduplicates newline/comma-separated 4-12 digit numeric PIN codes.
+     *
+     * @return list<string>
+     */
+    public static function parsePinCodes(string $raw): array
+    {
+        $trimmed = trim($raw);
+        if ($trimmed === '') {
+            return [];
+        }
+        $tokens = preg_split('/[\r\n,]+/', $trimmed) ?: [];
+        $out = [];
+        foreach ($tokens as $tok) {
+            $pin = trim($tok);
+            if ($pin === '') {
+                continue;
+            }
+            if (!preg_match('/^\d{4,12}$/', $pin)) {
+                throw new \Exception(t('srv_route.err_pin_format'));
+            }
+            $out[$pin] = $pin;
+        }
+        return array_values($out);
+    }
+
+    /**
+     * Decrypts stored outbound route PIN codes into a clean list of numeric PIN strings.
+     *
+     * @return list<string>
+     */
+    public static function decryptPinCodes(?string $encrypted): array
+    {
+        $encrypted = trim((string) $encrypted);
+        if ($encrypted === '') {
+            return [];
+        }
+        $plain = SecretBox::decrypt($encrypted);
+        if ($plain === '') {
+            return [];
+        }
+        $decoded = json_decode($plain, true);
+        if (is_array($decoded)) {
+            $out = [];
+            foreach ($decoded as $p) {
+                $pin = trim((string) $p);
+                if (preg_match('/^\d{4,12}$/', $pin)) {
+                    $out[$pin] = $pin;
+                }
+            }
+            return array_values($out);
+        }
+        return self::parsePinCodes($plain);
     }
 }

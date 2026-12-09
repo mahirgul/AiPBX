@@ -11,6 +11,8 @@ function openCreateTcModal() {
     if (inEl) inEl.value = '';
     var tzEl = document.getElementById('modal_timezone');
     if (tzEl) tzEl.value = '';
+    var ovEl = document.getElementById('modal_override_code');
+    if (ovEl) ovEl.value = '';
 
     const actCb = document.getElementById('modal_is_active');
     if (actCb) actCb.checked = true;
@@ -37,6 +39,8 @@ function openEditTcModal(tc) {
     if (inEl) inEl.value = (tc.internal_number || '');
     var tzEl = document.getElementById('modal_timezone');
     if (tzEl) tzEl.value = (tc.timezone || '');
+    var ovEl = document.getElementById('modal_override_code');
+    if (ovEl) ovEl.value = (tc.override_code || '');
 
     const actCb = document.getElementById('modal_is_active');
     if (actCb) actCb.checked = (parseInt(tc.is_active) === 1);

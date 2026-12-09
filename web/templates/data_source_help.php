@@ -24,16 +24,14 @@ $rows = [
     <summary class="u-fs-12 u-primary"><i class="fas fa-circle-question"></i> <?php echo h(t('data_source.help_title')); ?></summary>
     <div class="u-fs-12 u-mt-8">
         <p class="u-m-0 u-mb-8"><?php echo h(t('data_source.help_where')); ?></p>
-        <table class="table table-sm u-mb-8">
-            <tbody>
+        <?php echo uiTableOpen([], ['search' => false, 'class' => 'u-mb-8']); ?>
             <?php foreach ($rows as $name => $label): ?>
                 <tr>
                     <td><code>{<?php echo h($name); ?>}</code> <code>:<?php echo h($name); ?></code></td>
                     <td><?php echo h($label); ?></td>
                 </tr>
             <?php endforeach; ?>
-            </tbody>
-        </table>
+        <?php echo uiTableClose(); ?>
         <p class="u-m-0 u-mb-4"><strong><?php echo h(t('data_source.help_result')); ?></strong></p>
         <p class="u-m-0 u-muted"><?php echo h(t('data_source.help_result_body')); ?></p>
         <p class="u-m-0 u-mt-8"><strong><?php echo h(t('data_source.help_examples')); ?></strong></p>

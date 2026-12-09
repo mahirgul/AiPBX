@@ -22,6 +22,7 @@ const readApis = [
     '/api/backup.php?action=status',
     '/api/contacts_presence.php',
     '/api/extensions_status.php',
+    '/api/high_availability.php?action=status',
 ];
 
 // --- a signed-in session ---
@@ -100,6 +101,10 @@ for (const lang of langs) {
         ...agentForms,
         '/certificates',
         '/plugins',
+        '/high-availability',
+        '/directory-sync',
+        '/paging',
+        '/voicemail-blast',
         '/vpn-server',
         '/vpn-client',
         '/backup',

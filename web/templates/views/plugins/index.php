@@ -10,6 +10,8 @@
 $enabledCount = count(array_filter($plugins, fn($p) => !empty($p['enabled'])));
 $officialCount = count(array_filter($plugins, fn($p) => ($p['type'] ?? 'official') === 'official'));
 $communityCount = count(array_filter($plugins, fn($p) => ($p['type'] ?? 'official') === 'community'));
+$installedCustomCount = count(array_filter($plugins, fn($p) => ($p['source'] ?? '') === 'custom' && !empty($p['installed'])));
+$updatableCount = count(array_filter($plugins, fn($p) => !empty($p['installed']) && !empty($p['catalog_update']) && empty($p['catalog_update_requires_aipbx'])));
 $categories = [
     'integration' => ['label' => t('plugins.cat_integrations', 'Integrations & SSO'), 'icon' => 'fas fa-plug u-primary'],
     'ai'          => ['label' => t('plugins.cat_ai', 'Cloud AI, OpenAI-Compatible & Speech'), 'icon' => 'fas fa-wand-magic-sparkles', 'icon_style' => 'color: var(--purple);'],
@@ -205,6 +207,15 @@ $renderPluginCategoryTables = static function (array $listByCat) use ($categorie
             <span class="badge badge-warning u-fs-11 u-ml-4"><i class="fas fa-users"></i> <?php echo $communityCount; ?> <?php echo htmlspecialchars(t('plugins.badge_community', 'Community')); ?></span>
 <?php echo uiPageHeaderActions(); ?>
 <div class="u-flex-center u-gap-8">
+            <?php if ($catalog_on && ($updatableCount > 0 || $installedCustomCount > 0)): ?>
+                <form method="POST" class="u-d-inline" onsubmit="return confirm(<?php echo jsArg($updatableCount > 0 ? sprintf(t('plugins.confirm_update_all', 'Update all %d installed community plugins from the catalog?'), $updatableCount) : t('plugins.confirm_update_all_check', 'Check the community catalog and update all installed community plugins?')); ?>);">
+                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
+                    <input type="hidden" name="update_all_catalog_plugins" value="1">
+                    <button type="submit" class="btn <?php echo $updatableCount > 0 ? 'btn-success' : 'btn-secondary'; ?> btn-sm">
+                        <i class="fas fa-sync-alt"></i> <?php echo htmlspecialchars($updatableCount > 0 ? sprintf(t('plugins.btn_update_all_count', 'Update All (%d)'), $updatableCount) : t('plugins.btn_update_all', 'Update All Plugins')); ?>
+                    </button>
+                </form>
+            <?php endif; ?>
             <a href="/api-keys" class="btn btn-secondary btn-sm">
                 <i class="fas fa-key"></i> <?php echo htmlspecialchars(t('sidebar.item_api_keys', 'REST API Keys')); ?>
             </a>

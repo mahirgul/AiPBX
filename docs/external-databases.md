@@ -16,7 +16,7 @@ Store encrypted credentials once; features name the connection and never see the
 
 ### Supported engines and security
 
-- **Engines:** MySQL / MariaDB (default port 3306) and PostgreSQL (default port 5432). SQLite is
+- **Engines:** MySQL / MariaDB (default port 3306), PostgreSQL (default port 5432), and Microsoft SQL Server (`mssql`, default port 1433 via `php-sybase` `pdo_dblib` or FreeTDS `pdo_odbc`). SQLite is
   intentionally not supported because SQLite points to local file paths on the server, which could expose
   internal system or PBX files.
 - **Encrypted credentials:** Passwords are encrypted on disk and decrypted only in memory when
@@ -25,12 +25,13 @@ Store encrypted credentials once; features name the connection and never see the
   (writing is a separate, opt-in path; see below):
   - MySQL / MariaDB: `SET SESSION TRANSACTION READ ONLY`
   - PostgreSQL: `SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY`
+  - Microsoft SQL Server: pair the connection with a read-only SQL login (`db_datareader`); AiPBX enforces `SET LOCK_TIMEOUT 2500` and blocks `INTO`, `EXEC`/`EXECUTE`, `OPENROWSET`, and bulk/file statements in read-only queries.
 - **Time-boxed execution:** A hard statement timeout of **2.5 seconds** is enforced at the session level
-  (`SET statement_timeout = 2500` on PostgreSQL; `SET SESSION max_statement_time = 2.5` on MariaDB or
-  `max_execution_time = 2500` on MySQL).
+  (`SET statement_timeout = 2500` on PostgreSQL; `SET SESSION max_statement_time = 2.5` on MariaDB,
+  `max_execution_time = 2500` on MySQL, or `SET LOCK_TIMEOUT 2500` on MS SQL Server).
 - **Single query enforcement:** Multi-statement queries separated by semicolons are rejected. Only
   read-only `SELECT` or `WITH ... SELECT` queries are allowed.
-- **No file access:** SQL statements containing `INTO OUTFILE`, `INTO DUMPFILE`, or `LOAD_FILE` are
+- **No file access:** SQL statements containing `INTO OUTFILE`, `INTO DUMPFILE`, `INTO`, `EXEC`, `OPENROWSET`, or `LOAD_FILE` are
   refused.
 
 ### Connection settings
@@ -38,9 +39,9 @@ Store encrypted credentials once; features name the connection and never see the
 | Setting | Description | Range / Options |
 |---|---|---|
 | **Connection Name** | System label | 1–100 characters |
-| **Driver** | Database system | MySQL / MariaDB, PostgreSQL |
+| **Driver** | Database system | MySQL / MariaDB, PostgreSQL, Microsoft SQL Server (`mssql`) |
 | **Host / IP Address** | Server hostname or IP address | Letters, digits, dots, dashes |
-| **Port** | Listening port | 1–65535 (defaults: MySQL 3306, PostgreSQL 5432) |
+| **Port** | Listening port | 1–65535 (defaults: MySQL 3306, PostgreSQL 5432, MS SQL Server 1433) |
 | **Database Name** | Name of the database | Letters, digits, `_`, `$`, `.`, `-` |
 | **Username** | Database user | 1–128 characters |
 | **Password** | Account password | Encrypted on save; leave empty to keep existing |
@@ -91,6 +92,10 @@ named input. Context variables such as `:caller_id` come from the call. A
 private query needs the `:var_verified_customer_id` ownership predicate and
 the **Verified customer** access mode. Applying changes refreshes the tool
 catalog and routing parameters.
+
+### Phonebook source isolation (`extdb_<id>`)
+
+Scheduled and one-time phonebook imports from **Phonebook → Import from External DB** can enable connection source isolation (`extdb_<id>`), keeping imported external CRM contact IDs scoped per connection so multiple external databases never collide or overwrite manual phonebook entries.
 
 ### Variables
 

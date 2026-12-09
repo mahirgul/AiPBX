@@ -18,6 +18,16 @@ class LampService
 {
     const KINDS = ['DND', 'CF', 'QUEUE'];
 
+    /** Maps a time condition override mode or lamp state into an Asterisk custom device state. */
+    public static function tcLampState(string $modeOrState): string
+    {
+        return match ($modeOrState) {
+            'force_closed', 'BUSY' => 'BUSY',
+            'force_open', 'RINGING' => 'RINGING',
+            default => 'NOT_INUSE',
+        };
+    }
+
     /** @return array<string, string> lamp name (e.g. DND1001) => INUSE | NOT_INUSE */
     public static function desired(): array
     {
@@ -35,6 +45,20 @@ class LampService
             $out["DND{$ext}"] = !empty($u['dnd_enabled']) ? 'INUSE' : 'NOT_INUSE';
             $out["CF{$ext}"] = trim((string) ($u['call_forward_number'] ?? '')) !== '' ? 'INUSE' : 'NOT_INUSE';
             $out["QUEUE{$ext}"] = isset($inQueue[$ext]) ? 'INUSE' : 'NOT_INUSE';
+        }
+        try {
+            $tcs = getDB()->query(
+                "SELECT id, override_mode FROM pbx_time_conditions WHERE is_active = 1"
+            )->fetchAll(PDO::FETCH_ASSOC);
+            foreach ($tcs as $tc) {
+                $tcId = (int) ($tc['id'] ?? 0);
+                if ($tcId <= 0) {
+                    continue;
+                }
+                $out["TC{$tcId}"] = self::tcLampState((string) ($tc['override_mode'] ?? 'auto'));
+            }
+        } catch (\Throwable $e) {
+            // Pre-migration safety: ignore until override_mode column exists.
         }
         return $out;
     }
@@ -67,6 +91,16 @@ class LampService
     {
         if (preg_match('/^[0-9]+$/D', $extension)) {
             self::pushStates(['DND' . $extension => $enabled ? 'INUSE' : 'NOT_INUSE'], false, false);
+        }
+    }
+
+    /**
+     * Pushes a single time condition Day/Night override lamp state immediately.
+     */
+    public static function refreshTimeCondition(int $id, string $state): void
+    {
+        if ($id > 0) {
+            self::pushStates(['TC' . $id => self::tcLampState($state)], false, false);
         }
     }
 

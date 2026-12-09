@@ -42,6 +42,8 @@
                                 <?php echo htmlspecialchars($r['route_name']); ?>
                                 <?php if (!empty($r['is_emergency'])): ?>
                                     <span class="badge badge-danger" title="<?php echo htmlspecialchars($r['geolocation_uri'] ?? ''); ?>"><i class="fas fa-ambulance"></i> <?php echo t('outbound.badge_emergency'); ?></span>
+                                <?php elseif (!empty($r['pin_required'])): ?>
+                                    <span class="badge badge-warning"><i class="fas fa-key"></i> <?php echo t('outbound.badge_pin'); ?></span>
                                 <?php endif; ?>
                             </td>
                             <td><span class="badge badge-info"><code><?php echo htmlspecialchars($r['match_pattern']); ?></code></span></td>
@@ -192,6 +194,22 @@
                                 <option value="no"><?php echo t('outbound.geolocation_routing_no'); ?></option>
                             </select>
                         </div>
+                    </div>
+                </div>
+
+                <div class="form-group u-mt-10">
+                    <label class="form-label u-check-label">
+                        <input type="hidden" name="pin_required" value="0">
+                        <input type="checkbox" name="pin_required" id="modal_pin_required" value="1" class="u-check" onchange="togglePinFields(this.checked)">
+                        <span class="u-fw-600"><?php echo t('outbound.field_pin_required'); ?></span>
+                    </label>
+                    <div id="outbound_pin_fields" class="u-mt-8" style="display: none;">
+                        <label class="form-label u-fs-12"><?php echo t('outbound.field_pin_codes'); ?></label>
+                        <textarea name="pin_codes" id="modal_pin_codes" class="form-control font-monospace" rows="3" placeholder="<?php echo t('outbound.pin_codes_ph'); ?>"></textarea>
+                        <small class="u-hint u-fs-11"><?php echo t('outbound.pin_codes_hint'); ?></small>
+                        <small class="u-hint u-fs-11 u-success" id="modal_pin_existing_hint" style="display: none;">
+                            <i class="fas fa-lock"></i> <?php echo t('outbound.pin_existing_hint'); ?>
+                        </small>
                     </div>
                 </div>
 

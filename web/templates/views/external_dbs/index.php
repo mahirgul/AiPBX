@@ -5,6 +5,7 @@
  *
  * @var list<array<string, mixed>> $connections
  * @var array<string, string> $drivers
+ * @var bool $query_tab
  */
 $csrf = getCSRFToken();
 ?>
@@ -31,8 +32,8 @@ $csrf = getCSRFToken();
 ], $query_tab ? 'queries' : 'connections'); ?>
 
     <?php echo uiHelpBoxOpen('externalDbsHelpBox', htmlspecialchars(t('external_dbs.help_title', 'External Database Connections'))); ?>
-        <p class="u-m-4-0-0"><?php echo htmlspecialchars(t('external_dbs.help_body', 'Securely store encrypted credentials for external MySQL/MariaDB and PostgreSQL databases. Used by IVR Data Steps for caller lookups and routing, as well as by custom plugins.')); ?></p>
-        <div style="margin-top: 8px; font-weight: 600; color: var(--warning, #d97706);">
+        <p class="u-m-4-0-0"><?php echo htmlspecialchars(t('external_dbs.help_body', 'Securely store encrypted credentials for external MySQL/MariaDB, PostgreSQL, and Microsoft SQL Server databases. Used by IVR Data Steps for caller lookups and routing, as well as by custom plugins.')); ?></p>
+        <div class="u-mt-8 u-fw-600 u-warning">
             <i class="fas fa-shield-alt"></i> <?php echo htmlspecialchars(t('external_dbs.read_only_advice', 'Security Recommendation: Always configure dedicated read-only user accounts on your external database servers.')); ?>
         </div>
 <?php echo uiHelpBoxClose(); ?>
@@ -42,7 +43,7 @@ $csrf = getCSRFToken();
 <?php else: ?>
 <div class="u-mt-12">
     <!-- Create / Edit Form Box -->
-    <div id="dbFormBox" style="display: none; padding: 20px; border-top: 1px solid var(--border-color); border-bottom: 1px solid var(--border-color); background: var(--card-bg, #fff);">
+    <div id="dbFormBox" class="u-p-20 u-border-top-1-solid-border-color u-border-bottom-1-solid-border-color u-bg-bg-card" style="display: none;">
         <h4 id="dbFormTitle" class="u-mt-0 u-mb-16">
             <i class="fas fa-plus"></i> <?php echo htmlspecialchars(t('external_dbs.btn_new', 'New Connection')); ?>
         </h4>
@@ -99,6 +100,18 @@ $csrf = getCSRFToken();
                 </div>
             </div>
 
+            <div class="u-grid-2 u-gap-16 u-mb-16">
+                <div>
+                    <label class="form-label" for="db_ssl_mode"><strong><?php echo htmlspecialchars(t('external_dbs.ssl_mode')); ?></strong></label>
+                    <select name="ssl_mode" id="db_ssl_mode" class="form-control">
+                        <option value="disable"><?php echo htmlspecialchars(t('external_dbs.ssl_disable')); ?></option>
+                        <option value="prefer" selected><?php echo htmlspecialchars(t('external_dbs.ssl_prefer')); ?></option>
+                        <option value="require"><?php echo htmlspecialchars(t('external_dbs.ssl_require')); ?></option>
+                    </select>
+                    <div class="u-hint"><?php echo htmlspecialchars(t('external_dbs.ssl_mode_help')); ?></div>
+                </div>
+            </div>
+
             <div class="u-mb-16">
                 <label class="u-check-label u-fs-13">
                     <input type="checkbox" name="is_active" id="db_active" value="1" checked class="u-accent">
@@ -142,12 +155,7 @@ $csrf = getCSRFToken();
         ['label' => htmlspecialchars(t('common.actions', 'Actions')), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($connections)): ?>
-                    <tr>
-                        <td colspan="6" class="text-center u-muted u-p-30">
-                            <i class="fas fa-database fa-2x u-mb-8 u-opacity-0-5" style="display: block;"></i>
-                            <?php echo htmlspecialchars(t('external_dbs.empty', 'No external database connections configured yet.')); ?>
-                        </td>
-                    </tr>
+                    <?php echo uiTableEmptyRow(6, t('external_dbs.empty', 'No external database connections configured yet.'), 'fa-database'); ?>
                 <?php else: ?>
                     <?php foreach ($connections as $c): ?>
                         <tr>
@@ -212,6 +220,8 @@ function updateDefaultPort(driver) {
     var portInput = document.getElementById('db_port');
     if (driver === 'pgsql') {
         portInput.value = '5432';
+    } else if (driver === 'mssql') {
+        portInput.value = '1433';
     } else if (driver === 'mysql') {
         portInput.value = '3306';
     }
@@ -223,6 +233,7 @@ function showNewDbForm() {
     document.getElementById('db_id').value = '';
     document.getElementById('db_port').value = '3306';
     document.getElementById('db_timeout').value = '3';
+    document.getElementById('db_ssl_mode').value = 'prefer';
     document.getElementById('db_active').checked = true;
     document.getElementById('testFeedback').textContent = '';
     document.getElementById('dbFormBox').style.display = 'block';
@@ -230,16 +241,19 @@ function showNewDbForm() {
 }
 
 function editDb(c) {
+    var driver = c.driver || 'mysql';
+    var fallbackPort = driver === 'pgsql' ? 5432 : (driver === 'mssql' ? 1433 : 3306);
     document.getElementById('dbFormTitle').innerHTML = '<i class="fas fa-pencil-alt"></i> ' + <?php echo jsValue(t('common.edit', 'Edit Connection')); ?> + ': ' + escapeHtml(c.name || '');
     document.getElementById('db_id').value = c.id;
     document.getElementById('db_name').value = c.name || '';
-    document.getElementById('db_driver').value = c.driver || 'mysql';
+    document.getElementById('db_driver').value = driver;
     document.getElementById('db_host').value = c.host || 'localhost';
-    document.getElementById('db_port').value = c.port || 3306;
+    document.getElementById('db_port').value = c.port || fallbackPort;
     document.getElementById('db_database_name').value = c.database_name || '';
     document.getElementById('db_username').value = c.username || '';
     document.getElementById('db_password').value = '';
     document.getElementById('db_timeout').value = c.timeout_sec || 3;
+    document.getElementById('db_ssl_mode').value = c.ssl_mode || 'prefer';
     document.getElementById('db_active').checked = parseInt(c.is_active) === 1;
     document.getElementById('db_allow_write').checked = parseInt(c.allow_write) === 1;
     document.getElementById('testFeedback').textContent = '';
@@ -263,6 +277,7 @@ function testFormConnection() {
     data.append('username', document.getElementById('db_username').value);
     data.append('password', document.getElementById('db_password').value);
     data.append('timeout_sec', document.getElementById('db_timeout').value);
+    data.append('ssl_mode', document.getElementById('db_ssl_mode').value);
 
     fetch('/external-dbs', {
         method: 'POST',

@@ -106,7 +106,7 @@ class CdrAiService
             $target = $tmp . ($ext !== '' ? '.' . $ext : '');
             @unlink($tmp);
             try {
-                if (!BucketFiles::download($key, $target)) {
+                if (!BucketFiles::download($recordingPath, $target)) {
                     return null;
                 }
                 return self::toWavBytes($target);

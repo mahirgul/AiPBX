@@ -361,15 +361,22 @@ class VoicemailService {
         }
     }
 
-    /** Bucket key of an archived message of this mailbox ("Archive:<id>"), or null. */
+    /** Bucket or SFTP object reference of an archived message of this mailbox ("Archive:<id>"), or null. */
     public static function archivedKey(string $ext, string $msgId): ?string
     {
         if (!preg_match('/^Archive:(\d+)$/D', $msgId, $m)) {
             return null;
         }
+        require_once __DIR__ . '/BucketFiles.php';
         $stmt = getDB()->prepare('SELECT object_key FROM voicemail_archive WHERE id = ? AND mailbox = ?');
         $stmt->execute([(int) $m[1], preg_replace('/[^0-9]/', '', $ext)]);
-        $key = $stmt->fetchColumn();
-        return is_string($key) && str_starts_with($key, 'voicemail/') ? $key : null;
+        $raw = $stmt->fetchColumn();
+        if (!is_string($raw) || $raw === '') {
+            return null;
+        }
+        $key = BucketFiles::key($raw);
+        return str_starts_with($key, 'voicemail/') && !str_contains($key, '..') && !str_contains($key, "\0")
+            ? $raw
+            : null;
     }
 }

@@ -39,11 +39,12 @@
             ['label' => t('internal_number.col'), 'class' => 'col-hide-mobile'],
             t('tc.col_rules'),
             ['label' => t('tc.col_default_target'), 'class' => 'col-hide-mobile'],
+            t('tc.col_override'),
             t('tc.col_status'),
             ['label' => t('tc.col_actions'), 'class' => 'text-right'],
         ]); ?>
                     <?php if (empty($tcs)): ?>
-                        <?php echo uiTableEmptyRow(6, t('tc.empty'), 'fa-clock'); ?>
+                        <?php echo uiTableEmptyRow(8, t('tc.empty'), 'fa-clock'); ?>
                     <?php else: ?>
                         <?php $tcDestCache = []; ?>
                         <?php foreach ($tcs as $tc):
@@ -94,6 +95,39 @@
                                 </td>
                                 <td class="col-hide-mobile">
                                     <span class="badge badge-danger"><i class="fas fa-moon"></i> <?php echo htmlspecialchars($nmName); ?>: <?php echo $nmLabel !== null ? htmlspecialchars($nmLabel) : '<span title="' . htmlspecialchars(sprintf(t('tc.not_found_tooltip'), $tc['nomatch_dest_id'])) . '"><i class="fas fa-exclamation-triangle"></i> ' . htmlspecialchars(t('tc.not_found')) . '</span>'; ?></span>
+                                </td>
+                                <td>
+                                    <?php
+                                    $ovMode = (string) ($tc['override_mode'] ?? 'auto');
+                                    $ovBadgeClass = $ovMode === 'force_open' ? 'badge-success' : ($ovMode === 'force_closed' ? 'badge-danger' : 'badge-secondary');
+                                    $ovLabel = $ovMode === 'force_open' ? t('tc.override_open') : ($ovMode === 'force_closed' ? t('tc.override_closed') : t('tc.override_auto'));
+                                    $ovCodeDisplay = !empty($tc['override_code']) ? (string) $tc['override_code'] : ('*28' . (int) $tc['id']);
+                                    ?>
+                                    <div class="u-d-flex u-col u-gap-4">
+                                        <div class="u-d-flex u-gap-4 u-wrap u-ai-center">
+                                            <span class="badge <?php echo $ovBadgeClass; ?>"><?php echo htmlspecialchars($ovLabel); ?></span>
+                                            <span class="badge badge-info u-fs-10" title="<?php echo htmlspecialchars(t('tc.blf_hint_title')); ?>">BLF: TC<?php echo (int) $tc['id']; ?> (<?php echo htmlspecialchars($ovCodeDisplay); ?>)</span>
+                                        </div>
+                                        <?php if (hasModulePermission('time_conditions', 'edit')): ?>
+                                            <div class="u-d-flex u-gap-4 u-wrap">
+                                                <?php foreach ([
+                                                    'force_open' => ['label' => t('tc.btn_force_day'), 'cls' => 'btn-success'],
+                                                    'force_closed' => ['label' => t('tc.btn_force_night'), 'cls' => 'btn-danger'],
+                                                    'auto' => ['label' => t('tc.btn_auto'), 'cls' => 'btn-secondary'],
+                                                ] as $modeKey => $btnMeta): ?>
+                                                    <form method="POST" autocomplete="off" class="u-inline">
+                                                        <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
+                                                        <input type="hidden" name="set_tc_override" value="1">
+                                                        <input type="hidden" name="tc_id" value="<?php echo (int) $tc['id']; ?>">
+                                                        <input type="hidden" name="override_mode" value="<?php echo $modeKey; ?>">
+                                                        <button type="submit" class="btn btn-sm <?php echo $btnMeta['cls']; ?>" <?php echo $ovMode === $modeKey ? 'disabled' : ''; ?>>
+                                                            <?php echo htmlspecialchars($btnMeta['label']); ?>
+                                                        </button>
+                                                    </form>
+                                                <?php endforeach; ?>
+                                            </div>
+                                        <?php endif; ?>
+                                    </div>
                                 </td>
                                 <td>
                                     <?php echo uiStatusToggleForm($tc['id'], $tc['is_active'], 'tc_id'); ?>
@@ -264,6 +298,14 @@
                         <?php endforeach; ?>
                     </select>
                     <small class="u-hint"><?php echo t('tc.timezone_help'); ?></small>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label"><?php echo t('tc.field_override_code'); ?></label>
+                    <input type="text" name="override_code" id="modal_override_code"
+                           class="form-control" pattern="[0-9*#]{2,20}" maxlength="20"
+                           placeholder="<?php echo t('common.eg'); ?> *281">
+                    <small class="u-hint"><?php echo t('tc.override_code_help'); ?></small>
                 </div>
 
                 <div class="form-group u-mt-10 u-mb-15">

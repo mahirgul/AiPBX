@@ -15,6 +15,7 @@ if (PHP_SAPI !== 'cli') {   // cron/dialplan tool; never over HTTP
 }
 require_once dirname(__DIR__) . '/config.php';
 require_once dirname(__DIR__) . '/src/services/FaxStorage.php';
+require_once dirname(__DIR__) . '/src/services/NoticeService.php';
 
 const MAX_UPLOADS_PER_RUN = 200;
 
@@ -74,10 +75,12 @@ $setSent = [$db->prepare('UPDATE fax_sent SET pdf_path = ? WHERE pdf_path = ?'),
 $referenced = $db->prepare('SELECT 1 FROM fax_received WHERE pdf_path = ? OR tif_path = ?
     UNION ALL SELECT 1 FROM fax_sent WHERE pdf_path = ? OR tif_path = ? LIMIT 1');
 $updates = array_merge($setReceived, $setSent);
+$target = FaxStorage::target();
+$prefix = BucketFiles::prefixFor($target);
 $uploaded = 0;
 $failed = 0;
 foreach (array_slice(array_keys($candidates), 0, MAX_UPLOADS_PER_RUN) as $path) {
-    $result = FaxStorage::withMutationLock($db, static function () use ($path, $busy, $referenced, $updates, $db): string {
+    $result = FaxStorage::withMutationLock($db, static function () use ($path, $busy, $referenced, $updates, $db, $target, $prefix): string {
         $busy->execute(['p1' => $path, 'p2' => $path]);
         if ((int) $busy->fetchColumn() > 0) {
             return 'skip';
@@ -91,13 +94,14 @@ foreach (array_slice(array_keys($candidates), 0, MAX_UPLOADS_PER_RUN) as $path) 
         if ($key === '') {
             return 'skip';
         }
-        if (!BucketFiles::upload($path, $key, FaxStorage::contentType($path))) {
+        if (!BucketFiles::upload($path, $key, FaxStorage::contentType($path), $target)) {
             return 'failed';
         }
+        $remoteRef = $prefix . $key;
         $db->beginTransaction();
         try {
             foreach ($updates as $stmt) {
-                $stmt->execute([BucketFiles::PREFIX . $key, $path]);
+                $stmt->execute([$remoteRef, $path]);
             }
             $db->commit();
         } catch (Throwable $e) {
@@ -109,11 +113,30 @@ foreach (array_slice(array_keys($candidates), 0, MAX_UPLOADS_PER_RUN) as $path) 
     }, 0);
     if ($result === 'failed') {
         $failed++;
-        fwrite(STDERR, "fax_to_bucket: upload failed: {$path}\n");
-        break; // bucket or chat service down: next run
+        $err = BucketFiles::lastError();
+        $msg = $err !== '' ? $err : 'Upload to ' . $target . ' failed';
+        fwrite(STDERR, "fax_to_bucket: {$msg}: {$path}\n");
+        try {
+            NoticeService::raise(
+                'archive_faxes_upload',
+                'warn',
+                'Fax archive upload failed',
+                $msg,
+                '/file-storage',
+                'storage'
+            );
+        } catch (Throwable $ignored) {
+        }
+        break; // destination unreachable or verification failed: leave local file and retry next run
     }
     if ($result === 'uploaded') {
         $uploaded++;
+    }
+}
+if ($uploaded > 0 && $failed === 0) {
+    try {
+        NoticeService::resolve('archive_faxes_upload');
+    } catch (Throwable $ignored) {
     }
 }
 if ($uploaded > 0 || $failed > 0) {

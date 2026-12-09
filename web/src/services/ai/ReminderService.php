@@ -91,11 +91,95 @@ final class ReminderService
         $minutes = max(1, min(1440, $minutes));
         $nextAt = date('Y-m-d H:i:s', time() + $minutes * 60);
         $sql = $isAdmin
-            ? "UPDATE ai_reminders SET remind_at = ?, status = 'pending', attempts = 0 WHERE id = ? AND status IN ('pending', 'failed')"
-            : "UPDATE ai_reminders SET remind_at = ?, status = 'pending', attempts = 0 WHERE id = ? AND status IN ('pending', 'failed') AND user_id = ?";
+            ? "UPDATE ai_reminders SET remind_at = ?, status = 'pending', attempts = 0 WHERE id = ? AND status IN ('pending', 'failed', 'completed')"
+            : "UPDATE ai_reminders SET remind_at = ?, status = 'pending', attempts = 0 WHERE id = ? AND status IN ('pending', 'failed', 'completed') AND user_id = ?";
         $st = getDB()->prepare($sql);
         $st->execute($isAdmin ? [$nextAt, $id] : [$nextAt, $id, $userId ?? 0]);
         return $st->rowCount() > 0;
+    }
+
+    /**
+     * Marks a dispatched wake-up reminder as acknowledged/completed.
+     */
+    public static function acknowledge(int $id): bool
+    {
+        if ($id <= 0) {
+            return false;
+        }
+        $db = getDB();
+        $st = $db->prepare("SELECT id, recurrence, status FROM ai_reminders WHERE id = ? LIMIT 1");
+        $st->execute([$id]);
+        $row = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$row) {
+            return false;
+        }
+        if ((string) ($row['recurrence'] ?? 'none') === 'none' && (string) ($row['status'] ?? '') !== 'completed') {
+            $upd = $db->prepare("UPDATE ai_reminders SET status = 'completed' WHERE id = ?");
+            $upd->execute([$id]);
+        }
+        return true;
+    }
+
+    /**
+     * Schedules (or cancels via '0000') a wake-up call from phone feature code *88.
+     *
+     * @return array{ok: bool, id?: int, remind_at?: string, cancelled_all?: bool, cancelled?: int, error?: string}
+     */
+    public static function scheduleWakeupFromPhone(string $extension, string $hhmm, ?int $nowEpoch = null): array
+    {
+        $ext = (string) preg_replace('/[^0-9]/', '', trim($extension));
+        $digits = (string) preg_replace('/[^0-9]/', '', trim($hhmm));
+        if ($ext === '') {
+            return ['ok' => false, 'error' => t('reminders.err_extension')];
+        }
+        if ($digits === '0000') {
+            $cancelRes = self::cancelWakeupForExtension($ext);
+            return $cancelRes + ['cancelled_all' => true];
+        }
+        if (!preg_match('/^([01]\d|2[0-3])([0-5]\d)$/', $digits, $m)) {
+            return ['ok' => false, 'error' => t('reminders.err_time')];
+        }
+
+        $now = $nowEpoch ?? time();
+        $todayStr = date('Y-m-d', $now) . ' ' . $m[1] . ':' . $m[2] . ':00';
+        $targetTs = strtotime($todayStr);
+        if ($targetTs === false) {
+            return ['ok' => false, 'error' => t('reminders.err_time')];
+        }
+        if ($targetTs <= $now) {
+            $targetTs = strtotime('+1 day', $targetTs);
+        }
+        $remindAt = date('Y-m-d H:i:s', $targetTs);
+
+        $res = self::create([
+            'extension' => $ext,
+            'kind' => 'wakeup',
+            'remind_at' => $remindAt,
+            'recurrence' => 'none',
+        ]);
+        if (!empty($res['ok'])) {
+            $res['remind_at'] = $remindAt;
+        }
+        return $res;
+    }
+
+    /**
+     * Cancels all pending wake-up calls for an extension (invoked via *88 -> 0000 or CLI).
+     *
+     * @return array{ok: bool, cancelled?: int, error?: string}
+     */
+    public static function cancelWakeupForExtension(string $extension): array
+    {
+        $ext = (string) preg_replace('/[^0-9]/', '', trim($extension));
+        if ($ext === '') {
+            return ['ok' => false, 'error' => t('reminders.err_extension')];
+        }
+        $st = getDB()->prepare(
+            "UPDATE ai_reminders SET status = 'cancelled'
+             WHERE extension = ? AND kind = 'wakeup' AND status = 'pending'"
+        );
+        $st->execute([$ext]);
+        return ['ok' => true, 'cancelled' => $st->rowCount()];
     }
 
     /** @return list<array<string, mixed>> */
@@ -202,8 +286,28 @@ final class ReminderService
     public static function buildOriginateFields(array $rem, string $ttsUuid = ''): array
     {
         $ext = (string) preg_replace('/[^0-9]/', '', (string) ($rem['extension'] ?? ''));
-        $callerId = ((string) ($rem['kind'] ?? '') === 'wakeup') ? 'Wakeup <*88>' : 'Reminder <*88>';
+        $kind = (string) ($rem['kind'] ?? 'reminder');
+        $callerId = ($kind === 'wakeup') ? 'Wakeup <*88>' : 'Reminder <*88>';
         $useTts = strlen($ttsUuid) === 36;
+
+        if ($kind === 'wakeup') {
+            $vars = ['AIPBX_REMINDER_ID=' . (int) ($rem['id'] ?? 0)];
+            if ($useTts) {
+                $vars[] = 'AIPBX_WAKEUP_TTS_UUID=' . $ttsUuid;
+            }
+            return [
+                'Action' => 'Originate',
+                'Channel' => "Local/{$ext}@from-internal-pbx-ortak/n",
+                'Context' => 'aipbx-wakeup-answer',
+                'Exten' => 's',
+                'Priority' => '1',
+                'CallerID' => $callerId,
+                'Timeout' => '25000',
+                'Async' => 'false',
+                'Variable' => implode(',', $vars),
+            ];
+        }
+
         return [
             'Action' => 'Originate',
             'Channel' => "Local/{$ext}@from-internal-pbx-ortak/n",

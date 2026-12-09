@@ -12,16 +12,6 @@
     let _activeToastCount = 0;
 
     /**
-     * Safe HTML escape helper
-     */
-    function escapeHtml(str) {
-        if (!str) return '';
-        const div = document.createElement('div');
-        div.appendChild(document.createTextNode(String(str)));
-        return div.innerHTML;
-    }
-
-    /**
      * Centered floating toast notification (footer center)
      * @param {string} msg
      * @param {string} type - 'success', 'danger', 'warning', 'info'
@@ -50,14 +40,25 @@
         const closeLabel = (typeof __ === 'function') ? __('js.common.close') : 'Close';
         const toastItem = document.createElement('div');
         toastItem.className = `footer-center-toast toast-${type} toast-enter`;
-        toastItem.innerHTML = `
-            <i class="fas ${icon} toast-icon" aria-hidden="true"></i>
-            <span class="toast-text">${escapeHtml(msg)}</span>
-            <button type="button" class="toast-close-btn" title="${escapeHtml(closeLabel)}" aria-label="${escapeHtml(closeLabel)}">&times;</button>
-        `;
 
-        // Close button event
-        const closeBtn = toastItem.querySelector('.toast-close-btn');
+        const iconEl = document.createElement('i');
+        iconEl.className = `fas ${icon} toast-icon`;
+        iconEl.setAttribute('aria-hidden', 'true');
+
+        const textEl = document.createElement('span');
+        textEl.className = 'toast-text';
+        textEl.textContent = String(msg);
+
+        const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'toast-close-btn';
+        closeBtn.title = closeLabel;
+        closeBtn.setAttribute('aria-label', closeLabel);
+        closeBtn.textContent = '×';
+
+        toastItem.appendChild(iconEl);
+        toastItem.appendChild(textEl);
+        toastItem.appendChild(closeBtn);
         closeBtn.addEventListener('click', function(e) {
             e.stopPropagation();
             dismissToast(toastItem);

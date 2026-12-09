@@ -20,7 +20,11 @@ class OutboundRouteController extends BaseController
             'delete_route' => fn() => RouteService::deleteOutboundRoute($_POST['route_id'] ?? 0, static::csrfToken()),
         ]);
 
-        $routes = OutboundRouteRepository::allOrdered();
+        $routes = array_map(static function (array $r): array {
+            $r['has_pins'] = !empty($r['pin_codes_encrypted']);
+            unset($r['pin_codes_encrypted']);
+            return $r;
+        }, OutboundRouteRepository::allOrdered());
         $trunks = OutboundRouteRepository::activeTrunksForDropdown();
 
         $page_title = t('outbound.title');

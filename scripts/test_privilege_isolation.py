@@ -115,6 +115,8 @@ class PrivilegeIsolationTest(unittest.TestCase):
             'module load res_hep_pjsip.so',
             'module show like res_hep_rtcp.so',
             'module load res_hep_rtcp.so',
+            'module show like res_pjsip_acl.so',
+            'module load res_pjsip_acl.so',
             'devstate change Custom:dnd_100 INUSE',
             'pjsip set logger on',
             'pjsip set logger off',
@@ -375,6 +377,14 @@ class PrivilegeIsolationTest(unittest.TestCase):
         self.assertIn('/run/aipbx-auto-update.lock', priv_sh)
         self.assertIn('/usr/local/sbin/aipbx-system-state update-policy', priv_sh)
         self.assertIn('/usr/local/sbin/aipbx-auto-update --run-now', priv_sh)
+
+        # ha subcommands enforce argument checks, shared update locks, and systemd-run dispatch
+        ha_sh = (ROOT_DIR / 'conf/sbin/aipbx-priv.d/ha.sh').read_text()
+        for sub in ('ensure-key', 'scan-host', 'watchdog-configure', 'watchdog-disable', 'install-keepalived'):
+            self.assertIn(f'{sub})', ha_sh)
+        self.assertIn('/run/aipbx-update.lock', ha_sh)
+        self.assertIn('/run/aipbx-auto-update.lock', ha_sh)
+        self.assertIn('aipbx-ha-install-keepalived', ha_sh)
 
 
 if __name__ == '__main__':

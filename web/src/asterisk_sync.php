@@ -24,11 +24,13 @@ const PENDING_SYNC_DOMAIN_MAP = [
     'extensions'        => 'syncAllExtensions',
     'trunks'            => 'syncAllTrunks',
     'advanced_pjsip'    => 'syncAdvancedPjsip',      // checks the options against the PJSIP objects written above
+    'pjsip_acl'         => 'syncPjsipAcl',
     'queues'            => 'syncAllQueues',
     'ivrs'              => 'syncAllIVRs',
     'time_conditions'   => 'syncAllTimeConditions',
     'ring_groups'       => 'syncRingGroups',
     'conferences'       => 'syncConferences',
+    'paging'            => 'syncPaging',
     'voicemail'         => 'syncVoicemail',
     'inbound_dialplan'  => 'syncInboundDialplan',
     'outbound_dialplan' => 'syncOutboundDialplan',
@@ -238,12 +240,14 @@ require_once __DIR__ . '/sync/SyncUdptlSettings.php';
 require_once __DIR__ . '/sync/SyncSignaling.php';
 require_once __DIR__ . '/sync/SyncRingGroups.php';
 require_once __DIR__ . '/sync/SyncConferences.php';
+require_once __DIR__ . '/sync/SyncPaging.php';
 require_once __DIR__ . '/sync/SyncVoicemail.php';
 require_once __DIR__ . '/sync/SyncPermissions.php';
 require_once __DIR__ . '/sync/SyncWidgets.php';
 require_once __DIR__ . '/sync/SyncAiApps.php';
 require_once __DIR__ . '/sync/SyncCustomDialplan.php';
 require_once __DIR__ . '/sync/SyncAdvancedPjsip.php';
+require_once __DIR__ . '/sync/SyncPjsipAcl.php';
 require_once __DIR__ . '/sync/SyncReaddress.php';
 require_once __DIR__ . '/sync/SyncParking.php';
 
@@ -294,11 +298,13 @@ function syncEverything() {
     syncPermissions();
     syncAllExtensions();
     syncAllTrunks();
+    syncPjsipAcl();
     syncAllQueues();
     syncAllIVRs();
     syncAllTimeConditions();
     syncRingGroups();
     syncConferences();
+    syncPaging();
     syncVoicemail();
     syncInboundDialplan();
     syncOutboundDialplan();

@@ -199,6 +199,59 @@ function __syncFeatureCodesBody() {
             continue;
         }
 
+        if ($key === 'intercom') {
+            $base_code = preg_replace('/[^0-9*#]/', '', ltrim((string) $code, '_'));
+            if ($base_code === '') {
+                $base_code = '*54';
+            }
+            $prefix_len = strlen($base_code);
+            $pattern_code = "_{$base_code}X.";
+
+            $conf .= "; " . toCleanAscii($c['title']) . " ({$key})\n";
+            $conf .= "exten => {$pattern_code},1,NoOp(Feature Code {$key} to \${EXTEN} by \${CALLERID(num)})\n";
+            if ($gated) {
+                $roles = array_filter(array_map(function ($r) { return preg_replace('/[^a-zA-Z0-9_]/', '', trim($r)); }, explode(',', $allowed)));
+                $conds = array_map(function ($r) { return "\"\${USER_ROLE}\" = \"{$r}\""; }, $roles);
+                $conf .= " same => n,GotoIf(\$[" . implode(' | ', $conds) . "]?allowed_{$key})\n";
+                $conf .= " same => n,Answer()\n";
+                $conf .= " same => n,Playback(beep)\n";
+                $conf .= " same => n,Hangup()\n";
+                $conf .= " same => n(allowed_{$key}),NoOp(Permission verified: \${USER_ROLE})\n";
+            }
+            $conf .= " same => n,Set(INTERCOM_TARGET=\${FILTER(0-9,\${EXTEN:{$prefix_len}})})\n";
+            $conf .= " same => n,GotoIf(\$[\"\${INTERCOM_TARGET}\" = \"\"]?intercom_done)\n";
+            $conf .= " same => n,Dial(PJSIP/\${INTERCOM_TARGET}-sip,30,b(sub-paging-autoanswer^s^1))\n";
+            $conf .= " same => n(intercom_done),Hangup()\n\n";
+            continue;
+        }
+
+        if ($key === 'day_night_toggle') {
+            $base_code = preg_replace('/[^0-9*#]/', '', ltrim((string) $code, '_'));
+            if ($base_code === '') {
+                $base_code = '*28';
+            }
+            $prefix_len = strlen($base_code);
+            $pattern_code = "_{$base_code}X.";
+
+            $conf .= "; " . toCleanAscii($c['title']) . " ({$key})\n";
+            $conf .= "exten => {$pattern_code},1,NoOp(Feature Code {$key} \${EXTEN} by \${CALLERID(num)})\n";
+            if ($gated) {
+                $roles = array_filter(array_map(function ($r) { return preg_replace('/[^a-zA-Z0-9_]/', '', trim($r)); }, explode(',', $allowed)));
+                $conds = array_map(function ($r) { return "\"\${USER_ROLE}\" = \"{$r}\""; }, $roles);
+                $conf .= " same => n,GotoIf(\$[" . implode(' | ', $conds) . "]?allowed_{$key})\n";
+                $conf .= " same => n,Answer()\n";
+                $conf .= " same => n,Playback(beep)\n";
+                $conf .= " same => n,Hangup()\n";
+                $conf .= " same => n(allowed_{$key}),NoOp(Permission verified: \${USER_ROLE})\n";
+            }
+            $conf .= " same => n,Set(TC_ID=\${FILTER(0-9,\${EXTEN:{$prefix_len}})})\n";
+            $conf .= " same => n,GotoIf(\$[\"\${TC_ID}\" = \"\"]?dnt_done)\n";
+            $conf .= " same => n,GotoIf(\$[\${DIALPLAN_EXISTS(app-tc-toggle-\${TC_ID},s,1)}]?app-tc-toggle-\${TC_ID},s,1)\n";
+            $conf .= " same => n(dnt_done),Playback(beep)\n";
+            $conf .= " same => n,Hangup()\n\n";
+            continue;
+        }
+
         $conf .= "; " . toCleanAscii($c['title']) . " ({$key})\n";
         $conf .= "exten => {$code},1,NoOp(Feature Code {$key} by \${CALLERID(num)})\n";
 
@@ -319,6 +372,10 @@ function __syncFeatureCodesBody() {
                 $conf .= " same => n,Hangup()\n";
                 break;
 
+            case 'wakeup':
+                $conf .= " same => n,Goto(aipbx-wakeup-setup,s,1)\n";
+                break;
+
             default:
                 // Unknown/future feature_key: safe default (just hang up)
                 $conf .= " same => n,Hangup()\n";
@@ -326,6 +383,28 @@ function __syncFeatureCodesBody() {
         }
         $conf .= "\n";
     }
+
+    $conf .= "[aipbx-wakeup-setup]\n";
+    $conf .= "exten => s,1,NoOp(Wake-up Self-Service by \${CALLERID(num)})\n";
+    $conf .= " same => n,Set(WAKEUP_EXT=\${FILTER(0-9,\${CALLERID(num)})})\n";
+    $conf .= " same => n,Answer()\n";
+    $conf .= " same => n,Wait(0.5)\n";
+    $conf .= " same => n,Playback(beep)\n";
+    $conf .= " same => n,Read(WAKEUP_HHMM,,4,,3,10)\n";
+    $conf .= " same => n,Set(WAKEUP_HHMM=\${FILTER(0-9,\${WAKEUP_HHMM})})\n";
+    $conf .= " same => n,GotoIf(\$[\"\${LEN(\${WAKEUP_HHMM})}\" != \"4\"]?wakeup_err)\n";
+    $conf .= " same => n,GotoIf(\$[\"\${WAKEUP_HHMM}\" = \"0000\"]?wakeup_cancel)\n";
+    $conf .= " same => n,Set(WAKEUP_RES=\${SHELL(/usr/local/bin/wakeup_dialplan.php schedule \${WAKEUP_EXT} \${WAKEUP_HHMM})})\n";
+    $conf .= " same => n,GotoIf(\$[\"\${WAKEUP_RES:0:2}\" != \"OK\"]?wakeup_err)\n";
+    $conf .= " same => n,Playback(auth-thankyou)\n";
+    $conf .= " same => n,SayDigits(\${WAKEUP_HHMM})\n";
+    $conf .= " same => n,Hangup()\n";
+    $conf .= " same => n(wakeup_cancel),Set(WAKEUP_RES=\${SHELL(/usr/local/bin/wakeup_dialplan.php cancel \${WAKEUP_EXT})})\n";
+    $conf .= " same => n,Playback(auth-thankyou)\n";
+    $conf .= " same => n,Playback(beep)\n";
+    $conf .= " same => n,Hangup()\n";
+    $conf .= " same => n(wakeup_err),Playback(beep&beep)\n";
+    $conf .= " same => n,Hangup()\n\n";
 
     return writeConfWithRollback('extensions_featurecodes.conf', $conf, function() {
         AsteriskHelper::assertReloadsOk([AsteriskHelper::reloadDialplan()], t('sync.ctx_feature_codes'));

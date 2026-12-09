@@ -3,30 +3,6 @@
  */
 const UIHelper = {
     /**
-     * Show Modal Element
-     */
-    showModal(modalId) {
-        const modal = typeof modalId === 'string' ? document.getElementById(modalId) : modalId;
-        if (modal) {
-            modal.classList.add('show');
-            modal.style.display = 'block';
-            document.body.classList.add('modal-open');
-        }
-    },
-
-    /**
-     * Hide Modal Element
-     */
-    closeModal(modalId) {
-        const modal = typeof modalId === 'string' ? document.getElementById(modalId) : modalId;
-        if (modal) {
-            modal.classList.remove('show');
-            modal.style.display = 'none';
-            document.body.classList.remove('modal-open');
-        }
-    },
-
-    /**
      * POST to /api/cc.php?action=X with CSRF token + form-urlencoded params.
      * cc.php reads $_POST, so the body must stay form-urlencoded (not JSON).
      */
@@ -404,11 +380,11 @@ document.addEventListener('click', function(e) {
     }
 });
 
-// Bind Escape key listener to close active modals
+// Bind Escape key listener to close active non-form overlay modals
 document.addEventListener('keydown', function(e) {
     if (e.key === 'Escape') {
-        const openModals = document.querySelectorAll('.modal[style*="display: block"]');
-        openModals.forEach(m => { if (!m.querySelector('form')) UIHelper.closeModal(m); });
+        const openModals = document.querySelectorAll('.modal-overlay.active');
+        openModals.forEach(m => { if (!m.querySelector('form')) UIHelper.closeOverlayModal(m); });
     }
 });
 

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/ScheduledTaskService.php';
+require_once __DIR__ . '/ApiTokenService.php';
 require_once __DIR__ . '/../repositories/ScheduledTaskRepository.php';
 require_once __DIR__ . '/NoticeService.php';
 
@@ -84,13 +85,72 @@ class ScheduledTaskRunner
         $scriptType = (string) ($task['script_type'] ?? 'shell');
         $timeoutSec = max(5, min(3600, (int) ($task['timeout_sec'] ?? 300)));
         $interpreter = self::interpreter($scriptType);
-        $envFile = self::prepareExternalDbEnv($task);
 
-        $cmd = self::sandboxCommand($task, $runId, $dir, $scriptFile, $interpreter, 'aipbx-task-', $envFile);
-        [$exitCode, $output] = self::executeWithTimeout($cmd, $dir, (int) ($task['timeout_sec'] ?? 300) + 10);
-        @unlink($scriptFile);
-        if ($envFile !== null) {
-            @unlink($envFile);
+        $issuedTokenId = null;
+        $exportDbUser = null;
+        $envFile = null;
+        $exitCode = -1;
+        $output = '';
+
+        try {
+            $extraVars = [];
+
+            $apiScopes = ScheduledTaskService::parseApiScopes($task['api_scopes'] ?? '');
+            if ($apiScopes !== []) {
+                $issued = ApiTokenService::issueScheduledTaskToken(
+                    $taskId,
+                    (string) ($task['name'] ?? 'task'),
+                    $apiScopes,
+                    max(60, $timeoutSec + 60)
+                );
+                $issuedTokenId = (int) $issued['id'];
+                $extraVars['AIPBX_API_URL'] = self::localApiBaseUrl();
+                $extraVars['AIPBX_API_TOKEN'] = (string) $issued['token'];
+            }
+
+            $allowedViews = ScheduledTaskService::allowedViewsForTask($task);
+            if ($allowedViews !== []) {
+                $grant = self::provisionExportDbUser($allowedViews);
+                $exportDbUser = $grant['user'];
+                $extraVars['AIPBX_EXPORT_DB_HOST'] = '127.0.0.1';
+                $extraVars['AIPBX_EXPORT_DB_PORT'] = (string) $grant['port'];
+                $extraVars['AIPBX_EXPORT_DB_SOCKET'] = $grant['socket'];
+                $extraVars['AIPBX_EXPORT_DB_NAME'] = $grant['db'];
+                $extraVars['AIPBX_EXPORT_DB_USER'] = $grant['user'];
+                $extraVars['AIPBX_EXPORT_DB_PASS'] = $grant['password'];
+                $extraVars['AIPBX_EXPORT_DB_VIEWS'] = implode(',', $allowedViews);
+            }
+
+            $envFile = self::prepareExternalDbEnv($task, $extraVars);
+            $cmd = self::sandboxCommand($task, $runId, $dir, $scriptFile, $interpreter, 'aipbx-task-', $envFile);
+            [$exitCode, $output] = self::executeWithTimeout($cmd, $dir, $timeoutSec + 10);
+        } catch (Throwable $e) {
+            $exitCode = -1;
+            $output = '';
+            $errorMessage = 'Sandbox provisioning failed: ' . $e->getMessage();
+            ScheduledTaskRepository::recordRunFinish($runId, -1, '', $errorMessage);
+            self::notify($task, -1, $errorMessage);
+            return [
+                'ok' => false,
+                'run_id' => $runId,
+                'exit_code' => -1,
+                'output' => '',
+                'error' => $errorMessage,
+            ];
+        } finally {
+            @unlink($scriptFile);
+            if ($envFile !== null) {
+                @unlink($envFile);
+            }
+            if ($issuedTokenId !== null) {
+                try {
+                    ApiTokenService::revokeTokenById($issuedTokenId);
+                } catch (Throwable $ignored) {
+                }
+            }
+            if ($exportDbUser !== null) {
+                self::cleanupExportDbUser($exportDbUser);
+            }
         }
 
         $errorMessage = ($exitCode !== 0) ? ('Process exited with code ' . $exitCode) : null;
@@ -189,19 +249,152 @@ class ScheduledTaskRunner
         };
     }
 
+    public static function localApiBaseUrl(): string
+    {
+        $configured = function_exists('portalEnv') ? (string) portalEnv('AIPBX_LOCAL_API_URL', '') : '';
+        return $configured !== '' ? rtrim($configured, '/') : 'http://127.0.0.1/api/v1';
+    }
+
     /**
-     * Writes an ephemeral root-only EnvironmentFile with the selected external DB connection
-     * credentials so the task script never has to store passwords.
+     * Builds exact CREATE USER / GRANT SELECT SQL statements for an ephemeral export account.
+     *
+     * @param list<string> $views
+     * @return list<string>
+     */
+    public static function buildExportGrantStatements(string $dbName, string $username, string $password, array $views, PDO $pdo): array
+    {
+        if (!preg_match('/^[A-Za-z0-9_]{1,64}$/', $dbName)) {
+            throw new InvalidArgumentException('Invalid database name for export grant');
+        }
+        if (!preg_match('/^aipbx_exp_[0-9a-f]{10}$/', $username)) {
+            throw new InvalidArgumentException('Invalid ephemeral export DB username');
+        }
+
+        $cleanViews = [];
+        foreach ($views as $view) {
+            $v = trim((string) $view);
+            if (!in_array($v, ScheduledTaskService::ALL_EXPORT_VIEWS, true)) {
+                throw new InvalidArgumentException('Disallowed export view requested: ' . $v);
+            }
+            $cleanViews[$v] = true;
+        }
+        if ($cleanViews === []) {
+            throw new InvalidArgumentException('At least one export view must be granted');
+        }
+
+        $uSql = $pdo->quote($username);
+        $pSql = $pdo->quote($password);
+        $stmts = [
+            "CREATE USER {$uSql}@'localhost' IDENTIFIED BY {$pSql} WITH MAX_USER_CONNECTIONS 5",
+            "CREATE USER {$uSql}@'127.0.0.1' IDENTIFIED BY {$pSql} WITH MAX_USER_CONNECTIONS 5",
+        ];
+        foreach (array_keys($cleanViews) as $view) {
+            $stmts[] = "GRANT SELECT ON `{$dbName}`.`{$view}` TO {$uSql}@'localhost'";
+            $stmts[] = "GRANT SELECT ON `{$dbName}`.`{$view}` TO {$uSql}@'127.0.0.1'";
+        }
+        return $stmts;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function buildExportDropStatements(string $username, PDO $pdo): array
+    {
+        if (!preg_match('/^aipbx_exp_[0-9a-f]{10}$/', $username)) {
+            return [];
+        }
+        $uSql = $pdo->quote($username);
+        return [
+            "DROP USER IF EXISTS {$uSql}@'localhost'",
+            "DROP USER IF EXISTS {$uSql}@'127.0.0.1'",
+        ];
+    }
+
+    private static function exportAdminPdo(): PDO
+    {
+        $dbName = defined('DB_NAME') ? (string) DB_NAME : 'asterisk';
+        foreach (['/run/mysqld/mysqld.sock', '/var/run/mysqld/mysqld.sock', '/var/lib/mysql/mysql.sock'] as $sock) {
+            if (file_exists($sock)) {
+                try {
+                    return new PDO(
+                        'mysql:unix_socket=' . $sock . ';dbname=' . $dbName . ';charset=utf8mb4',
+                        'root',
+                        '',
+                        [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
+                    );
+                } catch (Throwable $ignored) {
+                }
+            }
+        }
+        return getDB();
+    }
+
+    private static function detectMysqlSocket(): string
+    {
+        foreach (['/run/mysqld/mysqld.sock', '/var/run/mysqld/mysqld.sock', '/var/lib/mysql/mysql.sock'] as $sock) {
+            if (file_exists($sock)) {
+                return $sock;
+            }
+        }
+        return '/run/mysqld/mysqld.sock';
+    }
+
+    /**
+     * @param list<string> $allowedViews
+     * @return array{user: string, password: string, db: string, socket: string, port: int}
+     */
+    private static function provisionExportDbUser(array $allowedViews): array
+    {
+        $pdo = self::exportAdminPdo();
+        $dbName = (string) ($pdo->query('SELECT DATABASE()')->fetchColumn() ?: (defined('DB_NAME') ? DB_NAME : 'asterisk'));
+        $username = 'aipbx_exp_' . bin2hex(random_bytes(5));
+        $password = bin2hex(random_bytes(24));
+
+        $statements = self::buildExportGrantStatements($dbName, $username, $password, $allowedViews, $pdo);
+        try {
+            foreach ($statements as $sql) {
+                $pdo->exec($sql);
+            }
+        } catch (Throwable $e) {
+            foreach (self::buildExportDropStatements($username, $pdo) as $drop) {
+                try {
+                    $pdo->exec($drop);
+                } catch (Throwable $ignored) {
+                }
+            }
+            throw $e;
+        }
+
+        $port = defined('DB_PORT') ? (int) DB_PORT : 3306;
+        return [
+            'user' => $username,
+            'password' => $password,
+            'db' => $dbName,
+            'socket' => self::detectMysqlSocket(),
+            'port' => $port > 0 ? $port : 3306,
+        ];
+    }
+
+    private static function cleanupExportDbUser(string $username): void
+    {
+        try {
+            $pdo = self::exportAdminPdo();
+            foreach (self::buildExportDropStatements($username, $pdo) as $sql) {
+                $pdo->exec($sql);
+            }
+        } catch (Throwable $e) {
+            error_log('[ScheduledTaskRunner] Failed to drop ephemeral export DB user ' . $username . ': ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Writes an 0400 systemd EnvironmentFile with decrypted custom env_vars, linked external DB
+     * credentials, and runner-injected scoped API/export-DB variables (`$extraVars`).
      *
      * @param array<string, mixed> $task
+     * @param array<string, string> $extraVars
      */
-    /**
-     * Writes an 0400 systemd EnvironmentFile with decrypted custom env_vars and (when linked)
-     * external database credentials, so secrets never appear in `ps` or systemd unit properties.
-     *
-     * @param array<string, mixed> $task
-     */
-    public static function prepareExternalDbEnv(array $task): ?string
+    public static function prepareExternalDbEnv(array $task, array $extraVars = []): ?string
     {
         require_once __DIR__ . '/ScheduledTaskService.php';
         $vars = ScheduledTaskService::decodeEnvVars(isset($task['env_vars']) ? (string) $task['env_vars'] : null, false);
@@ -221,6 +414,15 @@ class ScheduledTaskRunner
                 $vars['AIPBX_DB_PASS'] = $password;
             }
         }
+
+        // System-provisioned API / export DB variables are written last so user env cannot override them.
+        foreach ($extraVars as $k => $v) {
+            $key = (string) $k;
+            if (preg_match('/^[A-Z_][A-Z0-9_]{0,63}$/', $key)) {
+                $vars[$key] = (string) $v;
+            }
+        }
+
         if ($vars === []) {
             return null;
         }
@@ -260,10 +462,18 @@ class ScheduledTaskRunner
         foreach (self::HIDDEN_PATHS as $path) {
             $props[] = 'InaccessiblePaths=-' . $path;
         }
-        // Its own network namespace with only loopback: unlike IPAddressDeny
-        // (cgroup BPF, missing in containers and some kernels) it always holds.
+        // When network_access=0 and api_scopes are configured, deny all external/LAN IPs
+        // while keeping loopback reachable so the task can call http://127.0.0.1/api/v1.
+        // Without api_scopes, enforce a dedicated network namespace (PrivateNetwork=yes).
         if (empty($task['network_access'])) {
-            $props[] = 'PrivateNetwork=yes';
+            require_once __DIR__ . '/ScheduledTaskService.php';
+            $apiScopes = ScheduledTaskService::parseApiScopes($task['api_scopes'] ?? '');
+            if ($apiScopes !== []) {
+                $props[] = 'IPAddressDeny=any';
+                $props[] = 'IPAddressAllow=localhost';
+            } else {
+                $props[] = 'PrivateNetwork=yes';
+            }
         }
         if ($envFile !== null && $envFile !== '') {
             $props[] = 'EnvironmentFile=' . $envFile;

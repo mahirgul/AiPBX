@@ -30,8 +30,10 @@ PACKAGES=(
   php-zip
   php-ldap
   php-odbc
-  # External databases (Integration -> Database Connections) offer PostgreSQL too.
+  # External databases (Integration -> Database Connections) offer PostgreSQL and MS SQL Server too.
   php-pgsql
+  php-sybase
+  tdsodbc
   unixodbc
   odbc-mariadb
   composer

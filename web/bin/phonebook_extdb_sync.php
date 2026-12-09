@@ -23,7 +23,7 @@ if (!$force && (empty($cfg['enabled']) || $cfg['db_id'] <= 0 || trim($cfg['sql']
 
 try {
     $res = PhonebookService::syncFromExternalDb();
-    echo sprintf("[phonebook_extdb_sync] added=%d updated=%d skipped=%d\n", $res['added'], $res['updated'], $res['skipped']);
+    echo sprintf("[phonebook_extdb_sync] source=%s added=%d updated=%d skipped=%d\n", $cfg['source'], $res['added'], $res['updated'], $res['skipped']);
 } catch (\Throwable $e) {
     fwrite(STDERR, '[phonebook_extdb_sync] ERROR: ' . $e->getMessage() . "\n");
     exit(1);

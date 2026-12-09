@@ -271,7 +271,10 @@ CONTACTS;
     {
         $this->assertSame(['ok', 'warn', 'fail', 'info', 'off', 'unknown'], HealthChecks::STATUSES);
         $this->assertSame([0, 5, 15, 60, 360, 1440], HealthChecks::INTERVALS);
-        $this->assertCount(28, HealthChecks::DEFAULTS);
+        $this->assertCount(29, HealthChecks::DEFAULTS);
+
+        [$haStatus] = HealthChecks::run('high_availability');
+        $this->assertContains($haStatus, HealthChecks::STATUSES);
 
         foreach (HealthChecks::DEFAULTS as $k => $interval) {
             $this->assertContains($interval, HealthChecks::INTERVALS);

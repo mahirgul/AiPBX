@@ -22,22 +22,12 @@ welcome there.
 
 ### Enterprise integration gaps
 
-- **Microsoft SQL Server phonebook sync.** Add a supported SQL Server connection and a scheduled,
-  read-only contact import with stable source IDs. The current [external database connections](external-databases.md)
-  support MySQL/MariaDB and PostgreSQL. [Active Directory and OpenLDAP contact import](phonebook.md)
-  is already available through the community LDAP plugin.
-- **Directory user lifecycle.** Add opt-in user and group sync, extension assignment, and
-  deactivation for Microsoft 365 / Entra ID and on-premises Active Directory. Verify Red Hat SSO /
-  Keycloak with the existing OIDC and SAML plugins, then scope scheduled user sync. Current
-  [SSO](sso.md) covers Google and Microsoft sign-in and optional user creation on sign-in.
-- **Remote archive destinations.** Add managed SFTP export with retries and upload verification.
-  Evaluate Google Cloud Storage interoperability, SharePoint and FTPS for legacy FTP deployments.
-  [AWS S3 and S3-compatible storage](file-storage.md) already cover remote files, including optional
-  recording, fax and heard voicemail archiving. [Scheduled tasks](scheduled-tasks.md) can run custom
-  SFTP exports, and the [FTP service](network-services.md) serves desk-phone provisioning.
+- ~~**Microsoft SQL Server phonebook sync.**~~ *(Done: added `mssql` (`pdo_dblib` / FreeTDS `pdo_odbc`, port `1433`, `SET LOCK_TIMEOUT 2500`, `Encrypt=Yes`) in [External databases](external-databases.md) and optional `extdb_<id>` source isolation for scheduled phonebook sync.)*
+- ~~**Directory user lifecycle.**~~ *(Done: added **Integration → Directory Sync** (`/directory-sync`) supporting Microsoft Entra ID Graph and LDAP/AD group-to-role mapping, extension sync, dry-run previews, and safe soft-deactivation in [SSO & Directory Sync](sso.md#directory-user-lifecycle-sync).)* Verify Red Hat SSO / Keycloak with the existing OIDC and SAML plugins separately.
+- ~~**Remote archive destinations (Managed SFTP).**~~ *(Done: added `SftpArchiveDriver` with pinned `known_hosts`, `rclone` atomic upload + byte-size verification + configurable retries, and scheme-aware `sftp:` routing for recordings, faxes, and aged voicemail in [File storage](file-storage.md).)* Google Cloud Storage, SharePoint, and FTPS remain open candidates.
 
 The [community plugins roadmap](https://github.com/mahirgul/aipbx-plugins/blob/main/ROADMAP.md)
-tracks provider-specific CRM, helpdesk, messaging and Outlook connectors.
+tracks provider-specific CRM, helpdesk, messaging and Outlook connectors *(now including isolated inbound webhook parsing for WhatsApp/Telegram/SMS, new Messenger & Outlook Sync plugins, and packaged n8n CRM templates)*.
 
 ## Proposals and research
 
@@ -54,11 +44,10 @@ Consolidated from `IDEAS.md` so all open plans and research notes live in one pl
 
 - **The PBX as a mail server.** Optional full mail server (Postfix + Dovecot IMAP, spam filter, DKIM/SPF/DMARC, mail-to-fax). Likely better suited as a community plugin due to port 25 blocking, reverse DNS/IP reputation, and security surface.
 - **Optional QUIC gateway integration.** Revisit PBX integration once the gateway passes two-way Asterisk calls and the Android pilot reports results (optional install, UDP 443 rule, cert renewal, gateway health, capability discovery).
-- ~~**Per-plugin systemd & Unix socket isolation.**~~ *(Done: added opt-in `"service"` manifest support in `plugin.json`, root unit manager `aipbx-plugin-unit` generating hardened `DynamicUser=yes` units, `PluginSocketClient` + `web/bin/plugin_service_runner.php` IPC over `/run/aipbx-plugins/<slug>/plugin.sock`, edge Apache proxy for `public_http`, Safe Mode auto-disable, and `/plugins/<slug>` Isolation & Sandbox UI — keeping legacy in-process PHP plugins backward-compatible. See [Plugin Isolation](plugin-isolation.md).)* Future work includes offloading untrusted inbound webhook payload parsing and signature verification (`public/handler.php` for messaging plugins) into each plugin's `DynamicUser` service prior to portal MariaDB writes, decoupling custom `admin/page.php` UI fragments cleanly, and evaluating scoped privilege separation for `pbx-mcp` if remote MCP exposure expands.
-- **Active/Standby High Availability (`aipbx-ha`).** Phased standby & failover support ([issue #203](https://github.com/mahirgul/AiPBX/issues/203), interim guide in [High Availability](high-availability.md)): Phase 1 adds managed Warm-Standby replication (MariaDB + config/keys/certs/plugins/AstDB) with controlled single-command switchover (`aipbx-ha promote`) for cloud and LAN setups; Phase 2 evaluates optional L2 `keepalived` VRRP Virtual IP with `nopreempt` and portal **System → High Availability** status.
-- **Remaining comparison items (Issabel & voice-agent research).** Most items from earlier comparisons (call parking, Follow Me, holiday calendars, shared phonebook/LDAP, CNAM, searchable CDR transcripts, built-in AI assistant) are shipped. Open candidates still worth evaluating:
-  - Paging & intercom, day/night switch with a phone key, queue priorities, wake-up calls, voicemail blasting.
-  - PIN codes for outbound routes, monthly minutes/cost limits per trunk.
+- ~~**Per-plugin systemd & Unix socket isolation.**~~ *(Done: added opt-in `"service"` manifest support in `plugin.json`, root unit manager `aipbx-plugin-unit` generating hardened `DynamicUser=yes` units, `PluginSocketClient` + `web/bin/plugin_service_runner.php` IPC over `/run/aipbx-plugins/<slug>/plugin.sock`, edge Apache proxy for `public_http`, Safe Mode auto-disable, and `/plugins/<slug>` Isolation & Sandbox UI — keeping legacy in-process PHP plugins backward-compatible; also offloaded inbound webhook `parseWebhook` verification & parsing for WhatsApp, Telegram, SMS, and Messenger into each isolated `DynamicUser` unit. See [Plugin Isolation](plugin-isolation.md).)* Future work includes decoupling custom `admin/page.php` UI fragments cleanly and evaluating scoped privilege separation for `pbx-mcp` if remote MCP exposure expands.
+- ~~**Active/Standby High Availability (`aipbx-ha`).**~~ *(Done ([issue #203](https://github.com/mahirgul/AiPBX/issues/203)): implemented `conf/sbin/aipbx-ha`, forced-command Ed25519 SSH replication, deterministic standby fencing, `/high-availability` portal UI, `high_availability` health check, coordinated switchover/failover, and optional Phase 2 Keepalived VRRP Virtual IP with `nopreempt`. See [High Availability](high-availability.md).)*
+- **Remaining comparison items (Issabel & voice-agent research).** Most items from earlier comparisons (call parking, Follow Me, holiday calendars, shared phonebook/LDAP, CNAM, searchable CDR transcripts, built-in AI assistant) are shipped:
+  - ~~Paging & intercom, day/night switch with a phone key, queue priorities, wake-up calls, voicemail blasting, and outbound route PIN codes.~~ *(Done: added **Paging & Intercom** `/paging` & `*54`, **Voicemail Blast** `/voicemail-blast`, **Day/Night override + BLF hint** `TC<id>` / `*28<id>`, **Queue Priorities** `pbx_queue_priority` in `20261121130000`, **Wake-Up phone self-service** `*88` + interactive answer snooze, and encrypted **Outbound Route PIN codes** using `Authenticate()`.)* Open candidates: monthly minutes/cost limits per trunk.
   - Writing custom lines into queue log, shared contacts in mobile apps *(Asterisk log viewer with log level is shipped in `AsteriskLogController`)*.
   - Appointments with calendar clash checks, outbound confirmation calls, and multi-assistant hand-over.
 
@@ -109,11 +98,8 @@ All of them are off (or unchanged) until switched on.
 
 All of them are off (or unchanged) until switched on.
 
-**Still open from wave 2:** the scheduled tasks' data access (curated views in `aipbx_export`, a MariaDB
-user per task, a REST API token per task; encrypted environment variables are now shipped in `ScheduledTaskService` / `ScheduledTaskRunner`) — tasks run, but bring their
-own DB/API credentials for now; and a failed-registration threshold inside Asterisk itself (2.6 has the health alarm only).
-*(2.4 Number normalisation is shipped via `/dialplan-rules` in `SyncOutboundDialplan.php` and `/inbound-normalization`.)*
-The sections below are the full plan.
+**Wave 2 completion update:** Scheduled task isolated data access (`v_export_*` read-only views, ephemeral per-run MariaDB user, and scoped loopback REST API tokens) and Asterisk-side failed-registration IP blocking (`res_pjsip_acl` / `pjsip_acl.conf`) are now shipped alongside Wave 2. Number normalisation is shipped via `/dialplan-rules` and `/inbound-normalization`.
+The sections below are the original design notes.
 
 #### 2.1 Scheduled tasks
 

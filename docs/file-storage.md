@@ -7,6 +7,7 @@ attachments, their thumbnails and group pictures.
 |---------|-------|
 | **Local disk** (default) | `/var/lib/aipbx/chat_files` on the PBX (`CHAT_UPLOAD_DIR` in `/etc/ai-pbx.env`) |
 | **S3-compatible storage** | a bucket at AWS S3, MinIO, Wasabi, Backblaze B2, Cloudflare R2 or any other S3-compatible service |
+| **Managed SFTP Archive** | remote SSH/SFTP server using `rclone` atomic uploads, pinned `known_hosts`, and byte-size verification (for call recordings, faxes, and aged voicemail) |
 
 With a bucket, large files stay off the PBX's disk and out of its backups.
 
@@ -101,3 +102,10 @@ and files already in the bucket stay readable as long as the bucket settings are
   provider's answer. The chat service's log names the failing file.
 - **`SignatureDoesNotMatch`**: usually a wrong secret key or region.
 - **TLS errors with a bucket name that contains dots**: turn on *Path-style addresses*.
+
+## Managed SFTP Archive
+
+Alongside S3 buckets, **System → File storage → Managed SFTP Archive** configures an encrypted SSH/SFTP archive destination independently per media type (**Call Recordings Storage**, **Faxes Storage**, and **Voicemail Archive Target**):
+
+- **Transport & integrity:** Uses `rclone` with pinned server public keys (`known_hosts` required; SSH key and/or password encrypted via `SecretBox`), configurable upload retries (1–5), remote byte-size verification, and temporary write-and-probe verification during **Test SFTP Connection** and **Verify & Save**.
+- **Failure safety:** Objects stored on SFTP use the `sftp:` key prefix (`BucketFiles` handles both `s3:` and `sftp:` transparently). Local spool files are removed only after remote byte-size verification succeeds; temporary failures raise a portal notice and retry cleanly on the next scheduled pass.

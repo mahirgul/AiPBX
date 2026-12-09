@@ -267,10 +267,7 @@ $deviceBadge = static function (string $type): string {
                 </div>
             </div>
 
-            <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" onclick="UIHelper.closeOverlayModal('ruleModal')"><?php echo t('common.cancel'); ?></button>
-                <button type="submit" class="btn btn-primary"><i class="fas fa-save"></i> <?php echo t('common.save'); ?></button>
-            </div>
+            <?php echo uiModalFooter("UIHelper.closeOverlayModal('ruleModal')"); ?>
         </form>
     </div>
 </div>

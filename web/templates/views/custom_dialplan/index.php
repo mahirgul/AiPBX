@@ -221,12 +221,7 @@ $can_delete = $canDelete ?? false;
                     </div>
                 </div>
 
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" onclick="closeCustomDialplanModal()"><?php echo t('common.cancel'); ?></button>
-                    <button type="submit" class="btn btn-primary">
-                        <i class="fas fa-save"></i> <?php echo t('common.save'); ?>
-                    </button>
-                </div>
+                <?php echo uiModalFooter('closeCustomDialplanModal()'); ?>
             </form>
         </div>
     </div>
@@ -243,9 +238,7 @@ $can_delete = $canDelete ?? false;
             <div class="modal-body">
                 <pre class="u-bg-1e1e1e u-c-d4d4d4 u-p-16 u-r-8 u-fs-12 u-maxh-480 u-overflow-y-auto u-font-family-sfmono-regular-consolas-monospace u-lh-1-45" id="previewConfContent"></pre>
             </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" onclick="closePreviewModal()"><?php echo t('common.close'); ?></button>
-            </div>
+            <?php echo uiModalFooter('closePreviewModal()', false); ?>
         </div>
     </div>
 

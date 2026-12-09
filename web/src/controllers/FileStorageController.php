@@ -12,6 +12,8 @@ class FileStorageController extends BaseController
             'save_storage' => fn() => FileStorageService::save($_POST),
             'test_storage' => fn() => FileStorageService::test($_POST),
             'migrate_storage' => fn() => FileStorageService::migrate(static::csrfToken()),
+            'save_sftp_storage' => fn() => FileStorageService::saveSftp($_POST),
+            'test_sftp_storage' => fn() => FileStorageService::testSftp($_POST),
         ]);
 
         $settings = FileStorageService::settings();
@@ -19,6 +21,8 @@ class FileStorageController extends BaseController
             'csrf' => getCSRFToken(),
             'settings' => $settings,
             'maskedSecret' => FileStorageService::maskedSecret($settings),
+            'maskedSftpSecrets' => FileStorageService::maskedSftpSecrets($settings),
+            'sftpConfigured' => FileStorageService::sftpConfigured($settings),
             'status' => FileStorageService::status(),
         ], ['title' => t('storage.title')] + $notices);
     }

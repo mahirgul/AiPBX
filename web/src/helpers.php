@@ -82,6 +82,8 @@ class PBXHelper {
                 'pbx_time_groups' => ['domain' => 'time_conditions', 'label_col' => 'title', 'entity_type' => 'time_group'],
                 'sys_did_mappings' => ['domain' => 'inbound_dialplan', 'label_col' => 'department_name', 'entity_type' => 'did_mapping'],
                 'pbx_call_modifiers' => ['domain' => 'inbound_dialplan', 'label_col' => 'title', 'entity_type' => 'call_modifier'],
+                'pbx_paging_groups' => ['domain' => 'paging', 'label_col' => 'name', 'entity_type' => 'paging_group', 'has_internal_number' => true],
+                'pbx_voicemail_blast_groups' => ['domain' => 'voicemail', 'label_col' => 'name', 'entity_type' => 'voicemail_blast_group', 'has_internal_number' => true],
             ];
             if (!isset($allowed_tables[$table])) {
                 throw new \Exception("Invalid table name!");

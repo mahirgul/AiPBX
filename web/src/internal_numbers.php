@@ -65,6 +65,16 @@ const INTERNAL_NUMBER_SOURCES = [
         'dest_type' => 'hangup', 'dest_col' => 'action_key',
         'ui' => 'Hangup action',
     ],
+    'paging' => [
+        'table' => 'pbx_paging_groups', 'label_col' => 'name',
+        'dest_type' => 'paging', 'dest_col' => 'id',
+        'ui' => 'Paging group',
+    ],
+    'voicemail_blast' => [
+        'table' => 'pbx_voicemail_blast_groups', 'label_col' => 'name',
+        'dest_type' => 'voicemail_blast', 'dest_col' => 'id',
+        'ui' => 'Voicemail blast group',
+    ],
 ];
 
 /** Keeps only the digits of a user input. */

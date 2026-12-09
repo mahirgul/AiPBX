@@ -1,26 +1,61 @@
 <?php
 require_once __DIR__ . '/FileStorageService.php';
+require_once __DIR__ . '/SftpArchiveDriver.php';
 
 /**
- * PBX files (call recordings, faxes) in the S3 bucket of Admin → File storage
- * (#69). Everything goes through the chat service's internal
- * /api/internal/files — the one S3 client of AiPBX — so the bucket stays
- * private and the portal keeps its own access checks. A file in the bucket is
- * stored in the database as "s3:<key>".
+ * PBX files (call recordings, faxes, archived voicemail) in either the S3
+ * bucket (via chat service /api/internal/files) or a Managed SFTP archive
+ * destination (via SftpArchiveDriver). Stored database references are prefixed
+ * with "s3:<key>" or "sftp:<key>" (legacy voicemail_archive S3 entries may be
+ * unprefixed "voicemail/...").
  */
 final class BucketFiles
 {
     public const PREFIX = 's3:';
+    public const SFTP_PREFIX = 'sftp:';
+    public const SCHEMES = ['s3', 'sftp'];
+
+    private static string $lastError = '';
+
+    /** @var callable|null Optional test hook returning SftpArchiveDriver */
+    private static $sftpFactory = null;
+
+    public static function setSftpDriverFactory(?callable $factory): void
+    {
+        self::$sftpFactory = $factory;
+    }
+
+    public static function lastError(): string
+    {
+        return self::$lastError;
+    }
+
+    public static function prefixFor(string $scheme): string
+    {
+        return $scheme === 'sftp' ? self::SFTP_PREFIX : self::PREFIX;
+    }
 
     public static function isRemote(?string $path): bool
     {
-        return is_string($path) && str_starts_with($path, self::PREFIX);
+        return is_string($path) && (str_starts_with($path, self::PREFIX) || str_starts_with($path, self::SFTP_PREFIX));
     }
 
-    /** "s3:recordings/…" → "recordings/…" */
+    /** Returns 'sftp' for "sftp:..." refs, 's3' for "s3:..." or legacy unprefixed keys. */
+    public static function scheme(string $path): string
+    {
+        return str_starts_with($path, self::SFTP_PREFIX) ? 'sftp' : 's3';
+    }
+
+    /** "s3:recordings/…" or "sftp:recordings/…" → "recordings/…" (leaves unprefixed keys intact). */
     public static function key(string $path): string
     {
-        return substr($path, strlen(self::PREFIX));
+        if (str_starts_with($path, self::SFTP_PREFIX)) {
+            return substr($path, strlen(self::SFTP_PREFIX));
+        }
+        if (str_starts_with($path, self::PREFIX)) {
+            return substr($path, strlen(self::PREFIX));
+        }
+        return $path;
     }
 
     /** Returns the key only if the stored reference belongs to this media namespace. */
@@ -42,8 +77,8 @@ final class BucketFiles
             if ($key === null) {
                 return 'retry';
             }
-            // S3 DELETE is idempotent and acknowledges already absent objects.
-            return self::delete($key) ? 'deleted' : 'retry';
+            // Dispatch with full scheme prefix so sftp: deletes from SFTP and s3: deletes from S3.
+            return self::delete($path) ? 'deleted' : 'retry';
         }
 
         $root = rtrim($root, '/');
@@ -90,14 +125,34 @@ final class BucketFiles
             && trim((string) getSystemSetting('storage_s3_bucket', '')) !== '';
     }
 
-    /** Uploads a local file; true when the bucket has it. */
-    public static function upload(string $localPath, string $key, string $contentType = 'audio/mpeg'): bool
+    /** Managed SFTP archive destination has valid credentials configured. */
+    public static function sftpInUse(): bool
     {
+        return SftpArchiveDriver::isConfigured();
+    }
+
+    /** Uploads a local file to S3 ('s3') or Managed SFTP ('sftp'); true on verified upload. */
+    public static function upload(string $localPath, string $key, string $contentType = 'audio/mpeg', string $scheme = 's3'): bool
+    {
+        self::$lastError = '';
+        $cleanKey = self::key($key);
+        if ($scheme === 'sftp') {
+            try {
+                self::createSftpDriver()->upload($localPath, $cleanKey);
+                return true;
+            } catch (\Throwable $e) {
+                self::$lastError = $e->getMessage();
+                error_log('[BucketFiles] SFTP upload failed for ' . $cleanKey . ': ' . self::$lastError);
+                return false;
+            }
+        }
+
         $fh = @fopen($localPath, 'rb');
         if (!$fh) {
+            self::$lastError = 'Local file unreadable: ' . $localPath;
             return false;
         }
-        $ch = self::curl('PUT', $key);
+        $ch = self::curl('PUT', $cleanKey);
         curl_setopt_array($ch, [
             CURLOPT_UPLOAD => true,
             CURLOPT_INFILE => $fh,
@@ -109,14 +164,41 @@ final class BucketFiles
         $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         fclose($fh);
         $json = is_string($resp) ? json_decode($resp, true) : null;
-        return $code === 200 && !empty($json['success']);
+        if ($code === 200 && !empty($json['success'])) {
+            return true;
+        }
+        self::$lastError = is_array($json) && !empty($json['error'])
+            ? (string) $json['error']
+            : 'S3 upload failed (HTTP ' . $code . ')';
+        return false;
     }
 
     /**
      * Sends the file to the browser (headers first, then the content as it
      * arrives). False when it cannot be read; nothing is sent then.
      */
-    public static function passthru(string $key, array $headers): bool
+    public static function passthru(string $keyOrRef, array $headers): bool
+    {
+        self::$lastError = '';
+        [$scheme, $cleanKey, $allowS3Fallback] = self::resolveTarget($keyOrRef);
+        if ($scheme === 'sftp') {
+            try {
+                if (self::createSftpDriver()->passthru($cleanKey, $headers)) {
+                    return true;
+                }
+            } catch (\Throwable $e) {
+                self::$lastError = $e->getMessage();
+                error_log('[BucketFiles] SFTP passthru failed for ' . $cleanKey . ': ' . self::$lastError);
+            }
+            if (!$allowS3Fallback) {
+                return false;
+            }
+        }
+
+        return self::passthruS3($cleanKey, $headers);
+    }
+
+    private static function passthruS3(string $key, array $headers): bool
     {
         $ch = self::curl('GET', $key);
         $started = false;
@@ -147,9 +229,22 @@ final class BucketFiles
         return $started;
     }
 
-    public static function delete(string $key): bool
+    public static function delete(string $keyOrRef): bool
     {
-        $ch = self::curl('DELETE', $key);
+        self::$lastError = '';
+        $scheme = self::scheme($keyOrRef);
+        $cleanKey = self::key($keyOrRef);
+        if ($scheme === 'sftp') {
+            try {
+                return self::createSftpDriver()->delete($cleanKey);
+            } catch (\Throwable $e) {
+                self::$lastError = $e->getMessage();
+                error_log('[BucketFiles] SFTP delete failed for ' . $cleanKey . ': ' . self::$lastError);
+                return false;
+            }
+        }
+
+        $ch = self::curl('DELETE', $cleanKey);
         curl_setopt($ch, CURLOPT_TIMEOUT, 10);
         curl_exec($ch);
         return (int) curl_getinfo($ch, CURLINFO_HTTP_CODE) === 200;
@@ -175,15 +270,31 @@ final class BucketFiles
         return $ch;
     }
 
-    /** Downloads a bucket file to a local path (e.g. to send a fax again); true on success. */
-    public static function download(string $key, string $target): bool
+    /** Downloads a remote object (s3: or sftp:) to a local path; true on success. */
+    public static function download(string $keyOrRef, string $target): bool
     {
+        self::$lastError = '';
+        [$scheme, $cleanKey, $allowS3Fallback] = self::resolveTarget($keyOrRef);
+        if ($scheme === 'sftp') {
+            try {
+                if (self::createSftpDriver()->get($cleanKey, $target)) {
+                    return true;
+                }
+            } catch (\Throwable $e) {
+                self::$lastError = $e->getMessage();
+                error_log('[BucketFiles] SFTP download failed for ' . $cleanKey . ': ' . self::$lastError);
+            }
+            if (!$allowS3Fallback) {
+                return false;
+            }
+        }
+
         $tmp = $target . '.part';
         $fh = @fopen($tmp, 'wb');
         if (!$fh) {
             return false;
         }
-        $ch = self::curl('GET', $key);
+        $ch = self::curl('GET', $cleanKey);
         curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => false, CURLOPT_FILE => $fh, CURLOPT_TIMEOUT => 300]);
         curl_exec($ch);
         $ok = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE) === 200;
@@ -193,5 +304,37 @@ final class BucketFiles
             return false;
         }
         return true;
+    }
+
+    private static function createSftpDriver(): SftpArchiveDriver
+    {
+        if (self::$sftpFactory !== null) {
+            return (self::$sftpFactory)();
+        }
+        return SftpArchiveDriver::fromSettings();
+    }
+
+    /**
+     * Resolves backend scheme and stripped key for a storage reference or unprefixed key.
+     *
+     * @return array{0: string, 1: string, 2: bool} [scheme ('s3'|'sftp'), key, allowS3Fallback]
+     */
+    private static function resolveTarget(string $keyOrRef): array
+    {
+        if (str_starts_with($keyOrRef, self::SFTP_PREFIX)) {
+            return ['sftp', substr($keyOrRef, strlen(self::SFTP_PREFIX)), false];
+        }
+        if (str_starts_with($keyOrRef, self::PREFIX)) {
+            return ['s3', substr($keyOrRef, strlen(self::PREFIX)), false];
+        }
+        // Unprefixed legacy calls (e.g., api/fax_download.php passing BucketFiles::keyIn()):
+        // dispatch to SFTP when that namespace routes to SFTP, falling back to S3 if configured.
+        if (str_starts_with($keyOrRef, 'faxes/') && getSystemSetting('faxes_storage', 'local') === 'sftp') {
+            return ['sftp', $keyOrRef, self::bucketInUse()];
+        }
+        if (str_starts_with($keyOrRef, 'recordings/') && getSystemSetting('recordings_storage', 'local') === 'sftp') {
+            return ['sftp', $keyOrRef, self::bucketInUse()];
+        }
+        return ['s3', $keyOrRef, false];
     }
 }

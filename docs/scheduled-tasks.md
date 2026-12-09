@@ -86,6 +86,9 @@ Clicking **History & Logs** shows:
 - **Audit trail:** Creating, editing, toggling, deleting, and requesting immediate execution of a task
   are recorded in the system audit log.
 
-> Direct data access through curated database views (`aipbx_export`), per-task database credentials,
-> and per-task REST API tokens is planned for a future update (see [Roadmap](roadmap.md)). Currently,
-> scripts access external resources or APIs using their own configured credentials.
+## Isolated data access (export views & ephemeral tokens)
+
+Tasks can read curated PBX data and call allowed REST API endpoints without embedding static credentials:
+
+- **Curated read-only views (`v_export_*`):** Enable specific scopes (`cdrs`, `queue_logs`, `extensions`, `faxes`, `voicemail`, and opt-in PII views including `phonebook` when **Allow Personal Data (PII)** is enabled). When a task runs, `ScheduledTaskRunner` creates an ephemeral per-run MariaDB account granted `SELECT` **only** on the selected `v_export_*` views, injects connection settings via `AIPBX_EXPORT_DB_*` environment variables, and drops the user in a `finally` cleanup block when the run finishes.
+- **Scoped loopback REST API token:** Enable allowed API scopes on a task to inject `AIPBX_API_URL` (`http://127.0.0.1/api/v1`) and an ephemeral `AIPBX_API_TOKEN` reachable over loopback even when **Network Access** is disabled, then automatically revoked immediately after execution.

@@ -22,6 +22,7 @@ class PluginsController extends BaseController
                 $error = t('common.invalid_csrf');
             } else {
                 $csrf = static::csrfToken();
+                $res = [];
                 if (isset($_POST['enable_plugin'])) {
                     $res = PluginManager::enable(trim((string)$_POST['enable_plugin']), $csrf);
                     ['message' => $message, 'error' => $error] = static::notices($res);
@@ -37,11 +38,15 @@ class PluginsController extends BaseController
                 } elseif (isset($_POST['install_catalog_plugin'])) {
                     $res = PluginManager::installFromCatalog(trim((string)$_POST['install_catalog_plugin']), $csrf);
                     ['message' => $message, 'error' => $error] = static::notices($res);
+                } elseif (isset($_POST['update_all_catalog_plugins'])) {
+                    $res = PluginManager::updateAllFromCatalog($csrf);
+                    $message = (string)($res['message'] ?? '');
+                    $error = (string)($res['error'] ?? '');
                 } elseif (isset($_POST['community_catalog'])) {
                     $res = PluginManager::setCommunityCatalog(!empty($_POST['catalog_on']), $csrf);
                     ['message' => $message, 'error' => $error] = static::notices($res);
                 }
-                PluginManager::$menuChanged = !empty($res['success'] ?? false);
+                PluginManager::$menuChanged = !empty($res['success'] ?? false) || !empty($res['result']['updated'] ?? []);
             }
         }
 

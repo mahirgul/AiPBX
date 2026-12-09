@@ -224,10 +224,18 @@ function buildDestinationLines($dest_type, $dest_id, $orig_did = '', $depth = 0)
             $lines[] = " same => n,Goto(app-confbridge-" . intval($dest_id) . ",s,1)";
             break;
 
+        case 'paging':
+            $lines[] = " same => n,Goto(app-paging-" . intval($dest_id) . ",s,1)";
+            break;
+
         case 'voicemail':
             $vm_ext = preg_replace('/[^0-9]/', '', (string)$dest_id);
             $lines[] = " same => n,VoiceMail({$vm_ext}@default,u)";
             $lines[] = " same => n,Hangup()";
+            break;
+
+        case 'voicemail_blast':
+            $lines[] = " same => n,Goto(app-vmblast-" . intval($dest_id) . ",s,1)";
             break;
 
         case 'fax':

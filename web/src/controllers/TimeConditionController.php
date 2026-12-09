@@ -22,6 +22,11 @@ class TimeConditionController extends BaseController
         $notices = static::handlePost([
             'save_time_condition' => fn() => TimeConditionService::saveTimeCondition($_POST),
             'toggle_status' => fn() => PBXHelper::toggleStatus('pbx_time_conditions', $_POST['tc_id'] ?? 0, static::csrfToken()),
+            'set_tc_override' => fn() => TimeConditionService::setOverrideAction(
+                (int) ($_POST['tc_id'] ?? 0),
+                (string) ($_POST['override_mode'] ?? 'auto'),
+                static::csrfToken()
+            ),
             'delete_time_condition' => fn() => TimeConditionService::deleteTimeCondition($_POST['tc_id'] ?? 0, static::csrfToken()),
             'save_time_group' => fn() => TimeConditionService::saveTimeGroup($_POST),
             'toggle_tg_status' => fn() => PBXHelper::toggleStatus('pbx_time_groups', $_POST['tg_id'] ?? 0, static::csrfToken()),

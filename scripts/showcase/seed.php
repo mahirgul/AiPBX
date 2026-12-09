@@ -791,6 +791,28 @@ foreach (['1001', '1002', '1004'] as $favExt) {
     }
 }
 
+// --- Paging & Intercom and Voicemail Blast demo groups ---
+if ($db->query("SHOW TABLES LIKE 'pbx_paging_groups'")->fetchColumn() && !$db->query('SELECT 1 FROM pbx_paging_groups LIMIT 1')->fetchColumn()) {
+    $check(PagingService::saveGroup([
+        'csrf_token' => 't', 'id' => 0, 'name' => 'All Hands Page', 'internal_number' => '7201',
+        'members' => ['1001', '1002', '1005', '1007'], 'duplex' => 0, 'skip_busy' => 1, 'auto_answer' => 1, 'beep' => 1, 'timeout_sec' => 30, 'is_active' => 1,
+    ]), 'paging 7201');
+    $check(PagingService::saveGroup([
+        'csrf_token' => 't', 'id' => 0, 'name' => 'Warehouse Intercom', 'internal_number' => '7202',
+        'members' => ['1005', '1007'], 'duplex' => 1, 'skip_busy' => 1, 'auto_answer' => 1, 'beep' => 1, 'timeout_sec' => 45, 'is_active' => 1,
+    ]), 'paging 7202');
+}
+if ($db->query("SHOW TABLES LIKE 'pbx_voicemail_blast_groups'")->fetchColumn() && !$db->query('SELECT 1 FROM pbx_voicemail_blast_groups LIMIT 1')->fetchColumn()) {
+    $check(VoicemailBlastService::saveGroup([
+        'csrf_token' => 't', 'id' => 0, 'name' => 'Support Supervisors', 'internal_number' => '7301',
+        'members' => ['1004', '1008'], 'announcement_id' => 1, 'skip_instructions' => 0, 'is_active' => 1,
+    ]), 'vmblast 7301');
+    $check(VoicemailBlastService::saveGroup([
+        'csrf_token' => 't', 'id' => 0, 'name' => 'After-Hours Duty', 'internal_number' => '7302',
+        'members' => ['1002', '1006'], 'announcement_id' => 0, 'skip_instructions' => 1, 'is_active' => 1,
+    ]), 'vmblast 7302');
+}
+
 $db->exec('DELETE FROM sys_notices');
 $db->exec('DELETE FROM sys_pending_sync');
 echo "seeded sms\n";

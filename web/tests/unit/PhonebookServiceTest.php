@@ -8,14 +8,14 @@ final class PhonebookServiceTest extends TestCase
 {
     protected function setUp(): void
     {
-        getDB()->exec("DELETE FROM phonebook_contacts WHERE source IN ('manual', 'test-sync')");
-        getDB()->exec("DELETE FROM sys_settings WHERE setting_key LIKE 'ldap_server_%' OR setting_key = 'caller_match_digits'");
+        getDB()->exec("DELETE FROM phonebook_contacts WHERE source IN ('manual', 'test-sync') OR source LIKE 'extdb_%'");
+        getDB()->exec("DELETE FROM sys_settings WHERE setting_key LIKE 'ldap_server_%' OR setting_key LIKE 'phonebook_extdb_%' OR setting_key = 'caller_match_digits'");
     }
 
     public static function tearDownAfterClass(): void
     {
-        getDB()->exec("DELETE FROM phonebook_contacts WHERE source IN ('manual', 'test-sync')");
-        getDB()->exec("DELETE FROM sys_settings WHERE setting_key LIKE 'ldap_server_%' OR setting_key = 'caller_match_digits'");
+        getDB()->exec("DELETE FROM phonebook_contacts WHERE source IN ('manual', 'test-sync') OR source LIKE 'extdb_%'");
+        getDB()->exec("DELETE FROM sys_settings WHERE setting_key LIKE 'ldap_server_%' OR setting_key LIKE 'phonebook_extdb_%' OR setting_key = 'caller_match_digits'");
     }
 
     public function testAContactNeedsANameAndANumberAndIsCleaned(): void
@@ -326,5 +326,67 @@ require ' . var_export($endpoint, true) . ';';
         [$multiRows, $multiTotal] = PhonebookService::search('AFM Mehmet', 10, 0);
         $this->assertSame(1, $multiTotal);
         $this->assertSame('1000#w', $multiRows[0]['sub_extension'] ?? null);
+    }
+
+    public function testStableExternalDbSourceScopingAvoidsManualCollision(): void
+    {
+        $db = getDB();
+        $db->beginTransaction();
+        try {
+            $db->exec("INSERT INTO pbx_external_dbs (name, driver, host, port, database_name, username, is_active, allow_write)
+                       VALUES ('zz_crm_scoped', 'mssql', '127.0.0.1', 1433, 'crm', 'u', 1, 0)");
+            $dbId = (int) $db->lastInsertId();
+            $expectedSource = PhonebookService::externalDbSource($dbId);
+            $this->assertSame('extdb_' . $dbId, $expectedSource);
+            $this->assertLessThanOrEqual(40, strlen($expectedSource));
+
+            $sql = 'SELECT id AS external_id, name AS display_name, phone AS phone_work FROM customers';
+            $queryKey = 'zz_pb_scoped_' . $dbId;
+            ExternalDbQueryService::save([
+                'query_key' => $queryKey, 'description' => 'Scoped import', 'external_db_id' => $dbId,
+                'query_sql' => $sql, 'access_mode' => 'public', 'is_active' => 1,
+            ]);
+
+            // Legacy default stays 'manual' until opted in
+            PhonebookService::saveExternalDbSettings($dbId, $sql, true, $queryKey);
+            $legacyCfg = PhonebookService::externalDbSettings();
+            $this->assertFalse($legacyCfg['scope_source']);
+            $this->assertSame('manual', $legacyCfg['source']);
+
+            // Opting into stable source scoping gives extdb_<connectionId>
+            PhonebookService::saveExternalDbSettings($dbId, $sql, true, $queryKey, true);
+            $scopedCfg = PhonebookService::externalDbSettings();
+            $this->assertTrue($scopedCfg['scope_source']);
+            $this->assertSame($expectedSource, $scopedCfg['source']);
+
+            // Manual contact with same external_id must NOT collide with scoped import
+            [$manualId, $mErr] = PhonebookService::store(0, [
+                'external_id' => 'cust-100',
+                'display_name' => 'Manual Contact',
+                'phone_work' => '0212 111 00 01',
+            ]);
+            $this->assertSame('', $mErr);
+
+            $res1 = PhonebookService::importExternalRows([
+                ['external_id' => 'cust-100', 'display_name' => 'CRM Scoped One', 'phone_work' => '0212 222 00 01'],
+            ], $expectedSource);
+            $this->assertSame(['added' => 1, 'updated' => 0, 'skipped' => 0], $res1);
+
+            $res2 = PhonebookService::importExternalRows([
+                ['external_id' => 'cust-100', 'display_name' => 'CRM Scoped One v2', 'phone_work' => '0212 222 00 02'],
+            ], $expectedSource);
+            $this->assertSame(['added' => 0, 'updated' => 1, 'skipped' => 0], $res2);
+
+            // Manual contact stayed unchanged; scoped contact is read-only to manual save()/delete()
+            $this->assertSame('Manual Contact', PhonebookService::find($manualId)['display_name'] ?? null);
+            $scopedMatch = PhonebookService::findByNumber('02122220002');
+            $this->assertNotNull($scopedMatch);
+            $this->assertSame($expectedSource, $scopedMatch['source']);
+            $this->assertSame('CRM Scoped One v2', $scopedMatch['display_name']);
+            $this->assertNotSame('', PhonebookService::save((int) $scopedMatch['id'], ['display_name' => 'Hack', 'phone_work' => '1234']));
+            $this->assertFalse(PhonebookService::delete((int) $scopedMatch['id']));
+        } finally {
+            $db->rollBack();
+        }
     }
 }

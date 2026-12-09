@@ -21,10 +21,12 @@ final class InternalNumberTest extends TestCase
 
     public function testManifestHasSourcesAndHangupUsesActionKey(): void
     {
-        $this->assertCount(8, INTERNAL_NUMBER_SOURCES);
+        $this->assertCount(10, INTERNAL_NUMBER_SOURCES);
         $this->assertArrayHasKey('ai_app', INTERNAL_NUMBER_SOURCES);
         $this->assertArrayHasKey('ring_group', INTERNAL_NUMBER_SOURCES);
         $this->assertArrayHasKey('conference', INTERNAL_NUMBER_SOURCES);
+        $this->assertArrayHasKey('paging', INTERNAL_NUMBER_SOURCES);
+        $this->assertArrayHasKey('voicemail_blast', INTERNAL_NUMBER_SOURCES);
         $this->assertSame('action_key', INTERNAL_NUMBER_SOURCES['hangup']['dest_col'],
             'buildDestinationLines() looks up the dest_id of a hangup destination by action_key');
         $this->assertSame('id', INTERNAL_NUMBER_SOURCES['ivr']['dest_col']);

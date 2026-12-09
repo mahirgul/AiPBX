@@ -86,17 +86,20 @@ class PhonebookController extends BaseController
         if ($action === 'import_external_db' && $canEdit) {
             $queryKey = trim((string) ($_POST['saved_query_key'] ?? ''));
             $nightly = !empty($_POST['nightly_sync']);
+            $scopeSource = !empty($_POST['scope_source']);
             try {
                 $q = $queryKey !== '' ? ExternalDbQueryService::find($queryKey) : null;
                 if (!$q || !ExternalDbQueryService::available($q) || $q['access_mode'] !== 'public'
                     || DataSourceService::placeholders((string) $q['query_sql'], true)) {
                     throw new \InvalidArgumentException(t('external_dbs.query_select_public'));
                 }
-                $res = PhonebookService::syncFromExternalDb((int) $q['external_db_id'], (string) $q['query_sql']);
+                $dbId = (int) $q['external_db_id'];
+                $source = $scopeSource ? PhonebookService::externalDbSource($dbId) : 'manual';
+                $res = PhonebookService::syncFromExternalDb($dbId, (string) $q['query_sql'], $source);
                 if ($canAdmin) {
-                    PhonebookService::saveExternalDbSettings((int) $q['external_db_id'], (string) $q['query_sql'], $nightly, (string) $q['query_key']);
+                    PhonebookService::saveExternalDbSettings($dbId, (string) $q['query_sql'], $nightly, (string) $q['query_key'], $scopeSource);
                 }
-                writeAuditLog(null, 'phonebook', null, "Phonebook external DB sync: {$res['added']} added, {$res['updated']} updated, {$res['skipped']} skipped", 'create', $user);
+                writeAuditLog(null, 'phonebook', null, "Phonebook external DB sync ({$source}): {$res['added']} added, {$res['updated']} updated, {$res['skipped']} skipped", 'create', $user);
                 return ['message' => sprintf(t('phonebook.msg_extdb_synced'), $res['added'], $res['updated'], $res['skipped']), 'error' => ''];
             } catch (\Throwable $e) {
                 return ['message' => '', 'error' => $e->getMessage()];

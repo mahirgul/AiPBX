@@ -1,9 +1,12 @@
 <?php
-/** @var string $csrf @var array $settings @var string $maskedSecret @var array $status */
+/** @var string $csrf @var array $settings @var string $maskedSecret @var array $maskedSftpSecrets @var bool $sftpConfigured @var array $status */
 $backend = $settings['storage_backend'];
 $inUse = $status['backend'] ?? '';
 $migration = $status['migration'] ?? [];
 $localFiles = (int) ($status['local_files'] ?? 0);
+$recStorage = $settings['recordings_storage'] ?? 'local';
+$faxStorage = $settings['faxes_storage'] ?? 'local';
+$vmTarget = $settings['voicemail_archive_target'] ?? 's3';
 ?>
 <div class="card">
     <?php echo uiPageHeaderOpen('fa-hard-drive', t('storage.header_title'), 'storageHelpBox'); ?>
@@ -119,5 +122,109 @@ $localFiles = (int) ($status['local_files'] ?? 0);
     </div>
 </div>
 <?php endif; ?>
+
+<div class="card u-mt-16">
+    <div class="card-header">
+        <div class="card-title">
+            <i class="fas fa-server u-primary"></i> <?php echo t('storage.sftp_title'); ?>
+            <?php if (!empty($sftpConfigured)): ?>
+                <span class="badge badge-success u-ml-8 u-fs-11"><?php echo t('storage.sftp_configured'); ?></span>
+            <?php else: ?>
+                <span class="badge badge-secondary u-ml-8 u-fs-11"><?php echo t('storage.sftp_not_configured'); ?></span>
+            <?php endif; ?>
+        </div>
+    </div>
+    <form method="POST" autocomplete="off" class="u-card-pad" id="sftpArchiveForm">
+        <input type="hidden" name="csrf_token" value="<?php echo h($csrf); ?>">
+        <p class="u-muted u-fs-12 u-mb-12"><?php echo t('storage.sftp_help'); ?></p>
+
+        <div class="u-grid-2">
+            <div class="form-group">
+                <label class="form-label"><?php echo t('storage.sftp_host'); ?></label>
+                <input type="text" name="archive_sftp_host" class="form-control" value="<?php echo h($settings['archive_sftp_host'] ?? ''); ?>" placeholder="archive.example.com">
+            </div>
+            <div class="form-group">
+                <label class="form-label"><?php echo t('storage.sftp_port'); ?></label>
+                <input type="number" min="1" max="65535" name="archive_sftp_port" class="form-control" value="<?php echo (int) ($settings['archive_sftp_port'] ?? 22); ?>">
+            </div>
+            <div class="form-group">
+                <label class="form-label"><?php echo t('storage.sftp_user'); ?></label>
+                <input type="text" name="archive_sftp_user" class="form-control" value="<?php echo h($settings['archive_sftp_user'] ?? ''); ?>" placeholder="pbx-archive" autocomplete="off">
+            </div>
+            <div class="form-group">
+                <label class="form-label"><?php echo t('storage.sftp_base_path'); ?></label>
+                <input type="text" name="archive_sftp_base_path" class="form-control" value="<?php echo h($settings['archive_sftp_base_path'] ?? ''); ?>" placeholder="aipbx-archive">
+                <small class="u-hint u-fs-11"><?php echo t('storage.sftp_base_path_help'); ?></small>
+            </div>
+            <div class="form-group">
+                <label class="form-label"><?php echo t('storage.sftp_password'); ?></label>
+                <input type="password" name="archive_sftp_password" id="archiveSftpPassword" class="form-control" value="" autocomplete="new-password"
+                       placeholder="<?php echo h(($maskedSftpSecrets['password'] ?? '') !== '' ? $maskedSftpSecrets['password'] . ' · ' . t('storage.secret_keep') : ''); ?>">
+                <label class="u-check-label-6 u-mt-4" style="display: block;">
+                    <input type="checkbox" name="sftp_clear_password" id="sftpClearPassword" value="1" class="u-accent">
+                    <span class="u-fs-11 u-muted"><?php echo t('storage.sftp_clear_password'); ?></span>
+                </label>
+            </div>
+            <div class="form-group">
+                <label class="form-label"><?php echo t('storage.sftp_retries'); ?></label>
+                <input type="number" min="1" max="5" name="archive_sftp_retries" class="form-control" value="<?php echo (int) ($settings['archive_sftp_retries'] ?? 3); ?>">
+                <small class="u-hint u-fs-11"><?php echo t('storage.sftp_retries_help'); ?></small>
+            </div>
+        </div>
+
+        <div class="form-group">
+            <label class="form-label"><?php echo t('storage.sftp_key'); ?></label>
+            <textarea name="archive_sftp_key" id="archiveSftpKey" rows="4" class="form-control"
+                      placeholder="<?php echo h(!empty($maskedSftpSecrets['key_configured']) ? t('storage.sftp_key_keep') : '-----BEGIN OPENSSH PRIVATE KEY-----'); ?>"></textarea>
+            <label class="u-check-label-6 u-mt-4" style="display: block;">
+                <input type="checkbox" name="sftp_clear_key" id="sftpClearKey" value="1" class="u-accent">
+                <span class="u-fs-11 u-muted"><?php echo t('storage.sftp_clear_key'); ?></span>
+            </label>
+        </div>
+
+        <div class="form-group">
+            <label class="form-label"><?php echo t('storage.sftp_known_hosts'); ?></label>
+            <textarea name="archive_sftp_known_hosts" rows="3" class="form-control"
+                      placeholder="archive.example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI..."><?php echo h($settings['archive_sftp_known_hosts'] ?? ''); ?></textarea>
+            <small class="u-hint u-fs-11"><?php echo t('storage.sftp_known_hosts_help'); ?></small>
+        </div>
+
+        <div class="u-grid-2 u-mt-12">
+            <div class="form-group">
+                <label class="form-label"><?php echo t('storage.recordings_target'); ?></label>
+                <select name="recordings_storage" class="form-control">
+                    <option value="local" <?php echo $recStorage === 'local' ? 'selected' : ''; ?>><?php echo t('storage.target_local'); ?></option>
+                    <option value="s3" <?php echo $recStorage === 's3' ? 'selected' : ''; ?>><?php echo t('storage.target_s3'); ?></option>
+                    <option value="sftp" <?php echo $recStorage === 'sftp' ? 'selected' : ''; ?>><?php echo t('storage.target_sftp'); ?></option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label class="form-label"><?php echo t('storage.faxes_target'); ?></label>
+                <select name="faxes_storage" class="form-control">
+                    <option value="local" <?php echo $faxStorage === 'local' ? 'selected' : ''; ?>><?php echo t('storage.target_local'); ?></option>
+                    <option value="s3" <?php echo $faxStorage === 's3' ? 'selected' : ''; ?>><?php echo t('storage.target_s3'); ?></option>
+                    <option value="sftp" <?php echo $faxStorage === 'sftp' ? 'selected' : ''; ?>><?php echo t('storage.target_sftp'); ?></option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label class="form-label"><?php echo t('storage.voicemail_target'); ?></label>
+                <select name="voicemail_archive_target" class="form-control">
+                    <option value="s3" <?php echo $vmTarget === 's3' ? 'selected' : ''; ?>><?php echo t('storage.target_s3'); ?></option>
+                    <option value="sftp" <?php echo $vmTarget === 'sftp' ? 'selected' : ''; ?>><?php echo t('storage.target_sftp'); ?></option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label class="form-label"><?php echo t('storage.voicemail_days'); ?></label>
+                <input type="number" min="0" max="3650" name="voicemail_archive_days" class="form-control" value="<?php echo (int) ($settings['voicemail_archive_days'] ?? 0); ?>">
+                <small class="u-hint u-fs-11"><?php echo t('storage.voicemail_days_help'); ?></small>
+            </div>
+        </div>
+
+        <div class="u-d-flex u-gap-8 u-mt-12 u-wrap">
+            <button type="submit" name="save_sftp_storage" value="1" class="btn btn-primary"><i class="fas fa-check"></i> <?php echo t('storage.sftp_save'); ?></button>
+            <button type="submit" name="test_sftp_storage" value="1" class="btn btn-secondary"><i class="fas fa-plug-circle-check"></i> <?php echo t('storage.sftp_test'); ?></button>
+        </div>
+    </form>
+</div>
 
 <script src="<?php echo asset('/assets/js/file_storage.js'); ?>"></script>

@@ -10,6 +10,21 @@ require_once dirname(__DIR__) . '/core/ApiRequestContext.php';
  */
 class ApiTokenService
 {
+    public const TASK_ALLOWED_SCOPES = [
+        'calls:read',
+        'calls:write',
+        'queues:read',
+        'queues:write',
+        'pbx:read',
+        'contacts:read',
+        'contacts:write',
+        'fax:read',
+        'fax:write',
+        'sounds:read',
+        'users:read',
+        'system:read',
+    ];
+
     public const AVAILABLE_SCOPES = [
         '*'             => 'Full Access (All Domains Read & Write)',
         'users:read'    => 'Users & Roles (Read)',
@@ -249,6 +264,54 @@ class ApiTokenService
             $result['raw_token'] = $raw;
         }
         return $result;
+    }
+
+    /**
+     * Issues a short-lived loopback-only (`127.0.0.1, ::1`) token for a single scheduled task execution.
+     *
+     * @param list<string> $scopes
+     * @return array{id: int, token: string, scopes: list<string>}
+     */
+    public static function issueScheduledTaskToken(int $taskId, string $taskName, array $scopes, int $ttlSec = 3600): array
+    {
+        $cleanScopes = array_values(array_intersect(self::TASK_ALLOWED_SCOPES, $scopes));
+        if ($cleanScopes === []) {
+            throw new \InvalidArgumentException('At least one valid scheduled task API scope is required.');
+        }
+
+        $ttl = max(60, min(86400, $ttlSec));
+        $rawToken = self::generateRawToken();
+        $prefix = substr($rawToken, 0, 13) . '…';
+        $hash = hash('sha256', $rawToken);
+        $label = 'Scheduled Task #' . max(0, $taskId) . ': ' . mb_substr(trim($taskName) !== '' ? $taskName : 'task', 0, 70);
+
+        $tokenId = (int) DBHelper::insert('sys_api_tokens', [
+            'name'               => mb_substr($label, 0, 120),
+            'token_prefix'       => $prefix,
+            'token_hash'         => $hash,
+            'scopes_json'        => json_encode($cleanScopes, JSON_THROW_ON_ERROR),
+            'allowed_ips'        => '127.0.0.1, ::1',
+            'rate_limit_per_min' => 600,
+            'expires_at'         => date('Y-m-d H:i:s', time() + $ttl),
+            'created_by'         => null,
+            'plugin_slug'        => null,
+            'is_active'          => 1,
+            'created_at'         => date('Y-m-d H:i:s'),
+        ]);
+
+        return [
+            'id' => $tokenId,
+            'token' => $rawToken,
+            'scopes' => $cleanScopes,
+        ];
+    }
+
+    public static function revokeTokenById(int $tokenId): void
+    {
+        if ($tokenId <= 0) {
+            return;
+        }
+        getDB()->prepare('DELETE FROM sys_api_tokens WHERE id = ?')->execute([$tokenId]);
     }
 
     public static function revokePluginWorkerTokens(string $pluginSlug): void
