@@ -25,9 +25,11 @@ managers: yesterday's calls and faxes and the state of every check.
 | Call quality | 5 min | a trunk or extension is losing audio (from RTCP, see [Call quality](call-quality.md)); not used while signaling capture is off |
 | Other alerts | 5 min | problems raised in the alert bell (plugins, failed [scheduled tasks](scheduled-tasks.md#alarms-and-audit-log)), so they are e-mailed too |
 | DHCP / TFTP / FTP | 15 min | switched on, but the service does not run |
+| VPN | 15 min | VPN server or an enabled client tunnel is inactive or unreachable (*Not used* when both are off) |
 | Server address | 60 min | a stored address (server, phones, coturn, mDNS) is not this server's any more: see [Network settings](network-settings.md#when-the-servers-ip-address-changed) |
 | Local AI service | 15 min | installed and enabled, but not running |
 | TLS certificate | daily | warning 14 days before it ends, failed 3 days before |
+| Post-Quantum TLS | daily | fails if `/etc/turnserver.conf` sets `ec-curve-name` (breaks coturn PQ negotiation); warns if OpenSSL lacks ML-KEM support, `/etc/apache2/aipbx/tls-policy.conf` is missing, or `MLKEM` is absent under `hybrid`/`strict_tls13`; info when `classical` or unavailable ([Post-Quantum Cryptography](post-quantum-cryptography.md)) |
 | Scheduled local backup | daily | the latest scheduled archive failed or its age exceeds the configured schedule (26 h for daily) |
 | Last manual or safety backup | daily | shows the latest successful manual or safety archive |
 | Off-server backup copy | daily | the configured remote archive copy failed, is missing or is too old |

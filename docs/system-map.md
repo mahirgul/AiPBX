@@ -33,7 +33,7 @@ describe --tags`). Updates replace it; do not edit files there by hand.
 | `web/assets/js/<page>.js` | Page script; `web/assets/css/` styles |
 | `web/api/` | JSON endpoints used by pages (`/api/...`) and the mobile apps (`/api/mobile/...`) |
 | `web/bin/` | Scripts run by cron, by Asterisk (`System()`/AGI) or by hand; symlinked into `/usr/local/bin` |
-| `web/lang/<code>.php` | Interface texts, 23 languages (`t('key')` in PHP, `__('js.key')` in JS) |
+| `web/lang/<code>.php` | Interface texts, 24 languages (`t('key')` in PHP, `__('js.key')` in JS) |
 | `web/db/migrations/` | Database schema changes (Phinx), applied by install/update |
 | `web/auth.php` | Login session, role checks, page → permission module map (`getModuleKeyForPage`) |
 | `web/config.php` | Reads `/etc/ai-pbx.env`, database connection, `t()` |
@@ -222,8 +222,11 @@ be able to replace their files.
 | `aipbx-selftest` | Runs every health check now and prints OK/FAIL with the reason. Start here |
 | `aipbx-update [--yes] [--check]` | Updates to the latest release: backup, `git checkout`, `install.sh --upgrade`, migrations; rolls back by itself on failure. Restarts Asterisk only when the release needs it (`scripts/asterisk-restart-needed.sh`); otherwise reloads and calls stay up |
 | `aipbx-backup` | Database and configuration backup to `/var/backups/aipbx-daily` |
+| `aipbx-backup-storage` | Encrypted offsite backup targets (`age` PQ `ML-KEM-768 + X25519` or `X25519`, `restic`, S3/SFTP/FTPS/NFS via `rclone`) |
 | `aipbx-cert` | Certificate handling (self-signed, Let's Encrypt, uploaded) |
-| `aipbx-priv` | The portal's only way to root: fixed subcommands with validated arguments (`service`, `postfix`, `fw`, `f2b`, `cert`, `update`, `sounds`, `asterisk-lang`, `netsvc`, `net`, `ai`). Read it to see exactly what a page may do as root |
+| `aipbx-tls-policy` | Web & Coturn post-quantum TLS policy (`/etc/apache2/aipbx/tls-policy.conf`, `/etc/nginx/aipbx-stream.d/10-tls-preread.conf`, `/etc/turnserver.conf`) and local OpenSSL probe |
+| `aipbx-plugin-unit` | Containerless per-plugin `systemd` unit & Unix-socket manager (`/var/lib/aipbx-plugin-code/<slug>`, `/run/aipbx-plugins/<slug>/plugin.sock`, Apache proxy drop-in) |
+| `aipbx-priv` | The portal's only way to root: fixed subcommands with validated arguments (`service`, `postfix`, `fw`, `f2b`, `cert`, `tls-policy`, `plugin-unit`, `update`, `sounds`, `asterisk-lang`, `netsvc`, `net`, `web-port`, `backup`, `vpn`, `ai`). Read it to see exactly what a page may do as root |
 | `aipbx-readdress <old> <new> [--yes]` | Moves every setting and file from the old server address to the new one (preview first); same as *Network → Network Settings → Apply new address* |
 | `aipbx-sounds` | Downloads and installs sound packs |
 | `aipbx-ai-setup` | Installs or removes the local AI runtime |
@@ -305,6 +308,7 @@ be able to replace their files.
 | Cloud AI / TTS | `AiCloudController`, `AiTtsController`, `web/src/services/ai/` |
 | Health checks | `web/src/services/health/HealthChecks.php`, `conf/sbin/aipbx-selftest` |
 | Updates, backups | `conf/sbin/aipbx-update`, `aipbx-backup`, `SystemUpdateController` |
-| Certificates | `conf/sbin/aipbx-cert`, `CertificateController` |
+| Certificates & TLS policy | `conf/sbin/aipbx-cert`, `conf/sbin/aipbx-tls-policy`, `CertificateController`, `PqcService` |
+| Plugins & isolation | `PluginManager`, `PluginSocketClient`, `conf/sbin/aipbx-plugin-unit`, `web/bin/plugin_service_runner.php` |
 | Roles and permissions | `RoleController`, `web/auth.php` |
 | Translations | `web/lang/`, [Translating](translating.md) |

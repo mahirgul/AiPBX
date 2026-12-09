@@ -73,16 +73,16 @@
 
 ## 2. Ingress & Reverse Proxy Tier (Nginx ALPN Multiplexer + Apache Backend)
 
-The system deploys **Nginx at the edge on Port 443** paired with **Apache 2.4 on Port 8443** (and Port 80 for HTTP/ACME verification).
+The system deploys **Nginx at the edge on Port 443** (or a custom portal HTTPS port managed via `/etc/nginx/aipbx-stream.d/portal-port.conf`) paired with **Apache 2.4 on Port 8443** (and Port 80 for HTTP/ACME verification).
 
 ### 2.1 The Core Challenge: Sharing Port 443 between Web & WebRTC TURNS
 In enterprise, hospital, and university environments, corporate firewalls strictly block all outbound UDP traffic as well as non-standard TCP ports, permitting only **Port 80** and **Port 443**.
 - WebRTC clients inside these restrictive networks cannot establish peer-to-peer audio or reach standard STUN/TURN ports (`3478`, `5349`).
 - Therefore, the TURN server (**coturn**) **MUST be reachable over TLS on Port 443 (TURNS)** to relay audio packets through corporate firewalls.
-- Simultaneously, the HTTPS Web Portal, Asterisk WebRTC SIP WebSocket (`/ws`), and Go Chat WebSocket (`/chat/ws`) **must ALSO be accessible on Port 443**.
+- Simultaneously, the HTTPS Web Portal, Asterisk WebRTC SIP WebSocket (`/ws`), and Go Chat WebSocket (`/chat/ws`) **must ALSO be accessible on Port 443** (or the custom configured portal HTTPS port).
 
 ### 2.2 The Solution: Nginx TCP Stream with ALPN Pre-Read (`ssl_preread on`)
-Nginx is deployed as a transparent L4 TCP stream router on Port 443:
+Nginx is deployed as a transparent L4 TCP stream router on Port 443 (with configurable listeners via `/etc/nginx/aipbx-stream.d/portal-port.conf` and `preread_buffer_size 32k;` in `/etc/nginx/aipbx-stream.d/10-tls-preread.conf` so large post-quantum hybrid `ClientHello` packets parse cleanly):
 1. When an incoming TLS connection arrives on port 443, Nginx parses the initial TLS `ClientHello` packet using `ssl_preread on;` **without decrypting or terminating TLS**.
 2. **ALPN Inspection**:
    - **Web Browsers & Mobile HTTPS/WSS Clients** always advertise ALPN protocols (e.g. `http/1.1` or `h2`). Nginx matches this and forwards the raw TLS stream to **Apache 2.4 on `127.0.0.1:8443`**.
@@ -192,7 +192,7 @@ Asterisk feature codes (*81 queue login, *80 queue logout, *60 DND, *72 forward)
 Granular security policies are enforced via the `sys_role_permissions` database matrix:
 - **Matrix Dimensions**: Roles (`admin`, `read_only_admin`, `cc_manager`, `cc_agent`, `fax_user`, `user`, plus custom roles) mapped against modules (`extensions`, `trunks`, `inbound_routes`, `outbound_routes`, `queues`, `ivrs`, `time_conditions`, `sounds`, `call_center`, `fax`, `my_phone`, `chat`, `settings`, etc.) with discrete flags: `can_view`, `can_access`, `can_edit`, `can_delete`.
 - **Strict Read-Only Viewer Mode (`read_only_admin`)**: All form submissions, destructive API endpoints, and modal modification triggers are denied at the controller layer and visually disabled in the UI.
-- **Self-Service Boundaries**: `user` (the default role for new extensions and users) is restricted to personal phone settings (`my_phone`), chat (`chat`) and their own CDRs; system `fax_user` accounts are automatically excluded from interactive chat directories.
+- **Self-Service Boundaries & Contacts Landing**: `user` (the default role for new extensions and users) lands on `/contacts` by default (while admins/managers land on `/dashboard` via `roleHomePath()`), uses the floating always-on chat drawer (`window.AiPBXChat`), WebPhone attended transfer (`Consult` + target modal), and is restricted to personal phone settings (`my_phone`), chat (`chat`), contacts/reminders, and their own CDRs; system `fax_user` accounts are automatically excluded from interactive chat directories.
 - **Landing pages**: every sign-in path (password, 2FA, Google, passkey) uses `roleHomePath()` in `auth.php`.
 
 ### 4.4 Mobile-First Responsive UX & Adaptive Layouts
@@ -207,10 +207,11 @@ Granular security policies are enforced via the `sys_role_permissions` database 
 - **Outbound Webhooks (`/webhooks` & `aipbx-webhook-worker`)**:
   - Event-driven notifications (`call.started`, `call.answered`, `call.ended`, `voicemail.received`, `fax.received`, `sync.applied`, etc.) queued in `sys_webhook_deliveries` and delivered asynchronously by `aipbx-webhook-worker.service`.
   - Payloads are signed with `X-AiPBX-Signature: sha256=<hmac>` and protected against SSRF and DNS rebinding via DNS resolution validation and `CURLOPT_RESOLVE` IP pinning.
-- **First-Class Plugin System (`/plugins`)**:
-  - Bundled plugins live in `/opt/aipbx/plugins/<slug>` and custom uploaded `.zip` plugins live in `/var/lib/aipbx/plugins/<slug>` (backed up and restored across `aipbx-update`).
-  - Plugins declare hooks in `plugin.json` (`admin_page`, `sync_domain`, `events`, `auth_provider`, `ai_provider`, `public_endpoints`) and only execute when explicitly enabled in `sys_plugins`.
-  - **Fault Isolation & Safe Mode**: `PluginManager` wraps every plugin hook in `try / catch (\Throwable)` and tracks consecutive failures; after 5 errors, the plugin is automatically disabled (**Safe Mode**) so a buggy third-party plugin can never break Asterisk sync or portal pages.
+- **First-Class & Isolated Plugin System (`/plugins`)**:
+  - 14 official bundled plugins live in `/opt/aipbx/plugins/<slug>` and custom uploaded `.zip` plugins live in `/var/lib/aipbx/plugins/<slug>` (backed up and restored across `aipbx-update`), alongside a signed community catalog.
+  - Legacy in-process PHP plugins declare hooks in `plugin.json` (`admin_page`, `sync_domain`, `events`, `auth_provider`, `ai_provider`, `public_endpoints`) and execute only when explicitly enabled in `sys_plugins`.
+  - **Containerless Per-Plugin Isolation (`"service"` block):** Plugins opting into `"service"` (`runtime`: `php`, `python`, or `binary`) run inside dedicated hardened `systemd` units (`aipbx-plugin-<slug>.service`, `DynamicUser=yes`, `ProtectSystem=strict`, `PrivateNetwork=yes` by default, `LoadCredential=api_token`, `InaccessiblePaths`, root-staged `/var/lib/aipbx-plugin-code/<slug>`) generated by `/usr/local/sbin/aipbx-plugin-unit`. Portal PHP communicates via `PluginSocketClient` over `/run/aipbx-plugins/<slug>/plugin.sock` (`0660 www-data:www-data`), while edge TLS stays terminated at Nginx/Apache (`public_http: true` adds `/etc/apache2/aipbx/plugins/<slug>.conf`). See [docs/plugin-isolation.md](docs/plugin-isolation.md).
+  - **Fault Isolation & Safe Mode**: `PluginManager` wraps every plugin hook and Unix-socket dispatch in `try / catch (\Throwable)` and tracks consecutive failures; after 5 errors, the plugin is automatically disabled (**Safe Mode**) and any isolated unit is stopped via `plugin-unit disable`.
 
 ### 4.6 Web Video Meetings & ConfBridge SFU Architecture (Spec 004, v1.60+)
 - **Dual Video Telephony Modes**:
@@ -278,7 +279,7 @@ Granular security policies are enforced via the `sys_role_permissions` database 
 ## 7. NAT Traversal & Media Relay (coturn)
 
 - **STUN/TURN**: Provides ICE candidates for WebRTC clients behind symmetric NATs or restrictive cellular carriers.
-- **Ports**: Port 3478 (STUN/TURN) and Port 5349 (TURNS over TLS). Clients are only given TURNS on 443 (`turns:<domain>:443`, `TURNS_PORT` in `/etc/ai-pbx.env`); nginx hands it to coturn on 5349.
+- **Ports & TLS Policy**: Port 3478 (STUN/TURN) and Port 5349 (TURNS over TLS). Clients are only given TURNS on the portal HTTPS port (`turns:<domain>:443` by default, `TURNS_PORT` in `/etc/ai-pbx.env`); nginx hands it to coturn on 5349. `/etc/turnserver.conf` honors `turns_tls_policy` (`default` vs `tls13_only`) and intentionally leaves `ec-curve-name` unset so OpenSSL 3.5 negotiates post-quantum hybrid groups (`X25519MLKEM768`) natively on TLS 1.3 (see [docs/post-quantum-cryptography.md](docs/post-quantum-cryptography.md)).
 - **Relay address**: `relay-ip` is the server's own address. TURNS through the 443 edge arrives from `127.0.0.1`, and without it coturn relayed on loopback, where Asterisk's media never arrived.
 - **NAT mapping**: with an external IP set, `rtp.conf` gets an `[ice_host_candidates]` section (`private => public`, `include_local_address=yes`) and every PJSIP transport `external_media_address` / `external_signaling_address` / `local_net`. `stunaddr` is off: it blocked each WebRTC call for ~6 s.
 - **Dynamic Credentials**: Ephemeral username/password generation based on HMAC-SHA1 tokens tied to active user sessions via `/api/sip_credentials.php`.
@@ -291,7 +292,7 @@ Granular security policies are enforced via the `sys_role_permissions` database 
 | Port | Protocol | Layer / Service | Description | Access |
 |------|----------|-----------------|-------------|--------|
 | **80** | TCP | Ingress (Nginx / Apache) | HTTP (ACME challenge & HTTPS redirect) | Public |
-| **443** | TCP | Ingress (Nginx / Apache) | HTTPS Web Portal, WebRTC WSS (`/ws`), Chat WSS (`/chat/ws`) | Public |
+| **443** *(default / configurable)* | TCP | Ingress (Nginx / Apache) | HTTPS Web Portal, WebRTC WSS (`/ws`), Chat WSS (`/chat/ws`) | Public |
 | **5060** | UDP/TCP | Asterisk PJSIP | SIP Signaling for IP Desk Phones & Trunks | Trusted IPs / LAN |
 | **10000–20000** | UDP | Asterisk RTP | Voice & Video Media Streams | Public |
 | **4100–4999** | UDP | Asterisk UDPTL | T.38 Fax | Public |
@@ -312,9 +313,9 @@ Granular security policies are enforced via the `sys_role_permissions` database 
    - `aipbx_migrator`: Dedicated user for schema migrations (`CREATE`, `ALTER`, `DROP`).
 2. **Strict Environment Isolation**: All production secrets, AMI passwords, and TLS paths are stored in `/etc/ai-pbx.env` (`640 root:asterisk`), completely detached from source code.
 3. **fail2ban Protection**: Pre-configured jails monitor Asterisk SIP registration failures, Web Portal login brute-force attacks, and Nginx rate limit triggers.
-4. **HSTS & TLS Hardening**: TLS 1.2 and TLS 1.3 only, modern cipher suites, and mandatory HTTP-to-HTTPS redirection.
+4. **HSTS, TLS Hardening & Optional Post-Quantum Cryptography**: Configurable `web_tls_policy` (`hybrid` [default `X25519MLKEM768:SecP256r1MLKEM768:X25519:prime256v1:secp384r1`], `strict_tls13`, `classical`), `turns_tls_policy` (`default` / `tls13_only`), optional per-transport `tlsv1_3` SIP-TLS (`pbx_transports.tls_method`), PQ `age` remote backups (`ML-KEM-768 + X25519` on `age >= 1.3.0`), WireGuard 256-bit `PresharedKey` rotation, OpenVPN `tls-crypt`, and mandatory HTTP-to-HTTPS redirection (see [docs/post-quantum-cryptography.md](docs/post-quantum-cryptography.md)).
 5. **Single Root Entry Point**: the portal reaches root only through `sudo /usr/local/sbin/aipbx-priv`, whose subcommands map to fixed operations with validated arguments. The larger subcommands are handlers in `/usr/local/lib/aipbx-priv` (`conf/sbin/aipbx-priv.d`), installed with the script as `root:root`; the script reads only a handler named in its own `case`, and only if root owns it and nobody else may write it.
-6. **Apache Sandbox**: Ubuntu's hardened `apache2.service` is kept; the installer's override only makes `/etc/sudoers*` readable and `/etc/asterisk`, `/etc/postfix`, `/etc/fail2ban/jail.d` writable.
+6. **Apache & Per-Plugin Sandboxes**: Ubuntu's hardened `apache2.service` is kept; the installer's override only makes `/etc/sudoers*` readable and `/etc/asterisk`, `/etc/postfix`, `/etc/fail2ban/jail.d`, `/etc/apache2/aipbx` accessible as required. Plugins opting into `"service"` receive dedicated `DynamicUser=yes` systemd units isolated via Unix sockets ([docs/plugin-isolation.md](docs/plugin-isolation.md)).
 7. **Optional Global Privacy & Telecom Compliance Engine (`/privacy`)**: 100% opt-in compliance controls (`PrivacyService` + `PrivacyDataSubjectHelper`) supporting KVKK, GDPR, US CCPA/FCC, HIPAA, PCI-DSS v4.0, and LGPD presets, `[sub-privacy-consent]` pre-call disclosure/opt-in/opt-out dialplan generation, `MixMonitor B(n)` periodic recording beeps, live AGI/AI transcript Luhn payment card & PII redaction (`[REDACTED-CARD]`), nightly dual-DB (`asteriskcdr` + `cdrs`) retention purge (`privacy_purge.php`), SAR JSON export, Right to Erasure (`PRIVACY_ERASURE`), and Cross-Border Cloud AI Lock.
 
 

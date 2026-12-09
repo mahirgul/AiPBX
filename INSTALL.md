@@ -73,9 +73,9 @@ To run it in a container instead of on the server itself, see [Incus or LXD](doc
    - Asterisk → MariaDB ODBC user (`asterisk_odbc`, CDR and queue_log)
    - coturn WebRTC TURN secret key
    - Web portal initial `admin` user
-3. **Software Stack Setup**: Installs Asterisk 22, MariaDB, nginx, Apache 2.4 + PHP 8 with all necessary extensions, Go, coturn, firewalld and fail2ban.
+3. **Software Stack Setup**: Installs Asterisk 22, MariaDB, nginx, Apache 2.4 + PHP 8.5 with all necessary extensions, Go, coturn, firewalld, fail2ban, and encrypted backup tooling (`age`, `restic`, `rclone`) on Ubuntu 26.04 LTS (OpenSSL 3.5+).
 4. **Database Migration**: Builds (or upgrades) the schema with the Phinx migrations in `web/db/migrations` and loads initial data from `db/seed.sql`; creates the ODBC user Asterisk uses to write CDRs and queue logs.
-5. **Edge & Reverse Proxy**: nginx on 443 routes TLS by ALPN to Apache (portal, `/ws` Asterisk WebRTC, `/chat/*` chat service) or coturn (TURNS), passing the real client address with the PROXY protocol.
+5. **Edge & Reverse Proxy**: nginx on 443 (or a configured custom HTTPS portal port) routes TLS by ALPN to Apache (portal, `/ws` Asterisk WebRTC, `/chat/*` chat service) or coturn (TURNS), passing the real client address with the PROXY protocol. Drop-ins under `/etc/nginx/aipbx-stream.d/` configure custom portal HTTPS ports (`portal-port.conf`) and `preread_buffer_size 32k;` (`10-tls-preread.conf`) for hybrid post-quantum ClientHello messages.
 6. **Credential Safe**: Prints full credentials in a formatted terminal summary and writes a protected file to `/root/aipbx-credentials.txt` (`chmod 600`).
 
 ### Installer files and permissions
@@ -95,8 +95,8 @@ preserves existing credentials; do not copy migrator credentials into the portal
 
 ![How traffic reaches the server](docs/img/traffic-flow.svg)
 
-- nginx stream config: `/etc/nginx/aipbx-stream.conf`
-- Apache virtual host: `/etc/apache2/sites-available/aipbx.conf`
+- nginx stream config: `/etc/nginx/aipbx-stream.conf` and drop-ins under `/etc/nginx/aipbx-stream.d/` (`10-tls-preread.conf`, `portal-port.conf`)
+- Apache virtual host & policy drop-ins: `/etc/apache2/sites-available/aipbx.conf`, `/etc/apache2/aipbx/tls-policy.conf`, and `/etc/apache2/aipbx/plugins/*.conf`
 - Apache only listens on loopback for HTTPS, so client addresses come from the PROXY protocol header
   (fail2ban, login throttling and audit logs see the real IP).
 
@@ -157,7 +157,7 @@ portal's **Firewall** page, or with `firewall-cmd`. Ports opened by default:
 
 | Port | Purpose |
 |------|---------|
-| 80/tcp, 443/tcp | Portal, WebRTC (WSS `/ws`), chat; TURNS too with `TURNS_PORT=443` ([WebRTC, NAT and TURN](docs/webrtc-nat.md)) |
+| 80/tcp, 443/tcp | Portal (443 default or custom HTTPS port configured via **Network Settings**), WebRTC (WSS `/ws`), chat; TURNS too with `TURNS_PORT=443` ([WebRTC, NAT and TURN](docs/webrtc-nat.md)) |
 | 5060/udp+tcp, 5061/tcp | SIP / SIP-TLS |
 | 10000-20000/udp | RTP media |
 | 4100-4999/udp | T.38 fax (UDPTL) |
@@ -174,7 +174,7 @@ One certificate serves the portal, TURNS and SIP-TLS. Manage it on **Security �
 Let's Encrypt certificate (the domain in `PORTAL_DOMAIN` must point to the server and port 80 must be
 reachable), upload your own (PEM or PFX/P12), or go back to self-signed. Renewals are applied to
 Apache, coturn and Asterisk automatically. The same operations are available as `sudo aipbx-cert …`.
-A self-signed certificate breaks WebRTC TURNS — see [docs/certificates.md](docs/certificates.md).
+A self-signed certificate breaks WebRTC TURNS — see [docs/certificates.md](docs/certificates.md). The same page also manages configurable Post-Quantum TLS policy (`web_tls_policy`, `turns_tls_policy`) and live handshake probes — see [docs/post-quantum-cryptography.md](docs/post-quantum-cryptography.md).
 
 ### 3.6 E-mail Relay
 Fax-to-e-mail, voicemail notifications and invitations are sent through postfix. Set your relay on
@@ -195,7 +195,7 @@ root only; keep off-server copies just as private. Backups older than 14 days ar
 | `AIPBX_BACKUP_KEEP_DAYS` | `14` | retention |
 | `AIPBX_BACKUP_COPY_TO` | — | rsync destination for an off-server copy (`user@host:/path`, root's SSH key) |
 
-Run one by hand with `sudo aipbx-backup`; results are logged to `/var/log/aipbx/backup.log`.
+Run one by hand with `sudo aipbx-backup`; results are logged to `/var/log/aipbx/backup.log`. For remote encrypted offsite storage and incremental `restic` snapshots using `age` (`ML-KEM-768 + X25519` on `age >= 1.3.0`, or `X25519` fallback) via `/backup` and `/usr/local/sbin/aipbx-backup-storage`, see [Backup & Rollback](docs/backup-and-rollback.md) and [Post-Quantum Cryptography](docs/post-quantum-cryptography.md).
 Call recordings are not included — copy `/var/spool/asterisk/monitor` separately. Restore a database
 with `zcat db.sql.gz | sudo mysql` and the files with `sudo tar xzf config.tgz -C /`. Other databases on the same server are not backed up.
 
@@ -213,11 +213,12 @@ Trunks, routes, roles, recordings, sounds and troubleshooting: [documentation](d
 | Service secrets | `/etc/ai-pbx.env` (`640 root:asterisk`) |
 | Web document root | `/var/www/html` → `/opt/aipbx/web` |
 | Generated Asterisk configuration | `/etc/asterisk/pbx/` |
-| nginx 443 edge | `/etc/nginx/aipbx-stream.conf` |
-| Apache virtual host | `/etc/apache2/sites-available/aipbx.conf` |
+| nginx 443 / HTTPS edge | `/etc/nginx/aipbx-stream.conf` · `/etc/nginx/aipbx-stream.d/` |
+| Apache virtual host & drop-ins | `/etc/apache2/sites-available/aipbx.conf` · `/etc/apache2/aipbx/` |
 | coturn | `/etc/turnserver.conf` |
 | Chat service unit | `/etc/systemd/system/aipbx-chat.service` |
-| Root helper used by the portal | `/usr/local/sbin/aipbx-priv` |
+| Root helpers (`aipbx-priv` & tooling) | `/usr/local/sbin/aipbx-priv`, `aipbx-tls-policy`, `aipbx-plugin-unit`, `aipbx-backup-storage` |
+| Plugin isolation code / tokens / sockets | `/var/lib/aipbx-plugin-code/` · `/etc/aipbx/plugins/` · `/run/aipbx-plugins/` |
 | Updater | `/usr/local/sbin/aipbx-update` |
 | Update backups / log | `/var/backups/aipbx/` · `/var/log/aipbx/update.log` |
 | Daily backups / log | `/var/backups/aipbx-daily/` · `/var/log/aipbx/backup.log` |

@@ -68,15 +68,20 @@ Health Checks shows the last scheduled local backup, the last manual or safety b
 ### 1.4. Encrypting backup archives
 
 Use **System → Backup & Restore → Encryption, remote storage and incremental backups**.
-Create an age X25519 recovery key on a trusted machine:
+The page shows the host `age` version, post-quantum capability badge (`age >= 1.3.0` `-pq` flag vs `X25519` fallback on `age 1.2.1` or older), and active key scheme (**ML-KEM-768 + X25519** or **X25519**).
+
+You can click **Generate Key** directly in the portal (which saves the key root-only via `aipbx-priv backup storage-keygen` and shows the secret key and public recipient once for offline vaulting) or generate one on a trusted machine:
 
 ```bash
 umask 077
+# With age >= 1.3.0 (post-quantum hybrid ML-KEM-768 + X25519):
+age-keygen -pq -o aipbx-recovery.key
+# Or classical X25519 (supported on all age releases):
 age-keygen -o aipbx-recovery.key
 ```
 
-Paste the `AGE-SECRET-KEY-1…` line and enable **Encrypt archives with age**. Keep the key
-offline. The saved key is root-only and is kept separately from the backups. Standard
+Paste the `AGE-SECRET-KEY-PQ-1…` (requires `age >= 1.3.0`) or `AGE-SECRET-KEY-1…` line and enable **Encrypt archives with age**. Keep the key
+offline. The saved key is root-only and is kept separately from the backups. See [Post-Quantum Cryptography & Configurable TLS](post-quantum-cryptography.md#4-post-quantum-remote-backup-encryption-age) for runtime validation and fallback details. Standard
 scheduled and manually created archives are stored and downloaded as `.tar.gz.age`.
 Local maintenance and rollback snapshots stay under root-only permissions for automatic
 rollback. They are never published to the managed remote destination. With encryption

@@ -128,6 +128,87 @@
         }) }),
     };
 
+    const pqcProbePayload = () => ({
+        success: true,
+        ok: true,
+        demo: true,
+        host: 'pbx.northwind.example',
+        port: 443,
+        protocol: 'TLSv1.3',
+        cipher: 'TLS_AES_256_GCM_SHA384',
+        group: 'X25519MLKEM768',
+        pq_negotiated: true,
+        mode: 'hybrid',
+        pqc_group: 'X25519MLKEM768',
+        negotiated_tls: 'TLSv1.3',
+        message: 'Demo PQC TLS probe: Hybrid X25519MLKEM768 active on HTTPS/WSS (:443) and TURNS (:5349); SIP TLS (:5061) retains TLS 1.2/1.3 desk-phone compatibility.',
+        endpoints: [
+            { name: 'Portal & WebRTC WSS', port: 443, protocol: 'TLS 1.3', pqc_mode: 'hybrid', key_exchange: 'X25519MLKEM768', status: 'ok' },
+            { name: 'coturn TURNS', port: 5349, protocol: 'TLS 1.3', pqc_mode: 'hybrid', key_exchange: 'X25519MLKEM768', status: 'ok' },
+            { name: 'SIP TLS (PJSIP)', port: 5061, protocol: 'TLS 1.2 / 1.3', pqc_mode: 'classical-compat', key_exchange: 'X25519 / ECDHE', status: 'ok' },
+        ],
+    });
+    const pluginIsolationPayload = (u, action) => {
+        const slug = (u && u.searchParams.get('slug')) || 'demo';
+        if (action === 'logs') {
+            return {
+                success: true,
+                demo: true,
+                logs: '[demo] systemd unit aipbx-plugin-' + slug + '.service active (running)\n[demo] DynamicUser=yes ProtectSystem=strict NoNewPrivileges=yes PrivateNetwork=yes\n[demo] Unix IPC bound at /run/aipbx-plugins/' + slug + '/plugin.sock (TLS terminated at edge proxy)',
+            };
+        }
+        return {
+            success: true,
+            demo: true,
+            status: {
+                isolated: true,
+                unit: 'aipbx-plugin-' + slug + '.service',
+                active_state: 'active',
+                sub_state: 'running',
+                socket_exists: true,
+                health_ok: true,
+                socket: '/run/aipbx-plugins/' + slug + '/plugin.sock',
+                user: 'DynamicUser',
+                protect_system: 'strict',
+                private_network: true,
+            },
+        };
+    };
+    const isProbeAction = (action) => /^(probe[_-]?(tls|pqc)?|tls[_-]?probe|pqc[_-]?probe)$/i.test(action || '');
+    const isBackupReadAction = (action) => /^(status|list|storage[_-]?test|remote[_-]?list|snapshot[_-]?list)$/i.test(action || '');
+    const isPluginStatusAction = (action) => /^(status|logs|isolation[_-]?status|worker[_-]?status|runtime[_-]?status)$/i.test(action || '');
+    function extractAction(u, initBody) {
+        const q = u.searchParams.get('action') || u.searchParams.get('do') || '';
+        if (q) return q;
+        if (!initBody) return '';
+        if (typeof FormData !== 'undefined' && initBody instanceof FormData) {
+            return String(initBody.get('action') || initBody.get('do') || '');
+        }
+        if (typeof URLSearchParams !== 'undefined' && initBody instanceof URLSearchParams) {
+            return String(initBody.get('action') || initBody.get('do') || '');
+        }
+        if (typeof initBody === 'string') {
+            const trimmed = initBody.trim();
+            if (trimmed.startsWith('{')) {
+                try { const j = JSON.parse(trimmed); return String(j.action || j.do || ''); } catch {}
+            }
+            try { return String(new URLSearchParams(trimmed).get('action') || ''); } catch {}
+        }
+        return '';
+    }
+    function renderProbeSummary(target) {
+        if (!target) return;
+        let box = document.getElementById('demo-pqc-probe-result');
+        if (!box) {
+            box = document.createElement('div');
+            box.id = 'demo-pqc-probe-result';
+            box.className = 'alert alert-info mt-3';
+            box.setAttribute('role', 'status');
+            target.appendChild(box);
+        }
+        box.textContent = pqcProbePayload().message;
+    }
+
     // --- answers instead of the server ---
     function answer(method, url) {
         const u = new URL(url, location.href);
@@ -145,6 +226,14 @@
         const prefix = `${method} ${path}`;
         const near = Object.keys(API).find((k) => k === prefix || k.startsWith(prefix + '?'));
         if (near) return API[near];
+        if (isProbeAction(action) && /certificates|tls_probe|tls_policy/i.test(path)) return pqcProbePayload();
+        if (/\/tls_probe\.php$/i.test(path)) return pqcProbePayload();
+        if (path === '/api/backup.php' && action === 'status') {
+            return { success: true, age_installed: true, restic_installed: true, backups: [], schedules: [], storages: [], snapshots: [], restore_history: [] };
+        }
+        if (/plugin_service\.php$|\/plugins|plugin_isolation/i.test(path) && isPluginStatusAction(action)) {
+            return pluginIsolationPayload(u, action);
+        }
         return { success: true, data: [], items: [], rows: [] };
     }
     const localRead = (url, method) => {
@@ -154,11 +243,25 @@
             && !u.searchParams.has('poll');
     };
     const body = (a) => (typeof a === 'string' ? a : JSON.stringify(a));
-    function canned(method, url) {
+    function canned(method, url, initBody) {
+        const u = new URL(url, location.href);
+        const path = u.pathname.replace(/^\/demo\/[a-z]+/, '') || '/';
+        const local = u.origin === location.origin;
         const read = method === 'GET' || method === 'HEAD';
-        const local = new URL(url, location.href).origin === location.origin;
         if (read && local) {
             return { status: 200, text: body(answer(method, url)) };
+        }
+        if (local) {
+            const action = extractAction(u, initBody);
+            if ((/certificates|tls_probe|tls_policy/i.test(path) && isProbeAction(action)) || /\/tls_probe\.php$/i.test(path)) {
+                return { status: 200, text: body(pqcProbePayload()) };
+            }
+            if (path === '/api/backup.php' && isBackupReadAction(action)) {
+                return { status: 200, text: body({ success: true, ok: true, age_installed: true, restic_installed: true, message: readOnlyText(), items: [], snapshots: [], backups: [] }) };
+            }
+            if (/plugin_service\.php$|\/plugins|plugin_isolation/i.test(path) && isPluginStatusAction(action)) {
+                return { status: 200, text: body(pluginIsolationPayload(u, action)) };
+            }
         }
         if (!read && Date.now() - lastUserAction < 1500) {
             notifyReadOnly();
@@ -170,7 +273,7 @@
         const url = input instanceof Request ? input.url : String(input);
         const method = ((init && init.method) || (input && input.method) || 'GET').toUpperCase();
         if (localRead(url, method)) return realFetch(input, { ...init, cache: 'no-cache' });
-        const { status, text } = canned(method, url);
+        const { status, text } = canned(method, url, init && init.body);
         return Promise.resolve(new Response(method === 'HEAD' ? null : text, { status, headers: { 'Content-Type': 'application/json' } }));
     };
 
@@ -181,9 +284,9 @@
         this._demo = localRead(url, method) ? null : { method, url };
         return xOpen.apply(this, arguments);
     };
-    XMLHttpRequest.prototype.send = function () {
+    XMLHttpRequest.prototype.send = function (payload) {
         if (!this._demo) return xSend.apply(this, arguments);
-        const { status, text } = canned(this._demo.method, this._demo.url);
+        const { status, text } = canned(this._demo.method, this._demo.url, payload);
         const def = (k, v) => Object.defineProperty(this, k, { value: v, configurable: true });
         def('readyState', 4); def('status', status); def('responseText', text); def('response', text);
         setTimeout(() => { this.onreadystatechange && this.onreadystatechange(); this.onload && this.onload(); this.dispatchEvent(new Event('load')); this.dispatchEvent(new Event('loadend')); }, 30);
@@ -231,6 +334,12 @@
         if ((f.method || 'get').toLowerCase() !== 'get') {
             e.preventDefault();
             e.stopImmediatePropagation();
+            const submitAct = (e.submitter && e.submitter.value) || (f.elements.action && f.elements.action.value) || '';
+            const formUrl = f.getAttribute('action') || location.pathname;
+            if (/certificates|tls/i.test(formUrl) && isProbeAction(submitAct)) {
+                renderProbeSummary(f.parentElement || f);
+                return;
+            }
             notifyReadOnly();
         }
     }, true);
@@ -238,6 +347,13 @@
     document.addEventListener('click', function (e) {
         const a = e.target.closest && e.target.closest('a[href]');
         if (a && /\/(logout|api\/)/.test(a.getAttribute('href'))) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            notifyReadOnly();
+            return;
+        }
+        const dlBtn = e.target.closest && e.target.closest('#bk-rows button[data-act="download"]');
+        if (dlBtn) {
             e.preventDefault();
             e.stopImmediatePropagation();
             notifyReadOnly();
