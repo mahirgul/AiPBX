@@ -6,6 +6,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import fcntl
 import grp
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -24,7 +25,12 @@ CPU_RE = re.compile(r'^[0-9]{1,3}%\Z')
 HOOK_RE = re.compile(r'^[A-Za-z0-9_.:*-]{1,64}\Z')
 
 RUNTIMES = {'php', 'python', 'binary'}
-NETWORK_MODES = {'none', 'loopback', 'outbound'}
+NETWORK_MODES = {'none', 'loopback', 'outbound', 'outbound_public'}
+OUTBOUND_PUBLIC_DENY = (
+    '127.0.0.0/8 ::1/128 10.0.0.0/8 172.16.0.0/12 '
+    '192.168.0.0/16 169.254.0.0/16 100.64.0.0/10 fc00::/7 fe80::/10'
+)
+_CGNAT_NET = ipaddress.ip_network('100.64.0.0/10')
 ALLOWED_SERVICE_KEYS = {'runtime', 'entry', 'network', 'memory_max', 'cpu_quota', 'public_http', 'hooks'}
 FORBIDDEN_SERVICE_KEYS = {
     'listen', 'port', 'ports', 'tls', 'ssl', 'https', 'bind',
@@ -44,6 +50,7 @@ class PluginUnitPaths:
     runtime_dir: Path = Path('/run/aipbx-plugins')
     state_dir: Path = Path('/var/lib/aipbx-plugins')
     private_state_dir: Path = Path('/var/lib/private/aipbx-plugins')
+    resolv_conf_path: Path = Path('/etc/resolv.conf')
 
 
 def validate_slug(slug: str) -> str:
@@ -293,6 +300,45 @@ def stage_plugin_code(plugin_dir: Path, slug: str, service_cfg: dict, paths: Plu
     return target_dir
 
 
+def _resolv_conf_dns_allows(resolv_conf: Path) -> list[str]:
+    """Build IPAddressAllow CIDRs for systemd-resolved stubs and private DNS resolvers.
+
+    Never allows 127.0.0.1 or ::1 so local web, MariaDB, and AMI listeners remain blocked.
+    """
+    allows: list[str] = ['127.0.0.53/32', '127.0.0.54/32']
+    seen = set(allows)
+    loopback_v4 = ipaddress.ip_address('127.0.0.1')
+    loopback_v6 = ipaddress.ip_address('::1')
+    if resolv_conf.is_file():
+        try:
+            text = resolv_conf.read_text(encoding='utf-8', errors='replace')
+        except OSError:
+            text = ''
+        for raw_line in text.splitlines():
+            line = raw_line.split('#', 1)[0].split(';', 1)[0].strip()
+            if not line:
+                continue
+            parts = line.split()
+            if len(parts) >= 2 and parts[0] == 'nameserver':
+                addr_str = parts[1].split('%', 1)[0]
+                try:
+                    ip = ipaddress.ip_address(addr_str)
+                except ValueError:
+                    continue
+                if ip == loopback_v4 or ip == loopback_v6:
+                    continue
+                if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped == loopback_v4:
+                    continue
+                is_cgnat = isinstance(ip, ipaddress.IPv4Address) and ip in _CGNAT_NET
+                if ip.is_private or ip.is_loopback or ip.is_link_local or is_cgnat:
+                    prefix = 32 if ip.version == 4 else 128
+                    cidr = f'{ip}/{prefix}'
+                    if cidr not in seen:
+                        allows.append(cidr)
+                        seen.add(cidr)
+    return allows
+
+
 def render_unit(slug: str, service_cfg: dict, staged_dir: Path, paths: PluginUnitPaths) -> str:
     validate_slug(slug)
     staged_entry = staged_dir / service_cfg['entry']
@@ -317,6 +363,13 @@ def render_unit(slug: str, service_cfg: dict, staged_dir: Path, paths: PluginUni
         net_block = 'RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6\nIPAddressDeny=any\nIPAddressAllow=localhost'
     elif network == 'outbound':
         net_block = 'RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6'
+    elif network == 'outbound_public':
+        dns_allows = ' '.join(_resolv_conf_dns_allows(paths.resolv_conf_path))
+        net_block = (
+            'RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6\n'
+            f'IPAddressDeny={OUTBOUND_PUBLIC_DENY}\n'
+            f'IPAddressAllow={dns_allows}'
+        )
     else:
         raise ValueError(f'unsupported network mode: {network}')
 

@@ -1,0 +1,299 @@
+#!/bin/bash
+# aipbx-auto-update — opt-in scheduled maintenance updates (AiPBX, community plugins, OS).
+#
+#   aipbx-auto-update --scheduled   called every minute by cron; exits quietly unless due
+#   aipbx-auto-update --run-now     run configured automatic updates immediately
+
+set -uo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export LC_ALL=C.UTF-8
+export DEBIAN_FRONTEND=noninteractive
+
+# Self-copy before running so an AiPBX upgrade overwriting /usr/local/sbin never
+# truncates the script mid-execution.
+if [[ -z "${AIPBX_AUTO_UPDATE_REEXEC:-}" && -z "${AIPBX_AUTO_UPDATE_COPIED:-}" ]]; then
+    tmp="$(mktemp /run/aipbx-auto-update.XXXXXX 2>/dev/null || mktemp /tmp/aipbx-auto-update.XXXXXX)"
+    cp "$0" "$tmp" && chmod 700 "$tmp"
+    AIPBX_AUTO_UPDATE_COPIED=1 AIPBX_AUTO_UPDATE_REEXEC="$tmp" exec /bin/bash "$tmp" "$@"
+fi
+trap 'rm -f "${AIPBX_AUTO_UPDATE_REEXEC:-}"' EXIT
+
+MODE=scheduled
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --scheduled) MODE=scheduled ;;
+        --run-now)   MODE=run-now ;;
+        *) echo "Unknown argument: $1" >&2; exit 64 ;;
+    esac
+    shift
+done
+
+[[ $EUID -eq 0 ]] || { echo "Run as root: sudo aipbx-auto-update" >&2; exit 1; }
+
+if [[ "$MODE" == scheduled ]]; then
+    /usr/local/sbin/aipbx-system-state update-due
+    rc=$?
+    if [[ $rc -eq 3 ]]; then
+        exit 0
+    elif [[ $rc -ne 0 ]]; then
+        exit 1
+    fi
+fi
+
+# Outer lock spans the whole maintenance run without conflicting with aipbx-update's
+# internal /run/aipbx-update.lock acquisition during Step 1.
+exec 8>/run/aipbx-auto-update.lock
+flock -n 8 || exit 0
+
+/usr/local/sbin/aipbx-log-init auto-update || exit 1
+/usr/local/sbin/aipbx-system-state prepare || exit 1
+
+LOG=/var/log/aipbx/auto-update.log
+ST=/var/lib/aipbx-system/auto-update-status.json
+POLICY_FILE=/var/lib/aipbx-system/update-policy.json
+CHECK_FILE=/var/lib/aipbx-system/update-check.json
+
+if [[ -f "$LOG" && $(stat -c%s "$LOG" 2>/dev/null || echo 0) -gt 524288 ]]; then
+    tail -n 2000 "$LOG" > "${LOG}.trim" && cat "${LOG}.trim" > "$LOG"
+    rm -f "${LOG}.trim"
+fi
+
+log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"; }
+
+STARTED_AT="$(date -Iseconds)"
+RES_AIPBX=skipped
+RES_PLUGINS=skipped
+RES_OS=skipped
+
+write_status() {
+    local state="$1" step="$2"
+    local finished="" reboot_req=0 tmpf
+    [[ "$state" == running ]] || finished="$(date -Iseconds)"
+    [[ -f /var/run/reboot-required ]] && reboot_req=1
+    tmpf="$(mktemp /var/lib/aipbx-system/.auto-update-status.XXXXXX)" || return 1
+    python3 -c '
+import json, sys
+print(json.dumps({
+    "state": sys.argv[1],
+    "step": sys.argv[2],
+    "started_at": sys.argv[3],
+    "updated_at": sys.argv[4],
+    "finished_at": sys.argv[5],
+    "waiting_calls": 0,
+    "reboot_required": sys.argv[6] == "1",
+    "results": {
+        "aipbx": sys.argv[7],
+        "plugins": sys.argv[8],
+        "os": sys.argv[9],
+    },
+}))
+' "$state" "$step" "$STARTED_AT" "$(date -Iseconds)" "$finished" "$reboot_req" "$RES_AIPBX" "$RES_PLUGINS" "$RES_OS" > "$tmpf"
+    chown root:www-data "$tmpf" 2>/dev/null || true
+    chmod 0640 "$tmpf"
+    [[ -L "$ST" ]] && rm -f "$ST"
+    mv -f "$tmpf" "$ST"
+}
+
+active_calls() {
+    local c
+    c="$(timeout 15 asterisk -rx 'core show channels count' 2>/dev/null | sed -n 's/^\([0-9]\+\) active call.*/\1/p')"
+    echo "${c:-0}"
+}
+
+if systemctl is-active --quiet aipbx-update.service || systemctl is-active --quiet aipbx-apt-upgrade.service \
+   || ! flock -n /run/aipbx-update.lock true 2>/dev/null; then
+    log "Skipped: another AiPBX or OS update is already running"
+    write_status deferred "Skipped: another update is already running"
+    exit 0
+fi
+
+IFS=$'\t' read -r FREQ UPD_OS UPD_AIPBX UPD_PLUGINS CALLS_POLICY AUTO_RELOAD < <(
+    python3 -c '
+import json, sys
+d = {"frequency": "disabled", "update_os": 0, "update_aipbx": 0, "update_plugins": 0, "calls_policy": "skip", "auto_reload": 1}
+try:
+    loaded = json.load(open(sys.argv[1]))
+    if isinstance(loaded, dict):
+        d.update(loaded)
+except Exception:
+    pass
+print(d["frequency"], int(bool(d["update_os"])), int(bool(d["update_aipbx"])), int(bool(d["update_plugins"])), d.get("calls_policy", "skip"), int(bool(d.get("auto_reload", 1))), sep="\t")
+' "$POLICY_FILE"
+)
+
+if [[ "$UPD_OS" != 1 && "$UPD_AIPBX" != 1 && "$UPD_PLUGINS" != 1 ]]; then
+    log "No update targets selected (frequency=$FREQ)"
+    write_status done "Nothing selected to update"
+    exit 0
+fi
+
+log "===== Scheduled update started (mode=$MODE calls=$CALLS_POLICY os=$UPD_OS aipbx=$UPD_AIPBX plugins=$UPD_PLUGINS reload=$AUTO_RELOAD) ====="
+ANY_FAILED=0
+ANY_DEFERRED=0
+
+# Step 1: AiPBX core first so AIPBX_VERSION advances before community plugins check requires_aipbx.
+if [[ "$UPD_AIPBX" == 1 ]]; then
+    write_status running "Checking for AiPBX updates"
+    log "[AiPBX] Checking for release updates..."
+    if /usr/local/sbin/aipbx-update --check >> "$LOG" 2>&1; then
+        IFS=$'\t' read -r CHK_AVAIL CHK_RESTART CHK_LATEST < <(
+            python3 -c '
+import json, sys
+try:
+    d = json.load(open(sys.argv[1]))
+    print("1" if d.get("available") else "0", "1" if d.get("restart", True) else "0", d.get("latest", ""), sep="\t")
+except Exception:
+    print("0\t1\t")
+' "$CHECK_FILE"
+        )
+        if [[ "$CHK_AVAIL" == 1 ]]; then
+            calls="$(active_calls)"
+            if [[ "$CHK_RESTART" == 1 && "$CALLS_POLICY" == skip && "$calls" -gt 0 ]]; then
+                log "[AiPBX] Deferred $CHK_LATEST: $calls active call(s) in progress and restart is required"
+                RES_AIPBX=deferred_calls
+                ANY_DEFERRED=1
+            else
+                write_status running "Updating AiPBX core (${CHK_LATEST})"
+                log "[AiPBX] Updating to ${CHK_LATEST} (--yes --wait-calls)..."
+                /usr/local/sbin/aipbx-update --yes --wait-calls >> "$LOG" 2>&1
+                rc=$?
+                if [[ $rc -eq 0 ]]; then
+                    RES_AIPBX=updated
+                    log "[AiPBX] Update to ${CHK_LATEST} succeeded"
+                elif [[ $rc -eq 3 ]]; then
+                    RES_AIPBX=deferred_calls
+                    ANY_DEFERRED=1
+                    log "[AiPBX] Update deferred while calls remained active"
+                else
+                    RES_AIPBX=failed
+                    ANY_FAILED=1
+                    log "[AiPBX] ERROR: update failed (exit $rc)"
+                fi
+            fi
+        else
+            RES_AIPBX=up_to_date
+            log "[AiPBX] Already up to date"
+        fi
+    else
+        RES_AIPBX=failed
+        ANY_FAILED=1
+        log "[AiPBX] ERROR: release check failed"
+    fi
+fi
+
+# Step 2: Community catalog plugins (signed Ed25519 manifest + SHA-256 archive verification).
+if [[ "$UPD_PLUGINS" == 1 ]]; then
+    write_status running "Checking community catalog plugins"
+    log "[Plugins] Checking community plugin catalog..."
+    exec 9>/run/aipbx-update.lock
+    if ! flock -w 30 9; then
+        RES_PLUGINS=failed
+        ANY_FAILED=1
+        log "[Plugins] ERROR: could not acquire /run/aipbx-update.lock"
+    else
+        PLUGIN_UPDATER=/var/www/html/bin/plugin_catalog_update.php
+        [[ -f "$PLUGIN_UPDATER" ]] || PLUGIN_UPDATER=/opt/aipbx/web/bin/plugin_catalog_update.php
+        if [[ ! -f "$PLUGIN_UPDATER" ]]; then
+            RES_PLUGINS=failed
+            ANY_FAILED=1
+            log "[Plugins] ERROR: $PLUGIN_UPDATER not found"
+        else
+            pjson="$(runuser -u www-data -- /usr/bin/php "$PLUGIN_UPDATER" 2>>"$LOG")"
+            prc=$?
+            log "[Plugins] Output: ${pjson:-{}}"
+            IFS=$'\t' read -r p_enabled p_updated p_errors < <(
+                printf '%s' "$pjson" | python3 -c '
+import json, sys
+try:
+    d = json.load(sys.stdin)
+    print("1" if d.get("enabled") else "0", len(d.get("updated") or []), len(d.get("errors") or []), sep="\t")
+except Exception:
+    print("0\t0\t1")
+'
+            )
+            if [[ $prc -ne 0 || "$p_errors" -gt 0 ]]; then
+                RES_PLUGINS=failed
+                ANY_FAILED=1
+            elif [[ "$p_enabled" != 1 ]]; then
+                RES_PLUGINS=disabled
+            elif [[ "$p_updated" -gt 0 ]]; then
+                RES_PLUGINS=updated
+            else
+                RES_PLUGINS=up_to_date
+            fi
+        fi
+        exec 9>&-
+    fi
+fi
+
+# Step 3: OS packages (apt-get update && apt-get upgrade) protected by active-call policy.
+if [[ "$UPD_OS" == 1 ]]; then
+    write_status running "Checking OS packages (apt)"
+    log "[OS] Acquiring lock for apt package upgrade..."
+    exec 9>/run/aipbx-update.lock
+    if ! flock -w 30 9; then
+        RES_OS=failed
+        ANY_FAILED=1
+        log "[OS] ERROR: could not acquire /run/aipbx-update.lock"
+    else
+        waited=0
+        while [[ "$CALLS_POLICY" == wait && "$(active_calls)" -gt 0 && $waited -lt 3600 ]]; do
+            write_status running "Waiting for active calls before OS upgrade"
+            sleep 15
+            waited=$((waited + 15))
+        done
+        calls="$(active_calls)"
+        if [[ "$calls" -gt 0 ]]; then
+            log "[OS] Deferred apt upgrade: $calls active call(s) in progress"
+            RES_OS=deferred_calls
+            ANY_DEFERRED=1
+        else
+            write_status running "Running apt-get update"
+            if ! apt-get update >> "$LOG" 2>&1; then
+                RES_OS=failed
+                ANY_FAILED=1
+                log "[OS] ERROR: apt-get update failed"
+            else
+                write_status running "Running apt-get upgrade"
+                if ! apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" upgrade >> "$LOG" 2>&1; then
+                    RES_OS=failed
+                    ANY_FAILED=1
+                    log "[OS] ERROR: apt-get upgrade failed"
+                else
+                    RES_OS=updated
+                    log "[OS] OS packages upgraded successfully"
+                fi
+            fi
+        fi
+        exec 9>&-
+    fi
+fi
+
+# Step 4: Hitless reload when enabled and no calls are active (never unattended reboot).
+if [[ "$AUTO_RELOAD" == 1 && ( "$RES_PLUGINS" == updated || "$RES_OS" == updated ) ]]; then
+    if [[ "$(active_calls)" -eq 0 ]]; then
+        write_status running "Reloading services"
+        if systemctl is-active --quiet asterisk; then
+            timeout 15 asterisk -rx 'core reload' >> "$LOG" 2>&1 || true
+        fi
+        if systemctl is-active --quiet apache2; then
+            systemctl reload apache2 >> "$LOG" 2>&1 || true
+        fi
+    else
+        log "[Reload] Skipped service reload: calls are currently active"
+    fi
+fi
+
+if [[ "$ANY_FAILED" -eq 1 ]]; then
+    log "===== Scheduled update finished with errors (aipbx=$RES_AIPBX plugins=$RES_PLUGINS os=$RES_OS) ====="
+    write_status failed "Completed with errors (AiPBX: $RES_AIPBX, Plugins: $RES_PLUGINS, OS: $RES_OS)"
+    exit 1
+elif [[ "$ANY_DEFERRED" -eq 1 ]]; then
+    log "===== Scheduled update deferred while calls were active (aipbx=$RES_AIPBX plugins=$RES_PLUGINS os=$RES_OS) ====="
+    write_status deferred "Deferred while calls were active (AiPBX: $RES_AIPBX, Plugins: $RES_PLUGINS, OS: $RES_OS)"
+    exit 0
+fi
+
+log "===== Scheduled update completed (aipbx=$RES_AIPBX plugins=$RES_PLUGINS os=$RES_OS) ====="
+write_status done "Scheduled update completed (AiPBX: $RES_AIPBX, Plugins: $RES_PLUGINS, OS: $RES_OS)"
+exit 0

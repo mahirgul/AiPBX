@@ -67,6 +67,7 @@ class DocsService
         'fax-users' => 'Fax Users',
         'file-storage' => 'File Storage',
         'health' => 'Health Checks',
+        'high-availability' => 'High Availability',
         'inbound-routes' => 'Inbound Routes',
         'incus-lxd' => 'Incus / LXD',
         'linux-tuning' => 'Linux Tuning',

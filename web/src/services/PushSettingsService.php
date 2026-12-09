@@ -17,6 +17,72 @@ use App\Services\Push\WebPushCrypto;
 class PushSettingsService
 {
     /**
+     * Extract Firebase Android client parameters from a google-services.json payload.
+     *
+     * @return array{project_id: string, sender_id: string, app_id: string, api_key: string, package_name: string}|null
+     */
+    public static function parseGoogleServicesJson(string $raw): ?array
+    {
+        $decoded = json_decode($raw, true);
+        if (!is_array($decoded)) {
+            return null;
+        }
+        $projectInfo = $decoded['project_info'] ?? null;
+        $clients = $decoded['client'] ?? null;
+        if (!is_array($projectInfo) || !is_array($clients) || $clients === []) {
+            return null;
+        }
+
+        $selected = null;
+        foreach ($clients as $entry) {
+            if (!is_array($entry)) {
+                continue;
+            }
+            $pkg = (string)($entry['client_info']['android_client_info']['package_name'] ?? '');
+            if ($pkg === 'com.mhrgl.AiPBX') {
+                $selected = $entry;
+                break;
+            }
+            if ($selected === null && strcasecmp($pkg, 'com.mhrgl.AiPBX') === 0) {
+                $selected = $entry;
+            }
+        }
+        if ($selected === null) {
+            foreach ($clients as $entry) {
+                if (is_array($entry)) {
+                    $selected = $entry;
+                    break;
+                }
+            }
+        }
+        if (!is_array($selected)) {
+            return null;
+        }
+
+        $appId = trim((string)($selected['client_info']['mobilesdk_app_id'] ?? ''));
+        $packageName = trim((string)($selected['client_info']['android_client_info']['package_name'] ?? ''));
+        $apiKey = '';
+        foreach (is_array($selected['api_key'] ?? null) ? $selected['api_key'] : [] as $keyEntry) {
+            if (is_array($keyEntry) && trim((string)($keyEntry['current_key'] ?? '')) !== '') {
+                $apiKey = trim((string)$keyEntry['current_key']);
+                break;
+            }
+        }
+
+        if ($appId === '' || $apiKey === '') {
+            return null;
+        }
+
+        return [
+            'project_id'   => trim((string)($projectInfo['project_id'] ?? '')),
+            'sender_id'    => trim((string)($projectInfo['project_number'] ?? '')),
+            'app_id'       => $appId,
+            'api_key'      => $apiKey,
+            'package_name' => $packageName,
+        ];
+    }
+
+    /**
      * Validate and save push settings.
      */
     public static function saveSettings(array $post): array
@@ -36,6 +102,29 @@ class PushSettingsService
         $appId = trim($post['push_fcm_app_id'] ?? '');
         $apiKey = trim($post['push_fcm_api_key'] ?? '');
         $senderId = trim($post['push_fcm_sender_id'] ?? '');
+
+        $googleServicesRaw = trim((string)($post['push_fcm_google_services_json'] ?? ''));
+        if ($googleServicesRaw !== '') {
+            $parsedGs = self::parseGoogleServicesJson($googleServicesRaw);
+            if ($parsedGs === null) {
+                return [
+                    'success' => false,
+                    'error' => t('push.json_invalid')
+                ];
+            }
+            if ($projectId === '' && $parsedGs['project_id'] !== '') {
+                $projectId = $parsedGs['project_id'];
+            }
+            if ($appId === '') {
+                $appId = $parsedGs['app_id'];
+            }
+            if ($apiKey === '') {
+                $apiKey = $parsedGs['api_key'];
+            }
+            if ($senderId === '' && $parsedGs['sender_id'] !== '') {
+                $senderId = $parsedGs['sender_id'];
+            }
+        }
 
         // Service Account handling: if left empty in form, retain existing
         $serviceAccountInput = trim($post['push_fcm_service_account'] ?? '');

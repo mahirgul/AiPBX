@@ -317,5 +317,42 @@ class SystemStateTest(unittest.TestCase):
         self.root.chmod(0o777)
         with self.assertRaises(ValueError): self.prepare()
 
+    def test_update_policy_validates_and_checks_due_schedule(self):
+        self.prepare()
+        sunday = datetime(2026, 12, 6, 3, 30)
+        # Opt-in disabled by default when policy file is absent.
+        self.assertFalse(state.update_due(sunday, self.root))
+
+        policy = state.update_policy(['weekly', '03', '30', '0', '6', '1', '0', '1', 'skip', '1'])
+        state.save_update_policy(policy, os.getgid(), self.root)
+        self.assertTrue(state.update_due(sunday, self.root))
+        self.assertFalse(state.update_due(sunday.replace(minute=31), self.root))
+        self.assertFalse(state.update_due(sunday.replace(day=7), self.root))
+
+        # Enabled schedule still skips if no targets are selected.
+        no_targets = state.update_policy(['daily', '03', '30', '0', '1', '0', '0', '0', 'wait', '0'])
+        state.save_update_policy(no_targets, os.getgid(), self.root)
+        self.assertFalse(state.update_due(sunday, self.root))
+
+        # Monthly schedule & DST spring-forward / autumn fold safety.
+        monthly = state.update_policy(['monthly', '02', '30', '0', '25', '1', '1', '0', 'wait', '1'])
+        self.assertEqual(1, monthly['update_aipbx'])
+        state.save_update_policy(monthly, os.getgid(), self.root)
+        autumn = datetime(2026, 10, 25, 2, 30)
+        self.assertTrue(state.update_due(autumn, self.root))
+        self.assertFalse(state.update_due(autumn.replace(fold=1), self.root))
+
+        daily = state.update_policy(['daily', '02', '30', '0', '1', '1', '0', '0', 'skip', '1'])
+        state.save_update_policy(daily, os.getgid(), self.root)
+        spring = datetime(2026, 3, 29, 3, 0)
+        self.assertTrue(state.update_due(spring, self.root, spring.replace(hour=1, minute=59)))
+
+        valid = ['daily', '03', '30', '0', '1', '1', '0', '1', 'skip', '1']
+        for idx, bad in [(0, 'hourly'), (1, '24'), (2, '60'), (3, '7'), (4, '29'), (5, '2'), (8, 'force'), (9, 'x')]:
+            invalid = valid.copy()
+            invalid[idx] = bad
+            with self.assertRaises(ValueError):
+                state.update_policy(invalid)
+
 
 if __name__ == '__main__': unittest.main()

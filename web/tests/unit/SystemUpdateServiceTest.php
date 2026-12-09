@@ -1,0 +1,196 @@
+<?php
+
+declare(strict_types=1);
+
+use PHPUnit\Framework\TestCase;
+
+require_once dirname(__DIR__, 2) . '/auth.php';
+require_once dirname(__DIR__, 2) . '/src/services/SystemUpdateService.php';
+require_once dirname(__DIR__, 2) . '/src/core/PluginManager.php';
+
+final class SystemUpdateServiceTest extends TestCase
+{
+    private string $tmpDir = '';
+    private string $keyBefore = '';
+    private string|false $customDirBefore = false;
+    private string $catalogSettingBefore = '0';
+    private string $secretKey = '';
+    /** @var array<string, string|null> */
+    private array $files = [];
+
+    protected function setUp(): void
+    {
+        $this->tmpDir = sys_get_temp_dir() . '/aipbx-su-test-' . bin2hex(random_bytes(5));
+        mkdir($this->tmpDir, 0750, true);
+        $this->customDirBefore = getenv('AIPBX_CUSTOM_PLUGINS_DIR');
+        $this->catalogSettingBefore = (string) getSystemSetting('plugins_community_catalog', '0');
+        $this->keyBefore = PluginManager::$catalogKey;
+
+        $pair = sodium_crypto_sign_keypair();
+        $this->secretKey = sodium_crypto_sign_secretkey($pair);
+        PluginManager::$catalogKey = base64_encode(sodium_crypto_sign_publickey($pair));
+        PluginManager::$fetch = fn(string $url): ?string => $this->files[basename($url)] ?? null;
+        PrivHelper::$fake = static fn(array $args): array => ['success' => true, 'output' => 'ok'];
+    }
+
+    protected function tearDown(): void
+    {
+        PluginManager::$fetch = null;
+        PluginManager::$catalogKey = $this->keyBefore;
+        PrivHelper::$fake = null;
+        setSystemSetting('plugins_community_catalog', $this->catalogSettingBefore);
+        putenv($this->customDirBefore === false ? 'AIPBX_CUSTOM_PLUGINS_DIR' : 'AIPBX_CUSTOM_PLUGINS_DIR=' . $this->customDirBefore);
+        PluginManager::resetCache();
+        try {
+            $db = getDB();
+            $db->prepare('DELETE FROM sys_plugins WHERE slug = ?')->execute(['cli-sample']);
+            $db->prepare('DELETE FROM sys_plugin_settings WHERE plugin_slug = ?')->execute(['cli-sample']);
+        } catch (\Throwable $e) {
+        }
+        exec('rm -rf ' . escapeshellarg($this->tmpDir));
+    }
+
+    public function testValidatePolicyAcceptsValidSchedulesAndRejectsBadInputs(): void
+    {
+        $valid = SystemUpdateService::validatePolicy([
+            'frequency'      => 'weekly',
+            'time'           => '04:15',
+            'weekday'        => '2',
+            'monthday'       => '15',
+            'update_os'      => '1',
+            'update_aipbx'   => '0',
+            'update_plugins' => true,
+            'calls_policy'   => 'wait',
+            'auto_reload'    => '1',
+        ]);
+        $this->assertSame([
+            'frequency'      => 'weekly',
+            'hour'           => 4,
+            'minute'         => 15,
+            'weekday'        => 2,
+            'monthday'       => 15,
+            'update_os'      => 1,
+            'update_aipbx'   => 0,
+            'update_plugins' => 1,
+            'calls_policy'   => 'wait',
+            'auto_reload'    => 1,
+        ], $valid);
+
+        $base = SystemUpdateService::defaultPolicy();
+        foreach ([
+            ['frequency' => 'hourly'],
+            ['calls_policy' => 'force'],
+            ['hour' => '24'],
+            ['minute' => '60'],
+            ['weekday' => '7'],
+            ['monthday' => '29'],
+            ['update_os' => '2'],
+            ['time' => '25:00'],
+        ] as $override) {
+            $input = array_replace($base, $override);
+            if (isset($override['time'])) {
+                unset($input['hour'], $input['minute']);
+            }
+            $this->assertNull(SystemUpdateService::validatePolicy($input), json_encode($override));
+        }
+    }
+
+    public function testIsAbandonedDetectsStaleRunningJob(): void
+    {
+        $now = 1765000000;
+        $stale = ['state' => 'running', 'updated_at' => date('c', $now - 4000)];
+        $fresh = ['state' => 'running', 'updated_at' => date('c', $now - 60)];
+        $this->assertTrue(SystemUpdateService::isAbandoned($stale, $now, false));
+        $this->assertFalse(SystemUpdateService::isAbandoned($stale, $now, true));
+        $this->assertFalse(SystemUpdateService::isAbandoned($fresh, $now, false));
+        $this->assertFalse(SystemUpdateService::isAbandoned(['state' => 'done', 'updated_at' => date('c', $now - 9000)], $now, false));
+    }
+
+    private function buildSignedPluginZip(string $slug, string $version): string
+    {
+        $zipFile = $this->tmpDir . "/{$slug}-{$version}.zip";
+        $zip = new ZipArchive();
+        $this->assertTrue($zip->open($zipFile, ZipArchive::CREATE | ZipArchive::OVERWRITE) === true);
+        $manifest = [
+            'slug'        => $slug,
+            'name'        => 'CLI Sample Plugin',
+            'version'     => $version,
+            'author'      => 'AiPBX Test',
+            'type'        => 'community',
+            'description' => 'Sample plugin for scheduled catalog upgrade test.',
+        ];
+        $zip->addFromString("{$slug}/plugin.json", json_encode($manifest, JSON_PRETTY_PRINT));
+        $zip->close();
+        return (string) file_get_contents($zipFile);
+    }
+
+    private function publishCatalog(array $plugins, int $generated): void
+    {
+        $payload = json_encode(['generated' => $generated, 'plugins' => $plugins]);
+        $sig = base64_encode(sodium_crypto_sign_detached((string) $payload, $this->secretKey));
+        $this->files['catalog.signed.json'] = json_encode([
+            'payload'   => base64_encode((string) $payload),
+            'signature' => $sig,
+        ]);
+    }
+
+    public function testCliCatalogUpdaterUpgradesInstalledPluginAndRespectsRequiresAipbx(): void
+    {
+        $customDir = $this->tmpDir . '/custom';
+        mkdir($customDir . '/cli-sample', 0750, true);
+        file_put_contents($customDir . '/cli-sample/plugin.json', json_encode([
+            'slug' => 'cli-sample', 'name' => 'CLI Sample Plugin', 'version' => '1.0.0', 'author' => 'Test',
+        ]));
+        getDB()->prepare(
+            "INSERT INTO sys_plugins (slug, name, version, source, enabled) VALUES ('cli-sample', 'CLI Sample Plugin', '1.0.0', 'custom', 1)"
+        )->execute();
+        putenv('AIPBX_CUSTOM_PLUGINS_DIR=' . $customDir);
+        PluginManager::resetCache();
+
+        // Off when community catalog setting is disabled
+        setSystemSetting('plugins_community_catalog', '0');
+        $offRes = PluginManager::updateInstalledCatalogPluginsCli(true);
+        $this->assertFalse($offRes['enabled']);
+
+        // Enable catalog and upgrade 1.0.0 -> 1.1.0
+        setSystemSetting('plugins_community_catalog', '1');
+        $zip11 = $this->buildSignedPluginZip('cli-sample', '1.1.0');
+        $sha11 = hash('sha256', $zip11);
+        $asset11 = "cli-sample-{$sha11}.zip";
+        $this->files[$asset11] = $zip11;
+        $this->publishCatalog([[
+            'slug'    => 'cli-sample',
+            'name'    => 'CLI Sample Plugin',
+            'version' => '1.1.0',
+            'sha256'  => $sha11,
+            'asset'   => $asset11,
+        ]], 100);
+
+        $upRes = PluginManager::updateInstalledCatalogPluginsCli(true);
+        $this->assertTrue($upRes['enabled']);
+        $this->assertSame([], $upRes['errors']);
+        $this->assertCount(1, $upRes['updated']);
+        $this->assertSame('1.1.0', $upRes['updated'][0]['to']);
+
+        // Skip 1.2.0 if requires_aipbx exceeds current version (unless running in 'dev')
+        if (AIPBX_VERSION !== 'dev') {
+            $zip12 = $this->buildSignedPluginZip('cli-sample', '1.2.0');
+            $sha12 = hash('sha256', $zip12);
+            $asset12 = "cli-sample-{$sha12}.zip";
+            $this->files[$asset12] = $zip12;
+            $this->publishCatalog([[
+                'slug'           => 'cli-sample',
+                'name'           => 'CLI Sample Plugin',
+                'version'        => '1.2.0',
+                'requires_aipbx' => '99.99.99',
+                'sha256'         => $sha12,
+                'asset'          => $asset12,
+            ]], 200);
+
+            $skipRes = PluginManager::updateInstalledCatalogPluginsCli(true);
+            $this->assertSame([], $skipRes['errors']);
+            $this->assertCount(1, $skipRes['skipped']);
+            $this->assertSame('requires_aipbx', $skipRes['skipped'][0]['reason']);
+        }
+    }
+}

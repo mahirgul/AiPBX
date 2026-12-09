@@ -25,10 +25,15 @@ function suRender(d) {
     const running = st.state === 'running';
     const aptSt = d.apt_status || {};
     const aptRunning = aptSt.state === 'running';
-    document.getElementById('su-start-btn').disabled = running || aptRunning || !ck.available;
-    document.getElementById('su-check-btn').disabled = running || aptRunning;
+    const autoSt = d.auto_status || {};
+    const autoRunning = autoSt.state === 'running';
+    const anyRunning = running || aptRunning || autoRunning;
+    document.getElementById('su-start-btn').disabled = anyRunning || !ck.available;
+    document.getElementById('su-check-btn').disabled = anyRunning;
     const aptBtn = document.getElementById('su-apt-btn');
-    if (aptBtn) aptBtn.disabled = running || aptRunning;
+    if (aptBtn) aptBtn.disabled = anyRunning;
+    const autoRunBtn = document.getElementById('su-auto-run-btn');
+    if (autoRunBtn) autoRunBtn.disabled = anyRunning;
     // Older updaters do not say: then the update restarts Asterisk.
     const restart = ck.restart !== false;
     const rEl = document.getElementById('su-restart');
@@ -66,7 +71,26 @@ function suRender(d) {
             aptLogEl.scrollTop = aptLogEl.scrollHeight;
         }
     }
-    if (running || aptRunning) suPoll(); else suStopPoll();
+    const rebootAlert = document.getElementById('su-reboot-alert');
+    if (rebootAlert) {
+        rebootAlert.hidden = !autoSt.reboot_required;
+    }
+    const autoStateEl = document.getElementById('su-auto-state');
+    if (autoStateEl && autoSt.state) {
+        const color = { running: 'var(--info, #0ea5e9)', done: 'var(--success)', failed: 'var(--danger)', deferred: 'var(--warning)' }[autoSt.state] || 'inherit';
+        autoStateEl.style.color = color;
+        autoStateEl.textContent = (SU_TEXT[autoSt.state] || autoSt.state) + (autoSt.step ? ' — ' + autoSt.step : '');
+    }
+    const autoLogBox = document.getElementById('su-auto-log-box');
+    if (autoLogBox && (autoSt.state || d.auto_log)) {
+        autoLogBox.hidden = false;
+        if (d.auto_log) {
+            const autoLogEl = document.getElementById('su-auto-log');
+            autoLogEl.textContent = d.auto_log;
+            autoLogEl.scrollTop = autoLogEl.scrollHeight;
+        }
+    }
+    if (anyRunning) suPoll(); else suStopPoll();
 }
 
 function suRefresh() {
@@ -129,5 +153,68 @@ function suAptUpgrade() {
 (function () {
     const l = document.getElementById('su-log'); if (l) l.scrollTop = l.scrollHeight;
     const a = document.getElementById('su-apt-log'); if (a) a.scrollTop = a.scrollHeight;
+    const au = document.getElementById('su-auto-log'); if (au) au.scrollTop = au.scrollHeight;
+
+    const freqSel = document.getElementById('su-frequency');
+    if (freqSel) {
+        freqSel.addEventListener('change', function (event) {
+            const wk = document.getElementById('su-weekday-group');
+            const md = document.getElementById('su-monthday-group');
+            if (wk) wk.hidden = event.target.value !== 'weekly';
+            if (md) md.hidden = event.target.value !== 'monthly';
+        });
+    }
+
+    const policyForm = document.getElementById('su-policy-form');
+    if (policyForm) {
+        policyForm.addEventListener('submit', function (event) {
+            event.preventDefault();
+            const timeParts = (document.getElementById('su-time')?.value || '03:30').split(':');
+            const payload = {
+                frequency: document.getElementById('su-frequency')?.value || 'disabled',
+                hour: timeParts[0] || '3',
+                minute: timeParts[1] || '30',
+                weekday: document.getElementById('su-weekday')?.value || '0',
+                monthday: document.getElementById('su-monthday')?.value || '1',
+                calls_policy: document.getElementById('su-calls-policy')?.value || 'skip',
+                update_os: document.getElementById('su-update-os')?.checked ? '1' : '0',
+                update_aipbx: document.getElementById('su-update-aipbx')?.checked ? '1' : '0',
+                update_plugins: document.getElementById('su-update-plugins')?.checked ? '1' : '0',
+                auto_reload: document.getElementById('su-auto-reload')?.checked ? '1' : '0'
+            };
+            const saveBtn = policyForm.querySelector('button[type="submit"]');
+            if (saveBtn) saveBtn.disabled = true;
+            suPost('save_policy', payload).then(res => {
+                suToast(res.success ? (res.message || SU_TEXT.policy_saved) : (res.error || SU_TEXT.policy_invalid), res.success ? 'success' : 'error');
+            }).catch(() => {
+                suToast(SU_TEXT.policy_invalid, 'error');
+            }).finally(() => {
+                if (saveBtn) saveBtn.disabled = false;
+            });
+        });
+    }
+
+    const autoRunBtn = document.getElementById('su-auto-run-btn');
+    if (autoRunBtn) {
+        autoRunBtn.addEventListener('click', function () {
+            if (!confirm(SU_TEXT.confirm_auto_run)) return;
+            autoRunBtn.disabled = true;
+            suPost('auto_run').then(res => {
+                if (!res.success) {
+                    autoRunBtn.disabled = false;
+                    suToast(res.error || SU_TEXT.unreachable, 'error');
+                    return;
+                }
+                suToast(res.message || SU_TEXT.auto_started, 'success');
+                const box = document.getElementById('su-auto-log-box');
+                if (box) box.hidden = false;
+                suPoll();
+                setTimeout(suRefresh, 1500);
+            }).catch(() => {
+                autoRunBtn.disabled = false;
+                suToast(SU_TEXT.unreachable, 'error');
+            });
+        });
+    }
 })();
-if (window.SYSTEM_UPDATE_PAGE.running || window.SYSTEM_UPDATE_PAGE.apt_running) suPoll();
+if (window.SYSTEM_UPDATE_PAGE.running || window.SYSTEM_UPDATE_PAGE.apt_running || window.SYSTEM_UPDATE_PAGE.auto_running) suPoll();
