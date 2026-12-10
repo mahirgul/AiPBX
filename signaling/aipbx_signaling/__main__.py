@@ -19,6 +19,7 @@ call.
 
 from __future__ import annotations
 
+from collections import deque
 import logging
 import os
 import signal
@@ -62,11 +63,13 @@ def parse_listen(value: str) -> tuple:
 
 
 class Capture:
-    def __init__(self, store: Store, source_check: bool = True, pcap: PcapWriter = None):
+    def __init__(self, store: Store, source_check: bool = True, pcap: PcapWriter = None,
+                 auth_key: str = ""):
         self.store = store
         self.pcap = pcap or PcapWriter()
         self.source_check = source_check
-        self.queue: list = []
+        self.auth_key = auth_key
+        self.queue: deque = deque()
         self.lock = threading.Lock()
         self.stop = threading.Event()
         self.ready = threading.Event()
@@ -80,7 +83,7 @@ class Capture:
             # is the first. A datagram from anywhere else is counted, not read.
             self.stats["wrong_source"] += 1
             return
-        event = hep.parse_event(data)
+        event = hep.parse_event(data, auth_key=self.auth_key)
         if event is None:
             self.stats["dropped"] += 1
             return
@@ -91,14 +94,14 @@ class Capture:
             if len(self.queue) > MAX_QUEUE:
                 # The database is behind: drop the oldest rather than grow
                 # without bound. Reported in the periodic stats line.
-                self.queue.pop(0)
+                self.queue.popleft()
                 self.stats["dropped"] += 1
 
     def flush(self, now: float) -> None:
         with self.lock:
             if not self.queue:
                 return
-            batch, self.queue = self.queue, []
+            batch, self.queue = list(self.queue), deque()
         written = self.store.write(batch, int(now))
         if written:
             LOG.debug("wrote %d events", written)
@@ -130,23 +133,22 @@ class Capture:
 
 
 def serve(listen: str = "", source_check: bool = True, store: Store = None,
-          capture: Capture = None) -> int:
+          capture: Capture = None, auth_key: str = "") -> int:
     """The capture loop. `capture` is injectable so a test can drive the real
     socket path and stop it, instead of signalling the whole process."""
     listen = listen or os.environ.get("AIPBX_SIGNALING_LISTEN",
                                       "127.0.0.1:9061")
+    if not auth_key:
+        auth_key = os.environ.get("AIPBX_SIGNALING_AUTH_KEY", "")
     host, port = parse_listen(listen)
-    capture = capture or Capture(store or Store(), source_check=source_check)
-    if source_check:
+    capture = capture or Capture(store or Store(), source_check=source_check, auth_key=auth_key)
+    if auth_key and not capture.auth_key:
+        capture.auth_key = auth_key
+    if source_check and host not in ("0.0.0.0", "::", ""):
         capture.allowed_source = host
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    if hasattr(socket, "SO_REUSEPORT"):
-        try:
-            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
-        except OSError:
-            pass
     try:
         sock.bind((host, port))
     except OSError as exc:
@@ -219,7 +221,8 @@ def main() -> int:
     logging.basicConfig(level=logging.INFO, stream=sys.stderr,
                         format="%(levelname)s %(name)s: %(message)s")
     check = os.environ.get("AIPBX_SIGNALING_SOURCE", "1") != "0"
-    return serve(source_check=check)
+    auth_key = os.environ.get("AIPBX_SIGNALING_AUTH_KEY", "")
+    return serve(source_check=check, auth_key=auth_key)
 
 
 if __name__ == "__main__":

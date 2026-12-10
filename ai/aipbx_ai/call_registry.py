@@ -154,7 +154,7 @@ class CallRegistry:
 
     def _start_voice_requests(self, form):
         """A call of a pushed voice_requests application: the greeting is made ready."""
-        unknown = set(form) - set(_FIELDS) - {"context", "verified_customer", "caller_name", "linkedid"}
+        unknown = set(form) - set(_FIELDS) - {"context", "verified_customer", "caller_name", "linkedid", "channel_endpoint"}
         if unknown:
             log.info("call: ignoring unknown fields %s", ",".join(sorted(unknown))[:100])
         app = _int_field(form, "app", 1, APP_MAX)
@@ -185,6 +185,10 @@ class CallRegistry:
         customer = form.get("verified_customer", "")
         if re.fullmatch(r"[A-Za-z0-9._@-]{1,64}", customer):
             session.verified_customer = customer
+        endpoint = (form.get("channel_endpoint") or "").strip()
+        session.channel_endpoint = endpoint[:64]
+        m = re.fullmatch(r"([0-9]{2,8})-(?:sip|webrtc|mob-webrtc)", endpoint)
+        session.auth_ext = m.group(1) if m else ""
         self._reserve(session, limit)
         try:
             raw_name, _, raw_memory = secret_refs.caller_profile(session.caller)

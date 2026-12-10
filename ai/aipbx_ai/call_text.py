@@ -9,7 +9,7 @@ import math
 import re
 import threading
 import unicodedata
-import urllib.request
+import urllib.parse
 from . import net
 from .cloud_llm import assert_public_url
 
@@ -145,22 +145,24 @@ def fetch_values(url, timeout=LOOKUP_TIMEOUT):
 
     def run():
         try:
-            assert_public_url(url, resolve=True, allow_private=ALLOW_PRIVATE_LOOKUP, allow_loopback=ALLOW_PRIVATE_LOOKUP)
-            req = urllib.request.Request(url, headers={"Accept": "application/json",
-                                                       "User-Agent": "aipbx-ai"})
-            with net.OPENER.open(req, timeout=timeout) as resp:
-                if resp.status != 200:
-                    raise ValueError(f"HTTP {resp.status}")
-                raw = resp.read(LOOKUP_MAX_BYTES + 1)
-            if len(raw) > LOOKUP_MAX_BYTES:
-                raise ValueError("answer larger than 64 KB")
+            raw = net.http_request(
+                "GET",
+                url,
+                headers={"Accept": "application/json", "User-Agent": "aipbx-ai"},
+                timeout=timeout,
+                max_bytes=LOOKUP_MAX_BYTES,
+                allow_private=ALLOW_PRIVATE_LOOKUP,
+                allow_loopback=ALLOW_PRIVATE_LOOKUP,
+                allow_cleartext=True,
+            )
             data = json.loads(raw.decode("utf-8"))
             if not isinstance(data, dict):
                 raise ValueError("answer is not a JSON object")
             result["values"] = clean_values(data)
-        except urllib.error.HTTPError as e:
-            result["error"] = f"HTTP {e.code}"
-            e.close()
+        except net.HttpResponseError as e:
+            result["error"] = f"HTTP {e.status}"
+        except net.ResponseTooLargeError:
+            result["error"] = "answer larger than 64 KB"
         except (UnicodeDecodeError, json.JSONDecodeError):
             result["error"] = "answer is not JSON"
         except Exception as e:  # noqa: BLE001 - any failure means "use the fallback"

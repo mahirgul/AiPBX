@@ -47,6 +47,25 @@ class ExternalDbService
             ? (string)$config['ssl_mode']
             : 'prefer';
 
+        if (
+            !preg_match('/^[A-Za-z0-9.:\[\]-]{1,253}$/', $host)
+            || !preg_match('/^[A-Za-z0-9_$.-]{1,64}$/', $dbName)
+            || $port < 1
+            || $port > 65535
+        ) {
+            throw new InvalidArgumentException('Invalid MSSQL connection parameters.');
+        }
+
+        if ($ssl === 'require') {
+            if (!$hasOdbc) {
+                throw new RuntimeException('MSSQL TLS (ssl_mode=require) requires pdo_odbc (tdsodbc); pdo_dblib cannot enforce certificate encryption.');
+            }
+            return [
+                'backend' => 'odbc',
+                'dsn' => "odbc:Driver=FreeTDS;Server={$host};Port={$port};Database={$dbName};TDS_Version=7.4;Encrypt=Yes",
+            ];
+        }
+
         if ($hasDblib) {
             return [
                 'backend' => 'dblib',
@@ -54,13 +73,9 @@ class ExternalDbService
             ];
         }
         if ($hasOdbc) {
-            $dsn = "odbc:Driver=FreeTDS;Server={$host};Port={$port};Database={$dbName};TDS_Version=7.4";
-            if ($ssl === 'require') {
-                $dsn .= ';Encrypt=Yes';
-            }
             return [
                 'backend' => 'odbc',
-                'dsn' => $dsn,
+                'dsn' => "odbc:Driver=FreeTDS;Server={$host};Port={$port};Database={$dbName};TDS_Version=7.4",
             ];
         }
 
@@ -274,30 +289,176 @@ class ExternalDbService
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
+    /**
+     * Single-pass SQL lexer for read-only / write validation. Strips literals and
+     * standard comments and returns null on NUL bytes, executable MySQL comments
+     * (/*!), PostgreSQL dollar-quoting ($$ / $tag$), or unterminated tokens.
+     */
+    public static function sanitizeSqlForValidation(string $sql, bool $backslashEscapes = true): ?string
+    {
+        if (str_contains($sql, "\0")) {
+            return null;
+        }
+        $len = strlen($sql);
+        $out = '';
+        $i = 0;
+
+        while ($i < $len) {
+            $ch = $sql[$i];
+            $next = ($i + 1 < $len) ? $sql[$i + 1] : '';
+
+            // Single-quoted string literal
+            if ($ch === "'") {
+                $i++;
+                $closed = false;
+                while ($i < $len) {
+                    $c = $sql[$i];
+                    if ($backslashEscapes && $c === '\\') {
+                        if ($i + 1 >= $len) {
+                            return null;
+                        }
+                        $i += 2;
+                        continue;
+                    }
+                    if ($c === "'") {
+                        if ($i + 1 < $len && $sql[$i + 1] === "'") {
+                            $i += 2;
+                            continue;
+                        }
+                        $i++;
+                        $closed = true;
+                        break;
+                    }
+                    $i++;
+                }
+                if (!$closed) {
+                    return null;
+                }
+                $out .= "''";
+                continue;
+            }
+
+            // Double-quoted identifier / MySQL string
+            if ($ch === '"') {
+                $i++;
+                $closed = false;
+                while ($i < $len) {
+                    $c = $sql[$i];
+                    if ($backslashEscapes && $c === '\\') {
+                        if ($i + 1 >= $len) {
+                            return null;
+                        }
+                        $i += 2;
+                        continue;
+                    }
+                    if ($c === '"') {
+                        if ($i + 1 < $len && $sql[$i + 1] === '"') {
+                            $i += 2;
+                            continue;
+                        }
+                        $i++;
+                        $closed = true;
+                        break;
+                    }
+                    $i++;
+                }
+                if (!$closed) {
+                    return null;
+                }
+                $out .= ' ';
+                continue;
+            }
+
+            // Backtick-quoted identifier
+            if ($ch === '`') {
+                $i++;
+                $closed = false;
+                while ($i < $len) {
+                    if ($sql[$i] === '`') {
+                        if ($i + 1 < $len && $sql[$i + 1] === '`') {
+                            $i += 2;
+                            continue;
+                        }
+                        $i++;
+                        $closed = true;
+                        break;
+                    }
+                    $i++;
+                }
+                if (!$closed) {
+                    return null;
+                }
+                $out .= ' ';
+                continue;
+            }
+
+            // Block comment (reject MySQL executable comments /*!)
+            if ($ch === '/' && $next === '*') {
+                if ($i + 2 < $len && $sql[$i + 2] === '!') {
+                    return null;
+                }
+                $end = strpos($sql, '*/', $i + 2);
+                if ($end === false) {
+                    return null;
+                }
+                $out .= ' ';
+                $i = $end + 2;
+                continue;
+            }
+
+            // Line comment (-- or #)
+            if (($ch === '-' && $next === '-') || $ch === '#') {
+                $nl = strpos($sql, "\n", $i);
+                if ($nl === false) {
+                    $out .= ' ';
+                    break;
+                }
+                $out .= ' ';
+                $i = $nl + 1;
+                continue;
+            }
+
+            // PostgreSQL dollar-quoted string delimiters ($$ or $tag$)
+            if ($ch === '$' && preg_match('/^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/A', substr($sql, $i, 66))) {
+                return null;
+            }
+
+            $out .= $ch;
+            $i++;
+        }
+
+        return trim($out);
+    }
+
     public static function assertReadOnlyQuery(string $sql): void
     {
-        // Strict read-only query guard: strip string literals and comments in a single pass
-        // so quotes inside comments cannot obscure dangerous tokens.
-        $validationSql = preg_replace_callback(
-            "~'(?:''|\\\\.|[^'\\\\])*'|/\\*[\\s\\S]*?\\*/|(?:--|\\#)[^\\r\\n]*~",
-            static fn(array $m): string => str_starts_with($m[0], "'") ? "''" : ' ',
-            $sql
-        ) ?? $sql;
-        $validationSql = trim($validationSql);
+        $forbiddenPattern = '/\b(' .
+            'INSERT|UPDATE|DELETE|REPLACE|MERGE|UPSERT|DROP|TRUNCATE|ALTER|CREATE|RENAME|' .
+            'GRANT|REVOKE|LOCK|UNLOCK|CALL|DO|SET|USE|SHOW|DESCRIBE|EXPLAIN|HANDLER|' .
+            'ANALYZE|OPTIMIZE|REPAIR|FLUSH|RESET|PURGE|KILL|SHUTDOWN|INSTALL|UNINSTALL|PLUGIN|' .
+            'PREPARE|EXECUTE|EXEC|DEALLOCATE|BEGIN|COMMIT|ROLLBACK|SAVEPOINT|XA|' .
+            'INTO|OUTFILE|DUMPFILE|LOAD|LOAD_FILE|OPENROWSET|OPENDATASOURCE|OPENQUERY|OPENXML|BULK|COPY|' .
+            'PG_READ_FILE|PG_READ_BINARY_FILE|PG_LS_DIR|PG_STAT_FILE|LO_IMPORT|LO_EXPORT|DBLINK|DBLINK_EXEC|' .
+            'XP_CMDSHELL|SP_OACREATE|SP_CONFIGURE' .
+            ')\b|\bFOR\s+(?:UPDATE|SHARE|NO\s+KEY\s+UPDATE|KEY\s+SHARE)\b|\bLOCK\s+IN\s+SHARE\s+MODE\b/i';
 
-        // Block file writes, table creation (SELECT ... INTO), stored procedure calls, and MSSQL remote/bulk rowsets.
-        if (preg_match('/\bINTO\b|\bLOAD_FILE\s*\(|\bEXEC(?:UTE)?\b|\bOPENROWSET\b|\bOPENDATASOURCE\b|\bOPENQUERY\b|\bBULK\b/i', $validationSql)) {
-            throw new InvalidArgumentException('Only read-only SELECT or WITH queries are permitted on external connections');
-        }
+        foreach ([false, true] as $backslashEscapes) {
+            $validationSql = self::sanitizeSqlForValidation($sql, $backslashEscapes);
+            if ($validationSql === null) {
+                throw new InvalidArgumentException('Only read-only SELECT or WITH queries are permitted on external connections');
+            }
 
-        if (!preg_match('/^(SELECT|WITH)\b/i', $validationSql)) {
-            throw new InvalidArgumentException('Only read-only SELECT or WITH queries are permitted on external connections');
-        }
+            if (substr_count(rtrim($validationSql, "; \t\r\n"), ';') > 0) {
+                throw new InvalidArgumentException('Multiple SQL statements in a single query are not allowed');
+            }
 
-        // Check for multiple semicolon-delimited statements
-        $semiCount = substr_count(rtrim($validationSql, "; \t\r\n"), ';');
-        if ($semiCount > 0) {
-            throw new InvalidArgumentException('Multiple SQL statements in a single query are not allowed');
+            if (!preg_match('/^(SELECT|WITH)\b/i', $validationSql)) {
+                throw new InvalidArgumentException('Only read-only SELECT or WITH queries are permitted on external connections');
+            }
+
+            if (preg_match($forbiddenPattern, $validationSql)) {
+                throw new InvalidArgumentException('Only read-only SELECT or WITH queries are permitted on external connections');
+            }
         }
     }
 
@@ -364,6 +525,7 @@ class ExternalDbService
         $options[\Pdo\Mysql::ATTR_MULTI_STATEMENTS] = false;
         if (($config['ssl_mode'] ?? '') === 'require') {
             $options[\Pdo\Mysql::ATTR_SSL_CA] = '/etc/ssl/certs/ca-certificates.crt';
+            $options[\Pdo\Mysql::ATTR_SSL_VERIFY_SERVER_CERT] = true;
         }
         $pdo = new PDO("mysql:host={$host};port={$port};dbname={$dbName};charset={$charset}", $username, $password, $options);
         if (!$forWrite) {

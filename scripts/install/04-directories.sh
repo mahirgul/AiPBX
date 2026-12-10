@@ -96,7 +96,7 @@ cat > "$AIPBX_CRON_TARGET" << 'CRON'
 */10 * * * * root /usr/local/bin/cdr_qa.php >/dev/null 2>&1
 
 # AI job queue worker for pending/retried voicemail & call-analysis jobs
-* * * * * root flock -n /tmp/aipbx-ai-jobs.lock /usr/local/bin/ai_job_worker.php --drain >/dev/null 2>&1
+* * * * * root flock -n /run/aipbx-ai-jobs.lock /usr/local/bin/ai_job_worker.php --drain >/dev/null 2>&1
 
 # Scheduled tasks (System -> Scheduled tasks; sandboxed, as aipbx-task), SIP debug
 # switch-off and the night restart window (PBX settings)

@@ -88,7 +88,7 @@ final class PbxToolRegistryTest extends TestCase
         $saved = (int) $db->query("SELECT COUNT(*) FROM ai_requests WHERE intent_id = 'leave_message' AND transcript LIKE '%Lütfen geri%'")->fetchColumn();
         $this->assertSame(1, $saved);
 
-        $dnd = PbxToolRegistry::execute('set_dnd', ['extension' => '7891', 'enabled' => false, 'confirmed' => true], ['caller' => '7891']);
+        $dnd = PbxToolRegistry::execute('set_dnd', ['extension' => '7891', 'enabled' => false, 'confirmed' => true], ['caller' => '7891', 'auth_ext' => '7891']);
         $this->assertTrue($dnd['ok']);
         $this->assertSame(0, (int) $db->query("SELECT dnd_enabled FROM sys_users WHERE extension = '7891'")->fetchColumn());
 
@@ -97,29 +97,51 @@ final class PbxToolRegistryTest extends TestCase
         $pending = $db->query("SELECT revision FROM sys_pending_sync WHERE domain = 'extensions' AND entity_type = 'extension' AND entity_id = '7891'");
         $revision = $pending->fetchColumn();
         $this->assertNotFalse($revision);
-        $sameDnd = PbxToolRegistry::execute('set_dnd', ['extension' => '7891', 'enabled' => false, 'confirmed' => true], ['caller' => '7891']);
+        $sameDnd = PbxToolRegistry::execute('set_dnd', ['extension' => '7891', 'enabled' => false, 'confirmed' => true], ['caller' => '7891', 'auth_ext' => '7891']);
         $pending->execute();
         $this->assertSame($revision, $pending->fetchColumn());
 
         $this->assertTrue($sameDnd['ok']);
         $this->assertStringContainsString('disabled', $sameDnd['text']);
 
-        $missingDnd = PbxToolRegistry::execute('set_dnd', ['extension' => '7999', 'enabled' => true, 'confirmed' => true], ['caller' => '7999']);
+        $missingDnd = PbxToolRegistry::execute('set_dnd', ['extension' => '7999', 'enabled' => true, 'confirmed' => true], ['caller' => '7999', 'auth_ext' => '7999']);
         $this->assertFalse($missingDnd['ok']);
         $this->assertStringContainsString('not found', $missingDnd['text']);
 
-        $cf = PbxToolRegistry::execute('set_forward', ['extension' => '7891', 'target' => '7892', 'confirmed' => true], ['caller' => '7891']);
+        $cf = PbxToolRegistry::execute('set_forward', ['extension' => '7891', 'target' => '7892', 'confirmed' => true], ['caller' => '7891', 'auth_ext' => '7891']);
         $this->assertTrue($cf['ok']);
         $this->assertSame('7892', $db->query("SELECT call_forward_number FROM sys_users WHERE extension = '7891'")->fetchColumn());
 
-        $vm = PbxToolRegistry::execute('my_voicemails', ['extension' => '7891'], ['caller' => '7891']);
+        $vm = PbxToolRegistry::execute('my_voicemails', ['extension' => '7891'], ['caller' => '7891', 'auth_ext' => '7891']);
         $this->assertTrue($vm['ok']);
 
         $anonDnd = PbxToolRegistry::execute('set_dnd', ['extension' => '7891', 'enabled' => true, 'confirmed' => true]);
         $this->assertFalse($anonDnd['ok']);
         $this->assertStringContainsString('Permission denied', $anonDnd['text']);
 
-        $deniedDnd = PbxToolRegistry::execute('set_dnd', ['extension' => '102', 'enabled' => true, 'confirmed' => true], ['caller' => '101']);
+        // Spoofed CallerID on an unauthenticated trunk call (no auth_ext) must be denied.
+        $spoofedTrunkDnd = PbxToolRegistry::execute('set_dnd', ['extension' => '7891', 'enabled' => true, 'confirmed' => true], ['caller' => '7891']);
+        $this->assertFalse($spoofedTrunkDnd['ok']);
+        $this->assertStringContainsString('Permission denied', $spoofedTrunkDnd['text']);
+
+        $spoofedTrunkVm = PbxToolRegistry::execute('my_voicemails', ['extension' => '7891'], ['caller' => '7891']);
+        $this->assertFalse($spoofedTrunkVm['ok']);
+        $this->assertStringContainsString('Permission denied', $spoofedTrunkVm['text']);
+
+        $spoofedNav = PbxToolRegistry::execute('dial_and_navigate', ['target_number' => '100', 'requester_ext' => '7891'], ['caller' => '7891']);
+        $this->assertFalse($spoofedNav['ok']);
+        $this->assertStringContainsString('Permission denied', $spoofedNav['text']);
+
+        $mismatchedNav = PbxToolRegistry::execute('dial_and_navigate', ['target_number' => '100', 'requester_ext' => '7891'], ['caller' => '101', 'auth_ext' => '101']);
+        $this->assertFalse($mismatchedNav['ok']);
+        $this->assertStringContainsString('Permission denied', $mismatchedNav['text']);
+
+        // String 'false' for confirmed must not coerce cleanly to boolean true.
+        $stringFalseConfirm = PbxToolRegistry::execute('set_dnd', ['extension' => '7891', 'enabled' => true, 'confirmed' => 'false'], ['caller' => '7891', 'auth_ext' => '7891']);
+        $this->assertFalse($stringFalseConfirm['ok']);
+        $this->assertStringContainsString('confirmation', $stringFalseConfirm['text']);
+
+        $deniedDnd = PbxToolRegistry::execute('set_dnd', ['extension' => '102', 'enabled' => true, 'confirmed' => true], ['caller' => '101', 'auth_ext' => '101']);
         $this->assertFalse($deniedDnd['ok']);
         $this->assertStringContainsString('Permission denied', $deniedDnd['text']);
 
@@ -134,7 +156,7 @@ final class PbxToolRegistryTest extends TestCase
         $this->assertFalse($anonCancel['ok']);
         $this->assertStringContainsString('Permission denied', $anonCancel['text']);
 
-        $deniedCancel = PbxToolRegistry::execute('reminder_cancel', ['id' => (int) $rem['id'], 'confirmed' => true], ['caller' => '999']);
+        $deniedCancel = PbxToolRegistry::execute('reminder_cancel', ['id' => (int) $rem['id'], 'confirmed' => true], ['caller' => '999', 'auth_ext' => '999']);
         $this->assertFalse($deniedCancel['ok']);
         $this->assertStringContainsString('Permission denied', $deniedCancel['text']);
     }

@@ -15,6 +15,7 @@ final class PluginCatalogSignatureTest extends TestCase
     private string $keyBefore;
     private string|false $dirBefore;
     private string $settingBefore;
+    private string $watermarkBefore;
     /** @var array<string, string|null> */
     private array $files = [];
 
@@ -30,7 +31,9 @@ final class PluginCatalogSignatureTest extends TestCase
         $this->dirBefore = getenv('AIPBX_CUSTOM_PLUGINS_DIR');
         putenv('AIPBX_CUSTOM_PLUGINS_DIR=' . $this->dir);
         $this->settingBefore = (string) getSystemSetting('plugins_community_catalog', '0');
+        $this->watermarkBefore = (string) getSystemSetting('plugins_catalog_min_generated', '0');
         setSystemSetting('plugins_community_catalog', '1');
+        setSystemSetting('plugins_catalog_min_generated', '0');
         PluginManager::$fetch = fn(string $url): ?string => $this->files[basename($url)] ?? null;
     }
 
@@ -39,6 +42,7 @@ final class PluginCatalogSignatureTest extends TestCase
         PluginManager::$fetch = null;
         PluginManager::$catalogKey = $this->keyBefore;
         setSystemSetting('plugins_community_catalog', $this->settingBefore);
+        setSystemSetting('plugins_catalog_min_generated', $this->watermarkBefore);
         putenv($this->dirBefore === false ? 'AIPBX_CUSTOM_PLUGINS_DIR' : 'AIPBX_CUSTOM_PLUGINS_DIR=' . $this->dirBefore);
         PluginManager::resetCache();
         exec('rm -rf ' . escapeshellarg($this->dir));
@@ -137,5 +141,48 @@ final class PluginCatalogSignatureTest extends TestCase
         }
         $secret = base64_decode(trim((string) file_get_contents($keyFile)), true);
         $this->assertSame($this->keyBefore, base64_encode(sodium_crypto_sign_publickey_from_secretkey($secret)), 'the pinned public key belongs to the signing key');
+    }
+
+    public function testExpiredCatalogIsRefusedWhileFutureExpiresIsAccepted(): void
+    {
+        $expiredJson = json_encode([
+            'generated' => 100,
+            'expires' => time() - 60,
+            'plugins' => [['slug' => 'expired-one', 'version' => '1.0.0', 'sha256' => str_repeat('b', 64)]],
+        ]);
+        $this->files = [
+            'catalog.json' => $expiredJson,
+            'catalog.json.sig' => base64_encode(sodium_crypto_sign_detached((string) $expiredJson, $this->secret)),
+        ];
+        $this->assertSame([], $this->listed());
+        $this->assertSame('0', (string) getSystemSetting('plugins_catalog_min_generated', '0'));
+
+        $validJson = json_encode([
+            'generated' => 200,
+            'expires' => time() + 3600,
+            'plugins' => [['slug' => 'fresh-one', 'version' => '1.0.0', 'sha256' => str_repeat('c', 64)]],
+        ]);
+        $this->files = [
+            'catalog.json' => $validJson,
+            'catalog.json.sig' => base64_encode(sodium_crypto_sign_detached((string) $validJson, $this->secret)),
+        ];
+        $this->assertSame(['fresh-one'], $this->listed());
+        $this->assertSame('200', (string) getSystemSetting('plugins_catalog_min_generated', '0'));
+    }
+
+    public function testRollbackRefusedEvenAfterCatalogCacheUnlink(): void
+    {
+        $this->publish('new-one', 700);
+        $this->assertSame(['new-one'], $this->listed());
+        $this->assertSame('700', (string) getSystemSetting('plugins_catalog_min_generated', '0'));
+
+        // Simulate toggling catalog off/on or deleting .catalog.json
+        @unlink($this->dir . '/.catalog.json');
+        $this->publish('old-one', 600);
+        $this->assertSame([], $this->listed());
+
+        $this->publish('newer-one', 800);
+        $this->assertSame(['newer-one'], $this->listed());
+        $this->assertSame('800', (string) getSystemSetting('plugins_catalog_min_generated', '0'));
     }
 }

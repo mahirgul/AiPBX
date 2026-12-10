@@ -182,6 +182,7 @@ class CallTools:
                 "caller_name": s.caller_name,
                 "did": s.did,
                 "verified_customer": s.verified_customer,
+                "auth_ext": getattr(s, "auth_ext", ""),
             })
             action = res.get("action") or {}
             if res.get("ok") and isinstance(action, dict):

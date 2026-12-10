@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -320,5 +321,119 @@ func TestLdapStopDoesNotWaitForAnIdlePhone(t *testing.T) {
 	if _, err := c.Search(ldap.NewSearchRequest(ldapBaseDN, ldap.ScopeSingleLevel, ldap.NeverDerefAliases, 0, 0, false,
 		"(objectClass=*)", nil, nil)); err == nil {
 		t.Fatal("a connection left over after stop still reads the phonebook")
+	}
+}
+
+func TestLdapRejectsOversizedAndDeeplyNestedFilters(t *testing.T) {
+	if validLdapFilter("(" + strings.Repeat("a", 1025) + ")") {
+		t.Fatal("oversized filter > 1024 accepted")
+	}
+	if validLdapFilter(strings.Repeat("(", 17) + "cn=a" + strings.Repeat(")", 17)) {
+		t.Fatal("filter nesting depth > 16 accepted")
+	}
+	if !validLdapFilter(strings.Repeat("(", 16) + "cn=a" + strings.Repeat(")", 16)) {
+		t.Fatal("filter nesting depth 16 rejected")
+	}
+
+	plain := freePort(t)
+	t.Setenv("CREDENTIALS_DIRECTORY", "")
+	t.Setenv("LDAP_PORT", plain)
+	l := &LdapDirectory{load: func() ([]ldapEntry, error) { return testEntries(), nil }, bound: map[string]bool{},
+		settings: ldapSettings{Enabled: true, Password: "s3cret"}}
+	l.start()
+	defer l.stop()
+
+	c := dialUntil(t, func() (*ldap.Conn, error) { return ldap.DialURL("ldap://127.0.0.1:" + plain) })
+	defer c.Close()
+	if err := c.Bind(ldapBindDN, "s3cret"); err != nil {
+		t.Fatalf("bind: %v", err)
+	}
+	deep := strings.Repeat("(&", 17) + "(cn=a)" + strings.Repeat(")", 17)
+	if _, err := c.Search(ldap.NewSearchRequest(ldapBaseDN, ldap.ScopeSingleLevel, ldap.NeverDerefAliases, 0, 0, false,
+		deep, nil, nil)); !ldap.IsErrorWithCode(err, ldap.LDAPResultProtocolError) {
+		t.Fatalf("deep filter: want protocol error, got %v", err)
+	}
+	big := "(cn=" + strings.Repeat("a", 1025) + ")"
+	if _, err := c.Search(ldap.NewSearchRequest(ldapBaseDN, ldap.ScopeSingleLevel, ldap.NeverDerefAliases, 0, 0, false,
+		big, nil, nil)); !ldap.IsErrorWithCode(err, ldap.LDAPResultProtocolError) {
+		t.Fatalf("oversized filter: want protocol error, got %v", err)
+	}
+}
+
+func TestLdapFailedBindRateLimitingAndReset(t *testing.T) {
+	plain := freePort(t)
+	t.Setenv("CREDENTIALS_DIRECTORY", "")
+	t.Setenv("LDAP_PORT", plain)
+	l := &LdapDirectory{load: func() ([]ldapEntry, error) { return testEntries(), nil }, bound: map[string]bool{},
+		settings: ldapSettings{Enabled: true, Password: "s3cret"}}
+	l.start()
+	defer l.stop()
+
+	// 4 failures then a valid bind succeeds and clears the counter.
+	c1 := dialUntil(t, func() (*ldap.Conn, error) { return ldap.DialURL("ldap://127.0.0.1:" + plain) })
+	for i := 0; i < 4; i++ {
+		if err := c1.Bind(ldapBindDN, "wrong"); !ldap.IsErrorWithCode(err, ldap.LDAPResultInvalidCredentials) {
+			t.Fatalf("attempt %d: want invalid credentials, got %v", i+1, err)
+		}
+	}
+	if err := c1.Bind(ldapBindDN, "s3cret"); err != nil {
+		t.Fatalf("valid bind after 4 failures should succeed: %v", err)
+	}
+	c1.Close()
+
+	// 5 failures within 60s locks out the 6th bind even with valid credentials.
+	c2 := dialUntil(t, func() (*ldap.Conn, error) { return ldap.DialURL("ldap://127.0.0.1:" + plain) })
+	defer c2.Close()
+	for i := 0; i < 5; i++ {
+		if err := c2.Bind(ldapBindDN, "wrong"); !ldap.IsErrorWithCode(err, ldap.LDAPResultInvalidCredentials) {
+			t.Fatalf("attempt %d: want invalid credentials, got %v", i+1, err)
+		}
+	}
+	if err := c2.Bind(ldapBindDN, "s3cret"); !ldap.IsErrorWithCode(err, ldap.LDAPResultBusy) {
+		t.Fatalf("6th bind after 5 failures: want rate-limit refusal (busy), got %v", err)
+	}
+}
+
+func TestLdapStartTLSResetsPriorAuthAndRequireTLS(t *testing.T) {
+	dir := t.TempDir()
+	pool := writeTestCert(t, dir)
+	plain, secure := freePort(t), freePort(t)
+	t.Setenv("CREDENTIALS_DIRECTORY", dir)
+	t.Setenv("LDAP_PORT", plain)
+	t.Setenv("LDAPS_PORT", secure)
+	t.Setenv("LDAP_BIND_HOST", "127.0.0.1")
+
+	l := &LdapDirectory{load: func() ([]ldapEntry, error) { return testEntries(), nil }, bound: map[string]bool{},
+		settings: ldapSettings{Enabled: true, Password: "s3cret"}}
+	l.start()
+	defer l.stop()
+	trust := &tls.Config{RootCAs: pool, ServerName: "pbx.test"}
+
+	// RFC 4511 §4.14: StartTLS resets prior bound state.
+	c := dialUntil(t, func() (*ldap.Conn, error) { return ldap.DialURL("ldap://127.0.0.1:" + plain) })
+	if err := c.Bind(ldapBindDN, "s3cret"); err != nil {
+		t.Fatalf("plain bind: %v", err)
+	}
+	if err := c.StartTLS(trust); err != nil {
+		t.Fatalf("StartTLS: %v", err)
+	}
+	if _, err := c.Search(ldap.NewSearchRequest(ldapBaseDN, ldap.ScopeSingleLevel, ldap.NeverDerefAliases, 0, 0, false,
+		"(objectClass=*)", nil, nil)); !ldap.IsErrorWithCode(err, ldap.LDAPResultInsufficientAccessRights) {
+		t.Fatalf("search after StartTLS without rebind: want insufficient access rights, got %v", err)
+	}
+	c.Close()
+
+	// LDAP_REQUIRE_TLS=1 blocks cleartext bind while allowing StartTLS and LDAPS.
+	t.Setenv("LDAP_REQUIRE_TLS", "1")
+	c2 := dialUntil(t, func() (*ldap.Conn, error) { return ldap.DialURL("ldap://127.0.0.1:" + plain) })
+	defer c2.Close()
+	if err := c2.Bind(ldapBindDN, "s3cret"); !ldap.IsErrorWithCode(err, ldap.LDAPResultConfidentialityRequired) {
+		t.Fatalf("plain bind with LDAP_REQUIRE_TLS=1: want confidentiality required, got %v", err)
+	}
+	if err := c2.StartTLS(trust); err != nil {
+		t.Fatalf("StartTLS with LDAP_REQUIRE_TLS=1: %v", err)
+	}
+	if err := c2.Bind(ldapBindDN, "s3cret"); err != nil {
+		t.Fatalf("bind after StartTLS with LDAP_REQUIRE_TLS=1: %v", err)
 	}
 }

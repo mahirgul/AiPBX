@@ -44,7 +44,7 @@ jobs:
               if (/^(docs\/|[^/]+\.md$)/.test(p)) return null;
               if (/^web\/lang\//.test(p)) return 'translations';
               const m = p.match(/^plugins\/([^/]+)\//);
-              if (m) return `plugin:${m[1]}`;
+              if (m) return `plugin:${m[1].replace(/[^A-Za-z0-9._-]/g, '')}`;
               if (/^(install\.sh|conf\/|scripts\/)/.test(p)) return 'installer/system';
               if (/^\.github\//.test(p)) return 'ci';
               const top = p.split('/')[0];

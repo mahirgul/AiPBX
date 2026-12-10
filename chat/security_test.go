@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"mime/multipart"
 	"net/http"
@@ -212,6 +213,165 @@ func TestWebSocketCheckOrigin(t *testing.T) {
 	req.Header.Set("X-Forwarded-Host", "pbx.example.com")
 	if upgrader.CheckOrigin(req) {
 		t.Fatal("foreign Origin must be rejected")
+	}
+
+	// Non-HTTP(S) schemes: rejected
+	for _, bad := range []string{"ws://pbx.example.com", "javascript://pbx.example.com", "file://localhost"} {
+		req = httptest.NewRequest("GET", "http://127.0.0.1:8086/ws", nil)
+		req.Header.Set("Origin", bad)
+		req.Header.Set("X-Forwarded-Host", "pbx.example.com")
+		if upgrader.CheckOrigin(req) {
+			t.Fatalf("non-HTTP(S) Origin %q must be rejected", bad)
+		}
+	}
+
+	// Loopback Origin against non-loopback target host (X-Forwarded-Host): rejected
+	for _, loop := range []string{"http://localhost:3000", "http://127.0.0.1:8080", "http://[::1]:5173"} {
+		req = httptest.NewRequest("GET", "http://127.0.0.1:8086/ws", nil)
+		req.Header.Set("Origin", loop)
+		req.Header.Set("X-Forwarded-Host", "pbx.example.com")
+		if upgrader.CheckOrigin(req) {
+			t.Fatalf("loopback Origin %q must be rejected against non-loopback target host", loop)
+		}
+	}
+
+	// Loopback Origin against loopback target host: allowed
+	for _, loop := range []string{"http://localhost:3000", "http://127.0.0.1:8080", "http://[::1]:5173"} {
+		req = httptest.NewRequest("GET", "http://127.0.0.1:8086/ws", nil)
+		req.Header.Set("Origin", loop)
+		if !upgrader.CheckOrigin(req) {
+			t.Fatalf("loopback Origin %q should be allowed against loopback target host", loop)
+		}
+	}
+}
+
+func TestSameHostCORSAndMediaCSP(t *testing.T) {
+	srv := &Server{cfg: &Config{SecretKey: "test-secret", UploadDir: t.TempDir()}}
+	handler := srv.authMiddleware(func(w http.ResponseWriter, r *http.Request, user *User) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	// Same host via X-Forwarded-Host reflects exact Origin + Vary: Origin
+	req := httptest.NewRequest(http.MethodOptions, "http://127.0.0.1:8086/chat/api/me", nil)
+	req.Header.Set("Origin", "https://pbx.example.com")
+	req.Header.Set("X-Forwarded-Host", "pbx.example.com")
+	rr := httptest.NewRecorder()
+	handler(rr, req)
+	if got := rr.Header().Get("Access-Control-Allow-Origin"); got != "https://pbx.example.com" {
+		t.Fatalf("same-host CORS header = %q, want https://pbx.example.com", got)
+	}
+	if rr.Header().Get("Vary") != "Origin" {
+		t.Fatalf("Vary header = %q, want Origin", rr.Header().Get("Vary"))
+	}
+
+	// Foreign Origin gets no Access-Control-Allow-Origin (never *)
+	req = httptest.NewRequest(http.MethodOptions, "http://127.0.0.1:8086/chat/api/me", nil)
+	req.Header.Set("Origin", "https://evil.example.com")
+	req.Header.Set("X-Forwarded-Host", "pbx.example.com")
+	rr = httptest.NewRecorder()
+	handler(rr, req)
+	if got := rr.Header().Get("Access-Control-Allow-Origin"); got != "" {
+		t.Fatalf("foreign Origin should not get Access-Control-Allow-Origin, got %q", got)
+	}
+
+	// Native app (no Origin) gets no Access-Control-Allow-Origin
+	req = httptest.NewRequest(http.MethodOptions, "http://127.0.0.1:8086/chat/api/me", nil)
+	rr = httptest.NewRecorder()
+	handler(rr, req)
+	if got := rr.Header().Get("Access-Control-Allow-Origin"); got != "" {
+		t.Fatalf("empty Origin should not get Access-Control-Allow-Origin, got %q", got)
+	}
+
+	// HandleMedia emits sandbox CSP + same-host CORS
+	req = httptest.NewRequest(http.MethodGet, "/chat/media/images/nonexistent.jpg", nil)
+	req.Header.Set("Origin", "https://evil.example.com")
+	req.Header.Set("X-Forwarded-Host", "pbx.example.com")
+	rr = httptest.NewRecorder()
+	srv.HandleMedia(rr, req, &User{ID: 1, Extension: "1001"})
+	if csp := rr.Header().Get("Content-Security-Policy"); csp != "default-src 'none'; sandbox" {
+		t.Fatalf("HandleMedia CSP = %q", csp)
+	}
+	if acao := rr.Header().Get("Access-Control-Allow-Origin"); acao != "" {
+		t.Fatalf("HandleMedia foreign Access-Control-Allow-Origin = %q", acao)
+	}
+}
+
+func TestHandleUploadSecurityHardening(t *testing.T) {
+	dir := t.TempDir()
+	srv := &Server{cfg: &Config{SecretKey: "test-secret", UploadDir: dir}}
+	user := &User{ID: 1, Extension: "19000", FullName: "Test Admin"}
+
+	postFile := func(filename string, content []byte) *httptest.ResponseRecorder {
+		body := &bytes.Buffer{}
+		mw := multipart.NewWriter(body)
+		part, err := mw.CreateFormFile("file", filename)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = part.Write(content)
+		_ = mw.Close()
+		req := httptest.NewRequest(http.MethodPost, "/api/upload", body)
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		rr := httptest.NewRecorder()
+		srv.HandleUpload(rr, req, user)
+		return rr
+	}
+
+	// Reject spoofed magic bytes for PDF, OOXML/ZIP, OLE2
+	for _, tc := range []struct {
+		name    string
+		content []byte
+	}{
+		{"fake.pdf", []byte("MZ\x90\x00not a pdf")},
+		{"fake.docx", []byte("not a zip archive")},
+		{"fake.xlsx", []byte("<html>not xlsx</html>")},
+		{"fake.zip", []byte("plain text zip")},
+		{"fake.doc", []byte("not ole2")},
+		{"fake.xls", []byte("MZnot ole2")},
+	} {
+		rr := postFile(tc.name, tc.content)
+		if rr.Code != http.StatusBadRequest {
+			t.Fatalf("%s: expected 400 for invalid magic bytes, got %d (%s)", tc.name, rr.Code, rr.Body.String())
+		}
+	}
+
+	// Verify sanitizeUploadFilename directly for traversal, backslashes, and \r\n\x00/control chars
+	if got := sanitizeUploadFilename("../../dir/report\r\n\x00.pdf"); got != "report.pdf" {
+		t.Fatalf("sanitizeUploadFilename = %q, want report.pdf", got)
+	}
+	if got := sanitizeUploadFilename(`C:\fakepath\photo` + "\x1b" + `.jpg`); got != "photo.jpg" {
+		t.Fatalf("sanitizeUploadFilename windows path = %q, want photo.jpg", got)
+	}
+
+	// Valid PDF with traversal in filename -> sanitized file_name
+	rr := postFile("../../dir/report.pdf", []byte("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n"))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("valid pdf rejected: %d %s", rr.Code, rr.Body.String())
+	}
+	var out map[string]interface{}
+	if err := json.Unmarshal(rr.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out["file_name"] != "report.pdf" {
+		t.Fatalf("sanitized file_name = %q, want report.pdf", out["file_name"])
+	}
+
+	// Valid OOXML/ZIP and OLE2 succeed
+	if rr := postFile("archive.docx", []byte("PK\x03\x04dummy-ooxml-content")); rr.Code != http.StatusOK {
+		t.Fatalf("valid docx rejected: %d %s", rr.Code, rr.Body.String())
+	}
+	if rr := postFile("legacy.doc", []byte("\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1dummy-ole2")); rr.Code != http.StatusOK {
+		t.Fatalf("valid doc rejected: %d %s", rr.Code, rr.Body.String())
+	}
+
+	// CHAT_MAX_STORAGE_BYTES cap rejects upload that would exceed limit
+	used, err := localDirBytes(dir)
+	if err != nil || used == 0 {
+		t.Fatalf("localDirBytes = %d, %v", used, err)
+	}
+	t.Setenv("CHAT_MAX_STORAGE_BYTES", strconv.FormatInt(used+10, 10))
+	if rr := postFile("overcap.pdf", []byte("%PDF-1.7\n0123456789abcdef")); rr.Code != http.StatusInsufficientStorage {
+		t.Fatalf("over-cap upload: got %d, want 507 (%s)", rr.Code, rr.Body.String())
 	}
 }
 

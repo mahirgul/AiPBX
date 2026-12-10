@@ -193,8 +193,8 @@ class VpnService
 
     public static function profileQr(string $content): string
     {
-        $options = new QROptions(['outputInterface' => QRMarkupSVG::class, 'outputBase64' => true, 'eccLevel' => EccLevel::L, 'addQuietzone' => true, 'scale' => 5]);
-        return (new QRCode($options))->render($content);
+        require_once __DIR__ . '/QrCodeRenderer.php';
+        return QrCodeRenderer::renderSvgDataUri($content, true);
     }
 
     /**

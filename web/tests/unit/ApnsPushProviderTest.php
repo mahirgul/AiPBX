@@ -190,7 +190,14 @@ final class ApnsPushProviderTest extends TestCase
         $res = PushSettingsService::saveSettings($base);
         $this->assertTrue($res['success'], $res['error'] ?? '');
 
-        $this->assertSame(trim($pem), (string) getSystemSetting('push_apns_key', ''));
+        $storedKey = (string) getSystemSetting('push_apns_key', '');
+        $this->assertStringStartsWith('sb1:', $storedKey);
+        require_once __DIR__ . '/../../src/secret_box.php';
+        $this->assertSame(trim($pem), SecretBox::decrypt($storedKey));
+
+        $loadedProvider = new \App\Services\Push\ApnsPushProvider();
+        $this->assertTrue($loadedProvider->isConfigured());
+
         $this->assertSame('ABC123DEFG', (string) getSystemSetting('push_apns_key_id', ''));
         $this->assertSame('sandbox', (string) getSystemSetting('push_apns_environment', ''));
 

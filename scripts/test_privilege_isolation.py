@@ -372,11 +372,18 @@ class PrivilegeIsolationTest(unittest.TestCase):
         # vpn must expose peer-rotate-psk in allowlist
         self.assertIn('peer-rotate-psk', priv_sh)
 
-        # update subcommands enforce shared locks and validate scheduled policy arguments
-        self.assertIn('check_update_idle', priv_sh)
-        self.assertIn('/run/aipbx-auto-update.lock', priv_sh)
-        self.assertIn('/usr/local/sbin/aipbx-system-state update-policy', priv_sh)
-        self.assertIn('/usr/local/sbin/aipbx-auto-update --run-now', priv_sh)
+        # update subcommands dispatch through aipbx-priv.d/update.sh, enforce shared locks, and validate policy args
+        self.assertRegex(priv_sh, r'\n    update\)\n        load update\n')
+        update_sh = (ROOT_DIR / 'conf/sbin/aipbx-priv.d/update.sh').read_text()
+        self.assertIn('priv_update_check_idle', update_sh)
+        self.assertIn('/run/aipbx-auto-update.lock', update_sh)
+        self.assertIn('/usr/local/sbin/aipbx-system-state update-policy', update_sh)
+        self.assertIn('/usr/local/sbin/aipbx-auto-update --run-now', update_sh)
+
+        # ai subcommands dispatch through aipbx-priv.d/ai.sh
+        self.assertRegex(priv_sh, r'\n    ai\)\n        load ai\n')
+        ai_sh = (ROOT_DIR / 'conf/sbin/aipbx-priv.d/ai.sh').read_text()
+        self.assertIn('/usr/local/sbin/aipbx-ai-setup', ai_sh)
 
         # ha subcommands enforce argument checks, shared update locks, and systemd-run dispatch
         ha_sh = (ROOT_DIR / 'conf/sbin/aipbx-priv.d/ha.sh').read_text()

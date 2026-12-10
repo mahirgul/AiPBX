@@ -55,13 +55,14 @@ fi
 chown root:www-data /etc/aipbx/ai.token
 chmod 640 /etc/aipbx/ai.token
 
+[[ ! -L /etc/aipbx/ari.token ]] || rm -f /etc/aipbx/ari.token
 if [[ ! -s /etc/aipbx/ari.token ]]; then
     (umask 077; openssl rand -hex 24 > /etc/aipbx/ari.token)
 fi
-chown root:asterisk /etc/aipbx/ari.token 2>/dev/null || chown root:root /etc/aipbx/ari.token
-chmod 640 /etc/aipbx/ari.token
+chown root:root /etc/aipbx/ari.token
+chmod 0600 /etc/aipbx/ari.token
 
-if [[ -f /etc/asterisk/ari.conf ]] && ! grep -q '^\[aipbx_ai\]' /etc/asterisk/ari.conf; then
+if [[ -f /etc/asterisk/ari.conf && ! -L /etc/asterisk/ari.conf ]] && ! grep -q '^\[aipbx_ai\]' /etc/asterisk/ari.conf; then
     ARI_PW=$(cat /etc/aipbx/ari.token)
     sed -i 's/^enabled = no/enabled = yes/' /etc/asterisk/ari.conf
     cat >> /etc/asterisk/ari.conf << ARIEOF
@@ -72,6 +73,10 @@ read_only = no
 password = ${ARI_PW}
 password_format = plain
 ARIEOF
+fi
+if [[ -f /etc/asterisk/ari.conf && ! -L /etc/asterisk/ari.conf ]]; then
+    chown asterisk:root /etc/asterisk/ari.conf
+    chmod 0600 /etc/asterisk/ari.conf
 fi
 # An upgrade restarts Asterisk in step 9, before this step has written the ARI user: Asterisk then
 # has no "aipbx_ai" user and every AI call ends with "Stasis app 'aipbx-ai' doesn't exist".

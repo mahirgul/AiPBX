@@ -89,7 +89,7 @@ final class ExternalDbServiceTest extends TestCase
             'name' => 'Test MySQL',
             'driver' => 'mysql',
             'host' => getenv('DB_HOST') ?: '127.0.0.1',
-            'port' => 3306,
+            'port' => (int)(getenv('DB_PORT') ?: 3306),
             'database_name' => getenv('DB_NAME') ?: 'asterisk_test',
             'username' => getenv('DB_USER') ?: 'root',
             'password' => getenv('DB_PASS') ?: '',
@@ -110,7 +110,7 @@ final class ExternalDbServiceTest extends TestCase
             'name' => 'Test MySQL 2',
             'driver' => 'mysql',
             'host' => getenv('DB_HOST') ?: '127.0.0.1',
-            'port' => 3306,
+            'port' => (int)(getenv('DB_PORT') ?: 3306),
             'database_name' => getenv('DB_NAME') ?: 'asterisk_test',
             'username' => getenv('DB_USER') ?: 'root',
             'password' => getenv('DB_PASS') ?: '',
@@ -129,7 +129,7 @@ final class ExternalDbServiceTest extends TestCase
         $res = ExternalDbService::testConnection([
             'driver' => 'mysql',
             'host' => getenv('DB_HOST') ?: '127.0.0.1',
-            'port' => 3306,
+            'port' => (int)(getenv('DB_PORT') ?: 3306),
             'database_name' => getenv('DB_NAME') ?: 'asterisk_test',
             'username' => getenv('DB_USER') ?: 'root',
             'password' => getenv('DB_PASS') ?: '',
@@ -146,7 +146,7 @@ final class ExternalDbServiceTest extends TestCase
             'name' => 'Test MySQL Query',
             'driver' => 'mysql',
             'host' => getenv('DB_HOST') ?: '127.0.0.1',
-            'port' => 3306,
+            'port' => (int)(getenv('DB_PORT') ?: 3306),
             'database_name' => getenv('DB_NAME') ?: 'asterisk_test',
             'username' => getenv('DB_USER') ?: 'root',
             'password' => getenv('DB_PASS') ?: '',
@@ -207,6 +207,19 @@ final class ExternalDbServiceTest extends TestCase
         $this->assertSame('odbc', $odbcRequire['backend']);
         $this->assertSame('odbc:Driver=FreeTDS;Server=sql.example.com;Port=1433;Database=crm_db;TDS_Version=7.4;Encrypt=Yes', $odbcRequire['dsn']);
 
+        // ssl_mode=require must still choose encrypted ODBC even when pdo_dblib is also present
+        $requireWithBoth = ExternalDbService::mssqlDsn(['ssl_mode' => 'require'] + $cfg, true, true);
+        $this->assertSame('odbc', $requireWithBoth['backend']);
+        $this->assertStringContainsString(';Encrypt=Yes', $requireWithBoth['dsn']);
+
+        // ssl_mode=require must refuse silent cleartext downgrade to pdo_dblib when pdo_odbc is unavailable
+        try {
+            ExternalDbService::mssqlDsn(['ssl_mode' => 'require'] + $cfg, true, false);
+            $this->fail('Expected RuntimeException when ssl_mode=require without pdo_odbc');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('pdo_odbc', $e->getMessage());
+        }
+
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('php-sybase');
         $this->expectExceptionMessage('tdsodbc');
@@ -229,6 +242,12 @@ final class ExternalDbServiceTest extends TestCase
             "SELECT * FROM OPENDATASOURCE('SQLNCLI', 'Data Source=evil')",
             "SELECT * FROM OPENROWSET(BULK '/etc/passwd', SINGLE_CLOB) AS x",
             "SELECT /* ' */ * INTO evil FROM users /* ' */",
+            "SELECT * FROM customers /*!50000 INTO OUTFILE '/tmp/pwn' */",
+            "SELECT \$\$ ; DROP TABLE sys_users; \$\$",
+            "SELECT \$tag\$ ; DROP TABLE sys_users; \$tag\$",
+            "SELECT 'a\\' ; DROP TABLE sys_users -- '",
+            "SELECT * FROM customers FOR UPDATE",
+            "SELECT * FROM pg_read_file('/etc/passwd')",
         ];
 
         foreach ($blocked as $sql) {

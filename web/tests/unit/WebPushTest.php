@@ -94,6 +94,17 @@ final class WebPushTest extends TestCase
         $this->assertFalse(WebPushProvider::isValidEndpoint('https://10.0.0.5/push'));
         $this->assertFalse(WebPushProvider::isValidEndpoint('https://localhost/push'));
         $this->assertFalse(WebPushProvider::isValidEndpoint('https://pbx.local/push'));
+        $this->assertFalse(WebPushProvider::isValidEndpoint('https://[::1]/push'));
+        $this->assertFalse(WebPushProvider::isValidEndpoint('https://[::ffff:127.0.0.1]/push'));
+        $this->assertFalse(WebPushProvider::isValidEndpoint('https://[fe80::1]/push'));
+        $this->assertFalse(WebPushProvider::isValidEndpoint('https://169.254.169.254/latest/meta-data/'));
+        $this->assertFalse(WebPushProvider::isValidEndpoint('https://100.100.100.200/latest/meta-data/'));
+        $this->assertFalse(WebPushProvider::isValidEndpoint('https://localhost.localdomain/push'));
+        $this->assertFalse(WebPushProvider::isValidEndpoint('https://metadata.goog/push'));
+        $this->assertFalse(WebPushProvider::isValidEndpoint('https://user:pass@fcm.googleapis.com/push'));
+        $resolve = null;
+        $this->assertFalse(WebPushProvider::isValidEndpoint('https://127.0.0.1/push', $resolve, true));
+        $this->assertSame([], $resolve);
     }
 
     public function testProviderConfigurationState(): void

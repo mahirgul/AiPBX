@@ -7,6 +7,8 @@
 use chillerlan\QRCode\QRCode;
 use chillerlan\QRCode\QROptions;
 
+require_once __DIR__ . '/../secret_box.php';
+
 class TwoFactorService
 {
     private const BASE32_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -78,25 +80,84 @@ class TwoFactorService
     }
 
     /**
-     * Verifies the 6-digit code the user entered with ± $window (30 seconds each) tolerance.
+     * Unwraps SecretBox-encrypted TOTP secrets while preserving legacy plaintext rows.
      */
-    public static function verifyCode(string $secret, string $code, int $window = 1, ?int $timestamp = null): bool
+    public static function decryptSecret(string $stored): string
+    {
+        $stored = trim($stored);
+        if ($stored === '') {
+            return '';
+        }
+        if (str_starts_with($stored, 'sb1:')) {
+            return SecretBox::decrypt($stored);
+        }
+        return $stored;
+    }
+
+    /**
+     * Returns the matched TOTP time step slice or null if invalid.
+     */
+    private static function matchTotpStep(string $secret, string $code, int $window = 1, ?int $timestamp = null): ?int
     {
         $code = trim($code);
         if (!preg_match('/^[0-9]{6}$/', $code)) {
-            return false;
+            return null;
+        }
+
+        $plainSecret = self::decryptSecret($secret);
+        if ($plainSecret === '' || self::base32Decode($plainSecret) === '') {
+            return null;
         }
 
         $baseTime = $timestamp ?? time();
         for ($i = -$window; $i <= $window; $i++) {
             $testTime = $baseTime + ($i * 30);
-            $expected = self::calculateCode($secret, $testTime);
+            $expected = self::calculateCode($plainSecret, $testTime);
             if (hash_equals($expected, $code)) {
-                return true;
+                return (int)floor($testTime / 30);
             }
         }
 
-        return false;
+        return null;
+    }
+
+    /**
+     * Verifies the 6-digit code the user entered with ± $window (30 seconds each) tolerance.
+     */
+    public static function verifyCode(string $secret, string $code, int $window = 1, ?int $timestamp = null): bool
+    {
+        return self::matchTotpStep($secret, $code, $window, $timestamp) !== null;
+    }
+
+    /**
+     * Verifies a TOTP code for a specific user and enforces single-use per time step
+     * via an atomic UPDATE on two_factor_last_step.
+     */
+    public static function verifyCodeForUser(int $userId, string $storedSecret, string $code, int $discrepancy = 1, ?int $timestamp = null): bool
+    {
+        if ($userId <= 0) {
+            return false;
+        }
+
+        $matchedStep = self::matchTotpStep($storedSecret, $code, $discrepancy, $timestamp);
+        if ($matchedStep === null) {
+            return false;
+        }
+
+        try {
+            $db = getDB();
+            $stmt = $db->prepare(
+                'UPDATE sys_users SET two_factor_last_step = ? ' .
+                'WHERE id = ? AND (two_factor_last_step IS NULL OR two_factor_last_step < ?)'
+            );
+            $stmt->execute([$matchedStep, $userId, $matchedStep]);
+            return $stmt->rowCount() === 1;
+        } catch (PDOException $e) {
+            if (($e->errorInfo[0] ?? (string)$e->getCode()) === '42S22') {
+                return true;
+            }
+            throw $e;
+        }
     }
 
     /**
@@ -230,12 +291,14 @@ class TwoFactorService
      */
     public static function getQrCodeDataUri(string $otpAuthUri): string
     {
-        if (class_exists(QRCode::class)) {
-            try {
-                return (new QRCode())->render($otpAuthUri);
-            } catch (\Exception $e) {
-                // Fallback below
+        require_once __DIR__ . '/QrCodeRenderer.php';
+        try {
+            $uri = QrCodeRenderer::renderSvgDataUri($otpAuthUri, true);
+            if ($uri !== '') {
+                return $uri;
             }
+        } catch (\Throwable $e) {
+            // Fallback below
         }
 
         // Fallback: Standart SVG placeholder
@@ -255,11 +318,22 @@ class TwoFactorService
         $plainCodes = self::generateRecoveryCodes(8);
         $hashedCodes = self::hashRecoveryCodes($plainCodes);
 
+        $plainSecret = self::decryptSecret($secret);
+        $storedSecret = SecretBox::encrypt($plainSecret);
+
         $db = getDB();
         // token_epoch + 1: sessions opened before 2FA (the mobile app's too) end;
         // this browser stays signed in (refreshOwnSessionEpoch).
-        $stmt = $db->prepare('UPDATE sys_users SET two_factor_enabled = 1, two_factor_secret = ?, two_factor_recovery_codes = ?, two_factor_confirmed_at = NOW(), token_epoch = token_epoch + 1 WHERE id = ?');
-        $stmt->execute([$secret, $hashedCodes, $userId]);
+        try {
+            $stmt = $db->prepare('UPDATE sys_users SET two_factor_enabled = 1, two_factor_secret = ?, two_factor_recovery_codes = ?, two_factor_confirmed_at = NOW(), two_factor_last_step = NULL, token_epoch = token_epoch + 1 WHERE id = ?');
+            $stmt->execute([$storedSecret, $hashedCodes, $userId]);
+        } catch (PDOException $e) {
+            if (($e->errorInfo[0] ?? (string)$e->getCode()) !== '42S22') {
+                throw $e;
+            }
+            $stmt = $db->prepare('UPDATE sys_users SET two_factor_enabled = 1, two_factor_secret = ?, two_factor_recovery_codes = ?, two_factor_confirmed_at = NOW(), token_epoch = token_epoch + 1 WHERE id = ?');
+            $stmt->execute([$storedSecret, $hashedCodes, $userId]);
+        }
         if (function_exists('refreshOwnSessionEpoch')) {
             refreshOwnSessionEpoch($userId);
         }
@@ -298,8 +372,16 @@ class TwoFactorService
             }
         }
 
-        $upd = $db->prepare('UPDATE sys_users SET two_factor_enabled = 0, two_factor_secret = NULL, two_factor_recovery_codes = NULL, two_factor_confirmed_at = NULL WHERE id = ?');
-        $upd->execute([$userId]);
+        try {
+            $upd = $db->prepare('UPDATE sys_users SET two_factor_enabled = 0, two_factor_secret = NULL, two_factor_recovery_codes = NULL, two_factor_confirmed_at = NULL, two_factor_last_step = NULL WHERE id = ?');
+            $upd->execute([$userId]);
+        } catch (PDOException $e) {
+            if (($e->errorInfo[0] ?? (string)$e->getCode()) !== '42S22') {
+                throw $e;
+            }
+            $upd = $db->prepare('UPDATE sys_users SET two_factor_enabled = 0, two_factor_secret = NULL, two_factor_recovery_codes = NULL, two_factor_confirmed_at = NULL WHERE id = ?');
+            $upd->execute([$userId]);
+        }
 
         if (function_exists('writeAuditLog')) {
             $actorId = $_SESSION['user_id'] ?? $userId;

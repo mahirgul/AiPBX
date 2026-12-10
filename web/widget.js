@@ -317,13 +317,15 @@
         if (JsSIP.debug && JsSIP.debug.disable) {
             JsSIP.debug.disable();
         }
+        var widgetContactUser = String(res.uri || 'widget').replace(/^sip:/i, '').split('@')[0] || 'widget';
         ua = new JsSIP.UA({
             sockets: [new JsSIP.WebSocketInterface(res.ws_url)],
             uri: res.uri,
             password: res.password,
             display_name: res.display_name || '',
             register: false,
-            session_timers: false
+            session_timers: false,
+            contact_uri: 'sip:' + widgetContactUser + '@192.0.2.1;transport=ws'
         });
         // JsSIP waits for ICE gathering to finish; an unreachable TURN address (UDP 3478 behind an
         // edge that filters it) would hold the call for seconds. Shortly after the first relay

@@ -407,6 +407,32 @@ class AsteriskAclService
         });
     }
 
+    /** Web UI CSRF wrapper saving PJSIP failed-registration auto-block thresholds. */
+    public static function saveThresholdSettingsAction(array $post): array
+    {
+        return PBXHelper::handleAction($post['csrf_token'] ?? '', function () use ($post) {
+            $enabled = (($post['failed_reg_acl_enabled'] ?? '0') === '1') ? '1' : '0';
+            $threshold = (string) max(1, min(1000, (int) ($post['failed_reg_threshold'] ?? 10)));
+            $duration = (string) max(1, min(43200, (int) ($post['failed_reg_acl_duration_min'] ?? 60)));
+
+            setSystemSetting('failed_reg_acl_enabled', $enabled);
+            setSystemSetting('failed_reg_threshold', $threshold);
+            setSystemSetting('failed_reg_acl_duration_min', $duration);
+
+            if (function_exists('writeAuditLog')) {
+                writeAuditLog(
+                    'fail2ban',
+                    'pjsip_acl_settings',
+                    'global',
+                    "Updated PJSIP ACL auto-block (enabled={$enabled}, threshold={$threshold}, duration_min={$duration})",
+                    'update',
+                    $_SESSION['user_id'] ?? null
+                );
+            }
+            return t('common.saved', 'Saved.');
+        });
+    }
+
     /**
      * Evaluates recent Asterisk registration failures against failed_reg_threshold
      * when failed_reg_acl_enabled = '1'. Updates sys_asterisk_acl_blocks only (never
