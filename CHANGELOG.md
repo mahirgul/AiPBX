@@ -11,6 +11,30 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.84.0
+
+### Security
+
+- **Comprehensive STRIDE-A security hardening (`FIND-01`–`FIND-42`).** Hardened privilege-helper command/path validation (`aipbx-priv`, `aipbx-priv.d/*`, `aipbx-ha`, `aipbx-vpn`), nginx/WebSocket origin & header protections, 2FA/passkey/session/export-view isolation (`20261210100000_harden_two_factor_and_export_views.php`), Go chat & signaling authentication/rate-limiting, plugin sandbox/SSRF guards, and mobile/browser client transport & token storage across all five repositories.
+
+### Fixed
+
+- **Zero Asterisk `.invalid` DNS errors on WebRTC clients.** Added deterministic RFC 5737 `contact_uri` (`sip:<ext>@192.0.2.1;transport=ws`) across WebPhone, Meeting Room, Web Widget, Android, and iOS JsSIP clients, eliminating recurring `netsock2.c: getaddrinfo("*.invalid")` errors in `messages.log` (verified live with `DELTA=0` across 20 WebPhone call/transfer scenarios).
+- **Sidebar toggle chevron state on SPA navigation.** Fixed `closeMobileSidebar()` in `nav.js` so desktop SPA route transitions preserve the real sidebar collapse state instead of flipping the toggle chevron.
+
+### Changed
+
+- **Portal UX simplification & consistency.**
+  - Unified `/push-settings` FCM setup to a single JSON upload action that auto-extracts project/service fields.
+  - Widened desktop edit modals (`min(860px, 92vw)` on `>= 992px`) with multi-column form grids (starting with `/system-users`).
+  - Moved Live Diagnostics from `/asterisk-settings` to `/asterisk-logs` and PJSIP ACL / Protected Safelist to `/fail2ban?tab=pjsip_acl` without losing existing threshold settings.
+  - Converted `/backup`, `/system-update`, and `/certificates` to tabbed layouts (`uiTabs()`) and aligned the footer license pill with the GitHub pill.
+  - Upgraded QR codes (`QrCodeRenderer`) for QR Login, 2FA, and VPN to high-ECC (`H`) branded rounded styling with the AiPBX center mark.
+- **First-wave monolith modularization & shared mobile SIP core.** Extracted `aipbx-priv.d/{update,ai}.sh`, `aipbx_ha_lib/validators.py`, `aipbx_vpn_lib/profiles.py`, `PluginServiceBridge`/`PluginKeyValueStore`/`PluginCatalogClient`, `header_phone_{transfer,devices,video}.js`, `chat_groups.js`, and Android `DialerChatGroupDialogs`/`DialerAgentPanel`; unified Android and iOS onto a byte-for-byte identical `aipbx-sip-core.js`.
+- **Automated pre-release & populated upgrade-path gates.** Added `scripts/pre_release_check.sh`, `scripts/test_upgrade_path.sh` (verifying all 188 Phinx migrations on a populated legacy database), `AiPBX-plugins/scripts/tests/plugin-upgrade-paths.php` (including Auto Dialer 1.3.6 → 1.4.1 schema migration with live rows), `docs/RELEASE_CHECKLIST.md`, and `docs/code-simplification.md`.
+
+---
+
 ## 1.83.0
 
 ### Added
