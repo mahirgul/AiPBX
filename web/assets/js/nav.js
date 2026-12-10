@@ -84,7 +84,11 @@ function closeMobileSidebar() {
     const overlay = document.getElementById('mobile-sidebar-overlay');
     if (sidebar) sidebar.classList.remove('mobile-open');
     if (overlay) overlay.classList.remove('active');
-    updateSidebarToggleIcon(false);
+    if (window.innerWidth <= 900) {
+        updateSidebarToggleIcon(false);
+    } else if (sidebar) {
+        updateSidebarToggleIcon(!sidebar.classList.contains('collapsed'));
+    }
 }
 
 document.addEventListener('DOMContentLoaded', function() {

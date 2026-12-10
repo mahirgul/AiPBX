@@ -255,12 +255,14 @@ class AsteriskSettingsService {
             'night_restart_enabled' => (($post['night_restart_enabled'] ?? '0') === '1') ? '1' : '0',
             'night_restart_window_start' => preg_match('/^\d{2}:\d{2}$/', trim((string)($post['night_restart_window_start'] ?? ''))) ? trim((string)$post['night_restart_window_start']) : '03:00',
             'night_restart_window_end' => preg_match('/^\d{2}:\d{2}$/', trim((string)($post['night_restart_window_end'] ?? ''))) ? trim((string)$post['night_restart_window_end']) : '05:00',
-
-            // Failed Registration Threshold & Auto-Block ACL
-            'failed_reg_threshold' => (string)max(1, min(1000, intval($post['failed_reg_threshold'] ?? 10))),
-            'failed_reg_acl_enabled' => (($post['failed_reg_acl_enabled'] ?? '0') === '1') ? '1' : '0',
-            'failed_reg_acl_duration_min' => (string)max(1, min(43200, intval($post['failed_reg_acl_duration_min'] ?? 60))),
         ];
+        // PJSIP ACL threshold settings now live under Security -> Fail2ban (?tab=pjsip_acl);
+        // only persist them here when explicitly submitted to avoid resetting them on save.
+        if (array_key_exists('failed_reg_acl_enabled', $post)) {
+            $new_settings['failed_reg_threshold'] = (string)max(1, min(1000, intval($post['failed_reg_threshold'] ?? 10)));
+            $new_settings['failed_reg_acl_enabled'] = (($post['failed_reg_acl_enabled'] ?? '0') === '1') ? '1' : '0';
+            $new_settings['failed_reg_acl_duration_min'] = (string)max(1, min(43200, intval($post['failed_reg_acl_duration_min'] ?? 60)));
+        }
         require_once __DIR__ . '/VoicemailPolicy.php';
         $new_settings += VoicemailPolicy::fromPost($post);
 

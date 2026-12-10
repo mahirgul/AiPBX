@@ -35,6 +35,142 @@ class OidcAuthService
         return self::$lastError;
     }
 
+    private static function isAllowedEndpointIp(string $ip): bool
+    {
+        $bin = @inet_pton($ip);
+        if ($bin === false) {
+            return false;
+        }
+        if (strlen($bin) === 16) {
+            // Unwrap IPv4-mapped IPv6 addresses (::ffff:0:0/96)
+            if (substr($bin, 0, 12) === "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff") {
+                $mapped = @inet_ntop(substr($bin, 12));
+                return is_string($mapped) && self::isAllowedEndpointIp($mapped);
+            }
+            // Block unspecified :: and loopback ::1
+            if ($bin === str_repeat("\x00", 16) || $bin === (str_repeat("\x00", 15) . "\x01")) {
+                return false;
+            }
+            $b0 = ord($bin[0]);
+            $b1 = ord($bin[1]);
+            // Block link-local fe80::/10 and multicast ff00::/8 (allow RFC4193 ULA fc00::/7 for enterprise IdPs)
+            if (($b0 === 0xFE && ($b1 & 0xC0) === 0x80) || $b0 === 0xFF) {
+                return false;
+            }
+            return true;
+        }
+
+        $b = array_values(unpack('C4', $bin) ?: []);
+        if (count($b) !== 4) {
+            return false;
+        }
+        // Allow RFC1918 private LANs for self-hosted enterprise IdPs, while blocking
+        // unspecified (0.0.0.0/8), loopback (127.0.0.0/8), link-local/IMDS (169.254.0.0/16),
+        // Alibaba IMDS (100.100.100.200), multicast/reserved (224.0.0.0/4+).
+        if (
+            $b[0] === 0
+            || $b[0] === 127
+            || ($b[0] === 169 && $b[1] === 254)
+            || ($b[0] === 100 && $b[1] === 100 && $b[2] === 100 && $b[3] === 200)
+            || $b[0] >= 224
+        ) {
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Validates an OIDC endpoint URL (allowing RFC1918 enterprise IdPs while blocking
+     * loopback, link-local/IMDS, unspecified, multicast, URL credentials, non-http(s))
+     * and resolves/pins safe DNS records into CURLOPT_RESOLVE format.
+     *
+     * @return list<string>|null null when invalid/disallowed; list of CURLOPT_RESOLVE strings otherwise
+     */
+    public static function validateEndpointUrl(string $url, bool $resolveDns = true): ?array
+    {
+        $url = trim($url);
+        if (
+            $url === ''
+            || str_contains($url, "\0")
+            || str_contains($url, "\r")
+            || str_contains($url, "\n")
+            || filter_var($url, FILTER_VALIDATE_URL) === false
+        ) {
+            return null;
+        }
+
+        $parts = parse_url($url);
+        if (!is_array($parts)) {
+            return null;
+        }
+        $scheme = strtolower((string)($parts['scheme'] ?? ''));
+        if (!in_array($scheme, ['http', 'https'], true) || isset($parts['user']) || isset($parts['pass'])) {
+            return null;
+        }
+
+        $rawHost = (string)($parts['host'] ?? '');
+        if (str_starts_with($rawHost, '[') && str_ends_with($rawHost, ']')) {
+            $rawHost = substr($rawHost, 1, -1);
+        }
+        $host = rtrim(strtolower($rawHost), '.');
+        if ($host === '') {
+            return null;
+        }
+        $port = isset($parts['port']) ? (int)$parts['port'] : ($scheme === 'https' ? 443 : 80);
+        if ($port < 1) {
+            return null;
+        }
+
+        if (
+            $host === 'localhost'
+            || $host === 'localhost.localdomain'
+            || $host === 'metadata.google.internal'
+            || $host === 'metadata.goog'
+            || str_ends_with($host, '.localhost')
+        ) {
+            return null;
+        }
+
+        if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
+            return self::isAllowedEndpointIp($host) ? [] : null;
+        }
+
+        if (!$resolveDns) {
+            return [];
+        }
+
+        $ips = [];
+        $records = @dns_get_record($host, DNS_A | DNS_AAAA);
+        if (is_array($records)) {
+            foreach ($records as $rec) {
+                if (!empty($rec['ip']) && is_string($rec['ip'])) {
+                    $ips[] = $rec['ip'];
+                } elseif (!empty($rec['ipv6']) && is_string($rec['ipv6'])) {
+                    $ips[] = $rec['ipv6'];
+                }
+            }
+        }
+        if ($ips === [] && $records === false) {
+            $v4s = @gethostbynamel($host);
+            if (is_array($v4s)) {
+                $ips = $v4s;
+            }
+        }
+        if ($ips === []) {
+            return null;
+        }
+
+        $resolve = [];
+        foreach (array_values(array_unique($ips)) as $ip) {
+            if (!self::isAllowedEndpointIp($ip)) {
+                return null;
+            }
+            $formatted = str_contains($ip, ':') ? "[{$ip}]" : $ip;
+            $resolve[] = "{$host}:{$port}:{$formatted}";
+        }
+        return $resolve;
+    }
+
     public static function setLastError(?string $error): void
     {
         self::$lastError = $error;
@@ -171,15 +307,29 @@ class OidcAuthService
             $url = rtrim($url, '/') . '/.well-known/openid-configuration';
         }
 
+        $resolve = self::validateEndpointUrl($url, true);
+        if ($resolve === null) {
+            self::setLastError('Invalid or disallowed OIDC discovery URL');
+            return null;
+        }
+
         $ch = curl_init($url);
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 8,
-            CURLOPT_CONNECTTIMEOUT => 4,
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_HTTPHEADER     => ['Accept: application/json'],
-            CURLOPT_USERAGENT      => 'AiPBX-OIDC-Client/1.0',
-        ]);
+        $curlOpts = [
+            CURLOPT_RETURNTRANSFER  => true,
+            CURLOPT_FOLLOWLOCATION  => false,
+            CURLOPT_PROTOCOLS       => CURLPROTO_HTTP | CURLPROTO_HTTPS,
+            CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
+            CURLOPT_TIMEOUT         => 8,
+            CURLOPT_CONNECTTIMEOUT  => 4,
+            CURLOPT_SSL_VERIFYPEER  => true,
+            CURLOPT_SSL_VERIFYHOST  => 2,
+            CURLOPT_HTTPHEADER      => ['Accept: application/json'],
+            CURLOPT_USERAGENT       => 'AiPBX-OIDC-Client/1.0',
+        ];
+        if ($resolve !== []) {
+            $curlOpts[CURLOPT_RESOLVE] = $resolve;
+        }
+        curl_setopt_array($ch, $curlOpts);
 
         $body = curl_exec($ch);
         $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -196,13 +346,32 @@ class OidcAuthService
             return null;
         }
 
+        $authEndpoint = (string)$data['authorization_endpoint'];
+        if (self::validateEndpointUrl($authEndpoint, false) === null) {
+            self::setLastError('Discovery document contains disallowed authorization_endpoint');
+            return null;
+        }
+        $tokenEndpoint = (string)($data['token_endpoint'] ?? '');
+        $userinfoEndpoint = (string)($data['userinfo_endpoint'] ?? '');
+        $jwksUri = (string)($data['jwks_uri'] ?? '');
+        foreach ([$tokenEndpoint, $userinfoEndpoint, $jwksUri] as $ep) {
+            if ($ep !== '' && self::validateEndpointUrl($ep, false) === null) {
+                self::setLastError('Discovery document contains disallowed endpoint URL');
+                return null;
+            }
+        }
+        $endSession = isset($data['end_session_endpoint']) ? (string)$data['end_session_endpoint'] : '';
+        if ($endSession !== '' && self::validateEndpointUrl($endSession, false) === null) {
+            $endSession = '';
+        }
+
         return [
-            'authorization_endpoint' => (string)$data['authorization_endpoint'],
-            'token_endpoint'         => (string)($data['token_endpoint'] ?? ''),
-            'userinfo_endpoint'      => (string)($data['userinfo_endpoint'] ?? ''),
-            'jwks_uri'               => (string)($data['jwks_uri'] ?? ''),
+            'authorization_endpoint' => $authEndpoint,
+            'token_endpoint'         => $tokenEndpoint,
+            'userinfo_endpoint'      => $userinfoEndpoint,
+            'jwks_uri'               => $jwksUri,
             'issuer'                 => (string)($data['issuer'] ?? ''),
-            'end_session_endpoint'   => isset($data['end_session_endpoint']) ? (string)$data['end_session_endpoint'] : '',
+            'end_session_endpoint'   => $endSession,
         ];
     }
 
@@ -328,15 +497,30 @@ class OidcAuthService
             $headers[] = 'Authorization: Basic ' . base64_encode("{$clientId}:{$clientSecret}");
         }
 
+        $tokenResolve = self::validateEndpointUrl((string)$endpoints['token_endpoint'], true);
+        if ($tokenResolve === null) {
+            self::setLastError('Invalid or disallowed OIDC token endpoint');
+            return null;
+        }
+
         $ch = curl_init($endpoints['token_endpoint']);
-        curl_setopt_array($ch, [
-            CURLOPT_POST           => true,
-            CURLOPT_POSTFIELDS     => http_build_query($postData),
-            CURLOPT_HTTPHEADER     => $headers,
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 12,
-            CURLOPT_SSL_VERIFYPEER => true,
-        ]);
+        $curlOpts = [
+            CURLOPT_POST            => true,
+            CURLOPT_POSTFIELDS      => http_build_query($postData),
+            CURLOPT_HTTPHEADER      => $headers,
+            CURLOPT_RETURNTRANSFER  => true,
+            CURLOPT_FOLLOWLOCATION  => false,
+            CURLOPT_PROTOCOLS       => CURLPROTO_HTTP | CURLPROTO_HTTPS,
+            CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
+            CURLOPT_CONNECTTIMEOUT  => 5,
+            CURLOPT_TIMEOUT         => 12,
+            CURLOPT_SSL_VERIFYPEER  => true,
+            CURLOPT_SSL_VERIFYHOST  => 2,
+        ];
+        if ($tokenResolve !== []) {
+            $curlOpts[CURLOPT_RESOLVE] = $tokenResolve;
+        }
+        curl_setopt_array($ch, $curlOpts);
 
         $response = curl_exec($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -366,7 +550,7 @@ class OidcAuthService
             return null;
         }
         $endpoint = (string) (self::getEndpoints()['end_session_endpoint'] ?? '');
-        if (!preg_match('#^https?://#i', $endpoint)) {
+        if (self::validateEndpointUrl($endpoint, false) === null) {
             return null;
         }
         return $endpoint . (str_contains($endpoint, '?') ? '&' : '?') . http_build_query([
@@ -406,15 +590,27 @@ class OidcAuthService
         if ($url === '') {
             return [];
         }
+        $resolve = self::validateEndpointUrl($url, true);
+        if ($resolve === null) {
+            return [];
+        }
         $ch = curl_init($url);
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 8,
-            CURLOPT_CONNECTTIMEOUT => 4,
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_HTTPHEADER     => ['Accept: application/json'],
-            CURLOPT_USERAGENT      => 'AiPBX-OIDC-Client/1.0',
-        ]);
+        $curlOpts = [
+            CURLOPT_RETURNTRANSFER  => true,
+            CURLOPT_FOLLOWLOCATION  => false,
+            CURLOPT_PROTOCOLS       => CURLPROTO_HTTP | CURLPROTO_HTTPS,
+            CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
+            CURLOPT_TIMEOUT         => 8,
+            CURLOPT_CONNECTTIMEOUT  => 4,
+            CURLOPT_SSL_VERIFYPEER  => true,
+            CURLOPT_SSL_VERIFYHOST  => 2,
+            CURLOPT_HTTPHEADER      => ['Accept: application/json'],
+            CURLOPT_USERAGENT       => 'AiPBX-OIDC-Client/1.0',
+        ];
+        if ($resolve !== []) {
+            $curlOpts[CURLOPT_RESOLVE] = $resolve;
+        }
+        curl_setopt_array($ch, $curlOpts);
         $body = curl_exec($ch);
         $data = is_string($body) ? json_decode($body, true) : null;
         return is_array($data) && is_array($data['keys'] ?? null) ? array_values($data['keys']) : [];
@@ -529,14 +725,21 @@ class OidcAuthService
 
     private static function requestProviderKeys(string $url): ?array
     {
+        $resolve = self::validateEndpointUrl($url, true);
+        if ($resolve === null) {
+            return null;
+        }
         $curl = curl_init($url);
         $body = '';
         $maxAge = 600;
-        curl_setopt_array($curl, [
+        $curlOpts = [
             CURLOPT_CONNECTTIMEOUT => 3,
             CURLOPT_TIMEOUT => 5,
             CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+            CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
             CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_HEADERFUNCTION => static function ($handle, string $line) use (&$maxAge): int {
                 if (preg_match('/^Cache-Control:.*\bmax-age=(\d+)/i', $line, $match)) {
                     $maxAge = min(3600, (int) $match[1]);
@@ -550,7 +753,11 @@ class OidcAuthService
                 $body .= $chunk;
                 return strlen($chunk);
             },
-        ]);
+        ];
+        if ($resolve !== []) {
+            $curlOpts[CURLOPT_RESOLVE] = $resolve;
+        }
+        curl_setopt_array($curl, $curlOpts);
         if (curl_exec($curl) === false || (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE) !== 200) {
             return null;
         }
@@ -653,6 +860,7 @@ class OidcAuthService
     public static function getUserInfo(string $accessToken, ?string $idToken = null, ?string $expectedNonce = null): ?array
     {
         $claims = [];
+        $idSub = '';
 
         // 1. Parse claims from ID Token if available
         if (!empty($idToken)) {
@@ -696,6 +904,9 @@ class OidcAuthService
                     }
                 }
 
+                if (isset($idClaims['sub']) && is_scalar($idClaims['sub'])) {
+                    $idSub = trim((string)$idClaims['sub']);
+                }
                 $claims = array_merge($claims, $idClaims);
             }
         }
@@ -703,25 +914,44 @@ class OidcAuthService
         // 2. Query userinfo endpoint if available
         $endpoints = self::getEndpoints();
         if ($endpoints && !empty($endpoints['userinfo_endpoint'])) {
-            $ch = curl_init($endpoints['userinfo_endpoint']);
-            curl_setopt_array($ch, [
-                CURLOPT_HTTPHEADER     => [
-                    'Authorization: Bearer ' . $accessToken,
-                    'Accept: application/json',
-                    'User-Agent: AiPBX-OIDC-Client/1.0',
-                ],
-                CURLOPT_RETURNTRANSFER => true,
-                CURLOPT_TIMEOUT        => 8,
-                CURLOPT_SSL_VERIFYPEER => true,
-            ]);
+            $uiResolve = self::validateEndpointUrl((string)$endpoints['userinfo_endpoint'], true);
+            if ($uiResolve !== null) {
+                $ch = curl_init($endpoints['userinfo_endpoint']);
+                $curlOpts = [
+                    CURLOPT_HTTPHEADER      => [
+                        'Authorization: Bearer ' . $accessToken,
+                        'Accept: application/json',
+                        'User-Agent: AiPBX-OIDC-Client/1.0',
+                    ],
+                    CURLOPT_RETURNTRANSFER  => true,
+                    CURLOPT_FOLLOWLOCATION  => false,
+                    CURLOPT_PROTOCOLS       => CURLPROTO_HTTP | CURLPROTO_HTTPS,
+                    CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
+                    CURLOPT_CONNECTTIMEOUT  => 4,
+                    CURLOPT_TIMEOUT         => 8,
+                    CURLOPT_SSL_VERIFYPEER  => true,
+                    CURLOPT_SSL_VERIFYHOST  => 2,
+                ];
+                if ($uiResolve !== []) {
+                    $curlOpts[CURLOPT_RESOLVE] = $uiResolve;
+                }
+                curl_setopt_array($ch, $curlOpts);
 
-            $body = curl_exec($ch);
-            $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                $body = curl_exec($ch);
+                $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
 
-            if ($code === 200 && !empty($body)) {
-                $uiClaims = json_decode((string)$body, true);
-                if (is_array($uiClaims)) {
-                    $claims = array_merge($claims, $uiClaims);
+                if ($code === 200 && !empty($body)) {
+                    $uiClaims = json_decode((string)$body, true);
+                    if (is_array($uiClaims)) {
+                        if ($idSub !== '') {
+                            $uiSub = isset($uiClaims['sub']) && is_scalar($uiClaims['sub']) ? trim((string)$uiClaims['sub']) : '';
+                            if ($uiSub === '' || !hash_equals($idSub, $uiSub)) {
+                                self::setLastError('OIDC UserInfo sub mismatch');
+                                return null;
+                            }
+                        }
+                        $claims = array_merge($claims, $uiClaims);
+                    }
                 }
             }
         }

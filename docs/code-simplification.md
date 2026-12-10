@@ -134,3 +134,31 @@ width. Extend the existing component when the missing capability is common.
 A batch is ready for review when real callers use the chosen shared component, the
 replacement avoids a second live implementation, and relevant behavior and visual
 checks pass. Link that batch from the roadmap of the repository that owns the changes.
+
+## Incremental large-file decomposition (Boy Scout Rule)
+
+Do **not** perform big-bang rewrites of working, tested monoliths. Instead, split large
+files incrementally: whenever a feature or bug fix touches one of the files below, first
+extract the affected responsibility into a dedicated, lower-triangular module with tests,
+then apply the change.
+
+### Completed baseline wave (2026-12-10)
+- `conf/sbin/aipbx-priv`: extracted `update` (`conf/sbin/aipbx-priv.d/update.sh`) and `ai` (`conf/sbin/aipbx-priv.d/ai.sh`) handlers; verified by `scripts/test_privilege_isolation.py`.
+- Mobile SIP engine: unified Android and iOS `phone_engine.html` (~900 lines duplicated per platform) into a single byte-for-byte shared `aipbx-sip-core.js` verified by `scripts/pre_release_check.sh`.
+- Portal information architecture: moved Live Diagnostics from `/asterisk-settings` to `/asterisk-logs`, moved PJSIP ACL & Protected Safelist to `/fail2ban?tab=pjsip_acl`, consolidated `/push-settings` JSON upload to a single auto-detecting button, widened desktop form modals, and converted `/backup`, `/system-update`, and `/certificates` to `uiTabs()`.
+
+### Queued incremental split targets (touch-triggered)
+
+| Target file | Current size | Natural split boundaries (extract one slice at a time) | Verification gate |
+| --- | --- | --- | --- |
+| `conf/sbin/aipbx-ha` | ~3,409 lines | `ha_ssh.py` (keys/host scan), `ha_replication.py` (MariaDB GTID + rsync), `ha_vip.py` (keepalived), `ha_watchdog.py` (failover/failback state machine) | `scripts/test_aipbx_ha.py` |
+| `web/src/core/PluginManager.php` | ~2,645 lines | `PluginCatalogClient` (remote catalog + signature/checksum), `PluginArchiveInstaller` (ZIP extract + rollback), `PluginSchemaValidator` (SQL lexer + DDL allowlist), `PluginUnitBridge` (systemd isolation) | `PluginManager*Test.php`, `AiPBX-plugins/scripts/tests/crm-integrations.php`, `plugin-isolation-runners.php` |
+| `web/assets/js/header_phone.js` | ~2,209 lines | Separate SIP transport/registration, call/transfer state machine, and header/keypad DOM rendering | `node --check`, WebPhone transfer & call regression tests |
+| `web/assets/js/chat.js` | ~1,643 lines | Separate WebSocket client/reconnect, room/message state, and DOM rendering | `node --check`, chat smoke & WebSocket tests |
+| `conf/sbin/aipbx-vpn` | ~1,507 lines | Split WireGuard server/peer config generation from tunnel lifecycle and Yealink profile export | `bash -n` / Python unit tests |
+| `AiPBX-Android/.../DialerActivity.kt` | ~2,100+ lines | Extract dialpad/DTMF, call history, and SIP status observers into ViewModels / fragments | `./gradlew testDebugUnitTest lintRelease` |
+| `AiPBX-ios` Swift engine & UI | — | Add `macos-latest` CI workflow running `xcodebuild test` so Swift regressions are caught automatically before release | GitHub Actions macOS build + unit tests |
+
+### Guardrails
+- **Stabilization cadence:** After every major feature wave, reserve 1–2 patch releases strictly for field bug fixes, upgrade-path testing (DB + plugins from previous released version), and UI simplification.
+- **Pre-release gate:** Always run `bash scripts/pre_release_check.sh` and follow [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) before tagging.

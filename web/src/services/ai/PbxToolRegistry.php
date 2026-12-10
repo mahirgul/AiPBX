@@ -305,16 +305,24 @@ final class PbxToolRegistry
         if ($def === null) {
             return ['ok' => false, 'kind' => 'lookup', 'text' => 'Unknown tool'];
         }
-        if (!empty($def['confirm']) && empty($args['confirmed'])) {
+        if (!empty($def['confirm']) && filter_var($args['confirmed'] ?? false, FILTER_VALIDATE_BOOLEAN) !== true) {
             return ['ok' => false, 'kind' => (string) $def['kind'], 'text' => 'Caller confirmation required before running this tool.'];
         }
-        $callerExt = (string) preg_replace('/[^0-9]/', '', (string) ($context['caller'] ?? ''));
+        $authExt = (string) preg_replace('/[^0-9]/', '', (string) ($context['auth_ext'] ?? ''));
         if (($def['permission'] ?? '') === 'self') {
-            if ($callerExt === '') {
+            if ($authExt === '') {
                 return ['ok' => false, 'kind' => (string) $def['kind'], 'text' => 'Permission denied: caller extension is required.'];
             }
             $argExt = isset($args['extension']) ? (string) preg_replace('/[^0-9]/', '', (string) $args['extension']) : '';
-            if ($argExt !== '' && $argExt !== $callerExt) {
+            if ($argExt !== '' && $argExt !== $authExt) {
+                return ['ok' => false, 'kind' => (string) $def['kind'], 'text' => 'Permission denied: you can only manage your own extension.'];
+            }
+        } elseif ($name === 'dial_and_navigate') {
+            if ($authExt === '') {
+                return ['ok' => false, 'kind' => (string) $def['kind'], 'text' => 'Permission denied: caller extension is required.'];
+            }
+            $reqExt = isset($args['requester_ext']) ? (string) preg_replace('/[^0-9]/', '', (string) $args['requester_ext']) : '';
+            if ($reqExt !== '' && $reqExt !== $authExt) {
                 return ['ok' => false, 'kind' => (string) $def['kind'], 'text' => 'Permission denied: you can only manage your own extension.'];
             }
         }
@@ -331,18 +339,18 @@ final class PbxToolRegistry
                 trim((string) ($args['message'] ?? '')),
                 $context
             ),
-            'reminder_create' => self::execReminderCreate($args, 'reminder'),
-            'wakeup_call' => self::execReminderCreate($args, 'wakeup'),
-            'reminder_list' => self::execReminderList(trim((string) ($args['extension'] ?? ($context['caller'] ?? '')))),
-            'reminder_cancel' => self::execReminderCancel((int) ($args['id'] ?? 0), $callerExt),
-            'set_dnd' => self::execSetDnd(trim((string) ($args['extension'] ?? ($context['caller'] ?? ''))), !empty($args['enabled'])),
-            'set_forward' => self::execSetForward(trim((string) ($args['extension'] ?? ($context['caller'] ?? ''))), trim((string) ($args['target'] ?? ''))),
-            'queue_pause' => self::execQueuePause(trim((string) ($args['extension'] ?? ($context['caller'] ?? ''))), !empty($args['paused']), trim((string) ($args['reason'] ?? 'Break'))),
-            'my_missed_calls' => self::execMyMissedCalls(trim((string) ($args['extension'] ?? ($context['caller'] ?? '')))),
-            'my_voicemails' => self::execMyVoicemails(trim((string) ($args['extension'] ?? ($context['caller'] ?? '')))),
+            'reminder_create' => self::execReminderCreate(['extension' => $authExt] + $args, 'reminder'),
+            'wakeup_call' => self::execReminderCreate(['extension' => $authExt] + $args, 'wakeup'),
+            'reminder_list' => self::execReminderList($authExt),
+            'reminder_cancel' => self::execReminderCancel((int) ($args['id'] ?? 0), $authExt),
+            'set_dnd' => self::execSetDnd($authExt, !empty($args['enabled'])),
+            'set_forward' => self::execSetForward($authExt, trim((string) ($args['target'] ?? ''))),
+            'queue_pause' => self::execQueuePause($authExt, !empty($args['paused']), trim((string) ($args['reason'] ?? 'Break'))),
+            'my_missed_calls' => self::execMyMissedCalls($authExt),
+            'my_voicemails' => self::execMyVoicemails($authExt),
             'send_dtmf' => self::execSendDtmf($args, $context),
             'collect_dtmf' => self::execCollectDtmf($args),
-            'dial_and_navigate' => self::execDialAndNavigate($args, $context),
+            'dial_and_navigate' => self::execDialAndNavigate(['requester_ext' => $authExt] + $args, $context),
             default => ['ok' => false, 'kind' => 'lookup', 'text' => 'Unsupported tool'],
         };
     }
@@ -608,17 +616,47 @@ final class PbxToolRegistry
     private static function execSetForward(string $ext, string $target): array
     {
         $ext = (string) preg_replace('/[^0-9]/', '', $ext);
-        $cleanTarget = (string) preg_replace('/[^0-9+*#]/', '', $target);
+        $cleanTarget = substr((string) preg_replace('/[^0-9+*#]/', '', $target), 0, 32);
         if ($ext === '') {
             return ['ok' => false, 'kind' => 'action', 'text' => 'Invalid extension.'];
         }
-        $st = getDB()->prepare('UPDATE sys_users SET call_forward_number = ? WHERE extension = ? AND is_active = 1');
-        $st->execute([$cleanTarget !== '' ? $cleanTarget : null, $ext]);
-        if ($st->rowCount() === 0) {
-            return ['ok' => false, 'kind' => 'action', 'text' => "Extension {$ext} not found."];
+        $db = getDB();
+        $ownTransaction = !$db->inTransaction();
+        if ($ownTransaction) {
+            $db->beginTransaction();
         }
-        if (function_exists('markPendingSync')) {
-            markPendingSync('extensions', 'extension', $ext, 'AI Tool: call forward ' . ($cleanTarget ?: 'cleared'), 'update', null);
+        try {
+            $st = $db->prepare('SELECT id, call_forward_number FROM sys_users WHERE extension = ? AND is_active = 1 LIMIT 1 FOR UPDATE');
+            $st->execute([$ext]);
+            $row = $st->fetch(PDO::FETCH_ASSOC);
+            if (!$row) {
+                if ($ownTransaction) {
+                    $db->rollBack();
+                }
+                return ['ok' => false, 'kind' => 'action', 'text' => "Extension {$ext} not found."];
+            }
+            $newVal = $cleanTarget !== '' ? $cleanTarget : null;
+            $prevRaw = $row['call_forward_number'] ?? null;
+            $prevVal = ($prevRaw !== null && $prevRaw !== '') ? (string) $prevRaw : null;
+            $changed = ($prevVal !== $newVal);
+            if ($changed) {
+                $db->prepare('UPDATE sys_users SET call_forward_number = ? WHERE id = ?')->execute([$newVal, (int) $row['id']]);
+                if (function_exists('markPendingSync')) {
+                    markPendingSync('extensions', 'extension', $ext, 'AI Tool: call forward ' . ($cleanTarget !== '' ? $cleanTarget : 'cleared'), 'update', null);
+                }
+            }
+            if ($ownTransaction) {
+                $db->commit();
+            }
+        } catch (Throwable $e) {
+            if ($ownTransaction) {
+                try {
+                    $db->rollBack();
+                } catch (PDOException) {
+                    // InnoDB may already have rolled back after a deadlock.
+                }
+            }
+            throw $e;
         }
         return ['ok' => true, 'kind' => 'action', 'text' => $cleanTarget !== ''
             ? "Call forwarding for {$ext} set to {$cleanTarget}."
@@ -632,9 +670,18 @@ final class PbxToolRegistry
         if ($ext === '') {
             return ['ok' => false, 'kind' => 'action', 'text' => 'Invalid extension.'];
         }
+        $st = getDB()->prepare('SELECT id FROM sys_users WHERE extension = ? AND is_active = 1 LIMIT 1');
+        $st->execute([$ext]);
+        if (!$st->fetchColumn()) {
+            return ['ok' => false, 'kind' => 'action', 'text' => "Extension {$ext} not found."];
+        }
+        $cleanReason = mb_substr(trim((string) preg_replace('/[\x00-\x1F\x7F"\\\\;]/', '', $reason)), 0, 64);
+        if ($cleanReason === '') {
+            $cleanReason = 'Break';
+        }
         if ($paused) {
-            QueueHelper::pauseMember($ext, $reason !== '' ? $reason : 'Break');
-            return ['ok' => true, 'kind' => 'action', 'text' => "Extension {$ext} paused ({$reason})."];
+            QueueHelper::pauseMember($ext, $cleanReason);
+            return ['ok' => true, 'kind' => 'action', 'text' => "Extension {$ext} paused ({$cleanReason})."];
         }
         QueueHelper::unpauseMember($ext);
         return ['ok' => true, 'kind' => 'action', 'text' => "Extension {$ext} unpaused."];
@@ -733,7 +780,7 @@ final class PbxToolRegistry
         if (strlen($target) < 2 || strlen($target) > 24) {
             return ['ok' => false, 'kind' => 'action', 'text' => 'Invalid target_number.'];
         }
-        $requesterExt = (string) preg_replace('/[^0-9]/', '', (string) ($args['requester_ext'] ?? ($context['caller'] ?? '')));
+        $requesterExt = (string) preg_replace('/[^0-9]/', '', (string) ($args['requester_ext'] ?? ($context['auth_ext'] ?? '')));
         if ($requesterExt === '' || strlen($requesterExt) > 10) {
             return ['ok' => false, 'kind' => 'action', 'text' => 'Valid requester_ext is required to transfer or call back.'];
         }

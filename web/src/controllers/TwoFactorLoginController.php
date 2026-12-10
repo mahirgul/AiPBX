@@ -70,8 +70,8 @@ class TwoFactorLoginController extends BaseController
                     if (empty($totpCode) || strlen($totpCode) !== 6) {
                         $error = t('login_2fa.enter_valid_totp');
                     } else {
-                        $secret = $user['two_factor_secret'] ?? '';
-                        $isValid = TwoFactorService::verifyCode($secret, $totpCode);
+                        $secret = (string)($user['two_factor_secret'] ?? '');
+                        $isValid = TwoFactorService::verifyCodeForUser((int)$user['id'], $secret, $totpCode);
                         if (!$isValid) {
                             $error = t('login_2fa.invalid_totp_code');
                         }

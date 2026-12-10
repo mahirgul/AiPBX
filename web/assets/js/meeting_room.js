@@ -226,7 +226,8 @@
             sockets: [socket],
             uri: sipUri,
             display_name: displayName,
-            register: false
+            register: false,
+            contact_uri: 'sip:' + sipUser + '@192.0.2.1;transport=ws'
         };
         if (config.sip_password) {
             uaConfig.authorization_user = sipUser;

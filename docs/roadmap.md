@@ -686,4 +686,13 @@ module keys stay as they are.
 - Interactive Network Ports & Firewall Matrix with copyable bash setup commands for UFW, firewalld, and iptables.
 - Cloudflare DNS-01 challenge support with wildcard certificates (`*.<domain>`) in `/certificates` and `conf/sbin/aipbx-cert`, enabling SSL/TLS issuance on private/internal PBX installations without public port 80 exposure.
 
+## 16. Stabilization, UX simplification & incremental modularization
+
+**Active engineering policy (started 2026-12-10).** After rapid feature growth (HA hot-standby, PQC, plugin systemd isolation, STRIDE-A security hardening), the roadmap prioritizes operational stability, upgrade safety, and gradual cleanup over adding new top-level modules:
+
+- **Information architecture & UX hygiene:** Keep each settings page focused on one operational domain using `uiTabs()`, keep diagnostics under *Troubleshooting* and ACL/blocking under *Security*, and keep desktop modals wide/multi-column without breaking mobile layouts.
+- **Incremental monolith cleanup (no big-bang rewrites):** Large single files (`conf/sbin/aipbx-ha`, `web/src/core/PluginManager.php`, `web/assets/js/header_phone.js`, `web/assets/js/chat.js`, `conf/sbin/aipbx-vpn`, Android `DialerActivity.kt`) are decomposed one slice at a time when touched for a fix or feature, tracked in [code-simplification.md](code-simplification.md).
+- **Cross-repo discipline & upgrade safety:** Keep Android/iOS `aipbx-sip-core.js` byte-for-byte synced, test plugin upgrades from the previous released version with existing data, and run `bash scripts/pre_release_check.sh` ([RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md)) before every release.
+
+
 

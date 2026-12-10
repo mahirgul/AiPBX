@@ -136,6 +136,18 @@ class CloudLlmTest(unittest.TestCase):
         self.assertEqual(r3["intent"], "destek")
         self.assertEqual(seen[-1][0], "https://api.cohere.com/compatibility/v1/chat/completions")
 
+    def test_assert_public_url_blocks_imds_variants_and_crlf(self):
+        for url, allow_priv in (
+            ("https://100.100.100.200/latest", True),
+            ("https://[::ffff:169.254.169.254]/v1", True),
+            ("https://[::ffff:127.0.0.1]/v1", False),
+            ("https://metadata.goog/computeMetadata/v1/", True),
+            ("https://example.com/v1#fragment", True),
+            ("https://example.com/v1\r\nEvil: 1", True),
+        ):
+            with self.assertRaises(ValueError, msg=url):
+                cloud_llm.assert_public_url(url, resolve=False, allow_private=allow_priv, allow_loopback=allow_priv)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -218,6 +218,32 @@ class TestCaptureLoop(unittest.TestCase):
         capture.flush(time.time())
         self.assertEqual(BATCH_MAX, store.rows_written)
 
+    def test_wildcard_listen_keeps_default_allowed_source_and_enforces_auth_key(self):
+        from aipbx_signaling.__main__ import serve
+
+        port = _free_port()
+        store = FakeStore()
+        capture = Capture(store, source_check=True, auth_key="aipbx")
+        thread = threading.Thread(
+            target=serve,
+            kwargs={"listen": f"0.0.0.0:{port}", "source_check": True, "capture": capture},
+            daemon=True,
+        )
+        thread.start()
+        try:
+            self.assertTrue(capture.ready.wait(timeout=2.0))
+            self.assertEqual("127.0.0.1", capture.allowed_source)
+            capture.handle(hep_packet(INVITE.encode()), ("127.0.0.1", 5060))
+            self.assertEqual(1, capture.stats["parsed"])
+            # Mismatched auth_key drops the packet safely.
+            capture_bad = Capture(FakeStore(), source_check=False, auth_key="other-secret")
+            capture_bad.handle(hep_packet(INVITE.encode()), ("127.0.0.1", 5060))
+            self.assertEqual(0, capture_bad.stats["parsed"])
+            self.assertEqual(1, capture_bad.stats["dropped"])
+        finally:
+            capture.stop.set()
+            thread.join(timeout=5)
+
 
 def _free_port() -> int:
     probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)

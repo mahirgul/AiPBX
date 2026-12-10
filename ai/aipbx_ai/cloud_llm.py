@@ -18,13 +18,9 @@ CloudLlmError and the caller falls back to keyword matching.
 The key is stored with the app config ($AIPBX_AI_DATA/apps/<id>.json, mode
 0600) like the cloud speech-to-text key, and never returned by the API.
 """
-import ipaddress
 import json
 import re
 import socket
-import urllib.error
-import urllib.parse
-import urllib.request
 
 from . import net, providers
 
@@ -48,47 +44,23 @@ ALLOW_PRIVATE_URLS = False
 
 
 def _is_forbidden_ip(ip, allow_private=False, allow_loopback=False):
-    if getattr(ip, "ipv4_mapped", None) is not None:
-        ip = ip.ipv4_mapped
-    if not allow_loopback and ip.is_loopback:
-        return True
-    if ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
-        return True
-    if not allow_private and (ip.is_private or not ip.is_global):
-        return True
-    return False
+    return net.is_forbidden_ip(ip, allow_private=allow_private, allow_loopback=allow_loopback)
 
 
 def assert_public_url(url, *, resolve=True, allow_private=False, allow_loopback=False):
     """Validates an http(s) URL and rejects loopback, link-local, or reserved hosts."""
-    parts = urllib.parse.urlsplit(url)
-    if parts.scheme not in ("http", "https") or not parts.hostname:
-        raise ValueError("URL must be an http(s) URL")
-    if parts.username is not None or parts.password is not None:
-        raise ValueError("URL must not contain credentials")
-    host = parts.hostname.strip(".").lower().split("%", 1)[0]
-    if not allow_loopback and (not host or host in ("localhost", "localhost.localdomain") or host.endswith((".localhost", ".local", ".internal"))):
-        raise ValueError("private or local address is not allowed")
     try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        ip = None
-    if ip is not None:
-        if _is_forbidden_ip(ip, allow_private=allow_private, allow_loopback=allow_loopback):
-            raise ValueError("private or local address is not allowed")
-        return url
-    if resolve:
-        port = parts.port or (443 if parts.scheme == "https" else 80)
-        try:
-            infos = socket.getaddrinfo(parts.hostname, port, type=socket.SOCK_STREAM)
-        except OSError as e:
-            raise ValueError("hostname could not be resolved") from e
-        if not infos:
-            raise ValueError("hostname could not be resolved")
-        for _, _, _, _, sockaddr in infos:
-            resolved_ip = ipaddress.ip_address(sockaddr[0].split("%", 1)[0])
-            if _is_forbidden_ip(resolved_ip, allow_private=allow_private, allow_loopback=allow_loopback):
-                raise ValueError("private or local address is not allowed")
+        net.validate_url(
+            url,
+            schemes=("http", "https"),
+            allow_cleartext=True,
+            resolve=resolve,
+            allow_private=allow_private,
+            allow_loopback=allow_loopback,
+            resolver=socket.getaddrinfo,
+        )
+    except OSError as e:
+        raise ValueError("hostname could not be resolved") from e
     return url
 
 
@@ -210,16 +182,22 @@ def claude_text(d):
 
 def _post(url, headers, body, allow_private=ALLOW_PRIVATE_URLS):
     try:
-        assert_public_url(url, resolve=True, allow_private=allow_private, allow_loopback=allow_private)
-        req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"),
-                                     headers=dict(headers, **{"Content-Type": "application/json", "User-Agent": "aipbx-ai"}),
-                                     method="POST")
-        with net.OPENER.open(req, timeout=TIMEOUT) as resp:
-            return json.loads(resp.read(1024 * 1024).decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        e.close()
-        raise CloudLlmError(f"{e.code}") from None
-    except (urllib.error.URLError, TimeoutError, ValueError, OSError) as e:
+        raw = net.http_request(
+            "POST",
+            url,
+            headers=dict(headers, **{"Content-Type": "application/json", "User-Agent": "aipbx-ai"}),
+            body=json.dumps(body).encode("utf-8"),
+            timeout=TIMEOUT,
+            max_bytes=1024 * 1024,
+            allow_private=allow_private,
+            allow_loopback=allow_private,
+            allow_cleartext=True,
+            resolver=socket.getaddrinfo,
+        )
+        return json.loads(raw.decode("utf-8"))
+    except net.HttpResponseError as e:
+        raise CloudLlmError(f"{e.status}") from None
+    except (TimeoutError, ValueError, OSError, net.ResponseTooLargeError) as e:
         raise CloudLlmError(type(e).__name__) from None
 
 

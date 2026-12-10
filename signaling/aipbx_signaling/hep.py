@@ -32,6 +32,7 @@ What still needs care:
 
 from __future__ import annotations
 
+import hmac
 import ipaddress
 import json
 import re
@@ -94,11 +95,11 @@ _RTCP_TYPES = {200: "sender-report", 201: "receiver-report", 202: "sdes",
 
 
 def _u16(raw: bytes) -> int:
-    return int.from_bytes(raw[:2].ljust(2, b"\x00"), "big")
+    return int.from_bytes(raw[:2], "big") if len(raw) >= 2 else 0
 
 
 def _u32(raw: bytes) -> int:
-    return int.from_bytes(raw[:4].ljust(4, b"\x00"), "big")
+    return int.from_bytes(raw[:4], "big") if len(raw) >= 4 else 0
 
 
 def _ip(raw: bytes) -> str:
@@ -305,7 +306,7 @@ def classify(payload: bytes, family: int = 0) -> tuple[str, Optional[dict]]:
     return (hinted or "unknown"), None
 
 
-def parse_event(data: bytes) -> Optional[dict]:
+def parse_event(data: bytes, auth_key: str = "") -> Optional[dict]:
     """One HEPv3 datagram -> one event dict, or None when unusable.
 
     Keys match the columns of the `pbx_signaling_events` table.
@@ -318,6 +319,11 @@ def parse_event(data: bytes) -> Optional[dict]:
         # First wins: res_hep does not repeat a TLV, and keeping the first
         # makes parsing independent of how a packet was assembled.
         fields.setdefault(tlv_type, value)
+
+    if auth_key:
+        pkt_key = fields.get(HEP_AUTH_KEY, b"")
+        if not hmac.compare_digest(pkt_key, auth_key.encode("utf-8")):
+            return None
 
     family = fields.get(HEP_PROTOCOL_TYPE, b"")
     family_id = family[0] if family else 0

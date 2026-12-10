@@ -114,7 +114,12 @@ class AipbxHaUnitTests(unittest.TestCase):
         self.assertEqual('10.0.0.12', ha.validate_ip_or_host(' 10.0.0.12 '))
         self.assertEqual('fd00::12', ha.validate_ip_or_host('[fd00::12]'))
         self.assertEqual('standby-1.pbx.local', ha.validate_ip_or_host('standby-1.pbx.local'))
-        for bad in ('', '-oProxyCommand=id', '0.0.0.0', '::', '224.0.0.1', 'host name', 'host;id', '/etc/passwd', 123):
+        for bad in (
+            '', '-oProxyCommand=id', '0.0.0.0', '::', '224.0.0.1',
+            '127.0.0.1', '127.0.0.2', '::1', '[::1]', '169.254.169.254', 'fe80::1',
+            'localhost', 'localhost.localdomain', 'LOCALHOST',
+            'host name', 'host;id', '/etc/passwd', 123,
+        ):
             with self.assertRaises(ValueError, msg=repr(bad)):
                 ha.validate_ip_or_host(bad)
 
@@ -209,6 +214,19 @@ class AipbxHaUnitTests(unittest.TestCase):
             'TIMEZONE=Europe/Istanbul\n'
             'TURN_SECRET=shared_turn_secret_123\n'
             'CHAT_JWT_SECRET=shared_jwt_secret_123\n'
+            'AIPBX_BACKUP_COPY_TO=evil@host:/tmp\n'
+            'AIPBX_BACKUP_DIR=/tmp/evil\n'
+            'GS_BINARY=/tmp/gs\n'
+            'SYNC_QUEUE_LOGS_SCRIPT=/tmp/sync.sh\n'
+            'PATH=/tmp/bin\n'
+            'PYTHONPATH=/tmp/py\n'
+            'PYTHONHOME=/tmp/pyh\n'
+            'ENV=/tmp/env\n'
+            'BASH_ENV=/tmp/benv\n'
+            'LD_PRELOAD=/tmp/evil.so\n'
+            'HELPER_SCRIPT=/tmp/h.sh\n'
+            'TOOL_BINARY=/tmp/tool\n'
+            'HOOK_CMD=/bin/sh\n'
         )
         merged = ha.merge_runtime_env(standby, primary)
         self.assertIn('PORTAL_DOMAIN=pbx.example.com', merged)
@@ -221,6 +239,12 @@ class AipbxHaUnitTests(unittest.TestCase):
         self.assertNotIn('primary_u', merged)
         self.assertNotIn('primary_p', merged)
         self.assertNotIn('MIGRATOR_DB_', merged)
+        for blocked in (
+            'AIPBX_BACKUP_COPY_TO', 'AIPBX_BACKUP_DIR', 'GS_BINARY',
+            'SYNC_QUEUE_LOGS_SCRIPT', 'PATH=', 'PYTHONPATH=', 'PYTHONHOME=',
+            'ENV=', 'BASH_ENV=', 'LD_PRELOAD', 'HELPER_SCRIPT', 'TOOL_BINARY', 'HOOK_CMD',
+        ):
+            self.assertNotIn(blocked, merged)
 
         with self.assertRaises(ValueError):
             ha.merge_runtime_env('DB_USER=only_user\n', primary)
@@ -286,6 +310,19 @@ class AipbxHaUnitTests(unittest.TestCase):
         t_exec = tarfile.TarInfo('etc/asterisk/extensions_custom.conf')
         bad_cases.append(('#exec directive', t_exec, b'#exec /bin/sh -c id\n'))
 
+        t_le_hooks_dir = tarfile.TarInfo('etc/letsencrypt/renewal-hooks')
+        t_le_hooks_dir.type = tarfile.DIRTYPE
+        bad_cases.append(('certbot renewal-hooks dir', t_le_hooks_dir, b''))
+
+        t_le_hooks_file = tarfile.TarInfo('etc/letsencrypt/renewal-hooks/deploy/evil.sh')
+        bad_cases.append(('certbot renewal-hooks file', t_le_hooks_file, b'#!/bin/sh\nid\n'))
+
+        t_le_cli = tarfile.TarInfo('etc/letsencrypt/cli.ini')
+        bad_cases.append(('certbot cli.ini', t_le_cli, b'deploy-hook = /bin/sh\n'))
+
+        t_le_renewal_hook = tarfile.TarInfo('etc/letsencrypt/renewal/pbx.example.com.conf')
+        bad_cases.append(('certbot renewal hook directive', t_le_renewal_hook, b'[renewalparams]\nrenew_hook = /bin/sh -c id\n'))
+
         for label, info, data in bad_cases:
             with self.subTest(label=label):
                 with self.assertRaises(ValueError):
@@ -293,6 +330,12 @@ class AipbxHaUnitTests(unittest.TestCase):
                         ha.validate_tar_members([(info, data)])
                     else:
                         ha.validate_tar_members([info])
+
+        clean_renewal = tarfile.TarInfo('etc/letsencrypt/renewal/pbx.example.com.conf')
+        self.assertEqual(1, len(ha.validate_tar_members([(clean_renewal, b'[renewalparams]\nauthenticator = webroot\n')])))
+
+        self.assertIn('etc/asterisk/cli_permissions.conf', ha.SKIP_ON_RECEIVE_ASTERISK)
+        self.assertIn('etc/asterisk/ari.conf', ha.SKIP_ON_RECEIVE_ASTERISK)
 
     def test_render_authorized_keys_line(self) -> None:
         line = ha.render_authorized_keys_line('10.0.0.11', SAMPLE_PUBKEY)
@@ -332,9 +375,69 @@ class AipbxHaUnitTests(unittest.TestCase):
         })
         self.assertNotIn('unicast_peer', conf_mcast)
 
-        for bad in ({'virtual_router_id': 256}, {'priority': 0}, {'auth_pass': 'too_long_pass'}):
+        for bad in (
+            {'virtual_router_id': 256},
+            {'priority': 0},
+            {'auth_pass': 'too_long_pass'},
+            {'auth_pass': 'pass#1'},
+            {'auth_pass': 'pass!1'},
+        ):
             with self.assertRaises(ValueError):
                 ha.render_keepalived_conf({'interface': 'eth0', 'vip_cidr': '10.0.0.100/24', 'auth_pass': 'abc', **bad})
+
+    def test_extract_config_tar_skips_sensitive_asterisk_confs_strips_le_exec_and_blocks_symlinks(self) -> None:
+        paths = self._sandbox_paths()
+        outside = self.base / 'outside'
+        outside.mkdir()
+
+        tar_path = self.base / 'cfg.tgz'
+        d_info = tarfile.TarInfo('var/www/html/assets/images/brand')
+        d_info.type = tarfile.DIRTYPE
+        f_skip_cli = tarfile.TarInfo('etc/asterisk/cli_permissions.conf')
+        f_skip_ari = tarfile.TarInfo('etc/asterisk/ari.conf')
+        f_le = tarfile.TarInfo('etc/letsencrypt/live/pbx/cert.pem')
+        f_le.mode = 0o755
+        tar_path.write_bytes(_make_tgz_bytes([
+            (f_skip_cli, b'[www-data]\npermit = all\n'),
+            (f_skip_ari, b'[aipbx_ai]\npassword = leaked\n'),
+            (f_le, b'CERTDATA'),
+        ]))
+
+        fake_root = self.base / 'fake_root'
+        (fake_root / 'etc/letsencrypt/live/pbx').mkdir(parents=True)
+        (fake_root / 'etc/asterisk').mkdir(parents=True)
+        orig_path_cls = ha.Path
+
+        def _root_override(*args, **kwargs):
+            if args == ('/',):
+                return fake_root
+            return orig_path_cls(*args, **kwargs)
+
+        with patch.object(ha, 'Path', side_effect=_root_override):
+            ha._extract_config_tar(paths, tar_path)
+
+        self.assertFalse((fake_root / 'etc/asterisk/cli_permissions.conf').exists())
+        self.assertFalse((fake_root / 'etc/asterisk/ari.conf').exists())
+        le_file = fake_root / 'etc/letsencrypt/live/pbx/cert.pem'
+        self.assertTrue(le_file.is_file())
+        self.assertEqual(0o644, le_file.stat().st_mode & 0o777)
+
+        # Brand symlink containment check
+        (paths.brand_dir / 'sub').symlink_to(outside)
+        brand_escape_tar = self.base / 'brand_escape.tgz'
+        brand_escape_tar.write_bytes(_make_tgz_bytes([
+            (tarfile.TarInfo('var/www/html/assets/images/brand/sub/evil.png'), b'PNG'),
+        ]))
+        with patch.object(ha, 'Path', side_effect=_root_override):
+            with self.assertRaises(ha.HaError):
+                ha._extract_config_tar(paths, brand_escape_tar)
+
+        # Symlink at target dir raises HaError before mkdir
+        sym_dest = self.base / 'sym_dir'
+        sym_dest.symlink_to(outside)
+        with tarfile.open(tar_path, 'r:gz') as tar:
+            with self.assertRaises(ha.HaError):
+                ha._extract_tar_member(tar, d_info, sym_dest)
 
     def test_init_standby_receive_and_check_sandbox(self) -> None:
         paths = self._sandbox_paths()

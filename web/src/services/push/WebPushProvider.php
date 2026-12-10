@@ -10,6 +10,7 @@ use Throwable;
 require_once __DIR__ . '/PushProviderInterface.php';
 require_once __DIR__ . '/WebPushCrypto.php';
 require_once __DIR__ . '/../../../config.php';
+require_once __DIR__ . '/../../secret_box.php';
 
 /**
  * Sends encrypted Web Push (VAPID / RFC 8291) notifications to browser & PWA
@@ -24,7 +25,11 @@ class WebPushProvider implements PushProviderInterface
     public function __construct(string $publicKey = '', string $privateKey = '', string $subject = '')
     {
         $this->publicKey = trim($publicKey ?: (string)getSystemSetting('push_web_vapid_public', ''));
-        $this->privateKey = trim($privateKey ?: (string)getSystemSetting('push_web_vapid_private', ''));
+        $rawPrivateKey = trim($privateKey ?: (string)getSystemSetting('push_web_vapid_private', ''));
+        if (str_starts_with($rawPrivateKey, 'sb1:')) {
+            $rawPrivateKey = \SecretBox::decrypt($rawPrivateKey);
+        }
+        $this->privateKey = $rawPrivateKey;
         $this->subject = trim($subject ?: (string)getSystemSetting('push_web_vapid_subject', 'mailto:admin@aipbx.local'));
         if ($this->subject === '') {
             $this->subject = 'mailto:admin@aipbx.local';
@@ -129,7 +134,8 @@ class WebPushProvider implements PushProviderInterface
      */
     public function sendToSubscription(string $endpoint, string $p256dh, string $auth, array $payload = []): array
     {
-        if (!self::isValidEndpoint($endpoint)) {
+        $curlResolve = [];
+        if (!self::isValidEndpoint($endpoint, $curlResolve, true)) {
             return ['success' => false, 'message' => '', 'error' => 'Invalid HTTPS push endpoint.', 'gone' => true];
         }
 
@@ -158,20 +164,29 @@ class WebPushProvider implements PushProviderInterface
         $ttl = isset($payload['ttl']) ? max(0, min(86400, (int)$payload['ttl'])) : 60;
         $urgency = ($payload['type'] ?? '') === 'incoming_call' ? 'high' : 'normal';
 
-        curl_setopt_array($ch, [
-            CURLOPT_POST           => true,
-            CURLOPT_POSTFIELDS     => $encrypted['body'],
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_CONNECTTIMEOUT => 3,
-            CURLOPT_TIMEOUT        => 5,
-            CURLOPT_HTTPHEADER     => [
+        $curlOpts = [
+            CURLOPT_POST            => true,
+            CURLOPT_POSTFIELDS      => $encrypted['body'],
+            CURLOPT_RETURNTRANSFER  => true,
+            CURLOPT_FOLLOWLOCATION  => false,
+            CURLOPT_PROTOCOLS       => CURLPROTO_HTTPS,
+            CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
+            CURLOPT_SSL_VERIFYPEER  => true,
+            CURLOPT_SSL_VERIFYHOST  => 2,
+            CURLOPT_CONNECTTIMEOUT  => 3,
+            CURLOPT_TIMEOUT         => 5,
+            CURLOPT_HTTPHEADER      => [
                 'Authorization: ' . $vapidAuth,
                 'Content-Encoding: ' . $encrypted['content_encoding'],
                 'Content-Type: ' . $encrypted['content_type'],
                 'TTL: ' . $ttl,
                 'Urgency: ' . $urgency,
             ],
-        ]);
+        ];
+        if (!empty($curlResolve)) {
+            $curlOpts[CURLOPT_RESOLVE] = $curlResolve;
+        }
+        curl_setopt_array($ch, $curlOpts);
 
         $response = curl_exec($ch);
         $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -192,20 +207,138 @@ class WebPushProvider implements PushProviderInterface
         ];
     }
 
-    public static function isValidEndpoint(string $endpoint): bool
+    private static function isPublicRoutableIp(string $ip): bool
     {
-        if (filter_var($endpoint, FILTER_VALIDATE_URL) === false) {
+        $bin = @inet_pton($ip);
+        if ($bin === false) {
             return false;
         }
-        $scheme = strtolower((string)parse_url($endpoint, PHP_URL_SCHEME));
-        $host = strtolower((string)parse_url($endpoint, PHP_URL_HOST));
-        if ($scheme !== 'https' || $host === '') {
+        if (strlen($bin) === 16) {
+            // Unwrap IPv4-mapped IPv6 (::ffff:0:0/96)
+            if (substr($bin, 0, 12) === "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff") {
+                $mapped = @inet_ntop(substr($bin, 12));
+                return is_string($mapped) && self::isPublicRoutableIp($mapped);
+            }
+            // Reject unspecified :: and loopback ::1
+            if ($bin === str_repeat("\x00", 16) || $bin === (str_repeat("\x00", 15) . "\x01")) {
+                return false;
+            }
+            $b0 = ord($bin[0]);
+            $b1 = ord($bin[1]);
+            // Reject fc00::/7 (ULA), fe80::/10 (link-local), ff00::/8 (multicast)
+            if (($b0 & 0xFE) === 0xFC || ($b0 === 0xFE && ($b1 & 0xC0) === 0x80) || $b0 === 0xFF) {
+                return false;
+            }
+            return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
+        }
+
+        $b = array_values(unpack('C4', $bin) ?: []);
+        if (count($b) !== 4) {
             return false;
         }
-        if (filter_var($host, FILTER_VALIDATE_IP)) {
-            return filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
+        // Reject 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10 (CGNAT / 100.100.100.200),
+        // 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4+
+        if (
+            $b[0] === 0
+            || $b[0] === 10
+            || ($b[0] === 100 && ($b[1] & 0xC0) === 64)
+            || $b[0] === 127
+            || ($b[0] === 169 && $b[1] === 254)
+            || ($b[0] === 172 && $b[1] >= 16 && $b[1] <= 31)
+            || ($b[0] === 192 && $b[1] === 168)
+            || $b[0] >= 224
+        ) {
+            return false;
         }
-        return $host !== 'localhost' && !str_ends_with($host, '.local');
+        return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
+    }
+
+    public static function isValidEndpoint(string $endpoint, ?array &$curlResolve = null, bool $requireDns = false): bool
+    {
+        $curlResolve = [];
+        if (
+            $endpoint === ''
+            || str_contains($endpoint, "\0")
+            || str_contains($endpoint, "\r")
+            || str_contains($endpoint, "\n")
+            || filter_var($endpoint, FILTER_VALIDATE_URL) === false
+        ) {
+            return false;
+        }
+
+        $parts = parse_url($endpoint);
+        if (!is_array($parts)) {
+            return false;
+        }
+        $scheme = strtolower((string)($parts['scheme'] ?? ''));
+        if ($scheme !== 'https' || isset($parts['user']) || isset($parts['pass'])) {
+            return false;
+        }
+
+        $rawHost = (string)($parts['host'] ?? '');
+        if (str_starts_with($rawHost, '[') && str_ends_with($rawHost, ']')) {
+            $rawHost = substr($rawHost, 1, -1);
+        }
+        $host = rtrim(strtolower($rawHost), '.');
+        if ($host === '') {
+            return false;
+        }
+        $port = isset($parts['port']) ? (int)$parts['port'] : 443;
+        if ($port < 1) {
+            return false;
+        }
+
+        if (
+            $host === 'localhost'
+            || $host === 'localhost.localdomain'
+            || $host === 'metadata.google.internal'
+            || $host === 'metadata.goog'
+            || str_ends_with($host, '.localhost')
+            || str_ends_with($host, '.local')
+            || str_ends_with($host, '.internal')
+        ) {
+            return false;
+        }
+
+        if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
+            if (!self::isPublicRoutableIp($host)) {
+                return false;
+            }
+            return true;
+        }
+
+        $ips = [];
+        $records = @dns_get_record($host, DNS_A | DNS_AAAA);
+        if (is_array($records)) {
+            foreach ($records as $rec) {
+                if (!empty($rec['ip']) && is_string($rec['ip'])) {
+                    $ips[] = $rec['ip'];
+                } elseif (!empty($rec['ipv6']) && is_string($rec['ipv6'])) {
+                    $ips[] = $rec['ipv6'];
+                }
+            }
+        }
+        if ($ips === [] && $records === false) {
+            $v4s = @gethostbynamel($host);
+            if (is_array($v4s)) {
+                $ips = $v4s;
+            }
+        }
+
+        if ($ips === []) {
+            return !$requireDns;
+        }
+
+        foreach ($ips as $ip) {
+            if (!self::isPublicRoutableIp($ip)) {
+                return false;
+            }
+        }
+        foreach (array_values(array_unique($ips)) as $ip) {
+            $formatted = str_contains($ip, ':') ? "[{$ip}]" : $ip;
+            $curlResolve[] = "{$host}:{$port}:{$formatted}";
+        }
+        return true;
     }
 
     /**

@@ -90,7 +90,7 @@ function pushAiAppConfigs(array $apps): void {
 }
 
 function aiAppMediaLine(int $id, ?bool $useAri = null): string {
-    $ari = $useAri ?? is_readable('/etc/aipbx/ari.token');
+    $ari = $useAri ?? is_file('/etc/aipbx/ari.token');
     return $ari
         ? " same => n,Stasis(aipbx-ai,{$id},\${AI_CALL})\n"
         : " same => n,AudioSocket(\${AI_CALL}," . AI_APP_AUDIOSOCKET . ")\n";
@@ -206,6 +206,7 @@ function buildVoiceRequestsContext(array $a, string $key, ?bool $useAri = null):
         $post .= '&linkedid=${URIENCODE(${CHANNEL(linkedid)})}';
         $post .= '&verified_customer=${URIENCODE(${AIPBX_VERIFIED_CUSTOMER_ID})}';
     }
+    $post .= '&channel_endpoint=${URIENCODE(${CHANNEL(endpoint)})}';
 
     $c = "; --- AI application {$id}: {$name} (voice requests) ---\n";
     $c .= "[aipbx-ai-app-{$id}]\n";

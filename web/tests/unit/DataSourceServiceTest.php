@@ -73,6 +73,11 @@ final class DataSourceServiceTest extends TestCase
         $this->assertNotNull(DataSourceService::writeProblem('SELECT 1'));
         $this->assertNotNull(DataSourceService::writeProblem('UPDATE a SET b = 1; DROP TABLE a'));
         $this->assertNotNull(DataSourceService::writeProblem('UPDATE a SET b = :nope'));
+        $this->assertNotNull(DataSourceService::writeProblem('DELETE FROM leads WHERE id = :input', ['input']));
+        $this->assertNotNull(DataSourceService::writeProblem("UPDATE leads /*!50000 ; DROP TABLE leads */ SET x = :input", ['input']));
+        $this->assertNotNull(DataSourceService::writeProblem("UPDATE leads SET x = \$\$; DROP TABLE leads\$\$ WHERE id = :input", ['input']));
+        $this->assertNotNull(DataSourceService::writeProblem("UPDATE leads SET x = 'a\\' ; DROP TABLE leads -- ' WHERE id = :input", ['input']));
+        $this->assertNotNull(DataSourceService::writeProblem("UPDATE leads SET x = PG_READ_FILE('/etc/passwd') WHERE id = :input", ['input']));
         $this->assertNull(DataSourceService::writeProblem("UPDATE a SET note = 'x; DROP TABLE a' WHERE id = :input"), 'text in quotes is not a statement');
     }
 

@@ -266,6 +266,25 @@ final class ScheduledTasksTest extends TestCase
         $this->assertStringContainsString("'IPAddressDeny=any'", $loopbackCmd);
         $this->assertStringContainsString("'IPAddressAllow=localhost'", $loopbackCmd);
         $this->assertStringNotContainsString('PrivateNetwork=yes', $loopbackCmd);
+        $this->assertStringNotContainsString('MemoryDenyWriteExecute', $loopbackCmd);
+
+        foreach ([
+            'CapabilityBoundingSet=',
+            'AmbientCapabilities=',
+            'RestrictNamespaces=yes',
+            'ProtectKernelLogs=yes',
+            'ProtectClock=yes',
+            'ProtectHostname=yes',
+            'SystemCallArchitectures=native',
+            'UMask=0077',
+            'InaccessiblePaths=-/etc/ai-pbx.env',
+            'InaccessiblePaths=-/var/lib/mysql',
+            'InaccessiblePaths=-/run/aipbx-plugins',
+        ] as $prop) {
+            $this->assertStringContainsString("'" . $prop . "'", $loopbackCmd);
+        }
+        $this->assertStringNotContainsString('InaccessiblePaths=-/run/mysqld', $loopbackCmd);
+        $this->assertStringNotContainsString('InaccessiblePaths=-/run/aipbx-tasks', $loopbackCmd);
 
         $stmts = ScheduledTaskRunner::buildExportGrantStatements(
             'asterisk_test',
@@ -316,5 +335,46 @@ final class ScheduledTasksTest extends TestCase
         $this->assertContains('email', $extPiiCols);
         $this->assertNotContains('password_hash', $extPiiCols);
         $this->assertNotContains('sip_password', $extPiiCols);
+    }
+
+    public function testCleanupStaleExportDbUsersRespectsRunningTasksAndUsernamePattern(): void
+    {
+        $executed = [];
+        $fakePdo = new class($executed) extends PDO {
+            /** @var list<string> */
+            private array $log;
+            public function __construct(array &$log)
+            {
+                $this->log = &$log;
+            }
+            public function query(string $query, ?int $fetchMode = null, mixed ...$fetchModeArgs): PDOStatement|false
+            {
+                return new class extends PDOStatement {
+                    public function __construct() {}
+                    /** @return list<string> */
+                    public function fetchAll(int $mode = PDO::FETCH_DEFAULT, mixed ...$args): array
+                    {
+                        return ['aipbx_exp_0123456789', 'aipbx_exp_invalid', 'root'];
+                    }
+                };
+            }
+            public function quote(string $string, int $type = PDO::PARAM_STR): string|false
+            {
+                return "'" . str_replace("'", "''", $string) . "'";
+            }
+            public function exec(string $statement): int|false
+            {
+                $this->log[] = $statement;
+                return 0;
+            }
+        };
+
+        $this->assertSame(0, ScheduledTaskRunner::cleanupStaleExportDbUsers($fakePdo, static fn(): bool => true));
+        $this->assertSame([], $executed);
+
+        $this->assertSame(1, ScheduledTaskRunner::cleanupStaleExportDbUsers($fakePdo, static fn(): bool => false));
+        $this->assertCount(2, $executed);
+        $this->assertStringContainsString('aipbx_exp_0123456789', $executed[0]);
+        $this->assertStringContainsString('aipbx_exp_0123456789', $executed[1]);
     }
 }

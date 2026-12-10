@@ -57,6 +57,7 @@ SetEnvIfExpr "unescape(%{THE_REQUEST}) =~ m#(?i)/provision(?:/|[? ]|$)# || unesc
 LogFormat "%a %l %u %t \"%m /provision/[redacted] %H\" %>s %O" aipbx_phone_safe
 PROVISION_LOG
 
+PORTAL_DOMAIN_REGEX="$(printf '%s' "$PORTAL_DOMAIN" | sed 's/[][\.^$*+?(){}|]/\\&/g')"
 cat > /etc/apache2/sites-available/aipbx.conf << VHOST
 <VirtualHost *:80>
     ServerName ${PORTAL_DOMAIN}
@@ -79,7 +80,16 @@ cat > /etc/apache2/sites-available/aipbx.conf << VHOST
     # the portal (sign-in callbacks, widgets).
     RewriteCond %{REQUEST_URI} !^/api/(v1/|plugins/|ivr_data_lookup\.php\$|meeting_join_check\.php\$|chat_call_check\.php\$|phonebook_name\.php\$|queue_survey\.php\$) [OR]
     RewriteCond %{CONN_REMOTE_ADDR} !^(127\.0\.0\.1|::1)\$
+    RewriteCond %{HTTP_HOST} ^(${PORTAL_DOMAIN_REGEX}|localhost|(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}|\[[0-9a-fA-F:]+\])(:[0-9]{1,5})?\$ [NC]
     RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [END,NE,R=permanent]
+
+    Include /etc/apache2/aipbx/proxy-https.conf
+    RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
+    RewriteCond %{ENV:REDIRECT_STATUS} ^\$
+    RewriteCond %{REQUEST_URI} !^/provision/
+    RewriteCond %{REQUEST_URI} !^/api/(v1/|plugins/|ivr_data_lookup\.php\$|meeting_join_check\.php\$|chat_call_check\.php\$|phonebook_name\.php\$|queue_survey\.php\$) [OR]
+    RewriteCond %{CONN_REMOTE_ADDR} !^(127\.0\.0\.1|::1)\$
+    RewriteRule ^ https://${PORTAL_DOMAIN}%{REQUEST_URI} [END,NE,R=permanent]
 
     # Asterisk WebRTC & Go Chat Reverse Proxy (for edge-terminated reverse proxies forwarding to port 80)
     ProxyPass /ws ws://127.0.0.1:8088/ws retry=0 timeout=3600
@@ -461,12 +471,16 @@ install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-selftest" /usr/loc
 install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-dhcp-probe" /usr/local/sbin/aipbx-dhcp-probe
 # VPN server and client connections; the portal calls it through aipbx-priv.
 install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-vpn" /usr/local/sbin/aipbx-vpn
+install -d -o root -g root -m 0755 /usr/local/lib/aipbx-vpn
+install -o root -g root -m 0644 "$INSTALL_DIR"/conf/sbin/aipbx_vpn_lib/*.py /usr/local/lib/aipbx-vpn/
 # Problem recording (Health checks): Asterisk log + call data of a test, as one masked zip.
 # The zips are read by the portal for the download: group www-data, nothing else.
 install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-diag" /usr/local/sbin/aipbx-diag
 install -o root -g root -m 0750 "$INSTALL_DIR/conf/sbin/aipbx-tls-policy" /usr/local/sbin/aipbx-tls-policy
 install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-plugin-unit" /usr/local/sbin/aipbx-plugin-unit
 install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-ha" /usr/local/sbin/aipbx-ha
+install -d -o root -g root -m 0755 /usr/local/lib/aipbx-ha
+install -o root -g root -m 0644 "$INSTALL_DIR"/conf/sbin/aipbx_ha_lib/*.py /usr/local/lib/aipbx-ha/
 
 # Post-Quantum TLS policy drop-ins & containerless plugin isolation directories
 install -d -o root -g root -m 0755 /etc/aipbx /etc/apache2/aipbx /etc/nginx/aipbx-stream.d

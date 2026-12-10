@@ -52,7 +52,7 @@ if (!empty($user['must_reset_password'])) {
 if (!empty($user['two_factor_enabled'])) {
     require_once __DIR__ . '/../../src/services/TwoFactorService.php';
     $otp = trim((string)($json['otp'] ?? $_POST['otp'] ?? ''));
-    if ($otp === '' || !TwoFactorService::verifyCode((string)$user['two_factor_secret'], $otp)) {
+    if ($otp === '' || !TwoFactorService::verifyCodeForUser((int)$user['id'], (string)($user['two_factor_secret'] ?? ''), $otp)) {
         if ($otp !== '') {
             logLoginAttempt($client_ip, $username, 'FAILED');
         }

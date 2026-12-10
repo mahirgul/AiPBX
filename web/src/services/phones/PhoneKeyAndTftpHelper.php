@@ -127,7 +127,7 @@ final class PhoneKeyAndTftpHelper
         $old = is_array($old) ? $old : [];
         $new = [];
         $written = 0;
-        if (getSystemSetting('provision_tftp_export', '0') === '1' && is_dir($dir) && is_writable($dir)) {
+        if (getSystemSetting('provision_tftp_export', '0') === '1' && is_dir($dir) && !is_link($dir) && is_writable($dir)) {
             $phones = getDB()->query('SELECT * FROM pbx_phones WHERE user_id IS NOT NULL')->fetchAll(PDO::FETCH_ASSOC);
             foreach ($phones as $phone) {
                 $tpl = PhoneTemplates::forModel((string) $phone['model']);
@@ -137,17 +137,26 @@ final class PhoneKeyAndTftpHelper
                 }
                 $ctx = PhoneProvisionService::withConfigVersion($phone, $tpl, PhoneProvisionService::buildContext($phone, $user), true);
                 foreach ($tpl->exportFiles((string) $phone['mac']) as $name) {
-                    if (!preg_match('/^[A-Za-z0-9._-]{1,120}$/', $name)) {
+                    if (!preg_match('/^[A-Za-z0-9_][A-Za-z0-9._-]{0,119}$/', $name) || str_contains($name, '..')) {
                         continue;
                     }
                     $new[] = $name;
                     $body = $tpl->renderFile($name, $ctx);
                     $path = $dir . '/' . $name;
+                    if (is_link($path)) {
+                        continue;
+                    }
                     if (is_file($path) && @file_get_contents($path) === $body) {
                         continue;
                     }
-                    $tmp = $dir . '/.' . $name . '.tmp';
-                    if (@file_put_contents($tmp, $body) !== false && @chmod($tmp, 0644) && @rename($tmp, $path)) {
+                    $tmp = $dir . '/.' . $name . '.' . bin2hex(random_bytes(8)) . '.tmp';
+                    $fh = @fopen($tmp, 'xb');
+                    if ($fh === false) {
+                        continue;
+                    }
+                    $bytes = @fwrite($fh, $body);
+                    @fclose($fh);
+                    if ($bytes === strlen($body) && @chmod($tmp, 0644) && @rename($tmp, $path)) {
                         $written++;
                     } else {
                         @unlink($tmp);
@@ -156,9 +165,18 @@ final class PhoneKeyAndTftpHelper
             }
         }
         $removed = 0;
-        foreach (array_diff($old, $new) as $name) {
-            if (is_string($name) && preg_match('/^[A-Za-z0-9._-]{1,120}$/', $name) && @unlink($dir . '/' . $name)) {
-                $removed++;
+        if (!is_link($dir)) {
+            foreach (array_diff($old, $new) as $name) {
+                if (
+                    is_string($name)
+                    && preg_match('/^[A-Za-z0-9_][A-Za-z0-9._-]{0,119}$/', $name)
+                    && !str_contains($name, '..')
+                ) {
+                    $oldPath = $dir . '/' . $name;
+                    if (!is_link($oldPath) && @unlink($oldPath)) {
+                        $removed++;
+                    }
+                }
             }
         }
         if ($old !== $new) {
