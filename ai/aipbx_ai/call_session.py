@@ -21,6 +21,8 @@ class CallSession:
         self.uuid = str(uuid.uuid4())
         self.context = ""              # a conversation: the summary handed over by the assistant before
         self.verified_customer = ""    # trusted dialplan value, never determined from the transcript
+        self.channel_endpoint = ""     # trusted Asterisk ${CHANNEL(endpoint)}
+        self.auth_ext = ""             # internal extension parsed from trusted channel_endpoint
         self.kind = kind
         self.app = app
         self.model = model

@@ -29,8 +29,11 @@ class ScheduledTaskRunner
 
     /** What no task needs: configuration with SIP passwords, recordings, the portal and its data. */
     private const HIDDEN_PATHS = [
-        '/etc/asterisk', '/etc/aipbx', '/etc/letsencrypt', '/etc/ssl/aipbx', '/var/www', '/opt/aipbx',
-        '/var/lib/aipbx', '/var/lib/asterisk', '/var/spool/asterisk', '/var/log/asterisk', '/var/log/aipbx',
+        '/etc/asterisk', '/etc/aipbx', '/etc/letsencrypt', '/etc/ssl/aipbx', '/etc/ssl/private',
+        '/etc/ai-pbx.env', '/etc/ai-pbx-migrator.env', '/etc/shadow', '/etc/gshadow',
+        '/var/www', '/opt/aipbx', '/var/lib/aipbx', '/var/lib/aipbx-system', '/var/lib/asterisk',
+        '/var/lib/mysql', '/var/spool/asterisk', '/var/log/asterisk', '/var/log/aipbx',
+        '/run/aipbx-plugins', '/run/aipbx-ai-resolver',
     ];
 
     /** Null when tasks can run here, else why not (translated). */
@@ -388,6 +391,48 @@ class ScheduledTaskRunner
     }
 
     /**
+     * Reaps stale ephemeral `aipbx_exp_*` MariaDB export accounts left over from
+     * crashed runs whenever no scheduled tasks are actively executing.
+     */
+    public static function cleanupStaleExportDbUsers(?PDO $pdo = null, ?callable $hasRunningTasks = null): int
+    {
+        try {
+            if ($hasRunningTasks !== null) {
+                if ((bool) $hasRunningTasks()) {
+                    return 0;
+                }
+            } else {
+                $runningCount = (int) getDB()->query("SELECT COUNT(*) FROM pbx_scheduled_task_runs WHERE status = 'running'")->fetchColumn();
+                if ($runningCount > 0) {
+                    return 0;
+                }
+            }
+
+            $adminPdo = $pdo ?? self::exportAdminPdo();
+            $stmt = $adminPdo->query("SELECT DISTINCT User FROM mysql.user WHERE User LIKE 'aipbx\\_exp\\_%'");
+            if (!$stmt) {
+                return 0;
+            }
+
+            $dropped = 0;
+            foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $user) {
+                $username = (string) $user;
+                if (!preg_match('/^aipbx_exp_[0-9a-f]{10}$/', $username)) {
+                    continue;
+                }
+                foreach (self::buildExportDropStatements($username, $adminPdo) as $dropSql) {
+                    $adminPdo->exec($dropSql);
+                }
+                $dropped++;
+            }
+            return $dropped;
+        } catch (Throwable $e) {
+            error_log('[ScheduledTaskRunner] Failed to clean up stale export DB users: ' . $e->getMessage());
+            return 0;
+        }
+    }
+
+    /**
      * Writes an 0400 systemd EnvironmentFile with decrypted custom env_vars, linked external DB
      * credentials, and runner-injected scoped API/export-DB variables (`$extraVars`).
      *
@@ -457,6 +502,9 @@ class ScheduledTaskRunner
             'ReadWritePaths=' . $dir, 'ProtectHome=yes', 'PrivateTmp=yes', 'ProtectProc=invisible',
             'PrivateDevices=yes', 'NoNewPrivileges=yes', 'RestrictSUIDSGID=yes', 'ProtectKernelTunables=yes',
             'ProtectKernelModules=yes', 'ProtectControlGroups=yes', 'LockPersonality=yes',
+            'CapabilityBoundingSet=', 'AmbientCapabilities=', 'RestrictNamespaces=yes',
+            'ProtectKernelLogs=yes', 'ProtectClock=yes', 'ProtectHostname=yes',
+            'SystemCallArchitectures=native', 'UMask=0077',
             'MemoryMax=' . $memoryMb . 'M', 'CPUQuota=' . $cpuPct . '%', 'RuntimeMaxSec=' . $timeoutSec,
         ];
         foreach (self::HIDDEN_PATHS as $path) {

@@ -265,7 +265,7 @@
 
 <!-- Create / Edit User Modal -->
 <div class="modal-overlay" id="userModal">
-    <div class="modal-card u-maxw-540">
+    <div class="modal-card">
         <div class="modal-header">
             <h3 class="u-title" id="userModalTitle"><i class="fas fa-user-plus u-primary"></i> <?php echo t('system_users.modal_new_title'); ?></h3>
             <button class="btn btn-icon btn-secondary u-btn-pad" onclick="closeUserModal()"><i class="fas fa-times"></i></button>
@@ -285,21 +285,15 @@
                 <input type="hidden" name="save_system_user" value="1">
                 <input type="hidden" name="user_id" id="modal_user_id" value="0">
 
-                <div class="form-group">
-                    <label class="form-label"><?php echo t('system_users.field_username'); ?></label>
+                <div class="u-grid-3">
+                    <div class="form-group">
+                        <label class="form-label"><?php echo t('system_users.field_username'); ?></label>
                         <input type="text" name="username" id="modal_username" class="form-control" required placeholder="<?php echo t('system_users.field_username_placeholder'); ?>">
-                </div>
-                <div class="form-group">
-                    <label class="form-label"><?php echo t('system_users.field_extension'); ?></label>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label"><?php echo t('system_users.field_extension'); ?></label>
                         <input type="text" name="extension" id="modal_extension" class="form-control" placeholder="<?php echo t('common.eg'); ?> 3001" data-suggest="<?php echo htmlspecialchars($next_extension ?? ''); ?>">
                         <small class="u-muted u-fs-11"><?php echo t('system_users.extension_help'); ?></small>
-                </div>
-
-                <div class="u-grid-2">
-                    <div class="form-group" id="modal_password_group">
-                        <label class="form-label"><?php echo t('system_users.field_password'); ?></label>
-                        <input type="password" name="password" id="modal_password" class="form-control" placeholder="******" autocomplete="new-password">
-                        <small class="u-mt-4 u-fs-12 u-muted" style="display: block;"><?php echo t('system_users.password_auto_hint'); ?></small>
                     </div>
                     <div class="form-group">
                         <label class="form-label"><?php echo t('system_users.field_fullname'); ?></label>
@@ -308,18 +302,34 @@
                     </div>
                 </div>
 
-                <div class="form-group">
-                    <label class="form-label"><?php echo t('system_users.field_email'); ?></label>
+                <div class="u-grid-2">
+                    <div class="form-group">
+                        <label class="form-label"><?php echo t('system_users.field_email'); ?></label>
                         <input type="email" name="email" id="modal_email" class="form-control" placeholder="name@example.com">
+                    </div>
+                    <div class="form-group" id="modal_password_group">
+                        <label class="form-label"><?php echo t('system_users.field_password'); ?></label>
+                        <input type="password" name="password" id="modal_password" class="form-control" placeholder="******" autocomplete="new-password">
+                        <small class="u-mt-4 u-fs-12 u-muted" style="display: block;"><?php echo t('system_users.password_auto_hint'); ?></small>
+                    </div>
                 </div>
 
-                <div class="form-group">
-                    <label class="form-label"><?php echo t('system_users.field_role'); ?></label>
-                    <select name="role" id="modal_role" class="form-control">
-                        <?php foreach ($all_roles as $r_item): ?>
-                            <option value="<?php echo htmlspecialchars($r_item['role_key']); ?>"><?php echo htmlspecialchars($r_item['role_name']); ?> (<?php echo htmlspecialchars($r_item['role_key']); ?>)</option>
-                        <?php endforeach; ?>
-                    </select>
+                <div class="u-grid-2">
+                    <div class="form-group">
+                        <label class="form-label"><?php echo t('system_users.field_role'); ?></label>
+                        <select name="role" id="modal_role" class="form-control">
+                            <?php foreach ($all_roles as $r_item): ?>
+                                <option value="<?php echo htmlspecialchars($r_item['role_key']); ?>"><?php echo htmlspecialchars($r_item['role_name']); ?> (<?php echo htmlspecialchars($r_item['role_key']); ?>)</option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label form-label-help">
+                            <span><?php echo t('system_users.field_pickup_group'); ?></span>
+                            <span class="field-help" tabindex="0">?<span class="field-help-tip"><?php echo t('system_users.pickup_group_help'); ?></span></span>
+                        </label>
+                        <input type="text" name="pickup_group" id="modal_pickup_group" class="form-control" placeholder="<?php echo t('system_users.pickup_group_placeholder'); ?>">
+                    </div>
                 </div>
 
                 <div class="form-group">
@@ -336,18 +346,17 @@
                     <small class="u-muted u-fs-11"><?php echo t('system_users.extra_roles_help'); ?></small>
                 </div>
 
-                <div class="form-group">
+                <div class="u-grid-3">
+                    <div class="form-group">
                         <label class="form-label u-flex-between">
                             <span><?php echo t('system_users.field_sip_password'); ?></span>
-                            <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof generateSipPassword === 'function'){ document.getElementById('modal_sip_password').value = generateSipPassword(); }" title="<?php echo t('system_users.gen_password_tooltip'); ?>">
+                            <button type="button" class="btn btn-secondary btn-xs" onclick="if(typeof generateSipPassword === 'function'){ document.getElementById('modal_sip_password').value = generateSipPassword(); }" title="<?php echo t('system_users.gen_password_tooltip'); ?>">
                                 <i class="fas fa-magic"></i> <?php echo t('system_users.auto_password'); ?>
                             </button>
                         </label>
                         <input type="text" name="sip_password" id="modal_sip_password" class="form-control" placeholder="<?php echo t('system_users.sip_password_placeholder'); ?>">
                         <small class="u-muted u-fs-11"><?php echo t('system_users.sip_password_help'); ?></small>
-                </div>
-
-                <div class="u-grid-2">
+                    </div>
                     <div class="form-group">
                         <label class="form-label"><?php echo t('system_users.field_cid_internal'); ?></label>
                         <input type="text" name="cid_internal" id="modal_cid_internal" class="form-control" placeholder="<?php echo t('system_users.cid_placeholder'); ?>">
@@ -358,51 +367,45 @@
                     </div>
                 </div>
 
-                <div class="form-group">
-                    <label class="form-label form-label-help">
-                        <span><?php echo t('system_users.field_pickup_group'); ?></span>
-                        <span class="field-help" tabindex="0">?<span class="field-help-tip"><?php echo t('system_users.pickup_group_help'); ?></span></span>
-                    </label>
-                    <input type="text" name="pickup_group" id="modal_pickup_group" class="form-control" placeholder="<?php echo t('system_users.pickup_group_placeholder'); ?>">
-                </div>
-
-                <div class="form-group u-bg-rgba-255-255-255-0-03 u-p-12 u-r-8 u-bd-1-solid-border-color u-mt-12">
-                    <label class="form-label form-label-help u-fw-700">
-                        <span><?php echo t('system_users.field_phone_mode'); ?></span>
-                        <span class="field-help" tabindex="0">?<span class="field-help-tip"><?php echo t('system_users.phone_mode_help'); ?></span></span>
-                    </label>
-                    <div class="u-d-grid u-gtc-repeat-4-1fr u-gap-8 u-mt-8">
-                        <label class="u-d-flex u-ai-center u-gap-8 u-pointer u-fs-13 u-m-0 u-user-select-none">
-                            <input type="checkbox" name="allowed_phone_modes[]" id="modal_mode_web" value="web">
-                            <span><i class="fas fa-laptop u-primary"></i> Web</span>
+                <div class="u-grid-2 u-mt-12">
+                    <div class="form-group u-bg-rgba-255-255-255-0-03 u-p-12 u-r-8 u-bd-1-solid-border-color u-m-0">
+                        <label class="form-label form-label-help u-fw-700">
+                            <span><?php echo t('system_users.field_phone_mode'); ?></span>
+                            <span class="field-help" tabindex="0">?<span class="field-help-tip"><?php echo t('system_users.phone_mode_help'); ?></span></span>
                         </label>
-                        <label class="u-d-flex u-ai-center u-gap-8 u-pointer u-fs-13 u-m-0 u-user-select-none">
-                            <input type="checkbox" name="allowed_phone_modes[]" id="modal_mode_mobil" value="mobil">
-                            <span><i class="fas fa-mobile-alt u-success"></i> <?php echo t('my_phone.lbl_mobile'); ?></span>
-                        </label>
-                        <label class="u-d-flex u-ai-center u-gap-8 u-pointer u-fs-13 u-m-0 u-user-select-none">
-                            <input type="checkbox" name="allowed_phone_modes[]" id="modal_mode_sip" value="sip">
-                            <span><i class="fas fa-phone-alt u-c-secondary"></i> SIP</span>
-                        </label>
-                        <label class="u-d-flex u-ai-center u-gap-8 u-pointer u-fs-13 u-m-0 u-user-select-none">
-                            <input type="checkbox" name="allowed_phone_modes[]" id="modal_mode_video" value="video">
-                            <span><i class="fas fa-video u-c-8b5cf6"></i> <?php echo t('system_users.video'); ?></span>
-                        </label>
+                        <div class="u-d-grid u-gtc-repeat-2-1fr u-gap-8 u-mt-8">
+                            <label class="u-d-flex u-ai-center u-gap-8 u-pointer u-fs-13 u-m-0 u-user-select-none">
+                                <input type="checkbox" name="allowed_phone_modes[]" id="modal_mode_web" value="web">
+                                <span><i class="fas fa-laptop u-primary"></i> Web</span>
+                            </label>
+                            <label class="u-d-flex u-ai-center u-gap-8 u-pointer u-fs-13 u-m-0 u-user-select-none">
+                                <input type="checkbox" name="allowed_phone_modes[]" id="modal_mode_mobil" value="mobil">
+                                <span><i class="fas fa-mobile-alt u-success"></i> <?php echo t('my_phone.lbl_mobile'); ?></span>
+                            </label>
+                            <label class="u-d-flex u-ai-center u-gap-8 u-pointer u-fs-13 u-m-0 u-user-select-none">
+                                <input type="checkbox" name="allowed_phone_modes[]" id="modal_mode_sip" value="sip">
+                                <span><i class="fas fa-phone-alt u-c-secondary"></i> SIP</span>
+                            </label>
+                            <label class="u-d-flex u-ai-center u-gap-8 u-pointer u-fs-13 u-m-0 u-user-select-none">
+                                <input type="checkbox" name="allowed_phone_modes[]" id="modal_mode_video" value="video">
+                                <span><i class="fas fa-video u-c-8b5cf6"></i> <?php echo t('system_users.video'); ?></span>
+                            </label>
+                        </div>
                     </div>
-                </div>
 
-                <div class="form-group u-bg-rgba-255-255-255-0-03 u-p-12 u-r-8 u-bd-1-solid-border-color u-mt-12">
-                    <label class="form-label u-fw-700"><?php echo t('system_users.extra_perms'); ?></label>
-                    <div class="u-d-grid u-gtc-repeat-2-1fr u-gap-12 u-ai-center u-mt-8">
-                        <label class="u-d-flex u-ai-center u-gap-8 u-pointer u-fs-13">
-                            <input type="checkbox" name="can_listen_recordings" id="modal_listen_recordings" value="1"> <?php echo t('system_users.perm_listen_label'); ?>
-                        </label>
-                        <label class="u-d-flex u-ai-center u-gap-8 u-pointer u-fs-13">
-                            <input type="checkbox" name="can_view_all_cdrs" id="modal_view_all_cdrs" value="1"> <?php echo t('system_users.perm_view_cdr_label'); ?>
-                        </label>
-                        <label class="u-d-flex u-ai-center u-gap-8 u-pointer u-fs-13 u-primary u-fw-600">
-                            <input type="checkbox" name="can_view_queue_monitor" id="modal_view_queue_monitor" value="1"> <?php echo t('system_users.perm_queue_monitor_label'); ?>
-                        </label>
+                    <div class="form-group u-bg-rgba-255-255-255-0-03 u-p-12 u-r-8 u-bd-1-solid-border-color u-m-0">
+                        <label class="form-label u-fw-700"><?php echo t('system_users.extra_perms'); ?></label>
+                        <div class="u-d-flex u-col u-gap-8 u-mt-8">
+                            <label class="u-d-flex u-ai-center u-gap-8 u-pointer u-fs-13">
+                                <input type="checkbox" name="can_listen_recordings" id="modal_listen_recordings" value="1"> <?php echo t('system_users.perm_listen_label'); ?>
+                            </label>
+                            <label class="u-d-flex u-ai-center u-gap-8 u-pointer u-fs-13">
+                                <input type="checkbox" name="can_view_all_cdrs" id="modal_view_all_cdrs" value="1"> <?php echo t('system_users.perm_view_cdr_label'); ?>
+                            </label>
+                            <label class="u-d-flex u-ai-center u-gap-8 u-pointer u-fs-13 u-primary u-fw-600">
+                                <input type="checkbox" name="can_view_queue_monitor" id="modal_view_queue_monitor" value="1"> <?php echo t('system_users.perm_queue_monitor_label'); ?>
+                            </label>
+                        </div>
                     </div>
                 </div>
 

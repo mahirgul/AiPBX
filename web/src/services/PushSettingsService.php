@@ -4,6 +4,7 @@ require_once __DIR__ . '/push/PushService.php';
 require_once __DIR__ . '/push/WebPushCrypto.php';
 require_once __DIR__ . '/../repositories/PushSettingsRepository.php';
 require_once __DIR__ . '/../asterisk_sync.php';
+require_once __DIR__ . '/../secret_box.php';
 
 use App\Services\Push\PushService;
 use App\Services\Push\FcmPushProvider;
@@ -16,6 +17,19 @@ use App\Services\Push\WebPushCrypto;
  */
 class PushSettingsService
 {
+    /**
+     * Encrypts sensitive provider secrets at rest while leaving existing sb1: ciphertexts intact
+     * so unchanged form saves do not produce spurious diffs.
+     */
+    private static function encryptSettingIfPlain(string $value): string
+    {
+        $value = trim($value);
+        if ($value === '' || str_starts_with($value, 'sb1:')) {
+            return $value;
+        }
+        return SecretBox::encrypt($value);
+    }
+
     /**
      * Extract Firebase Android client parameters from a google-services.json payload.
      *
@@ -136,12 +150,12 @@ class PushSettingsService
                     'error' => t('srv_push.err_json')
                 ];
             }
-            $serviceAccount = $serviceAccountInput;
+            $serviceAccount = SecretBox::encrypt($serviceAccountInput);
             if (empty($projectId) && !empty($parsed['project_id'])) {
                 $projectId = $parsed['project_id'];
             }
         } else {
-            $serviceAccount = $current['push_fcm_service_account'] ?? '';
+            $serviceAccount = self::encryptSettingIfPlain((string)($current['push_fcm_service_account'] ?? ''));
         }
 
         // Apple Push Notification service (iOS app). The .p8 key, like the
@@ -161,9 +175,9 @@ class PushSettingsService
                     'error' => t('srv_push.err_apns_key')
                 ];
             }
-            $apnsKey = $apnsKeyInput;
+            $apnsKey = SecretBox::encrypt($apnsKeyInput);
         } else {
-            $apnsKey = $current['push_apns_key'] ?? '';
+            $apnsKey = self::encryptSettingIfPlain((string)($current['push_apns_key'] ?? ''));
         }
 
         if ($enabled === '1' && $apnsEnabled === '1') {
@@ -206,7 +220,9 @@ class PushSettingsService
         if ($webEnabled === '1' && ($webPublic === '' || $webPrivate === '' || !empty($post['regenerate_vapid']))) {
             $vapid = WebPushCrypto::generateVapidKeys();
             $webPublic = $vapid['public_key'];
-            $webPrivate = $vapid['private_key'];
+            $webPrivate = SecretBox::encrypt($vapid['private_key']);
+        } else {
+            $webPrivate = self::encryptSettingIfPlain($webPrivate);
         }
 
         $newSettings = [

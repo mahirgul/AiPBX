@@ -98,6 +98,7 @@ function createPhone(ext) {
         authorization_user: `${ext}-webrtc`,
         password: sipPass,
         register: true,
+        contact_uri: `sip:${ext}-webrtc@192.0.2.1;transport=ws`,
     });
     return new Promise((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error(`${ext} register timeout`)), 10000);
@@ -125,7 +126,9 @@ async function waitUntil(pred, timeoutMs = 8000, stepMs = 150) {
 }
 
 // Static contract checks on web UI
-const hpSrc = fs.readFileSync(resolve(root, 'web/assets/js/header_phone.js'), 'utf8');
+const hpSrc = fs.readFileSync(resolve(root, 'web/assets/js/header_phone.js'), 'utf8')
+    + '\n' + fs.readFileSync(resolve(root, 'web/assets/js/header_phone_transfer.js'), 'utf8');
+assert(hpSrc.includes('@192.0.2.1;transport=ws'), 'header_phone.js sets literal contact_uri to avoid Asterisk .invalid DNS errors');
 assert(hpSrc.includes('extraHeaders: contact ? ["Contact: " + contact] : []'), 'header_phone.js sends Contact header on REFER');
 assert(hpSrc.includes('failed: (e) => {'), 'header_phone.js handles ReferSubscriber failed NOTIFY events');
 assert(hpSrc.includes('headerSetHoldBusy') && hpSrc.includes(', onDone)'), 'header_phone.js locks hold button until JsSIP re-offer callback settles (#191)');

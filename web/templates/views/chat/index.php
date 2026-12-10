@@ -364,3 +364,4 @@ window.MY_NAME = <?= json_encode($user['full_name'] ?? $user['username'] ?? '', 
 window.CHAT_DELETE_WINDOW = <?= $delete_window ?>;
 </script>
 <script src="<?php echo asset('/assets/js/chat.js'); ?>"></script>
+<script src="<?php echo asset('/assets/js/chat_groups.js'); ?>"></script>

@@ -169,16 +169,17 @@ function sendTestPush() {
             input.click();
         });
         input.addEventListener('change', function () {
-            var file = input.files && input.files[0];
-            if (!file) return;
-            var reader = new FileReader();
-            reader.onload = function (ev) {
-                applyFirebaseJson(String((ev && ev.target && ev.target.result) || ''));
-            };
-            reader.readAsText(file);
+            var files = input.files ? Array.prototype.slice.call(input.files) : [];
+            if (!files.length) return;
+            files.forEach(function (file) {
+                var reader = new FileReader();
+                reader.onload = function (ev) {
+                    applyFirebaseJson(String((ev && ev.target && ev.target.result) || ''));
+                };
+                reader.readAsText(file);
+            });
         });
     }
 
-    wireJsonButton('btnLoadFcmSaJson', 'fcmSaJsonFile');
-    wireJsonButton('btnLoadGoogleServicesJson', 'fcmGoogleServicesFile');
+    wireJsonButton('btnLoadFcmJson', 'fcmJsonFile');
 })();

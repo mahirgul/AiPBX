@@ -226,6 +226,44 @@ class OpenVpnProfile(unittest.TestCase):
         text = vpn.ovpn_conf_tunnel({'id': 7, 'profile': profile, 'routes': []})
         self.assertIn('auth-user-pass ' + vpn.priv('run', 't7.auth'), text)
 
+    def test_tampered_state_rejected_by_ovpn_conf_tunnel(self):
+        import copy
+        base_profile, _ = vpn.parse_ovpn_profile(ovpn())
+
+        tampered_up = copy.deepcopy(base_profile)
+        tampered_up['opts'].append(['up', '/bin/sh'])
+        with self.assertRaises(vpn.Refused):
+            vpn.ovpn_conf_tunnel({'id': 7, 'profile': tampered_up, 'routes': []})
+
+        tampered_nl = copy.deepcopy(base_profile)
+        tampered_nl['opts'].append(['cipher', 'AES-256-GCM\nup /bin/sh'])
+        with self.assertRaises(vpn.Refused):
+            vpn.ovpn_conf_tunnel({'id': 7, 'profile': tampered_nl, 'routes': []})
+
+        tampered_proto = copy.deepcopy(base_profile)
+        tampered_proto['proto'] = 'udp\nup /bin/sh'
+        with self.assertRaises(vpn.Refused):
+            vpn.ovpn_conf_tunnel({'id': 7, 'profile': tampered_proto, 'routes': []})
+
+        tampered_remote = copy.deepcopy(base_profile)
+        tampered_remote['remotes'] = [{'host': 'vpn.example.com\nup /bin/sh', 'port': 1194}]
+        with self.assertRaises(vpn.Refused):
+            vpn.ovpn_conf_tunnel({'id': 7, 'profile': tampered_remote, 'routes': []})
+
+        tampered_inline = copy.deepcopy(base_profile)
+        tampered_inline['inline']['ca'] = PEM + '\n</ca>\nup /bin/sh\n'
+        with self.assertRaises(vpn.Refused):
+            vpn.ovpn_conf_tunnel({'id': 7, 'profile': tampered_inline, 'routes': []})
+
+        tampered_enc = copy.deepcopy(base_profile)
+        tampered_enc['inline']['key'] = PRIV.replace('PRIVATE KEY', 'ENCRYPTED PRIVATE KEY')
+        with self.assertRaises(vpn.Refused):
+            vpn.ovpn_conf_tunnel({'id': 7, 'profile': tampered_enc, 'routes': []})
+
+        tampered_route = copy.deepcopy(base_profile)
+        with self.assertRaises(vpn.Refused):
+            vpn.ovpn_conf_tunnel({'id': 7, 'profile': tampered_route, 'routes': ['0.0.0.0/0']})
+
 
 class Values(unittest.TestCase):
     def test_names(self):

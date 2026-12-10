@@ -6,6 +6,9 @@ require_once dirname(__DIR__) . '/helpers.php';
 require_once dirname(__DIR__) . '/secret_box.php';
 require_once dirname(__DIR__) . '/services/ApiTokenService.php';
 require_once __DIR__ . '/PluginSocketClient.php';
+require_once __DIR__ . '/PluginServiceBridge.php';
+require_once __DIR__ . '/PluginKeyValueStore.php';
+require_once __DIR__ . '/PluginCatalogClient.php';
 
 /**
  * First-Class Plugin Manager for AiPBX.
@@ -729,78 +732,13 @@ final class PluginManager
         if (!self::communityCatalogOn()) {
             return [];
         }
-        $cache = self::customDir() . '/.catalog.json';
-        $cached = is_file($cache) ? (string) @file_get_contents($cache) : '';
-        if ($refresh || $cached === '' || time() - (int) @filemtime($cache) > 3600) {
-            // The Plugins page waits for this, so a slow or unreachable GitHub may cost it a few seconds.
-            $json = self::downloadCatalog($cache);
-            // Only when missing: the page test counts a warning even behind @.
-            is_dir(dirname($cache)) || @mkdir(dirname($cache), 0750, true);
-            if ($json !== null && is_array(json_decode($json, true))) {
-                if ($json !== $cached) {
-                    $tmp = $cache . '.' . bin2hex(random_bytes(4));
-                    if (@file_put_contents($tmp, $json) !== false) {
-                        if (!@rename($tmp, $cache)) {
-                            @unlink($tmp);
-                        } // whole or not at all: a half-written list is never read
-                    }
-                } else {
-                    @touch($cache); // same list: keep it fresh for readers that do not force a refresh
-                }
-            } elseif ($cached !== '') {
-                @touch($cache); // keep the last good list, ask again later
-            } else {
-                @file_put_contents($cache, '{"plugins":[]}'); // nothing yet: ask again on the next visit
-            }
-        }
-        $out = [];
-        $rawCache = is_file($cache) ? (string) @file_get_contents($cache) : '';
-        foreach ((array) (json_decode($rawCache, true)['plugins'] ?? []) as $p) {
-            if (is_array($p) && preg_match('/^[a-z0-9][a-z0-9-]{1,48}$/', (string) ($p['slug'] ?? '')) && preg_match('/^[a-f0-9]{64}$/', (string) ($p['sha256'] ?? ''))
-                && preg_match('/^\d+\.\d+(\.\d+)?$/', (string) ($p['version'] ?? ''))) {
-                $out[(string) $p['slug']] = $p;
-            }
-        }
-        return $out;
-    }
-
-    private static function downloadCatalog(string $cache): ?string
-    {
-        $size = 1024 * 1024;
-        $signed = self::download(self::CATALOG_BASE . 'catalog.signed.json', 2 * $size, 4);
-        if ($signed !== null) {
-            $envelope = json_decode($signed, true);
-            $payload = $envelope['payload'] ?? null;
-            $signature = $envelope['signature'] ?? null;
-            $json = is_string($payload) ? base64_decode($payload, true) : false;
-            return is_string($json) && strlen($json) <= $size && is_string($signature)
-                && self::catalogIsGenuine($json, $signature, $cache) ? $json : null;
-        }
-
-        // Compatibility with a catalog published before the signed envelope.
-        $json = self::download(self::CATALOG_BASE . 'catalog.json', $size, 8);
-        $signature = $json === null ? null : self::download(self::CATALOG_BASE . 'catalog.json.sig', 1024, 8);
-        return $json !== null && $signature !== null && self::catalogIsGenuine($json, $signature, $cache) ? $json : null;
-    }
-
-    /**
-     * Is this catalog.json signed by the catalog's key, and not older than the one in use?
-     * An unsigned or altered list is refused (and recorded); the last good list stays in use.
-     */
-    private static function catalogIsGenuine(string $json, string $signature, string $cache): bool
-    {
-        $sig = base64_decode(trim($signature), true);
-        $key = base64_decode(self::$catalogKey, true);
-        $signed = is_string($sig) && strlen($sig) === SODIUM_CRYPTO_SIGN_BYTES
-            && is_string($key) && strlen($key) === SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES
-            && sodium_crypto_sign_verify_detached($sig, $json, $key);
-        // A list signed earlier than the one in use could bring back an old plugin version.
-        $age = static fn(string $raw): int => (int) (json_decode($raw, true)['generated'] ?? 0);
-        $fresh = $signed && $age($json) >= (is_file($cache) ? $age((string) @file_get_contents($cache)) : 0);
-        if (!$fresh) {
-            writeAuditLog('plugins', 'plugin', 'catalog', 'Community plugin catalog refused: ' . ($signed ? 'older than the list in use' : 'no valid signature'), 'error', null);
-        }
-        return $fresh;
+        return PluginCatalogClient::fetchCatalog(
+            self::CATALOG_BASE,
+            self::$catalogKey,
+            self::customDir(),
+            $refresh,
+            self::$fetch
+        );
     }
 
     /** Turns the community catalog on or off for /plugins. */
@@ -1040,32 +978,7 @@ final class PluginManager
     /** The plugins list with the community catalog: rows to install, and newer versions of installed ones. */
     public static function withCatalog(array $plugins, bool $refresh = false): array
     {
-        $catalog = self::communityCatalog($refresh);
-        foreach ($plugins as &$p) {
-            $c = $catalog[$p['slug']] ?? null;
-            if ($c !== null && $p['source'] === 'custom' && version_compare((string) $c['version'], (string) $p['version'], '>')) {
-                $p['catalog_update'] = (string) $c['version'];
-                $needs = (string) ($c['requires_aipbx'] ?? '');
-                if ($needs !== '' && AIPBX_VERSION !== 'dev' && version_compare(AIPBX_VERSION, $needs, '<')) {
-                    $p['catalog_update_requires_aipbx'] = $needs;
-                }
-            }
-            unset($catalog[$p['slug']]);
-        }
-        unset($p);
-        $lang = function_exists('getUserLanguage') ? getUserLanguage() : 'en';
-        foreach ($catalog as $slug => $c) {
-            $plugins[] = [
-                'slug' => $slug, 'name' => (string) ($c['name_i18n'][$lang] ?? $c['name'] ?? $slug),
-                'description' => (string) ($c['description_i18n'][$lang] ?? $c['description'] ?? ''),
-                'version' => (string) ($c['version'] ?? ''), 'author' => trim((string) ($c['author'] ?? '')),
-                'author_url' => preg_match('#^https://#', (string) ($c['author_url'] ?? '')) ? (string) $c['author_url'] : '',
-                'type' => 'community', 'category' => 'integration', 'icon' => (string) ($c['icon'] ?? 'fas fa-puzzle-piece'),
-                'icon_style' => '', 'source' => 'custom', 'installed' => false, 'enabled' => false, 'settings_url' => null,
-                'hooks' => [], 'scopes' => [], 'from_catalog' => true,
-            ];
-        }
-        return $plugins;
+        return PluginCatalogClient::mergeWithCatalog($plugins, self::communityCatalog($refresh));
     }
 
     /** Tests only: answers in place of the network, fn(string $url): ?string. */
@@ -1074,27 +987,7 @@ final class PluginManager
     /** An HTTPS download of at most $max bytes (GitHub's release links redirect once or twice). */
     private static function download(string $url, int $max, int $timeout = 30): ?string
     {
-        if (self::$fetch !== null) {
-            return (self::$fetch)($url);
-        }
-        $ch = curl_init($url);
-        // The limit holds while the body arrives too: CURLOPT_MAXFILESIZE alone trusts Content-Length.
-        $body = '';
-        $tooBig = false;
-        curl_setopt($ch, CURLOPT_WRITEFUNCTION, static function ($ch, string $chunk) use (&$body, &$tooBig, $max): int {
-            if (strlen($body) + strlen($chunk) > $max) {
-                $tooBig = true;
-                return 0; // stops the transfer
-            }
-            $body .= $chunk;
-            return strlen($chunk);
-        });
-        curl_setopt_array($ch, [CURLOPT_FOLLOWLOCATION => true, CURLOPT_MAXREDIRS => 5,
-            CURLOPT_PROTOCOLS => CURLPROTO_HTTPS, CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS, CURLOPT_TIMEOUT => $timeout,
-            CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_MAXFILESIZE => $max, CURLOPT_USERAGENT => 'AiPBX/' . (defined('AIPBX_VERSION') ? AIPBX_VERSION : 'dev')]);
-        $ok = curl_exec($ch) === true;
-        $code = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-        return $ok && !$tooBig && $code === 200 ? $body : null;
+        return PluginCatalogClient::download($url, $max, $timeout, self::$fetch);
     }
 
     /**
@@ -1184,33 +1077,12 @@ final class PluginManager
 
     public static function getSetting(string $slug, string $key, string $default = ''): string
     {
-        try {
-            $row = DBHelper::fetchOne(
-                'SELECT setting_value, is_secret FROM sys_plugin_settings WHERE plugin_slug = ? AND setting_key = ?',
-                [$slug, $key]
-            );
-            if (!$row || $row['setting_value'] === null || $row['setting_value'] === '') {
-                return $default;
-            }
-            if (!empty($row['is_secret'])) {
-                $dec = SecretBox::decrypt((string)$row['setting_value']);
-                return $dec !== '' ? $dec : $default;
-            }
-            return (string)$row['setting_value'];
-        } catch (\Throwable $e) {
-            return $default;
-        }
+        return PluginKeyValueStore::getSetting($slug, $key, $default);
     }
 
     public static function setSetting(string $slug, string $key, string $value, bool $isSecret = false): void
     {
-        $stored = ($isSecret && $value !== '') ? SecretBox::encrypt($value) : $value;
-        $stmt = getDB()->prepare(
-            "INSERT INTO sys_plugin_settings (plugin_slug, setting_key, setting_value, is_secret, updated_at)
-             VALUES (?, ?, ?, ?, NOW())
-             ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), is_secret = VALUES(is_secret), updated_at = NOW()"
-        );
-        $stmt->execute([$slug, $key, $stored, $isSecret ? 1 : 0]);
+        PluginKeyValueStore::setSetting($slug, $key, $value, $isSecret);
     }
 
     /**
@@ -1219,35 +1091,8 @@ final class PluginManager
     public static function getAllSettings(string $slug, bool $maskSecrets = false): array
     {
         $p = self::getPlugin($slug);
-        $out = [];
-        if ($p && !empty($p['settings_schema'])) {
-            foreach ($p['settings_schema'] as $f) {
-                $k = (string)($f['key'] ?? '');
-                if ($k !== '') {
-                    $out[$k] = $f['default'] ?? '';
-                }
-            }
-        }
-        try {
-            $rows = DBHelper::fetchAll(
-                'SELECT setting_key, setting_value, is_secret FROM sys_plugin_settings WHERE plugin_slug = ?',
-                [$slug]
-            );
-            foreach ($rows as $r) {
-                $k = (string)$r['setting_key'];
-                if (str_starts_with($k, '_')) {
-                    continue;
-                }
-                if (!empty($r['is_secret'])) {
-                    $dec = SecretBox::decrypt((string)$r['setting_value']);
-                    $out[$k] = $maskSecrets ? ($dec !== '' ? SecretBox::mask($dec) : '') : $dec;
-                } else {
-                    $out[$k] = (string)$r['setting_value'];
-                }
-            }
-        } catch (\Throwable $e) {
-        }
-        return $out;
+        $schema = ($p && is_array($p['settings_schema'] ?? null)) ? $p['settings_schema'] : [];
+        return PluginKeyValueStore::getAllSettings($slug, $schema, $maskSecrets);
     }
 
     // ------------------------------------------------------------------ KV Store
@@ -1257,18 +1102,7 @@ final class PluginManager
      */
     public static function kvGet(string $slug, string $collection, string $itemKey): ?array
     {
-        $row = DBHelper::fetchOne(
-            'SELECT payload_json, updated_at FROM sys_plugin_kv WHERE plugin_slug = ? AND collection = ? AND item_key = ?',
-            [$slug, $collection, $itemKey]
-        );
-        if (!$row) {
-            return null;
-        }
-        return [
-            'key'        => $itemKey,
-            'value'      => json_decode((string)$row['payload_json'], true),
-            'updated_at' => $row['updated_at'],
-        ];
+        return PluginKeyValueStore::kvGet($slug, $collection, $itemKey);
     }
 
     /**
@@ -1276,35 +1110,7 @@ final class PluginManager
      */
     public static function kvSet(string $slug, string $collection, string $itemKey, mixed $value): void
     {
-        $col = mb_substr($collection, 0, 64);
-        $key = mb_substr($itemKey, 0, 128);
-        $json = (string)json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        $db = getDB();
-        $stmt = $db->prepare(
-            "INSERT INTO sys_plugin_kv (plugin_slug, collection, item_key, payload_json, updated_at)
-             VALUES (?, ?, ?, ?, NOW())
-             ON DUPLICATE KEY UPDATE payload_json = VALUES(payload_json), updated_at = NOW()"
-        );
-        $stmt->execute([$slug, $col, $key, $json]);
-
-        // Cap collection size at 500 items per (plugin_slug, collection)
-        $cutoffStmt = $db->prepare(
-            "SELECT updated_at FROM sys_plugin_kv
-             WHERE plugin_slug = ? AND collection = ?
-             ORDER BY updated_at DESC
-             LIMIT 1 OFFSET 500"
-        );
-        $cutoffStmt->execute([$slug, $col]);
-        $cutoff = $cutoffStmt->fetchColumn();
-        if ($cutoff !== false && $cutoff !== null) {
-            $pruneStmt = $db->prepare(
-                "DELETE FROM sys_plugin_kv
-                 WHERE plugin_slug = ? AND collection = ? AND updated_at <= ?
-                 ORDER BY updated_at ASC
-                 LIMIT 100"
-            );
-            $pruneStmt->execute([$slug, $col, (string)$cutoff]);
-        }
+        PluginKeyValueStore::kvSet($slug, $collection, $itemKey, $value);
     }
 
     /**
@@ -1312,27 +1118,12 @@ final class PluginManager
      */
     public static function kvList(string $slug, string $collection, int $limit = 100): array
     {
-        $limit = max(1, min(500, $limit));
-        $rows = DBHelper::fetchAll(
-            "SELECT item_key, payload_json, updated_at FROM sys_plugin_kv WHERE plugin_slug = ? AND collection = ? ORDER BY updated_at DESC LIMIT {$limit}",
-            [$slug, $collection]
-        );
-        $out = [];
-        foreach ($rows as $r) {
-            $out[] = [
-                'key'        => $r['item_key'],
-                'value'      => json_decode((string)$r['payload_json'], true),
-                'updated_at' => $r['updated_at'],
-            ];
-        }
-        return $out;
+        return PluginKeyValueStore::kvList($slug, $collection, $limit);
     }
 
     public static function kvDelete(string $slug, string $collection, string $itemKey): bool
     {
-        $stmt = getDB()->prepare('DELETE FROM sys_plugin_kv WHERE plugin_slug = ? AND collection = ? AND item_key = ?');
-        $stmt->execute([$slug, $collection, $itemKey]);
-        return $stmt->rowCount() > 0;
+        return PluginKeyValueStore::kvDelete($slug, $collection, $itemKey);
     }
 
     // ------------------------------------------------------------------ Hooks
@@ -1841,34 +1632,124 @@ final class PluginManager
     /**
      * Parse raw SQL from a plugin's `schema.sql` and enforce the `plg_` table sandbox.
      * Only `CREATE TABLE [IF NOT EXISTS] plg_<name> (...)` statements are permitted.
+     * Self-contained (no `self::` calls) so integration harnesses can extract and eval it directly.
      *
      * @return list<array{table: string, sql: string}>
      */
     public static function parseAndValidatePluginSchemaSql(string $rawSql): array
     {
-        // Strip SQL comments (-- ... and /* ... */)
-        $clean = (string)preg_replace('~/\*.*?\*/~s', '', $rawSql);
-        $lines = preg_split('/\R/', $clean) ?: [];
-        $filteredLines = [];
-        foreach ($lines as $line) {
-            $trimmed = ltrim($line);
-            if (str_starts_with($trimmed, '--') || str_starts_with($trimmed, '#')) {
+        $len = strlen($rawSql);
+        $i = 0;
+        $cleanBuf = '';
+        $unquotedBuf = '';
+        $parts = [];
+
+        while ($i < $len) {
+            $ch = $rawSql[$i];
+            if ($ch === "'") {
+                $cleanBuf .= "'";
+                $unquotedBuf .= "''";
+                $i++;
+                $closed = false;
+                while ($i < $len) {
+                    $c = $rawSql[$i];
+                    $cleanBuf .= $c;
+                    $i++;
+                    if ($c === "'") {
+                        if ($i < $len && $rawSql[$i] === "'") {
+                            $cleanBuf .= "'";
+                            $i++;
+                            continue;
+                        }
+                        $closed = true;
+                        break;
+                    }
+                }
+                if (!$closed) {
+                    throw new \Exception('Plugin schema security violation: unterminated string literal in schema.sql.');
+                }
                 continue;
             }
-            $filteredLines[] = $line;
+            if ($ch === '`') {
+                $cleanBuf .= '`';
+                $unquotedBuf .= '`';
+                $i++;
+                $closed = false;
+                while ($i < $len) {
+                    $c = $rawSql[$i];
+                    $cleanBuf .= $c;
+                    $unquotedBuf .= $c;
+                    $i++;
+                    if ($c === '`') {
+                        if ($i < $len && $rawSql[$i] === '`') {
+                            $cleanBuf .= '`';
+                            $unquotedBuf .= '`';
+                            $i++;
+                            continue;
+                        }
+                        $closed = true;
+                        break;
+                    }
+                }
+                if (!$closed) {
+                    throw new \Exception('Plugin schema security violation: unterminated identifier in schema.sql.');
+                }
+                continue;
+            }
+            if ($ch === '/' && $i + 1 < $len && $rawSql[$i + 1] === '*') {
+                if ($i + 2 < $len && $rawSql[$i + 2] === '!') {
+                    throw new \Exception('Plugin schema security violation: executable SQL comments are not allowed in schema.sql.');
+                }
+                $end = strpos($rawSql, '*/', $i + 2);
+                if ($end === false) {
+                    throw new \Exception('Plugin schema security violation: unterminated block comment in schema.sql.');
+                }
+                $cleanBuf .= ' ';
+                $unquotedBuf .= ' ';
+                $i = $end + 2;
+                continue;
+            }
+            if (($ch === '-' && $i + 1 < $len && $rawSql[$i + 1] === '-') || $ch === '#') {
+                $nl = strpos($rawSql, "\n", $i);
+                $i = ($nl === false) ? $len : $nl;
+                $cleanBuf .= ' ';
+                $unquotedBuf .= ' ';
+                continue;
+            }
+            if ($ch === ';') {
+                $cleanTrim = trim($cleanBuf);
+                $unquotedTrim = trim($unquotedBuf);
+                if ($cleanTrim !== '' || $unquotedTrim !== '') {
+                    $parts[] = ['clean' => $cleanTrim, 'unquoted' => $unquotedTrim];
+                }
+                $cleanBuf = '';
+                $unquotedBuf = '';
+                $i++;
+                continue;
+            }
+            $cleanBuf .= $ch;
+            $unquotedBuf .= $ch;
+            $i++;
         }
-        $clean = implode("\n", $filteredLines);
 
-        $parts = array_filter(array_map('trim', explode(';', $clean)), fn($s) => $s !== '');
+        $cleanTrim = trim($cleanBuf);
+        $unquotedTrim = trim($unquotedBuf);
+        if ($cleanTrim !== '' || $unquotedTrim !== '') {
+            $parts[] = ['clean' => $cleanTrim, 'unquoted' => $unquotedTrim];
+        }
+
         $validated = [];
 
-        foreach ($parts as $stmt) {
+        foreach ($parts as $part) {
+            $stmt = $part['clean'];
+            $unquoted = $part['unquoted'];
             if (!preg_match('/^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?(plg_[a-z0-9_]{2,58})`?\s*\(.+\)\s*(?:ENGINE\s*=\s*[A-Za-z0-9_]+)?(?:\s+DEFAULT\s+CHARSET\s*=\s*[A-Za-z0-9_]+)?(?:\s+COLLATE\s*=\s*[A-Za-z0-9_]+)?$/is', $stmt, $m)) {
                 throw new \Exception('Plugin schema security violation: only CREATE TABLE [IF NOT EXISTS] plg_<name> (...) statements are allowed in schema.sql.');
             }
             $tableName = strtolower($m[1]);
-            // Block any subquery/reference to core tables or destructive DDL keywords inside the statement
-            if (preg_match('/\b(DROP|TRUNCATE|ALTER|GRANT|REVOKE|INTO\s+OUTFILE|LOAD_FILE|sys_users|sys_settings|sys_api_tokens|sys_plugins)\b/i', $stmt)) {
+            // Block subqueries, file/directory directives, generated columns, core tables, and CREATE TABLE ... AS
+            if (preg_match('/\b(DROP|TRUNCATE|ALTER|GRANT|REVOKE|INTO\s+OUTFILE|INTO\s+DUMPFILE|LOAD_FILE|SELECT|UNION|INSERT|REPLACE|LIKE|DATA\s+DIRECTORY|INDEX\s+DIRECTORY|REFERENCES|GENERATED|sys_[a-z0-9_]+|pbx_[a-z0-9_]+)\b/i', $unquoted)
+                || preg_match('/\)\s*AS\b|^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?plg_[a-z0-9_]{2,58}`?\s+AS\b/is', $unquoted)) {
                 throw new \Exception("Plugin schema security violation in table {$tableName}: forbidden SQL keyword or core table reference.");
             }
             $validated[] = [
@@ -1881,11 +1762,12 @@ final class PluginManager
     }
 
     /**
-     * Drop `plg_*` tables owned by a plugin when it is uninstalled.
+     * Collect valid `plg_*` table names claimed by a plugin manifest or schema files.
      *
      * @param array<string, mixed> $manifest
+     * @return array<string, true>
      */
-    public static function dropPluginTables(string $slug, array $manifest): void
+    private static function claimedPluginTables(array $manifest): array
     {
         $tables = [];
         if (!empty($manifest['tables']) && is_array($manifest['tables'])) {
@@ -1906,7 +1788,36 @@ final class PluginManager
                         }
                     } catch (\Throwable $e) {
                     }
+                    break;
                 }
+            }
+        }
+        return $tables;
+    }
+
+    /**
+     * Drop `plg_*` tables owned by a plugin when it is uninstalled.
+     *
+     * @param array<string, mixed> $manifest
+     */
+    public static function dropPluginTables(string $slug, array $manifest): void
+    {
+        $tables = self::claimedPluginTables($manifest);
+        if (empty($tables)) {
+            return;
+        }
+
+        // Exclude any plg_* table claimed by another currently installed plugin.
+        self::$dbCache = null;
+        $manifests = self::discoverManifests();
+        foreach (self::allPlugins() as $otherPlugin) {
+            $otherSlug = (string)($otherPlugin['slug'] ?? '');
+            if ($otherSlug === '' || $otherSlug === $slug || empty($otherPlugin['installed'])) {
+                continue;
+            }
+            $otherManifest = $manifests[$otherSlug] ?? [];
+            foreach (array_keys(self::claimedPluginTables($otherManifest)) as $sharedTable) {
+                unset($tables[$sharedTable]);
             }
         }
 
@@ -2077,36 +1988,12 @@ final class PluginManager
      */
     public static function normalizeServiceConfig(mixed $raw): ?array
     {
-        if (!is_array($raw)) {
-            return null;
-        }
-        $hooksOut = [];
-        foreach (is_array($raw['hooks'] ?? null) ? $raw['hooks'] : [] as $h) {
-            if (is_string($h) && $h !== '') {
-                $hooksOut[] = $h;
-            }
-        }
-        return [
-            'runtime'     => (string)($raw['runtime'] ?? ''),
-            'entry'       => (string)($raw['entry'] ?? ''),
-            'network'     => (string)($raw['network'] ?? 'none'),
-            'memory_max'  => (string)($raw['memory_max'] ?? '256M'),
-            'cpu_quota'   => (string)($raw['cpu_quota'] ?? '50%'),
-            'public_http' => !empty($raw['public_http']),
-            'hooks'       => $hooksOut,
-        ];
+        return PluginServiceBridge::normalizeServiceConfig($raw);
     }
 
     public static function eventToHookName(string $eventName): string
     {
-        $parts = preg_split('/[._-]+/', $eventName) ?: [];
-        $out = '';
-        foreach ($parts as $part) {
-            if ($part !== '') {
-                $out .= ucfirst(strtolower($part));
-            }
-        }
-        return $out !== '' ? ('on' . $out) : $eventName;
+        return PluginServiceBridge::eventToHookName($eventName);
     }
 
     /**
@@ -2116,83 +2003,7 @@ final class PluginManager
      */
     public static function validateServiceStructure(array $manifest): void
     {
-        $service = $manifest['service'] ?? null;
-        if (!is_array($service)) {
-            throw new \InvalidArgumentException('plugin.json "service" must be a JSON object.');
-        }
-
-        $allowed = ['runtime', 'entry', 'network', 'memory_max', 'cpu_quota', 'public_http', 'hooks'];
-        $forbiddenExact = [
-            'listen', 'port', 'ports', 'tls', 'ssl', 'https', 'bind',
-            'bind_address', 'listen_addr', 'listen_port', 'host', 'address', 'addr', 'cert', 'key',
-        ];
-        foreach ($service as $k => $_val) {
-            $kl = strtolower((string)$k);
-            if (in_array($kl, $forbiddenExact, true)
-                || str_contains($kl, 'listen')
-                || str_contains($kl, 'port')
-                || str_contains($kl, 'tls')
-                || str_contains($kl, 'ssl')
-            ) {
-                throw new \InvalidArgumentException("service.{$k} is forbidden: isolated plugins listen only on their dedicated Unix socket.");
-            }
-            if (!in_array((string)$k, $allowed, true)) {
-                throw new \InvalidArgumentException("Unknown service key: {$k}");
-            }
-        }
-
-        $runtime = $service['runtime'] ?? '';
-        if (!in_array($runtime, ['php', 'python', 'binary'], true)) {
-            throw new \InvalidArgumentException('service.runtime must be one of: php, python, binary.');
-        }
-
-        $entry = $service['entry'] ?? '';
-        if (!is_string($entry)
-            || $entry === ''
-            || str_starts_with($entry, '/')
-            || str_starts_with($entry, '\\')
-            || str_ends_with($entry, '/')
-            || str_contains($entry, "\0")
-            || str_contains($entry, '\\')
-            || in_array('..', explode('/', $entry), true)
-            || preg_match('/^[A-Za-z0-9._\/-]{1,200}$/', $entry) !== 1
-        ) {
-            throw new \InvalidArgumentException('service.entry must be a safe relative path inside the plugin directory.');
-        }
-
-        $network = $service['network'] ?? 'none';
-        if (!in_array($network, ['none', 'loopback', 'outbound', 'outbound_public'], true)) {
-            throw new \InvalidArgumentException('service.network must be none, loopback, outbound, or outbound_public.');
-        }
-
-        if (array_key_exists('memory_max', $service)) {
-            $mem = $service['memory_max'];
-            if (!is_string($mem) || preg_match('/^[0-9]{1,5}[KMG]$/', $mem) !== 1 || (int)substr($mem, 0, -1) <= 0) {
-                throw new \InvalidArgumentException('service.memory_max must match ^[0-9]{1,5}[KMG]$ (e.g. 256M).');
-            }
-        }
-
-        if (array_key_exists('cpu_quota', $service)) {
-            $cpu = $service['cpu_quota'];
-            if (!is_string($cpu) || preg_match('/^[0-9]{1,3}%$/', $cpu) !== 1 || (int)substr($cpu, 0, -1) <= 0) {
-                throw new \InvalidArgumentException('service.cpu_quota must match ^[0-9]{1,3}%$ (e.g. 50%).');
-            }
-        }
-
-        if (array_key_exists('public_http', $service) && !is_bool($service['public_http'])) {
-            throw new \InvalidArgumentException('service.public_http must be a boolean.');
-        }
-
-        if (array_key_exists('hooks', $service)) {
-            if (!is_array($service['hooks'])) {
-                throw new \InvalidArgumentException('service.hooks must be a list of hook names.');
-            }
-            foreach ($service['hooks'] as $h) {
-                if (!is_string($h) || preg_match('/^[A-Za-z0-9_.:*-]{1,64}$/', $h) !== 1) {
-                    throw new \InvalidArgumentException('service.hooks entries must be valid hook names.');
-                }
-            }
-        }
+        PluginServiceBridge::validateServiceStructure($manifest);
     }
 
     /**
@@ -2202,23 +2013,7 @@ final class PluginManager
      */
     public static function validateServiceManifest(array $manifest, string $pluginDir): void
     {
-        self::validateServiceStructure($manifest);
-        if ($pluginDir === '' || !is_dir($pluginDir)) {
-            throw new \InvalidArgumentException('Plugin directory is missing.');
-        }
-        $baseReal = realpath($pluginDir);
-        if ($baseReal === false) {
-            throw new \InvalidArgumentException('Plugin directory could not be resolved.');
-        }
-        $entry = (string)$manifest['service']['entry'];
-        $entryPath = $baseReal . DIRECTORY_SEPARATOR . $entry;
-        if (is_link($entryPath)) {
-            throw new \InvalidArgumentException('service.entry must not be a symlink.');
-        }
-        $entryReal = realpath($entryPath);
-        if ($entryReal === false || $entryReal === $baseReal || !str_starts_with($entryReal, $baseReal . DIRECTORY_SEPARATOR) || !is_file($entryReal)) {
-            throw new \InvalidArgumentException("service.entry file not found inside plugin directory: {$entry}");
-        }
+        PluginServiceBridge::validateServiceManifest($manifest, $pluginDir);
     }
 
     /**
@@ -2273,12 +2068,7 @@ final class PluginManager
      */
     public static function callServiceHook(string $slug, string $hookName, array $payload = [], int $timeoutMs = 15000): array
     {
-        $res = self::socketClient()->callHook($slug, $hookName, $payload, $timeoutMs);
-        if (!$res['ok']) {
-            $detail = $res['error'] !== '' ? $res['error'] : ('HTTP ' . $res['status']);
-            throw new \RuntimeException("Isolated plugin service '{$slug}' hook '{$hookName}' failed: {$detail}");
-        }
-        return $res['json'] ?? [];
+        return PluginServiceBridge::callServiceHook(self::socketClient(), $slug, $hookName, $payload, $timeoutMs);
     }
 
     /**
@@ -2292,60 +2082,7 @@ final class PluginManager
         if (!$p || empty($p['service'])) {
             return ['isolated' => false];
         }
-        $svc = $p['service'];
-        $unitState = [
-            'slug'               => $slug,
-            'unit'               => "aipbx-plugin-{$slug}.service",
-            'unit_installed'     => false,
-            'enabled'            => false,
-            'active_state'       => 'inactive',
-            'sub_state'          => 'dead',
-            'main_pid'           => 0,
-            'memory_current'     => null,
-            'socket_path'        => PluginSocketClient::DEFAULT_SOCKET_DIR . "/{$slug}/plugin.sock",
-            'socket_exists'      => false,
-            'apache_conf_exists' => false,
-        ];
-
-        $res = self::runPluginUnitPriv(['status', $slug]);
-        if ($res['success'] && $res['output'] !== '') {
-            $decoded = json_decode($res['output'], true);
-            if (is_array($decoded)) {
-                $unitState = array_merge($unitState, $decoded);
-            }
-        } else {
-            $unitState['socket_exists'] = self::socketClient()->socketExists($slug);
-        }
-
-        $healthOk = false;
-        if (!empty($unitState['socket_exists'])) {
-            $health = self::socketClient()->health($slug, 1000);
-            $healthOk = $health['ok'];
-        }
-
-        return [
-            'isolated'           => true,
-            'plugin_enabled'     => !empty($p['enabled']),
-            'runtime'            => $svc['runtime'],
-            'entry'              => $svc['entry'],
-            'network'            => $svc['network'],
-            'memory_max'         => $svc['memory_max'],
-            'cpu_quota'          => $svc['cpu_quota'],
-            'public_http'        => !empty($svc['public_http']),
-            'hooks'              => $svc['hooks'],
-            'unit'               => (string)$unitState['unit'],
-            'unit_installed'     => !empty($unitState['unit_installed']),
-            'unit_enabled'       => !empty($unitState['enabled']),
-            'active_state'       => (string)$unitState['active_state'],
-            'sub_state'          => (string)$unitState['sub_state'],
-            'main_pid'           => (int)$unitState['main_pid'],
-            'memory_current'     => $unitState['memory_current'],
-            'socket_path'        => (string)$unitState['socket_path'],
-            'socket_exists'      => !empty($unitState['socket_exists']),
-            'health_ok'          => $healthOk,
-            'apache_conf_exists' => !empty($unitState['apache_conf_exists']),
-            'status_error'       => $res['success'] ? '' : $res['output'],
-        ];
+        return PluginServiceBridge::serviceStatus(self::socketClient(), $slug, $p);
     }
 
     /**
@@ -2357,13 +2094,7 @@ final class PluginManager
         if (!$p || empty($p['service'])) {
             return ['success' => false, 'logs' => '', 'error' => 'Not an isolated service plugin.'];
         }
-        $bounded = max(10, min(500, $lines));
-        $res = self::runPluginUnitPriv(['logs', $slug, (string)$bounded]);
-        return [
-            'success' => $res['success'],
-            'logs'    => $res['success'] ? $res['output'] : '',
-            'error'   => $res['success'] ? '' : $res['output'],
-        ];
+        return PluginServiceBridge::serviceLogs($slug, $lines);
     }
 
     /**
@@ -2376,7 +2107,7 @@ final class PluginManager
             if (!$p || empty($p['service'])) {
                 throw new \Exception(t('plugins.err_not_isolated', 'Plugin does not run an isolated systemd service.'));
             }
-            self::runServiceLifecycleCommand($slug, 'restart');
+            PluginServiceBridge::runServiceLifecycleCommand($slug, 'restart');
             writeAuditLog('plugins', 'plugin_service', $slug, "Isolated plugin service restarted: {$p['name']}", 'update', $_SESSION['user_id'] ?? null);
             return sprintf(t('plugins.msg_service_restarted', 'Service for "%s" restarted.'), (string)$p['name']);
         });
@@ -2389,73 +2120,21 @@ final class PluginManager
 
     private static function proxyServiceHttp(string $slug, string $subPath): void
     {
-        try {
-            $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
-            $qs = (string)($_SERVER['QUERY_STRING'] ?? '');
-            $targetPath = '/' . ltrim($subPath, '/');
-            if ($qs !== '') {
-                $targetPath .= '?' . $qs;
-            }
-            $rawBody = @file_get_contents('php://input');
-            $forwardHeaders = [];
-            if (!empty($_SERVER['CONTENT_TYPE'])) {
-                $forwardHeaders['Content-Type'] = (string)$_SERVER['CONTENT_TYPE'];
-            }
-            if (!empty($_SERVER['HTTP_ACCEPT'])) {
-                $forwardHeaders['Accept'] = (string)$_SERVER['HTTP_ACCEPT'];
-            }
-            $res = self::socketClient()->request(
-                $slug,
-                $method,
-                $targetPath,
-                null,
-                5000,
-                is_string($rawBody) && $rawBody !== '' ? $rawBody : null,
-                $forwardHeaders
-            );
-            if ($res['status'] === 0) {
-                throw new \RuntimeException($res['error'] !== '' ? $res['error'] : 'Plugin service unavailable');
-            }
-            http_response_code($res['status']);
-            if (!empty($res['headers']['content-type'])) {
-                header('Content-Type: ' . $res['headers']['content-type']);
-            }
-            echo $res['body'];
-            if ($res['status'] < 500) {
+        PluginServiceBridge::proxyServiceHttp(
+            self::socketClient(),
+            $slug,
+            $subPath,
+            static function () use ($slug): void {
                 self::recordPluginSuccess($slug);
+            },
+            static function (\Throwable $e) use ($slug): void {
+                self::recordPluginError($slug, 'public_endpoint', $e);
             }
-        } catch (\Throwable $e) {
-            self::recordPluginError($slug, 'public_endpoint', $e);
-            http_response_code(502);
-            header('Content-Type: application/json; charset=utf-8');
-            echo json_encode(['success' => false, 'error' => 'Isolated plugin service error']);
-        }
+        );
     }
 
     private static function runServiceLifecycleCommand(string $slug, string $op): void
     {
-        $res = self::runPluginUnitPriv([$op, $slug]);
-        if (!$res['success']) {
-            throw new \RuntimeException("Plugin isolation operation '{$op}' failed for {$slug}: " . $res['output']);
-        }
-    }
-
-    /**
-     * @param list<string> $args
-     * @return array{success: bool, output: string}
-     */
-    private static function runPluginUnitPriv(array $args): array
-    {
-        if (isset($args[1]) && preg_match('/^[a-z0-9][a-z0-9-]{0,47}$/', (string)$args[1]) !== 1) {
-            throw new \InvalidArgumentException('Invalid plugin slug');
-        }
-        require_once __DIR__ . '/../priv_helper.php';
-        if (\PrivHelper::$fake !== null) {
-            return \PrivHelper::run(array_merge(['plugin-unit'], $args));
-        }
-        if (getenv('DB_NAME') === 'asterisk_test') {
-            return ['success' => true, 'output' => ''];
-        }
-        return \PrivHelper::run(array_merge(['plugin-unit'], $args));
+        PluginServiceBridge::runServiceLifecycleCommand($slug, $op);
     }
 }

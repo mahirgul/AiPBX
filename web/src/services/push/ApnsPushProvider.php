@@ -7,6 +7,7 @@ use Exception;
 
 require_once __DIR__ . '/PushProviderInterface.php';
 require_once __DIR__ . '/../../../config.php';
+require_once __DIR__ . '/../../secret_box.php';
 
 /**
  * Apple Push Notification service (APNs) provider for the iOS app.
@@ -49,7 +50,11 @@ class ApnsPushProvider implements PushProviderInterface
         $this->keyId = strtoupper(trim($keyId ?: (string)getSystemSetting('push_apns_key_id', '')));
         $this->teamId = strtoupper(trim($teamId ?: (string)getSystemSetting('push_apns_team_id', '')));
         $this->bundleId = trim($bundleId ?: (string)getSystemSetting('push_apns_bundle_id', 'com.mhrgl.AiPBX'));
-        $this->privateKey = trim($privateKey ?: (string)getSystemSetting('push_apns_key', ''));
+        $rawKey = trim($privateKey ?: (string)getSystemSetting('push_apns_key', ''));
+        if (str_starts_with($rawKey, 'sb1:')) {
+            $rawKey = \SecretBox::decrypt($rawKey);
+        }
+        $this->privateKey = $rawKey;
         $env = trim($environment ?: (string)getSystemSetting('push_apns_environment', 'production'));
         $this->environment = $env === 'sandbox' ? 'sandbox' : 'production';
     }
@@ -237,6 +242,10 @@ class ApnsPushProvider implements PushProviderInterface
             CURLOPT_HTTPHEADER => $httpHeaders,
             CURLOPT_POSTFIELDS => json_encode($body, JSON_UNESCAPED_UNICODE),
             CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_TIMEOUT => 10,
             CURLOPT_CONNECTTIMEOUT => 5
         ]);
@@ -261,7 +270,10 @@ class ApnsPushProvider implements PushProviderInterface
             $this->forgetToken($token, $voip);
         }
         if ($reason === 'ExpiredProviderToken' || $reason === 'InvalidProviderToken') {
-            @unlink($this->jwtCacheFile());
+            $cacheFile = $this->jwtCacheFile();
+            if ($cacheFile !== null && !is_link($cacheFile) && is_file($cacheFile)) {
+                @unlink($cacheFile);
+            }
         }
 
         return ['success' => false, 'message' => "APNs error [{$reason}]", 'error' => $reason];
@@ -284,9 +296,27 @@ class ApnsPushProvider implements PushProviderInterface
         }
     }
 
-    private function jwtCacheFile(): string
+    private function jwtCacheFile(): ?string
     {
-        return sys_get_temp_dir() . '/aipbx_apns_jwt_' . md5($this->teamId . '|' . $this->keyId) . '.json';
+        $uid = function_exists('posix_geteuid') ? (int)posix_geteuid() : (function_exists('getmyuid') ? (int)getmyuid() : 0);
+        $dir = rtrim(sys_get_temp_dir(), '/\\') . '/aipbx-push-cache-' . $uid;
+        if (is_link($dir)) {
+            return null;
+        }
+        if (!is_dir($dir)) {
+            $oldUmask = umask(0077);
+            try {
+                is_dir($dir) || @mkdir($dir, 0700, true);
+            } finally {
+                umask($oldUmask);
+            }
+        }
+        $st = @lstat($dir);
+        if (!is_dir($dir) || $st === false || (int)$st['uid'] !== $uid) {
+            return null;
+        }
+        @chmod($dir, 0700);
+        return $dir . '/apns_jwt_' . hash('sha256', $this->teamId . '|' . $this->keyId) . '.json';
     }
 
     /**
@@ -296,17 +326,36 @@ class ApnsPushProvider implements PushProviderInterface
     private function getJwt(): string
     {
         $cacheFile = $this->jwtCacheFile();
-        if (is_file($cacheFile)) {
-            $cache = json_decode((string)file_get_contents($cacheFile), true);
-            if (is_array($cache) && !empty($cache['jwt']) && ($cache['issued_at'] ?? 0) > time() - self::JWT_TTL) {
-                return (string)$cache['jwt'];
+        if ($cacheFile !== null && is_file($cacheFile) && !is_link($cacheFile)) {
+            $uid = function_exists('posix_geteuid') ? (int)posix_geteuid() : (function_exists('getmyuid') ? (int)getmyuid() : 0);
+            $st = @lstat($cacheFile);
+            if ($st !== false && (int)$st['uid'] === $uid) {
+                $cache = json_decode((string)@file_get_contents($cacheFile), true);
+                if (is_array($cache) && !empty($cache['jwt']) && ($cache['issued_at'] ?? 0) > time() - self::JWT_TTL) {
+                    return (string)$cache['jwt'];
+                }
             }
         }
 
         $now = time();
         $jwt = self::signJwt($this->privateKey, $this->keyId, $this->teamId, $now);
-        @file_put_contents($cacheFile, json_encode(['jwt' => $jwt, 'issued_at' => $now]));
-        @chmod($cacheFile, 0600);
+        if ($cacheFile !== null && !is_link($cacheFile) && !is_link(dirname($cacheFile))) {
+            $tmp = $cacheFile . '.tmp.' . bin2hex(random_bytes(8));
+            $oldUmask = umask(0077);
+            try {
+                $fh = @fopen($tmp, 'xb');
+                if ($fh !== false) {
+                    @fwrite($fh, (string)json_encode(['jwt' => $jwt, 'issued_at' => $now]));
+                    @fclose($fh);
+                    @chmod($tmp, 0600);
+                    if (!@rename($tmp, $cacheFile)) {
+                        @unlink($tmp);
+                    }
+                }
+            } finally {
+                umask($oldUmask);
+            }
+        }
         return $jwt;
     }
 

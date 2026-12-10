@@ -214,10 +214,13 @@ final class DataSourceService
             if ((int) ($s['db_id'] ?? 0) <= 0 || !ExternalDbRepository::exists((int) $s['db_id'])) {
                 $e['db_id'] = t('data_source.err_db');
             }
-            if (!preg_match('/^(SELECT|WITH)\b/i', $sql)) {
+            try {
+                ExternalDbService::assertReadOnlyQuery($sql);
+                if ($bad = self::unknownPlaceholders($sql, true)) {
+                    $e['sql'] = sprintf(t('data_source.err_var'), ':' . $bad[0]);
+                }
+            } catch (InvalidArgumentException $ex) {
                 $e['sql'] = t('data_source.err_sql');
-            } elseif ($bad = self::unknownPlaceholders($sql, true)) {
-                $e['sql'] = sprintf(t('data_source.err_var'), ':' . $bad[0]);
             }
         } elseif ($type === 'http') {
             $url = trim((string) ($s['url'] ?? ''));
@@ -495,14 +498,23 @@ final class DataSourceService
      */
     public static function writeProblem(string $sql, array $allowed = []): ?string
     {
-        $check = preg_replace("/'(?:''|\\\\'|[^'])*'/s", "''", $sql) ?? $sql;
-        $check = trim(preg_replace('#/\*.*?\*/|(--|\#)[^\n]*#s', '', $check) ?? '');
-        if (!preg_match('/^(INSERT|UPDATE)\b/i', $check)) {
-            return t('data_source.err_write_sql');
-        }
-        if (substr_count(rtrim($check, "; \t\r\n"), ';') > 0
-            || preg_match('/\b(DROP|ALTER|CREATE|TRUNCATE|GRANT|REVOKE|RENAME|LOAD|OUTFILE|DUMPFILE|HANDLER|CALL|EXEC)\b/i', $check)) {
-            return t('data_source.err_write_sql');
+        $forbiddenPattern = '/\b(' .
+            'DROP|ALTER|CREATE|TRUNCATE|GRANT|REVOKE|RENAME|REPLACE|MERGE|UPSERT|DELETE|' .
+            'LOAD|LOAD_FILE|OUTFILE|DUMPFILE|HANDLER|CALL|EXEC|EXECUTE|DO|PREPARE|DEALLOCATE|' .
+            'SHOW|USE|LOCK|UNLOCK|BEGIN|COMMIT|ROLLBACK|SAVEPOINT|XA|FLUSH|RESET|PURGE|KILL|SHUTDOWN|' .
+            'INSTALL|UNINSTALL|PLUGIN|COPY|OPENROWSET|OPENDATASOURCE|OPENQUERY|OPENXML|BULK|' .
+            'PG_READ_FILE|PG_READ_BINARY_FILE|PG_LS_DIR|PG_STAT_FILE|LO_IMPORT|LO_EXPORT|DBLINK|DBLINK_EXEC|' .
+            'XP_CMDSHELL|SP_OACREATE|SP_CONFIGURE' .
+            ')\b/i';
+
+        foreach ([false, true] as $backslashEscapes) {
+            $check = ExternalDbService::sanitizeSqlForValidation($sql, $backslashEscapes);
+            if ($check === null || !preg_match('/^(INSERT|UPDATE)\b/i', $check)) {
+                return t('data_source.err_write_sql');
+            }
+            if (substr_count(rtrim($check, "; \t\r\n"), ';') > 0 || preg_match($forbiddenPattern, $check)) {
+                return t('data_source.err_write_sql');
+            }
         }
         $bad = array_values(array_diff(self::unknownPlaceholders($sql, true), $allowed));
         return $bad ? sprintf(t('data_source.err_var'), ':' . $bad[0]) : null;

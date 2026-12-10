@@ -13,23 +13,102 @@ foreach (['creating', 'btn_create', 'upload_choose', 'upload_progress', 'upload_
     'storage_scheme_pq', 'storage_scheme_x25519'] as $k) {
     $js_text[$k] = t('backup.' . $k);
 }
+$bkTabs = [
+    'backups'  => ['label' => t('backup.list_title'), 'icon' => 'fa-box-archive', 'badge' => (string) count($backups)],
+    'schedule' => ['label' => t('backup.policy_title'), 'icon' => 'fa-clock'],
+    'storage'  => ['label' => t('backup.storage_title'), 'icon' => 'fa-cloud'],
+    'status'   => ['label' => t('backup.state_title'), 'icon' => 'fa-terminal'],
+];
+$activeBkTab = (string) ($_GET['tab'] ?? ($state === 'running' ? 'status' : 'backups'));
+if (!isset($bkTabs[$activeBkTab])) {
+    $activeBkTab = 'backups';
+}
 ?>
 <div class="card">
     <?php echo uiPageHeader('fa-box-archive', t('backup.page_title'), 'backupHelpBox'); ?>
+    <?php echo uiTabs($bkTabs, $activeBkTab); ?>
 
     <?php echo uiHelpBoxOpen('backupHelpBox', t('backup.help_title')); ?>
         <?php echo t('backup.help_body_schedule'); ?>
 <?php echo uiHelpBoxClose(); ?>
 
-    <div class="u-flex-gap u-wrap u-ai-flex-end u-mb-20">
-        <button type="button" class="btn btn-primary" id="bk-create" onclick="bkCreate()" <?php echo $creating ? 'disabled' : ''; ?>>
-            <i class="fas fa-box-archive"></i> <span id="bk-create-label"><?php echo $creating ? t('backup.creating') : t('backup.btn_create'); ?></span>
-        </button>
-        <p id="bk-backup-summary" class="u-m-0" aria-live="polite"><?php echo htmlspecialchars($backup_summary); ?></p>
+    <div data-tab-pane="backups"<?php echo $activeBkTab === 'backups' ? '' : ' hidden'; ?>>
+        <div class="u-flex-gap u-wrap u-ai-flex-end u-mb-20">
+            <button type="button" class="btn btn-primary" id="bk-create" onclick="bkCreate()" <?php echo $creating ? 'disabled' : ''; ?>>
+                <i class="fas fa-box-archive"></i> <span id="bk-create-label"><?php echo $creating ? t('backup.creating') : t('backup.btn_create'); ?></span>
+            </button>
+            <p id="bk-backup-summary" class="u-m-0" aria-live="polite"><?php echo htmlspecialchars($backup_summary); ?></p>
+        </div>
+
+        <?php echo uiTableOpen([
+            t('backup.col_name'),
+            t('backup.col_date'),
+            t('backup.col_size'),
+            t('backup.col_version'),
+            t('backup.col_actions'),
+        ], ['body_id' => 'bk-rows', 'search' => false, 'frame' => 'u-mb-24']); ?>
+                    <?php foreach ($backups as $b): ?>
+                        <tr data-name="<?php echo htmlspecialchars($b['name']); ?>">
+                            <td>
+                                <code><?php echo htmlspecialchars($b['name']); ?></code>
+                                <?php if ($b['encrypted']): ?><span class="badge badge-info"><?php echo t('backup.kind_encrypted'); ?></span><?php endif; ?>
+                                <?php if ($b['uploaded']): ?><span class="badge badge-warning"><?php echo t('backup.kind_uploaded'); ?></span><?php endif; ?>
+                                <?php if ($b['safety']): ?><span class="badge badge-info"><?php echo t('backup.kind_safety'); ?></span><?php endif; ?>
+                            </td>
+                            <td><?php echo htmlspecialchars(formatDateTime($b['time'])); ?></td>
+                            <td><?php echo htmlspecialchars(BackupService::humanSize($b['bytes'])); ?></td>
+                            <td><?php echo htmlspecialchars($b['version'] !== '' ? 'v' . $b['version'] : '—'); ?></td>
+                            <td class="u-flex-gap u-wrap">
+                                <button type="button" class="btn btn-secondary btn-sm" data-act="download"><i class="fas fa-download"></i> <?php echo t('backup.btn_download'); ?></button>
+                                <button type="button" class="btn btn-warning btn-sm" data-act="restore"><i class="fas fa-rotate-left"></i> <?php echo t('backup.btn_restore'); ?></button>
+                                <button type="button" class="btn btn-danger btn-sm" data-act="delete"><i class="fas fa-trash"></i> <?php echo t('backup.btn_delete'); ?></button>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                    <?php if (empty($backups)): ?>
+                        <tr><td colspan="5" class="u-muted"><?php echo t('backup.empty'); ?></td></tr>
+                    <?php endif; ?>
+                <?php echo uiTableClose(); ?>
+
+        <div id="bk-restore" class="card u-p-16 u-mb-24 u-bd-1-solid-danger" style="display: none;">
+            <h4 class="u-fw-700 u-m-0-0-8" id="bk-restore-title"></h4>
+            <p class="u-fs-13 u-danger"><i class="fas fa-triangle-exclamation"></i> <?php echo t('backup.restore_warning'); ?></p>
+            <div class="form-group">
+                <label class="form-label u-fs-12"><?php echo t('backup.restore_scope'); ?></label>
+                <label class="u-check-label u-fs-13"><input type="radio" name="bk-scope" value="all" class="u-accent" checked> <?php echo t('backup.restore_all'); ?></label>
+                <label class="u-check-label u-fs-13"><input type="radio" name="bk-scope" value="db" class="u-accent"> <?php echo t('backup.restore_db'); ?></label>
+            </div>
+            <div class="form-group">
+                <label class="u-check-label u-fs-13"><input type="checkbox" id="bk-allow-calls" class="u-accent"> <?php echo t('backup.restore_allow_calls'); ?></label>
+            </div>
+            <div class="form-group">
+                <label class="form-label u-fs-12" for="bk-confirm"><?php echo t('backup.restore_type'); ?></label>
+                <input type="text" id="bk-confirm" class="form-control" autocomplete="off" spellcheck="false">
+            </div>
+            <?php if (!$sso_only): ?>
+                <div class="form-group">
+                    <label class="form-label u-fs-12" for="bk-password"><?php echo t('backup.restore_password'); ?></label>
+                    <input type="password" id="bk-password" class="form-control" autocomplete="current-password">
+                </div>
+            <?php endif; ?>
+            <div class="u-flex-gap">
+                <button type="button" class="btn btn-danger" id="bk-restore-go" onclick="bkRestoreGo()"><i class="fas fa-rotate-left"></i> <?php echo t('backup.restore_start'); ?></button>
+                <button type="button" class="btn btn-secondary" onclick="bkRestoreClose()"><?php echo t('backup.restore_cancel'); ?></button>
+            </div>
+        </div>
+
+        <h4 class="u-fw-700 u-m-0-0-8"><?php echo t('backup.upload_title'); ?></h4>
+        <p class="u-muted u-fs-12 u-m-0-0-12"><?php echo t('backup.upload_help'); ?></p>
+        <div class="u-flex-gap u-wrap u-ai-center">
+            <input type="file" id="bk-file" accept=".gz,.tgz,.age,application/gzip">
+            <label for="bk-upload-key"><?php echo t('backup.storage_upload_key'); ?></label>
+            <input type="password" id="bk-upload-key" autocomplete="off" class="form-control u-w-100-2">
+            <button type="button" class="btn btn-secondary" id="bk-upload" onclick="bkUpload()"><i class="fas fa-upload"></i> <?php echo t('backup.btn_upload'); ?></button>
+            <span class="u-fs-12 u-muted" id="bk-upload-state"></span>
+        </div>
     </div>
 
-    <details class="u-mb-20">
-        <summary><?php echo t('backup.policy_title'); ?></summary>
+    <div data-tab-pane="schedule"<?php echo $activeBkTab === 'schedule' ? '' : ' hidden'; ?>>
         <form id="bk-policy" class="u-flex-gap u-wrap u-ai-flex-end u-mb-20">
             <div class="form-group u-m-0">
                 <label class="form-label" for="bk-frequency"><?php echo t('backup.frequency'); ?></label>
@@ -60,10 +139,9 @@ foreach (['creating', 'btn_create', 'upload_choose', 'upload_progress', 'upload_
             <?php echo uiSaveButton(); ?>
         </form>
         <p class="u-muted u-fs-12"><?php echo t('backup.policy_help'); ?></p>
-    </details>
+    </div>
 
-    <details class="u-mb-20">
-        <summary><?php echo t('backup.storage_title'); ?></summary>
+    <div data-tab-pane="storage"<?php echo $activeBkTab === 'storage' ? '' : ' hidden'; ?>>
         <p class="u-muted u-fs-12"><?php echo t('backup.storage_help'); ?></p>
         <?php
             $bkKeyType = (string) ($storage['key_type'] ?? 'none');
@@ -140,86 +218,17 @@ foreach (['creating', 'btn_create', 'upload_choose', 'upload_progress', 'upload_
         </div>
         <div id="bk-storage-results" class="u-mb-10"></div>
         <div id="bk-pull-state" role="status" class="u-fs-13"><?php echo $pull['state'] !== '' ? htmlspecialchars(trim(t('backup.pull_' . $pull['state']) . ' ' . $pull['name'])) : ''; ?></div>
-    </details>
-
-    <h4 class="u-fw-700 u-m-0-0-12"><?php echo t('backup.list_title'); ?></h4>
-    <?php echo uiTableOpen([
-        t('backup.col_name'),
-        t('backup.col_date'),
-        t('backup.col_size'),
-        t('backup.col_version'),
-        t('backup.col_actions'),
-    ], ['body_id' => 'bk-rows', 'search' => false, 'frame' => 'u-mb-24']); ?>
-                <?php foreach ($backups as $b): ?>
-                    <tr data-name="<?php echo htmlspecialchars($b['name']); ?>">
-                        <td>
-                            <code><?php echo htmlspecialchars($b['name']); ?></code>
-                            <?php if ($b['encrypted']): ?><span class="badge badge-info"><?php echo t('backup.kind_encrypted'); ?></span><?php endif; ?>
-                            <?php if ($b['uploaded']): ?><span class="badge badge-warning"><?php echo t('backup.kind_uploaded'); ?></span><?php endif; ?>
-                            <?php if ($b['safety']): ?><span class="badge badge-info"><?php echo t('backup.kind_safety'); ?></span><?php endif; ?>
-                        </td>
-                        <td><?php echo htmlspecialchars(formatDateTime($b['time'])); ?></td>
-                        <td><?php echo htmlspecialchars(BackupService::humanSize($b['bytes'])); ?></td>
-                        <td><?php echo htmlspecialchars($b['version'] !== '' ? 'v' . $b['version'] : '—'); ?></td>
-                        <td class="u-flex-gap u-wrap">
-                            <button type="button" class="btn btn-secondary btn-sm" data-act="download"><i class="fas fa-download"></i> <?php echo t('backup.btn_download'); ?></button>
-                            <button type="button" class="btn btn-warning btn-sm" data-act="restore"><i class="fas fa-rotate-left"></i> <?php echo t('backup.btn_restore'); ?></button>
-                            <button type="button" class="btn btn-danger btn-sm" data-act="delete"><i class="fas fa-trash"></i> <?php echo t('backup.btn_delete'); ?></button>
-                        </td>
-                    </tr>
-                <?php endforeach; ?>
-                <?php if (empty($backups)): ?>
-                    <tr><td colspan="5" class="u-muted"><?php echo t('backup.empty'); ?></td></tr>
-                <?php endif; ?>
-            <?php echo uiTableClose(); ?>
-
-    <div id="bk-restore" class="card u-p-16 u-mb-24 u-bd-1-solid-danger" style="display: none;">
-        <h4 class="u-fw-700 u-m-0-0-8" id="bk-restore-title"></h4>
-        <p class="u-fs-13 u-danger"><i class="fas fa-triangle-exclamation"></i> <?php echo t('backup.restore_warning'); ?></p>
-        <div class="form-group">
-            <label class="form-label u-fs-12"><?php echo t('backup.restore_scope'); ?></label>
-            <label class="u-check-label u-fs-13"><input type="radio" name="bk-scope" value="all" class="u-accent" checked> <?php echo t('backup.restore_all'); ?></label>
-            <label class="u-check-label u-fs-13"><input type="radio" name="bk-scope" value="db" class="u-accent"> <?php echo t('backup.restore_db'); ?></label>
-        </div>
-        <div class="form-group">
-            <label class="u-check-label u-fs-13"><input type="checkbox" id="bk-allow-calls" class="u-accent"> <?php echo t('backup.restore_allow_calls'); ?></label>
-        </div>
-        <div class="form-group">
-            <label class="form-label u-fs-12" for="bk-confirm"><?php echo t('backup.restore_type'); ?></label>
-            <input type="text" id="bk-confirm" class="form-control" autocomplete="off" spellcheck="false">
-        </div>
-        <?php if (!$sso_only): ?>
-            <div class="form-group">
-                <label class="form-label u-fs-12" for="bk-password"><?php echo t('backup.restore_password'); ?></label>
-                <input type="password" id="bk-password" class="form-control" autocomplete="current-password">
-            </div>
-        <?php endif; ?>
-        <div class="u-flex-gap">
-            <button type="button" class="btn btn-danger" id="bk-restore-go" onclick="bkRestoreGo()"><i class="fas fa-rotate-left"></i> <?php echo t('backup.restore_start'); ?></button>
-            <button type="button" class="btn btn-secondary" onclick="bkRestoreClose()"><?php echo t('backup.restore_cancel'); ?></button>
-        </div>
     </div>
 
-    <h4 class="u-fw-700 u-m-0-0-8"><?php echo t('backup.upload_title'); ?></h4>
-    <p class="u-muted u-fs-12 u-m-0-0-12"><?php echo t('backup.upload_help'); ?></p>
-    <div class="u-flex-gap u-wrap u-ai-center u-mb-24">
-        <input type="file" id="bk-file" accept=".gz,.tgz,.age,application/gzip">
-        <label for="bk-upload-key"><?php echo t('backup.storage_upload_key'); ?></label>
-        <input type="password" id="bk-upload-key" autocomplete="off" class="form-control u-w-100-2">
-        <button type="button" class="btn btn-secondary" id="bk-upload" onclick="bkUpload()"><i class="fas fa-upload"></i> <?php echo t('backup.btn_upload'); ?></button>
-        <span class="u-fs-12 u-muted" id="bk-upload-state"></span>
+    <div data-tab-pane="status"<?php echo $activeBkTab === 'status' ? '' : ' hidden'; ?>>
+        <div class="u-fs-13 u-mb-12" id="bk-state">
+            <?php if ($state !== ''): ?>
+                <strong><?php echo htmlspecialchars($state_labels[$state] ?? $state); ?></strong> — <?php echo htmlspecialchars((string) ($status['step'] ?? '')); ?>
+            <?php else: ?>—<?php endif; ?>
+        </div>
+        <div class="u-strong u-fs-12 u-mb-6"><?php echo t('backup.log_title'); ?></div>
+        <pre class="u-maxh-280 u-of-auto u-fs-12 u-p-12 u-r-8 u-bd-1-solid-border-color u-bg-bg-sidebar" id="bk-log"><?php echo htmlspecialchars($log_tail ?: '—'); ?></pre>
     </div>
-
-    <h4 class="u-fw-700 u-m-0-0-8"><?php echo t('backup.state_title'); ?></h4>
-    <div class="u-fs-13 u-mb-10" id="bk-state">
-        <?php if ($state !== ''): ?>
-            <strong><?php echo htmlspecialchars($state_labels[$state] ?? $state); ?></strong> — <?php echo htmlspecialchars((string) ($status['step'] ?? '')); ?>
-        <?php else: ?>—<?php endif; ?>
-    </div>
-    <details>
-        <summary class="u-fs-12 u-muted"><?php echo t('backup.log_title'); ?></summary>
-        <pre class="u-maxh-280 u-of-auto u-fs-12" id="bk-log"><?php echo htmlspecialchars($log_tail); ?></pre>
-    </details>
 </div>
 
 <script>

@@ -114,13 +114,18 @@ paths=()
 # AI/TTS keys, S3, mail): a database restored without it cannot read them.
 # etc/ssl/aipbx holds uploaded or self-signed certificates, etc/aipbx the AI
 # service token. The archive is root-only (umask 077 above).
-for p in etc/ai-pbx.env etc/ai-pbx-migrator.env etc/asterisk var/lib/asterisk/sounds/custom var/lib/asterisk/moh/custom etc/letsencrypt \
+for p in etc/ai-pbx.env etc/asterisk var/lib/asterisk/sounds/custom var/lib/asterisk/moh/custom etc/letsencrypt \
          var/lib/aipbx/settings.key var/lib/aipbx/plugins etc/ssl/aipbx etc/aipbx var/lib/aipbx-vpn; do
     [[ -e "/$p" ]] && paths+=("$p")
 done
 # run/ is generated from the state on every start, and holds sockets.
 ERROR=archive
-if ! tar czf "$WORK/config.tgz" --exclude=var/lib/aipbx-vpn/run -C / "${paths[@]}" 2>>"$LOG_FILE"; then
+if ! tar czf "$WORK/config.tgz" \
+        --exclude=etc/ai-pbx-migrator.env \
+        --exclude=etc/letsencrypt/renewal-hooks \
+        --exclude=etc/letsencrypt/cli.ini \
+        --exclude=var/lib/aipbx-vpn/run \
+        -C / "${paths[@]}" 2>>"$LOG_FILE"; then
     exit 1
 fi
 
@@ -128,6 +133,7 @@ fi
 tr -d '[:space:]' < "${AIPBX_INSTALL_DIR:-/opt/aipbx}/VERSION" > "$WORK/version" 2>/dev/null || rm -f "$WORK/version"
 STORAGE=/usr/local/sbin/aipbx-backup-storage
 SNAPSHOT_OK=true
+
 if [[ -z "$LABEL" ]]; then
     read -r keep_count keep_days < <(/usr/local/sbin/aipbx-system-state backup-retention "$(env_get AIPBX_BACKUP_KEEP_DAYS)") || exit 1
     SNAPSHOT_STATUS=
@@ -154,6 +160,15 @@ LOCAL_OK=1
 SIZE="$(du -sb -- "$DEST/$NAME" | cut -f1)" || exit 1
 log "OK: $DEST/$NAME ($SIZE bytes)"
 
+validate_copy_to() {
+    local target="$1"
+    [[ -n "$target" ]] || return 0
+    [[ "$target" != -* ]] || return 1
+    [[ ! "$target" =~ [[:space:][:cntrl:]] ]] || return 1
+    [[ "$target" =~ ^[][A-Za-z0-9._@:/+=-]+$ ]] || return 1
+    [[ "$target" != *..* ]] || return 1
+}
+
 if [[ -z "$LABEL" ]]; then
     ERROR=retention
     /usr/local/sbin/aipbx-system-state backup-prune "$DEST" "$NAME" "$(env_get AIPBX_BACKUP_KEEP_DAYS)" || exit 1
@@ -165,17 +180,22 @@ if [[ -z "$LABEL" ]]; then
         REMOTE_STATUS=success
     fi
     if [[ -n "$COPY_TO" ]]; then
+        ERROR=copy
         REMOTE_TARGET=ssh
         REMOTE_STATUS=failed
+        if ! validate_copy_to "$COPY_TO"; then
+            log "FAILED: invalid AIPBX_BACKUP_COPY_TO"
+            exit 1
+        fi
     fi
     if [[ -n "$COPY_TO" && -f "$DEST/$NAME/backup.age" ]]; then
-        rsync -a -e "ssh -o BatchMode=yes -o ConnectTimeout=20" \
+        rsync -a -e "ssh -o BatchMode=yes -o ConnectTimeout=20 -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes" -- \
             "$DEST/$NAME/backup.age" "$COPY_TO/$NAME.tar.gz.age" 2>>"$LOG_FILE" || exit 1
         REMOTE_STATUS=success
         log "OK: encrypted off-server copy completed"
     elif [[ -n "$COPY_TO" ]]; then
         ERROR=copy
-        rsync -a --delete --exclude='/.aipbx-*.partial*' -e "ssh -o BatchMode=yes -o ConnectTimeout=20" \
+        rsync -a --delete --exclude='/.aipbx-*.partial*' -e "ssh -o BatchMode=yes -o ConnectTimeout=20 -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes" -- \
             "$DEST/" "$COPY_TO/" 2>>"$LOG_FILE" || exit 1
         REMOTE_STATUS=success
         log "OK: off-server copy completed"

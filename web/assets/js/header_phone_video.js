@@ -1,0 +1,269 @@
+/* Video call controls & topbar quick-dial helpers (split from header_phone.js). */
+
+// =========================================================================
+// 6b. VIDEO CALLS (Admin -> Asterisk -> Video; window.VIDEO_CALLS)
+// =========================================================================
+
+// The ringing call offers video (set when it comes in).
+var headerIncomingVideo = false;
+// Name or number shown on the video window.
+var headerVideoPeer = "";
+
+function headerVideoAllowed() {
+    return !!(window.VIDEO_CALLS && window.VIDEO_CALLS.enabled) && (localStorage.getItem("phone_mode") || "webrtc") !== "sip";
+}
+
+// getUserMedia limits from the admin settings.
+function headerVideoConstraint() {
+    const v = window.VIDEO_CALLS || {};
+    const parts = String(v.resolution || "1280x720").split("x").map(Number);
+    const fps = Number(v.fps) || 24;
+    return { width: { ideal: parts[0], max: parts[0] }, height: { ideal: parts[1], max: parts[1] }, frameRate: { ideal: fps, max: fps } };
+}
+
+// The offer of an incoming call (newRTCSession's request) has an active video stream.
+function headerOfferHasVideo(request) {
+    const body = request ? String(request.body || "") : "";
+    return /(^|\n)m=video [1-9]/.test(body);
+}
+
+// The camera can really be opened (not only present: it may be busy or refused).
+function headerCameraAvailable() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return Promise.resolve(false);
+    return navigator.mediaDevices.getUserMedia({ video: true })
+        .then((stream) => {
+            stream.getTracks().forEach((t) => t.stop());
+            return true;
+        })
+        .catch(() => false);
+}
+
+// Floating window: the other side's picture, our own camera small in the corner.
+function headerVideoPanel() {
+    let panel = document.getElementById("headerVideoPanel");
+    if (panel) return panel;
+    panel = document.createElement("div");
+    panel.id = "headerVideoPanel";
+    panel.innerHTML = `
+        <video id="headerRemoteVideo" autoplay playsinline muted></video>
+        <video id="headerLocalVideo" autoplay playsinline muted></video>
+        <div id="headerVideoName"></div>
+        <button type="button" onclick="headerVideoFullscreen()" title="${__("js.phone.fullscreen")}" class="header-video-fullscreen">
+            <i class="fas fa-expand"></i>
+        </button>`;
+    document.body.appendChild(panel);
+    return panel;
+}
+
+function headerShowVideoPanel(name) {
+    const panel = headerVideoPanel();
+    const label = document.getElementById("headerVideoName");
+    if (label && name) label.textContent = name;
+    panel.style.display = "block";
+    headerUpdateLocalPreview();
+}
+
+// A video track shows only once pictures arrive (a rejected video stream
+// gives a track that never unmutes, and no black window).
+function headerAttachRemoteVideo(track, stream) {
+    const show = () => {
+        headerShowVideoPanel(headerVideoPeer);
+        const el = document.getElementById("headerRemoteVideo");
+        if (el) {
+            el.srcObject = stream;
+            el.play().catch(() => {});
+        }
+    };
+    if (track.muted) track.addEventListener("unmute", show, { once: true });
+    else show();
+}
+
+function headerLocalVideoSender() {
+    const pc = headerJsSipSession && headerJsSipSession.connection;
+    if (!pc || typeof pc.getSenders !== "function") return null;
+    return pc.getSenders().find((s) => s.track && s.track.kind === "video") || null;
+}
+
+function headerUpdateLocalPreview() {
+    const sender = headerLocalVideoSender();
+    const btn = document.getElementById("header-camera-btn");
+    if (btn) btn.style.display = sender ? "" : "none";
+    if (!sender) return;
+    headerVideoPanel().style.display = "block";
+    const el = document.getElementById("headerLocalVideo");
+    if (el) {
+        el.srcObject = new MediaStream([sender.track]);
+        el.style.display = "block";
+        el.play().catch(() => {});
+    }
+}
+
+// Camera off/on during the call: the stream stays, the other side sees black.
+function headerPhoneToggleCamera() {
+    const sender = headerLocalVideoSender();
+    if (!sender) return;
+    sender.track.enabled = !sender.track.enabled;
+    const btn = document.getElementById("header-camera-btn");
+    if (btn) btn.innerHTML = sender.track.enabled ? '<i class="fas fa-video"></i>' : '<i class="fas fa-video-slash"></i>';
+    const el = document.getElementById("headerLocalVideo");
+    if (el) el.style.opacity = sender.track.enabled ? "1" : "0.25";
+}
+
+function headerVideoFullscreen() {
+    const panel = document.getElementById("headerVideoPanel");
+    if (!panel) return;
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else if (panel.requestFullscreen) panel.requestFullscreen().catch(() => {});
+}
+
+function headerHideVideo() {
+    const panel = document.getElementById("headerVideoPanel");
+    if (panel) {
+        if (document.fullscreenElement === panel) document.exitFullscreen().catch(() => {});
+        panel.style.display = "none";
+        ["headerRemoteVideo", "headerLocalVideo"].forEach((id) => {
+            const el = document.getElementById(id);
+            if (el) {
+                el.srcObject = null;
+                if (id === "headerLocalVideo") {
+                    el.style.display = "none";
+                    el.style.opacity = "1";
+                }
+            }
+        });
+        const label = document.getElementById("headerVideoName");
+        if (label) label.textContent = "";
+    }
+    const btn = document.getElementById("header-camera-btn");
+    if (btn) {
+        btn.style.display = "none";
+        btn.innerHTML = '<i class="fas fa-video"></i>';
+    }
+}
+
+// =========================================================================
+// 7. AUTOCOMPLETE & QUICK DIAL INPUT
+// =========================================================================
+
+function handleHeaderQuickDialInput(val) {
+    const dropdown = document.getElementById("header-autocomplete-dropdown");
+    if (!dropdown) return;
+
+    val = val.trim().toLowerCase();
+    if (!val || !window.SYSTEM_EXTENSIONS || !window.SYSTEM_EXTENSIONS.length) {
+        dropdown.style.display = "none";
+        return;
+    }
+
+    const matches = window.SYSTEM_EXTENSIONS.filter(item => {
+        const extMatch = item.extension && item.extension.toLowerCase().includes(val);
+        const nameMatch = item.full_name && item.full_name.toLowerCase().includes(val);
+        return extMatch || nameMatch;
+    }).slice(0, 8);
+
+    if (matches.length === 0) {
+        dropdown.style.display = "none";
+        return;
+    }
+
+    selectedAutocompleteIndex = -1;
+    let html = "";
+    matches.forEach((item) => {
+        const safeName = escapeHtml(item.full_name);
+        const safeExt = escapeJsAttr(item.extension);
+        html += `<div class="header-autocomplete-item" data-ext="${safeExt}" onclick="selectHeaderAutocomplete('${safeExt}')">
+            <strong>${safeName}</strong>
+            <span>${safeExt}</span>
+        </div>`;
+    });
+
+    dropdown.innerHTML = html;
+    dropdown.style.display = "block";
+}
+
+function selectHeaderAutocomplete(ext) {
+    const input = document.getElementById("header-quick-dial-input");
+    const dropdown = document.getElementById("header-autocomplete-dropdown");
+    if (input) input.value = ext;
+    if (dropdown) dropdown.style.display = "none";
+    headerQuickDialCall();
+}
+
+function handleHeaderQuickDialKeydown(e) {
+    const dropdown = document.getElementById("header-autocomplete-dropdown");
+    const items = dropdown ? dropdown.querySelectorAll(".header-autocomplete-item") : [];
+    const isVisible = dropdown && dropdown.style.display !== "none";
+
+    if (e.key === "ArrowDown") {
+        if (items.length > 0 && isVisible) {
+            e.preventDefault();
+            selectedAutocompleteIndex = (selectedAutocompleteIndex + 1) % items.length;
+            highlightHeaderAutocompleteItem(items);
+        }
+    } else if (e.key === "ArrowUp") {
+        if (items.length > 0 && isVisible) {
+            e.preventDefault();
+            selectedAutocompleteIndex = (selectedAutocompleteIndex - 1 + items.length) % items.length;
+            highlightHeaderAutocompleteItem(items);
+        }
+    } else if (e.key === "Enter") {
+        e.preventDefault();
+        const input = document.getElementById("header-quick-dial-input");
+        if (isVisible && items.length > 0) {
+            let targetExt = "";
+            if (selectedAutocompleteIndex >= 0 && items[selectedAutocompleteIndex]) {
+                targetExt = items[selectedAutocompleteIndex].getAttribute("data-ext");
+            } else if (selectedAutocompleteIndex === -1 && items[0]) {
+                targetExt = items[0].getAttribute("data-ext");
+            }
+            if (targetExt && input) {
+                input.value = targetExt;
+            }
+        }
+        if (dropdown) dropdown.style.display = "none";
+        headerQuickDialCall();
+    } else if (e.key === "Escape") {
+        if (dropdown) dropdown.style.display = "none";
+    }
+}
+
+function highlightHeaderAutocompleteItem(items) {
+    items.forEach((item, idx) => {
+        if (idx === selectedAutocompleteIndex) {
+            item.classList.add("selected");
+        } else {
+            item.classList.remove("selected");
+        }
+    });
+}
+
+function headerQuickDialCall(withVideo) {
+    const input = document.getElementById("header-quick-dial-input");
+    const target = input ? input.value.trim() : "";
+    if (!target) {
+        if (window.notify) window.notify.warning(__('js.phone.enter_number'));
+        return;
+    }
+    const display = document.getElementById("header-phone-display");
+    if (display) display.value = target;
+    if (withVideo !== true) {
+        headerPhoneMakeCall(false);
+        return;
+    }
+    headerCameraAvailable().then((ok) => {
+        if (!ok && window.notify) window.notify.warning(__("js.phone.no_camera"));
+        headerPhoneMakeCall(ok);
+    });
+}
+
+function toggleUserProfileDropdown(e) {
+    if (e) e.stopPropagation();
+    const dropdown = document.getElementById("userProfileDropdown");
+    const arrow = document.getElementById("user-dropdown-arrow");
+    if (dropdown) {
+        const isVisible = dropdown.style.display === "block";
+        dropdown.style.display = isVisible ? "none" : "block";
+        if (arrow) arrow.style.transform = isVisible ? "rotate(0deg)" : "rotate(180deg)";
+    }
+}
+

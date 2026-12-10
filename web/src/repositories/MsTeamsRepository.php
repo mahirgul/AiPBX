@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/../secret_box.php';
+
 /**
  * Database access for the Microsoft Teams page.
  * Tables: sys_settings, teams_user_mappings, sys_users.
@@ -36,7 +38,12 @@ class MsTeamsRepository extends BaseRepository
         $stmt->execute(array_keys($defaults));
         $rows = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
 
-        return array_merge($defaults, $rows ?: []);
+        $merged = array_merge($defaults, $rows ?: []);
+        $rawWebhookUrl = trim((string)($merged['teams_webhook_url'] ?? ''));
+        if (str_starts_with($rawWebhookUrl, 'sb1:')) {
+            $merged['teams_webhook_url'] = SecretBox::decrypt($rawWebhookUrl);
+        }
+        return $merged;
     }
 
     /**
@@ -70,7 +77,14 @@ class MsTeamsRepository extends BaseRepository
 
         foreach ($settings as $key => $value) {
             if (in_array($key, $allowedKeys, true)) {
-                $stmt->execute([$key, (string)$value]);
+                $val = (string)$value;
+                if ($key === 'teams_webhook_url') {
+                    $trimmed = trim($val);
+                    $val = ($trimmed !== '' && !str_starts_with($trimmed, 'sb1:'))
+                        ? SecretBox::encrypt($trimmed)
+                        : $trimmed;
+                }
+                $stmt->execute([$key, $val]);
             }
         }
 

@@ -15,6 +15,7 @@ import (
 	"database/sql"
 	"errors"
 	"log"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -30,10 +31,15 @@ import (
 )
 
 const (
-	ldapBaseDN     = "ou=phonebook,dc=aipbx"
-	ldapRootDN     = "dc=aipbx"
-	ldapBindDN     = "cn=phonebook,dc=aipbx"
-	ldapMaxResults = 500
+	ldapBaseDN         = "ou=phonebook,dc=aipbx"
+	ldapRootDN         = "dc=aipbx"
+	ldapBindDN         = "cn=phonebook,dc=aipbx"
+	ldapMaxResults     = 500
+	ldapMaxFilterLen   = 1024
+	ldapMaxFilterDepth = 16
+	ldapBindWindow     = 60 * time.Second
+	ldapMaxFailedBinds = 5
+	ldapBindLockout    = 60 * time.Second
 )
 
 // ldapEntry is one person or company contact as a phone sees it.
@@ -323,13 +329,33 @@ func bindAllowed(s ldapSettings, dn, password string) bool {
 	return s.Password != "" && subtle.ConstantTimeCompare([]byte(password), []byte(s.Password)) == 1
 }
 
+type ldapBindFailureState struct {
+	failures     int
+	windowStart  time.Time
+	blockedUntil time.Time
+}
+
 type LdapDirectory struct {
-	load     func() ([]ldapEntry, error) // the directory as it is now
-	envKey   string
-	mu       sync.Mutex
-	settings ldapSettings
-	bound    map[string]bool // "<listener>:<connection id>" -> bound
-	servers  []*gldap.Server
+	load         func() ([]ldapEntry, error) // the directory as it is now
+	envKey       string
+	mu           sync.Mutex
+	settings     ldapSettings
+	bound        map[string]bool                 // "<listener>:<connection id>" -> bound
+	tlsConn      map[string]bool                 // "<listener>:<connection id>" -> StartTLS active
+	bindFailures map[string]ldapBindFailureState // "<listener>:<connection id>" -> failed bind tracking
+	servers      []*gldap.Server
+}
+
+func (l *LdapDirectory) ensureMapsLocked() {
+	if l.bound == nil {
+		l.bound = map[string]bool{}
+	}
+	if l.tlsConn == nil {
+		l.tlsConn = map[string]bool{}
+	}
+	if l.bindFailures == nil {
+		l.bindFailures = map[string]ldapBindFailureState{}
+	}
 }
 
 func (l *LdapDirectory) current() ldapSettings {
@@ -338,31 +364,113 @@ func (l *LdapDirectory) current() ldapSettings {
 	return l.settings
 }
 
-func (l *LdapDirectory) handlers(name string, tlsCfg *tls.Config) (*gldap.Mux, error) {
+func validLdapFilter(filter string) bool {
+	if len(filter) > ldapMaxFilterLen {
+		return false
+	}
+	depth := 0
+	for i := 0; i < len(filter); i++ {
+		switch filter[i] {
+		case '\\':
+			i++
+		case '(':
+			depth++
+			if depth > ldapMaxFilterDepth {
+				return false
+			}
+		case ')':
+			depth--
+			if depth < 0 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func (l *LdapDirectory) recordFailedBind(connKey string, now time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.ensureMapsLocked()
+	delete(l.bound, connKey)
+	if len(l.bindFailures) >= 4096 {
+		for k, v := range l.bindFailures {
+			if (!v.blockedUntil.IsZero() && now.After(v.blockedUntil)) ||
+				(v.blockedUntil.IsZero() && now.Sub(v.windowStart) > ldapBindWindow) {
+				delete(l.bindFailures, k)
+			}
+		}
+	}
+	st := l.bindFailures[connKey]
+	if st.windowStart.IsZero() || now.Sub(st.windowStart) > ldapBindWindow {
+		st.failures = 0
+		st.windowStart = now
+		st.blockedUntil = time.Time{}
+	}
+	st.failures++
+	if st.failures >= ldapMaxFailedBinds {
+		st.blockedUntil = now.Add(ldapBindLockout)
+	}
+	l.bindFailures[connKey] = st
+}
+
+func (l *LdapDirectory) handlers(name string, tlsCfg *tls.Config, isTLSListener bool) (*gldap.Mux, error) {
 	key := func(r *gldap.Request) string { return name + ":" + strconv.Itoa(r.ConnectionID()) }
+	isTLS := func(r *gldap.Request) bool {
+		if isTLSListener {
+			return true
+		}
+		l.mu.Lock()
+		ok := l.tlsConn != nil && l.tlsConn[key(r)]
+		l.mu.Unlock()
+		return ok
+	}
 	mux, err := gldap.NewMux()
 	if err != nil {
 		return nil, err
 	}
 	_ = mux.Bind(func(w *gldap.ResponseWriter, r *gldap.Request) {
+		connKey := key(r)
+		now := time.Now()
 		res := r.NewBindResponse(gldap.WithResponseCode(gldap.ResultInvalidCredentials))
+		l.mu.Lock()
+		l.ensureMapsLocked()
+		st := l.bindFailures[connKey]
+		if !st.blockedUntil.IsZero() && now.Before(st.blockedUntil) {
+			delete(l.bound, connKey)
+			l.mu.Unlock()
+			log.Printf("[LDAP] bind rate-limited on %s", connKey)
+			res.SetResultCode(gldap.ResultBusy)
+			_ = w.Write(res)
+			return
+		}
+		l.mu.Unlock()
+
+		if ldapRequireTLS() && !isTLS(r) {
+			l.mu.Lock()
+			l.ensureMapsLocked()
+			delete(l.bound, connKey)
+			l.mu.Unlock()
+			res.SetResultCode(gldap.ResultConfidentialityRequired)
+			_ = w.Write(res)
+			return
+		}
+
 		if m, err := r.GetSimpleBindMessage(); err == nil {
 			if bindAllowed(l.current(), m.UserName, string(m.Password)) {
 				l.mu.Lock()
-				l.bound[key(r)] = true
+				l.ensureMapsLocked()
+				l.bound[connKey] = true
+				delete(l.bindFailures, connKey)
 				l.mu.Unlock()
 				res.SetResultCode(gldap.ResultSuccess)
 			} else {
-				l.mu.Lock()
-				delete(l.bound, key(r))
-				l.mu.Unlock()
-				log.Printf("[LDAP] failed bind for %q on %s", m.UserName, key(r))
+				l.recordFailedBind(connKey, now)
+				log.Printf("[LDAP] failed bind for %q on %s", m.UserName, connKey)
 			}
 		} else {
-			l.mu.Lock()
-			delete(l.bound, key(r))
-			l.mu.Unlock()
-			log.Printf("[LDAP] failed bind on %s: %v", key(r), err)
+			l.recordFailedBind(connKey, now)
+			log.Printf("[LDAP] failed bind on %s: %v", connKey, err)
 		}
 		_ = w.Write(res)
 	})
@@ -370,7 +478,7 @@ func (l *LdapDirectory) handlers(name string, tlsCfg *tls.Config) (*gldap.Mux, e
 		res := r.NewSearchDoneResponse(gldap.WithResponseCode(gldap.ResultSuccess))
 		defer func() { _ = w.Write(res) }()
 		m, err := r.GetSearchMessage()
-		if err != nil {
+		if err != nil || !validLdapFilter(m.Filter) {
 			res.SetResultCode(gldap.ResultProtocolError)
 			return
 		}
@@ -408,6 +516,10 @@ func (l *LdapDirectory) handlers(name string, tlsCfg *tls.Config) (*gldap.Mux, e
 			if ldapMatch(filter, rootDSE) {
 				_ = writeEntry(rootDSE)
 			}
+			return
+		}
+		if ldapRequireTLS() && !isTLS(r) {
+			res.SetResultCode(gldap.ResultConfidentialityRequired)
 			return
 		}
 		l.mu.Lock()
@@ -452,11 +564,26 @@ func (l *LdapDirectory) handlers(name string, tlsCfg *tls.Config) (*gldap.Mux, e
 	})
 	if tlsCfg != nil {
 		_ = mux.ExtendedOperation(func(w *gldap.ResponseWriter, r *gldap.Request) {
+			connKey := key(r)
+			l.mu.Lock()
+			l.ensureMapsLocked()
+			delete(l.bound, connKey)
+			delete(l.tlsConn, connKey)
+			l.mu.Unlock()
 			res := r.NewExtendedResponse(gldap.WithResponseCode(gldap.ResultSuccess))
 			res.SetResponseName(gldap.ExtendedOperationStartTLS)
-			if w.Write(res) == nil {
-				_ = r.StartTLS(tlsCfg)
+			if err := w.Write(res); err != nil {
+				log.Printf("[LDAP] failed to write StartTLS response on %s: %v", connKey, err)
+				return
 			}
+			if err := r.StartTLS(tlsCfg); err != nil {
+				log.Printf("[LDAP] StartTLS handshake failed on %s: %v", connKey, err)
+				return
+			}
+			l.mu.Lock()
+			l.ensureMapsLocked()
+			l.tlsConn[connKey] = true
+			l.mu.Unlock()
 		}, gldap.ExtendedOperationStartTLS)
 	}
 	// Read-only: writes are refused with the answer their request expects.
@@ -507,24 +634,40 @@ func envPort(name, def string) string {
 	return def
 }
 
+func ldapRequireTLS() bool {
+	v := strings.TrimSpace(os.Getenv("LDAP_REQUIRE_TLS"))
+	return v == "1" || strings.EqualFold(v, "true") || strings.EqualFold(v, "yes")
+}
+
+func ldapBindHost() string {
+	return strings.Trim(strings.TrimSpace(os.Getenv("LDAP_BIND_HOST")), "[]")
+}
+
 func (l *LdapDirectory) start() {
+	l.mu.Lock()
+	l.ensureMapsLocked()
+	l.mu.Unlock()
 	tlsCfg := ldapTLS()
+	bindHost := ldapBindHost()
 	listen := []struct {
 		name, addr string
 		tls        bool
-	}{{"ldap", ":" + envPort("LDAP_PORT", "389"), false}}
+	}{{"ldap", net.JoinHostPort(bindHost, envPort("LDAP_PORT", "389")), false}}
 	if tlsCfg != nil {
 		listen = append(listen, struct {
 			name, addr string
 			tls        bool
-		}{"ldaps", ":" + envPort("LDAPS_PORT", "636"), true})
+		}{"ldaps", net.JoinHostPort(bindHost, envPort("LDAPS_PORT", "636")), true})
 	}
 	for _, ln := range listen {
 		srv, err := gldap.NewServer(gldap.WithReadTimeout(60*time.Second), gldap.WithWriteTimeout(30*time.Second),
 			gldap.WithOnClose(func(name string) gldap.OnCloseHandler {
 				return func(id int) {
+					connKey := name + ":" + strconv.Itoa(id)
 					l.mu.Lock()
-					delete(l.bound, name+":"+strconv.Itoa(id))
+					delete(l.bound, connKey)
+					delete(l.tlsConn, connKey)
+					delete(l.bindFailures, connKey)
 					l.mu.Unlock()
 				}
 			}(ln.name)))
@@ -536,7 +679,7 @@ func (l *LdapDirectory) start() {
 		if ln.tls {
 			startTLS = nil
 		}
-		mux, err := l.handlers(ln.name, startTLS)
+		mux, err := l.handlers(ln.name, startTLS, ln.tls)
 		if err != nil {
 			continue
 		}
@@ -561,6 +704,8 @@ func (l *LdapDirectory) start() {
 func (l *LdapDirectory) stop() {
 	l.mu.Lock()
 	l.bound = map[string]bool{}
+	l.tlsConn = map[string]bool{}
+	l.bindFailures = map[string]ldapBindFailureState{}
 	l.mu.Unlock()
 	done := make(chan struct{})
 	go func(servers []*gldap.Server) {

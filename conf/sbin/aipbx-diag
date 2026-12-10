@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -I
 """aipbx-diag — the problem recording of System → Health checks.
 
   aipbx-diag start [minutes=N]   turn the recording on (stops by itself after N minutes, 1..60)
@@ -24,6 +24,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import struct
 import subprocess
 import sys
@@ -113,7 +114,16 @@ def save_state(state):
 
 SECRET_LINE = re.compile(
     r'^(\s*(?:password|secret|md5_cred|auth_pass|remotesecret|inkeys|outkeys|api_?key|token|'
-    r'capture_password|webhook_secret|private_key|client_secret)\s*[=:]\s*)(.+)$', re.I | re.M)
+    r'capture_password|webhook_secret|private_key|client_secret|'
+    r'db_pass|ami_pass|odbc_db_pass|migrator_db_pass|turn_secret|jwt_secret|'
+    r'api_?token|access_token|refresh_token|auth_password|sip_password|'
+    r'x-aipbx-plugin-token|x-api-key)\s*[=:]\s*)(.+)$', re.I | re.M)
+PEM_PRIVATE_KEY = re.compile(
+    r'-----BEGIN ([A-Z0-9 -]*PRIVATE KEY[A-Z0-9 -]*|OpenVPN Static key V1)-----'
+    r'[\s\S]*?'
+    r'-----END \1-----',
+    re.I,
+)
 JSON_SECRET = re.compile(
     r'("(?:api_?token|api_?key|webhook_secret|sip_password|auth_password|password|secret(?:_key)?|'
     r'client_secret|private_key|access_token|refresh_token|capture_password|turn_secret|jwt_secret|token|pass)"\s*:\s*")[^"]*(")', re.I)
@@ -191,6 +201,7 @@ def capture_slice(start, end):
 
 
 def mask(text):
+    text = PEM_PRIVATE_KEY.sub(lambda m: f'-----BEGIN {m.group(1)}-----\n***\n-----END {m.group(1)}-----', text)
     text = SECRET_LINE.sub(lambda m: m.group(1) + '***', text)
     text = JSON_SECRET.sub(r'\1***\2', text)
     text = DIGEST.sub(r'\1***\2', text)
@@ -238,6 +249,39 @@ def parse_opts(args):
         if k in args:
             opts[k] = args[k] == '1'
     return opts
+
+
+def _read_regular_nofollow(path, max_bytes=None, tail_lines=None):
+    if os.path.islink(path):
+        return None
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            return None
+        if tail_lines is None and max_bytes is not None and st.st_size > max_bytes:
+            return None
+        with os.fdopen(fd, 'rb', closefd=False) as f:
+            if tail_lines is not None:
+                cap = max_bytes or (1024 * 1024)
+                if st.st_size > cap:
+                    f.seek(-cap, os.SEEK_END)
+                    raw = f.read(cap)
+                    nl = raw.find(b'\n')
+                    if nl != -1:
+                        raw = raw[nl + 1:]
+                else:
+                    raw = f.read()
+                lines = raw.decode('utf-8', errors='replace').splitlines()
+                return '\n'.join(lines[-tail_lines:])
+            return f.read().decode('utf-8', errors='replace')
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
 
 
 def cmd_start(args):
@@ -352,15 +396,16 @@ def build_zip(start, end, minutes, opts=None):
             '/var/log/apache2/error.log',
             '/var/log/asterisk/messages.log',
         ):
-            if os.path.exists(err_log):
-                errors += section(err_log, run(['tail', '-n', '300', err_log]))
+            body = _read_regular_nofollow(err_log, max_bytes=1024 * 1024, tail_lines=300)
+            if body is not None:
+                errors += section(err_log, body)
         files['errors.txt'] = errors
 
     if opts['config']:
         for conf in sorted(glob.glob('/etc/asterisk/pbx/*.conf')):
-            if os.path.getsize(conf) <= 5 * 1024 * 1024:
-                with open(conf, errors='replace') as f:
-                    files['config/' + os.path.basename(conf)] = f.read()
+            body = _read_regular_nofollow(conf, max_bytes=5 * 1024 * 1024)
+            if body is not None:
+                files['config/' + os.path.basename(conf)] = body
 
     if opts['sys_logs']:
         per_file_max = 512 * 1024
@@ -369,14 +414,18 @@ def build_zip(start, end, minutes, opts=None):
         for full in SAFE_SYS_LOGS:
             if total_logs_bytes >= total_logs_max:
                 break
-            if os.path.islink(full) or not os.path.isfile(full):
+            if os.path.islink(full):
                 continue
             try:
-                sz = os.path.getsize(full)
-                if sz == 0:
+                fd = os.open(full, os.O_RDONLY | os.O_NOFOLLOW)
+            except OSError:
+                continue
+            try:
+                st = os.fstat(fd)
+                if not stat.S_ISREG(st.st_mode) or st.st_size == 0:
                     continue
-                with open(full, 'rb') as f:
-                    if sz > per_file_max:
+                with os.fdopen(fd, 'rb', closefd=False) as f:
+                    if st.st_size > per_file_max:
                         f.seek(-per_file_max, os.SEEK_END)
                         raw = f.read(per_file_max)
                         nl = raw.find(b'\n')
@@ -389,6 +438,8 @@ def build_zip(start, end, minutes, opts=None):
                 total_logs_bytes += len(raw)
             except OSError:
                 continue
+            finally:
+                os.close(fd)
 
     fd, tmp = tempfile.mkstemp(dir=DIR)
     os.close(fd)
@@ -534,7 +585,12 @@ def main(argv):
     if os.geteuid() != 0:
         raise Refused('must run as root')
     if argv[0] in ('start', 'stop'):
-        with open('/run/lock/aipbx-diag.lock', 'a') as lock:
+        lock_fd = os.open('/run/aipbx-diag.lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(lock_fd, 'rb') as lock:
+            st = os.fstat(lock.fileno())
+            if not stat.S_ISREG(st.st_mode) or st.st_uid != os.geteuid() or st.st_nlink != 1:
+                raise Refused('Unsafe diagnostic lock file.')
+            os.fchmod(lock.fileno(), 0o600)
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:

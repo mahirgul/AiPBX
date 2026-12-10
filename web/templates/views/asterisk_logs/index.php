@@ -9,6 +9,41 @@
         <?php echo h(t('asterisk_logs.help_body')); ?>
     <?php echo uiHelpBoxClose(); ?>
 
+    <?php
+    $sipDebugUntil = (int) ($sip_debug_until ?? 0);
+    $isDebugActive = ($sipDebugUntil > time());
+    $remainingSec = $isDebugActive ? ($sipDebugUntil - time()) : 0;
+    ?>
+    <form method="POST" action="/asterisk-logs?<?php echo h(http_build_query(['log' => $log_key, 'lines' => $lines_limit, 'level' => $level, 'q' => $search])); ?>" autocomplete="off" class="u-card-pad">
+        <input type="hidden" name="csrf_token" value="<?php echo h($csrf_token ?? getCSRFToken()); ?>">
+        <div class="u-d-flex u-wrap u-gap-16 u-ai-center u-bg-bg-card u-p-12 u-bd-1-solid-border-color u-r-8">
+            <div class="u-fs-13 u-fw-600 u-text-main">
+                <i class="fas fa-tools u-primary"></i> <?php echo h(t('asterisk_settings.sec_diagnostics')); ?>
+            </div>
+            <div>
+                <?php if ($isDebugActive): ?>
+                    <span class="badge badge-success u-mr-8">
+                        <i class="fas fa-check-circle"></i> <?php echo h(sprintf(t('asterisk_settings.sip_debug_active'), ceil($remainingSec / 60))); ?>
+                    </span>
+                    <button type="submit" name="disable_sip_debug" value="1" class="btn btn-warning btn-sm">
+                        <i class="fas fa-stop-circle"></i> <?php echo h(t('asterisk_settings.btn_stop_sip_debug')); ?>
+                    </button>
+                <?php else: ?>
+                    <button type="submit" name="enable_sip_debug" value="1" class="btn btn-secondary btn-sm">
+                        <i class="fas fa-bug"></i> <?php echo h(t('asterisk_settings.btn_start_sip_debug')); ?>
+                    </button>
+                <?php endif; ?>
+                <small class="u-hint u-mt-4" style="display: block;"><?php echo h(t('asterisk_settings.sip_debug_desc')); ?></small>
+            </div>
+            <div class="u-border-left-1-solid-border-color u-pl-16">
+                <button type="submit" name="rotate_logs" value="1" class="btn btn-secondary btn-sm">
+                    <i class="fas fa-sync-alt"></i> <?php echo h(t('asterisk_settings.btn_rotate_logs')); ?>
+                </button>
+                <small class="u-hint u-mt-4" style="display: block;"><?php echo h(t('asterisk_settings.rotate_logs_desc')); ?></small>
+            </div>
+        </div>
+    </form>
+
     <form method="GET" action="/asterisk-logs" class="u-card-pad u-d-flex u-gap-12 u-ai-flex-end u-wrap">
         <div class="form-group u-mb-0">
             <label class="form-label"><?php echo h(t('asterisk_logs.field_file')); ?></label>

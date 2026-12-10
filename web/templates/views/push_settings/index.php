@@ -69,9 +69,20 @@ $apns_on = ($settings['push_apns_enabled'] ?? '0') === '1';
             data-text-gs-pkg-warn="<?php echo htmlspecialchars(t('push.json_gs_pkg_warn')); ?>"
             data-text-json-invalid="<?php echo htmlspecialchars(t('push.json_invalid')); ?>"
             style="<?php echo ($settings['push_provider'] === 'fcm') ? '' : 'display: none;'; ?> background: var(--bg-surface-secondary, rgba(0,0,0,0.02)); padding: 20px; border-radius: 8px; margin-bottom: 20px; border: 1px solid var(--border-color, #e0e0e0);">
-            <h4 class="u-mt-0 u-mb-16 u-primary u-d-flex u-ai-center u-gap-8">
-                <i class="fab fa-google"></i> <?php echo t('push.fcm_title'); ?>
-            </h4>
+            <div class="u-flex-between u-wrap u-gap-12 u-mb-16">
+                <h4 class="u-m-0 u-primary u-d-flex u-ai-center u-gap-8">
+                    <i class="fab fa-google"></i> <?php echo t('push.fcm_title'); ?>
+                </h4>
+                <?php if (hasModulePermission('push_settings', 'edit')): ?>
+                    <div class="u-d-flex u-ai-center u-gap-8">
+                        <button type="button" class="btn btn-secondary btn-sm" id="btnLoadFcmJson">
+                            <i class="fas fa-upload"></i> <?php echo htmlspecialchars(t('push.load_sa_json')); ?>
+                        </button>
+                        <input type="file" id="fcmJsonFile" accept=".json,application/json" multiple hidden>
+                    </div>
+                <?php endif; ?>
+            </div>
+            <div id="fcmJsonImportNotice" class="u-mb-16" hidden></div>
 
             <div class="u-d-grid u-gtc-1fr-1fr u-gap-16 u-mb-16">
                 <div class="form-group">
@@ -100,12 +111,6 @@ $apns_on = ($settings['push_apns_enabled'] ?? '0') === '1';
                                 <i class="fas fa-exclamation-circle"></i> <?php echo t('push.sa_not_set'); ?>
                             </span>
                         <?php endif; ?>
-                        <?php if (hasModulePermission('push_settings', 'edit')): ?>
-                            <button type="button" class="btn btn-secondary btn-sm" id="btnLoadFcmSaJson">
-                                <i class="fas fa-upload"></i> <?php echo htmlspecialchars(t('push.load_sa_json')); ?>
-                            </button>
-                            <input type="file" id="fcmSaJsonFile" accept=".json,application/json" hidden>
-                        <?php endif; ?>
                     </div>
                 </div>
                 <textarea id="pushFcmSaTextarea" name="push_fcm_service_account" class="form-control u-mono u-fs-12" rows="5" placeholder="<?php echo htmlspecialchars($has_service_account ? t('push.sa_ph_set') : t('push.sa_ph_new')); ?>"></textarea>
@@ -113,17 +118,9 @@ $apns_on = ($settings['push_apns_enabled'] ?? '0') === '1';
             </div>
 
             <div style="margin-top: 20px; border-top: 1px dashed var(--border-color, #ccc); padding-top: 16px;">
-                <div class="u-flex-between u-wrap u-gap-8 u-mb-8">
-                    <h5 class="u-m-0 u-fs-13 u-muted u-uppercase u-letter-spacing-0-5">
-                        <i class="fas fa-mobile-alt"></i> <?php echo t('push.client_params'); ?>
-                    </h5>
-                    <?php if (hasModulePermission('push_settings', 'edit')): ?>
-                        <button type="button" class="btn btn-secondary btn-sm" id="btnLoadGoogleServicesJson">
-                            <i class="fas fa-file-import"></i> <?php echo htmlspecialchars(t('push.load_google_services')); ?>
-                        </button>
-                        <input type="file" id="fcmGoogleServicesFile" accept=".json,application/json" hidden>
-                    <?php endif; ?>
-                </div>
+                <h5 class="u-m-0 u-mb-8 u-fs-13 u-muted u-uppercase u-letter-spacing-0-5">
+                    <i class="fas fa-mobile-alt"></i> <?php echo t('push.client_params'); ?>
+                </h5>
                 <p class="u-fs-12 u-muted u-mb-12">
                     <?php echo t('push.client_params_desc'); ?>
                 </p>
@@ -146,7 +143,6 @@ $apns_on = ($settings['push_apns_enabled'] ?? '0') === '1';
                         <i class="fas fa-exclamation-triangle"></i> <?php echo htmlspecialchars(t('push.client_params_missing_warn')); ?>
                     </div>
                 <?php endif; ?>
-                <div id="fcmJsonImportNotice" class="u-mt-12" hidden></div>
             </div>
         </div>
 

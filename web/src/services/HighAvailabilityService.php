@@ -27,7 +27,7 @@ final class HighAvailabilityService
     private const RE_KNOWN_HOST = '/^(?:\[?[A-Za-z0-9.:_-]+\]?(?::[0-9]{1,5})?(?:,\[?[A-Za-z0-9.:_-]+\]?(?::[0-9]{1,5})?)*|\|1\|[A-Za-z0-9+\/=]+\|[A-Za-z0-9+\/=]+) (?:ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) ([A-Za-z0-9+\/=]+)(?: [^\r\n\x00]*)?$/D';
     private const RE_SSH_PUBKEY = '/^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)) ([A-Za-z0-9+\/=]{16,})(?: ([A-Za-z0-9._@:\/+\-]{1,128}))?$/D';
     private const RE_IFACE = '/^[A-Za-z0-9_.:-]{1,15}$/D';
-    private const RE_AUTH_PASS = '/^[A-Za-z0-9._!@#%^&*+\-]{1,8}$/D';
+    private const RE_AUTH_PASS = '/^[A-Za-z0-9._@%^&*+\-]{1,8}$/D';
 
     /**
      * Read current HA cluster status via PrivHelper (with readable state-file fallback).
@@ -816,12 +816,34 @@ final class HighAvailabilityService
             ? substr($cleaned, 1, -1)
             : $cleaned;
         if (filter_var($candidate, FILTER_VALIDATE_IP) !== false) {
-            if ($candidate === '0.0.0.0' || $candidate === '::') {
+            $packed = @inet_pton($candidate);
+            if ($packed === false) {
                 throw new \InvalidArgumentException(t('ha.err_peer_host'));
+            }
+            if (strlen($packed) === 16 && substr($packed, 0, 12) === "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff") {
+                $packed = substr($packed, 12);
+            }
+            if (strlen($packed) === 4) {
+                $b0 = ord($packed[0]);
+                $b1 = ord($packed[1]);
+                if ($b0 === 0 || $b0 === 127 || ($b0 === 169 && $b1 === 254) || $b0 >= 224) {
+                    throw new \InvalidArgumentException(t('ha.err_peer_host'));
+                }
+            } else {
+                if ($packed === str_repeat("\x00", 16)
+                    || $packed === str_repeat("\x00", 15) . "\x01"
+                    || (ord($packed[0]) === 0xFE && (ord($packed[1]) & 0xC0) === 0x80)
+                    || ord($packed[0]) === 0xFF) {
+                    throw new \InvalidArgumentException(t('ha.err_peer_host'));
+                }
             }
             return $candidate;
         }
         if (preg_match(self::RE_HOSTNAME, $cleaned) !== 1) {
+            throw new \InvalidArgumentException(t('ha.err_peer_host'));
+        }
+        $lower = strtolower(rtrim($cleaned, '.'));
+        if ($lower === 'localhost' || $lower === 'localhost.localdomain' || str_ends_with($lower, '.localhost')) {
             throw new \InvalidArgumentException(t('ha.err_peer_host'));
         }
         return $cleaned;

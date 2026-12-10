@@ -40,10 +40,12 @@ if [[ -f /etc/asterisk/voicemail.conf ]]; then
     sed -i -E 's/^[; ]*maxsilence\s*=.*/maxsilence=2/' /etc/asterisk/voicemail.conf
 fi
 # res_odbc.conf ships with a ${ODBC_PASS} placeholder (no secret in the repo).
-escaped_odbc_pass="$(printf '%s\n' "$ODBC_PASS" | sed 's/[&/\]/\\&/g')"
-sed -i "s/\${ODBC_PASS}/${escaped_odbc_pass}/" /etc/asterisk/res_odbc.conf
-chown asterisk:root /etc/asterisk/res_odbc.conf
-chmod 600 /etc/asterisk/res_odbc.conf
+if [[ -f /etc/asterisk/res_odbc.conf && ! -L /etc/asterisk/res_odbc.conf ]]; then
+    escaped_odbc_pass="$(printf '%s\n' "$ODBC_PASS" | sed 's/[&/\]/\\&/g')"
+    sed -i "s/\${ODBC_PASS}/${escaped_odbc_pass}/" /etc/asterisk/res_odbc.conf
+    chown asterisk:root /etc/asterisk/res_odbc.conf
+    chmod 600 /etc/asterisk/res_odbc.conf
+fi
 
 # ODBC data source "asterisk" used by res_odbc.conf (MariaDB Connector/ODBC).
 cat > /etc/odbc.ini << 'ODBCINI'
@@ -59,6 +61,7 @@ ODBCINI
 # seed.sql enables SIP-TLS (5061) and WSS (8089) with /etc/asterisk/keys/
 # fullchain.pem and privkey.pem; aipbx-cert wrote them in step 7.
 
+[[ ! -L /etc/asterisk/manager.conf ]] || rm -f /etc/asterisk/manager.conf
 cat > /etc/asterisk/manager.conf << MANAGER
 [general]
 enabled = yes
@@ -73,8 +76,10 @@ read = originate,call,agent
 write = originate,call,agent
 writetimeout = 5000
 MANAGER
-chown asterisk:root /etc/asterisk/manager.conf
-chmod 600 /etc/asterisk/manager.conf
+if [[ -f /etc/asterisk/manager.conf && ! -L /etc/asterisk/manager.conf ]]; then
+    chown asterisk:root /etc/asterisk/manager.conf
+    chmod 600 /etc/asterisk/manager.conf
+fi
 
 # Administrator's lines from the Advanced configuration page live in pbx/user_<file>.conf. The line
 # goes in here because this script replaces several of these files on every upgrade. It takes effect
@@ -199,16 +204,20 @@ else
     fi
 fi
 chown -R asterisk:asterisk /etc/asterisk/
-chown root:asterisk /etc/asterisk && chmod 0755 /etc/asterisk
-chown -R asterisk:asterisk /etc/asterisk/pbx
-chmod 2775 /etc/asterisk/pbx
-chmod 664 /etc/asterisk/pbx/*.conf /etc/asterisk/rtp.conf /etc/asterisk/udptl.conf /etc/asterisk/voicemail.conf /etc/asterisk/codecs.conf 2>/dev/null || true
-if [[ -f /etc/asterisk/cli_permissions.conf ]]; then
+[[ -d /etc/asterisk && ! -L /etc/asterisk ]] && chown root:asterisk /etc/asterisk && chmod 0755 /etc/asterisk
+[[ -d /etc/asterisk/pbx && ! -L /etc/asterisk/pbx ]] && chown -R asterisk:asterisk /etc/asterisk/pbx && chmod 2775 /etc/asterisk/pbx
+for f in /etc/asterisk/pbx/*.conf; do
+    [[ -f "$f" && ! -L "$f" ]] && chmod 660 "$f"
+done
+for f in /etc/asterisk/rtp.conf /etc/asterisk/udptl.conf /etc/asterisk/voicemail.conf /etc/asterisk/codecs.conf; do
+    [[ -f "$f" && ! -L "$f" ]] && chmod 664 "$f"
+done
+if [[ -f /etc/asterisk/cli_permissions.conf && ! -L /etc/asterisk/cli_permissions.conf ]]; then
     chown root:asterisk /etc/asterisk/cli_permissions.conf
     chmod 0640 /etc/asterisk/cli_permissions.conf
 fi
-for secret_conf in /etc/asterisk/manager.conf /etc/asterisk/res_odbc.conf /etc/asterisk/keys/privkey.pem /etc/asterisk/keys/asterisk.key /etc/asterisk/keys/asterisk.pem; do
-    if [[ -f "$secret_conf" ]]; then
+for secret_conf in /etc/asterisk/manager.conf /etc/asterisk/res_odbc.conf /etc/asterisk/ari.conf /etc/asterisk/keys/privkey.pem /etc/asterisk/keys/asterisk.key /etc/asterisk/keys/asterisk.pem; do
+    if [[ -f "$secret_conf" && ! -L "$secret_conf" ]]; then
         chown asterisk:root "$secret_conf"
         chmod 600 "$secret_conf"
     fi
@@ -232,6 +241,10 @@ UMask=0002
 LimitNOFILE=65536
 Nice=-10
 OOMScoreAdjust=-500
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
 UNIT
 systemctl daemon-reload
 

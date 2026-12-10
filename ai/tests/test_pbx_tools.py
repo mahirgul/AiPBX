@@ -145,6 +145,68 @@ class PbxToolsTest(unittest.TestCase):
         self.assertEqual("Goodbye.", txt2)
         self.assertEqual("_end", session.intent)
 
+    def test_channel_endpoint_populates_verified_auth_ext_and_forwards_to_tools(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        import queue
+        import threading
+        from aipbx_ai.call_registry import CallRegistry
+        from aipbx_ai.call_session import CallSession
+        from aipbx_ai.calls import VoiceRequestsCall
+        from aipbx_ai.realtime import RealtimeCall
+
+        def make_reg():
+            reg = object.__new__(CallRegistry)
+            reg._mu = threading.Lock()
+            reg._live = {}
+            reg.apps = SimpleNamespace(get=lambda app: ({"id": app, "mode": "realtime", "tts_model": "cloud:x", "greeting": "Hi", "intents": []}, 1))
+            reg._reserve = lambda sess, limit: reg._live.__setitem__(sess.uuid, sess)
+            return reg
+
+        reg = make_reg()
+        uid1 = reg._start_voice_requests({
+            "app": "1",
+            "uniqueid": "u-ep-1",
+            "caller": "101",
+            "channel_endpoint": "7891-webrtc",
+            "text": "Merhaba",
+        })
+        session1 = reg._live[uid1]
+        self.assertEqual("7891-webrtc", session1.channel_endpoint)
+        self.assertEqual("7891", session1.auth_ext)
+
+        # Spoofed external trunk endpoint must leave auth_ext empty even if caller claims 7891.
+        reg2 = make_reg()
+        uid2 = reg2._start_voice_requests({
+            "app": "1",
+            "uniqueid": "u-ep-2",
+            "caller": "7891",
+            "channel_endpoint": "trunk-siptrunk-1",
+            "text": "Merhaba",
+        })
+        session2 = reg2._live[uid2]
+        self.assertEqual("trunk-siptrunk-1", session2.channel_endpoint)
+        self.assertEqual("", session2.auth_ext)
+
+        # Verify both VoiceRequestsCall (call_tools) and RealtimeCall forward auth_ext.
+        session1.config = {
+            "conversation": True,
+            "intents": [],
+            "pbx_tools": [{"name": "set_dnd", "description": "DND", "parameters": {"type": "object", "properties": {}}}],
+            "pbx_tools_key": "k2",
+        }
+        vcall = VoiceRequestsCall(SimpleNamespace(results=Mock()), Mock(), session1, SimpleNamespace(audio=queue.Queue(), gone=threading.Event()))
+        with patch("aipbx_ai.pbx_tools.PbxToolsClient.execute", return_value={"ok": True, "text": "Done"}) as m_exec:
+            vcall.resolve_lookup("set_dnd", {"confirmed": True})
+        self.assertEqual("7891", m_exec.call_args.kwargs["caller"]["auth_ext"])
+
+        rt = RealtimeCall.__new__(RealtimeCall)
+        rt.call = vcall
+        rt.cfg = session1.config
+        with patch("aipbx_ai.pbx_tools.PbxToolsClient.execute", return_value={"ok": True, "text": "Done"}) as m_rt_exec:
+            rt._execute_tool("set_dnd", {"confirmed": True})
+        self.assertEqual("7891", m_rt_exec.call_args.kwargs["caller"]["auth_ext"])
+
 
 if __name__ == "__main__":
     unittest.main()

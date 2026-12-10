@@ -31,33 +31,67 @@ func hostWithoutPort(h string) string {
 	return strings.ToLower(strings.Trim(h, "[]"))
 }
 
+func isLoopbackHost(h string) bool {
+	host := hostWithoutPort(h)
+	return host == "localhost" || host == "127.0.0.1" || host == "::1"
+}
+
+func requestTargetHost(r *http.Request) string {
+	if xfh := r.Header.Get("X-Forwarded-Host"); xfh != "" {
+		firstHost := strings.TrimSpace(strings.Split(xfh, ",")[0])
+		if firstHost != "" {
+			return firstHost
+		}
+	}
+	return strings.TrimSpace(r.Host)
+}
+
+func parseHTTPOrigin(origin string) (*url.URL, bool) {
+	if origin == "" || strings.ContainsAny(origin, "\r\n") {
+		return nil, false
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return nil, false
+	}
+	if u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+		return nil, false
+	}
+	return u, true
+}
+
+func isSameHostOrigin(r *http.Request, origin string) bool {
+	u, ok := parseHTTPOrigin(origin)
+	if !ok {
+		return false
+	}
+	originHost := hostWithoutPort(u.Host)
+	targetHost := requestTargetHost(r)
+	targetBare := hostWithoutPort(targetHost)
+	if originHost == "" || targetBare == "" {
+		return false
+	}
+	return strings.EqualFold(u.Host, targetHost) || originHost == targetBare
+}
+
 var upgrader = websocket.Upgrader{
 	ReadBufferSize:  1024,
 	WriteBufferSize: 1024,
-	// Allow native mobile clients (no Origin header) or same-host / localhost origins.
+	// Allow native mobile clients (no Origin header), same-host origins, or loopback origins when target is loopback.
 	CheckOrigin: func(r *http.Request) bool {
 		origin := strings.TrimSpace(r.Header.Get("Origin"))
 		if origin == "" {
 			return true
 		}
-		u, err := url.Parse(origin)
-		if err != nil || u.Host == "" {
+		u, ok := parseHTTPOrigin(origin)
+		if !ok {
 			return false
 		}
-		originHost := hostWithoutPort(u.Host)
-		if originHost == "localhost" || originHost == "127.0.0.1" || originHost == "::1" {
+		if isSameHostOrigin(r, origin) {
 			return true
 		}
-		if strings.EqualFold(u.Host, r.Host) || originHost == hostWithoutPort(r.Host) {
-			return true
-		}
-		if xfh := r.Header.Get("X-Forwarded-Host"); xfh != "" {
-			firstHost := strings.TrimSpace(strings.Split(xfh, ",")[0])
-			if strings.EqualFold(u.Host, firstHost) || originHost == hostWithoutPort(firstHost) {
-				return true
-			}
-		}
-		return false
+		targetHost := requestTargetHost(r)
+		return isLoopbackHost(u.Host) && isLoopbackHost(targetHost)
 	},
 }
 

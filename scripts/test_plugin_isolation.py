@@ -6,7 +6,10 @@ from __future__ import annotations
 import importlib.machinery
 import importlib.util
 import json
+import os
 from pathlib import Path
+import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -153,9 +156,11 @@ class PluginIsolationUnitTest(unittest.TestCase):
                 '/home',
                 'AIPBX_PLUGIN_SLUG=crm-bridge',
                 'plugin_service_runner.php --plugin=crm-bridge --entry=',
-                'chgrp www-data',
-                'chown www-data:www-data',
-                'chmod 0660',
+                'UMask=0007',
+                'ExecStartPost=+/usr/local/sbin/aipbx-plugin-unit fix-socket crm-bridge',
+                '-/var/lib/aipbx-system',
+                '-/var/lib/aipbx-vpn',
+                '-/var/backups',
             ):
                 self.assertIn(expected, unit_text, f'Missing unit directive: {expected}')
 
@@ -245,11 +250,25 @@ class PluginIsolationUnitTest(unittest.TestCase):
             self.assertEqual(0o640, conf_file.stat().st_mode & 0o777)
             conf_text = conf_file.read_text(encoding='utf-8')
             token = (paths.secrets_dir / 'pub-api' / 'api_token').read_text(encoding='utf-8')
+            self.assertIn('<LocationMatch "^/api/plugins/pub-api/hook(?:/|$)">', conf_text)
+            self.assertIn('Require all denied', conf_text)
             self.assertIn('<Location /api/plugins/pub-api/>', conf_text)
             self.assertIn(f'RequestHeader set X-AiPBX-Plugin-Token "{token}"', conf_text)
+            self.assertIn('RequestHeader set X-AiPBX-Public-Proxy "1"', conf_text)
+            self.assertIn('ProxyPass /api/plugins/pub-api/hook/ !', conf_text)
+            self.assertIn('ProxyPass /api/plugins/pub-api/hook !', conf_text)
             self.assertIn('ProxyPass /api/plugins/pub-api/ unix:', conf_text)
             self.assertIn('|http://localhost/', conf_text)
             self.assertIn('ProxyPassReverse /api/plugins/pub-api/ unix:', conf_text)
+            self.assertLess(
+                conf_text.index('ProxyPass /api/plugins/pub-api/hook/ !'),
+                conf_text.index('ProxyPass /api/plugins/pub-api/ unix:'),
+            )
+            self.assertLess(
+                conf_text.index('ProxyPass /api/plugins/pub-api/hook !'),
+                conf_text.index('ProxyPass /api/plugins/pub-api/ unix:'),
+            )
+            self.assertNotIn('/healthz', conf_text)
 
             # Rollback test when apache2ctl configtest fails
             previous = b'# previous conf\n'
@@ -306,6 +325,59 @@ class PluginIsolationUnitTest(unittest.TestCase):
             self.assertEqual(4321, st['main_pid'])
             self.assertEqual(1048576, st['memory_current'])
             self.assertFalse(st['socket_exists'])
+
+    def test_fix_socket_secures_real_socket_and_refuses_symlinks_and_regular_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            paths = self._make_paths(root)
+            sock_dir = paths.runtime_dir / 'demo'
+            sock_dir.mkdir(parents=True)
+            paths.runtime_dir.chmod(0o755)
+            sock_dir.chmod(0o755)
+
+            # Refuses symlink at socket path
+            target = root / 'outside.txt'
+            target.write_text('keep', encoding='utf-8')
+            target.chmod(0o644)
+            sock_path = sock_dir / 'plugin.sock'
+            sock_path.symlink_to(target)
+            with self.assertRaises(ValueError):
+                unit_mgr.fix_socket(
+                    'demo', paths=paths, www_uid=os.geteuid(), www_gid=os.getegid(), attempts=2, poll_interval=0.01
+                )
+            self.assertEqual(0o644, stat.S_IMODE(target.stat().st_mode))
+            sock_path.unlink()
+
+            # Refuses regular file at socket path
+            sock_path.write_text('not-a-socket', encoding='utf-8')
+            with self.assertRaises(ValueError):
+                unit_mgr.fix_socket(
+                    'demo', paths=paths, www_uid=os.geteuid(), www_gid=os.getegid(), attempts=2, poll_interval=0.01
+                )
+            sock_path.unlink()
+
+            # Succeeds on real Unix domain socket
+            srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                srv.bind(str(sock_path))
+                sock_path.chmod(0o600)
+                unit_mgr.fix_socket(
+                    'demo', paths=paths, www_uid=os.geteuid(), www_gid=os.getegid(), attempts=2, poll_interval=0.01
+                )
+                self.assertEqual(0o711, stat.S_IMODE(paths.runtime_dir.stat().st_mode))
+                self.assertEqual(0o750, stat.S_IMODE(sock_dir.stat().st_mode))
+                self.assertEqual(0o660, stat.S_IMODE(sock_path.lstat().st_mode))
+                self.assertTrue(stat.S_ISSOCK(sock_path.lstat().st_mode))
+            finally:
+                srv.close()
+
+            # Refuses symlink at sock_dir
+            sym_dir = paths.runtime_dir / 'symdir'
+            sym_dir.symlink_to(root)
+            with self.assertRaises(OSError):
+                unit_mgr.fix_socket(
+                    'symdir', paths=paths, www_uid=os.geteuid(), www_gid=os.getegid(), attempts=2, poll_interval=0.01
+                )
 
 
 if __name__ == '__main__':

@@ -64,6 +64,14 @@
     max-width: min(1080px, 96vw) !important;
 }
 
+/* On desktop viewports, let multi-field form modals breathe instead of cramping
+   into 520-640px columns while keeping small confirm/password dialogs compact. */
+@media (min-width: 992px) {
+    .modal-card:not(.u-maxw-400):not(.u-maxw-440):not(.u-maxw-480):not(.u-maxw-900):not(.u-maxw-920):not(.ai-modal-fs):not(:has(.modal-tabs)):has(form .u-grid-2, form .u-grid-3, form .form-grid, form .u-d-grid) {
+        max-width: min(860px, 92vw) !important;
+    }
+}
+
 .modal-card > form {
     display: flex;
     flex-direction: column;

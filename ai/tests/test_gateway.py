@@ -169,5 +169,20 @@ class GatewayTest(unittest.TestCase):
         self.assertEqual(bad_res['status'], 'failed')
         self.assertEqual(bad_res['error']['code'], 'capability_unsupported')
 
+    def test_gateway_blocks_alibaba_imds_metadata_goog_and_malformed_json(self):
+        for url, allow_priv in (
+            ('https://100.100.100.200/v1', True),
+            ('https://[::ffff:169.254.169.254]/v1', True),
+            ('https://[::ffff:127.0.0.1]/v1', False),
+            ('https://metadata.goog/computeMetadata/v1', True),
+            ('https://api.openai.com/v1#frag', True),
+        ):
+            with self.assertRaises(g.GatewayError, msg=url):
+                g.post_json(url, {}, {}, time.monotonic() + 2, allow_private=allow_priv)
+
+        bad_json_res = g.execute(b'{not-valid-json')
+        self.assertEqual('failed', bad_json_res['status'])
+        self.assertEqual('invalid_request', bad_json_res['error']['code'])
+
 
 if __name__ == '__main__':unittest.main()

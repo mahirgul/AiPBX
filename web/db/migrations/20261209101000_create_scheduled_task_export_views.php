@@ -57,7 +57,6 @@ final class CreateScheduledTaskExportViews extends AbstractMigration
                 `billsec`,
                 `ring_sec`,
                 `status`,
-                `recording_path`,
                 `did`,
                 `device_type`,
                 `created_at`

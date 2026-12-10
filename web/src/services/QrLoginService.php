@@ -7,6 +7,8 @@ use chillerlan\QRCode\Common\EccLevel;
 use chillerlan\QRCode\Output\QRMarkupSVG;
 use chillerlan\QRCode\Output\QRGdImagePNG;
 
+require_once __DIR__ . '/QrCodeRenderer.php';
+
 /**
  * Mobile QR Code Quick Login Service
  * Issues a one-time, time-limited QR code on the web "My Phone" screen and
@@ -148,41 +150,18 @@ class QrLoginService
             . ';S.browser_fallback_url=' . rawurlencode($fallback) . ';end';
     }
 
-    /** Draws the QR content as an SVG data URI (the JSON the app reads). */
+    /** Draws the QR content as a branded SVG data URI (the JSON the app reads). */
     public static function renderQr(array $payload): string
     {
-        if (!class_exists(QRCode::class)) {
-            return '';
-        }
-        $payloadJson = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-        // php-qrcode v6 API: the old QRCode::OUTPUT_MARKUP_SVG / ECC_M
-        // constants were removed — the previous code failed every time and
-        // fell back to the option-less path.
-        $options = new QROptions([
-            'outputInterface' => QRMarkupSVG::class,
-            'outputBase64' => true,
-            'eccLevel' => EccLevel::M,
-            'addQuietzone' => true,
-            'scale' => 5,
-        ]);
-        return (new QRCode($options))->render($payloadJson);
+        $payloadJson = (string) json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        return QrCodeRenderer::renderSvgDataUri($payloadJson, true);
     }
 
     /** Renders the QR payload as raw PNG bytes (for email attachment). */
     public static function renderQrPngBytes(array $payload): string
     {
-        if (!class_exists(QRCode::class) || !class_exists(QRGdImagePNG::class)) {
-            return '';
-        }
-        $payloadJson = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-        $options = new QROptions([
-            'outputInterface' => QRGdImagePNG::class,
-            'outputBase64' => false,
-            'eccLevel' => EccLevel::M,
-            'addQuietzone' => true,
-            'scale' => 6,
-        ]);
-        return (string) (new QRCode($options))->render($payloadJson);
+        $payloadJson = (string) json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        return QrCodeRenderer::renderPngBytes($payloadJson, 8, true);
     }
 
     /**

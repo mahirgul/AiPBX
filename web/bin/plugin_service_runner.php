@@ -375,7 +375,12 @@ if (file_exists($socketPath)) {
 
 $errno = 0;
 $errstr = '';
-$server = @stream_socket_server('unix://' . $socketPath, $errno, $errstr);
+$oldUmask = umask(0117);
+try {
+    $server = @stream_socket_server('unix://' . $socketPath, $errno, $errstr);
+} finally {
+    umask($oldUmask);
+}
 if ($server === false) {
     fwrite(STDERR, "Failed to bind Unix socket {$socketPath}: {$errstr} ({$errno})\n");
     exit(1);
@@ -457,6 +462,11 @@ while ($running && is_resource($server)) {
             continue;
         }
 
+        if (trim((string)($headers['x-aipbx-public-proxy'] ?? '')) !== '' && preg_match('#^/hook(?:/|$)#i', $path) === 1) {
+            runnerWriteJson($conn, 403, ['ok' => false, 'error' => 'Forbidden on public proxy']);
+            continue;
+        }
+
         if ($method === 'POST' && preg_match('#^/hook/([A-Za-z0-9_.:*-]{1,64})$#', $path, $hm)) {
             $hookName = $hm[1];
             $payload = $decodedJson ?? [];
@@ -528,7 +538,10 @@ while ($running && is_resource($server)) {
             runnerWriteResponse($conn, 200, (string)$res, ['Content-Type' => 'text/plain; charset=utf-8']);
         }
     } catch (\Throwable $e) {
-        runnerWriteJson($conn, 500, ['ok' => false, 'error' => $e->getMessage()]);
+        if (defined('STDERR')) {
+            @fwrite(STDERR, '[' . $slug . '] Unhandled plugin error: ' . $e->getMessage() . "\n");
+        }
+        runnerWriteJson($conn, 500, ['ok' => false, 'error' => 'Internal plugin error']);
     } finally {
         @fclose($conn);
     }

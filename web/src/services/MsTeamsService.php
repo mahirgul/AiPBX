@@ -26,12 +26,24 @@ class MsTeamsService
         if (!is_array($parts) || strtolower((string)($parts['scheme'] ?? '')) !== 'https') {
             return false;
         }
-        $host = trim((string)($parts['host'] ?? ''), '[]');
+        $rawHost = (string)($parts['host'] ?? '');
+        if (str_starts_with($rawHost, '[') && str_ends_with($rawHost, ']')) {
+            $rawHost = substr($rawHost, 1, -1);
+        }
+        $host = rtrim($rawHost, '.');
         if ($host === '' || isset($parts['user']) || isset($parts['pass'])) {
             return false;
         }
         $lowerHost = strtolower($host);
-        if ($lowerHost === 'localhost' || str_ends_with($lowerHost, '.localhost') || str_ends_with($lowerHost, '.local') || str_ends_with($lowerHost, '.internal')) {
+        if (
+            $lowerHost === 'localhost'
+            || $lowerHost === 'localhost.localdomain'
+            || $lowerHost === 'metadata.google.internal'
+            || $lowerHost === 'metadata.goog'
+            || str_ends_with($lowerHost, '.localhost')
+            || str_ends_with($lowerHost, '.local')
+            || str_ends_with($lowerHost, '.internal')
+        ) {
             return false;
         }
         $port = isset($parts['port']) ? (int)$parts['port'] : 443;
@@ -39,18 +51,44 @@ class MsTeamsService
             return false;
         }
 
-        $isPublicIp = static function (string $ip): bool {
-            if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
+        $isPublicIp = null;
+        $isPublicIp = static function (string $ip) use (&$isPublicIp): bool {
+            $bin = @inet_pton($ip);
+            if ($bin === false) {
                 return false;
             }
-            if (str_starts_with($ip, '169.254.') || str_starts_with($ip, '127.') || $ip === '::1') {
+            if (strlen($bin) === 16) {
+                if (substr($bin, 0, 12) === "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff") {
+                    $mapped = @inet_ntop(substr($bin, 12));
+                    return is_string($mapped) && $isPublicIp($mapped);
+                }
+                if ($bin === str_repeat("\x00", 16) || $bin === (str_repeat("\x00", 15) . "\x01")) {
+                    return false;
+                }
+                $b0 = ord($bin[0]);
+                $b1 = ord($bin[1]);
+                if (($b0 & 0xFE) === 0xFC || ($b0 === 0xFE && ($b1 & 0xC0) === 0x80) || $b0 === 0xFF) {
+                    return false;
+                }
+                return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
+            }
+            $b = array_values(unpack('C4', $bin) ?: []);
+            if (count($b) !== 4) {
                 return false;
             }
-            $lowerIp = strtolower($ip);
-            if (str_starts_with($lowerIp, 'fe80:') || str_starts_with($lowerIp, 'fc') || str_starts_with($lowerIp, 'fd')) {
+            if (
+                $b[0] === 0
+                || $b[0] === 10
+                || ($b[0] === 100 && ($b[1] & 0xC0) === 64)
+                || $b[0] === 127
+                || ($b[0] === 169 && $b[1] === 254)
+                || ($b[0] === 172 && $b[1] >= 16 && $b[1] <= 31)
+                || ($b[0] === 192 && $b[1] === 168)
+                || $b[0] >= 224
+            ) {
                 return false;
             }
-            return true;
+            return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
         };
 
         if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
@@ -86,7 +124,10 @@ class MsTeamsService
                 return false;
             }
         }
-        $curlResolve = ["{$host}:{$port}:" . $ips[0]];
+        $curlResolve = array_map(
+            static fn(string $ip): string => "{$host}:{$port}:" . (str_contains($ip, ':') ? "[{$ip}]" : $ip),
+            array_values(array_unique($ips))
+        );
         return true;
     }
 
@@ -328,8 +369,10 @@ class MsTeamsService
             'Content-Type: application/json',
             'Content-Length: ' . strlen($jsonPayload),
         ]);
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);
         curl_setopt($ch, CURLOPT_TIMEOUT, 10);
         curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
 
         $response = curl_exec($ch);
         $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);

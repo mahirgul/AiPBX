@@ -12,6 +12,15 @@ require_once __DIR__ . '/PrivacyRecordingRemoval.php';
  */
 final class PrivacyDataSubjectHelper
 {
+    private static function logDbException(string $context, \Throwable $e): void
+    {
+        $sqlState = ($e instanceof \PDOException) ? (string) ($e->errorInfo[0] ?? $e->getCode()) : '';
+        if ($sqlState === '42S02') {
+            return;
+        }
+        error_log('[PrivacyDataSubjectHelper] ' . $context . ': ' . $e->getMessage());
+    }
+
     /**
      * Execute retention purge now (either from portal button or nightly cron).
      *
@@ -54,6 +63,7 @@ final class PrivacyDataSubjectHelper
             try {
                 $db->prepare("DELETE FROM cdr_ai WHERE cdr_id IN (SELECT id FROM asteriskcdr WHERE calldate < DATE_SUB(NOW(), INTERVAL ? DAY))")->execute([$recDays]);
             } catch (\Throwable $e) {
+                self::logDbException('retention.cdr_ai_rec', $e);
             }
         }
 
@@ -63,18 +73,25 @@ final class PrivacyDataSubjectHelper
             foreach (['voicemail_archive', 'pbx_voicemail_archive'] as $vmTable) {
                 try {
                     if ($vmTable === 'voicemail_archive') {
-                        $stKeys = $db->prepare("SELECT object_key FROM voicemail_archive WHERE origtime < UNIX_TIMESTAMP(DATE_SUB(NOW(), INTERVAL ? DAY)) AND object_key IS NOT NULL AND object_key != ''");
+                        $stKeys = $db->prepare("SELECT id, object_key FROM voicemail_archive WHERE origtime < UNIX_TIMESTAMP(DATE_SUB(NOW(), INTERVAL ? DAY))");
                         $stKeys->execute([$vmDays]);
-                        foreach ($stKeys->fetchAll(PDO::FETCH_COLUMN) as $objKey) {
-                            if (!empty($objKey)) {
-                                BucketFiles::delete($objKey);
+                        $delVmStmt = $db->prepare("DELETE FROM voicemail_archive WHERE id = ?");
+                        foreach ($stKeys->fetchAll(PDO::FETCH_ASSOC) as $vmRow) {
+                            $objKey = (string) ($vmRow['object_key'] ?? '');
+                            if ($objKey !== '' && !BucketFiles::delete($objKey)) {
+                                error_log('[PrivacyDataSubjectHelper] retention.voicemail_bucket: delete failed for ' . $objKey);
+                                continue;
                             }
+                            $delVmStmt->execute([(int) $vmRow['id']]);
+                            $counts['voicemail'] += $delVmStmt->rowCount();
                         }
+                        continue;
                     }
                     $stmt = $db->prepare("DELETE FROM {$vmTable} WHERE origtime < UNIX_TIMESTAMP(DATE_SUB(NOW(), INTERVAL ? DAY))");
                     $stmt->execute([$vmDays]);
                     $counts['voicemail'] += $stmt->rowCount();
                 } catch (\Throwable $e) {
+                    self::logDbException('retention.' . $vmTable, $e);
                 }
             }
             // The messages still in the spool (never listened to, or no bucket archive).
@@ -86,6 +103,7 @@ final class PrivacyDataSubjectHelper
                     $stmt = $db->prepare("DELETE FROM {$aiTable} WHERE created_at < DATE_SUB(NOW(), INTERVAL ? DAY)");
                     $stmt->execute([$vmDays]);
                 } catch (\Throwable $e) {
+                    self::logDbException('retention.' . $aiTable, $e);
                 }
             }
         }
@@ -106,6 +124,7 @@ final class PrivacyDataSubjectHelper
                 $stmt->execute([$chatDays]);
                 $counts['chat'] += $stmt->rowCount();
             } catch (\Throwable $e) {
+                self::logDbException('retention.chat_messages', $e);
             }
         }
 
@@ -116,11 +135,13 @@ final class PrivacyDataSubjectHelper
                 $stmt = $db->prepare("UPDATE queue_survey_results SET caller = '' WHERE caller <> '' AND created_at < DATE_SUB(NOW(), INTERVAL ? DAY)");
                 $stmt->execute([$cdrDays]);
             } catch (\Throwable $e) {
+                self::logDbException('retention.queue_survey_results', $e);
             }
             try {
                 $stmtAi = $db->prepare("DELETE FROM cdr_ai WHERE cdr_id IN (SELECT id FROM asteriskcdr WHERE calldate < DATE_SUB(NOW(), INTERVAL ? DAY))");
                 $stmtAi->execute([$cdrDays]);
             } catch (\Throwable $e) {
+                self::logDbException('retention.cdr_ai', $e);
             }
             try {
                 $notes = $cfg['ret_cdr_action'] === 'delete'
@@ -129,6 +150,7 @@ final class PrivacyDataSubjectHelper
                        WHERE call_id IN (SELECT call_id FROM cdrs WHERE start_time < DATE_SUB(NOW(), INTERVAL ? DAY))";
                 $db->prepare($notes)->execute([$cdrDays]);
             } catch (Throwable $e) {
+                self::logDbException('retention.callcenter_notes', $e);
             }
             try {
                 $delete = $cfg['ret_cdr_action'] === 'delete';
@@ -151,6 +173,7 @@ final class PrivacyDataSubjectHelper
                 $stmt->execute([$cdrDays]);
                 $counts['cdr'] += $stmt->rowCount();
             } catch (\Throwable $e) {
+                self::logDbException('retention.asteriskcdr', $e);
             }
         }
 
@@ -220,10 +243,10 @@ final class PrivacyDataSubjectHelper
             $stmt = $db->prepare(
                 "SELECT calldate, clid, src, dst, dcontext, disposition, duration, billsec, uniqueid, userfield
                  FROM asteriskcdr
-                 WHERE src = ? OR dst = ? OR src LIKE ? OR dst LIKE ?
+                 WHERE src = ? OR dst = ? OR src LIKE ? OR dst LIKE ? OR clid LIKE ?
                  ORDER BY calldate DESC LIMIT 200"
             );
-            $stmt->execute([$clean, $clean, $like, $like]);
+            $stmt->execute([$clean, $clean, $like, $like, $cidLike]);
             $cdrs = $stmt->fetchAll(PDO::FETCH_ASSOC);
             foreach ($cdrs as $c) {
                 $uf = trim((string)($c['userfield'] ?? ''));
@@ -232,6 +255,7 @@ final class PrivacyDataSubjectHelper
                 }
             }
         } catch (\Throwable $e) {
+            self::logDbException('lookup.asteriskcdr', $e);
         }
 
         // Also query the call center `cdrs` table when present
@@ -256,6 +280,7 @@ final class PrivacyDataSubjectHelper
                 }
             }
         } catch (\Throwable $e) {
+            self::logDbException('lookup.cdrs', $e);
         }
 
         // Also scan monitor filename matches
@@ -282,6 +307,7 @@ final class PrivacyDataSubjectHelper
             $stmt->execute([$digitsOnly, $cidLike]);
             $voicemails = $stmt->fetchAll(PDO::FETCH_ASSOC);
         } catch (\Throwable $e) {
+            self::logDbException('lookup.voicemail_archive', $e);
         }
         if (empty($voicemails)) {
             try {
@@ -294,6 +320,7 @@ final class PrivacyDataSubjectHelper
                 $stmt->execute([$digitsOnly, $cidLike]);
                 $voicemails = $stmt->fetchAll(PDO::FETCH_ASSOC);
             } catch (\Throwable $e) {
+                self::logDbException('lookup.pbx_voicemail_archive', $e);
             }
         }
 
@@ -309,6 +336,7 @@ final class PrivacyDataSubjectHelper
             $stmt->execute([$like, $like]);
             $faxes = array_merge($faxes, $stmt->fetchAll(PDO::FETCH_ASSOC));
         } catch (\Throwable $e) {
+            self::logDbException('lookup.fax_received', $e);
         }
         try {
             $stmt = $db->prepare(
@@ -321,6 +349,7 @@ final class PrivacyDataSubjectHelper
             $stmt->execute([$like, $like]);
             $faxes = array_merge($faxes, $stmt->fetchAll(PDO::FETCH_ASSOC));
         } catch (\Throwable $e) {
+            self::logDbException('lookup.fax_sent', $e);
         }
         if (empty($faxes)) {
             try {
@@ -333,17 +362,19 @@ final class PrivacyDataSubjectHelper
                 $stmt->execute([$like, $like]);
                 $faxes = $stmt->fetchAll(PDO::FETCH_ASSOC);
             } catch (\Throwable $e) {
+                self::logDbException('lookup.pbx_fax_log', $e);
             }
         }
 
         $signalingCount = 0;
         try {
             $stmt = $db->prepare(
-                "SELECT COUNT(*) FROM pbx_signaling_events WHERE from_uri LIKE ? OR to_uri LIKE ?"
+                "SELECT COUNT(*) FROM pbx_signaling_events WHERE from_uri LIKE ? OR to_uri LIKE ? OR first_line LIKE ?"
             );
-            $stmt->execute([$uriLike, $uriLike]);
+            $stmt->execute([$uriLike, $uriLike, $uriLike]);
             $signalingCount = (int)$stmt->fetchColumn();
         } catch (\Throwable $e) {
+            self::logDbException('lookup.pbx_signaling_events', $e);
         }
 
         return [
@@ -385,8 +416,8 @@ final class PrivacyDataSubjectHelper
             [$like, $cidLike, $uriLike] = self::subjectPatterns($digits);
             $paths = $info['recording_files'];
             $stmt = $db->prepare("SELECT userfield FROM asteriskcdr
-                WHERE (src = ? OR dst = ? OR src LIKE ? OR dst LIKE ?) AND userfield <> ''");
-            $stmt->execute([$clean, $clean, $like, $like]);
+                WHERE (src = ? OR dst = ? OR src LIKE ? OR dst LIKE ? OR clid LIKE ?) AND userfield <> ''");
+            $stmt->execute([$clean, $clean, $like, $like, $cidLike]);
             $paths = array_merge($paths, $stmt->fetchAll(PDO::FETCH_COLUMN));
             $stmt = $db->prepare("SELECT recording_path FROM cdrs
                 WHERE (caller_num = ? OR agent_extension = ? OR caller_num LIKE ?) AND recording_path <> ''");
@@ -410,6 +441,7 @@ final class PrivacyDataSubjectHelper
             );
             $stmtNotes->execute([$like, $clean, $like]);
         } catch (Throwable $e) {
+            self::logDbException('erase.callcenter_notes', $e);
         }
 
         $anonCdrs = 0;
@@ -417,15 +449,17 @@ final class PrivacyDataSubjectHelper
             $stmt = $db->prepare("UPDATE queue_survey_results SET caller = '' WHERE caller = ? OR caller LIKE ?");
             $stmt->execute([$clean, $like]);
         } catch (\Throwable $e) {
+            self::logDbException('erase.queue_survey_results', $e);
         }
         try {
             $stmtAi = $db->prepare(
                 "DELETE FROM cdr_ai WHERE cdr_id IN (
-                    SELECT id FROM asteriskcdr WHERE src = ? OR dst = ? OR src LIKE ? OR dst LIKE ?
+                    SELECT id FROM asteriskcdr WHERE src = ? OR dst = ? OR src LIKE ? OR dst LIKE ? OR clid LIKE ?
                 )"
             );
-            $stmtAi->execute([$clean, $clean, $like, $like]);
+            $stmtAi->execute([$clean, $clean, $like, $like, $cidLike]);
         } catch (\Throwable $e) {
+            self::logDbException('erase.cdr_ai', $e);
         }
         try {
             $stmt = $db->prepare(
@@ -433,37 +467,55 @@ final class PrivacyDataSubjectHelper
                  SET src = IF(src = ? OR src LIKE ?, 'REDACTED', src),
                      dst = IF(dst = ? OR dst LIKE ?, 'REDACTED', dst),
                      clid = 'REDACTED'
-                 WHERE src = ? OR dst = ? OR src LIKE ? OR dst LIKE ?"
+                 WHERE src = ? OR dst = ? OR src LIKE ? OR dst LIKE ? OR clid LIKE ?"
             );
-            $stmt->execute([$clean, $like, $clean, $like, $clean, $clean, $like, $like]);
+            $stmt->execute([$clean, $like, $clean, $like, $clean, $clean, $like, $like, $cidLike]);
             $anonCdrs += $stmt->rowCount();
         } catch (\Throwable $e) {
+            self::logDbException('erase.asteriskcdr', $e);
         }
 
         $delVm = 0;
         try {
+            $stmt = $db->prepare(
+                "DELETE vai FROM voicemail_ai vai
+                 INNER JOIN voicemail_archive va
+                    ON vai.mailbox = va.mailbox
+                   AND vai.message_key = COALESCE(va.message_key, CONCAT('legacy:', va.origtime))
+                 WHERE va.mailbox = ? OR va.callerid LIKE ?"
+            );
+            $stmt->execute([$digits, $cidLike]);
+        } catch (\Throwable $e) {
+            self::logDbException('erase.voicemail_ai_join', $e);
+        }
+        try {
             $stmt = $db->prepare("DELETE FROM voicemail_ai WHERE mailbox = ?");
             $stmt->execute([$digits]);
         } catch (\Throwable $e) {
+            self::logDbException('erase.voicemail_ai', $e);
         }
         try {
-            $stmtArchive = $db->prepare("SELECT object_key FROM voicemail_archive WHERE (mailbox = ? OR callerid LIKE ?) AND object_key IS NOT NULL AND object_key != ''");
+            $stmtArchive = $db->prepare("SELECT id, object_key FROM voicemail_archive WHERE mailbox = ? OR callerid LIKE ?");
             $stmtArchive->execute([$digits, $cidLike]);
-            foreach ($stmtArchive->fetchAll(PDO::FETCH_COLUMN) as $objKey) {
-                if (!empty($objKey)) {
-                    BucketFiles::delete($objKey);
+            $delArchive = $db->prepare("DELETE FROM voicemail_archive WHERE id = ?");
+            foreach ($stmtArchive->fetchAll(PDO::FETCH_ASSOC) as $vmRow) {
+                $objKey = (string) ($vmRow['object_key'] ?? '');
+                if ($objKey !== '' && !BucketFiles::delete($objKey)) {
+                    error_log('[PrivacyDataSubjectHelper] erase.voicemail_bucket: delete failed for ' . $objKey);
+                    continue;
                 }
+                $delArchive->execute([(int) $vmRow['id']]);
+                $delVm += $delArchive->rowCount();
             }
-            $stmt = $db->prepare("DELETE FROM voicemail_archive WHERE mailbox = ? OR callerid LIKE ?");
-            $stmt->execute([$digits, $cidLike]);
-            $delVm += $stmt->rowCount();
         } catch (\Throwable $e) {
+            self::logDbException('erase.voicemail_archive', $e);
         }
         try {
             $stmt = $db->prepare("DELETE FROM pbx_voicemail_archive WHERE mailboxuser = ? OR callerid LIKE ?");
             $stmt->execute([$digits, $cidLike]);
             $delVm += $stmt->rowCount();
         } catch (\Throwable $e) {
+            self::logDbException('erase.pbx_voicemail_archive', $e);
         }
         // The same messages in the spool: the person's own mailbox and what they left.
         require_once dirname(__DIR__) . '/VoicemailService.php';
@@ -473,6 +525,7 @@ final class PrivacyDataSubjectHelper
             $stmt = $db->prepare("DELETE FROM ai_requests WHERE caller = ? OR caller LIKE ?");
             $stmt->execute([$clean, $like]);
         } catch (\Throwable $e) {
+            self::logDbException('erase.ai_requests', $e);
         }
 
         $faxes = FaxStorage::eraseSubject($db, $like);
@@ -481,13 +534,21 @@ final class PrivacyDataSubjectHelper
 
         $delSig = 0;
         try {
-            $stmt = $db->prepare("DELETE FROM pbx_signaling_events WHERE from_uri LIKE ? OR to_uri LIKE ?");
-            $stmt->execute([$uriLike, $uriLike]);
+            $stmt = $db->prepare("DELETE FROM pbx_signaling_events WHERE from_uri LIKE ? OR to_uri LIKE ? OR first_line LIKE ?");
+            $stmt->execute([$uriLike, $uriLike, $uriLike]);
             $delSig = $stmt->rowCount();
         } catch (\Throwable $e) {
+            self::logDbException('erase.pbx_signaling_events', $e);
         }
 
-        $maskedTarget = substr($digits, 0, 3) . str_repeat('*', max(2, strlen($digits) - 5)) . substr($digits, -2);
+        $digitsLen = strlen($digits);
+        if ($digitsLen <= 5) {
+            $maskedTarget = str_repeat('*', $digitsLen);
+        } elseif ($digitsLen === 6) {
+            $maskedTarget = substr($digits, 0, 1) . '****' . substr($digits, -1);
+        } else {
+            $maskedTarget = substr($digits, 0, 3) . str_repeat('*', $digitsLen - 5) . substr($digits, -2);
+        }
         if (function_exists('writeAuditLog')) {
             writeAuditLog(
                 'privacy',

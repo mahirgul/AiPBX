@@ -39,11 +39,11 @@ final class ReminderServiceTest extends TestCase
         $row = getDB()->query("SELECT status, remind_at FROM ai_reminders WHERE id = {$id}")->fetch(PDO::FETCH_ASSOC);
         $this->assertSame('pending', $row['status'], 'daily wakeup advances to next day');
 
-        $list = PbxToolRegistry::execute('reminder_list', ['extension' => '7892'], ['caller' => '7892']);
+        $list = PbxToolRegistry::execute('reminder_list', ['extension' => '7892'], ['caller' => '7892', 'auth_ext' => '7892']);
         $this->assertTrue($list['ok']);
         $this->assertStringContainsString('wakeup', $list['text']);
 
-        $cancel = PbxToolRegistry::execute('reminder_cancel', ['id' => $id, 'confirmed' => true], ['caller' => '7892']);
+        $cancel = PbxToolRegistry::execute('reminder_cancel', ['id' => $id, 'confirmed' => true], ['caller' => '7892', 'auth_ext' => '7892']);
         $this->assertTrue($cancel['ok']);
     }
 

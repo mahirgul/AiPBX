@@ -205,6 +205,66 @@ PHP);
         $missing = $client->health('missing-plugin');
         $this->assertFalse($missing['ok']);
         $this->assertSame(0, $missing['status']);
+
+        // Socket permissions are 0660 (never world-accessible)
+        clearstatcache(true, $env['sock']);
+        $perms = fileperms($env['sock']) & 0777;
+        $this->assertSame(0660, $perms);
+
+        // Public proxy header cannot invoke internal /hook/* routes
+        $proxyHook = $client->request('test-iso', 'POST', '/hook/onCallEnded', ['call_id' => 'x'], 3000, null, [
+            'X-AiPBX-Public-Proxy' => '1',
+        ]);
+        $this->assertFalse($proxyHook['ok']);
+        $this->assertSame(403, $proxyHook['status']);
+        $this->assertSame('Forbidden on public proxy', $proxyHook['json']['error'] ?? null);
+    }
+
+    public function testRunnerRedactsUnhandledErrorsAndSchemaParserBlocksBypasses(): void
+    {
+        $env = $this->startTempRunner('err-iso', <<<'PHP'
+<?php
+return [
+    'http' => [
+        '/boom' => static function (): array {
+            throw new \RuntimeException('sensitive-internal-secret-999');
+        },
+    ],
+];
+PHP);
+        $client = new PluginSocketClient($env['run_dir'], $env['token_dir']);
+        $res = $client->request('err-iso', 'GET', '/boom');
+        $this->assertFalse($res['ok']);
+        $this->assertSame(500, $res['status']);
+        $this->assertSame('Internal plugin error', $res['json']['error'] ?? null);
+        $this->assertStringNotContainsString('sensitive-internal-secret-999', $res['body']);
+
+        // Valid CREATE TABLE with comment-like tokens inside single-quoted DEFAULT passes
+        $valid = PluginManager::parseAndValidatePluginSchemaSql(
+            "CREATE TABLE IF NOT EXISTS `plg_safe_test` (id INT PRIMARY KEY, tag VARCHAR(32) NOT NULL DEFAULT '--#ok') ENGINE=InnoDB DEFAULT CHARSET=utf8mb4; -- trailing comment\n"
+        );
+        $this->assertCount(1, $valid);
+        $this->assertSame('plg_safe_test', $valid[0]['table']);
+
+        $malicious = [
+            "CREATE TABLE plg_evil (id INT) AS SELECT * FROM sys_users;",
+            "CREATE TABLE plg_evil (id INT) -- inline\n SELECT 1;",
+            "CREATE TABLE plg_evil (id INT) # inline\n LIKE sys_users;",
+            "CREATE TABLE plg_evil (id INT) /*!50000 DROP TABLE sys_users */;",
+            "CREATE TABLE plg_evil (id INT) DATA DIRECTORY='/var/lib/mysql';",
+            "CREATE TABLE plg_evil (id INT REFERENCES sys_users(id));",
+            "CREATE TABLE plg_evil (id INT, x INT GENERATED ALWAYS AS (1));",
+            "CREATE TABLE plg_evil (id INT) /* ' */ UNION SELECT 1;",
+        ];
+        foreach ($malicious as $sql) {
+            $threw = false;
+            try {
+                PluginManager::parseAndValidatePluginSchemaSql($sql);
+            } catch (\Exception $e) {
+                $threw = true;
+            }
+            $this->assertTrue($threw, 'Expected schema rejection for: ' . $sql);
+        }
     }
 
     public function testPluginManagerServiceVsLegacyDetectionAndLifecycle(): void

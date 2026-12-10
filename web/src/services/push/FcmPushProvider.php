@@ -7,6 +7,7 @@ use Exception;
 
 require_once __DIR__ . '/PushProviderInterface.php';
 require_once __DIR__ . '/../../../config.php';
+require_once __DIR__ . '/../../secret_box.php';
 
 /**
  * Sends Firebase Cloud Messaging (HTTP v1) pushes to the Android app. The OAuth
@@ -23,7 +24,11 @@ class FcmPushProvider implements PushProviderInterface
     public function __construct(string $projectId = '', string $serviceAccountJson = '')
     {
         $this->projectId = trim($projectId ?: (string)getSystemSetting('push_fcm_project_id', ''));
-        $this->serviceAccountJson = trim($serviceAccountJson ?: (string)getSystemSetting('push_fcm_service_account', ''));
+        $rawServiceAccount = trim($serviceAccountJson ?: (string)getSystemSetting('push_fcm_service_account', ''));
+        if (str_starts_with($rawServiceAccount, 'sb1:')) {
+            $rawServiceAccount = \SecretBox::decrypt($rawServiceAccount);
+        }
+        $this->serviceAccountJson = $rawServiceAccount;
 
         if ($this->serviceAccountJson !== '') {
             $parsed = json_decode($this->serviceAccountJson, true);
@@ -177,6 +182,10 @@ class FcmPushProvider implements PushProviderInterface
             ],
             CURLOPT_POSTFIELDS => json_encode($msgBody, JSON_UNESCAPED_UNICODE),
             CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_TIMEOUT => 10,
             CURLOPT_CONNECTTIMEOUT => 5
         ]);
@@ -247,11 +256,11 @@ class FcmPushProvider implements PushProviderInterface
             throw new Exception('Missing client_email or private_key in Service Account');
         }
 
-        $cacheFile = sys_get_temp_dir() . '/aipbx_fcm_oauth_' . md5($clientEmail) . '.json';
-        if (file_exists($cacheFile)) {
-            $cacheData = json_decode((string)file_get_contents($cacheFile), true);
+        $cacheFile = $this->oauthCacheFile($clientEmail);
+        if ($cacheFile !== null) {
+            $cacheData = self::readSecureCache($cacheFile);
             if (is_array($cacheData) && !empty($cacheData['access_token']) && ($cacheData['expires_at'] ?? 0) > (time() + 60)) {
-                return $cacheData['access_token'];
+                return (string)$cacheData['access_token'];
             }
         }
 
@@ -292,6 +301,10 @@ class FcmPushProvider implements PushProviderInterface
                 'assertion' => $jwt
             ]),
             CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_HTTPHEADER => [
                 'Content-Type: application/x-www-form-urlencoded'
             ],
@@ -316,13 +329,76 @@ class FcmPushProvider implements PushProviderInterface
         $accessToken = $tokenData['access_token'];
         $expiresIn = intval($tokenData['expires_in'] ?? 3600);
 
-        @file_put_contents($cacheFile, json_encode([
-            'access_token' => $accessToken,
-            'expires_at' => $now + $expiresIn
-        ]));
-        @chmod($cacheFile, 0600);
+        if ($cacheFile !== null) {
+            self::writeSecureCache($cacheFile, [
+                'access_token' => $accessToken,
+                'expires_at' => $now + $expiresIn,
+            ]);
+        }
 
         return $accessToken;
+    }
+
+    private function oauthCacheFile(string $clientEmail): ?string
+    {
+        $uid = function_exists('posix_geteuid') ? (int)posix_geteuid() : (function_exists('getmyuid') ? (int)getmyuid() : 0);
+        $dir = rtrim(sys_get_temp_dir(), '/\\') . '/aipbx-push-cache-' . $uid;
+        if (is_link($dir)) {
+            return null;
+        }
+        if (!is_dir($dir)) {
+            $oldUmask = umask(0077);
+            try {
+                is_dir($dir) || @mkdir($dir, 0700, true);
+            } finally {
+                umask($oldUmask);
+            }
+        }
+        $st = @lstat($dir);
+        if (!is_dir($dir) || $st === false || (int)$st['uid'] !== $uid) {
+            return null;
+        }
+        @chmod($dir, 0700);
+        return $dir . '/fcm_oauth_' . hash('sha256', $clientEmail) . '.json';
+    }
+
+    private static function readSecureCache(string $file): ?array
+    {
+        if (!is_file($file) || is_link($file)) {
+            return null;
+        }
+        $uid = function_exists('posix_geteuid') ? (int)posix_geteuid() : (function_exists('getmyuid') ? (int)getmyuid() : 0);
+        $st = @lstat($file);
+        if ($st === false || (int)$st['uid'] !== $uid) {
+            return null;
+        }
+        $raw = @file_get_contents($file);
+        $data = is_string($raw) ? json_decode($raw, true) : null;
+        return is_array($data) ? $data : null;
+    }
+
+    private static function writeSecureCache(string $file, array $payload): void
+    {
+        $dir = dirname($file);
+        if (is_link($dir) || !is_dir($dir) || is_link($file)) {
+            return;
+        }
+        $tmp = $file . '.tmp.' . bin2hex(random_bytes(8));
+        $oldUmask = umask(0077);
+        try {
+            $fh = @fopen($tmp, 'xb');
+            if ($fh === false) {
+                return;
+            }
+            @fwrite($fh, (string)json_encode($payload));
+            @fclose($fh);
+            @chmod($tmp, 0600);
+            if (!@rename($tmp, $file)) {
+                @unlink($tmp);
+            }
+        } finally {
+            umask($oldUmask);
+        }
     }
 
     private function base64UrlEncode(string $data): string

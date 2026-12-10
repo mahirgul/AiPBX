@@ -44,6 +44,46 @@ class MaskTest(unittest.TestCase):
         self.assertIn('username="1001"', out)
         self.assertIn('password = ***', out)
 
+    def test_extended_secret_lines_and_pem_private_keys_are_masked(self):
+        text = (
+            'db_pass=secret_db_1\n'
+            'ami_pass = secret_ami_2\n'
+            'odbc_db_pass=secret_odbc_3\n'
+            'migrator_db_pass=secret_mig_4\n'
+            'turn_secret=secret_turn_5\n'
+            'jwt_secret=secret_jwt_6\n'
+            'api_token=secret_apitok_7\n'
+            'access_token=secret_acctok_8\n'
+            'refresh_token=secret_reftok_9\n'
+            'auth_password=secret_authpw_10\n'
+            'sip_password=secret_sippw_11\n'
+            'X-AiPBX-Plugin-Token: secret_plg_12\n'
+            'X-Api-Key: secret_xkey_13\n'
+            '-----BEGIN PRIVATE KEY-----\n'
+            'MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQDummySecretBody\n'
+            '-----END PRIVATE KEY-----\n'
+            '-----BEGIN RSA PRIVATE KEY-----\n'
+            'MIIEowIBAAKCAQEADummyRsaSecretKeyBody\n'
+            '-----END RSA PRIVATE KEY-----\n'
+            '-----BEGIN CERTIFICATE-----\n'
+            'MIIPublicCertShouldRemainVisible\n'
+            '-----END CERTIFICATE-----\n'
+        )
+        out = diag.mask(text)
+        for leaked in (
+            'secret_db_1', 'secret_ami_2', 'secret_odbc_3', 'secret_mig_4',
+            'secret_turn_5', 'secret_jwt_6', 'secret_apitok_7', 'secret_acctok_8',
+            'secret_reftok_9', 'secret_authpw_10', 'secret_sippw_11',
+            'secret_plg_12', 'secret_xkey_13',
+            'DummySecretBody', 'DummyRsaSecretKeyBody',
+        ):
+            self.assertNotIn(leaked, out)
+        self.assertIn('X-AiPBX-Plugin-Token: ***', out)
+        self.assertIn('X-Api-Key: ***', out)
+        self.assertIn('-----BEGIN PRIVATE KEY-----\n***\n-----END PRIVATE KEY-----', out)
+        self.assertIn('-----BEGIN RSA PRIVATE KEY-----\n***\n-----END RSA PRIVATE KEY-----', out)
+        self.assertIn('MIIPublicCertShouldRemainVisible', out)
+
     def test_arguments_are_checked(self):
         for argv in (['nope'], ['delete', 'name=../../etc/passwd'], ['start', 'minutes=5;id'], ['status', 'x=1']):
             with self.assertRaises(diag.Refused):

@@ -15,26 +15,76 @@ final class AiEndpointGuard
     private static function isBlockedIp(string $ip, bool $allowPrivate): bool
     {
         if ($ip === '') {
-            return false;
+            return true;
         }
-        $lower = strtolower($ip);
-        if (str_starts_with($lower, '169.254.') || str_starts_with($lower, 'fe80:') || str_starts_with($lower, '0.') || $lower === '::') {
+        $packed = @inet_pton($ip);
+        if ($packed === false) {
+            return true;
+        }
+        if (strlen($packed) === 16 && substr($packed, 0, 12) === "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff") {
+            $packed = substr($packed, 12);
+        }
+        if (strlen($packed) === 4) {
+            $b0 = ord($packed[0]);
+            $b1 = ord($packed[1]);
+            // Unspecified (0.0.0.0/8), link-local/IMDS (169.254.0.0/16), Alibaba IMDS (100.100.100.200), multicast (224.0.0.0/4)
+            if ($b0 === 0 || ($b0 === 169 && $b1 === 254) || $packed === "\x64\x64\x64\xc8" || ($b0 >= 224 && $b0 <= 239) || $packed === "\xff\xff\xff\xff") {
+                return true;
+            }
+            if ($allowPrivate) {
+                return false;
+            }
+            // Loopback (127.0.0.0/8), RFC1918, CGNAT (100.64.0.0/10)
+            if ($b0 === 127 || $b0 === 10 || ($b0 === 172 && $b1 >= 16 && $b1 <= 31) || ($b0 === 192 && $b1 === 168) || ($b0 === 100 && ($b1 & 0xC0) === 64)) {
+                return true;
+            }
+            $norm = inet_ntop($packed);
+            return $norm === false || filter_var($norm, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false;
+        }
+        // IPv6: unspecified (::), link-local (fe80::/10), multicast (ff00::/8)
+        if ($packed === str_repeat("\x00", 16)
+            || (ord($packed[0]) === 0xFE && (ord($packed[1]) & 0xC0) === 0x80)
+            || ord($packed[0]) === 0xFF) {
             return true;
         }
         if ($allowPrivate) {
             return false;
         }
-        return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false
-            || $lower === '127.0.0.1' || $lower === '::1';
+        // Loopback (::1), ULA (fc00::/7)
+        if ($packed === str_repeat("\x00", 15) . "\x01" || (ord($packed[0]) & 0xFE) === 0xFC) {
+            return true;
+        }
+        $norm = inet_ntop($packed);
+        return $norm === false || filter_var($norm, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false;
+    }
+
+    private static function extractNormalizedHost(string $url): string
+    {
+        $host = trim((string) parse_url($url, PHP_URL_HOST), "[] \t\r\n");
+        return strtolower(rtrim($host, '.'));
+    }
+
+    private static function isBlockedHost(string $host, bool $allowPrivate): bool
+    {
+        if ($host === '' || $host === 'metadata.google.internal' || $host === 'metadata.goog') {
+            return true;
+        }
+        if (!$allowPrivate && (
+            $host === 'localhost'
+            || $host === 'localhost.localdomain'
+            || str_ends_with($host, '.localhost')
+            || str_ends_with($host, '.local')
+            || str_ends_with($host, '.internal')
+        )) {
+            return true;
+        }
+        return false;
     }
 
     public static function assertSafeEndpoint(string $url, bool $allowPrivate): void
     {
-        $host = strtolower(trim((string) parse_url($url, PHP_URL_HOST), '[]'));
-        if ($host === '' || $host === 'metadata.google.internal') {
-            throw new CloudAiException(t('ai_cloud.err_base_url'));
-        }
-        if (!$allowPrivate && ($host === 'localhost' || str_ends_with($host, '.localhost') || str_ends_with($host, '.local') || str_ends_with($host, '.internal'))) {
+        $host = self::extractNormalizedHost($url);
+        if (self::isBlockedHost($host, $allowPrivate)) {
             throw new CloudAiException(t('ai_cloud.err_base_url'));
         }
         if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
@@ -43,12 +93,26 @@ final class AiEndpointGuard
             }
             return;
         }
-        $ips = @gethostbynamel($host);
-        if (is_array($ips)) {
-            foreach ($ips as $ip) {
-                if (self::isBlockedIp($ip, $allowPrivate)) {
-                    throw new CloudAiException(t('ai_cloud.err_base_url'));
+        $ips = [];
+        $records = @dns_get_record($host, DNS_A | DNS_AAAA);
+        if (is_array($records)) {
+            foreach ($records as $rec) {
+                if (!empty($rec['ip']) && is_string($rec['ip'])) {
+                    $ips[] = $rec['ip'];
+                } elseif (!empty($rec['ipv6']) && is_string($rec['ipv6'])) {
+                    $ips[] = $rec['ipv6'];
                 }
+            }
+        }
+        if ($ips === []) {
+            $v4s = @gethostbynamel($host);
+            if (is_array($v4s)) {
+                $ips = $v4s;
+            }
+        }
+        foreach ($ips as $ip) {
+            if (self::isBlockedIp($ip, $allowPrivate)) {
+                throw new CloudAiException(t('ai_cloud.err_base_url'));
             }
         }
     }
@@ -64,11 +128,8 @@ final class AiEndpointGuard
             || filter_var($url, FILTER_VALIDATE_URL) === false) {
             return null;
         }
-        $host = strtolower(trim((string) parse_url($url, PHP_URL_HOST), '[]'));
-        if ($host === 'metadata.google.internal' || (filter_var($host, FILTER_VALIDATE_IP) !== false && self::isBlockedIp($host, $allowPrivate))) {
-            return null;
-        }
-        if (!$allowPrivate && ($host === 'localhost' || str_ends_with($host, '.localhost') || str_ends_with($host, '.local') || str_ends_with($host, '.internal'))) {
+        $host = self::extractNormalizedHost($url);
+        if (self::isBlockedHost($host, $allowPrivate) || (filter_var($host, FILTER_VALIDATE_IP) !== false && self::isBlockedIp($host, $allowPrivate))) {
             return null;
         }
         return $url;

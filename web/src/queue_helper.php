@@ -242,7 +242,7 @@ class QueueHelper {
     public static function pauseMember($ext, $reason = 'Mola', $queue_name = null) {
         $ext = preg_replace('/[^0-9]/', '', (string)$ext);
         if ($ext === '') return false;
-        $reason_cli = str_replace('"', '', trim($reason ?: 'Mola'));
+        $reason_cli = mb_substr(trim((string) preg_replace('/[\x00-\x1F\x7F"\\\\;]/', '', $reason)), 0, 64) ?: 'Mola';
 
         self::pauseInAsterisk($ext, $reason_cli, $queue_name);
 
@@ -286,7 +286,7 @@ class QueueHelper {
     public static function pauseInAsterisk(string $ext, string $reason, ?string $queue_name = null): void {
         $ext = preg_replace('/[^0-9]/', '', $ext);
         if ($ext === '' || getenv('AIPBX_NO_ASTERISK') === '1') return;
-        $reason_cli = str_replace('"', '', trim($reason) ?: 'Mola');
+        $reason_cli = mb_substr(trim((string) preg_replace('/[\x00-\x1F\x7F"\\\\;]/', '', $reason)), 0, 64) ?: 'Mola';
 
         $target_queues = [];
         if (!empty($queue_name)) {

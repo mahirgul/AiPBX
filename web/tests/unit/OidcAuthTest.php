@@ -409,4 +409,22 @@ final class OidcAuthTest extends TestCase
         $jwt = self::b64('{"alg":"none"}') . '.' . self::b64((string) json_encode(['sub' => 'a', 'exp' => time() + 600])) . '.x';
         $this->assertNull(OidcAuthService::getUserInfo('dummy', $jwt, null));
     }
+
+    public function testEndpointValidationAllowsRfc1918IdpWhileBlockingLoopbackAndImds(): void
+    {
+        $this->assertIsArray(OidcAuthService::validateEndpointUrl('https://10.0.0.15/realms/main', false));
+        $this->assertIsArray(OidcAuthService::validateEndpointUrl('http://192.168.10.20:8080/auth', false));
+        $this->assertIsArray(OidcAuthService::validateEndpointUrl('https://sso.corp.internal/realms/main', false));
+
+        $this->assertNull(OidcAuthService::validateEndpointUrl('https://127.0.0.1/oidc', false));
+        $this->assertNull(OidcAuthService::validateEndpointUrl('https://[::1]/oidc', false));
+        $this->assertNull(OidcAuthService::validateEndpointUrl('https://[::ffff:127.0.0.1]/oidc', false));
+        $this->assertNull(OidcAuthService::validateEndpointUrl('https://169.254.169.254/latest/meta-data/', false));
+        $this->assertNull(OidcAuthService::validateEndpointUrl('https://100.100.100.200/latest/meta-data/', false));
+        $this->assertNull(OidcAuthService::validateEndpointUrl('https://[fe80::1]/oidc', false));
+        $this->assertNull(OidcAuthService::validateEndpointUrl('https://localhost.localdomain/oidc', false));
+        $this->assertNull(OidcAuthService::validateEndpointUrl('https://metadata.goog/oidc', false));
+        $this->assertNull(OidcAuthService::validateEndpointUrl('https://user:pass@idp.example.com/oidc', false));
+        $this->assertNull(OidcAuthService::validateEndpointUrl('file:///etc/passwd', false));
+    }
 }

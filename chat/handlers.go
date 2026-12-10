@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"image"
 	"io"
+	"io/fs"
 	"log"
 	"mime"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/disintegration/imaging"
@@ -41,9 +43,17 @@ func NewServer(cfg *Config, hub *Hub) *Server {
 	}
 }
 
+func setSameHostCORS(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Vary", "Origin")
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	if origin != "" && isSameHostOrigin(r, origin) {
+		w.Header().Set("Access-Control-Allow-Origin", origin)
+	}
+}
+
 func (s *Server) authMiddleware(next func(http.ResponseWriter, *http.Request, *User)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
+		setSameHostCORS(w, r)
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 
@@ -295,16 +305,124 @@ var allowedUploadExts = map[string]bool{
 	".wav":  true,
 }
 
+const defaultMaxChatStorageBytes int64 = 5 * 1024 * 1024 * 1024
+
+var (
+	uploadCapMu         sync.Mutex
+	inFlightUploadBytes int64
+)
+
+func maxChatStorageBytes() int64 {
+	if v := strings.TrimSpace(os.Getenv("CHAT_MAX_STORAGE_BYTES")); v != "" {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 {
+			return n
+		}
+	}
+	return defaultMaxChatStorageBytes
+}
+
+func localDirBytes(dir string) (int64, error) {
+	if dir == "" {
+		return 0, nil
+	}
+	var total int64
+	err := filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if os.IsNotExist(err) {
+				return nil
+			}
+			return err
+		}
+		if d.IsDir() || !d.Type().IsRegular() {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			if os.IsNotExist(err) {
+				return nil
+			}
+			return err
+		}
+		total += info.Size()
+		return nil
+	})
+	if os.IsNotExist(err) {
+		return 0, nil
+	}
+	return total, err
+}
+
+func reserveLocalUploadSpace(dir string, incoming int64) (func(), bool, error) {
+	if dir == "" {
+		return func() {}, true, nil
+	}
+	limit := maxChatStorageBytes()
+	uploadCapMu.Lock()
+	defer uploadCapMu.Unlock()
+	used, err := localDirBytes(dir)
+	if err != nil {
+		return nil, false, err
+	}
+	if incoming < 0 || used+inFlightUploadBytes+incoming > limit {
+		return nil, false, nil
+	}
+	inFlightUploadBytes += incoming
+	return func() {
+		uploadCapMu.Lock()
+		inFlightUploadBytes -= incoming
+		uploadCapMu.Unlock()
+	}, true, nil
+}
+
+func sanitizeUploadFilename(name string) string {
+	var b strings.Builder
+	for _, r := range name {
+		if r < 0x20 || r == 0x7f {
+			continue
+		}
+		if r == '\\' {
+			b.WriteByte('/')
+			continue
+		}
+		b.WriteRune(r)
+	}
+	base := strings.TrimSpace(filepath.Base(b.String()))
+	if base == "" || base == "." || base == ".." {
+		return "file"
+	}
+	return base
+}
+
+func validUploadMagic(ext string, head []byte, lowerMime string) bool {
+	switch ext {
+	case ".jpg", ".jpeg", ".png", ".gif", ".webp":
+		return strings.HasPrefix(lowerMime, "image/")
+	case ".pdf":
+		return bytes.HasPrefix(head, []byte("%PDF-"))
+	case ".zip", ".docx", ".xlsx":
+		return bytes.HasPrefix(head, []byte("PK\x03\x04"))
+	case ".doc", ".xls":
+		return bytes.HasPrefix(head, []byte{0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1})
+	default:
+		return true
+	}
+}
+
 // POST /chat/api/upload
 func (s *Server) HandleUpload(w http.ResponseWriter, r *http.Request, user *User) {
 	// Max 25 MB
 	const maxUploadSize = 25 * 1024 * 1024
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadSize)
 
-	if err := r.ParseMultipartForm(maxUploadSize); err != nil {
+	if err := r.ParseMultipartForm(4 << 20); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "The file is too large (max 25 MB).")
 		return
 	}
+	defer func() {
+		if r.MultipartForm != nil {
+			_ = r.MultipartForm.RemoveAll()
+		}
+	}()
 
 	file, handler, err := r.FormFile("file")
 	if err != nil {
@@ -313,7 +431,7 @@ func (s *Server) HandleUpload(w http.ResponseWriter, r *http.Request, user *User
 	}
 	defer file.Close()
 
-	origName := handler.Filename
+	origName := sanitizeUploadFilename(handler.Filename)
 	ext := strings.ToLower(filepath.Ext(origName))
 	fileSize := handler.Size
 
@@ -325,13 +443,18 @@ func (s *Server) HandleUpload(w http.ResponseWriter, r *http.Request, user *User
 
 	// CH-8: content MIME detection (first 512 bytes)
 	sniffBuf := make([]byte, 512)
-	n, _ := file.Read(sniffBuf)
-	if n == 0 {
+	n, readErr := io.ReadFull(file, sniffBuf)
+	if errors.Is(readErr, io.EOF) || n == 0 {
 		writeJSONError(w, http.StatusBadRequest, "The uploaded file is empty.")
 		return
 	}
-	detectedMime := http.DetectContentType(sniffBuf[:n])
-	var reader io.Reader = io.MultiReader(bytes.NewReader(sniffBuf[:n]), file)
+	if readErr != nil && !errors.Is(readErr, io.ErrUnexpectedEOF) {
+		writeJSONError(w, http.StatusBadRequest, "Could not read the uploaded file.")
+		return
+	}
+	head := sniffBuf[:n]
+	detectedMime := http.DetectContentType(head)
+	var reader io.Reader = io.MultiReader(bytes.NewReader(head), file)
 	if seeker, ok := file.(io.Seeker); ok {
 		if _, err := seeker.Seek(0, io.SeekStart); err == nil {
 			reader = file
@@ -348,13 +471,20 @@ func (s *Server) HandleUpload(w http.ResponseWriter, r *http.Request, user *User
 
 	isImage := ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".webp" || ext == ".gif"
 	isAudio := ext == ".ogg" || ext == ".mp3" || ext == ".m4a" || ext == ".wav"
-	if isImage && !strings.HasPrefix(lowerMime, "image/") {
-		writeJSONError(w, http.StatusBadRequest, "Invalid image content.")
+	if !validUploadMagic(ext, head, lowerMime) {
+		if isImage {
+			writeJSONError(w, http.StatusBadRequest, "Invalid image content.")
+		} else {
+			writeJSONError(w, http.StatusBadRequest, "Invalid file content for extension.")
+		}
 		return
 	}
 
 	randBytes := make([]byte, 8)
-	_, _ = rand.Read(randBytes)
+	if _, err := rand.Read(randBytes); err != nil {
+		writeInternalError(w, "Could not generate upload identifier", err)
+		return
+	}
 	secretKey := ""
 	if s.cfg != nil {
 		secretKey = s.cfg.SecretKey
@@ -387,6 +517,18 @@ func (s *Server) HandleUpload(w http.ResponseWriter, r *http.Request, user *User
 	}
 
 	store := files.Primary()
+	if store.Name() == "local" && files.Local != nil {
+		releaseSpace, allowed, capErr := reserveLocalUploadSpace(files.Local.dir, fileSize)
+		if capErr != nil {
+			writeInternalError(w, "Could not verify upload storage capacity", capErr)
+			return
+		}
+		if !allowed {
+			writeJSONError(w, http.StatusInsufficientStorage, "Chat upload storage limit reached.")
+			return
+		}
+		defer releaseSpace()
+	}
 	if err := store.Put(ctx, subDir+"/"+savedFileName, reader, fileSize, detectedMime); err != nil {
 		log.Printf("[Upload] Could not store %s/%s (%s): %v", subDir, savedFileName, store.Name(), err)
 		writeInternalError(w, "Could not save the file", err)
@@ -428,9 +570,10 @@ func (s *Server) HandleUpload(w http.ResponseWriter, r *http.Request, user *User
 
 // GET /chat/media/* (CH-3, CH-5)
 func (s *Server) HandleMedia(w http.ResponseWriter, r *http.Request, user *User) {
-	w.Header().Set("Access-Control-Allow-Origin", "*")
+	setSameHostCORS(w, r)
 	w.Header().Set("Cache-Control", "private, max-age=86400")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
 
 	subPath := strings.TrimPrefix(r.URL.Path, "/chat/media/")
 	subPath = strings.TrimPrefix(subPath, "/media/")

@@ -3,6 +3,7 @@ import hashlib
 import json
 import queue
 import socket
+import ssl
 import struct
 import time
 import threading
@@ -10,6 +11,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from aipbx_ai import realtime
 from aipbx_ai.call_session import CallSession
 from aipbx_ai.calls import VoiceRequestsCall
 
@@ -246,6 +248,7 @@ class RealtimeTest(unittest.TestCase):
 
         t = threading.Thread(target=run_srv, daemon=True)
         t.start()
+        realtime.ALLOW_PRIVATE_WS = True
         try:
             call = _FakeCall(f"ws://127.0.0.1:{port}/v1/realtime")
             ok = RealtimeCall(call).run()
@@ -265,6 +268,7 @@ class RealtimeTest(unittest.TestCase):
             self.assertIn("conversation.item.truncate", types)
             self.assertIn("conversation.item.create", types)
         finally:
+            realtime.ALLOW_PRIVATE_WS = False
             t.join(timeout=2.0)
             srv.close()
 
@@ -344,6 +348,7 @@ class RealtimeTest(unittest.TestCase):
 
         t = threading.Thread(target=run_srv, daemon=True)
         t.start()
+        realtime.ALLOW_PRIVATE_WS = True
         try:
             call = _FakeCall(f"ws://127.0.0.1:{port}/v1/realtime")
             call.reader = SimpleNamespace()  # No .audio attribute, simulates real _Reader + listen_q
@@ -368,6 +373,7 @@ class RealtimeTest(unittest.TestCase):
             self.assertTrue(any(m.get("type") == "input_audio_buffer.append" for m in received))
             ft.join(timeout=1.0)
         finally:
+            realtime.ALLOW_PRIVATE_WS = False
             t.join(timeout=2.0)
             srv.close()
 
@@ -472,6 +478,7 @@ class RealtimeTest(unittest.TestCase):
 
         t = threading.Thread(target=run_srv, daemon=True)
         t.start()
+        realtime.ALLOW_PRIVATE_WS = True
         try:
             call = _FakeCall(f"ws://127.0.0.1:{port}/ws")
             call.config["realtime_cloud"] = {
@@ -495,6 +502,7 @@ class RealtimeTest(unittest.TestCase):
             self.assertEqual("Kore", received[0]["setup"]["generationConfig"]["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"])
             self.assertTrue(any("toolResponse" in m for m in received))
         finally:
+            realtime.ALLOW_PRIVATE_WS = False
             t.join(timeout=2.0)
             srv.close()
 
@@ -1019,6 +1027,40 @@ class RealtimeSettingsTest(unittest.TestCase):
         rt2._run_openai_protocol(_OpenAiInFlightWs())
         self.assertEqual("sales", call2.session.intent)
         self.assertEqual(2, rt2._out_q.qsize())
+
+    def test_realtime_socket_rejects_ssrf_cleartext_credentials_and_crlf(self) -> None:
+        from unittest.mock import patch
+        from aipbx_ai import net
+
+        self.assertFalse(realtime.ALLOW_PRIVATE_WS)
+        blocked_urls = [
+            "ws://example.com/v1/realtime",
+            "https://api.openai.com/v1/realtime",
+            "wss://127.0.0.1/v1/realtime",
+            "wss://[::1]/v1/realtime",
+            "wss://[::ffff:127.0.0.1]/v1/realtime",
+            "wss://169.254.169.254/latest/meta-data/",
+            "wss://100.100.100.200/latest/meta-data/",
+            "wss://metadata.goog/v1/realtime",
+            "wss://user:pass@api.openai.com/v1/realtime",
+            "wss://api.openai.com/v1/realtime#frag",
+            "wss://api.openai.com/v1/realtime\r\nX-Test: 1",
+        ]
+        for url in blocked_urls:
+            with self.assertRaises(ValueError, msg=url):
+                RealtimeSocket(url, {})
+
+        with self.assertRaises(ValueError):
+            RealtimeSocket("wss://8.8.8.8/v1/realtime", {"X-Bad": "a\r\nb"})
+
+        with patch("socket.getaddrinfo", return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))]):
+            with self.assertRaises(ValueError):
+                RealtimeSocket("wss://rebind.example/v1/realtime", {})
+
+        self.assertEqual("[2001:db8::1]", net.format_host_header("2001:db8::1", 443, True))
+        self.assertEqual("[2001:db8::1]:8443", net.format_host_header("2001:db8::1", 8443, True))
+        ctx = net.tls_context()
+        self.assertEqual(ssl.TLSVersion.TLSv1_2, ctx.minimum_version)
 
 
 if __name__ == "__main__":

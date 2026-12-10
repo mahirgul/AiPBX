@@ -43,16 +43,21 @@ priv_backup() {
                 match "$1" "$RE_BACKUP"
                 exec 8>/run/aipbx-restore.lock
                 flock -n 8 || die "backup or restore is running"
+                [ ! -L "$BACKUP_DIR/$1" ] || die "no such backup"
                 [ -d "$BACKUP_DIR/$1" ] || die "no such backup"
-                rm -rf "${BACKUP_DIR:?}/$1"
+                rm -rf -- "${BACKUP_DIR:?}/$1"
                 ;;
             fetch)
                 # The archive to stdout (Download).
                 [ $# -eq 1 ] || die "usage: backup fetch NAME"
                 match "$1" "$RE_BACKUP"
-                if [[ -f "$BACKUP_DIR/$1/backup.age" ]]; then exec cat "$BACKUP_DIR/$1/backup.age"; fi
+                [ ! -L "$BACKUP_DIR/$1" ] || die "no such backup"
+                if [[ -f "$BACKUP_DIR/$1/backup.age" ]]; then
+                    [ ! -L "$BACKUP_DIR/$1/backup.age" ] || die "no such backup"
+                    exec cat -- "$BACKUP_DIR/$1/backup.age"
+                fi
                 [ -f "$BACKUP_DIR/$1/db.sql.gz" ] || die "no such backup"
-                exec tar czf - -C "$BACKUP_DIR" --exclude=uploaded "$1"
+                exec tar czf - -C "$BACKUP_DIR" --exclude=uploaded -- "$1"
                 ;;
             import)
                 # An upload the portal collected in its own folder. The name is not a
@@ -73,7 +78,9 @@ priv_backup() {
                     case "$a" in --db-only|--allow-calls) extra+=("$a") ;; *) die "unexpected argument: $a" ;; esac
                 done
                 systemctl is-active --quiet aipbx-restore.service && die "a restore is already running"
+                systemctl is-active --quiet aipbx-backup-now.service && die "a backup is already running"
                 systemctl is-active --quiet aipbx-update.service && die "an update is running"
+                systemctl is-active --quiet aipbx-auto-update.service && die "an update is running"
                 systemctl reset-failed aipbx-restore.service >/dev/null 2>&1 || true
                 exec systemd-run --quiet --collect --unit=aipbx-restore \
                     --setenv=HOME=/root --description="AiPBX restore" \

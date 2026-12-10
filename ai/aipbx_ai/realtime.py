@@ -24,7 +24,7 @@ import time
 import urllib.parse
 from typing import Any
 
-from . import providers, secret_refs
+from . import net, providers, secret_refs
 from .conversation import LANG_NAMES, source_lines
 from .ws_reader import WebSocketReader
 
@@ -38,6 +38,7 @@ PLAYBACK_DRAIN_TIMEOUT = 8.0  # max wait to play queued closing audio before Aud
 _SPEECH_RMS = 250             # as voice_requests.MIN_SPEECH_RMS: a frame this loud is the caller talking
 _BIAS = 0x84
 _CLIP = 32635
+ALLOW_PRIVATE_WS = False
 
 
 def _linear_to_ulaw_sample(sample: int) -> int:
@@ -306,34 +307,49 @@ class _LockedSocket:
 class RealtimeSocket:
     """Minimal stdlib RFC 6455 WebSocket client for OpenAI Realtime."""
 
-    def __init__(self, url: str, headers: dict[str, str], timeout: float = 8.0) -> None:
-        parsed = urllib.parse.urlparse(url)
+    def __init__(self, url: str, headers: dict[str, str], timeout: float = 8.0,
+                 allow_private: bool | None = None) -> None:
+        allow_priv = ALLOW_PRIVATE_WS if allow_private is None else bool(allow_private)
+        for k, v in (headers or {}).items():
+            if any(ord(c) < 32 or ord(c) == 127 for c in str(k) + str(v)):
+                raise ValueError("WebSocket header contains invalid characters")
+
+        raw_sock, parsed, port, end = net.connect_pinned(
+            url,
+            schemes=("ws", "wss"),
+            allow_cleartext=allow_priv,
+            allow_private=allow_priv,
+            allow_loopback=allow_priv,
+            timeout=timeout,
+            resolver=socket.getaddrinfo,
+        )
         use_tls = parsed.scheme == "wss"
-        host = parsed.hostname or "api.openai.com"
-        port = parsed.port or (443 if use_tls else 80)
+        host = parsed.hostname or ""
         path = parsed.path or "/v1/realtime"
         if parsed.query:
             path += "?" + parsed.query
-
-        raw = socket.create_connection((host, port), timeout=timeout)
-        if use_tls:
-            ctx = ssl.create_default_context()
-            raw_sock: socket.socket = ctx.wrap_socket(raw, server_hostname=host)
-        else:
-            raw_sock = raw
+        host_header = net.format_host_header(host, port, use_tls)
 
         key = base64.b64encode(os.urandom(16)).decode("ascii")
         lines = [
             f"GET {path} HTTP/1.1",
-            f"Host: {host}:{port}",
+            f"Host: {host_header}",
             "Upgrade: websocket",
             "Connection: Upgrade",
             f"Sec-WebSocket-Key: {key}",
             "Sec-WebSocket-Version: 13",
         ]
-        for k, v in headers.items():
+        for k, v in (headers or {}).items():
             lines.append(f"{k}: {v}")
-        raw_sock.sendall(("\r\n".join(lines) + "\r\n\r\n").encode("utf-8"))
+        try:
+            rem = end - time.monotonic()
+            if rem <= 0:
+                raise TimeoutError("WebSocket handshake timed out")
+            raw_sock.settimeout(rem)
+            raw_sock.sendall(("\r\n".join(lines) + "\r\n\r\n").encode("utf-8"))
+        except Exception:
+            raw_sock.close()
+            raise
 
         self._io = _LockedSocket(raw_sock)
         self.sock: socket.socket = raw_sock
@@ -908,6 +924,7 @@ class RealtimeCall:
                 "caller_name": getattr(self.call.session, "caller_name", ""),
                 "did": getattr(self.call.session, "did", ""),
                 "verified_customer": getattr(self.call.session, "verified_customer", ""),
+                "auth_ext": getattr(self.call.session, "auth_ext", ""),
             })
             action = res.get("action") or {}
             if res.get("ok") and action.get("type") == "transfer":

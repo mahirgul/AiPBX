@@ -181,6 +181,14 @@ final class HighAvailabilityServiceTest extends TestCase
         foreach ([
             ['peer_host' => '-oProxyCommand=id'],
             ['peer_host' => '0.0.0.0'],
+            ['peer_host' => '127.0.0.1'],
+            ['peer_host' => '127.0.1.1'],
+            ['peer_host' => '::1'],
+            ['peer_host' => '[::ffff:127.0.0.1]'],
+            ['peer_host' => '169.254.169.254'],
+            ['peer_host' => 'fe80::1'],
+            ['peer_host' => 'localhost'],
+            ['peer_host' => 'localhost.localdomain'],
             ['ssh_port' => '65536'],
             ['known_hosts' => ''],
             ['known_hosts' => '@cert-authority * ssh-ed25519 YWJj'],
@@ -307,6 +315,8 @@ final class HighAvailabilityServiceTest extends TestCase
             ['priority' => '255'],
             ['unicast_peer' => 'not-an-ip'],
             ['auth_pass' => 'longer_than_8'],
+            ['auth_pass' => 'pass#1'],
+            ['auth_pass' => 'pass!1'],
         ] as $override) {
             $bad = array_replace([
                 'interface' => 'eth0',

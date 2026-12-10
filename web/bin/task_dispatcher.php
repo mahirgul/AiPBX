@@ -55,6 +55,7 @@ ScheduledTaskRunner::removeDeletedTaskFolders();
 if (!ScheduledTaskService::isEnabled()) {
     // Feature switched off: no task runs, a pending "run now" is dropped.
     ScheduledTaskRepository::takeRunRequests();
+    ScheduledTaskRunner::cleanupStaleExportDbUsers();
     exit(0);
 }
 
@@ -68,6 +69,10 @@ foreach (ScheduledTaskRepository::findActive() as $task) {
     if (!isset($due[(int) $task['id']]) && CronScheduleHelper::isDue((string) $task['cron_expression'], $now)) {
         $due[(int) $task['id']] = [$task, 'schedule'];
     }
+}
+
+if ($due === []) {
+    ScheduledTaskRunner::cleanupStaleExportDbUsers();
 }
 
 foreach ($due as $taskId => [$task, $trigger]) {

@@ -42,10 +42,25 @@ func sweepAuthCache() {
 	}
 }
 
-func loadAuthCache(tokenStr string) (*User, bool) {
+func authCacheKey(token, secretKey string) string {
+	mac := hmac.New(sha256.New, []byte(secretKey))
+	mac.Write([]byte(token))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func authCacheExpiry(now time.Time, expiresAt int64) time.Time {
+	capUntil := now.Add(60 * time.Second)
+	tokenExp := time.Unix(expiresAt, 0)
+	if tokenExp.Before(capUntil) {
+		return tokenExp
+	}
+	return capUntil
+}
+
+func loadAuthCache(cacheKey string) (*User, bool) {
 	now := time.Now()
 	authCacheMu.RLock()
-	c, ok := authCache[tokenStr]
+	c, ok := authCache[cacheKey]
 	authCacheMu.RUnlock()
 	if !ok {
 		return nil, false
@@ -54,12 +69,12 @@ func loadAuthCache(tokenStr string) (*User, bool) {
 		return c.user, true
 	}
 	authCacheMu.Lock()
-	delete(authCache, tokenStr)
+	delete(authCache, cacheKey)
 	authCacheMu.Unlock()
 	return nil, false
 }
 
-func storeAuthCache(tokenStr string, entry cachedAuth) {
+func storeAuthCache(cacheKey string, entry cachedAuth) {
 	now := time.Now()
 	authCacheMu.Lock()
 	defer authCacheMu.Unlock()
@@ -77,7 +92,7 @@ func storeAuthCache(tokenStr string, entry cachedAuth) {
 			}
 		}
 	}
-	authCache[tokenStr] = entry
+	authCache[cacheKey] = entry
 }
 
 func ValidateBearerToken(tokenStr string, secretKey string) (*User, error) {
@@ -121,8 +136,10 @@ func ValidateBearerToken(tokenStr string, secretKey string) (*User, error) {
 		return nil, fmt.Errorf("token expired")
 	}
 
+	cacheKey := authCacheKey(tokenStr, secretKey)
+
 	// Check cache
-	if user, ok := loadAuthCache(tokenStr); ok {
+	if user, ok := loadAuthCache(cacheKey); ok {
 		return user, nil
 	}
 
@@ -155,10 +172,10 @@ func ValidateBearerToken(tokenStr string, secretKey string) (*User, error) {
 		return nil, fmt.Errorf("user has no assigned chat extension")
 	}
 
-	// Cache for 60 seconds
-	storeAuthCache(tokenStr, cachedAuth{
+	// Cache for up to 60 seconds, bounded by the token's own expiry.
+	storeAuthCache(cacheKey, cachedAuth{
 		user:      user,
-		expiresAt: time.Now().Add(60 * time.Second),
+		expiresAt: authCacheExpiry(time.Now(), expiresAt),
 	})
 
 	return user, nil

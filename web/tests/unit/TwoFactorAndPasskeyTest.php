@@ -132,7 +132,9 @@ final class TwoFactorAndPasskeyTest extends TestCase
         $userRow = $stmt->fetch(PDO::FETCH_ASSOC);
 
         $this->assertSame(1, (int)$userRow['two_factor_enabled']);
-        $this->assertSame($secret, $userRow['two_factor_secret']);
+        $this->assertStringStartsWith('sb1:', (string)$userRow['two_factor_secret']);
+        $this->assertSame($secret, TwoFactorService::decryptSecret((string)$userRow['two_factor_secret']));
+        $this->assertTrue(TwoFactorService::verifyCode((string)$userRow['two_factor_secret'], TwoFactorService::calculateCode($secret, $now), 1, $now));
         $this->assertNotEmpty($userRow['two_factor_recovery_codes']);
 
         // Disabling with a wrong password must fail
@@ -277,5 +279,33 @@ final class TwoFactorAndPasskeyTest extends TestCase
         // List again -> must be empty
         $keysAfter = PasskeyService::getUserPasskeys($this->testUserId);
         $this->assertCount(0, $keysAfter);
+    }
+
+    public function testTotpRejectsEmptySecretCorruptCiphertextAndReplay(): void
+    {
+        $this->assertFalse(TwoFactorService::verifyCode('', '123456'));
+        $this->assertFalse(TwoFactorService::verifyCode('!!!INVALIDBASE32!!!', '123456'));
+        $this->assertFalse(TwoFactorService::verifyCode('sb1:not-valid-ciphertext', '123456'));
+
+        $secret = TwoFactorService::generateSecret(32);
+        $t0 = (int)(floor(time() / 30) * 30);
+        $code0 = TwoFactorService::calculateCode($secret, $t0);
+        $enable = TwoFactorService::enableTwoFactor($this->testUserId, $secret, TwoFactorService::calculateCode($secret, time()));
+        $this->assertTrue($enable['success']);
+
+        $db = getDB();
+        $stmt = $db->prepare('SELECT two_factor_secret FROM sys_users WHERE id = ?');
+        $stmt->execute([$this->testUserId]);
+        $stored = (string)$stmt->fetchColumn();
+
+        // First use in step succeeds; immediate replay in the same step fails.
+        $this->assertTrue(TwoFactorService::verifyCodeForUser($this->testUserId, $stored, $code0, 1, $t0));
+        $this->assertFalse(TwoFactorService::verifyCodeForUser($this->testUserId, $stored, $code0, 1, $t0));
+
+        // Next 30s time step succeeds; going backwards is rejected.
+        $t1 = $t0 + 30;
+        $code1 = TwoFactorService::calculateCode($secret, $t1);
+        $this->assertTrue(TwoFactorService::verifyCodeForUser($this->testUserId, $stored, $code1, 1, $t1));
+        $this->assertFalse(TwoFactorService::verifyCodeForUser($this->testUserId, $stored, $code0, 1, $t1));
     }
 }

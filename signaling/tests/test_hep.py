@@ -317,6 +317,18 @@ class TestClassify(unittest.TestCase):
         self.assertEqual("sip", proto)
         self.assertEqual("INVITE", summary["method"])
 
+    def test_auth_key_verification_and_short_tlvs(self):
+        self.assertEqual(0, hep._u16(b"\x01"))
+        self.assertEqual(0, hep._u32(b"\x01\x02\x03"))
+        self.assertEqual(5060, hep._u16(struct.pack(">H", 5060)))
+
+        pkt = hep_packet(INVITE.encode())
+        # Default empty auth_key remains permissive when no shared secret is configured.
+        self.assertIsNotNone(hep.parse_event(pkt))
+        # Matching auth_key accepts; wrong auth_key rejects.
+        self.assertIsNotNone(hep.parse_event(pkt, auth_key="aipbx"))
+        self.assertIsNone(hep.parse_event(pkt, auth_key="wrong-key"))
+
 
 if __name__ == "__main__":
     unittest.main()

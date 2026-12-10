@@ -44,14 +44,6 @@ class AsteriskSettingsController extends BaseController
         $active_codecs = explode(',', $s['pjsip_codecs']);
         $active_wired_codecs = explode(',', $s['pjsip_wired_codecs']);
 
-        try {
-            $acl_blocks = AsteriskAclService::listBlocks(true);
-            $acl_safelist = AsteriskAclService::safelistEntries();
-        } catch (\Throwable $e) {
-            $acl_blocks = [];
-            $acl_safelist = ['127.0.0.0/8', '::1/128'];
-        }
-
         $page_title = t('asterisk_settings.title');
         static::renderPage('asterisk_settings/index', [
             's' => $s,
@@ -65,8 +57,6 @@ class AsteriskSettingsController extends BaseController
             'tone_country' => RegionSettingsService::toneCountry(),
             'date_format' => getDateFormatSetting(),
             'time_format' => getTimeFormatSetting(),
-            'acl_blocks' => $acl_blocks,
-            'acl_safelist' => $acl_safelist,
             // The addresses Asterisk uses (NetworkSettingsService keeps them; Network settings moves them).
             'netset' => NetworkSettingsService::settings(),
             'netPrimary' => NetworkSettingsService::system()['primary'],

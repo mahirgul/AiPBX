@@ -4,18 +4,15 @@ No provider secrets or caller-supplied endpoints are accepted in the worker requ
 The Unix resolver rechecks the current principal, settings and cloud policy.
 """
 import hashlib
-import http.client
-import ipaddress
 import json
 import logging
 import math
 import os
 import socket
-import ssl
 import time
 import threading
-import urllib.parse
-from .cloud_llm import _is_forbidden_ip, claude_body, claude_text
+from . import net
+from .cloud_llm import claude_body, claude_text
 
 LOG = logging.getLogger(__name__)
 
@@ -52,70 +49,41 @@ def resolve(request_id, payload_hash, deadline):
             chunks.extend(chunk)
         if len(chunks) > 65536:
             raise GatewayError('resolver_unavailable')
-    data = json.loads(chunks)
-    if data.get('ok') is not True:
-        raise GatewayError(data.get('error', 'permission_denied'))
+    try:
+        data = json.loads(chunks)
+    except (ValueError, UnicodeDecodeError):
+        raise GatewayError('resolver_unavailable')
+    if not isinstance(data, dict) or data.get('ok') is not True:
+        raise GatewayError(data.get('error', 'permission_denied') if isinstance(data, dict) else 'resolver_unavailable')
     return data
 
 
 def post_json(url, headers, body, deadline, allow_private=False):
     """Pin the validated DNS address to the actual socket; no redirects/proxy env."""
-    parts = urllib.parse.urlsplit(url)
-    if parts.scheme not in ('http', 'https') or not parts.hostname or parts.username or parts.password or parts.fragment:
-        raise GatewayError('invalid_endpoint')
-    if parts.scheme != 'https' and not allow_private:
-        raise GatewayError('invalid_endpoint')
-    port = parts.port or (443 if parts.scheme == 'https' else 80)
-    addresses = socket.getaddrinfo(parts.hostname, port, type=socket.SOCK_STREAM)
-    if not addresses:
-        raise GatewayError('provider_unavailable')
-    for _, _, _, _, addr in addresses:
-        if _is_forbidden_ip(ipaddress.ip_address(addr[0].split('%', 1)[0]),
-                            allow_private=allow_private, allow_loopback=allow_private):
-            raise GatewayError('invalid_endpoint')
-    # Every address was checked above; try them in turn (an unreachable IPv6 first must not fail a dual-stack host).
-    sock, last_error = None, None
-    for family, kind, proto, _, address in addresses:
-        candidate = socket.socket(family, kind, proto)
-        try:
-            candidate.settimeout(remaining(deadline))
-            candidate.connect(address)
-            sock = candidate
-            break
-        except OSError as e:
-            candidate.close()
-            last_error = e
-    if sock is None:
-        raise last_error or GatewayError('provider_unavailable')
-    client = None
     try:
-        if parts.scheme == 'https':
-            sock = ssl.create_default_context().wrap_socket(sock, server_hostname=parts.hostname)
-        client = http.client.HTTPConnection(parts.hostname, port, timeout=remaining(deadline))
-        client.sock = sock
-        target = urllib.parse.urlunsplit(('', '', parts.path or '/', parts.query, ''))
-        client.request('POST', target, json.dumps(body).encode(),
-                       dict(headers, **{'Content-Type': 'application/json', 'User-Agent': 'aipbx-ai'}))
-        response = client.getresponse()
-        if response.status >= 300:
-            codes = {401: 'provider_auth_failed', 403: 'provider_auth_failed', 404: 'model_unavailable',
-                     410: 'model_unavailable', 429: 'rate_limited'}
-            raise GatewayError(codes.get(response.status, 'provider_unavailable'))
-        result = bytearray()
-        while len(result) <= MAX_RESPONSE and not response.isclosed():
-            sock.settimeout(remaining(deadline))
-            chunk = response.read1(min(16384, MAX_RESPONSE + 1 - len(result)))
-            if not chunk:
-                break
-            result.extend(chunk)
-        if len(result) > MAX_RESPONSE:
-            raise GatewayError('response_too_large')
-        remaining(deadline)
-        return json.loads(result)
-    finally:
-        if client:
-            client.close()
-        sock.close()
+        raw = net.http_request(
+            'POST',
+            url,
+            headers=dict(headers, **{'Content-Type': 'application/json', 'User-Agent': 'aipbx-ai'}),
+            body=json.dumps(body).encode(),
+            deadline=deadline,
+            max_bytes=MAX_RESPONSE,
+            allow_private=allow_private,
+            allow_loopback=allow_private,
+            allow_cleartext=allow_private,
+            resolver=socket.getaddrinfo,
+        )
+        return json.loads(raw)
+    except ValueError:
+        raise GatewayError('invalid_endpoint') from None
+    except net.ResponseTooLargeError:
+        raise GatewayError('response_too_large') from None
+    except net.HttpResponseError as exc:
+        codes = {401: 'provider_auth_failed', 403: 'provider_auth_failed', 404: 'model_unavailable',
+                 410: 'model_unavailable', 429: 'rate_limited'}
+        raise GatewayError(codes.get(exc.status, 'provider_unavailable')) from None
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        raise GatewayError('provider_unavailable') from None
 
 
 def chat(connection, prompt, max_tokens, deadline, post=post_json):
@@ -158,6 +126,9 @@ def _execute(raw, resolver=resolve, runner=chat, embedder=embed):
     started = time.monotonic()
     try:
         body = json.loads(raw)
+    except (ValueError, UnicodeDecodeError):
+        body = None
+    try:
         if not isinstance(body, dict):
             raise GatewayError('invalid_request')
         request_id = body.get('request_id', '')
