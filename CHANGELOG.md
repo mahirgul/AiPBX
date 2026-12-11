@@ -951,7 +951,5 @@ Fixes for 1.73.0–1.73.4. Updating from 1.72.x is recommended to go straight to
 ---
 
 ### Archive & Previous Series
-- 📁 **[AiPBX 1.6 Series (1.60 - 1.61)](CHANGELOG-1.6.md)**
-- 📁 **[AiPBX 1.5 Series (1.50)](CHANGELOG-1.5.md)**
-- 📁 **[AiPBX 1.0 - 1.34 Archive](CHANGELOG-archive.md)**
+- Earlier release histories (1.0 – 1.61) are preserved in [GitHub Releases](https://github.com/mahirgul/AiPBX/releases) and git release tags.
 

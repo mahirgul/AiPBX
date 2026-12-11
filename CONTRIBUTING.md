@@ -99,14 +99,11 @@ lxc exec aipbx-test -- bash -s < scripts/e2e/rollback.sh
 `scripts/e2e/backup_restore.sh` does the same for the Backup page: bad uploads are refused,
 and a restore brings the data back and keeps a safety backup.
 
-### 4. Android App Development
-- Open the `android/` directory in **Android Studio**.
-- Build the release or debug APK:
-  ```bash
-  cd android
-  ./gradlew assembleDebug
-  ```
-- Android logs can be inspected directly on-device using the built-in **Log Viewer** (`LogViewerActivity`).
+### 4. Android & iOS Mobile Apps
+- Mobile apps live in their own dedicated repositories:
+  - Android: [mahirgul/AiPBX-Android](https://github.com/mahirgul/AiPBX-Android) (`./gradlew assembleDebug` / `testDebugUnitTest`)
+  - iOS: [mahirgul/AiPBX-ios](https://github.com/mahirgul/AiPBX-ios)
+- Both apps share the byte-for-byte identical `aipbx-sip-core.js` engine (verified by `scripts/pre_release_check.sh`).
 
 ---
 

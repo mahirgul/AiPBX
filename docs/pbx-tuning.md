@@ -3,8 +3,10 @@
 Asterisk core tuning, SIP protocol timers, adaptive jitter buffering, night maintenance restart
 windows, log diagnostics, and spoken status announcements.
 
-- Core tuning & diagnostics: **PBX settings → Tuning & Ops** (tab in `/asterisk-settings`).
-- Spoken status messages: **PBX settings → Ringtone** (tab in `/asterisk-settings`).
+- Core tuning & night maintenance: **System → PBX Settings → Tuning & Ops** (`/asterisk-settings`).
+- Live SIP debug & log rotation: **Troubleshooting → Asterisk Logs** (`/asterisk-logs`).
+- Failed registration threshold & PJSIP ACL safelist: **Security → Fail2ban → PJSIP ACL** (`/fail2ban?tab=pjsip_acl`).
+- Spoken status messages: **System → PBX Settings → Ringtone** (`/asterisk-settings`).
 
 ## Adaptive jitter buffer
 
@@ -33,6 +35,8 @@ Fine-tune SIP signaling behavior for high-latency trunks or deep routing chains:
 > next Asterisk restart.
 
 ## Live diagnostics & logs
+
+Available under **Troubleshooting → Asterisk Logs** (`/asterisk-logs`, moved out of PBX Settings in v1.84.0).
 
 ### 10-minute SIP debug
 
@@ -81,10 +85,10 @@ of the following conditions are met:
 
 Every automated night restart is recorded in the system audit log.
 
-## Failed registration alarm
+## Failed registration alarm & PJSIP ACL
 
-Under **PBX settings → Tuning & Ops**, the **Failed Registrations Threshold (per 15 min)** setting
-(default `10`, range 1–1000) controls the security threshold for SIP login attacks. When failed
+Under **Security → Fail2ban → PJSIP ACL** (`/fail2ban?tab=pjsip_acl`, moved out of PBX Settings in v1.84.0), the **Failed Registrations Threshold (per 15 min)** setting
+(default `10`, range 1–1000) controls the security threshold for SIP login attacks and the protected safelist. When failed
 registration and authentication attempts in `/var/log/asterisk/security.log` exceed this number within
 15 minutes, the [Health check](health.md#checks) *Failed registrations* triggers an alarm in the alert
 bell and e-mails administrators.
