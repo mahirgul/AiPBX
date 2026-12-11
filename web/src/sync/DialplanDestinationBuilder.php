@@ -80,12 +80,18 @@ function buildDestinationLines($dest_type, $dest_id, $orig_did = '', $depth = 0)
         case 'queue':
             // 2026-08-19: queue timeout/fallback/recording settings are per queue (pbx_queues)
             // now, not global sys_settings — several queues can behave differently.
-            $q_row = is_numeric($dest_id)
-                ? $db->prepare("SELECT * FROM pbx_queues WHERE id = ?")
-                : $db->prepare("SELECT * FROM pbx_queues WHERE queue_name = ?");
-            $q_row->execute([$dest_id]);
+            // Destination pickers store queue_name (which may be all-numeric, e.g. "7261"),
+            // so match queue_name first and only fall back to numeric primary key id for legacy rows.
+            $q_row = $db->prepare("SELECT * FROM pbx_queues WHERE queue_name = ? LIMIT 1");
+            $q_row->execute([(string)$dest_id]);
             $q = $q_row->fetch();
-            $q_name = $q['queue_name'] ?? (is_numeric($dest_id) ? 'queue_cc' : preg_replace('/[^a-zA-Z0-9_-]/', '', (string)$dest_id));
+            if (!$q && is_numeric($dest_id)) {
+                $q_row = $db->prepare("SELECT * FROM pbx_queues WHERE id = ? LIMIT 1");
+                $q_row->execute([(int)$dest_id]);
+                $q = $q_row->fetch();
+            }
+            $sanitized_dest = preg_replace('/[^a-zA-Z0-9_-]/', '', (string)$dest_id);
+            $q_name = $q['queue_name'] ?? ($sanitized_dest !== '' ? $sanitized_dest : 'queue_cc');
             $qId = (int) ($q['id'] ?? 0);
             $preAiId = (int) ($q['pre_queue_ai_app_id'] ?? 0);
             if ($qId > 0 && $preAiId > 0) {
