@@ -14,9 +14,8 @@ unless a tab says otherwise.
 | **Language** | The system's default language, and **Time zone and tones**: one time zone for the server, the portal, call records and time conditions, and the ring and busy tones by country. | [Network settings](network-settings.md#time-zone-and-tones) |
 | **AMD** | Answering machine detection, used by the auto dialer. | [Auto dialer](auto-dialer.md) |
 | **Voicemail** | Message limits and PIN rules. | [Voicemail](voicemail.md#limits-and-pin-rules) |
-| **Tuning & Ops** | Max-Forwards, Timer B, the jitter buffer, the night restart window, failed registration alarms. | [PBX tuning](pbx-tuning.md) |
+| **Tuning & Ops** | Max-Forwards, Timer T1 / Timer B, adaptive jitter buffer, and the safe night maintenance restart window. | [PBX tuning](pbx-tuning.md) |
 
-Signaling capture (SIP traffic files, call quality) was a tab here until 1.79.2; it is now
-**Troubleshooting → SIP capture settings** ([Signaling](signaling.md)).
+Signaling capture (SIP traffic files, call quality) moved to **Troubleshooting → SIP capture settings** ([Signaling](signaling.md)); Live Diagnostics (10-minute SIP debug & log rotation) moved to **Troubleshooting → Asterisk Logs** (`/asterisk-logs`) and Failed Registration Threshold / PJSIP ACL moved to **Security → Fail2ban** (`/fail2ban?tab=pjsip_acl`) in v1.84.0.
 
 Settings an option list does not reach go into [Advanced Configuration](advanced-config.md).
