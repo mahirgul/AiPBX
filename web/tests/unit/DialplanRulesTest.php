@@ -17,6 +17,8 @@ require_once dirname(__DIR__, 2) . '/src/asterisk_sync.php';
 
 final class DialplanRulesTest extends TestCase
 {
+    use \ResetsSuperglobals;
+
     /**
      * Every test starts from the Turkey (+90) defaults: the rows left by the
      * migrations depend on the installation's country, and other tests load

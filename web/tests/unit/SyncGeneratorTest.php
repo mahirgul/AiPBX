@@ -19,6 +19,8 @@ require_once dirname(__DIR__, 2) . '/src/asterisk_sync.php';
  */
 final class SyncGeneratorTest extends TestCase
 {
+    use \ResetsSuperglobals;
+
     protected function setUp(): void
     {
         Fixtures::load();

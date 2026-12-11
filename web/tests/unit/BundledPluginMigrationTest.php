@@ -5,6 +5,8 @@ require_once dirname(__DIR__,2).'/src/services/BundledPluginMigrationService.php
 
 final class BundledPluginMigrationTest extends TestCase
 {
+    use \ResetsSuperglobals;
+
     public function testTransitionPackageInstallsThroughPluginManager(): void
     {
         $dir=sys_get_temp_dir().'/aipbx-upload-dialer-'.bin2hex(random_bytes(6));

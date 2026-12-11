@@ -9,6 +9,8 @@ require_once dirname(__DIR__, 2) . '/src/services/AgiScriptService.php';
 
 final class DataSourceServiceTest extends TestCase
 {
+    use \ResetsSuperglobals;
+
     public function testVariablesInSqlAreParametersEachTime(): void
     {
         [$sql, $params] = DataSourceService::bindSql(
