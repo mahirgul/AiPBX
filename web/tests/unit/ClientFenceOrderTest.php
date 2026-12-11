@@ -8,6 +8,8 @@ require_once dirname(__DIR__, 2) . '/src/services/ClientFenceOrderService.php';
 
 final class ClientFenceOrderTest extends TestCase
 {
+    use \ResetsSuperglobals;
+
     public function testOrderRetriesOwnershipAndLifecycle(): void
     {
         $db = getDB();

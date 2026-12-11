@@ -23,6 +23,8 @@ require_once dirname(__DIR__, 2) . '/auth.php';
  */
 final class RbacTest extends TestCase
 {
+    use \ResetsSuperglobals;
+
     private const LOCKED = [
         'roles',
         'system_users',

@@ -96,6 +96,10 @@ func storeAuthCache(cacheKey string, entry cachedAuth) {
 }
 
 func ValidateBearerToken(tokenStr string, secretKey string) (*User, error) {
+	return validateBearerTokenWithLoader(tokenStr, secretKey, GetUserByID)
+}
+
+func validateBearerTokenWithLoader(tokenStr string, secretKey string, lookupUser func(int) (*User, error)) (*User, error) {
 	tokenStr = strings.TrimSpace(tokenStr)
 	if tokenStr == "" || len(tokenStr) > 256 {
 		return nil, fmt.Errorf("empty or oversized token")
@@ -148,7 +152,7 @@ func ValidateBearerToken(tokenStr string, secretKey string) (*User, error) {
 		return nil, fmt.Errorf("invalid user id")
 	}
 
-	user, err := GetUserByID(userID)
+	user, err := lookupUser(userID)
 	if err != nil {
 		return nil, fmt.Errorf("user not found or inactive: %w", err)
 	}
