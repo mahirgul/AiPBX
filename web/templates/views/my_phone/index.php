@@ -715,73 +715,15 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
                 <div class="card-title u-flex-center u-title">
                     <i class="fas fa-voicemail u-primary"></i> <?php echo t('my_phone.voicemail_inbox'); ?>
                 </div>
-                <div class="u-d-flex u-ai-center u-gap-10 u-fs-12 u-muted">
+                <div class="u-d-flex u-ai-center u-gap-10 u-fs-12 u-muted u-wrap">
                     <span><i class="fas fa-phone-alt text-info"></i> <?php echo t('my_phone.vm_internal'); ?>: <strong class="badge badge-info u-fs-11">*97</strong></span>
                     <span><i class="fas fa-hashtag text-warning"></i> <?php echo t('my_phone.vm_remote'); ?>: <strong class="badge badge-secondary u-fs-11">*98</strong></span>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="UIHelper.openOverlayModal('voicemailSettingsModal')" title="<?php echo htmlspecialchars(t('my_phone.vm_settings_title')); ?>">
+                        <i class="fas fa-sliders-h"></i> <?php echo t('my_phone.vm_settings_title'); ?>
+                    </button>
                     <a href="/my-phone?tab=voicemail" class="btn btn-icon btn-secondary btn-sm" title="<?php echo t('common.refresh'); ?>"><i class="fas fa-sync-alt"></i></a>
                 </div>
             </div>
-
-            <!-- Voicemail settings: own form, so saving it never touches the call settings (and back) -->
-            <form method="POST" action="/my-phone" class="card u-bg-bg-input u-bd-1-solid-border-color u-r-12 u-p-16 u-mb-16">
-                <input type="hidden" name="action" value="save_voicemail">
-                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token'] ?? ''); ?>">
-                <div class="u-flex-between u-mb-10 u-wrap u-gap-8">
-                    <div class="u-fw-700 u-fs-13 u-text-main"><i class="fas fa-sliders-h u-primary"></i> <?php echo t('my_phone.vm_settings_title'); ?></div>
-                    <label class="u-flex-center u-fs-12 u-gap-6 u-pointer u-m-0">
-                        <input type="checkbox" name="voicemail_enabled" value="1" <?php echo $vmEnabled ? 'checked' : ''; ?> class="u-accent">
-                        <span><?php echo t('my_phone.enabled'); ?></span>
-                    </label>
-                </div>
-                <div class="my-phone-vm-grid">
-                    <div class="form-group u-mb-0">
-                        <label class="form-label u-fs-11 u-mb-4"><?php echo t('my_phone.vm_pin'); ?></label>
-                        <input type="password" name="voicemail_pin" value="" autocomplete="new-password" inputmode="numeric" class="form-control form-control-sm u-fs-12" placeholder="<?php echo t('my_phone.vm_pin_keep'); ?>">
-                    </div>
-                    <div class="form-group u-mb-0">
-                        <label class="form-label u-fs-11 u-mb-4"><?php echo t('my_phone.vm_email'); ?></label>
-                        <input type="email" name="voicemail_email" value="<?php echo htmlspecialchars($vmEmail); ?>" class="form-control form-control-sm u-fs-12" placeholder="<?php echo htmlspecialchars($vmAccountEmail !== '' ? $vmAccountEmail : t('my_phone.email_placeholder')); ?>">
-                        <small class="u-fs-11 u-muted"><?php echo t('my_phone.vm_email_help'); ?></small>
-                    </div>
-                </div>
-                <div class="my-phone-vm-grid u-fs-12 u-mt-12">
-                    <div class="u-d-flex u-col u-gap-6">
-                        <div class="u-fw-700 u-fs-11"><?php echo t('my_phone.vm_notify_title'); ?></div>
-                    <label class="u-flex-center u-gap-8 u-pointer u-m-0">
-                        <input type="checkbox" name="voicemail_email_notify" value="1" <?php echo $vmNotify ? 'checked' : ''; ?> class="u-accent">
-                        <span><?php echo t('my_phone.vm_email_notify'); ?></span>
-                    </label>
-                    <label class="u-flex-center u-gap-8 u-pointer u-m-0">
-                        <input type="checkbox" name="voicemail_attach_audio" value="1" <?php echo $vmAttach ? 'checked' : ''; ?> class="u-accent">
-                        <span><?php echo t('my_phone.vm_attach'); ?></span>
-                    </label>
-                    </div>
-                    <div class="u-d-flex u-col u-gap-6">
-                        <div class="u-fw-700 u-fs-11"><?php echo t('my_phone.vm_forward_title'); ?></div>
-                    <label class="u-flex-center u-gap-8 u-pointer u-m-0">
-                        <input type="checkbox" name="vm_on_noanswer" value="1" <?php echo $vmNa ? 'checked' : ''; ?> class="u-accent">
-                        <span><?php echo t('my_phone.vm_on_noanswer'); ?></span>
-                    </label>
-                    <label class="u-flex-center u-gap-8 u-pointer u-m-0">
-                        <input type="checkbox" name="vm_on_busy" value="1" <?php echo $vmBusy ? 'checked' : ''; ?> class="u-accent">
-                        <span><?php echo t('my_phone.vm_on_busy'); ?></span>
-                    </label>
-                    <label class="u-flex-center u-gap-8 u-pointer u-m-0">
-                        <input type="checkbox" name="vm_on_unavail" value="1" <?php echo $vmUnavail ? 'checked' : ''; ?> class="u-accent">
-                        <span><?php echo t('my_phone.vm_on_unavail'); ?></span>
-                    </label>
-                    <label class="u-flex-center u-gap-8 u-pointer u-m-0">
-                        <input type="checkbox" name="vm_always" value="1" <?php echo $vmAlways ? 'checked' : ''; ?> class="u-accent">
-                        <span><?php echo t('my_phone.vm_always'); ?></span>
-                    </label>
-                    </div>
-                </div>
-                <?php if (hasModulePermission('my_phone', 'edit')): ?>
-                    <button type="submit" class="btn btn-primary btn-sm u-mt-16 u-r-8 u-fw-700">
-                        <i class="fas fa-check"></i> <?php echo t('my_phone.btn_save_settings'); ?>
-                    </button>
-                <?php endif; ?>
-            </form>
 
             <!-- Info card -->
             <div class="u-bg-bg-input u-bd-1-solid-border-color u-r-12 u-p-12-16 u-mb-16 u-d-flex u-ai-center u-jc-space-between u-wrap u-gap-12 u-fs-12">
@@ -849,6 +791,80 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
         <?php endif; ?>
     <?php endif; ?>
     </div><!-- /tabbed-page: title, tabs and panes in one card (like Time Plan) -->
+
+<?php if (!empty($ext) && !$isFaxUser): ?>
+<!-- Voicemail Settings Modal -->
+<div class="modal-overlay" id="voicemailSettingsModal">
+    <div class="modal-card">
+        <div class="modal-header">
+            <h3 class="u-title"><i class="fas fa-sliders-h u-primary"></i> <?php echo t('my_phone.vm_settings_title'); ?></h3>
+            <button type="button" class="btn btn-secondary u-btn-pad" onclick="UIHelper.closeOverlayModal('voicemailSettingsModal')"><i class="fas fa-times"></i></button>
+        </div>
+        <form method="POST" action="/my-phone">
+            <input type="hidden" name="action" value="save_voicemail">
+            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token'] ?? ''); ?>">
+            <div class="modal-body">
+                <div class="u-flex-between u-mb-12 u-wrap u-gap-8">
+                    <span class="u-fs-12 u-muted"><?php echo t('my_phone.vm_desc'); ?></span>
+                    <label class="u-flex-center u-fs-12 u-gap-6 u-pointer u-m-0">
+                        <input type="checkbox" name="voicemail_enabled" value="1" <?php echo $vmEnabled ? 'checked' : ''; ?> class="u-accent">
+                        <span class="u-fw-600"><?php echo t('my_phone.enabled'); ?></span>
+                    </label>
+                </div>
+                <div class="my-phone-vm-grid">
+                    <div class="form-group u-mb-0">
+                        <label class="form-label u-fs-11 u-mb-4"><?php echo t('my_phone.vm_pin'); ?></label>
+                        <input type="password" name="voicemail_pin" value="" autocomplete="new-password" inputmode="numeric" class="form-control form-control-sm u-fs-12" placeholder="<?php echo t('my_phone.vm_pin_keep'); ?>">
+                    </div>
+                    <div class="form-group u-mb-0">
+                        <label class="form-label u-fs-11 u-mb-4"><?php echo t('my_phone.vm_email'); ?></label>
+                        <input type="email" name="voicemail_email" value="<?php echo htmlspecialchars($vmEmail); ?>" class="form-control form-control-sm u-fs-12" placeholder="<?php echo htmlspecialchars($vmAccountEmail !== '' ? $vmAccountEmail : t('my_phone.email_placeholder')); ?>">
+                        <small class="u-fs-11 u-muted"><?php echo t('my_phone.vm_email_help'); ?></small>
+                    </div>
+                </div>
+                <div class="my-phone-vm-grid u-fs-12 u-mt-12">
+                    <div class="u-d-flex u-col u-gap-6">
+                        <div class="u-fw-700 u-fs-11"><?php echo t('my_phone.vm_notify_title'); ?></div>
+                        <label class="u-flex-center u-gap-8 u-pointer u-m-0">
+                            <input type="checkbox" name="voicemail_email_notify" value="1" <?php echo $vmNotify ? 'checked' : ''; ?> class="u-accent">
+                            <span><?php echo t('my_phone.vm_email_notify'); ?></span>
+                        </label>
+                        <label class="u-flex-center u-gap-8 u-pointer u-m-0">
+                            <input type="checkbox" name="voicemail_attach_audio" value="1" <?php echo $vmAttach ? 'checked' : ''; ?> class="u-accent">
+                            <span><?php echo t('my_phone.vm_attach'); ?></span>
+                        </label>
+                    </div>
+                    <div class="u-d-flex u-col u-gap-6">
+                        <div class="u-fw-700 u-fs-11"><?php echo t('my_phone.vm_forward_title'); ?></div>
+                        <label class="u-flex-center u-gap-8 u-pointer u-m-0">
+                            <input type="checkbox" name="vm_on_noanswer" value="1" <?php echo $vmNa ? 'checked' : ''; ?> class="u-accent">
+                            <span><?php echo t('my_phone.vm_on_noanswer'); ?></span>
+                        </label>
+                        <label class="u-flex-center u-gap-8 u-pointer u-m-0">
+                            <input type="checkbox" name="vm_on_busy" value="1" <?php echo $vmBusy ? 'checked' : ''; ?> class="u-accent">
+                            <span><?php echo t('my_phone.vm_on_busy'); ?></span>
+                        </label>
+                        <label class="u-flex-center u-gap-8 u-pointer u-m-0">
+                            <input type="checkbox" name="vm_on_unavail" value="1" <?php echo $vmUnavail ? 'checked' : ''; ?> class="u-accent">
+                            <span><?php echo t('my_phone.vm_on_unavail'); ?></span>
+                        </label>
+                        <label class="u-flex-center u-gap-8 u-pointer u-m-0">
+                            <input type="checkbox" name="vm_always" value="1" <?php echo $vmAlways ? 'checked' : ''; ?> class="u-accent">
+                            <span><?php echo t('my_phone.vm_always'); ?></span>
+                        </label>
+                    </div>
+                </div>
+            </div>
+            <?php echo uiModalFooter(
+                "UIHelper.closeOverlayModal('voicemailSettingsModal')",
+                hasModulePermission('my_phone', 'edit') ? t('my_phone.btn_save_settings') : false,
+                '',
+                'fa-check'
+            ); ?>
+        </form>
+    </div>
+</div>
+<?php endif; ?>
 
 <!-- WaveSurfer audio player modal (component shared with the CDR reports) -->
 <?php require dirname(__DIR__, 2) . '/cdr_audio_player.php'; ?>

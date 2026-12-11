@@ -128,13 +128,19 @@ class DashboardRepository extends BaseRepository
             $mail_relay_display = trim((string)shell_exec('postconf -h relayhost 2>/dev/null')) ?: null;
         }
 
+        $rawAstVersion = trim((string)shell_exec("asterisk -rx 'core show version' | head -1")) ?: 'Asterisk';
+        $shortAstVersion = preg_match('/^Asterisk\s+([0-9]+(?:\.[0-9]+){1,3})/i', $rawAstVersion, $vm)
+            ? 'Asterisk ' . $vm[1]
+            : trim((string)preg_replace('/\s+built\s+by\s+.*$/i', '', $rawAstVersion));
+
         return [
             'is_asterisk_running' => !empty($ast_pids),
             'mail_relay_host' => $mail_relay_display,
             'ram_info' => trim((string)shell_exec("free -m | awk '/Mem:/ {print $3\" / \"$2\" MB (\"int($3/$2*100)\"%)\"}'")) ?: 'N/A',
             'disk_info' => trim((string)shell_exec("df -h / | awk 'NR==2 {print $3\" / \"$2\" (\"$5\")\"}'")) ?: 'N/A',
             'uptime_info' => trim((string)shell_exec('uptime -p')) ?: 'N/A',
-            'asterisk_version' => trim((string)shell_exec("asterisk -rx 'core show version' | head -1")) ?: 'Asterisk',
+            'asterisk_version' => $shortAstVersion !== '' ? $shortAstVersion : 'Asterisk',
+            'asterisk_version_full' => $rawAstVersion,
         ];
     }
 }

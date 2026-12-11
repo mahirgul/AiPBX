@@ -146,7 +146,7 @@ window.DASHBOARD_PAGE = {
         <div class="u-d-grid u-gtc-1fr-1fr u-gap-12">
             <div class="u-bg-bg-input u-bd-1-solid-border-color u-p-12-16 u-r-12">
                 <div class="u-muted u-fw-600 u-fs-11"><?php echo t('dashboard.metric_version'); ?></div>
-                <div class="u-fs-14 u-fw-700 u-primary u-mt-2"><?php echo htmlspecialchars($asterisk_version); ?></div>
+                <div class="u-fs-14 u-fw-700 u-primary u-mt-2" title="<?php echo htmlspecialchars($asterisk_version_full ?? $asterisk_version); ?>"><?php echo htmlspecialchars($asterisk_version); ?></div>
             </div>
             <div class="u-bg-bg-input u-bd-1-solid-border-color u-p-12-16 u-r-12">
                 <div class="u-muted u-fw-600 u-fs-11"><?php echo t('dashboard.metric_ram'); ?></div>
