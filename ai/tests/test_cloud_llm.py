@@ -148,6 +148,27 @@ class CloudLlmTest(unittest.TestCase):
             with self.assertRaises(ValueError, msg=url):
                 cloud_llm.assert_public_url(url, resolve=False, allow_private=allow_priv, allow_loopback=allow_priv)
 
+    def test_assert_public_url_blocks_private_and_loopback_when_disallowed(self):
+        for private_url in (
+            "http://10.0.0.5:11434/v1",
+            "https://192.168.1.10/v1",
+            "http://172.16.0.1/v1",
+        ):
+            with self.assertRaises(ValueError, msg=private_url):
+                cloud_llm.assert_public_url(private_url, resolve=False, allow_private=False, allow_loopback=False)
+
+        for loopback_url in (
+            "http://127.0.0.1:8080/v1",
+            "http://[::1]:11434/v1",
+        ):
+            with self.assertRaises(ValueError, msg=loopback_url):
+                cloud_llm.assert_public_url(loopback_url, resolve=False, allow_private=True, allow_loopback=False)
+
+        # Cloud provider with custom base_url must still reject private/loopback SSRF targets
+        for bad_base in ("http://127.0.0.1:8080/v1", "http://169.254.169.254/latest", "http://10.0.0.5/v1"):
+            with self.assertRaises(ValueError, msg=bad_base):
+                cloud_llm.validate({"provider": "qwen", "api_key": "sk-qwen-123456", "base_url": bad_base})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -16,6 +16,8 @@ require_once dirname(__DIR__, 2) . '/auth.php';
  */
 final class RoleMatrixTest extends TestCase
 {
+    use \ResetsSuperglobals;
+
     private const ROOT = __DIR__ . '/../..';
 
     /** Pages that are not permission-controlled modules (login flow, own account, OAuth, SAML). */

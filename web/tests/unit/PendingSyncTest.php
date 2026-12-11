@@ -17,6 +17,8 @@ require_once dirname(__DIR__, 2) . '/auth.php';
  */
 final class PendingSyncTest extends TestCase
 {
+    use \ResetsSuperglobals;
+
     protected function setUp(): void
     {
         Fixtures::load();

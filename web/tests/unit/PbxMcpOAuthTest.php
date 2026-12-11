@@ -8,6 +8,8 @@ require_once dirname(__DIR__, 3) . '/plugins/pbx-mcp/PbxMcpServer.php';
 
 final class PbxMcpOAuthTest extends TestCase
 {
+    use \ResetsSuperglobals;
+
     public function testIntrospectionRequiresActiveTokenForExactIssuerAndAudience(): void
     {
         $config = ['issuer' => 'https://issuer.example', 'resource' => 'https://pbx.example/api/plugins/pbx-mcp', 'subjects' => ['tester' => 42]];

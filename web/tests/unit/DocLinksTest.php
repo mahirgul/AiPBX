@@ -9,6 +9,8 @@ require_once dirname(__DIR__, 2) . '/src/services/DocsService.php';
 
 final class DocLinksTest extends TestCase
 {
+    use \ResetsSuperglobals;
+
     public function testEveryLinkNamesAnExistingDocumentAndHeading(): void
     {
         foreach (DOC_LINKS as $page => $target) {

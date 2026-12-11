@@ -74,21 +74,39 @@ final class ChatSecurityTest extends TestCase
 
     public function testValidateMobileTokenWithSecretKey(): void
     {
-        $payload = '1:' . (time() + 3600);
+        $exp = time() + 3600;
+        $payload = '1:' . $exp;
         $secretKey = getMobileTokenSecret();
         $sig = hash_hmac('sha256', $payload, $secretKey);
         $token = base64_encode($payload . ':' . $sig);
 
-        $this->assertNotEmpty($token);
+        $decoded = base64_decode($token, true);
+        $this->assertNotFalse($decoded);
+        $parts = explode(':', $decoded);
+        $this->assertCount(3, $parts);
+        $this->assertSame('1', $parts[0]);
+        $this->assertSame((string)$exp, $parts[1]);
+        $this->assertTrue(hash_equals($sig, $parts[2]));
     }
 
-    public function testValidateMobileTokenRejectsTamperedSignature(): void
+    public function testValidateMobileTokenRejectsTamperedAndExpiredTokens(): void
     {
+        $secretKey = getMobileTokenSecret();
+
+        // Tampered signature
         $payload = '1:' . (time() + 3600);
         $tamperedSig = hash_hmac('sha256', $payload, 'wrong_key_12345');
-        $token = base64_encode($payload . ':' . $tamperedSig);
+        $this->assertNull(validateMobileToken(base64_encode($payload . ':' . $tamperedSig)));
 
-        $this->assertNull(validateMobileToken($token));
+        // Expired token with valid signature
+        $expiredPayload = '1:' . (time() - 60);
+        $expiredSig = hash_hmac('sha256', $expiredPayload, $secretKey);
+        $this->assertNull(validateMobileToken(base64_encode($expiredPayload . ':' . $expiredSig)));
+
+        // Malformed inputs
+        $this->assertNull(validateMobileToken(''));
+        $this->assertNull(validateMobileToken('not-valid-base64!!!'));
+        $this->assertNull(validateMobileToken(base64_encode('only:two')));
     }
 
     public function testLiveApiNonParticipantCannotReadMessages(): void
