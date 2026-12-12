@@ -26,8 +26,10 @@ final class AiGatewayTest extends TestCase
         TtsHttp::$transport=null;putenv('AIPBX_AI_TOKEN_FILE');unlink($this->token);$db=getDB();
         $db->prepare('DELETE FROM ai_gateway_tickets WHERE user_id=?')->execute([$this->uid]);
         $db->prepare('DELETE FROM sys_users WHERE id=?')->execute([$this->uid]);
+        setSystemSetting('privacy_block_cloud_ai', '0');
         $db->exec('DELETE FROM sys_settings');$q=$db->prepare('INSERT INTO sys_settings VALUES (?,?)');
         foreach($this->settings as $r)$q->execute([$r['setting_key'],$r['setting_value']]);
+        PluginManager::resetCache();
         $db->exec("DELETE FROM sys_plugins WHERE slug IN ('ailocal','aicloud','pbx-assistant','ai-knowledge')");
         foreach($this->plugins as $r)$db->prepare('INSERT INTO sys_plugins (`'.implode('`,`',array_keys($r)).'`) VALUES ('.implode(',',array_fill(0,count($r),'?')).')')->execute(array_values($r));
         $_SESSION=$this->session;

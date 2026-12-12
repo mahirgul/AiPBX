@@ -43,6 +43,7 @@ final class AiPhase5LiveVoiceTest extends TestCase
         $db->exec("DELETE FROM ai_bindings WHERE feature = 'ai_app' OR (feature = 'panel_default' AND scope_ref IN ('local','cloud'))");
         $db->exec("DELETE FROM sys_pending_sync WHERE entity_type IN ('ai_app','ai_agent','privacy')");
         if ($this->origPrivacy === null) {
+            setSystemSetting('privacy_block_cloud_ai', '0');
             $db->exec("DELETE FROM sys_settings WHERE setting_key = 'privacy_block_cloud_ai'");
         } else {
             setSystemSetting('privacy_block_cloud_ai', $this->origPrivacy);
