@@ -239,6 +239,8 @@ final class AiAppServiceTest extends TestCase
         $db = getDB();
         $before = $db->query("SELECT setting_key, setting_value FROM sys_settings WHERE setting_key LIKE 'ai_tts.deepgram.%'")->fetchAll(PDO::FETCH_KEY_PAIR);
         try {
+            SecretBox::useKey(str_repeat('k', 32));
+            $db->exec("DELETE FROM sys_settings WHERE setting_key LIKE 'ai_tts.deepgram.%'");
             CloudAiService::save('deepgram', ['api_key' => 'dg-test-key-123']);
             $v = AiAppService::validate(self::requestsForm(['stt_model' => 'cloud:deepgram', 'stt_lang' => 'de']));
             $cfg = AiAppService::serviceConfig(['id' => 1, 'title' => 'x', 'model_id' => 'ema-lightning', 'speed' => '1'] + $v);

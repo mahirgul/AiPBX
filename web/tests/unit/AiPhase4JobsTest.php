@@ -208,6 +208,7 @@ final class AiPhase4JobsTest extends TestCase
         $db = getDB();
         $prevVmPlugin = $db->query("SELECT enabled FROM sys_plugins WHERE slug = 'ai-voicemail'")->fetchColumn();
         $db->exec("UPDATE sys_plugins SET enabled = 1 WHERE slug = 'ai-voicemail'");
+        PluginManager::resetCache();
         $db->exec("INSERT INTO sys_settings (setting_key, setting_value) VALUES ('ai_vm_transcribe', '1') ON DUPLICATE KEY UPDATE setting_value = '1'");
 
         try {
@@ -239,6 +240,7 @@ final class AiPhase4JobsTest extends TestCase
             if ($prevVmPlugin !== false) {
                 $db->prepare("UPDATE sys_plugins SET enabled = ? WHERE slug = 'ai-voicemail'")->execute([(int) $prevVmPlugin]);
             }
+            PluginManager::resetCache();
         }
     }
 
@@ -250,6 +252,7 @@ final class AiPhase4JobsTest extends TestCase
         $db->beginTransaction();
         try {
             $db->exec("UPDATE sys_plugins SET enabled = 1 WHERE slug = 'ai-voicemail'");
+            PluginManager::resetCache();
             $db->exec("INSERT INTO sys_settings (setting_key, setting_value) VALUES ('ai_vm_transcribe', '1')
                 ON DUPLICATE KEY UPDATE setting_value = '1'");
             AiBindingService::save('ai_voicemail', 'stt', '');
@@ -270,6 +273,7 @@ final class AiPhase4JobsTest extends TestCase
             VoicemailAiService::processJob($job);
         } finally {
             $db->rollBack();
+            PluginManager::resetCache();
             unlink($base . '.WAV');
             unlink($base . '.txt');
             unlink($base);
