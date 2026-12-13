@@ -11,10 +11,14 @@ final class AiAppServiceTest extends TestCase
 {
     /** @var array<string, int|false> */
     private array $prevPlugins = [];
+    private ?string $prevPrivacyBlockCloudAi = null;
 
     protected function setUp(): void
     {
         $db = getDB();
+        $val = $db->query("SELECT setting_value FROM sys_settings WHERE setting_key = 'privacy_block_cloud_ai'")->fetchColumn();
+        $this->prevPrivacyBlockCloudAi = $val === false ? null : (string) $val;
+        setSystemSetting('privacy_block_cloud_ai', '0');
         foreach (['ailocal', 'aicloud'] as $slug) {
             $prev = $db->query("SELECT enabled FROM sys_plugins WHERE slug = '{$slug}'")->fetchColumn();
             $this->prevPlugins[$slug] = $prev === false ? false : (int) $prev;
@@ -30,6 +34,11 @@ final class AiAppServiceTest extends TestCase
         $db = getDB();
         $db->exec("DELETE FROM pbx_ai_apps WHERE title LIKE 'Test app%'");
         $db->exec("DELETE FROM sys_pending_sync WHERE entity_type = 'ai_app'");
+        if ($this->prevPrivacyBlockCloudAi === null) {
+            $db->exec("DELETE FROM sys_settings WHERE setting_key = 'privacy_block_cloud_ai'");
+        } else {
+            setSystemSetting('privacy_block_cloud_ai', $this->prevPrivacyBlockCloudAi);
+        }
         foreach ($this->prevPlugins as $slug => $prev) {
             if ($prev !== false) {
                 $db->prepare("UPDATE sys_plugins SET enabled = ? WHERE slug = ?")->execute([$prev, $slug]);
