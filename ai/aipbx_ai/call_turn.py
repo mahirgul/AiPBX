@@ -186,6 +186,8 @@ class CallTurn:
                     if dg_stream is not None:
                         dg_stream.send_audio(data)
                     reason = listener.feed(data, at)
+                    if reason is None and listener.heard and dg_stream is not None and dg_stream.speech_final_ready():
+                        reason = "speech_final"
         finally:
             session.listen_q = None
             if (reason is None or not listener.heard) and dg_stream is not None:

@@ -51,9 +51,23 @@ $rows = array_merge($cards, array_values(array_filter($system['interfaces'], fn(
             </form>
         </div>
     <?php endif; ?>
-    <?php if ($pending): ?>
-        <div class="alert alert-warning u-m-8-20">
-            <strong><i class="fas fa-hourglass-half"></i> <?php echo sprintf(t('netcfg.pending'), (int) ($change['seconds_left'] ?? 0)); ?></strong>
+    <?php if ($pending):
+        $newIp = (string) ($change['new_ip'] ?? '');
+        $oldIp = (string) ($change['old_ip'] ?? '');
+        $secsLeft = (int) ($change['seconds_left'] ?? 0);
+    ?>
+        <div id="netcfgPendingBanner" class="alert alert-warning u-m-8-20"
+            data-seconds-left="<?php echo $secsLeft; ?>"
+            data-pending-tpl="<?php echo h(t('netcfg.pending')); ?>"
+            data-new-ip="<?php echo h($newIp); ?>"
+            data-old-ip="<?php echo h($oldIp); ?>">
+            <strong><i class="fas fa-hourglass-half"></i> <span id="netcfgPendingText"><?php echo sprintf(t('netcfg.pending'), $secsLeft); ?></span></strong>
+            <?php if ($newIp !== '' && $newIp !== $oldIp && filter_var($newIp, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)): ?>
+                <div class="u-fs-12 u-mt-6">
+                    <i class="fas fa-arrow-up-right-from-square"></i>
+                    <a href="https://<?php echo h($newIp); ?>/network-settings#netcfg" target="_blank" rel="noopener noreferrer"><code>https://<?php echo h($newIp); ?>/network-settings#netcfg</code></a>
+                </div>
+            <?php endif; ?>
             <form method="POST" action="/network-settings#netcfg" class="u-flex-gap u-mt-8">
                 <input type="hidden" name="csrf_token" value="<?php echo h($csrf); ?>">
                 <button type="submit" name="netcfg_confirm" value="1" class="btn btn-primary btn-sm"><i class="fas fa-check"></i> <?php echo t('netcfg.confirm'); ?></button>
@@ -170,5 +184,6 @@ $rows = array_merge($cards, array_values(array_filter($system['interfaces'], fn(
         </form>
     </div>
 </div>
+<script src="<?php echo asset('/assets/js/network_settings.js'); ?>"></script>
 
 

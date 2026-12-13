@@ -2,12 +2,11 @@
 
 require_once dirname(__DIR__) . '/PbxMcpAdmin.php';
 
-$mcpEscape = static fn($value): string => htmlspecialchars((string) $value, ENT_QUOTES);
 $mcpKeys = PbxMcpAdmin::keys();
 $mcpNewToken = PbxMcpAdmin::createdToken();
 $mcpTools = PbxMcpQueries::enabledTools(PbxMcpQueries::savedToolSelection());
 $mcpRenderPolicy = require __DIR__ . '/tool_policy.php';
-$mcpCsrf = $mcpEscape(getCSRFToken());
+$mcpCsrf = h(getCSRFToken());
 $mcpOAuthConfigured = PbxMcpOAuth::configuration() !== null;
 $mcpPending = PbxMcpProposals::pending();
 
@@ -24,7 +23,7 @@ $pluginTabs = [
     <h2 class="u-fs-16 u-m-0-0-12"><?php echo t('pbx_mcp.connection'); ?></h2>
     <label class="form-label" for="mcp-endpoint"><?php echo t('pbx_mcp.endpoint'); ?></label>
     <div class="u-d-flex u-gap-8">
-        <input class="form-control" id="mcp-endpoint" type="text" value="<?php echo $mcpEscape(PbxMcpAdmin::endpoint()); ?>" readonly>
+        <input class="form-control" id="mcp-endpoint" type="text" value="<?php echo h(PbxMcpAdmin::endpoint()); ?>" readonly>
         <button class="btn btn-secondary btn-sm" type="button" onclick="UIHelper.copyToClipboard(document.getElementById('mcp-endpoint').value)">
             <?php echo t('common.copy'); ?>
         </button>
@@ -45,7 +44,7 @@ $pluginTabs = [
         <div class="alert alert-success">
             <label class="form-label" for="mcp-new-token"><?php echo t('api_keys.new_token_warning'); ?></label>
             <div class="u-d-flex u-gap-8">
-                <input class="form-control" id="mcp-new-token" type="text" readonly value="<?php echo $mcpEscape($mcpNewToken); ?>">
+                <input class="form-control" id="mcp-new-token" type="text" readonly value="<?php echo h($mcpNewToken); ?>">
                 <button class="btn btn-secondary btn-sm" type="button" onclick="UIHelper.copyToClipboard(document.getElementById('mcp-new-token').value)">
                     <?php echo t('common.copy'); ?>
                 </button>
@@ -54,7 +53,7 @@ $pluginTabs = [
     <?php endif; ?>
     <form method="post" autocomplete="off" class="u-mb-20">
         <input type="hidden" name="csrf_token" value="<?php echo $mcpCsrf; ?>">
-        <input type="hidden" name="creation_nonce" value="<?php echo $mcpEscape(PbxMcpAdmin::creationNonce()); ?>">
+        <input type="hidden" name="creation_nonce" value="<?php echo h(PbxMcpAdmin::creationNonce()); ?>">
         <div class="u-grid-2">
             <div class="form-group">
                 <label class="form-label" for="mcp-key-name"><?php echo t('api_keys.field_name'); ?></label>
@@ -81,7 +80,7 @@ $pluginTabs = [
         </div>
         <details class="u-mb-12">
             <summary><?php echo t('pbx_mcp.key_tools'); ?></summary>
-            <?php $mcpRenderPolicy(null, $mcpEscape, false); ?>
+            <?php $mcpRenderPolicy(null, false); ?>
         </details>
         <button type="submit" class="btn btn-primary btn-sm" name="mcp_action" value="create_key"><?php echo t('api_keys.btn_create_submit'); ?></button>
     </form>
@@ -97,11 +96,11 @@ $pluginTabs = [
         $mcpPolicy = PbxMcpAccess::keySelection($mcpKey['scopes']);
         ?>
         <tr>
-            <td><?php echo $mcpEscape($mcpKey['name']); ?><br><code><?php echo $mcpEscape($mcpKey['token_prefix']); ?></code></td>
+            <td><?php echo h($mcpKey['name']); ?><br><code><?php echo h($mcpKey['token_prefix']); ?></code></td>
             <td><?php echo t($mcpKeyStatus); ?></td>
-            <td><?php echo $mcpEscape($mcpKey['expires_at'] ?? t('pbx_mcp.never')); ?></td>
-            <td><?php echo $mcpEscape($mcpKey['allowed_ips'] ?: t('api_keys.any_ip')); ?><br><?php echo sprintf(t('pbx_mcp.requests_per_minute'), (int) $mcpKey['rate_limit_per_min']); ?></td>
-            <td><?php echo $mcpEscape($mcpKey['last_used_at'] ?? t('pbx_mcp.never')); ?></td>
+            <td><?php echo h($mcpKey['expires_at'] ?? t('pbx_mcp.never')); ?></td>
+            <td><?php echo h($mcpKey['allowed_ips'] ?: t('api_keys.any_ip')); ?><br><?php echo sprintf(t('pbx_mcp.requests_per_minute'), (int) $mcpKey['rate_limit_per_min']); ?></td>
+            <td><?php echo h($mcpKey['last_used_at'] ?? t('pbx_mcp.never')); ?></td>
             <?php $mcpKeyCallControl = PbxMcpAccess::hasCallControl($mcpKey['scopes']); ?>
             <td>
                 <details>
@@ -115,13 +114,13 @@ $pluginTabs = [
                         <input type="hidden" name="csrf_token" value="<?php echo $mcpCsrf; ?>">
                         <input type="hidden" name="token_id" value="<?php echo (int) $mcpKey['id']; ?>">
                         <input type="hidden" name="mcp_action" value="save_key_tools">
-                        <?php $mcpRenderPolicy($mcpPolicy, $mcpEscape, $mcpKeyCallControl); ?>
+                        <?php $mcpRenderPolicy($mcpPolicy, $mcpKeyCallControl); ?>
                         <?php echo uiSaveButton(); ?>
                     </form>
                 </details>
             </td>
             <td>
-                <form method="post" onsubmit="return confirm(this.dataset.confirm)" data-confirm="<?php echo $mcpEscape(t('api_keys.confirm_revoke')); ?>">
+                <form method="post" onsubmit="return confirm(this.dataset.confirm)" data-confirm="<?php echo h(t('api_keys.confirm_revoke')); ?>">
                     <input type="hidden" name="csrf_token" value="<?php echo $mcpCsrf; ?>">
                     <input type="hidden" name="token_id" value="<?php echo (int) $mcpKey['id']; ?>">
                     <button type="submit" class="btn btn-danger btn-xs" name="mcp_action" value="revoke_key"><?php echo t('pbx_mcp.revoke'); ?></button>
@@ -141,7 +140,7 @@ $pluginTabs = [
         <div class="u-grid-2 u-mb-12">
             <?php foreach (array_keys(PbxMcpQueries::TOOLS) as $mcpName): ?>
                 <label class="u-d-inline-flex u-ai-center u-gap-8">
-                    <input type="checkbox" name="tools[]" value="<?php echo $mcpEscape($mcpName); ?>" <?php echo isset($mcpTools[$mcpName]) ? 'checked' : ''; ?>>
+                    <input type="checkbox" name="tools[]" value="<?php echo h($mcpName); ?>" <?php echo isset($mcpTools[$mcpName]) ? 'checked' : ''; ?>>
                     <?php echo t('pbx_mcp.tool_' . $mcpName); ?>
                 </label>
             <?php endforeach; ?>
@@ -175,7 +174,7 @@ $pluginTabs = [
             <div class="u-grid-2 u-mb-12">
                 <?php foreach (array_keys(PbxMcpCallControl::TOOLS) as $mcpCallTool): ?>
                     <label class="u-d-inline-flex u-ai-center u-gap-8">
-                        <input type="checkbox" name="call_control_tools[]" value="<?php echo $mcpEscape($mcpCallTool); ?>" <?php echo in_array($mcpCallTool, $mcpCallTools, true) ? 'checked' : ''; ?>>
+                        <input type="checkbox" name="call_control_tools[]" value="<?php echo h($mcpCallTool); ?>" <?php echo in_array($mcpCallTool, $mcpCallTools, true) ? 'checked' : ''; ?>>
                         <?php echo t('pbx_mcp.tool_' . $mcpCallTool); ?>
                     </label>
                 <?php endforeach; ?>
@@ -195,7 +194,7 @@ $pluginTabs = [
             <select class="form-control" id="mcp-write-mode" name="write_mode">
                 <?php $mcpWriteMode = PbxMcpProposals::mode(); ?>
                 <?php foreach (PbxMcpProposals::MODES as $mcpMode): ?>
-                    <option value="<?php echo $mcpEscape($mcpMode); ?>" <?php echo $mcpMode === $mcpWriteMode ? 'selected' : ''; ?>>
+                    <option value="<?php echo h($mcpMode); ?>" <?php echo $mcpMode === $mcpWriteMode ? 'selected' : ''; ?>>
                         <?php echo t('pbx_mcp.write_mode_' . $mcpMode); ?>
                     </option>
                 <?php endforeach; ?>
@@ -211,14 +210,14 @@ $pluginTabs = [
     <?php foreach ($mcpPending as $mcpEntry): ?>
         <?php $mcpProposal = $mcpEntry['value']; ?>
         <tr>
-            <td><?php echo $mcpEscape($mcpProposal['extension']); ?></td>
+            <td><?php echo h($mcpProposal['extension']); ?></td>
             <td><?php echo t($mcpProposal['previous'] ? 'common.active' : 'common.passive'); ?> → <?php echo t($mcpProposal['enabled'] ? 'common.active' : 'common.passive'); ?></td>
             <td><?php echo (int) $mcpProposal['requester']; ?></td>
-            <td><?php echo $mcpEscape(date('Y-m-d H:i:s', (int) $mcpProposal['expires'])); ?></td>
+            <td><?php echo h(date('Y-m-d H:i:s', (int) $mcpProposal['expires'])); ?></td>
             <td>
                 <form method="post" class="u-d-flex u-gap-8">
                     <input type="hidden" name="csrf_token" value="<?php echo $mcpCsrf; ?>">
-                    <input type="hidden" name="proposal_id" value="<?php echo $mcpEscape($mcpEntry['key']); ?>">
+                    <input type="hidden" name="proposal_id" value="<?php echo h($mcpEntry['key']); ?>">
                     <button type="submit" class="btn btn-primary btn-xs" name="mcp_action" value="approve_proposal"><?php echo t('pbx_mcp.approve'); ?></button>
                     <button type="submit" class="btn btn-secondary btn-xs" name="mcp_action" value="reject_proposal"><?php echo t('pbx_mcp.reject'); ?></button>
                 </form>

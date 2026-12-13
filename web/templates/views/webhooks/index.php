@@ -27,7 +27,7 @@
 <?php echo uiPageHeaderClose(); ?>
 <?php echo uiHelpBoxOpen('webhooksHelpBox', t('common.module_guide')); ?><?php echo t('webhooks.help_body'); ?><?php echo uiHelpBoxClose(); ?>
 
-    <div id="createWebhookBox" style="display: none; padding: 20px; border-bottom: 1px solid var(--border-color); background: var(--bg-subtle, rgba(2,132,199,0.04));">
+    <div id="createWebhookBox" class="ui-surface-drawer" style="display: none;">
         <form method="POST">
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
             <input type="hidden" name="save_webhook" value="1">

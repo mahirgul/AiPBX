@@ -166,7 +166,7 @@
                     <small class="u-hint u-fs-11"><?php echo t('outbound.internal_help'); ?></small>
                 </div>
 
-                <div class="form-group u-mt-10" style="border: 1px dashed var(--border-color); border-radius: 6px; padding: 12px; background: rgba(var(--primary-rgb, 46, 125, 246), 0.03);">
+                <div class="form-group u-mt-10 ui-surface-box-dashed">
                     <label class="form-label u-check-label u-mb-6">
                         <input type="checkbox" name="is_emergency" id="modal_is_emergency" value="1" class="u-check" onchange="toggleEmergencyFields(this.checked)">
                         <span class="u-fw-600"><i class="fas fa-ambulance text-danger"></i> <?php echo t('outbound.field_is_emergency'); ?></span>

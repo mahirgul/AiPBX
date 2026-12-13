@@ -158,12 +158,21 @@ function appendMessageToUI(msg, replaceEl) {
         </div>
     ` : '';
 
+    const winMin = Number(window.CHAT_DELETE_WINDOW || 0);
+    let withinDeleteWindow = true;
+    if (winMin > 0 && msg.created_at) {
+        const sentMs = Date.parse(String(msg.created_at).replace(' ', 'T'));
+        if (!Number.isNaN(sentMs)) {
+            withinDeleteWindow = (Date.now() - sentMs) <= (winMin * 60 * 1000);
+        }
+    }
+
     msgRow.innerHTML = `
         <div class="chat-bubble${isMe ? ' is-own' : ''}">
             ${senderHeader}
             ${contentHtml}
             <div class="u-d-flex u-ai-center u-jc-flex-end u-gap-4 u-mt-4 u-fs-10-5 u-opacity-0-8">
-                ${isMe && !msg.is_deleted && msg.id ? `<button type="button" class="chat-msg-delete" title="${escapeHtml(__('js.chat.delete_msg'))}" aria-label="${escapeHtml(__('js.chat.delete_msg'))}" onclick="deleteChatMessage(${Number(msg.id)})"><i class="fas fa-trash-alt"></i></button>` : ''}
+                ${isMe && !msg.is_deleted && msg.id && withinDeleteWindow ? `<button type="button" class="chat-msg-delete" title="${escapeHtml(__('js.chat.delete_msg'))}" aria-label="${escapeHtml(__('js.chat.delete_msg'))}" onclick="deleteChatMessage(${Number(msg.id)})"><i class="fas fa-trash-alt"></i></button>` : ''}
                 <span>${formatTime(msg.created_at)}</span>
                 ${isMe && !msg.is_deleted ? `<span class="msg-tick" data-msg-id="${msg.id}">${tickHtml(msg.status || statusFromReceipts(msg.id))}</span>` : ''}
             </div>

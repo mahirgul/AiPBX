@@ -1,11 +1,31 @@
-"""Buffered server-side WebSocket reads shared by the two clients."""
+"""Buffered server-side WebSocket reads and client frame builder shared by the WS clients."""
 
 import base64
 import hashlib
+import os
+import struct
 
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 _MAX_HEADER = 16 * 1024
 _MAX_FRAME = 16 * 1024 * 1024
+
+
+def ws_frame(opcode: int, payload: bytes) -> bytes:
+    """Build a masked client-to-server RFC 6455 WebSocket frame."""
+    n = len(payload)
+    header = bytearray([0x80 | (opcode & 0x0F)])
+    if n < 126:
+        header.append(0x80 | n)
+    elif n < 65536:
+        header.append(0x80 | 126)
+        header.extend(struct.pack("!H", n))
+    else:
+        header.append(0x80 | 127)
+        header.extend(struct.pack("!Q", n))
+    mask = os.urandom(4)
+    header.extend(mask)
+    masked = bytes(b ^ mask[i & 3] for i, b in enumerate(payload))
+    return bytes(header) + masked
 
 
 class WebSocketReader:

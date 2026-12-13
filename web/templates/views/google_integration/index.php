@@ -27,10 +27,10 @@ $redirect_uri = $settings['redirect_uri'] ?? '';
         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
         <input type="hidden" name="action" value="save_settings">
 
-        <div style="background: var(--bg-hover, rgba(0,0,0,0.02)); border: 1px solid var(--border-color); border-radius: 8px; padding: 14px 18px; margin-bottom: 20px; display: flex; align-items: center; justify-content: space-between;">
+        <div class="ui-surface-box u-mb-20 u-flex-between">
             <div>
                 <label class="u-fs-14 u-fw-700 u-pointer u-m-0" for="googleOauthToggle" style="display: block;">
-                    <i class="fas fa-power-off" style="color: <?php echo $raw_enabled ? '#10b981' : 'var(--text-muted)'; ?>; margin-right: 6px;"></i>
+                    <i class="fas fa-power-off u-mr-6 <?php echo $raw_enabled ? 'u-success' : 'u-muted'; ?>"></i>
                     <?php echo t('google_integration.enable_label'); ?>
                 </label>
                 <small class="u-muted u-mt-4" style="display: block;">
@@ -72,7 +72,7 @@ $redirect_uri = $settings['redirect_uri'] ?? '';
                 <i class="fas fa-link u-primary"></i> <?php echo t('google_integration.redirect_uri_label'); ?>
             </label>
             <div class="u-flex-gap">
-                <input type="text" id="redirectUriInput" readonly class="form-control" value="<?php echo htmlspecialchars($redirect_uri); ?>" style="height: 40px; font-family: monospace; font-size: 13px; background: var(--bg-hover, rgba(0,0,0,0.03)); user-select: all;">
+                <input type="text" id="redirectUriInput" readonly class="form-control u-h-40 u-mono u-fs-13 u-bg-bg-input u-user-select-all" value="<?php echo htmlspecialchars($redirect_uri); ?>">
                 <button type="button" class="btn btn-secondary u-nowrap" onclick="copyRedirectUri()">
                     <i class="fas fa-copy"></i> <span id="copyBtnText"><?php echo t('common.copy'); ?></span>
                 </button>

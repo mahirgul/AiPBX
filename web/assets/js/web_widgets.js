@@ -5,7 +5,8 @@ var WIDGET_DEFAULTS = {
     external_number: '', outbound_route_id: 0, allowed_origins: '',
     call_enabled: 1, callback_enabled: 0, callback_prefixes: '', callback_cid: '',
     max_concurrent: 2, max_call_seconds: 900, ip_hourly_limit: 10, daily_limit: 0,
-    button_text: '', color: '#2563eb', position: 'right', language: 'en', ask_name: 0
+    button_text: '', color: '#2563eb', position: 'right', language: 'en', ask_name: 0,
+    time_group_id: 0, offline_message: ''
 };
 
 function fillWidgetForm(w) {
@@ -28,6 +29,8 @@ function fillWidgetForm(w) {
     set('widget_color', w.color);
     set('widget_position', w.position);
     set('widget_language', w.language);
+    set('widget_time_group_id', w.time_group_id || 0);
+    set('widget_offline_message', w.offline_message || '');
     check('widget_is_active', w.is_active);
     check('widget_call_enabled', w.call_enabled);
     check('widget_callback_enabled', w.callback_enabled);

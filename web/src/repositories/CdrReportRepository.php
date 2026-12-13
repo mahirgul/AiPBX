@@ -89,6 +89,16 @@ class CdrReportRepository extends BaseRepository
         } catch (\Throwable $e) {
             // fallback
         }
+        try {
+            $widgets = static::db()->query("SELECT number, name FROM pbx_web_widgets WHERE number IS NOT NULL AND number != ''")->fetchAll(PDO::FETCH_ASSOC);
+            foreach ($widgets as $w) {
+                if (!isset($didMap[$w['number']])) {
+                    $didMap[$w['number']] = $w['name'];
+                }
+            }
+        } catch (\Throwable $e) {
+            // web widgets table optional
+        }
 
         return static::$lookupMaps = [$userMap, $didMap];
     }
@@ -178,7 +188,7 @@ class CdrReportRepository extends BaseRepository
         return $rows;
     }
 
-    /** Trunk names and titles (pbx_trunks) for the filter and for labelling channels. */
+    /** Trunk names and titles (pbx_trunks + pbx_web_widgets) for the filter and for labelling channels. */
     public static function trunkTitles(): array
     {
         static $map = null;
@@ -190,6 +200,14 @@ class CdrReportRepository extends BaseRepository
                 }
             } catch (\Throwable $e) {
                 // no trunk table: channel names are shown as they are
+            }
+            try {
+                foreach (static::db()->query("SELECT id, name FROM pbx_web_widgets ORDER BY name")->fetchAll(PDO::FETCH_ASSOC) as $w) {
+                    $key = 'widget-' . (int) $w['id'];
+                    $map[$key] = trim((string) $w['name']) !== '' ? (string) $w['name'] : $key;
+                }
+            } catch (\Throwable $e) {
+                // web widgets table optional
             }
         }
         return $map;

@@ -15,6 +15,13 @@ class NetworkSettingsController extends BaseController
     {
         static::requireRole('admin');
 
+        if (($_GET['ajax'] ?? '') === 'netcfg_status') {
+            header('Content-Type: application/json; charset=utf-8');
+            header('Cache-Control: no-store');
+            echo json_encode(NetworkConfigService::status(), JSON_UNESCAPED_SLASHES);
+            return;
+        }
+
         $natResults = null;
         if (static::isPost() && ($_POST['action'] ?? '') === 'nat_check' && static::verifyCsrf()) {
             $natResults = NatDiagnosticsService::evaluate(NatDiagnosticsService::gather());

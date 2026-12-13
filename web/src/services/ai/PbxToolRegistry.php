@@ -8,6 +8,7 @@ require_once __DIR__ . '/../VoicemailService.php';
 require_once __DIR__ . '/../../queue_helper.php';
 require_once __DIR__ . '/../../repositories/MyPhoneRepository.php';
 require_once __DIR__ . '/ReminderService.php';
+require_once __DIR__ . '/AppointmentService.php';
 
 /**
  * Single source of truth for PBX tools exposed to AI assistants (local LLMs,
@@ -268,6 +269,73 @@ final class PbxToolRegistry
                     'required' => ['target_number'],
                 ],
             ],
+            [
+                'name' => 'appointment_check_availability',
+                'description' => 'Check available appointment time slots for a date (YYYY-MM-DD) without calendar clashes.',
+                'kind' => 'lookup',
+                'confirm' => false,
+                'permission' => 'everyone',
+                'parameters' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'date' => ['type' => 'string', 'description' => 'Date in YYYY-MM-DD format'],
+                        'duration_minutes' => ['type' => 'integer', 'description' => 'Slot duration in minutes (default 30)'],
+                        'extension' => ['type' => 'string', 'description' => 'Optional assigned staff extension'],
+                    ],
+                    'required' => ['date'],
+                ],
+            ],
+            [
+                'name' => 'appointment_book',
+                'description' => 'Book an appointment after checking for calendar clashes (requires caller confirmation).',
+                'kind' => 'action',
+                'confirm' => true,
+                'permission' => 'everyone',
+                'parameters' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'title' => ['type' => 'string', 'description' => 'Appointment reason or title'],
+                        'customer_name' => ['type' => 'string', 'description' => 'Caller full name'],
+                        'customer_phone' => ['type' => 'string', 'description' => 'Caller phone number'],
+                        'starts_at' => ['type' => 'string', 'description' => 'Start date and time in YYYY-MM-DD HH:MM format'],
+                        'duration_minutes' => ['type' => 'integer', 'description' => 'Duration in minutes (default 30)'],
+                        'assigned_extension' => ['type' => 'string', 'description' => 'Optional assigned staff extension'],
+                        'notes' => ['type' => 'string', 'description' => 'Optional notes'],
+                        'confirmed' => ['type' => 'boolean', 'description' => 'True only after the caller verbally confirmed'],
+                    ],
+                    'required' => ['starts_at', 'confirmed'],
+                ],
+            ],
+            [
+                'name' => 'appointment_list',
+                'description' => 'List upcoming scheduled or confirmed appointments.',
+                'kind' => 'lookup',
+                'confirm' => false,
+                'permission' => 'everyone',
+                'parameters' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'extension' => ['type' => 'string', 'description' => 'Optional staff extension filter'],
+                        'customer_phone' => ['type' => 'string', 'description' => 'Optional caller phone filter'],
+                    ],
+                    'required' => [],
+                ],
+            ],
+            [
+                'name' => 'appointment_cancel',
+                'description' => 'Cancel an existing appointment by ID.',
+                'kind' => 'action',
+                'confirm' => true,
+                'permission' => 'everyone',
+                'parameters' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'id' => ['type' => 'integer', 'description' => 'Appointment ID to cancel'],
+                        'confirmed' => ['type' => 'boolean', 'description' => 'True only after caller confirmation'],
+                    ],
+                    'required' => ['id', 'confirmed'],
+                ],
+            ],
         ];
     }
 
@@ -351,8 +419,93 @@ final class PbxToolRegistry
             'send_dtmf' => self::execSendDtmf($args, $context),
             'collect_dtmf' => self::execCollectDtmf($args),
             'dial_and_navigate' => self::execDialAndNavigate(['requester_ext' => $authExt] + $args, $context),
+            'appointment_check_availability' => self::execAppointmentAvailability($args),
+            'appointment_book' => self::execAppointmentBook($args, $context),
+            'appointment_list' => self::execAppointmentList($args, $context),
+            'appointment_cancel' => self::execAppointmentCancel($args, $context),
             default => ['ok' => false, 'kind' => 'lookup', 'text' => 'Unsupported tool'],
         };
+    }
+
+    /** @return array{ok: bool, kind: string, text: string} */
+    private static function execAppointmentAvailability(array $args): array
+    {
+        try {
+            $res = AppointmentService::checkAvailability(
+                (string) ($args['date'] ?? ''),
+                (int) ($args['duration_minutes'] ?? 30),
+                (string) ($args['extension'] ?? '')
+            );
+        } catch (\InvalidArgumentException $e) {
+            return ['ok' => false, 'kind' => 'lookup', 'text' => $e->getMessage()];
+        }
+        $slots = $res['available_slots'];
+        if ($slots === []) {
+            return ['ok' => true, 'kind' => 'lookup', 'text' => "No available slots on {$res['date']}."];
+        }
+        return [
+            'ok' => true,
+            'kind' => 'lookup',
+            'text' => sprintf('Available %d-min slots on %s: %s', $res['duration_minutes'], $res['date'], implode(', ', array_slice($slots, 0, 12))),
+        ];
+    }
+
+    /** @return array{ok: bool, kind: string, text: string} */
+    private static function execAppointmentBook(array $args, array $context): array
+    {
+        if (empty($args['confirmed'])) {
+            return ['ok' => false, 'kind' => 'action', 'text' => 'Caller confirmation is required before booking an appointment.'];
+        }
+        $phone = trim((string) ($args['customer_phone'] ?? ($context['caller_id'] ?? '')));
+        $res = AppointmentService::book([
+            'title' => (string) ($args['title'] ?? ''),
+            'customer_name' => (string) ($args['customer_name'] ?? ''),
+            'customer_phone' => $phone,
+            'starts_at' => (string) ($args['starts_at'] ?? ''),
+            'duration_minutes' => (int) ($args['duration_minutes'] ?? 30),
+            'assigned_extension' => (string) ($args['assigned_extension'] ?? ''),
+            'notes' => (string) ($args['notes'] ?? ''),
+            'source' => 'ai_voice',
+        ]);
+        if (empty($res['ok'])) {
+            return ['ok' => false, 'kind' => 'action', 'text' => (string) ($res['error'] ?? 'Could not book appointment.')];
+        }
+        $a = $res['appointment'];
+        return [
+            'ok' => true,
+            'kind' => 'action',
+            'text' => sprintf('Appointment #%d booked for %s (%s - %s).', $a['id'], $a['title'], $a['starts_at'], $a['ends_at']),
+        ];
+    }
+
+    /** @return array{ok: bool, kind: string, text: string} */
+    private static function execAppointmentList(array $args, array $context): array
+    {
+        $rows = AppointmentService::listUpcoming(
+            (string) ($args['extension'] ?? ''),
+            (string) ($args['customer_phone'] ?? ($context['caller_id'] ?? ''))
+        );
+        if ($rows === []) {
+            return ['ok' => true, 'kind' => 'lookup', 'text' => 'No upcoming appointments found.'];
+        }
+        $lines = [];
+        foreach ($rows as $r) {
+            $lines[] = sprintf('#%d %s (%s, %s)', (int) $r['id'], $r['title'], $r['starts_at'], $r['status']);
+        }
+        return ['ok' => true, 'kind' => 'lookup', 'text' => implode('; ', $lines)];
+    }
+
+    /** @return array{ok: bool, kind: string, text: string} */
+    private static function execAppointmentCancel(array $args, array $context): array
+    {
+        if (empty($args['confirmed'])) {
+            return ['ok' => false, 'kind' => 'action', 'text' => 'Caller confirmation is required before cancelling an appointment.'];
+        }
+        $res = AppointmentService::cancel((int) ($args['id'] ?? 0), (string) ($context['caller_id'] ?? ''));
+        if (empty($res['ok'])) {
+            return ['ok' => false, 'kind' => 'action', 'text' => (string) ($res['error'] ?? 'Appointment not found.')];
+        }
+        return ['ok' => true, 'kind' => 'action', 'text' => 'Appointment cancelled.'];
     }
 
     /** @return array{ok: bool, kind: string, text: string} */

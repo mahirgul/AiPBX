@@ -262,21 +262,7 @@ def _resolve_ws_endpoint(rc: dict[str, Any]) -> tuple[str, dict[str, str]]:
     return ws_url, {"Authorization": f"Bearer {api_key}"}
 
 
-def _ws_frame(opcode: int, payload: bytes) -> bytes:
-    n = len(payload)
-    header = bytearray([0x80 | (opcode & 0x0F)])
-    if n < 126:
-        header.append(0x80 | n)
-    elif n < 65536:
-        header.append(0x80 | 126)
-        header.extend(struct.pack("!H", n))
-    else:
-        header.append(0x80 | 127)
-        header.extend(struct.pack("!Q", n))
-    mask = os.urandom(4)
-    header.extend(mask)
-    masked = bytes(b ^ mask[i & 3] for i, b in enumerate(payload))
-    return bytes(header) + masked
+from .ws_reader import ws_frame as _ws_frame
 
 
 class _LockedSocket:

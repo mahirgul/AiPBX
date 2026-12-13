@@ -17,7 +17,7 @@ LAYERS = {
     "pbx_tools": 0,
     "farewell": 0,
     "intents": 0,
-    "deepgram_stream": 0,
+    "deepgram_stream": 1,
     "device": 0,
     "hf": 0,
     "sysinfo": 0,
