@@ -7,7 +7,6 @@
 
 <div class="card">
     <?php echo uiPageHeaderOpen('fa-inbox', t('vmblast.title'), 'vmblastHelpBox'); ?>
-        <span class="badge badge-secondary u-fs-11 u-ml-8"><?php echo count($groups); ?></span>
     <?php echo uiPageHeaderActions(); ?>
         <?php if (hasModulePermission('voicemail_blast', 'edit')): ?>
             <button type="button" class="btn btn-primary btn-sm" onclick="openCreateVmBlastModal()" title="<?php echo t('vmblast.new_btn'); ?>">
@@ -30,11 +29,10 @@
         t('vmblast.col_members'),
         t('vmblast.col_announcement'),
         t('vmblast.col_mode'),
-        ['label' => t('common.status'), 'class' => 'u-w-100'],
         ['label' => t('my_phone.col_actions'), 'class' => 'text-right'],
     ]); ?>
         <?php if (empty($groups)): ?>
-            <?php echo uiTableEmptyRow(7, t('vmblast.empty'), 'fa-inbox'); ?>
+            <?php echo uiTableEmptyRow(6, t('vmblast.empty'), 'fa-inbox'); ?>
         <?php else: ?>
             <?php foreach ($groups as $g): ?>
                 <?php $members = $g['members'] ?? []; ?>
@@ -68,9 +66,9 @@
                             <span class="badge badge-secondary"><?php echo t('vmblast.mode_standard'); ?></span>
                         <?php endif; ?>
                     </td>
-                    <td><?php echo uiStatusToggleForm($g['id'], $g['is_active'], 'vmblast_id'); ?></td>
                     <td class="text-right">
-                        <?php echo uiRowActions($g, 'openEditVmBlastModal', 'vmblast_id', 'delete_vmblast_group', t('vmblast.confirm_delete')); ?>
+<div class="table-actions-cell"><?php echo uiStatusToggleForm($g['id'], $g['is_active'], 'vmblast_id'); ?>
+                        <?php echo uiRowActions($g, 'openEditVmBlastModal', 'vmblast_id', 'delete_vmblast_group', t('vmblast.confirm_delete')); ?></div>
                     </td>
                 </tr>
             <?php endforeach; ?>
@@ -107,8 +105,8 @@
                     <div class="u-flex-between u-mb-6">
                         <label class="form-label u-m-0"><?php echo t('vmblast.members_label'); ?></label>
                         <div class="u-d-flex u-gap-6">
-                            <button type="button" class="btn btn-secondary btn-sm" onclick="toggleAllVmBlastMembers(true)"><?php echo t('vmblast.select_all'); ?></button>
-                            <button type="button" class="btn btn-secondary btn-sm" onclick="toggleAllVmBlastMembers(false)"><?php echo t('vmblast.clear_all'); ?></button>
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="toggleAllVmBlastMembers(true)"><i class="fas fa-check-double" aria-hidden="true"></i> <?php echo t('vmblast.select_all'); ?></button>
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="toggleAllVmBlastMembers(false)"><i class="fas fa-eraser" aria-hidden="true"></i> <?php echo t('vmblast.clear_all'); ?></button>
                         </div>
                     </div>
                     <div class="u-d-grid u-gtc-repeat-auto-fill-minmax-140-1fr u-gap-8 u-maxh-200 u-overflow-y-auto u-p-8 u-bd-1-solid-border-color u-r-8">

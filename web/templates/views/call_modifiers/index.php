@@ -18,11 +18,10 @@ $destCache = [];
         t('common.title'),
         t('call_modifiers.col_action'),
         t('call_modifiers.col_target'),
-        t('common.status'),
         ['label' => t('common.actions'), 'class' => 'text-right'],
     ]); ?>
         <?php if (empty($modifiers)): ?>
-            <?php echo uiTableEmptyRow(5, t('call_modifiers.empty'), 'fa-tags'); ?>
+            <?php echo uiTableEmptyRow(4, t('call_modifiers.empty'), 'fa-tags'); ?>
         <?php else: ?>
             <?php foreach ($modifiers as $m):
                 $dMod = DestinationRegistry::getModule($m['dest_type']);
@@ -42,9 +41,9 @@ $destCache = [];
                             <?php echo h($dName); ?><?php echo $dLabel !== null ? ': ' . h($dLabel) : ''; ?>
                         </span>
                     </td>
-                    <td><?php echo uiStatusToggleForm($m['id'], $m['is_active'], 'modifier_id'); ?></td>
                     <td class="text-right">
-                        <?php echo uiRowActions($m, 'openEditModifierModal', 'modifier_id', 'delete_modifier', t('call_modifiers.confirm_delete')); ?>
+<div class="table-actions-cell"><?php echo uiStatusToggleForm($m['id'], $m['is_active'], 'modifier_id'); ?>
+                        <?php echo uiRowActions($m, 'openEditModifierModal', 'modifier_id', 'delete_modifier', t('call_modifiers.confirm_delete')); ?></div>
                     </td>
                 </tr>
             <?php endforeach; ?>

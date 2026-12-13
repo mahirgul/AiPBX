@@ -13,7 +13,10 @@ $sync_postfix = ($settings['mail_sync_postfix'] ?? 'yes') === 'yes';
 
 <!-- Mail Settings Single-Line Fixed Tabs -->
 <div class="card tabbed-page">
-    <?php echo uiPageHeader('fa-envelope', t('mail_settings.title')); ?>
+    <?php echo uiPageHeader('fa-envelope', t('mail_settings.title'), 'mailHelpBox'); ?>
+    <?php echo uiHelpBoxOpen('mailHelpBox', t('mail_settings.help_title')); ?>
+        <p class="u-m-0"><?php echo t('mail_settings.help_body'); ?></p>
+    <?php echo uiHelpBoxClose(); ?>
 <div class="settings-tabs">
     <button type="button" class="settings-tab-btn active" data-tab="smtp" onclick="switchSettingsTab('smtp', this)">
         <i class="fas fa-server"></i> <?php echo t('mail_settings.tab_smtp'); ?>
@@ -37,17 +40,6 @@ $sync_postfix = ($settings['mail_sync_postfix'] ?? 'yes') === 'yes';
     <!-- SECTION 1: mail relay & SMTP server -->
     <div id="tab_smtp" class="settings-tab-pane active">
     <div class="card">
-        <div class="card-header">
-            <div class="card-title">
-                <i class="fas fa-server u-primary"></i> <?php echo t('mail_settings.section_smtp'); ?>
-            </div>
-            <?php echo uiHelpButton('mailHelpBox'); ?>
-        </div>
-
-                <?php echo uiHelpBoxOpen('mailHelpBox', t('mail_settings.help_title')); ?>
-            <p><?php echo t('mail_settings.help_body'); ?></p>
-<?php echo uiHelpBoxClose(); ?>
-
         <div class="u-d-grid u-gtc-2fr-1fr u-gap-16">
             <div class="form-group">
                 <label class="form-label"><i class="fas fa-network-wired"></i> <?php echo t('mail_settings.field_host'); ?></label>
@@ -114,12 +106,6 @@ $sync_postfix = ($settings['mail_sync_postfix'] ?? 'yes') === 'yes';
     <!-- SECTION 2: sender identity (From) -->
     <div id="tab_sender" class="settings-tab-pane" style="display: none;">
     <div class="card">
-        <div class="card-header">
-            <div class="card-title">
-                <i class="fas fa-at u-primary"></i> <?php echo t('mail_settings.section_sender'); ?>
-            </div>
-        </div>
-
         <div class="u-grid-2">
             <div class="form-group">
                 <label class="form-label"><?php echo t('mail_settings.portal_from_addr'); ?></label>
@@ -158,12 +144,6 @@ $sync_postfix = ($settings['mail_sync_postfix'] ?? 'yes') === 'yes';
 <!-- SECTION 3: live status and test email -->
 <div id="tab_test" class="settings-tab-pane" style="display: none;">
 <div class="card">
-    <div class="card-header">
-        <div class="card-title">
-            <i class="fas fa-paper-plane u-primary"></i> <?php echo t('mail_settings.section_test_status'); ?>
-        </div>
-    </div>
-
     <div class="u-d-grid u-gtc-repeat-auto-fit-minmax-280-1fr u-gap-20">
         <!-- Status summary -->
         <div class="u-bg-bg-input u-bd-1-solid-border-color u-r-12 u-p-16">

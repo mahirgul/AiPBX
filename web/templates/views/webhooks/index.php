@@ -11,7 +11,6 @@
 
 <div class="card u-mb-20">
     <?php echo uiPageHeaderOpen('fa-bolt', htmlspecialchars(t('webhooks.title', 'Outbound Webhooks')), 'webhooksHelpBox'); ?>
-<span class="badge badge-secondary u-fs-11 u-ml-8"><?php echo count($webhooks); ?></span>
 <?php echo uiPageHeaderActions(); ?>
 <div class="u-flex-center u-gap-8">
             <form method="POST" class="u-d-inline">
@@ -79,11 +78,10 @@
         htmlspecialchars(t('webhooks.col_events', 'Subscribed Events')),
         htmlspecialchars(t('webhooks.col_secret', 'HMAC Secret')),
         htmlspecialchars(t('webhooks.col_last_delivery', 'Last Delivery')),
-        htmlspecialchars(t('common.status', 'Status')),
         ['label' => htmlspecialchars(t('common.actions', 'Actions')), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($webhooks)): ?>
-                    <?php echo uiTableEmptyRow(6, t('webhooks.empty', 'No outbound webhooks configured yet.'), 'fa-bolt'); ?>
+                    <?php echo uiTableEmptyRow(5, t('webhooks.empty', 'No outbound webhooks configured yet.'), 'fa-bolt'); ?>
                 <?php else: ?>
                     <?php foreach ($webhooks as $wh): ?>
                         <tr>
@@ -113,10 +111,8 @@
                                     <span class="text-muted u-fs-12">—</span>
                                 <?php endif; ?>
                             </td>
-                            <td>
-                                <?php echo uiStatusToggleForm($wh['id'], $wh['is_active'] ?? 1, 'webhook_id'); ?>
-                            </td>
                             <td class="text-right">
+<div class="table-actions-cell"><?php echo uiStatusToggleForm($wh['id'], $wh['is_active'] ?? 1, 'webhook_id'); ?>
                                 <form method="POST" class="u-d-inline">
                                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
                                     <input type="hidden" name="test_webhook_id" value="<?php echo (int)$wh['id']; ?>">
@@ -130,7 +126,7 @@
                                     <button type="submit" class="btn btn-icon btn-danger btn-sm">
                                         <i class="fas fa-trash-alt"></i>
                                     </button>
-                                </form>
+                                </form></div>
                             </td>
                         </tr>
                     <?php endforeach; ?>

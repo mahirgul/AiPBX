@@ -80,9 +80,14 @@
                 if (s.runtime) {
                     const rst = s.runtime.state || 'absent';
                     if (rt) {
-                        const rcls = { installed: 'badge-success', installing: 'badge-warning', failed: 'badge-danger' }[rst] || 'badge-secondary';
-                        rt.textContent = rst;
-                        rt.className = 'badge ' + rcls;
+                        const rStatus = { installed: 'status-success', installing: 'status-warning', failed: 'status-danger' }[rst] || 'status-muted';
+                        const rIcon = { installed: 'fa-check-circle', installing: 'fa-spinner', failed: 'fa-exclamation-triangle' }[rst] || 'fa-pause-circle';
+                        const rTip = (rt.dataset.label ? rt.dataset.label + ': ' : '') + rst;
+                        rt.className = 'ui-status-icon-pill ' + rStatus;
+                        rt.setAttribute('data-tip', rTip);
+                        rt.setAttribute('aria-label', rTip);
+                        const icon = rt.querySelector('i');
+                        if (icon) icon.className = 'fas ' + rIcon;
                     }
                     // Right after the request the background setup may not have written its state yet: an
                     // "absent", or a "failed" from an earlier attempt, is stale until the new attempt shows up.

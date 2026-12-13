@@ -1,4 +1,3 @@
-<?php $can_reorder = hasModulePermission('outbound_routes', 'edit'); ?>
 <div class="card">
     <?php echo uiPageHeaderOpen('fa-sign-out-alt', t('outbound.title'), 'outboundHelpBox'); ?>
 <?php echo uiPageHeaderActions(); ?>
@@ -20,24 +19,19 @@
 <?php echo uiHelpBoxClose(); ?>
 
     <?php echo uiTableOpen([
-        $can_reorder ? ['label' => '', 'class' => 'row-drag-handle'] : null,
-        ['label' => '#', 'class' => 'col-hide-mobile u-w-50'],
         t('outbound.col_route'),
         t('outbound.col_pattern'),
         ['label' => t('outbound.col_transform'), 'class' => 'col-hide-mobile'],
         t('outbound.col_trunks'),
         ['label' => t('outbound.col_type'), 'class' => 'col-hide-mobile'],
-        t('outbound.col_status'),
         ['label' => t('outbound.col_actions'), 'class' => 'text-right'],
     ], ['id' => 'routesTable']); ?>
                 <?php if (empty($routes)): ?>
-                    <?php echo uiTableEmptyRow(8 + ($can_reorder ? 1 : 0), t('outbound.empty'), 'fa-sign-out-alt'); ?>
+                    <?php echo uiTableEmptyRow(6, t('outbound.empty'), 'fa-sign-out-alt'); ?>
                 <?php else: ?>
                     <?php foreach ($routes as $r): ?>
                         <?php $route_trunks = !empty($r['trunks_json']) ? (json_decode($r['trunks_json'], true) ?: []) : []; ?>
                         <tr data-id="<?php echo (int)$r['id']; ?>">
-                            <?php if ($can_reorder): ?><td class="row-drag-handle" title="<?php echo htmlspecialchars(t('common.drag_to_reorder')); ?>"><i class="fas fa-grip-vertical"></i></td><?php endif; ?>
-                            <td class="col-hide-mobile text-muted u-fs-12">#<?php echo $r['id']; ?></td>
                             <td class="u-strong">
                                 <?php echo htmlspecialchars($r['route_name']); ?>
                                 <?php if (!empty($r['is_emergency'])): ?>
@@ -70,10 +64,8 @@
                                     <span class="badge badge-secondary u-opacity-0-7"><?php echo t('outbound.type_external'); ?></span>
                                 <?php endif; ?>
                             </td>
-                            <td>
-                                <?php echo uiStatusToggleForm($r['id'], $r['is_active'], 'route_id'); ?>
-                            </td>
                             <td class="text-right">
+<div class="table-actions-cell"><?php echo uiStatusToggleForm($r['id'], $r['is_active'], 'route_id'); ?>
                                 <?php
                                     $actions = uiRowActions($r, 'openEditRouteModal', 'route_id', 'delete_route', sprintf(t('outbound.confirm_delete'), $r['route_name']));
                                     if (hasModulePermission('outbound_routes', 'edit')) {
@@ -81,7 +73,7 @@
                                         $actions = substr_replace($actions, $cell . uiEditButton($r, 'openCopyRouteModal', t('outbound.copy'), 'fa-copy'), strpos($actions, $cell), strlen($cell));
                                     }
                                     echo $actions;
-                                ?>
+                                ?></div>
                             </td>
                         </tr>
                     <?php endforeach; ?>
@@ -228,6 +220,4 @@
 
 <script src="<?php echo asset('/assets/js/outbound_routes.js'); ?>"></script>
 
-<?php if ($can_reorder): ?>
-<script>UIHelper.enableRowReorder(document.getElementById('routesTable'), 'outbound_routes');</script>
-<?php endif; ?>
+

@@ -20,27 +20,15 @@ $delete_window = (int) ($delete_window ?? 0);
                                 #<?php echo htmlspecialchars($ext); ?> - <?php echo htmlspecialchars($user['full_name'] ?? $user['username'] ?? ''); ?>
                             </span>
                         <?php endif; ?>
-<span id="chat-ws-status-badge" class="badge u-fs-12 u-p-8-12 u-bg-rgba-0-0-0-0-05 u-muted u-r-999 u-fw-600 u-ai-center" style="display: inline-flex;">
-                    <i class="fas fa-circle u-fs-10 u-mr-8 u-warning"></i> <?php echo t('chat.connecting'); ?>
-                </span>
+<button type="button" id="chat-ws-status-badge" class="ui-status-icon-pill status-warning" data-tip="<?php echo htmlspecialchars(t('chat.connecting'), ENT_QUOTES); ?>" data-tip-tap="1" aria-label="<?php echo htmlspecialchars(t('chat.connecting'), ENT_QUOTES); ?>">
+                    <i class="fas fa-wifi" aria-hidden="true"></i>
+                </button>
 <?php echo uiPageHeaderActions(); ?>
                 <button type="button" class="btn btn-primary btn-sm u-d-inline-flex u-ai-center u-gap-8 u-r-8 u-fw-600" onclick="openNewGroupModal()" title="<?php echo t('chat.new_group'); ?>">
                     <i class="fas fa-users"></i> <?php echo t('chat.new_group_short'); ?>
                 </button>
 <?php echo uiPageHeaderClose(); ?>
 <?php echo uiHelpBoxOpen('chatHelpBox', t('common.module_guide')); ?><?php echo t('chat.subtitle'); ?><?php echo uiHelpBoxClose(); ?>
-        <?php if ($is_admin): ?>
-            <details class="chat-settings-panel">
-                <summary><i class="fas fa-cog"></i> <?php echo t('chat.settings_title'); ?></summary>
-                <form method="post" action="/chat" class="chat-settings-form">
-                    <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
-                    <label for="chat-delete-window"><?php echo t('chat.settings_delete_window'); ?></label>
-                    <input type="number" id="chat-delete-window" name="chat_delete_window_minutes" class="form-control" min="0" max="<?php echo ChatSettingsService::DELETE_WINDOW_MAX; ?>" step="1" value="<?php echo $delete_window; ?>" required>
-                    <span class="u-muted"><?php echo t('chat.settings_delete_window_help'); ?></span>
-                    <button type="submit" name="save_chat_settings" value="1" class="btn btn-primary btn-sm"><?php echo t('common.save'); ?></button>
-                </form>
-            </details>
-        <?php endif; ?>
     </div>
 
     <!-- Chat Card Container -->
@@ -51,20 +39,26 @@ $delete_window = (int) ($delete_window ?? 0);
             
             <!-- Sidebar header & search -->
             <div class="chat-sidebar-header">
-                <!-- Tabs: Chats / Directory (the shared tab row; the lists are below the search box) -->
-                <?php echo uiTabs([
-                    'convs' => ['label' => t('chat.chats'), 'icon' => 'fa-comment-dots', 'onclick' => "switchChatTab('convs')"],
-                    'contacts' => ['label' => t('chat.directory'), 'icon' => 'fa-address-book', 'onclick' => "switchChatTab('contacts')"],
-                ], 'convs'); ?>
+                <!-- Tabs: Chats / Directory / Settings (admin-only) -->
+                <?php
+                $chatTabs = [
+                    'convs' => ['label' => t('chat.chats'), 'icon' => 'fa-comment-dots', 'icon_only' => true, 'onclick' => "switchChatTab('convs')"],
+                    'contacts' => ['label' => t('chat.directory'), 'icon' => 'fa-address-book', 'icon_only' => true, 'onclick' => "switchChatTab('contacts')"],
+                ];
+                if ($is_admin) {
+                    $chatTabs['settings'] = ['label' => t('common.settings', 'Settings'), 'icon' => 'fa-cog', 'icon_only' => true, 'onclick' => "switchChatTab('settings')"];
+                }
+                echo uiTabs($chatTabs, 'convs');
+                ?>
 
                 <!-- Search box -->
-                <div class="chat-search-wrap">
+                <div class="chat-search-wrap" id="chat-search-wrap">
                     <i class="fas fa-search"></i>
                     <input type="text" id="chat-search-input" placeholder="<?php echo t('chat.search_ph'); ?>" oninput="filterChatList(this.value)">
                 </div>
             </div>
 
-            <!-- List: conversations / directory -->
+            <!-- List: conversations / directory / settings -->
             <div class="u-flex-1 u-overflow-y-auto u-p-8" id="chat-list-container">
                 <div id="chat-list-loading" class="u-ta-center u-p-30 u-muted">
                     <i class="fas fa-spinner fa-spin u-fs-20"></i>
@@ -72,22 +66,21 @@ $delete_window = (int) ($delete_window ?? 0);
                 </div>
                 <div id="chat-convs-list" class="u-d-flex u-col u-gap-2"></div>
                 <div class="u-col u-gap-2" id="chat-contacts-list" style="display: none;"></div>
-            </div>
-
-            <!-- The user's own info bar at the bottom -->
-            <div class="u-p-12-16 u-border-top-1-solid-border-color u-d-flex u-ai-center u-jc-space-between u-bg-bg-main u-fs-12">
-                <div class="u-d-flex u-ai-center u-gap-8 u-of-hidden">
-                    <div class="u-w-28 u-h-28 u-r-50pc u-bg-primary u-c-fff u-d-flex u-ai-center u-jc-center u-fw-700 u-fs-12 u-flex-shrink-0">
-                        <?php echo strtoupper(mb_substr($user['full_name'] ?? $user['username'] ?? 'U', 0, 1)); ?>
+                <?php if ($is_admin): ?>
+                    <div id="chat-settings-pane" class="chat-settings-pane" style="display: none;">
+                        <form method="post" action="/chat" class="chat-settings-form">
+                            <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
+                            <div class="form-group u-mb-12">
+                                <label class="form-label" for="chat-delete-window"><?php echo t('chat.settings_delete_window'); ?></label>
+                                <input type="number" id="chat-delete-window" name="chat_delete_window_minutes" class="form-control" min="0" max="<?php echo ChatSettingsService::DELETE_WINDOW_MAX; ?>" step="1" value="<?php echo $delete_window; ?>" required>
+                                <small class="u-hint"><?php echo t('chat.settings_delete_window_help'); ?></small>
+                            </div>
+                            <button type="submit" name="save_chat_settings" value="1" class="btn btn-primary btn-sm">
+                                <i class="fas fa-save" aria-hidden="true"></i> <?php echo t('common.save'); ?>
+                            </button>
+                        </form>
                     </div>
-                    <div class="u-of-hidden u-text-overflow-ellipsis u-nowrap">
-                        <span class="u-fw-600 u-text-main"><?php echo htmlspecialchars($user['full_name'] ?? ''); ?></span>
-                        <span class="u-muted u-fs-11">(#<?php echo htmlspecialchars($ext); ?>)</span>
-                    </div>
-                </div>
-                <span class="badge u-bg-rgba-16-185-129-0-15 u-c-10b981 u-fs-11 u-p-4-8 u-r-8">
-                    <?php echo t('common.active'); ?>
-                </span>
+                <?php endif; ?>
             </div>
         </div>
 

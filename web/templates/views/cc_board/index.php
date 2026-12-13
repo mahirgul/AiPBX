@@ -19,17 +19,11 @@
                     <option value="month"><?php echo t('cc_board.this_month'); ?></option>
                 </select>
 
-                <div class="u-d-flex u-ai-center u-gap-8 u-p-4-12 u-bg-rgba-0-0-0-0-04 u-r-8 u-fw-700">
-                    <i class="far fa-clock u-primary"></i>
-                    <span class="u-mono u-fs-13 u-text-main" id="board-clock">--:--</span>
-                    <span class="u-fs-11 u-muted u-uppercase" id="board-day">-</span>
-                </div>
-
                 <button class="btn btn-icon btn-secondary btn-sm" onclick="toggleBoardFullscreen()" title="<?php echo t('cc_board.fullscreen_tooltip'); ?>">
                     <i class="fas fa-expand" id="board-fullscreen-icon"></i>
                 </button>
-                <button class="btn btn-primary btn-sm" onclick="loadAllBoardData()" title="<?php echo t('cc_board.refresh_tooltip'); ?>">
-                    <i class="fas fa-sync-alt" id="board-refresh-icon"></i> <?php echo t('cc_board.refresh'); ?>
+                <button class="btn btn-icon btn-primary btn-sm" onclick="loadAllBoardData()" data-tip="<?php echo htmlspecialchars(t('cc_board.refresh_tooltip'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('cc_board.refresh'), ENT_QUOTES); ?>">
+                    <i class="fas fa-sync-alt" id="board-refresh-icon" aria-hidden="true"></i>
                 </button>
 <?php echo uiPageHeaderClose(); ?>
 <?php echo uiHelpBoxOpen('ccBoardHelpBox', t('common.module_guide')); ?><?php echo t('cc_board.subtitle'); ?><?php echo uiHelpBoxClose(); ?>

@@ -15,7 +15,6 @@
 <?php echo uiHelpBoxClose(); ?>
 
     <?php echo uiTableOpen([
-        ['label' => '#', 'class' => 'col-hide-mobile u-w-50'],
         t('queues.col_queue'),
         t('queues.col_desc'),
         ['label' => t('internal_number.col'), 'class' => 'col-hide-mobile'],
@@ -23,17 +22,15 @@
         ['label' => t('queues.col_supervisor'), 'class' => 'col-hide-mobile'],
         ['label' => t('queues.col_timings'), 'class' => 'col-hide-mobile'],
         t('queues.col_agent'),
-        t('queues.col_status'),
         ['label' => t('queues.col_actions'), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($queues)): ?>
-                    <?php echo uiTableEmptyRow(9, t('queues.empty'), 'fa-layer-group'); ?>
+                    <?php echo uiTableEmptyRow(7, t('queues.empty'), 'fa-layer-group'); ?>
                 <?php else: ?>
                     <?php foreach ($queues as $q):
                         $members = !empty($q['members_json']) ? json_decode($q['members_json'], true) : [];
                     ?>
                         <tr>
-                            <td class="col-hide-mobile text-muted u-fs-12">#<?php echo $q['id']; ?></td>
                             <td><span class="badge badge-info"><i class="fas fa-headset"></i> <?php echo htmlspecialchars($q['queue_name']); ?></span></td>
                             <td class="u-strong"><?php echo htmlspecialchars($q['title']); ?></td>
                             <td class="col-hide-mobile">
@@ -71,11 +68,9 @@
                                     <span class="badge badge-info" title="<?php echo t('queues.member_mode_static'); ?>"><i class="fas fa-thumbtack"></i> <?php echo $static_count; ?></span>
                                 <?php endif; ?>
                             </td>
-                            <td>
-                                <?php echo uiStatusToggleForm($q['id'], $q['is_active'], 'queue_id'); ?>
-                            </td>
                             <td class="text-right">
-                                <?php echo uiRowActions($q, 'openEditQueueModal', 'queue_id', 'delete_queue', sprintf(t('queues.delete_confirm'), $q['title'], $q['queue_name'])); ?>
+<div class="table-actions-cell"><?php echo uiStatusToggleForm($q['id'], $q['is_active'], 'queue_id'); ?>
+                                <?php echo uiRowActions($q, 'openEditQueueModal', 'queue_id', 'delete_queue', sprintf(t('queues.delete_confirm'), $q['title'], $q['queue_name'])); ?></div>
                             </td>
                         </tr>
                     <?php endforeach; ?>
@@ -163,10 +158,7 @@
                 <!-- 2. Strategy and timers -->
                 <div role="tabpanel" data-tab-pane="strategy" hidden>
                     <div class="form-group">
-                        <label class="form-label form-label-help">
-                            <span><?php echo t('queues.field_strategy'); ?></span>
-                            <span class="field-help" tabindex="0">?<span class="field-help-tip"><?php echo t('queues.strategy_help'); ?></span></span>
-                        </label>
+                        <label class="form-label"><?php echo t('queues.field_strategy'); ?> <?php echo uiHint(t('queues.strategy_help')); ?></label>
                         <select name="strategy" id="modal_strategy" class="form-control">
                             <option value="rrmemory"><?php echo t('queues.strategy_rrmemory'); ?></option>
                             <option value="leastrecent"><?php echo t('queues.strategy_leastrecent'); ?></option>
@@ -229,18 +221,12 @@
                 <div role="tabpanel" data-tab-pane="behavior" hidden>
                     <div class="u-grid-2">
                         <div class="form-group">
-                            <label class="form-label form-label-help">
-                                <span><?php echo t('queues.field_announce_frequency'); ?></span>
-                                <span class="field-help" tabindex="0">?<span class="field-help-tip"><?php echo t('queues.announce_frequency_help'); ?></span></span>
-                            </label>
+                            <label class="form-label"><?php echo t('queues.field_announce_frequency'); ?> <?php echo uiHint(t('queues.announce_frequency_help')); ?></label>
                             <input type="number" name="announce_frequency" id="modal_announce_frequency" class="form-control" value="30" min="0" max="300" placeholder="<?php echo t('queues.announce_frequency_placeholder'); ?>">
                         </div>
 
                         <div class="form-group">
-                            <label class="form-label form-label-help">
-                                <span><?php echo t('queues.field_announce_holdtime'); ?></span>
-                                <span class="field-help" tabindex="0">?<span class="field-help-tip"><?php echo t('queues.announce_holdtime_help'); ?></span></span>
-                            </label>
+                            <label class="form-label"><?php echo t('queues.field_announce_holdtime'); ?> <?php echo uiHint(t('queues.announce_holdtime_help')); ?></label>
                             <select name="announce_holdtime" id="modal_announce_holdtime" class="form-control">
                                 <option value="yes"><?php echo t('queues.announce_holdtime_yes'); ?></option>
                                 <option value="no"><?php echo t('queues.announce_holdtime_no'); ?></option>
@@ -291,10 +277,7 @@
 
                     <div class="u-grid-2">
                         <div class="form-group">
-                            <label class="form-label form-label-help">
-                                <span><?php echo t('queues.field_ringinuse'); ?></span>
-                                <span class="field-help" tabindex="0">?<span class="field-help-tip"><?php echo t('queues.ringinuse_help'); ?></span></span>
-                            </label>
+                            <label class="form-label"><?php echo t('queues.field_ringinuse'); ?> <?php echo uiHint(t('queues.ringinuse_help')); ?></label>
                             <select name="ringinuse" id="modal_ringinuse" class="form-control">
                                 <option value="no"><?php echo t('queues.ringinuse_no'); ?></option>
                                 <option value="yes"><?php echo t('queues.ringinuse_yes'); ?></option>
@@ -302,10 +285,7 @@
                         </div>
 
                         <div class="form-group">
-                            <label class="form-label form-label-help">
-                                <span><?php echo t('queues.field_joinempty'); ?></span>
-                                <span class="field-help" tabindex="0">?<span class="field-help-tip"><?php echo t('queues.joinempty_help'); ?></span></span>
-                            </label>
+                            <label class="form-label"><?php echo t('queues.field_joinempty'); ?> <?php echo uiHint(t('queues.joinempty_help')); ?></label>
                             <select name="joinempty" id="modal_joinempty" class="form-control">
                                 <option value="yes"><?php echo t('queues.joinempty_yes'); ?></option>
                                 <option value="no"><?php echo t('queues.joinempty_no'); ?></option>
@@ -315,10 +295,7 @@
                     </div>
 
                     <div class="form-group">
-                        <label class="form-label form-label-help">
-                            <span><?php echo t('queues.field_leavewhenempty'); ?></span>
-                            <span class="field-help" tabindex="0">?<span class="field-help-tip"><?php echo t('queues.leavewhenempty_help'); ?></span></span>
-                        </label>
+                        <label class="form-label"><?php echo t('queues.field_leavewhenempty'); ?> <?php echo uiHint(t('queues.leavewhenempty_help')); ?></label>
                         <select name="leavewhenempty" id="modal_leavewhenempty" class="form-control">
                             <option value="no"><?php echo t('queues.leavewhenempty_no'); ?></option>
                             <option value="yes"><?php echo t('queues.leavewhenempty_yes'); ?></option>
@@ -374,10 +351,7 @@
                     </div>
 
                     <div class="form-group">
-                        <label class="form-label form-label-help">
-                            <span><i class="fas fa-robot"></i> <?php echo t('queues.field_pre_queue_ai'); ?></span>
-                            <span class="field-help" tabindex="0">?<span class="field-help-tip"><?php echo t('queues.pre_queue_ai_help'); ?></span></span>
-                        </label>
+                        <label class="form-label"><i class="fas fa-robot"></i> <?php echo t('queues.field_pre_queue_ai'); ?> <?php echo uiHint(t('queues.pre_queue_ai_help')); ?></label>
                         <select name="pre_queue_ai_app_id" id="modal_pre_queue_ai_app_id" class="form-control">
                             <option value="0"><?php echo t('queues.pre_queue_ai_none'); ?></option>
                             <?php foreach ($ai_apps ?? [] as $aa): ?>
@@ -391,10 +365,7 @@
                 <!-- 6. Agents & managers -->
                 <div role="tabpanel" data-tab-pane="agents" hidden>
                     <div class="form-group">
-                        <label class="form-label form-label-help">
-                            <span><i class="fas fa-users-cog"></i> <?php echo t('queues.section_members'); ?></span>
-                            <span class="field-help" tabindex="0">?<span class="field-help-tip"><?php echo t('queues.member_mode_help'); ?> <?php echo t('queues.member_level_help'); ?></span></span>
-                        </label>
+                        <label class="form-label"><i class="fas fa-users-cog"></i> <?php echo t('queues.section_members'); ?> <?php echo uiHint(t('queues.member_mode_help') . ' ' . t('queues.member_level_help')); ?></label>
                         <div class="u-d-grid u-gtc-repeat-auto-fill-minmax-260-1fr u-gap-12 u-maxh-220 u-overflow-y-auto u-bg-bg-sidebar u-p-12 u-r-8 u-bd-1-solid-border-color">
                             <?php if (empty($queue_agents)): ?>
                                 <span class="u-muted u-fs-12"><?php echo t('queues.no_agents'); ?></span>

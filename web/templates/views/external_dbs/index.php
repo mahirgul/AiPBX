@@ -11,7 +11,6 @@ $csrf = getCSRFToken();
 ?>
 <div class="card u-mb-20">
     <?php echo uiPageHeaderOpen('fa-database', htmlspecialchars(t('external_dbs.page_title', 'External Databases')), 'externalDbsHelpBox'); ?>
-<span class="badge badge-secondary u-fs-11 u-ml-8"><?php echo count($connections); ?></span>
 <?php echo uiPageHeaderActions(); ?>
 <?php if ($query_tab): ?>
     <a href="/external-dbs?tab=queries&amp;new_query=1" class="btn btn-primary btn-sm">
@@ -151,11 +150,10 @@ $csrf = getCSRFToken();
         htmlspecialchars(t('external_dbs.driver', 'Driver')),
         htmlspecialchars(t('external_dbs.target', 'Target')),
         htmlspecialchars(t('external_dbs.status', 'Test Status')),
-        htmlspecialchars(t('common.status', 'Status')),
         ['label' => htmlspecialchars(t('common.actions', 'Actions')), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($connections)): ?>
-                    <?php echo uiTableEmptyRow(6, t('external_dbs.empty', 'No external database connections configured yet.'), 'fa-database'); ?>
+                    <?php echo uiTableEmptyRow(5, t('external_dbs.empty', 'No external database connections configured yet.'), 'fa-database'); ?>
                 <?php else: ?>
                     <?php foreach ($connections as $c): ?>
                         <tr>
@@ -166,6 +164,9 @@ $csrf = getCSRFToken();
                             </td>
                             <td>
                                 <span class="badge badge-info u-fs-11"><?php echo htmlspecialchars($drivers[$c['driver']] ?? (string)$c['driver']); ?></span>
+                                <?php if (!empty($c['allow_write'])): ?>
+                                    <span class="ui-status-icon is-warn" data-tip="<?php echo htmlspecialchars(t('external_dbs.writable'), ENT_QUOTES); ?>" data-tip-tap="1" aria-label="<?php echo htmlspecialchars(t('external_dbs.writable'), ENT_QUOTES); ?>"><i class="fas fa-pen" aria-hidden="true"></i></span>
+                                <?php endif; ?>
                             </td>
                             <td>
                                 <div><code><?php echo htmlspecialchars((string)$c['host'] . ':' . (int)$c['port']); ?></code></div>
@@ -183,31 +184,24 @@ $csrf = getCSRFToken();
                                     <span class="u-muted u-fs-12">—</span>
                                 <?php endif; ?>
                             </td>
-                            <td>
-                                <?php if (!empty($c['is_active'])): ?>
-                                    <span class="badge badge-success"><?php echo htmlspecialchars(t('common.active', 'Active')); ?></span>
-                                    <?php if (!empty($c['allow_write'])): ?>
-                                        <span class="badge badge-warning"><i class="fas fa-pen"></i> <?php echo htmlspecialchars(t('external_dbs.writable')); ?></span>
-                                    <?php endif; ?>
-                                <?php else: ?>
-                                    <span class="badge badge-secondary"><?php echo htmlspecialchars(t('common.passive', 'Disabled')); ?></span>
-                                <?php endif; ?>
-                            </td>
                             <td class="text-right">
-                                <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick="testSavedConnection(<?php echo (int)$c['id']; ?>)" title="<?php echo htmlspecialchars(t('external_dbs.btn_test', 'Test Connection')); ?>">
-                                    <i class="fas fa-plug"></i>
-                                </button>
-                                <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick='editDb(<?php echo json_encode($c, JSON_HEX_TAG|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_HEX_AMP); ?>)' title="<?php echo htmlspecialchars(t('common.edit', 'Edit')); ?>">
-                                    <i class="fas fa-pencil-alt"></i>
-                                </button>
-                                <form method="POST" class="u-d-inline" onsubmit="return confirm(<?php echo jsArg(t('external_dbs.confirm_delete', 'Are you sure you want to delete this database connection?')); ?>);">
-                                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf); ?>">
-                                    <input type="hidden" name="action" value="delete_connection">
-                                    <input type="hidden" name="id" value="<?php echo (int)$c['id']; ?>">
-                                    <button type="submit" class="btn btn-icon btn-danger btn-sm" title="<?php echo htmlspecialchars(t('common.delete', 'Delete')); ?>">
-                                        <i class="fas fa-trash-alt"></i>
+                                <div class="table-actions-cell">
+                                    <?php echo uiStatusToggleForm($c['id'], !empty($c['is_active']) ? 1 : 0, 'connection_id'); ?>
+                                    <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick="testSavedConnection(<?php echo (int)$c['id']; ?>)" title="<?php echo htmlspecialchars(t('external_dbs.btn_test', 'Test Connection')); ?>">
+                                        <i class="fas fa-plug"></i>
                                     </button>
-                                </form>
+                                    <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick='editDb(<?php echo json_encode($c, JSON_HEX_TAG|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_HEX_AMP); ?>)' title="<?php echo htmlspecialchars(t('common.edit', 'Edit')); ?>">
+                                        <i class="fas fa-edit"></i>
+                                    </button>
+                                    <form method="POST" class="u-d-inline" onsubmit="return confirm(<?php echo jsArg(t('external_dbs.confirm_delete', 'Are you sure you want to delete this database connection?')); ?>);">
+                                        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf); ?>">
+                                        <input type="hidden" name="action" value="delete_connection">
+                                        <input type="hidden" name="id" value="<?php echo (int)$c['id']; ?>">
+                                        <button type="submit" class="btn btn-icon btn-danger btn-sm" title="<?php echo htmlspecialchars(t('common.delete', 'Delete')); ?>">
+                                            <i class="fas fa-trash-alt"></i>
+                                        </button>
+                                    </form>
+                                </div>
                             </td>
                         </tr>
                     <?php endforeach; ?>

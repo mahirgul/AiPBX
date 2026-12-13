@@ -91,9 +91,7 @@ $memRetentionDays = (int) ($memory_settings['retention_days'] ?? 90);
     </div>
 
 <div data-tab-pane="jobs"<?php echo $active_tab === 'jobs' ? '' : ' hidden'; ?>>
-        <h3 class="card-title u-mb-12"><?php echo h(t('ai_call_analysis.jobs_title', 'Recent Call Analysis Jobs')); ?></h3>
         <?php echo uiTableOpen([
-            ['label' => 'ID'],
             ['label' => t('ai_call_analysis.col_cdr', 'CDR')],
             ['label' => t('ai_call_analysis.col_binding', 'Binding')],
             ['label' => t('common.status', 'Status')],
@@ -102,7 +100,7 @@ $memRetentionDays = (int) ($memory_settings['retention_days'] ?? 90);
             ['label' => t('common.action', 'Action'), 'class' => 'u-text-right'],
         ], ['id' => 'ca-jobs-table', 'search' => false]); ?>
             <?php if (empty($jobs)): ?>
-                <?php echo uiTableEmptyRow(7, t('common.no_records', 'No records')); ?>
+                <?php echo uiTableEmptyRow(6, t('common.no_records', 'No records')); ?>
             <?php else: ?>
                 <?php foreach ($jobs as $j):
                     $st = (string) ($j['status'] ?? 'pending');
@@ -115,7 +113,6 @@ $memRetentionDays = (int) ($memory_settings['retention_days'] ?? 90);
                     };
                 ?>
                     <tr>
-                        <td class="u-mono u-fs-12">#<?php echo (int) $j['id']; ?></td>
                         <td class="u-mono u-fs-12"><?php echo h($j['entity_id'] ?? ''); ?></td>
                         <td class="u-mono u-fs-11"><?php echo h($j['binding_ref'] ?? '—'); ?></td>
                         <td>

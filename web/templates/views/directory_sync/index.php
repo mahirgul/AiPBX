@@ -10,7 +10,6 @@
 ?>
 <div class="card u-mb-20">
     <?php echo uiPageHeaderOpen('fa-sitemap', htmlspecialchars(t('directory_sync.page_title')), 'directorySyncHelpBox'); ?>
-        <span class="badge badge-secondary u-fs-11 u-ml-8"><?php echo count($sources); ?></span>
     <?php echo uiPageHeaderActions(); ?>
         <div class="u-flex-center u-gap-8">
             <button type="button" class="btn btn-primary btn-sm" id="dirNewSourceBtn">
@@ -196,11 +195,10 @@
         htmlspecialchars(t('directory_sync.default_role')),
         htmlspecialchars(t('directory_sync.linked_users')),
         htmlspecialchars(t('directory_sync.last_sync')),
-        htmlspecialchars(t('common.status')),
         ['label' => htmlspecialchars(t('common.actions')), 'class' => 'text-right'],
     ], ['id' => 'directorySourcesTable']); ?>
         <?php if (empty($sources)): ?>
-            <?php echo uiTableEmptyRow(7, t('directory_sync.empty'), 'fa-sitemap'); ?>
+            <?php echo uiTableEmptyRow(6, t('directory_sync.empty'), 'fa-sitemap'); ?>
         <?php else: ?>
             <?php foreach ($sources as $s): ?>
                 <?php
@@ -238,15 +236,9 @@
                             <span class="u-muted u-fs-12">—</span>
                         <?php endif; ?>
                     </td>
-                    <td>
-                        <?php if (!empty($s['is_active'])): ?>
-                            <span class="badge badge-success"><?php echo htmlspecialchars(t('common.active')); ?></span>
-                        <?php else: ?>
-                            <span class="badge badge-secondary"><?php echo htmlspecialchars(t('common.passive')); ?></span>
-                        <?php endif; ?>
-                    </td>
                     <td class="text-right">
                         <div class="table-actions-cell">
+<?php echo uiStatusToggleForm($s['id'], !empty($s['is_active']) ? 1 : 0, 'source_id'); ?>
                             <button type="button" class="btn btn-icon btn-secondary btn-sm dir-dry-run-btn" data-id="<?php echo (int)$s['id']; ?>" data-name="<?php echo h((string)$s['name']); ?>" title="<?php echo h(t('directory_sync.btn_dry_run')); ?>">
                                 <i class="fas fa-magnifying-glass"></i>
                             </button>
@@ -254,7 +246,7 @@
                                 <i class="fas fa-rotate"></i>
                             </button>
                             <button type="button" class="btn btn-icon btn-secondary btn-sm dir-edit-btn" data-source="<?php echo h((string)json_encode($s, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP)); ?>" title="<?php echo h(t('common.edit')); ?>">
-                                <i class="fas fa-pencil-alt"></i>
+                                <i class="fas fa-edit"></i>
                             </button>
                             <form method="POST" class="u-d-inline" onsubmit="return confirm(<?php echo jsArg(t('directory_sync.confirm_delete')); ?>);">
                                 <input type="hidden" name="csrf_token" value="<?php echo h($csrf); ?>">

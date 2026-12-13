@@ -9,5 +9,5 @@ $__exportUrl = function (string $format) {
     return strtok($_SERVER['REQUEST_URI'] ?? '', '?') . '?' . http_build_query($q);
 };
 ?>
-<a href="<?php echo htmlspecialchars($__exportUrl('pdf')); ?>" class="btn btn-secondary btn-sm" data-no-spa="true" download title="<?php echo htmlspecialchars(t('export.pdf_tooltip')); ?>"><i class="fas fa-file-pdf" style="color: #dc2626;"></i> <?php echo t('export.btn_pdf'); ?></a>
-<a href="<?php echo htmlspecialchars($__exportUrl('xlsx')); ?>" class="btn btn-secondary btn-sm" data-no-spa="true" download title="<?php echo htmlspecialchars(t('export.xlsx_tooltip')); ?>"><i class="fas fa-file-excel" style="color: #16a34a;"></i> <?php echo t('export.btn_xlsx'); ?></a>
+<a href="<?php echo htmlspecialchars($__exportUrl('pdf')); ?>" class="btn btn-icon btn-secondary btn-sm" data-no-spa="true" download data-tip="<?php echo htmlspecialchars(t('export.pdf_tooltip'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('export.btn_pdf'), ENT_QUOTES); ?>"><i class="fas fa-file-pdf" style="color: #dc2626;" aria-hidden="true"></i></a>
+<a href="<?php echo htmlspecialchars($__exportUrl('xlsx')); ?>" class="btn btn-icon btn-secondary btn-sm" data-no-spa="true" download data-tip="<?php echo htmlspecialchars(t('export.xlsx_tooltip'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('export.btn_xlsx'), ENT_QUOTES); ?>"><i class="fas fa-file-excel" style="color: #16a34a;" aria-hidden="true"></i></a>

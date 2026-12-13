@@ -72,8 +72,8 @@ if (!isset($suTabs[$activeSuTab])) {
             <label class="u-check-label" style="display: block;"><input type="radio" name="su-calls" value="end" class="u-accent"> <?php echo t('system_update.calls_end'); ?></label>
         </div>
         <div id="su-waiting" class="u-fs-12 u-mb-12" style="display: none;">
-            <button type="button" class="btn btn-danger btn-sm" onclick="suWhileWaiting('end_calls')"><?php echo t('system_update.end_calls_now'); ?></button>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="suWhileWaiting('cancel')"><?php echo t('system_update.cancel_update'); ?></button>
+            <button type="button" class="btn btn-danger btn-sm" onclick="suWhileWaiting('end_calls')"><i class="fas fa-phone-slash" aria-hidden="true"></i> <?php echo t('system_update.end_calls_now'); ?></button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="suWhileWaiting('cancel')"><i class="fas fa-times" aria-hidden="true"></i> <?php echo t('system_update.cancel_update'); ?></button>
         </div>
         <div id="su-restart" class="u-fs-12" style="margin-bottom: 12px; <?php echo $available ? '' : 'display: none;'; ?> color: <?php echo $restart ? 'var(--warning)' : 'var(--success)'; ?>;">
             <?php if ($restart): ?>
@@ -119,11 +119,10 @@ if (!isset($suTabs[$activeSuTab])) {
     </div>
 
     <div data-tab-pane="auto"<?php echo $activeSuTab === 'auto' ? '' : ' hidden'; ?>>
-        <p class="u-muted u-fs-12 u-mb-12"><?php echo htmlspecialchars(t('system_update.auto_help')); ?></p>
         <form id="su-policy-form" class="u-mb-16">
             <div class="u-flex-gap u-wrap u-ai-flex-end u-mb-12">
                 <div class="form-group u-m-0">
-                    <label class="form-label" for="su-frequency"><?php echo htmlspecialchars(t('system_update.auto_frequency')); ?></label>
+                    <label class="form-label" for="su-frequency"><?php echo htmlspecialchars(t('system_update.auto_frequency')); ?> <?php echo uiHint(t('system_update.auto_help')); ?></label>
                     <select class="form-control" id="su-frequency" name="frequency">
                         <?php foreach (['disabled', 'daily', 'weekly', 'monthly'] as $freq): ?>
                             <option value="<?php echo $freq; ?>" <?php echo $policyData['frequency'] === $freq ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('backup.frequency_' . $freq)); ?></option>

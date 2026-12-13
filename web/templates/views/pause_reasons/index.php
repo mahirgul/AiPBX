@@ -3,7 +3,6 @@
 ?>
 <div class="card">
     <?php echo uiPageHeaderOpen('fa-mug-hot', t('pause_reports.col_reason', 'Break Reasons'), 'pauseReasonsHelpBox'); ?>
-        <span class="badge badge-secondary u-fs-11 u-ml-8"><?php echo count($reasons); ?></span>
     <?php echo uiPageHeaderActions(); ?>
         <a href="/pause-reports" class="btn btn-secondary btn-sm"><i class="fas fa-chart-column"></i> <?php echo h(t('pause_reports.title')); ?></a>
         <button type="button" class="btn btn-primary btn-sm" onclick="openPauseReasonModal(null)">
@@ -18,11 +17,10 @@
     <?php echo uiTableOpen([
         ['label' => '#', 'class' => 'u-w-60'],
         t('pause_reports.col_reason'),
-        t('common.status'),
         ['label' => t('common.actions'), 'class' => 'text-right'],
     ]); ?>
         <?php if (empty($reasons)): ?>
-            <?php echo uiTableEmptyRow(4, t('common.no_records'), 'fa-mug-hot'); ?>
+            <?php echo uiTableEmptyRow(3, t('common.no_records'), 'fa-mug-hot'); ?>
         <?php else: ?>
             <?php foreach ($reasons as $r): ?>
                 <tr>
@@ -40,9 +38,9 @@
                             <?php endif; ?>
                         <?php endif; ?>
                     </td>
-                    <td><?php echo uiStatusToggleForm((int) $r['id'], (int) $r['is_active'], 'reason_id'); ?></td>
                     <td class="text-right">
                         <div class="table-actions-cell">
+<?php echo uiStatusToggleForm((int) $r['id'], (int) $r['is_active'], 'reason_id'); ?>
                             <?php echo uiEditButton($r, 'openPauseReasonModal'); ?>
                             <form method="POST" class="u-inline" onsubmit="return confirm(<?php echo jsArg(t('common.confirm_delete', 'Delete?')); ?>);">
                                 <input type="hidden" name="csrf_token" value="<?php echo h($csrf); ?>">

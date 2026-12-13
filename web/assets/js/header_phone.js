@@ -1060,16 +1060,31 @@ function updateHeaderPhoneStatus(state, color, detail) {
     }
 
     const myPhoneWebrtc = document.getElementById("my-phone-webrtc-text");
-    if (myPhoneWebrtc) {
+    const myPhoneWebrtcPill = document.getElementById("my-phone-webrtc-pill");
+    if (myPhoneWebrtc || myPhoneWebrtcPill) {
+        let label = null;
+        let statusCls = null;
         if (headerSipRegistered) {
-            myPhoneWebrtc.textContent = __("js.phone.online");
-            myPhoneWebrtc.style.color = "var(--success)";
+            label = __("js.phone.online");
+            statusCls = "status-success";
         } else if (state === "connecting") {
-            myPhoneWebrtc.textContent = __("js.phone.connecting");
-            myPhoneWebrtc.style.color = "var(--warning)";
+            label = __("js.phone.connecting");
+            statusCls = "status-warning";
         } else if (state === "offline") {
-            myPhoneWebrtc.textContent = __("js.phone.offline");
-            myPhoneWebrtc.style.color = "var(--danger)";
+            label = __("js.phone.offline");
+            statusCls = "status-danger";
+        }
+        if (label !== null) {
+            if (myPhoneWebrtc) {
+                myPhoneWebrtc.textContent = label;
+            }
+            if (myPhoneWebrtcPill) {
+                myPhoneWebrtcPill.classList.remove("status-success", "status-warning", "status-danger", "status-info", "status-muted");
+                myPhoneWebrtcPill.classList.add(statusCls);
+                const tipText = "WebRTC: " + label;
+                myPhoneWebrtcPill.setAttribute("data-tip", tipText);
+                myPhoneWebrtcPill.setAttribute("aria-label", tipText);
+            }
         }
     }
 

@@ -23,20 +23,17 @@
 <?php echo uiHelpBoxClose(); ?>
 
     <?php echo uiTableOpen([
-        ['label' => '#', 'class' => 'col-hide-mobile u-w-45'],
         t('ivr.col_ivr'),
         ['label' => t('internal_number.col'), 'class' => 'col-hide-mobile'],
         ['label' => t('ivr.col_audio'), 'class' => 'col-hide-mobile'],
         t('ivr.col_timeout'),
         ['label' => t('ivr.col_digits'), 'class' => 'col-hide-mobile'],
-        t('ivr.col_status'),
         ['label' => '', 'class' => 'u-text-right'],
     ]); ?>
                 <?php foreach ($ivrs as $ivr):
                     $entries = $entries_by_ivr[$ivr['id']] ?? [];
                 ?>
                     <tr>
-                        <td class="col-hide-mobile u-muted u-fs-12">#<?php echo $ivr['id']; ?></td>
                         <td class="u-fw-700 u-primary"><?php echo htmlspecialchars($ivr['title']); ?></td>
                         <td class="col-hide-mobile">
                             <?php echo !empty($ivr['internal_number'])
@@ -69,10 +66,8 @@
                                 <?php endif; ?>
                             </div>
                         </td>
-                        <td>
-                            <?php echo uiStatusToggleForm($ivr['id'], $ivr['is_active'], 'ivr_id'); ?>
-                        </td>
                         <td class="u-ta-right u-d-flex u-gap-6 u-jc-flex-end">
+<div class="table-actions-cell"><?php echo uiStatusToggleForm($ivr['id'], $ivr['is_active'], 'ivr_id'); ?>
                             <button class="btn btn-icon btn-secondary btn-sm" onclick='openIvrFlowModal(<?php echo (int) $ivr['id']; ?>, <?php echo jsArg($ivr['title']); ?>)' title="<?php echo htmlspecialchars(t('ivr_flow.title')); ?>">
                                 <i class="fas fa-project-diagram"></i>
                             </button>
@@ -80,7 +75,7 @@
                                 <i class="fas fa-th"></i>
                             </button>
                             <?php echo uiEditButton($ivr, 'openEditIvrModal'); ?>
-                            <?php echo uiDeleteForm($ivr['id'], 'ivr_id', 'delete_ivr', t('ivr.confirm_delete')); ?>
+                            <?php echo uiDeleteForm($ivr['id'], 'ivr_id', 'delete_ivr', t('ivr.confirm_delete')); ?></div>
                         </td>
                     </tr>
                 <?php endforeach; ?>

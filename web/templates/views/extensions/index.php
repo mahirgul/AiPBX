@@ -24,7 +24,6 @@
 <?php echo uiHelpBoxClose(); ?>
 
     <?php echo uiTableOpen([
-        ['label' => '#', 'class' => 'col-hide-mobile u-w-50'],
         t('extensions.col_extension'),
         t('extensions.col_fullname'),
         ['label' => t('extensions.col_username'), 'class' => 'col-hide-mobile'],
@@ -32,10 +31,10 @@
         ['label' => t('extensions.col_sip_password'), 'class' => 'col-hide-mobile'],
         ['label' => t('extensions.col_live_status'), 'class' => 'col-hide-mobile'],
         ['label' => t('extensions.col_perm_role'), 'class' => 'col-hide-mobile'],
-        ['label' => t('extensions.col_actions'), 'class' => 'text-right'],
+        ['label' => t('common.actions'), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($extensions)): ?>
-                    <?php echo uiTableEmptyRow(9, t('extensions.empty'), 'fa-phone-alt'); ?>
+                    <?php echo uiTableEmptyRow(8, t('extensions.empty'), 'fa-phone-alt'); ?>
                 <?php else: ?>
                     <?php foreach ($extensions as $e): ?>
                         <?php
@@ -48,7 +47,6 @@
                         $status_text = $extStatusMeta['label'];
                         ?>
                         <tr>
-                            <td class="col-hide-mobile text-muted u-fs-12">#<?php echo $e['id']; ?></td>
                             <td><span class="badge badge-info"><i class="fas fa-phone-alt"></i> <?php echo htmlspecialchars($e['extension']); ?></span></td>
                             <td class="u-strong"><?php echo htmlspecialchars($e['full_name']); ?><?php if (!empty($e['is_device'])): ?> <span class="badge badge-secondary u-fs-10 u-ml-4"><i class="fas fa-phone"></i> <?php echo t('extensions.badge_device'); ?></span><?php endif; ?></td>
                             <td class="col-hide-mobile"><?php echo htmlspecialchars($e['username']); ?></td>
@@ -56,12 +54,14 @@
                                 <?php if ($e['extension_type'] === 'fax'): ?>
                                     <span class="badge badge-warning"><i class="fas fa-fax"></i> <?php echo t('extensions.type_fax'); ?></span>
                                 <?php else: ?>
-                                    <span class="badge badge-info"><i class="fas fa-phone-alt"></i> <?php echo t('extensions.type_sip'); ?></span>
-                                    <?php if (isset($e['sip_auth_digest']) && (int)$e['sip_auth_digest'] === 0): ?>
-                                        <span class="badge badge-warning u-ml-4 u-fs-10" title="<?php echo t('extensions.auth_digest_off_tooltip'); ?>"><i class="fas fa-unlock"></i> <?php echo t('extensions.auth_digest_badge_off'); ?></span>
-                                    <?php else: ?>
-                                        <span class="badge badge-secondary u-ml-4 u-fs-10" title="<?php echo t('extensions.auth_digest_on_tooltip'); ?>"><i class="fas fa-lock"></i> <?php echo t('extensions.auth_digest_badge_on'); ?></span>
-                                    <?php endif; ?>
+                                    <div class="badge-stack">
+                                        <span class="badge badge-info"><i class="fas fa-phone-alt"></i> <?php echo t('extensions.type_sip'); ?></span>
+                                        <?php if (isset($e['sip_auth_digest']) && (int)$e['sip_auth_digest'] === 0): ?>
+                                            <span class="badge badge-warning u-fs-10" title="<?php echo t('extensions.auth_digest_off_tooltip'); ?>"><i class="fas fa-unlock"></i> <?php echo t('extensions.auth_digest_badge_off'); ?></span>
+                                        <?php else: ?>
+                                            <span class="badge badge-secondary u-fs-10" title="<?php echo t('extensions.auth_digest_on_tooltip'); ?>"><i class="fas fa-lock"></i> <?php echo t('extensions.auth_digest_badge_on'); ?></span>
+                                        <?php endif; ?>
+                                    </div>
                                 <?php endif; ?>
                             </td>
                             <td class="col-hide-mobile">
@@ -89,7 +89,7 @@
                                 <?php endif; ?>
                             </td>
                             <td class="col-hide-mobile">
-                                <div class="u-d-flex u-col u-gap-3">
+                                <div class="badge-stack">
                                     <span class="badge badge-secondary u-fs-10" title="<?php echo t('extensions.dial_group'); ?>">
                                         <i class="fas fa-shield-alt"></i> <?php echo htmlspecialchars($e['permission_group_name'] ?? t('extensions.no_restriction')); ?>
                                     </span>
@@ -106,12 +106,19 @@
                                 </div>
                             </td>
                             <td class="text-right">
-                                <?php // Status toggle in the pinned actions column: as its own column it ended up under that column whenever the table was wider than the screen. ?>
-                                <?php if (($e['extension_type'] ?? 'sip') === 'sip' && hasModulePermission('phones', 'view')): ?>
-                                    <a class="btn btn-icon btn-secondary btn-sm" href="/phone-keys?user=<?php echo (int) $e['id']; ?>" title="<?php echo htmlspecialchars(t('phones.keys_title'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('phones.keys_title'), ENT_QUOTES); ?>"><i class="fas fa-th" aria-hidden="true"></i></a>
-                                <?php endif; ?>
-                                <?php echo uiStatusToggleForm($e['id'], $e['is_active'], 'user_id'); ?>
-                                <?php echo uiRowActions($e, 'openEditExtensionModal', 'user_id', 'remove_extension', sprintf(t('extensions.remove_confirm'), $e['full_name'], $e['extension']), t('extensions.remove_action_title'), 'fa-phone-slash'); ?>
+                                <?php
+                                    $toggleHtml = uiStatusToggleForm($e['id'], $e['is_active'], 'user_id');
+                                    $extraBtns = $toggleHtml;
+                                    if (($e['extension_type'] ?? 'sip') === 'sip' && hasModulePermission('phones', 'view')) {
+                                        $extraBtns .= '<a class="btn btn-icon btn-secondary btn-sm" href="/phone-keys?user=' . (int) $e['id'] . '" data-tip="' . htmlspecialchars(t('phones.keys_title'), ENT_QUOTES) . '" aria-label="' . htmlspecialchars(t('phones.keys_title'), ENT_QUOTES) . '"><i class="fas fa-th" aria-hidden="true"></i></a>';
+                                    }
+                                    $actions = uiRowActions($e, 'openEditExtensionModal', 'user_id', 'remove_extension', sprintf(t('extensions.remove_confirm'), $e['full_name'], $e['extension']), t('extensions.remove_action_title'), 'fa-trash');
+                                    $cell = '<div class="table-actions-cell">';
+                                    $pos = strpos($actions, $cell);
+                                    echo $pos !== false
+                                        ? substr_replace($actions, $cell . $extraBtns, $pos, strlen($cell))
+                                        : '<div class="table-actions-cell">' . $extraBtns . '</div>';
+                                ?>
                             </td>
                         </tr>
                     <?php endforeach; ?>
