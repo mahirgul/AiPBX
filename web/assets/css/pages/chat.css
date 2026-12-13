@@ -13,6 +13,25 @@
     flex-shrink: 0;
     border-radius: 12px;
 }
+.chat-page-header .page-title-text:empty {
+    display: none;
+}
+.chat-ext-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border-color);
+    background: var(--bg-input);
+    color: var(--primary);
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+}
 .chat-card-wrapper {
     flex: 1;
     display: flex;

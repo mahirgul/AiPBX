@@ -47,6 +47,7 @@ class BrandSettingsService {
             'ui_menu_display' => 'theme',
             'ui_avatar_mode' => 'initials',
             'ui_slots_json' => '',
+            'ui_tokens_json' => '',
         ];
     }
 

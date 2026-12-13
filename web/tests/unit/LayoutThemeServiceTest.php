@@ -89,4 +89,109 @@ final class LayoutThemeServiceTest extends TestCase
         $this->assertStringContainsString('MG', $html);
         $this->assertStringNotContainsString('<script', $html);
     }
+
+    public function testThemeExportImportRoundTripAndMaliciousRejection(): void
+    {
+        $db = getDB();
+        $keys = ['ui_theme', 'ui_icon_style', 'ui_menu_display', 'ui_avatar_mode', 'ui_slots_json', 'ui_tokens_json'];
+        $placeholders = implode(',', array_fill(0, count($keys), '?'));
+        $st = $db->prepare("SELECT setting_key, setting_value FROM sys_settings WHERE setting_key IN ({$placeholders})");
+        $st->execute($keys);
+        $before = $st->fetchAll(PDO::FETCH_KEY_PAIR);
+
+        try {
+            // Reject invalid JSON & oversized payloads
+            $this->assertFalse(LayoutThemeService::parseAndValidateThemeImport('not-json')['ok']);
+            $this->assertFalse(LayoutThemeService::parseAndValidateThemeImport(str_repeat('a', LayoutThemeService::THEME_IMPORT_MAX_BYTES + 1))['ok']);
+
+            // Reject malicious CSS tokens loudly
+            $malicious = json_encode([
+                'theme' => 'classic',
+                'tokens' => ['--primary' => 'red; } body { background: url(https://evil.test/x)'],
+            ], JSON_THROW_ON_ERROR);
+            $badRes = LayoutThemeService::parseAndValidateThemeImport($malicious);
+            $this->assertFalse($badRes['ok']);
+
+            // Valid import round-trip
+            $payload = json_encode([
+                'format' => 'aipbx-theme-v1',
+                'theme' => 'minimal',
+                'icon_style' => 'monochrome',
+                'menu_display' => 'icon_only',
+                'avatar_mode' => 'gravatar',
+                'tokens' => ['--primary' => '#2563eb', '--radius-md' => '10px'],
+                'slots' => [
+                    'header-top' => ['brand_logo', 'nav_menu'],
+                    'footer-3' => ['user_menu'],
+                ],
+            ], JSON_THROW_ON_ERROR);
+
+            $imp = LayoutThemeService::importThemeJson($payload);
+            $this->assertTrue($imp['success'], (string) ($imp['error'] ?? ''));
+
+            $exported = LayoutThemeService::exportActiveConfig();
+            $this->assertSame('aipbx-theme-v1', $exported['format']);
+            $this->assertSame('minimal', $exported['theme']);
+            $this->assertSame('monochrome', $exported['icon_style']);
+            $this->assertSame('icon_only', $exported['menu_display']);
+            $this->assertSame('gravatar', $exported['avatar_mode']);
+            $this->assertSame('#2563eb', $exported['tokens']['--primary'] ?? null);
+            $this->assertSame(['brand_logo', 'nav_menu'], $exported['slots']['header-top']);
+            $this->assertStringContainsString('--primary: #2563eb;', LayoutThemeService::renderThemeTokensCss());
+        } finally {
+            $del = $db->prepare("DELETE FROM sys_settings WHERE setting_key IN ({$placeholders})");
+            $del->execute($keys);
+            $ins = $db->prepare('INSERT INTO sys_settings (setting_key, setting_value) VALUES (?, ?)');
+            foreach ($before as $k => $v) {
+                $ins->execute([$k, $v]);
+            }
+        }
+    }
+
+    public function testUserAvatarSaveRenderAndDelete(): void
+    {
+        $tmpDir = sys_get_temp_dir() . '/aipbx-avatar-test-' . bin2hex(random_bytes(5));
+        LayoutThemeService::$avatarDirOverride = $tmpDir;
+        try {
+            // Reject non-image & oversized payloads
+            $this->assertFalse(LayoutThemeService::saveUserAvatarBytes(999, '<svg onload=alert(1)>')['success']);
+            $this->assertFalse(LayoutThemeService::saveUserAvatarBytes(999, str_repeat('x', LayoutThemeService::AVATAR_MAX_BYTES + 1))['success']);
+
+            // Build a valid 320x180 PNG in memory
+            $img = imagecreatetruecolor(320, 180);
+            $blue = imagecolorallocate($img, 37, 99, 235);
+            imagefill($img, 0, 0, (int) $blue);
+            ob_start();
+            imagepng($img);
+            $pngBytes = (string) ob_get_clean();
+            unset($img);
+
+            $saved = LayoutThemeService::saveUserAvatarBytes(999, $pngBytes);
+            $this->assertTrue($saved['success'], (string) ($saved['error'] ?? ''));
+            $this->assertStringContainsString('/assets/images/avatars/user_999.png?v=', (string) ($saved['url'] ?? ''));
+
+            // Verify re-encoded 256x256 PNG on disk
+            $outInfo = getimagesize(LayoutThemeService::userAvatarFile(999));
+            $this->assertIsArray($outInfo);
+            $this->assertSame(LayoutThemeService::AVATAR_SIZE, $outInfo[0]);
+            $this->assertSame(LayoutThemeService::AVATAR_SIZE, $outInfo[1]);
+            $this->assertSame('image/png', $outInfo['mime']);
+
+            // Uploaded avatar takes priority in renderUserAvatarHtml()
+            $html = LayoutThemeService::renderUserAvatarHtml(['id' => 999, 'full_name' => 'Mahir Gul']);
+            $this->assertStringContainsString('/assets/images/avatars/user_999.png?v=', $html);
+
+            // Delete falls back to initials
+            $del = LayoutThemeService::deleteUserAvatar(999);
+            $this->assertTrue($del['success']);
+            $this->assertNull(LayoutThemeService::userAvatarUrl(999));
+            $htmlAfter = LayoutThemeService::renderUserAvatarHtml(['id' => 999, 'full_name' => 'Mahir Gul']);
+            $this->assertStringNotContainsString('/assets/images/avatars/user_999.png', $htmlAfter);
+            $this->assertStringContainsString('MG', $htmlAfter);
+        } finally {
+            LayoutThemeService::$avatarDirOverride = null;
+            @unlink($tmpDir . '/user_999.png');
+            @rmdir($tmpDir);
+        }
+    }
 }
