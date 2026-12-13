@@ -66,6 +66,19 @@ class DirectorySyncController extends BaseController
                 static::redirect('/directory-sync');
             }
 
+            if (isset($_POST['toggle_status']) && isset($_POST['source_id'])) {
+                $id = (int)$_POST['source_id'];
+                if ($id > 0) {
+                    $existing = DirectorySyncService::findSource($id);
+                    if ($existing) {
+                        $nextActive = empty($existing['is_active']);
+                        DirectorySyncService::toggleSource($id, $nextActive, $uid);
+                        static::notifySuccess(t('common.status_updated', 'Status updated.'));
+                    }
+                }
+                static::redirect('/directory-sync');
+            }
+
             if ($action === 'delete_source') {
                 $id = (int)($_POST['id'] ?? 0);
                 if ($id > 0 && DirectorySyncService::deleteSource($id, $uid)) {

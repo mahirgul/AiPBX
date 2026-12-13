@@ -177,6 +177,13 @@ final class PrivacyDataSubjectHelper
             }
         }
 
+        // 6. Expired AI memories (per-row expires_at retention)
+        try {
+            $db->prepare('DELETE FROM ai_memories WHERE expires_at IS NOT NULL AND expires_at <= NOW()')->execute();
+        } catch (\Throwable $e) {
+            self::logDbException('retention.ai_memories', $e);
+        }
+
         $now = date('Y-m-d H:i:s');
         $summary = sprintf(
             'recordings=%d, recordings_pending=%d, voicemail=%d, fax=%d, fax_pending=%d, chat=%d, cdr=%d',
@@ -526,6 +533,12 @@ final class PrivacyDataSubjectHelper
             $stmt->execute([$clean, $like]);
         } catch (\Throwable $e) {
             self::logDbException('erase.ai_requests', $e);
+        }
+        try {
+            $stmt = $db->prepare("DELETE FROM ai_memories WHERE scope = 'caller' AND (entity_key = ? OR entity_key LIKE ?)");
+            $stmt->execute([$clean, $like]);
+        } catch (\Throwable $e) {
+            self::logDbException('erase.ai_memories', $e);
         }
 
         $faxes = FaxStorage::eraseSubject($db, $like);

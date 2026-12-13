@@ -33,6 +33,7 @@ CUSTOM_CRT=$TLS_DIR/custom.crt
 CUSTOM_KEY=$TLS_DIR/custom.key
 STAGE_DIR=/var/lib/aipbx/cert-stage
 STATUS_FILE=/var/lib/aipbx-system/cert-status.json
+LE_DISABLED_FLAG=/var/lib/aipbx-system/letsencrypt-disabled
 ENV_FILE=/etc/ai-pbx.env
 NAMES_FILE=$TLS_DIR/names       # extra names the certificate carries, one per line
 RE_NAME='^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$'
@@ -295,6 +296,7 @@ do_letsencrypt() {
 do_renew() {
     local dry=0
     case "${1:-}" in '') ;; --dry-run) dry=1 ;; *) die "unexpected argument: $1" ;; esac
+    [ ! -f "$LE_DISABLED_FLAG" ] || die "Let's Encrypt is disabled"
     local d; d="$(domain)" || exit 1
     [ -f "/etc/letsencrypt/renewal/$d.conf" ] || die "no Let's Encrypt certificate for $d"
     # Without a terminal certbot sleeps up to 8 minutes before renewing (meant
@@ -418,14 +420,32 @@ do_names() {
     record true "names saved: $main${extras[*]:+ ${extras[*]}}"
 }
 
-# certbot deploy hook: only follow renewals while Let's Encrypt is the active source.
+# certbot deploy hook: only follow renewals while Let's Encrypt is enabled and active.
 do_renewal_hook() {
     local d mode
+    [ ! -f "$LE_DISABLED_FLAG" ] || exit 0
     d="$(domain)" || exit 1
     [ "${RENEWED_LINEAGE:-$(le_live "$d")}" = "$(le_live "$d")" ] || exit 0
     mode="$(cat "$MODE_FILE" 2>/dev/null || echo letsencrypt)"
     [ "$mode" = letsencrypt ] || exit 0
     do_deploy letsencrypt "$(le_live "$d")/fullchain.pem" "$(le_live "$d")/privkey.pem"
+}
+
+do_le_toggle() {
+    local state="${1:-}"
+    case "$state" in
+        enable)
+            rm -f "$LE_DISABLED_FLAG"
+            echo "Let's Encrypt enabled"
+            ;;
+        disable)
+            mkdir -p "$(dirname "$LE_DISABLED_FLAG")"
+            : > "$LE_DISABLED_FLAG"
+            chmod 644 "$LE_DISABLED_FLAG"
+            echo "Let's Encrypt disabled"
+            ;;
+        *) die "usage: aipbx-cert le-toggle enable|disable" ;;
+    esac
 }
 
 [ "$(id -u)" -eq 0 ] || { echo "aipbx-cert: must run as root" >&2; exit 1; }
@@ -437,6 +457,7 @@ case "$ACTION" in
     custom)       do_custom "$@" ;;
     selfsigned)   do_selfsigned "$@" ;;
     names)        do_names "$@" ;;
+    le-toggle)    do_le_toggle "$@" ;;
     renewal-hook) do_renewal_hook ;;
-    *) echo "usage: aipbx-cert deploy|letsencrypt|renew|custom|selfsigned|renewal-hook" >&2; exit 64 ;;
+    *) echo "usage: aipbx-cert deploy|letsencrypt|renew|custom|selfsigned|names|le-toggle|renewal-hook" >&2; exit 64 ;;
 esac

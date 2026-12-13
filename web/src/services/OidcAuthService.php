@@ -160,15 +160,15 @@ class OidcAuthService
             return null;
         }
 
-        $resolve = [];
+        $pinHost = strtolower($rawHost);
+        $formattedIps = [];
         foreach (array_values(array_unique($ips)) as $ip) {
             if (!self::isAllowedEndpointIp($ip)) {
                 return null;
             }
-            $formatted = str_contains($ip, ':') ? "[{$ip}]" : $ip;
-            $resolve[] = "{$host}:{$port}:{$formatted}";
+            $formattedIps[] = str_contains($ip, ':') ? "[{$ip}]" : $ip;
         }
-        return $resolve;
+        return ["{$pinHost}:{$port}:" . implode(',', $formattedIps)];
     }
 
     public static function setLastError(?string $error): void

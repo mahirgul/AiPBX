@@ -218,8 +218,8 @@ function __syncAllExtensionsBody() {
 
     // Video codecs only while video calls are on (Admin -> Asterisk -> Video).
     $video_codecs = pbxVideoCodecs();
-    $webrtc_codecs = implode(',', array_merge(pbxAudioCodecs(getSystemSetting('pjsip_codecs', 'opus,ulaw,alaw,g722')), $video_codecs));
-    $wired_codecs = implode(',', array_merge(pbxAudioCodecs(getSystemSetting('pjsip_wired_codecs', 'opus,g722,alaw,ulaw')), $video_codecs));
+    $webrtc_codecs = implode(',', array_merge(pbxAudioCodecs(getSystemSetting('pjsip_codecs', 'opus')), $video_codecs));
+    $wired_codecs = implode(',', array_merge(pbxAudioCodecs(getSystemSetting('pjsip_wired_codecs', 'opus,alaw,ulaw,g729,g722')), $video_codecs));
     $direct_media = getSystemSetting('pjsip_direct_media', 'no');
     $rtp_symmetric = getSystemSetting('pjsip_rtp_symmetric', 'yes');
     $use_ptime = getSystemSetting('pjsip_use_ptime', 'no') === 'yes' ? 'yes' : 'no';
@@ -536,7 +536,7 @@ function __syncAllExtensionsBody() {
     // 3. Dedicated WebRTC endpoint for /meet/{token} browser conference participants.
     // Strictly isolated to [app-meeting-guest]: guests reach only the room of a meeting their
     // token is valid for, and can never place outbound or internal extension calls.
-    $guest_audio = pbxAudioCodecs(getSystemSetting('pjsip_codecs', 'opus,ulaw,alaw,g722'));
+    $guest_audio = pbxAudioCodecs(getSystemSetting('pjsip_codecs', 'opus'));
     $guest_video = $video_codecs ?: ['vp8', 'h264'];
     $guest_codecs = implode(',', array_unique(array_merge($guest_audio, $guest_video)));
     $guest_secret = getMeetingGuestSipSecret();

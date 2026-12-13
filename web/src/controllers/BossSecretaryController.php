@@ -21,6 +21,7 @@ class BossSecretaryController extends BaseController
         $notices = static::handlePost([
             'save_group' => fn() => BossSecretaryService::saveGroup($_POST),
             'delete_group' => fn() => BossSecretaryService::deleteGroup($_POST['group_id'] ?? 0, static::csrfToken()),
+            'toggle_status' => fn() => BossSecretaryService::toggleGroup($_POST['group_id'] ?? 0, static::csrfToken()),
         ]);
 
         $groups = BossSecretaryService::getGroups();

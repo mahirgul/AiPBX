@@ -45,6 +45,10 @@ priv_cert() {
                 args=()
                 for n in "$@"; do match "$n" '^[A-Za-z0-9.-]{1,253}$'; args+=("$n"); done
                 ;;
+            le-toggle)
+                [ $# -eq 1 ] || die "usage: cert le-toggle enable|disable"
+                case "$1" in enable|disable) args=("$1") ;; *) die "usage: cert le-toggle enable|disable" ;; esac
+                ;;
             *) die "unknown cert command: $sub" ;;
         esac
         if systemctl is-active --quiet aipbx-cert.service; then

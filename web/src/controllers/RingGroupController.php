@@ -21,6 +21,7 @@ class RingGroupController extends BaseController
         $notices = static::handlePost([
             'save_ring_group' => fn() => RingGroupService::saveRingGroup($_POST),
             'delete_ring_group' => fn() => RingGroupService::deleteRingGroup($_POST['ring_group_id'] ?? 0, static::csrfToken()),
+            'toggle_status' => fn() => RingGroupService::toggleRingGroup($_POST['ring_group_id'] ?? 0, static::csrfToken()),
         ]);
 
         $ring_groups = RingGroupService::getRingGroups();

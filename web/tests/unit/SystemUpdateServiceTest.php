@@ -14,6 +14,7 @@ final class SystemUpdateServiceTest extends TestCase
     private string $keyBefore = '';
     private string|false $customDirBefore = false;
     private string $catalogSettingBefore = '0';
+    private string $catalogWatermarkBefore = '0';
     private string $secretKey = '';
     /** @var array<string, string|null> */
     private array $files = [];
@@ -24,6 +25,8 @@ final class SystemUpdateServiceTest extends TestCase
         mkdir($this->tmpDir, 0750, true);
         $this->customDirBefore = getenv('AIPBX_CUSTOM_PLUGINS_DIR');
         $this->catalogSettingBefore = (string) getSystemSetting('plugins_community_catalog', '0');
+        $this->catalogWatermarkBefore = (string) getSystemSetting('plugins_catalog_min_generated', '0');
+        setSystemSetting('plugins_catalog_min_generated', '0');
         $this->keyBefore = PluginManager::$catalogKey;
 
         $pair = sodium_crypto_sign_keypair();
@@ -39,6 +42,7 @@ final class SystemUpdateServiceTest extends TestCase
         PluginManager::$catalogKey = $this->keyBefore;
         PrivHelper::$fake = null;
         setSystemSetting('plugins_community_catalog', $this->catalogSettingBefore);
+        setSystemSetting('plugins_catalog_min_generated', $this->catalogWatermarkBefore);
         putenv($this->customDirBefore === false ? 'AIPBX_CUSTOM_PLUGINS_DIR' : 'AIPBX_CUSTOM_PLUGINS_DIR=' . $this->customDirBefore);
         PluginManager::resetCache();
         try {

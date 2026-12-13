@@ -75,9 +75,12 @@ class MsTeamsController extends BaseController
         $notices = static::handlePost([
             'save_direct_routing' => fn() => $guarded(fn() => MsTeamsService::saveDirectRoutingSettings($_POST)),
             'save_webhook_settings' => fn() => $guarded(fn() => MsTeamsService::saveWebhookSettings($_POST)),
+            'toggle_status' => fn() => $guarded(fn() => MsTeamsRepository::toggleUserMapping((int) ($_POST['mapping_id'] ?? 0))),
         ]);
         if (isset($_POST['save_webhook_settings'])) {
             $active_tab = 'webhooks';
+        } elseif (isset($_POST['toggle_status'])) {
+            $active_tab = 'users';
         } elseif (isset($_POST['save_direct_routing'])) {
             $active_tab = 'direct_routing';
         }
@@ -91,7 +94,8 @@ class MsTeamsController extends BaseController
         }
         $mappings = MsTeamsRepository::allUserMappings();
         $extensions = MsTeamsRepository::availableExtensions();
-        $certInfo = MsTeamsService::inspectTlsCert($settings['teams_tls_cert_path'] ?? '');
+        $tlsCert = MsTeamsService::resolveTlsCert($settings);
+        $certInfo = $tlsCert['cert'];
         $powerShellScript = MsTeamsService::generatePowerShellScript($settings, $mappings);
 
         $page_title = t('ms_teams.title');
@@ -99,6 +103,7 @@ class MsTeamsController extends BaseController
             'settings'         => $settings,
             'mappings'         => $mappings,
             'extensions'       => $extensions,
+            'tlsCert'          => $tlsCert,
             'certInfo'         => $certInfo,
             'powerShellScript' => $powerShellScript,
             'active_tab'       => $active_tab,

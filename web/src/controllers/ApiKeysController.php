@@ -32,6 +32,9 @@ class ApiKeysController extends BaseController
                 } elseif (isset($_POST['toggle_token_id'])) {
                     $res = ApiTokenService::toggle((int)$_POST['toggle_token_id'], $csrf);
                     ['message' => $message, 'error' => $error] = static::notices($res);
+                } elseif (isset($_POST['toggle_status']) && isset($_POST['token_id'])) {
+                    $res = ApiTokenService::toggle((int)$_POST['token_id'], $csrf);
+                    ['message' => $message, 'error' => $error] = static::notices($res);
                 } elseif (isset($_POST['delete_token_id'])) {
                     $res = ApiTokenService::delete((int)$_POST['delete_token_id'], $csrf);
                     ['message' => $message, 'error' => $error] = static::notices($res);
