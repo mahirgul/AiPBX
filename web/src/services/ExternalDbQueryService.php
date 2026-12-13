@@ -112,6 +112,26 @@ final class ExternalDbQueryService
         return $id;
     }
 
+    public static function toggleActive(int $id): ?bool
+    {
+        if ($id <= 0) {
+            return null;
+        }
+        $row = self::find($id);
+        if (!$row) {
+            return null;
+        }
+        $next = empty($row['is_active']);
+        getDB()->prepare('UPDATE pbx_external_db_queries SET is_active = ? WHERE id = ?')
+            ->execute([$next ? 1 : 0, $id]);
+        $key = (string) ($row['query_key'] ?? "#{$id}");
+        markPendingSync('ai_apps', 'external_db_query', $id, $key, 'update', $_SESSION['user_id'] ?? null);
+        if (DBHelper::fetchColumn('SELECT 1 FROM pbx_ivr_data_steps WHERE saved_query_id = ? LIMIT 1', [$id])) {
+            markPendingSync('ivrs', 'external_db_query', $id, $key, 'update', $_SESSION['user_id'] ?? null);
+        }
+        return $next;
+    }
+
     public static function ivrSource(int $id): array
     {
         $query = $id > 0 ? self::find($id) : null;

@@ -162,6 +162,27 @@ final class MsTeamsTest extends TestCase
             'teams_tls_key_path'  => '/etc/asterisk/keys/key.pem',
         ]);
         $this->assertTrue($res3['success']);
+        $savedCustom = MsTeamsRepository::currentSettings();
+        $this->assertSame('custom', $savedCustom['teams_tls_cert_source']);
+        $this->assertSame('/etc/asterisk/keys/cert.pem', $savedCustom['teams_tls_cert_path']);
+
+        // Switching to system certificate resolves to managed Asterisk fullchain/privkey
+        $resSys = MsTeamsService::saveDirectRoutingSettings([
+            'teams_enabled'         => '1',
+            'teams_domain'          => 'sbc.firma.com',
+            'teams_sip_port'        => '5061',
+            'teams_tls_cert_source' => 'system',
+        ]);
+        $this->assertTrue($resSys['success']);
+        $savedSys = MsTeamsRepository::currentSettings();
+        $this->assertSame('system', $savedSys['teams_tls_cert_source']);
+        $this->assertSame(MsTeamsService::ASTERISK_CERT_PATH, $savedSys['teams_tls_cert_path']);
+        $this->assertSame(MsTeamsService::ASTERISK_KEY_PATH, $savedSys['teams_tls_key_path']);
+
+        $resolved = MsTeamsService::resolveTlsCert($savedSys);
+        $this->assertSame('system', $resolved['source']);
+        $this->assertSame(MsTeamsService::ASTERISK_CERT_PATH, $resolved['cert_path']);
+        $this->assertIsArray($resolved['cert']);
     }
 
     public function testWebhookServiceValidation(): void

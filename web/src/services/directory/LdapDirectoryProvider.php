@@ -271,7 +271,10 @@ final class LdapDirectoryProvider implements DirectoryProviderInterface
             throw new InvalidArgumentException('LDAP scheme must be ldaps or ldap.');
         }
         $host = trim((string)($config['host'] ?? ''));
-        if (!preg_match('/^[A-Za-z0-9.\[\]-]{1,253}$/', $host)) {
+        $isValidHost = str_starts_with($host, '[') && str_ends_with($host, ']')
+            ? filter_var(substr($host, 1, -1), FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false
+            : preg_match('/^[A-Za-z0-9.-]{1,253}$/', $host) === 1;
+        if (!$isValidHost) {
             throw new InvalidArgumentException('Invalid LDAP host.');
         }
         $port = (int)($config['port'] ?? ($scheme === 'ldaps' ? 636 : 389));

@@ -29,6 +29,13 @@ class PluginsController extends BaseController
                 } elseif (isset($_POST['disable_plugin'])) {
                     $res = PluginManager::disable(trim((string)$_POST['disable_plugin']), $csrf);
                     ['message' => $message, 'error' => $error] = static::notices($res);
+                } elseif (isset($_POST['toggle_status']) && isset($_POST['plugin_slug'])) {
+                    $slug = trim((string)$_POST['plugin_slug']);
+                    $existing = PluginManager::getPlugin($slug);
+                    $res = !empty($existing['enabled'])
+                        ? PluginManager::disable($slug, $csrf)
+                        : PluginManager::enable($slug, $csrf);
+                    ['message' => $message, 'error' => $error] = static::notices($res);
                 } elseif (isset($_POST['uninstall_plugin'])) {
                     $res = PluginManager::uninstall(trim((string)$_POST['uninstall_plugin']), $csrf);
                     ['message' => $message, 'error' => $error] = static::notices($res);

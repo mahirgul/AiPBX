@@ -14,12 +14,51 @@ require_once __DIR__ . '/../services/NetworkSettingsService.php';
  */
 class AsteriskSettingsController extends BaseController
 {
+    public const ALLOWED_TABS = ['pjsip', 'rtp', 't38', 'ring', 'video', 'lang', 'amd', 'voicemail', 'tuning'];
+
+    public static function resolveActiveTab(string $rawTab): string
+    {
+        $tab = trim($rawTab);
+        return in_array($tab, self::ALLOWED_TABS, true) ? $tab : 'pjsip';
+    }
+
+    /**
+     * Unified save for /asterisk-settings: persists Asterisk settings and, when
+     * region fields (timezone, tones, date/time format) are submitted in the same
+     * form, persists those via RegionSettingsService as well.
+     *
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>
+     */
+    public static function saveUnifiedSettings(array $post): array
+    {
+        $res = AsteriskSettingsService::saveSettings($post);
+        if (empty($res['success'])) {
+            return $res;
+        }
+        if (
+            isset($post['system_timezone'])
+            || isset($post['tone_country'])
+            || isset($post['date_format'])
+            || isset($post['time_format'])
+        ) {
+            $regionRes = RegionSettingsService::save($post);
+            if (empty($regionRes['success'])) {
+                return $regionRes;
+            }
+            if (($regionRes['message'] ?? '') === t('region.timezone_saved')) {
+                $res['message'] = trim((string) ($res['message'] ?? '') . ' ' . $regionRes['message']);
+            }
+        }
+        return $res;
+    }
+
     public static function index(): void
     {
         static::requireRole('admin');
 
         $notices = static::handlePost([
-            'save_asterisk_settings' => fn() => AsteriskSettingsService::saveSettings($_POST),
+            'save_asterisk_settings' => fn() => self::saveUnifiedSettings($_POST),
             'save_region' => fn() => RegionSettingsService::save($_POST),
             'save_server' => fn() => NetworkSettingsService::saveServer($_POST),
             'enable_sip_debug' => fn() => !static::verifyCsrf()
@@ -35,6 +74,16 @@ class AsteriskSettingsController extends BaseController
             'unblock_acl' => fn() => AsteriskAclService::unblockAction((int) ($_POST['acl_block_id'] ?? 0), static::csrfToken()),
         ]);
 
+        $active_tab = self::resolveActiveTab((string) ($_POST['active_tab'] ?? $_GET['tab'] ?? 'pjsip'));
+        if (static::isPost() && ($notices['message'] !== '' || $notices['error'] !== '')) {
+            if ($notices['error'] !== '') {
+                static::notifyError($notices['error']);
+            } elseif ($notices['message'] !== '') {
+                static::notifySuccess($notices['message']);
+            }
+            static::redirect('/asterisk-settings?tab=' . rawurlencode($active_tab));
+        }
+
         $defaults = AsteriskSettingsService::defaults();
         $current_db_settings = AsteriskSettingsRepository::currentSettings();
         $s = array_merge($defaults, $current_db_settings);
@@ -47,6 +96,7 @@ class AsteriskSettingsController extends BaseController
         $page_title = t('asterisk_settings.title');
         static::renderPage('asterisk_settings/index', [
             's' => $s,
+            'active_tab' => $active_tab,
             'ring_sound_options' => $ring_sound_options,
             'active_codecs' => $active_codecs,
             'active_wired_codecs' => $active_wired_codecs,

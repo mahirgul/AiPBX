@@ -105,6 +105,32 @@ class ExternalDbsController extends BaseController
                 }
                 static::redirect('/external-dbs');
             }
+
+            if (isset($_POST['toggle_status']) && isset($_POST['connection_id'])) {
+                $id = (int)$_POST['connection_id'];
+                if ($id > 0) {
+                    $existing = ExternalDbRepository::findById($id);
+                    if ($existing) {
+                        $nextActive = empty($existing['is_active']);
+                        ExternalDbService::toggleActive($id, $nextActive);
+                        writeAuditLog('external_dbs', 'connection', $id, 'Connection ' . ($nextActive ? 'on' : 'off'), 'update', $_SESSION['user_id'] ?? null);
+                        static::notifySuccess(t('common.status_updated', 'Status updated.'));
+                    }
+                }
+                static::redirect('/external-dbs');
+            }
+
+            if (isset($_POST['toggle_query_status']) && isset($_POST['query_id'])) {
+                $id = (int)$_POST['query_id'];
+                if ($id > 0) {
+                    $nextActive = ExternalDbQueryService::toggleActive($id);
+                    if ($nextActive !== null) {
+                        writeAuditLog('external_dbs', 'query', $id, 'Query ' . ($nextActive ? 'on' : 'off'), 'update', $_SESSION['user_id'] ?? null);
+                        static::notifySuccess(t('common.status_updated', 'Status updated.'));
+                    }
+                }
+                static::redirect('/external-dbs?tab=queries');
+            }
         }
 
         static::renderPage('external_dbs/index', self::getViewData(), [

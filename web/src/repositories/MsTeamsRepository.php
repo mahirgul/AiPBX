@@ -20,8 +20,9 @@ class MsTeamsRepository extends BaseRepository
             'teams_enabled'              => '0',
             'teams_domain'               => '',
             'teams_sip_port'             => '5061',
-            'teams_tls_cert_path'        => '/etc/asterisk/keys/teams_cert.pem',
-            'teams_tls_key_path'         => '/etc/asterisk/keys/teams_key.pem',
+            'teams_tls_cert_source'      => 'system',
+            'teams_tls_cert_path'        => '/etc/asterisk/keys/fullchain.pem',
+            'teams_tls_key_path'         => '/etc/asterisk/keys/privkey.pem',
             'teams_sbc_name'             => '',
             'teams_webhook_enabled'      => '0',
             'teams_webhook_url'          => '',
@@ -39,6 +40,16 @@ class MsTeamsRepository extends BaseRepository
         $rows = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
 
         $merged = array_merge($defaults, $rows ?: []);
+        // Backwards compatibility: if an existing install saved a custom cert path before
+        // teams_tls_cert_source existed, preserve it as 'custom'; legacy placeholder or
+        // managed system paths default to 'system'.
+        if (!isset($rows['teams_tls_cert_source'])) {
+            $savedPath = trim((string)($rows['teams_tls_cert_path'] ?? ''));
+            $managedPaths = ['', '/etc/asterisk/keys/teams_cert.pem', '/etc/asterisk/keys/fullchain.pem', '/etc/ssl/aipbx/active.crt'];
+            if (!in_array($savedPath, $managedPaths, true)) {
+                $merged['teams_tls_cert_source'] = 'custom';
+            }
+        }
         $rawWebhookUrl = trim((string)($merged['teams_webhook_url'] ?? ''));
         if (str_starts_with($rawWebhookUrl, 'sb1:')) {
             $merged['teams_webhook_url'] = SecretBox::decrypt($rawWebhookUrl);
@@ -56,6 +67,7 @@ class MsTeamsRepository extends BaseRepository
             'teams_enabled',
             'teams_domain',
             'teams_sip_port',
+            'teams_tls_cert_source',
             'teams_tls_cert_path',
             'teams_tls_key_path',
             'teams_sbc_name',
@@ -192,6 +204,30 @@ class MsTeamsRepository extends BaseRepository
     {
         $stmt = static::db()->prepare("DELETE FROM teams_user_mappings WHERE id = ?");
         return $stmt->execute([$id]);
+    }
+
+    /**
+     * Toggles direct_routing_enabled (1 <-> 0) for a Teams user mapping.
+     *
+     * @return array{success: bool, message?: string, error?: string, enabled?: bool}
+     */
+    public static function toggleUserMapping(int $id): array
+    {
+        if ($id <= 0) {
+            return ['success' => false, 'error' => t('ms_teams.msg_invalid_id')];
+        }
+        $row = self::findUserMapping($id);
+        if (!$row) {
+            return ['success' => false, 'error' => t('ms_teams.msg_invalid_id')];
+        }
+        $next = empty($row['direct_routing_enabled']) ? 1 : 0;
+        $stmt = static::db()->prepare("UPDATE teams_user_mappings SET direct_routing_enabled = ?, updated_at = NOW() WHERE id = ?");
+        $stmt->execute([$next, $id]);
+        return [
+            'success' => true,
+            'enabled' => $next === 1,
+            'message' => t('common.status_updated', 'Status updated.'),
+        ];
     }
 
     /**

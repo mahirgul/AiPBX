@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/../repositories/MsTeamsRepository.php';
+require_once __DIR__ . '/CertificateService.php';
 require_once __DIR__ . '/ForgotPasswordService.php';
 
 /**
@@ -124,11 +125,61 @@ class MsTeamsService
                 return false;
             }
         }
-        $curlResolve = array_map(
-            static fn(string $ip): string => "{$host}:{$port}:" . (str_contains($ip, ':') ? "[{$ip}]" : $ip),
+        $pinHost = strtolower($rawHost);
+        $formattedIps = array_map(
+            static fn(string $ip): string => str_contains($ip, ':') ? "[{$ip}]" : $ip,
             array_values(array_unique($ips))
         );
+        $curlResolve = ["{$pinHost}:{$port}:" . implode(',', $formattedIps)];
         return true;
+    }
+
+    public const ASTERISK_CERT_PATH = CertificateService::ASTERISK_CRT;
+    public const ASTERISK_KEY_PATH = '/etc/asterisk/keys/privkey.pem';
+
+    /**
+     * Resolves the effective TLS certificate for Teams Direct Routing:
+     * defaults to the active certificate managed in /certificates (synced to Asterisk),
+     * or falls back to a custom path when explicitly configured.
+     *
+     * @param array<string, mixed> $settings
+     * @return array{source: string, cert_path: string, key_path: string, system_mode: string, system_domain: string, system_extra_names: list<string>, asterisk_synced: bool, cert: array<string, mixed>}
+     */
+    public static function resolveTlsCert(array $settings): array
+    {
+        $source = (($settings['teams_tls_cert_source'] ?? 'system') === 'custom') ? 'custom' : 'system';
+        $sys = CertificateService::status();
+
+        if ($source === 'custom') {
+            $certPath = trim((string)($settings['teams_tls_cert_path'] ?? ''));
+            $keyPath = trim((string)($settings['teams_tls_key_path'] ?? ''));
+            return [
+                'source'             => 'custom',
+                'cert_path'          => $certPath,
+                'key_path'           => $keyPath,
+                'system_mode'        => (string)($sys['mode'] ?? ''),
+                'system_domain'      => (string)($sys['domain'] ?? ''),
+                'system_extra_names' => is_array($sys['extra_names'] ?? null) ? $sys['extra_names'] : [],
+                'asterisk_synced'    => !empty($sys['copies']['asterisk']['same']),
+                'cert'               => self::inspectTlsCert($certPath),
+            ];
+        }
+
+        // Inspect /etc/ssl/aipbx/active.crt (world-readable) with fallback to Asterisk's copy.
+        $inspectPath = is_readable(CertificateService::ACTIVE_CRT)
+            ? CertificateService::ACTIVE_CRT
+            : self::ASTERISK_CERT_PATH;
+
+        return [
+            'source'             => 'system',
+            'cert_path'          => self::ASTERISK_CERT_PATH,
+            'key_path'           => self::ASTERISK_KEY_PATH,
+            'system_mode'        => (string)($sys['mode'] ?? ''),
+            'system_domain'      => (string)($sys['domain'] ?? ''),
+            'system_extra_names' => is_array($sys['extra_names'] ?? null) ? $sys['extra_names'] : [],
+            'asterisk_synced'    => !empty($sys['copies']['asterisk']['same']),
+            'cert'               => self::inspectTlsCert($inspectPath),
+        ];
     }
 
     /**
@@ -142,6 +193,19 @@ class MsTeamsService
         $certPath = trim($post['teams_tls_cert_path'] ?? '');
         $keyPath = trim($post['teams_tls_key_path'] ?? '');
         $sbcName = trim($post['teams_sbc_name'] ?? '');
+
+        if (array_key_exists('teams_tls_cert_source', $post)) {
+            $certSource = ($post['teams_tls_cert_source'] === 'custom') ? 'custom' : 'system';
+        } elseif ($certPath !== '' && $certPath !== self::ASTERISK_CERT_PATH && $certPath !== CertificateService::ACTIVE_CRT) {
+            $certSource = 'custom';
+        } else {
+            $certSource = 'system';
+        }
+
+        if ($certSource === 'system') {
+            $certPath = self::ASTERISK_CERT_PATH;
+            $keyPath = self::ASTERISK_KEY_PATH;
+        }
 
         if ($enabled === '1' && $domain === '') {
             return ['success' => false, 'error' => t('ms_teams.msg_err_domain_required')];
@@ -157,12 +221,13 @@ class MsTeamsService
         }
 
         $settings = [
-            'teams_enabled'       => $enabled,
-            'teams_domain'        => $domain,
-            'teams_sip_port'      => (string)$portInt,
-            'teams_tls_cert_path' => $certPath,
-            'teams_tls_key_path'  => $keyPath,
-            'teams_sbc_name'      => $sbcName !== '' ? $sbcName : $domain,
+            'teams_enabled'         => $enabled,
+            'teams_domain'          => $domain,
+            'teams_sip_port'        => (string)$portInt,
+            'teams_tls_cert_source' => $certSource,
+            'teams_tls_cert_path'   => $certPath,
+            'teams_tls_key_path'    => $keyPath,
+            'teams_sbc_name'        => $sbcName !== '' ? $sbcName : $domain,
         ];
 
         MsTeamsRepository::saveSettings($settings);

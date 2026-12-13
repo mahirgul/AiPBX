@@ -132,6 +132,24 @@ class ConferenceService {
         });
     }
 
+    public static function toggleConference($id, $csrf_token = '') {
+        return PBXHelper::handleAction($csrf_token, function() use ($id) {
+            $id = intval($id);
+            $cf = self::getConference($id);
+            if (!$cf) {
+                throw new \Exception(t('common.not_found', 'Not found'));
+            }
+            $newState = ((int)($cf['is_active'] ?? 1) === 1) ? 0 : 1;
+            $db = getDB();
+            $db->prepare("UPDATE pbx_conferences SET is_active = ? WHERE id = ?")->execute([$newState, $id]);
+
+            $label = "{$cf['title']} ({$cf['room_number']})";
+            markPendingSync('conferences', 'conference', $id, $label, 'update', $_SESSION['user_id'] ?? null);
+            markPendingSync('internal_numbers', 'conference', $id, $label, 'update', $_SESSION['user_id'] ?? null);
+            return t('common.status_updated', 'Status updated.');
+        });
+    }
+
     public static function getLiveMembers($roomNumber) {
         $room = preg_replace('/[^0-9]/', '', (string)$roomNumber);
         if ($room === '') return [];

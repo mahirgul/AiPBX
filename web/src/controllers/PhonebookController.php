@@ -32,7 +32,6 @@ class PhonebookController extends BaseController
         $ldap = PhonebookService::ldapSettings();
         static::renderPage('phonebook/index', [
             'contacts' => PhonebookService::contacts(),
-            'counts' => PhonebookService::countsBySource(),
             'ldap' => $ldap,
             'external_dbs' => ExternalDbRepository::findActive(),
             'saved_queries' => array_values(array_filter(ExternalDbQueryService::all(), static fn ($q) => ExternalDbQueryService::available($q) && $q['access_mode'] === 'public' && !DataSourceService::placeholders((string) $q['query_sql'], true))),

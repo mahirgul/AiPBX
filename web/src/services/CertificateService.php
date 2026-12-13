@@ -21,6 +21,7 @@ class CertificateService
     public const STATUS_FILE = '/var/lib/aipbx-system/cert-status.json';
     public const CERTBOT = '/usr/bin/certbot';
     public const CF_CRED = '/etc/letsencrypt/cloudflare.ini';
+    public const LE_SETTING_KEY = 'letsencrypt_enabled';
     /** Let's Encrypt renews 30 days before expiry; warn when that did not happen. */
     public const WARN_DAYS = 21;
     public const MAX_UPLOAD = 65536;
@@ -347,19 +348,67 @@ class CertificateService
             $mode = '';
         }
 
+        $leLineage = $domain !== '' && is_file('/etc/letsencrypt/renewal/' . $domain . '.conf');
+
         return [
             'domain' => $domain,
             'extra_names' => self::extraNames(),
             'mode' => $mode,
             'active' => $active,
             'copies' => $copies,
+            'le_enabled' => self::isLetsEncryptEnabled($mode, $leLineage),
             'le_possible' => self::letsEncryptPossible($domain),
             'certbot' => is_file(self::CERTBOT),
             'cf_configured' => is_file(self::CF_CRED),
-            'le_lineage' => $domain !== '' && is_file('/etc/letsencrypt/renewal/' . $domain . '.conf'),
+            'le_lineage' => $leLineage,
             'next_renewal_check' => self::timerNext(),
             'last' => self::lastResult(),
         ];
+    }
+
+    /**
+     * Whether Let's Encrypt management and auto-renewal are enabled.
+     * Defaults to enabled on installations that already have a Let's Encrypt
+     * certificate/lineage, and disabled on fresh/self-signed/custom setups.
+     */
+    public static function isLetsEncryptEnabled(?string $mode = null, ?bool $leLineage = null): bool
+    {
+        $raw = (string) getSystemSetting(self::LE_SETTING_KEY, '');
+        if ($raw === '1') {
+            return true;
+        }
+        if ($raw === '0') {
+            return false;
+        }
+        if ($mode === null) {
+            $mode = trim(self::readFile(self::MODE_FILE));
+        }
+        if ($leLineage === null) {
+            $domain = self::domain();
+            $leLineage = $domain !== '' && is_file('/etc/letsencrypt/renewal/' . $domain . '.conf');
+        }
+        return $mode === 'letsencrypt' || $leLineage;
+    }
+
+    /**
+     * Enable or disable Let's Encrypt issuance and automatic renewal.
+     *
+     * @return array{success: bool, enabled: bool}
+     */
+    public static function setLetsEncryptEnabled(bool $enabled): array
+    {
+        setSystemSetting(self::LE_SETTING_KEY, $enabled ? '1' : '0');
+        // Best-effort sync of the root-owned flag file read by `aipbx-cert renewal-hook` / `renew`.
+        PrivHelper::run(['cert', 'le-toggle', $enabled ? 'enable' : 'disable']);
+        writeAuditLog(
+            'security',
+            'certificate',
+            'letsencrypt',
+            $enabled ? "Let's Encrypt enabled" : "Let's Encrypt disabled",
+            'update',
+            $_SESSION['user_id'] ?? null
+        );
+        return ['success' => true, 'enabled' => $enabled];
     }
 
     public static function lastResult(): ?array
@@ -388,6 +437,9 @@ class CertificateService
     /** Let's Encrypt: test (staging) or get a certificate for the portal domain. */
     public static function letsEncrypt(bool $dryRun, string $email, string $method = 'http01', string $cfApiToken = '', bool $wildcard = false): array
     {
+        if (!self::isLetsEncryptEnabled()) {
+            return ['success' => false, 'error' => t('certificates.le_disabled_err', "Let's Encrypt is currently disabled.")];
+        }
         $domain = self::domain();
         if (!self::letsEncryptPossible($domain)) {
             return ['success' => false, 'error' => t('certificates.le_not_possible')];
@@ -439,6 +491,9 @@ class CertificateService
 
     public static function renew(bool $dryRun): array
     {
+        if (!self::isLetsEncryptEnabled()) {
+            return ['success' => false, 'error' => t('certificates.le_disabled_err', "Let's Encrypt is currently disabled.")];
+        }
         return self::runPriv($dryRun ? ['cert', 'renew', '--dry-run'] : ['cert', 'renew'], $dryRun ? null : 'Let\'s Encrypt certificate renewed');
     }
 

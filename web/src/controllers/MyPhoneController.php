@@ -120,7 +120,7 @@ class MyPhoneController extends BaseController
                     static::notifyError($e->getMessage());
                 }
             }
-            static::redirect('/my-phone?tab=voicemail');
+            static::redirect('/my-phone?tab=settings');
             return;
         }
 

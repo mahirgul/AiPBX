@@ -106,4 +106,22 @@ class RingGroupService {
             return t('srv_rg.deleted');
         });
     }
+
+    public static function toggleRingGroup($id, $csrf_token = '') {
+        return PBXHelper::handleAction($csrf_token, function() use ($id) {
+            $id = intval($id);
+            $rg = self::getRingGroup($id);
+            if (!$rg) {
+                throw new \Exception(t('common.not_found', 'Not found'));
+            }
+            $newState = ((int)($rg['is_active'] ?? 1) === 1) ? 0 : 1;
+            $db = getDB();
+            $db->prepare("UPDATE pbx_ring_groups SET is_active = ? WHERE id = ?")->execute([$newState, $id]);
+
+            $label = "{$rg['name']} ({$rg['group_number']})";
+            markPendingSync('ring_groups', 'ring_group', $id, $label, 'update', $_SESSION['user_id'] ?? null);
+            markPendingSync('internal_numbers', 'ring_group', $id, $label, 'update', $_SESSION['user_id'] ?? null);
+            return t('common.status_updated', 'Status updated.');
+        });
+    }
 }

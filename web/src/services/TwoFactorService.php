@@ -332,7 +332,15 @@ class TwoFactorService
                 throw $e;
             }
             $stmt = $db->prepare('UPDATE sys_users SET two_factor_enabled = 1, two_factor_secret = ?, two_factor_recovery_codes = ?, two_factor_confirmed_at = NOW(), token_epoch = token_epoch + 1 WHERE id = ?');
-            $stmt->execute([$storedSecret, $hashedCodes, $userId]);
+            try {
+                $stmt->execute([$storedSecret, $hashedCodes, $userId]);
+            } catch (PDOException $e2) {
+                if (($e2->errorInfo[0] ?? (string)$e2->getCode()) !== '22001') {
+                    throw $e2;
+                }
+                // Pre-migration schema still has VARCHAR(64) two_factor_secret.
+                $stmt->execute([$plainSecret, $hashedCodes, $userId]);
+            }
         }
         if (function_exists('refreshOwnSessionEpoch')) {
             refreshOwnSessionEpoch($userId);

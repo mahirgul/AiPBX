@@ -18,6 +18,7 @@ class ConferenceController extends BaseController
         $notices = static::handlePost([
             'save_conference' => fn() => ConferenceService::saveConference($_POST),
             'delete_conference' => fn() => ConferenceService::deleteConference($_POST['conference_id'] ?? 0, static::csrfToken()),
+            'toggle_status' => fn() => ConferenceService::toggleConference($_POST['conference_id'] ?? 0, static::csrfToken()),
             'kick_member' => fn() => ConferenceService::kickMember($_POST['room_number'] ?? '', $_POST['channel'] ?? '', static::csrfToken()),
             'mute_member' => fn() => ConferenceService::muteMember(
                 $_POST['room_number'] ?? '',

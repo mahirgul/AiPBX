@@ -170,6 +170,8 @@ final class PjsipTransportTest extends TestCase
         $this->assertSame('5061', $defaults['pjsip_tls_port']);
         $this->assertSame('', $defaults['pjsip_tls_domain']);
         $this->assertSame('tlsv1_2', $defaults['pjsip_tls_method']);
+        $this->assertSame('opus', $defaults['pjsip_codecs']);
+        $this->assertSame('opus,alaw,ulaw,g729,g722', $defaults['pjsip_wired_codecs']);
     }
 
     public function testAsteriskSettingsServiceSavesTlsSettingsAndMirrorsToPjsipSettings(): void

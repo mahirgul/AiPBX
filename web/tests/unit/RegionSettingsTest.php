@@ -3,6 +3,8 @@
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../bootstrap.php';
+require_once __DIR__ . '/../../src/core/BaseController.php';
+require_once __DIR__ . '/../../src/controllers/AsteriskSettingsController.php';
 require_once __DIR__ . '/../../src/services/RegionSettingsService.php';
 
 class RegionSettingsTest extends TestCase
@@ -32,5 +34,40 @@ class RegionSettingsTest extends TestCase
         $conf = (string) file_get_contents(__DIR__ . '/../../../conf/asterisk/indications.conf');
         $this->assertStringContainsString('[tr]', $conf);
         $this->assertStringContainsString('busy = 450/500,0/500', $conf);
+    }
+
+    public function testResolveActiveTabWhitelistsKnownTabs(): void
+    {
+        foreach (AsteriskSettingsController::ALLOWED_TABS as $tab) {
+            $this->assertSame($tab, AsteriskSettingsController::resolveActiveTab($tab));
+        }
+        $this->assertSame('pjsip', AsteriskSettingsController::resolveActiveTab(''));
+        $this->assertSame('pjsip', AsteriskSettingsController::resolveActiveTab('invalid_tab'));
+        $this->assertSame('pjsip', AsteriskSettingsController::resolveActiveTab('../lang'));
+    }
+
+    public function testSaveUnifiedSettingsPersistsRegionDateAndTimeFormat(): void
+    {
+        $prevDate = getDateFormatSetting();
+        $prevTime = getTimeFormatSetting();
+        $db = getDB();
+        $db->beginTransaction();
+        try {
+            $token = getCSRFToken();
+            $res = AsteriskSettingsController::saveUnifiedSettings([
+                'csrf_token' => $token,
+                'system_timezone' => RegionSettingsService::systemTimezone(),
+                'tone_country' => '',
+                'date_format' => 'Y-m-d',
+                'time_format' => '12h',
+            ]);
+            $this->assertTrue($res['success'], (string) ($res['error'] ?? ''));
+            $this->assertSame('Y-m-d', getDateFormatSetting());
+            $this->assertSame('12h', getTimeFormatSetting());
+        } finally {
+            $db->rollBack();
+            setSystemSetting('date_format', $prevDate);
+            setSystemSetting('time_format', $prevTime);
+        }
     }
 }

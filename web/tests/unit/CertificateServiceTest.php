@@ -197,14 +197,71 @@ CNF);
 
     public function testLetsEncryptCloudflareTokenValidation(): void
     {
-        // Rejects invalid or empty Cloudflare API tokens
-        $resEmpty = CertificateService::letsEncrypt(true, 'admin@example.com', 'dns_cloudflare', '');
-        $this->assertFalse($resEmpty['success']);
+        $prev = (string) getSystemSetting(CertificateService::LE_SETTING_KEY, '');
+        setSystemSetting(CertificateService::LE_SETTING_KEY, '1');
+        try {
+            // Rejects invalid or empty Cloudflare API tokens
+            $resEmpty = CertificateService::letsEncrypt(true, 'admin@example.com', 'dns_cloudflare', '');
+            $this->assertFalse($resEmpty['success']);
 
-        $resShort = CertificateService::letsEncrypt(true, 'admin@example.com', 'dns_cloudflare', 'short_token');
-        $this->assertFalse($resShort['success']);
+            $resShort = CertificateService::letsEncrypt(true, 'admin@example.com', 'dns_cloudflare', 'short_token');
+            $this->assertFalse($resShort['success']);
 
-        $resInvalidChars = CertificateService::letsEncrypt(true, 'admin@example.com', 'dns_cloudflare', 'bad token with spaces!');
-        $this->assertFalse($resInvalidChars['success']);
+            $resInvalidChars = CertificateService::letsEncrypt(true, 'admin@example.com', 'dns_cloudflare', 'bad token with spaces!');
+            $this->assertFalse($resInvalidChars['success']);
+        } finally {
+            if ($prev === '') {
+                getDB()->prepare('DELETE FROM sys_settings WHERE setting_key = ?')->execute([CertificateService::LE_SETTING_KEY]);
+            } else {
+                setSystemSetting(CertificateService::LE_SETTING_KEY, $prev);
+            }
+        }
+    }
+
+    public function testLetsEncryptToggleDefaultsAndBlocksWhenDisabled(): void
+    {
+        $prev = (string) getSystemSetting(CertificateService::LE_SETTING_KEY, '');
+        $privCalls = [];
+        PrivHelper::$fake = static function (array $args) use (&$privCalls): array {
+            $privCalls[] = $args;
+            return ['success' => true, 'output' => 'ok'];
+        };
+        try {
+            // Unset setting: enabled when LE mode or lineage exists, disabled otherwise
+            getDB()->prepare('DELETE FROM sys_settings WHERE setting_key = ?')->execute([CertificateService::LE_SETTING_KEY]);
+            $this->assertTrue(CertificateService::isLetsEncryptEnabled('letsencrypt', false));
+            $this->assertTrue(CertificateService::isLetsEncryptEnabled('selfsigned', true));
+            $this->assertFalse(CertificateService::isLetsEncryptEnabled('selfsigned', false));
+            $this->assertFalse(CertificateService::isLetsEncryptEnabled('custom', false));
+
+            // Explicit disable persists setting, syncs root flag via PrivHelper, and blocks renew/issue
+            $off = CertificateService::setLetsEncryptEnabled(false);
+            $this->assertTrue($off['success']);
+            $this->assertFalse($off['enabled']);
+            $this->assertFalse(CertificateService::isLetsEncryptEnabled('letsencrypt', true));
+            $this->assertSame(['cert', 'le-toggle', 'disable'], $privCalls[0] ?? null);
+
+            $blockedRenew = CertificateService::renew(true);
+            $this->assertFalse($blockedRenew['success']);
+            $blockedIssue = CertificateService::letsEncrypt(true, 'admin@example.com');
+            $this->assertFalse($blockedIssue['success']);
+
+            // Explicit enable persists setting and allows renew
+            $on = CertificateService::setLetsEncryptEnabled(true);
+            $this->assertTrue($on['success']);
+            $this->assertTrue($on['enabled']);
+            $this->assertTrue(CertificateService::isLetsEncryptEnabled('selfsigned', false));
+            $this->assertSame(['cert', 'le-toggle', 'enable'], $privCalls[1] ?? null);
+
+            $okRenew = CertificateService::renew(true);
+            $this->assertTrue($okRenew['success']);
+        } finally {
+            PrivHelper::$fake = null;
+            if ($prev === '') {
+                getDB()->prepare('DELETE FROM sys_settings WHERE setting_key = ?')->execute([CertificateService::LE_SETTING_KEY]);
+            } else {
+                setSystemSetting(CertificateService::LE_SETTING_KEY, $prev);
+            }
+        }
     }
 }
