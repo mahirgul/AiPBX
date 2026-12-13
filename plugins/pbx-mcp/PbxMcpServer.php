@@ -4,14 +4,27 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/PbxMcpQueries.php';
 require_once __DIR__ . '/PbxMcpProposals.php';
+require_once __DIR__ . '/PbxMcpCallControl.php';
+require_once __DIR__ . '/PbxMcpAccess.php';
 
 final class PbxMcpServer
 {
     private const VERSIONS = ['2025-11-25', '2025-06-18'];
 
-    /** @return array{int, array<string, mixed>|null} */
-    public static function dispatch(string $body, string $versionHeader, ?array $enabledTools = null, ?array $principal = null): array
-    {
+    /**
+     * @param list<string>|null $enabledTools
+     * @param array<string, mixed>|null $principal
+     * @param list<string>|null $grantedScopes
+     * @return array{int, array<string, mixed>|null}
+     */
+    public static function dispatch(
+        string $body,
+        string $versionHeader,
+        ?array $enabledTools = null,
+        ?array $principal = null,
+        ?array $grantedScopes = null,
+        string $callerIdentity = ''
+    ): array {
         try {
             $request = json_decode($body, false, 32, JSON_THROW_ON_ERROR);
         } catch (JsonException $e) {
@@ -38,7 +51,9 @@ final class PbxMcpServer
             return [202, null];
         }
         $name = $params->name ?? null;
-        $tools = in_array($request->method, ['tools/list', 'tools/call'], true) ? self::tools($enabledTools, $principal) : [];
+        $tools = in_array($request->method, ['tools/list', 'tools/call'], true)
+            ? self::tools($enabledTools, $principal, $grantedScopes)
+            : [];
         if ($request->method === 'tools/call' && $principal !== null && is_string($name)
             && isset($tools[$name])) {
             $scope = PbxMcpOAuth::toolScope($name);
@@ -54,7 +69,7 @@ final class PbxMcpServer
                 'initialize' => self::initialize($params),
                 'ping' => new stdClass(),
                 'tools/list' => ['tools' => array_values($tools)],
-                'tools/call' => self::call($params, $tools, $principal),
+                'tools/call' => self::call($params, $tools, $principal, $grantedScopes, $callerIdentity),
                 default => null,
             };
         } catch (InvalidArgumentException $e) {
@@ -65,10 +80,11 @@ final class PbxMcpServer
             : ['jsonrpc' => '2.0', 'id' => $id, 'result' => $result]];
     }
 
+    /** @return array<string, mixed> */
     private static function initialize(stdClass $params): array
     {
         $version = $params->protocolVersion ?? null;
-        if (!is_string($version)) {
+        if (!is_string($version) || $version === '' || strlen($version) > 32) {
             throw new InvalidArgumentException('protocolVersion is required');
         }
         return [
@@ -78,17 +94,32 @@ final class PbxMcpServer
         ];
     }
 
-    private static function tools(?array $enabled, ?array $principal): array
+    /**
+     * @param list<string>|null $enabled
+     * @param array<string, mixed>|null $principal
+     * @param list<string>|null $grantedScopes
+     * @return array<string, array<string, mixed>>
+     */
+    private static function tools(?array $enabled, ?array $principal, ?array $grantedScopes): array
     {
         $tools = PbxMcpQueries::enabledTools($enabled);
         if ($principal === null) {
-            return array_filter($tools, static fn(string $name): bool => PbxMcpOAuth::toolScope($name) === null, ARRAY_FILTER_USE_KEY);
+            $filtered = array_filter($tools, static fn(string $name): bool => PbxMcpOAuth::toolScope($name) === null, ARRAY_FILTER_USE_KEY);
+            foreach (PbxMcpAccess::effectiveCallControlSelection($grantedScopes ?? []) as $toolName) {
+                if (isset(PbxMcpCallControl::TOOLS[$toolName])) {
+                    $filtered[$toolName] = PbxMcpCallControl::TOOLS[$toolName];
+                }
+            }
+            return $filtered;
         }
         if (!empty($principal['subject']) && !empty($principal['issuer'])) {
             $tools[PbxMcpProposals::STATUS_TOOL] = PbxMcpProposals::STATUS_DESCRIPTOR;
         }
         if (PbxMcpProposals::enabled()) {
             $tools[PbxMcpProposals::TOOL] = PbxMcpProposals::DESCRIPTOR;
+        }
+        if (PbxMcpCallControl::enabled()) {
+            $tools += PbxMcpCallControl::enabledTools();
         }
         foreach ($tools as $name => &$tool) {
             $extraScope = PbxMcpOAuth::toolScope($name);
@@ -100,7 +131,13 @@ final class PbxMcpServer
         return $tools;
     }
 
-    private static function call(stdClass $params, array $tools, ?array $principal): array
+    /**
+     * @param array<string, array<string, mixed>> $tools
+     * @param array<string, mixed>|null $principal
+     * @param list<string>|null $grantedScopes
+     * @return array<string, mixed>
+     */
+    private static function call(stdClass $params, array $tools, ?array $principal, ?array $grantedScopes, string $callerIdentity): array
     {
         $name = $params->name ?? null;
         $arguments = property_exists($params, 'arguments') ? $params->arguments : new stdClass();
@@ -109,9 +146,11 @@ final class PbxMcpServer
         }
         try {
             $args = get_object_vars($arguments);
-            $data = match ($name) {
-                PbxMcpProposals::TOOL => PbxMcpProposals::submit($args, $principal ?? []),
-                PbxMcpProposals::STATUS_TOOL => PbxMcpProposals::status($args, $principal ?? []),
+            $resolvedScopes = $grantedScopes ?? (is_array($principal['scopes'] ?? null) ? $principal['scopes'] : []);
+            $data = match (true) {
+                $name === PbxMcpProposals::TOOL => PbxMcpProposals::submit($args, $principal ?? []),
+                $name === PbxMcpProposals::STATUS_TOOL => PbxMcpProposals::status($args, $principal ?? []),
+                isset(PbxMcpCallControl::TOOLS[$name]) => PbxMcpCallControl::run($name, $args, $principal, $resolvedScopes, $callerIdentity),
                 default => PbxMcpQueries::run($name, $args),
             };
         } catch (InvalidArgumentException $e) {
@@ -123,6 +162,7 @@ final class PbxMcpServer
         ];
     }
 
+    /** @return array<string, mixed> */
     private static function error(int|string|null $id, int $code, string $message): array
     {
         return ['jsonrpc' => '2.0', 'id' => $id, 'error' => ['code' => $code, 'message' => $message]];

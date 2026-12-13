@@ -60,6 +60,9 @@ final class LayoutThemeServiceTest extends TestCase
             'not-a-var' => 'red',
             '--evil-url' => 'url(https://evil.example/x)',
             '--evil-expr' => 'expression(alert(1))',
+            '--evil-comment' => '/* comment */ red',
+            '--evil-at' => '@charset "utf-8"',
+            '--evil-array' => ['nested'],
             '--evil-tag' => '</style><script>alert(1)</script>',
         ]);
 

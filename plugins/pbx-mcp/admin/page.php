@@ -15,6 +15,7 @@ $pluginTabs = [
     'mcp-connection' => ['label' => t('pbx_mcp.connection'), 'icon' => 'fa-plug'],
     'mcp-keys' => ['label' => t('pbx_mcp.keys'), 'icon' => 'fa-key'],
     'mcp-tools' => ['label' => t('pbx_mcp.tools'), 'icon' => 'fa-wrench'],
+    'mcp-call-control' => ['label' => t('pbx_mcp.call_control'), 'icon' => 'fa-phone-volume'],
     'mcp-proposals' => ['label' => t('pbx_mcp.proposals'), 'icon' => 'fa-clipboard-check'],
 ];
 ?>
@@ -80,7 +81,7 @@ $pluginTabs = [
         </div>
         <details class="u-mb-12">
             <summary><?php echo t('pbx_mcp.key_tools'); ?></summary>
-            <?php $mcpRenderPolicy(null, $mcpEscape); ?>
+            <?php $mcpRenderPolicy(null, $mcpEscape, false); ?>
         </details>
         <button type="submit" class="btn btn-primary btn-sm" name="mcp_action" value="create_key"><?php echo t('api_keys.btn_create_submit'); ?></button>
     </form>
@@ -101,14 +102,20 @@ $pluginTabs = [
             <td><?php echo $mcpEscape($mcpKey['expires_at'] ?? t('pbx_mcp.never')); ?></td>
             <td><?php echo $mcpEscape($mcpKey['allowed_ips'] ?: t('api_keys.any_ip')); ?><br><?php echo sprintf(t('pbx_mcp.requests_per_minute'), (int) $mcpKey['rate_limit_per_min']); ?></td>
             <td><?php echo $mcpEscape($mcpKey['last_used_at'] ?? t('pbx_mcp.never')); ?></td>
+            <?php $mcpKeyCallControl = PbxMcpAccess::hasCallControl($mcpKey['scopes']); ?>
             <td>
                 <details>
-                    <summary><?php echo $mcpPolicy === null ? t('pbx_mcp.inherit_tools') : sprintf(t('pbx_mcp.selected_tool_count'), count($mcpPolicy)); ?></summary>
+                    <summary>
+                        <?php echo $mcpPolicy === null ? t('pbx_mcp.inherit_tools') : sprintf(t('pbx_mcp.selected_tool_count'), count($mcpPolicy)); ?>
+                        <?php if ($mcpKeyCallControl): ?>
+                            <span class="badge badge-warning"><?php echo t('pbx_mcp.key_call_control_badge'); ?></span>
+                        <?php endif; ?>
+                    </summary>
                     <form method="post">
                         <input type="hidden" name="csrf_token" value="<?php echo $mcpCsrf; ?>">
                         <input type="hidden" name="token_id" value="<?php echo (int) $mcpKey['id']; ?>">
                         <input type="hidden" name="mcp_action" value="save_key_tools">
-                        <?php $mcpRenderPolicy($mcpPolicy, $mcpEscape); ?>
+                        <?php $mcpRenderPolicy($mcpPolicy, $mcpEscape, $mcpKeyCallControl); ?>
                         <?php echo uiSaveButton(); ?>
                     </form>
                 </details>
@@ -138,6 +145,41 @@ $pluginTabs = [
                     <?php echo t('pbx_mcp.tool_' . $mcpName); ?>
                 </label>
             <?php endforeach; ?>
+        </div>
+        <?php echo uiSaveButton(); ?>
+    </form>
+</section>
+
+<section id="mcp-call-control" class="u-pt-16 u-mb-20">
+    <h2 class="u-fs-16 u-m-0-0-12"><?php echo t('pbx_mcp.call_control'); ?></h2>
+    <p class="u-muted u-mb-12"><?php echo t('pbx_mcp.call_control_help'); ?></p>
+    <form method="post">
+        <input type="hidden" name="csrf_token" value="<?php echo $mcpCsrf; ?>">
+        <input type="hidden" name="mcp_action" value="save_call_control">
+        <div class="form-group u-mb-12">
+            <label class="u-d-inline-flex u-ai-center u-gap-8">
+                <input type="checkbox" name="call_control_enabled" value="1" <?php echo PbxMcpCallControl::enabled() ? 'checked' : ''; ?>>
+                <span><?php echo t('pbx_mcp.call_control_enabled'); ?></span>
+            </label>
+        </div>
+        <div class="form-group u-mb-12">
+            <label class="u-d-inline-flex u-ai-center u-gap-8">
+                <input type="checkbox" name="allow_external_call_control" value="1" <?php echo PbxMcpCallControl::allowExternal() ? 'checked' : ''; ?>>
+                <span><?php echo t('pbx_mcp.call_control_allow_external'); ?></span>
+                <?php echo uiHint(t('pbx_mcp.call_control_allow_external_help')); ?>
+            </label>
+        </div>
+        <div class="form-group">
+            <label class="form-label"><?php echo t('pbx_mcp.call_control_tools'); ?></label>
+            <?php $mcpCallTools = PbxMcpCallControl::savedToolSelection() ?? PbxMcpCallControl::DEFAULT_ENABLED_TOOLS; ?>
+            <div class="u-grid-2 u-mb-12">
+                <?php foreach (array_keys(PbxMcpCallControl::TOOLS) as $mcpCallTool): ?>
+                    <label class="u-d-inline-flex u-ai-center u-gap-8">
+                        <input type="checkbox" name="call_control_tools[]" value="<?php echo $mcpEscape($mcpCallTool); ?>" <?php echo in_array($mcpCallTool, $mcpCallTools, true) ? 'checked' : ''; ?>>
+                        <?php echo t('pbx_mcp.tool_' . $mcpCallTool); ?>
+                    </label>
+                <?php endforeach; ?>
+            </div>
         </div>
         <?php echo uiSaveButton(); ?>
     </form>

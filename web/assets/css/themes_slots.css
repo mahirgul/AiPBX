@@ -861,12 +861,17 @@ html[data-ui-theme="minimal"] {
     --bg-card: #ffffff;
     --bg-sidebar: #ffffff;
     --bg-topbar: #ffffff;
+    --bg-input: #f4f4f5;
     --border-color: #e4e4e7;
+    --text-main: #09090b;
     --text-primary: #09090b;
     --text-secondary: #52525b;
-    --text-muted: #71717a;
+    --text-muted: #52525b;
+    --text-inverse: #ffffff;
     --primary: #18181b;
     --primary-hover: #27272a;
+    --primary-glow: rgba(24, 24, 27, 0.14);
+    --btn-primary-text: #ffffff;
     --nav-active-bg: #f4f4f5;
     --nav-hover-bg: #f4f4f5;
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04);
@@ -890,6 +895,7 @@ html[data-ui-theme="minimal"][data-theme="dark"] {
     --primary: #f4f4f5;
     --primary-hover: #e4e4e7;
     --primary-glow: rgba(244, 244, 245, 0.16);
+    --btn-primary-text: var(--text-inverse);
     --nav-active-bg: #383d48;
     --nav-hover-bg: #31353e;
     --brand-icon-bg: #323640;

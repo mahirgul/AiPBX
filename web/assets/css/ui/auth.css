@@ -90,9 +90,12 @@ body.auth-body > .auth-cards {
     font-weight: 600;
     cursor: pointer;
 }
-.auth-lang-switch select:hover,
-.auth-lang-switch select:focus {
+.auth-lang-switch select:hover {
     border-color: var(--primary);
+}
+.auth-lang-switch select:focus-visible {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px var(--primary-glow);
     outline: none;
 }
 
@@ -103,4 +106,10 @@ body.auth-body > .auth-cards {
     border-radius: 16px;
     padding: 32px;
     box-shadow: var(--card-shadow);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .auth-bg {
+        display: none;
+    }
 }

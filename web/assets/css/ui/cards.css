@@ -54,7 +54,7 @@
     align-items: center;
     justify-content: center;
     border-radius: 10px;
-    background: rgba(0, 242, 254, 0.1);
+    background: var(--nav-active-bg, rgba(0, 242, 254, 0.1));
     color: var(--primary) !important;
     font-size: 16px !important;
 }

@@ -669,9 +669,37 @@ document.addEventListener('invalid', function(e) {
         if (!el.hasAttribute('data-tip') || !(el.getAttribute('data-tip') || '').trim()) {
             el.setAttribute('data-tip', title);
         }
+        if (el.matches('a, button, [role="button"]') &&
+            !el.hasAttribute('aria-label') &&
+            !el.hasAttribute('aria-labelledby') &&
+            !(el.textContent || '').trim()) {
+            el.setAttribute('aria-label', title);
+        }
         if (!el.matches('a, button, input, select, textarea, [onclick]')) {
             el.setAttribute('data-tip-tap', '1');
         }
+    }
+
+    function ensureIconButtonAriaLabels(root) {
+        const scope = root && root.querySelectorAll ? root : document;
+        scope.querySelectorAll('button[data-tip], a[data-tip], [role="button"][data-tip]').forEach((el) => {
+            if (el.hasAttribute('aria-label') || el.hasAttribute('aria-labelledby')) return;
+            if ((el.textContent || '').replace(/\s+/g, '').trim() !== '') return;
+            const tip = (el.getAttribute('data-tip') || '').replace(/\s+/g, ' ').trim();
+            if (tip) {
+                el.setAttribute('aria-label', tip);
+            }
+        });
+        const closeLabel = (window.I18N && (window.I18N['js.common.close'] || window.I18N['common.close'])) || 'Close';
+        scope.querySelectorAll('.modal-header button').forEach((btn) => {
+            if (btn.hasAttribute('aria-label') || btn.hasAttribute('aria-labelledby')) return;
+            if ((btn.textContent || '').replace(/\s+/g, '').trim() !== '') return;
+            if (!btn.querySelector('i.fa-times, i.fa-xmark')) return;
+            btn.setAttribute('aria-label', closeLabel);
+            if (!btn.hasAttribute('data-tip')) {
+                btn.setAttribute('data-tip', closeLabel);
+            }
+        });
     }
 
     function upgradeNativeTitles(root) {
@@ -1201,6 +1229,7 @@ document.addEventListener('invalid', function(e) {
         compactVerboseButtons(root);
         upgradeLegacyTooltips(root);
         upgradeNativeTitles(root);
+        ensureIconButtonAriaLabels(root);
         attachTruncatedTitleTooltips(root);
         compactFormHints(root);
         mergeTabHeaderIntoTableToolbar(root);

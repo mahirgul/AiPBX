@@ -77,7 +77,7 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
                 <i class="fas fa-mobile-alt" aria-hidden="true"></i>
             </button>
             <?php if (!$isFaxUser): ?>
-                <button type="button" class="ui-status-icon-pill" style="cursor: pointer;" onclick="openQrLoginModal()" data-tip="<?php echo htmlspecialchars(t('my_phone.show_qr'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('my_phone.show_qr'), ENT_QUOTES); ?>">
+                <button type="button" class="ui-status-icon-pill u-pointer" onclick="openQrLoginModal()" data-tip="<?php echo htmlspecialchars(t('my_phone.show_qr'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('my_phone.show_qr'), ENT_QUOTES); ?>">
                     <i class="fas fa-qrcode" aria-hidden="true"></i>
                 </button>
             <?php endif; ?>
@@ -742,7 +742,7 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
                         </div>
                     </div>
                     <?php if (hasModulePermission('my_phone', 'edit')): ?>
-                        <div class="u-mt-16 u-d-flex u-jc-end">
+                        <div class="u-mt-16 u-d-flex u-jc-flex-end">
                             <button type="submit" class="btn btn-primary btn-sm">
                                 <i class="fas fa-check" aria-hidden="true"></i> <?php echo t('my_phone.btn_save_settings'); ?>
                             </button>

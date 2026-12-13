@@ -22,6 +22,41 @@ function agentDialScope(array $user, PDO $db): array
 }
 
 /**
+ * Builds the AMI Originate command for click-to-call.
+ *
+ * The Local channel leg carries no endpoint variables, so the caller's
+ * permission group must travel as an inheriting (__-prefixed) variable:
+ * without it sub-check-dial-permission saw an empty group and let every
+ * restricted extension call barred destinations through this API.
+ */
+function buildOriginateCommand(string $user_ext, string $to, string $outbound_context, int $perm_group, int $automaticCallbackId = 0, int $automaticAttempt = 0): string
+{
+    $perm_group = max(1, $perm_group);
+    if ($automaticCallbackId > 0) {
+        require_once __DIR__ . '/QueueCallbackService.php';
+        $channel = 'Local/' . $automaticCallbackId . '-' . $user_ext . '@' . QueueCallbackService::AUTO_AGENT_CONTEXT . '/n';
+        $context = QueueCallbackService::AUTO_OUTBOUND_CONTEXT;
+    } else {
+        $channel = "Local/$user_ext@cc-internal";
+        $context = $outbound_context;
+    }
+    return "Action: Originate\r\n" .
+           "Channel: $channel\r\n" .
+           "Context: $context\r\n" .
+           "Exten: $to\r\n" .
+           "Priority: 1\r\n" .
+           "Async: true\r\n" .
+           ($automaticCallbackId > 0 ? "Timeout: 25000\r\n" : '') .
+           "CallerID: Agent $user_ext <$user_ext>\r\n" .
+           "Variable: __SAVED_DST=$to\r\n" .
+           "Variable: __PERMISSION_GROUP_ID=$perm_group\r\n" .
+           ($automaticCallbackId > 0 ? "Variable: __AIPBX_AUTO_CB_ID=$automaticCallbackId\r\n" .
+               "Variable: __AIPBX_AUTO_CB_ATTEMPT=$automaticAttempt\r\n" .
+               "Variable: __AIPBX_AUTO_CB_CONTEXT=$outbound_context\r\n" : '') .
+           "\r\n";
+}
+
+/**
  * Finds the REAL active channel names of an extension in the dual-endpoint
  * architecture. There is NO "PJSIP/<ext>" channel — the real names look like
  * PJSIP/<ext>-sip-XXXXXXXX, PJSIP/<ext>-webrtc-XXXXXXXX or Local/<ext>@....
@@ -31,11 +66,14 @@ function agentDialScope(array $user, PDO $db): array
  * OS user; the first field, the channel name, is stable across Asterisk
  * versions).
  */
-function findAgentChannels($ext) {
-    $ext = preg_replace('/[^0-9]/', '', $ext);
+function findAgentChannels($ext, ?array $lines = null) {
+    $ext = preg_replace('/[^0-9]/', '', (string) $ext);
     if ($ext === '') return [];
 
-    @exec("asterisk -rx " . escapeshellarg("core show channels concise"), $lines);
+    if ($lines === null) {
+        $lines = [];
+        @exec("asterisk -rx " . escapeshellarg("core show channels concise"), $lines);
+    }
     $channels = [];
     $pattern = '#^(PJSIP/' . preg_quote($ext, '#') . '-(sip|webrtc|mob-webrtc)-|Local/' . preg_quote($ext, '#') . '@)#';
     foreach ($lines as $line) {
@@ -124,17 +162,18 @@ function findCallerChannelForAgent($ext, $lines = null, ?string $agentChannel = 
     return null;
 }
 
-function redirectAgentCaller(string $caller, string $target, array $user, PDO $db): bool
+function redirectAgentCaller(string $caller, string $target, array $user, PDO $db, ?callable $amiSender = null): bool
 {
     [$context, $permissionGroup] = agentDialScope($user, $db);
     if ($context === 'from-internal-web') {
         $context = 'cc-internal';
     }
-    $response = sendAMICommand("Action: Setvar\r\nChannel: $caller\r\nVariable: __PERMISSION_GROUP_ID\r\nValue: $permissionGroup\r\n\r\n");
+    $send = $amiSender ?? 'sendAMICommand';
+    $response = $send("Action: Setvar\r\nChannel: $caller\r\nVariable: __PERMISSION_GROUP_ID\r\nValue: $permissionGroup\r\n\r\n");
     if (!$response || !str_contains($response, 'Response: Success')) {
         return false;
     }
-    $response = sendAMICommand("Action: Redirect\r\nChannel: $caller\r\nContext: $context\r\nExten: $target\r\nPriority: 1\r\n\r\n");
+    $response = $send("Action: Redirect\r\nChannel: $caller\r\nContext: $context\r\nExten: $target\r\nPriority: 1\r\n\r\n");
     return $response && str_contains($response, 'Response: Success');
 }
 

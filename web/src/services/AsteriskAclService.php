@@ -344,7 +344,9 @@ class AsteriskAclService
 
         $id = (int) ($db->lastInsertId() ?: 0);
         if ($id <= 0) {
-            $id = (int) $db->query("SELECT id FROM sys_asterisk_acl_blocks WHERE ip_cidr = " . $db->quote($normalized))->fetchColumn();
+            $idStmt = $db->prepare('SELECT id FROM sys_asterisk_acl_blocks WHERE ip_cidr = ?');
+            $idStmt->execute([$normalized]);
+            $id = (int) $idStmt->fetchColumn();
         }
 
         markPendingSync('pjsip_acl', 'asterisk_acl', (string) $normalized, "ACL block: {$normalized}", 'create', $actorId);

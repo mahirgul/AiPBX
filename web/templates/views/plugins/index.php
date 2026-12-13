@@ -126,7 +126,7 @@ $renderPluginCategoryTables = static function (array $listByCat) use ($categorie
                             <?php endif; ?>
                         </td>
                         <td class="text-right">
-                            <div class="table-actions-cell u-gap-6" style="flex-wrap: nowrap;">
+                            <div class="table-actions-cell u-gap-6">
                                 <?php if (!empty($p['installed'])): ?>
                                     <?php echo uiStatusToggleForm($p['slug'], !empty($p['enabled']) ? 1 : 0, 'plugin_slug'); ?>
                                 <?php else: ?>

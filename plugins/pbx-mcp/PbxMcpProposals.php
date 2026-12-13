@@ -74,8 +74,18 @@ final class PbxMcpProposals
             $pending = DBHelper::fetchColumn("SELECT 1 FROM sys_pending_sync WHERE domain = 'general_dialplan' AND entity_id = ? LIMIT 1", [$extension]);
             return ['status' => $pending ? 'pending_apply' : 'already_set', 'enabled' => $enabled];
         }
+        $now = time();
+        try {
+            getDB()->prepare(
+                "DELETE FROM sys_plugin_kv
+                 WHERE plugin_slug = ? AND collection = ?
+                   AND JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.state')) = 'pending'
+                   AND CAST(JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.expires')) AS UNSIGNED) <= ?"
+            )->execute([self::SLUG, self::COLLECTION, $now]);
+        } catch (Throwable) {
+        }
         $id = bin2hex(random_bytes(16));
-        $expires = time() + self::TTL;
+        $expires = $now + self::TTL;
         PluginManager::kvSet(self::SLUG, self::COLLECTION, $id, [
             'state' => 'pending', 'expires' => $expires, 'requester' => $requester,
             'subject' => $principal['subject'], 'issuer' => $principal['issuer'],

@@ -54,6 +54,7 @@ final class PbxMcpAdmin
                 PbxMcpAccess::additionalScopes()
             )),
             'save_tools' => self::saveTools($slug, $post['tools'] ?? []),
+            'save_call_control' => self::saveCallControl($slug, $post),
             'save_proposals' => self::saveWriteMode($slug, $post['write_mode'] ?? null),
             'approve_proposal', 'reject_proposal' => self::reviewProposal($post),
             'test' => self::testConnection($slug),
@@ -90,7 +91,8 @@ final class PbxMcpAdmin
     {
         return PbxMcpAccess::scopesForSelection(
             ($post['tool_mode'] ?? '') !== 'restricted',
-            is_array($post['key_tools'] ?? null) ? $post['key_tools'] : []
+            is_array($post['key_tools'] ?? null) ? $post['key_tools'] : [],
+            !empty($post['allow_call_control'])
         );
     }
 
@@ -109,6 +111,32 @@ final class PbxMcpAdmin
         $enabled = array_values(array_filter(array_keys(PbxMcpQueries::TOOLS), static fn(string $name): bool => in_array($name, $submitted, true)));
         PluginManager::kvSet($slug, 'configuration', 'tools', $enabled);
         writeAuditLog('plugins', 'plugin_settings', $slug, 'MCP tools enabled: ' . implode(', ', $enabled), 'update', $_SESSION['user_id'] ?? null);
+        return ['message' => t('common.saved')];
+    }
+
+    private static function saveCallControl(string $slug, array $post): array
+    {
+        $enabledFlag = !empty($post['call_control_enabled']) ? '1' : '0';
+        $allowExternalFlag = !empty($post['allow_external_call_control']) ? '1' : '0';
+        $submitted = $post['call_control_tools'] ?? [];
+        if (!is_array($submitted)) {
+            return ['error' => t('pbx_mcp.invalid_tools')];
+        }
+        $tools = array_values(array_filter(
+            array_keys(PbxMcpCallControl::TOOLS),
+            static fn(string $name): bool => in_array($name, $submitted, true)
+        ));
+        PluginManager::setSetting($slug, 'call_control_enabled', $enabledFlag);
+        PluginManager::setSetting($slug, 'allow_external_call_control', $allowExternalFlag);
+        PluginManager::kvSet($slug, 'configuration', 'call_control_tools', $tools);
+        writeAuditLog(
+            'plugins',
+            'plugin_settings',
+            $slug,
+            'MCP call control: enabled=' . $enabledFlag . ' external=' . $allowExternalFlag . ' tools=' . implode(',', $tools),
+            'update',
+            $_SESSION['user_id'] ?? null
+        );
         return ['message' => t('common.saved')];
     }
 

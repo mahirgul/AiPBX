@@ -368,7 +368,15 @@
     white-space: nowrap;
 }
 
-.ui-tab:focus-visible {
+.portal-tab-btn:focus-visible,
+.ui-tab:focus-visible,
+.teams-tab-btn:focus-visible,
+.fax-compose-tab-btn:focus-visible,
+.tab-btn:focus-visible,
+.sub-tab-btn:focus-visible,
+.settings-tab-btn:focus-visible,
+.modal-tab-btn:focus-visible,
+.trunk-tab-btn:focus-visible {
     outline: 2px solid var(--primary);
     outline-offset: -2px;
 }

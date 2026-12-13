@@ -63,7 +63,8 @@ final class PluginArchiveInstaller
         for ($i = 0; $i < $zip->numFiles; $i++) {
             $stat = $zip->statIndex($i);
             $entryName = (string) ($stat['name'] ?? '');
-            if ($entryName === '' || str_contains($entryName, '..') || str_starts_with($entryName, '/') || str_starts_with($entryName, '\\')) {
+            if ($entryName === '' || str_contains($entryName, "\0") || str_contains($entryName, '..')
+                || str_starts_with($entryName, '/') || str_contains($entryName, '\\')) {
                 $zip->close();
                 throw new \Exception(t('plugins.err_unsafe_zip', 'Unsafe path detected inside plugin archive.'));
             }
