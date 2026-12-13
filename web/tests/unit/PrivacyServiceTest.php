@@ -23,6 +23,7 @@ final class PrivacyServiceTest extends TestCase
     protected function tearDown(): void
     {
         $db = getDB();
+        $db->exec("DELETE FROM sys_settings WHERE setting_key LIKE 'privacy_%'");
         $db->exec("DELETE FROM sys_pending_sync WHERE entity_type = 'privacy'");
     }
 

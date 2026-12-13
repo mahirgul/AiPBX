@@ -15,11 +15,15 @@ require_once __DIR__ . '/../../src/services/AiTtsService.php';
 final class AiPhase3AssistantTtsTest extends TestCase
 {
     private array $prevPlugins = [];
+    private ?string $prevPrivacyBlockCloudAi = null;
 
     protected function setUp(): void
     {
         $db = getDB();
         $this->prevPlugins = $db->query("SELECT slug, enabled FROM sys_plugins WHERE slug IN ('ailocal', 'aicloud')")->fetchAll(PDO::FETCH_KEY_PAIR) ?: [];
+        $val = $db->query("SELECT setting_value FROM sys_settings WHERE setting_key = 'privacy_block_cloud_ai'")->fetchColumn();
+        $this->prevPrivacyBlockCloudAi = $val === false ? null : (string) $val;
+        setSystemSetting('privacy_block_cloud_ai', '0');
         $db->exec("DELETE FROM ai_bindings WHERE feature IN ('test_p3', 'panel_default') AND language IN ('default', 'de')");
     }
 
@@ -27,6 +31,11 @@ final class AiPhase3AssistantTtsTest extends TestCase
     {
         $db = getDB();
         $db->exec("DELETE FROM ai_bindings WHERE feature IN ('test_p3', 'panel_default') AND language IN ('default', 'de')");
+        if ($this->prevPrivacyBlockCloudAi === null) {
+            $db->exec("DELETE FROM sys_settings WHERE setting_key = 'privacy_block_cloud_ai'");
+        } else {
+            setSystemSetting('privacy_block_cloud_ai', $this->prevPrivacyBlockCloudAi);
+        }
         foreach ($this->prevPlugins as $slug => $en) {
             $st = $db->prepare('UPDATE sys_plugins SET enabled = ? WHERE slug = ?');
             $st->execute([(int) $en, $slug]);

@@ -11,13 +11,17 @@ require_once __DIR__ . '/../../src/repositories/CdrReportRepository.php';
 final class CdrAiServiceTest extends TestCase
 {
     private array $beforeSettings = [];
+    private ?int $beforeAiCloudEnabled = null;
 
     protected function setUp(): void
     {
         $db = getDB();
         $this->beforeSettings = $db->query(
-            "SELECT setting_key, setting_value FROM sys_settings WHERE setting_key LIKE 'ai_tts.%' OR setting_key LIKE 'ai_engine.%' OR setting_key LIKE 'ai_limit.%'"
+            "SELECT setting_key, setting_value FROM sys_settings WHERE setting_key LIKE 'ai_tts.%' OR setting_key LIKE 'ai_engine.%' OR setting_key LIKE 'ai_limit.%' OR setting_key = 'privacy_block_cloud_ai'"
         )->fetchAll(PDO::FETCH_KEY_PAIR);
+        $aiCloud = $db->query("SELECT enabled FROM sys_plugins WHERE slug = 'aicloud'")->fetchColumn();
+        $this->beforeAiCloudEnabled = $aiCloud === false ? null : (int) $aiCloud;
+        setSystemSetting('privacy_block_cloud_ai', '0');
         $db->exec("DELETE FROM asteriskcdr WHERE linkedid LIKE 'test-cdr-ai-%'");
         $db->exec("DELETE FROM cdr_ai WHERE call_id LIKE 'test-cdr-ai-%'");
         $db->exec("DELETE FROM sys_settings WHERE setting_key LIKE 'cdr_qa_%'");
@@ -31,10 +35,16 @@ final class CdrAiServiceTest extends TestCase
         $db = getDB();
         $db->exec("DELETE FROM cdr_ai WHERE call_id LIKE 'test-cdr-ai-%'");
         $db->exec("DELETE FROM asteriskcdr WHERE linkedid LIKE 'test-cdr-ai-%'");
-        $db->exec("DELETE FROM sys_settings WHERE setting_key LIKE 'ai_tts.%' OR setting_key LIKE 'ai_engine.%' OR setting_key LIKE 'ai_limit.%' OR setting_key LIKE 'cdr_qa_%'");
+        $db->exec("DELETE FROM sys_settings WHERE setting_key LIKE 'ai_tts.%' OR setting_key LIKE 'ai_engine.%' OR setting_key LIKE 'ai_limit.%' OR setting_key LIKE 'cdr_qa_%' OR setting_key = 'privacy_block_cloud_ai'");
         $st = $db->prepare('INSERT INTO sys_settings (setting_key, setting_value) VALUES (?, ?)');
         foreach ($this->beforeSettings as $k => $v) {
             $st->execute([$k, $v]);
+        }
+        if ($this->beforeAiCloudEnabled !== null) {
+            $db->prepare("UPDATE sys_plugins SET enabled = ? WHERE slug = 'aicloud'")->execute([$this->beforeAiCloudEnabled]);
+            if (class_exists('PluginManager')) {
+                PluginManager::resetCache();
+            }
         }
         $db->exec("DELETE FROM ai_cloud_usage WHERE provider IN ('deepgram', 'openai')");
     }

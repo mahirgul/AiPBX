@@ -147,23 +147,18 @@ then apply the change.
 - Mobile SIP engine: unified Android and iOS `phone_engine.html` (~900 lines duplicated per platform) into a single byte-for-byte shared `aipbx-sip-core.js` verified by `scripts/pre_release_check.sh`.
 - Portal information architecture: moved Live Diagnostics from `/asterisk-settings` to `/asterisk-logs`, moved PJSIP ACL & Protected Safelist to `/fail2ban?tab=pjsip_acl`, consolidated `/push-settings` JSON upload to a single auto-detecting button, widened desktop form modals, and converted `/backup`, `/system-update`, and `/certificates` to `uiTabs()`.
 
-### Completed Wave 1 & Wave 2 large-file splits (2026-12-13)
-All 5 server/portal large-file targets were decomposed into strictly lower-triangular modules with zero circular dependencies and 100% preserved public APIs / CLI contracts:
+### Completed Wave 1, Wave 2 & Mobile large-file splits (2026-12-13)
+All 7 large-file and mobile CI targets were completed with strictly lower-triangular module boundaries, zero circular dependencies, and 100% preserved public APIs / CLI / Activity contracts:
 
-| File | Before -> After | Extracted lower-triangular modules | Verification gate |
+| File / Target | Before -> After | Extracted modules / deliverables | Verification gate |
 | --- | --- | --- | --- |
 | `conf/sbin/aipbx-ha` | 2,796 -> **969 lines** (-65.3%) | `conf/sbin/aipbx_ha_lib/`: `validators.py` (726), `ha_sys.py` (676), `ha_ssh.py` (270), `ha_replication.py` (395), `ha_vip.py` (182), `ha_watchdog.py` (602) | `py_compile`, `scripts/test_aipbx_ha.py` (19/19 OK) |
 | `web/src/core/PluginManager.php` | 2,140 -> **1,544 lines** (-27.9%) | `PluginCatalogClient.php`, `PluginKeyValueStore.php`, `PluginServiceBridge.php`, `PluginSchemaValidator.php` (385), `PluginArchiveInstaller.php` (322) | `php -l`, PHPStan level 5, `Plugin*Test.php` + `SystemUpdateServiceTest` |
 | `web/assets/js/header_phone.js` | 1,283 -> **404 lines** (-68.5%) | `header_phone_sip.js` (494) -> `header_phone_call.js` (351) -> `header_phone.js` (404), alongside `header_phone_{transfer,devices,video}.js` | `node --check`, `php -l app_header.php` |
 | `web/assets/js/chat.js` | 1,185 -> **631 lines** (-46.8%) | `chat_ws.js` (162) -> `chat_render.js` (419) -> `chat.js` (631) -> `chat_groups.js` | `node --check`, `php -l chat/index.php` |
 | `conf/sbin/aipbx-vpn` | 1,252 -> **871 lines** (-30.4%) | `conf/sbin/aipbx_vpn_lib/`: `profiles.py` (296), `pki.py` (62), `firewall.py` (77), `config_gen.py` (247), `runtime.py` (139) | `py_compile`, `scripts/test_aipbx_vpn.py` (37/37 OK), `scripts/test_tls_policy.py` (10/10 OK) |
-
-### Queued incremental split targets (external mobile repos)
-
-| Target file | Current size | Natural split boundaries (extract one slice at a time) | Verification gate |
-| --- | --- | --- | --- |
-| `AiPBX-Android/.../DialerActivity.kt` | ~2,100+ lines | Extract dialpad/DTMF, call history, and SIP status observers into ViewModels / fragments | `./gradlew testDebugUnitTest lintRelease` |
-| `AiPBX-ios` Swift engine & UI | — | Add `macos-latest` CI workflow running `xcodebuild test` so Swift regressions are caught automatically before release | GitHub Actions macOS build + unit tests |
+| `AiPBX-Android/.../DialerActivity.kt` | 2,443 -> **756 lines** (-69.1%) | `DialerDialpadTab.kt` (173), `DialerHistoryTab.kt` (174), `DialerContactsTab.kt` (176), `DialerChatTab.kt` (462), `DialerChatRoom.kt` (462), `DialerFeaturesTab.kt` (317) | `./gradlew :app:compileDebugKotlin :app:testDebugUnitTest` (BUILD SUCCESSFUL) |
+| `AiPBX-ios` Swift unit test CI | — | Added `.github/workflows/ios-tests.yml` (`macos-latest`, `xcodegen generate`, `xcodebuild test -scheme AiPBX -only-testing:AiPBXTests`, `CODE_SIGNING_ALLOWED=NO`) | YAML + `project.yml` scheme/target validation |
 
 ### Guardrails
 - **Stabilization cadence:** After every major feature wave, reserve 1–2 patch releases strictly for field bug fixes, upgrade-path testing (DB + plugins from previous released version), and UI simplification.
