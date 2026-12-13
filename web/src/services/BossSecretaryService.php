@@ -93,4 +93,22 @@ class BossSecretaryService {
             return t('srv_boss.deleted');
         });
     }
+
+    public static function toggleGroup($id, $csrf_token = '') {
+        return PBXHelper::handleAction($csrf_token, function() use ($id) {
+            $id = intval($id);
+            $db = getDB();
+            $stmt = $db->prepare("SELECT id, group_name, is_active FROM pbx_boss_secretary_groups WHERE id = ?");
+            $stmt->execute([$id]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$row) {
+                throw new \Exception(t('common.not_found', 'Not found'));
+            }
+            $newState = ((int)($row['is_active'] ?? 1) === 1) ? 0 : 1;
+            $db->prepare("UPDATE pbx_boss_secretary_groups SET is_active = ? WHERE id = ?")->execute([$newState, $id]);
+
+            markPendingSync('general_dialplan', 'boss_secretary', $id, (string)($row['group_name'] ?? "Boss group #{$id}"), 'update', $_SESSION['user_id'] ?? null);
+            return t('common.status_updated', 'Status updated.');
+        });
+    }
 }

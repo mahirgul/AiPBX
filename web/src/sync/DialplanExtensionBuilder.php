@@ -245,6 +245,7 @@ function buildExtensionDialLines(string $ext, PDO $db, string $labelPrefix = '')
         $lines[] = " same => n,Answer(250)";
         $lines[] = " same => n,Playback(priv-recordintro)";
         $lines[] = " same => n,Set(SCREEN_FILE=/tmp/aipbx-screen-\${UNIQUEID})";
+        $lines[] = " same => n,Set(CHANNEL(hangup_handler_push)=sub-call-screen-cleanup,s,1(\${UNIQUEID}))";
         $lines[] = " same => n,Record(\${SCREEN_FILE}.wav,3,10,q)";
         $lines[] = " same => n,Set(__SCREENED=1)";
         $lines[] = " same => n,Dial(\${DIAL_CONTACTS},{$dialTimeout},tTb(sub-callee-jb^s^1)U(sub-call-screen^{$ext}^\${SCREEN_FILE}^\${CHANNEL(name)}))";

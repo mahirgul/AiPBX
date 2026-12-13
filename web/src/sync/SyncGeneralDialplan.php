@@ -448,6 +448,12 @@ function buildGeneralDialplanConf(PDO $db): string {
     $conf .= " same => n,Return()\n";
     $conf .= " same => n(accept),Return()\n\n";
 
+    $conf .= "[sub-call-screen-cleanup]\n";
+    $conf .= "exten => s,1,Set(SCREEN_UID=\${FILTER(a-zA-Z0-9.-,\${ARG1})})\n";
+    $conf .= " same => n,GotoIf(\$[\"\${SCREEN_UID}\" = \"\"]?done)\n";
+    $conf .= " same => n,System(rm -f -- /tmp/aipbx-screen-\${SCREEN_UID}.wav)\n";
+    $conf .= " same => n(done),Return()\n\n";
+
     // After-call survey of a queue (DialplanDestinationBuilder): the agent hung up, the caller
     // rates the call 1-5 with a key. ARG1 the queue, ARG2 the question (an announcement).
     // The agent is the extension in MEMBERINTERFACE (Local/<ext>@from-internal-pbx/n).

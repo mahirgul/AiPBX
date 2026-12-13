@@ -81,6 +81,20 @@ class ScheduledTasksController extends BaseController
                 static::redirect('/scheduled-tasks');
             }
 
+            if (isset($_POST['toggle_status']) && isset($_POST['task_id'])) {
+                $id = (int)$_POST['task_id'];
+                if ($id > 0) {
+                    $existing = ScheduledTaskRepository::findById($id);
+                    if ($existing) {
+                        $nextActive = empty($existing['is_active']);
+                        ScheduledTaskService::toggleTask($id, $nextActive);
+                        writeAuditLog('scheduled_tasks', 'task', $id, 'Task ' . ($nextActive ? 'on' : 'off'), 'update', $uid);
+                        static::notifySuccess(t('common.status_updated', 'Status updated.'));
+                    }
+                }
+                static::redirect('/scheduled-tasks');
+            }
+
             if ($action === 'run_now') {
                 $id = (int)($_POST['id'] ?? 0);
                 if ($id <= 0) {

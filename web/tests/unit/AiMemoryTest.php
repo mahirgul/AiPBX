@@ -97,4 +97,32 @@ final class AiMemoryTest extends TestCase
         $this->assertSame(3, $deleted);
         $this->assertSame([], AiMemoryService::recall('caller', '+905551112233'));
     }
+
+    public function testPrivacyRetentionAndSubjectErasureRemoveCallerMemories(): void
+    {
+        require_once dirname(__DIR__, 2) . '/src/services/privacy/PrivacyDataSubjectHelper.php';
+        AiMemoryService::saveSettings(true, 30);
+
+        $this->assertTrue(AiMemoryService::storeFact('caller', '+905551112233', 'Active caller fact'));
+        $this->assertTrue(AiMemoryService::storeFact('caller', '+905551112233', 'Expired caller fact'));
+        $this->db->exec("UPDATE ai_memories SET expires_at = '2020-01-01 00:00:00' WHERE entity_key = '+905551112233' AND fact_text = 'Expired caller fact'");
+
+        PrivacyDataSubjectHelper::runRetentionPurge([
+            'ret_recordings_days' => 0,
+            'ret_voicemail_days' => 0,
+            'ret_fax_days' => 0,
+            'ret_chat_days' => 0,
+            'ret_cdr_days' => 0,
+            'ret_cdr_action' => 'anonymize',
+        ], static function (array $kv): void {
+        });
+
+        $remaining = AiMemoryService::listForEntity('caller', '+905551112233');
+        $this->assertCount(1, $remaining);
+        $this->assertSame('Active caller fact', $remaining[0]['fact_text']);
+
+        $eraseRes = PrivacyDataSubjectHelper::eraseSubject('+905551112233');
+        $this->assertTrue($eraseRes['success']);
+        $this->assertSame([], AiMemoryService::listForEntity('caller', '+905551112233'));
+    }
 }

@@ -334,10 +334,12 @@ class WebPushProvider implements PushProviderInterface
                 return false;
             }
         }
-        foreach (array_values(array_unique($ips)) as $ip) {
-            $formatted = str_contains($ip, ':') ? "[{$ip}]" : $ip;
-            $curlResolve[] = "{$host}:{$port}:{$formatted}";
-        }
+        $pinHost = strtolower($rawHost);
+        $formattedIps = array_map(
+            static fn(string $ip): string => str_contains($ip, ':') ? "[{$ip}]" : $ip,
+            array_values(array_unique($ips))
+        );
+        $curlResolve[] = "{$pinHost}:{$port}:" . implode(',', $formattedIps);
         return true;
     }
 

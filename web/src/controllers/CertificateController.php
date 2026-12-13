@@ -54,6 +54,7 @@ class CertificateController extends BaseController
                 }
             } else {
                 $res = match ($postAction) {
+                    'le_toggle' => CertificateService::setLetsEncryptEnabled(!empty($_POST['letsencrypt_enabled'])),
                     'le_test' => CertificateService::letsEncrypt(true, $email, $valMethod, $cfToken, $wildcard),
                     'le_issue' => CertificateService::letsEncrypt(false, $email, $valMethod, $cfToken, $wildcard),
                     'renew_test' => CertificateService::renew(true),
@@ -65,6 +66,7 @@ class CertificateController extends BaseController
                     default => ['success' => false, 'error' => t('certificates.action_failed')],
                 };
                 $done = [
+                    'le_toggle' => !empty($res['enabled']) ? 'certificates.msg_le_enabled' : 'certificates.msg_le_disabled',
                     'le_test' => 'certificates.msg_le_test_ok',
                     'le_issue' => 'certificates.msg_le_ok',
                     'renew_test' => 'certificates.msg_renew_test_ok',
@@ -75,7 +77,11 @@ class CertificateController extends BaseController
                     'tls_policy' => 'pqc.msg_policy_ok',
                 ];
                 if ($res['success']) {
-                    $message = t($done[$postAction]);
+                    $message = $postAction === 'le_toggle'
+                        ? (!empty($res['enabled'])
+                            ? t('certificates.msg_le_enabled', "Let's Encrypt enabled.")
+                            : t('certificates.msg_le_disabled', "Let's Encrypt disabled."))
+                        : t($done[$postAction]);
                     if (!empty($res['warnings'])) {
                         $warning = implode(' ', array_map(fn($w) => sprintf(t('certificates.issue_' . $w), CertificateService::domain()), $res['warnings']));
                     }

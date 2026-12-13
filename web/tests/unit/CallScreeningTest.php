@@ -61,6 +61,7 @@ final class CallScreeningTest extends TestCase
         ]);
         $d = implode("\n", buildExtensionDialLines('7962', $this->db)['lines']);
         $this->assertStringContainsString('Playback(priv-recordintro)', $d);
+        $this->assertStringContainsString('hangup_handler_push)=sub-call-screen-cleanup,s,1(${UNIQUEID})', $d);
         $this->assertStringContainsString('Record(${SCREEN_FILE}.wav,3,10,q)', $d);
         $this->assertStringContainsString('U(sub-call-screen^7962^${SCREEN_FILE}^${CHANNEL(name)})', $d);
         $this->assertStringContainsString('System(rm -f ${SCREEN_FILE}.wav)', $d);
@@ -90,6 +91,7 @@ final class CallScreeningTest extends TestCase
         $src = file_get_contents(dirname(__DIR__, 2) . '/src/sync/SyncGeneralDialplan.php');
         $this->assertIsString($src);
         $this->assertStringContainsString('[sub-call-screen]', $src);
+        $this->assertStringContainsString('[sub-call-screen-cleanup]', $src);
         $this->assertStringContainsString('Playback(priv-callpending)', $src);
         $this->assertStringContainsString('AIPBX_SCREEN_VM', $src);
         $this->assertStringContainsString('AIPBX_SCREEN_DECLINE', $src);
