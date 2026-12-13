@@ -49,6 +49,51 @@
         </div>
     <?php endif; ?>
 
+    <!-- Profile Photo (Avatar) card -->
+    <div class="card u-p-16-20 u-mb-20">
+        <div class="u-flex-between u-wrap u-gap-12 u-ai-center">
+            <div class="u-d-flex u-ai-center u-gap-14">
+                <?php if (!empty($avatarUrl)): ?>
+                    <img src="<?php echo htmlspecialchars($avatarUrl, ENT_QUOTES); ?>" alt="<?php echo htmlspecialchars(t('security.avatar_title', 'Profile Photo'), ENT_QUOTES); ?>" style="width: 52px; height: 52px; border-radius: 50%; object-fit: cover; border: 2px solid var(--border-color); flex-shrink: 0;">
+                <?php else: ?>
+                    <div style="width: 52px; height: 52px; border-radius: 50%; background: var(--bg-input); border: 2px solid var(--border-color); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;">
+                        <?php echo LayoutThemeService::renderUserAvatarHtml($user ?? getCurrentUser() ?? []); ?>
+                    </div>
+                <?php endif; ?>
+                <div>
+                    <div class="u-fs-15 u-fw-700 u-d-flex u-ai-center u-gap-6">
+                        <i class="fas fa-user-circle u-primary" aria-hidden="true"></i>
+                        <?php echo htmlspecialchars(t('security.avatar_title', 'Profile Photo')); ?>
+                        <?php echo uiHint(t('security.avatar_hint', 'PNG, JPG, GIF or WebP up to 2 MB. Automatically cropped to 256×256.')); ?>
+                    </div>
+                    <div class="u-muted u-fs-12">
+                        <?php echo htmlspecialchars((string) ($user['full_name'] ?? $user['username'] ?? '')); ?>
+                        <?php if (!empty($user['extension'])): ?> · <?php echo htmlspecialchars((string) $user['extension']); ?><?php endif; ?>
+                    </div>
+                </div>
+            </div>
+            <div class="table-actions-cell">
+                <form method="POST" action="/security" enctype="multipart/form-data" data-no-spa="true" class="u-inline">
+                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token, ENT_QUOTES); ?>">
+                    <input type="hidden" name="action" value="upload_avatar">
+                    <input type="file" id="securityAvatarInput" name="avatar" accept="image/png,image/jpeg,image/gif,image/webp" hidden onchange="if(this.files && this.files.length) this.form.submit();">
+                    <button type="button" class="btn btn-primary btn-sm btn-icon btn-compact-icon" onclick="var i=document.getElementById('securityAvatarInput'); if(i){i.value=''; i.click();}" data-tip="<?php echo htmlspecialchars(t('security.btn_upload_avatar', 'Upload Photo'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('security.btn_upload_avatar', 'Upload Photo'), ENT_QUOTES); ?>">
+                        <i class="fas fa-upload" aria-hidden="true"></i>
+                    </button>
+                </form>
+                <?php if (!empty($avatarUrl)): ?>
+                    <form method="POST" action="/security" data-no-spa="true" class="u-inline" onsubmit="return confirm(<?php echo jsArg(t('security.confirm_remove_avatar', 'Remove your profile photo?')); ?>);">
+                        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token, ENT_QUOTES); ?>">
+                        <input type="hidden" name="action" value="remove_avatar">
+                        <button type="submit" class="btn btn-danger btn-sm btn-icon btn-compact-icon" data-tip="<?php echo htmlspecialchars(t('security.btn_remove_avatar', 'Remove Photo'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('security.btn_remove_avatar', 'Remove Photo'), ENT_QUOTES); ?>">
+                            <i class="fas fa-trash" aria-hidden="true"></i>
+                        </button>
+                    </form>
+                <?php endif; ?>
+            </div>
+        </div>
+    </div>
+
     <div class="u-d-grid u-gtc-1fr-1fr u-gap-20">
         <!-- LEFT COLUMN: 2FA TOTP AUTHENTICATOR -->
         <div class="card u-p-24">

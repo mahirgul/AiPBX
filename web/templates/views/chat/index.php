@@ -14,16 +14,14 @@ $delete_window = (int) ($delete_window ?? 0);
 <div class="chat-container">
     <!-- Top header & action card -->
     <div class="card page-header-card chat-page-header">
-        <?php echo uiPageHeaderOpen('fa-comments', t('chat.messages'), 'chatHelpBox'); ?>
-<?php if (!empty($ext)): ?>
-                            <span class="badge u-bg-rgba-0-242-254-0-12 u-primary u-fs-12 u-r-12 u-p-2-8 u-fw-700">
-                                #<?php echo htmlspecialchars($ext); ?> - <?php echo htmlspecialchars($user['full_name'] ?? $user['username'] ?? ''); ?>
-                            </span>
-                        <?php endif; ?>
-<button type="button" id="chat-ws-status-badge" class="ui-status-icon-pill status-warning" data-tip="<?php echo htmlspecialchars(t('chat.connecting'), ENT_QUOTES); ?>" data-tip-tap="1" aria-label="<?php echo htmlspecialchars(t('chat.connecting'), ENT_QUOTES); ?>">
-                    <i class="fas fa-wifi" aria-hidden="true"></i>
-                </button>
-<?php echo uiPageHeaderActions(); ?>
+        <?php echo uiPageHeaderOpen('fa-comments', '', 'chatHelpBox'); ?>
+        <?php if (!empty($ext)): ?>
+            <span class="chat-ext-pill"><?php echo htmlspecialchars($ext); ?></span>
+        <?php endif; ?>
+        <button type="button" id="chat-ws-status-badge" class="ui-status-icon-pill status-warning" data-tip="<?php echo htmlspecialchars(t('chat.connecting'), ENT_QUOTES); ?>" data-tip-tap="1" aria-label="<?php echo htmlspecialchars(t('chat.connecting'), ENT_QUOTES); ?>">
+            <i class="fas fa-wifi" aria-hidden="true"></i>
+        </button>
+        <?php echo uiPageHeaderActions(); ?>
                 <button type="button" class="btn btn-primary btn-sm u-d-inline-flex u-ai-center u-gap-8 u-r-8 u-fw-600" onclick="openNewGroupModal()" title="<?php echo t('chat.new_group'); ?>">
                     <i class="fas fa-users"></i> <?php echo t('chat.new_group_short'); ?>
                 </button>

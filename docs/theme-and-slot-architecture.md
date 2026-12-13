@@ -1,7 +1,7 @@
-# Theme & Slot Layout Architecture (Draft / RFC)
+# Theme & Slot Layout Architecture
 
-> **Status:** Planned (Design Draft — tracked alongside Issue #204)
-> **Scope:** Web Portal Shell (`web/templates/layouts/`, `web/assets/css/`)
+> **Status:** Implemented (16-slot shell, Classic/Minimal themes, monochrome icons, Gravatar & Manual Profile Photo Upload, and `theme.json` Export/Import complete; `PluginManager` `ui_widget` plugin hook deferred — tracked alongside Issue #204)
+> **Scope:** Web Portal Shell (`web/templates/layouts/`, `web/templates/widgets/`, `web/src/services/ui/LayoutThemeService.php`, `web/themes/`, `web/assets/css/themes_slots.css`)
 
 ## 1. Goal
 
@@ -80,15 +80,15 @@ Validation rules on save/import:
 - Only registered widget IDs are accepted; unknown IDs are ignored safely.
 - `content` is always rendered and cannot be removed or hidden by any theme.
 
-## 6. Phased Rollout Plan
+## 6. Phased Rollout Status
 
-### Phase 1 — Built-in Presets & Profile Upgrades (Covers Issue #204)
-- Add user profile avatars (manual upload with safe image validation, optional Gravatar, and automatic initials fallback).
-- Add built-in theme presets (`Classic`, `Minimal / shadcn-inspired`) and a `Monochrome Icons` toggle via `variables.css` overrides.
-- Add layout options: `Navigation Position` (`Left Sidebar` vs. `Top Navbar`) and `User Menu Position` (`Top Right` vs. `Sidebar Bottom`).
+### Phase 1 — Built-in Presets & Profile Upgrades (Implemented — Issue #204)
+- User profile avatars: manual profile photo upload (`256×256` PNG via `/security`), Gravatar, and automatic initials fallback (`LayoutThemeService::renderUserAvatarHtml()`).
+- Built-in declarative theme presets (`Classic`, `Minimal`) with light/dark support and `Multicolor` / `Monochrome` icon modes via allowlisted CSS custom properties.
+- Configurable menu display (`Icon + Text`, `Icon only`, `Text only`) and flexible navigation/user-menu placement.
 
-### Phase 2 — CMS Slot Engine & Theme Export/Import
-- Introduce `SlotRegistry` and `ThemeService` inside `web/src/services/ui/`.
-- Refactor `app_header.php` and `app_footer.php` to render the 9-slot grid dynamically from the active theme configuration.
-- Add an Admin UI (`Settings → Appearance & Layout`) for assigning widgets to slots, previewing changes, and exporting/importing `theme.json` packages.
-- Expose a safe `ui_widget` hook in `PluginManager` so plugins can provide optional widgets for any slot.
+### Phase 2 — 16-Slot CMS Engine & Theme Export/Import (Implemented; Plugin Widget Hook Deferred)
+- Implemented `LayoutThemeService` inside `web/src/services/ui/LayoutThemeService.php` with declarative `web/themes/*/theme.json` manifests and strict token/slot sanitization.
+- Refactored `app_header.php` and `app_footer.php` to render the **16-slot grid** (`header-top`, `header-1/2/3`, `header-bottom`, `left-top/mid/bottom`, `right-top/mid/bottom`, `footer-top`, `footer-1/2/3`, `footer-bottom`) with automatic empty-slot collapse.
+- Added Admin UI (`Settings → Appearance & Layout` in `brand_settings/index.php`) with interactive slot diagram (`cms_slot_layout_diagram_{en,tr,de}.svg`), slot placement selectors, theme defaults reset, and `theme.json` **Export / Import** (`GET /brand-settings?action=export_theme`, `POST /brand-settings` with `import_theme_json=1`).
+- *Deferred:* `PluginManager` `ui_widget` hook for third-party plugin slot widgets.
