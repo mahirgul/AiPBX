@@ -304,23 +304,26 @@ class LayoutThemeService
     /**
      * Sanitize declarative CSS custom properties from theme.json.
      *
-     * @param array<string, mixed> $tokens
+     * @param array<int|string, mixed> $tokens
      * @return array<string, string>
      */
     public static function sanitizeTokens(array $tokens): array
     {
         $clean = [];
         foreach ($tokens as $k => $v) {
-            $key = trim((string) $k);
-            $val = trim((string) $v);
+            if (!is_string($k) || !is_string($v)) {
+                continue;
+            }
+            $key = trim($k);
+            $val = trim($v);
             if (!preg_match('/^--[a-z0-9-]{2,48}$/', $key)) {
                 continue;
             }
             if ($val === '' || strlen($val) > 120) {
                 continue;
             }
-            // Reject CSS injection primitives (including braces/newlines that could escape :root {})
-            if (preg_match('/(url\s*\(|expression\s*\(|@import|[<>;"\'{}\r\n\\\\])/i', $val)) {
+            // Reject CSS injection primitives (at-rules, comments, url/expression, braces, newlines)
+            if (preg_match('/(url\s*\(|expression\s*\(|@|\/\*|\*\/|[<>;"\'{}\r\n\\\\])/i', $val)) {
                 continue;
             }
             $clean[$key] = $val;
@@ -391,7 +394,7 @@ class LayoutThemeService
         if ($rawJson === '' || strlen($rawJson) > self::THEME_IMPORT_MAX_BYTES) {
             return ['ok' => false, 'error' => t('brand_settings.err_theme_import_size', 'Theme file is empty or exceeds the 128 KB limit.')];
         }
-        $data = json_decode($rawJson, true);
+        $data = json_decode($rawJson, true, 16);
         if (!is_array($data)) {
             return ['ok' => false, 'error' => t('brand_settings.err_theme_import_json', 'Invalid theme.json format.')];
         }
@@ -548,9 +551,11 @@ class LayoutThemeService
             return ['success' => false, 'error' => t('security.err_avatar_save', 'Could not save profile photo.')];
         }
         $target = self::userAvatarFile($userId);
-        $ok = @imagepng($dst, $target, 6);
+        $tmpTarget = $target . '.tmp.' . bin2hex(random_bytes(4));
+        $ok = @imagepng($dst, $tmpTarget, 6);
         unset($dst);
-        if (!$ok) {
+        if (!$ok || !@rename($tmpTarget, $target)) {
+            @unlink($tmpTarget);
             return ['success' => false, 'error' => t('security.err_avatar_save', 'Could not save profile photo.')];
         }
         @chmod($target, 0644);

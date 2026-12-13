@@ -30,18 +30,18 @@ $brand_html = ob_get_clean();
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
 
             <div class="form-group">
-                <label class="form-label"><?php echo t('login.field_username'); ?></label>
+                <label class="form-label" for="login_username"><?php echo t('login.field_username'); ?></label>
                 <div class="u-relative">
-                    <i class="fas fa-user u-pos-absolute u-left-16 u-top-15 u-muted"></i>
-                    <input type="text" name="username" class="form-control u-pl-44" required autofocus autocomplete="off">
+                    <i class="fas fa-user u-pos-absolute u-left-16 u-top-15 u-muted" aria-hidden="true"></i>
+                    <input type="text" id="login_username" name="username" class="form-control u-pl-44" required autofocus autocomplete="off">
                 </div>
             </div>
 
             <div class="form-group">
-                <label class="form-label"><?php echo t('login.field_password'); ?></label>
+                <label class="form-label" for="login_password"><?php echo t('login.field_password'); ?></label>
                 <div class="u-relative">
-                    <i class="fas fa-lock u-pos-absolute u-left-16 u-top-15 u-muted"></i>
-                    <input type="password" name="password" class="form-control u-pl-44" required>
+                    <i class="fas fa-lock u-pos-absolute u-left-16 u-top-15 u-muted" aria-hidden="true"></i>
+                    <input type="password" id="login_password" name="password" class="form-control u-pl-44" required>
                 </div>
                 <div class="u-ta-right u-mt-6">
                     <a href="/forgot-password" class="u-fs-12 u-primary u-text-decoration-none"><?php echo t('forgot.link'); ?></a>
@@ -89,7 +89,7 @@ $brand_html = ob_get_clean();
 
         <?php if (!empty($googleLoginEnabled) || (class_exists('GoogleAuthService') && GoogleAuthService::isEnabled())): ?>
         <a href="/auth/google" class="btn u-w-100 u-jc-center u-fw-700 u-gap-12 u-r-12 u-mt-12 u-bg-ffffff u-c-3c4043 u-bd-1-solid-dadce0 u-box-shadow-0-1-2-rgba-60-64-67-0-1 u-text-decoration-none u-d-inline-flex u-ai-center u-transition-all-0-2s">
-            <svg width="18" height="18" viewBox="0 0 18 18">
+            <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
                 <path fill="#4285F4" d="M17.64 9.2c0-.637-.057-1.251-.164-1.84H9v3.481h4.844c-.209 1.125-.843 2.078-1.796 2.717v2.258h2.908c1.702-1.567 2.684-3.874 2.684-6.616z"/>
                 <path fill="#34A853" d="M9 18c2.43 0 4.467-.806 5.956-2.184l-2.908-2.258c-.806.54-1.837.86-3.048.86-2.344 0-4.328-1.584-5.036-3.711H.957v2.332C2.438 15.983 5.482 18 9 18z"/>
                 <path fill="#FBBC05" d="M3.964 10.707c-.18-.54-.282-1.117-.282-1.707s.102-1.167.282-1.707V4.961H.957C.347 6.175 0 7.55 0 9s.347 2.825.957 4.039l3.007-2.332z"/>

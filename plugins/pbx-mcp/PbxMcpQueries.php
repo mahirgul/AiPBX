@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/PbxMcpCallControl.php';
 require_once dirname(__DIR__, 2) . '/web/src/asterisk_helper.php';
 require_once dirname(__DIR__, 2) . '/web/src/services/RegistrationService.php';
 require_once dirname(__DIR__, 2) . '/web/src/services/HealthService.php';
@@ -91,6 +92,14 @@ final class PbxMcpQueries
             'inputSchema' => self::HISTORY_INPUT,
             'annotations' => self::READ_ONLY,
         ],
+        'active_calls' => [
+            'name' => 'active_calls',
+            'description' => 'List active PBX extension calls and parked slots with masked external caller numbers.',
+            'inputSchema' => self::EMPTY_INPUT + [
+                'properties' => ['extension' => ['type' => 'string', 'pattern' => self::EXTENSION_PATTERN]],
+            ],
+            'annotations' => self::READ_ONLY,
+        ],
     ];
 
     public static function savedToolSelection(): ?array
@@ -126,6 +135,7 @@ final class PbxMcpQueries
             'trunk_registration_summary' => self::trunkRegistrations(),
             'queue_performance' => self::queuePerformance($args['queue_id'] ?? null, array_key_exists('hours', $args) ? $args['hours'] : 1),
             'call_history', 'recording_search' => self::history($args, $name === 'recording_search'),
+            'active_calls' => PbxMcpCallControl::activeCalls($args),
             default => throw new InvalidArgumentException('Unknown tool'),
         };
     }

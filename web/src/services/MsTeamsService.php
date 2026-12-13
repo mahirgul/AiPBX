@@ -205,6 +205,12 @@ class MsTeamsService
         if ($certSource === 'system') {
             $certPath = self::ASTERISK_CERT_PATH;
             $keyPath = self::ASTERISK_KEY_PATH;
+        } else {
+            foreach ([$certPath, $keyPath] as $customPath) {
+                if ($customPath !== '' && (preg_match('/[\x00-\x1F\x7F]/', $customPath) || str_contains($customPath, '..'))) {
+                    return ['success' => false, 'error' => t('ms_teams.cert_invalid')];
+                }
+            }
         }
 
         if ($enabled === '1' && $domain === '') {

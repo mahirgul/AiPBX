@@ -401,3 +401,18 @@ html:not([data-theme="light"]) .brand-logo-dark { display: block !important; }
 .sidebar.collapsed .chat-unread-group { position: absolute; top: 2px; right: 4px; font-size: 9px; padding: 1px 4px; margin-left: 0; }
 .chat-unread-section { margin-left: 4px; }
 [aria-selected="true"] > .chat-unread-section { display: none !important; }
+
+/* Keyboard Focus Ring & Reduced Motion */
+:is(a, button, summary, select, [role="button"], [tabindex]:not([tabindex="-1"])):focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+}

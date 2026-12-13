@@ -54,7 +54,8 @@
 .ui-hint-icon:focus-visible {
     color: var(--primary);
     background: var(--nav-hover-bg, rgba(148, 163, 184, 0.16));
-    outline: none;
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
 }
 
 .ui-status-icon-pill {
@@ -86,7 +87,8 @@
 .ui-status-icon-pill:hover,
 .ui-status-icon-pill:focus-visible {
     border-color: var(--primary);
-    outline: none;
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
 }
 
 .form-group small[data-hint-compacted="1"],

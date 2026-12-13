@@ -126,8 +126,12 @@ async function waitUntil(pred, timeoutMs = 8000, stepMs = 150) {
 }
 
 // Static contract checks on web UI
-const hpSrc = fs.readFileSync(resolve(root, 'web/assets/js/header_phone.js'), 'utf8')
-    + '\n' + fs.readFileSync(resolve(root, 'web/assets/js/header_phone_transfer.js'), 'utf8');
+const hpSrc = [
+    'web/assets/js/header_phone.js',
+    'web/assets/js/header_phone_sip.js',
+    'web/assets/js/header_phone_call.js',
+    'web/assets/js/header_phone_transfer.js',
+].map((rel) => fs.readFileSync(resolve(root, rel), 'utf8')).join('\n');
 assert(hpSrc.includes('@192.0.2.1;transport=ws'), 'header_phone.js sets literal contact_uri to avoid Asterisk .invalid DNS errors');
 assert(hpSrc.includes('extraHeaders: contact ? ["Contact: " + contact] : []'), 'header_phone.js sends Contact header on REFER');
 assert(hpSrc.includes('failed: (e) => {'), 'header_phone.js handles ReferSubscriber failed NOTIFY events');

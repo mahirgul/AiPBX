@@ -19,6 +19,8 @@ final class PbxMcpOAuthTest extends TestCase
         ];
         self::assertSame(42, PbxMcpOAuth::principal($claims, $config, 100)['user_id']);
         self::assertTrue(PbxMcpOAuth::principal($claims, $config, 100)['propose']);
+        $multiSpace = PbxMcpOAuth::principal(array_replace($claims, ['scope' => "  mcp:read   mcp:propose\tmcp:cdr  "]), $config, 100);
+        self::assertSame(['mcp:read', 'mcp:propose', 'mcp:cdr'], $multiSpace['scopes']);
         foreach ([
             ['active' => false], ['iss' => 'https://wrong.example'], ['aud' => 'https://pbx.example'],
             ['exp' => 100], ['nbf' => 101], ['sub' => 'unmapped'], ['token_type' => 'DPoP'],
@@ -143,6 +145,20 @@ final class PbxMcpOAuthTest extends TestCase
             }
             PluginManager::setSetting('pbx-mcp', 'write_mode', 'disabled');
             self::assertSame(-32602, PbxMcpServer::dispatch($request, '', null, $principal)[1]['error']['code']);
+
+            $expiredPendingId = bin2hex(random_bytes(16));
+            $resolvedId = bin2hex(random_bytes(16));
+            PluginManager::kvSet('pbx-mcp', 'proposals', $expiredPendingId, ['state' => 'pending', 'expires' => time() - 60]);
+            PluginManager::kvSet('pbx-mcp', 'proposals', $resolvedId, ['state' => 'approved', 'expires' => time() - 60]);
+            PluginManager::setSetting('pbx-mcp', 'write_mode', 'approval');
+            $fresh = PbxMcpServer::dispatch(str_replace('"enabled":true', '"enabled":false', $request), '', null, $principal);
+            $freshId = $fresh[1]['result']['structuredContent']['proposal_id'];
+            self::assertNull(PluginManager::kvGet('pbx-mcp', 'proposals', $expiredPendingId));
+            self::assertNotNull(PluginManager::kvGet('pbx-mcp', 'proposals', $resolvedId));
+            PluginManager::kvDelete('pbx-mcp', 'proposals', $resolvedId);
+            PluginManager::kvDelete('pbx-mcp', 'proposals', $freshId);
+            PluginManager::setSetting('pbx-mcp', 'write_mode', 'disabled');
+
             $this->expectException(InvalidArgumentException::class);
             PbxMcpProposals::review($proposal, true, (int) $user);
         } finally {

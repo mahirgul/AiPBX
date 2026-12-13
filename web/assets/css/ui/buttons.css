@@ -24,7 +24,7 @@
 
 .btn-primary {
     background: linear-gradient(135deg, var(--primary), var(--secondary));
-    color: #ffffff;
+    color: var(--btn-primary-text, #ffffff);
     box-shadow: 0 4px 14px var(--primary-glow);
 }
 
@@ -85,10 +85,17 @@
     color: var(--btn-c);
     border: 1px solid var(--btn-c);
 }
-.btn-outline-primary:hover, .btn-outline-secondary:hover, .btn-outline-success:hover,
+.btn-outline-primary:hover {
+    background: var(--btn-c);
+    color: var(--btn-primary-text, #ffffff);
+}
+.btn-outline-secondary:hover, .btn-outline-success:hover,
 .btn-outline-danger:hover, .btn-outline-warning:hover, .btn-outline-info:hover {
     background: var(--btn-c);
     color: #fff;
+}
+[data-theme="dark"] .btn-outline-warning:hover {
+    color: #0f172a;
 }
 
 /* Compact icon-only buttons (multi-word buttons compacted with data-tip tooltip) */

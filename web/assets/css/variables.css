@@ -89,6 +89,7 @@
     --primary: #00f2fe;
     --primary-hover: #4facfe;
     --primary-glow: rgba(0, 242, 254, 0.2);
+    --btn-primary-text: var(--text-inverse);
     --secondary: #3b82f6;
     --success: #10b981;
     --warning: #f59e0b;
@@ -116,11 +117,12 @@
     --border-color: #e2e8f0;
     --border-glow: rgba(2, 132, 199, 0.3);
     --text-main: #0f172a;
-    --text-muted: #64748b;
+    --text-muted: #526075;
     --text-inverse: #ffffff;
     --primary: #0284c7;
     --primary-hover: #0369a1;
     --primary-glow: rgba(2, 132, 199, 0.15);
+    --btn-primary-text: #ffffff;
     --secondary: #2563eb;
     --success: #059669;
     --warning: #d97706;

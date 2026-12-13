@@ -63,7 +63,8 @@
 .field-help.active {
     color: var(--primary);
     background: var(--nav-hover-bg, rgba(148, 163, 184, 0.16));
-    outline: none;
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
 }
 
 .field-help-tip {

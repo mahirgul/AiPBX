@@ -6,7 +6,7 @@
     "type": "official",
     "category": "integration",
     "icon": "fas fa-diagram-project u-info",
-    "description": "Pilot endpoint for authorized MCP clients to read PBX health, extension status, queue summaries and call statistics.",
+    "description": "Endpoint for authorized MCP clients to monitor PBX health, extension and queue state, live calls, and execute policy-gated call control.",
     "experimental": true,
     "scopes": [],
     "hooks": {

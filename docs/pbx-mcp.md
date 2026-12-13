@@ -34,6 +34,11 @@ from the client itself.
 | `queue_performance` | `queue_id` from `queue_summary`, optional `hours` from 1 to 24 (default 1) | Offered, answered and lost calls, wait and talk times, and service level at a 20-second target |
 | `call_history` | Optional `hours` (1–168), `limit` (1–50), direction and status | Recent grouped CDRs and call durations |
 | `recording_search` | Same filters as `call_history` | Calls with attached audio and a portal link protected by existing recording permissions |
+| `active_calls` | Optional internal `extension` string | Live extension calls and parked slots with opaque `call_id` and masked external numbers (`***1234`) |
+| `call_originate` | `extension`, `target` (`^[0-9]{2,10}$` or PSTN if enabled) | Starts an outbound/internal call from an active SIP extension subject to its dial permission group |
+| `call_transfer` | `extension`, `target` | Blind-transfers the active bridged caller channel to a permitted destination |
+| `call_park` | `extension` | Parks an active two-party call and returns the assigned `parking_slot` |
+| `call_hangup` | `extension` | Hangs up active channels for the extension (idempotent when idle) |
 
 The original four tools are enabled on an unconfigured installation. Enable
 the device registration, SIP trunk registration and queue performance tools
@@ -84,3 +89,14 @@ Set **Policy for all MCP write operations** in the plugin's **Change proposals**
 
 The `propose_extension_dnd` tool takes an internal SIP extension and a boolean
 `enabled` value. All modes keep the existing OAuth scope checks and audit logging.
+
+## Live call control (`mcp:call_control`)
+
+Live call inspection (`active_calls`) masks external numbers (`***1234`) and omits raw Asterisk channel names and employee names.
+Active call control (`call_originate`, `call_transfer`, `call_park`, `call_hangup`) is **disabled by default**:
+
+1. Enable **Call control** in the plugin's **Call control** tab and choose which tools are allowed.
+2. External PSTN targets stay blocked unless **Allow external PSTN destinations** is explicitly enabled; every originated or transferred call still inherits the extension's AiPBX outbound group and dial permission group (`*` feature codes are always rejected).
+3. Authorizing clients requires `mcp:call_control`:
+   - **OAuth 2.0:** Include `mcp:call_control` in the token scope (for a mapped active administrator).
+   - **API Keys:** Explicitly check **Allow live call control (`mcp:call_control`)** when creating or updating a key (existing `mcp:read` keys never gain call control automatically), and optionally narrow the key to specific call-control tools.

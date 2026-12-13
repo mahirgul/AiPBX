@@ -3,35 +3,6 @@
 if (!defined('CC_DISPATCH_ACTIVE')) { http_response_code(403); exit; }
 require_once __DIR__ . '/../../src/services/AgentCallControl.php';
 
-/**
- * Builds the AMI Originate command for click-to-call.
- *
- * The Local channel leg carries no endpoint variables, so the caller's
- * permission group must travel as an inheriting (__-prefixed) variable:
- * without it sub-check-dial-permission saw an empty group and let every
- * restricted extension call barred destinations through this API.
- */
-function buildOriginateCommand(string $user_ext, string $to, string $outbound_context, int $perm_group, int $automaticCallbackId = 0, int $automaticAttempt = 0): string
-{
-    $perm_group = max(1, $perm_group);
-    $channel = $automaticCallbackId > 0 ? 'Local/' . $automaticCallbackId . '-' . $user_ext . '@' . QueueCallbackService::AUTO_AGENT_CONTEXT . '/n' : "Local/$user_ext@cc-internal";
-    $context = $automaticCallbackId > 0 ? QueueCallbackService::AUTO_OUTBOUND_CONTEXT : $outbound_context;
-    return "Action: Originate\r\n" .
-           "Channel: $channel\r\n" .
-           "Context: $context\r\n" .
-           "Exten: $to\r\n" .
-           "Priority: 1\r\n" .
-           "Async: true\r\n" .
-           ($automaticCallbackId > 0 ? "Timeout: 25000\r\n" : '') .
-           "CallerID: Agent $user_ext <$user_ext>\r\n" .
-           "Variable: __SAVED_DST=$to\r\n" .
-           "Variable: __PERMISSION_GROUP_ID=$perm_group\r\n" .
-           ($automaticCallbackId > 0 ? "Variable: __AIPBX_AUTO_CB_ID=$automaticCallbackId\r\n" .
-               "Variable: __AIPBX_AUTO_CB_ATTEMPT=$automaticAttempt\r\n" .
-               "Variable: __AIPBX_AUTO_CB_CONTEXT=$outbound_context\r\n" : '') .
-           "\r\n";
-}
-
 function parseAsteriskQueuesOutput($raw_output) {
     $queues = [];
     $current_queue = null;
