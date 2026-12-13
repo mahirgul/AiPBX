@@ -78,81 +78,33 @@ if ($is_spa_request) {
         </section>
     </main>
 
-    <!-- Sticky Fixed Bottom Notification & Status Footer Bar -->
-    <footer class="app-footer-bar" id="app-footer-bar">
-        <!-- Left: version & GitHub repository -->
-        <div class="footer-left-group">
-            <button type="button" class="footer-stat-pill u-muted u-fs-11" onclick="openAipbxLicenseModal()" style="cursor:pointer; font-weight:600;" title="<?php echo htmlspecialchars(t('license.modal_title', 'Open Source License & Disclaimer')); ?>">
-                <i class="fas fa-balance-scale" style="margin-right:4px;"></i>v<?php echo htmlspecialchars(AIPBX_VERSION); ?> · MIT
-            </button>
-            <a href="https://github.com/mahirgul/AiPBX" target="_blank" rel="noopener noreferrer" class="footer-stat-pill u-muted u-fs-11" style="text-decoration:none; font-weight:600;" title="GitHub - mahirgul/AiPBX">
-                <i class="fab fa-github" style="margin-right:4px;"></i>GitHub
-            </a>
-        </div>
-
-        <!-- Right: user menu -->
-        <div class="footer-right-group">
-            <?php
-            if (!isset($user) && function_exists('getCurrentUser')) {
-                $user = getCurrentUser();
-            }
-            if (!empty($user)):
-            ?>
-            <div class="user-profile-wrapper">
-                <div class="user-badge" onclick="toggleUserProfileDropdown(event)" title="<?php echo t('sidebar.user_menu_tooltip'); ?>">
-                    <i class="fas fa-user-circle user-badge-icon"></i>
-                    <div class="user-badge-text">
-                        <span class="user-badge-name"><?php echo htmlspecialchars($user['full_name']); ?></span>
-                        <span class="user-badge-role">
-                            <?php echo htmlspecialchars(localizeRole(['role' => $user['role'], 'role_name' => $user['role_display_name'] ?? $user['role']])['role_name']); ?>
-                        </span>
-                    </div>
-                    <i class="fas fa-chevron-up user-badge-arrow" id="user-dropdown-arrow"></i>
-                </div>
-
-                <div class="user-profile-dropdown" id="userProfileDropdown">
-                    <!-- Icon-based quick settings: theme, font size, language, logout — one row -->
-                    <div style="display: flex; align-items: center; gap: 4px; padding: 6px 8px;">
-                        <?php if (!portalThemeLocked()): ?>
-                        <button type="button" class="btn btn-xs" id="theme-toggle-btn" style="flex: 1; border-radius: 6px; padding: 6px; border: none; cursor: pointer; background: transparent;" title="<?php echo t('sidebar.theme_toggle_tooltip'); ?>">
-                            <i class="fas fa-moon" id="theme-icon"></i>
-                        </button>
-                        <div style="width: 1px; height: 18px; background: var(--border-color);"></div>
-                        <?php endif; ?>
-                        <button type="button" onclick="setFontSizePref('small')" id="btn-font-small" class="btn btn-xs" style="flex: 1; border-radius: 6px; padding: 6px; font-size: 10px; font-weight: 700; border: none; cursor: pointer;" title="<?php echo t('sidebar.font_small_tooltip'); ?>">
-                            A
-                        </button>
-                        <button type="button" onclick="setFontSizePref('normal')" id="btn-font-normal" class="btn btn-xs" style="flex: 1; border-radius: 6px; padding: 6px; font-size: 13px; font-weight: 700; border: none; cursor: pointer;" title="<?php echo t('sidebar.font_normal_tooltip'); ?>">
-                            A
-                        </button>
-                        <button type="button" onclick="setFontSizePref('large')" id="btn-font-large" class="btn btn-xs" style="flex: 1; border-radius: 6px; padding: 6px; font-size: 16px; font-weight: 700; border: none; cursor: pointer;" title="<?php echo t('sidebar.font_large_tooltip'); ?>">
-                            A
-                        </button>
-                        <div style="width: 1px; height: 18px; background: var(--border-color);"></div>
-                        <?php // Interface language: a plain GET form, so it also works without the SPA router. ?>
-                        <form action="/set-language" method="get" data-no-spa="true" class="user-lang-form" title="<?php echo t('sidebar.language_tooltip'); ?>">
-                            <input type="hidden" name="redirect" value="<?php echo htmlspecialchars($_SERVER['REQUEST_URI'] ?? '/'); ?>">
-                            <select name="lang" onchange="if(this.form.elements['redirect']){this.form.elements['redirect'].value=window.location.pathname+window.location.search;}this.form.submit();" aria-label="<?php echo t('sidebar.language_tooltip'); ?>">
-                                <?php foreach (UI_LANGUAGES as $code => $label): ?>
-                                    <option value="<?php echo htmlspecialchars($code); ?>"<?php echo $code === getUserLanguage() ? ' selected' : ''; ?>><?php echo htmlspecialchars($label); ?></option>
-                                <?php endforeach; ?>
-                            </select>
-                        </form>
-                        <div style="width: 1px; height: 18px; background: var(--border-color);"></div>
-                        <a href="/security" class="btn btn-xs" style="flex: 1; border-radius: 6px; padding: 6px; border: none; cursor: pointer; background: transparent; color: var(--primary); text-align: center; text-decoration: none;" title="<?php echo t('sidebar.security_settings'); ?>">
-                            <i class="fas fa-shield-alt"></i>
-                        </a>
-                        <div style="width: 1px; height: 18px; background: var(--border-color);"></div>
-                        <a href="/logout" data-no-spa="true" class="btn btn-xs" style="flex: 1; border-radius: 6px; padding: 6px; border: none; cursor: pointer; background: transparent; color: var(--danger); text-align: center; text-decoration: none;" title="<?php echo t('sidebar.logout_tooltip'); ?>">
-                            <i class="fas fa-sign-out-alt"></i>
-                        </a>
-                    </div>
-                </div>
-            </div>
-            <?php endif; ?>
-        </div>
-    </footer>
+    <?php if (!empty($_has_right_side) && isset($_render_slot_widgets)): ?>
+    <aside class="sidebar sidebar-right <?php echo !empty($is_collapsed_cookie) ? 'collapsed' : ''; ?>" id="<?php echo empty($_has_left_side) ? 'app-sidebar' : 'app-sidebar-right'; ?>">
+        <?php if (!empty($_ui_slots['right-top'])): ?><div class="sidebar-slot slot-right-top"><?php $_render_slot_widgets('right-top', 'vertical'); ?></div><?php endif; ?>
+        <?php if (!empty($_ui_slots['right-mid'])): ?><div class="sidebar-slot slot-right-mid"><?php $_render_slot_widgets('right-mid', 'vertical'); ?></div><?php endif; ?>
+        <?php if (!empty($_ui_slots['right-bottom'])): ?><div class="sidebar-slot slot-right-bottom"><?php $_render_slot_widgets('right-bottom', 'vertical'); ?></div><?php endif; ?>
+    </aside>
+    <?php endif; ?>
 </div>
+
+<!-- Sticky Fixed Bottom Notification & Status Footer Bar -->
+<?php if (!empty($_has_footer_top) && isset($_render_slot_widgets)): ?>
+<div class="portal-nav-strip portal-nav-strip-bottom slot-footer-top">
+    <?php $_render_slot_widgets('footer-top', 'horizontal'); ?>
+</div>
+<?php endif; ?>
+<?php if (!empty($_has_footer_row) && isset($_render_slot_widgets)): ?>
+<footer class="app-footer-bar<?php echo !empty($_has_footer_bottom) ? ' has-footer-bottom' : ''; ?>" id="app-footer-bar">
+    <div class="footer-left-group footer-slot slot-footer-1"><?php $_render_slot_widgets('footer-1', 'horizontal'); ?></div>
+    <div class="footer-center-group footer-slot slot-footer-2"><?php $_render_slot_widgets('footer-2', 'horizontal'); ?></div>
+    <div class="footer-right-group footer-slot slot-footer-3"><?php $_render_slot_widgets('footer-3', 'horizontal'); ?></div>
+</footer>
+<?php endif; ?>
+<?php if (!empty($_has_footer_bottom) && isset($_render_slot_widgets)): ?>
+<div class="portal-footer-bottom slot-footer-bottom">
+    <?php $_render_slot_widgets('footer-bottom', 'horizontal'); ?>
+</div>
+<?php endif; ?>
 
 <!-- Centered Floating Toast Notification Pill Container (direct child of body so footer stacking context never traps it behind modals) -->
 <div class="footer-toast-container" id="footer-toast-container"></div>

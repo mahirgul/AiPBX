@@ -4,7 +4,7 @@
     position: fixed;
     inset: 0;
     background: rgba(0, 0, 0, 0.5);
-    z-index: 1040;
+    z-index: 1240;
     backdrop-filter: blur(2px);
 }
 
@@ -19,13 +19,26 @@
 
     .sidebar {
         position: fixed;
+        top: 0;
+        bottom: 0;
         left: -270px;
+        height: 100vh;
+        height: 100dvh;
         margin-left: 0 !important;
-        /* .app-footer-bar is 1050 too: coming before it in the DOM, it stayed
-           underneath at the same z-index and cut off the user badge. An open
-           menu must always be on top. */
-        z-index: 1060;
+        /* Above full-width header and footer bands and backdrop overlay. */
+        z-index: 1250;
         transition: left 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    .sidebar.sidebar-right {
+        left: auto;
+        right: -270px;
+        transition: right 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    .sidebar.sidebar-right.mobile-open {
+        left: auto;
+        right: 0;
     }
 
     .sidebar.mobile-open {
@@ -101,7 +114,7 @@
         gap: 6px;
     }
 
-    .top-bar :is(.sidebar-toggle-btn, .header-phone-status-pill, .topbar-btn, .header-sync-btn) {
+    :is(.top-bar, .portal-header-top, .portal-nav-strip, .app-footer-bar, .portal-footer-bottom) :is(.sidebar-toggle-btn, .header-phone-status-pill, .topbar-btn, .header-sync-btn) {
         box-sizing: border-box;
         width: var(--topbar-control-size);
         height: var(--topbar-control-size);
@@ -111,6 +124,12 @@
         justify-content: center;
         font-size: 14px;
         line-height: 1;
+    }
+
+    :is(.top-bar, .portal-header-top, .portal-nav-strip) .phone-bar-widget {
+        flex: 1 1 auto;
+        min-width: 0;
+        gap: 6px;
     }
 
     .header-quick-dial-wrapper,
@@ -137,7 +156,7 @@
     .header-phone-status-pill .status-text,
     .topbar-btn-label,
     .header-sync-label,
-    .top-bar .header-sync-arrow {
+    :is(.top-bar, .portal-header-top, .portal-nav-strip, .app-footer-bar, .portal-footer-bottom) .header-sync-arrow {
         display: none;
     }
 
@@ -145,7 +164,7 @@
         position: relative;
     }
 
-    .top-bar :is(.header-notices-count, .header-sync-count) {
+    :is(.top-bar, .portal-header-top, .portal-nav-strip, .app-footer-bar, .portal-footer-bottom) :is(.header-notices-count, .header-sync-count) {
         position: absolute;
         top: -4px;
         right: -3px;
@@ -154,7 +173,7 @@
         line-height: 1.2;
     }
 
-    .top-bar .header-sync-count {
+    :is(.top-bar, .portal-header-top, .portal-nav-strip, .app-footer-bar, .portal-footer-bottom) .header-sync-count {
         background: var(--warning);
         box-shadow: 0 0 0 1px var(--bg-sidebar);
     }
@@ -248,6 +267,29 @@
     .card-title {
         font-size: 15px;
         min-width: 0;
+    }
+    .card-header:has(> .page-actions) {
+        align-items: center;
+    }
+    .card-header:has(> .page-actions) > .card-title {
+        flex: 1 1 120px;
+        min-width: 0;
+        gap: 6px;
+    }
+    .card-header:has(> .page-actions) > .card-title > i:first-child {
+        width: 32px;
+        height: 32px;
+        flex: 0 0 32px;
+        border-radius: 8px;
+        font-size: 14px !important;
+    }
+    .card-header > .page-actions {
+        gap: 6px;
+        flex-shrink: 0;
+    }
+    .empty-table-box {
+        padding: 32px 14px;
+        font-size: 13px;
     }
 
     /* Compact table cells & sticky actions column on mobile */

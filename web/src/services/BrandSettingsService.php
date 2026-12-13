@@ -3,6 +3,7 @@
  * Brand & Appearance Service
  */
 require_once __DIR__ . '/../asterisk_sync.php';
+require_once __DIR__ . '/ui/LayoutThemeService.php';
 
 /**
  * Admin → Appearance: portal name, logos and colours (sys_settings).
@@ -41,6 +42,11 @@ class BrandSettingsService {
             'theme_default' => 'light',
             'theme_locked' => '0',
             'sidebar_layout' => 'split',
+            'ui_theme' => 'classic',
+            'ui_icon_style' => 'theme',
+            'ui_menu_display' => 'theme',
+            'ui_avatar_mode' => 'initials',
+            'ui_slots_json' => '',
         ];
     }
 
@@ -131,6 +137,31 @@ class BrandSettingsService {
         return $v === '' || preg_match('/^#[0-9A-Fa-f]{6}$/', $v);
     }
 
+    private static function validateUiTheme(string $themeId): string
+    {
+        $themes = LayoutThemeService::availableThemes();
+        return isset($themes[$themeId]) ? $themeId : 'classic';
+    }
+
+    private static function resolveSubmittedSlotsJson(array $post, string $themeId): string
+    {
+        if (!empty($post['ui_slots_use_theme_default'])) {
+            return '';
+        }
+        $widgetSlots = $post['ui_widget_slot'] ?? null;
+        if (!is_array($widgetSlots) || empty($widgetSlots)) {
+            return '';
+        }
+        $normalized = LayoutThemeService::slotsFromWidgetMap($widgetSlots);
+        $themes = LayoutThemeService::availableThemes();
+        $themeDefaults = $themes[self::validateUiTheme($themeId)]['slots'] ?? LayoutThemeService::classicFallback()['slots'];
+        // If custom slot map matches the selected theme's defaults, keep override empty so switching themes stays clean.
+        if ($normalized === $themeDefaults) {
+            return '';
+        }
+        return (string) json_encode($normalized, JSON_UNESCAPED_SLASHES);
+    }
+
     /**
      * @return array{success:bool, message?:string, error?:string}
      */
@@ -173,6 +204,17 @@ class BrandSettingsService {
                 'theme_default' => (($post['theme_default'] ?? '') === 'dark') ? 'dark' : 'light',
                 'theme_locked' => empty($post['theme_locked']) ? '0' : '1',
                 'sidebar_layout' => ($post['sidebar_layout'] ?? $current['sidebar_layout']) === 'single' ? 'single' : 'split',
+                'ui_theme' => self::validateUiTheme((string) ($post['ui_theme'] ?? $current['ui_theme'])),
+                'ui_icon_style' => in_array((string) ($post['ui_icon_style'] ?? $current['ui_icon_style']), ['theme', 'color', 'monochrome'], true)
+                    ? (string) ($post['ui_icon_style'] ?? $current['ui_icon_style'])
+                    : 'theme',
+                'ui_menu_display' => in_array((string) ($post['ui_menu_display'] ?? $current['ui_menu_display']), ['theme', 'both', 'icon_only', 'text_only'], true)
+                    ? (string) ($post['ui_menu_display'] ?? $current['ui_menu_display'])
+                    : 'theme',
+                'ui_avatar_mode' => in_array((string) ($post['ui_avatar_mode'] ?? $current['ui_avatar_mode']), ['initials', 'gravatar', 'icon'], true)
+                    ? (string) ($post['ui_avatar_mode'] ?? $current['ui_avatar_mode'])
+                    : 'initials',
+                'ui_slots_json' => self::resolveSubmittedSlotsJson($post, (string) ($post['ui_theme'] ?? $current['ui_theme'])),
             ];
 
             if (!empty($post['remove_logo_image'])) {

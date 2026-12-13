@@ -366,19 +366,8 @@ function escapeJsAttr(str) {
         .replace(/"/g, '&quot;');
 }
 
-// Field-level help icons (.field-help): tap-to-toggle for touch devices,
-// since CSS :hover alone doesn't work on tap. Delegated so it also covers
-// icons inside modals that aren't in the DOM's visible area yet.
-document.addEventListener('click', function(e) {
-    const icon = e.target.closest ? e.target.closest('.field-help') : null;
-    document.querySelectorAll('.field-help.active').forEach(el => {
-        if (el !== icon) el.classList.remove('active');
-    });
-    if (icon) {
-        icon.classList.toggle('active');
-        e.preventDefault();
-    }
-});
+// Legacy .field-help elements are upgraded by upgradeLegacyTooltips() to use
+// the unified #aipbx-tooltip ([data-tip-tap="1"]) engine below.
 
 // Bind Escape key listener to close active non-form overlay modals
 document.addEventListener('keydown', function(e) {
@@ -602,4 +591,676 @@ document.addEventListener('invalid', function(e) {
         }, 50);
     }
 }, true);
+
+// Global Floating Tooltip Engine & System-Wide UI Polish
+(function () {
+    if (window._aipbxTooltipInit) return;
+    window._aipbxTooltipInit = true;
+
+    const NATIVE_TITLE_SEL = '.btn-icon[title], .btn-help[title], .page-actions .btn[title], .card-title .badge[title], .seen-dot[title], .ui-status-icon-pill[title], .ui-status-icon[title], .data-table .btn[title], .data-table .badge[title], .table-actions-cell .btn[title], .ui-tab[title]';
+    const BADGE_VARIANTS = ['badge-success', 'badge-danger', 'badge-warning', 'badge-info', 'badge-primary', 'badge-secondary'];
+    const BADGE_STATUS_CLASS = {
+        'badge-success': 'status-success',
+        'badge-danger': 'status-danger',
+        'badge-warning': 'status-warning',
+        'badge-info': 'status-info',
+        'badge-primary': 'status-info',
+        'badge-secondary': 'status-muted'
+    };
+
+    let tooltipEl = null;
+    let activeTarget = null;
+    let pinnedTarget = null;
+
+    function ensureTooltip() {
+        if (tooltipEl && tooltipEl.isConnected) return tooltipEl;
+        tooltipEl = document.createElement('div');
+        tooltipEl.id = 'aipbx-tooltip';
+        tooltipEl.setAttribute('role', 'tooltip');
+        document.body.appendChild(tooltipEl);
+        return tooltipEl;
+    }
+
+    function positionTooltip(target, el) {
+        const rect = target.getBoundingClientRect();
+        const tipRect = el.getBoundingClientRect();
+        const gap = 8;
+        let top = rect.top - tipRect.height - gap;
+        if (top < 8) {
+            top = rect.bottom + gap;
+        }
+        if (top + tipRect.height > window.innerHeight - 8) {
+            top = Math.max(8, window.innerHeight - tipRect.height - 8);
+        }
+        let left = rect.left + (rect.width / 2) - (tipRect.width / 2);
+        const maxLeft = Math.max(10, window.innerWidth - tipRect.width - 10);
+        left = Math.min(Math.max(10, left), maxLeft);
+        el.style.top = Math.round(top) + 'px';
+        el.style.left = Math.round(left) + 'px';
+    }
+
+    function showTooltip(target) {
+        if (!target) return;
+        const text = (target.getAttribute('data-tip') || '').trim();
+        if (!text) return;
+        const el = ensureTooltip();
+        el.textContent = text;
+        el.classList.remove('is-visible');
+        el.style.top = '-9999px';
+        el.style.left = '-9999px';
+        activeTarget = target;
+        positionTooltip(target, el);
+        el.classList.add('is-visible');
+    }
+
+    function hideTooltip() {
+        if (tooltipEl) {
+            tooltipEl.classList.remove('is-visible');
+        }
+        activeTarget = null;
+        pinnedTarget = null;
+    }
+
+    function promoteNativeTitle(el) {
+        if (!el || !el.hasAttribute || !el.hasAttribute('title')) return;
+        const title = (el.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
+        el.removeAttribute('title');
+        if (!title) return;
+        if (!el.hasAttribute('data-tip') || !(el.getAttribute('data-tip') || '').trim()) {
+            el.setAttribute('data-tip', title);
+        }
+        if (!el.matches('a, button, input, select, textarea, [onclick]')) {
+            el.setAttribute('data-tip-tap', '1');
+        }
+    }
+
+    function upgradeNativeTitles(root) {
+        const scope = root && root.querySelectorAll ? root : document;
+        scope.querySelectorAll(NATIVE_TITLE_SEL).forEach(promoteNativeTitle);
+    }
+
+    function upgradeLegacyTooltips(root) {
+        const scope = root && root.querySelectorAll ? root : document;
+        scope.querySelectorAll('.field-help').forEach((el) => {
+            if (el.dataset.legacyTipUpgraded === '1') return;
+            const tipNode = el.querySelector('.field-help-tip');
+            const tipText = ((tipNode ? tipNode.textContent : '') ||
+                el.getAttribute('data-tip') ||
+                el.getAttribute('data-tooltip') ||
+                el.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
+            if (tipNode) tipNode.remove();
+            if (!tipText) return;
+            el.setAttribute('data-tip', tipText);
+            el.setAttribute('data-tip-tap', '1');
+            el.setAttribute('aria-label', tipText);
+            el.removeAttribute('title');
+            el.removeAttribute('data-tooltip');
+            el.classList.add('ui-hint-icon');
+            el.innerHTML = '<i class="fas fa-info-circle" aria-hidden="true"></i>';
+            el.dataset.legacyTipUpgraded = '1';
+        });
+
+        scope.querySelectorAll('[data-tooltip]').forEach((el) => {
+            const tipText = (el.getAttribute('data-tooltip') || '').replace(/\s+/g, ' ').trim();
+            el.removeAttribute('data-tooltip');
+            if (!tipText) return;
+            if (!el.hasAttribute('data-tip') || !(el.getAttribute('data-tip') || '').trim()) {
+                el.setAttribute('data-tip', tipText);
+            }
+            if (el.hasAttribute('title')) el.removeAttribute('title');
+            if (!el.matches('a, button, input, select, textarea, [onclick]')) {
+                el.setAttribute('data-tip-tap', '1');
+            }
+        });
+    }
+
+    function compactHeaderStatusBadges(root) {
+        if (window.location && window.location.pathname && window.location.pathname.indexOf('/ui-kit') === 0) {
+            return;
+        }
+        const scope = root && root.querySelectorAll ? root : document;
+        scope.querySelectorAll('.card-header > .card-title > .badge').forEach((badge) => {
+            if (badge.dataset.badgeCompacted === '1') return;
+            if (badge.classList.contains('keep-badge') || badge.hasAttribute('data-keep-badge')) return;
+            if ((badge.id || '').trim() !== '') return;
+            if (badge.querySelector('a, button, input, select')) return;
+
+            const text = (badge.textContent || '').replace(/\s+/g, ' ').trim();
+            if (!text) return;
+            if (/^\d+(\s|$|\+)/.test(text) || /^v?\d+\.\d+/i.test(text) || /^#/.test(text) || /[—–]/.test(text)) {
+                return;
+            }
+
+            const variant = BADGE_VARIANTS.find((cls) => badge.classList.contains(cls));
+            if (!variant) return;
+
+            const alwaysCompact = variant === 'badge-success' || variant === 'badge-danger' || variant === 'badge-warning';
+            if (!alwaysCompact) {
+                const looksVerboseStatus = text.includes(':') ||
+                    text.length >= 14 ||
+                    /^(off|inactive|passive|disabled|kapalı|pasif|devre dışı|çalışmıyor|inaktiv|aus)$/i.test(text);
+                if (!looksVerboseStatus) return;
+            }
+
+            const origTitle = (badge.getAttribute('data-tip') || badge.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
+            const tip = (origTitle && origTitle.toLowerCase() !== text.toLowerCase()) ? (text + ' — ' + origTitle) : text;
+            const statusCls = BADGE_STATUS_CLASS[variant] || 'status-muted';
+
+            const pill = document.createElement('button');
+            pill.type = 'button';
+            pill.className = 'ui-status-icon-pill ' + statusCls;
+            pill.setAttribute('data-tip', tip);
+            pill.setAttribute('data-tip-tap', '1');
+            pill.setAttribute('aria-label', tip);
+            pill.dataset.badgeCompacted = '1';
+
+            const existingIcon = badge.querySelector('i');
+            if (existingIcon) {
+                const icon = existingIcon.cloneNode(true);
+                icon.setAttribute('aria-hidden', 'true');
+                icon.style.removeProperty('color');
+                icon.classList.remove('u-success', 'u-danger', 'u-warning', 'u-primary', 'u-info', 'u-muted');
+                pill.appendChild(icon);
+            } else {
+                let iconClass = 'fas fa-pause-circle';
+                if (variant === 'badge-warning' && /experimental|deneysel|experimentell/i.test(text)) {
+                    iconClass = 'fas fa-flask';
+                } else if (variant === 'badge-success') {
+                    iconClass = 'fas fa-check-circle';
+                } else if (variant === 'badge-danger') {
+                    iconClass = 'fas fa-exclamation-triangle';
+                } else if (variant === 'badge-warning') {
+                    iconClass = 'fas fa-exclamation-circle';
+                } else if (variant === 'badge-info' || variant === 'badge-primary') {
+                    iconClass = 'fas fa-info-circle';
+                }
+                const icon = document.createElement('i');
+                icon.className = iconClass;
+                icon.setAttribute('aria-hidden', 'true');
+                pill.appendChild(icon);
+            }
+
+            badge.replaceWith(pill);
+        });
+    }
+
+    function compactRedundantTabHeaders(root) {
+        if (window.location && window.location.pathname && window.location.pathname.indexOf('/ui-kit') === 0) {
+            return;
+        }
+        const scope = root && root.querySelectorAll ? root : document;
+        scope.querySelectorAll('[data-tab-pane], .settings-tab-pane').forEach((pane) => {
+            const firstCard = pane.querySelector(':scope > .card:first-of-type, :scope > form > .card:first-of-type');
+            const header = firstCard
+                ? firstCard.querySelector(':scope > .card-header')
+                : pane.querySelector(':scope > .card-header');
+            if (!header || header.dataset.tabHeaderCompacted === '1') return;
+            if (header.classList.contains('keep-header') || header.hasAttribute('data-keep-header')) return;
+            // Never hide headers that contain interactive controls or status badges/pills
+            if (header.querySelector('button, a, form, input, select, .badge, .ui-status-icon-pill')) return;
+            header.hidden = true;
+            header.classList.add('tab-header-compacted');
+            header.dataset.tabHeaderCompacted = '1';
+        });
+    }
+
+    function compactVerboseButtons(root) {
+        if (window.location && window.location.pathname && window.location.pathname.indexOf('/ui-kit') === 0) {
+            return;
+        }
+        const scope = root && root.querySelectorAll ? root : document;
+        const selector = (scope !== document && scope.closest && scope.closest('.content-area'))
+            ? '.btn'
+            : '.content-area .btn';
+        scope.querySelectorAll(selector).forEach((btn) => {
+            if (btn.dataset.verboseBtnCompacted === '1') return;
+            if (btn.classList.contains('keep-label') || btn.hasAttribute('data-keep-label')) return;
+            if (btn.classList.contains('ui-tab') || btn.classList.contains('settings-tab-btn') ||
+                btn.classList.contains('btn-help') || btn.classList.contains('ui-hint-icon') ||
+                btn.classList.contains('ui-status-icon-pill') || btn.classList.contains('dt-page-btn') ||
+                btn.classList.contains('btn-icon') || btn.classList.contains('btn-compact-icon')) {
+                return;
+            }
+            if (!btn.querySelector(':scope > i')) return;
+            if (btn.querySelector('input, select')) return;
+
+            const btnText = (btn.textContent || '').replace(/\s+/g, ' ').trim();
+            // Keep single-word buttons (e.g. Save, Cancel, Delete, Add, Search) as-is; compact 2+ words
+            if (!btnText || !/\s/.test(btnText)) return;
+
+            const existingTip = (btn.getAttribute('data-tip') || btn.getAttribute('title') || btn.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
+            const tip = (existingTip && existingTip.length >= btnText.length) ? existingTip : btnText;
+
+            btn.setAttribute('data-tip', tip);
+            btn.setAttribute('aria-label', btnText);
+            if (btn.hasAttribute('title')) {
+                btn.removeAttribute('title');
+            }
+            Array.from(btn.childNodes).forEach((node) => {
+                if (node.nodeType === Node.TEXT_NODE) {
+                    node.remove();
+                } else if (node.nodeType === Node.ELEMENT_NODE && !node.matches('i, svg, .badge')) {
+                    node.remove();
+                }
+            });
+            btn.classList.add('btn-icon', 'btn-compact-icon');
+            btn.dataset.verboseBtnCompacted = '1';
+        });
+    }
+
+    function compactHeaderButtons(root) {
+        const scope = root && root.querySelectorAll ? root : document;
+        scope.querySelectorAll(':is(.card-header, .page-actions) .btn').forEach((btn) => {
+            if (btn.classList.contains('keep-label') || btn.hasAttribute('data-keep-label')) return;
+            if (!btn.querySelector(':scope > i')) return;
+
+            const btnText = (btn.textContent || '').replace(/\s+/g, ' ').trim();
+            const existingTip = (btn.getAttribute('data-tip') || btn.getAttribute('title') || btn.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
+            const tip = (existingTip && existingTip.length >= btnText.length) ? existingTip : (btnText || existingTip);
+
+            if (tip) {
+                btn.setAttribute('data-tip', tip);
+                btn.setAttribute('aria-label', btnText || tip);
+            }
+            if (btn.hasAttribute('title')) {
+                btn.removeAttribute('title');
+            }
+            Array.from(btn.childNodes).forEach((node) => {
+                if (node.nodeType === Node.TEXT_NODE) {
+                    node.remove();
+                } else if (node.nodeType === Node.ELEMENT_NODE && !node.matches('i, svg, .badge')) {
+                    node.remove();
+                }
+            });
+            btn.classList.add('btn-icon', 'btn-compact-icon');
+            btn.dataset.headerBtnCompacted = '1';
+        });
+    }
+
+    let lastTouchAt = 0;
+    document.addEventListener('touchstart', () => {
+        lastTouchAt = Date.now();
+    }, { passive: true, capture: true });
+
+    document.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'touch') {
+            lastTouchAt = Date.now();
+        }
+        const tapTarget = e.target && e.target.closest ? e.target.closest('.ui-hint-icon, [data-tip-tap="1"]') : null;
+        if (!tapTarget) {
+            hideTooltip();
+        }
+    }, true);
+
+    document.addEventListener('mouseover', (e) => {
+        if (Date.now() - lastTouchAt < 700) return;
+        if (window.matchMedia && window.matchMedia('(hover: none)').matches) return;
+        const titled = e.target && e.target.closest ? e.target.closest(NATIVE_TITLE_SEL) : null;
+        if (titled) promoteNativeTitle(titled);
+        const target = e.target && e.target.closest ? e.target.closest('[data-tip]') : null;
+        if (!target) return;
+        if (target !== activeTarget) {
+            showTooltip(target);
+        }
+    });
+
+    document.addEventListener('mouseout', (e) => {
+        const fromTip = e.target && e.target.closest ? e.target.closest('[data-tip]') : null;
+        if (!fromTip) return;
+        const toTip = e.relatedTarget && e.relatedTarget.closest ? e.relatedTarget.closest('[data-tip]') : null;
+        if (toTip !== fromTip && pinnedTarget !== fromTip) {
+            hideTooltip();
+        }
+    });
+
+    document.addEventListener('focusin', (e) => {
+        if (Date.now() - lastTouchAt < 700) return;
+        const titled = e.target && e.target.closest ? e.target.closest(NATIVE_TITLE_SEL) : null;
+        if (titled) promoteNativeTitle(titled);
+        const target = e.target && e.target.closest ? e.target.closest('[data-tip]') : null;
+        if (!target) return;
+        try {
+            if (!target.matches(':focus-visible')) return;
+        } catch (_) {}
+        showTooltip(target);
+    });
+
+    document.addEventListener('focusout', (e) => {
+        const fromTip = e.target && e.target.closest ? e.target.closest('[data-tip]') : null;
+        if (fromTip && pinnedTarget !== fromTip) {
+            hideTooltip();
+        }
+    });
+
+    document.addEventListener('click', (e) => {
+        const tapTarget = e.target && e.target.closest ? e.target.closest('.ui-hint-icon, [data-tip-tap="1"]') : null;
+        if (tapTarget) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (pinnedTarget === tapTarget && tooltipEl && tooltipEl.classList.contains('is-visible')) {
+                hideTooltip();
+            } else {
+                pinnedTarget = tapTarget;
+                showTooltip(tapTarget);
+            }
+            return;
+        }
+        hideTooltip();
+    });
+
+    document.addEventListener('scroll', hideTooltip, true);
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') hideTooltip();
+    });
+
+    function createHintButton(text) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'ui-hint-icon';
+        btn.setAttribute('data-tip', text);
+        btn.setAttribute('data-tip-tap', '1');
+        btn.setAttribute('aria-label', text);
+        btn.innerHTML = '<i class="fas fa-info-circle" aria-hidden="true"></i>';
+        return btn;
+    }
+
+    function markHintCompacted(el) {
+        el.hidden = true;
+        el.classList.add('ui-hint-compacted');
+        el.dataset.hintCompacted = '1';
+    }
+
+    function extractHintText(el, minLen) {
+        if (!el || el.dataset.hintCompacted) return '';
+        if (el.classList.contains('keep-hint') || el.hasAttribute('data-keep-hint')) return '';
+        if (el.classList.contains('u-danger') || el.classList.contains('text-danger') ||
+            el.classList.contains('u-success') || el.classList.contains('u-warning') ||
+            el.classList.contains('alert')) return '';
+        if ((el.id || '').trim() !== '') return '';
+        if (el.querySelector('a, button, input, select, textarea')) return '';
+
+        const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        return text.length >= minLen ? text : '';
+    }
+
+    function attachHintToTarget(target, text) {
+        if (!target || !text) return;
+        const existing = target.querySelector('.ui-hint-icon');
+        if (existing) {
+            const prevTip = (existing.getAttribute('data-tip') || '').trim();
+            if (prevTip && prevTip.toLowerCase().indexOf(text.toLowerCase()) === -1) {
+                const merged = prevTip + ' — ' + text;
+                existing.setAttribute('data-tip', merged);
+                existing.setAttribute('aria-label', merged);
+            }
+            return;
+        }
+        target.appendChild(createHintButton(text));
+    }
+
+    function compactFormHints(root) {
+        const scope = root && root.querySelectorAll ? root : document;
+
+        // Pass A: .form-group hints
+        scope.querySelectorAll('.form-group small, .form-group .u-hint, .form-group .form-hint, .form-group .help-text').forEach((el) => {
+            const text = extractHintText(el, 25);
+            if (!text) return;
+
+            const group = el.closest('.form-group');
+            if (!group) return;
+            let label = group.querySelector('.form-label');
+            if (!label) {
+                label = Array.from(group.children).find((child) => child.tagName === 'LABEL') || null;
+            }
+            if (!label) return;
+
+            // Append inline inside <label> (including checkbox/radio labels) and merge if an (i) icon already exists
+            attachHintToTarget(label, text);
+            markHintCompacted(el);
+        });
+
+        // Pass B: on/off setting descriptions (.dpr-setting-desc)
+        scope.querySelectorAll('.dpr-setting-desc').forEach((el) => {
+            const text = extractHintText(el, 25);
+            if (!text) return;
+            const row = el.closest('.dpr-setting');
+            const titleEl = row ? row.querySelector('.dpr-setting-title') : null;
+            if (!titleEl) return;
+            attachHintToTarget(titleEl, text);
+            markHintCompacted(el);
+        });
+
+        // Pass C: section muted descriptions directly below a heading or sub-card header
+        scope.querySelectorAll('.card p.u-muted, .card p.text-muted, .card p.u-hint, .card div.u-muted, .card div.u-hint').forEach((el) => {
+            const text = extractHintText(el, 35);
+            if (!text) return;
+            if (el.closest('.form-group, .alert, .module-help-box, .empty-table-box, .table-responsive, table, .cc-board-kpi-grid, #dashLive')) {
+                return;
+            }
+            const card = el.closest('.card');
+            if (!card || !card.querySelector('form, table, .form-group, select, input, .u-grid-2, .grid-2')) {
+                return;
+            }
+            const prev = el.previousElementSibling;
+            if (!prev) return;
+
+            if (prev.matches('h3, h4, .u-fw-700')) {
+                attachHintToTarget(prev, text);
+                markHintCompacted(el);
+            } else if (prev.matches('.card-header') && !prev.hidden && !card.classList.contains('page-header-card') &&
+                       card.closest('.tabbed-page, .settings-tab-pane, .tab-pane, [data-tab-pane]')) {
+                const titleEl = prev.querySelector('.card-title');
+                if (titleEl) {
+                    attachHintToTarget(titleEl, text);
+                    markHintCompacted(el);
+                }
+            }
+        });
+
+        // Pass D: inline hints directly below action buttons outside .form-group
+        scope.querySelectorAll('button + small.u-hint, a.btn + small.u-hint').forEach((el) => {
+            if (el.closest('.form-group')) return;
+            const text = extractHintText(el, 25);
+            if (!text) return;
+            const prevBtn = el.previousElementSibling;
+            if (!prevBtn) return;
+            prevBtn.insertAdjacentElement('afterend', createHintButton(text));
+            markHintCompacted(el);
+        });
+
+        // Pass E: long informational <small> / <p> hints outside .form-group inside tabs or cards
+        scope.querySelectorAll(':is([data-tab-pane], .settings-tab-pane, .card-body, .card) :is(small.u-muted, small.text-muted, small.u-hint, p.u-muted, p.text-muted, p.u-hint)').forEach((el) => {
+            if (el.closest('.form-group, .alert, .module-help-box, .empty-table-box, .table-responsive, table, .cc-board-kpi-grid, #dashLive, .modal-footer')) {
+                return;
+            }
+            const text = extractHintText(el, 25);
+            if (!text) return;
+
+            let anchor = null;
+            let sib = el.previousElementSibling;
+            while (sib) {
+                if (!sib.hidden && !sib.classList.contains('ui-hint-compacted') && !sib.classList.contains('tab-header-compacted')) {
+                    if (sib.matches('h3, h4, label, .form-label, .u-fw-700, .u-fw-600')) {
+                        anchor = sib;
+                        break;
+                    }
+                    if (sib.matches('.card-header')) {
+                        anchor = sib.querySelector('.card-title');
+                        if (anchor) break;
+                    }
+                    const innerHeading = sib.querySelector('label.form-label, h3, h4');
+                    if (innerHeading && !innerHeading.closest('.form-group')) {
+                        anchor = innerHeading;
+                        break;
+                    }
+                }
+                sib = sib.previousElementSibling;
+            }
+
+            if (anchor) {
+                attachHintToTarget(anchor, text);
+            } else {
+                el.insertAdjacentElement('beforebegin', createHintButton(text));
+            }
+            markHintCompacted(el);
+        });
+    }
+
+    function attachTruncatedTitleTooltips(root) {
+        const scope = root && root.querySelectorAll ? root : document;
+        scope.querySelectorAll('.page-title-text').forEach((el) => {
+            if (el.hasAttribute('data-tip')) return;
+            if (el.scrollWidth > el.clientWidth + 1) {
+                const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+                if (text) {
+                    el.setAttribute('data-tip', text);
+                    el.setAttribute('data-tip-tap', '1');
+                }
+            }
+        });
+    }
+
+    function mergeTabHeaderIntoTableToolbar(root) {
+        if (window.location && window.location.pathname && window.location.pathname.indexOf('/ui-kit') === 0) {
+            return;
+        }
+        const scope = root && root.querySelectorAll ? root : document;
+        scope.querySelectorAll('[data-tab-pane], .settings-tab-pane, .tab-pane').forEach((pane) => {
+            const bars = pane.querySelectorAll('.dt-controls-bar');
+            // Only merge when the tab pane has a single DataTable (never hide headers of multi-table stacked panes)
+            if (bars.length !== 1) return;
+            const lengthBox = bars[0].querySelector('.dt-length-box');
+            if (!lengthBox) return;
+
+            const firstCard = pane.querySelector(':scope > .card:first-of-type, :scope > form > .card:first-of-type');
+            const header = firstCard
+                ? firstCard.querySelector(':scope > .card-header')
+                : pane.querySelector(':scope > .card-header');
+            if (!header || header.dataset.dtHeaderMerged === '1') return;
+            if (header.classList.contains('keep-header') || header.hasAttribute('data-keep-header')) return;
+            if (header.closest('.page-header-card')) return;
+
+            const titleEl = header.querySelector('.card-title');
+            if (titleEl && titleEl.querySelector('.badge, .ui-status-icon-pill')) {
+                return;
+            }
+
+            let actionsBox = lengthBox.querySelector('.dt-toolbar-actions');
+            if (!actionsBox) {
+                actionsBox = document.createElement('div');
+                actionsBox.className = 'dt-toolbar-actions';
+                lengthBox.appendChild(actionsBox);
+            }
+
+            // 1. Move any (i) hint icon from the title (or immediately after the header) and style as standard [?] help button
+            const hintButtons = [];
+            if (titleEl) {
+                titleEl.querySelectorAll('.ui-hint-icon').forEach((hb) => hintButtons.push(hb));
+            }
+            const nextSib = header.nextElementSibling;
+            if (nextSib && nextSib.classList && nextSib.classList.contains('ui-hint-icon')) {
+                hintButtons.push(nextSib);
+            }
+            hintButtons.forEach((hb) => {
+                hb.classList.remove('ui-hint-icon');
+                hb.classList.add('btn-help');
+                const icon = hb.querySelector('i');
+                if (icon) {
+                    icon.className = 'fas fa-question-circle';
+                }
+                actionsBox.appendChild(hb);
+            });
+
+            // 2. Move all action controls (help buttons, + Add buttons, links, forms) via appendChild to preserve event listeners
+            Array.from(header.children).forEach((child) => {
+                if (child === titleEl) return;
+                if (child.matches('button, a, form, select')) {
+                    actionsBox.appendChild(child);
+                } else {
+                    Array.from(child.children).forEach((grandChild) => {
+                        actionsBox.appendChild(grandChild);
+                    });
+                }
+            });
+
+            if (actionsBox.children.length === 0) {
+                actionsBox.remove();
+            }
+
+            header.hidden = true;
+            header.classList.add('tab-header-compacted');
+            header.dataset.tabHeaderCompacted = '1';
+            header.dataset.dtHeaderMerged = '1';
+        });
+    }
+
+    function applySystemUiPolish(root) {
+        compactHeaderStatusBadges(root);
+        compactHeaderButtons(root);
+        compactRedundantTabHeaders(root);
+        compactVerboseButtons(root);
+        upgradeLegacyTooltips(root);
+        upgradeNativeTitles(root);
+        attachTruncatedTitleTooltips(root);
+        compactFormHints(root);
+        mergeTabHeaderIntoTableToolbar(root);
+    }
+
+    function markDirtyForm(e) {
+        if (!e.isTrusted) return;
+        const target = e.target;
+        if (!target || !target.closest) return;
+        const form = target.closest('.content-area form');
+        if (!form || form.classList.contains('no-dirty-track')) return;
+        if ((form.getAttribute('method') || 'get').toLowerCase() !== 'post') return;
+        if (target.closest('.dt-controls-bar, [data-dt-before], [data-dt-after]')) return;
+        form.dataset.uiDirty = '1';
+    }
+    document.addEventListener('input', markDirtyForm, true);
+    document.addEventListener('change', markDirtyForm, true);
+
+    document.addEventListener('click', (e) => {
+        if (!e.isTrusted) return;
+        const btn = e.target && e.target.closest ? e.target.closest('button.ui-tab[data-tab]') : null;
+        if (!btn || btn.disabled) return;
+        if (window.location && window.location.pathname && window.location.pathname.indexOf('/ui-kit') === 0) return;
+        if (btn.closest('form, .modal-card, #chat-sidebar, #contacts-page')) return;
+        if (btn.hasAttribute('data-no-tab-refresh')) return;
+        if (typeof window.loadSPAPage !== 'function') return;
+        if (document.querySelector('.content-area form[data-ui-dirty="1"]')) return;
+
+        const tabKey = (btn.getAttribute('data-tab') || '').trim();
+        if (!tabKey) return;
+
+        const url = new URL(window.location.href);
+        url.searchParams.set('tab', tabKey);
+        const targetUrl = url.pathname + url.search + url.hash;
+        window.history.replaceState({ url: targetUrl }, '', targetUrl);
+        window._pendingTabRestore = { path: url.pathname, tab: tabKey };
+        window.loadSPAPage(targetUrl, false);
+    });
+
+    window.compactFormHints = compactFormHints;
+    window.mergeTabHeaderIntoTableToolbar = mergeTabHeaderIntoTableToolbar;
+    window.applySystemUiPolish = applySystemUiPolish;
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', () => applySystemUiPolish(document));
+    } else {
+        applySystemUiPolish(document);
+    }
+    document.addEventListener('spa:pageLoaded', () => {
+        hideTooltip();
+        applySystemUiPolish(document);
+        if (window._pendingTabRestore && window._pendingTabRestore.path === window.location.pathname) {
+            const targetTab = window._pendingTabRestore.tab;
+            window._pendingTabRestore = null;
+            const escTab = (window.CSS && CSS.escape) ? CSS.escape(targetTab) : targetTab;
+            const tabBtn = document.querySelector('.content-area button.ui-tab[data-tab="' + escTab + '"]');
+            if (tabBtn && !tabBtn.classList.contains('active')) {
+                tabBtn.click();
+            }
+        }
+    });
+})();
+
 

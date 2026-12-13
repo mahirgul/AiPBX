@@ -90,3 +90,44 @@
     background: var(--btn-c);
     color: #fff;
 }
+
+/* Compact icon-only buttons (multi-word buttons compacted with data-tip tooltip) */
+.btn.btn-compact-icon {
+    width: var(--btn-h, 36px);
+    min-width: var(--btn-h, 36px);
+    height: var(--btn-h, 36px);
+    padding: 0 !important;
+    gap: 0 !important;
+    justify-content: center;
+    flex-shrink: 0;
+    overflow: hidden !important;
+    white-space: nowrap;
+    font-size: 0 !important;
+    line-height: 1 !important;
+}
+.btn.btn-compact-icon.btn-sm {
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
+    min-height: 32px;
+    border-radius: 8px;
+}
+.btn.btn-compact-icon.btn-xs {
+    width: 28px;
+    min-width: 28px;
+    height: 28px;
+    min-height: 28px;
+    border-radius: 7px;
+}
+.btn.btn-compact-icon > i,
+.btn.btn-compact-icon > svg {
+    font-size: 0.875rem !important;
+    margin: 0 !important;
+}
+.btn.btn-compact-icon.btn-xs > i,
+.btn.btn-compact-icon.btn-xs > svg {
+    font-size: 0.75rem !important;
+}
+.btn.btn-compact-icon > :not(i):not(svg):not(.badge) {
+    display: none !important;
+}
