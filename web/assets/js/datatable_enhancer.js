@@ -53,16 +53,16 @@
         let currentPage = 1;
 
         // Create Controls Bar (Search + Length)
+        const searchPh = __('js.dt.search').replace(/\s*[（(][^）)]*[）)]\s*/g, '').trim();
         const controlsBar = document.createElement('div');
         controlsBar.className = 'dt-controls-bar';
         controlsBar.innerHTML = `
             <div class="dt-search-box">
                 <i class="fas fa-search"></i>
-                <input type="text" class="form-control dt-search-input" placeholder="${__('js.dt.search')}" value="">
+                <input type="text" class="form-control dt-search-input" placeholder="${searchPh}" value="">
             </div>
             <div class="dt-length-box">
-                <span class="dt-length-label">${__('js.dt.show')}</span>
-                <select class="form-control dt-length-select">
+                <select class="form-control dt-length-select" aria-label="${__('js.dt.show')}">
                     <option value="10">${__('js.dt.n_rows', 10)}</option>
                     <option value="25" selected>${__('js.dt.n_rows', 25)}</option>
                     <option value="50">${__('js.dt.n_rows', 50)}</option>
@@ -73,6 +73,21 @@
         `;
 
         // Insert Controls Bar directly above table
+        if (table.id) {
+            const escId = (window.CSS && CSS.escape) ? CSS.escape(table.id) : table.id;
+            const beforeSlot = document.querySelector('[data-dt-before="' + escId + '"]');
+            const searchBox = controlsBar.querySelector('.dt-search-box');
+            if (beforeSlot && searchBox) {
+                Array.from(beforeSlot.children).forEach((child) => controlsBar.insertBefore(child, searchBox));
+                beforeSlot.remove();
+            }
+            const afterSlot = document.querySelector('[data-dt-after="' + escId + '"]');
+            const lengthBox = controlsBar.querySelector('.dt-length-box');
+            if (afterSlot && lengthBox) {
+                Array.from(afterSlot.children).forEach((child) => controlsBar.insertBefore(child, lengthBox));
+                afterSlot.remove();
+            }
+        }
         const tableParent = table.parentNode;
         tableParent.insertBefore(controlsBar, table);
 
@@ -90,15 +105,26 @@
         }
 
         const searchInput = controlsBar.querySelector('.dt-search-input');
+        if (table.dataset.dtServerQ) {
+            searchInput.value = table.dataset.dtServerQ;
+        }
         const lengthSelect = controlsBar.querySelector('.dt-length-select');
         const infoEl = paginationBar.querySelector('.dt-info');
         const navEl = paginationBar.querySelector('.dt-pagination-nav');
 
-        // Prevent Enter key inside search input from submitting any parent form
+        // Submit optional server filter form on Enter; otherwise prevent accidental form submission
         searchInput.addEventListener('keydown', function(e) {
             if (e.key === 'Enter') {
                 e.preventDefault();
                 e.stopPropagation();
+                if (table.dataset.dtServerForm) {
+                    const form = document.getElementById(table.dataset.dtServerForm);
+                    if (form) {
+                        const qInput = form.querySelector('input[name="q"]');
+                        if (qInput) qInput.value = searchInput.value.trim();
+                        form.submit();
+                    }
+                }
             }
         });
 
@@ -387,6 +413,9 @@
     window.enhanceAllDataTables = function() {
         const tables = document.querySelectorAll('table.data-table, table.portal-table');
         tables.forEach(table => initTableEnhancer(table));
+        if (typeof window.mergeTabHeaderIntoTableToolbar === 'function') {
+            window.mergeTabHeaderIntoTableToolbar(document);
+        }
     };
 
     if (document.readyState === 'loading') {

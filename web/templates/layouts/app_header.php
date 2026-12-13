@@ -11,6 +11,20 @@ $db = getDB();
 $user = getCurrentUser();
 $role = userHasRole('admin') ? 'admin' : ($_SESSION['user_role'] ?? 'user');
 $theme = portalTheme($_SESSION['theme'] ?? null);
+require_once dirname(__DIR__, 2) . '/src/services/ui/LayoutThemeService.php';
+$_ui_theme_id = LayoutThemeService::activeThemeId();
+$_ui_icon_style = LayoutThemeService::activeIconStyle();
+$_ui_menu_display = LayoutThemeService::activeMenuDisplay();
+$_ui_slots = LayoutThemeService::resolvedSlots();
+$_has_header_top = !empty($_ui_slots['header-top']);
+$_has_header_row = !empty($_ui_slots['header-1']) || !empty($_ui_slots['header-2']) || !empty($_ui_slots['header-3']);
+$_has_header_bottom = !empty($_ui_slots['header-bottom']);
+$_has_left_side = !empty($_ui_slots['left-top']) || !empty($_ui_slots['left-mid']) || !empty($_ui_slots['left-bottom']);
+$_has_right_side = !empty($_ui_slots['right-top']) || !empty($_ui_slots['right-mid']) || !empty($_ui_slots['right-bottom']);
+$_has_footer_top = !empty($_ui_slots['footer-top']);
+$_has_footer_row = !empty($_ui_slots['footer-1']) || !empty($_ui_slots['footer-2']) || !empty($_ui_slots['footer-3']);
+$_has_footer_bottom = !empty($_ui_slots['footer-bottom']);
+$_has_any_sidebar = $_has_left_side || $_has_right_side;
 $active_page = basename($_SERVER['PHP_SELF']);
 $request_uri = $_SERVER['REQUEST_URI'] ?? '';
 
@@ -65,7 +79,7 @@ if (!$is_cc_agent && !empty($user['extension'])) {
 }
 ?>
 <!DOCTYPE html>
-<html lang="<?php echo htmlspecialchars(getUserLanguage()); ?>" data-theme="<?php echo htmlspecialchars($theme); ?>" data-theme-source="user" data-theme-locked="<?php echo portalThemeLocked() ? '1' : '0'; ?>">
+<html lang="<?php echo htmlspecialchars(getUserLanguage()); ?>" data-theme="<?php echo htmlspecialchars($theme); ?>" data-theme-source="user" data-theme-locked="<?php echo portalThemeLocked() ? '1' : '0'; ?>" data-ui-theme="<?php echo htmlspecialchars($_ui_theme_id); ?>" data-icon-style="<?php echo htmlspecialchars($_ui_icon_style); ?>" data-menu-display="<?php echo htmlspecialchars($_ui_menu_display); ?>">
 <head>
 <?php echo jsI18nScript(); ?>
     <meta charset="UTF-8">
@@ -129,6 +143,8 @@ if (!$is_cc_agent && !empty($user['extension'])) {
     <?php echo uiStylesheets(); ?>
     <link rel="stylesheet" href="<?php echo asset('/assets/css/fontawesome.min.css'); ?>">
     <link rel="stylesheet" href="<?php echo asset('/assets/css/style.css'); ?>">
+    <link rel="stylesheet" href="<?php echo asset('/assets/css/themes_slots.css'); ?>">
+    <?php echo LayoutThemeService::renderThemeTokensCss(); ?>
     <audio id="globalRemoteAudio" autoplay></audio>
     <script src="<?php echo asset('/assets/js/jssip.min.js'); ?>"></script>
     <script src="<?php echo asset('/assets/js/ui_helper.js'); ?>"></script>
@@ -140,15 +156,65 @@ if (!$is_cc_agent && !empty($user['extension'])) {
     <script src="<?php echo asset('/assets/js/spa_router.js'); ?>"></script>
 </head>
 <body>
-<div class="app-container">
-    <?php require_once dirname(__DIR__) . '/sidebar.php'; ?>
+<?php
+$is_collapsed_cookie = isset($_COOKIE['sidebar_collapsed']) && $_COOKIE['sidebar_collapsed'] === 'true';
+$_render_widget = static function (string $widgetId, string $orientation) use ($db, $user, $role, $theme, $active_page, $request_uri, $site_title, $brand_title, $brand_sub, $site_logo_type, $site_logo_icon, $site_logo_image, $site_logo_image_dark, $site_logo_wide, $site_favicon_url, $is_cc_agent, $is_collapsed_cookie): void {
+    $_slot_orientation = $orientation;
+    $file = dirname(__DIR__) . '/widgets/' . $widgetId . '.php';
+    if (is_file($file)) {
+        require $file;
+    }
+};
+$_render_slot_widgets = static function (string $slotName, string $orientation, array $skipWidgets = []) use (&$_ui_slots, $_render_widget): void {
+    foreach ($_ui_slots[$slotName] ?? [] as $widgetId) {
+        if (in_array($widgetId, $skipWidgets, true)) {
+            continue;
+        }
+        $_render_widget($widgetId, $orientation);
+    }
+};
+$_container_classes = 'app-container'
+    . (!$_has_any_sidebar ? ' no-sidebar' : '')
+    . ($_has_right_side ? ' has-right-sidebar' : '')
+    . ($_has_footer_top ? ' has-bottom-nav-strip' : '')
+    . ($_has_header_top ? ' has-header-top' : '');
+?>
+<?php if ($_has_header_top): ?>
+<div class="portal-header-top" id="portal-header-top">
+    <?php $_render_slot_widgets('header-top', 'horizontal'); ?>
+</div>
+<?php endif; ?>
+<?php if ($_has_header_row): ?>
+<header class="top-bar slot-top-bar">
+    <div class="top-bar-left top-bar-slot slot-header-1"><?php $_render_slot_widgets('header-1', 'horizontal'); ?></div>
+    <div class="top-bar-center top-bar-slot slot-header-2"><?php $_render_slot_widgets('header-2', 'horizontal'); ?></div>
+    <div class="top-bar-right top-bar-slot slot-header-3"><?php $_render_slot_widgets('header-3', 'horizontal'); ?></div>
+</header>
+<?php endif; ?>
+<?php if ($_has_header_bottom): ?>
+<div class="portal-nav-strip portal-nav-strip-top slot-header-bottom">
+    <?php $_render_slot_widgets('header-bottom', 'horizontal'); ?>
+</div>
+<?php endif; ?>
+<div class="<?php echo $_container_classes; ?>">
+    <?php if ($_has_left_side): ?>
+    <aside class="sidebar <?php echo $is_collapsed_cookie ? 'collapsed' : ''; ?>" id="app-sidebar">
+        <?php if (!empty($_ui_slots['left-top'])): ?><div class="sidebar-slot slot-left-top"><?php $_render_slot_widgets('left-top', 'vertical'); ?></div><?php endif; ?>
+        <?php if (!empty($_ui_slots['left-mid'])): ?><div class="sidebar-slot slot-left-mid"><?php $_render_slot_widgets('left-mid', 'vertical'); ?></div><?php endif; ?>
+        <?php if (!empty($_ui_slots['left-bottom'])): ?><div class="sidebar-slot slot-left-bottom"><?php $_render_slot_widgets('left-bottom', 'vertical'); ?></div><?php endif; ?>
+    </aside>
+    <?php endif; ?>
 
     <!-- Mobile Overlay Backdrop -->
     <div class="mobile-sidebar-overlay" id="mobile-sidebar-overlay" onclick="closeMobileSidebar()"></div>
 
     <!-- Main Content Area -->
     <main class="main-wrapper">
-        <?php require_once dirname(__DIR__) . '/topbar.php'; ?>
+        <?php if ($_has_any_sidebar): ?>
+        <button type="button" class="sidebar-edge-toggle<?php echo (!$_has_left_side && $_has_right_side) ? ' is-right' : ''; ?>" id="header-sidebar-toggle" onclick="toggleSidebar(event)" data-tip="<?php echo htmlspecialchars(t('sidebar.toggle_tooltip'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('sidebar.toggle_tooltip'), ENT_QUOTES); ?>">
+            <i class="fas <?php echo $is_collapsed_cookie ? 'fa-chevron-right' : 'fa-chevron-left'; ?>" id="header-sidebar-toggle-icon" aria-hidden="true"></i>
+        </button>
+        <?php endif; ?>
         <?php require_once dirname(__DIR__) . '/softphone_drawer.php'; ?>
         <?php require_once dirname(__DIR__) . '/phone_settings_modal.php'; ?>
         <?php require_once dirname(__DIR__) . '/phone_target_modal.php'; ?>

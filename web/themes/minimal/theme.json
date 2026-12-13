@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "id": "minimal",
+  "name": "Minimal (Topbar / Monochrome)",
+  "description": "Clean shadcn/ui-inspired monochrome theme with top brand/user bar, horizontal menu strip, bottom phone controls, and full-width workspace.",
+  "icon_style": "monochrome",
+  "menu_display": "icon_only",
+  "tokens": {},
+  "slots": {
+    "header-top": ["brand_logo", "nav_menu", "user_menu"],
+    "header-1": [],
+    "header-2": [],
+    "header-3": [],
+    "header-bottom": [],
+    "left-top": [],
+    "left-mid": [],
+    "left-bottom": [],
+    "right-top": [],
+    "right-mid": [],
+    "right-bottom": [],
+    "footer-top": [],
+    "footer-1": ["phone_bar"],
+    "footer-2": ["topbar_actions"],
+    "footer-3": ["footer_links"],
+    "footer-bottom": []
+  }
+}

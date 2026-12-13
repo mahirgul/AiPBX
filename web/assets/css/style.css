@@ -127,9 +127,10 @@
 .role-cc_manager { background: rgba(167, 139, 250, 0.2); color: var(--purple); }
 
 .content-area {
-    padding: 15px 15px 75px 15px;
+    padding: 15px 15px 24px 15px;
     overflow-y: auto;
     flex-grow: 1;
+    min-height: 0;
 }
 
 /* This file loads AFTER ui/*.css, so the mobile @media rule there was
@@ -137,7 +138,7 @@
    wins) — the mobile override is now defined here, in one place. */
 @media (max-width: 900px) {
     .content-area {
-        padding: 10px 10px 88px 10px;
+        padding: 10px 10px 20px 10px;
     }
 
     /* iOS Safari zooms the page automatically when an input/select/textarea
@@ -205,34 +206,24 @@
    --bg-sidebar, see the comment there) with a transparent rgba(...,0.15). */
 
 .app-footer-bar {
-    position: fixed;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    height: 50px;
+    position: relative;
+    width: 100%;
+    flex-shrink: 0;
+    min-height: 44px;
+    height: auto;
     background: var(--bg-sidebar);
     backdrop-filter: blur(12px);
     border-top: 1px solid var(--border-color);
     box-shadow: 0 -4px 20px -2px rgba(0, 0, 0, 0.08), 0 -2px 6px -1px rgba(0, 0, 0, 0.04);
-    z-index: 1050;
+    z-index: 1082;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 0 20px;
+    padding: 4px 10px;
     font-size: 12px;
     color: var(--text-muted);
-    transition: left 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-/* On desktop the footer does not extend under the left menu — it stays as
-   wide as the content area (full screen when the menu is collapsed). */
-@media (min-width: 901px) {
-    .app-footer-bar {
-        left: 260px;
-    }
-    .sidebar.collapsed ~ .app-footer-bar {
-        left: 0;
-    }
+    overflow: visible;
+    box-sizing: border-box;
 }
 
 @media (max-width: 768px) {

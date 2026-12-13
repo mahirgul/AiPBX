@@ -216,6 +216,30 @@ tr.row-dragging { opacity: 0.45; }
     gap: 5px;
     vertical-align: middle;
 }
+.data-table td .btn.btn-icon,
+.data-table td .btn.btn-compact-icon,
+.table-actions-cell .btn.btn-icon,
+.table-actions-cell .btn.btn-compact-icon {
+    width: 28px !important;
+    min-width: 28px !important;
+    height: 28px !important;
+    padding: 0 !important;
+    gap: 0 !important;
+    font-size: 0 !important;
+    overflow: hidden !important;
+    flex-shrink: 0;
+}
+.data-table td .btn.btn-icon > i,
+.data-table td .btn.btn-compact-icon > i,
+.data-table td .btn.btn-icon > svg,
+.data-table td .btn.btn-compact-icon > svg,
+.table-actions-cell .btn.btn-icon > i,
+.table-actions-cell .btn.btn-compact-icon > i,
+.table-actions-cell .btn.btn-icon > svg,
+.table-actions-cell .btn.btn-compact-icon > svg {
+    font-size: 13px !important;
+    margin: 0 !important;
+}
 
 /* The bottom of a window: its buttons, at the right. */
 .modal-footer {

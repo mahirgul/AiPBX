@@ -27,14 +27,13 @@
     box-shadow: 0 0 0 3px var(--primary-glow);
 }
 
-/* Field-level help icon: a small "?" badge next to a form-label that reveals
-   a short explanation on hover/focus/tap. Use with .form-label-help on the
-   label so the icon sits inline at the end of the label text. */
+/* Field-level help icon: inline "(i)" icon right next to a form-label that
+   reveals a dark high-contrast tooltip via the unified #aipbx-tooltip engine. */
 .form-label-help {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px;
+    justify-content: flex-start;
+    gap: 4px;
 }
 
 .field-help {
@@ -43,53 +42,60 @@
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
-    background: var(--bg-input);
-    border: 1px solid var(--border-color);
+    width: 18px;
+    height: 18px;
+    margin-inline-start: 4px;
+    padding: 0;
+    border-radius: 999px;
+    background: transparent;
+    border: none;
     color: var(--text-muted);
-    font-size: 10px;
-    font-weight: 700;
+    font-size: 13px;
+    font-weight: 500;
     line-height: 1;
-    cursor: help;
+    cursor: pointer;
+    vertical-align: middle;
+    transition: color 0.15s ease, background 0.15s ease;
 }
 
 .field-help:hover,
-.field-help:focus,
+.field-help:focus-visible,
 .field-help.active {
-    color: #fff;
-    background: var(--primary);
-    border-color: var(--primary);
+    color: var(--primary);
+    background: var(--nav-hover-bg, rgba(148, 163, 184, 0.16));
     outline: none;
 }
 
 .field-help-tip {
     display: none;
     position: absolute;
-    z-index: 40;
+    z-index: 10050;
     bottom: calc(100% + 8px);
     left: 50%;
     transform: translateX(-50%);
     width: max-content;
-    max-width: 220px;
-    background: var(--bg-card);
-    border: 1px solid var(--border-color);
-    color: var(--text-main);
-    font-size: 11px;
+    max-width: 300px;
+    background: #18181b;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: #fafafa;
+    font-size: 12px;
     font-weight: 500;
     line-height: 1.45;
     text-align: left;
     white-space: normal;
-    padding: 8px 10px;
+    padding: 7px 11px;
     border-radius: 8px;
-    box-shadow: var(--card-shadow);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
 }
 
-.field-help:hover .field-help-tip,
-.field-help:focus .field-help-tip,
-.field-help.active .field-help-tip {
+.field-help:not([data-tip]):hover .field-help-tip,
+.field-help:not([data-tip]):focus .field-help-tip,
+.field-help:not([data-tip]).active .field-help-tip {
     display: block;
+}
+
+.field-help[data-tip] .field-help-tip {
+    display: none !important;
 }
 
 /* A field beside another one in a row shrinks instead of running out of its column. */

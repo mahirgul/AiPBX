@@ -5,7 +5,7 @@
     background-color: var(--bg-card);
     border: 1px solid var(--border-color);
     border-radius: 16px;
-    --card-pad: 24px;
+    --card-pad: 10px;
     padding: var(--card-pad);
     box-shadow: var(--card-shadow);
     margin-bottom: 20px;
@@ -26,8 +26,8 @@
 .card > .card-header,
 .page-header-card .card-header {
     border-left: 4px solid var(--primary);
-    margin-left: calc(-1 * var(--card-pad, 24px));
-    padding-left: calc(var(--card-pad, 24px) - 4px);
+    margin-left: calc(-1 * var(--card-pad, 10px));
+    padding-left: calc(var(--card-pad, 10px) - 4px);
 }
 
 .card-title {
@@ -36,6 +36,13 @@
     display: flex;
     align-items: center;
     gap: 10px;
+}
+
+.card-title > .page-title-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 /* One page-title form: accent bar + soft primary icon tile, on every page. */
@@ -95,11 +102,14 @@
     backdrop-filter: none;
     background: transparent;
 }
-.tabbed-page > .ui-tabs {
+.tabbed-page > .ui-tabs,
+.card:has(> .ui-tabs) > .ui-tabs {
     margin-top: 16px;
 }
 .tabbed-page > .tab-pane,
-.tabbed-page > .ui-tabs ~ [data-tab-pane] {
+.tabbed-page > .ui-tabs ~ [data-tab-pane],
+.card:has(> .ui-tabs) > .tab-pane,
+.card:has(> .ui-tabs) > .ui-tabs ~ [data-tab-pane] {
     padding-top: 16px;
 }
 
@@ -127,6 +137,25 @@
     min-width: 32px;
     height: 32px;
     padding: 0;
+}
+:is(.card-header, .page-actions) .btn:has(> i):not(.keep-label):not([data-keep-label]) {
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
+    padding: 0 !important;
+    gap: 0 !important;
+    justify-content: center;
+    overflow: hidden !important;
+    font-size: 0 !important;
+    line-height: 1 !important;
+    border-radius: 8px;
+}
+:is(.card-header, .page-actions) .btn:has(> i):not(.keep-label):not([data-keep-label]) > i {
+    font-size: 14px !important;
+    margin: 0 !important;
+}
+:is(.card-header, .page-actions) .btn:has(> i):not(.keep-label):not([data-keep-label]) > :not(i) {
+    display: none !important;
 }
 .data-table td .btn.btn-icon,
 .table-actions-cell .btn.btn-icon {

@@ -91,6 +91,16 @@
     align-items: center;
     gap: 6px;
     justify-content: flex-end;
+    flex-wrap: nowrap;
+}
+
+.table-actions-cell > form {
+    display: inline-flex !important;
+    align-items: center;
+    margin: 0;
+    padding: 0;
+    line-height: 1;
+    flex-shrink: 0;
 }
 
 /* DataTable Enhancer Controls & Pagination */
@@ -146,15 +156,44 @@
 }
 
 .dt-length-box {
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    gap: 8px;
+    flex-wrap: nowrap;
+    gap: 6px;
+    margin-left: auto;
     font-size: 12.5px;
     color: var(--text-muted);
     font-weight: 600;
 }
 
-.dt-length-box select {
+.dt-toolbar-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.dt-toolbar-actions > form {
+    display: inline-flex;
+    align-items: center;
+    margin: 0;
+}
+
+.dt-toolbar-actions .btn.btn-icon,
+.dt-toolbar-actions .btn.btn-compact-icon,
+.dt-toolbar-actions .btn-help {
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
+    min-height: 32px;
+    padding: 0;
+}
+
+.dt-length-box select,
+.dt-length-select {
+    width: auto !important;
+    min-width: 96px;
+    flex: 0 0 auto;
     height: 38px;
     padding: 4px 10px;
     font-size: 12.5px;
@@ -163,6 +202,12 @@
     border: 1px solid var(--border-color);
     color: var(--text-main);
     cursor: pointer;
+}
+
+@media (max-width: 480px) {
+    .dt-length-box {
+        flex-wrap: wrap;
+    }
 }
 
 /* Sortable Headers */
@@ -270,4 +315,110 @@
 .dt-page-btn:disabled {
     opacity: 0.4;
     cursor: not-allowed;
+}
+
+/* Compact icon-only status indicators for table cells (pair with data-tip) */
+.ui-status-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    font-size: 13px;
+    line-height: 1;
+    flex-shrink: 0;
+    vertical-align: middle;
+    cursor: default;
+    background: var(--bg-input);
+    color: var(--text-muted);
+    border: 1px solid var(--border-color);
+    box-sizing: border-box;
+}
+button.ui-status-icon.ui-status-toggle {
+    padding: 0;
+    margin: 0;
+    font-family: inherit;
+    appearance: none;
+    -webkit-appearance: none;
+    cursor: pointer;
+    transition: filter 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+button.ui-status-icon.ui-status-toggle:hover,
+button.ui-status-icon.ui-status-toggle:focus-visible {
+    filter: brightness(0.95);
+    outline: none;
+}
+button.ui-status-icon.ui-status-toggle:active {
+    transform: scale(0.94);
+}
+.ui-status-icon.is-active {
+    background: rgba(16, 185, 129, 0.14);
+    color: var(--success);
+    border-color: rgba(16, 185, 129, 0.32);
+}
+button.ui-status-icon.ui-status-toggle.is-active:hover,
+button.ui-status-icon.ui-status-toggle.is-active:focus-visible {
+    border-color: var(--success);
+}
+.ui-status-icon.is-inactive {
+    background: rgba(239, 68, 68, 0.12);
+    color: var(--danger);
+    border-color: rgba(239, 68, 68, 0.28);
+}
+button.ui-status-icon.ui-status-toggle.is-inactive:hover,
+button.ui-status-icon.ui-status-toggle.is-inactive:focus-visible {
+    border-color: var(--danger);
+}
+.ui-status-icon.is-muted {
+    background: var(--bg-input);
+    color: var(--text-muted);
+    border-color: var(--border-color);
+}
+.ui-status-icon.is-warn {
+    background: rgba(245, 158, 11, 0.15);
+    color: var(--warning);
+    border-color: rgba(245, 158, 11, 0.35);
+}
+.ui-status-icon.is-info {
+    background: rgba(59, 130, 246, 0.14);
+    color: var(--primary);
+    border-color: rgba(59, 130, 246, 0.32);
+}
+.ui-status-icon-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: nowrap;
+}
+
+/* Compact table email truncation & vertical role/multi-badge stacking */
+.table-email-ellipsis {
+    max-width: 120px;
+    display: inline-block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: middle;
+}
+.table-role-stack,
+.badge-stack,
+:is(.data-table, .portal-table, .table) td > div:not(.table-actions-cell):not(.ui-status-icon-group):has(> .badge ~ .badge) {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 3px !important;
+}
+.table-role-stack > .badge,
+.badge-stack > .badge,
+:is(.data-table, .portal-table, .table) td > div:not(.table-actions-cell):not(.ui-status-icon-group):has(> .badge ~ .badge) > .badge {
+    margin: 0 !important;
+}
+:is(.data-table, .portal-table, .table) td:has(> .badge ~ .badge) > .badge {
+    display: flex !important;
+    width: fit-content !important;
+    margin: 0 0 3px 0 !important;
+}
+:is(.data-table, .portal-table, .table) td:has(> .badge ~ .badge) > .badge:last-of-type {
+    margin-bottom: 0 !important;
 }
