@@ -3,7 +3,7 @@
  * Plugin Name:       AiPBX Call Widget & API Connector
  * Plugin URI:        https://github.com/mahirgul/AiPBX
  * Description:       Adds the AiPBX "Call us" button (browser call over WebRTC and the call-back form) to your WordPress site. Supports pasting the embed code or fetching widgets directly via AiPBX REST API v1 (/api/v1/web-widgets).
- * Version:           1.2.0
+ * Version:           1.3.0
  * Requires at least: 5.8
  * Requires PHP:      7.4
  * Author:            AiPBX
@@ -105,8 +105,9 @@ function aipbx_cw_sanitize($input)
         return ['base' => $base, 'widget' => '', 'api_token' => $apiToken, 'everywhere' => $everywhere];
     }
     $old = aipbx_cw_settings();
+    $clearToken = !empty($input['clear_api_token']);
     $submittedToken = isset($input['api_token']) ? trim((string) wp_unslash($input['api_token'])) : '';
-    $apiToken = $submittedToken !== '' ? $submittedToken : $old['api_token'];
+    $apiToken = $clearToken ? '' : ($submittedToken !== '' ? $submittedToken : $old['api_token']);
     $out = [
         'base'       => $old['base'],
         'widget'     => $old['widget'],
@@ -138,13 +139,16 @@ function aipbx_cw_sanitize($input)
     return $out;
 }
 
-function aipbx_cw_embed_code()
+function aipbx_cw_embed_code($overrideWidget = '')
 {
     $s = aipbx_cw_settings();
-    if ($s['base'] === '' || $s['widget'] === '') {
+    $widget = ($overrideWidget !== '' && preg_match('#^w_[a-z0-9]{8,20}$#', $overrideWidget))
+        ? $overrideWidget
+        : $s['widget'];
+    if ($s['base'] === '' || $widget === '') {
         return '';
     }
-    return '<script src="' . esc_url($s['base'] . '/widget.js') . '" data-widget="' . esc_attr($s['widget']) . '" async></script>';
+    return '<script src="' . esc_url($s['base'] . '/widget.js') . '" data-widget="' . esc_attr($widget) . '" async></script>';
 }
 
 // The button on every page (the default), printed once in the footer.
@@ -155,9 +159,10 @@ add_action('wp_footer', function () {
     }
 });
 
-// [aipbx_call_widget]: the button only on the pages that carry the shortcode.
-add_shortcode('aipbx_call_widget', function () {
-    return aipbx_cw_embed_code();
+// [aipbx_call_widget] or [aipbx_call_widget id="w_..."]: show on specific pages, optionally overriding the widget ID.
+add_shortcode('aipbx_call_widget', function ($atts = []) {
+    $atts = shortcode_atts(['id' => ''], is_array($atts) ? $atts : [], 'aipbx_call_widget');
+    return aipbx_cw_embed_code(trim((string) $atts['id']));
 });
 
 add_action('admin_init', function () {
@@ -198,6 +203,9 @@ function aipbx_cw_settings_page()
                     <th scope="row"><label for="aipbx-cw-token"><?php esc_html_e('AiPBX API Key (Optional)', 'aipbx-call-widget'); ?></label></th>
                     <td>
                         <input type="password" id="aipbx-cw-token" name="<?php echo esc_attr(AIPBX_CW_OPTION); ?>[api_token]" value="" autocomplete="new-password" class="regular-text" placeholder="<?php echo $s['api_token'] !== '' ? esc_attr__('•••••••• (saved — leave blank to keep)', 'aipbx-call-widget') : 'apbx_...'; ?>">
+                        <?php if ($s['api_token'] !== ''): ?>
+                            <p><label><input type="checkbox" name="<?php echo esc_attr(AIPBX_CW_OPTION); ?>[clear_api_token]" value="1"> <?php esc_html_e('Clear saved API key', 'aipbx-call-widget'); ?></label></p>
+                        <?php endif; ?>
                         <p class="description"><?php esc_html_e('Optional: provide an API key with pbx:read scope to pick widgets directly from your AiPBX server.', 'aipbx-call-widget'); ?></p>
                     </td>
                 </tr>

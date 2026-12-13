@@ -55,10 +55,12 @@ then. **Switch off** (the power button) refuses new calls at once, before Apply.
 Paste it before `</body>` on the website, and add the site to the widget's allowed websites.
 **Try it** (▶) opens a page on the portal with the same code.
 
-**WordPress**: the plugin is in [`plugins/web-widgets/wordpress/aipbx-call-widget`](../plugins/web-widgets/wordpress/aipbx-call-widget).
-Zip the folder, upload it under *Plugins → Add New → Upload*, activate it, and paste the embed code
-under *Settings → AiPBX Call Widget*. The button shows on every page, or only on pages with the
-`[aipbx_call_widget]` shortcode.
+**WordPress**: click the **WordPress (.zip)** download button on *Integrations → Web widgets*
+(`/web-widgets?download=wordpress`, packaged from [`plugins/web-widgets/wordpress/aipbx-call-widget`](../plugins/web-widgets/wordpress/aipbx-call-widget)),
+upload it under *Plugins → Add New → Upload*, activate it, and either paste the embed code or
+connect via REST API v1 under *Settings → AiPBX Call Widget*. The button shows on every page, or
+only on pages with the `[aipbx_call_widget]` shortcode (use `[aipbx_call_widget id="w_..."]` to
+override the widget on a specific page).
 
 ## How a call works
 
@@ -97,5 +99,6 @@ Call-back retries with the same request ID share one row. Rows older than 90 day
 - The widget's media uses the TURN server like the web phone; see
   [WebRTC, NAT and TURN](webrtc-nat.md) when calls connect but stay silent.
 - Requests over the per-IP limit are refused without a log row, so a flood cannot fill the log.
-- Not done yet: a message outside office hours (use a time condition as the destination for now),
-  guest chat and video.
+- Outside office hours: attach any active **Time Group** and set a custom offline message on the
+  widget so visitors outside working hours see the notice (while callback remains available if enabled).
+- Not done yet: guest chat and video.

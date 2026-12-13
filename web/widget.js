@@ -181,6 +181,7 @@
             '.red{background:#dc2626;color:#fff}' +
             '.pad{display:none;grid-template-columns:repeat(3,1fr);gap:6px}.pad.open{display:grid}' +
             '.pad button{background:#f3f4f6;border:0;border-radius:8px;padding:10px;font-size:16px;cursor:pointer}' +
+            '.offline{background:#fef3c7;color:#92400e;border-radius:8px;padding:10px 12px;font-size:13px;line-height:1.45}' +
             '.hidden{display:none}';
     }
 
@@ -222,9 +223,16 @@
             '123456789*0#'.split('').forEach(function (d) {
                 ui.pad.appendChild(el('button', { type: 'button', text: d, onclick: function () { if (session) { session.sendDTMF(d); } } }));
             });
-            ui.callBody = el('div', { class: 'body' }, [
-                el('p', { class: 'hint', text: T.call_hint })
-            ].concat(cfg.ask_name ? [ui.callName] : []).concat([ui.callGo, ui.callStatus, ui.inCall, ui.pad]));
+            var callChildren = [];
+            if (cfg.is_offline) {
+                callChildren.push(el('div', { class: 'offline', text: cfg.offline_message || T.busy }));
+                ui.callGo.disabled = true;
+            } else {
+                callChildren.push(el('p', { class: 'hint', text: T.call_hint }));
+            }
+            ui.callBody = el('div', { class: 'body' }, callChildren
+                .concat(cfg.ask_name ? [ui.callName] : [])
+                .concat([ui.callGo, ui.callStatus, ui.inCall, ui.pad]));
             ui.panel.appendChild(ui.callBody);
         }
 

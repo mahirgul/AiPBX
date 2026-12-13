@@ -270,6 +270,21 @@ $resultBadges = [
                         </select>
                     </div>
                 </div>
+                <div class="u-grid-2 u-mt-8">
+                    <div class="form-group">
+                        <label class="form-label"><?php echo t('web_widgets.office_hours', 'Office Hours (Time Group)'); ?></label>
+                        <select name="time_group_id" id="widget_time_group_id" class="form-control">
+                            <option value="0"><?php echo t('web_widgets.office_hours_always', 'Always open (24/7)'); ?></option>
+                            <?php foreach (($timeGroups ?? []) as $tg): ?>
+                                <option value="<?php echo (int) $tg['id']; ?>"><?php echo h($tg['title']); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label"><?php echo t('web_widgets.offline_message', 'Outside Office Hours Message'); ?></label>
+                        <input type="text" name="offline_message" id="widget_offline_message" class="form-control" maxlength="255" placeholder="<?php echo h(t('web_widgets.offline_message_ph', 'We are currently closed. Please leave a callback request.')); ?>">
+                    </div>
+                </div>
                 <label class="u-check-label-6"><input type="checkbox" name="ask_name" id="widget_ask_name" value="1" class="u-accent"> <?php echo t('web_widgets.ask_name'); ?></label>
                 <label class="u-check-label-6"><input type="checkbox" name="is_active" id="widget_is_active" value="1" class="u-accent"> <?php echo t('web_widgets.is_active'); ?></label>
 

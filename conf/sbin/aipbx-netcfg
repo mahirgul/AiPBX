@@ -312,10 +312,23 @@ def cmd_apply(args):
         raise Refused('An address change is waiting to be confirmed.')
     is_default = a.get('default', '1') == '1'
     extra = [f"default={'1' if is_default else '0'}"]
+    cidr = ''
     if mode == 'static':
         cidr, gw, dns = check_static(a.get('address', ''), a.get('gateway', ''), a.get('dns', ''))
         nets = check_nets(a.get('nets', ''), gw)
         extra += [f'address={cidr}', f'gateway={gw}', 'dns=' + ','.join(dns), 'nets=' + ','.join(nets)]
+    old_ip = ''
+    for link in ip_json('-4', 'addr', 'show', iface):
+        for info in link.get('addr_info', []):
+            if info.get('local'):
+                old_ip = info['local']
+                break
+        if old_ip:
+            break
+    # Record pending state synchronously so the immediate portal response never races do-apply.
+    save_state({'state': 'pending', 'iface': iface, 'mode': mode, 'address': cidr,
+                'old_ip': old_ip, 'new_ip': cidr.split('/')[0] if cidr else '',
+                'deadline': time.time() + CONFIRM_SECONDS})
     run(['systemctl', 'reset-failed', APPLY_UNIT, REVERT_UNIT])
     unit(APPLY_UNIT, 'do-apply', f'iface={iface}', f'mode={mode}', *extra)
 
@@ -342,6 +355,21 @@ def live_routes(iface):
     return [r for r in ip_json('-4', 'route', 'show', 'dev', iface) if r.get('gateway')]
 
 
+def live_table_routes(iface):
+    return [r for r in ip_json('-4', 'route', 'show', 'table', str(table_of(iface)), 'dev', iface) if r.get('gateway')]
+
+
+def live_dns(iface):
+    if not shutil.which('resolvectl'):
+        return []
+    p = run(['resolvectl', 'dns', iface])
+    if p.returncode != 0:
+        return []
+    # Format: "Link 2 (eth0): 1.1.1.1 8.8.8.8"
+    _, _, tail = p.stdout.partition(':')
+    return [tok for tok in tail.split() if re.match(r'^[0-9a-fA-F.:]+$', tok)]
+
+
 def cur_rules(iface):
     t = str(table_of(iface))
     rules = []
@@ -365,8 +393,15 @@ def live_restore(b):
         run(['ip', 'addr', 'add', cidr, 'dev', iface])
     for r in b['routes']:
         run(['ip', 'route', 'replace', r['dst'], 'via', r['gateway'], 'dev', iface])
+    for r in b.get('table_routes', []):
+        run(['ip', 'route', 'replace', r['dst'], 'via', r['gateway'], 'dev', iface, 'table', t])
     for old_r in b.get('rules', []):
         run(['ip', 'rule', 'add', 'from', old_r, 'table', t])
+    if 'dns' in b and shutil.which('resolvectl'):
+        if b['dns']:
+            run(['resolvectl', 'dns', iface, *b['dns']])
+        else:
+            run(['resolvectl', 'revert', iface])
 
 
 def do_apply_live(a, iface, mode, is_default, old_ip):
@@ -375,7 +410,14 @@ def do_apply_live(a, iface, mode, is_default, old_ip):
     ip = cidr.split('/')[0]
     t = str(table_of(iface))
     old_rules = cur_rules(iface)
-    backup = {'iface': iface, 'addresses': before, 'routes': live_routes(iface), 'rules': old_rules}
+    backup = {
+        'iface': iface,
+        'addresses': before,
+        'routes': live_routes(iface),
+        'table_routes': live_table_routes(iface),
+        'rules': old_rules,
+        'dns': live_dns(iface),
+    }
     save_state({'state': 'pending', 'iface': iface, 'mode': mode, 'address': cidr, 'live_backup': backup,
                 'old_ip': old_ip, 'new_ip': ip, 'deadline': time.time() + CONFIRM_SECONDS})
     unit(REVERT_UNIT, 'do-revert', delay=CONFIRM_SECONDS)
@@ -526,9 +568,10 @@ def stop_timer():
 def cmd_confirm(_args):
     if load_state().get('state') != 'pending':
         raise Refused('No address change is waiting.')
-    # Before the unit that does the rest can be slow: the deadline must not win.
+    # Stop the rollback timer and finalize state synchronously (no IP drop happens here)
+    # so the portal immediately sees 'confirmed' without racing a background unit.
     stop_timer()
-    unit(APPLY_UNIT + '-end', 'do-confirm')
+    cmd_do_confirm([])
 
 
 def cmd_do_confirm(_args):

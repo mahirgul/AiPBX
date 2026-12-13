@@ -146,7 +146,7 @@ $can_delete = $canDelete ?? false;
                 <input type="hidden" name="entry_id" id="modal_entry_id" value="">
 
                 <!-- Quick caller picker from extension -->
-                <div class="form-group" style="background: var(--bg-hover, #f8fafc); padding: 10px; border-radius: 6px; border: 1px solid var(--border-color);">
+                <div class="form-group ui-surface-box u-p-10">
                     <label class="form-label u-fs-12"><i class="fas fa-bolt text-warning"></i> <?php echo t('blacklist.quick_lookup_title', 'Dahili Son Çağrısından Numarayı Al'); ?></label>
                     <div class="u-d-flex u-gap-8">
                         <input type="text" id="quick_ext_input" class="form-control u-fs-12" placeholder="<?php echo t('blacklist.quick_ext_ph', 'Dahili no (örn: 101)'); ?>">

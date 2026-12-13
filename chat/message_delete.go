@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -176,11 +177,11 @@ func DeleteMessage(msgID int64, ext string, windowMinutes int) (int, time.Time, 
 			prevPreview := prevMsg
 			switch prevType {
 			case "image":
-				prevPreview = "📷 [Fotoğraf]"
+				prevPreview = "📷 [Photo]"
 			case "file":
-				prevPreview = "📎 [Dosya] " + prevFile
+				prevPreview = "📎 [File] " + prevFile
 			case "audio":
-				prevPreview = "🎤 [Ses Kaydı]"
+				prevPreview = "🎤 [Voice]"
 			}
 			prevPreview = truncateRunes(prevPreview, 250)
 			_, _ = tx.Exec("UPDATE chat_conversations SET last_message_text = ?, last_message_at = ?, updated_at = NOW() WHERE id = ?",
@@ -193,6 +194,11 @@ func DeleteMessage(msgID int64, ext string, windowMinutes int) (int, time.Time, 
 	if err := tx.Commit(); err != nil {
 		return 0, time.Time{}, "", &sendError{http.StatusInternalServerError, "The message could not be deleted."}
 	}
+	// Best-effort audit record for compliance visibility (does not fail delete if audit table is absent).
+	_, _ = db.Exec(
+		"INSERT INTO sys_audit_log (module, entity_type, entity_id, details, action, created_at) VALUES ('chat', 'chat_message', ?, ?, 'delete', NOW())",
+		msgID, fmt.Sprintf("Message %d deleted in conversation %d by ext %s", msgID, m.ConversationID, ext),
+	)
 	return m.ConversationID, time.Now(), m.AttachmentURL, nil
 }
 

@@ -198,6 +198,16 @@ class WebWidgetService
         $position = in_array($d['position'] ?? '', self::POSITIONS, true) ? (string) $d['position'] : 'right';
         $language = in_array($d['language'] ?? '', self::LANGUAGES, true) ? (string) $d['language'] : 'en';
 
+        $timeGroupId = (int) ($d['time_group_id'] ?? 0);
+        if ($timeGroupId > 0) {
+            $tgCheck = getDB()->prepare('SELECT id FROM pbx_time_groups WHERE id = ?');
+            $tgCheck->execute([$timeGroupId]);
+            if (!$tgCheck->fetchColumn()) {
+                $timeGroupId = 0;
+            }
+        }
+        $offlineMessage = trim(mb_substr((string) ($d['offline_message'] ?? ''), 0, 255));
+
         return [
             'name' => $name,
             'number' => $number,
@@ -220,6 +230,8 @@ class WebWidgetService
             'position' => $position,
             'language' => $language,
             'ask_name' => !empty($d['ask_name']) ? 1 : 0,
+            'time_group_id' => $timeGroupId > 0 ? $timeGroupId : null,
+            'offline_message' => $offlineMessage,
         ];
     }
 
@@ -277,6 +289,86 @@ class WebWidgetService
         )->fetchAll(PDO::FETCH_ASSOC);
     }
 
+    /** Active time groups for optional office-hours gating. */
+    public static function timeGroups(): array
+    {
+        try {
+            return getDB()->query(
+                'SELECT id, title FROM pbx_time_groups WHERE is_active = 1 ORDER BY title ASC, id ASC'
+            )->fetchAll(PDO::FETCH_ASSOC);
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    /**
+     * Evaluate whether a timestamp falls within a pbx_time_groups schedule (excluding holidays).
+     */
+    public static function isWithinTimeGroup(int $timeGroupId, ?int $now = null): bool
+    {
+        if ($timeGroupId <= 0) {
+            return true;
+        }
+        $st = getDB()->prepare('SELECT time_start, time_end, days_of_week, holidays_json, is_active FROM pbx_time_groups WHERE id = ? LIMIT 1');
+        $st->execute([$timeGroupId]);
+        $tg = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$tg || (int) ($tg['is_active'] ?? 0) !== 1) {
+            return true;
+        }
+        $ts = $now ?? time();
+        $todayYmd = date('Y-m-d', $ts);
+        $todayMd = date('m-d', $ts);
+        $holidays = json_decode((string) ($tg['holidays_json'] ?? '[]'), true);
+        if (is_array($holidays)) {
+            foreach ($holidays as $h) {
+                $dateStr = is_array($h) ? (string) ($h['date'] ?? '') : (string) $h;
+                if ($dateStr !== '' && ($dateStr === $todayYmd || $dateStr === $todayMd)) {
+                    return false;
+                }
+            }
+        }
+        $daysSpec = strtolower(trim((string) ($tg['days_of_week'] ?? '*')));
+        if ($daysSpec !== '' && $daysSpec !== '*') {
+            $dayMap = ['mon' => 1, 'tue' => 2, 'wed' => 3, 'thu' => 4, 'fri' => 5, 'sat' => 6, 'sun' => 7];
+            $dow = (int) date('N', $ts);
+            $matchedDay = false;
+            foreach (explode(',', $daysSpec) as $part) {
+                $part = trim($part);
+                if ($part === '') {
+                    continue;
+                }
+                if (str_contains($part, '-')) {
+                    [$a, $b] = explode('-', $part, 2);
+                    $da = $dayMap[trim($a)] ?? (int) trim($a);
+                    $db = $dayMap[trim($b)] ?? (int) trim($b);
+                    if ($da >= 1 && $db >= 1) {
+                        if ($da <= $db ? ($dow >= $da && $dow <= $db) : ($dow >= $da || $dow <= $db)) {
+                            $matchedDay = true;
+                            break;
+                        }
+                    }
+                } else {
+                    $d = $dayMap[$part] ?? (int) $part;
+                    if ($d === $dow) {
+                        $matchedDay = true;
+                        break;
+                    }
+                }
+            }
+            if (!$matchedDay) {
+                return false;
+            }
+        }
+        $start = trim((string) ($tg['time_start'] ?? '00:00'));
+        $end = trim((string) ($tg['time_end'] ?? '23:59'));
+        $hm = date('H:i', $ts);
+        if ($start <= $end) {
+            return $hm >= $start && $hm <= $end;
+        }
+        // Overnight window (e.g. 22:00 - 06:00)
+        return $hm >= $start || $hm <= $end;
+    }
+
     // ------------------------------------------------------------ website side
 
     /**
@@ -310,6 +402,8 @@ class WebWidgetService
     /** What widget.js needs to draw itself (no secrets). */
     public static function publicConfig(array $w): array
     {
+        $tgId = (int) ($w['time_group_id'] ?? 0);
+        $isOffline = $tgId > 0 && !self::isWithinTimeGroup($tgId);
         return [
             'call' => (int) $w['call_enabled'] === 1,
             'callback' => (int) $w['callback_enabled'] === 1,
@@ -318,6 +412,8 @@ class WebWidgetService
             'position' => (string) $w['position'],
             'language' => (string) $w['language'],
             'ask_name' => (int) $w['ask_name'] === 1,
+            'is_offline' => $isOffline,
+            'offline_message' => $isOffline ? (string) ($w['offline_message'] ?? '') : '',
             'max_seconds' => (int) $w['max_call_seconds'],
             'jssip' => ForgotPasswordService::portalUrl() . '/assets/js/jssip.min.js',
         ];

@@ -24,7 +24,7 @@ $csrf = getCSRFToken();
 <?php echo uiHelpBoxClose(); ?>
 
     <!-- Master Switch Card -->
-    <div style="margin: 0 20px 20px; padding: 14px 18px; background: var(--bg-subtle, rgba(2,132,199,0.04)); border: 1px solid var(--border-color); border-radius: var(--radius-sm, 6px); display: flex; align-items: center; justify-content: space-between;">
+    <div class="ui-surface-box u-m-0-0-20 u-flex-between">
         <div>
             <div class="u-fw-700 u-fs-14">
                 <?php echo htmlspecialchars(t('scheduled_tasks.feature_status', 'Feature Status')); ?>:
@@ -55,7 +55,7 @@ $csrf = getCSRFToken();
     </div>
 
     <!-- Task Form Box (Create / Edit) -->
-    <div id="taskFormBox" style="display: none; padding: 20px; border-top: 1px solid var(--border-color); border-bottom: 1px solid var(--border-color); background: var(--card-bg, #fff);">
+    <div id="taskFormBox" class="ui-surface-drawer" style="display: none;">
         <h4 id="taskFormTitle" class="u-mt-0 u-mb-16">
             <i class="fas fa-plus"></i> <?php echo htmlspecialchars(t('scheduled_tasks.btn_new', 'New Task')); ?>
         </h4>
@@ -275,7 +275,7 @@ $csrf = getCSRFToken();
 
 <!-- Modal: Run Output -->
 <div class="u-pos-fixed u-inset-0 u-bg-rgba-0-0-0-0-6 u-z-index-9999 u-ai-center u-jc-center u-p-20" id="outputModal" style="display: none;">
-    <div style="background: var(--card-bg, #fff); border-radius: var(--radius-md, 8px); max-width: 800px; width: 100%; max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.3);">
+    <div class="modal-card u-maxw-800">
         <div class="u-p-16-20 u-border-bottom-1-solid-border-color u-d-flex u-jc-space-between u-ai-center">
             <div class="u-fw-700 u-fs-16" id="outputModalTitle">
                 <i class="fas fa-terminal"></i> <?php echo htmlspecialchars(t('scheduled_tasks.run_output', 'Task Execution Output')); ?>
@@ -298,7 +298,7 @@ $csrf = getCSRFToken();
 
 <!-- Modal: History & Versions -->
 <div class="u-pos-fixed u-inset-0 u-bg-rgba-0-0-0-0-6 u-z-index-9999 u-ai-center u-jc-center u-p-20" id="historyModal" style="display: none;">
-    <div style="background: var(--card-bg, #fff); border-radius: var(--radius-md, 8px); max-width: 900px; width: 100%; max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.3);">
+    <div class="modal-card u-maxw-900">
         <div class="u-p-16-20 u-border-bottom-1-solid-border-color u-d-flex u-jc-space-between u-ai-center">
             <div class="u-fw-700 u-fs-16" id="historyModalTitle">
                 <i class="fas fa-history"></i> <?php echo htmlspecialchars(t('scheduled_tasks.btn_history', 'Run History & Versions')); ?>

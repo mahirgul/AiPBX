@@ -20,7 +20,7 @@
             <?php $shownPluginHeader = false; ?>
             <?php foreach ($docs as $d): ?>
                 <?php if (!empty($d['plugin']) && !$shownPluginHeader): $shownPluginHeader = true; ?>
-                    <div class="text-muted u-fs-11" style="margin: 12px 10px 4px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; border-top: 1px solid var(--border-color, rgba(148,163,184,0.2)); padding-top: 10px;">
+                    <div class="text-muted u-fs-11 help-nav-section-label">
                         <i class="fas fa-puzzle-piece u-mr-4"></i> Plugins
                     </div>
                 <?php endif; ?>

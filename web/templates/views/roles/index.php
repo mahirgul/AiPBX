@@ -70,7 +70,7 @@ $group_slugs = RoleRepository::groupSlugs();
                 <input type="hidden" name="save_role" value="1">
                 <input type="hidden" name="role_id" id="modal_role_id" value="">
 
-                <div id="modal_system_role_hint" style="display:none; background: var(--info-soft, rgba(59,130,246,0.08)); border: 1px solid var(--border-color); border-radius: 8px; padding: 10px 14px; margin-bottom: 16px; font-size: 12.5px; color: var(--text-muted);">
+                <div id="modal_system_role_hint" class="ui-callout-info u-mb-16" style="display: none;">
                     <i class="fas fa-circle-info u-primary"></i>
                     <?php echo t('roles.system_role_hint'); ?>
                 </div>
@@ -150,8 +150,8 @@ $group_slugs = RoleRepository::groupSlugs();
                                     $icon = $group_icons[$group_name] ?? 'fas fa-folder';
                                     $color = $group_colors[$group_name] ?? 'var(--primary)';
                             ?>
-                                <tr style="<?php echo $is_new_group ? 'border-top: 3px solid var(--border-color);' : ''; ?>">
-                                    <td colspan="5" style="background: var(--bg-body); padding: <?php echo $is_new_group ? '14px 16px 8px 16px' : '10px 16px 8px 16px'; ?>; border-bottom: 1px solid var(--border-color); user-select: none;">
+                                <tr<?php echo $is_new_group ? ' class="roles-group-row-sep"' : ''; ?>>
+                                    <td colspan="5" class="roles-group-cell<?php echo $is_new_group ? ' roles-group-cell-top' : ''; ?>">
                                         <div class="u-flex-between">
                                             <span class="u-fs-13 u-fw-700 u-text-main u-d-inline-flex u-ai-center u-gap-8 u-uppercase u-letter-spacing-0-5">
                                                 <i class="<?php echo $icon; ?>" style="color: <?php echo $color; ?>; font-size: 13px;"></i>

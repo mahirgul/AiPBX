@@ -174,6 +174,68 @@ class DeepgramStreamTest(unittest.TestCase):
         self.assertEqual(DeepgramStream("dg-secret", lang="fil").lang, "fil")
         self.assertEqual(DeepgramStream("dg-secret", lang="tr-TR").lang, "tr")
 
+    def test_speech_final_and_utterance_end_signal_endpointing(self):
+        client_sock, server_sock = socket.socketpair()
+        received_path = {"line": ""}
+
+        def serve():
+            try:
+                req = b""
+                while b"\r\n\r\n" not in req:
+                    req += server_sock.recv(4096)
+                lines = req.decode("latin1").split("\r\n")
+                received_path["line"] = lines[0]
+                for line in lines:
+                    if line.lower().startswith("sec-websocket-key:"):
+                        key = line.split(":", 1)[1].strip()
+                accept = base64.b64encode(hashlib.sha1((key + _WS_GUID).encode()).digest()).decode()
+                server_sock.sendall(
+                    f"HTTP/1.1 101 Switching Protocols\r\n"
+                    f"Upgrade: websocket\r\nConnection: Upgrade\r\n"
+                    f"Sec-WebSocket-Accept: {accept}\r\n\r\n".encode("ascii")
+                )
+                # Receive first audio chunk then immediately send final + UtteranceEnd
+                op, _ = _read_client_frame(server_sock)
+                if op == 0x2:
+                    server_sock.sendall(_server_ws_text(json.dumps({
+                        "type": "Results",
+                        "is_final": True,
+                        "speech_final": False,
+                        "channel": {"alternatives": [{"transcript": "randevu almak istiyorum"}]},
+                    })))
+                    server_sock.sendall(_server_ws_text(json.dumps({
+                        "type": "UtteranceEnd",
+                    })))
+                while True:
+                    op, payload = _read_client_frame(server_sock)
+                    if op == 0x1 and b"CloseStream" in payload:
+                        server_sock.sendall(_server_ws_text(json.dumps({"type": "Metadata"})))
+                        break
+            finally:
+                server_sock.close()
+
+        t = threading.Thread(target=serve, daemon=True)
+        t.start()
+
+        class _FakeCtx:
+            def wrap_socket(self, s, server_hostname=None):
+                return s
+
+        with patch("socket.create_connection", return_value=client_sock), \
+             patch("ssl.create_default_context", return_value=_FakeCtx()):
+            dg = DeepgramStream("dg-secret-key", lang="tr", sample_rate=8000)
+            dg.connect()
+            self.assertFalse(dg.speech_final_ready())
+            dg.send_audio(b"\x01\x02" * 160)
+            self.assertTrue(dg._speech_final.wait(timeout=2.0))
+            self.assertTrue(dg.speech_final_ready())
+            self.assertEqual(dg.current_transcript(), "randevu almak istiyorum")
+            text = dg.finish(timeout=2.0)
+
+        t.join(timeout=2.0)
+        self.assertIn("utterance_end_ms=1000", received_path["line"])
+        self.assertEqual(text, "randevu almak istiyorum")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -19,25 +19,7 @@ import urllib.parse
 
 log = logging.getLogger("aipbx_ai.deepgram_stream")
 
-_WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
-
-
-def _ws_frame(opcode: int, payload: bytes) -> bytes:
-    """Builds a masked client-to-server RFC 6455 WebSocket frame."""
-    n = len(payload)
-    header = bytearray([0x80 | (opcode & 0x0F)])
-    if n < 126:
-        header.append(0x80 | n)
-    elif n < 65536:
-        header.append(0x80 | 126)
-        header.extend(struct.pack("!H", n))
-    else:
-        header.append(0x80 | 127)
-        header.extend(struct.pack("!Q", n))
-    mask = os.urandom(4)
-    header.extend(mask)
-    masked = bytes(b ^ mask[i & 3] for i, b in enumerate(payload))
-    return bytes(header) + masked
+from .ws_reader import WS_GUID as _WS_GUID, ws_frame as _ws_frame
 
 
 def _read_exact(sock, n: int) -> bytes:
@@ -92,6 +74,7 @@ class DeepgramStream:
         self._state_lock = threading.Lock()
         self._finals: list[str] = []
         self._done = threading.Event()
+        self._speech_final = threading.Event()
         self._completed = False
         self._reader: threading.Thread | None = None
 
@@ -105,6 +88,7 @@ class DeepgramStream:
             "channels": "1",
             "interim_results": "true",
             "endpointing": "300",
+            "utterance_end_ms": "1000",
             "keyterm": keyterms_for(self.model, self.keyterms),
         }, doseq=True)
         ws_key = base64.b64encode(os.urandom(16)).decode("ascii")
@@ -203,6 +187,12 @@ class DeepgramStream:
             self._completed = True
             self._done.set()
             return
+        if msg.get("type") == "UtteranceEnd":
+            with self._state_lock:
+                has_text = bool(self._finals)
+            if has_text:
+                self._speech_final.set()
+            return
         if msg.get("type") != "Results":
             return
         if not msg.get("is_final"):
@@ -214,6 +204,19 @@ class DeepgramStream:
         if transcript:
             with self._state_lock:
                 self._finals.append(transcript)
+        if msg.get("speech_final"):
+            with self._state_lock:
+                has_text = bool(self._finals)
+            if has_text:
+                self._speech_final.set()
+
+    def speech_final_ready(self) -> bool:
+        """True once Deepgram finalized an utterance via speech_final or UtteranceEnd."""
+        return not self.failed and self._speech_final.is_set()
+
+    def current_transcript(self) -> str:
+        with self._state_lock:
+            return " ".join(self._finals).strip()
 
     def _send_raw(self, frame: bytes) -> None:
         with self._send_lock:

@@ -533,14 +533,31 @@ class PluginValidator:
                     if re.search(r"<table\b", src, re.IGNORECASE):
                         self.add_error(f"{rel}: hand-written <table>: use uiTableOpen() / uiTableClose() (see /ui-kit)")
 
+                    old_markup = re.search(
+                        r'class="(table(?: [^"]*)?|modal fade[^"]*|modal-backdrop|modal-dialog[^"]*|modal-content|modal-close|btn-close|close)"',
+                        src,
+                    )
+                    if old_markup:
+                        self.add_error(f'{rel}: old markup class="{old_markup.group(1)}": use the shared UI Kit classes')
+
+                    if re.search(r'<div\s+class="modal-footer\b', src):
+                        self.add_error(f"{rel}: hand-written modal-footer: use uiModalFooter()")
+
                     # Fixed inline styles: strip script/style blocks and PHP first — display:
-                    # toggles and values PHP computes are allowed, like smoke rule 0c.
-                    html = re.sub(r"<script\b.*?</script>|<style\b.*?</style>|<\?(?:php|=).*?\?>", "", src, flags=re.IGNORECASE | re.DOTALL)
+                    # toggles, CSS custom-property declarations (--prop: val), and values PHP
+                    # computes are allowed, matching web/bin/smoke.php rules 0c and 0j.
+                    html = re.sub(r"<script\b.*?</script>|<style\b.*?</style>|<\?(?:php|=).*?\?>", "@php@", src, flags=re.IGNORECASE | re.DOTALL)
                     for m in re.finditer(r'<[a-zA-Z][^<>]*?\sstyle="([^"@]*)"', html):
                         style = m.group(1)
-                        if re.match(r"^\s*(display:\s*[\w-]+;?\s*)?$", style) or "url(" in style or "--" in style:
+                        is_custom_prop = re.match(r"^\s*--[\w-]+\s*:", style) is not None
+                        if re.match(r"^\s*(display:\s*[\w-]+;?\s*)?$", style) or "url(" in style or is_custom_prop:
                             continue
                         self.add_error(f'{rel}: fixed inline style "{style}": use a class (see assets/css/ui/utilities.css)')
+
+                    for m in re.finditer(r'<a\b[^>]*\btarget\s*=\s*["\']_blank["\'][^>]*>', html, re.IGNORECASE):
+                        tag = m.group(0)
+                        if not re.search(r'\brel\s*=\s*["\'][^"\']*\b(?:noopener|noreferrer)\b[^"\']*["\']', tag, re.IGNORECASE):
+                            self.add_error(f'{rel}: target="_blank" link without rel="noopener" or rel="noreferrer"')
 
     def _validate_php_syntax(self) -> None:
         """Run php -l on every PHP file in this plugin."""

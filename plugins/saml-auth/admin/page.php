@@ -54,7 +54,7 @@ $pluginTabs = [
         </div>
 
         <div class="u-flex-gap u-wrap u-ai-center u-mt-6">
-            <a href="/auth/saml/metadata" target="_blank" class="btn btn-outline-primary u-fs-13">
+            <a href="/auth/saml/metadata" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary u-fs-13">
                 <i class="fas fa-file-code"></i> <?php echo htmlspecialchars(t('saml.btn_view_metadata', 'Download / View SP Metadata XML')); ?>
             </a>
             <span class="u-fs-12 u-muted">

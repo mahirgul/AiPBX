@@ -43,9 +43,9 @@ if ($settings['enabled']) {
 
     <div class="u-p-16-20">
         <!-- VoIP Bypass Notice -->
-        <div style="background: rgba(234, 179, 8, 0.1); border-left: 4px solid var(--warning, #eab308); padding: 14px 18px; border-radius: 4px; margin-bottom: 20px;">
+        <div class="ui-callout-warn u-mb-20">
             <div class="u-fw-700 u-text-main u-d-flex u-ai-center u-gap-8 u-mb-8">
-                <i class="fas fa-triangle-exclamation" style="color: var(--warning, #eab308); font-size: 18px;"></i>
+                <i class="fas fa-triangle-exclamation u-warning u-fs-18"></i>
                 <?php echo t('reverse_proxy.voip_boundary_title'); ?>
             </div>
             <div class="u-fs-13 u-muted u-lh-1-6">
@@ -54,7 +54,7 @@ if ($settings['enabled']) {
         </div>
 
         <!-- Real-Time Request Diagnostics -->
-        <div style="background: var(--bg-surface, #f8fafc); border: 1px solid var(--border-color, #e2e8f0); border-radius: 6px; padding: 14px 18px; margin-bottom: 24px;">
+        <div class="ui-surface-box u-mb-24">
             <div class="u-fw-700 u-fs-13 u-mb-10 u-d-flex u-ai-center u-gap-8">
                 <i class="fas fa-stethoscope u-primary"></i> <?php echo t('reverse_proxy.diag_title'); ?>
             </div>
@@ -78,7 +78,7 @@ if ($settings['enabled']) {
                 </div>
                 <div>
                     <span class="u-muted"><?php echo t('reverse_proxy.diag_resolved_ip'); ?>:</span><br>
-                    <strong style="color: var(--primary, #0284c7); font-size: 13px;"><?php echo h($diagnostics['resolved_client_ip']); ?></strong>
+                    <strong class="u-primary u-fs-13"><?php echo h($diagnostics['resolved_client_ip']); ?></strong>
                 </div>
             </div>
         </div>
@@ -136,9 +136,9 @@ if ($settings['enabled']) {
             </div>
 
             <?php if ($portWarnings !== []): ?>
-                <div style="background: rgba(234, 179, 8, 0.1); border-left: 4px solid var(--warning, #eab308); padding: 12px 16px; border-radius: 4px; margin-bottom: 16px;">
+                <div class="ui-callout-warn u-mb-16">
                     <?php foreach ($portWarnings as $portWarning): ?>
-                        <div class="u-fs-13 u-lh-1-5"><i class="fas fa-triangle-exclamation" style="color: var(--warning, #eab308);"></i> <?php echo h($portWarning); ?></div>
+                        <div class="u-fs-13 u-lh-1-5"><i class="fas fa-triangle-exclamation u-warning"></i> <?php echo h($portWarning); ?></div>
                     <?php endforeach; ?>
                 </div>
             <?php endif; ?>
