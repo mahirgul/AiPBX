@@ -77,6 +77,14 @@
     opacity: 0.45;
 }
 
+.table-responsive .empty-table-box {
+    position: sticky;
+    left: 0;
+    width: min(100%, calc(100vw - 48px));
+    box-sizing: border-box;
+    text-align: center;
+}
+
 /* ===== Sound Badge ===== */
 .sound-badge {
     display: inline-flex;

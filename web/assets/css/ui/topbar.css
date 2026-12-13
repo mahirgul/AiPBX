@@ -19,16 +19,23 @@
     color: var(--primary);
 }
 
-/* Every control of the top bar is as high as the sidebar button and has its corners (the phone layout makes them
+/* Every control of the top bar / header slots is as high as the sidebar button and has its corners (the phone layout makes them
    square as well, see responsive.css). */
-.top-bar {
+:root {
     --topbar-control-size: 36px;
 }
 
-.top-bar :is(.sidebar-toggle-btn, .header-phone-status-pill, .topbar-btn, .header-sync-btn, .header-quick-dial-input) {
+:is(.sidebar-toggle-btn, .header-phone-status-pill, .topbar-btn, .header-sync-btn, .header-quick-dial-input) {
     box-sizing: border-box;
     height: var(--topbar-control-size);
     border-radius: 10px;
+}
+
+.phone-bar-widget {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
 }
 
 .header-phone-status-pill {
@@ -37,7 +44,7 @@
     gap: 8px;
     background: var(--bg-input);
     border: 1px solid var(--border-color);
-    border-radius: 999px;
+    border-radius: 10px;
     padding: 5px 12px;
     font-size: 12px;
     font-weight: 700;
@@ -107,7 +114,7 @@
 .header-quick-dial-input {
     background: var(--bg-input);
     border: 1px solid var(--border-color);
-    border-radius: 999px;
+    border-radius: 10px;
     padding: 7px 14px;
     font-size: 12px;
     color: var(--text-main);
@@ -218,7 +225,7 @@
     align-items: center;
     gap: 7px;
     padding: 7px 13px;
-    border-radius: 20px;
+    border-radius: 10px;
     background: var(--warning);
     color: #1a1a1a;
     font-weight: 700;

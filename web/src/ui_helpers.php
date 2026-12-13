@@ -16,7 +16,7 @@
  */
 function uiStylesheets(): string {
     $html = '';
-    foreach (['cards', 'tables', 'forms', 'buttons', 'feedback', 'auth', 'topbar', 'widgets', 'responsive', 'helpers', 'utilities'] as $name) {
+    foreach (['cards', 'tables', 'forms', 'buttons', 'feedback', 'auth', 'topbar', 'widgets', 'tooltips', 'responsive', 'helpers', 'utilities'] as $name) {
         $html .= '<link rel="stylesheet" href="' . asset('/assets/css/ui/' . $name . '.css') . '">' . "\n";
     }
     return $html;
@@ -29,6 +29,90 @@ function uiStylesheets(): string {
  */
 function h(mixed $value): string {
     return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
+/**
+ * Resolve a shorter display title for a page header (falls back to the original title).
+ *
+ * @return array{0: string, 1: string} [displayTitleHtml, fullPlainTitleForTooltip]
+ */
+function uiResolveShortPageTitle(string $title): array {
+    $plain = trim(html_entity_decode(strip_tags($title), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+    if ($plain === '') {
+        return [$title, ''];
+    }
+
+    $path = rtrim((string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH), '/');
+    static $routeShortKey = [
+        '/advanced-config'      => 'sidebar.item_advanced_config',
+        '/ai-cloud'             => 'sidebar.item_ai_cloud',
+        '/ai-tts'               => 'sidebar.item_ai_tts',
+        '/api-keys'             => 'sidebar.item_api_keys',
+        '/audit-log'            => 'sidebar.item_audit_log',
+        '/backup'               => 'sidebar.item_backup',
+        '/blacklist'            => 'sidebar.item_blacklist',
+        '/boss-secretary'       => 'sidebar.item_boss_secretary',
+        '/brand-settings'       => 'sidebar.item_brand_settings',
+        '/call-modifiers'       => 'sidebar.item_call_modifiers',
+        '/call-quality'         => 'sidebar.item_call_quality',
+        '/cdr-reports'          => 'sidebar.item_cdr_reports',
+        '/conferences'          => 'sidebar.item_conferences',
+        '/custom-configs'       => 'sidebar.item_custom_configs',
+        '/custom-dialplan'      => 'sidebar.item_custom_dialplan',
+        '/dialplan-rules'       => 'sidebar.item_normalization',
+        '/end-call'             => 'sidebar.item_end_call',
+        '/extensions'           => 'sidebar.item_extensions',
+        '/external-dbs'         => 'sidebar.item_external_dbs',
+        '/fail2ban'             => 'sidebar.item_fail2ban',
+        '/fax-inbox'            => 'sidebar.item_fax_inbox',
+        '/fax-sent'             => 'sidebar.item_fax_sent',
+        '/feature-codes'        => 'sidebar.item_feature_codes',
+        '/feature-codes-status' => 'sidebar.item_feature_codes_status',
+        '/file-storage'         => 'sidebar.item_file_storage',
+        '/firewall'             => 'sidebar.item_firewall',
+        '/google-integration'   => 'sidebar.item_google_integration',
+        '/integrations/google'  => 'sidebar.item_google_integration',
+        '/inbound-normalization'=> 'sidebar.item_normalization',
+        '/mail-settings'        => 'sidebar.item_mail_settings',
+        '/mail-templates'       => 'sidebar.item_mail_settings',
+        '/meetings'             => 'sidebar.item_meetings',
+        '/ms-teams'             => 'sidebar.item_ms_teams',
+        '/network-services'     => 'sidebar.item_network_services',
+        '/pause-reports'        => 'sidebar.item_pause_reports',
+        '/pbx-assistant'        => 'sidebar.item_assistant',
+        '/pending-sync'         => 'sidebar.item_pending_sync',
+        '/plugins'              => 'sidebar.item_plugins',
+        '/privacy'              => 'sidebar.item_privacy',
+        '/reminders'            => 'sidebar.item_reminders',
+        '/reverse-proxy'        => 'sidebar.item_reverse_proxy',
+        '/ring-groups'          => 'sidebar.item_ring_groups',
+        '/roles'                => 'sidebar.item_roles',
+        '/scheduled-tasks'      => 'sidebar.item_scheduled_tasks',
+        '/sip-capture-settings' => 'sidebar.item_sip_capture_settings',
+        '/sounds'               => 'sidebar.item_sounds',
+        '/system-users'         => 'sidebar.item_system_users',
+        '/trunks'               => 'sidebar.item_trunks',
+    ];
+
+    if ($path !== '' && isset($routeShortKey[$path]) && function_exists('t')) {
+        $skip = ($path === '/system-users' && $plain !== trim(html_entity_decode(strip_tags((string) t('system_users.title')), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+        if (!$skip) {
+            $key = $routeShortKey[$path];
+            $short = trim((string) t($key));
+            if ($short !== '' && $short !== $key && mb_strlen($short, 'UTF-8') < mb_strlen($plain, 'UTF-8')) {
+                return [htmlspecialchars($short, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), $plain];
+            }
+        }
+    }
+
+    if (!str_contains($title, '<') && mb_strlen($plain, 'UTF-8') > 18) {
+        $clean = trim((string) preg_replace('/\s*\([^()]{2,}\)\s*$/u', '', $plain));
+        if ($clean !== '' && mb_strlen($clean, 'UTF-8') >= 3 && mb_strlen($clean, 'UTF-8') < mb_strlen($plain, 'UTF-8')) {
+            return [htmlspecialchars($clean, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), $plain];
+        }
+    }
+
+    return [$title, ''];
 }
 
 /**
@@ -52,7 +136,11 @@ function h(mixed $value): string {
 function uiPageHeaderOpen(string $icon, string $title, string $help = ''): string {
     $GLOBALS['uiPageHeaderHelp'] = $help;
     $class = str_contains($icon, ' ') ? $icon : 'fas ' . $icon;
-    return '<div class="card-header"><div class="card-title"><i class="' . htmlspecialchars($class) . '"></i> ' . $title;
+    [$displayTitle, $fullTitle] = uiResolveShortPageTitle($title);
+    $tipAttr = $fullTitle !== ''
+        ? ' data-tip="' . htmlspecialchars($fullTitle, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '" data-tip-tap="1"'
+        : '';
+    return '<div class="card-header"><div class="card-title"><i class="' . htmlspecialchars($class) . '"></i> <span class="page-title-text"' . $tipAttr . '>' . $displayTitle . '</span>';
 }
 
 /** The "Experimental" mark of a feature that still changes (sidebar entry, page title). */
@@ -92,24 +180,39 @@ function uiHelpBoxClose(): string {
 }
 
 /**
+ * Compact "(i)" info button next to a label that reveals hint text on hover/tap.
+ */
+function uiHint(string $text): string {
+    $safe = htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    return '<button type="button" class="ui-hint-icon" data-tip="' . $safe . '" data-tip-tap="1" aria-label="' . $safe . '"><i class="fas fa-info-circle" aria-hidden="true"></i></button>';
+}
+
+/**
  * A row of tabs, the same on every page. Panes are elements with data-tab-pane="key"; the shared
  * script shows the chosen one. An item with 'onclick' or 'href' does its own thing instead.
  *
- * @param array<string, array{label: string, icon?: string, badge?: string, badge_html?: string, badge_class?: string, onclick?: string, href?: string}> $items
+ * @param array<string, array{label: string, icon?: string, icon_only?: bool, badge?: string, badge_html?: string, badge_class?: string, onclick?: string, href?: string}> $items
  */
 function uiTabs(array $items, string $active): string {
     $html = '<div class="ui-tabs" role="tablist">';
     foreach ($items as $key => $item) {
         $on = (string) $key === $active;
-        $icon = !empty($item['icon']) ? '<i class="fas ' . htmlspecialchars($item['icon'], ENT_QUOTES) . '"></i> ' : '';
+        $iconOnly = !empty($item['icon_only']) && !empty($item['icon']);
+        $icon = !empty($item['icon'])
+            ? '<i class="fas ' . htmlspecialchars($item['icon'], ENT_QUOTES) . '"' . ($iconOnly ? ' aria-hidden="true"' : '') . '></i>' . ($iconOnly ? '' : ' ')
+            : '';
         // 'badge' is text; 'badge_html' is trusted markup (an icon), never user data.
         $badgeInner = ($item['badge_html'] ?? '') !== '' ? $item['badge_html'] : htmlspecialchars($item['badge'] ?? '');
         $badge = $badgeInner !== ''
             ? ' <span class="badge ' . htmlspecialchars($item['badge_class'] ?? 'badge-secondary', ENT_QUOTES) . '">' . $badgeInner . '</span>'
             : '';
-        $inner = $icon . '<span>' . htmlspecialchars($item['label']) . '</span>' . $badge;
-        $class = 'ui-tab' . ($on ? ' active' : '');
+        $inner = $icon . ($iconOnly ? '' : '<span>' . htmlspecialchars($item['label']) . '</span>') . $badge;
+        $class = 'ui-tab' . ($on ? ' active' : '') . ($iconOnly ? ' is-icon-only' : '');
         $data = ' data-tab="' . htmlspecialchars((string) $key, ENT_QUOTES) . '" role="tab" aria-selected="' . ($on ? 'true' : 'false') . '"';
+        if ($iconOnly) {
+            $safeLabel = htmlspecialchars($item['label'], ENT_QUOTES);
+            $data .= ' data-tip="' . $safeLabel . '" aria-label="' . $safeLabel . '"';
+        }
         if (!empty($item['href'])) {
             $html .= '<a href="' . htmlspecialchars($item['href'], ENT_QUOTES) . '" class="' . $class . ' u-text-decoration-none"' . $data . '>' . $inner . '</a>';
         } else {
@@ -160,20 +263,21 @@ function uiStatusToggleForm($id, $isActive, $idFieldName, $toggleField = 'toggle
     $active = ((int)$isActive === 1);
     $icon = $active ? 'fa-check-circle' : 'fa-times-circle';
     $label = $active ? t('common.active') : t('common.passive');
+    $safeLabel = htmlspecialchars($label, ENT_QUOTES);
+    $stateClass = $active ? 'is-active' : 'is-inactive';
     $module = getModuleKeyForPage();
     if (!hasModulePermission($module, 'edit')) {
-        $badgeClass = $active ? 'badge-success' : 'badge-danger';
-        return '<span class="badge ' . $badgeClass . ' u-p-2-8 u-fs-11">'
-            . '<i class="fas ' . $icon . '"></i> ' . $label
+        return '<span class="ui-status-icon ' . $stateClass . '" data-tip="' . $safeLabel . '" data-tip-tap="1" aria-label="' . $safeLabel . '">'
+            . '<i class="fas ' . $icon . '" aria-hidden="true"></i>'
             . '</span>';
     }
-    $btnClass = $active ? 'btn-success' : 'btn-danger';
+    $tip = htmlspecialchars($label . ' — ' . t('common.toggle_status'), ENT_QUOTES);
     return '<form method="POST" autocomplete="off" class="u-inline">'
         . '<input type="hidden" name="csrf_token" value="' . getCSRFToken() . '">'
         . '<input type="hidden" name="' . htmlspecialchars($toggleField) . '" value="1">'
         . '<input type="hidden" name="' . htmlspecialchars($idFieldName) . '" value="' . htmlspecialchars($id) . '">'
-        . '<button type="submit" class="btn btn-sm ' . $btnClass . ' u-p-2-8 u-fs-11" title="' . htmlspecialchars(t('common.toggle_status'), ENT_QUOTES) . '">'
-        . '<i class="fas ' . $icon . '"></i> ' . $label
+        . '<button type="submit" class="ui-status-icon ui-status-toggle ' . $stateClass . '" data-tip="' . $tip . '" aria-label="' . $tip . '">'
+        . '<i class="fas ' . $icon . '" aria-hidden="true"></i>'
         . '</button></form>';
 }
 

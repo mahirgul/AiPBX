@@ -295,6 +295,24 @@
                 window.history.pushState({ url: url }, '', url);
             }
 
+            // Apply pending tab restore, UI polish, and DataTable enhancement synchronously
+            // before first paint so SPA page/tab transitions never flash raw/wrong-tab DOM.
+            if (window._pendingTabRestore && window._pendingTabRestore.path === window.location.pathname) {
+                const targetTab = window._pendingTabRestore.tab;
+                window._pendingTabRestore = null;
+                const escTab = (window.CSS && CSS.escape) ? CSS.escape(targetTab) : targetTab;
+                const tabBtn = contentArea.querySelector('button.ui-tab[data-tab="' + escTab + '"]');
+                if (tabBtn && !tabBtn.classList.contains('active')) {
+                    tabBtn.click();
+                }
+            }
+            if (typeof window.applySystemUiPolish === 'function') {
+                window.applySystemUiPolish(contentArea);
+            }
+            if (typeof window.enhanceAllDataTables === 'function') {
+                window.enhanceAllDataTables();
+            }
+
             completeProgress();
             window.scrollTo({ top: 0, behavior: 'instant' });
 
