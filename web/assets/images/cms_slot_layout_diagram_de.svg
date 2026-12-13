@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 560" width="920" height="560" role="img" aria-label="AiPBX Layout-Slot-Vorlage">
+  <defs>
+    <style>
+      .bg { fill: #f8fafc; }
+      .frame { fill: #ffffff; stroke: #cbd5e1; stroke-width: 2; rx: 12; }
+      .slot-header { fill: #eff6ff; stroke: #3b82f6; stroke-width: 1.5; rx: 6; }
+      .slot-side { fill: #f0fdf4; stroke: #22c55e; stroke-width: 1.5; rx: 6; }
+      .slot-content { fill: #f1f5f9; stroke: #475569; stroke-width: 2; stroke-dasharray: 6 4; rx: 8; }
+      .slot-footer { fill: #faf5ff; stroke: #a855f7; stroke-width: 1.5; rx: 6; }
+      .lbl { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 13px; font-weight: 700; fill: #0f172a; text-anchor: middle; dominant-baseline: middle; }
+      .sub { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; fill: #475569; text-anchor: middle; dominant-baseline: middle; }
+      .note { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 11px; fill: #64748b; text-anchor: middle; }
+    </style>
+  </defs>
+
+  <rect class="bg" x="0" y="0" width="920" height="560" rx="14"/>
+  <rect class="frame" x="14" y="14" width="892" height="532" rx="12"/>
+
+  <!-- HEADER TOP -->
+  <rect class="slot-header" x="28" y="28" width="864" height="44"/>
+  <text class="lbl" x="460" y="45">HEADER OBEN</text>
+  <text class="sub" x="460" y="61">header-top</text>
+
+  <!-- HEADER 1 / 2 / 3 -->
+  <rect class="slot-header" x="28" y="80" width="282" height="44"/>
+  <text class="lbl" x="169" y="97">HEADER LINKS</text>
+  <text class="sub" x="169" y="113">header-1</text>
+
+  <rect class="slot-header" x="319" y="80" width="282" height="44"/>
+  <text class="lbl" x="460" y="97">HEADER MITTE</text>
+  <text class="sub" x="460" y="113">header-2</text>
+
+  <rect class="slot-header" x="610" y="80" width="282" height="44"/>
+  <text class="lbl" x="751" y="97">HEADER RECHTS</text>
+  <text class="sub" x="751" y="113">header-3</text>
+
+  <!-- HEADER BOTTOM -->
+  <rect class="slot-header" x="28" y="132" width="864" height="40"/>
+  <text class="lbl" x="460" y="147">HEADER UNTEN</text>
+  <text class="sub" x="460" y="162">header-bottom</text>
+
+  <!-- LEFT SIDEBAR -->
+  <rect class="slot-side" x="28" y="182" width="150" height="62"/>
+  <text class="lbl" x="103" y="206">LINKS OBEN</text>
+  <text class="sub" x="103" y="224">left-top</text>
+
+  <rect class="slot-side" x="28" y="252" width="150" height="82"/>
+  <text class="lbl" x="103" y="286">LINKS MITTE</text>
+  <text class="sub" x="103" y="304">left-mid</text>
+
+  <rect class="slot-side" x="28" y="342" width="150" height="62"/>
+  <text class="lbl" x="103" y="366">LINKS UNTEN</text>
+  <text class="sub" x="103" y="384">left-bottom</text>
+
+  <!-- CONTENT -->
+  <rect class="slot-content" x="188" y="182" width="544" height="222"/>
+  <text class="lbl" x="460" y="280" style="font-size:16px;">INHALT (CONTENT)</text>
+  <text class="sub" x="460" y="302">Aktiver Seitenbereich</text>
+  <text class="sub" x="460" y="320">(Immer fest — leere Seitenbereiche erweitern diesen Bereich)</text>
+
+  <!-- RIGHT SIDEBAR -->
+  <rect class="slot-side" x="742" y="182" width="150" height="62"/>
+  <text class="lbl" x="817" y="206">RECHTS OBEN</text>
+  <text class="sub" x="817" y="224">right-top</text>
+
+  <rect class="slot-side" x="742" y="252" width="150" height="82"/>
+  <text class="lbl" x="817" y="286">RECHTS MITTE</text>
+  <text class="sub" x="817" y="304">right-mid</text>
+
+  <rect class="slot-side" x="742" y="342" width="150" height="62"/>
+  <text class="lbl" x="817" y="366">RECHTS UNTEN</text>
+  <text class="sub" x="817" y="384">right-bottom</text>
+
+  <!-- FOOTER TOP -->
+  <rect class="slot-footer" x="28" y="414" width="864" height="36"/>
+  <text class="lbl" x="460" y="427">FOOTER OBEN</text>
+  <text class="sub" x="460" y="441">footer-top</text>
+
+  <!-- FOOTER 1 / 2 / 3 -->
+  <rect class="slot-footer" x="28" y="458" width="282" height="38"/>
+  <text class="lbl" x="169" y="472">FOOTER LINKS</text>
+  <text class="sub" x="169" y="486">footer-1</text>
+
+  <rect class="slot-footer" x="319" y="458" width="282" height="38"/>
+  <text class="lbl" x="460" y="472">FOOTER MITTE</text>
+  <text class="sub" x="460" y="486">footer-2</text>
+
+  <rect class="slot-footer" x="610" y="458" width="282" height="38"/>
+  <text class="lbl" x="751" y="472">FOOTER RECHTS</text>
+  <text class="sub" x="751" y="486">footer-3</text>
+
+  <!-- FOOTER BOTTOM -->
+  <rect class="slot-footer" x="28" y="504" width="864" height="34"/>
+  <text class="lbl" x="460" y="517" style="font-size:12px;">FOOTER UNTEN (footer-bottom)</text>
+  <text class="note" x="460" y="532">Leere Bereiche werden automatisch ausgeblendet und erweitern den Inhaltsbereich.</text>
+</svg>
