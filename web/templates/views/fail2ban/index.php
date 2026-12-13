@@ -150,22 +150,19 @@ if (!isset($f2bTabs[$activeF2bTab])) {
             <input type="hidden" name="save_pjsip_acl" value="1">
             <div class="u-d-grid u-gtc-repeat-auto-fit-minmax-200-1fr u-gap-16 u-ai-flex-end">
                 <div class="form-group u-mb-0">
-                    <label class="form-label"><?php echo t('asterisk_settings.field_failed_reg_acl_enabled'); ?></label>
+                    <label class="form-label"><?php echo t('asterisk_settings.field_failed_reg_acl_enabled'); ?> <?php echo uiHint(t('asterisk_settings.failed_reg_acl_enabled_help')); ?></label>
                     <select name="failed_reg_acl_enabled" class="form-control">
                         <option value="0" <?php echo ($aclCfg['failed_reg_acl_enabled'] ?? '0') !== '1' ? 'selected' : ''; ?>><?php echo t('common.passive'); ?></option>
                         <option value="1" <?php echo ($aclCfg['failed_reg_acl_enabled'] ?? '0') === '1' ? 'selected' : ''; ?>><?php echo t('common.active'); ?></option>
                     </select>
-                    <small class="u-hint"><?php echo t('asterisk_settings.failed_reg_acl_enabled_help'); ?></small>
                 </div>
                 <div class="form-group u-mb-0">
-                    <label class="form-label"><?php echo t('asterisk_settings.field_failed_reg_threshold'); ?></label>
+                    <label class="form-label"><?php echo t('asterisk_settings.field_failed_reg_threshold'); ?> <?php echo uiHint(t('asterisk_settings.failed_reg_threshold_help')); ?></label>
                     <input type="number" name="failed_reg_threshold" class="form-control" value="<?php echo htmlspecialchars($aclCfg['failed_reg_threshold'] ?? '10'); ?>" min="1" max="1000" required>
-                    <small class="u-hint"><?php echo t('asterisk_settings.failed_reg_threshold_help'); ?></small>
                 </div>
                 <div class="form-group u-mb-0">
-                    <label class="form-label"><?php echo t('asterisk_settings.field_failed_reg_acl_duration_min'); ?></label>
+                    <label class="form-label"><?php echo t('asterisk_settings.field_failed_reg_acl_duration_min'); ?> <?php echo uiHint(t('asterisk_settings.failed_reg_acl_duration_help')); ?></label>
                     <input type="number" name="failed_reg_acl_duration_min" class="form-control" value="<?php echo htmlspecialchars($aclCfg['failed_reg_acl_duration_min'] ?? '60'); ?>" min="1" max="43200" required>
-                    <small class="u-hint"><?php echo t('asterisk_settings.failed_reg_acl_duration_help'); ?></small>
                 </div>
                 <?php if (hasModulePermission('fail2ban', 'edit')): ?>
                     <div class="form-group u-mb-0">
@@ -215,11 +212,10 @@ if (!isset($f2bTabs[$activeF2bTab])) {
                 t('asterisk_settings.acl_col_reason'),
                 t('asterisk_settings.acl_col_hits'),
                 t('asterisk_settings.acl_col_expires'),
-                t('common.status'),
-                ['label' => t('my_phone.col_actions'), 'class' => 'text-right'],
+                ['label' => t('common.actions'), 'class' => 'text-right'],
             ], ['search' => false]); ?>
                 <?php if (empty($acl_blocks)): ?>
-                    <?php echo uiTableEmptyRow(7, t('asterisk_settings.acl_empty'), 'fa-shield-alt'); ?>
+                    <?php echo uiTableEmptyRow(6, t('asterisk_settings.acl_empty'), 'fa-shield-alt'); ?>
                 <?php else: ?>
                     <?php foreach ($acl_blocks as $blk): ?>
                         <?php $blkActive = !empty($blk['is_active']); ?>
@@ -233,32 +229,14 @@ if (!isset($f2bTabs[$activeF2bTab])) {
                             <td class="u-fs-12"><?php echo htmlspecialchars((string) ($blk['reason'] ?? '')); ?></td>
                             <td><span class="badge badge-secondary"><?php echo (int) ($blk['failed_count'] ?? 0); ?></span></td>
                             <td class="u-fs-12"><?php echo !empty($blk['expires_at']) ? htmlspecialchars((string) $blk['expires_at']) : htmlspecialchars(t('asterisk_settings.acl_permanent')); ?></td>
-                            <td>
-                                <?php if ($blkActive): ?>
-                                    <span class="badge badge-danger"><?php echo t('asterisk_settings.acl_state_blocked'); ?></span>
-                                <?php else: ?>
-                                    <span class="badge badge-secondary"><?php echo t('asterisk_settings.acl_state_inactive'); ?></span>
-                                <?php endif; ?>
-                            </td>
-                            <td class="text-right">
-                                <?php if ($blkActive && hasModulePermission('fail2ban', 'edit')): ?>
-                                    <button type="button" class="btn btn-secondary btn-sm"
-                                            onclick='submitAclUnblock(<?php echo (int) $blk['id']; ?>, <?php echo jsArg((string) $blk['ip_cidr']); ?>)'>
-                                        <i class="fas fa-unlock"></i> <?php echo t('asterisk_settings.acl_btn_unblock'); ?>
-                                    </button>
-                                <?php endif; ?>
+                            <td class="table-actions-cell">
+                                <?php echo uiStatusToggleForm($blk['id'], $blkActive ? 1 : 0, 'acl_block_id', 'toggle_acl_block'); ?>
+                                <?php echo uiDeleteForm($blk['id'], 'acl_block_id', 'delete_acl_block'); ?>
                             </td>
                         </tr>
                     <?php endforeach; ?>
                 <?php endif; ?>
             <?php echo uiTableClose(); ?>
         </div>
-
-        <form id="acl-unblock-form" method="POST" action="/fail2ban?tab=pjsip_acl" autocomplete="off">
-            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
-            <input type="hidden" name="unblock_acl" value="1">
-            <input type="hidden" name="acl_block_id" id="acl_unblock_id" value="0">
-        </form>
     </div>
 </div>
-<script src="<?php echo asset('/assets/js/asterisk_settings.js'); ?>"></script>

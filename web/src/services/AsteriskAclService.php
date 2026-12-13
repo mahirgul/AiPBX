@@ -185,14 +185,17 @@ class AsteriskAclService
         try {
             $conn = $db ?? getDB();
 
-            // 1. PJSIP local_net entries from pjsipsettings (localnet_0/netmask_0, etc.)
+            // 1. PJSIP local_net entries from pjsipsettings (localnet_N/netmask_N, including non-contiguous indices)
             $pjsip = $conn->query("SELECT keyword, data FROM pjsipsettings")->fetchAll(PDO::FETCH_KEY_PAIR) ?: [];
-            for ($i = 0; isset($pjsip["localnet_{$i}"]); $i++) {
-                $net = trim((string) $pjsip["localnet_{$i}"]);
+            foreach ($pjsip as $kw => $val) {
+                if (!preg_match('/^localnet_(\d+)$/', (string) $kw, $m)) {
+                    continue;
+                }
+                $net = trim((string) $val);
                 if ($net === '' || filter_var($net, FILTER_VALIDATE_IP) === false) {
                     continue;
                 }
-                $mask = trim((string) ($pjsip["netmask_{$i}"] ?? ''));
+                $mask = trim((string) ($pjsip["netmask_{$m[1]}"] ?? ''));
                 $entries[] = $mask !== '' ? "{$net}/{$mask}" : $net;
             }
             if (!empty($pjsip['local_net'])) {
@@ -403,6 +406,108 @@ class AsteriskAclService
     {
         return PBXHelper::handleAction($csrf_token, function () use ($id) {
             $res = self::unblock($id, $_SESSION['user_id'] ?? null);
+            return (string) ($res['message'] ?? t('common.done'));
+        });
+    }
+
+    /** Toggles an ACL block entry's active state, re-validating safelist on re-enable, and marks 'pjsip_acl' pending sync. */
+    public static function toggleBlock(int $id, ?int $actorId = null): array
+    {
+        if ($id <= 0) {
+            throw new \Exception(t('common.not_found'));
+        }
+        $db = getDB();
+        $st = $db->prepare("SELECT id, ip_cidr, is_active, expires_at FROM sys_asterisk_acl_blocks WHERE id = ?");
+        $st->execute([$id]);
+        $row = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$row) {
+            throw new \Exception(t('common.not_found'));
+        }
+
+        $ipCidr = (string) $row['ip_cidr'];
+        $nextActive = ((int) $row['is_active']) === 1 ? 0 : 1;
+        $nextExpiresAt = $row['expires_at'];
+
+        if ($nextActive === 1) {
+            $normalized = self::validateBlockIpOrCidr($ipCidr);
+            if (self::isSafelisted($normalized)) {
+                throw new \Exception(sprintf(t('srv_acl.err_safelisted'), $normalized));
+            }
+            if ($nextExpiresAt !== null && strtotime((string) $nextExpiresAt) <= time()) {
+                $nextExpiresAt = null;
+            }
+        }
+
+        $upd = $db->prepare("UPDATE sys_asterisk_acl_blocks SET is_active = ?, expires_at = ? WHERE id = ?");
+        $upd->execute([$nextActive, $nextExpiresAt, $id]);
+
+        markPendingSync(
+            'pjsip_acl',
+            'asterisk_acl',
+            $ipCidr,
+            $nextActive === 1 ? "ACL block: {$ipCidr}" : "ACL unblock: {$ipCidr}",
+            $nextActive === 1 ? 'update' : 'delete',
+            $actorId
+        );
+
+        return [
+            'success' => true,
+            'id' => $id,
+            'ip_cidr' => $ipCidr,
+            'is_active' => $nextActive,
+            'expires_at' => $nextExpiresAt,
+            'message' => sprintf(t($nextActive === 1 ? 'srv_acl.blocked' : 'srv_acl.unblocked'), $ipCidr),
+        ];
+    }
+
+    /** Web UI CSRF wrapper around toggleBlock(). */
+    public static function toggleBlockAction(int $id, string $csrf_token = ''): array
+    {
+        return PBXHelper::handleAction($csrf_token, function () use ($id) {
+            $res = self::toggleBlock($id, $_SESSION['user_id'] ?? null);
+            return (string) ($res['message'] ?? t('common.done'));
+        });
+    }
+
+    /** Permanently deletes an ACL block entry by ID and marks 'pjsip_acl' pending sync if it was active. */
+    public static function deleteBlock(int $id, ?int $actorId = null): array
+    {
+        if ($id <= 0) {
+            throw new \Exception(t('common.not_found'));
+        }
+        $db = getDB();
+        $st = $db->prepare("SELECT id, ip_cidr, is_active FROM sys_asterisk_acl_blocks WHERE id = ?");
+        $st->execute([$id]);
+        $row = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$row) {
+            throw new \Exception(t('common.not_found'));
+        }
+
+        $ipCidr = (string) $row['ip_cidr'];
+        $wasActive = ((int) $row['is_active']) === 1;
+
+        $del = $db->prepare("DELETE FROM sys_asterisk_acl_blocks WHERE id = ?");
+        $del->execute([$id]);
+
+        if ($wasActive) {
+            markPendingSync('pjsip_acl', 'asterisk_acl', $ipCidr, "ACL delete: {$ipCidr}", 'delete', $actorId);
+        } elseif (function_exists('writeAuditLog')) {
+            writeAuditLog('fail2ban', 'asterisk_acl', $ipCidr, "ACL delete: {$ipCidr}", 'delete', $actorId);
+        }
+
+        return [
+            'success' => true,
+            'id' => $id,
+            'ip_cidr' => $ipCidr,
+            'message' => sprintf(t('srv_acl.unblocked'), $ipCidr),
+        ];
+    }
+
+    /** Web UI CSRF wrapper around deleteBlock(). */
+    public static function deleteBlockAction(int $id, string $csrf_token = ''): array
+    {
+        return PBXHelper::handleAction($csrf_token, function () use ($id) {
+            $res = self::deleteBlock($id, $_SESSION['user_id'] ?? null);
             return (string) ($res['message'] ?? t('common.done'));
         });
     }

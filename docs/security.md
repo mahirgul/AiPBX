@@ -76,6 +76,12 @@ rule. WebSocket ports are handled separately from these SIP listeners.
 - **Failed registration alarm:** The [Failed registrations](health.md#checks) health check monitors
   Asterisk's security log and alarms in the bell and by e-mail when failed SIP authentication attempts
   exceed the configured threshold (see [PBX fine tuning](pbx-tuning.md#failed-registration-alarm)).
+- **Asterisk PJSIP ACL (`res_pjsip_acl`):** `AsteriskAclService` and `SyncPjsipAcl` enforce SIP-layer
+  IP/CIDR blocking directly inside Asterisk (`pjsip_acl.conf`, `[aipbx-failed-reg-acl]`, reloaded via
+  `res_pjsip_acl.so`) alongside Fail2ban. Managed under *Security → Fail2ban* (`/fail2ban?tab=pjsip_acl`),
+  it supports automatic blocking on failed-registration thresholds with expiry pruning as well as manual
+  block, enable/disable toggle, and deletion, while hard-refusing to block protected safelist addresses
+  (loopback, PJSIP `local_net`, configured trunk hosts, local interfaces, and Fail2ban `ignoreip`).
 
 ## Toll fraud
 

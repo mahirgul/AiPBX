@@ -7,7 +7,7 @@ require_once __DIR__ . '/../services/AsteriskAclService.php';
  * Renders templates/views/fail2ban/index.php.
  * Logic: Fail2banService, AsteriskAclService.
  * POST actions: add_ignoreip, remove_ignoreip, unban_ip, update_jail_config,
- *               save_pjsip_acl, add_acl_block, unblock_acl.
+ *               save_pjsip_acl, add_acl_block, unblock_acl, toggle_acl_block, delete_acl_block.
  * Admins only.
  */
 class Fail2banController extends BaseController
@@ -30,6 +30,8 @@ class Fail2banController extends BaseController
             'save_pjsip_acl' => fn() => AsteriskAclService::saveThresholdSettingsAction($_POST),
             'add_acl_block' => fn() => AsteriskAclService::addManualBlockAction($_POST),
             'unblock_acl' => fn() => AsteriskAclService::unblockAction((int) ($_POST['acl_block_id'] ?? 0), static::csrfToken()),
+            'toggle_acl_block' => fn() => AsteriskAclService::toggleBlockAction((int) ($_POST['acl_block_id'] ?? 0), static::csrfToken()),
+            'delete_acl_block' => fn() => AsteriskAclService::deleteBlockAction((int) ($_POST['acl_block_id'] ?? 0), static::csrfToken()),
         ]);
 
         $jail_names = Fail2banService::listJails();
