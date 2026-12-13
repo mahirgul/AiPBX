@@ -469,5 +469,78 @@ tr.row-dragging { opacity: 0.45; }
     justify-content: center;
 }
 
+/* Reusable semantic surface, callout, and divider helpers replacing legacy inline styles. */
+.ui-surface-box {
+    background: var(--bg-input);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 14px 18px;
+}
+.ui-surface-box-dashed {
+    background: var(--bg-input);
+    border: 1px dashed var(--border-color);
+    border-radius: 6px;
+    padding: 12px;
+}
+.ui-surface-drawer {
+    padding: 20px;
+    border-top: 1px solid var(--border-color);
+    border-bottom: 1px solid var(--border-color);
+    background: var(--bg-input);
+}
+.ui-callout-warn {
+    background: rgba(234, 179, 8, 0.1);
+    border-left: 4px solid var(--warning);
+    padding: 14px 18px;
+    border-radius: 4px;
+}
+.ui-callout-info {
+    background: rgba(59, 130, 246, 0.08);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 10px 14px;
+    font-size: 12.5px;
+    color: var(--text-muted);
+}
+.ui-divider-dashed {
+    margin-top: 20px;
+    border-top: 1px dashed var(--border-color);
+    padding-top: 16px;
+}
+.help-nav-section-label {
+    margin: 12px 10px 4px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    border-top: 1px solid var(--border-color);
+    padding-top: 10px;
+}
+.roles-group-row-sep { border-top: 3px solid var(--border-color); }
+.roles-group-cell {
+    background: var(--bg-body);
+    padding: 10px 16px 8px 16px;
+    border-bottom: 1px solid var(--border-color);
+    user-select: none;
+}
+.roles-group-cell-top { padding-top: 14px; }
+.ql-timeline-dot {
+    position: absolute;
+    left: -31px;
+    top: 6px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--bg-card);
+    border: 2px solid var(--primary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.ql-timeline-dot-inner {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+}
+
 /* A hidden element stays hidden whatever display a class gives it (tab panes, UIHelper.selectTab). */
 [hidden] { display: none !important; }

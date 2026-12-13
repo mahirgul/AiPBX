@@ -48,11 +48,15 @@ class NetworkConfigService
 
     public static function confirm(array $post): array
     {
-        $change = self::status()['change'];
+        $status = self::status();
+        $change = $status['change'];
         $res = self::finish($post, 'confirm', t('netcfg.confirmed'));
         // What still holds the old address follows: phone files, settings, certificate, local name.
         $old = (string) ($change['old_ip'] ?? '');
         $new = (string) ($change['new_ip'] ?? '');
+        if ($new === '' && !empty($change['iface'])) {
+            $new = self::currentIpv4ForInterface($status['interfaces'], (string) $change['iface']);
+        }
         if ($res['success'] && ($change['state'] ?? '') === 'pending' && filter_var($old, FILTER_VALIDATE_IP) && filter_var($new, FILTER_VALIDATE_IP) && $old !== $new) {
             try {
                 NetworkSettingsService::readdress($old, $new, $_SESSION['user_id'] ?? null);
@@ -62,6 +66,27 @@ class NetworkConfigService
             }
         }
         return $res;
+    }
+
+    /**
+     * Extract the first IPv4 address for an interface from status()['interfaces'] (used after DHCP confirm).
+     *
+     * @param list<array<string, mixed>> $interfaces
+     */
+    public static function currentIpv4ForInterface(array $interfaces, string $iface): string
+    {
+        foreach ($interfaces as $entry) {
+            if (($entry['name'] ?? '') !== $iface) {
+                continue;
+            }
+            foreach ((array) ($entry['addresses'] ?? []) as $addr) {
+                $ip = explode('/', (string) $addr, 2)[0];
+                if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+                    return $ip;
+                }
+            }
+        }
+        return '';
     }
 
     public static function revert(array $post): array

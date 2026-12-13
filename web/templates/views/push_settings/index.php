@@ -55,12 +55,12 @@ $apns_on = ($settings['push_apns_enabled'] ?? '0') === '1';
             </div>
         </div>
 
-        <div id="fcmConfigSection"
+        <div id="fcmConfigSection" class="ui-surface-box u-p-20 u-mb-20"
             data-text-sa-loaded="<?php echo htmlspecialchars(t('push.json_sa_loaded')); ?>"
             data-text-gs-loaded="<?php echo htmlspecialchars(t('push.json_gs_loaded')); ?>"
             data-text-gs-pkg-warn="<?php echo htmlspecialchars(t('push.json_gs_pkg_warn')); ?>"
             data-text-json-invalid="<?php echo htmlspecialchars(t('push.json_invalid')); ?>"
-            style="<?php echo ($settings['push_provider'] === 'fcm') ? '' : 'display: none;'; ?> background: var(--bg-surface-secondary, rgba(0,0,0,0.02)); padding: 20px; border-radius: 8px; margin-bottom: 20px; border: 1px solid var(--border-color, #e0e0e0);">
+            style="<?php echo ($settings['push_provider'] === 'fcm') ? '' : 'display: none;'; ?>">
             <div class="u-flex-between u-wrap u-gap-12 u-mb-16">
                 <h4 class="u-m-0 u-primary u-d-flex u-ai-center u-gap-8">
                     <i class="fab fa-google"></i> <?php echo t('push.fcm_title'); ?>
@@ -109,7 +109,7 @@ $apns_on = ($settings['push_apns_enabled'] ?? '0') === '1';
                 <small class="u-hint"><?php echo t('push.sa_hidden'); ?></small>
             </div>
 
-            <div style="margin-top: 20px; border-top: 1px dashed var(--border-color, #ccc); padding-top: 16px;">
+            <div class="ui-divider-dashed">
                 <h5 class="u-m-0 u-mb-8 u-fs-13 u-muted u-uppercase u-letter-spacing-0-5">
                     <i class="fas fa-mobile-alt"></i> <?php echo t('push.client_params'); ?>
                 </h5>
@@ -138,7 +138,7 @@ $apns_on = ($settings['push_apns_enabled'] ?? '0') === '1';
             </div>
         </div>
 
-        <div style="background: var(--bg-surface-secondary, rgba(0,0,0,0.02)); padding: 20px; border-radius: 8px; margin-bottom: 20px; border: 1px solid var(--border-color, #e0e0e0);">
+        <div class="ui-surface-box u-p-20 u-mb-20">
             <h4 class="u-mt-0 u-mb-16 u-primary u-d-flex u-ai-center u-gap-8">
                 <i class="fab fa-apple"></i> <?php echo t('push.apns_title'); ?>
             </h4>

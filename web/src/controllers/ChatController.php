@@ -31,7 +31,7 @@ class ChatController extends BaseController
         $notices = $isAdmin
             ? static::handlePost([
                 'save_chat_settings' => fn() => static::verifyCsrf()
-                    ? ChatSettingsService::saveDeleteWindow($_POST['chat_delete_window_minutes'] ?? '')
+                    ? ChatSettingsService::saveSettings($_POST)
                     : ['success' => false, 'error' => t('common.invalid_csrf')],
             ])
             : ['message' => '', 'error' => ''];
@@ -53,6 +53,8 @@ class ChatController extends BaseController
             'page_title' => $page_title,
             'is_admin' => $isAdmin,
             'delete_window' => ChatSettingsService::deleteWindowMinutes(),
+            'call_max_audio' => ChatSettingsService::callMaxAudio(),
+            'call_max_video' => ChatSettingsService::callMaxVideo(),
         ], ['title' => $page_title] + $notices);
     }
 }

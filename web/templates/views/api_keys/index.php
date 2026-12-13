@@ -44,7 +44,7 @@
 <?php echo uiPageHeaderClose(); ?>
 <?php echo uiHelpBoxOpen('apiKeysHelpBox', t('common.module_guide')); ?><?php echo t('api_keys.help_body'); ?><?php echo uiHelpBoxClose(); ?>
 
-    <div id="createTokenBox" style="display: none; padding: 20px; border-bottom: 1px solid var(--border-color); background: var(--bg-subtle, rgba(2,132,199,0.04));">
+    <div id="createTokenBox" class="ui-surface-drawer" style="display: none;">
         <form method="POST">
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
             <input type="hidden" name="create_api_token" value="1">

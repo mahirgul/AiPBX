@@ -134,7 +134,7 @@ $can_delete = $canDelete ?? false;
 
                 <div class="modal-body">
                     <!-- Quick Templates selector -->
-                    <div class="form-group mb-3" style="background: var(--bg-secondary, #f8f9fa); padding: 12px; border-radius: 6px; border: 1px dashed var(--border-color, #dee2e6);">
+                    <div class="form-group mb-3 ui-surface-box-dashed">
                         <label for="templateSelect" class="font-weight-bold">
                             <i class="fas fa-magic text-warning"></i> <?php echo t('custom_dialplan.quick_templates', 'Hızlı Şablonlar / Hazır PBX Özellikleri'); ?>:
                         </label>

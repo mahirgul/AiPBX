@@ -73,6 +73,14 @@ $delete_window = (int) ($delete_window ?? 0);
                                 <input type="number" id="chat-delete-window" name="chat_delete_window_minutes" class="form-control" min="0" max="<?php echo ChatSettingsService::DELETE_WINDOW_MAX; ?>" step="1" value="<?php echo $delete_window; ?>" required>
                                 <small class="u-hint"><?php echo t('chat.settings_delete_window_help'); ?></small>
                             </div>
+                            <div class="form-group u-mb-12">
+                                <label class="form-label" for="chat-call-max-audio"><?php echo t('chat.settings_call_max_audio', 'Max Audio Group Call Participants'); ?></label>
+                                <input type="number" id="chat-call-max-audio" name="chat_call_max_audio" class="form-control" min="2" max="100" step="1" value="<?php echo (int) ($call_max_audio ?? ChatSettingsService::CALL_MAX_AUDIO_DEFAULT); ?>" required>
+                            </div>
+                            <div class="form-group u-mb-12">
+                                <label class="form-label" for="chat-call-max-video"><?php echo t('chat.settings_call_max_video', 'Max Video Group Call Participants'); ?></label>
+                                <input type="number" id="chat-call-max-video" name="chat_call_max_video" class="form-control" min="2" max="50" step="1" value="<?php echo (int) ($call_max_video ?? ChatSettingsService::CALL_MAX_VIDEO_DEFAULT); ?>" required>
+                            </div>
                             <button type="submit" name="save_chat_settings" value="1" class="btn btn-primary btn-sm">
                                 <i class="fas fa-save" aria-hidden="true"></i> <?php echo t('common.save'); ?>
                             </button>

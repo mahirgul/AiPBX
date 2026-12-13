@@ -51,6 +51,7 @@ class WebWidgetController extends BaseController
             'widgets' => $widgets,
             'modules' => $modules,
             'routes' => WebWidgetService::outboundRoutes(),
+            'timeGroups' => WebWidgetService::timeGroups(),
             'log' => WebWidgetService::recentSessions(50),
         ], ['title' => t('web_widgets.title')] + $notices);
     }

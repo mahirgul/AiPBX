@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/../../src/services/ChatSettingsService.php';
 require_once __DIR__ . '/auth_helper.php';
 mobileApiStart('GET, POST, OPTIONS');
 
@@ -116,6 +117,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'video' => mobileVideoSettings($updated['allowed_phone_mode'] ?? 'both'),
             'conference_prefix' => getConferencePrefix(),
             'chat_calls' => true, // conferences started from a group chat (POST /chat/api/conversations/call)
+            'chat_delete_window_minutes' => ChatSettingsService::deleteWindowMinutes(),
             'conference_rooms' => mobileConferenceRooms()
         ]
     ]);
@@ -137,7 +139,8 @@ mobileJson([
         'allowed_phone_mode' => $details['allowed_phone_mode'] ?? 'both',
         'video' => mobileVideoSettings($details['allowed_phone_mode'] ?? 'both'),
         'conference_prefix' => getConferencePrefix(),
-            'chat_calls' => true, // conferences started from a group chat (POST /chat/api/conversations/call)
+        'chat_calls' => true, // conferences started from a group chat (POST /chat/api/conversations/call)
+        'chat_delete_window_minutes' => ChatSettingsService::deleteWindowMinutes(),
         'conference_rooms' => mobileConferenceRooms()
     ]
 ]);

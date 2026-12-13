@@ -162,5 +162,48 @@ class Coturn(unittest.TestCase):
             with open(target) as stream: self.assertEqual(stream.read(), 'unchanged')
 
 
+class RollbackAndConfirm(unittest.TestCase):
+    def test_live_restore_reapplies_ip_routes_policy_and_dns(self):
+        calls = []
+        def fake_run(cmd, check=True):
+            calls.append(cmd)
+            return SimpleNamespace(returncode=0, stdout='', stderr='')
+
+        snap = {
+            'iface': 'eth0',
+            'addresses': ['10.23.3.70/24'],
+            'routes': [{'dst': 'default', 'gateway': '10.23.3.1'}],
+            'table_routes': [{'dst': 'default', 'gateway': '10.23.3.1'}],
+            'rules': ['10.23.3.70'],
+            'dns': ['1.1.1.1', '8.8.8.8'],
+        }
+        with patch.object(nc, 'run', side_effect=fake_run), \
+             patch.object(nc, 'table_of', return_value=150), \
+             patch.object(nc.shutil, 'which', return_value='/usr/bin/resolvectl'):
+            nc.live_restore(snap)
+
+        self.assertIn(['ip', 'addr', 'add', '10.23.3.70/24', 'dev', 'eth0'], calls)
+        self.assertIn(['ip', 'route', 'replace', 'default', 'via', '10.23.3.1', 'dev', 'eth0'], calls)
+        self.assertIn(['ip', 'route', 'replace', 'default', 'via', '10.23.3.1', 'dev', 'eth0', 'table', '150'], calls)
+        self.assertIn(['ip', 'rule', 'add', 'from', '10.23.3.70', 'table', '150'], calls)
+        self.assertIn(['resolvectl', 'dns', 'eth0', '1.1.1.1', '8.8.8.8'], calls)
+
+    def test_cmd_confirm_runs_synchronously_and_marks_confirmed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            state_file = temp + '/state.json'
+            with patch.object(nc, 'STATE_DIR', temp), \
+                 patch.object(nc, 'STATE', state_file), \
+                 patch.object(nc, 'BACKUP', temp + '/backup'), \
+                 patch.object(nc, 'stop_timer') as stop_timer, \
+                 patch.object(nc, 'refresh_coturn', return_value=False):
+                nc.save_state({'state': 'pending', 'iface': 'eth0', 'old_ip': '10.23.3.70', 'new_ip': '10.23.3.80'})
+                nc.cmd_confirm([])
+                stop_timer.assert_called_once()
+                final = nc.load_state()
+                self.assertEqual(final['state'], 'confirmed')
+                self.assertEqual(final['old_ip'], '10.23.3.70')
+                self.assertEqual(final['new_ip'], '10.23.3.80')
+
+
 if __name__ == '__main__':
     unittest.main()

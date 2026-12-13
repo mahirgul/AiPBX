@@ -533,18 +533,15 @@ function check_conventions(): void
     // 0c) No fixed inline styles in views: that is how every page came to differ. Allowed: display, which
     //     scripts toggle, CSS custom-property declarations (--foo: val), and values PHP computes.
     $n++;
-    $varLegacyViews = ['api_keys', 'blacklist', 'custom_dialplan', 'google_integration', 'help', 'outbound_routes', 'push_settings', 'queue_logs', 'reverse_proxy', 'roles', 'scheduled_tasks', 'webhooks'];
     foreach (glob(SMOKE_ROOT . '/templates/views/*/*.php') ?: [] as $f) {
         if (in_array(basename($f), ['lobby.php', 'try.php'], true) || basename(dirname($f)) === 'ui_kit') {
             continue;
         }
-        $viewDir = basename(dirname($f));
         $html = (string) preg_replace(['/<script\b.*?<\/script>/si', '/<style\b.*?<\/style>/si', '/<\?(php|=).*?\?>/s'], ['', '', '@php@'], (string) file_get_contents($f));
         if (preg_match_all('/<[a-zA-Z][^<>]*?\sstyle="([^"@]*)"/', $html, $m)) {
             foreach ($m[1] as $style) {
                 $isCustomPropDecl = preg_match('/^\s*--[\w-]+\s*:/', $style) === 1;
-                $isLegacyVarRead = str_contains($style, 'var(--') && in_array($viewDir, $varLegacyViews, true);
-                if (!preg_match('/^\s*(display:\s*[\w-]+;?\s*)?$/', $style) && !str_contains($style, 'url(') && !$isCustomPropDecl && !$isLegacyVarRead) {
+                if (!preg_match('/^\s*(display:\s*[\w-]+;?\s*)?$/', $style) && !str_contains($style, 'url(') && !$isCustomPropDecl) {
                     fail('conventions', $rel($f), "inline style \"{$style}\": use a class, see assets/css/ui/utilities.css");
                 }
             }

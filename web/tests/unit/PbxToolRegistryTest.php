@@ -23,7 +23,7 @@ final class PbxToolRegistryTest extends TestCase
     {
         $all = PbxToolRegistry::all();
         $names = array_column($all, 'name');
-        $this->assertSame(['find_person', 'extension_state', 'transfer_call', 'leave_message', 'reminder_create', 'wakeup_call', 'reminder_list', 'reminder_cancel', 'set_dnd', 'set_forward', 'queue_pause', 'my_missed_calls', 'my_voicemails', 'send_dtmf', 'collect_dtmf', 'dial_and_navigate'], $names);
+        $this->assertSame(['find_person', 'extension_state', 'transfer_call', 'leave_message', 'reminder_create', 'wakeup_call', 'reminder_list', 'reminder_cancel', 'set_dnd', 'set_forward', 'queue_pause', 'my_missed_calls', 'my_voicemails', 'send_dtmf', 'collect_dtmf', 'dial_and_navigate', 'appointment_check_availability', 'appointment_book', 'appointment_list', 'appointment_cancel'], $names);
 
         $sub = PbxToolRegistry::forEnabled(['find_person', 'leave_message', 'nonexistent']);
         $this->assertSame(['find_person', 'leave_message'], array_column($sub, 'name'));

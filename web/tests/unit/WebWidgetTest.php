@@ -371,7 +371,29 @@ final class WebWidgetTest extends TestCase
     public function testPublicConfigHasNoSecrets(): void
     {
         $cfg = WebWidgetService::publicConfig($this->widget());
-        $this->assertSame(['call', 'callback', 'button_text', 'color', 'position', 'language', 'ask_name', 'max_seconds', 'jssip'], array_keys($cfg));
+        $this->assertSame(['call', 'callback', 'button_text', 'color', 'position', 'language', 'ask_name', 'is_offline', 'offline_message', 'max_seconds', 'jssip'], array_keys($cfg));
         $this->assertSame('https://pbx.test.example/assets/js/jssip.min.js', $cfg['jssip']);
+        $this->assertFalse($cfg['is_offline']);
+    }
+
+    public function testOfficeHoursMarksWidgetOfflineOutsideTimeGroup(): void
+    {
+        $today = date('Y-m-d');
+        $holidays = json_encode([['date' => $today, 'name' => 'Test Holiday']]);
+        $this->db->prepare("INSERT INTO pbx_time_groups (title, time_start, time_end, days_of_week, holidays_json, is_active) VALUES ('ClosedTestTG', '09:00', '18:00', '*', ?, 1)")
+            ->execute([$holidays]);
+        $tgId = (int) $this->db->lastInsertId();
+
+        try {
+            $w = $this->widget([
+                'time_group_id' => $tgId,
+                'offline_message' => 'Closed right now.',
+            ]);
+            $cfg = WebWidgetService::publicConfig($w);
+            $this->assertTrue($cfg['is_offline']);
+            $this->assertSame('Closed right now.', $cfg['offline_message']);
+        } finally {
+            $this->db->prepare('DELETE FROM pbx_time_groups WHERE id = ?')->execute([$tgId]);
+        }
     }
 }

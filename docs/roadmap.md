@@ -49,7 +49,7 @@ Consolidated from `IDEAS.md` so all open plans and research notes live in one pl
 - **Remaining comparison items (Issabel & voice-agent research).** Most items from earlier comparisons (call parking, Follow Me, holiday calendars, shared phonebook/LDAP, CNAM, searchable CDR transcripts, built-in AI assistant) are shipped:
   - ~~Paging & intercom, day/night switch with a phone key, queue priorities, wake-up calls, voicemail blasting, and outbound route PIN codes.~~ *(Done: added **Paging & Intercom** `/paging` & `*54`, **Voicemail Blast** `/voicemail-blast`, **Day/Night override + BLF hint** `TC<id>` / `*28<id>`, **Queue Priorities** `pbx_queue_priority` in `20261121130000`, **Wake-Up phone self-service** `*88` + interactive answer snooze, and encrypted **Outbound Route PIN codes** using `Authenticate()`.)* Open candidates: monthly minutes/cost limits per trunk.
   - Writing custom lines into queue log, shared contacts in mobile apps *(Asterisk log viewer with log level is shipped in `AsteriskLogController`)*.
-  - Appointments with calendar clash checks, outbound confirmation calls, and multi-assistant hand-over.
+  - ~~Appointments with calendar clash checks~~ *(Done: `pbx_appointments` table, `AppointmentService` with `FOR UPDATE` clash guard, and Voice AI tools `appointment_check_availability`, `appointment_book`, `appointment_list`, `appointment_cancel`)*; outbound confirmation calls remain an open candidate *(multi-assistant hand-over is shipped via `transfer_assistant`)*.
 
 ## Delivered updates (reviewed 19 November 2026)
 
@@ -208,11 +208,9 @@ checks.
 
 ---
 
-#### 3.3 Group voice call from chat
+#### 3.3 Group voice call from chat — delivered
 
-A conference room per chat group (hidden number), started from the mobile app; membership is checked
-before joining; the group gets a "call started — join" message and a push notification, members join
-when they want (no ringing everyone).
+A conference room per chat group (hidden number), started from the web portal, Android, or iOS app; membership is checked before joining; the group gets a "call started — join" message and a push notification, members join when they want (no ringing everyone), with configurable max audio/video participant limits under Chat settings.
 
 #### 3.3 Community plugins — delivered
 
@@ -232,8 +230,8 @@ Also waiting: per-domain apply of pending changes (#120).
 
 | # | Item | Issue | Size |
 |---|------|-------|------|
-| 1 | [Website call widget](#1-website-call-widget) and WordPress plugin | [#14](https://github.com/mahirgul/AiPBX/issues/14) | large |
-| 2 | [Delete chat messages and attachments](#2-delete-chat-messages-and-attachments) | [#15](https://github.com/mahirgul/AiPBX/issues/15) | medium |
+| 1 | [Website call widget](#1-website-call-widget) and WordPress plugin (incl. CDR attribution, outside-office-hours message, shortcode override) | [#14](https://github.com/mahirgul/AiPBX/issues/14) | done |
+| 2 | [Delete chat messages and attachments](#2-delete-chat-messages-and-attachments) (incl. admin delete window, audit log, web/Android/iOS) | [#15](https://github.com/mahirgul/AiPBX/issues/15) | done |
 | 3 | [S3 storage for chat attachments](#3-s3-storage-for-chat-attachments): done, see [File storage](file-storage.md) | [#15](https://github.com/mahirgul/AiPBX/issues/15) | done |
 | 4 | [Video calls](#4-video-calls): web phone, Android, iOS and desk video phones done (1.22/1.50), see [Video calls](video-calls.md) | [#15](https://github.com/mahirgul/AiPBX/issues/15) | done |
 | 5 | [Local AI models](#5-local-ai-models-embeddinggemma-2-ema-lightning) (EmbeddingGemma 2, EMA Lightning): steps 0–1 in [Local AI models](local-ai.md) | | large, in steps |
@@ -244,7 +242,7 @@ Also waiting: per-domain apply of pending changes (#120).
 | 10 | [DHCP and TFTP management](#10-dhcp-and-tftp-management): first version in [Network services](network-services.md) | | medium |
 | 11 | [Visual IVR editor](#11-visual-ivr-editor) (later) | [#16](https://github.com/mahirgul/AiPBX/issues/16) | large |
 | 12 | [Server address change in one step](#12-server-address-change-in-one-step): done (1.33.0), see [Network settings](network-settings.md) | | done |
-| 13 | [Network settings page](#13-network-settings-page): done (1.33.0) except changing the server's own address (netplan) | | medium |
+| 13 | [Network settings page](#13-network-settings-page): done including rollback-guarded IP/gateway/DNS apply (`aipbx-netcfg`) & live countdown | | done |
 | 14 | [Menu reorganisation](#14-menu-reorganisation): done (1.33.0) | | done |
 
 Done recently: website call widget with the call-back form and a WordPress plugin ([Website call widget](web-widgets.md)); phone provisioning with key layouts (1.7.0, [Phones](phones.md)); deleting chat messages and the `_.` dialplan clean-up (1.7.0); busy lamps on desk phones for colleagues, do-not-disturb, forwarding and queue login, BLF pickup and the voicemail lamp (1.6.5–1.6.6, see [Busy lamps](blf.md)); e-mail templates (1.6.0), Android full-screen calls, call history clean-up and
@@ -468,7 +466,7 @@ Structured implementation phases for AiPBX AI (`ai-apps`, Cloud AI, CDR AI, and 
 **Phase 2 — Medium term (Next-generation voice assistant — next up):**
 4. **External AI voice agent destination** *(SIP version built after 1.79.3 and removed in 1.82: no one used it)*.
 5. **Multi-turn dialogue + tool calling** *(done after 1.79.3: Conversation mode of voice requests, lookups as tools, [ai-apps.md](ai-apps.md#conversation))*: Upgrade single-turn `voice_requests` flows (ask → listen → match intent) to session-memory conversations capable of invoking CRM/calendar/REST API endpoints mid-call and speaking the results.
-6. **Streaming STT and barge-in** *(barge-in done after 1.79.3, a setting per voice-requests application; streaming STT not yet)*: Reduce turn latency (`0.8 s` end-of-speech silence wait) via streaming STT (Deepgram / OpenAI Realtime / streaming Vosk) and `AudioSocket` barge-in so caller speech interrupts TTS playback immediately.
+6. **Streaming STT and barge-in** *(done: barge-in per voice-requests application + Deepgram WebSocket streaming STT with `speech_final` / `UtteranceEnd` endpointing and OpenAI Realtime support)*: Reduce turn latency (`0.8 s` end-of-speech silence wait) via streaming STT (Deepgram / OpenAI Realtime) and `AudioSocket` barge-in so caller speech interrupts TTS playback immediately.
 
 **Phase 3 — Advanced (Call center automation):**
 7. **Outbound AI campaigns (`auto-dialer` + `ai-apps`)** *(done: auto-dialer plugin 1.2.0, [auto-dialer.md](auto-dialer.md#ai-campaigns))*: Combine appointment confirmations, payment/balance notifications, and survey calls with the existing auto-dialer.
@@ -641,8 +639,7 @@ register to the old address, the portal's certificate no longer matches.
 
 ## 13. Network settings page
 
-**Done in 1.33.0** (*Network → Network settings*), except the last point: changing the
-server's own address, gateway and DNS with a roll-back is still open. Planned 2026-10-16. Network settings are spread over *Asterisk settings* (external IP, local
+**Done** (*Network → Network settings*): includes rollback-guarded IP/gateway/DNS changes via `aipbx-netcfg` across netplan, NetworkManager, and live interfaces (with automatic 2-minute revert timer, DNS/policy-route restore, live portal countdown, and automatic `aipbx-readdress` on confirm). Network settings are spread over *Asterisk settings* (external IP, local
 networks, RTP ports), *Phones → Provisioning settings* (addresses for the phones, allowed networks)
 and *Network services*. One page collects them:
 

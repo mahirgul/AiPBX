@@ -196,7 +196,7 @@ $formatDuration = function(int $seconds): string {
                                             <span class="badge badge-secondary u-fs-10" title="<?php echo t('cdr_reports.locked_tooltip'); ?>"><i class="fas fa-lock"></i></span>
                                         <?php endif; ?>
                                     <?php endif; ?>
-                                    <code style="font-size: 11px; color: var(--text-muted); background: var(--bg-hover, rgba(0,0,0,0.03)); padding: 2px 6px; border-radius: 4px;" title="Call ID: <?php echo htmlspecialchars($c['call_id']); ?>">
+                                    <code class="u-fs-11 u-muted u-bg-bg-input u-p-2-8 u-r-4" title="Call ID: <?php echo htmlspecialchars($c['call_id']); ?>">
                                         <?php echo htmlspecialchars(strlen($c['call_id']) > 16 ? substr($c['call_id'], 0, 16) . '…' : $c['call_id']); ?>
                                     </code>
                                 </td>
@@ -230,8 +230,8 @@ $formatDuration = function(int $seconds): string {
                                             <?php foreach ($c['steps'] as $step): ?>
                                                 <div class="u-relative u-mb-10">
                                                     <!-- Node dot -->
-                                                    <div style="position: absolute; left: -31px; top: 6px; width: 14px; height: 14px; border-radius: 50%; background: var(--bg-card); border: 2px solid <?php echo $step['node_color']; ?>; display: flex; align-items: center; justify-content: center;">
-                                                        <div style="width: 6px; height: 6px; border-radius: 50%; background: <?php echo $step['node_color']; ?>;"></div>
+                                                    <div class="ql-timeline-dot" style="border-color: <?php echo $step['node_color']; ?>;">
+                                                        <div class="ql-timeline-dot-inner" style="background: <?php echo $step['node_color']; ?>;"></div>
                                                     </div>
 
                                                     <!-- Step card -->
