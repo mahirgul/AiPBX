@@ -3,8 +3,10 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__, 3) . '/web/src/core/ApiRequestContext.php';
+require_once dirname(__DIR__, 3) . '/web/src/audit_log.php';
 require_once dirname(__DIR__) . '/PbxMcpAccess.php';
 require_once dirname(__DIR__) . '/PbxMcpOAuth.php';
+require_once dirname(__DIR__) . '/PbxMcpCallControl.php';
 
 return static function (string $subPath, array $settings): void {
     $oauth = PbxMcpOAuth::configuration();
@@ -56,8 +58,33 @@ return static function (string $subPath, array $settings): void {
     }
 
     require_once dirname(__DIR__) . '/PbxMcpServer.php';
-    $selection = PbxMcpAccess::effectiveSelection(PbxMcpQueries::savedToolSelection(), ApiRequestContext::grantedScopes());
-    [$status, $response] = PbxMcpServer::dispatch($body, $_SERVER['HTTP_MCP_PROTOCOL_VERSION'] ?? '', $selection, $principal);
+    $peek = json_decode($body, false, 32);
+    $peekMethod = ($peek instanceof stdClass && is_string($peek->method ?? null)) ? $peek->method : '';
+    $peekTool = ($peekMethod === 'tools/call' && ($peek->params ?? null) instanceof stdClass && is_string($peek->params->name ?? null))
+        ? $peek->params->name
+        : '';
+    $tokenRow = ApiRequestContext::tokenRow();
+    $callerBucket = $principal !== null ? 'oauth' : 'client';
+    $callerIdentity = $principal !== null
+        ? 'user:' . (int) $principal['user_id']
+        : ($tokenRow !== null ? 'token:' . (int) $tokenRow['id'] : 'ip:' . getClientIP());
+    if ($peekMethod === 'tools/list') {
+        ApiRequestContext::rateLimitClient('mcp-disc:' . $callerIdentity, 30, true, $callerBucket);
+    } elseif ($peekTool === 'propose_extension_dnd') {
+        ApiRequestContext::rateLimitClient('mcp-write:' . $callerIdentity, 10, true, $callerBucket);
+    } elseif (isset(PbxMcpCallControl::TOOLS[$peekTool])) {
+        ApiRequestContext::rateLimitClient('mcp-call:' . $callerIdentity, 20, true, $callerBucket);
+    }
+
+    $grantedScopes = $principal !== null ? (is_array($principal['scopes'] ?? null) ? $principal['scopes'] : []) : ApiRequestContext::grantedScopes();
+    $selection = PbxMcpAccess::effectiveSelection(PbxMcpQueries::savedToolSelection(), $grantedScopes);
+    [$status, $response] = PbxMcpServer::dispatch($body, $_SERVER['HTTP_MCP_PROTOCOL_VERSION'] ?? '', $selection, $principal, $grantedScopes, $callerIdentity);
+    if ($peekMethod === 'tools/call' && $peekTool !== '' && ($status === 403 || $status === 200)) {
+        $auditEntity = substr(preg_replace('/[^A-Za-z0-9._-]/', '_', $peekTool) ?: 'unknown', 0, 100);
+        $auditUserId = $principal !== null ? (int) $principal['user_id'] : null;
+        $auditAction = $status === 403 ? 'mcp_denied' : ((!empty($response['result']['isError']) || isset($response['error'])) ? 'mcp_error' : 'mcp_call');
+        writeAuditLog('plugins', 'mcp_tool', $auditEntity, 'MCP tool ' . $auditEntity . ' (' . $callerIdentity . ')', $auditAction, $auditUserId);
+    }
     if ($status === 403 && $principal !== null) {
         PbxMcpOAuth::challenge(403, 'insufficient_scope', PbxMcpOAuth::READ . ' ' . $response['error']['data']['required_scope']);
     }

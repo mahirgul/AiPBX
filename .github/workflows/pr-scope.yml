@@ -13,14 +13,19 @@ on:
   pull_request_target:
     types: [opened, synchronize, reopened, edited]
 
-permissions:
-  contents: read
-  pull-requests: write
-  issues: write
+permissions: {}
+
+concurrency:
+  group: pr-scope-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   scope:
+    permissions:
+      pull-requests: write
+      issues: write
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     # The maintainer's own PRs and bots are not checked.
     if: github.event.pull_request.user.login != github.repository_owner && github.event.pull_request.user.type != 'Bot'
     steps:

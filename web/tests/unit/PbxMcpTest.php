@@ -35,6 +35,8 @@ final class PbxMcpTest extends TestCase
         self::assertSame(400, PbxMcpServer::dispatch('[]', '')[0]);
         self::assertSame(400, PbxMcpServer::dispatch('{"jsonrpc":"2.0","id":null,"method":"ping"}', '')[0]);
         self::assertSame(400, PbxMcpServer::dispatch('{"jsonrpc":"2.0","id":1,"method":"ping"}', 'unsupported')[0]);
+        self::assertSame(-32602, $this->dispatch('initialize', ['protocolVersion' => ''])[1]['error']['code']);
+        self::assertSame(-32602, $this->dispatch('initialize', ['protocolVersion' => str_repeat('2', 33)])[1]['error']['code']);
         self::assertSame(-32601, $this->dispatch('unknown')[1]['error']['code']);
         self::assertSame(-32602, $this->dispatch('tools/call', ['name' => 'update_extension'])[1]['error']['code']);
         foreach ([

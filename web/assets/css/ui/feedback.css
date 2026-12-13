@@ -30,7 +30,7 @@
     display: none;
     align-items: center;
     justify-content: center;
-    z-index: 1150;
+    z-index: 1600;
     backdrop-filter: blur(8px);
 }
 
@@ -52,6 +52,7 @@
     width: 90%;
     max-width: 800px;
     max-height: 90vh;
+    max-height: 90dvh;
     display: flex;
     flex-direction: column;
     box-shadow: var(--card-shadow);
@@ -112,7 +113,7 @@
     flex-direction: column-reverse;
     align-items: center;
     gap: 6px;
-    z-index: 1200;
+    z-index: 1650;
     pointer-events: none;
 }
 
@@ -185,4 +186,14 @@
 .footer-center-toast .toast-close-btn:hover {
     background: var(--bg-card-hover, rgba(148, 163, 184, 0.15));
     color: var(--text-main);
+}
+
+@media (max-width: 640px) {
+    .footer-center-toast {
+        white-space: normal;
+        word-break: break-word;
+        line-height: 1.35;
+        padding: 8px 12px 8px 14px;
+        border-radius: 14px;
+    }
 }

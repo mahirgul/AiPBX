@@ -452,5 +452,22 @@ tr.row-dragging { opacity: 0.45; }
 /* A plain link in a page. Without this it was the browser's dark blue, hard to read on the dark theme. */
 .content-area a:not(.btn):not([class*="tab"]):not(.nav-link) { color: var(--primary); }
 
+/* Profile photo preview (security settings page). */
+.security-avatar-img,
+.security-avatar-placeholder {
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    border: 2px solid var(--border-color);
+    flex-shrink: 0;
+}
+.security-avatar-img { object-fit: cover; }
+.security-avatar-placeholder {
+    background: var(--bg-input);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
 /* A hidden element stays hidden whatever display a class gives it (tab panes, UIHelper.selectTab). */
 [hidden] { display: none !important; }

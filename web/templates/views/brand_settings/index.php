@@ -282,19 +282,19 @@
 
                 <div class="form-group">
                     <label class="form-label" for="ui_icon_style_select"><i class="fas fa-icons"></i> <?php echo htmlspecialchars(t('brand_settings.layout_style_label', 'Icons, Menu Display & Avatar')); ?><?php echo uiHint(t('brand_settings.layout_style_help', "Minimal uses icon-only menus by default. Gravatar loads the photo from each user's email on gravatar.com.")); ?><a href="https://gravatar.com" target="_blank" rel="noopener noreferrer" class="ui-hint-icon" data-tip="Gravatar.com" aria-label="Gravatar.com"><i class="fas fa-external-link-alt" aria-hidden="true"></i></a></label>
-                    <div class="u-d-flex u-gap-10" style="flex-wrap:wrap;">
-                        <select name="ui_icon_style" id="ui_icon_style_select" class="form-control" style="flex:1; min-width:140px;">
+                    <div class="u-d-flex u-gap-10 u-wrap">
+                        <select name="ui_icon_style" id="ui_icon_style_select" class="form-control u-flex-1 u-minw-140">
                             <option value="theme" <?php echo $activeIconStylePref === 'theme' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('brand_settings.layout_icon_theme', 'Icons: Theme default')); ?></option>
                             <option value="color" <?php echo $activeIconStylePref === 'color' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('brand_settings.layout_icon_color', 'Icons: Multicolor')); ?></option>
                             <option value="monochrome" <?php echo $activeIconStylePref === 'monochrome' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('brand_settings.layout_icon_mono', 'Icons: Monochrome')); ?></option>
                         </select>
-                        <select name="ui_menu_display" id="ui_menu_display_select" class="form-control" style="flex:1; min-width:150px;">
+                        <select name="ui_menu_display" id="ui_menu_display_select" class="form-control u-flex-1 u-minw-160">
                             <option value="theme" <?php echo $activeMenuDisplayPref === 'theme' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('brand_settings.layout_menu_theme', 'Menu: Theme default')); ?></option>
                             <option value="both" <?php echo $activeMenuDisplayPref === 'both' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('brand_settings.layout_menu_both', 'Menu: Icon + Text')); ?></option>
                             <option value="icon_only" <?php echo $activeMenuDisplayPref === 'icon_only' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('brand_settings.layout_menu_icon', 'Menu: Icon only')); ?></option>
                             <option value="text_only" <?php echo $activeMenuDisplayPref === 'text_only' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('brand_settings.layout_menu_text', 'Menu: Text only')); ?></option>
                         </select>
-                        <select name="ui_avatar_mode" id="ui_avatar_mode_select" class="form-control" style="flex:1; min-width:140px;">
+                        <select name="ui_avatar_mode" id="ui_avatar_mode_select" class="form-control u-flex-1 u-minw-140">
                             <option value="initials" <?php echo $activeAvatarModePref === 'initials' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('brand_settings.layout_avatar_initials', 'Avatar: Initials')); ?></option>
                             <option value="gravatar" <?php echo $activeAvatarModePref === 'gravatar' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('brand_settings.layout_avatar_gravatar', 'Avatar: Gravatar')); ?></option>
                             <option value="icon" <?php echo $activeAvatarModePref === 'icon' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('brand_settings.layout_avatar_icon', 'Avatar: Classic icon')); ?></option>
@@ -304,8 +304,8 @@
             </div>
 
             <div class="u-mt-20">
-                <div class="u-d-flex u-ai-center u-jc-between u-mb-10 u-gap-10" style="flex-wrap:wrap;">
-                    <label class="form-label" style="margin:0;"><i class="fas fa-th-large"></i> <?php echo htmlspecialchars(t('brand_settings.layout_slots_title', 'Module Slot Placement')); ?><?php echo uiHint(t('brand_settings.layout_slots_help', 'Place each module in any Header, Left, Right, or Footer slot. The center Content area is always fixed.')); ?></label>
+                <div class="u-d-flex u-ai-center u-jc-space-between u-mb-10 u-gap-10 u-wrap">
+                    <label class="form-label u-m-0"><i class="fas fa-th-large"></i> <?php echo htmlspecialchars(t('brand_settings.layout_slots_title', 'Module Slot Placement')); ?><?php echo uiHint(t('brand_settings.layout_slots_help', 'Place each module in any Header, Left, Right, or Footer slot. The center Content area is always fixed.')); ?></label>
                     <div class="u-d-flex u-ai-center u-gap-8">
                         <button type="button" class="btn btn-xs btn-secondary btn-icon btn-compact-icon" onclick="openSlotDiagramModal()" data-tip="<?php echo htmlspecialchars(t('brand_settings.layout_show_diagram', 'Show Layout Diagram'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('brand_settings.layout_show_diagram', 'Show Layout Diagram'), ENT_QUOTES); ?>">
                             <i class="fas fa-sitemap" aria-hidden="true"></i>
@@ -327,9 +327,9 @@
                     <?php foreach (LayoutThemeService::WIDGETS as $widgetId => $widgetLabel):
                         $currentSlot = LayoutThemeService::findWidgetSlot($effectiveSlots, $widgetId) ?? 'hidden';
                     ?>
-                    <div class="u-d-flex u-ai-center u-jc-between u-gap-10 u-p-10 u-bg-bg-input u-bd-1-solid-border-color u-r-8">
+                    <div class="u-d-flex u-ai-center u-jc-space-between u-gap-10 u-p-10 u-bg-bg-input u-bd-1-solid-border-color u-r-8">
                         <span class="u-fs-13 u-fw-600"><?php echo htmlspecialchars($widgetLabel); ?></span>
-                        <select name="ui_widget_slot[<?php echo htmlspecialchars($widgetId); ?>]" id="ui_slot_<?php echo htmlspecialchars($widgetId); ?>" class="form-control form-control-sm" style="max-width: 230px;">
+                        <select name="ui_widget_slot[<?php echo htmlspecialchars($widgetId); ?>]" id="ui_slot_<?php echo htmlspecialchars($widgetId); ?>" class="form-control form-control-sm u-maxw-240">
                             <?php foreach ($slotGroups as $groupName => $groupSlots): ?>
                                 <optgroup label="<?php echo htmlspecialchars($groupName); ?>">
                                     <?php foreach ($groupSlots as $slotKey => $slotTitle): ?>
@@ -351,17 +351,17 @@
     </div>
     </div>
 
-    <div id="slotDiagramModal" class="modal" style="display:none; position:fixed; inset:0; z-index:9998; background:rgba(15,23,42,0.72); align-items:center; justify-content:center; padding:16px;" onclick="if(event.target===this) closeSlotDiagramModal();">
-        <div class="card" style="max-width:980px; width:100%; max-height:92vh; overflow-y:auto; margin:0; padding:20px; border-radius:12px; box-shadow:0 20px 50px rgba(0,0,0,0.35);">
-            <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px;">
-                <h3 style="margin:0; font-size:17px; display:flex; align-items:center; gap:8px;">
-                    <i class="fas fa-sitemap" style="color:var(--primary);"></i>
+    <div id="slotDiagramModal" class="modal-overlay" style="display: none;" onclick="if(event.target===this) closeSlotDiagramModal();">
+        <div class="modal-card u-maxw-960">
+            <div class="modal-header">
+                <h3 class="u-m-0 u-fs-16 u-d-flex u-ai-center u-gap-8">
+                    <i class="fas fa-sitemap u-primary" aria-hidden="true"></i>
                     <?php echo htmlspecialchars(t('brand_settings.layout_diagram_title', 'Layout Slot Diagram')); ?>
                 </h3>
-                <button type="button" onclick="closeSlotDiagramModal()" class="btn btn-xs btn-secondary" style="border:none; background:transparent; font-size:16px; cursor:pointer;" aria-label="Close">✕</button>
+                <button type="button" onclick="closeSlotDiagramModal()" class="btn btn-xs btn-secondary btn-icon btn-compact-icon" aria-label="<?php echo htmlspecialchars(t('common.close', 'Close'), ENT_QUOTES); ?>"><i class="fas fa-times" aria-hidden="true"></i></button>
             </div>
-            <div style="text-align:center;">
-                <img src="<?php echo asset('/assets/images/cms_slot_layout_diagram_' . $_diagramLang . '.svg'); ?>" alt="<?php echo htmlspecialchars(t('brand_settings.layout_diagram_title', 'Layout Slot Diagram')); ?>" style="max-width:100%; height:auto; border-radius:10px; border:1px solid var(--border-color);">
+            <div class="modal-body u-ta-center">
+                <img src="<?php echo asset('/assets/images/cms_slot_layout_diagram_' . $_diagramLang . '.svg'); ?>" alt="<?php echo htmlspecialchars(t('brand_settings.layout_diagram_title', 'Layout Slot Diagram')); ?>" class="u-maxw-100pc u-h-auto u-r-12 u-bd-1-solid-border-color">
             </div>
         </div>
     </div>

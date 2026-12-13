@@ -10,6 +10,7 @@ final class PbxMcpOAuth
     public const PROPOSE = 'mcp:propose';
     public const CDR = 'mcp:cdr';
     public const RECORDINGS = 'mcp:recordings';
+    public const CALL_CONTROL = 'mcp:call_control';
     public const PATH = '/api/plugins/pbx-mcp';
     public const METADATA_PATH = '/.well-known/oauth-protected-resource' . self::PATH;
 
@@ -39,7 +40,7 @@ final class PbxMcpOAuth
     {
         return [
             'resource' => $config['resource'], 'authorization_servers' => [$config['issuer']],
-            'scopes_supported' => [self::READ, self::PROPOSE, self::CDR, self::RECORDINGS], 'bearer_methods_supported' => ['header'],
+            'scopes_supported' => [self::READ, self::PROPOSE, self::CDR, self::RECORDINGS, self::CALL_CONTROL], 'bearer_methods_supported' => ['header'],
         ];
     }
 
@@ -49,6 +50,7 @@ final class PbxMcpOAuth
             'call_history' => self::CDR,
             'recording_search' => self::RECORDINGS,
             'propose_extension_dnd' => self::PROPOSE,
+            'call_originate', 'call_transfer', 'call_park', 'call_hangup' => self::CALL_CONTROL,
             default => null,
         };
     }
@@ -60,13 +62,14 @@ final class PbxMcpOAuth
 
     public static function challenge(int $status = 401, string $error = '', string $scope = self::READ): never
     {
+        $sanitize = static fn(string $v): string => str_replace(["\r", "\n", '"', '\\'], '', $v);
         $parameters = [];
         if ($error !== '') {
-            $parameters[] = 'error="' . $error . '"';
+            $parameters[] = 'error="' . $sanitize($error) . '"';
         }
         if (self::configuration() !== null) {
-            $parameters[] = 'resource_metadata="' . rtrim(ForgotPasswordService::portalUrl(), '/') . self::METADATA_PATH . '"';
-            $parameters[] = 'scope="' . $scope . '"';
+            $parameters[] = 'resource_metadata="' . $sanitize(rtrim(ForgotPasswordService::portalUrl(), '/') . self::METADATA_PATH) . '"';
+            $parameters[] = 'scope="' . $sanitize($scope) . '"';
         }
         header('WWW-Authenticate: Bearer' . ($parameters === [] ? '' : ' ' . implode(', ', $parameters)));
         ApiResponse::error($status === 403 ? 'FORBIDDEN_SCOPE' : ($error === '' ? 'UNAUTHORIZED' : 'INVALID_TOKEN'), 'MCP authorization is required.', $status);
@@ -110,9 +113,13 @@ final class PbxMcpOAuth
     private static function introspect(string $token, array $config): array
     {
         $curl = curl_init($config['endpoint']);
+        if ($curl === false) {
+            ApiResponse::error('OAUTH_UNAVAILABLE', 'The MCP authorization server is unavailable.', 503);
+        }
         $body = '';
         curl_setopt_array($curl, [
             CURLOPT_PROTOCOLS => CURLPROTO_HTTPS, CURLOPT_FOLLOWLOCATION => false, CURLOPT_PROXY => '',
+            CURLOPT_SSL_VERIFYPEER => true, CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_CONNECTTIMEOUT_MS => 1000, CURLOPT_TIMEOUT_MS => 2000, CURLOPT_HTTPAUTH => CURLAUTH_BASIC,
             CURLOPT_USERPWD => urlencode($config['client']) . ':' . urlencode($config['secret']),
             CURLOPT_POSTFIELDS => http_build_query(['token' => $token, 'token_type_hint' => 'access_token']),
@@ -137,7 +144,8 @@ final class PbxMcpOAuth
         $audience = $claims['aud'] ?? [];
         $subject = $claims['sub'] ?? null;
         $ttl = $claims['exp'] ?? 0;
-        if (($claims['active'] ?? false) !== true || ($claims['iss'] ?? '') !== $config['issuer']
+        if (($claims['active'] ?? false) !== true
+            || !is_string($claims['iss'] ?? null) || !hash_equals($config['issuer'], $claims['iss'])
             || (isset($claims['token_type']) && (!is_string($claims['token_type']) || strcasecmp($claims['token_type'], 'Bearer') !== 0))
             || !is_int($ttl) || $ttl <= $now || (isset($claims['nbf']) && (!is_int($claims['nbf']) || $claims['nbf'] > $now))
             || !in_array($config['resource'], is_array($audience) ? $audience : [$audience], true)
@@ -148,7 +156,8 @@ final class PbxMcpOAuth
         if (!is_int($userId) || $userId <= 0) {
             return null;
         }
-        $scopes = explode(' ', is_string($claims['scope'] ?? null) ? $claims['scope'] : '');
+        $scopeStr = is_string($claims['scope'] ?? null) ? trim($claims['scope']) : '';
+        $scopes = $scopeStr === '' ? [] : (preg_split('/\s+/', $scopeStr, -1, PREG_SPLIT_NO_EMPTY) ?: []);
         return ['user_id' => $userId, 'subject' => $subject, 'issuer' => $config['issuer'], 'read' => in_array(self::READ, $scopes, true), 'propose' => in_array(self::PROPOSE, $scopes, true), 'scopes' => $scopes];
     }
 

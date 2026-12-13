@@ -54,9 +54,9 @@
         <div class="u-flex-between u-wrap u-gap-12 u-ai-center">
             <div class="u-d-flex u-ai-center u-gap-14">
                 <?php if (!empty($avatarUrl)): ?>
-                    <img src="<?php echo htmlspecialchars($avatarUrl, ENT_QUOTES); ?>" alt="<?php echo htmlspecialchars(t('security.avatar_title', 'Profile Photo'), ENT_QUOTES); ?>" style="width: 52px; height: 52px; border-radius: 50%; object-fit: cover; border: 2px solid var(--border-color); flex-shrink: 0;">
+                    <img src="<?php echo htmlspecialchars($avatarUrl, ENT_QUOTES); ?>" alt="<?php echo htmlspecialchars(t('security.avatar_title', 'Profile Photo'), ENT_QUOTES); ?>" class="security-avatar-img">
                 <?php else: ?>
-                    <div style="width: 52px; height: 52px; border-radius: 50%; background: var(--bg-input); border: 2px solid var(--border-color); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;">
+                    <div class="security-avatar-placeholder">
                         <?php echo LayoutThemeService::renderUserAvatarHtml($user ?? getCurrentUser() ?? []); ?>
                     </div>
                 <?php endif; ?>
