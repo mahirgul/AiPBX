@@ -44,6 +44,14 @@ class LayoutThemeService
     ];
 
     public const ALLOWED_TOKEN_PREFIX = '--';
+    public const AVATAR_DIR_SUFFIX = '/assets/images/avatars';
+    public const AVATAR_URL_PREFIX = '/assets/images/avatars';
+    public const AVATAR_MAX_BYTES = 2097152; // 2 MB
+    public const AVATAR_SIZE = 256;
+    public const THEME_IMPORT_MAX_BYTES = 131072; // 128 KB
+
+    /** @var string|null Optional override for unit tests */
+    public static ?string $avatarDirOverride = null;
 
     /** @var array<string, array<string, mixed>>|null */
     private static ?array $themesCache = null;
@@ -320,9 +328,29 @@ class LayoutThemeService
         return $clean;
     }
 
+    /**
+     * Effective CSS custom properties (active theme defaults + sanitized custom overrides).
+     *
+     * @return array<string, string>
+     */
+    public static function activeTokens(): array
+    {
+        $base = self::activeTheme()['tokens'] ?? [];
+        $rawCustom = function_exists('getSystemSetting')
+            ? trim((string) getSystemSetting('ui_tokens_json', ''))
+            : '';
+        if ($rawCustom !== '') {
+            $decoded = json_decode($rawCustom, true);
+            if (is_array($decoded)) {
+                $base = array_merge($base, self::sanitizeTokens($decoded));
+            }
+        }
+        return $base;
+    }
+
     public static function renderThemeTokensCss(): string
     {
-        $tokens = self::activeTheme()['tokens'] ?? [];
+        $tokens = self::activeTokens();
         if (empty($tokens)) {
             return '';
         }
@@ -334,17 +362,258 @@ class LayoutThemeService
     }
 
     /**
-     * Render a safe user avatar (initials, optional Gravatar with initials fallback, or classic icon).
+     * Export the active declarative theme configuration for theme.json download.
+     *
+     * @return array<string, mixed>
+     */
+    public static function exportActiveConfig(): array
+    {
+        return [
+            'format' => 'aipbx-theme-v1',
+            'exported_at' => gmdate('c'),
+            'theme' => self::activeThemeId(),
+            'icon_style' => self::activeIconStyle(),
+            'menu_display' => self::activeMenuDisplay(),
+            'avatar_mode' => self::activeAvatarMode(),
+            'tokens' => self::activeTokens(),
+            'slots' => self::resolvedSlots(),
+        ];
+    }
+
+    /**
+     * Parse and strictly validate an uploaded theme.json payload.
+     * Rejects malformed JSON, oversized payloads, and CSS-injection token values.
+     *
+     * @return array{ok: bool, settings?: array<string, string>, error?: string}
+     */
+    public static function parseAndValidateThemeImport(string $rawJson): array
+    {
+        if ($rawJson === '' || strlen($rawJson) > self::THEME_IMPORT_MAX_BYTES) {
+            return ['ok' => false, 'error' => t('brand_settings.err_theme_import_size', 'Theme file is empty or exceeds the 128 KB limit.')];
+        }
+        $data = json_decode($rawJson, true);
+        if (!is_array($data)) {
+            return ['ok' => false, 'error' => t('brand_settings.err_theme_import_json', 'Invalid theme.json format.')];
+        }
+
+        $themes = self::availableThemes();
+        $rawTheme = trim((string) ($data['theme'] ?? $data['id'] ?? 'classic'));
+        $themeId = isset($themes[$rawTheme]) ? $rawTheme : 'classic';
+
+        $rawIcon = trim((string) ($data['icon_style'] ?? 'theme'));
+        $iconStyle = in_array($rawIcon, ['theme', 'color', 'monochrome'], true) ? $rawIcon : 'theme';
+
+        $rawMenu = trim((string) ($data['menu_display'] ?? 'theme'));
+        $menuDisplay = in_array($rawMenu, ['theme', 'both', 'icon_only', 'text_only'], true) ? $rawMenu : 'theme';
+
+        $rawAvatar = trim((string) ($data['avatar_mode'] ?? 'initials'));
+        $avatarMode = in_array($rawAvatar, ['initials', 'gravatar', 'icon'], true) ? $rawAvatar : 'initials';
+
+        $cleanTokens = [];
+        if (array_key_exists('tokens', $data)) {
+            if (!is_array($data['tokens'])) {
+                return ['ok' => false, 'error' => t('brand_settings.err_theme_import_json', 'Invalid theme.json format.')];
+            }
+            $cleanTokens = self::sanitizeTokens($data['tokens']);
+            if (count($cleanTokens) !== count($data['tokens'])) {
+                return ['ok' => false, 'error' => t('brand_settings.err_theme_import_unsafe', 'Theme file contains disallowed CSS token names or values.')];
+            }
+        }
+
+        $slotsJson = '';
+        if (array_key_exists('slots', $data)) {
+            if (!is_array($data['slots'])) {
+                return ['ok' => false, 'error' => t('brand_settings.err_theme_import_json', 'Invalid theme.json format.')];
+            }
+            $normalized = self::normalizeSlots($data['slots']);
+            if (self::findWidgetSlot($normalized, 'nav_menu') === null) {
+                $normalized['left-mid'][] = 'nav_menu';
+            }
+            $themeDefaults = $themes[$themeId]['slots'] ?? self::classicFallback()['slots'];
+            if ($normalized !== $themeDefaults) {
+                $slotsJson = (string) json_encode($normalized, JSON_UNESCAPED_SLASHES);
+            }
+        }
+
+        $themeBaseTokens = $themes[$themeId]['tokens'] ?? [];
+        $tokensJson = ($cleanTokens !== [] && $cleanTokens !== $themeBaseTokens)
+            ? (string) json_encode($cleanTokens, JSON_UNESCAPED_SLASHES)
+            : '';
+
+        return [
+            'ok' => true,
+            'settings' => [
+                'ui_theme' => $themeId,
+                'ui_icon_style' => $iconStyle,
+                'ui_menu_display' => $menuDisplay,
+                'ui_avatar_mode' => $avatarMode,
+                'ui_slots_json' => $slotsJson,
+                'ui_tokens_json' => $tokensJson,
+            ],
+        ];
+    }
+
+    /**
+     * Validate and persist an imported theme.json payload into sys_settings.
+     *
+     * @return array{success: bool, message?: string, error?: string}
+     */
+    public static function importThemeJson(string $rawJson): array
+    {
+        $parsed = self::parseAndValidateThemeImport($rawJson);
+        if (empty($parsed['ok']) || empty($parsed['settings'])) {
+            return ['success' => false, 'error' => (string) ($parsed['error'] ?? t('brand_settings.err_theme_import_json', 'Invalid theme.json format.'))];
+        }
+        $db = getDB();
+        $stmt = $db->prepare('INSERT INTO sys_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)');
+        foreach ($parsed['settings'] as $k => $v) {
+            $stmt->execute([$k, $v]);
+        }
+        if (function_exists('writeAuditLog')) {
+            writeAuditLog(null, 'brand_settings', 'theme_import', 'Imported theme.json (' . $parsed['settings']['ui_theme'] . ')', 'update', $_SESSION['user_id'] ?? null);
+        }
+        return ['success' => true, 'message' => t('brand_settings.msg_theme_imported', 'Theme configuration imported.')];
+    }
+
+    public static function avatarDir(): string
+    {
+        return self::$avatarDirOverride ?? (dirname(__DIR__, 3) . self::AVATAR_DIR_SUFFIX);
+    }
+
+    public static function userAvatarFile(int $userId): string
+    {
+        return self::avatarDir() . '/user_' . $userId . '.png';
+    }
+
+    public static function userAvatarUrl(int $userId): ?string
+    {
+        if ($userId <= 0) {
+            return null;
+        }
+        $file = self::userAvatarFile($userId);
+        if (!is_file($file)) {
+            return null;
+        }
+        $mtime = (int) (@filemtime($file) ?: time());
+        return self::AVATAR_URL_PREFIX . '/user_' . $userId . '.png?v=' . $mtime;
+    }
+
+    /**
+     * Validate, center-crop, resize (256x256), and re-encode raw image bytes as a clean PNG avatar.
+     * Re-encoding via GD strips EXIF metadata and neutralizes polyglot/XSS payloads.
+     *
+     * @return array{success: bool, url?: string|null, message?: string, error?: string}
+     */
+    public static function saveUserAvatarBytes(int $userId, string $rawBytes): array
+    {
+        if ($userId <= 0) {
+            return ['success' => false, 'error' => t('security.err_avatar_invalid', 'Invalid image file.')];
+        }
+        if ($rawBytes === '' || strlen($rawBytes) > self::AVATAR_MAX_BYTES) {
+            return ['success' => false, 'error' => t('security.err_avatar_size', 'Profile photo must be 2 MB or smaller.')];
+        }
+        $info = @getimagesizefromstring($rawBytes);
+        $allowedMimes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+        if (!is_array($info) || !in_array($info['mime'], $allowedMimes, true)) {
+            return ['success' => false, 'error' => t('security.err_avatar_type', 'Only PNG, JPG, GIF, or WebP images are allowed.')];
+        }
+        $w = (int) $info[0];
+        $h = (int) $info[1];
+        if ($w < 1 || $h < 1 || $w > 4096 || $h > 4096) {
+            return ['success' => false, 'error' => t('security.err_avatar_invalid', 'Invalid image dimensions.')];
+        }
+        if (!function_exists('imagecreatefromstring') || !function_exists('imagepng')) {
+            return ['success' => false, 'error' => t('security.err_avatar_gd', 'Image processing (GD) is unavailable.')];
+        }
+        $src = @imagecreatefromstring($rawBytes);
+        if ($src === false) {
+            return ['success' => false, 'error' => t('security.err_avatar_invalid', 'Invalid image file.')];
+        }
+        $side = min($w, $h);
+        $srcX = (int) floor(($w - $side) / 2);
+        $srcY = (int) floor(($h - $side) / 2);
+        $dst = imagecreatetruecolor(self::AVATAR_SIZE, self::AVATAR_SIZE);
+        imagealphablending($dst, false);
+        imagesavealpha($dst, true);
+        $transparent = imagecolorallocatealpha($dst, 0, 0, 0, 127);
+        if ($transparent !== false) {
+            imagefilledrectangle($dst, 0, 0, self::AVATAR_SIZE, self::AVATAR_SIZE, $transparent);
+        }
+        imagecopyresampled($dst, $src, 0, 0, $srcX, $srcY, self::AVATAR_SIZE, self::AVATAR_SIZE, $side, $side);
+        unset($src);
+
+        $dir = self::avatarDir();
+        if (!is_dir($dir) && !@mkdir($dir, 0755, true)) {
+            unset($dst);
+            return ['success' => false, 'error' => t('security.err_avatar_save', 'Could not save profile photo.')];
+        }
+        $target = self::userAvatarFile($userId);
+        $ok = @imagepng($dst, $target, 6);
+        unset($dst);
+        if (!$ok) {
+            return ['success' => false, 'error' => t('security.err_avatar_save', 'Could not save profile photo.')];
+        }
+        @chmod($target, 0644);
+        return [
+            'success' => true,
+            'url' => self::userAvatarUrl($userId),
+            'message' => t('security.avatar_uploaded', 'Profile photo updated.'),
+        ];
+    }
+
+    /**
+     * Handle a $_FILES['avatar'] upload for the authenticated user.
+     *
+     * @param array<string, mixed> $file
+     * @return array{success: bool, url?: string|null, message?: string, error?: string}
+     */
+    public static function saveUserAvatarUpload(int $userId, array $file): array
+    {
+        $err = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
+        if ($err === UPLOAD_ERR_INI_SIZE || $err === UPLOAD_ERR_FORM_SIZE) {
+            return ['success' => false, 'error' => t('security.err_avatar_size', 'Profile photo must be 2 MB or smaller.')];
+        }
+        if ($err !== UPLOAD_ERR_OK) {
+            return ['success' => false, 'error' => t('security.err_avatar_invalid', 'Please choose a valid image file.')];
+        }
+        $size = (int) ($file['size'] ?? 0);
+        if ($size <= 0 || $size > self::AVATAR_MAX_BYTES) {
+            return ['success' => false, 'error' => t('security.err_avatar_size', 'Profile photo must be 2 MB or smaller.')];
+        }
+        $tmp = (string) ($file['tmp_name'] ?? '');
+        if ($tmp === '' || !is_uploaded_file($tmp)) {
+            return ['success' => false, 'error' => t('security.err_avatar_invalid', 'Invalid image upload.')];
+        }
+        $raw = @file_get_contents($tmp);
+        if (!is_string($raw) || $raw === '') {
+            return ['success' => false, 'error' => t('security.err_avatar_invalid', 'Invalid image file.')];
+        }
+        return self::saveUserAvatarBytes($userId, $raw);
+    }
+
+    /**
+     * Remove a user's uploaded profile photo.
+     *
+     * @return array{success: bool, message: string}
+     */
+    public static function deleteUserAvatar(int $userId): array
+    {
+        if ($userId > 0) {
+            $file = self::userAvatarFile($userId);
+            if (is_file($file)) {
+                @unlink($file);
+            }
+        }
+        return ['success' => true, 'message' => t('security.avatar_removed', 'Profile photo removed.')];
+    }
+
+    /**
+     * Render a safe user avatar (uploaded profile photo if present, else initials, optional Gravatar with initials fallback, or classic icon).
      *
      * @param array<string, mixed> $user
      */
     public static function renderUserAvatarHtml(array $user): string
     {
-        $mode = self::activeAvatarMode();
-        if ($mode === 'icon') {
-            return '<i class="fas fa-user-circle user-badge-icon"></i>';
-        }
-
         $name = trim((string) ($user['full_name'] ?? $user['username'] ?? 'U'));
         $parts = preg_split('/\s+/u', $name) ?: [];
         $initials = '';
@@ -360,6 +629,20 @@ class LayoutThemeService
         $palette = ['#0284c7', '#2563eb', '#4f46e5', '#0d9488', '#059669', '#d97706', '#dc2626', '#7c3aed'];
         $color = $palette[abs(crc32($name)) % count($palette)];
         $safeInitials = htmlspecialchars($initials, ENT_QUOTES, 'UTF-8');
+
+        $userId = (int) ($user['id'] ?? 0);
+        $uploadedUrl = $userId > 0 ? self::userAvatarUrl($userId) : null;
+        if ($uploadedUrl !== null) {
+            return '<span class="user-avatar-circle" style="--avatar-bg:' . $color . ';" aria-hidden="true">'
+                . '<img src="' . htmlspecialchars($uploadedUrl, ENT_QUOTES, 'UTF-8') . '" alt="" class="user-avatar-img" loading="lazy" onerror="this.remove()">'
+                . '<span class="user-avatar-initials">' . $safeInitials . '</span>'
+                . '</span>';
+        }
+
+        $mode = self::activeAvatarMode();
+        if ($mode === 'icon') {
+            return '<i class="fas fa-user-circle user-badge-icon"></i>';
+        }
 
         $email = strtolower(trim((string) ($user['email'] ?? '')));
         if ($mode === 'gravatar' && $email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL)) {

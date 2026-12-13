@@ -14,10 +14,49 @@ class BrandSettingsController extends BaseController
     {
         static::requireRole('admin');
 
+        // Declarative theme.json export download
+        if (($_GET['action'] ?? '') === 'export_theme') {
+            $export = LayoutThemeService::exportActiveConfig();
+            $slug = preg_replace('/[^a-z0-9_-]/', '', (string) ($export['theme'] ?? 'classic')) ?: 'classic';
+            header('Content-Type: application/json; charset=utf-8');
+            header('Content-Disposition: attachment; filename="aipbx-theme-' . $slug . '.json"');
+            header('Cache-Control: no-store');
+            echo json_encode($export, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
         $notices = static::handlePost([
+            'import_theme_json' => static function (): array {
+                if (!static::verifyCsrf()) {
+                    return ['success' => false, 'error' => t('common.invalid_csrf')];
+                }
+                $file = $_FILES['theme_json'] ?? null;
+                if (!is_array($file) || (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+                    return ['success' => false, 'error' => t('brand_settings.err_theme_import_json', 'Please select a valid theme.json file.')];
+                }
+                $size = (int) ($file['size'] ?? 0);
+                if ($size <= 0 || $size > LayoutThemeService::THEME_IMPORT_MAX_BYTES) {
+                    return ['success' => false, 'error' => t('brand_settings.err_theme_import_size', 'Theme file is empty or exceeds the 128 KB limit.')];
+                }
+                $tmp = (string) ($file['tmp_name'] ?? '');
+                if ($tmp === '' || !is_uploaded_file($tmp)) {
+                    return ['success' => false, 'error' => t('brand_settings.err_theme_import_json', 'Invalid theme.json upload.')];
+                }
+                return LayoutThemeService::importThemeJson((string) @file_get_contents($tmp));
+            },
             'save_brand_settings' => fn() => BrandSettingsService::saveSettings($_POST),
             'reset_brand_settings' => fn() => BrandSettingsService::resetToDefaults($_POST),
         ]);
+
+        // Full PRG reload after theme import (preserving theme tab on both success and error).
+        if (static::isPost() && isset($_POST['import_theme_json'])) {
+            if (!empty($notices['error'])) {
+                static::notifyError((string) $notices['error']);
+            } elseif (!empty($notices['message'])) {
+                static::notifySuccess((string) $notices['message']);
+            }
+            static::redirect('/brand-settings?tab=theme');
+        }
 
         // Full PRG reload after saving/resetting appearance so theme, icons, avatar, and CMS slots apply immediately.
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && !empty($notices['message']) && empty($notices['error'])) {

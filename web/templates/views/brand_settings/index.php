@@ -313,6 +313,14 @@
                         <button type="button" class="btn btn-xs btn-secondary btn-icon btn-compact-icon" onclick="applyThemePresetToSlots(document.getElementById('ui_theme_select').value)" data-tip="<?php echo htmlspecialchars(t('brand_settings.layout_reset_theme', 'Use Theme Defaults'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('brand_settings.layout_reset_theme', 'Use Theme Defaults'), ENT_QUOTES); ?>">
                             <i class="fas fa-undo" aria-hidden="true"></i>
                         </button>
+                        <a href="/brand-settings?action=export_theme" data-no-spa="true" class="btn btn-xs btn-secondary btn-icon btn-compact-icon" data-tip="<?php echo htmlspecialchars(t('brand_settings.btn_export_theme', 'Export Theme JSON'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('brand_settings.btn_export_theme', 'Export Theme JSON'), ENT_QUOTES); ?>">
+                            <i class="fas fa-download" aria-hidden="true"></i>
+                        </a>
+                        <?php if (hasModulePermission('brand_settings', 'edit')): ?>
+                        <button type="button" class="btn btn-xs btn-secondary btn-icon btn-compact-icon" onclick="var f=document.getElementById('themeImportFile'); if(f){f.value=''; f.click();}" data-tip="<?php echo htmlspecialchars(t('brand_settings.btn_import_theme', 'Import Theme JSON'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('brand_settings.btn_import_theme', 'Import Theme JSON'), ENT_QUOTES); ?>">
+                            <i class="fas fa-upload" aria-hidden="true"></i>
+                        </button>
+                        <?php endif; ?>
                     </div>
                 </div>
                 <div class="u-d-grid u-gtc-1fr-1fr u-gap-12">
@@ -416,5 +424,25 @@
     <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
     <input type="hidden" name="reset_brand_settings" value="1">
 </form>
+
+<?php if (hasModulePermission('brand_settings', 'edit')): ?>
+<form method="POST" action="/brand-settings" id="themeImportForm" enctype="multipart/form-data" data-no-spa="true" style="display: none;">
+    <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
+    <input type="hidden" name="import_theme_json" value="1">
+    <input type="file" id="themeImportFile" name="theme_json" accept=".json,application/json" onchange="if(this.files && this.files.length) this.form.submit();">
+</form>
+<?php endif; ?>
+
+<script>
+(function () {
+    var tab = new URLSearchParams(window.location.search).get('tab');
+    if (tab === 'theme' || tab === 'layout') {
+        var btn = document.querySelector('.settings-tabs .settings-tab-btn[data-tab="layout"]');
+        if (btn && typeof switchSettingsTab === 'function') {
+            switchSettingsTab('layout', btn);
+        }
+    }
+})();
+</script>
 
 <script src="<?php echo asset('/assets/js/brand_settings.js'); ?>"></script>

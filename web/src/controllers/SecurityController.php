@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../services/TwoFactorService.php';
 require_once __DIR__ . '/../services/PasskeyService.php';
 require_once __DIR__ . '/../services/GoogleAuthService.php';
+require_once __DIR__ . '/../services/ui/LayoutThemeService.php';
 
 /**
  * /security.
@@ -131,6 +132,28 @@ class SecurityController extends BaseController
                         $error = $res['error'];
                     }
                 }
+
+                // 6. Upload profile photo (authenticated user)
+                elseif ($action === 'upload_avatar') {
+                    $res = LayoutThemeService::saveUserAvatarUpload($userId, $_FILES['avatar'] ?? []);
+                    if (!empty($res['success'])) {
+                        if (function_exists('writeAuditLog')) {
+                            writeAuditLog('security', 'sys_users', (string) $userId, "User '{$user['username']}' updated profile photo.", 'update', $userId);
+                        }
+                        $message = (string) ($res['message'] ?? t('security.avatar_uploaded', 'Profile photo updated.'));
+                    } else {
+                        $error = (string) ($res['error'] ?? t('common.action_failed'));
+                    }
+                }
+
+                // 7. Remove profile photo (authenticated user)
+                elseif ($action === 'remove_avatar') {
+                    $res = LayoutThemeService::deleteUserAvatar($userId);
+                    if (function_exists('writeAuditLog')) {
+                        writeAuditLog('security', 'sys_users', (string) $userId, "User '{$user['username']}' removed profile photo.", 'update', $userId);
+                    }
+                    $message = (string) $res['message'];
+                }
             }
         }
 
@@ -154,6 +177,7 @@ class SecurityController extends BaseController
         $page_title = t('security.page_title');
         static::renderPage('security/index', [
             'user' => $user,
+            'avatarUrl' => LayoutThemeService::userAvatarUrl($userId),
             'twoFactorEnabled' => $twoFactorEnabled,
             'setupSecret' => $setupSecret,
             'qrCodeDataUri' => $qrCodeDataUri,
