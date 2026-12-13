@@ -94,7 +94,7 @@ All of them are off (or unchanged) until switched on.
 | IVR data step: caller lookup via external DB or HTTP API | PBX → IVR Data Steps; [IVR data steps](external-databases.md#ivr-data-steps) |
 | Carrier format & dialled number normalisation per trunk | Trunks → edit; [Trunks](trunks.md#carrier-dialled-number-format) |
 | PBX fine tuning: per-trunk DTMF, session timers, 100rel, T.38, jitter buffer tuning, SIP timers, night restart, SIP debug | PBX settings → Tuning & Ops; [PBX fine tuning](pbx-tuning.md), [Trunks](trunks.md#media-and-signaling) |
-| Failed-registration threshold alarm (an Asterisk-side ACL is still open) | Health checks → Failed Registrations; [Health checks](health.md#checks), [PBX tuning](pbx-tuning.md#failed-registration-alarm) |
+| Failed-registration threshold alarm & native Asterisk PJSIP ACL (`res_pjsip_acl`) | Health checks → Failed Registrations; Security → Fail2ban (`/fail2ban?tab=pjsip_acl`); [Health checks](health.md#checks), [Security](security.md) |
 
 All of them are off (or unchanged) until switched on.
 

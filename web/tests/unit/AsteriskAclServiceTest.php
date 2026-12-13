@@ -148,4 +148,48 @@ final class AsteriskAclServiceTest extends TestCase
         $confAfterUnblock = (string) file_get_contents($aclPath);
         $this->assertStringNotContainsString('198.51.100.0/24', $confAfterUnblock);
     }
+
+    public function testToggleBlockReEnablesClearsStaleExpiryAndDeletePurges(): void
+    {
+        $man = AsteriskAclService::addManualBlock('198.51.100.42', 'Test toggle', 30, null);
+        $id = (int) $man['id'];
+
+        // Toggle off -> inactive
+        $off = AsteriskAclService::toggleBlock($id, null);
+        $this->assertTrue($off['success']);
+        $this->assertSame(0, $off['is_active']);
+        $this->assertTrue((bool) syncPjsipAcl());
+        $aclPath = ASTERISK_PBX_DIR . '/pjsip_acl.conf';
+        $this->assertStringNotContainsString('198.51.100.42', (string) file_get_contents($aclPath));
+
+        // Simulate expired timestamp while inactive, then toggle on -> active & stale expiry cleared
+        $this->db->prepare("UPDATE sys_asterisk_acl_blocks SET expires_at = DATE_SUB(NOW(), INTERVAL 10 MINUTE) WHERE id = ?")->execute([$id]);
+        $on = AsteriskAclService::toggleBlock($id, null);
+        $this->assertTrue($on['success']);
+        $this->assertSame(1, $on['is_active']);
+        $this->assertNull($on['expires_at']);
+        $this->assertTrue((bool) syncPjsipAcl());
+        $this->assertStringContainsString('deny=198.51.100.42', (string) file_get_contents($aclPath));
+
+        // Delete active row -> row purged from DB & removed on next sync
+        $del = AsteriskAclService::deleteBlock($id, null);
+        $this->assertTrue($del['success']);
+        $remaining = (int) $this->db->query("SELECT COUNT(*) FROM sys_asterisk_acl_blocks WHERE id = {$id}")->fetchColumn();
+        $this->assertSame(0, $remaining);
+        $this->assertTrue((bool) syncPjsipAcl());
+        $this->assertStringNotContainsString('198.51.100.42', (string) file_get_contents($aclPath));
+    }
+
+    public function testToggleBlockRefusesReEnablingSafelistedIp(): void
+    {
+        $man = AsteriskAclService::addManualBlock('203.0.113.99', 'Before localnet added', null, null);
+        $id = (int) $man['id'];
+        AsteriskAclService::toggleBlock($id, null);
+
+        // Now add 203.0.113.0/24 to PJSIP localnet so 203.0.113.99 becomes safelisted
+        $this->db->exec("INSERT INTO pjsipsettings (keyword, data, seq, type) VALUES ('localnet_90', '203.0.113.0', 90, 0), ('netmask_90', '255.255.255.0', 90, 0)");
+
+        $this->expectException(\Exception::class);
+        AsteriskAclService::toggleBlock($id, null);
+    }
 }
