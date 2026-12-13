@@ -91,7 +91,7 @@ $rows = array_merge($cards, array_values(array_filter($system['interfaces'], fn(
                     <td><?php echo h(implode(', ', $cfg['dns'] ?? []) ?: '-'); ?></td>
                     <td class="u-text-right">
                         <?php if ($editable): ?>
-                            <button type="button" class="btn btn-secondary btn-sm" onclick="UIHelper.openOverlayModal('netcfgModal<?php echo $i; ?>')"><i class="fas fa-pen"></i> <?php echo t('common.edit'); ?></button>
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="UIHelper.openOverlayModal('netcfgModal<?php echo $i; ?>')"><i class="fas fa-edit"></i> <?php echo t('common.edit'); ?></button>
                         <?php endif; ?>
                     </td>
                 </tr>

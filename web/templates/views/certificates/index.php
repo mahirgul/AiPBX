@@ -13,17 +13,15 @@ $mode_labels = [
 ];
 $fmt = fn(?int $ts) => $ts ? formatDateTime($ts) : '—';
 $is_le = $st['mode'] === 'letsencrypt' && $st['le_lineage'];
+$le_enabled = !empty($st['le_enabled']);
 $certTabs = [
-    'status'      => ['label' => t('certificates.header_title'), 'icon' => 'fa-certificate'],
-    'letsencrypt' => ['label' => t('certificates.le_title'), 'icon' => 'fa-lock'],
-    'custom'      => ['label' => t('certificates.upload_title'), 'icon' => 'fa-file-arrow-up'],
-    'pqc'         => ['label' => t('pqc.card_title'), 'icon' => 'fa-shield-halved'],
+    'status' => ['label' => t('certificates.header_title'), 'icon' => 'fa-certificate'],
+    'custom' => ['label' => t('certificates.upload_title'), 'icon' => 'fa-file-arrow-up'],
+    'pqc'    => ['label' => t('pqc.card_title'), 'icon' => 'fa-shield-halved'],
 ];
 $postAction = (string) ($_POST['action'] ?? '');
 $defaultCertTab = 'status';
-if (in_array($postAction, ['le_test', 'le_issue', 'renew_test', 'renew'], true)) {
-    $defaultCertTab = 'letsencrypt';
-} elseif (in_array($postAction, ['upload', 'selfsigned'], true)) {
+if (in_array($postAction, ['upload', 'selfsigned'], true)) {
     $defaultCertTab = 'custom';
 } elseif (in_array($postAction, ['tls_policy', 'tls_probe'], true) || !empty($probe_result)) {
     $defaultCertTab = 'pqc';
@@ -99,8 +97,7 @@ if (!isset($certTabs[$activeCertTab])) {
             <?php endif; ?>
 
             <div class="u-mt-20 u-pt-16 u-border-top-1-solid-border-color">
-                <h4 class="u-fs-14 u-fw-700 u-m-0-0-8"><i class="fas fa-globe u-primary"></i> <?php echo t('certificates.names_title'); ?></h4>
-                <p class="u-fs-12 u-mt-0"><?php echo t('certificates.names_help'); ?></p>
+                <h4 class="u-fs-14 u-fw-700 u-m-0-0-8"><i class="fas fa-globe u-primary"></i> <?php echo t('certificates.names_title'); ?> <?php echo uiHint(t('certificates.names_help')); ?></h4>
                 <form method="POST" action="/certificates?tab=status" class="cert-form" data-confirm="<?php echo h(t('certificates.confirm_names')); ?>">
                     <input type="hidden" name="csrf_token" value="<?php echo h($csrf_token); ?>">
                     <input type="hidden" name="action" value="names">
@@ -108,85 +105,106 @@ if (!isset($certTabs[$activeCertTab])) {
                     <button type="submit" class="btn btn-primary u-mt-10"><i class="fas fa-save"></i> <?php echo t('common.save'); ?></button>
                 </form>
             </div>
-        </div>
-    </div>
 
-    <div data-tab-pane="letsencrypt"<?php echo $activeCertTab === 'letsencrypt' ? '' : ' hidden'; ?>>
-        <div class="u-p-16-20">
-            <?php if (!$st['le_possible']): ?>
-                <div class="u-muted"><?php echo sprintf(t('certificates.le_not_possible_long'), h($domain)); ?></div>
-            <?php elseif (!$st['certbot']): ?>
-                <div class="u-danger"><?php echo t('certificates.le_no_certbot'); ?></div>
-            <?php elseif ($is_le): ?>
-                <p class="u-fs-12 u-mt-0"><?php echo t('certificates.le_active_text'); ?></p>
-                <div class="u-flex-gap u-wrap">
-                    <form method="POST" action="/certificates?tab=letsencrypt" class="u-inline cert-form">
+            <div class="u-mt-20 u-pt-16 u-border-top-1-solid-border-color">
+                <?php
+                $leHintText = $is_le
+                    ? t('certificates.le_active_text')
+                    : sprintf(t('certificates.le_requirements'), h($domain));
+                ?>
+                <div class="u-flex-between u-ai-center u-wrap u-gap-10<?php echo $le_enabled ? ' u-mb-12' : ''; ?>">
+                    <h4 class="u-fs-14 u-fw-700 u-m-0 u-d-flex u-ai-center u-gap-8">
+                        <i class="fas fa-lock u-primary" aria-hidden="true"></i>
+                        <?php echo t('certificates.le_title'); ?>
+                        <?php echo uiHint($leHintText); ?>
+                    </h4>
+                    <form method="POST" action="/certificates?tab=status" class="u-m-0">
                         <input type="hidden" name="csrf_token" value="<?php echo h($csrf_token); ?>">
-                        <input type="hidden" name="action" value="renew_test">
-                        <button type="submit" class="btn btn-secondary"><i class="fas fa-vial"></i> <?php echo t('certificates.btn_renew_test'); ?></button>
-                    </form>
-                    <form method="POST" action="/certificates?tab=letsencrypt" class="u-inline cert-form" data-confirm="<?php echo h(t('certificates.confirm_renew')); ?>">
-                        <input type="hidden" name="csrf_token" value="<?php echo h($csrf_token); ?>">
-                        <input type="hidden" name="action" value="renew">
-                        <button type="submit" class="btn btn-primary"><i class="fas fa-rotate"></i> <?php echo t('certificates.btn_renew'); ?></button>
+                        <input type="hidden" name="action" value="le_toggle">
+                        <label class="u-check-label u-fs-12 u-fw-600 u-pointer u-m-0">
+                            <input type="checkbox" name="letsencrypt_enabled" value="1" class="u-accent" <?php echo $le_enabled ? 'checked' : ''; ?> onchange="this.form.submit()">
+                            <span class="badge <?php echo $le_enabled ? 'badge-success' : 'badge-secondary'; ?> u-fs-11">
+                                <?php echo $le_enabled ? t('common.active') : t('common.passive'); ?>
+                            </span>
+                        </label>
                     </form>
                 </div>
-            <?php else: ?>
-                <?php
-                $selValMethod = ($val_method ?? 'http01') === 'dns_cloudflare' ? 'dns_cloudflare' : 'http01';
-                $selWildcard = !empty($cf_wildcard);
-                $selEmail = (string) ($email ?? '');
-                ?>
-                <p class="u-fs-12 u-mt-0"><?php echo sprintf(t('certificates.le_requirements'), h($domain)); ?></p>
-                <form method="POST" action="/certificates?tab=letsencrypt" class="cert-form" autocomplete="off">
-                    <input type="hidden" name="csrf_token" value="<?php echo h($csrf_token); ?>">
 
-                    <div class="form-group u-maxw-520 u-mb-14">
-                        <label class="form-label"><?php echo t('certificates.field_validation_method'); ?></label>
-                        <div class="u-d-flex u-gap-16 u-mt-6">
-                            <label class="u-check-label u-fs-12 u-pointer">
-                                <input type="radio" name="validation_method" value="http01" <?php echo $selValMethod === 'http01' ? 'checked' : ''; ?> onchange="toggleValMethod(this.value)">
-                                <strong>HTTP-01</strong> (<?php echo t('certificates.val_http01_desc'); ?>)
-                            </label>
-                            <label class="u-check-label u-fs-12 u-pointer">
-                                <input type="radio" name="validation_method" value="dns_cloudflare" <?php echo $selValMethod === 'dns_cloudflare' ? 'checked' : ''; ?> onchange="toggleValMethod(this.value)">
-                                <strong>DNS-01 Cloudflare</strong> (<?php echo t('certificates.val_dns_cloudflare_desc'); ?>)
-                            </label>
+                <?php if ($le_enabled): ?>
+                    <?php if (!$st['le_possible']): ?>
+                        <div class="u-muted u-fs-12"><?php echo sprintf(t('certificates.le_not_possible_long'), h($domain)); ?></div>
+                    <?php elseif (!$st['certbot']): ?>
+                        <div class="u-danger u-fs-12"><?php echo t('certificates.le_no_certbot'); ?></div>
+                    <?php elseif ($is_le): ?>
+                        <div class="u-flex-gap u-wrap">
+                            <form method="POST" action="/certificates?tab=status" class="u-inline cert-form">
+                                <input type="hidden" name="csrf_token" value="<?php echo h($csrf_token); ?>">
+                                <input type="hidden" name="action" value="renew_test">
+                                <button type="submit" class="btn btn-secondary"><i class="fas fa-vial"></i> <?php echo t('certificates.btn_renew_test'); ?></button>
+                            </form>
+                            <form method="POST" action="/certificates?tab=status" class="u-inline cert-form" data-confirm="<?php echo h(t('certificates.confirm_renew')); ?>">
+                                <input type="hidden" name="csrf_token" value="<?php echo h($csrf_token); ?>">
+                                <input type="hidden" name="action" value="renew">
+                                <button type="submit" class="btn btn-primary"><i class="fas fa-rotate"></i> <?php echo t('certificates.btn_renew'); ?></button>
+                            </form>
                         </div>
-                    </div>
+                    <?php else: ?>
+                        <?php
+                        $selValMethod = ($val_method ?? 'http01') === 'dns_cloudflare' ? 'dns_cloudflare' : 'http01';
+                        $selWildcard = !empty($cf_wildcard);
+                        $selEmail = (string) ($email ?? '');
+                        ?>
+                        <form method="POST" action="/certificates?tab=status" class="cert-form" autocomplete="off">
+                            <input type="hidden" name="csrf_token" value="<?php echo h($csrf_token); ?>">
 
-                    <div id="cfDnsFields" style="display: <?php echo $selValMethod === 'dns_cloudflare' ? 'block' : 'none'; ?>; background: var(--bg-surface, #f8fafc); border: 1px solid var(--border-color, #e2e8f0); border-radius: 6px; padding: 14px; margin-bottom: 16px; max-width: 520px;">
-                        <div class="form-group u-mb-12">
-                            <label class="form-label"><?php echo t('certificates.field_cf_token'); ?> <span class="u-danger">*</span></label>
-                            <input type="password" name="cf_api_token" id="cfApiTokenInput" class="form-control" placeholder="<?php echo !empty($st['cf_configured']) ? '•••••••• (Saved on server)' : 'Cloudflare API Token'; ?>" autocomplete="new-password">
-                            <div class="u-hint"><?php echo t('certificates.cf_token_hint'); ?></div>
-                        </div>
-                        <label class="u-check-label u-fs-12" style="display: block;">
-                            <input type="checkbox" name="cf_wildcard" value="1" class="u-accent" <?php echo $selWildcard ? 'checked' : ''; ?>>
-                            <?php echo sprintf(t('certificates.cf_wildcard_label'), h($domain)); ?>
-                        </label>
-                    </div>
+                            <div class="form-group u-maxw-520 u-mb-14">
+                                <label class="form-label"><?php echo t('certificates.field_validation_method'); ?></label>
+                                <div class="u-d-flex u-gap-16 u-mt-6">
+                                    <label class="u-check-label u-fs-12 u-pointer">
+                                        <input type="radio" name="validation_method" value="http01" <?php echo $selValMethod === 'http01' ? 'checked' : ''; ?> onchange="toggleValMethod(this.value)">
+                                        <strong>HTTP-01</strong> (<?php echo t('certificates.val_http01_desc'); ?>)
+                                    </label>
+                                    <label class="u-check-label u-fs-12 u-pointer">
+                                        <input type="radio" name="validation_method" value="dns_cloudflare" <?php echo $selValMethod === 'dns_cloudflare' ? 'checked' : ''; ?> onchange="toggleValMethod(this.value)">
+                                        <strong>DNS-01 Cloudflare</strong> (<?php echo t('certificates.val_dns_cloudflare_desc'); ?>)
+                                    </label>
+                                </div>
+                            </div>
 
-                    <div class="form-group u-maxw-520">
-                        <label class="form-label"><?php echo t('certificates.field_email'); ?></label>
-                        <input type="email" name="email" class="form-control" value="<?php echo h($selEmail); ?>" placeholder="admin@<?php echo h($domain); ?>">
-                        <div class="u-hint"><?php echo t('certificates.email_hint'); ?></div>
-                    </div>
+                            <div id="cfDnsFields" style="display: <?php echo $selValMethod === 'dns_cloudflare' ? 'block' : 'none'; ?>; background: var(--bg-surface, #f8fafc); border: 1px solid var(--border-color, #e2e8f0); border-radius: 6px; padding: 14px; margin-bottom: 16px; max-width: 520px;">
+                                <div class="form-group u-mb-12">
+                                    <label class="form-label"><?php echo t('certificates.field_cf_token'); ?> <span class="u-danger">*</span></label>
+                                    <input type="password" name="cf_api_token" id="cfApiTokenInput" class="form-control" placeholder="<?php echo !empty($st['cf_configured']) ? '•••••••• (Saved on server)' : 'Cloudflare API Token'; ?>" autocomplete="new-password">
+                                    <div class="u-hint"><?php echo t('certificates.cf_token_hint'); ?></div>
+                                </div>
+                                <label class="u-check-label u-fs-12" style="display: block;">
+                                    <input type="checkbox" name="cf_wildcard" value="1" class="u-accent" <?php echo $selWildcard ? 'checked' : ''; ?>>
+                                    <?php echo sprintf(t('certificates.cf_wildcard_label'), h($domain)); ?>
+                                </label>
+                            </div>
 
-                    <div class="u-flex-gap u-wrap">
-                        <button type="submit" name="action" value="le_test" class="btn btn-secondary"><i class="fas fa-vial"></i> <?php echo t('certificates.btn_le_test'); ?></button>
-                        <button type="submit" name="action" value="le_issue" class="btn btn-primary" data-confirm="<?php echo h(t('certificates.confirm_switch')); ?>"><i class="fas fa-certificate"></i> <?php echo t('certificates.btn_le_issue'); ?></button>
-                    </div>
-                </form>
-                <script>
-                function toggleValMethod(m) {
-                    var el = document.getElementById('cfDnsFields');
-                    if (el) {
-                        el.style.display = (m === 'dns_cloudflare') ? 'block' : 'none';
-                    }
-                }
-                </script>
-            <?php endif; ?>
+                            <div class="form-group u-maxw-520">
+                                <label class="form-label"><?php echo t('certificates.field_email'); ?></label>
+                                <input type="email" name="email" class="form-control" value="<?php echo h($selEmail); ?>" placeholder="admin@<?php echo h($domain); ?>">
+                                <div class="u-hint"><?php echo t('certificates.email_hint'); ?></div>
+                            </div>
+
+                            <div class="u-flex-gap u-wrap">
+                                <button type="submit" name="action" value="le_test" class="btn btn-secondary"><i class="fas fa-vial"></i> <?php echo t('certificates.btn_le_test'); ?></button>
+                                <button type="submit" name="action" value="le_issue" class="btn btn-primary" data-confirm="<?php echo h(t('certificates.confirm_switch')); ?>"><i class="fas fa-certificate"></i> <?php echo t('certificates.btn_le_issue'); ?></button>
+                            </div>
+                        </form>
+                        <script>
+                        function toggleValMethod(m) {
+                            var el = document.getElementById('cfDnsFields');
+                            if (el) {
+                                el.style.display = (m === 'dns_cloudflare') ? 'block' : 'none';
+                            }
+                        }
+                        </script>
+                    <?php endif; ?>
+                <?php endif; ?>
+            </div>
         </div>
     </div>
 
@@ -194,10 +212,9 @@ if (!isset($certTabs[$activeCertTab])) {
         <form method="POST" action="/certificates?tab=custom" enctype="multipart/form-data" class="cert-form u-p-16-20" autocomplete="off" data-confirm="<?php echo h(t('certificates.confirm_switch')); ?>">
             <input type="hidden" name="csrf_token" value="<?php echo h($csrf_token); ?>">
             <input type="hidden" name="action" value="upload">
-            <p class="u-fs-12 u-mt-0"><?php echo t('certificates.upload_text'); ?></p>
             <div class="u-grid-2">
                 <div>
-                    <div class="u-strong u-mb-10"><?php echo t('certificates.upload_pem'); ?></div>
+                    <div class="u-strong u-mb-10"><?php echo t('certificates.upload_pem'); ?> <?php echo uiHint(t('certificates.upload_text')); ?></div>
                     <div class="form-group">
                         <label class="form-label"><?php echo t('certificates.field_cert_file'); ?></label>
                         <input type="file" name="cert" class="form-control" accept=".pem,.crt,.cer">
@@ -232,11 +249,10 @@ if (!isset($certTabs[$activeCertTab])) {
 
         <?php if ($st['mode'] !== 'selfsigned'): ?>
         <div class="u-p-16-20 u-border-top-1-solid-border-color">
-            <h4 class="u-fs-14 u-fw-700 u-m-0-0-8"><i class="fas fa-rotate-left u-primary"></i> <?php echo t('certificates.selfsigned_title'); ?></h4>
+            <h4 class="u-fs-14 u-fw-700 u-m-0-0-8"><i class="fas fa-rotate-left u-primary"></i> <?php echo t('certificates.selfsigned_title'); ?> <?php echo uiHint(t('certificates.selfsigned_text')); ?></h4>
             <form method="POST" action="/certificates?tab=custom" class="cert-form" data-confirm="<?php echo h(t('certificates.confirm_selfsigned')); ?>">
                 <input type="hidden" name="csrf_token" value="<?php echo h($csrf_token); ?>">
                 <input type="hidden" name="action" value="selfsigned">
-                <p class="u-fs-12 u-mt-0"><?php echo t('certificates.selfsigned_text'); ?></p>
                 <button type="submit" class="btn btn-warning"><i class="fas fa-rotate-left"></i> <?php echo t('certificates.btn_selfsigned'); ?></button>
             </form>
         </div>
@@ -245,8 +261,8 @@ if (!isset($certTabs[$activeCertTab])) {
 
     <div data-tab-pane="pqc"<?php echo $activeCertTab === 'pqc' ? '' : ' hidden'; ?>>
         <div class="u-p-16-20">
-            <p class="u-fs-12 u-mt-0"><?php echo t('pqc.card_intro'); ?></p>
             <div class="u-flex-gap u-wrap u-ai-center u-mb-16">
+                <?php echo uiHint(t('pqc.card_intro')); ?>
                 <span class="badge <?php echo !empty($pqc['pq_kem_supported']) ? 'badge-success' : 'badge-secondary'; ?>">
                     <?php echo t('pqc.cap_openssl'); ?>:
                     <?php echo !empty($pqc['pq_kem_supported']) ? h(implode(', ', (array) ($pqc['supported_pq_groups'] ?? []))) : t('pqc.cap_unavailable'); ?>

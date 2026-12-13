@@ -43,49 +43,68 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
 
 <!-- 1. Top extension & status bar -->
     <div class="card tabbed-page my-phone-header-card">
-        <?php echo uiPageHeaderOpen('fa-phone-alt', htmlspecialchars($details['full_name'] ?? ''), 'myPhoneHelpBox'); ?>
-<?php if ($ext !== ''): ?>
-                        <span class="badge u-fs-12 u-p-2-8 u-bg-primary u-c-fff u-fw-700 u-r-12">
-                            #<?php echo htmlspecialchars($ext); ?>
-                        </span>
-                    <?php endif; ?>
-<span class="badge badge-secondary"><i class="fas fa-user-tag"></i> <?php echo htmlspecialchars($details['role_name'] ?? ($details['role'] ?? '')); ?></span>
-<!-- WebRTC status badge -->
-            <?php $isWebrtcOnline = !empty($webrtcIdle); ?>
-            <span id="my-phone-webrtc-pill" class="badge u-bg-bg-input u-bd-1-solid-border-color u-muted u-p-4-12 u-fs-12 u-r-8 u-ai-center u-gap-8" style="display: inline-flex;">
-                <i class="fas fa-globe"></i> WebRTC: <strong id="my-phone-webrtc-text" style="color: <?php echo $isWebrtcOnline ? 'var(--success)' : 'var(--text-muted)'; ?>;"><?php echo $isWebrtcOnline ? t('my_phone.webrtc_status_online') : t('my_phone.webrtc_status_offline'); ?></strong>
-            </span>
-            <!-- SIP status badge -->
-            <?php $isSipOnline = !empty($sipIdle); ?>
-            <span class="badge u-bg-bg-input u-bd-1-solid-border-color u-muted u-p-4-12 u-fs-12 u-r-8 u-d-inline-flex u-ai-center u-gap-8">
-                <i class="fas fa-phone-square-alt"></i> SIP: 
-                <strong style="color: <?php echo $isSipOnline ? 'var(--success)' : 'var(--text-muted)'; ?>;">
-                    <?php echo $isSipOnline ? t('my_phone.sip_status_online') : t('my_phone.sip_status_offline'); ?>
-                </strong>
-            </span>
-            <!-- Mobile status badge -->
-            <?php $isMobileOnline = !empty($mobileIdle); ?>
-            <span class="badge u-bg-bg-input u-bd-1-solid-border-color u-muted u-p-4-12 u-fs-12 u-r-8 u-d-inline-flex u-ai-center u-gap-8">
-                <i class="fas fa-mobile-alt"></i> <?php echo t('my_phone.lbl_mobile'); ?>: 
-                <strong style="color: <?php echo $isMobileOnline ? 'var(--success)' : 'var(--text-muted)'; ?>;">
-                    <?php echo $isMobileOnline ? t('my_phone.mobile_status_online') : t('my_phone.mobile_status_offline'); ?>
-                </strong>
-            </span>
+        <?php echo uiPageHeaderOpen('fa-phone-alt', '', 'myPhoneHelpBox'); ?>
+        <?php if ($ext !== ''): ?>
+            <span class="my-phone-ext-pill"><?php echo htmlspecialchars($ext); ?></span>
+        <?php endif; ?>
+        <?php echo uiPageHeaderActions(); ?>
+            <!-- WebRTC status pill -->
+            <?php
+            $isWebrtcOnline = !empty($webrtcIdle);
+            $webrtcStatusLabel = $isWebrtcOnline ? t('my_phone.webrtc_status_online') : t('my_phone.webrtc_status_offline');
+            $webrtcTip = 'WebRTC: ' . $webrtcStatusLabel;
+            ?>
+            <button type="button" id="my-phone-webrtc-pill" class="ui-status-icon-pill <?php echo $isWebrtcOnline ? 'status-success' : 'status-muted'; ?>" data-tip="<?php echo htmlspecialchars($webrtcTip, ENT_QUOTES); ?>" data-tip-tap="1" aria-label="<?php echo htmlspecialchars($webrtcTip, ENT_QUOTES); ?>">
+                <i class="fas fa-globe" aria-hidden="true"></i>
+                <span id="my-phone-webrtc-text" class="sr-only"><?php echo htmlspecialchars($webrtcStatusLabel); ?></span>
+            </button>
+            <!-- SIP status pill -->
+            <?php
+            $isSipOnline = !empty($sipIdle);
+            $sipStatusLabel = $isSipOnline ? t('my_phone.sip_status_online') : t('my_phone.sip_status_offline');
+            $sipTip = 'SIP: ' . $sipStatusLabel;
+            ?>
+            <button type="button" class="ui-status-icon-pill <?php echo $isSipOnline ? 'status-success' : 'status-muted'; ?>" data-tip="<?php echo htmlspecialchars($sipTip, ENT_QUOTES); ?>" data-tip-tap="1" aria-label="<?php echo htmlspecialchars($sipTip, ENT_QUOTES); ?>">
+                <i class="fas fa-phone-square-alt" aria-hidden="true"></i>
+            </button>
+            <!-- Mobile status pill -->
+            <?php
+            $isMobileOnline = !empty($mobileIdle);
+            $mobileStatusLabel = $isMobileOnline ? t('my_phone.mobile_status_online') : t('my_phone.mobile_status_offline');
+            $mobileTip = t('my_phone.lbl_mobile') . ': ' . $mobileStatusLabel;
+            ?>
+            <button type="button" class="ui-status-icon-pill <?php echo $isMobileOnline ? 'status-success' : 'status-muted'; ?>" data-tip="<?php echo htmlspecialchars($mobileTip, ENT_QUOTES); ?>" data-tip-tap="1" aria-label="<?php echo htmlspecialchars($mobileTip, ENT_QUOTES); ?>">
+                <i class="fas fa-mobile-alt" aria-hidden="true"></i>
+            </button>
+            <?php if (!$isFaxUser): ?>
+                <button type="button" class="ui-status-icon-pill" style="cursor: pointer;" onclick="openQrLoginModal()" data-tip="<?php echo htmlspecialchars(t('my_phone.show_qr'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('my_phone.show_qr'), ENT_QUOTES); ?>">
+                    <i class="fas fa-qrcode" aria-hidden="true"></i>
+                </button>
+            <?php endif; ?>
             <!-- DND badge -->
             <?php if ($isDnd): ?>
-                <span class="badge u-bg-rgba-239-68-68-0-15 u-danger u-bd-1-solid-rgba-239-68-68-0-3 u-p-4-12 u-fs-12 u-r-8">
-                    <i class="fas fa-minus-circle"></i> <?php echo t('my_phone.dnd_on'); ?>
-                </span>
+                <button type="button" class="ui-status-icon-pill status-danger" data-tip="<?php echo htmlspecialchars(t('my_phone.dnd_on'), ENT_QUOTES); ?>" data-tip-tap="1" aria-label="<?php echo htmlspecialchars(t('my_phone.dnd_on'), ENT_QUOTES); ?>">
+                    <i class="fas fa-minus-circle" aria-hidden="true"></i>
+                </button>
             <?php endif; ?>
             <!-- Call forwarding badge -->
             <?php if ($cfNum !== ''): ?>
-                <span class="badge u-bg-rgba-245-158-11-0-15 u-warning u-bd-1-solid-rgba-245-158-11-0-3 u-p-4-12 u-fs-12 u-r-8">
-                    <i class="fas fa-share"></i> <?php echo htmlspecialchars($cfNum); ?>
-                </span>
+                <?php $cfTip = t('my_phone.cf_status_active') . ': ' . $cfNum; ?>
+                <button type="button" class="ui-status-icon-pill status-warning" data-tip="<?php echo htmlspecialchars($cfTip, ENT_QUOTES); ?>" data-tip-tap="1" aria-label="<?php echo htmlspecialchars($cfTip, ENT_QUOTES); ?>">
+                    <i class="fas fa-share" aria-hidden="true"></i>
+                </button>
             <?php endif; ?>
-<?php echo uiPageHeaderActions(); ?>
 <?php echo uiPageHeaderClose(); ?>
-<?php echo uiHelpBoxOpen('myPhoneHelpBox', t('common.module_guide')); ?><?php echo t('my_phone.help_body'); ?><?php echo uiHelpBoxClose(); ?>
+<?php echo uiHelpBoxOpen('myPhoneHelpBox', t('common.module_guide')); ?>
+    <p class="u-m-0<?php echo !$isFaxUser ? ' u-mb-8' : ''; ?>"><?php echo t('my_phone.help_body'); ?></p>
+    <?php if (!$isFaxUser): ?>
+        <p class="u-m-0 u-mb-6"><?php echo t('my_phone.vm_desc'); ?></p>
+        <ul class="u-m-0 u-pl-20 u-fs-12 u-lh-1-6">
+            <li><strong><?php echo t('my_phone.vm_internal'); ?>:</strong> <code>*97</code></li>
+            <li><strong><?php echo t('my_phone.vm_remote'); ?>:</strong> <code>*98</code></li>
+        </ul>
+    <?php endif; ?>
+<?php echo uiHelpBoxClose(); ?>
 
     <?php if ($ext === ''): ?>
         <div class="card mb-4 u-ta-center u-p-48-24">
@@ -113,64 +132,28 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
 
         <!-- TAB 1: MY CALL HISTORY (wide & modern data table) -->
         <div id="tab-pane-history" class="card" data-tab-pane="history"<?php echo $currentTab === 'history' ? '' : ' hidden'; ?>>
-            <div class="card-header u-pb-16 u-mb-16 u-border-bottom-1-solid-border-color u-d-flex u-wrap u-ai-center u-jc-space-between u-gap-12">
-                <div class="card-title u-flex-center u-title">
-                    <i class="fas fa-phone-volume u-primary"></i> <?php echo t('my_phone.recent_calls'); ?>
-                </div>
-                <div class="u-flex-center">
-                    <a href="/my-phone?tab=history" class="btn btn-icon btn-secondary btn-sm" title="<?php echo t('common.refresh'); ?>"><i class="fas fa-sync-alt"></i></a>
-                    <?php if (!$isFaxUser): ?>
-                    <button type="button" class="btn btn-secondary btn-sm" onclick="openQrLoginModal()" title="<?php echo htmlspecialchars(t('my_phone.mobile_qr')); ?>">
-                        <i class="fas fa-qrcode"></i> <?php echo t('my_phone.show_qr'); ?>
-                    </button>
-                    <?php endif; ?>
-                    <button type="button" class="btn btn-secondary btn-sm" onclick="switchMyPhoneTab('calls')" title="<?php echo htmlspecialchars(t('my_phone.tab_calls')); ?>">
-                        <i class="fas fa-phone-alt"></i> <?php echo t('my_phone.tab_calls'); ?>
-                    </button>
-                </div>
-            </div>
-
-            <!-- Filter & search bar (same as the CDR reports) -->
-            <form method="GET" action="/my-phone" id="myPhoneFilterForm" class="my-phone-filter-bar">
+            <form method="GET" action="/my-phone" id="myPhoneFilterForm" hidden>
                 <input type="hidden" name="tab" value="history">
                 <input type="hidden" name="filter" id="myPhoneFilterInput" value="<?php echo htmlspecialchars($filter); ?>">
-
-                <!-- Direction filter buttons -->
-                <div class="my-phone-filter-buttons">
-                    <button type="button" onclick="setMyPhoneFilter('all')" class="btn btn-xs <?php echo $filter === 'all' ? 'btn-primary' : 'btn-ghost'; ?> u-r-8 u-fw-600">
-                        <?php echo t('my_phone.filter_all'); ?>
-                    </button>
-                    <button type="button" onclick="setMyPhoneFilter('in')" class="btn btn-xs <?php echo $filter === 'in' ? 'btn-primary' : 'btn-ghost'; ?> u-r-8 u-fw-600 u-d-inline-flex u-ai-center u-gap-4">
-                        <i class="fas fa-arrow-down u-success"></i> <?php echo t('my_phone.filter_in'); ?>
-                    </button>
-                    <button type="button" onclick="setMyPhoneFilter('out')" class="btn btn-xs <?php echo $filter === 'out' ? 'btn-primary' : 'btn-ghost'; ?> u-r-8 u-fw-600 u-d-inline-flex u-ai-center u-gap-4">
-                        <i class="fas fa-arrow-up u-primary"></i> <?php echo t('my_phone.filter_out'); ?>
-                    </button>
-                    <button type="button" onclick="setMyPhoneFilter('missed')" class="btn btn-xs <?php echo $filter === 'missed' ? 'btn-primary' : 'btn-ghost'; ?> u-r-8 u-fw-600 u-d-inline-flex u-ai-center u-gap-4">
-                        <i class="fas fa-phone-slash u-danger"></i> <?php echo t('my_phone.filter_missed'); ?>
-                    </button>
-                </div>
-
-                <!-- Search box -->
-                <div class="my-phone-search-wrapper u-relative u-flex-1 u-minw-200 u-maxw-380">
-                    <i class="fas fa-search u-pos-absolute u-left-12 u-top-50pc u-transform-translatey-50pc u-muted u-fs-12 u-pointer-events-none"></i>
-                    <input type="text" name="q" value="<?php echo htmlspecialchars($search); ?>" class="form-control form-control-sm u-pl-32 u-r-8" placeholder="<?php echo t('my_phone.search_placeholder'); ?>">
-                </div>
-
-                <button type="submit" class="btn btn-icon btn-primary btn-sm u-r-8" title="<?php echo t('common.filter'); ?>">
-                    <i class="fas fa-filter"></i>
-                </button>
-
-                <?php if ($search !== '' || $filter !== 'all'): ?>
-                    <a href="/my-phone?tab=history" class="btn btn-icon btn-secondary btn-sm u-r-8 u-d-inline-flex u-ai-center" title="<?php echo t('common.reset'); ?>">
-                        <i class="fas fa-undo"></i>
-                    </a>
-                <?php endif; ?>
+                <input type="hidden" name="q" value="<?php echo htmlspecialchars($search); ?>">
             </form>
+
+            <div data-dt-before="myPhoneHistoryTable" hidden>
+                <div class="my-phone-filter-buttons" role="group" aria-label="<?php echo htmlspecialchars(t('common.filter'), ENT_QUOTES); ?>">
+                    <button type="button" onclick="setMyPhoneFilter('all')" class="my-phone-filter-pill <?php echo $filter === 'all' ? 'is-active' : ''; ?>" data-tip="<?php echo htmlspecialchars(t('my_phone.filter_all'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('my_phone.filter_all'), ENT_QUOTES); ?>"><i class="fas fa-border-all" aria-hidden="true"></i></button>
+                    <button type="button" onclick="setMyPhoneFilter('in')" class="my-phone-filter-pill <?php echo $filter === 'in' ? 'is-active' : ''; ?>" data-tip="<?php echo htmlspecialchars(t('my_phone.filter_in'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('my_phone.filter_in'), ENT_QUOTES); ?>"><i class="fas fa-arrow-down u-success" aria-hidden="true"></i></button>
+                    <button type="button" onclick="setMyPhoneFilter('out')" class="my-phone-filter-pill <?php echo $filter === 'out' ? 'is-active' : ''; ?>" data-tip="<?php echo htmlspecialchars(t('my_phone.filter_out'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('my_phone.filter_out'), ENT_QUOTES); ?>"><i class="fas fa-arrow-up u-primary" aria-hidden="true"></i></button>
+                    <button type="button" onclick="setMyPhoneFilter('missed')" class="my-phone-filter-pill <?php echo $filter === 'missed' ? 'is-active' : ''; ?>" data-tip="<?php echo htmlspecialchars(t('my_phone.filter_missed'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('my_phone.filter_missed'), ENT_QUOTES); ?>"><i class="fas fa-phone-slash u-danger" aria-hidden="true"></i></button>
+                </div>
+            </div>
+            <?php if ($search !== '' || $filter !== 'all'): ?>
+                <div data-dt-after="myPhoneHistoryTable" hidden>
+                    <a href="/my-phone?tab=history" class="btn btn-icon btn-secondary btn-sm" data-tip="<?php echo htmlspecialchars(t('common.reset'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('common.reset'), ENT_QUOTES); ?>"><i class="fas fa-undo" aria-hidden="true"></i></a>
+                </div>
+            <?php endif; ?>
 
             <!-- Rich data table in the CDR style -->
             <?php echo uiTableOpen([
-                ['label' => '#', 'class' => 'col-hide-mobile u-w-45'],
                 t('my_phone.col_date'),
                 t('my_phone.col_direction'),
                 t('my_phone.col_party'),
@@ -178,15 +161,12 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
                 t('my_phone.col_duration'),
                 t('my_phone.col_status'),
                 ['label' => t('my_phone.col_actions'), 'class' => 'text-right'],
+            ], [
+                'id' => 'myPhoneHistoryTable',
+                'attrs' => 'data-dt-server-form="myPhoneFilterForm" data-dt-server-q="' . htmlspecialchars($search, ENT_QUOTES) . '"',
             ]); ?>
                         <?php if (empty($calls)): ?>
-                            <tr>
-                                <td class="u-ta-center u-muted u-p-48-24" colspan="8">
-                                    <i class="fas fa-history u-fs-40 u-opacity-0-35 u-mb-12" style="display: block;"></i>
-                                    <div class="u-fw-600 u-fs-14 u-text-main u-mb-4"><?php echo t('my_phone.no_calls'); ?></div>
-                                    <small class="u-fs-12"><?php echo t('my_phone.no_calls_desc'); ?></small>
-                                </td>
-                            </tr>
+                            <?php echo uiTableEmptyRow(7, t('my_phone.no_calls'), 'fa-history'); ?>
                         <?php else: ?>
                             <?php
                             $formatDuration = fn(int $sn) => sprintf('%02d:%02d', intdiv($sn, 60), $sn % 60);
@@ -217,9 +197,6 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
                                 }
                             ?>
                                 <tr>
-                                    <!-- ID -->
-                                    <td class="col-hide-mobile u-muted u-fs-12">#<?php echo $c['id']; ?></td>
-                                    
                                     <!-- Date & time -->
                                     <td class="u-fw-600 u-nowrap">
                                         <?php echo htmlspecialchars(formatDateTime($c['calldate'], true)); ?>
@@ -706,33 +683,80 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
                 <?php endif; ?>
             </div>
 
+            <?php if (!$isFaxUser): ?>
+            <!-- Card 5: Voicemail Settings (inline) -->
+            <div class="card u-p-24 u-r-12">
+                <form method="POST" action="/my-phone">
+                    <input type="hidden" name="action" value="save_voicemail">
+                    <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
+                    <div class="u-flex-between u-mb-20 u-wrap u-gap-8">
+                        <h3 class="u-fs-16 u-fw-700 u-m-0 u-text-main u-d-flex u-ai-center u-gap-8">
+                            <i class="fas fa-voicemail u-primary" aria-hidden="true"></i> <?php echo t('my_phone.vm_settings_title'); ?>
+                        </h3>
+                        <label class="u-flex-center u-fs-12 u-gap-6 u-pointer u-m-0">
+                            <input type="checkbox" name="voicemail_enabled" value="1" <?php echo $vmEnabled ? 'checked' : ''; ?> class="u-accent">
+                            <span class="u-fw-600"><?php echo t('my_phone.enabled'); ?></span>
+                        </label>
+                    </div>
+                    <div class="my-phone-vm-grid">
+                        <div class="form-group u-mb-0">
+                            <label class="form-label u-fs-11 u-mb-4"><?php echo t('my_phone.vm_pin'); ?></label>
+                            <input type="password" name="voicemail_pin" value="" autocomplete="new-password" inputmode="numeric" class="form-control form-control-sm u-fs-12" placeholder="<?php echo t('my_phone.vm_pin_keep'); ?>">
+                        </div>
+                        <div class="form-group u-mb-0">
+                            <label class="form-label u-fs-11 u-mb-4"><?php echo t('my_phone.vm_email'); ?></label>
+                            <input type="email" name="voicemail_email" value="<?php echo htmlspecialchars($vmEmail); ?>" class="form-control form-control-sm u-fs-12" placeholder="<?php echo htmlspecialchars($vmAccountEmail !== '' ? $vmAccountEmail : t('my_phone.email_placeholder')); ?>">
+                            <small class="u-fs-11 u-muted"><?php echo t('my_phone.vm_email_help'); ?></small>
+                        </div>
+                    </div>
+                    <div class="my-phone-vm-grid u-fs-12 u-mt-12">
+                        <div class="u-d-flex u-col u-gap-6">
+                            <div class="u-fw-700 u-fs-11"><?php echo t('my_phone.vm_notify_title'); ?></div>
+                            <label class="u-flex-center u-gap-8 u-pointer u-m-0">
+                                <input type="checkbox" name="voicemail_email_notify" value="1" <?php echo $vmNotify ? 'checked' : ''; ?> class="u-accent">
+                                <span><?php echo t('my_phone.vm_email_notify'); ?></span>
+                            </label>
+                            <label class="u-flex-center u-gap-8 u-pointer u-m-0">
+                                <input type="checkbox" name="voicemail_attach_audio" value="1" <?php echo $vmAttach ? 'checked' : ''; ?> class="u-accent">
+                                <span><?php echo t('my_phone.vm_attach'); ?></span>
+                            </label>
+                        </div>
+                        <div class="u-d-flex u-col u-gap-6">
+                            <div class="u-fw-700 u-fs-11"><?php echo t('my_phone.vm_forward_title'); ?></div>
+                            <label class="u-flex-center u-gap-8 u-pointer u-m-0">
+                                <input type="checkbox" name="vm_on_noanswer" value="1" <?php echo $vmNa ? 'checked' : ''; ?> class="u-accent">
+                                <span><?php echo t('my_phone.vm_on_noanswer'); ?></span>
+                            </label>
+                            <label class="u-flex-center u-gap-8 u-pointer u-m-0">
+                                <input type="checkbox" name="vm_on_busy" value="1" <?php echo $vmBusy ? 'checked' : ''; ?> class="u-accent">
+                                <span><?php echo t('my_phone.vm_on_busy'); ?></span>
+                            </label>
+                            <label class="u-flex-center u-gap-8 u-pointer u-m-0">
+                                <input type="checkbox" name="vm_on_unavail" value="1" <?php echo $vmUnavail ? 'checked' : ''; ?> class="u-accent">
+                                <span><?php echo t('my_phone.vm_on_unavail'); ?></span>
+                            </label>
+                            <label class="u-flex-center u-gap-8 u-pointer u-m-0">
+                                <input type="checkbox" name="vm_always" value="1" <?php echo $vmAlways ? 'checked' : ''; ?> class="u-accent">
+                                <span><?php echo t('my_phone.vm_always'); ?></span>
+                            </label>
+                        </div>
+                    </div>
+                    <?php if (hasModulePermission('my_phone', 'edit')): ?>
+                        <div class="u-mt-16 u-d-flex u-jc-end">
+                            <button type="submit" class="btn btn-primary btn-sm">
+                                <i class="fas fa-check" aria-hidden="true"></i> <?php echo t('my_phone.btn_save_settings'); ?>
+                            </button>
+                        </div>
+                    <?php endif; ?>
+                </form>
+            </div>
+            <?php endif; ?>
+
         </div>
 
         <?php if (!$isFaxUser): ?>
         <!-- TAB 3: MY VOICEMAIL (voicemail messages) -->
         <div id="tab-pane-voicemail" class="card" data-tab-pane="voicemail"<?php echo $currentTab === 'voicemail' ? '' : ' hidden'; ?>>
-            <div class="card-header u-pb-16 u-mb-16 u-border-bottom-1-solid-border-color u-d-flex u-wrap u-ai-center u-jc-space-between u-gap-12">
-                <div class="card-title u-flex-center u-title">
-                    <i class="fas fa-voicemail u-primary"></i> <?php echo t('my_phone.voicemail_inbox'); ?>
-                </div>
-                <div class="u-d-flex u-ai-center u-gap-10 u-fs-12 u-muted u-wrap">
-                    <span><i class="fas fa-phone-alt text-info"></i> <?php echo t('my_phone.vm_internal'); ?>: <strong class="badge badge-info u-fs-11">*97</strong></span>
-                    <span><i class="fas fa-hashtag text-warning"></i> <?php echo t('my_phone.vm_remote'); ?>: <strong class="badge badge-secondary u-fs-11">*98</strong></span>
-                    <button type="button" class="btn btn-secondary btn-sm" onclick="UIHelper.openOverlayModal('voicemailSettingsModal')" title="<?php echo htmlspecialchars(t('my_phone.vm_settings_title')); ?>">
-                        <i class="fas fa-sliders-h"></i> <?php echo t('my_phone.vm_settings_title'); ?>
-                    </button>
-                    <a href="/my-phone?tab=voicemail" class="btn btn-icon btn-secondary btn-sm" title="<?php echo t('common.refresh'); ?>"><i class="fas fa-sync-alt"></i></a>
-                </div>
-            </div>
-
-            <!-- Info card -->
-            <div class="u-bg-bg-input u-bd-1-solid-border-color u-r-12 u-p-12-16 u-mb-16 u-d-flex u-ai-center u-jc-space-between u-wrap u-gap-12 u-fs-12">
-                <div class="u-d-flex u-ai-center u-gap-10">
-                    <i class="fas fa-info-circle text-primary u-fs-18"></i>
-                    <span><?php echo t('my_phone.vm_desc'); ?></span>
-                </div>
-            </div>
-
             <?php echo uiTableOpen([
                 ['label' => '#', 'class' => 'u-w-50'],
                 t('my_phone.col_datetime'),
@@ -791,80 +815,6 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
         <?php endif; ?>
     <?php endif; ?>
     </div><!-- /tabbed-page: title, tabs and panes in one card (like Time Plan) -->
-
-<?php if (!empty($ext) && !$isFaxUser): ?>
-<!-- Voicemail Settings Modal -->
-<div class="modal-overlay" id="voicemailSettingsModal">
-    <div class="modal-card">
-        <div class="modal-header">
-            <h3 class="u-title"><i class="fas fa-sliders-h u-primary"></i> <?php echo t('my_phone.vm_settings_title'); ?></h3>
-            <button type="button" class="btn btn-secondary u-btn-pad" onclick="UIHelper.closeOverlayModal('voicemailSettingsModal')"><i class="fas fa-times"></i></button>
-        </div>
-        <form method="POST" action="/my-phone">
-            <input type="hidden" name="action" value="save_voicemail">
-            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token'] ?? ''); ?>">
-            <div class="modal-body">
-                <div class="u-flex-between u-mb-12 u-wrap u-gap-8">
-                    <span class="u-fs-12 u-muted"><?php echo t('my_phone.vm_desc'); ?></span>
-                    <label class="u-flex-center u-fs-12 u-gap-6 u-pointer u-m-0">
-                        <input type="checkbox" name="voicemail_enabled" value="1" <?php echo $vmEnabled ? 'checked' : ''; ?> class="u-accent">
-                        <span class="u-fw-600"><?php echo t('my_phone.enabled'); ?></span>
-                    </label>
-                </div>
-                <div class="my-phone-vm-grid">
-                    <div class="form-group u-mb-0">
-                        <label class="form-label u-fs-11 u-mb-4"><?php echo t('my_phone.vm_pin'); ?></label>
-                        <input type="password" name="voicemail_pin" value="" autocomplete="new-password" inputmode="numeric" class="form-control form-control-sm u-fs-12" placeholder="<?php echo t('my_phone.vm_pin_keep'); ?>">
-                    </div>
-                    <div class="form-group u-mb-0">
-                        <label class="form-label u-fs-11 u-mb-4"><?php echo t('my_phone.vm_email'); ?></label>
-                        <input type="email" name="voicemail_email" value="<?php echo htmlspecialchars($vmEmail); ?>" class="form-control form-control-sm u-fs-12" placeholder="<?php echo htmlspecialchars($vmAccountEmail !== '' ? $vmAccountEmail : t('my_phone.email_placeholder')); ?>">
-                        <small class="u-fs-11 u-muted"><?php echo t('my_phone.vm_email_help'); ?></small>
-                    </div>
-                </div>
-                <div class="my-phone-vm-grid u-fs-12 u-mt-12">
-                    <div class="u-d-flex u-col u-gap-6">
-                        <div class="u-fw-700 u-fs-11"><?php echo t('my_phone.vm_notify_title'); ?></div>
-                        <label class="u-flex-center u-gap-8 u-pointer u-m-0">
-                            <input type="checkbox" name="voicemail_email_notify" value="1" <?php echo $vmNotify ? 'checked' : ''; ?> class="u-accent">
-                            <span><?php echo t('my_phone.vm_email_notify'); ?></span>
-                        </label>
-                        <label class="u-flex-center u-gap-8 u-pointer u-m-0">
-                            <input type="checkbox" name="voicemail_attach_audio" value="1" <?php echo $vmAttach ? 'checked' : ''; ?> class="u-accent">
-                            <span><?php echo t('my_phone.vm_attach'); ?></span>
-                        </label>
-                    </div>
-                    <div class="u-d-flex u-col u-gap-6">
-                        <div class="u-fw-700 u-fs-11"><?php echo t('my_phone.vm_forward_title'); ?></div>
-                        <label class="u-flex-center u-gap-8 u-pointer u-m-0">
-                            <input type="checkbox" name="vm_on_noanswer" value="1" <?php echo $vmNa ? 'checked' : ''; ?> class="u-accent">
-                            <span><?php echo t('my_phone.vm_on_noanswer'); ?></span>
-                        </label>
-                        <label class="u-flex-center u-gap-8 u-pointer u-m-0">
-                            <input type="checkbox" name="vm_on_busy" value="1" <?php echo $vmBusy ? 'checked' : ''; ?> class="u-accent">
-                            <span><?php echo t('my_phone.vm_on_busy'); ?></span>
-                        </label>
-                        <label class="u-flex-center u-gap-8 u-pointer u-m-0">
-                            <input type="checkbox" name="vm_on_unavail" value="1" <?php echo $vmUnavail ? 'checked' : ''; ?> class="u-accent">
-                            <span><?php echo t('my_phone.vm_on_unavail'); ?></span>
-                        </label>
-                        <label class="u-flex-center u-gap-8 u-pointer u-m-0">
-                            <input type="checkbox" name="vm_always" value="1" <?php echo $vmAlways ? 'checked' : ''; ?> class="u-accent">
-                            <span><?php echo t('my_phone.vm_always'); ?></span>
-                        </label>
-                    </div>
-                </div>
-            </div>
-            <?php echo uiModalFooter(
-                "UIHelper.closeOverlayModal('voicemailSettingsModal')",
-                hasModulePermission('my_phone', 'edit') ? t('my_phone.btn_save_settings') : false,
-                '',
-                'fa-check'
-            ); ?>
-        </form>
-    </div>
-</div>
-<?php endif; ?>
 
 <!-- WaveSurfer audio player modal (component shared with the CDR reports) -->
 <?php require dirname(__DIR__, 2) . '/cdr_audio_player.php'; ?>

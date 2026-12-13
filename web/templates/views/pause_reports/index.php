@@ -94,7 +94,6 @@
 
     <!-- Detailed Logs Table -->
     <?php echo uiTableOpen([
-        t('pause_reports.col_id'),
         t('pause_reports.col_agent'),
         t('pause_reports.col_extension'),
         t('pause_reports.col_reason'),
@@ -105,7 +104,7 @@
     ]); ?>
                 <?php if (empty($logs)): ?>
                     <tr>
-                        <td colspan="8" class="u-text-center u-p-30 u-muted">
+                        <td colspan="7" class="u-text-center u-p-30 u-muted">
                             <i class="fas fa-coffee u-fs-32 u-mb-12" style="display: block;"></i>
                             <?php echo t('pause_reports.empty'); ?>
                         </td>
@@ -121,7 +120,6 @@
                         $rIcon = ($rMeta && !empty($rMeta['icon'])) ? (string) $rMeta['icon'] : '☕';
                     ?>
                         <tr>
-                            <td>#<?php echo $l['id']; ?></td>
                             <td class="u-fw-700"><?php echo htmlspecialchars($l['agent_name'] ?: '-'); ?></td>
                             <td>
                                 <span class="badge badge-info"><i class="fas fa-phone"></i> <?php echo htmlspecialchars($l['agent_extension']); ?></span>

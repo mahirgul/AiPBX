@@ -88,12 +88,40 @@ if (!$cert['exists']) {
                 </div>
             </div>
 
-            <!-- Certificate status and paths -->
+            <!-- Certificate source & status (managed in /certificates by default) -->
+            <?php
+            $tls_source = ($tlsCert['source'] ?? $settings['teams_tls_cert_source'] ?? 'system') === 'custom' ? 'custom' : 'system';
+            $sys_mode_label = match ((string)($tlsCert['system_mode'] ?? '')) {
+                'letsencrypt' => t('certificates.mode_letsencrypt', "Let's Encrypt"),
+                'custom'      => t('certificates.mode_custom', 'Custom'),
+                'selfsigned'  => t('certificates.mode_selfsigned', 'Self-signed'),
+                default       => '',
+            };
+            ?>
             <div class="u-bg-bg-input u-bd-1-solid-border-color u-p-16 u-mb-24">
-                <h4 class="u-mt-0 u-fs-15 u-fw-700 u-d-flex u-ai-center u-gap-8">
-                    <i class="fas fa-lock u-success"></i> <?php echo t('ms_teams.tls_section_title'); ?>
-                </h4>
-                <div class="u-grid-2">
+                <div class="u-d-flex u-ai-center u-jc-space-between u-wrap u-gap-8 u-mb-12">
+                    <h4 class="u-m-0 u-fs-15 u-fw-700 u-d-flex u-ai-center u-gap-8">
+                        <i class="fas fa-lock u-success"></i> <?php echo t('ms_teams.tls_section_title'); ?>
+                    </h4>
+                    <a href="/certificates" class="btn btn-sm btn-outline-secondary">
+                        <i class="fas fa-certificate"></i> <?php echo t('certificates.title', 'Certificates'); ?>
+                    </a>
+                </div>
+
+                <div class="form-group u-maxw-320 u-mb-12">
+                    <label class="form-label u-fs-13 u-fw-600" for="teamsTlsCertSource"><?php echo t('ms_teams.tls_cert_source', 'TLS Certificate Source'); ?></label>
+                    <select name="teams_tls_cert_source" id="teamsTlsCertSource" class="form-control" <?php echo !$can_edit ? 'disabled' : ''; ?>
+                            onchange="var el=document.getElementById('teamsCustomCertPaths'); if(el){el.style.display=this.value==='custom'?'':'none';}">
+                        <option value="system" <?php echo $tls_source === 'system' ? 'selected' : ''; ?>>
+                            <?php echo t('ms_teams.tls_source_system', 'Active System Certificate (/certificates)'); ?><?php echo $sys_mode_label !== '' ? ' (' . htmlspecialchars($sys_mode_label) . ')' : ''; ?>
+                        </option>
+                        <option value="custom" <?php echo $tls_source === 'custom' ? 'selected' : ''; ?>>
+                            <?php echo t('ms_teams.tls_source_custom', 'Custom Certificate Path'); ?>
+                        </option>
+                    </select>
+                </div>
+
+                <div id="teamsCustomCertPaths" class="u-grid-2 u-mb-12" style="<?php echo $tls_source === 'custom' ? '' : 'display:none;'; ?>">
                     <div class="form-group">
                         <label class="form-label u-fs-13 u-fw-600"><?php echo t('ms_teams.tls_cert_path'); ?></label>
                         <input type="text" name="teams_tls_cert_path" class="form-control" value="<?php echo htmlspecialchars($settings['teams_tls_cert_path']); ?>" <?php echo !$can_edit ? 'disabled' : ''; ?>>
@@ -114,6 +142,8 @@ if (!$cert['exists']) {
                             <?php if (!empty($cert['cn'])): ?>
                                 <strong class="u-ml-8 u-fs-13">CN: <?php echo htmlspecialchars($cert['cn']); ?></strong>
                                 <span class="u-muted u-fs-12">(<?php echo t('ms_teams.cert_issuer'); ?>: <?php echo htmlspecialchars($cert['issuer']); ?>)</span>
+                            <?php elseif (!empty($tlsCert['system_domain'])): ?>
+                                <strong class="u-ml-8 u-fs-13"><?php echo htmlspecialchars((string)$tlsCert['system_domain']); ?></strong>
                             <?php endif; ?>
                         </div>
                         <?php if (!empty($cert['valid_to'])): ?>
@@ -154,13 +184,8 @@ if (!$cert['exists']) {
     <!-- TAB 2: User mapping                        -->
     <!-- ========================================== -->
     <div id="tab-users" data-tab-pane="users"<?php echo $active_tab !== 'users' ? ' hidden' : ''; ?>>
-        <div class="u-d-flex u-jc-space-between u-ai-center u-mb-16 u-wrap u-gap-10">
-            <div>
-                <h4 class="u-title u-m-0"><?php echo t('ms_teams.users_title'); ?></h4>
-                <p class="u-m-4-0-0-0 u-fs-13 u-muted">
-                    <?php echo t('ms_teams.users_desc'); ?>
-                </p>
-            </div>
+        <div class="u-d-flex u-jc-space-between u-ai-center u-mb-12 u-wrap u-gap-10">
+            <?php echo uiHint(t('ms_teams.users_desc')); ?>
             <?php if ($can_edit): ?>
                 <button type="button" class="btn btn-primary btn-sm" onclick="openMappingModal()">
                     <i class="fas fa-plus"></i> <?php echo t('ms_teams.btn_new_mapping'); ?>
@@ -173,12 +198,11 @@ if (!$cert['exists']) {
             t('ms_teams.col_user_name'),
             t('ms_teams.col_upn'),
             t('ms_teams.col_phone'),
-            ['label' => t('ms_teams.col_direct_route'), 'class' => 'u-ta-center u-w-100-2'],
             t('ms_teams.col_notes'),
-            $can_edit || $can_delete ? ['label' => t('ms_teams.col_actions'), 'class' => 'u-ta-right u-w-120'] : null,
+            ['label' => t('common.actions'), 'class' => 'u-ta-right u-w-120'],
         ]); ?>
                     <?php if (empty($mappings)): ?>
-                        <?php echo uiTableEmptyRow($can_edit || $can_delete ? 7 : 6, t('ms_teams.empty_mappings'), 'fa-user-slash'); ?>
+                        <?php echo uiTableEmptyRow(6, t('ms_teams.empty_mappings'), 'fa-user-slash'); ?>
                     <?php else: ?>
                         <?php foreach ($mappings as $m): ?>
                             <tr id="mapping-row-<?php echo $m['id']; ?>">
@@ -197,32 +221,24 @@ if (!$cert['exists']) {
                                 <td>
                                     <?php echo !empty($m['phone_number']) ? htmlspecialchars($m['phone_number']) : '<span class="u-muted">-</span>'; ?>
                                 </td>
-                                <td class="u-text-center">
-                                    <?php if (!empty($m['direct_routing_enabled'])): ?>
-                                        <span class="badge badge-success u-fs-11"><?php echo t('ms_teams.status_active'); ?></span>
-                                    <?php else: ?>
-                                        <span class="badge badge-secondary u-fs-11"><?php echo t('ms_teams.status_inactive'); ?></span>
-                                    <?php endif; ?>
-                                </td>
                                 <td class="u-muted u-fs-13">
                                     <?php echo htmlspecialchars($m['notes'] ?: '-'); ?>
                                 </td>
-                                <?php if ($can_edit || $can_delete): ?>
-                                    <td class="u-text-right">
-                                        <div class="u-d-inline-flex u-gap-6">
-                                            <?php if ($can_edit): ?>
-                                                <button type="button" class="btn btn-icon btn-sm btn-outline-primary" onclick='editMapping(<?php echo json_encode($m, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>)' title="<?php echo t('ms_teams.btn_edit'); ?>">
-                                                    <i class="fas fa-edit"></i>
-                                                </button>
-                                            <?php endif; ?>
-                                            <?php if ($can_delete): ?>
-                                                <button type="button" class="btn btn-icon btn-sm btn-outline-danger" onclick="deleteMapping(<?php echo (int)$m['id']; ?>, <?php echo jsArg($m['extension']); ?>)" title="<?php echo t('ms_teams.btn_delete'); ?>">
-                                                    <i class="fas fa-trash-alt"></i>
-                                                </button>
-                                            <?php endif; ?>
-                                        </div>
-                                    </td>
-                                <?php endif; ?>
+                                <td class="u-text-right">
+                                    <div class="table-actions-cell">
+                                        <?php echo uiStatusToggleForm($m['id'], !empty($m['direct_routing_enabled']) ? 1 : 0, 'mapping_id'); ?>
+                                        <?php if ($can_edit): ?>
+                                            <button type="button" class="btn btn-icon btn-sm btn-outline-primary" onclick='editMapping(<?php echo json_encode($m, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>)' title="<?php echo t('ms_teams.btn_edit'); ?>">
+                                                <i class="fas fa-edit"></i>
+                                            </button>
+                                        <?php endif; ?>
+                                        <?php if ($can_delete): ?>
+                                            <button type="button" class="btn btn-icon btn-sm btn-outline-danger" onclick="deleteMapping(<?php echo (int)$m['id']; ?>, <?php echo jsArg($m['extension']); ?>)" title="<?php echo t('ms_teams.btn_delete'); ?>">
+                                                <i class="fas fa-trash-alt"></i>
+                                            </button>
+                                        <?php endif; ?>
+                                    </div>
+                                </td>
                             </tr>
                         <?php endforeach; ?>
                     <?php endif; ?>
@@ -339,13 +355,8 @@ if (!$cert['exists']) {
     <!-- TAB 4: M365 PowerShell guide             -->
     <!-- ========================================== -->
     <div id="tab-powershell" data-tab-pane="powershell"<?php echo $active_tab !== 'powershell' ? ' hidden' : ''; ?>>
-        <div class="u-d-flex u-jc-space-between u-ai-center u-mb-16 u-wrap u-gap-10">
-            <div>
-                <h4 class="u-title u-m-0"><?php echo t('ms_teams.ps_title'); ?></h4>
-                <p class="u-m-4-0-0-0 u-fs-13 u-muted">
-                    <?php echo t('ms_teams.ps_desc'); ?>
-                </p>
-            </div>
+        <div class="u-d-flex u-jc-space-between u-ai-center u-mb-12 u-wrap u-gap-10">
+            <?php echo uiHint(t('ms_teams.ps_desc')); ?>
             <div class="u-flex-gap">
                 <button type="button" class="btn btn-sm btn-outline-secondary" onclick="copyPowerShellScript()">
                     <i class="fas fa-copy"></i> <?php echo t('ms_teams.btn_copy'); ?>

@@ -1,4 +1,3 @@
-<?php $can_reorder = hasModulePermission('trunks', 'edit'); ?>
 <div class="card">
     <?php echo uiPageHeaderOpen('fa-network-wired', t('trunks.header'), 'trunkHelpBox'); ?>
 <?php echo uiPageHeaderActions(); ?>
@@ -20,8 +19,6 @@
 <?php echo uiHelpBoxClose(); ?>
 
     <?php echo uiTableOpen([
-        $can_reorder ? ['label' => '', 'class' => 'row-drag-handle'] : null,
-        ['label' => '#', 'class' => 'col-hide-mobile u-w-50'],
         t('trunks.col_trunk'),
         t('trunks.col_title'),
         t('trunks.col_ip_port'),
@@ -29,11 +26,10 @@
         ['label' => t('trunks.col_codecs'), 'class' => 'col-hide-mobile'],
         ['label' => t('trunks.col_t38'), 'class' => 'col-hide-mobile'],
         t('trunks.col_connection'),
-        t('trunks.col_status'),
         ['label' => t('trunks.col_actions'), 'class' => 'text-right'],
     ], ['id' => 'trunksTable']); ?>
                 <?php if (empty($trunks)): ?>
-                    <?php echo uiTableEmptyRow(10 + ($can_reorder ? 1 : 0), t('trunks.empty'), 'fa-server'); ?>
+                    <?php echo uiTableEmptyRow(8, t('trunks.empty'), 'fa-server'); ?>
                 <?php else: ?>
                     <?php foreach ($trunks as $t):
                         $live_class = AsteriskHelper::classifyStatus($trunk_statuses[$t['trunk_name']] ?? null);
@@ -45,8 +41,6 @@
                         }
                     ?>
                         <tr data-id="<?php echo (int)$t['id']; ?>">
-                            <?php if ($can_reorder): ?><td class="row-drag-handle" title="<?php echo htmlspecialchars(t('common.drag_to_reorder')); ?>"><i class="fas fa-grip-vertical"></i></td><?php endif; ?>
-                            <td class="col-hide-mobile text-muted u-fs-12">#<?php echo $t['id']; ?></td>
                             <td><span class="badge badge-info"><i class="fas fa-server"></i> <?php echo htmlspecialchars($t['trunk_name']); ?></span></td>
                             <td class="u-strong">
                                 <?php echo htmlspecialchars($t['title']); ?>
@@ -82,10 +76,8 @@
                             <td>
                                 <span class="badge <?php echo $live_badge; ?>" title="<?php echo t('trunks.live_t'); ?>"><?php echo $live_text; ?></span>
                             </td>
-                            <td>
-                                <?php echo uiStatusToggleForm($t['id'], $t['is_active'], 'trunk_id'); ?>
-                            </td>
                             <td class="text-right">
+<div class="table-actions-cell"><?php echo uiStatusToggleForm($t['id'], $t['is_active'], 'trunk_id'); ?>
                                 <?php
                                     $actions = uiRowActions($t, 'openEditTrunkModal', 'trunk_id', 'delete_trunk', sprintf(t('trunks.confirm_delete'), $t['title'] . ' (' . $t['trunk_name'] . ')'));
                                     if (hasModulePermission('trunks', 'edit')) {
@@ -93,7 +85,7 @@
                                         $actions = substr_replace($actions, $cell . uiEditButton($t, 'openCopyTrunkModal', t('trunks.copy'), 'fa-copy'), strpos($actions, $cell), strlen($cell));
                                     }
                                     echo $actions;
-                                ?>
+                                ?></div>
                             </td>
                         </tr>
                     <?php endforeach; ?>
@@ -196,10 +188,7 @@
                     <input type="hidden" name="registration_enabled" id="modal_registration_enabled" value="0">
 
                     <div class="form-group">
-                        <label class="form-label form-label-help">
-                            <span><?php echo t('trunks.field_connection_mode'); ?></span>
-                            <span class="field-help" tabindex="0">?<span class="field-help-tip"><?php echo t('trunks.connection_mode_help'); ?></span></span>
-                        </label>
+                        <label class="form-label"><?php echo t('trunks.field_connection_mode'); ?> <?php echo uiHint(t('trunks.connection_mode_help')); ?></label>
                         <select id="modal_sip_auth_mode" class="form-control" onchange="syncTrunkAuthMode()">
                             <option value="ip"><?php echo t('trunks.connection_mode_ip'); ?></option>
                             <option value="outbound"><?php echo t('trunks.connection_mode_outbound'); ?></option>
@@ -333,10 +322,7 @@
 
                     <div class="u-d-grid u-gtc-1fr-1fr u-gap-16 u-mt-12 u-bg-bg-card u-p-12 u-bd-1-solid-border-color u-r-8">
                         <div class="form-group u-mb-0">
-                            <label class="form-label form-label-help">
-                                <span><?php echo t('trunks.field_fax_detect'); ?></span>
-                                <span class="field-help" tabindex="0">?<span class="field-help-tip"><?php echo t('trunks.fax_detect_help'); ?></span></span>
-                            </label>
+                            <label class="form-label"><?php echo t('trunks.field_fax_detect'); ?> <?php echo uiHint(t('trunks.fax_detect_help')); ?></label>
                             <select name="fax_detect" id="modal_fax_detect" class="form-control">
                                 <option value="1"><?php echo t('trunks.fax_detect_on'); ?></option>
                                 <option value="0"><?php echo t('common.passive'); ?></option>
@@ -478,10 +464,7 @@
 
                         <div class="u-grid-2">
                             <div class="form-group u-mb-0">
-                                <label class="form-label form-label-help">
-                                    <span><?php echo t('trunks.field_did_trim_digits'); ?></span>
-                                    <span class="field-help" tabindex="0">?<span class="field-help-tip"><?php echo t('trunks.did_trim_digits_help'); ?></span></span>
-                                </label>
+                                <label class="form-label"><?php echo t('trunks.field_did_trim_digits'); ?> <?php echo uiHint(t('trunks.did_trim_digits_help')); ?></label>
                                 <input type="number" name="did_trim_digits" id="modal_did_trim_digits" class="form-control" value="0" min="0" max="20">
                                 <small class="u-hint u-fs-11"><?php echo t('trunks.did_trim_example'); ?></small>
                             </div>
@@ -494,10 +477,7 @@
                         </div>
 
                         <div class="form-group u-mb-0 u-mt-12">
-                            <label class="form-label form-label-help">
-                                <span><?php echo t('trunks.field_no_did_number'); ?></span>
-                                <span class="field-help" tabindex="0">?<span class="field-help-tip"><?php echo t('trunks.no_did_number_help'); ?></span></span>
-                            </label>
+                            <label class="form-label"><?php echo t('trunks.field_no_did_number'); ?> <?php echo uiHint(t('trunks.no_did_number_help')); ?></label>
                             <input type="text" name="no_did_number" id="modal_no_did_number" class="form-control" maxlength="32" inputmode="tel" pattern="[0-9+]*">
                             <small class="u-hint u-fs-11"><?php echo t('trunks.no_did_number_hint'); ?></small>
                         </div>
@@ -588,6 +568,4 @@
 
 <script src="<?php echo asset('/assets/js/trunks.js'); ?>"></script>
 
-<?php if ($can_reorder): ?>
-<script>UIHelper.enableRowReorder(document.getElementById('trunksTable'), 'trunks');</script>
-<?php endif; ?>
+

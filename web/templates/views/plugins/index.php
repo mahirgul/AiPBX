@@ -7,9 +7,6 @@
  * @var string $csrf_token
  */
 
-$enabledCount = count(array_filter($plugins, fn($p) => !empty($p['enabled'])));
-$officialCount = count(array_filter($plugins, fn($p) => ($p['type'] ?? 'official') === 'official'));
-$communityCount = count(array_filter($plugins, fn($p) => ($p['type'] ?? 'official') === 'community'));
 $installedCustomCount = count(array_filter($plugins, fn($p) => ($p['source'] ?? '') === 'custom' && !empty($p['installed'])));
 $updatableCount = count(array_filter($plugins, fn($p) => !empty($p['installed']) && !empty($p['catalog_update']) && empty($p['catalog_update_requires_aipbx'])));
 $categories = [
@@ -69,12 +66,10 @@ $renderPluginCategoryTables = static function (array $listByCat) use ($categorie
             <h3 class="card-title u-mb-8">
                 <i class="<?php echo htmlspecialchars($catMeta['icon']); ?>" <?php echo !empty($catMeta['icon_style']) ? 'style="' . htmlspecialchars($catMeta['icon_style']) . '"' : ''; ?>></i>
                 <?php echo htmlspecialchars($catMeta['label']); ?>
-                <span class="badge badge-secondary u-fs-11 u-ml-8"><?php echo count($listByCat[$catKey]); ?></span>
             </h3>
             <?php echo uiTableOpen([
                 ['label' => htmlspecialchars(t('plugins.col_plugin', 'Plugin')), 'class' => 'u-w-32pc'],
                 htmlspecialchars(t('plugins.col_description', 'Description & Capabilities')),
-                ['label' => htmlspecialchars(t('plugins.col_status', 'Status')), 'class' => 'u-w-14pc'],
                 ['label' => htmlspecialchars(t('common.actions', 'Actions')), 'class' => 'text-right u-w-24pc'],
             ], ['search' => false]); ?>
                 <?php foreach ($listByCat[$catKey] as $p): ?>
@@ -130,63 +125,66 @@ $renderPluginCategoryTables = static function (array $listByCat) use ($categorie
                                 </details>
                             <?php endif; ?>
                         </td>
-                        <td>
-                            <?php if ($p['enabled']): ?>
-                                <span class="badge badge-success"><i class="fas fa-check-circle"></i> <?php echo htmlspecialchars(t('common.active', 'Enabled')); ?></span>
-                            <?php elseif ($p['installed']): ?>
-                                <span class="badge badge-warning"><i class="fas fa-pause-circle"></i> <?php echo htmlspecialchars(t('common.passive', 'Disabled')); ?></span>
-                            <?php else: ?>
-                                <span class="badge badge-secondary"><i class="fas fa-cloud-download-alt"></i> <?php echo htmlspecialchars(t('plugins.status_available', 'Available in Catalog')); ?></span>
-                            <?php endif; ?>
-                        </td>
                         <td class="text-right">
-                            <div class="u-d-inline-flex u-ai-center u-gap-6 u-wrap u-jc-flex-end">
+                            <div class="table-actions-cell u-gap-6" style="flex-wrap: nowrap;">
+                                <?php if (!empty($p['installed'])): ?>
+                                    <?php echo uiStatusToggleForm($p['slug'], !empty($p['enabled']) ? 1 : 0, 'plugin_slug'); ?>
+                                <?php else: ?>
+                                    <?php $pLbl = t('plugins.status_available', 'Available in Catalog'); ?>
+                                    <span class="ui-status-icon is-info" data-tip="<?php echo htmlspecialchars($pLbl, ENT_QUOTES); ?>" data-tip-tap="1" aria-label="<?php echo htmlspecialchars($pLbl, ENT_QUOTES); ?>"><i class="fas fa-cloud-download-alt" aria-hidden="true"></i></span>
+                                <?php endif; ?>
                                 <?php if ($p['enabled'] && !empty($p['settings_url'])): ?>
-                                    <a href="<?php echo htmlspecialchars((string)$p['settings_url']); ?>" class="btn btn-primary btn-sm">
-                                        <i class="fas fa-sliders-h"></i> <?php echo htmlspecialchars(t('plugins.btn_configure', 'Open / Configure')); ?>
+                                    <?php $cfgLabel = htmlspecialchars(t('plugins.btn_configure', 'Open / Configure'), ENT_QUOTES); ?>
+                                    <a href="<?php echo htmlspecialchars((string)$p['settings_url']); ?>" class="btn btn-primary btn-sm btn-icon btn-compact-icon" data-tip="<?php echo $cfgLabel; ?>" aria-label="<?php echo $cfgLabel; ?>">
+                                        <i class="fas fa-sliders-h" aria-hidden="true"></i>
                                     </a>
                                     <?php if (!empty($p['is_isolated']) && (string)$p['settings_url'] !== '/plugins/' . $p['slug']): ?>
-                                        <a href="/plugins/<?php echo rawurlencode((string)$p['slug']); ?>" class="btn btn-secondary btn-sm">
-                                            <i class="fas fa-shield-halved"></i> <?php echo htmlspecialchars(t('plugins.btn_sandbox', 'Sandbox')); ?>
+                                        <?php $sbxLabel = htmlspecialchars(t('plugins.btn_sandbox', 'Sandbox'), ENT_QUOTES); ?>
+                                        <a href="/plugins/<?php echo rawurlencode((string)$p['slug']); ?>" class="btn btn-secondary btn-sm btn-icon btn-compact-icon" data-tip="<?php echo $sbxLabel; ?>" aria-label="<?php echo $sbxLabel; ?>">
+                                            <i class="fas fa-shield-halved" aria-hidden="true"></i>
                                         </a>
                                     <?php endif; ?>
                                 <?php endif; ?>
 
                                 <?php if (!empty($p['from_catalog']) || !empty($p['catalog_update'])): ?>
+                                    <?php $catLabel = htmlspecialchars(!empty($p['catalog_update']) ? sprintf(t('plugins.btn_catalog_update'), $p['catalog_update']) : t('plugins.btn_install_enable', 'Install & Enable'), ENT_QUOTES); ?>
                                     <form method="POST" class="u-d-inline">
                                         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
                                         <input type="hidden" name="install_catalog_plugin" value="<?php echo htmlspecialchars($p['slug']); ?>">
-                                        <button type="submit" class="btn btn-success btn-sm">
-                                            <i class="fas fa-cloud-download-alt"></i> <?php echo htmlspecialchars(!empty($p['catalog_update']) ? sprintf(t('plugins.btn_catalog_update'), $p['catalog_update']) : t('plugins.btn_install_enable', 'Install & Enable')); ?>
+                                        <button type="submit" class="btn btn-success btn-sm btn-icon btn-compact-icon" data-tip="<?php echo $catLabel; ?>" aria-label="<?php echo $catLabel; ?>">
+                                            <i class="fas fa-cloud-download-alt" aria-hidden="true"></i>
                                         </button>
                                     </form>
                                 <?php endif; ?>
 
                                 <?php if (!empty($p['from_catalog'])): ?>
                                 <?php elseif (!$p['enabled']): ?>
+                                    <?php $enLabel = htmlspecialchars($p['installed'] ? t('plugins.btn_enable', 'Enable') : t('plugins.btn_install_enable', 'Install & Enable'), ENT_QUOTES); ?>
                                     <form method="POST" class="u-d-inline">
                                         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
                                         <input type="hidden" name="enable_plugin" value="<?php echo htmlspecialchars($p['slug']); ?>">
-                                        <button type="submit" class="btn btn-success btn-sm">
-                                            <i class="fas fa-power-off"></i> <?php echo htmlspecialchars($p['installed'] ? t('plugins.btn_enable', 'Enable') : t('plugins.btn_install_enable', 'Install & Enable')); ?>
+                                        <button type="submit" class="btn btn-success btn-sm btn-icon btn-compact-icon" data-tip="<?php echo $enLabel; ?>" aria-label="<?php echo $enLabel; ?>">
+                                            <i class="fas fa-power-off" aria-hidden="true"></i>
                                         </button>
                                     </form>
                                 <?php else: ?>
+                                    <?php $disLabel = htmlspecialchars(t('plugins.btn_disable', 'Disable'), ENT_QUOTES); ?>
                                     <form method="POST" class="u-d-inline">
                                         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
                                         <input type="hidden" name="disable_plugin" value="<?php echo htmlspecialchars($p['slug']); ?>">
-                                        <button type="submit" class="btn btn-secondary btn-sm">
-                                            <i class="fas fa-pause"></i> <?php echo htmlspecialchars(t('plugins.btn_disable', 'Disable')); ?>
+                                        <button type="submit" class="btn btn-secondary btn-sm btn-icon btn-compact-icon" data-tip="<?php echo $disLabel; ?>" aria-label="<?php echo $disLabel; ?>">
+                                            <i class="fas fa-pause" aria-hidden="true"></i>
                                         </button>
                                     </form>
                                 <?php endif; ?>
 
                                 <?php if ($p['installed']): ?>
+                                    <?php $delLabel = htmlspecialchars(t('plugins.btn_uninstall', 'Uninstall'), ENT_QUOTES); ?>
                                     <form method="POST" class="u-d-inline" onsubmit="return confirm(<?php echo jsArg(t('plugins.confirm_uninstall', 'Uninstall this plugin and remove its stored plugin settings?')); ?>);">
                                         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
                                         <input type="hidden" name="uninstall_plugin" value="<?php echo htmlspecialchars($p['slug']); ?>">
-                                        <button type="submit" class="btn btn-icon btn-danger btn-sm" title="<?php echo htmlspecialchars(t('plugins.btn_uninstall', 'Uninstall')); ?>">
-                                            <i class="fas fa-trash-alt"></i>
+                                        <button type="submit" class="btn btn-danger btn-sm btn-icon btn-compact-icon" data-tip="<?php echo $delLabel; ?>" aria-label="<?php echo $delLabel; ?>">
+                                            <i class="fas fa-trash-alt" aria-hidden="true"></i>
                                         </button>
                                     </form>
                                 <?php endif; ?>
@@ -202,9 +200,6 @@ $renderPluginCategoryTables = static function (array $listByCat) use ($categorie
 ?>
 <div class="card">
     <?php echo uiPageHeaderOpen('fa-puzzle-piece', htmlspecialchars(t('plugins.title', 'Plugin Catalog & Manager')), 'pluginsHelpBox'); ?>
-<span class="badge badge-success u-fs-11 u-ml-8"><?php echo $enabledCount; ?> <?php echo htmlspecialchars(t('common.active', 'Active')); ?></span>
-            <span class="badge badge-primary u-fs-11 u-ml-4"><i class="fas fa-shield-alt"></i> <?php echo $officialCount; ?> <?php echo htmlspecialchars(t('plugins.badge_official', 'Official')); ?></span>
-            <span class="badge badge-warning u-fs-11 u-ml-4"><i class="fas fa-users"></i> <?php echo $communityCount; ?> <?php echo htmlspecialchars(t('plugins.badge_community', 'Community')); ?></span>
 <?php echo uiPageHeaderActions(); ?>
 <div class="u-flex-center u-gap-8">
             <?php if ($catalog_on && ($updatableCount > 0 || $installedCustomCount > 0)): ?>

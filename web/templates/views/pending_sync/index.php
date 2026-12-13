@@ -43,7 +43,6 @@ $action_label_map = [
                     <div class="u-fw-700 u-fs-14 u-mb-8 u-text-main">
                         <i class="fas fa-folder-open u-primary"></i>
                         <?php echo htmlspecialchars(t('pending_sync.domain_' . $domain, $domain)); ?>
-                        <span class="badge badge-secondary"><?php echo count($rows); ?></span>
                     </div>
                     <?php echo uiTableOpen([
                         t('pending_sync.col_change'),

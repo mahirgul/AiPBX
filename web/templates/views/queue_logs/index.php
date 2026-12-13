@@ -123,7 +123,6 @@ $formatDuration = function(int $seconds): string {
             <!-- GROUPED VIEW: 1 CALL = 1 ROW (WITH THE CALL JOURNEY)     -->
             <!-- ======================================================== -->
             <?php echo uiTableOpen([
-                ['label' => '#', 'class' => 'col-hide-mobile u-w-45'],
                 t('queue_logs.col_date'),
                 t('queue_logs.col_caller'),
                 t('queue_logs.col_queue'),
@@ -136,7 +135,7 @@ $formatDuration = function(int $seconds): string {
             ], ['search' => false]); ?>
                     <?php if (empty($parsed_logs)): ?>
                         <tr>
-                            <td colspan="10" class="u-text-center u-muted u-p-30">
+                            <td colspan="9" class="u-text-center u-muted u-p-30">
                                 <i class="fas fa-search-minus u-fs-32 u-mb-8" style="display: block;"></i>
                                 <?php echo t('queue_logs.empty'); ?>
                             </td>
@@ -144,7 +143,6 @@ $formatDuration = function(int $seconds): string {
                     <?php else: ?>
                         <?php foreach ($parsed_logs as $idx => $c): ?>
                             <tr>
-                                <td class="col-hide-mobile u-muted u-fw-600 u-fs-12">#<?php echo ($idx + 1); ?></td>
                                 <td class="u-nowrap u-fw-600"><?php echo $c['datetime']; ?></td>
                                 <td>
                                     <strong class="u-primary">
@@ -206,7 +204,7 @@ $formatDuration = function(int $seconds): string {
 
                             <!-- Expandable call journey (timeline) row -->
                             <tr id="journey-row-<?php echo $idx; ?>" class="queue-journey-row" style="display: none;">
-                                <td class="u-p-16-20 u-bg-rgba-0-242-254-0-02 u-border-bottom-2-solid-border-color" colspan="10">
+                                <td class="u-p-16-20 u-bg-rgba-0-242-254-0-02 u-border-bottom-2-solid-border-color" colspan="9">
                                     <div class="u-bg-bg-card u-bd-1-solid-border-color u-r-12 u-p-16-20 u-box-shadow-0-2-8-rgba-0-0-0-0-03">
                                         <!-- Timeline header & duration summary -->
                                         <div class="u-d-flex u-jc-space-between u-ai-center u-mb-16 u-pb-8 u-border-bottom-1-solid-border-color u-wrap u-gap-8">
@@ -271,7 +269,6 @@ $formatDuration = function(int $seconds): string {
             <!-- RAW VIEW: LISTING BY RAW EVENT                           -->
             <!-- ======================================================== -->
             <?php echo uiTableOpen([
-                ['label' => '#', 'class' => 'col-hide-mobile u-w-45'],
                 t('queue_logs.col_date'),
                 t('queue_logs.col_event'),
                 t('queue_logs.col_queue'),
@@ -281,7 +278,7 @@ $formatDuration = function(int $seconds): string {
             ], ['search' => false]); ?>
                     <?php if (empty($parsed_logs)): ?>
                         <tr>
-                            <td colspan="7" class="u-text-center u-muted u-p-30">
+                            <td colspan="6" class="u-text-center u-muted u-p-30">
                                 <i class="fas fa-search-minus u-fs-32 u-mb-8" style="display: block;"></i>
                                 <?php echo t('queue_logs.empty'); ?>
                             </td>
@@ -296,7 +293,6 @@ $formatDuration = function(int $seconds): string {
                         ?>
                         <?php foreach ($parsed_logs as $idx => $log): ?>
                             <tr>
-                                <td class="col-hide-mobile u-muted u-fs-12">#<?php echo ($idx + 1); ?></td>
                                 <td class="u-nowrap"><?php echo $log['datetime']; ?></td>
                                 <td>
                                     <?php echo uiStatusBadge($log['event'], $queueLogBadgeMap, 'info'); ?>

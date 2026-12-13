@@ -150,7 +150,7 @@ $addForm = static function (string $scope) use ($csrf_token): string {
 
     <?php if ($useCommon): ?>
     <div id="tab_fw<?php echo md5('common'); ?>" class="settings-tab-pane<?php echo $active === 'common' ? ' active' : ''; ?>"<?php echo $active === 'common' ? '' : ' style="display: none;"'; ?>>
-        <p class="u-muted u-fs-12 u-p-4-20-12 u-m-0"><?php echo t('firewall.common_intro'); ?></p>
+        <div class="u-p-4-20-8"><?php echo uiHint(t('firewall.common_intro')); ?></div>
         <?php echo $table($common, $disabled['common'] ?? [], 'common', null, t('firewall.empty')); ?>
         <?php if ($canEdit) { echo $addForm('common'); } ?>
     </div>

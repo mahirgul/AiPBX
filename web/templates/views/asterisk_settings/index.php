@@ -1,67 +1,61 @@
-<form method="POST" autocomplete="off">
+<?php
+$allowedAstTabs = ['pjsip', 'rtp', 't38', 'ring', 'video', 'lang', 'amd', 'voicemail', 'tuning'];
+$activeTab = in_array((string) ($active_tab ?? 'pjsip'), $allowedAstTabs, true) ? (string) $active_tab : 'pjsip';
+?>
+<form method="POST" autocomplete="off" onsubmit="var tz=document.getElementById('region_system_timezone'); return !tz || tz.value===tz.dataset.initialZone || confirm(<?php echo jsArg(t('region.confirm')); ?>);">
     <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
     <input type="hidden" name="save_asterisk_settings" value="1">
+    <input type="hidden" name="active_tab" id="asterisk_active_tab" value="<?php echo htmlspecialchars($activeTab, ENT_QUOTES); ?>">
 
     <!-- Settings Single-Line Fixed Tabs -->
     <div class="card tabbed-page">
-        <?php echo uiPageHeader('fa-sliders-h', t('asterisk_settings.title')); ?>
+        <?php echo uiPageHeader('fa-sliders-h', t('asterisk_settings.title'), 'astHelpBox'); ?>
+        <?php echo uiHelpBoxOpen('astHelpBox', t('asterisk_settings.help_title')); ?>
+            <p class="u-m-0 u-mb-8"><?php echo t('asterisk_settings.help_body'); ?></p>
+            <p class="u-m-0 u-fs-12"><i class="fas fa-route"></i> <?php echo t('asterisk_settings.ports_moved'); ?> <a href="/transports"><?php echo t('transports.title'); ?></a></p>
+        <?php echo uiHelpBoxClose(); ?>
     <div class="settings-tabs">
-        <button type="button" class="settings-tab-btn active" data-tab="pjsip" onclick="switchSettingsTab('pjsip', this)">
+        <button type="button" class="settings-tab-btn<?php echo $activeTab === 'pjsip' ? ' active' : ''; ?>" data-tab="pjsip" onclick="selectAsteriskSettingsTab('pjsip', this)">
             <i class="fas fa-network-wired"></i> <?php echo t('asterisk_settings.tab_pjsip'); ?>
         </button>
-        <button type="button" class="settings-tab-btn" data-tab="rtp" onclick="switchSettingsTab('rtp', this)">
+        <button type="button" class="settings-tab-btn<?php echo $activeTab === 'rtp' ? ' active' : ''; ?>" data-tab="rtp" onclick="selectAsteriskSettingsTab('rtp', this)">
             <i class="fas fa-wave-square"></i> <?php echo t('asterisk_settings.tab_rtp'); ?>
         </button>
-        <button type="button" class="settings-tab-btn" data-tab="t38" onclick="switchSettingsTab('t38', this)">
+        <button type="button" class="settings-tab-btn<?php echo $activeTab === 't38' ? ' active' : ''; ?>" data-tab="t38" onclick="selectAsteriskSettingsTab('t38', this)">
             <i class="fas fa-fax"></i> <?php echo t('asterisk_settings.tab_t38'); ?>
         </button>
-        <button type="button" class="settings-tab-btn" data-tab="ring" onclick="switchSettingsTab('ring', this)">
+        <button type="button" class="settings-tab-btn<?php echo $activeTab === 'ring' ? ' active' : ''; ?>" data-tab="ring" onclick="selectAsteriskSettingsTab('ring', this)">
             <i class="fas fa-bell"></i> <?php echo t('asterisk_settings.tab_ring'); ?>
         </button>
-        <button type="button" class="settings-tab-btn" data-tab="video" onclick="switchSettingsTab('video', this)">
+        <button type="button" class="settings-tab-btn<?php echo $activeTab === 'video' ? ' active' : ''; ?>" data-tab="video" onclick="selectAsteriskSettingsTab('video', this)">
             <i class="fas fa-video"></i> <?php echo t('asterisk_settings.tab_video'); ?>
         </button>
-        <button type="button" class="settings-tab-btn" data-tab="lang" onclick="switchSettingsTab('lang', this)">
+        <button type="button" class="settings-tab-btn<?php echo $activeTab === 'lang' ? ' active' : ''; ?>" data-tab="lang" onclick="selectAsteriskSettingsTab('lang', this)">
             <i class="fas fa-language"></i> <?php echo t('asterisk_settings.tab_lang'); ?>
         </button>
-        <button type="button" class="settings-tab-btn" data-tab="amd" onclick="switchSettingsTab('amd', this)">
+        <button type="button" class="settings-tab-btn<?php echo $activeTab === 'amd' ? ' active' : ''; ?>" data-tab="amd" onclick="selectAsteriskSettingsTab('amd', this)">
             <i class="fas fa-robot"></i> <?php echo t('asterisk_settings.tab_amd', 'AMD'); ?>
         </button>
-        <button type="button" class="settings-tab-btn" data-tab="voicemail" onclick="switchSettingsTab('voicemail', this)">
+        <button type="button" class="settings-tab-btn<?php echo $activeTab === 'voicemail' ? ' active' : ''; ?>" data-tab="voicemail" onclick="selectAsteriskSettingsTab('voicemail', this)">
             <i class="fas fa-voicemail"></i> <?php echo t('asterisk_settings.tab_voicemail'); ?>
         </button>
-        <button type="button" class="settings-tab-btn" data-tab="tuning" onclick="switchSettingsTab('tuning', this)">
+        <button type="button" class="settings-tab-btn<?php echo $activeTab === 'tuning' ? ' active' : ''; ?>" data-tab="tuning" onclick="selectAsteriskSettingsTab('tuning', this)">
             <i class="fas fa-sliders-h"></i> <?php echo t('asterisk_settings.tab_tuning'); ?>
         </button>
     </div>
 
     <!-- SECTION 1: PJSIP, NAT & network global settings -->
-    <div id="tab_pjsip" class="settings-tab-pane active">
+    <div id="tab_pjsip" class="settings-tab-pane<?php echo $activeTab === 'pjsip' ? ' active' : ''; ?>" style="display: <?php echo $activeTab === 'pjsip' ? 'block' : 'none'; ?>;">
     <div class="card">
-        <div class="card-header">
-            <div class="card-title">
-                <i class="fas fa-network-wired u-primary"></i> <?php echo t('asterisk_settings.section1_title'); ?>
-            </div>
-            <?php echo uiHelpButton('astHelpBox'); ?>
-        </div>
-
-                <?php echo uiHelpBoxOpen('astHelpBox', t('asterisk_settings.help_title')); ?>
-            <?php echo t('asterisk_settings.help_body'); ?>
-<?php echo uiHelpBoxClose(); ?>
-
-        <p class="u-muted u-fs-12"><i class="fas fa-route"></i> <?php echo t('asterisk_settings.ports_moved'); ?> <a href="/transports"><?php echo t('transports.title'); ?></a></p>
-
-        <div class="u-grid-2 u-mt-12">
+        <div class="u-grid-2">
 
             <div class="form-group">
-                <label class="form-label"><?php echo t('asterisk_settings.field_tls_method'); ?></label>
+                <label class="form-label"><?php echo t('asterisk_settings.field_tls_method'); ?> <?php echo uiHint(t('asterisk_settings.tls_method_help') . ' ' . t('asterisk_settings.tls_method_pqc_note')); ?></label>
                 <select name="pjsip_tls_method" class="form-control">
                     <option value="tlsv1_2" <?php echo (($s['pjsip_tls_method'] ?? 'tlsv1_2') === 'tlsv1_2') ? 'selected' : ''; ?>><?php echo t('asterisk_settings.tls_method_tlsv1_2'); ?></option>
                     <option value="tlsv1_2,tlsv1_3" <?php echo (($s['pjsip_tls_method'] ?? '') === 'tlsv1_2,tlsv1_3') ? 'selected' : ''; ?>><?php echo t('asterisk_settings.tls_method_tlsv1_2_3'); ?></option>
                     <option value="tlsv1_3" <?php echo (($s['pjsip_tls_method'] ?? '') === 'tlsv1_3') ? 'selected' : ''; ?>><?php echo t('asterisk_settings.tls_method_tlsv1_3'); ?></option>
                 </select>
-                <small class="u-hint"><?php echo t('asterisk_settings.tls_method_help'); ?></small>
-                <small class="u-hint"><?php echo t('asterisk_settings.tls_method_pqc_note'); ?></small>
             </div>
         </div>
 
@@ -74,9 +68,9 @@
         <div class="form-group u-mt-12">
             <label class="u-check-label-6">
                 <input type="checkbox" name="pjsip_tls_verify_server" value="yes" <?php echo (($s['pjsip_tls_verify_server'] ?? 'no') === 'yes') ? 'checked' : ''; ?>>
-                <?php echo t('asterisk_settings.field_tls_verify_server', 'Verify SIP TLS Server Certificates'); ?>
+                <span><?php echo t('asterisk_settings.field_tls_verify_server', 'Verify SIP TLS Server Certificates'); ?></span>
+                <?php echo uiHint(t('asterisk_settings.tls_verify_server_help', 'Enforces X.509 certificate verification for outbound TLS SIP connections.')); ?>
             </label>
-            <small class="u-hint"><?php echo t('asterisk_settings.tls_verify_server_help', 'Enforces X.509 certificate verification for outbound TLS SIP connections.'); ?></small>
         </div>
 
 
@@ -168,28 +162,19 @@
 
         <div class="u-d-grid u-gtc-1fr-1fr-1fr u-gap-16 u-mt-12">
             <div class="form-group">
-                <label class="form-label form-label-help">
-                    <span><?php echo t('asterisk_settings.field_qualify'); ?></span>
-                    <span class="field-help" tabindex="0">?<span class="field-help-tip"><?php echo t('asterisk_settings.qualify_help'); ?></span></span>
-                </label>
+                <label class="form-label"><?php echo t('asterisk_settings.field_qualify'); ?> <?php echo uiHint(t('asterisk_settings.qualify_help')); ?></label>
                 <input type="number" name="pjsip_qualify_frequency" class="form-control" value="<?php echo htmlspecialchars($s['pjsip_qualify_frequency']); ?>" min="0" max="600">
                 <small class="u-hint"><?php echo t('asterisk_settings.qualify_unit'); ?></small>
             </div>
 
             <div class="form-group">
-                <label class="form-label form-label-help">
-                    <span><?php echo t('asterisk_settings.field_internal_timeout'); ?></span>
-                    <span class="field-help" tabindex="0">?<span class="field-help-tip"><?php echo t('asterisk_settings.internal_timeout_help'); ?></span></span>
-                </label>
+                <label class="form-label"><?php echo t('asterisk_settings.field_internal_timeout'); ?> <?php echo uiHint(t('asterisk_settings.internal_timeout_help')); ?></label>
                 <input type="number" name="pjsip_internal_dial_timeout" class="form-control" value="<?php echo htmlspecialchars($s['pjsip_internal_dial_timeout']); ?>" min="5" max="120" required>
                 <small class="u-hint"><?php echo t('asterisk_settings.internal_timeout_unit'); ?></small>
             </div>
 
             <div class="form-group">
-                <label class="form-label form-label-help">
-                    <span><?php echo t('asterisk_settings.field_external_timeout'); ?></span>
-                    <span class="field-help" tabindex="0">?<span class="field-help-tip"><?php echo t('asterisk_settings.external_timeout_help'); ?></span></span>
-                </label>
+                <label class="form-label"><?php echo t('asterisk_settings.field_external_timeout'); ?> <?php echo uiHint(t('asterisk_settings.external_timeout_help')); ?></label>
                 <input type="number" name="pjsip_external_dial_timeout" class="form-control" value="<?php echo htmlspecialchars($s['pjsip_external_dial_timeout']); ?>" min="5" max="180" required>
                 <small class="u-hint"><?php echo t('asterisk_settings.external_timeout_unit'); ?></small>
             </div>
@@ -231,13 +216,8 @@
     </div>
 
     <!-- SECTION: RTP (media) settings -->
-    <div id="tab_rtp" class="settings-tab-pane" style="display: none;">
+    <div id="tab_rtp" class="settings-tab-pane<?php echo $activeTab === 'rtp' ? ' active' : ''; ?>" style="display: <?php echo $activeTab === 'rtp' ? 'block' : 'none'; ?>;">
     <div class="card">
-        <div class="card-header">
-            <div class="card-title">
-                <i class="fas fa-wave-square u-primary"></i> <?php echo t('asterisk_settings.rtp_section_title'); ?>
-            </div>
-        </div>
 
         <?php echo uiHelpBoxOpen('asteriskSettingsHelpBox', t('asterisk_settings.info_title')); ?>
             <?php echo t('asterisk_settings.rtp_help_body'); ?>
@@ -245,26 +225,17 @@
 
         <div class="u-d-grid u-gtc-1fr-1fr-1fr u-gap-16">
             <div class="form-group">
-                <label class="form-label form-label-help">
-                    <span><?php echo t('asterisk_settings.field_rtp_start'); ?></span>
-                    <span class="field-help" tabindex="0">?<span class="field-help-tip"><?php echo t('asterisk_settings.rtp_start_help'); ?></span></span>
-                </label>
+                <label class="form-label"><?php echo t('asterisk_settings.field_rtp_start'); ?> <?php echo uiHint(t('asterisk_settings.rtp_start_help')); ?></label>
                 <input type="number" name="rtp_start" class="form-control" value="<?php echo htmlspecialchars($s['rtp_start']); ?>" min="1024" max="65534" required>
             </div>
 
             <div class="form-group">
-                <label class="form-label form-label-help">
-                    <span><?php echo t('asterisk_settings.field_rtp_end'); ?></span>
-                    <span class="field-help" tabindex="0">?<span class="field-help-tip"><?php echo t('asterisk_settings.rtp_end_help'); ?></span></span>
-                </label>
+                <label class="form-label"><?php echo t('asterisk_settings.field_rtp_end'); ?> <?php echo uiHint(t('asterisk_settings.rtp_end_help')); ?></label>
                 <input type="number" name="rtp_end" class="form-control" value="<?php echo htmlspecialchars($s['rtp_end']); ?>" min="1025" max="65535" required>
             </div>
 
             <div class="form-group">
-                <label class="form-label form-label-help">
-                    <span><?php echo t('asterisk_settings.field_rtp_strict'); ?></span>
-                    <span class="field-help" tabindex="0">?<span class="field-help-tip"><?php echo t('asterisk_settings.rtp_strict_help'); ?></span></span>
-                </label>
+                <label class="form-label"><?php echo t('asterisk_settings.field_rtp_strict'); ?> <?php echo uiHint(t('asterisk_settings.rtp_strict_help')); ?></label>
                 <select name="rtp_strict" class="form-control">
                     <option value="yes" <?php echo $s['rtp_strict'] === 'yes' ? 'selected' : ''; ?>><?php echo t('asterisk_settings.rtp_strict_yes'); ?></option>
                     <option value="no" <?php echo $s['rtp_strict'] === 'no' ? 'selected' : ''; ?>><?php echo t('asterisk_settings.rtp_strict_no'); ?></option>
@@ -279,13 +250,8 @@
     </div>
 
     <!-- SECTION: T.38 UDPTL (fax media) settings -->
-    <div id="tab_t38" class="settings-tab-pane" style="display: none;">
+    <div id="tab_t38" class="settings-tab-pane<?php echo $activeTab === 't38' ? ' active' : ''; ?>" style="display: <?php echo $activeTab === 't38' ? 'block' : 'none'; ?>;">
     <div class="card">
-        <div class="card-header">
-            <div class="card-title">
-                <i class="fas fa-fax u-primary"></i> <?php echo t('asterisk_settings.udptl_section_title'); ?>
-            </div>
-        </div>
 
         <?php echo uiHelpBoxOpen('asteriskSettingsHelpBox', t('asterisk_settings.info_title')); ?>
             <?php echo t('asterisk_settings.udptl_help_body'); ?>
@@ -293,18 +259,12 @@
 
         <div class="u-d-grid u-gtc-1fr-1fr-1fr u-gap-16">
             <div class="form-group">
-                <label class="form-label form-label-help">
-                    <span><?php echo t('asterisk_settings.field_udptl_start'); ?></span>
-                    <span class="field-help" tabindex="0">?<span class="field-help-tip"><?php echo t('asterisk_settings.udptl_start_help'); ?></span></span>
-                </label>
+                <label class="form-label"><?php echo t('asterisk_settings.field_udptl_start'); ?> <?php echo uiHint(t('asterisk_settings.udptl_start_help')); ?></label>
                 <input type="number" name="udptl_start" class="form-control" value="<?php echo htmlspecialchars($s['udptl_start'] ?? '4100'); ?>" min="1024" max="65534" required>
             </div>
 
             <div class="form-group">
-                <label class="form-label form-label-help">
-                    <span><?php echo t('asterisk_settings.field_udptl_end'); ?></span>
-                    <span class="field-help" tabindex="0">?<span class="field-help-tip"><?php echo t('asterisk_settings.udptl_end_help'); ?></span></span>
-                </label>
+                <label class="form-label"><?php echo t('asterisk_settings.field_udptl_end'); ?> <?php echo uiHint(t('asterisk_settings.udptl_end_help')); ?></label>
                 <input type="number" name="udptl_end" class="form-control" value="<?php echo htmlspecialchars($s['udptl_end'] ?? '4999'); ?>" min="1025" max="65535" required>
             </div>
 
@@ -332,11 +292,8 @@
     </div>
 
     <!-- SECTION: softphone ring & ringback tone -->
-    <div id="tab_ring" class="settings-tab-pane" style="display: none;">
+    <div id="tab_ring" class="settings-tab-pane<?php echo $activeTab === 'ring' ? ' active' : ''; ?>" style="display: <?php echo $activeTab === 'ring' ? 'block' : 'none'; ?>;">
     <div class="card">
-        <div class="card-header">
-            <div class="card-title"><i class="fas fa-comment-dots u-primary"></i> <?php echo t('asterisk_settings.status_prompt_title'); ?></div>
-        </div>
         <?php echo uiHelpBoxOpen('asteriskSettingsHelpBox', t('asterisk_settings.info_title')); ?>
             <p><?php echo t('asterisk_settings.status_prompt_help'); ?></p>
 <?php echo uiHelpBoxClose(); ?>
@@ -392,13 +349,8 @@
     </div>
 
     <!-- SECTION: video calls -->
-    <div id="tab_video" class="settings-tab-pane" style="display: none;">
+    <div id="tab_video" class="settings-tab-pane<?php echo $activeTab === 'video' ? ' active' : ''; ?>" style="display: <?php echo $activeTab === 'video' ? 'block' : 'none'; ?>;">
     <div class="card">
-        <div class="card-header">
-            <div class="card-title">
-                <i class="fas fa-video u-primary"></i> <?php echo t('asterisk_settings.video_section_title'); ?>
-            </div>
-        </div>
 
         <?php echo uiHelpBoxOpen('asteriskSettingsHelpBox', t('asterisk_settings.info_title')); ?>
             <?php echo t('asterisk_settings.video_calls_help'); ?>
@@ -444,13 +396,8 @@
     </div>
 
     <!-- SECTION: language settings -->
-    <div id="tab_lang" class="settings-tab-pane" style="display: none;">
+    <div id="tab_lang" class="settings-tab-pane<?php echo $activeTab === 'lang' ? ' active' : ''; ?>" style="display: <?php echo $activeTab === 'lang' ? 'block' : 'none'; ?>;">
     <div class="card">
-        <div class="card-header">
-            <div class="card-title">
-                <i class="fas fa-language u-primary"></i> <?php echo t('asterisk_settings.lang_section_title'); ?>
-            </div>
-        </div>
 
         <?php echo uiHelpBoxOpen('asteriskSettingsHelpBox', t('asterisk_settings.info_title')); ?>
             <?php echo t('asterisk_settings.lang_help'); ?>
@@ -481,7 +428,7 @@
         <?php endif; ?>
         <div class="form-group u-maxw-320">
             <label class="form-label"><?php echo t('region.timezone'); ?></label>
-            <select name="system_timezone" id="region_system_timezone" data-initial-zone="<?php echo htmlspecialchars($system_timezone); ?>" form="region-form" class="form-control">
+            <select name="system_timezone" id="region_system_timezone" data-initial-zone="<?php echo htmlspecialchars($system_timezone); ?>" class="form-control">
                 <?php foreach (DateTimeZone::listIdentifiers() as $zone): ?>
                     <option value="<?php echo htmlspecialchars($zone); ?>" <?php echo $zone === $system_timezone ? 'selected' : ''; ?>><?php echo htmlspecialchars($zone); ?></option>
                 <?php endforeach; ?>
@@ -489,7 +436,10 @@
         </div>
         <div class="form-group u-maxw-320">
             <label class="form-label"><?php echo t('region.tones'); ?></label>
-            <select name="tone_country" form="region-form" class="form-control">
+            <select name="tone_country" class="form-control">
+                <?php if ($tone_country === ''): ?>
+                    <option value="" selected>—</option>
+                <?php endif; ?>
                 <?php foreach (RegionSettingsService::TONES as $code => $name): ?>
                     <option value="<?php echo $code; ?>" <?php echo $code === $tone_country ? 'selected' : ''; ?>><?php echo htmlspecialchars($name); ?></option>
                 <?php endforeach; ?>
@@ -500,7 +450,7 @@
         <div class="u-d-grid u-gtc-repeat-auto-fit-minmax-220-1fr u-gap-16 u-maxw-640">
             <div class="form-group">
                 <label class="form-label" for="region_date_format"><?php echo t('region.date_format'); ?></label>
-                <select name="date_format" id="region_date_format" form="region-form" class="form-control">
+                <select name="date_format" id="region_date_format" class="form-control">
                     <?php foreach (DATE_FORMAT_PRESETS as $phpFmt => $labelFmt): ?>
                         <option value="<?php echo htmlspecialchars($phpFmt); ?>" data-tokens="<?php echo htmlspecialchars($labelFmt); ?>" <?php echo $phpFmt === $date_format ? 'selected' : ''; ?>><?php echo htmlspecialchars($labelFmt); ?></option>
                     <?php endforeach; ?>
@@ -510,13 +460,13 @@
             </div>
             <div class="form-group" id="region_date_custom_group" style="<?php echo $isPresetDateFormat ? 'display:none;' : ''; ?>">
                 <label class="form-label" for="region_date_format_custom"><?php echo t('region.date_format_custom'); ?></label>
-                <input type="text" name="date_format_custom" id="region_date_format_custom" form="region-form" class="form-control" maxlength="24"
+                <input type="text" name="date_format_custom" id="region_date_format_custom" class="form-control" maxlength="24"
                        value="<?php echo htmlspecialchars($isPresetDateFormat ? dateTimeTokenPattern($date_format) : $date_format); ?>"
                        placeholder="<?php echo htmlspecialchars(t('region.date_format_custom_placeholder')); ?>">
             </div>
             <div class="form-group">
                 <label class="form-label" for="region_time_format"><?php echo t('region.time_format'); ?></label>
-                <select name="time_format" id="region_time_format" form="region-form" class="form-control">
+                <select name="time_format" id="region_time_format" class="form-control">
                     <option value="24h" <?php echo $time_format === '24h' ? 'selected' : ''; ?>><?php echo t('region.time_24h'); ?></option>
                     <option value="12h" <?php echo $time_format === '12h' ? 'selected' : ''; ?>><?php echo t('region.time_12h'); ?></option>
                 </select>
@@ -581,24 +531,16 @@
         })();
         </script>
         <?php if (hasModulePermission('asterisk_settings', 'edit')): ?>
-            <label class="u-check-label u-fs-12 u-mb-12" style="display: block;">
-                <input type="checkbox" name="end_calls" value="1" form="region-form" class="u-accent"> <?php echo t('region.end_calls'); ?>
+            <label class="u-check-label u-fs-12 u-mb-0" style="display: block;">
+                <input type="checkbox" name="end_calls" value="1" class="u-accent"> <?php echo t('region.end_calls'); ?>
             </label>
-            <button type="submit" form="region-form" class="btn btn-primary" onclick="var tz=document.getElementById('region_system_timezone'); return !tz || tz.value===tz.dataset.initialZone || confirm(<?php echo jsArg(t('region.confirm')); ?>);">
-                <i class="fas fa-save"></i> <?php echo t('region.save'); ?>
-            </button>
         <?php endif; ?>
     </div>
     </div>
 
     <!-- SECTION: AMD (Answering Machine Detection) settings -->
-    <div id="tab_amd" class="settings-tab-pane" style="display: none;">
+    <div id="tab_amd" class="settings-tab-pane<?php echo $activeTab === 'amd' ? ' active' : ''; ?>" style="display: <?php echo $activeTab === 'amd' ? 'block' : 'none'; ?>;">
     <div class="card">
-        <div class="card-header">
-            <div class="card-title">
-                <i class="fas fa-robot u-primary"></i> <?php echo t('asterisk_settings.amd_section_title', 'Answering Machine Detection (AMD)'); ?>
-            </div>
-        </div>
 
         <?php echo uiHelpBoxOpen('asteriskSettingsHelpBox', t('asterisk_settings.info_title')); ?>
             <p><?php echo t('asterisk_settings.amd_help_body', 'Global timing and word-detection parameters used by Asterisk\'s <code>AMD()</code> application during automated outbound campaigns (Auto Dialer). Times are in milliseconds (ms).'); ?></p>
@@ -657,11 +599,8 @@
     </div>
 
     <!-- SECTION: voicemail limits and PIN rules (VoicemailPolicy) -->
-    <div id="tab_voicemail" class="settings-tab-pane" style="display: none;">
+    <div id="tab_voicemail" class="settings-tab-pane<?php echo $activeTab === 'voicemail' ? ' active' : ''; ?>" style="display: <?php echo $activeTab === 'voicemail' ? 'block' : 'none'; ?>;">
     <div class="card">
-        <div class="card-header">
-            <div class="card-title"><i class="fas fa-voicemail u-primary"></i> <?php echo t('asterisk_settings.vm_title'); ?></div>
-        </div>
         <?php echo uiHelpBoxOpen('asteriskSettingsHelpBox', t('asterisk_settings.info_title')); ?>
             <p><?php echo t('asterisk_settings.vm_help'); ?></p>
             <?php if (($vm_weak_pins ?? 0) > 0): ?>
@@ -688,13 +627,8 @@
     </div>
 
     <!-- SECTION: Fine Tuning & Maintenance (Roadmap 2.5 & 2.6) -->
-    <div id="tab_tuning" class="settings-tab-pane" style="display: none;">
+    <div id="tab_tuning" class="settings-tab-pane<?php echo $activeTab === 'tuning' ? ' active' : ''; ?>" style="display: <?php echo $activeTab === 'tuning' ? 'block' : 'none'; ?>;">
         <div class="card">
-            <div class="card-header">
-                <div class="card-title">
-                    <i class="fas fa-sliders-h u-primary"></i> <?php echo t('asterisk_settings.tuning_title'); ?>
-                </div>
-            </div>
             <?php echo uiHelpBoxOpen('asteriskSettingsHelpBox', t('asterisk_settings.tuning_help_title')); ?>
                 <p><?php echo t('asterisk_settings.tuning_help_body'); ?></p>
 <?php echo uiHelpBoxClose(); ?>
@@ -785,7 +719,27 @@
     <?php foreach ($localIps as $ip): ?><option value="<?php echo htmlspecialchars((string) $ip); ?>"><?php endforeach; ?>
 </datalist>
 
-<form id="region-form" method="POST" autocomplete="off">
-    <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
-    <input type="hidden" name="save_region" value="1">
-</form>
+<script>
+function selectAsteriskSettingsTab(tabKey, btn) {
+    if (typeof switchSettingsTab === 'function') {
+        switchSettingsTab(tabKey, btn);
+    }
+    var inp = document.getElementById('asterisk_active_tab');
+    if (inp) inp.value = tabKey;
+    try {
+        var url = new URL(window.location.href);
+        url.searchParams.set('tab', tabKey);
+        window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+    } catch (e) {}
+}
+(function() {
+    var allowed = <?php echo json_encode($allowedAstTabs); ?>;
+    var params = new URLSearchParams(window.location.search);
+    var rawTab = params.get('tab') || window.location.hash.replace(/^#(?:tab_)?/, '');
+    var tab = allowed.indexOf(rawTab) !== -1 ? rawTab : <?php echo json_encode($activeTab); ?>;
+    var btn = document.querySelector('.settings-tabs .settings-tab-btn[data-tab="' + tab + '"]');
+    if (btn) {
+        selectAsteriskSettingsTab(tab, btn);
+    }
+})();
+</script>

@@ -40,22 +40,19 @@
 <?php echo uiHelpBoxClose(); ?>
 
         <?php echo uiTableOpen([
-            ['label' => '#', 'class' => 'col-hide-mobile u-w-45'],
             t('sounds.col_announcement'),
             ['label' => t('internal_number.col'), 'class' => 'col-hide-mobile'],
             ['label' => t('sounds.col_audio_file'), 'class' => 'col-hide-mobile'],
             ['label' => t('sounds.col_size_date'), 'class' => 'col-hide-mobile'],
-            t('sounds.col_status'),
             ['label' => '', 'class' => 'u-text-right'],
         ]); ?>
                     <?php if (empty($announcements)): ?>
-                        <?php echo uiTableEmptyRow(6, t('sounds.empty'), 'fa-volume-up'); ?>
+                        <?php echo uiTableEmptyRow(4, t('sounds.empty'), 'fa-volume-up'); ?>
                     <?php else: ?>
                         <?php foreach ($announcements as $anc):
                             $file_name = str_replace('custom/', '', $anc['audio_file']);
                         ?>
                             <tr>
-                                <td class="col-hide-mobile u-muted u-fs-12">#<?php echo $anc['id']; ?></td>
                                 <td class="u-fw-700 u-primary u-pointer" onclick="playAnnouncement(<?php echo jsArg($file_name); ?>, <?php echo jsArg($anc['title']); ?>)">
                                     <i class="fas fa-volume-up u-primary u-mr-6"></i> <?php echo htmlspecialchars($anc['title']); ?>
                                 </td>
@@ -79,10 +76,8 @@
                                         }
                                     ?>
                                 </td>
-                                <td>
-                                    <?php echo uiStatusToggleForm($anc['id'], $anc['is_active'] ?? 1, 'anc_id'); ?>
-                                </td>
                                 <td class="u-text-right u-nowrap">
+<div class="table-actions-cell"><?php echo uiStatusToggleForm($anc['id'], $anc['is_active'] ?? 1, 'anc_id'); ?>
                                     <button class="btn btn-icon btn-secondary btn-sm" data-sound="<?php echo htmlspecialchars($file_name); ?>" onclick="playAnnouncement(<?php echo jsArg($file_name); ?>, <?php echo jsArg($anc['title']); ?>)" title="<?php echo t('sounds.listen_tooltip'); ?>">
                                         <i class="fas fa-play"></i>
                                     </button>
@@ -90,7 +85,7 @@
                                         <i class="fas fa-download"></i>
                                     </a>
                                     <?php echo uiEditButton($anc, 'openEditSoundModal'); ?>
-                                    <?php echo uiDeleteForm($anc['id'], 'anc_id', 'delete_announcement', sprintf(t('sounds.delete_announcement_confirm'), $anc['title']), t('sounds.delete'), 'fa-trash-alt', [], 'display:inline-block; margin-left: 4px;'); ?>
+                                    <?php echo uiDeleteForm($anc['id'], 'anc_id', 'delete_announcement', sprintf(t('sounds.delete_announcement_confirm'), $anc['title']), t('sounds.delete'), 'fa-trash-alt', [], 'display:inline-block; margin-left: 4px;'); ?></div>
                                 </td>
                             </tr>
                         <?php endforeach; ?>
@@ -126,7 +121,6 @@
 <?php echo uiHelpBoxClose(); ?>
 
         <?php echo uiTableOpen([
-            ['label' => '#', 'class' => 'col-hide-mobile u-w-45'],
             t('sounds.col_moh_class'),
             ['label' => t('sounds.col_directory'), 'class' => 'col-hide-mobile'],
             ['label' => t('sounds.col_mode'), 'class' => 'col-hide-mobile'],
@@ -136,7 +130,6 @@
         ]); ?>
                     <?php foreach ($moh_classes as $mc): ?>
                         <tr>
-                            <td class="col-hide-mobile u-muted u-fs-12">#<?php echo $mc['id']; ?></td>
                             <td class="u-fw-700 u-primary">
                                 <i class="fas fa-compact-disc"></i> <?php echo htmlspecialchars($mc['name']); ?>
                             </td>

@@ -15,7 +15,6 @@
 <?php echo uiHelpBoxClose(); ?>
 
     <?php echo uiTableOpen([
-        ['label' => '#', 'class' => 'col-hide-mobile u-w-50'],
         ['label' => t('end_call.col_key'), 'class' => 'col-hide-mobile'],
         t('end_call.col_title'),
         ['label' => t('internal_number.col'), 'class' => 'col-hide-mobile'],
@@ -24,11 +23,10 @@
         ['label' => t('end_call.col_actions'), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($actions)): ?>
-                    <?php echo uiTableEmptyRow(6, t('end_call.empty'), 'fa-phone-slash'); ?>
+                    <?php echo uiTableEmptyRow(5, t('end_call.empty'), 'fa-phone-slash'); ?>
                 <?php else: ?>
                     <?php foreach ($actions as $act): ?>
                         <tr>
-                            <td class="col-hide-mobile text-muted u-fs-12">#<?php echo $act['id']; ?></td>
                             <td class="col-hide-mobile"><code><?php echo htmlspecialchars($act['action_key']); ?></code></td>
                             <td class="u-strong"><?php echo htmlspecialchars($act['title']); ?></td>
                             <td class="col-hide-mobile">

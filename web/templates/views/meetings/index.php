@@ -8,7 +8,6 @@ $canDelete = $can_delete ?? hasModulePermission('meetings', 'delete');
 
 <div class="card">
     <?php echo uiPageHeaderOpen('fa-video', t('meetings.title', 'Video Meetings'), 'meetingsHelpBox'); ?>
-<span class="badge badge-secondary u-fs-11 u-ml-8"><?php echo count($meetings); ?></span>
 <?php echo uiPageHeaderActions(); ?>
 
             <?php if ($canEdit): ?>

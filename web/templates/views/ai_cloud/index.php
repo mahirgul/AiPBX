@@ -90,7 +90,7 @@ $realtimeTypes = array_keys(AiProviderManifest::realtimeModels());
                         <?php endif; ?>
                     </td>
                     <td class="u-text-right u-nowrap">
-                        <button type="button" class="btn btn-icon btn-secondary btn-xs" onclick="aiCloudOpenAccount(<?php echo h(json_encode($p['id'])); ?>)" title="<?php echo h(t('common.edit', 'Edit')); ?>"<?php echo $plugin_enabled ? '' : ' disabled'; ?>><i class="fas fa-pen"></i></button>
+                        <button type="button" class="btn btn-icon btn-secondary btn-xs" onclick="aiCloudOpenAccount(<?php echo h(json_encode($p['id'])); ?>)" title="<?php echo h(t('common.edit', 'Edit')); ?>"<?php echo $plugin_enabled ? '' : ' disabled'; ?>><i class="fas fa-edit"></i></button>
                         <form method="POST" class="u-inline">
                             <?php echo $csrf; ?>
                             <button type="submit" name="copy_account" value="<?php echo h($p['id']); ?>" class="btn btn-icon btn-secondary btn-xs" title="<?php echo h(t('ai_cloud.account_copy')); ?>"<?php echo $plugin_enabled ? '' : ' disabled'; ?>><i class="fas fa-copy"></i></button>

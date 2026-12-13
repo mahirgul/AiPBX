@@ -28,7 +28,6 @@
     <div class="table-responsive">
         <?php require dirname(__DIR__, 2) . '/pagination_controls.php'; ?>
         <?php echo uiTableOpen([
-            ['label' => '#', 'class' => 'col-hide-mobile u-w-50'],
             t('fax_inbox.col_did'),
             t('fax_inbox.col_caller'),
             t('fax_inbox.col_date'),
@@ -38,11 +37,10 @@
             ['label' => t('fax_inbox.col_actions'), 'class' => 'text-right'],
         ], ['search' => false]); ?>
                 <?php if (empty($faxes)): ?>
-                    <?php echo uiTableEmptyRow(8, t('fax_inbox.empty'), 'fa-inbox'); ?>
+                    <?php echo uiTableEmptyRow(7, t('fax_inbox.empty'), 'fa-inbox'); ?>
                 <?php else: ?>
                     <?php foreach ($faxes as $fax): ?>
                         <tr style="<?php echo empty($fax['is_read']) ? 'font-weight: 700;' : ''; ?>">
-                            <td class="col-hide-mobile text-muted u-fs-12">#<?php echo $fax['id']; ?></td>
                             <td><span class="badge badge-info"><?php echo htmlspecialchars($fax['did_extension']); ?></span></td>
                             <td class="u-fw-inherit u-text-main">
                                 <?php if (empty($fax['is_read'])): ?><i class="fas fa-circle u-fs-6 u-primary u-mr-6" title="<?php echo t('fax_inbox.unread_tooltip'); ?>"></i><?php endif; ?>

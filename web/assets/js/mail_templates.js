@@ -50,8 +50,14 @@
     }
 
     function setState(custom) {
-        state.textContent = custom ? state.dataset.custom : state.dataset.builtin;
-        state.className = 'badge u-fs-11 ' + (custom ? 'badge-info' : 'badge-secondary');
+        const tipText = custom ? state.dataset.custom : state.dataset.builtin;
+        state.className = 'ui-status-icon-pill ' + (custom ? 'status-info' : 'status-muted');
+        state.setAttribute('data-tip', tipText);
+        state.setAttribute('aria-label', tipText);
+        const icon = state.querySelector('i');
+        if (icon) {
+            icon.className = 'fas ' + (custom ? 'fa-pen-to-square' : 'fa-file-lines');
+        }
     }
 
     // Toolbar: wrap the selection in a tag, make a list, add a link.

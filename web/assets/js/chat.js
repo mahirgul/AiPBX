@@ -58,6 +58,17 @@ if (document.readyState === 'complete' || document.readyState === 'interactive')
     document.addEventListener('DOMContentLoaded', initChatPage, { once: true });
 }
 
+function setChatWsBadge(statusCls, label) {
+    const badge = document.getElementById('chat-ws-status-badge');
+    if (!badge) return;
+    badge.className = 'ui-status-icon-pill ' + statusCls;
+    badge.setAttribute('data-tip', label);
+    badge.setAttribute('aria-label', label);
+    if (!badge.querySelector('i')) {
+        badge.innerHTML = '<i class="fas fa-wifi" aria-hidden="true"></i>';
+    }
+}
+
 // 1. WebSocket connection and lifecycle
 function initChatWebSocket() {
     const badge = document.getElementById('chat-ws-status-badge');
@@ -71,8 +82,7 @@ function initChatWebSocket() {
     if (state.ws && (state.ws.readyState === WebSocket.OPEN || state.ws.readyState === WebSocket.CONNECTING)) {
         ws = state.ws;
         if (state.ws.readyState === WebSocket.OPEN) {
-            badge.innerHTML = '<i class="fas fa-circle u-fs-8 u-mr-4 u-c-10b981"></i> ' + __('js.chat.connected');
-            badge.style.color = '#10b981';
+            setChatWsBadge('status-success', __('js.chat.connected'));
         }
         return;
     }
@@ -100,16 +110,14 @@ function initChatWebSocket() {
     const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const wsUrl = `${wsProto}//${window.location.host}/chat/ws?token=${encodeURIComponent(window.CHAT_TOKEN)}&active=${document.hidden ? 0 : 1}`;
 
-    badge.innerHTML = '<i class="fas fa-circle u-fs-8 u-mr-4 u-warning"></i> ' + __('js.chat.connecting');
-    badge.style.color = 'var(--text-muted)';
+    setChatWsBadge('status-warning', __('js.chat.connecting'));
 
     try {
         state.ws = new WebSocket(wsUrl);
         ws = state.ws;
     } catch(err) {
         console.error('[Chat WS] WebSocket create error:', err);
-        badge.innerHTML = '<i class="fas fa-circle u-fs-8 u-mr-4 u-danger"></i> ' + __('js.chat.conn_error');
-        badge.style.color = 'var(--danger)';
+        setChatWsBadge('status-danger', __('js.chat.conn_error'));
         scheduleChatReconnect();
         return;
     }
@@ -121,11 +129,7 @@ function initChatWebSocket() {
             clearTimeout(state.reconnectTimer);
             state.reconnectTimer = null;
         }
-        const b = document.getElementById('chat-ws-status-badge');
-        if (b) {
-            b.innerHTML = '<i class="fas fa-circle u-fs-8 u-mr-4 u-c-10b981"></i> ' + __('js.chat.connected');
-            b.style.color = '#10b981';
-        }
+        setChatWsBadge('status-success', __('js.chat.connected'));
     };
 
     state.ws.onclose = function(ev) {
@@ -133,11 +137,7 @@ function initChatWebSocket() {
         if (state.intentionalClose || !document.getElementById('chat-ws-status-badge')) {
             return;
         }
-        const b = document.getElementById('chat-ws-status-badge');
-        if (b) {
-            b.innerHTML = '<i class="fas fa-circle u-fs-8 u-mr-4 u-danger"></i> ' + __('js.chat.reconnecting');
-            b.style.color = 'var(--danger)';
-        }
+        setChatWsBadge('status-danger', __('js.chat.reconnecting'));
         scheduleChatReconnect();
     };
 
@@ -422,15 +422,35 @@ function renderContactsList() {
     });
 }
 
-// 5. Tab switch (Chats / Directory)
+// 5. Tab switch (Chats / Directory / Settings)
 function switchChatTab(tab) {
     currentTab = tab;
     document.querySelectorAll('#chat-sidebar .ui-tab').forEach((b) => {
         b.classList.toggle('active', b.dataset.tab === tab);
         b.setAttribute('aria-selected', b.dataset.tab === tab ? 'true' : 'false');
     });
-    document.getElementById('chat-convs-list').style.display = tab === 'convs' ? 'flex' : 'none';
-    document.getElementById('chat-contacts-list').style.display = tab === 'convs' ? 'none' : 'flex';
+    const convsList = document.getElementById('chat-convs-list');
+    if (convsList) convsList.style.display = tab === 'convs' ? 'flex' : 'none';
+    const contactsList = document.getElementById('chat-contacts-list');
+    if (contactsList) contactsList.style.display = tab === 'contacts' ? 'flex' : 'none';
+    const loadingEl = document.getElementById('chat-list-loading');
+    if (loadingEl && tab === 'settings') loadingEl.style.display = 'none';
+    const settingsPane = document.getElementById('chat-settings-pane');
+    if (settingsPane) {
+        settingsPane.style.display = tab === 'settings' ? 'block' : 'none';
+        if (tab === 'settings' && window.compactFormHints) {
+            window.compactFormHints(settingsPane);
+        }
+    }
+    const searchWrap = document.getElementById('chat-search-wrap');
+    if (searchWrap) {
+        searchWrap.style.display = tab === 'settings' ? 'none' : '';
+    }
+    if (tab === 'convs' && typeof loadConversations === 'function') {
+        loadConversations();
+    } else if (tab === 'contacts' && typeof loadContacts === 'function') {
+        loadContacts();
+    }
 }
 
 // 6. Start a direct chat
@@ -1100,7 +1120,7 @@ function filterChatList(query) {
             const text = el.textContent.toLowerCase();
             el.style.display = text.includes(q) ? 'flex' : 'none';
         });
-    } else {
+    } else if (currentTab === 'contacts') {
         const items = document.querySelectorAll('#chat-contacts-list > div');
         items.forEach(el => {
             const text = el.textContent.toLowerCase();

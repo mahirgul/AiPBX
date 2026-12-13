@@ -23,15 +23,15 @@ $c = $reg['counts'];
 <div class="card">
     <?php echo uiPageHeaderOpen('fa-plug', t('registrations.title'), 'regHelpBox'); ?>
 <?php echo uiPageHeaderActions(); ?>
-        <a href="/registrations" class="btn btn-secondary btn-sm"><i class="fas fa-sync-alt"></i> <?php echo t('registrations.refresh'); ?></a>
+        <a href="/registrations" class="btn btn-icon btn-secondary btn-sm" data-tip="<?php echo htmlspecialchars(t('registrations.refresh'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('registrations.refresh'), ENT_QUOTES); ?>"><i class="fas fa-sync-alt" aria-hidden="true"></i></a>
 <?php echo uiPageHeaderClose(); ?>
     <?php echo uiHelpBoxOpen('regHelpBox', t('registrations.help_title')); ?>
         <p><?php echo t('registrations.help'); ?></p>
     <?php echo uiHelpBoxClose(); ?>
     <p class="u-fs-13">
-        <span class="badge badge-success"><i class="fas fa-phone"></i> <?php echo (int) $c['desk']; ?></span>
-        <span class="badge badge-success"><i class="fas fa-globe"></i> <?php echo (int) $c['web']; ?></span>
-        <span class="badge badge-success"><i class="fas fa-mobile-alt"></i> <?php echo (int) $c['mobile']; ?></span>
+        <span class="badge badge-success" data-tip="<?php echo htmlspecialchars($kinds['desk'][1], ENT_QUOTES); ?>" data-tip-tap="1"><i class="fas fa-phone" aria-hidden="true"></i> <?php echo (int) $c['desk']; ?></span>
+        <span class="badge badge-success" data-tip="<?php echo htmlspecialchars($kinds['web'][1], ENT_QUOTES); ?>" data-tip-tap="1"><i class="fas fa-globe" aria-hidden="true"></i> <?php echo (int) $c['web']; ?></span>
+        <span class="badge badge-success" data-tip="<?php echo htmlspecialchars($kinds['mobile'][1], ENT_QUOTES); ?>" data-tip-tap="1"><i class="fas fa-mobile-alt" aria-hidden="true"></i> <?php echo (int) $c['mobile']; ?></span>
         <span class="badge badge-secondary"><?php echo h(sprintf(t('registrations.none_count'), (int) $c['none'])); ?></span>
     </p>
     <?php echo uiTableOpen([t('registrations.col_extension'), t('registrations.col_device'), t('registrations.col_state'),

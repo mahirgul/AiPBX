@@ -142,13 +142,13 @@ if (!isset($bkTabs[$activeBkTab])) {
     </div>
 
     <div data-tab-pane="storage"<?php echo $activeBkTab === 'storage' ? '' : ' hidden'; ?>>
-        <p class="u-muted u-fs-12"><?php echo t('backup.storage_help'); ?></p>
         <?php
             $bkKeyType = (string) ($storage['key_type'] ?? 'none');
             $bkAgePq = !empty($storage['pq_supported']);
             $bkAgeVer = (string) ($storage['age_version'] ?? '');
         ?>
         <div class="u-flex-gap u-wrap u-ai-center u-mb-10">
+            <?php echo uiHint(t('backup.storage_help')); ?>
             <?php if ($bkKeyType === 'pq'): ?>
                 <span class="badge badge-success"><?php echo t('backup.storage_scheme_label'); ?>: <?php echo t('backup.storage_scheme_pq'); ?></span>
             <?php elseif ($bkKeyType === 'x25519'): ?>
@@ -212,9 +212,9 @@ if (!isset($bkTabs[$activeBkTab])) {
             </div>
         </div>
         <div class="u-flex-gap u-wrap">
-            <button type="button" class="btn btn-secondary btn-sm" data-backup-storage-action="storage-test"><?php echo t('backup.storage_test'); ?></button>
-            <button type="button" class="btn btn-secondary btn-sm" data-backup-storage-action="remote-list"><?php echo t('backup.storage_remote_list'); ?></button>
-            <button type="button" class="btn btn-secondary btn-sm" data-backup-storage-action="snapshot-list"><?php echo t('backup.storage_snapshot_list'); ?></button>
+            <button type="button" class="btn btn-secondary btn-sm" data-backup-storage-action="storage-test"><i class="fas fa-vial" aria-hidden="true"></i> <?php echo t('backup.storage_test'); ?></button>
+            <button type="button" class="btn btn-secondary btn-sm" data-backup-storage-action="remote-list"><i class="fas fa-box-archive" aria-hidden="true"></i> <?php echo t('backup.storage_remote_list'); ?></button>
+            <button type="button" class="btn btn-secondary btn-sm" data-backup-storage-action="snapshot-list"><i class="fas fa-camera" aria-hidden="true"></i> <?php echo t('backup.storage_snapshot_list'); ?></button>
         </div>
         <div id="bk-storage-results" class="u-mb-10"></div>
         <div id="bk-pull-state" role="status" class="u-fs-13"><?php echo $pull['state'] !== '' ? htmlspecialchars(trim(t('backup.pull_' . $pull['state']) . ' ' . $pull['name'])) : ''; ?></div>

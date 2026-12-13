@@ -263,7 +263,7 @@
                     <input type="password" name="current_password" class="form-control" required autofocus>
                 </div>
             </div>
-            <?php echo uiModalFooter('closeDisable2faModal()', false, '', '', '<button type="submit" class="btn btn-danger">' . t('security.btn_confirm_disable') . '</button>'); ?>
+            <?php echo uiModalFooter('closeDisable2faModal()', false, '', '', '<button type="submit" class="btn btn-danger"><i class="fas fa-shield-halved" aria-hidden="true"></i> ' . t('security.btn_confirm_disable') . '</button>'); ?>
         </form>
     </div>
 </div>
@@ -287,7 +287,7 @@
                     <input type="password" name="current_password" class="form-control" required autofocus>
                 </div>
             </div>
-            <?php echo uiModalFooter('closeRegenCodesModal()', false, '', '', '<button type="submit" class="btn btn-primary">' . t('security.btn_confirm_regen') . '</button>'); ?>
+            <?php echo uiModalFooter('closeRegenCodesModal()', false, '', '', '<button type="submit" class="btn btn-primary"><i class="fas fa-sync-alt" aria-hidden="true"></i> ' . t('security.btn_confirm_regen') . '</button>'); ?>
         </form>
     </div>
 </div>

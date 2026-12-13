@@ -50,7 +50,7 @@ $collectionNames = array_column($collections, 'name', 'id');
                 <?php endif; ?>
             </td>
             <td class="u-ta-right u-nowrap">
-                <a href="/ai-agent?edit=<?php echo (int) $agent['id']; ?>" class="btn btn-icon btn-secondary btn-sm" title="<?php echo h(t('common.edit')); ?>"><i class="fas fa-pen"></i></a>
+                <a href="/ai-agent?edit=<?php echo (int) $agent['id']; ?>" class="btn btn-icon btn-secondary btn-sm" title="<?php echo h(t('common.edit')); ?>"><i class="fas fa-edit"></i></a>
                 <?php echo uiDeleteForm((int) $agent['id'], 'agent_id', 'delete_agent', t('ai_agents.confirm_delete')); ?>
             </td>
         </tr>

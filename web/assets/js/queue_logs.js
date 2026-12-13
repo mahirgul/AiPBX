@@ -50,7 +50,13 @@ function toggleAllQueueJourneys() {
         }
     });
 
+    const nextLabel = anyHidden ? window.QUEUE_LOGS_I18N.collapse_all : window.QUEUE_LOGS_I18N.expand_all;
     if (textAll) {
-        textAll.innerText = anyHidden ? window.QUEUE_LOGS_I18N.collapse_all : window.QUEUE_LOGS_I18N.expand_all;
+        textAll.innerText = nextLabel;
+    }
+    const toggleBtn = document.getElementById('btnToggleAllJourneys');
+    if (toggleBtn && nextLabel) {
+        toggleBtn.setAttribute('data-tip', nextLabel);
+        toggleBtn.setAttribute('aria-label', nextLabel);
     }
 }

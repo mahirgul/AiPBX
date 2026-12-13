@@ -8,18 +8,20 @@
  * @var list<string> $local_ips
  */
 $role = (string) ($status['role'] ?? 'standalone');
-$roleBadgeMap = [
-    'primary' => 'badge-primary',
-    'standby' => 'badge-info',
-    'standalone' => 'badge-secondary',
+$roleStatusMap = [
+    'primary' => ['status-info', 'fa-crown'],
+    'standby' => ['status-warning', 'fa-shield-halved'],
+    'standalone' => ['status-muted', 'fa-server'],
 ];
-$healthBadgeMap = [
-    'ok' => 'badge-success',
-    'warn' => 'badge-warning',
-    'fail' => 'badge-danger',
-    'off' => 'badge-secondary',
+$healthStatusMap = [
+    'ok' => ['status-success', 'fa-check-circle'],
+    'warn' => ['status-warning', 'fa-exclamation-circle'],
+    'fail' => ['status-danger', 'fa-exclamation-triangle'],
+    'off' => ['status-muted', 'fa-power-off'],
 ];
 $healthStatus = (string) ($health['status'] ?? 'off');
+[$roleStatusClass, $roleIcon] = $roleStatusMap[$role] ?? $roleStatusMap['standalone'];
+[$healthStatusClass, $healthIcon] = $healthStatusMap[$healthStatus] ?? $healthStatusMap['off'];
 $healthMessage = (string) ($health['message'] ?? '');
 $vip = is_array($status['vip'] ?? null) ? $status['vip'] : [];
 $wd = is_array($status['watchdog'] ?? null) ? $status['watchdog'] : [];
@@ -80,14 +82,14 @@ $pagePayload = json_encode([
     'text' => $jsText,
 ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
 ?>
-<div class="card" id="ha-root" data-ha-page="<?php echo h((string) $pagePayload); ?>">
+<div class="card tabbed-page" id="ha-root" data-ha-page="<?php echo h((string) $pagePayload); ?>">
     <?php echo uiPageHeaderOpen('fa-server', t('ha.page_title'), 'haHelpBox'); ?>
-        <span id="ha-role-badge" class="badge <?php echo $roleBadgeMap[$role] ?? 'badge-secondary'; ?> u-ml-8 u-fs-11">
-            <?php echo h(t('ha.role_' . $role)); ?>
-        </span>
-        <span id="ha-health-badge" class="badge <?php echo $healthBadgeMap[$healthStatus] ?? 'badge-secondary'; ?> u-ml-8 u-fs-11">
-            <?php echo h(t('ha.health_label_' . $healthStatus)); ?>
-        </span>
+        <button type="button" id="ha-role-badge" class="ui-status-icon-pill <?php echo $roleStatusClass; ?>" data-tip="<?php echo h(t('ha.role_' . $role)); ?>" data-tip-tap="1" aria-label="<?php echo h(t('ha.role_' . $role)); ?>">
+            <i class="fas <?php echo $roleIcon; ?>" aria-hidden="true"></i>
+        </button>
+        <button type="button" id="ha-health-badge" class="ui-status-icon-pill <?php echo $healthStatusClass; ?>" data-tip="<?php echo h(t('ha.health_label_' . $healthStatus)); ?>" data-tip-tap="1" aria-label="<?php echo h(t('ha.health_label_' . $healthStatus)); ?>">
+            <i class="fas <?php echo $healthIcon; ?>" aria-hidden="true"></i>
+        </button>
     <?php echo uiPageHeaderActions(); ?>
         <button type="button" class="btn btn-secondary btn-icon" id="ha-refresh-btn" title="<?php echo h(t('ha.btn_refresh')); ?>" aria-label="<?php echo h(t('ha.btn_refresh')); ?>">
             <i class="fas fa-rotate" aria-hidden="true"></i>
@@ -98,8 +100,7 @@ $pagePayload = json_encode([
         <?php echo t('ha.help_body'); ?>
     <?php echo uiHelpBoxClose(); ?>
 
-    <div class="u-card-pad">
-        <div id="ha-health-alert" class="alert <?php echo $healthStatus === 'fail' ? 'alert-danger' : ($healthStatus === 'warn' ? 'alert-warning' : ($healthStatus === 'ok' ? 'alert-success' : 'alert-info')); ?> u-mb-16">
+    <div id="ha-health-alert" class="alert <?php echo $healthStatus === 'fail' ? 'alert-danger' : ($healthStatus === 'warn' ? 'alert-warning' : ($healthStatus === 'ok' ? 'alert-success' : 'alert-info')); ?> u-mb-16">
             <i class="fas <?php echo $healthStatus === 'fail' ? 'fa-circle-xmark' : ($healthStatus === 'warn' ? 'fa-triangle-exclamation' : ($healthStatus === 'ok' ? 'fa-circle-check' : 'fa-circle-info')); ?>"></i>
             <span id="ha-health-message"><?php echo h($healthMessage); ?></span>
         </div>
@@ -343,7 +344,7 @@ $pagePayload = json_encode([
         </div>
 
         <div data-tab-pane="watchdog" class="u-mt-16" hidden>
-            <div class="card u-p-16 u-mb-16 u-maxw-640 u-bd-1-solid-border-color">
+            <div class="card u-p-16 u-mb-16 u-bd-1-solid-border-color">
                 <div class="u-flex-gap u-jc-space-between u-ai-center u-wrap u-mb-8">
                     <strong class="u-fs-14"><?php echo t('ha.wd_status_title'); ?></strong>
                     <span id="ha-wd-badge" class="badge <?php echo $wdEnabled ? 'badge-success' : 'badge-secondary'; ?> u-fs-11">
@@ -361,12 +362,12 @@ $pagePayload = json_encode([
                 </div>
             </div>
 
-            <div id="ha-wd-prereq-alert" class="alert alert-warning u-mb-16 u-maxw-640"<?php echo $wdPrereqMet ? ' hidden' : ''; ?>>
+            <div id="ha-wd-prereq-alert" class="alert alert-warning u-mb-16"<?php echo $wdPrereqMet ? ' hidden' : ''; ?>>
                 <i class="fas fa-triangle-exclamation"></i>
                 <span><?php echo t('ha.wd_prereq_missing'); ?></span>
             </div>
 
-            <div class="card u-p-16 u-maxw-640">
+            <div class="card u-p-16">
                 <h4 class="u-fw-700 u-m-0-0-8"><?php echo t('ha.wd_form_title'); ?></h4>
                 <p class="u-muted u-fs-12 u-m-0-0-12"><?php echo t('ha.wd_form_help'); ?></p>
                 <form id="ha-watchdog-form" autocomplete="off">
@@ -445,7 +446,7 @@ $pagePayload = json_encode([
                 </div>
             </div>
 
-            <div class="card u-p-16 u-maxw-640">
+            <div class="card u-p-16">
                 <h4 class="u-fw-700 u-m-0-0-8"><?php echo t('ha.vip_title'); ?></h4>
                 <p class="u-muted u-fs-12 u-m-0-0-12"><?php echo t('ha.vip_help'); ?></p>
                 <form id="ha-vip-form" autocomplete="off">
@@ -489,7 +490,6 @@ $pagePayload = json_encode([
                 </form>
             </div>
         </div>
-    </div>
 </div>
 
 <script src="<?php echo asset('/assets/js/high_availability.js'); ?>"></script>

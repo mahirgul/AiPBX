@@ -30,7 +30,6 @@
             <?php if ($import_preview['send_invitations']): ?><br><i class="fas fa-envelope"></i> <?php echo t('system_users.import_will_invite'); ?><?php endif; ?>
         </p>
         <?php echo uiTableOpen([
-            '#',
             t('system_users.field_username'),
             t('system_users.field_fullname'),
             t('system_users.field_email'),
@@ -40,7 +39,6 @@
         ], ['frame' => 'u-maxh-420 u-of-auto']); ?>
                 <?php foreach ($import_preview['items'] as $line => $item): $r = $item['row']; ?>
                     <tr style="<?php echo $item['errors'] ? 'background: rgba(239,68,68,0.08);' : ''; ?>">
-                        <td><?php echo (int) $line; ?></td>
                         <td><?php echo htmlspecialchars($r['username']); ?></td>
                         <td><?php echo htmlspecialchars($r['full_name']); ?></td>
                         <td><?php echo htmlspecialchars($r['email']); ?></td>
@@ -149,7 +147,6 @@
 
     <?php echo uiTableOpen([
         ['label' => '<input class="u-pointer u-accent" type="checkbox" id="selectAllUsers" onchange="toggleSelectAllUsers(this)" title="' . t('system_users.select_all') . '">', 'class' => 'u-w-36 u-ta-center'],
-        ['label' => '#', 'class' => 'col-hide-mobile u-w-50'],
         ['label' => t('system_users.col_user'), 'class' => 'col-hide-mobile'],
         t('system_users.col_fullname'),
         ['label' => t('system_users.col_email'), 'class' => 'col-hide-mobile'],
@@ -157,11 +154,10 @@
         t('system_users.col_extension'),
         ['label' => t('system_users.col_permissions'), 'class' => 'col-hide-mobile'],
         '2FA',
-        t('system_users.col_status'),
         ['label' => t('system_users.col_actions'), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($users)): ?>
-                    <?php echo uiTableEmptyRow(11, t('system_users.empty'), 'fa-users-cog'); ?>
+                    <?php echo uiTableEmptyRow(9, t('system_users.empty'), 'fa-users-cog'); ?>
                 <?php else: ?>
                     <?php foreach ($users as $u):
                         $role_label = htmlspecialchars($u['role_name'] ?? $u['role']);
@@ -178,20 +174,27 @@
                             <td class="u-text-center">
                                 <input type="checkbox" class="user-select-cb u-pointer u-accent" value="<?php echo $u['id']; ?>" data-has-email="<?php echo !empty($u['email']) ? '1' : '0'; ?>" onchange="updateBulkActionState()">
                             </td>
-                            <td class="col-hide-mobile text-muted u-fs-12">#<?php echo $u['id']; ?></td>
                             <td class="col-hide-mobile u-strong">
                                 <i class="fas fa-user-circle"></i> <?php echo htmlspecialchars($u['username']); ?>
                             </td>
                             <td><?php echo htmlspecialchars($u['full_name']); ?></td>
-                            <td class="col-hide-mobile"><?php echo htmlspecialchars($u['email'] ?? ''); ?></td>
+                            <td class="col-hide-mobile">
+                                <?php if (!empty($u['email'])): ?>
+                                    <span class="table-email-ellipsis" data-tip="<?php echo htmlspecialchars($u['email'], ENT_QUOTES); ?>" data-tip-tap="1"><?php echo htmlspecialchars($u['email']); ?></span>
+                                <?php else: ?>
+                                    <span class="text-muted">—</span>
+                                <?php endif; ?>
+                            </td>
                             <td>
-                                <span class="badge <?php echo $role_class; ?>">
-                                    <?php echo $role_label; ?>
-                                </span>
-                                <?php $role_names = $role_names ?? array_column($all_roles ?? [], 'role_name', 'role_key'); ?>
-                                <?php foreach (array_filter(explode(',', (string) ($u['extra_roles'] ?? ''))) as $xr): ?>
-                                    <span class="badge badge-secondary u-fs-11" title="<?php echo htmlspecialchars(t('system_users.field_extra_roles')); ?>">+ <?php echo htmlspecialchars($role_names[$xr] ?? $xr); ?></span>
-                                <?php endforeach; ?>
+                                <div class="table-role-stack">
+                                    <span class="badge <?php echo $role_class; ?>">
+                                        <?php echo $role_label; ?>
+                                    </span>
+                                    <?php $role_names = $role_names ?? array_column($all_roles ?? [], 'role_name', 'role_key'); ?>
+                                    <?php foreach (array_filter(explode(',', (string) ($u['extra_roles'] ?? ''))) as $xr): ?>
+                                        <span class="badge badge-secondary u-fs-11" data-tip="<?php echo htmlspecialchars(t('system_users.field_extra_roles'), ENT_QUOTES); ?>">+ <?php echo htmlspecialchars($role_names[$xr] ?? $xr); ?></span>
+                                    <?php endforeach; ?>
+                                </div>
                             </td>
                             <td>
                                 <?php if (!empty($u['extension'])): ?>
@@ -201,29 +204,28 @@
                                 <?php endif; ?>
                             </td>
                             <td class="col-hide-mobile">
-                                <?php if ($u['can_listen_recordings']): ?>
-                                    <span class="badge badge-success u-mr-4"><i class="fas fa-headphones"></i> <?php echo t('system_users.perm_recordings'); ?></span>
-                                <?php endif; ?>
-                                <?php if ($u['can_view_all_cdrs']): ?>
-                                    <span class="badge badge-warning"><i class="fas fa-list-alt"></i> <?php echo t('system_users.perm_all_cdr'); ?></span>
-                                <?php endif; ?>
+                                <div class="u-d-inline-flex u-ai-center u-gap-4">
+                                    <?php if ($u['can_listen_recordings']): ?>
+                                        <span class="ui-status-icon is-active" data-tip="<?php echo htmlspecialchars(t('system_users.perm_recordings'), ENT_QUOTES); ?>" data-tip-tap="1" aria-label="<?php echo htmlspecialchars(t('system_users.perm_recordings'), ENT_QUOTES); ?>"><i class="fas fa-headphones" aria-hidden="true"></i></span>
+                                    <?php endif; ?>
+                                    <?php if ($u['can_view_all_cdrs']): ?>
+                                        <span class="ui-status-icon is-warn" data-tip="<?php echo htmlspecialchars(t('system_users.perm_all_cdr'), ENT_QUOTES); ?>" data-tip-tap="1" aria-label="<?php echo htmlspecialchars(t('system_users.perm_all_cdr'), ENT_QUOTES); ?>"><i class="fas fa-list-alt" aria-hidden="true"></i></span>
+                                    <?php endif; ?>
+                                    <?php if (!$u['can_listen_recordings'] && !$u['can_view_all_cdrs']): ?>
+                                        <span class="text-muted">—</span>
+                                    <?php endif; ?>
+                                </div>
                             </td>
                             <td>
                                 <?php if (!empty($u['two_factor_enabled'])): ?>
-                                    <span class="badge u-bg-rgba-34-197-94-0-15 u-success u-fw-700 u-fs-11" title="<?php echo t('system_users.2fa_active_tooltip'); ?>">
-                                        <i class="fas fa-lock"></i> <?php echo t('common.active'); ?>
-                                    </span>
+                                    <span class="ui-status-icon is-active" data-tip="<?php echo htmlspecialchars(t('system_users.2fa_active_tooltip'), ENT_QUOTES); ?>" data-tip-tap="1" aria-label="<?php echo htmlspecialchars(t('common.active'), ENT_QUOTES); ?>"><i class="fas fa-lock" aria-hidden="true"></i></span>
                                 <?php else: ?>
-                                    <span class="badge u-bg-rgba-148-163-184-0-15 u-muted u-fs-11" title="<?php echo t('system_users.2fa_inactive_tooltip'); ?>">
-                                        <i class="fas fa-unlock-alt"></i> <?php echo t('system_users.twofa_off'); ?>
-                                    </span>
+                                    <span class="ui-status-icon is-inactive" data-tip="<?php echo htmlspecialchars(t('system_users.2fa_inactive_tooltip'), ENT_QUOTES); ?>" data-tip-tap="1" aria-label="<?php echo htmlspecialchars(t('system_users.twofa_off'), ENT_QUOTES); ?>"><i class="fas fa-unlock-alt" aria-hidden="true"></i></span>
                                 <?php endif; ?>
-                            </td>
-                            <td>
-                                <?php echo uiStatusToggleForm($u['id'], $u['is_active'], 'user_id'); ?>
                             </td>
                             <td class="text-right">
                                 <div class="table-actions-cell">
+<?php echo uiStatusToggleForm($u['id'], $u['is_active'], 'user_id'); ?>
                                     <?php if (!empty($u['email'])): ?>
                                         <form method="POST" class="u-inline" onsubmit="return confirm(<?php echo jsArg(sprintf(t('system_users.send_mail_confirm'), $u['username'])); ?>);">
                                             <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
@@ -324,10 +326,7 @@
                         </select>
                     </div>
                     <div class="form-group">
-                        <label class="form-label form-label-help">
-                            <span><?php echo t('system_users.field_pickup_group'); ?></span>
-                            <span class="field-help" tabindex="0">?<span class="field-help-tip"><?php echo t('system_users.pickup_group_help'); ?></span></span>
-                        </label>
+                        <label class="form-label"><?php echo t('system_users.field_pickup_group'); ?> <?php echo uiHint(t('system_users.pickup_group_help')); ?></label>
                         <input type="text" name="pickup_group" id="modal_pickup_group" class="form-control" placeholder="<?php echo t('system_users.pickup_group_placeholder'); ?>">
                     </div>
                 </div>
@@ -369,10 +368,7 @@
 
                 <div class="u-grid-2 u-mt-12">
                     <div class="form-group u-bg-rgba-255-255-255-0-03 u-p-12 u-r-8 u-bd-1-solid-border-color u-m-0">
-                        <label class="form-label form-label-help u-fw-700">
-                            <span><?php echo t('system_users.field_phone_mode'); ?></span>
-                            <span class="field-help" tabindex="0">?<span class="field-help-tip"><?php echo t('system_users.phone_mode_help'); ?></span></span>
-                        </label>
+                        <label class="form-label u-fw-700"><?php echo t('system_users.field_phone_mode'); ?> <?php echo uiHint(t('system_users.phone_mode_help')); ?></label>
                         <div class="u-d-grid u-gtc-repeat-2-1fr u-gap-8 u-mt-8">
                             <label class="u-d-flex u-ai-center u-gap-8 u-pointer u-fs-13 u-m-0 u-user-select-none">
                                 <input type="checkbox" name="allowed_phone_modes[]" id="modal_mode_web" value="web">

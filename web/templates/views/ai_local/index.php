@@ -6,15 +6,24 @@ $csrf = '<input type="hidden" name="csrf_token" value="' . h($csrf_token) . '">'
     <?php echo uiPageHeaderOpen('fa-microchip', t('ai_local.title', 'Local TTS'), 'aiLocalHelpBox'); ?>
         <?php
         $rtState = (string) ($status['runtime']['state'] ?? 'absent');
-        $rtBadgeCls = match ($rtState) {
-            'installed' => 'badge-success',
-            'installing' => 'badge-warning',
-            'failed' => 'badge-danger',
-            default => 'badge-secondary',
+        $rtStatusCls = match ($rtState) {
+            'installed' => 'status-success',
+            'installing' => 'status-warning',
+            'failed' => 'status-danger',
+            default => 'status-muted',
         };
+        $rtIcon = match ($rtState) {
+            'installed' => 'fa-check-circle',
+            'installing' => 'fa-spinner',
+            'failed' => 'fa-exclamation-triangle',
+            default => 'fa-pause-circle',
+        };
+        $rtLabel = t('ai_models.runtime', 'Local AI Runtime');
+        $rtTip = $rtLabel . ': ' . $rtState;
         ?>
-        <span class="u-fs-12 u-muted" title="<?php echo h(t('ai_models.runtime', 'Local AI Runtime')); ?>"><?php echo h(t('ai_models.runtime', 'Local AI Runtime')); ?>:</span>
-        <span id="ail-runtime-badge" class="badge <?php echo $rtBadgeCls; ?>"><?php echo h($rtState); ?></span>
+        <button type="button" id="ail-runtime-badge" class="ui-status-icon-pill <?php echo $rtStatusCls; ?>" data-label="<?php echo h($rtLabel); ?>" data-tip="<?php echo h($rtTip); ?>" data-tip-tap="1" aria-label="<?php echo h($rtTip); ?>">
+            <i class="fas <?php echo $rtIcon; ?>" aria-hidden="true"></i>
+        </button>
     <?php echo uiPageHeaderActions(); ?>
         <button type="button" class="btn btn-primary btn-sm" onclick="ailApi('runtime_install')"><i class="fas fa-download"></i> <?php echo h(t('ai_models.btn_runtime_install', 'Install Runtime')); ?></button>
         <button type="button" class="btn btn-danger btn-sm" onclick="if(confirm('Remove runtime and models?')) ailApi('runtime_remove')"><i class="fas fa-trash"></i> <?php echo h(t('ai_models.btn_runtime_remove', 'Remove Runtime')); ?></button>

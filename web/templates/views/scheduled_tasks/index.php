@@ -11,7 +11,6 @@ $csrf = getCSRFToken();
 ?>
 <div class="card u-mb-20">
     <?php echo uiPageHeaderOpen('fa-calendar-check', htmlspecialchars(t('scheduled_tasks.page_title', 'Scheduled Tasks')), 'scheduledTasksHelpBox'); ?>
-<span class="badge badge-secondary u-fs-11 u-ml-8"><?php echo count($tasks); ?></span>
 <?php echo uiPageHeaderActions(); ?>
 <div class="u-flex-center u-gap-8">
             <button type="button" class="btn btn-primary btn-sm" onclick="showNewTaskForm()">
@@ -196,7 +195,6 @@ $csrf = getCSRFToken();
         htmlspecialchars(t('scheduled_tasks.cron_expression', 'Schedule')),
         htmlspecialchars(t('scheduled_tasks.script_type', 'Type')),
         htmlspecialchars(t('scheduled_tasks.last_run', 'Last Run')),
-        htmlspecialchars(t('common.status', 'Status')),
         ['label' => htmlspecialchars(t('common.actions', 'Actions')), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($tasks)): ?>
@@ -249,14 +247,8 @@ $csrf = getCSRFToken();
                                     <span class="u-muted u-fs-12">—</span>
                                 <?php endif; ?>
                             </td>
-                            <td>
-                                <?php if (!empty($t['is_active'])): ?>
-                                    <span class="badge badge-success"><?php echo htmlspecialchars(t('common.active', 'Active')); ?></span>
-                                <?php else: ?>
-                                    <span class="badge badge-secondary"><?php echo htmlspecialchars(t('common.passive', 'Disabled')); ?></span>
-                                <?php endif; ?>
-                            </td>
                             <td class="text-right">
+<div class="table-actions-cell"><?php echo uiStatusToggleForm($t['id'], !empty($t['is_active']) ? 1 : 0, 'task_id'); ?>
                                 <button type="button" class="btn btn-icon btn-primary btn-sm" onclick="runTaskNow(<?php echo (int)$t['id']; ?>)" title="<?php echo htmlspecialchars(t('scheduled_tasks.btn_run_now', 'Run Now')); ?>">
                                     <i class="fas fa-play"></i>
                                 </button>
@@ -264,7 +256,7 @@ $csrf = getCSRFToken();
                                     <i class="fas fa-history"></i>
                                 </button>
                                 <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick='editTask(<?php echo json_encode($t, JSON_HEX_TAG|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_HEX_AMP); ?>)' title="<?php echo htmlspecialchars(t('common.edit', 'Edit')); ?>">
-                                    <i class="fas fa-pencil-alt"></i>
+                                    <i class="fas fa-edit"></i>
                                 </button>
                                 <form method="POST" class="u-d-inline" onsubmit="return confirm(<?php echo jsArg(t('scheduled_tasks.confirm_delete', 'Are you sure you want to delete this scheduled task?')); ?>);">
                                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf); ?>">
@@ -273,7 +265,7 @@ $csrf = getCSRFToken();
                                     <button type="submit" class="btn btn-icon btn-danger btn-sm" title="<?php echo htmlspecialchars(t('common.delete', 'Delete')); ?>">
                                         <i class="fas fa-trash-alt"></i>
                                     </button>
-                                </form>
+                                </form></div>
                             </td>
                         </tr>
                     <?php endforeach; ?>

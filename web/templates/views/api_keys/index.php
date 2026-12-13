@@ -32,7 +32,6 @@
 
 <div class="card u-mb-20">
     <?php echo uiPageHeaderOpen('fa-key', htmlspecialchars(t('api_keys.title', 'REST API Keys (/api/v1/*)')), 'apiKeysHelpBox'); ?>
-<span class="badge badge-secondary u-fs-11 u-ml-8"><?php echo count($tokens); ?></span>
 <?php echo uiPageHeaderActions(); ?>
 <div class="u-flex-center u-gap-8">
             <a href="/api/v1/openapi.json" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">
@@ -96,11 +95,10 @@
         htmlspecialchars(t('api_keys.col_scopes', 'Scopes')),
         htmlspecialchars(t('api_keys.col_restrictions', 'IP & Rate Limit')),
         htmlspecialchars(t('api_keys.col_last_used', 'Last Used')),
-        htmlspecialchars(t('common.status', 'Status')),
         ['label' => htmlspecialchars(t('common.actions', 'Actions')), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($tokens)): ?>
-                    <?php echo uiTableEmptyRow(6, t('api_keys.empty', 'No API tokens created yet.'), 'fa-key'); ?>
+                    <?php echo uiTableEmptyRow(5, t('api_keys.empty', 'No API tokens created yet.'), 'fa-key'); ?>
                 <?php else: ?>
                     <?php foreach ($tokens as $tok): ?>
                         <tr>
@@ -130,36 +128,25 @@
                                     <span class="text-muted u-fs-12">—</span>
                                 <?php endif; ?>
                             </td>
-                            <td>
-                                <?php if (!empty($tok['is_active'])): ?>
-                                    <span class="badge badge-success"><?php echo htmlspecialchars(t('common.active', 'Active')); ?></span>
-                                <?php else: ?>
-                                    <span class="badge badge-secondary"><?php echo htmlspecialchars(t('common.passive', 'Disabled')); ?></span>
-                                <?php endif; ?>
-                            </td>
                             <td class="text-right">
-                                <form method="POST" class="u-d-inline">
-                                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
-                                    <input type="hidden" name="toggle_token_id" value="<?php echo (int)$tok['id']; ?>">
-                                    <button type="submit" class="btn btn-icon btn-secondary btn-sm" title="<?php echo htmlspecialchars(t('common.toggle', 'Toggle Active/Passive')); ?>">
-                                        <i class="fas fa-power-off"></i>
-                                    </button>
-                                </form>
-                                <?php if (($tok['scopes'] ?? []) === ['clientfence:write']): ?>
-                                    <form method="POST" class="u-d-inline" onsubmit="return confirm(<?php echo jsArg(t('api_keys.confirm_rotate_clientfence', 'Replace this ClientFence API key? The current key will stop working immediately until updated in ClientFence.')); ?>);">
+                                <div class="table-actions-cell">
+                                    <?php echo uiStatusToggleForm($tok['id'], !empty($tok['is_active']) ? 1 : 0, 'token_id'); ?>
+                                    <?php if (($tok['scopes'] ?? []) === ['clientfence:write']): ?>
+                                        <form method="POST" class="u-d-inline" onsubmit="return confirm(<?php echo jsArg(t('api_keys.confirm_rotate_clientfence', 'Replace this ClientFence API key? The current key will stop working immediately until updated in ClientFence.')); ?>);">
+                                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
+                                            <button type="submit" class="btn btn-icon btn-secondary btn-sm" name="rotate_token_id" value="<?php echo (int) $tok['id']; ?>" data-tip="<?php echo htmlspecialchars(t('api_keys.rotate_clientfence'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('api_keys.rotate_clientfence'), ENT_QUOTES); ?>">
+                                                <i class="fas fa-key" aria-hidden="true"></i>
+                                            </button>
+                                        </form>
+                                    <?php endif; ?>
+                                    <form method="POST" class="u-d-inline" onsubmit="return confirm(<?php echo jsArg(t('api_keys.confirm_revoke', 'Revoke and permanently delete this API token?')); ?>);">
                                         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
-                                        <button type="submit" class="btn btn-secondary btn-sm" name="rotate_token_id" value="<?php echo (int) $tok['id']; ?>">
-                                            <?php echo htmlspecialchars(t('api_keys.rotate_clientfence')); ?>
+                                        <input type="hidden" name="delete_token_id" value="<?php echo (int)$tok['id']; ?>">
+                                        <button type="submit" class="btn btn-icon btn-danger btn-sm" title="<?php echo htmlspecialchars(t('common.delete', 'Revoke')); ?>">
+                                            <i class="fas fa-trash-alt"></i>
                                         </button>
                                     </form>
-                                <?php endif; ?>
-                                <form method="POST" class="u-d-inline" onsubmit="return confirm(<?php echo jsArg(t('api_keys.confirm_revoke', 'Revoke and permanently delete this API token?')); ?>);">
-                                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
-                                    <input type="hidden" name="delete_token_id" value="<?php echo (int)$tok['id']; ?>">
-                                    <button type="submit" class="btn btn-icon btn-danger btn-sm" title="<?php echo htmlspecialchars(t('common.delete', 'Revoke')); ?>">
-                                        <i class="fas fa-trash-alt"></i>
-                                    </button>
-                                </form>
+                                </div>
                             </td>
                         </tr>
                     <?php endforeach; ?>

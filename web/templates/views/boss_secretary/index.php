@@ -7,7 +7,6 @@ use PBX\Destinations\DestinationRegistry;
 
 <div class="card">
     <?php echo uiPageHeaderOpen('fa-user-tie', t('boss_secretary.title'), 'bsHelpBox'); ?>
-<span class="badge badge-secondary u-fs-11 u-ml-8"><?php echo count($groups); ?></span>
 <?php echo uiPageHeaderActions(); ?>
 
             <?php if (hasModulePermission('boss_secretary', 'edit')): ?>
@@ -33,11 +32,10 @@ use PBX\Destinations\DestinationRegistry;
         t('boss_secretary.col_secretaries'),
         t('common.ring_strategy'),
         t('boss_secretary.col_timeout'),
-        t('common.status'),
         ['label' => t('my_phone.col_actions'), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($groups)): ?>
-                    <?php echo uiTableEmptyRow(8, t('boss_secretary.empty'), 'fa-user-tie'); ?>
+                    <?php echo uiTableEmptyRow(7, t('boss_secretary.empty'), 'fa-user-tie'); ?>
                 <?php else: ?>
                     <?php foreach ($groups as $g): ?>
                         <?php 
@@ -73,14 +71,8 @@ use PBX\Destinations\DestinationRegistry;
                                 <?php endif; ?>
                             </td>
                             <td><span class="badge badge-secondary"><?php echo (int)$g['ring_timeout']; ?> <?php echo t('common.sec_short'); ?></span></td>
-                            <td>
-                                <?php if ((int)$g['is_active'] === 1): ?>
-                                    <span class="badge badge-success"><i class="fas fa-check"></i> <?php echo t('common.active'); ?></span>
-                                <?php else: ?>
-                                    <span class="badge badge-danger"><i class="fas fa-times"></i> <?php echo t('common.passive'); ?></span>
-                                <?php endif; ?>
-                            </td>
                             <td class="text-right">
+<div class="table-actions-cell"><?php echo uiStatusToggleForm($g['id'], $g['is_active'], 'group_id'); ?>
                                 <?php if (hasModulePermission('boss_secretary', 'edit')): ?>
                                     <div class="u-d-inline-flex u-gap-4">
                                         <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick='openEditBsModal(<?php echo jsArg($g); ?>)' title="<?php echo t('common.edit'); ?>">
@@ -95,7 +87,7 @@ use PBX\Destinations\DestinationRegistry;
                                             </button>
                                         </form>
                                     </div>
-                                <?php endif; ?>
+                                <?php endif; ?></div>
                             </td>
                         </tr>
                     <?php endforeach; ?>

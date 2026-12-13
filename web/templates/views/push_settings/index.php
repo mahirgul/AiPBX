@@ -8,8 +8,16 @@ $apns_on = ($settings['push_apns_enabled'] ?? '0') === '1';
 
 <!-- Push Settings Single-Line Fixed Tabs -->
 <div class="card tabbed-page">
-    <?php echo uiPageHeader('fa-bell', t('push_settings.title')); ?>
-<div class="settings-tabs u-mb-20">
+    <?php echo uiPageHeader('fa-bell', t('push_settings.title'), 'pushHelpBox'); ?>
+    <?php echo uiHelpBoxOpen('pushHelpBox', t('push.help_title')); ?>
+        <p><?php echo t('push.help_intro'); ?></p>
+        <ul class="u-m-8-0-12-20 u-lh-1-6">
+            <li><?php echo t('push.help_layer0'); ?></li>
+            <li><?php echo t('push.help_layer1'); ?></li>
+        </ul>
+        <p class="u-mb-0"><?php echo t('push.help_no_fcm'); ?></p>
+    <?php echo uiHelpBoxClose(); ?>
+<div class="settings-tabs">
     <button type="button" class="settings-tab-btn active" data-tab="config" onclick="switchSettingsTab('config', this)">
         <i class="fas fa-sliders-h"></i> <?php echo t('push_settings.tab_config'); ?>
     </button>
@@ -23,22 +31,6 @@ $apns_on = ($settings['push_apns_enabled'] ?? '0') === '1';
 <!-- TAB 1: configuration -->
 <div id="tab_config" class="settings-tab-pane active">
 <div class="card">
-    <div class="card-header">
-        <div class="card-title">
-            <i class="fas fa-bell u-primary"></i> <?php echo t('push.title'); ?>
-        </div>
-        <?php echo uiHelpButton('pushHelpBox'); ?>
-    </div>
-
-        <?php echo uiHelpBoxOpen('pushHelpBox', t('push.help_title')); ?>
-        <p><?php echo t('push.help_intro'); ?></p>
-        <ul class="u-m-8-0-12-20 u-lh-1-6">
-            <li><?php echo t('push.help_layer0'); ?></li>
-            <li><?php echo t('push.help_layer1'); ?></li>
-        </ul>
-        <p class="u-mb-0"><?php echo t('push.help_no_fcm'); ?></p>
-<?php echo uiHelpBoxClose(); ?>
-
     <form method="POST" autocomplete="off" class="push-settings-form">
         <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
         <input type="hidden" name="save_push_settings" value="1">
@@ -244,11 +236,6 @@ $apns_on = ($settings['push_apns_enabled'] ?? '0') === '1';
 <!-- TAB 2: Test Bildirimi -->
 <div id="tab_test" class="settings-tab-pane" style="display: none;">
 <div class="card">
-    <div class="card-header">
-        <div class="card-title">
-            <i class="fas fa-paper-plane" style="color: var(--success, #28a745);"></i> <?php echo t('push.send_test'); ?>
-        </div>
-    </div>
     <div class="push-test-body">
         <p class="u-mt-0 u-muted u-fs-13">
             <?php echo t('push.test_desc'); ?>
@@ -284,7 +271,7 @@ $apns_on = ($settings['push_apns_enabled'] ?? '0') === '1';
     </div>
 </div>
 </div>
-</div>
 <?php endif; ?>
+</div>
 
 <script src="<?php echo asset('/assets/js/push_settings.js'); ?>"></script>

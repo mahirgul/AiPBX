@@ -34,17 +34,15 @@
 <?php echo uiHelpBoxClose(); ?>
 
         <?php echo uiTableOpen([
-            ['label' => '#', 'class' => 'col-hide-mobile u-w-50'],
             t('tc.col_condition'),
             ['label' => t('internal_number.col'), 'class' => 'col-hide-mobile'],
             t('tc.col_rules'),
             ['label' => t('tc.col_default_target'), 'class' => 'col-hide-mobile'],
             t('tc.col_override'),
-            t('tc.col_status'),
             ['label' => t('tc.col_actions'), 'class' => 'text-right'],
         ]); ?>
                     <?php if (empty($tcs)): ?>
-                        <?php echo uiTableEmptyRow(8, t('tc.empty'), 'fa-clock'); ?>
+                        <?php echo uiTableEmptyRow(6, t('tc.empty'), 'fa-clock'); ?>
                     <?php else: ?>
                         <?php $tcDestCache = []; ?>
                         <?php foreach ($tcs as $tc):
@@ -63,7 +61,6 @@
                             }
                         ?>
                             <tr>
-                                <td class="col-hide-mobile text-muted u-fs-12">#<?php echo $tc['id']; ?></td>
                                 <td class="u-strong">
                                     <?php echo htmlspecialchars($tc['title']); ?>
                                     <?php if (!empty($tc['timezone'])): ?>
@@ -129,11 +126,9 @@
                                         <?php endif; ?>
                                     </div>
                                 </td>
-                                <td>
-                                    <?php echo uiStatusToggleForm($tc['id'], $tc['is_active'], 'tc_id'); ?>
-                                </td>
                                 <td class="text-right">
-                                    <?php echo uiRowActions($tc, 'openEditTcModal', 'tc_id', 'delete_time_condition', t('tc.confirm_delete')); ?>
+<div class="table-actions-cell"><?php echo uiStatusToggleForm($tc['id'], $tc['is_active'], 'tc_id'); ?>
+                                    <?php echo uiRowActions($tc, 'openEditTcModal', 'tc_id', 'delete_time_condition', t('tc.confirm_delete')); ?></div>
                                 </td>
                             </tr>
                         <?php endforeach; ?>
@@ -160,16 +155,14 @@
         </div>
 
         <?php echo uiTableOpen([
-            ['label' => '#', 'class' => 'col-hide-mobile u-w-50'],
             t('tc.col_group'),
             t('tc.col_hours'),
             ['label' => t('tc.col_days'), 'class' => 'col-hide-mobile'],
             ['label' => t('tc.col_holidays'), 'class' => 'col-hide-mobile'],
-            t('tc.col_status'),
             ['label' => t('tc.col_actions'), 'class' => 'text-right'],
         ]); ?>
                     <?php if (empty($time_groups)): ?>
-                        <?php echo uiTableEmptyRow(7, t('tc.groups_empty'), 'fa-calendar-alt'); ?>
+                        <?php echo uiTableEmptyRow(5, t('tc.groups_empty'), 'fa-calendar-alt'); ?>
                     <?php else: ?>
                         <?php foreach ($time_groups as $tg):
                             $d_arr = explode(',', $tg['days_of_week'] ?? '');
@@ -180,7 +173,6 @@
                             $h_arr = !empty($tg['holidays_json']) ? json_decode($tg['holidays_json'], true) : [];
                         ?>
                             <tr>
-                                <td class="col-hide-mobile text-muted u-fs-12">#<?php echo $tg['id']; ?></td>
                                 <td class="u-strong"><?php echo htmlspecialchars($tg['title']); ?></td>
                                 <td>
                                     <span class="badge badge-info">
@@ -197,11 +189,9 @@
                                         <small class="u-muted">-</small>
                                     <?php endif; ?>
                                 </td>
-                                <td>
-                                    <?php echo uiStatusToggleForm($tg['id'], $tg['is_active'] ?? 1, 'tg_id', 'toggle_tg_status'); ?>
-                                </td>
                                 <td class="text-right">
-                                    <?php echo uiRowActions($tg, 'openEditTgModal', 'tg_id', 'delete_time_group', sprintf(t('tc.confirm_delete_group'), $tg['title'])); ?>
+<div class="table-actions-cell"><?php echo uiStatusToggleForm($tg['id'], $tg['is_active'] ?? 1, 'tg_id', 'toggle_tg_status'); ?>
+                                    <?php echo uiRowActions($tg, 'openEditTgModal', 'tg_id', 'delete_time_group', sprintf(t('tc.confirm_delete_group'), $tg['title'])); ?></div>
                                 </td>
                             </tr>
                         <?php endforeach; ?>

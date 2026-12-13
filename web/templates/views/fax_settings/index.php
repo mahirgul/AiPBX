@@ -20,11 +20,10 @@
         t('fax_settings.col_numbers'),
         ['label' => t('fax_settings.col_login'), 'class' => 'col-hide-mobile'],
         t('fax_settings.col_email'),
-        t('fax_settings.col_status'),
         ['label' => t('fax_settings.col_actions'), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($accounts)): ?>
-                    <?php echo uiTableEmptyRow(6, t('fax_settings.empty'), 'fa-building'); ?>
+                    <?php echo uiTableEmptyRow(5, t('fax_settings.empty'), 'fa-building'); ?>
                 <?php else: ?>
                     <?php foreach ($accounts as $m): ?>
                         <tr>
@@ -32,9 +31,9 @@
                             <td><?php foreach ($m['numbers'] as $number): ?><span class="badge badge-info"<?php echo in_array($number, $m['shared'], true) ? ' title="' . t('fax_settings.shared') . '"' : ''; ?>><?php echo in_array($number, $m['shared'], true) ? '<i class="fas fa-users"></i> ' : ''; ?><?php echo htmlspecialchars($number); ?></span> <?php endforeach; ?></td>
                             <td class="col-hide-mobile"><?php if ($m['linked'] !== []): ?><span class="text-muted u-fs-11" title="<?php echo t('fax_settings.field_linked'); ?>"><i class="fas fa-users"></i> <?php echo count($m['linked']); ?></span> <?php endif; ?><?php echo $m['username'] !== '' ? htmlspecialchars($m['username']) . ($m['has_password'] ? '' : ' <span class="text-muted u-fs-11">' . t('fax_settings.no_password') . '</span>') : '-'; ?></td>
                             <td><?php echo htmlspecialchars($m['notification_email'] ?: '-'); ?></td>
-                            <td><?php echo uiStatusToggleForm($m['id'], $m['is_active'] ?? 1, 'did_id'); ?></td>
                             <td class="text-right">
-                                <?php echo uiRowActions($m, 'openEditFaxDidModal', 'did_id', 'delete_did', sprintf(t('fax_settings.delete_confirm_account'), $m['department_name'])); ?>
+<div class="table-actions-cell"><?php echo uiStatusToggleForm($m['id'], $m['is_active'] ?? 1, 'did_id'); ?>
+                                <?php echo uiRowActions($m, 'openEditFaxDidModal', 'did_id', 'delete_did', sprintf(t('fax_settings.delete_confirm_account'), $m['department_name'])); ?></div>
                             </td>
                         </tr>
                     <?php endforeach; ?>

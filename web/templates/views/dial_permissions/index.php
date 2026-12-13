@@ -103,7 +103,6 @@ $canEdit = hasModulePermission('dial_permissions', 'edit');
             <div class="card-title">
                 <i class="fas fa-layer-group u-primary"></i> <?php echo t('dial_permissions.groups_list'); ?>
             </div>
-            <span class="badge badge-secondary"><?php echo count($groups); ?></span>
         </div>
 
         <div class="u-d-flex u-col u-gap-8">

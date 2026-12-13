@@ -9,7 +9,6 @@
 <?php echo uiHelpBoxClose(); ?>
 
     <?php echo uiTableOpen([
-        ['label' => '#', 'class' => 'col-hide-mobile u-w-50'],
         t('fax_sent.col_sender'),
         t('fax_sent.col_recipient'),
         t('fax_sent.col_date'),
@@ -20,11 +19,10 @@
         ['label' => t('fax_sent.col_actions'), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($sent_faxes)): ?>
-                    <?php echo uiTableEmptyRow(9, t('fax_sent.empty'), 'fa-paper-plane'); ?>
+                    <?php echo uiTableEmptyRow(8, t('fax_sent.empty'), 'fa-paper-plane'); ?>
                 <?php else: ?>
                     <?php foreach ($sent_faxes as $fax): ?>
                         <tr>
-                            <td class="col-hide-mobile text-muted u-fs-12">#<?php echo $fax['id']; ?></td>
                             <td><span class="badge badge-info"><?php echo htmlspecialchars($fax['sender_extension']); ?></span></td>
                             <td class="u-strong"><?php echo htmlspecialchars($fax['destination_number']); ?></td>
                             <td><?php echo htmlspecialchars(formatDateTime($fax['created_at'])); ?></td>

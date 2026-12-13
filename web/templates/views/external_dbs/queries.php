@@ -4,19 +4,21 @@ $currentId = (int) ($query_edit['id'] ?? 0);
 <div class="u-mt-12">
     <?php echo uiTableOpen([
         t('external_dbs.query_key'), t('external_dbs.query_description'), t('external_dbs.name'),
-        t('external_dbs.query_access'), t('common.status'), '',
+        t('external_dbs.query_access'), ['label' => t('common.actions'), 'class' => 'text-right'],
     ], ['frame' => 'u-card-pad']); ?>
-    <?php if (!$queries): ?><?php echo uiTableEmptyRow(6, t('common.no_records')); ?><?php endif; ?>
+    <?php if (!$queries): ?><?php echo uiTableEmptyRow(5, t('common.no_records')); ?><?php endif; ?>
     <?php foreach ($queries as $query): ?>
         <tr>
             <td><code><?php echo h($query['query_key']); ?></code></td>
             <td><?php echo h($query['description']); ?></td>
             <td><?php echo h($query['connection_name']); ?></td>
             <td><code><?php echo h($query['access_mode'] === 'write' ? 'INSERT / UPDATE' : 'SELECT'); ?></code></td>
-            <td><?php echo h((ExternalDbQueryService::available($query) || ExternalDbQueryService::writeAvailable($query)) ? t('common.active') : t('common.passive')); ?></td>
             <td class="u-ta-right">
-                <a class="btn btn-icon btn-secondary btn-sm" href="/external-dbs?tab=queries&amp;edit_query=<?php echo (int) $query['id']; ?>"
-                   aria-label="<?php echo h(t('common.edit')); ?>"><i class="fas fa-pen"></i></a>
+                <div class="table-actions-cell">
+                    <?php echo uiStatusToggleForm($query['id'], !empty($query['is_active']) ? 1 : 0, 'query_id', 'toggle_query_status'); ?>
+                    <a class="btn btn-icon btn-secondary btn-sm" href="/external-dbs?tab=queries&amp;edit_query=<?php echo (int) $query['id']; ?>"
+                       aria-label="<?php echo h(t('common.edit')); ?>"><i class="fas fa-edit"></i></a>
+                </div>
             </td>
         </tr>
     <?php endforeach; ?>

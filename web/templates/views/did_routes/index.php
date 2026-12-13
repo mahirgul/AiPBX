@@ -19,17 +19,15 @@ $destOptionsCache = [];
 <?php echo uiHelpBoxClose(); ?>
 
     <?php echo uiTableOpen([
-        ['label' => '#', 'class' => 'col-hide-mobile u-w-50'],
         t('did.col_did'),
         ['label' => t('did.col_desc'), 'class' => 'col-hide-mobile'],
         t('did.col_target'),
         t('did.col_detail'),
         ['label' => t('did.col_recording'), 'class' => 'col-hide-mobile'],
-        t('did.col_status'),
         ['label' => t('did.col_actions'), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($routes)): ?>
-                    <?php echo uiTableEmptyRow(8, t('did.empty'), 'fa-route'); ?>
+                    <?php echo uiTableEmptyRow(6, t('did.empty'), 'fa-route'); ?>
                 <?php else: ?>
                     <?php foreach ($routes as $r):
                         $modObj = DestinationRegistry::getModule($r['dest_type']);
@@ -37,7 +35,6 @@ $destOptionsCache = [];
                         $destLabel = DidRouteRepository::resolveDestLabel($r['dest_type'], $r['dest_id'], $r['did_number'], $destOptionsCache, $didDeptMap);
                     ?>
                         <tr>
-                            <td class="col-hide-mobile text-muted u-fs-12">#<?php echo $r['id']; ?></td>
                             <td>
                                 <span class="badge badge-info"><i class="fas fa-phone-volume"></i> <?php echo htmlspecialchars($r['did_number']); ?></span>
                             </td>
@@ -64,11 +61,9 @@ $destOptionsCache = [];
                                     <span class="badge badge-secondary u-opacity-0-6"><?php echo t('did.recording_off'); ?></span>
                                 <?php endif; ?>
                             </td>
-                            <td>
-                                <?php echo uiStatusToggleForm($r['id'], $r['is_active'], 'route_id'); ?>
-                            </td>
                             <td class="text-right">
-                                <?php echo uiRowActions($r, 'openEditDidModal', 'route_id', 'delete_did_route', t('did.confirm_delete')); ?>
+<div class="table-actions-cell"><?php echo uiStatusToggleForm($r['id'], $r['is_active'], 'route_id'); ?>
+                                <?php echo uiRowActions($r, 'openEditDidModal', 'route_id', 'delete_did_route', t('did.confirm_delete')); ?></div>
                             </td>
                         </tr>
                     <?php endforeach; ?>

@@ -42,7 +42,6 @@ $soundOptions = function () use ($announcements): string {
 ?>
 <div class="card">
     <?php echo uiPageHeaderOpen('fa-route', t('dynamic_routing.title'), 'dynamicRoutingHelpBox'); ?>
-    <span class="badge badge-secondary"><?php echo count($steps); ?></span>
     <?php echo uiPageHeaderActions(); ?>
         <button type="button" class="btn btn-primary btn-sm" onclick="drOpen(null)">
             <i class="fas fa-plus-circle"></i> <?php echo h(t('common.add_new')); ?>
@@ -57,11 +56,10 @@ $soundOptions = function () use ($announcements): string {
         t('dynamic_routing.col_input'),
         t('dynamic_routing.col_source'),
         t('dynamic_routing.col_rules'),
-        t('common.status'),
         ['label' => t('common.actions'), 'class' => 'text-right'],
     ]); ?>
         <?php if (empty($steps)): ?>
-            <?php echo uiTableEmptyRow(6, t('dynamic_routing.empty'), 'fa-route'); ?>
+            <?php echo uiTableEmptyRow(5, t('dynamic_routing.empty'), 'fa-route'); ?>
         <?php else: ?>
             <?php foreach ($steps as $s): ?>
                 <tr>
@@ -91,9 +89,9 @@ $soundOptions = function () use ($announcements): string {
                             </div>
                         <?php endif; ?>
                     </td>
-                    <td><?php echo uiStatusToggleForm($s['id'], $s['is_active'], 'id'); ?></td>
                     <td class="text-right">
-                        <?php echo uiRowActions($s, 'drOpen', 'id', 'delete_step', t('ivr_data.confirm_delete')); ?>
+<div class="table-actions-cell"><?php echo uiStatusToggleForm($s['id'], $s['is_active'], 'id'); ?>
+                        <?php echo uiRowActions($s, 'drOpen', 'id', 'delete_step', t('ivr_data.confirm_delete')); ?></div>
                     </td>
                 </tr>
             <?php endforeach; ?>

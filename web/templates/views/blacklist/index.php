@@ -43,7 +43,6 @@ $can_delete = $canDelete ?? false;
 <?php echo uiHelpBoxClose(); ?>
 
     <?php echo uiTableOpen([
-        ['label' => '#', 'class' => 'col-hide-mobile u-w-50'],
         t('blacklist.col_number'),
         t('blacklist.col_title'),
         t('blacklist.col_action'),
@@ -53,11 +52,10 @@ $can_delete = $canDelete ?? false;
         ['label' => t('common.actions'), 'class' => 'text-right'],
     ], ['id' => 'blacklistTable']); ?>
                 <?php if (empty($entries)): ?>
-                    <?php echo uiTableEmptyRow(8, t('blacklist.empty', 'Kayıtlı engellenmiş numara bulunmamaktadır.'), 'fa-shield-alt'); ?>
+                    <?php echo uiTableEmptyRow(7, t('blacklist.empty', 'Kayıtlı engellenmiş numara bulunmamaktadır.'), 'fa-shield-alt'); ?>
                 <?php else: ?>
                     <?php foreach ($entries as $e): ?>
                         <tr>
-                            <td class="col-hide-mobile text-muted u-fs-12">#<?php echo (int)$e['id']; ?></td>
                             <td>
                                 <span class="badge badge-danger">
                                     <i class="fas fa-phone-slash"></i> <code><?php echo htmlspecialchars($e['number']); ?></code>

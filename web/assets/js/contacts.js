@@ -1,11 +1,12 @@
 /* Page script of templates/views/contacts/index.php */
 (() => {
+    if (window._contactsPageLoaded) return;
+    window._contactsPageLoaded = true;
+
     const POLL_MS = 5000;
     let pollTimer = null;
     let state = {
         contacts: Array.isArray(window.CONTACTS_INITIAL) ? window.CONTACTS_INITIAL : [],
-        counts: window.CONTACTS_COUNTS || {},
-        tab: 'favorites',
         status: 'all',
         query: '',
         canChat: !!window.CONTACTS_CAN_CHAT
@@ -45,7 +46,7 @@
     }
 
     function matchesFilter(c) {
-        if (state.tab === 'favorites' && !c.is_favorite) return false;
+        if (state.query === '' && state.status === 'all' && !c.is_favorite) return false;
         if (state.status !== 'all') {
             if (state.status === 'busy') {
                 if (c.presence !== 'busy' && c.presence !== 'ringing') return false;
@@ -62,41 +63,33 @@
         return true;
     }
 
-    function updateSummaryBadges() {
-        const root = pageRoot();
-        if (!root) return;
-        const counts = state.counts || {};
-        const setTxt = (id, val) => {
-            const el = document.getElementById(id);
-            if (el) el.textContent = String(val ?? 0);
-        };
-        setTxt('contacts-count-available', counts.available ?? 0);
-        setTxt('contacts-count-busy', (counts.busy ?? 0) + (counts.ringing ?? 0));
-        setTxt('contacts-count-dnd', counts.dnd ?? 0);
-
-        const favBadge = root.querySelector('.ui-tab[data-tab="favorites"] .badge');
-        if (favBadge) favBadge.textContent = String(counts.favorites ?? 0);
-        const allBadge = root.querySelector('.ui-tab[data-tab="all"] .badge');
-        if (allBadge) allBadge.textContent = String(counts.total ?? 0);
-    }
-
     function renderContacts() {
         const grid = document.getElementById('contacts-grid');
         if (!grid) return;
 
         const videoOn = typeof headerVideoAllowed === 'function' ? headerVideoAllowed() : false;
-        const items = state.contacts.filter(matchesFilter);
         // Operator panel: during an answered call each colleague offers Transfer and Consult.
         const inCall = typeof window.headerPhoneCanTransfer === 'function' && window.headerPhoneCanTransfer();
         const hint = document.getElementById('contacts-incall-hint');
         if (hint) hint.style.display = inCall ? '' : 'none';
 
+        const allMatches = state.contacts.filter(matchesFilter).sort((a, b) => {
+            const favDiff = (b.is_favorite ? 1 : 0) - (a.is_favorite ? 1 : 0);
+            if (favDiff !== 0) return favDiff;
+            return String(a.name || '').localeCompare(String(b.name || ''));
+        });
+        const MAX_RENDER = 50;
+        const items = allMatches.slice(0, MAX_RENDER);
+
         if (items.length === 0) {
-            const isFavEmpty = state.tab === 'favorites' && state.query === '' && state.status === 'all';
+            const isFavEmpty = state.query === '' && state.status === 'all';
+            const promptDesc = __('js.contacts.search_prompt_desc');
             const title = __(isFavEmpty ? 'js.contacts.empty_fav_title' : 'js.contacts.empty_title');
-            const desc = __(isFavEmpty ? 'js.contacts.empty_fav_desc' : 'js.contacts.empty_desc');
+            const desc = isFavEmpty
+                ? (promptDesc !== 'js.contacts.search_prompt_desc' ? promptDesc : __('js.contacts.empty_fav_desc'))
+                : __('js.contacts.empty_desc');
             const actionBtn = isFavEmpty
-                ? `<button type="button" class="btn btn-primary btn-sm" id="contacts-browse-all-btn"><i class="fas fa-users"></i> ${escapeHtml(__('js.contacts.browse_all'))}</button>`
+                ? `<button type="button" class="btn btn-primary btn-sm" id="contacts-browse-all-btn"><i class="fas fa-search"></i> ${escapeHtml(__('js.contacts.browse_all'))}</button>`
                 : '';
             grid.className = '';
             grid.innerHTML = `
@@ -110,8 +103,8 @@
             const browseBtn = document.getElementById('contacts-browse-all-btn');
             if (browseBtn) {
                 browseBtn.addEventListener('click', () => {
-                    const allTab = pageRoot()?.querySelector('.ui-tab[data-tab="all"]');
-                    if (allTab && typeof UIHelper !== 'undefined') UIHelper.selectTab(allTab);
+                    const si = document.getElementById('contacts-search-input');
+                    if (si) si.focus();
                 });
             }
             return;
@@ -195,9 +188,7 @@
             const item = state.contacts.find(c => Number(c.id) === Number(targetUserId));
             if (item) {
                 item.is_favorite = !!json.is_favorite;
-                state.counts.favorites = state.contacts.filter(c => c.is_favorite).length;
             }
-            updateSummaryBadges();
             renderContacts();
         } catch (err) {
             if (window.notify) window.notify.error(__('js.common.connection_error'));
@@ -215,8 +206,6 @@
             const json = await res.json();
             if (!json.success || !Array.isArray(json.contacts)) return;
             state.contacts = json.contacts;
-            state.counts = json.counts || {};
-            updateSummaryBadges();
             renderContacts();
         } catch (_) {
             // Transient network error; next poll retries cleanly.
@@ -242,15 +231,11 @@
             return;
         }
         state.contacts = Array.isArray(window.CONTACTS_INITIAL) ? window.CONTACTS_INITIAL : [];
-        state.counts = window.CONTACTS_COUNTS || {};
         state.canChat = !!window.CONTACTS_CAN_CHAT;
-        state.tab = (state.counts.favorites || 0) > 0 ? 'favorites' : 'all';
-        const initialTab = root.querySelector(`.ui-tab[data-tab="${state.tab}"]`);
-        if (initialTab && typeof UIHelper !== 'undefined') {
-            UIHelper.selectTab(initialTab);
-        }
+        state.status = 'all';
 
         const searchInput = document.getElementById('contacts-search-input');
+        state.query = searchInput ? searchInput.value.trim() : '';
         if (searchInput && !searchInput.dataset.bound) {
             searchInput.dataset.bound = '1';
             searchInput.addEventListener('input', () => {
@@ -298,18 +283,12 @@
             });
         }
 
-        updateSummaryBadges();
         renderContacts();
         startPolling();
     }
 
     if (!window._contactsPageHooksBound) {
         window._contactsPageHooksBound = true;
-        document.addEventListener('tabchange', (e) => {
-            if (!pageRoot()) return;
-            state.tab = e.detail === 'all' ? 'all' : 'favorites';
-            renderContacts();
-        });
         document.addEventListener('visibilitychange', () => {
             if (!document.hidden && pageRoot()) refreshPresence();
         });

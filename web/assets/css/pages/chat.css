@@ -43,6 +43,18 @@
     flex-direction: column;
     gap: 10px;
 }
+
+.chat-sidebar-header .ui-tabs {
+    display: flex;
+    width: 100%;
+}
+
+.chat-sidebar-header .ui-tab.is-icon-only {
+    flex: 1;
+    justify-content: center;
+    padding: 10px 0;
+    font-size: 15px;
+}
 .chat-search-wrap {
     position: relative;
     width: 100%;
@@ -200,26 +212,22 @@
     margin-right: 4px;
 }
 
-/* Chat settings (administrators) */
-.chat-settings-panel {
-    margin-top: 12px;
-    width: 100%;
-}
-.chat-settings-panel summary {
-    cursor: pointer;
-    font-size: 12.5px;
-    color: var(--text-muted);
+/* Chat settings tab pane (administrators) */
+.chat-settings-pane {
+    padding: 8px 6px;
 }
 .chat-settings-form {
     display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 8px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
     font-size: 13px;
 }
+.chat-settings-form .form-group {
+    width: 100%;
+}
 .chat-settings-form input[type="number"] {
-    width: 90px;
+    max-width: 160px;
 }
 
 .chat-admin-badge {

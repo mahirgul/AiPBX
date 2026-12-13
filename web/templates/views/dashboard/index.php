@@ -1,17 +1,20 @@
 <!-- System Status Summary Banner -->
 <div class="card page-header-card">
     <?php echo uiPageHeaderOpen('fa-server', t('dashboard.system_status'), 'dashHelpBox'); ?>
-<?php if ($is_asterisk_running): ?>
-                    <span class="badge badge-success u-fs-11"><i class="fas fa-check-circle"></i> <?php echo t('dashboard.status_active'); ?></span>
-                <?php else: ?>
-                    <span class="badge badge-danger u-fs-11"><i class="fas fa-exclamation-triangle"></i> <?php echo t('dashboard.status_down'); ?></span>
-                <?php endif; ?>
+<?php
+$pbxStatusLabel = $is_asterisk_running ? t('dashboard.status_active') : t('dashboard.status_down');
+$pbxStatusIcon = $is_asterisk_running ? 'fa-check-circle' : 'fa-exclamation-triangle';
+$pbxStatusClass = $is_asterisk_running ? 'status-success' : 'status-danger';
+?>
+<button type="button" class="ui-status-icon-pill <?php echo $pbxStatusClass; ?>" data-tip="<?php echo htmlspecialchars($pbxStatusLabel, ENT_QUOTES); ?>" data-tip-tap="1" aria-label="<?php echo htmlspecialchars($pbxStatusLabel, ENT_QUOTES); ?>">
+    <i class="fas <?php echo $pbxStatusIcon; ?>" aria-hidden="true"></i>
+</button>
 <?php echo uiPageHeaderActions(); ?>
 <form method="POST" autocomplete="off" class="u-m-0 u-inline">
                 <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
                 <input type="hidden" name="system_action" value="reload_asterisk">
-                <button type="submit" class="btn btn-outline-primary btn-sm u-d-inline-flex u-ai-center u-gap-6" title="<?php echo htmlspecialchars(t('dashboard.reload_tooltip')); ?>">
-                    <i class="fas fa-sync-alt"></i> <span class="btn-label"><?php echo t('dashboard.reload_button'); ?></span>
+                <button type="submit" class="btn btn-outline-primary btn-icon btn-sm" data-tip="<?php echo htmlspecialchars(t('dashboard.reload_tooltip'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('dashboard.reload_button'), ENT_QUOTES); ?>">
+                    <i class="fas fa-sync-alt" aria-hidden="true"></i>
                 </button>
             </form>
             
@@ -20,6 +23,7 @@
         <?php echo uiHelpBoxOpen('dashHelpBox', t('dashboard.help_title')); ?>
         <p class="u-m-0-0-8-0 u-fs-13"><?php echo t('dashboard.help_intro'); ?></p>
         <ul class="u-m-0 u-pl-20 u-fs-12 u-lh-1-6">
+            <li><strong><?php echo t('dashboard.live_title'); ?></strong>: <?php echo t('dashboard.live_auto_refresh'); ?></li>
             <li><strong><?php echo t('dashboard.help_reload'); ?></strong>: <?php echo t('dashboard.help_reload_desc'); ?></li>
             <li><strong><?php echo t('dashboard.help_services'); ?></strong>: <?php echo t('dashboard.help_services_desc'); ?></li>
         </ul>
@@ -27,10 +31,6 @@
 </div>
 
 <!-- Live call status (refreshed from /api/dashboard_live.php) -->
-<div class="u-flex-between u-mb-10">
-    <div class="u-fs-14 u-fw-700 u-d-flex u-ai-center u-gap-8"><span class="live-dot"></span> <?php echo t('dashboard.live_title'); ?></div>
-    <small class="u-muted u-fs-11"><?php echo t('dashboard.live_auto_refresh'); ?></small>
-</div>
 <div class="u-gtc-repeat-auto-fit-minmax-200-1fr u-gap-16 u-mb-16" id="dashLive" style="display: grid;">
     <div class="card u-mb-0 u-p-16-20">
         <div class="u-flex-between">
@@ -49,7 +49,7 @@
             </div>
         </div>
         <div class="u-fs-26 u-fw-800 u-mt-6 u-primary" data-live="active_channels"><?php echo (int)$live['active_channels']; ?></div>
-        <div class="u-fs-12 u-muted u-mt-2"><?php echo t('dashboard.live_processed'); ?>: <strong data-live="calls_processed"><?php echo (int)$live['calls_processed']; ?></strong></div>
+        <div class="u-fs-12 u-muted u-mt-2" data-tip="<?php echo htmlspecialchars(t('dashboard.live_processed'), ENT_QUOTES); ?>" data-tip-tap="1"><?php echo t('queue_reports.col_total'); ?>: <strong data-live="calls_processed"><?php echo (int)$live['calls_processed']; ?></strong></div>
     </div>
     <div class="card u-mb-0 u-p-16-20">
         <div class="u-flex-between">
@@ -146,7 +146,16 @@ window.DASHBOARD_PAGE = {
         <div class="u-d-grid u-gtc-1fr-1fr u-gap-12">
             <div class="u-bg-bg-input u-bd-1-solid-border-color u-p-12-16 u-r-12">
                 <div class="u-muted u-fw-600 u-fs-11"><?php echo t('dashboard.metric_version'); ?></div>
-                <div class="u-fs-14 u-fw-700 u-primary u-mt-2" title="<?php echo htmlspecialchars($asterisk_version_full ?? $asterisk_version); ?>"><?php echo htmlspecialchars($asterisk_version); ?></div>
+                <?php
+                $astVerFull = trim((string) preg_replace('/\x1b\[[0-9;]*m/', '', (string) ($asterisk_version_full ?? $asterisk_version ?? 'Asterisk')));
+                $astVerShort = preg_match('/Asterisk\s+([0-9]+(?:\.[0-9]+){1,3})/i', $astVerFull, $astVm)
+                    ? 'Asterisk ' . $astVm[1]
+                    : trim((string) preg_replace('/(?:[~+].*|\s+built\s+by\s+.*)$/i', '', (string) ($asterisk_version ?? 'Asterisk')));
+                if ($astVerShort === '') {
+                    $astVerShort = 'Asterisk';
+                }
+                ?>
+                <div class="u-fs-14 u-fw-700 u-primary u-mt-2" data-tip="<?php echo htmlspecialchars($astVerFull, ENT_QUOTES); ?>" data-tip-tap="1"><?php echo htmlspecialchars($astVerShort); ?></div>
             </div>
             <div class="u-bg-bg-input u-bd-1-solid-border-color u-p-12-16 u-r-12">
                 <div class="u-muted u-fw-600 u-fs-11"><?php echo t('dashboard.metric_ram'); ?></div>
@@ -158,7 +167,35 @@ window.DASHBOARD_PAGE = {
             </div>
             <div class="u-bg-bg-input u-bd-1-solid-border-color u-p-12-16 u-r-12">
                 <div class="u-muted u-fw-600 u-fs-11"><?php echo t('dashboard.metric_uptime'); ?></div>
-                <div class="u-fs-14 u-fw-700 u-text-main u-mt-2"><?php echo htmlspecialchars($uptime_info); ?></div>
+                <?php
+                $uptimeRaw = trim((string) ($uptime_info ?? 'N/A'));
+                $uptimeShort = $uptimeRaw;
+                if (preg_match_all('/(\d+)\s+(year|week|day|hour|minute)s?/i', $uptimeRaw, $um, PREG_SET_ORDER)) {
+                    $uMap = ['year' => 0, 'week' => 0, 'day' => 0, 'hour' => 0, 'minute' => 0];
+                    foreach ($um as $m) {
+                        $uMap[strtolower($m[2])] += (int) $m[1];
+                    }
+                    $uLang = function_exists('getCurrentLang') ? getCurrentLang() : 'en';
+                    $uUnits = match ($uLang) {
+                        'tr' => ['d' => 'g', 'h' => 's', 'm' => 'dk'],
+                        'de' => ['d' => 'T', 'h' => 'Std', 'm' => 'm'],
+                        default => ['d' => 'd', 'h' => 'h', 'm' => 'm'],
+                    };
+                    $uDays = $uMap['year'] * 365 + $uMap['week'] * 7 + $uMap['day'];
+                    $uParts = [];
+                    if ($uDays > 0) {
+                        $uParts[] = $uDays . $uUnits['d'];
+                    }
+                    if ($uMap['hour'] > 0) {
+                        $uParts[] = $uMap['hour'] . $uUnits['h'];
+                    }
+                    if ($uMap['minute'] > 0 || $uParts === []) {
+                        $uParts[] = $uMap['minute'] . $uUnits['m'];
+                    }
+                    $uptimeShort = implode(' ', $uParts);
+                }
+                ?>
+                <div class="u-fs-14 u-fw-700 u-text-main u-mt-2" data-tip="<?php echo htmlspecialchars($uptimeRaw, ENT_QUOTES); ?>" data-tip-tap="1"><?php echo htmlspecialchars($uptimeShort); ?></div>
             </div>
         </div>
     </div>

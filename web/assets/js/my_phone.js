@@ -53,6 +53,11 @@ function setMyPhoneFilter(filterVal) {
     const form = document.getElementById("myPhoneFilterForm");
     if (input && form) {
         input.value = filterVal;
+        const dtInput = document.querySelector("#tab-pane-history .dt-search-input");
+        const qInput = form.querySelector('input[name="q"]');
+        if (dtInput && qInput) {
+            qInput.value = dtInput.value.trim();
+        }
         form.submit();
     }
 }
@@ -112,7 +117,7 @@ function initMyPhone() {
     let savedTab = null;
     try { savedTab = localStorage.getItem("my_phone_active_tab"); } catch (e) {}
     const startTab = tabParam || savedTab;
-    if (startTab === "settings" || startTab === "calls") {
+    if (startTab === "settings" || startTab === "calls" || startTab === "voicemail") {
         switchMyPhoneTab(startTab);
     }
     if (startTab !== "settings") {
@@ -122,10 +127,20 @@ function initMyPhone() {
     // Keep the WebRTC status in sync with the softphone
     function syncMyPhoneWebrtc() {
         const txt = document.getElementById("my-phone-webrtc-text");
-        if (!txt) return;
+        const pill = document.getElementById("my-phone-webrtc-pill");
+        if (!txt && !pill) return;
         if (typeof headerSipRegistered !== "undefined" && headerSipRegistered) {
-            txt.textContent = __('js.my_phone.online');
-            txt.style.color = "var(--success)";
+            const label = __('js.my_phone.online');
+            if (txt) {
+                txt.textContent = label;
+            }
+            if (pill) {
+                pill.classList.remove("status-warning", "status-danger", "status-info", "status-muted");
+                pill.classList.add("status-success");
+                const tipText = "WebRTC: " + label;
+                pill.setAttribute("data-tip", tipText);
+                pill.setAttribute("aria-label", tipText);
+            }
         }
     }
     syncMyPhoneWebrtc();
@@ -139,6 +154,7 @@ if (document.readyState === "loading") {
 } else {
     initMyPhone();
 }
-if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+if (!window._myPhoneDeviceChangeBound && navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+    window._myPhoneDeviceChangeBound = true;
     navigator.mediaDevices.addEventListener("devicechange", loadMyPhoneAudioDevices);
 }

@@ -6,7 +6,6 @@
 
 <div class="card">
     <?php echo uiPageHeaderOpen('fa-users-rectangle', t('conferences.title'), 'confHelpBox'); ?>
-<span class="badge badge-secondary u-fs-11 u-ml-8"><?php echo count($conferences); ?></span>
 <?php echo uiPageHeaderActions(); ?>
 
             <?php if (hasModulePermission('conferences', 'edit')): ?>
@@ -33,11 +32,10 @@
         t('conferences.col_features'),
         t('conferences.col_capacity'),
         t('conferences.col_recording'),
-        t('common.status'),
         ['label' => t('my_phone.col_actions'), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($conferences)): ?>
-                    <?php echo uiTableEmptyRow(8, t('conferences.empty'), 'fa-users-rectangle'); ?>
+                    <?php echo uiTableEmptyRow(7, t('conferences.empty'), 'fa-users-rectangle'); ?>
                 <?php else: ?>
                     <?php foreach ($conferences as $cf): ?>
                         <tr>
@@ -84,15 +82,9 @@
                                     <span class="text-muted u-fs-11">-</span>
                                 <?php endif; ?>
                             </td>
-                            <td>
-                                <?php if ((int)$cf['is_active'] === 1): ?>
-                                    <span class="badge badge-success"><i class="fas fa-check"></i> <?php echo t('common.active'); ?></span>
-                                <?php else: ?>
-                                    <span class="badge badge-danger"><i class="fas fa-times"></i> <?php echo t('common.passive'); ?></span>
-                                <?php endif; ?>
-                            </td>
                             <td class="text-right">
                                 <div class="u-d-inline-flex u-gap-4">
+<?php echo uiStatusToggleForm($cf['id'], $cf['is_active'], 'conference_id'); ?>
                                     <button type="button" class="btn btn-info btn-sm" onclick="showLiveMembers(<?php echo jsArg($cf['room_number']); ?>, <?php echo jsArg($cf['title']); ?>)" title="<?php echo t('conferences.live_members'); ?>">
                                         <i class="fas fa-users-viewfinder"></i> <?php echo t('conferences.live'); ?>
                                     </button>

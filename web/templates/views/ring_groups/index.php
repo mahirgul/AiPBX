@@ -7,7 +7,6 @@ use PBX\Destinations\DestinationRegistry;
 
 <div class="card">
     <?php echo uiPageHeaderOpen('fa-users', t('ring_groups.title'), 'rgHelpBox'); ?>
-<span class="badge badge-secondary u-fs-11 u-ml-8"><?php echo count($ring_groups); ?></span>
 <?php echo uiPageHeaderActions(); ?>
 
             <?php if (hasModulePermission('ring_groups', 'edit')): ?>
@@ -33,11 +32,10 @@ use PBX\Destinations\DestinationRegistry;
         t('ring_groups.col_strategy'),
         t('ring_groups.col_time'),
         t('ring_groups.col_recording'),
-        t('common.status'),
         ['label' => t('my_phone.col_actions'), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($ring_groups)): ?>
-                    <?php echo uiTableEmptyRow(8, t('ring_groups.empty'), 'fa-users'); ?>
+                    <?php echo uiTableEmptyRow(7, t('ring_groups.empty'), 'fa-users'); ?>
                 <?php else: ?>
                     <?php foreach ($ring_groups as $rg): ?>
                         <?php 
@@ -75,14 +73,8 @@ use PBX\Destinations\DestinationRegistry;
                                     <span class="text-muted u-fs-11">-</span>
                                 <?php endif; ?>
                             </td>
-                            <td>
-                                <?php if ((int)$rg['is_active'] === 1): ?>
-                                    <span class="badge badge-success"><i class="fas fa-check"></i> <?php echo t('common.active'); ?></span>
-                                <?php else: ?>
-                                    <span class="badge badge-danger"><i class="fas fa-times"></i> <?php echo t('common.passive'); ?></span>
-                                <?php endif; ?>
-                            </td>
                             <td class="text-right">
+<div class="table-actions-cell"><?php echo uiStatusToggleForm($rg['id'], $rg['is_active'], 'ring_group_id'); ?>
                                 <?php if (hasModulePermission('ring_groups', 'edit')): ?>
                                     <div class="u-d-inline-flex u-gap-4">
                                         <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick='openEditRgModal(<?php echo jsArg($rg); ?>)' title="<?php echo t('common.edit'); ?>">
@@ -97,7 +89,7 @@ use PBX\Destinations\DestinationRegistry;
                                             </button>
                                         </form>
                                     </div>
-                                <?php endif; ?>
+                                <?php endif; ?></div>
                             </td>
                         </tr>
                     <?php endforeach; ?>
