@@ -60,15 +60,26 @@
         const jobState = job.state || 'idle';
 
         const roleClasses = {
-            primary: 'badge badge-primary u-ml-8 u-fs-11',
-            standby: 'badge badge-info u-ml-8 u-fs-11',
-            standalone: 'badge badge-secondary u-ml-8 u-fs-11'
+            primary: 'ui-status-icon-pill status-info',
+            standby: 'ui-status-icon-pill status-warning',
+            standalone: 'ui-status-icon-pill status-muted'
+        };
+        const roleIcons = {
+            primary: 'fas fa-crown',
+            standby: 'fas fa-shield-halved',
+            standalone: 'fas fa-server'
         };
         const healthClasses = {
-            ok: 'badge badge-success u-ml-8 u-fs-11',
-            warn: 'badge badge-warning u-ml-8 u-fs-11',
-            fail: 'badge badge-danger u-ml-8 u-fs-11',
-            off: 'badge badge-secondary u-ml-8 u-fs-11'
+            ok: 'ui-status-icon-pill status-success',
+            warn: 'ui-status-icon-pill status-warning',
+            fail: 'ui-status-icon-pill status-danger',
+            off: 'ui-status-icon-pill status-muted'
+        };
+        const healthIcons = {
+            ok: 'fas fa-check-circle',
+            warn: 'fas fa-exclamation-circle',
+            fail: 'fas fa-exclamation-triangle',
+            off: 'fas fa-power-off'
         };
         const alertClasses = {
             ok: 'alert alert-success u-mb-16',
@@ -79,14 +90,26 @@
 
         const roleBadge = document.getElementById('ha-role-badge');
         if (roleBadge) {
+            const roleTip = TEXT['role_' + role] || role;
             roleBadge.className = roleClasses[role] || roleClasses.standalone;
-            roleBadge.textContent = TEXT['role_' + role] || role;
+            roleBadge.setAttribute('data-tip', roleTip);
+            roleBadge.setAttribute('aria-label', roleTip);
+            const roleIcon = roleBadge.querySelector('i');
+            if (roleIcon) {
+                roleIcon.className = roleIcons[role] || roleIcons.standalone;
+            }
         }
 
         const healthBadge = document.getElementById('ha-health-badge');
         if (healthBadge) {
+            const healthTip = TEXT['health_label_' + health.status] || health.status;
             healthBadge.className = healthClasses[health.status] || healthClasses.off;
-            healthBadge.textContent = TEXT['health_label_' + health.status] || health.status;
+            healthBadge.setAttribute('data-tip', healthTip);
+            healthBadge.setAttribute('aria-label', healthTip);
+            const healthIcon = healthBadge.querySelector('i');
+            if (healthIcon) {
+                healthIcon.className = healthIcons[health.status] || healthIcons.off;
+            }
         }
 
         const healthAlert = document.getElementById('ha-health-alert');

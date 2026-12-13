@@ -24,7 +24,6 @@ $resultBadges = [
 
 <div class="card">
     <?php echo uiPageHeaderOpen('fa-headset', t('web_widgets.title'), 'webWidgetsHelpBox'); ?>
-<span class="badge badge-secondary u-fs-11 u-ml-8"><?php echo count($widgets); ?></span>
 <?php echo uiPageHeaderActions(); ?>
 <div class="u-flex-center u-gap-8">
             <a href="/web-widgets?download=wordpress" class="btn btn-secondary btn-sm" title="<?php echo htmlspecialchars(t('web_widgets.help_wordpress', 'WordPress')); ?>">

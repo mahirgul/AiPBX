@@ -149,7 +149,7 @@ if ($reopen) {
             <div class="u-mb-8" id="advancedHelper" style="display: none;">
                 <div class="u-flex-gap">
                     <input type="text" id="advancedOptionName" class="form-control" list="advancedOptionNames" placeholder="<?php echo t('advanced_config.option_search'); ?>" autocomplete="off">
-                    <button type="button" id="advancedOptionAdd" class="btn btn-secondary btn-sm u-nowrap"><?php echo t('advanced_config.option_add'); ?></button>
+                    <button type="button" id="advancedOptionAdd" class="btn btn-secondary btn-sm u-nowrap"><i class="fas fa-plus" aria-hidden="true"></i> <?php echo t('advanced_config.option_add'); ?></button>
                 </div>
                 <datalist id="advancedOptionNames"></datalist>
                 <small class="u-hint" id="advancedOptionHelp"></small>

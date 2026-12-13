@@ -47,7 +47,6 @@ if ($pluginTabs !== [] && !empty($schema)) {
 <link rel="stylesheet" href="<?php echo asset('/assets/css/pages/plugins.css'); ?>">
 <div class="card u-mb-20"<?= $pluginTabs !== [] ? ' data-plugin-settings-tabs' : '' ?>>
     <?php echo uiPageHeaderOpen((string) $plugin['icon'], htmlspecialchars($plugin['name']), 'pluginDetailHelpBox'); ?>
-        <span class="badge badge-secondary u-fs-11 u-ml-8">v<?php echo htmlspecialchars($plugin['version']); ?></span>
         <?php if ($plugin['enabled']): ?>
             <span class="badge badge-success u-fs-11 u-ml-4"><?php echo htmlspecialchars(t('common.active', 'Enabled')); ?></span>
         <?php else: ?>
@@ -64,7 +63,7 @@ if ($pluginTabs !== [] && !empty($schema)) {
         </a>
     <?php echo uiPageHeaderClose(); ?>
 
-    <?php echo uiHelpBoxOpen('pluginDetailHelpBox', htmlspecialchars($plugin['name'])); ?>
+    <?php echo uiHelpBoxOpen('pluginDetailHelpBox', htmlspecialchars($plugin['name']) . ' (v' . htmlspecialchars($plugin['version']) . ')'); ?>
         <?php echo htmlspecialchars($plugin['description']); ?>
     <?php echo uiHelpBoxClose(); ?>
 

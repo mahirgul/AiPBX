@@ -3,7 +3,6 @@
 var CAN_SPY = window.CC_BOARD_CAN_SPY;
 var boardState;
 var boardVisibilityBound = false;
-var boardUnifiedClockTimer = null;
 
 function formatBoardSeconds(secs) {
     secs = Math.max(0, parseInt(secs, 10) || 0);
@@ -235,20 +234,6 @@ function pickupCall(channel) {
     });
 }
 
-function updateBoardClock() {
-    const now = new Date();
-    const clockEl = document.getElementById('board-clock');
-    const dayEl = document.getElementById('board-day');
-    if (clockEl) {
-        const hh = String(now.getHours()).padStart(2, '0');
-        const mm = String(now.getMinutes()).padStart(2, '0');
-        clockEl.innerText = hh + ':' + mm;
-    }
-    if (dayEl) {
-        dayEl.innerText = now.toLocaleDateString(document.documentElement.lang || undefined, { weekday: 'short' });
-    }
-}
-
 function toggleBoardFullscreen() {
     const icon = document.getElementById('board-fullscreen-icon');
     if (!document.fullscreenElement) {
@@ -293,7 +278,6 @@ function initUnifiedBoardPage() {
     state.live = UIHelper.watchCcLive(root, loadAllBoardData);
 
     loadAllBoardData();
-    updateBoardClock();
 
     if (!boardVisibilityBound) {
         boardVisibilityBound = true;
@@ -302,15 +286,6 @@ function initUnifiedBoardPage() {
             if (!document.hidden) loadAllBoardData();
         });
     }
-
-    if (boardUnifiedClockTimer) clearInterval(boardUnifiedClockTimer);
-    boardUnifiedClockTimer = setInterval(() => {
-        if (document.getElementById('cc-board-root')) {
-            updateBoardClock();
-        } else {
-            clearInterval(boardUnifiedClockTimer);
-        }
-    }, 15000);
 }
 
 if (document.readyState === 'complete' || document.readyState === 'interactive') {
@@ -318,7 +293,10 @@ if (document.readyState === 'complete' || document.readyState === 'interactive')
 } else {
     document.addEventListener('DOMContentLoaded', initUnifiedBoardPage);
 }
-document.addEventListener('spa:pageLoaded', initUnifiedBoardPage);
+if (!window._ccBoardSpaBound) {
+    window._ccBoardSpaBound = true;
+    document.addEventListener('spa:pageLoaded', initUnifiedBoardPage);
+}
 
 /** Call quality review per agent: the card stays hidden while no call was reviewed. */
 function renderBoardQa(rows) {

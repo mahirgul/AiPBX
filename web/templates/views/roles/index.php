@@ -47,7 +47,7 @@ $group_slugs = RoleRepository::groupSlugs();
                                 <?php endif; ?>
                             </td>
                             <td class="text-right">
-                                <?php echo uiRowActions($r, 'openEditRoleModal', 'role_id', 'delete_role', sprintf(t('roles.delete_confirm'), $r['role_name']), t('roles.delete'), 'fa-trash-alt', t('roles.edit_permissions'), 'fa-key', ['role_key' => $r['role_key']], !$r['is_system'], 'btn-primary'); ?>
+                                <?php echo uiRowActions($r, 'openEditRoleModal', 'role_id', 'delete_role', sprintf(t('roles.delete_confirm'), $r['role_name']), t('roles.delete'), 'fa-trash-alt', t('roles.edit_permissions'), 'fa-edit', ['role_key' => $r['role_key']], !$r['is_system'], 'btn-secondary'); ?>
                             </td>
                         </tr>
                     <?php endforeach; ?>

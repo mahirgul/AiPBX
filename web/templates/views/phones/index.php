@@ -55,7 +55,6 @@ if (!isset($phonesTabs[$activePhonesTab])) {
 
 <div class="card">
     <?php echo uiPageHeaderOpen('fa-phone', t('phones.title'), 'phonesHelpBox'); ?>
-<span class="badge badge-secondary u-fs-11 u-ml-8"><?php echo count($phones); ?></span>
 <?php echo uiPageHeaderActions(); ?>
 
             <a href="/phone-keys" class="btn btn-secondary btn-sm" title="<?php echo t('phones.keys_title'); ?>"><i class="fas fa-th"></i> <?php echo t('phones.keys_title'); ?></a>
@@ -63,7 +62,7 @@ if (!isset($phonesTabs[$activePhonesTab])) {
                 <button type="button" class="btn btn-secondary btn-sm" onclick="UIHelper.openOverlayModal('discoverySettingsModal')" title="<?php echo t('phonedisc.settings_title'); ?>"><i class="fas fa-wifi"></i> <?php echo t('phonedisc.settings_title'); ?></button>
                 <button type="button" class="btn btn-secondary btn-sm" onclick="UIHelper.openOverlayModal('provisionSettingsModal')" title="<?php echo t('phones.settings_title'); ?>"><i class="fas fa-sliders-h"></i> <?php echo t('phones.settings_title'); ?></button>
                 <a href="/phone-regions" class="btn btn-secondary btn-sm" title="<?php echo t('phones.region_title'); ?>"><i class="fas fa-map-marker-alt"></i> <?php echo t('phones.region_title'); ?></a>
-                <button type="button" class="btn btn-secondary btn-sm" onclick="UIHelper.openOverlayModal('modelSettingsModal'); phonesShowModelSettings();" title="<?php echo t('phones.extra_title'); ?>"><i class="fas fa-sliders-h"></i> <?php echo t('phones.extra_title'); ?></button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="UIHelper.openOverlayModal('modelSettingsModal'); phonesShowModelSettings();" title="<?php echo t('phones.extra_title'); ?>"><i class="fas fa-cogs"></i> <?php echo t('phones.extra_title'); ?></button>
                 <button type="button" class="btn btn-secondary btn-sm" onclick="UIHelper.openOverlayModal('phoneImportModal')" title="<?php echo t('phones.import_title'); ?>"><i class="fas fa-file-csv"></i> <?php echo t('phones.import_title'); ?></button>
                 <button type="button" class="btn btn-primary btn-sm" onclick="openCreatePhoneModal()" title="<?php echo t('phones.add'); ?>"><i class="fas fa-plus-circle"></i> <?php echo t('phones.add'); ?></button>
             <?php endif; ?>
@@ -186,7 +185,6 @@ $configuredModels = PhoneDiscoveryService::parseModels($discovery['provision_dis
     <div class="u-d-flex u-jc-space-between u-ai-center u-wrap u-gap-8 u-mb-8">
         <div class="u-d-flex u-ai-center u-gap-8">
             <span class="u-fw-600"><i class="fas fa-wifi u-primary"></i> <?php echo t('phonedisc.title'); ?></span>
-            <span class="badge badge-secondary u-fs-11"><?php echo count($discovered); ?></span>
             <?php if ($discoverySummary['new'] > 0): ?>
                 <span class="badge badge-warning u-fs-11"><?php echo sprintf(t('phonedisc.badge_new'), $discoverySummary['new']); ?></span>
             <?php endif; ?>
@@ -289,7 +287,7 @@ $configuredModels = PhoneDiscoveryService::parseModels($discovery['provision_dis
 </div>
 
 <div data-tab-pane="waiting"<?php echo $activePhonesTab === 'waiting' ? '' : ' hidden'; ?>>
-    <p class="text-muted u-fs-12"><?php echo t('phones.waiting_desc'); ?></p>
+    <div class="u-mb-8"><?php echo uiHint(t('phones.waiting_desc')); ?></div>
     <?php echo uiTableOpen([
         t('phones.col_mac'),
         t('phones.col_vendor'),

@@ -76,11 +76,10 @@ foreach ($trunks as $trunk) {
     ['label' => t('dialplan_rules.col_transform'), 'class' => 'col-hide-mobile'],
     t('inbound_norm.field_trunk'),
     $key === 'all' ? t('inbound_norm.field_target') : null,
-    t('dialplan_rules.col_status'),
-    $canEdit ? ['label' => t('dialplan_rules.col_actions'), 'class' => 'text-right'] : null,
+    ['label' => t('common.actions'), 'class' => 'text-right'],
 ], ['search' => false]); ?>
                 <?php if (!$shown): ?>
-                    <?php echo uiTableEmptyRow(5 + ($canEdit ? 1 : 0) + ($key === 'all' ? 1 : 0), t('inbound_norm.empty')); ?>
+                    <?php echo uiTableEmptyRow(5 + ($key === 'all' ? 1 : 0), t('inbound_norm.empty')); ?>
                 <?php endif; ?>
                 <?php foreach ($shown as $r):
                     $steps = [];
@@ -93,9 +92,9 @@ foreach ($trunks as $trunk) {
                         <td class="col-hide-mobile u-fs-12"><?php echo $steps ? implode(' · ', $steps) : '<span class="text-muted">—</span>'; ?></td>
                         <td><?php echo $r['trunk_name'] !== null ? '<span class="badge badge-secondary">' . h($r['trunk_name']) . '</span>' : '<span class="badge badge-secondary">' . t('inbound_norm.all_trunks') . '</span>'; ?></td>
                         <?php if ($key === 'all'): ?><td><?php echo t('inbound_norm.target_' . $r['target']); ?></td><?php endif; ?>
-                        <td><?php echo uiStatusToggleForm($r['id'], $r['is_active'], 'rule_id'); ?></td>
-                        <?php if ($canEdit): ?>
-                            <td class="text-right"><div class="table-actions-cell">
+                        <td class="text-right"><div class="table-actions-cell">
+                            <?php echo uiStatusToggleForm($r['id'], $r['is_active'], 'rule_id'); ?>
+                            <?php if ($canEdit): ?>
                                 <button type="button" class="btn btn-sm btn-icon" data-rule="<?php echo h(json_encode($r)); ?>" onclick="openEditInboundRule(this)" title="<?php echo t('common.edit'); ?>"><i class="fas fa-edit"></i></button>
                                 <button type="button" class="btn btn-sm btn-icon" data-rule="<?php echo h(json_encode($r)); ?>" onclick="openCopyInboundRule(this)" title="<?php echo t('inbound_norm.copy'); ?>"><i class="fas fa-copy"></i></button>
                                 <form method="POST" class="u-d-inline" onsubmit="return confirm(<?php echo h(json_encode(sprintf(t('dialplan_rules.confirm_delete'), $r['rule_name']))); ?>);">
@@ -104,8 +103,8 @@ foreach ($trunks as $trunk) {
                                     <input type="hidden" name="rule_id" value="<?php echo (int) $r['id']; ?>">
                                     <button type="submit" class="btn btn-sm btn-icon text-danger" title="<?php echo t('common.delete'); ?>"><i class="fas fa-trash-alt"></i></button>
                                 </form>
-                            </div></td>
-                        <?php endif; ?>
+                            <?php endif; ?>
+                        </div></td>
                     </tr>
                 <?php endforeach; ?>
                 <?php echo uiTableClose(); ?></div>

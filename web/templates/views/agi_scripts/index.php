@@ -11,7 +11,6 @@ $langLabels = ['python' => 'Python 3', 'php' => 'PHP', 'bash' => 'Bash'];
 ?>
 <div class="card">
     <?php echo uiPageHeaderOpen('fa-terminal', t('agi_scripts.title'), 'agiScriptsHelpBox'); ?>
-    <span class="badge badge-secondary"><?php echo count($scripts); ?></span>
     <?php echo uiPageHeaderActions(); ?>
         <button type="button" class="btn btn-primary btn-sm" onclick="agiOpen(null)">
             <i class="fas fa-plus-circle"></i> <?php echo h(t('common.add_new')); ?>
@@ -27,11 +26,10 @@ $langLabels = ['python' => 'Python 3', 'php' => 'PHP', 'bash' => 'Bash'];
         t('agi_scripts.col_language'),
         t('agi_scripts.col_limits'),
         t('agi_scripts.col_used_by'),
-        t('common.status'),
         ['label' => t('common.actions'), 'class' => 'text-right'],
     ]); ?>
         <?php if (empty($scripts)): ?>
-            <?php echo uiTableEmptyRow(6, t('agi_scripts.empty'), 'fa-terminal'); ?>
+            <?php echo uiTableEmptyRow(5, t('agi_scripts.empty'), 'fa-terminal'); ?>
         <?php else: ?>
             <?php foreach ($scripts as $s): ?>
                 <tr>
@@ -47,9 +45,9 @@ $langLabels = ['python' => 'Python 3', 'php' => 'PHP', 'bash' => 'Bash'];
                         <?php endif; ?>
                     </td>
                     <td class="u-fs-12"><?php echo $s['used_by'] ? h(implode(', ', $s['used_by'])) : '<span class="u-muted">—</span>'; ?></td>
-                    <td><?php echo uiStatusToggleForm($s['id'], $s['is_active'], 'id'); ?></td>
                     <td class="text-right">
-                        <?php echo uiRowActions($s, 'agiOpen', 'id', 'delete_script', t('agi_scripts.confirm_delete')); ?>
+<div class="table-actions-cell"><?php echo uiStatusToggleForm($s['id'], $s['is_active'], 'id'); ?>
+                        <?php echo uiRowActions($s, 'agiOpen', 'id', 'delete_script', t('agi_scripts.confirm_delete')); ?></div>
                     </td>
                 </tr>
             <?php endforeach; ?>

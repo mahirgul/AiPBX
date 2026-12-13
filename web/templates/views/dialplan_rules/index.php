@@ -105,11 +105,10 @@ $deviceBadge = static function (string $type): string {
                 t('dialplan_rules.col_pattern'),
                 ['label' => t('dialplan_rules.col_transform'), 'class' => 'col-hide-mobile'],
                 $typeKey === 'all' ? t('dialplan_rules.col_client_type') : null,
-                t('dialplan_rules.col_status'),
-                $can_edit ? ['label' => t('dialplan_rules.col_actions'), 'class' => 'text-right'] : null,
+                ['label' => t('common.actions'), 'class' => 'text-right'],
             ], ['id' => 'table-' . $typeKey, 'search' => false]); ?>
                         <?php if (empty($currentRules)): ?>
-                            <?php echo uiTableEmptyRow(4 + ($can_edit ? 1 : 0) + ($typeKey === 'all' ? 1 : 0), t(empty($all_rules) ? 'dialplan_rules.empty_hint' : 'dialplan_rules.empty'), 'fa-sliders-h'); ?>
+                            <?php echo uiTableEmptyRow(4 + ($typeKey === 'all' ? 1 : 0), t(empty($all_rules) ? 'dialplan_rules.empty_hint' : 'dialplan_rules.empty'), 'fa-sliders-h'); ?>
                         <?php else: ?>
                             <?php foreach ($currentRules as $r): ?>
                                 <?php
@@ -129,10 +128,10 @@ $deviceBadge = static function (string $type): string {
                                     <td><code class="dpr-pattern"><?php echo htmlspecialchars($r['match_pattern']); ?></code></td>
                                     <td class="col-hide-mobile u-fs-12"><?php echo $steps ? implode(' · ', $steps) : '<span class="text-muted">—</span>'; ?></td>
                                     <?php if ($typeKey === 'all'): ?><td><?php echo $deviceBadge((string)$r['client_type']); ?></td><?php endif; ?>
-                                    <td><?php echo uiStatusToggleForm($r['id'], $r['is_active'], 'rule_id'); ?></td>
-                                    <?php if ($can_edit): ?>
-                                        <td class="text-right">
-                                            <div class="table-actions-cell">
+                                    <td class="text-right">
+                                        <div class="table-actions-cell">
+                                            <?php echo uiStatusToggleForm($r['id'], $r['is_active'], 'rule_id'); ?>
+                                            <?php if ($can_edit): ?>
                                                 <button type="button" class="btn btn-sm btn-icon" onclick='openEditRuleModal(<?php echo json_encode($r, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>)' title="<?php echo htmlspecialchars(t('common.edit')); ?>">
                                                     <i class="fas fa-edit"></i>
                                                 </button>
@@ -147,9 +146,9 @@ $deviceBadge = static function (string $type): string {
                                                         <i class="fas fa-trash-alt"></i>
                                                     </button>
                                                 </form>
-                                            </div>
-                                        </td>
-                                    <?php endif; ?>
+                                            <?php endif; ?>
+                                        </div>
+                                    </td>
                                 </tr>
                             <?php endforeach; ?>
                         <?php endif; ?>

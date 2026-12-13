@@ -14,11 +14,10 @@
         t('fc.col_title'),
         t('fc.col_code'),
         ['label' => t('fc.col_allowed_roles'), 'class' => 'col-hide-mobile'],
-        t('fc.col_status'),
         ['label' => t('fc.col_actions'), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($codes)): ?>
-                    <?php echo uiTableEmptyRow(5, t('fc.empty'), 'fa-hashtag'); ?>
+                    <?php echo uiTableEmptyRow(4, t('fc.empty'), 'fa-hashtag'); ?>
                 <?php else: ?>
                     <?php foreach ($codes as $fc): ?>
                         <tr>
@@ -46,9 +45,9 @@
                                     <span class="u-muted"><?php echo t('fc.everyone'); ?></span>
                                 <?php endif; ?>
                             </td>
-                            <td><?php echo uiStatusToggleForm($fc['id'], $fc['is_active'], 'feature_id'); ?></td>
                             <td class="text-right">
                                 <div class="table-actions-cell">
+<?php echo uiStatusToggleForm($fc['id'], $fc['is_active'], 'feature_id'); ?>
                                     <?php echo uiEditButton($fc, 'openEditFeatureCodeModal'); ?>
                                 </div>
                             </td>
@@ -77,18 +76,12 @@
                 </div>
 
                 <div class="form-group">
-                    <label class="form-label form-label-help">
-                        <span><?php echo t('fc.field_code'); ?></span>
-                        <span class="field-help" tabindex="0">?<span class="field-help-tip"><?php echo t('fc.code_help'); ?></span></span>
-                    </label>
+                    <label class="form-label"><?php echo t('fc.field_code'); ?> <?php echo uiHint(t('fc.code_help')); ?></label>
                     <input type="text" name="code" id="modal_code" class="form-control" placeholder="*78" required>
                 </div>
 
                 <div class="form-group">
-                    <label class="form-label form-label-help">
-                        <span><?php echo t('fc.field_allowed_roles'); ?></span>
-                        <span class="field-help" tabindex="0">?<span class="field-help-tip"><?php echo t('fc.allowed_roles_help'); ?></span></span>
-                    </label>
+                    <label class="form-label"><?php echo t('fc.field_allowed_roles'); ?> <?php echo uiHint(t('fc.allowed_roles_help')); ?></label>
                     <input type="text" name="allowed_roles" id="modal_allowed_roles" class="form-control" placeholder="<?php echo t('fc.allowed_roles_placeholder'); ?>">
                     <small class="u-muted"><?php echo t('fc.available_roles'); ?> <?php echo htmlspecialchars(implode(', ', $valid_role_keys)); ?></small>
                 </div>

@@ -7,7 +7,6 @@
 
 <div class="card">
     <?php echo uiPageHeaderOpen('fa-bullhorn', t('paging.title'), 'pagingHelpBox'); ?>
-        <span class="badge badge-secondary u-fs-11 u-ml-8"><?php echo count($groups); ?></span>
         <span class="badge badge-info u-fs-11 u-ml-8" title="<?php echo t('paging.intercom_hint'); ?>">
             <i class="fas fa-microphone-alt"></i> <?php echo t('paging.intercom_code'); ?>: <?php echo htmlspecialchars($intercomCode); ?>
         </span>
@@ -34,11 +33,10 @@
         t('paging.col_members'),
         t('paging.col_options'),
         ['label' => t('paging.col_timeout'), 'class' => 'u-w-90'],
-        ['label' => t('common.status'), 'class' => 'u-w-100'],
         ['label' => t('my_phone.col_actions'), 'class' => 'text-right'],
     ]); ?>
         <?php if (empty($groups)): ?>
-            <?php echo uiTableEmptyRow(7, t('paging.empty'), 'fa-bullhorn'); ?>
+            <?php echo uiTableEmptyRow(6, t('paging.empty'), 'fa-bullhorn'); ?>
         <?php else: ?>
             <?php foreach ($groups as $pg): ?>
                 <?php $members = $pg['members'] ?? []; ?>
@@ -77,9 +75,9 @@
                         </div>
                     </td>
                     <td><span class="badge badge-secondary"><?php echo (int) $pg['timeout_sec']; ?> <?php echo t('common.sec_short'); ?></span></td>
-                    <td><?php echo uiStatusToggleForm($pg['id'], $pg['is_active'], 'paging_id'); ?></td>
                     <td class="text-right">
-                        <?php echo uiRowActions($pg, 'openEditPagingModal', 'paging_id', 'delete_paging_group', t('paging.confirm_delete')); ?>
+<div class="table-actions-cell"><?php echo uiStatusToggleForm($pg['id'], $pg['is_active'], 'paging_id'); ?>
+                        <?php echo uiRowActions($pg, 'openEditPagingModal', 'paging_id', 'delete_paging_group', t('paging.confirm_delete')); ?></div>
                     </td>
                 </tr>
             <?php endforeach; ?>
@@ -116,8 +114,8 @@
                     <div class="u-flex-between u-mb-6">
                         <label class="form-label u-m-0"><?php echo t('paging.members_label'); ?></label>
                         <div class="u-d-flex u-gap-6">
-                            <button type="button" class="btn btn-secondary btn-sm" onclick="toggleAllPagingMembers(true)"><?php echo t('paging.select_all'); ?></button>
-                            <button type="button" class="btn btn-secondary btn-sm" onclick="toggleAllPagingMembers(false)"><?php echo t('paging.clear_all'); ?></button>
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="toggleAllPagingMembers(true)"><i class="fas fa-check-double" aria-hidden="true"></i> <?php echo t('paging.select_all'); ?></button>
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="toggleAllPagingMembers(false)"><i class="fas fa-eraser" aria-hidden="true"></i> <?php echo t('paging.clear_all'); ?></button>
                         </div>
                     </div>
                     <div class="u-d-grid u-gtc-repeat-auto-fill-minmax-140-1fr u-gap-8 u-maxh-200 u-overflow-y-auto u-p-8 u-bd-1-solid-border-color u-r-8" id="pagingMembersBox">

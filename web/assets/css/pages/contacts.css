@@ -1,19 +1,23 @@
 /* Contacts & Favorites live BLF presence directory (/contacts) */
 
-#contacts-page .card-header > .card-title {
-    flex: 0 0 auto;
-    min-width: 0;
-}
-
-#contacts-page .card-header > .page-actions {
-    flex: 1 1 auto;
+.contacts-filter-bar {
+    display: flex;
+    gap: 12px;
+    margin: 0 0 18px;
+    flex-wrap: wrap;
+    align-items: center;
+    background: var(--bg-input);
+    padding: 12px 14px;
+    border-radius: 12px;
+    border: 1px solid var(--border-color);
 }
 
 .contacts-search-box {
     position: relative;
-    flex: 0 1 170px;
-    width: 170px;
-    max-width: 100%;
+    flex: 1 1 200px;
+    min-width: 160px;
+    max-width: 380px;
+    width: auto;
 }
 
 .contacts-search-icon {
@@ -33,23 +37,28 @@
 }
 
 .contacts-status-filters {
-    display: flex;
+    display: inline-flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 5px;
+    gap: 4px;
+    background: var(--bg-card);
+    padding: 3px;
+    border-radius: 10px;
+    border: 1px solid var(--border-color);
 }
 
 .contacts-filter-pill {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    padding: 5px 10px;
-    border-radius: 999px;
-    border: 1px solid var(--border-color);
-    background: var(--bg-input);
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border-radius: 7px;
+    border: 1px solid transparent;
+    background: transparent;
     color: var(--text-muted);
-    font-size: 12px;
-    font-weight: 600;
+    font-size: 14px;
     cursor: pointer;
     transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
 }
@@ -63,6 +72,15 @@
     background: var(--primary);
     border-color: var(--primary);
     color: #fff;
+}
+
+.contacts-icon-available { color: var(--success); }
+.contacts-icon-busy { color: var(--warning); }
+.contacts-icon-dnd { color: var(--danger); }
+.contacts-icon-offline { color: var(--text-muted); }
+
+.contacts-filter-pill.is-active i {
+    color: #fff !important;
 }
 
 .contacts-grid {
@@ -264,6 +282,10 @@
 }
 
 @media (max-width: 640px) {
+    .contacts-filter-bar {
+        padding: 10px 12px;
+        gap: 8px;
+    }
     .contacts-grid {
         grid-template-columns: 1fr;
     }

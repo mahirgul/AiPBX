@@ -51,14 +51,6 @@ if (!isset($pbTabs[$activePbTab])) {
     <?php echo uiHelpBoxClose(); ?>
 
     <div data-tab-pane="contacts"<?php echo $activePbTab === 'contacts' ? '' : ' hidden'; ?>>
-    <?php if (!empty($counts)): ?>
-        <p class="u-fs-12 text-muted">
-            <?php foreach ($counts as $src => $n): ?>
-                <span class="badge badge-secondary"><?php echo htmlspecialchars($sourceLabel((string) $src)); ?>: <?php echo (int) $n; ?></span>
-            <?php endforeach; ?>
-        </p>
-    <?php endif; ?>
-
     <?php echo uiTableOpen([
         t('phonebook.col_name'),
         ['label' => t('phonebook.customer_id'), 'class' => 'col-hide-mobile'],
@@ -114,10 +106,10 @@ if (!isset($pbTabs[$activePbTab])) {
 
 <?php if ($can_admin): ?>
 <div data-tab-pane="match"<?php echo $activePbTab === 'match' ? '' : ' hidden'; ?>>
-    <p class="u-fs-13"><?php echo t('phonebook.match_desc'); ?></p>
     <form method="POST" class="u-d-flex u-ai-center u-gap-8 u-wrap">
         <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
         <input type="hidden" name="action" value="match_digits">
+        <?php echo uiHint(t('phonebook.match_desc')); ?>
         <select name="caller_match_digits" class="form-control form-control-sm u-w-auto" <?php echo $can_admin ? '' : 'disabled'; ?>>
             <?php foreach (PhonebookService::MATCH_DIGITS as $d): ?>
                 <option value="<?php echo $d; ?>" <?php echo $d === ($matchDigits ?? 10) ? 'selected' : ''; ?>><?php echo $d === 0 ? t('phonebook.match_whole') : sprintf(t('phonebook.match_last'), $d); ?></option>
@@ -132,8 +124,6 @@ if (!isset($pbTabs[$activePbTab])) {
 </div>
 
 <div data-tab-pane="ldap"<?php echo $activePbTab === 'ldap' ? '' : ' hidden'; ?>>
-    <p class="u-fs-13"><?php echo t('phonebook.ldap_desc'); ?></p>
-
     <form method="POST" autocomplete="off">
         <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
         <input type="hidden" name="action" value="ldap_settings">
@@ -141,6 +131,7 @@ if (!isset($pbTabs[$activePbTab])) {
             <label class="form-label u-check-label">
                 <input type="checkbox" name="enabled" value="1" class="u-check" <?php echo $ldap['enabled'] ? 'checked' : ''; ?> <?php echo $can_admin ? '' : 'disabled'; ?>>
                 <span class="u-fw-600"><?php echo t('phonebook.ldap_enabled'); ?></span>
+                <?php echo uiHint(t('phonebook.ldap_desc')); ?>
             </label>
         </div>
         <div class="form-group">

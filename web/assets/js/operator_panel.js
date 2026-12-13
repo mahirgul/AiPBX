@@ -11,6 +11,9 @@
  * headerPhoneCanTransfer() and the "phone:callstate" event.
  */
 (() => {
+    if (window._operatorPanelLoaded) return;
+    window._operatorPanelLoaded = true;
+
     const POLL_MS = 5000;
     let pollTimer = null;
     let favorites = [];
