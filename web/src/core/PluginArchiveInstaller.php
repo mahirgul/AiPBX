@@ -1,0 +1,322 @@
+<?php
+
+declare(strict_types=1);
+
+require_once dirname(__DIR__) . '/helpers.php';
+require_once dirname(__DIR__) . '/services/ApiTokenService.php';
+
+/**
+ * Plugin Archive Installer (ZIP inspection, staging, PHP lint, atomic swap, DB registration & rollback).
+ *
+ * Strictly lower-triangular module extracted from PluginManager:
+ * zero dependency on PluginManager (receives lifecycle callbacks via closures).
+ */
+final class PluginArchiveInstaller
+{
+    /** A plugin zip may unpack to this much. */
+    public const MAX_UNPACKED_BYTES = 209715200;
+    public const MAX_ZIP_ENTRIES = 20000;
+
+    /**
+     * Checks a plugin .zip (paths, manifest, sizes, PHP syntax), puts it in the custom plugins
+     * folder and enables it: the one way in for an upload and for the community catalog.
+     * $how ("uploaded", "installed from the catalog") goes into the audit log.
+     *
+     * @param callable(array<string, mixed>): void $validateServiceStructure
+     * @param callable(array<string, mixed>, string): void $validateServiceManifest
+     * @param callable(string, string): array<int, string> $applySchema
+     * @param callable(string, string, string, bool): void $setSetting
+     * @param callable(): void $resetCache
+     * @param callable(string, string): void $runServiceLifecycle
+     */
+    public static function installArchive(
+        string $zipPath,
+        string $how,
+        string $catalogDir,
+        string $customDir,
+        callable $validateServiceStructure,
+        callable $validateServiceManifest,
+        callable $applySchema,
+        callable $setSetting,
+        callable $resetCache,
+        callable $runServiceLifecycle,
+        string $expectSlug = '',
+        string $expectVersion = ''
+    ): string {
+        if (!class_exists('ZipArchive')) {
+            throw new \Exception('PHP ZipArchive extension is required to extract plugin packages.');
+        }
+
+        $zip = new \ZipArchive();
+        if ($zip->open($zipPath) !== true) {
+            throw new \Exception(t('plugins.err_invalid_zip', 'Could not open the uploaded .zip archive.'));
+        }
+        // Before walking the entries: millions of tiny ones in a small zip would keep this busy.
+        if ($zip->numFiles > self::MAX_ZIP_ENTRIES) {
+            $zip->close();
+            throw new \Exception(t('plugins.err_zip_unpacked'));
+        }
+
+        // Security inspection: block path traversal (Zip-Slip), absolute paths, and locate plugin.json
+        $manifestContent = null;
+        $prefixDir = '';
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            $stat = $zip->statIndex($i);
+            $entryName = (string) ($stat['name'] ?? '');
+            if ($entryName === '' || str_contains($entryName, '..') || str_starts_with($entryName, '/') || str_starts_with($entryName, '\\')) {
+                $zip->close();
+                throw new \Exception(t('plugins.err_unsafe_zip', 'Unsafe path detected inside plugin archive.'));
+            }
+            if ($entryName === 'plugin.json') {
+                $manifestContent = $zip->getFromIndex($i);
+                $prefixDir = '';
+            } elseif (preg_match('#^([a-zA-Z0-9_-]+/)plugin\.json$#', $entryName, $m) && $manifestContent === null) {
+                $manifestContent = $zip->getFromIndex($i);
+                $prefixDir = $m[1];
+            }
+        }
+
+        if (!is_string($manifestContent) || $manifestContent === '') {
+            $zip->close();
+            throw new \Exception(t('plugins.err_missing_manifest', 'Archive does not contain a valid plugin.json manifest.'));
+        }
+
+        $manifest = json_decode($manifestContent, true);
+        if (!is_array($manifest)) {
+            $zip->close();
+            throw new \Exception(t('plugins.err_invalid_manifest', 'plugin.json is not valid JSON.'));
+        }
+
+        $slug = trim((string) ($manifest['slug'] ?? ''));
+        $name = trim((string) ($manifest['name'] ?? ''));
+        $version = trim((string) ($manifest['version'] ?? '1.0.0'));
+        if (!preg_match('/^[a-z0-9][a-z0-9-]{1,48}$/', $slug) || $name === '' || ($expectSlug !== '' && $slug !== $expectSlug)
+            || ($expectVersion !== '' && $version !== $expectVersion)) {
+            $zip->close();
+            throw new \Exception(t('plugins.err_manifest_fields', 'plugin.json must define a valid "slug" (lowercase alphanumeric + hyphens) and "name".'));
+        }
+
+        // "requires_aipbx": "1.71.0" — a plugin that needs a newer AiPBX says so instead of failing later.
+        $needs = (string) ($manifest['requires_aipbx'] ?? '');
+        if ($needs !== '' && AIPBX_VERSION !== 'dev' && version_compare(AIPBX_VERSION, $needs, '<')) {
+            $zip->close();
+            throw new \Exception(sprintf(t('plugins.err_requires_aipbx'), $name, $needs));
+        }
+
+        // Prevent overwriting official catalog plugins via custom upload
+        if (is_dir($catalogDir . '/' . $slug)) {
+            $zip->close();
+            throw new \Exception(sprintf(t('plugins.err_reserved_slug', 'Slug "%s" is reserved by an official catalog plugin.'), $slug));
+        }
+
+        if (array_key_exists('service', $manifest)) {
+            try {
+                $validateServiceStructure($manifest);
+            } catch (\Throwable $e) {
+                $zip->close();
+                throw $e;
+            }
+        }
+
+        // The upload limit counts the compressed size: a small zip can unpack to fill the disk.
+        $unpacked = 0;
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            $unpacked += (int) ($zip->statIndex($i)['size'] ?? 0);
+        }
+        if ($unpacked > self::MAX_UNPACKED_BYTES) {
+            $zip->close();
+            throw new \Exception(t('plugins.err_zip_unpacked'));
+        }
+
+        // Extract to a staging directory inside the plugins directory (same mount as target to avoid EXDEV).
+        if (!is_dir($customDir)) {
+            @mkdir($customDir, 0750, true);
+        }
+        $stageDir = $customDir . '/.stage-' . bin2hex(random_bytes(8));
+        is_dir($stageDir) || @mkdir($stageDir, 0700, true);
+
+        $targetDir = $customDir . '/' . $slug;
+        $lock = null;
+        $oldDir = '';
+        $swapped = false;
+        $db = null;
+        $ownTransaction = false;
+        $savepoint = null;
+        try {
+            $written = 0;
+            for ($i = 0; $i < $zip->numFiles; $i++) {
+                $entryName = (string) $zip->getNameIndex($i);
+                if ($prefixDir === '') {
+                    $relPath = $entryName;
+                } elseif (str_starts_with($entryName, $prefixDir)) {
+                    $relPath = substr($entryName, strlen($prefixDir));
+                } else {
+                    continue;
+                }
+                if ($relPath === '' || str_ends_with($relPath, '/')) {
+                    continue;
+                }
+                $destFile = $stageDir . '/' . $relPath;
+                $destParent = dirname($destFile);
+                if (!is_dir($destParent)) {
+                    @mkdir($destParent, 0750, true);
+                }
+                $stream = $zip->getStream($entryName);
+                if ($stream === false) {
+                    throw new \RuntimeException("Could not read plugin archive entry {$entryName}.");
+                }
+                $left = self::MAX_UNPACKED_BYTES - $written;
+                $data = stream_get_contents($stream, $left + 1);
+                fclose($stream);
+                $written += strlen((string) $data);
+                if ($written > self::MAX_UNPACKED_BYTES) {
+                    throw new \Exception(t('plugins.err_zip_unpacked'));
+                }
+                if ($data === false || file_put_contents($destFile, $data) !== strlen($data)) {
+                    throw new \RuntimeException("Could not stage plugin file {$relPath}.");
+                }
+
+                if (str_ends_with(strtolower($destFile), '.php')) {
+                    $lintOut = [];
+                    $lintCode = 0;
+                    exec('php -l ' . escapeshellarg($destFile) . ' 2>&1', $lintOut, $lintCode);
+                    if ($lintCode !== 0) {
+                        throw new \Exception("PHP syntax error in {$relPath}: " . implode(' ', $lintOut));
+                    }
+                }
+            }
+            $zip->close();
+
+            if (array_key_exists('service', $manifest)) {
+                $validateServiceManifest($manifest, $stageDir);
+            }
+
+            $lock = fopen($customDir . '/.install-' . $slug . '.lock', 'c');
+            if ($lock === false || !flock($lock, LOCK_EX)) {
+                throw new \RuntimeException('Could not lock the plugin for installation.');
+            }
+
+            if (is_dir($targetDir)) {
+                $backup = $customDir . '/.old-' . bin2hex(random_bytes(8));
+                if (!@rename($targetDir, $backup)) {
+                    throw new \RuntimeException('Could not move the previous plugin package aside.');
+                }
+                $oldDir = $backup;
+            }
+            if (!@rename($stageDir, $targetDir)) {
+                throw new \RuntimeException('Could not move the new plugin package into place.');
+            }
+            $swapped = true;
+            $resetCache();
+
+            // Run additive DDL before starting the portal transaction (MariaDB DDL commits implicitly).
+            $applySchema($slug, $targetDir);
+            $db = getDB();
+            if ($db->inTransaction()) {
+                $db->exec('SAVEPOINT aipbx_plugin_install');
+                $savepoint = 'aipbx_plugin_install';
+            } else {
+                $db->beginTransaction();
+                $ownTransaction = true;
+            }
+            $hasWorker = !empty($manifest['hooks']['worker']) ? 1 : 0;
+            $db->prepare(
+                "INSERT INTO sys_plugins (slug, name, version, source, enabled, worker_enabled, config_version, installed_at, updated_at)
+                 VALUES (?, ?, ?, 'custom', 1, ?, 1, NOW(), NOW())
+                 ON DUPLICATE KEY UPDATE name = VALUES(name), version = VALUES(version), source = 'custom',
+                 worker_enabled = IF(enabled = 1, VALUES(worker_enabled), 0), updated_at = NOW()"
+            )->execute([$slug, $name, $version, $hasWorker]);
+            $enabled = (int) DBHelper::fetchColumn('SELECT enabled FROM sys_plugins WHERE slug = ?', [$slug]) === 1;
+
+            $settingsSchema = $manifest['settings_schema'] ?? [];
+            foreach (is_array($settingsSchema) ? $settingsSchema : [] as $field) {
+                $k = (string) ($field['key'] ?? '');
+                if ($k === '' || !isset($field['default'])) {
+                    continue;
+                }
+                $existing = DBHelper::fetchColumn(
+                    'SELECT setting_value FROM sys_plugin_settings WHERE plugin_slug = ? AND setting_key = ?',
+                    [$slug, $k]
+                );
+                if ($existing === false) {
+                    $setSetting($slug, $k, (string) $field['default'], !empty($field['secret']));
+                }
+            }
+
+            if ($enabled && ($hasWorker || !empty($manifest['scopes']))) {
+                $scopes = is_array($manifest['scopes'] ?? null) ? $manifest['scopes'] : [];
+                $rawToken = ApiTokenService::issuePluginToken($slug, $name, $scopes);
+                $setSetting($slug, '_worker_api_token', $rawToken, true);
+            }
+            if ($ownTransaction) {
+                $db->commit();
+            } else {
+                $db->exec('RELEASE SAVEPOINT ' . $savepoint);
+            }
+        } catch (\Throwable $e) {
+            try {
+                if ($ownTransaction && $db !== null && $db->inTransaction()) {
+                    $db->rollBack();
+                } elseif ($savepoint !== null && $db !== null && $db->inTransaction()) {
+                    $db->exec('ROLLBACK TO SAVEPOINT ' . $savepoint);
+                    $db->exec('RELEASE SAVEPOINT ' . $savepoint);
+                }
+            } finally {
+                if ($swapped && !@rename($targetDir, $stageDir)) {
+                    throw new \RuntimeException('Could not move the failed plugin package aside. The previous package was preserved.', 0, $e);
+                }
+                if ($oldDir !== '' && !@rename($oldDir, $targetDir)) {
+                    throw new \RuntimeException('Could not restore the previous plugin package from ' . basename($oldDir) . '.', 0, $e);
+                }
+            }
+            throw $e;
+        } finally {
+            self::removeDirectoryRecursive($stageDir);
+            $resetCache();
+            if (is_resource($lock)) {
+                fclose($lock);
+            }
+        }
+        if ($oldDir !== '') {
+            self::removeDirectoryRecursive($oldDir);
+        }
+
+        if (array_key_exists('service', $manifest)) {
+            $runServiceLifecycle($slug, $enabled ? 'enable' : 'sync');
+        }
+
+        if ($enabled && !empty($manifest['hooks']['sync_domain'])) {
+            try {
+                require_once dirname(__DIR__) . '/asterisk_sync.php';
+                $dom = (string) $manifest['hooks']['sync_domain'];
+                $targetDom = defined('PENDING_SYNC_DOMAIN_MAP') && isset(PENDING_SYNC_DOMAIN_MAP[$dom]) ? $dom : 'general_dialplan';
+                markPendingSync($targetDom, 'plugin', $slug, "Custom plugin {$how}: {$name}", 'update', $_SESSION['user_id'] ?? null);
+            } catch (\Throwable $e) {
+            }
+        }
+
+        $resetCache();
+        writeAuditLog('plugins', 'plugin', $slug, "Custom plugin {$how}: {$name} (v{$version})", 'create', $_SESSION['user_id'] ?? null);
+        return sprintf(t('plugins.msg_uploaded', 'Custom plugin uploaded: %s'), $name);
+    }
+
+    public static function removeDirectoryRecursive(string $dir): void
+    {
+        if (!is_dir($dir)) {
+            return;
+        }
+        $items = scandir($dir) ?: [];
+        foreach ($items as $item) {
+            if ($item === '.' || $item === '..') {
+                continue;
+            }
+            $path = $dir . '/' . $item;
+            if (is_dir($path) && !is_link($path)) {
+                self::removeDirectoryRecursive($path);
+            } else {
+                @unlink($path);
+            }
+        }
+        @rmdir($dir);
+    }
+}

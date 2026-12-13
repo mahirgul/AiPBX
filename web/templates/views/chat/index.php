@@ -354,5 +354,7 @@ window.MY_NAME = <?= json_encode($user['full_name'] ?? $user['username'] ?? '', 
 // Minutes after sending a message can be deleted (0 = always); the chat service enforces it.
 window.CHAT_DELETE_WINDOW = <?= $delete_window ?>;
 </script>
+<script src="<?php echo asset('/assets/js/chat_ws.js'); ?>"></script>
+<script src="<?php echo asset('/assets/js/chat_render.js'); ?>"></script>
 <script src="<?php echo asset('/assets/js/chat.js'); ?>"></script>
 <script src="<?php echo asset('/assets/js/chat_groups.js'); ?>"></script>

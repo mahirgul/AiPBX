@@ -9,6 +9,8 @@ require_once __DIR__ . '/PluginSocketClient.php';
 require_once __DIR__ . '/PluginServiceBridge.php';
 require_once __DIR__ . '/PluginKeyValueStore.php';
 require_once __DIR__ . '/PluginCatalogClient.php';
+require_once __DIR__ . '/PluginSchemaValidator.php';
+require_once __DIR__ . '/PluginArchiveInstaller.php';
 
 /**
  * First-Class Plugin Manager for AiPBX.
@@ -22,9 +24,6 @@ require_once __DIR__ . '/PluginCatalogClient.php';
  */
 final class PluginManager
 {
-    /** A plugin zip may unpack to this much. */
-    private const MAX_UNPACKED_BYTES = 209715200;
-    private const MAX_ZIP_ENTRIES = 20000;
     private const MAX_ZIP_BYTES = 25 * 1024 * 1024;
     private const LEGACY_CONFIG_SETTINGS = [
         'clientfence_sip_orders' => [
@@ -441,268 +440,20 @@ final class PluginManager
      */
     private static function installArchive(string $zipPath, string $how, string $expectSlug = '', string $expectVersion = ''): string
     {
-        if (!class_exists('ZipArchive')) {
-            throw new \Exception('PHP ZipArchive extension is required to extract plugin packages.');
-        }
-
-        $zip = new \ZipArchive();
-        if ($zip->open($zipPath) !== true) {
-            throw new \Exception(t('plugins.err_invalid_zip', 'Could not open the uploaded .zip archive.'));
-        }
-        // Before walking the entries: millions of tiny ones in a small zip would keep this busy.
-        if ($zip->numFiles > self::MAX_ZIP_ENTRIES) {
-            $zip->close();
-            throw new \Exception(t('plugins.err_zip_unpacked'));
-        }
-
-        // Security inspection: block path traversal (Zip-Slip), absolute paths, and locate plugin.json
-        $manifestContent = null;
-        $prefixDir = '';
-        for ($i = 0; $i < $zip->numFiles; $i++) {
-            $stat = $zip->statIndex($i);
-            $entryName = (string)($stat['name'] ?? '');
-            if ($entryName === '' || str_contains($entryName, '..') || str_starts_with($entryName, '/') || str_starts_with($entryName, '\\')) {
-                $zip->close();
-                throw new \Exception(t('plugins.err_unsafe_zip', 'Unsafe path detected inside plugin archive.'));
-            }
-            if ($entryName === 'plugin.json') {
-                $manifestContent = $zip->getFromIndex($i);
-                $prefixDir = '';
-            } elseif (preg_match('#^([a-zA-Z0-9_-]+/)plugin\.json$#', $entryName, $m) && $manifestContent === null) {
-                $manifestContent = $zip->getFromIndex($i);
-                $prefixDir = $m[1];
-            }
-        }
-
-        if (!is_string($manifestContent) || $manifestContent === '') {
-            $zip->close();
-            throw new \Exception(t('plugins.err_missing_manifest', 'Archive does not contain a valid plugin.json manifest.'));
-        }
-
-        $manifest = json_decode($manifestContent, true);
-        if (!is_array($manifest)) {
-            $zip->close();
-            throw new \Exception(t('plugins.err_invalid_manifest', 'plugin.json is not valid JSON.'));
-        }
-
-        $slug = trim((string)($manifest['slug'] ?? ''));
-        $name = trim((string)($manifest['name'] ?? ''));
-        $version = trim((string)($manifest['version'] ?? '1.0.0'));
-        if (!preg_match('/^[a-z0-9][a-z0-9-]{1,48}$/', $slug) || $name === '' || ($expectSlug !== '' && $slug !== $expectSlug)
-            || ($expectVersion !== '' && $version !== $expectVersion)) {
-            $zip->close();
-            throw new \Exception(t('plugins.err_manifest_fields', 'plugin.json must define a valid "slug" (lowercase alphanumeric + hyphens) and "name".'));
-        }
-
-        // "requires_aipbx": "1.71.0" — a plugin that needs a newer AiPBX says so instead of failing later.
-        $needs = (string) ($manifest['requires_aipbx'] ?? '');
-        if ($needs !== '' && AIPBX_VERSION !== 'dev' && version_compare(AIPBX_VERSION, $needs, '<')) {
-            $zip->close();
-            throw new \Exception(sprintf(t('plugins.err_requires_aipbx'), $name, $needs));
-        }
-
-        // Prevent overwriting official catalog plugins via custom upload
-        if (is_dir(self::catalogDir() . '/' . $slug)) {
-            $zip->close();
-            throw new \Exception(sprintf(t('plugins.err_reserved_slug', 'Slug "%s" is reserved by an official catalog plugin.'), $slug));
-        }
-
-        if (array_key_exists('service', $manifest)) {
-            try {
-                self::validateServiceStructure($manifest);
-            } catch (\Throwable $e) {
-                $zip->close();
-                throw $e;
-            }
-        }
-
-        // The upload limit counts the compressed size: a small zip can unpack to fill the disk.
-        $unpacked = 0;
-        for ($i = 0; $i < $zip->numFiles; $i++) {
-            $unpacked += (int) ($zip->statIndex($i)['size'] ?? 0);
-        }
-        if ($unpacked > self::MAX_UNPACKED_BYTES) { // the number of entries was checked on opening
-            $zip->close();
-            throw new \Exception(t('plugins.err_zip_unpacked'));
-        }
-
-        // Extract to a staging directory and syntax-check all PHP files before moving into place.
-        // The staging directory sits inside the plugins directory: Apache runs with
-        // PrivateTmp, and rename() cannot move a directory from that /tmp to another
-        // mount (EXDEV), so every upload failed with "Failed to move extracted plugin".
-        // glob('*') in discoverManifests() skips the dot directory.
-        $targetBase = self::customDir();
-        if (!is_dir($targetBase)) {
-            @mkdir($targetBase, 0750, true);
-        }
-        $stageDir = $targetBase . '/.stage-' . bin2hex(random_bytes(8));
-        is_dir($stageDir) || @mkdir($stageDir, 0700, true);
-
-        $targetDir = $targetBase . '/' . $slug;
-        $lock = null;
-        $oldDir = '';
-        $swapped = false;
-        $db = null;
-        $ownTransaction = false;
-        $savepoint = null;
-        try {
-            $written = 0;
-            for ($i = 0; $i < $zip->numFiles; $i++) {
-                $entryName = (string)$zip->getNameIndex($i);
-                if ($prefixDir === '') {
-                    $relPath = $entryName;
-                } elseif (str_starts_with($entryName, $prefixDir)) {
-                    $relPath = substr($entryName, strlen($prefixDir));
-                } else {
-                    continue; // beside the plugin's folder: not part of the plugin
-                }
-                if ($relPath === '' || str_ends_with($relPath, '/')) {
-                    continue;
-                }
-                $destFile = $stageDir . '/' . $relPath;
-                $destParent = dirname($destFile);
-                if (!is_dir($destParent)) {
-                    @mkdir($destParent, 0750, true);
-                }
-                $stream = $zip->getStream($entryName);
-                if ($stream === false) {
-                    throw new \RuntimeException("Could not read plugin archive entry {$entryName}.");
-                }
-                // The sizes in a zip are only what the zip says they are.
-                $left = self::MAX_UNPACKED_BYTES - $written;
-                $data = stream_get_contents($stream, $left + 1);
-                fclose($stream);
-                $written += strlen((string) $data);
-                if ($written > self::MAX_UNPACKED_BYTES) {
-                    throw new \Exception(t('plugins.err_zip_unpacked'));
-                }
-                if ($data === false || file_put_contents($destFile, $data) !== strlen($data)) {
-                    throw new \RuntimeException("Could not stage plugin file {$relPath}.");
-                }
-
-                if (str_ends_with(strtolower($destFile), '.php')) {
-                    $lintOut = [];
-                    $lintCode = 0;
-                    exec('php -l ' . escapeshellarg($destFile) . ' 2>&1', $lintOut, $lintCode);
-                    if ($lintCode !== 0) {
-                        throw new \Exception("PHP syntax error in {$relPath}: " . implode(' ', $lintOut));
-                    }
-                }
-            }
-            $zip->close();
-
-            if (array_key_exists('service', $manifest)) {
-                self::validateServiceManifest($manifest, $stageDir);
-            }
-
-            $lock = fopen($targetBase . '/.install-' . $slug . '.lock', 'c');
-            if ($lock === false || !flock($lock, LOCK_EX)) {
-                throw new \RuntimeException('Could not lock the plugin for installation.');
-            }
-
-            if (is_dir($targetDir)) {
-                $backup = $targetBase . '/.old-' . bin2hex(random_bytes(8));
-                if (!@rename($targetDir, $backup)) {
-                    throw new \RuntimeException('Could not move the previous plugin package aside.');
-                }
-                $oldDir = $backup;
-            }
-            if (!@rename($stageDir, $targetDir)) {
-                throw new \RuntimeException('Could not move the new plugin package into place.');
-            }
-            $swapped = true;
-            self::resetCache();
-
-            // The privilege broker reads the installed path. Run additive DDL before
-            // starting the portal transaction, since MariaDB DDL can commit implicitly.
-            self::applyPluginSchema($slug, $targetDir);
-            $db = getDB();
-            if ($db->inTransaction()) {
-                $db->exec('SAVEPOINT aipbx_plugin_install');
-                $savepoint = 'aipbx_plugin_install';
-            } else {
-                $db->beginTransaction();
-                $ownTransaction = true;
-            }
-            $hasWorker = !empty($manifest['hooks']['worker']) ? 1 : 0;
-            $db->prepare(
-                "INSERT INTO sys_plugins (slug, name, version, source, enabled, worker_enabled, config_version, installed_at, updated_at)
-                 VALUES (?, ?, ?, 'custom', 1, ?, 1, NOW(), NOW())
-                 ON DUPLICATE KEY UPDATE name = VALUES(name), version = VALUES(version), source = 'custom',
-                 worker_enabled = IF(enabled = 1, VALUES(worker_enabled), 0), updated_at = NOW()"
-            )->execute([$slug, $name, $version, $hasWorker]);
-            $enabled = (int) DBHelper::fetchColumn('SELECT enabled FROM sys_plugins WHERE slug = ?', [$slug]) === 1;
-
-            $settingsSchema = $manifest['settings_schema'] ?? [];
-            foreach (is_array($settingsSchema) ? $settingsSchema : [] as $field) {
-                $k = (string) ($field['key'] ?? '');
-                if ($k === '' || !isset($field['default'])) {
-                    continue;
-                }
-                $existing = DBHelper::fetchColumn(
-                    'SELECT setting_value FROM sys_plugin_settings WHERE plugin_slug = ? AND setting_key = ?',
-                    [$slug, $k]
-                );
-                if ($existing === false) {
-                    self::setSetting($slug, $k, (string) $field['default'], !empty($field['secret']));
-                }
-            }
-
-            if ($enabled && ($hasWorker || !empty($manifest['scopes']))) {
-                $scopes = is_array($manifest['scopes'] ?? null) ? $manifest['scopes'] : [];
-                $rawToken = ApiTokenService::issuePluginToken($slug, $name, $scopes);
-                self::setSetting($slug, '_worker_api_token', $rawToken, true);
-            }
-            if ($ownTransaction) {
-                $db->commit();
-            } else {
-                $db->exec('RELEASE SAVEPOINT ' . $savepoint);
-            }
-        } catch (\Throwable $e) {
-            try {
-                if ($ownTransaction && $db !== null && $db->inTransaction()) {
-                    $db->rollBack();
-                } elseif ($savepoint !== null && $db !== null && $db->inTransaction()) {
-                    $db->exec('ROLLBACK TO SAVEPOINT ' . $savepoint);
-                    $db->exec('RELEASE SAVEPOINT ' . $savepoint);
-                }
-            } finally {
-                if ($swapped && !@rename($targetDir, $stageDir)) {
-                    throw new \RuntimeException('Could not move the failed plugin package aside. The previous package was preserved.', 0, $e);
-                }
-                if ($oldDir !== '' && !@rename($oldDir, $targetDir)) {
-                    throw new \RuntimeException('Could not restore the previous plugin package from ' . basename($oldDir) . '.', 0, $e);
-                }
-            }
-            throw $e;
-        } finally {
-            self::removeDirectoryRecursive($stageDir);
-            self::resetCache();
-            if (is_resource($lock)) {
-                fclose($lock);
-            }
-        }
-        if ($oldDir !== '') {
-            self::removeDirectoryRecursive($oldDir);
-        }
-
-        if (array_key_exists('service', $manifest)) {
-            self::runServiceLifecycleCommand($slug, $enabled ? 'enable' : 'sync');
-        }
-
-        if ($enabled && !empty($manifest['hooks']['sync_domain'])) {
-            try {
-                require_once dirname(__DIR__) . '/asterisk_sync.php';
-                $dom = (string)$manifest['hooks']['sync_domain'];
-                $targetDom = defined('PENDING_SYNC_DOMAIN_MAP') && isset(PENDING_SYNC_DOMAIN_MAP[$dom]) ? $dom : 'general_dialplan';
-                markPendingSync($targetDom, 'plugin', $slug, "Custom plugin {$how}: {$name}", 'update', $_SESSION['user_id'] ?? null);
-            } catch (\Throwable $e) {
-            }
-        }
-
-        self::resetCache();
-        writeAuditLog('plugins', 'plugin', $slug, "Custom plugin {$how}: {$name} (v{$version})", 'create', $_SESSION['user_id'] ?? null);
-        return sprintf(t('plugins.msg_uploaded', 'Custom plugin uploaded: %s'), $name);
+        return PluginArchiveInstaller::installArchive(
+            $zipPath,
+            $how,
+            self::catalogDir(),
+            self::customDir(),
+            static function (array $manifest): void { self::validateServiceStructure($manifest); },
+            static function (array $manifest, string $dir): void { self::validateServiceManifest($manifest, $dir); },
+            static fn(string $slug, string $dir): array => self::applyPluginSchema($slug, $dir),
+            static function (string $slug, string $k, string $v, bool $secret): void { self::setSetting($slug, $k, $v, $secret); },
+            static function (): void { self::resetCache(); },
+            static function (string $slug, string $op): void { self::runServiceLifecycleCommand($slug, $op); },
+            $expectSlug,
+            $expectVersion
+        );
     }
 
     // --- Community catalog (github.com/mahirgul/aipbx-plugins) ---
@@ -1480,50 +1231,6 @@ final class PluginManager
      * `/etc/ai-pbx.env`) when configured (since runtime `aipbx_portal` is restricted
      * to DML: SELECT/INSERT/UPDATE/DELETE), falling back to `getDB()` in test environments.
      */
-    private static function getSchemaDB(): \PDO
-    {
-        $migUser = function_exists('portalEnv') ? (string)portalEnv('MIGRATOR_DB_USER', '') : '';
-        $migPass = function_exists('portalEnv') ? (string)portalEnv('MIGRATOR_DB_PASS', '') : '';
-        if ($migUser === '' || $migPass === '') {
-            $migFile = getenv('AIPBX_MIGRATOR_ENV_FILE') ?: '/etc/ai-pbx-migrator.env';
-            if (is_readable($migFile)) {
-                $lines = @file($migFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [];
-                foreach ($lines as $line) {
-                    $line = trim($line);
-                    if ($line === '' || $line[0] === '#') {
-                        continue;
-                    }
-                    if (str_contains($line, '=')) {
-                        [$k, $v] = explode('=', $line, 2);
-                        $k = trim($k);
-                        $v = trim($v, " \t\"'");
-                        if ($k === 'MIGRATOR_DB_USER') {
-                            $migUser = $v;
-                        } elseif ($k === 'MIGRATOR_DB_PASS') {
-                            $migPass = $v;
-                        }
-                    }
-                }
-            }
-        }
-        if ($migUser !== '' && $migPass !== '') {
-            try {
-                // Same server and port as the portal: a plugin schema applied
-                // through the migrator user must reach the deployment's MariaDB,
-                // which is not necessarily on 3306 (DB_PORT).
-                $dsn = 'mysql:host=' . DB_HOST . ';port=' . DB_PORT . ';dbname=' . DB_NAME . ';charset=utf8mb4';
-                return new \PDO($dsn, $migUser, $migPass, [
-                    \PDO::ATTR_ERRMODE            => \PDO::ERRMODE_EXCEPTION,
-                    \PDO::ATTR_DEFAULT_FETCH_MODE => \PDO::FETCH_ASSOC,
-                    \PDO::ATTR_EMULATE_PREPARES   => false,
-                ]);
-            } catch (\Throwable $e) {
-                // Fall back to getDB() if migrator connection fails
-            }
-        }
-        return getDB();
-    }
-
     /**
      * Validate and apply `schema.sql` (or `migrations/install.sql`) for a plugin.
      * Security rule: Plugins may ONLY create tables prefixed with `plg_` (`^plg_[a-z0-9_]{2,58}$`).
@@ -1532,73 +1239,7 @@ final class PluginManager
      */
     public static function applyPluginSchema(string $slug, string $pluginDir): array
     {
-        $schemaFile = '';
-        foreach ([$pluginDir . '/schema.sql', $pluginDir . '/migrations/install.sql'] as $candidate) {
-            if (is_file($candidate)) {
-                $schemaFile = $candidate;
-                break;
-            }
-        }
-        if ($schemaFile === '') {
-            return [];
-        }
-
-        $rawSql = (string)@file_get_contents($schemaFile);
-        if (trim($rawSql) === '') {
-            return [];
-        }
-
-        $statements = self::parseAndValidatePluginSchemaSql($rawSql);
-        $tables = array_column($statements, 'table');
-        require_once __DIR__ . '/PluginSchemaMigrations.php';
-        $versions = PluginSchemaMigrations::load($pluginDir, $tables);
-        if ($versions !== []) {
-            $manifest = json_decode((string) file_get_contents($pluginDir . '/plugin.json'), true);
-            $declared = $manifest['tables'] ?? [];
-            if (array_diff($tables, $declared) !== []) {
-                throw new RuntimeException('Migrated plugin tables must be declared in the manifest.');
-            }
-            foreach (self::discoverManifests() as $otherSlug => $other) {
-                if ($otherSlug === $slug) {
-                    continue;
-                }
-                $otherTables = (array) ($other['tables'] ?? []);
-                foreach (['/schema.sql', '/migrations/install.sql'] as $candidate) {
-                    $file = $other['dir'] . $candidate;
-                    if (is_file($file)) {
-                        try {
-                            $otherTables = array_merge($otherTables, array_column(self::parseAndValidatePluginSchemaSql((string) file_get_contents($file)), 'table'));
-                        } catch (Throwable $e) {
-                            // Invalid schemas could not have created tables through this path.
-                        }
-                        break;
-                    }
-                }
-                if (array_intersect($tables, $otherTables) !== []) {
-                    throw new RuntimeException('Plugin migrations cannot modify a table declared by another plugin.');
-                }
-            }
-        }
-
-        $tablesExist = self::tablesExist($tables);
-        if ($tablesExist && PluginSchemaMigrations::pending(getDB(), $slug, $versions) === []) {
-            return $tables;
-        }
-        if (self::delegatePrivilegedSchema('apply', $slug)) {
-            return $tables;
-        }
-
-        $db = self::getSchemaDB();
-        if ($db->inTransaction()) {
-            throw new \RuntimeException('Plugin schema changes require a connection outside the current transaction.');
-        }
-        if (!$tablesExist) {
-            foreach ($statements as $item) {
-                $db->exec($item['sql']);
-            }
-        }
-        PluginSchemaMigrations::apply($db, $slug, $versions);
-        return $tables;
+        return PluginSchemaValidator::applyPluginSchema($slug, $pluginDir, self::discoverManifests());
     }
 
     /**
@@ -1631,168 +1272,12 @@ final class PluginManager
 
     /**
      * Parse raw SQL from a plugin's `schema.sql` and enforce the `plg_` table sandbox.
-     * Only `CREATE TABLE [IF NOT EXISTS] plg_<name> (...)` statements are permitted.
-     * Self-contained (no `self::` calls) so integration harnesses can extract and eval it directly.
      *
      * @return list<array{table: string, sql: string}>
      */
     public static function parseAndValidatePluginSchemaSql(string $rawSql): array
     {
-        $len = strlen($rawSql);
-        $i = 0;
-        $cleanBuf = '';
-        $unquotedBuf = '';
-        $parts = [];
-
-        while ($i < $len) {
-            $ch = $rawSql[$i];
-            if ($ch === "'") {
-                $cleanBuf .= "'";
-                $unquotedBuf .= "''";
-                $i++;
-                $closed = false;
-                while ($i < $len) {
-                    $c = $rawSql[$i];
-                    $cleanBuf .= $c;
-                    $i++;
-                    if ($c === "'") {
-                        if ($i < $len && $rawSql[$i] === "'") {
-                            $cleanBuf .= "'";
-                            $i++;
-                            continue;
-                        }
-                        $closed = true;
-                        break;
-                    }
-                }
-                if (!$closed) {
-                    throw new \Exception('Plugin schema security violation: unterminated string literal in schema.sql.');
-                }
-                continue;
-            }
-            if ($ch === '`') {
-                $cleanBuf .= '`';
-                $unquotedBuf .= '`';
-                $i++;
-                $closed = false;
-                while ($i < $len) {
-                    $c = $rawSql[$i];
-                    $cleanBuf .= $c;
-                    $unquotedBuf .= $c;
-                    $i++;
-                    if ($c === '`') {
-                        if ($i < $len && $rawSql[$i] === '`') {
-                            $cleanBuf .= '`';
-                            $unquotedBuf .= '`';
-                            $i++;
-                            continue;
-                        }
-                        $closed = true;
-                        break;
-                    }
-                }
-                if (!$closed) {
-                    throw new \Exception('Plugin schema security violation: unterminated identifier in schema.sql.');
-                }
-                continue;
-            }
-            if ($ch === '/' && $i + 1 < $len && $rawSql[$i + 1] === '*') {
-                if ($i + 2 < $len && $rawSql[$i + 2] === '!') {
-                    throw new \Exception('Plugin schema security violation: executable SQL comments are not allowed in schema.sql.');
-                }
-                $end = strpos($rawSql, '*/', $i + 2);
-                if ($end === false) {
-                    throw new \Exception('Plugin schema security violation: unterminated block comment in schema.sql.');
-                }
-                $cleanBuf .= ' ';
-                $unquotedBuf .= ' ';
-                $i = $end + 2;
-                continue;
-            }
-            if (($ch === '-' && $i + 1 < $len && $rawSql[$i + 1] === '-') || $ch === '#') {
-                $nl = strpos($rawSql, "\n", $i);
-                $i = ($nl === false) ? $len : $nl;
-                $cleanBuf .= ' ';
-                $unquotedBuf .= ' ';
-                continue;
-            }
-            if ($ch === ';') {
-                $cleanTrim = trim($cleanBuf);
-                $unquotedTrim = trim($unquotedBuf);
-                if ($cleanTrim !== '' || $unquotedTrim !== '') {
-                    $parts[] = ['clean' => $cleanTrim, 'unquoted' => $unquotedTrim];
-                }
-                $cleanBuf = '';
-                $unquotedBuf = '';
-                $i++;
-                continue;
-            }
-            $cleanBuf .= $ch;
-            $unquotedBuf .= $ch;
-            $i++;
-        }
-
-        $cleanTrim = trim($cleanBuf);
-        $unquotedTrim = trim($unquotedBuf);
-        if ($cleanTrim !== '' || $unquotedTrim !== '') {
-            $parts[] = ['clean' => $cleanTrim, 'unquoted' => $unquotedTrim];
-        }
-
-        $validated = [];
-
-        foreach ($parts as $part) {
-            $stmt = $part['clean'];
-            $unquoted = $part['unquoted'];
-            if (!preg_match('/^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?(plg_[a-z0-9_]{2,58})`?\s*\(.+\)\s*(?:ENGINE\s*=\s*[A-Za-z0-9_]+)?(?:\s+DEFAULT\s+CHARSET\s*=\s*[A-Za-z0-9_]+)?(?:\s+COLLATE\s*=\s*[A-Za-z0-9_]+)?$/is', $stmt, $m)) {
-                throw new \Exception('Plugin schema security violation: only CREATE TABLE [IF NOT EXISTS] plg_<name> (...) statements are allowed in schema.sql.');
-            }
-            $tableName = strtolower($m[1]);
-            // Block subqueries, file/directory directives, generated columns, core tables, and CREATE TABLE ... AS
-            if (preg_match('/\b(DROP|TRUNCATE|ALTER|GRANT|REVOKE|INTO\s+OUTFILE|INTO\s+DUMPFILE|LOAD_FILE|SELECT|UNION|INSERT|REPLACE|LIKE|DATA\s+DIRECTORY|INDEX\s+DIRECTORY|REFERENCES|GENERATED|sys_[a-z0-9_]+|pbx_[a-z0-9_]+)\b/i', $unquoted)
-                || preg_match('/\)\s*AS\b|^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?plg_[a-z0-9_]{2,58}`?\s+AS\b/is', $unquoted)) {
-                throw new \Exception("Plugin schema security violation in table {$tableName}: forbidden SQL keyword or core table reference.");
-            }
-            $validated[] = [
-                'table' => $tableName,
-                'sql'   => $stmt,
-            ];
-        }
-
-        return $validated;
-    }
-
-    /**
-     * Collect valid `plg_*` table names claimed by a plugin manifest or schema files.
-     *
-     * @param array<string, mixed> $manifest
-     * @return array<string, true>
-     */
-    private static function claimedPluginTables(array $manifest): array
-    {
-        $tables = [];
-        if (!empty($manifest['tables']) && is_array($manifest['tables'])) {
-            foreach ($manifest['tables'] as $t) {
-                $tName = strtolower(trim((string)$t));
-                if (preg_match('/^plg_[a-z0-9_]{2,58}$/', $tName)) {
-                    $tables[$tName] = true;
-                }
-            }
-        }
-        $pluginDir = (string)($manifest['dir'] ?? '');
-        if ($pluginDir !== '') {
-            foreach ([$pluginDir . '/schema.sql', $pluginDir . '/migrations/install.sql'] as $candidate) {
-                if (is_file($candidate)) {
-                    try {
-                        foreach (self::parseAndValidatePluginSchemaSql((string)@file_get_contents($candidate)) as $st) {
-                            $tables[$st['table']] = true;
-                        }
-                    } catch (\Throwable $e) {
-                    }
-                    break;
-                }
-            }
-        }
-        return $tables;
+        return PluginSchemaValidator::parseAndValidate($rawSql);
     }
 
     /**
@@ -1802,43 +1287,19 @@ final class PluginManager
      */
     public static function dropPluginTables(string $slug, array $manifest): void
     {
-        $tables = self::claimedPluginTables($manifest);
-        if (empty($tables)) {
-            return;
-        }
-
-        // Exclude any plg_* table claimed by another currently installed plugin.
         self::$dbCache = null;
         $manifests = self::discoverManifests();
+        $otherInstalled = [];
         foreach (self::allPlugins() as $otherPlugin) {
-            $otherSlug = (string)($otherPlugin['slug'] ?? '');
+            $otherSlug = (string) ($otherPlugin['slug'] ?? '');
             if ($otherSlug === '' || $otherSlug === $slug || empty($otherPlugin['installed'])) {
                 continue;
             }
-            $otherManifest = $manifests[$otherSlug] ?? [];
-            foreach (array_keys(self::claimedPluginTables($otherManifest)) as $sharedTable) {
-                unset($tables[$sharedTable]);
+            if (isset($manifests[$otherSlug])) {
+                $otherInstalled[] = $manifests[$otherSlug];
             }
         }
-
-        if (empty($tables)) {
-            return;
-        }
-
-        if (self::delegatePrivilegedSchema('drop', $slug)) {
-            return;
-        }
-
-        $db = self::getSchemaDB();
-        foreach (array_keys($tables) as $tableName) {
-            if (preg_match('/^plg_[a-z0-9_]{2,58}$/', $tableName)) {
-                try {
-                    $db->exec("DROP TABLE IF EXISTS `{$tableName}`");
-                } catch (\Throwable $e) {
-                }
-            }
-        }
-        $db->prepare('DELETE FROM sys_plugin_schema_versions WHERE plugin_slug = ?')->execute([$slug]);
+        PluginSchemaValidator::dropPluginTables($slug, $manifest, $otherInstalled);
     }
 
     /**
@@ -1921,64 +1382,7 @@ final class PluginManager
 
     private static function removeDirectoryRecursive(string $dir): void
     {
-        if (!is_dir($dir)) {
-            return;
-        }
-        $items = scandir($dir) ?: [];
-        foreach ($items as $item) {
-            if ($item === '.' || $item === '..') {
-                continue;
-            }
-            $path = $dir . '/' . $item;
-            if (is_dir($path) && !is_link($path)) {
-                self::removeDirectoryRecursive($path);
-            } else {
-                @unlink($path);
-            }
-        }
-        @rmdir($dir);
-    }
-
-    /** @param list<string> $tables */
-    private static function tablesExist(array $tables): bool
-    {
-        if ($tables === []) {
-            return true;
-        }
-        try {
-            $st = getDB()->prepare('SELECT COUNT(DISTINCT TABLE_NAME) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('
-                . implode(',', array_fill(0, count($tables), '?')) . ')');
-            $st->execute($tables);
-            return (int) $st->fetchColumn() === count(array_unique($tables));
-        } catch (\Throwable $e) {
-            return false;
-        }
-    }
-
-    /**
-     * Delegate plugin schema DDL operations to the root privilege broker when running
-     * in an unprivileged context without direct migrator credentials.
-     *
-     * @return bool True if delegated and successfully executed, false if local execution should proceed.
-     * @throws \Exception If delegation was required but failed.
-     */
-    private static function delegatePrivilegedSchema(string $action, string $slug): bool
-    {
-        $migFile = getenv('AIPBX_MIGRATOR_ENV_FILE') ?: '/etc/ai-pbx-migrator.env';
-        $isRoot = function_exists('posix_geteuid') ? (posix_geteuid() === 0) : false;
-        $isTest = (getenv('DB_NAME') === 'asterisk_test');
-        if (!is_readable($migFile) && !$isRoot && !$isTest) {
-            if (!preg_match('/^[a-z0-9_-]{2,64}$/', $slug)) {
-                throw new \InvalidArgumentException('Invalid plugin slug');
-            }
-            require_once __DIR__ . '/../priv_helper.php';
-            $res = \PrivHelper::run(['plugin-schema', $action, $slug]);
-            if (!$res['success']) {
-                throw new \Exception("Failed to {$action} plugin schema via privilege broker: " . $res['output']);
-            }
-            return true;
-        }
-        return false;
+        PluginArchiveInstaller::removeDirectoryRecursive($dir);
     }
 
     // ------------------------------------------------------------------ Isolated Service Plugins

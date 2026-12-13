@@ -149,6 +149,8 @@ if (!$is_cc_agent && !empty($user['extension'])) {
     <script src="<?php echo asset('/assets/js/jssip.min.js'); ?>"></script>
     <script src="<?php echo asset('/assets/js/ui_helper.js'); ?>"></script>
     <script src="<?php echo asset('/assets/js/webrtc_ice.js'); ?>"></script>
+    <script src="<?php echo asset('/assets/js/header_phone_sip.js'); ?>"></script>
+    <script src="<?php echo asset('/assets/js/header_phone_call.js'); ?>"></script>
     <script src="<?php echo asset('/assets/js/header_phone.js'); ?>"></script>
     <script src="<?php echo asset('/assets/js/header_phone_transfer.js'); ?>"></script>
     <script src="<?php echo asset('/assets/js/header_phone_devices.js'); ?>"></script>
