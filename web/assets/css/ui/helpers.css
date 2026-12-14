@@ -470,6 +470,8 @@ tr.row-dragging { opacity: 0.45; }
 }
 
 /* Reusable semantic surface, callout, and divider helpers replacing legacy inline styles. */
+/* Display utilities */
+.u-d-block { display: block; }
 .ui-surface-box {
     background: var(--bg-input);
     border: 1px solid var(--border-color);
