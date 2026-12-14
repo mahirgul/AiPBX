@@ -1,6 +1,7 @@
 # Roadmap
 
-Active and upcoming work for AiPBX. Nothing here is a promise of a date; the
+Active and upcoming work for AiPBX. Live sprint/board tracking lives on the
+[AiPBX Roadmap GitHub Project](https://github.com/users/mahirgul/projects/1);
 [issues](https://github.com/mahirgul/AiPBX/issues) hold the discussion of each item.
 Historical wave design notes (Waves 1–3, items #1–#15, early model measurements) are archived in
 [roadmap-archive.md](roadmap-archive.md).
