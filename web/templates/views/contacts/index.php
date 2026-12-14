@@ -39,6 +39,7 @@
 
 <script>
 window.CONTACTS_INITIAL = <?php echo json_encode($contacts, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+window.CONTACTS_EXTERNAL_FAVORITES = <?php echo json_encode($externalFavorites ?? [], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
 window.CONTACTS_CAN_CHAT = <?php echo !empty($canChat) ? 'true' : 'false'; ?>;
 </script>
 <script src="<?php echo asset('/assets/js/contacts.js'); ?>"></script>

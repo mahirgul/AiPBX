@@ -28,6 +28,7 @@ if ($method === 'GET') {
     $reply([
         'success' => true,
         'contacts' => $snapshot['contacts'],
+        'external_favorites' => MyPhoneRepository::getExternalFavorites($userId),
         'counts' => $snapshot['counts'],
     ]);
     return;
@@ -53,6 +54,23 @@ if ($method === 'POST') {
             return;
         }
         $reply(['success' => true, 'is_favorite' => $result]);
+        return;
+    }
+
+    if ($action === 'toggle_external_favorite') {
+        $number = (string) ($_POST['number'] ?? '');
+        $label = (string) ($_POST['label'] ?? '');
+        $result = MyPhoneRepository::toggleExternalFavorite($userId, $number, $label);
+        if ($result === null) {
+            $reply(['success' => false, 'error' => t('api.err_param')], 400);
+            return;
+        }
+        $reply([
+            'success' => true,
+            'is_favorite' => $result['is_favorite'],
+            'number' => $result['number'],
+            'label' => $result['label'],
+        ]);
         return;
     }
 

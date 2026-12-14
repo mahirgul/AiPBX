@@ -709,6 +709,63 @@ class MyPhoneRepository extends BaseRepository
         return true;
     }
 
+    /**
+     * External favorite numbers (phonebook or ad-hoc speed dial) for one user.
+     *
+     * @return list<array{number: string, label: string}>
+     */
+    public static function getExternalFavorites(int $userId): array
+    {
+        if ($userId <= 0) {
+            return [];
+        }
+        try {
+            $st = static::db()->prepare(
+                'SELECT number, label FROM sys_user_favorite_numbers WHERE user_id = ? ORDER BY COALESCE(NULLIF(label, ""), number) ASC'
+            );
+            $st->execute([$userId]);
+            $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+            $out = [];
+            foreach ($rows as $r) {
+                $out[] = [
+                    'number' => (string) ($r['number'] ?? ''),
+                    'label' => (string) ($r['label'] ?? ''),
+                ];
+            }
+            return $out;
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    /**
+     * Toggle an external phone number in sys_user_favorite_numbers.
+     *
+     * @return array{is_favorite: bool, number: string, label: string}|null
+     */
+    public static function toggleExternalFavorite(int $userId, string $number, string $label = ''): ?array
+    {
+        if ($userId <= 0) {
+            return null;
+        }
+        $clean = preg_replace('/[^0-9+*#]/', '', trim($number)) ?? '';
+        if (strlen($clean) < 2 || strlen($clean) > 32) {
+            return null;
+        }
+        $cleanLabel = mb_substr(trim($label), 0, 120);
+        $db = static::db();
+        $exists = $db->prepare('SELECT id FROM sys_user_favorite_numbers WHERE user_id = ? AND number = ? LIMIT 1');
+        $exists->execute([$userId, $clean]);
+        if ($exists->fetchColumn() !== false) {
+            $db->prepare('DELETE FROM sys_user_favorite_numbers WHERE user_id = ? AND number = ?')
+                ->execute([$userId, $clean]);
+            return ['is_favorite' => false, 'number' => $clean, 'label' => $cleanLabel];
+        }
+        $db->prepare('INSERT IGNORE INTO sys_user_favorite_numbers (user_id, number, label) VALUES (?, ?, ?)')
+            ->execute([$userId, $clean, $cleanLabel]);
+        return ['is_favorite' => true, 'number' => $clean, 'label' => $cleanLabel];
+    }
+
     /** @param array<string, mixed> $cols ExtensionService::followMeColumns() */
     public static function updateFollowMe(int $userId, array $cols): void
     {

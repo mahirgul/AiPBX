@@ -27,3 +27,40 @@
     color: var(--info, #0ea5e9);
     font-weight: 600;
 }
+
+/* Unified cc-agent-style cards & KPI cards on /cc-board */
+.cc-kpi-card {
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+}
+.cc-kpi-top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.cc-card-ico.is-danger {
+    background: rgba(239, 68, 68, 0.14);
+    color: var(--danger);
+}
+.cc-board-head-tools {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+    flex: 1 1 auto;
+    justify-content: flex-end;
+    min-width: 0;
+}
+.cc-board-search-wrap {
+    flex: 1 1 130px;
+    min-width: 110px;
+    max-width: 210px;
+}
+.cc-board-kpi-wrap {
+    padding: 0;
+    background: transparent;
+    border: none;
+    box-shadow: none;
+}

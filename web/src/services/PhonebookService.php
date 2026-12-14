@@ -501,9 +501,12 @@ final class PhonebookService
             } else {
                 $where = '(display_name LIKE ? OR company LIKE ? OR email LIKE ? OR external_id LIKE ?';
                 $params = [$like, $like, $like, $like];
-                if (strlen($key) >= 3 && preg_match('/^[0-9+()\s.-]+$/', $q)) {
-                    $where .= ' OR id IN (SELECT contact_id FROM phonebook_numbers WHERE match_key = ?)';
-                    $params[] = $key;
+                if (strlen($key) >= 2 && preg_match('/^[0-9+()\s.-]+$/', $q)) {
+                    $keyNoZero = ltrim($key, '0');
+                    $keyLike = '%' . addcslashes($keyNoZero !== '' ? $keyNoZero : $key, '%_\\') . '%';
+                    $where .= ' OR id IN (SELECT contact_id FROM phonebook_numbers WHERE match_key LIKE ? OR number LIKE ?)';
+                    $params[] = $keyLike;
+                    $params[] = $like;
                 }
                 $where .= ')';
             }

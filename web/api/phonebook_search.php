@@ -11,7 +11,8 @@ header('Content-Type: application/json; charset=utf-8');
 session_write_close();
 
 $q = trim((string) ($_GET['q'] ?? ''));
-if (!hasModulePermission('phonebook', 'view') || mb_strlen($q) < 2) {
+$browse = !empty($_GET['list']);
+if (!hasModulePermission('phonebook', 'view') || (!$browse && mb_strlen($q) < 1)) {
     echo json_encode(['success' => true, 'contacts' => []]);
     return;
 }
