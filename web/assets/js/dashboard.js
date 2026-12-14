@@ -59,9 +59,12 @@ function resetDashLayoutModal() {
                 const pct = t.max > 0 ? Math.min(100, Math.round(t.in_use * 100 / t.max)) : (t.in_use > 0 ? 100 : 0);
                 const txt = t.in_use + (t.max > 0 ? ' / ' + t.max : '') + (t.in_use === 0 ? ' · ' + labels.free : '');
                 return '<div class="dash-trunk-row"><span class="dash-trunk-name">' + escapeHtml(t.title) + '</span>'
-                    + '<span class="dash-trunk-bar"><span style="width:' + pct + '%"></span></span>'
+                    + '<span class="dash-trunk-bar"><span data-pct="' + pct + '"></span></span>'
                     + '<span class="dash-trunk-count">' + escapeHtml(txt) + '</span></div>';
             }).join('');
+            box.querySelectorAll('.dash-trunk-bar > span[data-pct]').forEach(function (bar) {
+                bar.style.width = bar.dataset.pct + '%';
+            });
         }
         const l = ensureDashLayout();
         if (l) l.scheduleMasonry();
