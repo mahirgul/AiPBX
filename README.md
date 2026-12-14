@@ -34,7 +34,7 @@
   <a href="#-architecture">🏗️ Architecture</a> •
   <a href="docs/README.md">📚 Docs</a> •
   <a href="CHANGELOG.md">📋 Changelog</a> •
-  <a href="ROADMAP.md">🗺️ Roadmap</a> •
+  <a href="docs/roadmap.md">🗺️ Roadmap</a> •
   <a href="#-sponsor--cloud-partners">💖 Sponsor</a>
 </p>
 
@@ -45,9 +45,9 @@
 **AiPBX** is a self-hosted enterprise phone system built on **native Asterisk 22** with built-in AI voice agents, call center, WebRTC, and unified communications — MIT licensed, with zero per-seat fees:
 
 - **Native Asterisk 22 + PJSIP** — extensions, trunks, IVR, time conditions, ring groups, conferences, BLF, parking, and T.38/G.711 fax.
-- **Built-in AI** — Cascade (STT → LLM → TTS) and Realtime voice agents (ARI/AudioSocket), Knowledge Base RAG, local CPU TTS (EMA, Piper, Kokoro), voicemail summaries, call scoring, and a natural-language Dialplan Assistant.
-- **Call Center & Reports** — live queues, wallboard, breaks, callbacks, listen/whisper/barge, call journey timelines, and PDF/XLSX exports.
-- **Unified Communications** — in-browser WebRTC softphone (with attended transfer consultation & searchable target picker), SFU video meetings with guest links, always-on Go WebSocket chat (`window.AiPBXChat` + operator mini-chat), live Contacts & Favorites, and native Android & iOS apps.
+- **Built-in AI** — Cascade (Deepgram streaming STT → LLM → TTS) and Realtime voice agents (ARI/AudioSocket), appointment booking with clash checks, Knowledge Base RAG, local CPU TTS (EMA, Piper, Kokoro), voicemail summaries, call scoring, and a natural-language Dialplan Assistant.
+- **Call Center & Reports** — live queues, customizable multi-column masonry layouts (`/dashboard`, `/cc-agent`, `/cc-board`), breaks, callbacks, listen/whisper/barge, call journey timelines, and PDF/XLSX exports.
+- **Unified Communications** — in-browser WebRTC softphone (with attended transfer consultation & searchable target picker), SFU video meetings with guest links, always-on Go WebSocket chat with group voice/video calls and message deletion (`#15`), live Contacts & internal/external Favorites, website call widget + WordPress plugin (`#14`), and native Android & iOS apps.
 - **Single-Port Multiplexing** — Nginx ALPN/SNI on port `443` (or a custom HTTPS port) serves HTTPS, WebRTC (`WSS`), `TURNS`, and `SIP-TLS` cleanly behind strict firewalls, with Nginx `preread_buffer_size 32k;` supporting hybrid post-quantum key shares.
 - **Enterprise Auth & Integrations** — Google, Microsoft Entra ID, OIDC, SAML 2.0, LDAP, REST API v1 (OpenAPI 3.1), signed webhooks, Odoo, ERPNext/Frappe, and community plugins.
 
@@ -99,7 +99,7 @@ Updates can also be triggered from **System → System Update** in the portal.
 - **Diagnostics & Health:** Live `.pcap` SIP capture + interactive ladder diagrams (`aipbx-signaling`), one-click masked diagnostic bundle (`aipbx-diag`), RTCP call quality, 28 automated health checks (including post-quantum TLS `tls_pqc`, encrypted remote backups, and opt-in desk-phone registration checks), and failed-registration alarms.
 - **Privacy & Compliance (`/privacy`):** Opt-in presets for KVKK, GDPR, HIPAA, PCI-DSS, FCC/CCPA; pre-call DTMF opt-in/opt-out, periodic recording beep, PII redaction, retention purge, SAR export / erasure, and Cloud AI lock. See [docs/privacy.md](docs/privacy.md).
 - **Security & Optional PQC:** TOTP 2FA, WebAuthn Passkeys, SSO (Google, Microsoft, OIDC, SAML 2.0), RBAC, Fail2ban (following custom SIP ports), Let's Encrypt certificates, configurable Post-Quantum Cryptography (`X25519MLKEM768` hybrid TLS, PQ `age` offsite backups, WireGuard PSK rotation, per-transport `tlsv1_3` SIP-TLS), containerless per-plugin `systemd` + Unix-socket isolation, `SecretBox` encryption at rest, systemd Apache sandboxing, and `aipbx-priv` least-privilege helper. See [docs/post-quantum-cryptography.md](docs/post-quantum-cryptography.md) and [docs/plugin-isolation.md](docs/plugin-isolation.md).
-- **24 Languages:** Full portal parity across 24 languages (`7,669` keys) plus complete Turkish Asterisk prompt packs (`asterisk-core-sounds-tr`).
+- **24 Languages:** Full portal parity across 24 languages (`8,273` keys) plus complete Turkish Asterisk prompt packs (`asterisk-core-sounds-tr`).
 
 ---
 

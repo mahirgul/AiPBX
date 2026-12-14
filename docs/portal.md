@@ -8,7 +8,7 @@
   open **System → Appearance → Logo & Icon** and set **Sidebar layout** to **Single menu**.
   The saved layout applies to everyone who signs in to the portal. Menu entries follow each user's permissions.
 - **Menu search:** The search field at the top of the sidebar filters navigation entries as you type and presses <kbd>Enter</kbd> to send a query straight to **PBX Assistant** when enabled.
-- **Live Contacts, Chat & WebPhone:** Users can browse real-time extension availability and favorites on **Contacts** (`/contacts`), open the floating always-on **Chat** drawer (`window.AiPBXChat`) from any portal view, and make attended consultation transfers (`Consult` + searchable extension/phonebook target picker) from the header WebPhone.
+- **Live Contacts, Chat & WebPhone:** Users can browse real-time extension availability and shared internal/external favorite numbers on **Contacts** (`/contacts`), open the floating always-on **Chat** drawer (`window.AiPBXChat`) from any portal view (supporting group voice/video calls with configurable participant limits and audited message/attachment deletion), and make attended consultation transfers (`Consult` + searchable extension/phonebook target picker) from the header WebPhone.
 - **Help:** every page explains itself behind the **?** button in its title bar.
 - **Light or dark:** the theme button at the bottom of the menu. **System → Appearance** sets the
   default theme (sign-in page and users who have not chosen) and can use one theme for everyone.
@@ -22,6 +22,11 @@
 refreshed every 5 seconds), the server's metrics and **Services**: every service of the server with
 its state and a **Restart** button. **PBX Reload** reloads the dialplan and PJSIP without dropping
 calls; restarting Asterisk ends every call, and the page asks first.
+
+**Customizable card layouts (`/dashboard`, `/cc-agent`, `/cc-board`):** Click the grid layout icon in
+the page header to choose `1`, `2`, `3`, or `4` columns (default `2`), toggle individual cards on or
+off, set each card's column width (`1..4`), and reorder cards via drag-and-drop or arrow buttons.
+Preferences are saved per browser in `localStorage` and apply in place without dropping active calls.
 
 ## Saving and applying changes
 

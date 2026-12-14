@@ -385,3 +385,8 @@ If the caller hangs up during the announcement, the destination is not reached.
 Measured on the CI VM: a 97-character text with a lookup was ready in 0.47–0.7 s and played as
 6.1 s of speech; the recorded call, transcribed with Vosk, read "ahmet yılmaz borcunuz bin iki yüz
 otuz dört lira elli kuruş son ödeme tarihi on beş ekim".
+
+## Streaming STT & Appointment Tools
+
+- **Deepgram streaming endpointing:** When Deepgram WebSocket streaming STT is active, `CallTurn` listens for `speech_final` and `UtteranceEnd` (`utterance_end_ms=1000`) signals to end caller turns immediately without waiting out the full silence timeout.
+- **Appointment booking tools:** Voice agents can check open slots and manage bookings in `pbx_appointments` via `AppointmentService` (using transactional `FOR UPDATE` clash checks) through four built-in tools: `appointment_check_availability`, `appointment_book`, `appointment_list`, and `appointment_cancel`.
