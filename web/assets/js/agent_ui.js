@@ -49,37 +49,36 @@ function renderAgentQueues(data, container) {
 
         // Membership (in_queue) and device state (device_offline) are shown separately.
         // Even if the WebRTC registration drops briefly after F5, the agent stays a MEMBER of the queue.
-        const statusTag = !q.in_queue
-            ? '<span class="badge badge-secondary">' + __('js.agent.inactive') + '</span>'
-            : (q.is_paused
-                ? '<span class="badge badge-warning">' + __('js.cc.paused') + '</span>'
-                : (q.device_offline
-                    ? '<span class="badge badge-info">' + __('js.agent.device_offline') + '</span>'
-                    : '<span class="badge badge-success">' + __('js.agent.active') + '</span>'));
+        let statusDotClass = 'is-available';
+        let statusText = __('js.agent.active');
+        if (!q.in_queue) {
+            statusDotClass = 'is-offline';
+            statusText = __('js.agent.inactive');
+        } else if (q.is_paused) {
+            statusDotClass = 'is-ringing';
+            statusText = __('js.cc.paused');
+        } else if (q.device_offline) {
+            statusDotClass = 'is-busy';
+            statusText = __('js.agent.device_offline');
+        }
 
-        // queue_name is currently limited to [a-zA-Z0-9_-] in QueueService
-        // (not exploitable), but for the JS-string context inside onclick
-        // the right tool is escapeJsAttr, not escapeHtml — used
-        // consistently here too for defence in depth (found in the
-        // 2026-08-21 audit).
         const safeQueueName = escapeJsAttr(q.queue_name);
+        const queueTitle = q.title || q.queue_name;
+        const queueTip = queueTitle !== q.queue_name
+            ? `${queueTitle} (${q.queue_name}) · ${statusText}`
+            : `${queueTitle} · ${statusText}`;
+
         const btnAction = q.is_static
-            ? `<span class="badge badge-info" title="${__('js.agent.static_title')}"><i class="fas fa-thumbtack"></i> ${__('js.agent.static')}</span>`
+            ? `<span class="cc-queue-static-ico" data-tip="${escapeHtml(__('js.agent.static_title'))}" aria-label="${escapeHtml(__('js.agent.static'))}"><i class="fas fa-thumbtack"></i></span>`
             : q.in_queue
-            ? `<button class="btn btn-danger btn-xs" onclick="toggleQueueStatus('${safeQueueName}', 0)" title="${__('js.agent.leave_title')}"><i class="fas fa-sign-out-alt"></i> ${__('js.agent.leave')}</button>`
-            : `<button class="btn btn-success btn-xs" onclick="toggleQueueStatus('${safeQueueName}', 1)" title="${__('js.agent.join_title')}"><i class="fas fa-sign-in-alt"></i> ${__('js.agent.join')}</button>`;
+            ? `<button type="button" class="btn btn-icon btn-danger btn-xs" onclick="toggleQueueStatus('${safeQueueName}', 0)" data-tip="${escapeHtml(__('js.agent.leave_title'))}" aria-label="${escapeHtml(__('js.agent.leave'))}"><i class="fas fa-sign-out-alt"></i></button>`
+            : `<button type="button" class="btn btn-icon btn-success btn-xs" onclick="toggleQueueStatus('${safeQueueName}', 1)" data-tip="${escapeHtml(__('js.agent.join_title'))}" aria-label="${escapeHtml(__('js.agent.join'))}"><i class="fas fa-sign-in-alt"></i></button>`;
 
         html += `
             <div class="cc-agent-queue-summary">
-                <div class="u-d-flex u-ai-center u-gap-6 u-of-hidden u-nowrap u-flex-1">
-                    <div title="${escapeHtml(q.title || q.queue_name)} (${escapeHtml(q.queue_name)})" class="u-fw-700 u-text-main u-fs-11 u-text-overflow-ellipsis u-of-hidden">
-                        🎧 ${escapeHtml(q.title || q.queue_name)}
-                    </div>
-                    ${statusTag}
-                </div>
-                <div class="u-flex-shrink-0">
-                    ${btnAction}
-                </div>
+                <span class="op-dot ${statusDotClass}" data-tip="${escapeHtml(statusText)}" aria-label="${escapeHtml(statusText)}"></span>
+                <span class="cc-queue-name" data-tip="${escapeHtml(queueTip)}">${escapeHtml(queueTitle)}</span>
+                ${btnAction}
             </div>
         `;
     });
