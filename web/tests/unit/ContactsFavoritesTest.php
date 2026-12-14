@@ -78,4 +78,23 @@ final class ContactsFavoritesTest extends TestCase
             }
         }
     }
+
+    public function testToggleExternalFavoriteAndListing(): void
+    {
+        $this->assertNull(MyPhoneRepository::toggleExternalFavorite($this->ownerId, '1'));
+        $added = MyPhoneRepository::toggleExternalFavorite($this->ownerId, '+90 532 111 22 33', 'Kemal ERP');
+        $this->assertNotNull($added);
+        $this->assertTrue($added['is_favorite']);
+        $this->assertSame('+905321112233', $added['number']);
+
+        $list = MyPhoneRepository::getExternalFavorites($this->ownerId);
+        $this->assertCount(1, $list);
+        $this->assertSame('+905321112233', $list[0]['number']);
+        $this->assertSame('Kemal ERP', $list[0]['label']);
+
+        $removed = MyPhoneRepository::toggleExternalFavorite($this->ownerId, '+905321112233', '');
+        $this->assertNotNull($removed);
+        $this->assertFalse($removed['is_favorite']);
+        $this->assertSame([], MyPhoneRepository::getExternalFavorites($this->ownerId));
+    }
 }

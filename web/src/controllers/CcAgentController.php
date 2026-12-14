@@ -20,6 +20,7 @@ class CcAgentController extends BaseController
         }
 
         $page['extra_js'] = '<script>window.AGENT_EXT = ' . json_encode((string) $agent_ext) . ';</script>'
+            . '<script src="' . asset('/assets/js/card_grid_layout.js') . '"></script>'
             . '<script src="' . asset('/assets/js/agent_ui.js') . '"></script>';
 
         static::renderPage('cc_agent/index', [], $page);

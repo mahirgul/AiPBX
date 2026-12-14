@@ -1,10 +1,12 @@
 <?php
-// The agent's call history: my_cdrs
+// The agent's call history (my_cdrs) and recent contacts (recent_contacts)
 if (!defined('CC_DISPATCH_ACTIVE')) { http_response_code(403); exit; }
 
 if ($action === 'my_cdrs') {
     $can_listen = ($user['role'] === 'admin' || !empty($user['can_listen_recordings']));
     $can_view_all = ($user['role'] === 'admin' || !empty($user['can_view_all_cdrs']));
+    $page = max(1, (int) ($_GET['page'] ?? $_POST['page'] ?? 1));
+    $per_page = max(1, min(50, (int) ($_GET['per_page'] ?? $_POST['per_page'] ?? 10)));
 
     // Link the "pending" note entered during the active call (by agent_extension, call_id IS NULL)
     // to this agent's most recently finished call (its CDR). A pending note entered in the last
@@ -12,9 +14,6 @@ if ($action === 'my_cdrs') {
     $can_claim_note = (array_diff(userRoles(), ['read_only_admin']) !== [])
         && verifyCSRFToken($_SERVER['HTTP_X_CSRF_TOKEN'] ?? $_POST['csrf_token'] ?? $_GET['csrf_token'] ?? '');
     if (!empty($user_ext) && $can_claim_note) {
-        // agent_extension can now also show the CALLED side on calls not
-        // routed through a queue (see the cdrs view update) — calls this agent
-        // started show up in caller_num, so both are checked.
         $stmt_last_cdr = $db->prepare('SELECT call_id FROM cdrs WHERE (agent_extension = ? OR caller_num = ?) AND call_id IS NOT NULL ORDER BY start_time DESC LIMIT 1');
         $stmt_last_cdr->execute([$user_ext, $user_ext]);
         $last_call_id = $stmt_last_cdr->fetchColumn();
@@ -25,16 +24,33 @@ if ($action === 'my_cdrs') {
         }
     }
 
-    // The see-everything permission (admin / can_view_all_cdrs) used to be
-    // computed and never used; and everyone without an extension saw ALL records.
     if ($can_view_all) {
-        $stmt = $db->prepare('SELECT id, call_id, start_time, caller_num, agent_extension, agent_name, duration, billsec, status, recording_path FROM cdrs ORDER BY start_time DESC LIMIT 30');
+        $total = (int) getDB()->query('SELECT COUNT(*) FROM cdrs')->fetchColumn();
+        $total_pages = max(1, (int) ceil($total / $per_page));
+        $page = min($page, $total_pages);
+        $offset = ($page - 1) * $per_page;
+        $stmt = $db->prepare("SELECT id, call_id, start_time, caller_num, agent_extension, agent_name, duration, billsec, status, recording_path FROM cdrs ORDER BY start_time DESC LIMIT {$per_page} OFFSET {$offset}");
         $stmt->execute();
     } elseif (empty($user_ext)) {
-        echo json_encode(['success' => true, 'cdrs' => [], 'can_listen_recordings' => $can_listen, 'can_view_all_cdrs' => false]);
+        echo json_encode([
+            'success' => true,
+            'cdrs' => [],
+            'page' => 1,
+            'per_page' => $per_page,
+            'total' => 0,
+            'total_pages' => 1,
+            'can_listen_recordings' => $can_listen,
+            'can_view_all_cdrs' => false,
+        ]);
         exit;
     } else {
-        $stmt = $db->prepare('SELECT id, call_id, start_time, caller_num, agent_extension, agent_name, duration, billsec, status, recording_path FROM cdrs WHERE (agent_extension = ? OR caller_num = ?) ORDER BY start_time DESC LIMIT 30');
+        $cnt = getDB()->prepare('SELECT COUNT(*) FROM cdrs WHERE (agent_extension = ? OR caller_num = ?)');
+        $cnt->execute([$user_ext, $user_ext]);
+        $total = (int) $cnt->fetchColumn();
+        $total_pages = max(1, (int) ceil($total / $per_page));
+        $page = min($page, $total_pages);
+        $offset = ($page - 1) * $per_page;
+        $stmt = $db->prepare("SELECT id, call_id, start_time, caller_num, agent_extension, agent_name, duration, billsec, status, recording_path FROM cdrs WHERE (agent_extension = ? OR caller_num = ?) ORDER BY start_time DESC LIMIT {$per_page} OFFSET {$offset}");
         $stmt->execute([$user_ext, $user_ext]);
     }
     $cdrs = $stmt->fetchAll();
@@ -48,6 +64,97 @@ if ($action === 'my_cdrs') {
     }
     unset($c);
 
-    echo json_encode(['success' => true, 'cdrs' => $cdrs, 'can_listen_recordings' => $can_listen, 'can_view_all_cdrs' => $can_view_all]);
+    echo json_encode([
+        'success' => true,
+        'cdrs' => $cdrs,
+        'page' => $page,
+        'per_page' => $per_page,
+        'total' => $total,
+        'total_pages' => $total_pages,
+        'can_listen_recordings' => $can_listen,
+        'can_view_all_cdrs' => $can_view_all,
+    ]);
+    exit;
+}
+
+if ($action === 'recent_contacts') {
+    $can_view_all = ($user['role'] === 'admin' || !empty($user['can_view_all_cdrs']));
+    $limit = max(1, min(50, (int) ($_GET['limit'] ?? 30)));
+
+    $pdo = getDB();
+    if (!empty($user_ext)) {
+        $stmt = $pdo->prepare('SELECT caller_num, agent_extension, start_time FROM cdrs WHERE (agent_extension = ? OR caller_num = ?) ORDER BY start_time DESC LIMIT 200');
+        $stmt->execute([$user_ext, $user_ext]);
+    } elseif ($can_view_all) {
+        $stmt = $pdo->prepare('SELECT caller_num, agent_extension, start_time FROM cdrs ORDER BY start_time DESC LIMIT 200');
+        $stmt->execute();
+    } else {
+        echo json_encode(['success' => true, 'contacts' => []]);
+        exit;
+    }
+
+    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+    // Preload active internal extensions map for O(1) lookup
+    $extMap = [];
+    foreach ($pdo->query("SELECT extension, full_name FROM sys_users WHERE extension IS NOT NULL AND extension != '' AND is_active = 1")->fetchAll(PDO::FETCH_ASSOC) as $uRow) {
+        $extMap[(string) $uRow['extension']] = (string) ($uRow['full_name'] ?: $uRow['extension']);
+    }
+
+    $seen = [];
+    $contacts = [];
+    foreach ($rows as $row) {
+        $caller = trim((string) ($row['caller_num'] ?? ''));
+        $agent = trim((string) ($row['agent_extension'] ?? ''));
+        if (!empty($user_ext)) {
+            $peer = ($caller === (string) $user_ext) ? $agent : $caller;
+        } else {
+            $peer = $caller !== '' ? $caller : $agent;
+        }
+        $peer = trim($peer);
+        if ($peer === '' || $peer === (string) $user_ext) {
+            continue;
+        }
+        $lower = strtolower($peer);
+        if (in_array($lower, ['unknown', 'anonymous', 'restricted', 'private', 's'], true)) {
+            continue;
+        }
+        $norm = preg_replace('/[^0-9+*#]/', '', $peer) ?? '';
+        if ($norm === '' || isset($seen[$norm])) {
+            continue;
+        }
+        $seen[$norm] = true;
+
+        $isExt = isset($extMap[$norm]);
+        $name = '';
+        $sub = '';
+        if ($isExt) {
+            $name = $extMap[$norm];
+            $sub = $norm;
+        } else {
+            $pb = PhonebookService::findByNumber($peer);
+            if ($pb !== null) {
+                $name = trim((string) ($pb['display_name'] ?? ''));
+                $company = trim((string) ($pb['company'] ?? ''));
+                $sub = $company !== '' ? ($company . ' · ' . $peer) : $peer;
+            }
+        }
+        if ($name === '') {
+            $name = $peer;
+        }
+
+        $contacts[] = [
+            'number' => $peer,
+            'name' => $name,
+            'sub' => $sub,
+            'is_ext' => $isExt,
+            'last_at' => (string) ($row['start_time'] ?? ''),
+        ];
+        if (count($contacts) >= $limit) {
+            break;
+        }
+    }
+
+    echo json_encode(['success' => true, 'contacts' => $contacts]);
     exit;
 }

@@ -5,6 +5,9 @@
  */
 var agentPageState;
 var agentVisibilityBound;
+var agentCdrPage = 1;
+var agentCdrTotalPages = 1;
+var ccAgentLayout = null;
 
 function renderAgentCallbacks(data) {
     const body = document.getElementById('callbacks-tbody');
@@ -188,12 +191,25 @@ function pickupCall(channel) {
     });
 }
 
-function loadCdrs() {
+function updateCdrPager(page, totalPages) {
+    agentCdrPage = Math.max(1, Number(page) || 1);
+    agentCdrTotalPages = Math.max(1, Number(totalPages) || 1);
+    const info = document.getElementById('cdr-page-info');
+    if (info) info.textContent = agentCdrPage + ' / ' + agentCdrTotalPages;
+    const prev = document.getElementById('cdr-prev-btn');
+    if (prev) prev.disabled = agentCdrPage <= 1;
+    const next = document.getElementById('cdr-next-btn');
+    if (next) next.disabled = agentCdrPage >= agentCdrTotalPages;
+}
+
+function loadCdrs(page) {
     const tbody = document.getElementById('agent-cdr-table');
     if (!tbody) return;
+    const targetPage = Math.max(1, Number(page || agentCdrPage) || 1);
 
-    UIHelper.ccGet('my_cdrs')
+    UIHelper.ccGet('my_cdrs', '&page=' + targetPage + '&per_page=10')
         .then(data => {
+            updateCdrPager(data.page || targetPage, data.total_pages || 1);
             if (!data.success || !data.cdrs || data.cdrs.length === 0) {
                 tbody.innerHTML = '<tr><td colspan="6" class="u-text-center u-muted u-p-20">' + __('js.agent.no_cdr') + '</td></tr>';
                 return;
@@ -309,9 +325,58 @@ function submitCallNote() {
 // escapeHtml is provided by ui_helper.js (loaded globally via header.php)
 
 
+// --- Customizable Multi-Column, Card Visibility, Span & Order Layout (CardGridLayout) ---
+function ensureCcAgentLayout() {
+    if (!ccAgentLayout && window.CardGridLayout) {
+        ccAgentLayout = window.CardGridLayout.create({
+            storageKey: 'aipbx_cc_agent_layout_v1',
+            gridId: 'cc-agent-cards',
+            modalId: 'ccLayoutModal',
+            colsWrapId: 'cc-layout-cols',
+            listId: 'cc-order-list',
+            defaultCols: 2,
+            defaultOrder: ['queues', 'favorites', 'recent_contacts', 'recent_chats', 'live_monitor', 'callbacks', 'recent_calls'],
+            defaultSpans: { queues: 2, favorites: 1, recent_contacts: 1, recent_chats: 1, live_monitor: 2, callbacks: 2, recent_calls: 2 },
+            onSave: () => {
+                if (typeof refreshAgentState === 'function') refreshAgentState();
+                if (typeof loadCdrs === 'function') loadCdrs(agentCdrPage);
+                const rcRefresh = document.getElementById('op-recent-contacts-refresh');
+                if (rcRefresh) rcRefresh.click();
+            }
+        });
+    }
+    return ccAgentLayout;
+}
+
+function applyCcAgentLayout() {
+    const l = ensureCcAgentLayout();
+    if (l) l.apply();
+}
+
+function openCcLayoutModal() {
+    const l = ensureCcAgentLayout();
+    if (l) l.openModal();
+}
+
+function closeCcLayoutModal() {
+    const l = ensureCcAgentLayout();
+    if (l) l.closeModal();
+}
+
+function saveCcLayoutModal() {
+    const l = ensureCcAgentLayout();
+    if (l) l.saveModal();
+}
+
+function resetCcLayoutModal() {
+    const l = ensureCcAgentLayout();
+    if (l) l.resetModal();
+}
+
 function initAgentPage() {
     const root = document.getElementById('agent-queues-list');
     if (!root || root === agentPageState?.root) return;
+    applyCcAgentLayout();
     clearTimeout(agentPageState?.timer);
     const state = { root, failures: 0, etag: '', timer: null, loading: false, refreshQueued: false };
     agentPageState = state;
@@ -326,7 +391,7 @@ function initAgentPage() {
     } else {
         refresh();
     }
-    loadCdrs();
+    loadCdrs(1);
     setTimeout(refresh, 1500);
     setTimeout(refresh, 3000);
 

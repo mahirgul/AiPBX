@@ -23,6 +23,7 @@ class ContactsController extends BaseController
             'user' => $user,
             'currentUserId' => $userId,
             'contacts' => $snapshot['contacts'],
+            'externalFavorites' => MyPhoneRepository::getExternalFavorites($userId),
             'counts' => $snapshot['counts'],
             'canChat' => hasModulePermission('chat', 'view'),
         ], ['title' => $page_title]);
