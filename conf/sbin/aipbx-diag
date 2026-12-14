@@ -326,28 +326,36 @@ def window_sql(start, end):
     return fmt(start - 60), fmt(end + 60)
 
 
-def build_zip(start, end, minutes, opts=None):
+def build_zip(start, end, minutes, opts=None, snapshot_mode=False):
     opts = {**DEFAULT_OPTS, **(opts or {})}
     t_from, t_to = window_sql(start, end)
-    name = 'aipbx-diag-' + datetime.datetime.fromtimestamp(start).strftime('%Y%m%d-%H%M%S') + '.zip'
+    name = 'aipbx-diag-' + datetime.datetime.fromtimestamp(end if snapshot_mode else start).strftime('%Y%m%d-%H%M%S') + '.zip'
     path = os.path.join(DIR, name)
     version = open('/opt/aipbx/VERSION').read().strip() if os.path.exists('/opt/aipbx/VERSION') else '?'
     files = {}
 
     included = [k for k in OPT_KEYS if opts.get(k)]
     rtp_note = 'Includes RTP audio packets (speech).' if opts.get('rtp_pcap') else 'No recordings, voicemail or faxes.'
+    mode_label = 'AiPBX retrospective diagnostic snapshot' if snapshot_mode else 'AiPBX problem recording'
     files['README.txt'] = (
-        f'AiPBX problem recording\nVersion: {version}\n'
-        f'From {t_from} to {t_to} (server time, {time.strftime("%Z")}), {minutes} min at most\n'
+        f'{mode_label}\nVersion: {version}\n'
+        f'From {t_from} to {t_to} (server time, {time.strftime("%Z")}), {minutes} min window\n'
         f'Options: {", ".join(included)}\n\n'
         'Secrets, tokens and credentials are masked; phone numbers of 7+ digits have their last 5 digits masked.\n'
         f'{rtp_note}\n')
 
     if opts['asterisk_log']:
         log = ''
-        if os.path.exists(LOG):
+        if not snapshot_mode and os.path.exists(LOG):
             with open(LOG, errors='replace') as f:
                 log = f.read(MAX_LOG)
+        elif snapshot_mode:
+            chunks = []
+            for cand in ('/var/log/asterisk/full', '/var/log/asterisk/messages.log', '/var/log/asterisk/messages'):
+                body = _read_regular_nofollow(cand, max_bytes=4 * 1024 * 1024, tail_lines=8000)
+                if body:
+                    chunks.append(section(cand, body))
+            log = ''.join(chunks)
         files['asterisk.log'] = log or '(nothing was logged)\n'
 
     if opts['calls']:
@@ -557,6 +565,22 @@ def cmd_status(_args):
                       'minutes': state.get('minutes'), 'options': state.get('options'), 'zips': zips()}))
 
 
+def cmd_snapshot(args):
+    hours = int(args.get('hours', '24')) if args.get('hours', '24').isdigit() else 24
+    hours = max(1, min(168, hours))
+    opts = {k: (k != 'rtp_pcap') for k in OPT_KEYS}
+    for k in OPT_KEYS:
+        if k in args:
+            opts[k] = (args[k] == '1')
+    opts['rtp_pcap'] = False  # RTP audio cannot be captured retroactively
+    os.makedirs(DIR, mode=0o750, exist_ok=True)
+    end = int(time.time())
+    start = end - hours * 3600
+    name = build_zip(start, end, hours * 60, opts, snapshot_mode=True)
+    prune()
+    print(json.dumps({'running': bool(load_state().get('running')), 'zip': name, 'hours': hours}))
+
+
 def cmd_delete(args):
     name = args.get('name', '')
     if not re.fullmatch(r'aipbx-diag-\d{8}-\d{6}\.zip', name):
@@ -569,12 +593,13 @@ def cmd_delete(args):
 
 
 COMMANDS = {'start': (cmd_start, {'minutes', *OPT_KEYS}), 'stop': (cmd_stop, set()),
+            'snapshot': (cmd_snapshot, {'hours', *OPT_KEYS}),
             'status': (cmd_status, set()), 'delete': (cmd_delete, {'name'})}
 
 
 def main(argv):
     if not argv or argv[0] not in COMMANDS:
-        raise Refused('usage: aipbx-diag start|stop|status|delete')
+        raise Refused('usage: aipbx-diag start|stop|snapshot|status|delete')
     fn, allowed = COMMANDS[argv[0]]
     args = {}
     for item in argv[1:]:
@@ -584,7 +609,7 @@ def main(argv):
         args[key] = value
     if os.geteuid() != 0:
         raise Refused('must run as root')
-    if argv[0] in ('start', 'stop'):
+    if argv[0] in ('start', 'stop', 'snapshot'):
         lock_fd = os.open('/run/aipbx-diag.lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
         with os.fdopen(lock_fd, 'rb') as lock:
             st = os.fstat(lock.fileno())

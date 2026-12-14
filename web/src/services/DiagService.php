@@ -65,6 +65,27 @@ final class DiagService
         });
     }
 
+    public static function snapshot(array $data): array
+    {
+        return PBXHelper::handleAction($data['csrf_token'] ?? '', function () use ($data) {
+            $hours = max(1, min(168, (int) ($data['snapshot_hours'] ?? 24)));
+            $args = ['snapshot', 'hours=' . $hours];
+            foreach (self::OPT_KEYS as $k) {
+                if ($k === 'rtp_pcap') {
+                    $args[] = 'rtp_pcap=0';
+                    continue;
+                }
+                // Include sys_logs by default for retrospective snapshots unless explicitly unchecked.
+                $val = isset($data['opt_' . $k]) ? (!empty($data['opt_' . $k]) ? '1' : '0') : ($k === 'sys_logs' ? '1' : '0');
+                $args[] = $k . '=' . $val;
+            }
+            $out = json_decode(self::helper($args), true);
+            $zip = (string) ($out['zip'] ?? '');
+            writeAuditLog('system', 'diag', 'snapshot', "Diagnostic snapshot created ({$hours}h)" . ($zip !== '' ? ": {$zip}" : ''), 'create', $_SESSION['user_id'] ?? null);
+            return sprintf(t('diag.snapshot_done'), $zip, $hours);
+        });
+    }
+
     public static function delete(array $data): array
     {
         return PBXHelper::handleAction($data['csrf_token'] ?? '', function () use ($data) {
