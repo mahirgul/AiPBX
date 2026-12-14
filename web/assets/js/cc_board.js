@@ -235,6 +235,7 @@ function renderAgentsStatus(agents, queueFilter) {
         filtered = filtered.filter(a =>
             String(a.extension || '').toLowerCase().includes(q) ||
             String(a.full_name || a.name || '').toLowerCase().includes(q) ||
+            String(a.queue_title || a.queue_name || '').toLowerCase().includes(q) ||
             String(a.pause_reason || '').toLowerCase().includes(q)
         );
     }
@@ -243,7 +244,7 @@ function renderAgentsStatus(agents, queueFilter) {
     const pageRows = paginateBoardRows('agents', filtered);
 
     if (!pageRows.length) {
-        tbody.innerHTML = '<tr><td colspan="' + (CAN_SPY ? 5 : 4) + '" class="text-center text-muted u-p-24"><i class="fas fa-info-circle u-mr-6"></i> ' + __('js.cc.no_agents') + '</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="' + (CAN_SPY ? 6 : 5) + '" class="text-center text-muted u-p-24"><i class="fas fa-info-circle u-mr-6"></i> ' + __('js.cc.no_agents') + '</td></tr>';
         return;
     }
 
@@ -281,10 +282,12 @@ function renderAgentsStatus(agents, queueFilter) {
                 </div>`;
         }
 
+        const qLabel = a.queue_title || a.queue_name || '-';
         html += `
             <tr>
                 <td class="u-fw-700 u-mono u-text-main u-fs-13">${escapeHtml(a.extension)}</td>
                 <td class="u-fw-600">${escapeHtml(a.full_name || a.extension)}</td>
+                <td><span class="badge badge-info">${escapeHtml(qLabel)}</span></td>
                 <td class="u-nowrap">${statusBadge}</td>
                 <td class="u-fs-12">${detail}</td>
                 ${CAN_SPY ? `<td class="text-right u-nowrap">${actions}</td>` : ''}
