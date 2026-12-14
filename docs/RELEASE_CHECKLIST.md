@@ -23,8 +23,8 @@ Run `bash scripts/pre_release_check.sh` before tagging or publishing any release
   2. Verify `requires_aipbx` in `plugin.json` matches any new core API/schema dependency (`>= 1.82.29` for `migrations/versions.json`).
   3. Run `python3 scripts/check_plugins.py` and the plugin's test suite before publishing the catalog.
 
-## 5. Monthly Release Cadence & Patch Policy
-- **Planned monthly releases (`v1.X.0`):** Starting after `v1.84.0`, regular releases ship on a **monthly cadence** only after soaking on local and live canary servers with log review (`messages.log`, PHP/Nginx, `aipbx-priv`, plugin runners) and passing all automated gates.
+## 5. Weekly Release Cadence & Patch Policy
+- **Planned weekly releases (`v1.X.0`):** Regular releases ship every **Friday at 20:00** (local time). Development, soaking, and testing run throughout the week leading up to Friday on local and live canary servers with log review (`messages.log`, PHP/Apache/Nginx, `aipbx-priv`, plugin runners) and passing all automated gates before tagging.
 - **Out-of-band patch releases (`v1.X.Y`):** Reserved strictly for urgent security vulnerabilities, data-loss risks, or live call/upgrade regressions — never for unbaked feature additions.
 - **Stabilization priority:** Prioritize incoming issues, community PRs, log-noise elimination, and incremental simplification of large files over expanding feature surface.
 
