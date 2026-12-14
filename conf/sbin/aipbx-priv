@@ -284,7 +284,7 @@ case "$cmd" in
         # diag start [minutes=N]|stop|status|delete name=FILE — the problem recording of
         # System -> Health checks. aipbx-diag checks every value itself.
         case "${1:-}" in
-            start|stop|status|delete) ;;
+            start|stop|snapshot|status|delete) ;;
             *) die "unknown diag command: ${1:-<empty>}" ;;
         esac
         exec /usr/local/sbin/aipbx-diag "$@"

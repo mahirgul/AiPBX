@@ -19,6 +19,14 @@ $diag = $diag ?? ['running' => false, 'zips' => []];
                 <input type="number" name="minutes" id="diag_minutes" min="1" max="60" value="15" class="form-control form-control-sm u-w-110">
                 <span class="u-fs-12 u-muted">(1–60)</span>
                 <button type="submit" name="diag_start" value="1" class="btn btn-danger btn-sm"><i class="fas fa-circle"></i> <?php echo t('diag.start'); ?></button>
+                <span class="u-muted u-fs-12">|</span>
+                <select name="snapshot_hours" id="diag_snapshot_hours" class="form-control form-control-sm u-w-110" aria-label="<?php echo h(t('diag.snapshot_hours')); ?>">
+                    <option value="1">1h</option>
+                    <option value="6">6h</option>
+                    <option value="24" selected>24h</option>
+                    <option value="72">72h</option>
+                </select>
+                <button type="submit" name="diag_snapshot" value="1" class="btn btn-primary btn-sm" data-tip="<?php echo h(t('diag.snapshot_tip')); ?>"><i class="fas fa-box-archive"></i> <?php echo t('diag.snapshot'); ?></button>
             </div>
             <div class="u-p-12 u-r-8 u-bd-1-solid-border-color u-bg-bg-sidebar u-mb-12">
                 <div class="u-fs-12 u-fw-600 u-mb-8"><?php echo t('diag.options_title'); ?></div>

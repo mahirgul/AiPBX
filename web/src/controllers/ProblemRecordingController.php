@@ -29,6 +29,7 @@ class ProblemRecordingController extends BaseController
         $notices ??= static::handlePost([
             'diag_start' => fn() => DiagService::start($_POST),
             'diag_stop' => fn() => DiagService::stop($_POST),
+            'diag_snapshot' => fn() => DiagService::snapshot($_POST),
             'diag_delete' => fn() => DiagService::delete($_POST),
         ]);
 
