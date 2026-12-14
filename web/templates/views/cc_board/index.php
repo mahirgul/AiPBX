@@ -162,12 +162,13 @@
             <?php echo uiTableOpen([
                 t('cc_supervisor.col_extension'),
                 t('cc_supervisor.col_agent_name'),
+                t('cc_supervisor.col_queue'),
                 t('cc_supervisor.col_status'),
                 t('cc_supervisor.col_pause_detail'),
                 $can_spy ? ['label' => t('common.actions'), 'class' => 'u-text-right'] : null,
             ], ['body_id' => 'sup-agents-tbody', 'search' => false]); ?>
                         <tr>
-                            <td colspan="<?php echo $can_spy ? 5 : 4; ?>" class="u-ta-center u-muted u-p-14 u-fs-12">
+                            <td colspan="<?php echo $can_spy ? 6 : 5; ?>" class="u-ta-center u-muted u-p-14 u-fs-12">
                                 <?php echo t('cc_supervisor.loading_agents'); ?>
                             </td>
                         </tr>
