@@ -16,7 +16,7 @@ $action = $_GET['action'] ?? $_POST['action'] ?? '';
 // pickup_call/save_call_note need admin/cc_agent/cc_manager.
 // (This role was designed as a "viewer"; being able to see the queue
 // monitoring/board pages must not mean those pages can START calls.)
-$READ_ONLY_SAFE_ACTIONS = ['live_ticket', 'agent_state', 'get_callbacks', 'get_status', 'break_status', 'get_queues', 'get_live_calls', 'get_supervisor_agents', 'get_board_stats', 'my_cdrs', 'get_call_note', 'get_pending_note'];
+$READ_ONLY_SAFE_ACTIONS = ['live_ticket', 'agent_state', 'get_callbacks', 'get_status', 'break_status', 'get_queues', 'get_live_calls', 'get_supervisor_agents', 'get_board_stats', 'my_cdrs', 'recent_contacts', 'get_call_note', 'get_pending_note'];
 $allowed_roles = ['admin', 'cc_agent', 'cc_manager'];
 if (in_array($action, $READ_ONLY_SAFE_ACTIONS, true)) {
     $allowed_roles[] = 'read_only_admin';
@@ -115,6 +115,7 @@ $ACTION_FILES = [
     'get_live_calls'        => 'agent_state.php',
     'get_board_stats'       => 'board.php',
     'my_cdrs'               => 'cdrs.php',
+    'recent_contacts'       => 'cdrs.php',
     'get_call_note'         => 'notes.php',
     'get_pending_note'      => 'notes.php',
     'save_call_note'        => 'notes.php',

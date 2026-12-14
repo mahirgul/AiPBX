@@ -15,14 +15,40 @@
     window._operatorPanelLoaded = true;
 
     const POLL_MS = 5000;
+    const PAGE_SIZE = 10;
     let pollTimer = null;
+    let pagerState = { fav: 1, rc: 1, rchat: 1 };
+
+    function paginateItems(prefix, items) {
+        const total = items.length;
+        const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+        let cur = Math.max(1, Math.min(totalPages, pagerState[prefix] || 1));
+        pagerState[prefix] = cur;
+        const wrap = document.getElementById(prefix + '-pager');
+        if (wrap) wrap.classList.toggle('op-hidden', total <= PAGE_SIZE);
+        const info = document.getElementById(prefix + '-page-info');
+        if (info) info.textContent = cur + ' / ' + totalPages;
+        const prev = document.getElementById(prefix + '-prev-btn');
+        if (prev) prev.disabled = cur <= 1;
+        const next = document.getElementById(prefix + '-next-btn');
+        if (next) next.disabled = cur >= totalPages;
+        const start = (cur - 1) * PAGE_SIZE;
+        return items.slice(start, start + PAGE_SIZE);
+    }
+    let allPresenceContacts = [];
+    let contactByExt = {};
     let favorites = [];
+    let externalFavorites = [];
+    let extFavMap = {};
+    let presenceByExt = {};
+    let recentContacts = [];
     let results = [];
     let resultIndex = -1;
     let searchTimer = null;
     let searchSeq = 0;
 
     const root = () => document.getElementById('operator-panel');
+    const cardsRoot = () => document.getElementById('cc-agent-root') || document.getElementById('cc-agent-cards') || root();
     const inCall = () => typeof window.headerPhoneCanTransfer === 'function' && window.headerPhoneCanTransfer();
     const canConsult = () => typeof window.headerConsultStart === 'function';
     const canChat = () => !!window.AiPBXChat;
@@ -51,6 +77,95 @@
         renderResults([], '');
     }
 
+    function normNum(num) {
+        return String(num || '').replace(/[^0-9+*#]/g, '');
+    }
+
+    function starButton(contact) {
+        if (!contact || !contact.id) return '';
+        const isFav = !!contact.is_favorite;
+        const tip = __(isFav ? 'js.contacts.unfavorite' : 'js.contacts.favorite');
+        return `<button type="button" class="op-btn op-btn-star${isFav ? ' is-favorite' : ''}" data-op="favorite" data-user-id="${Number(contact.id)}" data-tip="${escapeHtml(tip)}" aria-label="${escapeHtml(tip)}"><i class="${isFav ? 'fas' : 'far'} fa-star"></i></button>`;
+    }
+
+    function externalStarButton(number, label) {
+        const clean = normNum(number);
+        if (clean.length < 2) return '';
+        const isFav = !!extFavMap[clean];
+        const tip = __(isFav ? 'js.contacts.unfavorite' : 'js.contacts.favorite');
+        return `<button type="button" class="op-btn op-btn-star${isFav ? ' is-favorite' : ''}" data-op="favorite_ext" data-number="${escapeHtml(clean)}" data-label="${escapeHtml(label || '')}" data-tip="${escapeHtml(tip)}" aria-label="${escapeHtml(tip)}"><i class="${isFav ? 'fas' : 'far'} fa-star"></i></button>`;
+    }
+
+    async function toggleExternalFavorite(number, label, btn) {
+        const clean = normNum(number);
+        if (clean.length < 2) return;
+        if (btn) btn.disabled = true;
+        try {
+            const body = new FormData();
+            body.append('csrf_token', window.CSRF_TOKEN || '');
+            body.append('action', 'toggle_external_favorite');
+            body.append('number', clean);
+            body.append('label', label || '');
+            const res = await fetch('/api/contacts_presence.php', { method: 'POST', body, credentials: 'same-origin' });
+            const json = await res.json();
+            if (!json.success) {
+                if (window.notify) window.notify.error(json.error || __('js.common.connection_error'));
+                return;
+            }
+            if (json.is_favorite) {
+                if (!extFavMap[clean]) {
+                    const entry = { number: clean, label: json.label || label || '' };
+                    externalFavorites.push(entry);
+                    extFavMap[clean] = entry;
+                }
+            } else {
+                delete extFavMap[clean];
+                externalFavorites = externalFavorites.filter(x => normNum(x.number) !== clean);
+            }
+            renderFavorites();
+            renderRecentContacts();
+            const search = document.getElementById('operator-search');
+            if (search && search.value.trim() && results.length) {
+                renderResults(results, search.value.trim());
+            }
+        } catch (_) {
+            if (window.notify) window.notify.error(__('js.common.connection_error'));
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    }
+
+    async function toggleFavorite(userId, btn) {
+        if (!userId) return;
+        if (btn) btn.disabled = true;
+        try {
+            const body = new FormData();
+            body.append('csrf_token', window.CSRF_TOKEN || '');
+            body.append('action', 'toggle_favorite');
+            body.append('target_user_id', String(userId));
+            const res = await fetch('/api/contacts_presence.php', { method: 'POST', body, credentials: 'same-origin' });
+            const json = await res.json();
+            if (!json.success) {
+                if (window.notify) window.notify.error(json.error || __('js.common.connection_error'));
+                return;
+            }
+            const item = allPresenceContacts.find(c => Number(c.id) === Number(userId));
+            if (item) {
+                item.is_favorite = !!json.is_favorite;
+                favorites = allPresenceContacts.filter(c => c.is_favorite);
+            }
+            renderFavorites();
+            const search = document.getElementById('operator-search');
+            if (search && search.value.trim() && results.length) {
+                renderResults(results, search.value.trim());
+            }
+        } catch (_) {
+            if (window.notify) window.notify.error(__('js.common.connection_error'));
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    }
+
     function chatButton(ext) {
         if (!canChat() || !ext || String(ext) === String(window.AiPBXChat.ext)) return '';
         const dot = chatUnread[ext] ? `<span class="op-chat-dot">${chatUnread[ext] > 9 ? '9+' : chatUnread[ext]}</span>` : '';
@@ -74,21 +189,81 @@
         const box = document.getElementById('operator-favorites');
         if (!box) return;
         const hint = document.getElementById('operator-incall-hint');
-        if (hint) hint.style.display = inCall() ? '' : 'none';
-        if (!favorites.length) {
+        if (hint) hint.classList.toggle('op-hidden', !inCall());
+        if (!favorites.length && !externalFavorites.length) {
+            paginateItems('fav', []);
             box.innerHTML = `<div class="op-empty">${escapeHtml(__('js.operator.no_favorites'))}</div>`;
             return;
         }
-        box.innerHTML = favorites.map(c => {
-            const p = c.presence || 'unknown';
-            const dim = inCall() && p !== 'available' ? ' is-not-available' : '';
-            return `<div class="op-fav${dim}">
-                <span class="op-dot is-${escapeHtml(p)}"></span>
-                <div class="op-fav-text"><div class="op-fav-name" title="${escapeHtml(c.name)}">${escapeHtml(c.name)}</div>
-                <div class="op-fav-ext">${escapeHtml(c.extension)}</div></div>
-                <div class="op-actions">${chatButton(String(c.extension))}${buttons(String(c.extension))}</div>
+        const combined = favorites.map(c => ({ kind: 'internal', data: c }))
+            .concat(externalFavorites.map(ef => ({ kind: 'external', data: ef })));
+        const pageItems = paginateItems('fav', combined);
+        box.innerHTML = pageItems.map(item => {
+            if (item.kind === 'internal') {
+                const c = item.data;
+                const p = c.presence || 'unknown';
+                const dim = inCall() && p !== 'available' ? ' is-not-available' : '';
+                const ext = String(c.extension || '');
+                const display = c.name || ext;
+                const fullTip = c.name && ext && c.name !== ext ? `${c.name} (${ext})` : display;
+                return `<div class="op-fav${dim}">
+                    <span class="op-dot is-${escapeHtml(p)}"></span>
+                    <div class="op-fav-text"><div class="op-fav-name" data-tip="${escapeHtml(fullTip)}">${escapeHtml(display)}</div></div>
+                    <div class="op-actions">${starButton(c)}${chatButton(ext)}${buttons(ext)}</div>
+                </div>`;
+            }
+            const ef = item.data;
+            const num = String(ef.number || '');
+            const display = ef.label || num;
+            const fullTip = ef.label && num && ef.label !== num ? `${ef.label} (${num})` : num;
+            return `<div class="op-fav">
+                <i class="fas fa-globe op-ext-ico" aria-hidden="true"></i>
+                <div class="op-fav-text"><div class="op-fav-name" data-tip="${escapeHtml(fullTip)}">${escapeHtml(display)}</div></div>
+                <div class="op-actions">${externalStarButton(num, ef.label || '')}${buttons(num)}</div>
             </div>`;
         }).join('');
+    }
+
+    // ---- recent contacts (CDR + phonebook/extension match) ---------------
+    function renderRecentContacts() {
+        const box = document.getElementById('operator-recent-contacts');
+        if (!box) return;
+        if (!recentContacts.length) {
+            paginateItems('rc', []);
+            box.innerHTML = `<div class="op-empty">${escapeHtml(__('js.operator.no_recent_contacts'))}</div>`;
+            return;
+        }
+        const pageItems = paginateItems('rc', recentContacts);
+        box.innerHTML = pageItems.map(c => {
+            const num = String(c.number || '');
+            const isExt = !!c.is_ext;
+            const p = isExt ? (presenceByExt[num] || 'unknown') : 'unknown';
+            const dot = isExt ? `<span class="op-dot is-${escapeHtml(p)}"></span>` : '';
+            const display = c.name || num;
+            const fullTip = c.sub && c.sub !== display
+                ? `${display} (${c.sub})`
+                : (num && num !== display ? `${display} (${num})` : display);
+            const contact = isExt ? contactByExt[num] : null;
+            const star = isExt ? starButton(contact) : externalStarButton(num, display !== num ? display : '');
+            return `<div class="op-fav">
+                ${dot}
+                <div class="op-fav-text">
+                    <div class="op-fav-name" data-tip="${escapeHtml(fullTip)}">${escapeHtml(display)}</div>
+                </div>
+                <div class="op-actions">${star}${isExt ? chatButton(num) : ''}${buttons(num)}</div>
+            </div>`;
+        }).join('');
+    }
+
+    async function refreshRecentContacts() {
+        if (!root() || document.hidden) return;
+        if (!document.getElementById('operator-recent-contacts')) return;
+        try {
+            const json = await UIHelper.ccGet('recent_contacts');
+            if (!json || !json.success || !Array.isArray(json.contacts)) return;
+            recentContacts = json.contacts;
+            renderRecentContacts();
+        } catch (_) { /* next refresh retries */ }
     }
 
     async function refreshFavorites() {
@@ -99,8 +274,28 @@
             if (!res.ok) return;
             const json = await res.json();
             if (!json.success || !Array.isArray(json.contacts)) return;
+            allPresenceContacts = json.contacts;
+            const map = {};
+            const byExt = {};
+            json.contacts.forEach(c => {
+                if (c.extension) {
+                    const ext = String(c.extension);
+                    map[ext] = c.presence || 'unknown';
+                    byExt[ext] = c;
+                }
+            });
+            presenceByExt = map;
+            contactByExt = byExt;
             favorites = json.contacts.filter(c => c.is_favorite);
+            externalFavorites = Array.isArray(json.external_favorites) ? json.external_favorites : [];
+            const efMap = {};
+            externalFavorites.forEach(ef => {
+                const n = normNum(ef.number);
+                if (n) efMap[n] = ef;
+            });
+            extFavMap = efMap;
             renderFavorites();
+            if (recentContacts.length) renderRecentContacts();
         } catch (_) { /* next poll retries */ }
     }
 
@@ -120,28 +315,48 @@
                 last = it.group;
                 html += `<div class="op-group">${escapeHtml(__(it.group === 'ext' ? 'js.operator.group_extensions' : 'js.operator.group_phonebook'))}</div>`;
             }
+            const contact = it.group === 'ext' ? contactByExt[String(it.number)] : null;
+            const dot = it.group === 'ext'
+                ? `<span class="op-dot is-${escapeHtml((contact && contact.presence) || presenceByExt[String(it.number)] || 'unknown')}"></span>`
+                : '<i class="fas fa-globe op-ext-ico" aria-hidden="true"></i>';
+            const star = it.group === 'ext'
+                ? (contact ? starButton(contact) : '')
+                : externalStarButton(it.number, it.name !== it.number ? it.name : '');
             html += `<div class="op-result${i === resultIndex ? ' selected' : ''}" data-i="${i}">
+                ${dot}
                 <div class="op-fav-text"><div class="op-fav-name">${escapeHtml(it.name)}</div>${it.sub ? `<div class="op-fav-ext">${escapeHtml(it.sub)}</div>` : ''}</div>
                 <span class="op-number">${escapeHtml(it.number)}</span>
-                <div class="op-actions">${it.group === 'ext' ? chatButton(it.number) : ''}${buttons(it.number)}</div>
+                <div class="op-actions">${star}${it.group === 'ext' ? chatButton(it.number) : ''}${buttons(it.number)}</div>
             </div>`;
         });
         box.innerHTML = html;
     }
 
-    function onSearch(val) {
+    function onSearch(val, showBrowse) {
         const q = val.trim();
         const ql = q.toLowerCase();
-        const exts = (q && window.SYSTEM_EXTENSIONS) ? window.SYSTEM_EXTENSIONS.filter(e =>
+        const exts = window.SYSTEM_EXTENSIONS ? window.SYSTEM_EXTENSIONS.filter(e =>
+            !q ||
             (e.extension && String(e.extension).toLowerCase().includes(ql)) ||
             (e.full_name && e.full_name.toLowerCase().includes(ql))
         ).slice(0, 6).map(e => ({ group: 'ext', name: e.full_name || e.extension, sub: '', number: String(e.extension) })) : [];
-        renderResults(exts, q);
+        if (!q && !showBrowse) {
+            clearTimeout(searchTimer);
+            renderResults([], '');
+            return;
+        }
+        const typedNum = (/^[0-9+*#\s()./-]+$/.test(q) && /[0-9]/.test(q)) ? normNum(q) : '';
+        const directItem = (typedNum.length >= 2 && !contactByExt[typedNum])
+            ? [{ group: 'book', name: typedNum, sub: '', number: typedNum }]
+            : [];
+        renderResults(exts.concat(directItem), q);
         clearTimeout(searchTimer);
-        if (q.length < 2) return;
         const seq = ++searchSeq;
+        const url = q
+            ? '/api/phonebook_search.php?q=' + encodeURIComponent(q)
+            : '/api/phonebook_search.php?list=1';
         searchTimer = setTimeout(() => {
-            fetch('/api/phonebook_search.php?q=' + encodeURIComponent(q), { credentials: 'same-origin' })
+            fetch(url, { credentials: 'same-origin' })
                 .then(r => r.json())
                 .then(data => {
                     if (seq !== searchSeq || !root()) return;
@@ -149,10 +364,12 @@
                     ((data && data.contacts) || []).forEach(c => (c.numbers || []).forEach(n => book.push({
                         group: 'book', name: c.name, sub: [c.company, n.label].filter(Boolean).join(' · '), number: n.number
                     })));
-                    renderResults(exts.concat(book.slice(0, 12)), q);
+                    const hasTypedInBook = typedNum && book.some(b => normNum(b.number) === typedNum);
+                    const tail = book.slice(0, 12).concat(hasTypedInBook ? [] : directItem);
+                    renderResults(exts.concat(tail), q);
                 })
                 .catch(() => {});
-        }, 250);
+        }, q ? 200 : 0);
     }
 
     // Enter: a typed number is used as it is, otherwise the highlighted match.
@@ -222,7 +439,7 @@
         const box = document.getElementById('operator-chat');
         if (!box) return;
         mini = { ext: String(ext), name: nameOf(ext), convId: null, lastId: 0 };
-        box.style.display = '';
+        box.classList.remove('op-hidden');
         document.getElementById('op-chat-title').textContent = __('js.operator.chat_with', mini.name + ' (' + mini.ext + ')');
         const list = document.getElementById('op-chat-list');
         list.innerHTML = `<div class="op-empty">${escapeHtml(__('js.common.loading'))}</div>`;
@@ -252,7 +469,7 @@
         mini = null;
         if (window.AiPBXChat) window.AiPBXChat.setViewing(null);
         const box = document.getElementById('operator-chat');
-        if (box) box.style.display = 'none';
+        if (box) box.classList.add('op-hidden');
     }
 
     async function sendMini() {
@@ -280,18 +497,24 @@
         const wrap = document.getElementById('operator-recent-wrap');
         const box = document.getElementById('operator-recent');
         if (!wrap || !box) return;
-        wrap.style.display = canChat() ? '' : 'none';
+        wrap.classList.toggle('op-hidden', !canChat());
         if (!recentChats.length) {
+            paginateItems('rchat', []);
             box.innerHTML = `<div class="op-empty">${escapeHtml(__('js.operator.no_recent_chats'))}</div>`;
             return;
         }
-        box.innerHTML = recentChats.map(c => {
+        const pageItems = paginateItems('rchat', recentChats);
+        box.innerHTML = pageItems.map(c => {
             const ext = String(c.target_ext);
             const unread = chatUnread[ext] || 0;
+            const display = c.target_name || ext;
+            const fullTip = c.target_name && ext && c.target_name !== ext ? `${c.target_name} (${ext})` : display;
+            const preview = String(c.last_message_text || '').replace(/\s+/g, ' ').trim();
+            const previewTip = preview ? ` data-tip="${escapeHtml(preview)}"` : '';
             return `<div class="op-fav op-recent${unread ? ' has-unread' : ''}">
                 <span class="op-dot ${c.target_online ? 'is-available' : 'is-offline'}"></span>
-                <div class="op-fav-text"><div class="op-fav-name">${escapeHtml(c.target_name || ext)} <span class="op-fav-ext">${escapeHtml(ext)}</span></div>
-                <div class="op-fav-ext">${escapeHtml(String(c.last_message_text || '').slice(0, 60))}</div></div>
+                <div class="op-fav-text"><div class="op-fav-name" data-tip="${escapeHtml(fullTip)}">${escapeHtml(display)}</div>
+                <div class="op-fav-sub"${previewTip}>${escapeHtml(preview)}</div></div>
                 <div class="op-actions">${chatButton(ext)}${buttons(ext)}</div>
             </div>`;
         }).join('');
@@ -308,7 +531,7 @@
             recentChats = direct
                 .filter(c => c.last_message_at)
                 .sort((a, b) => ((map[b.target_ext] > 0) - (map[a.target_ext] > 0)) || String(b.last_message_at).localeCompare(String(a.last_message_at)))
-                .slice(0, 6);
+                .slice(0, 50);
             renderRecent();
             renderFavorites();
         } else if (evt.event === 'new_message' && evt.data) {
@@ -365,6 +588,7 @@
     function rerender() {
         renderMiniActions();
         renderFavorites();
+        renderRecentContacts();
         renderRecent();
         const search = document.getElementById('operator-search');
         if (search && search.value.trim()) renderResults(results, search.value.trim());
@@ -372,14 +596,40 @@
 
     function init() {
         const r = root();
+        const host = cardsRoot();
         if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
-        if (!r) return;
-        if (!r.dataset.bound) {
-            r.dataset.bound = '1';
-            r.addEventListener('click', (e) => {
+        if (!r || !host) return;
+        if (!host.dataset.bound) {
+            host.dataset.bound = '1';
+            host.addEventListener('click', (e) => {
                 const btn = e.target.closest('button[data-op]');
-                if (btn) act(btn.dataset.op, btn.dataset.number);
+                if (!btn) return;
+                if (btn.dataset.op === 'page') {
+                    e.stopPropagation();
+                    const p = btn.dataset.pager;
+                    const delta = Number(btn.dataset.delta) || 0;
+                    if (p && pagerState[p] !== undefined) {
+                        pagerState[p] = Math.max(1, (pagerState[p] || 1) + delta);
+                        if (p === 'fav') renderFavorites();
+                        else if (p === 'rc') renderRecentContacts();
+                        else if (p === 'rchat') renderRecent();
+                    }
+                    return;
+                }
+                if (btn.dataset.op === 'favorite') {
+                    e.stopPropagation();
+                    toggleFavorite(Number(btn.dataset.userId), btn);
+                    return;
+                }
+                if (btn.dataset.op === 'favorite_ext') {
+                    e.stopPropagation();
+                    toggleExternalFavorite(btn.dataset.number, btn.dataset.label || '', btn);
+                    return;
+                }
+                act(btn.dataset.op, btn.dataset.number);
             });
+            const rcRefresh = document.getElementById('op-recent-contacts-refresh');
+            if (rcRefresh) rcRefresh.addEventListener('click', refreshRecentContacts);
             const chatInput = document.getElementById('op-chat-input');
             if (chatInput) {
                 chatInput.addEventListener('keydown', (e) => {
@@ -393,7 +643,8 @@
             if (closeBtn) closeBtn.addEventListener('click', closeMini);
             const search = document.getElementById('operator-search');
             if (search) {
-                search.addEventListener('input', () => onSearch(search.value));
+                search.addEventListener('focus', () => onSearch(search.value, true));
+                search.addEventListener('input', () => onSearch(search.value, true));
                 search.addEventListener('keydown', onSearchKey);
             }
         }
@@ -401,7 +652,9 @@
         ensureChat();
         setTimeout(ensureChat, 300);
         renderFavorites();
+        renderRecentContacts();
         refreshFavorites();
+        refreshRecentContacts();
         pollTimer = setInterval(refreshFavorites, POLL_MS);
     }
 
@@ -413,6 +666,12 @@
         document.addEventListener('aipbx:chatReady', ensureChat);
         document.addEventListener('spa:pageLoaded', init);
         document.addEventListener('visibilitychange', () => { if (!document.hidden && root()) refreshFavorites(); });
+        document.addEventListener('click', (e) => {
+            const wrap = document.getElementById('operator-search-wrap');
+            if (wrap && !wrap.contains(e.target) && results.length) {
+                renderResults([], '');
+            }
+        });
     }
     init();
 })();

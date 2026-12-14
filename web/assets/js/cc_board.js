@@ -3,6 +3,80 @@
 var CAN_SPY = window.CC_BOARD_CAN_SPY;
 var boardState;
 var boardVisibilityBound = false;
+var ccBoardLayout = null;
+var BOARD_PAGE_SIZE = 10;
+var boardCache = { waiting: [], agents: [], qa: [], queueFilter: 'ALL' };
+var boardPager = { waiting: 1, agents: 1, qa: 1 };
+var boardSearch = { waiting: '', agents: '', qa: '' };
+
+function paginateBoardRows(kind, rows) {
+    const total = rows.length;
+    const totalPages = Math.max(1, Math.ceil(total / BOARD_PAGE_SIZE));
+    const cur = Math.max(1, Math.min(totalPages, boardPager[kind] || 1));
+    boardPager[kind] = cur;
+    const wrap = document.getElementById('board-' + kind + '-pager');
+    if (wrap) wrap.classList.toggle('op-hidden', total <= BOARD_PAGE_SIZE);
+    const info = document.getElementById('board-' + kind + '-page-info');
+    if (info) info.textContent = cur + ' / ' + totalPages;
+    const prev = document.getElementById('board-' + kind + '-prev');
+    if (prev) prev.disabled = cur <= 1;
+    const next = document.getElementById('board-' + kind + '-next');
+    if (next) next.disabled = cur >= totalPages;
+    const start = (cur - 1) * BOARD_PAGE_SIZE;
+    return rows.slice(start, start + BOARD_PAGE_SIZE);
+}
+
+function setBoardSearch(kind, val) {
+    boardSearch[kind] = String(val || '').trim().toLowerCase();
+    boardPager[kind] = 1;
+    if (kind === 'waiting') renderWaitingCalls(boardCache.waiting, boardCache.queueFilter);
+    else if (kind === 'agents') renderAgentsStatus(boardCache.agents, boardCache.queueFilter);
+    else if (kind === 'qa') renderBoardQa(boardCache.qa);
+}
+
+function moveBoardPage(kind, delta) {
+    boardPager[kind] = Math.max(1, (boardPager[kind] || 1) + Number(delta || 0));
+    if (kind === 'waiting') renderWaitingCalls(boardCache.waiting, boardCache.queueFilter);
+    else if (kind === 'agents') renderAgentsStatus(boardCache.agents, boardCache.queueFilter);
+    else if (kind === 'qa') renderBoardQa(boardCache.qa);
+}
+
+function ensureBoardLayout() {
+    if (!ccBoardLayout && window.CardGridLayout) {
+        ccBoardLayout = window.CardGridLayout.create({
+            storageKey: 'aipbx_cc_board_layout_v1',
+            gridId: 'cc-board-cards',
+            modalId: 'ccBoardLayoutModal',
+            colsWrapId: 'cc-board-layout-cols',
+            listId: 'cc-board-order-list',
+            defaultCols: 2,
+            defaultOrder: ['kpi_bar', 'waiting_calls', 'agents', 'qa_review'],
+            defaultSpans: { kpi_bar: 2, waiting_calls: 1, agents: 1, qa_review: 2 },
+            onSave: () => loadAllBoardData()
+        });
+    }
+    return ccBoardLayout;
+}
+
+function openCcBoardLayoutModal() {
+    const l = ensureBoardLayout();
+    if (l) l.openModal();
+}
+
+function closeCcBoardLayoutModal() {
+    const l = ensureBoardLayout();
+    if (l) l.closeModal();
+}
+
+function saveCcBoardLayoutModal() {
+    const l = ensureBoardLayout();
+    if (l) l.saveModal();
+}
+
+function resetCcBoardLayoutModal() {
+    const l = ensureBoardLayout();
+    if (l) l.resetModal();
+}
 
 function formatBoardSeconds(secs) {
     secs = Math.max(0, parseInt(secs, 10) || 0);
@@ -102,21 +176,31 @@ function renderWaitingCalls(calls, queueFilter) {
     const tbody = document.getElementById('sup-waiting-calls-tbody');
     const badge = document.getElementById('waiting-badge');
     if (!tbody) return;
+    boardCache.waiting = calls || [];
+    boardCache.queueFilter = queueFilter || 'ALL';
 
-    let filtered = calls;
+    let filtered = boardCache.waiting;
     if (queueFilter && queueFilter !== 'ALL') {
-        filtered = calls.filter(c => c.queue === queueFilter);
+        filtered = filtered.filter(c => c.queue === queueFilter);
+    }
+    if (boardSearch.waiting) {
+        const q = boardSearch.waiting;
+        filtered = filtered.filter(c =>
+            String(c.caller || '').toLowerCase().includes(q) ||
+            String(c.queue_title || c.queue || '').toLowerCase().includes(q)
+        );
     }
 
     if (badge) badge.innerText = __('js.cc.waiting_count', filtered.length);
+    const pageRows = paginateBoardRows('waiting', filtered);
 
-    if (!filtered || filtered.length === 0) {
+    if (!pageRows.length) {
         tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted u-p-24"><i class="fas fa-check-circle u-success u-mr-6"></i> ' + __('js.cc.no_waiting_queues') + '</td></tr>';
         return;
     }
 
     let html = '';
-    filtered.forEach(c => {
+    pageRows.forEach(c => {
         html += `
             <tr>
                 <td class="u-fw-700 u-text-main u-fs-13">
@@ -139,21 +223,32 @@ function renderAgentsStatus(agents, queueFilter) {
     const tbody = document.getElementById('sup-agents-tbody');
     const countBadge = document.getElementById('agents-count-badge');
     if (!tbody) return;
+    boardCache.agents = agents || [];
+    boardCache.queueFilter = queueFilter || 'ALL';
 
-    let filtered = agents;
+    let filtered = boardCache.agents;
     if (queueFilter && queueFilter !== 'ALL') {
-        filtered = agents.filter(a => (a.queues || []).includes(queueFilter));
+        filtered = filtered.filter(a => (a.queues || []).includes(queueFilter));
+    }
+    if (boardSearch.agents) {
+        const q = boardSearch.agents;
+        filtered = filtered.filter(a =>
+            String(a.extension || '').toLowerCase().includes(q) ||
+            String(a.full_name || a.name || '').toLowerCase().includes(q) ||
+            String(a.pause_reason || '').toLowerCase().includes(q)
+        );
     }
 
     if (countBadge) countBadge.innerText = filtered.length + ' Temsilci';
+    const pageRows = paginateBoardRows('agents', filtered);
 
-    if (!filtered || filtered.length === 0) {
+    if (!pageRows.length) {
         tbody.innerHTML = '<tr><td colspan="' + (CAN_SPY ? 5 : 4) + '" class="text-center text-muted u-p-24"><i class="fas fa-info-circle u-mr-6"></i> ' + __('js.cc.no_agents') + '</td></tr>';
         return;
     }
 
     let html = '';
-    filtered.forEach(a => {
+    pageRows.forEach(a => {
         let statusBadge = '<span class="badge badge-secondary">' + __('js.cc.offline') + '</span>';
         let detail = '-';
 
@@ -272,6 +367,8 @@ async function loadAllBoardData() {
 function initUnifiedBoardPage() {
     const root = document.getElementById('cc-board-root');
     if (!root || root === boardState?.root) return;
+    const layout = ensureBoardLayout();
+    if (layout) layout.apply();
     clearTimeout(boardState?.timer);
     const state = {root, failures: 0, loading: false, queued: false, timer: null, filter: '', historyAt: 0};
     boardState = state;
@@ -303,9 +400,19 @@ function renderBoardQa(rows) {
     const card = document.getElementById('board-qa-card');
     const tbody = document.getElementById('board-qa-tbody');
     if (!card || !tbody) return;
-    card.style.display = rows.length ? '' : 'none';
+    boardCache.qa = rows || [];
+    card.classList.toggle('op-hidden', !boardCache.qa.length);
+    let filtered = boardCache.qa;
+    if (boardSearch.qa) {
+        const q = boardSearch.qa;
+        filtered = filtered.filter(r =>
+            String(r.extension || '').toLowerCase().includes(q) ||
+            String(r.name || '').toLowerCase().includes(q)
+        );
+    }
+    const pageRows = paginateBoardRows('qa', filtered);
     tbody.innerHTML = '';
-    rows.forEach(r => {
+    pageRows.forEach(r => {
         const tr = document.createElement('tr');
         const badge = r.avg >= 80 ? 'badge-success' : (r.avg >= 60 ? 'badge-warning' : 'badge-danger');
         [r.extension, r.name, String(r.calls)].forEach(v => {
@@ -326,4 +433,6 @@ function renderBoardQa(rows) {
         });
         tbody.appendChild(tr);
     });
+    const l = ensureBoardLayout();
+    if (l) l.scheduleMasonry();
 }

@@ -5,12 +5,20 @@
 
     const POLL_MS = 5000;
     let pollTimer = null;
+    let pbTimer = null;
+    let pbSeq = 0;
     let state = {
         contacts: Array.isArray(window.CONTACTS_INITIAL) ? window.CONTACTS_INITIAL : [],
+        externalFavorites: Array.isArray(window.CONTACTS_EXTERNAL_FAVORITES) ? window.CONTACTS_EXTERNAL_FAVORITES : [],
+        phonebookResults: [],
         status: 'all',
         query: '',
         canChat: !!window.CONTACTS_CAN_CHAT
     };
+
+    function normNum(num) {
+        return String(num || '').replace(/[^0-9+*#]/g, '');
+    }
 
     const PRESENCE_META = {
         available: { icon: 'fa-check', key: 'js.contacts.st_available' },
@@ -81,7 +89,51 @@
         const MAX_RENDER = 50;
         const items = allMatches.slice(0, MAX_RENDER);
 
-        if (items.length === 0) {
+        // External favorites + phonebook / typed external search results (when status === 'all')
+        const extCards = [];
+        if (state.status === 'all') {
+            const q = state.query.toLowerCase();
+            const qNum = normNum(state.query);
+            const seenNums = new Set();
+            const internalExts = new Set(state.contacts.map(c => normNum(c.extension)));
+            const extFavSet = new Set(state.externalFavorites.map(ef => normNum(ef.number)));
+
+            state.externalFavorites.forEach(ef => {
+                const n = normNum(ef.number);
+                if (!n || seenNums.has(n)) return;
+                const lbl = String(ef.label || '');
+                if (q !== '' && !lbl.toLowerCase().includes(q) && !n.toLowerCase().includes(qNum || q)) return;
+                seenNums.add(n);
+                extCards.push({ number: String(ef.number), norm: n, name: lbl || String(ef.number), sub: lbl ? String(ef.number) : '', is_favorite: true });
+            });
+
+            if (q !== '') {
+                state.phonebookResults.forEach(pb => {
+                    const n = normNum(pb.number);
+                    if (!n || seenNums.has(n) || internalExts.has(n)) return;
+                    seenNums.add(n);
+                    extCards.push({
+                        number: String(pb.number),
+                        norm: n,
+                        name: String(pb.name || pb.number),
+                        sub: pb.sub || String(pb.number),
+                        is_favorite: extFavSet.has(n)
+                    });
+                });
+                if (qNum.length >= 2 && /^[0-9+*#\s()./-]+$/.test(state.query) && !seenNums.has(qNum) && !internalExts.has(qNum)) {
+                    seenNums.add(qNum);
+                    extCards.push({
+                        number: qNum,
+                        norm: qNum,
+                        name: qNum,
+                        sub: '',
+                        is_favorite: extFavSet.has(qNum)
+                    });
+                }
+            }
+        }
+
+        if (items.length === 0 && extCards.length === 0) {
             const isFavEmpty = state.query === '' && state.status === 'all';
             const promptDesc = __('js.contacts.search_prompt_desc');
             const title = __(isFavEmpty ? 'js.contacts.empty_fav_title' : 'js.contacts.empty_title');
@@ -111,7 +163,7 @@
         }
 
         grid.className = 'contacts-grid';
-        grid.innerHTML = items.map(c => {
+        const internalHtml = items.map(c => {
             const p = PRESENCE_META[c.presence] ? c.presence : 'unknown';
             const meta = PRESENCE_META[p];
             const favClass = c.is_favorite ? ' is-favorite' : '';
@@ -159,6 +211,44 @@
                 </article>
             `;
         }).join('');
+
+        const externalHtml = extCards.map(ec => {
+            const favClass = ec.is_favorite ? ' is-favorite' : '';
+            const favIcon = ec.is_favorite ? 'fas fa-star' : 'far fa-star';
+            const favTitle = __(ec.is_favorite ? 'js.contacts.unfavorite' : 'js.contacts.favorite');
+            const consultBtn = typeof window.headerConsultStart === 'function'
+                ? `<button type="button" class="contact-action-btn is-consult" data-action="consult" data-ext="${escapeHtml(ec.number)}" title="${escapeHtml(__('js.contacts.consult'))}" aria-label="${escapeHtml(__('js.contacts.consult'))}"><i class="fas fa-people-arrows"></i></button>`
+                : '';
+            const callBtns = inCall
+                ? `<button type="button" class="contact-action-btn is-transfer" data-action="transfer" data-ext="${escapeHtml(ec.number)}" title="${escapeHtml(__('js.contacts.transfer'))}" aria-label="${escapeHtml(__('js.contacts.transfer'))}"><i class="fas fa-exchange-alt"></i></button>
+                   ${consultBtn}`
+                : `<button type="button" class="contact-action-btn" data-action="call" data-ext="${escapeHtml(ec.number)}" title="${escapeHtml(__('js.contacts.call'))}" aria-label="${escapeHtml(__('js.contacts.call'))}"><i class="fas fa-phone"></i></button>`;
+            const labelForSave = ec.name !== ec.number ? ec.name : '';
+
+            return `
+                <article class="contact-card" data-ext-number="${escapeHtml(ec.norm)}">
+                    <div class="contact-avatar-wrap">
+                        <div class="contact-avatar contact-avatar--${avatarVariant(ec.norm)}"><i class="fas fa-globe"></i></div>
+                    </div>
+                    <div class="contact-body">
+                        <div class="contact-head">
+                            <div class="contact-name" title="${escapeHtml(ec.name)}">${escapeHtml(ec.name)}</div>
+                            <button type="button" class="contact-fav-btn${favClass}" data-action="toggle-ext-fav" data-number="${escapeHtml(ec.norm)}" data-label="${escapeHtml(labelForSave)}" title="${escapeHtml(favTitle)}" aria-label="${escapeHtml(favTitle)}">
+                                <i class="${favIcon}"></i>
+                            </button>
+                        </div>
+                        <div class="contact-meta">
+                            <span class="contact-ext">${escapeHtml(ec.sub || ec.number)}</span>
+                        </div>
+                        <div class="contact-actions">
+                            ${callBtns}
+                        </div>
+                    </div>
+                </article>
+            `;
+        }).join('');
+
+        grid.innerHTML = internalHtml + externalHtml;
     }
 
     function dialContact(ext, withVideo) {
@@ -197,6 +287,62 @@
         }
     }
 
+    async function toggleExternalFavorite(number, label, btn) {
+        const clean = normNum(number);
+        if (clean.length < 2) return;
+        if (btn) btn.disabled = true;
+        try {
+            const body = new FormData();
+            body.append('csrf_token', window.CSRF_TOKEN || '');
+            body.append('action', 'toggle_external_favorite');
+            body.append('number', clean);
+            body.append('label', label || '');
+            const res = await fetch('/api/contacts_presence.php', { method: 'POST', body });
+            const json = await res.json();
+            if (!json.success) {
+                if (window.notify) window.notify.error(json.error || __('js.common.connection_error'));
+                return;
+            }
+            if (json.is_favorite) {
+                if (!state.externalFavorites.some(x => normNum(x.number) === clean)) {
+                    state.externalFavorites.push({ number: clean, label: json.label || label || '' });
+                }
+            } else {
+                state.externalFavorites = state.externalFavorites.filter(x => normNum(x.number) !== clean);
+            }
+            renderContacts();
+        } catch (err) {
+            if (window.notify) window.notify.error(__('js.common.connection_error'));
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    }
+
+    function searchPhonebook(q) {
+        clearTimeout(pbTimer);
+        if (!q) {
+            state.phonebookResults = [];
+            return;
+        }
+        const seq = ++pbSeq;
+        pbTimer = setTimeout(() => {
+            fetch('/api/phonebook_search.php?q=' + encodeURIComponent(q), { credentials: 'same-origin' })
+                .then(r => r.json())
+                .then(data => {
+                    if (seq !== pbSeq || !pageRoot()) return;
+                    const out = [];
+                    ((data && data.contacts) || []).forEach(c => (c.numbers || []).forEach(n => out.push({
+                        name: c.name,
+                        sub: [c.company, n.label, n.number].filter(Boolean).join(' · '),
+                        number: n.number
+                    })));
+                    state.phonebookResults = out.slice(0, 20);
+                    renderContacts();
+                })
+                .catch(() => {});
+        }, 200);
+    }
+
     async function refreshPresence() {
         const root = pageRoot();
         if (!root || !root.isConnected || document.hidden) return;
@@ -206,6 +352,9 @@
             const json = await res.json();
             if (!json.success || !Array.isArray(json.contacts)) return;
             state.contacts = json.contacts;
+            if (Array.isArray(json.external_favorites)) {
+                state.externalFavorites = json.external_favorites;
+            }
             renderContacts();
         } catch (_) {
             // Transient network error; next poll retries cleanly.
@@ -231,6 +380,8 @@
             return;
         }
         state.contacts = Array.isArray(window.CONTACTS_INITIAL) ? window.CONTACTS_INITIAL : [];
+        state.externalFavorites = Array.isArray(window.CONTACTS_EXTERNAL_FAVORITES) ? window.CONTACTS_EXTERNAL_FAVORITES : [];
+        state.phonebookResults = [];
         state.canChat = !!window.CONTACTS_CAN_CHAT;
         state.status = 'all';
 
@@ -241,6 +392,7 @@
             searchInput.addEventListener('input', () => {
                 state.query = searchInput.value.trim();
                 renderContacts();
+                searchPhonebook(state.query);
             });
         }
 
@@ -279,6 +431,8 @@
                     window.headerConsultStart(btn.dataset.ext);
                 } else if (action === 'toggle-fav') {
                     toggleFavorite(Number(btn.dataset.userId), btn);
+                } else if (action === 'toggle-ext-fav') {
+                    toggleExternalFavorite(btn.dataset.number, btn.dataset.label || '', btn);
                 }
             });
         }
