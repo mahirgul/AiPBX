@@ -1,0 +1,26 @@
+/* Page styles of templates/views/dashboard/index.php */
+.dash-kpi-wrap {
+    padding: 0;
+    background: transparent;
+    border: none;
+    box-shadow: none;
+}
+.dash-svc-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    flex: none;
+    background: var(--text-muted);
+}
+.dash-svc-dot.is-on { background: var(--success); }
+.dash-svc-dot.is-failed { background: var(--danger); }
+.dash-svc-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 8px 10px;
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    background: var(--bg-input, var(--bg-card));
+}
