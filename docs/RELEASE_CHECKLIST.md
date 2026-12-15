@@ -24,7 +24,7 @@ Run `bash scripts/pre_release_check.sh` before tagging or publishing any release
   3. Run `python3 scripts/check_plugins.py` and the plugin's test suite before publishing the catalog.
 
 ## 5. Weekly Release Cadence & Patch Policy
-- **Planned weekly releases (`v1.X.0`):** Regular releases ship every **Friday at 20:00** (local time). Development, soaking, and testing run throughout the week leading up to Friday on local and live canary servers with log review (`messages.log`, PHP/Apache/Nginx, `aipbx-priv`, plugin runners) and passing all automated gates before tagging.
+- **Working branch (`next`) → Production (`main`):** Throughout the week, all development commits are pushed to the `next` branch (off-machine backup + GitHub Actions CI without affecting `main` installs/updates). Every **Friday at 20:00 (local time)**, after soaking and passing all automated gates, `next` is merged into `main` and tagged (`v1.X.0`).
 - **Out-of-band patch releases (`v1.X.Y`):** Reserved strictly for urgent security vulnerabilities, data-loss risks, or live call/upgrade regressions — never for unbaked feature additions.
 - **Stabilization priority:** Prioritize incoming issues, community PRs, log-noise elimination, and incremental simplification of large files over expanding feature surface.
 
