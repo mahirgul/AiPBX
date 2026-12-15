@@ -5,7 +5,7 @@ name: Local AI runtime on arm64
 # be reported, not hold up a release of everything else.
 on:
   push:
-    branches: [main]
+    branches: [main, next]
     paths:
       - ai/requirements.txt
       - conf/sbin/aipbx-ai-setup
