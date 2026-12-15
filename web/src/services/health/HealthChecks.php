@@ -734,6 +734,9 @@ final class HealthChecks
         $d = intdiv($s, 86400);
         $h = intdiv($s % 86400, 3600);
         $m = intdiv($s % 3600, 60);
-        return $d > 0 ? "{$d}d {$h}h" : ($h > 0 ? "{$h}h {$m}m" : "{$m}m");
+        $du = t('common.day_short', 'd');
+        $hu = t('common.hour_short', 'h');
+        $mu = t('common.min_short', 'min');
+        return $d > 0 ? "{$d}{$du} {$h}{$hu}" : ($h > 0 ? "{$h}{$hu} {$m}{$mu}" : "{$m}{$mu}");
     }
 }

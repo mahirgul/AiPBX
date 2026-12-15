@@ -49,7 +49,7 @@
                                     $u_badge = ['over' => 'badge-danger', 'warn' => 'badge-warning', 'ok' => 'badge-success'][$u['state']] ?? 'badge-secondary';
                                 ?>
                                     <span class="badge <?php echo $u_badge; ?> u-fs-10 u-ml-4" title="<?php echo htmlspecialchars(sprintf(t('trunks.month_usage_t'), $u['minutes'], number_format($u['cost'], 2))); ?>">
-                                        <i class="fas fa-hourglass-half"></i> <?php echo (int) $u['minutes']; ?> <?php echo htmlspecialchars(t('trunks.month_min_short')); ?><?php echo $u['state'] !== 'none' ? ' · %' . (int) $u['percent'] : ''; ?>
+                                        <i class="fas fa-hourglass-half"></i> <?php echo (int) $u['minutes']; ?> <?php echo htmlspecialchars(t('trunks.month_min_short')); ?><?php echo $u['state'] !== 'none' ? ' · ' . formatPct((int) $u['percent'], 0) : ''; ?>
                                     </span>
                                 <?php endif; ?>
                                 <?php if (!empty($t['did_trim_digits'])): ?>

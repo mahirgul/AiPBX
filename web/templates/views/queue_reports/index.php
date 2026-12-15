@@ -129,9 +129,9 @@ $tile = function (string $label, string $value, string $sub, string $color = 'va
 <div class="u-d-grid u-gtc-repeat-auto-fit-minmax-170-1fr u-gap-16 u-mb-20">
     <?php
     echo $tile(t('queue_reports.kpi_offered'), (string) $k['offered'], t('queue_reports.kpi_offered_sub'));
-    echo $tile(t('queue_reports.kpi_answered'), $k['answered'] . ' <span class="u-fs-12 u-muted">%' . $k['answer_rate'] . '</span>', t('queue_reports.kpi_answered_sub'), 'var(--success)');
-    echo $tile(t('queue_reports.kpi_lost'), $k['lost'] . ' <span class="u-fs-12 u-muted">%' . $k['lost_rate'] . '</span>', sprintf(t('queue_reports.kpi_lost_sub'), $k['short_abandons'], QueueStats::SHORT_ABANDON), $k['lost'] ? 'var(--danger)' : 'var(--text-main)');
-    echo $tile(t('queue_reports.kpi_sl'), '%' . $k['service_level'], sprintf(t('queue_reports.kpi_sl_sub'), $sl), 'var(--primary)', t('queue_reports.sl_hint'));
+    echo $tile(t('queue_reports.kpi_answered'), $k['answered'] . ' <span class="u-fs-12 u-muted">' . formatPct($k['answer_rate']) . '</span>', t('queue_reports.kpi_answered_sub'), 'var(--success)');
+    echo $tile(t('queue_reports.kpi_lost'), $k['lost'] . ' <span class="u-fs-12 u-muted">' . formatPct($k['lost_rate']) . '</span>', sprintf(t('queue_reports.kpi_lost_sub'), $k['short_abandons'], QueueStats::SHORT_ABANDON), $k['lost'] ? 'var(--danger)' : 'var(--text-main)');
+    echo $tile(t('queue_reports.kpi_sl'), formatPct($k['service_level']), sprintf(t('queue_reports.kpi_sl_sub'), $sl), 'var(--primary)', t('queue_reports.sl_hint'));
     echo $tile(t('queue_reports.kpi_asa'), $dur($k['asa']), sprintf(t('queue_reports.kpi_max_wait'), $dur($k['max_wait'])), 'var(--text-main)', t('queue_reports.asa_hint'));
     echo $tile(t('queue_reports.kpi_aht'), $dur($k['aht']), sprintf(t('queue_reports.kpi_talk_total'), $dur($k['talk_total'])), 'var(--text-main)', t('queue_reports.aht_hint'));
     if (isset($unresolved)) {
@@ -224,9 +224,9 @@ $tile = function (string $label, string $value, string $sub, string $color = 'va
                     <tr>
                         <td class="u-strong"><?php echo h($queues[$qn] ?? $qn); ?></td>
                         <td><?php echo $q['offered']; ?></td>
-                        <td><?php echo $q['answered']; ?> <span class="u-muted u-fs-11">%<?php echo $q['answer_rate']; ?></span></td>
-                        <td><?php echo $q['lost']; ?> <span class="u-muted u-fs-11">%<?php echo $q['lost_rate']; ?></span></td>
-                        <td class="u-strong">%<?php echo $q['service_level']; ?></td>
+                        <td><?php echo $q['answered']; ?> <span class="u-muted u-fs-11"><?php echo formatPct($q['answer_rate']); ?></span></td>
+                        <td><?php echo $q['lost']; ?> <span class="u-muted u-fs-11"><?php echo formatPct($q['lost_rate']); ?></span></td>
+                        <td class="u-strong"><?php echo formatPct($q['service_level']); ?></td>
                         <td><?php echo $dur($q['asa']); ?></td><td><?php echo $dur($q['aht']); ?></td>
                         <td><?php echo $dur($q['max_wait']); ?></td><td><?php echo $dur($q['avg_lost_wait']); ?></td>
                     </tr>
@@ -257,7 +257,7 @@ $tile = function (string $label, string $value, string $sub, string $color = 'va
                             <div class="u-d-flex u-ai-center u-gap-8">
                                 <span class="u-strong u-minw-28"><?php echo $a['answered']; ?></span>
                                 <span class="u-flex-1 u-h-6 u-bg-bg-input u-r-4 u-of-hidden"><span style="display: block; height: 100%; width: <?php echo round($a['answered'] * 100 / $maxAnswered); ?>%; background: var(--primary); border-radius: 3px;"></span></span>
-                                <span class="u-muted u-fs-11">%<?php echo $a['share']; ?></span>
+                                <span class="u-muted u-fs-11"><?php echo formatPct($a['share']); ?></span>
                             </div>
                         </td>
                         <td><?php echo $dur($a['talk_total']); ?></td>
@@ -265,7 +265,7 @@ $tile = function (string $label, string $value, string $sub, string $color = 'va
                         <td><?php echo $dur($a['talk_max']); ?></td>
                         <td><?php echo $a['avg_ring']; ?> <?php echo t('queue_reports.seconds_short'); ?></td>
                         <td><?php echo $a['missed_rings']; ?></td>
-                        <td class="<?php echo $a['pickup_rate'] < 70 && ($a['answered'] + $a['missed_rings']) > 0 ? 'u-warning' : ''; ?> u-strong">%<?php echo $a['pickup_rate']; ?></td>
+                        <td class="<?php echo $a['pickup_rate'] < 70 && ($a['answered'] + $a['missed_rings']) > 0 ? 'u-warning' : ''; ?> u-strong"><?php echo formatPct($a['pickup_rate']); ?></td>
                         <td><?php echo $a['agent_hangups']; ?></td>
                         <td><?php echo $a['pause_count'] ? $a['pause_count'] . ' · ' . $dur($a['pause_seconds']) : '-'; ?></td>
                         <td><?php echo $a['notes'] ?: '-'; ?></td>

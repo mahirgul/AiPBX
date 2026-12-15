@@ -82,7 +82,7 @@ final class ReportExport
                 $s = max(0, (int) $v);
                 return $s >= 3600 ? sprintf('%d:%02d:%02d', intdiv($s, 3600), intdiv($s % 3600, 60), $s % 60) : sprintf('%02d:%02d', intdiv($s, 60), $s % 60);
             case 'pct':
-                return '%' . number_format((float) $v, 1, ',', '.');
+                return formatPct((float) $v);
             case 'datetime':
                 return formatDateTime((int) $v, true);
             case 'int':
@@ -189,6 +189,9 @@ final class ReportExport
             'format' => $wide ? 'A4-L' : 'A4',
             'tempDir' => $tmpDir,
             'default_font' => 'dejavusans',
+            // Map CJK / Arabic scripts to mPDF's bundled fonts (sun-exta, UnBatang, ...).
+            'autoScriptToLang' => true,
+            'autoLangToFont' => true,
             'margin_left' => 12, 'margin_right' => 12, 'margin_top' => 30, 'margin_bottom' => 16,
             'margin_header' => 8, 'margin_footer' => 8,
         ]);
@@ -363,7 +366,7 @@ final class ReportExport
                 $svg .= '<rect x="' . round($x, 1) . '" y="' . round($y + 1, 1) . '" width="' . round($barW, 1) . '" height="' . round(max(1, $bh - 2), 1) . '" rx="2" fill="' . self::seriesColor($color, $brand) . '"/>';
             }
             if ($i % $every === 0) {
-                $svg .= '<text x="' . round($left + $i * $step + $step / 2, 1) . '" y="' . ($H - 8) . '" text-anchor="middle" font-size="12" fill="#64748b" font-family="DejaVu Sans">' . $e($label) . '</text>';
+                $svg .= '<text x="' . round($left + $i * $step + $step / 2, 1) . '" y="' . ($H - 8) . '" text-anchor="middle" font-size="12" fill="#64748b" font-family="' . (preg_match('/[\x{2E80}-\x{9FFF}\x{AC00}-\x{D7AF}\x{F900}-\x{FAFF}]/u', (string) $label) ? 'sun-exta' : 'DejaVu Sans') . '">' . $e($label) . '</text>';
             }
         }
         return $svg . '</svg>';

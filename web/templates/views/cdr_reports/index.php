@@ -47,7 +47,7 @@ $filter_url = function (array $override) {
 
     <div class="card u-mb-0">
         <div class="u-muted u-fs-13 u-fw-600"><?php echo t('cdr_reports.stat_answered'); ?></div>
-        <div class="u-fs-28 u-fw-800 u-mt-6 u-success"><?php echo $stat_answered; ?> <span class="u-fs-14 u-muted u-fw-600">(%<?php echo $answer_rate; ?>)</span></div>
+        <div class="u-fs-28 u-fw-800 u-mt-6 u-success"><?php echo $stat_answered; ?> <span class="u-fs-14 u-muted u-fw-600">(<?php echo formatPct($answer_rate); ?>)</span></div>
         <div class="u-muted u-fs-12 u-mt-4"><?php echo t('cdr_reports.stat_answered_desc'); ?></div>
     </div>
 

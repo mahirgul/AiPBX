@@ -29,9 +29,9 @@
                                     if ($fc['feature_key'] === 'conference_join') {
                                         $suffix = '<' . t('fc.room_id_suffix', 'oda no') . '>';
                                     } elseif ($fc['feature_key'] === 'queue_pause') {
-                                        $suffix = '<mola id>';
+                                        $suffix = '<' . t('fc.break_id_suffix', 'break id') . '>';
                                     } else {
-                                        $suffix = '<kuyruk id>';
+                                        $suffix = '<' . t('fc.queue_id_suffix', 'queue id') . '>';
                                     }
                                 }
                                 echo htmlspecialchars($clean_c . $suffix);
