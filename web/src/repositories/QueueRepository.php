@@ -70,6 +70,10 @@ class QueueRepository extends BaseRepository
      */
     public static function assignedOutsideRole(string $jsonColumn, array $roles): array
     {
+        // The column name is interpolated into SQL: accept only the two known columns.
+        if (!in_array($jsonColumn, ['members_json', 'supervisors_json'], true)) {
+            throw new \InvalidArgumentException('Unknown queue JSON column: ' . $jsonColumn);
+        }
         $exts = [];
         foreach (static::db()->query("SELECT {$jsonColumn} AS j, supervisor_extension FROM pbx_queues")->fetchAll(PDO::FETCH_ASSOC) as $row) {
             foreach (json_decode($row['j'] ?? '[]', true) ?: [] as $e) $exts[] = (string)$e;
