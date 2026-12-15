@@ -70,46 +70,47 @@ $activeTab = in_array((string) ($active_tab ?? 'pjsip'), $allowedAstTabs, true) 
         </div>
 
 
-        <div class="form-group u-mt-12">
-            <label class="form-label"><?php echo t('asterisk_settings.field_codecs'); ?></label>
-            <div class="u-d-flex u-gap-16 u-mt-6">
-                <label class="u-check-label-6">
-                    <input type="checkbox" name="codecs[]" value="opus" <?php echo in_array('opus', $active_codecs) ? 'checked' : ''; ?>> Opus
-                </label>
-                <label class="u-check-label-6">
-                    <input type="checkbox" name="codecs[]" value="alaw" <?php echo in_array('alaw', $active_codecs) ? 'checked' : ''; ?>> aLaw (PCMA)
-                </label>
-                <label class="u-check-label-6">
-                    <input type="checkbox" name="codecs[]" value="ulaw" <?php echo in_array('ulaw', $active_codecs) ? 'checked' : ''; ?>> uLaw (PCMU)
-                </label>
-                <label class="u-check-label-6">
-                    <input type="checkbox" name="codecs[]" value="g722" <?php echo in_array('g722', $active_codecs) ? 'checked' : ''; ?>> G.722
-                </label>
+        <div class="u-grid-2 u-mt-12">
+            <div class="form-group">
+                <label class="form-label"><?php echo t('asterisk_settings.field_codecs'); ?></label>
+                <div class="u-d-flex u-gap-16 u-mt-6 u-wrap">
+                    <label class="u-check-label-6">
+                        <input type="checkbox" name="codecs[]" value="opus" <?php echo in_array('opus', $active_codecs) ? 'checked' : ''; ?>> Opus
+                    </label>
+                    <label class="u-check-label-6">
+                        <input type="checkbox" name="codecs[]" value="alaw" <?php echo in_array('alaw', $active_codecs) ? 'checked' : ''; ?>> aLaw (PCMA)
+                    </label>
+                    <label class="u-check-label-6">
+                        <input type="checkbox" name="codecs[]" value="ulaw" <?php echo in_array('ulaw', $active_codecs) ? 'checked' : ''; ?>> uLaw (PCMU)
+                    </label>
+                    <label class="u-check-label-6">
+                        <input type="checkbox" name="codecs[]" value="g722" <?php echo in_array('g722', $active_codecs) ? 'checked' : ''; ?>> G.722
+                    </label>
+                </div>
+                <small class="u-hint"><?php echo t('asterisk_settings.codecs_help'); ?></small>
             </div>
-            <small class="u-hint"><?php echo t('asterisk_settings.codecs_help'); ?></small>
-        </div>
 
-
-        <div class="form-group u-mt-12">
-            <label class="form-label"><?php echo t('asterisk_settings.field_wired_codecs'); ?></label>
-            <div class="u-d-flex u-gap-16 u-mt-6">
-                <label class="u-check-label-6">
-                    <input type="checkbox" name="wired_codecs[]" value="opus" <?php echo in_array('opus', $active_wired_codecs) ? 'checked' : ''; ?>> Opus
-                </label>
-                <label class="u-check-label-6">
-                    <input type="checkbox" name="wired_codecs[]" value="alaw" <?php echo in_array('alaw', $active_wired_codecs) ? 'checked' : ''; ?>> aLaw (PCMA)
-                </label>
-                <label class="u-check-label-6">
-                    <input type="checkbox" name="wired_codecs[]" value="ulaw" <?php echo in_array('ulaw', $active_wired_codecs) ? 'checked' : ''; ?>> uLaw (PCMU)
-                </label>
-                <label class="u-check-label-6">
-                    <input type="checkbox" name="wired_codecs[]" value="g729" <?php echo in_array('g729', $active_wired_codecs) ? 'checked' : ''; ?>> G.729
-                </label>
-                <label class="u-check-label-6">
-                    <input type="checkbox" name="wired_codecs[]" value="g722" <?php echo in_array('g722', $active_wired_codecs) ? 'checked' : ''; ?>> G.722
-                </label>
+            <div class="form-group">
+                <label class="form-label"><?php echo t('asterisk_settings.field_wired_codecs'); ?></label>
+                <div class="u-d-flex u-gap-16 u-mt-6 u-wrap">
+                    <label class="u-check-label-6">
+                        <input type="checkbox" name="wired_codecs[]" value="opus" <?php echo in_array('opus', $active_wired_codecs) ? 'checked' : ''; ?>> Opus
+                    </label>
+                    <label class="u-check-label-6">
+                        <input type="checkbox" name="wired_codecs[]" value="alaw" <?php echo in_array('alaw', $active_wired_codecs) ? 'checked' : ''; ?>> aLaw (PCMA)
+                    </label>
+                    <label class="u-check-label-6">
+                        <input type="checkbox" name="wired_codecs[]" value="ulaw" <?php echo in_array('ulaw', $active_wired_codecs) ? 'checked' : ''; ?>> uLaw (PCMU)
+                    </label>
+                    <label class="u-check-label-6">
+                        <input type="checkbox" name="wired_codecs[]" value="g729" <?php echo in_array('g729', $active_wired_codecs) ? 'checked' : ''; ?>> G.729
+                    </label>
+                    <label class="u-check-label-6">
+                        <input type="checkbox" name="wired_codecs[]" value="g722" <?php echo in_array('g722', $active_wired_codecs) ? 'checked' : ''; ?>> G.722
+                    </label>
+                </div>
+                <small class="u-hint"><?php echo t('asterisk_settings.wired_codecs_help'); ?></small>
             </div>
-            <small class="u-hint"><?php echo t('asterisk_settings.wired_codecs_help'); ?></small>
         </div>
 
         <div class="form-group u-mt-12">
