@@ -3,6 +3,7 @@
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../bootstrap.php';
+require_once __DIR__ . '/../../src/helpers.php'; // PBXHelper (UserService needs it)
 require_once __DIR__ . '/../../src/services/UserImportService.php';
 
 final class UserImportTest extends TestCase

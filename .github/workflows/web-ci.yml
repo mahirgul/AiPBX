@@ -102,6 +102,9 @@ jobs:
       - name: JavaScript syntax
         run: find assets/js -name '*.js' -not -name '*.min.js' -print0 | xargs -0 -n1 node --check
 
+      - name: JavaScript unit tests (node --test, no npm packages)
+        run: node --test tests/js/*.test.mjs
+
       - name: Language files (tr/en keys)
         run: php bin/lint_lang.php
 
