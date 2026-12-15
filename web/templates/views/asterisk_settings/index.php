@@ -45,7 +45,6 @@ $activeTab = in_array((string) ($active_tab ?? 'pjsip'), $allowedAstTabs, true) 
     <div id="tab_pjsip" class="settings-tab-pane<?php echo $activeTab === 'pjsip' ? ' active' : ''; ?>" style="display: <?php echo $activeTab === 'pjsip' ? 'block' : 'none'; ?>;">
     <div class="card">
         <div class="u-grid-2">
-
             <div class="form-group">
                 <label class="form-label"><?php echo t('asterisk_settings.field_tls_method'); ?> <?php echo uiHint(t('asterisk_settings.tls_method_help') . ' ' . t('asterisk_settings.tls_method_pqc_note')); ?></label>
                 <select name="pjsip_tls_method" class="form-control">
@@ -54,12 +53,12 @@ $activeTab = in_array((string) ($active_tab ?? 'pjsip'), $allowedAstTabs, true) 
                     <option value="tlsv1_3" <?php echo (($s['pjsip_tls_method'] ?? '') === 'tlsv1_3') ? 'selected' : ''; ?>><?php echo t('asterisk_settings.tls_method_tlsv1_3'); ?></option>
                 </select>
             </div>
-        </div>
 
-        <div class="form-group u-mt-12">
-            <label class="form-label"><?php echo t('asterisk_settings.field_tls_domain'); ?></label>
-            <input type="text" name="pjsip_tls_domain" class="form-control" value="<?php echo htmlspecialchars($s['pjsip_tls_domain'] ?? ''); ?>" placeholder="sip-tls.example.com">
-            <small class="u-hint"><?php echo t('asterisk_settings.tls_domain_help'); ?></small>
+            <div class="form-group">
+                <label class="form-label"><?php echo t('asterisk_settings.field_tls_domain'); ?></label>
+                <input type="text" name="pjsip_tls_domain" class="form-control" value="<?php echo htmlspecialchars($s['pjsip_tls_domain'] ?? ''); ?>" placeholder="sip-tls.example.com">
+                <small class="u-hint"><?php echo t('asterisk_settings.tls_domain_help'); ?></small>
+            </div>
         </div>
 
         <div class="form-group u-mt-12">
@@ -366,25 +365,27 @@ $activeTab = in_array((string) ($active_tab ?? 'pjsip'), $allowedAstTabs, true) 
         <?php if ($system_timezone !== $portal_timezone): ?>
             <div class="alert alert-warning"><i class="fas fa-exclamation-triangle"></i> <?php echo sprintf(t('region.mismatch'), htmlspecialchars($system_timezone), htmlspecialchars($portal_timezone)); ?></div>
         <?php endif; ?>
-        <div class="form-group u-maxw-320">
-            <label class="form-label"><?php echo t('region.timezone'); ?></label>
-            <select name="system_timezone" id="region_system_timezone" data-initial-zone="<?php echo htmlspecialchars($system_timezone); ?>" class="form-control">
-                <?php foreach (DateTimeZone::listIdentifiers() as $zone): ?>
-                    <option value="<?php echo htmlspecialchars($zone); ?>" <?php echo $zone === $system_timezone ? 'selected' : ''; ?>><?php echo htmlspecialchars($zone); ?></option>
-                <?php endforeach; ?>
-            </select>
-        </div>
-        <div class="form-group u-maxw-320">
-            <label class="form-label"><?php echo t('region.tones'); ?></label>
-            <select name="tone_country" class="form-control">
-                <?php if ($tone_country === ''): ?>
-                    <option value="" selected>—</option>
-                <?php endif; ?>
-                <?php foreach (RegionSettingsService::TONES as $code => $name): ?>
-                    <option value="<?php echo $code; ?>" <?php echo $code === $tone_country ? 'selected' : ''; ?>><?php echo htmlspecialchars($name); ?></option>
-                <?php endforeach; ?>
-            </select>
-            <small class="u-hint"><?php echo t('region.tones_help'); ?></small>
+        <div class="u-grid-2">
+            <div class="form-group">
+                <label class="form-label"><?php echo t('region.timezone'); ?></label>
+                <select name="system_timezone" id="region_system_timezone" data-initial-zone="<?php echo htmlspecialchars($system_timezone); ?>" class="form-control">
+                    <?php foreach (DateTimeZone::listIdentifiers() as $zone): ?>
+                        <option value="<?php echo htmlspecialchars($zone); ?>" <?php echo $zone === $system_timezone ? 'selected' : ''; ?>><?php echo htmlspecialchars($zone); ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="form-group">
+                <label class="form-label"><?php echo t('region.tones'); ?></label>
+                <select name="tone_country" class="form-control">
+                    <?php if ($tone_country === ''): ?>
+                        <option value="" selected>—</option>
+                    <?php endif; ?>
+                    <?php foreach (RegionSettingsService::TONES as $code => $name): ?>
+                        <option value="<?php echo $code; ?>" <?php echo $code === $tone_country ? 'selected' : ''; ?>><?php echo htmlspecialchars($name); ?></option>
+                    <?php endforeach; ?>
+                </select>
+                <small class="u-hint"><?php echo t('region.tones_help'); ?></small>
+            </div>
         </div>
         <?php $isPresetDateFormat = array_key_exists($date_format, DATE_FORMAT_PRESETS); ?>
         <div class="u-grid-2">
