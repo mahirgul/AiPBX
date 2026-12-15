@@ -25,16 +25,25 @@ class SoundController extends BaseController
             'save_moh_class' => fn() => SoundService::saveMOHClass($_POST),
             'delete_moh_class' => fn() => SoundService::deleteMOHClass($_POST['moh_id'] ?? 0, static::csrfToken()),
             'upload_moh_file' => fn() => SoundService::uploadMOHFile($_POST, $_FILES, static::csrfToken()),
+            'save_ring_settings' => fn() => SoundService::saveRingSettings($_POST),
         ]);
 
         $announcements = SoundRepository::allAnnouncementsOrdered();
         $moh_classes = SoundRepository::allMohClasses();
+        $ring_settings = [
+            'webrtc_ring_incoming'   => (string) getSystemSetting('webrtc_ring_incoming', ''),
+            'webrtc_ring_outgoing'   => (string) getSystemSetting('webrtc_ring_outgoing', ''),
+            'status_prompt_busy'     => (string) getSystemSetting('status_prompt_busy', '0'),
+            'status_prompt_noanswer' => (string) getSystemSetting('status_prompt_noanswer', '0'),
+            'status_prompt_unavail'  => (string) getSystemSetting('status_prompt_unavail', '0'),
+        ];
 
         $page_title = t('sounds.title');
         static::renderPage('sounds/index', [
             'announcements' => $announcements,
             'moh_classes' => $moh_classes,
             'custom_dir' => $custom_dir,
+            'ring_settings' => $ring_settings,
             'sound_packs' => [
                 'catalog' => SoundPackService::CATALOG,
                 'formats' => SoundPackService::FORMATS,
