@@ -27,6 +27,9 @@ class MyPhoneController extends BaseController
             } else {
                 $dnd = isset($_POST['dnd_enabled']) ? 1 : 0;
                 $callScreening = isset($_POST['call_screening_enabled']) ? 1 : 0;
+                $rawAutoMode = trim((string) ($_POST['auto_answer_mode'] ?? 'off'));
+                $autoAnswerMode = in_array($rawAutoMode, ['off', 'audio', 'video'], true) ? $rawAutoMode : 'off';
+                $autoAnswerAllowed = substr((string) preg_replace('/[^0-9,+*# ]/', '', trim((string) ($_POST['auto_answer_allowed'] ?? ''))), 0, 255);
                 $forwardAlways = preg_replace('/[^0-9+*#]/', '', trim($_POST['call_forward_number'] ?? ''));
                 $forwardBusy = preg_replace('/[^0-9+*#]/', '', trim($_POST['cf_busy_number'] ?? ''));
                 $forwardNoAnswer = preg_replace('/[^0-9+*#]/', '', trim($_POST['cf_noanswer_number'] ?? ''));
@@ -54,7 +57,18 @@ class MyPhoneController extends BaseController
                     $noAnswerTimeout,
                     $callScreening
                 );
-                MyPhoneRepository::updatePhoneSettings($userId, $dnd, $forwardAlways, $mode, $forwardBusy, $forwardNoAnswer, $noAnswerTimeout, $callScreening);
+                MyPhoneRepository::updatePhoneSettings(
+                    $userId,
+                    $dnd,
+                    $forwardAlways,
+                    $mode,
+                    $forwardBusy,
+                    $forwardNoAnswer,
+                    $noAnswerTimeout,
+                    $callScreening,
+                    $autoAnswerMode,
+                    $autoAnswerAllowed
+                );
                 try {
                     require_once dirname(__DIR__) . '/services/ExtensionService.php';
                     $followMeCols = ExtensionService::followMeColumns($_POST);
