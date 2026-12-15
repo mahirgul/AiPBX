@@ -11,6 +11,9 @@
     <button type="button" class="sub-tab-btn" id="tab-btn-packs" onclick="switchSoundTab('packs')">
         <i class="fas fa-box-archive"></i> <?php echo t('sound_packs.tab'); ?>
     </button>
+    <button type="button" class="sub-tab-btn" id="tab-btn-ring" onclick="switchSoundTab('ring')">
+        <i class="fas fa-bell"></i> <?php echo t('asterisk_settings.tab_ring'); ?>
+    </button>
 </div>
 
 <!-- TAB 1: Sound announcements -->
@@ -218,6 +221,95 @@
             <pre class="u-white-space-pre-wrap u-bg-0f172a u-c-e2e8f0 u-r-8 u-p-12 u-fs-11 u-maxh-280 u-of-auto u-mt-8" id="sp-log"></pre>
         </details>
     </div>
+</div>
+
+<!-- TAB 4: Ring & Status Tone Settings -->
+<div class="tab-pane" id="tab-pane-ring">
+    <?php
+    $rs = $ring_settings ?? [];
+    $ringSoundOptions = array_values(array_filter($announcements ?? [], fn($a) => !empty($a['is_active'])));
+    ?>
+    <form method="POST" action="/sounds?tab=ring" autocomplete="off">
+        <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
+        <input type="hidden" name="save_ring_settings" value="1">
+
+        <div class="card">
+            <div class="card-header">
+                <div class="card-title"><i class="fas fa-bell u-primary"></i> <?php echo t('asterisk_settings.ring_section_title'); ?></div>
+                <div class="u-flex-gap">
+                    <?php echo uiHelpButton('ringHelpBox'); ?>
+                </div>
+            </div>
+            <?php echo uiHelpBoxOpen('ringHelpBox', t('asterisk_settings.info_title')); ?>
+                <?php echo t('asterisk_settings.ring_help'); ?>
+            <?php echo uiHelpBoxClose(); ?>
+
+            <div class="u-grid-2">
+                <div class="form-group">
+                    <label class="form-label" for="webrtc_ring_incoming"><?php echo t('asterisk_settings.field_ring_incoming'); ?></label>
+                    <div class="u-d-flex u-gap-8 u-ai-center">
+                        <select name="webrtc_ring_incoming" id="webrtc_ring_incoming" class="form-control u-flex-1" onchange="stopRingPreview()">
+                            <option value=""><?php echo t('asterisk_settings.default_ringtone'); ?></option>
+                            <?php foreach ($ringSoundOptions as $opt): $val = str_replace('custom/', '', (string) $opt['audio_file']); ?>
+                                <option value="<?php echo htmlspecialchars($val); ?>" <?php echo ($rs['webrtc_ring_incoming'] ?? '') === $val ? 'selected' : ''; ?>><?php echo htmlspecialchars((string) $opt['title']); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                        <button type="button" class="btn btn-icon btn-secondary btn-sm" id="btn-preview-ring-incoming" onclick="toggleRingPreview('incoming', this)" data-tip="<?php echo htmlspecialchars(t('sounds.listen_tooltip'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('sounds.listen_tooltip'), ENT_QUOTES); ?>">
+                            <i class="fas fa-play" aria-hidden="true"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="webrtc_ring_outgoing"><?php echo t('asterisk_settings.field_ring_outgoing'); ?></label>
+                    <div class="u-d-flex u-gap-8 u-ai-center">
+                        <select name="webrtc_ring_outgoing" id="webrtc_ring_outgoing" class="form-control u-flex-1" onchange="stopRingPreview()">
+                            <option value=""><?php echo t('asterisk_settings.default_ring1'); ?></option>
+                            <?php foreach ($ringSoundOptions as $opt): $val = str_replace('custom/', '', (string) $opt['audio_file']); ?>
+                                <option value="<?php echo htmlspecialchars($val); ?>" <?php echo ($rs['webrtc_ring_outgoing'] ?? '') === $val ? 'selected' : ''; ?>><?php echo htmlspecialchars((string) $opt['title']); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                        <button type="button" class="btn btn-icon btn-secondary btn-sm" id="btn-preview-ring-outgoing" onclick="toggleRingPreview('outgoing', this)" data-tip="<?php echo htmlspecialchars(t('sounds.listen_tooltip'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('sounds.listen_tooltip'), ENT_QUOTES); ?>">
+                            <i class="fas fa-play" aria-hidden="true"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <div class="card-title"><i class="fas fa-phone-volume u-primary"></i> <?php echo t('asterisk_settings.info_title'); ?></div>
+                <div class="u-flex-gap">
+                    <?php echo uiHelpButton('statusPromptHelpBox'); ?>
+                </div>
+            </div>
+            <?php echo uiHelpBoxOpen('statusPromptHelpBox', t('asterisk_settings.info_title')); ?>
+                <p><?php echo t('asterisk_settings.status_prompt_help'); ?></p>
+            <?php echo uiHelpBoxClose(); ?>
+
+            <div class="u-grid-2">
+                <?php foreach (['busy', 'noanswer', 'unavail'] as $spCase): ?>
+                    <div class="form-group">
+                        <label class="form-label" for="status_prompt_<?php echo $spCase; ?>"><?php echo t('asterisk_settings.status_prompt_' . $spCase); ?></label>
+                        <select name="status_prompt_<?php echo $spCase; ?>" id="status_prompt_<?php echo $spCase; ?>" class="form-control">
+                            <option value="0" <?php echo ($rs['status_prompt_' . $spCase] ?? '0') !== '1' ? 'selected' : ''; ?>><?php echo t('asterisk_settings.status_prompt_tone'); ?></option>
+                            <option value="1" <?php echo ($rs['status_prompt_' . $spCase] ?? '0') === '1' ? 'selected' : ''; ?>><?php echo t('asterisk_settings.status_prompt_spoken'); ?></option>
+                        </select>
+                        <small class="u-hint"><?php echo t('asterisk_settings.status_prompt_' . $spCase . '_text'); ?></small>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+        </div>
+
+        <?php if (hasModulePermission('sounds', 'edit')): ?>
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary">
+                    <i class="fas fa-save"></i> <?php echo t('common.save'); ?>
+                </button>
+            </div>
+        <?php endif; ?>
+    </form>
 </div>
 
 <script>

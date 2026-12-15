@@ -213,9 +213,6 @@ class AsteriskSettingsService {
             'pjsip_internal_dial_timeout' => max(5, min(120, intval($post['pjsip_internal_dial_timeout'] ?? 30))),
             'pjsip_external_dial_timeout' => max(5, min(180, intval($post['pjsip_external_dial_timeout'] ?? 60))),
 
-            'webrtc_ring_incoming' => preg_replace('/[^a-zA-Z0-9_-]/', '', trim($post['webrtc_ring_incoming'] ?? '')),
-            'webrtc_ring_outgoing' => preg_replace('/[^a-zA-Z0-9_-]/', '', trim($post['webrtc_ring_outgoing'] ?? '')),
-
             // Video calls. The resolution is NOT free text: it goes straight
             // into the getUserMedia constraint, so it stays within the whitelist.
             'video_calls_enabled' => !empty($post['video_calls_enabled']) ? '1' : '0',
@@ -236,10 +233,6 @@ class AsteriskSettingsService {
             'amd_between_words_silence'   => (string)max(10, min(2000, intval($post['amd_between_words_silence'] ?? 50))),
             'amd_maximum_number_of_words' => (string)max(1, min(20, intval($post['amd_maximum_number_of_words'] ?? 2))),
             'amd_silence_threshold'       => (string)max(1, min(32767, intval($post['amd_silence_threshold'] ?? 256))),
-
-            'status_prompt_busy'       => (($post['status_prompt_busy'] ?? '0') === '1') ? '1' : '0',
-            'status_prompt_noanswer'   => (($post['status_prompt_noanswer'] ?? '0') === '1') ? '1' : '0',
-            'status_prompt_unavail'    => (($post['status_prompt_unavail'] ?? '0') === '1') ? '1' : '0',
 
             // SIP Timers & Max-Forwards
             'pjsip_max_forwards' => (string)max(1, min(255, intval($post['pjsip_max_forwards'] ?? 70))),
@@ -262,6 +255,17 @@ class AsteriskSettingsService {
             $new_settings['failed_reg_threshold'] = (string)max(1, min(1000, intval($post['failed_reg_threshold'] ?? 10)));
             $new_settings['failed_reg_acl_enabled'] = (($post['failed_reg_acl_enabled'] ?? '0') === '1') ? '1' : '0';
             $new_settings['failed_reg_acl_duration_min'] = (string)max(1, min(43200, intval($post['failed_reg_acl_duration_min'] ?? 60)));
+        }
+        // Ring & status tone settings now live under /sounds (?tab=ring);
+        // only persist them here when explicitly submitted to avoid resetting them on save.
+        if (array_key_exists('webrtc_ring_incoming', $post) || array_key_exists('webrtc_ring_outgoing', $post)) {
+            $new_settings['webrtc_ring_incoming'] = preg_replace('/[^a-zA-Z0-9_-]/', '', trim((string)($post['webrtc_ring_incoming'] ?? '')));
+            $new_settings['webrtc_ring_outgoing'] = preg_replace('/[^a-zA-Z0-9_-]/', '', trim((string)($post['webrtc_ring_outgoing'] ?? '')));
+        }
+        if (array_key_exists('status_prompt_busy', $post) || array_key_exists('status_prompt_noanswer', $post) || array_key_exists('status_prompt_unavail', $post)) {
+            $new_settings['status_prompt_busy']     = (($post['status_prompt_busy'] ?? '0') === '1') ? '1' : '0';
+            $new_settings['status_prompt_noanswer'] = (($post['status_prompt_noanswer'] ?? '0') === '1') ? '1' : '0';
+            $new_settings['status_prompt_unavail']  = (($post['status_prompt_unavail'] ?? '0') === '1') ? '1' : '0';
         }
         require_once __DIR__ . '/VoicemailPolicy.php';
         $new_settings += VoicemailPolicy::fromPost($post);
