@@ -61,6 +61,12 @@ for js in \
     fi
 done
 
+if node --test "$ROOT"/web/tests/js/*.test.mjs >/dev/null 2>&1; then
+    ok "web JS unit tests (node --test web/tests/js)"
+else
+    err "web JS unit tests failed: node --test web/tests/js/*.test.mjs"
+fi
+
 ANDROID_CORE="$PROJECTS_DIR/AiPBX-Android/app/src/main/assets/aipbx-sip-core.js"
 IOS_CORE="$PROJECTS_DIR/AiPBX-ios/AiPBX/Resources/aipbx-sip-core.js"
 if [ -f "$ANDROID_CORE" ] && [ -f "$IOS_CORE" ]; then

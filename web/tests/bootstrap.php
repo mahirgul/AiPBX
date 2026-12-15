@@ -32,6 +32,21 @@ if (getenv('DB_NAME') !== 'asterisk_test') {
     exit(1);
 }
 
+// One test run at a time: all runs share the asterisk_test database, and two
+// runs at once (e.g. the suite plus a second suite) reset each other's rows —
+// that showed up as random 401s in ApiV1HandlersCoverageTest. The lock is
+// released when this PHP process exits. Child PHP processes that a test starts
+// (API coverage tests re-require this bootstrap) inherit the env flag and skip
+// the lock, otherwise they would wait for their own parent forever.
+if (getenv('AIPBX_TEST_DB_LOCK_HELD') !== '1') {
+    $GLOBALS['__aipbx_test_db_lock'] = fopen(sys_get_temp_dir() . '/aipbx-asterisk_test.lock', 'c');
+    if ($GLOBALS['__aipbx_test_db_lock'] && !flock($GLOBALS['__aipbx_test_db_lock'], LOCK_EX | LOCK_NB)) {
+        fwrite(STDERR, "Another test run is using asterisk_test — waiting for it to finish...\n");
+        flock($GLOBALS['__aipbx_test_db_lock'], LOCK_EX);
+    }
+    putenv('AIPBX_TEST_DB_LOCK_HELD=1');
+}
+
 // LOCK 2 — generated Asterisk configs go to a temp directory.
 $tmpConf = sys_get_temp_dir() . '/aipbx-test-conf';
 if (!is_dir($tmpConf)) { mkdir($tmpConf, 0755, true); }

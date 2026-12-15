@@ -30,6 +30,13 @@ final class PluginIsolationTest extends TestCase
         foreach ($this->procs as $proc) {
             if (is_resource($proc)) {
                 @proc_terminate($proc, 15);
+                $deadline = microtime(true) + 2.0;
+                while (microtime(true) < $deadline && (proc_get_status($proc)['running'] ?? false)) {
+                    usleep(20000);
+                }
+                if (proc_get_status($proc)['running'] ?? false) {
+                    @proc_terminate($proc, 9);
+                }
                 @proc_close($proc);
             }
         }
@@ -96,14 +103,17 @@ final class PluginIsolationTest extends TestCase
 
         $sockPath = $runDir . '/' . $slug . '/plugin.sock';
         $runner = dirname(__DIR__, 2) . '/bin/plugin_service_runner.php';
-        $cmd = sprintf(
-            'php %s --plugin=%s --entry=%s --socket=%s --token-file=%s',
-            escapeshellarg($runner),
-            escapeshellarg($slug),
-            escapeshellarg($entryFile),
-            escapeshellarg($sockPath),
-            escapeshellarg($tokenFile)
-        );
+        // Array form: no intermediate `sh -c`, so proc_terminate() in tearDown()
+        // reaches the runner itself instead of leaving it orphaned (an orphaned
+        // runner kept the test output pipe open and the suite looked hung).
+        $cmd = [
+            PHP_BINARY,
+            $runner,
+            '--plugin=' . $slug,
+            '--entry=' . $entryFile,
+            '--socket=' . $sockPath,
+            '--token-file=' . $tokenFile,
+        ];
         $proc = proc_open($cmd, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
         $this->assertIsResource($proc);
         $this->procs[] = $proc;
