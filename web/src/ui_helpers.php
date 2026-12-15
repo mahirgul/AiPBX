@@ -482,13 +482,26 @@ function formatPhoneModes(array $modes): string {
 
 
 /**
+ * Decimal and thousands separators of the active language: [".", ","] for en/zh, [",", "."] for the rest.
+ * @return array{0: string, 1: string}
+ */
+function numberSeparators(): array {
+    return in_array(getUserLanguage(), ['en', 'zh'], true) ? ['.', ','] : [',', '.'];
+}
+
+/** A number with the separators of the active language (12345.6 => "12,345.60" en, "12.345,60" tr). */
+function formatNumber(float|int|string|null $value, int $decimals = 0): string {
+    [$dec, $thou] = numberSeparators();
+    return number_format((float) $value, max(0, $decimals), $dec, $thou);
+}
+
+/**
  * Percent text where the language decides the sign position (common.pct_fmt:
  * "%s%%" => 50%, Turkish/Azerbaijani "%%%s" => %50) and the decimal separator.
  * One decimal, trailing zero trimmed (12.0 => 12, 12.34 => 12.3). Portal, PDF and CSV share it.
  */
 function formatPct(float|int|string|null $value, int $decimals = 1): string {
-    $lang = getUserLanguage();
-    $dec = in_array($lang, ['en', 'zh'], true) ? '.' : ',';
+    [$dec] = numberSeparators();
     $num = number_format((float) $value, max(0, $decimals), $dec, '');
     if ($decimals > 0 && str_contains($num, $dec)) {
         $num = rtrim(rtrim($num, '0'), $dec);

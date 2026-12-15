@@ -247,7 +247,7 @@
 window.CC_BOARD_CAN_SPY = <?php echo json_encode($can_spy); ?>;
 // Percent text comes from the language (common.pct_fmt: "%s%%" or "%%%s"), decimal sign from formatPct().
 window.CC_BOARD_PCT_FMT = <?php echo json_encode(t('common.pct_fmt', '%s%%')); ?>;
-window.CC_BOARD_PCT_DEC = <?php echo json_encode(in_array(getUserLanguage(), ['en', 'zh'], true) ? '.' : ','); ?>;
+window.CC_BOARD_PCT_DEC = <?php echo json_encode(numberSeparators()[0]); ?>;
 </script>
 <script src="<?php echo asset('/assets/js/card_grid_layout.js'); ?>"></script>
 <script src="<?php echo asset('/assets/js/cc_board.js'); ?>"></script>
