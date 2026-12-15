@@ -14,7 +14,7 @@ require_once __DIR__ . '/../services/NetworkSettingsService.php';
  */
 class AsteriskSettingsController extends BaseController
 {
-    public const ALLOWED_TABS = ['pjsip', 'rtp', 't38', 'ring', 'video', 'lang', 'amd', 'voicemail', 'tuning'];
+    public const ALLOWED_TABS = ['pjsip', 'rtp', 't38', 'video', 'lang', 'amd', 'voicemail', 'tuning'];
 
     public static function resolveActiveTab(string $rawTab): string
     {
@@ -56,6 +56,10 @@ class AsteriskSettingsController extends BaseController
     public static function index(): void
     {
         static::requireRole('admin');
+
+        if (!static::isPost() && trim((string) ($_GET['tab'] ?? '')) === 'ring') {
+            static::redirect('/sounds?tab=ring');
+        }
 
         $notices = static::handlePost([
             'save_asterisk_settings' => fn() => self::saveUnifiedSettings($_POST),

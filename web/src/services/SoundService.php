@@ -325,4 +325,46 @@ class SoundService {
             throw new \Exception(sprintf(t('srv_sound.err_moh_dir'), $dir));
         }
     }
+
+    /**
+     * Saves softphone ring/ringback tone choices and call status prompt mode
+     * (busy / noanswer / unavail) from the /sounds?tab=ring tab.
+     *
+     * @param array<string, mixed> $post
+     * @return array{success: bool, message?: string, error?: string}
+     */
+    public static function saveRingSettings(array $post): array
+    {
+        if (!verifyCSRFToken($post['csrf_token'] ?? '')) {
+            return ['success' => false, 'error' => t('common.invalid_csrf')];
+        }
+
+        $new = [
+            'webrtc_ring_incoming'   => (string) preg_replace('/[^a-zA-Z0-9_-]/', '', trim((string) ($post['webrtc_ring_incoming'] ?? ''))),
+            'webrtc_ring_outgoing'   => (string) preg_replace('/[^a-zA-Z0-9_-]/', '', trim((string) ($post['webrtc_ring_outgoing'] ?? ''))),
+            'status_prompt_busy'     => (($post['status_prompt_busy'] ?? '0') === '1') ? '1' : '0',
+            'status_prompt_noanswer' => (($post['status_prompt_noanswer'] ?? '0') === '1') ? '1' : '0',
+            'status_prompt_unavail'  => (($post['status_prompt_unavail'] ?? '0') === '1') ? '1' : '0',
+        ];
+
+        $promptChanged = false;
+        foreach (['status_prompt_busy', 'status_prompt_noanswer', 'status_prompt_unavail'] as $k) {
+            if (getSystemSetting($k, '0') !== $new[$k]) {
+                $promptChanged = true;
+                break;
+            }
+        }
+
+        $db = getDB();
+        $stmt = $db->prepare('INSERT INTO sys_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)');
+        foreach ($new as $k => $v) {
+            $stmt->execute([$k, $v]);
+        }
+
+        if ($promptChanged) {
+            markPendingSync('dialplan', 'settings', 'status_prompts', 'Call status prompts updated', 'update', $_SESSION['user_id'] ?? null);
+        }
+
+        return ['success' => true, 'message' => t('srv_asterisk.saved')];
+    }
 }

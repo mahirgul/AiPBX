@@ -1,5 +1,5 @@
 <?php
-$allowedAstTabs = ['pjsip', 'rtp', 't38', 'ring', 'video', 'lang', 'amd', 'voicemail', 'tuning'];
+$allowedAstTabs = ['pjsip', 'rtp', 't38', 'video', 'lang', 'amd', 'voicemail', 'tuning'];
 $activeTab = in_array((string) ($active_tab ?? 'pjsip'), $allowedAstTabs, true) ? (string) $active_tab : 'pjsip';
 ?>
 <form method="POST" autocomplete="off" onsubmit="var tz=document.getElementById('region_system_timezone'); return !tz || tz.value===tz.dataset.initialZone || confirm(<?php echo jsArg(t('region.confirm')); ?>);">
@@ -23,9 +23,6 @@ $activeTab = in_array((string) ($active_tab ?? 'pjsip'), $allowedAstTabs, true) 
         </button>
         <button type="button" class="settings-tab-btn<?php echo $activeTab === 't38' ? ' active' : ''; ?>" data-tab="t38" onclick="selectAsteriskSettingsTab('t38', this)">
             <i class="fas fa-fax"></i> <?php echo t('asterisk_settings.tab_t38'); ?>
-        </button>
-        <button type="button" class="settings-tab-btn<?php echo $activeTab === 'ring' ? ' active' : ''; ?>" data-tab="ring" onclick="selectAsteriskSettingsTab('ring', this)">
-            <i class="fas fa-bell"></i> <?php echo t('asterisk_settings.tab_ring'); ?>
         </button>
         <button type="button" class="settings-tab-btn<?php echo $activeTab === 'video' ? ' active' : ''; ?>" data-tab="video" onclick="selectAsteriskSettingsTab('video', this)">
             <i class="fas fa-video"></i> <?php echo t('asterisk_settings.tab_video'); ?>
@@ -160,7 +157,7 @@ $activeTab = in_array((string) ($active_tab ?? 'pjsip'), $allowedAstTabs, true) 
             </div>
         </div>
 
-        <div class="u-d-grid u-gtc-1fr-1fr-1fr u-gap-16 u-mt-12">
+        <div class="u-grid-2 u-mt-12">
             <div class="form-group">
                 <label class="form-label"><?php echo t('asterisk_settings.field_qualify'); ?> <?php echo uiHint(t('asterisk_settings.qualify_help')); ?></label>
                 <input type="number" name="pjsip_qualify_frequency" class="form-control" value="<?php echo htmlspecialchars($s['pjsip_qualify_frequency']); ?>" min="0" max="600">
@@ -203,11 +200,11 @@ $activeTab = in_array((string) ($active_tab ?? 'pjsip'), $allowedAstTabs, true) 
                     <input type="text" name="pjsip_external_media_ip" class="form-control" maxlength="253" value="<?php echo htmlspecialchars((string) $netset['pjsip_external_media_ip']); ?>">
                     <small class="u-hint"><?php echo t('netset.media_ip_help'); ?></small>
                 </div>
-            </div>
-            <div class="form-group">
-                <label class="form-label"><?php echo t('asterisk_settings.field_local_net'); ?></label>
-                <input type="text" name="pjsip_local_net" class="form-control" maxlength="600" value="<?php echo htmlspecialchars((string) $netset['pjsip_local_net']); ?>" placeholder="192.168.1.0/24,10.0.0.0/24">
-                <small class="u-hint"><?php echo t('asterisk_settings.local_net_help'); ?></small>
+                <div class="form-group">
+                    <label class="form-label"><?php echo t('asterisk_settings.field_local_net'); ?></label>
+                    <input type="text" name="pjsip_local_net" class="form-control" maxlength="600" value="<?php echo htmlspecialchars((string) $netset['pjsip_local_net']); ?>" placeholder="192.168.1.0/24,10.0.0.0/24">
+                    <small class="u-hint"><?php echo t('asterisk_settings.local_net_help'); ?></small>
+                </div>
             </div>
             <small class="u-hint"><?php echo t('netset.apply_note'); ?></small>
         </div>
@@ -223,7 +220,7 @@ $activeTab = in_array((string) ($active_tab ?? 'pjsip'), $allowedAstTabs, true) 
             <?php echo t('asterisk_settings.rtp_help_body'); ?>
 <?php echo uiHelpBoxClose(); ?>
 
-        <div class="u-d-grid u-gtc-1fr-1fr-1fr u-gap-16">
+        <div class="u-grid-2">
             <div class="form-group">
                 <label class="form-label"><?php echo t('asterisk_settings.field_rtp_start'); ?> <?php echo uiHint(t('asterisk_settings.rtp_start_help')); ?></label>
                 <input type="number" name="rtp_start" class="form-control" value="<?php echo htmlspecialchars($s['rtp_start']); ?>" min="1024" max="65534" required>
@@ -257,7 +254,7 @@ $activeTab = in_array((string) ($active_tab ?? 'pjsip'), $allowedAstTabs, true) 
             <?php echo t('asterisk_settings.udptl_help_body'); ?>
 <?php echo uiHelpBoxClose(); ?>
 
-        <div class="u-d-grid u-gtc-1fr-1fr-1fr u-gap-16">
+        <div class="u-grid-2">
             <div class="form-group">
                 <label class="form-label"><?php echo t('asterisk_settings.field_udptl_start'); ?> <?php echo uiHint(t('asterisk_settings.udptl_start_help')); ?></label>
                 <input type="number" name="udptl_start" class="form-control" value="<?php echo htmlspecialchars($s['udptl_start'] ?? '4100'); ?>" min="1024" max="65534" required>
@@ -291,63 +288,6 @@ $activeTab = in_array((string) ($active_tab ?? 'pjsip'), $allowedAstTabs, true) 
     </div>
     </div>
 
-    <!-- SECTION: softphone ring & ringback tone -->
-    <div id="tab_ring" class="settings-tab-pane<?php echo $activeTab === 'ring' ? ' active' : ''; ?>" style="display: <?php echo $activeTab === 'ring' ? 'block' : 'none'; ?>;">
-    <div class="card">
-        <?php echo uiHelpBoxOpen('asteriskSettingsHelpBox', t('asterisk_settings.info_title')); ?>
-            <p><?php echo t('asterisk_settings.status_prompt_help'); ?></p>
-<?php echo uiHelpBoxClose(); ?>
-        <div class="u-d-grid u-gtc-repeat-auto-fit-minmax-220-1fr u-gap-16">
-            <?php foreach (['busy', 'noanswer', 'unavail'] as $spCase): ?>
-                <div class="form-group">
-                    <label class="form-label"><?php echo t('asterisk_settings.status_prompt_' . $spCase); ?></label>
-                    <select name="status_prompt_<?php echo $spCase; ?>" class="form-control">
-                        <option value="0" <?php echo ($s['status_prompt_' . $spCase] ?? '0') !== '1' ? 'selected' : ''; ?>><?php echo t('asterisk_settings.status_prompt_tone'); ?></option>
-                        <option value="1" <?php echo ($s['status_prompt_' . $spCase] ?? '0') === '1' ? 'selected' : ''; ?>><?php echo t('asterisk_settings.status_prompt_spoken'); ?></option>
-                    </select>
-                    <small class="u-hint"><?php echo t('asterisk_settings.status_prompt_' . $spCase . '_text'); ?></small>
-                </div>
-            <?php endforeach; ?>
-        </div>
-    </div>
-    <div class="card">
-        <div class="card-header">
-            <div class="card-title">
-                <i class="fas fa-bell u-primary"></i> <?php echo t('asterisk_settings.ring_section_title'); ?>
-            </div>
-        </div>
-
-        <?php echo uiHelpBoxOpen('asteriskSettingsHelpBox', t('asterisk_settings.info_title')); ?>
-            <?php echo t('asterisk_settings.ring_help'); ?>
-<?php echo uiHelpBoxClose(); ?>
-
-        <div class="u-grid-2">
-            <div class="form-group">
-                <label class="form-label"><?php echo t('asterisk_settings.field_ring_incoming'); ?></label>
-                <select name="webrtc_ring_incoming" class="form-control">
-                    <option value=""><?php echo t('asterisk_settings.default_ringtone'); ?></option>
-                    <?php foreach ($ring_sound_options as $opt): $val = str_replace('custom/', '', $opt['audio_file']); ?>
-                        <option value="<?php echo htmlspecialchars($val); ?>" <?php echo $s['webrtc_ring_incoming'] === $val ? 'selected' : ''; ?>><?php echo htmlspecialchars($opt['title']); ?></option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-
-            <div class="form-group">
-                <label class="form-label"><?php echo t('asterisk_settings.field_ring_outgoing'); ?></label>
-                <select name="webrtc_ring_outgoing" class="form-control">
-                    <option value=""><?php echo t('asterisk_settings.default_ring1'); ?></option>
-                    <?php foreach ($ring_sound_options as $opt): $val = str_replace('custom/', '', $opt['audio_file']); ?>
-                        <option value="<?php echo htmlspecialchars($val); ?>" <?php echo $s['webrtc_ring_outgoing'] === $val ? 'selected' : ''; ?>><?php echo htmlspecialchars($opt['title']); ?></option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-        </div>
-        <?php if (empty($ring_sound_options)): ?>
-            <small class="u-muted u-mt-8" style="display: block;"><?php echo t('asterisk_settings.no_sounds_uploaded'); ?> <a href="/sounds"><?php echo t('asterisk_settings.sounds_page_link'); ?></a> <?php echo t('asterisk_settings.sounds_page_link_suffix'); ?></small>
-        <?php endif; ?>
-    </div>
-    </div>
-
     <!-- SECTION: video calls -->
     <div id="tab_video" class="settings-tab-pane<?php echo $activeTab === 'video' ? ' active' : ''; ?>" style="display: <?php echo $activeTab === 'video' ? 'block' : 'none'; ?>;">
     <div class="card">
@@ -356,7 +296,7 @@ $activeTab = in_array((string) ($active_tab ?? 'pjsip'), $allowedAstTabs, true) 
             <?php echo t('asterisk_settings.video_calls_help'); ?>
 <?php echo uiHelpBoxClose(); ?>
 
-        <div class="u-d-grid u-gtc-1fr-1fr-1fr u-gap-16">
+        <div class="u-grid-2">
             <div class="form-group">
                 <label class="form-label"><?php echo t('asterisk_settings.field_video_enabled'); ?></label>
                 <select name="video_calls_enabled" class="form-control">
@@ -447,7 +387,7 @@ $activeTab = in_array((string) ($active_tab ?? 'pjsip'), $allowedAstTabs, true) 
             <small class="u-hint"><?php echo t('region.tones_help'); ?></small>
         </div>
         <?php $isPresetDateFormat = array_key_exists($date_format, DATE_FORMAT_PRESETS); ?>
-        <div class="u-d-grid u-gtc-repeat-auto-fit-minmax-220-1fr u-gap-16 u-maxw-640">
+        <div class="u-grid-2">
             <div class="form-group">
                 <label class="form-label" for="region_date_format"><?php echo t('region.date_format'); ?></label>
                 <select name="date_format" id="region_date_format" class="form-control">
@@ -546,7 +486,7 @@ $activeTab = in_array((string) ($active_tab ?? 'pjsip'), $allowedAstTabs, true) 
             <p><?php echo t('asterisk_settings.amd_help_body', 'Global timing and word-detection parameters used by Asterisk\'s <code>AMD()</code> application during automated outbound campaigns (Auto Dialer). Times are in milliseconds (ms).'); ?></p>
 <?php echo uiHelpBoxClose(); ?>
 
-        <div class="u-d-grid u-gtc-repeat-auto-fit-minmax-220-1fr u-gap-16">
+        <div class="u-grid-2">
             <div class="form-group">
                 <label class="form-label"><?php echo t('asterisk_settings.field_amd_initial_silence', 'Initial Silence (ms)'); ?></label>
                 <input type="number" name="amd_initial_silence" class="form-control" value="<?php echo htmlspecialchars($s['amd_initial_silence'] ?? '2500'); ?>" min="250" max="15000" required>
@@ -607,7 +547,7 @@ $activeTab = in_array((string) ($active_tab ?? 'pjsip'), $allowedAstTabs, true) 
                 <p class="u-warning"><strong><?php echo htmlspecialchars(sprintf(t('asterisk_settings.vm_weak_pins'), (int) $vm_weak_pins)); ?></strong></p>
             <?php endif; ?>
 <?php echo uiHelpBoxClose(); ?>
-        <div class="u-d-grid u-gtc-repeat-auto-fit-minmax-220-1fr u-gap-16">
+        <div class="u-grid-2">
             <?php foreach (VoicemailPolicy::LIMITS as $vmKey => [$vmDef, $vmMin, $vmMax]): ?>
                 <div class="form-group">
                     <label class="form-label"><?php echo t('asterisk_settings.field_' . $vmKey); ?></label>
@@ -637,7 +577,7 @@ $activeTab = in_array((string) ($active_tab ?? 'pjsip'), $allowedAstTabs, true) 
             <h4 class="u-fs-14 u-fw-700 u-m-16-0-12 u-text-main">
                 <i class="fas fa-stopwatch u-primary"></i> <?php echo t('asterisk_settings.sec_sip_timers'); ?>
             </h4>
-            <div class="u-d-grid u-gtc-repeat-auto-fit-minmax-200-1fr u-gap-16">
+            <div class="u-grid-2">
                 <div class="form-group">
                     <label class="form-label"><?php echo t('asterisk_settings.field_max_forwards'); ?></label>
                     <input type="number" name="pjsip_max_forwards" class="form-control" value="<?php echo htmlspecialchars($s['pjsip_max_forwards'] ?? '70'); ?>" min="1" max="255" required>
@@ -659,7 +599,7 @@ $activeTab = in_array((string) ($active_tab ?? 'pjsip'), $allowedAstTabs, true) 
             <h4 class="u-fs-14 u-fw-700 u-m-24-0-12 u-text-main">
                 <i class="fas fa-wave-square u-primary"></i> <?php echo t('asterisk_settings.sec_jitter_buffer'); ?>
             </h4>
-            <div class="u-d-grid u-gtc-repeat-auto-fit-minmax-200-1fr u-gap-16">
+            <div class="u-grid-2">
                 <div class="form-group">
                     <label class="form-label"><?php echo t('asterisk_settings.field_jitterbuffer_enabled'); ?></label>
                     <select name="jitterbuffer_enabled" class="form-control">
@@ -684,7 +624,7 @@ $activeTab = in_array((string) ($active_tab ?? 'pjsip'), $allowedAstTabs, true) 
             <h4 class="u-fs-14 u-fw-700 u-m-24-0-12 u-text-main">
                 <i class="fas fa-moon u-primary"></i> <?php echo t('asterisk_settings.sec_night_restart'); ?>
             </h4>
-            <div class="u-d-grid u-gtc-repeat-auto-fit-minmax-200-1fr u-gap-16">
+            <div class="u-grid-2">
                 <div class="form-group">
                     <label class="form-label"><?php echo t('asterisk_settings.field_night_restart_enabled'); ?></label>
                     <select name="night_restart_enabled" class="form-control">

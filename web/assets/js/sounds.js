@@ -7,8 +7,72 @@
 // `var` is used.
 var wavesurfer = null;
 var currentPlayingFile = null;
+var ringPreviewAudio = null;
+var ringPreviewKind = null;
+var ringPreviewBtn = null;
+
+function stopRingPreview() {
+    if (ringPreviewAudio) {
+        try {
+            ringPreviewAudio.pause();
+            ringPreviewAudio.currentTime = 0;
+        } catch (e) {}
+        ringPreviewAudio = null;
+    }
+    if (ringPreviewBtn) {
+        var icon = ringPreviewBtn.querySelector('i');
+        if (icon) icon.className = 'fas fa-play';
+        ringPreviewBtn.classList.remove('btn-primary');
+        ringPreviewBtn.classList.add('btn-secondary');
+    }
+    ringPreviewKind = null;
+    ringPreviewBtn = null;
+}
+
+function toggleRingPreview(kind, btn) {
+    if (ringPreviewAudio && ringPreviewKind === kind) {
+        stopRingPreview();
+        return;
+    }
+    stopRingPreview();
+    var sel = document.getElementById(kind === 'outgoing' ? 'webrtc_ring_outgoing' : 'webrtc_ring_incoming');
+    var val = sel ? String(sel.value || '').trim() : '';
+    var src = val
+        ? '/api/sound_play.php?file=' + encodeURIComponent(val)
+        : (kind === 'outgoing' ? '/assets/sounds/ring1.mp3' : '/assets/sounds/ringtone.mp3');
+
+    var audio = new Audio(src);
+    ringPreviewAudio = audio;
+    ringPreviewKind = kind;
+    ringPreviewBtn = btn || null;
+
+    if (ringPreviewBtn) {
+        var icon = ringPreviewBtn.querySelector('i');
+        if (icon) icon.className = 'fas fa-stop';
+        ringPreviewBtn.classList.remove('btn-secondary');
+        ringPreviewBtn.classList.add('btn-primary');
+    }
+
+    audio.addEventListener('ended', stopRingPreview);
+    audio.addEventListener('error', stopRingPreview);
+    var p = audio.play();
+    if (p && typeof p.catch === 'function') {
+        p.catch(stopRingPreview);
+    }
+}
+
+function resolveInitialSoundTab() {
+    var params = new URLSearchParams(window.location.search);
+    var urlTab = params.get('tab');
+    if (urlTab && document.getElementById('tab-pane-' + urlTab)) {
+        return urlTab;
+    }
+    var saved = localStorage.getItem('active_sounds_tab') || 'announcements';
+    return document.getElementById('tab-pane-' + saved) ? saved : 'announcements';
+}
 
 function switchSoundTab(tabName) {
+    stopRingPreview();
     document.querySelectorAll('.sub-tab-btn').forEach(btn => btn.classList.remove('active'));
     document.querySelectorAll('.tab-pane').forEach(pane => pane.classList.remove('active'));
 
@@ -293,8 +357,7 @@ function closeMohModal() {
 }
 
 document.addEventListener('DOMContentLoaded', function() {
-    const savedTab = localStorage.getItem('active_sounds_tab') || 'announcements';
-    switchSoundTab(savedTab);
+    switchSoundTab(resolveInitialSoundTab());
 });
 document.addEventListener('spa:pageLoaded', function() {
     // This listener is bound to document, so it keeps firing (on the other
@@ -305,12 +368,12 @@ document.addEventListener('spa:pageLoaded', function() {
     // kept playing in the background with no interface left to stop it (found
     // in the 2026-08-21 audit).
     if (!document.getElementById('mohModal')) {
+        stopRingPreview();
         if (wavesurfer) {
             try { wavesurfer.destroy(); } catch (e) {}
             wavesurfer = null;
         }
         return;
     }
-    const savedTab = localStorage.getItem('active_sounds_tab') || 'announcements';
-    switchSoundTab(savedTab);
+    switchSoundTab(resolveInitialSoundTab());
 });
