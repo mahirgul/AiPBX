@@ -64,6 +64,29 @@ var selectedAutocompleteIndex = -1;
 // otherwise the default files are used (see app_header.php).
 var ringerAudio = new Audio(window.WEBRTC_RING_INCOMING_URL || "/assets/sounds/ringtone.mp3");
 ringerAudio.loop = true;
+// Evaluates whether an incoming SIP call should be auto-answered (#205).
+// Returns { answer: true, video: bool } or null.
+function headerShouldAutoAnswer(callerUser, hasVideoOffer, cfg) {
+    if (!cfg || (cfg.mode !== 'audio' && cfg.mode !== 'video')) return null;
+    const rawAllowed = String(cfg.allowed || '').trim();
+    if (rawAllowed !== '') {
+        const caller = String(callerUser || '').trim();
+        const callerDigits = caller.replace(/\D/g, '');
+        const list = rawAllowed.split(',').map(s => s.trim()).filter(Boolean);
+        const matched = list.some(entry => {
+            if (entry === caller) return true;
+            const entryDigits = entry.replace(/\D/g, '');
+            if (entryDigits.length >= 7 && callerDigits.length >= 7) {
+                return callerDigits.endsWith(entryDigits) || entryDigits.endsWith(callerDigits);
+            }
+            return entryDigits !== '' && entryDigits === callerDigits;
+        });
+        if (!matched) return null;
+    }
+    const wantVideo = cfg.mode === 'video' && (typeof headerVideoAllowed === 'function' ? headerVideoAllowed() : false) && !!hasVideoOffer;
+    return { answer: true, video: wantVideo };
+}
+
 // A tone for the "ringing" state of outgoing calls, separate from the incoming ring.
 var ringbackAudio = new Audio(window.WEBRTC_RING_OUTGOING_URL || "/assets/sounds/ring1.mp3");
 ringbackAudio.loop = true;
@@ -306,7 +329,18 @@ function initHeaderJsSIPPhone(ext, webrtcUsername, pass) {
                 const answerVideoBtn = document.getElementById("header-answer-video-btn");
                 if (answerVideoBtn) answerVideoBtn.style.display = isVideo ? "" : "none";
                 showIncomingCallBanner(remoteId, isVideo);
-                headerCallerCard(session.remote_identity ? session.remote_identity.uri.user : '', remoteId, cardSeq);
+                const callerUser = session.remote_identity ? session.remote_identity.uri.user : '';
+                headerCallerCard(callerUser, remoteId, cardSeq);
+                const autoDecision = headerShouldAutoAnswer(callerUser, isVideo, window.AUTO_ANSWER);
+                if (autoDecision && autoDecision.answer) {
+                    setTimeout(() => {
+                        if (headerJsSipSession === session && !session.isEnded() && _headerCallRinging) {
+                            if (typeof headerPhoneAnswerCall === 'function') {
+                                headerPhoneAnswerCall(autoDecision.video);
+                            }
+                        }
+                    }, 250);
+                }
             } else {
                 updateHeaderPhoneStatus("calling", "var(--warning)");
             }
