@@ -26,6 +26,8 @@ jobs:
                 '',
                 'If it is about calls or phones: after updating AiPBX, **Troubleshooting → Problem recording** records one try of the problem (Asterisk log with SIP messages, call records, PBX state) into a zip with passwords removed and phone numbers shortened. Attaching it here usually saves a few rounds of questions.',
                 '',
+                '📅 New releases ship every **Friday at 20:00 (UTC+1)** after weekly testing. Follow updates, release notes, and demos on [r/AiPBX](https://www.reddit.com/r/AiPBX/) and [YouTube (@aipbx)](https://www.youtube.com/@aipbx).',
+                '',
                 '💙 AiPBX is built and maintained with a lot of time and care. In our pursuit of getting every detail right, your support makes a real difference: if AiPBX is useful to you or your company, please consider [sponsoring the project](https://github.com/sponsors/mahirgul). Even $1, $3 or $5 a month helps — every drop counts.',
               ].join('\n'),
             });

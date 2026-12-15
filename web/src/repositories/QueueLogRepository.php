@@ -471,8 +471,8 @@ class QueueLogRepository extends BaseRepository
                     'node_color' => 'var(--success)',
                     'title' => t('queue_logs.step_connect'),
                     'detail' => (!empty($agentDisplay) ? t('queue_logs.col_agent') . ": <strong>{$agentDisplay}</strong>" : '')
-                             . (!empty($d1) ? " • " . t('queue_logs.detail_wait_time') . ": <strong>{$d1} sn</strong>" : '')
-                             . (!empty($d3) ? " • " . t('queue_logs.detail_ring') . ": {$d3} sn" : ''),
+                             . (!empty($d1) ? " • " . t('queue_logs.detail_wait_time') . ": <strong>{$d1} " . t('common.sec_short') . "</strong>" : '')
+                             . (!empty($d3) ? " • " . t('queue_logs.detail_ring') . ": {$d3} " . t('common.sec_short') . "" : ''),
                 ];
             case 'COMPLETECALLER':
                 return [
@@ -480,8 +480,8 @@ class QueueLogRepository extends BaseRepository
                     'badge' => 'badge-success',
                     'node_color' => 'var(--success)',
                     'title' => t('queue_logs.step_completecaller'),
-                    'detail' => (!empty($d2) ? t('queue_logs.detail_talk_time') . ": <strong>{$d2} sn</strong>" : '')
-                             . (!empty($d1) ? " • " . t('queue_logs.detail_wait') . ": {$d1} sn" : '')
+                    'detail' => (!empty($d2) ? t('queue_logs.detail_talk_time') . ": <strong>{$d2} " . t('common.sec_short') . "</strong>" : '')
+                             . (!empty($d1) ? " • " . t('queue_logs.detail_wait') . ": {$d1} " . t('common.sec_short') . "" : '')
                              . (!empty($agentDisplay) ? " • " . t('queue_logs.col_agent') . ": {$agentDisplay}" : ''),
                 ];
             case 'COMPLETEAGENT':
@@ -490,8 +490,8 @@ class QueueLogRepository extends BaseRepository
                     'badge' => 'badge-success',
                     'node_color' => 'var(--success)',
                     'title' => t('queue_logs.step_completeagent'),
-                    'detail' => (!empty($d2) ? t('queue_logs.detail_talk_time') . ": <strong>{$d2} sn</strong>" : '')
-                             . (!empty($d1) ? " • " . t('queue_logs.detail_wait') . ": {$d1} sn" : '')
+                    'detail' => (!empty($d2) ? t('queue_logs.detail_talk_time') . ": <strong>{$d2} " . t('common.sec_short') . "</strong>" : '')
+                             . (!empty($d1) ? " • " . t('queue_logs.detail_wait') . ": {$d1} " . t('common.sec_short') . "" : '')
                              . (!empty($agentDisplay) ? " • " . t('queue_logs.col_agent') . ": {$agentDisplay}" : ''),
                 ];
             case 'ABANDON':
@@ -500,7 +500,7 @@ class QueueLogRepository extends BaseRepository
                     'badge' => 'badge-danger',
                     'node_color' => 'var(--danger)',
                     'title' => t('queue_logs.step_abandon'),
-                    'detail' => (!empty($d3) ? t('queue_logs.detail_wait_time') . ": <strong>{$d3} sn</strong>" : '')
+                    'detail' => (!empty($d3) ? t('queue_logs.detail_wait_time') . ": <strong>{$d3} " . t('common.sec_short') . "</strong>" : '')
                              . (!empty($d1) ? " • " . t('queue_logs.detail_abandoned_pos') . ": #{$d1}" : ''),
                 ];
             case 'EXITWITHTIMEOUT':
@@ -509,7 +509,7 @@ class QueueLogRepository extends BaseRepository
                     'badge' => 'badge-warning',
                     'node_color' => 'var(--warning)',
                     'title' => t('queue_logs.step_timeout'),
-                    'detail' => (!empty($d3) ? t('queue_logs.detail_wait_time') . ": <strong>{$d3} sn</strong>" : '')
+                    'detail' => (!empty($d3) ? t('queue_logs.detail_wait_time') . ": <strong>{$d3} " . t('common.sec_short') . "</strong>" : '')
                              . (!empty($d1) ? " • " . t('queue_logs.detail_queue_pos') . ": #{$d1}" : ''),
                 ];
             case 'EXITEMPTY':

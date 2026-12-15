@@ -480,3 +480,36 @@ function formatPhoneModes(array $modes): string {
 }
 
 
+
+/**
+ * Percent text where the language decides the sign position (common.pct_fmt:
+ * "%s%%" => 50%, Turkish/Azerbaijani "%%%s" => %50) and the decimal separator.
+ * One decimal, trailing zero trimmed (12.0 => 12, 12.34 => 12.3). Portal, PDF and CSV share it.
+ */
+function formatPct(float|int|string|null $value, int $decimals = 1): string {
+    $lang = getUserLanguage();
+    $dec = in_array($lang, ['en', 'zh'], true) ? '.' : ',';
+    $num = number_format((float) $value, max(0, $decimals), $dec, '');
+    if ($decimals > 0 && str_contains($num, $dec)) {
+        $num = rtrim(rtrim($num, '0'), $dec);
+    }
+    return sprintf(t('common.pct_fmt', '%s%%'), $num);
+}
+
+/**
+ * Seconds as "1h 20min 5s" / "20min 5s" / "5s" with unit words from the language files.
+ * Leading zero units are dropped; exactly one hour gives "1h 0min 0s".
+ */
+function formatDuration(int $seconds): string {
+    $seconds = max(0, $seconds);
+    $h = intdiv($seconds, 3600);
+    $m = intdiv($seconds % 3600, 60);
+    $s = $seconds % 60;
+    $hu = t('common.hour_short', 'h');
+    $mu = t('common.min_short', 'min');
+    $su = t('common.sec_short', 's');
+    if ($h > 0) {
+        return "{$h}{$hu} {$m}{$mu} {$s}{$su}";
+    }
+    return $m > 0 ? "{$m}{$mu} {$s}{$su}" : "{$s}{$su}";
+}

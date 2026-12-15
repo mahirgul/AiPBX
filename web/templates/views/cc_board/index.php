@@ -59,7 +59,7 @@
                     <div class="u-d-flex u-ai-baseline u-gap-6 u-mt-8">
                         <span class="cc-board-val-compact u-c-secondary" id="board-answered-calls">0</span>
                         <span class="u-fs-13 u-muted u-fw-700">/ <span id="board-total-calls">0</span></span>
-                        <span class="badge badge-success u-fs-11 u-p-2-8 u-ml-auto">%<span id="board-answered-rate">0</span></span>
+                        <span class="badge badge-success u-fs-11 u-p-2-8 u-ml-auto"><span id="board-answered-rate"><?php echo htmlspecialchars(formatPct(0)); ?></span></span>
                     </div>
                 </div>
 
@@ -73,7 +73,7 @@
                         <span class="cc-board-val-compact u-danger" id="board-missed-calls">0</span>
                         <span class="u-fs-13 u-muted u-fw-700">/</span>
                         <span class="cc-board-val-compact u-warning" id="board-abandoned-calls">0</span>
-                        <span class="u-fs-11 u-muted u-ml-auto"><?php echo t('cc_board.abandon'); ?>: %<span id="board-abandon-rate">0</span></span>
+                        <span class="u-fs-11 u-muted u-ml-auto"><?php echo t('cc_board.abandon'); ?>: <span id="board-abandon-rate"><?php echo htmlspecialchars(formatPct(0)); ?></span></span>
                         <span id="board-missed-rate" class="op-hidden">0</span>
                     </div>
                 </div>
@@ -105,7 +105,7 @@
                             <span id="board-agents-total" class="op-hidden">0</span>
                         </div>
                         <div class="u-text-right">
-                            <span class="u-fs-16 u-fw-700 u-c-6366f1"><span id="board-sla-pct">0</span>%</span>
+                            <span class="u-fs-16 u-fw-700 u-c-6366f1"><span id="board-sla-pct"><?php echo htmlspecialchars(formatPct(0)); ?></span></span>
                             <span class="u-fs-10 u-muted u-d-block"><span id="board-sla-threshold">20</span><?php echo t('common.sec_short'); ?></span>
                         </div>
                     </div>
@@ -245,6 +245,9 @@
 <script>
 // Listen / whisper / barge (api/cc.php spy_call allows only admin/cc_manager).
 window.CC_BOARD_CAN_SPY = <?php echo json_encode($can_spy); ?>;
+// Percent text comes from the language (common.pct_fmt: "%s%%" or "%%%s"), decimal sign from formatPct().
+window.CC_BOARD_PCT_FMT = <?php echo json_encode(t('common.pct_fmt', '%s%%')); ?>;
+window.CC_BOARD_PCT_DEC = <?php echo json_encode(in_array(getUserLanguage(), ['en', 'zh'], true) ? '.' : ','); ?>;
 </script>
 <script src="<?php echo asset('/assets/js/card_grid_layout.js'); ?>"></script>
 <script src="<?php echo asset('/assets/js/cc_board.js'); ?>"></script>
