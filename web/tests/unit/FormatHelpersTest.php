@@ -11,7 +11,20 @@ final class FormatHelpersTest extends TestCase
 {
     protected function setUp(): void
     {
-        $_SESSION['lang'] = 'en';
+        $_SESSION['ui_language'] = 'en';
+    }
+
+    protected function tearDown(): void
+    {
+        unset($_SESSION['ui_language']);
+    }
+
+    public function testTurkishPutsSignFirstAndUsesCommaAndLocalUnits(): void
+    {
+        $_SESSION['ui_language'] = 'tr';
+        $this->assertSame('%12,3', formatPct(12.34));
+        $this->assertSame('%50', formatPct(50));
+        $this->assertSame('1sa 0dk 0sn', formatDuration(3600));
     }
 
     public function testDurationDropsLeadingZeroUnitsAndSwitchesToHoursAtExactlyOneHour(): void
@@ -31,6 +44,7 @@ final class FormatHelpersTest extends TestCase
         $this->assertSame('75.3%', formatPct('75.3'));
         $this->assertSame('0%', formatPct(null));
         $this->assertSame('40%', formatPct(40, 0));
+        $this->assertSame('12,345.60', formatNumber(12345.6, 2));
     }
 
     public function testEveryLanguageHasUnitAndPercentKeys(): void

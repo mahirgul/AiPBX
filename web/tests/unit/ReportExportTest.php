@@ -29,8 +29,15 @@ final class ReportExportTest extends TestCase
     {
         $this->assertSame('01:35', ReportExport::format(95, 'dur'));
         $this->assertSame('1:01:01', ReportExport::format(3661, 'dur'));
+        // Sign position and separators follow the language (formatPct / formatNumber).
+        $_SESSION['ui_language'] = 'tr';
         $this->assertSame('%33,3', ReportExport::format(33.333, 'pct'));
         $this->assertSame('12.345', ReportExport::format(12345, 'int'));
+        $_SESSION['ui_language'] = 'en';
+        $this->assertSame('33.3%', ReportExport::format(33.333, 'pct'));
+        $this->assertSame('12,345', ReportExport::format(12345, 'int'));
+        $this->assertSame('1,234.50', ReportExport::format(1234.5, 'number'));
+        unset($_SESSION['ui_language']);
         $this->assertSame('', ReportExport::format(null, 'dur'));
         $this->assertSame('05321112233', ReportExport::format('05321112233', 'text'));
     }
