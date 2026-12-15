@@ -142,6 +142,8 @@ class TextFaxHelper {
             'format' => 'A4',
             'tempDir' => $tempDir,
             'default_font' => 'dejavusans',
+            'autoScriptToLang' => true,
+            'autoLangToFont' => true,
             'margin_left' => 15,
             'margin_right' => 15,
             'margin_top' => 15,

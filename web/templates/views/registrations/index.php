@@ -17,7 +17,7 @@ $stateBadge = static function (string $status): string {
     };
     return '<span class="badge ' . $cls . '" title="' . htmlspecialchars($status) . '">' . htmlspecialchars($label !== '' ? $label : '—') . '</span>';
 };
-$ago = fn(?int $s) => $s === null ? '—' : ($s >= 3600 ? floor($s / 3600) . ' h ' . floor($s % 3600 / 60) . ' min' : ($s >= 60 ? floor($s / 60) . ' min' : $s . ' s'));
+$ago = fn(?int $s) => $s === null ? '—' : formatDuration($s);
 $c = $reg['counts'];
 ?>
 <div class="card">

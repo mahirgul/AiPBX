@@ -1,6 +1,14 @@
 /* Page script of templates/views/cc_board/index.php */
 
 var CAN_SPY = window.CC_BOARD_CAN_SPY;
+
+// Same rule as PHP formatPct(): one decimal, trailing zero trimmed, sign position from the language.
+function fmtPct(v) {
+    var n = Number(v);
+    if (!isFinite(n)) n = 0;
+    var txt = (Math.round(n * 10) / 10).toString().replace('.', window.CC_BOARD_PCT_DEC || '.');
+    return String(window.CC_BOARD_PCT_FMT || '%s%%').replace('%%', '\u0000').replace('%s', txt).replace('\u0000', '%');
+}
 var boardState;
 var boardVisibilityBound = false;
 var ccBoardLayout = null;
@@ -138,16 +146,16 @@ function fetchBoardData(state) {
             if (totEl) totEl.innerText = data.total_calls;
 
             const slaPctEl = document.getElementById('board-sla-pct');
-            if (slaPctEl) slaPctEl.innerText = data.sla_pct;
+            if (slaPctEl) slaPctEl.innerText = fmtPct(data.sla_pct);
             const slaThreshEl = document.getElementById('board-sla-threshold');
             if (slaThreshEl) slaThreshEl.innerText = data.sla_threshold;
 
             const ansRateEl = document.getElementById('board-answered-rate');
-            if (ansRateEl) ansRateEl.innerText = data.answered_rate;
+            if (ansRateEl) ansRateEl.innerText = fmtPct(data.answered_rate);
             const misRateEl = document.getElementById('board-missed-rate');
             if (misRateEl) misRateEl.innerText = data.missed_rate;
             const abRateEl = document.getElementById('board-abandon-rate');
-            if (abRateEl) abRateEl.innerText = data.abandon_rate;
+            if (abRateEl) abRateEl.innerText = fmtPct(data.abandon_rate);
             renderBoardQa(data.qa_agents || []);
         });
 
@@ -429,7 +437,7 @@ function renderBoardQa(rows) {
         b.textContent = String(r.avg);
         avg.appendChild(b);
         tr.appendChild(avg);
-        [r.resolved_pct === null ? '—' : '%' + r.resolved_pct, String(r.negative)].forEach(v => {
+        [r.resolved_pct === null ? '—' : fmtPct(r.resolved_pct), String(r.negative)].forEach(v => {
             const td = document.createElement('td');
             td.textContent = v;
             tr.appendChild(td);

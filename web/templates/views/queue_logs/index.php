@@ -311,9 +311,9 @@ $formatDuration = function(int $seconds): string {
                                     if ($log['event'] === 'CONNECT') {
                                         echo t('queue_logs.detail_wait_time') . ": <strong>" . htmlspecialchars($log['data1']) . " " . t('common.sec_short') . "</strong> | " . t('queue_logs.detail_ring') . ": " . htmlspecialchars($log['data3']) . " sn";
                                     } elseif ($log['event'] === 'COMPLETECALLER' || $log['event'] === 'COMPLETEAGENT') {
-                                        echo t('queue_logs.detail_wait') . ": " . htmlspecialchars($log['data1']) . " " . t('common.sec_short') . " | " . t('queue_logs.detail_talk_time') . ": <strong>" . htmlspecialchars($log['data2']) . " sn</strong> (" . t('queue_logs.detail_queue_pos') . ": " . htmlspecialchars($log['data3']) . ")";
+                                        echo t('queue_logs.detail_wait') . ": " . htmlspecialchars($log['data1']) . " " . t('common.sec_short') . " | " . t('queue_logs.detail_talk_time') . ": <strong>" . htmlspecialchars($log['data2']) . " " . t('common.sec_short') . "</strong> (" . t('queue_logs.detail_queue_pos') . ": " . htmlspecialchars($log['data3']) . ")";
                                     } elseif ($log['event'] === 'ABANDON') {
-                                        echo t('queue_logs.detail_abandoned_pos') . ": " . htmlspecialchars($log['data1']) . " | " . t('queue_logs.detail_wait_time_short') . ": <strong>" . htmlspecialchars($log['data3']) . " sn</strong>";
+                                        echo t('queue_logs.detail_abandoned_pos') . ": " . htmlspecialchars($log['data1']) . " | " . t('queue_logs.detail_wait_time_short') . ": <strong>" . htmlspecialchars($log['data3']) . " " . t('common.sec_short') . "</strong>";
                                     } elseif ($log['event'] === 'RINGNOANSWER') {
                                         echo sprintf(t('queue_logs.detail_rang_no_answer'), htmlspecialchars($log['data1']));
                                     } elseif ($log['event'] === 'ENTERQUEUE') {

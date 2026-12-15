@@ -46,18 +46,10 @@ class PauseReportRepository extends BaseRepository
     }
 
     /**
-     * Turns seconds into readable text like "1h 20m 5s" / "20m 5s".
-     * It used to be a standalone function inside pause_reports.php.
+     * Turns seconds into readable text like "1h 20min 5s" / "20min 5s" (units from the language files).
      */
     public static function formatSeconds(int $sec): string
     {
-        $m = floor($sec / 60);
-        $s = $sec % 60;
-        if ($m > 60) {
-            $h = floor($m / 60);
-            $m = $m % 60;
-            return "{$h}s {$m}dk {$s}sn";
-        }
-        return "{$m}dk {$s}sn";
+        return formatDuration($sec);
     }
 }

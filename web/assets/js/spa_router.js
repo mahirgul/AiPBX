@@ -223,6 +223,7 @@
     function loadSPAPage(url, pushHistory) {
         startProgress();
         const mySeq = ++requestSeq;
+        let finalUrl = url;
 
         fetch(url, {
             cache: 'no-cache',
@@ -236,12 +237,15 @@
             if (!isHtmlResponse(res)) {
                 return downloadResponse(res, url).then(() => null);
             }
+            // res.url is the FINAL url after redirects (e.g. an expired session
+            // lands on /login?timeout=1), not the link that was clicked.
+            finalUrl = res.url || url;
             return res.text();
         })
         .then(html => {
             if (html === null) return; // a file was downloaded, the page stays as it is
             if (mySeq !== requestSeq) return; // a newer navigation has already started
-            renderSPAPage(html, url, pushHistory);
+            renderSPAPage(html, finalUrl, pushHistory);
         })
         .catch(err => {
             console.error('SPA Router Fetch Failure:', err);
@@ -268,8 +272,16 @@
         const parser = new DOMParser();
         const doc = parser.parseFromString(html, 'text/html');
 
-        // Extract inner page content
-        const newContent = doc.querySelector('.content-area') || doc.body;
+        // Extract inner page content. Pages without .content-area (login after a
+        // session timeout, 2FA, password reset, 404) are not app pages: leave the
+        // SPA with a full navigation to the final URL instead of injecting them
+        // into the app shell.
+        const newContent = doc.querySelector('.content-area');
+        if (!newContent) {
+            completeProgress();
+            window.location.href = url;
+            return;
+        }
         
         // Extract title data
         const pageData = doc.querySelector('#spa-page-data');

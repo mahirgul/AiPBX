@@ -27,7 +27,7 @@
     <!-- SECTION 1: identity -->
     <div id="tab_identity" class="settings-tab-pane active">
     <div class="card">
-        <div class="u-d-grid u-gtc-1fr-1fr-1fr u-gap-16">
+        <div class="u-d-grid u-gtc-1fr-1fr u-gap-24">
             <div class="form-group">
                 <label class="form-label"><?php echo t('brand_settings.field_site_title'); ?></label>
                 <input type="text" name="site_title" class="form-control" value="<?php echo htmlspecialchars($s['site_title']); ?>" required placeholder="AiPBX">
@@ -58,19 +58,6 @@
     <div class="card">
         <div class="u-d-grid u-gtc-1fr-1fr u-gap-24">
             <div>
-                <div class="form-group">
-                    <label class="form-label"><?php echo t('brand_settings.field_logo_type'); ?></label>
-                    <select name="site_logo_type" id="logo_type_select" class="form-control" onchange="toggleLogoTypeFields()">
-                        <option value="icon" <?php echo $s['site_logo_type'] === 'icon' ? 'selected' : ''; ?>><?php echo t('brand_settings.logo_type_icon'); ?></option>
-                        <option value="image" <?php echo $s['site_logo_type'] === 'image' ? 'selected' : ''; ?>><?php echo t('brand_settings.logo_type_image'); ?></option>
-                    </select>
-                </div>
-
-                <div class="form-group" id="logo_icon_field" style="<?php echo $s['site_logo_type'] === 'image' ? 'display:none;' : ''; ?>">
-                    <label class="form-label"><?php echo t('brand_settings.field_logo_icon'); ?> <?php echo uiHint(t('brand_settings.logo_icon_help')); ?><a href="https://fontawesome.com/search?o=r&m=free" target="_blank" rel="noopener noreferrer" class="ui-hint-icon" data-tip="<?php echo htmlspecialchars(t('brand_settings.icon_library_link'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('brand_settings.icon_library_link'), ENT_QUOTES); ?>"><i class="fas fa-external-link-alt" aria-hidden="true"></i></a></label>
-                    <input type="text" name="site_logo_icon" id="logo_icon_input" class="form-control" value="<?php echo htmlspecialchars($s['site_logo_icon']); ?>" placeholder="fa-network-wired" oninput="updateBrandPreview()">
-                </div>
-
                 <div class="form-group" id="logo_image_field" style="<?php echo $s['site_logo_type'] !== 'image' ? 'display:none;' : ''; ?>">
                     <label class="form-label"><?php echo t('brand_settings.field_logo_file'); ?></label>
                     <input type="file" name="logo_file" class="form-control" accept=".png,.jpg,.jpeg,.svg,.webp" onchange="previewFileInput(this, 'logo_preview_img')">
@@ -93,49 +80,7 @@
                     <?php endif; ?>
                 </div>
 
-                <div class="form-group" id="logo_style_field" style="<?php echo $s['site_logo_type'] !== 'image' ? 'display:none;' : ''; ?>">
-                    <label class="form-label"><?php echo t('brand_settings.logo_style'); ?></label>
-                    <select name="site_logo_style" class="form-control">
-                        <option value="square" <?php echo ($s['site_logo_style'] ?? 'square') !== 'wide' ? 'selected' : ''; ?>><?php echo t('brand_settings.logo_style_square'); ?></option>
-                        <option value="wide" <?php echo ($s['site_logo_style'] ?? '') === 'wide' ? 'selected' : ''; ?>><?php echo t('brand_settings.logo_style_wide'); ?></option>
-                    </select>
-                    <small class="u-muted u-fs-11"><?php echo t('brand_settings.logo_style_help'); ?></small>
-                </div>
-
-                <div class="form-group u-mt-20">
-                    <label class="form-label"><i class="fas fa-moon"></i> <?php echo t('brand_settings.theme_default'); ?></label>
-                    <select name="theme_default" class="form-control">
-                        <option value="light" <?php echo ($s['theme_default'] ?? 'light') !== 'dark' ? 'selected' : ''; ?>><?php echo t('brand_settings.theme_light'); ?></option>
-                        <option value="dark" <?php echo ($s['theme_default'] ?? '') === 'dark' ? 'selected' : ''; ?>><?php echo t('brand_settings.theme_dark'); ?></option>
-                    </select>
-                    <small class="u-muted u-fs-11"><?php echo t('brand_settings.theme_default_help'); ?></small>
-                    <label class="u-d-flex u-ai-center u-gap-6 u-mt-10 u-fs-13 u-pointer">
-                        <input type="checkbox" name="theme_locked" value="1" <?php echo ($s['theme_locked'] ?? '0') === '1' ? 'checked' : ''; ?>> <?php echo t('brand_settings.theme_locked'); ?>
-                    </label>
-                </div>
-
-                <div class="form-group u-mt-20">
-                    <label class="form-label" for="sidebar_layout"><i class="fas fa-columns"></i> <?php echo t('brand_settings.sidebar_layout'); ?></label>
-                    <select name="sidebar_layout" id="sidebar_layout" class="form-control" aria-describedby="sidebar_layout_help">
-                        <option value="split" <?php echo $s['sidebar_layout'] !== 'single' ? 'selected' : ''; ?>><?php echo t('brand_settings.sidebar_layout_split'); ?></option>
-                        <option value="single" <?php echo $s['sidebar_layout'] === 'single' ? 'selected' : ''; ?>><?php echo t('brand_settings.sidebar_layout_single'); ?></option>
-                    </select>
-                    <small id="sidebar_layout_help" class="u-hint u-fs-11"><?php echo t('brand_settings.sidebar_layout_help'); ?></small>
-                </div>
-
-                <div class="form-group u-mt-20">
-                    <label class="form-label"><i class="fas fa-envelope"></i> <?php echo t('brand_settings.mail_logo_title'); ?></label>
-                    <select name="mail_logo_variant" class="form-control">
-                        <option value="light" <?php echo ($s['mail_logo_variant'] ?? 'light') !== 'dark' ? 'selected' : ''; ?>><?php echo t('brand_settings.mail_logo_light'); ?></option>
-                        <option value="dark" <?php echo ($s['mail_logo_variant'] ?? '') === 'dark' ? 'selected' : ''; ?>><?php echo t('brand_settings.mail_logo_dark'); ?></option>
-                    </select>
-                    <small class="u-muted u-fs-11"><?php echo t('brand_settings.mail_logo_help'); ?></small>
-                    <label class="u-d-flex u-ai-center u-gap-6 u-mt-10 u-fs-13 u-pointer">
-                        <input type="checkbox" name="mail_show_brand_title" value="1" <?php echo ($s['mail_show_brand_title'] ?? '1') !== '0' ? 'checked' : ''; ?>> <?php echo t('brand_settings.mail_show_title'); ?>
-                    </label>
-                </div>
-
-                <div class="form-group u-mt-20">
+                <div class="form-group">
                     <label class="form-label"><?php echo t('brand_settings.field_favicon_file'); ?></label>
                     <input type="file" name="favicon_file" class="form-control" accept=".ico,.png" onchange="previewFileInput(this, 'favicon_preview_img')">
                     <small class="u-muted u-fs-11"><?php echo t('brand_settings.favicon_file_help'); ?></small>
@@ -181,6 +126,63 @@
                         <div class="u-muted u-fs-11" id="brand_sub_preview"><?php echo htmlspecialchars($s['brand_sub']); ?></div>
                     </div>
                 </div>
+            </div>
+        </div>
+
+        <div class="u-d-grid u-gtc-1fr-1fr u-gap-24 u-mt-20">
+            <div class="form-group">
+                <label class="form-label"><?php echo t('brand_settings.field_logo_type'); ?></label>
+                <select name="site_logo_type" id="logo_type_select" class="form-control" onchange="toggleLogoTypeFields()">
+                    <option value="icon" <?php echo $s['site_logo_type'] === 'icon' ? 'selected' : ''; ?>><?php echo t('brand_settings.logo_type_icon'); ?></option>
+                    <option value="image" <?php echo $s['site_logo_type'] === 'image' ? 'selected' : ''; ?>><?php echo t('brand_settings.logo_type_image'); ?></option>
+                </select>
+            </div>
+
+            <div class="form-group" id="logo_icon_field" style="<?php echo $s['site_logo_type'] === 'image' ? 'display:none;' : ''; ?>">
+                <label class="form-label"><?php echo t('brand_settings.field_logo_icon'); ?> <?php echo uiHint(t('brand_settings.logo_icon_help')); ?><a href="https://fontawesome.com/search?o=r&m=free" target="_blank" rel="noopener noreferrer" class="ui-hint-icon" data-tip="<?php echo htmlspecialchars(t('brand_settings.icon_library_link'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('brand_settings.icon_library_link'), ENT_QUOTES); ?>"><i class="fas fa-external-link-alt" aria-hidden="true"></i></a></label>
+                <input type="text" name="site_logo_icon" id="logo_icon_input" class="form-control" value="<?php echo htmlspecialchars($s['site_logo_icon']); ?>" placeholder="fa-network-wired" oninput="updateBrandPreview()">
+            </div>
+
+            <div class="form-group" id="logo_style_field" style="<?php echo $s['site_logo_type'] !== 'image' ? 'display:none;' : ''; ?>">
+                <label class="form-label"><?php echo t('brand_settings.logo_style'); ?></label>
+                <select name="site_logo_style" class="form-control">
+                    <option value="square" <?php echo ($s['site_logo_style'] ?? 'square') !== 'wide' ? 'selected' : ''; ?>><?php echo t('brand_settings.logo_style_square'); ?></option>
+                    <option value="wide" <?php echo ($s['site_logo_style'] ?? '') === 'wide' ? 'selected' : ''; ?>><?php echo t('brand_settings.logo_style_wide'); ?></option>
+                </select>
+                <small class="u-muted u-fs-11"><?php echo t('brand_settings.logo_style_help'); ?></small>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label"><i class="fas fa-moon"></i> <?php echo t('brand_settings.theme_default'); ?></label>
+                <select name="theme_default" class="form-control">
+                    <option value="light" <?php echo ($s['theme_default'] ?? 'light') !== 'dark' ? 'selected' : ''; ?>><?php echo t('brand_settings.theme_light'); ?></option>
+                    <option value="dark" <?php echo ($s['theme_default'] ?? '') === 'dark' ? 'selected' : ''; ?>><?php echo t('brand_settings.theme_dark'); ?></option>
+                </select>
+                <small class="u-muted u-fs-11"><?php echo t('brand_settings.theme_default_help'); ?></small>
+                <label class="u-d-flex u-ai-center u-gap-6 u-mt-10 u-fs-13 u-pointer">
+                    <input type="checkbox" name="theme_locked" value="1" <?php echo ($s['theme_locked'] ?? '0') === '1' ? 'checked' : ''; ?>> <?php echo t('brand_settings.theme_locked'); ?>
+                </label>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" for="sidebar_layout"><i class="fas fa-columns"></i> <?php echo t('brand_settings.sidebar_layout'); ?></label>
+                <select name="sidebar_layout" id="sidebar_layout" class="form-control" aria-describedby="sidebar_layout_help">
+                    <option value="split" <?php echo $s['sidebar_layout'] !== 'single' ? 'selected' : ''; ?>><?php echo t('brand_settings.sidebar_layout_split'); ?></option>
+                    <option value="single" <?php echo $s['sidebar_layout'] === 'single' ? 'selected' : ''; ?>><?php echo t('brand_settings.sidebar_layout_single'); ?></option>
+                </select>
+                <small id="sidebar_layout_help" class="u-hint u-fs-11"><?php echo t('brand_settings.sidebar_layout_help'); ?></small>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label"><i class="fas fa-envelope"></i> <?php echo t('brand_settings.mail_logo_title'); ?></label>
+                <select name="mail_logo_variant" class="form-control">
+                    <option value="light" <?php echo ($s['mail_logo_variant'] ?? 'light') !== 'dark' ? 'selected' : ''; ?>><?php echo t('brand_settings.mail_logo_light'); ?></option>
+                    <option value="dark" <?php echo ($s['mail_logo_variant'] ?? '') === 'dark' ? 'selected' : ''; ?>><?php echo t('brand_settings.mail_logo_dark'); ?></option>
+                </select>
+                <small class="u-muted u-fs-11"><?php echo t('brand_settings.mail_logo_help'); ?></small>
+                <label class="u-d-flex u-ai-center u-gap-6 u-mt-10 u-fs-13 u-pointer">
+                    <input type="checkbox" name="mail_show_brand_title" value="1" <?php echo ($s['mail_show_brand_title'] ?? '1') !== '0' ? 'checked' : ''; ?>> <?php echo t('brand_settings.mail_show_title'); ?>
+                </label>
             </div>
         </div>
     </div>
@@ -269,25 +271,27 @@
         <div class="card-body">
             <div class="u-d-grid u-gtc-1fr-1fr u-gap-24">
                 <div class="form-group">
-                    <label class="form-label" for="ui_theme_select"><i class="fas fa-swatchbook"></i> <?php echo htmlspecialchars(t('brand_settings.layout_theme', 'Portal Theme')); ?></label>
-                    <select name="ui_theme" id="ui_theme_select" class="form-control" onchange="applyThemePresetToSlots(this.value)">
-                        <?php foreach ($availableUiThemes as $tid => $tdata): ?>
-                            <option value="<?php echo htmlspecialchars($tid); ?>" <?php echo $activeUiThemeId === $tid ? 'selected' : ''; ?>>
-                                <?php echo htmlspecialchars($tdata['name']); ?>
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
-                    <small class="u-muted u-fs-11"><?php echo htmlspecialchars(t('brand_settings.layout_theme_help', 'Classic keeps the default AiPBX layout. Minimal is a clean monochrome topbar theme.')); ?></small>
-                </div>
-
-                <div class="form-group">
-                    <label class="form-label" for="ui_icon_style_select"><i class="fas fa-icons"></i> <?php echo htmlspecialchars(t('brand_settings.layout_style_label', 'Icons, Menu Display & Avatar')); ?><?php echo uiHint(t('brand_settings.layout_style_help', "Minimal uses icon-only menus by default. Gravatar loads the photo from each user's email on gravatar.com.")); ?><a href="https://gravatar.com" target="_blank" rel="noopener noreferrer" class="ui-hint-icon" data-tip="Gravatar.com" aria-label="Gravatar.com"><i class="fas fa-external-link-alt" aria-hidden="true"></i></a></label>
+                    <label class="form-label" for="ui_theme_select"><i class="fas fa-swatchbook"></i> <?php echo htmlspecialchars(t('brand_settings.layout_theme', 'Portal Theme & Icons')); ?></label>
                     <div class="u-d-flex u-gap-10 u-wrap">
+                        <select name="ui_theme" id="ui_theme_select" class="form-control u-flex-1 u-minw-140" onchange="applyThemePresetToSlots(this.value)">
+                            <?php foreach ($availableUiThemes as $tid => $tdata): ?>
+                                <option value="<?php echo htmlspecialchars($tid); ?>" <?php echo $activeUiThemeId === $tid ? 'selected' : ''; ?>>
+                                    <?php echo htmlspecialchars($tdata['name']); ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
                         <select name="ui_icon_style" id="ui_icon_style_select" class="form-control u-flex-1 u-minw-140">
                             <option value="theme" <?php echo $activeIconStylePref === 'theme' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('brand_settings.layout_icon_theme', 'Icons: Theme default')); ?></option>
                             <option value="color" <?php echo $activeIconStylePref === 'color' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('brand_settings.layout_icon_color', 'Icons: Multicolor')); ?></option>
                             <option value="monochrome" <?php echo $activeIconStylePref === 'monochrome' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('brand_settings.layout_icon_mono', 'Icons: Monochrome')); ?></option>
                         </select>
+                    </div>
+                    <small class="u-muted u-fs-11"><?php echo htmlspecialchars(t('brand_settings.layout_theme_help', 'Classic keeps the default AiPBX layout. Minimal is a clean monochrome topbar theme.')); ?></small>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="ui_menu_display_select"><i class="fas fa-sliders-h"></i> <?php echo htmlspecialchars(t('brand_settings.layout_style_label', 'Menu Display & Avatar')); ?><?php echo uiHint(t('brand_settings.layout_style_help', "Minimal uses icon-only menus by default. Gravatar loads the photo from each user's email on gravatar.com.")); ?><a href="https://gravatar.com" target="_blank" rel="noopener noreferrer" class="ui-hint-icon" data-tip="Gravatar.com" aria-label="Gravatar.com"><i class="fas fa-external-link-alt" aria-hidden="true"></i></a></label>
+                    <div class="u-d-flex u-gap-10 u-wrap">
                         <select name="ui_menu_display" id="ui_menu_display_select" class="form-control u-flex-1 u-minw-160">
                             <option value="theme" <?php echo $activeMenuDisplayPref === 'theme' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('brand_settings.layout_menu_theme', 'Menu: Theme default')); ?></option>
                             <option value="both" <?php echo $activeMenuDisplayPref === 'both' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('brand_settings.layout_menu_both', 'Menu: Icon + Text')); ?></option>
