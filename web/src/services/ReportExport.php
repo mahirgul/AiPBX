@@ -86,9 +86,9 @@ final class ReportExport
             case 'datetime':
                 return formatDateTime((int) $v, true);
             case 'int':
-                return number_format((int) $v, 0, ',', '.');
+                return formatNumber((int) $v);
             case 'number':
-                return number_format((float) $v, 2, ',', '.');
+                return formatNumber((float) $v, 2);
             default:
                 return (string) $v;
         }

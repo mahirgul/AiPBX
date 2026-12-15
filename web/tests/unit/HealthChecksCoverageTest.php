@@ -121,14 +121,20 @@ CONTACTS;
 
     public function testDurationFormatting(): void
     {
-        $this->assertSame('0m', HealthChecks::duration(0));
-        $this->assertSame('0m', HealthChecks::duration(59));
-        $this->assertSame('1m', HealthChecks::duration(60));
-        $this->assertSame('59m', HealthChecks::duration(3599));
-        $this->assertSame('1h 0m', HealthChecks::duration(3600));
-        $this->assertSame('1h 1m', HealthChecks::duration(3665));
+        // Unit words come from the language files (common.min_short / hour_short / day_short).
+        $_SESSION['ui_language'] = 'en';
+        $this->assertSame('0min', HealthChecks::duration(0));
+        $this->assertSame('0min', HealthChecks::duration(59));
+        $this->assertSame('1min', HealthChecks::duration(60));
+        $this->assertSame('59min', HealthChecks::duration(3599));
+        $this->assertSame('1h 0min', HealthChecks::duration(3600));
+        $this->assertSame('1h 1min', HealthChecks::duration(3665));
         $this->assertSame('1d 0h', HealthChecks::duration(86400));
         $this->assertSame('2d 3h', HealthChecks::duration(183600));
+        $_SESSION['ui_language'] = 'tr';
+        $this->assertSame('1sa 1dk', HealthChecks::duration(3665));
+        $this->assertSame('2g 3sa', HealthChecks::duration(183600));
+        unset($_SESSION['ui_language']);
     }
 
     public function testAsteriskHelperReplacedSecurityLibrariesFiltering(): void
