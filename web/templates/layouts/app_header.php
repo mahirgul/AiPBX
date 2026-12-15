@@ -126,6 +126,11 @@ if (!$is_cc_agent && !empty($user['extension'])) {
             'resolution' => getSystemSetting('video_max_resolution', '1280x720'),
             'fps' => (int) getSystemSetting('video_max_framerate', '24'),
         ]); ?>;
+        // Per-user WebRTC auto-answer preference (My Phone -> Call Settings, #205).
+        window.AUTO_ANSWER = <?php echo json_encode([
+            'mode' => (string) ($user['auto_answer_mode'] ?? 'off'),
+            'allowed' => (string) ($user['auto_answer_allowed'] ?? ''),
+        ]); ?>;
         window.LANG_APPLYING = <?php echo json_encode(t('topbar.applying'), JSON_UNESCAPED_UNICODE); ?>;
         window.AIPBX_DATETIME_FORMAT = <?php echo json_encode(dateTimeFormatJsConfig(), JSON_UNESCAPED_UNICODE); ?>;
         if ("serviceWorker" in navigator && window.isSecureContext) {
