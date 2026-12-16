@@ -367,36 +367,58 @@
 /* ===== Header Softphone DTMF Drawer ===== */
 .header-phone-drawer {
     display: none;
+    flex-direction: column;
+    gap: 12px;
     position: fixed;
     top: 64px;
     right: 20px;
-    width: 280px;
+    width: 248px;
     z-index: 1150;
     background: var(--bg-card);
     border: 1px solid var(--border-color);
-    border-radius: 16px;
+    border-radius: 14px;
     box-shadow: var(--card-shadow);
-    padding: 16px;
+    padding: 14px;
     backdrop-filter: blur(12px);
+}
+
+.header-phone-drawer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--border-color);
+    padding-bottom: 10px;
+}
+
+.header-phone-drawer-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text-main);
+    display: flex;
+    align-items: center;
+    gap: 7px;
 }
 
 .header-phone-keypad {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     gap: 8px;
-    margin: 14px 0;
+    width: 100%;
 }
 
 .header-phone-key {
-    height: 46px;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     background: var(--bg-input);
     border: 1px solid var(--border-color);
-    border-radius: 12px;
+    border-radius: 10px;
     color: var(--text-main);
-    font-size: 16px;
+    font-size: 17px;
     font-weight: 700;
     cursor: pointer;
-    transition: all 0.15s ease;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
 }
 
 .header-phone-key:hover {
@@ -407,6 +429,20 @@
 
 .header-phone-key:active {
     transform: scale(0.95);
+}
+
+.header-phone-drawer-foot {
+    display: flex;
+    border-top: 1px solid var(--border-color);
+    padding-top: 10px;
+}
+
+.header-phone-drawer-clear {
+    width: 100%;
+    justify-content: center;
+    gap: 6px;
+    font-size: 12px;
+    height: 34px;
 }
 
 /* ===== Footer Status & Notification Bar ===== */
