@@ -597,7 +597,7 @@ document.addEventListener('invalid', function(e) {
     if (window._aipbxTooltipInit) return;
     window._aipbxTooltipInit = true;
 
-    const NATIVE_TITLE_SEL = '.btn-icon[title], .btn-help[title], .page-actions .btn[title], .card-title .badge[title], .seen-dot[title], .ui-status-icon-pill[title], .ui-status-icon[title], .data-table .btn[title], .data-table .badge[title], .table-actions-cell .btn[title], .ui-tab[title]';
+    const NATIVE_TITLE_SEL = '[title]:not(iframe):not(link):not(style):not(meta):not([data-native-title])';
     const BADGE_VARIANTS = ['badge-success', 'badge-danger', 'badge-warning', 'badge-info', 'badge-primary', 'badge-secondary'];
     const BADGE_STATUS_CLASS = {
         'badge-success': 'status-success',
@@ -666,8 +666,10 @@ document.addEventListener('invalid', function(e) {
         const title = (el.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
         el.removeAttribute('title');
         if (!title) return;
-        if (!el.hasAttribute('data-tip') || !(el.getAttribute('data-tip') || '').trim()) {
+        const fromTitle = el.getAttribute('data-tip-from-title') === '1';
+        if (fromTitle || !el.hasAttribute('data-tip') || !(el.getAttribute('data-tip') || '').trim()) {
             el.setAttribute('data-tip', title);
+            el.setAttribute('data-tip-from-title', '1');
         }
         if (el.matches('a, button, [role="button"]') &&
             !el.hasAttribute('aria-label') &&
@@ -675,7 +677,7 @@ document.addEventListener('invalid', function(e) {
             !(el.textContent || '').trim()) {
             el.setAttribute('aria-label', title);
         }
-        if (!el.matches('a, button, input, select, textarea, [onclick]')) {
+        if (!el.closest('a, button, input, select, textarea, label, summary, [onclick], [role="button"], [tabindex]')) {
             el.setAttribute('data-tip-tap', '1');
         }
     }
