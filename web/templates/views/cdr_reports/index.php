@@ -27,7 +27,7 @@ $filter_url = function (array $override) {
 <?php echo uiPageHeaderActions(); ?>
 
 <?php require dirname(__DIR__, 2) . '/export_buttons.php'; ?>
-            <a href="/cdr-reports" class="btn btn-icon btn-secondary btn-sm" title="<?php echo t('cdr_reports.refresh_tooltip'); ?>"><i class="fas fa-sync-alt"></i></a>
+            <a href="/cdr-reports" data-spa-reload="current" class="btn btn-icon btn-secondary btn-sm" title="<?php echo t('cdr_reports.refresh_tooltip'); ?>"><i class="fas fa-sync-alt"></i></a>
 <?php echo uiPageHeaderClose(); ?>
 
         <?php echo uiHelpBoxOpen('cdrHelpBox', t('cdr_reports.help_title')); ?>

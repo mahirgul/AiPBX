@@ -23,7 +23,7 @@ $c = $reg['counts'];
 <div class="card">
     <?php echo uiPageHeaderOpen('fa-plug', t('registrations.title'), 'regHelpBox'); ?>
 <?php echo uiPageHeaderActions(); ?>
-        <a href="/registrations" class="btn btn-icon btn-secondary btn-sm" data-tip="<?php echo htmlspecialchars(t('registrations.refresh'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('registrations.refresh'), ENT_QUOTES); ?>"><i class="fas fa-sync-alt" aria-hidden="true"></i></a>
+        <a href="/registrations" data-spa-reload="true" class="btn btn-icon btn-secondary btn-sm" data-tip="<?php echo htmlspecialchars(t('registrations.refresh'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('registrations.refresh'), ENT_QUOTES); ?>"><i class="fas fa-sync-alt" aria-hidden="true"></i></a>
 <?php echo uiPageHeaderClose(); ?>
     <?php echo uiHelpBoxOpen('regHelpBox', t('registrations.help_title')); ?>
         <p><?php echo t('registrations.help'); ?></p>

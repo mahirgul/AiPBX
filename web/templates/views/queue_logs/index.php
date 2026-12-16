@@ -23,7 +23,7 @@ $formatDuration = function(int $seconds): string {
             </button>
             
 <?php require dirname(__DIR__, 2) . '/export_buttons.php'; ?>
-            <a href="/queue-logs" class="btn btn-icon btn-secondary btn-sm" title="<?php echo t('queue_logs.refresh_tooltip'); ?>"><i class="fas fa-sync-alt"></i></a>
+            <a href="/queue-logs" data-spa-reload="current" class="btn btn-icon btn-secondary btn-sm" title="<?php echo t('queue_logs.refresh_tooltip'); ?>"><i class="fas fa-sync-alt"></i></a>
 <?php echo uiPageHeaderClose(); ?>
 
         <?php echo uiHelpBoxOpen('qlogHelpBox', t('queue_logs.help_title')); ?>
