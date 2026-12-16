@@ -35,78 +35,75 @@
         <?php echo uiHelpBoxClose(); ?>
     </div>
 
-    <div id="dash-cards" class="cc-agent-grid cc-cols-2">
-        <!-- 1. Live call status (refreshed from /api/dashboard_live.php) -->
-        <div class="cc-agent-card dash-kpi-wrap" data-card-id="live_kpis" data-card-label="<?php echo h(t('dashboard.live_title')); ?>">
-            <div class="u-d-grid u-gtc-repeat-auto-fit-minmax-200-1fr u-gap-12" id="dashLive">
-                <div class="card u-mb-0 u-p-16-20">
-                    <div class="u-flex-between">
-                        <div class="u-muted u-fs-12 u-fw-700 u-uppercase"><?php echo t('dashboard.live_active_calls'); ?></div>
-                        <span class="cc-card-ico is-ok"><i class="fas fa-phone-volume"></i></span>
-                    </div>
-                    <div class="u-fs-26 u-fw-800 u-mt-6 u-success" data-live="active_calls"><?php echo (int) $live['active_calls']; ?></div>
-                </div>
-                <div class="card u-mb-0 u-p-16-20">
-                    <div class="u-flex-between">
-                        <div class="u-muted u-fs-12 u-fw-700 u-uppercase"><?php echo t('dashboard.live_active_channels'); ?></div>
-                        <span class="cc-card-ico"><i class="fas fa-stream"></i></span>
-                    </div>
-                    <div class="u-fs-26 u-fw-800 u-mt-6 u-primary" data-live="active_channels"><?php echo (int) $live['active_channels']; ?></div>
-                    <div class="u-fs-12 u-muted u-mt-2" data-tip="<?php echo h(t('dashboard.live_processed')); ?>" data-tip-tap="1"><?php echo t('queue_reports.col_total'); ?>: <strong data-live="calls_processed"><?php echo (int) $live['calls_processed']; ?></strong></div>
-                </div>
-                <div class="card u-mb-0 u-p-16-20">
-                    <div class="u-flex-between">
-                        <div class="u-muted u-fs-12 u-fw-700 u-uppercase"><?php echo t('dashboard.live_queue_waiting'); ?></div>
-                        <span class="cc-card-ico is-warn"><i class="fas fa-user-clock"></i></span>
-                    </div>
-                    <div class="u-fs-26 u-fw-800 u-mt-6 u-warning" data-live="queue_waiting"><?php echo (int) $live['queue_waiting']; ?></div>
-                </div>
-                <div class="card u-mb-0 u-p-16-20">
-                    <div class="u-flex-between">
-                        <div class="u-muted u-fs-12 u-fw-700 u-uppercase"><?php echo t('dashboard.live_today'); ?></div>
-                        <span class="cc-card-ico"><i class="fas fa-calendar-day"></i></span>
-                    </div>
-                    <div class="u-fs-26 u-fw-800 u-mt-6 u-text-main" data-live="today_total"><?php echo (int) $live['today_total']; ?></div>
-                    <div class="u-fs-12 u-muted u-mt-2">
-                        <span class="u-success"><?php echo t('dashboard.live_answered'); ?>: <strong data-live="today_answered"><?php echo (int) $live['today_answered']; ?></strong></span> ·
-                        <span class="u-danger"><?php echo t('dashboard.live_missed'); ?>: <strong data-live="today_missed"><?php echo (int) $live['today_missed']; ?></strong></span>
-                    </div>
-                </div>
+    <div id="dash-cards" class="cc-agent-grid cc-cols-4">
+        <!-- 1. Individual KPI cards (live values refreshed from /api/dashboard_live.php) -->
+        <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_active_calls" data-card-label="<?php echo h(t('dashboard.live_active_calls')); ?>">
+            <div class="u-flex-between">
+                <div class="u-muted u-fs-12 u-fw-700 u-uppercase"><?php echo t('dashboard.live_active_calls'); ?></div>
+                <span class="cc-card-ico is-ok"><i class="fas fa-phone-volume"></i></span>
+            </div>
+            <div class="u-fs-26 u-fw-800 u-mt-6 u-success" data-live="active_calls"><?php echo (int) $live['active_calls']; ?></div>
+        </div>
+
+        <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_active_channels" data-card-label="<?php echo h(t('dashboard.live_active_channels')); ?>">
+            <div class="u-flex-between">
+                <div class="u-muted u-fs-12 u-fw-700 u-uppercase"><?php echo t('dashboard.live_active_channels'); ?></div>
+                <span class="cc-card-ico"><i class="fas fa-stream"></i></span>
+            </div>
+            <div class="u-fs-26 u-fw-800 u-mt-6 u-primary" data-live="active_channels"><?php echo (int) $live['active_channels']; ?></div>
+            <div class="u-fs-12 u-muted u-mt-2" data-tip="<?php echo h(t('dashboard.live_processed')); ?>" data-tip-tap="1"><?php echo t('queue_reports.col_total'); ?>: <strong data-live="calls_processed"><?php echo (int) $live['calls_processed']; ?></strong></div>
+        </div>
+
+        <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_queue_waiting" data-card-label="<?php echo h(t('dashboard.live_queue_waiting')); ?>">
+            <div class="u-flex-between">
+                <div class="u-muted u-fs-12 u-fw-700 u-uppercase"><?php echo t('dashboard.live_queue_waiting'); ?></div>
+                <span class="cc-card-ico is-warn"><i class="fas fa-user-clock"></i></span>
+            </div>
+            <div class="u-fs-26 u-fw-800 u-mt-6 u-warning" data-live="queue_waiting"><?php echo (int) $live['queue_waiting']; ?></div>
+        </div>
+
+        <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_today_calls" data-card-label="<?php echo h(t('dashboard.live_today')); ?>">
+            <div class="u-flex-between">
+                <div class="u-muted u-fs-12 u-fw-700 u-uppercase"><?php echo t('dashboard.live_today'); ?></div>
+                <span class="cc-card-ico"><i class="fas fa-calendar-day"></i></span>
+            </div>
+            <div class="u-fs-26 u-fw-800 u-mt-6 u-text-main" data-live="today_total"><?php echo (int) $live['today_total']; ?></div>
+            <div class="u-fs-12 u-muted u-mt-2">
+                <span class="u-success"><?php echo t('dashboard.live_answered'); ?>: <strong data-live="today_answered"><?php echo (int) $live['today_answered']; ?></strong></span> ·
+                <span class="u-danger"><?php echo t('dashboard.live_missed'); ?>: <strong data-live="today_missed"><?php echo (int) $live['today_missed']; ?></strong></span>
             </div>
         </div>
 
-        <!-- 2. Summary counts -->
-        <div class="cc-agent-card dash-kpi-wrap" data-card-id="summary_counts" data-card-label="<?php echo h(t('cc_board.card_kpi')); ?>">
-            <div class="u-d-grid u-gtc-repeat-auto-fit-minmax-200-1fr u-gap-12">
-                <div class="card u-mb-0 u-p-16-20">
-                    <div class="u-flex-between">
-                        <div class="u-muted u-fs-12 u-fw-700 u-uppercase"><?php echo t('dashboard.card_users'); ?></div>
-                        <span class="cc-card-ico"><i class="fas fa-users-cog"></i></span>
-                    </div>
-                    <div class="u-fs-26 u-fw-800 u-mt-6 u-text-main"><?php echo $user_count; ?></div>
-                </div>
-                <div class="card u-mb-0 u-p-16-20">
-                    <div class="u-flex-between">
-                        <div class="u-muted u-fs-12 u-fw-700 u-uppercase"><?php echo t('dashboard.card_extensions'); ?></div>
-                        <span class="cc-card-ico"><i class="fas fa-phone-square-alt"></i></span>
-                    </div>
-                    <div class="u-fs-26 u-fw-800 u-mt-6 u-primary"><?php echo $online_pjsip_count; ?> <span class="u-fs-13 u-fw-600 u-muted">/ <?php echo $ext_count; ?></span></div>
-                </div>
-                <div class="card u-mb-0 u-p-16-20">
-                    <div class="u-flex-between">
-                        <div class="u-muted u-fs-12 u-fw-700 u-uppercase"><?php echo t('dashboard.card_trunks'); ?></div>
-                        <span class="cc-card-ico is-ok"><i class="fas fa-network-wired"></i></span>
-                    </div>
-                    <div class="u-fs-26 u-fw-800 u-mt-6 u-success"><?php echo $online_trunk_count; ?> <span class="u-fs-13 u-fw-600 u-muted">/ <?php echo $trunk_count; ?></span></div>
-                </div>
-                <div class="card u-mb-0 u-p-16-20">
-                    <div class="u-flex-between">
-                        <div class="u-muted u-fs-12 u-fw-700 u-uppercase"><?php echo t('dashboard.card_fax_in'); ?></div>
-                        <span class="cc-card-ico is-warn"><i class="fas fa-inbox"></i></span>
-                    </div>
-                    <div class="u-fs-26 u-fw-800 u-mt-6 u-warning"><?php echo $fax_rx_count; ?></div>
-                </div>
+        <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_users" data-card-label="<?php echo h(t('dashboard.card_users')); ?>">
+            <div class="u-flex-between">
+                <div class="u-muted u-fs-12 u-fw-700 u-uppercase"><?php echo t('dashboard.card_users'); ?></div>
+                <span class="cc-card-ico"><i class="fas fa-users-cog"></i></span>
             </div>
+            <div class="u-fs-26 u-fw-800 u-mt-6 u-text-main"><?php echo $user_count; ?></div>
+        </div>
+
+        <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_extensions" data-card-label="<?php echo h(t('dashboard.card_extensions')); ?>">
+            <div class="u-flex-between">
+                <div class="u-muted u-fs-12 u-fw-700 u-uppercase"><?php echo t('dashboard.card_extensions'); ?></div>
+                <span class="cc-card-ico"><i class="fas fa-phone-square-alt"></i></span>
+            </div>
+            <div class="u-fs-26 u-fw-800 u-mt-6 u-primary"><?php echo $online_pjsip_count; ?> <span class="u-fs-13 u-fw-600 u-muted">/ <?php echo $ext_count; ?></span></div>
+        </div>
+
+        <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_trunks" data-card-label="<?php echo h(t('dashboard.card_trunks')); ?>">
+            <div class="u-flex-between">
+                <div class="u-muted u-fs-12 u-fw-700 u-uppercase"><?php echo t('dashboard.card_trunks'); ?></div>
+                <span class="cc-card-ico is-ok"><i class="fas fa-network-wired"></i></span>
+            </div>
+            <div class="u-fs-26 u-fw-800 u-mt-6 u-success"><?php echo $online_trunk_count; ?> <span class="u-fs-13 u-fw-600 u-muted">/ <?php echo $trunk_count; ?></span></div>
+        </div>
+
+        <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_fax_in" data-card-label="<?php echo h(t('dashboard.card_fax_in')); ?>">
+            <div class="u-flex-between">
+                <div class="u-muted u-fs-12 u-fw-700 u-uppercase"><?php echo t('dashboard.card_fax_in'); ?></div>
+                <span class="cc-card-ico is-warn"><i class="fas fa-inbox"></i></span>
+            </div>
+            <div class="u-fs-26 u-fw-800 u-mt-6 u-warning"><?php echo $fax_rx_count; ?></div>
         </div>
 
         <!-- 3. Trunk usage -->

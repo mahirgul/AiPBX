@@ -5,14 +5,22 @@ var dashLayout = null;
 function ensureDashLayout() {
     if (!dashLayout && window.CardGridLayout) {
         dashLayout = window.CardGridLayout.create({
-            storageKey: 'aipbx_dashboard_layout_v1',
+            storageKey: 'aipbx_dashboard_layout_v2',
             gridId: 'dash-cards',
             modalId: 'dashLayoutModal',
             colsWrapId: 'dash-layout-cols',
             listId: 'dash-order-list',
-            defaultCols: 2,
-            defaultOrder: ['live_kpis', 'summary_counts', 'trunk_usage', 'server_metrics', 'services'],
-            defaultSpans: { live_kpis: 2, summary_counts: 2, trunk_usage: 1, server_metrics: 1, services: 2 }
+            defaultCols: 4,
+            defaultOrder: [
+                'kpi_active_calls', 'kpi_active_channels', 'kpi_queue_waiting', 'kpi_today_calls',
+                'kpi_users', 'kpi_extensions', 'kpi_trunks', 'kpi_fax_in',
+                'trunk_usage', 'server_metrics', 'services'
+            ],
+            defaultSpans: {
+                kpi_active_calls: 1, kpi_active_channels: 1, kpi_queue_waiting: 1, kpi_today_calls: 1,
+                kpi_users: 1, kpi_extensions: 1, kpi_trunks: 1, kpi_fax_in: 1,
+                trunk_usage: 2, server_metrics: 2, services: 4
+            }
         });
     }
     return dashLayout;
@@ -46,7 +54,7 @@ function resetDashLayoutModal() {
     if (layout) layout.apply();
 
     function render(data) {
-        document.querySelectorAll('#dashLive [data-live], [data-live]').forEach(function (el) {
+        document.querySelectorAll('#dash-cards [data-live]').forEach(function (el) {
             const k = el.dataset.live;
             if (k in data) el.textContent = data[k];
         });
@@ -73,7 +81,7 @@ function resetDashLayoutModal() {
     render(cfg.live);
     if (window._dashLiveTimer) clearInterval(window._dashLiveTimer);
     window._dashLiveTimer = setInterval(function () {
-        if (!document.getElementById('dashLive')) {
+        if (!document.getElementById('dash-cards')) {
             clearInterval(window._dashLiveTimer);
             window._dashLiveTimer = null;
             return;

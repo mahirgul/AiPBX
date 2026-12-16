@@ -224,11 +224,11 @@
     <?php
     require_once dirname(__DIR__, 3) . '/src/services/ui/LayoutThemeService.php';
     $availableUiThemes = LayoutThemeService::availableThemes();
-    $activeUiThemeId = LayoutThemeService::activeThemeId();
+    $activeUiThemeId = LayoutThemeService::activeThemeId(true);
     $activeIconStylePref = (string) ($s['ui_icon_style'] ?? 'theme');
     $activeMenuDisplayPref = (string) ($s['ui_menu_display'] ?? 'theme');
     $activeAvatarModePref = (string) ($s['ui_avatar_mode'] ?? 'initials');
-    $effectiveSlots = LayoutThemeService::resolvedSlots();
+    $effectiveSlots = LayoutThemeService::resolvedSlots(true);
     $slotGroups = [
         t('brand_settings.slot_group_header', 'Header') => [
             'header-top'    => t('brand_settings.slot_header_top', 'Header Top'),
