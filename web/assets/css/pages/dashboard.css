@@ -24,3 +24,21 @@
     border-radius: 10px;
     background: var(--bg-input, var(--bg-card));
 }
+@media (max-width: 480px) {
+    #dash-cards.cc-agent-grid.cc-cols-2,
+    #dash-cards.cc-agent-grid.cc-cols-3,
+    #dash-cards.cc-agent-grid.cc-cols-4 {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-auto-rows: auto;
+        row-gap: 10px;
+        column-gap: 10px;
+    }
+    #dash-cards .cc-agent-card.cc-card-span-1 {
+        grid-column: span 1;
+    }
+    #dash-cards .cc-agent-card.cc-card-span-2,
+    #dash-cards .cc-agent-card.cc-card-span-3,
+    #dash-cards .cc-agent-card.cc-card-span-4 {
+        grid-column: span 2;
+    }
+}
