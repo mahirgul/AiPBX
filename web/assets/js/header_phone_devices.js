@@ -7,22 +7,39 @@
 // server. Managed through the modal that opens when the phone status badge
 // in the header is clicked (see templates/phone_settings_modal.php).
 
+let _hasCommMicDevice = false;
+
+function refreshPhoneAudioCapabilities() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+    navigator.mediaDevices.enumerateDevices().then(devs => {
+        _hasCommMicDevice = devs.some(d => d.kind === "audioinput" && d.deviceId === "communications");
+    }).catch(() => {});
+}
+
+refreshPhoneAudioCapabilities();
+if (navigator.mediaDevices && typeof navigator.mediaDevices.addEventListener === "function") {
+    navigator.mediaDevices.addEventListener("devicechange", () => {
+        refreshPhoneAudioCapabilities();
+        applySavedSpeakerDevice();
+    });
+}
+
 function getPreferredMicConstraint() {
     const savedId = localStorage.getItem("phone_mic_device_id");
+    // Avoid sampleRate/channelCount ideal constraints: Chrome's fitness-distance
+    // solver can prefer unrelated virtual inputs (e.g. Stereo Mix) over the OS
+    // default or communications mic when scoring extra ideal constraints.
     const constraints = {
-        echoCancellation: { ideal: true },
-        noiseSuppression: { ideal: true },
-        autoGainControl: { ideal: true },
-        sampleRate: { ideal: 48000 },
-        channelCount: { ideal: 1 }
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true
     };
     if (savedId && savedId !== "default") {
         constraints.deviceId = { exact: savedId };
-    } else {
-        // Prefer Windows' "Default Communications Device" (green phone icon in Sound settings,
-        // e.g. headset Jack Mic) for VoIP calls, matching Teams/Zoom behaviour.
-        // Using "ideal" falls back gracefully to the OS default on Linux/macOS/Firefox/Safari.
-        constraints.deviceId = { ideal: "communications" };
+    } else if (_hasCommMicDevice) {
+        // Windows Chrome/Edge exposes the "Default Communications Device" (headset mic)
+        // as deviceId "communications". Use exact so Chrome cannot pick Stereo Mix.
+        constraints.deviceId = { exact: "communications" };
     }
     return constraints;
 }
@@ -176,6 +193,7 @@ function populatePhoneDeviceSelects() {
     }
 
     const applyDevices = (devices) => {
+        _hasCommMicDevice = devices.some(d => d.kind === "audioinput" && d.deviceId === "communications");
         const savedMic = localStorage.getItem("phone_mic_device_id") || "default";
         const savedSpk = localStorage.getItem("phone_speaker_device_id") || "default";
         const savedRinger = localStorage.getItem("phone_ringer_device_id") || "";
