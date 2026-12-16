@@ -69,6 +69,7 @@ final class AiLanguages
         'fa' => ['locale' => 'fa-IR', 'name' => 'Persian'],
         'pl' => ['locale' => 'pl-PL', 'name' => 'Polish'],
         'pt' => ['locale' => 'pt-BR', 'name' => 'Portuguese'],
+        'pt-pt' => ['locale' => 'pt-PT', 'name' => 'European Portuguese'],
         'pa' => ['locale' => 'pa-IN', 'name' => 'Punjabi'],
         'ro' => ['locale' => 'ro-RO', 'name' => 'Romanian'],
         'ru' => ['locale' => 'ru-RU', 'name' => 'Russian'],
@@ -109,10 +110,13 @@ final class AiLanguages
         return AiLanguages::TABLE;
     }
 
-    /** The language of a code ("tr", "tr_TR", "pt-BR", an alias) when the table has it; else the PBX's own language, else English. */
+    /** The language of a code ("tr", "tr_TR", "pt-PT", "pt-BR", an alias) when the table has it; else the PBX's own language, else English. */
     public static function resolve(string $lang): string
     {
         $lang = strtolower(str_replace('_', '-', trim($lang)));
+        if (isset(AiLanguages::TABLE[$lang])) {
+            return $lang;
+        }
         foreach ([substr($lang, 0, 3), substr($lang, 0, 2)] as $code) {
             $code = AiLanguages::ALIASES[$code] ?? $code;
             if (isset(AiLanguages::TABLE[$code])) {
@@ -121,6 +125,14 @@ final class AiLanguages
         }
         $own = class_exists('MailTemplateService') ? (string) MailTemplateService::systemLanguage() : '';
         return isset(AiLanguages::TABLE[$own]) ? $own : 'en';
+    }
+
+    /** Base 2-3 letter ISO-639 code for providers that do not accept regional suffixes (e.g. "pt-pt" -> "pt"). */
+    public static function iso639(string $lang): string
+    {
+        $resolved = self::resolve($lang);
+        $dash = strpos($resolved, '-');
+        return $dash === false ? $resolved : substr($resolved, 0, $dash);
     }
 
     public static function nameOf(string $lang): string
