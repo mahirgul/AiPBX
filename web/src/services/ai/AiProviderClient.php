@@ -43,14 +43,14 @@ final class AiProviderClient
             case 'groq':
                 $url = $type === 'openai' ? 'https://api.openai.com/v1/audio/transcriptions' : 'https://api.groq.com/openai/v1/audio/transcriptions';
                 $model = $cfgSttModel !== '' ? $cfgSttModel : AiProviderManifest::sttModel($type);
-                [$body, $type] = self::multipart(['model' => $model, 'language' => $lang, 'response_format' => 'json'], 'file', 'speech.wav', $wav);
+                [$body, $type] = self::multipart(['model' => $model, 'language' => AiLanguages::iso639($lang), 'response_format' => 'json'], 'file', 'speech.wav', $wav);
                 $d = self::json(TtsHttp::request('POST', $url, ['Authorization' => 'Bearer ' . $k, 'Content-Type' => $type], $body, 120), $id);
                 $text = (string) ($d['text'] ?? '');
                 break;
             case 'openai_compat':
                 $base = rtrim((string) ($cfg['base_url'] ?? ''), '/');
                 $model = $cfgSttModel ?: (trim((string) ($cfg['model'] ?? '')) ?: 'whisper-1');
-                [$body, $type] = self::multipart(['model' => $model, 'language' => $lang, 'response_format' => 'json'], 'file', 'speech.wav', $wav);
+                [$body, $type] = self::multipart(['model' => $model, 'language' => AiLanguages::iso639($lang), 'response_format' => 'json'], 'file', 'speech.wav', $wav);
                 $headers = ['Content-Type' => $type];
                 if ($k !== '') {
                     $headers['Authorization'] = 'Bearer ' . $k;
@@ -60,7 +60,8 @@ final class AiProviderClient
                 break;
             case 'deepgram':
                 $dgModel = $cfgSttModel !== '' ? $cfgSttModel : AiProviderManifest::sttModel('deepgram');
-                $d = self::json(TtsHttp::request('POST', 'https://api.deepgram.com/v1/listen?model=' . rawurlencode($dgModel) . '&smart_format=true&language=' . rawurlencode($lang),
+                $dgLang = strpos($lang, '-') !== false ? AiLanguages::localeOf($lang) : $lang;
+                $d = self::json(TtsHttp::request('POST', 'https://api.deepgram.com/v1/listen?model=' . rawurlencode($dgModel) . '&smart_format=true&language=' . rawurlencode($dgLang),
                     ['Authorization' => 'Token ' . $k, 'Content-Type' => 'audio/wav'], $wav, 120), $id);
                 $text = (string) ($d['results']['channels'][0]['alternatives'][0]['transcript'] ?? '');
                 break;
@@ -75,7 +76,7 @@ final class AiProviderClient
                 break;
             case 'elevenlabs':
                 $elModel = $cfgSttModel !== '' ? $cfgSttModel : AiProviderManifest::sttModel('elevenlabs');
-                [$body, $type] = self::multipart(['model_id' => $elModel, 'language_code' => $lang], 'file', 'speech.wav', $wav);
+                [$body, $type] = self::multipart(['model_id' => $elModel, 'language_code' => AiLanguages::iso639($lang)], 'file', 'speech.wav', $wav);
                 $d = self::json(TtsHttp::request('POST', 'https://api.elevenlabs.io/v1/speech-to-text', ['xi-api-key' => $k, 'Content-Type' => $type], $body, 120), $id);
                 $text = (string) ($d['text'] ?? '');
                 break;
