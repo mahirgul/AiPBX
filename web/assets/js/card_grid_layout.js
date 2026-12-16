@@ -79,7 +79,8 @@
         function layoutMasonry() {
             const grid = document.getElementById(gridId);
             if (!grid) return;
-            const isSingle = grid.classList.contains('cc-cols-1') || window.innerWidth <= 900;
+            const autoRows = typeof window.getComputedStyle === 'function' ? window.getComputedStyle(grid).gridAutoRows : '1px';
+            const isSingle = grid.classList.contains('cc-cols-1') || autoRows !== '1px';
             const GAP = 14;
             Array.from(grid.children).forEach(el => {
                 if (!el.classList || !el.classList.contains('cc-agent-card')) return;
