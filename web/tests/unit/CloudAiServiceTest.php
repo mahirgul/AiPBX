@@ -53,13 +53,17 @@ final class CloudAiServiceTest extends TestCase
         $this->assertGreaterThan(80, count(CloudAiService::languages()), 'the whole table, not three languages');
         $this->assertSame('de', CloudAiService::language('de-AT'));
         $this->assertSame('pt', CloudAiService::language('pt_BR'));
+        $this->assertSame('pt-pt', CloudAiService::language('pt_PT'));
+        $this->assertSame('pt-PT', CloudAiService::languageLocale('pt-PT'));
+        $this->assertSame('European Portuguese', CloudAiService::languageName('pt-PT'));
+        $this->assertSame('pt', AiLanguages::iso639('pt-PT'));
         $this->assertSame('nb', CloudAiService::language('no'), 'an alias');
         $this->assertSame('fil', CloudAiService::language('tl'));
         $this->assertSame(CloudAiService::language(''), CloudAiService::language('xx-unknown'), 'an unknown code is the PBX default');
         $this->assertSame('Turkish', CloudAiService::languageName('tr'));
         $this->assertSame('pt-BR', CloudAiService::languageLocale('pt'));
         foreach (AiLanguages::TABLE as $code => $l) {                         // every locale starts with its code
-            $this->assertStringStartsWith($code, $l['locale']);
+            $this->assertStringStartsWith($code, strtolower($l['locale']));
         }
     }
 

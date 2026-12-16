@@ -8,7 +8,7 @@ languages when an older portal sends only the code.
 import re
 
 KNOWN = {"tr": ("tr-TR", "Turkish"), "de": ("de-DE", "German"), "en": ("en-US", "English")}
-_CODE = re.compile(r"^[a-z]{2,3}$")
+_CODE = re.compile(r"^[a-z]{2,3}(?:-[a-z]{2})?$")
 _LOCALE = re.compile(r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$")
 _NAME = re.compile(r"^[^\x00-\x1f\x7f<>\"]{1,40}$")
 
