@@ -9,14 +9,17 @@
 
 function getPreferredMicConstraint() {
     const savedId = localStorage.getItem("phone_mic_device_id");
-    return {
-        deviceId: savedId && savedId !== "default" ? { exact: savedId } : undefined,
+    const constraints = {
         echoCancellation: { ideal: true },
         noiseSuppression: { ideal: true },
         autoGainControl: { ideal: true },
         sampleRate: { ideal: 48000 },
         channelCount: { ideal: 1 }
     };
+    if (savedId && savedId !== "default") {
+        constraints.deviceId = { exact: savedId };
+    }
+    return constraints;
 }
 
 function isSpeakerSelectionSupported() {
@@ -103,9 +106,9 @@ function populatePhoneDeviceSelects() {
         const savedRinger = localStorage.getItem("phone_ringer_device_id") || "";
 
         if (micSelects.length > 0) {
-            let html = '<option value="default">' + __('js.phone.system_default') + '</option>';
+            let html = '<option value="default"' + (savedMic === "default" ? " selected" : "") + '>' + __('js.phone.system_default') + '</option>';
             let micIdx = 1;
-            devices.filter(d => d.kind === "audioinput").forEach(d => {
+            devices.filter(d => d.kind === "audioinput" && d.deviceId !== "default").forEach(d => {
                 const label = d.label || (__('js.phone.mic_prefix') + (micIdx++));
                 html += '<option value="' + escapeHtml(d.deviceId) + '"' + (d.deviceId === savedMic ? " selected" : "") + '>' + escapeHtml(label) + '</option>';
             });
@@ -113,9 +116,9 @@ function populatePhoneDeviceSelects() {
         }
 
         if (spkSelects.length > 0) {
-            let html = '<option value="default">' + __('js.phone.system_default') + '</option>';
+            let html = '<option value="default"' + (savedSpk === "default" ? " selected" : "") + '>' + __('js.phone.system_default') + '</option>';
             let spkIdx = 1;
-            devices.filter(d => d.kind === "audiooutput").forEach(d => {
+            devices.filter(d => d.kind === "audiooutput" && d.deviceId !== "default").forEach(d => {
                 const label = d.label || (__("js.phone.speaker") + " " + (spkIdx++));
                 html += '<option value="' + escapeHtml(d.deviceId) + '"' + (d.deviceId === savedSpk ? " selected" : "") + '>' + escapeHtml(label) + '</option>';
             });
@@ -161,6 +164,24 @@ function savePhoneMicDevice(val) {
     const m2 = document.getElementById("my_phone_mic_select");
     if (m1 && m1.value !== val) m1.value = val;
     if (m2 && m2.value !== val) m2.value = val;
+    // If a call is active, swap the outbound audio track immediately so the user
+    // does not have to hang up and redial for the new microphone to take effect.
+    if (typeof headerJsSipSession !== "undefined" && headerJsSipSession && !headerJsSipSession.isEnded()
+        && headerJsSipSession.connection && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+        const sender = headerJsSipSession.connection.getSenders().find(s => s.track && s.track.kind === "audio");
+        if (sender && typeof sender.replaceTrack === "function") {
+            navigator.mediaDevices.getUserMedia({ audio: getPreferredMicConstraint(), video: false })
+                .then(stream => {
+                    const newTrack = stream.getAudioTracks()[0];
+                    if (!newTrack) return;
+                    const oldTrack = sender.track;
+                    return sender.replaceTrack(newTrack).then(() => {
+                        if (oldTrack) oldTrack.stop();
+                    });
+                })
+                .catch(err => console.warn("Could not switch active call microphone:", err));
+        }
+    }
     if (window.notify) window.notify.success(__('js.phone.mic_saved'));
 }
 
