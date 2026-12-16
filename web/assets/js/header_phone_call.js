@@ -329,29 +329,53 @@ function stopTitleBlink() {
     }
 }
 
+var _desktopNotifyTimer = null;
+
 function showDesktopNotification(callerInfo) {
     if (!("Notification" in window) || Notification.permission !== "granted") return;
-    try {
-        if (activeCallNotification) activeCallNotification.close();
-        activeCallNotification = new Notification("📞 " + __("js.phone.st_incoming") + ": " + (callerInfo || __("js.phone.pbx_call")), {
-            body: __("js.phone.click_to_answer"),
-            icon: "/favicon.ico",
-            tag: "ai_pbx_call",
-            requireInteraction: true
-        });
-        activeCallNotification.onclick = function() {
-            window.focus();
-            headerPhoneAnswerCall();
-            activeCallNotification.close();
-        };
-    } catch (e) {}
+    // Do not show an OS/Chrome notification when the AiPBX tab is already active and in front of the user.
+    if (!document.hidden && document.hasFocus()) return;
+    // If the AiPBX Browser extension is active and handling call notifications (Answer/Decline),
+    // skip the duplicate page notification.
+    if (document.documentElement && document.documentElement.dataset.aipbxBrowserExtNotices === "1") return;
+    clearTimeout(_desktopNotifyTimer);
+    _desktopNotifyTimer = setTimeout(() => {
+        _desktopNotifyTimer = null;
+        if (!_headerCallRinging) return;
+        if (!document.hidden && document.hasFocus()) return;
+        if (document.documentElement && document.documentElement.dataset.aipbxBrowserExtNotices === "1") return;
+        try {
+            if (activeCallNotification) activeCallNotification.close();
+            activeCallNotification = new Notification("📞 " + __("js.phone.st_incoming") + ": " + (callerInfo || __("js.phone.pbx_call")), {
+                body: __("js.phone.click_to_answer"),
+                icon: "/favicon.ico",
+                tag: "aipbx-incoming-call",
+                requireInteraction: true
+            });
+            activeCallNotification.onclick = function() {
+                window.focus();
+                headerPhoneAnswerCall();
+                activeCallNotification.close();
+            };
+        } catch (e) {}
+    }, 450);
 }
 
 function clearDesktopNotification() {
+    clearTimeout(_desktopNotifyTimer);
+    _desktopNotifyTimer = null;
     if (activeCallNotification) {
         try {
             activeCallNotification.close();
             activeCallNotification = null;
         } catch (e) {}
+    }
+    if ("serviceWorker" in navigator && navigator.serviceWorker.ready) {
+        navigator.serviceWorker.ready.then((reg) => {
+            if (typeof reg.getNotifications !== "function") return;
+            return reg.getNotifications({ tag: "aipbx-incoming-call" }).then((list) => {
+                list.forEach((n) => { try { n.close(); } catch (_) {} });
+            });
+        }).catch(() => {});
     }
 }

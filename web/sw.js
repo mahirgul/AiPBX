@@ -12,16 +12,25 @@ self.addEventListener("push", (event) => {
         data = { title: "AiPBX", body: event.data ? event.data.text() : "" };
     }
     const title = data.title || "AiPBX";
+    const isIncoming = data.type === "incoming_call";
     const options = {
         body: data.body || "",
-        tag: data.tag || "aipbx-alert",
+        tag: data.tag || (isIncoming ? "aipbx-incoming-call" : "aipbx-alert"),
         icon: "/assets/images/icon-192.png",
         badge: "/assets/images/icon-192.png",
-        renotify: data.type === "incoming_call",
-        requireInteraction: data.type === "incoming_call",
+        renotify: isIncoming,
+        requireInteraction: isIncoming,
         data: { url: data.url || "/my-phone" },
     };
-    event.waitUntil(self.registration.showNotification(title, options));
+    event.waitUntil((async () => {
+        // If an AiPBX portal tab is already visible and focused, skip the OS notification
+        // so the user only sees the clean in-page incoming call banner.
+        const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+        if (clients.some((c) => c.focused && c.visibilityState === "visible")) {
+            return;
+        }
+        await self.registration.showNotification(title, options);
+    })());
 });
 
 self.addEventListener("notificationclick", (event) => {
