@@ -81,7 +81,7 @@
             <i class="fas fa-people-arrows"></i> <span class="topbar-btn-label"><?php echo t('topbar.consult_label'); ?></span>
         </button>
         <?php if (hasModulePermission('my_phone', 'view')): ?>
-        <a href="/my-phone" id="header-myphone-btn" class="topbar-btn" title="<?php echo htmlspecialchars(t('nav.my_phone'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('nav.my_phone'), ENT_QUOTES); ?>">
+        <a href="/my-phone" id="header-myphone-btn" class="topbar-btn" title="<?php echo htmlspecialchars(t('my_phone.title'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('my_phone.title'), ENT_QUOTES); ?>">
             <i class="fas fa-phone-square" aria-hidden="true"></i>
         </a>
         <?php endif; ?>
