@@ -18,6 +18,12 @@ function getPreferredMicConstraint() {
     };
     if (savedId && savedId !== "default") {
         constraints.deviceId = { exact: savedId };
+    } else {
+        // Explicit { ideal: "default" } tells Chrome/Edge on Windows to follow the OS
+        // Default Device (e.g. plugged-in headset) rather than Windows' separate
+        // "Communications" device (often stuck on the built-in laptop mic).
+        // Using "ideal" stays safe on Firefox/Safari where "default" is not a deviceId.
+        constraints.deviceId = { ideal: "default" };
     }
     return constraints;
 }
