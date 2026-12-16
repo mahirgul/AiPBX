@@ -97,7 +97,7 @@
     margin-top: 16px;
 }
 /* Panes laid out as a grid of boxes (My Phone): the boxes stay, flat and outlined. */
-.tabbed-page :is(.my-phone-settings-grid, .grid-2) > .card {
+.tabbed-page :is(.my-phone-settings-grid, .my-phone-settings-form, .grid-2) > .card {
     box-shadow: none;
     backdrop-filter: none;
     background: transparent;

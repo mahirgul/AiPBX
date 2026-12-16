@@ -78,6 +78,9 @@
     gap: 20px;
     align-items: start;
 }
+.my-phone-settings-form {
+    display: contents;
+}
 .my-phone-modes-grid {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
@@ -100,7 +103,6 @@
         padding: 4px 7px !important;
         font-size: 11px !important;
     }
-    .my-phone-settings-form { display: contents; }
     #tab-pane-history {
         padding: 14px 12px !important;
     }
