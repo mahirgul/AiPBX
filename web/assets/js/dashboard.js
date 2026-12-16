@@ -5,7 +5,7 @@ var dashLayout = null;
 function ensureDashLayout() {
     if (!dashLayout && window.CardGridLayout) {
         dashLayout = window.CardGridLayout.create({
-            storageKey: 'aipbx_dashboard_layout_v2',
+            storageKey: 'aipbx_dashboard_layout_v3',
             gridId: 'dash-cards',
             modalId: 'dashLayoutModal',
             colsWrapId: 'dash-layout-cols',
@@ -19,7 +19,7 @@ function ensureDashLayout() {
             defaultSpans: {
                 kpi_active_calls: 1, kpi_active_channels: 1, kpi_queue_waiting: 1, kpi_today_calls: 1,
                 kpi_users: 1, kpi_extensions: 1, kpi_trunks: 1, kpi_fax_in: 1,
-                trunk_usage: 2, server_metrics: 2, services: 4
+                trunk_usage: 1, server_metrics: 4, services: 4
             }
         });
     }
