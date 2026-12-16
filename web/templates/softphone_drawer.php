@@ -5,12 +5,12 @@
 ?>
 <!-- Floating Header Softphone Keypad Drawer -->
 <div class="header-phone-drawer" id="headerSoftphoneDrawer">
-    <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border-color); padding-bottom: 8px;">
-        <div style="font-size: 13px; font-weight: 700; color: var(--text-main); display: flex; align-items: center; gap: 6px;">
+    <div class="header-phone-drawer-head">
+        <div class="header-phone-drawer-title">
             <i class="fas fa-th u-primary"></i> <?php echo t('softphone_drawer.title'); ?>
         </div>
-        <button type="button" class="btn btn-secondary" onclick="closeHeaderSoftphoneDrawer()" style="padding: 2px 8px; font-size: 11px;" title="<?php echo t('softphone_drawer.close_tooltip'); ?>">
-            <i class="fas fa-times"></i>
+        <button type="button" class="btn btn-icon btn-compact-icon btn-secondary" onclick="closeHeaderSoftphoneDrawer()" data-tip="<?php echo htmlspecialchars(t('softphone_drawer.close_tooltip'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('softphone_drawer.close_tooltip'), ENT_QUOTES); ?>">
+            <i class="fas fa-times" aria-hidden="true"></i>
         </button>
     </div>
 
@@ -29,9 +29,9 @@
         <button type="button" class="header-phone-key" onclick="headerPhonePressKey('#')">#</button>
     </div>
 
-    <div style="display: flex; justify-content: flex-end; border-top: 1px solid var(--border-color); padding-top: 8px;">
-        <button type="button" class="btn btn-secondary" onclick="headerPhoneClear()" style="font-size: 12px; padding: 6px 12px; width: 100%; justify-content: center; gap: 6px;" title="<?php echo t('softphone_drawer.clear_tooltip'); ?>">
-            <i class="fas fa-backspace"></i> <?php echo t('softphone_drawer.clear_label'); ?>
+    <div class="header-phone-drawer-foot">
+        <button type="button" class="btn btn-secondary header-phone-drawer-clear" onclick="headerPhoneClear()" data-tip="<?php echo htmlspecialchars(t('softphone_drawer.clear_tooltip'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('softphone_drawer.clear_tooltip'), ENT_QUOTES); ?>">
+            <i class="fas fa-backspace" aria-hidden="true"></i> <?php echo t('softphone_drawer.clear_label'); ?>
         </button>
     </div>
 </div>
