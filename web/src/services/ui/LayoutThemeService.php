@@ -56,6 +56,9 @@ class LayoutThemeService
     /** @var array<string, array<string, mixed>>|null */
     private static ?array $themesCache = null;
 
+    /** @var array<int, array<string, string>> */
+    private static array $userPrefsCache = [];
+
     public static function themesDir(): string
     {
         return dirname(__DIR__, 3) . '/themes';
@@ -64,6 +67,116 @@ class LayoutThemeService
     public static function resetCache(): void
     {
         self::$themesCache = null;
+        self::$userPrefsCache = [];
+    }
+
+    /**
+     * Load per-user UI layout/theme overrides (stored as JSON in users.ui_prefs).
+     * Returns an empty array when the user follows system defaults.
+     *
+     * @return array<string, string>
+     */
+    public static function userPrefs(?int $userId = null): array
+    {
+        $uid = $userId ?? (int) ($_SESSION['user_id'] ?? 0);
+        if ($uid <= 0) {
+            return [];
+        }
+        if (isset(self::$userPrefsCache[$uid])) {
+            return self::$userPrefsCache[$uid];
+        }
+        if ($userId === null && isset($_SESSION['ui_prefs']) && is_array($_SESSION['ui_prefs'])) {
+            self::$userPrefsCache[$uid] = $_SESSION['ui_prefs'];
+            return self::$userPrefsCache[$uid];
+        }
+        $prefs = [];
+        try {
+            if (function_exists('getDB')) {
+                $st = getDB()->prepare('SELECT ui_prefs FROM users WHERE id = ? LIMIT 1');
+                $st->execute([$uid]);
+                $raw = $st->fetchColumn();
+                if (is_string($raw) && trim($raw) !== '') {
+                    $decoded = json_decode($raw, true);
+                    if (is_array($decoded)) {
+                        foreach (['ui_theme', 'ui_icon_style', 'ui_menu_display', 'ui_avatar_mode', 'ui_slots_json'] as $k) {
+                            if (isset($decoded[$k]) && is_string($decoded[$k])) {
+                                $prefs[$k] = $decoded[$k];
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Throwable $e) {
+            // Safe fallback if migration has not run yet or DB is unavailable
+        }
+        self::$userPrefsCache[$uid] = $prefs;
+        if ($userId === null && isset($_SESSION)) {
+            $_SESSION['ui_prefs'] = $prefs;
+        }
+        return $prefs;
+    }
+
+    /**
+     * Validate and save per-user theme & layout preferences (never touches brand/logo/colors).
+     *
+     * @param array<string, mixed> $post
+     * @return array<string, string>
+     */
+    public static function saveUserPrefs(int $userId, array $post): array
+    {
+        $themes = self::availableThemes();
+        $themeId = trim((string) ($post['ui_theme'] ?? 'classic'));
+        if (!isset($themes[$themeId])) {
+            $themeId = 'classic';
+        }
+        $iconStyle = trim((string) ($post['ui_icon_style'] ?? 'theme'));
+        if (!in_array($iconStyle, ['theme', 'color', 'monochrome'], true)) {
+            $iconStyle = 'theme';
+        }
+        $menuDisplay = trim((string) ($post['ui_menu_display'] ?? 'theme'));
+        if (!in_array($menuDisplay, ['theme', 'both', 'icon_only', 'text_only'], true)) {
+            $menuDisplay = 'theme';
+        }
+        $avatarMode = trim((string) ($post['ui_avatar_mode'] ?? 'initials'));
+        if (!in_array($avatarMode, ['initials', 'gravatar', 'icon'], true)) {
+            $avatarMode = 'initials';
+        }
+
+        $slotsJson = '';
+        if (isset($post['ui_widget_slot']) && is_array($post['ui_widget_slot'])) {
+            $normalized = self::slotsFromWidgetMap($post['ui_widget_slot']);
+            $themeDefaults = $themes[$themeId]['slots'] ?? self::classicFallback()['slots'];
+            if (json_encode($normalized) !== json_encode($themeDefaults)) {
+                $slotsJson = (string) json_encode($normalized, JSON_UNESCAPED_SLASHES);
+            }
+        }
+
+        $prefs = [
+            'ui_theme'        => $themeId,
+            'ui_icon_style'   => $iconStyle,
+            'ui_menu_display' => $menuDisplay,
+            'ui_avatar_mode'  => $avatarMode,
+            'ui_slots_json'   => $slotsJson,
+        ];
+
+        $st = getDB()->prepare('UPDATE users SET ui_prefs = ? WHERE id = ?');
+        $st->execute([json_encode($prefs, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), $userId]);
+        self::$userPrefsCache[$userId] = $prefs;
+        if ((int) ($_SESSION['user_id'] ?? 0) === $userId) {
+            $_SESSION['ui_prefs'] = $prefs;
+        }
+        return $prefs;
+    }
+
+    /** Reset a user's personal UI overrides back to system defaults. */
+    public static function resetUserPrefs(int $userId): void
+    {
+        $st = getDB()->prepare('UPDATE users SET ui_prefs = NULL WHERE id = ?');
+        $st->execute([$userId]);
+        self::$userPrefsCache[$userId] = [];
+        if ((int) ($_SESSION['user_id'] ?? 0) === $userId) {
+            $_SESSION['ui_prefs'] = [];
+        }
     }
 
     /**
@@ -162,48 +275,81 @@ class LayoutThemeService
     /**
      * @return array<string, mixed>
      */
-    public static function activeTheme(): array
+    public static function activeTheme(bool $ignoreUser = false): array
     {
         $themes = self::availableThemes();
+        if (!$ignoreUser) {
+            $up = self::userPrefs();
+            if (!empty($up['ui_theme']) && isset($themes[$up['ui_theme']])) {
+                return $themes[$up['ui_theme']];
+            }
+        }
         $selected = function_exists('getSystemSetting')
             ? trim((string) getSystemSetting('ui_theme', 'classic'))
             : 'classic';
         return $themes[$selected] ?? $themes['classic'];
     }
 
-    public static function activeThemeId(): string
+    public static function activeThemeId(bool $ignoreUser = false): string
     {
-        return (string) self::activeTheme()['id'];
+        return (string) self::activeTheme($ignoreUser)['id'];
     }
 
-    public static function activeIconStyle(): string
+    public static function activeIconStyle(bool $ignoreUser = false): string
     {
-        $override = function_exists('getSystemSetting')
-            ? trim((string) getSystemSetting('ui_icon_style', 'theme'))
-            : 'theme';
+        $override = '';
+        if (!$ignoreUser) {
+            $up = self::userPrefs();
+            if (isset($up['ui_icon_style']) && $up['ui_icon_style'] !== '') {
+                $override = $up['ui_icon_style'];
+            }
+        }
+        if ($override === '') {
+            $override = function_exists('getSystemSetting')
+                ? trim((string) getSystemSetting('ui_icon_style', 'theme'))
+                : 'theme';
+        }
         if ($override === 'color' || $override === 'monochrome') {
             return $override;
         }
-        return (string) (self::activeTheme()['icon_style'] ?? 'color');
+        return (string) (self::activeTheme($ignoreUser)['icon_style'] ?? 'color');
     }
 
-    public static function activeMenuDisplay(): string
+    public static function activeMenuDisplay(bool $ignoreUser = false): string
     {
-        $override = function_exists('getSystemSetting')
-            ? trim((string) getSystemSetting('ui_menu_display', 'theme'))
-            : 'theme';
+        $override = '';
+        if (!$ignoreUser) {
+            $up = self::userPrefs();
+            if (isset($up['ui_menu_display']) && $up['ui_menu_display'] !== '') {
+                $override = $up['ui_menu_display'];
+            }
+        }
+        if ($override === '') {
+            $override = function_exists('getSystemSetting')
+                ? trim((string) getSystemSetting('ui_menu_display', 'theme'))
+                : 'theme';
+        }
         if (in_array($override, ['both', 'icon_only', 'text_only'], true)) {
             return $override;
         }
-        $themeVal = (string) (self::activeTheme()['menu_display'] ?? 'both');
+        $themeVal = (string) (self::activeTheme($ignoreUser)['menu_display'] ?? 'both');
         return in_array($themeVal, ['both', 'icon_only', 'text_only'], true) ? $themeVal : 'both';
     }
 
-    public static function activeAvatarMode(): string
+    public static function activeAvatarMode(bool $ignoreUser = false): string
     {
-        $mode = function_exists('getSystemSetting')
-            ? trim((string) getSystemSetting('ui_avatar_mode', 'initials'))
-            : 'initials';
+        $mode = '';
+        if (!$ignoreUser) {
+            $up = self::userPrefs();
+            if (!empty($up['ui_avatar_mode'])) {
+                $mode = $up['ui_avatar_mode'];
+            }
+        }
+        if ($mode === '') {
+            $mode = function_exists('getSystemSetting')
+                ? trim((string) getSystemSetting('ui_avatar_mode', 'initials'))
+                : 'initials';
+        }
         return in_array($mode, ['initials', 'gravatar', 'icon'], true) ? $mode : 'initials';
     }
 
@@ -212,12 +358,25 @@ class LayoutThemeService
      *
      * @return array<string, list<string>>
      */
-    public static function resolvedSlots(): array
+    public static function resolvedSlots(bool $ignoreUser = false): array
     {
-        $theme = self::activeTheme();
-        $rawOverride = function_exists('getSystemSetting')
-            ? trim((string) getSystemSetting('ui_slots_json', ''))
-            : '';
+        $theme = self::activeTheme($ignoreUser);
+        $rawOverride = '';
+        if (!$ignoreUser) {
+            $up = self::userPrefs();
+            if (array_key_exists('ui_slots_json', $up)) {
+                // User has saved personal layout prefs: use their custom slots (or their chosen theme's defaults if empty).
+                $rawOverride = trim((string) $up['ui_slots_json']);
+                if ($rawOverride === '') {
+                    return $theme['slots'];
+                }
+            }
+        }
+        if ($rawOverride === '') {
+            $rawOverride = function_exists('getSystemSetting')
+                ? trim((string) getSystemSetting('ui_slots_json', ''))
+                : '';
+        }
         if ($rawOverride !== '') {
             $decoded = json_decode($rawOverride, true);
             if (is_array($decoded)) {
