@@ -46,8 +46,9 @@ function headerPhoneAnswerCallNow(withVideo) {
         updateHeaderPhoneStatus("in_call", "var(--success)");
         hideIncomingCallBanner();
 
-        // If the agent is on another page, switch to the customer & notes screen (cc-agent) via SPA without dropping the call
-        if (window.IS_CC_AGENT && !window.location.pathname.startsWith('/cc-agent')) {
+        // Switch to /cc-agent ONLY when the user has cc_agent permission, is an agent,
+        // and the incoming call came from a queue (X-AiPBX-Queue header).
+        if (window.IS_CC_AGENT && window.CAN_VIEW_CC_AGENT && window.headerIncomingQueue && !window.location.pathname.startsWith('/cc-agent')) {
             if (typeof window.loadSPAPage === 'function') {
                 window.loadSPAPage('/cc-agent', true);
             }

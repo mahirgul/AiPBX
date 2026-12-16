@@ -166,6 +166,7 @@ function buildDestinationLines($dest_type, $dest_id, $orig_did = '', $depth = 0)
             if ($defaultPrio > 0) {
                 $lines[] = " same => n,ExecIf(\$[\"\${QUEUE_PRIO}\" = \"\"]?Set(QUEUE_PRIO={$defaultPrio}))";
             }
+            $lines[] = " same => n,Set(__AIPBX_QUEUE_NAME={$q_name})";
             $lines[] = " same => n,Queue({$q_name}," . ($survey !== '' ? 'tTc' : 'tT') . ",,,{$queue_timeout}{$queueAgi})";
             $lines[] = " same => n,Set(__SKIP_VM=0)";
             if ($survey !== '') {
