@@ -136,3 +136,18 @@
     formChanged();
     refreshDiff();
 })();
+
+window.closeAdvancedModal = function (id) {
+    if (window.UIHelper && typeof window.UIHelper.closeOverlayModal === 'function') {
+        window.UIHelper.closeOverlayModal(id);
+    } else {
+        var el = document.getElementById(id);
+        if (el) {
+            el.style.display = 'none';
+            el.classList.remove('active');
+        }
+    }
+    if (window.location.search.indexOf('edit=') !== -1 && window.history && window.history.replaceState) {
+        window.history.replaceState({}, '', window.location.pathname);
+    }
+};

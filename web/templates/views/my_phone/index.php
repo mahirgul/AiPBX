@@ -150,7 +150,7 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
             </div>
             <?php if ($search !== '' || $filter !== 'all'): ?>
                 <div data-dt-after="myPhoneHistoryTable" hidden>
-                    <a href="/my-phone?tab=history" class="btn btn-icon btn-secondary btn-sm" data-tip="<?php echo htmlspecialchars(t('common.reset'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('common.reset'), ENT_QUOTES); ?>"><i class="fas fa-undo" aria-hidden="true"></i></a>
+                    <a href="/my-phone?tab=history" data-spa-reload="true" class="btn btn-icon btn-secondary btn-sm" data-tip="<?php echo htmlspecialchars(t('common.reset'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('common.reset'), ENT_QUOTES); ?>"><i class="fas fa-undo" aria-hidden="true"></i></a>
                 </div>
             <?php endif; ?>
 
