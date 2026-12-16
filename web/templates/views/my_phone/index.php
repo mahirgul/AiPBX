@@ -125,6 +125,7 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
             'history' => ['label' => t('my_phone.tab_history'), 'icon' => 'fa-history', 'badge' => (string) count($calls)],
             'calls' => ['label' => t('my_phone.tab_calls'), 'icon' => 'fa-phone-alt'] + (($isDnd || $hasActiveCf) ? ['badge_html' => '<i class="fas fa-check"></i> ' . htmlspecialchars(t('common.active')), 'badge_class' => 'badge-warning'] : []),
             'settings' => ['label' => t('my_phone.tab_settings'), 'icon' => 'fa-sliders-h'],
+            'appearance' => ['label' => t('brand_settings.tab_layout'), 'icon' => 'fa-layer-group'],
         ];
         if (!$isFaxUser) {
             $myPhoneTabs['voicemail'] = ['label' => t('my_phone.tab_voicemail'), 'icon' => 'fa-voicemail', 'badge' => (string) count($vmMessages), 'badge_class' => !empty($vmMessages) ? 'badge-danger' : 'badge-secondary'];
@@ -772,6 +773,148 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
 
         </div>
 
+        <!-- TAB: PERSONAL THEME & LAYOUT -->
+        <?php
+        require_once dirname(__DIR__, 3) . '/src/services/ui/LayoutThemeService.php';
+        $mpThemes = LayoutThemeService::availableThemes();
+        $mpUserPrefs = LayoutThemeService::userPrefs();
+        $mpHasPersonalPrefs = $mpUserPrefs !== [];
+        $mpThemeId = LayoutThemeService::activeThemeId();
+        $mpIconPref = (string) ($mpUserPrefs['ui_icon_style'] ?? getSystemSetting('ui_icon_style', 'theme'));
+        $mpMenuPref = (string) ($mpUserPrefs['ui_menu_display'] ?? getSystemSetting('ui_menu_display', 'theme'));
+        $mpAvatarPref = (string) ($mpUserPrefs['ui_avatar_mode'] ?? getSystemSetting('ui_avatar_mode', 'initials'));
+        $mpEffectiveSlots = LayoutThemeService::resolvedSlots();
+        $mpSlotGroups = [
+            t('brand_settings.slot_group_header', 'Header') => [
+                'header-top'    => t('brand_settings.slot_header_top', 'Header Top'),
+                'header-1'      => t('brand_settings.slot_header_1', 'Header Left'),
+                'header-2'      => t('brand_settings.slot_header_2', 'Header Center'),
+                'header-3'      => t('brand_settings.slot_header_3', 'Header Right'),
+                'header-bottom' => t('brand_settings.slot_header_bottom', 'Header Bottom'),
+            ],
+            t('brand_settings.slot_group_left', 'Left Sidebar') => [
+                'left-top'    => t('brand_settings.slot_left_top', 'Left Top'),
+                'left-mid'    => t('brand_settings.slot_left_mid', 'Left Middle'),
+                'left-bottom' => t('brand_settings.slot_left_bottom', 'Left Bottom'),
+            ],
+            t('brand_settings.slot_group_right', 'Right Sidebar') => [
+                'right-top'    => t('brand_settings.slot_right_top', 'Right Top'),
+                'right-mid'    => t('brand_settings.slot_right_mid', 'Right Middle'),
+                'right-bottom' => t('brand_settings.slot_right_bottom', 'Right Bottom'),
+            ],
+            t('brand_settings.slot_group_footer', 'Footer') => [
+                'footer-top'    => t('brand_settings.slot_footer_top', 'Footer Top'),
+                'footer-1'      => t('brand_settings.slot_footer_1', 'Footer Left'),
+                'footer-2'      => t('brand_settings.slot_footer_2', 'Footer Center'),
+                'footer-3'      => t('brand_settings.slot_footer_3', 'Footer Right'),
+                'footer-bottom' => t('brand_settings.slot_footer_bottom', 'Footer Bottom'),
+            ],
+        ];
+        $mpThemePresets = [];
+        foreach ($mpThemes as $tid => $tdata) {
+            $map = [];
+            foreach (array_keys(LayoutThemeService::WIDGETS) as $wid) {
+                $map[$wid] = LayoutThemeService::findWidgetSlot($tdata['slots'], $wid) ?? 'hidden';
+            }
+            $mpThemePresets[$tid] = $map;
+        }
+        ?>
+        <div id="tab-pane-appearance" class="card" data-tab-pane="appearance"<?php echo $currentTab === 'appearance' ? '' : ' hidden'; ?>>
+            <form method="POST" action="/my-phone" class="u-p-24">
+                <input type="hidden" name="action" value="save_appearance">
+                <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
+
+                <div class="u-d-grid u-gtc-1fr-1fr u-gap-24">
+                    <div class="form-group">
+                        <label class="form-label" for="mp_ui_theme_select">
+                            <i class="fas fa-swatchbook"></i> <?php echo htmlspecialchars(t('brand_settings.layout_theme', 'Portal Theme & Icons')); ?>
+                            <?php echo uiHint(t('brand_settings.layout_theme_help', 'Classic keeps the default AiPBX layout. Minimal is a clean monochrome topbar theme.')); ?>
+                        </label>
+                        <div class="u-d-flex u-gap-10 u-wrap">
+                            <select name="ui_theme" id="mp_ui_theme_select" class="form-control u-flex-1 u-minw-140" onchange="mpApplyThemePresetToSlots(this.value)">
+                                <?php foreach ($mpThemes as $tid => $tdata): ?>
+                                    <option value="<?php echo htmlspecialchars($tid); ?>" <?php echo $mpThemeId === $tid ? 'selected' : ''; ?>>
+                                        <?php echo htmlspecialchars($tdata['name']); ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                            <select name="ui_icon_style" id="mp_ui_icon_style_select" class="form-control u-flex-1 u-minw-140">
+                                <option value="theme" <?php echo $mpIconPref === 'theme' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('brand_settings.layout_icon_theme', 'Icons: Theme default')); ?></option>
+                                <option value="color" <?php echo $mpIconPref === 'color' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('brand_settings.layout_icon_color', 'Icons: Multicolor')); ?></option>
+                                <option value="monochrome" <?php echo $mpIconPref === 'monochrome' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('brand_settings.layout_icon_mono', 'Icons: Monochrome')); ?></option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label" for="mp_ui_menu_display_select">
+                            <i class="fas fa-sliders-h"></i> <?php echo htmlspecialchars(t('brand_settings.layout_style_label', 'Menu Display & Avatar')); ?>
+                            <?php echo uiHint(t('brand_settings.layout_style_help', "Minimal uses icon-only menus by default. Gravatar loads the photo from each user's email on gravatar.com.")); ?>
+                        </label>
+                        <div class="u-d-flex u-gap-10 u-wrap">
+                            <select name="ui_menu_display" id="mp_ui_menu_display_select" class="form-control u-flex-1 u-minw-160">
+                                <option value="theme" <?php echo $mpMenuPref === 'theme' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('brand_settings.layout_menu_theme', 'Menu: Theme default')); ?></option>
+                                <option value="both" <?php echo $mpMenuPref === 'both' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('brand_settings.layout_menu_both', 'Menu: Icon + Text')); ?></option>
+                                <option value="icon_only" <?php echo $mpMenuPref === 'icon_only' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('brand_settings.layout_menu_icon', 'Menu: Icon only')); ?></option>
+                                <option value="text_only" <?php echo $mpMenuPref === 'text_only' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('brand_settings.layout_menu_text', 'Menu: Text only')); ?></option>
+                            </select>
+                            <select name="ui_avatar_mode" id="mp_ui_avatar_mode_select" class="form-control u-flex-1 u-minw-140">
+                                <option value="initials" <?php echo $mpAvatarPref === 'initials' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('brand_settings.layout_avatar_initials', 'Avatar: Initials')); ?></option>
+                                <option value="gravatar" <?php echo $mpAvatarPref === 'gravatar' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('brand_settings.layout_avatar_gravatar', 'Avatar: Gravatar')); ?></option>
+                                <option value="icon" <?php echo $mpAvatarPref === 'icon' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('brand_settings.layout_avatar_icon', 'Avatar: Classic icon')); ?></option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="u-mt-20">
+                    <div class="u-d-flex u-ai-center u-jc-space-between u-mb-10 u-gap-10 u-wrap">
+                        <label class="form-label u-m-0">
+                            <i class="fas fa-th-large"></i> <?php echo htmlspecialchars(t('brand_settings.layout_slots_title', 'Module Slot Placement')); ?>
+                            <?php echo uiHint(t('brand_settings.layout_slots_help', 'Place each module in any Header, Left, Right, or Footer slot. The center Content area is always fixed.')); ?>
+                        </label>
+                        <button type="button" class="btn btn-xs btn-secondary btn-icon btn-compact-icon" onclick="mpApplyThemePresetToSlots(document.getElementById('mp_ui_theme_select').value)" data-tip="<?php echo htmlspecialchars(t('brand_settings.layout_reset_theme', 'Use Theme Defaults'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('brand_settings.layout_reset_theme', 'Use Theme Defaults'), ENT_QUOTES); ?>">
+                            <i class="fas fa-undo" aria-hidden="true"></i>
+                        </button>
+                    </div>
+                    <div class="u-d-grid u-gtc-1fr-1fr u-gap-12">
+                        <?php foreach (LayoutThemeService::WIDGETS as $widgetId => $widgetLabel):
+                            $currentSlot = LayoutThemeService::findWidgetSlot($mpEffectiveSlots, $widgetId) ?? 'hidden';
+                        ?>
+                        <div class="u-d-flex u-ai-center u-jc-space-between u-gap-10 u-p-10 u-bg-bg-input u-bd-1-solid-border-color u-r-8">
+                            <span class="u-fs-13 u-fw-600"><?php echo htmlspecialchars($widgetLabel); ?></span>
+                            <select name="ui_widget_slot[<?php echo htmlspecialchars($widgetId); ?>]" id="mp_ui_slot_<?php echo htmlspecialchars($widgetId); ?>" class="form-control form-control-sm u-maxw-240">
+                                <?php foreach ($mpSlotGroups as $groupName => $groupSlots): ?>
+                                    <optgroup label="<?php echo htmlspecialchars($groupName); ?>">
+                                        <?php foreach ($groupSlots as $slotKey => $slotTitle): ?>
+                                            <option value="<?php echo htmlspecialchars($slotKey); ?>" <?php echo $currentSlot === $slotKey ? 'selected' : ''; ?>>
+                                                <?php echo htmlspecialchars($slotTitle); ?>
+                                            </option>
+                                        <?php endforeach; ?>
+                                    </optgroup>
+                                <?php endforeach; ?>
+                                <?php if ($widgetId !== 'nav_menu'): ?>
+                                    <option value="hidden" <?php echo $currentSlot === 'hidden' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('brand_settings.slot_hidden', 'Hidden')); ?></option>
+                                <?php endif; ?>
+                            </select>
+                        </div>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+
+                <div class="form-actions u-mt-20 u-d-flex u-jc-flex-end u-gap-8">
+                    <?php if ($mpHasPersonalPrefs): ?>
+                    <button type="submit" name="action" value="reset_appearance" class="btn btn-icon btn-secondary" data-tip="<?php echo htmlspecialchars(t('common.reset'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('common.reset'), ENT_QUOTES); ?>">
+                        <i class="fas fa-undo" aria-hidden="true"></i>
+                    </button>
+                    <?php endif; ?>
+                    <button type="submit" class="btn btn-primary">
+                        <i class="fas fa-save"></i> <?php echo htmlspecialchars(t('common.save')); ?>
+                    </button>
+                </div>
+            </form>
+        </div>
+
         <?php if (!$isFaxUser): ?>
         <!-- TAB 3: MY VOICEMAIL (voicemail messages) -->
         <div id="tab-pane-voicemail" class="card" data-tab-pane="voicemail"<?php echo $currentTab === 'voicemail' ? '' : ' hidden'; ?>>
@@ -842,5 +985,14 @@ window.AUTO_ANSWER = <?php echo json_encode([
     'mode' => $autoAnswerMode,
     'allowed' => $autoAnswerAllowed,
 ]); ?>;
+window.MP_THEME_SLOT_PRESETS = <?php echo json_encode($mpThemePresets ?? [], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG); ?>;
+function mpApplyThemePresetToSlots(themeId) {
+    var preset = (window.MP_THEME_SLOT_PRESETS || {})[themeId];
+    if (!preset) return;
+    Object.keys(preset).forEach(function (wid) {
+        var sel = document.getElementById('mp_ui_slot_' + wid);
+        if (sel) sel.value = preset[wid];
+    });
+}
 </script>
 <script src="<?php echo asset('/assets/js/my_phone.js'); ?>"></script>

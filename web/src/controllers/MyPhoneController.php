@@ -138,6 +138,24 @@ class MyPhoneController extends BaseController
             return;
         }
 
+        if (static::isPost() && in_array($_POST['action'] ?? '', ['save_appearance', 'reset_appearance'], true)) {
+            if (!static::verifyCsrf()) {
+                static::notifyError(t('my_phone.msg_csrf_error'));
+            } else {
+                require_once dirname(__DIR__) . '/services/ui/LayoutThemeService.php';
+                if (($_POST['action'] ?? '') === 'reset_appearance') {
+                    LayoutThemeService::resetUserPrefs($userId);
+                    writeAuditLog(null, 'user_settings', 'appearance', 'Reset personal theme & layout to system defaults', 'update', $userId);
+                } else {
+                    $savedPrefs = LayoutThemeService::saveUserPrefs($userId, $_POST);
+                    writeAuditLog(null, 'user_settings', 'appearance', 'Theme: ' . ($savedPrefs['ui_theme'] ?? 'classic'), 'update', $userId);
+                }
+                static::notifySuccess(t('my_phone.msg_settings_saved'));
+            }
+            static::redirect('/my-phone?tab=appearance');
+            return;
+        }
+
         $extDetails = MyPhoneRepository::getUserExtensionDetails($userId);
         $ext = trim($extDetails['extension'] ?? '');
 
@@ -145,7 +163,7 @@ class MyPhoneController extends BaseController
         $voicemailMessages = VoicemailService::getVoicemailMessages($ext);
 
         $tab = trim($_GET['tab'] ?? 'history');
-        if (!in_array($tab, ['history', 'calls', 'settings', 'voicemail'], true)) {
+        if (!in_array($tab, ['history', 'calls', 'settings', 'appearance', 'voicemail'], true)) {
             $tab = 'history';
         }
 
