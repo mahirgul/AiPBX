@@ -820,7 +820,7 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
         }
         ?>
         <div id="tab-pane-appearance" class="card" data-tab-pane="appearance"<?php echo $currentTab === 'appearance' ? '' : ' hidden'; ?>>
-            <form method="POST" action="/my-phone" class="u-p-24">
+            <form method="POST" action="/my-phone" data-no-spa="true" class="u-p-24">
                 <input type="hidden" name="action" value="save_appearance">
                 <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
 
