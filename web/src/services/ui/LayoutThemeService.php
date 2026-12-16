@@ -92,7 +92,7 @@ class LayoutThemeService
         $prefs = [];
         try {
             if (function_exists('getDB')) {
-                $st = getDB()->prepare('SELECT ui_prefs FROM users WHERE id = ? LIMIT 1');
+                $st = getDB()->prepare('SELECT ui_prefs FROM sys_users WHERE id = ? LIMIT 1');
                 $st->execute([$uid]);
                 $raw = $st->fetchColumn();
                 if (is_string($raw) && trim($raw) !== '') {
@@ -159,7 +159,7 @@ class LayoutThemeService
             'ui_slots_json'   => $slotsJson,
         ];
 
-        $st = getDB()->prepare('UPDATE users SET ui_prefs = ? WHERE id = ?');
+        $st = getDB()->prepare('UPDATE sys_users SET ui_prefs = ? WHERE id = ?');
         $st->execute([json_encode($prefs, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), $userId]);
         self::$userPrefsCache[$userId] = $prefs;
         if ((int) ($_SESSION['user_id'] ?? 0) === $userId) {
@@ -171,7 +171,7 @@ class LayoutThemeService
     /** Reset a user's personal UI overrides back to system defaults. */
     public static function resetUserPrefs(int $userId): void
     {
-        $st = getDB()->prepare('UPDATE users SET ui_prefs = NULL WHERE id = ?');
+        $st = getDB()->prepare('UPDATE sys_users SET ui_prefs = NULL WHERE id = ?');
         $st->execute([$userId]);
         self::$userPrefsCache[$userId] = [];
         if ((int) ($_SESSION['user_id'] ?? 0) === $userId) {
