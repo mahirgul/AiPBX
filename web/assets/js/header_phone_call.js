@@ -41,6 +41,9 @@ function headerPhoneAnswerCallNow(withVideo) {
         sessionTimersExpires: 120
     };
 
+    if (typeof applySavedSpeakerDevice === "function") applySavedSpeakerDevice();
+    if (typeof logActivePhoneAudioDevices === "function") logActivePhoneAudioDevices("incoming-answer-before", headerJsSipSession);
+
     try {
         headerJsSipSession.answer(options);
         updateHeaderPhoneStatus("in_call", "var(--success)");
@@ -150,6 +153,8 @@ function headerPhoneMakeCall(withVideo) {
     if (headerJsSipUA && headerSipRegistered) {
         const targetUri = "sip:" + target + "@" + window.location.hostname;
         updateHeaderPhoneStatus("calling", "var(--warning)");
+        if (typeof applySavedSpeakerDevice === "function") applySavedSpeakerDevice();
+        if (typeof logActivePhoneAudioDevices === "function") logActivePhoneAudioDevices("outgoing-call-before");
         try {
             const options = {
                 mediaConstraints: { audio: getPreferredMicConstraint(), video: withVideo ? headerVideoConstraint() : false },

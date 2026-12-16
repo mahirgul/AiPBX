@@ -200,6 +200,7 @@ function attachPeerConnectionHandlers(pc) {
         }
         const audioEl = document.getElementById("globalRemoteAudio");
         if (!audioEl) return;
+        if (typeof applySavedSpeakerDevice === "function") applySavedSpeakerDevice();
         audioEl.srcObject = stream;
         audioEl.play().catch((err) => console.warn("Remote audio playback failed:", err));
     };
@@ -232,6 +233,7 @@ function initHeaderJsSIPPhone(ext, webrtcUsername, pass) {
         remoteAudio.autoplay = true;
         document.body.appendChild(remoteAudio);
     }
+    if (typeof applySavedSpeakerDevice === "function") applySavedSpeakerDevice();
 
     const host = window.location.hostname;
     const wsProto = window.location.protocol === "https:" ? "wss://" : "ws://";
@@ -380,6 +382,10 @@ function initHeaderJsSIPPhone(ext, webrtcUsername, pass) {
                 hideIncomingCallBanner();
                 updateHeaderPhoneStatus("in_call", "var(--success)");
                 headerUpdateLocalPreview();
+                if (typeof applySavedSpeakerDevice === "function") applySavedSpeakerDevice();
+                if (typeof logActivePhoneAudioDevices === "function") {
+                    setTimeout(() => logActivePhoneAudioDevices("call-confirmed", session), 300);
+                }
             });
 
             session.on("ended", () => {

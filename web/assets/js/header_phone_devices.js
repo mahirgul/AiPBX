@@ -71,6 +71,59 @@ function applySavedSpeakerDevice() {
     setAudioSink(ringerAudio, getRingerDeviceId(), "ringer speaker");
 }
 
+function logActivePhoneAudioDevices(stage, sessionOverride) {
+    const sess = sessionOverride || (typeof headerJsSipSession !== "undefined" ? headerJsSipSession : null);
+    const saved = {
+        mic: localStorage.getItem("phone_mic_device_id") || "(unset -> default)",
+        speaker: localStorage.getItem("phone_speaker_device_id") || "(unset -> default)",
+        ringer: localStorage.getItem("phone_ringer_device_id") || "(same as speaker)"
+    };
+    const micConstraints = getPreferredMicConstraint();
+    const remoteAudio = document.getElementById("globalRemoteAudio");
+    const activeSinkId = remoteAudio ? (remoteAudio.sinkId || "(empty -> browser default)") : "(no globalRemoteAudio)";
+
+    let activeMicTracks = [];
+    try {
+        if (sess && sess.connection && typeof sess.connection.getSenders === "function") {
+            activeMicTracks = sess.connection.getSenders()
+                .filter(s => s.track && s.track.kind === "audio")
+                .map(s => {
+                    const t = s.track;
+                    const st = (typeof t.getSettings === "function") ? t.getSettings() : {};
+                    return {
+                        label: t.label,
+                        deviceId: st.deviceId || "",
+                        groupId: st.groupId || "",
+                        enabled: t.enabled,
+                        muted: t.muted,
+                        readyState: t.readyState
+                    };
+                });
+        }
+    } catch (e) {}
+
+    const dump = (devices) => {
+        const inputs = (devices || []).filter(d => d.kind === "audioinput").map(d => ({ deviceId: d.deviceId, label: d.label, groupId: d.groupId }));
+        const outputs = (devices || []).filter(d => d.kind === "audiooutput").map(d => ({ deviceId: d.deviceId, label: d.label, groupId: d.groupId }));
+        const sinkMatch = outputs.find(o => o.deviceId === (remoteAudio ? remoteAudio.sinkId : "")) || outputs.find(o => o.deviceId === "default");
+        console.info("[AiPBX Audio]", stage, {
+            saved,
+            micConstraints,
+            activeMicTracks,
+            activeSpeakerSinkId: activeSinkId,
+            activeSpeakerLabel: sinkMatch ? sinkMatch.label : "(unknown)",
+            audioInputs: inputs,
+            audioOutputs: outputs
+        });
+    };
+
+    if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
+        navigator.mediaDevices.enumerateDevices().then(dump).catch(() => dump([]));
+    } else {
+        dump([]);
+    }
+}
+
 function applyRingVolume() {
     const saved = parseFloat(localStorage.getItem("phone_ring_volume"));
     const vol = isNaN(saved) ? 1 : Math.min(1, Math.max(0, saved));
@@ -199,6 +252,7 @@ function savePhoneMicDevice(val) {
                     const oldTrack = sender.track;
                     return sender.replaceTrack(newTrack).then(() => {
                         if (oldTrack) oldTrack.stop();
+                        logActivePhoneAudioDevices("mic-switched");
                     });
                 })
                 .catch(err => console.warn("Could not switch active call microphone:", err));
