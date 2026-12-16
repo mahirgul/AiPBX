@@ -80,7 +80,7 @@ if ($reopen) {
     <div class="modal-card u-maxw-640">
         <div class="modal-header">
             <h3 class="u-title"><i class="fas fa-sliders-h u-primary"></i> <?php echo t('advanced_config.title'); ?></h3>
-            <a class="btn btn-icon btn-secondary u-btn-pad" href="/advanced-config"><i class="fas fa-times"></i></a>
+            <button type="button" class="btn btn-icon btn-secondary u-btn-pad" onclick="closeAdvancedModal('advancedEntryModal')" aria-label="<?php echo htmlspecialchars(t('common.close', 'Close'), ENT_QUOTES); ?>"><i class="fas fa-times" aria-hidden="true"></i></button>
         </div>
         <div class="modal-body">
     <form method="POST" action="/advanced-config" autocomplete="off">
@@ -168,7 +168,7 @@ if ($reopen) {
         </label>
         <div class="form-actions">
             <span class="u-muted u-fs-12"> · <?php echo t('netset.apply_note'); ?></span>
-            <a class="btn btn-secondary" href="/advanced-config"><?php echo t('common.cancel'); ?></a>
+            <button type="button" class="btn btn-secondary" onclick="closeAdvancedModal('advancedEntryModal')"><?php echo t('common.cancel'); ?></button>
             <button type="submit" class="btn btn-primary"><i class="fas fa-save"></i> <?php echo t('common.save'); ?></button>
         </div>
     </form>
@@ -180,7 +180,7 @@ if ($reopen) {
     <div class="modal-card u-maxw-520">
         <div class="modal-header">
             <h3 class="u-title"><i class="fas fa-upload u-primary"></i> <?php echo t('advanced_config.import'); ?></h3>
-            <a class="btn btn-icon btn-secondary u-btn-pad" href="/advanced-config"><i class="fas fa-times"></i></a>
+            <button type="button" class="btn btn-icon btn-secondary u-btn-pad" onclick="closeAdvancedModal('advancedImportModal')" aria-label="<?php echo htmlspecialchars(t('common.close', 'Close'), ENT_QUOTES); ?>"><i class="fas fa-times" aria-hidden="true"></i></button>
         </div>
         <div class="modal-body">
             <form method="POST" action="/advanced-config" enctype="multipart/form-data" onsubmit="return confirm(<?php echo jsArg(t('advanced_config.import_confirm')); ?>);">

@@ -89,7 +89,7 @@
         </div>
 
         <button type="submit" class="btn btn-icon btn-primary btn-sm" title="<?php echo t('pause_reports.filter_tooltip'); ?>"><i class="fas fa-filter"></i></button>
-        <a href="/pause-reports" class="btn btn-icon btn-secondary btn-sm" title="<?php echo t('pause_reports.reset_tooltip'); ?>"><i class="fas fa-undo"></i></a>
+        <a href="/pause-reports" data-spa-reload="true" class="btn btn-icon btn-secondary btn-sm" title="<?php echo t('pause_reports.reset_tooltip'); ?>"><i class="fas fa-undo"></i></a>
     </form>
 
     <!-- Detailed Logs Table -->

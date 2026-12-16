@@ -55,7 +55,7 @@
                 <?php endforeach; ?>
                 <?php echo uiTableClose(); ?>
         <div class="u-d-flex u-gap-8 u-jc-flex-end u-mt-14">
-            <a href="/system-users" class="btn btn-secondary btn-sm"><i class="fas fa-times"></i> <?php echo t('system_users.import_cancel'); ?></a>
+            <a href="/system-users" data-spa-reload="true" class="btn btn-secondary btn-sm"><i class="fas fa-times"></i> <?php echo t('system_users.import_cancel'); ?></a>
             <?php if ($import_preview['valid_count'] > 0): ?>
             <form method="POST" class="u-m-0" onsubmit="this.querySelector('button').disabled = true;">
                 <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">

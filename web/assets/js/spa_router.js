@@ -72,6 +72,29 @@
         }
 
         // Intercept all internal link clicks safely
+        // Decide what to do for a same-origin anchor click (#215):
+        // - data-spa-reload="current": refresh current URL (preserves active query filters)
+        // - data-spa-reload="true": always reload target URL even when identical to current
+        // - same path + search + different #hash: let browser handle native anchor scroll
+        // - exact same URL (path + search + hash): no-op
+        function decideSpaLinkAction(targetUrl, currentUrl, reloadMode) {
+            if (reloadMode === 'current') {
+                return { action: 'load', url: currentUrl.href, push: false };
+            }
+            const samePathAndSearch = targetUrl.pathname === currentUrl.pathname && targetUrl.search === currentUrl.search;
+            if (reloadMode === 'true') {
+                return { action: 'load', url: targetUrl.href, push: !samePathAndSearch };
+            }
+            if (samePathAndSearch) {
+                if (targetUrl.hash !== currentUrl.hash) {
+                    return { action: 'native' };
+                }
+                return { action: 'noop' };
+            }
+            return { action: 'load', url: targetUrl.href, push: true };
+        }
+        window._decideSpaLinkAction = decideSpaLinkAction;
+
         document.body.addEventListener('click', function(e) {
             const anchor = e.target.closest('a');
             if (!anchor) return;
@@ -91,14 +114,14 @@
                 return; // External domain
             }
 
-            // Skip if clicking exact same URL
-            if (targetUrl.pathname === window.location.pathname && targetUrl.search === window.location.search) {
-                e.preventDefault();
+            const decision = decideSpaLinkAction(targetUrl, window.location, anchor.getAttribute('data-spa-reload'));
+            if (decision.action === 'native') {
                 return;
             }
-
             e.preventDefault();
-            loadSPAPage(targetUrl.href, true);
+            if (decision.action === 'load') {
+                loadSPAPage(decision.url, decision.push);
+            }
         });
 
         // Intercept form submissions inside content area
