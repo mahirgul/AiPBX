@@ -222,7 +222,7 @@ function buildGeneralDialplanConf(PDO $db): string {
         $conf .= " same => n,Set(DIAL_CONTACTS=\${C_SIP}\${IF(\$[\"\${C_SIP}\" != \"\" & \"\${C_WEB}\" != \"\"]?&)}\${C_WEB})\n";
         $conf .= " same => n,Set(DIAL_CONTACTS=\${DIAL_CONTACTS}\${IF(\$[\"\${DIAL_CONTACTS}\" != \"\" & \"\${C_MOB}\" != \"\"]?&)}\${C_MOB})\n";
         $conf .= " same => n,GotoIf(\$[\"\${DIAL_CONTACTS}\" = \"\"]?unavail)\n";
-        $conf .= " same => n,Dial(\${DIAL_CONTACTS},{$internal_dial_timeout},tTU(aipbx-callback-answered^\${FILTER(0-9+,\${CALLERID(num)})}^\${EXTEN}))\n";
+        $conf .= " same => n,Dial(\${DIAL_CONTACTS},{$internal_dial_timeout},tTb(sub-internal-callee-hdr^s^1)U(aipbx-callback-answered^\${FILTER(0-9+,\${CALLERID(num)})}^\${EXTEN}))\n";
         $conf .= " same => n,Hangup()\n";
         $conf .= " same => n(unavail),NoOp(No registered contacts for \${EXTEN})\n";
         $conf .= " same => n,Hangup()\n";
@@ -401,6 +401,11 @@ function buildGeneralDialplanConf(PDO $db): string {
     // Not for a fax sent from the portal (AIPBX_FAX, inherited): a jitter buffer
     // reshapes the modem's timing.
     $conf .= jitterBufferLine();
+    $conf .= " same => n,Return()\n\n";
+
+    // Tag internal/agent legs with X-AiPBX-Queue when the call originated from Queue().
+    $conf .= "[sub-internal-callee-hdr]\n";
+    $conf .= "exten => s,1,ExecIf(\$[\"\${AIPBX_QUEUE_NAME}\" != \"\"]?Set(PJSIP_HEADER(add,X-AiPBX-Queue)=\${AIPBX_QUEUE_NAME}))\n";
     $conf .= " same => n,Return()\n\n";
 
     // Spoken status before a busy / unanswered / unreachable extension's call

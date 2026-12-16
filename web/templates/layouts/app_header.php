@@ -110,6 +110,7 @@ if (!$is_cc_agent && !empty($user['extension'])) {
         window.PENDING_AUTO_APPLY = <?php require_once dirname(__DIR__, 2) . '/src/asterisk_sync.php'; echo pendingSyncAutoApplyNow() ? 'true' : 'false'; ?>;
         window.CURRENT_USER_EXT = "<?php echo htmlspecialchars($user['extension'] ?? ''); ?>";
         window.IS_CC_AGENT = <?php echo $is_cc_agent ? 'true' : 'false'; ?>;
+        window.CAN_VIEW_CC_AGENT = <?php echo hasModulePermission('cc_agent', 'view') ? 'true' : 'false'; ?>;
         // The WebSocket path comes from sys_settings (no static value in code)
         window.PORTAL_WS_PATH = "<?php echo htmlspecialchars(getSystemSetting('pjsip_ws_path', '/ws')); ?>";
         // The SIP password is not embedded in the page source; it is fetched from /api/sip_credentials.php when needed

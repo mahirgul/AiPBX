@@ -319,6 +319,9 @@ function initHeaderJsSIPPhone(ext, webrtcUsername, pass) {
                 const cardSeq = _headerCallerCardSeq;
                 const remoteId = session.remote_identity ? (session.remote_identity.display_name || session.remote_identity.uri.user) : __('js.phone.incoming_call');
                 window.CURRENT_INCOMING_CALLER = remoteId;
+                window.headerIncomingQueue = (data.request && typeof data.request.getHeader === 'function')
+                    ? String(data.request.getHeader('X-AiPBX-Queue') || '').trim()
+                    : '';
                 updateHeaderPhoneStatus("incoming", "var(--warning)", remoteId);
                 playRingtone();
                 showDesktopNotification(remoteId);
@@ -342,6 +345,7 @@ function initHeaderJsSIPPhone(ext, webrtcUsername, pass) {
                     }, 250);
                 }
             } else {
+                window.headerIncomingQueue = '';
                 updateHeaderPhoneStatus("calling", "var(--warning)");
             }
 

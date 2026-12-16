@@ -80,6 +80,11 @@
         <button type="button" id="header-consult-btn" class="topbar-btn btn-primary" onclick="headerPhonePromptConsult()" title="<?php echo t('topbar.consult_tooltip'); ?>">
             <i class="fas fa-people-arrows"></i> <span class="topbar-btn-label"><?php echo t('topbar.consult_label'); ?></span>
         </button>
+        <?php if (hasModulePermission('my_phone', 'view')): ?>
+        <a href="/my-phone" id="header-myphone-btn" class="topbar-btn" title="<?php echo htmlspecialchars(t('nav.my_phone'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('nav.my_phone'), ENT_QUOTES); ?>">
+            <i class="fas fa-phone-square" aria-hidden="true"></i>
+        </a>
+        <?php endif; ?>
         <span id="header-consult-controls" style="display: none; align-items: center; gap: 6px;">
             <button type="button" id="header-consult-complete-btn" class="topbar-btn btn-success" onclick="headerConsultComplete()" title="<?php echo t('topbar.consult_complete_label'); ?>" disabled>
                 <i class="fas fa-check"></i> <span class="topbar-btn-label"><?php echo t('topbar.consult_complete_label'); ?></span>
