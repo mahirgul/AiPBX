@@ -19,11 +19,10 @@ function getPreferredMicConstraint() {
     if (savedId && savedId !== "default") {
         constraints.deviceId = { exact: savedId };
     } else {
-        // Explicit { ideal: "default" } tells Chrome/Edge on Windows to follow the OS
-        // Default Device (e.g. plugged-in headset) rather than Windows' separate
-        // "Communications" device (often stuck on the built-in laptop mic).
-        // Using "ideal" stays safe on Firefox/Safari where "default" is not a deviceId.
-        constraints.deviceId = { ideal: "default" };
+        // Prefer Windows' "Default Communications Device" (green phone icon in Sound settings,
+        // e.g. headset Jack Mic) for VoIP calls, matching Teams/Zoom behaviour.
+        // Using "ideal" falls back gracefully to the OS default on Linux/macOS/Firefox/Safari.
+        constraints.deviceId = { ideal: "communications" };
     }
     return constraints;
 }
@@ -35,10 +34,27 @@ function isSpeakerSelectionSupported() {
 
 function setAudioSink(el, deviceId, what) {
     if (!el || typeof el.setSinkId !== "function") return;
-    // "" is the browser's default output; "default" is stored by the select for the same thing.
-    const sink = deviceId && deviceId !== "default" ? deviceId : "";
-    if (el.sinkId === sink) return;
-    el.setSinkId(sink).catch(err => console.warn("Could not set the saved " + what + ":", err));
+    if (deviceId && deviceId !== "default") {
+        if (el.sinkId === deviceId) return;
+        el.setSinkId(deviceId).catch(err => console.warn("Could not set the saved " + what + ":", err));
+        return;
+    }
+    // System default: on Windows/Chrome prefer the "communications" output (headset) when present,
+    // otherwise "" (the browser's standard default output).
+    const applyDefault = (sink) => {
+        if (el.sinkId === sink) return;
+        el.setSinkId(sink).catch(() => {
+            if (sink !== "") el.setSinkId("").catch(() => {});
+        });
+    };
+    if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
+        navigator.mediaDevices.enumerateDevices().then(devs => {
+            const hasComm = devs.some(d => d.kind === "audiooutput" && d.deviceId === "communications");
+            applyDefault(hasComm ? "communications" : "");
+        }).catch(() => applyDefault(""));
+    } else {
+        applyDefault("");
+    }
 }
 
 // The ringtone can ring on another output than the call audio (PC speakers while the call
