@@ -307,63 +307,51 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
                 <input type="hidden" name="action" value="save_settings">
                 <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
 
-            <!-- Card: do not disturb -->
+            <!-- Card: DND, call screening & auto-answer -->
             <div class="card u-p-24 u-r-12">
                 <h3 class="u-fs-16 u-fw-700 u-mb-16 u-text-main u-d-flex u-ai-center u-gap-8">
-                    <i class="fas fa-minus-circle u-danger"></i> <?php echo t('my_phone.dnd_label'); ?>
+                    <i class="fas fa-sliders-h u-primary"></i> <?php echo t('my_phone.tab_calls'); ?>
                 </h3>
-                <label class="u-d-flex u-ai-center u-jc-space-between u-gap-12 u-pointer u-m-0-0-20">
-                    <small class="u-muted u-fs-12 u-lh-1-4"><?php echo t('my_phone.dnd_desc'); ?></small>
-                    <input class="u-w-20 u-h-20 u-pointer u-flex-shrink-0" type="checkbox" name="dnd_enabled" value="1" <?php echo $isDnd ? 'checked' : ''; ?>>
-                </label>
-                    <?php if (hasModulePermission('my_phone', 'edit')): ?>
-                        <div class="form-actions"><button type="submit" class="btn btn-primary">
-                            <i class="fas fa-check"></i> <?php echo t('my_phone.btn_save_settings'); ?>
-                        </button></div>
-                    <?php else: ?>
-                        <button type="button" class="btn btn-secondary u-w-100 u-r-8 u-fw-700" disabled title="<?php echo t('roles.read_only_badge'); ?>">
-                            <i class="fas fa-lock"></i> <?php echo t('roles.read_only_badge'); ?>
-                        </button>
-                    <?php endif; ?>
-            </div>
 
-            <!-- Card: call screening -->
-            <div class="card u-p-24 u-r-12">
-                <h3 class="u-fs-16 u-fw-700 u-mb-16 u-text-main u-d-flex u-ai-center u-gap-8">
-                    <i class="fas fa-user-shield u-primary"></i> <?php echo t('my_phone.call_screening_label'); ?>
-                </h3>
-                <label class="u-d-flex u-ai-center u-jc-space-between u-gap-12 u-pointer u-m-0-0-20">
-                    <small class="u-muted u-fs-12 u-lh-1-4"><?php echo t('my_phone.call_screening_desc'); ?></small>
-                    <input class="u-w-20 u-h-20 u-pointer u-flex-shrink-0" type="checkbox" name="call_screening_enabled" value="1" <?php echo $isCallScreening ? 'checked' : ''; ?>>
-                </label>
-                    <?php if (hasModulePermission('my_phone', 'edit')): ?>
-                        <div class="form-actions"><button type="submit" class="btn btn-primary">
-                            <i class="fas fa-check"></i> <?php echo t('my_phone.btn_save_settings'); ?>
-                        </button></div>
-                    <?php else: ?>
-                        <button type="button" class="btn btn-secondary u-w-100 u-r-8 u-fw-700" disabled title="<?php echo t('roles.read_only_badge'); ?>">
-                            <i class="fas fa-lock"></i> <?php echo t('roles.read_only_badge'); ?>
-                        </button>
-                    <?php endif; ?>
-            </div>
+                <!-- Do not disturb -->
+                <div class="u-pb-14 u-mb-14" style="border-bottom: 1px solid var(--border-color);">
+                    <label class="u-d-flex u-ai-center u-jc-space-between u-gap-12 u-pointer u-m-0">
+                        <span class="u-fw-600 u-fs-13 u-text-main u-d-flex u-ai-center u-gap-8">
+                            <i class="fas fa-minus-circle u-danger"></i> <?php echo t('my_phone.dnd_label'); ?>
+                            <?php echo uiHint(t('my_phone.dnd_desc')); ?>
+                        </span>
+                        <input class="u-w-20 u-h-20 u-pointer u-flex-shrink-0" type="checkbox" name="dnd_enabled" value="1" <?php echo $isDnd ? 'checked' : ''; ?>>
+                    </label>
+                </div>
 
-            <!-- Card: auto-answer (audio / video) -->
-            <div class="card u-p-24 u-r-12">
-                <h3 class="u-fs-16 u-fw-700 u-mb-16 u-text-main u-d-flex u-ai-center u-gap-8">
-                    <i class="fas fa-video u-primary"></i> <?php echo htmlspecialchars(t('my_phone.auto_answer_label', 'Auto-Answer (Audio / Video)')); ?>
-                </h3>
+                <!-- Call screening -->
+                <div class="u-pb-14 u-mb-14" style="border-bottom: 1px solid var(--border-color);">
+                    <label class="u-d-flex u-ai-center u-jc-space-between u-gap-12 u-pointer u-m-0">
+                        <span class="u-fw-600 u-fs-13 u-text-main u-d-flex u-ai-center u-gap-8">
+                            <i class="fas fa-user-shield u-primary"></i> <?php echo t('my_phone.call_screening_label'); ?>
+                            <?php echo uiHint(t('my_phone.call_screening_desc')); ?>
+                        </span>
+                        <input class="u-w-20 u-h-20 u-pointer u-flex-shrink-0" type="checkbox" name="call_screening_enabled" value="1" <?php echo $isCallScreening ? 'checked' : ''; ?>>
+                    </label>
+                </div>
+
+                <!-- Auto-answer (audio / video) -->
                 <div class="form-group u-mb-12">
+                    <label class="form-label u-fs-13 u-fw-600 u-d-flex u-ai-center u-gap-8 u-mb-6">
+                        <i class="fas fa-video u-primary"></i> <?php echo htmlspecialchars(t('my_phone.auto_answer_label', 'Auto-Answer (Audio / Video)')); ?>
+                        <?php echo uiHint(t('my_phone.auto_answer_help')); ?>
+                    </label>
                     <select name="auto_answer_mode" class="form-control form-control-sm">
                         <option value="off" <?php echo $autoAnswerMode === 'off' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('my_phone.auto_answer_off', 'Off')); ?></option>
                         <option value="audio" <?php echo $autoAnswerMode === 'audio' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('my_phone.auto_answer_audio', 'Auto-answer (Audio only)')); ?></option>
                         <option value="video" <?php echo $autoAnswerMode === 'video' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('my_phone.auto_answer_video', 'Auto-answer with Video')); ?></option>
                     </select>
                 </div>
-                <div class="form-group u-mb-12">
+                <div class="form-group u-mb-16">
                     <label class="form-label u-fs-12"><?php echo htmlspecialchars(t('my_phone.auto_answer_allowed_label', 'Allowed Callers (optional)')); ?></label>
                     <input type="text" name="auto_answer_allowed" class="form-control form-control-sm" maxlength="255" value="<?php echo htmlspecialchars($autoAnswerAllowed); ?>" placeholder="<?php echo htmlspecialchars(t('my_phone.auto_answer_allowed_ph', 'e.g. 19000, +905321234567')); ?>">
-                    <small class="u-muted u-fs-11 u-lh-1-4 u-d-block u-mt-4"><?php echo htmlspecialchars(t('my_phone.auto_answer_help', 'When open in the browser softphone, incoming calls are answered automatically. Enter comma-separated extensions/numbers to restrict who can auto-answer your phone or camera.')); ?></small>
                 </div>
+
                 <?php if (hasModulePermission('my_phone', 'edit')): ?>
                     <div class="form-actions"><button type="submit" class="btn btn-primary">
                         <i class="fas fa-check"></i> <?php echo t('my_phone.btn_save_settings'); ?>
