@@ -59,7 +59,7 @@ function updateHeaderPhoneModeUI() {
             btnSip.style.color = "#ffffff";
         } else {
             btnWeb.style.background = "var(--primary)";
-            btnWeb.style.color = "#ffffff";
+            btnWeb.style.color = "var(--btn-primary-text, var(--text-inverse, #ffffff))";
             btnSip.style.background = "transparent";
             btnSip.style.color = "var(--text-muted)";
         }

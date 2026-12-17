@@ -25,7 +25,7 @@
 }
 .settings-tab-btn.active .dpr-count {
     background: var(--primary);
-    color: #fff;
+    color: var(--btn-primary-text, var(--text-inverse, #fff));
 }
 
 /* Rules table */

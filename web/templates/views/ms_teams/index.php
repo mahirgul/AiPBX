@@ -157,16 +157,16 @@ if (!$cert['exists']) {
 
             <!-- Microsoft PSTN hub proxy info card -->
             <div class="u-bg-rgba-98-100-167-0-05 u-bd-1-solid-rgba-98-100-167-0-2 u-r-8 u-p-16 u-mb-24">
-                <h5 class="u-m-0-0-12-0 u-c-464775 u-fs-14 u-fw-700">
+                <h5 class="u-m-0-0-12-0 u-purple u-fs-14 u-fw-700">
                     <i class="fas fa-globe"></i> <?php echo t('ms_teams.proxy_title'); ?>
                 </h5>
                 <p class="u-fs-12 u-muted u-mb-8">
                     <?php echo t('ms_teams.proxy_desc'); ?>
                 </p>
                 <div class="u-d-flex u-wrap u-gap-12 u-fs-13">
-                    <code class="u-bg-bg-card u-p-4-8 u-r-4 u-bd-1-solid-e2e8f0">sip.pstnhub.microsoft.com:5061</code>
-                    <code class="u-bg-bg-card u-p-4-8 u-r-4 u-bd-1-solid-e2e8f0">sip2.pstnhub.microsoft.com:5061</code>
-                    <code class="u-bg-bg-card u-p-4-8 u-r-4 u-bd-1-solid-e2e8f0">sip3.pstnhub.microsoft.com:5061</code>
+                    <code class="u-bg-bg-card u-p-4-8 u-r-4 u-bd-1-solid-border-color">sip.pstnhub.microsoft.com:5061</code>
+                    <code class="u-bg-bg-card u-p-4-8 u-r-4 u-bd-1-solid-border-color">sip2.pstnhub.microsoft.com:5061</code>
+                    <code class="u-bg-bg-card u-p-4-8 u-r-4 u-bd-1-solid-border-color">sip3.pstnhub.microsoft.com:5061</code>
                 </div>
             </div>
 
@@ -254,7 +254,7 @@ if (!$cert['exists']) {
             <input type="hidden" name="save_webhook_settings" value="1">
 
             <div class="u-bg-bg-input u-bd-1-solid-border-color u-p-20 u-mb-24">
-                <h4 class="u-mt-0 u-fs-16 u-fw-700 u-c-464775 u-d-flex u-ai-center u-gap-8">
+                <h4 class="u-mt-0 u-fs-16 u-fw-700 u-purple u-d-flex u-ai-center u-gap-8">
                     <i class="fas fa-plug"></i> <?php echo t('ms_teams.webhook_section_title'); ?>
                 </h4>
                 <p class="u-fs-13 u-muted u-mb-16">

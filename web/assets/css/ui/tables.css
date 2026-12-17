@@ -308,7 +308,7 @@
 
 .dt-page-btn.active {
     background: var(--primary);
-    color: #ffffff;
+    color: var(--btn-primary-text, var(--text-inverse, #ffffff));
     border-color: var(--primary);
 }
 

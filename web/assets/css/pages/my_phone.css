@@ -67,10 +67,10 @@
 .my-phone-filter-pill.is-active {
     background: var(--primary);
     border-color: var(--primary);
-    color: #fff;
+    color: var(--btn-primary-text, var(--text-inverse, #fff));
 }
 .my-phone-filter-pill.is-active i {
-    color: #fff !important;
+    color: var(--btn-primary-text, var(--text-inverse, #fff)) !important;
 }
 .my-phone-settings-grid {
     display: grid;
