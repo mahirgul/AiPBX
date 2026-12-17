@@ -208,7 +208,7 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
                                     <!-- Direction badge -->
                                     <td>
                                         <?php if ($dir === 'in'): ?>
-                                            <span class="badge u-bg-rgba-16-185-129-0-15 u-c-059669 u-bd-1-solid-rgba-16-185-129-0-35 u-fs-11 u-fw-600 u-p-4-8 u-r-8 u-d-inline-flex u-ai-center u-gap-4">
+                                            <span class="badge u-bg-rgba-16-185-129-0-15 u-success u-bd-1-solid-rgba-16-185-129-0-35 u-fs-11 u-fw-600 u-p-4-8 u-r-8 u-d-inline-flex u-ai-center u-gap-4">
                                                 <i class="fas fa-arrow-down"></i> <?php echo t('my_phone.filter_in'); ?>
                                             </span>
                                         <?php elseif ($dir === 'out'): ?>
@@ -242,11 +242,11 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
                                                 <i class="fas fa-mobile-alt"></i> <?php echo t('my_phone.lbl_mobile'); ?>
                                             </span>
                                         <?php elseif ($dev === 'webrtc'): ?>
-                                            <span class="badge u-bg-rgba-16-185-129-0-15 u-c-059669 u-bd-1-solid-rgba-16-185-129-0-35 u-fs-11 u-fw-600 u-p-4-8 u-r-8 u-d-inline-flex u-ai-center u-gap-4">
+                                            <span class="badge u-bg-rgba-16-185-129-0-15 u-success u-bd-1-solid-rgba-16-185-129-0-35 u-fs-11 u-fw-600 u-p-4-8 u-r-8 u-d-inline-flex u-ai-center u-gap-4">
                                                 <i class="fas fa-desktop"></i> WebRTC
                                             </span>
                                         <?php elseif ($dev === 'sip'): ?>
-                                            <span class="badge u-bg-rgba-100-116-139-0-15 u-c-475569 u-bd-1-solid-rgba-100-116-139-0-35 u-fs-11 u-fw-600 u-p-4-8 u-r-8 u-d-inline-flex u-ai-center u-gap-4">
+                                            <span class="badge u-bg-rgba-100-116-139-0-15 u-muted u-bd-1-solid-rgba-100-116-139-0-35 u-fs-11 u-fw-600 u-p-4-8 u-r-8 u-d-inline-flex u-ai-center u-gap-4">
                                                 <i class="fas fa-phone-alt"></i> SIP
                                             </span>
                                         <?php else: ?>

@@ -27,6 +27,12 @@
     box-shadow: 0 0 0 3px var(--primary-glow);
 }
 
+select.form-control option,
+select.form-control optgroup {
+    background-color: var(--bg-input);
+    color: var(--text-main);
+}
+
 /* Field-level help icon: inline "(i)" icon right next to a form-label that
    reveals a dark high-contrast tooltip via the unified #aipbx-tooltip engine. */
 .form-label-help {

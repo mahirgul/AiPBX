@@ -74,6 +74,6 @@ function updateFontSizeUI(size) {
     const activeBtn = size === 'small' ? btnS : (size === 'large' ? btnL : btnN);
     if (activeBtn) {
         activeBtn.style.background = 'var(--primary)';
-        activeBtn.style.color = '#ffffff';
+        activeBtn.style.color = 'var(--btn-primary-text, var(--text-inverse, #ffffff))';
     }
 }

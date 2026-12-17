@@ -161,6 +161,10 @@
     color: #fff;
 }
 
+[data-theme="dark"] .btn-warning {
+    color: #0f172a;
+}
+
 .btn-sm {
     --btn-h: 32px;
     padding: 0 12px;
