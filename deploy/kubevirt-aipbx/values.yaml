@@ -8,5 +8,5 @@ disk:
     name: ""
     namespace: ""
 resources:
-  cpu: "2"
+  cpu: 2
   memory: 4Gi

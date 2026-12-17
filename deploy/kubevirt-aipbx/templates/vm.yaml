@@ -39,6 +39,8 @@ spec:
     spec:
       terminationGracePeriodSeconds: 120
       domain:
+        cpu:
+          cores: {{ .Values.resources.cpu }}
         resources:
           requests:
             cpu: {{ .Values.resources.cpu | quote }}
