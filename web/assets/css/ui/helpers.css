@@ -449,8 +449,9 @@ tr.row-dragging { opacity: 0.45; }
 /* The content under these tabs has no wrapper of its own to give it air. */
 .card .fax-compose-tabs { margin-bottom: 16px; }
 
-/* A plain link in a page. Without this it was the browser's dark blue, hard to read on the dark theme. */
-.content-area a:not(.btn):not([class*="tab"]):not(.nav-link) { color: var(--primary); }
+/* A plain link in a page. Without this it was the browser's dark blue, hard to read on the dark theme.
+   Wrapped in :where() (zero specificity) so component links (.mail-tpl-item.active, etc.) keep their own colors. */
+:where(.content-area a:not(.btn):not([class*="tab"]):not(.nav-link)) { color: var(--primary); }
 
 /* Profile photo preview (security settings page). */
 .security-avatar-img,
