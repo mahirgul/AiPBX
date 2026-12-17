@@ -26,7 +26,7 @@
                 order: defaultOrder.slice(),
                 hidden: [],
                 spans: Object.assign({}, defaultSpans),
-                showTitles: false
+                showTitles: true
             };
         }
 
@@ -65,7 +65,7 @@
                         if ([1, 2, 3, 4].includes(v)) spans[id] = v;
                     });
                 }
-                const showTitles = Boolean(parsed && parsed.showTitles);
+                const showTitles = (parsed && typeof parsed.showTitles === 'boolean') ? parsed.showTitles : def.showTitles;
                 return { cols, order, hidden, spans, showTitles };
             } catch (_) {
                 return def;
