@@ -76,6 +76,8 @@ final class ExternalDbQueryTest extends TestCase
                 $llm = (string) array_key_first($models['llm']);
                 $stt = (string) array_key_first($models['stt']);
                 $tts = (string) array_key_first($models['tts']);
+                $instructions = 'Greet {caller_name} ({customer_id})'
+                    . "\n{db, auto_braces_test}\n{db, auto_verified_dollar}";
                 $validated = BuiltinAiAgentService::validate([
                     'title' => 'Agent With Direct DB',
                     'understand' => $llm,
@@ -83,10 +85,9 @@ final class ExternalDbQueryTest extends TestCase
                     'model_id' => $tts,
                     'knowledge_collection' => $colId,
                     'fallback' => 'hangup:',
-                    'instructions' => 'Greet {caller_name} ({customer_id})',
-                    'db_queries' => ['auto_braces_test', 'auto_verified_dollar'],
+                    'instructions' => $instructions,
                 ]);
-                $this->assertSame('Greet {caller_name} ({customer_id})', $validated['agent_config']['instructions']);
+                $this->assertSame($instructions, $validated['agent_config']['instructions']);
                 $this->assertSame(['auto_braces_test', 'auto_verified_dollar'], $validated['agent_config']['db_queries']);
                 $this->assertCount(2, $validated['agent_config']['db_lookups']);
             }
