@@ -94,10 +94,13 @@ chown turnserver:turnserver /var/log/turnserver 2>/dev/null || true
 mkdir -p /etc/systemd/system/coturn.service.d
 cat > /etc/systemd/system/coturn.service.d/aipbx-addresses.conf << 'TURNDROPIN'
 [Unit]
-After=mariadb.service
+After=network-online.target mariadb.service
+Wants=network-online.target
 
 [Service]
 ExecStartPre=-+/usr/local/sbin/aipbx-netcfg coturn-addresses
+Restart=on-failure
+RestartSec=5
 TURNDROPIN
 systemctl daemon-reload
 if cmp -s "$TURN_CONFIG_TMP" /etc/turnserver.conf && systemctl is-active --quiet coturn; then
