@@ -612,6 +612,7 @@ body:has(> .app-container) {
         min-height: 0;
         overflow-y: auto;
         overflow-x: hidden;
+        scrollbar-gutter: stable;
         padding: 0;
         box-sizing: border-box;
         border: none;
