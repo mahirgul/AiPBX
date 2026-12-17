@@ -136,7 +136,7 @@ class Coturn(unittest.TestCase):
             os.chmod(path, 0o644)
             with patch.object(nc, 'COTURN_CONF', path), patch.object(nc.grp, 'getgrnam', return_value=SimpleNamespace(gr_gid=os.getgid())), \
                     patch.object(nc.os, 'fchown', side_effect=lambda fd, uid, gid: self.assertEqual(os.fstat(fd).st_mode & 0o777, 0o600)) as chown, \
-                    patch.object(nc, 'run', side_effect=[SimpleNamespace(stdout='10.0.0.1 10.0.0.2'), SimpleNamespace(stdout='src 10.0.0.1')]):
+                    patch.object(nc, 'run', side_effect=[SimpleNamespace(stdout='10.0.0.1 10.0.0.2'), SimpleNamespace(stdout='src 10.0.0.1'), SimpleNamespace(stdout='', returncode=0)]):
                 self.assertFalse(nc.refresh_coturn())
                 chown.assert_called_once()
             self.assertEqual(os.stat(path).st_mode & 0o777, 0o640)
@@ -147,7 +147,7 @@ class Coturn(unittest.TestCase):
             path = temp + '/turnserver.conf'
             with open(path, 'w') as stream: stream.write(self.CONF + 'static-auth-secret=test-only\n')
             with patch.object(nc, 'COTURN_CONF', path), patch.object(nc.grp, 'getgrnam', return_value=SimpleNamespace(gr_gid=os.getgid())), \
-                    patch.object(nc.os, 'fchown'), patch.object(nc, 'run', side_effect=[SimpleNamespace(stdout='10.0.0.9'), SimpleNamespace(stdout='src 10.0.0.9')]):
+                    patch.object(nc.os, 'fchown'), patch.object(nc, 'run', side_effect=[SimpleNamespace(stdout='10.0.0.9'), SimpleNamespace(stdout='src 10.0.0.9'), SimpleNamespace(stdout='', returncode=0)]):
                 self.assertTrue(nc.refresh_coturn())
             self.assertEqual(os.stat(path).st_mode & 0o777, 0o640)
             with open(path) as stream:
