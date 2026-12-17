@@ -11,8 +11,8 @@ Use an Ubuntu Server 26.04 cloud image approved by your cluster operators. Set
 `disk.imageURL` to an immutable image URL, or set `disk.sourcePVC.name` and
 `disk.sourcePVC.namespace` for a trusted Ubuntu image PVC. Cross-namespace
 cloning requires the VM's service account to have CDI source permissions.
-Set `disk.storageClass` to a class supported by CDI and KubeVirt. Keep the Helm
-release and disk until the rehearsal data has been exported or explicitly
+Set `disk.storageClass` to a class supported by CDI and KubeVirt. The default ReadWriteOnce disk prevents compute live migration.
+Keep the Helm release and disk until the rehearsal data has been exported or explicitly
 discarded.
 
 Create a Secret in the target namespace with a `userdata` key containing NoCloud
@@ -32,8 +32,11 @@ virtctl -n pbx-test port-forward vm/aipbx-pilot 10022:22 10443:443
 
 The default NetworkPolicy denies ingress and allows DNS to the cluster
 CoreDNS pods and HTTP(S) to public IPv4 addresses for package installation.
-Clusters with a different DNS policy, IPv6-only package access, or private
-package mirrors need an explicit egress policy. Use the KubeVirt API tunnel for
+In namespaces with default-deny egress, an HTTP image import also needs a
+temporary policy for that VM's CDI importer pod. Scope it to the pilot VM's
+unique importer label and allow only DNS and the image download. Remove the
+policy after CDI completes. Clusters with a different DNS policy, IPv6-only
+package access, or private mirrors need their own guest egress policy. Use the KubeVirt API tunnel for
 SSH and HTTPS during the rehearsal.
 
 ## Install and verify AiPBX
