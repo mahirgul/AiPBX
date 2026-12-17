@@ -84,17 +84,23 @@
             const autoRows = typeof window.getComputedStyle === 'function' ? window.getComputedStyle(grid).gridAutoRows : '1px';
             const isSingle = grid.classList.contains('cc-cols-1') || autoRows !== '1px';
             const GAP = 14;
+            const updates = [];
             Array.from(grid.children).forEach(el => {
                 if (!el.classList || !el.classList.contains('cc-agent-card')) return;
                 if (isSingle || el.classList.contains('cc-card-hidden') || el.classList.contains('op-hidden') || el.style.display === 'none') {
-                    el.style.gridRowEnd = '';
+                    if (el.style.gridRowEnd !== '') updates.push([el, '']);
                     return;
                 }
-                const h = Math.ceil(el.offsetHeight);
+                const rectH = typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect().height : 0;
+                const h = Math.ceil(rectH || el.offsetHeight || 0);
                 if (h > 0) {
-                    el.style.gridRowEnd = 'span ' + (h + GAP);
+                    const next = 'span ' + (h + GAP);
+                    if (el.style.gridRowEnd !== next) updates.push([el, next]);
                 }
             });
+            for (let i = 0; i < updates.length; i++) {
+                updates[i][0].style.gridRowEnd = updates[i][1];
+            }
         }
 
         function scheduleMasonry() {
@@ -112,6 +118,7 @@
                 observer.disconnect();
                 observer = null;
             }
+            layoutMasonry();
             if (typeof ResizeObserver === 'function') {
                 observer = new ResizeObserver(scheduleMasonry);
                 Array.from(grid.children).forEach(el => {
@@ -120,7 +127,6 @@
                     }
                 });
             }
-            scheduleMasonry();
         }
 
         function syncTitles(grid, show) {
@@ -161,6 +167,8 @@
             Array.from(grid.children).forEach(el => {
                 if (el.dataset && el.dataset.cardId) cardsById[el.dataset.cardId] = el;
             });
+            let needsReorder = false;
+            const orderedEls = [];
             cfg.order.forEach(id => {
                 const el = cardsById[id];
                 if (!el) return;
@@ -169,8 +177,12 @@
                 el.classList.remove('cc-card-span-1', 'cc-card-span-2', 'cc-card-span-3', 'cc-card-span-4');
                 el.classList.add('cc-card-span-' + effSpan);
                 el.classList.toggle('cc-card-hidden', hiddenSet.has(id));
-                grid.appendChild(el);
+                if (grid.children[orderedEls.length] !== el) needsReorder = true;
+                orderedEls.push(el);
             });
+            if (needsReorder) {
+                orderedEls.forEach(el => grid.appendChild(el));
+            }
             syncTitles(grid, !!cfg.showTitles);
             observe();
         }

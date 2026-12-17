@@ -57,6 +57,7 @@
     min-width: 0;
     overflow: hidden;
     margin-bottom: 0;
+    font-variant-numeric: tabular-nums;
 }
 .cc-agent-card.cc-card-overflow-visible {
     overflow: visible;
