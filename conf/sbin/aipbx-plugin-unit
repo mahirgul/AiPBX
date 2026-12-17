@@ -578,7 +578,7 @@ def render_apache_conf(
         ])
     if public_ws:
         lines.extend([
-            f'ProxyPassMatch "^/api/plugins/{slug}/ws$" unix:{sock_path}|http://localhost/ws upgrade=websocket timeout=3600 keepalive=On',
+            f'ProxyPassMatch "^/api/plugins/{slug}(/ws)$" unix:{sock_path}|http://localhost$1 upgrade=websocket timeout=3600 keepalive=On',
             f'ProxyPassReverse /api/plugins/{slug}/ws unix:{sock_path}|http://localhost/ws',
         ])
     if public_http:

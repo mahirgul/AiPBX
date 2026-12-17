@@ -319,7 +319,8 @@ class PluginIsolationUnitTest(unittest.TestCase):
                 conf_text,
             )
             self.assertIn('upgrade=websocket timeout=3600 keepalive=On', conf_text)
-            self.assertIn('ProxyPassMatch "^/api/plugins/ws-bridge/ws$" unix:', conf_text)
+            self.assertIn('ProxyPassMatch "^/api/plugins/ws-bridge(/ws)$" unix:', conf_text)
+            self.assertIn('|http://localhost$1 upgrade=websocket', conf_text)
             self.assertIn('ProxyPassReverse /api/plugins/ws-bridge/ws unix:', conf_text)
             self.assertNotIn('<Location /api/plugins/ws-bridge/ws>', conf_text)
             self.assertNotIn('ProxyPass /api/plugins/ws-bridge/ws unix:', conf_text)
@@ -333,10 +334,10 @@ class PluginIsolationUnitTest(unittest.TestCase):
             self.assertNotIn('Require expr "%{HTTP:Upgrade} =~ /^websocket$/i"', combined)
             self.assertLess(
                 combined.index('ProxyPassMatch "(?i)^/api/plugins/ws-bridge/hook(?:/|$)" !'),
-                combined.index('ProxyPassMatch "^/api/plugins/ws-bridge/ws$" unix:'),
+                combined.index('ProxyPassMatch "^/api/plugins/ws-bridge(/ws)$" unix:'),
             )
             self.assertLess(
-                combined.index('ProxyPassMatch "^/api/plugins/ws-bridge/ws$" unix:'),
+                combined.index('ProxyPassMatch "^/api/plugins/ws-bridge(/ws)$" unix:'),
                 combined.index('ProxyPass /api/plugins/ws-bridge/ unix:'),
             )
 
