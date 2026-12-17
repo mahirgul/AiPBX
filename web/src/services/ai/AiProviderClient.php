@@ -267,17 +267,17 @@ final class AiProviderClient
                 }
             }
         } elseif ($type === 'claude') {
-            AiEndpointGuard::assertSafeEndpoint($base, false);
-            $d = self::json(TtsHttp::request('GET', $base . '/models', ['x-api-key' => $key, 'anthropic-version' => '2023-06-01'], null, 20), $id);
+            $resolve = AiEndpointGuard::validatedResolve($base, false);
+            $d = self::json(TtsHttp::request('GET', $base . '/models', ['x-api-key' => $key, 'anthropic-version' => '2023-06-01'], null, 20, $resolve), $id);
             foreach ((array) ($d['data'] ?? []) as $m) {
                 if (!empty($m['id'])) {
                     $models[] = (string) $m['id'];
                 }
             }
         } else {
-            AiEndpointGuard::assertSafeEndpoint($base, $allowPrivate);
+            $resolve = AiEndpointGuard::validatedResolve($base, $allowPrivate);
             $headers = $key !== '' ? ['Authorization' => 'Bearer ' . $key] : [];
-            $d = self::json(TtsHttp::request('GET', rtrim($base, '/') . '/models', $headers, null, 20), $id);
+            $d = self::json(TtsHttp::request('GET', rtrim($base, '/') . '/models', $headers, null, 20, $resolve), $id);
             foreach ((array) ($d['data'] ?? $d['models'] ?? []) as $m) {
                 if (is_string($m)) {
                     $models[] = $m;
