@@ -47,10 +47,7 @@
         <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_active_channels" data-card-label="<?php echo h(t('dashboard.live_active_channels')); ?>">
             <div class="u-flex-between u-ai-center u-gap-10">
                 <span class="cc-card-ico" data-tip="<?php echo h(t('dashboard.live_active_channels')); ?>" data-tip-tap="1" aria-label="<?php echo h(t('dashboard.live_active_channels')); ?>"><i class="fas fa-stream" aria-hidden="true"></i></span>
-                <div class="u-ta-right">
-                    <div class="u-fs-26 u-fw-800 u-primary" data-live="active_channels"><?php echo (int) $live['active_channels']; ?></div>
-                    <div class="u-fs-11 u-muted" data-tip="<?php echo h(t('dashboard.live_processed')); ?>" data-tip-tap="1"><?php echo t('queue_reports.col_total'); ?>: <strong data-live="calls_processed"><?php echo (int) $live['calls_processed']; ?></strong></div>
-                </div>
+                <div class="u-fs-26 u-fw-800 u-primary" data-tip="<?php echo h(t('dashboard.live_active_channels') . ' / ' . t('dashboard.live_processed')); ?>" data-tip-tap="1"><span data-live="active_channels"><?php echo (int) $live['active_channels']; ?></span> <span class="u-fs-13 u-fw-600 u-muted">/ <span data-live="calls_processed"><?php echo (int) $live['calls_processed']; ?></span></span></div>
             </div>
         </div>
 
@@ -64,13 +61,7 @@
         <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_today_calls" data-card-label="<?php echo h(t('dashboard.live_today')); ?>" data-card-title="<?php echo h(t('cc_board.today')); ?>">
             <div class="u-flex-between u-ai-center u-gap-10">
                 <span class="cc-card-ico" data-tip="<?php echo h(t('dashboard.live_today')); ?>" data-tip-tap="1" aria-label="<?php echo h(t('dashboard.live_today')); ?>"><i class="fas fa-calendar-day" aria-hidden="true"></i></span>
-                <div class="u-ta-right">
-                    <div class="u-fs-26 u-fw-800 u-text-main" data-live="today_total"><?php echo (int) $live['today_total']; ?></div>
-                    <div class="u-fs-11 u-muted">
-                        <span class="u-success" data-tip="<?php echo h(t('dashboard.live_answered')); ?>" data-tip-tap="1"><strong data-live="today_answered"><?php echo (int) $live['today_answered']; ?></strong></span> ·
-                        <span class="u-danger" data-tip="<?php echo h(t('dashboard.live_missed')); ?>" data-tip-tap="1"><strong data-live="today_missed"><?php echo (int) $live['today_missed']; ?></strong></span>
-                    </div>
-                </div>
+                <div class="u-fs-26 u-fw-800 u-success" data-tip="<?php echo h(t('dashboard.live_answered') . ' / ' . t('dashboard.live_today')); ?>" data-tip-tap="1"><span data-live="today_answered"><?php echo (int) $live['today_answered']; ?></span> <span class="u-fs-13 u-fw-600 u-muted">/ <span data-live="today_total"><?php echo (int) $live['today_total']; ?></span></span></div>
             </div>
         </div>
 
@@ -103,11 +94,12 @@
         </div>
 
         <!-- 3. Trunk usage -->
-        <div class="card cc-agent-card u-p-16-20" data-card-id="trunk_usage" data-card-label="<?php echo h(t('dashboard.live_trunk_usage')); ?>">
-            <div class="cc-card-head-row">
-                <span class="cc-card-ico is-ok" data-tip="<?php echo h(t('dashboard.live_trunk_usage')); ?>" aria-label="<?php echo h(t('dashboard.live_trunk_usage')); ?>"><i class="fas fa-network-wired"></i></span>
+        <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="trunk_usage" data-card-label="<?php echo h(t('dashboard.live_trunk_usage')); ?>">
+            <div class="u-flex-between u-ai-center u-gap-10">
+                <span class="cc-card-ico is-ok" data-tip="<?php echo h(t('dashboard.live_trunk_usage')); ?>" data-tip-tap="1" aria-label="<?php echo h(t('dashboard.live_trunk_usage')); ?>"><i class="fas fa-network-wired" aria-hidden="true"></i></span>
+                <div class="u-fs-26 u-fw-800 u-success" id="dashTrunkSummary">0 <span class="u-fs-13 u-fw-600 u-muted">/ 0</span></div>
             </div>
-            <div id="dashTrunkUsage" class="dash-trunk-usage"></div>
+            <div id="dashTrunkUsage" class="dash-trunk-usage u-mt-10 op-hidden"></div>
         </div>
 
         <!-- 4. Server metrics -->
