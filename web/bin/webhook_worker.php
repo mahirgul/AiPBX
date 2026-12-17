@@ -38,7 +38,7 @@ function sweepCdrAndFaxEvents(): void
             $lastCdrTime = $cursorParts[0];
             $lastCdrUid  = $cursorParts[1] ?? '';
             $stmt = $db->prepare(
-                'SELECT calldate, clid, src, dst, dcontext, channel, dstchannel, lastapp, duration, billsec, disposition, uniqueid, userfield
+                'SELECT calldate, clid, src, dst, dcontext, channel, dstchannel, lastapp, duration, billsec, disposition, uniqueid, userfield, did
                  FROM asteriskcdr
                  WHERE calldate > ? OR (calldate = ? AND uniqueid > ?)
                  ORDER BY calldate ASC, uniqueid ASC
@@ -52,6 +52,7 @@ function sweepCdrAndFaxEvents(): void
                 $payload = [
                     'calldate'    => $r['calldate'],
                     'clid'        => $r['clid'],
+                    'did'         => $r['did'] ?? '',
                     'src'         => $r['src'],
                     'dst'         => $r['dst'],
                     'dcontext'    => $r['dcontext'],
