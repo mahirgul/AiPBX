@@ -127,10 +127,15 @@ function fetchBoardData(state) {
             }
             const agLogEl = document.getElementById('board-agents-logged-in');
             if (agLogEl) agLogEl.innerText = data.agents_logged_in;
+            const agTotVal = Math.max(Number(data.agents_total || 0), Number(data.agents_logged_in || 0));
+            const agAvailVal = Math.max(0, Number(data.agents_available || 0));
+            const agInactVal = Math.max(0, agTotVal - agAvailVal);
             const agTotEl = document.getElementById('board-agents-total');
-            if (agTotEl) agTotEl.innerText = data.agents_total;
+            if (agTotEl) agTotEl.innerText = agTotVal;
             const agAvailEl = document.getElementById('board-agents-available');
-            if (agAvailEl) agAvailEl.innerText = data.agents_available;
+            if (agAvailEl) agAvailEl.innerText = agAvailVal;
+            const agInactEl = document.getElementById('board-agents-inactive');
+            if (agInactEl) agInactEl.innerText = agInactVal;
             const actCallEl = document.getElementById('board-active-calls');
             if (actCallEl) actCallEl.innerText = data.active_calls;
 
