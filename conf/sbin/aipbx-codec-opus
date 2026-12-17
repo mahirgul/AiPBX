@@ -74,18 +74,17 @@ cmd_install() {
             || die "failed to install build dependencies (asterisk-dev, libopus-dev, build-essential, git)"
     fi
 
-    local work
-    work="$(mktemp -d)" || die "mktemp failed"
-    trap 'rm -rf "$work"' EXIT
+    WORK_DIR="$(mktemp -d)" || die "mktemp failed"
+    trap 'rm -rf "${WORK_DIR:-}"' EXIT
 
-    git clone --quiet "$REPO" "$work/src" || die "git clone $REPO failed"
-    git -C "$work/src" checkout --quiet "$COMMIT" || die "git checkout $COMMIT failed"
-    make -C "$work/src" -s all || die "build failed"
+    git clone --quiet "$REPO" "$WORK_DIR/src" || die "git clone $REPO failed"
+    git -C "$WORK_DIR/src" checkout --quiet "$COMMIT" || die "git checkout $COMMIT failed"
+    make -C "$WORK_DIR/src" -s all || die "build failed"
 
     if [ -f "$dir/$MODULE" ] && [ ! -f "$dir/${MODULE}.orig" ]; then
         cp -p "$dir/$MODULE" "$dir/${MODULE}.orig"
     fi
-    install -m 0644 "$work/src/$MODULE" "$dir/$MODULE" || die "install failed"
+    install -m 0644 "$WORK_DIR/src/$MODULE" "$dir/$MODULE" || die "install failed"
 
     if systemctl is-active --quiet asterisk 2>/dev/null; then
         reload_module || die "installed $MODULE but failed to load it in Asterisk"
