@@ -35,26 +35,24 @@
     </div>
 
     <div id="cc-board-cards" class="cc-agent-grid cc-cols-4">
-        <!-- 1. Individual KPI cards (icon + tooltip header, same layout as /dashboard) -->
+        <!-- 1. Individual KPI cards (single-row inline X / Y format, matching /dashboard) -->
         <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_waiting" data-card-label="<?php echo h(t('cc_board.waiting_call')); ?>">
             <div class="u-flex-between u-ai-center u-gap-10">
                 <span class="cc-card-ico is-danger" data-tip="<?php echo h(t('cc_board.waiting_call')); ?>" data-tip-tap="1" aria-label="<?php echo h(t('cc_board.waiting_call')); ?>"><i class="fas fa-phone-volume" aria-hidden="true"></i></span>
-                <div class="u-ta-right">
-                    <div class="cc-board-val-compact u-danger" id="board-waiting-calls">0</div>
-                    <div class="u-fs-11 u-muted" data-tip="<?php echo h(t('cc_board.max')); ?>" data-tip-tap="1"><?php echo t('cc_board.max'); ?>: <span class="u-mono u-fw-700 u-text-main" id="board-max-wait">00:00</span></div>
+                <div class="u-ws-nowrap" data-tip="<?php echo h(t('cc_board.waiting_call') . ' / ' . t('cc_board.max')); ?>" data-tip-tap="1">
+                    <span class="cc-board-val-compact u-danger" id="board-waiting-calls">0</span>
+                    <span class="u-fs-13 u-fw-600 u-muted u-mono">/ <span id="board-max-wait">00:00</span></span>
                 </div>
             </div>
         </div>
 
         <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_answered" data-card-label="<?php echo h(t('cc_board.answered_call')); ?>" data-card-title="<?php echo h(t('dashboard.live_answered')); ?>">
             <div class="u-flex-between u-ai-center u-gap-10">
-                <span class="cc-card-ico is-ok" data-tip="<?php echo h(t('cc_board.answered_call')); ?> / <?php echo h(t('cc_board.total_call')); ?>" data-tip-tap="1" aria-label="<?php echo h(t('cc_board.answered_call')); ?>"><i class="fas fa-phone-alt" aria-hidden="true"></i></span>
-                <div class="u-ta-right">
-                    <div>
-                        <span class="cc-board-val-compact u-c-secondary" id="board-answered-calls">0</span>
-                        <span class="u-fs-13 u-muted u-fw-700">/ <span id="board-total-calls">0</span></span>
-                    </div>
-                    <div class="u-mt-2"><span class="badge badge-success u-fs-11 u-p-2-8"><span id="board-answered-rate"><?php echo htmlspecialchars(formatPct(0)); ?></span></span></div>
+                <span class="cc-card-ico is-ok" data-tip="<?php echo h(t('cc_board.answered_call') . ' / ' . t('cc_board.total_call')); ?>" data-tip-tap="1" aria-label="<?php echo h(t('cc_board.answered_call')); ?>"><i class="fas fa-phone-alt" aria-hidden="true"></i></span>
+                <div class="u-ws-nowrap" data-tip="<?php echo h(t('cc_board.answered_call') . ' / ' . t('cc_board.total_call')); ?>" data-tip-tap="1">
+                    <span class="cc-board-val-compact u-success" id="board-answered-calls">0</span>
+                    <span class="u-fs-13 u-fw-600 u-muted">/ <span id="board-total-calls">0</span></span>
+                    <span id="board-answered-rate" class="op-hidden"><?php echo htmlspecialchars(formatPct(0)); ?></span>
                 </div>
             </div>
         </div>
@@ -62,8 +60,8 @@
         <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_missed" data-card-label="<?php echo h(t('cc_board.missed_call')); ?>" data-card-title="<?php echo h(t('dashboard.live_missed')); ?>">
             <div class="u-flex-between u-ai-center u-gap-10">
                 <span class="cc-card-ico is-danger" data-tip="<?php echo h(t('cc_board.missed_call')); ?>" data-tip-tap="1" aria-label="<?php echo h(t('cc_board.missed_call')); ?>"><i class="fas fa-phone-slash" aria-hidden="true"></i></span>
-                <div class="u-ta-right">
-                    <div class="cc-board-val-compact u-danger" id="board-missed-calls">0</div>
+                <div class="u-ws-nowrap">
+                    <span class="cc-board-val-compact u-danger" id="board-missed-calls">0</span>
                     <span id="board-missed-rate" class="op-hidden">0</span>
                 </div>
             </div>
@@ -72,9 +70,9 @@
         <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_abandoned" data-card-label="<?php echo h(t('cc_board.abandoned_call')); ?>" data-card-title="<?php echo h(t('cc_board.abandon')); ?>">
             <div class="u-flex-between u-ai-center u-gap-10">
                 <span class="cc-card-ico is-warn" data-tip="<?php echo h(t('cc_board.abandoned_call')); ?>" data-tip-tap="1" aria-label="<?php echo h(t('cc_board.abandoned_call')); ?>"><i class="fas fa-user-times" aria-hidden="true"></i></span>
-                <div class="u-ta-right">
-                    <div class="cc-board-val-compact u-warning" id="board-abandoned-calls">0</div>
-                    <div class="u-fs-11 u-muted"><span id="board-abandon-rate"><?php echo htmlspecialchars(formatPct(0)); ?></span></div>
+                <div class="u-ws-nowrap" data-tip="<?php echo h(t('cc_board.abandoned_call')); ?>" data-tip-tap="1">
+                    <span class="cc-board-val-compact u-warning" id="board-abandoned-calls">0</span>
+                    <span class="u-fs-13 u-fw-600 u-muted">/ <span id="board-abandon-rate"><?php echo htmlspecialchars(formatPct(0)); ?></span></span>
                 </div>
             </div>
         </div>
@@ -96,13 +94,14 @@
         <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_agents" data-card-label="<?php echo h(t('cc_board.agents_logged_in')); ?>" data-card-title="<?php echo h(t('cc_board.card_agents')); ?>">
             <div class="u-flex-between u-ai-center u-gap-10">
                 <span class="cc-card-ico is-ok" data-tip="<?php echo h(t('cc_board.agents_logged_in')); ?>" data-tip-tap="1" aria-label="<?php echo h(t('cc_board.agents_logged_in')); ?>"><i class="fas fa-headset" aria-hidden="true"></i></span>
-                <div class="u-ta-right">
-                    <div>
-                        <span class="cc-board-val-compact u-success" id="board-agents-available">0</span>
-                        <span class="u-muted u-fw-600 u-fs-12">/ <span id="board-agents-logged-in">0</span></span>
-                        <span id="board-agents-total" class="op-hidden">0</span>
-                    </div>
-                    <div class="u-fs-11 u-danger u-fw-600"><span id="board-active-calls">0</span> <?php echo t('cc_board.active'); ?></div>
+                <div class="u-ws-nowrap" data-tip="<?php echo h(t('queue_reports.col_total') . ' / ' . t('cc_board.active') . ' / ' . t('common.inactive')); ?>" data-tip-tap="1">
+                    <span class="cc-board-val-compact u-muted" id="board-agents-total">0</span>
+                    <span class="u-fs-13 u-fw-600 u-muted">/</span>
+                    <span class="cc-board-val-compact u-success" id="board-agents-available">0</span>
+                    <span class="u-fs-13 u-fw-600 u-muted">/</span>
+                    <span class="cc-board-val-compact u-danger" id="board-agents-inactive">0</span>
+                    <span id="board-agents-logged-in" class="op-hidden">0</span>
+                    <span id="board-active-calls" class="op-hidden">0</span>
                 </div>
             </div>
         </div>
@@ -110,9 +109,9 @@
         <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_sla" data-card-label="SLA">
             <div class="u-flex-between u-ai-center u-gap-10">
                 <span class="cc-card-ico" data-tip="SLA" data-tip-tap="1" aria-label="SLA"><i class="fas fa-bullseye" aria-hidden="true"></i></span>
-                <div class="u-ta-right">
-                    <div class="cc-board-val-compact u-c-6366f1" id="board-sla-pct"><?php echo htmlspecialchars(formatPct(0)); ?></div>
-                    <div class="u-fs-11 u-muted"><span id="board-sla-threshold">20</span><?php echo t('common.sec_short'); ?></div>
+                <div class="u-ws-nowrap" data-tip="SLA" data-tip-tap="1">
+                    <span class="cc-board-val-compact u-c-6366f1" id="board-sla-pct"><?php echo htmlspecialchars(formatPct(0)); ?></span>
+                    <span class="u-fs-13 u-fw-600 u-muted">/ <span id="board-sla-threshold">20</span><?php echo t('common.sec_short'); ?></span>
                 </div>
             </div>
         </div>
