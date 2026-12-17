@@ -1932,7 +1932,7 @@ return [
     'sidebar.group_dashboard' => 'Panel',
     'sidebar.item_dashboard_overview' => 'Overview',
     'sidebar.item_my_phone' => 'My Phone',
-    'sidebar.item_contacts' => 'Contacts & Favorites',
+    'sidebar.item_contacts' => 'Contacts',
     'sidebar.item_reminders' => 'Reminders',
     'sidebar.item_chat' => 'Chat',
     'sidebar.item_cdr_reports' => 'Reports',

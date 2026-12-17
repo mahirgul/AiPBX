@@ -1929,7 +1929,7 @@ return [
     'sidebar.group_dashboard' => 'Panel',
     'sidebar.item_dashboard_overview' => 'Přehled',
     'sidebar.item_my_phone' => 'Můj telefon',
-    'sidebar.item_contacts' => 'Kontakty a oblíbené',
+    'sidebar.item_contacts' => 'Kontakty',
     'sidebar.item_reminders' => 'Připomenutí',
     'sidebar.item_chat' => 'Chat',
     'sidebar.item_cdr_reports' => 'Přehledy',

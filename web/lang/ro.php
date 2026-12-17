@@ -1929,7 +1929,7 @@ return [
     'sidebar.group_dashboard' => 'Panou',
     'sidebar.item_dashboard_overview' => 'Prezentare generală',
     'sidebar.item_my_phone' => 'Telefonul meu',
-    'sidebar.item_contacts' => 'Contacte și favorite',
+    'sidebar.item_contacts' => 'Contacte',
     'sidebar.item_reminders' => 'Mementouri',
     'sidebar.item_chat' => 'Chat',
     'sidebar.item_cdr_reports' => 'Rapoarte',

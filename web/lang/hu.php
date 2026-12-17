@@ -1929,7 +1929,7 @@ return [
     'sidebar.group_dashboard' => 'Panel',
     'sidebar.item_dashboard_overview' => 'Áttekintés',
     'sidebar.item_my_phone' => 'Telefonom',
-    'sidebar.item_contacts' => 'Névjegyek és kedvencek',
+    'sidebar.item_contacts' => 'Névjegyek',
     'sidebar.item_reminders' => 'Emlékeztetők',
     'sidebar.item_chat' => 'Csevegés',
     'sidebar.item_cdr_reports' => 'Jelentések',
