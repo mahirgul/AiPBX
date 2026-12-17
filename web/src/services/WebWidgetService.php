@@ -309,7 +309,7 @@ class WebWidgetService
         if ($timeGroupId <= 0) {
             return true;
         }
-        $st = getDB()->prepare('SELECT time_start, time_end, days_of_week, holidays_json, is_active FROM pbx_time_groups WHERE id = ? LIMIT 1');
+        $st = getDB()->prepare('SELECT time_start, time_end, days_of_week, holidays_json, holiday_calendar_ids, is_active FROM pbx_time_groups WHERE id = ? LIMIT 1');
         $st->execute([$timeGroupId]);
         $tg = $st->fetch(PDO::FETCH_ASSOC);
         if (!$tg || (int) ($tg['is_active'] ?? 0) !== 1) {
@@ -324,6 +324,39 @@ class WebWidgetService
                 $dateStr = is_array($h) ? (string) ($h['date'] ?? '') : (string) $h;
                 if ($dateStr !== '' && ($dateStr === $todayYmd || $dateStr === $todayMd)) {
                     return false;
+                }
+            }
+        }
+        $calIdsRaw = trim((string) ($tg['holiday_calendar_ids'] ?? ''));
+        if ($calIdsRaw !== '') {
+            $calIds = array_values(array_unique(array_filter(
+                array_map('intval', explode(',', $calIdsRaw)),
+                static fn (int $cid): bool => $cid > 0
+            )));
+            if ($calIds !== []) {
+                try {
+                    $placeholders = implode(',', array_fill(0, count($calIds), '?'));
+                    $calSt = getDB()->prepare("SELECT dates_json FROM pbx_holiday_calendars WHERE id IN ({$placeholders})");
+                    $calSt->execute($calIds);
+                    foreach ($calSt->fetchAll(PDO::FETCH_COLUMN) as $calJson) {
+                        $calDates = json_decode((string) $calJson, true);
+                        if (!is_array($calDates)) {
+                            continue;
+                        }
+                        if (array_key_exists($todayYmd, $calDates) || array_key_exists($todayMd, $calDates)) {
+                            return false;
+                        }
+                        foreach ($calDates as $k => $v) {
+                            if (is_int($k)) {
+                                $dateStr = is_array($v) ? (string) ($v['date'] ?? '') : (string) $v;
+                                if ($dateStr !== '' && ($dateStr === $todayYmd || $dateStr === $todayMd)) {
+                                    return false;
+                                }
+                            }
+                        }
+                    }
+                } catch (\Throwable $e) {
+                    // Safe fallback if pbx_holiday_calendars is unavailable
                 }
             }
         }
@@ -719,6 +752,11 @@ class WebWidgetService
         if (!self::originAllowed($w, $origin)) {
             self::log($id, $kind, 'denied_origin', $origin, $ip, $ua, $name, $number);
             return self::refuse(403, 'denied_origin');
+        }
+        $tgId = (int) ($w['time_group_id'] ?? 0);
+        if ($tgId > 0 && !self::isWithinTimeGroup($tgId)) {
+            self::log($id, $kind, 'offline', $origin, $ip, $ua, $name, $number);
+            return self::refuse(403, 'offline');
         }
         return null;
     }

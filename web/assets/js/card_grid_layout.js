@@ -5,9 +5,19 @@
 (function () {
     if (window.CardGridLayout) return;
 
+    const activeInstances = new Map();
+
     function create(opts) {
         const storageKey = opts.storageKey;
         const gridId = opts.gridId;
+        const instanceKey = storageKey || gridId;
+        if (instanceKey && activeInstances.has(instanceKey)) {
+            const prev = activeInstances.get(instanceKey);
+            if (prev && typeof prev.destroy === 'function') {
+                prev.destroy();
+            }
+            activeInstances.delete(instanceKey);
+        }
         const modalId = opts.modalId;
         const colsWrapId = opts.colsWrapId;
         const listId = opts.listId;
@@ -331,9 +341,30 @@
             renderModal();
         }
 
+        function destroy() {
+            if (observer) {
+                observer.disconnect();
+                observer = null;
+            }
+            if (rafId && typeof cancelAnimationFrame === 'function') {
+                cancelAnimationFrame(rafId);
+                rafId = 0;
+            }
+            if (typeof window.removeEventListener === 'function') {
+                window.removeEventListener('resize', scheduleMasonry);
+            }
+            if (instanceKey && activeInstances.get(instanceKey) === api) {
+                activeInstances.delete(instanceKey);
+            }
+        }
+
         window.addEventListener('resize', scheduleMasonry);
 
-        return { apply, scheduleMasonry, openModal, closeModal, saveModal, resetModal };
+        const api = { apply, scheduleMasonry, openModal, closeModal, saveModal, resetModal, destroy };
+        if (instanceKey) {
+            activeInstances.set(instanceKey, api);
+        }
+        return api;
     }
 
     window.CardGridLayout = { create };

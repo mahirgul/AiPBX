@@ -293,7 +293,7 @@ type ldapSettings struct {
 
 func loadLdapSettings(d *sql.DB, envKey string) ldapSettings {
 	s := ldapSettings{}
-	rows, err := d.Query(`SELECT setting_key, setting_value FROM sys_settings WHERE setting_key IN
+	rows, err := d.Query(`SELECT setting_key, setting_value FROM v_chat_settings WHERE setting_key IN
 		('ldap_server_enabled', 'ldap_server_password', 'ldap_server_anonymous')`)
 	if err != nil {
 		return s

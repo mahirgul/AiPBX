@@ -145,28 +145,45 @@ function headerHideVideo() {
 // 7. AUTOCOMPLETE & QUICK DIAL INPUT
 // =========================================================================
 
+var autocompleteUserMoved = false;
+
+function rankHeaderAutocompleteMatch(item, val) {
+    const ext = String(item.extension || "").toLowerCase();
+    const name = String(item.full_name || "").toLowerCase();
+    if (ext === val) return 0;
+    if (ext.startsWith(val)) return 1;
+    if (name.startsWith(val)) return 2;
+    return 3;
+}
+
 function handleHeaderQuickDialInput(val) {
     const dropdown = document.getElementById("header-autocomplete-dropdown");
     if (!dropdown) return;
 
+    autocompleteUserMoved = false;
     val = val.trim().toLowerCase();
     if (!val || !window.SYSTEM_EXTENSIONS || !window.SYSTEM_EXTENSIONS.length) {
+        selectedAutocompleteIndex = -1;
         dropdown.style.display = "none";
         return;
     }
 
     const matches = window.SYSTEM_EXTENSIONS.filter(item => {
-        const extMatch = item.extension && item.extension.toLowerCase().includes(val);
+        const extMatch = item.extension && String(item.extension).toLowerCase().includes(val);
         const nameMatch = item.full_name && item.full_name.toLowerCase().includes(val);
         return extMatch || nameMatch;
-    }).slice(0, 8);
+    }).sort((a, b) => rankHeaderAutocompleteMatch(a, val) - rankHeaderAutocompleteMatch(b, val))
+      .slice(0, 8);
 
     if (matches.length === 0) {
+        selectedAutocompleteIndex = -1;
         dropdown.style.display = "none";
         return;
     }
 
-    selectedAutocompleteIndex = 0;
+    const isDialable = /^[0-9+*#]+$/.test(val);
+    const hasExactMatch = String(matches[0].extension || "").toLowerCase() === val;
+    selectedAutocompleteIndex = (!isDialable || hasExactMatch) ? 0 : -1;
     let html = "";
     matches.forEach((item, idx) => {
         const rawName = (item.full_name || item.extension || "").trim();
@@ -177,8 +194,8 @@ function handleHeaderQuickDialInput(val) {
             ? (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
             : rawName.slice(0, 2).toUpperCase();
         const safeInit = escapeHtml(initials || "#");
-        const isFirst = idx === 0;
-        html += `<div class="header-autocomplete-item${isFirst ? ' selected' : ''}" role="option" aria-selected="${isFirst ? 'true' : 'false'}" data-ext="${safeExt}" data-idx="${idx}" onmouseenter="hoverHeaderAutocompleteItem(${idx})" onclick="selectHeaderAutocomplete('${safeExt}')">
+        const isSelected = idx === selectedAutocompleteIndex;
+        html += `<div class="header-autocomplete-item${isSelected ? ' selected' : ''}" role="option" aria-selected="${isSelected ? 'true' : 'false'}" data-ext="${safeExt}" data-idx="${idx}" onmouseenter="hoverHeaderAutocompleteItem(${idx})" onclick="selectHeaderAutocomplete('${safeExt}')">
             <span class="header-autocomplete-main">
                 <span class="header-autocomplete-avatar">${safeInit}</span>
                 <span class="header-autocomplete-name">${safeName}</span>
@@ -195,6 +212,7 @@ function handleHeaderQuickDialInput(val) {
 function hoverHeaderAutocompleteItem(idx) {
     const dropdown = document.getElementById("header-autocomplete-dropdown");
     if (!dropdown) return;
+    autocompleteUserMoved = true;
     selectedAutocompleteIndex = idx;
     highlightHeaderAutocompleteItem(dropdown.querySelectorAll(".header-autocomplete-item"), false);
 }
@@ -204,6 +222,8 @@ function selectHeaderAutocomplete(ext) {
     const dropdown = document.getElementById("header-autocomplete-dropdown");
     if (input) input.value = ext;
     if (dropdown) dropdown.style.display = "none";
+    autocompleteUserMoved = false;
+    selectedAutocompleteIndex = -1;
     headerQuickDialCall();
 }
 
@@ -215,12 +235,14 @@ function handleHeaderQuickDialKeydown(e) {
     if (e.key === "ArrowDown") {
         if (items.length > 0 && isVisible) {
             e.preventDefault();
+            autocompleteUserMoved = true;
             selectedAutocompleteIndex = selectedAutocompleteIndex < 0 ? 0 : (selectedAutocompleteIndex + 1) % items.length;
             highlightHeaderAutocompleteItem(items, true);
         }
     } else if (e.key === "ArrowUp") {
         if (items.length > 0 && isVisible) {
             e.preventDefault();
+            autocompleteUserMoved = true;
             selectedAutocompleteIndex = selectedAutocompleteIndex <= 0 ? items.length - 1 : selectedAutocompleteIndex - 1;
             highlightHeaderAutocompleteItem(items, true);
         }
@@ -232,12 +254,16 @@ function handleHeaderQuickDialKeydown(e) {
                 e.preventDefault();
                 input.value = targetExt;
                 dropdown.style.display = "none";
+                autocompleteUserMoved = false;
+                selectedAutocompleteIndex = -1;
             }
         }
     } else if (e.key === "Enter") {
         e.preventDefault();
         const input = document.getElementById("header-quick-dial-input");
-        if (isVisible && items.length > 0) {
+        const rawVal = input ? input.value.trim() : "";
+        const isDialable = /^[0-9+*#]+$/.test(rawVal);
+        if (isVisible && items.length > 0 && (!isDialable || autocompleteUserMoved)) {
             let targetExt = "";
             if (selectedAutocompleteIndex >= 0 && items[selectedAutocompleteIndex]) {
                 targetExt = items[selectedAutocompleteIndex].getAttribute("data-ext");
@@ -249,9 +275,13 @@ function handleHeaderQuickDialKeydown(e) {
             }
         }
         if (dropdown) dropdown.style.display = "none";
+        autocompleteUserMoved = false;
+        selectedAutocompleteIndex = -1;
         headerQuickDialCall();
     } else if (e.key === "Escape") {
         if (dropdown) dropdown.style.display = "none";
+        autocompleteUserMoved = false;
+        selectedAutocompleteIndex = -1;
     }
 }
 

@@ -49,13 +49,14 @@ final class AiProviderClient
                 break;
             case 'openai_compat':
                 $base = rtrim((string) ($cfg['base_url'] ?? ''), '/');
+                $resolve = AiEndpointGuard::validatedResolve($base, AiProviderManifest::privateOk($type));
                 $model = $cfgSttModel ?: (trim((string) ($cfg['model'] ?? '')) ?: 'whisper-1');
-                [$body, $type] = self::multipart(['model' => $model, 'language' => AiLanguages::iso639($lang), 'response_format' => 'json'], 'file', 'speech.wav', $wav);
-                $headers = ['Content-Type' => $type];
+                [$body, $contentType] = self::multipart(['model' => $model, 'language' => AiLanguages::iso639($lang), 'response_format' => 'json'], 'file', 'speech.wav', $wav);
+                $headers = ['Content-Type' => $contentType];
                 if ($k !== '') {
                     $headers['Authorization'] = 'Bearer ' . $k;
                 }
-                $d = self::json(TtsHttp::request('POST', $base . '/audio/transcriptions', $headers, $body, 120), $id);
+                $d = self::json(TtsHttp::request('POST', $base . '/audio/transcriptions', $headers, $body, 120, $resolve), $id);
                 $text = (string) ($d['text'] ?? '');
                 break;
             case 'deepgram':
@@ -125,7 +126,9 @@ final class AiProviderClient
             return trim((string) ($d['candidates'][0]['content']['parts'][0]['text'] ?? ''));
         }
         [$base, $model, $key] = self::llmTarget($id);
+        $allowPrivate = AiProviderManifest::privateOk($type);
         if ($type === 'claude') {
+            $resolve = AiEndpointGuard::validatedResolve($base, false);
             $d = self::json(TtsHttp::request('POST', $base . '/messages', [
                 'x-api-key' => $key,
                 'anthropic-version' => '2023-06-01',
@@ -136,7 +139,7 @@ final class AiProviderClient
                 'max_tokens' => max(2048, $maxTokens),
                 'messages' => [['role' => 'user', 'content' => $prompt]],
             ] + (preg_match('/^claude-(haiku|sonnet|opus|fable|mythos)-5/', $model) ? ['output_config' => ['effort' => 'low']] : [])),
-                $timeout), $id);
+                $timeout, $resolve), $id);
             $usage = (float) (($d['usage']['input_tokens'] ?? 0) + ($d['usage']['output_tokens'] ?? 0));
             AiUsageMeter::count($id, 'llm_tokens', $usage, feature: $feature);
             foreach ((array) ($d['content'] ?? []) as $block) {
@@ -146,6 +149,7 @@ final class AiProviderClient
             }
             return '';
         }
+        $resolve = AiEndpointGuard::validatedResolve($base, $allowPrivate);
         $headers = ['Content-Type' => 'application/json'];
         if ($key !== '') {
             $headers['Authorization'] = 'Bearer ' . $key;
@@ -153,7 +157,7 @@ final class AiProviderClient
         $d = self::json(TtsHttp::request('POST', $base . '/chat/completions', $headers, (string) json_encode([
             'model' => $model, 'temperature' => 0, 'max_tokens' => $maxTokens,
             'messages' => [['role' => 'user', 'content' => $prompt]],
-        ]), $timeout), $id);
+        ]), $timeout, $resolve), $id);
         AiUsageMeter::count($id, 'llm_tokens', (float) ($d['usage']['total_tokens'] ?? 0), feature: $feature);
         return trim((string) ($d['choices'][0]['message']['content'] ?? ''));
     }

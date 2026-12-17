@@ -5,55 +5,64 @@
 
 ## 1. Goal
 
-Allow AiPBX administrators and users to customize the portal's visual style and layout—including CMS-style widget placement (`header-1/2/3`, `left-side`, `content`, `right-side`, `footer-1/2/3`), top-navbar vs. sidebar navigation, monochrome icons, and clean minimal themes (such as `shadcn/ui`-inspired presets)—without modifying core PHP files or breaking upgrades.
+Allow AiPBX administrators and users to customize the portal's visual style and layout—including CMS-style widget placement across the 16-slot shell (`header-top`, `header-1/2/3`, `header-bottom`, `left-top/mid/bottom`, `right-top/mid/bottom`, `footer-top`, `footer-1/2/3`, `footer-bottom`), top-navbar vs. sidebar navigation, monochrome icons, and clean minimal themes (such as `shadcn/ui`-inspired presets)—without modifying core PHP files or breaking upgrades.
 
 ## 2. Architectural Principles
 
 1. **Zero Arbitrary PHP in Themes:** Themes must never execute custom PHP code. A theme package consists strictly of a declarative `theme.json` manifest (slot assignments, layout mode, CSS token overrides) and optional scoped CSS custom properties. This prevents RCE/XSS risks and guarantees forward compatibility across AiPBX upgrades.
-2. **Uncoupled Presentation Layer (Axiomatic Design):** Layout and theme resolution live strictly in the shell layer (`app_header.php`, `app_footer.php`, `ThemeService`). Business services, controllers, and RBAC (`auth.php`, `RoleRepository`) must never depend on the active theme or slot placement.
+2. **Uncoupled Presentation Layer (Axiomatic Design):** Layout and theme resolution live strictly in the shell layer (`app_header.php`, `app_footer.php`, `LayoutThemeService`). Business services, controllers, and RBAC (`auth.php`, `RoleRepository`) must never depend on the active theme or slot placement.
 3. **Single Shell, Zero Page Rewrites:** Because all 100+ portal views already render inside `web/templates/layouts/app_header.php` and `web/templates/layouts/app_footer.php` and consume `web/assets/css/variables.css` + `layout.css`, slot rendering can be introduced centrally without rewriting individual view files.
 
 ## 3. Slot Grid Model
 
-The portal shell exposes 9 standard regions (empty regions collapse automatically via CSS Grid):
+The portal shell exposes 16 standard regions around the fixed `content` workspace (empty regions collapse automatically via CSS Grid; legacy aliases `left-side` → `left-mid` and `right-side` → `right-mid` are normalized automatically):
 
 ```text
++--------------------------------------------------------------+
+|                         header-top                           |
 +--------------------+--------------------+--------------------+
 |     header-1       |     header-2       |     header-3       |
 +--------------------+--------------------+--------------------+
-|                    |                    |                    |
-|     left-side      |      content       |     right-side     |
+|                        header-bottom                         |
++--------------------+--------------------+--------------------+
+|     left-top       |                    |     right-top      |
++--------------------+                    +--------------------+
+|     left-mid       |      content       |     right-mid      |
 |                    |   (active page)    |                    |
-|                    |                    |                    |
++--------------------+                    +--------------------+
+|    left-bottom     |                    |    right-bottom    |
++--------------------+--------------------+--------------------+
+|                         footer-top                           |
 +--------------------+--------------------+--------------------+
 |     footer-1       |     footer-2       |     footer-3       |
 +--------------------+--------------------+--------------------+
+|                        footer-bottom                         |
++--------------------------------------------------------------+
 ```
 
 ## 4. Built-in & Plugin Widgets (Modules)
 
-Each slot accepts an ordered list of registered widget IDs. Every widget enforces its own RBAC visibility check before rendering:
+Each slot accepts an ordered list of registered widget IDs from `LayoutThemeService::WIDGETS`. Every widget enforces its own RBAC visibility check before rendering:
 
 | Widget ID | Description | Supported Orientations |
 | :--- | :--- | :--- |
-| `brand-logo` | Site logo & title | Header, Sidebar |
-| `nav-menu` | Main portal navigation | Vertical (`left-side`/`right-side`) or Horizontal (`header-1/2`) |
-| `user-menu` | User avatar (uploaded / Gravatar / initials) + profile & logout dropdown | Header, Sidebar |
-| `softphone-trigger` | WebPhone drawer toggle & active call indicator | Header, Sidebar |
-| `notifications` | Live alerts & missed call badge | Header |
-| `language-picker` | Portal language selector | Header, Footer |
-| `system-status` | Asterisk / HA / sync status pill | Header, Footer |
-| `footer-links` | Version, GitHub, and license modal links | Footer |
-| `plugin:<slug>:<widget>` | Sandboxed widget registered by an enabled plugin | Any declared slot |
+| `brand_logo` | Brand Logo (site logo & title) | Header, Sidebar |
+| `nav_menu` | Navigation Menu (main portal navigation) | Vertical (`left-*`/`right-*`) or Horizontal (`header-*`/`footer-*`) |
+| `phone_bar` | Phone & Quick Dial (WebPhone drawer trigger, quick dial & active call bar) | Header, Footer, Sidebar |
+| `topbar_actions` | Notices & Pending Sync (live alerts, pending sync pill, quick actions) | Header, Footer |
+| `user_menu` | User Menu & Avatar (uploaded photo / Gravatar / initials + profile & logout dropdown) | Header, Footer, Sidebar |
+| `footer_links` | Version & Links (version, GitHub, language & license modal links) | Footer, Header |
+| `plugin:<slug>:<widget>` | Sandboxed widget registered by an enabled plugin *(deferred)* | Any declared slot |
 
 ## 5. Declarative `theme.json` Format
 
 ```json
 {
   "schema_version": 1,
-  "id": "minimal-topbar",
-  "name": "Minimal Topbar",
+  "id": "minimal",
+  "name": "Minimal (Topbar / Monochrome)",
   "icon_style": "monochrome",
+  "menu_display": "icon_only",
   "tokens": {
     "--bg-page": "#ffffff",
     "--bg-surface": "#f8fafc",
@@ -63,14 +72,22 @@ Each slot accepts an ordered list of registered widget IDs. Every widget enforce
     "--radius-md": "8px"
   },
   "slots": {
-    "header-1": ["brand-logo", "nav-menu"],
+    "header-top": ["brand_logo", "nav_menu", "user_menu"],
+    "header-1": [],
     "header-2": [],
-    "header-3": ["softphone-trigger", "notifications", "user-menu"],
-    "left-side": [],
-    "right-side": [],
-    "footer-1": ["system-status"],
-    "footer-2": [],
-    "footer-3": ["language-picker", "footer-links"]
+    "header-3": [],
+    "header-bottom": [],
+    "left-top": [],
+    "left-mid": [],
+    "left-bottom": [],
+    "right-top": [],
+    "right-mid": [],
+    "right-bottom": [],
+    "footer-top": [],
+    "footer-1": ["phone_bar"],
+    "footer-2": ["topbar_actions"],
+    "footer-3": ["footer_links"],
+    "footer-bottom": []
   }
 }
 ```

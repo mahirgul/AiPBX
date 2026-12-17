@@ -66,6 +66,7 @@ a.header-notices-item:hover { background: var(--bg-card-hover); }
 .u-warning:not(#u):not(#u) { color: var(--warning); }
 .u-success:not(#u):not(#u) { color: var(--success); }
 .u-info:not(#u):not(#u) { color: var(--info); }
+.u-teal:not(#u):not(#u) { color: var(--teal); }
 .u-muted:not(#u):not(#u) { color: var(--text-muted); }
 .u-accent:not(#u):not(#u) { accent-color: var(--primary); }
 .u-fw-600:not(#u):not(#u) { font-weight: 600; }
@@ -109,6 +110,7 @@ a.header-notices-item:hover { background: var(--bg-card-hover); }
 .u-mt-2:not(#u):not(#u) { margin-top: 2px; }
 .u-mt-6:not(#u):not(#u) { margin-top: 6px; }
 .u-nowrap:not(#u):not(#u) { white-space: nowrap; }
+.u-ws-nowrap:not(#u):not(#u) { white-space: nowrap; }
 .u-p-20:not(#u):not(#u) { padding: 20px; }
 .u-p-30:not(#u):not(#u) { padding: 30px; }
 .u-pointer:not(#u):not(#u) { cursor: pointer; }

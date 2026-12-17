@@ -24,10 +24,12 @@ self.addEventListener("push", (event) => {
     };
     event.waitUntil((async () => {
         // If an AiPBX portal tab is already visible and focused, skip the OS notification
-        // so the user only sees the clean in-page incoming call banner.
-        const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-        if (clients.some((c) => c.focused && c.visibilityState === "visible")) {
-            return;
+        // for incoming calls so the user only sees the clean in-page incoming call banner.
+        if (isIncoming) {
+            const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+            if (clients.some((c) => c.focused && c.visibilityState === "visible")) {
+                return;
+            }
         }
         await self.registration.showNotification(title, options);
     })());

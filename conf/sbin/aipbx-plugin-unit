@@ -546,31 +546,39 @@ def render_apache_conf(
     if not re.fullmatch(r'[A-Za-z0-9_-]{32,128}', token):
         raise ValueError('invalid API token format')
     sock_path = paths.runtime_dir / slug / 'plugin.sock'
+    strip_conn_hdr = (
+        '    RequestHeader edit* Connection '
+        '"(?i)(?:^|,\\s*)x-aipbx-[a-z0-9-]+(?=\\s*,|$)" ""'
+    )
     lines = [
         '# Managed by aipbx-plugin-unit; do not edit.',
-        f'<LocationMatch "^/api/plugins/{slug}/hook(?:/|$)">',
+        f'<LocationMatch "(?i)^/api/plugins/{slug}/hook(?:/|$)">',
         '    Require all denied',
         '</LocationMatch>',
     ]
     if public_http:
         lines.extend([
             f'<Location /api/plugins/{slug}/>',
+            strip_conn_hdr,
             f'    RequestHeader set X-AiPBX-Plugin-Token "{token}"',
             '    RequestHeader set X-AiPBX-Public-Proxy "1"',
             '</Location>',
+            f'ProxyPassMatch "(?i)^/api/plugins/{slug}/hook(?:/|$)" !',
             f'ProxyPass /api/plugins/{slug}/hook/ !',
             f'ProxyPass /api/plugins/{slug}/hook !',
         ])
     elif public_ws:
         lines.extend([
-            f'<Location /api/plugins/{slug}/ws>',
+            f'<LocationMatch "^/api/plugins/{slug}/ws(?:/|$)">',
+            '    Require expr "%{HTTP:Upgrade} =~ /^websocket$/i"',
+            strip_conn_hdr,
             f'    RequestHeader set X-AiPBX-Plugin-Token "{token}"',
             '    RequestHeader set X-AiPBX-Public-Proxy "1"',
-            '</Location>',
+            '</LocationMatch>',
         ])
     if public_ws:
         lines.extend([
-            f'ProxyPass /api/plugins/{slug}/ws unix:{sock_path}|http://localhost/ws upgrade=websocket timeout=3600 keepalive=On',
+            f'ProxyPassMatch "^/api/plugins/{slug}/ws$" unix:{sock_path}|http://localhost/ws upgrade=websocket timeout=3600 keepalive=On',
             f'ProxyPassReverse /api/plugins/{slug}/ws unix:{sock_path}|http://localhost/ws',
         ])
     if public_http:

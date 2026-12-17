@@ -592,16 +592,25 @@ def coturn_conf(text, ips, route_ip, public_ips=()):
     server's own: both follow the cards. A relay address still on the server stays."""
     lines = text.split('\n')
     relay = [l for l in lines if l.startswith('relay-ip=')]
+    all_peers = list(dict.fromkeys([*ips, *public_ips]))
     out, placed = [], False
     for line in lines:
         if line.startswith('allowed-peer-ip='):
             if not placed:
-                out += ['allowed-peer-ip=' + ip for ip in dict.fromkeys([*ips, *public_ips])]
+                out += ['allowed-peer-ip=' + ip for ip in all_peers]
                 placed = True
         elif line.startswith('relay-ip=') and line.split('=', 1)[1] not in ips and route_ip:
             out.append('relay-ip=' + route_ip)
         else:
             out.append(line)
+    if not placed and all_peers:
+        trailing_empty = bool(out) and out[-1] == ''
+        if trailing_empty:
+            out.pop()
+        out += ['allowed-peer-ip=' + ip for ip in all_peers]
+        if trailing_empty:
+            out.append('')
+        placed = True
     return '\n'.join(out) if relay or placed else text
 
 
