@@ -52,7 +52,7 @@ function moveBoardPage(kind, delta) {
 function ensureBoardLayout() {
     if (!ccBoardLayout && window.CardGridLayout) {
         ccBoardLayout = window.CardGridLayout.create({
-            storageKey: 'aipbx_cc_board_layout_v2',
+            storageKey: 'aipbx_cc_board_layout_v3',
             gridId: 'cc-board-cards',
             modalId: 'ccBoardLayoutModal',
             colsWrapId: 'cc-board-layout-cols',
@@ -66,7 +66,7 @@ function ensureBoardLayout() {
             defaultSpans: {
                 kpi_waiting: 1, kpi_answered: 1, kpi_missed: 1, kpi_abandoned: 1,
                 kpi_avg_wait: 1, kpi_avg_talk: 1, kpi_agents: 1, kpi_sla: 1,
-                waiting_calls: 2, agents: 2, qa_review: 4
+                waiting_calls: 4, agents: 4, qa_review: 4
             },
             onSave: () => loadAllBoardData()
         });
