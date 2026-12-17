@@ -27,7 +27,7 @@ helm upgrade --install aipbx-pilot deploy/kubevirt-aipbx \
   --set runStrategy=Always
 
 kubectl -n pbx-test wait --for=condition=Ready vm/aipbx-pilot --timeout=15m
-virtctl -n pbx-test port-forward vm/aipbx-pilot 10022:22 10443:443
+virtctl -n pbx-test port-forward vm/aipbx-pilot 10022:22
 ```
 
 The default NetworkPolicy denies ingress and allows DNS to the cluster
@@ -36,15 +36,25 @@ In namespaces with default-deny egress, an HTTP image import also needs a
 temporary policy for that VM's CDI importer pod. Scope it to the pilot VM's
 unique importer label and allow only DNS and the image download. Remove the
 policy after CDI completes. Clusters with a different DNS policy, IPv6-only
-package access, or private mirrors need their own guest egress policy. Use the KubeVirt API tunnel for
-SSH and HTTPS during the rehearsal.
+package access, or private mirrors need their own guest egress policy. Open an
+SSH local forward for HTTPS after the installer configures the guest firewall,
+for example `ssh -p 10022 -L 10443:127.0.0.1:443 ubuntu@127.0.0.1`.
 
 ## Install and verify AiPBX
 
 Copy or clone the reviewed AiPBX release into the guest, check the revision
-against the expected commit, and run `sudo bash install.sh` from the local
-checkout. Use a rehearsal FQDN with `AIPBX_FQDN`. Retrieve the bootstrap login
-from `/root/aipbx-credentials.txt` over the authenticated SSH connection. Run
+against the expected commit, and run its installer as a transient systemd job
+inside the guest so an SSH interruption does not stop installation. For a
+checkout at `/opt/aipbx`, for example:
+
+```sh
+sudo systemd-run --unit=aipbx-install --setenv=AIPBX_FQDN=aipbx-pilot.test \
+  --setenv=DEBIAN_FRONTEND=noninteractive /bin/bash /opt/aipbx/install.sh
+sudo journalctl -fu aipbx-install
+```
+
+Retrieve the bootstrap login from `/root/aipbx-credentials.txt` over the
+authenticated SSH connection. Run
 `sudo aipbx-selftest` and exercise the administrator portal, extension-to-extension
 calls, NAT and two-way RTP, voicemail, and a backup restore.
 
