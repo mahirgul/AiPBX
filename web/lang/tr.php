@@ -1929,7 +1929,7 @@ return [
     'sidebar.group_dashboard' => 'Panel',
     'sidebar.item_dashboard_overview' => 'Özet',
     'sidebar.item_my_phone' => 'Telefonum',
-    'sidebar.item_contacts' => 'Kişiler & Favoriler',
+    'sidebar.item_contacts' => 'Kişiler',
     'sidebar.item_reminders' => 'Hatırlatmalarım',
     'sidebar.item_chat' => 'Sohbet',
     'sidebar.item_cdr_reports' => 'Raporlar',

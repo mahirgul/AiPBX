@@ -1929,7 +1929,7 @@ return [
     'sidebar.group_dashboard' => 'Ploča',
     'sidebar.item_dashboard_overview' => 'Pregled',
     'sidebar.item_my_phone' => 'Moj telefon',
-    'sidebar.item_contacts' => 'Kontakti i omiljeni',
+    'sidebar.item_contacts' => 'Kontakti',
     'sidebar.item_reminders' => 'Podsjetnici',
     'sidebar.item_chat' => 'Chat',
     'sidebar.item_cdr_reports' => 'Izvješća',

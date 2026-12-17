@@ -1929,7 +1929,7 @@ return [
     'sidebar.group_dashboard' => 'Paneeli',
     'sidebar.item_dashboard_overview' => 'Yleiskatsaus',
     'sidebar.item_my_phone' => 'Oma puhelin',
-    'sidebar.item_contacts' => 'Yhteystiedot ja suosikit',
+    'sidebar.item_contacts' => 'Yhteystiedot',
     'sidebar.item_reminders' => 'Muistutukset',
     'sidebar.item_chat' => 'Chat',
     'sidebar.item_cdr_reports' => 'Raportit',

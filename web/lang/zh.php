@@ -1929,7 +1929,7 @@ return [
     'sidebar.group_dashboard' => '面板',
     'sidebar.item_dashboard_overview' => '概览',
     'sidebar.item_my_phone' => '我的分机',
-    'sidebar.item_contacts' => '联系人与收藏',
+    'sidebar.item_contacts' => '联系人',
     'sidebar.item_reminders' => '提醒',
     'sidebar.item_chat' => '聊天',
     'sidebar.item_cdr_reports' => '通话报告',
