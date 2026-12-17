@@ -304,7 +304,7 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
         <!-- TAB: Call settings (general, forwarding, voicemail) -->
         <div id="tab-pane-calls" class="my-phone-settings-grid" data-tab-pane="calls"<?php echo $currentTab === 'calls' ? '' : ' hidden'; ?>>
             <!-- Settings cards share one form (display: contents) so any Save stores every setting. -->
-            <form method="POST" action="/my-phone" class="my-phone-settings-form">
+            <form method="POST" action="/my-phone" data-no-spa="true" class="my-phone-settings-form">
                 <input type="hidden" name="action" value="save_settings">
                 <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
 
@@ -333,6 +333,21 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
                             <?php echo uiHint(t('my_phone.call_screening_desc')); ?>
                         </span>
                         <input class="u-w-20 u-h-20 u-pointer u-flex-shrink-0" type="checkbox" name="call_screening_enabled" value="1" <?php echo $isCallScreening ? 'checked' : ''; ?>>
+                    </label>
+                </div>
+
+                <!-- Always show header keypad -->
+                <?php
+                require_once dirname(__DIR__, 3) . '/src/services/ui/LayoutThemeService.php';
+                $alwaysShowKeypad = LayoutThemeService::userPrefFlag('always_show_keypad');
+                ?>
+                <div class="u-pb-14 u-mb-14" style="border-bottom: 1px solid var(--border-color);">
+                    <label class="u-d-flex u-ai-center u-jc-space-between u-gap-12 u-pointer u-m-0">
+                        <span class="u-fw-600 u-fs-13 u-text-main u-d-flex u-ai-center u-gap-8">
+                            <i class="fas fa-th u-primary"></i> <?php echo htmlspecialchars(t('my_phone.always_show_keypad_label', 'Always show header keypad')); ?>
+                            <?php echo uiHint(t('my_phone.always_show_keypad_desc', 'Keeps the keypad button always visible in the header phone bar so you can dial numbers with your mouse.')); ?>
+                        </span>
+                        <input class="u-w-20 u-h-20 u-pointer u-flex-shrink-0" type="checkbox" name="always_show_keypad" value="1" <?php echo $alwaysShowKeypad ? 'checked' : ''; ?>>
                     </label>
                 </div>
 

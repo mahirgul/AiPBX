@@ -2334,6 +2334,8 @@ return [
     'my_phone.dnd_desc' => '启用后，所有来电都会以忙音拒接。',
     'my_phone.call_screening_label' => '来电筛选',
     'my_phone.call_screening_desc' => '启用后，主叫需在响铃前说明姓名和事由；按 1 接听，按 2 拒接，按 3 转语音信箱。',
+    'my_phone.always_show_keypad_label' => '始终在顶部显示拨号键盘',
+    'my_phone.always_show_keypad_desc' => '在顶部电话栏中始终显示键盘按钮，方便使用鼠标拨号。',
     'my_phone.auto_answer_label' => '自动接听（语音 / 视频）',
     'my_phone.auto_answer_off' => '关闭',
     'my_phone.auto_answer_audio' => '自动接听（仅语音）',

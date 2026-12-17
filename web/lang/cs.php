@@ -2334,6 +2334,8 @@ return [
     'my_phone.dnd_desc' => 'Je-li zapnuto, všechny příchozí hovory jsou odmítnuty obsazovacím tónem.',
     'my_phone.call_screening_label' => 'Filtrování hovorů',
     'my_phone.call_screening_desc' => 'Po zapnutí volající před vyzváněním uvedou své jméno a důvod hovoru; stisknutím 1 hovor přijmete, 2 odmítnete nebo 3 odešlete do hlasové schránky.',
+    'my_phone.always_show_keypad_label' => 'Vždy zobrazovat klávesnici v záhlaví',
+    'my_phone.always_show_keypad_desc' => 'Udržuje tlačítko klávesnice vždy viditelné v horní telefonní liště pro vytáčení myší.',
     'my_phone.auto_answer_label' => 'Automatická odpověď (Audio / Video)',
     'my_phone.auto_answer_off' => 'Vypnuto',
     'my_phone.auto_answer_audio' => 'Automatická odpověď (Pouze zvuk)',

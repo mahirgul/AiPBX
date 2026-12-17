@@ -151,13 +151,14 @@ class LayoutThemeService
             }
         }
 
-        $prefs = [
+        $existing = self::userPrefs($userId);
+        $prefs = array_merge($existing, [
             'ui_theme'        => $themeId,
             'ui_icon_style'   => $iconStyle,
             'ui_menu_display' => $menuDisplay,
             'ui_avatar_mode'  => $avatarMode,
             'ui_slots_json'   => $slotsJson,
-        ];
+        ]);
 
         $st = getDB()->prepare('UPDATE sys_users SET ui_prefs = ? WHERE id = ?');
         $st->execute([json_encode($prefs, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), $userId]);
@@ -166,6 +167,30 @@ class LayoutThemeService
             $_SESSION['ui_prefs'] = $prefs;
         }
         return $prefs;
+    }
+
+    public static function userPrefFlag(string $key, bool $default = false, ?int $userId = null): bool
+    {
+        $prefs = self::userPrefs($userId);
+        if (!array_key_exists($key, $prefs)) {
+            return $default;
+        }
+        return !empty($prefs[$key]);
+    }
+
+    public static function setUserPrefFlag(int $userId, string $key, bool $value): void
+    {
+        if ($userId <= 0) {
+            return;
+        }
+        $prefs = self::userPrefs($userId);
+        $prefs[$key] = $value;
+        $st = getDB()->prepare('UPDATE sys_users SET ui_prefs = ? WHERE id = ?');
+        $st->execute([json_encode($prefs, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), $userId]);
+        self::$userPrefsCache[$userId] = $prefs;
+        if ((int) ($_SESSION['user_id'] ?? 0) === $userId) {
+            $_SESSION['ui_prefs'] = $prefs;
+        }
     }
 
     /** Reset a user's personal UI overrides back to system defaults. */

@@ -2334,6 +2334,8 @@ return [
     'my_phone.dnd_desc' => 'När aktiverat avvisas alla inkommande samtal med upptagetton.',
     'my_phone.call_screening_label' => 'Samtalsfiltrering',
     'my_phone.call_screening_desc' => 'När aktiverat anger uppringare namn och ärende innan det ringer; tryck 1 för att svara, 2 för att avvisa eller 3 för röstbrevlåda.',
+    'my_phone.always_show_keypad_label' => 'Visa alltid knappsatsen i sidhuvudet',
+    'my_phone.always_show_keypad_desc' => 'Håller knappsatsknappen alltid synlig i telefonfältet så att du kan slå nummer med musen.',
     'my_phone.auto_answer_label' => 'Autosvar (Ljud / Video)',
     'my_phone.auto_answer_off' => 'Av',
     'my_phone.auto_answer_audio' => 'Autosvar (Endast ljud)',

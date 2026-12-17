@@ -2334,6 +2334,8 @@ return [
     'my_phone.dnd_desc' => 'Aktiv olduqda, bütün daxil olan zənglər məşğul siqnalı ilə rədd edilir.',
     'my_phone.call_screening_label' => 'Zənglərin süzgəcdən keçirilməsi',
     'my_phone.call_screening_desc' => 'Aktiv edildikdə zəng edənlər zəng çalmadan əvvəl adlarını və zəng səbəbini deyirlər; qəbul etmək üçün 1, imtina üçün 2, səsli poçt üçün 3 basın.',
+    'my_phone.always_show_keypad_label' => 'Üst paneldə klaviaturanı həmişə göstər',
+    'my_phone.always_show_keypad_desc' => 'Siçanla nömrə yığmaq üçün üst telefon panelində klaviatura düyməsini həmişə görünən saxlayır.',
     'my_phone.auto_answer_label' => 'Avtomatik Cavab (Səs / Video)',
     'my_phone.auto_answer_off' => 'Bağlı',
     'my_phone.auto_answer_audio' => 'Avtomatik cavab (Yalnız səs)',

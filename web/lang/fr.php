@@ -2334,6 +2334,8 @@ return [
     'my_phone.dnd_desc' => 'Lorsque cette option est activée, tous les appels entrants sont rejetés avec une tonalité d\'occupation.',
     'my_phone.call_screening_label' => 'Filtrage d’appels',
     'my_phone.call_screening_desc' => 'Lorsque cette option est activée, les appelants indiquent leur nom et le motif avant la sonnerie ; appuyez sur 1 pour accepter, 2 pour refuser ou 3 pour la messagerie vocale.',
+    'my_phone.always_show_keypad_label' => 'Toujours afficher le clavier dans l’en-tête',
+    'my_phone.always_show_keypad_desc' => 'Garde le bouton du clavier toujours visible dans la barre téléphone pour composer à la souris.',
     'my_phone.auto_answer_label' => 'Réponse automatique (Audio / Vidéo)',
     'my_phone.auto_answer_off' => 'Désactivé',
     'my_phone.auto_answer_audio' => 'Réponse automatique (Audio uniquement)',

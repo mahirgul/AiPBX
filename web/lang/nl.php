@@ -2334,6 +2334,8 @@ return [
     'my_phone.dnd_desc' => 'Indien ingeschakeld, worden alle inkomende gesprekken geweigerd met een bezettoon.',
     'my_phone.call_screening_label' => 'Gespreksscreening',
     'my_phone.call_screening_desc' => 'Indien ingeschakeld spreken bellers hun naam en reden in vóór het overgaan; druk op 1 om te accepteren, 2 om te weigeren of 3 voor voicemail.',
+    'my_phone.always_show_keypad_label' => 'Toetsenblok altijd tonen in header',
+    'my_phone.always_show_keypad_desc' => 'Houdt de toetsenblokknop altijd zichtbaar in de telefoonbalk om met de muis te bellen.',
     'my_phone.auto_answer_label' => 'Automatisch opnemen (Audio / Video)',
     'my_phone.auto_answer_off' => 'Uit',
     'my_phone.auto_answer_audio' => 'Automatisch opnemen (Alleen audio)',

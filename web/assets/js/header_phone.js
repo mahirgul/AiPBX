@@ -176,16 +176,28 @@ function closeHeaderSoftphoneDrawer() {
 }
 
 function headerPhonePressKey(digit) {
-    headerPhoneDigits += digit;
+    const input = document.getElementById("header-quick-dial-input");
+    if (input && !headerJsSipSession) {
+        headerPhoneDigits = String(input.value || "") + digit;
+    } else {
+        headerPhoneDigits += digit;
+    }
     const display = document.getElementById("header-phone-display");
     if (display) display.value = headerPhoneDigits;
-    const input = document.getElementById("header-quick-dial-input");
     if (input) input.value = headerPhoneDigits;
 
     if (headerJsSipSession && typeof headerJsSipSession.sendDTMF === "function") {
         try {
             headerJsSipSession.sendDTMF(digit);
         } catch (e) {}
+    }
+}
+
+function headerPhoneDrawerCall() {
+    if (headerJsSipSession) return;
+    if (typeof headerQuickDialCall === "function") {
+        headerQuickDialCall(false);
+        closeHeaderSoftphoneDrawer();
     }
 }
 

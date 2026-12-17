@@ -2334,6 +2334,8 @@ return [
     'my_phone.dnd_desc' => 'Se abilitato, tutte le chiamate in arrivo vengono rifiutate con segnale di occupato.',
     'my_phone.call_screening_label' => 'Filtro chiamate',
     'my_phone.call_screening_desc' => 'Se abilitato, i chiamanti pronunciano nome e motivo prima dello squillo; premi 1 per accettare, 2 per rifiutare o 3 per la segreteria.',
+    'my_phone.always_show_keypad_label' => 'Mostra sempre il tastierino in alto',
+    'my_phone.always_show_keypad_desc' => 'Mantiene il pulsante del tastierino sempre visibile nella barra telefono per comporre con il mouse.',
     'my_phone.auto_answer_label' => 'Risposta automatica (Audio / Video)',
     'my_phone.auto_answer_off' => 'Disattivata',
     'my_phone.auto_answer_audio' => 'Risposta automatica (Solo audio)',

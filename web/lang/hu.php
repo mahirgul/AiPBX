@@ -2334,6 +2334,8 @@ return [
     'my_phone.dnd_desc' => 'Ha engedélyezve van, minden bejövő hívás foglaltjelzéssel elutasításra kerül.',
     'my_phone.call_screening_label' => 'Hívásszűrés',
     'my_phone.call_screening_desc' => 'Bekapcsolva a hívók csörgés előtt megadják nevüket és hívásuk okát; nyomjon 1-et az elfogadáshoz, 2-t az elutasításhoz vagy 3-at a hangpostához.',
+    'my_phone.always_show_keypad_label' => 'Billentyűzet mindig látható a fejlécben',
+    'my_phone.always_show_keypad_desc' => 'Mindig láthatóvá teszi a tárcsázó gombot a felső telefon sávban egérrel történő híváshoz.',
     'my_phone.auto_answer_label' => 'Automatikus fogadás (Hang / Videó)',
     'my_phone.auto_answer_off' => 'Ki',
     'my_phone.auto_answer_audio' => 'Automatikus fogadás (Csak hang)',

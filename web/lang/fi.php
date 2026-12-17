@@ -2334,6 +2334,8 @@ return [
     'my_phone.dnd_desc' => 'Kun käytössä, kaikki saapuvat puhelut hylätään varattuäänellä.',
     'my_phone.call_screening_label' => 'Puhelujen seulonta',
     'my_phone.call_screening_desc' => 'Kun käytössä, soittajat kertovat nimensä ja asiansa ennen hälytystä; hyväksy painamalla 1, hylkää painamalla 2 tai ohjaa vastaajaan painamalla 3.',
+    'my_phone.always_show_keypad_label' => 'Näytä näppäimistö aina yläpalkissa',
+    'my_phone.always_show_keypad_desc' => 'Pitää näppäimistöpainikkeen aina näkyvissä puhelinpalkissa hiirellä valintaa varten.',
     'my_phone.auto_answer_label' => 'Automaattinen vastaus (Ääni / Video)',
     'my_phone.auto_answer_off' => 'Pois',
     'my_phone.auto_answer_audio' => 'Vastaa automaattisesti (Vain ääni)',

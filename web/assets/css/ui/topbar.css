@@ -433,8 +433,14 @@
 
 .header-phone-drawer-foot {
     display: flex;
+    gap: 8px;
     border-top: 1px solid var(--border-color);
     padding-top: 10px;
+}
+
+.header-phone-drawer-call {
+    flex: 1;
+    justify-content: center;
 }
 
 .header-phone-drawer-clear {

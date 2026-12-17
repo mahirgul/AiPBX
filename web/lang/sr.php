@@ -2334,6 +2334,8 @@ return [
     'my_phone.dnd_desc' => 'Kada je omogućeno, svi dolazni pozivi se odbijaju signalom zauzeća.',
     'my_phone.call_screening_label' => 'Provera poziva',
     'my_phone.call_screening_desc' => 'Kada je uključeno, pozivaoci navode ime i razlog pre zvonjenja; pritisnite 1 za prihvatanje, 2 za odbijanje ili 3 za govornu poštu.',
+    'my_phone.always_show_keypad_label' => 'Uvek prikaži tastaturu u zaglavlju',
+    'my_phone.always_show_keypad_desc' => 'Drži dugme tastature uvek vidljivim u traci telefona za biranje brojeva mišem.',
     'my_phone.auto_answer_label' => 'Automatski odgovor (Audio / Video)',
     'my_phone.auto_answer_off' => 'Isključeno',
     'my_phone.auto_answer_audio' => 'Automatski odgovor (Samo zvuk)',

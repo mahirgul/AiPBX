@@ -2334,6 +2334,8 @@ return [
     'my_phone.dnd_desc' => 'Når aktiveret, afvises alle indgående opkald med optagettone.',
     'my_phone.call_screening_label' => 'Opkaldsfiltrering',
     'my_phone.call_screening_desc' => 'Når aktiveret, oplyser opkaldere navn og årsag, før det ringer; tryk 1 for at acceptere, 2 for at afvise eller 3 for telefonsvarer.',
+    'my_phone.always_show_keypad_label' => 'Vis altid tastaturet i toppen',
+    'my_phone.always_show_keypad_desc' => 'Holder tastaturknappen altid synlig i telefonbjælken, så du kan ringe op med musen.',
     'my_phone.auto_answer_label' => 'Autosvar (Lyd / Video)',
     'my_phone.auto_answer_off' => 'Fra',
     'my_phone.auto_answer_audio' => 'Autosvar (Kun lyd)',

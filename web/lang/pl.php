@@ -2334,6 +2334,8 @@ return [
     'my_phone.dnd_desc' => 'Po włączeniu wszystkie połączenia przychodzące są odrzucane sygnałem zajętości.',
     'my_phone.call_screening_label' => 'Weryfikacja połączeń',
     'my_phone.call_screening_desc' => 'Po włączeniu dzwoniący podają imię i powód przed dzwonieniem; naciśnij 1, aby odebrać, 2, aby odrzucić, lub 3 dla poczty głosowej.',
+    'my_phone.always_show_keypad_label' => 'Zawsze pokazuj klawiaturę w nagłówku',
+    'my_phone.always_show_keypad_desc' => 'Utrzymuje przycisk klawiatury zawsze widoczny na pasku telefonu do wybierania myszą.',
     'my_phone.auto_answer_label' => 'Automatyczne odbieranie (Audio / Wideo)',
     'my_phone.auto_answer_off' => 'Wyłączone',
     'my_phone.auto_answer_audio' => 'Odbieraj automatycznie (Tylko audio)',
