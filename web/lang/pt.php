@@ -2334,6 +2334,8 @@ return [
     'my_phone.dnd_desc' => 'Quando ativado, todas as chamadas recebidas são rejeitadas com sinal de ocupado.',
     'my_phone.call_screening_label' => 'Triagem de chamadas',
     'my_phone.call_screening_desc' => 'Quando ativado, os chamadores informam o nome e o motivo antes de tocar; prima 1 para aceitar, 2 para recusar ou 3 para correio de voz.',
+    'my_phone.always_show_keypad_label' => 'Mostrar sempre o teclado no cabeçalho',
+    'my_phone.always_show_keypad_desc' => 'Mantém o botão do teclado sempre visível na barra do telefone para marcar números com o rato.',
     'my_phone.auto_answer_label' => 'Atendimento automático (Áudio / Vídeo)',
     'my_phone.auto_answer_off' => 'Desligado',
     'my_phone.auto_answer_audio' => 'Atendimento automático (Apenas áudio)',

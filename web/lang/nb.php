@@ -2334,6 +2334,8 @@ return [
     'my_phone.dnd_desc' => 'Når aktivert, avvises alle innkommende samtaler med opptattsignal.',
     'my_phone.call_screening_label' => 'Anropsscreening',
     'my_phone.call_screening_desc' => 'Når aktivert, oppgir innringere navn og årsak før det ringer; trykk 1 for å godta, 2 for å avslå eller 3 for telefonsvarer.',
+    'my_phone.always_show_keypad_label' => 'Vis alltid tastaturet i topplinjen',
+    'my_phone.always_show_keypad_desc' => 'Holder tastaturknappen alltid synlig i telefonlinjen slik at du kan ringe med musen.',
     'my_phone.auto_answer_label' => 'Autosvar (Lyd / Video)',
     'my_phone.auto_answer_off' => 'Av',
     'my_phone.auto_answer_audio' => 'Autosvar (Kun lyd)',

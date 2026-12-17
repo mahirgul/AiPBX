@@ -33,5 +33,8 @@
         <button type="button" class="btn btn-secondary header-phone-drawer-clear" onclick="headerPhoneClear()" data-tip="<?php echo htmlspecialchars(t('softphone_drawer.clear_tooltip'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('softphone_drawer.clear_tooltip'), ENT_QUOTES); ?>">
             <i class="fas fa-backspace" aria-hidden="true"></i> <?php echo t('softphone_drawer.clear_label'); ?>
         </button>
+        <button type="button" class="btn btn-success header-phone-drawer-call" onclick="headerPhoneDrawerCall()" data-tip="<?php echo htmlspecialchars(t('my_phone.btn_call'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('my_phone.btn_call'), ENT_QUOTES); ?>">
+            <i class="fas fa-phone" aria-hidden="true"></i>
+        </button>
     </div>
 </div>

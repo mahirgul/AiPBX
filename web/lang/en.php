@@ -2337,6 +2337,8 @@ return [
     'my_phone.dnd_desc' => 'When enabled, all incoming calls are rejected with busy signal.',
     'my_phone.call_screening_label' => 'Call Screening',
     'my_phone.call_screening_desc' => 'When enabled, callers state their name and reason before ringing; press 1 to accept, 2 to decline, or 3 for voicemail.',
+    'my_phone.always_show_keypad_label' => 'Always show header keypad',
+    'my_phone.always_show_keypad_desc' => 'Keeps the keypad button always visible in the header phone bar so you can dial numbers with your mouse.',
     'my_phone.auto_answer_label' => 'Auto-Answer (Audio / Video)',
     'my_phone.auto_answer_off' => 'Off',
     'my_phone.auto_answer_audio' => 'Auto-answer (Audio only)',

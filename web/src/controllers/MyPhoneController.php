@@ -82,6 +82,8 @@ class MyPhoneController extends BaseController
 
                 // Update session state for current user
                 $_SESSION['allowed_phone_mode'] = $mode;
+                require_once dirname(__DIR__) . '/services/ui/LayoutThemeService.php';
+                LayoutThemeService::setUserPrefFlag($userId, 'always_show_keypad', isset($_POST['always_show_keypad']));
 
                 $applied = true;
                 if ($changed) {
