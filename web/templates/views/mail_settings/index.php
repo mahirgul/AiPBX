@@ -81,7 +81,7 @@ $sync_postfix = ($settings['mail_sync_postfix'] ?? 'yes') === 'yes';
 
             <div class="form-group">
                 <label class="form-label"><?php echo t('mail_settings.field_pass'); ?></label>
-                <input type="password" name="mail_smtp_pass" class="form-control" placeholder="<?php echo t('mail_settings.keep_pw'); ?>">
+                <input type="password" name="mail_smtp_pass" class="form-control" autocomplete="new-password" placeholder="<?php echo t('mail_settings.keep_pw'); ?>">
             </div>
         </div>
 
