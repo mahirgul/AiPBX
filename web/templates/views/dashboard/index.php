@@ -54,14 +54,14 @@
             </div>
         </div>
 
-        <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_queue_waiting" data-card-label="<?php echo h(t('dashboard.live_queue_waiting')); ?>">
+        <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_queue_waiting" data-card-label="<?php echo h(t('dashboard.live_queue_waiting')); ?>" data-card-title="<?php echo h(t('queues.col_queue')); ?>">
             <div class="u-flex-between u-ai-center u-gap-10">
                 <span class="cc-card-ico is-warn" data-tip="<?php echo h(t('dashboard.live_queue_waiting')); ?>" data-tip-tap="1" aria-label="<?php echo h(t('dashboard.live_queue_waiting')); ?>"><i class="fas fa-user-clock" aria-hidden="true"></i></span>
                 <div class="u-fs-26 u-fw-800 u-warning" data-live="queue_waiting"><?php echo (int) $live['queue_waiting']; ?></div>
             </div>
         </div>
 
-        <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_today_calls" data-card-label="<?php echo h(t('dashboard.live_today')); ?>">
+        <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_today_calls" data-card-label="<?php echo h(t('dashboard.live_today')); ?>" data-card-title="<?php echo h(t('cc_board.today')); ?>">
             <div class="u-flex-between u-ai-center u-gap-10">
                 <span class="cc-card-ico" data-tip="<?php echo h(t('dashboard.live_today')); ?>" data-tip-tap="1" aria-label="<?php echo h(t('dashboard.live_today')); ?>"><i class="fas fa-calendar-day" aria-hidden="true"></i></span>
                 <div class="u-ta-right">
@@ -173,7 +173,7 @@
         </div>
 
         <!-- 5. All services, each with its state and a restart button -->
-        <div class="card cc-agent-card u-p-16-20" data-card-id="services" data-card-label="<?php echo h(t('dashboard.service_control')); ?>">
+        <div class="card cc-agent-card u-p-16-20" data-card-id="services" data-card-label="<?php echo h(t('dashboard.service_control')); ?>" data-card-title="<?php echo h(t('netsvc.services')); ?>">
             <div class="cc-card-head-row">
                 <span class="cc-card-ico" data-tip="<?php echo h(t('dashboard.service_control')); ?>" aria-label="<?php echo h(t('dashboard.service_control')); ?>"><i class="fas fa-cogs"></i></span>
             </div>
@@ -217,6 +217,10 @@
                     <button type="button" class="cc-col-opt" data-cols="3">3</button>
                     <button type="button" class="cc-col-opt" data-cols="4">4</button>
                 </div>
+                <label class="cc-layout-toggle-row">
+                    <input type="checkbox" data-layout-show-titles>
+                    <span><?php echo t('cc_agent.layout_show_titles'); ?></span>
+                </label>
             </div>
             <div class="form-group u-mb-0">
                 <div class="cc-order-head">

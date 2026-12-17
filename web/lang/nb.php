@@ -993,6 +993,7 @@ return [
     'cc_agent.layout_btn' => 'Oppsett',
     'cc_agent.layout_title' => 'Skjermoppsett',
     'cc_agent.layout_columns' => 'Kolonner',
+    'cc_agent.layout_show_titles' => 'Vis korttitler',
     'cc_agent.layout_order' => 'Kortrekkefølge',
     'cc_agent.card_queues' => 'Køer',
     'cc_agent.card_live_monitor' => 'Aktive anrop',

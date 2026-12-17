@@ -993,6 +993,7 @@ return [
     'cc_agent.layout_btn' => 'Indeling',
     'cc_agent.layout_title' => 'Schermindeling',
     'cc_agent.layout_columns' => 'Kolommen',
+    'cc_agent.layout_show_titles' => 'Kaarttitels tonen',
     'cc_agent.layout_order' => 'Kaartvolgorde',
     'cc_agent.card_queues' => 'Wachtrijen',
     'cc_agent.card_live_monitor' => 'Live oproepen',

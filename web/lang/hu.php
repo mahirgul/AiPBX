@@ -993,6 +993,7 @@ return [
     'cc_agent.layout_btn' => 'Elrendezés',
     'cc_agent.layout_title' => 'Képernyő elrendezése',
     'cc_agent.layout_columns' => 'Oszlopok',
+    'cc_agent.layout_show_titles' => 'Kártyacímek megjelenítése',
     'cc_agent.layout_order' => 'Kártyák sorrendje',
     'cc_agent.card_queues' => 'Sorok',
     'cc_agent.card_live_monitor' => 'Élő hívások',

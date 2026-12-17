@@ -993,6 +993,7 @@ return [
     'cc_agent.layout_btn' => 'Διάταξη',
     'cc_agent.layout_title' => 'Διάταξη οθόνης',
     'cc_agent.layout_columns' => 'Στήλες',
+    'cc_agent.layout_show_titles' => 'Εμφάνιση τίτλων',
     'cc_agent.layout_order' => 'Σειρά καρτών',
     'cc_agent.card_queues' => 'Ουρές',
     'cc_agent.card_live_monitor' => 'Ζωντανές κλήσεις',

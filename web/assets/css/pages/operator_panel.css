@@ -114,6 +114,19 @@
     background: rgba(16, 185, 129, 0.14);
     color: var(--success);
 }
+.cc-card-title-text {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--text-muted);
+    margin-right: auto;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.cc-agent-grid:not(.cc-show-titles) .cc-card-title-text {
+    display: none;
+}
 #agent-queues-list {
     display: flex;
     flex-wrap: wrap;
@@ -341,6 +354,23 @@
     border-color: var(--primary);
     background: rgba(59, 130, 246, 0.12);
     color: var(--primary);
+}
+.cc-layout-toggle-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-main);
+    cursor: pointer;
+    user-select: none;
+}
+.cc-layout-toggle-row input[type="checkbox"] {
+    width: 15px;
+    height: 15px;
+    accent-color: var(--primary);
+    cursor: pointer;
 }
 .cc-order-list {
     display: flex;

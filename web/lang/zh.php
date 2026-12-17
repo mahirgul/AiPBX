@@ -993,6 +993,7 @@ return [
     'cc_agent.layout_btn' => '布局',
     'cc_agent.layout_title' => '屏幕布局',
     'cc_agent.layout_columns' => '列数',
+    'cc_agent.layout_show_titles' => '显示卡片标题',
     'cc_agent.layout_order' => '卡片顺序',
     'cc_agent.card_queues' => '队列',
     'cc_agent.card_live_monitor' => '实时通话',
