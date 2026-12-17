@@ -31,7 +31,7 @@ function renderConversationsList() {
         } else {
             const initial = (c.target_name || c.target_ext || 'U').charAt(0).toUpperCase();
             avatarHtml = `
-                <div class="u-relative u-w-40 u-h-40 u-r-50pc u-bg-primary u-c-fff u-d-flex u-ai-center u-jc-center u-fw-700 u-flex-shrink-0">
+                <div class="u-relative u-w-40 u-h-40 u-r-50pc chat-avatar-primary u-d-flex u-ai-center u-jc-center u-fw-700 u-flex-shrink-0">
                     ${initial}
                     <span class="chat-presence${c.target_online ? ' is-online' : ''}"></span>
                 </div>
@@ -76,7 +76,7 @@ function renderContactsList() {
         const initial = (u.full_name || u.extension).charAt(0).toUpperCase();
 
         item.innerHTML = `
-            <div class="u-relative u-w-38 u-h-38 u-r-50pc u-bg-primary u-c-fff u-d-flex u-ai-center u-jc-center u-fw-700 u-flex-shrink-0">
+            <div class="u-relative u-w-38 u-h-38 u-r-50pc chat-avatar-primary u-d-flex u-ai-center u-jc-center u-fw-700 u-flex-shrink-0">
                 ${escapeHtml(initial)}
                 <span id="contact-dot-${u.extension}" class="chat-presence${u.is_online ? ' is-online' : ''}"></span>
             </div>

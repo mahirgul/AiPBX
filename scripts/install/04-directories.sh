@@ -176,6 +176,10 @@ chmod 0660 /var/lib/aipbx/sync-locks/*.lock 2>/dev/null || true
 # root, so without this folder the portal could not save an uploaded logo.
 mkdir -p "$INSTALL_DIR/web/assets/images/brand"
 chown www-data:www-data "$INSTALL_DIR/web/assets/images/brand"
+# User profile photo uploads (My Phone → Appearance / Security).
+mkdir -p "$INSTALL_DIR/web/assets/images/avatars"
+chown www-data:www-data "$INSTALL_DIR/web/assets/images/avatars"
+chmod 0755 "$INSTALL_DIR/web/assets/images/avatars"
 # TWO processes write to the fax directories: Asterisk (user asterisk; incoming
 # faxes, send results) and the portal (www-data, member of group asterisk;
 # outgoing fax archive and the .call file). Previously /var/www/faxes belonged to

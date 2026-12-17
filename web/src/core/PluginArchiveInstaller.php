@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/helpers.php';
-require_once dirname(__DIR__) . '/services/ApiTokenService.php';
 
 /**
  * Plugin Archive Installer (ZIP inspection, staging, PHP lint, atomic swap, DB registration & rollback).
@@ -28,6 +27,8 @@ final class PluginArchiveInstaller
      * @param callable(string, string, string, bool): void $setSetting
      * @param callable(): void $resetCache
      * @param callable(string, string): void $runServiceLifecycle
+     * @param callable(string, string, array<int, mixed>): string $issuePluginToken
+     * @param callable(string, string, string): void $markPendingSync
      */
     public static function installArchive(
         string $zipPath,
@@ -40,6 +41,8 @@ final class PluginArchiveInstaller
         callable $setSetting,
         callable $resetCache,
         callable $runServiceLifecycle,
+        callable $issuePluginToken,
+        callable $markPendingSync,
         string $expectSlug = '',
         string $expectVersion = ''
     ): string {
@@ -246,7 +249,7 @@ final class PluginArchiveInstaller
 
             if ($enabled && ($hasWorker || !empty($manifest['scopes']))) {
                 $scopes = is_array($manifest['scopes'] ?? null) ? $manifest['scopes'] : [];
-                $rawToken = ApiTokenService::issuePluginToken($slug, $name, $scopes);
+                $rawToken = $issuePluginToken($slug, $name, $scopes);
                 $setSetting($slug, '_worker_api_token', $rawToken, true);
             }
             if ($ownTransaction) {
@@ -288,10 +291,7 @@ final class PluginArchiveInstaller
 
         if ($enabled && !empty($manifest['hooks']['sync_domain'])) {
             try {
-                require_once dirname(__DIR__) . '/asterisk_sync.php';
-                $dom = (string) $manifest['hooks']['sync_domain'];
-                $targetDom = defined('PENDING_SYNC_DOMAIN_MAP') && isset(PENDING_SYNC_DOMAIN_MAP[$dom]) ? $dom : 'general_dialplan';
-                markPendingSync($targetDom, 'plugin', $slug, "Custom plugin {$how}: {$name}", 'update', $_SESSION['user_id'] ?? null);
+                $markPendingSync((string) $manifest['hooks']['sync_domain'], $slug, "Custom plugin {$how}: {$name}");
             } catch (\Throwable $e) {
             }
         }

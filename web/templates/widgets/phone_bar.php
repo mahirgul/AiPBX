@@ -45,13 +45,13 @@
 
 <div class="header-quick-dial-wrapper" id="header-phone-controls">
     <div id="header-idle-controls" style="display: flex; align-items: center; gap: 6px;">
-        <input type="text" id="header-quick-dial-input" class="header-quick-dial-input" placeholder="<?php echo t('topbar.quick_dial_placeholder'); ?>" autocomplete="off" readonly onfocus="this.removeAttribute('readonly')" onblur="if(!this.value)this.setAttribute('readonly','')" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" onkeydown="handleHeaderQuickDialKeydown(event)" oninput="handleHeaderQuickDialInput(this.value)">
+        <input type="text" id="header-quick-dial-input" class="header-quick-dial-input" placeholder="<?php echo t('topbar.quick_dial_placeholder'); ?>" autocomplete="off" readonly onpointerdown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')" onfocus="this.removeAttribute('readonly')" onblur="if(!this.value&&!(window.matchMedia&&window.matchMedia('(pointer:coarse)').matches))this.setAttribute('readonly','')" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" onkeydown="handleHeaderQuickDialKeydown(event)" oninput="handleHeaderQuickDialInput(this.value)">
+        <script>if(window.matchMedia&&window.matchMedia('(pointer:coarse)').matches){var _qd=document.getElementById('header-quick-dial-input');if(_qd)_qd.removeAttribute('readonly');}</script>
         <div class="header-autocomplete-dropdown" id="header-autocomplete-dropdown" style="display: none;"></div>
-        <?php if (class_exists('LayoutThemeService') && LayoutThemeService::userPrefFlag('always_show_keypad')): ?>
-        <button type="button" id="header-idle-keypad-btn" class="topbar-btn" onclick="toggleHeaderSoftphoneDrawer()" data-tip="<?php echo htmlspecialchars(t('topbar.dtmf_tooltip'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('topbar.dtmf_tooltip'), ENT_QUOTES); ?>">
+        <?php $alwaysShowKeypad = class_exists('LayoutThemeService') && LayoutThemeService::userPrefFlag('always_show_keypad'); ?>
+        <button type="button" id="header-idle-keypad-btn" class="topbar-btn" onclick="toggleHeaderSoftphoneDrawer()" data-tip="<?php echo htmlspecialchars(t('topbar.dtmf_tooltip'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('topbar.dtmf_tooltip'), ENT_QUOTES); ?>"<?php echo $alwaysShowKeypad ? '' : ' style="display: none;"'; ?>>
             <i class="fas fa-th" aria-hidden="true"></i>
         </button>
-        <?php endif; ?>
         <button type="button" id="header-video-call-btn" class="topbar-btn btn-primary" onclick="headerQuickDialCall(true)" title="<?php echo t('topbar.video_call_tooltip'); ?>" style="display: none;">
             <i class="fas fa-video"></i>
         </button>

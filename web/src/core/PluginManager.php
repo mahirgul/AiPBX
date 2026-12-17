@@ -451,6 +451,17 @@ final class PluginManager
             static function (string $slug, string $k, string $v, bool $secret): void { self::setSetting($slug, $k, $v, $secret); },
             static function (): void { self::resetCache(); },
             static function (string $slug, string $op): void { self::runServiceLifecycleCommand($slug, $op); },
+            static function (string $slug, string $name, array $scopes): string {
+                require_once dirname(__DIR__) . '/services/ApiTokenService.php';
+                return ApiTokenService::issuePluginToken($slug, $name, $scopes);
+            },
+            static function (string $syncDomain, string $slug, string $label): void {
+                require_once dirname(__DIR__) . '/asterisk_sync.php';
+                $targetDom = defined('PENDING_SYNC_DOMAIN_MAP') && isset(PENDING_SYNC_DOMAIN_MAP[$syncDomain])
+                    ? $syncDomain
+                    : 'general_dialplan';
+                markPendingSync($targetDom, 'plugin', $slug, $label, 'update', $_SESSION['user_id'] ?? null);
+            },
             $expectSlug,
             $expectVersion
         );

@@ -118,7 +118,7 @@ $delete_window = (int) ($delete_window ?? 0);
                             <i class="fas fa-arrow-left"></i>
                         </button>
                         <div class="u-ai-center u-gap-12 u-pointer u-minw-0 u-flex-1 u-of-hidden" id="chat-header-info-btn" style="display: flex;" onclick="handleHeaderClick()">
-                            <div class="u-w-40 u-h-40 u-r-50pc u-bg-primary u-c-fff u-ai-center u-jc-center u-fw-700 u-fs-16 u-relative u-flex-shrink-0 u-of-visible" id="active-target-avatar" style="display: flex;">
+                            <div class="u-w-40 u-h-40 u-r-50pc chat-avatar-primary u-ai-center u-jc-center u-fw-700 u-fs-16 u-relative u-flex-shrink-0 u-of-visible" id="active-target-avatar" style="display: flex;">
                                 <span id="active-target-initial">U</span>
                                 <span class="u-pos-absolute u-bottom-0 u-right-0 u-w-11 u-h-11 u-r-50pc u-bg-9ca3af u-bd-2-solid-bg-card" id="active-target-status-dot"></span>
                             </div>

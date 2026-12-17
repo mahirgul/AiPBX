@@ -76,7 +76,7 @@ function headerShouldAutoAnswer(callerUser, hasVideoOffer, cfg) {
         const matched = list.some(entry => {
             if (entry === caller) return true;
             const entryDigits = entry.replace(/\D/g, '');
-            if (entryDigits.length >= 7 && callerDigits.length >= 7) {
+            if (entryDigits.length >= 10 && callerDigits.length >= 10) {
                 return callerDigits.endsWith(entryDigits) || entryDigits.endsWith(callerDigits);
             }
             return entryDigits !== '' && entryDigits === callerDigits;
@@ -85,6 +85,31 @@ function headerShouldAutoAnswer(callerUser, hasVideoOffer, cfg) {
     }
     const wantVideo = cfg.mode === 'video' && (typeof headerVideoAllowed === 'function' ? headerVideoAllowed() : false) && !!hasVideoOffer;
     return { answer: true, video: wantVideo };
+}
+
+// Stops all local audio sender tracks and _localMediaStream tracks for a session
+// so swapped microphone tracks can never leak after hangup/ended/failed/reset.
+function headerStopLocalAudioTracks(sessionOverride) {
+    const sess = sessionOverride || (typeof headerJsSipSession !== "undefined" ? headerJsSipSession : null);
+    if (!sess) return;
+    try {
+        const pc = sess.connection;
+        if (pc && typeof pc.getSenders === "function") {
+            pc.getSenders().forEach(s => {
+                if (s && s.track && s.track.kind === "audio") {
+                    try { s.track.stop(); } catch (e) {}
+                }
+            });
+        }
+    } catch (e) {}
+    try {
+        const localStream = sess._localMediaStream;
+        if (localStream && typeof localStream.getTracks === "function") {
+            localStream.getTracks().forEach(t => {
+                try { t.stop(); } catch (e) {}
+            });
+        }
+    } catch (e) {}
 }
 
 // A tone for the "ringing" state of outgoing calls, separate from the incoming ring.
@@ -389,6 +414,7 @@ function initHeaderJsSIPPhone(ext, webrtcUsername, pass) {
             });
 
             session.on("ended", () => {
+                headerStopLocalAudioTracks(session);
                 if (headerConsultOnMainEnded(session)) return;
                 if (_headerCallRinging) {
                     if (window.notify) window.notify.info(__('js.phone.incoming_ended'));
@@ -397,6 +423,7 @@ function initHeaderJsSIPPhone(ext, webrtcUsername, pass) {
             });
 
             session.on("failed", (e) => {
+                headerStopLocalAudioTracks(session);
                 if (headerConsultOnMainEnded(session)) return;
                 if (session.direction === "incoming") {
                     if (_headerCallRinging && window.notify) {

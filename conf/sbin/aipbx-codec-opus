@@ -16,11 +16,25 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export LC_ALL=C.UTF-8
 
 REPO=https://github.com/mahirgul/AiPBX-open-opus.git
-COMMIT=a7607d234804f78d828194dfdade3e6b764bae25
+COMMIT=9c103c99dcbf508945579c83025669fd2a84d036
 MODULE=codec_opus_open_source.so
-STAMP_FILE=/var/lib/aipbx/codec-opus-version
+STAMP_DIR=/var/lib/aipbx-system
+STAMP_FILE=$STAMP_DIR/codec-opus-version
+ORIG_VER_FILE=$STAMP_DIR/codec-opus-orig-pkg
 
 die() { echo "aipbx-codec-opus: $*" >&2; exit 1; }
+
+write_atomic() {
+    local target="$1" content="$2" dir tmp
+    dir="$(dirname "$target")"
+    [ ! -L "$dir" ] || die "refusing symlink directory: $dir"
+    install -d -o root -g root -m 0755 "$dir" || die "could not create $dir"
+    tmp="$(mktemp "$dir/.$(basename "$target").XXXXXX")" || die "mktemp failed"
+    if ! printf '%s\n' "$content" > "$tmp" || ! chmod 0644 "$tmp" || ! mv -f "$tmp" "$target"; then
+        rm -f "$tmp"
+        die "failed to write $target"
+    fi
+}
 
 module_dir() {
     local m
@@ -44,13 +58,19 @@ module_is_loaded() {
 }
 
 reload_module() {
-    ast_cli "module unload $MODULE" >/dev/null 2>&1 || true
+    if module_is_loaded; then
+        ast_cli "module unload $MODULE" >/dev/null 2>&1 || true
+        if module_is_loaded; then
+            echo "aipbx-codec-opus: could not unload active $MODULE (module is busy)" >&2
+            return 1
+        fi
+    fi
     ast_cli "module load $MODULE" >/dev/null || return 1
     module_is_loaded
 }
 
 cmd_status() {
-    if [ -f "$STAMP_FILE" ] && [ "$(cat "$STAMP_FILE" 2>/dev/null)" = "$(expected_stamp)" ]; then
+    if [ -f "$STAMP_FILE" ] && [ ! -L "$STAMP_FILE" ] && [ "$(cat "$STAMP_FILE" 2>/dev/null)" = "$(expected_stamp)" ]; then
         echo "installed"
     else
         echo "stock"
@@ -68,7 +88,7 @@ cmd_install() {
     fi
 
     local apt_wait="${APT_LOCK_WAIT:-120}"
-    if ! [ -f /usr/include/asterisk/opus.h ] || ! [ -f /usr/include/opus/opus.h ] || ! command -v gcc >/dev/null || ! command -v make >/dev/null; then
+    if ! [ -f /usr/include/asterisk/opus.h ] || ! [ -f /usr/include/opus/opus.h ] || ! command -v gcc >/dev/null || ! command -v make >/dev/null || ! command -v git >/dev/null; then
         DEBIAN_FRONTEND=noninteractive apt-get -o "DPkg::Lock::Timeout=$apt_wait" update -qq >/dev/null 2>&1 || true
         DEBIAN_FRONTEND=noninteractive apt-get -o "DPkg::Lock::Timeout=$apt_wait" install -y -qq asterisk-dev libopus-dev build-essential git >/dev/null \
             || die "failed to install build dependencies (asterisk-dev, libopus-dev, build-essential, git)"
@@ -81,17 +101,41 @@ cmd_install() {
     git -C "$WORK_DIR/src" checkout --quiet "$COMMIT" || die "git checkout $COMMIT failed"
     make -C "$WORK_DIR/src" -s all || die "build failed"
 
-    if [ -f "$dir/$MODULE" ] && [ ! -f "$dir/${MODULE}.orig" ]; then
-        cp -p "$dir/$MODULE" "$dir/${MODULE}.orig"
+    local cur_pkg_ver orig_ver=""
+    cur_pkg_ver="$(ast_pkg_ver)"
+    if [ -f "$ORIG_VER_FILE" ] && [ ! -L "$ORIG_VER_FILE" ]; then
+        orig_ver="$(cat "$ORIG_VER_FILE" 2>/dev/null || true)"
     fi
+    if [ -f "$dir/$MODULE" ]; then
+        if [ ! -f "$dir/${MODULE}.orig" ]; then
+            cp -p "$dir/$MODULE" "$dir/${MODULE}.orig" || die "failed to back up stock $MODULE"
+            write_atomic "$ORIG_VER_FILE" "$cur_pkg_ver"
+        elif [ -n "$orig_ver" ] && [ "$orig_ver" != "$cur_pkg_ver" ]; then
+            cp -p "$dir/$MODULE" "$dir/${MODULE}.orig" || die "failed to refresh stock $MODULE backup"
+            write_atomic "$ORIG_VER_FILE" "$cur_pkg_ver"
+        elif [ -z "$orig_ver" ]; then
+            if ! dpkg --verify asterisk-modules 2>/dev/null | grep -Fq "$dir/$MODULE"; then
+                cp -p "$dir/$MODULE" "$dir/${MODULE}.orig" || die "failed to refresh stock $MODULE backup"
+            fi
+            write_atomic "$ORIG_VER_FILE" "$cur_pkg_ver"
+        fi
+    fi
+
     install -m 0644 "$WORK_DIR/src/$MODULE" "$dir/$MODULE" || die "install failed"
 
     if systemctl is-active --quiet asterisk 2>/dev/null; then
-        reload_module || die "installed $MODULE but failed to load it in Asterisk"
+        if ! reload_module; then
+            if [ -f "$dir/${MODULE}.orig" ]; then
+                cp -p "$dir/${MODULE}.orig" "$dir/$MODULE" || true
+                if ! module_is_loaded; then
+                    ast_cli "module load $MODULE" >/dev/null 2>&1 || true
+                fi
+            fi
+            die "installed $MODULE but failed to load it in Asterisk; restored stock module"
+        fi
     fi
 
-    mkdir -p "$(dirname "$STAMP_FILE")"
-    expected_stamp > "$STAMP_FILE"
+    write_atomic "$STAMP_FILE" "$(expected_stamp)"
     echo "installed"
 }
 
@@ -102,7 +146,7 @@ cmd_remove() {
     if [ -f "$dir/${MODULE}.orig" ]; then
         mv -f "$dir/${MODULE}.orig" "$dir/$MODULE"
     fi
-    rm -f "$STAMP_FILE"
+    rm -f "$STAMP_FILE" "$ORIG_VER_FILE"
     if systemctl is-active --quiet asterisk 2>/dev/null; then
         reload_module || true
     fi

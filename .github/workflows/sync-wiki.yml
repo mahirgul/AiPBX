@@ -12,16 +12,18 @@ on:
       - '.github/workflows/sync-wiki.yml'
   workflow_dispatch:
 
-permissions:
-  contents: write
+permissions: {}
 
 concurrency:
   group: sync-wiki
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   sync:
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,7 +37,8 @@ jobs:
           set -euo pipefail
           WIKI_DIR="$(mktemp -d)"
           trap 'rm -rf "$WIKI_DIR"' EXIT
-          git clone "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.wiki.git" "$WIKI_DIR"
+          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" clone "https://github.com/${REPO}.wiki.git" "$WIKI_DIR"
           python3 scripts/sync_wiki.py --repo . --wiki "$WIKI_DIR"
           cd "$WIKI_DIR"
           if [[ -n "$(git status --porcelain)" ]]; then
@@ -43,7 +46,7 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add -A
             git commit -m "Sync documentation from docs/ and root guides"
-            git push origin HEAD
+            git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" push origin HEAD
           else
             echo "Wiki is already up to date."
           fi

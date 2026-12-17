@@ -142,6 +142,15 @@ class Coturn(unittest.TestCase):
         self.assertIn('relay-ip=10.0.0.9\n', out)
         self.assertNotIn('10.0.0.2', out)
 
+    def test_missing_allowed_peer_lines_are_appended(self):
+        conf = 'realm=x\nrelay-ip=10.0.0.1\ndenied-peer-ip=0.0.0.0-255.255.255.255\n'
+        out = nc.coturn_conf(conf, ['10.0.0.1'], '10.0.0.1', ['198.51.100.10'])
+        self.assertEqual(
+            out,
+            'realm=x\nrelay-ip=10.0.0.1\ndenied-peer-ip=0.0.0.0-255.255.255.255\n'
+            'allowed-peer-ip=10.0.0.1\nallowed-peer-ip=198.51.100.10\n',
+        )
+
     def test_refresh_secures_legacy_file_without_changing_content(self):
         with tempfile.TemporaryDirectory() as temp:
             path = temp + '/turnserver.conf'

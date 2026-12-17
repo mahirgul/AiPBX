@@ -19,7 +19,7 @@ function openNewGroupModal() {
             row.className = 'chat-group-picker-item';
             row.innerHTML = `
                 <input type="checkbox" value="${escapeHtml(u.extension)}" class="new-group-contact-cb u-pointer" onchange="updateNewGroupSelectedCount()">
-                <div class="u-w-24 u-h-24 u-r-50pc u-bg-primary u-c-fff u-d-flex u-ai-center u-jc-center u-fs-11 u-fw-700">
+                <div class="u-w-24 u-h-24 u-r-50pc chat-avatar-primary u-d-flex u-ai-center u-jc-center u-fs-11 u-fw-700">
                     ${escapeHtml((u.full_name || u.extension).charAt(0).toUpperCase())}
                 </div>
                 <div class="u-flex-1 u-minw-0 u-fs-13 u-text-main u-text-overflow-ellipsis u-of-hidden u-nowrap">
@@ -211,7 +211,7 @@ function renderGroupInfo(conv) {
 
         row.innerHTML = `
             <div class="u-d-flex u-ai-center u-gap-10 u-minw-0">
-                <div class="u-relative u-w-32 u-h-32 u-r-50pc u-bg-primary u-c-fff u-d-flex u-ai-center u-jc-center u-fs-12 u-fw-700 u-flex-shrink-0">
+                <div class="u-relative u-w-32 u-h-32 u-r-50pc chat-avatar-primary u-d-flex u-ai-center u-jc-center u-fs-12 u-fw-700 u-flex-shrink-0">
                     ${escapeHtml((p.full_name || p.extension).charAt(0).toUpperCase())}
                     <span class="chat-presence chat-presence-8${p.is_online ? ' is-online' : ''}"></span>
                 </div>
@@ -291,7 +291,7 @@ function openAddMembersModal() {
             row.className = 'chat-group-picker-item';
             row.innerHTML = `
                 <input type="checkbox" value="${escapeHtml(u.extension)}" class="add-members-cb u-pointer">
-                <div class="u-w-24 u-h-24 u-r-50pc u-bg-primary u-c-fff u-d-flex u-ai-center u-jc-center u-fs-11 u-fw-700">
+                <div class="u-w-24 u-h-24 u-r-50pc chat-avatar-primary u-d-flex u-ai-center u-jc-center u-fs-11 u-fw-700">
                     ${escapeHtml((u.full_name || u.extension).charAt(0).toUpperCase())}
                 </div>
                 <div class="u-flex-1 u-minw-0 u-fs-13 u-text-main u-text-overflow-ellipsis u-of-hidden u-nowrap">

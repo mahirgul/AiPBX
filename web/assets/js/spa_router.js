@@ -21,6 +21,7 @@
     // its own sequence number; when the response arrives it is checked to
     // still be the "latest request", otherwise it is silently dropped.
     let requestSeq = 0;
+    let lastPathAndSearch = (window.location.pathname || '') + (window.location.search || '');
 
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', initSPARouter);
@@ -57,6 +58,7 @@
     function initSPARouter() {
         createProgressBar();
         window.loadSPAPage = loadSPAPage;
+        lastPathAndSearch = (window.location.pathname || '') + (window.location.search || '');
 
         // Intercept programmatic form.submit() calls so onchange="this.form.submit()" triggers SPA
         if (!HTMLFormElement.prototype._spaSubmitWrapped) {
@@ -75,7 +77,8 @@
         // Decide what to do for a same-origin anchor click (#215):
         // - data-spa-reload="current": refresh current URL (preserves active query filters)
         // - data-spa-reload="true": always reload target URL even when identical to current
-        // - same path + search + different #hash: let browser handle native anchor scroll
+        // - same path + search + non-empty different #hash: let browser handle native anchor scroll
+        // - same path + search + stripping an existing #hash: replaceState & scroll to top without reload
         // - exact same URL (path + search + hash): no-op
         function decideSpaLinkAction(targetUrl, currentUrl, reloadMode) {
             if (reloadMode === 'current') {
@@ -86,8 +89,11 @@
                 return { action: 'load', url: targetUrl.href, push: !samePathAndSearch };
             }
             if (samePathAndSearch) {
-                if (targetUrl.hash !== currentUrl.hash) {
+                if (targetUrl.hash !== '' && targetUrl.hash !== currentUrl.hash) {
                     return { action: 'native' };
+                }
+                if (targetUrl.hash === '' && currentUrl.hash !== '') {
+                    return { action: 'strip-hash' };
                 }
                 return { action: 'noop' };
             }
@@ -101,6 +107,9 @@
 
             const href = anchor.getAttribute('href');
             if (!href || href.startsWith('#') || href.startsWith('javascript:') || href.startsWith('tel:') || href.startsWith('mailto:')) {
+                if (href && href.startsWith('#')) {
+                    lastPathAndSearch = (window.location.pathname || '') + (window.location.search || '');
+                }
                 return;
             }
 
@@ -116,9 +125,23 @@
 
             const decision = decideSpaLinkAction(targetUrl, window.location, anchor.getAttribute('data-spa-reload'));
             if (decision.action === 'native') {
+                lastPathAndSearch = (window.location.pathname || '') + (window.location.search || '');
                 return;
             }
             e.preventDefault();
+            if (decision.action === 'strip-hash') {
+                const cleanPathAndSearch = targetUrl.pathname + targetUrl.search;
+                window.history.replaceState(null, '', cleanPathAndSearch);
+                lastPathAndSearch = cleanPathAndSearch;
+                const contentArea = document.querySelector('.content-area');
+                if (contentArea && typeof contentArea.scrollTo === 'function') {
+                    contentArea.scrollTo({ top: 0, behavior: 'instant' });
+                }
+                if (typeof window.scrollTo === 'function') {
+                    window.scrollTo({ top: 0, behavior: 'instant' });
+                }
+                return;
+            }
             if (decision.action === 'load') {
                 loadSPAPage(decision.url, decision.push);
             }
@@ -210,6 +233,11 @@
 
         // Handle Browser Back / Forward History Navigation
         window.addEventListener('popstate', function() {
+            const currentPathAndSearch = (window.location.pathname || '') + (window.location.search || '');
+            if (currentPathAndSearch === lastPathAndSearch) {
+                return;
+            }
+            lastPathAndSearch = currentPathAndSearch;
             loadSPAPage(window.location.href, false);
         });
     }
@@ -329,6 +357,12 @@
             if (pushHistory) {
                 window.history.pushState({ url: url }, '', url);
             }
+            try {
+                const parsedUrl = new URL(url, window.location.origin);
+                lastPathAndSearch = parsedUrl.pathname + parsedUrl.search;
+            } catch (_) {
+                lastPathAndSearch = (window.location.pathname || '') + (window.location.search || '');
+            }
 
             // Apply pending tab restore, UI polish, and DataTable enhancement synchronously
             // before first paint so SPA page/tab transitions never flash raw/wrong-tab DOM.
@@ -388,17 +422,28 @@
             .then(html => {
                 if (!html) return;
                 const doc = new DOMParser().parseFromString(html, 'text/html');
-                const fresh = doc.querySelector('#app-sidebar .nav-menu');
-                const current = document.querySelector('#app-sidebar .nav-menu');
-                if (!fresh || !current) return;
-                current.innerHTML = fresh.innerHTML;
+                let updated = false;
+                const fresh = doc.querySelector('.nav-menu');
+                const current = document.querySelector('.nav-menu');
+                if (fresh && current) {
+                    current.innerHTML = fresh.innerHTML;
+                    updated = true;
+                }
+                const freshTopbar = doc.getElementById('topbar-nav-menu');
+                const currentTopbar = document.getElementById('topbar-nav-menu');
+                if (freshTopbar && currentTopbar) {
+                    currentTopbar.innerHTML = freshTopbar.innerHTML;
+                    updated = true;
+                }
                 // The Assistant link under the menu search comes and goes with the Assistant.
                 const freshAsk = doc.getElementById('sidebar-ai-ask-link');
                 const ask = document.getElementById('sidebar-ai-ask-link');
-                const wrap = document.querySelector('#app-sidebar .sidebar-search-wrap');
+                const wrap = document.querySelector('.sidebar-search-wrap');
                 if (ask && !freshAsk) ask.remove();
                 if (!ask && freshAsk && wrap) wrap.appendChild(document.importNode(freshAsk, true));
-                updateActiveSidebarNav(url);
+                if (updated) {
+                    updateActiveSidebarNav(url);
+                }
             })
             .catch(() => {});
     }
