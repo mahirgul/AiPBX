@@ -33,9 +33,9 @@ return [
         'items' => [
             ['href' => '/assistant', 'icon' => 'fas fa-wand-magic-sparkles', 'label' => 'sidebar.item_assistant', 'show' => $can('assistant') && $pluginOn('pbx-assistant'), 'pages' => ['assistant.php'], 'experimental' => true],
             ['href' => '/dashboard', 'icon' => 'fas fa-tachometer-alt', 'label' => 'sidebar.item_dashboard_overview', 'show' => $can('dashboard'), 'pages' => ['dashboard.php']],
-            ['href' => '/my-phone', 'icon' => 'fas fa-phone-volume', 'label' => 'sidebar.item_my_phone', 'show' => $can('my_phone'), 'pages' => ['my_phone.php']],
+            ['href' => '/my-phone', 'icon' => 'fas fa-phone-volume', 'label' => 'sidebar.item_my_phone', 'show' => $can('my_phone'), 'pages' => [], 'uri' => '/my-phone'],
             ['href' => '/contacts', 'icon' => 'fas fa-star', 'label' => 'sidebar.item_contacts', 'show' => $can('my_phone'), 'pages' => ['contacts.php'], 'uri' => '/contacts'],
-            ['href' => '/reminders', 'icon' => 'fas fa-bell', 'label' => 'sidebar.item_reminders', 'show' => $can('my_phone'), 'pages' => ['my_phone.php']],
+            ['href' => '/reminders', 'icon' => 'fas fa-bell', 'label' => 'sidebar.item_reminders', 'show' => $can('my_phone'), 'pages' => ['reminders.php'], 'uri' => '/reminders'],
             ['href' => '/chat', 'icon' => 'fas fa-comments', 'label' => 'sidebar.item_chat', 'show' => $can('chat'), 'pages' => ['chat.php']],
             ['href' => '/meetings', 'icon' => 'fas fa-video', 'label' => 'sidebar.item_meetings', 'show' => $can('meetings'), 'pages' => ['meetings.php'], 'uri' => '/meetings'],
             ['href' => '/cdr-reports', 'icon' => 'fas fa-file-audio', 'label' => 'sidebar.item_cdr_reports', 'show' => $can('cdr_reports') || $can('cc_reports'), 'pages' => ['cdr_reports.php', 'reports.php']],
@@ -121,8 +121,8 @@ return [
             ['href' => '/cc-agent', 'icon' => 'fas fa-phone-alt', 'label' => 'sidebar.item_cc_agent', 'show' => $can('cc_agent'), 'pages' => ['cc_agent.php']],
             ['href' => '/queues', 'icon' => 'fas fa-layer-group', 'label' => 'sidebar.item_queues', 'show' => $can('queues'), 'pages' => ['queues.php']],
             ['href' => '/queue-reports', 'icon' => 'fas fa-chart-column', 'label' => 'sidebar.item_queue_reports', 'show' => $can('queue_reports'), 'pages' => ['queue_reports.php']],
-            ['href' => '/pause-reports', 'icon' => 'fas fa-coffee', 'label' => 'sidebar.item_pause_reports', 'show' => $can('pause_reports'), 'pages' => ['pause_reports.php']],
-            ['href' => '/pause-reasons', 'icon' => 'fas fa-mug-hot', 'label' => 'pause_reports.col_reason', 'show' => $isAdmin || $canSuperviseQueues, 'pages' => ['pause_reports.php']],
+            ['href' => '/pause-reports', 'icon' => 'fas fa-coffee', 'label' => 'sidebar.item_pause_reports', 'show' => $can('pause_reports'), 'pages' => [], 'uri' => '/pause-reports'],
+            ['href' => '/pause-reasons', 'icon' => 'fas fa-mug-hot', 'label' => 'pause_reports.col_reason', 'show' => $isAdmin || $canSuperviseQueues, 'pages' => ['pause_reasons.php'], 'uri' => '/pause-reasons'],
             ['href' => '/queue-logs', 'icon' => 'fas fa-list-alt', 'label' => 'sidebar.item_queue_logs', 'show' => $can('queue_logs'), 'pages' => ['queue_logs.php']],
             // Plugins that put their page under "call_center" (e.g. the auto-dialer) join this menu.
             ...PluginManager::dynamicSidebarItems($isAdmin, 'call_center'),
