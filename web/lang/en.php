@@ -996,6 +996,7 @@ return [
     'cc_agent.layout_btn' => 'Layout',
     'cc_agent.layout_title' => 'Screen layout',
     'cc_agent.layout_columns' => 'Columns',
+    'cc_agent.layout_show_titles' => 'Show card titles',
     'cc_agent.layout_order' => 'Card order',
     'cc_agent.card_queues' => 'Queues',
     'cc_agent.card_live_monitor' => 'Live calls',

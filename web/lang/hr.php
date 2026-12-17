@@ -993,6 +993,7 @@ return [
     'cc_agent.layout_btn' => 'Raspored',
     'cc_agent.layout_title' => 'Raspored zaslona',
     'cc_agent.layout_columns' => 'Stupci',
+    'cc_agent.layout_show_titles' => 'Prikaži naslove kartica',
     'cc_agent.layout_order' => 'Redoslijed kartica',
     'cc_agent.card_queues' => 'Redovi',
     'cc_agent.card_live_monitor' => 'Aktivni pozivi',

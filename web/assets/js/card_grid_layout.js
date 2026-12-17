@@ -25,7 +25,8 @@
                 cols: defaultCols,
                 order: defaultOrder.slice(),
                 hidden: [],
-                spans: Object.assign({}, defaultSpans)
+                spans: Object.assign({}, defaultSpans),
+                showTitles: false
             };
         }
 
@@ -64,7 +65,8 @@
                         if ([1, 2, 3, 4].includes(v)) spans[id] = v;
                     });
                 }
-                return { cols, order, hidden, spans };
+                const showTitles = Boolean(parsed && parsed.showTitles);
+                return { cols, order, hidden, spans, showTitles };
             } catch (_) {
                 return def;
             }
@@ -121,6 +123,32 @@
             scheduleMasonry();
         }
 
+        function syncTitles(grid, show) {
+            grid.classList.toggle('cc-show-titles', !!show);
+            if (!show) return;
+            Array.from(grid.children).forEach(el => {
+                if (!el.classList || !el.classList.contains('cc-agent-card') || typeof el.querySelectorAll !== 'function') return;
+                const icons = el.querySelectorAll('.cc-card-ico');
+                if (!icons || !icons.length) return;
+                icons.forEach(ico => {
+                    const parent = ico.parentElement;
+                    if (!parent || typeof parent.querySelector !== 'function') return;
+                    if (parent.querySelector('.cc-card-title-text')) return;
+                    const text = (icons.length === 1 && el.dataset ? (el.dataset.cardTitle || el.dataset.cardLabel) : '')
+                        || (ico.dataset ? (ico.dataset.cardTitle || ico.dataset.tip) : '')
+                        || (el.dataset ? (el.dataset.cardTitle || el.dataset.cardLabel) : '')
+                        || '';
+                    if (!text) return;
+                    const span = document.createElement('span');
+                    span.className = 'cc-card-title-text';
+                    span.textContent = text;
+                    if (typeof ico.insertAdjacentElement === 'function') {
+                        ico.insertAdjacentElement('afterend', span);
+                    }
+                });
+            });
+        }
+
         function apply(layout) {
             const grid = document.getElementById(gridId);
             if (!grid) return;
@@ -143,6 +171,7 @@
                 el.classList.toggle('cc-card-hidden', hiddenSet.has(id));
                 grid.appendChild(el);
             });
+            syncTitles(grid, !!cfg.showTitles);
             observe();
         }
 
@@ -157,6 +186,14 @@
                         renderModal();
                     };
                 });
+            }
+            const modal = document.getElementById(modalId);
+            const titleCb = modal && typeof modal.querySelector === 'function' ? modal.querySelector('[data-layout-show-titles]') : null;
+            if (titleCb) {
+                titleCb.checked = !!draft.showTitles;
+                titleCb.onchange = () => {
+                    draft.showTitles = !!titleCb.checked;
+                };
             }
             const list = document.getElementById(listId);
             const grid = document.getElementById(gridId);

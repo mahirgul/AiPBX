@@ -136,7 +136,7 @@
         </div>
 
         <!-- 6. Callbacks -->
-        <div class="card cc-agent-card u-p-16-20" data-card-id="callbacks" data-card-label="<?php echo h(t('cc_agent.callbacks')); ?>">
+        <div class="card cc-agent-card u-p-16-20" data-card-id="callbacks" data-card-label="<?php echo h(t('cc_agent.callbacks')); ?>" data-card-title="<?php echo h(t('web_widgets.kind_callback')); ?>">
             <div class="cc-card-head-row">
                 <div class="cc-card-head-left">
                     <span class="cc-card-ico" data-tip="<?php echo h(t('cc_agent.callbacks')); ?>" aria-label="<?php echo h(t('cc_agent.callbacks')); ?>"><i class="fas fa-phone-volume"></i></span>
@@ -152,7 +152,7 @@
         </div>
 
         <!-- 7. Recent Calls & Recordings (compact 10-per-page header pager) -->
-        <div class="card cc-agent-card u-p-16-20" data-card-id="recent_calls" data-card-label="<?php echo h(t('cc_agent.recent_calls')); ?>">
+        <div class="card cc-agent-card u-p-16-20" data-card-id="recent_calls" data-card-label="<?php echo h(t('cc_agent.recent_calls')); ?>" data-card-title="<?php echo h(t('call_quality.col_calls')); ?>">
             <div class="cc-card-head-row">
                 <span class="cc-card-ico" data-tip="<?php echo h(t('cc_agent.recent_calls')); ?>" aria-label="<?php echo h(t('cc_agent.recent_calls')); ?>"><i class="fas fa-history"></i></span>
                 <div class="cc-cdr-pager">
@@ -196,6 +196,10 @@
                     <button type="button" class="cc-col-opt" data-cols="3">3</button>
                     <button type="button" class="cc-col-opt" data-cols="4">4</button>
                 </div>
+                <label class="cc-layout-toggle-row">
+                    <input type="checkbox" data-layout-show-titles>
+                    <span><?php echo t('cc_agent.layout_show_titles'); ?></span>
+                </label>
             </div>
             <div class="form-group u-mb-0">
                 <div class="cc-order-head">

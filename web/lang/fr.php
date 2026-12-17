@@ -993,6 +993,7 @@ return [
     'cc_agent.layout_btn' => 'Disposition',
     'cc_agent.layout_title' => 'Disposition de l\'écran',
     'cc_agent.layout_columns' => 'Colonnes',
+    'cc_agent.layout_show_titles' => 'Afficher les titres',
     'cc_agent.layout_order' => 'Ordre des cartes',
     'cc_agent.card_queues' => 'Files d\'attente',
     'cc_agent.card_live_monitor' => 'Appels en direct',

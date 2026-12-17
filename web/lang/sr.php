@@ -993,6 +993,7 @@ return [
     'cc_agent.layout_btn' => 'Распоред',
     'cc_agent.layout_title' => 'Распоред екрана',
     'cc_agent.layout_columns' => 'Колоне',
+    'cc_agent.layout_show_titles' => 'Prikaži naslove kartica',
     'cc_agent.layout_order' => 'Редослед картица',
     'cc_agent.card_queues' => 'Редови',
     'cc_agent.card_live_monitor' => 'Активни позиви',
