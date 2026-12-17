@@ -1,0 +1,49 @@
+name: Sync Wiki
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/**'
+      - 'INSTALL.md'
+      - 'SECURITY.md'
+      - 'CHANGELOG.md'
+      - 'scripts/sync_wiki.py'
+      - '.github/workflows/sync-wiki.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-wiki
+  cancel-in-progress: true
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Sync docs to GitHub Wiki
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          WIKI_DIR="$(mktemp -d)"
+          trap 'rm -rf "$WIKI_DIR"' EXIT
+          git clone "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.wiki.git" "$WIKI_DIR"
+          python3 scripts/sync_wiki.py --repo . --wiki "$WIKI_DIR"
+          cd "$WIKI_DIR"
+          if [[ -n "$(git status --porcelain)" ]]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -A
+            git commit -m "Sync documentation from docs/ and root guides"
+            git push origin HEAD
+          else
+            echo "Wiki is already up to date."
+          fi
