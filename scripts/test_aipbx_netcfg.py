@@ -118,6 +118,19 @@ class Coturn(unittest.TestCase):
         self.assertIn('allowed-peer-ip=2001:db8::8', out)
         self.assertNotIn('relay-ip=192.0.2.8', out)
 
+    def test_resolve_public_peer_ips_resolves_ddns_and_drops_private_addresses(self):
+        fake = {
+            'pbx.example.com': ['8.8.8.8', '10.0.0.5', '127.0.0.1'],
+            'broken.example.com': OSError('NXDOMAIN'),
+        }
+        def resolver(host):
+            val = fake[host]
+            if isinstance(val, Exception):
+                raise val
+            return val
+        got = nc.resolve_public_peer_ips(['1.1.1.1', '192.168.1.5', 'pbx.example.com', 'broken.example.com'], resolver=resolver)
+        self.assertEqual(got, ['1.1.1.1', '8.8.8.8'])
+
     def test_a_new_card_is_allowed_and_the_relay_stays(self):
         out = nc.coturn_conf(self.CONF, ['10.0.0.1', '10.0.0.2', '192.168.7.1'], '10.0.0.2')
         self.assertIn('relay-ip=10.0.0.1\n', out)

@@ -303,6 +303,13 @@ final class NetworkSettingsService
     public static function storeServerSettings(array $addresses): void
     {
         self::storeServer($addresses);
+        if (function_exists('runPrivilegedCommand')) {
+            try {
+                runPrivilegedCommand('netcfg', ['coturn-sync']);
+            } catch (\Throwable $e) {
+                // Non-fatal: coturn-addresses also refreshes on service start.
+            }
+        }
         writeAuditLog(
             'network_settings', 'settings', 0,
             'Server addresses: ' . ($addresses['server_ip'] ?: 'auto') . ', public ' . ($addresses['pjsip_external_ip'] ?: '-'),

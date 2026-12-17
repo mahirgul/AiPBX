@@ -271,10 +271,10 @@ case "$cmd" in
         ;;
 
     netcfg)
-        # netcfg status|apply|confirm|revert — this server's own address (Network settings).
+        # netcfg status|apply|confirm|revert|coturn-sync — this server's own address (Network settings).
         # aipbx-netcfg checks every value; its do-* steps are for its own units, not offered here.
         case "${1:-}" in
-            status|apply|confirm|revert) ;;
+            status|apply|confirm|revert|coturn-sync) ;;
             *) die "unknown netcfg command: ${1:-<empty>}" ;;
         esac
         exec /usr/local/sbin/aipbx-netcfg "$@"

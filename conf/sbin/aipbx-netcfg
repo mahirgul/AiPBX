@@ -19,7 +19,7 @@ the networks listed for it go through that router.
 The work runs in its own systemd units: the portal's Apache sandbox keeps /etc read-only,
 and the network may go away under the request that asked for this.
 """
-import grp, ipaddress, json, os, re, shutil, stat, subprocess, sys, tempfile, time, zlib
+import grp, ipaddress, json, os, re, shutil, socket, stat, subprocess, sys, tempfile, time, zlib
 
 NETPLAN = '/etc/netplan'
 STATE_DIR = '/var/lib/aipbx-system/netcfg'
@@ -605,6 +605,37 @@ def coturn_conf(text, ips, route_ip, public_ips=()):
     return '\n'.join(out) if relay or placed else text
 
 
+def resolve_public_peer_ips(values, resolver=None):
+    """Extract global IP literals and resolve DDNS/hostnames to global IPs only."""
+    public_ips = []
+    for raw in values:
+        value = str(raw or '').strip()
+        if not value:
+            continue
+        try:
+            address = ipaddress.ip_address(value)
+        except ValueError:
+            if not re.fullmatch(r'[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?', value):
+                continue
+            try:
+                resolved = resolver(value) if resolver else [
+                    info[4][0] for info in socket.getaddrinfo(value, None, type=socket.SOCK_STREAM)
+                ]
+            except OSError:
+                continue
+            for item in resolved:
+                try:
+                    addr = ipaddress.ip_address(str(item).strip())
+                except ValueError:
+                    continue
+                if addr.is_global:
+                    public_ips.append(str(addr))
+            continue
+        if address.is_global:
+            public_ips.append(str(address))
+    return list(dict.fromkeys(public_ips))
+
+
 def refresh_coturn():
     """Returns True when the addresses in coturn's configuration changed."""
     try:
@@ -634,14 +665,7 @@ def refresh_coturn():
                "SELECT setting_value FROM sys_settings WHERE setting_key IN ('pjsip_external_ip','pjsip_external_media_ip') ORDER BY setting_key"])
     if nat.returncode != 0:
         return False  # Keep the installed allowlist while MariaDB is unavailable.
-    public_ips = []
-    for value in nat.stdout.splitlines():
-        try:
-            address = ipaddress.ip_address(value.strip())
-        except ValueError:
-            continue
-        if address.is_global:
-            public_ips.append(str(address))
+    public_ips = resolve_public_peer_ips(nat.stdout.splitlines())
     new = coturn_conf(text, ips, route.group(1) if route else ips[0], public_ips)
     if new == text:
         return False
@@ -663,6 +687,12 @@ def refresh_coturn():
 def cmd_coturn_addresses(_args):
     # Runs before every coturn start (drop-in written by install.sh).
     refresh_coturn()
+
+
+def cmd_coturn_sync(_args):
+    # Called after pjsip_external_ip / pjsip_external_media_ip changes in the portal.
+    if refresh_coturn():
+        run(['systemctl', 'try-restart', 'coturn'])
 
 
 def cmd_revert(_args):
@@ -693,7 +723,7 @@ def cmd_boot_check(_args):
         cmd_do_revert([])
 
 
-COMMANDS = {'boot-check': cmd_boot_check, 'coturn-addresses': cmd_coturn_addresses, 'status': cmd_status, 'apply': cmd_apply, 'confirm': cmd_confirm, 'revert': cmd_revert,
+COMMANDS = {'boot-check': cmd_boot_check, 'coturn-addresses': cmd_coturn_addresses, 'coturn-sync': cmd_coturn_sync, 'status': cmd_status, 'apply': cmd_apply, 'confirm': cmd_confirm, 'revert': cmd_revert,
             'do-apply': cmd_do_apply, 'do-confirm': cmd_do_confirm, 'do-revert': cmd_do_revert}
 
 
