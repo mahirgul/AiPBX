@@ -818,7 +818,8 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
             }
             $mpThemePresets[$tid] = $map;
         }
-        $mpAvatarUrl = LayoutThemeService::userAvatarUrl($mpUserId);
+        $mpUserId = (int) ($user['id'] ?? $_SESSION['user_id'] ?? 0);
+        $mpAvatarUrl = $mpUserId > 0 ? LayoutThemeService::userAvatarUrl($mpUserId) : null;
         $mpCsrfToken = getCSRFToken();
         ?>
         <div id="tab-pane-appearance" class="card" data-tab-pane="appearance"<?php echo $currentTab === 'appearance' ? '' : ' hidden'; ?>>
