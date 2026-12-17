@@ -59,13 +59,23 @@ function resetDashLayoutModal() {
             if (k in data) el.textContent = data[k];
         });
         const box = document.getElementById('dashTrunkUsage');
+        const summary = document.getElementById('dashTrunkSummary');
         if (!box) return;
         if (!data.trunk_usage || !data.trunk_usage.length) {
-            box.innerHTML = '<span class="u-muted u-fs-12">' + escapeHtml(labels.none) + '</span>';
+            if (summary) summary.innerHTML = '0 <span class="u-fs-13 u-fw-600 u-muted">/ 0</span>';
+            box.innerHTML = '';
+            box.classList.add('op-hidden');
         } else {
+            let totalInUse = 0;
+            let totalMax = 0;
+            data.trunk_usage.forEach(function (t) {
+                totalInUse += Number(t.in_use || 0);
+                totalMax += Number(t.max || 0);
+            });
+            if (summary) summary.innerHTML = totalInUse + ' <span class="u-fs-13 u-fw-600 u-muted">/ ' + totalMax + '</span>';
             box.innerHTML = data.trunk_usage.map(function (t) {
                 const pct = t.max > 0 ? Math.min(100, Math.round(t.in_use * 100 / t.max)) : (t.in_use > 0 ? 100 : 0);
-                const txt = t.in_use + (t.max > 0 ? ' / ' + t.max : '') + (t.in_use === 0 ? ' · ' + labels.free : '');
+                const txt = t.in_use + (t.max > 0 ? ' / ' + t.max : '');
                 return '<div class="dash-trunk-row"><span class="dash-trunk-name">' + escapeHtml(t.title) + '</span>'
                     + '<span class="dash-trunk-bar"><span data-pct="' + pct + '"></span></span>'
                     + '<span class="dash-trunk-count">' + escapeHtml(txt) + '</span></div>';
@@ -73,6 +83,7 @@ function resetDashLayoutModal() {
             box.querySelectorAll('.dash-trunk-bar > span[data-pct]').forEach(function (bar) {
                 bar.style.width = bar.dataset.pct + '%';
             });
+            box.classList.remove('op-hidden');
         }
         const l = ensureDashLayout();
         if (l) l.scheduleMasonry();
