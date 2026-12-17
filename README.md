@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  📖 <a href="docs/README.md"><strong>Documentation</strong></a> · 🌐 <a href="https://aipbx.bid"><strong>Website: aipbx.bid</strong></a> · 🖥️ <a href="https://aipbx.bid/demo/"><strong>Live Demo</strong></a> · 📺 <a href="https://www.youtube.com/@aipbx"><strong>YouTube</strong></a> · 💬 <a href="https://www.reddit.com/r/AiPBX/"><strong>Reddit: r/AiPBX</strong></a>
+  📖 <a href="https://github.com/mahirgul/AiPBX/wiki"><strong>Wiki</strong></a> · 📄 <a href="docs/README.md"><strong>Docs</strong></a> · 🌐 <a href="https://aipbx.bid"><strong>Website: aipbx.bid</strong></a> · 🖥️ <a href="https://aipbx.bid/demo/"><strong>Live Demo</strong></a> · 📺 <a href="https://www.youtube.com/@aipbx"><strong>YouTube</strong></a> · 💬 <a href="https://www.reddit.com/r/AiPBX/"><strong>Reddit: r/AiPBX</strong></a>
 </p>
 
 <p align="center">
@@ -44,12 +44,12 @@
 
 **AiPBX** is a self-hosted enterprise phone system built on **native Asterisk 22** with built-in AI voice agents, call center, WebRTC, and unified communications — MIT licensed, with zero per-seat fees:
 
-- **Native Asterisk 22 + PJSIP** — extensions, trunks, IVR, time conditions, ring groups, conferences, BLF, parking, and T.38/G.711 fax.
-- **Built-in AI** — Cascade (Deepgram streaming STT → LLM → TTS) and Realtime voice agents (ARI/AudioSocket), appointment booking with clash checks, Knowledge Base RAG, local CPU TTS (EMA, Piper, Kokoro), voicemail summaries, call scoring, and a natural-language Dialplan Assistant.
-- **Call Center & Reports** — live queues, customizable multi-column masonry layouts (`/dashboard`, `/cc-agent`, `/cc-board`), breaks, callbacks, listen/whisper/barge, call journey timelines, and PDF/XLSX exports.
-- **Unified Communications** — in-browser WebRTC softphone (with attended transfer consultation & searchable target picker), SFU video meetings with guest links, always-on Go WebSocket chat with group voice/video calls and message deletion (`#15`), live Contacts & internal/external Favorites, website call widget + WordPress plugin (`#14`), and native Android & iOS apps.
+- **Native Asterisk 22 + PJSIP** — extensions, trunks, IVR, time conditions, ring groups, conferences, BLF, parking, T.38/G.711 fax, and bundled open-source [AiPBX-open-opus](https://github.com/mahirgul/AiPBX-open-opus) transcoder + G.729 support.
+- **Built-in AI** — Cascade (Deepgram streaming STT → LLM → TTS) and Realtime voice agents (ARI/AudioSocket, including European Portuguese `pt-PT`), appointment booking with clash checks, Knowledge Base RAG, local CPU TTS (EMA, Piper, Kokoro), voicemail summaries, call scoring, and a natural-language Dialplan Assistant.
+- **Call Center & Reports** — live queues, customizable 4-column KPI & masonry layouts with toggleable short card titles (`/dashboard`, `/cc-agent`, `/cc-board`), breaks, callbacks, listen/whisper/barge, call journey timelines, and PDF/XLSX exports.
+- **Unified Communications** — in-browser WebRTC softphone (with optional always-on header keypad, attended transfer consultation & searchable target picker), per-user Theme/Layout & profile photo upload in `/my-phone`, SFU video meetings with guest links, always-on Go WebSocket chat with group voice/video calls and message deletion (`#15`), live Contacts & internal/external Favorites, website call widget + WordPress plugin (`#14`), browser extension ([AiPBX-browser](https://github.com/mahirgul/AiPBX-browser)), and native Android & iOS apps.
 - **Single-Port Multiplexing** — Nginx ALPN/SNI on port `443` (or a custom HTTPS port) serves HTTPS, WebRTC (`WSS`), `TURNS`, and `SIP-TLS` cleanly behind strict firewalls, with Nginx `preread_buffer_size 32k;` supporting hybrid post-quantum key shares.
-- **Enterprise Auth & Integrations** — Google, Microsoft Entra ID, OIDC, SAML 2.0, LDAP, REST API v1 (OpenAPI 3.1), signed webhooks, Odoo, ERPNext/Frappe, and community plugins.
+- **Enterprise Auth & Integrations** — Google, Microsoft Entra ID, OIDC, SAML 2.0, LDAP, REST API v1 (OpenAPI 3.1), signed webhooks, Odoo, ERPNext/Frappe, and community plugins including **CardDAV** (`carddav-sync`) and **Exchange On-Premises EWS** (`exchange-ews-sync`).
 
 ---
 
@@ -58,10 +58,13 @@
 > 🖥️ **Live Demo:** [aipbx.bid/demo](https://aipbx.bid/demo/) (English, Türkçe, Deutsch — nothing to install).
 
 ```bash
-# 1. Install on Ubuntu Server 26.04 LTS+ (x86_64 or arm64)
+# 1. Standard install on Ubuntu Server 26.04 LTS+ (x86_64 or arm64)
 curl -fsSL aipbx.bid/i | sudo bash
 
-# 2. View generated admin credentials
+# Optional hardened install (keeps SIP 5060/5061 closed and hides credentials from stdout)
+curl -fsSL aipbx.bid/i | sudo bash -s -- --secure
+
+# 2. View generated admin credentials (root:root 600)
 sudo cat /root/aipbx-credentials.txt
 ```
 
@@ -98,8 +101,8 @@ Updates can also be triggered from **System → System Update** in the portal.
 - **Desk Phone Provisioning:** Auto-discovery (`aipbx-phone-discovery`), zero-touch extension pool, and provisioning for Yealink, Fanvil, Grandstream, Snom, Gigaset, and Cisco (including SCCP-to-SIP & CallManager XML), phonebook/LDAP, and Yealink OpenVPN packages.
 - **Diagnostics & Health:** Live `.pcap` SIP capture + interactive ladder diagrams (`aipbx-signaling`), one-click masked diagnostic bundle (`aipbx-diag`), RTCP call quality, 28 automated health checks (including post-quantum TLS `tls_pqc`, encrypted remote backups, and opt-in desk-phone registration checks), and failed-registration alarms.
 - **Privacy & Compliance (`/privacy`):** Opt-in presets for KVKK, GDPR, HIPAA, PCI-DSS, FCC/CCPA; pre-call DTMF opt-in/opt-out, periodic recording beep, PII redaction, retention purge, SAR export / erasure, and Cloud AI lock. See [docs/privacy.md](docs/privacy.md).
-- **Security & Optional PQC:** TOTP 2FA, WebAuthn Passkeys, SSO (Google, Microsoft, OIDC, SAML 2.0), RBAC, Fail2ban (following custom SIP ports), Let's Encrypt certificates, configurable Post-Quantum Cryptography (`X25519MLKEM768` hybrid TLS, PQ `age` offsite backups, WireGuard PSK rotation, per-transport `tlsv1_3` SIP-TLS), containerless per-plugin `systemd` + Unix-socket isolation, `SecretBox` encryption at rest, systemd Apache sandboxing, and `aipbx-priv` least-privilege helper. See [docs/post-quantum-cryptography.md](docs/post-quantum-cryptography.md) and [docs/plugin-isolation.md](docs/plugin-isolation.md).
-- **24 Languages:** Full portal parity across 24 languages (`8,273` keys) plus complete Turkish Asterisk prompt packs (`asterisk-core-sounds-tr`).
+- **Security & Optional PQC:** TOTP 2FA, WebAuthn Passkeys, SSO (Google, Microsoft, OIDC, SAML 2.0), RBAC, Fail2ban (following custom SIP ports), Let's Encrypt certificates, hardened `--secure` installer mode, dedicated least-privilege `aipbx_chat` MariaDB user, DNS-pinned outbound HTTP (`CURLOPT_RESOLVE`), coturn peer restrictions/quotas with DDNS NAT sync, configurable Post-Quantum Cryptography (`X25519MLKEM768` hybrid TLS, PQ `age` offsite backups, WireGuard PSK rotation, per-transport `tlsv1_3` SIP-TLS), containerless per-plugin `systemd` + Unix-socket isolation, `SecretBox` encryption at rest, systemd Apache sandboxing, and `aipbx-priv` least-privilege helper. See [docs/post-quantum-cryptography.md](docs/post-quantum-cryptography.md) and [docs/plugin-isolation.md](docs/plugin-isolation.md).
+- **24 Languages:** Full portal parity across 24 languages (`8,292` keys) plus complete Turkish Asterisk prompt packs (`asterisk-core-sounds-tr`).
 
 ---
 
