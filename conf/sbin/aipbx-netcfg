@@ -544,7 +544,7 @@ def cmd_do_confirm(_args):
         run(['systemctl', 'try-restart', 'coturn'])
 
 
-def coturn_conf(text, ips, route_ip):
+def coturn_conf(text, ips, route_ip, public_ips=()):
     """coturn only serves the addresses it saw when it started, and may relay only to this
     server's own: both follow the cards. A relay address still on the server stays."""
     lines = text.split('\n')
@@ -553,7 +553,7 @@ def coturn_conf(text, ips, route_ip):
     for line in lines:
         if line.startswith('allowed-peer-ip='):
             if not placed:
-                out += ['allowed-peer-ip=' + ip for ip in ips]
+                out += ['allowed-peer-ip=' + ip for ip in dict.fromkeys([*ips, *public_ips])]
                 placed = True
         elif line.startswith('relay-ip=') and line.split('=', 1)[1] not in ips and route_ip:
             out.append('relay-ip=' + route_ip)
@@ -587,7 +587,19 @@ def refresh_coturn():
     route = re.search(r'\bsrc (\S+)', run(['ip', '-4', 'route', 'get', '1.1.1.1']).stdout or '')
     if not ips:
         return False
-    new = coturn_conf(text, ips, route.group(1) if route else (ips[0] if ips else ''))
+    nat = run(['mysql', '-N', '-B', 'asterisk', '-e',
+               "SELECT setting_value FROM sys_settings WHERE setting_key IN ('pjsip_external_ip','pjsip_external_media_ip') ORDER BY setting_key"])
+    if nat.returncode != 0:
+        return False  # Keep the installed allowlist while MariaDB is unavailable.
+    public_ips = []
+    for value in nat.stdout.splitlines():
+        try:
+            address = ipaddress.ip_address(value.strip())
+        except ValueError:
+            continue
+        if address.is_global:
+            public_ips.append(str(address))
+    new = coturn_conf(text, ips, route.group(1) if route else ips[0], public_ips)
     if new == text:
         return False
     fd, path = tempfile.mkstemp(prefix='turnserver.conf.', dir=os.path.dirname(COTURN_CONF))

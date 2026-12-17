@@ -112,6 +112,12 @@ class Coturn(unittest.TestCase):
     def test_nothing_changes_when_the_addresses_are_the_same(self):
         self.assertEqual(nc.coturn_conf(self.CONF, ['10.0.0.1', '10.0.0.2'], '10.0.0.2'), self.CONF)
 
+    def test_coturn_preserves_configured_nat_peers_without_selecting_one_as_local_relay(self):
+        out = nc.coturn_conf(self.CONF, ['10.0.0.1', '10.0.0.2'], '10.0.0.2', ['192.0.2.8', '2001:db8::8'])
+        self.assertIn('allowed-peer-ip=192.0.2.8', out)
+        self.assertIn('allowed-peer-ip=2001:db8::8', out)
+        self.assertNotIn('relay-ip=192.0.2.8', out)
+
     def test_a_new_card_is_allowed_and_the_relay_stays(self):
         out = nc.coturn_conf(self.CONF, ['10.0.0.1', '10.0.0.2', '192.168.7.1'], '10.0.0.2')
         self.assertIn('relay-ip=10.0.0.1\n', out)
