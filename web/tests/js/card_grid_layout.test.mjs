@@ -59,11 +59,11 @@ test('corrupt JSON in storage falls back to the defaults', () => {
     layout.apply();
     assert.ok(grid.classList.contains('cc-cols-2'));
     assert.deepEqual(order(grid), ORDER);
-    assert.equal(grid.classList.contains('cc-show-titles'), false);
+    assert.equal(grid.classList.contains('cc-show-titles'), true);
 });
 
-test('showTitles toggle defaults to false and applies cc-show-titles when enabled', () => {
-    const { grid, layout } = setup({ cols: 4, showTitles: true });
+test('showTitles toggle defaults to true and hides titles when explicitly disabled', () => {
+    const { grid, layout } = setup({ cols: 4, showTitles: false });
     layout.apply();
-    assert.ok(grid.classList.contains('cc-show-titles'));
+    assert.equal(grid.classList.contains('cc-show-titles'), false);
 });
