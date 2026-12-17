@@ -186,8 +186,8 @@ $make('Trunk "Example SIP Provider" (inactive: fill in your provider)', fn() => 
     'trunk_name' => 'example_provider', 'title' => 'Example SIP Provider', 'ip_address' => 'sip.example.com', 'port' => 5060,
     'transport' => 'udp', 'is_active' => 0, 'registration_enabled' => 0, 'auth_username' => '', 'auth_password' => '',
 ]));
-$make('Outbound route "Outbound calls (example)"', fn() => RouteService::saveOutboundRoute($csrf + [
-    'route_name' => 'Outbound calls (example)', 'match_pattern' => '_0X.', 'trunk_name' => ['example_provider'],
+$make('Outbound route "Outbound calls (example)" (inactive: enable after configuring trunk)', fn() => RouteService::saveOutboundRoute($csrf + [
+    'route_name' => 'Outbound calls (example)', 'match_pattern' => '_0X.', 'trunk_name' => ['example_provider'], 'is_active' => 0,
 ]));
 
 // --- Phonebook, chat, video meeting -------------------------------------------------------------
