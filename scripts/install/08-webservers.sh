@@ -298,9 +298,13 @@ if [[ "${ADMIN_EXISTS:-0}" -eq 0 ]]; then
 EOF
     ok "Admin user created"
 else
-    mysql asterisk <<EOF 2>/dev/null || true
+    mysql asterisk <<EOF || error "Could not update the existing admin password"
     UPDATE sys_users SET password_hash='${ADMIN_HASH}' WHERE username='admin';
 EOF
+    # Reinstalling a partial setup preserves the existing SIP account. Keep
+    # the root-only credential receipt consistent with the stored SIP password.
+    ADMIN_SIP_PASS="$(mysql --raw -N -B asterisk -e "SELECT COALESCE(sip_password, '') FROM sys_users WHERE username='admin' LIMIT 1")" \
+        || error "Could not read the existing admin SIP credential"
     ok "Admin password updated in existing database"
 fi
 fi   # install mode — the admin password is never touched on upgrade

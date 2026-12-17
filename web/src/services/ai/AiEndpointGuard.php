@@ -81,7 +81,8 @@ final class AiEndpointGuard
         return false;
     }
 
-    public static function assertSafeEndpoint(string $url, bool $allowPrivate): void
+    /** @return list<string> cURL resolve entries for the validated connection. */
+    public static function validatedResolve(string $url, bool $allowPrivate): array
     {
         $host = self::extractNormalizedHost($url);
         if (self::isBlockedHost($host, $allowPrivate)) {
@@ -91,7 +92,7 @@ final class AiEndpointGuard
             if (self::isBlockedIp($host, $allowPrivate)) {
                 throw new CloudAiException(t('ai_cloud.err_base_url'));
             }
-            return;
+            return [];
         }
         $ips = [];
         $records = @dns_get_record($host, DNS_A | DNS_AAAA);
@@ -110,11 +111,18 @@ final class AiEndpointGuard
                 $ips = $v4s;
             }
         }
+        if ($ips === []) {
+            throw new CloudAiException(t('ai_cloud.err_base_url'));
+        }
         foreach ($ips as $ip) {
             if (self::isBlockedIp($ip, $allowPrivate)) {
                 throw new CloudAiException(t('ai_cloud.err_base_url'));
             }
         }
+        $port = parse_url($url, PHP_URL_PORT) ?? (parse_url($url, PHP_URL_SCHEME) === 'https' ? 443 : 80);
+        $connectHost = (string) parse_url($url, PHP_URL_HOST);
+        $addresses = array_map(static fn (string $ip): string => str_contains($ip, ':') ? '[' . $ip . ']' : $ip, array_unique($ips));
+        return [$connectHost . ':' . $port . ':' . implode(',', $addresses)];
     }
 
     /**

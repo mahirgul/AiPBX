@@ -9,6 +9,11 @@
 #   cd /opt/aipbx
 #   sudo bash install.sh
 #
+# Hardened install mode:
+#   sudo bash install.sh --secure   (or AIPBX_SECURE=1)
+#   Keeps direct SIP ports (5060/5061) closed until trusted peers are allowed,
+#   and keeps bootstrap passwords out of terminal stdout (root-only file only).
+#
 # Upgrade mode (used by `aipbx-update`, can also be run by hand):
 #   sudo bash install.sh --upgrade
 #   Re-applies every system step of the checked-out version WITHOUT generating
@@ -316,13 +321,15 @@ stream_bounded() {
     esac
 }
 
-# --- Mode: fresh install (default) or --upgrade ---
+# --- Mode: fresh install (default), --secure, --reinstall, or --upgrade ---
 AIPBX_MODE=install
+AIPBX_SECURE="${AIPBX_SECURE:-0}"
 for arg in "$@"; do
     case "$arg" in
         --upgrade) AIPBX_MODE=upgrade ;;
         --reinstall) AIPBX_REINSTALL=1 ;;
-        *) error "Unknown argument: $arg (supported: --upgrade, --reinstall)" ;;
+        --secure) AIPBX_SECURE=1 ;;
+        *) error "Unknown argument: $arg (supported: --upgrade, --reinstall, --secure)" ;;
     esac
 done
 if [[ "$AIPBX_MODE" == "upgrade" && ! -f /etc/ai-pbx.env ]]; then
@@ -344,6 +351,7 @@ if [[ "$AIPBX_MODE" == "install" && -f /etc/ai-pbx.env && "${AIPBX_REINSTALL:-0}
     exit 1
 fi
 is_upgrade() { [[ "$AIPBX_MODE" == "upgrade" ]]; }
+is_secure() { [[ "${AIPBX_SECURE:-0}" == "1" ]]; }
 # A value for inside '...' in SQL: a password an admin set may hold a quote or a backslash.
 sql_q() { local v="${1//\\/\\\\}"; printf '%s' "${v//\'/\'\'}"; }
 
