@@ -403,6 +403,33 @@
             .catch(() => {});
     }
 
+    function findMatchingNavLink(links, currentPath) {
+        let exact = null;
+        let bestPrefix = null;
+        let bestLen = -1;
+        links.forEach(link => {
+            let linkPath;
+            try {
+                linkPath = new URL(link.href, window.location.origin).pathname;
+            } catch (_) {
+                return;
+            }
+            const extra = (link.dataset.matchPaths || '').split(',').filter(Boolean);
+            if (linkPath === currentPath || extra.includes(currentPath)) {
+                exact = link;
+                return;
+            }
+            const candidates = extra.length ? extra : [linkPath];
+            for (const p of candidates) {
+                if (p.length > 1 && currentPath.startsWith(p + '/') && p.length > bestLen) {
+                    bestPrefix = link;
+                    bestLen = p.length;
+                }
+            }
+        });
+        return exact || bestPrefix;
+    }
+
     function updateActiveSidebarNav(url) {
         const parsedUrl = new URL(url, window.location.origin);
         const currentPath = parsedUrl.pathname;
@@ -418,17 +445,23 @@
             closeMobileSidebar();
         }
 
-        let activeGroup = null;
+        const matchedNav = findMatchingNavLink(navLinks, currentPath);
+        const activeGroup = matchedNav ? matchedNav.closest('.nav-group') : null;
 
         navLinks.forEach(link => {
-            const linkPath = new URL(link.href, window.location.origin).pathname;
-            if (linkPath === currentPath) {
-                link.classList.add('active');
-                activeGroup = link.closest('.nav-group');
-            } else {
-                link.classList.remove('active');
-            }
+            link.classList.toggle('active', link === matchedNav);
         });
+
+        // Sync horizontal topbar nav when nav_menu widget is placed in header/footer
+        const topbarLinks = document.querySelectorAll('.topbar-nav-menu .topbar-nav-item');
+        if (topbarLinks.length) {
+            const matchedTop = findMatchingNavLink(topbarLinks, currentPath);
+            topbarLinks.forEach(link => link.classList.toggle('active', link === matchedTop));
+            const topGroup = matchedTop ? matchedTop.closest('.topbar-nav-group') : null;
+            document.querySelectorAll('.topbar-nav-group').forEach(g => {
+                g.classList.toggle('has-active', g === topGroup);
+            });
+        }
 
         // Open active group only if sidebar is expanded, close all other groups for clean accordion state
         const sidebar = document.getElementById('app-sidebar');
