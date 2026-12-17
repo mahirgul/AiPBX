@@ -49,7 +49,7 @@
 - **Call Center & Reports** — live queues, customizable 4-column KPI & masonry layouts with toggleable short card titles (`/dashboard`, `/cc-agent`, `/cc-board`), breaks, callbacks, listen/whisper/barge, call journey timelines, and PDF/XLSX exports.
 - **Unified Communications** — in-browser WebRTC softphone (with optional always-on header keypad, attended transfer consultation & searchable target picker), per-user Theme/Layout & profile photo upload in `/my-phone`, SFU video meetings with guest links, always-on Go WebSocket chat with group voice/video calls and message deletion (`#15`), live Contacts & internal/external Favorites, website call widget + WordPress plugin (`#14`), browser extension ([AiPBX-browser](https://github.com/mahirgul/AiPBX-browser)), and native Android & iOS apps.
 - **Single-Port Multiplexing** — Nginx ALPN/SNI on port `443` (or a custom HTTPS port) serves HTTPS, WebRTC (`WSS`), `TURNS`, and `SIP-TLS` cleanly behind strict firewalls, with Nginx `preread_buffer_size 32k;` supporting hybrid post-quantum key shares.
-- **Enterprise Auth & Integrations** — Google, Microsoft Entra ID, OIDC, SAML 2.0, LDAP, REST API v1 (OpenAPI 3.1), signed webhooks, Odoo, ERPNext/Frappe, and community plugins including **CardDAV** (`carddav-sync`) and **Exchange On-Premises EWS** (`exchange-ews-sync`).
+- **Enterprise Auth & Integrations** — Google, Microsoft Entra ID, OIDC, SAML 2.0, LDAP, REST API v1 (OpenAPI 3.1), signed webhooks (with edit UI and CDR DID fields), Odoo, ERPNext/Frappe, and community plugins including **CardDAV** (`carddav-sync`), **Exchange On-Premises EWS** (`exchange-ews-sync`), and **WSS Voice Bridge** (`wss-voice-bridge`).
 
 ---
 
