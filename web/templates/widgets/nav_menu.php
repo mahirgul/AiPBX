@@ -55,7 +55,7 @@ if ($_slot_orientation === 'horizontal'):
         </button>
         <div class="topbar-nav-dropdown">
             <?php foreach ($items as $item): ?>
-                <a href="<?php echo $item['href']; ?>" class="topbar-nav-item <?php echo $is_active($item) ? 'active' : ''; ?>" onclick="onTopbarNavItemClick(this)">
+                <a href="<?php echo $item['href']; ?>"<?php echo uiNavMatchPathsAttr($item); ?> class="topbar-nav-item <?php echo $is_active($item) ? 'active' : ''; ?>" onclick="onTopbarNavItemClick(this)">
                     <?php echo $sidebar_icon($item); ?>
                     <span><?php echo $sidebar_label($item['label']); ?><?php echo !empty($item['experimental']) ? ' ' . uiExperimentalBadge() : ''; ?></span>
                 </a>
@@ -186,7 +186,7 @@ else:
                 <ul class="nav-submenu">
                     <?php foreach ($items as $item): ?>
                         <li>
-                            <a href="<?php echo $item['href']; ?>" class="nav-link <?php echo $is_active($item) ? 'active' : ''; ?>" title="<?php echo $sidebar_label($item['title'] ?? $item['label']); ?>">
+                            <a href="<?php echo $item['href']; ?>"<?php echo uiNavMatchPathsAttr($item); ?> class="nav-link <?php echo $is_active($item) ? 'active' : ''; ?>" title="<?php echo $sidebar_label($item['title'] ?? $item['label']); ?>">
                                 <?php echo $sidebar_icon($item); ?> <span class="nav-text"><?php echo $sidebar_label($item['label']); ?><?php echo !empty($item['experimental']) ? ' ' . uiExperimentalBadge() : ''; ?></span>
                             </a>
                         </li>

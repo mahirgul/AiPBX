@@ -149,6 +149,40 @@ function uiExperimentalBadge(): string {
         . htmlspecialchars(t('common.experimental')) . '</span>';
 }
 
+/**
+ * Builds the `data-match-paths` attribute for a nav link so SPA navigation
+ * keeps the parent sidebar/topbar item & group active on sibling/child routes
+ * (e.g. /mail-templates -> /mail-settings, /outbound-routes -> /did-routes).
+ * Derived once from src/routes.php (single source of truth).
+ */
+function uiNavMatchPathsAttr(array $item): string {
+    static $pathsByModule = null;
+    if ($pathsByModule === null) {
+        $pathsByModule = [];
+        $routesFile = __DIR__ . '/routes.php';
+        if (is_file($routesFile)) {
+            foreach ((array) require $routesFile as $rPath => $rTarget) {
+                if (is_array($rTarget) && !empty($rTarget['module'])) {
+                    $pathsByModule[$rTarget['module']][] = (string) $rPath;
+                }
+            }
+        }
+    }
+    $paths = [(string) ($item['href'] ?? '')];
+    foreach ((array) ($item['pages'] ?? []) as $p) {
+        foreach ($pathsByModule[$p] ?? [] as $rp) {
+            if (!in_array($rp, $paths, true)) {
+                $paths[] = $rp;
+            }
+        }
+    }
+    $paths = array_values(array_filter($paths, static fn(string $v): bool => $v !== ''));
+    if (count($paths) <= 1) {
+        return '';
+    }
+    return ' data-match-paths="' . htmlspecialchars(implode(',', $paths), ENT_QUOTES) . '"';
+}
+
 function uiPageHeaderActions(): string {
     $help = (string) ($GLOBALS['uiPageHeaderHelp'] ?? '');
     return '</div><div class="page-actions">' . ($help !== '' ? uiHelpButton($help) : '');
