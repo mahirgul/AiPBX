@@ -38,7 +38,7 @@ class PhoneProvisionService
     public const SETTINGS = [
         'provision_transport' => 'udp',
         'provision_srtp' => '0',
-        'provision_codecs' => 'g722,pcma,pcmu,opus',
+        'provision_codecs' => 'g722,pcma,pcmu',
         'provision_ntp' => 'pool.ntp.org',
         'provision_timezone' => '',
         'provision_language' => 'en',

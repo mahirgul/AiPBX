@@ -337,6 +337,12 @@ else
     warn "G.729 codec unavailable. For manual installation, run: sudo aipbx-codec-g729 install"
 fi
 
+if APT_LOCK_WAIT="$APT_LOCK_WAIT" /usr/local/sbin/aipbx-codec-opus install; then
+    ok "Open-source Opus transcoder (AiPBX-open-opus) available"
+else
+    warn "Patched Opus transcoder unavailable (using stock module). Manual install: sudo aipbx-codec-opus install"
+fi
+
 systemctl restart aipbx-webhook-worker.service 2>/dev/null || true
 systemctl restart aipbx-call-events.service 2>/dev/null || true
 

@@ -463,6 +463,7 @@ install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-readdress" /usr/lo
 install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-sounds" /usr/local/sbin/aipbx-sounds
 # G.729 helper. The Asterisk step uses it after the service is up.
 install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-codec-g729" /usr/local/sbin/aipbx-codec-g729
+install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-codec-opus" /usr/local/sbin/aipbx-codec-opus
 
 # Runtime of the local AI service (AI → Local models, step 11); the portal
 # calls it through aipbx-priv.
