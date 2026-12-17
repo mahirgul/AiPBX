@@ -166,19 +166,37 @@ function handleHeaderQuickDialInput(val) {
         return;
     }
 
-    selectedAutocompleteIndex = -1;
+    selectedAutocompleteIndex = 0;
     let html = "";
-    matches.forEach((item) => {
-        const safeName = escapeHtml(item.full_name);
+    matches.forEach((item, idx) => {
+        const rawName = (item.full_name || item.extension || "").trim();
+        const safeName = escapeHtml(rawName);
         const safeExt = escapeJsAttr(item.extension);
-        html += `<div class="header-autocomplete-item" data-ext="${safeExt}" onclick="selectHeaderAutocomplete('${safeExt}')">
-            <strong>${safeName}</strong>
-            <span>${safeExt}</span>
+        const parts = rawName.split(/\s+/).filter(Boolean);
+        const initials = parts.length >= 2
+            ? (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
+            : rawName.slice(0, 2).toUpperCase();
+        const safeInit = escapeHtml(initials || "#");
+        const isFirst = idx === 0;
+        html += `<div class="header-autocomplete-item${isFirst ? ' selected' : ''}" role="option" aria-selected="${isFirst ? 'true' : 'false'}" data-ext="${safeExt}" data-idx="${idx}" onmouseenter="hoverHeaderAutocompleteItem(${idx})" onclick="selectHeaderAutocomplete('${safeExt}')">
+            <span class="header-autocomplete-main">
+                <span class="header-autocomplete-avatar">${safeInit}</span>
+                <span class="header-autocomplete-name">${safeName}</span>
+            </span>
+            <span class="header-autocomplete-ext">${safeExt}</span>
         </div>`;
     });
 
+    dropdown.setAttribute("role", "listbox");
     dropdown.innerHTML = html;
     dropdown.style.display = "block";
+}
+
+function hoverHeaderAutocompleteItem(idx) {
+    const dropdown = document.getElementById("header-autocomplete-dropdown");
+    if (!dropdown) return;
+    selectedAutocompleteIndex = idx;
+    highlightHeaderAutocompleteItem(dropdown.querySelectorAll(".header-autocomplete-item"), false);
 }
 
 function selectHeaderAutocomplete(ext) {
@@ -197,14 +215,24 @@ function handleHeaderQuickDialKeydown(e) {
     if (e.key === "ArrowDown") {
         if (items.length > 0 && isVisible) {
             e.preventDefault();
-            selectedAutocompleteIndex = (selectedAutocompleteIndex + 1) % items.length;
-            highlightHeaderAutocompleteItem(items);
+            selectedAutocompleteIndex = selectedAutocompleteIndex < 0 ? 0 : (selectedAutocompleteIndex + 1) % items.length;
+            highlightHeaderAutocompleteItem(items, true);
         }
     } else if (e.key === "ArrowUp") {
         if (items.length > 0 && isVisible) {
             e.preventDefault();
-            selectedAutocompleteIndex = (selectedAutocompleteIndex - 1 + items.length) % items.length;
-            highlightHeaderAutocompleteItem(items);
+            selectedAutocompleteIndex = selectedAutocompleteIndex <= 0 ? items.length - 1 : selectedAutocompleteIndex - 1;
+            highlightHeaderAutocompleteItem(items, true);
+        }
+    } else if (e.key === "Tab") {
+        if (isVisible && items.length > 0 && selectedAutocompleteIndex >= 0 && items[selectedAutocompleteIndex]) {
+            const input = document.getElementById("header-quick-dial-input");
+            const targetExt = items[selectedAutocompleteIndex].getAttribute("data-ext");
+            if (targetExt && input) {
+                e.preventDefault();
+                input.value = targetExt;
+                dropdown.style.display = "none";
+            }
         }
     } else if (e.key === "Enter") {
         e.preventDefault();
@@ -213,7 +241,7 @@ function handleHeaderQuickDialKeydown(e) {
             let targetExt = "";
             if (selectedAutocompleteIndex >= 0 && items[selectedAutocompleteIndex]) {
                 targetExt = items[selectedAutocompleteIndex].getAttribute("data-ext");
-            } else if (selectedAutocompleteIndex === -1 && items[0]) {
+            } else if (items[0]) {
                 targetExt = items[0].getAttribute("data-ext");
             }
             if (targetExt && input) {
@@ -227,12 +255,13 @@ function handleHeaderQuickDialKeydown(e) {
     }
 }
 
-function highlightHeaderAutocompleteItem(items) {
+function highlightHeaderAutocompleteItem(items, scrollIntoView) {
     items.forEach((item, idx) => {
-        if (idx === selectedAutocompleteIndex) {
-            item.classList.add("selected");
-        } else {
-            item.classList.remove("selected");
+        const active = idx === selectedAutocompleteIndex;
+        item.classList.toggle("selected", active);
+        item.setAttribute("aria-selected", active ? "true" : "false");
+        if (active && scrollIntoView && typeof item.scrollIntoView === "function") {
+            item.scrollIntoView({ block: "nearest" });
         }
     });
 }
