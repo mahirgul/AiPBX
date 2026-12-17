@@ -1929,7 +1929,7 @@ return [
     'sidebar.group_dashboard' => 'Panel',
     'sidebar.item_dashboard_overview' => 'Übersicht',
     'sidebar.item_my_phone' => 'Mein Telefon',
-    'sidebar.item_contacts' => 'Kontakte & Favoriten',
+    'sidebar.item_contacts' => 'Kontakte',
     'sidebar.item_reminders' => 'Erinnerungen',
     'sidebar.item_chat' => 'Chat',
     'sidebar.item_cdr_reports' => 'Berichte',

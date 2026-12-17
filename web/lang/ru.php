@@ -1929,7 +1929,7 @@ return [
     'sidebar.group_dashboard' => 'Панель',
     'sidebar.item_dashboard_overview' => 'Обзор',
     'sidebar.item_my_phone' => 'Мой телефон',
-    'sidebar.item_contacts' => 'Контакты и избранное',
+    'sidebar.item_contacts' => 'Контакты',
     'sidebar.item_reminders' => 'Напоминания',
     'sidebar.item_chat' => 'Чат',
     'sidebar.item_cdr_reports' => 'Отчёты',

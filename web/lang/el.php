@@ -1929,7 +1929,7 @@ return [
     'sidebar.group_dashboard' => 'Πάνελ',
     'sidebar.item_dashboard_overview' => 'Επισκόπηση',
     'sidebar.item_my_phone' => 'Το τηλέφωνό μου',
-    'sidebar.item_contacts' => 'Επαφές & Αγαπημένα',
+    'sidebar.item_contacts' => 'Επαφές',
     'sidebar.item_reminders' => 'Υπενθυμίσεις',
     'sidebar.item_chat' => 'Συνομιλία',
     'sidebar.item_cdr_reports' => 'Αναφορές',
