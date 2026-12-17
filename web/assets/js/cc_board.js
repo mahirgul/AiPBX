@@ -52,14 +52,22 @@ function moveBoardPage(kind, delta) {
 function ensureBoardLayout() {
     if (!ccBoardLayout && window.CardGridLayout) {
         ccBoardLayout = window.CardGridLayout.create({
-            storageKey: 'aipbx_cc_board_layout_v1',
+            storageKey: 'aipbx_cc_board_layout_v2',
             gridId: 'cc-board-cards',
             modalId: 'ccBoardLayoutModal',
             colsWrapId: 'cc-board-layout-cols',
             listId: 'cc-board-order-list',
-            defaultCols: 2,
-            defaultOrder: ['kpi_bar', 'waiting_calls', 'agents', 'qa_review'],
-            defaultSpans: { kpi_bar: 2, waiting_calls: 1, agents: 1, qa_review: 2 },
+            defaultCols: 4,
+            defaultOrder: [
+                'kpi_waiting', 'kpi_answered', 'kpi_missed', 'kpi_abandoned',
+                'kpi_avg_wait', 'kpi_avg_talk', 'kpi_agents', 'kpi_sla',
+                'waiting_calls', 'agents', 'qa_review'
+            ],
+            defaultSpans: {
+                kpi_waiting: 1, kpi_answered: 1, kpi_missed: 1, kpi_abandoned: 1,
+                kpi_avg_wait: 1, kpi_avg_talk: 1, kpi_agents: 1, kpi_sla: 1,
+                waiting_calls: 2, agents: 2, qa_review: 4
+            },
             onSave: () => loadAllBoardData()
         });
     }

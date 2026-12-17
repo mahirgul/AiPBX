@@ -34,81 +34,85 @@
         <?php echo uiHelpBoxOpen('ccBoardHelpBox', t('common.module_guide')); ?><?php echo t('cc_board.subtitle'); ?><?php echo uiHelpBoxClose(); ?>
     </div>
 
-    <div id="cc-board-cards" class="cc-agent-grid cc-cols-2">
-        <!-- 1. KPI summary strip -->
-        <div class="cc-agent-card cc-board-kpi-wrap" data-card-id="kpi_bar" data-card-label="<?php echo h(t('cc_board.card_kpi')); ?>">
-            <div class="cc-board-kpi-grid u-d-grid u-gtc-repeat-auto-fit-minmax-190-1fr u-gap-12">
-                <!-- Waiting calls -->
-                <div class="card cc-kpi-card u-mb-0">
-                    <div class="cc-kpi-top">
-                        <span class="cc-card-ico is-danger"><i class="fas fa-phone-volume"></i></span>
-                        <span class="cc-board-label"><?php echo t('cc_board.waiting_call'); ?></span>
-                    </div>
-                    <div class="u-d-flex u-ai-baseline u-gap-8 u-mt-8">
-                        <div class="cc-board-val-compact u-danger" id="board-waiting-calls">0</div>
-                        <span class="u-fs-11 u-muted u-ml-auto"><?php echo t('cc_board.max'); ?>: <span class="u-mono u-fw-700 u-text-main" id="board-max-wait">00:00</span></span>
-                    </div>
+    <div id="cc-board-cards" class="cc-agent-grid cc-cols-4">
+        <!-- 1. Individual KPI cards (icon + tooltip header, same layout as /dashboard) -->
+        <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_waiting" data-card-label="<?php echo h(t('cc_board.waiting_call')); ?>">
+            <div class="u-flex-between u-ai-center u-gap-10">
+                <span class="cc-card-ico is-danger" data-tip="<?php echo h(t('cc_board.waiting_call')); ?>" data-tip-tap="1" aria-label="<?php echo h(t('cc_board.waiting_call')); ?>"><i class="fas fa-phone-volume" aria-hidden="true"></i></span>
+                <div class="u-ta-right">
+                    <div class="cc-board-val-compact u-danger" id="board-waiting-calls">0</div>
+                    <div class="u-fs-11 u-muted" data-tip="<?php echo h(t('cc_board.max')); ?>" data-tip-tap="1"><?php echo t('cc_board.max'); ?>: <span class="u-mono u-fw-700 u-text-main" id="board-max-wait">00:00</span></div>
                 </div>
+            </div>
+        </div>
 
-                <!-- Answered / total calls -->
-                <div class="card cc-kpi-card u-mb-0">
-                    <div class="cc-kpi-top">
-                        <span class="cc-card-ico is-ok"><i class="fas fa-phone-alt"></i></span>
-                        <span class="cc-board-label"><?php echo t('cc_board.answered_call'); ?> / <?php echo t('cc_board.total_call'); ?></span>
-                    </div>
-                    <div class="u-d-flex u-ai-baseline u-gap-6 u-mt-8">
+        <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_answered" data-card-label="<?php echo h(t('cc_board.answered_call')); ?>">
+            <div class="u-flex-between u-ai-center u-gap-10">
+                <span class="cc-card-ico is-ok" data-tip="<?php echo h(t('cc_board.answered_call')); ?> / <?php echo h(t('cc_board.total_call')); ?>" data-tip-tap="1" aria-label="<?php echo h(t('cc_board.answered_call')); ?>"><i class="fas fa-phone-alt" aria-hidden="true"></i></span>
+                <div class="u-ta-right">
+                    <div>
                         <span class="cc-board-val-compact u-c-secondary" id="board-answered-calls">0</span>
                         <span class="u-fs-13 u-muted u-fw-700">/ <span id="board-total-calls">0</span></span>
-                        <span class="badge badge-success u-fs-11 u-p-2-8 u-ml-auto"><span id="board-answered-rate"><?php echo htmlspecialchars(formatPct(0)); ?></span></span>
                     </div>
+                    <div class="u-mt-2"><span class="badge badge-success u-fs-11 u-p-2-8"><span id="board-answered-rate"><?php echo htmlspecialchars(formatPct(0)); ?></span></span></div>
                 </div>
+            </div>
+        </div>
 
-                <!-- Lost calls (missed & abandoned) -->
-                <div class="card cc-kpi-card u-mb-0">
-                    <div class="cc-kpi-top">
-                        <span class="cc-card-ico is-warn"><i class="fas fa-phone-slash"></i></span>
-                        <span class="cc-board-label"><?php echo t('cc_board.missed_call'); ?> / <?php echo t('cc_board.abandoned_call'); ?></span>
-                    </div>
-                    <div class="u-d-flex u-ai-baseline u-gap-6 u-mt-8">
-                        <span class="cc-board-val-compact u-danger" id="board-missed-calls">0</span>
-                        <span class="u-fs-13 u-muted u-fw-700">/</span>
-                        <span class="cc-board-val-compact u-warning" id="board-abandoned-calls">0</span>
-                        <span class="u-fs-11 u-muted u-ml-auto"><?php echo t('cc_board.abandon'); ?>: <span id="board-abandon-rate"><?php echo htmlspecialchars(formatPct(0)); ?></span></span>
-                        <span id="board-missed-rate" class="op-hidden">0</span>
-                    </div>
+        <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_missed" data-card-label="<?php echo h(t('cc_board.missed_call')); ?>">
+            <div class="u-flex-between u-ai-center u-gap-10">
+                <span class="cc-card-ico is-danger" data-tip="<?php echo h(t('cc_board.missed_call')); ?>" data-tip-tap="1" aria-label="<?php echo h(t('cc_board.missed_call')); ?>"><i class="fas fa-phone-slash" aria-hidden="true"></i></span>
+                <div class="u-ta-right">
+                    <div class="cc-board-val-compact u-danger" id="board-missed-calls">0</div>
+                    <span id="board-missed-rate" class="op-hidden">0</span>
                 </div>
+            </div>
+        </div>
 
-                <!-- Durations (average wait / talk) -->
-                <div class="card cc-kpi-card u-mb-0">
-                    <div class="cc-kpi-top">
-                        <span class="cc-card-ico"><i class="fas fa-stopwatch"></i></span>
-                        <span class="cc-board-label"><?php echo t('cc_board.avg_wait'); ?> / <?php echo t('cc_board.avg_talk'); ?></span>
-                    </div>
-                    <div class="u-d-flex u-ai-baseline u-gap-6 u-mt-8">
-                        <span class="cc-board-val-compact u-mono u-text-main" id="board-avg-wait">00:00</span>
-                        <span class="u-fs-13 u-muted">/</span>
-                        <span class="u-fs-16 u-fw-700 u-mono u-text-main" id="board-avg-talk">00:00</span>
-                    </div>
+        <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_abandoned" data-card-label="<?php echo h(t('cc_board.abandoned_call')); ?>">
+            <div class="u-flex-between u-ai-center u-gap-10">
+                <span class="cc-card-ico is-warn" data-tip="<?php echo h(t('cc_board.abandoned_call')); ?>" data-tip-tap="1" aria-label="<?php echo h(t('cc_board.abandoned_call')); ?>"><i class="fas fa-user-times" aria-hidden="true"></i></span>
+                <div class="u-ta-right">
+                    <div class="cc-board-val-compact u-warning" id="board-abandoned-calls">0</div>
+                    <div class="u-fs-11 u-muted"><span id="board-abandon-rate"><?php echo htmlspecialchars(formatPct(0)); ?></span></div>
                 </div>
+            </div>
+        </div>
 
-                <!-- Agents & SLA -->
-                <div class="card cc-kpi-card u-mb-0">
-                    <div class="cc-kpi-top">
-                        <span class="cc-card-ico"><i class="fas fa-headset"></i></span>
-                        <span class="cc-board-label"><?php echo t('cc_board.agents_logged_in'); ?> &amp; SLA</span>
+        <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_avg_wait" data-card-label="<?php echo h(t('cc_board.avg_wait')); ?>">
+            <div class="u-flex-between u-ai-center u-gap-10">
+                <span class="cc-card-ico is-warn" data-tip="<?php echo h(t('cc_board.avg_wait')); ?>" data-tip-tap="1" aria-label="<?php echo h(t('cc_board.avg_wait')); ?>"><i class="fas fa-hourglass-half" aria-hidden="true"></i></span>
+                <div class="cc-board-val-compact u-mono u-text-main" id="board-avg-wait">00:00</div>
+            </div>
+        </div>
+
+        <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_avg_talk" data-card-label="<?php echo h(t('cc_board.avg_talk')); ?>">
+            <div class="u-flex-between u-ai-center u-gap-10">
+                <span class="cc-card-ico" data-tip="<?php echo h(t('cc_board.avg_talk')); ?>" data-tip-tap="1" aria-label="<?php echo h(t('cc_board.avg_talk')); ?>"><i class="fas fa-stopwatch" aria-hidden="true"></i></span>
+                <div class="cc-board-val-compact u-mono u-text-main" id="board-avg-talk">00:00</div>
+            </div>
+        </div>
+
+        <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_agents" data-card-label="<?php echo h(t('cc_board.agents_logged_in')); ?>">
+            <div class="u-flex-between u-ai-center u-gap-10">
+                <span class="cc-card-ico is-ok" data-tip="<?php echo h(t('cc_board.agents_logged_in')); ?>" data-tip-tap="1" aria-label="<?php echo h(t('cc_board.agents_logged_in')); ?>"><i class="fas fa-headset" aria-hidden="true"></i></span>
+                <div class="u-ta-right">
+                    <div>
+                        <span class="cc-board-val-compact u-success" id="board-agents-available">0</span>
+                        <span class="u-muted u-fw-600 u-fs-12">/ <span id="board-agents-logged-in">0</span></span>
+                        <span id="board-agents-total" class="op-hidden">0</span>
                     </div>
-                    <div class="u-d-flex u-ai-baseline u-jc-space-between u-mt-8">
-                        <div>
-                            <span class="cc-board-val-compact u-success" id="board-agents-available">0</span>
-                            <span class="u-muted u-fw-600 u-fs-12">/ <span id="board-agents-logged-in">0</span></span>
-                            <span class="u-fs-11 u-danger u-fw-600 u-ml-4">(<span id="board-active-calls">0</span> <?php echo t('cc_board.active'); ?>)</span>
-                            <span id="board-agents-total" class="op-hidden">0</span>
-                        </div>
-                        <div class="u-text-right">
-                            <span class="u-fs-16 u-fw-700 u-c-6366f1"><span id="board-sla-pct"><?php echo htmlspecialchars(formatPct(0)); ?></span></span>
-                            <span class="u-fs-10 u-muted u-d-block"><span id="board-sla-threshold">20</span><?php echo t('common.sec_short'); ?></span>
-                        </div>
-                    </div>
+                    <div class="u-fs-11 u-danger u-fw-600"><span id="board-active-calls">0</span> <?php echo t('cc_board.active'); ?></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_sla" data-card-label="SLA">
+            <div class="u-flex-between u-ai-center u-gap-10">
+                <span class="cc-card-ico" data-tip="SLA" data-tip-tap="1" aria-label="SLA"><i class="fas fa-bullseye" aria-hidden="true"></i></span>
+                <div class="u-ta-right">
+                    <div class="cc-board-val-compact u-c-6366f1" id="board-sla-pct"><?php echo htmlspecialchars(formatPct(0)); ?></div>
+                    <div class="u-fs-11 u-muted"><span id="board-sla-threshold">20</span><?php echo t('common.sec_short'); ?></div>
                 </div>
             </div>
         </div>
@@ -116,7 +120,7 @@
         <!-- 2. Waiting calls (interactive pickup) -->
         <div class="card cc-agent-card u-p-16-20" data-card-id="waiting_calls" data-card-label="<?php echo h(t('cc_agent.waiting_calls')); ?>">
             <div class="cc-card-head-row">
-                <span class="cc-card-ico is-warn" data-tip="<?php echo h(t('cc_agent.waiting_calls')); ?>" aria-label="<?php echo h(t('cc_agent.waiting_calls')); ?>"><i class="fas fa-phone-volume"></i></span>
+                <span class="cc-card-ico is-warn" data-tip="<?php echo h(t('cc_agent.waiting_calls')); ?>" data-tip-tap="1" aria-label="<?php echo h(t('cc_agent.waiting_calls')); ?>"><i class="fas fa-phone-volume"></i></span>
                 <div class="cc-board-head-tools">
                     <div class="op-search-input-wrap cc-board-search-wrap">
                         <i class="fas fa-search op-search-icon" aria-hidden="true"></i>
@@ -146,7 +150,7 @@
         <!-- 3. Agents (live status & pause tracking) -->
         <div class="card cc-agent-card u-p-16-20" data-card-id="agents" data-card-label="<?php echo h(t('cc_board.card_agents')); ?>">
             <div class="cc-card-head-row">
-                <span class="cc-card-ico" data-tip="<?php echo h(t('cc_board.card_agents')); ?>" aria-label="<?php echo h(t('cc_board.card_agents')); ?>"><i class="fas fa-users-cog"></i></span>
+                <span class="cc-card-ico" data-tip="<?php echo h(t('cc_board.card_agents')); ?>" data-tip-tap="1" aria-label="<?php echo h(t('cc_board.card_agents')); ?>"><i class="fas fa-users-cog"></i></span>
                 <div class="cc-board-head-tools">
                     <div class="op-search-input-wrap cc-board-search-wrap">
                         <i class="fas fa-search op-search-icon" aria-hidden="true"></i>
@@ -178,7 +182,7 @@
         <!-- 4. Call quality review per agent (shown when there are reviewed calls) -->
         <div class="card cc-agent-card u-p-16-20 op-hidden" id="board-qa-card" data-card-id="qa_review" data-card-label="<?php echo h(t('cc_board.card_qa')); ?>">
             <div class="cc-card-head-row">
-                <span class="cc-card-ico is-ok" data-tip="<?php echo h(t('cc_board.card_qa')); ?>" aria-label="<?php echo h(t('cc_board.card_qa')); ?>"><i class="fas fa-clipboard-check"></i></span>
+                <span class="cc-card-ico is-ok" data-tip="<?php echo h(t('cc_board.card_qa')); ?>" data-tip-tap="1" aria-label="<?php echo h(t('cc_board.card_qa')); ?>"><i class="fas fa-clipboard-check"></i></span>
                 <div class="cc-board-head-tools">
                     <div class="op-search-input-wrap cc-board-search-wrap">
                         <i class="fas fa-search op-search-icon" aria-hidden="true"></i>

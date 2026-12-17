@@ -64,3 +64,21 @@
     border: none;
     box-shadow: none;
 }
+@media (max-width: 480px) {
+    #cc-board-cards.cc-agent-grid.cc-cols-2,
+    #cc-board-cards.cc-agent-grid.cc-cols-3,
+    #cc-board-cards.cc-agent-grid.cc-cols-4 {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-auto-rows: auto;
+        row-gap: 10px;
+        column-gap: 10px;
+    }
+    #cc-board-cards .cc-agent-card.cc-card-span-1 {
+        grid-column: span 1;
+    }
+    #cc-board-cards .cc-agent-card.cc-card-span-2,
+    #cc-board-cards .cc-agent-card.cc-card-span-3,
+    #cc-board-cards .cc-agent-card.cc-card-span-4 {
+        grid-column: span 2;
+    }
+}
