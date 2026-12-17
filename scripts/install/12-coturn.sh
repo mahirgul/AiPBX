@@ -4,13 +4,8 @@
 # ============================================================================
 step "12. Configuring coturn"
 
-# TURN may relay only to this server. Every AiPBX call goes through Asterisk,
-# so the far end of a relay is always one of this server's addresses; private
-# and link-local networks are denied otherwise. TURN credentials are handed to
-# anonymous website visitors (call widget), and without this a relay could
-# reach other hosts of the company network (review of 2026-10-16). Loopback
-# is denied by coturn itself. Public addresses stay allowed: the server's own
-# public address (NAT) can be a candidate too.
+# TURN may relay only to the PBX, including its configured public media address.
+# A deny-all range plus individual allowed-peer-ip entries is coturn's allowlist.
 TURN_ALLOWED=""
 for ip in $(hostname -I); do
     TURN_ALLOWED+="allowed-peer-ip=${ip}"$'\n'
@@ -66,16 +61,11 @@ max-port=65535
 # in on: a loopback relay that Asterisk's media never matched, so calls that
 # needed TURN had no audio.
 relay-ip=${SERVER_IP}
-denied-peer-ip=0.0.0.0-0.255.255.255
-denied-peer-ip=10.0.0.0-10.255.255.255
-denied-peer-ip=100.64.0.0-100.127.255.255
-denied-peer-ip=169.254.0.0-169.254.255.255
-denied-peer-ip=172.16.0.0-172.31.255.255
-denied-peer-ip=192.0.0.0-192.0.0.255
-denied-peer-ip=192.168.0.0-192.168.255.255
-denied-peer-ip=198.18.0.0-198.19.255.255
-denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
-denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+denied-peer-ip=0.0.0.0-255.255.255.255
+denied-peer-ip=::-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+user-quota=12
+total-quota=400
+max-bps=1250000
 ${TURN_ALLOWED}
 TURNCONF
 chown root:turnserver "$TURN_CONFIG_TMP"
@@ -103,6 +93,9 @@ chown turnserver:turnserver /var/log/turnserver 2>/dev/null || true
 # coturn serves the addresses it finds at its start: the list follows the cards then.
 mkdir -p /etc/systemd/system/coturn.service.d
 cat > /etc/systemd/system/coturn.service.d/aipbx-addresses.conf << 'TURNDROPIN'
+[Unit]
+After=mariadb.service
+
 [Service]
 ExecStartPre=-+/usr/local/sbin/aipbx-netcfg coturn-addresses
 TURNDROPIN

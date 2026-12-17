@@ -48,7 +48,7 @@ register to the old address, the self-signed certificate names the wrong IP.
    then:
    - replaces it in the settings above (server address, public address, phone addresses);
    - adds the new address's network to the local networks when it is outside them;
-   - rewrites coturn's `relay-ip` and `allowed-peer-ip` (every address of the server), the mDNS
+   - rewrites coturn's `relay-ip` and `allowed-peer-ip` (local addresses and the configured public signaling or media addresses), the mDNS
      alias, and issues a new self-signed certificate when the active one names the old IP;
    - reloads the PJSIP transports and RTP (calls keep running) and rewrites the phone files;
    - restarts coturn as soon as no call is up (a restart drops calls that go through TURN).

@@ -112,6 +112,12 @@ class Coturn(unittest.TestCase):
     def test_nothing_changes_when_the_addresses_are_the_same(self):
         self.assertEqual(nc.coturn_conf(self.CONF, ['10.0.0.1', '10.0.0.2'], '10.0.0.2'), self.CONF)
 
+    def test_coturn_preserves_configured_nat_peers_without_selecting_one_as_local_relay(self):
+        out = nc.coturn_conf(self.CONF, ['10.0.0.1', '10.0.0.2'], '10.0.0.2', ['192.0.2.8', '2001:db8::8'])
+        self.assertIn('allowed-peer-ip=192.0.2.8', out)
+        self.assertIn('allowed-peer-ip=2001:db8::8', out)
+        self.assertNotIn('relay-ip=192.0.2.8', out)
+
     def test_a_new_card_is_allowed_and_the_relay_stays(self):
         out = nc.coturn_conf(self.CONF, ['10.0.0.1', '10.0.0.2', '192.168.7.1'], '10.0.0.2')
         self.assertIn('relay-ip=10.0.0.1\n', out)
@@ -130,7 +136,7 @@ class Coturn(unittest.TestCase):
             os.chmod(path, 0o644)
             with patch.object(nc, 'COTURN_CONF', path), patch.object(nc.grp, 'getgrnam', return_value=SimpleNamespace(gr_gid=os.getgid())), \
                     patch.object(nc.os, 'fchown', side_effect=lambda fd, uid, gid: self.assertEqual(os.fstat(fd).st_mode & 0o777, 0o600)) as chown, \
-                    patch.object(nc, 'run', side_effect=[SimpleNamespace(stdout='10.0.0.1 10.0.0.2'), SimpleNamespace(stdout='src 10.0.0.1')]):
+                    patch.object(nc, 'run', side_effect=[SimpleNamespace(stdout='10.0.0.1 10.0.0.2'), SimpleNamespace(stdout='src 10.0.0.1'), SimpleNamespace(stdout='', returncode=0)]):
                 self.assertFalse(nc.refresh_coturn())
                 chown.assert_called_once()
             self.assertEqual(os.stat(path).st_mode & 0o777, 0o640)
@@ -141,7 +147,7 @@ class Coturn(unittest.TestCase):
             path = temp + '/turnserver.conf'
             with open(path, 'w') as stream: stream.write(self.CONF + 'static-auth-secret=test-only\n')
             with patch.object(nc, 'COTURN_CONF', path), patch.object(nc.grp, 'getgrnam', return_value=SimpleNamespace(gr_gid=os.getgid())), \
-                    patch.object(nc.os, 'fchown'), patch.object(nc, 'run', side_effect=[SimpleNamespace(stdout='10.0.0.9'), SimpleNamespace(stdout='src 10.0.0.9')]):
+                    patch.object(nc.os, 'fchown'), patch.object(nc, 'run', side_effect=[SimpleNamespace(stdout='10.0.0.9'), SimpleNamespace(stdout='src 10.0.0.9'), SimpleNamespace(stdout='', returncode=0)]):
                 self.assertTrue(nc.refresh_coturn())
             self.assertEqual(os.stat(path).st_mode & 0o777, 0o640)
             with open(path) as stream:
