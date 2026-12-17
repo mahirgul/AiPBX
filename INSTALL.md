@@ -26,6 +26,12 @@ Asterisk 22. The standard Debian repositories do not supply the server package.
 
 ## 🚀 1. Quick Automated Install (Recommended)
 
+For deployments using SSH-signed release tags, independently install the trusted release-signing
+public keys in Git's allowed-signers format at `/etc/aipbx-release-signers` (root-owned, mode `0644`).
+The updater then requires a trusted tag signature before applying a release. This opt-in applies
+to updates. For the initial installation, obtain and verify the release with your own trusted
+release key before running its local installer as root.
+
 The installer sets up Asterisk 22, MariaDB, the web portal, the 443 edge (nginx + Apache), coturn,
 the Go chat service and the security tooling in one command. It installs the **latest published
 release** (see [CHANGELOG.md](CHANGELOG.md)).
@@ -76,7 +82,7 @@ To run it in a container instead of on the server itself, see [Incus or LXD](doc
 3. **Software Stack Setup**: Installs Asterisk 22, MariaDB, nginx, Apache 2.4 + PHP 8.5 with all necessary extensions, Go, coturn, firewalld, fail2ban, and encrypted backup tooling (`age`, `restic`, `rclone`) on Ubuntu 26.04 LTS (OpenSSL 3.5+).
 4. **Database Migration**: Builds (or upgrades) the schema with the Phinx migrations in `web/db/migrations` and loads initial data from `db/seed.sql`; creates the ODBC user Asterisk uses to write CDRs and queue logs.
 5. **Edge & Reverse Proxy**: nginx on 443 (or a configured custom HTTPS portal port) routes TLS by ALPN to Apache (portal, `/ws` Asterisk WebRTC, `/chat/*` chat service) or coturn (TURNS), passing the real client address with the PROXY protocol. Drop-ins under `/etc/nginx/aipbx-stream.d/` configure custom portal HTTPS ports (`portal-port.conf`) and `preread_buffer_size 32k;` (`10-tls-preread.conf`) for hybrid post-quantum ClientHello messages.
-6. **Credential Safe**: Prints full credentials in a formatted terminal summary and writes a protected file to `/root/aipbx-credentials.txt` (`chmod 600`).
+6. **Credential Safe**: Prints full credentials in a formatted terminal summary and writes a protected file to `/root/aipbx-credentials.txt` (`chmod 600`). Pass `--secure` (or `AIPBX_SECURE=1`) to `install.sh` for hardened installs: direct SIP ports (`5060`/`5061`) stay closed until trusted phone/trunk networks are allowed in the Firewall, and bootstrap passwords are kept out of stdout (stored only in `/root/aipbx-credentials.txt`).
 
 ### Installer files and permissions
 

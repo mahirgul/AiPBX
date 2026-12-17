@@ -395,8 +395,14 @@ func sanitizeUploadFilename(name string) string {
 
 func validUploadMagic(ext string, head []byte, lowerMime string) bool {
 	switch ext {
-	case ".jpg", ".jpeg", ".png", ".gif", ".webp":
-		return strings.HasPrefix(lowerMime, "image/")
+	case ".jpg", ".jpeg":
+		return lowerMime == "image/jpeg"
+	case ".png":
+		return lowerMime == "image/png"
+	case ".gif":
+		return lowerMime == "image/gif"
+	case ".webp":
+		return lowerMime == "image/webp"
 	case ".pdf":
 		return bytes.HasPrefix(head, []byte("%PDF-"))
 	case ".zip", ".docx", ".xlsx":

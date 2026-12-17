@@ -17,7 +17,7 @@ final class TtsHttp
     public static $transport = null;
 
     /** @return array{status: int, body: string, type: string} */
-    public static function request(string $method, string $url, array $headers = [], ?string $body = null, int $timeout = 60): array
+    public static function request(string $method, string $url, array $headers = [], ?string $body = null, int $timeout = 60, ?array $validatedResolve = null): array
     {
         if (self::$transport) {
             return (self::$transport)($method, $url, $headers, $body);
@@ -35,6 +35,11 @@ final class TtsHttp
             CURLOPT_TIMEOUT => $timeout,
             CURLOPT_FOLLOWLOCATION => false,
         ]);
+        if ($validatedResolve !== null) {
+            // An outbound proxy would resolve the host itself and bypass the checked addresses.
+            curl_setopt($ch, CURLOPT_PROXY, '');
+            curl_setopt($ch, CURLOPT_RESOLVE, $validatedResolve);
+        }
         if ($body !== null) {
             curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
         }

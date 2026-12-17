@@ -142,32 +142,42 @@ fi
 # service list pushed them off the top of the screen, and a closed terminal lost them.
 TOOK=$((SECONDS - START_SECONDS))
 echo ""
-box "${I_OK} AiPBX is ready  ${SEP}  $((TOOK / 60)) min $((TOOK % 60)) s" \
-    "Portal        ${CYAN}https://${PORTAL_DOMAIN}${NC}" \
-    "Username      ${YELLOW}admin${NC}" \
-    "Password      ${YELLOW}${ADMIN_PASS}${NC}" \
-    "Extension     ${YELLOW}1000${NC} (web, mobile, SIP)" \
-    "SIP password  ${YELLOW}${ADMIN_SIP_PASS}${NC}"
-echo ""
-if [[ -n "$EXAMPLE_USER_PASS$EXAMPLE_FAX_PASS" ]]; then
-    box "Example users" \
-        "alex          ${YELLOW}${EXAMPLE_USER_PASS:-—}${NC} (Alex Morgan, extension 1001)" \
-        "SIP password  ${YELLOW}${EXAMPLE_USER_SIP_PASS:-—}${NC}" \
-        "fax           ${YELLOW}${EXAMPLE_FAX_PASS:-—}${NC} (Office Fax, 5550199)"
+if is_secure; then
+    box "${I_OK} AiPBX is ready  ${SEP}  $((TOOK / 60)) min $((TOOK % 60)) s" \
+        "Portal        ${CYAN}https://${PORTAL_DOMAIN}${NC}" \
+        "Username      ${YELLOW}admin${NC}" \
+        "Extension     ${YELLOW}1000${NC} (web, mobile, SIP)"
+    info "Secure mode: read the generated credentials with: sudo cat ${CREDS_FILE}"
+    warn "Store the credentials securely and delete the file when it is no longer needed."
+    echo ""
+else
+    box "${I_OK} AiPBX is ready  ${SEP}  $((TOOK / 60)) min $((TOOK % 60)) s" \
+        "Portal        ${CYAN}https://${PORTAL_DOMAIN}${NC}" \
+        "Username      ${YELLOW}admin${NC}" \
+        "Password      ${YELLOW}${ADMIN_PASS}${NC}" \
+        "Extension     ${YELLOW}1000${NC} (web, mobile, SIP)" \
+        "SIP password  ${YELLOW}${ADMIN_SIP_PASS}${NC}"
+    echo ""
+    if [[ -n "$EXAMPLE_USER_PASS$EXAMPLE_FAX_PASS" ]]; then
+        box "Example users" \
+            "alex          ${YELLOW}${EXAMPLE_USER_PASS:-—}${NC} (Alex Morgan, extension 1001)" \
+            "SIP password  ${YELLOW}${EXAMPLE_USER_SIP_PASS:-—}${NC}" \
+            "fax           ${YELLOW}${EXAMPLE_FAX_PASS:-—}${NC} (Office Fax, 5550199)"
+        echo ""
+    fi
+    box "Database (MariaDB)" \
+        "App user      ${YELLOW}${DB_USER}${NC}" \
+        "App password  ${YELLOW}${DB_PASS}${NC}" \
+        "DDL user      ${YELLOW}${MIGRATOR_USER}${NC}" \
+        "DDL password  ${YELLOW}${MIGRATOR_PASS}${NC}"
+    echo ""
+    box "Asterisk AMI" \
+        "User          ${YELLOW}${AMI_USER}${NC}" \
+        "Password      ${YELLOW}${AMI_PASS}${NC}"
+    echo ""
+
+    info "All credentials saved to ${CYAN}${CREDS_FILE}${NC}"
+    warn "Note these credentials now! Delete the file after saving them securely."
+    info "All passwords can be changed later from: ${CYAN}Admin Panel → Settings → System${NC}"
     echo ""
 fi
-box "Database (MariaDB)" \
-    "App user      ${YELLOW}${DB_USER}${NC}" \
-    "App password  ${YELLOW}${DB_PASS}${NC}" \
-    "DDL user      ${YELLOW}${MIGRATOR_USER}${NC}" \
-    "DDL password  ${YELLOW}${MIGRATOR_PASS}${NC}"
-echo ""
-box "Asterisk AMI" \
-    "User          ${YELLOW}${AMI_USER}${NC}" \
-    "Password      ${YELLOW}${AMI_PASS}${NC}"
-echo ""
-
-info "All credentials saved to ${CYAN}${CREDS_FILE}${NC}"
-warn "Note these credentials now! Delete the file after saving them securely."
-info "All passwords can be changed later from: ${CYAN}Admin Panel → Settings → System${NC}"
-echo ""
