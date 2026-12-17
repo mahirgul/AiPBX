@@ -88,7 +88,7 @@ if (!isset($bkTabs[$activeBkTab])) {
             <?php if (!$sso_only): ?>
                 <div class="form-group">
                     <label class="form-label u-fs-12" for="bk-password"><?php echo t('backup.restore_password'); ?></label>
-                    <input type="password" id="bk-password" class="form-control" autocomplete="current-password">
+                    <input type="password" id="bk-password" class="form-control" autocomplete="new-password">
                 </div>
             <?php endif; ?>
             <div class="u-flex-gap">
@@ -102,7 +102,7 @@ if (!isset($bkTabs[$activeBkTab])) {
         <div class="u-flex-gap u-wrap u-ai-center">
             <input type="file" id="bk-file" accept=".gz,.tgz,.age,application/gzip">
             <label for="bk-upload-key"><?php echo t('backup.storage_upload_key'); ?></label>
-            <input type="password" id="bk-upload-key" autocomplete="off" class="form-control u-w-100-2">
+            <input type="password" id="bk-upload-key" autocomplete="new-password" class="form-control u-w-100-2">
             <button type="button" class="btn btn-secondary" id="bk-upload" onclick="bkUpload()"><i class="fas fa-upload"></i> <?php echo t('backup.btn_upload'); ?></button>
             <span class="u-fs-12 u-muted" id="bk-upload-state"></span>
         </div>

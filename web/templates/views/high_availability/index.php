@@ -211,7 +211,7 @@ $pagePayload = json_encode([
                     <?php if (!$sso_only): ?>
                     <div class="form-group u-m-0">
                         <label class="form-label u-fs-12" for="ha-confirm-password"><?php echo t('ha.field_admin_password'); ?></label>
-                        <input type="password" id="ha-confirm-password" class="form-control" autocomplete="current-password">
+                        <input type="password" id="ha-confirm-password" class="form-control" autocomplete="new-password">
                     </div>
                     <?php endif; ?>
                 </div>
