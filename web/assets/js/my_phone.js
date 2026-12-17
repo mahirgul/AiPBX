@@ -5,13 +5,13 @@
  */
 /** Opens a tab from a button elsewhere on the page (uiTabs, shared switching). */
 function switchMyPhoneTab(tabName) {
-    const btn = document.querySelector('.ui-tab[data-tab="' + tabName + '"]') || document.querySelector('.ui-tab[data-tab="history"]');
+    const btn = document.querySelector('.ui-tab[data-tab="' + tabName + '"]') || document.querySelector('.ui-tab[data-tab="history"]') || document.querySelector('.ui-tab[data-tab="appearance"]');
     if (btn) UIHelper.selectTab(btn);
 }
 
 /** A tab was opened: keep it in the address and for the next visit; Settings lists the audio devices. */
 function onMyPhoneTab(e) {
-    if (!document.getElementById("tab-pane-history")) return;
+    if (!document.getElementById("tab-pane-history") && !document.getElementById("tab-pane-appearance")) return;
     const tabName = e.detail;
     const urlParams = new URLSearchParams(window.location.search);
     if (tabName === "history") urlParams.delete("tab"); else urlParams.set("tab", tabName);
@@ -108,16 +108,25 @@ function loadMyPhoneAudioDevices() {
     }
 }
 
+function syncHeaderIdleKeypadBtn() {
+    const root = document.querySelector('.my-phone-header-card[data-always-show-keypad]');
+    const btn = document.getElementById('header-idle-keypad-btn');
+    if (root && btn) {
+        btn.style.display = root.getAttribute('data-always-show-keypad') === '1' ? '' : 'none';
+    }
+}
+
 /**
  * QR Code Quick Mobile Login Functions
  */
 function initMyPhone() {
+    syncHeaderIdleKeypadBtn();
     const urlParams = new URLSearchParams(window.location.search);
     const tabParam = urlParams.get("tab");
     let savedTab = null;
     try { savedTab = localStorage.getItem("my_phone_active_tab"); } catch (e) {}
     const startTab = tabParam || savedTab;
-    if (startTab === "settings" || startTab === "calls" || startTab === "voicemail") {
+    if (startTab === "settings" || startTab === "calls" || startTab === "voicemail" || startTab === "appearance") {
         switchMyPhoneTab(startTab);
     }
     if (startTab !== "settings") {
@@ -153,6 +162,10 @@ if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", initMyPhone);
 } else {
     initMyPhone();
+}
+if (!window._myPhoneSpaBound) {
+    window._myPhoneSpaBound = true;
+    document.addEventListener("spa:pageLoaded", syncHeaderIdleKeypadBtn);
 }
 if (!window._myPhoneDeviceChangeBound && navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
     window._myPhoneDeviceChangeBound = true;

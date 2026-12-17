@@ -450,4 +450,7 @@ if (document.readyState === 'complete' || document.readyState === 'interactive')
 } else {
     document.addEventListener('DOMContentLoaded', initAgentPage);
 }
-document.addEventListener('spa:pageLoaded', initAgentPage);
+if (!window._ccAgentSpaBound) {
+    window._ccAgentSpaBound = true;
+    document.addEventListener('spa:pageLoaded', initAgentPage);
+}

@@ -75,7 +75,8 @@ $is_collapsed_cookie = isset($_COOKIE['sidebar_collapsed']) && $_COOKIE['sidebar
     <div class="sidebar-search-wrap">
         <div class="u-relative">
             <i class="fas fa-search u-pos-absolute u-left-10 u-top-50pc u-transform-translatey-50pc u-muted u-fs-12 u-pointer-events-none"></i>
-            <input type="search" id="sidebar-menu-search" class="form-control form-control-sm u-pl-28 sidebar-search-input" placeholder="<?php echo htmlspecialchars(t('common.search', 'Ara...')); ?>" autocomplete="off" readonly onfocus="this.removeAttribute('readonly')" onblur="if(!this.value)this.setAttribute('readonly','')" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other">
+            <input type="search" id="sidebar-menu-search" class="form-control form-control-sm u-pl-28 sidebar-search-input" placeholder="<?php echo htmlspecialchars(t('common.search', 'Ara...')); ?>" autocomplete="off" readonly onpointerdown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')" onfocus="this.removeAttribute('readonly')" onblur="if(!this.value&&!(window.matchMedia&&window.matchMedia('(pointer:coarse)').matches))this.setAttribute('readonly','')" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other">
+            <script>if(window.matchMedia&&window.matchMedia('(pointer:coarse)').matches){var _sb=document.getElementById('sidebar-menu-search');if(_sb)_sb.removeAttribute('readonly');}</script>
         </div>
         <?php if ($can_assistant_search): ?>
         <a href="/assistant" id="sidebar-ai-ask-link" class="sidebar-ai-ask">

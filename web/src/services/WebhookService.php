@@ -240,11 +240,15 @@ class WebhookService
                 'name'        => mb_substr($name, 0, 120),
                 'target_url'  => $targetUrl,
                 'events_json' => json_encode(array_values(array_unique($events))),
-                'headers_json'=> !empty($headers) ? json_encode($headers) : null,
-                'timeout_sec' => $timeoutSec,
                 'max_retries' => $maxRetries,
                 'is_active'   => $isActive,
             ];
+            if ($id <= 0 || array_key_exists('headers', $data)) {
+                $saveFields['headers_json'] = !empty($headers) ? json_encode($headers) : null;
+            }
+            if ($id <= 0 || array_key_exists('timeout_sec', $data)) {
+                $saveFields['timeout_sec'] = $timeoutSec;
+            }
 
             $secretRaw = trim((string)($data['secret'] ?? ''));
             if ($secretRaw !== '') {
@@ -556,6 +560,10 @@ class WebhookService
             CURLOPT_CONNECTTIMEOUT => min(3, $timeout),
             CURLOPT_FOLLOWLOCATION => false,
         ];
+        if (portalEnv('ALLOW_PRIVATE_WEBHOOKS', '0') !== '1') {
+            // An outbound proxy would resolve the host itself and bypass the checked addresses.
+            $curlOpts[CURLOPT_PROXY] = '';
+        }
         if (!empty($pinnedResolve)) {
             $curlOpts[CURLOPT_RESOLVE] = $pinnedResolve;
         }

@@ -523,14 +523,17 @@
 .header-phone-drawer-call {
     flex: 1;
     justify-content: center;
+    height: 34px;
+    min-height: 34px;
 }
 
 .header-phone-drawer-clear {
-    width: 100%;
+    flex: 1;
     justify-content: center;
     gap: 6px;
     font-size: 12px;
     height: 34px;
+    min-height: 34px;
 }
 
 /* ===== Footer Status & Notification Bar ===== */

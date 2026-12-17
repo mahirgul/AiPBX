@@ -80,7 +80,7 @@
 .contacts-icon-offline { color: var(--text-muted); }
 
 .contacts-filter-pill.is-active i {
-    color: #fff !important;
+    color: var(--btn-primary-text, var(--text-inverse, #fff)) !important;
 }
 
 .contacts-grid {

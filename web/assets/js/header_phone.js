@@ -193,8 +193,22 @@ function headerPhonePressKey(digit) {
     }
 }
 
+var headerPhoneCurrentState = "ready";
+
 function headerPhoneDrawerCall() {
-    if (headerJsSipSession) return;
+    const activeStates = ["incoming", "calling", "ringing", "in_call", "in_call_pbx"];
+    const hasActiveSession = !!(headerJsSipSession && (typeof headerJsSipSession.isEnded !== "function" || !headerJsSipSession.isEnded()));
+    if (hasActiveSession || headerCallInProgress || activeStates.includes(headerPhoneCurrentState)) {
+        return;
+    }
+    const input = document.getElementById("header-quick-dial-input");
+    const display = document.getElementById("header-phone-display");
+    const target = (input && input.value.trim()) ? input.value.trim() : (display ? display.value.trim() : String(headerPhoneDigits || "").trim());
+    if (!target) {
+        if (window.notify) window.notify.warning(__('js.phone.enter_number'));
+        return;
+    }
+    if (input && !input.value.trim()) input.value = target;
     if (typeof headerQuickDialCall === "function") {
         headerQuickDialCall(false);
         closeHeaderSoftphoneDrawer();
@@ -290,6 +304,7 @@ function hideIncomingCallBanner() {
 
 // state: ready | connecting | offline | online | incoming | calling | ringing | in_call | in_call_pbx
 function updateHeaderPhoneStatus(state, color, detail) {
+    headerPhoneCurrentState = state;
     const text = __("js.phone.st_" + state) + (detail ? ": " + detail : "");
     const stateEl = document.getElementById("header-phone-state");
     if (stateEl) {
@@ -343,6 +358,12 @@ function updateHeaderPhoneStatus(state, color, detail) {
     const incomingCtrls = document.getElementById("header-incoming-controls");
     const activeCtrls = document.getElementById("header-active-controls");
 
+    const isInCallState = ["incoming", "calling", "ringing", "in_call", "in_call_pbx"].includes(state);
+    const drawerCallBtn = document.getElementById("header-phone-drawer-call") || document.querySelector(".header-phone-drawer-call");
+    if (drawerCallBtn) {
+        drawerCallBtn.style.display = isInCallState ? "none" : "";
+    }
+
     if (state === "incoming") {
         if (idleCtrls) idleCtrls.style.display = "none";
         if (incomingCtrls) incomingCtrls.style.display = "flex";
@@ -359,6 +380,10 @@ function updateHeaderPhoneStatus(state, color, detail) {
 }
 
 function headerPhoneResetUI() {
+    if (typeof headerStopLocalAudioTracks === "function") {
+        headerStopLocalAudioTracks(headerJsSipSession);
+    }
+    headerJsSipSession = null;
     headerConsultClear();
     headerSetHoldBusy(false);
     setTimeout(headerPhoneCallStateChanged, 0);

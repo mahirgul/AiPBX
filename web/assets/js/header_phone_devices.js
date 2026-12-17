@@ -50,28 +50,26 @@ function isSpeakerSelectionSupported() {
 }
 
 function setAudioSink(el, deviceId, what) {
-    if (!el || typeof el.setSinkId !== "function") return;
+    if (!el || typeof el.setSinkId !== "function") return Promise.resolve();
     if (deviceId && deviceId !== "default") {
-        if (el.sinkId === deviceId) return;
-        el.setSinkId(deviceId).catch(err => console.warn("Could not set the saved " + what + ":", err));
-        return;
+        if (el.sinkId === deviceId) return Promise.resolve();
+        return el.setSinkId(deviceId).catch(err => console.warn("Could not set the saved " + what + ":", err));
     }
     // System default: on Windows/Chrome prefer the "communications" output (headset) when present,
     // otherwise "" (the browser's standard default output).
     const applyDefault = (sink) => {
-        if (el.sinkId === sink) return;
-        el.setSinkId(sink).catch(() => {
-            if (sink !== "") el.setSinkId("").catch(() => {});
+        if (el.sinkId === sink) return Promise.resolve();
+        return el.setSinkId(sink).catch(() => {
+            if (sink !== "") return el.setSinkId("").catch(() => {});
         });
     };
     if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
-        navigator.mediaDevices.enumerateDevices().then(devs => {
+        return navigator.mediaDevices.enumerateDevices().then(devs => {
             const hasComm = devs.some(d => d.kind === "audiooutput" && d.deviceId === "communications");
-            applyDefault(hasComm ? "communications" : "");
+            return applyDefault(hasComm ? "communications" : "");
         }).catch(() => applyDefault(""));
-    } else {
-        applyDefault("");
     }
+    return applyDefault("");
 }
 
 // The ringtone can ring on another output than the call audio (PC speakers while the call
@@ -259,21 +257,54 @@ function savePhoneMicDevice(val) {
     if (m2 && m2.value !== val) m2.value = val;
     // If a call is active, swap the outbound audio track immediately so the user
     // does not have to hang up and redial for the new microphone to take effect.
-    if (typeof headerJsSipSession !== "undefined" && headerJsSipSession && !headerJsSipSession.isEnded()
-        && headerJsSipSession.connection && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-        const sender = headerJsSipSession.connection.getSenders().find(s => s.track && s.track.kind === "audio");
+    const sess = (typeof headerJsSipSession !== "undefined") ? headerJsSipSession : null;
+    if (sess && !sess.isEnded() && sess.connection && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+        const sender = sess.connection.getSenders().find(s => s.track && s.track.kind === "audio");
         if (sender && typeof sender.replaceTrack === "function") {
+            let acquiredTrack = null;
             navigator.mediaDevices.getUserMedia({ audio: getPreferredMicConstraint(), video: false })
                 .then(stream => {
                     const newTrack = stream.getAudioTracks()[0];
-                    if (!newTrack) return;
+                    if (!newTrack) {
+                        stream.getTracks().forEach(t => t.stop());
+                        throw new Error("No audio track available");
+                    }
+                    acquiredTrack = newTrack;
+                    if (sess.isEnded() || headerJsSipSession !== sess) {
+                        newTrack.stop();
+                        if (window.notify) window.notify.success(__('js.phone.mic_saved'));
+                        return;
+                    }
                     const oldTrack = sender.track;
+                    newTrack.enabled = oldTrack ? oldTrack.enabled : true;
                     return sender.replaceTrack(newTrack).then(() => {
-                        if (oldTrack) oldTrack.stop();
-                        logActivePhoneAudioDevices("mic-switched");
+                        if (sess._localMediaStream) {
+                            try {
+                                if (oldTrack && typeof sess._localMediaStream.removeTrack === "function") {
+                                    sess._localMediaStream.removeTrack(oldTrack);
+                                }
+                                if (typeof sess._localMediaStream.addTrack === "function") {
+                                    sess._localMediaStream.addTrack(newTrack);
+                                }
+                            } catch (e) {}
+                        }
+                        if (oldTrack && oldTrack !== newTrack) {
+                            try { oldTrack.stop(); } catch (e) {}
+                        }
+                        logActivePhoneAudioDevices("mic-switched", sess);
+                        if (window.notify) window.notify.success(__('js.phone.mic_saved'));
                     });
                 })
-                .catch(err => console.warn("Could not switch active call microphone:", err));
+                .catch(err => {
+                    if (acquiredTrack) {
+                        try { acquiredTrack.stop(); } catch (e) {}
+                    }
+                    console.warn("Could not switch active call microphone:", err);
+                    if (window.notify) {
+                        window.notify.error(__('js.common.error_occurred') + ((err && err.message) ? err.message : ''));
+                    }
+                });
+            return;
         }
     }
     if (window.notify) window.notify.success(__('js.phone.mic_saved'));
@@ -316,15 +347,11 @@ function testPhoneSpeaker() {
     const spkSelect = document.getElementById("phone_speaker_select") || document.getElementById("my_phone_speaker_select");
     const savedId = (spkSelect && spkSelect.value) ? spkSelect.value : (localStorage.getItem("phone_speaker_device_id") || "default");
     const testAudio = new Audio(window.WEBRTC_RING_OUTGOING_URL || "/assets/sounds/ring1.mp3");
-    testAudio.volume = parseFloat(localStorage.getItem("phone_ring_volume")) || 1;
-    if (savedId && savedId !== "default" && typeof testAudio.setSinkId === "function") {
-        testAudio.setSinkId(savedId).then(() => testAudio.play()).catch(err => {
-            console.warn("Could not set the test speaker:", err);
-            testAudio.play().catch(() => {});
-        });
-    } else {
+    const saved = parseFloat(localStorage.getItem("phone_ring_volume"));
+    testAudio.volume = isNaN(saved) ? 1 : Math.min(1, Math.max(0, saved));
+    setAudioSink(testAudio, savedId, "test speaker").then(() => {
         testAudio.play().catch(() => {});
-    }
+    });
 }
 
 function testPhoneRinger() {
@@ -332,15 +359,11 @@ function testPhoneRinger() {
     const selected = ringerSelect ? ringerSelect.value : (localStorage.getItem("phone_ringer_device_id") || "");
     const deviceId = selected ? selected : (localStorage.getItem("phone_speaker_device_id") || "default");
     const testAudio = new Audio(window.WEBRTC_RING_INCOMING_URL || "/assets/sounds/ringtone.mp3");
-    testAudio.volume = parseFloat(localStorage.getItem("phone_ring_volume")) || 1;
-    if (deviceId && deviceId !== "default" && typeof testAudio.setSinkId === "function") {
-        testAudio.setSinkId(deviceId).then(() => testAudio.play()).catch(err => {
-            console.warn("Could not set the test ringer:", err);
-            testAudio.play().catch(() => {});
-        });
-    } else {
+    const saved = parseFloat(localStorage.getItem("phone_ring_volume"));
+    testAudio.volume = isNaN(saved) ? 1 : Math.min(1, Math.max(0, saved));
+    setAudioSink(testAudio, deviceId, "test ringer").then(() => {
         testAudio.play().catch(() => {});
-    }
-    setTimeout(() => { try { testAudio.pause(); } catch (e) {} }, 4000);
+        setTimeout(() => { try { testAudio.pause(); } catch (e) {} }, 4000);
+    });
 }
 

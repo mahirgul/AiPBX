@@ -97,6 +97,9 @@
 [data-theme="dark"] .btn-outline-warning:hover {
     color: #0f172a;
 }
+[data-theme="dark"] .btn-outline-secondary:hover {
+    color: var(--text-inverse, #0f172a);
+}
 
 /* Compact icon-only buttons (multi-word buttons compacted with data-tip tooltip) */
 .btn.btn-compact-icon {

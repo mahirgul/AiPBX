@@ -50,13 +50,15 @@ class LayoutThemeService
     public const AVATAR_SIZE = 256;
     public const THEME_IMPORT_MAX_BYTES = 131072; // 128 KB
 
+    public const BOOL_PREF_FLAGS = ['always_show_keypad'];
+
     /** @var string|null Optional override for unit tests */
     public static ?string $avatarDirOverride = null;
 
     /** @var array<string, array<string, mixed>>|null */
     private static ?array $themesCache = null;
 
-    /** @var array<int, array<string, string>> */
+    /** @var array<int, array<string, string|bool>> */
     private static array $userPrefsCache = [];
 
     public static function themesDir(): string
@@ -74,7 +76,7 @@ class LayoutThemeService
      * Load per-user UI layout/theme overrides (stored as JSON in users.ui_prefs).
      * Returns an empty array when the user follows system defaults.
      *
-     * @return array<string, string>
+     * @return array<string, string|bool>
      */
     public static function userPrefs(?int $userId = null): array
     {
@@ -103,6 +105,11 @@ class LayoutThemeService
                                 $prefs[$k] = $decoded[$k];
                             }
                         }
+                        foreach (self::BOOL_PREF_FLAGS as $k) {
+                            if (array_key_exists($k, $decoded) && is_bool($decoded[$k])) {
+                                $prefs[$k] = $decoded[$k];
+                            }
+                        }
                     }
                 }
             }
@@ -120,7 +127,7 @@ class LayoutThemeService
      * Validate and save per-user theme & layout preferences (never touches brand/logo/colors).
      *
      * @param array<string, mixed> $post
-     * @return array<string, string>
+     * @return array<string, string|bool>
      */
     public static function saveUserPrefs(int $userId, array $post): array
     {
@@ -193,14 +200,24 @@ class LayoutThemeService
         }
     }
 
-    /** Reset a user's personal UI overrides back to system defaults. */
+    /** Reset a user's personal UI overrides back to system defaults (preserving non-appearance flags). */
     public static function resetUserPrefs(int $userId): void
     {
-        $st = getDB()->prepare('UPDATE sys_users SET ui_prefs = NULL WHERE id = ?');
-        $st->execute([$userId]);
-        self::$userPrefsCache[$userId] = [];
+        $existing = self::userPrefs($userId);
+        $preserved = [];
+        foreach (self::BOOL_PREF_FLAGS as $k) {
+            if (array_key_exists($k, $existing) && is_bool($existing[$k])) {
+                $preserved[$k] = $existing[$k];
+            }
+        }
+        $st = getDB()->prepare('UPDATE sys_users SET ui_prefs = ? WHERE id = ?');
+        $st->execute([
+            $preserved !== [] ? json_encode($preserved, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) : null,
+            $userId,
+        ]);
+        self::$userPrefsCache[$userId] = $preserved;
         if ((int) ($_SESSION['user_id'] ?? 0) === $userId) {
-            $_SESSION['ui_prefs'] = [];
+            $_SESSION['ui_prefs'] = $preserved;
         }
     }
 
@@ -305,7 +322,7 @@ class LayoutThemeService
         $themes = self::availableThemes();
         if (!$ignoreUser) {
             $up = self::userPrefs();
-            if (!empty($up['ui_theme']) && isset($themes[$up['ui_theme']])) {
+            if (!empty($up['ui_theme']) && is_string($up['ui_theme']) && isset($themes[$up['ui_theme']])) {
                 return $themes[$up['ui_theme']];
             }
         }
@@ -325,7 +342,7 @@ class LayoutThemeService
         $override = '';
         if (!$ignoreUser) {
             $up = self::userPrefs();
-            if (isset($up['ui_icon_style']) && $up['ui_icon_style'] !== '') {
+            if (isset($up['ui_icon_style']) && is_string($up['ui_icon_style']) && $up['ui_icon_style'] !== '') {
                 $override = $up['ui_icon_style'];
             }
         }
@@ -345,7 +362,7 @@ class LayoutThemeService
         $override = '';
         if (!$ignoreUser) {
             $up = self::userPrefs();
-            if (isset($up['ui_menu_display']) && $up['ui_menu_display'] !== '') {
+            if (isset($up['ui_menu_display']) && is_string($up['ui_menu_display']) && $up['ui_menu_display'] !== '') {
                 $override = $up['ui_menu_display'];
             }
         }
@@ -366,7 +383,7 @@ class LayoutThemeService
         $mode = '';
         if (!$ignoreUser) {
             $up = self::userPrefs();
-            if (!empty($up['ui_avatar_mode'])) {
+            if (!empty($up['ui_avatar_mode']) && is_string($up['ui_avatar_mode'])) {
                 $mode = $up['ui_avatar_mode'];
             }
         }
@@ -520,9 +537,9 @@ class LayoutThemeService
      *
      * @return array<string, string>
      */
-    public static function activeTokens(): array
+    public static function activeTokens(bool $ignoreUser = false): array
     {
-        $base = self::activeTheme()['tokens'] ?? [];
+        $base = self::activeTheme($ignoreUser)['tokens'] ?? [];
         $rawCustom = function_exists('getSystemSetting')
             ? trim((string) getSystemSetting('ui_tokens_json', ''))
             : '';
@@ -549,7 +566,7 @@ class LayoutThemeService
     }
 
     /**
-     * Export the active declarative theme configuration for theme.json download.
+     * Export the active declarative system theme configuration for theme.json download.
      *
      * @return array<string, mixed>
      */
@@ -558,12 +575,12 @@ class LayoutThemeService
         return [
             'format' => 'aipbx-theme-v1',
             'exported_at' => gmdate('c'),
-            'theme' => self::activeThemeId(),
-            'icon_style' => self::activeIconStyle(),
-            'menu_display' => self::activeMenuDisplay(),
-            'avatar_mode' => self::activeAvatarMode(),
-            'tokens' => self::activeTokens(),
-            'slots' => self::resolvedSlots(),
+            'theme' => self::activeThemeId(true),
+            'icon_style' => self::activeIconStyle(true),
+            'menu_display' => self::activeMenuDisplay(true),
+            'avatar_mode' => self::activeAvatarMode(true),
+            'tokens' => self::activeTokens(true),
+            'slots' => self::resolvedSlots(true),
         ];
     }
 

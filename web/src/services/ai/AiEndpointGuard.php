@@ -119,7 +119,8 @@ final class AiEndpointGuard
                 throw new CloudAiException(t('ai_cloud.err_base_url'));
             }
         }
-        $port = parse_url($url, PHP_URL_PORT) ?? (parse_url($url, PHP_URL_SCHEME) === 'https' ? 443 : 80);
+        $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
+        $port = parse_url($url, PHP_URL_PORT) ?? ($scheme === 'https' ? 443 : 80);
         $connectHost = (string) parse_url($url, PHP_URL_HOST);
         $addresses = array_map(static fn (string $ip): string => str_contains($ip, ':') ? '[' . $ip . ']' : $ip, array_unique($ips));
         return [$connectHost . ':' . $port . ':' . implode(',', $addresses)];

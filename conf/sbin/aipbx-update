@@ -125,6 +125,19 @@ release_commit() {
             return 1
         fi
         git_in -c gpg.format=ssh -c gpg.ssh.allowedSignersFile="$release_signers" verify-tag "$tag_object" >&2 || return 1
+        local tag_header tag_type="" tag_name="" line
+        tag_header="$(git_in cat-file tag "$tag_object")" || return 1
+        while IFS= read -r line; do
+            [[ -z "$line" ]] && break
+            case "$line" in
+                "type "*) [[ -z "$tag_type" ]] || return 1; tag_type="${line#type }" ;;
+                "tag "*)  [[ -z "$tag_name" ]] || return 1; tag_name="${line#tag }" ;;
+            esac
+        done <<< "$tag_header"
+        if [[ "$tag_type" != commit || "$tag_name" != "$1" ]]; then
+            printf 'signed tag %s header mismatch (type=%s, tag=%s)\n' "$1" "$tag_type" "$tag_name" >&2
+            return 1
+        fi
     fi
     git_in rev-parse --verify "${tag_object}^{commit}"
 }

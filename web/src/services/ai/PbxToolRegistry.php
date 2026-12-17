@@ -421,8 +421,8 @@ final class PbxToolRegistry
             'dial_and_navigate' => self::execDialAndNavigate(['requester_ext' => $authExt] + $args, $context),
             'appointment_check_availability' => self::execAppointmentAvailability($args),
             'appointment_book' => self::execAppointmentBook($args, $context),
-            'appointment_list' => self::execAppointmentList($args, $context),
-            'appointment_cancel' => self::execAppointmentCancel($args, $context),
+            'appointment_list' => self::execAppointmentList($args, $context, $authExt),
+            'appointment_cancel' => self::execAppointmentCancel($args, $context, $authExt),
             default => ['ok' => false, 'kind' => 'lookup', 'text' => 'Unsupported tool'],
         };
     }
@@ -450,13 +450,27 @@ final class PbxToolRegistry
         ];
     }
 
+    /** @param array<string, mixed> $context */
+    private static function resolveCallerPhone(array $context): string
+    {
+        $caller = trim((string) ($context['caller'] ?? ''));
+        if ($caller !== '') {
+            return $caller;
+        }
+        return trim((string) ($context['caller_id'] ?? ''));
+    }
+
     /** @return array{ok: bool, kind: string, text: string} */
     private static function execAppointmentBook(array $args, array $context): array
     {
         if (empty($args['confirmed'])) {
             return ['ok' => false, 'kind' => 'action', 'text' => 'Caller confirmation is required before booking an appointment.'];
         }
-        $phone = trim((string) ($args['customer_phone'] ?? ($context['caller_id'] ?? '')));
+        $callerPhone = self::resolveCallerPhone($context);
+        $phone = trim((string) ($args['customer_phone'] ?? ''));
+        if ($phone === '') {
+            $phone = $callerPhone;
+        }
         $res = AppointmentService::book([
             'title' => (string) ($args['title'] ?? ''),
             'customer_name' => (string) ($args['customer_name'] ?? ''),
@@ -479,12 +493,20 @@ final class PbxToolRegistry
     }
 
     /** @return array{ok: bool, kind: string, text: string} */
-    private static function execAppointmentList(array $args, array $context): array
+    private static function execAppointmentList(array $args, array $context, string $authExt = ''): array
     {
-        $rows = AppointmentService::listUpcoming(
-            (string) ($args['extension'] ?? ''),
-            (string) ($args['customer_phone'] ?? ($context['caller_id'] ?? ''))
-        );
+        $callerPhone = self::resolveCallerPhone($context);
+        if ($authExt === '') {
+            if ($callerPhone === '') {
+                return ['ok' => false, 'kind' => 'lookup', 'text' => 'Permission denied: verified caller identity is required to list appointments.'];
+            }
+            $rows = AppointmentService::listUpcoming('', $callerPhone);
+        } else {
+            $rows = AppointmentService::listUpcoming(
+                (string) ($args['extension'] ?? ''),
+                (string) ($args['customer_phone'] ?? '')
+            );
+        }
         if ($rows === []) {
             return ['ok' => true, 'kind' => 'lookup', 'text' => 'No upcoming appointments found.'];
         }
@@ -496,12 +518,17 @@ final class PbxToolRegistry
     }
 
     /** @return array{ok: bool, kind: string, text: string} */
-    private static function execAppointmentCancel(array $args, array $context): array
+    private static function execAppointmentCancel(array $args, array $context, string $authExt = ''): array
     {
         if (empty($args['confirmed'])) {
             return ['ok' => false, 'kind' => 'action', 'text' => 'Caller confirmation is required before cancelling an appointment.'];
         }
-        $res = AppointmentService::cancel((int) ($args['id'] ?? 0), (string) ($context['caller_id'] ?? ''));
+        $callerPhone = self::resolveCallerPhone($context);
+        if ($authExt === '' && $callerPhone === '') {
+            return ['ok' => false, 'kind' => 'action', 'text' => 'Permission denied: verified caller identity is required to cancel an appointment.'];
+        }
+        $ownerPhone = $authExt === '' ? $callerPhone : '';
+        $res = AppointmentService::cancel((int) ($args['id'] ?? 0), $ownerPhone);
         if (empty($res['ok'])) {
             return ['ok' => false, 'kind' => 'action', 'text' => (string) ($res['error'] ?? 'Appointment not found.')];
         }

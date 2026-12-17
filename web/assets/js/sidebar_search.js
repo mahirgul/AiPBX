@@ -1,7 +1,7 @@
 /* Sidebar menu search (filters the menu, offers the Assistant) and ?highlight= from the settings search. */
     (function () {
         var input = document.getElementById('sidebar-menu-search');
-        var sidebar = document.getElementById('app-sidebar');
+        var sidebar = (input && input.closest('.sidebar')) || document.getElementById('app-sidebar');
         if (!input || !sidebar) return;
         function currentGroups() {
             var list = Array.prototype.slice.call(sidebar.querySelectorAll('.nav-menu > .nav-group'));

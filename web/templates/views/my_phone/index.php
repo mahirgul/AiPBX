@@ -39,12 +39,17 @@ $isFaxUser = (userHasRole('fax_user') || ($details['extension_type'] ?? '') === 
 if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
     $currentTab = 'history';
 }
+if ($ext === '') {
+    $currentTab = 'appearance';
+}
+require_once dirname(__DIR__, 3) . '/src/services/ui/LayoutThemeService.php';
+$alwaysShowKeypad = LayoutThemeService::userPrefFlag('always_show_keypad');
 ?>
 
 <link rel="stylesheet" href="<?php echo asset('/assets/css/pages/my_phone.css'); ?>">
 
 <!-- 1. Top extension & status bar -->
-    <div class="card tabbed-page my-phone-header-card">
+    <div class="card tabbed-page my-phone-header-card" data-always-show-keypad="<?php echo $alwaysShowKeypad ? '1' : '0'; ?>">
         <?php echo uiPageHeaderOpen('fa-phone-alt', '', 'myPhoneHelpBox'); ?>
         <?php if ($ext !== ''): ?>
             <span class="my-phone-ext-pill"><?php echo htmlspecialchars($ext); ?></span>
@@ -109,30 +114,31 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
 <?php echo uiHelpBoxClose(); ?>
 
     <?php if ($ext === ''): ?>
-        <div class="card mb-4 u-ta-center u-p-48-24">
-            <i class="fas fa-phone-slash u-fs-48 u-muted u-opacity-0-5 u-mb-16"></i>
-            <h3 class="u-fs-18 u-fw-700 u-text-main u-mb-8">
-                <?php echo t('my_phone.no_extension'); ?>
-            </h3>
-            <p class="u-muted u-fs-13 u-maxw-480 u-m-0-auto">
-                <?php echo t('my_phone.no_extension_help'); ?>
-            </p>
+        <div class="alert alert-info u-mb-16">
+            <i class="fas fa-phone-slash" aria-hidden="true"></i>
+            <div>
+                <strong><?php echo t('my_phone.no_extension'); ?></strong>
+                <div class="u-muted u-fs-12 u-mt-2"><?php echo t('my_phone.no_extension_help'); ?></div>
+            </div>
         </div>
-    <?php else: ?>
+    <?php endif; ?>
+
         <!-- 3. Tab navigation buttons -->
         <?php
-        $myPhoneTabs = [
-            'history' => ['label' => t('my_phone.tab_history'), 'icon' => 'fa-history', 'badge' => (string) count($calls)],
-            'calls' => ['label' => t('my_phone.tab_calls'), 'icon' => 'fa-phone-alt'] + (($isDnd || $hasActiveCf) ? ['badge_html' => '<i class="fas fa-check"></i> ' . htmlspecialchars(t('common.active')), 'badge_class' => 'badge-warning'] : []),
-            'settings' => ['label' => t('my_phone.tab_settings'), 'icon' => 'fa-sliders-h'],
-            'appearance' => ['label' => t('brand_settings.tab_layout'), 'icon' => 'fa-layer-group'],
-        ];
-        if (!$isFaxUser) {
+        $myPhoneTabs = [];
+        if ($ext !== '') {
+            $myPhoneTabs['history'] = ['label' => t('my_phone.tab_history'), 'icon' => 'fa-history', 'badge' => (string) count($calls)];
+            $myPhoneTabs['calls'] = ['label' => t('my_phone.tab_calls'), 'icon' => 'fa-phone-alt'] + (($isDnd || $hasActiveCf) ? ['badge_html' => '<i class="fas fa-check"></i> ' . htmlspecialchars(t('common.active')), 'badge_class' => 'badge-warning'] : []);
+            $myPhoneTabs['settings'] = ['label' => t('my_phone.tab_settings'), 'icon' => 'fa-sliders-h'];
+        }
+        $myPhoneTabs['appearance'] = ['label' => t('brand_settings.tab_layout'), 'icon' => 'fa-layer-group'];
+        if ($ext !== '' && !$isFaxUser) {
             $myPhoneTabs['voicemail'] = ['label' => t('my_phone.tab_voicemail'), 'icon' => 'fa-voicemail', 'badge' => (string) count($vmMessages), 'badge_class' => !empty($vmMessages) ? 'badge-danger' : 'badge-secondary'];
         }
         echo uiTabs($myPhoneTabs, $currentTab);
         ?>
 
+    <?php if ($ext !== ''): ?>
         <!-- TAB 1: MY CALL HISTORY (wide & modern data table) -->
         <div id="tab-pane-history" class="card" data-tab-pane="history"<?php echo $currentTab === 'history' ? '' : ' hidden'; ?>>
             <form method="GET" action="/my-phone" id="myPhoneFilterForm" hidden>
@@ -212,11 +218,11 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
                                                 <i class="fas fa-arrow-down"></i> <?php echo t('my_phone.filter_in'); ?>
                                             </span>
                                         <?php elseif ($dir === 'out'): ?>
-                                            <span class="badge u-bg-rgba-59-130-246-0-15 u-c-2563eb u-bd-1-solid-rgba-59-130-246-0-35 u-fs-11 u-fw-600 u-p-4-8 u-r-8 u-d-inline-flex u-ai-center u-gap-4">
+                                            <span class="badge u-bg-rgba-59-130-246-0-15 u-info u-bd-1-solid-rgba-59-130-246-0-35 u-fs-11 u-fw-600 u-p-4-8 u-r-8 u-d-inline-flex u-ai-center u-gap-4">
                                                 <i class="fas fa-arrow-up"></i> <?php echo t('my_phone.filter_out'); ?>
                                             </span>
                                         <?php else: ?>
-                                            <span class="badge u-bg-rgba-239-68-68-0-15 u-c-dc2626 u-bd-1-solid-rgba-239-68-68-0-35 u-fs-11 u-fw-600 u-p-4-8 u-r-8 u-d-inline-flex u-ai-center u-gap-4">
+                                            <span class="badge u-bg-rgba-239-68-68-0-15 u-danger u-bd-1-solid-rgba-239-68-68-0-35 u-fs-11 u-fw-600 u-p-4-8 u-r-8 u-d-inline-flex u-ai-center u-gap-4">
                                                 <i class="fas fa-phone-slash"></i> <?php echo t('my_phone.filter_missed'); ?>
                                             </span>
                                         <?php endif; ?>
@@ -238,7 +244,7 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
                                     <!-- Device -->
                                     <td class="col-hide-mobile">
                                         <?php if ($dev === 'mobil'): ?>
-                                            <span class="badge u-bg-rgba-13-202-240-0-15 u-c-087990 u-bd-1-solid-rgba-13-202-240-0-35 u-fs-11 u-fw-600 u-p-4-8 u-r-8 u-d-inline-flex u-ai-center u-gap-4">
+                                            <span class="badge u-bg-rgba-13-202-240-0-15 u-teal u-bd-1-solid-rgba-13-202-240-0-35 u-fs-11 u-fw-600 u-p-4-8 u-r-8 u-d-inline-flex u-ai-center u-gap-4">
                                                 <i class="fas fa-mobile-alt"></i> <?php echo t('my_phone.lbl_mobile'); ?>
                                             </span>
                                         <?php elseif ($dev === 'webrtc'): ?>
@@ -304,7 +310,7 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
         <!-- TAB: Call settings (general, forwarding, voicemail) -->
         <div id="tab-pane-calls" class="my-phone-settings-grid" data-tab-pane="calls"<?php echo $currentTab === 'calls' ? '' : ' hidden'; ?>>
             <!-- Settings cards share one form (display: contents) so any Save stores every setting. -->
-            <form method="POST" action="/my-phone" data-no-spa="true" class="my-phone-settings-form">
+            <form method="POST" action="/my-phone" class="my-phone-settings-form">
                 <input type="hidden" name="action" value="save_settings">
                 <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
 
@@ -337,10 +343,6 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
                 </div>
 
                 <!-- Always show header keypad -->
-                <?php
-                require_once dirname(__DIR__, 3) . '/src/services/ui/LayoutThemeService.php';
-                $alwaysShowKeypad = LayoutThemeService::userPrefFlag('always_show_keypad');
-                ?>
                 <div class="u-pb-14 u-mb-14" style="border-bottom: 1px solid var(--border-color);">
                     <label class="u-d-flex u-ai-center u-jc-space-between u-gap-12 u-pointer u-m-0">
                         <span class="u-fw-600 u-fs-13 u-text-main u-d-flex u-ai-center u-gap-8">
@@ -787,10 +789,10 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
             <?php endif; ?>
 
         </div>
+    <?php endif; ?>
 
         <!-- TAB: PERSONAL THEME & LAYOUT -->
         <?php
-        require_once dirname(__DIR__, 3) . '/src/services/ui/LayoutThemeService.php';
         $mpThemes = LayoutThemeService::availableThemes();
         $mpUserPrefs = LayoutThemeService::userPrefs();
         $mpHasPersonalPrefs = $mpUserPrefs !== [];
@@ -833,7 +835,8 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
             }
             $mpThemePresets[$tid] = $map;
         }
-        $mpUserId = (int) ($user['id'] ?? $_SESSION['user_id'] ?? 0);
+        $mpUser = $user ?? getCurrentUser() ?: [];
+        $mpUserId = (int) ($mpUser['id'] ?? $_SESSION['user_id'] ?? 0);
         $mpAvatarUrl = $mpUserId > 0 ? LayoutThemeService::userAvatarUrl($mpUserId) : null;
         $mpCsrfToken = getCSRFToken();
         ?>
@@ -844,7 +847,7 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
                         <img src="<?php echo htmlspecialchars($mpAvatarUrl, ENT_QUOTES); ?>" alt="" style="width: 48px; height: 48px; border-radius: 50%; object-fit: cover; border: 2px solid var(--border-color);">
                     <?php else: ?>
                         <div style="width: 48px; height: 48px; display: flex; align-items: center; justify-content: center;">
-                            <?php echo LayoutThemeService::renderUserAvatarHtml($user ?? getCurrentUser() ?? []); ?>
+                            <?php echo LayoutThemeService::renderUserAvatarHtml($mpUser); ?>
                         </div>
                     <?php endif; ?>
                     <div>
@@ -854,8 +857,8 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
                             <?php echo uiHint(t('security.avatar_hint', 'PNG, JPG, GIF or WebP up to 2 MB. Automatically cropped to 256×256.')); ?>
                         </div>
                         <div class="u-muted u-fs-12">
-                            <?php echo htmlspecialchars((string) ($user['full_name'] ?? $user['username'] ?? '')); ?>
-                            <?php if (!empty($user['extension'])): ?> · <?php echo htmlspecialchars((string) $user['extension']); ?><?php endif; ?>
+                            <?php echo htmlspecialchars((string) ($mpUser['full_name'] ?? $mpUser['username'] ?? '')); ?>
+                            <?php if (!empty($mpUser['extension'])): ?> · <?php echo htmlspecialchars((string) $mpUser['extension']); ?><?php endif; ?>
                         </div>
                     </div>
                 </div>
@@ -975,7 +978,7 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
             </form>
         </div>
 
-        <?php if (!$isFaxUser): ?>
+        <?php if ($ext !== '' && !$isFaxUser): ?>
         <!-- TAB 3: MY VOICEMAIL (voicemail messages) -->
         <div id="tab-pane-voicemail" class="card" data-tab-pane="voicemail"<?php echo $currentTab === 'voicemail' ? '' : ' hidden'; ?>>
             <?php echo uiTableOpen([
@@ -1034,7 +1037,6 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
                     <?php echo uiTableClose(); ?>
         </div>
         <?php endif; ?>
-    <?php endif; ?>
     </div><!-- /tabbed-page: title, tabs and panes in one card (like Time Plan) -->
 
 <!-- WaveSurfer audio player modal (component shared with the CDR reports) -->
@@ -1045,6 +1047,14 @@ window.AUTO_ANSWER = <?php echo json_encode([
     'mode' => $autoAnswerMode,
     'allowed' => $autoAnswerAllowed,
 ]); ?>;
+<?php if ($ext !== ''): ?>
+window.USER_PHONE_MODES = <?php echo json_encode(array_values($activeModes)); ?>;
+if (typeof updateHeaderPhoneModeUI === 'function') updateHeaderPhoneModeUI();
+<?php endif; ?>
+(function () {
+    var btn = document.getElementById('header-idle-keypad-btn');
+    if (btn) btn.style.display = <?php echo $alwaysShowKeypad ? "''" : "'none'"; ?>;
+})();
 window.MP_THEME_SLOT_PRESETS = <?php echo json_encode($mpThemePresets ?? [], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG); ?>;
 function mpApplyThemePresetToSlots(themeId) {
     var preset = (window.MP_THEME_SLOT_PRESETS || {})[themeId];

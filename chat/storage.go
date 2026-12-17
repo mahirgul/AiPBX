@@ -140,7 +140,7 @@ func loadStorageSettings() (map[string]string, error) {
 	if db == nil {
 		return out, nil
 	}
-	q := "SELECT setting_key, setting_value FROM sys_settings WHERE setting_key IN (?" + strings.Repeat(",?", len(storageSettingKeys)-1) + ")"
+	q := "SELECT setting_key, setting_value FROM v_chat_settings WHERE setting_key IN (?" + strings.Repeat(",?", len(storageSettingKeys)-1) + ")"
 	args := make([]interface{}, len(storageSettingKeys))
 	for i, k := range storageSettingKeys {
 		args[i] = k

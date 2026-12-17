@@ -107,7 +107,7 @@ Integrating AI assistants into communications systems requires strict boundaries
 - **High Availability (`aipbx-ha` / `aipbx_ha_lib`):**
   Active/Standby replication uses dedicated forced-command Ed25519 SSH keys restricted to `aipbx-ha` subcommands, deterministic standby fencing before promotion, strict parameter validators (`aipbx_ha_lib/validators.py`), and `nopreempt` Keepalived VRRP VIP management ([High Availability](high-availability.md)).
 - **VPN & Network Rollback (`aipbx-vpn` / `aipbx_vpn_lib`, `aipbx-netcfg`):**
-  WireGuard/OpenVPN profile generation, PKI, and firewall rules are split into audited modules under `conf/sbin/aipbx_vpn_lib/`. Host IP/gateway/DNS edits via `aipbx-netcfg` arm a 2-minute `systemd-run` revert timer before applying changes and restore IP, routes, policy tables, and `resolvectl` DNS if unconfirmed ([Network settings](network-settings.md)).
+  WireGuard/OpenVPN profile generation, PKI, and firewall rules are split into audited modules under `conf/sbin/aipbx_vpn_lib/`. Host IP/gateway/DNS edits via `aipbx-netcfg` arm a 3-minute (180 s) `systemd-run` revert timer before applying changes and restore IP, routes, policy tables, and `resolvectl` DNS if unconfirmed ([Network settings](network-settings.md)).
 - **Diagnostic Bundles (`aipbx-diag`):**
   Both live problem recordings (`start`/`stop`) and retrospective snapshots (`snapshot`, 1–168h) run through `aipbx-priv` with `O_NOFOLLOW` symlink guards, explicit `SAFE_SYS_LOGS` allowlisting, `flock` serialization, and mandatory secret/token/phone-number masking before zip creation.
 - **MCP Call Control (`PbxMcpCallControl`):**

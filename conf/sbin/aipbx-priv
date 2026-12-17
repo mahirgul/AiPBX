@@ -199,7 +199,10 @@ case "$cmd" in
         timedatectl set-timezone "$1" || die "could not set the time zone"
         # In the unit, not here: Apache's sandbox keeps the environment file read-only.
         exec systemd-run --quiet --collect --on-active=3 --setenv=ZONE="$1" --description="AiPBX: time zone changed" /bin/sh -c \
-            'if grep -q "^TIMEZONE=" /etc/ai-pbx.env; then sed -i "s|^TIMEZONE=.*|TIMEZONE=$ZONE|" /etc/ai-pbx.env; else echo "TIMEZONE=$ZONE" >> /etc/ai-pbx.env; fi
+            'for f in /etc/ai-pbx.env /etc/aipbx-chat.env; do
+                 [ -f "$f" ] && [ ! -L "$f" ] || continue
+                 if grep -q "^TIMEZONE=" "$f"; then sed -i "s|^TIMEZONE=.*|TIMEZONE=$ZONE|" "$f"; else echo "TIMEZONE=$ZONE" >> "$f"; fi
+             done
              for s in mariadb asterisk cron aipbx-webhook-worker aipbx-call-events aipbx-chat apache2; do systemctl try-restart "$s"; done'
         ;;
 
@@ -274,10 +277,20 @@ case "$cmd" in
         # netcfg status|apply|confirm|revert|coturn-sync — this server's own address (Network settings).
         # aipbx-netcfg checks every value; its do-* steps are for its own units, not offered here.
         case "${1:-}" in
-            status|apply|confirm|revert|coturn-sync) ;;
+            status|apply|revert)
+                exec /usr/local/sbin/aipbx-netcfg "$@"
+                ;;
+            confirm|coturn-sync)
+                # /etc/turnserver.conf and /etc/cloud/cloud.cfg.d sit outside Apache's ReadWritePaths; run as transient unit.
+                if command -v systemd-run >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+                    exec systemd-run --pipe --wait --service-type=exec -q \
+                        /usr/local/sbin/aipbx-netcfg "$@"
+                else
+                    exec /usr/local/sbin/aipbx-netcfg "$@"
+                fi
+                ;;
             *) die "unknown netcfg command: ${1:-<empty>}" ;;
         esac
-        exec /usr/local/sbin/aipbx-netcfg "$@"
         ;;
 
     diag)

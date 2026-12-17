@@ -91,11 +91,20 @@ function headerPhoneHangup() {
     stopTitleBlink();
     hideIncomingCallBanner();
 
-    if (headerJsSipSession && !headerJsSipSession.isEnded()) {
-        try {
-            headerJsSipSession.terminate();
-        } catch (e) {
-            console.warn("JsSIP Hangup error:", e);
+    const sessToClean = headerJsSipSession;
+    if (sessToClean) {
+        if (typeof headerStopLocalAudioTracks === "function") {
+            headerStopLocalAudioTracks(sessToClean);
+        }
+        if (!sessToClean.isEnded()) {
+            try {
+                sessToClean.terminate();
+            } catch (e) {
+                console.warn("JsSIP Hangup error:", e);
+            }
+        }
+        if (typeof headerStopLocalAudioTracks === "function") {
+            headerStopLocalAudioTracks(sessToClean);
         }
         headerJsSipSession = null;
     }
@@ -331,19 +340,27 @@ function stopTitleBlink() {
 
 var _desktopNotifyTimer = null;
 
+function isExtHandlingCallNotifications() {
+    const ds = document.documentElement && document.documentElement.dataset;
+    if (!ds) return false;
+    const until = Number(ds.aipbxBrowserExtNoticesUntil || 0);
+    if (until > Date.now()) return true;
+    return ds.aipbxBrowserExtNotices === "1";
+}
+
 function showDesktopNotification(callerInfo) {
     if (!("Notification" in window) || Notification.permission !== "granted") return;
     // Do not show an OS/Chrome notification when the AiPBX tab is already active and in front of the user.
     if (!document.hidden && document.hasFocus()) return;
     // If the AiPBX Browser extension is active and handling call notifications (Answer/Decline),
     // skip the duplicate page notification.
-    if (document.documentElement && document.documentElement.dataset.aipbxBrowserExtNotices === "1") return;
+    if (isExtHandlingCallNotifications()) return;
     clearTimeout(_desktopNotifyTimer);
     _desktopNotifyTimer = setTimeout(() => {
         _desktopNotifyTimer = null;
         if (!_headerCallRinging) return;
         if (!document.hidden && document.hasFocus()) return;
-        if (document.documentElement && document.documentElement.dataset.aipbxBrowserExtNotices === "1") return;
+        if (isExtHandlingCallNotifications()) return;
         try {
             if (activeCallNotification) activeCallNotification.close();
             activeCallNotification = new Notification("📞 " + __("js.phone.st_incoming") + ": " + (callerInfo || __("js.phone.pbx_call")), {

@@ -250,16 +250,25 @@ class PluginIsolationUnitTest(unittest.TestCase):
             self.assertEqual(0o640, conf_file.stat().st_mode & 0o777)
             conf_text = conf_file.read_text(encoding='utf-8')
             token = (paths.secrets_dir / 'pub-api' / 'api_token').read_text(encoding='utf-8')
-            self.assertIn('<LocationMatch "^/api/plugins/pub-api/hook(?:/|$)">', conf_text)
+            self.assertIn('<LocationMatch "(?i)^/api/plugins/pub-api/hook(?:/|$)">', conf_text)
             self.assertIn('Require all denied', conf_text)
             self.assertIn('<Location /api/plugins/pub-api/>', conf_text)
+            self.assertIn(
+                'RequestHeader edit* Connection "(?i)(?:^|,\\s*)x-aipbx-[a-z0-9-]+(?=\\s*,|$)" ""',
+                conf_text,
+            )
             self.assertIn(f'RequestHeader set X-AiPBX-Plugin-Token "{token}"', conf_text)
             self.assertIn('RequestHeader set X-AiPBX-Public-Proxy "1"', conf_text)
+            self.assertIn('ProxyPassMatch "(?i)^/api/plugins/pub-api/hook(?:/|$)" !', conf_text)
             self.assertIn('ProxyPass /api/plugins/pub-api/hook/ !', conf_text)
             self.assertIn('ProxyPass /api/plugins/pub-api/hook !', conf_text)
             self.assertIn('ProxyPass /api/plugins/pub-api/ unix:', conf_text)
             self.assertIn('|http://localhost/', conf_text)
             self.assertIn('ProxyPassReverse /api/plugins/pub-api/ unix:', conf_text)
+            self.assertLess(
+                conf_text.index('ProxyPassMatch "(?i)^/api/plugins/pub-api/hook(?:/|$)" !'),
+                conf_text.index('ProxyPass /api/plugins/pub-api/ unix:'),
+            )
             self.assertLess(
                 conf_text.index('ProxyPass /api/plugins/pub-api/hook/ !'),
                 conf_text.index('ProxyPass /api/plugins/pub-api/ unix:'),
@@ -302,11 +311,34 @@ class PluginIsolationUnitTest(unittest.TestCase):
             conf_file = paths.apache_plugins_dir / 'ws-bridge.conf'
             self.assertTrue(conf_file.is_file())
             conf_text = conf_file.read_text(encoding='utf-8')
-            self.assertIn('<Location /api/plugins/ws-bridge/ws>', conf_text)
+            self.assertIn('<LocationMatch "(?i)^/api/plugins/ws-bridge/hook(?:/|$)">', conf_text)
+            self.assertIn('<LocationMatch "^/api/plugins/ws-bridge/ws(?:/|$)">', conf_text)
+            self.assertIn('Require expr "%{HTTP:Upgrade} =~ /^websocket$/i"', conf_text)
+            self.assertIn(
+                'RequestHeader edit* Connection "(?i)(?:^|,\\s*)x-aipbx-[a-z0-9-]+(?=\\s*,|$)" ""',
+                conf_text,
+            )
             self.assertIn('upgrade=websocket timeout=3600 keepalive=On', conf_text)
-            self.assertIn('ProxyPass /api/plugins/ws-bridge/ws unix:', conf_text)
+            self.assertIn('ProxyPassMatch "^/api/plugins/ws-bridge/ws$" unix:', conf_text)
+            self.assertIn('ProxyPassReverse /api/plugins/ws-bridge/ws unix:', conf_text)
+            self.assertNotIn('<Location /api/plugins/ws-bridge/ws>', conf_text)
+            self.assertNotIn('ProxyPass /api/plugins/ws-bridge/ws unix:', conf_text)
             self.assertNotIn('ProxyPass /api/plugins/ws-bridge/ unix:', conf_text)
             self.assertFalse((paths.secrets_dir / 'pub-api').exists())
+
+            # Combined public_http + public_ws: /ws stays anchored before /, without websocket-only Require expr
+            combined = unit_mgr.render_apache_conf(
+                'ws-bridge', 'a' * 64, paths, public_http=True, public_ws=True
+            )
+            self.assertNotIn('Require expr "%{HTTP:Upgrade} =~ /^websocket$/i"', combined)
+            self.assertLess(
+                combined.index('ProxyPassMatch "(?i)^/api/plugins/ws-bridge/hook(?:/|$)" !'),
+                combined.index('ProxyPassMatch "^/api/plugins/ws-bridge/ws$" unix:'),
+            )
+            self.assertLess(
+                combined.index('ProxyPassMatch "^/api/plugins/ws-bridge/ws$" unix:'),
+                combined.index('ProxyPass /api/plugins/ws-bridge/ unix:'),
+            )
 
     def test_symlink_inside_plugin_or_manifest_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:

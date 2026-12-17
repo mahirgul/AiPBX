@@ -67,6 +67,7 @@
     --bg-hover: var(--bg-card-hover);
     --card-bg: var(--bg-card);
     --text-color: var(--text-main);
+    --text-primary: var(--text-main);
     --border: var(--border-color);
     --info: var(--secondary);
     --info-soft: rgba(59, 130, 246, 0.1);

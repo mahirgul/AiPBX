@@ -53,7 +53,26 @@ GRANT SELECT, INSERT, UPDATE ON asterisk.chat_conversations TO 'aipbx_chat'@'127
 GRANT SELECT, INSERT, UPDATE ON asterisk.chat_messages TO 'aipbx_chat'@'127.0.0.1';
 GRANT SELECT, INSERT, UPDATE ON asterisk.chat_participants TO 'aipbx_chat'@'127.0.0.1';
 EOF
-        unset chat_db_pass
+
+        # Dedicated chat-only environment file so aipbx-chat never receives
+        # portal DB, AMI, TURN, or ODBC credentials from /etc/ai-pbx.env.
+        chat_env=/etc/aipbx-chat.env
+        [[ ! -L "$chat_env" ]] || error "The chat environment file must not be a symlink"
+        chat_db_name="$(env_get DB_NAME)"; chat_db_name="${chat_db_name:-asterisk}"
+        chat_jwt_secret="$(env_get CHAT_JWT_SECRET)"
+        chat_settings_key="$(env_get AIPBX_SETTINGS_KEY)"
+        chat_portal_domain="$(env_get PORTAL_DOMAIN)"; chat_portal_domain="${chat_portal_domain:-${PORTAL_DOMAIN:-localhost}}"
+        chat_timezone="$(env_get TIMEZONE)"; chat_timezone="${chat_timezone:-UTC}"
+        chat_env_tmp="$(mktemp /etc/.aipbx-chat.env.XXXXXX)" \
+            || error "Could not allocate temporary chat environment file"
+        (
+            umask 077
+            printf 'DB_NAME=%s\nCHAT_DB_HOST=127.0.0.1\nCHAT_DB_USER=aipbx_chat\nCHAT_DB_PASS=%s\nCHAT_JWT_SECRET=%s\nAIPBX_SETTINGS_KEY=%s\nPORTAL_DOMAIN=%s\nTIMEZONE=%s\n' \
+                "$chat_db_name" "$chat_db_pass" "$chat_jwt_secret" "$chat_settings_key" "$chat_portal_domain" "$chat_timezone" > "$chat_env_tmp"
+        ) || { rm -f "$chat_env_tmp"; error "Could not write the chat environment file"; }
+        chown root:www-data "$chat_env_tmp" && chmod 0640 "$chat_env_tmp" && mv -f "$chat_env_tmp" "$chat_env" \
+            || { rm -f "$chat_env_tmp"; error "Could not install the chat environment file"; }
+        unset chat_db_pass chat_db_name chat_jwt_secret chat_settings_key chat_portal_domain chat_timezone chat_env_tmp
 
         # Restore runs with umask 077 for the recovery files. The service
         # executable still has to be runnable by its www-data account.
@@ -71,9 +90,7 @@ After=network.target mariadb.service
 Type=simple
 User=www-data
 WorkingDirectory=${INSTALL_DIR}/chat
-EnvironmentFile=/etc/ai-pbx.env
-EnvironmentFile=$chat_db_env
-Environment=CHAT_DB_HOST=127.0.0.1
+EnvironmentFile=$chat_env
 Environment="GODEBUG=multipathtcp=0"
 NoNewPrivileges=yes
 ProtectSystem=full
@@ -81,7 +98,7 @@ ProtectHome=yes
 PrivateTmp=yes
 ProtectKernelTunables=yes
 ProtectControlGroups=yes
-InaccessiblePaths=-/etc/ai-pbx-migrator.env
+InaccessiblePaths=-/etc/ai-pbx-migrator.env -/etc/ai-pbx.env
 UMask=0027
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE

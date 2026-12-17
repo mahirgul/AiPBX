@@ -19,6 +19,12 @@ class MyPhoneController extends BaseController
         $user = getCurrentUser();
         $userId = (int)($user['id'] ?? 0);
 
+        if (static::isPost() && empty($_POST) && empty($_FILES) && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
+            static::notifyError(t('security.err_avatar_size', 'Profile photo must be 2 MB or smaller.'));
+            static::redirect('/my-phone?tab=appearance');
+            return;
+        }
+
         if (static::isPost() && isset($_POST['action']) && $_POST['action'] === 'save_settings') {
             if (!static::verifyCsrf()) {
                 static::notifyError(t('my_phone.msg_csrf_error'));
@@ -202,6 +208,7 @@ class MyPhoneController extends BaseController
 
         $page_title = t('my_phone.title');
         static::renderPage('my_phone/index', [
+            'user' => $user,
             'extDetails' => $extDetails,
             'ext' => $ext,
             'stats' => $stats,

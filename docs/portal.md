@@ -24,7 +24,7 @@ its state and a **Restart** button. **PBX Reload** reloads the dialplan and PJSI
 calls; restarting Asterisk ends every call, and the page asks first.
 
 **Customizable card layouts (`/dashboard`, `/cc-agent`, `/cc-board`):** Click the grid layout icon in
-the page header to choose `1`, `2`, `3`, or `4` columns (default `2`), toggle individual cards on or
+the page header to choose `1`, `2`, `3`, or `4` columns (default `4` on `/dashboard` and `/cc-board`, `2` on `/cc-agent`), toggle individual cards on or
 off, set each card's column width (`1..4`), and reorder cards via drag-and-drop or arrow buttons.
 Preferences are saved per browser in `localStorage` and apply in place without dropping active calls.
 

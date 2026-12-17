@@ -82,16 +82,54 @@ func LoadConfig() (*Config, error) {
 		}
 	}
 
-	if chatJwtSecret == "" {
-		chatJwtSecret = strings.TrimSpace(os.Getenv("CHAT_JWT_SECRET"))
+	if v := strings.TrimSpace(os.Getenv("DB_HOST")); v != "" {
+		cfg.DBHost = v
 	}
+	if v := strings.TrimSpace(os.Getenv("DB_NAME")); v != "" {
+		cfg.DBName = v
+	}
+	if v := strings.TrimSpace(os.Getenv("DB_USER")); v != "" {
+		cfg.DBUser = v
+	}
+	if v := os.Getenv("DB_PASS"); strings.TrimSpace(v) != "" {
+		cfg.DBPass = v
+	}
+	if v := strings.TrimSpace(os.Getenv("PORTAL_DOMAIN")); v != "" {
+		cfg.PortalDomain = v
+	}
+	if v := strings.TrimSpace(os.Getenv("CHAT_UPLOAD_DIR")); v != "" {
+		cfg.UploadDir = v
+	}
+	if v := os.Getenv("AIPBX_SETTINGS_KEY"); strings.TrimSpace(v) != "" {
+		cfg.SettingsKey = v
+	}
+	if v := strings.TrimSpace(os.Getenv("TIMEZONE")); v != "" {
+		cfg.Timezone = v
+	}
+	if envJwt := strings.TrimSpace(os.Getenv("CHAT_JWT_SECRET")); envJwt != "" {
+		chatJwtSecret = envJwt
+	}
+
+	// Dedicated least-privilege chat DB credentials override portal DB settings.
+	if chatDBHost := strings.TrimSpace(os.Getenv("CHAT_DB_HOST")); chatDBHost != "" {
+		cfg.DBHost = chatDBHost
+	}
+	if chatDBUser := strings.TrimSpace(os.Getenv("CHAT_DB_USER")); chatDBUser != "" {
+		chatDBPass := os.Getenv("CHAT_DB_PASS")
+		if strings.TrimSpace(chatDBPass) == "" {
+			return nil, fmt.Errorf("CHAT_DB_PASS must be set when CHAT_DB_USER is configured")
+		}
+		cfg.DBUser = chatDBUser
+		cfg.DBPass = chatDBPass
+	}
+
 	if len(chatJwtSecret) < 32 {
 		// No fallback to TURN_SECRET or database password: CHAT_JWT_SECRET must be a dedicated secret >= 32 bytes.
-		return nil, fmt.Errorf("CHAT_JWT_SECRET must be set in /etc/ai-pbx.env (at least 32 bytes)")
+		return nil, fmt.Errorf("CHAT_JWT_SECRET must be set (at least 32 bytes)")
 	}
 	cfg.SecretKey = chatJwtSecret
 
-	if envPort := os.Getenv("CHAT_PORT"); envPort != "" {
+	if envPort := strings.TrimSpace(os.Getenv("CHAT_PORT")); envPort != "" {
 		cfg.Port = envPort
 	}
 

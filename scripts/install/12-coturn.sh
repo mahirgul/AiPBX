@@ -7,9 +7,53 @@ step "12. Configuring coturn"
 # TURN may relay only to the PBX, including its configured public media address.
 # A deny-all range plus individual allowed-peer-ip entries is coturn's allowlist.
 TURN_ALLOWED=""
+declare -A _turn_seen=()
 for ip in $(hostname -I); do
+    [[ -n "${_turn_seen[$ip]:-}" ]] && continue
+    _turn_seen["$ip"]=1
     TURN_ALLOWED+="allowed-peer-ip=${ip}"$'\n'
 done
+# Match aipbx-netcfg's resolved NAT peers so NATted upgrades keep /etc/turnserver.conf
+# identical and avoid dropping live TURN calls with an unnecessary coturn restart.
+TURN_NAT_RAW="$(mysql -N -B asterisk -e "SELECT setting_value FROM sys_settings WHERE setting_key IN ('pjsip_external_ip','pjsip_external_media_ip') ORDER BY setting_key" 2>/dev/null || true)"
+if [[ -n "$TURN_NAT_RAW" ]]; then
+    while IFS= read -r ip; do
+        [[ -n "$ip" && -z "${_turn_seen[$ip]:-}" ]] || continue
+        _turn_seen["$ip"]=1
+        TURN_ALLOWED+="allowed-peer-ip=${ip}"$'\n'
+    done < <(python3 -c '
+import ipaddress, re, socket, sys
+seen = set()
+for raw in sys.stdin:
+    value = raw.strip()
+    if not value:
+        continue
+    try:
+        addr = ipaddress.ip_address(value)
+    except ValueError:
+        if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?", value):
+            continue
+        try:
+            infos = socket.getaddrinfo(value, None, type=socket.SOCK_STREAM)
+        except OSError:
+            continue
+        for info in infos:
+            try:
+                cand = ipaddress.ip_address(str(info[4][0]).strip())
+            except ValueError:
+                continue
+            s = str(cand)
+            if cand.is_global and s not in seen:
+                seen.add(s)
+                print(s)
+        continue
+    s = str(addr)
+    if addr.is_global and s not in seen:
+        seen.add(s)
+        print(s)
+' <<< "$TURN_NAT_RAW" 2>/dev/null || true)
+fi
+unset _turn_seen TURN_NAT_RAW
 
 # The shared auth key is readable only by root and the coturn service account.
 # Repair old files even when their content is unchanged (no restart needed).

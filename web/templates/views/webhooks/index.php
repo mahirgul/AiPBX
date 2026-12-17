@@ -45,7 +45,7 @@
                 </div>
                 <div class="form-group">
                     <label class="form-label u-fw-600"><?php echo htmlspecialchars(t('webhooks.field_secret', 'Signing Secret (HMAC-SHA256)')); ?></label>
-                    <input type="text" name="secret" id="wh_secret" class="form-control" autocomplete="new-password" placeholder="Leave blank to auto-generate whsec_...">
+                    <input type="text" name="secret" id="wh_secret" class="form-control" autocomplete="new-password" placeholder="Leave blank to auto-generate whsec_..." data-ph-create="Leave blank to auto-generate whsec_..." data-ph-edit="<?php echo htmlspecialchars(t('directory_sync.secret_keep', 'Leave empty to keep saved secret'), ENT_QUOTES); ?>">
                 </div>
                 <div class="form-group">
                     <label class="form-label u-fw-600"><?php echo htmlspecialchars(t('webhooks.field_retries', 'Max Retries')); ?></label>
@@ -72,7 +72,7 @@
                     <?php echo htmlspecialchars(t('common.cancel', 'Cancel')); ?>
                 </button>
                 <button type="submit" class="btn btn-primary">
-                    <i class="fas fa-save"></i> <?php echo htmlspecialchars(t('webhooks.btn_save', 'Save Webhook')); ?>
+                    <i class="fas fa-save"></i> <?php echo htmlspecialchars(t('common.save', 'Save')); ?>
                 </button>
             </div>
         </form>
@@ -128,21 +128,21 @@
                                     'events'      => array_values((array)($wh['events'] ?? [])),
                                 ];
                                 ?>
-                                <button type="button" class="btn btn-icon btn-secondary btn-sm" data-tip="<?php echo htmlspecialchars(t('common.edit', 'Edit'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('common.edit', 'Edit'), ENT_QUOTES); ?>" onclick="openWebhookForm(<?php echo htmlspecialchars((string)json_encode($whEditData, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP), ENT_QUOTES); ?>)">
-                                    <i class="fas fa-edit" aria-hidden="true"></i>
-                                </button>
                                 <form method="POST" class="u-d-inline">
                                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
                                     <input type="hidden" name="test_webhook_id" value="<?php echo (int)$wh['id']; ?>">
-                                    <button type="submit" class="btn btn-secondary btn-sm" title="<?php echo htmlspecialchars(t('webhooks.btn_test', 'Send Test Ping')); ?>">
-                                        <i class="fas fa-paper-plane"></i> <?php echo htmlspecialchars(t('webhooks.btn_test', 'Test')); ?>
+                                    <button type="submit" class="btn btn-icon btn-compact-icon btn-secondary btn-sm" data-tip="<?php echo htmlspecialchars(t('webhooks.btn_test', 'Test'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('webhooks.btn_test', 'Test'), ENT_QUOTES); ?>">
+                                        <i class="fas fa-paper-plane" aria-hidden="true"></i>
                                     </button>
                                 </form>
+                                <button type="button" class="btn btn-icon btn-compact-icon btn-secondary btn-sm" data-tip="<?php echo htmlspecialchars(t('common.edit', 'Edit'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('common.edit', 'Edit'), ENT_QUOTES); ?>" onclick="openWebhookForm(<?php echo htmlspecialchars((string)json_encode($whEditData, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP), ENT_QUOTES); ?>)">
+                                    <i class="fas fa-edit" aria-hidden="true"></i>
+                                </button>
                                 <form method="POST" class="u-d-inline" onsubmit="return confirm(<?php echo jsArg(t('webhooks.confirm_delete', 'Delete this webhook?')); ?>);">
                                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
                                     <input type="hidden" name="delete_webhook_id" value="<?php echo (int)$wh['id']; ?>">
-                                    <button type="submit" class="btn btn-icon btn-danger btn-sm">
-                                        <i class="fas fa-trash-alt"></i>
+                                    <button type="submit" class="btn btn-icon btn-compact-icon btn-danger btn-sm" data-tip="<?php echo htmlspecialchars(t('common.delete', 'Delete'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('common.delete', 'Delete'), ENT_QUOTES); ?>">
+                                        <i class="fas fa-trash-alt" aria-hidden="true"></i>
                                     </button>
                                 </form></div>
                             </td>
@@ -224,7 +224,10 @@ function openWebhookForm(wh) {
         if (activeEl) activeEl.value = '1';
         if (nameEl) nameEl.value = '';
         if (urlEl) urlEl.value = '';
-        if (secretEl) secretEl.value = '';
+        if (secretEl) {
+            secretEl.value = '';
+            secretEl.placeholder = secretEl.getAttribute('data-ph-create') || '';
+        }
         if (retriesEl) retriesEl.value = '5';
         cbs.forEach(function (cb) { cb.checked = false; });
     } else {
@@ -232,7 +235,10 @@ function openWebhookForm(wh) {
         if (activeEl) activeEl.value = String(wh.is_active ? 1 : 0);
         if (nameEl) nameEl.value = wh.name || '';
         if (urlEl) urlEl.value = wh.target_url || '';
-        if (secretEl) secretEl.value = '';
+        if (secretEl) {
+            secretEl.value = '';
+            secretEl.placeholder = secretEl.getAttribute('data-ph-edit') || '';
+        }
         if (retriesEl) retriesEl.value = String(wh.max_retries || 5);
         var evs = Array.isArray(wh.events) ? wh.events : [];
         cbs.forEach(function (cb) { cb.checked = evs.indexOf(cb.value) !== -1; });

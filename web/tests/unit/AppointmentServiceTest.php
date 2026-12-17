@@ -111,19 +111,37 @@ final class AppointmentServiceTest extends TestCase
         $this->assertTrue($checkRes['ok'], $checkRes['text']);
         $this->assertStringNotContainsString('09:00', $checkRes['text']);
 
-        $listRes = PbxToolRegistry::execute('appointment_list', [
+        // Unauthenticated external caller with no caller phone must be denied list/cancel (IDOR guard)
+        $anonList = PbxToolRegistry::execute('appointment_list', [
             'extension' => '1002',
         ], []);
+        $this->assertFalse($anonList['ok']);
+
+        $listRes = PbxToolRegistry::execute('appointment_list', [
+            'extension' => '1002',
+        ], ['caller' => '05551234567']);
         $this->assertTrue($listRes['ok'], $listRes['text']);
         $this->assertStringContainsString('Voice AI Booking', $listRes['text']);
 
         $rowId = (int) $this->db->query("SELECT id FROM pbx_appointments WHERE assigned_extension = '1002'")->fetchColumn();
         $this->assertGreaterThan(0, $rowId);
 
-        $cancelRes = PbxToolRegistry::execute('appointment_cancel', [
+        $anonCancel = PbxToolRegistry::execute('appointment_cancel', [
             'id' => $rowId,
             'confirmed' => true,
         ], []);
+        $this->assertFalse($anonCancel['ok']);
+
+        $wrongCallerCancel = PbxToolRegistry::execute('appointment_cancel', [
+            'id' => $rowId,
+            'confirmed' => true,
+        ], ['caller' => '05559999999']);
+        $this->assertFalse($wrongCallerCancel['ok']);
+
+        $cancelRes = PbxToolRegistry::execute('appointment_cancel', [
+            'id' => $rowId,
+            'confirmed' => true,
+        ], ['caller' => '05551234567']);
         $this->assertTrue($cancelRes['ok'], $cancelRes['text']);
     }
 }
