@@ -993,6 +993,7 @@ return [
     'cc_agent.layout_btn' => 'Layout',
     'cc_agent.layout_title' => 'Skärmlayout',
     'cc_agent.layout_columns' => 'Kolumner',
+    'cc_agent.layout_show_titles' => 'Visa korttitlar',
     'cc_agent.layout_order' => 'Kortordning',
     'cc_agent.card_queues' => 'Köer',
     'cc_agent.card_live_monitor' => 'Pågående samtal',

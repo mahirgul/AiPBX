@@ -993,6 +993,7 @@ return [
     'cc_agent.layout_btn' => 'Düzülüş',
     'cc_agent.layout_title' => 'Ekran düzülüşü',
     'cc_agent.layout_columns' => 'Sütunlar',
+    'cc_agent.layout_show_titles' => 'Kart başlıqlarını göstər',
     'cc_agent.layout_order' => 'Kart sırası',
     'cc_agent.card_queues' => 'Növbələr',
     'cc_agent.card_live_monitor' => 'Canlı zənglər',

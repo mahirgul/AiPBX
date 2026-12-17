@@ -993,6 +993,7 @@ return [
     'cc_agent.layout_btn' => 'Aspect',
     'cc_agent.layout_title' => 'Aspect ecran',
     'cc_agent.layout_columns' => 'Coloane',
+    'cc_agent.layout_show_titles' => 'Afișează titlurile',
     'cc_agent.layout_order' => 'Ordinea cardurilor',
     'cc_agent.card_queues' => 'Cozi',
     'cc_agent.card_live_monitor' => 'Apeluri active',

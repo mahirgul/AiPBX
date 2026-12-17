@@ -993,6 +993,7 @@ return [
     'cc_agent.layout_btn' => 'Układ',
     'cc_agent.layout_title' => 'Układ ekranu',
     'cc_agent.layout_columns' => 'Kolumny',
+    'cc_agent.layout_show_titles' => 'Pokaż tytuły kart',
     'cc_agent.layout_order' => 'Kolejność kart',
     'cc_agent.card_queues' => 'Kolejki',
     'cc_agent.card_live_monitor' => 'Aktywne połączenia',

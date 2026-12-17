@@ -993,6 +993,7 @@ return [
     'cc_agent.layout_btn' => 'Layout',
     'cc_agent.layout_title' => 'Layout schermo',
     'cc_agent.layout_columns' => 'Colonne',
+    'cc_agent.layout_show_titles' => 'Mostra titoli',
     'cc_agent.layout_order' => 'Ordine schede',
     'cc_agent.card_queues' => 'Code',
     'cc_agent.card_live_monitor' => 'Chiamate attive',

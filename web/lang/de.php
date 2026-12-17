@@ -993,6 +993,7 @@ return [
     'cc_agent.layout_btn' => 'Layout',
     'cc_agent.layout_title' => 'Bildschirmlayout',
     'cc_agent.layout_columns' => 'Spalten',
+    'cc_agent.layout_show_titles' => 'Kartentitel anzeigen',
     'cc_agent.layout_order' => 'Kartenreihenfolge',
     'cc_agent.card_queues' => 'Warteschlangen',
     'cc_agent.card_live_monitor' => 'Live-Anrufe',

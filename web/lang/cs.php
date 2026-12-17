@@ -993,6 +993,7 @@ return [
     'cc_agent.layout_btn' => 'Rozložení',
     'cc_agent.layout_title' => 'Rozložení obrazovky',
     'cc_agent.layout_columns' => 'Sloupce',
+    'cc_agent.layout_show_titles' => 'Zobrazit názvy karet',
     'cc_agent.layout_order' => 'Pořadí karet',
     'cc_agent.card_queues' => 'Fronty',
     'cc_agent.card_live_monitor' => 'Živé hovory',

@@ -993,6 +993,7 @@ return [
     'cc_agent.layout_btn' => 'Diseño',
     'cc_agent.layout_title' => 'Diseño de pantalla',
     'cc_agent.layout_columns' => 'Columnas',
+    'cc_agent.layout_show_titles' => 'Mostrar títulos',
     'cc_agent.layout_order' => 'Orden de tarjetas',
     'cc_agent.card_queues' => 'Colas',
     'cc_agent.card_live_monitor' => 'Llamadas en vivo',

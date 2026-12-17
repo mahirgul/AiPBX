@@ -993,6 +993,7 @@ return [
     'cc_agent.layout_btn' => 'Макет',
     'cc_agent.layout_title' => 'Макет экрана',
     'cc_agent.layout_columns' => 'Колонки',
+    'cc_agent.layout_show_titles' => 'Показывать заголовки',
     'cc_agent.layout_order' => 'Порядок карточек',
     'cc_agent.card_queues' => 'Очереди',
     'cc_agent.card_live_monitor' => 'Активные звонки',

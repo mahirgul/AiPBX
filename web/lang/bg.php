@@ -993,6 +993,7 @@ return [
     'cc_agent.layout_btn' => 'Подредба',
     'cc_agent.layout_title' => 'Подредба на екрана',
     'cc_agent.layout_columns' => 'Колони',
+    'cc_agent.layout_show_titles' => 'Покажи заглавията',
     'cc_agent.layout_order' => 'Ред на картите',
     'cc_agent.card_queues' => 'Опашки',
     'cc_agent.card_live_monitor' => 'Активни обаждания',

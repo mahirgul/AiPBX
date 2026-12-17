@@ -46,7 +46,7 @@
             </div>
         </div>
 
-        <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_answered" data-card-label="<?php echo h(t('cc_board.answered_call')); ?>">
+        <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_answered" data-card-label="<?php echo h(t('cc_board.answered_call')); ?>" data-card-title="<?php echo h(t('dashboard.live_answered')); ?>">
             <div class="u-flex-between u-ai-center u-gap-10">
                 <span class="cc-card-ico is-ok" data-tip="<?php echo h(t('cc_board.answered_call')); ?> / <?php echo h(t('cc_board.total_call')); ?>" data-tip-tap="1" aria-label="<?php echo h(t('cc_board.answered_call')); ?>"><i class="fas fa-phone-alt" aria-hidden="true"></i></span>
                 <div class="u-ta-right">
@@ -59,7 +59,7 @@
             </div>
         </div>
 
-        <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_missed" data-card-label="<?php echo h(t('cc_board.missed_call')); ?>">
+        <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_missed" data-card-label="<?php echo h(t('cc_board.missed_call')); ?>" data-card-title="<?php echo h(t('dashboard.live_missed')); ?>">
             <div class="u-flex-between u-ai-center u-gap-10">
                 <span class="cc-card-ico is-danger" data-tip="<?php echo h(t('cc_board.missed_call')); ?>" data-tip-tap="1" aria-label="<?php echo h(t('cc_board.missed_call')); ?>"><i class="fas fa-phone-slash" aria-hidden="true"></i></span>
                 <div class="u-ta-right">
@@ -69,7 +69,7 @@
             </div>
         </div>
 
-        <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_abandoned" data-card-label="<?php echo h(t('cc_board.abandoned_call')); ?>">
+        <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_abandoned" data-card-label="<?php echo h(t('cc_board.abandoned_call')); ?>" data-card-title="<?php echo h(t('cc_board.abandon')); ?>">
             <div class="u-flex-between u-ai-center u-gap-10">
                 <span class="cc-card-ico is-warn" data-tip="<?php echo h(t('cc_board.abandoned_call')); ?>" data-tip-tap="1" aria-label="<?php echo h(t('cc_board.abandoned_call')); ?>"><i class="fas fa-user-times" aria-hidden="true"></i></span>
                 <div class="u-ta-right">
@@ -93,7 +93,7 @@
             </div>
         </div>
 
-        <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_agents" data-card-label="<?php echo h(t('cc_board.agents_logged_in')); ?>">
+        <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_agents" data-card-label="<?php echo h(t('cc_board.agents_logged_in')); ?>" data-card-title="<?php echo h(t('cc_board.card_agents')); ?>">
             <div class="u-flex-between u-ai-center u-gap-10">
                 <span class="cc-card-ico is-ok" data-tip="<?php echo h(t('cc_board.agents_logged_in')); ?>" data-tip-tap="1" aria-label="<?php echo h(t('cc_board.agents_logged_in')); ?>"><i class="fas fa-headset" aria-hidden="true"></i></span>
                 <div class="u-ta-right">
@@ -224,6 +224,10 @@
                     <button type="button" class="cc-col-opt" data-cols="3">3</button>
                     <button type="button" class="cc-col-opt" data-cols="4">4</button>
                 </div>
+                <label class="cc-layout-toggle-row">
+                    <input type="checkbox" data-layout-show-titles>
+                    <span><?php echo t('cc_agent.layout_show_titles'); ?></span>
+                </label>
             </div>
             <div class="form-group u-mb-0">
                 <div class="cc-order-head">

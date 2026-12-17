@@ -993,6 +993,7 @@ return [
     'cc_agent.layout_btn' => 'Asettelu',
     'cc_agent.layout_title' => 'Näytön asettelu',
     'cc_agent.layout_columns' => 'Sarakkeet',
+    'cc_agent.layout_show_titles' => 'Näytä korttien otsikot',
     'cc_agent.layout_order' => 'Korttien järjestys',
     'cc_agent.card_queues' => 'Jonot',
     'cc_agent.card_live_monitor' => 'Käynnissä olevat puhelut',
