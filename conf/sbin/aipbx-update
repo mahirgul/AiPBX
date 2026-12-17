@@ -115,7 +115,18 @@ release_tags() {
 }
 release_commit() {
     [[ "$1" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
-    git_in rev-parse --verify "refs/tags/$1^{commit}"
+    local tag_ref="refs/tags/$1" tag_object
+    tag_object="$(git_in rev-parse --verify "$tag_ref")" || return 1
+    # Operators can require release signatures using an independently provisioned SSH trust file.
+    local release_signers=/etc/aipbx-release-signers
+    if [[ -e "$release_signers" || -L "$release_signers" ]]; then
+        if [[ ! -f "$release_signers" || -L "$release_signers" || "$(stat -c '%u:%a' "$release_signers")" != "0:644" ]]; then
+            printf '%s: expected a root-owned regular file with mode 0644\n' "$release_signers" >&2
+            return 1
+        fi
+        git_in -c gpg.format=ssh -c gpg.ssh.allowedSignersFile="$release_signers" verify-tag "$tag_object" >&2 || return 1
+    fi
+    git_in rev-parse --verify "${tag_object}^{commit}"
 }
 mapfile -t RELEASE_TAGS < <(release_tags)
 LATEST="${RELEASE_TAGS[0]:-}"
@@ -140,7 +151,7 @@ if [[ "$MODE" == check ]]; then
     fi
     restart=true; restart_reason=""
     if [[ "$available" == true ]]; then
-        if latest_commit="$(release_commit "$LATEST" 2>/dev/null)"; then
+        if latest_commit="$(release_commit "$LATEST" 2>>"$LOG_FILE")"; then
             r="$(restart_needed "$latest_commit")"
         else
             r="yes: release commit unavailable"
@@ -157,8 +168,8 @@ fi
 # ------------------------------------------------------------------ target release
 [[ -n "$TARGET" ]] || TARGET="$LATEST"
 [[ "$TARGET" == v* ]] || TARGET="v$TARGET"
-if ! TARGET_COMMIT="$(release_commit "$TARGET" 2>/dev/null)"; then
-    echo "Release not found: ${TARGET:-(no tags)}" >&2; exit 1
+if ! TARGET_COMMIT="$(release_commit "$TARGET" 2>>"$LOG_FILE")"; then
+    echo "Release unavailable or signature verification failed: ${TARGET:-(no tags)}" >&2; exit 1
 fi
 if ! ver_lt "$CURRENT" "$TARGET"; then
     echo "Installed version ($CURRENT) is already $TARGET or newer."; exit 0
@@ -173,8 +184,8 @@ if [[ -n "$need_from" && ! "$need_from" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     echo "$TARGET has an invalid UPGRADE_FROM version." >&2; exit 1
 fi
 if [[ -n "$need_from" ]] && ver_lt "$CURRENT" "v$need_from"; then
-    if ! TARGET_COMMIT="$(release_commit "v$need_from" 2>/dev/null)"; then
-        echo "$TARGET needs AiPBX $need_from first, but release v$need_from was not found." >&2; exit 1
+    if ! TARGET_COMMIT="$(release_commit "v$need_from" 2>>"$LOG_FILE")"; then
+        echo "$TARGET needs AiPBX $need_from first, but release v$need_from was unavailable or its signature could not be verified." >&2; exit 1
     fi
     log "$TARGET needs $need_from or newer: updating to the bridge release v$need_from first"
     FINAL_TARGET="$TARGET"

@@ -26,6 +26,12 @@ Asterisk 22. The standard Debian repositories do not supply the server package.
 
 ## 🚀 1. Quick Automated Install (Recommended)
 
+For deployments using SSH-signed release tags, independently install the trusted release-signing
+public keys in Git's allowed-signers format at `/etc/aipbx-release-signers` (root-owned, mode `0644`).
+The updater then requires a trusted tag signature before applying a release. This opt-in applies
+to updates. For the initial installation, obtain and verify the release with your own trusted
+release key before running its local installer as root.
+
 The installer sets up Asterisk 22, MariaDB, the web portal, the 443 edge (nginx + Apache), coturn,
 the Go chat service and the security tooling in one command. It installs the **latest published
 release** (see [CHANGELOG.md](CHANGELOG.md)).

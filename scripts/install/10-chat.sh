@@ -16,7 +16,10 @@ if [[ -f "$INSTALL_DIR/chat/main.go" ]]; then
         chat_built=false
         warn "Chat service build failed:"
         # Go prints the root cause first; later lines are follow-on errors.
-        printf '%s\n' "$build_out" | head -20
+        printf '%s\n' "$build_out" | sed -n '1,20p'
+        if is_upgrade && { [[ -f "$INSTALL_DIR/chat/aipbx-chat" ]] || systemctl is-enabled --quiet aipbx-chat; }; then
+            error "Chat rebuild failed during upgrade; aborting before enabling or restarting the service"
+        fi
     fi
 
     if [[ -f "$INSTALL_DIR/chat/aipbx-chat" ]]; then
