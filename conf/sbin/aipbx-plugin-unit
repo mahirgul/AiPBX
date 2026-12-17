@@ -34,7 +34,7 @@ OUTBOUND_PUBLIC_DENY = (
     '192.168.0.0/16 169.254.0.0/16 100.64.0.0/10 fc00::/7 fe80::/10'
 )
 _CGNAT_NET = ipaddress.ip_network('100.64.0.0/10')
-ALLOWED_SERVICE_KEYS = {'runtime', 'entry', 'network', 'memory_max', 'cpu_quota', 'public_http', 'hooks'}
+ALLOWED_SERVICE_KEYS = {'runtime', 'entry', 'network', 'memory_max', 'cpu_quota', 'public_http', 'public_ws', 'hooks'}
 FORBIDDEN_SERVICE_KEYS = {
     'listen', 'port', 'ports', 'tls', 'ssl', 'https', 'bind',
     'bind_address', 'listen_addr', 'listen_port', 'host', 'address', 'addr', 'cert', 'key',
@@ -192,6 +192,10 @@ def parse_and_validate_manifest(plugin_dir: Path, slug: str) -> dict:
     if type(public_http) is not bool:
         raise ValueError('service.public_http must be a boolean')
 
+    public_ws = service.get('public_ws', False)
+    if type(public_ws) is not bool:
+        raise ValueError('service.public_ws must be a boolean')
+
     hooks = service.get('hooks', [])
     if not isinstance(hooks, list) or not all(isinstance(h, str) and HOOK_RE.fullmatch(h) for h in hooks):
         raise ValueError('service.hooks must be a list of hook names')
@@ -204,6 +208,7 @@ def parse_and_validate_manifest(plugin_dir: Path, slug: str) -> dict:
         'memory_max': memory_max,
         'cpu_quota': cpu_quota,
         'public_http': public_http,
+        'public_ws': public_ws,
         'hooks': list(hooks),
     }
 
@@ -530,25 +535,50 @@ def fix_socket(
         os.close(rt_fd)
 
 
-def render_apache_conf(slug: str, token: str, paths: PluginUnitPaths) -> str:
+def render_apache_conf(
+    slug: str,
+    token: str,
+    paths: PluginUnitPaths,
+    public_http: bool = True,
+    public_ws: bool = False,
+) -> str:
     validate_slug(slug)
     if not re.fullmatch(r'[A-Za-z0-9_-]{32,128}', token):
         raise ValueError('invalid API token format')
     sock_path = paths.runtime_dir / slug / 'plugin.sock'
-    return (
-        '# Managed by aipbx-plugin-unit; do not edit.\n'
-        f'<LocationMatch "^/api/plugins/{slug}/hook(?:/|$)">\n'
-        '    Require all denied\n'
-        '</LocationMatch>\n'
-        f'<Location /api/plugins/{slug}/>\n'
-        f'    RequestHeader set X-AiPBX-Plugin-Token "{token}"\n'
-        '    RequestHeader set X-AiPBX-Public-Proxy "1"\n'
-        '</Location>\n'
-        f'ProxyPass /api/plugins/{slug}/hook/ !\n'
-        f'ProxyPass /api/plugins/{slug}/hook !\n'
-        f'ProxyPass /api/plugins/{slug}/ unix:{sock_path}|http://localhost/\n'
-        f'ProxyPassReverse /api/plugins/{slug}/ unix:{sock_path}|http://localhost/\n'
-    )
+    lines = [
+        '# Managed by aipbx-plugin-unit; do not edit.',
+        f'<LocationMatch "^/api/plugins/{slug}/hook(?:/|$)">',
+        '    Require all denied',
+        '</LocationMatch>',
+    ]
+    if public_http:
+        lines.extend([
+            f'<Location /api/plugins/{slug}/>',
+            f'    RequestHeader set X-AiPBX-Plugin-Token "{token}"',
+            '    RequestHeader set X-AiPBX-Public-Proxy "1"',
+            '</Location>',
+            f'ProxyPass /api/plugins/{slug}/hook/ !',
+            f'ProxyPass /api/plugins/{slug}/hook !',
+        ])
+    elif public_ws:
+        lines.extend([
+            f'<Location /api/plugins/{slug}/ws>',
+            f'    RequestHeader set X-AiPBX-Plugin-Token "{token}"',
+            '    RequestHeader set X-AiPBX-Public-Proxy "1"',
+            '</Location>',
+        ])
+    if public_ws:
+        lines.extend([
+            f'ProxyPass /api/plugins/{slug}/ws unix:{sock_path}|http://localhost/ws upgrade=websocket timeout=3600 keepalive=On',
+            f'ProxyPassReverse /api/plugins/{slug}/ws unix:{sock_path}|http://localhost/ws',
+        ])
+    if public_http:
+        lines.extend([
+            f'ProxyPass /api/plugins/{slug}/ unix:{sock_path}|http://localhost/',
+            f'ProxyPassReverse /api/plugins/{slug}/ unix:{sock_path}|http://localhost/',
+        ])
+    return '\n'.join(lines) + '\n'
 
 
 def _run_cmd(args: list[str], check: bool = True, timeout: int = 30) -> subprocess.CompletedProcess:
@@ -567,6 +597,7 @@ def apply_apache_proxy(
     paths: PluginUnitPaths,
     reload_apache: bool = True,
     www_gid: int | None = None,
+    public_ws: bool = False,
 ) -> bool:
     validate_slug(slug)
     gid = resolve_www_data_gid(www_gid)
@@ -583,8 +614,8 @@ def apply_apache_proxy(
         changed = False
         attempted_reload = False
 
-        if enabled:
-            new_bytes = render_apache_conf(slug, token, paths).encode('ascii')
+        if enabled or public_ws:
+            new_bytes = render_apache_conf(slug, token, paths, public_http=enabled, public_ws=public_ws).encode('ascii')
             if old != new_bytes:
                 _atomic_write_bytes(conf_path, new_bytes, 0o640, gid)
                 changed = True
@@ -639,7 +670,15 @@ def sync_plugin(
         raise ValueError(f'unsafe unit symlink: {unit_path}')
     _atomic_write_bytes(unit_path, unit_content, 0o644)
 
-    apply_apache_proxy(slug, service_cfg['public_http'], token, paths, reload_apache=reload_apache, www_gid=www_gid)
+    apply_apache_proxy(
+        slug,
+        service_cfg['public_http'],
+        token,
+        paths,
+        reload_apache=reload_apache,
+        www_gid=www_gid,
+        public_ws=service_cfg['public_ws'],
+    )
 
     if run_systemctl:
         _run_cmd(['/usr/bin/systemctl', 'daemon-reload'], check=True)
