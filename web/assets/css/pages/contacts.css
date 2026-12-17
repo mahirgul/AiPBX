@@ -71,7 +71,7 @@
 .contacts-filter-pill.is-active {
     background: var(--primary);
     border-color: var(--primary);
-    color: #fff;
+    color: var(--btn-primary-text, var(--text-inverse, #fff));
 }
 
 .contacts-icon-available { color: var(--success); }
@@ -252,7 +252,7 @@
 .contact-action-btn:hover {
     background: var(--primary);
     border-color: var(--primary);
-    color: #fff;
+    color: var(--btn-primary-text, var(--text-inverse, #fff));
 }
 
 .contacts-empty {
