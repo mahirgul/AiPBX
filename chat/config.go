@@ -90,6 +90,9 @@ func LoadConfig() (*Config, error) {
 	if chatDBUser != "" {
 		cfg.DBUser = chatDBUser
 		cfg.DBPass = chatDBPass
+		if host := os.Getenv("CHAT_DB_HOST"); host != "" {
+			cfg.DBHost = host
+		}
 	}
 
 	if chatJwtSecret == "" {

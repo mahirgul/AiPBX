@@ -36,16 +36,16 @@ if [[ -f "$INSTALL_DIR/chat/main.go" ]]; then
         [[ "$chat_db_pass" =~ ^[0-9a-f]{64}$ && "$(sed -n 's/^CHAT_DB_USER=//p' "$chat_db_env")" == aipbx_chat ]] \
             || error "The chat database credential file is invalid"
         mysql <<EOF || error "Could not grant chat database permissions"
-CREATE USER IF NOT EXISTS 'aipbx_chat'@'localhost' IDENTIFIED BY '$chat_db_pass';
-ALTER USER 'aipbx_chat'@'localhost' IDENTIFIED BY '$chat_db_pass';
+CREATE USER IF NOT EXISTS 'aipbx_chat'@'127.0.0.1' IDENTIFIED BY '$chat_db_pass';
+ALTER USER 'aipbx_chat'@'127.0.0.1' IDENTIFIED BY '$chat_db_pass';
 GRANT SELECT (id, username, extension, full_name, email, role, is_active, is_device, extension_type, token_epoch)
-    ON asterisk.sys_users TO 'aipbx_chat'@'localhost';
-GRANT SELECT ON asterisk.v_chat_users TO 'aipbx_chat'@'localhost';
-GRANT SELECT ON asterisk.v_chat_settings TO 'aipbx_chat'@'localhost';
-GRANT SELECT, INSERT, UPDATE ON asterisk.chat_calls TO 'aipbx_chat'@'localhost';
-GRANT SELECT, INSERT, UPDATE ON asterisk.chat_conversations TO 'aipbx_chat'@'localhost';
-GRANT SELECT, INSERT, UPDATE ON asterisk.chat_messages TO 'aipbx_chat'@'localhost';
-GRANT SELECT, INSERT, UPDATE ON asterisk.chat_participants TO 'aipbx_chat'@'localhost';
+    ON asterisk.sys_users TO 'aipbx_chat'@'127.0.0.1';
+GRANT SELECT ON asterisk.v_chat_users TO 'aipbx_chat'@'127.0.0.1';
+GRANT SELECT ON asterisk.v_chat_settings TO 'aipbx_chat'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE ON asterisk.chat_calls TO 'aipbx_chat'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE ON asterisk.chat_conversations TO 'aipbx_chat'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE ON asterisk.chat_messages TO 'aipbx_chat'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE ON asterisk.chat_participants TO 'aipbx_chat'@'127.0.0.1';
 EOF
         unset chat_db_pass
 
@@ -67,6 +67,7 @@ User=www-data
 WorkingDirectory=${INSTALL_DIR}/chat
 EnvironmentFile=/etc/ai-pbx.env
 EnvironmentFile=$chat_db_env
+Environment=CHAT_DB_HOST=127.0.0.1
 Environment="GODEBUG=multipathtcp=0"
 NoNewPrivileges=yes
 ProtectSystem=full
