@@ -1,6 +1,8 @@
 module aipbx-chat
 
-go 1.24.0
+go 1.25.0
+
+toolchain go1.26.12
 
 require (
 	github.com/disintegration/imaging v1.6.2
@@ -23,7 +25,7 @@ require (
 	github.com/mattn/go-isatty v0.0.20 // indirect
 	github.com/pmezard/go-difflib v1.0.0 // indirect
 	github.com/stretchr/testify v1.9.0 // indirect
-	golang.org/x/image v0.0.0-20191009234506-e7c1f5e7dbb8 // indirect
+	golang.org/x/image v0.43.0 // indirect
 	golang.org/x/sys v0.34.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )

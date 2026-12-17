@@ -574,3 +574,24 @@ func TestGroupSecurityCH_G(t *testing.T) {
 		t.Fatal("Remaining member should have been promoted to admin after last admin left")
 	}
 }
+
+func TestUploadImageTypeMatchesExtension(t *testing.T) {
+	cases := []struct {
+		extension string
+		mime      string
+		allowed   bool
+	}{
+		{".jpg", "image/jpeg", true},
+		{".jpeg", "image/jpeg", true},
+		{".png", "image/png", true},
+		{".gif", "image/gif", true},
+		{".webp", "image/webp", true},
+		{".png", "image/jpeg", false},
+		{".jpg", "application/octet-stream", false},
+	}
+	for _, tc := range cases {
+		if got := validUploadMagic(tc.extension, nil, tc.mime); got != tc.allowed {
+			t.Errorf("%s with %s: allowed = %t, want %t", tc.extension, tc.mime, got, tc.allowed)
+		}
+	}
+}
