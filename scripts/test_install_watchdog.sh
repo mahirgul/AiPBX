@@ -146,6 +146,28 @@ STUB
     rm -rf "$no_sshd"
 fi
 
+echo '--- 0b. the final installer summary keeps credentials out of stdout'
+summary="$(sed -n '/^TOOK=/,$p' "$ROOT/scripts/install/14-summary.sh")"
+if [ -n "$summary" ] && output="$(
+    (
+        set -eu
+        PORTAL_DOMAIN=example.test CREDS_FILE=/root/aipbx-credentials.txt START_SECONDS=0
+        I_OK='' SEP='' CYAN='' YELLOW='' NC=''
+        ADMIN_PASS=fixture-admin ADMIN_SIP_PASS=fixture-sip
+        EXAMPLE_USER_PASS=fixture-user EXAMPLE_USER_SIP_PASS=fixture-usersip EXAMPLE_FAX_PASS=fixture-fax
+        DB_USER=fixture-db-user DB_PASS=fixture-db MIGRATOR_USER=fixture-migrator-user MIGRATOR_PASS=fixture-ddl
+        AMI_USER=fixture-ami-user AMI_PASS=fixture-ami
+        box() { printf '%s\n' "$@"; }
+        info() { printf '%s\n' "$@"; }
+        warn() { printf '%s\n' "$@"; }
+        eval "$summary"
+    )
+)" && grep -Fq '/root/aipbx-credentials.txt' <<<"$output" && ! grep -Fq 'fixture-' <<<"$output"; then
+    pass 'the final summary shows the credential file path without printing passwords'
+else
+    bad 'the final summary must keep credentials in the protected file'
+fi
+
 # The cases below need timeout(1). Linux has it (GNU coreutils or uutils); a
 # macOS checkout only has it with coreutils installed, so say so instead of
 # failing — but never instead of reporting a failure already found.

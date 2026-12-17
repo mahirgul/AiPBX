@@ -76,7 +76,7 @@ To run it in a container instead of on the server itself, see [Incus or LXD](doc
 3. **Software Stack Setup**: Installs Asterisk 22, MariaDB, nginx, Apache 2.4 + PHP 8.5 with all necessary extensions, Go, coturn, firewalld, fail2ban, and encrypted backup tooling (`age`, `restic`, `rclone`) on Ubuntu 26.04 LTS (OpenSSL 3.5+).
 4. **Database Migration**: Builds (or upgrades) the schema with the Phinx migrations in `web/db/migrations` and loads initial data from `db/seed.sql`; creates the ODBC user Asterisk uses to write CDRs and queue logs.
 5. **Edge & Reverse Proxy**: nginx on 443 (or a configured custom HTTPS portal port) routes TLS by ALPN to Apache (portal, `/ws` Asterisk WebRTC, `/chat/*` chat service) or coturn (TURNS), passing the real client address with the PROXY protocol. Drop-ins under `/etc/nginx/aipbx-stream.d/` configure custom portal HTTPS ports (`portal-port.conf`) and `preread_buffer_size 32k;` (`10-tls-preread.conf`) for hybrid post-quantum ClientHello messages.
-6. **Credential Safe**: Prints full credentials in a formatted terminal summary and writes a protected file to `/root/aipbx-credentials.txt` (`chmod 600`).
+6. **Credential Safe**: Saves credentials in the root-only `/root/aipbx-credentials.txt` (mode `0600`). The terminal summary shows how to retrieve the file.
 
 ### Installer files and permissions
 
