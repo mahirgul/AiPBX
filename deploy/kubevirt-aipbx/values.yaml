@@ -1,0 +1,12 @@
+runStrategy: Manual
+cloudInitSecret: ""
+disk:
+  storageClass: ""
+  size: 40Gi
+  imageURL: ""
+  sourcePVC:
+    name: ""
+    namespace: ""
+resources:
+  cpu: 2
+  memory: 4Gi
