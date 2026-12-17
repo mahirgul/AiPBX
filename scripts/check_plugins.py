@@ -63,6 +63,7 @@ ALLOWED_SERVICE_KEYS = {
     "memory_max",
     "cpu_quota",
     "public_http",
+    "public_ws",
     "hooks",
 }
 FORBIDDEN_SERVICE_KEYS = {
@@ -290,6 +291,10 @@ class PluginValidator:
                 self.add_error("service.public_http must be a boolean")
             else:
                 self.service_public_http = service["public_http"]
+
+        if "public_ws" in service:
+            if type(service["public_ws"]) is not bool:
+                self.add_error("service.public_ws must be a boolean")
 
         if "hooks" in service:
             svc_hooks = service["hooks"]

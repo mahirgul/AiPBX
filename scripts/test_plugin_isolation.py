@@ -283,6 +283,29 @@ class PluginIsolationUnitTest(unittest.TestCase):
             self.assertFalse(conf_file.exists())
             self.assertFalse((paths.systemd_dir / 'aipbx-plugin-pub-api.service').exists())
             self.assertFalse((paths.code_dir / 'pub-api').exists())
+
+    def test_public_ws_writes_websocket_apache_proxy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            paths = self._make_paths(root)
+            make_plugin(
+                paths.custom_plugins_dir,
+                'ws-bridge',
+                {
+                    'slug': 'ws-bridge',
+                    'service': {'runtime': 'python', 'entry': 'bridge.py', 'network': 'loopback', 'public_ws': True},
+                },
+                {'bridge.py': 'print("ok")\n'},
+            )
+
+            unit_mgr.sync_plugin('ws-bridge', paths=paths, run_systemctl=False, reload_apache=False)
+            conf_file = paths.apache_plugins_dir / 'ws-bridge.conf'
+            self.assertTrue(conf_file.is_file())
+            conf_text = conf_file.read_text(encoding='utf-8')
+            self.assertIn('<Location /api/plugins/ws-bridge/ws>', conf_text)
+            self.assertIn('upgrade=websocket timeout=3600 keepalive=On', conf_text)
+            self.assertIn('ProxyPass /api/plugins/ws-bridge/ws unix:', conf_text)
+            self.assertNotIn('ProxyPass /api/plugins/ws-bridge/ unix:', conf_text)
             self.assertFalse((paths.secrets_dir / 'pub-api').exists())
 
     def test_symlink_inside_plugin_or_manifest_is_rejected(self):

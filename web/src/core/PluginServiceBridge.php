@@ -14,7 +14,7 @@ require_once __DIR__ . '/PluginSocketClient.php';
 final class PluginServiceBridge
 {
     /**
-     * @return array{runtime: string, entry: string, network: string, memory_max: string, cpu_quota: string, public_http: bool, hooks: list<string>}|null
+     * @return array{runtime: string, entry: string, network: string, memory_max: string, cpu_quota: string, public_http: bool, public_ws: bool, hooks: list<string>}|null
      */
     public static function normalizeServiceConfig(mixed $raw): ?array
     {
@@ -34,6 +34,7 @@ final class PluginServiceBridge
             'memory_max'  => (string)($raw['memory_max'] ?? '256M'),
             'cpu_quota'   => (string)($raw['cpu_quota'] ?? '50%'),
             'public_http' => !empty($raw['public_http']),
+            'public_ws'   => !empty($raw['public_ws']),
             'hooks'       => $hooksOut,
         ];
     }
@@ -62,7 +63,7 @@ final class PluginServiceBridge
             throw new \InvalidArgumentException('plugin.json "service" must be a JSON object.');
         }
 
-        $allowed = ['runtime', 'entry', 'network', 'memory_max', 'cpu_quota', 'public_http', 'hooks'];
+        $allowed = ['runtime', 'entry', 'network', 'memory_max', 'cpu_quota', 'public_http', 'public_ws', 'hooks'];
         $forbiddenExact = [
             'listen', 'port', 'ports', 'tls', 'ssl', 'https', 'bind',
             'bind_address', 'listen_addr', 'listen_port', 'host', 'address', 'addr', 'cert', 'key',
@@ -122,6 +123,10 @@ final class PluginServiceBridge
 
         if (array_key_exists('public_http', $service) && !is_bool($service['public_http'])) {
             throw new \InvalidArgumentException('service.public_http must be a boolean.');
+        }
+
+        if (array_key_exists('public_ws', $service) && !is_bool($service['public_ws'])) {
+            throw new \InvalidArgumentException('service.public_ws must be a boolean.');
         }
 
         if (array_key_exists('hooks', $service)) {
@@ -227,6 +232,7 @@ final class PluginServiceBridge
             'memory_max'         => $svc['memory_max'],
             'cpu_quota'          => $svc['cpu_quota'],
             'public_http'        => !empty($svc['public_http']),
+            'public_ws'          => !empty($svc['public_ws']),
             'hooks'              => $svc['hooks'],
             'unit'               => (string)$unitState['unit'],
             'unit_installed'     => !empty($unitState['unit_installed']),
