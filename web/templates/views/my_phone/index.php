@@ -818,11 +818,55 @@ if ($isFaxUser && ($currentTab ?? '') === 'voicemail') {
             }
             $mpThemePresets[$tid] = $map;
         }
+        $mpAvatarUrl = LayoutThemeService::userAvatarUrl($mpUserId);
+        $mpCsrfToken = getCSRFToken();
         ?>
         <div id="tab-pane-appearance" class="card" data-tab-pane="appearance"<?php echo $currentTab === 'appearance' ? '' : ' hidden'; ?>>
+            <div class="u-p-20 u-border-bottom-1-solid-border-color u-d-flex u-ai-center u-jc-space-between u-gap-16 u-wrap">
+                <div class="u-d-flex u-ai-center u-gap-14">
+                    <?php if (!empty($mpAvatarUrl)): ?>
+                        <img src="<?php echo htmlspecialchars($mpAvatarUrl, ENT_QUOTES); ?>" alt="" style="width: 48px; height: 48px; border-radius: 50%; object-fit: cover; border: 2px solid var(--border-color);">
+                    <?php else: ?>
+                        <div style="width: 48px; height: 48px; display: flex; align-items: center; justify-content: center;">
+                            <?php echo LayoutThemeService::renderUserAvatarHtml($user ?? getCurrentUser() ?? []); ?>
+                        </div>
+                    <?php endif; ?>
+                    <div>
+                        <div class="u-fs-14 u-fw-700 u-d-flex u-ai-center u-gap-6">
+                            <i class="fas fa-user-circle u-primary" aria-hidden="true"></i>
+                            <?php echo htmlspecialchars(t('security.avatar_title', 'Profile Photo')); ?>
+                            <?php echo uiHint(t('security.avatar_hint', 'PNG, JPG, GIF or WebP up to 2 MB. Automatically cropped to 256×256.')); ?>
+                        </div>
+                        <div class="u-muted u-fs-12">
+                            <?php echo htmlspecialchars((string) ($user['full_name'] ?? $user['username'] ?? '')); ?>
+                            <?php if (!empty($user['extension'])): ?> · <?php echo htmlspecialchars((string) $user['extension']); ?><?php endif; ?>
+                        </div>
+                    </div>
+                </div>
+                <div class="table-actions-cell">
+                    <form method="POST" action="/my-phone" enctype="multipart/form-data" data-no-spa="true" class="u-inline">
+                        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($mpCsrfToken, ENT_QUOTES); ?>">
+                        <input type="hidden" name="action" value="upload_avatar">
+                        <input type="file" id="myPhoneAvatarInput" name="avatar" accept="image/png,image/jpeg,image/gif,image/webp" hidden onchange="if(this.files && this.files.length) this.form.submit();">
+                        <button type="button" class="btn btn-primary btn-sm btn-icon btn-compact-icon" onclick="var i=document.getElementById('myPhoneAvatarInput'); if(i){i.value=''; i.click();}" data-tip="<?php echo htmlspecialchars(t('security.btn_upload_avatar', 'Upload Photo'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('security.btn_upload_avatar', 'Upload Photo'), ENT_QUOTES); ?>">
+                            <i class="fas fa-upload" aria-hidden="true"></i>
+                        </button>
+                    </form>
+                    <?php if (!empty($mpAvatarUrl)): ?>
+                        <form method="POST" action="/my-phone" data-no-spa="true" class="u-inline" onsubmit="return confirm(<?php echo jsArg(t('security.confirm_remove_avatar', 'Remove your profile photo?')); ?>);">
+                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($mpCsrfToken, ENT_QUOTES); ?>">
+                            <input type="hidden" name="action" value="remove_avatar">
+                            <button type="submit" class="btn btn-danger btn-sm btn-icon btn-compact-icon" data-tip="<?php echo htmlspecialchars(t('security.btn_remove_avatar', 'Remove Photo'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('security.btn_remove_avatar', 'Remove Photo'), ENT_QUOTES); ?>">
+                                <i class="fas fa-trash" aria-hidden="true"></i>
+                            </button>
+                        </form>
+                    <?php endif; ?>
+                </div>
+            </div>
+
             <form method="POST" action="/my-phone" data-no-spa="true" class="u-p-24">
                 <input type="hidden" name="action" value="save_appearance">
-                <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
+                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($mpCsrfToken, ENT_QUOTES); ?>">
 
                 <div class="u-d-grid u-gtc-1fr-1fr u-gap-24">
                     <div class="form-group">
