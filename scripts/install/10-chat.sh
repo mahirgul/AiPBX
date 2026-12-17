@@ -20,6 +20,30 @@ if [[ -f "$INSTALL_DIR/chat/main.go" ]]; then
     fi
 
     if [[ -f "$INSTALL_DIR/chat/aipbx-chat" ]]; then
+        chat_db_env=/etc/aipbx-chat-db.env
+        if [[ ! -e "$chat_db_env" && ! -L "$chat_db_env" ]]; then
+            chat_db_pass=$(gen_hex 32)
+            (
+                umask 077
+                set -o noclobber
+                printf 'CHAT_DB_USER=aipbx_chat\nCHAT_DB_PASS=%s\n' "$chat_db_pass" > "$chat_db_env"
+            ) || error "Could not provision the chat database credential file"
+        fi
+        [[ -f "$chat_db_env" && ! -L "$chat_db_env" && "$(stat -c '%u:%a' "$chat_db_env")" == '0:600' ]]             || error "The chat database credential file must be a root-owned regular file with mode 0600"
+        chat_db_pass=$(sed -n 's/^CHAT_DB_PASS=//p' "$chat_db_env")
+        [[ "$chat_db_pass" =~ ^[0-9a-f]{64}$ && "$(sed -n 's/^CHAT_DB_USER=//p' "$chat_db_env")" == aipbx_chat ]]             || error "The chat database credential file is invalid"
+        mysql <<EOF || error "Could not grant chat database permissions"
+CREATE USER IF NOT EXISTS 'aipbx_chat'@'localhost' IDENTIFIED BY '$chat_db_pass';
+ALTER USER 'aipbx_chat'@'localhost' IDENTIFIED BY '$chat_db_pass';
+GRANT SELECT ON asterisk.v_chat_users TO 'aipbx_chat'@'localhost';
+GRANT SELECT ON asterisk.v_chat_settings TO 'aipbx_chat'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON asterisk.chat_calls TO 'aipbx_chat'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON asterisk.chat_conversations TO 'aipbx_chat'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON asterisk.chat_messages TO 'aipbx_chat'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON asterisk.chat_participants TO 'aipbx_chat'@'localhost';
+EOF
+        unset chat_db_pass
+
         # Restore runs with umask 077 for the recovery files. The service
         # executable still has to be runnable by its www-data account.
         chmod 0755 "$INSTALL_DIR/chat/aipbx-chat" || error "Cannot set chat service executable permissions"
@@ -37,6 +61,7 @@ Type=simple
 User=www-data
 WorkingDirectory=${INSTALL_DIR}/chat
 EnvironmentFile=/etc/ai-pbx.env
+EnvironmentFile=$chat_db_env
 Environment="GODEBUG=multipathtcp=0"
 NoNewPrivileges=yes
 ProtectSystem=full

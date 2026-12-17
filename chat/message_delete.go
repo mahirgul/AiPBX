@@ -96,7 +96,7 @@ func GetDeleteWindowMinutes() int {
 		return 0
 	}
 	var v string
-	err := db.QueryRow("SELECT setting_value FROM sys_settings WHERE setting_key = ? LIMIT 1", deleteWindowSettingKey).Scan(&v)
+	err := db.QueryRow("SELECT setting_value FROM v_chat_settings WHERE setting_key = ? LIMIT 1", deleteWindowSettingKey).Scan(&v)
 	if err == sql.ErrNoRows {
 		return 0
 	}

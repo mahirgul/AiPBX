@@ -82,6 +82,16 @@ func LoadConfig() (*Config, error) {
 		}
 	}
 
+	chatDBUser := os.Getenv("CHAT_DB_USER")
+	chatDBPass := os.Getenv("CHAT_DB_PASS")
+	if (chatDBUser == "") != (chatDBPass == "") {
+		return nil, fmt.Errorf("CHAT_DB_USER and CHAT_DB_PASS must be configured together")
+	}
+	if chatDBUser != "" {
+		cfg.DBUser = chatDBUser
+		cfg.DBPass = chatDBPass
+	}
+
 	if chatJwtSecret == "" {
 		chatJwtSecret = strings.TrimSpace(os.Getenv("CHAT_JWT_SECRET"))
 	}
