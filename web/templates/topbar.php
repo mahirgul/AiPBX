@@ -61,6 +61,11 @@ $is_collapsed_cookie = $is_collapsed_cookie ?? (isset($_COOKIE['sidebar_collapse
                 <!-- Quick Dial Input & Autocomplete Dropdown -->
                 <input type="text" id="header-quick-dial-input" class="header-quick-dial-input" placeholder="<?php echo t('topbar.quick_dial_placeholder'); ?>" autocomplete="off" onkeydown="handleHeaderQuickDialKeydown(event)" oninput="handleHeaderQuickDialInput(this.value)">
                 <div class="header-autocomplete-dropdown" id="header-autocomplete-dropdown" style="display: none;"></div>
+                <?php if (class_exists('LayoutThemeService') && LayoutThemeService::userPrefFlag('always_show_keypad')): ?>
+                <button type="button" id="header-idle-keypad-btn" class="topbar-btn" onclick="toggleHeaderSoftphoneDrawer()" data-tip="<?php echo htmlspecialchars(t('topbar.dtmf_tooltip'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('topbar.dtmf_tooltip'), ENT_QUOTES); ?>">
+                    <i class="fas fa-th" aria-hidden="true"></i>
+                </button>
+                <?php endif; ?>
                 <button type="button" id="header-video-call-btn" class="topbar-btn btn-primary" onclick="headerQuickDialCall(true)" title="<?php echo t('topbar.video_call_tooltip'); ?>" style="display: none;">
                     <i class="fas fa-video"></i>
                 </button>

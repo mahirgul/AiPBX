@@ -2334,6 +2334,8 @@ return [
     'my_phone.dnd_desc' => 'Când este activat, toate apelurile primite sunt respinse cu semnal de ocupat.',
     'my_phone.call_screening_label' => 'Filtrare apeluri',
     'my_phone.call_screening_desc' => 'Când este activată, apelanții își spun numele și motivul înainte de a suna; apăsați 1 pentru a accepta, 2 pentru a respinge sau 3 pentru mesageria vocală.',
+    'my_phone.always_show_keypad_label' => 'Afișează mereu tastatura în antet',
+    'my_phone.always_show_keypad_desc' => 'Menține butonul tastaturii mereu vizibil în bara telefonului pentru apelare cu mouse-ul.',
     'my_phone.auto_answer_label' => 'Răspuns automat (Audio / Video)',
     'my_phone.auto_answer_off' => 'Oprit',
     'my_phone.auto_answer_audio' => 'Răspuns automat (Doar audio)',

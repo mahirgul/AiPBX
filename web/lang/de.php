@@ -2334,6 +2334,8 @@ return [
     'my_phone.dnd_desc' => 'Wenn aktiviert, werden alle eingehenden Anrufe mit Besetztzeichen abgewiesen.',
     'my_phone.call_screening_label' => 'Anrufüberprüfung',
     'my_phone.call_screening_desc' => 'Wenn aktiviert, nennen Anrufer vor dem Klingeln ihren Namen und Grund; drücken Sie 1 zum Annehmen, 2 zum Ablehnen oder 3 für die Voicemail.',
+    'my_phone.always_show_keypad_label' => 'Tastatur in der Kopfzeile immer anzeigen',
+    'my_phone.always_show_keypad_desc' => 'Hält die Tastatur-Schaltfläche in der Telefonleiste immer sichtbar, um Nummern per Maus zu wählen.',
     'my_phone.auto_answer_label' => 'Automatische Annahme (Audio / Video)',
     'my_phone.auto_answer_off' => 'Aus',
     'my_phone.auto_answer_audio' => 'Automatisch annehmen (Nur Audio)',
