@@ -60,9 +60,9 @@ if ! is_upgrade; then
     firewall-cmd --permanent --add-service=ssh || error "Failed to add ssh service to firewalld"
     firewall-cmd --permanent --add-service=http || error "Failed to add http service to firewalld"
     firewall-cmd --permanent --add-service=https || error "Failed to add https service to firewalld"
-    firewall-cmd --permanent --add-port=5060/udp || error "Failed to add 5060/udp to firewalld"
-    firewall-cmd --permanent --add-port=5060/tcp || error "Failed to add 5060/tcp to firewalld"
-    firewall-cmd --permanent --add-port=5061/tcp || error "Failed to add 5061/tcp to firewalld"
+    # Direct SIP carries desk phones and trunks. The site administrator adds
+    # source-restricted rules for those peers once their addresses are known.
+    info "Direct SIP (5060 and 5061) requires firewall rules for your phones and trunks"
     firewall-cmd --permanent --add-port=10000-20000/udp || error "Failed to add 10000-20000/udp to firewalld"
     firewall-cmd --permanent --add-port=4100-4999/udp || error "Failed to add 4100-4999/udp (T.38) to firewalld"
     firewall-cmd --permanent --add-port=3478/tcp || error "Failed to add 3478/tcp to firewalld"

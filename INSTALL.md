@@ -106,6 +106,8 @@ These files are managed by the installer and rewritten on every update — do no
 
 ## 🔒 3. Post-Installation & Verification
 
+Direct SIP starts closed on new installs. Before registering desk phones or connecting a trunk, use the portal firewall or the upstream network firewall to allow only the required peer networks to reach UDP/TCP 5060 or TCP 5061. Browser WebRTC still uses HTTPS/WSS. Upgrades preserve existing firewall choices.
+
 ### 3.1 Access the Management Portal
 Open your browser and navigate to:
 ```
