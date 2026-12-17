@@ -161,7 +161,7 @@ class MyPhoneController extends BaseController
                 } elseif ($act === 'remove_avatar') {
                     $res = LayoutThemeService::deleteUserAvatar($userId);
                     writeAuditLog('security', 'sys_users', (string) $userId, "User '{$user['username']}' removed profile photo.", 'update', $userId);
-                    static::notifySuccess((string) ($res['message'] ?? t('my_phone.msg_settings_saved')));
+                    static::notifySuccess($res['message']);
                 } else {
                     $savedPrefs = LayoutThemeService::saveUserPrefs($userId, $_POST);
                     writeAuditLog(null, 'user_settings', 'appearance', 'Theme: ' . ($savedPrefs['ui_theme'] ?? 'classic'), 'update', $userId);

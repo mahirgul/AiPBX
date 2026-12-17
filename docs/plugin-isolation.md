@@ -52,6 +52,7 @@ Add a `"service"` object to the plugin's `plugin.json` manifest:
 | `memory_max` | No | `"256M"` | `^[0-9]{1,5}[KMG]$` → systemd `MemoryMax=` |
 | `cpu_quota` | No | `"50%"` | `^[0-9]{1,3}%$` → systemd `CPUQuota=` |
 | `public_http` | No | `false` | Boolean; exposes `/api/plugins/<slug>/` through Apache Unix-socket proxy |
+| `public_ws` | No | `false` | Boolean; exposes `/api/plugins/<slug>/ws` through Apache Unix-socket WebSocket proxy (`upgrade=websocket timeout=3600 keepalive=On`) |
 | `hooks` | No | `[]` | Array of hook identifiers matching `^[A-Za-z0-9_.:*-]{1,64}$` (e.g. `onCallEnded`, `call.ended`, `worker`, `webhook.*`) |
 
 ### Network profiles
@@ -99,12 +100,13 @@ Every `aipbx-plugin-<slug>.service` applies:
 
 When starting a unit, `ExecStartPost` polls up to 5 seconds (`50 × 0.1s`) for `/run/aipbx-plugins/<slug>/plugin.sock` to exist, sets `/run/aipbx-plugins` to `0711`, the per-plugin runtime directory to `root:www-data` (`0750`), and the socket itself to `www-data:www-data` (`0660`). Unprivileged local users cannot connect to it.
 
-### Edge TLS & `/api/plugins/<slug>/` (`public_http: true`)
+### Edge TLS, `/api/plugins/<slug>/` (`public_http`) & `/ws` (`public_ws`)
 
 Edge HTTPS terminates at Nginx ALPN → Apache (`8443`). When `public_http: true` is declared in `plugin.json`:
 
 1. `aipbx-plugin-unit` writes `/etc/apache2/aipbx/plugins/<slug>.conf` mapping `ProxyPass /api/plugins/<slug>/` to `unix:/run/aipbx-plugins/<slug>/plugin.sock|http://localhost/`, forwarding `X-AiPBX-Plugin-Token` automatically via `RequestHeader set`, testing syntax with `apache2ctl configtest` (rolling back on error), and reloading Apache.
 2. Portal PHP fallback routing (`PluginManager::servePublicEndpoint()`) also forwards `/api/plugins/<slug>/...` requests over `PluginSocketClient` when `public_http: true`, and returns HTTP `404` when `public_http: false`.
+3. When `public_ws: true` is declared, `aipbx-plugin-unit` adds `ProxyPass /api/plugins/<slug>/ws unix:/run/aipbx-plugins/<slug>/plugin.sock|http://localhost/ws upgrade=websocket timeout=3600 keepalive=On` (requires TLS ALPN `http/1.1` through Nginx port 443) without exposing generic HTTP routes when `public_http` is `false`.
 
 ### PHP service runner (`web/bin/plugin_service_runner.php`) & wire contract
 
