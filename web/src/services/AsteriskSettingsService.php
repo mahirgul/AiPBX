@@ -19,7 +19,7 @@ class AsteriskSettingsService {
             'pjsip_external_ip' => '',
             'pjsip_local_net' => '192.168.1.0/24',
             'pjsip_codecs' => 'opus',
-            'pjsip_wired_codecs' => 'g722,alaw,ulaw,g729,opus',
+            'pjsip_wired_codecs' => 'g722,alaw,ulaw,g729',
             'pjsip_user_agent' => 'Asterisk PBX',
             'pjsip_direct_media' => 'no',
             'pjsip_rtp_symmetric' => 'yes',
@@ -168,8 +168,8 @@ class AsteriskSettingsService {
         // Desk phones: prefer G.722 HD / G.711 ahead of Opus (hardware SIP phones like Snom
         // can send Opus frames rejected by Ubuntu's codec_opus_open_source.so as corrupted stream).
         $submitted_wired_codecs = isset($post['wired_codecs'])
-            ? implode(',', array_intersect(['g722', 'alaw', 'ulaw', 'g729', 'opus'], explode(',', $filter_codecs($post['wired_codecs'], $allowed_audio, 'g722,alaw,ulaw,g729,opus'))))
-            : 'g722,alaw,ulaw,g729,opus';
+            ? implode(',', array_intersect(['g722', 'alaw', 'ulaw', 'g729', 'opus'], explode(',', $filter_codecs($post['wired_codecs'], $allowed_audio, 'g722,alaw,ulaw,g729'))))
+            : 'g722,alaw,ulaw,g729';
 
         $wss_port_val = filter_var(trim((string)($post['pjsip_wss_port'] ?? getSystemSetting('pjsip_wss_port', '8089'))), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]]);
         $udp_port_val = filter_var(trim((string)($post['pjsip_udp_port'] ?? getSystemSetting('pjsip_udp_port', '5060'))), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]]);
