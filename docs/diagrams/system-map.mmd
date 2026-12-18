@@ -26,13 +26,15 @@ flowchart TB
     prov["`**/provision/**
     also HTTP :80`"]:::svc
     plug["`**/apps/**, **/api/plugins/**
-    plugins`"]:::svc
+    plugins, public_ws`"]:::svc
   end
 
-  chat["`**Chat service**
-  :8086`"]:::svc
+  chat["`**aipbx-chat**
+  :8086, LDAP :389/636`"]:::svc
+  iso["`**Isolated plugins**
+  aipbx-plugin-* (systemd)`"]:::svc
   ast["`**Asterisk 22**
-  SIP 5060, TLS 5061`"]:::core
+  SIP 5060/5061 · Opus, G.729`"]:::core
   priv["`**aipbx-priv**
   root helper`"]:::core
   ai["`**aipbx-ai**
@@ -50,9 +52,11 @@ flowchart TB
   phones -.->|config| prov
   ws --> ast
   chatp --> chat
+  plug -.->|"Unix socket"| iso
   portal <-->|"AMI :5038"| ast
   portal -->|sudo| priv
   ast -->|"ARI, AudioSocket"| ai
   portal --> db
+  chat -->|"aipbx_chat"| db
   plug --> db
   ast -->|"CDR, queue log"| db

@@ -1,0 +1,56 @@
+---
+config:
+  layout: elk
+  elk:
+    nodePlacementStrategy: BRANDES_KOEPF
+---
+flowchart TB
+%% @plate Active/Standby High Availability and failover
+%% @subtitle Forced-command SSH replicates state while Keepalived VRRP and standby fencing prevent split-brain.
+%% @scope HA ARCHITECTURE · REPLICATION, FENCING AND VIP
+%% @note Forced-command SSH | Nodes authorize Ed25519 keys with restrict,command="aipbx-ha receive" and pinned known_hosts. Only typed PROBE, SYNC, DEMOTE, and PROMOTE frames run.
+%% @note Standby fencing | ha-standby.fence and systemd drop-ins keep Asterisk, workers, plugins, and cron stopped. aipbx-ha-boot-guard fences a rebooted former primary before Asterisk starts.
+%% @note Floating VIP (nopreempt) | Keepalived runs vrrp-check against the fence and core services. Mandatory nopreempt stops an un-synced recovered node from stealing the VIP.
+%% @note Failover and failback | Watchdog promotes standby after failover_timeout_sec (optional quorum_host check). Auto-failback pushes reverse SYNC_V1 before returning traffic to Node A.
+%% @classes
+  clients["`**SIP trunks, phones & portal**`"]:::client
+  vip["`**Keepalived VRRP VIP**
+  nopreempt · chk_aipbx`"]:::edge
+
+  subgraph primary["NODE A · ACTIVE PRIMARY"]
+    p_svc["`**Active telephony & portal**
+    Asterisk · MariaDB · Apache
+    Plugins · Cron`"]:::core
+    p_ha["`**aipbx-ha**
+    Scheduled SYNC_V1`"]:::svc
+    p_svc --> p_ha
+  end
+
+  ssh["`**Forced-command SSH**
+  Ed25519 · pinned known_hosts
+  SYNC_V1 · PROBE_V1 · PROMOTE_V1`"]:::edge
+
+  subgraph standby["NODE B · FENCED STANDBY"]
+    s_ha["`**aipbx-ha receive**
+    Restore MariaDB, AstDB,
+    configs, keys, certs`"]:::svc
+    s_fence["`**ha-standby.fence**
+    Telephony & cron stopped
+    boot-guard + watchdog`"]:::db
+    s_ha --> s_fence
+  end
+
+  quorum{"`**Primary down &**
+  quorum OK?`"}:::edge
+  promote["`**Promote Node B**
+  Lift fence · start services
+  Claim VIP or --readdress`"]:::failure
+
+  clients --> vip
+  vip -->|"active"| p_svc
+  p_ha -->|"SYNC_V1"| ssh
+  ssh --> s_ha
+  s_fence -.->|"PROBE_V1"| ssh
+  s_fence --> quorum
+  quorum -->|"timeout reached"| promote
+  promote -.->|"reverse SYNC_V1 on failback"| p_ha

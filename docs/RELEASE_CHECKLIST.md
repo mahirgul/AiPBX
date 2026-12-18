@@ -25,6 +25,7 @@ Run `bash scripts/pre_release_check.sh` before tagging or publishing any release
 
 ## 5. Weekly Release Cadence & Patch Policy
 - **Working branch (`next`) → Production (`main`):** Throughout the week, all development commits are pushed to the `next` branch (off-machine backup + GitHub Actions CI without affecting `main` installs/updates). Every **Friday at 20:00 (local time)**, after soaking and passing all automated gates, `next` is merged into `main` and tagged (`v1.X.0`).
+- **GitHub Wiki sync:** `.github/workflows/sync-wiki.yml` runs `scripts/sync_wiki.py` to publish `docs/*.md` changes to the [GitHub Wiki](https://github.com/mahirgul/AiPBX/wiki) automatically when docs land on `main`.
 - **Out-of-band patch releases (`v1.X.Y`):** Reserved strictly for urgent security vulnerabilities, data-loss risks, or live call/upgrade regressions — never for unbaked feature additions.
 - **Stabilization priority:** Prioritize incoming issues, community PRs, log-noise elimination, and incremental simplification of large files over expanding feature surface.
 

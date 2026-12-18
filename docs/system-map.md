@@ -78,6 +78,7 @@ and line.
 | `aipbx-vsftpd` | Read-only FTP for desk phones | 21, 40000–40049 | `/var/log/aipbx-ftp.log` |
 | `aipbx-syslog` | Phone log receiver (*Troubleshooting → Phone logs*) | 514 udp | `/var/log/aipbx-phones/phones.log` |
 | `aipbx-mdns` | `aipbx.local` name on the LAN | 5353 udp | `journalctl -u aipbx-mdns` |
+| `aipbx-plugin-<slug>` | Isolated plugin services (`"service"` manifest; [Plugin isolation](plugin-isolation.md)) | `/run/aipbx-plugins/<slug>/plugin.sock` (optional Apache `public_http`/`public_ws` proxy) | `journalctl -u aipbx-plugin-<slug>` |
 
 `systemctl status <unit>` shows whether it runs; `journalctl -u <unit> -n 100` its recent log.
 Units marked "when switched on" only run when the page enables them.
@@ -90,6 +91,7 @@ Units marked "when switched on" only run when the page enables them.
 |------|------|
 | `/etc/ai-pbx.env` | Runtime database credentials, AMI credentials, domain and paths (`640 root:asterisk`) |
 | `/etc/ai-pbx-migrator.env` | Migration database credentials (`0600 root:root`), hidden from Apache and the worker |
+| `/etc/aipbx-chat.env` | Dedicated least-privilege `aipbx_chat@127.0.0.1` MariaDB credentials (`0600 root:root`) for `aipbx-chat` |
 | `/var/lib/aipbx-system/` | Root-written job status, installed version, backup retention; root-only network rollback/upload snapshots |
 | `/var/lib/aipbx/plugins/` | Installed community/uploaded plugins, preserved across core updates |
 | `/var/lib/aipbx/settings.key` | Key that encrypts secrets stored in the database (SIP/trunk/API passwords, SecretBox) |
