@@ -199,7 +199,7 @@ $csrf = getCSRFToken();
     ]); ?>
                 <?php if (empty($tasks)): ?>
                     <tr>
-                        <td colspan="6" class="text-center u-muted u-p-30">
+                        <td colspan="5" class="text-center u-muted u-p-30">
                             <i class="fas fa-calendar-xmark fa-2x u-mb-8 u-opacity-0-5" style="display: block;"></i>
                             <?php echo htmlspecialchars(t('scheduled_tasks.empty', 'No scheduled tasks configured yet.')); ?>
                         </td>
