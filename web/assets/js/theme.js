@@ -48,8 +48,11 @@ function setFontSizePref(size, showToast = true) {
     if (document.body) document.body.setAttribute('data-font-size', size);
     localStorage.setItem('font_size_pref', size);
     updateFontSizeUI(size);
+    if (typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+    }
     if (showToast && window.notify) {
-        const labels = { small: __('js.theme.small') + ' (-4%)', normal: __('js.theme.normal') + ' (' + __('js.theme.standard') + ')', large: __('js.theme.large') + ' (+4%)' };
+        const labels = { small: __('js.theme.small') + ' (-10%)', normal: __('js.theme.normal') + ' (' + __('js.theme.standard') + ')', large: __('js.theme.large') + ' (+14%)' };
         window.notify.success(__('js.theme.font_updated') + labels[size]);
     }
 }

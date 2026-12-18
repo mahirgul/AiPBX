@@ -10,7 +10,7 @@
     border-radius: 10px;
     color: var(--text-main);
     cursor: pointer;
-    font-size: 16px;
+    font-size: 1.1429rem;
     transition: all 0.15s ease;
 }
 
@@ -46,7 +46,7 @@
     border: 1px solid var(--border-color);
     border-radius: 10px;
     padding: 5px 12px;
-    font-size: 12px;
+    font-size: 0.8571rem;
     font-weight: 700;
     color: var(--text-muted);
     white-space: nowrap;
@@ -74,7 +74,7 @@
 }
 
 .status-text {
-    font-size: 11px;
+    font-size: 0.7857rem;
     font-weight: 700;
     letter-spacing: 0.4px;
 }
@@ -90,7 +90,7 @@
 }
 
 .header-break-emoji {
-    font-size: 14px;
+    font-size: 1rem;
     line-height: 1;
     font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
 }
@@ -116,7 +116,7 @@
     border: 1px solid var(--border-color);
     border-radius: 10px;
     padding: 7px 14px;
-    font-size: 12px;
+    font-size: 0.8571rem;
     color: var(--text-main);
     width: 170px;
     outline: none;
@@ -158,7 +158,7 @@
     border-radius: 8px;
     cursor: pointer;
     color: var(--text-main);
-    font-size: 13px;
+    font-size: 0.9286rem;
     user-select: none;
     transition: background 0.14s ease, color 0.14s ease;
 }
@@ -184,7 +184,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 11px;
+    font-size: 0.7857rem;
     font-weight: 700;
     flex-shrink: 0;
     transition: background 0.14s ease, color 0.14s ease;
@@ -200,7 +200,7 @@
 
 .header-autocomplete-ext {
     font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
-    font-size: 12px;
+    font-size: 0.8571rem;
     font-weight: 600;
     padding: 2px 8px;
     border-radius: 6px;
@@ -272,7 +272,7 @@
     padding: 11px 16px;
     background: transparent;
     border: none;
-    font-size: 13px;
+    font-size: 0.9286rem;
     font-weight: 600;
     color: var(--text-main);
     cursor: pointer;
@@ -311,7 +311,7 @@
     background: var(--warning);
     color: #1a1a1a;
     font-weight: 700;
-    font-size: 12.5px;
+    font-size: 0.8929rem;
     border: none;
     cursor: pointer;
     box-shadow: 0 2px 8px rgba(245, 158, 11, 0.35);
@@ -334,12 +334,12 @@
     color: #1a1a1a;
     padding: 1px 7px;
     border-radius: 10px;
-    font-size: 11px;
+    font-size: 0.7857rem;
     font-weight: 800;
 }
 
 .header-sync-arrow {
-    font-size: 10px;
+    font-size: 0.7143rem;
     margin-left: 2px;
     transition: transform 0.2s ease;
 }
@@ -375,7 +375,7 @@
 
 .header-sync-dropdown-title {
     padding: 10px 16px 8px;
-    font-size: 11px;
+    font-size: 0.7857rem;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.5px;
@@ -413,7 +413,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 15px;
+    font-size: 1.0714rem;
     flex-shrink: 0;
 }
 
@@ -433,13 +433,13 @@
 }
 
 .sync-item-title {
-    font-size: 13px;
+    font-size: 0.9286rem;
     font-weight: 700;
     color: var(--text-main);
 }
 
 .sync-item-desc {
-    font-size: 11.5px;
+    font-size: 0.8214rem;
     color: var(--text-muted);
     margin-top: 1px;
     white-space: normal;
@@ -473,7 +473,7 @@
 }
 
 .header-phone-drawer-title {
-    font-size: 13px;
+    font-size: 0.9286rem;
     font-weight: 700;
     color: var(--text-main);
     display: flex;
@@ -497,7 +497,7 @@
     border: 1px solid var(--border-color);
     border-radius: 10px;
     color: var(--text-main);
-    font-size: 17px;
+    font-size: 1.2143rem;
     font-weight: 700;
     cursor: pointer;
     transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
@@ -531,7 +531,7 @@
     flex: 1;
     justify-content: center;
     gap: 6px;
-    font-size: 12px;
+    font-size: 0.8571rem;
     height: 34px;
     min-height: 34px;
 }
@@ -555,7 +555,7 @@
     border: 1px solid var(--border-color);
     border-radius: 10px;
     padding: 0 12px;
-    font-size: 12px;
+    font-size: 0.8571rem;
     font-weight: 600;
     color: var(--text-muted);
 }
@@ -575,7 +575,7 @@
 }
 
 .phone-status {
-    font-size: 11px;
+    font-size: 0.7857rem;
     font-weight: 700;
     letter-spacing: 1px;
     color: var(--text-muted);
@@ -584,7 +584,7 @@
 }
 
 .phone-number {
-    font-size: 24px;
+    font-size: 1.7143rem;
     font-weight: 800;
     letter-spacing: 2px;
     color: var(--primary);
@@ -606,7 +606,7 @@
     border: 1px solid var(--border-color);
     border-radius: 14px;
     color: var(--text-main);
-    font-size: 18px;
+    font-size: 1.2857rem;
     font-weight: 700;
     cursor: pointer;
     transition: all 0.15s ease;
@@ -637,11 +637,11 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 20px;
+    font-size: 1.4286rem;
 }
 
 .header-incoming-kind {
-    font-size: 11px;
+    font-size: 0.7857rem;
     font-weight: 700;
     color: var(--warning, #f59e0b);
     text-transform: uppercase;
@@ -649,7 +649,7 @@
 }
 
 .header-incoming-caller {
-    font-size: 16px;
+    font-size: 1.1429rem;
     font-weight: 700;
     color: var(--text-main, #1e293b);
     text-overflow: ellipsis;
@@ -693,7 +693,7 @@
     left: 10px;
     top: 8px;
     color: #fff;
-    font-size: 13px;
+    font-size: 0.9286rem;
     font-weight: 700;
     text-shadow: 0 1px 3px rgba(0,0,0,0.8);
 }
@@ -743,10 +743,10 @@
 
 /* Web phone: transfer / consultation target picker (phone_target_modal.php) */
 .phone-target-results { margin-top: 10px; max-height: 320px; overflow-y: auto; }
-.phone-target-group { font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--text-muted); padding: 8px 10px 4px; }
+.phone-target-group { font-size: 0.7857rem; font-weight: 600; text-transform: uppercase; color: var(--text-muted); padding: 8px 10px 4px; }
 .phone-target-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
 .phone-target-item:hover, .phone-target-item.selected { background: var(--bg-hover, rgba(99, 102, 241, 0.12)); }
 .phone-target-item .phone-target-name { font-weight: 600; }
-.phone-target-item .phone-target-sub { font-size: 12px; color: var(--text-muted); }
+.phone-target-item .phone-target-sub { font-size: 0.8571rem; color: var(--text-muted); }
 .phone-target-item .phone-target-number { font-family: monospace; white-space: nowrap; }
-.phone-target-empty { padding: 10px; font-size: 13px; color: var(--text-muted); }
+.phone-target-empty { padding: 10px; font-size: 0.9286rem; color: var(--text-muted); }

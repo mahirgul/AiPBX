@@ -83,7 +83,7 @@ body {
     border-radius: 10px;
     color: var(--text-main);
     cursor: pointer;
-    font-size: 15px;
+    font-size: 1.0714rem;
     transition: all 0.2s ease;
     flex-shrink: 0;
 }
@@ -133,7 +133,7 @@ body {
     align-items: center;
     justify-content: center;
     color: var(--brand-icon-color);
-    font-size: 20px;
+    font-size: 1.4286rem;
     box-shadow: var(--brand-icon-shadow);
     flex-shrink: 0;
     overflow: hidden;
@@ -176,7 +176,7 @@ html:not([data-theme="light"]) .brand-logo-light { display: none !important; }
 html:not([data-theme="light"]) .brand-logo-dark { display: block !important; }
 
 .brand-title {
-    font-size: 14px;
+    font-size: 1rem;
     font-weight: 700;
     line-height: 1.2;
     text-align: left;
@@ -184,7 +184,7 @@ html:not([data-theme="light"]) .brand-logo-dark { display: block !important; }
 }
 
 .brand-sub {
-    font-size: 11px;
+    font-size: 0.7857rem;
     color: var(--text-muted);
     font-weight: 500;
     text-align: left;
@@ -216,7 +216,7 @@ html:not([data-theme="light"]) .brand-logo-dark { display: block !important; }
     background: transparent;
     border: none;
     color: var(--text-muted);
-    font-size: 13.5px;
+    font-size: 0.9643rem;
     font-weight: 600;
     border-radius: 10px;
     cursor: pointer;
@@ -237,7 +237,7 @@ html:not([data-theme="light"]) .brand-logo-dark { display: block !important; }
 }
 
 .nav-toggle-btn .toggle-title i {
-    font-size: 15px;
+    font-size: 1.0714rem;
     flex-shrink: 0;
     width: 20px;
     text-align: center;
@@ -250,7 +250,7 @@ html:not([data-theme="light"]) .brand-logo-dark { display: block !important; }
 }
 
 .nav-toggle-btn .chevron-icon {
-    font-size: 11px;
+    font-size: 0.7857rem;
     flex-shrink: 0;
     transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
@@ -290,7 +290,7 @@ html:not([data-theme="light"]) .brand-logo-dark { display: block !important; }
 }
 
 .nav-submenu .nav-link {
-    font-size: 13px;
+    font-size: 0.9286rem;
     padding: 10px 12px;
 }
 
@@ -313,7 +313,7 @@ html:not([data-theme="light"]) .brand-logo-dark { display: block !important; }
     color: var(--text-muted);
     text-decoration: none;
     border-radius: 10px;
-    font-size: 14px;
+    font-size: 1rem;
     font-weight: 500;
 }
 
@@ -365,7 +365,7 @@ html:not([data-theme="light"]) .brand-logo-dark { display: block !important; }
 }
 
 .page-header h1 {
-    font-size: 20px;
+    font-size: 1.4286rem;
     font-weight: 700;
 }
 
@@ -377,11 +377,11 @@ html:not([data-theme="light"]) .brand-logo-dark { display: block !important; }
 .sidebar-search-wrap { padding: 5px 8px 8px; }
 .sidebar.collapsed .sidebar-search-wrap { display: none; }
 .sidebar-section-switcher { padding: 0 8px 8px; }
-.sidebar-section-switcher .btn { height: 32px; min-height: 32px; padding: 0; font-size: 14px; }
+.sidebar-section-switcher .btn { height: 32px; min-height: 32px; padding: 0; font-size: 1rem; }
 .sidebar.collapsed .sidebar-section-switcher { display: none; }
-.sidebar-search-input { font-size: 12px; border-radius: 8px; }
+.sidebar-search-input { font-size: 0.8571rem; border-radius: 8px; }
 .sidebar-ai-ask {
-    display: none; margin-top: 6px; padding: 6px 10px; border-radius: 6px; font-size: 11px; font-weight: 600;
+    display: none; margin-top: 6px; padding: 6px 10px; border-radius: 6px; font-size: 0.7857rem; font-weight: 600;
     text-decoration: none; background: var(--nav-active-bg); color: var(--primary); align-items: center; gap: 6px;
 }
 .sidebar-ai-ask.is-visible { display: flex; }
@@ -398,7 +398,7 @@ html:not([data-theme="light"]) .brand-logo-dark { display: block !important; }
 .chat-unread-group { margin-left: 6px; }
 .nav-group.open .chat-unread-group { display: none !important; }
 .sidebar.collapsed .nav-toggle-btn { position: relative; }
-.sidebar.collapsed .chat-unread-group { position: absolute; top: 2px; right: 4px; font-size: 9px; padding: 1px 4px; margin-left: 0; }
+.sidebar.collapsed .chat-unread-group { position: absolute; top: 2px; right: 4px; font-size: 0.6429rem; padding: 1px 4px; margin-left: 0; }
 .chat-unread-section { margin-left: 4px; }
 [aria-selected="true"] > .chat-unread-section { display: none !important; }
 

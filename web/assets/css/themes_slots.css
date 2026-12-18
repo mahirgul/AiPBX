@@ -14,7 +14,7 @@
     border-radius: 9999px;
     background: var(--avatar-bg, var(--primary));
     color: var(--btn-primary-text, var(--text-inverse, #ffffff));
-    font-size: 11px;
+    font-size: 0.7857rem;
     font-weight: 700;
     letter-spacing: 0.02em;
     overflow: hidden;
@@ -57,7 +57,7 @@ html[data-menu-display="icon_only"] .topbar-nav-chevron {
 }
 html[data-menu-display="icon_only"] .topbar-nav-group-btn {
     padding: 8px 11px;
-    font-size: 16px;
+    font-size: 1.1429rem;
     gap: 0;
 }
 html[data-menu-display="icon_only"] .sidebar .nav-toggle-btn .nav-text,
@@ -252,7 +252,7 @@ body:has(> .app-container) {
     flex: 1 1 auto;
     width: 100%;
     padding: 6px 12px;
-    font-size: 13px;
+    font-size: 0.9286rem;
     border-radius: 10px;
 }
 .app-footer-bar .header-autocomplete-dropdown,
@@ -298,7 +298,7 @@ body:has(> .app-container) {
 .app-footer-bar .brand .brand-title,
 .portal-nav-strip .brand .brand-title,
 .portal-footer-bottom .brand .brand-title {
-    font-size: 15px;
+    font-size: 1.0714rem;
     line-height: 1.15;
 }
 .top-bar .brand .brand-sub,
@@ -380,7 +380,7 @@ body:has(> .app-container) {
     .portal-footer-bottom .footer-stat-pill {
         height: 30px;
         padding: 0 10px;
-        font-size: 11px;
+        font-size: 0.7857rem;
     }
     .app-footer-bar:has(.phone-bar-widget) {
         height: auto !important;
@@ -416,7 +416,7 @@ body:has(> .app-container) {
         max-height: 34px !important;
         min-width: 0 !important;
         padding: 0 10px !important;
-        font-size: 12px !important;
+        font-size: 0.8571rem !important;
         border-radius: 9px !important;
     }
     .app-footer-bar:has(.phone-bar-widget) .header-phone-status-pill,
@@ -442,7 +442,7 @@ body:has(> .app-container) {
     .app-footer-bar:has(.phone-bar-widget):has(.footer-stat-pill) .footer-stat-pill {
         height: 28px;
         padding: 0 8px;
-        font-size: 11px;
+        font-size: 0.7857rem;
     }
 }
 
@@ -692,7 +692,7 @@ body:has(> .app-container) {
     transition: opacity 0.18s ease, transform 0.18s ease;
 }
 .sidebar-edge-toggle i {
-    font-size: 11px;
+    font-size: 0.7857rem;
     opacity: 0;
     transform: scale(0.6);
     transition: opacity 0.18s ease, transform 0.2s ease;
@@ -789,7 +789,7 @@ body:has(> .app-container) {
     border: 1px solid transparent;
     background: transparent;
     color: var(--text-primary);
-    font-size: 13px;
+    font-size: 0.9286rem;
     font-weight: 500;
     cursor: pointer;
     white-space: nowrap;
@@ -804,7 +804,7 @@ body:has(> .app-container) {
     font-weight: 600;
 }
 .topbar-nav-chevron {
-    font-size: 10px;
+    font-size: 0.7143rem;
     opacity: 0.65;
 }
 .topbar-nav-dropdown {
@@ -841,7 +841,7 @@ body:has(> .app-container) {
     padding: 7px 10px;
     border-radius: 6px;
     color: var(--text-primary);
-    font-size: 13px;
+    font-size: 0.9286rem;
     text-decoration: none;
     white-space: nowrap;
 }

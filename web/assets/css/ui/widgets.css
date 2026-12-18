@@ -9,7 +9,7 @@
     background: rgba(255, 255, 255, 0.05);
     border: 1px solid var(--border-color);
     color: var(--text-muted);
-    font-size: 14px;
+    font-size: 1rem;
     cursor: pointer;
     transition: all 0.2s ease;
     padding: 0;
@@ -36,14 +36,14 @@
     border: 1px solid var(--border-glow);
     border-radius: 12px;
     padding: 16px 18px;
-    font-size: 13px;
+    font-size: 0.9286rem;
     color: var(--text-muted);
     line-height: 1.7;
 }
 
 .module-help-box h4 {
     color: var(--text-main);
-    font-size: 14px;
+    font-size: 1rem;
     font-weight: 700;
     margin-bottom: 8px;
     display: flex;
@@ -55,7 +55,7 @@
     background: var(--bg-input);
     padding: 2px 6px;
     border-radius: 4px;
-    font-size: 12px;
+    font-size: 0.8571rem;
     color: var(--primary);
 }
 
@@ -68,12 +68,12 @@
     gap: 10px;
     padding: 48px 20px;
     color: var(--text-muted);
-    font-size: 14px;
+    font-size: 1rem;
     font-weight: 600;
 }
 
 .empty-table-box i {
-    font-size: 36px;
+    font-size: 2.5714rem;
     opacity: 0.45;
 }
 
@@ -94,7 +94,7 @@
     background: var(--bg-input);
     border: 1px solid var(--border-color);
     border-radius: 8px;
-    font-size: 12px;
+    font-size: 0.8571rem;
     color: var(--text-main);
     transition: border-color 0.15s ease, color 0.15s ease;
 }
@@ -107,7 +107,7 @@
 .sound-badge code {
     background: transparent;
     color: inherit;
-    font-size: 11px;
+    font-size: 0.7857rem;
 }
 
 /* ===== Permission Matrix Checkboxes ===== */
@@ -151,7 +151,7 @@
     border: 1px solid var(--border-color);
     border-radius: 10px;
     padding: 10px 6px;
-    font-size: 12px;
+    font-size: 0.8571rem;
     font-weight: 600;
     color: var(--text-muted);
     cursor: pointer;
@@ -186,7 +186,7 @@
 }
 
 .qr-login-spinner {
-    font-size: 28px;
+    font-size: 2rem;
     color: var(--primary);
     margin-bottom: 8px;
     display: block;
@@ -210,7 +210,7 @@
     border-radius: 6px;
     border: 1px solid var(--border-color);
     min-width: 180px;
-    font-size: 11px;
+    font-size: 0.7857rem;
 }
 
 .conference-member {

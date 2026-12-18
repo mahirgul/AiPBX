@@ -27,13 +27,13 @@
     transform: translateY(-50%);
     color: var(--text-muted);
     pointer-events: none;
-    font-size: 12px;
+    font-size: 0.8571rem;
 }
 
 .contacts-search-input {
     height: 34px;
     padding: 5px 10px 5px 30px;
-    font-size: 13px;
+    font-size: 0.9286rem;
 }
 
 .contacts-status-filters {
@@ -58,7 +58,7 @@
     border: 1px solid transparent;
     background: transparent;
     color: var(--text-muted);
-    font-size: 14px;
+    font-size: 1rem;
     cursor: pointer;
     transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
 }
@@ -122,7 +122,7 @@
     align-items: center;
     justify-content: center;
     font-weight: 700;
-    font-size: 17px;
+    font-size: 1.2143rem;
     letter-spacing: 0.02em;
     color: #fff;
 }
@@ -145,7 +145,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 9px;
+    font-size: 0.6429rem;
     color: #fff;
     background: var(--text-muted);
 }
@@ -170,7 +170,7 @@
 }
 
 .contact-name {
-    font-size: 14px;
+    font-size: 1rem;
     font-weight: 700;
     color: var(--text-main);
     white-space: nowrap;
@@ -185,7 +185,7 @@
     cursor: pointer;
     padding: 2px 4px;
     border-radius: 6px;
-    font-size: 14px;
+    font-size: 1rem;
     line-height: 1;
     flex-shrink: 0;
     transition: color 0.15s ease, transform 0.15s ease;
@@ -205,7 +205,7 @@
     align-items: center;
     gap: 8px;
     margin-top: 2px;
-    font-size: 12px;
+    font-size: 0.8571rem;
     color: var(--text-muted);
 }
 
@@ -215,7 +215,7 @@
 }
 
 .contact-state-label {
-    font-size: 11px;
+    font-size: 0.7857rem;
     font-weight: 600;
 }
 
@@ -243,7 +243,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 12px;
+    font-size: 0.8571rem;
     cursor: pointer;
     text-decoration: none;
     transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
@@ -264,20 +264,20 @@
 }
 
 .contacts-empty-icon {
-    font-size: 28px;
+    font-size: 2rem;
     margin-bottom: 10px;
     color: var(--text-muted);
 }
 
 .contacts-empty-title {
-    font-size: 15px;
+    font-size: 1.0714rem;
     font-weight: 600;
     color: var(--text-main);
     margin-bottom: 6px;
 }
 
 .contacts-empty-desc {
-    font-size: 13px;
+    font-size: 0.9286rem;
     margin-bottom: 14px;
 }
 
@@ -302,14 +302,14 @@
     background: rgba(16, 185, 129, 0.1);
     border: 1px solid rgba(16, 185, 129, 0.3);
     color: var(--text-main, inherit);
-    font-size: 13px;
+    font-size: 0.9286rem;
 }
 .contacts-incall-hint i { color: var(--success); margin-right: 6px; }
 .contact-action-btn.is-transfer,
 .contact-action-btn.is-consult {
     width: 36px;
     height: 36px;
-    font-size: 14px;
+    font-size: 1rem;
     background: rgba(16, 185, 129, 0.12);
     border-color: rgba(16, 185, 129, 0.4);
     color: var(--success);
