@@ -331,10 +331,6 @@ $configuredModels = PhoneDiscoveryService::parseModels($discovery['provision_dis
 </div>
 </div>
 
-<!-- The phones' requests (HTTPS, FTP, TFTP, DHCP) are on PBX -> Phone logs, one tab each. -->
-<p class="u-muted u-fs-12 u-m-0-0-16"><i class="fas fa-scroll"></i> <?php echo t('phones.log_moved'); ?>
-    <a href="/phone-logs?tab=http"><?php echo t('phonelogs.title'); ?></a></p>
-
 <?php if ($canEdit): ?>
 <!-- Modal: add / edit phone -->
 <div class="modal-overlay" id="phoneModal">

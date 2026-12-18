@@ -163,7 +163,6 @@
                     </div>
 
                     <input type="hidden" name="extension_type" id="modal_extension_type" value="sip">
-                    <div class="form-group u-fs-12 text-muted u-mt-8 u-mb-8"><i class="fas fa-fax"></i> <?php echo t('extensions.fax_moved'); ?> <a href="/fax-settings"><?php echo t('fax_settings.title'); ?></a></div>
 
                     <div id="sip_password_group" class="form-group u-mt-8">
                         <label class="form-label u-d-flex u-jc-space-between u-ai-center u-mb-8">

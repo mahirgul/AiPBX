@@ -182,7 +182,6 @@ class SecurityController extends BaseController
             'setupSecret' => $setupSecret,
             'qrCodeDataUri' => $qrCodeDataUri,
             'passkeys' => $passkeys,
-            'googleSettings' => GoogleAuthService::settingsForPage(),
             'newRecoveryCodes' => $newRecoveryCodes,
             'csrf_token' => getCSRFToken(),
         ], ['title' => $page_title, 'message' => $message ?? '', 'error' => $error ?? '']);

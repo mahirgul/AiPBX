@@ -11,8 +11,7 @@ $activeTab = in_array((string) ($active_tab ?? 'pjsip'), $allowedAstTabs, true) 
     <div class="card tabbed-page">
         <?php echo uiPageHeader('fa-sliders-h', t('asterisk_settings.title'), 'astHelpBox'); ?>
         <?php echo uiHelpBoxOpen('astHelpBox', t('asterisk_settings.help_title')); ?>
-            <p class="u-m-0 u-mb-8"><?php echo t('asterisk_settings.help_body'); ?></p>
-            <p class="u-m-0 u-fs-12"><i class="fas fa-route"></i> <?php echo t('asterisk_settings.ports_moved'); ?> <a href="/transports"><?php echo t('transports.title'); ?></a></p>
+            <p class="u-m-0"><?php echo t('asterisk_settings.help_body'); ?></p>
         <?php echo uiHelpBoxClose(); ?>
     <div class="settings-tabs">
         <button type="button" class="settings-tab-btn<?php echo $activeTab === 'pjsip' ? ' active' : ''; ?>" data-tab="pjsip" onclick="selectAsteriskSettingsTab('pjsip', this)">
