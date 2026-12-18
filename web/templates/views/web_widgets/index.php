@@ -19,22 +19,26 @@ $resultBadges = [
     'expired' => 'secondary', 'disabled' => 'secondary',
     'denied_origin' => 'danger', 'limit_daily' => 'warning', 'bad_number' => 'danger',
 ];
+$allowedTabs = ['widgets', 'log'];
+$requestedTab = (string) ($_POST['active_tab'] ?? $_GET['tab'] ?? 'widgets');
+$activeTab = in_array($requestedTab, $allowedTabs, true) ? $requestedTab : 'widgets';
 ?>
 <link rel="stylesheet" href="<?php echo asset('/assets/css/pages/web_widgets.css'); ?>">
 
-<div class="card">
+<div class="card tabbed-page" id="webWidgetsCard">
     <?php echo uiPageHeaderOpen('fa-headset', t('web_widgets.title'), 'webWidgetsHelpBox'); ?>
-<?php echo uiPageHeaderActions(); ?>
-<div class="u-flex-center u-gap-8">
-            <a href="/web-widgets?download=wordpress" class="btn btn-secondary btn-sm" title="<?php echo htmlspecialchars(t('web_widgets.help_wordpress', 'WordPress')); ?>">
-                <i class="fab fa-wordpress"></i> WordPress (.zip)
+    <?php echo uiPageHeaderActions(); ?>
+        <div class="u-flex-center u-gap-8">
+            <a href="/web-widgets?download=wordpress" class="btn btn-icon btn-secondary btn-sm" data-tip="WordPress (.zip)" aria-label="WordPress (.zip)">
+                <i class="fab fa-wordpress" aria-hidden="true"></i>
             </a>
-            
             <?php if ($canEdit): ?>
-                <button type="button" class="btn btn-primary btn-sm" onclick="openCreateWidgetModal()" title="<?php echo t('web_widgets.add'); ?>"><i class="fas fa-plus-circle"></i> <?php echo t('web_widgets.add'); ?></button>
+                <button type="button" class="btn btn-icon btn-primary btn-sm" onclick="openCreateWidgetModal()" data-tip="<?php echo h(t('web_widgets.add')); ?>" aria-label="<?php echo h(t('web_widgets.add')); ?>">
+                    <i class="fas fa-plus" aria-hidden="true"></i>
+                </button>
             <?php endif; ?>
         </div>
-<?php echo uiPageHeaderClose(); ?>
+    <?php echo uiPageHeaderClose(); ?>
 
     <?php echo uiHelpBoxOpen('webWidgetsHelpBox', t('web_widgets.help_title')); ?>
         <p><?php echo t('web_widgets.help_body'); ?></p>
@@ -43,106 +47,106 @@ $resultBadges = [
             <li><strong><?php echo t('web_widgets.help_security'); ?></strong> <?php echo t('web_widgets.help_security_desc'); ?></li>
             <li><strong><?php echo t('web_widgets.help_callback'); ?></strong> <?php echo t('web_widgets.help_callback_desc'); ?></li>
             <li><strong><?php echo t('web_widgets.help_wordpress'); ?></strong> <?php echo t('web_widgets.help_wordpress_desc'); ?></li>
+            <li><strong><?php echo t('web_widgets.log_title'); ?>:</strong> <?php echo t('web_widgets.log_desc'); ?></li>
         </ul>
-<?php echo uiHelpBoxClose(); ?>
+    <?php echo uiHelpBoxClose(); ?>
 
-    <?php echo uiTableOpen([
-        t('web_widgets.col_name'),
-        t('web_widgets.col_destination'),
-        t('web_widgets.col_features'),
-        t('web_widgets.col_today'),
-        t('web_widgets.col_embed'),
-        ['label' => t('web_widgets.col_actions'), 'class' => 'text-right'],
-    ]); ?>
-                <?php if (empty($widgets)): ?>
-                    <?php echo uiTableEmptyRow(6, t('web_widgets.empty'), 'fa-headset'); ?>
-                <?php else: ?>
-                    <?php foreach ($widgets as $w): ?>
-                        <?php
-                        if ($w['dest_type'] === 'external') {
-                            $destLabel = t('web_widgets.dest_external') . ': ' . $w['external_number'];
-                        } else {
-                            $mod = DestinationRegistry::getModule($w['dest_type']);
-                            $destLabel = ($mod ? $mod->getName() : $w['dest_type']) . ': '
-                                . (DestinationRegistry::resolveLabel($w['dest_type'], $w['dest_id'], $labelCache) ?? $w['dest_id']);
-                        }
-                        $editData = $w;
-                        unset($editData['embed'], $editData['calls_today'], $editData['created_at']);
-                        ?>
-                        <tr>
-                            <td>
-                                <strong><?php echo htmlspecialchars($w['name']); ?></strong>
-                                <span class="badge badge-info"><?php echo htmlspecialchars($w['number']); ?></span>
-                                <?php if ((int) $w['is_active'] !== 1): ?><span class="badge badge-secondary"><?php echo t('web_widgets.off'); ?></span><?php endif; ?>
-                                <div class="text-muted u-fs-11"><?php echo htmlspecialchars(str_replace("\n", ', ', (string) $w['allowed_origins'])); ?></div>
-                            </td>
-                            <td><?php echo htmlspecialchars($destLabel); ?></td>
-                            <td>
-                                <?php if ((int) $w['call_enabled'] === 1): ?><span class="badge badge-primary"><i class="fas fa-microphone"></i> <?php echo t('web_widgets.feature_call'); ?></span><?php endif; ?>
-                                <?php if ((int) $w['callback_enabled'] === 1): ?><span class="badge badge-warning"><i class="fas fa-phone-volume"></i> <?php echo t('web_widgets.feature_callback'); ?></span><?php endif; ?>
-                            </td>
-                            <td><?php echo (int) $w['calls_today']; ?><?php if ((int) $w['daily_limit'] > 0): ?> / <?php echo (int) $w['daily_limit']; ?><?php endif; ?></td>
-                            <td>
-                                <button type="button" class="btn btn-secondary btn-sm" data-code="<?php echo htmlspecialchars($w['embed']); ?>" onclick="copyWidgetCode(this)" title="<?php echo htmlspecialchars($w['embed']); ?>">
-                                    <i class="fas fa-copy"></i> <?php echo t('web_widgets.copy_code'); ?>
-                                </button>
-                            </td>
-                            <td class="text-right">
-                                <div class="table-actions-cell">
-                                    <a class="btn btn-icon btn-secondary btn-sm" href="/web-widgets?try=<?php echo (int) $w['id']; ?>" target="_blank" rel="noopener" title="<?php echo t('web_widgets.try'); ?>"><i class="fas fa-play"></i></a>
-                                    <?php if ($canEdit): ?>
-                                        <form method="POST" class="u-inline">
-                                            <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
-                                            <input type="hidden" name="widget_id" value="<?php echo (int) $w['id']; ?>">
-                                            <button type="submit" name="toggle_widget" value="1" class="btn btn-icon btn-<?php echo (int) $w['is_active'] === 1 ? 'warning' : 'success'; ?> btn-sm" title="<?php echo t((int) $w['is_active'] === 1 ? 'web_widgets.disable' : 'web_widgets.enable'); ?>"><i class="fas fa-power-off"></i></button>
-                                        </form>
-                                        <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick='openEditWidgetModal(<?php echo json_encode($editData, JSON_HEX_APOS | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_QUOT); ?>)' title="<?php echo t('common.edit'); ?>"><i class="fas fa-edit"></i></button>
-                                    <?php endif; ?>
-                                    <?php if (hasModulePermission('web_widgets', 'delete')): ?>
-                                        <form method="POST" class="u-inline" onsubmit="return confirm(<?php echo htmlspecialchars(json_encode(t('web_widgets.delete_confirm')), ENT_QUOTES); ?>);">
-                                            <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
-                                            <input type="hidden" name="widget_id" value="<?php echo (int) $w['id']; ?>">
-                                            <button type="submit" name="delete_widget" value="1" class="btn btn-icon btn-danger btn-sm" title="<?php echo t('common.delete'); ?>"><i class="fas fa-trash"></i></button>
-                                        </form>
-                                    <?php endif; ?>
-                                </div>
-                            </td>
-                        </tr>
-                    <?php endforeach; ?>
-                <?php endif; ?>
-            <?php echo uiTableClose(); ?>
-</div>
+    <?php echo uiTabs([
+        'widgets' => ['label' => t('web_widgets.title'), 'icon' => 'fa-headset'],
+        'log'     => ['label' => t('web_widgets.log_title'), 'icon' => 'fa-list'],
+    ], $activeTab); ?>
 
-<div class="card">
-    <div class="card-header">
-        <div class="card-title"><i class="fas fa-list u-primary"></i> <?php echo t('web_widgets.log_title'); ?></div>
+    <div data-tab-pane="widgets"<?php echo $activeTab !== 'widgets' ? ' hidden' : ''; ?>>
+        <?php echo uiTableOpen([
+            t('web_widgets.col_name'),
+            t('web_widgets.col_destination'),
+            t('web_widgets.col_features'),
+            t('web_widgets.col_today'),
+            t('web_widgets.col_embed'),
+            ['label' => t('common.actions'), 'class' => 'text-right'],
+        ]); ?>
+            <?php if (empty($widgets)): ?>
+                <?php echo uiTableEmptyRow(6, t('web_widgets.empty'), 'fa-headset'); ?>
+            <?php else: ?>
+                <?php foreach ($widgets as $w): ?>
+                    <?php
+                    if ($w['dest_type'] === 'external') {
+                        $destLabel = t('web_widgets.dest_external') . ': ' . $w['external_number'];
+                    } else {
+                        $mod = DestinationRegistry::getModule($w['dest_type']);
+                        $destLabel = ($mod ? $mod->getName() : $w['dest_type']) . ': '
+                            . (DestinationRegistry::resolveLabel($w['dest_type'], $w['dest_id'], $labelCache) ?? $w['dest_id']);
+                    }
+                    $editData = $w;
+                    unset($editData['embed'], $editData['calls_today'], $editData['created_at']);
+                    ?>
+                    <tr>
+                        <td>
+                            <strong><?php echo htmlspecialchars($w['name']); ?></strong>
+                            <span class="badge badge-info"><?php echo htmlspecialchars($w['number']); ?></span>
+                            <div class="text-muted u-fs-11"><?php echo htmlspecialchars(str_replace("\n", ', ', (string) $w['allowed_origins'])); ?></div>
+                        </td>
+                        <td><?php echo htmlspecialchars($destLabel); ?></td>
+                        <td>
+                            <?php if ((int) $w['call_enabled'] === 1): ?><span class="badge badge-primary"><i class="fas fa-microphone"></i> <?php echo t('web_widgets.feature_call'); ?></span><?php endif; ?>
+                            <?php if ((int) $w['callback_enabled'] === 1): ?><span class="badge badge-warning"><i class="fas fa-phone-volume"></i> <?php echo t('web_widgets.feature_callback'); ?></span><?php endif; ?>
+                        </td>
+                        <td><?php echo (int) $w['calls_today']; ?><?php if ((int) $w['daily_limit'] > 0): ?> / <?php echo (int) $w['daily_limit']; ?><?php endif; ?></td>
+                        <td>
+                            <button type="button" class="btn btn-icon btn-compact-icon btn-secondary btn-sm" data-code="<?php echo h($w['embed']); ?>" onclick="copyWidgetCode(this)" data-tip="<?php echo h(t('web_widgets.copy_code')); ?>" aria-label="<?php echo h(t('web_widgets.copy_code')); ?>">
+                                <i class="fas fa-copy" aria-hidden="true"></i>
+                            </button>
+                        </td>
+                        <td class="text-right">
+                            <div class="table-actions-cell">
+                                <?php echo uiStatusToggleForm((int) $w['id'], (int) $w['is_active'], 'widget_id', 'toggle_widget'); ?>
+                                <a class="btn btn-icon btn-compact-icon btn-secondary btn-sm" href="/web-widgets?try=<?php echo (int) $w['id']; ?>" target="_blank" rel="noopener" data-tip="<?php echo h(t('web_widgets.try')); ?>" aria-label="<?php echo h(t('web_widgets.try')); ?>"><i class="fas fa-play" aria-hidden="true"></i></a>
+                                <?php if ($canEdit): ?>
+                                    <button type="button" class="btn btn-icon btn-compact-icon btn-secondary btn-sm" onclick='openEditWidgetModal(<?php echo json_encode($editData, JSON_HEX_APOS | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_QUOT); ?>)' data-tip="<?php echo h(t('common.edit')); ?>" aria-label="<?php echo h(t('common.edit')); ?>"><i class="fas fa-edit" aria-hidden="true"></i></button>
+                                <?php endif; ?>
+                                <?php if (hasModulePermission('web_widgets', 'delete')): ?>
+                                    <form method="POST" class="u-inline" onsubmit="return confirm(<?php echo htmlspecialchars(json_encode(t('web_widgets.delete_confirm')), ENT_QUOTES); ?>);">
+                                        <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
+                                        <input type="hidden" name="active_tab" value="widgets">
+                                        <input type="hidden" name="widget_id" value="<?php echo (int) $w['id']; ?>">
+                                        <button type="submit" name="delete_widget" value="1" class="btn btn-icon btn-compact-icon btn-danger btn-sm" data-tip="<?php echo h(t('common.delete')); ?>" aria-label="<?php echo h(t('common.delete')); ?>"><i class="fas fa-trash" aria-hidden="true"></i></button>
+                                    </form>
+                                <?php endif; ?>
+                            </div>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+            <?php endif; ?>
+        <?php echo uiTableClose(); ?>
     </div>
-    <p class="text-muted u-fs-12"><?php echo t('web_widgets.log_desc'); ?></p>
-    <?php echo uiTableOpen([
-        t('web_widgets.col_time'),
-        t('web_widgets.col_name'),
-        t('web_widgets.col_kind'),
-        t('web_widgets.col_result'),
-        t('web_widgets.col_visitor'),
-        t('web_widgets.col_origin'),
-        t('web_widgets.col_ip'),
-    ]); ?>
-                <?php if (empty($log)): ?>
-                    <?php echo uiTableEmptyRow(7, t('web_widgets.log_empty'), 'fa-list'); ?>
-                <?php else: ?>
-                    <?php foreach ($log as $row): ?>
-                        <tr>
-                            <td class="u-fs-11"><?php echo htmlspecialchars($row['created_at']); ?></td>
-                            <td><?php echo htmlspecialchars($row['widget_name']); ?></td>
-                            <td><?php echo t('web_widgets.kind_' . $row['kind'], $row['kind']); ?></td>
-                            <td><?php echo uiStatusBadge($row['result'], $resultBadges, 'secondary', t('web_widgets.result_' . $row['result'], $row['result'])); ?></td>
-                            <td class="u-fs-11"><?php echo htmlspecialchars(trim($row['caller_name'] . ' ' . $row['caller_number'])); ?></td>
-                            <td class="u-fs-11"><?php echo htmlspecialchars($row['origin']); ?></td>
-                            <td class="u-fs-11" title="<?php echo htmlspecialchars($row['user_agent']); ?>"><?php echo htmlspecialchars($row['ip']); ?></td>
-                        </tr>
-                    <?php endforeach; ?>
-                <?php endif; ?>
-            <?php echo uiTableClose(); ?>
+
+    <div data-tab-pane="log"<?php echo $activeTab !== 'log' ? ' hidden' : ''; ?>>
+        <?php echo uiTableOpen([
+            t('web_widgets.col_time'),
+            t('web_widgets.col_name'),
+            t('web_widgets.col_kind'),
+            t('web_widgets.col_result'),
+            t('web_widgets.col_visitor'),
+            t('web_widgets.col_origin'),
+            t('web_widgets.col_ip'),
+        ]); ?>
+            <?php if (empty($log)): ?>
+                <?php echo uiTableEmptyRow(7, t('web_widgets.log_empty'), 'fa-list'); ?>
+            <?php else: ?>
+                <?php foreach ($log as $row): ?>
+                    <tr>
+                        <td class="u-fs-11"><?php echo htmlspecialchars($row['created_at']); ?></td>
+                        <td><?php echo htmlspecialchars($row['widget_name']); ?></td>
+                        <td><?php echo t('web_widgets.kind_' . $row['kind'], $row['kind']); ?></td>
+                        <td><?php echo uiStatusBadge($row['result'], $resultBadges, 'secondary', t('web_widgets.result_' . $row['result'], $row['result'])); ?></td>
+                        <td class="u-fs-11"><?php echo htmlspecialchars(trim($row['caller_name'] . ' ' . $row['caller_number'])); ?></td>
+                        <td class="u-fs-11"><?php echo htmlspecialchars($row['origin']); ?></td>
+                        <td class="u-fs-11" data-tip="<?php echo h($row['user_agent']); ?>"><?php echo htmlspecialchars($row['ip']); ?></td>
+                    </tr>
+                <?php endforeach; ?>
+            <?php endif; ?>
+        <?php echo uiTableClose(); ?>
+    </div>
 </div>
 
 <?php if ($canEdit): ?>
@@ -151,12 +155,13 @@ $resultBadges = [
     <div class="modal-card u-maxw-720">
         <div class="modal-header">
             <h3 class="u-title" id="widgetModalTitle"><i class="fas fa-headset u-primary"></i> <?php echo t('web_widgets.add'); ?></h3>
-            <button class="btn btn-icon btn-secondary u-btn-pad" onclick="UIHelper.closeOverlayModal('widgetModal')"><i class="fas fa-times"></i></button>
+            <button type="button" class="btn btn-icon btn-secondary u-btn-pad" onclick="UIHelper.closeOverlayModal('widgetModal')" aria-label="<?php echo h(t('common.close')); ?>"><i class="fas fa-times" aria-hidden="true"></i></button>
         </div>
         <div class="modal-body">
             <form method="POST" autocomplete="off" id="widgetForm">
                 <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                 <input type="hidden" name="save_widget" value="1">
+                <input type="hidden" name="active_tab" value="widgets">
                 <input type="hidden" name="id" id="widget_id" value="0">
 
                 <div class="u-grid-2">
@@ -165,9 +170,8 @@ $resultBadges = [
                         <input type="text" name="name" id="widget_name" class="form-control" maxlength="100" required placeholder="<?php echo t('web_widgets.name_ph'); ?>">
                     </div>
                     <div class="form-group">
-                        <label class="form-label"><?php echo t('web_widgets.number'); ?></label>
+                        <label class="form-label"><?php echo t('web_widgets.number'); ?> <?php echo uiHint(t('web_widgets.number_help')); ?></label>
                         <input type="text" name="number" id="widget_number" class="form-control" pattern="[0-9]{2,20}" required placeholder="7001">
-                        <div class="text-muted u-fs-11"><?php echo t('web_widgets.number_help'); ?></div>
                     </div>
                 </div>
 
@@ -198,14 +202,12 @@ $resultBadges = [
                 <label class="u-check-label-6"><input type="checkbox" name="callback_enabled" id="widget_callback_enabled" value="1" class="u-accent" onchange="onWidgetDestTypeChange()"> <?php echo t('web_widgets.callback_enabled'); ?></label>
                 <div class="u-grid-2" id="widget_callback_group">
                     <div class="form-group">
-                        <label class="form-label"><?php echo t('web_widgets.callback_prefixes'); ?></label>
+                        <label class="form-label"><?php echo t('web_widgets.callback_prefixes'); ?> <?php echo uiHint(t('web_widgets.callback_prefixes_help')); ?></label>
                         <input type="text" name="callback_prefixes" id="widget_callback_prefixes" class="form-control" placeholder="05, 902">
-                        <div class="text-muted u-fs-11"><?php echo t('web_widgets.callback_prefixes_help'); ?></div>
                     </div>
                     <div class="form-group">
-                        <label class="form-label"><?php echo t('web_widgets.callback_cid'); ?></label>
+                        <label class="form-label"><?php echo t('web_widgets.callback_cid'); ?> <?php echo uiHint(t('web_widgets.callback_cid_help')); ?></label>
                         <input type="text" name="callback_cid" id="widget_callback_cid" class="form-control">
-                        <div class="text-muted u-fs-11"><?php echo t('web_widgets.callback_cid_help'); ?></div>
                     </div>
                 </div>
                 <div class="form-group" id="widget_route_group">
@@ -220,9 +222,8 @@ $resultBadges = [
 
                 <h4 class="web-widgets-section"><?php echo t('web_widgets.section_security'); ?></h4>
                 <div class="form-group">
-                    <label class="form-label"><?php echo t('web_widgets.allowed_origins'); ?></label>
+                    <label class="form-label"><?php echo t('web_widgets.allowed_origins'); ?> <?php echo uiHint(t('web_widgets.allowed_origins_help')); ?></label>
                     <textarea name="allowed_origins" id="widget_allowed_origins" class="form-control" rows="3" required placeholder="www.example.com&#10;*.example.org"></textarea>
-                    <div class="text-muted u-fs-11"><?php echo t('web_widgets.allowed_origins_help'); ?></div>
                 </div>
                 <div class="web-widgets-limits">
                     <div class="form-group">
@@ -238,9 +239,8 @@ $resultBadges = [
                         <input type="number" name="ip_hourly_limit" id="widget_ip_hourly_limit" class="form-control" min="1" max="1000">
                     </div>
                     <div class="form-group">
-                        <label class="form-label"><?php echo t('web_widgets.daily_limit'); ?></label>
+                        <label class="form-label"><?php echo t('web_widgets.daily_limit'); ?> <?php echo uiHint(t('web_widgets.daily_limit_help')); ?></label>
                         <input type="number" name="daily_limit" id="widget_daily_limit" class="form-control" min="0" max="100000">
-                        <div class="text-muted u-fs-11"><?php echo t('web_widgets.daily_limit_help'); ?></div>
                     </div>
                 </div>
 
@@ -295,5 +295,19 @@ $resultBadges = [
 </div>
 <?php endif; ?>
 
+<script>
+(function () {
+    const card = document.getElementById('webWidgetsCard');
+    if (!card) return;
+    card.addEventListener('tabchange', function (e) {
+        const key = String(e.detail || 'widgets');
+        if (window.history && window.history.replaceState) {
+            const url = new URL(window.location.href);
+            url.searchParams.set('tab', key);
+            window.history.replaceState({ url: url.pathname + url.search }, '', url.pathname + url.search);
+        }
+    });
+})();
+</script>
 <script src="<?php echo asset('/assets/js/destinations_helper.js'); ?>"></script>
 <script src="<?php echo asset('/assets/js/web_widgets.js'); ?>"></script>
