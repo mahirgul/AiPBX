@@ -321,7 +321,7 @@ $alwaysShowKeypad = LayoutThemeService::userPrefFlag('always_show_keypad');
                 </h3>
 
                 <!-- Do not disturb -->
-                <div class="u-pb-14 u-mb-14" style="border-bottom: 1px solid var(--border-color);">
+                <div class="u-pb-12 u-mb-14 u-border-bottom-1-solid-border-color">
                     <label class="u-d-flex u-ai-center u-jc-space-between u-gap-12 u-pointer u-m-0">
                         <span class="u-fw-600 u-fs-13 u-text-main u-d-flex u-ai-center u-gap-8">
                             <i class="fas fa-minus-circle u-danger"></i> <?php echo t('my_phone.dnd_label'); ?>
@@ -332,7 +332,7 @@ $alwaysShowKeypad = LayoutThemeService::userPrefFlag('always_show_keypad');
                 </div>
 
                 <!-- Call screening -->
-                <div class="u-pb-14 u-mb-14" style="border-bottom: 1px solid var(--border-color);">
+                <div class="u-pb-12 u-mb-14 u-border-bottom-1-solid-border-color">
                     <label class="u-d-flex u-ai-center u-jc-space-between u-gap-12 u-pointer u-m-0">
                         <span class="u-fw-600 u-fs-13 u-text-main u-d-flex u-ai-center u-gap-8">
                             <i class="fas fa-user-shield u-primary"></i> <?php echo t('my_phone.call_screening_label'); ?>
@@ -343,7 +343,7 @@ $alwaysShowKeypad = LayoutThemeService::userPrefFlag('always_show_keypad');
                 </div>
 
                 <!-- Always show header keypad -->
-                <div class="u-pb-14 u-mb-14" style="border-bottom: 1px solid var(--border-color);">
+                <div class="u-pb-12 u-mb-14 u-border-bottom-1-solid-border-color">
                     <label class="u-d-flex u-ai-center u-jc-space-between u-gap-12 u-pointer u-m-0">
                         <span class="u-fw-600 u-fs-13 u-text-main u-d-flex u-ai-center u-gap-8">
                             <i class="fas fa-th u-primary"></i> <?php echo htmlspecialchars(t('my_phone.always_show_keypad_label', 'Always show header keypad')); ?>
@@ -844,9 +844,9 @@ $alwaysShowKeypad = LayoutThemeService::userPrefFlag('always_show_keypad');
             <div class="u-p-20 u-border-bottom-1-solid-border-color u-d-flex u-ai-center u-jc-space-between u-gap-16 u-wrap">
                 <div class="u-d-flex u-ai-center u-gap-14">
                     <?php if (!empty($mpAvatarUrl)): ?>
-                        <img src="<?php echo htmlspecialchars($mpAvatarUrl, ENT_QUOTES); ?>" alt="" style="width: 48px; height: 48px; border-radius: 50%; object-fit: cover; border: 2px solid var(--border-color);">
+                        <img src="<?php echo htmlspecialchars($mpAvatarUrl, ENT_QUOTES); ?>" alt="" class="mp-avatar-preview">
                     <?php else: ?>
-                        <div style="width: 48px; height: 48px; display: flex; align-items: center; justify-content: center;">
+                        <div class="mp-avatar-fallback">
                             <?php echo LayoutThemeService::renderUserAvatarHtml($mpUser); ?>
                         </div>
                     <?php endif; ?>
