@@ -1,0 +1,52 @@
+---
+config:
+  layout: elk
+  elk:
+    nodePlacementStrategy: BRANDES_KOEPF
+---
+flowchart TB
+%% @plate Containerless per-plugin isolation and edge proxy
+%% @subtitle Hardened systemd units communicate strictly over Unix sockets with zero exposed TCP ports.
+%% @scope ISOLATION FLOW · EDGE PROXY, UNIX SOCKET AND SYSTEMD
+%% @note Zero TCP listeners | Edge TLS terminates at Nginx and Apache. Plugin manifests declaring listen, port, or tls keys are rejected by aipbx-plugin-unit.
+%% @note public_http and public_ws | Setting public_http proxies /api/plugins/<slug>/; public_ws adds WebSocket upgrade at /api/plugins/<slug>/ws over ALPN http/1.1.
+%% @note Hardened unit sandbox | DynamicUser=yes, ProtectSystem=strict, and InaccessiblePaths hide /etc/aipbx, /etc/asterisk, and /etc/ai-pbx*.env. Network defaults to none.
+%% @note Safe Mode containment | Five consecutive runtime failures disable the plugin in MariaDB, strip generated Asterisk configs, and stop the systemd unit via aipbx-priv.
+%% @classes
+  client["`**Browser or webhook**
+  HTTPS / WSS :443`"]:::client
+  nginx["`**nginx · TLS 443**
+  ALPN http/1.1, h2`"]:::edge
+  apache["`**Apache · 127.0.0.1:8443**
+  /api/plugins/<slug>/ & /ws`"]:::svc
+  portal["`**Portal PHP**
+  PluginSocketClient`"]:::svc
+  sock["`**Unix socket · 0660**
+  /run/aipbx-plugins/<slug>/plugin.sock`"]:::edge
+
+  subgraph unit["AIPBX-PLUGIN-<SLUG>.SERVICE · DYNAMICUSER"]
+    runner["`**Plugin runtime**
+    PHP · Python · Binary
+    Verify X-AiPBX-Plugin-Token`"]:::core
+    code[("`**Staged code & state**
+    /var/lib/aipbx-plugin-code
+    LoadCredential=api_token`")]:::db
+    net{"`**Network**
+    profile?`"}:::edge
+    runner --- code
+    runner --> net
+  end
+
+  egress["`**Allowed egress**
+  loopback · outbound · outbound_public`"]:::svc
+  safemode["`**Safe Mode**
+  5 failures → disable unit`"]:::failure
+
+  client -->|"TLS 443"| nginx
+  nginx -->|"HTTPS / WSS"| apache
+  apache -->|"public_http / public_ws"| sock
+  portal -->|"POST /hook, /healthz"| sock
+  sock --> runner
+  net -->|"none (default)"| runner
+  net -->|"allowed"| egress
+  runner -.->|"5 failures"| safemode

@@ -17,6 +17,8 @@ AiPBX includes a managed Active/Standby replication and failover toolchain (`aip
 
 ### Architecture & Security Model
 
+![Active/Standby High Availability with forced-command SSH replication, standby fencing, and Keepalived VRRP VIP](img/high-availability.svg)
+
 - **Forced-command SSH transport:** Standby and primary nodes can authorize each other's Ed25519 keys in `/root/.ssh/authorized_keys` with:
 
   ```text

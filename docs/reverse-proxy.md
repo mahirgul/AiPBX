@@ -35,6 +35,8 @@ Standard reverse proxies operate on **Layer 7 (HTTP/HTTPS/WebSocket)**. They **C
 
 For complete port details, see [Network Ports & Firewall Matrix](network-ports.md).
 
+![How port 443 and 80 traffic flows through Nginx and Apache](img/traffic-flow.svg)
+
 ---
 
 ## 2. Portal Configuration

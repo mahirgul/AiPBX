@@ -1,0 +1,50 @@
+---
+config:
+  layout: elk
+  elk:
+    nodePlacementStrategy: BRANDES_KOEPF
+---
+flowchart TB
+%% @plate Declarative theme and 16-slot portal shell
+%% @subtitle LayoutThemeService merges theme presets and user preferences into a zero-PHP 16-slot CSS Grid.
+%% @scope PRESENTATION LAYER · UNCOUPLED FROM SERVICES AND RBAC
+%% @note Zero arbitrary PHP | Themes are strictly declarative theme.json manifests with allowlisted CSS custom properties (--*) and registered widget IDs. No custom PHP executes.
+%% @note User preferences | Users personalize dark/light mode, icon style, menu display, and profile photo in /my-phone?tab=appearance without affecting other accounts.
+%% @note 16-slot CSS Grid | app_header.php and app_footer.php render header (5), left (3), right (3), and footer (5) slots around the fixed content workspace. Empty slots collapse automatically.
+%% @note RBAC widget gating | Every built-in widget (brand_logo, nav_menu, phone_bar, topbar_actions, user_menu, footer_links) checks role permissions before rendering.
+%% @classes
+  theme["`**theme.json preset**
+  Classic · Minimal · Import`"]:::db
+  admin["`**Admin settings**
+  /brand-settings`"]:::client
+  user["`**User preferences**
+  /my-phone?tab=appearance`"]:::client
+  svc["`**LayoutThemeService**
+  Allowlist CSS --* tokens
+  Validate widget IDs`"]:::core
+
+  subgraph shell["PORTAL SHELL · APP_HEADER & APP_FOOTER"]
+    header["`**Header slots (5)**
+    header-top · 1/2/3 · bottom`"]:::svc
+    sides["`**Side slots (6)**
+    left & right top/mid/bottom`"]:::svc
+    content["`**Content workspace**
+    Always fixed · 100+ views`"]:::edge
+    footer["`**Footer slots (5)**
+    footer-top · 1/2/3 · bottom`"]:::svc
+    header --> sides
+    header --> content
+    sides --> footer
+    content --> footer
+  end
+
+  rbac["`**RBAC-gated widgets**
+  brand_logo · nav_menu · phone_bar
+  topbar_actions · user_menu · footer_links`"]:::svc
+
+  theme --> svc
+  admin --> svc
+  user --> svc
+  svc --> header
+  svc --> rbac
+  rbac -.->|"placed into active slots"| sides

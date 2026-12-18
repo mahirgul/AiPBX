@@ -13,6 +13,8 @@ flowchart LR
     portal["`**/** portal and API`"]:::svc
     ws["`**/ws**`"]:::svc
     chatp["`**/chat/…**`"]:::svc
+    plugp["`**/api/plugins/…**
+    public_http, public_ws`"]:::svc
   end
   relay["`**PROXY relay**
   strips the header`"]:::edge
@@ -22,6 +24,8 @@ flowchart LR
   127.0.0.1:8088`"]:::core
   chat["`**aipbx-chat**
   127.0.0.1:8086`"]:::svc
+  iso["`**Isolated plugins**
+  plugin.sock (Unix)`"]:::svc
   http["`**Apache :80**
   Let's Encrypt HTTP-01,
   redirect to HTTPS`"]:::svc
@@ -31,4 +35,5 @@ flowchart LR
   nginx -->|TURNS| relay --> coturn
   ws --> ast
   chatp --> chat
+  plugp --> iso
   net -->|80| http

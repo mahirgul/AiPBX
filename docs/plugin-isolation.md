@@ -4,6 +4,8 @@ AiPBX runs on lean VoIP servers where Docker-per-plugin daemons waste memory and
 
 See also: [Plugin system & developer guide](plugin-development.md) · [Security architecture](security.md) · [System map](system-map.md) · [Security regression tests](security-regression-tests.md)
 
+![Containerless per-plugin systemd isolation and Unix-socket edge proxy](img/plugin-isolation.svg)
+
 ---
 
 ## Architecture comparison
@@ -106,7 +108,7 @@ Edge HTTPS terminates at Nginx ALPN → Apache (`8443`). When `public_http: true
 
 1. `aipbx-plugin-unit` writes `/etc/apache2/aipbx/plugins/<slug>.conf` mapping `ProxyPass /api/plugins/<slug>/` to `unix:/run/aipbx-plugins/<slug>/plugin.sock|http://localhost/`, forwarding `X-AiPBX-Plugin-Token` automatically via `RequestHeader set`, testing syntax with `apache2ctl configtest` (rolling back on error), and reloading Apache.
 2. Portal PHP fallback routing (`PluginManager::servePublicEndpoint()`) also forwards `/api/plugins/<slug>/...` requests over `PluginSocketClient` when `public_http: true`, and returns HTTP `404` when `public_http: false`.
-3. When `public_ws: true` is declared, `aipbx-plugin-unit` adds `ProxyPass /api/plugins/<slug>/ws unix:/run/aipbx-plugins/<slug>/plugin.sock|http://localhost/ws upgrade=websocket timeout=3600 keepalive=On` (requires TLS ALPN `http/1.1` through Nginx port 443) without exposing generic HTTP routes when `public_http` is `false`.
+3. When `public_ws: true` is declared (for example, by the community `wss-voice-bridge` plugin), `aipbx-plugin-unit` adds `ProxyPassMatch "^/api/plugins/<slug>(/ws)$" unix:/run/aipbx-plugins/<slug>/plugin.sock|http://localhost$1 upgrade=websocket timeout=3600 keepalive=On` (requires TLS ALPN `http/1.1` through Nginx port 443) without exposing generic HTTP routes when `public_http` is `false`.
 
 ### PHP service runner (`web/bin/plugin_service_runner.php`) & wire contract
 

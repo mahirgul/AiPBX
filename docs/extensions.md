@@ -67,11 +67,23 @@ For the extension's desk phone or softphone only; the web phone and the mobile a
 | Media address | address | Advertised media address override for this endpoint. Check the server NAT configuration before setting it. |
 | Force rport, Rewrite contact, Symmetric RTP | Yes / No | NAT options, for a phone behind a router that rewrites its addresses. |
 | Direct media | Yes / No | Lets audio flow between two phones directly, past the PBX. |
-| Codecs, in order | opus, g722, alaw, ulaw, g729 | Comma separated. Empty: the system list. |
+| Codecs, in order | g722, alaw, ulaw, g729 (opus optional) | Comma separated. Empty: the system list (`g722,alaw,ulaw,g729` for wired SIP desk phones; WebRTC/mobile clients prefer `opus`). |
 | Devices at once | a number | How many devices may register with this extension at the same time. |
 | Check interval (seconds) | a number | How often Asterisk checks the phone. 0: never. Empty: the system value. |
 | RTP timeout, RTP keepalive | seconds | Timeout controls how long missing RTP is tolerated; keepalive sends periodic RTP to maintain NAT state. Empty inherits the system value. |
 | Prompt language | a language | The language of the prompts this extension hears. |
+
+### Opus (`AiPBX-open-opus`)
+
+AiPBX integrates the patched open-source Opus transcoder from [AiPBX-open-opus](https://github.com/mahirgul/AiPBX-open-opus) (GPL-2.0, derived from `traud/asterisk-opus`), fixing Asterisk 18/20/22 `opus_attr` ABI mismatches, negative `opus_samples()` returns, and PLC fallback on corrupted/DTX frames. On the server, as root:
+
+```bash
+sudo aipbx-codec-opus install   # build and load patched codec_opus_open_source.so
+sudo aipbx-codec-opus status    # installed / stock
+sudo aipbx-codec-opus remove    # restore stock codec_opus_open_source.so and reload
+```
+
+Wired SIP desk phones default to `g722, alaw, ulaw, g729` for maximum interoperability across desk phone firmware, while WebRTC browser and mobile clients continue using Opus seamlessly (and Opus can be added to any extension's codec list when needed).
 
 ### G.729
 

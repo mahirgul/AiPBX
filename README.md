@@ -99,10 +99,10 @@ Updates can also be triggered from **System → System Update** in the portal.
 
 - **PBX & Routing:** PJSIP multi-endpoint extensions (desk phone + browser + mobile), call barring, voicemail (`*97`/`*98`), boss–secretary groups, number normalization, external DB/HTTP IVR lookups, night dialing protection, and atomic config apply with rollback.
 - **Desk Phone Provisioning:** Auto-discovery (`aipbx-phone-discovery`), zero-touch extension pool, and provisioning for Yealink, Fanvil, Grandstream, Snom, Gigaset, and Cisco (including SCCP-to-SIP & CallManager XML), phonebook/LDAP, and Yealink OpenVPN packages.
-- **Diagnostics & Health:** Live `.pcap` SIP capture + interactive ladder diagrams (`aipbx-signaling`), one-click masked diagnostic bundle (`aipbx-diag`), RTCP call quality, 29 automated health checks (including post-quantum TLS `tls_pqc`, encrypted remote backups, and opt-in desk-phone registration checks), and failed-registration alarms.
+- **Diagnostics & Health:** Live `.pcap` SIP capture + interactive ladder diagrams (`aipbx-signaling`), `/sip-live` tail viewer with 100-row pagination and `5–120s` refresh intervals, one-click masked diagnostic bundle (`aipbx-diag`), RTCP call quality, 3-tab `/health` dashboard (Checks, Alarms, Daily Summary) with 29 automated checks (including post-quantum TLS `tls_pqc`, encrypted remote backups, and opt-in desk-phone registration checks), and failed-registration alarms.
 - **Privacy & Compliance (`/privacy`):** Opt-in presets for KVKK, GDPR, HIPAA, PCI-DSS, FCC/CCPA; pre-call DTMF opt-in/opt-out, periodic recording beep, PII redaction, retention purge, SAR export / erasure, and Cloud AI lock. See [docs/privacy.md](docs/privacy.md).
 - **Security & Optional PQC:** TOTP 2FA, WebAuthn Passkeys, SSO (Google, Microsoft, OIDC, SAML 2.0), RBAC, Fail2ban (following custom SIP ports), Let's Encrypt certificates, hardened `--secure` installer mode, dedicated least-privilege `aipbx_chat` MariaDB user, DNS-pinned outbound HTTP (`CURLOPT_RESOLVE`), coturn peer restrictions/quotas with DDNS NAT sync, configurable Post-Quantum Cryptography (`X25519MLKEM768` hybrid TLS, PQ `age` offsite backups, WireGuard PSK rotation, per-transport `tlsv1_3` SIP-TLS), containerless per-plugin `systemd` + Unix-socket isolation, `SecretBox` encryption at rest, systemd Apache sandboxing, and `aipbx-priv` least-privilege helper. See [docs/post-quantum-cryptography.md](docs/post-quantum-cryptography.md) and [docs/plugin-isolation.md](docs/plugin-isolation.md).
-- **24 Languages:** Full portal parity across 24 languages (`8,292` keys) plus complete Turkish Asterisk prompt packs (`asterisk-core-sounds-tr`).
+- **24 Languages:** Full portal parity across 24 languages (`8,292` keys), data-only per-plugin `lang/{en,tr,de}.json` localization across all 14 bundled plugins, and complete Turkish Asterisk prompt packs (`asterisk-core-sounds-tr`).
 
 ---
 
@@ -146,7 +146,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) and [docs/README.md](docs/README.md) for 
 
 ## 🤝 Contributing & Quality
 
-Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). AiPBX is built with specification-driven engineering backed by PHPStan (`0` errors), `1,540+` PHPUnit tests, Python/Go test suites (including TLS policy and plugin isolation verification), local LXD full-stack tests, and `web/bin/lint_lang.php` across all 24 languages.
+Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). AiPBX is built with specification-driven engineering backed by PHPStan (`0` errors), `1,900+` PHPUnit tests, Python/Go test suites (including TLS policy and plugin isolation verification), local LXD full-stack tests, and `web/bin/lint_lang.php` across all 24 languages.
 
 ---
 

@@ -8,7 +8,7 @@ Each is a page of its own; the health checks of the server stay under **System �
 | Page | For |
 |---|---|
 | **SIP traffic** | `.pcap` captures of Asterisk's HEP SIP messages, calls grouped by Call-ID, and a ladder diagram |
-| **Live SIP** | live stream of incoming/outgoing SIP messages from the current capture file |
+| **Live SIP** | live stream of incoming/outgoing SIP messages (`/sip-live`) with immediate tail-packet loading, 100-row pagination, and selectable `5s–120s` refresh intervals |
 | **Problem recording** | one try of the problem as a masked zip (1–60 minutes, selectable logs/state/SIP/RTP) to attach to a report |
 | **Asterisk logs** | masked live-tail and search across `/var/log/asterisk` (`messages.log`, `security.log`, `queue_log`, etc.) |
 | **Registrations** | which phone, browser and app of each extension is registered, and the state of the trunks |
@@ -18,7 +18,7 @@ Each is a page of its own; the health checks of the server stay under **System �
 
 ### SIP traffic
 
-**Troubleshooting → SIP traffic**, **Live SIP**, and **SIP capture settings.** When SIP capture files are turned on under **SIP capture settings**, `aipbx-signaling` writes every SIP message Asterisk reports over HEP into `/var/lib/aipbx/sip-capture` as standard `.pcap` files (10 MB per file, kept for 1–10 days within the configured disk limit; Wireshark-compatible). From **SIP traffic** you can download `.pcap` files, inspect calls grouped by Call-ID, view each dialog as a ladder diagram with full headers/SDP, or watch traffic in real time under **Live SIP**.
+**Troubleshooting → SIP traffic**, **Live SIP**, and **SIP capture settings.** When SIP capture files are turned on under **SIP capture settings**, `aipbx-signaling` writes every SIP message Asterisk reports over HEP into `/var/lib/aipbx/sip-capture` as standard `.pcap` files (10 MB per file, kept for 1–10 days within the configured disk limit; Wireshark-compatible). From **SIP traffic** you can download `.pcap` files, inspect calls grouped by Call-ID, view each dialog as a ladder diagram with full headers/SDP, or watch traffic in real time under **Live SIP** (`/sip-live`), which loads the latest tail packets immediately on open (up to 500 messages), paginates results in 100-row pages, and offers selectable auto-refresh intervals (`5s`, `10s`, `20s`, `60s`, or `120s`).
 
 ### Problem recording
 

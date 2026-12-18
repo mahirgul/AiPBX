@@ -24,6 +24,10 @@ before using options that restart services, replace data or change network conne
 | [`aipbx-vpn`](#aipbx-vpn) | WireGuard & OpenVPN server and tunnel management | `sudo aipbx-vpn status` | Yes |
 | [`aipbx-ai-setup`](#aipbx-ai-setup) | Installs or removes local AI model Python venv | `sudo aipbx-ai-setup install` | Yes |
 | [`aipbx-sounds`](#aipbx-sounds) | Installs official voice prompts & MOH packs | `sudo aipbx-sounds install core tr g722` | Yes |
+| [`aipbx-codec-opus`](#aipbx-codec-opus) | Installs/restores patched open-source Opus transcoder (`AiPBX-open-opus`) | `sudo aipbx-codec-opus status` | Yes |
+| [`aipbx-codec-g729`](extensions.md#g729) | Installs/removes signed G.729 Asterisk codec module | `sudo aipbx-codec-g729 status` | Yes |
+| [`aipbx-plugin-unit`](#security-tls-policy-backups-vpn--plugin-isolation) | Manages isolated plugin systemd units and logs | `sudo aipbx-plugin-unit status <slug>` | Yes |
+| [`aipbx-tls-policy`](#security-tls-policy-backups-vpn--plugin-isolation) | Configures hybrid/strict post-quantum TLS policies and live probes | `sudo aipbx-tls-policy status` | Yes |
 | [`aipbx-phone-discovery`](#aipbx-phone-discovery) | Scans LAN for desk phones and provisions them | `sudo aipbx-phone-discovery` | Yes (or www-data) |
 | [`aipbx-dhcp-probe`](#aipbx-dhcp-probe) | Detects competing DHCP servers on an interface | `sudo aipbx-dhcp-probe eth0` | Yes |
 | [`aipbx_sso_recovery.php`](#sso-recovery) | Emergency login link when SSO provider fails | `sudo php /opt/aipbx/web/bin/aipbx_sso_recovery.php` | Yes |
@@ -229,6 +233,18 @@ sudo aipbx-sounds install moh opsound wav
 
 # Remove a sound package
 sudo aipbx-sounds remove core tr g722
+```
+
+---
+
+## 🎙️ `aipbx-codec-opus` — Patched Open-Source Opus Transcoder
+
+Builds and loads the patched `codec_opus_open_source.so` module from [AiPBX-open-opus](https://github.com/mahirgul/AiPBX-open-opus) (fixing Asterisk 18/20/22 `opus_attr` ABI mismatches and PLC fallback on corrupted/DTX frames), or restores the stock distribution module:
+
+```bash
+sudo aipbx-codec-opus install   # build and load patched codec_opus_open_source.so
+sudo aipbx-codec-opus status    # prints "installed" or "stock"
+sudo aipbx-codec-opus remove    # restore stock codec_opus_open_source.so and reload
 ```
 
 ---

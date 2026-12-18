@@ -173,6 +173,15 @@ at a time, and ask for one output line per input line in the
 placeholders or tags) and `lint_lang.php`, and have a native speaker read the
 result before it is merged.
 
+## Plugin translations (`lang/<code>.json`)
+
+Each bundled or community plugin can ship its own data-only translations under
+`<plugin>/lang/<code>.json` (flat UTF-8 JSON `key => string`, max 256 KB; all 14 bundled plugins
+include `en.json`, `tr.json`, and `de.json`). Core portal keys always take precedence, and no
+plugin PHP code is executed to load catalog metadata. Validate plugin language files with
+`python3 scripts/check_plugins.py` and see
+[Plugin development → Localization](plugin-development.md#localization-langcodejson) for details.
+
 ## Mobile apps
 
 The Android and iOS apps have their own texts, in the same languages as the portal;

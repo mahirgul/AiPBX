@@ -8,24 +8,21 @@
   open **System → Appearance → Logo & Icon** and set **Sidebar layout** to **Single menu**.
   The saved layout applies to everyone who signs in to the portal. Menu entries follow each user's permissions.
 - **Menu search:** The search field at the top of the sidebar filters navigation entries as you type and presses <kbd>Enter</kbd> to send a query straight to **PBX Assistant** when enabled.
-- **Live Contacts, Chat & WebPhone:** Users can browse real-time extension availability and shared internal/external favorite numbers on **Contacts** (`/contacts`), open the floating always-on **Chat** drawer (`window.AiPBXChat`) from any portal view (supporting group voice/video calls with configurable participant limits and audited message/attachment deletion), and make attended consultation transfers (`Consult` + searchable extension/phonebook target picker) from the header WebPhone.
+- **Live Contacts, Chat & WebPhone:** Users can browse real-time extension availability and shared internal/external favorite numbers on **Contacts** (`/contacts`), open the floating always-on **Chat** drawer (`window.AiPBXChat`) from any portal view (supporting group voice/video calls with configurable participant limits and audited message/attachment deletion), and make attended consultation transfers (`Consult` + searchable extension/phonebook target picker) from the header WebPhone. Users can also enable **Always show header keypad** in **My Phone** and place calls directly from the keypad drawer's **Call** button.
 - **Help:** every page explains itself behind the **?** button in its title bar.
-- **Light or dark:** the theme button at the bottom of the menu. **System → Appearance** sets the
-  default theme (sign-in page and users who have not chosen) and can use one theme for everyone.
-  The company logo (light and dark), favicon, and brand colour configured on **System → Appearance**
-  are also provided to the mobile apps (`ping.php`).
+- **Theme, branding & per-user appearance:** **System → Appearance** sets the
+  default theme (Classic/Minimal, light/dark, monochrome icons, 16-slot CMS widget layout) and can enforce one theme for everyone; see [Theme & slot layout architecture](theme-and-slot-architecture.md). Individual users can customize their own theme/layout and upload or remove their **profile photo** under **My Phone → Appearance** (`/my-phone?tab=appearance`). The company logo (light and dark), favicon, and brand colour configured on **System → Appearance** are also provided to the mobile apps (`ping.php`), and the configured **brand subtitle** appears as a hover tooltip on the portal logo.
 - **Try it first:** [aipbx.bid/demo](https://aipbx.bid/demo/) shows every page with made-up data.
 
 ## The dashboard
 
-**Panel → Overview** shows the live state (calls, channels, queue callers, today's calls, trunk use,
-refreshed every 5 seconds), the server's metrics and **Services**: every service of the server with
+**Panel → Overview** (`/dashboard`) shows the live system state as individual compact `X / Y` KPI cards (calls, channels, today's calls, trunk use, refreshed every 5 seconds; call-center queue waiting metrics live on `/cc-board`), the server's metrics and **Services**: every service of the server with
 its state and a **Restart** button. **PBX Reload** reloads the dialplan and PJSIP without dropping
 calls; restarting Asterisk ends every call, and the page asks first.
 
-**Customizable card layouts (`/dashboard`, `/cc-agent`, `/cc-board`):** Click the grid layout icon in
+**Customizable masonry card layouts (`/dashboard`, `/cc-agent`, `/cc-board`):** Click the grid layout icon in
 the page header to choose `1`, `2`, `3`, or `4` columns (default `4` on `/dashboard` and `/cc-board`, `2` on `/cc-agent`), toggle individual cards on or
-off, set each card's column width (`1..4`), and reorder cards via drag-and-drop or arrow buttons.
+off, toggle **Show card titles** (enabled by default with short titles), set each card's column width (`1..4`), and reorder cards via drag-and-drop or arrow buttons.
 Preferences are saved per browser in `localStorage` and apply in place without dropping active calls.
 
 ## Saving and applying changes

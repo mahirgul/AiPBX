@@ -1,8 +1,16 @@
 # Health checks
 
-**System → Health checks** watches the server and e-mails the chosen people when something stops
+**System → Health checks** (`/health`) watches the server and e-mails the chosen people when something stops
 working — and again when it works again. Every morning it can send a **daily summary** for
 managers: yesterday's calls and faxes and the state of every check.
+
+The page is organized into **three tabs** (`uiTabs`):
+
+1. **Checks** (`?tab=checks`) — live status table of all 29 checks, last check timestamps, per-check intervals, and **Monitor desk phone extensions**.
+2. **Alarms** (`?tab=alarms`) — alarm recipients (portal users + extra e-mail addresses), repeat interval, and quiet hours.
+3. **Daily summary** (`?tab=summary`) — daily digest toggle, send time, and the **Send the summary now** test action.
+
+Saving settings preserves the active tab automatically.
 
 ## Checks
 
