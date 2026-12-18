@@ -173,6 +173,52 @@ final class SipCaptureService
         return ['messages' => $messages, 'offset' => $offset];
     }
 
+    /**
+     * Read the newest `$limit` packets from the tail of a pcap file without
+     * parsing earlier packets, returning the messages and current end offset.
+     *
+     * @return array{messages: list<array<string, mixed>>, offset: int}
+     */
+    public static function readTail(string $path, int $limit = 500): array
+    {
+        $limit = max(1, min(self::MAX_MESSAGES, $limit));
+        $fh = @fopen($path, 'rb');
+        if (!$fh) {
+            return ['messages' => [], 'offset' => 0];
+        }
+        $head = fread($fh, 24);
+        if (strlen((string) $head) < 24 || unpack('V', $head)[1] !== 0xA1B2C3D4) {
+            fclose($fh);
+            return ['messages' => [], 'offset' => 0];
+        }
+        $size = (int) (@filesize($path) ?: 0);
+        $pos = 24;
+        $ring = [];
+        $ringIdx = 0;
+        while ($pos + 16 <= $size) {
+            $rec = fread($fh, 16);
+            if (strlen((string) $rec) < 16) {
+                break;
+            }
+            ['l' => $len] = unpack('Vs/Vu/Vl', $rec);
+            if ($len <= 0 || $len > 70000 || $pos + 16 + $len > $size) {
+                break;
+            }
+            $ring[$ringIdx % $limit] = $pos;
+            $ringIdx++;
+            $pos += 16 + $len;
+            if (fseek($fh, $pos) !== 0) {
+                break;
+            }
+        }
+        fclose($fh);
+        if ($ringIdx === 0) {
+            return ['messages' => [], 'offset' => $pos];
+        }
+        $startOffset = $ringIdx <= $limit ? $ring[0] : $ring[$ringIdx % $limit];
+        return self::read($path, $startOffset, $limit + 50);
+    }
+
     /** A raw IP + UDP packet -> source, destination and the parsed SIP message. */
     public static function packet(string $pkt): ?array
     {
