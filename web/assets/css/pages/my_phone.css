@@ -117,3 +117,18 @@
 /* Voicemail settings card in the Voicemail tab: two columns, one on phones */
 .my-phone-vm-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 @media (max-width: 640px) { .my-phone-vm-grid { grid-template-columns: 1fr; } }
+
+.mp-avatar-preview {
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 2px solid var(--border-color);
+}
+.mp-avatar-fallback {
+    width: 48px;
+    height: 48px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}

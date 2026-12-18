@@ -425,6 +425,8 @@ tr.row-dragging { opacity: 0.45; }
 .u-p-4:not(#u):not(#u) { padding: 4px; }
 .u-pb-12:not(#u):not(#u) { padding-bottom: 12px; }
 .u-pb-8:not(#u):not(#u) { padding-bottom: 8px; }
+.u-px-8:not(#u):not(#u) { padding-left: 8px; padding-right: 8px; }
+.u-purple:not(#u):not(#u) { color: var(--purple, #8b5cf6); }
 .u-pl-20:not(#u):not(#u) { padding-left: 20px; }
 .u-pl-24:not(#u):not(#u) { padding-left: 24px; }
 .u-pl-28:not(#u):not(#u) { padding-left: 28px; }
