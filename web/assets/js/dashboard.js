@@ -12,14 +12,14 @@ function ensureDashLayout() {
             listId: 'dash-order-list',
             defaultCols: 4,
             defaultOrder: [
-                'kpi_active_calls', 'kpi_active_channels', 'kpi_queue_waiting', 'kpi_today_calls',
-                'kpi_users', 'kpi_extensions', 'kpi_trunks', 'kpi_fax_in',
-                'trunk_usage', 'server_metrics', 'services'
+                'kpi_active_calls', 'kpi_active_channels', 'kpi_today_calls', 'kpi_users',
+                'kpi_extensions', 'kpi_trunks', 'kpi_fax_in', 'trunk_usage',
+                'server_metrics', 'services'
             ],
             defaultSpans: {
-                kpi_active_calls: 1, kpi_active_channels: 1, kpi_queue_waiting: 1, kpi_today_calls: 1,
-                kpi_users: 1, kpi_extensions: 1, kpi_trunks: 1, kpi_fax_in: 1,
-                trunk_usage: 1, server_metrics: 4, services: 4
+                kpi_active_calls: 1, kpi_active_channels: 1, kpi_today_calls: 1, kpi_users: 1,
+                kpi_extensions: 1, kpi_trunks: 1, kpi_fax_in: 1, trunk_usage: 1,
+                server_metrics: 4, services: 4
             }
         });
     }
