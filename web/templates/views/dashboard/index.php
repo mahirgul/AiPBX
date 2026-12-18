@@ -51,13 +51,6 @@
             </div>
         </div>
 
-        <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_queue_waiting" data-card-label="<?php echo h(t('dashboard.live_queue_waiting')); ?>" data-card-title="<?php echo h(t('queues.col_queue')); ?>">
-            <div class="u-flex-between u-ai-center u-gap-10">
-                <span class="cc-card-ico is-warn" data-tip="<?php echo h(t('dashboard.live_queue_waiting')); ?>" data-tip-tap="1" aria-label="<?php echo h(t('dashboard.live_queue_waiting')); ?>"><i class="fas fa-user-clock" aria-hidden="true"></i></span>
-                <div class="u-fs-26 u-fw-800 u-warning u-ws-nowrap u-flex-shrink-0" data-live="queue_waiting"><?php echo (int) $live['queue_waiting']; ?></div>
-            </div>
-        </div>
-
         <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_today_calls" data-card-label="<?php echo h(t('dashboard.live_today')); ?>" data-card-title="<?php echo h(t('cc_board.today')); ?>">
             <div class="u-flex-between u-ai-center u-gap-10">
                 <span class="cc-card-ico" data-tip="<?php echo h(t('dashboard.live_today')); ?>" data-tip-tap="1" aria-label="<?php echo h(t('dashboard.live_today')); ?>"><i class="fas fa-calendar-day" aria-hidden="true"></i></span>
