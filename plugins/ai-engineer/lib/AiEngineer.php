@@ -16,6 +16,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/AiEngineerTurn.php';
 require_once __DIR__ . '/AiEngineerHandoff.php';
 require_once __DIR__ . '/AiEngineerCouncil.php';
+require_once __DIR__ . '/AiEngineerActions.php';
 
 final class AiEngineer
 {
@@ -333,6 +334,31 @@ TXT;
             $hist = [];
         }
         $previous = array_values(array_filter($hist, static fn($m): bool => is_array($m) && isset($m['content'])));
+
+        // An administrator can ask for a PBX change: add or remove an extension,
+        // create an IVR, or create an on-call schedule. The model only names the
+        // action; AiEngineerActions validates it and calls the core services.
+        if (AiEngineerActions::isAdmin()) {
+            $plan = AiEngineerActions::plan($q, $duty);
+            if ($plan !== null) {
+                $result = AiEngineerActions::execute($plan);
+                if (empty($result['success'])) {
+                    throw new \RuntimeException((string) ($result['error'] ?? 'The action failed.'));
+                }
+                $reply = (string) $result['message'];
+                $previous[] = ['role' => 'user', 'content' => $q];
+                $previous[] = ['role' => 'assistant', 'content' => $reply];
+                $_SESSION['ai_engineer_chat'] = array_slice($previous, -self::CHAT_HISTORY_MAX);
+                return [
+                    'success' => true,
+                    'message' => $reply,
+                    'engineer' => $duty['name'],
+                    'on_duty' => $duty['relief'] ? 'relief' : 'duty',
+                    'action' => ['type' => (string) $plan['action'], 'source' => (string) $plan['source']],
+                    '_model_source' => $plan['source'] === 'model' ? $duty['source'] : 'action',
+                ];
+            }
+        }
 
         $prompt = self::promptFor($q, $previous, $duty);
         $reply = self::askSource($duty['source'], $prompt);

@@ -83,6 +83,7 @@ $dutyLabel = $duty['relief'] ? 'relief' : 'on duty';
 
     <p class="u-muted u-fs-13">
         The chat page is at <code>/apps/ai-engineer</code>. Any signed-in user can open it while the engineers are enabled.
+        Administrators can also ask for changes: add or remove an extension, create an IVR menu, or create an on-call schedule.
         The worker reads the health check results every 5 minutes and records a notice for every warn or fail result.
     </p>
 
