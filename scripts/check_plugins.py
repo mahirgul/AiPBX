@@ -144,6 +144,7 @@ class PluginValidator:
         self._validate_settings_usage_in_code()
         self._validate_database_schema()
         self._validate_view_markup()
+        self._validate_lang_files()
 
         if self.check_php_syntax:
             self._validate_php_syntax()
@@ -206,6 +207,54 @@ class PluginValidator:
         if "scopes" in data:
             if not isinstance(data["scopes"], list) or not all(isinstance(s, str) for s in data["scopes"]):
                 self.add_error("'scopes' must be a list of strings")
+
+    def _validate_lang_files(self) -> None:
+        lang_dir = os.path.join(self.plugin_dir, "lang")
+        if not os.path.exists(lang_dir):
+            return
+        if os.path.islink(lang_dir) or not os.path.isdir(lang_dir):
+            self.add_error("'lang' must be a regular directory (not a symlink)")
+            return
+
+        parsed: dict[str, set[str]] = {}
+        for entry in sorted(os.listdir(lang_dir)):
+            full = os.path.join(lang_dir, entry)
+            if os.path.islink(full) or not os.path.isfile(full):
+                self.add_error(f"lang/{entry} must be a regular JSON file")
+                continue
+            if not re.fullmatch(r"[a-z]{2}\.json", entry):
+                self.add_error(f"lang/{entry} must be named '<2-letter-code>.json' (e.g. en.json, tr.json)")
+                continue
+            if os.path.getsize(full) > 262144:
+                self.add_error(f"lang/{entry} exceeds 256 KB limit")
+                continue
+            try:
+                with open(full, "r", encoding="utf-8") as fh:
+                    obj = json.load(fh)
+            except Exception as exc:
+                self.add_error(f"lang/{entry} is not valid UTF-8 JSON: {exc}")
+                continue
+            if not isinstance(obj, dict):
+                self.add_error(f"lang/{entry} root must be a JSON object mapping keys to strings")
+                continue
+            keys: set[str] = set()
+            for k, v in obj.items():
+                if not isinstance(k, str) or not k.strip() or not isinstance(v, str):
+                    self.add_error(f"lang/{entry} contains invalid non-string key/value for {k!r}")
+                    continue
+                keys.add(k)
+            parsed[entry[:-5]] = keys
+
+        if "en" in parsed:
+            en_keys = parsed["en"]
+            for code, keys in parsed.items():
+                if code == "en":
+                    continue
+                missing = sorted(en_keys - keys)
+                if missing:
+                    self.add_warning(
+                        f"lang/{code}.json is missing {len(missing)} key(s) from en.json: {', '.join(missing[:5])}"
+                    )
 
     def _validate_service(self) -> None:
         service = self.manifest_data.get("service")

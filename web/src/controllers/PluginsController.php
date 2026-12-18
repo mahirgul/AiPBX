@@ -202,6 +202,12 @@ class PluginsController extends BaseController
             $error = (string) ($res['error'] ?? '');
         }
         $plugin = PluginManager::getPlugin($slug);
+        $userPageTitle = PluginManager::localizeText(
+            $slug,
+            'user_page.label',
+            is_array($plugin['hooks']['user_page']['label_i18n'] ?? null) ? $plugin['hooks']['user_page']['label_i18n'] : null,
+            (string) ($plugin['hooks']['user_page']['label'] ?? $plugin['name'] ?? $slug)
+        );
         static::renderPage('plugins/user_page', [
             'page_path'  => $dir . '/user/page.php',
             'slug'       => $slug,
@@ -209,7 +215,7 @@ class PluginsController extends BaseController
             'user'       => $user,
             'csrf_token' => getCSRFToken(),
         ], [
-            'title'   => (string) ($plugin['hooks']['user_page']['label_i18n'][getUserLanguage()] ?? $plugin['hooks']['user_page']['label'] ?? $plugin['name'] ?? $slug),
+            'title'   => $userPageTitle,
             'message' => $message,
             'error'   => $error,
         ]);

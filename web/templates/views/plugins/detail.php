@@ -82,8 +82,8 @@ if ($pluginTabs !== [] && !empty($schema)) {
                     <?php
                     $fKey = (string)($field['key'] ?? '');
                     if ($fKey === '') continue;
-                    $fLabel = (string)($field['label_i18n'][$lang] ?? $field['label'] ?? $fKey);
-                    $fHelp = (string)($field['help_i18n'][$lang] ?? $field['help'] ?? '');
+                    $fLabel = PluginManager::localizeText($slug, 'settings.' . $fKey . '.label', is_array($field['label_i18n'] ?? null) ? $field['label_i18n'] : null, (string)($field['label'] ?? $fKey), $lang);
+                    $fHelp = PluginManager::localizeText($slug, 'settings.' . $fKey . '.help', is_array($field['help_i18n'] ?? null) ? $field['help_i18n'] : null, (string)($field['help'] ?? ''), $lang);
                     $fType = (string)($field['type'] ?? 'text');
                     $isSecret = !empty($field['secret']);
                     $curVal = (string)($settings[$fKey] ?? ($field['default'] ?? ''));
