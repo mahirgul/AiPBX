@@ -396,3 +396,24 @@ checks the recorded checksum of applied versions. If an upgrade stops before a
 version is recorded, the additive statements can be replayed. Keep the package
 compatible with older versions during a retry or a code rollback. Uninstalling
 the plugin drops its declared tables and their version records.
+
+### Localization (`lang/<code>.json`)
+
+Plugins can ship their own per-language translations inside a `lang/` directory
+using flat JSON maps (`lang/en.json`, `lang/tr.json`, `lang/de.json`, etc., for
+any of AiPBX's 24 supported UI language codes):
+
+```json
+{
+  "name": "WSS Voice Bridge",
+  "description": "WebSocket-to-SIP/RTP voice bridge for thin clients.",
+  "user_page.label": "Voice Bridge",
+  "settings.api_key.label": "API Key",
+  "settings.api_key.help": "Provider credential used for lookups.",
+  "cache_tab": "Cache"
+}
+```
+
+- **Safe data-only loading:** Translations are pure UTF-8 JSON (`string => string`, max 256 KB, symlinks rejected). No plugin PHP code is ever executed to load labels or catalog descriptions.
+- **Manifest integration:** `PluginManager::discoverManifests()` automatically registers `<plugin>/lang/`. Metadata (`name`, `description`, `user_page.label`, `settings.<key>.label`, `settings.<key>.help`) resolves in order: `lang/<lang>.json` → legacy `*_i18n` in `plugin.json` → `lang/en.json` → base `plugin.json` string.
+- **In plugin PHP views/actions:** Call `pt($slug, 'cache_tab', 'Cache')` or `t('<slug>.cache_tab', 'Cache')`. Core portal strings always take precedence, so a plugin can never override core UI keys.

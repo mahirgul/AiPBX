@@ -134,11 +134,47 @@ final class PluginManager
                 $manifest['slug'] = $slug;
                 $manifest['source'] = $sourceType;
                 $manifest['dir'] = dirname($manifestFile);
+                if (function_exists('registerPluginLangDir') && is_dir($manifest['dir'] . '/lang')) {
+                    registerPluginLangDir($slug, $manifest['dir'] . '/lang');
+                }
                 self::$manifestCache[$slug] = $manifest;
             }
         }
 
         return self::$manifestCache;
+    }
+
+    /**
+     * Resolve a localized plugin metadata string:
+     * `<plugin>/lang/<lang>.json` -> legacy `plugin.json` `*_i18n[<lang>]`
+     * -> `<plugin>/lang/en.json` -> `$fallback`.
+     *
+     * @param array<string, mixed>|null $legacyI18n
+     */
+    public static function localizeText(
+        string $slug,
+        string $langKey,
+        ?array $legacyI18n,
+        string $fallback,
+        ?string $lang = null
+    ): string {
+        $lang = $lang ?? (function_exists('getUserLanguage') ? getUserLanguage() : 'en');
+        if (function_exists('pluginLangStrings')) {
+            $active = pluginLangStrings($slug, $lang);
+            if (isset($active[$langKey]) && $active[$langKey] !== '') {
+                return $active[$langKey];
+            }
+        }
+        if (is_array($legacyI18n) && isset($legacyI18n[$lang]) && is_string($legacyI18n[$lang]) && $legacyI18n[$lang] !== '') {
+            return $legacyI18n[$lang];
+        }
+        if ($lang !== 'en' && function_exists('pluginLangStrings')) {
+            $en = pluginLangStrings($slug, 'en');
+            if (isset($en[$langKey]) && $en[$langKey] !== '') {
+                return $en[$langKey];
+            }
+        }
+        return $fallback;
     }
 
     /**
@@ -160,8 +196,8 @@ final class PluginManager
             $m = $manifests[$slug] ?? [];
             $dbRow = $installed[$slug] ?? null;
 
-            $name = (string)($m['name_i18n'][$lang] ?? $m['name'] ?? $dbRow['name'] ?? $slug);
-            $desc = (string)($m['description_i18n'][$lang] ?? $m['description'] ?? '');
+            $name = self::localizeText($slug, 'name', is_array($m['name_i18n'] ?? null) ? $m['name_i18n'] : null, (string)($m['name'] ?? $dbRow['name'] ?? $slug), $lang);
+            $desc = self::localizeText($slug, 'description', is_array($m['description_i18n'] ?? null) ? $m['description_i18n'] : null, (string)($m['description'] ?? ''), $lang);
             $category = (string)($m['category'] ?? 'integration');
             $icon = (string)($m['icon'] ?? 'fas fa-puzzle-piece');
             $iconStyle = (string)($m['icon_style'] ?? '');
@@ -1181,10 +1217,17 @@ final class PluginManager
             if ($itemGroup !== $group) {
                 continue;
             }
+            $userPageLabel = self::localizeText(
+                $p['slug'],
+                'user_page.label',
+                is_array($hook['label_i18n'] ?? null) ? $hook['label_i18n'] : null,
+                (string) ($hook['label'] ?? $p['name']),
+                $lang
+            );
             $items[] = [
                 'href'  => '/apps/' . $p['slug'],
                 'icon'  => (string) ($hook['icon'] ?? $p['icon']),
-                'label' => ['plugin.user.' . $p['slug'], (string) ($hook['label_i18n'][$lang] ?? $hook['label'] ?? $p['name'])],
+                'label' => ['plugin.user.' . $p['slug'], $userPageLabel],
                 'show'  => true,
                 'pages' => ['app_' . $p['slug'] . '.php'],
                 'uri'   => '/apps/' . $p['slug'],
