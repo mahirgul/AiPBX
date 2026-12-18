@@ -293,7 +293,7 @@ function uiModalFooter($close_fn = '', $save_title = null, $save_attr = '', $sav
  * Posts to each page's existing 'toggle_status' handler (PBXHelper::toggleStatus()) — $idFieldName
  * is passed in rather than assumed, so no page's POST handler needs to change to adopt this.
  */
-function uiStatusToggleForm($id, $isActive, $idFieldName, $toggleField = 'toggle_status') {
+function uiStatusToggleForm($id, $isActive, $idFieldName, $toggleField = 'toggle_status', $toggleValue = '1') {
     $active = ((int)$isActive === 1);
     $icon = $active ? 'fa-check-circle' : 'fa-times-circle';
     $label = $active ? t('common.active') : t('common.passive');
@@ -308,8 +308,8 @@ function uiStatusToggleForm($id, $isActive, $idFieldName, $toggleField = 'toggle
     $tip = htmlspecialchars($label . ' — ' . t('common.toggle_status'), ENT_QUOTES);
     return '<form method="POST" autocomplete="off" class="u-inline">'
         . '<input type="hidden" name="csrf_token" value="' . getCSRFToken() . '">'
-        . '<input type="hidden" name="' . htmlspecialchars($toggleField) . '" value="1">'
-        . '<input type="hidden" name="' . htmlspecialchars($idFieldName) . '" value="' . htmlspecialchars($id) . '">'
+        . '<input type="hidden" name="' . htmlspecialchars($toggleField) . '" value="' . htmlspecialchars((string)$toggleValue, ENT_QUOTES) . '">'
+        . '<input type="hidden" name="' . htmlspecialchars($idFieldName) . '" value="' . htmlspecialchars((string)$id, ENT_QUOTES) . '">'
         . '<button type="submit" class="ui-status-icon ui-status-toggle ' . $stateClass . '" data-tip="' . $tip . '" aria-label="' . $tip . '">'
         . '<i class="fas ' . $icon . '" aria-hidden="true"></i>'
         . '</button></form>';

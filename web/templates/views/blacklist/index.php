@@ -48,11 +48,10 @@ $can_delete = $canDelete ?? false;
         t('blacklist.col_action'),
         ['label' => t('blacklist.col_hits'), 'class' => 'col-hide-mobile'],
         ['label' => t('blacklist.col_last_blocked'), 'class' => 'col-hide-mobile'],
-        t('common.status'),
         ['label' => t('common.actions'), 'class' => 'text-right'],
     ], ['id' => 'blacklistTable']); ?>
                 <?php if (empty($entries)): ?>
-                    <?php echo uiTableEmptyRow(7, t('blacklist.empty', 'Kayıtlı engellenmiş numara bulunmamaktadır.'), 'fa-shield-alt'); ?>
+                    <?php echo uiTableEmptyRow(6, t('blacklist.empty', 'Kayıtlı engellenmiş numara bulunmamaktadır.'), 'fa-shield-alt'); ?>
                 <?php else: ?>
                     <?php foreach ($entries as $e): ?>
                         <tr>
@@ -95,36 +94,25 @@ $can_delete = $canDelete ?? false;
                             <td class="col-hide-mobile u-fs-12 text-muted">
                                 <?php echo !empty($e['last_blocked_at']) ? htmlspecialchars($e['last_blocked_at']) : '-'; ?>
                             </td>
-                            <td>
-                                <?php if ($can_edit): ?>
-                                    <form method="POST" class="u-d-inline">
-                                        <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
-                                        <input type="hidden" name="action" value="toggle_active">
-                                        <input type="hidden" name="entry_id" value="<?php echo (int)$e['id']; ?>">
-                                        <button type="submit" class="badge <?php echo !empty($e['is_active']) ? 'badge-success' : 'badge-secondary'; ?> u-bd-none u-pointer" title="<?php echo t('common.toggle_status'); ?>">
-                                            <?php echo !empty($e['is_active']) ? t('common.active') : t('common.passive'); ?>
-                                        </button>
-                                    </form>
-                                <?php else: ?>
-                                    <?php echo uiBoolBadge(!empty($e['is_active']), t('common.active'), t('common.passive')); ?>
-                                <?php endif; ?>
-                            </td>
                             <td class="text-right">
-                                <?php if ($can_edit): ?>
-                                    <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick='openEditBlacklistModal(<?php echo json_encode($e, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>)' title="<?php echo t('common.edit'); ?>">
-                                        <i class="fas fa-edit"></i>
-                                    </button>
-                                <?php endif; ?>
-                                <?php if ($can_delete): ?>
-                                    <form method="POST" class="u-d-inline" onsubmit="return confirm(<?php echo jsArg(sprintf(t('blacklist.confirm_delete'), $e['number'])); ?>);">
-                                        <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
-                                        <input type="hidden" name="action" value="delete_entry">
-                                        <input type="hidden" name="entry_id" value="<?php echo (int)$e['id']; ?>">
-                                        <button type="submit" class="btn btn-icon btn-danger btn-sm" title="<?php echo t('common.delete'); ?>">
-                                            <i class="fas fa-trash-alt"></i>
+                                <div class="table-actions-cell">
+                                    <?php echo uiStatusToggleForm($e['id'], !empty($e['is_active']) ? 1 : 0, 'entry_id', 'action', 'toggle_active'); ?>
+                                    <?php if ($can_edit): ?>
+                                        <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick='openEditBlacklistModal(<?php echo json_encode($e, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>)' data-tip="<?php echo htmlspecialchars(t('common.edit'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('common.edit'), ENT_QUOTES); ?>">
+                                            <i class="fas fa-edit"></i>
                                         </button>
-                                    </form>
-                                <?php endif; ?>
+                                    <?php endif; ?>
+                                    <?php if ($can_delete): ?>
+                                        <form method="POST" class="u-d-inline" onsubmit="return confirm(<?php echo jsArg(sprintf(t('blacklist.confirm_delete'), $e['number'])); ?>);">
+                                            <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
+                                            <input type="hidden" name="action" value="delete_entry">
+                                            <input type="hidden" name="entry_id" value="<?php echo (int)$e['id']; ?>">
+                                            <button type="submit" class="btn btn-icon btn-danger btn-sm" data-tip="<?php echo htmlspecialchars(t('common.delete'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('common.delete'), ENT_QUOTES); ?>">
+                                                <i class="fas fa-trash-alt"></i>
+                                            </button>
+                                        </form>
+                                    <?php endif; ?>
+                                </div>
                             </td>
                         </tr>
                     <?php endforeach; ?>

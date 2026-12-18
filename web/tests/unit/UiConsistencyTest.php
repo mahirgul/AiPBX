@@ -209,6 +209,9 @@ final class UiConsistencyTest extends TestCase
                 if (preg_match('/<span\s+class="[^"]*\bbadge\s+badge-(?:success|secondary|danger)\b[^"]*"[^>]*>[^<]*<\?php\s+echo\s+t\(\s*\'(?:common\.(?:active|inactive)|[a-z0-9_]+\.(?:status_active|status_inactive|active|inactive|badge_active|badge_inactive))\'\s*\)\s*;\s*\?>\s*<\/span>/i', $body, $bm)) {
                     $violations[] = "{$rel}: table <td> renders raw text Active/Inactive badge instead of .ui-status-icon ({$bm[0]})";
                 }
+                if (preg_match('/<button\b[^>]*class="[^"]*\bbadge(?:-btn)?\b[^"]*"[^>]*>.*?t\(\s*\'common\.(?:active|inactive|passive)\'/is', $body)) {
+                    $violations[] = "{$rel}: table <td> renders raw text Active/Inactive badge button instead of uiStatusToggleForm()";
+                }
             }
         }
         $this->assertSame([], $violations, "Raw text Active/Inactive badges found in table cells:\n" . implode("\n", $violations));

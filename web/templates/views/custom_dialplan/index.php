@@ -49,11 +49,10 @@ $can_delete = $canDelete ?? false;
         t('custom_dialplan.col_context', 'Context Adı'),
         t('custom_dialplan.col_internal', 'Dahili Plan'),
         ['label' => t('custom_dialplan.col_desc', 'Açıklama'), 'class' => 'col-hide-mobile'],
-        t('common.status'),
         ['label' => t('common.actions'), 'class' => 'text-right'],
     ], ['id' => 'customDialplanTable']); ?>
                 <?php if (empty($entries)): ?>
-                    <?php echo uiTableEmptyRow(7, t('custom_dialplan.empty', 'Kayıtlı özel arama planı context\'i bulunmamaktadır.'), 'fa-code'); ?>
+                    <?php echo uiTableEmptyRow(6, t('custom_dialplan.empty', 'Kayıtlı özel arama planı context\'i bulunmamaktadır.'), 'fa-code'); ?>
                 <?php else: ?>
                     <?php foreach ($entries as $e): ?>
                         <tr>
@@ -80,36 +79,25 @@ $can_delete = $canDelete ?? false;
                             <td class="col-hide-mobile text-muted u-fs-12">
                                 <?php echo !empty($e['description']) ? htmlspecialchars((string)$e['description']) : '-'; ?>
                             </td>
-                            <td>
-                                <?php if ($can_edit): ?>
-                                    <form method="POST" class="u-d-inline">
-                                        <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
-                                        <input type="hidden" name="action" value="toggle_active">
-                                        <input type="hidden" name="entry_id" value="<?php echo (int)$e['id']; ?>">
-                                        <button type="submit" class="badge-btn <?php echo !empty($e['is_active']) ? 'badge-success' : 'badge-secondary'; ?>">
-                                            <?php echo !empty($e['is_active']) ? t('common.active') : t('common.inactive'); ?>
-                                        </button>
-                                    </form>
-                                <?php else: ?>
-                                    <?php echo uiBoolBadge(!empty($e['is_active']), t('common.active'), t('common.inactive')); ?>
-                                <?php endif; ?>
-                            </td>
                             <td class="text-right">
-                                <?php if ($can_edit): ?>
-                                    <button type="button" class="btn btn-icon btn-sm btn-outline-primary" onclick="openEditCustomDialplanModal(<?php echo (int)$e['id']; ?>)" title="<?php echo t('common.edit'); ?>">
-                                        <i class="fas fa-edit"></i>
-                                    </button>
-                                <?php endif; ?>
-                                <?php if ($can_delete): ?>
-                                    <form method="POST" class="u-d-inline" onsubmit="return confirm(<?php echo jsArg(t('custom_dialplan.confirm_delete')); ?>);">
-                                        <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
-                                        <input type="hidden" name="action" value="delete_entry">
-                                        <input type="hidden" name="entry_id" value="<?php echo (int)$e['id']; ?>">
-                                        <button type="submit" class="btn btn-icon btn-sm btn-outline-danger" title="<?php echo t('common.delete'); ?>">
-                                            <i class="fas fa-trash-alt"></i>
+                                <div class="table-actions-cell">
+                                    <?php echo uiStatusToggleForm($e['id'], !empty($e['is_active']) ? 1 : 0, 'entry_id', 'action', 'toggle_active'); ?>
+                                    <?php if ($can_edit): ?>
+                                        <button type="button" class="btn btn-icon btn-sm btn-secondary" onclick="openEditCustomDialplanModal(<?php echo (int)$e['id']; ?>)" data-tip="<?php echo htmlspecialchars(t('common.edit'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('common.edit'), ENT_QUOTES); ?>">
+                                            <i class="fas fa-edit"></i>
                                         </button>
-                                    </form>
-                                <?php endif; ?>
+                                    <?php endif; ?>
+                                    <?php if ($can_delete): ?>
+                                        <form method="POST" class="u-d-inline" onsubmit="return confirm(<?php echo jsArg(t('custom_dialplan.confirm_delete')); ?>);">
+                                            <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
+                                            <input type="hidden" name="action" value="delete_entry">
+                                            <input type="hidden" name="entry_id" value="<?php echo (int)$e['id']; ?>">
+                                            <button type="submit" class="btn btn-icon btn-sm btn-danger" data-tip="<?php echo htmlspecialchars(t('common.delete'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('common.delete'), ENT_QUOTES); ?>">
+                                                <i class="fas fa-trash-alt"></i>
+                                            </button>
+                                        </form>
+                                    <?php endif; ?>
+                                </div>
                             </td>
                         </tr>
                     <?php endforeach; ?>
@@ -136,7 +124,7 @@ $can_delete = $canDelete ?? false;
                     <!-- Quick Templates selector -->
                     <div class="form-group mb-3 ui-surface-box-dashed">
                         <label for="templateSelect" class="font-weight-bold">
-                            <i class="fas fa-magic text-warning"></i> <?php echo t('custom_dialplan.quick_templates', 'Hızlı Şablonlar / Hazır PBX Özellikleri'); ?>:
+                            <i class="fas fa-magic text-warning"></i> <?php echo t('custom_dialplan.quick_templates', 'Hızlı Şablonlar / Hazır PBX Özellikleri'); ?> <?php echo uiHint(t('custom_dialplan.quick_template_hint', 'Dahili İnterkom (*80), Dinleme & Fısıldama (*55/*56), Anons Grubu (*700), CRM Webhook veya VIP Yönlendirme şablonunu anında yükleyebilirsiniz.')); ?>
                         </label>
                         <div class="input-group">
                             <select id="templateSelect" class="form-control" onchange="applyTemplate(this.value)">
@@ -146,9 +134,6 @@ $can_delete = $canDelete ?? false;
                                 <?php endforeach; ?>
                             </select>
                         </div>
-                        <small class="form-text text-muted">
-                            <?php echo t('custom_dialplan.quick_template_hint', 'Dahili İnterkom (*80), Dinleme & Fısıldama (*55/*56), Anons Grubu (*700), CRM Webhook veya VIP Yönlendirme şablonunu anında yükleyebilirsiniz.'); ?>
-                        </small>
                     </div>
 
                     <div class="row">
@@ -199,12 +184,9 @@ $can_delete = $canDelete ?? false;
                         <div class="custom-control">
                             <input type="checkbox" class="custom-control-input" name="include_in_internal" id="cdIncludeInternal" value="1" checked>
                             <label class="custom-control-label font-weight-bold" for="cdIncludeInternal">
-                                <i class="fas fa-link text-info"></i> <?php echo t('custom_dialplan.lbl_include_internal', 'Dahili arama planına dahil et (from-internal-pbx-ortak)'); ?>
+                                <i class="fas fa-link text-info"></i> <?php echo t('custom_dialplan.lbl_include_internal', 'Dahili arama planına dahil et (from-internal-pbx-ortak)'); ?> <?php echo uiHint(t('custom_dialplan.include_internal_help', 'İşaretliyse, tüm dahili telefonlar ve yumuşak telefonlar bu context içindeki numaraları tuşlayabilir.')); ?>
                             </label>
                         </div>
-                        <small class="form-text text-muted u-ml-24">
-                            <?php echo t('custom_dialplan.include_internal_help', 'İşaretliyse, tüm dahili telefonlar ve yumuşak telefonlar bu context içindeki numaraları tuşlayabilir.'); ?>
-                        </small>
                     </div>
 
                     <div class="form-group mb-2">
