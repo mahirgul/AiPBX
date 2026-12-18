@@ -234,27 +234,6 @@
                         <?php echo uiTableClose(); ?>
             <?php endif; ?>
 
-            <?php if (($user['role'] ?? '') === 'admin'): ?>
-            <!-- Google OAuth 2.0 sign-in settings (system administrator) -->
-            <div class="u-mt-24 u-pt-20 u-border-top-1-solid-border-color">
-                <div class="u-d-flex u-ai-center u-jc-space-between u-mb-12">
-                    <h4 class="u-fs-15 u-fw-800 u-m-0 u-d-flex u-ai-center u-gap-8">
-                        <i class="fab fa-google u-c-ea4335"></i>
-                        <?php echo t('security.google_oauth_title'); ?>
-                    </h4>
-                    <?php echo uiBoolBadge(!empty($googleSettings['enabled']), t('common.active'), t('common.passive'), 'u-fs-11'); ?>
-                </div>
-                <div class="u-bg-rgba-0-0-0-0-02 u-bd-1-solid-border-color u-r-8 u-p-16 u-mb-14">
-                    <p class="u-fs-13 u-muted u-mb-12 u-lh-1-5">
-                        <?php echo t('security.google_moved_notice'); ?>
-                    </p>
-                    <a href="/google-integration" class="btn btn-primary btn-sm u-fw-700 u-d-inline-flex u-ai-center u-gap-6">
-                        <i class="fab fa-google"></i> <?php echo t('security.go_to_google_integration'); ?> <i class="fas fa-arrow-right u-fs-11"></i>
-                    </a>
-                </div>
-            </div>
-            <?php endif; ?>
-
             <!-- Password change card (bottom right) -->
             <div class="u-mt-24 u-pt-20 u-border-top-1-solid-border-color">
                 <h4 class="u-fs-16 u-fw-700 u-m-0-0-12-0 u-d-flex u-ai-center u-gap-8">
