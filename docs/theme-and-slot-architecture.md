@@ -9,6 +9,8 @@ Allow AiPBX administrators and users to customize the portal's visual style and 
 
 ## 2. Architectural Principles
 
+![Declarative theme.json and 16-slot portal shell resolution](img/theme-slot-architecture.svg)
+
 1. **Zero Arbitrary PHP in Themes:** Themes must never execute custom PHP code. A theme package consists strictly of a declarative `theme.json` manifest (slot assignments, layout mode, CSS token overrides) and optional scoped CSS custom properties. This prevents RCE/XSS risks and guarantees forward compatibility across AiPBX upgrades.
 2. **Uncoupled Presentation Layer (Axiomatic Design):** Layout and theme resolution live strictly in the shell layer (`app_header.php`, `app_footer.php`, `LayoutThemeService`). Business services, controllers, and RBAC (`auth.php`, `RoleRepository`) must never depend on the active theme or slot placement.
 3. **Single Shell, Zero Page Rewrites:** Because all 100+ portal views already render inside `web/templates/layouts/app_header.php` and `web/templates/layouts/app_footer.php` and consume `web/assets/css/variables.css` + `layout.css`, slot rendering can be introduced centrally without rewriting individual view files.
@@ -16,6 +18,8 @@ Allow AiPBX administrators and users to customize the portal's visual style and 
 ## 3. Slot Grid Model
 
 The portal shell exposes 16 standard regions around the fixed `content` workspace (empty regions collapse automatically via CSS Grid; legacy aliases `left-side` → `left-mid` and `right-side` → `right-mid` are normalized automatically):
+
+![16-slot CMS portal layout grid](img/cms-slot-layout.svg)
 
 ```text
 +--------------------------------------------------------------+
@@ -46,7 +50,7 @@ Each slot accepts an ordered list of registered widget IDs from `LayoutThemeServ
 
 | Widget ID | Description | Supported Orientations |
 | :--- | :--- | :--- |
-| `brand_logo` | Brand Logo (site logo & title) | Header, Sidebar |
+| `brand_logo` | Brand Logo (site logo, title, and hover tooltip showing brand subtitle) | Header, Sidebar |
 | `nav_menu` | Navigation Menu (main portal navigation) | Vertical (`left-*`/`right-*`) or Horizontal (`header-*`/`footer-*`) |
 | `phone_bar` | Phone & Quick Dial (WebPhone drawer trigger, quick dial & active call bar) | Header, Footer, Sidebar |
 | `topbar_actions` | Notices & Pending Sync (live alerts, pending sync pill, quick actions) | Header, Footer |
@@ -100,12 +104,13 @@ Validation rules on save/import:
 ## 6. Phased Rollout Status
 
 ### Phase 1 — Built-in Presets & Profile Upgrades (Implemented — Issue #204)
-- User profile avatars: manual profile photo upload (`256×256` PNG via `/security`), Gravatar, and automatic initials fallback (`LayoutThemeService::renderUserAvatarHtml()`).
+- User profile avatars: manual profile photo upload and removal (`256×256` PNG via `/my-phone?tab=appearance` and `/security`), Gravatar, and automatic initials fallback (`LayoutThemeService::renderUserAvatarHtml()`).
 - Built-in declarative theme presets (`Classic`, `Minimal`) with light/dark support and `Multicolor` / `Monochrome` icon modes via allowlisted CSS custom properties.
-- Configurable menu display (`Icon + Text`, `Icon only`, `Text only`) and flexible navigation/user-menu placement.
+- Configurable menu display (`Icon + Text`, `Icon only`, `Text only`), brand subtitle hover tooltip on `brand_logo`, and flexible navigation/user-menu placement.
 
-### Phase 2 — 16-Slot CMS Engine & Theme Export/Import (Implemented; Plugin Widget Hook Deferred)
+### Phase 2 — 16-Slot CMS Engine, Per-User Appearance & Theme Export/Import (Implemented; Plugin Widget Hook Deferred)
 - Implemented `LayoutThemeService` inside `web/src/services/ui/LayoutThemeService.php` with declarative `web/themes/*/theme.json` manifests and strict token/slot sanitization.
 - Refactored `app_header.php` and `app_footer.php` to render the **16-slot grid** (`header-top`, `header-1/2/3`, `header-bottom`, `left-top/mid/bottom`, `right-top/mid/bottom`, `footer-top`, `footer-1/2/3`, `footer-bottom`) with automatic empty-slot collapse.
 - Added Admin UI (`Settings → Appearance & Layout` in `brand_settings/index.php`) with interactive slot diagram (`cms_slot_layout_diagram_{en,tr,de}.svg`), slot placement selectors, theme defaults reset, and `theme.json` **Export / Import** (`GET /brand-settings?action=export_theme`, `POST /brand-settings` with `import_theme_json=1`).
+- Added per-user **Theme & Layout** overrides and profile photo management under **My Phone → Appearance** (`/my-phone?tab=appearance`, persisted in `sys_users.ui_prefs`, honoring administrator theme lock when enabled).
 - *Deferred:* `PluginManager` `ui_widget` hook for third-party plugin slot widgets.

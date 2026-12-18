@@ -19,6 +19,7 @@ This document defines the canonical UI design and implementation standard for al
 
 ## 2. Tabs
 
+- Use `uiTabs()` whenever a page serves more than two distinct operational workflows (e.g., `/health` with **Checks**, **Alarms**, and **Daily summary** tabs).
 - Keep tab labels short and scannable.
 - **No duplicate `card-title` / `card-header`** inside `[data-tab-pane]` or `.settings-tab-pane` that merely repeats the active tab name and contains no interactive controls.
 - **Tabbed table toolbar merging:** Tabbed table pages MUST NOT waste a separate `.card-header` row for `.card-title` + `+` action button above a DataTable; action buttons and any help `[?]` (`data-tip`) sit inline right beside `.dt-length-select` inside `.dt-toolbar-actions` in the DataTable toolbar (automated by `mergeTabHeaderIntoTableToolbar()` in `web/assets/js/ui_helper.js`).
@@ -66,10 +67,12 @@ This document defines the canonical UI design and implementation standard for al
 
 ---
 
-## 6. Layout Shell & Framing
+## 6. Layout Shell, Branding & Masonry Dashboards
 
 - Desktop layout uses **`10px` framing gaps** and **4-corner rounded slot panels** (`web/assets/css/themes_slots.css`).
 - `.content-area` is **self-scrolling** with `padding: 0`.
+- Brand subtitle text is shown via `#aipbx-tooltip` (`data-tip`) on `brand_logo` hover rather than adding a second line to the header bar.
+- Masonry card dashboards (`/dashboard`, `/cc-board`, `/cc-agent`) default to **Show card titles** enabled with concise short titles, `tabular-nums`, and batched layout updates to avoid first-paint jitter.
 
 ---
 

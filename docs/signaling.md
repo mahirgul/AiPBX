@@ -67,7 +67,9 @@ text is kept in `first_line`/`line` (bounded); phones still show in
 When `sip_capture_files` is enabled, the daemon also writes full clear-text SIP
 messages into `/var/lib/aipbx/sip-capture/sip-*.pcap` (10 MB per file,
 `LINKTYPE_RAW` IPv4/IPv6 + UDP, readable by Wireshark), viewed and downloaded
-under **Troubleshooting → SIP traffic** and **Live SIP**.
+under **Troubleshooting → SIP traffic** and **Live SIP** (`/sip-live`, which loads
+recent tail packets on open, paginates 100 rows per page, and supports `5/10/20/60/120s`
+auto-refresh intervals).
 
 **RTCP counters** — an RTP stream reports its own quality. `res_hep_rtcp`
 sends each Sender/Receiver Report through the same datagram path, and the

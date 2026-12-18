@@ -21,8 +21,7 @@ The installer configures **firewalld** (ufw is disabled) and opens the ports lis
 - **Opened by other pages:** a new transport port ([Transports](transports.md)) and the TFTP/FTP,
   NTP and syslog services ([Network services](network-services.md)) open what they need.
 
-**Recommended:** SIP (5060/udp+tcp, 5061/tcp) is scanned constantly on the internet. If only your
-carrier and local phones use SIP, remove the open ports and allow the sources instead:
+**Recommended:** SIP (5060/udp+tcp, 5061/tcp) is scanned constantly on the internet. For hardened deployments, install with `--secure` (`curl -fsSL aipbx.bid/i | sudo bash -s -- --secure` or `AIPBX_SECURE=1`), which keeps direct SIP ports (`5060`/`5061`) closed until you explicitly allowlist trusted peers and keeps generated credentials out of terminal stdout (writing them only to `/root/aipbx-credentials.txt`, `0600`). On an existing server, if only your carrier and local phones use SIP, remove the open ports and allow the sources instead:
 
 ```bash
 for src in 203.0.113.10 10.0.0.0/8; do            # carrier IP, internal networks
@@ -124,6 +123,11 @@ The portal's runtime database account (normally `aipbx_portal`) has only
 separate account in `/etc/ai-pbx-migrator.env` (`0600 root:root`); its rights are limited to this
 database. Apache and the background worker cannot read that file. Do not give the runtime account
 DDL or global database privileges to work around a plugin installation problem.
+
+The Go chat service (`aipbx-chat`) uses its own dedicated least-privilege MariaDB account
+(`aipbx_chat@127.0.0.1`, credentials in `/etc/aipbx-chat.env`, `0600 root:root`), restricted
+strictly to `v_chat_users`, `v_chat_settings`, `phonebook_contacts`, selected columns of `sys_users`,
+`SELECT/INSERT/UPDATE` on `chat_*` tables, and `INSERT` on `sys_audit_log`.
 
 Plugin table creation and removal go through validated `plugin-schema` operations in the root
 helper when necessary. An already installed schema is checked without invoking sudo, so the
