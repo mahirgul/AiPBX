@@ -8,9 +8,10 @@
  * @var string|null $custom_view_path
  * @var string $csrf_token
  *
- * A custom view can define $pluginTabs as pane ID => uiTabs() item and can
- * override $pluginSettingsLabel for the standard settings pane and
- * $pluginDefaultTab for links that open a specific workflow.
+ * A custom view can define $pluginTabs as pane ID => uiTabs() item, can
+ * override $pluginSettingsLabel for the standard settings pane, can set
+ * $pluginDefaultTab for links that open a specific workflow, and can set
+ * $pluginHideSettingsTab = true to suppress the generic settings_schema form.
  */
 
 $slug = (string) ($plugin['slug'] ?? '');
@@ -21,13 +22,14 @@ $lang = function_exists('getUserLanguage') ? getUserLanguage() : 'en';
 $pluginTabs = [];
 $pluginSettingsLabel = t('common.settings', 'Settings');
 $pluginDefaultTab = '';
+$pluginHideSettingsTab = false;
 $customContent = '';
 if ($custom_view_path !== null && is_file($custom_view_path)) {
     ob_start();
     try {
         (static function () use (
             $custom_view_path, $plugin, $settings, $masked_settings, $csrf_token, $lang, $slug, $schema,
-            &$pluginTabs, &$pluginSettingsLabel, &$pluginDefaultTab
+            &$pluginTabs, &$pluginSettingsLabel, &$pluginDefaultTab, &$pluginHideSettingsTab
         ): void {
             require $custom_view_path;
         })();
@@ -35,115 +37,54 @@ if ($custom_view_path !== null && is_file($custom_view_path)) {
     } catch (\Throwable $pluginUiErr) {
         ob_end_clean();
         $pluginTabs = [];
+        $pluginHideSettingsTab = false;
         $customContent = '<div class="alert alert-danger"><i class="fas fa-exclamation-triangle"></i> Plugin UI Error: '
             . htmlspecialchars($pluginUiErr->getMessage()) . '</div>';
     }
 }
-if ($pluginTabs !== [] && !empty($schema)) {
-    $pluginTabs = ['plugin-settings' => ['label' => $pluginSettingsLabel, 'icon' => 'fa-cog']] + $pluginTabs;
+$showGenericSettings = !empty($schema) && !$pluginHideSettingsTab;
+if ($pluginTabs !== []) {
+    if ($showGenericSettings) {
+        $pluginTabs = ['plugin-settings' => ['label' => $pluginSettingsLabel, 'icon' => 'fa-cog']] + $pluginTabs;
+    }
+    $pluginTabs['plugin-isolation'] = [
+        'label' => t('plugins.isolation_title', 'Isolation & Sandbox'),
+        'icon' => 'fa-shield-halved',
+    ];
 }
-?>
+$requestedPluginTab = (string) ($_GET['tab'] ?? '');
+$initialPluginTab = $pluginTabs !== []
+    ? (isset($pluginTabs[$requestedPluginTab])
+        ? $requestedPluginTab
+        : (isset($pluginTabs[$pluginDefaultTab]) ? $pluginDefaultTab : (string) array_key_first($pluginTabs)))
+    : '';
 
-<link rel="stylesheet" href="<?php echo asset('/assets/css/pages/plugins.css'); ?>">
-<div class="card u-mb-20"<?= $pluginTabs !== [] ? ' data-plugin-settings-tabs' : '' ?>>
-    <?php echo uiPageHeaderOpen((string) $plugin['icon'], htmlspecialchars($plugin['name']), 'pluginDetailHelpBox'); ?>
-        <?php if ($plugin['enabled']): ?>
-            <span class="badge badge-success u-fs-11 u-ml-4"><?php echo htmlspecialchars(t('common.active', 'Enabled')); ?></span>
-        <?php else: ?>
-            <span class="badge badge-warning u-fs-11 u-ml-4"><?php echo htmlspecialchars(t('common.passive', 'Disabled')); ?></span>
-        <?php endif; ?>
-    <?php echo uiPageHeaderActions(); ?>
-        <?php if (!empty($plugin['settings_url']) && (string)$plugin['settings_url'] !== '/plugins/' . $slug): ?>
-            <a href="<?php echo htmlspecialchars((string)$plugin['settings_url']); ?>" class="btn btn-primary btn-sm">
-                <i class="fas fa-sliders-h"></i> <?php echo htmlspecialchars(t('plugins.btn_configure', 'Open / Configure')); ?>
-            </a>
-        <?php endif; ?>
-        <a href="/plugins" class="btn btn-secondary btn-sm">
-            <i class="fas fa-arrow-left"></i> <?php echo htmlspecialchars(t('plugins.back_to_catalog', 'Back to Plugin Catalog')); ?>
-        </a>
-    <?php echo uiPageHeaderClose(); ?>
-
-    <?php echo uiHelpBoxOpen('pluginDetailHelpBox', htmlspecialchars($plugin['name']) . ' (v' . htmlspecialchars($plugin['version']) . ')'); ?>
-        <?php echo htmlspecialchars($plugin['description']); ?>
-    <?php echo uiHelpBoxClose(); ?>
-
-    <?php if ($pluginTabs !== []): ?>
-        <template data-plugin-tab-bar><?php echo uiTabs($pluginTabs, isset($pluginTabs[$pluginDefaultTab]) ? $pluginDefaultTab : array_key_first($pluginTabs)); ?></template>
-    <?php endif; ?>
-
-    <?php if (!empty($schema)): ?>
-        <?php if ($pluginTabs !== []): ?><section id="plugin-settings" class="u-pt-16"><?php endif; ?>
-        <form method="POST"<?= $pluginTabs === [] ? ' class="u-p-20"' : '' ?>>
+$isolationModeBadge = $isIsolated
+    ? '<span class="badge badge-info u-fs-11">' . htmlspecialchars(t('plugins.mode_isolated', 'Isolated systemd + Unix socket')) . '</span>'
+    : '<span class="badge badge-secondary u-fs-11">' . htmlspecialchars(t('plugins.mode_legacy', 'Legacy in-process PHP')) . '</span>';
+$isolationActionsHtml = '';
+if ($isIsolated) {
+    ob_start();
+    ?>
+    <div class="page-actions">
+        <button type="button" class="btn btn-icon btn-secondary btn-sm" id="pluginLogsBtn" data-tip="<?php echo htmlspecialchars(t('plugins.btn_view_logs', 'View Logs'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('plugins.btn_view_logs', 'View Logs'), ENT_QUOTES); ?>">
+            <i class="fas fa-file-lines" aria-hidden="true"></i>
+        </button>
+        <form method="POST" class="u-d-inline" id="pluginRestartForm">
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
-            <input type="hidden" name="save_plugin_settings" value="1">
-
-            <div class="<?= $pluginTabs !== [] ? 'u-grid-2' : 'u-d-grid u-gtc-repeat-auto-fit-minmax-280-1fr u-gap-16' ?>">
-                <?php foreach ($schema as $field): ?>
-                    <?php
-                    $fKey = (string)($field['key'] ?? '');
-                    if ($fKey === '') continue;
-                    $fLabel = PluginManager::localizeText($slug, 'settings.' . $fKey . '.label', is_array($field['label_i18n'] ?? null) ? $field['label_i18n'] : null, (string)($field['label'] ?? $fKey), $lang);
-                    $fHelp = PluginManager::localizeText($slug, 'settings.' . $fKey . '.help', is_array($field['help_i18n'] ?? null) ? $field['help_i18n'] : null, (string)($field['help'] ?? ''), $lang);
-                    $fType = (string)($field['type'] ?? 'text');
-                    $isSecret = !empty($field['secret']);
-                    $curVal = (string)($settings[$fKey] ?? ($field['default'] ?? ''));
-                    $maskedVal = (string)($masked_settings[$fKey] ?? '');
-                    ?>
-                    <div class="form-group">
-                        <label class="form-label u-fw-600">
-                            <?php echo htmlspecialchars($fLabel); ?>
-                            <?php if ($isSecret && $maskedVal !== ''): ?>
-                                <span class="badge badge-info u-fs-11"><?php echo htmlspecialchars($maskedVal); ?></span>
-                            <?php endif; ?>
-                        </label>
-                        <?php if ($fType === 'boolean' || $fType === 'checkbox'): ?>
-                            <div class="u-mt-6">
-                                <label class="u-d-inline-flex u-ai-center u-gap-8 u-pointer">
-                                    <input type="checkbox" name="<?php echo htmlspecialchars($fKey); ?>" value="1" <?php echo ($curVal === '1' || $curVal === 'true' || $curVal === 'yes') ? 'checked' : ''; ?>>
-                                    <span><?php echo htmlspecialchars($fHelp !== '' ? $fHelp : $fLabel); ?></span>
-                                </label>
-                            </div>
-                        <?php elseif ($fType === 'select' && !empty($field['options']) && is_array($field['options'])): ?>
-                            <select name="<?php echo htmlspecialchars($fKey); ?>" class="form-control">
-                                <?php foreach ($field['options'] as $optVal => $optLabel):
-                                    $val = is_array($optLabel) ? ($optLabel['value'] ?? (string)$optVal) : (string)$optVal;
-                                    $lbl = is_array($optLabel) ? ($optLabel['label'] ?? $optLabel['value'] ?? (string)$optVal) : (string)$optLabel;
-                                ?>
-                                    <option value="<?php echo htmlspecialchars((string)$val); ?>" <?php echo $curVal === (string)$val ? 'selected' : ''; ?>>
-                                        <?php echo htmlspecialchars((string)$lbl); ?>
-                                    </option>
-                                <?php endforeach; ?>
-                            </select>
-                        <?php elseif ($fType === 'textarea'): ?>
-                            <textarea name="<?php echo htmlspecialchars($fKey); ?>" class="form-control" rows="3"><?php echo htmlspecialchars($isSecret ? '' : $curVal); ?></textarea>
-                        <?php else: ?>
-                            <input
-                                type="<?php echo $isSecret ? 'password' : ($fType === 'number' ? 'number' : 'text'); ?>"
-                                name="<?php echo htmlspecialchars($fKey); ?>"
-                                class="form-control"
-                                value="<?php echo htmlspecialchars($isSecret ? '' : $curVal); ?>"
-                                placeholder="<?php echo htmlspecialchars($isSecret && $maskedVal !== '' ? '•••••••• (' . $maskedVal . ')' : (string)($field['placeholder'] ?? '')); ?>"
-                            >
-                        <?php endif; ?>
-                        <?php if ($fHelp !== '' && $fType !== 'boolean' && $fType !== 'checkbox'): ?>
-                            <small class="text-muted"><?php echo htmlspecialchars($fHelp); ?></small>
-                        <?php endif; ?>
-                    </div>
-                <?php endforeach; ?>
-            </div>
-
-            <div class="u-mt-20 u-d-flex u-jc-flex-end">
-                <button type="submit" class="btn btn-primary">
-                    <i class="fas fa-save"></i> <?php echo htmlspecialchars(t('common.save', 'Save Settings')); ?>
-                </button>
-            </div>
+            <input type="hidden" name="restart_plugin_service" value="1">
+            <button type="submit" class="btn btn-icon btn-primary btn-sm" id="pluginRestartBtn" data-tip="<?php echo htmlspecialchars(t('plugins.btn_restart_service', 'Restart Service'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('plugins.btn_restart_service', 'Restart Service'), ENT_QUOTES); ?>"<?php echo empty($plugin['enabled']) ? ' disabled' : ''; ?>>
+                <i class="fas fa-rotate-right" aria-hidden="true"></i>
+            </button>
         </form>
-        <?php if ($pluginTabs !== []): ?></section><?php endif; ?>
-    <?php endif; ?>
-    <?php if ($pluginTabs !== []): ?><?= $customContent ?><?php endif; ?>
-</div>
+    </div>
+    <?php
+    $isolationActionsHtml = ob_get_clean();
+}
 
-<div class="card u-mb-20" id="pluginIsolationCard"
+ob_start();
+?>
+<div<?php echo $pluginTabs === [] ? ' class="card u-mb-20"' : ''; ?> id="pluginIsolationCard"
     data-slug="<?php echo htmlspecialchars($slug); ?>"
     data-csrf="<?php echo htmlspecialchars($csrf_token); ?>"
     data-text-loading="<?php echo htmlspecialchars(t('common.loading', 'Loading…')); ?>"
@@ -154,31 +95,21 @@ if ($pluginTabs !== [] && !empty($schema)) {
     data-text-active="<?php echo htmlspecialchars(t('common.active', 'Active')); ?>"
     data-text-inactive="<?php echo htmlspecialchars(t('common.passive', 'Disabled')); ?>"
     data-text-failed="<?php echo htmlspecialchars(t('plugins.unit_failed', 'Failed')); ?>">
-    <div class="card-header">
-        <div class="card-title">
-            <i class="fas fa-shield-halved u-primary"></i>
-            <?php echo htmlspecialchars(t('plugins.isolation_title', 'Isolation & Sandbox')); ?>
-            <?php if ($isIsolated): ?>
-                <span class="badge badge-info u-fs-11"><?php echo htmlspecialchars(t('plugins.mode_isolated', 'Isolated systemd + Unix socket')); ?></span>
-            <?php else: ?>
-                <span class="badge badge-secondary u-fs-11"><?php echo htmlspecialchars(t('plugins.mode_legacy', 'Legacy in-process PHP')); ?></span>
-            <?php endif; ?>
-        </div>
-        <?php if ($isIsolated): ?>
-            <div class="page-actions">
-                <button type="button" class="btn btn-secondary btn-sm" id="pluginLogsBtn">
-                    <i class="fas fa-file-lines"></i> <?php echo htmlspecialchars(t('plugins.btn_view_logs', 'View Logs')); ?>
-                </button>
-                <form method="POST" class="u-d-inline" id="pluginRestartForm">
-                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
-                    <input type="hidden" name="restart_plugin_service" value="1">
-                    <button type="submit" class="btn btn-primary btn-sm" id="pluginRestartBtn"<?php echo empty($plugin['enabled']) ? ' disabled' : ''; ?>>
-                        <i class="fas fa-rotate-right"></i> <?php echo htmlspecialchars(t('plugins.btn_restart_service', 'Restart Service')); ?>
-                    </button>
-                </form>
+    <?php if ($pluginTabs === []): ?>
+        <div class="card-header">
+            <div class="card-title">
+                <i class="fas fa-shield-halved u-primary"></i>
+                <?php echo htmlspecialchars(t('plugins.isolation_title', 'Isolation & Sandbox')); ?>
+                <?php echo $isolationModeBadge; ?>
             </div>
-        <?php endif; ?>
-    </div>
+            <?php echo $isolationActionsHtml; ?>
+        </div>
+    <?php else: ?>
+        <div class="u-flex-between u-wrap u-gap-12 u-mb-12">
+            <div><?php echo $isolationModeBadge; ?></div>
+            <?php echo $isolationActionsHtml; ?>
+        </div>
+    <?php endif; ?>
 
     <?php if ($isIsolated): ?>
         <?php
@@ -277,6 +208,118 @@ if ($pluginTabs !== [] && !empty($schema)) {
         </div>
     <?php endif; ?>
 </div>
+<?php
+$isolationHtml = ob_get_clean();
+?>
+
+<link rel="stylesheet" href="<?php echo asset('/assets/css/pages/plugins.css'); ?>">
+<div class="card<?php echo $pluginTabs !== [] ? ' tabbed-page' : ''; ?> u-mb-20"<?= $pluginTabs !== [] ? ' data-plugin-settings-tabs' : '' ?>>
+    <?php echo uiPageHeaderOpen((string) $plugin['icon'], htmlspecialchars($plugin['name']), 'pluginDetailHelpBox'); ?>
+        <?php if ($plugin['enabled']): ?>
+            <span class="badge badge-success u-fs-11 u-ml-4"><?php echo htmlspecialchars(t('common.active', 'Enabled')); ?></span>
+        <?php else: ?>
+            <span class="badge badge-warning u-fs-11 u-ml-4"><?php echo htmlspecialchars(t('common.passive', 'Disabled')); ?></span>
+        <?php endif; ?>
+    <?php echo uiPageHeaderActions(); ?>
+        <?php if (!empty($plugin['settings_url']) && (string)$plugin['settings_url'] !== '/plugins/' . $slug): ?>
+            <a href="<?php echo htmlspecialchars((string)$plugin['settings_url']); ?>" class="btn btn-icon btn-primary btn-sm" data-tip="<?php echo htmlspecialchars(t('plugins.btn_configure', 'Open / Configure'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('plugins.btn_configure', 'Open / Configure'), ENT_QUOTES); ?>">
+                <i class="fas fa-sliders-h" aria-hidden="true"></i>
+            </a>
+        <?php endif; ?>
+        <a href="/plugins" class="btn btn-icon btn-secondary btn-sm" data-tip="<?php echo htmlspecialchars(t('plugins.back_to_catalog', 'Back to Plugin Catalog'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('plugins.back_to_catalog', 'Back to Plugin Catalog'), ENT_QUOTES); ?>">
+            <i class="fas fa-arrow-left" aria-hidden="true"></i>
+        </a>
+    <?php echo uiPageHeaderClose(); ?>
+
+    <?php echo uiHelpBoxOpen('pluginDetailHelpBox', htmlspecialchars($plugin['name']) . ' (v' . htmlspecialchars($plugin['version']) . ')'); ?>
+        <?php echo htmlspecialchars($plugin['description']); ?>
+    <?php echo uiHelpBoxClose(); ?>
+
+    <?php if ($pluginTabs !== []): ?>
+        <template data-plugin-tab-bar><?php echo uiTabs($pluginTabs, $initialPluginTab); ?></template>
+    <?php endif; ?>
+
+    <?php if ($showGenericSettings): ?>
+        <?php if ($pluginTabs !== []): ?><section id="plugin-settings" class="u-pt-16"><?php endif; ?>
+        <form method="POST"<?= $pluginTabs === [] ? ' class="u-p-20"' : '' ?>>
+            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
+            <input type="hidden" name="save_plugin_settings" value="1">
+
+            <div class="<?= $pluginTabs !== [] ? 'u-grid-2' : 'u-d-grid u-gtc-repeat-auto-fit-minmax-280-1fr u-gap-16' ?>">
+                <?php foreach ($schema as $field): ?>
+                    <?php
+                    $fKey = (string)($field['key'] ?? '');
+                    if ($fKey === '') continue;
+                    $fLabel = PluginManager::localizeText($slug, 'settings.' . $fKey . '.label', is_array($field['label_i18n'] ?? null) ? $field['label_i18n'] : null, (string)($field['label'] ?? $fKey), $lang);
+                    $fHelp = PluginManager::localizeText($slug, 'settings.' . $fKey . '.help', is_array($field['help_i18n'] ?? null) ? $field['help_i18n'] : null, (string)($field['help'] ?? ''), $lang);
+                    $fType = (string)($field['type'] ?? 'text');
+                    $isSecret = !empty($field['secret']);
+                    $curVal = (string)($settings[$fKey] ?? ($field['default'] ?? ''));
+                    $maskedVal = (string)($masked_settings[$fKey] ?? '');
+                    ?>
+                    <div class="form-group">
+                        <label class="form-label u-fw-600">
+                            <?php echo htmlspecialchars($fLabel); ?>
+                            <?php if ($isSecret && $maskedVal !== ''): ?>
+                                <span class="badge badge-info u-fs-11"><?php echo htmlspecialchars($maskedVal); ?></span>
+                            <?php endif; ?>
+                            <?php if ($fHelp !== '' && $fType !== 'boolean' && $fType !== 'checkbox'): ?>
+                                <?php echo uiHint($fHelp); ?>
+                            <?php endif; ?>
+                        </label>
+                        <?php if ($fType === 'boolean' || $fType === 'checkbox'): ?>
+                            <div class="u-mt-6">
+                                <label class="u-d-inline-flex u-ai-center u-gap-8 u-pointer">
+                                    <input type="checkbox" name="<?php echo htmlspecialchars($fKey); ?>" value="1" <?php echo ($curVal === '1' || $curVal === 'true' || $curVal === 'yes') ? 'checked' : ''; ?>>
+                                    <span><?php echo htmlspecialchars($fHelp !== '' ? $fHelp : $fLabel); ?></span>
+                                </label>
+                            </div>
+                        <?php elseif ($fType === 'select' && !empty($field['options']) && is_array($field['options'])): ?>
+                            <select name="<?php echo htmlspecialchars($fKey); ?>" class="form-control">
+                                <?php foreach ($field['options'] as $optVal => $optLabel):
+                                    $val = is_array($optLabel) ? ($optLabel['value'] ?? (string)$optVal) : (string)$optVal;
+                                    $lbl = is_array($optLabel) ? ($optLabel['label'] ?? $optLabel['value'] ?? (string)$optVal) : (string)$optLabel;
+                                ?>
+                                    <option value="<?php echo htmlspecialchars((string)$val); ?>" <?php echo $curVal === (string)$val ? 'selected' : ''; ?>>
+                                        <?php echo htmlspecialchars((string)$lbl); ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        <?php elseif ($fType === 'textarea'): ?>
+                            <textarea name="<?php echo htmlspecialchars($fKey); ?>" class="form-control" rows="3"><?php echo htmlspecialchars($isSecret ? '' : $curVal); ?></textarea>
+                        <?php else: ?>
+                            <input
+                                type="<?php echo $isSecret ? 'password' : ($fType === 'number' ? 'number' : 'text'); ?>"
+                                name="<?php echo htmlspecialchars($fKey); ?>"
+                                class="form-control"
+                                value="<?php echo htmlspecialchars($isSecret ? '' : $curVal); ?>"
+                                placeholder="<?php echo htmlspecialchars($isSecret && $maskedVal !== '' ? '•••••••• (' . $maskedVal . ')' : (string)($field['placeholder'] ?? '')); ?>"
+                            >
+                        <?php endif; ?>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+
+            <div class="u-mt-20 u-d-flex u-jc-flex-end">
+                <button type="submit" class="btn btn-primary">
+                    <i class="fas fa-save"></i> <?php echo htmlspecialchars(t('common.save', 'Save Settings')); ?>
+                </button>
+            </div>
+        </form>
+        <?php if ($pluginTabs !== []): ?></section><?php endif; ?>
+    <?php endif; ?>
+    <?php if ($pluginTabs !== []): ?>
+        <?= $customContent ?>
+        <section id="plugin-isolation" class="u-pt-16">
+            <?= $isolationHtml ?>
+        </section>
+    <?php endif; ?>
+</div>
+
+<?php if ($pluginTabs === []): ?>
+    <?= $customContent ?>
+    <?= $isolationHtml ?>
+<?php endif; ?>
 
 <?php if ($isIsolated): ?>
     <div class="modal-overlay" id="pluginLogsModal">
@@ -305,8 +348,6 @@ if ($pluginTabs !== [] && !empty($schema)) {
     </div>
 <?php endif; ?>
 
-<?php if ($pluginTabs === []): ?>
-    <?= $customContent ?>
-<?php else: ?>
+<?php if ($pluginTabs !== []): ?>
     <script src="<?php echo asset('/assets/js/plugin-settings-tabs.js'); ?>" defer></script>
 <?php endif; ?>
