@@ -1,0 +1,4 @@
+{
+  "name": "PBX-MCP-Server",
+  "description": "Endpunkt für autorisierte MCP-Clients zur Überwachung von Anlagenstatus, Nebenstellen, Warteschlangen und Live-Anrufen sowie richtliniengesteuerter Anrufsteuerung."
+}

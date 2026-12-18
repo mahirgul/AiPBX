@@ -1,0 +1,4 @@
+{
+  "name": "AI TTS Studio",
+  "description": "Synthesize natural IVR and queue announcements from text using Cloud TTS or lightweight local TTS engines and save directly to Asterisk sounds."
+}

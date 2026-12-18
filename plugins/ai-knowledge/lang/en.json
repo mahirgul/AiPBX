@@ -1,0 +1,4 @@
+{
+  "name": "Knowledge Base",
+  "description": "Upload TXT documents, index chunks via AI Gateway embeddings, and ground Assistant & Voice Apps answers with role-based access control."
+}
