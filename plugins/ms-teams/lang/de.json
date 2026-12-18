@@ -1,0 +1,4 @@
+{
+  "name": "Microsoft Teams",
+  "description": "Verbindet AiPBX als Session Border Controller (SBC) für Microsoft Teams Direct Routing und sendet Echtzeit-Benachrichtigungen für Anrufe, Faxe und Voicemails an Teams-Kanäle."
+}

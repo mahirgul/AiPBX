@@ -1,0 +1,4 @@
+{
+  "name": "Microsoft Teams",
+  "description": "AiPBX'i Microsoft Teams Direct Routing için SBC olarak bağlar; cevapsız çağrı, faks ve sesli mesaj bildirimlerini Teams kanallarına gönderir."
+}

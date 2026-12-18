@@ -1,0 +1,13 @@
+{
+  "name": "Microsoft ile Giriş",
+  "description": "Web paneli kullanıcılarının Microsoft 365, Entra ID (Azure AD) veya kişisel Microsoft hesaplarıyla tek tıkla giriş yapmasını sağlar.",
+  "settings.enabled.label": "Microsoft ile Girişi Etkinleştir",
+  "settings.enabled.help": "Giriş sayfasında 'Microsoft ile Giriş' butonunu gösterir.",
+  "settings.tenant_id.label": "Microsoft Entra Kiracı (Tenant) ID",
+  "settings.tenant_id.help": "Tüm Microsoft hesapları için 'common', sadece kurumsal hesaplar için 'organizations' veya kendi Tenant ID değerinizi girin.",
+  "settings.client_id.label": "Uygulama (Client) ID",
+  "settings.client_secret.label": "İstemci Gizli Anahtarı (Client Secret)",
+  "settings.allowed_domains.label": "İzin Verilen E-posta Alan Adları (İsteğe Bağlı)",
+  "settings.auto_provision.label": "Kayıtlı olmayan kullanıcıyı otomatik oluştur",
+  "settings.default_role.label": "Yeni Kullanıcı Varsayılan Rolü"
+}

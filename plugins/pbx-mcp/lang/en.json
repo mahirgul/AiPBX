@@ -1,0 +1,4 @@
+{
+  "name": "PBX MCP Server",
+  "description": "Endpoint for authorized MCP clients to monitor PBX health, extension and queue state, live calls, and execute policy-gated call control."
+}

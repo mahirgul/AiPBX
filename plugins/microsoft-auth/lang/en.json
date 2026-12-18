@@ -1,0 +1,13 @@
+{
+  "name": "Microsoft Sign-In",
+  "description": "Allow portal users to sign in with their Microsoft 365, Entra ID (Azure AD), or personal Microsoft accounts via OAuth 2.0.",
+  "settings.enabled.label": "Enable Microsoft Sign-In",
+  "settings.enabled.help": "Show the 'Sign in with Microsoft' button on the login page.",
+  "settings.tenant_id.label": "Microsoft Entra Tenant ID",
+  "settings.tenant_id.help": "Use 'common' for all Microsoft accounts, 'organizations' for work/school accounts only, or your specific Tenant ID.",
+  "settings.client_id.label": "Application (Client) ID",
+  "settings.client_secret.label": "Client Secret",
+  "settings.allowed_domains.label": "Allowed E-mail Domains (Optional)",
+  "settings.auto_provision.label": "Auto-create missing users",
+  "settings.default_role.label": "Default Role for New Users"
+}
