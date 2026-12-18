@@ -45,7 +45,7 @@
     align-items: center;
     justify-content: center;
     font-weight: 700;
-    font-size: 14px;
+    font-size: 1rem;
     border: 2px solid var(--border-color);
     background: var(--bg-card);
     color: var(--text-muted);
@@ -76,14 +76,14 @@
     gap: 8px;
 }
 .aiw-emoji {
-    font-size: 18px;
+    font-size: 1.2857rem;
     line-height: 1;
     font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
 }
-.aiw-title { flex: 1; min-width: 0; font-size: 14px; color: var(--text-main); }
+.aiw-title { flex: 1; min-width: 0; font-size: 1rem; color: var(--text-main); }
 .aiw-chip {
     flex-shrink: 0;
-    font-size: 11px;
+    font-size: 0.7857rem;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.4px;
@@ -97,13 +97,13 @@
 
 .aiw-info {
     margin-top: 4px;
-    font-size: 12px;
+    font-size: 0.8571rem;
     color: var(--text-muted);
     overflow-wrap: anywhere;
 }
 .aiw-help {
     margin: 8px 0 0;
-    font-size: 13px;
+    font-size: 0.9286rem;
     color: var(--text-main);
 }
 .aiw-actions {

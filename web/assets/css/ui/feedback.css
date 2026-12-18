@@ -8,7 +8,7 @@
     white-space: nowrap;
     padding: 4px 10px;
     border-radius: 6px;
-    font-size: 11px;
+    font-size: 0.7857rem;
     font-weight: 700;
     text-transform: uppercase;
 }
@@ -122,7 +122,7 @@
     display: inline-flex;
     align-items: center;
     gap: 10px;
-    font-size: 12px;
+    font-size: 0.8571rem;
     font-weight: 600;
     padding: 5px 10px 5px 16px;
     border-radius: 20px;
@@ -176,7 +176,7 @@
     border: none;
     background: transparent;
     color: var(--text-muted);
-    font-size: 16px;
+    font-size: 1.1429rem;
     line-height: 1;
     border-radius: 50%;
     cursor: pointer;

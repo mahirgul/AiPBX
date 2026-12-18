@@ -6,7 +6,7 @@
     min-height: var(--btn-h, 36px);
     padding: 0 16px;
     border-radius: 10px;
-    font-size: 13px;
+    font-size: 0.9286rem;
     font-weight: 600;
     cursor: pointer;
     border: none;

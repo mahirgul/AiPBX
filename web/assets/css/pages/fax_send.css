@@ -1,7 +1,7 @@
 /* Page styles of templates/views/fax_send/index.php */
 
 #fax-text-editor { background: #fff; color: #1a1a1a; min-height: 260px; }
-#fax-text-editor .ql-editor { min-height: 260px; font-size: 12px; }
+#fax-text-editor .ql-editor { min-height: 260px; font-size: 0.8571rem; }
 /* Quill's class-based ql-size sizing is disabled - a style-based attributor
    is used (assets/js/fax_send.js), so the generated HTML is self-contained
    (inline style) and does not depend on Quill's own CSS. */
@@ -23,7 +23,7 @@
     #fax-text-toolbar.ql-toolbar.ql-snow { gap: 4px 6px; padding: 6px 8px; }
     #fax-text-toolbar .ql-picker.ql-font { width: 78px; }
     #fax-text-toolbar .ql-picker.ql-size { width: 52px; }
-    #fax-text-toolbar .ql-picker { font-size: 12px; }
+    #fax-text-toolbar .ql-picker { font-size: 0.8571rem; }
     #fax-text-toolbar button { width: 22px; }
 }
 

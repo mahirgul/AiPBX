@@ -76,7 +76,7 @@ body.auth-body > .auth-cards {
     position: absolute;
     left: 11px;
     color: var(--text-muted);
-    font-size: 13px;
+    font-size: 0.9286rem;
     pointer-events: none;
 }
 .auth-lang-switch select {
@@ -86,7 +86,7 @@ body.auth-body > .auth-cards {
     border: 1px solid var(--border-color);
     background: var(--bg-card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%2394a3b8'/%3E%3C/svg%3E") no-repeat right 11px center;
     color: var(--text-main);
-    font-size: 13px;
+    font-size: 0.9286rem;
     font-weight: 600;
     cursor: pointer;
 }

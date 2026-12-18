@@ -13,7 +13,7 @@
 .agent-card { border: 1px solid var(--border-color); border-radius: 8px; margin-top: 10px; background: var(--bg-card, transparent); }
 .agent-card > summary { cursor: pointer; padding: 10px 14px; display: flex; gap: 8px; align-items: center; list-style: none; }
 .agent-card > summary::-webkit-details-marker { display: none; }
-.agent-card > summary::after { content: '\f078'; font-family: 'Font Awesome 6 Free', 'Font Awesome 5 Free'; font-weight: 900; margin-left: auto; font-size: 11px; opacity: .6; }
+.agent-card > summary::after { content: '\f078'; font-family: 'Font Awesome 6 Free', 'Font Awesome 5 Free'; font-weight: 900; margin-left: auto; font-size: 0.7857rem; opacity: .6; }
 .agent-card[open] > summary::after { content: '\f077'; }
 .agent-card[open] > summary { border-bottom: 1px solid var(--border-color); }
 .agent-card-body { padding: 12px 14px; }
