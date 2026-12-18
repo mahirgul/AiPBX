@@ -1,9 +1,10 @@
 """EMA Lightning backend: Turkish text-to-speech on ONNX Runtime (ema_engine.py).
 
 The model files are the ONNX export published as the AiPBX release
-`models-ema-lightning-1` (34 MB, Apache-2.0; NOTICE there). They are
-downloaded once into $AIPBX_AI_DATA/models/ema-lightning and checked against
-the SHA-256 sums below, so a changed file is never loaded.
+`models-ema-lightning-1` (34 MB, Apache-2.0; LICENSE and NOTICE included).
+They are downloaded once into $AIPBX_AI_DATA/models/ema-lightning alongside
+their LICENSE and NOTICE files and checked against the SHA-256 sums below,
+so a changed file is never loaded.
 
 Versions up to 1.9.1 ran the PyTorch package from the Hugging Face cache
 ($AIPBX_AI_DATA/hf). A server that had that model (its licence accepted)
@@ -22,6 +23,13 @@ FILES = {
     "sound.onnx": "17e311a817e8b679a779772fd12c73f518d134a4cfaa3eb910965a82cbf1e38d",
     "decoder.onnx": "19ea56dcfea380c3b266bd23c8e23ab8e62328a2f82cad21393d0cfdd42673ce",
     "meta.json": "9619dc032ff941fc966c6bcb502282cfdf54c2e4005a036c9712fac85d54522d",
+}
+# Downloaded alongside the model weights so Apache-2.0 §4(a)/(d) files live
+# right next to the ONNX binaries on disk, without breaking older installs
+# that already have FILES on disk.
+LICENSE_FILES = {
+    "LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+    "NOTICE": "80d976bc3be808b0cf42eb8a74d8713a98994f1f0e6040fb25a92b44be2f4b24",
 }
 WARMUP_TEXT = "Merhaba."
 LEGACY_REPO_DIR = "hf/hub/models--canberkkkkkk--ema-lightning"
@@ -49,7 +57,7 @@ class EmaLightningBackend:
         return all((self.dir / name).is_file() for name in FILES)
 
     def disk_bytes(self):
-        return sum((self.dir / n).stat().st_size for n in FILES if (self.dir / n).is_file())
+        return sum((self.dir / n).stat().st_size for n in (*FILES, *LICENSE_FILES) if (self.dir / n).is_file())
 
     def migration_pending(self):
         """The PyTorch version of this model was installed (1.9.x): fetch the ONNX files."""
@@ -63,7 +71,7 @@ class EmaLightningBackend:
         self.dir.mkdir(parents=True, exist_ok=True)
         total = max(1, self.spec.download_mb * 1024 * 1024)
         done = 0
-        for name, sha in FILES.items():
+        for name, sha in (*FILES.items(), *LICENSE_FILES.items()):
             target = self.dir / name
             if target.is_file() and _sha256(target) == sha:
                 done += target.stat().st_size

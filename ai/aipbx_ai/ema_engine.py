@@ -2,11 +2,14 @@
 
 The three graphs (text.onnx, sound.onnx, decoder.onnx) are EMA Lightning's
 own weights exported with export/ema_to_onnx.py of sewox/turkish-neural-tts;
-see the NOTICE of the models-ema-lightning-1 release. This file does what the
+see the NOTICE of the models-ema-lightning-1 release as well as
+ai/THIRD_PARTY_NOTICES.md and ai/LICENSE-APACHE-2.0. This file does what the
 ema-lightning package (Apache-2.0, github.com/canberk7/ema-lightning) does
 around its PyTorch model: the text frontend and the chunker are copied from
 it, and the duration plan, the frame timeline (the export script's
 timeline()), the noise and the 48 kHz -> N kHz resampler are ported to numpy.
+Portions derived from ema-lightning and turkish-neural-tts remain licensed
+under the Apache License, Version 2.0 (see ai/LICENSE-APACHE-2.0).
 Checked against the PyTorch engine with the same noise: largest audio
 difference 4e-5 at an RMS level of 0.06, resampler identical.
 
