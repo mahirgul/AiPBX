@@ -11,6 +11,35 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.85.0
+
+### Added
+
+- **Open-source Opus transcoder (`AiPBX-open-opus`).** Integrated `aipbx-codec-opus` into the installer and Asterisk setup to build and load the patched GPL-2.0 `codec_opus_open_source.so` (fixing Asterisk 18/20/22 `opus_attr` ABI mismatch, negative `opus_samples()`, zero `OPUS_GET_LAST_PACKET_DURATION`, and PLC/overflow guards). Wired SIP desk phones default to `g722,alaw,ulaw,g729` while WebRTC/mobile calls transcode cleanly with Opus.
+- **Isolated plugin WebSocket proxy (`public_ws`) & per-plugin i18n.** Added `public_ws` reverse-proxy support in Apache/PluginManager for isolated systemd plugins (powering the new universal **WSS Voice Bridge** plugin for ESP32/Raspberry Pi/IoT voice clients over TLS 443) and a data-only `lang/<code>.json` localization system (`en`, `tr`, `de`) across all 14 bundled plugins.
+- **CMS 16-slot theme shell, customizable masonry dashboards & profile avatars.** Added a 16-slot theme architecture with `theme.json` export/import, drag-and-drop customizable masonry layouts with optional short card titles on Dashboard, CC Board, and CC Agent, external favorites, and user profile photo upload/removal on **My Phone → Appearance**.
+- **Tabbed UI overhaul across portal & community plugins.** Converted `/health`, `/help`, `/call-quality`, `/registrations`, `/file-storage`, `/reverse-proxy`, `/web-widgets`, `/audit-log`, and `/sign-in-settings` into unified `uiTabs()` tabbed layouts; upgraded `/plugins/<slug>` (`detail.php`) to embed `#pluginIsolationCard` into an **Isolation & Sandbox** tab and support `$pluginHideSettingsTab` for custom modal-based plugin workflows (such as the redesigned SMS **Add Provider** modal).
+- **Per-user auto-answer, MCP call control, web widget office hours, diagnostic snapshots & GitHub Wiki sync.** Added per-user audio/video auto-answer with optional caller allowlist (#205), MCP call-control tools, Web Widget office-hours scheduling, Voice AI appointments, one-click retrospective diagnostic snapshots on `/problem-recording`, automated `docs/` → GitHub Wiki sync, and European Portuguese (`pt-PT`) AI STT/TTS support.
+- **Installer `--secure` mode & release trust verification.** Added `--secure` installer mode keeping direct SIP 5060/5061 closed and bootstrap passwords out of stdout (#217, #218), opt-in SSH-signed release tag verification via `/etc/aipbx-release-signers` (#222), and SIP/TLS + SIP WebSocket diagnostic probe scripts (#206, #207).
+
+### Security
+
+- **Dedicated MariaDB runtime account for `aipbx-chat` & DNS pinning.** Isolated the Go chat service onto its own least-privilege `aipbx_chat` database user + `v_chat_settings` view (#225), pinned validated DNS via `CURLOPT_RESOLVE` for AI model discovery (#220), restricted `coturn` relay peers with DDNS resolution and `network-online.target` boot ordering (#221), hardened chat image MIME/extension checks (#223), and upgraded `setasign/fpdi` (`v2.6.8 → v2.6.11`, #216) and `cakephp/database` (`5.4.1 → 5.4.5`, GHSA-wx26-qj9p-3x29).
+
+### Changed
+
+- **Unified typography scaling, dark theme polish & UI consistency.** Migrated 340+ hardcoded CSS pixel font sizes to root `rem` so the user-badge font-size switcher scales globally across the portal; fixed dark-mode contrast, `<select>` options, active mail-template link visibility, sidebar edge toggle accent, brand subtitle tooltip, and SPA menu group persistence.
+- **SIP Live capture & WebPhone UX.** Upgraded `/sip-live` to load tail packets with 100-row pagination and 5/10/20/60/120s auto-refresh intervals; polished WebPhone quick-dial autocomplete keyboard navigation, Windows default/communications audio device handling, mid-call mic switching, and optional always-visible header keypad.
+- **24-language i18n cleanup & docs/diagrams refresh.** Removed 185 verified unused language keys (`4,440` dead entries) and obsolete "moved" page notices with 100.0% parity (`8,151/8,151`) across all 24 locales, refined Simplified Chinese (`zh`) telephony/SIP labels (#210), and refreshed `README.md`, 18 `docs/*.md` guides, and 6 architecture SVG diagrams.
+
+### Fixed
+
+- **Webhooks, CJK PDFs, exports, SSO & CI stability.** Included `did` in CDR webhook events (#226) and added webhook edit support (#227); fixed CJK PDF font rendering, SPA session-timeout redirects, localized durations/number separators (#208, #211, #212, #213), Advanced Config modal close (#215), `SsoOnlyService` CLI session regeneration guard, and browser password-manager autofill on sidebar search/quick-dial.
+
+*Community contributors thanked in this release: @etaboada, @mattmattox, @gao385573958, and @shido6.*
+
+---
+
 ## 1.84.0
 
 ### Security
