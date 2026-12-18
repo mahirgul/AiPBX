@@ -1,0 +1,13 @@
+{
+  "name": "Mit Microsoft anmelden",
+  "description": "Ermöglicht Portalnutzern die Anmeldung mit Microsoft 365, Entra ID (Azure AD) oder persönlichen Microsoft-Konten über OAuth 2.0.",
+  "settings.enabled.label": "Anmeldung mit Microsoft aktivieren",
+  "settings.enabled.help": "Zeigt die Schaltfläche 'Mit Microsoft anmelden' auf der Anmeldeseite an.",
+  "settings.tenant_id.label": "Microsoft Entra Mandanten-ID (Tenant ID)",
+  "settings.tenant_id.help": "Verwenden Sie 'common' für alle Microsoft-Konten, 'organizations' nur für Geschäfts-/Schulkonten oder Ihre eigene Tenant-ID.",
+  "settings.client_id.label": "Anwendungs-ID (Client ID)",
+  "settings.client_secret.label": "Geheimer Clientschlüssel (Client Secret)",
+  "settings.allowed_domains.label": "Erlaubte E-Mail-Domains (Optional)",
+  "settings.auto_provision.label": "Fehlende Benutzer automatisch anlegen",
+  "settings.default_role.label": "Standardrolle für neue Benutzer"
+}

@@ -1,0 +1,4 @@
+{
+  "name": "KI-TTS-Studio",
+  "description": "Erstellt natürliche IVR- und Warteschlangenansagen aus Text mit Cloud-TTS oder lokalen TTS-Engines und speichert sie direkt als Asterisk-Audiodateien."
+}
