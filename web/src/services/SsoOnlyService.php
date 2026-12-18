@@ -115,7 +115,9 @@ final class SsoOnlyService
         if ($delete->rowCount() !== 1) {
             return false;
         }
-        session_regenerate_id(true);
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_regenerate_id(true);
+        }
         $_SESSION['sso_recovery_until'] = time() + self::SESSION_SECONDS;
         writeAuditLog(null, 'auth_sso_only', 'recovery', 'Recovery link used from ' . ($_SERVER['REMOTE_ADDR'] ?? ''), 'update', null);
         return true;
