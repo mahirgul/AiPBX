@@ -7,16 +7,16 @@
 #   aipbx-codec-g729 status     print "installed" or "not installed"
 #
 # Asterisk does not ship G.729. https://github.com/mahirgul/AiPBX-g729 builds
-# the open source asterisk-g72x translator against the open source bcg729
-# library (both GPL-3.0-or-later; no licence key, no Intel IPP) for each
+# the hardened G.729A/B translator with bundled Bcg729 1.1.2 (GPL-3.0-or-later;
+# no licence key, no Intel IPP, no runtime libbcg729-0 dependency) for each
 # supported system and signs the result. install downloads the file that
 # matches this system's Asterisk package, checks the Ed25519 signature and the
 # SHA-256, and loads it. If no prebuilt file matches, it builds the same
-# module from source here (installs asterisk-dev, libbcg729-dev, gcc, git).
+# self-contained module from source here (installs asterisk-dev, gcc, make, git).
 #
-# bcg729 is slower than the commercial codec: budget about one CPU core per
-# 100 simultaneously transcoded G.729 calls. A call that uses G.729 on both
-# sides is passed through and costs nothing extra.
+# A call that uses G.729 on both sides is passed through and costs nothing extra.
+# Transcoded calls run on bundled Bcg729 (-O3 -flto): ~250-350 practical
+# concurrent calls per modern CPU core.
 #
 # Needs Debian/Ubuntu, root and internet access. The module is a separate file
 # under Asterisk's module directory; a normal AiPBX update never touches it.
@@ -27,8 +27,8 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export LC_ALL=C.UTF-8
 
 RELEASE_URL=https://github.com/mahirgul/AiPBX-g729/releases/latest/download
-REPO=https://github.com/arkadijs/asterisk-g72x.git
-COMMIT=5106838f3aabf8fe09fa3780a8e9d3ed4c2a0063
+REPO=https://github.com/mahirgul/AiPBX-g729.git
+COMMIT=631d919015a0296e825f3aa6416769ef63483218
 MODULE=codec_g729.so
 
 # Public key that signs SHA256SUMS in AiPBX-g729 (also in its signing-public.pem).
@@ -101,15 +101,13 @@ fetch_prebuilt() {
 
 build_local() {
     local work="$1"
-    apt-get install -y --no-install-recommends gcc git libc6-dev asterisk-dev libbcg729-dev \
+    DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install -y --no-install-recommends \
+        -o "DPkg::Lock::Timeout=${APT_LOCK_WAIT:-120}" gcc make git libc6-dev asterisk-dev \
         >/dev/null || die "could not install build dependencies"
     git clone --quiet "$REPO" "$work/src" || die "could not download the source"
     git -C "$work/src" checkout --quiet "$COMMIT" || die "pinned commit missing"
-    # G72X_ASTERISK >= 160 selects the current Asterisk API.
-    gcc -shared -fPIC -O2 -DG72X_ASTERISK=220 -DG72X_BCG729 -DG72X_9 \
-        -I/usr/include -I"$work/src" "$work/src/codec_g72x.c" \
-        -o "$work/$MODULE" -lbcg729 || die "build failed"
-    printf '%s' "$work/$MODULE"
+    make -C "$work/src" -s all >/dev/null || die "build failed"
+    printf '%s' "$work/src/$MODULE"
 }
 
 cmd_install() (
@@ -142,7 +140,10 @@ cmd_install() (
             ;;
     esac
 
-    if [[ "$(dpkg-query -W -f='${db:Status-Status}' libbcg729-0 2>/dev/null)" != installed ]]; then
+    # Older prebuilt binaries dynamically linked libbcg729-0; newer AiPBX-g729
+    # builds bundle Bcg729 1.1.2 statically and need no extra runtime package.
+    if ldd "$built" 2>/dev/null | grep -Fq libbcg729 \
+        && [[ "$(dpkg-query -W -f='${db:Status-Status}' libbcg729-0 2>/dev/null)" != installed ]]; then
         DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install -y --no-install-recommends \
             -o "DPkg::Lock::Timeout=${APT_LOCK_WAIT:-120}" -o Acquire::Retries=0 \
             -o Acquire::http::Timeout=10 -o Acquire::https::Timeout=10 libbcg729-0 >/dev/null \
