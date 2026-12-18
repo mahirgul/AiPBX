@@ -79,13 +79,11 @@ class SipTrafficController extends BaseController
             $newest = $files[0]['name'] ?? '';
             $file = (string) ($_GET['file'] ?? '');
             $offset = (int) ($_GET['offset'] ?? 0);
+            $initialLoad = ($file === '');
             if ($file !== $newest) {
                 // sip-A.pcap is renamed sip-A_B.pcap when it is closed: the same file, keep reading where we were.
                 $stem = static fn(string $n): string => (string) preg_replace('/(_\d{8}-\d{6})?\.pcap$/', '', $n);
-                if ($file === '' || $newest === '') {
-                    // First poll: start at the end of the newest file.
-                    $offset = $newest !== '' ? (int) @filesize(SipCaptureService::DIR . '/' . $newest) : 0;
-                } elseif ($stem($file) !== $stem($newest)) {
+                if ($file !== '' && $newest !== '' && $stem($file) !== $stem($newest)) {
                     // A new file was started: read it from its first packet.
                     $offset = 24;
                 }
@@ -93,7 +91,10 @@ class SipTrafficController extends BaseController
             }
             $messages = [];
             if ($file !== '') {
-                $read = SipCaptureService::read(SipCaptureService::DIR . '/' . $file, $offset, 500);
+                $path = SipCaptureService::DIR . '/' . $file;
+                $read = $initialLoad
+                    ? SipCaptureService::readTail($path, 500)
+                    : SipCaptureService::read($path, $offset, 2000);
                 $offset = $read['offset'];
                 foreach ($read['messages'] as $m) {
                     $messages[] = ['ts' => $m['ts'], 'label' => $m['label'], 'request' => $m['request'], 'status' => $m['status'],
