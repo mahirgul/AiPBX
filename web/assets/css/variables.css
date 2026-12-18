@@ -144,61 +144,27 @@
     --brand-icon-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
 }
 
-/* Typography Scale Tokens & Font Size Presets (Small / Normal / Large) */
-html[data-font-size="small"],
-body[data-font-size="small"] {
-    font-size: 13.5px !important;
-}
-
-html[data-font-size="small"] body,
-html[data-font-size="small"] .app-container,
-html[data-font-size="small"] .main-wrapper,
-html[data-font-size="small"] .content-area,
-html[data-font-size="small"] .card,
-html[data-font-size="small"] .card-title,
-html[data-font-size="small"] table,
-html[data-font-size="small"] .data-table,
-html[data-font-size="small"] th,
-html[data-font-size="small"] td,
-html[data-font-size="small"] input,
-html[data-font-size="small"] select,
-html[data-font-size="small"] button:not(.btn-icon):not(.btn-compact-icon):not(.btn-help):not(.ui-hint-icon):not(.ui-status-icon):not(.ui-status-icon-pill),
-html[data-font-size="small"] .btn:not(.btn-icon):not(.btn-compact-icon),
-html[data-font-size="small"] .badge,
-html[data-font-size="small"] .sidebar,
-html[data-font-size="small"] .nav-text,
-html[data-font-size="small"] .top-bar {
-    font-size: 0.96em !important;
+/* Root Typography Scale Presets (Small -10% / Normal 100% / Large +14%).
+   All first-party stylesheets express font sizes in rem against the 14px Normal root,
+   so switching html[data-font-size] scales every page, card, table, form, modal, and
+   utility (.u-fs-*) uniformly without em compounding or icon-button clipping. */
+html[data-font-size="small"] {
+    font-size: 12.6px;
 }
 
 html[data-font-size="normal"],
-body[data-font-size="normal"],
 html:not([data-font-size]) {
-    font-size: 14px !important;
+    font-size: 14px;
 }
 
-html[data-font-size="large"],
-body[data-font-size="large"] {
-    font-size: 14.5px !important;
+html[data-font-size="large"] {
+    font-size: 16px;
 }
 
-html[data-font-size="large"] body,
-html[data-font-size="large"] .app-container,
-html[data-font-size="large"] .main-wrapper,
-html[data-font-size="large"] .content-area,
-html[data-font-size="large"] .card,
-html[data-font-size="large"] .card-title,
-html[data-font-size="large"] table,
-html[data-font-size="large"] .data-table,
-html[data-font-size="large"] th,
-html[data-font-size="large"] td,
-html[data-font-size="large"] input,
-html[data-font-size="large"] select,
-html[data-font-size="large"] button:not(.btn-icon):not(.btn-compact-icon):not(.btn-help):not(.ui-hint-icon):not(.ui-status-icon):not(.ui-status-icon-pill),
-html[data-font-size="large"] .btn:not(.btn-icon):not(.btn-compact-icon),
-html[data-font-size="large"] .badge,
-html[data-font-size="large"] .sidebar,
-html[data-font-size="large"] .nav-text,
-html[data-font-size="large"] .top-bar {
-    font-size: 1.04em !important;
+body {
+    font-size: 1rem;
+}
+
+.ql-container {
+    font-size: 0.9286rem;
 }

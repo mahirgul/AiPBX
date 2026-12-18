@@ -26,7 +26,7 @@
     border: 1px solid var(--border-color);
     background: var(--bg-input);
     color: var(--primary);
-    font-size: 13px;
+    font-size: 0.9286rem;
     font-weight: 700;
     line-height: 1;
     font-variant-numeric: tabular-nums;
@@ -72,7 +72,7 @@
     flex: 1;
     justify-content: center;
     padding: 10px 0;
-    font-size: 15px;
+    font-size: 1.0714rem;
 }
 .chat-search-wrap {
     position: relative;
@@ -84,7 +84,7 @@
     top: 50%;
     transform: translateY(-50%);
     color: var(--text-muted);
-    font-size: 13px;
+    font-size: 0.9286rem;
     pointer-events: none;
 }
 .chat-search-wrap input {
@@ -94,7 +94,7 @@
     border: 1px solid var(--border-color);
     background: var(--bg-main);
     color: var(--text-main);
-    font-size: 13px;
+    font-size: 0.9286rem;
     outline: none;
     box-sizing: border-box;
     transition: border-color 0.2s, box-shadow 0.2s;
@@ -185,7 +185,7 @@
         flex-shrink: 0;
     }
     #chat-input-textarea {
-        font-size: 15px !important;
+        font-size: 1.0714rem !important;
         padding: 8px 10px !important;
     }
     #chat-new-group-modal > .card,
@@ -210,7 +210,7 @@
     border: 0;
     color: inherit;
     padding: 0 2px;
-    font-size: 10.5px;
+    font-size: 0.75rem;
     cursor: pointer;
     opacity: 0;
     transition: opacity 0.15s;
@@ -223,7 +223,7 @@
     .chat-msg-delete { opacity: 0.7; }
 }
 .chat-msg-deleted {
-    font-size: 13px;
+    font-size: 0.9286rem;
     font-style: italic;
     opacity: 0.75;
 }
@@ -240,7 +240,7 @@
     flex-direction: column;
     align-items: flex-start;
     gap: 4px;
-    font-size: 13px;
+    font-size: 0.9286rem;
 }
 .chat-settings-form .form-group {
     width: 100%;
@@ -252,7 +252,7 @@
 .chat-admin-badge {
     background: rgba(99, 102, 241, 0.15);
     color: var(--indigo, #818cf8);
-    font-size: 10.5px;
+    font-size: 0.75rem;
     padding: 2px 6px;
     border-radius: 6px;
 }
@@ -260,7 +260,7 @@
 .chat-unread-badge {
     background: var(--primary);
     color: var(--btn-primary-text, var(--text-inverse, #fff));
-    font-size: 10.5px;
+    font-size: 0.75rem;
     padding: 2px 6px;
     border-radius: 10px;
     font-weight: 700;
@@ -285,7 +285,7 @@
     margin-left: 6px;
     color: inherit;
     padding: 6px;
-    font-size: 14px;
+    font-size: 1rem;
 }
 
 .chat-photo {
@@ -304,14 +304,14 @@
 
 .chat-member-action {
     padding: 1px 6px;
-    font-size: 11px;
+    font-size: 0.7857rem;
 }
 
 .chat-empty-messages {
     text-align: center;
     padding: 40px;
     color: var(--text-muted);
-    font-size: 13px;
+    font-size: 0.9286rem;
 }
 
 .chat-avatar-image {
@@ -368,7 +368,7 @@
 }
 
 .chat-message-sender {
-    font-size: 11px;
+    font-size: 0.7857rem;
     font-weight: 700;
     margin-bottom: 3px;
 }
@@ -399,7 +399,7 @@
     padding: 4px 14px;
     background: var(--bg-input);
     color: var(--text-muted);
-    font-size: 11.5px;
+    font-size: 0.8214rem;
     border-radius: 12px;
     max-width: 85%;
     text-align: center;

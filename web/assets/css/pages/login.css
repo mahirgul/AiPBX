@@ -36,7 +36,7 @@
     justify-content: center;
     gap: 10px;
     padding: 13px 16px;
-    font-size: 15px;
+    font-size: 1.0714rem;
     font-weight: 700;
     border-radius: 10px;
     color: #fff;
@@ -87,12 +87,12 @@
     left: 16px;
     top: auto;
     bottom: 17px;
-    font-size: 16px;
+    font-size: 1.1429rem;
 }
 .auth-cards .auth-lang-switch.inline select {
     width: 100%;
     padding: 13px 40px 13px 44px;
-    font-size: 15px;
+    font-size: 1.0714rem;
     border-radius: 10px;
     background-position: right 16px center;
 }
@@ -116,7 +116,7 @@ body.auth-body:has(.auth-cards) {
     border: 1px solid var(--border-color);
     background: var(--bg-card);
     color: var(--primary);
-    font-size: 17px;
+    font-size: 1.2143rem;
     white-space: nowrap;
 }
 .captcha-row .form-control {

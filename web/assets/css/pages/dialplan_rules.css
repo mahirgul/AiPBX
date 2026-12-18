@@ -18,7 +18,7 @@
     padding: 0 6px;
     margin-left: 4px;
     border-radius: 10px;
-    font-size: 11px;
+    font-size: 0.7857rem;
     line-height: 18px;
     text-align: center;
     background: rgba(125, 125, 125, 0.15);
@@ -31,7 +31,7 @@
 /* Rules table */
 .dpr-pattern {
     font-family: monospace;
-    font-size: 12.5px;
+    font-size: 0.8929rem;
     padding: 2px 6px;
     border-radius: 4px;
     background: rgba(125, 125, 125, 0.12);
@@ -55,7 +55,7 @@
     align-items: center;
     gap: 6px;
     margin-top: 8px;
-    font-size: 12px;
+    font-size: 0.8571rem;
 }
 .dpr-chip {
     border: 1px solid var(--border-color);
@@ -64,7 +64,7 @@
     border-radius: 12px;
     padding: 2px 10px;
     font-family: monospace;
-    font-size: 12px;
+    font-size: 0.8571rem;
     cursor: pointer;
 }
 .dpr-chip:hover {
@@ -73,7 +73,7 @@
 }
 .dpr-result {
     font-family: monospace;
-    font-size: 14px;
+    font-size: 1rem;
     font-weight: 700;
 }
 .dpr-result-changed {
@@ -96,7 +96,7 @@
 }
 .dpr-preview-result {
     font-family: monospace;
-    font-size: 15px;
+    font-size: 1.0714rem;
     font-weight: 700;
     color: var(--primary);
 }

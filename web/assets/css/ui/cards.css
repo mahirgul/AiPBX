@@ -31,7 +31,7 @@
 }
 
 .card-title {
-    font-size: 16px;
+    font-size: 1.1429rem;
     font-weight: 700;
     display: flex;
     align-items: center;
@@ -56,7 +56,7 @@
     border-radius: 10px;
     background: var(--nav-active-bg, rgba(0, 242, 254, 0.1));
     color: var(--primary) !important;
-    font-size: 16px !important;
+    font-size: 1.1429rem !important;
 }
 /* Page with tabs: one card holds the page title, the tabs and the panes. The cards of a pane lie flat
    on it, and their titles become section titles without the bar and tile. */
@@ -84,14 +84,14 @@
     margin-bottom: 14px;
 }
 :is(.tabbed-page > .card, .tabbed-page .settings-tab-pane > .card, .time-conditions-page > [data-tab-pane] > .card, .tabbed-page .tab-pane > .card) > .card-header .card-title {
-    font-size: 14px;
+    font-size: 1rem;
 }
 :is(.tabbed-page > .card, .tabbed-page .settings-tab-pane > .card, .time-conditions-page > [data-tab-pane] > .card, .tabbed-page .tab-pane > .card) > .card-header .card-title > i:first-child {
     width: auto;
     height: auto;
     flex: none;
     background: none;
-    font-size: 14px !important;
+    font-size: 1rem !important;
 }
 .tabbed-page > :is(.settings-tabs, .sub-tab-nav) + .card {
     margin-top: 16px;
@@ -120,7 +120,7 @@
 :is(.card-header, .page-actions) .btn-xs {
     --btn-h: 32px;
     padding: 0 12px;
-    font-size: 12px;
+    font-size: 0.8571rem;
     border-radius: 8px;
     gap: 6px;
 }
@@ -128,7 +128,7 @@
 :is(.form-actions, .modal-footer) .btn-sm {
     --btn-h: 36px;
     padding: 0 16px;
-    font-size: 13px;
+    font-size: 0.9286rem;
     border-radius: 10px;
     gap: 8px;
 }
@@ -151,7 +151,7 @@
     border-radius: 8px;
 }
 :is(.card-header, .page-actions) .btn:has(> i):not(.keep-label):not([data-keep-label]) > i {
-    font-size: 14px !important;
+    font-size: 1rem !important;
     margin: 0 !important;
 }
 :is(.card-header, .page-actions) .btn:has(> i):not(.keep-label):not([data-keep-label]) > :not(i) {
