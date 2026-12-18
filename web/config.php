@@ -668,6 +668,79 @@ function getUserLanguage() {
 }
 
 /**
+ * Register a plugin's `lang/` directory containing per-language JSON maps
+ * (`lang/<code>.json`, flat `string => string` objects). Never executes PHP
+ * from plugin directories and never overrides core portal translations.
+ */
+function registerPluginLangDir(string $slug, string $dir): void {
+    if (!preg_match('/^[a-z0-9][a-z0-9-]{1,48}$/', $slug)) {
+        return;
+    }
+    if (!is_dir($dir) || is_link($dir)) {
+        return;
+    }
+    $GLOBALS['AIPBX_PLUGIN_LANG_DIRS'][$slug] = rtrim($dir, '/');
+}
+
+/**
+ * Load one plugin's translations for `$lang` from `<dir>/<lang>.json` (cached).
+ *
+ * @return array<string, string>
+ */
+function pluginLangStrings(string $slug, string $lang): array {
+    static $cache = [];
+    if (!preg_match('/^[a-z0-9][a-z0-9-]{1,48}$/', $slug) || !isset(UI_LANGUAGES[$lang])) {
+        return [];
+    }
+    $dir = $GLOBALS['AIPBX_PLUGIN_LANG_DIRS'][$slug] ?? null;
+    if (!is_string($dir) || $dir === '') {
+        return [];
+    }
+    $cacheKey = $slug . "\0" . $dir . "\0" . $lang;
+    if (array_key_exists($cacheKey, $cache)) {
+        return $cache[$cacheKey];
+    }
+    $file = $dir . '/' . $lang . '.json';
+    if (!is_file($file) || is_link($file) || (int) @filesize($file) > 262144) {
+        return $cache[$cacheKey] = [];
+    }
+    $raw = @file_get_contents($file);
+    if (!is_string($raw) || $raw === '') {
+        return $cache[$cacheKey] = [];
+    }
+    $decoded = json_decode($raw, true);
+    if (!is_array($decoded)) {
+        return $cache[$cacheKey] = [];
+    }
+    $clean = [];
+    foreach ($decoded as $k => $v) {
+        if (is_string($k) && $k !== '' && is_string($v)) {
+            $clean[$k] = $v;
+        }
+    }
+    return $cache[$cacheKey] = $clean;
+}
+
+/**
+ * Translate a plugin-owned key from `<plugin>/lang/<lang>.json` with fallback
+ * to `<plugin>/lang/en.json` and then `$default ?? $key`.
+ */
+function pt(string $slug, string $key, ?string $default = null): string {
+    $lang = getUserLanguage();
+    $active = pluginLangStrings($slug, $lang);
+    if (isset($active[$key]) && $active[$key] !== '') {
+        return $active[$key];
+    }
+    if ($lang !== 'en') {
+        $en = pluginLangStrings($slug, 'en');
+        if (isset($en[$key]) && $en[$key] !== '') {
+            return $en[$key];
+        }
+    }
+    return $default ?? $key;
+}
+
+/**
  * Returns the translation key in the active language. When no translation is
  * found (a missing key or a page never translated) the key itself (or the
  * given $default) is shown instead of silently showing nothing — missing
@@ -676,8 +749,48 @@ function getUserLanguage() {
 function t($key, $default = null) {
     $lang = getUserLanguage();
     // A language that is not (yet) fully translated shows English for the
-    // missing keys instead of the raw key.
-    return langStrings($lang)[$key] ?? langStrings('en')[$key] ?? ($default ?? $key);
+    // missing keys instead of the raw key. Core portal strings always take
+    // precedence over registered plugin translations.
+    $core = langStrings($lang);
+    if (isset($core[$key])) {
+        return $core[$key];
+    }
+    $pluginDirs = $GLOBALS['AIPBX_PLUGIN_LANG_DIRS'] ?? [];
+    if (is_string($key) && is_array($pluginDirs) && $pluginDirs !== [] && ($dot = strpos($key, '.')) !== false) {
+        $prefix = substr($key, 0, $dot);
+        $matchedSlug = isset($pluginDirs[$prefix]) ? $prefix : null;
+        if ($matchedSlug === null) {
+            $hyphenated = str_replace('_', '-', $prefix);
+            if (isset($pluginDirs[$hyphenated])) {
+                $matchedSlug = $hyphenated;
+            }
+        }
+        if ($matchedSlug !== null) {
+            $pActive = pluginLangStrings($matchedSlug, $lang);
+            $subKey = substr($key, $dot + 1);
+            if (isset($pActive[$key]) && $pActive[$key] !== '') {
+                return $pActive[$key];
+            }
+            if (isset($pActive[$subKey]) && $pActive[$subKey] !== '') {
+                return $pActive[$subKey];
+            }
+            $coreEn = langStrings('en');
+            if (isset($coreEn[$key])) {
+                return $coreEn[$key];
+            }
+            if ($lang !== 'en') {
+                $pEn = pluginLangStrings($matchedSlug, 'en');
+                if (isset($pEn[$key]) && $pEn[$key] !== '') {
+                    return $pEn[$key];
+                }
+                if (isset($pEn[$subKey]) && $pEn[$subKey] !== '') {
+                    return $pEn[$subKey];
+                }
+            }
+            return $default ?? $key;
+        }
+    }
+    return langStrings('en')[$key] ?? ($default ?? $key);
 }
 
 /** The translations of one interface language (lang/<code>.php), loaded once. */
