@@ -1,26 +1,29 @@
 #!/bin/bash
-# aipbx-codec-g729 — install the G.729 codec module for Asterisk.
+# aipbx-codec-g729 — install, upgrade, or remove the G.729 codec module for Asterisk.
 #
-#   aipbx-codec-g729 install    download or build codec_g729.so and load it
-#   aipbx-codec-g729 install --prebuilt-only    install only a matching signed release
+#   aipbx-codec-g729 install [--prebuilt-only] [--force]
+#   aipbx-codec-g729 upgrade [--prebuilt-only] [--force]
 #   aipbx-codec-g729 remove     unload and delete it
-#   aipbx-codec-g729 status     print "installed" or "not installed"
+#   aipbx-codec-g729 status     print "installed", "outdated (...)", or "not installed"
 #
 # Asterisk does not ship G.729. https://github.com/mahirgul/AiPBX-g729 builds
 # the hardened G.729A/B translator with bundled Bcg729 1.1.2 (GPL-3.0-or-later;
 # no licence key, no Intel IPP, no runtime libbcg729-0 dependency) for each
-# supported system and signs the result. install downloads the file that
-# matches this system's Asterisk package, checks the Ed25519 signature and the
-# SHA-256, and loads it. If no prebuilt file matches, it builds the same
-# self-contained module from source here (installs asterisk-dev, gcc, make, git).
+# supported system and signs the result. install/upgrade downloads the file that
+# matches this system's Asterisk package (requiring module_gen >= MIN_MODULE_GEN
+# to block downgrades to legacy unhardened releases), checks the Ed25519
+# signature and SHA-256, installs LICENSE/NOTICE, and loads it. If no matching
+# prebuilt file is available, it builds the same self-contained module from
+# source here (installs asterisk-dev, gcc, make, libc6-dev, git).
 #
 # A call that uses G.729 on both sides is passed through and costs nothing extra.
 # Transcoded calls run on bundled Bcg729 (-O3 -flto): ~250-350 practical
 # concurrent calls per modern CPU core.
 #
 # Needs Debian/Ubuntu, root and internet access. The module is a separate file
-# under Asterisk's module directory; a normal AiPBX update never touches it.
-# install.sh COPIES this file to /usr/local/sbin as root:root 0755.
+# under Asterisk's module directory; stamp tracking under /var/lib/aipbx-system
+# ensures AiPBX and Asterisk package upgrades replace outdated or ABI-mismatched
+# binaries cleanly. install.sh COPIES this file to /usr/local/sbin as root:root 0755.
 
 set -uo pipefail
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -28,8 +31,14 @@ export LC_ALL=C.UTF-8
 
 RELEASE_URL=https://github.com/mahirgul/AiPBX-g729/releases/latest/download
 REPO=https://github.com/mahirgul/AiPBX-g729.git
-COMMIT=631d919015a0296e825f3aa6416769ef63483218
+# Pinned AiPBX-g729 source-fallback commit.
+COMMIT=be5eec0b6c9865c100fdacb615afe2c3f3e13a2a
 MODULE=codec_g729.so
+MIN_MODULE_GEN=2
+STAMP_DIR=/var/lib/aipbx-system
+STAMP_FILE=$STAMP_DIR/codec-g729-version
+DOC_DIR=/usr/local/share/doc/aipbx-codec-g729
+LOCK_FILE=/run/aipbx-codec-g729.lock
 
 # Public key that signs SHA256SUMS in AiPBX-g729 (also in its signing-public.pem).
 read -r -d '' SIGNING_KEY <<'EOF'
@@ -40,6 +49,18 @@ EOF
 
 die() { echo "aipbx-codec-g729: $*" >&2; exit 1; }
 
+write_atomic() {
+    local target="$1" content="$2" dir tmp
+    dir="$(dirname "$target")"
+    [ ! -L "$dir" ] || die "refusing symlink directory: $dir"
+    install -d -o root -g root -m 0755 "$dir" || die "could not create $dir"
+    tmp="$(mktemp "$dir/.$(basename "$target").XXXXXX")" || die "mktemp failed"
+    if ! printf '%s\n' "$content" > "$tmp" || ! chmod 0644 "$tmp" || ! mv -f -- "$tmp" "$target"; then
+        rm -f -- "$tmp"
+        die "failed to write $target"
+    fi
+}
+
 module_dir() {
     local m
     m="$(find /usr/lib /usr/local/lib -name codec_ulaw.so 2>/dev/null | head -1)"
@@ -48,6 +69,28 @@ module_dir() {
 }
 
 ast_cli() { timeout 10 asterisk -rx "$1" 2>/dev/null; }
+
+ast_pkg_ver() {
+    dpkg-query -W -f='${Version}' asterisk-modules 2>/dev/null || true
+}
+
+ast_pkg_ver_or_unknown() {
+    local v
+    v="$(ast_pkg_ver)"
+    printf '%s' "${v:-unknown}"
+}
+
+stamp_is_current() {
+    local stamp cur_ver stamp_ver stamp_gen
+    [[ -f "$STAMP_FILE" && ! -L "$STAMP_FILE" ]] || return 1
+    stamp="$(cat "$STAMP_FILE" 2>/dev/null || true)"
+    [[ "$stamp" == *:* ]] || return 1
+    stamp_ver="${stamp%:*}"
+    stamp_gen="${stamp##*:}"
+    cur_ver="$(ast_pkg_ver_or_unknown)"
+    [[ "$stamp_ver" == "$cur_ver" && "$stamp_gen" =~ ^[0-9]+$ ]] || return 1
+    (( stamp_gen >= MIN_MODULE_GEN ))
+}
 
 module_is_loaded() {
     ast_cli "module show like $MODULE" | grep -E '^codec_g729\.so[[:space:]].*[[:space:]]Running[[:space:]]' >/dev/null
@@ -59,112 +102,289 @@ load_module() {
     module_is_loaded
 }
 
+verify_sha256() {
+    local dir="$1" fname="$2" line
+    line="$(awk -v f="$fname" \
+        '$1 ~ /^[0-9a-f]{64}$/ && substr($0, 65, 2) == "  " && substr($0, 67) == f { print; found=1; exit } END { exit !found }' \
+        "$dir/SHA256SUMS")" || return 1
+    (cd "$dir" && printf '%s\n' "$line" | sha256sum -c --status)
+}
+
+needs_libbcg729() {
+    local bin="$1" out
+    if command -v readelf >/dev/null 2>&1; then
+        out="$(readelf -d "$bin" 2>/dev/null || true)"
+        grep -F 'libbcg729' <<<"$out" >/dev/null
+    else
+        out="$(ldd "$bin" 2>/dev/null || true)"
+        grep -F 'libbcg729' <<<"$out" >/dev/null
+    fi
+}
+
+install_docs() {
+    local src_dir="$1" doc
+    [ ! -L "$DOC_DIR" ] || return 0
+    install -d -o root -g root -m 0755 "$DOC_DIR" || return 0
+    for doc in LICENSE NOTICE; do
+        if [[ -f "$src_dir/$doc" && ! -L "$src_dir/$doc" ]]; then
+            install -o root -g root -m 0644 "$src_dir/$doc" "$DOC_DIR/$doc" || true
+        fi
+    done
+}
+
 cmd_status() {
+    [ $# -eq 0 ] || die "usage: aipbx-codec-g729 status"
     local dir
     dir="$(module_dir)" || { echo "not installed"; return 0; }
-    if [ -f "$dir/$MODULE" ]; then echo "installed"; else echo "not installed"; fi
+    if [[ ! -f "$dir/$MODULE" ]]; then
+        echo "not installed"
+    elif stamp_is_current; then
+        echo "installed"
+    else
+        echo "outdated (run: aipbx-codec-g729 upgrade)"
+    fi
 }
 
 # Downloads, verifies and prints the path of a prebuilt module for this system.
-# Returns 1 when none matches (the caller then builds from source) and 2 when a
-# signature or checksum check fails; the caller must stop on 2, so nothing from
-# a failed check is ever installed.
+# Returns 1 when none matches (or release is below MIN_MODULE_GEN; the caller
+# then builds from source) and 2 when a signature, filename, or checksum check
+# fails; the caller must stop on 2, so nothing from a failed check is installed.
 fetch_prebuilt() {
-    local work="$1" ast_version os_id os_ver arch file
+    local work="$1" ast_version os_id os_ver arch match_line file gen doc
     command -v curl >/dev/null && command -v openssl >/dev/null || return 1
+    [ -r /etc/os-release ] || return 1
     # shellcheck disable=SC1091
     . /etc/os-release
-    os_id="$ID"; os_ver="${VERSION_ID:-}"
+    os_id="${ID:-}"; os_ver="${VERSION_ID:-rolling}"
+    [ -n "$os_id" ] || return 1
     arch="$(dpkg --print-architecture)"
-    ast_version="$(dpkg-query -W -f='${Version}' asterisk-modules 2>/dev/null)"
+    ast_version="$(ast_pkg_ver)"
     [ -n "$ast_version" ] || return 1
 
     for f in MANIFEST.tsv SHA256SUMS SHA256SUMS.sig; do
-        curl -fsSL --connect-timeout 5 --max-time 15 -o "$work/$f" "$RELEASE_URL/$f" || return 1
+        curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 5 --max-time 15 \
+            -o "$work/$f" "$RELEASE_URL/$f" || return 1
     done
-    printf '%s\n' "$SIGNING_KEY" > "$work/pub.pem"
+    printf '%s\n' "$SIGNING_KEY" > "$work/pub.pem" || return 1
     openssl pkeyutl -verify -rawin -pubin -inkey "$work/pub.pem" \
         -in "$work/SHA256SUMS" -sigfile "$work/SHA256SUMS.sig" >/dev/null 2>&1 \
         || { echo "aipbx-codec-g729: signature of the download list is INVALID; refusing to install" >&2; return 2; }
-    (cd "$work" && grep ' MANIFEST.tsv$' SHA256SUMS | sha256sum -c --status) \
+    verify_sha256 "$work" "MANIFEST.tsv" \
         || { echo "aipbx-codec-g729: MANIFEST.tsv does not match the signed checksums" >&2; return 2; }
 
-    file="$(awk -F'\t' -v v="$ast_version" -v o="$os_id" -v r="$os_ver" -v a="$arch" \
-        '$1==v && $2==o && $3==r && $4==a {print $5; exit}' "$work/MANIFEST.tsv")"
-    [ -n "$file" ] || return 1
+    match_line="$(awk -F'\t' -v v="$ast_version" -v o="$os_id" -v r="$os_ver" -v a="$arch" \
+        '$1==v && $2==o && $3==r && $4==a { print $5 "\t" $6; exit }' "$work/MANIFEST.tsv")"
+    [ -n "$match_line" ] || return 1
 
-    curl -fsSL --connect-timeout 5 --max-time 20 -o "$work/$file" "$RELEASE_URL/$file" || return 1
-    (cd "$work" && grep " $file\$" SHA256SUMS | sha256sum -c --status) \
+    file="${match_line%%$'\t'*}"
+    gen="${match_line#*$'\t'}"
+    if ! [[ "$gen" =~ ^[0-9]+$ ]] || (( gen < MIN_MODULE_GEN )); then
+        echo "aipbx-codec-g729: prebuilt release $file is legacy (gen=${gen:-1} < required $MIN_MODULE_GEN); refusing downgrade" >&2
+        return 1
+    fi
+    if ! [[ "$file" =~ ^[A-Za-z0-9._-]+\.so$ ]]; then
+        echo "aipbx-codec-g729: invalid filename in MANIFEST.tsv: $file" >&2
+        return 2
+    fi
+
+    curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 5 --max-time 20 \
+        -o "$work/$file" "$RELEASE_URL/$file" || return 1
+    verify_sha256 "$work" "$file" \
         || { echo "aipbx-codec-g729: $file does not match the signed checksums; refusing to install" >&2; return 2; }
+
+    for doc in LICENSE NOTICE; do
+        if awk -v f="$doc" \
+            '$1 ~ /^[0-9a-f]{64}$/ && substr($0, 65, 2) == "  " && substr($0, 67) == f { found=1; exit } END { exit !found }' \
+            "$work/SHA256SUMS"; then
+            if curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 5 --max-time 15 \
+                -o "$work/$doc" "$RELEASE_URL/$doc"; then
+                verify_sha256 "$work" "$doc" \
+                    || { echo "aipbx-codec-g729: $doc does not match the signed checksums; refusing to install" >&2; return 2; }
+            fi
+        fi
+    done
+
+    printf '%s' "$gen" > "$work/.gen"
     printf '%s' "$work/$file"
 }
 
+ast_dev_matches() {
+    local ast_ver="$1" dev_ver="$2"
+    [ -z "$ast_ver" ] && return 0
+    [ -n "$dev_ver" ] || return 1
+    [[ "$dev_ver" == "$ast_ver" || "$dev_ver" == "${ast_ver%%+b*}" ]]
+}
+
 build_local() {
-    local work="$1"
-    DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install -y --no-install-recommends \
-        -o "DPkg::Lock::Timeout=${APT_LOCK_WAIT:-120}" gcc make git libc6-dev asterisk-dev \
-        >/dev/null || die "could not install build dependencies"
-    git clone --quiet "$REPO" "$work/src" || die "could not download the source"
+    local work="$1" apt_wait="${APT_LOCK_WAIT:-120}" ast_ver dev_ver jobs src_gen
+    ast_ver="$(ast_pkg_ver)"
+    dev_ver="$(dpkg-query -W -f='${Version}' asterisk-dev 2>/dev/null || true)"
+
+    if ! command -v gcc >/dev/null || ! command -v make >/dev/null || ! command -v git >/dev/null \
+        || ! [ -f /usr/include/asterisk/translate.h ] || ! ast_dev_matches "$ast_ver" "$dev_ver"; then
+        DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get \
+            -o "DPkg::Lock::Timeout=$apt_wait" update -qq >/dev/null 2>&1 || true
+        if [ -n "$ast_ver" ]; then
+            DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install -y --no-install-recommends \
+                -o "DPkg::Lock::Timeout=$apt_wait" gcc make git libc6-dev "asterisk-dev=$ast_ver" \
+                >/dev/null 2>&1 \
+            || DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install -y --no-install-recommends \
+                -o "DPkg::Lock::Timeout=$apt_wait" gcc make git libc6-dev asterisk-dev \
+                >/dev/null \
+            || die "could not install build dependencies"
+        else
+            DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install -y --no-install-recommends \
+                -o "DPkg::Lock::Timeout=$apt_wait" gcc make git libc6-dev asterisk-dev \
+                >/dev/null \
+            || die "could not install build dependencies"
+        fi
+        dev_ver="$(dpkg-query -W -f='${Version}' asterisk-dev 2>/dev/null || true)"
+    fi
+
+    if ! ast_dev_matches "$ast_ver" "$dev_ver"; then
+        die "asterisk-dev ($dev_ver) does not match installed asterisk-modules ($ast_ver); align package versions before building"
+    fi
+
+    GIT_TERMINAL_PROMPT=0 git clone --quiet "$REPO" "$work/src" || die "could not download the source"
     git -C "$work/src" checkout --quiet "$COMMIT" || die "pinned commit missing"
-    make -C "$work/src" -s all >/dev/null || die "build failed"
+    jobs="$(nproc 2>/dev/null || echo 1)"
+    make -C "$work/src" -j"$jobs" -s all >/dev/null || die "build failed"
+
+    for doc in LICENSE NOTICE; do
+        [[ -f "$work/src/$doc" ]] && cp -f -- "$work/src/$doc" "$work/$doc"
+    done
+    src_gen="$(sed -n 's/^MODULE_GEN=\([0-9][0-9]*\).*/\1/p' "$work/src/build.sh" 2>/dev/null | head -1)"
+    if [[ "$src_gen" =~ ^[0-9]+$ ]] && (( src_gen >= MIN_MODULE_GEN )); then
+        printf '%s' "$src_gen" > "$work/.gen"
+    else
+        printf '%s' "$MIN_MODULE_GEN" > "$work/.gen"
+    fi
     printf '%s' "$work/src/$MODULE"
 }
 
 cmd_install() (
     [ "$(id -u)" -eq 0 ] || die "run as root"
     command -v apt-get >/dev/null || die "only Debian/Ubuntu is supported"
-    local mode="${1:-}" dir built
+
+    local prebuilt_only=0 force=0 dir built had_existing=0 installed_gen reload_pending=0 was_loaded=0
+    local apt_wait="${APT_LOCK_WAIT:-120}"
     staged=""
-    [[ -z "$mode" || "$mode" == --prebuilt-only ]] || die "unknown install option: $mode"
+    backup=""
+
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --prebuilt-only) prebuilt_only=1 ;;
+            --force)         force=1 ;;
+            *) die "unknown install option: $1" ;;
+        esac
+        shift
+    done
+
+    exec 9>"$LOCK_FILE" || die "could not open lock file $LOCK_FILE"
+    flock -w "$apt_wait" 9 || die "another aipbx-codec-g729 operation is running"
+
     dir="$(module_dir)" || die "Asterisk modules not found"
 
-    if [[ -f "$dir/$MODULE" ]]; then
-        if ast_cli "core show version" >/dev/null; then
-            load_module || die "$MODULE exists but Asterisk could not load it"
+    if [[ -f "$dir/$MODULE" && ! -L "$dir/$MODULE" ]]; then
+        had_existing=1
+        if (( force == 0 )) && stamp_is_current; then
+            if ast_cli "core show version" >/dev/null; then
+                if load_module; then
+                    echo "already installed"
+                    return 0
+                fi
+                echo "aipbx-codec-g729: installed $MODULE failed to load; attempting repair" >&2
+            else
+                echo "already installed"
+                return 0
+            fi
         fi
-        echo "already installed"
-        return 0
     fi
 
     work="$(mktemp -d /tmp/aipbx-g729.XXXXXX)" || die "mktemp failed"
-    trap 'rm -rf -- "$work"; [[ -z "$staged" ]] || rm -f -- "$staged"' EXIT
+    trap 'rm -rf -- "$work"; [[ -z "$staged" ]] || rm -f -- "$staged"; [[ -z "$backup" ]] || rm -f -- "$backup"' EXIT
 
     built="$(fetch_prebuilt "$work")"
     case $? in
         0) echo "using the prebuilt module" ;;
         2) exit 1 ;;
         *)
-            [[ "$mode" != --prebuilt-only ]] || die "no matching signed prebuilt module available"
+            (( prebuilt_only == 0 )) || die "no matching signed prebuilt module available"
             echo "no prebuilt module for this system; building from source"
             built="$(build_local "$work")" || exit 1
             ;;
     esac
+    installed_gen="$(cat "$work/.gen" 2>/dev/null || printf '%s' "$MIN_MODULE_GEN")"
 
-    # Older prebuilt binaries dynamically linked libbcg729-0; newer AiPBX-g729
-    # builds bundle Bcg729 1.1.2 statically and need no extra runtime package.
-    if ldd "$built" 2>/dev/null | grep -Fq libbcg729 \
+    # Safety fallback in case a future custom build dynamically links libbcg729-0.
+    if needs_libbcg729 "$built" \
         && [[ "$(dpkg-query -W -f='${db:Status-Status}' libbcg729-0 2>/dev/null)" != installed ]]; then
+        DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get \
+            -o "DPkg::Lock::Timeout=$apt_wait" update -qq >/dev/null 2>&1 || true
         DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install -y --no-install-recommends \
-            -o "DPkg::Lock::Timeout=${APT_LOCK_WAIT:-120}" -o Acquire::Retries=0 \
+            -o "DPkg::Lock::Timeout=$apt_wait" -o Acquire::Retries=2 \
             -o Acquire::http::Timeout=10 -o Acquire::https::Timeout=10 libbcg729-0 >/dev/null \
             || die "could not install libbcg729-0"
     fi
 
-    # Stage on the module filesystem, then publish the complete file without
-    # overwriting an existing module if another install finished first.
+    if (( had_existing == 1 )); then
+        backup="$(mktemp "$dir/.aipbx-g729-bak.XXXXXX")" || die "could not back up existing $MODULE"
+        cp -p -- "$dir/$MODULE" "$backup" || die "could not back up existing $MODULE"
+    fi
+
+    # Stage on the module filesystem, then atomically replace via rename(2) so
+    # an active Asterisk mapping never suffers in-place overwrites (and dangling
+    # symlinks are replaced cleanly).
     staged="$(mktemp "$dir/.aipbx-g729.XXXXXX")" || die "could not stage the module"
     install -o root -g root -m 0755 "$built" "$staged" || die "could not stage the module"
-    ln -T -- "$staged" "$dir/$MODULE" || die "could not install $MODULE"
-    if ast_cli "core show version" >/dev/null && ! load_module; then
-        [[ ! "$staged" -ef "$dir/$MODULE" ]] || rm -f -- "$dir/$MODULE"
-        die "Asterisk did not load $MODULE; check the Asterisk log"
+    mv -f -- "$staged" "$dir/$MODULE" || die "could not install $MODULE"
+    staged=""
+
+    if ast_cli "core show version" >/dev/null; then
+        if module_is_loaded; then
+            was_loaded=1
+            ast_cli "module unload $MODULE" >/dev/null || true
+            if module_is_loaded; then
+                reload_pending=1
+            fi
+        fi
+        if (( reload_pending == 0 )) && ! load_module; then
+            if (( had_existing == 1 )) && [[ -n "$backup" && -f "$backup" ]]; then
+                mv -f -- "$backup" "$dir/$MODULE" || true
+                backup=""
+                if (( was_loaded == 1 )); then
+                    ast_cli "module load $MODULE" >/dev/null || true
+                fi
+            else
+                rm -f -- "$dir/$MODULE" || true
+            fi
+            die "Asterisk did not load $MODULE; check the Asterisk log"
+        fi
+    else
+        echo "aipbx-codec-g729: note: Asterisk is not running; $MODULE will load on next start" >&2
     fi
-    echo "installed"
+
+    install_docs "$work"
+    write_atomic "$STAMP_FILE" "$(ast_pkg_ver_or_unknown):${installed_gen}"
+
+    if (( reload_pending == 1 )); then
+        echo "aipbx-codec-g729: upgraded $MODULE on disk, but active calls kept the previous version loaded; reload or restart Asterisk after calls finish" >&2
+        echo "upgraded (reload pending)"
+    elif (( had_existing == 1 )); then
+        echo "upgraded"
+    else
+        echo "installed"
+    fi
 )
 
-cmd_remove() {
+cmd_remove() (
     [ "$(id -u)" -eq 0 ] || die "run as root"
-    local dir
+    [ $# -eq 0 ] || die "usage: aipbx-codec-g729 remove"
+    local dir apt_wait="${APT_LOCK_WAIT:-120}"
+
+    exec 9>"$LOCK_FILE" || die "could not open lock file $LOCK_FILE"
+    flock -w "$apt_wait" 9 || die "another aipbx-codec-g729 operation is running"
+
     dir="$(module_dir)" || die "Asterisk modules not found"
     if module_is_loaded; then
         ast_cli "module unload $MODULE" >/dev/null
@@ -172,13 +392,19 @@ cmd_remove() {
             die "$MODULE is still loaded; finish calls that use it before removing it"
         fi
     fi
-    rm -f -- "$dir/$MODULE" || die "could not remove $MODULE"
+    rm -f -- "$dir/$MODULE" "$STAMP_FILE" || die "could not remove $MODULE"
+    if [[ -d "$DOC_DIR" && ! -L "$DOC_DIR" ]]; then
+        rm -f -- "$DOC_DIR/LICENSE" "$DOC_DIR/NOTICE"
+        rmdir "$DOC_DIR" 2>/dev/null || true
+    fi
     echo "not installed"
-}
+)
 
-case "${1:-}" in
-    install) cmd_install "${2:-}" ;;
-    remove)  cmd_remove ;;
-    status)  cmd_status ;;
-    *) echo "usage: aipbx-codec-g729 install [--prebuilt-only] | remove | status" >&2; exit 2 ;;
+cmd="${1:-}"
+[ $# -gt 0 ] && shift
+case "$cmd" in
+    install|upgrade) cmd_install "$@" ;;
+    remove)          cmd_remove "$@" ;;
+    status)          cmd_status "$@" ;;
+    *) echo "usage: aipbx-codec-g729 install|upgrade [--prebuilt-only] [--force] | remove | status" >&2; exit 2 ;;
 esac
