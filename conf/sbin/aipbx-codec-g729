@@ -32,7 +32,7 @@ export LC_ALL=C.UTF-8
 RELEASE_URL=https://github.com/mahirgul/AiPBX-g729/releases/latest/download
 REPO=https://github.com/mahirgul/AiPBX-g729.git
 # Pinned AiPBX-g729 source-fallback commit.
-COMMIT=be5eec0b6c9865c100fdacb615afe2c3f3e13a2a
+COMMIT=b69aee920b0f649b9d7f15d96614b88dae27d5d7
 MODULE=codec_g729.so
 MIN_MODULE_GEN=2
 STAMP_DIR=/var/lib/aipbx-system
