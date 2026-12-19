@@ -19,6 +19,7 @@ on:
       - 'conf/asterisk/cli_permissions.conf'
       - 'scripts/check_plugins.py'
       - 'scripts/i18n.py'
+      - 'scripts/sync_wiki.py'
       - 'scripts/test_*.py'
       - '.github/workflows/web-ci.yml'
   pull_request:
@@ -33,6 +34,7 @@ on:
       - 'conf/asterisk/cli_permissions.conf'
       - 'scripts/check_plugins.py'
       - 'scripts/i18n.py'
+      - 'scripts/sync_wiki.py'
       - 'scripts/test_*.py'
       - '.github/workflows/web-ci.yml'
   workflow_dispatch:
@@ -242,5 +244,7 @@ jobs:
         run: python3 scripts/test_plugin_isolation.py
       - name: High availability helper tests
         run: python3 scripts/test_aipbx_ha.py
+      - name: Documentation & Wiki sync tests
+        run: python3 scripts/test_sync_wiki.py
       - name: Validate catalog plugins
         run: python3 scripts/check_plugins.py --no-php-lint
