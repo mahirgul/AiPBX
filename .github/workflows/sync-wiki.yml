@@ -6,9 +6,12 @@ on:
     paths:
       - 'docs/**'
       - 'INSTALL.md'
+      - 'ARCHITECTURE.md'
       - 'SECURITY.md'
       - 'CHANGELOG.md'
+      - 'CONTRIBUTING.md'
       - 'scripts/sync_wiki.py'
+      - 'scripts/test_sync_wiki.py'
       - '.github/workflows/sync-wiki.yml'
   workflow_dispatch:
 
@@ -28,6 +31,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Validate documentation and wiki sync
+        run: python3 scripts/test_sync_wiki.py
 
       - name: Sync docs to GitHub Wiki
         env:
