@@ -9,15 +9,19 @@ This script populates a cloned *.wiki.git directory with:
 """
 
 import argparse
+import posixpath
 import re
 from pathlib import Path
 
 RAW_BASE = "https://raw.githubusercontent.com/mahirgul/AiPBX/main"
+BLOB_BASE = "https://github.com/mahirgul/AiPBX/blob/main"
 
 ROOT_PAGES = {
     "INSTALL.md": ("Install", "Installation Guide"),
+    "ARCHITECTURE.md": ("Architecture", "System Architecture"),
     "SECURITY.md": ("Security-Policy", "Security Policy"),
     "CHANGELOG.md": ("Changelog", "Changelog"),
+    "CONTRIBUTING.md": ("Contributing", "Contributing Guide"),
 }
 
 SKIP_DOCS = {
@@ -61,9 +65,9 @@ CATEGORIES = [
         "cnam", "connections", "translating",
     ]),
     ("Developers & Architecture", [
-        "system-map", "rest-api-v1", "plugin-development", "plugin-isolation",
-        "theme-and-slot-architecture", "UI_STANDARD", "root-log-paths",
-        "root-state-paths", "roadmap",
+        "Architecture", "system-map", "rest-api-v1", "plugin-development",
+        "plugin-isolation", "theme-and-slot-architecture", "UI_STANDARD",
+        "Contributing", "root-log-paths", "root-state-paths", "roadmap",
     ]),
 ]
 
@@ -77,8 +81,19 @@ def extract_title(md_text: str, fallback: str) -> str:
     return fallback.replace("-", " ").replace("_", " ").title()
 
 
+def _repo_rel_path(path_part: str, is_root_file: bool) -> str | None:
+    base = path_part if is_root_file else f"docs/{path_part}"
+    norm = posixpath.normpath(base).lstrip("/")
+    if norm in ("", ".") or norm.startswith(".."):
+        return None
+    return norm
+
+
 def rewrite_links(text: str, valid_pages: set[str], is_root_file: bool) -> str:
     root_map = {k.lower(): v[0] for k, v in ROOT_PAGES.items()}
+    link_re = re.compile(r"(!?)\[([^\]]+)\]\(([^)\s]+)\)")
+    inline_code_re = re.compile(r"(`+[^`]*`+)")
+    fence_re = re.compile(r"^\s*(`{3,}|~{3,})")
 
     def repl(match: re.Match) -> str:
         bang, label, target = match.group(1), match.group(2), match.group(3).strip()
@@ -87,26 +102,50 @@ def rewrite_links(text: str, valid_pages: set[str], is_root_file: bool) -> str:
 
         path_part, anchor = (target.split("#", 1) + [""])[:2]
         anchor_suffix = f"#{anchor}" if anchor else ""
+        norm = _repo_rel_path(path_part, is_root_file)
+        if norm is None:
+            return match.group(0)
 
-        # Image or non-markdown asset links -> raw GitHub URL
-        if bang == "!" or not path_part.lower().endswith(".md"):
-            clean = path_part.lstrip("./")
-            if clean.startswith("../"):
-                clean = clean.replace("../", "", 1)
-            elif not is_root_file and not clean.startswith("docs/"):
-                clean = f"docs/{clean}"
-            return f"{bang}[{label}]({RAW_BASE}/{clean}{anchor_suffix})"
+        # Embedded images -> raw GitHub URL so they render inline on the Wiki
+        if bang == "!":
+            return f"![{label}]({RAW_BASE}/{norm}{anchor_suffix})"
 
-        # Markdown links -> Wiki page slugs
-        basename = Path(path_part).name
-        if basename.lower() in root_map:
-            return f"[{label}]({root_map[basename.lower()]}{anchor_suffix})"
-        stem = Path(basename).stem
-        if stem in valid_pages:
-            return f"[{label}]({stem}{anchor_suffix})"
-        return match.group(0)
+        # Markdown links -> Wiki page slugs when synced, else GitHub blob URL
+        if path_part.lower().endswith(".md"):
+            if norm.lower() == "docs/readme.md":
+                return f"[{label}](Home{anchor_suffix})"
+            if norm.lower() in root_map:
+                return f"[{label}]({root_map[norm.lower()]}{anchor_suffix})"
+            if norm.startswith("docs/") and norm.count("/") == 1:
+                stem = Path(norm).stem
+                if stem in valid_pages:
+                    return f"[{label}]({stem}{anchor_suffix})"
+            return f"[{label}]({BLOB_BASE}/{norm}{anchor_suffix})"
 
-    return re.sub(r"(!?)\[([^\]]+)\]\(([^)\s]+)\)", repl, text)
+        # Non-image, non-markdown repo files (scripts, diagrams, source) -> GitHub blob viewer
+        return f"[{label}]({BLOB_BASE}/{norm}{anchor_suffix})"
+
+    out_lines: list[str] = []
+    fence_char = ""
+    fence_len = 0
+    for line in text.splitlines(keepends=True):
+        m = fence_re.match(line)
+        if m:
+            token = m.group(1)
+            if not fence_char:
+                fence_char, fence_len = token[0], len(token)
+            elif token[0] == fence_char and len(token) >= fence_len and line.strip() == token:
+                fence_char, fence_len = "", 0
+            out_lines.append(line)
+            continue
+        if fence_char:
+            out_lines.append(line)
+            continue
+        parts = inline_code_re.split(line)
+        for i in range(0, len(parts), 2):
+            parts[i] = link_re.sub(repl, parts[i])
+        out_lines.append("".join(parts))
+    return "".join(out_lines)
 
 
 def sync(repo_dir: Path, wiki_dir: Path) -> int:
@@ -167,7 +206,7 @@ def sync(repo_dir: Path, wiki_dir: Path) -> int:
         "",
         "Welcome to the **AiPBX** documentation wiki — automatically synced from [`docs/`](https://github.com/mahirgul/AiPBX/tree/main/docs).",
         "",
-        "- **Quick Start:** [Installation Guide](Install) · [Portal Overview](portal) · [Troubleshooting](troubleshooting)",
+        "- **Quick Start:** [Installation Guide](Install) · [Architecture](Architecture) · [Portal Overview](portal) · [Troubleshooting](troubleshooting)",
         "- **Community & Updates:** [r/AiPBX](https://www.reddit.com/r/AiPBX/) · [YouTube (@aipbx)](https://www.youtube.com/@aipbx) · [Changelog](Changelog)",
         "",
         "---",
