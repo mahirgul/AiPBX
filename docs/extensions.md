@@ -89,25 +89,31 @@ Wired SIP desk phones default to `g722, alaw, ulaw, g729` for maximum interopera
 
 ![AiPBX checks for a compatible signed G.729 package, loads it in Asterisk, and continues with a warning if it is unavailable](img/g729-install.svg)
 
-AiPBX installs the matching signed G.729 module during installation and upgrade. If the package
-is unavailable or fails verification, the rest of the installation continues. G.729 is used for calls
-when it is allowed in Asterisk Settings or the extension codec list. On the server, as root:
+AiPBX installs or upgrades the matching signed G.729 module during installation and upgrade,
+tracking the installed Asterisk package version and module generation under `/var/lib/aipbx-system/codec-g729-version`
+so legacy or ABI-mismatched binaries are replaced automatically. If the package is unavailable or
+fails verification, the rest of the installation continues. G.729 is used for calls when it is
+allowed in Asterisk Settings or the extension codec list. On the server, as root:
 
 ```
-aipbx-codec-g729 install    # downloads the prebuilt codec_g729.so, verifies it, loads it
-aipbx-codec-g729 status     # installed / not installed
+aipbx-codec-g729 install    # downloads the signed prebuilt codec_g729.so (or builds locally), verifies it, loads it
+aipbx-codec-g729 upgrade    # upgrades an outdated or Asterisk-ABI-mismatched module safely (also supports --force)
+aipbx-codec-g729 status     # installed / outdated / not installed
 aipbx-codec-g729 remove
 ```
 
-[AiPBX-g729](https://github.com/mahirgul/AiPBX-g729) builds the GPL-3.0 module for Ubuntu 26.04
-on amd64 and arm64 using bcg729. The helper checks the Ed25519 signature and SHA-256 before loading
-a downloaded module. If there is no prebuilt file for your Asterisk version, manual
-`aipbx-codec-g729 install` can build it locally using `asterisk-dev`, `libbcg729-dev` and `gcc`.
-The automatic step uses signed prebuilt packages. If you remove the module, the next AiPBX upgrade
-will try to install it again.
+[AiPBX-g729](https://github.com/mahirgul/AiPBX-g729) builds the hardened GPL-3.0-or-later module
+for Ubuntu 26.04 on amd64 and arm64 with statically bundled Bcg729 1.1.2 (no external
+`libbcg729-0` runtime package required). The helper verifies the Ed25519 signature, SHA-256
+checksums, and minimum hardened module generation before replacing and loading the binary, and
+installs `LICENSE` and `NOTICE` under `/usr/local/share/doc/aipbx-codec-g729/`. If there is no
+matching prebuilt file for your Asterisk version, manual `aipbx-codec-g729 install` (or `upgrade`)
+builds the same self-contained module locally using `asterisk-dev`, `gcc`, `make`, `libc6-dev`,
+and `git`. The automatic step uses signed prebuilt packages. If you remove the module, the next
+AiPBX upgrade will try to install it again.
 
-Budget about one CPU core per 100 calls converted to or from G.729 with bcg729. Calls that use
-G.729 on both sides can pass the encoded audio through without transcoding.
+With bundled Bcg729 (`-O3 -flto`), budget roughly ~250–350 concurrent transcoded calls per modern
+CPU core. Calls that use G.729 on both sides pass the encoded audio through without transcoding.
 
 For anything not listed, use [Advanced Configuration](advanced-config.md), which can also apply a
 setting to all extensions at once.
