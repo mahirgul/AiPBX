@@ -5863,6 +5863,8 @@ return [
     'transports.err_protocol' => 'Επιλέξτε UDP, TCP ή TLS.',
     'transports.err_external' => 'Εισαγάγετε μια έγκυρη δημόσια διεύθυνση.',
     'transports.err_missing' => 'Αυτό το transport δεν βρέθηκε.',
+    'transports.err_in_use' => 'Αυτό το transport δεν μπορεί να διαγραφεί ή να απενεργοποιηθεί επειδή χρησιμοποιείται από: %s.',
+    'transports.set_default_phone' => 'Ορισμός ως προεπιλεγμένο transport για επιτραπέζια τηλέφωνα',
     'transports.field_verify_server' => 'Επαλήθευση πιστοποιητικού διακομιστή (TLS)',
     'extensions.sip_default' => 'Προεπιλογή',
     'extensions.sip_transport' => 'Transport',

@@ -21,7 +21,7 @@
     ]); ?>
         <?php foreach ($builtin as $b): ?>
             <tr>
-                <td><?php echo h($b['name']); ?></td>
+                <td><?php echo h($b['name']); ?><?php if ($b['editable'] && $defaultPhoneTransport === $b['key']): ?> <span class="badge badge-info u-ml-8"><?php echo t('phones.region_default'); ?></span><?php endif; ?></td>
                 <td><?php echo h(strtoupper($b['protocol'])); ?></td>
                 <td><?php echo h($b['bind_addr']); ?></td>
                 <td><?php echo (int) $b['port']; ?></td>
@@ -37,7 +37,7 @@
         <?php endforeach; ?>
         <?php foreach ($custom as $c): ?>
             <tr>
-                <td><?php echo h($c['name']); ?><?php if ($c['external_address'] !== ''): ?><div class="u-muted u-fs-11"><?php echo h($c['external_address']); ?></div><?php endif; ?></td>
+                <td><?php echo h($c['name']); ?><?php if ($defaultPhoneTransport === TransportService::CUSTOM_PREFIX . (string) $c['name']): ?> <span class="badge badge-info u-ml-8"><?php echo t('phones.region_default'); ?></span><?php endif; ?><?php if ($c['external_address'] !== ''): ?><div class="u-muted u-fs-11"><?php echo h($c['external_address']); ?></div><?php endif; ?></td>
                 <td><?php echo h(strtoupper((string) $c['protocol'])); ?><?php if (($c['protocol'] ?? '') === 'tls' && !empty($c['tls_method'])): ?> <span class="badge badge-info u-ml-8"><?php echo h((string) $c['tls_method']); ?></span><?php endif; ?></td>
                 <td><?php echo h($c['bind_addr']); ?></td>
                 <td><?php echo (int) $c['port']; ?></td>
@@ -85,6 +85,9 @@
                 </div>
                 <label class="u-check-label u-mb-12" id="builtin_enabled_label">
                     <input type="checkbox" name="enabled" id="builtin_enabled" value="1" class="u-accent"> <?php echo t('transports.state_on'); ?>
+                </label>
+                <label class="u-check-label u-mb-12">
+                    <input type="checkbox" name="set_default_phone" id="builtin_default_phone" value="1" class="u-accent"> <?php echo t('transports.set_default_phone'); ?>
                 </label>
                 <?php echo uiModalFooter("UIHelper.closeOverlayModal('transportBuiltinModal')", t('common.save'), '', 'fa-save'); ?>
             </form>
@@ -148,10 +151,13 @@
                 <label class="u-check-label u-mb-12">
                     <input type="checkbox" name="is_active" id="custom_active" value="1" class="u-accent" checked> <?php echo t('transports.state_on'); ?>
                 </label>
+                <label class="u-check-label u-mb-12">
+                    <input type="checkbox" name="set_default_phone" id="custom_default_phone" value="1" class="u-accent"> <?php echo t('transports.set_default_phone'); ?>
+                </label>
                 <?php echo uiModalFooter("UIHelper.closeOverlayModal('transportCustomModal')", t('common.save'), '', 'fa-save'); ?>
             </form>
         </div>
     </div>
 </div>
-<script>window.TRANSPORTS_CUSTOM = <?php echo json_encode($custom, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;</script>
+<script>window.TRANSPORTS_CUSTOM = <?php echo json_encode($custom, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>; window.TRANSPORTS_DEFAULT_PHONE = <?php echo json_encode($defaultPhoneTransport, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;</script>
 <script src="<?php echo asset('/assets/js/transports.js'); ?>"></script>

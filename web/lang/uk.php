@@ -5863,6 +5863,8 @@ return [
     'transports.err_protocol' => 'Виберіть UDP, TCP або TLS.',
     'transports.err_external' => 'Введіть дійсну зовнішню адресу.',
     'transports.err_missing' => 'Цей транспорт не знайдено.',
+    'transports.err_in_use' => 'Неможливо видалити або вимкнути цей транспорт, оскільки його використовує: %s.',
+    'transports.set_default_phone' => 'Встановити транспортом за замовчуванням для настільних телефонів',
     'transports.field_verify_server' => 'Перевіряти сертифікат сервера (TLS)',
     'extensions.sip_default' => 'За замовчуванням',
     'extensions.sip_transport' => 'Транспорт',

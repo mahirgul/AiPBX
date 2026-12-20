@@ -17,11 +17,15 @@ class PhoneRegionsController extends BaseController
             'save_phones' => fn() => NetworkSettingsService::savePhones($_POST),
         ]);
 
+        $settings = PhoneProvisionService::settings();
+        $defaultTransport = (string) ($settings['provision_transport'] ?? 'udp');
         static::renderPage('phone_regions/index', [
             'csrf' => getCSRFToken(),
             'regions' => PhoneRegionService::all(),
             'phoneCounts' => PhoneRegionService::phoneCounts(),
-            'settings' => PhoneProvisionService::settings(),
+            'settings' => $settings,
+            'sipTransports' => TransportService::sipChoices(true, $defaultTransport),
+            'defaultTransportLabel' => TransportService::formatSipChoice($defaultTransport),
             'codecs' => PhoneProvisionService::CODECS,
             'localIps' => NetworkSettingsService::localIps(),
         ] + $notices, ['title' => t('phones.region_title')]);

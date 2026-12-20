@@ -509,9 +509,9 @@ $configuredModels = PhoneDiscoveryService::parseModels($discovery['provision_dis
                     <div class="form-group">
                         <label class="form-label"><?php echo t('phones.transport'); ?></label>
                         <select name="provision_transport" class="form-control">
-                            <option value="udp" <?php echo $settings['provision_transport'] === 'udp' ? 'selected' : ''; ?>>UDP</option>
-<option value="tcp" <?php echo $settings['provision_transport'] === 'tcp' ? 'selected' : ''; ?>>TCP</option>
-                            <option value="tls" <?php echo $settings['provision_transport'] === 'tls' ? 'selected' : ''; ?>>TLS</option>
+                            <?php foreach ($sipTransports as $tr): ?>
+                                <option value="<?php echo h($tr['value']); ?>" <?php echo $settings['provision_transport'] === $tr['value'] ? 'selected' : ''; ?>><?php echo h($tr['label']); ?></option>
+                            <?php endforeach; ?>
                         </select>
                     </div>
                     <div class="form-group">

@@ -19,6 +19,7 @@ class TransportController extends BaseController
             'csrf' => getCSRFToken(),
             'builtin' => TransportService::builtin(),
             'custom' => TransportService::custom(),
+            'defaultPhoneTransport' => TransportService::defaultPhoneTransport(),
             'restartNeeded' => TransportService::restartNeeded(),
             'protocols' => TransportService::PROTOCOLS,
         ] + $notices, ['title' => t('transports.title')]);

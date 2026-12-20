@@ -5863,6 +5863,8 @@ return [
     'transports.err_protocol' => '请选择 UDP、TCP 或 TLS。',
     'transports.err_external' => '请输入有效的公网地址。',
     'transports.err_missing' => '未找到此传输。',
+    'transports.err_in_use' => '无法删除或禁用此传输，因为它正被以下项使用：%s。',
+    'transports.set_default_phone' => '设为桌面话机的默认传输',
     'transports.field_verify_server' => '验证服务器证书（TLS）',
     'extensions.sip_default' => '默认',
     'extensions.sip_transport' => '传输',

@@ -30,7 +30,20 @@ if (!isset($regionTabs[$activeRegionTab])) {
             <tr>
                 <td><?php echo h($r['name']); ?><?php if (!empty($r['is_default'])): ?> <span class="badge badge-secondary"><?php echo t('phones.region_default'); ?></span><?php endif; ?></td>
                 <td><?php echo $r['sip_server'] !== '' ? h($r['sip_server']) : '<span class="u-muted">' . t('phones.region_general') . '</span>'; ?></td>
-                <td><?php echo $r['transport'] !== '' ? h(strtoupper((string) $r['transport'])) : '<span class="u-muted">' . t('phones.region_general') . '</span>'; ?></td>
+                <td>
+                    <?php if ($r['transport'] !== ''): ?>
+                        <?php
+                        $rTrLabel = TransportService::formatSipChoice((string) $r['transport']);
+                        $rPort = trim((string) ($r['sip_port'] ?? ''));
+                        if ($rPort !== '' && !str_contains($rTrLabel, ':' . $rPort . ')')) {
+                            $rTrLabel .= ' → :' . $rPort;
+                        }
+                        echo h($rTrLabel);
+                        ?>
+                    <?php else: ?>
+                        <span class="u-muted"><?php echo h(t('phones.region_general') . ' (' . $defaultTransportLabel . ')'); ?></span>
+                    <?php endif; ?>
+                </td>
                 <td><?php echo (int) ($phoneCounts[(int) $r['id']] ?? 0); ?></td>
                 <td class="text-right u-nowrap">
                     <button type="button" class="btn btn-icon btn-xs btn-secondary" onclick="phonesEditRegion(<?php echo (int) $r['id']; ?>)"><i class="fas fa-edit"></i></button>
@@ -65,6 +78,14 @@ if (!isset($regionTabs[$activeRegionTab])) {
             <div class="form-group">
                 <label class="form-label"><?php echo t('phones.sip_proxy'); ?></label>
                 <input type="text" name="provision_sip_proxy" class="form-control" maxlength="255" value="<?php echo h($settings['provision_sip_proxy']); ?>" placeholder="<?php echo h(t('phones.sip_proxy_none')); ?>">
+            </div>
+            <div class="form-group">
+                <label class="form-label"><?php echo t('phones.transport'); ?></label>
+                <select name="provision_transport" class="form-control">
+                    <?php foreach ($sipTransports as $tr): ?>
+                        <option value="<?php echo h($tr['value']); ?>" <?php echo $settings['provision_transport'] === $tr['value'] ? 'selected' : ''; ?>><?php echo h($tr['label']); ?></option>
+                    <?php endforeach; ?>
+                </select>
             </div>
             <div class="form-group">
                 <label class="form-label"><?php echo t('phones.base_url'); ?></label>
@@ -123,18 +144,18 @@ if (!isset($regionTabs[$activeRegionTab])) {
                     </div>
                     <?php endforeach; ?>
                     <div class="form-group">
+                        <label class="form-label"><?php echo t('phones.region_transport'); ?></label>
+                        <select name="transport" id="region_transport" class="form-control">
+                            <option value=""><?php echo h(t('phones.region_general') . ' (' . $defaultTransportLabel . ')'); ?></option>
+                            <?php foreach ($sipTransports as $tr): ?>
+                                <option value="<?php echo h($tr['value']); ?>"><?php echo h($tr['label']); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="form-group">
                         <label class="form-label"><?php echo t('phones.region_sip_port'); ?></label>
                         <input type="number" name="sip_port" id="region_sip_port" class="form-control" min="1" max="65535" placeholder="<?php echo t('phones.region_general'); ?>">
                         <small class="u-hint"><?php echo t('phones.region_sip_port_help'); ?></small>
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label"><?php echo t('phones.region_transport'); ?></label>
-                        <select name="transport" id="region_transport" class="form-control">
-                            <option value=""><?php echo t('phones.region_general'); ?></option>
-                            <option value="udp">UDP</option>
-                            <option value="tcp">TCP</option>
-                            <option value="tls">TLS</option>
-                        </select>
                     </div>
                     <div class="form-group">
                         <label class="form-label"><?php echo t('phones.region_srtp'); ?></label>

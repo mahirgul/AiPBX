@@ -20,7 +20,7 @@ Add one for a group of phones, for example phones outside your network on their 
 
 For custom **TLS** transports, **TLS Method** lets you inherit the global default from *PBX Settings → PJSIP & Net* (`pjsip_tls_method`, which defaults to `tlsv1_2` for legacy desk-phone compatibility) or override that transport to `tlsv1_2`, `tlsv1_2,tlsv1_3`, or `tlsv1_3` (**TLSv1.3 (PQC-capable)**). See [Post-Quantum Cryptography & Configurable TLS](post-quantum-cryptography.md#3-sip-tls-transport-method-pjsip_tls_method--pbx_transportstls_method).
 
-To point phones at it, set the protocol and SIP port on their region under *Provisioning → Regions*. To use it for a trunk or for one object, use Advanced Configuration.
+To make any built-in or custom transport the default for desk phones, tick **Set as default transport for desk phones** when saving it, or choose it under *Phones → Provisioning settings* / *Phones → Regions → Defaults*. To point a specific region at a custom transport, pick it directly from the **Transport** dropdown under *Provisioning → Regions* (its protocol and port are applied automatically; leave **SIP port** empty unless an external NAT maps a different port). A custom transport cannot be disabled or deleted while it is set as the default or assigned to a region. To use a custom transport for a trunk or a single object, use Advanced Configuration.
 
 ## One extension
 

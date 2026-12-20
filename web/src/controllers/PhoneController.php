@@ -88,11 +88,13 @@ class PhoneController extends BaseController
         }
         unset($p);
 
+        $settings = PhoneProvisionService::settings();
         static::renderPage('phones/index', [
             'phones' => $phones,
             'waiting' => PhoneProvisionService::listWaiting(),
             'users' => PhoneProvisionService::assignableUsers(),
-            'settings' => PhoneProvisionService::settings(),
+            'settings' => $settings,
+            'sipTransports' => TransportService::sipChoices(true, (string) ($settings['provision_transport'] ?? 'udp')),
             'regions' => PhoneRegionService::all(),
             'defaultRegion' => PhoneRegionService::defaultId(),
             'extraModels' => PhoneModelSettingsService::supportedModels(),

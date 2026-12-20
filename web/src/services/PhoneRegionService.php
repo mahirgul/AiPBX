@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/PhoneProvisionService.php';
+require_once __DIR__ . '/TransportService.php';
 require_once __DIR__ . '/../priv_helper.php';
 require_once __DIR__ . '/CertificateService.php';
 require_once __DIR__ . '/../asterisk_sync.php';
@@ -135,8 +136,8 @@ final class PhoneRegionService
             throw new \Exception(t('phones.err_base_url'));
         }
         $out['base_url'] = $baseUrl;
-        $transport = (string) ($data['transport'] ?? '');
-        $out['transport'] = in_array($transport, ['udp', 'tcp', 'tls'], true) ? $transport : '';
+        $transport = trim((string) ($data['transport'] ?? ''));
+        $out['transport'] = TransportService::isValidSipChoice($transport, true) ? $transport : '';
         $port = trim((string) ($data['sip_port'] ?? ''));
         if ($port !== '' && (!ctype_digit($port) || (int) $port < 1 || (int) $port > 65535)) {
             throw new \Exception(t('phones.region_err_port'));
