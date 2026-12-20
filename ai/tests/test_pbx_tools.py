@@ -3,7 +3,7 @@ import json
 import threading
 import unittest
 
-from aipbx_ai.pbx_tools import PbxToolsClient, as_openai_tools, format_for_prompt
+from aipbx_ai.pbx_tools import PbxToolsClient, as_openai_tools, format_examples, format_for_prompt
 
 
 class PbxToolsTest(unittest.TestCase):
@@ -14,6 +14,7 @@ class PbxToolsTest(unittest.TestCase):
                 "description": "Find person",
                 "confirm": False,
                 "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
+                "input_examples": [{"query": "Jane Doe"}, {"query": "Accounting"}, {"query": "Ignored third"}],
             },
             {
                 "name": "leave_message",
@@ -22,13 +23,22 @@ class PbxToolsTest(unittest.TestCase):
                 "parameters": {"type": "object", "properties": {"recipient": {"type": "string"}, "message": {"type": "string"}}},
             },
         ]
+        self.assertEqual('{"query":"Jane Doe"}; {"query":"Accounting"}', format_examples(schemas[0]["input_examples"]))
+        self.assertEqual("", format_examples(None))
+        self.assertEqual("", format_examples(["bad", {}]))
+
         oa = as_openai_tools(schemas)
         self.assertEqual(2, len(oa))
         self.assertEqual("function", oa[0]["type"])
         self.assertEqual("find_person", oa[0]["name"])
+        self.assertEqual({"type", "name", "description", "parameters"}, set(oa[0].keys()))
+        self.assertIn('Examples: {"query":"Jane Doe"}; {"query":"Accounting"}', oa[0]["description"])
+        self.assertNotIn("Ignored third", oa[0]["description"])
+        self.assertEqual("Leave message", oa[1]["description"])
 
         prompt = format_for_prompt(schemas)
         self.assertIn("find_person(query)", prompt)
+        self.assertIn('[e.g. {"query":"Jane Doe"}; {"query":"Accounting"}]', prompt)
         self.assertIn("requires caller confirmation", prompt)
 
     def test_client_execute_over_http(self) -> None:
@@ -79,9 +89,13 @@ class PbxToolsTest(unittest.TestCase):
                     "description": "Enable or disable DND",
                     "confirm": True,
                     "parameters": {"type": "object", "properties": {"extension": {"type": "string"}, "enabled": {"type": "boolean"}, "confirmed": {"type": "boolean"}}},
+                    "input_examples": [{"extension": "101", "enabled": True, "confirmed": True}],
                 }
             ],
         }
+        sys_text, user_text = conversation.prompt_parts(cfg, [("caller", "Rahatsız etmeyini aç")], "tr")
+        self.assertIn('[e.g. {"extension":"101","enabled":true,"confirmed":true}]', sys_text)
+        self.assertNotIn("input_examples", user_text)
         p = conversation.prompt(cfg, [("caller", "Rahatsız etmeyini aç")], "tr")
         self.assertIn('"set_dnd": Enable or disable DND', p)
         self.assertIn("requires verbal caller confirmation: confirmed=true", p)

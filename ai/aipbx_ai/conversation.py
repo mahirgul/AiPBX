@@ -251,11 +251,14 @@ def prompt_parts(config, history, lang):
                      for q in db_queries)
         db_step = ('{"action": "lookup", "tool": "get_db_value", "query_id": "<allowed query ID>", '
                    '"params": {"<parameter>": "<string value>"}}\n')
+    from .pbx_tools import format_examples as _format_pbx_examples
     for pt in config.get("pbx_tools") or []:
         if isinstance(pt, dict) and pt.get("name"):
             props = list(((pt.get("parameters") or {}).get("properties") or {}).keys())
             confirm_note = " (requires verbal caller confirmation: confirmed=true)" if pt.get("confirm") else ""
-            tools.append(f'- "{pt["name"]}": {pt.get("description") or ""} (JSON query fields: {", ".join(props) or "none"}){confirm_note}')
+            ex_text = _format_pbx_examples(pt.get("input_examples"))
+            ex_note = f" [e.g. {ex_text}]" if ex_text else ""
+            tools.append(f'- "{pt["name"]}": {pt.get("description") or ""} (JSON query fields: {", ".join(props) or "none"}){confirm_note}{ex_note}')
     tools = "\n".join(tools) or "(none)"
     lines = []
     for role, text in history:

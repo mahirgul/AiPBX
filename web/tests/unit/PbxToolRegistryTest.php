@@ -27,6 +27,25 @@ final class PbxToolRegistryTest extends TestCase
 
         $sub = PbxToolRegistry::forEnabled(['find_person', 'leave_message', 'nonexistent']);
         $this->assertSame(['find_person', 'leave_message'], array_column($sub, 'name'));
+
+        // Every tool must provide realistic input_examples matching its declared schema.
+        foreach ($all as $tool) {
+            $name = $tool['name'];
+            $examples = $tool['input_examples'] ?? null;
+            $this->assertIsArray($examples, "Tool {$name} must define input_examples");
+            $this->assertNotEmpty($examples, "Tool {$name} must provide at least one input example");
+            $props = array_keys($tool['parameters']['properties'] ?? []);
+            $required = $tool['parameters']['required'] ?? [];
+            foreach ($examples as $example) {
+                $this->assertIsArray($example, "Tool {$name} examples must be associative arrays");
+                foreach (array_keys($example) as $key) {
+                    $this->assertContains($key, $props, "Tool {$name} example key '{$key}' is not in parameters.properties");
+                }
+                foreach ($required as $reqKey) {
+                    $this->assertArrayHasKey($reqKey, $example, "Tool {$name} example is missing required key '{$reqKey}'");
+                }
+            }
+        }
     }
 
     public function testFindPersonCompanySubExtensionAndDtmfTools(): void

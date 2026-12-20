@@ -31,6 +31,10 @@ final class PbxMcpCallControl
                 ],
                 'required' => ['extension', 'target'],
                 'additionalProperties' => false,
+                'examples' => [
+                    ['extension' => '101', 'target' => '102'],
+                    ['extension' => '101', 'target' => '+15550100'],
+                ],
             ],
             'annotations' => ['readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => false, 'openWorldHint' => true],
         ],
@@ -45,6 +49,9 @@ final class PbxMcpCallControl
                 ],
                 'required' => ['extension', 'target'],
                 'additionalProperties' => false,
+                'examples' => [
+                    ['extension' => '101', 'target' => '105'],
+                ],
             ],
             'annotations' => ['readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => false, 'openWorldHint' => true],
         ],
@@ -58,6 +65,9 @@ final class PbxMcpCallControl
                 ],
                 'required' => ['extension'],
                 'additionalProperties' => false,
+                'examples' => [
+                    ['extension' => '101'],
+                ],
             ],
             'annotations' => ['readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => false, 'openWorldHint' => false],
         ],
@@ -71,6 +81,9 @@ final class PbxMcpCallControl
                 ],
                 'required' => ['extension'],
                 'additionalProperties' => false,
+                'examples' => [
+                    ['extension' => '101'],
+                ],
             ],
             'annotations' => ['readOnlyHint' => false, 'destructiveHint' => true, 'idempotentHint' => true, 'openWorldHint' => false],
         ],
