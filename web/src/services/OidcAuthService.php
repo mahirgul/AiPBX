@@ -1182,19 +1182,41 @@ class OidcAuthService
 
     /**
      * The extension number the identity provider sends in the claim named by the
-     * `extension_claim_name` setting. null when the setting is empty or the claim is absent or
-     * blank; '' when the claim is there but is not a string or a number. Whether the value is a
-     * usable extension is up to the caller (see isValidExtensionClaim()).
+     * `extension_claim_name` setting (supports top-level keys and dot-separated paths such as
+     * `aipbx.extension`). null when the setting is empty or the claim is absent or blank; '' when
+     * the claim is there but is not a string or a number. Whether the value is a usable extension
+     * is up to the caller (see isValidExtensionClaim()).
      *
      * @param array<string, mixed> $claims
      */
     public static function extensionClaim(array $claims): ?string
     {
         $name = trim(self::getSetting('extension_claim_name', ''));
-        if ($name === '' || !array_key_exists($name, $claims) || $claims[$name] === null) {
+        if ($name === '') {
             return null;
         }
-        $value = $claims[$name];
+        $found = false;
+        $value = null;
+        if (array_key_exists($name, $claims)) {
+            $found = true;
+            $value = $claims[$name];
+        } elseif (str_contains($name, '.')) {
+            $cur = $claims;
+            $found = true;
+            foreach (explode('.', $name) as $part) {
+                if ($part === '' || !is_array($cur) || !array_key_exists($part, $cur)) {
+                    $found = false;
+                    break;
+                }
+                $cur = $cur[$part];
+            }
+            if ($found) {
+                $value = $cur;
+            }
+        }
+        if (!$found || $value === null) {
+            return null;
+        }
         if (is_int($value)) {
             $value = (string) $value;
         }
@@ -1283,24 +1305,46 @@ class OidcAuthService
         $userId = (int) $user['id'];
         $fullName = (string) ($user['full_name'] ?? '');
         $db = getDB();
-        $db->beginTransaction();
+        $lockName = 'aipbx_oidc_ext_' . $extension;
+        $lockAcquired = false;
+        if ($db->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql') {
+            $lockStmt = $db->prepare('SELECT GET_LOCK(?, 5)');
+            $lockStmt->execute([$lockName]);
+            if ((int) $lockStmt->fetchColumn() !== 1) {
+                throw new \Exception("extension {$extension} assignment lock timed out");
+            }
+            $lockAcquired = true;
+        }
         try {
-            $taken = $db->prepare('SELECT COUNT(*) FROM sys_users WHERE extension = ? AND id != ?');
-            $taken->execute([$extension, $userId]);
-            if ((int) $taken->fetchColumn() > 0) {
-                throw new \Exception("extension {$extension} belongs to another user");
+            $db->beginTransaction();
+            try {
+                $taken = $db->prepare('SELECT COUNT(*) FROM sys_users WHERE extension = ? AND id != ?');
+                $taken->execute([$extension, $userId]);
+                if ((int) $taken->fetchColumn() > 0) {
+                    throw new \Exception("extension {$extension} belongs to another user");
+                }
+                internalNumberValidate($extension, 'user', $userId);
+                $sipPassword = \SIPHelper::generateStrongSIPPassword(20);
+                $upd = $db->prepare("UPDATE sys_users SET extension = ?, cid_internal = ?, sip_password = ? WHERE id = ? AND (extension IS NULL OR extension = '')");
+                $upd->execute([$extension, $extension, $sipPassword, $userId]);
+                if ($upd->rowCount() !== 1) {
+                    throw new \Exception("user {$userId} already has an extension or no longer exists");
+                }
+                \SIPHelper::syncExtensionToSIP($extension, $fullName, $sipPassword);
+                $db->commit();
+            } catch (\Throwable $e) {
+                if ($db->inTransaction()) {
+                    $db->rollBack();
+                }
+                throw $e;
             }
-            internalNumberValidate($extension, 'user', $userId);
-            $sipPassword = \SIPHelper::generateStrongSIPPassword(20);
-            $db->prepare("UPDATE sys_users SET extension = ?, cid_internal = ?, sip_password = ? WHERE id = ? AND (extension IS NULL OR extension = '')")
-                ->execute([$extension, $extension, $sipPassword, $userId]);
-            \SIPHelper::syncExtensionToSIP($extension, $fullName, $sipPassword);
-            $db->commit();
-        } catch (\Throwable $e) {
-            if ($db->inTransaction()) {
-                $db->rollBack();
+        } finally {
+            if ($lockAcquired) {
+                try {
+                    $db->prepare('SELECT RELEASE_LOCK(?)')->execute([$lockName]);
+                } catch (\Throwable $ignore) {
+                }
             }
-            throw $e;
         }
         markPendingSync('extensions', 'extension', $extension, "Extension: {$extension} ({$fullName}, OIDC)", 'create', $userId);
         markPendingSync('general_dialplan', 'extension', $extension, "Extension dialplan: {$extension}", 'update', $userId);

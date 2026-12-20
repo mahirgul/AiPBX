@@ -260,6 +260,12 @@ final class OidcAuthTest extends TestCase
             $this->assertSame('', OidcAuthService::extensionClaim(['aipbx_extension' => ['73751']]));
             $this->assertSame('', OidcAuthService::extensionClaim(['aipbx_extension' => true]));
         });
+        $this->withExtensionClaim('aipbx.extension', function (): void {
+            $this->assertSame('73751', OidcAuthService::extensionClaim(['aipbx' => ['extension' => '73751']]));
+            $this->assertSame('73752', OidcAuthService::extensionClaim(['aipbx.extension' => '73752', 'aipbx' => ['extension' => '73751']]));
+            $this->assertNull(OidcAuthService::extensionClaim(['aipbx' => ['other' => '73751']]));
+            $this->assertSame('', OidcAuthService::extensionClaim(['aipbx' => ['extension' => ['73751']]]));
+        });
         foreach (['100', '73751', '999999'] as $ok) {
             $this->assertTrue(OidcAuthService::isValidExtensionClaim($ok), $ok);
         }
@@ -317,6 +323,14 @@ final class OidcAuthTest extends TestCase
             $this->assertSame('', (string) $res['user']['extension']);
             $this->assertSame('warning', $res['notice']['type']);
             $this->assertStringNotContainsString('<b>', $res['notice']['message']);
+
+            // Concurrent callback race: user already received an extension in the DB while $user is stale.
+            $raced = $this->provision(['aipbx_extension' => '73755']);
+            $this->db->prepare('UPDATE sys_users SET extension = ? WHERE id = ?')->execute(['73754', (int) $raced['id']]);
+            $res = OidcAuthService::applyExtensionClaim($raced, ['aipbx_extension' => '73755'], true);
+            $this->assertSame('warning', $res['notice']['type']);
+            $this->assertSame('73754', $this->db->query('SELECT extension FROM sys_users WHERE id = ' . (int) $raced['id'])->fetchColumn());
+            $this->assertSame(0, (int) $this->db->query("SELECT COUNT(*) FROM sip WHERE id = '73755'")->fetchColumn());
         });
     }
 
