@@ -13,12 +13,11 @@ ai-pbx.env
 *.env
 !.env.example
 
-# === AI / Agent Memory (internal dev files) ===
+# === AI / Agent Memory (personal/local dev files) ===
 CLAUDE.md
-AGENTS.md
+CLAUDE.local.md
 .claude/
 .claude.json
-.agents/
 memory/
 planlar/
 
