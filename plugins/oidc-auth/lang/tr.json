@@ -26,5 +26,9 @@
   "settings.custom_redirect_uri.label": "Özel Yönlendirme Adresi (Opsiyonel)",
   "settings.custom_redirect_uri.help": "Otomatik hesaplanan geri dönüş adresini geçersiz kılmak için (ters vekil / load balancer arkasındayken).",
   "settings.single_logout.label": "Tek Noktadan Çıkış (Single Logout)",
-  "settings.single_logout.help": "AiPBX'ten çıkış yapıldığında kimlik sağlayıcının discovery belgesinde çıkış adresi varsa oradaki oturum da sonlandırılır. Kimlik sağlayıcıda /login adresini çıkış sonrası URL olarak tanımlayın."
+  "settings.single_logout.help": "AiPBX'ten çıkış yapıldığında kimlik sağlayıcının discovery belgesinde çıkış adresi varsa oradaki oturum da sonlandırılır. Kimlik sağlayıcıda /login adresini çıkış sonrası URL olarak tanımlayın.",
+  "settings.avatar_claim_name.label": "Profil Fotoğrafı Claim Alanı",
+  "settings.avatar_claim_name.help": "Kullanıcının profil fotoğrafı URL'sini taşıyan OIDC claim adı (varsayılan: picture). profile.avatar gibi iç içe alanları destekler. Boş bırakılırsa fotoğraf senkronizasyonu kapanır.",
+  "settings.avatar_sync_mode.label": "Profil Fotoğrafı Senkronizasyon Modu",
+  "settings.avatar_sync_mode.help": "Fotoğrafın yalnızca kullanıcının mevcut profil fotoğrafı yokken mi alınacağını yoksa her girişte mi güncelleneceğini seçin. Görseller sunucu tarafında SSRF korumasıyla indirilip yerelde saklanır."
 }

@@ -28,5 +28,9 @@
   "settings.admin_role_value.label": "Admin-Rollen-Übereinstimmungswert",
   "settings.admin_role_value.help": "Wenn das Rollenattribut diesen Wert enthält, erhält der Benutzer Admin-Rechte.",
   "settings.allowed_domains.label": "Erlaubte E-Mail-Domains",
-  "settings.allowed_domains.help": "Kommagetrennte Domainliste zur Beschränkung von Anmeldungen. Leer lassen für alle gültigen Domains dieses IdP."
+  "settings.allowed_domains.help": "Kommagetrennte Domainliste zur Beschränkung von Anmeldungen. Leer lassen für alle gültigen Domains dieses IdP.",
+  "settings.avatar_attribute.label": "Profilfoto-Attributname",
+  "settings.avatar_attribute.help": "Optionales SAML-Attribut mit einer Foto-URL oder einem Base64-Bild (z. B. thumbnailPhoto / jpegPhoto). Leer lassen, um die Synchronisierung zu deaktivieren.",
+  "settings.avatar_sync_mode.label": "Profilfoto-Synchronisierungsmodus",
+  "settings.avatar_sync_mode.help": "Wählen Sie, ob das Foto nur übernommen wird, wenn der Benutzer noch keines hat, oder bei jeder Anmeldung aktualisiert wird. URLs werden serverseitig mit SSRF-Schutz abgerufen und Bilder lokal gespeichert."
 }

@@ -243,6 +243,41 @@
                 "tr": "Giriş yapılabilecek e-posta alan adları (virgülle ayrılmış). Boş bırakılırsa IdP tarafından onaylanan tüm alan adları kabul edilir.",
                 "en": "Comma-separated domain list to restrict sign-ins. Leave blank to allow any valid domain from this IdP."
             }
+        },
+        {
+            "key": "avatar_attribute",
+            "type": "text",
+            "default": "",
+            "label": "Profile Photo Attribute Name",
+            "label_i18n": {
+                "tr": "Profil Fotoğrafı Öznitelik (Attribute) Adı",
+                "en": "Profile Photo Attribute Name"
+            },
+            "placeholder": "e.g. picture, thumbnailPhoto, jpegPhoto",
+            "help": "Optional SAML attribute containing a photo URL or base64-encoded image (e.g. thumbnailPhoto / jpegPhoto). Leave empty to disable profile photo sync.",
+            "help_i18n": {
+                "tr": "Profil fotoğrafı URL'si veya base64 görsel (ör. thumbnailPhoto / jpegPhoto) taşıyan opsiyonel SAML attribute adı. Boş bırakılırsa fotoğraf senkronizasyonu kapanır.",
+                "en": "Optional SAML attribute containing a photo URL or base64-encoded image (e.g. thumbnailPhoto / jpegPhoto). Leave empty to disable profile photo sync."
+            }
+        },
+        {
+            "key": "avatar_sync_mode",
+            "type": "select",
+            "default": "missing_only",
+            "label": "Profile Photo Sync Mode",
+            "label_i18n": {
+                "tr": "Profil Fotoğrafı Senkronizasyon Modu",
+                "en": "Profile Photo Sync Mode"
+            },
+            "options": {
+                "missing_only": "Only when user has no photo yet",
+                "always": "Update on every sign-in"
+            },
+            "help": "Choose whether to import the IdP photo only when the user has not uploaded one yet, or refresh it on every sign-in. URLs are fetched server-side with SSRF guards and images are stored locally.",
+            "help_i18n": {
+                "tr": "Fotoğrafın yalnızca kullanıcının mevcut profil fotoğrafı yokken mi alınacağını yoksa her girişte mi güncelleneceğini seçin. URL'ler sunucu tarafında SSRF korumasıyla indirilir ve görseller yerelde saklanır.",
+                "en": "Choose whether to import the IdP photo only when the user has not uploaded one yet, or refresh it on every sign-in. URLs are fetched server-side with SSRF guards and images are stored locally."
+            }
         }
     ]
 }

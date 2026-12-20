@@ -136,6 +136,9 @@ class OidcAuthController extends BaseController
             return;
         }
 
+        // 8b. Best-effort profile photo sync from OIDC claim (if enabled)
+        OidcAuthService::syncAvatarFromClaims((int)$user['id'], $userInfo['claims']);
+
         // 9. Two-factor authentication check
         if (!empty($user['two_factor_enabled'])) {
             if ($isMobile) {

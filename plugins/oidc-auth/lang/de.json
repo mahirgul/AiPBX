@@ -26,5 +26,9 @@
   "settings.custom_redirect_uri.label": "Benutzerdefinierte Redirect-URI (Optional)",
   "settings.custom_redirect_uri.help": "Überschreibt die automatisch erkannte Redirect-URI (nützlich hinter Reverse-Proxies oder Load-Balancern).",
   "settings.single_logout.label": "Single Logout",
-  "settings.single_logout.help": "Beim Abmelden von AiPBX wird auch die Sitzung beim Identitätsanbieter beendet, sofern eine End-Session-Adresse vorhanden ist. Registrieren Sie dort /login als Post-Logout-Adresse."
+  "settings.single_logout.help": "Beim Abmelden von AiPBX wird auch die Sitzung beim Identitätsanbieter beendet, sofern eine End-Session-Adresse vorhanden ist. Registrieren Sie dort /login als Post-Logout-Adresse.",
+  "settings.avatar_claim_name.label": "Profilfoto-Claim-Name",
+  "settings.avatar_claim_name.help": "OIDC-Claim mit der Profilfoto-URL des Benutzers (Standard: picture). Unterstützt verschachtelte Pfade wie profile.avatar. Leer lassen, um die Synchronisierung zu deaktivieren.",
+  "settings.avatar_sync_mode.label": "Profilfoto-Synchronisierungsmodus",
+  "settings.avatar_sync_mode.help": "Wählen Sie, ob das Foto nur übernommen wird, wenn der Benutzer noch keines hat, oder bei jeder Anmeldung aktualisiert wird. Bilder werden serverseitig mit SSRF-Schutz abgerufen und lokal gespeichert."
 }

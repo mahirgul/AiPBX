@@ -594,6 +594,34 @@ XML;
     }
 
     /**
+     * Synchronizes the user's profile photo from the configured SAML attribute (best-effort).
+     * Accepts either a photo URL or inline base64 image data (e.g. thumbnailPhoto / jpegPhoto).
+     *
+     * @param array<string, list<string>> $attributes
+     */
+    public static function syncAvatarFromAttributes(int $userId, array $attributes): bool
+    {
+        if ($userId <= 0 || $attributes === []) {
+            return false;
+        }
+        $settings = self::getSettings();
+        $attrName = trim((string) ($settings['avatar_attribute'] ?? ''));
+        if ($attrName === '') {
+            return false;
+        }
+
+        $source = trim(self::findAttributeValue($attributes, [$attrName]));
+        if ($source === '') {
+            return false;
+        }
+
+        require_once __DIR__ . '/SsoAvatarSyncService.php';
+        $mode = trim((string) ($settings['avatar_sync_mode'] ?? SsoAvatarSyncService::MODE_MISSING_ONLY));
+        $trustedOrigin = SsoAvatarSyncService::extractOriginHostPort((string) ($settings['idp_sso_url'] ?? ''));
+        return SsoAvatarSyncService::syncUserAvatar($userId, $source, $mode, $trustedOrigin);
+    }
+
+    /**
      * Validates whether user's email domain matches allowed_domains setting.
      */
     public static function isDomainAllowed(string $email): bool
@@ -996,6 +1024,9 @@ XML;
         if (empty($user['is_active'])) {
             return $fail(function_exists('t') ? t('saml.err_account_disabled', 'Account is deactivated') : 'Account is deactivated');
         }
+
+        // Best-effort profile photo sync from SAML attribute (if configured)
+        self::syncAvatarFromAttributes((int)$user['id'], $attributes);
 
         $sessionIndex = '';
         $authnStatements = $xpath->query('saml:AuthnStatement', $assertion);
