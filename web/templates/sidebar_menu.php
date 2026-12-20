@@ -48,8 +48,6 @@ return [
         'items' => [
             ['href' => '/system-users', 'icon' => 'fas fa-users-cog', 'label' => 'sidebar.item_system_users', 'show' => $can('system_users'), 'pages' => ['system_users.php']],
             ['href' => '/roles', 'icon' => 'fas fa-user-shield', 'label' => 'sidebar.item_roles', 'show' => $can('roles'), 'pages' => ['roles.php']],
-            ['href' => '/asterisk-settings', 'icon' => 'fas fa-cogs', 'label' => 'sidebar.item_asterisk_settings', 'show' => $can('asterisk_settings'), 'pages' => ['asterisk_settings.php']],
-            ['href' => '/transports', 'icon' => 'fas fa-route', 'label' => 'sidebar.item_transports', 'show' => $isAdmin, 'pages' => ['transports.php']],
             ['href' => '/brand-settings', 'icon' => 'fas fa-palette', 'label' => 'sidebar.item_brand_settings', 'show' => $can('brand_settings'), 'pages' => ['brand_settings.php']],
             ['href' => '/push-settings', 'icon' => 'fas fa-bell', 'label' => 'sidebar.item_push_settings', 'show' => $can('push_settings'), 'pages' => ['push_settings.php']],
             ['href' => '/mail-settings', 'icon' => 'fas fa-envelope-open-text', 'label' => 'sidebar.item_mail_settings', 'show' => $can('mail_settings'), 'pages' => ['mail_settings.php']],
@@ -77,6 +75,8 @@ return [
     [
         'id' => 'pbx', 'section' => 'settings', 'icon' => 'fas fa-phone-alt u-primary', 'label' => 'sidebar.group_pbx',
         'items' => [
+            ['href' => '/asterisk-settings', 'icon' => 'fas fa-cogs', 'label' => 'sidebar.item_asterisk_settings', 'show' => $can('asterisk_settings'), 'pages' => ['asterisk_settings.php']],
+            ['href' => '/transports', 'icon' => 'fas fa-route', 'label' => 'sidebar.item_transports', 'show' => $isAdmin, 'pages' => ['transports.php']],
             ['href' => '/extensions', 'icon' => 'fas fa-phone-square-alt', 'label' => 'sidebar.item_extensions', 'show' => $can('extensions'), 'pages' => ['extensions.php', 'users.php']],
             ['href' => '/ivrs', 'icon' => 'fas fa-microphone-alt', 'label' => 'sidebar.item_ivrs', 'show' => $can('ivrs'), 'pages' => ['ivrs.php']],
             ['href' => '/time-conditions', 'icon' => 'fas fa-clock', 'label' => 'sidebar.item_time_conditions', 'show' => $can('time_conditions'), 'pages' => ['time_conditions.php']],

@@ -297,7 +297,7 @@ Some limits:
 
 - **A phone has to reach the server once.** It learns its first address from DHCP, plug and play or a URL you enter; the region's settings arrive with its file.
 - **Outside phones need more than this.** The server's NAT settings, firewall and certificate have to be right too.
-- **Allowed networks stay general.** To give a region its own SIP port, add a transport for it first (*System → Transports*).
+- **Allowed networks stay general.** To give a region its own SIP port, add a transport for it first (*PBX → Transports*).
 - **TCP is written for Yealink, Grandstream, Fanvil, Snom, Cisco SPA and Poly.** NEC and Cisco CallManager phones stay on UDP when TCP is chosen, as their values for it are not confirmed.
 
 ### SIP over TLS on port 443

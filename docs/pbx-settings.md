@@ -1,6 +1,6 @@
 # PBX Settings
 
-**System → PBX Settings** (`/asterisk-settings`, administrators) holds the settings that apply to the
+**PBX → PBX Settings** (`/asterisk-settings`, administrators) holds the settings that apply to the
 whole PBX, one tab per subject. Saving marks the change for **Apply** ([Portal basics](portal.md)),
 unless a tab says otherwise.
 

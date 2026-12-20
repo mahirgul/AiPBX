@@ -88,7 +88,7 @@ Numbers added before 1.3.0 are not reported, so an upgrade sends no old results.
 
 ## 🎛️ Global & Per-Campaign AMD Settings
 
-1. ⚙️ **Global AMD Timings (`System → PBX Settings → AMD`):**
+1. ⚙️ **Global AMD Timings (`PBX → PBX Settings → AMD`):**
    - Configures the 8 parameters passed to Asterisk's `AMD(initial_silence,greeting,after_greeting_silence,total_analysis_time,min_word_length,between_words_silence,maximum_number_of_words,silence_threshold)` application (defaults: `2500,1500,800,5000,100,50,2,256`).
 2. 🤖 **Per-Campaign AMD Toggle & Machine Behavior:**
    - Each campaign can enable or disable AMD independently.

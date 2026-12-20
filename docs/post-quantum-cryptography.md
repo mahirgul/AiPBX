@@ -14,7 +14,7 @@ See also: [Certificates](certificates.md) · [Transports](transports.md) · [Rev
 | **Coturn TURNS** | `turns_tls_policy` | `default` (`no-tlsv1`, `no-tlsv1_1`) | Capability-gated (`tls13_only` enabled only when installed `coturn` supports TLS 1.3; Ubuntu 26.04 `coturn 4.6.1` caps at TLS 1.2) | **Security → Certificates** (`12-coturn.sh`, `aipbx-tls-policy`) |
 | **External Reverse Proxy** | Reads `web_tls_policy` | Follows Web TLS policy | Matching `ssl_ecdh_curve` / `SSLOpenSSLConfCmd Groups` | **Network → Reverse Proxy** (`ReverseProxyService`) |
 | **Global SIP-TLS** | `pjsip_tls_method` | `tlsv1_2` | Optional `tlsv1_2,tlsv1_3` or `tlsv1_3` | **PBX Settings → PJSIP & Net** (`AsteriskSettingsService`) |
-| **Per-Transport SIP-TLS** | `pbx_transports.tls_method` | `NULL` (inherit global) | `tlsv1_3` (`TLSv1.3 (PQC-capable)`) | **System → Transports** (`SyncTransports`) |
+| **Per-Transport SIP-TLS** | `pbx_transports.tls_method` | `NULL` (inherit global) | `tlsv1_3` (`TLSv1.3 (PQC-capable)`) | **PBX → Transports** (`SyncTransports`) |
 | **Remote Encrypted Backups** | `age` identity (`AGE-SECRET-KEY-...`) | Auto-detected (`age >= 1.3.0` → PQ; `1.2.1` → X25519) | `ML-KEM-768 + X25519` (`AGE-SECRET-KEY-PQ-1...`) | **System → Backup & Restore** (`aipbx-backup-storage`) |
 | **WireGuard VPN** | Per-peer `PresharedKey` | Auto-generated 256-bit key | 256-bit symmetric PSK + live rotation | **Network → VPN Server / Client** (`aipbx-vpn`) |
 | **OpenVPN** | `tls-crypt` | Enabled | Symmetric control-channel key wrap | **Network → VPN Server / Client** (`aipbx-vpn`) |
@@ -70,7 +70,7 @@ Desk phones and SIP hardware frequently ship older embedded TLS stacks that only
    - `pjsip_tls_method` in `AsteriskSettingsService` defaults to `tlsv1_2` so existing desk phones continue registering with zero manual changes.
    - Supported values: `tlsv1_2`, `tlsv1_2,tlsv1_3` (mixed), and `tlsv1_3`.
    - Changing the global value sets `transports_changed_at` and prompts **Apply Changes** (Asterisk reload/restart) to rewrite `/etc/asterisk/pbx/pjsip_transports.conf`.
-2. **Per-transport override (`System → Transports`):**
+2. **Per-transport override (`PBX → Transports`):**
    - Custom TLS transports carry an optional `tls_method` column (`pbx_transports.tls_method`, nullable `VARCHAR(16)`).
    - Leave **TLS Method** blank to inherit the global `pjsip_tls_method`, or choose `tlsv1_2`, `tlsv1_2,tlsv1_3`, or `tlsv1_3` (shown as **TLSv1.3 (PQC-capable)** in the portal).
    - `SyncTransports` renders the effective `method=` line into each custom `[transport-*]` section of `/etc/asterisk/pbx/pjsip_transports.conf`, allowing you to run a dedicated `tlsv1_3` TLS transport for modern trunks or softphones without breaking legacy phones on the primary `5061` transport.
