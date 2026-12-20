@@ -18,18 +18,30 @@ priv_fw() {
         case "$sub" in
             overview)
                 # The default zone, the zone of every interface and the rules of those zones.
+                # One firewall-cmd call: each one costs about 0.35 s (Python start-up and
+                # D-Bus), and the Firewall page used to wait for three or more of them.
+                # --list-all-zones prints, zone after zone, the same block as
+                # --zone=ZONE --list-all; the header line of the default zone says "(default".
                 [ $# -eq 0 ] || die "usage: fw overview"
-                def="$(firewall-cmd --get-default-zone)"
-                echo "default $def"
-                declare -A zone_of=()
+                all="$(firewall-cmd --list-all-zones)" || exit 1
+                def=""
                 cur=""
-                while read -r first rest; do
-                    if [ "$first" = "interfaces:" ]; then
-                        for i in $rest; do zone_of[$i]="$cur"; done
-                    elif [ "$first" != "sources:" ]; then
-                        cur="$first"
+                declare -A zone_of=() zone_block=()
+                while IFS= read -r line; do
+                    if [[ "$line" =~ ^([^[:space:]]+)(\ \((.*)\))?$ ]]; then
+                        cur="${BASH_REMATCH[1]}"
+                        [[ "${BASH_REMATCH[3]}" == *default* ]] && def="$cur"
+                        zone_block[$cur]="$line"
+                        continue
                     fi
-                done < <(firewall-cmd --get-active-zones)
+                    [ -n "$cur" ] && [ -n "$line" ] || continue
+                    zone_block[$cur]+=$'\n'"$line"
+                    if [[ "$line" =~ ^[[:space:]]+interfaces:[[:space:]]*(.*)$ ]]; then
+                        for i in ${BASH_REMATCH[1]}; do zone_of[$i]="$cur"; done
+                    fi
+                done <<< "$all"
+                [ -n "$def" ] || die "firewalld reported no default zone"
+                echo "default $def"
                 zones="$def"
                 for d in /sys/class/net/*; do
                     i="${d##*/}"
@@ -40,7 +52,7 @@ priv_fw() {
                 done
                 for z in $(printf '%s\n' $zones | sort -u); do
                     echo "### zone $z"
-                    firewall-cmd --zone="$z" --list-all
+                    printf '%s\n' "${zone_block[$z]}"
                 done
                 ;;
             split)
