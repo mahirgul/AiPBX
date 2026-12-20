@@ -40,6 +40,9 @@ priv_fw() {
                         for i in ${BASH_REMATCH[1]}; do zone_of[$i]="$cur"; done
                     fi
                 done <<< "$all"
+                # Older firewalld (<2.2) omits "(default" from --list-all-zones headers;
+                # fall back to --get-default-zone only when the header did not name it.
+                [ -n "$def" ] || def="$(firewall-cmd --get-default-zone)" || exit 1
                 [ -n "$def" ] || die "firewalld reported no default zone"
                 echo "default $def"
                 zones="$def"
@@ -52,7 +55,11 @@ priv_fw() {
                 done
                 for z in $(printf '%s\n' $zones | sort -u); do
                     echo "### zone $z"
-                    printf '%s\n' "${zone_block[$z]}"
+                    if [ -n "${zone_block[$z]:-}" ]; then
+                        printf '%s\n' "${zone_block[$z]}"
+                    else
+                        firewall-cmd --zone="$z" --list-all
+                    fi
                 done
                 ;;
             split)
