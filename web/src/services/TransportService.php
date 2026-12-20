@@ -16,6 +16,8 @@ final class TransportService
 {
     public const PROTOCOLS = ['udp', 'tcp', 'tls'];
     public const TLS_METHODS = ['', 'tlsv1_2', 'tlsv1_2,tlsv1_3', 'tlsv1_3'];
+    public const CUSTOM_PREFIX = 'custom:';
+    public const DEFAULT_PHONE_SETTING = 'provision_transport';
     private const CHANGED_SETTING = 'transports_changed_at';
 
     /** Ports other services of AiPBX use. Ranges of settings are checked apart. */
@@ -63,6 +65,191 @@ final class TransportService
     public static function custom(): array
     {
         return getDB()->query('SELECT * FROM pbx_transports ORDER BY name')->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /** Stored desk-phone default transport choice ('udp'|'tcp'|'tls'|'custom:<name>'). */
+    public static function defaultPhoneTransport(): string
+    {
+        $val = trim((string) getSystemSetting(self::DEFAULT_PHONE_SETTING, 'udp'));
+        return $val !== '' ? $val : 'udp';
+    }
+
+    /**
+     * Selectable SIP transports for desk-phone provisioning and phone regions
+     * (built-in UDP/TCP/TLS plus custom rows from pbx_transports).
+     *
+     * @return list<array{value: string, name: string, protocol: string, port: int, custom: bool, enabled: bool, label: string}>
+     */
+    public static function sipChoices(bool $onlyEnabled = false, string $includeValue = ''): array
+    {
+        $choices = [];
+        foreach (self::builtin() as $b) {
+            if (!in_array($b['protocol'], self::PROTOCOLS, true)) {
+                continue;
+            }
+            $value = $b['key'];
+            $port = $b['port'] > 0 ? $b['port'] : ($b['protocol'] === 'tls' ? 5061 : 5060);
+            if ($onlyEnabled && !$b['enabled'] && $value !== $includeValue) {
+                continue;
+            }
+            $choices[] = [
+                'value' => $value,
+                'name' => $b['name'],
+                'protocol' => $b['protocol'],
+                'port' => $port,
+                'custom' => false,
+                'enabled' => $b['enabled'],
+                'label' => sprintf('%s (:%d)', strtoupper($b['protocol']), $port),
+            ];
+        }
+        foreach (self::custom() as $c) {
+            $name = (string) ($c['name'] ?? '');
+            $protocol = (string) ($c['protocol'] ?? '');
+            if ($name === '' || !in_array($protocol, self::PROTOCOLS, true)) {
+                continue;
+            }
+            $value = self::CUSTOM_PREFIX . $name;
+            $enabled = !empty($c['is_active']);
+            $port = (int) ($c['port'] ?? 0);
+            if ($onlyEnabled && !$enabled && $value !== $includeValue) {
+                continue;
+            }
+            $choices[] = [
+                'value' => $value,
+                'name' => $name,
+                'protocol' => $protocol,
+                'port' => $port > 0 ? $port : ($protocol === 'tls' ? 5061 : 5060),
+                'custom' => true,
+                'enabled' => $enabled,
+                'label' => sprintf('%s (%s :%d)', $name, strtoupper($protocol), $port),
+            ];
+        }
+        return $choices;
+    }
+
+    /**
+     * Resolves a stored choice ('udp'|'tcp'|'tls'|'custom:<name>') into protocol + port.
+     * Falls back safely to built-in UDP if an unknown or inactive custom transport is referenced.
+     *
+     * @return array{value: string, name: string, protocol: string, port: int, custom: bool, label: string, found: bool}
+     */
+    public static function resolveSipChoice(string $choice): array
+    {
+        $choice = trim($choice);
+        if (in_array($choice, self::PROTOCOLS, true)) {
+            foreach (self::sipChoices(false) as $item) {
+                if ($item['value'] === $choice) {
+                    return [
+                        'value' => $item['value'],
+                        'name' => $item['name'],
+                        'protocol' => $item['protocol'],
+                        'port' => $item['port'],
+                        'custom' => false,
+                        'label' => $item['label'],
+                        'found' => true,
+                    ];
+                }
+            }
+        }
+        if (str_starts_with($choice, self::CUSTOM_PREFIX)) {
+            $name = substr($choice, strlen(self::CUSTOM_PREFIX));
+            foreach (self::sipChoices(true) as $item) {
+                if ($item['custom'] && $item['name'] === $name) {
+                    return [
+                        'value' => $item['value'],
+                        'name' => $item['name'],
+                        'protocol' => $item['protocol'],
+                        'port' => $item['port'],
+                        'custom' => true,
+                        'label' => $item['label'],
+                        'found' => true,
+                    ];
+                }
+            }
+        }
+        $udp = self::sipChoices(false)[0] ?? [
+            'value' => 'udp', 'name' => 'transport-udp', 'protocol' => 'udp', 'port' => 5060, 'label' => 'UDP (:5060)',
+        ];
+        return [
+            'value' => 'udp',
+            'name' => (string) $udp['name'],
+            'protocol' => 'udp',
+            'port' => (int) $udp['port'],
+            'custom' => false,
+            'label' => (string) $udp['label'],
+            'found' => false,
+        ];
+    }
+
+    /** Whether $choice is a valid desk-phone SIP transport choice. */
+    public static function isValidSipChoice(string $choice, bool $allowEmpty = false): bool
+    {
+        $choice = trim($choice);
+        if ($choice === '') {
+            return $allowEmpty;
+        }
+        if (in_array($choice, self::PROTOCOLS, true)) {
+            return true;
+        }
+        if (!str_starts_with($choice, self::CUSTOM_PREFIX)) {
+            return false;
+        }
+        $name = substr($choice, strlen(self::CUSTOM_PREFIX));
+        if ($name === '') {
+            return false;
+        }
+        $stmt = getDB()->prepare('SELECT 1 FROM pbx_transports WHERE name = ? AND is_active = 1 LIMIT 1');
+        $stmt->execute([$name]);
+        return $stmt->fetchColumn() !== false;
+    }
+
+    /** Human-readable label for a stored transport choice (e.g. "office-tls (TLS :5561)" or "UDP (:5060)"). */
+    public static function formatSipChoice(string $choice): string
+    {
+        $resolved = self::resolveSipChoice($choice);
+        return $resolved['label'];
+    }
+
+    /**
+     * Places referencing a custom transport by name (provisioning default and phone regions).
+     *
+     * @return list<string>
+     */
+    private static function customUsage(string $name): array
+    {
+        $ref = self::CUSTOM_PREFIX . $name;
+        $used = [];
+        if (self::defaultPhoneTransport() === $ref) {
+            $used[] = t('phones.settings_title');
+        }
+        try {
+            $stmt = getDB()->prepare('SELECT name FROM pbx_phone_regions WHERE transport = ? ORDER BY name');
+            $stmt->execute([$ref]);
+            foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) ?: [] as $regionName) {
+                $used[] = t('phones.region_title') . ': ' . (string) $regionName;
+            }
+        } catch (\Throwable $e) {
+            // pbx_phone_regions absent in minimal test schemas.
+        }
+        return $used;
+    }
+
+    /** Updates stored references when a custom transport is renamed. */
+    private static function propagateRename(string $oldName, string $newName): void
+    {
+        if ($oldName === '' || $oldName === $newName) {
+            return;
+        }
+        $oldRef = self::CUSTOM_PREFIX . $oldName;
+        $newRef = self::CUSTOM_PREFIX . $newName;
+        if (self::defaultPhoneTransport() === $oldRef) {
+            setSystemSetting(self::DEFAULT_PHONE_SETTING, $newRef);
+        }
+        try {
+            getDB()->prepare('UPDATE pbx_phone_regions SET transport = ? WHERE transport = ?')->execute([$newRef, $oldRef]);
+        } catch (\Throwable $e) {
+            // pbx_phone_regions absent in minimal test schemas.
+        }
     }
 
     /** Whether a transport changed since Asterisk last started. */
@@ -179,6 +366,9 @@ final class TransportService
             if ($key !== 'tcp') {
                 setSystemSetting("pjsip_{$key}_port", (string) $port);
             }
+            if ($enabled && !empty($data['set_default_phone'])) {
+                setSystemSetting(self::DEFAULT_PHONE_SETTING, $key);
+            }
             return self::afterChange("transport-{$key}", $enabled ? $port : 0, $key, 'update', (string) ($data['csrf_token'] ?? ''));
         });
     }
@@ -216,12 +406,26 @@ final class TransportService
             if ($taken || $same->fetchColumn() !== false) {
                 throw new \Exception(t('transports.err_name_taken'));
             }
+            $oldName = '';
             if ($id > 0) {
+                $prev = $db->prepare('SELECT name FROM pbx_transports WHERE id = ?');
+                $prev->execute([$id]);
+                $oldName = (string) ($prev->fetchColumn() ?: '');
+                if ($active === 0 && $oldName !== '') {
+                    $used = self::customUsage($oldName);
+                    if ($used !== []) {
+                        throw new \Exception(sprintf(t('transports.err_in_use'), implode(', ', $used)));
+                    }
+                }
                 $db->prepare('UPDATE pbx_transports SET name = ?, protocol = ?, bind_addr = ?, port = ?, external_address = ?, is_active = ?, verify_server = ?, tls_method = ? WHERE id = ?')
                     ->execute([$name, $protocol, $addr, $port, $external, $active, $verifyServer, $tlsMethod, $id]);
+                self::propagateRename($oldName, $name);
             } else {
                 $db->prepare('INSERT INTO pbx_transports (name, protocol, bind_addr, port, external_address, is_active, verify_server, tls_method) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
                     ->execute([$name, $protocol, $addr, $port, $external, $active, $verifyServer, $tlsMethod]);
+            }
+            if ($active === 1 && !empty($data['set_default_phone'])) {
+                setSystemSetting(self::DEFAULT_PHONE_SETTING, self::CUSTOM_PREFIX . $name);
             }
             return self::afterChange($name, $active ? $port : 0, $protocol, $id > 0 ? 'update' : 'create', (string) ($data['csrf_token'] ?? ''));
         });
@@ -236,6 +440,10 @@ final class TransportService
             $row = $stmt->fetch(PDO::FETCH_ASSOC);
             if (!$row) {
                 throw new \Exception(t('transports.err_missing'));
+            }
+            $used = self::customUsage((string) $row['name']);
+            if ($used !== []) {
+                throw new \Exception(sprintf(t('transports.err_in_use'), implode(', ', $used)));
             }
             $db->prepare('DELETE FROM pbx_transports WHERE id = ?')->execute([(int) $data['id']]);
             self::markChanged((string) $row['name'], 'delete');

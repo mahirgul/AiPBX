@@ -5863,6 +5863,8 @@ return [
     'transports.err_protocol' => 'Изберете UDP, TCP или TLS.',
     'transports.err_external' => 'Въведете валиден публичен адрес.',
     'transports.err_missing' => 'Този транспорт не беше намерен.',
+    'transports.err_in_use' => 'Този транспорт не може да бъде изтрит или изключен, защото се използва от: %s.',
+    'transports.set_default_phone' => 'Задай като транспорт по подразбиране за настолни телефони',
     'transports.field_verify_server' => 'Проверка на сертификата на сървъра (TLS)',
     'extensions.sip_default' => 'По подразбиране',
     'extensions.sip_transport' => 'Транспорт',
