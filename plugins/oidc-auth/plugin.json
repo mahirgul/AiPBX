@@ -236,6 +236,41 @@
             "help_i18n": {
                 "en": "Signing out of AiPBX also ends the session at the identity provider, if its discovery document has an end-session address. Register /login as a post-logout address there."
             }
+        },
+        {
+            "key": "avatar_claim_name",
+            "type": "text",
+            "default": "picture",
+            "label": "Profile Photo Claim Name",
+            "label_i18n": {
+                "tr": "Profil Fotoğrafı Claim Alanı",
+                "en": "Profile Photo Claim Name"
+            },
+            "placeholder": "picture",
+            "help": "OIDC claim containing the user's profile photo URL (default: picture). Supports nested paths like profile.avatar. Leave empty to disable profile photo sync.",
+            "help_i18n": {
+                "tr": "Kullanıcının profil fotoğrafı URL'sini taşıyan OIDC claim adı (varsayılan: picture). profile.avatar gibi iç içe alanları destekler. Boş bırakılırsa fotoğraf senkronizasyonu kapanır.",
+                "en": "OIDC claim containing the user's profile photo URL (default: picture). Supports nested paths like profile.avatar. Leave empty to disable profile photo sync."
+            }
+        },
+        {
+            "key": "avatar_sync_mode",
+            "type": "select",
+            "default": "missing_only",
+            "label": "Profile Photo Sync Mode",
+            "label_i18n": {
+                "tr": "Profil Fotoğrafı Senkronizasyon Modu",
+                "en": "Profile Photo Sync Mode"
+            },
+            "options": {
+                "missing_only": "Only when user has no photo yet",
+                "always": "Update on every sign-in"
+            },
+            "help": "Choose whether to import the IdP photo only when the user has not uploaded one yet, or refresh it on every sign-in. Images are fetched server-side with SSRF guards and stored locally.",
+            "help_i18n": {
+                "tr": "Fotoğrafın yalnızca kullanıcının mevcut profil fotoğrafı yokken mi alınacağını yoksa her girişte mi güncelleneceğini seçin. Görseller sunucu tarafında SSRF korumasıyla indirilip yerelde saklanır.",
+                "en": "Choose whether to import the IdP photo only when the user has not uploaded one yet, or refresh it on every sign-in. Images are fetched server-side with SSRF guards and stored locally."
+            }
         }
     ]
 }

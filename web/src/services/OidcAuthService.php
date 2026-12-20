@@ -1153,6 +1153,34 @@ class OidcAuthService
     }
 
     /**
+     * Synchronizes the user's profile photo from the configured OIDC claim (best-effort).
+     * An empty `avatar_claim_name` setting disables the feature.
+     *
+     * @param array<string, mixed> $claims
+     */
+    public static function syncAvatarFromClaims(int $userId, array $claims): bool
+    {
+        if ($userId <= 0 || $claims === []) {
+            return false;
+        }
+        $settings = self::getSettings();
+        $claimName = trim((string) ($settings['avatar_claim_name'] ?? 'picture'));
+        if ($claimName === '') {
+            return false;
+        }
+
+        require_once __DIR__ . '/SsoAvatarSyncService.php';
+        $source = SsoAvatarSyncService::extractClaimValue($claims, $claimName);
+        if ($source === null) {
+            return false;
+        }
+
+        $mode = trim((string) ($settings['avatar_sync_mode'] ?? SsoAvatarSyncService::MODE_MISSING_ONLY));
+        $trustedOrigin = SsoAvatarSyncService::extractOriginHostPort((string) ($settings['discovery_url'] ?? ''));
+        return SsoAvatarSyncService::syncUserAvatar($userId, $source, $mode, $trustedOrigin);
+    }
+
+    /**
      * Starts a web session for the authenticated user and returns redirect path.
      *
      * @param array<string, mixed> $user
