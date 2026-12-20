@@ -28,6 +28,8 @@ declare(strict_types=1);
 final class AgentInstructions
 {
     public const WORDS = ['transfer', 'http', 'greeting', 'waiting', 'db', 'knowledge', 'pbx', 'barge_in', 'announcements', 'email', 'language'];
+    /** Dynamic placeholders supported by `render_instructions()` in `aipbx_ai/conversation.py`. */
+    public const VARIABLES = ['caller_name', 'caller_id', 'customer_id', 'did', 'date', 'time', 'language'];
     /** Names the model already has as tools. */
     public const RESERVED = ['none', 'knowledge', 'lookup', 'end_call', 'call_transfer', 'get_db_value', 'transfer'];
     public const MAX = ['transfer' => 30, 'http' => 5, 'greeting' => 5, 'waiting' => 5, 'knowledge' => 8, 'db' => 10, 'pbx' => 20,
@@ -315,5 +317,158 @@ final class AgentInstructions
             }
         }
         return $lines ? "\n\n# Actions you can use\n" . implode("\n", $lines) : '';
+    }
+
+    /**
+     * Non-blocking voice-agent prompt hygiene checks (spoken formatting, stray placeholders,
+     * and accidental credentials). Pure and database-free so the portal or CI can run it safely.
+     *
+     * @return list<array{code: string, line: int, detail: string}>
+     */
+    public static function lint(string $instructions): array
+    {
+        $warnings = [];
+        $httpSpans = [];
+        foreach (self::tokens($instructions) as [$start, $end, $word, $parts, $inner]) {
+            $line = substr_count($instructions, "\n", 0, $start) + 1;
+            if ($word === 'http') {
+                $httpSpans[] = [$start, $end];
+                continue;
+            }
+            if ($word !== 'greeting' && $word !== 'waiting') {
+                continue;
+            }
+            $say = trim(explode(',', $inner, $word === 'greeting' ? 4 : 2)[$word === 'greeting' ? 3 : 1] ?? '');
+            if ($say === '') {
+                continue;
+            }
+            if (preg_match('/https?:\/\/\S+/i', $say)) {
+                $warnings[] = ['code' => 'spoken_url', 'line' => $line, 'detail' => $word];
+            }
+            if (preg_match('/\*\*[^*\n]+\*\*|`[^`\n]+`|^\s*[-*•#]\s+/m', $say)) {
+                $warnings[] = ['code' => 'spoken_markdown', 'line' => $line, 'detail' => $word];
+            }
+            if (preg_match('/[\x{1F300}-\x{1FAFF}\x{2600}-\x{27BF}]/u', $say)) {
+                $warnings[] = ['code' => 'spoken_emoji', 'line' => $line, 'detail' => $word];
+            }
+            $limit = $word === 'greeting' ? 180 : 90;
+            if (mb_strlen($say) > $limit) {
+                $warnings[] = ['code' => 'long_spoken_line', 'line' => $line, 'detail' => $word];
+            }
+        }
+
+        // Check for unexpanded double-brace template variables (`{{company_name}}`) or typos in `{var}`.
+        $inHttp = static function (int $pos) use ($httpSpans): bool {
+            foreach ($httpSpans as [$s, $e]) {
+                if ($pos >= $s && $pos < $e) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        if (preg_match_all('/(?<!\\\\)\{\{([^{}\n]{1,40})\}\}/', $instructions, $dm, PREG_OFFSET_CAPTURE)) {
+            foreach ($dm[1] as $idx => $match) {
+                $name = (string) $match[0];
+                $fullOffset = (int) $dm[0][$idx][1];
+                if ($inHttp($fullOffset)) {
+                    continue;
+                }
+                $line = substr_count($instructions, "\n", 0, $fullOffset) + 1;
+                $warnings[] = ['code' => 'unknown_variable', 'line' => $line, 'detail' => '{{' . trim($name) . '}}'];
+            }
+        }
+        if (preg_match_all('/(?<!\\\\)(?<!\{)\{([A-Za-z_][A-Za-z0-9_]{0,39})\}(?!\})/', $instructions, $vm, PREG_OFFSET_CAPTURE)) {
+            foreach ($vm[1] as $idx => $match) {
+                $name = (string) $match[0];
+                $fullOffset = (int) $vm[0][$idx][1];
+                if ($inHttp($fullOffset) || in_array($name, self::VARIABLES, true)) {
+                    continue;
+                }
+                $line = substr_count($instructions, "\n", 0, $fullOffset) + 1;
+                $warnings[] = ['code' => 'unknown_variable', 'line' => $line, 'detail' => '{' . $name . '}'];
+            }
+        }
+
+        // Detect accidentally pasted API keys / bearer tokens in plain instructions.
+        $secretPatterns = [
+            '/\bsk-(?:proj-|live-|test-)?[A-Za-z0-9_-]{20,}\b/',
+            '/\bAIza[0-9A-Za-z_-]{30,}\b/',
+            '/\b(?:ghp|gho|ghu|ghs)_[A-Za-z0-9]{20,}\b/',
+            '/\bAKIA[0-9A-Z]{16}\b/',
+            '/\bBearer\s+[A-Za-z0-9._-]{20,}\b/i',
+        ];
+        foreach (preg_split('/\R/', $instructions) ?: [] as $idx => $lineText) {
+            foreach ($secretPatterns as $pat) {
+                if (preg_match($pat, $lineText)) {
+                    $warnings[] = ['code' => 'possible_secret', 'line' => $idx + 1, 'detail' => 'credential'];
+                    break;
+                }
+            }
+        }
+
+        return $warnings;
+    }
+
+    /**
+     * Reusable telephone-optimized prompt building blocks (inspired by
+     * amitbhakt/voice-agent-prompts, CC-BY-4.0).
+     *
+     * @return array<string, string>
+     */
+    public static function voiceBlocks(string $lang = 'en'): array
+    {
+        $code = strtolower(substr(trim($lang), 0, 2));
+        if ($code === 'tr') {
+            return [
+                'tts_formatting' => "## Konuşma Biçimi\n"
+                    . "- Sadece telefonda söylenecek metni yaz; madde işareti, markdown, emoji veya URL kullanma.\n"
+                    . "- Tarih ve saatleri doğal konuşma dilinde söyle, telefon ve onay kodlarını kısa gruplar halinde oku.\n"
+                    . "- E-posta adreslerini teyit ederken harf/sembol olarak (nokta, et) net oku.",
+                'barge_in_pacing' => "## Konuşma Temposu ve Söz Kesme\n"
+                    . "- Her yanıtı en fazla 1-2 kısa cümlede tut ve aynı anda yalnızca tek soru sor.\n"
+                    . "- Arayan sözünü kestiğinde yarım kalan cümleyi hemen bırak ve yeni söylediğine yanıt ver.\n"
+                    . "- Kısa onaylarda ('tamam', 'hı-hı') kendini tekrar etme; çağrıyı kapatırken yeni soru sorma.",
+                'outbound_objections' => "## Dış Arama İtiraz Yönetimi\n"
+                    . "- 'Şu an müsait değilim': Hemen anlayış göster, tek bir geri arama zamanı öner; istemezse nazikçe kapat.\n"
+                    . "- 'Mail / WhatsApp atın': Memnuniyetle kabul et, iletişim bilgisini bir kez doğrula ve ısrar etmeden kapat.\n"
+                    . "- 'İlgilenmiyorum' veya 'Bir daha aramayın': Tartışma, özür dile, aranmayacağını teyit et ve görüşmeyi sonlandır.",
+                'emergency_red_flags' => "## Acil Durum Önceliği\n"
+                    . "- Acil sağlık, güvenlik veya kritik arıza belirtisi duyduğunda standart akışı hemen durdur ve arayanı acil hatta/yetkiliye yönlendir.",
+            ];
+        }
+        if ($code === 'de') {
+            return [
+                'tts_formatting' => "## Sprechformat\n"
+                    . "- Schreibe nur Text zum Vorlesen: kein Markdown, keine Aufzählungen, keine Emojis und keine URLs.\n"
+                    . "- Sprich Daten und Uhrzeiten natürlich aus und lies Telefonnummern oder Codes in kleinen Gruppen vor.\n"
+                    . "- Bestätige E-Mail-Adressen deutlich gesprochen ('Punkt', 'at').",
+                'barge_in_pacing' => "## Gesprächsfluss & Unterbrechungen\n"
+                    . "- Antworte in 1-2 kurzen Sätzen und stelle immer nur eine Frage pro Zug.\n"
+                    . "- Wenn die anrufende Person dich unterbricht, lass den begonnenen Satz sofort fallen und geh direkt auf sie ein.\n"
+                    . "- Wiederhole dich nicht nach kurzen Bestätigungen ('okay', 'mhm') und stelle beim Auflegen keine neue Frage.",
+                'outbound_objections' => "## Einwandbehandlung (Outbound)\n"
+                    . "- 'Gerade keine Zeit': Respektiere das sofort, biete einen Rückrufzeitpunkt an und beende höflich bei Ablehnung.\n"
+                    . "- 'Bitte per E-Mail': Stimme freundlich zu, bestätige die Adresse einmal und beende ohne Nachfassen.\n"
+                    . "- 'Kein Interesse' / 'Nicht mehr anrufen': Nicht diskutieren, kurz bestätigen und das Gespräch sofort beenden.",
+                'emergency_red_flags' => "## Notfall-Priorität\n"
+                    . "- Bei akuten Notfällen oder kritischen Sicherheitsmeldungen den Standardablauf sofort stoppen und an den Notdienst bzw. zuständigen Kontakt verweisen.",
+            ];
+        }
+        return [
+            'tts_formatting' => "## Spoken Formatting\n"
+                . "- Write only what should be spoken aloud: no markdown, bullet points, emojis, or URLs.\n"
+                . "- Say dates and times naturally, and read phone numbers or confirmation codes in small groups.\n"
+                . "- Confirm email addresses phonetically ('dot', 'at').",
+            'barge_in_pacing' => "## Pacing & Barge-In\n"
+                . "- Keep replies to 1-2 short sentences and ask only one question at a time.\n"
+                . "- If the caller interrupts, drop your unfinished sentence immediately and address what they said.\n"
+                . "- Do not repeat yourself after brief acknowledgements ('okay', 'uh-huh'), and never ask a question while ending the call.",
+            'outbound_objections' => "## Polite Objection Handling\n"
+                . "- 'I am busy': Respect their time immediately, offer one quick callback slot, and close cleanly if declined.\n"
+                . "- 'Just email me': Agree cheerfully, confirm the address once, and end without pitching further.\n"
+                . "- 'Not interested' / 'Do not call again': Do not push back; confirm politely and end the call immediately.",
+            'emergency_red_flags' => "## Emergency Red-Flag Triage\n"
+                . "- If the caller reports an urgent medical, safety, or critical outage red flag, stop routine intake immediately and direct them to emergency help or the designated escalation target.",
+        ];
     }
 }

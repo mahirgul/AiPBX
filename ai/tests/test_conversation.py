@@ -16,12 +16,14 @@ CFG = {"llm_cloud": {"provider": "openai", "api_key": "sk-test-1234567890", "mod
        "tools": [{"name": "order", "description": "order status by order number", "url": "https://crm.example.com/o"}]}
 
 
-def scripted(*answers, seen=None):
+def scripted(*answers, seen=None, bodies=None):
     answers = list(answers)
 
     def post(url, headers, body):
+        if bodies is not None:
+            bodies.append(body)
         if seen is not None:
-            seen.append(body["messages"][0]["content"])
+            seen.append("\n".join(m["content"] for m in body["messages"]))
         return {"choices": [{"message": {"content": json.dumps(answers.pop(0))}}]}
     return post
 
@@ -274,6 +276,26 @@ class StepTest(unittest.TestCase):
         )
         out_bad = conversation.render_instructions("{date}", {"timezone": "Invalid/NoSuchZone"})
         self.assertRegex(out_bad, r"^\d{4}-\d{2}-\d{2}$")
+
+    def test_prompt_parts_splits_static_system_and_dynamic_user_for_caching(self):
+        cfg = dict(CFG, caller_name="Ada", verified_customer="C-9")
+        sys_a, usr_a = conversation.prompt_parts(cfg, [("caller", "Hello")], "en")
+        sys_b, usr_b = conversation.prompt_parts(cfg, [("caller", "Hello"), ("assistant", "Hi!"), ("caller", "Order status?")], "en")
+        # System prefix stays identical across turns so OpenAI/Gemini/Claude prompt caches hit.
+        self.assertEqual(sys_a, sys_b)
+        self.assertIn("We are open 9-18.", sys_a)
+        self.assertIn("one question at a time", sys_a)
+        self.assertIn("never ask a question in the same turn you end the call", sys_a)
+        self.assertNotIn("Caller display name", sys_a)
+        self.assertNotIn("Order status?", sys_a)
+        self.assertIn('Caller display name: "Ada"', usr_a)
+        self.assertIn("Caller: Order status?", usr_b)
+
+        bodies = []
+        conversation.next_step(cfg, [("caller", "hi")], "en", lambda *a: "", post=scripted({"action": "reply", "say": "Hi."}, bodies=bodies))
+        self.assertEqual([m["role"] for m in bodies[0]["messages"]], ["system", "user"])
+        self.assertIn("We are open 9-18.", bodies[0]["messages"][0]["content"])
+        self.assertIn("Caller: hi", bodies[0]["messages"][1]["content"])
 
 
 if __name__ == "__main__":
