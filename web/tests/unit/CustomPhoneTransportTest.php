@@ -45,6 +45,7 @@ final class CustomPhoneTransportTest extends TestCase
     {
         $db = getDB();
         $db->exec("DELETE FROM pbx_phones WHERE mac = '" . self::TEST_MAC . "'");
+        $db->exec("DELETE FROM sip WHERE id = '7981'");
         $db->exec("DELETE FROM sys_users WHERE username = '" . self::TEST_USER . "'");
         $db->exec("DELETE FROM pbx_phone_regions WHERE name LIKE 'zz_tr_%'");
         $db->exec("DELETE FROM pbx_transports WHERE name LIKE 'zz-%'");

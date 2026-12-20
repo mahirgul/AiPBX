@@ -31,6 +31,7 @@ final class CiscoCallManagerTemplateTest extends TestCase
     protected function tearDown(): void
     {
         putenv('AIPBX_TFTP_DIR');
+        putenv('PORTAL_DOMAIN');
     }
 
     private function context(string $model = 'cisco-cm-7962g', array $keys = []): array
@@ -301,6 +302,7 @@ final class CiscoCallManagerTemplateTest extends TestCase
         $db->exec('DELETE FROM pbx_phone_fetch_log');
         $db->exec('DELETE FROM pbx_phones_waiting');
         $db->exec('DELETE FROM pbx_phones');
+        $db->exec("DELETE FROM sip WHERE id = '" . self::EXT . "'");
         $db->exec("DELETE FROM sys_users WHERE username = 'cmtest'");
         $db->exec("DELETE FROM sys_settings WHERE setting_key LIKE 'provision\\_%'");
     }
