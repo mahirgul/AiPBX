@@ -23,6 +23,8 @@
   "settings.role_claim_name.help": "Optionaler JWT-/UserInfo-Claim-Name mit Benutzerrollen oder Gruppen für die Rollenzuordnung.",
   "settings.admin_role_value.label": "Admin-Rollen-Übereinstimmungswert",
   "settings.admin_role_value.help": "Wenn der Rollen-/Gruppen-Claim diesen Wert enthält, erhält der Benutzer die Rolle 'admin'.",
+  "settings.extension_claim_name.label": "Claim für die Nebenstelle",
+  "settings.extension_claim_name.help": "Optionaler Claim mit der Nebenstellennummer des Benutzers (3 bis 6 Ziffern). Ein Benutzer, der bei seiner ersten Anmeldung angelegt wird, erhält diese Nebenstelle. Ein bestehender Benutzer behält seine Nebenstelle und wird bei der Anmeldung gewarnt, wenn der Claim abweicht. Fordern Sie den Scope, der den Claim enthält, unter Scopes an.",
   "settings.custom_redirect_uri.label": "Benutzerdefinierte Redirect-URI (Optional)",
   "settings.custom_redirect_uri.help": "Überschreibt die automatisch erkannte Redirect-URI (nützlich hinter Reverse-Proxies oder Load-Balancern).",
   "settings.single_logout.label": "Single Logout",

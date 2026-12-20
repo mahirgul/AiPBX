@@ -23,6 +23,8 @@
   "settings.role_claim_name.help": "Kullanıcı gruplarını veya rollerini içeren opsiyonel claim adı (ör. roles, groups).",
   "settings.admin_role_value.label": "Admin Rolü Eşleşme Değeri",
   "settings.admin_role_value.help": "Kullanıcının claim listesi bu değeri içeriyorsa 'admin' rolü atanır.",
+  "settings.extension_claim_name.label": "Dahili Numara Claim Alanı",
+  "settings.extension_claim_name.help": "Kullanıcının dahili numarasını (3-6 hane) içeren opsiyonel claim. İlk girişte oluşturulan kullanıcıya bu dahili atanır. Mevcut kullanıcının dahilisi değişmez; claim farklıysa girişte uyarılır. Claim'i taşıyan scope'u Scopes alanına ekleyin.",
   "settings.custom_redirect_uri.label": "Özel Yönlendirme Adresi (Opsiyonel)",
   "settings.custom_redirect_uri.help": "Otomatik hesaplanan geri dönüş adresini geçersiz kılmak için (ters vekil / load balancer arkasındayken).",
   "settings.single_logout.label": "Tek Noktadan Çıkış (Single Logout)",
