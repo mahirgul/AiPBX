@@ -130,13 +130,57 @@ def clean_values(data):
     return values
 
 
-def lookup_url(url, caller, did, app):
+def lookup_url(url, caller, did, app, query=None):
     parts = urllib.parse.urlsplit(url)
-    query = [(k, v) for k, v in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
-             if k not in ("caller", "did", "app")]
-    query += [("caller", caller), ("did", did), ("app", str(app))]
-    return urllib.parse.urlunsplit((parts.scheme, parts.netloc, parts.path or "/",
-                                    urllib.parse.urlencode(query), ""))
+    ctx = {"caller": str(caller or ""), "did": str(did or ""), "app": str(app)}
+    query_dict = None
+    query_str = ""
+    if query is not None:
+        if isinstance(query, dict):
+            query_dict = query
+            query_str = json.dumps(query, ensure_ascii=False)
+        else:
+            query_str = str(query)
+            if query_str.strip().startswith("{"):
+                try:
+                    parsed = json.loads(query_str)
+                    if isinstance(parsed, dict):
+                        query_dict = parsed
+                except ValueError:
+                    pass
+
+    used_query_placeholder = False
+
+    def _resolve(name):
+        nonlocal used_query_placeholder
+        if name in ctx:
+            return ctx[name]
+        if query is None:
+            return None
+        used_query_placeholder = True
+        if query_dict is not None and name in query_dict:
+            return "" if query_dict[name] is None else str(query_dict[name])
+        return query_str
+
+    def _sub_path(match):
+        val = _resolve(match.group(1))
+        return match.group(0) if val is None else urllib.parse.quote(val, safe="")
+
+    def _sub_query(match):
+        val = _resolve(match.group(1))
+        return match.group(0) if val is None else val
+
+    path = _PLACEHOLDER.sub(_sub_path, parts.path or "/")
+    pairs = []
+    for k, v in urllib.parse.parse_qsl(parts.query, keep_blank_values=True):
+        if k in ("caller", "did", "app"):
+            continue
+        pairs.append((k, _PLACEHOLDER.sub(_sub_query, v)))
+    pairs += [("caller", caller), ("did", did), ("app", str(app))]
+    if query is not None and not used_query_placeholder:
+        pairs.append(("q", query_str))
+    return urllib.parse.urlunsplit((parts.scheme, parts.netloc, path,
+                                    urllib.parse.urlencode(pairs), ""))
 
 
 def fetch_values(url, timeout=LOOKUP_TIMEOUT):

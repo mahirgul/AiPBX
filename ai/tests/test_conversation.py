@@ -139,11 +139,20 @@ class StepTest(unittest.TestCase):
         self.assertIn("Speak fr,", conversation.prompt(CFG, [], "fr"), "an unknown code is not turned into Turkish")
 
     def test_database_lookup_requires_registered_id_and_exact_parameters(self):
-        cfg = dict(CFG, db_queries=[{"id": "query1", "description": "Payment status", "params": ["invoice_no"]}])
+        cfg = dict(CFG, db_queries=[
+            {"id": "query1", "description": "Payment status", "params": ["invoice_no"]},
+            {"id": "query0", "description": "Balance", "params": []},
+        ])
         step = {"action": "lookup", "tool": "get_db_value", "query_id": "query1", "params": {"invoice_no": "0042"}}
         parsed = conversation.parse_step(json.dumps(step), cfg)
         self.assertEqual(parsed["query"]["params"], {"invoice_no": "0042"})
-        for bad in (dict(step, query_id="query2"), dict(step, params={"invoice_no": 42}),
+        # Scalar values coerce safely to strings; omitted params defaults to {} for 0-param queries.
+        coerced = conversation.parse_step(json.dumps(dict(step, params={"invoice_no": 42})), cfg)
+        self.assertEqual(coerced["query"]["params"], {"invoice_no": "42"})
+        no_params = conversation.parse_step(json.dumps({"action": "lookup", "tool": "get_db_value", "query_id": "query0"}), cfg)
+        self.assertEqual(no_params["query"], {"query_id": "query0", "params": {}})
+        for bad in (dict(step, query_id="query2"), dict(step, params={"invoice_no": ["42"]}),
+                    dict(step, params={"invoice_no": None}),
                     dict(step, params={"invoice_no": "0042", "verified_customer_id": "42"})):
             with self.assertRaises(cloud_llm.CloudLlmError):
                 conversation.parse_step(json.dumps(bad), cfg)

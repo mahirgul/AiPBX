@@ -125,8 +125,8 @@ class TtsSettingsTest(unittest.TestCase):
                 "lang": "en",
             })
         self.assertEqual(resolved["api_key"], KEY)
-        self.assertEqual(resolved["model"], "tts-app")
-        self.assertEqual(resolved["voice"], "alloy")
+        self.assertEqual(resolved["model"], "gpt-4.1")
+        self.assertEqual(resolved["voice"], "nova")
         self.assertEqual(resolved["lang"], "en")
 
 

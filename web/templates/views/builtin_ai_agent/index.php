@@ -70,10 +70,11 @@ $agentLang = (string) ($edit['language'] ?? $edit['stt_lang'] ?? '');           
 $agentLang = isset($languages[$agentLang]) ? $agentLang : CloudAiService::language('');
 [$srcTargets, $srcQueries, $srcBases, $srcPbx, $srcLangs] = BuiltinAiAgentService::instructionSources();
 $typeNames = ['extension' => t('builtin_ai_agent.tt_extension'), 'queue' => t('builtin_ai_agent.tt_queue'), 'ring_group' => t('builtin_ai_agent.tt_ring_group')];
-$targetOptions = [];                                   // what the transfer picker inserts: 1001, queue:<id>, group:<id>
+$targetOptions = [];                                   // what the transfer picker inserts: extension:<id>, queue:<id>, group:<id>
 foreach ($srcTargets as $type => $list) {
+    $prefix = match ($type) { 'extension' => 'extension:', 'queue' => 'queue:', default => 'group:' };
     foreach ($list as $id => $name) {
-        $targetOptions[] = ['value' => ($type === 'extension' ? '' : ($type === 'queue' ? 'queue:' : 'group:')) . $id, 'label' => $typeNames[$type] . ' · ' . $name];
+        $targetOptions[] = ['value' => $prefix . $id, 'label' => $typeNames[$type] . ' · ' . $name];
     }
 }
 $palette = ['targets' => $srcTargets, 'queries' => $srcQueries, 'bases' => array_map(static fn ($b) => $b['description'], $srcBases),
@@ -227,7 +228,9 @@ $instrValue = array_key_exists('instructions', $edit) ? (string) $edit['instruct
                  data-title="<?php echo h(t('builtin_ai_agent.found_title')); ?>" data-none="<?php echo h(t('builtin_ai_agent.found_none')); ?>"
                  data-unknown="<?php echo h(t('builtin_ai_agent.why_target')); ?>" data-ambiguous="<?php echo h(t('builtin_ai_agent.why_ambiguous')); ?>"
                  data-format="<?php echo h(t('builtin_ai_agent.why_format')); ?>" data-name="<?php echo h(t('builtin_ai_agent.why_name')); ?>"
-                 data-reserved="<?php echo h(t('builtin_ai_agent.why_reserved')); ?>" data-language="<?php echo h(t('builtin_ai_agent.why_language')); ?>"
+                 data-reserved="<?php echo h(t('builtin_ai_agent.why_reserved')); ?>" data-duplicate="<?php echo h(t('builtin_ai_agent.why_duplicate')); ?>"
+                 data-limit="<?php echo h(t('builtin_ai_agent.why_limit')); ?>" data-url="<?php echo h(t('builtin_ai_agent.why_url')); ?>"
+                 data-description="<?php echo h(t('builtin_ai_agent.why_description')); ?>" data-language="<?php echo h(t('builtin_ai_agent.why_language')); ?>"
                  data-email="<?php echo h(t('builtin_ai_agent.why_email')); ?>"
                  data-unknown-item="<?php echo h(t('builtin_ai_agent.why_unknown')); ?>" data-line="<?php echo h(t('builtin_ai_agent.found_line')); ?>"></div>
         </div>
@@ -383,7 +386,7 @@ $resultClass = static fn (string $r, bool $notes): string => match (true) {
                 <?php endif; ?>
                 <?php if ($late > 0): ?><br><span class="u-danger"><?php echo h(sprintf(t('builtin_ai_agent.calls_late'), $late, (int) ($c['max_late_ms'] ?? 0), (int) ($c['resyncs'] ?? 0))); ?></span><?php endif; ?>
             </td>
-            <td class="u-fs-12"><?php echo h(implode(' · ', array_map('strval', (array) ($c['transcripts'] ?? []))) ?: '—'); ?></td>
+            <td class="u-fs-12"><?php echo h(implode(' · ', array_map(static fn ($t): string => PrivacyService::redactTranscriptIfEnabled((string) $t), (array) ($c['transcripts'] ?? []))) ?: '—'); ?></td>
             <td class="u-fs-12"><?php foreach ($notes as $n): ?><div class="u-danger"><?php echo h(($n[0] ?? 0) . ' s: ' . ($n[1] ?? '')); ?></div><?php endforeach; ?><?php echo $notes ? '' : '—'; ?></td>
             <td class="u-ta-right"><?php if (preg_match('/^[0-9a-f-]{36}$/', (string) ($c['uuid'] ?? ''))): ?><a href="/ai-agent?diag=<?php echo h($c['uuid']); ?>" class="btn btn-icon btn-secondary btn-sm" title="<?php echo h(t('builtin_ai_agent.calls_report_help')); ?>"><i class="fas fa-file-arrow-down"></i></a><?php endif; ?></td>
         </tr>

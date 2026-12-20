@@ -11,11 +11,13 @@ import json
 import logging
 import os
 import socket
+import ssl
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from dataclasses import dataclass
 from typing import Any
 
@@ -25,6 +27,7 @@ log = logging.getLogger("aipbx_ai.ari")
 
 # How long a new external media channel may take to enter Stasis before the caller goes back to the dialplan.
 JOIN_TIMEOUT = 3.0
+MAX_DTMF_LENGTH = 32
 
 
 class AriError(RuntimeError):
@@ -124,6 +127,7 @@ class AriClient:
         transport: str = "tcp",
         channel_id: str = "",
         data: str = "",
+        app_args: str = "",
     ) -> dict[str, Any]:
         params: dict[str, Any] = {
             "app": app,
@@ -136,6 +140,8 @@ class AriClient:
             params["channelId"] = channel_id
         if data:
             params["data"] = data
+        if app_args:
+            params["appArgs"] = app_args
         res = self.request("POST", "/channels/externalMedia", params=params)
         return res if isinstance(res, dict) else {}
 
@@ -146,6 +152,7 @@ class AriClient:
         app_args: str = "",
         caller_id: str = "",
         timeout: int = 30,
+        channel_id: str = "",
     ) -> dict[str, Any]:
         params: dict[str, Any] = {
             "endpoint": endpoint,
@@ -156,6 +163,8 @@ class AriClient:
             params["appArgs"] = app_args
         if caller_id:
             params["callerId"] = caller_id
+        if channel_id:
+            params["channelId"] = channel_id
         res = self.request("POST", "/channels", params=params)
         return res if isinstance(res, dict) else {}
 
@@ -171,6 +180,8 @@ class AriClient:
         clean = "".join(ch for ch in str(dtmf or "") if ch in "0123456789*#ABCDwW")
         if not clean:
             raise AriError("empty DTMF sequence")
+        if len(clean) > MAX_DTMF_LENGTH:
+            raise AriError(f"DTMF sequence exceeds {MAX_DTMF_LENGTH} characters")
         between = max(50, min(500, int(between)))
         duration = max(50, min(500, int(duration)))
         buf: list[str] = []
@@ -225,6 +236,8 @@ class AriSessionManager:
         self._pending_xfers: dict[str, dict[str, Any]] = {}
         # external media channels created but not yet in Stasis: ext id -> (bridge, call uuid, caller, timer)
         self._pending_join: dict[str, tuple[str, str, str, Any]] = {}
+        self._transferred_bridges: dict[str, set[str]] = {}
+        self._xfer_bridge_by_ch: dict[str, str] = {}
         self.on_dtmf: Any = None
         self.on_error: Any = None      # (call_uuid, text): shown in the call log
         self.outbound_navigator: Any = None
@@ -244,8 +257,8 @@ class AriSessionManager:
 
     def send_dtmf_for_call(self, call_uuid_or_channel: str, dtmf: str, between: int = 100, duration: int = 100) -> bool:
         with self._lock:
-            state = self._by_uuid.get(call_uuid_or_channel)
-            target = state.caller_channel_id if state is not None else call_uuid_or_channel
+            state = self._by_uuid.get(call_uuid_or_channel) or self._by_caller.get(call_uuid_or_channel)
+            target = state.caller_channel_id if state is not None else ""
         if not target:
             return False
         self.client.send_dtmf(target, dtmf, between=between, duration=duration)
@@ -258,21 +271,24 @@ class AriSessionManager:
             if state is not None:
                 self._by_caller.pop(state.caller_channel_id, None)
                 self._ext_channels.discard(state.ext_channel_id)
-        if state is None:
+                pending = self._pending_join.pop(state.ext_channel_id, None)
+            else:
+                pending = None
+        if pending is not None:
+            pending[3].cancel()
+        if state is None or state.transferred:
             return False
-        if state.transferred:
+        try:
+            self.client.remove_channel(state.bridge_id, state.caller_channel_id)
+        except AriError:
+            pass
+        try:
+            self.client.add_channel(target_bridge_id, state.caller_channel_id)
+        except AriError as e:
+            log.warning("rebridge_caller(%s -> %s) failed: %s", call_uuid, target_bridge_id, e)
+            self._teardown_bridge_and_ext(state)
             return False
-        for fn in (
-            lambda: self.client.remove_channel(state.bridge_id, state.caller_channel_id),
-            lambda: self.client.add_channel(target_bridge_id, state.caller_channel_id),
-            lambda: self.client.remove_channel(state.bridge_id, state.ext_channel_id),
-            lambda: self.client.hangup(state.ext_channel_id),
-            lambda: self.client.destroy_bridge(state.bridge_id),
-        ):
-            try:
-                fn()
-            except AriError:
-                pass
+        self._teardown_bridge_and_ext(state)
         return True
 
     def handle_event(self, event: dict[str, Any]) -> None:
@@ -328,7 +344,14 @@ class AriSessionManager:
                 self.outbound_navigator.on_ari_event(event)
             return
 
-        if args and args[0] == "ext":
+        if "ext_media" in args or (args and args[0] == "ext"):
+            return
+
+        ch_name = str(ch.get("name") or "")
+        if ch_name.startswith(("AudioSocket/", "UnicastRTP/")):
+            return
+
+        if not args:
             return
 
         app_id = args[0] if len(args) >= 1 else ""
@@ -358,6 +381,8 @@ class AriSessionManager:
         try:
             self.client.add_channel(bridge_id, caller_channel_id)
 
+            with self._lock:
+                self._ext_channels.add(call_uuid)
             ext = self.client.external_media(
                 app=self.app_name,
                 external_host=f"{self.audiosocket_host}:{self.audiosocket_port}",
@@ -366,6 +391,7 @@ class AriSessionManager:
                 transport="tcp",
                 channel_id=call_uuid,
                 data=call_uuid,
+                app_args="ext_media",
             )
             ext_id = str(ext.get("id") or call_uuid)
             state = AriCallState(
@@ -387,9 +413,12 @@ class AriSessionManager:
                 with self._lock:
                     self._by_uuid.pop(call_uuid, None)
                     self._by_caller.pop(caller_channel_id, None)
+                    self._ext_channels.discard(call_uuid)
                     self._ext_channels.discard(state.ext_channel_id)
                 self._teardown_bridge_and_ext(state)
             else:
+                with self._lock:
+                    self._ext_channels.discard(call_uuid)
                 try:
                     self.client.destroy_bridge(bridge_id)
                 except AriError:
@@ -463,6 +492,7 @@ class AriSessionManager:
         ch_id = str(ch.get("id") or "")
         if not ch_id:
             return
+        self._cleanup_transferred_channel(ch_id, hangup_peers=False)
         self._cleanup_by_channel(ch_id)
 
     def _on_channel_destroyed(self, event: dict[str, Any]) -> None:
@@ -474,10 +504,39 @@ class AriSessionManager:
             self.outbound_navigator.on_ari_event(event)
         with self._lock:
             for pending in self._pending_xfers.values():
-                if pending.get("originated_id") == ch_id and not pending.get("answered"):
+                ids = pending.get("originated_ids") or ()
+                if (pending.get("originated_id") == ch_id or ch_id in ids) and not pending.get("answered"):
                     pending["failed"] = True
                     pending["event"].set()
+        self._cleanup_transferred_channel(ch_id, hangup_peers=True)
         self._cleanup_by_channel(ch_id)
+
+    def _cleanup_transferred_channel(self, ch_id: str, hangup_peers: bool = False) -> None:
+        peers: list[str] = []
+        destroy_bridge_id = ""
+        with self._lock:
+            bridge_id = self._xfer_bridge_by_ch.pop(ch_id, None)
+            if bridge_id is None:
+                return
+            members = self._transferred_bridges.get(bridge_id)
+            if members is not None:
+                members.discard(ch_id)
+                if hangup_peers or not members:
+                    peers = list(members)
+                    for peer in peers:
+                        self._xfer_bridge_by_ch.pop(peer, None)
+                    self._transferred_bridges.pop(bridge_id, None)
+                    destroy_bridge_id = bridge_id
+        for peer in peers:
+            try:
+                self.client.hangup(peer)
+            except AriError:
+                pass
+        if destroy_bridge_id:
+            try:
+                self.client.destroy_bridge(destroy_bridge_id)
+            except AriError:
+                pass
 
     def _cleanup_by_channel(self, ch_id: str) -> None:
         with self._lock:
@@ -517,6 +576,11 @@ class AriSessionManager:
             if state is not None:
                 self._by_caller.pop(state.caller_channel_id, None)
                 self._ext_channels.discard(state.ext_channel_id)
+                pending = self._pending_join.pop(state.ext_channel_id, None)
+            else:
+                pending = None
+        if pending is not None:
+            pending[3].cancel()
         if state is None:
             return False
         if state.transferred:
@@ -543,14 +607,23 @@ class AriSessionManager:
         timeout: int = 30,
     ) -> bool:
         """Warm/announced transfer keeping AI on the line if target does not answer."""
+        orig_ch_id = f"xfer-{uuid.uuid4().hex}"
         with self._lock:
             state = self._by_uuid.get(call_uuid)
             if state is None:
                 return False
             ev = threading.Event()
-            pending: dict[str, Any] = {"event": ev, "answered": False, "failed": False, "channel_id": "", "originated_id": ""}
+            pending: dict[str, Any] = {
+                "event": ev,
+                "answered": False,
+                "failed": False,
+                "channel_id": "",
+                "originated_id": orig_ch_id,
+                "originated_ids": {orig_ch_id},
+            }
             self._pending_xfers[call_uuid] = pending
 
+        target_ch = ""
         try:
             orig = self.client.originate(
                 endpoint=endpoint,
@@ -558,9 +631,13 @@ class AriSessionManager:
                 app_args=f"xfer,{call_uuid}",
                 caller_id=caller_id,
                 timeout=timeout,
+                channel_id=orig_ch_id,
             )
-            with self._lock:
-                pending["originated_id"] = str(orig.get("id") or "")
+            returned_id = str(orig.get("id") or "")
+            if returned_id:
+                with self._lock:
+                    pending["originated_id"] = returned_id
+                    pending["originated_ids"].add(returned_id)
             ev.wait(timeout=float(timeout) + 2.0)
             if not pending["answered"] or pending["failed"] or not pending["channel_id"]:
                 return False
@@ -578,20 +655,87 @@ class AriSessionManager:
                 self._by_uuid.pop(call_uuid, None)
                 self._by_caller.pop(state.caller_channel_id, None)
                 self._ext_channels.discard(state.ext_channel_id)
+                pending_join = self._pending_join.pop(state.ext_channel_id, None)
+                self._transferred_bridges[state.bridge_id] = {state.caller_channel_id, target_ch}
+                self._xfer_bridge_by_ch[state.caller_channel_id] = state.bridge_id
+                self._xfer_bridge_by_ch[target_ch] = state.bridge_id
+            if pending_join is not None:
+                pending_join[3].cancel()
             try:
                 self.client.remove_channel(state.bridge_id, state.ext_channel_id)
+            except AriError:
+                pass
+            try:
                 self.client.hangup(state.ext_channel_id)
             except AriError:
                 pass
             return True
         except AriError as e:
             log.warning("transfer_with_announce(%s -> %s) failed: %s", call_uuid, endpoint, e)
+            if target_ch:
+                try:
+                    self.client.hangup(target_ch)
+                except AriError:
+                    pass
             return False
         finally:
             with self._lock:
                 self._pending_xfers.pop(call_uuid, None)
 
+    def cancel_pending(self) -> None:
+        """Cancels pending-join timers and wakes pending transfer waiters on WS drop."""
+        with self._lock:
+            pending_joins = list(self._pending_join.values())
+            self._pending_join.clear()
+            for pending in self._pending_xfers.values():
+                if not pending.get("answered"):
+                    pending["failed"] = True
+                    pending["event"].set()
+        for pending in pending_joins:
+            pending[3].cancel()
+
+    def cleanup_stale(self) -> None:
+        """Cleans up stale pending timers and orphaned channel/bridge mappings after WS reconnect."""
+        self.cancel_pending()
+        if not hasattr(self.client, "list_channels"):
+            return
+        try:
+            live_ids = {str(ch.get("id") or "") for ch in self.client.list_channels() if isinstance(ch, dict)}
+        except AriError:
+            return
+        stale_states: list[AriCallState] = []
+        stale_bridges: list[str] = []
+        with self._lock:
+            for uid, state in list(self._by_uuid.items()):
+                if state.caller_channel_id not in live_ids:
+                    self._by_uuid.pop(uid, None)
+                    self._by_caller.pop(state.caller_channel_id, None)
+                    self._ext_channels.discard(state.ext_channel_id)
+                    stale_states.append(state)
+            for ext_id in list(self._ext_channels):
+                if ext_id not in live_ids:
+                    self._ext_channels.discard(ext_id)
+            for bid, members in list(self._transferred_bridges.items()):
+                alive = {m for m in members if m in live_ids}
+                if not alive:
+                    for m in members:
+                        self._xfer_bridge_by_ch.pop(m, None)
+                    self._transferred_bridges.pop(bid, None)
+                    stale_bridges.append(bid)
+                elif alive != members:
+                    for dead in members - alive:
+                        self._xfer_bridge_by_ch.pop(dead, None)
+                    self._transferred_bridges[bid] = alive
+        for state in stale_states:
+            self._teardown_bridge_and_ext(state)
+        for bid in stale_bridges:
+            try:
+                self.client.destroy_bridge(bid)
+            except AriError:
+                pass
+
     def release_all(self) -> None:
+        self.cancel_pending()
         with self._lock:
             uuids = list(self._by_uuid.keys())
         for u in uuids:
@@ -642,6 +786,12 @@ class AriRunner:
         path = f"{base_path}/events?{q}"
         key = base64.b64encode(os.urandom(16)).decode("ascii")
         sock = socket.create_connection((host, port), timeout=5.0)
+        if parsed.scheme == "https":
+            try:
+                sock = ssl.create_default_context().wrap_socket(sock, server_hostname=host)
+            except Exception:
+                sock.close()
+                raise
         req = (
             f"GET {path} HTTP/1.1\r\n"
             f"Host: {host}:{port}\r\n"
@@ -662,11 +812,17 @@ class AriRunner:
 
     def _run(self) -> None:
         backoff = 1.0
+        reconnecting = False
         while not self._stop.is_set():
+            connected_now = False
             try:
                 self._sock = self._connect_ws()
+                connected_now = True
                 backoff = 1.0
                 log.info("ARI WebSocket connected (%s, app=%s)", self.base_url, self.manager.app_name)
+                if reconnecting:
+                    self.manager.cleanup_stale()
+                reconnecting = True
                 while not self._stop.is_set():
                     try:
                         opcode, payload = self._reader.read_frame()
@@ -678,11 +834,15 @@ class AriRunner:
                         _ws_send_pong(self._sock, payload)
                         continue
                     if opcode == 0x1:
-                        ev = json.loads(payload.decode("utf-8"))
+                        try:
+                            ev = json.loads(payload.decode("utf-8"))
+                        except (UnicodeDecodeError, json.JSONDecodeError):
+                            log.warning("ARI WebSocket received invalid JSON frame")
+                            continue
                         if isinstance(ev, dict):
                             try:
                                 self.manager.handle_event(ev)
-                            except AriError:
+                            except Exception:  # noqa: BLE001
                                 log.exception("ARI event handling failed: %s", ev.get("type"))
             except Exception as e:
                 if not self._stop.is_set():
@@ -694,6 +854,8 @@ class AriRunner:
                     except OSError:
                         pass
                     self._sock = None
+                if connected_now and not self._stop.is_set():
+                    self.manager.cancel_pending()
             if not self._stop.is_set():
                 self._stop.wait(backoff)
                 backoff = min(backoff * 2.0, 15.0)

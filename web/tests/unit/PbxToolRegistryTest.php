@@ -74,7 +74,8 @@ final class PbxToolRegistryTest extends TestCase
 
         $tr = PbxToolRegistry::execute('transfer_call', ['target' => '7891', 'announce' => 'Ali arıyor']);
         $this->assertTrue($tr['ok']);
-        $this->assertSame('PJSIP/7891', $tr['action']['endpoint'] ?? null);
+        $this->assertSame('PJSIP/7891-sip', $tr['action']['endpoint'] ?? null);
+        $this->assertSame('ext:7891', $tr['action']['route_id'] ?? null);
 
         $unconfirmed = PbxToolRegistry::execute('leave_message', ['recipient' => '7891', 'message' => 'Beni ara', 'confirmed' => false]);
         $this->assertFalse($unconfirmed['ok']);
@@ -94,7 +95,7 @@ final class PbxToolRegistryTest extends TestCase
 
         // Writing the value the row already holds is a success, not
         // "Extension not found" (the old UPDATE inspected rowCount()).
-        $pending = $db->query("SELECT revision FROM sys_pending_sync WHERE domain = 'extensions' AND entity_type = 'extension' AND entity_id = '7891'");
+        $pending = $db->query("SELECT revision FROM sys_pending_sync WHERE domain = 'general_dialplan' AND entity_type = 'extension' AND entity_id = '7891'");
         $revision = $pending->fetchColumn();
         $this->assertNotFalse($revision);
         $sameDnd = PbxToolRegistry::execute('set_dnd', ['extension' => '7891', 'enabled' => false, 'confirmed' => true], ['caller' => '7891', 'auth_ext' => '7891']);

@@ -36,7 +36,7 @@ class SecretReferencesTest(unittest.TestCase):
         self.assertEqual((out['tts_cloud']['voice'], out['tts_cloud']['format']), ('nova', 'wav'))
 
     def test_resolved_credential_takes_the_account_settings(self):
-        state = {'ok': True, 'credential': {'provider': 'openai', 'api_key': 'first', 'model': 'old'}}
+        state = {'ok': True, 'credential': {'provider': 'openai', 'api_key': 'first', 'model': 'gpt-4.1-fresh'}}
         class Handler(socketserver.StreamRequestHandler):
             def handle(self):
                 self.rfile.readline()
@@ -47,10 +47,20 @@ class SecretReferencesTest(unittest.TestCase):
             threading.Thread(target=server.serve_forever, daemon=True).start()
             try:
                 with patch.dict(os.environ, {'AIPBX_AI_RESOLVER_SOCKET': path}):
-                    got = resolve({'provider': 'openai', 'secret_ref': 'app:7:llm:openai', 'model': 'gpt-4.1'})
+                    got = resolve({
+                        'provider': 'openai',
+                        'secret_ref': 'app:7:llm:openai',
+                        'model': 'stale-disk-model',
+                        'temperature': 0.4,
+                        'lang': 'en',
+                        'keyterms': ['destek'],
+                    })
             finally:
                 server.shutdown(); server.server_close()
-        self.assertEqual((got['api_key'], got['model']), ('first', 'gpt-4.1'))
+        # Fresh broker account SETTINGS win over stale disk copies; unset broker settings fall back to disk;
+        # per-call CALL_KEYS (lang, keyterms) always win.
+        self.assertEqual((got['api_key'], got['model'], got['temperature'], got['lang'], got['keyterms']),
+                         ('first', 'gpt-4.1-fresh', 0.4, 'en', ['destek']))
 
     def test_realtime_secret_ref_and_settings_preserved(self):
         cfg = {'provider': 'google_ai', 'secret_ref': 'app:7:realtime:google_ai'}

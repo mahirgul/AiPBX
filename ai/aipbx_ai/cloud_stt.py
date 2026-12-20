@@ -10,16 +10,16 @@ The key is stored with the app config ($AIPBX_AI_DATA/apps/<id>.json, mode
 0600, readable by the aipbx-ai user only) and never returned by the API.
 """
 import base64
+import http.client
 import ipaddress
 import json
 import re
 import secrets
-import urllib.error
+import socket
 import urllib.parse
-import urllib.request
 
 from . import langs, net, providers
-from .cloud_llm import ALLOW_PRIVATE_URLS, DEFAULT_MODELS, ENDPOINTS, _BASE_URL, assert_public_url, check_model
+from .cloud_llm import ALLOW_PRIVATE_URLS, DEFAULT_MODELS, ENDPOINTS, _BASE_URL, assert_public_url, check_model, gemini_text
 
 PROVIDERS = ("openai", "groq", "deepgram", "azure", "elevenlabs", "google_ai", "openai_compat")
 TIMEOUT = 15
@@ -91,14 +91,22 @@ def validate(cfg):
 
 def _request(url, headers, body, allow_private=ALLOW_PRIVATE_URLS):
     try:
-        assert_public_url(url, resolve=True, allow_private=allow_private, allow_loopback=allow_private)
-        req = urllib.request.Request(url, data=body, headers=dict(headers, **{"User-Agent": "aipbx-ai"}), method="POST")
-        with net.OPENER.open(req, timeout=TIMEOUT) as resp:
-            return json.loads(resp.read(2 * 1024 * 1024).decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        e.close()
-        raise CloudSttError(f"{e.code}") from None
-    except (urllib.error.URLError, TimeoutError, ValueError, OSError) as e:
+        raw = net.http_request(
+            "POST",
+            url,
+            headers=dict(headers, **{"User-Agent": "aipbx-ai"}),
+            body=body,
+            timeout=TIMEOUT,
+            max_bytes=2 * 1024 * 1024,
+            allow_private=allow_private,
+            allow_loopback=allow_private,
+            allow_cleartext=True,
+            resolver=socket.getaddrinfo,
+        )
+        return json.loads(raw.decode("utf-8"))
+    except net.HttpResponseError as e:
+        raise CloudSttError(f"{e.status}") from None
+    except (TimeoutError, ValueError, OSError, http.client.HTTPException, net.ResponseTooLargeError) as e:
         raise CloudSttError(type(e).__name__) from None
 
 
@@ -117,8 +125,18 @@ def transcribe(cfg, wav, request=_request):
     """Text of a WAV (16-bit, any of the usual rates) with the configured provider."""
     from .secret_refs import resolve
     keyterms = cfg.get("keyterms") or []     # a recognition hint of this call: not a credential, kept out of resolve()
-    cfg = resolve(cfg)
-    p, key, lang = cfg["provider"], cfg["api_key"], cfg["lang"]
+    try:
+        cfg = resolve(cfg)
+    except ValueError as e:
+        raise CloudSttError(str(e) or "credential unavailable") from None
+    p = cfg.get("provider")
+    if p not in PROVIDERS:
+        raise CloudSttError("unsupported provider")
+    key = str(cfg.get("api_key") or "").strip()
+    if p != "openai_compat" and not key:
+        raise CloudSttError("api_key is missing")
+    lang = str(cfg.get("lang") or "tr").strip().lower() or "tr"
+    iso_lang = langs.iso639(lang) or "tr"
     if p in ("openai", "groq", "openai_compat"):
         if p == "openai":
             url = "https://api.openai.com/v1/audio/transcriptions"
@@ -127,9 +145,12 @@ def transcribe(cfg, wav, request=_request):
             url = "https://api.groq.com/openai/v1/audio/transcriptions"
             model = cfg.get("model") or providers.stt_model("groq")
         else:
-            url = f"{cfg.get('base_url', '').rstrip('/')}/audio/transcriptions"
+            base = str(cfg.get("base_url") or "").strip().rstrip("/")
+            if not base:
+                raise CloudSttError("base_url is missing")
+            url = f"{base}/audio/transcriptions"
             model = cfg.get("model") or providers.stt_model("openai_compat")
-        body, ctype = _multipart({"model": model, "language": lang, "response_format": "json"}, wav)
+        body, ctype = _multipart({"model": model, "language": iso_lang, "response_format": "json"}, wav)
         headers = {"Content-Type": ctype}
         if key:
             headers["Authorization"] = "Bearer " + key
@@ -141,7 +162,8 @@ def transcribe(cfg, wav, request=_request):
     if p == "deepgram":
         from .deepgram_stream import keyterms_for
         model = cfg.get("model") or providers.stt_model("deepgram")
-        query = urllib.parse.urlencode({"model": model, "smart_format": "true", "language": lang,
+        dg_lang = (cfg.get("locale") or langs.locale(lang)) if "-" in lang else lang
+        query = urllib.parse.urlencode({"model": model, "smart_format": "true", "language": dg_lang,
                                         "keyterm": keyterms_for(model, keyterms)}, doseq=True)
         d = request(f"https://api.deepgram.com/v1/listen?{query}",
                     {"Authorization": "Token " + key, "Content-Type": "audio/wav"}, wav)
@@ -150,24 +172,28 @@ def transcribe(cfg, wav, request=_request):
         except (KeyError, IndexError, TypeError):
             return ""
     if p == "azure":
-        d = request(f"https://{cfg['region']}.stt.speech.microsoft.com/speech/recognition/conversation/cognitiveservices/v1"
+        region = str(cfg.get("region") or "").strip()
+        if not region or not _REGION.match(region):
+            raise CloudSttError("region is missing")
+        d = request(f"https://{region}.stt.speech.microsoft.com/speech/recognition/conversation/cognitiveservices/v1"
                     f"?format=simple&language={cfg.get('locale') or langs.locale(lang)}",
                     {"Ocp-Apim-Subscription-Key": key, "Content-Type": "audio/wav; codecs=audio/pcm; samplerate=16000"}, wav)
         return str(d.get("DisplayText") or "").strip()
     if p == "elevenlabs":
-        body, ctype = _multipart({"model_id": cfg.get("model") or providers.stt_model("elevenlabs"), "language_code": lang}, wav)
+        body, ctype = _multipart({"model_id": cfg.get("model") or providers.stt_model("elevenlabs"), "language_code": iso_lang}, wav)
         d = request("https://api.elevenlabs.io/v1/speech-to-text", {"xi-api-key": key, "Content-Type": ctype}, body)
         return str(d.get("text") or "").strip()
     if p == "google_ai":
+        model = cfg.get("model") or DEFAULT_MODELS[p]
         prompt = (f"Transcribe this telephone audio word for word in {cfg.get('lang_name') or langs.name(lang)}. "
                   "Output only the transcript, nothing else. If nothing is said, output nothing.")
+        gen_cfg = {"temperature": 0}
+        if re.match(r"^gemini-2\.5-flash\b", model or ""):
+            gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
         req = {"contents": [{"parts": [{"text": prompt},
                                        {"inline_data": {"mime_type": "audio/wav", "data": base64.b64encode(wav).decode()}}]}],
-               "generationConfig": {"temperature": 0}}
-        d = request(ENDPOINTS[p].format(model=cfg.get("model") or DEFAULT_MODELS[p]),
+               "generationConfig": gen_cfg}
+        d = request(ENDPOINTS[p].format(model=model),
                     {"x-goog-api-key": key, "Content-Type": "application/json"}, json.dumps(req).encode())
-        try:
-            return str(d["candidates"][0]["content"]["parts"][0]["text"] or "").strip()
-        except (KeyError, IndexError, TypeError):
-            return ""
+        return str(gemini_text(d) or "").strip()
     raise CloudSttError("unsupported provider")

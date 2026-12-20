@@ -1,10 +1,32 @@
 """One call as the service sees it: its state, what was heard, timings and notes (the call log's line).
 """
+from array import array
+import logging
+import sys
 import threading
 import time
 import uuid
 from .calllog import clip, redact, settings
 from .call_media import AUDIO_RATES, KIND_AUDIO, SAMPLE_RATE
+
+log = logging.getLogger("aipbx_ai.calls")
+
+KIND_AUDIO_16K = 0x12
+
+
+def _downsample_16k_to_8k(payload):
+    """Downsamples 16 kHz 16-bit LE mono PCM to 8 kHz by averaging adjacent sample pairs."""
+    usable = len(payload) - (len(payload) % 4)
+    if usable <= 0:
+        return b""
+    samples = array("h")
+    samples.frombytes(payload[:usable])
+    if sys.byteorder == "big":
+        samples.byteswap()
+    out = array("h", ((samples[i] + samples[i + 1]) >> 1 for i in range(0, len(samples), 2)))
+    if sys.byteorder == "big":
+        out.byteswap()
+    return out.tobytes()
 
 
 MAX_TURN_LOG = 12            # conversation turns whose timings the call log keeps
@@ -61,8 +83,12 @@ class CallSession:
         self.version = None
         self.listen_q = None           # a queue while listening: ("audio"|"dtmf", time, data)
         self.intent = None
+        self.route_id = None
+        self.timed_out = False
+        self.result_saved = False
         self.transcript = None
         self.max_call_seconds = None
+        self._warned_rate = False
         self.heard = []                # what speech recognition returned, in order
         self.notes = []                # what went wrong, for the call log: [seconds, text]
         self.late_frames = 0           # 20 ms frames sent more than 20 ms late
@@ -112,8 +138,17 @@ class CallSession:
         self.inbound_frames += 1
         self.inbound_rate = AUDIO_RATES[kind]
         q = self.listen_q
-        if q is not None and kind == KIND_AUDIO:
-            q.put(("audio", time.monotonic(), payload))
+        if q is not None:
+            if kind == KIND_AUDIO:
+                q.put(("audio", time.monotonic(), payload))
+            elif kind == KIND_AUDIO_16K:
+                pcm8k = _downsample_16k_to_8k(payload)
+                if pcm8k:
+                    q.put(("audio", time.monotonic(), pcm8k))
+            elif not self._warned_rate:
+                self._warned_rate = True
+                log.warning("call app=%s: unsupported AudioSocket inbound rate %d Hz (kind=0x%02x)",
+                            self.app, self.inbound_rate, kind)
 
     def digit_in(self, digit):
         now = time.monotonic()

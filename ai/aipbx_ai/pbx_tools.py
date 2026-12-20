@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import urllib.error
-import urllib.parse
 import urllib.request
 from typing import Any
 
@@ -37,30 +36,43 @@ def format_for_prompt(schemas: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuses 301/302/307/308 redirects so POST tool calls fail loudly instead of downgrading to GET."""
+
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+        return None
+
+
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+
+
 class PbxToolsClient:
     """Calls /api/internal_ai_tools.php over loopback HTTP."""
 
-    def __init__(self, url: str = "http://127.0.0.1/api/internal_ai_tools.php", key: str = "", timeout: float = 4.0) -> None:
+    def __init__(self, url: str = "http://127.0.0.1/api/internal_ai_tools.php", key: str = "", timeout: float = 10.0) -> None:
         self.url = url
         self.key = key
         self.timeout = timeout
 
     def execute(self, tool: str, args: dict[str, Any], caller: dict[str, Any] | None = None) -> dict[str, Any]:
-        target = self.url
-        if self.key:
-            sep = "&" if "?" in target else "?"
-            target = f"{target}{sep}key={urllib.parse.quote(self.key)}"
         payload = json.dumps({"tool": tool, "args": args, "caller": caller or {}}, ensure_ascii=False).encode("utf-8")
+        headers = {"Content-Type": "application/json", "Accept": "application/json"}
+        if self.key:
+            headers["X-AIPBX-Key"] = self.key
         req = urllib.request.Request(
-            target,
+            self.url,
             data=payload,
             method="POST",
-            headers={"Content-Type": "application/json", "Accept": "application/json"},
+            headers=headers,
         )
         try:
-            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-            with opener.open(req, timeout=self.timeout) as resp:
+            with _OPENER.open(req, timeout=self.timeout) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
                 return data if isinstance(data, dict) else {"ok": False, "text": "Invalid response"}
+        except urllib.error.HTTPError as e:
+            try:
+                return {"ok": False, "kind": "lookup", "text": f"Tool execution error: {e}"}
+            finally:
+                e.close()
         except (urllib.error.URLError, OSError, json.JSONDecodeError) as e:
             return {"ok": False, "kind": "lookup", "text": f"Tool execution error: {e}"}
