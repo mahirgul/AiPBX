@@ -168,7 +168,9 @@ final class ApiV1PbxHandlers
     {
         if ($method === 'GET' && $idStr === null && $subAction === null) {
             ApiRequestContext::requireScope('pbx:read');
-            $rows = DBHelper::fetchAll('SELECT * FROM pbx_dids ORDER BY sort_order ASC, id ASC');
+            // pbx_dids has no sort_order column (only trunks and outbound routes do); list
+            // the routes in the order of the Inbound Routes page.
+            $rows = DBHelper::fetchAll('SELECT * FROM pbx_dids ORDER BY did_number ASC, id ASC');
             ApiResponse::success(ResourceNormalizer::sanitizeList($rows));
         }
 
