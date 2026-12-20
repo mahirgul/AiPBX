@@ -220,7 +220,7 @@ def _decode_google_audio(raw_json: bytes) -> bytes:
     return _resample_8k(raw, 8000)
 
 
-def synthesize(cfg: dict, text: str, lang: str = "tr", speed: float = 1.0, request=None) -> bytes:
+def synthesize(cfg: dict, text: str, lang: str | None = None, speed: float = 1.0, request=None) -> bytes:
     """Synthesises `text` using a cloud TTS provider; returns 8 kHz 16-bit LE mono PCM."""
     if not text or not str(text).strip():
         return b""

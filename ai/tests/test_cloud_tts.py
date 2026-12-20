@@ -215,6 +215,16 @@ class CloudTtsTest(unittest.TestCase):
             self.assertEqual(pcm_fb, _pcm_samples(800, 555))
             self.assertEqual(backends["ema-lightning"].calls[0][0], "Aktarıyorum")
 
+    def test_synthesize_respects_cfg_lang_when_lang_arg_omitted(self):
+        seen = []
+
+        def fake_post(url, headers, body, allow_private=False):
+            seen.append(json.loads(body.decode("utf-8")))
+            return json.dumps({"audioContent": base64.b64encode(_pcm_samples(160)).decode()}).encode()
+
+        cloud_tts.synthesize({"provider": "google", "api_key": "g-key", "lang": "de", "locale": "de-DE"}, "Hallo", request=fake_post)
+        self.assertEqual(seen[0]["voice"]["languageCode"], "de-DE")
+
 
 if __name__ == "__main__":
     unittest.main()
