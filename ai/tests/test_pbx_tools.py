@@ -38,6 +38,7 @@ class PbxToolsTest(unittest.TestCase):
             def do_POST(self):
                 length = int(self.headers.get("Content-Length", "0"))
                 captured["path"] = self.path
+                captured["key_header"] = self.headers.get("X-AIPBX-Key", "")
                 captured["body"] = json.loads(self.rfile.read(length).decode("utf-8"))
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
@@ -53,10 +54,12 @@ class PbxToolsTest(unittest.TestCase):
         try:
             port = srv.server_address[1]
             client = PbxToolsClient(url=f"http://127.0.0.1:{port}/api/internal_ai_tools.php", key="secret123")
+            self.assertEqual(10.0, client.timeout)
             res = client.execute("find_person", {"query": "Ahmet"}, caller={"caller": "100"})
             self.assertTrue(res["ok"])
             self.assertEqual("Ahmet (ext 7891)", res["text"])
-            self.assertIn("key=secret123", captured["path"])
+            self.assertNotIn("key=", captured["path"])
+            self.assertEqual("secret123", captured["key_header"])
             self.assertEqual("find_person", captured["body"]["tool"])
         finally:
             srv.shutdown()
@@ -133,7 +136,8 @@ class PbxToolsTest(unittest.TestCase):
         self.assertEqual("02129998877", caller_arg["did"])
         self.assertEqual("CUST-42", caller_arg["verified_customer"])
         self.assertEqual("7891", session.intent)
-        self.assertEqual({"id": "7891", "name": "7891"}, call.matched)
+        self.assertEqual("ext:7891", session.route_id)
+        self.assertEqual({"id": "7891", "name": "7891", "route_id": "ext:7891"}, call.matched)
 
         with patch("aipbx_ai.pbx_tools.PbxToolsClient.execute", return_value={
             "ok": True,

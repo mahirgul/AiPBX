@@ -31,6 +31,7 @@ import sys
 import threading
 import time
 import uuid as uuid_mod
+import zoneinfo
 from array import array
 from collections import OrderedDict
 from pathlib import Path
@@ -278,6 +279,15 @@ def validate_config(data, manager=None):
             raise ConfigError(str(e)) from None
         config["language_name"] = langs.name(config["language"], data.get("language_name"))
         config["language_locale"] = langs.locale(config["language"], data.get("language_locale"))
+    tz_raw = data.get("timezone")
+    if isinstance(tz_raw, str):
+        tz_name = tz_raw.strip()
+        if tz_name and len(tz_name) <= 64:
+            try:
+                zoneinfo.ZoneInfo(tz_name)
+                config["timezone"] = tz_name
+            except Exception:  # noqa: BLE001 - ignore invalid timezone
+                pass
     fb_val = data.get("tts_fallback")
     if not realtime_only and isinstance(fb_val, str) and fb_val.strip():
         if fb_val.strip().startswith("cloud:"):
@@ -615,7 +625,8 @@ class AppStore:
             from .secret_refs import reference_config
             data = reference_config(app_id, data)
         config = validate_config(data, self.manager)
-        encoded = json.dumps(config, ensure_ascii=False, indent=1).encode("utf-8")
+        disk_config = {k: v for k, v in config.items() if k != "pbx_tools_key"}
+        encoded = json.dumps(disk_config, ensure_ascii=False, indent=1).encode("utf-8")
         with self._mu:
             if self.dir is not None:
                 self.dir.mkdir(parents=True, exist_ok=True)
@@ -956,10 +967,17 @@ class Listener:
         self.floor = None
         self.loud_run = 0
         self._pending_pause = 0
+        self.first_loud = None       # index of the first loud frame of the utterance (without pre-roll)
         self.start = None            # index of the first frame of the utterance (with pre-roll)
         self.last_loud = None        # index of the last frame at speech level
         self.last_loud_time = None   # monotonic arrival time of it
         self._partial = b""
+
+    @property
+    def quiet_frames(self):
+        if self.last_loud is None or not self.frames:
+            return 0
+        return max(0, len(self.frames) - 1 - self.last_loud)
 
     @property
     def threshold(self):
@@ -1023,7 +1041,8 @@ class Listener:
                 self.last_loud = index
                 self.last_loud_time = now if now is not None else time.monotonic()
             if self.start is None and self.loud_run >= self.start_frames:
-                self.start = max(0, index - self.start_frames + 1 - PRE_ROLL_FRAMES)
+                self.first_loud = index - self.start_frames + 1
+                self.start = max(0, self.first_loud - PRE_ROLL_FRAMES)
         else:
             self.loud_run = 0
             self._pending_pause = 0

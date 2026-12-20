@@ -335,7 +335,7 @@ final class ReminderService
             $key = AiAppService::dialplanKey();
             $lang = MailTemplateService::systemLanguage();
             require_once __DIR__ . '/AiBindingService.php';
-            $model = AiAppService::resolveTaskBinding(0, 'tts', (string) AiBindingService::resolve('reminders', 'tts'), $lang, true);
+            $model = AiAppService::resolveTaskBinding(0, 'tts', (string) AiBindingService::resolve('reminders', 'tts'), $lang, false);
             if ($key === '' || $model === '') {
                 return '';
             }

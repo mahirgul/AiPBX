@@ -86,6 +86,10 @@ class AiServer(ThreadingHTTPServer):
         super().__init__(address, Handler)
 
 
+def _redact_key(text):
+    return re.sub(r"([?&]key=)[^&\s\"']+", r"\1***", str(text))
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "aipbx-ai/" + __version__
     sys_version = ""
@@ -96,8 +100,7 @@ class Handler(BaseHTTPRequestHandler):
     # ---- plumbing --------------------------------------------------------
 
     def log_message(self, fmt, *args):  # noqa: D401 - journal, no client data
-        msg = re.sub(r"([?&]key=)[^&\s\"']+", r"\1***", fmt % args)
-        log.info("%s %s", self.address_string(), msg)
+        log.info("%s %s", self.address_string(), _redact_key(fmt % args))
 
     def _send(self, status, body, content_type):
         self.send_response(status)
@@ -259,7 +262,9 @@ class Handler(BaseHTTPRequestHandler):
             self._authorize()
             if method == "POST" and path == "/v1/gateway/execute":
                 from .gateway import execute
-                length = self.headers.get("Content-Length", "")
+                if self.headers.get("Transfer-Encoding"):
+                    raise ApiError(HTTPStatus.BAD_REQUEST, "chunked bodies are not supported")
+                length = (self.headers.get("Content-Length") or "").strip()
                 if not length.isdigit() or not 0 < int(length) <= MAX_BODY:
                     raise ApiError(HTTPStatus.BAD_REQUEST, "invalid gateway request size")
                 result = execute(self.rfile.read(int(length)))
@@ -310,7 +315,7 @@ class Handler(BaseHTTPRequestHandler):
         except UnknownModel:
             self._error(HTTPStatus.NOT_FOUND, "unknown model")
         except Exception:  # noqa: BLE001 - never leak a traceback to the client
-            log.exception("request failed: %s %s", method, self.path)
+            log.exception("request failed: %s %s", method, _redact_key(self.path))
             self._error(HTTPStatus.INTERNAL_SERVER_ERROR, "internal error")
 
     def do_GET(self):  # noqa: N802
@@ -331,7 +336,7 @@ class Handler(BaseHTTPRequestHandler):
         total, available = sysinfo.ram_mb()
         return {
             "ok": True,
-            "gateway": {"protocol_version": 1, "operations": ["chat"]},
+            "gateway": {"protocol_version": 1, "operations": ["chat", "embed"]},
             "version": __version__,
             "python": platform.python_version(),
             "onnxruntime": sysinfo.runtime_version(),
@@ -473,7 +478,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(HTTPStatus.OK, wav_bytes(pcm, rate), "audio/wav")
 
     def _ari_dtmf(self, body):
-        from .ari import AriError
+        from .ari import AriError, MAX_DTMF_LENGTH
 
         ari = getattr(self.server.calls, "ari_manager", None)
         if ari is None:
@@ -482,6 +487,8 @@ class Handler(BaseHTTPRequestHandler):
         digits = str(body.get("digits") or body.get("dtmf") or "").strip()
         if not target or not digits:
             raise ApiError(HTTPStatus.BAD_REQUEST, "call_uuid/channel_id and digits are required")
+        if len(digits) > MAX_DTMF_LENGTH:
+            raise ApiError(HTTPStatus.BAD_REQUEST, f"digits must be at most {MAX_DTMF_LENGTH} characters")
         try:
             between = max(50, min(500, int(body.get("between", 100))))
             duration = max(50, min(500, int(body.get("duration", 100))))

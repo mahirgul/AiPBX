@@ -229,7 +229,13 @@ class CallRegistry:
             return ""
         result = self.results.get(call_uuid)
         if result is None:
-            return ""
+            with self._mu:
+                session = self._live.get(call_uuid)
+            if session is None or getattr(session, "result_saved", False):
+                return ""
+            if session.result == "ended" or session.intent == "_end":
+                return "_end"
+            return getattr(session, "route_id", None) or session.intent or "none"
         if result.get("result") == "ended":
             return "_end"              # conversation said goodbye: the dialplan hangs up
         return result.get("route_id") or result.get("intent") or "none"
@@ -340,6 +346,22 @@ class CallRegistry:
         for s in expired:
             self.finish(s, "expired")
         for s in timed_out:
+            s.timed_out = True
+            if s.kind == VOICE_REQUESTS and self.results.get(s.uuid) is None:
+                tr = list(s.heard) if s.heard else ([s.transcript] if isinstance(s.transcript, str) and s.transcript else [])
+                record = {
+                    "uuid": s.uuid, "type": VOICE_REQUESTS, "app": s.app,
+                    "caller": s.caller, "caller_name": s.caller_name, "did": s.did,
+                    "uniqueid": s.uniqueid, "started": int(s.started), "ended": int(time.time()),
+                    "intent": s.intent, "intent_name": s.intent,
+                    "score": 0.0, "transcripts": tr,
+                    "dtmf": "".join(s.dtmf), "result": "timeout", "audio": False,
+                    "attempts": [], "timings": {},
+                }
+                if getattr(s, "route_id", None):
+                    record["route_id"] = s.route_id
+                self.results.save(record)
+                s.result_saved = True
             self.finish(s, "timeout")
 
     def _sweep_loop(self):

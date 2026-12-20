@@ -222,6 +222,10 @@ def http_request(
         resolver=resolver,
     )
 
+    use_tls = parts.scheme == "https"
+    if not any(k.lower() == "host" for k in req_headers):
+        req_headers["Host"] = format_host_header(parts.hostname or "", port, use_tls)
+
     def _rem() -> float:
         rem = end - time.monotonic()
         if rem <= 0:

@@ -319,11 +319,7 @@ def prompt(config, history, lang):
 
 def parse_step(raw, config):
     """The model's answer as a checked step dict; CloudLlmError when unusable."""
-    match = re.search(r"\{.*\}", raw or "", re.S)
-    try:
-        data = json.loads(match.group(0)) if match else None
-    except ValueError:
-        data = None
+    data = cloud_llm.extract_json_object(raw, prefer_key="action")
     if isinstance(data, dict) and config.get("builtin_agent"):
         if data.get("action") == "call_transfer":
             if not isinstance(data.get("target_id"), str):
@@ -344,13 +340,20 @@ def parse_step(raw, config):
             raise cloud_llm.CloudLlmError("unknown lookup")
         if tool == DB_TOOL and config.get("db_queries"):
             queries = {q["id"]: set(q["params"]) for q in config["db_queries"]}
-            query_id, params = data.get("query_id"), data.get("params")
-            if (not isinstance(query_id, str) or query_id not in queries or not isinstance(params, dict)
-                    or set(params) != queries[query_id]
-                    or any(not isinstance(v, str) or not v.strip() or len(v) > 48
-                           or any(not c.isprintable() for c in v) for v in params.values())):
+            query_id = data.get("query_id")
+            raw_params = data.get("params")
+            params = {} if raw_params is None else raw_params
+            if not isinstance(query_id, str) or query_id not in queries or not isinstance(params, dict) or set(params) != queries[query_id]:
                 raise cloud_llm.CloudLlmError("invalid database lookup")
-            return {**step, "tool": DB_TOOL, "query": {"query_id": query_id, "params": params}}
+            clean_params = {}
+            for k, v in params.items():
+                if not isinstance(v, (str, int, float, bool)):
+                    raise cloud_llm.CloudLlmError("invalid database lookup")
+                sv = str(v)
+                if not sv.strip() or len(sv) > 48 or any(not c.isprintable() for c in sv):
+                    raise cloud_llm.CloudLlmError("invalid database lookup")
+                clean_params[k] = sv
+            return {**step, "tool": DB_TOOL, "query": {"query_id": query_id, "params": clean_params}}
         pbx_names = {t["name"] for t in (config.get("pbx_tools") or []) if isinstance(t, dict) and t.get("name")}
         names = {t["name"] for t in config.get("tools", [])} | ({KNOWLEDGE_TOOL} if config.get("knowledge") else set()) | pbx_names
         if tool not in names:
@@ -359,11 +362,42 @@ def parse_step(raw, config):
         if tool == KNOWLEDGE_TOOL:
             source = data.get("source")
             step["source"] = source if type(source) is int or (isinstance(source, str) and source.strip().isdigit()) else None
-        raw_q = data.get("args") if (tool in pbx_names and isinstance(data.get("args"), dict)) else data.get("query")
-        if isinstance(raw_q, dict):
-            step["query"] = json.dumps(raw_q, ensure_ascii=False)[:400]
+        if tool in pbx_names:
+            raw_q = None
+            for field in ("args", "params", "query"):
+                if isinstance(data.get(field), dict):
+                    raw_q = data[field]
+                    break
+            if raw_q is None:
+                for field in ("args", "params", "query"):
+                    if data.get(field) not in (None, ""):
+                        raw_q = data[field]
+                        break
+            if isinstance(raw_q, dict):
+                encoded = json.dumps(raw_q, ensure_ascii=False)
+                if len(encoded) > 2000:
+                    raise cloud_llm.CloudLlmError("pbx tool arguments too large")
+                step["query"] = encoded
+            else:
+                cleaned_q = _CONTROL.sub(" ", str(raw_q or "")).strip()
+                if cleaned_q.startswith("{"):
+                    if len(cleaned_q) > 2000:
+                        raise cloud_llm.CloudLlmError("pbx tool arguments too large")
+                    try:
+                        parsed_q = json.loads(cleaned_q)
+                    except ValueError:
+                        raise cloud_llm.CloudLlmError("invalid pbx tool arguments") from None
+                    if not isinstance(parsed_q, dict):
+                        raise cloud_llm.CloudLlmError("invalid pbx tool arguments")
+                    step["query"] = json.dumps(parsed_q, ensure_ascii=False)
+                else:
+                    step["query"] = cleaned_q[:2000]
         else:
-            step["query"] = _CONTROL.sub(" ", str(raw_q or "")).strip()[:200]
+            raw_q = data.get("query")
+            if isinstance(raw_q, dict):
+                step["query"] = json.dumps(raw_q, ensure_ascii=False)[:400]
+            else:
+                step["query"] = _CONTROL.sub(" ", str(raw_q or "")).strip()[:200]
     if action == "transfer":
         intent = data.get("intent")
         if intent in (None, "", "none"):
@@ -396,9 +430,8 @@ def announcements_prompt(config):
 
 
 def parse_announcements(raw):
-    match = re.search(r"\{.*\}", raw or "", re.S)
+    data = cloud_llm.extract_json_object(raw) or {}
     try:
-        data = json.loads(match.group(0)) if match else {}
         greeting = _clean(data.get("greeting"), 250)
         waiting = _clean(data.get("waiting"), 120)
     except (AttributeError, ValueError):

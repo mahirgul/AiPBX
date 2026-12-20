@@ -534,6 +534,12 @@ class RealtimeTest(unittest.TestCase):
         self.assertEqual([("get_db_value", {"query_id": "fatura_sorgu", "params": {}})], looked_up)
 
         call._gone = True
+        # Unauthorized collect_dtmf must be rejected when not in pbx_tools.
+        ended_unauth, out_unauth = rt._execute_tool("collect_dtmf", {"max_digits": "bad", "timeout_sec": "nope"})
+        self.assertFalse(ended_unauth)
+        self.assertFalse(json.loads(out_unauth)["ok"])
+
+        call.config["pbx_tools"] = [{"name": "collect_dtmf"}]
         ended_dtmf, out_dtmf = rt._execute_tool("collect_dtmf", {"max_digits": "bad", "timeout_sec": "nope"})
         self.assertFalse(ended_dtmf)
         self.assertEqual({"ok": True, "digits": ""}, json.loads(out_dtmf))
@@ -572,9 +578,13 @@ class RealtimeTest(unittest.TestCase):
             ended, out = rt._execute_tool("transfer_call", {"target": "7891"})
 
         self.assertTrue(ended)
-        self.assertEqual("Transferring to Ahmet (7891).", out)
+        parsed_out = json.loads(out)
+        self.assertEqual("transferring", parsed_out["status"])
+        self.assertEqual("Transferring to Ahmet (7891).", parsed_out["message"])
+        self.assertIn("instruction", parsed_out)
         self.assertEqual("7891", session.intent)
-        self.assertEqual({"id": "7891", "name": "7891"}, call.matched)
+        self.assertEqual("ext:7891", session.route_id)
+        self.assertEqual({"id": "7891", "name": "7891", "route_id": "ext:7891"}, call.matched)
         caller_arg = mock_exec.call_args.kwargs["caller"]
         self.assertEqual("02120001111", caller_arg["did"])
         self.assertEqual("CUST-99", caller_arg["verified_customer"])
@@ -582,6 +592,7 @@ class RealtimeTest(unittest.TestCase):
         call.save("matched")
         saved = registry.results.save.call_args.args[0]
         self.assertEqual("7891", saved["intent"])
+        self.assertEqual("ext:7891", saved["route_id"])
 
 
 
@@ -678,7 +689,7 @@ class RealtimeSettingsTest(unittest.TestCase):
         source_prop = lookup_decl["parameters"]["properties"]["source"]
         self.assertEqual(source_prop["type"], "string")
         self.assertEqual(source_prop["enum"], ["3"])
-        self.assertEqual(sent[0]["setup"]["generationConfig"]["speechConfig"]["languageCode"], "tr-TR")
+        self.assertNotIn("languageCode", sent[0]["setup"]["generationConfig"]["speechConfig"])
         self.assertEqual(sent[0]["setup"]["inputAudioTranscription"], {})
         self.assertEqual(sent[0]["setup"]["outputAudioTranscription"], {})
         self.assertEqual(sent[0]["setup"]["realtimeInputConfig"]["automaticActivityDetection"]["silenceDurationMs"], 700)
@@ -802,7 +813,7 @@ class RealtimeSettingsTest(unittest.TestCase):
         call._pump_thread.start()
         rt = RealtimeCall(call)
 
-        def check_ws(url, headers):
+        def check_ws(url, headers, **_kw):
             self.assertIn("key=resolved-g-key", url)
             return SimpleNamespace(send_json=lambda _o: None, recv_json=lambda: {"setupComplete": {}}, close=lambda: None, close_code=1000, close_reason="")
 

@@ -372,10 +372,16 @@ class VoiceRequestsCall(CallTools, CallTurn, CallMedia):
                     self.matched = next(i for i in cfg["intents"] if i["id"] == step["intent"])
                     session.intent = self.matched["id"]
                     return self._finish(pcm or self.prompt("reply:" + session.intent), "matched")
+                self.matched = None
+                session.intent = None
+                session.route_id = None
                 pcm = self.speak(step["say"]) if step["say"] else b""
                 if not step["say"]:
                     self._flush_silent_turn()
                 return self._finish(pcm or self.prompt("not_understood"), "not_understood")
+            self.matched = None
+            session.intent = None
+            session.route_id = None
             heard = any(a["speech_seconds"] for a in self.attempts)
             return self._finish(self.prompt("not_understood"), "not_understood" if heard else "silence")
         finally:
@@ -386,6 +392,13 @@ class VoiceRequestsCall(CallTools, CallTurn, CallMedia):
     def save(self, result):
         """Stores the result (memory, JSON, WAV); returns result for finish()."""
         s, cfg = self.session, self.config
+        if getattr(s, "timed_out", False):
+            existing = self.registry.results.get(s.uuid)
+            if isinstance(existing, dict) and existing.get("result") == "timeout":
+                self.saved = True
+                return "timeout"
+            if result == "hangup":
+                result = "timeout"
         intent = self.matched
         timings = {}
         if self.reply_started is not None and self.speech_end is not None:
@@ -404,10 +417,13 @@ class VoiceRequestsCall(CallTools, CallTurn, CallMedia):
             record["conversation"] = [{"role": r, "text": t} for r, t in self.history]
         if intent and intent.get("route_id"):
             record["route_id"] = intent["route_id"]
+        elif getattr(s, "route_id", None):
+            record["route_id"] = s.route_id
         if self.summary:
             record["summary"] = self.summary
         self.registry.results.save(record, self.audio)
         self.saved = True
+        s.result_saved = True
         log.info("call app=%d caller=%s voice_requests result=%s intent=%s score=%.2f transcripts=%s %s",
                  s.app, s.caller or "-", result, record["intent"] or "none", record["score"],
                  json.dumps(record["transcripts"], ensure_ascii=False)[:300],

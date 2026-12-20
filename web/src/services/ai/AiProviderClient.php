@@ -210,7 +210,7 @@ final class AiProviderClient
     }
 
     /** Credential resolver bridge; never expose this array to browser/worker job JSON. */
-    public static function gatewayConfig(string $id, array $post = []): array
+    public static function gatewayConfig(string $id, array $post = [], string $operation = 'chat'): array
     {
         $isNew = !empty($post['_is_new']);
         $type = AiAccountStore::typeOf($id);
@@ -218,6 +218,21 @@ final class AiProviderClient
             $cfg = $isNew ? [] : AiAccountStore::config($id);
             if (trim((string) ($post['api_key'] ?? '')) !== '') { $cfg['api_key'] = trim((string) ($post['api_key'] ?? '')); }
             $gModel = trim((string) ($post['llm_model'] ?? '')) ?: (trim((string) ($cfg['llm_model'] ?? '')) ?: AiProviderManifest::llmModel('google_ai'));
+            if ($operation === 'embed') {
+                $embedModel = trim((string) ($post['embed_model'] ?? ($cfg['embed_model'] ?? '')));
+                if ($embedModel === '') {
+                    $embedModel = ($gModel !== '' && stripos($gModel, 'embed') !== false) ? $gModel : 'gemini-embedding-001';
+                }
+                if (str_starts_with($embedModel, 'models/')) {
+                    $embedModel = substr($embedModel, 7);
+                }
+                if (!preg_match('#^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$#D', $embedModel)) {
+                    throw new CloudAiException(t('ai_cloud.err_model'));
+                }
+                return ['adapter' => 'google', 'model' => $embedModel,
+                    'url' => 'https://generativelanguage.googleapis.com/v1beta/models/' . rawurlencode($embedModel) . ':embedContent',
+                    'api_key' => $cfg['api_key'] ?? ''];
+            }
             if (!preg_match('#^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$#D', $gModel)) {
                 throw new CloudAiException(t('ai_cloud.err_model'));
             }
@@ -230,7 +245,8 @@ final class AiProviderClient
             return ['adapter' => 'anthropic', 'model' => $model, 'url' => $base . '/messages',
                 'api_key' => $key, 'allow_private' => false];
         }
-        return ['adapter' => 'openai', 'model' => $model, 'url' => $base . '/chat/completions',
+        $path = $operation === 'embed' ? '/embeddings' : '/chat/completions';
+        return ['adapter' => 'openai', 'model' => $model, 'url' => $base . $path,
             'api_key' => $key, 'allow_private' => AiProviderManifest::privateOk($type)];
     }
 

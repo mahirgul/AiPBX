@@ -112,9 +112,22 @@ def chat(connection, prompt, max_tokens, deadline, post=post_json):
 
 
 def embed(connection, text, deadline, post=post_json):
-    if connection.get('adapter') != 'openai':
-        raise GatewayError('capability_unsupported')
+    adapter = connection.get('adapter')
     key = connection.get('api_key', '')
+    if adapter == 'google':
+        model = str(connection.get('model') or '')
+        model_ref = model if model.startswith('models/') else f'models/{model}'
+        result = post(
+            connection['url'],
+            {'x-goog-api-key': key},
+            {'model': model_ref, 'content': {'parts': [{'text': text}]}},
+            deadline,
+        )
+        vec = [float(v) for v in result['embedding']['values']]
+        usage = result.get('usageMetadata', {}).get('totalTokenCount', 0)
+        return vec, int(usage or 0)
+    if adapter != 'openai':
+        raise GatewayError('capability_unsupported')
     result = post(connection['url'], {'Authorization': 'Bearer ' + key} if key else {},
                   {'model': connection['model'], 'input': text}, deadline, connection.get('allow_private', False))
     vec = [float(v) for v in result['data'][0]['embedding']]

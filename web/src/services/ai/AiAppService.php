@@ -26,7 +26,7 @@ class AiAppService
 {
     public const BUILTIN_AGENT = 'builtin_agent';
     public const TYPES = ['announcement', 'voice_requests', 'speech_routing'];
-    public const CLOUD_TTS_PROVIDERS = ['openai', 'azure', 'elevenlabs', 'google'];
+    public const CLOUD_TTS_PROVIDERS = ['openai', 'azure', 'elevenlabs', 'google', 'openai_compat'];
 
     /**
      * Types that listen to the caller: voice requests, and routing by speech
@@ -561,6 +561,7 @@ class AiAppService
             'language' => $lang,
             'language_name' => CloudAiService::languageName($lang),
             'language_locale' => CloudAiService::languageLocale($lang),
+            'timezone' => date_default_timezone_get(),
             'speed' => (float) $app['speed'],
             'greeting' => (string) ($c['greeting'] ?? ''),
             'retry' => (string) ($c['retry'] ?? ''),

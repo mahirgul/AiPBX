@@ -163,8 +163,32 @@ class GatewayTest(unittest.TestCase):
         self.assertEqual(seen[0][0], 'https://api.openai.com/v1/embeddings')
         self.assertEqual(seen[0][2], {'model': 'text-embedding-3-small', 'input': 'Hello'})
 
-        bad_ctx = {'connection': {'adapter': 'google', 'model': 'gemini-3.5-flash-lite', 'url': 'https://example.com'},
-                   'model_ref': 'cloud:google_ai', 'config_revision': 'v1'}
+        google_ctx = {
+            'connection': {
+                'adapter': 'google',
+                'model': 'text-embedding-004',
+                'url': 'https://generativelanguage.googleapis.com/v1beta/models/text-embedding-004:embedContent',
+                'api_key': 'AIza-test',
+            },
+            'model_ref': 'cloud:google_ai',
+            'config_revision': 'v1',
+        }
+        g_seen = []
+        def fake_google_post(url, headers, body, deadline, allow_private=False):
+            g_seen.append((url, headers, body, allow_private))
+            return {'embedding': {'values': [0.1, 0.2, 0.3]}, 'usageMetadata': {'totalTokenCount': 5}}
+        g_res = g.execute(self.payload(operation='embed', max_tokens=1),
+                          resolver=Mock(return_value=google_ctx),
+                          embedder=lambda conn, text, dl: g.embed(conn, text, dl, post=fake_google_post))
+        self.assertEqual(g_res['status'], 'succeeded')
+        self.assertEqual(g_res['embedding'], [0.1, 0.2, 0.3])
+        self.assertEqual(g_res['dimensions'], 3)
+        self.assertEqual(g_res['usage']['amount'], 5)
+        self.assertEqual(g_seen[0][1], {'x-goog-api-key': 'AIza-test'})
+        self.assertEqual(g_seen[0][2], {'model': 'models/text-embedding-004', 'content': {'parts': [{'text': 'Hello'}]}})
+
+        bad_ctx = {'connection': {'adapter': 'anthropic', 'model': 'claude-haiku-4-5', 'url': 'https://example.com'},
+                   'model_ref': 'cloud:claude', 'config_revision': 'v1'}
         bad_res = g.execute(self.payload(operation='embed', max_tokens=1), resolver=Mock(return_value=bad_ctx))
         self.assertEqual(bad_res['status'], 'failed')
         self.assertEqual(bad_res['error']['code'], 'capability_unsupported')

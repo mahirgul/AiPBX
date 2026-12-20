@@ -234,6 +234,9 @@ function buildVoiceRequestsContext(array $a, string $key, ?bool $useAri = null):
             $iid = preg_replace('/[^a-z0-9_]/', '', (string) ($i['route_id'] ?? $i['id']));
             $c .= " same => n,GotoIf(\$[\"\${AI_INTENT}\" = \"{$iid}\"]?req_{$iid})\n";
         }
+        if ($builtin) {
+            $c .= " same => n,GotoIf(\$[\"\${AI_INTENT:0:4}\" = \"ext:\"]?pbx_ext_xfer)\n";
+        }
     }
     $conversation = $key !== '' && !empty($appCfg['conversation']);
     if ($conversation) {
@@ -241,9 +244,7 @@ function buildVoiceRequestsContext(array $a, string $key, ?bool $useAri = null):
         $c .= " same => n,GotoIf(\$[\"\${AI_INTENT}\" = \"_end\"]?conv_end)\n";
     }
     $c .= " same => n(fallback),NoOp(AI application {$id}: not understood or not available \${AI_INTENT})\n";
-    if (!$builtin) {
-        $c .= " same => n,GotoIf(\$[\"\${AIPBX_PRE_QUEUE_Q}\" != \"\"]?aipbx-queue-resume-\${AIPBX_PRE_QUEUE_Q},s,1)\n";
-    }
+    $c .= " same => n,GotoIf(\$[\"\${AIPBX_PRE_QUEUE_Q}\" != \"\"]?aipbx-queue-resume-\${AIPBX_PRE_QUEUE_Q},s,1)\n";
     $c .= buildDestinationLines((string) $a['dest_type'], (string) $a['dest_id']) . "\n";
     $c .= " same => n,Hangup()\n";
     foreach ($key !== '' ? $intents : [] as $i) {
@@ -257,6 +258,12 @@ function buildVoiceRequestsContext(array $a, string $key, ?bool $useAri = null):
     if ($conversation) {
         $c .= " same => n(conv_end),NoOp(AI application {$id}: conversation ended)\n";
         $c .= " same => n,Hangup()\n";
+    }
+    if ($builtin && $key !== '' && $voiceReady) {
+        $c .= " same => n(pbx_ext_xfer),NoOp(AI application {$id}: dynamic PBX extension transfer \${AI_INTENT})\n";
+        $c .= " same => n,Set(AI_XFER_EXT=\${FILTER(0-9,\${AI_INTENT:4})})\n";
+        $c .= " same => n,GotoIf(\$[\"\${AI_XFER_EXT}\" = \"\"]?fallback)\n";
+        $c .= " same => n,GotoIf(\$[\${DIALPLAN_EXISTS(from-internal-pbx-ortak,\${AI_XFER_EXT},1)}]?from-internal-pbx-ortak,\${AI_XFER_EXT},1:fallback)\n";
     }
     if ($builtin) {
         $c .= " same => n(reentry),GotoIf(\$[\"\${AIPBX_PRE_QUEUE_Q}\" != \"\"]?aipbx-queue-resume-\${AIPBX_PRE_QUEUE_Q},s,1)\n";
