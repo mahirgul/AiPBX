@@ -3,10 +3,10 @@
 Asterisk core tuning, SIP protocol timers, adaptive jitter buffering, night maintenance restart
 windows, log diagnostics, and spoken status announcements.
 
-- Core tuning & night maintenance: **System → PBX Settings → Tuning & Ops** (`/asterisk-settings`).
+- Core tuning & night maintenance: **PBX → PBX Settings → Tuning & Ops** (`/asterisk-settings`).
 - Live SIP debug & log rotation: **Troubleshooting → Asterisk Logs** (`/asterisk-logs`).
 - Failed registration threshold & PJSIP ACL safelist: **Security → Fail2ban → PJSIP ACL** (`/fail2ban?tab=pjsip_acl`).
-- Spoken status messages: **System → PBX Settings → Ringtone** (`/asterisk-settings`).
+- Spoken status messages: **PBX → PBX Settings → Ringtone** (`/asterisk-settings`).
 
 ## Adaptive jitter buffer
 

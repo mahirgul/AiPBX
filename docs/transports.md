@@ -1,6 +1,6 @@
 # Transports
 
-**System → Transports** shows where Asterisk listens for SIP: the built-in UDP, TCP, TLS, WS and WSS, and any you add.
+**PBX → Transports** shows where Asterisk listens for SIP: the built-in UDP, TCP, TLS, WS and WSS, and any you add.
 
 A phone can use any transport that is on. A call to it goes back over the transport it registered on. Before 1.60.28 every extension was tied to UDP, so a phone on TCP or TLS registered fine and never got a call.
 
