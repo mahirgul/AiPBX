@@ -94,7 +94,7 @@ When a user signs in through corporate SSO for the first time:
 
 ### Extension from the identity provider (OIDC)
 
-With **Extension Claim Name** set (for example `aipbx_extension`), the OIDC plugin reads the
+With **Extension Claim Name** set (for example `aipbx_extension` or a nested path like `aipbx.extension`), the OIDC plugin reads the
 user's extension number from that claim. Add the scope that carries the claim to **Scopes**.
 
 - **A user created at their first sign-in** gets that extension, as if it had been added under
