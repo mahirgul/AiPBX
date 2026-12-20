@@ -561,8 +561,8 @@ class CallsTest(unittest.TestCase):
         seen_dg = []
 
         class _FakeDg:
-            def __init__(self, api_key, lang="tr", sample_rate=8000, keyterms=(), model="nova-3"):
-                seen_dg.append((api_key, lang, sample_rate, list(keyterms), model))
+            def __init__(self, api_key, lang="tr", sample_rate=8000, keyterms=(), model="nova-3", end_of_turn="fixed"):
+                seen_dg.append((api_key, lang, sample_rate, list(keyterms), model, end_of_turn))
             def connect(self):
                 pass
             def send_audio(self, data):
@@ -579,7 +579,7 @@ class CallsTest(unittest.TestCase):
             fake_listener = SimpleNamespace(frames=[], turn_notes=[], heard=False, faint=lambda: False)
             pre = (queue.Queue(), fake_listener, time.monotonic(), [], "silence")
             vcall.listen(pre=pre)
-        self.assertEqual(seen_dg, [("dg-resolved", "tr", call_media.SAMPLE_RATE, ["destek"], "nova-3")])
+        self.assertEqual(seen_dg, [("dg-resolved", "tr", call_media.SAMPLE_RATE, ["destek"], "nova-3", "fixed")])
 
         # collect_dtmf must bypass play_interruptible/thinking_sound
         played = []

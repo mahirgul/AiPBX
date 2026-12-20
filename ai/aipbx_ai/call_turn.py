@@ -159,6 +159,7 @@ class CallTurn:
                         lang=self.session.lang or resolved_sc.get("lang") or cfg.get("language") or "tr",
                         sample_rate=SAMPLE_RATE,
                         keyterms=cfg.get("stt_keyterms") or (),
+                        end_of_turn=cfg.get("end_of_turn", "fixed"),
                         **({"model": resolved_sc["model"]} if resolved_sc.get("model") else {}),
                     )
                     dg_stream.connect()
