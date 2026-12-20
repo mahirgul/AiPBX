@@ -43,6 +43,8 @@ The OIDC plugin connects AiPBX to any OpenID Provider (OP) implementing discover
 | `default_role` | Fallback role for newly provisioned users | `user` (`admin`, `cc_manager`, `cc_agent`) |
 | `role_claim_path` | Token claim path used to resolve roles | `roles` or `groups` |
 | `allowed_domains` | Comma-separated email domain allowlist | `company.com, subsidiaries.com` |
+| `avatar_claim_name` | Claim containing the profile photo URL (empty disables sync) | `picture` |
+| `avatar_sync_mode` | `missing_only` (keep manually uploaded photos) or `always` | `missing_only` |
 
 ---
 
@@ -68,6 +70,8 @@ The SAML plugin operates as an enterprise **Service Provider (SP)**, receiving a
 | `default_role` | Default system role assigned to new users | `user` |
 | `role_attribute` | SAML attribute name mapping to AiPBX roles | `http://schemas.microsoft.com/ws/2008/06/identity/claims/role` |
 | `allowed_domains` | Email domain restrictions | `company.com` |
+| `avatar_attribute` | Optional SAML attribute with a photo URL or base64 image (`thumbnailPhoto` / `jpegPhoto`) | *(empty / disabled)* |
+| `avatar_sync_mode` | `missing_only` (keep manually uploaded photos) or `always` | `missing_only` |
 
 ---
 
@@ -85,6 +89,7 @@ When a user signs in through corporate SSO for the first time:
 2. **Domain Verification:** If `allowed_domains` is configured, only matching corporate email domains are accepted.
 3. **Collision Avoidance:** If a matching username or email already exists in `sys_users`, the account is securely linked; otherwise a new user row is created with a strong random password hash.
 4. **Role Assignment:** If a role claim is present in the token or assertion, it is mapped to system roles (`admin`, `cc_manager`, `cc_agent`, `user`). If no mapping matches, it falls back to the configured `default_role`.
+5. **Profile Photo Sync (Optional):** Both `oidc-auth` (via `avatar_claim_name`, default `picture`) and `saml-auth` (via `avatar_attribute`, supporting URLs or base64 `thumbnailPhoto`/`jpegPhoto`) can import the user's profile photo automatically. Images are fetched server-side with DNS pinning, SSRF guards (blocking loopback, IMDS, and unrelated private networks), a 2 MB download cap, and GD validation/re-encoding through `LayoutThemeService::saveUserAvatarBytes()` — external URLs are never hotlinked in the browser. Set `avatar_sync_mode` to `missing_only` (default) to preserve photos uploaded manually under **My Phone → Appearance**, or `always` to refresh on every sign-in. Leave the claim/attribute name empty to disable syncing.
 
 ---
 

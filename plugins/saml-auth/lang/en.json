@@ -28,5 +28,9 @@
   "settings.admin_role_value.label": "Admin Role Match Value",
   "settings.admin_role_value.help": "If user has this value in their role attribute, they are granted admin privileges.",
   "settings.allowed_domains.label": "Allowed Email Domains",
-  "settings.allowed_domains.help": "Comma-separated domain list to restrict sign-ins. Leave blank to allow any valid domain from this IdP."
+  "settings.allowed_domains.help": "Comma-separated domain list to restrict sign-ins. Leave blank to allow any valid domain from this IdP.",
+  "settings.avatar_attribute.label": "Profile Photo Attribute Name",
+  "settings.avatar_attribute.help": "Optional SAML attribute containing a photo URL or base64-encoded image (e.g. thumbnailPhoto / jpegPhoto). Leave empty to disable profile photo sync.",
+  "settings.avatar_sync_mode.label": "Profile Photo Sync Mode",
+  "settings.avatar_sync_mode.help": "Choose whether to import the IdP photo only when the user has not uploaded one yet, or refresh it on every sign-in. URLs are fetched server-side with SSRF guards and images are stored locally."
 }
