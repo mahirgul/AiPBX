@@ -38,7 +38,7 @@ Administrator documentation for AiPBX on Ubuntu Server 26.04 LTS or later on amd
 | 🕘 [Time conditions and holidays](time-conditions.md) | Working hours, time groups, holiday calendars (typed in, `.ics` file or address) |
 | 🅿️ [Call parking](parking.md) | Park a call in a numbered slot and pick it up from any phone; BLF on slots |
 | 🏷️ [Call modifiers](call-modifiers.md) | Steps on a call's way: set the prompt language, prefix the caller name |
-| ⚙️ [PBX Settings](pbx-settings.md) | Every tab of System → PBX Settings and where each is explained |
+| ⚙️ [PBX Settings](pbx-settings.md) | Every tab of PBX → PBX Settings and where each is explained |
 | 📟 [Extensions](extensions.md) | The extension form, copying a SIP password, per-extension SIP settings (transport, DTMF, SRTP, NAT, codecs), `AiPBX-open-opus` (`aipbx-codec-opus`), and G.729 |
 | 🛣️ [Transports](transports.md) | Where Asterisk listens for SIP: ports, TCP and TLS, your own transports |
 | 🎛️ [Advanced Configuration](advanced-config.md) | Your own Asterisk options, objects and file text that survive regeneration and updates, versions, generated files changed by hand |
