@@ -36,6 +36,7 @@ from . import sysinfo
 from .ema import EmaLightningBackend
 from .kokoro_backend import KokoroBackend
 from .piper_backend import PiperBackend
+from .tiny_voca_backend import TinyVocaBackend
 from .onnx_models import SileroBackend, SmartTurnBackend
 
 log = logging.getLogger("aipbx_ai.models")
@@ -126,6 +127,56 @@ def _kokoro(id, title, voice, voice_sha, languages, gender, grade, measured=None
                      note=f"Voice grade {grade} (VOICES.md). {KOKORO_SHARED_NOTE}", gender=gender, source=source)
 
 
+# tiny-voca-de v0.2.0: 19.7 MB Apache-2.0 German ONNX TTS (marselnenaj/tiny-voca-de,
+# derived from n4ze3m/tiny-voca). Both DE-F and DE-M share one model file and session
+# (tiny_voca_backend.py), include 10 inline conversational emotions ([warm], [ernst], ...),
+# 3 vocalizations ([lacht], [puh], [ähm]), and an EU AI Act Art. 50(2) audio watermark.
+TINY_VOCA_DE_RELEASE = "v0.2.0"
+TINY_VOCA_DE_MODEL = {
+    "file": "tiny-voca-de.onnx",
+    "sha256": "6cf45a6f7add6724c74e95f1fe7d1fd4980a0cd4ee13277006d27ea53293fd7d",
+    "bytes": 19656654,
+}
+TINY_VOCA_DE_META = {
+    "file": "tiny-voca-de.json",
+    "sha256": "fedd2fc9f426306291bbed055a269d82cf8f75a760de42603c7174909e5e4d59",
+    "bytes": 1314,
+}
+TINY_VOCA_DE_LICENSE_URL = "https://github.com/marselnenaj/tiny-voca-de/blob/v0.2.0/LICENSE"
+TINY_VOCA_DE_NOTE = (
+    "Ultra-fast 19.7 MB German conversational voice (Apache-2.0, shared ONNX for DE-F & DE-M, "
+    "no neural vocoder). Supports inline emotion tags ([warm], [ernst], [begeistert], ...) and "
+    "includes an EU AI Act Art. 50(2) audio watermark."
+)
+
+
+def _tiny_voca_de(id, title, voice, gender):
+    source = {
+        "release": TINY_VOCA_DE_RELEASE,
+        "voice_name": voice,
+        "model": TINY_VOCA_DE_MODEL,
+        "meta": TINY_VOCA_DE_META,
+    }
+    mb = -(-(TINY_VOCA_DE_MODEL["bytes"] + TINY_VOCA_DE_META["bytes"]) // (1024 * 1024))
+    return ModelSpec(
+        id=id,
+        title=title,
+        kind="tts",
+        languages=("de-DE",),
+        license="Apache-2.0",
+        license_url=TINY_VOCA_DE_LICENSE_URL,
+        homepage="https://github.com/marselnenaj/tiny-voca-de",
+        download_mb=mb,
+        backend=TinyVocaBackend,
+        engine="tiny-voca",
+        commercial=True,
+        measured={"realtime_factor": 119, "memory_mb": 60, "load_s": 0.4},
+        note=TINY_VOCA_DE_NOTE,
+        gender=gender,
+        source=source,
+    )
+
+
 REGISTRY = (
     ModelSpec(
         id="ema-lightning",
@@ -141,6 +192,8 @@ REGISTRY = (
         measured={"realtime_factor": 11, "memory_mb": 250, "load_s": 1.3},
         gender="female",
     ),
+    _tiny_voca_de("tiny-voca-de-f", "TinyVoca Female (German)", "DE-F", "female"),
+    _tiny_voca_de("tiny-voca-de-m", "TinyVoca Male (German)", "DE-M", "male"),
     _piper("piper-de-mls", "Piper MLS (German)", "de/de_DE/mls/medium",
            "69cd1d2aa5a35839a518966fcc4924b5f93e5f8c948ed0752b1a616ad53f65bf",
            "b0af1c89ddfdc72d32e015729b0e89b99eec13c2c8caa1db7488d98e9e570b40", 77, ("de-DE",),

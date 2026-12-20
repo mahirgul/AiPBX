@@ -43,6 +43,24 @@ for their respective portions.
   `onnx-community/Kokoro-82M-v1.0-ONNX` (downloaded on demand by the server
   administrator from Hugging Face).
 
+## tiny-voca & tiny-voca-de (Apache License 2.0)
+
+- **Upstream projects:**
+  - [marselnenaj/tiny-voca-de](https://github.com/marselnenaj/tiny-voca-de) (`v0.2.0`) by marselnenaj
+  - [n4ze3m/tiny-voca](https://github.com/n4ze3m/tiny-voca) by Muhammed Nazeem
+- **Model weights:** Release [`v0.2.0`](https://github.com/marselnenaj/tiny-voca-de/releases/tag/v0.2.0)
+  (downloaded on demand by the server administrator from GitHub Releases)
+  - `tiny-voca-de.onnx` SHA-256: `6cf45a6f7add6724c74e95f1fe7d1fd4980a0cd4ee13277006d27ea53293fd7d`
+  - `tiny-voca-de.json` SHA-256: `fedd2fc9f426306291bbed055a269d82cf8f75a760de42603c7174909e5e4d59`
+- **License:** Apache License, Version 2.0 — full text in [`LICENSE-APACHE-2.0`](LICENSE-APACHE-2.0)
+- **Usage & modifications:**
+  - `ai/aipbx_ai/engines/tiny_voca_de/` bundles the German number normalizer,
+    Denglisch respelling dictionary, expressive style/vocalization tables, and
+    symbol inventory from `tiny-voca-de v0.2.0`.
+  - `ai/aipbx_ai/engines/tiny_voca.py` adapts the German rev-3 frontend and
+    ONNX Runtime inference loop to run on NumPy, ONNX Runtime, and out-of-process
+    `espeak-ng` without PyTorch or Node.js.
+
 ## Piper (MIT License)
 
 - **Upstream project:** [rhasspy/piper](https://github.com/rhasspy/piper) (MIT License)

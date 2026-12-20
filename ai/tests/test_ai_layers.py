@@ -25,6 +25,7 @@ LAYERS = {
     "credential_broker": 0,
     "net": 0,
     "kokoro_backend": 0,
+    "tiny_voca_backend": 0,
     "secret_refs": 1,
     "call_session": 1,
     "ema_engine": 1,
