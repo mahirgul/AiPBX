@@ -889,7 +889,7 @@ class VoiceRequestsTest(unittest.TestCase):
         steps = list(steps)
         prompts = []
 
-        def answer(cfg, text, post=None):
+        def answer(cfg, text, post=None, system=None):
             prompts.append(text)
             step = steps.pop(0)
             if isinstance(step, Exception):
@@ -1012,7 +1012,7 @@ class VoiceRequestsTest(unittest.TestCase):
         from unittest import mock
         prompts = []
 
-        def answer(cfg, text, post=None):
+        def answer(cfg, text, post=None, system=None):
             prompts.append(text)
             return json.dumps({"action": "end", "say": "Görüşmek üzere."})
         with mock.patch("aipbx_ai.cloud_llm.answer_text", side_effect=answer):
