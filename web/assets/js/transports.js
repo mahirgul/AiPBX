@@ -8,6 +8,10 @@ function transportEditBuiltin(b) {
     document.getElementById('builtin_enabled').checked = b.enabled;
     // UDP stays on: trunks and phones are written for it.
     document.getElementById('builtin_enabled_label').style.display = b.key === 'udp' ? 'none' : '';
+    const defBox = document.getElementById('builtin_default_phone');
+    if (defBox) {
+        defBox.checked = (window.TRANSPORTS_DEFAULT_PHONE || 'udp') === b.key;
+    }
     UIHelper.openOverlayModal('transportBuiltinModal');
 }
 
@@ -35,6 +39,10 @@ function transportEditCustom(id) {
     const tlsMethod = document.getElementById('custom_tls_method');
     if (tlsMethod) {
         tlsMethod.value = c.tls_method || '';
+    }
+    const defBox = document.getElementById('custom_default_phone');
+    if (defBox) {
+        defBox.checked = id > 0 && (window.TRANSPORTS_DEFAULT_PHONE || '') === ('custom:' + (c.name || ''));
     }
     updateCustomProtocol();
     UIHelper.openOverlayModal('transportCustomModal');
