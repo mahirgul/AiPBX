@@ -6,7 +6,7 @@ windows, log diagnostics, and spoken status announcements.
 - Core tuning & night maintenance: **System → PBX Settings → Tuning & Ops** (`/asterisk-settings`).
 - Live SIP debug & log rotation: **Troubleshooting → Asterisk Logs** (`/asterisk-logs`).
 - Failed registration threshold & PJSIP ACL safelist: **Security → Fail2ban → PJSIP ACL** (`/fail2ban?tab=pjsip_acl`).
-- Spoken status messages: **System → PBX Settings → Ringtone** (`/asterisk-settings`).
+- Spoken status messages: **PBX → Sounds → Ringtone** (`/sounds?tab=ring`).
 
 ## Adaptive jitter buffer
 
@@ -95,7 +95,7 @@ bell and e-mails administrators.
 
 ## Spoken status instead of tones
 
-**PBX settings → Ringtone** (applied with *Apply*).
+**PBX → Sounds → Ringtone** (`/sounds?tab=ring`, applied with *Apply*).
 
 When an internal call to an extension ends because the extension is busy, does not answer, or is
 unreachable (and no voicemail or call forwarding takes the call), callers can hear a spoken explanation
@@ -112,3 +112,11 @@ in their own language instead of only a busy or congestion tone:
   never answered, preventing call charges.
 - **Default:** Off (Tone only) for all three conditions. Each can be set independently to *Tone only* or
   *Spoken message*.
+- **Queue and ring group members:** a queue or ring group rings each member through the member's
+  extension. A member that is busy, does not answer or is unreachable plays no message there, just as
+  the member's voicemail does not take the call. Otherwise a sequential ring group would tell the caller
+  that one member is on the phone before ringing the next. A blind transfer to an extension still plays it.
+- **Languages without the no-answer sentence:** Asterisk's Spanish prompts, for example, have no
+  *number-not-answering*. For such a language (one that has *vm-nobodyavail*), the no-answer message
+  becomes *"Nobody is available to take your call. Please try again."* in that language, instead of
+  the English sentence followed by the local "please try again".
