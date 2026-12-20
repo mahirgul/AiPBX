@@ -34,13 +34,9 @@ class Fail2banController extends BaseController
             'delete_acl_block' => fn() => AsteriskAclService::deleteBlockAction((int) ($_POST['acl_block_id'] ?? 0), static::csrfToken()),
         ]);
 
-        $jail_names = Fail2banService::listJails();
-        $jails = [];
-        foreach ($jail_names as $jn) {
-            $detail = Fail2banService::jailDetail($jn);
-            if ($detail) $jails[] = $detail;
-        }
-        $ignoreips = Fail2banService::getIgnoreIps();
+        $overview = Fail2banService::overview();
+        $jails = $overview['jails'];
+        $ignoreips = $overview['ignoreips'];
 
         try {
             $acl_blocks = AsteriskAclService::listBlocks(true);
