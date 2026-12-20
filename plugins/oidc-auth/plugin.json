@@ -209,6 +209,22 @@
             }
         },
         {
+            "key": "extension_claim_name",
+            "type": "text",
+            "default": "",
+            "label": "Extension Claim Name",
+            "label_i18n": {
+                "tr": "Dahili Numara Claim Alanı",
+                "en": "Extension Claim Name"
+            },
+            "placeholder": "aipbx_extension",
+            "help": "Optional claim with the user's extension number (3 to 6 digits). A user created at their first sign-in gets this extension. An existing user keeps their extension and is warned at sign-in when the claim differs. Request the scope that carries the claim under Scopes.",
+            "help_i18n": {
+                "tr": "Kullanıcının dahili numarasını (3-6 hane) içeren opsiyonel claim. İlk girişte oluşturulan kullanıcıya bu dahili atanır. Mevcut kullanıcının dahilisi değişmez; claim farklıysa girişte uyarılır. Claim'i taşıyan scope'u Scopes alanına ekleyin.",
+                "en": "Optional claim with the user's extension number (3 to 6 digits). A user created at their first sign-in gets this extension. An existing user keeps their extension and is warned at sign-in when the claim differs. Request the scope that carries the claim under Scopes."
+            }
+        },
+        {
             "key": "custom_redirect_uri",
             "type": "text",
             "default": "",
