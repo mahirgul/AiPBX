@@ -38,13 +38,7 @@ final class PhoneFirmwareTest extends TestCase
     protected function setUp(): void
     {
         Fixtures::load();
-        $db = getDB();
-        $db->exec('SET FOREIGN_KEY_CHECKS=0');
-        $db->exec('TRUNCATE TABLE pbx_phones');
-        $db->exec('TRUNCATE TABLE pbx_phones_waiting');
-        $db->exec("DELETE FROM sys_users WHERE username LIKE 'fwtest%'");
-        $db->exec("DELETE FROM sys_settings WHERE setting_key LIKE 'provision_cisco%'");
-        $db->exec('SET FOREIGN_KEY_CHECKS=1');
+        $this->cleanDb();
 
         $this->dir = sys_get_temp_dir() . '/aipbx-fw-' . bin2hex(random_bytes(5));
         mkdir($this->dir, 0700, true);
@@ -52,11 +46,24 @@ final class PhoneFirmwareTest extends TestCase
 
     protected function tearDown(): void
     {
+        $this->cleanDb();
         foreach (glob($this->dir . '/*') ?: [] as $file) {
             @unlink($file);
         }
         @rmdir($this->dir);
         putenv('AIPBX_TFTP_DIR');
+    }
+
+    private function cleanDb(): void
+    {
+        $db = getDB();
+        $db->exec('SET FOREIGN_KEY_CHECKS=0');
+        $db->exec('DELETE FROM pbx_phones');
+        $db->exec('DELETE FROM pbx_phones_waiting');
+        $db->exec("DELETE FROM sip WHERE id = '7662' OR id IN (SELECT extension FROM sys_users WHERE username LIKE 'fwtest%' AND extension IS NOT NULL)");
+        $db->exec("DELETE FROM sys_users WHERE username LIKE 'fwtest%'");
+        $db->exec("DELETE FROM sys_settings WHERE setting_key LIKE 'provision\\_%'");
+        $db->exec('SET FOREIGN_KEY_CHECKS=1');
     }
 
     // ------------------------------------------------------------ fixtures
