@@ -109,6 +109,46 @@ priv_f2b() {
                 [ $# -eq 1 ] || die "usage: f2b sync-web-ports PORT"
                 sync_web_jail_ports "$1"
                 ;;
+            overview)
+                # f2b overview — everything the Fail2ban page shows: the jail list, then the
+                # status, bantime, findtime and maxretry of every jail and the ignoreip of the
+                # first one. Each reply follows a line "### COMMAND".
+                # Every fail2ban-client start costs about 0.13 s, and the page used to run five
+                # per jail. Here a single interactive session answers all the per-jail commands:
+                # it prints "fail2ban> " before reading each command, so the Nth prompt starts the
+                # reply to the Nth command. The commands are built here from the jail list, never
+                # taken from the caller.
+                [ $# -eq 0 ] || die "usage: f2b overview"
+                list="$(timeout 15 fail2ban-client status)" || exit 1
+                echo "### status"
+                printf '%s\n' "$list"
+                cmds=()
+                first=""
+                while IFS= read -r jail; do
+                    [ -n "$jail" ] || continue
+                    match "$jail" "$RE_JAIL"
+                    [ -n "$first" ] || first="$jail"
+                    cmds+=("status $jail" "get $jail bantime" "get $jail findtime" "get $jail maxretry")
+                done < <(sed -n 's/^.*Jail list:[[:space:]]*//p' <<< "$list" | tr ',' '\n' | tr -d '[:blank:]')
+                [ -n "$first" ] || exit 0
+                cmds+=("get $first ignoreip")
+                printf '%s\n' "${cmds[@]}" exit | timeout 15 fail2ban-client -i 2>/dev/null \
+                    | awk -v cmds="$(printf '%s\037' "${cmds[@]}")" '
+                        BEGIN { n = split(cmds, c, "\037") - 1; k = 0 }
+                        {
+                            # A command that printed nothing leaves two prompts on one line.
+                            prompt = 0
+                            while (index($0, "fail2ban> ") == 1) {
+                                k++
+                                if (k > n) exit
+                                print "### " c[k]
+                                $0 = substr($0, 11)
+                                prompt = 1
+                            }
+                            if (k >= 1 && !(prompt && $0 == "")) print
+                        }
+                    '
+                ;;
             status)
                 # f2b status [JAIL]
                 [ $# -le 1 ] || die "usage: f2b status [JAIL]"

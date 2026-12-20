@@ -136,6 +136,95 @@ SH;
         $this->assertSame(['127.0.0.0/8', '::1', '192.168.10.0/24'], $ips);
     }
 
+    public function testOverviewReadsEverythingWithOneHelperCall(): void
+    {
+        $calls = [];
+        PrivHelper::$fake = function (array $args) use (&$calls): array {
+            $calls[] = $args;
+            return ['success' => true, 'output' => <<<'OUT'
+### status
+Status
+|- Number of jail:	2
+`- Jail list:	asterisk, sshd
+### status asterisk
+Status for the jail: asterisk
+|- Filter
+|  |- Currently failed:	0
+|  |- Total failed:	12
+|  `- File list:	/var/log/asterisk/security.log
+`- Actions
+   |- Currently banned:	2
+   |- Total banned:	45
+   `- Banned IP list:	198.51.100.1 203.0.113.5
+### get asterisk bantime
+3600
+### get asterisk findtime
+600
+### get asterisk maxretry
+5
+### status sshd
+Status for the jail: sshd
+|- Filter
+|  |- Currently failed:	0
+|  |- Total failed:	3
+|  `- Journal matches:	_SYSTEMD_UNIT=ssh.service
+`- Actions
+   |- Currently banned:	0
+   |- Total banned:	1
+   `- Banned IP list:
+### get sshd bantime
+7200
+### get sshd findtime
+900
+### get sshd maxretry
+3
+### get asterisk ignoreip
+These IP addresses/networks are ignored:
+|- 127.0.0.0/8
+|- ::1
+`- 192.168.10.0/24
+OUT];
+        };
+        try {
+            $overview = Fail2banService::overview();
+        } finally {
+            PrivHelper::$fake = null;
+        }
+
+        $this->assertSame([['f2b', 'overview']], $calls);
+        $this->assertCount(2, $overview['jails']);
+        $this->assertSame([
+            'name' => 'asterisk',
+            'currently_banned' => 2,
+            'total_banned' => 45,
+            'banned_ips' => ['198.51.100.1', '203.0.113.5'],
+            'bantime' => 3600,
+            'findtime' => 600,
+            'maxretry' => 5,
+        ], $overview['jails'][0]);
+        $this->assertSame('sshd', $overview['jails'][1]['name']);
+        $this->assertSame([], $overview['jails'][1]['banned_ips']);
+        $this->assertSame([7200, 900, 3], [
+            $overview['jails'][1]['bantime'],
+            $overview['jails'][1]['findtime'],
+            $overview['jails'][1]['maxretry'],
+        ]);
+        $this->assertSame(['127.0.0.0/8', '::1', '192.168.10.0/24'], $overview['ignoreips']);
+    }
+
+    public function testOverviewFallsBackToSingleReadsWhenHelperCannotAnswer(): void
+    {
+        // An older aipbx-priv without "f2b overview" refuses the command: the page
+        // still gets the same data, read one value at a time (the mock sudo above).
+        PrivHelper::$fake = null;
+        $overview = Fail2banService::overview();
+
+        $this->assertSame(['asterisk', 'sshd'], array_column($overview['jails'], 'name'));
+        $this->assertSame(Fail2banService::jailDetail('asterisk'), $overview['jails'][0]);
+        $this->assertSame(45, $overview['jails'][0]['total_banned']);
+        $this->assertSame(['127.0.0.0/8', '::1', '192.168.10.0/24'], $overview['ignoreips']);
+    }
+
     public function testValidateIpOrCidrReflection(): void
     {
         $method = new ReflectionMethod(Fail2banService::class, 'validateIpOrCidr');
