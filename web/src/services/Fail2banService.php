@@ -37,10 +37,7 @@ class Fail2banService {
     }
 
     public static function listJails(): array {
-        $out = self::run('status')['output'];
-        if (!preg_match('/Jail list:\s*(.*)$/m', $out, $m)) return [];
-        $names = array_filter(array_map('trim', explode(',', $m[1])));
-        return array_values($names);
+        return self::parseJailList(self::run('status')['output']);
     }
 
     /**
@@ -52,7 +49,86 @@ class Fail2banService {
         $jails = self::listJails();
         if (!in_array($jail, $jails, true)) return null;
 
-        $status = self::run('status', $jail)['output'];
+        return self::buildJailDetail(
+            $jail,
+            self::run('status', $jail)['output'],
+            self::get($jail, 'bantime'),
+            self::get($jail, 'findtime'),
+            self::get($jail, 'maxretry')
+        );
+    }
+
+    public static function getIgnoreIps(): array {
+        $jails = self::listJails();
+        if (empty($jails)) return [];
+        return self::parseIgnoreIps(self::get($jails[0], 'ignoreip'));
+    }
+
+    /**
+     * Everything the Fail2ban page shows: every jail's detail and the ignoreip list.
+     *
+     * `aipbx-priv f2b overview` answers it with two fail2ban-client processes. Read
+     * one value at a time, the page needed five per jail plus three more (23 with four
+     * jails), and each one costs about 0.13 s. When the helper cannot answer, the
+     * values are read one by one as before.
+     *
+     * @return array{jails: list<array<string, mixed>>, ignoreips: list<string>}
+     */
+    public static function overview(): array {
+        $res = self::run('overview');
+        $sections = $res['success'] ? self::splitOverview($res['output']) : [];
+        if (!isset($sections['status'])) {
+            $jails = [];
+            foreach (self::listJails() as $name) {
+                $detail = self::jailDetail($name);
+                if ($detail) $jails[] = $detail;
+            }
+            return ['jails' => $jails, 'ignoreips' => self::getIgnoreIps()];
+        }
+
+        $names = self::parseJailList($sections['status']);
+        $jails = [];
+        foreach ($names as $name) {
+            if (!isset($sections["status $name"])) continue;
+            $jails[] = self::buildJailDetail(
+                $name,
+                $sections["status $name"],
+                $sections["get $name bantime"] ?? '',
+                $sections["get $name findtime"] ?? '',
+                $sections["get $name maxretry"] ?? ''
+            );
+        }
+        $ignoreips = $names ? self::parseIgnoreIps($sections["get {$names[0]} ignoreip"] ?? '') : [];
+        return ['jails' => $jails, 'ignoreips' => $ignoreips];
+    }
+
+    /**
+     * Splits the output of `aipbx-priv f2b overview` into command => reply.
+     *
+     * @return array<string, string>
+     */
+    public static function splitOverview(string $out): array {
+        $sections = [];
+        $current = null;
+        foreach (explode("\n", $out) as $line) {
+            if (str_starts_with($line, '### ')) {
+                $current = substr($line, 4);
+                $sections[$current] = [];
+            } elseif ($current !== null) {
+                $sections[$current][] = $line;
+            }
+        }
+        return array_map(static fn(array $lines): string => implode("\n", $lines), $sections);
+    }
+
+    /** @return list<string> */
+    private static function parseJailList(string $status): array {
+        if (!preg_match('/Jail list:\s*(.*)$/m', $status, $m)) return [];
+        return array_values(array_filter(array_map('trim', explode(',', $m[1]))));
+    }
+
+    /** @return array<string, mixed> */
+    private static function buildJailDetail(string $jail, string $status, string $bantime, string $findtime, string $maxretry): array {
         $banned_ips = [];
         if (preg_match('/Banned IP list:\s*(.*)$/m', $status, $m)) {
             $banned_ips = array_values(array_filter(preg_split('/\s+/', trim($m[1]))));
@@ -67,16 +143,14 @@ class Fail2banService {
             'currently_banned' => $currently_banned,
             'total_banned' => $total_banned,
             'banned_ips' => $banned_ips,
-            'bantime' => (int) trim(self::get($jail, 'bantime')),
-            'findtime' => (int) trim(self::get($jail, 'findtime')),
-            'maxretry' => (int) trim(self::get($jail, 'maxretry')),
+            'bantime' => (int) trim($bantime),
+            'findtime' => (int) trim($findtime),
+            'maxretry' => (int) trim($maxretry),
         ];
     }
 
-    public static function getIgnoreIps(): array {
-        $jails = self::listJails();
-        if (empty($jails)) return [];
-        $out = self::get($jails[0], 'ignoreip');
+    /** @return list<string> */
+    private static function parseIgnoreIps(string $out): array {
         $ips = [];
         foreach (explode("\n", $out) as $line) {
             if (preg_match('/^\s*[|`]-\s*(.+)$/', $line, $m)) {
