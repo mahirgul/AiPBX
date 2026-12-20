@@ -24,6 +24,10 @@ final class PbxMcpQueries
             'direction' => ['type' => 'string', 'enum' => ['inbound', 'outbound', 'internal', 'transit']],
             'status' => ['type' => 'string', 'enum' => ['ANSWERED', 'NO ANSWER', 'BUSY', 'ABANDON']],
         ],
+        'examples' => [
+            ['hours' => 24, 'direction' => 'inbound', 'status' => 'NO ANSWER', 'limit' => 20],
+            ['hours' => 1, 'limit' => 10],
+        ],
     ];
 
     public const TOOLS = [
@@ -39,6 +43,7 @@ final class PbxMcpQueries
             'inputSchema' => self::EMPTY_INPUT + [
                 'properties' => ['extension' => ['type' => 'string', 'pattern' => self::EXTENSION_PATTERN]],
                 'required' => ['extension'],
+                'examples' => [['extension' => '101']],
             ],
             'annotations' => self::READ_ONLY,
         ],
@@ -53,6 +58,7 @@ final class PbxMcpQueries
             'description' => 'Read aggregate call counts and durations for the last 1 to 24 hours.',
             'inputSchema' => self::EMPTY_INPUT + [
                 'properties' => ['hours' => ['type' => 'integer', 'minimum' => 1, 'maximum' => self::MAX_REPORT_HOURS, 'default' => self::MAX_REPORT_HOURS]],
+                'examples' => [['hours' => 1], ['hours' => 24]],
             ],
             'annotations' => self::READ_ONLY,
         ],
@@ -77,6 +83,7 @@ final class PbxMcpQueries
                     'hours' => ['type' => 'integer', 'minimum' => 1, 'maximum' => self::MAX_REPORT_HOURS, 'default' => 1],
                 ],
                 'required' => ['queue_id'],
+                'examples' => [['queue_id' => 1, 'hours' => 1], ['queue_id' => 2, 'hours' => 24]],
             ],
             'annotations' => self::READ_ONLY,
         ],
@@ -97,6 +104,7 @@ final class PbxMcpQueries
             'description' => 'List active PBX extension calls and parked slots with masked external caller numbers.',
             'inputSchema' => self::EMPTY_INPUT + [
                 'properties' => ['extension' => ['type' => 'string', 'pattern' => self::EXTENSION_PATTERN]],
+                'examples' => [['extension' => '101']],
             ],
             'annotations' => self::READ_ONLY,
         ],

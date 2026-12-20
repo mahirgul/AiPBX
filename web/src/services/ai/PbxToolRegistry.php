@@ -36,6 +36,10 @@ final class PbxToolRegistry
                     ],
                     'required' => ['query'],
                 ],
+                'input_examples' => [
+                    ['query' => 'Jane Doe'],
+                    ['query' => 'Accounting'],
+                ],
             ],
             [
                 'name' => 'extension_state',
@@ -49,6 +53,9 @@ final class PbxToolRegistry
                         'extension' => ['type' => 'string', 'description' => 'Internal extension number'],
                     ],
                     'required' => ['extension'],
+                ],
+                'input_examples' => [
+                    ['extension' => '101'],
                 ],
             ],
             [
@@ -65,6 +72,10 @@ final class PbxToolRegistry
                     ],
                     'required' => ['target'],
                 ],
+                'input_examples' => [
+                    ['target' => '101'],
+                    ['target' => '101', 'announce' => 'Alex calling about invoice 402'],
+                ],
             ],
             [
                 'name' => 'leave_message',
@@ -80,6 +91,9 @@ final class PbxToolRegistry
                         'confirmed' => ['type' => 'boolean', 'description' => 'True only after the caller verbally confirmed'],
                     ],
                     'required' => ['recipient', 'message', 'confirmed'],
+                ],
+                'input_examples' => [
+                    ['recipient' => '101', 'message' => 'Please call back regarding the order status.', 'confirmed' => true],
                 ],
             ],
             [
@@ -99,6 +113,10 @@ final class PbxToolRegistry
                     ],
                     'required' => ['extension', 'remind_at', 'message', 'confirmed'],
                 ],
+                'input_examples' => [
+                    ['extension' => '101', 'remind_at' => '2026-11-22 09:00', 'message' => 'Join client call', 'recurrence' => 'none', 'confirmed' => true],
+                    ['extension' => '101', 'remind_at' => '2026-11-23 08:30', 'message' => 'Daily standup', 'recurrence' => 'weekdays', 'confirmed' => true],
+                ],
             ],
             [
                 'name' => 'wakeup_call',
@@ -116,6 +134,9 @@ final class PbxToolRegistry
                     ],
                     'required' => ['extension', 'remind_at', 'confirmed'],
                 ],
+                'input_examples' => [
+                    ['extension' => '204', 'remind_at' => '2026-11-22 07:30', 'recurrence' => 'none', 'confirmed' => true],
+                ],
             ],
             [
                 'name' => 'reminder_list',
@@ -129,6 +150,9 @@ final class PbxToolRegistry
                         'extension' => ['type' => 'string', 'description' => 'Extension number'],
                     ],
                     'required' => ['extension'],
+                ],
+                'input_examples' => [
+                    ['extension' => '101'],
                 ],
             ],
             [
@@ -144,6 +168,9 @@ final class PbxToolRegistry
                         'confirmed' => ['type' => 'boolean', 'description' => 'True only after caller confirmation'],
                     ],
                     'required' => ['id', 'confirmed'],
+                ],
+                'input_examples' => [
+                    ['id' => 14, 'confirmed' => true],
                 ],
             ],
             [
@@ -161,6 +188,10 @@ final class PbxToolRegistry
                     ],
                     'required' => ['extension', 'enabled', 'confirmed'],
                 ],
+                'input_examples' => [
+                    ['extension' => '101', 'enabled' => true, 'confirmed' => true],
+                    ['extension' => '101', 'enabled' => false, 'confirmed' => true],
+                ],
             ],
             [
                 'name' => 'set_forward',
@@ -176,6 +207,10 @@ final class PbxToolRegistry
                         'confirmed' => ['type' => 'boolean', 'description' => 'True only after caller confirmation'],
                     ],
                     'required' => ['extension', 'target', 'confirmed'],
+                ],
+                'input_examples' => [
+                    ['extension' => '101', 'target' => '105', 'confirmed' => true],
+                    ['extension' => '101', 'target' => '', 'confirmed' => true],
                 ],
             ],
             [
@@ -194,6 +229,10 @@ final class PbxToolRegistry
                     ],
                     'required' => ['extension', 'paused', 'confirmed'],
                 ],
+                'input_examples' => [
+                    ['extension' => '101', 'paused' => true, 'reason' => 'Lunch', 'confirmed' => true],
+                    ['extension' => '101', 'paused' => false, 'confirmed' => true],
+                ],
             ],
             [
                 'name' => 'my_missed_calls',
@@ -208,6 +247,9 @@ final class PbxToolRegistry
                     ],
                     'required' => ['extension'],
                 ],
+                'input_examples' => [
+                    ['extension' => '101'],
+                ],
             ],
             [
                 'name' => 'my_voicemails',
@@ -221,6 +263,9 @@ final class PbxToolRegistry
                         'extension' => ['type' => 'string', 'description' => 'Extension number'],
                     ],
                     'required' => ['extension'],
+                ],
+                'input_examples' => [
+                    ['extension' => '101'],
                 ],
             ],
             [
@@ -237,6 +282,10 @@ final class PbxToolRegistry
                     ],
                     'required' => ['digits'],
                 ],
+                'input_examples' => [
+                    ['digits' => '1000#'],
+                    ['digits' => '1w205', 'pause_ms' => 150],
+                ],
             ],
             [
                 'name' => 'collect_dtmf',
@@ -252,6 +301,9 @@ final class PbxToolRegistry
                         'terminator' => ['type' => 'string', 'description' => 'Optional terminating key such as #'],
                     ],
                     'required' => [],
+                ],
+                'input_examples' => [
+                    ['max_digits' => 11, 'timeout_sec' => 10, 'terminator' => '#'],
                 ],
             ],
             [
@@ -271,6 +323,10 @@ final class PbxToolRegistry
                     ],
                     'required' => ['target_number'],
                 ],
+                'input_examples' => [
+                    ['target_number' => '5550100', 'target_dtmf' => '1000', 'mode' => 'wait'],
+                    ['target_number' => '5550199', 'goal' => 'customer support', 'mode' => 'callback'],
+                ],
             ],
             [
                 'name' => 'appointment_check_availability',
@@ -286,6 +342,10 @@ final class PbxToolRegistry
                         'extension' => ['type' => 'string', 'description' => 'Optional assigned staff extension'],
                     ],
                     'required' => ['date'],
+                ],
+                'input_examples' => [
+                    ['date' => '2026-11-23', 'duration_minutes' => 30],
+                    ['date' => '2026-11-23', 'duration_minutes' => 45, 'extension' => '102'],
                 ],
             ],
             [
@@ -308,6 +368,10 @@ final class PbxToolRegistry
                     ],
                     'required' => ['starts_at', 'confirmed'],
                 ],
+                'input_examples' => [
+                    ['title' => 'Consultation', 'customer_name' => 'Jane Doe', 'customer_phone' => '5550142', 'starts_at' => '2026-11-23 14:30', 'duration_minutes' => 30, 'confirmed' => true],
+                    ['starts_at' => '2026-11-23 16:00', 'assigned_extension' => '102', 'confirmed' => true],
+                ],
             ],
             [
                 'name' => 'appointment_list',
@@ -323,6 +387,10 @@ final class PbxToolRegistry
                     ],
                     'required' => [],
                 ],
+                'input_examples' => [
+                    ['extension' => '102'],
+                    ['customer_phone' => '5550142'],
+                ],
             ],
             [
                 'name' => 'appointment_cancel',
@@ -337,6 +405,9 @@ final class PbxToolRegistry
                         'confirmed' => ['type' => 'boolean', 'description' => 'True only after caller confirmation'],
                     ],
                     'required' => ['id', 'confirmed'],
+                ],
+                'input_examples' => [
+                    ['id' => 42, 'confirmed' => true],
                 ],
             ],
         ];
