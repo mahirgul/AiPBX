@@ -111,10 +111,12 @@ class OidcAuthController extends BaseController
 
         // 7. Lookup user or auto-provision
         $user = OidcAuthService::findUserByEmail($email);
+        $createdNow = false;
         if (!$user) {
             $autoProvision = (OidcAuthService::getSetting('auto_provision', '1') === '1');
             if ($autoProvision) {
                 $user = OidcAuthService::autoProvisionUser($userInfo);
+                $createdNow = $user !== null;
             }
 
             if (!$user) {
@@ -134,6 +136,16 @@ class OidcAuthController extends BaseController
             notify(t('oidc.err_inactive', 'Your account has been deactivated. Please contact your system administrator.'), 'danger');
             static::redirect('/login');
             return;
+        }
+
+        // 8b. Extension from the identity provider (setting extension_claim_name): a new user gets
+        //     it; an existing user keeps theirs and is told when the provider says something else.
+        //     The notice waits in the session through two-factor and password reset; the mobile
+        //     sign-in has no portal page to show it, so there only the audit log records it.
+        $extensionResult = OidcAuthService::applyExtensionClaim($user, $userInfo['claims'], $createdNow);
+        $user = $extensionResult['user'];
+        if ($extensionResult['notice'] !== null && !$isMobile) {
+            notify($extensionResult['notice']['message'], $extensionResult['notice']['type']);
         }
 
         // 9. Two-factor authentication check
