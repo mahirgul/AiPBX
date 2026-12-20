@@ -23,6 +23,8 @@
   "settings.role_claim_name.help": "Optional JWT/UserInfo claim name containing user roles or group memberships for role mapping.",
   "settings.admin_role_value.label": "Admin Role Match Value",
   "settings.admin_role_value.help": "If the user's role/group claim contains this value, the user is assigned the 'admin' role.",
+  "settings.extension_claim_name.label": "Extension Claim Name",
+  "settings.extension_claim_name.help": "Optional claim with the user's extension number (3 to 6 digits). A user created at their first sign-in gets this extension. An existing user keeps their extension and is warned at sign-in when the claim differs. Request the scope that carries the claim under Scopes.",
   "settings.custom_redirect_uri.label": "Custom Redirect URI (Optional)",
   "settings.custom_redirect_uri.help": "Override the automatically detected redirect URI (useful behind complex reverse proxies or load balancers).",
   "settings.single_logout.label": "Single Logout",

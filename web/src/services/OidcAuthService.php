@@ -1181,6 +1181,140 @@ class OidcAuthService
     }
 
     /**
+     * The extension number the identity provider sends in the claim named by the
+     * `extension_claim_name` setting. null when the setting is empty or the claim is absent or
+     * blank; '' when the claim is there but is not a string or a number. Whether the value is a
+     * usable extension is up to the caller (see isValidExtensionClaim()).
+     *
+     * @param array<string, mixed> $claims
+     */
+    public static function extensionClaim(array $claims): ?string
+    {
+        $name = trim(self::getSetting('extension_claim_name', ''));
+        if ($name === '' || !array_key_exists($name, $claims) || $claims[$name] === null) {
+            return null;
+        }
+        $value = $claims[$name];
+        if (is_int($value)) {
+            $value = (string) $value;
+        }
+        if (!is_string($value)) {
+            return '';
+        }
+        $value = trim($value);
+        return $value === '' ? null : $value;
+    }
+
+    /** An extension number as the portal accepts it for a user (3 to 6 digits). */
+    public static function isValidExtensionClaim(string $value): bool
+    {
+        return preg_match('/\A\d{3,6}\z/D', $value) === 1;
+    }
+
+    /**
+     * Applies the extension claim at sign-in. A user created at this sign-in gets the extension,
+     * like an extension added under System → Users (pending until Apply). An existing user's
+     * extension is never changed here: when the claim says something else, the user is told that
+     * the identity provider has the wrong extension, and the audit log records it. A sign-in never
+     * fails because of the claim.
+     *
+     * @param array<string, mixed> $user   the sys_users row (findUserByEmail())
+     * @param array<string, mixed> $claims
+     * @return array{user: array<string, mixed>, notice: array{type: string, message: string}|null}
+     */
+    public static function applyExtensionClaim(array $user, array $claims, bool $createdNow): array
+    {
+        $claim = self::extensionClaim($claims);
+        if ($claim === null) {
+            return ['user' => $user, 'notice' => null];
+        }
+        $userId = (int) ($user['id'] ?? 0);
+        $current = trim((string) ($user['extension'] ?? ''));
+        $valid = self::isValidExtensionClaim($claim);
+        // Only validated digits (or the stored extension, escaped) go into the HTML notice.
+        $shown = $valid ? $claim : '(invalid)';
+        $esc = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
+
+        if (!$createdNow) {
+            if ($valid && $claim === $current) {
+                return ['user' => $user, 'notice' => null];
+            }
+            self::auditExtension($userId, "OIDC extension claim {$shown} differs from the PBX extension "
+                . ($current !== '' ? $current : '(none)') . ' of ' . (string) ($user['username'] ?? '') . '; not changed');
+            if (!$valid) {
+                $message = t('oidc.ext_invalid', 'The extension in your identity provider account is not a valid extension number (3 to 6 digits). Ask your administrator to correct it in the identity provider.');
+            } elseif ($current === '') {
+                $message = sprintf(t('oidc.ext_mismatch_none', 'Your identity provider account says extension %s, but your PBX account has no extension. Nothing was changed: ask your administrator to correct it.'), $claim);
+            } else {
+                $message = sprintf(t('oidc.ext_mismatch', 'Your identity provider account says extension %1$s, but your extension in the PBX is %2$s. Nothing was changed: ask your administrator to correct the extension in the identity provider.'), $claim, $esc($current));
+            }
+            return ['user' => $user, 'notice' => ['type' => 'warning', 'message' => $message]];
+        }
+
+        if (!$valid) {
+            self::auditExtension($userId, 'OIDC extension claim is not a valid extension number; user created without an extension');
+            return ['user' => $user, 'notice' => ['type' => 'warning', 'message' => t('oidc.ext_invalid', 'The extension in your identity provider account is not a valid extension number (3 to 6 digits). Ask your administrator to correct it in the identity provider.')]];
+        }
+        if ($current !== '') {
+            return ['user' => $user, 'notice' => null];
+        }
+        try {
+            self::assignExtension($user, $claim);
+        } catch (\Throwable $e) {
+            self::auditExtension($userId, "OIDC extension claim {$claim} not assigned: " . mb_substr($e->getMessage(), 0, 160));
+            return ['user' => $user, 'notice' => ['type' => 'warning', 'message' => sprintf(t('oidc.ext_taken', 'Extension %s from your identity provider account is already used in the PBX, so your account has no extension yet. Ask your administrator to correct it in the identity provider.'), $claim)]];
+        }
+        $reloaded = self::findUserByEmail((string) ($user['email'] ?? '')) ?? (['extension' => $claim] + $user);
+        return ['user' => $reloaded, 'notice' => ['type' => 'info', 'message' => sprintf(t('oidc.ext_assigned', 'Extension %s from your identity provider account was assigned to you. It starts working once the pending changes are applied.'), $claim)]];
+    }
+
+    /**
+     * Gives a user without an extension the number $extension, the way System → Users does:
+     * a new SIP password, the PJSIP settings and the pending changes to apply.
+     *
+     * @param array<string, mixed> $user
+     * @throws \Exception when the number is used by another user or any other internal number
+     */
+    private static function assignExtension(array $user, string $extension): void
+    {
+        require_once dirname(__DIR__) . '/internal_numbers.php';
+        require_once dirname(__DIR__) . '/sip_helper.php';
+        require_once dirname(__DIR__) . '/asterisk_sync.php';
+        $userId = (int) $user['id'];
+        $fullName = (string) ($user['full_name'] ?? '');
+        $db = getDB();
+        $db->beginTransaction();
+        try {
+            $taken = $db->prepare('SELECT COUNT(*) FROM sys_users WHERE extension = ? AND id != ?');
+            $taken->execute([$extension, $userId]);
+            if ((int) $taken->fetchColumn() > 0) {
+                throw new \Exception("extension {$extension} belongs to another user");
+            }
+            internalNumberValidate($extension, 'user', $userId);
+            $sipPassword = \SIPHelper::generateStrongSIPPassword(20);
+            $db->prepare("UPDATE sys_users SET extension = ?, cid_internal = ?, sip_password = ? WHERE id = ? AND (extension IS NULL OR extension = '')")
+                ->execute([$extension, $extension, $sipPassword, $userId]);
+            \SIPHelper::syncExtensionToSIP($extension, $fullName, $sipPassword);
+            $db->commit();
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            throw $e;
+        }
+        markPendingSync('extensions', 'extension', $extension, "Extension: {$extension} ({$fullName}, OIDC)", 'create', $userId);
+        markPendingSync('general_dialplan', 'extension', $extension, "Extension dialplan: {$extension}", 'update', $userId);
+        self::auditExtension($userId, "Extension {$extension} assigned from the OIDC claim at first sign-in");
+    }
+
+    private static function auditExtension(int $userId, string $message): void
+    {
+        if (function_exists('writeAuditLog')) {
+            writeAuditLog('security', 'sys_users', (string) $userId, $message, 'oidc_extension', $userId > 0 ? $userId : null);
+        }
+    }
+
+    /**
      * Starts a web session for the authenticated user and returns redirect path.
      *
      * @param array<string, mixed> $user

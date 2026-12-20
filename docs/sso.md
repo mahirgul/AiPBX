@@ -42,6 +42,7 @@ The OIDC plugin connects AiPBX to any OpenID Provider (OP) implementing discover
 | `scopes` | OAuth scopes to request | `openid profile email` |
 | `default_role` | Fallback role for newly provisioned users | `user` (`admin`, `cc_manager`, `cc_agent`) |
 | `role_claim_path` | Token claim path used to resolve roles | `roles` or `groups` |
+| `extension_claim_name` | Optional claim with the user's extension number (see [Extension from the identity provider](#extension-from-the-identity-provider-oidc)) | `aipbx_extension` |
 | `allowed_domains` | Comma-separated email domain allowlist | `company.com, subsidiaries.com` |
 | `avatar_claim_name` | Claim containing the profile photo URL (empty disables sync) | `picture` |
 | `avatar_sync_mode` | `missing_only` (keep manually uploaded photos) or `always` | `missing_only` |
@@ -90,6 +91,27 @@ When a user signs in through corporate SSO for the first time:
 3. **Collision Avoidance:** If a matching username or email already exists in `sys_users`, the account is securely linked; otherwise a new user row is created with a strong random password hash.
 4. **Role Assignment:** If a role claim is present in the token or assertion, it is mapped to system roles (`admin`, `cc_manager`, `cc_agent`, `user`). If no mapping matches, it falls back to the configured `default_role`.
 5. **Profile Photo Sync (Optional):** Both `oidc-auth` (via `avatar_claim_name`, default `picture`) and `saml-auth` (via `avatar_attribute`, supporting URLs or base64 `thumbnailPhoto`/`jpegPhoto`) can import the user's profile photo automatically. Images are fetched server-side with DNS pinning, SSRF guards (blocking loopback, IMDS, and unrelated private networks), a 2 MB download cap, and GD validation/re-encoding through `LayoutThemeService::saveUserAvatarBytes()` — external URLs are never hotlinked in the browser. Set `avatar_sync_mode` to `missing_only` (default) to preserve photos uploaded manually under **My Phone → Appearance**, or `always` to refresh on every sign-in. Leave the claim/attribute name empty to disable syncing.
+
+### Extension from the identity provider (OIDC)
+
+With **Extension Claim Name** set (for example `aipbx_extension`), the OIDC plugin reads the
+user's extension number from that claim. Add the scope that carries the claim to **Scopes**.
+
+- **A user created at their first sign-in** gets that extension, as if it had been added under
+  **System → Users**: a new SIP password, and the change waits on the **Apply** page like any other
+  portal change. The value must be 3 to 6 digits and must not be used by another user or by any
+  other internal number (queue, IVR, conference…). If it is not valid or is taken, the user is
+  created without an extension and is told why.
+- **An existing user** keeps their extension: a sign-in never changes it. If the claim says a
+  different number, or the user has no extension, or the value is not valid, the user is warned
+  at sign-in that the identity provider has the wrong extension. The audit log records each warning
+  (*Security*, action `oidc_extension`).
+- **A sign-in never fails because of the claim.** The mobile app's SSO sign-in has no portal page,
+  so its warnings are only in the audit log.
+
+In authentik, for example, keep the number as a user attribute and expose it with a scope mapping
+(scope `aipbx`) whose expression returns `{"aipbx_extension": request.user.attributes.get("aipbx_extension")}`.
+Then add `aipbx` to **Scopes**.
 
 ---
 
