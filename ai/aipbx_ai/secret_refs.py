@@ -9,9 +9,9 @@ from . import providers
 
 # The per-account settings that travel beside a credential reference (validated by cloud_llm/stt/tts/realtime).
 SETTINGS = ('model', 'base_url', 'temperature', 'max_tokens', 'voice', 'format',
-            'vad', 'noise_reduction', 'protocol', 'ws_url')
-# Set by a call for its own language, over what the resolver returns.
-CALL_KEYS = ('lang', 'locale', 'lang_name')
+            'vad', 'noise_reduction', 'protocol', 'ws_url', 'endpoint', 'region')
+# Set by a call for its own language / keyterms, over what the resolver returns.
+CALL_KEYS = ('lang', 'locale', 'lang_name', 'keyterms')
 
 
 def validate_reference(cfg, task):
@@ -107,7 +107,10 @@ def resolve(cfg):
         credential = result['credential']
         if credential.get('provider') != cfg['provider'] or 'secret_ref' in credential:
             raise ValueError('credential unavailable')
-        return {**credential, **{k: cfg[k] for k in SETTINGS + CALL_KEYS if cfg.get(k) is not None}}
+        base = {k: cfg[k] for k in SETTINGS if cfg.get(k) is not None}
+        fresh = {k: v for k, v in credential.items() if v is not None}
+        call_overrides = {k: cfg[k] for k in CALL_KEYS if cfg.get(k) is not None}
+        return {**base, **fresh, **call_overrides}
     except (OSError, ValueError, KeyError, TypeError):
         raise ValueError('credential unavailable') from None
 
@@ -115,6 +118,7 @@ def resolve(cfg):
 def reference_config(app_id, config):
     """Upgrade old on-disk configs without retaining secrets; the account settings (model, voice ...) stay."""
     out = dict(config)
+    out.pop('pbx_tools_key', None)
     if not out.get('language'):
         for name in ('stt_cloud', 'tts_cloud'):
             if isinstance(out.get(name), dict) and out[name].get('lang'):

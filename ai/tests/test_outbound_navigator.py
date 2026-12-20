@@ -177,6 +177,8 @@ class OutboundNavigatorTest(unittest.TestCase):
         from unittest.mock import patch
         mgr = _FakeAriMgr()
         reg = CallRegistry(MagicMock(), "a" * 32)
+        reg.apps.list = MagicMock(return_value=[{"id": 1}])
+        reg.apps.get = MagicMock(return_value=({"stt_model": "cloud:deepgram", "stt_cloud": {"provider": "deepgram", "api_key": "dg-key"}, "mode": "cascade"}, 1))
         nav = OutboundNavigator(mgr, reg)
         try:
             res = nav.start_navigation(
@@ -196,6 +198,7 @@ class OutboundNavigatorTest(unittest.TestCase):
                     "channel": {"id": "out-ch-3"},
                 })
                 self.wait_for(lambda: nav.get_job(job_id)["state"] == "failed", "navigation to give up")
+            self.assertIn("Answering machine", nav.get_job(job_id)["detail"])
             self.assertNotIn(("hangup", "caller-ch-1"), mgr.client.calls)
         finally:
             reg.close()

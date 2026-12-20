@@ -10,7 +10,6 @@ import re
 import struct
 import threading
 import time
-import urllib.request
 from . import conversation, secret_refs
 from .call_media import SAMPLE_RATE
 from .call_text import fetch_values, lookup_url
@@ -75,11 +74,16 @@ class CallTools:
 
         done = queue.Queue(maxsize=1)
         done_ev = threading.Event()
+        cancelled = threading.Event()
 
         def run():
             t0 = time.monotonic()
             try:
-                done.put((self.resolve_lookup(tool, query, source), None))
+                if getattr(self.resolve_lookup, "__func__", None) is CallTools.resolve_lookup:
+                    res = self.resolve_lookup(tool, query, source, cancelled=cancelled)
+                else:
+                    res = self.resolve_lookup(tool, query, source)
+                done.put((res, None))
             except Exception as exc:
                 done.put((None, exc))
             finally:
@@ -88,21 +92,43 @@ class CallTools:
                 done_ev.set()
 
         threading.Thread(target=run, name="agent-lookup", daemon=True).start()
-        try:
-            result, error = done.get(timeout=LOOKUP_PROMPT_DELAY)
-        except queue.Empty:
+        deadline = time.monotonic() + LOOKUP_PROMPT_DELAY
+        got = None
+        while True:
+            if self.gone():
+                cancelled.set()
+                raise LookupInterrupted(None)
+            rem = deadline - time.monotonic()
+            if rem <= 0:
+                break
+            try:
+                got = done.get(timeout=min(0.2, rem))
+                break
+            except queue.Empty:
+                continue
+        if got is None:
             self.waiting_spoken = True
             log.info("call app=%d: playing a lookup waiting phrase", s.app)
             pcm_wait = random.choice(clips)
             played, pre = self.play_interruptible(pcm_wait, stop_when=done_ev) if used_thinking else self.play_interruptible(pcm_wait)
             if not played or pre is not None:
+                cancelled.set()
                 raise LookupInterrupted(pre)
-            result, error = done.get()
+            while True:
+                if self.gone():
+                    cancelled.set()
+                    raise LookupInterrupted(None)
+                try:
+                    got = done.get(timeout=0.2)
+                    break
+                except queue.Empty:
+                    continue
+        result, error = got
         if error is not None:
             raise error
         return result
 
-    def resolve_lookup(self, tool, query, source=None):
+    def resolve_lookup(self, tool, query, source=None, cancelled=None):
         s = self.session
         if tool == conversation.KNOWLEDGE_TOOL and self.config.get("knowledge"):
             return conversation.knowledge_lookup(self.config, s.app, query, source, secret_refs.knowledge)
@@ -146,13 +172,15 @@ class CallTools:
                     args = {}
             else:
                 args = {"digits": str(query or "")}
-            digits = re.sub(r"[^0-9*#ABCDwW]", "", str(args.get("digits") or ""))
+            digits = re.sub(r"[^0-9*#ABCDwW]", "", str(args.get("digits") or ""))[:32]
             try:
                 pause_ms = max(50, min(500, int(args.get("pause_ms") or 100)))
             except (ValueError, TypeError):
                 pause_ms = 100
             if not digits:
                 return json.dumps({"ok": False, "text": "Invalid DTMF digits."})
+            if cancelled is not None and cancelled.is_set():
+                return json.dumps({"ok": False, "text": "Cancelled."})
             try:
                 if self.registry.ari_manager.send_dtmf_for_call(s.uuid, digits, between=pause_ms):
                     return json.dumps({"ok": True, "text": f"Sent DTMF digits: {digits}"})
@@ -174,7 +202,14 @@ class CallTools:
                 props = list(((pbx_map[tool].get("parameters") or {}).get("properties") or {}).keys())
                 key_name = props[0] if props else "query"
                 args = {key_name: query.strip()}
-            client = PbxToolsClient(key=str(self.config.get("pbx_tools_key") or ""))
+            pbx_key = str(self.config.get("pbx_tools_key") or "")
+            if not pbx_key:
+                reg_key = getattr(self.registry, "key", b"")
+                if isinstance(reg_key, bytes):
+                    pbx_key = reg_key.decode("ascii", errors="ignore")
+                elif isinstance(reg_key, str):
+                    pbx_key = reg_key
+            client = PbxToolsClient(key=pbx_key)
             res = client.execute(tool, args, caller={
                 "app_id": s.app,
                 "call_uuid": s.uuid,
@@ -185,24 +220,28 @@ class CallTools:
                 "auth_ext": getattr(s, "auth_ext", ""),
             })
             action = res.get("action") or {}
-            if res.get("ok") and isinstance(action, dict):
+            if res.get("ok") and isinstance(action, dict) and not (cancelled is not None and cancelled.is_set()):
                 atype = action.get("type")
                 if atype == "transfer":
                     target = str(action.get("target") or "")
                     if target:
-                        intent = next((i for i in (self.config.get("intents") or []) if i.get("id") == target), None)
-                        if intent is None:
-                            intent = {"id": target, "name": target}
-                            if action.get("route_id"):
-                                intent["route_id"] = str(action["route_id"])
+                        matched_intent = next((i for i in (self.config.get("intents") or []) if i.get("id") == target), None)
+                        if matched_intent is None:
+                            route_id = str(action.get("route_id") or f"ext:{target}")
+                            intent = {"id": target, "name": target, "route_id": route_id}
+                        else:
+                            intent = dict(matched_intent)
+                            route_id = str(action.get("route_id") or intent.get("route_id") or "")
+                            if route_id:
+                                intent["route_id"] = route_id
                         self.matched = intent
                         s.intent = target
+                        s.route_id = route_id or None
                 elif atype in ("hangup", "end"):
                     s.intent = "_end"
             return str(res.get("text") or json.dumps(res, ensure_ascii=False))
         t = next(t for t in self.config["tools"] if t["name"] == tool)
-        url = lookup_url(t["url"], s.caller, s.did, s.app)
-        url += ("&" if "?" in url else "?") + urllib.parse.urlencode({"q": query})
+        url = lookup_url(t["url"], s.caller, s.did, s.app, query=query)
         return json.dumps(fetch_values(url), ensure_ascii=False)
 
     def _collect_dtmf_live(self, max_digits=11, timeout_sec=8, terminator="#"):

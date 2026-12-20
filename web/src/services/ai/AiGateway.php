@@ -71,6 +71,33 @@ final class AiGateway
         return ['id' => 0, 'token_epoch' => 0, 'role' => 'service'];
     }
 
+    /** Service principal for persistent AI memory (chat extraction and embedding). */
+    private static function memoryPrincipal(): array
+    {
+        $enabled = getDB()->query("SELECT setting_value FROM sys_settings WHERE setting_key = 'ai_memory_enabled' LIMIT 1")->fetchColumn();
+        if ($enabled !== '1') {
+            throw new AiGatewayException('feature_disabled');
+        }
+        $q = getDB()->query("SELECT COUNT(*) FROM sys_plugins WHERE slug IN ('ailocal', 'aicloud') AND enabled = 1");
+        if ((int) $q->fetchColumn() === 0) {
+            throw new AiGatewayException('feature_disabled');
+        }
+        return ['id' => 0, 'token_epoch' => 0, 'role' => 'service'];
+    }
+
+    /** Authenticated user principal for memory calls triggered from web requests. */
+    private static function authorizeMemoryUser(int $userId, ?int $epoch = null): array
+    {
+        $q = getDB()->prepare('SELECT id, role, token_epoch, is_active, is_device FROM sys_users WHERE id = ?');
+        $q->execute([$userId]);
+        $u = $q->fetch();
+        if (!$u || !$u['is_active'] || $u['is_device'] || ($epoch !== null && (int) $u['token_epoch'] !== $epoch)) {
+            throw new AiGatewayException('permission_denied');
+        }
+        self::memoryPrincipal();
+        return $u;
+    }
+
     private static function requireScopePlugin(string $scope): void
     {
         $slug = $scope === 'local' ? 'ailocal' : 'aicloud';
@@ -96,6 +123,26 @@ final class AiGateway
         $cfg = CloudAiService::gatewayConfig($id, $draft);
         if ($operation === 'embed' && ($cfg['adapter'] ?? '') === 'openai') {
             $cfg['url'] = preg_replace('#/chat/completions$#', '/embeddings', (string) ($cfg['url'] ?? ''));
+        } elseif ($operation === 'embed' && ($cfg['adapter'] ?? '') === 'google') {
+            $embedModel = trim((string) ($draft['embed_model'] ?? ''));
+            if ($embedModel === '') {
+                $acctCfg = CloudAiService::config($id);
+                $embedModel = trim((string) ($acctCfg['embed_model'] ?? ''));
+            }
+            if ($embedModel === '') {
+                $currentModel = trim((string) ($cfg['model'] ?? ''));
+                $embedModel = ($currentModel !== '' && stripos($currentModel, 'embed') !== false)
+                    ? $currentModel
+                    : 'gemini-embedding-001';
+            }
+            if (str_starts_with($embedModel, 'models/')) {
+                $embedModel = substr($embedModel, 7);
+            }
+            if (!preg_match('#^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$#D', $embedModel)) {
+                throw new AiGatewayException('invalid_request');
+            }
+            $cfg['model'] = $embedModel;
+            $cfg['url'] = 'https://generativelanguage.googleapis.com/v1beta/models/' . rawurlencode($embedModel) . ':embedContent';
         }
         $host = strtolower((string) parse_url($cfg['url'], PHP_URL_HOST));
         $scope = AiProviderManifest::localCapable(CloudAiService::typeOf($id)) && in_array($host, ['127.0.0.1', 'localhost', '[::1]'], true) ? 'local' : 'cloud';
@@ -140,6 +187,13 @@ final class AiGateway
                 throw new AiGatewayException('permission_denied');
             }
             $user = self::voiceKnowledgePrincipal();
+        } elseif ($feature === 'memory') {
+            $sessionUid = (int) ($_SESSION['user_id'] ?? 0);
+            if ($sessionUid === 0 && PHP_SAPI === 'cli') {
+                $user = self::memoryPrincipal();
+            } else {
+                $user = self::authorizeMemoryUser($sessionUid);
+            }
         } else {
             $user = self::authorize((int) ($_SESSION['user_id'] ?? 0), $feature);
         }
@@ -203,6 +257,13 @@ final class AiGateway
             }
             if ($row['feature'] === 'voice_knowledge') {
                 self::voiceKnowledgePrincipal();
+            } elseif ($row['feature'] === 'memory') {
+                $rowUid = (int) $row['user_id'];
+                if ($rowUid === 0) {
+                    self::memoryPrincipal();
+                } else {
+                    self::authorizeMemoryUser($rowUid, (int) $row['token_epoch']);
+                }
             } else {
                 self::authorize((int) $row['user_id'], $row['feature'], (int) $row['token_epoch']);
             }

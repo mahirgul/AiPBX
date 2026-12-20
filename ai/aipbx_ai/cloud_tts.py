@@ -5,20 +5,19 @@ AI -> Cloud services, returning 8 kHz 16-bit mono little-endian signed PCM
 ready for AudioSocket playback.
 """
 import base64
+import http.client
 import io
 import json
 import re
+import socket
 import sys
-import urllib.error
 import urllib.parse
-import urllib.request
 import wave
 import xml.sax.saxutils
 from array import array
 
-from . import langs
+from . import langs, net
 from .cloud_llm import assert_public_url
-from .net import OPENER
 from .cloud_stt import _is_local_http
 
 PROVIDERS = ("openai", "azure", "elevenlabs", "google", "openai_compat")
@@ -135,15 +134,22 @@ def validate(cfg):
 
 
 def _http_post(url, headers, body, allow_private=ALLOW_PRIVATE_URLS):
-    assert_public_url(url, resolve=True, allow_private=allow_private, allow_loopback=allow_private)
-    req = urllib.request.Request(url, data=body, headers=dict(headers), method="POST")
     try:
-        with OPENER.open(req, timeout=TIMEOUT) as resp:
-            return resp.read(MAX_RESPONSE_BYTES)
-    except urllib.error.HTTPError as e:
-        e.close()
-        raise CloudTtsError(f"HTTP {e.code}") from None
-    except (urllib.error.URLError, TimeoutError, ValueError, OSError) as e:
+        return net.http_request(
+            "POST",
+            url,
+            headers=dict(headers),
+            body=body,
+            timeout=TIMEOUT,
+            max_bytes=MAX_RESPONSE_BYTES,
+            allow_private=allow_private,
+            allow_loopback=allow_private,
+            allow_cleartext=True,
+            resolver=socket.getaddrinfo,
+        )
+    except net.HttpResponseError as e:
+        raise CloudTtsError(f"HTTP {e.status}") from None
+    except (TimeoutError, ValueError, OSError, http.client.HTTPException, net.ResponseTooLargeError) as e:
         raise CloudTtsError(type(e).__name__) from None
 
 
@@ -219,9 +225,16 @@ def synthesize(cfg: dict, text: str, lang: str = "tr", speed: float = 1.0, reque
     if not text or not str(text).strip():
         return b""
     from .secret_refs import resolve
-    cfg = resolve(cfg)
-    provider = cfg["provider"]
-    key = (cfg.get("api_key") or cfg.get("key") or "").strip()
+    try:
+        cfg = resolve(cfg)
+    except ValueError as e:
+        raise CloudTtsError(str(e) or "credential unavailable") from None
+    provider = cfg.get("provider")
+    if provider not in PROVIDERS:
+        raise CloudTtsError(f"unsupported provider: {provider}")
+    key = str(cfg.get("api_key") or cfg.get("key") or "").strip()
+    if provider != "openai_compat" and not key:
+        raise CloudTtsError("api_key is missing")
     try:
         lang_code = langs.code(lang or cfg.get("lang") or "tr")
     except ValueError:
@@ -248,7 +261,9 @@ def synthesize(cfg: dict, text: str, lang: str = "tr", speed: float = 1.0, reque
         return _wav_to_pcm_8k(raw) if raw.startswith(b"RIFF") else _resample_8k(raw, 24000)
 
     if provider == "openai_compat":
-        base = (cfg.get("base_url") or "").rstrip("/")
+        base = str(cfg.get("base_url") or "").strip().rstrip("/")
+        if not base:
+            raise CloudTtsError("base_url is missing")
         body = {
             "model": cfg.get("model") or "tts-1",
             "voice": cfg.get("voice") or "alloy",
@@ -271,7 +286,9 @@ def synthesize(cfg: dict, text: str, lang: str = "tr", speed: float = 1.0, reque
         return _wav_to_pcm_8k(raw) if raw.startswith(b"RIFF") else _resample_8k(raw, 24000)
 
     if provider == "azure":
-        region = cfg["region"]
+        region = str(cfg.get("region") or "").strip()
+        if not region or not _REGION.match(region):
+            raise CloudTtsError("Azure: region is missing")
         xml_lang = loc
         voice = cfg.get("voice") or _AZURE_VOICES.get(lang_code)
         if not voice:
@@ -323,9 +340,9 @@ def synthesize(cfg: dict, text: str, lang: str = "tr", speed: float = 1.0, reque
             "voice": voice_obj,
             "audioConfig": audio_cfg,
         }
-        url = f"https://texttospeech.googleapis.com/v1/text:synthesize?key={urllib.parse.quote(key, safe='')}"
-        headers = {"Content-Type": "application/json", "User-Agent": "aipbx-ai"}
+        url = "https://texttospeech.googleapis.com/v1/text:synthesize"
+        headers = {"x-goog-api-key": key, "Content-Type": "application/json", "User-Agent": "aipbx-ai"}
         raw = post(url, headers, json.dumps(body).encode("utf-8"))
         return _decode_google_audio(raw)
 
-    raise ValueError(f"unsupported provider: {provider}")
+    raise CloudTtsError(f"unsupported provider: {provider}")

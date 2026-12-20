@@ -83,6 +83,18 @@ try {
         ->execute([$appId, $uuid, $caller, $callerName, $intent ? $intentId : 'none',
                    $intent['name'] ?? '', $transcript, (float) ($call['score'] ?? 0), substr($result, 0, 20), min(255, $turns)]);
 
+    if ($builtin && $caller !== '' && $transcript !== '') {
+        try {
+            require_once dirname(__DIR__) . '/src/services/ai/AiMemoryService.php';
+            if (AiMemoryService::isEnabled()) {
+                $memLang = (string) ($cfg['stt_lang'] ?? MailTemplateService::systemLanguage());
+                AiMemoryService::extractAndStore('caller', $caller, $transcript, 'ai_call:' . $uuid, $memLang);
+            }
+        } catch (\Throwable $e) {
+            fwrite(STDERR, 'ai_request: memory extract failed: ' . $e->getMessage() . "\n");
+        }
+    }
+
     $to = (string) ($intent['email'] ?? '');
     if ($to === '' && $builtin) {                                  // the agent's "send each call to" address
         $to = (string) (AiAppService::config($app)['summary_email'] ?? '');

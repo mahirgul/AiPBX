@@ -18,6 +18,7 @@ CloudLlmError and the caller falls back to keyword matching.
 The key is stored with the app config ($AIPBX_AI_DATA/apps/<id>.json, mode
 0600) like the cloud speech-to-text key, and never returned by the API.
 """
+import http.client
 import json
 import re
 import socket
@@ -180,6 +181,45 @@ def claude_text(d):
         return None
 
 
+def gemini_text(d):
+    """Joins non-thought text parts from a Gemini generateContent response; None when there is none."""
+    try:
+        parts = d["candidates"][0]["content"]["parts"]
+    except (KeyError, IndexError, TypeError):
+        return None
+    if not isinstance(parts, list):
+        return None
+    texts = [
+        p["text"]
+        for p in parts
+        if isinstance(p, dict) and not p.get("thought") and isinstance(p.get("text"), str)
+    ]
+    return "".join(texts) if texts else None
+
+
+def extract_json_object(raw, prefer_key=None):
+    """Extracts a balanced JSON object from `raw` using JSONDecoder.raw_decode."""
+    text = str(raw or "")
+    decoder = json.JSONDecoder()
+    first = None
+    pos = 0
+    while True:
+        idx = text.find("{", pos)
+        if idx < 0:
+            return first
+        try:
+            obj, end = decoder.raw_decode(text, idx)
+        except ValueError:
+            pos = idx + 1
+            continue
+        if isinstance(obj, dict):
+            if prefer_key is None or prefer_key in obj:
+                return obj
+            if first is None:
+                first = obj
+        pos = end
+
+
 def _post(url, headers, body, allow_private=ALLOW_PRIVATE_URLS):
     try:
         raw = net.http_request(
@@ -197,7 +237,7 @@ def _post(url, headers, body, allow_private=ALLOW_PRIVATE_URLS):
         return json.loads(raw.decode("utf-8"))
     except net.HttpResponseError as e:
         raise CloudLlmError(f"{e.status}") from None
-    except (TimeoutError, ValueError, OSError, net.ResponseTooLargeError) as e:
+    except (TimeoutError, ValueError, OSError, http.client.HTTPException, net.ResponseTooLargeError) as e:
         raise CloudLlmError(type(e).__name__) from None
 
 
@@ -213,12 +253,14 @@ def _answer_text(cfg, text, post):
         generation = {"temperature": temperature, "responseMimeType": "application/json"}
         if cfg.get("max_tokens"):
             generation["maxOutputTokens"] = cfg["max_tokens"]
+        if re.match(r"^gemini-2\.5-flash\b", model or ""):
+            generation["thinkingConfig"] = {"thinkingBudget": 0}
         d = post(ENDPOINTS[provider].format(model=model), {"x-goog-api-key": cfg["api_key"]},
                  {"contents": [{"parts": [{"text": text}]}], "generationConfig": generation})
-        try:
-            return d["candidates"][0]["content"]["parts"][0]["text"]
-        except (KeyError, IndexError, TypeError):
-            raise CloudLlmError("no answer") from None
+        answer = gemini_text(d)
+        if answer is None:
+            raise CloudLlmError("no answer")
+        return answer
     if provider == "claude":
         d = post(ENDPOINTS[provider], {"x-api-key": cfg["api_key"], "anthropic-version": "2023-06-01"},
                  claude_body(model, text, cfg.get("max_tokens") or 512))
@@ -251,11 +293,7 @@ def answer_text(cfg, text, post=_post):
 def classify(cfg, transcript, intents, post=_post):
     """{"intent": id or None, "confidence": 0..1}; CloudLlmError when unusable."""
     raw = _answer_text(cfg, prompt(transcript, intents), post)
-    match = re.search(r"\{.*\}", raw or "", re.S)
-    try:
-        data = json.loads(match.group(0)) if match else None
-    except ValueError:
-        data = None
+    data = extract_json_object(raw, prefer_key="intent")
     if not isinstance(data, dict):
         raise CloudLlmError("not JSON")
     intent = data.get("intent")

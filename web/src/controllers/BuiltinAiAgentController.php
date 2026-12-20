@@ -104,7 +104,7 @@ final class BuiltinAiAgentController extends BaseController
             'saved_queries' => $savedQueries,
             'default_instructions' => BuiltinAiAgentService::defaultInstructionsTemplate(),
             'targets' => BuiltinAiAgentService::targets(true), 'csrf_token' => getCSRFToken(),
-            'stats' => $edit === null ? BuiltinAiAgentService::stats() : [],
+            'stats' => BuiltinAiAgentService::stats(),
             'detectors' => $edit !== null ? BuiltinAiAgentService::detectors() : ['vad' => false, 'turn' => false],
             'ai_calls' => LocalAiService::callLog(30),
             'wizard' => $wizard, 'tab' => $tab, 'plugins' => array_combine(BuiltinAiAgentService::WIZARD_PLUGINS, array_map([PluginManager::class, 'isEnabled'], BuiltinAiAgentService::WIZARD_PLUGINS)),

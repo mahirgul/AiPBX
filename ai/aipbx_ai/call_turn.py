@@ -8,7 +8,7 @@ import time
 from . import cloud_llm, langs, secret_refs
 from .conversation import speakable
 from .intents import match as match_intent
-from .voice_requests import CALIBRATION_FRAMES, Listener, NO_SPEECH_SECONDS, PRE_ROLL_FRAMES
+from .voice_requests import CALIBRATION_FRAMES, Listener, NO_SPEECH_SECONDS
 from .call_media import FRAME_SECONDS, SAMPLE_RATE, SILENCE_FRAME
 
 
@@ -39,8 +39,13 @@ class CallTurn:
         # only its speech detection is used here; without its own setting a faint line profile does not
         # carry over (line noise would stop prompts)
         cfg = self.config
-        probe = Listener(3600, profile=cfg.get("barge_profile") or ("noisy" if cfg.get("line_profile") == "noisy" else "normal"),
-                         start_frames=BARGE_FRAMES, vad=self.detectors()[0])
+        barge_profile = cfg.get("barge_profile") or ("noisy" if cfg.get("line_profile") == "noisy" else "normal")
+
+        def make_probe():
+            return Listener(3600, silence_seconds=3600, profile=barge_profile,
+                            start_frames=BARGE_FRAMES, vad=self.detectors()[0])
+
+        probe = make_probe()
         cur = {"pcm": pcm, "pos": 0, "sent": threading.Event(), "started": None, "ends": None}
         handed_over = False
         session.listen_q = q
@@ -62,14 +67,19 @@ class CallTurn:
                 except queue.Empty:
                     continue
                 if kind == "audio":
-                    probe.feed(data, at)
-                    onset = None if probe.start is None else probe.start + PRE_ROLL_FRAMES
-                    if onset is None or probe.last_loud is None or probe.last_loud - onset < BARGE_FRAMES:
+                    probe_reason = probe.feed(data, at)
+                    onset = getattr(probe, "first_loud", None)
+                    if onset is None and probe.start is not None:
+                        onset = max(0, probe.start)
+                    if onset is None or probe.last_loud is None or probe.last_loud - onset < BARGE_FRAMES - 1:
+                        if probe_reason is not None:
+                            probe = make_probe()
                         continue
                 with self._mu:
                     if self._current is cur:
                         self._current = None
-                started = time.monotonic()
+                now = time.monotonic()
+                started = now
                 listener = self.new_listener()
                 reason = None
                 if kind == "dtmf":
@@ -78,7 +88,7 @@ class CallTurn:
                     digits = []
                     # The quiet before the speech first: it sets the noise floor, as at the start of listening.
                     seed = probe.frames[max(0, probe.start - CALIBRATION_FRAMES):]
-                    started -= len(seed) * FRAME_SECONDS
+                    started = max(now - len(seed) * FRAME_SECONDS, now - cfg["listen_seconds"] / 2.0)
                     reason = listener.feed(b"".join(seed), at)
                 log.info("call app=%d: barge-in (%s)", session.app, kind)
                 handed_over = True
@@ -186,7 +196,14 @@ class CallTurn:
                     if dg_stream is not None:
                         dg_stream.send_audio(data)
                     reason = listener.feed(data, at)
-                    if reason is None and listener.heard and dg_stream is not None and dg_stream.speech_final_ready():
+                    if (
+                        reason is None
+                        and listener.heard
+                        and dg_stream is not None
+                        and cfg.get("end_of_turn") != "smart"
+                        and getattr(listener, "turn", None) is None
+                        and dg_stream.speech_final_ready()
+                    ):
                         reason = "speech_final"
         finally:
             session.listen_q = None

@@ -146,10 +146,13 @@ class AudioSocketServer:
     @staticmethod
     def _read_uuid(conn):
         """Reads the first message; returns (uuid string, bytes read after it) or (None, b"")."""
-        conn.settimeout(UUID_WAIT)
         deadline = time.monotonic() + UUID_WAIT
         buf = b""
-        while len(buf) < 19 and time.monotonic() < deadline:
+        while len(buf) < 19:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return None, b""
+            conn.settimeout(max(0.05, remaining))
             try:
                 chunk = conn.recv(4096)
             except (socket.timeout, OSError):
@@ -216,15 +219,21 @@ class AudioSocketServer:
         t0 = time.monotonic()
         try:
             for i in range(frames):
+                if session.closed:
+                    return session.result or "timeout"
                 wait = t0 + i * FRAME_SECONDS - LEAD_SECONDS - time.monotonic()
                 if wait > 0 and reader.gone.wait(wait):
                     break
-                if reader.gone.is_set():
+                if reader.gone.is_set() or session.closed:
                     break
                 session.late(-wait - LEAD_SECONDS)
                 chunk = pcm[i * FRAME_BYTES:(i + 1) * FRAME_BYTES]
+                if len(chunk) < FRAME_BYTES:
+                    chunk += b"\x00" * (FRAME_BYTES - len(chunk))
                 conn.sendall(message(KIND_AUDIO, chunk))
                 session.sent_bytes += len(chunk)
+            if session.closed:
+                return session.result or "timeout"
             if reader.gone.is_set():
                 return "hangup" if reader.reason in ("hangup", "closed") else "error"
             # Let the last frames play out, then hang up the socket: the
@@ -232,6 +241,8 @@ class AudioSocketServer:
             wait = t0 + frames * FRAME_SECONDS + TAIL_SECONDS - time.monotonic()
             if wait > 0 and reader.gone.wait(wait):
                 return "played"         # the caller hung up during the tail
+            if session.closed:
+                return session.result or "timeout"
             conn.sendall(message(KIND_HANGUP))
             reader.gone.wait(1.0)       # Asterisk closes the socket on 0x00
             return "played"

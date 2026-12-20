@@ -376,7 +376,10 @@ final class BuiltinAiAgentService
                     continue;
                 }
                 $nextToolCtx = $inToolContext || ($kStr !== '' && in_array(strtolower($kStr), $toolKeys, true));
-                $out[$k] = self::maskSensitiveValue($v, $nextToolCtx, $kStr);
+                $childKey = $kStr !== ''
+                    ? (($kStr === 'text' && strtolower($keyName) === 'conversation') ? 'conversation' : $kStr)
+                    : $keyName;
+                $out[$k] = self::maskSensitiveValue($v, $nextToolCtx, $childKey);
             }
             return $out;
         }
@@ -583,6 +586,7 @@ final class BuiltinAiAgentService
             'type' => 'voice_requests', 'builtin_agent' => true, 'mode' => $mode, 'conversation' => true,
             'tts_model' => '', 'stt_model' => '', 'understand' => '',
             'language' => $lang, 'language_name' => CloudAiService::languageName($lang), 'language_locale' => CloudAiService::languageLocale($lang),
+            'timezone' => date_default_timezone_get(),
             'speed' => (float) ($app['speed'] ?? 1) ?: 1.0,
             'greeting' => (string) ($c['greeting'] ?? ''), 'not_understood' => '', 'threshold' => 0.5,
             'barge_in' => !empty($c['barge_in']),
@@ -691,7 +695,7 @@ final class BuiltinAiAgentService
         $payload = [
             'provider' => $type, 'api_key' => (string) ($pc['api_key'] ?? ''), 'model' => $model,
             // the voice and the speech detection are the account's (two settings = two accounts, "Copy")
-            'voice' => trim((string) ($pc['realtime_voice'] ?? '')) ?: 'alloy', 'lang' => $lang,
+            'voice' => trim((string) ($pc['realtime_voice'] ?? '')) ?: ($type === 'google_ai' ? 'Kore' : 'alloy'), 'lang' => $lang,
             'vad' => ['threshold' => max(0.1, min(0.99, (float) ($pc['realtime_vad_threshold'] ?? '') ?: 0.5)),
                       'silence_ms' => max(200, min(3000, (int) ($pc['realtime_silence_ms'] ?? '') ?: 500))],
             'noise_reduction' => in_array($pc['realtime_noise_reduction'] ?? '', self::NOISE_REDUCTION, true) ? (string) $pc['realtime_noise_reduction'] : 'off',

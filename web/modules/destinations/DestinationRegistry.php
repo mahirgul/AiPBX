@@ -115,6 +115,21 @@ class DestinationRegistry {
             } catch (\Throwable $e) {
             }
         }
+        // Pre-Queue AI representative assigned to a queue (pbx_queues.pre_queue_ai_app_id).
+        if (in_array($type, ['ai_app', 'builtin_ai_agent'], true)
+            && !(array_key_exists('pbx_queues', $except) && $except['pbx_queues'] === null)) {
+            $numIds = array_values(array_filter(array_map('intval', $ids), static fn (int $i): bool => $i > 0));
+            if ($numIds !== []) {
+                try {
+                    [$skipSql, $skipArg] = isset($except['pbx_queues']) ? [' AND ' . $except['pbx_queues'][0] . ' != ?', [$except['pbx_queues'][1]]] : ['', []];
+                    $qIn = implode(',', array_fill(0, count($numIds), '?'));
+                    $st = $db->prepare("SELECT COUNT(*) FROM pbx_queues WHERE pre_queue_ai_app_id IN ({$qIn}){$skipSql}");
+                    $st->execute([...$numIds, ...$skipArg]);
+                    $n += (int) $st->fetchColumn();
+                } catch (\Throwable $e) {
+                }
+            }
+        }
         return $n;
     }
 

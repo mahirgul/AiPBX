@@ -28,18 +28,12 @@ def _clean_ext(value: str) -> str:
 
 
 def _clean_dtmf(value: str) -> str:
-    return re.sub(r"[^0-9*#ABCDwW]", "", str(value or ""))[:32]
+    return re.sub(r"[^0-9*#ABCDwW]", "", str(value or "").replace(",", "w"))[:32]
 
 
 def parse_ivr_decision(raw: str) -> dict[str, str]:
     """Parses LLM JSON decision for an IVR step into {'action', 'digits'}."""
-    match = re.search(r"\{.*\}", raw or "", re.S)
-    data = None
-    if match:
-        try:
-            data = json.loads(match.group(0))
-        except ValueError:
-            data = None
+    data = cloud_llm.extract_json_object(raw, prefer_key="action")
     if not isinstance(data, dict):
         return {"action": "wait", "digits": ""}
     action = str(data.get("action") or "wait").lower()
@@ -185,6 +179,7 @@ class OutboundNavigator:
         self.calls = call_registry
         self._lock = threading.Lock()
         self._jobs: dict[str, OutboundJob] = {}
+        self._recent_destroyed: dict[str, str] = {}
 
     def get_job(self, job_id: str) -> dict[str, Any] | None:
         with self._lock:
@@ -222,11 +217,14 @@ class OutboundNavigator:
             job.caller_channel_id = str(self.ari.get_caller_channel_id(job.caller_call_uuid) or "")
         with self._lock:
             self._jobs[job.job_id] = job
-            # Keep memory bounded to last 200 jobs
+            # Keep memory bounded to last 200 jobs, evicting only finished jobs.
             if len(self._jobs) > 200:
-                oldest = next(iter(self._jobs))
-                if oldest != job.job_id:
-                    self._jobs.pop(oldest, None)
+                finished = [
+                    jid for jid, existing in self._jobs.items()
+                    if jid != job.job_id and (existing.state in ("failed", "completed") or existing.ended_ev.is_set())
+                ]
+                for jid in finished[: len(self._jobs) - 200]:
+                    self._jobs.pop(jid, None)
 
         threading.Thread(target=self._run_job, args=(job,), name=f"outnav-{job.job_id[:8]}", daemon=True).start()
         return {
@@ -258,20 +256,15 @@ class OutboundNavigator:
             return
 
         if etype == "ChannelStateChange" and ch_id:
-            ch_state = str(ch.get("state") or "")
-            if ch_state == "Up":
-                with self._lock:
-                    for j in self._jobs.values():
-                        if ch_id in (j.originated_id, j.outbound_channel_id) and not j.answered_ev.is_set():
-                            j.outbound_channel_id = j.outbound_channel_id or ch_id
-                            j.state = "answered"
-                            j.answered_ev.set()
-                            break
+            # Wait for StasisStart before marking the channel ready for bridge addChannel.
             return
 
         if etype == "ChannelDestroyed" and ch_id:
             cause_txt = str(event.get("cause_txt") or event.get("cause") or "disconnected")
             with self._lock:
+                self._recent_destroyed[ch_id] = cause_txt
+                if len(self._recent_destroyed) > 200:
+                    self._recent_destroyed.pop(next(iter(self._recent_destroyed)), None)
                 for j in self._jobs.values():
                     if ch_id in (j.originated_id, j.outbound_channel_id):
                         j.destroyed_channels.add(ch_id)
@@ -279,6 +272,7 @@ class OutboundNavigator:
                             j.state = "failed"
                             j.detail = f"Call not answered ({cause_txt})"
                             j.answered_ev.set()
+                        j.bridge_ev.set()
                         j.ended_ev.set()
                     elif ch_id in (j.callback_originated_id, j.bridge_channel_id, j.caller_channel_id):
                         j.destroyed_channels.add(ch_id)
@@ -286,6 +280,8 @@ class OutboundNavigator:
                             j.state = "failed"
                             j.detail = f"Caller disconnected ({cause_txt})"
                             j.answered_ev.set()
+                        if ch_id in (j.callback_originated_id, j.bridge_channel_id):
+                            j.bridge_ev.set()
                         j.ended_ev.set()
 
     def _transcribe(self, cfg: dict[str, Any], pcm: bytes) -> str:
@@ -315,6 +311,26 @@ class OutboundNavigator:
                 reason = listener.feed(data, at)
         return listener.utterance() if listener.heard else b""
 
+    @staticmethod
+    def _drain_queue(q: queue.Queue[Any]) -> None:
+        while True:
+            try:
+                q.get_nowait()
+            except queue.Empty:
+                break
+
+    def _add_channel_with_retry(self, job: OutboundJob, bridge_id: str, channel_id: str, attempts: int = 15) -> None:
+        for attempt in range(attempts):
+            try:
+                self.ari.client.add_channel(bridge_id, channel_id)
+                return
+            except Exception as add_err:
+                msg = str(add_err)
+                if ("not in Stasis" in msg or "422" in msg) and attempt < attempts - 1 and not job.ended_ev.is_set():
+                    time.sleep(0.1)
+                    continue
+                raise
+
     def _run_job(self, job: OutboundJob) -> None:
         nav_session = None
         try:
@@ -327,6 +343,15 @@ class OutboundNavigator:
             )
             with self._lock:
                 job.originated_id = str(orig.get("id") or "")
+                if job.originated_id and job.originated_id in self._recent_destroyed:
+                    cause_txt = self._recent_destroyed[job.originated_id]
+                    job.destroyed_channels.add(job.originated_id)
+                    if not job.answered_ev.is_set():
+                        job.state = "failed"
+                        job.detail = f"Call not answered ({cause_txt})"
+                        job.answered_ev.set()
+                    job.bridge_ev.set()
+                    job.ended_ev.set()
             job.answered_ev.wait(timeout=38.0)
             if job.state != "answered" or not job.outbound_channel_id:
                 job.state = "failed"
@@ -341,7 +366,7 @@ class OutboundNavigator:
                 job.state = "failed"
                 job.detail = "Could not create ARI bridge"
                 return
-            self.ari.client.add_channel(job.bridge_id, job.outbound_channel_id)
+            self._add_channel_with_retry(job, job.bridge_id, job.outbound_channel_id)
 
             app_cfg, _ = self.calls.apps.get(job.app_id) if job.app_id > 0 else (None, None)
             if app_cfg is not None and (not app_cfg.get("stt_model") or app_cfg.get("mode") == "realtime"):
@@ -369,15 +394,7 @@ class OutboundNavigator:
                 channel_id=job.nav_uuid,
                 data=job.nav_uuid,
             )
-            for attempt in range(15):
-                try:
-                    self.ari.client.add_channel(job.bridge_id, job.nav_uuid)
-                    break
-                except Exception as add_err:
-                    if "not in Stasis" in str(add_err) and attempt < 14 and not job.ended_ev.is_set():
-                        time.sleep(0.1)
-                        continue
-                    raise
+            self._add_channel_with_retry(job, job.bridge_id, job.nav_uuid)
             job.state = "navigating"
             give_up = ""
 
@@ -389,52 +406,60 @@ class OutboundNavigator:
                     job.detail = f"Dialed sub-extension {job.target_dtmf}"
                     time.sleep(1.2)
             elif job.goal or job.target_dtmf:
-                history: list[str] = []
-                silent_turns = 0
-                sent_initial_dtmf = False
-                for _step in range(6):
-                    if job.ended_ev.is_set():
-                        break
-                    pcm = self._wait_audio_turn(nav_session.listen_q, 10.0, job.ended_ev)
-                    if job.ended_ev.is_set():
-                        break
-                    if not pcm:
-                        silent_turns += 1
-                        if job.target_dtmf and not sent_initial_dtmf:
-                            self.ari.client.send_dtmf(job.outbound_channel_id, job.target_dtmf)
-                            history.append(f"dtmf:{job.target_dtmf}")
-                            sent_initial_dtmf = True
-                            continue
-                        if silent_turns >= 2:
-                            break
-                        continue
+                if app_cfg is None:
+                    give_up = "No speech-to-text configuration available for IVR navigation"
+                else:
+                    history: list[str] = []
                     silent_turns = 0
-                    transcript = self._transcribe(app_cfg or {}, pcm)
-                    if not transcript:
-                        continue
-                    repeats = repeats_of(transcript, history)
-                    history.append(f"remote:{transcript}")
-                    if repeats > MAX_MENU_REPEATS:
-                        give_up = "The menu kept repeating itself: nobody reached"
-                        break
-                    decision = decide_ivr_action(
-                        app_cfg, transcript, job.goal,
-                        "" if sent_initial_dtmf else job.target_dtmf,
-                        history, app_id=job.app_id, repeats=repeats,
-                    )
-                    if decision["action"] in ("voicemail", "unreachable"):
-                        give_up = ("Answering machine: nobody to connect" if decision["action"] == "voicemail"
-                                   else "The number cannot be reached")
-                        break
-                    if decision["action"] == "dtmf" and decision["digits"]:
-                        self.ari.client.send_dtmf(job.outbound_channel_id, decision["digits"])
-                        history.append(f"dtmf:{decision['digits']}")
-                        if decision["digits"] == job.target_dtmf:
-                            sent_initial_dtmf = True
-                        time.sleep(0.8)
-                    elif decision["action"] == "connected":
-                        job.detail = "Representative connected"
-                        break
+                    sent_initial_dtmf = False
+                    connected = False
+                    for _step in range(6):
+                        if job.ended_ev.is_set():
+                            break
+                        self._drain_queue(nav_session.listen_q)
+                        pcm = self._wait_audio_turn(nav_session.listen_q, 10.0, job.ended_ev)
+                        if job.ended_ev.is_set():
+                            break
+                        if not pcm:
+                            silent_turns += 1
+                            if job.target_dtmf and not sent_initial_dtmf:
+                                self.ari.client.send_dtmf(job.outbound_channel_id, job.target_dtmf)
+                                history.append(f"dtmf:{job.target_dtmf}")
+                                sent_initial_dtmf = True
+                                continue
+                            if silent_turns >= 2:
+                                break
+                            continue
+                        silent_turns = 0
+                        transcript = self._transcribe(app_cfg, pcm)
+                        if not transcript:
+                            continue
+                        repeats = repeats_of(transcript, history)
+                        history.append(f"remote:{transcript}")
+                        if repeats > MAX_MENU_REPEATS:
+                            give_up = "The menu kept repeating itself: nobody reached"
+                            break
+                        decision = decide_ivr_action(
+                            app_cfg, transcript, job.goal,
+                            "" if sent_initial_dtmf else job.target_dtmf,
+                            history, app_id=job.app_id, repeats=repeats,
+                        )
+                        if decision["action"] in ("voicemail", "unreachable"):
+                            give_up = ("Answering machine: nobody to connect" if decision["action"] == "voicemail"
+                                       else "The number cannot be reached")
+                            break
+                        if decision["action"] == "dtmf" and decision["digits"]:
+                            self.ari.client.send_dtmf(job.outbound_channel_id, decision["digits"])
+                            history.append(f"dtmf:{decision['digits']}")
+                            if decision["digits"] == job.target_dtmf:
+                                sent_initial_dtmf = True
+                            time.sleep(0.8)
+                        elif decision["action"] == "connected":
+                            job.detail = "Representative connected"
+                            connected = True
+                            break
+                    if not give_up and not connected and not job.ended_ev.is_set():
+                        give_up = "Could not reach a live representative after navigating IVR"
 
             # Tear down listener leg before bridging requester
             self._detach_nav_listener(job, nav_session)
@@ -453,7 +478,17 @@ class OutboundNavigator:
                 return
 
             job.state = "bridging"
-            if job.mode == "wait" and job.caller_call_uuid and self.ari.rebridge_caller(job.caller_call_uuid, job.bridge_id):
+            rebridged = False
+            if job.mode == "wait" and job.caller_call_uuid:
+                if not job.caller_channel_id and hasattr(self.ari, "get_caller_channel_id"):
+                    with self._lock:
+                        job.caller_channel_id = str(self.ari.get_caller_channel_id(job.caller_call_uuid) or "")
+                try:
+                    rebridged = bool(self.ari.rebridge_caller(job.caller_call_uuid, job.bridge_id))
+                except Exception as rb_err:
+                    log.warning("outbound job %s rebridge_caller failed: %s", job.job_id, rb_err)
+                    rebridged = False
+            if rebridged:
                 job.state = "bridged"
                 job.detail = job.detail or "Hot-bridged waiting caller"
             else:
@@ -469,14 +504,23 @@ class OutboundNavigator:
                 )
                 with self._lock:
                     job.callback_originated_id = str(orig_cb.get("id") or "")
-                job.bridge_ev.wait(timeout=32.0)
+                    if job.callback_originated_id and job.callback_originated_id in self._recent_destroyed:
+                        cause_txt = self._recent_destroyed[job.callback_originated_id]
+                        job.destroyed_channels.add(job.callback_originated_id)
+                        job.detail = job.detail or f"Callback failed ({cause_txt})"
+                        job.bridge_ev.set()
+                        job.ended_ev.set()
+                    elif job.ended_ev.is_set():
+                        job.bridge_ev.set()
+                if not job.ended_ev.is_set():
+                    job.bridge_ev.wait(timeout=32.0)
                 if job.bridge_channel_id and not job.ended_ev.is_set():
-                    self.ari.client.add_channel(job.bridge_id, job.bridge_channel_id)
+                    self._add_channel_with_retry(job, job.bridge_id, job.bridge_channel_id)
                     job.state = "bridged"
                     job.detail = job.detail or f"Callback bridged to {job.requester_ext}"
                 else:
                     job.state = "failed"
-                    job.detail = "Requester did not answer callback"
+                    job.detail = job.detail or "Requester did not answer callback"
 
             if job.state == "bridged":
                 job.ended_ev.wait(timeout=7200.0)

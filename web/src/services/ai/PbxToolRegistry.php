@@ -5,6 +5,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../PhonebookService.php';
 require_once __DIR__ . '/../MailTemplateService.php';
 require_once __DIR__ . '/../VoicemailService.php';
+require_once __DIR__ . '/../PrivacyService.php';
 require_once __DIR__ . '/../../queue_helper.php';
 require_once __DIR__ . '/../../repositories/MyPhoneRepository.php';
 require_once __DIR__ . '/ReminderService.php';
@@ -16,6 +17,8 @@ require_once __DIR__ . '/AppointmentService.php';
  */
 final class PbxToolRegistry
 {
+    /** @var (callable(): array<string, string>)|null */
+    public static $pjsipStatusesProvider = null;
     /** @return list<array<string, mixed>> */
     public static function all(): array
     {
@@ -570,6 +573,54 @@ final class PbxToolRegistry
         return ['ok' => true, 'kind' => 'lookup', 'text' => implode('; ', array_slice($lines, 0, 6))];
     }
 
+    /**
+     * Aggregates live PJSIP presence across an extension's real endpoints
+     * (`{ext}-sip`, `{ext}-webrtc`, `{ext}-mob-webrtc`).
+     *
+     * @param array<string, string> $statuses
+     */
+    public static function aggregateEndpointPresence(array $statuses, string $ext): string
+    {
+        if ($statuses === []) {
+            return 'unknown';
+        }
+        $own = AsteriskHelper::endpointStatuses($statuses, $ext);
+        $raw = array_values(array_filter([
+            $own['sip'],
+            $own['webrtc'],
+            $own['mobile'],
+        ], static fn (?string $s): bool => $s !== null && trim($s) !== ''));
+
+        $presence = AsteriskHelper::resolveUserPresence($statuses, $ext, false);
+        if ($presence === 'busy') {
+            return 'busy';
+        }
+        foreach ($raw as $st) {
+            $lower = strtolower($st);
+            if (!str_contains($lower, 'not in use') && (str_contains($lower, 'inuse') || str_contains($lower, 'in use') || str_contains($lower, 'busy') || str_contains($lower, 'on hold'))) {
+                return 'busy';
+            }
+        }
+        if ($presence === 'ringing') {
+            return 'ringing';
+        }
+        foreach ($raw as $st) {
+            if (str_contains(strtolower($st), 'ring')) {
+                return 'ringing';
+            }
+        }
+        if ($presence === 'available') {
+            return 'available';
+        }
+        foreach ($raw as $st) {
+            $lower = strtolower($st);
+            if (!str_contains($lower, 'unavailable') && str_contains($lower, 'available')) {
+                return 'available';
+            }
+        }
+        return 'offline (unavailable)';
+    }
+
     /** @return array{ok: bool, kind: string, text: string} */
     private static function execExtensionState(string $ext): array
     {
@@ -589,18 +640,14 @@ final class PbxToolRegistry
         if (!empty($u['call_forward_number'])) {
             return ['ok' => true, 'kind' => 'lookup', 'text' => "{$u['full_name']} ({$ext}): forwarded to {$u['call_forward_number']}."];
         }
-        $status = 'available';
-        if (class_exists('AsteriskHelper')) {
-            try {
-                $cli = AsteriskHelper::execCLI("pjsip show endpoint {$ext}");
-                $out = is_array($cli) ? implode("\n", $cli['output'] ?? []) : (string) $cli;
-                if (stripos($out, 'Unavailable') !== false) {
-                    $status = 'offline';
-                } elseif (stripos($out, 'InUse') !== false || stripos($out, 'Busy') !== false) {
-                    $status = 'busy';
-                }
-            } catch (\Throwable $e) {
-            }
+        $status = 'unknown';
+        try {
+            $statuses = self::$pjsipStatusesProvider !== null
+                ? (array) (self::$pjsipStatusesProvider)()
+                : (class_exists('AsteriskHelper') ? AsteriskHelper::getPJSIPStatuses() : []);
+            $status = self::aggregateEndpointPresence($statuses, $ext);
+        } catch (\Throwable $e) {
+            $status = 'unknown';
         }
         return ['ok' => true, 'kind' => 'lookup', 'text' => "{$u['full_name']} ({$ext}): {$status}."];
     }
@@ -623,16 +670,26 @@ final class PbxToolRegistry
                 'action' => [
                     'type' => 'transfer',
                     'target' => $clean,
-                    'endpoint' => 'PJSIP/' . $clean,
+                    'route_id' => 'ext:' . $clean,
+                    'endpoint' => 'PJSIP/' . $clean . '-sip',
                     'announce' => mb_substr($announce, 0, 200),
                 ],
             ];
+        }
+        $action = [
+            'type' => 'transfer',
+            'target' => $clean,
+            'endpoint' => '',
+            'announce' => mb_substr($announce, 0, 200),
+        ];
+        if (ctype_digit($clean)) {
+            $action['route_id'] = 'ext:' . $clean;
         }
         return [
             'ok' => true,
             'kind' => 'action',
             'text' => "Transferring to {$clean}.",
-            'action' => ['type' => 'transfer', 'target' => $clean, 'endpoint' => '', 'announce' => mb_substr($announce, 0, 200)],
+            'action' => $action,
         ];
     }
 
@@ -652,36 +709,41 @@ final class PbxToolRegistry
         $targetLabel = $u ? ($u['full_name'] . ' (' . $u['extension'] . ')') : $recipient;
 
         $appId = max(1, (int) ($context['app_id'] ?? 1));
-        $uuid = preg_replace('/[^0-9a-f-]/i', '', (string) ($context['call_uuid'] ?? '')) ?: ('msg-' . bin2hex(random_bytes(8)));
+        // Always generate a unique 36-char message UUID so it never collides with
+        // the main call's ai_requests.call_uuid (CHAR(36) UNIQUE) or another leave_message call.
+        $uuid = 'msg-' . bin2hex(random_bytes(16));
         $caller = mb_substr((string) ($context['caller'] ?? ''), 0, 40);
         $callerName = mb_substr((string) ($context['caller_name'] ?? ''), 0, 80);
+        $safeMessage = PrivacyService::redactTranscriptIfEnabled($message);
 
         getDB()->prepare(
-            'INSERT IGNORE INTO ai_requests (app_id, call_uuid, caller, caller_name, intent_id, intent_name, transcript, score)
+            'INSERT INTO ai_requests (app_id, call_uuid, caller, caller_name, intent_id, intent_name, transcript, score)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
         )->execute([
             $appId,
-            substr($uuid, 0, 36),
+            $uuid,
             $caller,
             $callerName,
             'leave_message',
             mb_substr('Message: ' . $targetLabel, 0, 100),
-            mb_substr($message, 0, 2000),
+            mb_substr($safeMessage, 0, 2000),
             1.0,
         ]);
 
         if ($u && !empty($u['email'])) {
             try {
                 $lang = MailTemplateService::systemLanguage();
+                $domain = (function_exists('getSystemSetting') ? (string) getSystemSetting('pjsip_external_domain', '') : '')
+                    ?: (function_exists('portalEnv') ? (string) portalEnv('PORTAL_DOMAIN', gethostname() ?: 'localhost') : (gethostname() ?: 'localhost'));
                 MailTemplateService::send('ai_request', (string) $u['email'], $lang, [
                     'request' => 'Message for ' . $targetLabel,
                     'caller' => trim($callerName . ' ' . $caller),
                     'caller_name' => $callerName,
                     'caller_number' => $caller,
-                    'transcript' => $message,
+                    'transcript' => $safeMessage,
                     'app' => 'AI Assistant',
                     'date' => formatDateTime(),
-                    'portal_link' => '/ai-agent',
+                    'portal_link' => 'https://' . $domain . '/ai-agent',
                 ]);
             } catch (\Throwable $e) {
             }
@@ -759,6 +821,8 @@ final class PbxToolRegistry
         }
         $db = getDB();
         $ownTransaction = !$db->inTransaction();
+        $pendingRow = null;
+        $userId = 0;
         if ($ownTransaction) {
             $db->beginTransaction();
         }
@@ -772,9 +836,16 @@ final class PbxToolRegistry
                 }
                 return ['ok' => false, 'kind' => 'action', 'text' => "Extension {$ext} not found."];
             }
-            $result = MyPhoneRepository::setDnd((int) $row['id'], $enabled, (bool) $row['dnd_enabled']);
+            $userId = (int) $row['id'];
+            $result = MyPhoneRepository::setDnd($userId, $enabled, (bool) $row['dnd_enabled']);
             if ($result['changed'] && function_exists('markPendingSync')) {
-                markPendingSync('extensions', 'extension', $ext, 'AI Tool: DND ' . ($enabled ? 'on' : 'off'), 'update', null);
+                $queueWasEmpty = $ownTransaction && !$db->query('SELECT 1 FROM sys_pending_sync LIMIT 1')->fetchColumn();
+                markPendingSync('general_dialplan', 'extension', $ext, 'AI Tool: DND ' . ($enabled ? 'on' : 'off'), 'update', null);
+                if ($queueWasEmpty) {
+                    $ps = $db->prepare("SELECT id, revision FROM sys_pending_sync WHERE domain = 'general_dialplan' AND entity_type = 'extension' AND entity_id = ?");
+                    $ps->execute([$ext]);
+                    $pendingRow = $ps->fetch(PDO::FETCH_ASSOC) ?: null;
+                }
             }
             if ($ownTransaction) {
                 $db->commit();
@@ -788,6 +859,9 @@ final class PbxToolRegistry
                 }
             }
             throw $e;
+        }
+        if ($ownTransaction && is_array($pendingRow)) {
+            self::applyIsolatedDialplanSync((int) $pendingRow['id'], (int) $pendingRow['revision'], $userId, false);
         }
         return ['ok' => true, 'kind' => 'action', 'text' => sprintf('DND %s for extension %s.', $enabled ? 'enabled' : 'disabled', $ext)];
     }
@@ -802,6 +876,8 @@ final class PbxToolRegistry
         }
         $db = getDB();
         $ownTransaction = !$db->inTransaction();
+        $pendingRow = null;
+        $userId = 0;
         if ($ownTransaction) {
             $db->beginTransaction();
         }
@@ -815,14 +891,21 @@ final class PbxToolRegistry
                 }
                 return ['ok' => false, 'kind' => 'action', 'text' => "Extension {$ext} not found."];
             }
+            $userId = (int) $row['id'];
             $newVal = $cleanTarget !== '' ? $cleanTarget : null;
             $prevRaw = $row['call_forward_number'] ?? null;
             $prevVal = ($prevRaw !== null && $prevRaw !== '') ? (string) $prevRaw : null;
             $changed = ($prevVal !== $newVal);
             if ($changed) {
-                $db->prepare('UPDATE sys_users SET call_forward_number = ? WHERE id = ?')->execute([$newVal, (int) $row['id']]);
+                $db->prepare('UPDATE sys_users SET call_forward_number = ? WHERE id = ?')->execute([$newVal, $userId]);
                 if (function_exists('markPendingSync')) {
-                    markPendingSync('extensions', 'extension', $ext, 'AI Tool: call forward ' . ($cleanTarget !== '' ? $cleanTarget : 'cleared'), 'update', null);
+                    $queueWasEmpty = $ownTransaction && !$db->query('SELECT 1 FROM sys_pending_sync LIMIT 1')->fetchColumn();
+                    markPendingSync('general_dialplan', 'extension', $ext, 'AI Tool: call forward ' . ($cleanTarget !== '' ? $cleanTarget : 'cleared'), 'update', null);
+                    if ($queueWasEmpty) {
+                        $ps = $db->prepare("SELECT id, revision FROM sys_pending_sync WHERE domain = 'general_dialplan' AND entity_type = 'extension' AND entity_id = ?");
+                        $ps->execute([$ext]);
+                        $pendingRow = $ps->fetch(PDO::FETCH_ASSOC) ?: null;
+                    }
                 }
             }
             if ($ownTransaction) {
@@ -838,9 +921,28 @@ final class PbxToolRegistry
             }
             throw $e;
         }
+        if ($ownTransaction && is_array($pendingRow)) {
+            self::applyIsolatedDialplanSync((int) $pendingRow['id'], (int) $pendingRow['revision'], $userId, true);
+        }
         return ['ok' => true, 'kind' => 'action', 'text' => $cleanTarget !== ''
             ? "Call forwarding for {$ext} set to {$cleanTarget}."
             : "Call forwarding cleared for {$ext}."];
+    }
+
+    private static function applyIsolatedDialplanSync(int $pendingId, int $revision, int $userId, bool $refreshAllLamps): void
+    {
+        if (getenv('AIPBX_NO_ASTERISK') === '1') {
+            return;
+        }
+        try {
+            require_once __DIR__ . '/../../sync/SyncGeneralDialplan.php';
+            $applied = applyIsolatedGeneralDialplanChange($pendingId, $revision, $userId, 'AI Tool');
+            if ($applied && $refreshAllLamps) {
+                LampService::refresh();
+            }
+        } catch (\Throwable $e) {
+            error_log('AI Tool dialplan sync: ' . $e->getMessage());
+        }
     }
 
     /** @return array{ok: bool, kind: string, text: string} */

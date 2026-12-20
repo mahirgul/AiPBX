@@ -62,6 +62,8 @@ class CallMedia:
                     cur = self._current
                     if cur is not None:
                         chunk = cur["pcm"][cur["pos"]:cur["pos"] + FRAME_BYTES]
+                        if len(chunk) < FRAME_BYTES:
+                            chunk += b"\x00" * (FRAME_BYTES - len(chunk))
                         if cur["pos"] == 0:
                             cur["started"] = time.monotonic()
                         cur["pos"] += FRAME_BYTES
@@ -84,7 +86,13 @@ class CallMedia:
 
     def gone(self):
         # DONE: the sweeper ended the call (max call time); the turn stops and the socket closes.
-        return self.reader.gone.is_set() or self._broken.is_set() or self.session.closed
+        reader = getattr(self, "reader", None)
+        broken = getattr(self, "_broken", None)
+        return bool(
+            (reader is not None and reader.gone.is_set())
+            or (broken is not None and broken.is_set())
+            or getattr(self.session, "closed", False)
+        )
 
     def play(self, pcm, mark_reply=False, stop_when=None):
         """Plays PCM in real time; True when it has played out, False when the peer is gone."""

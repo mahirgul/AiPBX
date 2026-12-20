@@ -78,7 +78,7 @@ cat > /etc/apache2/sites-available/aipbx.conf << VHOST
     # the PBX itself (Asterisk CURL() to http://127.0.0.1/api/...; CURL() does
     # not follow a redirect); everyone else is sent to HTTPS like the rest of
     # the portal (sign-in callbacks, widgets).
-    RewriteCond %{REQUEST_URI} !^/api/(v1/|plugins/|ivr_data_lookup\.php\$|meeting_join_check\.php\$|chat_call_check\.php\$|phonebook_name\.php\$|queue_survey\.php\$) [OR]
+    RewriteCond %{REQUEST_URI} !^/api/(v1/|plugins/|ivr_data_lookup\.php\$|meeting_join_check\.php\$|chat_call_check\.php\$|phonebook_name\.php\$|queue_survey\.php\$|internal_ai_tools\.php\$) [OR]
     RewriteCond %{CONN_REMOTE_ADDR} !^(127\.0\.0\.1|::1)\$
     RewriteCond %{HTTP_HOST} ^(${PORTAL_DOMAIN_REGEX}|localhost|(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}|\[[0-9a-fA-F:]+\])(:[0-9]{1,5})?\$ [NC]
     RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [END,NE,R=permanent]
@@ -87,7 +87,7 @@ cat > /etc/apache2/sites-available/aipbx.conf << VHOST
     RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
     RewriteCond %{ENV:REDIRECT_STATUS} ^\$
     RewriteCond %{REQUEST_URI} !^/provision/
-    RewriteCond %{REQUEST_URI} !^/api/(v1/|plugins/|ivr_data_lookup\.php\$|meeting_join_check\.php\$|chat_call_check\.php\$|phonebook_name\.php\$|queue_survey\.php\$) [OR]
+    RewriteCond %{REQUEST_URI} !^/api/(v1/|plugins/|ivr_data_lookup\.php\$|meeting_join_check\.php\$|chat_call_check\.php\$|phonebook_name\.php\$|queue_survey\.php\$|internal_ai_tools\.php\$) [OR]
     RewriteCond %{CONN_REMOTE_ADDR} !^(127\.0\.0\.1|::1)\$
     RewriteRule ^ https://${PORTAL_DOMAIN}%{REQUEST_URI} [END,NE,R=permanent]
 

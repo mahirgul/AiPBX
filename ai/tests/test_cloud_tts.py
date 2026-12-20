@@ -114,24 +114,21 @@ class CloudTtsTest(unittest.TestCase):
     def test_synthesize_all_providers_with_mocked_opener(self):
         seen = []
 
-        def fake_open(req, timeout=None):
-            seen.append((req.full_url, dict(req.header_items()), req.data))
-            url = req.full_url
+        def fake_http(method, url, *, headers=None, body=None, **_kw):
+            seen.append((url, dict(headers or {}), body))
             if "openai.com" in url:
                 # 24 kHz 0.1s -> 2400 samples -> resampled to ~800 samples at 8 kHz
-                return _FakeResponse(_pcm_samples(2400, 1200))
+                return _pcm_samples(2400, 1200)
             if "speech.microsoft.com" in url:
-                return _FakeResponse(_pcm_samples(800, 900))
+                return _pcm_samples(800, 900)
             if "elevenlabs.io" in url:
                 # 16 kHz 0.1s -> 1600 samples -> resampled to ~800 samples at 8 kHz
-                return _FakeResponse(_pcm_samples(1600, 1500))
+                return _pcm_samples(1600, 1500)
             if "texttospeech.googleapis.com" in url:
-                payload = json.dumps({"audioContent": base64.b64encode(_wav_8k(800)).decode()}).encode()
-                return _FakeResponse(payload)
+                return json.dumps({"audioContent": base64.b64encode(_wav_8k(800)).decode()}).encode()
             raise AssertionError(f"unexpected URL {url}")
 
-        with patch("aipbx_ai.cloud_tts.assert_public_url", side_effect=lambda u, **kw: u), \
-             patch.object(cloud_tts.OPENER, "open", side_effect=fake_open):
+        with patch("aipbx_ai.net.http_request", side_effect=fake_http):
             pcm_oai = cloud_tts.synthesize({"provider": "openai", "api_key": "sk-oai"}, "Merhaba", lang="tr")
             self.assertEqual(len(pcm_oai) % 2, 0)
             self.assertAlmostEqual(len(pcm_oai), 1600, delta=64)
@@ -150,6 +147,9 @@ class CloudTtsTest(unittest.TestCase):
 
             pcm_g = cloud_tts.synthesize({"provider": "google", "api_key": "g-key", "voice": "tr-TR-Wavenet-A"}, "Tamam", lang="tr")
             self.assertEqual(len(pcm_g), 1600)
+            self.assertEqual(seen[-1][0], "https://texttospeech.googleapis.com/v1/text:synthesize")
+            self.assertEqual(seen[-1][1]["x-goog-api-key"], "g-key")
+            self.assertNotIn("key=", seen[-1][0])
             g_body = json.loads(seen[-1][2].decode())
             self.assertEqual(g_body["voice"]["languageCode"], "tr-TR")
             self.assertEqual(g_body["audioConfig"]["audioEncoding"], "LINEAR16")

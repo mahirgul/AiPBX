@@ -60,45 +60,79 @@
         if (hits.length > 1) return { err: 'ambiguous' };
         return hits.length ? { name: T[hits[0]][t] } : { err: 'unknown' };
     }
+    const MAX = {
+        transfer: 30, http: 5, greeting: 5, waiting: 5, knowledge: 8, db: 10, pbx: 20,
+        barge_in: 1, announcements: 1, email: 1, language: 1
+    };
     const found = document.getElementById('agentFound');
     function check() {
         if (!ta || !found) return;
-        const text = ta.value, rows = [], names = {};
-        const nameOk = n => /^[a-z][a-z0-9_]{0,29}$/.test(n) ? ((P.reserved || []).includes(n) ? 'reserved' : (names[n] ? 'format' : '')) : 'name';
-        const once = {};
+        const text = ta.value, rows = [];
+        const transferNames = {}, httpNames = {}, counts = {}, greetingCounts = {};
+        const checkName = (n, seen) => /^[a-z][a-z0-9_]{0,29}$/.test(n)
+            ? ((P.reserved || []).includes(n) ? 'reserved' : (seen[n] ? 'duplicate' : ''))
+            : 'name';
         tokens(text).forEach(tk => {
             const line = text.slice(0, tk.start).split('\n').length, p = tk.parts;
             const rest = n => tk.inner.split(',').slice(n).join(',').trim();   // the text after the n-th comma, as written
             let ok = '', err = '';
-            if (['barge_in', 'announcements', 'email', 'language'].includes(tk.word) && once[tk.word]) { rows.push({ line, word: tk.word, ok: '', err: 'format' }); return; }
-            once[tk.word] = 1;
+            if (tk.word !== 'greeting') {
+                counts[tk.word] = (counts[tk.word] || 0) + 1;
+                if (MAX[tk.word] && counts[tk.word] > MAX[tk.word]) {
+                    rows.push({ line, word: tk.word, ok: '', err: 'limit' });
+                    return;
+                }
+            }
             switch (tk.word) {
                 case 'transfer': {
                     if (p.length !== 3) { err = 'format'; break; }
-                    err = nameOk(p[1]); if (err) break;
-                    names[p[1]] = 1;
+                    err = checkName(p[1], transferNames); if (err) break;
+                    transferNames[p[1]] = 1;
                     const r = resolveTarget(p[2]);
                     if (r.err) err = r.err; else ok = p[1] + ' → ' + r.name;
                     break;
                 }
-                case 'http':
-                    if (p.length < 3 || !/^https?:\/\//.test(rest(2))) { err = 'format'; break; }
-                    err = nameOk(p[1]); if (!err) { names[p[1]] = 1; ok = p[1] + ' → ' + rest(2); }
+                case 'http': {
+                    const url = rest(2);
+                    if (p.length < 3) { err = 'format'; break; }
+                    err = checkName(p[1], httpNames); if (err) break;
+                    if (!/^https?:\/\/[^\s|]+$/.test(url) || url.length > 500) { err = 'url'; break; }
+                    httpNames[p[1]] = 1;
+                    ok = p[1] + ' → ' + url;
                     break;
-                case 'greeting':
-                    if (p.length < 4 || !/^\d+$/.test(p[1])) { err = 'format'; break; }
-                    if (!(P.languages || []).includes(p[2].toLowerCase())) { err = 'language'; break; }
-                    ok = p[2].toLowerCase() + ' ' + p[1] + ': ' + rest(3);
+                }
+                case 'greeting': {
+                    const say = rest(3);
+                    const lang = (p[2] || '').toLowerCase();
+                    if (p.length < 4 || !/^\d+$/.test(p[1]) || say === '' || Array.from(say).length > 250) { err = 'format'; break; }
+                    if (!(P.languages || []).includes(lang)) { err = 'language'; break; }
+                    greetingCounts[lang] = (greetingCounts[lang] || 0) + 1;
+                    if (greetingCounts[lang] > MAX.greeting) { err = 'limit'; break; }
+                    ok = lang + ' ' + p[1] + ': ' + say;
                     break;
-                case 'waiting': ok = rest(1); break;
-                case 'db': if (P.queries && P.queries[p[1]] !== undefined) ok = p[1] + ' — ' + P.queries[p[1]]; else err = 'unknown-item'; break;
+                }
+                case 'waiting': {
+                    const say = rest(1);
+                    if (say === '' || Array.from(say).length > 120) { err = 'format'; break; }
+                    ok = say;
+                    break;
+                }
+                case 'db':
+                    if (p.length === 2 && P.queries && P.queries[p[1]] !== undefined) ok = p[1] + ' — ' + P.queries[p[1]];
+                    else err = 'unknown-item';
+                    break;
                 case 'knowledge': {
                     const want = rest(1).toLowerCase();
                     const hit = Object.keys(P.bases || {}).find(n => n.trim().toLowerCase() === want);
-                    if (hit) ok = hit + ' — ' + P.bases[hit]; else err = 'unknown-item';
+                    if (!hit) err = 'unknown-item';
+                    else if (!String(P.bases[hit] || '').trim()) err = 'description';
+                    else ok = hit + ' — ' + P.bases[hit];
                     break;
                 }
-                case 'pbx': if ((P.pbx || []).includes(p[1])) ok = p[1]; else err = 'unknown-item'; break;
+                case 'pbx':
+                    if (p.length === 2 && (P.pbx || []).includes(p[1])) ok = p[1];
+                    else err = 'unknown-item';
+                    break;
                 case 'language':
                     if (p.length === 2 && (P.languages || []).includes(p[1].toLowerCase())) ok = p[1].toLowerCase(); else err = 'language';
                     break;
@@ -106,13 +140,18 @@
                     if (p.length === 2 && ['on', 'off'].includes(p[1].toLowerCase())) ok = p[1].toLowerCase(); else err = 'format';
                     break;
                 case 'email':
-                    if (p.length === 2 && /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(p[1])) ok = p[1]; else err = 'email';
+                    if (p.length === 2 && p[1].length <= 254 && /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(p[1])) ok = p[1]; else err = 'email';
                     break;
             }
             rows.push({ line, word: tk.word, ok, err });
         });
         const ds = found.dataset;
-        const why = { unknown: ds.unknown, ambiguous: ds.ambiguous, format: ds.format, name: ds.name, reserved: ds.reserved, language: ds.language, 'unknown-item': ds.unknownItem, email: ds.email };
+        const why = {
+            unknown: ds.unknown, ambiguous: ds.ambiguous, format: ds.format, name: ds.name,
+            reserved: ds.reserved, duplicate: ds.duplicate || ds.format, limit: ds.limit || ds.format,
+            url: ds.url || ds.format, description: ds.description || ds.format,
+            language: ds.language, 'unknown-item': ds.unknownItem, email: ds.email
+        };
         found.innerHTML = '<div class="u-fs-12 u-fw-600">' + escapeHtml(ds.title) + '</div>' + (rows.length ? rows.map(r => r.err
             ? '<div class="u-fs-12 u-danger"><i class="fas fa-xmark"></i> ' + escapeHtml(ds.line.replace('%d', r.line)) + ' · <code>' + escapeHtml(r.word) + '</code> ' + escapeHtml(why[r.err] || r.err) + '</div>'
             : '<div class="u-fs-12 u-success"><i class="fas fa-check"></i> <code>' + escapeHtml(r.word) + '</code> ' + escapeHtml(r.ok) + '</div>').join('')
@@ -183,7 +222,7 @@
         }
         if (word === 'knowledge') token = '{knowledge, ' + v('base') + '}';
         if (word === 'db') token = '{db, ' + v('query') + '}';
-        if (word === 'http') token = '{http, ' + (v('name') || 'lookup') + ', ' + (v('url') || 'https://') + '}';
+        if (word === 'http') token = '{http, ' + (v('name') || 'order_lookup') + ', ' + (v('url') || 'https://') + '}';
         if (word === 'pbx') {
             // "all": one bracket per tool on its own line, except the ones off by default and those already written
             const have = tokens(ta.value).filter(t => t.word === 'pbx').map(t => t.parts[1]);

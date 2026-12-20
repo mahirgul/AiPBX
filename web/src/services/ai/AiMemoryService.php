@@ -431,33 +431,119 @@ final class AiMemoryService
         return $out;
     }
 
+    /**
+     * Orders configured accounts so explicitly configured non-keyless accounts
+     * (e.g. openai, google_ai, openai_compat) are preferred ahead of keyless
+     * default local accounts (ollama, nvidia_local) unless cloud is blocked.
+     *
+     * @param list<string> $accounts
+     * @return list<string>
+     */
+    private static function prioritizeAccounts(array $accounts): array
+    {
+        $primary = [];
+        $fallback = [];
+        foreach ($accounts as $account) {
+            $type = CloudAiService::typeIfKnown($account);
+            if ($type === '') {
+                continue;
+            }
+            if (AiProviderManifest::keyless($type) && AiProviderManifest::localCapable($type)) {
+                $fallback[] = $account;
+            } else {
+                $primary[] = $account;
+            }
+        }
+        return array_merge($primary, $fallback);
+    }
+
+    /** Resolves a usable chat model ref for memory extraction, or null if unavailable. */
+    public static function resolveDefaultChatSelection(): ?string
+    {
+        try {
+            require_once __DIR__ . '/AiBindingService.php';
+            $candidates = array_values(array_filter([
+                AiBindingService::resolve('ai_call_analysis', 'chat'),
+                AiBindingService::resolve('assistant', 'chat'),
+            ]));
+            foreach (self::prioritizeAccounts(CloudAiService::withCap('llm')) as $account) {
+                $ref = 'cloud:' . $account;
+                if (!in_array($ref, $candidates, true)) {
+                    $candidates[] = $ref;
+                }
+            }
+            foreach ($candidates as $ref) {
+                try {
+                    AiGateway::connection($ref, [], 'chat');
+                    return $ref;
+                } catch (\Throwable $e) {
+                    continue;
+                }
+            }
+        } catch (\Throwable $e) {
+        }
+        return null;
+    }
+
+    /** Resolves a usable embedding model ref for vector memory, or null if unavailable. */
+    public static function resolveDefaultEmbedSelection(): ?string
+    {
+        try {
+            $candidates = [];
+            try {
+                $rows = getDB()->query(
+                    "SELECT DISTINCT embedding_binding FROM ai_knowledge_collections
+                     WHERE embedding_binding IS NOT NULL AND embedding_binding <> '' LIMIT 5"
+                )->fetchAll(PDO::FETCH_COLUMN);
+                foreach ($rows ?: [] as $binding) {
+                    $b = trim((string) $binding);
+                    if ($b !== '' && !in_array($b, $candidates, true)) {
+                        $candidates[] = $b;
+                    }
+                }
+            } catch (\Throwable $e) {
+            }
+            foreach (self::prioritizeAccounts(CloudAiService::withCap('embed')) as $account) {
+                $ref = 'cloud:' . $account;
+                if (!in_array($ref, $candidates, true)) {
+                    $candidates[] = $ref;
+                }
+            }
+            foreach ($candidates as $ref) {
+                try {
+                    AiGateway::connection($ref, [], 'embed');
+                    return $ref;
+                } catch (\Throwable $e) {
+                    continue;
+                }
+            }
+        } catch (\Throwable $e) {
+        }
+        return null;
+    }
+
     /** @return callable|null */
     private static function defaultChatFn(): ?callable
     {
-        require_once __DIR__ . '/../CdrAiService.php';
-        $selection = CdrAiService::resolveSelection('chat');
+        $selection = self::resolveDefaultChatSelection();
         if ($selection === null) {
             return null;
         }
         return static function (string $prompt) use ($selection): string {
-            return AiGateway::chat($selection, $prompt, 'assistant', 260);
+            return AiGateway::chat($selection, $prompt, 'memory', 260);
         };
     }
 
     /** @return callable|null */
     private static function defaultEmbedFn(): ?callable
     {
-        $row = getDB()->query(
-            "SELECT provider, is_enabled FROM ai_cloud_providers WHERE is_enabled = 1 AND provider IN ('openai','gemini','ollama') LIMIT 1"
-        )->fetch(PDO::FETCH_ASSOC);
-        if (!$row || empty($row['provider'])) {
+        $selection = self::resolveDefaultEmbedSelection();
+        if ($selection === null) {
             return null;
         }
-        $selection = 'cloud:' . $row['provider'];
         return static function (string $text) use ($selection): array {
-            $res = AiGateway::execute('embed', $selection, $text, 'knowledge', 0);
-            $emb = $res['embedding'] ?? [];
-            return is_array($emb) ? $emb : [];
+            $res = AiGateway::embed($selection, $text, 'memory');
+            return $res['embedding'];
         };
     }
 }

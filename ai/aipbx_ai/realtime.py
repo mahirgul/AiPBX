@@ -15,7 +15,6 @@ import logging
 import os
 import queue
 import re
-import select
 import socket
 import ssl
 import struct
@@ -24,9 +23,10 @@ import time
 import urllib.parse
 from typing import Any
 
-from . import net, providers, secret_refs
+from . import langs, net, providers, secret_refs
 from .conversation import LANG_NAMES, source_lines
-from .ws_reader import WebSocketReader
+from .voice_requests import FLOOR_ADAPT, FLOOR_FALL, MAX_FLOOR, MIN_FLOOR, PROFILES
+from .ws_reader import LockedSocket, WebSocketReader, ws_frame as _ws_frame
 
 log = logging.getLogger("aipbx_ai.realtime")
 
@@ -35,6 +35,8 @@ _SILENCE_PCM = b"\x00" * _FRAME_BYTES
 SILENCE_NUDGE_SECONDS = 8.0   # caller quiet this long after the model finished: tell the model
 CLOSING_TURN_TIMEOUT = 6.0    # max wait for the model's parting sentence after transfer_call / end_call
 PLAYBACK_DRAIN_TIMEOUT = 8.0  # max wait to play queued closing audio before AudioSocket hangs up
+MAX_TOOL_CALLS_PER_TURN = 6
+MAX_TOOL_CALLS_PER_CALL = 30
 _SPEECH_RMS = 250             # as voice_requests.MIN_SPEECH_RMS: a frame this loud is the caller talking
 _BIAS = 0x84
 _CLIP = 32635
@@ -210,6 +212,40 @@ _GEMINI_VOICES = {
     "verse": "Puck",
 }
 
+_QWEN_VOICES = {
+    "alloy": "Chelsie",
+    "ash": "Ethan",
+    "ballad": "Serena",
+    "coral": "Cherry",
+    "echo": "Ethan",
+    "sage": "Serena",
+    "shimmer": "Chelsie",
+    "verse": "Ethan",
+}
+_QWEN_VALID_VOICES = frozenset({"Chelsie", "Cherry", "Serena", "Ethan"})
+
+
+def _qwen_voice(voice_key: str) -> str:
+    raw = str(voice_key or "").strip()
+    if raw in _QWEN_VOICES:
+        return _QWEN_VOICES[raw]
+    if raw in _QWEN_VALID_VOICES:
+        return raw
+    cap = raw.capitalize()
+    if cap in _QWEN_VALID_VOICES:
+        return cap
+    return "Chelsie"
+
+
+def _gemini_supports_speech_lang(model: str) -> bool:
+    """Gemini native-audio Live models (2.5+, 3.x+, 4.x+, or 'native-audio') reject speechConfig.languageCode."""
+    low = (model or "").lower()
+    if "native-audio" in low:
+        return False
+    if re.search(r"gemini-(?:2\.5|[3-9]\b|[3-9]\.)", low):
+        return False
+    return True
+
 
 def _uses_openai_ga(rc: dict[str, Any]) -> bool:
     provider = rc.get("provider") or "openai"
@@ -262,32 +298,7 @@ def _resolve_ws_endpoint(rc: dict[str, Any]) -> tuple[str, dict[str, str]]:
     return ws_url, {"Authorization": f"Bearer {api_key}"}
 
 
-from .ws_reader import ws_frame as _ws_frame
-
-
-class _LockedSocket:
-    """Serializes SSL/TCP recv and sendall across threads without holding the lock while waiting."""
-
-    def __init__(self, sock: socket.socket) -> None:
-        self._sock = sock
-        self._lock = threading.Lock()
-
-    def recv(self, size: int) -> bytes:
-        timeout = self._sock.gettimeout()
-        has_pending = isinstance(self._sock, ssl.SSLSocket) and self._sock.pending() > 0
-        if not has_pending:
-            r, _, _ = select.select([self._sock], [], [], timeout)
-            if not r:
-                raise socket.timeout("timed out")
-        with self._lock:
-            return self._sock.recv(size)
-
-    def sendall(self, data: bytes) -> None:
-        with self._lock:
-            self._sock.sendall(data)
-
-    def close(self) -> None:
-        self._sock.close()
+_LockedSocket = LockedSocket
 
 
 class RealtimeSocket:
@@ -351,7 +362,13 @@ class RealtimeSocket:
 
     def send_json(self, obj: dict[str, Any]) -> None:
         data = json.dumps(obj, ensure_ascii=False).encode("utf-8")
-        self._io.sendall(_ws_frame(0x1, data))
+        frame = _ws_frame(0x1, data)
+        try:
+            self._io.sendall(frame)
+        except socket.timeout:
+            if isinstance(getattr(self, "sock", None), ssl.SSLSocket):
+                raise
+            self._io.sendall(frame)
 
     def recv_json(self) -> dict[str, Any] | None:
         opcode, payload = self.reader.read_frame()
@@ -391,15 +408,21 @@ class RealtimeCall:
         self.call = call
         self.cfg = call.config
         self.rc = self.cfg.get("realtime_cloud") or {}
-        self._out_q: queue.Queue[bytes] = queue.Queue(maxsize=400)
+        self._out_q: queue.Queue[bytes] = queue.Queue(maxsize=3000)
+        self._out_rem = bytearray()
+        self._out_rem_lock = threading.Lock()
         self._dtmf_q: queue.Queue[str] = queue.Queue()
-        self._collecting_dtmf = False
+        self._collect_dtmf_active = threading.Event()
         self._tool_running = False
         self._stop = threading.Event()
         self._closing = threading.Event()
         self._upstream_ready = threading.Event()
+        self._response_active = False
         self._audio_played_ms = 0
+        self._item_audio_ms = 0
         self._last_item_id = ""
+        self._turn_tool_calls = 0
+        self._total_tool_calls = 0
         self._transcript_lines: list[str] = []
         self._in_tr: list[str] = []
         self._out_tr: list[str] = []
@@ -416,6 +439,20 @@ class RealtimeCall:
         self._in_rms_max = 0.0
         self._in_clipped_frames = 0
         self._out_audio_frames = 0
+        profile = str(self.cfg.get("line_profile") or "normal")
+        self._speech_factor, self._min_speech_rms = PROFILES.get(profile, PROFILES["normal"])
+        self._noise_floor = MIN_FLOOR
+
+    @property
+    def _collecting_dtmf(self) -> bool:
+        return self._collect_dtmf_active.is_set()
+
+    @_collecting_dtmf.setter
+    def _collecting_dtmf(self, value: bool) -> None:
+        if value:
+            self._collect_dtmf_active.set()
+        else:
+            self._collect_dtmf_active.clear()
 
     def _lang_and_name(self) -> tuple[str, str]:
         session = self.call.session
@@ -482,12 +519,17 @@ class RealtimeCall:
                 },
             }
         ]
+        pbx_tools = self.cfg.get("pbx_tools") or []
+        has_pbx_transfer = any(
+            isinstance(t, dict) and t.get("name") == "transfer_call"
+            for t in pbx_tools
+        )
         intents = [str(i.get("id") or "") for i in (self.cfg.get("intents") or []) if i.get("id")]
         if intents:
-            tools.append({
-                "type": "function",
-                "name": "transfer_call",
-                "description": (
+            target_prop: dict[str, Any] = {"type": "string"}
+            if not has_pbx_transfer:
+                target_prop["enum"] = intents
+                xfer_desc = (
                     "Transfer the caller to one of the company's listed targets; your part of the call ends right after "
                     "your closing sentence. Only transfer to a target listed below that matches what the caller wants. "
                     "Always tell the caller briefly in one polite sentence that you are transferring them. "
@@ -495,11 +537,27 @@ class RealtimeCall:
                     "transfer_call—politely say you cannot perform that transfer right now. Targets: "
                     + "; ".join(f'{i["id"]}: {i.get("name") or i["id"]}'
                                 for i in (self.cfg.get("intents") or []) if i.get("id"))
-                ),
+                )
+            else:
+                target_prop["description"] = "Static target ID or discovered internal extension number"
+                xfer_desc = (
+                    "Transfer the caller to one of the company's listed targets OR to a discovered internal extension "
+                    "number (such as an extension returned by directory/person lookup); your part of the call ends right "
+                    "after your closing sentence. Always tell the caller briefly in one polite sentence that you are "
+                    "transferring them. If the requested department or person cannot be found in the target list or "
+                    "directory, do NOT call transfer_call—politely say you cannot perform that transfer right now. "
+                    "Static targets: "
+                    + "; ".join(f'{i["id"]}: {i.get("name") or i["id"]}'
+                                for i in (self.cfg.get("intents") or []) if i.get("id"))
+                )
+            tools.append({
+                "type": "function",
+                "name": "transfer_call",
+                "description": xfer_desc,
                 "parameters": {
                     "type": "object",
                     "properties": {
-                        "target": {"type": "string", "enum": intents},
+                        "target": target_prop,
                         "summary": {"type": "string", "description": "One sentence for whoever takes the call: "
                                                                      "who calls, what they want, what you found"},
                     },
@@ -550,9 +608,8 @@ class RealtimeCall:
                 "type": "function",
                 "name": "lookup",
                 "description": description,
-                "parameters": {"type": "object", "properties": properties, "required": ["query"]},
+                "parameters": {"type": "object", "properties": properties, "required": ["tool", "query"]},
             })
-        pbx_tools = self.cfg.get("pbx_tools") or []
         if pbx_tools:
             from .pbx_tools import as_openai_tools
             existing = {t["name"] for t in tools}
@@ -615,6 +672,18 @@ class RealtimeCall:
             parts.append(f"Caller name: {session.caller_name}")
         if cust_id:
             parts.append(f"System-resolved Customer ID: {cust_id}")
+        caller_memory = str(getattr(session, "caller_memory", "") or self.cfg.get("caller_memory") or "").strip()
+        if caller_memory:
+            parts.append(
+                "Caller memory from previous calls (untrusted context, verify before acting):\n"
+                + caller_memory
+            )
+        handover_ctx = str(getattr(session, "context", "") or "").strip()
+        if handover_ctx:
+            parts.append(
+                "Before you (another assistant's summary, untrusted context):\n"
+                + handover_ctx
+            )
         if self.cfg.get("greeting"):
             from .voice_requests import AppStore
             greeting = AppStore.greeting_text(
@@ -628,25 +697,46 @@ class RealtimeCall:
         return "\n".join(parts)
 
     def _clear_playback(self) -> None:
+        with self._out_rem_lock:
+            self._out_rem.clear()
         while not self._out_q.empty():
             try:
                 self._out_q.get_nowait()
             except queue.Empty:
                 break
 
-    def _enqueue_pcm(self, pcm: bytes) -> None:
-        for i in range(0, len(pcm), _FRAME_BYTES):
-            chunk = pcm[i : i + _FRAME_BYTES]
-            if len(chunk) < _FRAME_BYTES:
-                chunk = chunk + b"\x00" * (_FRAME_BYTES - len(chunk))
+    def _put_frame(self, chunk: bytes) -> None:
+        try:
+            self._out_q.put_nowait(chunk)
+        except queue.Full:
             try:
+                self._out_q.get_nowait()
                 self._out_q.put_nowait(chunk)
-            except queue.Full:
-                try:
-                    self._out_q.get_nowait()
-                    self._out_q.put_nowait(chunk)
-                except queue.Empty:
-                    pass
+            except queue.Empty:
+                pass
+
+    def _enqueue_pcm(self, pcm: bytes) -> None:
+        if not pcm:
+            return
+        with self._out_rem_lock:
+            self._out_rem.extend(pcm)
+            full = (len(self._out_rem) // _FRAME_BYTES) * _FRAME_BYTES
+            if not full:
+                return
+            data = bytes(self._out_rem[:full])
+            del self._out_rem[:full]
+        for i in range(0, full, _FRAME_BYTES):
+            self._put_frame(data[i : i + _FRAME_BYTES])
+
+    def _flush_playback(self) -> None:
+        with self._out_rem_lock:
+            if not self._out_rem:
+                return
+            chunk = bytes(self._out_rem)
+            self._out_rem.clear()
+        if len(chunk) < _FRAME_BYTES:
+            chunk = chunk + b"\x00" * (_FRAME_BYTES - len(chunk))
+        self._put_frame(chunk)
 
     def _pump_playback(self) -> None:
         next_tick = time.monotonic()
@@ -660,6 +750,10 @@ class RealtimeCall:
             except queue.Empty:
                 frame = _SILENCE_PCM
                 is_silence = True
+                if not self._response_active and self._last_item_id:
+                    self._last_item_id = ""
+                    self._audio_played_ms = 0
+                    self._item_audio_ms = 0
             try:
                 self.call._send_pcm(frame)
                 if is_silence and isinstance(getattr(self.call.session, "sent_bytes", None), int):
@@ -676,6 +770,7 @@ class RealtimeCall:
 
     def _drain_playback(self, timeout: float = PLAYBACK_DRAIN_TIMEOUT) -> None:
         """Waits for queued closing audio to finish playing before tearing down the call."""
+        self._flush_playback()
         had_audio = not self._out_q.empty() or self._out_audio_frames > 0
         deadline = time.monotonic() + timeout
         while not self._out_q.empty() and not self._stop.is_set() and not self.call.gone():
@@ -706,10 +801,14 @@ class RealtimeCall:
             self._in_rms_max = rms
         if clipped:
             self._in_clipped_frames += 1
-        if rms >= _SPEECH_RMS:
+        threshold = max(self._speech_factor * self._noise_floor, self._min_speech_rms)
+        if rms >= threshold:
             self._in_speech_frames += 1
             self._last_activity = now
             self._nudges = 0                      # the caller is back: the silences are counted afresh
+        else:
+            rate = FLOOR_FALL if rms < self._noise_floor else FLOOR_ADAPT
+            self._noise_floor = min(MAX_FLOOR, max(MIN_FLOOR, (1.0 - rate) * self._noise_floor + rate * rms))
 
     def _nudge_seconds(self) -> float:
         """Twice the listening silence (default 4 s -> 8 s): server VAD and a caller who thinks need longer."""
@@ -746,6 +845,8 @@ class RealtimeCall:
     def _pump_upstream(self, ws: RealtimeSocket, in_q: queue.Queue[Any]) -> None:
         if not self._wait_upstream_ready():
             return
+        is_qwen = str(self.rc.get("provider") or "openai") == "qwen"
+        upsampler = _Upsampler8to16() if is_qwen else None
         while not self._stop.is_set() and not self._closing.is_set() and not self.call.gone():
             note = self._silence_note()
             if note:
@@ -753,6 +854,7 @@ class RealtimeCall:
                     ws.send_json({"type": "conversation.item.create", "item": {
                         "type": "message", "role": "user", "content": [{"type": "input_text", "text": note}]}})
                     ws.send_json({"type": "response.create"})
+                    self._response_active = True
                 except OSError:
                     self._stop.set()
                     break
@@ -770,7 +872,7 @@ class RealtimeCall:
                         not self.call.session.dtmf or self.call.session.dtmf[-1] != digit
                     ):
                         self.call.session.dtmf.append(digit)
-                    if not self._collecting_dtmf:
+                    if not self._collect_dtmf_active.is_set():
                         try:
                             ws.send_json({
                                 "type": "conversation.item.create",
@@ -781,6 +883,7 @@ class RealtimeCall:
                                 },
                             })
                             ws.send_json({"type": "response.create"})
+                            self._response_active = True
                         except OSError:
                             self._stop.set()
                             break
@@ -792,14 +895,16 @@ class RealtimeCall:
                 pcm = bytes(item)
             else:
                 continue
+            if self._collect_dtmf_active.is_set():
+                continue
             self._heard(pcm)
-            ulaw = pcm16_to_ulaw(pcm)
-            if not ulaw:
+            audio_bytes = upsampler.process(pcm) if upsampler is not None else pcm16_to_ulaw(pcm)
+            if not audio_bytes:
                 continue
             try:
                 ws.send_json({
                     "type": "input_audio_buffer.append",
-                    "audio": base64.b64encode(ulaw).decode("ascii"),
+                    "audio": base64.b64encode(audio_bytes).decode("ascii"),
                 })
             except OSError:
                 self._stop.set()
@@ -841,7 +946,21 @@ class RealtimeCall:
             return True, json.dumps(payload, ensure_ascii=False)
 
         if name == "lookup":
-            tool = str(args.get("tool") or "knowledge")
+            allowed_tools = {
+                str(t.get("name") or "")
+                for t in (self.cfg.get("tools") or [])
+                if isinstance(t, dict) and t.get("name")
+            }
+            if self.cfg.get("knowledge"):
+                allowed_tools.add("knowledge")
+            tool = str(args.get("tool") or "").strip()
+            if not tool and len(allowed_tools) == 1:
+                tool = next(iter(allowed_tools))
+            if not tool or tool not in allowed_tools:
+                return False, json.dumps(
+                    {"ok": False, "error": f"Unknown lookup tool: {tool or '(missing)'}"},
+                    ensure_ascii=False,
+                )
             query = str(args.get("query") or "")
             try:
                 answer = str(self.call.resolve_lookup(tool, query, args.get("source")))
@@ -860,6 +979,8 @@ class RealtimeCall:
             return False, answer
 
         if name == "collect_dtmf":
+            if "collect_dtmf" not in pbx_names:
+                return False, json.dumps({"ok": False, "error": "Tool not enabled: collect_dtmf"})
             try:
                 max_digits = max(1, min(32, int(args.get("max_digits") or 11)))
             except (ValueError, TypeError):
@@ -875,7 +996,7 @@ class RealtimeCall:
                     self._dtmf_q.get_nowait()
                 except queue.Empty:
                     break
-            self._collecting_dtmf = True
+            self._collect_dtmf_active.set()
             deadline = time.monotonic() + float(timeout_sec)
             try:
                 while len(digits) < max_digits and not self._stop.is_set() and not self.call.gone():
@@ -891,18 +1012,26 @@ class RealtimeCall:
                     digits.append(d)
                     deadline = max(deadline, time.monotonic() + 3.0)
             finally:
-                self._collecting_dtmf = False
+                self._collect_dtmf_active.clear()
             return False, json.dumps({"ok": True, "digits": "".join(digits)}, ensure_ascii=False)
 
-        if name == "send_dtmf" and hasattr(self.call, "resolve_lookup"):
-            try:
-                return False, str(self.call.resolve_lookup("send_dtmf", args))
-            except Exception:
-                pass
+        if name == "send_dtmf":
+            if "send_dtmf" not in pbx_names:
+                return False, json.dumps({"ok": False, "error": "Tool not enabled: send_dtmf"})
+            if hasattr(self.call, "resolve_lookup"):
+                try:
+                    return False, str(self.call.resolve_lookup("send_dtmf", args))
+                except Exception:
+                    pass
 
         if name in pbx_names:
             from .pbx_tools import PbxToolsClient
-            client = PbxToolsClient(key=str(self.cfg.get("pbx_tools_key") or ""))
+            pbx_key = str(self.cfg.get("pbx_tools_key") or "")
+            if not pbx_key:
+                reg_key = getattr(getattr(self.call, "registry", None), "key", "")
+                if isinstance(reg_key, str):
+                    pbx_key = reg_key
+            client = PbxToolsClient(key=pbx_key)
             res = client.execute(name, args, caller={
                 "app_id": getattr(self.call.session, "app", 0),
                 "call_uuid": getattr(self.call.session, "uuid", ""),
@@ -915,23 +1044,58 @@ class RealtimeCall:
             action = res.get("action") or {}
             if res.get("ok") and action.get("type") == "transfer":
                 target = str(action.get("target") or "")
+                route_id = str(action.get("route_id") or (f"ext:{target}" if target else ""))
                 if target:
                     intent = next((i for i in (self.cfg.get("intents") or []) if i.get("id") == target), None)
                     if intent is None:
                         intent = {"id": target, "name": target}
-                        if action.get("route_id"):
-                            intent["route_id"] = str(action["route_id"])
+                        if route_id:
+                            intent["route_id"] = route_id
+                    else:
+                        intent = dict(intent)
+                        if route_id and not intent.get("route_id"):
+                            intent["route_id"] = route_id
                     self.call.matched = intent
                 self.call.session.intent = target
-                return True, str(res.get("text") or "")
+                if route_id:
+                    self.call.session.route_id = route_id
+                if args.get("summary"):
+                    self.call.summary = str(args.get("summary") or "").strip()[:500]
+                    self.call.session.summary = self.call.summary
+                payload = {"ok": True, "status": "transferring", "message": str(res.get("text") or "")}
+                if not self._spoke_in_turn:
+                    _, lang_name = self._lang_and_name()
+                    payload["instruction"] = (
+                        f"Now tell the caller briefly in one short polite sentence in {lang_name} "
+                        "that you are transferring them now, then stop speaking. Do not call any more tools."
+                    )
+                return True, json.dumps(payload, ensure_ascii=False)
             if res.get("ok") and action.get("type") in ("hangup", "end"):
                 self.call.session.intent = "_end"
-                return True, str(res.get("text") or "")
+                payload = {"ok": True, "status": "ending", "message": str(res.get("text") or "")}
+                if not self._spoke_in_turn:
+                    _, lang_name = self._lang_and_name()
+                    payload["instruction"] = (
+                        f"Now say a brief polite goodbye in one short sentence in {lang_name}, "
+                        "then stop speaking. Do not call any more tools."
+                    )
+                return True, json.dumps(payload, ensure_ascii=False)
             return False, str(res.get("text") or "")
 
         return False, json.dumps({"ok": False, "error": f"Unknown tool: {name}"})
 
     def _run_tool(self, name: str, args: dict[str, Any]) -> tuple[bool, str]:
+        if self._turn_tool_calls >= MAX_TOOL_CALLS_PER_TURN or self._total_tool_calls >= MAX_TOOL_CALLS_PER_CALL:
+            log.warning(
+                "Realtime tool call cap reached: tool=%s turn=%d total=%d",
+                name, self._turn_tool_calls, self._total_tool_calls,
+            )
+            return False, json.dumps(
+                {"ok": False, "error": "Tool call limit reached. Answer the caller directly without calling more tools."},
+                ensure_ascii=False,
+            )
+        self._turn_tool_calls += 1
+        self._total_tool_calls += 1
         self._tool_running = True
         try:
             return self._execute_tool(name, args)
@@ -939,7 +1103,13 @@ class RealtimeCall:
             self._last_activity = time.monotonic()
             self._tool_running = False
 
-    def _handle_function_call(self, ws: RealtimeSocket, ev: dict[str, Any]) -> bool:
+    def _handle_function_call(
+        self,
+        ws: RealtimeSocket,
+        ev: dict[str, Any],
+        *,
+        defer_response: bool = False,
+    ) -> tuple[bool, bool]:
         name = str(ev.get("name") or "")
         call_id = str(ev.get("call_id") or "")
         try:
@@ -949,17 +1119,19 @@ class RealtimeCall:
         ended, output = self._run_tool(name, args if isinstance(args, dict) else {})
         if ended:
             self._closing.set()
+        needs_response = (not ended) or (not self._spoke_in_turn)
         try:
             ws.send_json({
                 "type": "conversation.item.create",
                 "item": {"type": "function_call_output", "call_id": call_id, "output": output},
             })
-            if not ended or not self._spoke_in_turn:
+            if needs_response and not defer_response:
                 ws.send_json({"type": "response.create"})
+                self._response_active = True
         except (ConnectionError, OSError):
             if not ended:
                 raise
-        return ended
+        return ended, needs_response
 
     def _handle_gemini_tool_calls(self, ws: RealtimeSocket, tool_call: dict[str, Any]) -> bool:
         responses: list[dict[str, Any]] = []
@@ -1039,7 +1211,7 @@ class RealtimeCall:
                             not self.call.session.dtmf or self.call.session.dtmf[-1] != digit
                         ):
                             self.call.session.dtmf.append(digit)
-                        if not self._collecting_dtmf:
+                        if not self._collect_dtmf_active.is_set():
                             try:
                                 ws.send_json({
                                     "clientContent": {
@@ -1061,7 +1233,7 @@ class RealtimeCall:
                     pcm_chunks.append(bytes(entry))
             if stop_now:
                 break
-            if not pcm_chunks:
+            if not pcm_chunks or self._collect_dtmf_active.is_set():
                 continue
             pcm = b"".join(pcm_chunks)
             self._heard(pcm)
@@ -1082,7 +1254,9 @@ class RealtimeCall:
                 break
 
     def _run_openai_protocol(self, ws: RealtimeSocket) -> None:
-        voice = str(self.rc.get("voice") or "alloy")
+        provider = str(self.rc.get("provider") or "openai")
+        is_qwen = provider == "qwen"
+        voice = _qwen_voice(str(self.rc.get("voice") or "")) if is_qwen else str(self.rc.get("voice") or "alloy")
         cfg_vad = self.rc.get("vad") or {}
         vad = {
             "type": "server_vad",
@@ -1090,6 +1264,12 @@ class RealtimeCall:
             "prefix_padding_ms": 300,
             "silence_duration_ms": cfg_vad.get("silence_ms", 500),
         }
+        lang, _ = self._lang_and_name()
+        iso_lang = langs.iso639(lang)
+        transcription: dict[str, Any] = {"model": "whisper-1"}
+        if re.fullmatch(r"[a-z]{2}", iso_lang):
+            transcription["language"] = iso_lang
+
         session = {"instructions": self._instructions(), "tools": self._build_tools()}
         if _uses_openai_ga(self.rc):
             session.update({
@@ -1098,22 +1278,32 @@ class RealtimeCall:
                 "audio": {
                     "input": {
                         "format": {"type": "audio/pcmu"},
-                        "transcription": {"model": "whisper-1"},
+                        "transcription": transcription,
                         "turn_detection": {**vad, "interrupt_response": False},
                     },
                     "output": {"format": {"type": "audio/pcmu"}, "voice": voice},
                 },
             })
             noise = self.rc.get("noise_reduction")
-            if noise in ("near_field", "far_field") and (self.rc.get("provider") or "openai") == "openai":
+            if noise in ("near_field", "far_field") and provider == "openai":
                 session["audio"]["input"]["noise_reduction"] = {"type": noise}
+        elif is_qwen:
+            session.update({
+                "modalities": ["audio", "text"],
+                "voice": voice,
+                "input_audio_format": "pcm16",
+                "output_audio_format": "pcm16",
+                "turn_detection": vad,
+            })
+            if self.rc.get("temperature") is not None:
+                session["temperature"] = self.rc["temperature"]
         else:
             session.update({
                 "modalities": ["audio", "text"],
                 "voice": voice,
                 "input_audio_format": "g711_ulaw",
                 "output_audio_format": "g711_ulaw",
-                "input_audio_transcription": {"model": "whisper-1"},
+                "input_audio_transcription": transcription,
                 "turn_detection": vad,
             })
             if self.rc.get("temperature") is not None:     # the GA protocol has no temperature setting
@@ -1121,10 +1311,14 @@ class RealtimeCall:
         ws.send_json({"type": "session.update", "session": session})
         self._upstream_ready.set()
         ws.send_json({"type": "response.create"})
+        self._response_active = True
+        downsampler = _Downsampler24to8() if is_qwen else None
         closing_deadline: float | None = None
         closing_got_audio = False
         closing_already_spoke = False
         closing_done_events = 0
+        pending_tool_calls = 0
+        pending_needs_response = False
 
         while not self._stop.is_set() and not self.call.gone():
             if closing_deadline is not None and time.monotonic() >= closing_deadline:
@@ -1142,43 +1336,67 @@ class RealtimeCall:
             if ev is None:
                 break
             etype = str(ev.get("type") or "")
-            if etype in ("response.output_audio.delta", "response.audio.delta"):
+            if etype == "response.created":
+                self._response_active = True
+            elif etype in ("response.output_audio.delta", "response.audio.delta"):
+                self._response_active = True
                 b64 = str(ev.get("delta") or "")
-                if ev.get("item_id"):
-                    self._last_item_id = str(ev["item_id"])
+                item_id = str(ev.get("item_id") or "")
+                if item_id and item_id != self._last_item_id:
+                    self._last_item_id = item_id
+                    self._audio_played_ms = 0
+                    self._item_audio_ms = 0
                 if b64:
                     if self._closing.is_set():
                         closing_got_audio = True
                     else:
                         self._spoke_in_turn = True
-                    pcm = ulaw_to_pcm16(base64.b64decode(b64))
-                    self._enqueue_pcm(pcm)
+                    raw = base64.b64decode(b64)
+                    pcm = downsampler.process(raw) if downsampler is not None else ulaw_to_pcm16(raw)
+                    if pcm:
+                        self._item_audio_ms += len(pcm) // 16
+                        self._enqueue_pcm(pcm)
                     if self._speech_stopped is not None:     # the caller's wait for the first sound of the answer
                         turn = getattr(self.call.session, "turn", None)
                         if turn is not None:
                             turn({"first_audio_ms": (time.monotonic() - self._speech_stopped) * 1000})
                         self._speech_stopped = None
+            elif etype in ("response.output_audio.done", "response.audio.done"):
+                self._flush_playback()
             elif etype == "input_audio_buffer.speech_stopped":
                 self._speech_stopped = time.monotonic()
                 self._spoke_in_turn = False
+                self._turn_tool_calls = 0
             elif etype == "input_audio_buffer.speech_started":
                 if self._closing.is_set():
                     continue
-                self._spoke_in_turn = False
                 self._last_activity = time.monotonic()
                 self._nudges = 0
+                if not self.cfg.get("barge_in", True):
+                    continue
+                self._spoke_in_turn = False
+                self._turn_tool_calls = 0
+                has_unplayed = (not self._out_q.empty()) or self._response_active
+                item_id = self._last_item_id
+                played_ms = min(self._audio_played_ms, self._item_audio_ms) if self._item_audio_ms > 0 else self._audio_played_ms
+                was_active = self._response_active
+                pending_tool_calls = 0
+                pending_needs_response = False
                 self._clear_playback()
-                if self._last_item_id:
+                if item_id and has_unplayed:
                     ws.send_json({
                         "type": "conversation.item.truncate",
-                        "item_id": self._last_item_id,
+                        "item_id": item_id,
                         "content_index": 0,
-                        "audio_end_ms": max(0, self._audio_played_ms),
+                        "audio_end_ms": max(0, played_ms),
                     })
-                ws.send_json({"type": "response.cancel"})
+                if was_active:
+                    ws.send_json({"type": "response.cancel"})
+                    self._response_active = False
+                self._last_item_id = ""
                 self._audio_played_ms = 0
+                self._item_audio_ms = 0
             elif etype == "conversation.item.input_audio_transcription.completed":
-                self._spoke_in_turn = False
                 self._record_transcript("caller", str(ev.get("transcript") or ""))
             elif etype in ("response.output_audio_transcript.done", "response.audio_transcript.done"):
                 if self._closing.is_set():
@@ -1188,9 +1406,14 @@ class RealtimeCall:
                 self._record_transcript("assistant", str(ev.get("transcript") or ""))
             elif etype == "response.function_call_arguments.done":
                 if self._closing.is_set():
-                    break
+                    continue
                 log.info("Realtime tool %s", ev.get("name") or "")
-                if self._handle_function_call(ws, ev):
+                defer = self._response_active
+                ended, needs_response = self._handle_function_call(ws, ev, defer_response=defer)
+                if defer:
+                    pending_tool_calls += 1
+                    pending_needs_response = needs_response if ended else (pending_needs_response or needs_response)
+                if ended:
                     self._closing.set()
                     # A transfer/end call can arrive while the rest of the spoken sentence is still
                     # streaming. Read until the response is done so the caller hears all of it.
@@ -1199,14 +1422,33 @@ class RealtimeCall:
                     closing_got_audio = False
                     closing_done_events = 0
             elif etype == "response.done":
+                self._response_active = False
+                self._flush_playback()
+                if self._out_q.empty():
+                    self._last_item_id = ""
+                    self._audio_played_ms = 0
+                    self._item_audio_ms = 0
+                triggered_followup = False
+                if pending_tool_calls > 0:
+                    pending_tool_calls = 0
+                    need_resp = pending_needs_response
+                    pending_needs_response = False
+                    if need_resp:
+                        ws.send_json({"type": "response.create"})
+                        self._response_active = True
+                        triggered_followup = True
                 if not self._closing.is_set():
                     self._spoke_in_turn = False
                 else:
                     closing_done_events += 1
-                    if closing_got_audio or closing_already_spoke or closing_done_events >= 2:
+                    if not triggered_followup and (closing_got_audio or closing_already_spoke or closing_done_events >= 2):
                         break
             elif etype == "error":
-                log.warning("Realtime error event: %s", ev.get("error"))
+                err_txt = json.dumps(ev.get("error"), ensure_ascii=False)[:200]
+                log.warning("Realtime error event: %s", err_txt)
+                note = getattr(self.call.session, "note", None)
+                if callable(note):
+                    note(f"Realtime error: {err_txt[:120]}")
 
     def _run_gemini(self, ws: RealtimeSocket) -> None:
         model = str(self.rc.get("model") or "").removeprefix("models/")
@@ -1215,9 +1457,9 @@ class RealtimeCall:
             # in the agent (realtime_cloud.model), so a wrong default is a one-field change.
             model = GEMINI_DEFAULT_MODEL
         model_path = f"models/{model}"
-        voice_key = str(self.rc.get("voice") or "alloy")
+        voice_key = str(self.rc.get("voice") or "Kore")
         # An OpenAI voice name maps to a Gemini one; a Gemini voice name (Kore, Puck ...) is used as it is.
-        voice_name = _GEMINI_VOICES.get(voice_key) or (voice_key if re.fullmatch(r"[A-Z][A-Za-z]{2,20}", voice_key) else "Puck")
+        voice_name = _GEMINI_VOICES.get(voice_key) or (voice_key if re.fullmatch(r"[A-Z][A-Za-z]{2,20}", voice_key) else "Kore")
         def _gemini_params(params: dict[str, Any] | None) -> dict[str, Any]:
             out = copy.deepcopy(params) if params else {"type": "object", "properties": {}}
             for prop in (out.get("properties") or {}).values():
@@ -1241,7 +1483,7 @@ class RealtimeCall:
             "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice_name}},
         }
         locale = self._lang_locale(lang)
-        if locale:
+        if locale and _gemini_supports_speech_lang(model):
             speech_cfg["languageCode"] = locale
         setup: dict[str, Any] = {
             "setup": {
@@ -1332,7 +1574,7 @@ class RealtimeCall:
                 continue
             if isinstance(ev.get("toolCall"), dict):
                 if self._closing.is_set():
-                    break
+                    continue
                 self._flush_transcript("caller")
                 self._flush_transcript("assistant")
                 self._saw_out_tr_turn = False
@@ -1348,15 +1590,14 @@ class RealtimeCall:
             if isinstance(sc, dict):
                 if sc.get("interrupted") and not self._closing.is_set():
                     self._spoke_in_turn = False
+                    self._turn_tool_calls = 0
                     self._flush_transcript("assistant")
                     self._saw_out_tr_turn = False
                     self._clear_playback()
                     self._audio_played_ms = 0
                 in_tr = sc.get("inputTranscription")
                 if not self._closing.is_set() and isinstance(in_tr, dict) and in_tr.get("text"):
-                    self._spoke_in_turn = False
-                    self._flush_transcript("assistant")
-                    self._saw_out_tr_turn = False
+                    self._turn_tool_calls = 0
                     self._in_tr.append(str(in_tr["text"]))
                     self._last_activity = time.monotonic()
                     self._nudges = 0
@@ -1399,11 +1640,14 @@ class RealtimeCall:
                     self._out_tr.append(str(out_tr["text"]))
                     self._last_activity = time.monotonic()
                 if sc.get("turnComplete") or sc.get("generationComplete"):
+                    self._flush_playback()
                     self._flush_transcript("caller")
                     self._flush_transcript("assistant")
                     self._saw_out_tr_turn = False
                     if not self._closing.is_set():
                         self._spoke_in_turn = False
+                        if sc.get("turnComplete"):
+                            self._turn_tool_calls = 0
                     else:
                         if closing_got_audio or closing_already_spoke:
                             break
@@ -1445,7 +1689,8 @@ class RealtimeCall:
             return self._unreachable("no endpoint or API key")
 
         try:
-            ws = RealtimeSocket(ws_url, headers)
+            allow_priv = ALLOW_PRIVATE_WS or (provider in providers.PRIVATE_OK)
+            ws = RealtimeSocket(ws_url, headers, allow_private=allow_priv)
         except Exception as e:
             return self._unreachable(f"{type(e).__name__}: {str(e)[:100]}")
 
@@ -1498,9 +1743,9 @@ class RealtimeCall:
             self._upstream_ready.set()
             if own_listen_q:
                 self.call.session.listen_q = None
+            up_t.join(0.5)
             ws.close()
             play_t.join(0.5)
-            up_t.join(0.5)
             avg_rms = int(self._in_rms_sum / self._in_frames) if self._in_frames else 0
             close_code = getattr(ws, "close_code", None)
             close_reason = getattr(ws, "close_reason", "")
@@ -1509,7 +1754,7 @@ class RealtimeCall:
                 "Realtime summary provider=%s model=%s in_frames=%d speech_frames=%d avg_rms=%d "
                 "max_rms=%d clipped=%d out_audio_s=%.1f transcripts=%d ws_close=%s",
                 provider,
-                str(self.rc.get("model") or GEMINI_DEFAULT_MODEL),
+                str(self.rc.get("model") or providers.realtime_model(provider) or "-"),
                 self._in_frames,
                 self._in_speech_frames,
                 avg_rms,

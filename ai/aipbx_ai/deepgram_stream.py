@@ -6,50 +6,22 @@ HTTP upload round-trip. Any connection or protocol error fails cleanly so the
 caller path falls back to REST STT / local STT.
 """
 import base64
-import hashlib
 import json
 import logging
 import os
-import re
 import socket
 import ssl
 import struct
 import threading
+import time
 import urllib.parse
+
+from . import langs
+from .ws_reader import LockedSocket, WS_GUID as _WS_GUID, WebSocketReader, ws_frame as _ws_frame
 
 log = logging.getLogger("aipbx_ai.deepgram_stream")
 
-from .ws_reader import WS_GUID as _WS_GUID, ws_frame as _ws_frame
-
-
-def _read_exact(sock, n: int) -> bytes:
-    buf = bytearray()
-    while len(buf) < n:
-        chunk = sock.recv(n - len(buf))
-        if not chunk:
-            raise EOFError("websocket closed")
-        buf.extend(chunk)
-    return bytes(buf)
-
-
-def _read_ws_frame(sock):
-    """Reads one server-to-client WebSocket frame -> (fin, opcode, payload)."""
-    b1, b2 = _read_exact(sock, 2)
-    fin = bool(b1 & 0x80)
-    opcode = b1 & 0x0F
-    masked = bool(b2 & 0x80)
-    length = b2 & 0x7F
-    if length == 126:
-        length = struct.unpack("!H", _read_exact(sock, 2))[0]
-    elif length == 127:
-        length = struct.unpack("!Q", _read_exact(sock, 8))[0]
-    if length > 2 * 1024 * 1024:
-        raise ValueError("websocket frame too large")
-    mask = _read_exact(sock, 4) if masked else None
-    payload = _read_exact(sock, length)
-    if mask is not None:
-        payload = bytes(b ^ mask[i & 3] for i, b in enumerate(payload))
-    return fin, opcode, payload
+_KEEPALIVE_INTERVAL = 4.0
 
 
 def keyterms_for(model, terms):
@@ -61,21 +33,35 @@ class DeepgramStream:
     """Real-time Deepgram /v1/listen WebSocket session."""
 
     def __init__(self, api_key: str, lang: str = "tr", model: str = "nova-3",
-                 sample_rate: int = 8000, connect_timeout: float = 2.0, keyterms=()):
+                 sample_rate: int = 8000, connect_timeout: float = 2.0, keyterms=(),
+                 endpointing_ms: int | None = None, end_of_turn: str = "fixed"):
         self.api_key = api_key.strip()
         self.keyterms = list(keyterms or ())
-        self.lang = re.split(r"[-_]", (lang or "tr").strip().lower())[0] or "tr"
+        raw_lang = (lang or "tr").strip().replace("_", "-")
+        low_lang = raw_lang.lower()
+        if low_lang in langs.KNOWN and "-" in low_lang:
+            self.lang = langs.KNOWN[low_lang][0]
+        else:
+            self.lang = low_lang.split("-", 1)[0] or "tr"
         self.model = model
         self.sample_rate = int(sample_rate)
         self.connect_timeout = connect_timeout
+        if endpointing_ms is None:
+            self.endpointing_ms = 800 if end_of_turn == "smart" else 300
+        else:
+            self.endpointing_ms = max(100, min(5000, int(endpointing_ms)))
         self.failed = False
         self._sock = None
+        self._io: LockedSocket | None = None
+        self._ws_reader: WebSocketReader | None = None
         self._send_lock = threading.Lock()
         self._state_lock = threading.Lock()
         self._finals: list[str] = []
         self._done = threading.Event()
         self._speech_final = threading.Event()
         self._completed = False
+        self._closing = False
+        self._last_sent = 0.0
         self._reader: threading.Thread | None = None
 
     def connect(self) -> None:
@@ -87,14 +73,11 @@ class DeepgramStream:
             "sample_rate": str(self.sample_rate),
             "channels": "1",
             "interim_results": "true",
-            "endpointing": "300",
+            "endpointing": str(self.endpointing_ms),
             "utterance_end_ms": "1000",
             "keyterm": keyterms_for(self.model, self.keyterms),
         }, doseq=True)
         ws_key = base64.b64encode(os.urandom(16)).decode("ascii")
-        expected_accept = base64.b64encode(
-            hashlib.sha1((ws_key + _WS_GUID).encode("ascii")).digest()
-        ).decode("ascii")
 
         raw_sock = socket.create_connection(("api.deepgram.com", 443), timeout=self.connect_timeout)
         try:
@@ -117,60 +100,46 @@ class DeepgramStream:
         try:
             sock.settimeout(self.connect_timeout)
             sock.sendall(req)
-
-            hdr_buf = bytearray()
-            while b"\r\n\r\n" not in hdr_buf:
-                chunk = sock.recv(1024)
-                if not chunk or len(hdr_buf) > 16384:
-                    raise ConnectionError("websocket handshake failed")
-                hdr_buf.extend(chunk)
-            head, rest = bytes(hdr_buf).split(b"\r\n\r\n", 1)
-            lines = head.decode("latin1").split("\r\n")
-            if not lines or " 101 " not in lines[0]:
-                raise ConnectionError(f"websocket rejected: {lines[0] if lines else 'empty'}")
-            headers = {}
-            for line in lines[1:]:
-                if ":" in line:
-                    k, v = line.split(":", 1)
-                    headers[k.strip().lower()] = v.strip()
-            if headers.get("sec-websocket-accept") != expected_accept:
-                raise ConnectionError("invalid sec-websocket-accept")
-            if rest:
-                # Deepgram does not send frames before audio, but keep socket clean.
-                pass
-            sock.settimeout(5.0)
+            io_sock = LockedSocket(sock)
+            reader = WebSocketReader(io_sock)
+            reader.read_upgrade(ws_key)
+            io_sock.settimeout(0.5)
         except BaseException:
             sock.close()
             raise
         self._sock = sock
+        self._io = io_sock
+        self._ws_reader = reader
+        self._last_sent = time.monotonic()
         self._reader = threading.Thread(target=self._reader_loop, name="dg-ws-read", daemon=True)
         self._reader.start()
 
     def _reader_loop(self) -> None:
-        frag = bytearray()
-        frag_opcode = 0
         try:
-            while (sock := self._sock) is not None:
-                fin, opcode, payload = _read_ws_frame(sock)
+            while (reader := self._ws_reader) is not None:
+                try:
+                    opcode, payload = reader.read_frame()
+                except TimeoutError:
+                    if not self._closing and (time.monotonic() - self._last_sent) >= _KEEPALIVE_INTERVAL:
+                        self._send_raw(_ws_frame(0x1, b'{"type":"KeepAlive"}'))
+                    continue
                 if opcode == 0x8:  # Close
+                    close_code = struct.unpack("!H", payload[:2])[0] if len(payload) >= 2 else 1000
+                    with self._state_lock:
+                        has_finals = bool(self._finals)
+                    if close_code in (1000, 1001) and has_finals:
+                        self._completed = True
                     break
                 if opcode == 0x9:  # Ping -> Pong
                     self._send_raw(_ws_frame(0xA, payload))
                     continue
                 if opcode == 0xA:  # Pong
                     continue
-                if opcode != 0x0:
-                    frag = bytearray(payload)
-                    frag_opcode = opcode
-                else:
-                    frag.extend(payload)
-                if not fin:
-                    continue
-                if frag_opcode == 0x1:
-                    self._handle_message(frag.decode("utf-8", errors="replace"))
+                if opcode == 0x1:
+                    self._handle_message(payload.decode("utf-8", errors="replace"))
                     if self._completed:
                         break
-        except (OSError, EOFError, ValueError):
+        except (ConnectionError, OSError, EOFError, ValueError):
             if not self._completed:
                 self.failed = True
         finally:
@@ -220,10 +189,12 @@ class DeepgramStream:
 
     def _send_raw(self, frame: bytes) -> None:
         with self._send_lock:
-            if self._sock is None or self.failed:
+            io_sock = self._io
+            if io_sock is None or self.failed:
                 return
             try:
-                self._sock.sendall(frame)
+                io_sock.sendall(frame)
+                self._last_sent = time.monotonic()
             except OSError:
                 self.failed = True
 
@@ -232,7 +203,8 @@ class DeepgramStream:
             self._send_raw(_ws_frame(0x2, pcm))
 
     def finish(self, timeout: float = 1.5) -> str:
-        if self._sock is not None and not self.failed:
+        self._closing = True
+        if self._io is not None and not self.failed:
             self._send_raw(_ws_frame(0x1, b'{"type":"CloseStream"}'))
             if not self._done.wait(timeout=timeout) or not self._completed:
                 self.failed = True
@@ -243,11 +215,11 @@ class DeepgramStream:
             return " ".join(self._finals).strip()
 
     def close(self) -> None:
-        sock = self._sock
+        self._closing = True
+        io_sock = self._io
+        self._io = None
         self._sock = None
-        if sock is not None:
-            try:
-                sock.close()
-            except OSError:
-                pass
+        self._ws_reader = None
+        if io_sock is not None:
+            io_sock.close()
         self._done.set()

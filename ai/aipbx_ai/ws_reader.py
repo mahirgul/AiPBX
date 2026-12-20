@@ -3,7 +3,11 @@
 import base64
 import hashlib
 import os
+import select
+import socket
+import ssl
 import struct
+import threading
 
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 _MAX_HEADER = 16 * 1024
@@ -26,6 +30,70 @@ def ws_frame(opcode: int, payload: bytes) -> bytes:
     header.extend(mask)
     masked = bytes(b ^ mask[i & 3] for i, b in enumerate(payload))
     return bytes(header) + masked
+
+
+class LockedSocket:
+    """Serializes SSL/TCP recv, sendall, and close across threads without holding the lock while polling."""
+
+    def __init__(self, sock, write_timeout: float = 5.0) -> None:
+        self._sock = sock
+        self._lock = threading.Lock()
+        self._closed = False
+        self._write_timeout = float(write_timeout)
+
+    def recv(self, size: int) -> bytes:
+        with self._lock:
+            if self._closed:
+                raise OSError("socket closed")
+            timeout = self._sock.gettimeout()
+            has_pending = isinstance(self._sock, ssl.SSLSocket) and self._sock.pending() > 0
+            fd = None if has_pending else self._sock.fileno()
+        if not has_pending:
+            if fd is None or fd < 0:
+                raise OSError("socket closed")
+            poller = select.poll()
+            poller.register(fd, select.POLLIN)
+            timeout_ms = None if timeout is None else max(0, int(timeout * 1000))
+            events = poller.poll(timeout_ms)
+            if not events:
+                raise socket.timeout("timed out")
+        with self._lock:
+            if self._closed:
+                raise OSError("socket closed")
+            return self._sock.recv(size)
+
+    def sendall(self, data: bytes, write_timeout: float | None = None) -> None:
+        wt = self._write_timeout if write_timeout is None else float(write_timeout)
+        with self._lock:
+            if self._closed:
+                raise OSError("socket closed")
+            prev_timeout = self._sock.gettimeout()
+            changed = prev_timeout is not None and prev_timeout < wt
+            if changed:
+                self._sock.settimeout(wt)
+            try:
+                self._sock.sendall(data)
+            finally:
+                if changed and not self._closed:
+                    try:
+                        self._sock.settimeout(prev_timeout)
+                    except OSError:
+                        pass
+
+    def settimeout(self, value: float | None) -> None:
+        with self._lock:
+            if not self._closed:
+                self._sock.settimeout(value)
+
+    def close(self) -> None:
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            try:
+                self._sock.close()
+            except OSError:
+                pass
 
 
 class WebSocketReader:
@@ -94,6 +162,8 @@ class WebSocketReader:
                 return opcode, payload
             if opcode != 0x0:
                 if fin:
+                    self._frag_opcode = None
+                    self._frag_chunks.clear()
                     return opcode, payload
                 self._frag_opcode = opcode
                 self._frag_chunks = bytearray(payload)
