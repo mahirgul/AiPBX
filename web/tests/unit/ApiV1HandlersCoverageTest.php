@@ -391,6 +391,35 @@ ApiV1Controller::serve(" . var_export($path, true) . ");
         $this->assertSame('VALIDATION_ERROR', $res['json']['error']['code']);
     }
 
+    public function testDidRoutesListReturnsRoutesInNumberOrder(): void
+    {
+        // pbx_dids has no sort_order column: the list used to order by it and answered 500.
+        $stmt = $this->db->prepare(
+            "INSERT INTO pbx_dids (did_number, title, dest_type, dest_id, is_active) VALUES (?, ?, 'hangup', '', 1)"
+        );
+        $ids = [];
+        try {
+            foreach (['5559900202' => 'Coverage DID B', '5559900101' => 'Coverage DID A'] as $did => $title) {
+                $stmt->execute([$did, $title]);
+                $ids[] = (int)$this->db->lastInsertId();
+            }
+
+            $res = $this->apiRequest('GET', '/api/v1/did-routes');
+            $this->assertSame(200, $res['status']);
+            $this->assertTrue($res['json']['success']);
+
+            $numbers = array_values(array_filter(
+                array_column($res['json']['data'], 'did_number'),
+                static fn($n): bool => in_array($n, ['5559900101', '5559900202'], true)
+            ));
+            $this->assertSame(['5559900101', '5559900202'], $numbers);
+        } finally {
+            if ($ids) {
+                $this->db->exec('DELETE FROM pbx_dids WHERE id IN (' . implode(',', $ids) . ')');
+            }
+        }
+    }
+
     public function testTrunksListAndGetNormalizeAndStripSecrets(): void
     {
         $stmt = $this->db->prepare(
