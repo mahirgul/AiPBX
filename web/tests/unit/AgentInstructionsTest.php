@@ -116,4 +116,36 @@ final class AgentInstructionsTest extends TestCase
             $this->assertStringContainsString(sprintf(t('builtin_ai_agent.err_instruction_tool'), 3, '{transfer, x, 9999}', ''), $e->getMessage() . ' ');
         }
     }
+
+    public function testVoicePromptLintFlagsSpokenPitfallsUnknownVarsAndSecrets(): void
+    {
+        $clean = "# Role\nHello {caller_name} on {date} at {time}.\n"
+            . "{greeting, 1, en, Welcome to Acme, how can I help?}\n"
+            . "{waiting, One moment please.}\n"
+            . "{http, order, https://crm.example.com/o?no={order_no}}\n"
+            . "Literal \\{not_a_var}.";
+        $this->assertSame([], AgentInstructions::lint($clean));
+
+        $noisy = "{greeting, 1, en, **Welcome** 😊 visit https://acme.example.com " . str_repeat('word ', 40) . "}\n"
+            . "Hello {callr_name} and {{company_name}}\n"
+            . "Key: sk-proj-abcdefghijklmnopqrstuvwxyz1234";
+        $codes = array_column(AgentInstructions::lint($noisy), 'code');
+        $this->assertContains('spoken_url', $codes);
+        $this->assertContains('spoken_markdown', $codes);
+        $this->assertContains('spoken_emoji', $codes);
+        $this->assertContains('long_spoken_line', $codes);
+        $this->assertContains('unknown_variable', $codes);
+        $this->assertContains('possible_secret', $codes);
+    }
+
+    public function testVoiceBlocksReturnLocalizedBuildingBlocks(): void
+    {
+        foreach (['en', 'tr', 'de'] as $lang) {
+            $blocks = AgentInstructions::voiceBlocks($lang);
+            $this->assertSame(['tts_formatting', 'barge_in_pacing', 'outbound_objections', 'emergency_red_flags'], array_keys($blocks));
+            foreach ($blocks as $body) {
+                $this->assertNotSame('', trim($body));
+            }
+        }
+    }
 }

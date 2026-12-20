@@ -24,6 +24,7 @@ import urllib.parse
 from typing import Any
 
 from . import langs, net, providers, secret_refs
+from .call_media import fade_out_pcm16
 from .conversation import LANG_NAMES, source_lines
 from .voice_requests import FLOOR_ADAPT, FLOOR_FALL, MAX_FLOOR, MIN_FLOOR, PROFILES
 from .ws_reader import LockedSocket, WebSocketReader, ws_frame as _ws_frame
@@ -652,11 +653,15 @@ class RealtimeCall:
             f"TRANSFER & UNAVAILABLE RULES (speak ONLY in {lang_name}): "
             "1) Whenever you call `transfer_call`, always tell the caller briefly and politely in one short sentence "
             "that you are transferring them now, then stop. "
-            "2) Whenever you call `end_call`, always say a brief polite goodbye in one short sentence, then stop. "
+            "2) Whenever you call `end_call`, always say a brief polite goodbye in one short sentence without asking "
+            "a new question, then stop. "
             "3) If a requested department or transfer target is not in your available tools, or if a database, "
             "knowledge, or HTTP lookup returns no matching record or fails, NEVER guess or invent information and "
             "NEVER end the call silently—politely apologize and inform the caller that you cannot find that "
-            "information or complete that request right now, then ask if there is anything else you can help with."
+            "information or complete that request right now, then ask if there is anything else you can help with. "
+            "4) TELEPHONE PACING: Keep replies to 1-2 short sentences, ask only ONE question at a time, speak dates, "
+            "times, phone numbers, and codes naturally in small groups, spell emails phonetically, and if the caller "
+            "interrupts you, drop your unfinished sentence immediately and answer what they just said."
         )
         now = local_now(str(self.cfg.get("timezone") or ""))
         tz_label = now.tzname() or ""
@@ -696,14 +701,22 @@ class RealtimeCall:
                 parts.append(f"Start by greeting the caller: {greeting}")
         return "\n".join(parts)
 
-    def _clear_playback(self) -> None:
+    def _clear_playback(self, fade: bool = False) -> None:
+        first_frame = b""
         with self._out_rem_lock:
+            rem_head = bytes(self._out_rem[:_FRAME_BYTES]) if fade and self._out_rem else b""
             self._out_rem.clear()
         while not self._out_q.empty():
             try:
-                self._out_q.get_nowait()
+                frame = self._out_q.get_nowait()
+                if fade and not first_frame:
+                    first_frame = frame
             except queue.Empty:
                 break
+        if fade:
+            tail = fade_out_pcm16(first_frame or rem_head)
+            if tail:
+                self._put_frame(tail)
 
     def _put_frame(self, chunk: bytes) -> None:
         try:
@@ -1382,7 +1395,7 @@ class RealtimeCall:
                 was_active = self._response_active
                 pending_tool_calls = 0
                 pending_needs_response = False
-                self._clear_playback()
+                self._clear_playback(fade=True)
                 if item_id and has_unplayed:
                     ws.send_json({
                         "type": "conversation.item.truncate",
@@ -1593,7 +1606,7 @@ class RealtimeCall:
                     self._turn_tool_calls = 0
                     self._flush_transcript("assistant")
                     self._saw_out_tr_turn = False
-                    self._clear_playback()
+                    self._clear_playback(fade=True)
                     self._audio_played_ms = 0
                 in_tr = sc.get("inputTranscription")
                 if not self._closing.is_set() and isinstance(in_tr, dict) and in_tr.get("text"):

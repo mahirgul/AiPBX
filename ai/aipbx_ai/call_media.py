@@ -1,6 +1,7 @@
 """The audio of a call as AudioSocket carries it: the message framing, the 20 ms pacing, and playing a prepared
 sound in real time. The lowest layer of a call: it knows nothing of listening or of what is said.
 """
+import math
 import struct
 import threading
 import time
@@ -10,6 +11,9 @@ SAMPLE_RATE = 8000
 
 
 FRAME_BYTES = 320            # 20 ms of 8 kHz 16-bit mono
+
+
+FADE_OUT_SAMPLES = 80        # 10 ms raised-cosine barge-in fade-out at 8 kHz
 
 
 FRAME_SECONDS = 0.02
@@ -33,6 +37,25 @@ AUDIO_RATES = {0x10: 8000, 0x11: 12000, 0x12: 16000, 0x13: 24000, 0x14: 32000,
 
 def message(kind, payload=b""):
     return struct.pack(">BH", kind, len(payload)) + payload
+
+
+def fade_out_pcm16(pcm, fade_samples=FADE_OUT_SAMPLES, frame_bytes=FRAME_BYTES):
+    """Apply a click-free 10 ms raised-cosine fade-out to `pcm` and pad to one frame."""
+    if not pcm:
+        return b""
+    avail = len(pcm) // 2
+    n = min(avail, max(0, int(fade_samples)))
+    if n <= 0:
+        return b""
+    samples = struct.unpack(f"<{n}h", pcm[:n * 2])
+    faded = [
+        int(round(s * 0.5 * (1.0 + math.cos(math.pi * (i + 1) / n))))
+        for i, s in enumerate(samples)
+    ]
+    out = struct.pack(f"<{n}h", *faded)
+    if len(out) < frame_bytes:
+        out += b"\x00" * (frame_bytes - len(out))
+    return out[:frame_bytes]
 
 
 class CallMedia:
@@ -72,13 +95,28 @@ class CallMedia:
                             self._current = None
                             cur["sent"].set()
                     else:
-                        chunk = SILENCE_FRAME
+                        tail = getattr(self, "_fade_tail", b"")
+                        if tail:
+                            chunk = tail
+                            self._fade_tail = b""
+                        else:
+                            chunk = SILENCE_FRAME
                 self.conn.sendall(message(KIND_AUDIO, chunk))
                 if cur is not None:
                     self.session.sent_bytes += len(chunk)
                 i += 1
         except OSError:
             self._broken.set()
+
+    def _interrupt_current(self, cur):
+        """Stop an active prompt and queue one 10 ms raised-cosine fade-out frame."""
+        with self._mu:
+            if self._current is cur:
+                pos = cur["pos"]
+                pcm = cur["pcm"]
+                if 0 < pos < len(pcm):
+                    self._fade_tail = fade_out_pcm16(pcm[pos:pos + FRAME_BYTES])
+                self._current = None
 
     def _send_pcm(self, frame):
         self.conn.sendall(message(KIND_AUDIO, frame))
@@ -100,14 +138,13 @@ class CallMedia:
             return not self.gone()
         cur = {"pcm": pcm, "pos": 0, "sent": threading.Event(), "started": None, "ends": None}
         with self._mu:
+            self._fade_tail = b""
             self._current = cur
         while not cur["sent"].wait(0.05):
             if self.gone():
                 return False
             if stop_when is not None and stop_when.is_set():
-                with self._mu:
-                    if self._current is cur:
-                        self._current = None
+                self._interrupt_current(cur)
                 return not self.gone()
         if mark_reply:
             self.reply_started = cur["started"]
@@ -116,9 +153,7 @@ class CallMedia:
             if self.gone():
                 return False
             if stop_when is not None and stop_when.is_set():
-                with self._mu:
-                    if self._current is cur:
-                        self._current = None
+                self._interrupt_current(cur)
                 return not self.gone()
             if self.reader.gone.wait(min(0.05, max(0.0, cur["ends"] - time.monotonic()))):
                 return False

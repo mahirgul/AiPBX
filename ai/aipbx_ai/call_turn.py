@@ -50,15 +50,14 @@ class CallTurn:
         handed_over = False
         session.listen_q = q
         with self._mu:
+            self._fade_tail = b""
             self._current = cur
         try:
             while True:
                 if self.gone():
                     return False, None
                 if stop_when is not None and stop_when.is_set():
-                    with self._mu:
-                        if self._current is cur:
-                            self._current = None
+                    self._interrupt_current(cur)
                     return not self.gone(), None
                 if cur["ends"] is not None and time.monotonic() >= cur["ends"]:
                     return True, None
@@ -75,9 +74,7 @@ class CallTurn:
                         if probe_reason is not None:
                             probe = make_probe()
                         continue
-                with self._mu:
-                    if self._current is cur:
-                        self._current = None
+                self._interrupt_current(cur)
                 now = time.monotonic()
                 started = now
                 listener = self.new_listener()

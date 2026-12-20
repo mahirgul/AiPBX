@@ -164,10 +164,12 @@ _CLAUDE_EFFORT = re.compile(r"^claude-(haiku|sonnet|opus|fable|mythos)-5")
 CLAUDE_MIN_TOKENS = 2048
 
 
-def claude_body(model, text, max_tokens):
-    """The Messages API body for one instruction."""
+def claude_body(model, text, max_tokens, system=None):
+    """The Messages API body for one instruction (with ephemeral prompt caching on `system`)."""
     body = {"model": model, "max_tokens": max(CLAUDE_MIN_TOKENS, int(max_tokens or 0)),
             "messages": [{"role": "user", "content": text}]}
+    if system:
+        body["system"] = [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]
     if _CLAUDE_EFFORT.match(model or ""):
         body["output_config"] = {"effort": "low"}
     return body
@@ -241,7 +243,7 @@ def _post(url, headers, body, allow_private=ALLOW_PRIVATE_URLS):
         raise CloudLlmError(type(e).__name__) from None
 
 
-def _answer_text(cfg, text, post):
+def _answer_text(cfg, text, post, system=None):
     from .secret_refs import resolve
     try:
         cfg = validate(resolve(cfg))
@@ -255,21 +257,24 @@ def _answer_text(cfg, text, post):
             generation["maxOutputTokens"] = cfg["max_tokens"]
         if re.match(r"^gemini-2\.5-flash\b", model or ""):
             generation["thinkingConfig"] = {"thinkingBudget": 0}
-        d = post(ENDPOINTS[provider].format(model=model), {"x-goog-api-key": cfg["api_key"]},
-                 {"contents": [{"parts": [{"text": text}]}], "generationConfig": generation})
+        payload = {"contents": [{"parts": [{"text": text}]}], "generationConfig": generation}
+        if system:
+            payload["systemInstruction"] = {"parts": [{"text": system}]}
+        d = post(ENDPOINTS[provider].format(model=model), {"x-goog-api-key": cfg["api_key"]}, payload)
         answer = gemini_text(d)
         if answer is None:
             raise CloudLlmError("no answer")
         return answer
     if provider == "claude":
         d = post(ENDPOINTS[provider], {"x-api-key": cfg["api_key"], "anthropic-version": "2023-06-01"},
-                 claude_body(model, text, cfg.get("max_tokens") or 512))
+                 claude_body(model, text, cfg.get("max_tokens") or 512, system=system))
         answer = claude_text(d)
         if answer is None:
             raise CloudLlmError("no answer")
         return answer
     url = cfg["base_url"] + "/chat/completions" if cfg.get("base_url") else ENDPOINTS[provider]
-    body = {"model": model, "temperature": temperature, "messages": [{"role": "user", "content": text}]}
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": text}] if system else [{"role": "user", "content": text}]
+    body = {"model": model, "temperature": temperature, "messages": messages}
     if cfg.get("max_tokens"):
         body["max_tokens"] = cfg["max_tokens"]
     if provider in JSON_MODE:
@@ -285,9 +290,9 @@ def _answer_text(cfg, text, post):
         raise CloudLlmError("no answer") from None
 
 
-def answer_text(cfg, text, post=_post):
+def answer_text(cfg, text, post=_post, system=None):
     """The model's raw answer to one instruction; CloudLlmError when unusable."""
-    return _answer_text(cfg, text, post)
+    return _answer_text(cfg, text, post, system=system)
 
 
 def classify(cfg, transcript, intents, post=_post):

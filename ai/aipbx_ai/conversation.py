@@ -221,8 +221,13 @@ def render_instructions(template, config, lang="tr"):
     return re.sub(r"\{(?:caller_name|caller_id|customer_id|did|date|time|language)\}", sub, str(template))
 
 
-def prompt(config, history, lang):
-    """The instruction for the next step: rules, requests, lookups, the conversation."""
+def prompt_parts(config, history, lang):
+    """Split the turn instruction into `(system_text, user_text)` for provider prompt caching.
+
+    `system_text` holds the stable voice rules, company instructions, destinations, tools, and
+    JSON schema so OpenAI/Gemini/Claude can cache the prefix across turns; `user_text` holds the
+    per-call caller context and growing conversation history.
+    """
     requests = "\n".join(
         f'- "{i["id"]}": {i.get("name") or i["id"]}'
         + (f' (e.g. {" | ".join(i["examples"][:3])})' if i.get("examples") else "")
@@ -288,11 +293,13 @@ def prompt(config, history, lang):
     )
     transfer = 'use call_transfer with target_id "none"' if config.get("builtin_agent") else 'transfer with intent "none"'
     rendered_instructions = render_instructions(config.get("instructions") or "", config, lang)
-    return (
+    system_text = (
         "You are the voice assistant answering a company's telephone line. A speech recogniser wrote down "
         "what the caller said; it may contain errors, so judge by meaning.\n"
         f"Speak {config.get('language_name') or LANG_NAMES.get(lang, lang)}, in at most two short sentences, as said aloud on the "
-        "phone: no lists, no markdown, no emoji.\n"
+        "phone: no lists, no markdown, no URLs, no emoji. Ask only one question at a time and wait for the answer. "
+        "Speak dates, times, phone numbers and confirmation codes naturally in small groups, and spell email addresses phonetically. "
+        "Do not repeat yourself after brief acknowledgements, vary your opening phrase across turns, and never ask a question in the same turn you end the call.\n"
         "Use only the company's instructions and lookup results below; never invent facts, prices, "
         "times or promises. When a lookup returns no matching data or fails, or when a requested "
         "department or action is unavailable, apologize politely and say you cannot perform that "
@@ -305,16 +312,22 @@ def prompt(config, history, lang):
         "time on, offer pressing a key when the answer is a simple choice. Follow the company's instructions "
         "for this if they say otherwise.\n\n"
         + "Company instructions:\n" + (rendered_instructions or "(none)") + "\n\n"
-        + caller_context
         + "Destinations you may transfer the call to (use only these IDs):\n" + (requests or "(none)") + "\n\n"
-        "Lookups you may use (the query is sent to the company's system):\n" + tools + "\n\n"
-        "Conversation so far:\n" + "\n".join(lines) + "\n\n"
-        "Reply with JSON only, one of:\n"
-        '{"action": "reply", "say": "<your answer>"}\n'
-        '{"action": "lookup", "tool": "<lookup name>", "query": "<what to look up>"'
-        + (', "source": <knowledge source id>' if config.get("knowledge_sources") else "") + '}\n' + db_step +
-        actions + '  (end only when the caller has nothing more to ask)'
+        + "Lookups you may use (the query is sent to the company's system):\n" + tools + "\n\n"
+        + "Reply with JSON only, one of:\n"
+        + '{"action": "reply", "say": "<your answer>"}\n'
+        + '{"action": "lookup", "tool": "<lookup name>", "query": "<what to look up>"'
+        + (', "source": <knowledge source id>' if config.get("knowledge_sources") else "") + '}\n' + db_step
+        + actions + '  (end only when the caller has nothing more to ask)'
     )
+    user_text = caller_context + "Conversation so far:\n" + "\n".join(lines)
+    return system_text, user_text
+
+
+def prompt(config, history, lang):
+    """The combined instruction for the next step (backwards-compatible single string)."""
+    system_text, user_text = prompt_parts(config, history, lang)
+    return system_text + "\n\n" + user_text
 
 
 def parse_step(raw, config):
@@ -445,12 +458,14 @@ def next_step(config, history, lang, lookup, post=None, complete=None):
     Appends lookups to `history`; returns the final step. CloudLlmError when the
     model cannot be used."""
     for n in range(LOOKUPS_PER_TURN + 1):
-        text = prompt(config, history, lang)
+        system_text, user_text = prompt_parts(config, history, lang)
         if complete is not None:
-            raw = complete(text)
+            raw = complete(system_text + "\n\n" + user_text)
         else:
-            args = (config["llm_cloud"], text)
-            raw = cloud_llm.answer_text(*args) if post is None else cloud_llm.answer_text(*args, post=post)
+            kwargs = {"system": system_text}
+            if post is not None:
+                kwargs["post"] = post
+            raw = cloud_llm.answer_text(config["llm_cloud"], user_text, **kwargs)
         step = parse_step(raw, config)
         if step["action"] != "lookup":
             return step
