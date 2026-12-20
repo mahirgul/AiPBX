@@ -38,6 +38,7 @@ final class PhoneLineAccountsTest extends TestCase
 
     private function cleanUp(): void
     {
+        $this->db->exec("DELETE FROM sip WHERE id IN ('" . self::OWN . "', '" . self::DEVICE . "', '" . self::DEVICE2 . "', '" . self::PERSON . "')");
         $this->db->exec("DELETE FROM sys_users WHERE username LIKE 'lineacct\\_%'");
     }
 

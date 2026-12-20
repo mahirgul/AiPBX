@@ -61,6 +61,7 @@ final class PhoneProvisionTest extends TestCase
         $this->db->exec('DELETE FROM pbx_phone_fetch_log');
         $this->db->exec('DELETE FROM pbx_phones_waiting');
         $this->db->exec('DELETE FROM pbx_phones');
+        $this->db->exec("DELETE FROM sip WHERE id IN ('" . self::EXT . "', '" . self::EXT2 . "')");
         $this->db->exec("DELETE FROM sys_users WHERE username IN ('phonetest1', 'phonetest2')");
         $this->db->exec("DELETE FROM sys_settings WHERE setting_key LIKE 'provision\\_%'");
     }

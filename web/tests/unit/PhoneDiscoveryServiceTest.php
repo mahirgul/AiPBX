@@ -26,11 +26,22 @@ final class PhoneDiscoveryServiceTest extends TestCase
     {
         Fixtures::load();
         $_SESSION = ['csrf_token' => self::CSRF, 'user_id' => null];
+        $this->cleanDb();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->cleanDb();
+    }
+
+    private function cleanDb(): void
+    {
         $db = getDB();
         $db->exec('SET FOREIGN_KEY_CHECKS=0');
         foreach (['pbx_phone_discoveries', 'pbx_phones', 'pbx_phones_waiting'] as $table) {
-            $db->exec("TRUNCATE TABLE `{$table}`");
+            $db->exec("DELETE FROM `{$table}`");
         }
+        $db->exec("DELETE FROM sip WHERE id IN (SELECT extension FROM sys_users WHERE username LIKE 'phonedisc%' AND extension IS NOT NULL)");
         $db->exec("DELETE FROM sys_users WHERE username LIKE 'phonedisc%'");
         $db->exec("DELETE FROM sys_settings WHERE setting_key LIKE 'provision_discovery%'");
         $db->exec('SET FOREIGN_KEY_CHECKS=1');
