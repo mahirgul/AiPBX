@@ -212,6 +212,150 @@ final class OidcAuthTest extends TestCase
         $this->assertStringStartsWith('oidc_test_user', $user2['username']);
     }
 
+    /** Extensions used by the extension-claim tests: a range no seed or other test uses. */
+    private const EXT_CLAIM_RANGE = ['73751', '73752', '73753', '73754', '73755'];
+
+    /** @param callable(): void $body */
+    private function withExtensionClaim(string $claimName, callable $body): void
+    {
+        $old = PluginManager::getSetting('oidc-auth', 'extension_claim_name');
+        PluginManager::setSetting('oidc-auth', 'extension_claim_name', $claimName);
+        PluginManager::resetCache();
+        try {
+            $body();
+        } finally {
+            PluginManager::setSetting('oidc-auth', 'extension_claim_name', $old);
+            PluginManager::resetCache();
+            $in = "'" . implode("','", self::EXT_CLAIM_RANGE) . "'";
+            $this->db->exec("DELETE FROM sip WHERE id IN ({$in})");
+            $this->db->exec("DELETE FROM sys_pending_sync WHERE entity_id IN ({$in})");
+            $this->db->exec("DELETE FROM pbx_conferences WHERE internal_number IN ({$in})");
+        }
+    }
+
+    /** @param array<string, mixed> $claims */
+    private function provision(array $claims): array
+    {
+        $email = 'oidc_test_' . bin2hex(random_bytes(4)) . '@example.com';
+        $user = OidcAuthService::autoProvisionUser([
+            'email' => $email, 'full_name' => 'OIDC Extension User', 'preferred_username' => 'oidc_test_ext',
+            'sub' => 'sub-' . bin2hex(random_bytes(4)), 'claims' => $claims,
+        ]);
+        $this->assertNotNull($user);
+        $this->cleanUserIds[] = (int) $user['id'];
+        return $user;
+    }
+
+    public function testExtensionClaimIsReadOnlyWhenConfigured(): void
+    {
+        $this->withExtensionClaim('', function (): void {
+            $this->assertNull(OidcAuthService::extensionClaim(['aipbx_extension' => '1000']));
+        });
+        $this->withExtensionClaim('aipbx_extension', function (): void {
+            $this->assertSame('73751', OidcAuthService::extensionClaim(['aipbx_extension' => ' 73751 ']));
+            $this->assertSame('73751', OidcAuthService::extensionClaim(['aipbx_extension' => 73751]));
+            $this->assertNull(OidcAuthService::extensionClaim(['other' => '73751']));
+            $this->assertNull(OidcAuthService::extensionClaim(['aipbx_extension' => '']));
+            $this->assertNull(OidcAuthService::extensionClaim(['aipbx_extension' => null]));
+            $this->assertSame('', OidcAuthService::extensionClaim(['aipbx_extension' => ['73751']]));
+            $this->assertSame('', OidcAuthService::extensionClaim(['aipbx_extension' => true]));
+        });
+        foreach (['100', '73751', '999999'] as $ok) {
+            $this->assertTrue(OidcAuthService::isValidExtensionClaim($ok), $ok);
+        }
+        foreach (['', '12', '1234567', '12a4', '+1000', '1000 ', "1000\n", '١٢٣٤'] as $bad) {
+            $this->assertFalse(OidcAuthService::isValidExtensionClaim($bad), json_encode($bad));
+        }
+    }
+
+    public function testNewUserGetsTheExtensionFromTheClaim(): void
+    {
+        $this->withExtensionClaim('aipbx_extension', function (): void {
+            $claims = ['aipbx_extension' => '73751'];
+            $user = $this->provision($claims);
+            $res = OidcAuthService::applyExtensionClaim($user, $claims, true);
+
+            $this->assertSame('73751', $res['user']['extension']);
+            $this->assertSame('info', $res['notice']['type']);
+            $this->assertStringContainsString('73751', $res['notice']['message']);
+            $row = $this->db->query('SELECT extension, cid_internal, sip_password FROM sys_users WHERE id = ' . (int) $user['id'])->fetch(PDO::FETCH_ASSOC);
+            $this->assertSame('73751', $row['extension']);
+            $this->assertSame('73751', $row['cid_internal']);
+            $this->assertGreaterThanOrEqual(16, strlen((string) $row['sip_password']));
+            $secret = $this->db->query("SELECT data FROM sip WHERE id = '73751' AND keyword = 'secret'")->fetchColumn();
+            $this->assertSame($row['sip_password'], $secret, 'The PJSIP secret is the user\'s SIP password.');
+            $pending = $this->db->query("SELECT domain FROM sys_pending_sync WHERE entity_id = '73751' ORDER BY domain")->fetchAll(PDO::FETCH_COLUMN);
+            $this->assertSame(['extensions', 'general_dialplan'], $pending, 'The extension waits on the Apply page.');
+            $audit = $this->db->query("SELECT COUNT(*) FROM sys_audit_log WHERE action = 'oidc_extension' AND entity_id = '" . (int) $user['id'] . "'")->fetchColumn();
+            $this->assertSame(1, (int) $audit);
+        });
+    }
+
+    public function testATakenOrInvalidClaimCreatesTheUserWithoutAnExtension(): void
+    {
+        $this->withExtensionClaim('aipbx_extension', function (): void {
+            // Another user has 73752.
+            $first = $this->provision(['aipbx_extension' => '73752']);
+            OidcAuthService::applyExtensionClaim($first, ['aipbx_extension' => '73752'], true);
+            $second = $this->provision(['aipbx_extension' => '73752']);
+            $res = OidcAuthService::applyExtensionClaim($second, ['aipbx_extension' => '73752'], true);
+            $this->assertSame('', (string) $res['user']['extension']);
+            $this->assertSame('warning', $res['notice']['type']);
+            $this->assertStringContainsString('73752', $res['notice']['message']);
+
+            // A conference room uses 73753.
+            $this->db->exec("INSERT INTO pbx_conferences (room_number, title, internal_number) VALUES ('oidc-test-73753', 'OIDC test room', '73753')");
+            $third = $this->provision(['aipbx_extension' => '73753']);
+            $res = OidcAuthService::applyExtensionClaim($third, ['aipbx_extension' => '73753'], true);
+            $this->assertSame('', (string) $res['user']['extension']);
+            $this->assertSame('warning', $res['notice']['type']);
+            $this->assertSame(0, (int) $this->db->query("SELECT COUNT(*) FROM sip WHERE id = '73753'")->fetchColumn());
+
+            // Not a number: no extension, and the raw value is never put into the notice.
+            $fourth = $this->provision(['aipbx_extension' => '<b>12</b>']);
+            $res = OidcAuthService::applyExtensionClaim($fourth, ['aipbx_extension' => '<b>12</b>'], true);
+            $this->assertSame('', (string) $res['user']['extension']);
+            $this->assertSame('warning', $res['notice']['type']);
+            $this->assertStringNotContainsString('<b>', $res['notice']['message']);
+        });
+    }
+
+    public function testAnExistingUsersExtensionIsNeverChangedOnlyWarned(): void
+    {
+        $this->withExtensionClaim('aipbx_extension', function (): void {
+            $user = $this->provision(['aipbx_extension' => '73754']);
+            $user = OidcAuthService::applyExtensionClaim($user, ['aipbx_extension' => '73754'], true)['user'];
+            $this->db->exec("DELETE FROM sys_pending_sync WHERE entity_id = '73754'");
+
+            // Same number: nothing to say.
+            $this->assertNull(OidcAuthService::applyExtensionClaim($user, ['aipbx_extension' => '73754'], false)['notice']);
+            // No claim: nothing to say.
+            $this->assertNull(OidcAuthService::applyExtensionClaim($user, [], false)['notice']);
+
+            // The identity provider now says 73755: warned, nothing changed.
+            $res = OidcAuthService::applyExtensionClaim($user, ['aipbx_extension' => '73755'], false);
+            $this->assertSame('warning', $res['notice']['type']);
+            $this->assertStringContainsString('73755', $res['notice']['message']);
+            $this->assertStringContainsString('73754', $res['notice']['message']);
+            $this->assertSame('73754', $this->db->query('SELECT extension FROM sys_users WHERE id = ' . (int) $user['id'])->fetchColumn());
+            $this->assertSame(0, (int) $this->db->query("SELECT COUNT(*) FROM sip WHERE id = '73755'")->fetchColumn());
+            $this->assertSame(0, (int) $this->db->query("SELECT COUNT(*) FROM sys_pending_sync WHERE entity_id IN ('73754', '73755')")->fetchColumn());
+
+            // An invalid value is a warning too.
+            $res = OidcAuthService::applyExtensionClaim($user, ['aipbx_extension' => 'abc'], false);
+            $this->assertSame('warning', $res['notice']['type']);
+
+            // A user without an extension is warned, not given one.
+            $none = $this->provision([]);
+            $res = OidcAuthService::applyExtensionClaim($none, ['aipbx_extension' => '73755'], false);
+            $this->assertSame('warning', $res['notice']['type']);
+            $this->assertSame('', (string) $this->db->query('SELECT COALESCE(extension, \'\') FROM sys_users WHERE id = ' . (int) $none['id'])->fetchColumn());
+
+            $audits = (int) $this->db->query("SELECT COUNT(*) FROM sys_audit_log WHERE action = 'oidc_extension' AND entity_id IN ('" . (int) $user['id'] . "', '" . (int) $none['id'] . "')")->fetchColumn();
+            $this->assertSame(4, $audits, 'One audit row for the assignment and one per warning.');
+        });
+    }
+
     public function testLoginUserSetsSession(): void
     {
         $fakeUser = [
