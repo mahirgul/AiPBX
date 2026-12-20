@@ -362,7 +362,10 @@ class SoundService {
         }
 
         if ($promptChanged) {
-            markPendingSync('dialplan', 'settings', 'status_prompts', 'Call status prompts updated', 'update', $_SESSION['user_id'] ?? null);
+            // The prompts are in the extensions' dialplan (general_dialplan). 'dialplan' is no
+            // pending-sync domain: markPendingSync() threw after the settings were stored, the page
+            // showed an error and Apply had nothing to apply.
+            markPendingSync('general_dialplan', 'settings', 'status_prompts', 'Call status prompts updated', 'update', $_SESSION['user_id'] ?? null);
         }
 
         return ['success' => true, 'message' => t('srv_asterisk.saved')];

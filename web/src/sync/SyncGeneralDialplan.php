@@ -101,6 +101,37 @@ function __syncGeneralDialplanBody() {
     return $ok;
 }
 
+/**
+ * Installed prompt languages without "number-not-answering" but with "vm-nobodyavail"
+ * ([sub-status-prompt]). Asterisk's Spanish core sounds are one: without this a Spanish
+ * caller would hear the English sentence and then "please try again" in Spanish.
+ *
+ * @param list<string>|null $languages default: getAvailableLanguages()
+ * @param list<string>|null $bases     sound folders, default as getAvailableLanguages()
+ * @return list<string>
+ */
+function statusPromptNoAnswerFallbacks(?array $languages = null, ?array $bases = null): array
+{
+    $languages ??= getAvailableLanguages();
+    $bases ??= ['/usr/share/asterisk/sounds', dirname(SOUNDS_CUSTOM_DIR)];
+    $has = static function (string $lang, string $sound) use ($bases): bool {
+        foreach ($bases as $base) {
+            if (glob("{$base}/{$lang}/{$sound}.*")) {
+                return true;
+            }
+        }
+        return false;
+    };
+    $out = [];
+    foreach ($languages as $lang) {
+        if (preg_match('/^[a-z]{2}(_[A-Z]{2})?$/', (string) $lang)
+            && !$has($lang, 'number-not-answering') && $has($lang, 'vm-nobodyavail')) {
+            $out[] = (string) $lang;
+        }
+    }
+    return $out;
+}
+
 function buildGeneralDialplanConf(PDO $db): string {
     // Fax users (extension_type='fax') have no PJSIP registration at all —
     // they are not part of the extension-to-extension (direct dial) list.
@@ -412,15 +443,27 @@ function buildGeneralDialplanConf(PDO $db): string {
     // ends (statusPromptLines): ARG1 busy|noanswer|unavail, ARG2 the extension.
     // An unanswered call hears it as early media (Progress), so a trunk call is
     // not answered and not billed; a fax gets nothing.
+    // A queue or ring group rings each member through the member's extension with
+    // SKIP_VM=1. The member's prompt is skipped there, as the member's voicemail is:
+    // Dial passes the early media of a single callee on, so a sequential ring group
+    // would tell the caller "extension 201 is on the phone" before the next member rings.
+    // A blind transfer still hears it, like the voicemail rule.
     $conf .= "[sub-status-prompt]\n";
     $conf .= "exten => s,1,GotoIf(\$[\"\${AIPBX_FAX}\" = \"1\"]?done)\n";
+    $conf .= " same => n,GotoIf(\$[\"\${SKIP_VM}\" = \"1\" & \"\${BLINDTRANSFER}\" = \"\"]?done)\n";
     $conf .= " same => n,ExecIf(\$[\"\${CHANNEL(state)}\" != \"Up\"]?Progress())\n";
     $conf .= " same => n,GotoIf(\$[\"\${ARG1}\" = \"noanswer\"]?noans)\n";
     $conf .= " same => n,Playback(vm-theperson,noanswer)\n";
     $conf .= " same => n,SayDigits(\${ARG2})\n";
     $conf .= " same => n,Playback(\${IF(\$[\"\${ARG1}\" = \"busy\"]?vm-isonphone:vm-isunavail)}&please-try-again,noanswer)\n";
     $conf .= " same => n,Goto(done)\n";
-    $conf .= " same => n(noans),Playback(number-not-answering&please-try-again,noanswer)\n";
+    // number-not-answering is missing from some prompt languages (Asterisk's Spanish core
+    // sounds); those say "nobody is available to take your call" instead of the English sentence.
+    $conf .= " same => n(noans),Set(LOCAL(SP_NOANS)=number-not-answering)\n";
+    foreach (statusPromptNoAnswerFallbacks() as $lang) {
+        $conf .= " same => n,ExecIf(\$[\"\${CHANNEL(language)}\" = \"{$lang}\"]?Set(LOCAL(SP_NOANS)=vm-nobodyavail))\n";
+    }
+    $conf .= " same => n,Playback(\${SP_NOANS}&please-try-again,noanswer)\n";
     $conf .= " same => n(done),Return()\n\n";
 
     // Follow Me (DialplanExtensionBuilder): a number of an extension's list is dialled through
