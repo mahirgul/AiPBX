@@ -87,6 +87,7 @@ $activeTab = in_array((string) ($active_tab ?? 'pjsip'), $allowedAstTabs, true) 
                     </label>
                 </div>
                 <small class="u-hint"><?php echo t('asterisk_settings.codecs_help'); ?></small>
+                <small class="u-hint u-d-block u-mt-4"><?php echo h(t('asterisk_settings.codecs_transcode_note')); ?></small>
             </div>
 
             <div class="form-group">

@@ -1639,6 +1639,7 @@ return [
     'asterisk_settings.local_net_help' => 'Alt şəbəkə blokları',
     'asterisk_settings.field_codecs' => 'Audio kodeklər',
     'asterisk_settings.codecs_help' => 'WebRTC (brauzer) softfonları üçün.',
+    'asterisk_settings.codecs_transcode_note' => 'Ubuntu 26.04-ün standart Asterisk paketində SIP xətti RTP axınını dəyişdikdə transkodinqli zənglərdə (Opus və ya G.722 ↔ G.711) birtərəfli səs kəsilə bilər (Debian bug #1151451). Belə olarsa, burada xəttə uyğun olaraq yalnız aLaw (və ya uLaw) seçin.',
     'asterisk_settings.field_wired_codecs' => 'Masaüstü telefon / klassik SIP kodekləri',
     'asterisk_settings.wired_codecs_help' => 'Masaüstü/klassik SIP telefonları üçün (WebRTC-dən kənar).',
     'asterisk_settings.field_user_agent' => 'SIP User Agent (server identifikasiyası)',

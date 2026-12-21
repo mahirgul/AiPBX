@@ -1639,6 +1639,7 @@ return [
     'asterisk_settings.local_net_help' => 'Subnetblokken',
     'asterisk_settings.field_codecs' => 'Audiocodecs',
     'asterisk_settings.codecs_help' => 'Voor WebRTC-softphones (browser).',
+    'asterisk_settings.codecs_transcode_note' => 'In het standaard Asterisk-pakket van Ubuntu 26.04 kan bij getranscodeerde gesprekken (Opus of G.722 ↔ G.711) eenzijdig geluid wegvallen wanneer een SIP-trunk van RTP-stream wisselt (Debian bug #1151451). Kies in dat geval hier alleen aLaw (of uLaw) passend bij de trunk.',
     'asterisk_settings.field_wired_codecs' => 'Codecs bureautelefoon / klassieke SIP',
     'asterisk_settings.wired_codecs_help' => 'Voor bureau-/klassieke SIP-telefoons (buiten WebRTC).',
     'asterisk_settings.field_user_agent' => 'SIP User Agent (serveridentiteit)',

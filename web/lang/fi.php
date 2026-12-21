@@ -1639,6 +1639,7 @@ return [
     'asterisk_settings.local_net_help' => 'Aliverkkolohkot',
     'asterisk_settings.field_codecs' => 'Äänikoodekit',
     'asterisk_settings.codecs_help' => 'WebRTC-ohjelmistopuhelimille (selain).',
+    'asterisk_settings.codecs_transcode_note' => 'Ubuntu 26.04:n vakiomuotoisessa Asterisk-paketissa transkoodatuissa puheluissa (Opus tai G.722 ↔ G.711) ääni voi katketa yksisuuntaisesti, kun SIP-runko vaihtaa RTP-virtaa (Debian bug #1151451). Jos näin käy, valitse tästä vain runkoa vastaava aLaw (tai uLaw).',
     'asterisk_settings.field_wired_codecs' => 'Pöytäpuhelinten / perinteisten SIP-laitteiden koodekit',
     'asterisk_settings.wired_codecs_help' => 'Pöytä- ja perinteisille SIP-puhelimille (WebRTC:n ulkopuolella).',
     'asterisk_settings.field_user_agent' => 'SIP User Agent (palvelimen tunniste)',

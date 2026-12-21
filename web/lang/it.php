@@ -1639,6 +1639,7 @@ return [
     'asterisk_settings.local_net_help' => 'Blocchi di subnet',
     'asterisk_settings.field_codecs' => 'Codec audio',
     'asterisk_settings.codecs_help' => 'Per i softphone WebRTC (browser).',
+    'asterisk_settings.codecs_transcode_note' => 'Nel pacchetto Asterisk predefinito di Ubuntu 26.04, le chiamate con transcodifica (Opus o G.722 ↔ G.711) possono perdere l\'audio in una direzione quando un trunk SIP cambia flusso RTP (Debian bug #1151451). In tal caso, seleziona qui solo aLaw (o uLaw) come sul trunk.',
     'asterisk_settings.field_wired_codecs' => 'Codec telefoni da scrivania / SIP classici',
     'asterisk_settings.wired_codecs_help' => 'Per i telefoni SIP da scrivania/classici (esterni a WebRTC).',
     'asterisk_settings.field_user_agent' => 'SIP User Agent (identità del server)',
