@@ -95,12 +95,11 @@ class QueueHelper {
             'announce-holdtime' => $announce_holdtime,
             'announce-position' => $announce_position,
             'periodic-announce-frequency' => (string)$periodic_frequency,
-            // Asterisk's default "queue-periodic-announce" file is missing from
-            // the Turkish sound pack (only en/es/fr/pr/pt_BR have it) — when it
-            // is not found Asterisk silently falls back to English. Listing the
-            // youarenext+thankyou prompts, which exist in Turkish, makes them
-            // repeat in turn periodically (2026-08-31, user request).
-            'periodic-announce' => $periodic_file !== '' ? $periodic_file : 'queue-youarenext,queue-thankyou',
+            // Built-in periodic hold prompt (shipped in asterisk-core-sounds-tr
+            // and Asterisk's core packs). Previously defaulted to
+            // queue-youarenext,queue-thankyou as an old workaround, which told
+            // every waiting caller they were next in line regardless of position.
+            'periodic-announce' => $periodic_file !== '' ? $periodic_file : 'queue-periodic-announce',
             'random-periodic-announce' => !empty($q['periodic_random']) ? 'yes' : 'no',
             'announce' => $agent_announce,
             'joinempty' => $joinempty,

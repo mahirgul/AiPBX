@@ -26,7 +26,7 @@ final class QueueAnnouncementTest extends TestCase
     {
         QueueHelper::syncQueueToDetails(['queue_name' => self::Q]);
         $d = $this->details();
-        $this->assertSame(['yes', '45', 'queue-youarenext,queue-thankyou'], [$d['announce-position'], $d['periodic-announce-frequency'], $d['periodic-announce']]);
+        $this->assertSame(['yes', '45', 'queue-periodic-announce'], [$d['announce-position'], $d['periodic-announce-frequency'], $d['periodic-announce']]);
     }
 
     public function testOwnSettings(): void
