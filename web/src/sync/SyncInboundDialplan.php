@@ -190,6 +190,15 @@ function __syncInboundDialplanBody() {
                 $same
             ) . "\n";
 
+            // A carrier that sends calls to the trunk's own user (the account it registers or
+            // authenticates with) instead of the DID: when that number has no inbound route of its
+            // own, the DID is looked for in the headers like for a call without one ("s").
+            foreach (trunkOwnUsers($t) as $own) {
+                $conf .= "exten => {$own},1,NoOp(Inbound call to the trunk's own user [{$t_name}] - caller: \${CALLERID(num)})\n";
+                $conf .= trunkOwnUserLines($t_name, $trim_digits, $allow_outbound, $normRules);
+                $conf .= $same . "\n";
+            }
+
             // A call without a DID (s): the dialled number is looked for in the To, P-Called-Party-ID
             // and Diversion headers, then the trunk's "number when none is sent" is used.
             $conf .= "exten => s,1,NoOp(Inbound call without DID [{$t_name}] - caller: \${CALLERID(num)})\n";
@@ -479,11 +488,62 @@ function didlessHeaderLines(string $trunk, int $trimDigits, bool $allowOutbound,
                 $routes[] = "\${DIALPLAN_EXISTS(from-internal-pbx-ortak,{$f},1)}";
             }
         }
-        $out .= " same => n,GotoIf(\$[\"\${AIPBX_DIALED}\" != \"\" & \"\${AIPBX_DIALED}\" != \"s\""
+        $out .= " same => n,GotoIf(\$[\"\${AIPBX_DIALED}\" != \"\" & \"\${AIPBX_DIALED}\" != \"s\" & \"\${AIPBX_DIALED}\" != \"\${EXTEN}\""
             . " & \${DIALPLAN_EXISTS(from-trunk-{$trunk},\${AIPBX_DIALED},1)} & \$[" . implode(' | ', $routes) . "]]"
             . "?from-trunk-{$trunk},\${AIPBX_DIALED},1)\n";
         $out .= " same => n({$skip}),NoOp()\n";
     }
+    return $out;
+}
+
+/**
+ * The trunk's own user names a carrier may put in the request line instead of the DID: the
+ * authentication user and the From user (the registration's client user is one of them). Only
+ * plain dial strings, never one of Asterisk's special extensions.
+ *
+ * @param array<string, mixed> $trunk row of pbx_trunks
+ * @return list<string>
+ */
+function trunkOwnUsers(array $trunk): array
+{
+    $out = [];
+    foreach (['auth_username', 'from_user'] as $field) {
+        $user = trim((string) ($trunk[$field] ?? ''));
+        // Asterisk's special extensions (start, invalid, timeouts, hangup, exception, operator,
+        // asterisk key, fax, talk) would take over the context's own handling.
+        $special = ['s', 'i', 't', 'T', 'h', 'e', 'o', 'a', 'fax', 'talk'];
+        if ($user !== '' && !in_array($user, $special, true) && preg_match('/\A[A-Za-z0-9+*#]{1,40}\z/D', $user) === 1) {
+            $out[$user] = true;
+        }
+    }
+    return array_map('strval', array_keys($out));
+}
+
+/**
+ * Lines of the trunk's own user: the number as a DID (after the trunk's trim and DID rules) when
+ * an inbound route (or, with transit on, an internal number) exists for it, as before; otherwise
+ * the To, P-Called-Party-ID and Diversion headers are tried first. The trunk's normal DID lines
+ * follow either way.
+ *
+ * @param list<array<string, mixed>> $normRules
+ */
+function trunkOwnUserLines(string $trunk, int $trimDigits, bool $allowOutbound, array $normRules = []): string
+{
+    $out = $trimDigits > 0
+        ? " same => n,Set(NORMALIZED_DID=\${IF(\$[\${LEN(\${EXTEN})} >= {$trimDigits}]?\${EXTEN:-{$trimDigits}}:\${EXTEN})})\n"
+        : " same => n,Set(NORMALIZED_DID=\${EXTEN})\n";
+    $out .= inboundNormLines($normRules, $trunk, 'did');
+    $routes = ['${DIALPLAN_EXISTS(from-trunk-inbound,${NORMALIZED_DID},1)}'];
+    if ($allowOutbound) {
+        $routes[] = '${DIALPLAN_EXISTS(from-internal-pbx-ortak,${NORMALIZED_DID},1)}';
+    }
+    $out .= " same => n,GotoIf(\$[" . implode(' | ', $routes) . "]?own_user_did)\n";
+    // Headers once per call: a header naming the trunk's other user cannot send the call back and
+    // forth between the two (DID trim makes a number's route check differ from its header check).
+    $out .= " same => n,GotoIf(\$[\"\${AIPBX_OWN_USER_HEADERS}\" = \"1\"]?own_user_did)\n";
+    $out .= " same => n,Set(AIPBX_OWN_USER_HEADERS=1)\n";
+    $out .= didlessHeaderLines($trunk, $trimDigits, $allowOutbound, $normRules);
+    $out .= " same => n(own_user_did),NoOp()\n";
     return $out;
 }
 
