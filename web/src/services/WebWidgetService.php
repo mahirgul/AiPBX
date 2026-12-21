@@ -309,7 +309,7 @@ class WebWidgetService
         if ($timeGroupId <= 0) {
             return true;
         }
-        $st = getDB()->prepare('SELECT time_start, time_end, days_of_week, holidays_json, holiday_calendar_ids, is_active FROM pbx_time_groups WHERE id = ? LIMIT 1');
+        $st = getDB()->prepare('SELECT time_start, time_end, days_of_week, days_of_month, months, holidays_json, holiday_calendar_ids, is_active FROM pbx_time_groups WHERE id = ? LIMIT 1');
         $st->execute([$timeGroupId]);
         $tg = $st->fetch(PDO::FETCH_ASSOC);
         if (!$tg || (int) ($tg['is_active'] ?? 0) !== 1) {
@@ -391,6 +391,19 @@ class WebWidgetService
             if (!$matchedDay) {
                 return false;
             }
+        }
+        // Dates that repeat every year (TimeGroupDates), as in the dialplan's GotoIfTime().
+        require_once __DIR__ . '/TimeGroupDates.php';
+        try {
+            if (!TimeGroupDates::matches(
+                TimeGroupDates::normalizeDays((string) ($tg['days_of_month'] ?? '')),
+                TimeGroupDates::normalizeMonths((string) ($tg['months'] ?? '')),
+                $ts
+            )) {
+                return false;
+            }
+        } catch (\InvalidArgumentException $e) {
+            return false;
         }
         $start = trim((string) ($tg['time_start'] ?? '00:00'));
         $end = trim((string) ($tg['time_end'] ?? '23:59'));

@@ -160,16 +160,31 @@ class TimeConditionService {
 
             if (empty($title)) throw new \Exception(t('srv_tc.err_group_title'));
 
+            // Optional dates that repeat every year ("24,31" of month 12). Empty = every day / month.
+            require_once __DIR__ . '/TimeGroupDates.php';
+            try {
+                $days_of_month = TimeGroupDates::normalizeDays((string) ($data['days_of_month'] ?? ''));
+            } catch (\InvalidArgumentException $e) {
+                throw new \Exception(sprintf(t('srv_tc.err_days_of_month'), $e->getMessage()));
+            }
+            try {
+                $months = TimeGroupDates::normalizeMonths($data['months'] ?? '');
+            } catch (\InvalidArgumentException $e) {
+                throw new \Exception(sprintf(t('srv_tc.err_months'), $e->getMessage()));
+            }
+            $days_of_month = $days_of_month !== '' ? $days_of_month : null;
+            $months = $months !== '' ? $months : null;
+
             $db = getDB();
             if ($tg_id > 0) {
-                $stmt = $db->prepare("UPDATE pbx_time_groups SET title = ?, time_start = ?, time_end = ?, days_of_week = ?, holidays_json = ?, holiday_calendar_ids = ?, is_active = ? WHERE id = ?");
-                $stmt->execute([$title, $time_start, $time_end, $days, $holidays_json, $calendar_ids, $is_active, $tg_id]);
+                $stmt = $db->prepare("UPDATE pbx_time_groups SET title = ?, time_start = ?, time_end = ?, days_of_week = ?, days_of_month = ?, months = ?, holidays_json = ?, holiday_calendar_ids = ?, is_active = ? WHERE id = ?");
+                $stmt->execute([$title, $time_start, $time_end, $days, $days_of_month, $months, $holidays_json, $calendar_ids, $is_active, $tg_id]);
                 $msg = sprintf(t('srv_tc.group_updated'), $title);
                 $group_id = $tg_id;
                 $group_action = 'update';
             } else {
-                $stmt = $db->prepare("INSERT INTO pbx_time_groups (title, time_start, time_end, days_of_week, holidays_json, holiday_calendar_ids, is_active) VALUES (?, ?, ?, ?, ?, ?, ?)");
-                $stmt->execute([$title, $time_start, $time_end, $days, $holidays_json, $calendar_ids, $is_active]);
+                $stmt = $db->prepare("INSERT INTO pbx_time_groups (title, time_start, time_end, days_of_week, days_of_month, months, holidays_json, holiday_calendar_ids, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                $stmt->execute([$title, $time_start, $time_end, $days, $days_of_month, $months, $holidays_json, $calendar_ids, $is_active]);
                 $msg = sprintf(t('srv_tc.group_added'), $title);
                 $group_id = $db->lastInsertId();
                 $group_action = 'create';
