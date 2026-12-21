@@ -1639,6 +1639,7 @@ return [
     'asterisk_settings.local_net_help' => 'Bloki podsieci',
     'asterisk_settings.field_codecs' => 'Kodeki audio',
     'asterisk_settings.codecs_help' => 'Dla softphone\'ów WebRTC (przeglądarka).',
+    'asterisk_settings.codecs_transcode_note' => 'W domyślnym pakiecie Asterisk w Ubuntu 26.04 połączenia z transkodowaniem (Opus lub G.722 ↔ G.711) mogą stracić dźwięk w jedną stronę, gdy łącze SIP zmieni strumień RTP (Debian bug #1151451). W takim przypadku wybierz tutaj tylko aLaw (lub uLaw) zgodny z łączem.',
     'asterisk_settings.field_wired_codecs' => 'Kodeki telefonów biurkowych / klasycznego SIP',
     'asterisk_settings.wired_codecs_help' => 'Dla biurkowych/klasycznych telefonów SIP (poza WebRTC).',
     'asterisk_settings.field_user_agent' => 'SIP User Agent (tożsamość serwera)',

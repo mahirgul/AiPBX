@@ -1639,6 +1639,7 @@ return [
     'asterisk_settings.local_net_help' => '子网段',
     'asterisk_settings.field_codecs' => '音频编解码器',
     'asterisk_settings.codecs_help' => '用于 WebRTC（浏览器）软电话。',
+    'asterisk_settings.codecs_transcode_note' => '在 Ubuntu 26.04 默认的 Asterisk 软件包中，当 SIP 中继切换 RTP 流时，转码通话（Opus 或 G.722 ↔ G.711）可能出现单向无声（Debian bug #1151451）。如遇此问题，请在此仅选择与中继一致的 aLaw（或 uLaw）。',
     'asterisk_settings.field_wired_codecs' => '桌面电话 / 经典 SIP 编解码器',
     'asterisk_settings.wired_codecs_help' => '用于桌面/经典 SIP 电话（WebRTC 之外）。',
     'asterisk_settings.field_user_agent' => 'SIP 用户代理（服务器标识）',

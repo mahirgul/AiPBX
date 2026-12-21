@@ -1639,6 +1639,7 @@ return [
     'asterisk_settings.local_net_help' => 'Subnätblock',
     'asterisk_settings.field_codecs' => 'Ljudcodecs',
     'asterisk_settings.codecs_help' => 'För WebRTC-softphones (webbläsare).',
+    'asterisk_settings.codecs_transcode_note' => 'I Ubuntu 26.04:s standardpaket för Asterisk kan transkodade samtal (Opus eller G.722 ↔ G.711) tappa ljudet åt ena hållet när en SIP-trunk byter RTP-ström (Debian bug #1151451). Om det händer, välj bara aLaw (eller uLaw) här för att matcha trunken.',
     'asterisk_settings.field_wired_codecs' => 'Codecs för bordstelefon/klassisk SIP',
     'asterisk_settings.wired_codecs_help' => 'För bordstelefoner/klassiska SIP-telefoner (utanför WebRTC).',
     'asterisk_settings.field_user_agent' => 'SIP User Agent (serveridentitet)',

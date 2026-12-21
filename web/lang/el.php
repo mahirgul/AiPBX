@@ -1639,6 +1639,7 @@ return [
     'asterisk_settings.local_net_help' => 'Μπλοκ υποδικτύων',
     'asterisk_settings.field_codecs' => 'Codec ήχου',
     'asterisk_settings.codecs_help' => 'Για softphone WebRTC (πρόγραμμα περιήγησης).',
+    'asterisk_settings.codecs_transcode_note' => 'Στο προεπιλεγμένο πακέτο Asterisk του Ubuntu 26.04, οι κλήσεις με διακωδικοποίηση (Opus ή G.722 ↔ G.711) μπορεί να χάσουν μονόδρομα τον ήχο όταν ένα SIP trunk αλλάξει ροή RTP (Debian bug #1151451). Αν συμβεί αυτό, επιλέξτε εδώ μόνο aLaw (ή uLaw) ώστε να ταιριάζει με το trunk.',
     'asterisk_settings.field_wired_codecs' => 'Codec επιτραπέζιων τηλεφώνων / κλασικού SIP',
     'asterisk_settings.wired_codecs_help' => 'Για επιτραπέζια/κλασικά τηλέφωνα SIP (εκτός WebRTC).',
     'asterisk_settings.field_user_agent' => 'SIP User Agent (ταυτότητα διακομιστή)',

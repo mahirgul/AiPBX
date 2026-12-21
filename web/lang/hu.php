@@ -1639,6 +1639,7 @@ return [
     'asterisk_settings.local_net_help' => 'Alhálózati blokkok',
     'asterisk_settings.field_codecs' => 'Hangkodekek',
     'asterisk_settings.codecs_help' => 'WebRTC (böngészős) softphone-okhoz.',
+    'asterisk_settings.codecs_transcode_note' => 'Az Ubuntu 26.04 gyári Asterisk csomagjában az átkódolt hívásoknál (Opus vagy G.722 ↔ G.711) egyirányú hangkiesés léphet fel, ha a SIP trönk RTP-adatfolyamot vált (Debian bug #1151451). Ha ez előfordul, válassza itt csak a trönknek megfelelő aLaw (vagy uLaw) kodeket.',
     'asterisk_settings.field_wired_codecs' => 'Asztali telefon / klasszikus SIP kodekek',
     'asterisk_settings.wired_codecs_help' => 'Asztali/klasszikus SIP telefonokhoz (WebRTC-n kívül).',
     'asterisk_settings.field_user_agent' => 'SIP User Agent (szerverazonosító)',

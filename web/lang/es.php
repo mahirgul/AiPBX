@@ -1639,6 +1639,7 @@ return [
     'asterisk_settings.local_net_help' => 'Bloques de subred',
     'asterisk_settings.field_codecs' => 'Códecs de audio',
     'asterisk_settings.codecs_help' => 'Para softphones WebRTC (navegador).',
+    'asterisk_settings.codecs_transcode_note' => 'En el paquete Asterisk estándar de Ubuntu 26.04, las llamadas con transcodificación (Opus o G.722 ↔ G.711) pueden quedar con audio unidireccional cuando un troncal SIP cambia de flujo RTP (Debian bug #1151451). Si ocurre, seleccione aquí solo aLaw (o uLaw) para coincidir con el troncal.',
     'asterisk_settings.field_wired_codecs' => 'Códecs de teléfono de sobremesa / SIP clásico',
     'asterisk_settings.wired_codecs_help' => 'Para teléfonos SIP de sobremesa/clásicos (ajenos a WebRTC).',
     'asterisk_settings.field_user_agent' => 'SIP User Agent (identidad del servidor)',

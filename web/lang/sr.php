@@ -1639,6 +1639,7 @@ return [
     'asterisk_settings.local_net_help' => 'Blokovi podmreža',
     'asterisk_settings.field_codecs' => 'Audio kodeci',
     'asterisk_settings.codecs_help' => 'Za WebRTC (pregledač) softfone.',
+    'asterisk_settings.codecs_transcode_note' => 'U podrazumevanom Asterisk paketu na Ubuntu 26.04 transkodovani pozivi (Opus ili G.722 ↔ G.711) mogu izgubiti jednosmerni zvuk kada SIP trunk promeni RTP tok (Debian bug #1151451). Ako se to dešava, ovde izaberite samo aLaw (ili uLaw) u skladu sa trunkom.',
     'asterisk_settings.field_wired_codecs' => 'Kodeci za stone telefone / klasični SIP',
     'asterisk_settings.wired_codecs_help' => 'Za stone/klasične SIP telefone (van WebRTC-a).',
     'asterisk_settings.field_user_agent' => 'SIP User Agent (identitet servera)',

@@ -1639,6 +1639,7 @@ return [
     'asterisk_settings.local_net_help' => 'Subnetzblöcke',
     'asterisk_settings.field_codecs' => 'Audio-Codecs',
     'asterisk_settings.codecs_help' => 'Für WebRTC-Softphones (Browser).',
+    'asterisk_settings.codecs_transcode_note' => 'Im Standard-Asterisk-Paket von Ubuntu 26.04 kann bei transkodierten Anrufen (Opus oder G.722 ↔ G.711) einseitig der Ton abbrechen, wenn ein SIP-Trunk den RTP-Stream wechselt (Debian bug #1151451). Wählen Sie in diesem Fall hier nur aLaw (oder uLaw) passend zum Trunk.',
     'asterisk_settings.field_wired_codecs' => 'Codecs für Tischtelefone / klassisches SIP',
     'asterisk_settings.wired_codecs_help' => 'Für klassische SIP-Tischtelefone (außerhalb von WebRTC).',
     'asterisk_settings.field_user_agent' => 'SIP User Agent (Serverkennung)',
