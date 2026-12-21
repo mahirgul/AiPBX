@@ -142,6 +142,22 @@
     gap: 8px;
 }
 
+.tc-months-grid {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 8px;
+}
+
+@media (max-width: 600px) {
+    .tc-days-grid {
+        grid-template-columns: repeat(4, 1fr);
+    }
+
+    .tc-months-grid {
+        grid-template-columns: repeat(3, 1fr);
+    }
+}
+
 .tc-day-checkbox {
     display: flex;
     align-items: center;

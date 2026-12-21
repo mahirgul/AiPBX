@@ -163,7 +163,7 @@ class TimeConditionService {
             // Optional dates that repeat every year ("24,31" of month 12). Empty = every day / month.
             require_once __DIR__ . '/TimeGroupDates.php';
             try {
-                $days_of_month = TimeGroupDates::normalizeDays((string) ($data['days_of_month'] ?? ''));
+                $days_of_month = TimeGroupDates::normalizeDays($data['days_of_month'] ?? '');
             } catch (\InvalidArgumentException $e) {
                 throw new \Exception(sprintf(t('srv_tc.err_days_of_month'), $e->getMessage()));
             }
