@@ -29,6 +29,10 @@
 #   - Displays and saves all credentials at the end
 # ============================================================================
 set -euo pipefail
+# Files are written with `cat >` and `cp` and keep the caller's umask: run from a shell or tool with
+# umask 0000 they came out world-writable (MariaDB ignores such a config file). Files that hold
+# secrets are tightened with chmod afterwards as before.
+umask 022
 # The portal's System Update page runs this as a systemd unit, which has no
 # HOME: Composer then stops with "The HOME or COMPOSER_HOME environment variable
 # must be set" and the update rolls back (an update over SSH worked).
