@@ -145,6 +145,28 @@ final class PluginManager
     }
 
     /**
+     * Changes when a plugin's code on disk changes (installed, updated from the catalog or a .zip,
+     * removed): slug, version, directory and the time of its plugin.json. A long-running PHP
+     * process keeps the classes a plugin loaded with require_once, and PHP cannot load them again,
+     * so bin/webhook_worker.php restarts itself when this changes.
+     *
+     * @param array<string, array<string, mixed>>|null $manifests discoverManifests() when null
+     */
+    public static function codeSignature(?array $manifests = null): string
+    {
+        $manifests ??= self::discoverManifests();
+        ksort($manifests);
+        clearstatcache();
+        $parts = [];
+        foreach ($manifests as $slug => $m) {
+            $dir = (string) ($m['dir'] ?? '');
+            $mtime = $dir !== '' ? @filemtime($dir . '/plugin.json') : false;
+            $parts[] = $slug . '|' . (string) ($m['version'] ?? '') . '|' . $dir . '|' . ($mtime === false ? '' : (string) $mtime);
+        }
+        return hash('sha256', implode("\n", $parts));
+    }
+
+    /**
      * Resolve a localized plugin metadata string:
      * `<plugin>/lang/<lang>.json` -> legacy `plugin.json` `*_i18n[<lang>]`
      * -> `<plugin>/lang/en.json` -> `$fallback`.
