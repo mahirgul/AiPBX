@@ -73,8 +73,6 @@ class QueueHelper {
             explode(',', (string) ($q['periodic_announce'] ?? ''))
         )));
         $ringinuse = ($q['ringinuse'] ?? 'no') === 'yes' ? 'yes' : 'no';
-        // To the agent who answers, before the call is bridged; '' writes nothing (SyncQueues skips empty values).
-        $agent_announce = FileHelper::sanitizeAudioPath(trim((string) ($q['agent_announce'] ?? '')));
         $joinempty = ($q['joinempty'] ?? 'yes') === 'no' ? 'no' : 'yes';
         $leavewhenempty = ($q['leavewhenempty'] ?? 'no') === 'yes' ? 'yes' : 'no';
         $maxlen = intval($q['maxlen'] ?? 0);
@@ -101,7 +99,6 @@ class QueueHelper {
             // every waiting caller they were next in line regardless of position.
             'periodic-announce' => $periodic_file !== '' ? $periodic_file : 'queue-periodic-announce',
             'random-periodic-announce' => !empty($q['periodic_random']) ? 'yes' : 'no',
-            'announce' => $agent_announce,
             'joinempty' => $joinempty,
             'leavewhenempty' => $leavewhenempty,
             'maxlen' => (string)$maxlen,
