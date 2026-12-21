@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../helpers.php';
+require_once dirname(__DIR__, 2) . '/modules/destinations/DestinationRegistry.php';
 
 /**
  * Sounds page (/sounds).
@@ -44,6 +45,7 @@ class SoundController extends BaseController
             'moh_classes' => $moh_classes,
             'custom_dir' => $custom_dir,
             'ring_settings' => $ring_settings,
+            'dest_modules' => \PBX\Destinations\DestinationRegistry::getModuleList(),
             'sound_packs' => [
                 'catalog' => SoundPackService::CATALOG,
                 'formats' => SoundPackService::FORMATS,
