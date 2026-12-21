@@ -26,12 +26,12 @@ $statusBadge = static function (int $code): string {
     <p class="u-fs-12 u-muted u-mono"><?php echo h($file); ?></p>
     <form method="GET" action="/sip-calls" class="u-d-flex u-gap-8 u-mb-12 u-wrap">
         <input type="hidden" name="file" value="<?php echo h($file); ?>">
-        <select name="method" class="form-control form-control-sm" style="width: auto; min-width: 150px;" onchange="this.form.submit()" aria-label="<?php echo h(t('siptrace.col_method')); ?>">
+        <select name="method" class="form-control form-control-sm u-w-auto u-minw-160" onchange="this.form.submit()" aria-label="<?php echo h(t('siptrace.col_method')); ?>">
             <?php foreach ($methodOptions as $val => $label): ?>
                 <option value="<?php echo h($val); ?>" <?php echo $method === $val ? 'selected' : ''; ?>><?php echo h($label); ?></option>
             <?php endforeach; ?>
         </select>
-        <input type="text" name="q" value="<?php echo h($filter); ?>" class="form-control form-control-sm" style="flex: 1; min-width: 180px;" placeholder="<?php echo t('siptrace.filter_ph'); ?>">
+        <input type="text" name="q" value="<?php echo h($filter); ?>" class="form-control form-control-sm u-flex-1 u-minw-180" placeholder="<?php echo t('siptrace.filter_ph'); ?>">
         <button type="submit" class="btn btn-primary btn-sm" data-tip="<?php echo h(t('common.filter', 'Filter')); ?>" aria-label="<?php echo h(t('common.filter', 'Filter')); ?>"><i class="fas fa-filter"></i></button>
     </form>
     <?php if ($truncated): ?>
