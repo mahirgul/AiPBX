@@ -285,6 +285,8 @@ class UserService {
                 $db = getDB();
                 $db->prepare('UPDATE pbx_phones SET user_id = NULL WHERE user_id = ?')->execute([$user_id]);
                 $db->prepare('DELETE FROM pbx_phone_keys WHERE user_id = ?')->execute([$user_id]);
+                // An extension user linked to fax units (Fax Units -> People who use this unit).
+                $db->prepare('DELETE FROM pbx_fax_number_users WHERE user_id = ?')->execute([$user_id]);
             } catch (\Throwable $e) {
             }
             DBHelper::delete('sys_users', 'id', $user_id);
