@@ -1,5 +1,6 @@
 <?php
 require_once dirname(__DIR__) . '/repositories/FaxInboxRepository.php';
+require_once dirname(__DIR__) . '/repositories/FaxSettingsRepository.php';
 require_once __DIR__ . '/../asterisk_helper.php';
 require_once __DIR__ . '/../text_fax_helper.php';
 require_once __DIR__ . '/../db_helper.php';
@@ -42,15 +43,16 @@ class FaxSendService {
         // (2026-08-31, user request).
         $requested_sender_did = preg_replace('/[^0-9]/', '', trim($post['sender_did'] ?? ''));
         $current_role = userEffectiveRole();
+        $effective_user_id = $userId > 0 ? $userId : (int) ($_SESSION['user_id'] ?? 0);
         if ($current_role === 'admin' && $requested_sender_did !== '') {
             $sender_did = self::faxOwner($requested_sender_did) !== [] ? $requested_sender_did : $userExt;
-        } elseif ($requested_sender_did !== '' && in_array($requested_sender_did, FaxInboxRepository::sendableNumbers((int) ($_SESSION['user_id'] ?? 0)), true)) {
+        } elseif ($requested_sender_did !== '' && in_array($requested_sender_did, FaxInboxRepository::sendableNumbers($effective_user_id), true)) {
             // A fax user with several numbers sends from the one they choose, and only from theirs.
             $sender_did = $requested_sender_did;
         } else {
             // All of a user's numbers can be shared, and then they have no login number; a person
             // linked to a unit has a phone extension, which is no fax number.
-            $sender_did = FaxInboxRepository::sendableNumbers((int) ($_SESSION['user_id'] ?? 0))[0] ?? ($current_role === 'admin' ? $userExt : '');
+            $sender_did = FaxInboxRepository::sendableNumbers($effective_user_id)[0] ?? ($current_role === 'admin' ? $userExt : '');
         }
 
         if (!verifyCSRFToken($csrf_token)) {
@@ -73,7 +75,7 @@ class FaxSendService {
             $file_name = $files['pdf_file']['name'];
             $ext = strtolower(pathinfo($file_name, PATHINFO_EXTENSION));
 
-            if ($ext !== 'pdf') {
+            if ($ext !== 'pdf' || !self::hasPdfSignature($file_tmp)) {
                 return ['success' => false, 'error' => t('srv_fax.err_pdf_only')];
             }
         } else {
@@ -85,7 +87,7 @@ class FaxSendService {
                 return ['success' => false, 'error' => t('srv_fax.err_text')];
             }
         }
-        if (AsteriskHelper::getPrimaryTrunkName() === null) {
+        if (AsteriskHelper::getPrimaryTrunkName() === null && !FaxSettingsRepository::isActiveFaxNumber($dest_number)) {
             return ['success' => false, 'error' => t('srv_fax.err_no_trunk')];
         }
         $refused = self::refusalFor($dest_number, (string) $sender_did, $userId, (string) $current_role);
@@ -120,8 +122,9 @@ class FaxSendService {
             @chown($spool_dir, 'asterisk');
         }
 
-        $archived_pdf = "$sent_archive_dir/send_{$userExt}_{$timestamp}_{$unique_id}.pdf";
-        $archived_tif = "$sent_archive_dir/send_{$userExt}_{$timestamp}_{$unique_id}.tif";
+        $file_sender = preg_replace('/[^0-9]/', '', (string) $sender_did) ?: 'fax';
+        $archived_pdf = "$sent_archive_dir/send_{$file_sender}_{$timestamp}_{$unique_id}.pdf";
+        $archived_tif = "$sent_archive_dir/send_{$file_sender}_{$timestamp}_{$unique_id}.tif";
 
         if ($compose_mode === 'pdf') {
             if (!move_uploaded_file($file_tmp, $archived_pdf)) {
@@ -144,11 +147,13 @@ class FaxSendService {
         }
         @chown($archived_pdf, 'asterisk');
 
-        // Convert PDF to Fax TIFF G4 format via Ghostscript (gs)
-        $gs_cmd = escapeshellarg(GS_BINARY) . " -q -dNOPAUSE -dBATCH -sDEVICE=tiffg4 -r204x196 -sOutputFile=" . escapeshellarg($archived_tif) . " " . escapeshellarg($archived_pdf) . " 2>&1";
+        // Convert PDF to Fax TIFF G4 format via Ghostscript (gs) with -dSAFER.
+        $gs_cmd = escapeshellarg(GS_BINARY) . " -q -dSAFER -dNOPAUSE -dBATCH -sDEVICE=tiffg4 -r204x196 -sOutputFile=" . escapeshellarg($archived_tif) . " " . escapeshellarg($archived_pdf) . " 2>&1";
         exec($gs_cmd, $output, $return_code);
 
         if (!(file_exists($archived_tif) && filesize($archived_tif) > 0)) {
+            @unlink($archived_pdf);
+            @unlink($archived_tif);
             return ['success' => false, 'error' => sprintf(t('srv_fax.err_tiff'), implode(" ", $output))];
         }
         @chown($archived_tif, 'asterisk');
@@ -223,24 +228,29 @@ class FaxSendService {
         return !str_contains((string) ($res['output'] ?? ''), 'There is no existence');
     }
 
+    /** Checks for the PDF magic header (%PDF-) within the first 1024 bytes. */
+    public static function hasPdfSignature(string $path): bool
+    {
+        $head = @file_get_contents($path, false, null, 0, 1024);
+        return is_string($head) && str_contains($head, '%PDF-');
+    }
+
     /**
-     * The active fax user a number belongs to, by login number or by a further number of theirs.
+     * The active fax user or fax unit a number belongs to.
      *
      * @return array<string, mixed>
      */
     private static function faxOwner(string $number): array
     {
-        return DBHelper::fetchOne(
-            "SELECT u.full_name, u.extension, u.cid_external, u.permission_group_id, u.outbound_group
-             FROM sys_users u LEFT JOIN sys_did_mappings m ON m.assigned_user_id = u.id AND m.is_active = 1
-             WHERE u.extension_type = 'fax' AND u.is_active = 1 AND (u.extension = ? OR m.did_extension = ?) LIMIT 1",
-            [$number, $number]
-        ) ?: [];
+        return FaxSettingsRepository::findActiveSenderIdentity($number);
     }
 
     private static function dialContextFor(string $senderExt): string
     {
-        $row = self::faxOwner($senderExt) ?: DBHelper::fetchOne('SELECT outbound_group FROM sys_users WHERE extension = ?', [$senderExt]);
+        $row = self::faxOwner($senderExt);
+        if (!isset($row['outbound_group']) || $row['outbound_group'] === null) {
+            $row = DBHelper::fetchOne('SELECT outbound_group FROM sys_users WHERE extension = ?', [$senderExt]) ?: [];
+        }
         $group = max(1, (int) ($row['outbound_group'] ?? 1));
         return $group > 1 ? "from-internal-desktop-{$group}" : 'from-internal-desktop';
     }
@@ -257,7 +267,6 @@ class FaxSendService {
         $max_retries = intval(getSystemSetting('fax_max_retries', '2'));
         $retry_time = intval(getSystemSetting('fax_retry_time', '60'));
         $wait_time = intval(getSystemSetting('fax_wait_time', '30'));
-        $trunk_name = AsteriskHelper::getPrimaryTrunkName();
 
         // Sender name shown in the fax header (the dialplan's FAXOPT(headerinfo)
         // appends to it) — ALWAYS the owner of the extension that really sends
@@ -265,23 +274,25 @@ class FaxSendService {
         // picked another fax unit; for a regular fax user senderExt is their
         // own extension anyway, same behaviour as the old code).
         $db = getDB();
-        $stmt = $db->prepare("SELECT full_name, cid_external, permission_group_id, outbound_group FROM sys_users WHERE extension = ?");
-        $stmt->execute([$senderExt]);
-        $sender_row = self::faxOwner($senderExt) ?: ($stmt->fetch(PDO::FETCH_ASSOC) ?: []);
-        // cid_external goes with the account's login number; another number of theirs is sent as itself.
-        if (isset($sender_row['extension']) && (string) $sender_row['extension'] !== (string) $senderExt) {
-            $sender_row['cid_external'] = '';
+        $sender_row = self::faxOwner($senderExt);
+        if ($sender_row === []) {
+            $stmt = $db->prepare("SELECT full_name, cid_external, permission_group_id, outbound_group FROM sys_users WHERE extension = ?");
+            $stmt->execute([$senderExt]);
+            $sender_row = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
         }
 
-        $perm_grp = (int)($sender_row['permission_group_id'] ?? 0);
-        $out_grp = max(1, (int)($sender_row['outbound_group'] ?? 1));
-        if (empty($sender_row) && !empty($_SESSION['user_id'])) {
+        $perm_grp = (int) ($sender_row['permission_group_id'] ?? 0);
+        $has_group = isset($sender_row['outbound_group']) && $sender_row['outbound_group'] !== null;
+        $out_grp = $has_group ? max(1, (int) $sender_row['outbound_group']) : 1;
+        if (!$has_group && !empty($_SESSION['user_id'])) {
             $uStmt = $db->prepare("SELECT permission_group_id, outbound_group FROM sys_users WHERE id = ?");
-            $uStmt->execute([(int)$_SESSION['user_id']]);
+            $uStmt->execute([(int) $_SESSION['user_id']]);
             $uRow = $uStmt->fetch(PDO::FETCH_ASSOC);
             if ($uRow) {
-                $perm_grp = (int)($uRow['permission_group_id'] ?? 0);
-                $out_grp = max(1, (int)($uRow['outbound_group'] ?? 1));
+                if ($perm_grp === 0) {
+                    $perm_grp = (int) ($uRow['permission_group_id'] ?? 0);
+                }
+                $out_grp = max(1, (int) ($uRow['outbound_group'] ?? 1));
             }
         }
         $dial_context = $out_grp > 1 ? "from-internal-desktop-{$out_grp}" : 'from-internal-desktop';

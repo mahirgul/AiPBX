@@ -134,4 +134,13 @@ MOCK;
             $db->rollBack();
         }
     }
+
+    public function testRemoteSchemeHandlingForSentViewAndDownloadApi(): void
+    {
+        $sentView = (string) file_get_contents(dirname(__DIR__, 2) . '/templates/views/fax_sent/index.php');
+        $this->assertStringContainsString("BucketFiles::isRemote(\$fax['pdf_path'])", $sentView, 'SFTP-archived sent faxes must stay downloadable');
+
+        $downloadApi = (string) file_get_contents(dirname(__DIR__, 2) . '/api/fax_download.php');
+        $this->assertStringContainsString("BucketFiles::passthru(\$fax['pdf_path'],", $downloadApi, 'download API must preserve scheme prefix (s3:/sftp:)');
+    }
 }

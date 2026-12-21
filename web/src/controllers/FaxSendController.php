@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../repositories/FaxInboxRepository.php';
+require_once __DIR__ . '/../repositories/FaxSettingsRepository.php';
 require_once __DIR__ . '/../services/FaxSendService.php';
 
 class FaxSendController extends BaseController
@@ -23,10 +24,18 @@ class FaxSendController extends BaseController
                 $settings['notice'] = mb_substr(trim((string) ($_POST['fax_cover_notice'] ?? '')), 0, 1000);
                 $settings['logo'] = !empty($_POST['fax_cover_logo']);
             }
+            $reqSender = preg_replace('/[^0-9]/', '', trim((string) ($_POST['sender_did'] ?? '')));
+            if ($user_role === 'admin' && $reqSender !== '' && FaxSettingsRepository::findActiveSenderIdentity($reqSender) !== []) {
+                $previewSender = $reqSender;
+            } elseif ($reqSender !== '' && in_array($reqSender, FaxInboxRepository::sendableNumbers((int) $user_id), true)) {
+                $previewSender = $reqSender;
+            } else {
+                $previewSender = FaxInboxRepository::sendableNumbers((int) $user_id)[0] ?? $user_ext;
+            }
             $png = FaxCoverService::previewPng(
                 FaxCoverService::fieldsFromPost($_POST),
                 $settings,
-                $user_ext,
+                (string) $previewSender,
                 (string) preg_replace('/[^0-9+]/', '', (string) ($_POST['dest_number'] ?? ''))
             );
             header('Content-Type: image/png');

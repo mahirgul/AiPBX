@@ -392,8 +392,9 @@ function buildGeneralDialplanConf(PDO $db): string {
     $conf .= " same => n,Set(FAXOPT(localstationid)={$fax_station_id}\${FAX_SENDER})\n";
     $conf .= " same => n,SendFAX(\${FAX_TIF_PATH},df)\n";
     $conf .= " same => n,Hangup()\n\n";
-    $conf .= "exten => h,1,NoOp(Outbound FAX Completed. Status=\${FAXOPT(status)})\n";
-    $conf .= " same => n,System(/usr/local/bin/process_outgoing_fax_result.sh \"\${FAX_ID}\" \"\${FAXOPT(status)}\" \"\${FAXOPT(error)}\" \"\${FAXOPT(pages)}\")\n\n";
+    $conf .= "exten => h,1,NoOp(Outbound FAX Completed. Status=\${FAXOPT(status)}, Pages=\${FAXOPT(pages)}, Error=\${FAXOPT(error)})\n";
+    $conf .= " same => n,Set(FAX_ERR=\${FILTER(A-Za-z0-9_ .:/,\${FAXOPT(error)}: \${FAXOPT(statusstr)})})\n";
+    $conf .= " same => n,System(/usr/local/bin/process_outgoing_fax_result.sh \"\${FAX_ID}\" \"\${FAXOPT(status)}\" \"\${FAX_ERR}\" \"\${FAXOPT(pages)}\")\n\n";
 
     // Pressing a DND / CF / QUEUE lamp key (see the hints above). ARG1 = kind,
     // ARG2 = extension. Only the extension's own devices may switch it.

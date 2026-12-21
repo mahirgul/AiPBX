@@ -66,7 +66,7 @@ session_write_close();
 $disposition = ($is_view ? 'inline' : 'attachment') . '; filename="fax_' . $fax_id . '.pdf"';
 if (BucketFiles::isRemote($fax['pdf_path'])) {
     $key = BucketFiles::keyIn($fax['pdf_path'], 'faxes');
-    if ($key === null || !BucketFiles::passthru($key, ['Content-Type' => 'application/pdf', 'Content-Disposition' => $disposition])) {
+    if ($key === null || !BucketFiles::passthru($fax['pdf_path'], ['Content-Type' => 'application/pdf', 'Content-Disposition' => $disposition])) {
         http_response_code(404);
         die(t('api.err_fax_file'));
     }
