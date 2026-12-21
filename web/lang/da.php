@@ -3566,6 +3566,8 @@ return [
     'srv_asterisk.err_rtp_min' => 'RTP-portintervallet skal være på mindst 100 porte (det begrænser antallet af samtidige opkald).',
     'srv_asterisk.err_rtp_overlap' => 'RTP-intervallet (%s-%s) overlapper coturns TURN-relayinterval (%s-%s)! Det ødelægger lydvejen for WebRTC. Vælg et andet interval.',
     'srv_asterisk.err_udptl_order' => 'UDPTL-slutporten skal være større end startporten!',
+    'srv_asterisk.err_udptl_rtp_overlap' => 'UDPTL-området (%s-%s) overlapper RTP-medieområdet (%s-%s)! Vælg et separat portområde til T.38-fax.',
+    'srv_asterisk.err_udptl_turn_overlap' => 'UDPTL-området (%s-%s) overlapper coturns TURN-relayområde (%s-%s)! Vælg et andet område.',
     'srv_asterisk.saved' => 'Alle avancerede PBX-indstillinger er gemt! Send dem fra siden Anvend, for at de træder i kraft.',
     'srv_asterisk.lang_restart' => 'Systemets standardsprog er ændret — Asterisk kræver en FULD genstart, før det træder i kraft (en genindlæsning er ikke nok); det kunne ikke gøres automatisk, så genstart Asterisk fra serveren.',
     'srv_asterisk.rtp_restart' => 'RTP-portintervallet er ændret — \'strictrtp\' træder i kraft med Anvend, men PORTINTERVALLET kræver en FULD genstart af Asterisk (portpuljen tildeles én gang, når modulet indlæses).',

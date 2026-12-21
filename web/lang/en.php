@@ -3569,6 +3569,8 @@ return [
     'srv_asterisk.err_rtp_min' => 'The RTP port range must be at least 100 ports (it limits concurrent calls).',
     'srv_asterisk.err_rtp_overlap' => 'The RTP range (%s-%s) overlaps coturn\'s TURN relay range (%s-%s)! This breaks the WebRTC audio path. Choose a different range.',
     'srv_asterisk.err_udptl_order' => 'The UDPTL end port must be greater than the start port!',
+    'srv_asterisk.err_udptl_rtp_overlap' => 'The UDPTL range (%s-%s) overlaps the RTP media range (%s-%s)! Choose a separate port range for T.38 fax.',
+    'srv_asterisk.err_udptl_turn_overlap' => 'The UDPTL range (%s-%s) overlaps coturn\'s TURN relay range (%s-%s)! Choose a different range.',
     'srv_asterisk.saved' => 'All advanced PBX settings saved! Send them from the Apply page to take effect.',
     'srv_asterisk.lang_restart' => 'The system default language changed — Asterisk needs a FULL restart for it to take effect (a reload is not enough); this could not be done automatically, please restart Asterisk from the server.',
     'srv_asterisk.rtp_restart' => 'The RTP port range changed — \'strictrtp\' takes effect with Apply, but the PORT RANGE needs a FULL Asterisk restart (the port pool is allocated once when the module loads).',

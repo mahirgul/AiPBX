@@ -3566,6 +3566,8 @@ return [
     'srv_asterisk.err_rtp_min' => 'RTP-portområdet må være minst 100 porter (det begrenser antall samtidige samtaler).',
     'srv_asterisk.err_rtp_overlap' => 'RTP-området (%s-%s) overlapper TURN-reléområdet til coturn (%s-%s)! Dette ødelegger lydbanen for WebRTC. Velg et annet område.',
     'srv_asterisk.err_udptl_order' => 'UDPTL-sluttporten må være større enn startporten!',
+    'srv_asterisk.err_udptl_rtp_overlap' => 'UDPTL-området (%s-%s) overlapper med RTP-medieområdet (%s-%s)! Velg et separat portområde for T.38-faks.',
+    'srv_asterisk.err_udptl_turn_overlap' => 'UDPTL-området (%s-%s) overlapper med coturns TURN-reléområde (%s-%s)! Velg et annet område.',
     'srv_asterisk.saved' => 'Alle avanserte PBX-innstillinger er lagret! Send dem fra siden Ta i bruk for at de skal tre i kraft.',
     'srv_asterisk.lang_restart' => 'Systemets standardspråk er endret – Asterisk må startes HELT på nytt for at det skal tre i kraft (en reload er ikke nok); dette kunne ikke gjøres automatisk, så start Asterisk på nytt fra serveren.',
     'srv_asterisk.rtp_restart' => 'RTP-portområdet er endret – \'strictrtp\' trer i kraft med Ta i bruk, men PORTOMRÅDET krever en FULL omstart av Asterisk (portpoolen tildeles én gang når modulen lastes).',

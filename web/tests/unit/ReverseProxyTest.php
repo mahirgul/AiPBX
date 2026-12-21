@@ -504,4 +504,19 @@ final class ReverseProxyTest extends TestCase
         $this->assertTrue(FirewallService::isProtected('8400-8500'), 'a range covering it is protected too');
         $this->assertFalse(FirewallService::isProtected('9443'), 'another free port is not');
     }
+
+    public function testPortsMatrixAndFirewallScriptsIncludeDynamicUdptlRange(): void
+    {
+        $ports = ReverseProxyService::portsMatrix(null, [4200, 4699]);
+        $byPort = [];
+        foreach ($ports as $p) {
+            $byPort[$p['port']] = $p;
+        }
+        $this->assertArrayHasKey('4200-4699', $byPort);
+        $this->assertTrue($byPort['4200-4699']['bypass'], 'UDPTL must bypass HTTP reverse proxy');
+
+        $this->assertStringContainsString('ufw allow 4200:4699/udp', ReverseProxyService::generateFirewallCommands('ufw', [], [4200, 4699]));
+        $this->assertStringContainsString('firewall-cmd --permanent --add-port=4200-4699/udp', ReverseProxyService::generateFirewallCommands('firewalld', [], [4200, 4699]));
+        $this->assertStringContainsString('iptables -A INPUT -p udp --dport 4200:4699 -j ACCEPT', ReverseProxyService::generateFirewallCommands('iptables', [], [4200, 4699]));
+    }
 }

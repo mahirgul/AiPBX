@@ -3566,6 +3566,8 @@ return [
     'srv_asterisk.err_rtp_min' => 'L\'intervallo di porte RTP deve comprendere almeno 100 porte (limita le chiamate contemporanee).',
     'srv_asterisk.err_rtp_overlap' => 'L\'intervallo RTP (%s-%s) si sovrappone all\'intervallo di relay TURN di coturn (%s-%s)! Questo compromette il percorso audio WebRTC. Scelga un intervallo diverso.',
     'srv_asterisk.err_udptl_order' => 'La porta UDPTL finale deve essere maggiore della porta iniziale!',
+    'srv_asterisk.err_udptl_rtp_overlap' => 'L\'intervallo UDPTL (%s-%s) si sovrappone all\'intervallo media RTP (%s-%s)! Scegli un intervallo di porte separato per il fax T.38.',
+    'srv_asterisk.err_udptl_turn_overlap' => 'L\'intervallo UDPTL (%s-%s) si sovrappone all\'intervallo relay TURN di coturn (%s-%s)! Scegli un intervallo diverso.',
     'srv_asterisk.saved' => 'Tutte le impostazioni avanzate del PBX sono state salvate! Le invii dalla pagina Applica perché abbiano effetto.',
     'srv_asterisk.lang_restart' => 'La lingua predefinita del sistema è cambiata: Asterisk richiede un riavvio COMPLETO perché abbia effetto (un reload non basta); non è stato possibile farlo automaticamente, riavvii Asterisk dal server.',
     'srv_asterisk.rtp_restart' => 'L\'intervallo di porte RTP è cambiato: \'strictrtp\' ha effetto con Applica, ma l\'INTERVALLO DI PORTE richiede un riavvio COMPLETO di Asterisk (il pool di porte viene allocato una sola volta al caricamento del modulo).',

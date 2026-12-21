@@ -3566,6 +3566,8 @@ return [
     'srv_asterisk.err_rtp_min' => 'Rozsah portů RTP musí zahrnovat alespoň 100 portů (omezuje počet souběžných hovorů).',
     'srv_asterisk.err_rtp_overlap' => 'Rozsah RTP (%s-%s) se překrývá s rozsahem TURN relay coturn (%s-%s)! To naruší zvukovou cestu WebRTC. Zvolte jiný rozsah.',
     'srv_asterisk.err_udptl_order' => 'Koncový port UDPTL musí být větší než počáteční port!',
+    'srv_asterisk.err_udptl_rtp_overlap' => 'Rozsah UDPTL (%s-%s) se překrývá s rozsahem RTP médií (%s-%s)! Zvolte oddělený rozsah portů pro T.38 fax.',
+    'srv_asterisk.err_udptl_turn_overlap' => 'Rozsah UDPTL (%s-%s) se překrývá s rozsahem TURN relay coturn (%s-%s)! Zvolte jiný rozsah.',
     'srv_asterisk.saved' => 'Všechna rozšířená nastavení ústředny byla uložena! Aby se projevila, odešlete je ze stránky Použít změny.',
     'srv_asterisk.lang_restart' => 'Výchozí jazyk systému se změnil — aby se změna projevila, je nutný ÚPLNÝ restart Asterisku (opětovné načtení nestačí); automaticky to nebylo možné provést, restartujte prosím Asterisk na serveru.',
     'srv_asterisk.rtp_restart' => 'Rozsah portů RTP se změnil — \'strictrtp\' se projeví po použití změn, ale ROZSAH PORTŮ vyžaduje ÚPLNÝ restart Asterisku (fond portů se přiděluje jednou při načtení modulu).',

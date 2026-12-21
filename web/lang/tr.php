@@ -3566,6 +3566,8 @@ return [
     'srv_asterisk.err_rtp_min' => 'RTP port aralığı en az 100 port olmalı (eşzamanlı çağrı sayısını sınırlar).',
     'srv_asterisk.err_rtp_overlap' => 'RTP aralığı (%s-%s) coturn\'ün TURN relay aralığıyla (%s-%s) çakışıyor! Bu, WebRTC ses yolunu bozar. Farklı bir aralık seçin.',
     'srv_asterisk.err_udptl_order' => 'UDPTL bitiş portu, başlangıç portundan büyük olmalı!',
+    'srv_asterisk.err_udptl_rtp_overlap' => 'UDPTL aralığı (%s-%s) RTP medya aralığıyla (%s-%s) çakışıyor! T.38 faks için ayrı bir port aralığı seçin.',
+    'srv_asterisk.err_udptl_turn_overlap' => 'UDPTL aralığı (%s-%s) coturn\'ün TURN relay aralığıyla (%s-%s) çakışıyor! Farklı bir aralık seçin.',
     'srv_asterisk.saved' => 'Tüm santral gelişmiş ayarları kaydedildi! Etkili olması için Uygula sayfasından gönderin.',
     'srv_asterisk.lang_restart' => 'Sistem varsayılan dili değişti — devreye girmesi için Asterisk\'in TAM yeniden başlatılması gerekiyor (sadece reload yetmez); bu otomatik yapılamadı, lütfen Asterisk\'i sunucudan yeniden başlatın.',
     'srv_asterisk.rtp_restart' => 'RTP port aralığı değişti — \'strictrtp\' Uygula ile devreye girer, ancak PORT ARALIĞI için Asterisk\'in TAM yeniden başlatılması gerekir (port havuzu modül yüklenirken bir kez ayrılıyor).',

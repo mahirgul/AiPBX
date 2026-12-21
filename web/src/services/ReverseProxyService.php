@@ -500,9 +500,35 @@ final class ReverseProxyService
     }
 
     /**
+     * Configured T.38 UDPTL port range (default 4100-4999).
+     *
+     * @param array{0: int, 1: int}|null $override
+     * @return array{0: int, 1: int}
+     */
+    public static function udptlRange(?array $override = null): array
+    {
+        if ($override !== null) {
+            $start = $override[0];
+            $end = $override[1];
+        } else {
+            try {
+                $start = (int) getSystemSetting('udptl_start', '4100');
+                $end = (int) getSystemSetting('udptl_end', '4999');
+            } catch (\Throwable $e) {
+                return [4100, 4999];
+            }
+        }
+        if ($start < 1024 || $start > 65534 || $end < 1025 || $end > 65535 || $end <= $start) {
+            return [4100, 4999];
+        }
+        return [$start, $end];
+    }
+
+    /**
      * Complete network ports matrix for AiPBX.
      *
      * @param ?int $portalPort the portal's own HTTPS port when it is not 443
+     * @param array{0: int, 1: int}|null $udptlRange optional T.38 UDPTL range override
      * @return list<array{
      *   port: string,
      *   proto: string,
@@ -512,8 +538,9 @@ final class ReverseProxyService
      *   description: string
      * }>
      */
-    public static function portsMatrix(?int $portalPort = null): array
+    public static function portsMatrix(?int $portalPort = null, ?array $udptlRange = null): array
     {
+        [$udptlStart, $udptlEnd] = self::udptlRange($udptlRange);
         $ports = [
             [
                 'port' => '5060',
@@ -538,6 +565,14 @@ final class ReverseProxyService
                 'scope' => 'Public / LAN',
                 'bypass' => true,
                 'description' => 'Real-time Transport Protocol streams for two-way audio and video calls.',
+            ],
+            [
+                'port' => "{$udptlStart}-{$udptlEnd}",
+                'proto' => 'UDP',
+                'service' => 'T.38 Fax (UDPTL)',
+                'scope' => 'Public / LAN',
+                'bypass' => true,
+                'description' => 'UDP Transport Layer (UDPTL) media ports for T.38 Fax over IP (PBX Settings → T.38 / UDPTL).',
             ],
             [
                 'port' => '80',
@@ -668,8 +703,9 @@ final class ReverseProxyService
      * Generate firewall configuration commands.
      *
      * @param list<int> $extraPorts additional TCP ports the portal is served on
+     * @param array{0: int, 1: int}|null $udptlRange optional T.38 UDPTL range override
      */
-    public static function generateFirewallCommands(string $tool = 'ufw', array $extraPorts = []): string
+    public static function generateFirewallCommands(string $tool = 'ufw', array $extraPorts = [], ?array $udptlRange = null): string
     {
         $extra = [];
         foreach ($extraPorts as $extraPort) {
@@ -679,20 +715,25 @@ final class ReverseProxyService
             }
         }
         ksort($extra);
+        $udptl = self::udptlRange($udptlRange);
         return match ($tool) {
-            'iptables' => self::generateIptablesRules(array_values($extra)),
-            'firewalld' => self::generateFirewalldRules(array_values($extra)),
-            default => self::generateUfwRules(array_values($extra)),
+            'iptables' => self::generateIptablesRules(array_values($extra), $udptl),
+            'firewalld' => self::generateFirewalldRules(array_values($extra), $udptl),
+            default => self::generateUfwRules(array_values($extra), $udptl),
         };
     }
 
-    /** @param list<int> $extra */
-    private static function generateUfwRules(array $extra = []): string
+    /**
+     * @param list<int> $extra
+     * @param array{0: int, 1: int} $udptl
+     */
+    private static function generateUfwRules(array $extra = [], array $udptl = [4100, 4999]): string
     {
         $extraRules = '';
         foreach ($extra as $port) {
             $extraRules .= "ufw allow {$port}/tcp comment 'AiPBX portal HTTPS (configured port)'\n";
         }
+        [$udptlStart, $udptlEnd] = $udptl;
         return <<<BASH
 #!/usr/bin/env bash
 # AiPBX UFW Firewall Rules Setup
@@ -714,8 +755,9 @@ ufw allow 5060/udp comment 'SIP Signaling UDP'
 ufw allow 5060/tcp comment 'SIP Signaling TCP'
 ufw allow 5061/tcp comment 'SIP-TLS Signaling TCP'
 
-# 4. RTP Audio / Video Media Range (Direct UDP)
+# 4. RTP Audio / Video & T.38 Fax Media Ranges (Direct UDP)
 ufw allow 10000:20000/udp comment 'AiPBX RTP Media Streams'
+ufw allow {$udptlStart}:{$udptlEnd}/udp comment 'AiPBX T.38 Fax (UDPTL)'
 
 # 5. WebRTC STUN / TURNS Relay
 ufw allow 3478/udp comment 'STUN / TURN UDP'
@@ -731,13 +773,17 @@ ufw status verbose
 BASH;
     }
 
-    /** @param list<int> $extra */
-    private static function generateFirewalldRules(array $extra = []): string
+    /**
+     * @param list<int> $extra
+     * @param array{0: int, 1: int} $udptl
+     */
+    private static function generateFirewalldRules(array $extra = [], array $udptl = [4100, 4999]): string
     {
         $extraRules = '';
         foreach ($extra as $port) {
             $extraRules .= "firewall-cmd --permanent --add-port={$port}/tcp\n";
         }
+        [$udptlStart, $udptlEnd] = $udptl;
         return <<<BASH
 #!/usr/bin/env bash
 # AiPBX firewalld Rules Setup (RHEL, Rocky, AlmaLinux, Fedora)
@@ -755,6 +801,7 @@ firewall-cmd --permanent --add-port=5060/udp
 firewall-cmd --permanent --add-port=5060/tcp
 firewall-cmd --permanent --add-port=5061/tcp
 firewall-cmd --permanent --add-port=10000-20000/udp
+firewall-cmd --permanent --add-port={$udptlStart}-{$udptlEnd}/udp
 
 # WebRTC STUN / TURN
 firewall-cmd --permanent --add-port=3478/udp
@@ -767,13 +814,17 @@ firewall-cmd --list-all
 BASH;
     }
 
-    /** @param list<int> $extra */
-    private static function generateIptablesRules(array $extra = []): string
+    /**
+     * @param list<int> $extra
+     * @param array{0: int, 1: int} $udptl
+     */
+    private static function generateIptablesRules(array $extra = [], array $udptl = [4100, 4999]): string
     {
         $extraRules = '';
         foreach ($extra as $port) {
             $extraRules .= "iptables -A INPUT -p tcp --dport {$port} -j ACCEPT\n";
         }
+        [$udptlStart, $udptlEnd] = $udptl;
         return <<<BASH
 #!/usr/bin/env bash
 # AiPBX iptables Stateful Firewall Rules
@@ -808,8 +859,9 @@ iptables -A INPUT -p udp --dport 5060 -j ACCEPT
 iptables -A INPUT -p tcp --dport 5060 -j ACCEPT
 iptables -A INPUT -p tcp --dport 5061 -j ACCEPT
 
-# RTP Media Streams (Direct UDP)
+# RTP Audio / Video & T.38 Fax Media Streams (Direct UDP)
 iptables -A INPUT -p udp --dport 10000:20000 -j ACCEPT
+iptables -A INPUT -p udp --dport {$udptlStart}:{$udptlEnd} -j ACCEPT
 
 # WebRTC STUN/TURN & WSS
 iptables -A INPUT -p udp --dport 3478 -j ACCEPT

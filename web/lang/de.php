@@ -3566,6 +3566,8 @@ return [
     'srv_asterisk.err_rtp_min' => 'Der RTP-Portbereich muss mindestens 100 Ports umfassen (er begrenzt die Anzahl gleichzeitiger Anrufe).',
     'srv_asterisk.err_rtp_overlap' => 'Der RTP-Bereich (%s-%s) überschneidet sich mit dem TURN-Relay-Bereich von coturn (%s-%s)! Das stört den WebRTC-Audiopfad. Wählen Sie einen anderen Bereich.',
     'srv_asterisk.err_udptl_order' => 'Der UDPTL-Endport muss größer als der Startport sein!',
+    'srv_asterisk.err_udptl_rtp_overlap' => 'Der UDPTL-Bereich (%s-%s) überschneidet sich mit dem RTP-Medienbereich (%s-%s)! Wählen Sie einen getrennten Portbereich für T.38-Fax.',
+    'srv_asterisk.err_udptl_turn_overlap' => 'Der UDPTL-Bereich (%s-%s) überschneidet sich mit dem TURN-Relay-Bereich von coturn (%s-%s)! Wählen Sie einen anderen Bereich.',
     'srv_asterisk.saved' => 'Alle erweiterten PBX-Einstellungen gespeichert! Senden Sie sie auf der Seite Übernehmen, damit sie wirksam werden.',
     'srv_asterisk.lang_restart' => 'Die Standardsprache des Systems wurde geändert — Asterisk benötigt einen VOLLSTÄNDIGEN Neustart, damit sie wirksam wird (ein Reload reicht nicht); dies konnte nicht automatisch erfolgen, bitte starten Sie Asterisk auf dem Server neu.',
     'srv_asterisk.rtp_restart' => 'Der RTP-Portbereich wurde geändert — \'strictrtp\' wird mit Übernehmen wirksam, der PORTBEREICH erfordert jedoch einen VOLLSTÄNDIGEN Asterisk-Neustart (der Portpool wird einmalig beim Laden des Moduls zugewiesen).',
