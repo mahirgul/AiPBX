@@ -107,6 +107,11 @@ class QueueHelper {
             'setqueuevar' => 'yes'
         ];
 
+        // Agent announcements moved out of queues.conf into the member Dial U()
+        // gosub (_AIPBX_AGENT_ANNOUNCE); drop any legacy row so setDetails()
+        // (upsert-only) cannot leave a stale announce= directive behind.
+        getDB()->prepare("DELETE FROM queues_details WHERE id = ? AND keyword = 'announce'")->execute([$q_name]);
+
         return self::setDetails($q_name, $defaults);
     }
 
