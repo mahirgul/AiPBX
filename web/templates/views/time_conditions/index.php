@@ -181,6 +181,10 @@
                                 </td>
                                 <td class="col-hide-mobile">
                                     <span class="badge badge-secondary"><?php echo implode(', ', $d_labels); ?></span>
+                                    <?php $dates_label = TimeGroupDates::label((string) ($tg['days_of_month'] ?? ''), (string) ($tg['months'] ?? ''), $month_names); ?>
+                                    <?php if ($dates_label !== ''): ?>
+                                        <span class="badge badge-info"><i class="fas fa-calendar-day"></i> <?php echo h($dates_label); ?></span>
+                                    <?php endif; ?>
                                 </td>
                                 <td class="col-hide-mobile">
                                     <?php if (!empty($h_arr)): ?>
@@ -388,6 +392,21 @@
                         <label class="tc-day-checkbox"><input type="checkbox" name="days[]" value="6" id="day_chk_6"> <?php echo t('tc.day_sat'); ?></label>
                         <label class="tc-day-checkbox"><input type="checkbox" name="days[]" value="7" id="day_chk_7"> <?php echo t('tc.day_sun'); ?></label>
                     </div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="modal_tg_days_of_month"><?php echo h(t('tc.field_days_of_month')); ?></label>
+                    <input type="text" name="days_of_month" id="modal_tg_days_of_month" class="form-control" maxlength="100" placeholder="<?php echo h(t('common.eg')); ?> 24,31 / 1-7">
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label"><?php echo h(t('tc.field_months')); ?></label>
+                    <div class="tc-days-grid">
+                        <?php for ($m = 1; $m <= 12; $m++): ?>
+                            <label class="tc-day-checkbox"><input type="checkbox" name="months[]" value="<?php echo $m; ?>" id="month_chk_<?php echo $m; ?>"> <?php echo h($month_names[$m]); ?></label>
+                        <?php endfor; ?>
+                    </div>
+                    <small class="u-hint"><?php echo h(t('tc.dates_help')); ?></small>
                 </div>
 
                 <div class="form-group">
