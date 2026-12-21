@@ -56,6 +56,8 @@ class FaxSettingsService {
         if ($did_id > 0) {
             $dept = DBHelper::fetchColumn("SELECT department_name FROM sys_did_mappings WHERE id = ?", [$did_id]);
             DBHelper::delete('sys_did_mappings', 'id', $did_id);
+            // The people on the unit's numbers: there is no foreign key to take them along.
+            getDB()->prepare('DELETE FROM pbx_fax_number_users WHERE did_mapping_id = ?')->execute([$did_id]);
             markPendingSync('general_dialplan', 'did_mapping', $did_id, "Fax unit: " . ($dept ?: $did_id) . " (deleted)", 'delete', $_SESSION['user_id'] ?? null);
             return ['success' => true, 'message' => t('srv_fax.dept_deleted')];
         }
