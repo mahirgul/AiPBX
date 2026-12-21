@@ -35,6 +35,22 @@ function callEventTrunks(): ?array
     }
 }
 
+/** @return array<string, string>|null extension => user's full name; null when the query fails */
+function callEventExtensionNames(): ?array
+{
+    try {
+        $rows = getDB()->query("SELECT extension, full_name FROM sys_users WHERE extension IS NOT NULL AND extension != '' AND is_active = 1")->fetchAll(PDO::FETCH_ASSOC);
+    } catch (Throwable $e) {
+        fwrite(STDERR, 'call_events: extension names refresh failed: ' . $e->getMessage() . "\n");
+        return null;
+    }
+    $names = [];
+    foreach ($rows as $r) {
+        $names[(string) $r['extension']] = mb_substr(trim((string) $r['full_name']), 0, 120);
+    }
+    return $names;
+}
+
 /** Verify cached PDO connection is alive (exit on lost DB so systemd restarts with a fresh connection). */
 function callEventEnsureDb(): bool
 {
@@ -187,6 +203,7 @@ if (!in_array('--daemon', $argv, true)) {
 
 $print = in_array('--print', $argv, true);
 $tracker = new CallEventTracker(callEventTrunks() ?? [], 'callEventContact');
+$tracker->setExtensionNames(callEventExtensionNames() ?? []);
 $backoff = 3;
 $refreshAt = time();
 for (;;) {
@@ -232,6 +249,10 @@ for (;;) {
                 PluginManager::resetCache();
             }
             $trunks = callEventTrunks();
+            $names = callEventExtensionNames();
+            if ($names !== null) {
+                $tracker->setExtensionNames($names); // a user renamed or given an extension
+            }
             if ($trunks !== null) {
                 $tracker->setTrunks($trunks); // a trunk added or renamed on the portal
             } elseif (!callEventEnsureDb()) {
