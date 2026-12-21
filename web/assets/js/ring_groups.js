@@ -7,6 +7,7 @@ function openCreateRgModal() {
     document.getElementById('modal_rg_name').value = '';
     document.getElementById('modal_rg_numbers').value = '';
     document.getElementById('modal_rg_strategy').value = 'ringall';
+    document.getElementById('modal_rg_member_filter').value = 'all';
     document.getElementById('modal_rg_timeout').value = '30';
     document.getElementById('modal_rg_cid_prefix').value = '';
     document.getElementById('modal_rg_record').checked = true;
@@ -23,6 +24,7 @@ function openEditRgModal(rg) {
     document.getElementById('modal_rg_name').value = rg.name || '';
     document.getElementById('modal_rg_numbers').value = rg.numbers_list || '';
     document.getElementById('modal_rg_strategy').value = rg.ring_strategy || 'ringall';
+    document.getElementById('modal_rg_member_filter').value = rg.member_filter || 'all';
     document.getElementById('modal_rg_timeout').value = rg.ring_timeout || 30;
     document.getElementById('modal_rg_cid_prefix').value = rg.cid_prefix || '';
     document.getElementById('modal_rg_record').checked = (rg.record_call == 1);

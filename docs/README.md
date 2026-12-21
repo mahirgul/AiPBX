@@ -35,6 +35,7 @@ Administrator documentation for AiPBX on Ubuntu Server 26.04 LTS or later on amd
 | 📤 [Outbound routes](outbound-routes.md) | Dial patterns, number manipulation, trunk failover, route groups, RFC 6442 / RFC 6443 Geolocation emergency headers |
 | 🎛️ [Outbound and inbound call normalization](call-normalization.md) | Rules for dialled numbers per device (mobile, desk, web), rules for incoming numbers per trunk, ready-made rules per country, E.164, SIP headers |
 | 📥 [Inbound routes (DIDs)](inbound-routes.md) | DID matching, destinations, fax DIDs |
+| 🔔 [Ring groups](ring-groups.md) | Ring several numbers at once, in turn or at random; who to ring (every member, not on a call, only idle) |
 | 🕘 [Time conditions and holidays](time-conditions.md) | Working hours, time groups, holiday calendars (typed in, `.ics` file or address) |
 | 🅿️ [Call parking](parking.md) | Park a call in a numbered slot and pick it up from any phone; BLF on slots |
 | 🏷️ [Call modifiers](call-modifiers.md) | Steps on a call's way: set the prompt language, prefix the caller name |
