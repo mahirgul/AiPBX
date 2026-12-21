@@ -35,6 +35,9 @@ final class CallEventTracker
     /** @var callable(string): ?array */
     private $lookup;
 
+    /** @var array<string, string> extension => the name of its user (agent_name) */
+    private array $extensionNames = [];
+
     /**
      * @param list<string> $trunkEndpoints PJSIP endpoint names of the trunks
      * @param callable(string): ?array $lookup caller number => address book contact or null
@@ -49,6 +52,12 @@ final class CallEventTracker
     public function setTrunks(array $trunkEndpoints): void
     {
         $this->trunks = array_fill_keys($trunkEndpoints, true);
+    }
+
+    /** @param array<string, string> $names extension => user's full name */
+    public function setExtensionNames(array $names): void
+    {
+        $this->extensionNames = $names;
     }
 
     /** Clear all tracked call state (e.g. on AMI reconnect). */
@@ -378,7 +387,10 @@ final class CallEventTracker
             $d['talk_seconds'] = $answered === null ? 0 : (int) ($c['ended_at'] - $answered);
             $d['outcome'] = $answered !== null ? 'answered' : (!empty($c['abandoned']) ? 'abandoned' : 'missed');
         }
-        return array_merge($d, $extra);
+        $d = array_merge($d, $extra);
+        // The name of the extension in agent_extension (its user's full name), for a CRM log entry.
+        $d['agent_name'] = (string) ($this->extensionNames[(string) $d['agent_extension']] ?? '');
+        return $d;
     }
 
     private static function cidName(string $name): string
