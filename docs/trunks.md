@@ -81,6 +81,11 @@ number had been dialled, so an [inbound route](inbound-routes.md) for it decides
 (extension, queue, IVR, recording, fax detection and so on). Usually this is the line's own number.
 Left empty, such calls are refused as "no matching inbound route".
 
+Other carriers send the trunk's own user instead of `s`: the **Authentication user** or the
+**From user** (the account the trunk registers with). If that number has no inbound route of its own
+(as sent, or after the DID trim and inbound normalization), AiPBX looks in the same headers. If
+it has one, that route is used as before.
+
 ## Limits
 
 Two limits per trunk (**Routing** tab), both for inbound and outbound calls together, 0 = none:
