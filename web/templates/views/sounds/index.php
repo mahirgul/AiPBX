@@ -1,3 +1,4 @@
+<?php use PBX\Destinations\DestinationRegistry; $ancDestCache = []; ?>
 <!-- One card: the page title, the tabs and the panes (like Time Plan). -->
 <div class="card tabbed-page">
     <?php echo uiPageHeader('fa-volume-up', t('sounds.title')); ?>
@@ -45,12 +46,13 @@
         <?php echo uiTableOpen([
             t('sounds.col_announcement'),
             ['label' => t('internal_number.col'), 'class' => 'col-hide-mobile'],
+            ['label' => t('sounds.col_after'), 'class' => 'col-hide-mobile'],
             ['label' => t('sounds.col_audio_file'), 'class' => 'col-hide-mobile'],
             ['label' => t('sounds.col_size_date'), 'class' => 'col-hide-mobile'],
             ['label' => '', 'class' => 'u-text-right'],
         ]); ?>
                     <?php if (empty($announcements)): ?>
-                        <?php echo uiTableEmptyRow(4, t('sounds.empty'), 'fa-volume-up'); ?>
+                        <?php echo uiTableEmptyRow(6, t('sounds.empty'), 'fa-volume-up'); ?>
                     <?php else: ?>
                         <?php foreach ($announcements as $anc):
                             $file_name = str_replace('custom/', '', $anc['audio_file']);
@@ -63,6 +65,15 @@
                                     <?php echo !empty($anc['internal_number'])
                                         ? '<span class="badge badge-info">' . htmlspecialchars($anc['internal_number']) . '</span>'
                                         : t('internal_number.none'); ?>
+                                </td>
+                                <td class="col-hide-mobile">
+                                    <?php
+                                        $pdType = (string) ($anc['post_dest_type'] ?? '');
+                                        $pdType = $pdType !== '' ? $pdType : 'hangup';
+                                        $pdMod = DestinationRegistry::getModule($pdType);
+                                        $pdLabel = DestinationRegistry::resolveLabel($pdType, ($anc['post_dest_id'] ?? '') !== '' ? $anc['post_dest_id'] : ($pdType === 'hangup' ? 'hangup' : ''), $ancDestCache);
+                                    ?>
+                                    <span class="badge <?php echo h(DestinationRegistry::badgeClassFor($pdType)); ?>"><?php echo h($pdMod ? $pdMod->getName() : $pdType); ?><?php echo $pdLabel !== null ? ': ' . h($pdLabel) : ''; ?></span>
                                 </td>
                                 <td>
                                     <span class="sound-badge u-pointer" onclick="playAnnouncement(<?php echo jsArg($file_name); ?>, <?php echo jsArg($anc['title']); ?>)">
@@ -371,6 +382,21 @@ window.SOUND_PACKS_PAGE = <?php echo json_encode($sound_packs + [
                 </div>
 
                 <div class="form-group">
+                    <label class="form-label"><?php echo h(t('sounds.field_after')); ?></label>
+                    <div class="u-d-grid u-gtc-1fr-1fr u-gap-12">
+                        <select name="post_dest_type" id="modal_post_dest_type" class="form-control" aria-label="<?php echo h(t('tc.field_dest_type')); ?>">
+                            <?php foreach ($dest_modules as $m): ?>
+                                <option value="<?php echo h($m['key']); ?>"><?php echo h($m['name']); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                        <select name="post_dest_id" id="modal_post_dest_id" class="form-control" aria-label="<?php echo h(t('tc.field_dest_id')); ?>">
+                            <option value=""><?php echo h(t('tc.loading')); ?></option>
+                        </select>
+                    </div>
+                    <small class="u-hint"><?php echo h(t('sounds.field_after_help')); ?></small>
+                </div>
+
+                <div class="form-group">
                     <label class="form-label" id="audio_file_label"><?php echo t('sounds.field_audio_file'); ?></label>
                     <input type="file" name="audio_file" id="modal_audio_file" class="form-control" accept=".wav,.gsm,.alaw,.ulaw,.mp3" required>
                     <small class="u-muted u-fs-11" id="audio_file_help"><?php echo t('sounds.field_audio_file_help'); ?></small>
@@ -516,5 +542,6 @@ window.SOUND_PACKS_PAGE = <?php echo json_encode($sound_packs + [
 </div>
 
 <script src="/assets/js/wavesurfer.min.js"></script>
+<script src="<?php echo asset('/assets/js/destinations_helper.js'); ?>"></script>
 <script src="<?php echo asset('/assets/js/sounds.js'); ?>"></script>
 <script src="<?php echo asset('/assets/js/sound_packs.js'); ?>"></script>

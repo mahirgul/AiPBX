@@ -18,6 +18,17 @@ up. The links live outside dpkg-owned files, so package upgrades keep them.
 Asterisk plays 8 kHz mono WAV (16-bit PCM). Uploads (announcements, IVR prompts, music on hold) may be
 WAV, MP3 or another common format and are converted to that on upload. directory are refused with a clear error message. Uploaded files with the same name as a shipped file are never overwritten by updates.
 
+## After the announcement
+
+An announcement used as a destination (inbound route, IVR option, time condition, internal number…) plays its
+audio and then goes to the destination chosen in **After the announcement** in its form: a time condition, an
+IVR, a queue, another announcement, or hang up (the default). Example: inbound route → announcement "Welcome" →
+time condition "Office hours"; the welcome is played once, before the hours are checked, instead of at the start
+of every branch. An announcement cannot go on to itself, and after four announcements in a row the call hangs up.
+
+Queue entry and periodic announcements, and hangup actions with an announcement, only play the audio: there the
+call stays in the queue or hangs up.
+
 ## AI-generated announcements and Hold Music
 
 When the `ai-tts` plugin is enabled, **Sounds → Announcements** provides a shortcut to

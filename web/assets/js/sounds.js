@@ -105,6 +105,7 @@ function openUploadSoundModal() {
     document.getElementById('modal_audio_file').required = true;
     document.getElementById('modal_audio_file').value = '';
     document.getElementById('audio_file_help').style.display = 'none';
+    setDestinationSelection('modal_post_dest_type', 'modal_post_dest_id', 'hangup', 'hangup');
 
     document.getElementById('modal_sound_submit').innerHTML = '<i class="fas fa-upload"></i> ' + __('js.sounds.upload') + '';
 
@@ -137,6 +138,8 @@ function openEditSoundModal(anc) {
     document.getElementById('modal_audio_file').required = false;
     document.getElementById('modal_audio_file').value = '';
     document.getElementById('audio_file_help').style.display = 'block';
+    const postType = anc.post_dest_type || 'hangup';
+    setDestinationSelection('modal_post_dest_type', 'modal_post_dest_id', postType, anc.post_dest_id || (postType === 'hangup' ? 'hangup' : ''));
 
     document.getElementById('modal_sound_submit').innerHTML = '<i class="fas fa-save"></i> ' + __('js.common.update') + '';
 
