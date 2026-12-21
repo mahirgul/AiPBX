@@ -507,16 +507,19 @@ function didlessHeaderLines(string $trunk, int $trimDigits, bool $allowOutbound,
 function trunkOwnUsers(array $trunk): array
 {
     $out = [];
+    // Asterisk's special extensions (start, invalid, timeouts, hangup, exception, operator,
+    // asterisk key, fax, talk) would take over the context's own handling, and exact extension
+    // names are matched case-insensitively inside a context.
+    $special = ['s', 'i', 't', 'h', 'e', 'o', 'a', 'fax', 'talk'];
     foreach (['auth_username', 'from_user'] as $field) {
         $user = trim((string) ($trunk[$field] ?? ''));
-        // Asterisk's special extensions (start, invalid, timeouts, hangup, exception, operator,
-        // asterisk key, fax, talk) would take over the context's own handling.
-        $special = ['s', 'i', 't', 'T', 'h', 'e', 'o', 'a', 'fax', 'talk'];
-        if ($user !== '' && !in_array($user, $special, true) && preg_match('/\A[A-Za-z0-9+*#]{1,40}\z/D', $user) === 1) {
-            $out[$user] = true;
+        $lower = strtolower($user);
+        if ($user !== '' && !in_array($lower, $special, true) && !isset($out[$lower])
+            && preg_match('/\A[A-Za-z0-9+*#]{1,40}\z/D', $user) === 1) {
+            $out[$lower] = $user;
         }
     }
-    return array_map('strval', array_keys($out));
+    return array_values($out);
 }
 
 /**

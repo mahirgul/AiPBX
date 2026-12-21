@@ -1,8 +1,8 @@
 #!/usr/bin/env php
 <?php
 /**
- * Live call events: listens to Asterisk's manager interface (127.0.0.1 only, call and agent
- * events, it sends no commands) and queues call.ringing / call.offered / call.answered /
+ * Live call events: listens to Asterisk's manager interface (127.0.0.1 only, call, agent and
+ * user events, it sends no commands) and queues call.ringing / call.offered / call.answered /
  * call.completed for webhooks and plugins (CallEventTracker has the rules).
  *
  * Usage: php web/bin/call_events.php --daemon [--print]   (systemd: aipbx-call-events.service)
@@ -255,7 +255,8 @@ for (;;) {
             }
             if ($trunks !== null) {
                 $tracker->setTrunks($trunks); // a trunk added or renamed on the portal
-            } elseif (!callEventEnsureDb()) {
+            }
+            if (($trunks === null || $names === null) && !callEventEnsureDb()) {
                 fclose($fp);
                 exit(1);
             }

@@ -840,8 +840,9 @@ SH;
     {
         $this->assertSame(['881000123', 'acme01'], trunkOwnUsers(['auth_username' => '881000123', 'from_user' => 'acme01']));
         $this->assertSame(['881000123'], trunkOwnUsers(['auth_username' => '881000123', 'from_user' => '881000123']));
+        $this->assertSame(['Acme01'], trunkOwnUsers(['auth_username' => 'Acme01', 'from_user' => 'acme01']));
         $this->assertSame([], trunkOwnUsers(['auth_username' => 's', 'from_user' => '']));
-        foreach (['h', 'i', 't', 'T', 'e', 'o', 'a', 'fax', 'talk'] as $special) {
+        foreach (['S', 'h', 'H', 'i', 't', 'T', 'e', 'o', 'a', 'fax', 'FAX', 'talk', 'TALK'] as $special) {
             $this->assertSame([], trunkOwnUsers(['auth_username' => $special]), "{$special} is Asterisk's own extension");
         }
         $this->assertSame([], trunkOwnUsers(['auth_username' => "a,b\nexten => x", 'from_user' => '_X.']));
