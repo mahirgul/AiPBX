@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../helpers.php';
 require_once __DIR__ . '/../services/HolidayCalendarService.php';
+require_once __DIR__ . '/../services/TimeGroupDates.php';
 
 use PBX\Destinations\DestinationRegistry;
 
@@ -40,6 +41,8 @@ class TimeConditionController extends BaseController
         $tg_map = TimeConditionRepository::timeGroupMap($time_groups);
         $modules = DestinationRegistry::getModuleList();
         $day_names = [1 => t('tc.day_mon'), 2 => t('tc.day_tue'), 3 => t('tc.day_wed'), 4 => t('tc.day_thu'), 5 => t('tc.day_fri'), 6 => t('tc.day_sat'), 7 => t('tc.day_sun')];
+        $month_names = [1 => t('tc.month_1'), 2 => t('tc.month_2'), 3 => t('tc.month_3'), 4 => t('tc.month_4'), 5 => t('tc.month_5'), 6 => t('tc.month_6'),
+            7 => t('tc.month_7'), 8 => t('tc.month_8'), 9 => t('tc.month_9'), 10 => t('tc.month_10'), 11 => t('tc.month_11'), 12 => t('tc.month_12')];
 
         $page_title = t('tc.title');
         static::renderPage('time_conditions/index', [
@@ -48,6 +51,7 @@ class TimeConditionController extends BaseController
             'tg_map' => $tg_map,
             'modules' => $modules,
             'day_names' => $day_names,
+            'month_names' => $month_names,
             'holiday_calendars' => HolidayCalendarService::all(),
         ], ['title' => $page_title] + $notices);
     }

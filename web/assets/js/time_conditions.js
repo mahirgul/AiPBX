@@ -150,6 +150,7 @@ function openCreateTgModal() {
         const chk = document.getElementById('day_chk_' + i);
         if (chk) chk.checked = (i <= 5);
     }
+    tgSetDates('', '');
 
     UIHelper.openOverlayModal('tgModal');
 }
@@ -182,12 +183,33 @@ function openEditTgModal(tg) {
         const chk = document.getElementById('day_chk_' + i);
         if (chk) chk.checked = daysArr.includes(String(i));
     }
+    tgSetDates(tg.days_of_month || '', tg.months || '');
 
     UIHelper.openOverlayModal('tgModal');
 }
 
 function closeTgModal() {
     UIHelper.closeOverlayModal('tgModal');
+}
+
+/** Time group modal: days of the month ("24,31") and the month boxes ("12" or a range such as "11-2"). */
+function tgSetDates(days, months) {
+    const dom = document.getElementById('modal_tg_days_of_month');
+    if (dom) dom.value = String(days || '').split(',').filter(Boolean).join(', ');
+    const on = new Set();
+    String(months || '').split(',').filter(Boolean).forEach(function (part) {
+        const ends = part.split('-').map(function (n) { return parseInt(n, 10); });
+        const a = ends[0], b = ends.length > 1 ? ends[1] : ends[0];
+        if (!(a >= 1 && a <= 12 && b >= 1 && b <= 12)) return;
+        for (let m = a, guard = 0; guard < 12; m = (m % 12) + 1, guard++) {
+            on.add(m);
+            if (m === b) break;
+        }
+    });
+    for (let m = 1; m <= 12; m++) {
+        const chk = document.getElementById('month_chk_' + m);
+        if (chk) chk.checked = on.has(m);
+    }
 }
 
 /** Time group modal: tick the holiday calendars the group uses ("1,3"). */
