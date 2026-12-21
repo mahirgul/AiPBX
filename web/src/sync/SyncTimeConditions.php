@@ -4,6 +4,7 @@
  */
 
 require_once __DIR__ . '/ConfWriter.php';
+require_once __DIR__ . '/../services/TimeGroupDates.php';
 
 function syncTimeCondition($tc_id) {
     // Unlike the other domains, every time condition writes ITS OWN file
@@ -104,9 +105,23 @@ function __syncTimeConditionBody($tc_id) {
             }
         }
 
+        // Optional dates that repeat every year (24 & 31 of December…). Stored
+        // normalized by the service; anything else in the row is ignored.
+        $mdays_str = '*';
+        $months_str = '*';
+        try {
+            $mdays_str = TimeGroupDates::asteriskDays(TimeGroupDates::normalizeDays((string) ($tg['days_of_month'] ?? '')));
+            $months_str = TimeGroupDates::asteriskMonths(TimeGroupDates::normalizeMonths((string) ($tg['months'] ?? '')));
+        } catch (\InvalidArgumentException $e) {
+            // A row edited by hand: never write it to the dialplan; the group then matches no date.
+            continue;
+        }
+
         $resolved_rules[] = [
             'time' => "{$t_start}-{$t_end}",
             'days' => $days_str,
+            'mdays' => $mdays_str,
+            'months' => $months_str,
             'match_dest_type' => $rd['match_dest_type'],
             'match_dest_id' => $rd['match_dest_id'] ?? ''
         ];
@@ -141,7 +156,7 @@ function __syncTimeConditionBody($tc_id) {
 
     $tzSuffix = $tz !== '' ? ",{$tz}" : '';
     foreach ($resolved_rules as $i => $r) {
-        $conf .= " same => n,GotoIfTime({$r['time']},{$r['days']},*,*{$tzSuffix}?tc_rule_{$i})\n";
+        $conf .= " same => n,GotoIfTime({$r['time']},{$r['days']},{$r['mdays']},{$r['months']}{$tzSuffix}?tc_rule_{$i})\n";
     }
     $conf .= " same => n,Goto(tc_nomatch)\n\n";
 
