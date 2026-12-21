@@ -330,7 +330,16 @@ class FaxSettingsService {
     {
         $db = getDB();
         $db->prepare("DELETE f FROM pbx_fax_number_users f JOIN sys_users u ON u.id = f.user_id WHERE f.did_mapping_id = ? AND COALESCE(u.extension_type, 'sip') <> 'fax'")->execute([$mappingId]);
-        $add = $db->prepare('INSERT INTO pbx_fax_number_users (did_mapping_id, user_id, mail) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE mail = VALUES(mail)');
+        self::addMappingLinked($mappingId, $linked, $mail);
+    }
+
+    /** Adds linked portal users to a mapping without wiping users already on a shared number. @param list<int> $linked */
+    private static function addMappingLinked(int $mappingId, array $linked, int $mail): void
+    {
+        if ($linked === []) {
+            return;
+        }
+        $add = getDB()->prepare('INSERT INTO pbx_fax_number_users (did_mapping_id, user_id, mail) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE mail = VALUES(mail)');
         foreach ($linked as $id) {
             $add->execute([$mappingId, $id, $mail]);
         }
@@ -348,6 +357,10 @@ class FaxSettingsService {
         $db = getDB();
         if ($mappingId > 0) {
             $first = array_shift($numbers);
+            $conflict = DBHelper::fetchOne('SELECT id, department_name FROM sys_did_mappings WHERE did_extension = ? AND id <> ? LIMIT 1', [$first, $mappingId]);
+            if ($conflict) {
+                throw new \Exception(sprintf(t('internal_number.err_used_choose'), $first, (string) ($conflict['department_name'] ?: $first)));
+            }
             $db->prepare('UPDATE sys_did_mappings SET department_name = ?, notification_email = ?, did_extension = ?, is_active = ? WHERE id = ?')->execute([$name, $email, $first, $active, $mappingId]);
             self::setMappingLinked($mappingId, $linked, $linkedMail);
         }
@@ -356,8 +369,11 @@ class FaxSettingsService {
             if ($existing === 0) {
                 $db->prepare('INSERT INTO sys_did_mappings (department_name, notification_email, did_extension, is_active) VALUES (?, ?, ?, ?)')->execute([$name, $email, $number, $active]);
                 $existing = (int) $db->lastInsertId();
+                self::setMappingLinked($existing, $linked, $linkedMail);
+            } else {
+                // Number already exists on another unit/user: merge new linked users without wiping existing ones.
+                self::addMappingLinked($existing, $linked, $linkedMail);
             }
-            self::setMappingLinked($existing, $linked, $linkedMail);
         }
         $uid = $_SESSION['user_id'] ?? null;
         markPendingSync('general_dialplan', 'did_mapping', $mappingId, "Fax unit: {$name}", $mappingId > 0 ? 'update' : 'create', $uid);
@@ -370,9 +386,9 @@ class FaxSettingsService {
     {
         $db = getDB();
         $db->exec('DELETE m FROM sys_did_mappings m LEFT JOIN pbx_fax_number_users f ON f.did_mapping_id = m.id WHERE f.user_id IS NULL AND m.assigned_user_id IS NOT NULL');
-        // assigned_user_id keeps naming a user of the number, for what still reads it.
+        // assigned_user_id keeps naming a user of the number, preferring an active fax user.
         $faxUsers = "SELECT %s FROM pbx_fax_number_users f JOIN sys_users u ON u.id = f.user_id AND u.extension_type = 'fax' WHERE f.did_mapping_id = m.id";
-        $db->exec('UPDATE sys_did_mappings m SET m.assigned_user_id = (' . sprintf($faxUsers, 'MIN(f.user_id)') . ') WHERE EXISTS (SELECT 1 FROM pbx_fax_number_users f WHERE f.did_mapping_id = m.id)');
+        $db->exec('UPDATE sys_did_mappings m SET m.assigned_user_id = COALESCE((' . sprintf($faxUsers, 'MIN(f.user_id)') . ' AND u.is_active = 1), (' . sprintf($faxUsers, 'MIN(f.user_id)') . ')) WHERE EXISTS (SELECT 1 FROM pbx_fax_number_users f WHERE f.did_mapping_id = m.id)');
         $db->exec('UPDATE sys_did_mappings m SET m.is_active = EXISTS (' . sprintf($faxUsers, '1') . ' AND u.is_active = 1) WHERE EXISTS (' . sprintf($faxUsers, '1') . ')');
         if ($userId !== null) {
             $db->prepare('UPDATE sys_did_mappings m JOIN pbx_fax_number_users f ON f.did_mapping_id = m.id SET m.department_name = ?, m.notification_email = ?

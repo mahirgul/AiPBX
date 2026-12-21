@@ -450,12 +450,23 @@ final class HealthChecks
     private static function faxQueue(): array
     {
         $db = getDB();
-        $n = (int) $db->query("SELECT COUNT(*) FROM fax_sent WHERE status = 'PENDING' AND created_at < NOW() - INTERVAL 1 HOUR")->fetchColumn();
-        if ($n > 0) {
-            return ['warn', sprintf(t('health.msg_fax_stuck'), $n)];
+        $stuckOut = (int) $db->query("SELECT COUNT(*) FROM fax_sent WHERE status = 'PENDING' AND created_at < NOW() - INTERVAL 1 HOUR")->fetchColumn();
+        $failedOut = (int) $db->query("SELECT COUNT(*) FROM fax_sent WHERE status = 'FAILED' AND created_at > NOW() - INTERVAL 1 DAY")->fetchColumn();
+        $okIn = (int) $db->query("SELECT COUNT(*) FROM fax_received WHERE status = 'SUCCESS' AND received_at > NOW() - INTERVAL 1 DAY")->fetchColumn();
+        $failedIn = (int) $db->query("SELECT COUNT(*) FROM fax_received WHERE status <> 'SUCCESS' AND received_at > NOW() - INTERVAL 1 DAY")->fetchColumn();
+        return self::faxQueueStatus($stuckOut, $failedOut, $okIn, $failedIn);
+    }
+
+    /** @return array{0: string, 1: string} Pure: fax queue and 24h inbound counts -> status. */
+    public static function faxQueueStatus(int $stuckOut, int $failedOut24h, int $okIn24h = 0, int $failedIn24h = 0): array
+    {
+        if ($stuckOut > 0) {
+            return ['warn', sprintf(t('health.msg_fax_stuck'), $stuckOut)];
         }
-        $failed = (int) $db->query("SELECT COUNT(*) FROM fax_sent WHERE status = 'FAILED' AND created_at > NOW() - INTERVAL 1 DAY")->fetchColumn();
-        return ['ok', sprintf(t('health.msg_fax_ok'), $failed)];
+        if ($failedIn24h >= 5 && $okIn24h === 0) {
+            return ['warn', sprintf(t('health.msg_fax_rx_failing'), $failedIn24h)];
+        }
+        return ['ok', sprintf(t('health.msg_fax_ok'), $failedOut24h)];
     }
 
     private static function vpn(): array

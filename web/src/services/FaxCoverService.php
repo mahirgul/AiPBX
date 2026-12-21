@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/text_fax_helper.php';
+require_once dirname(__DIR__) . '/repositories/FaxSettingsRepository.php';
 
 /**
  * The cover page of a sent fax: one template for the whole organisation, set on the Fax Units page.
@@ -179,9 +180,12 @@ final class FaxCoverService
     }
 
     /** @return array{name: string, number: string, to_number: string, date: string, pages: int} */
-    private static function facts(string $senderExt, string $toNumber, int $pages): array
+    public static function factsForSender(string $senderExt, string $toNumber, int $pages): array
     {
-        $row = DBHelper::fetchOne('SELECT full_name, cid_external FROM sys_users WHERE extension = ? LIMIT 1', [$senderExt]) ?: [];
+        $row = FaxSettingsRepository::findActiveSenderIdentity($senderExt);
+        if ($row === []) {
+            $row = DBHelper::fetchOne('SELECT full_name, cid_external FROM sys_users WHERE extension = ? LIMIT 1', [$senderExt]) ?: [];
+        }
         return [
             'name' => (string) ($row['full_name'] ?? ''),
             'number' => (string) (($row['cid_external'] ?? '') ?: $senderExt),
@@ -189,6 +193,12 @@ final class FaxCoverService
             'date' => formatDateTime(),
             'pages' => $pages,
         ];
+    }
+
+    /** @return array{name: string, number: string, to_number: string, date: string, pages: int} */
+    private static function facts(string $senderExt, string $toNumber, int $pages): array
+    {
+        return self::factsForSender($senderExt, $toNumber, $pages);
     }
 
     /** Pages of a PDF, counted the way the fax itself will be: by making the image. */

@@ -49,8 +49,13 @@ fi
 # Backslashes are dropped too: MariaDB treats \' as an escape, which would break the '' doubling.
 # A delivered fax has no error: when the far end hangs up first, Asterisk still
 # reports HANGUP here, and the Sent Faxes page would show it as the detail.
-if [ "$STATUS" = "SUCCESS" ]; then ERROR_MSG=""; fi
-ESCAPED_ERR=$(printf '%s' "$ERROR_MSG" | tr -d '\r\n\\' | sed "s/'/''/g")
+# The dialplan sends "<error>: <statusstr>": strip empty halves and duplicate words.
+ERROR_MSG="$(printf '%s' "$ERROR_MSG" | tr -d '\r\n\\' | cut -c1-250)"
+ERROR_MSG="${ERROR_MSG#: }"
+ERROR_MSG="${ERROR_MSG%: }"
+[[ "$ERROR_MSG" =~ ^([^:]+):\ (.+)$ && "${BASH_REMATCH[1]}" == "${BASH_REMATCH[2]}" ]] && ERROR_MSG="${BASH_REMATCH[1]}"
+if [ "$ST" = "SUCCESS" ]; then ERROR_MSG=""; fi
+ESCAPED_ERR=$(printf '%s' "$ERROR_MSG" | sed "s/'/''/g")
 
 # The password goes in the environment, not on the command line: -p<password> was visible to everyone in `ps`.
 export MYSQL_PWD="${DB_PASS}"

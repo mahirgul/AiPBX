@@ -266,6 +266,16 @@ CONTACTS;
         $this->assertSame('ok', $status3);
     }
 
+    public function testFaxQueueStatusWarnsOnRepeatedInboundFailuresWithoutSuccess(): void
+    {
+        $this->assertSame('warn', HealthChecks::faxQueueStatus(1, 0, 0, 0)[0]);
+        [$stWarn, $msgWarn] = HealthChecks::faxQueueStatus(0, 0, 0, 5);
+        $this->assertSame('warn', $stWarn);
+        $this->assertStringContainsString('5', $msgWarn);
+        $this->assertSame('ok', HealthChecks::faxQueueStatus(0, 0, 1, 5)[0]);
+        $this->assertSame('ok', HealthChecks::faxQueueStatus(0, 0, 0, 4)[0]);
+    }
+
     public function testUnknownCheckReturnsFail(): void
     {
         [$status, $msg] = HealthChecks::run('zz_cov_nonexistent_check');
