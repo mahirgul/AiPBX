@@ -66,8 +66,8 @@ final class NatDiagnosticsService
     {
         $byPort = [];
         foreach ($transports as $t) {
-            $port = (int) ($t['port'] ?? 0);
-            $proto = strtolower((string) ($t['protocol'] ?? ''));
+            $port = $t['port'];
+            $proto = strtolower($t['protocol']);
             if ($port < 1 || $port > 65535 || !in_array($proto, ['udp', 'tcp', 'tls'], true)) {
                 continue;
             }
