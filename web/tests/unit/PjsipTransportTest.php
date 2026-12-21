@@ -276,4 +276,22 @@ final class PjsipTransportTest extends TestCase
             }
         }
     }
+
+    public function testUdptlRangeRejectsOrderAndRtpOrTurnOverlap(): void
+    {
+        $this->assertNull(AsteriskSettingsService::udptlRangeError(4100, 4999, 10000, 12999));
+        $this->assertNotNull(AsteriskSettingsService::udptlRangeError(5000, 5000, 10000, 12999), 'end must exceed start');
+        $this->assertNotNull(AsteriskSettingsService::udptlRangeError(9500, 10050, 10000, 12999), 'overlap with RTP must be refused');
+        $this->assertNotNull(AsteriskSettingsService::udptlRangeError(13400, 13600, 10000, 12999), 'overlap with coturn TURN must be refused');
+
+        $res = AsteriskSettingsService::saveSettings([
+            'csrf_token' => getCSRFToken(),
+            'rtp_start' => '10000',
+            'rtp_end' => '12999',
+            'udptl_start' => '12500',
+            'udptl_end' => '13100',
+        ]);
+        $this->assertFalse($res['success']);
+        $this->assertStringContainsString('12500-13100', (string) ($res['error'] ?? ''));
+    }
 }

@@ -3566,6 +3566,8 @@ return [
     'srv_asterisk.err_rtp_min' => 'Intervalul de porturi RTP trebuie să conțină cel puțin 100 de porturi (limitează apelurile simultane).',
     'srv_asterisk.err_rtp_overlap' => 'Intervalul RTP (%s-%s) se suprapune cu intervalul releului TURN al coturn (%s-%s)! Acest lucru întrerupe calea audio WebRTC. Alegeți un alt interval.',
     'srv_asterisk.err_udptl_order' => 'Portul final UDPTL trebuie să fie mai mare decât portul de început!',
+    'srv_asterisk.err_udptl_rtp_overlap' => 'Intervalul UDPTL (%s-%s) se suprapune cu intervalul media RTP (%s-%s)! Alegeți un interval de porturi separat pentru fax T.38.',
+    'srv_asterisk.err_udptl_turn_overlap' => 'Intervalul UDPTL (%s-%s) se suprapune cu intervalul de releu TURN al coturn (%s-%s)! Alegeți un alt interval.',
     'srv_asterisk.saved' => 'Toate setările avansate PBX au fost salvate! Trimiteți-le din pagina Aplicare pentru a intra în vigoare.',
     'srv_asterisk.lang_restart' => 'Limba implicită a sistemului s-a schimbat — Asterisk necesită o repornire COMPLETĂ pentru ca modificarea să intre în vigoare (o reîncărcare nu este suficientă); acest lucru nu a putut fi făcut automat, vă rugăm să reporniți Asterisk de pe server.',
     'srv_asterisk.rtp_restart' => 'Intervalul de porturi RTP s-a schimbat — \'strictrtp\' intră în vigoare prin Aplicare, dar INTERVALUL DE PORTURI necesită o repornire COMPLETĂ a Asterisk (fondul de porturi este alocat o singură dată la încărcarea modulului).',

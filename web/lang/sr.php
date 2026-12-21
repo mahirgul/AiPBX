@@ -3566,6 +3566,8 @@ return [
     'srv_asterisk.err_rtp_min' => 'Opseg RTP portova mora obuhvatati najmanje 100 portova (ograničava broj istovremenih poziva).',
     'srv_asterisk.err_rtp_overlap' => 'RTP opseg (%s-%s) preklapa se sa coturn TURN relay opsegom (%s-%s)! To prekida audio putanju za WebRTC. Izaberite drugi opseg.',
     'srv_asterisk.err_udptl_order' => 'Krajnji UDPTL port mora biti veći od početnog porta!',
+    'srv_asterisk.err_udptl_rtp_overlap' => 'UDPTL опсег (%s-%s) се преклапа са RTP медијским опсегом (%s-%s)! Изаберите засебан опсег портова за T.38 факс.',
+    'srv_asterisk.err_udptl_turn_overlap' => 'UDPTL опсег (%s-%s) се преклапа са coturn TURN релејним опсегом (%s-%s)! Изаберите други опсег.',
     'srv_asterisk.saved' => 'Sva napredna PBX podešavanja su sačuvana! Pošaljite ih sa stranice Primena da bi stupila na snagu.',
     'srv_asterisk.lang_restart' => 'Podrazumevani jezik sistema je promenjen — Asterisk zahteva POTPUNO ponovno pokretanje da bi promena stupila na snagu (ponovno učitavanje nije dovoljno); to nije bilo moguće uraditi automatski, ponovo pokrenite Asterisk na serveru.',
     'srv_asterisk.rtp_restart' => 'Opseg RTP portova je promenjen — \'strictrtp\' stupa na snagu primenom, ali OPSEG PORTOVA zahteva POTPUNO ponovno pokretanje Asterisk-a (skup portova se dodeljuje jednom, pri učitavanju modula).',

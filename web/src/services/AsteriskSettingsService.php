@@ -302,8 +302,9 @@ class AsteriskSettingsService {
         // --- T.38 UDPTL (fax media) settings ----------------------------------
         $udptl_start = max(1024, min(65534, intval($post['udptl_start'] ?? 4100)));
         $udptl_end   = max(1025, min(65535, intval($post['udptl_end'] ?? 4999)));
-        if ($udptl_end <= $udptl_start) {
-            return ['success' => false, 'error' => t('srv_asterisk.err_udptl_order')];
+        $udptl_error = self::udptlRangeError($udptl_start, $udptl_end, $rtp_start, $rtp_end, $coturn_start, $coturn_end);
+        if ($udptl_error !== null) {
+            return ['success' => false, 'error' => $udptl_error];
         }
         $new_settings['udptl_start']       = (string) $udptl_start;
         $new_settings['udptl_end']         = (string) $udptl_end;
@@ -442,6 +443,29 @@ class AsteriskSettingsService {
             writeAuditLog('asterisk_settings', 'logger', 'rotate', 'Triggered Asterisk logger rotate', 'update', $_SESSION['user_id'] ?? null);
         }
         return ['success' => $res['success'], 'message' => t('asterisk_settings.logs_rotated')];
+    }
+
+    /**
+     * Validates that the T.38 UDPTL range is ordered and does not overlap RTP or coturn TURN ports.
+     */
+    public static function udptlRangeError(
+        int $udptlStart,
+        int $udptlEnd,
+        int $rtpStart,
+        int $rtpEnd,
+        int $coturnStart = 13479,
+        int $coturnEnd = 14999
+    ): ?string {
+        if ($udptlEnd <= $udptlStart) {
+            return t('srv_asterisk.err_udptl_order');
+        }
+        if ($udptlStart <= $rtpEnd && $udptlEnd >= $rtpStart) {
+            return sprintf(t('srv_asterisk.err_udptl_rtp_overlap'), $udptlStart, $udptlEnd, $rtpStart, $rtpEnd);
+        }
+        if ($udptlStart <= $coturnEnd && $udptlEnd >= $coturnStart) {
+            return sprintf(t('srv_asterisk.err_udptl_turn_overlap'), $udptlStart, $udptlEnd, $coturnStart, $coturnEnd);
+        }
+        return null;
     }
 
     public static function checkSipDebugExpiry(): void

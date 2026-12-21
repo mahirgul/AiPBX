@@ -3566,6 +3566,8 @@ return [
     'srv_asterisk.err_rtp_min' => 'El rango de puertos RTP debe tener al menos 100 puertos (limita las llamadas simultáneas).',
     'srv_asterisk.err_rtp_overlap' => '¡El rango RTP (%s-%s) se solapa con el rango de relay TURN de coturn (%s-%s)! Esto interrumpe el audio de WebRTC. Elija otro rango.',
     'srv_asterisk.err_udptl_order' => '¡El puerto UDPTL final debe ser mayor que el puerto inicial!',
+    'srv_asterisk.err_udptl_rtp_overlap' => '¡El rango UDPTL (%s-%s) se solapa con el rango multimedia RTP (%s-%s)! Elija un rango de puertos separado para el fax T.38.',
+    'srv_asterisk.err_udptl_turn_overlap' => '¡El rango UDPTL (%s-%s) se solapa con el rango de retransmisión TURN de coturn (%s-%s)! Elija un rango diferente.',
     'srv_asterisk.saved' => '¡Se ha guardado toda la configuración avanzada de la centralita! Envíela desde la página Aplicar para que surta efecto.',
     'srv_asterisk.lang_restart' => 'Ha cambiado el idioma predeterminado del sistema: Asterisk necesita un reinicio COMPLETO para que surta efecto (no basta con recargar); no se ha podido hacer automáticamente, reinicie Asterisk desde el servidor.',
     'srv_asterisk.rtp_restart' => 'Ha cambiado el rango de puertos RTP: \'strictrtp\' surte efecto con Aplicar, pero el RANGO DE PUERTOS requiere un reinicio COMPLETO de Asterisk (el conjunto de puertos se asigna una sola vez al cargar el módulo).',

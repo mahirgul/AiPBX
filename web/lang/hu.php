@@ -3566,6 +3566,8 @@ return [
     'srv_asterisk.err_rtp_min' => 'Az RTP porttartománynak legalább 100 portosnak kell lennie (ez korlátozza az egyidejű hívások számát).',
     'srv_asterisk.err_rtp_overlap' => 'Az RTP-tartomány (%s-%s) átfedésben van a coturn TURN relay tartományával (%s-%s)! Ez tönkreteszi a WebRTC hangútvonalát. Válasszon másik tartományt.',
     'srv_asterisk.err_udptl_order' => 'Az UDPTL záróportjának nagyobbnak kell lennie a kezdőportnál!',
+    'srv_asterisk.err_udptl_rtp_overlap' => 'Az UDPTL tartomány (%s-%s) átfedi az RTP médiatartományt (%s-%s)! Válasszon külön porttartományt a T.38 faxhoz.',
+    'srv_asterisk.err_udptl_turn_overlap' => 'Az UDPTL tartomány (%s-%s) átfedi a coturn TURN relay tartományát (%s-%s)! Válasszon másik tartományt.',
     'srv_asterisk.saved' => 'Minden speciális telefonközpont-beállítás mentve! Az életbe lépéshez küldje el őket az Alkalmazás oldalról.',
     'srv_asterisk.lang_restart' => 'A rendszer alapértelmezett nyelve megváltozott — az érvényesüléshez az Asterisk TELJES újraindítása szükséges (az újratöltés nem elég); ezt nem sikerült automatikusan elvégezni, kérjük, indítsa újra az Asteriskot a szerveren.',
     'srv_asterisk.rtp_restart' => 'Az RTP porttartomány megváltozott — a \'strictrtp\' az Alkalmazással életbe lép, de a PORTTARTOMÁNYHOZ az Asterisk TELJES újraindítása szükséges (a portkészlet a modul betöltésekor egyszer kerül lefoglalásra).',

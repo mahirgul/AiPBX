@@ -3566,6 +3566,8 @@ return [
     'srv_asterisk.err_rtp_min' => 'La plage de ports RTP doit comporter au moins 100 ports (elle limite les appels simultanés).',
     'srv_asterisk.err_rtp_overlap' => 'La plage RTP (%s-%s) chevauche la plage de relais TURN de coturn (%s-%s) ! Cela coupe le flux audio WebRTC. Choisissez une autre plage.',
     'srv_asterisk.err_udptl_order' => 'Le port UDPTL de fin doit être supérieur au port de début !',
+    'srv_asterisk.err_udptl_rtp_overlap' => 'La plage UDPTL (%s-%s) chevauche la plage média RTP (%s-%s) ! Choisissez une plage de ports distincte pour le fax T.38.',
+    'srv_asterisk.err_udptl_turn_overlap' => 'La plage UDPTL (%s-%s) chevauche la plage de relais TURN de coturn (%s-%s) ! Choisissez une autre plage.',
     'srv_asterisk.saved' => 'Tous les paramètres avancés du PBX ont été enregistrés ! Envoyez-les depuis la page Appliquer pour qu\'ils prennent effet.',
     'srv_asterisk.lang_restart' => 'La langue par défaut du système a changé — Asterisk doit être COMPLÈTEMENT redémarré pour que cela prenne effet (un rechargement ne suffit pas) ; cela n\'a pas pu être fait automatiquement, veuillez redémarrer Asterisk depuis le serveur.',
     'srv_asterisk.rtp_restart' => 'La plage de ports RTP a changé — \'strictrtp\' prend effet avec Appliquer, mais la PLAGE DE PORTS nécessite un redémarrage COMPLET d\'Asterisk (le pool de ports est alloué une seule fois au chargement du module).',
