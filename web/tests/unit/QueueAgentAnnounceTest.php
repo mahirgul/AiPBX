@@ -27,8 +27,27 @@ final class QueueAgentAnnounceTest extends TestCase
 
     public function testQueuesConfNeverGetsTheAnnounceOption(): void
     {
+        require_once dirname(__DIR__, 2) . '/src/asterisk_sync.php';
+
+        $db = getDB();
+        $db->prepare("INSERT INTO pbx_queues (queue_name, title, strategy, agent_announce, is_active) VALUES (?, 'Stale Announce Queue', 'ringall', ?, 1)")
+            ->execute([self::Q, self::FILE]);
+        // Simulate a legacy row left over from queues.conf "announce=".
+        $db->prepare("INSERT INTO queues_details (id, keyword, data, flags) VALUES (?, 'announce', 'custom/zz_agent_ann', 0)")
+            ->execute([self::Q]);
+
+        // Even before re-saving, SyncQueues must never emit announce= into queues_pbx.conf.
+        syncAllQueues();
+        $conf = (string) file_get_contents(ASTERISK_PBX_DIR . '/queues_pbx.conf');
+        $start = strpos($conf, '[' . self::Q . ']');
+        $this->assertNotFalse($start);
+        $next = strpos($conf, "\n[", $start + 1);
+        $section = $next === false ? substr($conf, $start) : substr($conf, $start, $next - $start);
+        $this->assertStringNotContainsString("\nannounce=", $section);
+
+        // And syncQueueToDetails() removes the stale row from queues_details.
         QueueHelper::syncQueueToDetails(['queue_name' => self::Q, 'agent_announce' => self::FILE]);
-        $st = getDB()->prepare('SELECT keyword FROM queues_details WHERE id = ?');
+        $st = $db->prepare('SELECT keyword FROM queues_details WHERE id = ?');
         $st->execute([self::Q]);
         $this->assertNotContains('announce', $st->fetchAll(PDO::FETCH_COLUMN));
     }

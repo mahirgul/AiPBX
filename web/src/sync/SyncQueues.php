@@ -93,9 +93,11 @@ DIALPLAN;
 
         // Output all key-value directives stored in `queues_details`
         // Note: monitor-format is omitted to avoid duplicate MixMonitor collisions
-        // with the dialplan MixMonitor managed in DialplanDestinationBuilder.
+        // with the dialplan MixMonitor managed in DialplanDestinationBuilder;
+        // announce is omitted because agent announcements play via the member
+        // Dial U() gosub (_AIPBX_AGENT_ANNOUNCE) instead of app_queue.
         foreach ($q_map as $k => $v) {
-            if ($v === '' || $v === null || $k === 'monitor-format') continue;
+            if ($v === '' || $v === null || $k === 'monitor-format' || $k === 'announce') continue;
             $conf .= toCleanAscii($k) . "=" . confValue(toCleanAscii($v)) . "\n";
         }
 

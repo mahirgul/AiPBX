@@ -59,7 +59,7 @@ class QueueService {
             if ($join_announce !== '' && !DBHelper::fetchColumn('SELECT 1 FROM pbx_announcements WHERE audio_file = ?', [$join_announce])) {
                 $join_announce = '';
             }
-            // Played to the agent who answers (queues.conf "announce"), never to the caller.
+            // Played to the agent who answers (Dial U() gosub via _AIPBX_AGENT_ANNOUNCE), never to the caller.
             $agent_announce = is_string($data['agent_announce'] ?? null) ? trim($data['agent_announce']) : '';
             if ($agent_announce !== '' && !DBHelper::fetchColumn('SELECT 1 FROM pbx_announcements WHERE audio_file = ?', [$agent_announce])) {
                 $agent_announce = '';
@@ -158,9 +158,6 @@ class QueueService {
             if (empty($queue_name)) throw new \Exception(t('srv_queue.err_name'));
 
             $internal_number = internalNumberSanitize($data['internal_number'] ?? '');
-            $old_number = (string) (DBHelper::fetchColumn(
-                "SELECT internal_number FROM pbx_queues WHERE id = ?", [$queue_id]
-            ) ?? '');
             assertInternalNumberAvailable($internal_number, 'queue', $queue_id);
 
 
@@ -222,13 +219,11 @@ class QueueService {
             markPendingSync('ai_apps', 'queue', $queue_name, "Pre-queue AI: {$title}", 'update', $uid);
             markPendingSync('general_dialplan', 'queue', $queue_name, "Queue callbacks: {$title}", 'update', $uid);
             markPendingSync('outbound_dialplan', 'queue', $queue_name, "Queue callbacks: {$title}", 'update', $uid);
-            // Destination generators inline Queue() + join_announce/timeout/language/survey via buildDestinationLines('queue').
-            foreach (['inbound_dialplan', 'ivrs', 'time_conditions', 'ring_groups', 'widgets', 'parking'] as $destDomain) {
+            // Destination generators inline Queue() + join_announce/agent_announce/timeout/language/survey
+            // via buildDestinationLines('queue'), including internal numbers of announcements/modifiers
+            // that chain into this queue even when the queue itself has no internal_number.
+            foreach (['inbound_dialplan', 'ivrs', 'time_conditions', 'ring_groups', 'widgets', 'parking', 'internal_numbers'] as $destDomain) {
                 markPendingSync($destDomain, 'queue', $queue_name, "Queue destination dialplan: {$title} ({$queue_name})", 'update', $uid);
-            }
-            // Rebuild internal_numbers whenever the queue had or still has an internal number (inlined via buildDestinationLines()).
-            if ($internal_number !== '' || $old_number !== '') {
-                self::markInternalNumber($id, "Internal number: " . ($internal_number !== '' ? $internal_number : 'removed'), 'update');
             }
 
             return sprintf(t('srv_queue.saved'), $title, $queue_name);
