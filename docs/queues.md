@@ -38,8 +38,13 @@ picked the built-in prompts are played.
 **Announcement to the agent** is played to the agent who answers, before the call is connected, so they know
 which queue it comes from. An agent in several queues hears "Call from Support" or "Call from Sales" and greets the
 caller accordingly. The caller does not hear it: they keep hearing the hold music until the agent is connected.
-It is Asterisk's `announce` option of the queue. Don't confuse it with the **Entry announcement**, which the caller
-hears once on entering the queue.
+Don't confuse it with the **Entry announcement**, which the caller hears once on entering the queue.
+
+It is played on the agent's own phone by the gosub that AiPBX runs when an extension answers
+(`aipbx-callback-answered`, the `U()` of the member's `Dial`), before the queue sees the agent as answered.
+The queue passes it to the member's Local channel in `AIPBX_AGENT_ANNOUNCE`. Asterisk's own queue option
+`announce` is not used: app_queue plays it on the `Local/…/n` member channel between the answer and the bridge,
+and with a WebRTC agent (Opus) the caller's audio to the agent then stops at random after the announcement.
 
 ## Skill levels
 

@@ -167,7 +167,16 @@ function buildDestinationLines($dest_type, $dest_id, $orig_did = '', $depth = 0)
                 $lines[] = " same => n,ExecIf(\$[\"\${QUEUE_PRIO}\" = \"\"]?Set(QUEUE_PRIO={$defaultPrio}))";
             }
             $lines[] = " same => n,Set(__AIPBX_QUEUE_NAME={$q_name})";
+            // Announcement to the agent: played on the agent's own phone by the U() gosub of the
+            // member's Dial (aipbx-callback-answered, ARG3), after the agent answers and before the
+            // queue connects, while the caller still hears the hold music. Not queues.conf "announce":
+            // app_queue plays that on the Local member channel between answer and bridge, and with
+            // Local/.../n members and a WebRTC (Opus) agent the audio to the agent then stops at
+            // random. One underscore: the member's Local channel gets it, nothing beyond it.
+            $agent_file = FileHelper::sanitizeAudioPath((string) ($q['agent_announce'] ?? ''));
+            $lines[] = " same => n,Set(_AIPBX_AGENT_ANNOUNCE={$agent_file})";
             $lines[] = " same => n,Queue({$q_name}," . ($survey !== '' ? 'tTc' : 'tT') . ",,,{$queue_timeout}{$queueAgi})";
+            $lines[] = " same => n,Set(_AIPBX_AGENT_ANNOUNCE=)";
             $lines[] = " same => n,Set(__SKIP_VM=0)";
             if ($survey !== '') {
                 static $survey_label_seq = 0;
