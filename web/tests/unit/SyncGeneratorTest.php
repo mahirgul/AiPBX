@@ -396,7 +396,7 @@ final class SyncGeneratorTest extends TestCase
             $conf = (string)file_get_contents(ASTERISK_PBX_DIR . '/extensions_general.conf');
 
             $this->assertStringContainsString('exten => 7003,1,NoOp(Direct Call to Extension 7003', $conf);
-            $this->assertStringContainsString('Dial(${DIAL_CONTACTS},15,tTb(sub-callee-jb^s^1)U(aipbx-callback-answered^${FILTER(0-9+,${CALLERID(num)})}^7003))', $conf);
+            $this->assertStringContainsString('Dial(${DIAL_CONTACTS},15,tTb(sub-callee-jb^s^1)U(aipbx-callback-answered^${FILTER(0-9+,${CALLERID(num)})}^7003^${AIPBX_AGENT_ANNOUNCE}))', $conf);
             $this->assertStringContainsString('Goto(from-internal-desktop,7004,1)', $conf);
             $this->assertStringContainsString('Goto(from-internal-desktop,05551234567,1)', $conf);
             $this->assertStringContainsString('Call forwarding loop blocked - 7003', $conf);

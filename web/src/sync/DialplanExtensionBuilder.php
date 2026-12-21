@@ -253,10 +253,10 @@ function buildExtensionDialLines(string $ext, PDO $db, string $labelPrefix = '')
         $lines[] = " same => n,GotoIf(\$[\"\${SHARED(AIPBX_SCREEN_VM)}\" = \"1\"]?lbl_screen_vm_{$lbl})";
         $lines[] = " same => n,GotoIf(\$[\"\${SHARED(AIPBX_SCREEN_DECLINE)}\" = \"1\"]?lbl_screen_decline_{$lbl})";
         $lines[] = " same => n,Goto(post_dial_{$lbl})";
-        $lines[] = " same => n(dial_plain_{$lbl}),Dial(\${DIAL_CONTACTS},{$dialTimeout},tTb(sub-callee-jb^s^1)U(aipbx-callback-answered^\${FILTER(0-9+,\${CALLERID(num)})}^{$ext}))";
+        $lines[] = " same => n(dial_plain_{$lbl}),Dial(\${DIAL_CONTACTS},{$dialTimeout},tTb(sub-callee-jb^s^1)U(aipbx-callback-answered^\${FILTER(0-9+,\${CALLERID(num)})}^{$ext}^\${AIPBX_AGENT_ANNOUNCE}))";
         $lines[] = " same => n(post_dial_{$lbl}),NoOp()";
     } else {
-        $lines[] = " same => n,Dial(\${DIAL_CONTACTS},{$dialTimeout},tTb(sub-callee-jb^s^1)U(aipbx-callback-answered^\${FILTER(0-9+,\${CALLERID(num)})}^{$ext}))";
+        $lines[] = " same => n,Dial(\${DIAL_CONTACTS},{$dialTimeout},tTb(sub-callee-jb^s^1)U(aipbx-callback-answered^\${FILTER(0-9+,\${CALLERID(num)})}^{$ext}^\${AIPBX_AGENT_ANNOUNCE}))";
     }
 
     // 5. Post-Dial status routing

@@ -6,8 +6,10 @@ require_once __DIR__ . '/../bootstrap.php';
 require_once __DIR__ . '/../../src/queue_helper.php';
 
 /**
- * "Announcement to the agent": queues.conf "announce", played to the agent who
- * answers and never to the caller.
+ * "Announcement to the agent": played on the agent's own phone by the U() gosub
+ * of the member's Dial, after the agent answers and before the queue connects.
+ * Never queues.conf "announce" (app_queue's path that loses the agent's audio
+ * with Local/.../n members and WebRTC agents).
  */
 final class QueueAgentAnnounceTest extends TestCase
 {
@@ -23,24 +25,54 @@ final class QueueAgentAnnounceTest extends TestCase
         $db->exec('DELETE FROM sys_pending_sync');
     }
 
-    private function details(): array
-    {
-        $st = getDB()->prepare('SELECT keyword, data FROM queues_details WHERE id = ?');
-        $st->execute([self::Q]);
-        return $st->fetchAll(PDO::FETCH_KEY_PAIR);
-    }
-
-    public function testDetailsCarryTheAnnounceOption(): void
+    public function testQueuesConfNeverGetsTheAnnounceOption(): void
     {
         QueueHelper::syncQueueToDetails(['queue_name' => self::Q, 'agent_announce' => self::FILE]);
-        $this->assertSame('custom/zz_agent_ann', $this->details()['announce']);
-
-        // Cleared: stored empty, and SyncQueues writes no "announce=" line for an empty value.
-        QueueHelper::syncQueueToDetails(['queue_name' => self::Q, 'agent_announce' => '']);
-        $this->assertSame('', $this->details()['announce']);
+        $st = getDB()->prepare('SELECT keyword FROM queues_details WHERE id = ?');
+        $st->execute([self::Q]);
+        $this->assertNotContains('announce', $st->fetchAll(PDO::FETCH_COLUMN));
     }
 
-    public function testSaveKeepsOnlyAnExistingAnnouncementAndQueuesConfPlaysItToTheAgent(): void
+    public function testTheAgentHearsItFromTheMemberDialBeforeTheBridge(): void
+    {
+        require_once dirname(__DIR__, 2) . '/src/sync/DialplanDestinationBuilder.php';
+        require_once dirname(__DIR__, 2) . '/src/sync/DialplanExtensionBuilder.php';
+        require_once dirname(__DIR__, 2) . '/src/sync/SyncGeneralDialplan.php';
+
+        $db = getDB();
+        $db->prepare("INSERT INTO pbx_queues (queue_name, title, strategy, agent_announce, is_active) VALUES (?, 'Agent Announce Queue', 'ringall', ?, 1)")
+            ->execute([self::Q, self::FILE]);
+        $queueId = (int) $db->lastInsertId();
+
+        // The queue destination hands the file to the member's Local channel only (one underscore), then clears it.
+        $lines = buildDestinationLines('queue', (string) $queueId);
+        $set = strpos($lines, 'Set(_AIPBX_AGENT_ANNOUNCE=custom/zz_agent_ann)');
+        $queue = strpos($lines, 'Queue(' . self::Q . ',');
+        $clear = strrpos($lines, 'Set(_AIPBX_AGENT_ANNOUNCE=)');
+        $this->assertNotFalse($set);
+        $this->assertNotFalse($queue);
+        $this->assertNotFalse($clear);
+        $this->assertTrue($set < $queue && $queue < $clear, 'set before Queue(), cleared after');
+
+        // The member's Dial (a queue rings Local/<ext>@from-internal-pbx/n) passes it to the answer gosub,
+        // which plays it on the agent's phone. Extension 1000 is the CI admin's (bootstrap / CI seed).
+        $dial = implode("\n", buildExtensionDialLines('1000', $db)['lines']);
+        $this->assertStringContainsString('U(aipbx-callback-answered^${FILTER(0-9+,${CALLERID(num)})}^1000^${AIPBX_AGENT_ANNOUNCE})', $dial);
+        $general = buildGeneralDialplanConf($db);
+        $start = strpos($general, "[aipbx-callback-answered]\n");
+        $this->assertNotFalse($start);
+        $gosub = substr($general, $start, strpos($general, "\n\n", $start) - $start);
+        $play = strpos($gosub, 'ExecIf($["${ARG3}" != ""]?Playback(${FILTER(A-Za-z0-9_/.-,${ARG3})}))');
+        $this->assertNotFalse($play, 'the answer gosub plays ARG3');
+        $this->assertLessThan(strpos($gosub, 'Return()'), $play, 'before it returns to Dial, so before the bridge');
+
+        // No announcement: the variable is set empty, so a previous queue's file never leaks into the next one.
+        $db->prepare('UPDATE pbx_queues SET agent_announce = ? WHERE id = ?')->execute(['', $queueId]);
+        $this->assertStringContainsString('Set(_AIPBX_AGENT_ANNOUNCE=)', buildDestinationLines('queue', (string) $queueId));
+        $this->assertStringNotContainsString('custom/zz_agent_ann', buildDestinationLines('queue', (string) $queueId));
+    }
+
+    public function testSaveKeepsOnlyAnExistingAnnouncementWhichThenCannotBeDeleted(): void
     {
         require_once dirname(__DIR__, 2) . '/src/services/QueueService.php';
         require_once dirname(__DIR__, 2) . '/src/services/SoundService.php';
@@ -68,25 +100,14 @@ final class QueueAgentAnnounceTest extends TestCase
             $this->assertSame(self::FILE, $db->query("SELECT agent_announce FROM pbx_queues WHERE id = {$queueId}")->fetchColumn());
             $this->assertSame('', $db->query("SELECT join_announce FROM pbx_queues WHERE id = {$queueId}")->fetchColumn(), 'the caller hears nothing new');
 
-            syncAllQueues();
-            $conf = (string) file_get_contents(ASTERISK_PBX_DIR . '/queues_pbx.conf');
-            $section = substr($conf, (int) strpos($conf, '[' . self::Q . ']'));
-            $section = substr($section, 0, (int) (strpos($section, "\n[", 1) ?: strlen($section)));
-            $this->assertStringContainsString("announce=custom/zz_agent_ann\n", $section);
-
-            // An announcement in use by a queue cannot be deleted.
             $del = SoundService::deleteAnnouncement($ancId, 'queue-agent-announce-test');
-            $this->assertFalse($del['success']);
+            $this->assertFalse($del['success'], 'an announcement in use by a queue cannot be deleted');
 
-            // Unknown files and non-string values are dropped, never written.
             foreach (['custom/does_not_exist.wav', ['custom/zz_agent_ann.wav'], 42] as $bad) {
                 $res = QueueService::saveQueue($base + ['queue_id' => $queueId, 'agent_announce' => $bad]);
                 $this->assertTrue($res['success'], $res['error'] ?? '');
                 $this->assertSame('', $db->query("SELECT agent_announce FROM pbx_queues WHERE id = {$queueId}")->fetchColumn());
             }
-            syncAllQueues();
-            $conf = (string) file_get_contents(ASTERISK_PBX_DIR . '/queues_pbx.conf');
-            $this->assertStringNotContainsString('announce=custom/zz_agent_ann', $conf);
         } finally {
             $_SESSION = $sessionBackup;
         }
