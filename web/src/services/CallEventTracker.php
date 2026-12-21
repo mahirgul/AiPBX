@@ -12,13 +12,22 @@ declare(strict_types=1);
  *                   an IVR or queue answering the line is not this
  *   call.completed  the last channel of the call hung up: outcome, wait and talk time
  *
+ * An inbound call's call.ringing waits for the dialplan's AiPBXInbound user event, which carries
+ * the DID and caller number after the trunk's rules (the request line can be just "s"); an
+ * outbound call's callee is the number after the route's strip and prefix (AiPBXOutbound).
+ * Without the user event (a custom trunk context, an older dialplan) call.ringing goes out with
+ * the request line's numbers at the call's next event or after RINGING_GRACE_SECONDS.
+ *
  * No I/O: handle() takes one AMI event and returns the events to send, so the rules are
- * tested without Asterisk. bin/call_events.php feeds it.
+ * tested without Asterisk. bin/call_events.php feeds it, and calls tick() while AMI is idle.
  */
 final class CallEventTracker
 {
     /** A call that never ended (a lost Hangup) is forgotten after this. */
     private const STALE_SECONDS = 43200;
+
+    /** How long an inbound call's call.ringing waits for the AiPBXInbound user event. */
+    public const RINGING_GRACE_SECONDS = 2;
 
     /** @var array<string, array<string, mixed>> linkedid => state */
     private array $calls = [];
@@ -166,7 +175,8 @@ final class CallEventTracker
                         $c['did'] = (string) ($ev['Exten'] ?? '');
                         $c['caller']['contact'] = ($this->lookup)($c['caller']['number']);
                         $c['rang'] = true;
-                        $out[] = ['call.ringing', $this->data($linked)];
+                        $c['ringing_due'] = true; // sent with the routed numbers, see AiPBXInbound
+
                     } elseif ($kind === 'ext') {
                         $c['from_ext'] = $name;
                         $c['dialled'] = (string) ($ev['Exten'] ?? ''); // what the phone dialled
@@ -184,8 +194,13 @@ final class CallEventTracker
                 unset($c);
                 break;
 
+            case 'UserEvent':
+                $this->routedNumbers($linked, $ev, $out);
+                break;
+
             case 'QueueCallerJoin':
                 if (isset($this->calls[$linked])) {
+                    $this->flushRinging($linked, $out);
                     $this->calls[$linked]['queue'] = (string) ($ev['Queue'] ?? '');
                 }
                 break;
@@ -200,6 +215,7 @@ final class CallEventTracker
                 if (!isset($this->calls[$linked])) {
                     break;
                 }
+                $this->flushRinging($linked, $out);
                 $c = &$this->calls[$linked];
                 [$kind, $name] = $this->classify((string) ($ev['DestChannel'] ?? ''));
                 // Click-to-call first rings the originating extension's own phone via Local/<ext>@cc-internal;
@@ -211,13 +227,17 @@ final class CallEventTracker
                 if (empty($c['rang'])) {
                     // A call an extension started: its direction is known at the first dial.
                     $c['direction'] = $kind === 'trunk' ? 'outbound' : 'internal';
-                    // The number the phone dialled; a trunk channel's own exten is often just "s".
+                    // The number after the outbound route (AiPBXOutbound), else the number the phone
+                    // dialled; a trunk channel's own exten is often just "s".
                     $dialled = (string) ($c['dialled'] ?? '');
                     $evExten = (string) ($ev['Exten'] ?? '');
                     $destExten = (string) ($ev['DestExten'] ?? '');
-                    $targetNum = !in_array($dialled, ['', 's'], true)
-                        ? $dialled
-                        : (!in_array($evExten, ['', 's'], true) ? $evExten : $destExten);
+                    $routed = $kind === 'trunk' ? (string) ($c['route_number'] ?? '') : '';
+                    $targetNum = $routed !== ''
+                        ? $routed
+                        : (!in_array($dialled, ['', 's'], true)
+                            ? $dialled
+                            : (!in_array($evExten, ['', 's'], true) ? $evExten : $destExten));
                     $c['callee'] = ['number' => $targetNum];
                     if ($kind === 'trunk') {
                         $c['trunk'] = $name;
@@ -302,6 +322,7 @@ final class CallEventTracker
                     if (!isset($this->calls[$cid])) {
                         continue;
                     }
+                    $this->flushRinging($cid, $out);
                     if ($uid !== '') {
                         unset($this->calls[$cid]['channels'][$uid]);
                         if (isset($this->calls[$cid]['dest'][$uid])) {
@@ -327,6 +348,24 @@ final class CallEventTracker
                 break;
         }
         $this->forgetStale($now);
+        return $out;
+    }
+
+    /**
+     * call.ringing of the inbound calls whose AiPBXInbound user event did not come in time.
+     * bin/call_events.php calls it while AMI is idle.
+     *
+     * @return list<array{0: string, 1: array<string, mixed>}>
+     */
+    public function tick(?int $now = null): array
+    {
+        $now ??= time();
+        $out = [];
+        foreach ($this->calls as $linked => $c) {
+            if (!empty($c['ringing_due']) && $now - (int) $c['started_at'] >= self::RINGING_GRACE_SECONDS) {
+                $this->flushRinging((string) $linked, $out);
+            }
+        }
         return $out;
     }
 
@@ -379,6 +418,59 @@ final class CallEventTracker
             $d['outcome'] = $answered !== null ? 'answered' : (!empty($c['abandoned']) ? 'abandoned' : 'missed');
         }
         return array_merge($d, $extra);
+    }
+
+    /** @param list<array{0: string, 1: array<string, mixed>}> $out */
+    private function flushRinging(string $linked, array &$out): void
+    {
+        if (!empty($this->calls[$linked]['ringing_due'])) {
+            unset($this->calls[$linked]['ringing_due']);
+            $out[] = ['call.ringing', $this->data($linked)];
+        }
+    }
+
+    /**
+     * The dialplan's user events with the numbers a call is routed by:
+     *   AiPBXInbound  Did, Caller  the inbound trunk's DID and caller after its rules (Did empty: none)
+     *   AiPBXOutbound Number       the number after the outbound route's strip and prefix
+     *
+     * @param array<string, string> $ev
+     * @param list<array{0: string, 1: array<string, mixed>}> $out
+     */
+    private function routedNumbers(string $linked, array $ev, array &$out): void
+    {
+        if (!isset($this->calls[$linked])) {
+            return;
+        }
+        $c = &$this->calls[$linked];
+        $name = (string) ($ev['UserEvent'] ?? '');
+        if ($name === 'AiPBXInbound' && ($c['direction'] ?? '') === 'inbound') {
+            $did = self::number((string) ($ev['Did'] ?? ''));
+            if ($did !== '') {
+                $c['did'] = $did;
+            }
+            $caller = self::number((string) ($ev['Caller'] ?? ''), true);
+            if ($caller !== '' && $caller !== ($c['caller']['number'] ?? '')) {
+                $c['caller']['number'] = $caller;
+                $c['caller']['contact'] = ($this->lookup)($caller);
+            }
+            unset($c);
+            $this->flushRinging($linked, $out);
+        } elseif ($name === 'AiPBXOutbound' && empty($c['callee'])) {
+            $number = self::number((string) ($ev['Number'] ?? ''));
+            if ($number !== '') {
+                $c['route_number'] = $number;
+            }
+            unset($c);
+        }
+    }
+
+    /** A number from a user event: dial characters only (a caller can also be "anonymous"). */
+    private static function number(string $value, bool $caller = false): string
+    {
+        $value = trim($value);
+        $ok = $caller ? '/\A[0-9A-Za-z+*#._]{1,64}\z/D' : '/\A[0-9+*#]{1,64}\z/D';
+        return preg_match($ok, $value) === 1 ? $value : '';
     }
 
     private static function cidName(string $name): string

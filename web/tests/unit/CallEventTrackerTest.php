@@ -273,4 +273,93 @@ final class CallEventTrackerTest extends TestCase
         $notices = $this->t->takeBrowserNotices();
         $this->assertSame(['10', '12345678'], array_column($notices, 'extension'));
     }
+
+    public function testInboundRingingWaitsForTheRoutedDidOfACallWithoutOne(): void
+    {
+        $L = '1800.1';
+        // A registration trunk: the request line is "s", the DID came in the To header.
+        $this->feed(['Event' => 'Newchannel', 'Channel' => 'PJSIP/netgsm-00000010', 'Uniqueid' => $L, 'Linkedid' => $L,
+            'CallerIDNum' => '05321112233', 'CallerIDName' => '', 'Exten' => 's'], 1000);
+        $this->assertSame([], $this->names(), 'call.ringing waits for the dialplan');
+        $this->feed(['Event' => 'UserEvent', 'UserEvent' => 'AiPBXInbound', 'Channel' => 'PJSIP/netgsm-00000010', 'Uniqueid' => $L,
+            'Linkedid' => $L, 'Did' => '902125550000', 'Caller' => '+905321112233'], 1000);
+        $this->assertSame(['call.ringing'], $this->names());
+        $ring = $this->last('call.ringing');
+        $this->assertSame('902125550000', $ring['did'], 'the DID the call is routed by, not "s"');
+        $this->assertSame('+905321112233', $ring['caller']['number'], 'the caller after the trunk\'s rules');
+        $this->assertSame('Kemal', $ring['caller']['contact']['display_name'], 'looked up again with the normalised number');
+
+        $this->feed(['Event' => 'Hangup', 'Channel' => 'PJSIP/netgsm-00000010', 'Uniqueid' => $L, 'Linkedid' => $L], 1004);
+        $this->assertSame('902125550000', $this->last('call.completed')['did']);
+    }
+
+    public function testACallWithNoDidAnywhereKeepsTheRequestLine(): void
+    {
+        $L = '1801.1';
+        $this->feed(['Event' => 'Newchannel', 'Channel' => 'PJSIP/netgsm-00000011', 'Uniqueid' => $L, 'Linkedid' => $L,
+            'CallerIDNum' => '05321112233', 'Exten' => 's'], 1000);
+        $this->feed(['Event' => 'UserEvent', 'UserEvent' => 'AiPBXInbound', 'Uniqueid' => $L, 'Linkedid' => $L, 'Did' => '', 'Caller' => '05321112233'], 1000);
+        $this->assertSame(['call.ringing'], $this->names(), 'sent at once, no timeout');
+        $this->assertSame('s', $this->last('call.ringing')['did']);
+    }
+
+    public function testWithoutTheUserEventRingingGoesOutAfterTheGraceTime(): void
+    {
+        $L = '1802.1';
+        // A trunk with a custom context: AiPBX's inbound dialplan, and its user event, never run.
+        $this->feed(['Event' => 'Newchannel', 'Channel' => 'PJSIP/netgsm-00000012', 'Uniqueid' => $L, 'Linkedid' => $L,
+            'CallerIDNum' => '05321112233', 'Exten' => '902125550000'], 1000);
+        $this->assertSame([], $this->t->tick(1000 + CallEventTracker::RINGING_GRACE_SECONDS - 1));
+        $due = $this->t->tick(1000 + CallEventTracker::RINGING_GRACE_SECONDS);
+        $this->assertSame(['call.ringing'], array_column($due, 0));
+        $this->assertSame('902125550000', $due[0][1]['did']);
+        $this->assertSame([], $this->t->tick(1010), 'only once');
+    }
+
+    public function testWithoutTheUserEventRingingStillComesBeforeTheOfferAndTheEnd(): void
+    {
+        $L = '1803.1';
+        $this->feed(['Event' => 'Newchannel', 'Channel' => 'PJSIP/netgsm-00000013', 'Uniqueid' => $L, 'Linkedid' => $L,
+            'CallerIDNum' => '05321112233', 'Exten' => '902125550000'], 1000);
+        $this->feed(['Event' => 'DialBegin', 'Uniqueid' => $L, 'Linkedid' => $L, 'DestChannel' => 'PJSIP/19000-sip-00000014', 'DestUniqueid' => '1803.2'], 1000);
+        $this->assertSame(['call.ringing', 'call.offered'], $this->names());
+
+        // A blocked caller is hung up before the event: ringing, then completed, as before.
+        $B = '1804.1';
+        $this->events = [];
+        $this->feed(['Event' => 'Newchannel', 'Channel' => 'PJSIP/netgsm-00000015', 'Uniqueid' => $B, 'Linkedid' => $B,
+            'CallerIDNum' => '05329998877', 'Exten' => '902125550000'], 1000);
+        $this->feed(['Event' => 'Hangup', 'Channel' => 'PJSIP/netgsm-00000015', 'Uniqueid' => $B, 'Linkedid' => $B], 1000);
+        $this->assertSame(['call.ringing', 'call.completed'], $this->names());
+        $this->assertSame('missed', $this->last('call.completed')['outcome']);
+    }
+
+    public function testUserEventValuesAreCheckedAndOtherUserEventsIgnored(): void
+    {
+        $L = '1805.1';
+        $this->feed(['Event' => 'Newchannel', 'Channel' => 'PJSIP/netgsm-00000016', 'Uniqueid' => $L, 'Linkedid' => $L,
+            'CallerIDNum' => '05321112233', 'Exten' => '902125550000'], 1000);
+        $this->feed(['Event' => 'UserEvent', 'UserEvent' => 'SomethingElse', 'Uniqueid' => $L, 'Linkedid' => $L, 'Did' => '111'], 1000);
+        $this->assertSame([], $this->names(), 'another user event is not ours');
+        $this->feed(['Event' => 'UserEvent', 'UserEvent' => 'AiPBXInbound', 'Uniqueid' => $L, 'Linkedid' => $L,
+            'Did' => "9021<script>", 'Caller' => "x\ny"], 1000);
+        $ring = $this->last('call.ringing');
+        $this->assertSame('902125550000', $ring['did'], 'a value that is not a number is not taken');
+        $this->assertSame('05321112233', $ring['caller']['number']);
+    }
+
+    public function testOutboundCalleeIsTheNumberAfterTheRoute(): void
+    {
+        $L = '1806.1';
+        // The phone dials 9 + the number; the route strips the 9.
+        $this->feed(['Event' => 'Newchannel', 'Channel' => 'PJSIP/19000-sip-00000020', 'Uniqueid' => $L, 'Linkedid' => $L,
+            'CallerIDNum' => '19000', 'Exten' => '905321112233'], 1000);
+        $this->feed(['Event' => 'UserEvent', 'UserEvent' => 'AiPBXOutbound', 'Uniqueid' => $L, 'Linkedid' => $L, 'Number' => '+905321112233'], 1000);
+        $this->feed(['Event' => 'DialBegin', 'Uniqueid' => $L, 'Linkedid' => $L, 'DestChannel' => 'PJSIP/netgsm-00000021',
+            'DestUniqueid' => '1806.2', 'Exten' => '905321112233', 'DestExten' => 's'], 1001);
+        $ring = $this->last('call.ringing');
+        $this->assertSame('outbound', $ring['direction']);
+        $this->assertSame('+905321112233', $ring['callee']['number']);
+        $this->assertSame('Kemal', $ring['callee']['contact']['display_name']);
+    }
 }

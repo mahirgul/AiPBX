@@ -245,6 +245,9 @@ function __syncOutboundDialplanBody() {
             }
             $dial_num = $prepend . $core . $append;
             $conf .= " same => n,Set(AIPBX_DIAL_TARGET={$dial_num})\n";
+            // The number after this route's strip and prefix, before any trunk's carrier format:
+            // bin/call_events.php (AMI class "user") reports it as the callee of the call.
+            $conf .= " same => n,UserEvent(AiPBXOutbound,Number: \${FILTER(0-9+*#,\${AIPBX_DIAL_TARGET})})\n";
 
             // The CID of the first trunk to try is applied before the recording file name is set.
             // The original caller number is restored before every trunk attempt,

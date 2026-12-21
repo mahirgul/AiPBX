@@ -62,6 +62,8 @@ ODBCINI
 # fullchain.pem and privkey.pem; aipbx-cert wrote them in step 7.
 
 [[ ! -L /etc/asterisk/manager.conf ]] || rm -f /etc/asterisk/manager.conf
+# read "user": the dialplan's UserEvent AiPBXInbound/AiPBXOutbound carry the numbers a call is
+# routed by to bin/call_events.php. A reload applies it; the daemon logs in again after it.
 cat > /etc/asterisk/manager.conf << MANAGER
 [general]
 enabled = yes
@@ -72,7 +74,7 @@ port = 5038
 secret = ${AMI_PASS}
 deny = 0.0.0.0/0.0.0.0
 permit = 127.0.0.1/255.255.255.0
-read = originate,call,agent
+read = originate,call,agent,user
 write = originate,call,agent
 writetimeout = 5000
 MANAGER
