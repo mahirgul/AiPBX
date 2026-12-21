@@ -64,6 +64,11 @@ use PBX\Destinations\DestinationRegistry;
                                 <?php else: ?>
                                     <span class="badge badge-success"><i class="fas fa-bell"></i> <?php echo t('common.all_together'); ?></span>
                                 <?php endif; ?>
+                                <?php if (($rg['member_filter'] ?? 'all') === 'not_in_call'): ?>
+                                    <span class="badge badge-info"><i class="fas fa-phone-slash"></i> <?php echo h(t('ring_groups.filter_not_in_call')); ?></span>
+                                <?php elseif (($rg['member_filter'] ?? 'all') === 'idle'): ?>
+                                    <span class="badge badge-info"><i class="fas fa-user-check"></i> <?php echo h(t('ring_groups.filter_idle')); ?></span>
+                                <?php endif; ?>
                             </td>
                             <td><span class="badge badge-secondary"><?php echo (int)$rg['ring_timeout']; ?> <?php echo t('common.sec_short'); ?></span></td>
                             <td>
@@ -147,6 +152,16 @@ use PBX\Destinations\DestinationRegistry;
                             <span class="u-muted u-fs-12"><?php echo t('common.seconds'); ?></span>
                         </div>
                     </div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="modal_rg_member_filter"><?php echo h(t('ring_groups.member_filter')); ?></label>
+                    <select name="member_filter" id="modal_rg_member_filter" class="form-control">
+                        <option value="all"><?php echo h(t('ring_groups.filter_all')); ?></option>
+                        <option value="not_in_call"><?php echo h(t('ring_groups.filter_not_in_call')); ?></option>
+                        <option value="idle"><?php echo h(t('ring_groups.filter_idle')); ?></option>
+                    </select>
+                    <small class="u-hint"><?php echo h(t('ring_groups.member_filter_help')); ?></small>
                 </div>
 
                 <div class="u-grid-2">
