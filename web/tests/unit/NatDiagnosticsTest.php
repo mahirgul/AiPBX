@@ -118,4 +118,45 @@ final class NatDiagnosticsTest extends TestCase
         $this->expectException(\Exception::class);
         NetworkSettingsService::validateServer(['server_ip' => '', 'pjsip_local_net' => '', 'pjsip_external_ip' => "pbx.example.com\nbad=1"]);
     }
+
+    public function testPortsNeededAdviceUsesConfiguredSipTransports(): void
+    {
+        $this->assertSame('5060/udp+tcp, 5061/tcp', NatDiagnosticsService::formatSipPorts([]));
+        $this->assertSame('5080/udp+tcp, 5081/tcp', NatDiagnosticsService::formatSipPorts([
+            ['protocol' => 'udp', 'port' => 5080],
+            ['protocol' => 'tcp', 'port' => 5080],
+            ['protocol' => 'tls', 'port' => 5081],
+        ]));
+        $this->assertSame('5080/udp, 5061/tcp, 5090/udp', NatDiagnosticsService::formatSipPorts([
+            ['protocol' => 'udp', 'port' => 5080],
+            ['protocol' => 'tls', 'port' => 5061],
+            ['protocol' => 'udp', 'port' => 5090],
+        ]));
+
+        $results = NatDiagnosticsService::evaluate([
+            'local_ips' => ['192.168.1.10'],
+            'public' => '203.0.113.10',
+            'media' => '',
+            'local_nets' => ['192.168.1.0/24'],
+            'running_signaling' => '203.0.113.10',
+            'running_media' => '203.0.113.10',
+            'sip_transports' => [
+                ['protocol' => 'udp', 'port' => 5080],
+                ['protocol' => 'tcp', 'port' => 5080],
+                ['protocol' => 'tls', 'port' => 5081],
+            ],
+            'rtp_start' => 10000,
+            'rtp_end' => 12999,
+            'firewall_active' => false,
+            'firewall_ports' => [],
+            'observed' => '203.0.113.10',
+            'resolve' => static fn(string $h): string => $h,
+            'channels' => [],
+        ]);
+        $infoTexts = implode("\n", array_column(array_filter($results, static fn(array $r): bool => $r['status'] === 'info'), 'text'));
+        $this->assertStringContainsString('5080/udp+tcp, 5081/tcp', $infoTexts);
+        $this->assertStringContainsString('10000-12999/udp', $infoTexts);
+        $this->assertStringNotContainsString('5060/', $infoTexts);
+        $this->assertStringNotContainsString('5061/', $infoTexts);
+    }
 }

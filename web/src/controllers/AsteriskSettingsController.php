@@ -4,6 +4,7 @@ require_once __DIR__ . '/../services/AsteriskAclService.php';
 require_once __DIR__ . '/../services/VoicemailPolicy.php';
 require_once __DIR__ . '/../services/RegionSettingsService.php';
 require_once __DIR__ . '/../services/NetworkSettingsService.php';
+require_once __DIR__ . '/../services/TransportService.php';
 
 /**
  * PBX Settings page (/asterisk-settings).
@@ -115,6 +116,9 @@ class AsteriskSettingsController extends BaseController
             'netset' => NetworkSettingsService::settings(),
             'netPrimary' => NetworkSettingsService::system()['primary'],
             'localIps' => NetworkSettingsService::localIps(),
+            // Read-only SIP listening ports summary; System -> Transports is the single writer.
+            'builtinTransports' => TransportService::builtin(),
+            'customTransports' => TransportService::custom(),
         ], ['title' => $page_title] + $notices);
     }
 }

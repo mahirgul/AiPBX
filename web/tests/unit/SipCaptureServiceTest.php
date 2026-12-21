@@ -103,6 +103,15 @@ final class SipCaptureServiceTest extends TestCase
             $this->assertSame(200, $calls[1]['status']);
             $this->assertCount(1, SipCaptureService::calls($all, '1001'));
 
+            // Method filter (#235): INVITE returns only actual calls, REGISTER returns registrations.
+            $onlyInvites = SipCaptureService::calls($all, '', 'INVITE');
+            $this->assertCount(1, $onlyInvites);
+            $this->assertSame('dlg-1', $onlyInvites[0]['call_id']);
+            $onlyRegisters = SipCaptureService::calls($all, '', 'REGISTER');
+            $this->assertCount(1, $onlyRegisters);
+            $this->assertSame('dlg-2', $onlyRegisters[0]['call_id']);
+            $this->assertCount(0, SipCaptureService::calls($all, '', 'OPTIONS'));
+
             $dlg = SipCaptureService::dialog($all, 'dlg-1');
             $this->assertCount(2, $dlg);
             $this->assertSame('INVITE', $dlg[0]['label']);

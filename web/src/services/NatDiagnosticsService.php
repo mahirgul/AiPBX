@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/asterisk_helper.php';
 require_once __DIR__ . '/FirewallService.php';
 require_once __DIR__ . '/ReverseProxyService.php';
+require_once __DIR__ . '/TransportService.php';
 
 /**
  * Network → Network settings: why a call may have no audio or only one-way audio.
@@ -15,6 +16,82 @@ final class NatDiagnosticsService
 {
     private const STUN_HOST = 'stun.l.google.com';
     private const STUN_PORT = 19302;
+
+    /** @var list<array{protocol: string, port: int}> */
+    private const DEFAULT_SIP_TRANSPORTS = [
+        ['protocol' => 'udp', 'port' => 5060],
+        ['protocol' => 'tcp', 'port' => 5060],
+        ['protocol' => 'tls', 'port' => 5061],
+    ];
+
+    /**
+     * Enabled built-in (UDP/TCP/TLS) and custom SIP transports configured on System → Transports.
+     *
+     * @return list<array{protocol: string, port: int}>
+     */
+    public static function configuredSipTransports(): array
+    {
+        $out = [];
+        try {
+            foreach (TransportService::builtin() as $b) {
+                if (!$b['enabled'] || !in_array($b['protocol'], TransportService::PROTOCOLS, true)) {
+                    continue;
+                }
+                $port = (int) $b['port'];
+                if ($port <= 0) {
+                    $port = $b['protocol'] === 'tls' ? 5061 : 5060;
+                }
+                $out[] = ['protocol' => (string) $b['protocol'], 'port' => $port];
+            }
+            foreach (TransportService::custom() as $c) {
+                $proto = strtolower((string) ($c['protocol'] ?? ''));
+                $port = (int) ($c['port'] ?? 0);
+                if (empty($c['is_active']) || $port <= 0 || !in_array($proto, TransportService::PROTOCOLS, true)) {
+                    continue;
+                }
+                $out[] = ['protocol' => $proto, 'port' => $port];
+            }
+        } catch (\Throwable $e) {
+            // Minimal test schemas may omit pjsipsettings or pbx_transports.
+        }
+        return $out !== [] ? $out : self::DEFAULT_SIP_TRANSPORTS;
+    }
+
+    /**
+     * Formats enabled SIP transport ports for router forwarding advice (e.g. "5060/udp+tcp, 5061/tcp").
+     *
+     * @param list<array{protocol: string, port: int}> $transports
+     */
+    public static function formatSipPorts(array $transports): string
+    {
+        $byPort = [];
+        foreach ($transports as $t) {
+            $port = (int) ($t['port'] ?? 0);
+            $proto = strtolower((string) ($t['protocol'] ?? ''));
+            if ($port < 1 || $port > 65535 || !in_array($proto, ['udp', 'tcp', 'tls'], true)) {
+                continue;
+            }
+            $l4 = $proto === 'udp' ? 'udp' : 'tcp';
+            $byPort[$port][$l4] = true;
+        }
+        if ($byPort === []) {
+            return self::formatSipPorts(self::DEFAULT_SIP_TRANSPORTS);
+        }
+        ksort($byPort, SORT_NUMERIC);
+        $parts = [];
+        foreach ($byPort as $port => $protos) {
+            $hasUdp = !empty($protos['udp']);
+            $hasTcp = !empty($protos['tcp']);
+            if ($hasUdp && $hasTcp) {
+                $parts[] = "{$port}/udp+tcp";
+            } elseif ($hasUdp) {
+                $parts[] = "{$port}/udp";
+            } else {
+                $parts[] = "{$port}/tcp";
+            }
+        }
+        return implode(', ', $parts);
+    }
 
     /**
      * @return array<string, mixed> what evaluate() looks at
@@ -33,6 +110,7 @@ final class NatDiagnosticsService
             ),
             'running_signaling' => self::transportValue($transport, 'external_signaling_address'),
             'running_media' => self::transportValue($transport, 'external_media_address'),
+            'sip_transports' => self::configuredSipTransports(),
             'rtp_start' => (int) getSystemSetting('rtp_start', '10000'),
             'rtp_end' => (int) getSystemSetting('rtp_end', '12999'),
             'firewall_active' => !empty($firewall['active']),
@@ -147,7 +225,10 @@ final class NatDiagnosticsService
         if (!empty($in['firewall_active'])) {
             $add(self::firewallCovers((array) $in['firewall_ports'], $start, $end) ? 'ok' : 'fail', sprintf(t(self::firewallCovers((array) $in['firewall_ports'], $start, $end) ? 'nat_check.rtp_open' : 'nat_check.rtp_closed'), $start, $end));
         }
-        $add('info', sprintf(t('nat_check.ports_needed'), $start, $end));
+        $sipTransports = isset($in['sip_transports']) && is_array($in['sip_transports'])
+            ? $in['sip_transports']
+            : self::DEFAULT_SIP_TRANSPORTS;
+        $add('info', sprintf(t('nat_check.ports_needed'), self::formatSipPorts($sipTransports), $start, $end));
 
         // Calls in progress.
         $silent = array_values(array_filter((array) $in['channels'], static fn(array $c): bool => $c['up'] >= 5 && $c['received'] === 0));

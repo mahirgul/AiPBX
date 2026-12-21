@@ -301,20 +301,24 @@ final class SipCaptureService
 
     /**
      * The dialogs of a file: grouped by Call-ID, with the first request's method,
-     * the last final answer, the time and the numbers. Optional filter on a number,
-     * address, method or status.
+     * the last final answer, the time and the numbers. Optional text filter (number,
+     * address, method or status) and optional exact method filter (e.g. 'INVITE' for
+     * voice/video calls only; '' returns all SIP dialogs).
      *
      * @return list<array<string, mixed>>
      */
-    public static function calls(array $messages, string $filter = ''): array
+    public static function calls(array $messages, string $filter = '', string $method = ''): array
     {
         $calls = [];
         foreach ($messages as $m) {
             $id = $m['call_id'] !== '' ? $m['call_id'] : '(no Call-ID)';
             $c = $calls[$id] ?? ['call_id' => $id, 'start' => $m['ts'], 'end' => $m['ts'], 'method' => '', 'from' => '', 'to' => '',
-                'status' => 0, 'count' => 0, 'hosts' => [], 'ua' => ''];
+                'status' => 0, 'count' => 0, 'hosts' => [], 'ua' => '', '_has_invite' => false];
             $c['end'] = $m['ts'];
             $c['count']++;
+            if ($m['request'] && strtoupper((string) $m['method']) === 'INVITE') {
+                $c['_has_invite'] = true;
+            }
             if ($m['request'] && $c['method'] === '') {
                 $c['method'] = $m['method'];
                 $c['from'] = $m['from'];
@@ -331,8 +335,14 @@ final class SipCaptureService
             $calls[$id] = $c;
         }
         $filter = trim($filter);
+        $wantMethod = strtoupper(trim($method));
         $out = [];
         foreach (array_reverse($calls) as $c) {
+            $hasInvite = !empty($c['_has_invite']);
+            unset($c['_has_invite']);
+            if ($wantMethod !== '' && strtoupper((string) $c['method']) !== $wantMethod && !($wantMethod === 'INVITE' && $hasInvite)) {
+                continue;
+            }
             $c['hosts'] = array_keys($c['hosts']);
             if ($filter !== '' && stripos(implode(' ', [$c['call_id'], $c['method'], $c['from'], $c['to'], (string) $c['status'], implode(' ', $c['hosts'])]), $filter) === false) {
                 continue;
