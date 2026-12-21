@@ -118,6 +118,30 @@ final class CallEventTrackerTest extends TestCase
         $this->assertSame(22, $this->last('call.completed')['talk_seconds']);
     }
 
+    public function testAnsweredAndCompletedNameTheAgent(): void
+    {
+        $this->t->setExtensionNames(['19000' => 'Jane Doe']);
+        $L = '1900.1';
+        $this->feed(['Event' => 'Newchannel', 'Channel' => 'PJSIP/netgsm-00000030', 'Uniqueid' => $L, 'Linkedid' => $L,
+            'CallerIDNum' => '+905321112233', 'Exten' => '902125550000'], 1000);
+        $this->feed(['Event' => 'DialBegin', 'Uniqueid' => $L, 'Linkedid' => $L, 'DestChannel' => 'PJSIP/19000-sip-00000031', 'DestUniqueid' => '1900.2'], 1001);
+        $this->assertSame('', $this->last('call.ringing')['agent_name'], 'nobody has it yet');
+        $this->assertSame('Jane Doe', $this->last('call.offered')['agent_name']);
+        $this->feed(['Event' => 'DialEnd', 'Uniqueid' => $L, 'Linkedid' => $L, 'DestChannel' => 'PJSIP/19000-sip-00000031', 'DestUniqueid' => '1900.2', 'DialStatus' => 'ANSWER'], 1003);
+        $this->assertSame('Jane Doe', $this->last('call.answered')['agent_name']);
+        $this->feed(['Event' => 'Hangup', 'Uniqueid' => '1900.2', 'Linkedid' => $L], 1010);
+        $this->feed(['Event' => 'Hangup', 'Uniqueid' => $L, 'Linkedid' => $L], 1010);
+        $this->assertSame('Jane Doe', $this->last('call.completed')['agent_name']);
+
+        // An extension without a user: empty, never another extension's name.
+        $M = '1901.1';
+        $this->feed(['Event' => 'Newchannel', 'Channel' => 'PJSIP/netgsm-00000032', 'Uniqueid' => $M, 'Linkedid' => $M,
+            'CallerIDNum' => '+905321112233', 'Exten' => '902125550000'], 1020);
+        $this->feed(['Event' => 'DialBegin', 'Uniqueid' => $M, 'Linkedid' => $M, 'DestChannel' => 'PJSIP/19001-sip-00000033', 'DestUniqueid' => '1901.2'], 1021);
+        $this->assertSame('19001', $this->last('call.offered')['agent_extension']);
+        $this->assertSame('', $this->last('call.offered')['agent_name']);
+    }
+
     public function testInternalCallNobodyAnswers(): void
     {
         $L = '2000.1';
