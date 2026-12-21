@@ -33,23 +33,32 @@ class SipTrafficController extends BaseController
         ], ['title' => t('siptrace.title')] + $notices);
     }
 
-    /** The calls (dialogs) of one file. */
+    public const ALLOWED_METHODS = ['INVITE', 'ALL', 'REGISTER', 'OPTIONS', 'NOTIFY', 'SUBSCRIBE', 'MESSAGE'];
+
+    private static function resolveMethod(string $raw): string
+    {
+        $method = strtoupper(trim($raw));
+        return in_array($method, self::ALLOWED_METHODS, true) ? $method : 'INVITE';
+    }
+
+    /** The calls (dialogs) of one file. Defaults to INVITE dialogs (actual calls). */
     public static function calls(): void
     {
         static::requireRole('admin');
         $name = (string) ($_GET['file'] ?? '');
         $filter = trim((string) ($_GET['q'] ?? ''));
+        $method = self::resolveMethod((string) ($_GET['method'] ?? 'INVITE'));
         $error = '';
         $calls = [];
         $truncated = false;
         try {
             $read = SipCaptureService::read(SipCaptureService::path($name));
             $truncated = count($read['messages']) >= SipCaptureService::MAX_MESSAGES;
-            $calls = SipCaptureService::calls($read['messages'], $filter);
+            $calls = SipCaptureService::calls($read['messages'], $filter, $method === 'ALL' ? '' : $method);
         } catch (\Exception $e) {
             $error = $e->getMessage();
         }
-        static::renderPage('sip_traffic/calls', ['file' => $name, 'filter' => $filter, 'calls' => $calls, 'truncated' => $truncated],
+        static::renderPage('sip_traffic/calls', ['file' => $name, 'filter' => $filter, 'method' => $method, 'calls' => $calls, 'truncated' => $truncated],
             ['title' => t('siptrace.calls_title'), 'error' => $error]);
     }
 
@@ -59,6 +68,7 @@ class SipTrafficController extends BaseController
         static::requireRole('admin');
         $name = (string) ($_GET['file'] ?? '');
         $callId = (string) ($_GET['id'] ?? '');
+        $method = self::resolveMethod((string) ($_GET['method'] ?? 'INVITE'));
         $error = '';
         $messages = [];
         try {
@@ -66,7 +76,7 @@ class SipTrafficController extends BaseController
         } catch (\Exception $e) {
             $error = $e->getMessage();
         }
-        static::renderPage('sip_traffic/call', ['file' => $name, 'callId' => $callId, 'messages' => $messages],
+        static::renderPage('sip_traffic/call', ['file' => $name, 'callId' => $callId, 'method' => $method, 'messages' => $messages],
             ['title' => t('siptrace.call_title'), 'error' => $error]);
     }
 
