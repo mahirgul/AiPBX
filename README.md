@@ -114,8 +114,8 @@ Updates can also be triggered from **System → System Update** in the portal.
   </a>
 </p>
 
-- **Android** ([AiPBX-Android](https://github.com/mahirgul/AiPBX-Android)) — Kotlin, WebRTC, push wake-up, chat, directory, call history, DND/forwarding.
-- **iOS** ([AiPBX-ios](https://github.com/mahirgul/AiPBX-ios)) — SwiftUI, CallKit, WebRTC, chat, directory ([Releases](https://github.com/mahirgul/AiPBX-ios/releases)).
+- **Android** ([AiPBX-Android](https://github.com/mahirgul/AiPBX-Android)) — Kotlin, WebRTC, push wake-up, chat, directory, call history, DND/forwarding *(official store app free; source-available — rebranding/white-label requires a modest commercial license supporting AiPBX development)*.
+- **iOS** ([AiPBX-ios](https://github.com/mahirgul/AiPBX-ios)) — SwiftUI, CallKit, WebRTC, chat, directory ([Releases](https://github.com/mahirgul/AiPBX-ios/releases)) *(official store app free; source-available — rebranding/white-label requires a modest commercial license supporting AiPBX development)*.
 
 <p align="center">
   <img src="docs/img/app_dialer.jpg" width="17%" alt="Dialer">
