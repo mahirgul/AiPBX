@@ -1639,6 +1639,7 @@ return [
     'asterisk_settings.local_net_help' => 'Bloky podsítí',
     'asterisk_settings.field_codecs' => 'Zvukové kodeky',
     'asterisk_settings.codecs_help' => 'Pro softphony WebRTC (v prohlížeči).',
+    'asterisk_settings.codecs_transcode_note' => 'Ve výchozím balíčku Asterisk v Ubuntu 26.04 může u transkódovaných hovorů (Opus nebo G.722 ↔ G.711) vypadnout jednosměrný zvuk, když SIP trunk přepne RTP proud (Debian bug #1151451). Pokud k tomu dochází, vyberte zde pouze aLaw (nebo uLaw) shodný s trunkem.',
     'asterisk_settings.field_wired_codecs' => 'Kodeky stolních telefonů / klasického SIP',
     'asterisk_settings.wired_codecs_help' => 'Pro stolní/klasické SIP telefony (mimo WebRTC).',
     'asterisk_settings.field_user_agent' => 'SIP User Agent (identita serveru)',

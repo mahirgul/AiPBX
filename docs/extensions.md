@@ -85,6 +85,12 @@ sudo aipbx-codec-opus remove    # restore stock codec_opus_open_source.so and re
 
 Wired SIP desk phones default to `g722, alaw, ulaw, g729` for maximum interoperability across desk phone firmware, while WebRTC browser and mobile clients continue using Opus seamlessly (and Opus can be added to any extension's codec list when needed).
 
+#### Intermittent one-way audio on transcoded calls (Ubuntu 26.04 stock Asterisk)
+
+Ubuntu 26.04's distribution `asterisk` package (`1:22.5.2`) carries an older Debian patch (`2016_opus_plc.patch`, tracked as [Debian bug #1151451](https://bugs.debian.org/cgi-bin/bugreport.cgi?bug=1151451)) inside Asterisk's core translation layer (`main/translate.c`). When a G.711 SIP trunk switches RTP streams (a new SSRC whose sequence numbers start below the previous stream, common between `183` early media and `200 OK`), Asterisk silently drops subsequent frames on **any** transcoded call (Opus or G.722 ↔ G.711), causing one-way audio. This happens in `/usr/sbin/asterisk` itself, not in `AiPBX-open-opus`.
+
+**Workaround until Ubuntu backports the Debian fix:** in **System → PBX Settings → Audio Codecs**, select only the G.711 codec used by your SIP trunk (`aLaw` or `uLaw`) and press **Apply**. WebRTC and mobile calls through the trunk then stay on G.711 end to end without transcoding.
+
 ### G.729
 
 ![AiPBX checks for a compatible signed G.729 package, loads it in Asterisk, and continues with a warning if it is unavailable](img/g729-install.svg)

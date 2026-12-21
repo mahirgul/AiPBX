@@ -1639,6 +1639,7 @@ return [
     'asterisk_settings.local_net_help' => 'Subnet blokları',
     'asterisk_settings.field_codecs' => 'Ses Kodlayıcıları (Codecs)',
     'asterisk_settings.codecs_help' => 'WebRTC (tarayıcı) softphone\'ları için.',
+    'asterisk_settings.codecs_transcode_note' => 'Ubuntu 26.04\'ün varsayılan Asterisk paketinde, SIP dış hattı RTP akışı değiştirdiğinde kod dönüştürmeli çağrılarda (Opus veya G.722 ↔ G.711) tek yönlü ses kesilebilir (Debian bug #1151451). Bu durum yaşanırsa burada dış hatla aynı olacak şekilde yalnızca aLaw (veya uLaw) seçin.',
     'asterisk_settings.field_wired_codecs' => 'Masa Telefonu / Klasik SIP Kodlayıcıları',
     'asterisk_settings.wired_codecs_help' => 'Masaüstü/klasik SIP telefonlar için (WebRTC harici).',
     'asterisk_settings.field_user_agent' => 'SIP User Agent (Sunucu Kimliği)',

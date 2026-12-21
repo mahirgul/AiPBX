@@ -1639,6 +1639,7 @@ return [
     'asterisk_settings.local_net_help' => 'Блоки подсетей',
     'asterisk_settings.field_codecs' => 'Аудиокодеки',
     'asterisk_settings.codecs_help' => 'Для программных телефонов WebRTC (в браузере).',
+    'asterisk_settings.codecs_transcode_note' => 'В стандартном пакете Asterisk в Ubuntu 26.04 при транскодировании (Opus или G.722 ↔ G.711) может пропадать односторонняя слышимость, когда SIP-транк меняет RTP-поток (Debian bug #1151451). В этом случае выберите здесь только aLaw (или uLaw) в соответствии с транком.',
     'asterisk_settings.field_wired_codecs' => 'Кодеки настольных / классических SIP-телефонов',
     'asterisk_settings.wired_codecs_help' => 'Для настольных/классических SIP-телефонов (помимо WebRTC).',
     'asterisk_settings.field_user_agent' => 'SIP User Agent (идентификация сервера)',

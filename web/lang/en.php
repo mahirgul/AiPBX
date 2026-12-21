@@ -1642,6 +1642,7 @@ return [
     'asterisk_settings.local_net_help' => 'Subnet blocks',
     'asterisk_settings.field_codecs' => 'Audio Codecs',
     'asterisk_settings.codecs_help' => 'For WebRTC (browser) softphones.',
+    'asterisk_settings.codecs_transcode_note' => 'On Ubuntu 26.04\'s stock Asterisk package, transcoded calls (Opus or G.722 ↔ G.711) can drop one-way audio when a SIP trunk switches RTP streams (Debian bug #1151451). If that happens, select only aLaw (or uLaw) here to match the trunk.',
     'asterisk_settings.field_wired_codecs' => 'Desk Phone / Classic SIP Codecs',
     'asterisk_settings.wired_codecs_help' => 'For desktop/classic SIP phones (external to WebRTC).',
     'asterisk_settings.field_user_agent' => 'SIP User Agent (Server Identity)',
