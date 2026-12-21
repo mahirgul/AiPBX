@@ -747,6 +747,41 @@ SH;
             'the outbound dialplan must not have the r option, which fakes ringing and drowns early media (D-1)');
     }
 
+    public function testInboundTrunkTellsTheCallEventsTheRoutedNumbers(): void
+    {
+        syncInboundDialplan();
+        $conf = (string) file_get_contents(ASTERISK_PBX_DIR . '/extensions_inbound.conf');
+        $t = Fixtures::TRUNK_NAME;
+        $ctx = substr($conf, strpos($conf, "[from-trunk-{$t}]\n"));
+        $ctx = substr($ctx, 0, strpos($ctx, "[from-trunk-{$t}-route]"));
+        $event = ' same => n,UserEvent(AiPBXInbound,Did: ${FILTER(0-9+*#,${NORMALIZED_DID})},Caller: ${FILTER(0-9A-Za-z+*#._,${CALLERID(num)})})';
+        $this->assertStringContainsString($event, $ctx, 'a call with a DID tells call_events.php the routed DID and caller');
+
+        // The DID is known before the lookups, so a slow CNAM lookup does not hold call.ringing back.
+        $block = substr($ctx, strpos($ctx, 'exten => _[0-9+*#].,1'));
+        $this->assertLessThan(strpos($block, 'Gosub(sub-inbound-blacklist'), strpos($block, 'Set(CDR(did)=${NORMALIZED_DID})'));
+        $this->assertLessThan(strpos($block, 'Gosub(sub-inbound-blacklist'), strpos($block, 'UserEvent(AiPBXInbound'));
+        $this->assertLessThan(strpos($block, 'UserEvent(AiPBXInbound'), strpos($block, 'Set(CDR(did)=${NORMALIZED_DID})'));
+
+        // A call without a DID anywhere says so (Did empty) instead of leaving call.ringing to the timeout.
+        $sBlock = substr($ctx, strpos($ctx, 'exten => s,1'));
+        $this->assertStringContainsString(' same => n,UserEvent(AiPBXInbound,Did: ,Caller: ${FILTER(0-9A-Za-z+*#._,${CALLERID(num)})})', $sBlock);
+        // ... after its header lookup, which jumps back into the DID path (and its event) when it finds one
+        $this->assertLessThan(strpos($sBlock, 'UserEvent(AiPBXInbound'), strpos($sBlock, 'PJSIP_HEADER(read,To)'));
+        $this->assertSame(count(CATCH_ALL_EXTEN_PATTERNS) + 1, substr_count($ctx, 'UserEvent(AiPBXInbound'), 'one per catch-all pattern and one for s');
+    }
+
+    public function testOutboundRouteTellsTheCallEventsTheNumberItDials(): void
+    {
+        syncOutboundDialplan();
+        $conf = (string) file_get_contents(ASTERISK_PBX_DIR . '/extensions_outbound.conf');
+        $block = substr($conf, strpos($conf, 'exten => _05XXXXXXXXX,1'));
+        $line = ' same => n,UserEvent(AiPBXOutbound,Number: ${FILTER(0-9+*#,${AIPBX_DIAL_TARGET})})';
+        $this->assertStringContainsString($line, $block);
+        $this->assertLessThan(strpos($block, $line), strpos($block, 'Set(AIPBX_DIAL_TARGET='));
+        $this->assertLessThan(strpos($block, 'Dial(PJSIP/'), strpos($block, $line));
+    }
+
     public function testCallFromATrunkIsNotSentBackThroughIt(): void
     {
         // A number the PBX behind a trunk routes to us and we route back looped
