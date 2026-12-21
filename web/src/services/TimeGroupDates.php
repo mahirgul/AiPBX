@@ -13,24 +13,31 @@
  */
 final class TimeGroupDates
 {
+    public const MAX_DAYS_LEN = 100;
+    public const MAX_MONTHS_LEN = 40;
+    private const MAX_RAW_LEN = 1000;
     private const MONTHS = [1 => 'jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
-    /** "24, 31" -> "24,31"; '' -> ''. Throws \InvalidArgumentException on anything else. */
-    public static function normalizeDays(string $raw): string
+    /**
+     * Days of the month from the form ("24, 31", "1-7") or API ([24, 31]).
+     * Empty -> ''. Throws \InvalidArgumentException on anything else.
+     *
+     * @param mixed $raw
+     */
+    public static function normalizeDays($raw): string
     {
-        return self::normalize($raw, 31);
+        return self::normalize(self::flattenInput($raw), 31, self::MAX_DAYS_LEN);
     }
 
     /**
      * Months from the form's checkboxes (["12", "1"]) or from the API ("11-2", "1,12").
      * Throws \InvalidArgumentException on anything else.
+     *
+     * @param mixed $raw
      */
     public static function normalizeMonths($raw): string
     {
-        if (is_array($raw)) {
-            $raw = implode(',', array_map('strval', $raw));
-        }
-        return self::normalize((string) $raw, 12);
+        return self::normalize(self::flattenInput($raw), 12, self::MAX_MONTHS_LEN);
     }
 
     /** The day-of-month field of GotoIfTime(): "24&31", "1-7&15", or "*". */
@@ -55,7 +62,7 @@ final class TimeGroupDates
     /** Whether the date of $ts is inside the group's days and months (the time and weekday are checked elsewhere). */
     public static function matches(string $days, string $months, int $ts): bool
     {
-        return self::inList($days, (int) date('j', $ts), 31) && self::inList($months, (int) date('n', $ts), 12);
+        return self::inList($days, (int) date('j', $ts)) && self::inList($months, (int) date('n', $ts));
     }
 
     /** Short text for the list of groups: "24, 31 · Dec", '' when the group has no dates. */
@@ -75,14 +82,48 @@ final class TimeGroupDates
         return implode(' · ', $out);
     }
 
-    private static function normalize(string $raw, int $max): string
+    /** @param mixed $raw */
+    private static function flattenInput($raw): string
     {
-        $raw = preg_replace('/\s+/', '', $raw);
+        if ($raw === null) {
+            return '';
+        }
+        if (is_bool($raw)) {
+            throw new \InvalidArgumentException($raw ? 'true' : 'false');
+        }
+        if (is_int($raw) || is_string($raw)) {
+            return (string) $raw;
+        }
+        if (is_array($raw)) {
+            $items = [];
+            foreach ($raw as $item) {
+                if (is_bool($item)) {
+                    throw new \InvalidArgumentException($item ? 'true' : 'false');
+                }
+                if (!is_int($item) && !is_string($item)) {
+                    throw new \InvalidArgumentException(get_debug_type($item));
+                }
+                $items[] = (string) $item;
+            }
+            return implode(',', $items);
+        }
+        throw new \InvalidArgumentException(get_debug_type($raw));
+    }
+
+    private static function normalize(string $raw, int $max, int $maxLen): string
+    {
+        if (strlen($raw) > self::MAX_RAW_LEN) {
+            throw new \InvalidArgumentException(sprintf('>%d chars', $maxLen));
+        }
+        $raw = (string) preg_replace('/\s+/', '', $raw);
         if ($raw === '') {
             return '';
         }
         $out = [];
         foreach (explode(',', $raw) as $part) {
+            if ($part === '') {
+                throw new \InvalidArgumentException($raw);
+            }
             if (!preg_match('/^(\d{1,2})(?:-(\d{1,2}))?$/D', $part, $m)) {
                 throw new \InvalidArgumentException($part);
             }
@@ -96,10 +137,14 @@ final class TimeGroupDates
                 $out[] = $one;
             }
         }
-        return implode(',', $out);
+        $normalized = implode(',', $out);
+        if (strlen($normalized) > $maxLen) {
+            throw new \InvalidArgumentException(sprintf('>%d chars', $maxLen));
+        }
+        return $normalized;
     }
 
-    private static function inList(string $normalized, int $value, int $max): bool
+    private static function inList(string $normalized, int $value): bool
     {
         if ($normalized === '') {
             return true;

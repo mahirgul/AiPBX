@@ -89,6 +89,19 @@ function __syncTimeConditionBody($tc_id) {
             $days_str = implode('&', $ast_days);
         }
 
+        // Optional dates that repeat every year (24 & 31 of December…). Stored
+        // normalized by the service; validate before adding holidays so a
+        // hand-edited invalid group is skipped completely.
+        $mdays_str = '*';
+        $months_str = '*';
+        try {
+            $mdays_str = TimeGroupDates::asteriskDays(TimeGroupDates::normalizeDays((string) ($tg['days_of_month'] ?? '')));
+            $months_str = TimeGroupDates::asteriskMonths(TimeGroupDates::normalizeMonths((string) ($tg['months'] ?? '')));
+        } catch (\InvalidArgumentException $e) {
+            // A row edited by hand: never write it to the dialplan; the group then matches no date.
+            continue;
+        }
+
         // Holidays. `holidays_json` was saved by the panel but NEVER written
         // to the dialplan: even with a holiday entered, that day was routed
         // like a normal working day (found in the 2026-09-01 field audit).
@@ -103,18 +116,6 @@ function __syncTimeConditionBody($tc_id) {
             foreach (HolidayCalendarService::datesFor((string) $tg['holiday_calendar_ids'], date('Y-m-d', strtotime('-1 day'))) as $h) {
                 $holidays[$h] = true;
             }
-        }
-
-        // Optional dates that repeat every year (24 & 31 of December…). Stored
-        // normalized by the service; anything else in the row is ignored.
-        $mdays_str = '*';
-        $months_str = '*';
-        try {
-            $mdays_str = TimeGroupDates::asteriskDays(TimeGroupDates::normalizeDays((string) ($tg['days_of_month'] ?? '')));
-            $months_str = TimeGroupDates::asteriskMonths(TimeGroupDates::normalizeMonths((string) ($tg['months'] ?? '')));
-        } catch (\InvalidArgumentException $e) {
-            // A row edited by hand: never write it to the dialplan; the group then matches no date.
-            continue;
         }
 
         $resolved_rules[] = [
