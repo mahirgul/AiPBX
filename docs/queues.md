@@ -33,6 +33,14 @@ of leaving them on hold.
 seconds the caller hears the next one, in turn; with **Play them in random order** a random one. With none
 picked the built-in prompts are played.
 
+## Announcement to the agent
+
+**Announcement to the agent** is played to the agent who answers, before the call is connected, so they know
+which queue it comes from. An agent in several queues hears "Call from Support" or "Call from Sales" and greets the
+caller accordingly. The caller does not hear it: they keep hearing the hold music until the agent is connected.
+It is Asterisk's `announce` option of the queue. Don't confuse it with the **Entry announcement**, which the caller
+hears once on entering the queue.
+
 ## Skill levels
 
 Next to each agent's mode, a level from 0 to 9 sets who is rung first: agents with a lower level take the calls;
