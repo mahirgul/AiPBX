@@ -175,7 +175,7 @@ treats everything with the same `linkedid` as one call: the caller, the IVR, the
 
 | Event | When |
 |---|---|
-| `call.ringing` | An outside caller reached the PBX, or an extension dialled (inbound: at once, before IVR or queue) |
+| `call.ringing` | An outside caller reached the PBX, or an extension dialled (inbound: once the trunk's rules have found the DID, before IVR or queue) |
 | `call.offered` | An extension rings for the call (queue, ring group or direct). Once per extension, however many of its phones ring — the screen-pop moment |
 | `call.answered` | A person answered: an extension, or the outside party of an outbound call. An IVR or a queue answering the line is not this |
 | `call.completed` | The last channel of the call hung up. Exactly one per call |
@@ -192,8 +192,16 @@ treats everything with the same `linkedid` as one call: the caller, the IVR, the
 }
 ```
 
-- `direction`: `inbound`, `outbound` or `internal`. For outbound calls `callee` holds the dialled
-  number and its address book `contact`.
+- `direction`: `inbound`, `outbound` or `internal`. For outbound calls `callee` holds the number
+  after the outbound route's strip and prefix (before a trunk's carrier format) and its address
+  book `contact`.
+- `did` and `caller.number` of an inbound call are the numbers the call is routed by: after the
+  trunk's DID trim, inbound normalization and, for a call without a DID in the request line (`s`,
+  as registration trunks send it), the number found in `To`, `P-Called-Party-ID`, `Diversion` or
+  the trunk's number for calls without one — the same DID the call record keeps. The dialplan
+  reports them with the `AiPBXInbound` and `AiPBXOutbound` user events (manager class `user`).
+  A trunk with a custom context runs none of this: its `call.ringing` comes with the request
+  line's numbers after at most 2 seconds.
 - `contact` is the [address book](phonebook.md) entry of the number (any spelling), or `null`; a
   CRM that sent the contact with an `external_id` gets it back here.
 - `call.offered` and `call.answered` name the extension in `agent_extension`.
