@@ -5908,7 +5908,7 @@ return [
     'nat_check.not_applied' => '已保存的地址尚未使用。请点击“应用”。',
     'nat_check.rtp_open' => '防火墙允许音频端口 %d-%d/udp。',
     'nat_check.rtp_closed' => '防火墙未允许所有音频端口 %d-%d/udp，因此通话可能没有音频。',
-    'nat_check.ports_needed' => '如果此服务器位于路由器后方，请转发到它：SIP 使用 5060/udp 和 tcp、5061/tcp，音频使用 %d-%d/udp，TURN 使用 3478/udp 和 tcp、5349/tcp。请直接发送到此服务器，不要经过 Web 代理。',
+    'nat_check.ports_needed' => '如果此服务器位于路由器后方，请转发到它：SIP 使用 %s，音频使用 %d-%d/udp，TURN 使用 3478/udp 和 tcp、5349/tcp。请直接发送到此服务器，不要经过 Web 代理。',
     'nat_check.call_no_audio' => '通话 %s：%d 秒内未收到任何数据，而发送了 %d 个数据包。音频未到达此服务器。',
     'nat_check.calls_ok' => '所有 %d 路进行中的通话通道都有音频到达。',
     'netset.err_local_net' => '无效的本地网络：%s（网络请写作 192.168.1.0/24）。',
@@ -8160,4 +8160,8 @@ return [
     'js.vmblast.new_title' => '新建语音信箱群发组',
     'js.vmblast.edit_title' => '编辑语音信箱群发组：',
     'js.acl.confirm_unblock' => '移除对 %s 的 PJSIP ACL 封禁？',
+    'siptrace.method_calls' => '通话（INVITE）',
+    'siptrace.method_all' => '所有对话',
+    'asterisk_settings.listening_ports_title' => 'SIP 监听端口',
+    'asterisk_settings.listening_ports_help' => '已配置 SIP 传输的只读摘要。如需更改端口、绑定地址或自定义传输，请前往 系统 -> 传输。',
 ];

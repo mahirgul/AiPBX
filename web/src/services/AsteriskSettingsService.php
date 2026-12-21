@@ -171,11 +171,18 @@ class AsteriskSettingsService {
             ? implode(',', array_intersect(['g722', 'alaw', 'ulaw', 'g729', 'opus'], explode(',', $filter_codecs($post['wired_codecs'], $allowed_audio, 'g722,alaw,ulaw,g729'))))
             : 'g722,alaw,ulaw,g729';
 
-        $wss_port_val = filter_var(trim((string)($post['pjsip_wss_port'] ?? getSystemSetting('pjsip_wss_port', '8089'))), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]]);
-        $udp_port_val = filter_var(trim((string)($post['pjsip_udp_port'] ?? getSystemSetting('pjsip_udp_port', '5060'))), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]]);
-        $tls_port_val = filter_var(trim((string)($post['pjsip_tls_port'] ?? getSystemSetting('pjsip_tls_port', '5061'))), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]]);
-        if ($wss_port_val === false || $udp_port_val === false || $tls_port_val === false) {
-            return ['success' => false, 'error' => 'Invalid PJSIP port (1-65535).'];
+        // SIP listening ports are owned by System -> Transports (TransportService).
+        // Only validate and persist them here when explicitly submitted by a caller,
+        // so saving PBX Settings never overwrites ports managed on /transports.
+        $explicitPorts = [];
+        foreach (['pjsip_wss_port', 'pjsip_udp_port', 'pjsip_tls_port'] as $portKey) {
+            if (array_key_exists($portKey, $post)) {
+                $val = filter_var(trim((string) $post[$portKey]), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]]);
+                if ($val === false) {
+                    return ['success' => false, 'error' => 'Invalid PJSIP port (1-65535).'];
+                }
+                $explicitPorts[$portKey] = (string) $val;
+            }
         }
 
         $tls_domain_val = trim(preg_replace('/[\r\n]+/', '', (string)($post['pjsip_tls_domain'] ?? '')));
@@ -188,10 +195,7 @@ class AsteriskSettingsService {
             ? $post['pjsip_tls_method']
             : 'tlsv1_2';
 
-        $new_settings = [
-            'pjsip_wss_port' => (string)$wss_port_val,
-            'pjsip_udp_port' => (string)$udp_port_val,
-            'pjsip_tls_port' => (string)$tls_port_val,
+        $new_settings = $explicitPorts + [
             'pjsip_tls_domain' => $tls_domain_val,
             'pjsip_tls_method' => $tls_method_val,
             'pjsip_tls_verify_server' => (!empty($post['pjsip_tls_verify_server']) && in_array($post['pjsip_tls_verify_server'], ['yes', '1', 'no', '0'], true))
@@ -364,11 +368,18 @@ class AsteriskSettingsService {
             $stmt->execute(['transports_changed_at', (string) time()]);
         }
 
-        // Mirror the ports and TLS options into the transport settings.
+        // Mirror TLS options (and any explicitly submitted legacy port keys) into pjsipsettings.
+        // Port ownership lives on System -> Transports so regular PBX Settings saves never overwrite ports.
         $pj_stmt = $db->prepare('INSERT INTO pjsipsettings (keyword, data, seq, type) VALUES (?, ?, 1, 0) ON DUPLICATE KEY UPDATE data = VALUES(data)');
-        $pj_stmt->execute(['bindport', $new_settings['pjsip_udp_port']]);
-        $pj_stmt->execute(['wss_bindport', $new_settings['pjsip_wss_port']]);
-        $pj_stmt->execute(['tls_bindport', $new_settings['pjsip_tls_port']]);
+        if (isset($new_settings['pjsip_udp_port'])) {
+            $pj_stmt->execute(['bindport', $new_settings['pjsip_udp_port']]);
+        }
+        if (isset($new_settings['pjsip_wss_port'])) {
+            $pj_stmt->execute(['wss_bindport', $new_settings['pjsip_wss_port']]);
+        }
+        if (isset($new_settings['pjsip_tls_port'])) {
+            $pj_stmt->execute(['tls_bindport', $new_settings['pjsip_tls_port']]);
+        }
         $pj_stmt->execute(['tls_domain', $new_settings['pjsip_tls_domain']]);
         $pj_stmt->execute(['tls_method', $new_settings['pjsip_tls_method']]);
         $pj_stmt->execute(['tls_verify_server', $new_settings['pjsip_tls_verify_server']]);

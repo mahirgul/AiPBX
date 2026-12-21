@@ -209,6 +209,35 @@ $activeTab = in_array((string) ($active_tab ?? 'pjsip'), $allowedAstTabs, true) 
         </div>
     </div>
 
+    <div class="card">
+        <div class="card-header u-d-flex u-justify-between u-items-center">
+            <div class="card-title"><i class="fas fa-ethernet u-primary"></i> <?php echo t('asterisk_settings.listening_ports_title'); ?> <?php echo uiHint(t('asterisk_settings.listening_ports_help')); ?></div>
+            <a href="/transports" class="btn btn-secondary btn-sm"><i class="fas fa-external-link-alt"></i> <?php echo t('sidebar.item_transports'); ?></a>
+        </div>
+        <div class="u-card-pad">
+            <div class="u-d-flex u-gap-8 u-wrap">
+                <?php foreach (($builtinTransports ?? []) as $tr):
+                    $trPort = (int) ($tr['port'] ?? 0);
+                    $trAddr = trim((string) ($tr['bind_addr'] ?? ''));
+                    $trLabel = strtoupper((string) ($tr['protocol'] ?? '')) . ' ' . ($trAddr !== '' ? $trAddr . ':' : ':') . ($trPort > 0 ? $trPort : '—');
+                    $trOn = !empty($tr['enabled']);
+                ?>
+                    <span class="badge <?php echo $trOn ? 'badge-info' : 'badge-secondary'; ?> u-mono">
+                        <?php echo h($trLabel); ?>
+                    </span>
+                <?php endforeach; ?>
+                <?php foreach (($customTransports ?? []) as $ctr):
+                    $ctrOn = !empty($ctr['is_active']);
+                    $ctrLabel = (string) ($ctr['name'] ?? '') . ' (' . strtoupper((string) ($ctr['protocol'] ?? '')) . ' ' . (string) ($ctr['bind_addr'] ?? '') . ':' . (int) ($ctr['port'] ?? 0) . ')';
+                ?>
+                    <span class="badge <?php echo $ctrOn ? 'badge-primary' : 'badge-secondary'; ?> u-mono">
+                        <?php echo h($ctrLabel); ?>
+                    </span>
+                <?php endforeach; ?>
+            </div>
+        </div>
+    </div>
+
     </div>
 
     <!-- SECTION: RTP (media) settings -->

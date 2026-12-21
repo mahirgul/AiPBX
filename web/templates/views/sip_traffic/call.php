@@ -1,5 +1,6 @@
 <?php
-/** @var string $file @var string $callId @var array $messages */
+/** @var string $file @var string $callId @var string $method @var array $messages */
+$method = $method ?? 'INVITE';
 // The ends of the dialog, in the order they appear.
 $hosts = [];
 foreach ($messages as $m) {
@@ -24,7 +25,7 @@ $t0 = $messages[0]['ts'] ?? 0;
 <div class="card">
     <?php echo uiPageHeaderOpen('fa-stream', t('siptrace.call_title')); ?>
 <?php echo uiPageHeaderActions(); ?>
-        <a href="/sip-calls?file=<?php echo h(urlencode($file)); ?>" class="btn btn-secondary btn-sm"><i class="fas fa-arrow-left"></i> <?php echo t('siptrace.back_calls'); ?></a>
+        <a href="/sip-calls?file=<?php echo h(urlencode($file)); ?>&amp;method=<?php echo h(urlencode($method)); ?>" class="btn btn-secondary btn-sm"><i class="fas fa-arrow-left"></i> <?php echo t('siptrace.back_calls'); ?></a>
 <?php echo uiPageHeaderClose(); ?>
     <p class="u-fs-12 u-muted u-mono">Call-ID: <?php echo h($callId); ?> · <?php echo count($messages); ?> <?php echo t('siptrace.col_messages'); ?></p>
     <?php if (!$messages): ?>

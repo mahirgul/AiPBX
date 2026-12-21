@@ -245,4 +245,35 @@ final class PjsipTransportTest extends TestCase
             }
         }
     }
+
+    public function testPbxSettingsSaveWithoutPortsPreservesTransportsOwnedPorts(): void
+    {
+        $this->db->beginTransaction();
+        $previousPending = $_SESSION['pending_sync_marked'] ?? null;
+        try {
+            $pj = $this->db->prepare('INSERT INTO pjsipsettings (keyword, data, seq, type) VALUES (?, ?, 1, 0) ON DUPLICATE KEY UPDATE data = VALUES(data)');
+            $pj->execute(['bindport', '5080']);
+            $pj->execute(['tls_bindport', '5081']);
+
+            $res = AsteriskSettingsService::saveSettings([
+                'csrf_token' => getCSRFToken(),
+                'pjsip_tls_domain' => 'pbx.example.test',
+                'pjsip_tls_method' => 'tlsv1_2',
+            ]);
+            $this->assertTrue($res['success'], $res['error'] ?? '');
+
+            $rows = $this->db->query("SELECT keyword, data FROM pjsipsettings WHERE keyword IN ('bindport', 'tls_bindport', 'tls_domain')")
+                ->fetchAll(PDO::FETCH_KEY_PAIR);
+            $this->assertSame('5080', $rows['bindport']);
+            $this->assertSame('5081', $rows['tls_bindport']);
+            $this->assertSame('pbx.example.test', $rows['tls_domain']);
+        } finally {
+            $this->db->rollBack();
+            if ($previousPending === null) {
+                unset($_SESSION['pending_sync_marked']);
+            } else {
+                $_SESSION['pending_sync_marked'] = $previousPending;
+            }
+        }
+    }
 }
