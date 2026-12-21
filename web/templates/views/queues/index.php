@@ -261,6 +261,17 @@
                     </div>
 
                     <div class="form-group">
+                        <label class="form-label" for="modal_agent_announce"><?php echo h(t('queues.field_agent_announce')); ?></label>
+                        <select name="agent_announce" id="modal_agent_announce" class="form-control">
+                            <option value=""><?php echo h(t('queues.agent_announce_none')); ?></option>
+                            <?php foreach (($announcements ?? []) as $anc): ?>
+                                <option value="<?php echo htmlspecialchars($anc['audio_file']); ?>"><?php echo htmlspecialchars($anc['title']); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                        <small class="u-hint"><?php echo h(t('queues.agent_announce_help')); ?></small>
+                    </div>
+
+                    <div class="form-group">
                         <label class="form-label"><?php echo t('queues.field_periodic_announce'); ?></label>
                         <select name="periodic_announce[]" id="modal_periodic_announce" class="form-control" multiple size="4">
                             <?php foreach (($announcements ?? []) as $anc): ?>

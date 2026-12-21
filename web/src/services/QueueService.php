@@ -59,6 +59,11 @@ class QueueService {
             if ($join_announce !== '' && !DBHelper::fetchColumn('SELECT 1 FROM pbx_announcements WHERE audio_file = ?', [$join_announce])) {
                 $join_announce = '';
             }
+            // Played to the agent who answers (queues.conf "announce"), never to the caller.
+            $agent_announce = is_string($data['agent_announce'] ?? null) ? trim($data['agent_announce']) : '';
+            if ($agent_announce !== '' && !DBHelper::fetchColumn('SELECT 1 FROM pbx_announcements WHERE audio_file = ?', [$agent_announce])) {
+                $agent_announce = '';
+            }
             // Several periodic announcements, played in turn (or at random); only ones that exist.
             $periodic_list = [];
             foreach ((array) ($data['periodic_announce'] ?? []) as $pa) {
@@ -181,6 +186,7 @@ class QueueService {
                 'periodic_frequency' => $periodic_frequency,
                 'periodic_announce' => $periodic_announce,
                 'join_announce' => $join_announce,
+                'agent_announce' => $agent_announce,
                 'joinempty' => $joinempty,
                 'leavewhenempty' => $leavewhenempty,
                 'ringinuse' => $ringinuse,
