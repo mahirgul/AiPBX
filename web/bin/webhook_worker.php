@@ -144,6 +144,7 @@ function sweepCdrAndFaxEvents(): void
 }
 
 $isDaemon = in_array('--daemon', $argv ?? [], true);
+$pluginCode = class_exists('PluginManager') ? PluginManager::codeSignature() : '';
 
 do {
     if (class_exists('PluginManager')) {
@@ -151,6 +152,13 @@ do {
         // a plugin enabled or uploaded in the portal got no events and no
         // worker ticks until the service restarted, and a disabled one kept both.
         PluginManager::resetCache();
+        // A plugin updated in the portal: its handler file is read again for every event, but the
+        // classes it loaded stay the old ones in this process. Exit and let systemd start the
+        // worker again (Restart=always); the events waiting meanwhile stay queued in the database.
+        if ($isDaemon && PluginManager::codeSignature() !== $pluginCode) {
+            error_log('[WebhookWorker] plugin code changed; restarting to load it');
+            exit(0);
+        }
     }
     sweepCdrAndFaxEvents();
     if (class_exists('PluginManager')) {
