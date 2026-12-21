@@ -350,7 +350,7 @@ window.SOUND_PACKS_PAGE = <?php echo json_encode($sound_packs + [
 
 <!-- Upload / Edit Announcement Modal -->
 <div class="modal-overlay" id="uploadSoundModal">
-    <div class="modal-card u-maxw-500">
+    <div class="modal-card u-maxw-500 u-maxh-90vh u-overflow-y-auto">
         <div class="modal-header">
             <h3 class="u-title" id="soundModalTitle"><i class="fas fa-file-audio u-primary"></i> <?php echo t('sounds.modal_upload_title'); ?></h3>
             <button class="btn btn-icon btn-secondary u-btn-pad" onclick="closeUploadSoundModal()"><i class="fas fa-times"></i></button>
