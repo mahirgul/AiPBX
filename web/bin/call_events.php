@@ -77,6 +77,32 @@ function callEventAutoSave(array $data): void
     PhonebookService::store(0, ['display_name' => $name !== '' ? $name : $number, 'numbers' => [['label' => 'other', 'number' => $number]]]);
 }
 
+/**
+ * Send the call events to webhooks and plugins; call.completed is also saved to the address book
+ * when that is on. False when the database is gone, and the daemon exits for systemd to restart it.
+ *
+ * @param list<array{0: string, 1: array<string, mixed>}> $events
+ */
+function callEventEmitAll(array $events, bool $print): bool
+{
+    foreach ($events as [$name, $data]) {
+        WebhookService::emit($name, $data);
+        if ($print) {
+            echo json_encode(['event' => $name, 'data' => $data], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n";
+        }
+        if ($name === 'call.completed') {
+            try {
+                callEventAutoSave($data);
+            } catch (Throwable $e) {
+                if (!callEventEnsureDb()) {
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+
 /** @return resource|null */
 function callEventConnect()
 {
@@ -86,7 +112,7 @@ function callEventConnect()
         return null;
     }
     stream_set_timeout($fp, 30);
-    $login = "Action: Login\r\nUsername: " . AMI_USER . "\r\nSecret: " . AMI_PASS . "\r\nEvents: call,agent\r\n\r\n";
+    $login = "Action: Login\r\nUsername: " . AMI_USER . "\r\nSecret: " . AMI_PASS . "\r\nEvents: call,agent,user\r\n\r\n";
     if (@fwrite($fp, $login) !== strlen($login)) {
         fwrite(STDERR, "call_events: AMI login write failed\n");
         fclose($fp);
@@ -215,6 +241,11 @@ for (;;) {
             $refreshAt = $now;
         }
         if ($ev === []) {
+            // An inbound call whose AiPBXInbound user event did not come: its call.ringing now.
+            if (!callEventEmitAll($tracker->tick($now), $print)) {
+                fclose($fp);
+                exit(1);
+            }
             if ($pingSentAt > 0 && ($now - $pingSentAt) >= 6) {
                 fwrite(STDERR, "call_events: AMI ping timed out; reconnecting\n");
                 break;
@@ -231,22 +262,11 @@ for (;;) {
             continue;
         }
         $events = $tracker->handle($ev, $now);
+        array_push($events, ...$tracker->tick($now));
         BrowserCallNotice::publish($tracker->takeBrowserNotices());
-        foreach ($events as [$name, $data]) {
-            WebhookService::emit($name, $data);
-            if ($print) {
-                echo json_encode(['event' => $name, 'data' => $data], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n";
-            }
-            if ($name === 'call.completed') {
-                try {
-                    callEventAutoSave($data);
-                } catch (Throwable $e) {
-                    if (!callEventEnsureDb()) {
-                        fclose($fp);
-                        exit(1);
-                    }
-                }
-            }
+        if (!callEventEmitAll($events, $print)) {
+            fclose($fp);
+            exit(1);
         }
     }
     fclose($fp);
