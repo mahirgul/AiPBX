@@ -7,16 +7,39 @@ import urllib.request
 from typing import Any
 
 
+def format_examples(examples: Any, *, limit: int = 2) -> str:
+    """Renders up to `limit` realistic input_examples dicts as compact JSON snippets."""
+    if not isinstance(examples, list) or limit <= 0:
+        return ""
+    parts: list[str] = []
+    for ex in examples:
+        if not isinstance(ex, dict) or not ex:
+            continue
+        parts.append(json.dumps(ex, ensure_ascii=False, separators=(",", ":")))
+        if len(parts) >= limit:
+            break
+    return "; ".join(parts)
+
+
 def as_openai_tools(schemas: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Converts PbxToolRegistry schemas to OpenAI / Realtime tool definitions."""
+    """Converts PbxToolRegistry schemas to OpenAI / Realtime tool definitions.
+
+    Compact input_examples are appended to `description` rather than emitted as a
+    non-standard top-level key so OpenAI Realtime, Gemini Live, and Chat APIs accept
+    the schema without rejecting unknown fields.
+    """
     out: list[dict[str, Any]] = []
     for s in schemas:
         if not isinstance(s, dict) or not s.get("name"):
             continue
+        desc = str(s.get("description") or "").strip()
+        ex_text = format_examples(s.get("input_examples"))
+        if ex_text:
+            desc = f"{desc} Examples: {ex_text}" if desc else f"Examples: {ex_text}"
         out.append({
             "type": "function",
             "name": str(s["name"]),
-            "description": str(s.get("description") or ""),
+            "description": desc,
             "parameters": s.get("parameters") or {"type": "object", "properties": {}},
         })
     return out
@@ -32,7 +55,9 @@ def format_for_prompt(schemas: list[dict[str, Any]]) -> str:
         desc = str(s.get("description") or "")
         confirm = " [requires caller confirmation: confirmed=true]" if s.get("confirm") else ""
         props = list(((s.get("parameters") or {}).get("properties") or {}).keys())
-        lines.append(f"- {name}({', '.join(props)}): {desc}{confirm}")
+        ex_text = format_examples(s.get("input_examples"))
+        ex_suffix = f" [e.g. {ex_text}]" if ex_text else ""
+        lines.append(f"- {name}({', '.join(props)}): {desc}{confirm}{ex_suffix}")
     return "\n".join(lines)
 
 
