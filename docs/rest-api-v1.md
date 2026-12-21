@@ -204,7 +204,8 @@ treats everything with the same `linkedid` as one call: the caller, the IVR, the
   line's numbers after at most 2 seconds.
 - `contact` is the [address book](phonebook.md) entry of the number (any spelling), or `null`; a
   CRM that sent the contact with an `external_id` gets it back here.
-- `call.offered` and `call.answered` name the extension in `agent_extension`.
+- `call.offered` and `call.answered` name the extension in `agent_extension`, and its user's full
+  name in `agent_name` (empty for an extension without a user, and before anyone has the call).
 - `call.completed` adds `answered_at`, `ended_at`, `wait_seconds`, `talk_seconds` and `outcome`
   (`answered`, `abandoned` — the caller gave up in a queue — or `missed`).
 
