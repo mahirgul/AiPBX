@@ -7,6 +7,46 @@ require_once dirname(__DIR__, 2) . '/modules/destinations/DestinationRegistry.ph
 
 class SoundService {
     /**
+     * Sync domains whose generators copy an announcement, and the destination
+     * after it, into their own dialplan (buildDestinationLines('announcement')).
+     */
+    private const POST_DEST_DOMAINS = ['inbound_dialplan', 'ivrs', 'time_conditions', 'ring_groups', 'widgets', 'parking', 'ai_apps', 'general_dialplan'];
+
+    /**
+     * Where the call goes when the announcement ends, from the form or the API:
+     * [type, id], or null when the caller did not send it (the stored one is kept).
+     * The type is whitelisted (sanitizeDestType: unknown -> hangup); an
+     * announcement may not go on to itself.
+     */
+    public static function postDestination(array $data, int $ancId): ?array
+    {
+        if (!array_key_exists('post_dest_type', $data)) {
+            return null;
+        }
+        $type = sanitizeDestType($data['post_dest_type']);
+        $id = mb_substr(trim((string) ($data['post_dest_id'] ?? '')), 0, 100);
+        if ($type === 'hangup' && $id === '') {
+            $id = 'hangup';
+        }
+        if ($type === 'announcement' && $ancId > 0 && $id === (string) $ancId) {
+            throw new \Exception(t('srv_sound.err_post_self'));
+        }
+        return [$type, $id];
+    }
+
+    /** After a destination change: rebuild every dialplan that copies the announcement. */
+    private static function markPostDestChanged($ancId, string $title, bool $hasNumber): void
+    {
+        $uid = $_SESSION['user_id'] ?? null;
+        foreach (self::POST_DEST_DOMAINS as $domain) {
+            markPendingSync($domain, 'announcement', $ancId, "Announcement: {$title}", 'update', $uid);
+        }
+        if ($hasNumber) {
+            markPendingSync('internal_numbers', 'announcement', $ancId, "Announcement: {$title}", 'update', $uid);
+        }
+    }
+
+    /**
      * Converts the uploaded sound file (whatever its format/sample rate/
      * channels) to the 8kHz, 16-bit, mono PCM WAV Asterisk expects.
      * There used to be NO conversion — the file was just saved as is with a
@@ -66,9 +106,10 @@ class SoundService {
 
                 $title = trim($data['title'] ?? $sound_name);
                 $is_active = isset($data['is_active']) ? intval($data['is_active']) : 1;
+                [$post_type, $post_id] = self::postDestination($data, 0) ?? ['hangup', 'hangup'];
                 $db = getDB();
-                $stmt = $db->prepare("INSERT INTO pbx_announcements (title, audio_file, is_active) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE title = VALUES(title), is_active = VALUES(is_active)");
-                $stmt->execute([$title, 'custom/' . $sound_name, $is_active]);
+                $stmt = $db->prepare("INSERT INTO pbx_announcements (title, audio_file, post_dest_type, post_dest_id, is_active) VALUES (?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE title = VALUES(title), post_dest_type = VALUES(post_dest_type), post_dest_id = VALUES(post_dest_id), is_active = VALUES(is_active)");
+                $stmt->execute([$title, 'custom/' . $sound_name, $post_type, $post_id, $is_active]);
 
                 // The 'announcement' branch of buildDestinationLines() and
                 // pbx_hangup_actions read this table when generating the inbound
@@ -103,11 +144,23 @@ class SoundService {
             ) ?? '');
             assertInternalNumberAvailable($internal_number, 'announcement', $anc_id);
 
-            DBHelper::update('pbx_announcements', [
+            $fields = [
                 'title' => $title,
                 'is_active' => $is_active,
                 'internal_number' => $internal_number !== '' ? $internal_number : null,
-            ], 'id', $anc_id);
+            ];
+            $post = self::postDestination($data, $anc_id);
+            $post_changed = false;
+            if ($post !== null) {
+                $old_post = DBHelper::fetchOne("SELECT post_dest_type, post_dest_id FROM pbx_announcements WHERE id = ?", [$anc_id]) ?: [];
+                $post_changed = [(string) ($old_post['post_dest_type'] ?? ''), (string) ($old_post['post_dest_id'] ?? '')] !== $post;
+                $fields['post_dest_type'] = $post[0];
+                $fields['post_dest_id'] = $post[1];
+            }
+            DBHelper::update('pbx_announcements', $fields, 'id', $anc_id);
+            if ($post_changed) {
+                self::markPostDestChanged($anc_id, $title, $internal_number !== '' || $old_number !== '');
+            }
             $uid = $_SESSION['user_id'] ?? null;
             markPendingSync('inbound_dialplan', 'announcement', $anc_id, "Announcement: {$title}", 'update', $uid);
             markPendingSync('ivrs', 'announcement', $anc_id, "Announcement: {$title}", 'update', $uid);
