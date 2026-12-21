@@ -24,7 +24,7 @@ class FaxSendController extends BaseController
                 $settings['notice'] = mb_substr(trim((string) ($_POST['fax_cover_notice'] ?? '')), 0, 1000);
                 $settings['logo'] = !empty($_POST['fax_cover_logo']);
             }
-            $reqSender = preg_replace('/[^0-9]/', '', trim((string) ($_POST['sender_did'] ?? '')));
+            $reqSender = (string) preg_replace('/[^0-9]/', '', trim((string) ($_POST['sender_did'] ?? '')));
             if ($user_role === 'admin' && $reqSender !== '' && FaxSettingsRepository::findActiveSenderIdentity($reqSender) !== []) {
                 $previewSender = $reqSender;
             } elseif ($reqSender !== '' && in_array($reqSender, FaxInboxRepository::sendableNumbers((int) $user_id), true)) {

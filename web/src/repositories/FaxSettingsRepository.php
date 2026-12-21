@@ -96,7 +96,7 @@ class FaxSettingsRepository extends BaseRepository
         );
         $stmt->execute([$number, $number, $number]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
-        if ($row) {
+        if (is_array($row)) {
             // cid_external belongs to the account's login number; a secondary or shared number sends as itself.
             if ((string) ($row['extension'] ?? '') !== $number) {
                 $row['cid_external'] = '';
@@ -115,7 +115,8 @@ class FaxSettingsRepository extends BaseRepository
              LIMIT 1"
         );
         $unitStmt->execute([$number]);
-        return $unitStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+        $unitRow = $unitStmt->fetch(PDO::FETCH_ASSOC);
+        return is_array($unitRow) ? $unitRow : [];
     }
 
     /** True when $number belongs to an active local fax account or fax unit. */

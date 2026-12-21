@@ -122,7 +122,7 @@ class FaxSendService {
             @chown($spool_dir, 'asterisk');
         }
 
-        $file_sender = preg_replace('/[^0-9]/', '', (string) $sender_did) ?: 'fax';
+        $file_sender = (string) preg_replace('/[^0-9]/', '', (string) $sender_did) ?: 'fax';
         $archived_pdf = "$sent_archive_dir/send_{$file_sender}_{$timestamp}_{$unique_id}.pdf";
         $archived_tif = "$sent_archive_dir/send_{$file_sender}_{$timestamp}_{$unique_id}.tif";
 
@@ -248,7 +248,7 @@ class FaxSendService {
     private static function dialContextFor(string $senderExt): string
     {
         $row = self::faxOwner($senderExt);
-        if (!isset($row['outbound_group']) || $row['outbound_group'] === null) {
+        if (!isset($row['outbound_group'])) {
             $row = DBHelper::fetchOne('SELECT outbound_group FROM sys_users WHERE extension = ?', [$senderExt]) ?: [];
         }
         $group = max(1, (int) ($row['outbound_group'] ?? 1));
@@ -282,7 +282,7 @@ class FaxSendService {
         }
 
         $perm_grp = (int) ($sender_row['permission_group_id'] ?? 0);
-        $has_group = isset($sender_row['outbound_group']) && $sender_row['outbound_group'] !== null;
+        $has_group = isset($sender_row['outbound_group']);
         $out_grp = $has_group ? max(1, (int) $sender_row['outbound_group']) : 1;
         if (!$has_group && !empty($_SESSION['user_id'])) {
             $uStmt = $db->prepare("SELECT permission_group_id, outbound_group FROM sys_users WHERE id = ?");
