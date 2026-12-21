@@ -354,7 +354,7 @@
 
 <!-- Modal 2: Create / Edit Time Group -->
 <div class="modal-overlay" id="tgModal">
-    <div class="modal-card u-maxw-540">
+    <div class="modal-card u-maxw-540 u-maxh-90vh u-overflow-y-auto">
         <div class="modal-header">
             <h3 class="u-title" id="tgModalTitle"><i class="fas fa-plus-circle u-primary"></i> <?php echo t('tc.new_group'); ?></h3>
             <button class="btn btn-icon btn-secondary u-btn-pad" onclick="closeTgModal()"><i class="fas fa-times"></i></button>
@@ -401,7 +401,7 @@
 
                 <div class="form-group">
                     <label class="form-label"><?php echo h(t('tc.field_months')); ?></label>
-                    <div class="tc-days-grid">
+                    <div class="tc-months-grid">
                         <?php for ($m = 1; $m <= 12; $m++): ?>
                             <label class="tc-day-checkbox"><input type="checkbox" name="months[]" value="<?php echo $m; ?>" id="month_chk_<?php echo $m; ?>"> <?php echo h($month_names[$m]); ?></label>
                         <?php endfor; ?>
