@@ -161,15 +161,9 @@ function __syncInboundDialplanBody() {
             $same .= " same => n,Set(CDR(inbound_trunk)={$t_name})\n";
             // The caller's number first, so the blacklist sees the same form as everything after it.
             $same .= inboundNormLines($normRules, $t_name, 'caller');
-            $same .= " same => n,Gosub(sub-inbound-blacklist,s,1)\n";
-            $same .= " same => n,Gosub(sub-phonebook-name,s,1)\n";
-            $same .= " same => n,GosubIf(\$[\${DIALPLAN_EXISTS(sub-cnam-lookup,s,1)}]?sub-cnam-lookup,s,1)\n";
 
-            if ($is_busy_tone_wrapper) {
-                // Hang-up tone detector (in-band disconnect supervision)
-                $same .= " same => n,Set(TONE_DETECT(0,,brg(kapanma-tonu,s,1))=)\n";
-            }
-
+            // The DID before the lookups below (none of them reads it): the live call events
+            // learn the number the call is routed by without waiting for a slow CNAM lookup.
             if ($trim_digits > 0) {
                 $same .= " same => n,Set(NORMALIZED_DID=\${IF(\$[\${LEN(\${EXTEN})} >= {$trim_digits}]?\${EXTEN:-{$trim_digits}}:\${EXTEN})})\n";
                 $same .= " same => n,NoOp(DID trim applied ({$trim_digits} digits): \${EXTEN} -> \${NORMALIZED_DID})\n";
@@ -179,6 +173,16 @@ function __syncInboundDialplanBody() {
 
             $same .= inboundNormLines($normRules, $t_name, 'did');
             $same .= " same => n,Set(CDR(did)=\${NORMALIZED_DID})\n";
+            $same .= inboundRoutedEventLine('${NORMALIZED_DID}');
+            $same .= " same => n,Gosub(sub-inbound-blacklist,s,1)\n";
+            $same .= " same => n,Gosub(sub-phonebook-name,s,1)\n";
+            $same .= " same => n,GosubIf(\$[\${DIALPLAN_EXISTS(sub-cnam-lookup,s,1)}]?sub-cnam-lookup,s,1)\n";
+
+            if ($is_busy_tone_wrapper) {
+                // Hang-up tone detector (in-band disconnect supervision)
+                $same .= " same => n,Set(TONE_DETECT(0,,brg(kapanma-tonu,s,1))=)\n";
+            }
+
             $same .= $limit_lines;
             $same .= " same => n,Goto(from-trunk-{$t_name}-route,\${NORMALIZED_DID},1)\n";
             $conf .= buildCatchAllExtensions(
@@ -197,6 +201,8 @@ function __syncInboundDialplanBody() {
                 $conf .= " same => n,Goto(from-trunk-{$t_name},{$no_did_number},1)\n";
             }
             $conf .= inboundNormLines($normRules, $t_name, 'caller');
+            // No DID anywhere: the live call events go on without one.
+            $conf .= inboundRoutedEventLine('');
             $conf .= " same => n,Gosub(sub-inbound-blacklist,s,1)\n";
             $conf .= " same => n,Gosub(sub-phonebook-name,s,1)\n";
             $conf .= " same => n,GosubIf(\$[\${DIALPLAN_EXISTS(sub-cnam-lookup,s,1)}]?sub-cnam-lookup,s,1)\n";
@@ -411,6 +417,21 @@ function trunkLimitSubroutine(): string
         . " same => n,Set(DB(trunkblock/\${ARG1})=\${first}:\${n}:\${TRUNK_LIMIT}:\${EPOCH})\n"
         . " same => n,NoOp(Trunk \${ARG1}: call refused, limit \${TRUNK_LIMIT})\n"
         . " same => n,Return()\n\n";
+}
+
+/**
+ * Tells bin/call_events.php (AMI class "user") the DID and caller number an inbound trunk call is
+ * routed by, after the trunk's trim and normalization rules and the To/P-Called-Party-ID/Diversion
+ * lookup of a call without a DID. call.ringing waits for it, so webhooks and plugins get the
+ * number of the inbound route instead of the request line's ("s" from a registration trunk).
+ * FILTER keeps the values free of the commas that separate UserEvent fields.
+ *
+ * @param string $did dialplan expression of the DID, '' when the call has none
+ */
+function inboundRoutedEventLine(string $did): string
+{
+    $didValue = $did === '' ? '' : "\${FILTER(0-9+*#,{$did})}";
+    return " same => n,UserEvent(AiPBXInbound,Did: {$didValue},Caller: \${FILTER(0-9A-Za-z+*#._,\${CALLERID(num)})})\n";
 }
 
 /**
