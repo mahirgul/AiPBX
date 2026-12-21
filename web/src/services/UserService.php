@@ -281,13 +281,19 @@ class UserService {
 
             $target_user = DBHelper::fetchOne("SELECT username, full_name, extension FROM sys_users WHERE id = ?", [$user_id]);
             $ext = $target_user['extension'] ?? null;
-            try {
-                $db = getDB();
-                $db->prepare('UPDATE pbx_phones SET user_id = NULL WHERE user_id = ?')->execute([$user_id]);
-                $db->prepare('DELETE FROM pbx_phone_keys WHERE user_id = ?')->execute([$user_id]);
-                // An extension user linked to fax units (Fax Units -> People who use this unit).
-                $db->prepare('DELETE FROM pbx_fax_number_users WHERE user_id = ?')->execute([$user_id]);
-            } catch (\Throwable $e) {
+            $db = getDB();
+            foreach ([
+                'UPDATE pbx_phones SET user_id = NULL WHERE user_id = ?',
+                'DELETE FROM pbx_phone_keys WHERE user_id = ?',
+                // Fax unit links, unit owner pointer, and personal cover templates (no FKs).
+                'DELETE FROM pbx_fax_number_users WHERE user_id = ?',
+                'UPDATE sys_did_mappings SET assigned_user_id = NULL WHERE assigned_user_id = ?',
+                'DELETE FROM pbx_fax_cover_templates WHERE user_id = ?',
+            ] as $cleanupSql) {
+                try {
+                    $db->prepare($cleanupSql)->execute([$user_id]);
+                } catch (\Throwable $e) {
+                }
             }
             DBHelper::delete('sys_users', 'id', $user_id);
             try {
