@@ -127,7 +127,7 @@ final class NatDiagnosticsTest extends TestCase
             ['protocol' => 'tcp', 'port' => 5080],
             ['protocol' => 'tls', 'port' => 5081],
         ]));
-        $this->assertSame('5080/udp, 5061/tcp, 5090/udp', NatDiagnosticsService::formatSipPorts([
+        $this->assertSame('5061/tcp, 5080/udp, 5090/udp', NatDiagnosticsService::formatSipPorts([
             ['protocol' => 'udp', 'port' => 5080],
             ['protocol' => 'tls', 'port' => 5061],
             ['protocol' => 'udp', 'port' => 5090],
