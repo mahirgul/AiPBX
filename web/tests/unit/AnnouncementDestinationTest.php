@@ -39,9 +39,21 @@ final class AnnouncementDestinationTest extends TestCase
         $this->assertSame(['hangup', 'hangup'], SoundService::postDestination(['post_dest_type' => 'evil);System(x', 'post_dest_id' => ''], 5), 'unknown type: hang up');
         $this->assertSame(['time_condition', '3'], SoundService::postDestination(['post_dest_type' => 'time_condition', 'post_dest_id' => ' 3 '], 5));
         $this->assertSame(['announcement', '6'], SoundService::postDestination(['post_dest_type' => 'announcement', 'post_dest_id' => '6'], 5));
+        $this->assertSame(['hangup', 'hangup'], SoundService::postDestination(['post_dest_type' => ['bad'], 'post_dest_id' => ['5']], 5), 'non-scalar payload safely defaults to hangup');
 
-        $this->expectException(\Exception::class);
-        SoundService::postDestination(['post_dest_type' => 'announcement', 'post_dest_id' => '5'], 5);
+        foreach ([
+            ['post_dest_type' => 'announcement', 'post_dest_id' => '5'],
+            ['post_dest_type' => 'announcement', 'post_dest_id' => '05'],
+            ['post_dest_type' => 'announcement', 'post_dest_id' => 'custom/welcome'],
+        ] as $selfCase) {
+            $threw = false;
+            try {
+                SoundService::postDestination($selfCase, 5, 'custom/welcome');
+            } catch (\Exception $e) {
+                $threw = true;
+            }
+            $this->assertTrue($threw, 'self-reference must be refused: ' . json_encode($selfCase));
+        }
     }
 
     public function testSaveStoresTheDestinationAndMarksTheDialplans(): void
@@ -56,7 +68,7 @@ final class AnnouncementDestinationTest extends TestCase
         $this->assertSame(['post_dest_type' => 'time_condition', 'post_dest_id' => '7'], $row);
 
         $marked = $db->query("SELECT domain FROM sys_pending_sync WHERE entity_type = 'announcement' AND entity_id = '{$this->ancId}'")->fetchAll(PDO::FETCH_COLUMN);
-        foreach (['inbound_dialplan', 'ivrs', 'time_conditions', 'ring_groups', 'widgets'] as $domain) {
+        foreach (['inbound_dialplan', 'ivrs', 'time_conditions', 'ring_groups', 'widgets', 'internal_numbers'] as $domain) {
             $this->assertContains($domain, $marked);
         }
 
