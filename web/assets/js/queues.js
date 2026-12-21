@@ -61,6 +61,8 @@ function openCreateQueueModal() {
     if (perFreqEl) perFreqEl.value = 45;
     const joinAnnEl = document.getElementById('modal_join_announce');
     if (joinAnnEl) joinAnnEl.value = '';
+    const agentAnnEl = document.getElementById('modal_agent_announce');
+    if (agentAnnEl) agentAnnEl.value = '';
     queueSetImprovements({});
     if (joinEl) joinEl.value = 'yes';
     if (leaveEl) leaveEl.value = 'no';
@@ -137,6 +139,8 @@ function openEditQueueModal(item) {
     if (perFreqEl) perFreqEl.value = item.periodic_frequency !== undefined && item.periodic_frequency !== null ? item.periodic_frequency : 45;
     const joinAnnEl = document.getElementById('modal_join_announce');
     if (joinAnnEl) joinAnnEl.value = item.join_announce || '';
+    const agentAnnEl = document.getElementById('modal_agent_announce');
+    if (agentAnnEl) agentAnnEl.value = item.agent_announce || '';
     queueSetImprovements(item);
     if (joinEl) joinEl.value = item.joinempty || 'yes';
     if (leaveEl) leaveEl.value = item.leavewhenempty || 'no';
