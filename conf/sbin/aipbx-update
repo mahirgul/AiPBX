@@ -22,6 +22,8 @@
 # install.sh COPIES this file to /usr/local/sbin as root:root 0755.
 
 set -uo pipefail
+# The checkout, the backups and install.sh --upgrade write files: never under a caller's umask 0000.
+umask 022
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export LC_ALL=C.UTF-8
 
