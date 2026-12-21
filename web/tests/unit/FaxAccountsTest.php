@@ -167,6 +167,39 @@ final class FaxAccountsTest extends TestCase
         $this->assertTrue((bool) DBHelper::fetchColumn("SELECT id FROM sys_did_mappings WHERE did_extension = '88801'"), 'the unit stays without them');
     }
 
+    public function testDeletingAUnitTakesItsPeopleAlong(): void
+    {
+        $person = $this->sipUser();
+        $this->save(['department_name' => 'zzUnit', 'did_extension' => '88801', 'linked_users' => [$person]]);
+        $mapping = (int) DBHelper::fetchColumn("SELECT id FROM sys_did_mappings WHERE did_extension = '88801'");
+        $this->assertSame(1, (int) DBHelper::fetchColumn('SELECT COUNT(*) FROM pbx_fax_number_users WHERE did_mapping_id = ?', [$mapping]));
+
+        $res = FaxSettingsService::deleteAccount(['csrf_token' => 'test', 'did_id' => "m{$mapping}"]);
+        $this->assertNotEmpty($res['success'] ?? false, json_encode($res));
+        $this->assertSame(0, (int) DBHelper::fetchColumn('SELECT COUNT(*) FROM pbx_fax_number_users WHERE did_mapping_id = ?', [$mapping]),
+            'no link is left pointing at a unit that is gone');
+        $this->assertSame([], FaxInboxRepository::sendableNumbers($person));
+    }
+
+    public function testDeletingAPersonTakesTheirFaxLinksAlong(): void
+    {
+        require_once dirname(__DIR__, 2) . '/src/services/UserService.php';
+        $person = $this->sipUser();
+        $this->save(['department_name' => 'zzUnit', 'did_extension' => '88801', 'linked_users' => [$person]]);
+        $this->assertSame(1, (int) DBHelper::fetchColumn('SELECT COUNT(*) FROM pbx_fax_number_users WHERE user_id = ?', [$person]));
+
+        $_SESSION['user_id'] = 0; // nobody deletes the account they are signed in with
+        try {
+            $res = UserService::deleteUser($person, 'test');
+        } finally {
+            unset($_SESSION['user_id']);
+        }
+        $this->assertNotEmpty($res['success'] ?? false, json_encode($res));
+        $this->assertSame(0, (int) DBHelper::fetchColumn('SELECT COUNT(*) FROM pbx_fax_number_users WHERE user_id = ?', [$person]),
+            'no link is left pointing at a user that is gone');
+        $this->assertTrue((bool) DBHelper::fetchColumn("SELECT id FROM sys_did_mappings WHERE did_extension = '88801'"), 'the unit stays');
+    }
+
     public function testAFaxLoginTakesAnAddressThatIsAlreadyOnAnAccount(): void
     {
         $this->sipUser();
