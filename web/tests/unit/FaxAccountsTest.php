@@ -186,7 +186,17 @@ final class FaxAccountsTest extends TestCase
         require_once dirname(__DIR__, 2) . '/src/services/UserService.php';
         $person = $this->sipUser();
         $this->save(['department_name' => 'zzUnit', 'did_extension' => '88801', 'linked_users' => [$person]]);
+        $mapping = (int) DBHelper::fetchColumn("SELECT id FROM sys_did_mappings WHERE did_extension = '88801'");
+        getDB()->prepare('UPDATE sys_did_mappings SET assigned_user_id = ? WHERE id = ?')->execute([$person, $mapping]);
+        DBHelper::insert('pbx_fax_cover_templates', [
+            'user_id' => $person,
+            'name' => 'zzPersonCover',
+            'company' => 'ACME',
+            'notice' => 'Confidential',
+            'logo' => 0,
+        ]);
         $this->assertSame(1, (int) DBHelper::fetchColumn('SELECT COUNT(*) FROM pbx_fax_number_users WHERE user_id = ?', [$person]));
+        $this->assertSame(1, (int) DBHelper::fetchColumn('SELECT COUNT(*) FROM pbx_fax_cover_templates WHERE user_id = ?', [$person]));
 
         $_SESSION['user_id'] = 0; // nobody deletes the account they are signed in with
         try {
@@ -197,6 +207,10 @@ final class FaxAccountsTest extends TestCase
         $this->assertNotEmpty($res['success'] ?? false, json_encode($res));
         $this->assertSame(0, (int) DBHelper::fetchColumn('SELECT COUNT(*) FROM pbx_fax_number_users WHERE user_id = ?', [$person]),
             'no link is left pointing at a user that is gone');
+        $this->assertSame(0, (int) DBHelper::fetchColumn('SELECT COUNT(*) FROM pbx_fax_cover_templates WHERE user_id = ?', [$person]),
+            'no personal cover template is left pointing at a user that is gone');
+        $this->assertNull(DBHelper::fetchColumn('SELECT assigned_user_id FROM sys_did_mappings WHERE id = ?', [$mapping]),
+            'assigned_user_id is cleared when the referenced user is deleted');
         $this->assertTrue((bool) DBHelper::fetchColumn("SELECT id FROM sys_did_mappings WHERE did_extension = '88801'"), 'the unit stays');
     }
 
