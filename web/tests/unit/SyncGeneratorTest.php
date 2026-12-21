@@ -769,6 +769,50 @@ SH;
         }
     }
 
+    public function testACallToTheTrunksOwnUserLooksForTheDidInTheHeaders(): void
+    {
+        $db = getDB();
+        $t = Fixtures::TRUNK_NAME;
+        $db->prepare('UPDATE pbx_trunks SET auth_username = ?, from_user = ? WHERE trunk_name = ?')->execute(['881000123', 's', $t]);
+        try {
+            syncInboundDialplan();
+            $conf = (string) file_get_contents(ASTERISK_PBX_DIR . '/extensions_inbound.conf');
+            $ctx = substr($conf, strpos($conf, "[from-trunk-{$t}]\n"));
+            $ctx = substr($ctx, 0, strpos($ctx, "[from-trunk-{$t}-route]"));
+            $this->assertStringContainsString("exten => 881000123,1,NoOp(Inbound call to the trunk's own user [{$t}]", $ctx);
+            $this->assertStringNotContainsString('exten => s,1,NoOp(Inbound call to the trunk', $ctx, '"s" is never an own user');
+
+            $own = substr($ctx, strpos($ctx, 'exten => 881000123,1'));
+            $own = substr($own, 0, strpos($own, "\nexten => s,1"));
+            // With a route of its own the number stays a DID, before any header is read.
+            $routeCheck = strpos($own, 'GotoIf($[${DIALPLAN_EXISTS(from-trunk-inbound,${NORMALIZED_DID},1)}]?own_user_did)');
+            $this->assertNotFalse($routeCheck);
+            $this->assertLessThan(strpos($own, 'PJSIP_HEADER(read,To)'), $routeCheck);
+            $this->assertLessThan(strpos($own, 'Goto(from-trunk-' . $t . '-route,${NORMALIZED_DID},1)'), strpos($own, 'n(own_user_did),NoOp()'));
+            // A header with the same number does not jump back to itself, and the headers are read
+            // once per call, so two own users cannot send the call back and forth.
+            $this->assertStringContainsString('& "${AIPBX_DIALED}" != "${EXTEN}"', $own);
+            $guard = strpos($own, 'GotoIf($["${AIPBX_OWN_USER_HEADERS}" = "1"]?own_user_did)');
+            $this->assertNotFalse($guard);
+            $this->assertLessThan(strpos($own, 'Set(AIPBX_OWN_USER_HEADERS=1)'), $guard);
+            $this->assertLessThan(strpos($own, 'PJSIP_HEADER(read,To)'), strpos($own, 'Set(AIPBX_OWN_USER_HEADERS=1)'));
+        } finally {
+            $db->prepare('UPDATE pbx_trunks SET auth_username = NULL, from_user = NULL WHERE trunk_name = ?')->execute([$t]);
+        }
+    }
+
+    public function testOnlyPlainUserNamesBecomeOwnUserExtensions(): void
+    {
+        $this->assertSame(['881000123', 'acme01'], trunkOwnUsers(['auth_username' => '881000123', 'from_user' => 'acme01']));
+        $this->assertSame(['881000123'], trunkOwnUsers(['auth_username' => '881000123', 'from_user' => '881000123']));
+        $this->assertSame([], trunkOwnUsers(['auth_username' => 's', 'from_user' => '']));
+        foreach (['h', 'i', 't', 'T', 'e', 'o', 'a', 'fax', 'talk'] as $special) {
+            $this->assertSame([], trunkOwnUsers(['auth_username' => $special]), "{$special} is Asterisk's own extension");
+        }
+        $this->assertSame([], trunkOwnUsers(['auth_username' => "a,b\nexten => x", 'from_user' => '_X.']));
+        $this->assertSame([], trunkOwnUsers(['auth_username' => 'user@example.com', 'from_user' => null]));
+    }
+
     public function testSignalingCaptureSwitchAndTheOldPluginFileIsRemoved(): void
     {
         $db = getDB();
