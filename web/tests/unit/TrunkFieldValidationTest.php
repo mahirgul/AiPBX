@@ -82,4 +82,16 @@ final class TrunkFieldValidationTest extends TestCase
         $conf = (string) file_get_contents(ASTERISK_PBX_DIR . '/pjsip_trunks.conf');
         $this->assertStringContainsString("from_user=username\n", $conf);
     }
+
+    public function testLegacyTypeAndUsePtimeRowsDoNotDuplicateInEndpoint(): void
+    {
+        $this->assertTrue($this->save([])['success']);
+        SIPHelper::setSettings('fieldtr', ['type' => 'trunk', 'use_ptime' => 'yes']);
+        syncAllTrunks();
+        $conf = (string) file_get_contents(ASTERISK_PBX_DIR . '/pjsip_trunks.conf');
+        $section = (string) strstr($conf, "[fieldtr]\ntype=endpoint\n");
+        $endpoint = explode("\n\n", $section)[0] ?? '';
+        $this->assertStringNotContainsString("type=trunk\n", $endpoint);
+        $this->assertSame(1, substr_count($endpoint, "use_ptime="));
+    }
 }

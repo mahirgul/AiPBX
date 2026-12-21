@@ -77,17 +77,23 @@ fi
 PDF_FILE="${TIF_FILE%.*}.pdf"
 /usr/bin/tiff2pdf -o "$PDF_FILE" "$TIF_FILE" 2>/dev/null
 
-if [ ! -f "$PDF_FILE" ]; then
+if [ ! -s "$PDF_FILE" ]; then
     log "WARNING: PDF conversion failed, trying ghostscript..."
-    /usr/bin/gs -q -dNOPAUSE -dBATCH -sDEVICE=pdfwrite -sOutputFile="$PDF_FILE" "$TIF_FILE" 2>/dev/null
+    /usr/bin/gs -q -dSAFER -dNOPAUSE -dBATCH -sDEVICE=pdfwrite -sOutputFile="$PDF_FILE" "$TIF_FILE" 2>/dev/null
 fi
 
-if [ ! -f "$PDF_FILE" ]; then
+HAS_PDF=1
+if [ ! -s "$PDF_FILE" ]; then
     log "ERROR: All PDF conversion methods failed for $TIF_FILE"
-    PDF_FILE="$TIF_FILE"
+    HAS_PDF=0
+    rm -f "$PDF_FILE" 2>/dev/null
 fi
 
-FILE_SIZE=$(stat -c %s "$PDF_FILE" 2>/dev/null || echo 0)
+if [ "$HAS_PDF" -eq 1 ]; then
+    FILE_SIZE=$(stat -c %s "$PDF_FILE" 2>/dev/null || echo 0)
+else
+    FILE_SIZE=$(stat -c %s "$TIF_FILE" 2>/dev/null || echo 0)
+fi
 if ! [[ "$FILE_SIZE" =~ ^[0-9]+$ ]]; then
     FILE_SIZE=0
 fi
@@ -99,22 +105,32 @@ mkdir -p "$ARCHIVE_DIR"
 chmod 2775 "$ARCHIVE_DIR" 2>/dev/null || true   # group asterisk (the portal) must be able to write, too
 
 ARCHIVE_TIF="$ARCHIVE_DIR/$(basename "$TIF_FILE")"
-ARCHIVE_PDF="$ARCHIVE_DIR/$(basename "$PDF_FILE")"
+ARCHIVE_PDF=""
 
 cp -f "$TIF_FILE" "$ARCHIVE_TIF" 2>/dev/null
-cp -f "$PDF_FILE" "$ARCHIVE_PDF" 2>/dev/null
-chown asterisk:asterisk "$ARCHIVE_TIF" "$ARCHIVE_PDF" 2>/dev/null
+chown asterisk:asterisk "$ARCHIVE_TIF" 2>/dev/null
 
-log "Archived: $ARCHIVE_PDF"
+if [ "$HAS_PDF" -eq 1 ]; then
+    ARCHIVE_PDF="$ARCHIVE_DIR/$(basename "$PDF_FILE")"
+    cp -f "$PDF_FILE" "$ARCHIVE_PDF" 2>/dev/null
+    chown asterisk:asterisk "$ARCHIVE_PDF" 2>/dev/null
+    log "Archived: $ARCHIVE_PDF"
+else
+    log "Archived TIFF only (PDF conversion failed): $ARCHIVE_TIF"
+fi
 
 # 3. Insert record into MySQL 'asterisk' database (use archived paths)
+IS_READ=0
+if [ "$FAX_STATUS" != "SUCCESS" ] && [ "$PAGES" -eq 0 ]; then
+    IS_READ=1
+fi
 $MYSQL_EXEC <<EOF 2>>"$LOGFILE" || log "ERROR: could not save the fax in the database"
 INSERT INTO fax_received (did_extension, caller_id, pages, tif_path, pdf_path, file_size, status, error_message, is_read, email_sent)
-VALUES ('$EXTEN', '$CALLERID', $PAGES, '$ARCHIVE_TIF', '$ARCHIVE_PDF', $FILE_SIZE, '$FAX_STATUS', '$FAX_ERROR', 0, 0);
+VALUES ('$EXTEN', '$CALLERID', $PAGES, '$ARCHIVE_TIF', '$ARCHIVE_PDF', $FILE_SIZE, '$FAX_STATUS', '$FAX_ERROR', $IS_READ, 0);
 EOF
 
 FAX_DB_ID=$($MYSQL_QUERY -e \
-  "SELECT id FROM fax_received WHERE pdf_path = '$ARCHIVE_PDF' ORDER BY id DESC LIMIT 1;" 2>/dev/null)
+  "SELECT id FROM fax_received WHERE tif_path = '$ARCHIVE_TIF' ORDER BY id DESC LIMIT 1;" 2>/dev/null)
 
 log "DB Record ID: #${FAX_DB_ID:-none}"
 
@@ -174,10 +190,13 @@ if [ "${MEMBER_COUNT:-0}" -gt 0 ] 2>/dev/null; then
     [ "$NOTIFY_EMAIL" = "NULL" ] && NOTIFY_EMAIL=""
 fi
 
-if [ "$RX_ENABLED" = "yes" ] && [ -n "$NOTIFY_EMAIL" ] && [[ "$NOTIFY_EMAIL" =~ @ ]]; then
+if [ "$FAX_STATUS" != "SUCCESS" ]; then
+    log "SKIP: Notification email skipped because incoming fax status is $FAX_STATUS (DID $EXTEN)"
+elif [ "$RX_ENABLED" = "yes" ] && [ -n "$NOTIFY_EMAIL" ] && [[ "$NOTIFY_EMAIL" =~ @ ]]; then
 
     TIMESTAMP=$(date '+%d.%m.%Y %H:%M:%S')
-    ATTACH_NAME="fax_${EXTEN}_$(date +%Y%m%d_%H%M%S).pdf"
+    STAMP_FILE=$(date +%Y%m%d_%H%M%S)
+    ATTACH_NAME="fax_${EXTEN}_${STAMP_FILE}.pdf"
 
     # PORTAL_DOMAIN: sys_settings pjsip_external_domain → the env fallback sourced above
     # (the query returns empty if the key is not in the DB; override the env value ONLY when filled, so the link does not break)
@@ -190,8 +209,12 @@ if [ "$RX_ENABLED" = "yes" ] && [ -n "$NOTIFY_EMAIL" ] && [[ "$NOTIFY_EMAIL" =~ 
     # The text is the "fax_received" e-mail template (Admin → E-Mail →
     # Templates), in the recipient's language, with the PDF attached when enabled.
     ATTACH_ARG=()
-    if [ "$ATTACH_PDF_ENABLED" = "yes" ] && [ -f "$ARCHIVE_PDF" ]; then
-        ATTACH_ARG=("--attach=$ARCHIVE_PDF|$ATTACH_NAME|application/pdf")
+    if [ "$ATTACH_PDF_ENABLED" = "yes" ]; then
+        if [ -n "$ARCHIVE_PDF" ] && [ -f "$ARCHIVE_PDF" ]; then
+            ATTACH_ARG=("--attach=$ARCHIVE_PDF|$ATTACH_NAME|application/pdf")
+        elif [ -f "$ARCHIVE_TIF" ]; then
+            ATTACH_ARG=("--attach=$ARCHIVE_TIF|fax_${EXTEN}_${STAMP_FILE}.tif|image/tiff")
+        fi
     fi
     # One mail per person: the template is in each recipient's own language.
     MAIL_STATUS=1
@@ -215,9 +238,9 @@ else
 fi
 
 # 6. Clean up original spool files
-if [ -f "$ARCHIVE_PDF" ] && [ "$TIF_FILE" != "$ARCHIVE_TIF" ]; then
+if [ -f "$ARCHIVE_TIF" ] && [ "$TIF_FILE" != "$ARCHIVE_TIF" ]; then
     rm -f "$TIF_FILE" "${TIF_FILE%.*}.pdf" 2>/dev/null
     log "Cleaned up spool files"
 fi
 
-log "=== FAX processing complete: #$FAX_DB_ID ($ARCHIVE_PDF) ==="
+log "=== FAX processing complete: #$FAX_DB_ID (${ARCHIVE_PDF:-$ARCHIVE_TIF}) ==="

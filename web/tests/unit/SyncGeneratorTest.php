@@ -441,6 +441,76 @@ final class SyncGeneratorTest extends TestCase
         $this->assertStringContainsString("VALUES ('9399', '05427821260', 0, '', '', 0, 'FAILED', 'NO_FAX: no fax tone id', 1, 0);", $sql);
     }
 
+    public function testOutboundFaxDialplanFiltersErrorAndStatusstr(): void
+    {
+        syncGeneralDialplan();
+        $conf = (string) file_get_contents(ASTERISK_PBX_DIR . '/extensions_general.conf');
+        $outbound = (string) strstr($conf, '[outbound-fax]');
+        $this->assertStringContainsString('Set(FAX_ERR=${FILTER(A-Za-z0-9_ .:/,${FAXOPT(error)}: ${FAXOPT(statusstr)})})', $outbound);
+        $this->assertStringContainsString('process_outgoing_fax_result.sh "${FAX_ID}" "${FAXOPT(status)}" "${FAX_ERR}" "${FAXOPT(pages)}"', $outbound);
+    }
+
+    public function testPendingSweepRespectsActiveCallFileAndDynamicRetryThreshold(): void
+    {
+        $dir = sys_get_temp_dir() . '/aipbx-sweep-test-' . getmypid();
+        $spool = "$dir/outgoing";
+        @mkdir($spool, 0777, true);
+        touch("$spool/fax_901.call");
+
+        // Stub mysql: answer settings (10 retries, 300s retry, 120s wait -> >15m), return IDs 901 & 902, log queries.
+        $mysqlStub = <<<SH
+#!/bin/sh
+q=""
+for arg in "\$@"; do
+    q="\$arg"
+done
+echo "\$q" >> "$dir/queries.log"
+case "\$q" in
+    *"fax_max_retries"*) echo "10" ;;
+    *"fax_retry_time"*) echo "300" ;;
+    *"fax_wait_time"*) echo "120" ;;
+    *"SELECT id FROM fax_sent"*) printf "901\n902\n" ;;
+esac
+SH;
+        file_put_contents("$dir/mysql", $mysqlStub);
+        chmod("$dir/mysql", 0755);
+
+        $script = dirname(__DIR__, 2) . '/bin/fax_pending_sweep.sh';
+        $cmd = 'ASTERISK_CALL_SPOOL=' . escapeshellarg($spool) . ' PATH=' . escapeshellarg($dir) . ':/usr/bin:/bin bash ' . escapeshellarg($script) . ' 2>/dev/null';
+        exec($cmd, $out, $rc);
+        $queries = (string) @file_get_contents("$dir/queries.log");
+
+        array_map('unlink', glob("$spool/*") ?: []);
+        @rmdir($spool);
+        array_map('unlink', glob("$dir/*") ?: []);
+        @rmdir($dir);
+
+        $this->assertSame(0, $rc);
+        $this->assertStringContainsString('INTERVAL 82 MINUTE', $queries, 'threshold must scale with retry/wait settings');
+        $this->assertStringNotContainsString('WHERE id = 901', $queries, 'fax with call file still in spool must not be closed');
+        $this->assertStringContainsString('WHERE id = 902', $queries, 'orphan stale fax without call file must be closed');
+    }
+
+    public function testOutgoingFaxResultNormalizesDuplicateErrorText(): void
+    {
+        $dir = sys_get_temp_dir() . '/aipbx-tx-test-' . getmypid();
+        @mkdir($dir, 0777, true);
+        file_put_contents("$dir/mysql", "#!/bin/sh\ncase \" \$* \" in\n  *\" -e \"*) exit 0 ;;\n  *) cat >> \"$dir/sql\" ;;\nesac\n");
+        chmod("$dir/mysql", 0755);
+
+        $script = dirname(__DIR__, 2) . '/bin/process_outgoing_fax_result.sh';
+        $cmd = 'PATH=' . escapeshellarg($dir) . ':/usr/bin:/bin bash ' . escapeshellarg($script)
+            . ' 42 FAILED ' . escapeshellarg('NO_FAX: NO_FAX') . ' 0 </dev/null 2>/dev/null';
+        exec($cmd, $out, $rc);
+        $sql = (string) @file_get_contents("$dir/sql");
+
+        array_map('unlink', glob("$dir/*") ?: []);
+        @rmdir($dir);
+
+        $this->assertSame(0, $rc);
+        $this->assertStringContainsString("error_message = 'NO_FAX'", $sql);
+    }
+
     // --- Internal destination numbers ---------------------------------------
 
     private function internalConf(): string

@@ -5650,6 +5650,7 @@ return [
     'health.msg_pending_ok' => '无等待项。',
     'health.msg_fax_stuck' => '%d 份传真等待发送超过一小时。',
     'health.msg_fax_ok' => '无等待项；过去 24 小时内 %d 份失败。',
+    'health.msg_fax_rx_failing' => '过去 24 小时内 %d 次呼入传真尝试失败，且无一接收成功。',
     'health.msg_cdr_ok' => '自 Asterisk %s 前启动以来有 %d 条通话记录。',
     'health.msg_cdr_missing' => 'Asterisk 自 %s 前启动以来处理了 %d 路通话，但没有一条进入通话历史。在没有通话进行时重启 Asterisk。',
     'health.msg_asterisk_old_libs' => '安全更新（%s）仅在重启 Asterisk 后生效。启用夜间重启窗口（PBX 设置 → 调优），以便在没有通话进行时自动完成，或在空闲时段自行重启。',

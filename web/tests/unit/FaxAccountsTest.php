@@ -189,4 +189,63 @@ final class FaxAccountsTest extends TestCase
             $db->exec("DELETE FROM pbx_dids WHERE title = 'zzplus'");
         }
     }
+
+    public function testLoginlessUnitAppearsInDropdownCoverAndDestinationModule(): void
+    {
+        require_once dirname(__DIR__, 2) . '/src/repositories/FaxSettingsRepository.php';
+        require_once dirname(__DIR__, 2) . '/modules/destinations/DestinationRegistry.php';
+        require_once dirname(__DIR__, 2) . '/modules/destinations/FaxModule.php';
+
+        $person = $this->sipUser();
+        $res = $this->save(['department_name' => 'zzUnitLoginless', 'did_extension' => '88801', 'notification_email' => 'zzunit@test.invalid', 'linked_users' => [$person], 'linked_mail' => 1]);
+        $this->assertNotEmpty($res['success'] ?? false, json_encode($res));
+
+        $dropdownExts = array_column(FaxSettingsRepository::faxNumbersForDropdown(), 'extension');
+        $this->assertContains('88801', $dropdownExts, 'login-less fax unit must appear in admin sender dropdown');
+
+        $identity = FaxSettingsRepository::findActiveSenderIdentity('88801');
+        $this->assertSame('zzUnitLoginless', $identity['full_name'] ?? null);
+
+        $facts = FaxCoverService::factsForSender('88801', '02129990001', 2);
+        $this->assertSame('zzUnitLoginless', $facts['name']);
+        $this->assertSame('88801', $facts['number']);
+
+        $moduleOptions = (new \PBX\Destinations\FaxModule())->getOptions();
+        $moduleIds = array_column($moduleOptions, 'id');
+        $this->assertContains('88801', $moduleIds, 'login-less fax unit must appear in FaxModule options');
+        $this->assertNotContains('88899', $moduleIds, 'regular SIP extensions must not clutter FaxModule options');
+    }
+
+    public function testSaveUnitPreservesExistingLinkedUsersAndRejectsDuplicateRename(): void
+    {
+        $person1 = $this->sipUser();
+        DBHelper::insert('sys_users', ['username' => 'zzfaxsip2', 'password_hash' => '', 'full_name' => 'Sip Person 2', 'email' => 'zzperson2@test.invalid', 'role' => 'user', 'extension' => '88898', 'extension_type' => 'sip', 'sip_password' => 'x']);
+        $person2 = $this->userId('zzfaxsip2');
+
+        $this->save(['department_name' => 'zzUnitOne', 'did_extension' => '88801', 'linked_users' => [$person1], 'linked_mail' => 1]);
+        $this->save(['department_name' => 'zzUnitTwo', 'did_extension' => '88802, 88801', 'linked_users' => [$person2], 'linked_mail' => 1]);
+
+        $this->assertContains('88801', FaxInboxRepository::sendableNumbers($person1), 'existing linked user must not be wiped');
+        $this->assertContains('88801', FaxInboxRepository::sendableNumbers($person2), 'new linked user is added');
+
+        $unitTwo = array_values(array_filter(FaxSettingsService::accounts(), static fn(array $a): bool => $a['department_name'] === 'zzUnitTwo' && $a['numbers'] === ['88802']))[0];
+        $dup = $this->save(['did_id' => $unitTwo['id'], 'department_name' => 'zzUnitTwo', 'did_extension' => '88801', 'linked_users' => [$person2]]);
+        $this->assertFalse($dup['success'] ?? true, 'renaming a unit onto an already mapped fax number must be refused');
+    }
+
+    public function testSharedNumberResolvesActiveUserWhenFirstUserIsDeactivated(): void
+    {
+        require_once dirname(__DIR__, 2) . '/src/repositories/FaxSettingsRepository.php';
+
+        $this->save(['department_name' => 'Unit A', 'did_extension' => '88801', 'username' => 'zzfaxa']);
+        $this->save(['department_name' => 'Unit B', 'did_extension' => '88801', 'username' => 'zzfaxb']);
+        $a = $this->userId('zzfaxa');
+        $b = $this->userId('zzfaxb');
+
+        FaxSettingsService::toggleAccount(['csrf_token' => 'test', 'did_id' => "u{$a}"]);
+
+        $this->assertSame($b, (int) DBHelper::fetchColumn("SELECT assigned_user_id FROM sys_did_mappings WHERE did_extension = '88801'"));
+        $identity = FaxSettingsRepository::findActiveSenderIdentity('88801');
+        $this->assertNotSame([], $identity, 'shared number with one active fax user must remain sendable');
+    }
 }

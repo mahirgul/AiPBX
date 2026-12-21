@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../db_helper.php';
 require_once __DIR__ . '/../asterisk_sync.php';
+require_once __DIR__ . '/../repositories/FaxSettingsRepository.php';
 require_once __DIR__ . '/FaxSendService.php';
 
 /**
@@ -93,7 +94,7 @@ class FaxSentService {
         if ($fax['status'] !== 'FAILED') {
             return ['success' => false, 'error' => t('srv_fax.err_resend_failed_only')];
         }
-        if (AsteriskHelper::getPrimaryTrunkName() === null) {
+        if (AsteriskHelper::getPrimaryTrunkName() === null && !FaxSettingsRepository::isActiveFaxNumber((string) $fax['destination_number'])) {
             return ['success' => false, 'error' => t('srv_fax.err_no_trunk')];
         }
         $refused = FaxSendService::refusalFor((string) $fax['destination_number'], (string) $fax['sender_extension'], $userId, $userRole);

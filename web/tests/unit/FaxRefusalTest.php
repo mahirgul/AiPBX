@@ -78,4 +78,19 @@ final class FaxRefusalTest extends TestCase
         $this->sent();
         $this->assertNull(FaxSendService::refusalFor('012345', '9000', self::USER, 'fax_user'));
     }
+
+    public function testPdfMagicSignatureCheck(): void
+    {
+        $good = tempnam(sys_get_temp_dir(), 'faxpdf');
+        $bad = tempnam(sys_get_temp_dir(), 'faxps');
+        try {
+            file_put_contents($good, "%PDF-1.4\n1 0 obj\n<<>>\nendobj\n");
+            file_put_contents($bad, "%!PS-Adobe-3.0\n/foo bar def\n");
+            $this->assertTrue(FaxSendService::hasPdfSignature($good));
+            $this->assertFalse(FaxSendService::hasPdfSignature($bad));
+        } finally {
+            @unlink($good);
+            @unlink($bad);
+        }
+    }
 }

@@ -12,8 +12,34 @@ class FaxModule implements PBXDestinationInterface {
 
     public function getOptions(): array {
         $db = \getDB();
-        $stmtUser = $db->query("SELECT extension AS id, CONCAT(extension, ' - ', full_name, IF(email != '' AND email IS NOT NULL, CONCAT(' [', email, ']'), '')) AS name FROM sys_users WHERE extension IS NOT NULL AND extension != '' ORDER BY extension ASC");
-        return $stmtUser->fetchAll(\PDO::FETCH_ASSOC);
+        $rows = $db->query(
+            "SELECT m.did_extension AS id,
+                    CONCAT(m.did_extension, ' - ', COALESCE(NULLIF(m.department_name, ''), u.full_name, m.did_extension),
+                           IF(COALESCE(NULLIF(m.notification_email, ''), u.email, '') != '', CONCAT(' [', COALESCE(NULLIF(m.notification_email, ''), u.email), ']'), '')) AS name,
+                    0 AS prio
+             FROM sys_did_mappings m
+             LEFT JOIN sys_users u ON u.id = m.assigned_user_id AND u.is_active = 1 AND u.extension_type = 'fax'
+             WHERE m.is_active = 1 AND m.did_extension IS NOT NULL AND m.did_extension != ''
+             UNION ALL
+             SELECT u.extension AS id,
+                    CONCAT(u.extension, ' - ', u.full_name, IF(u.email != '' AND u.email IS NOT NULL, CONCAT(' [', u.email, ']'), '')) AS name,
+                    1 AS prio
+             FROM sys_users u
+             WHERE u.extension_type = 'fax' AND u.is_active = 1 AND u.extension IS NOT NULL AND u.extension != ''
+             ORDER BY prio ASC, id ASC"
+        )->fetchAll(\PDO::FETCH_ASSOC);
+
+        $byId = [];
+        foreach ($rows as $row) {
+            $id = trim((string) ($row['id'] ?? ''));
+            if ($id === '' || isset($byId[$id])) {
+                continue;
+            }
+            $byId[$id] = ['id' => $id, 'name' => (string) $row['name']];
+        }
+        $list = array_values($byId);
+        usort($list, static fn(array $a, array $b): int => strnatcasecmp($a['id'], $b['id']));
+        return $list;
     }
 
     public function resolve($agi, string $destId): array {
