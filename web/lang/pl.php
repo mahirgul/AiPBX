@@ -3566,6 +3566,8 @@ return [
     'srv_asterisk.err_rtp_min' => 'Zakres portów RTP musi obejmować co najmniej 100 portów (ogranicza liczbę jednoczesnych połączeń).',
     'srv_asterisk.err_rtp_overlap' => 'Zakres RTP (%s-%s) nakłada się na zakres przekaźnika TURN coturn (%s-%s)! To psuje ścieżkę audio WebRTC. Wybierz inny zakres.',
     'srv_asterisk.err_udptl_order' => 'Port końcowy UDPTL musi być większy niż port początkowy!',
+    'srv_asterisk.err_udptl_rtp_overlap' => 'Zakres UDPTL (%s-%s) pokrywa się z zakresem mediów RTP (%s-%s)! Wybierz oddzielny zakres portów dla faksu T.38.',
+    'srv_asterisk.err_udptl_turn_overlap' => 'Zakres UDPTL (%s-%s) pokrywa się z zakresem przekaźnika TURN coturn (%s-%s)! Wybierz inny zakres.',
     'srv_asterisk.saved' => 'Wszystkie zaawansowane ustawienia centrali zostały zapisane! Wyślij je ze strony Zastosuj, aby zaczęły działać.',
     'srv_asterisk.lang_restart' => 'Zmieniono domyślny język systemu — aby zmiana zaczęła działać, Asterisk wymaga PEŁNEGO restartu (przeładowanie nie wystarczy); nie udało się tego zrobić automatycznie, zrestartuj Asterisk na serwerze.',
     'srv_asterisk.rtp_restart' => 'Zmieniono zakres portów RTP — \'strictrtp\' zaczyna działać po zastosowaniu, ale ZAKRES PORTÓW wymaga PEŁNEGO restartu Asterisk (pula portów jest przydzielana jednorazowo przy ładowaniu modułu).',

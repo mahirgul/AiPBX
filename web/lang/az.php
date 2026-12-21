@@ -3566,6 +3566,8 @@ return [
     'srv_asterisk.err_rtp_min' => 'RTP port diapazonu ən azı 100 port olmalıdır (eyni vaxtda zəng sayını məhdudlaşdırır).',
     'srv_asterisk.err_rtp_overlap' => 'RTP diapazonu (%s-%s) coturn-un TURN rele diapazonu (%s-%s) ilə üst-üstə düşür! Bu, WebRTC səs yolunu pozur. Başqa diapazon seçin.',
     'srv_asterisk.err_udptl_order' => 'UDPTL son portu başlanğıc portundan böyük olmalıdır!',
+    'srv_asterisk.err_udptl_rtp_overlap' => 'UDPTL diapazonu (%s-%s) RTP media diapazonu (%s-%s) ilə kəsişir! T.38 faks üçün ayrı port diapazonu seçin.',
+    'srv_asterisk.err_udptl_turn_overlap' => 'UDPTL diapazonu (%s-%s) coturn-un TURN relay diapazonu (%s-%s) ilə kəsişir! Fərqli bir aralıq seçin.',
     'srv_asterisk.saved' => 'Bütün qabaqcıl PBX parametrləri yadda saxlanıldı! Qüvvəyə minməsi üçün onları Tətbiq et səhifəsindən göndərin.',
     'srv_asterisk.lang_restart' => 'Sistemin defolt dili dəyişdi — bunun qüvvəyə minməsi üçün Asterisk TAM yenidən başladılmalıdır (yenidən yükləmə kifayət deyil); bu avtomatik edilə bilmədi, zəhmət olmasa, Asterisk-i serverdən yenidən başladın.',
     'srv_asterisk.rtp_restart' => 'RTP port diapazonu dəyişdi — \'strictrtp\' Tətbiq et ilə qüvvəyə minir, lakin PORT DİAPAZONU üçün Asterisk TAM yenidən başladılmalıdır (port hovuzu modul yüklənərkən bir dəfə ayrılır).',

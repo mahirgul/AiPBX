@@ -3566,6 +3566,8 @@ return [
     'srv_asterisk.err_rtp_min' => 'RTP 端口范围必须至少为 100 个端口（它限制并发通话数）。',
     'srv_asterisk.err_rtp_overlap' => 'RTP 范围（%s-%s）与 coturn 的 TURN 中继范围（%s-%s）重叠！这会破坏 WebRTC 音频路径。请选择其他范围。',
     'srv_asterisk.err_udptl_order' => 'UDPTL 结束端口必须大于起始端口！',
+    'srv_asterisk.err_udptl_rtp_overlap' => 'UDPTL 端口范围（%s-%s）与 RTP 媒体范围（%s-%s）重叠！请为 T.38 传真选择独立的端口范围。',
+    'srv_asterisk.err_udptl_turn_overlap' => 'UDPTL 端口范围（%s-%s）与 coturn 的 TURN 中继范围（%s-%s）重叠！请选择其他范围。',
     'srv_asterisk.saved' => '所有高级 PBX 设置已保存！请从“应用”页面发送以使其生效。',
     'srv_asterisk.lang_restart' => '系统默认语言已更改 — Asterisk 需要完全重新启动才能生效（仅重新加载不够）；此操作无法自动完成，请从服务器重新启动 Asterisk。',
     'srv_asterisk.rtp_restart' => 'RTP 端口范围已更改 — \'strictrtp\' 会随“应用”生效，但端口范围需要完全重新启动 Asterisk（端口池在模块加载时一次性分配）。',

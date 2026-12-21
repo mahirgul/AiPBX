@@ -3566,6 +3566,8 @@ return [
     'srv_asterisk.err_rtp_min' => 'RTP-portintervallet måste omfatta minst 100 portar (det begränsar antalet samtidiga samtal).',
     'srv_asterisk.err_rtp_overlap' => 'RTP-intervallet (%s-%s) överlappar coturns TURN-reläintervall (%s-%s)! Det förstör ljudvägen för WebRTC. Välj ett annat intervall.',
     'srv_asterisk.err_udptl_order' => 'UDPTL-slutporten måste vara större än startporten!',
+    'srv_asterisk.err_udptl_rtp_overlap' => 'UDPTL-intervallet (%s-%s) överlappar RTP-mediaintervallet (%s-%s)! Välj ett separat portintervall för T.38-fax.',
+    'srv_asterisk.err_udptl_turn_overlap' => 'UDPTL-intervallet (%s-%s) överlappar coturns TURN-reläintervall (%s-%s)! Välj ett annat intervall.',
     'srv_asterisk.saved' => 'Alla avancerade PBX-inställningar har sparats! Skicka dem från sidan Tillämpa för att de ska börja gälla.',
     'srv_asterisk.lang_restart' => 'Systemets standardspråk har ändrats – Asterisk behöver en FULLSTÄNDIG omstart för att det ska börja gälla (en omladdning räcker inte); detta kunde inte göras automatiskt, starta om Asterisk från servern.',
     'srv_asterisk.rtp_restart' => 'RTP-portintervallet har ändrats – \'strictrtp\' börjar gälla med Tillämpa, men PORTINTERVALLET kräver en FULLSTÄNDIG omstart av Asterisk (portpoolen allokeras en gång när modulen laddas).',

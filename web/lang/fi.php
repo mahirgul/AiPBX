@@ -3566,6 +3566,8 @@ return [
     'srv_asterisk.err_rtp_min' => 'RTP-porttialueen on oltava vähintään 100 porttia (se rajoittaa samanaikaisia puheluita).',
     'srv_asterisk.err_rtp_overlap' => 'RTP-alue (%s-%s) on päällekkäinen coturnin TURN-välitysalueen (%s-%s) kanssa! Tämä rikkoo WebRTC-äänipolun. Valitse eri alue.',
     'srv_asterisk.err_udptl_order' => 'UDPTL-loppuportin on oltava suurempi kuin alkuportti!',
+    'srv_asterisk.err_udptl_rtp_overlap' => 'UDPTL-alue (%s-%s) menee päällekkäin RTP-media-alueen (%s-%s) kanssa! Valitse erillinen porttialue T.38-faksille.',
+    'srv_asterisk.err_udptl_turn_overlap' => 'UDPTL-alue (%s-%s) menee päällekkäin coturnin TURN-välitysalueen (%s-%s) kanssa! Valitse toinen alue.',
     'srv_asterisk.saved' => 'Kaikki vaihteen lisäasetukset tallennettu! Lähetä ne Ota käyttöön -sivulta, jotta ne tulevat voimaan.',
     'srv_asterisk.lang_restart' => 'Järjestelmän oletuskieli muuttui — Asterisk on käynnistettävä KOKONAAN uudelleen, jotta muutos tulee voimaan (uudelleenlataus ei riitä); tätä ei voitu tehdä automaattisesti, käynnistä Asterisk uudelleen palvelimella.',
     'srv_asterisk.rtp_restart' => 'RTP-porttialue muuttui — \'strictrtp\' tulee voimaan Ota käyttöön -toiminnolla, mutta PORTTIALUE vaatii Asteriskin TÄYDEN uudelleenkäynnistyksen (porttivaranto varataan kerran moduulin latautuessa).',

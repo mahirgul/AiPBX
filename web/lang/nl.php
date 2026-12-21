@@ -3566,6 +3566,8 @@ return [
     'srv_asterisk.err_rtp_min' => 'Het RTP-poortbereik moet minstens 100 poorten zijn (het beperkt het aantal gelijktijdige gesprekken).',
     'srv_asterisk.err_rtp_overlap' => 'Het RTP-bereik (%s-%s) overlapt met het TURN-relaybereik van coturn (%s-%s)! Dit breekt het WebRTC-audiopad. Kies een ander bereik.',
     'srv_asterisk.err_udptl_order' => 'De UDPTL-eindpoort moet groter zijn dan de startpoort!',
+    'srv_asterisk.err_udptl_rtp_overlap' => 'Het UDPTL-bereik (%s-%s) overlapt met het RTP-mediabereik (%s-%s)! Kies een apart poortbereik voor T.38-fax.',
+    'srv_asterisk.err_udptl_turn_overlap' => 'Het UDPTL-bereik (%s-%s) overlapt met het TURN-relaybereik van coturn (%s-%s)! Kies een ander bereik.',
     'srv_asterisk.saved' => 'Alle geavanceerde PBX-instellingen opgeslagen! Verstuur ze vanaf de pagina Toepassen om ze actief te maken.',
     'srv_asterisk.lang_restart' => 'De standaardtaal van het systeem is gewijzigd — Asterisk moet VOLLEDIG worden herstart om dit actief te maken (herladen is niet genoeg); dit kon niet automatisch, herstart Asterisk op de server.',
     'srv_asterisk.rtp_restart' => 'Het RTP-poortbereik is gewijzigd — \'strictrtp\' wordt actief met Toepassen, maar het POORTBEREIK vereist een VOLLEDIGE herstart van Asterisk (de poortpool wordt één keer toegewezen bij het laden van de module).',
