@@ -8197,4 +8197,8 @@ Váš telefon zazvoní.',
     'siptrace.method_all' => 'Všechny dialogy',
     'asterisk_settings.listening_ports_title' => 'SIP naslouchací porty',
     'asterisk_settings.listening_ports_help' => 'Přehled nakonfigurovaných SIP transportů pouze pro čtení. Porty, adresy nebo vlastní transporty změňte v Systém -> Transporty.',
+    'asterisk_settings.codec_move_up' => 'Posunout nahoru',
+    'asterisk_settings.codec_move_down' => 'Posunout dolů',
+    'asterisk_settings.codec_order_help' => 'Pořadí určuje prioritu kodeků (nahoře = nejvyšší). Pořadí pro stolní telefony se používá také pro provisioning a konfigurace Asterisk.',
+    'phones.codecs_order_hint' => 'Priorita kodeků odpovídá Nastavení PBX → Kodeky stolních / klasických SIP telefonů.',
 ];

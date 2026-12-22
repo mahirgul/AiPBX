@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../asterisk_sync.php';
+require_once __DIR__ . '/CodecPriority.php';
 require_once __DIR__ . '/NetworkSettingsService.php';
 
 /**
@@ -152,24 +153,16 @@ class AsteriskSettingsService {
             }
         }
         // Codec names are written straight into the `allow=` line of the pjsip
-        // endpoints (SyncExtensions.php). The raw POST value goes through a
-        // whitelist so it never reaches the config file — anything not on the
-        // list is silently dropped, the order is kept. Video codecs (vp8/h264)
-        // only make sense on the WebRTC side: desk SIP phones do no video.
-        $allowed_audio = ['opus', 'alaw', 'ulaw', 'g722', 'g729'];
-        $allowed_webrtc = array_merge($allowed_audio, ['vp8', 'h264']);
-        $filter_codecs = static function ($posted, array $allowed, string $fallback): string {
-            $list = array_values(array_intersect(array_map('strval', (array)$posted), $allowed));
-            return $list ? implode(',', $list) : $fallback;
-        };
+        // endpoints (SyncExtensions.php) and also define provisioning priority.
+        // The raw POST values go through a whitelist while strictly preserving
+        // the admin's chosen priority order. Video codecs (vp8/h264) only make
+        // sense on the WebRTC side: desk SIP phones do no video.
         $submitted_codecs = isset($post['codecs'])
-            ? $filter_codecs($post['codecs'], $allowed_webrtc, 'opus')
-            : 'opus';
-        // Desk phones: prefer G.722 HD / G.711 ahead of Opus (hardware SIP phones like Snom
-        // can send Opus frames rejected by Ubuntu's codec_opus_open_source.so as corrupted stream).
+            ? CodecPriority::normalizeWebrtc($post['codecs'])
+            : CodecPriority::DEFAULT_WEBRTC;
         $submitted_wired_codecs = isset($post['wired_codecs'])
-            ? implode(',', array_intersect(['g722', 'alaw', 'ulaw', 'g729', 'opus'], explode(',', $filter_codecs($post['wired_codecs'], $allowed_audio, 'g722,alaw,ulaw,g729'))))
-            : 'g722,alaw,ulaw,g729';
+            ? CodecPriority::normalizeWired($post['wired_codecs'])
+            : CodecPriority::DEFAULT_WIRED;
 
         // SIP listening ports are owned by System -> Transports (TransportService).
         // Only validate and persist them here when explicitly submitted by a caller,
@@ -321,6 +314,7 @@ class AsteriskSettingsService {
         $rtp_range_changed = (getSystemSetting('rtp_start', '10000') !== $new_settings['rtp_start'])
                           || (getSystemSetting('rtp_end', '12999') !== $new_settings['rtp_end']);
         $tls_method_changed = (getSystemSetting('pjsip_tls_method', 'tlsv1_2') !== $new_settings['pjsip_tls_method']);
+        $wired_codecs_changed = (getSystemSetting('pjsip_wired_codecs', CodecPriority::DEFAULT_WIRED) !== $new_settings['pjsip_wired_codecs']);
 
         $ownsTransaction = !$db->inTransaction();
         $wasPending = $_SESSION['pending_sync_marked'] ?? null;
@@ -350,6 +344,11 @@ class AsteriskSettingsService {
             $lang_changed = syncDefaultLanguage($new_settings['system_default_language']);
         } catch (RuntimeException $e) {
             return ['success' => false, 'error' => t('srv_asterisk.saved') . ' ' . $e->getMessage()];
+        }
+
+        if ($wired_codecs_changed) {
+            require_once __DIR__ . '/PhoneProvisionService.php';
+            PhoneProvisionService::exportTftpQuietly();
         }
 
         $message = t('srv_asterisk.saved');

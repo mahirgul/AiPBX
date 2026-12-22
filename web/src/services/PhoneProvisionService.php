@@ -18,6 +18,7 @@ require_once dirname(__DIR__) . '/helpers.php';
 require_once dirname(__DIR__) . '/sip_helper.php';
 require_once dirname(__DIR__) . '/audit_log.php';
 require_once dirname(__DIR__) . '/secret_box.php';
+require_once __DIR__ . '/CodecPriority.php';
 require_once __DIR__ . '/ForgotPasswordService.php';
 require_once __DIR__ . '/phones/PhoneTemplates.php';
 require_once __DIR__ . '/phones/PhoneKeyAndTftpHelper.php';
@@ -72,12 +73,28 @@ class PhoneProvisionService
 
     // ------------------------------------------------------------ settings
 
+    /**
+     * Provisioning codecs in the priority order configured under
+     * PBX Settings -> Desk Phone / Classic SIP Codecs (pjsip_wired_codecs).
+     *
+     * @return list<string>
+     */
+    public static function orderedCodecs(): array
+    {
+        return CodecPriority::provisioningOrder();
+    }
+
     public static function settings(): array
     {
         $out = [];
         foreach (self::SETTINGS as $key => $default) {
             $out[$key] = (string) getSystemSetting($key, $default);
         }
+        $storedCodecs = trim((string) getSystemSetting('provision_codecs', ''));
+        $ordered = $storedCodecs !== ''
+            ? CodecPriority::orderProvisioningSelection($storedCodecs)
+            : CodecPriority::defaultProvisioningCodecs();
+        $out['provision_codecs'] = implode(',', $ordered !== [] ? $ordered : CodecPriority::defaultProvisioningCodecs());
         if ($out['provision_timezone'] === '') {
             $out['provision_timezone'] = date_default_timezone_get();
         }
@@ -179,8 +196,8 @@ class PhoneProvisionService
             $rawTransport = trim((string) ($data['provision_transport'] ?? ''));
             $transport = TransportService::isValidSipChoice($rawTransport) ? $rawTransport : 'udp';
             $srtp = (string) max(0, min(2, (int) ($data['provision_srtp'] ?? 0)));
-            // In the order of CODECS, preferred first, whatever order the form sent.
-            $codecs = array_values(array_intersect(self::CODECS, (array) ($data['provision_codecs'] ?? [])));
+            // Ordered by PBX Settings -> Desk Phone / Classic SIP codec priority.
+            $codecs = CodecPriority::orderProvisioningSelection((array) ($data['provision_codecs'] ?? []));
             if (empty($codecs)) {
                 throw new \Exception(t('phones.err_codecs'));
             }
@@ -821,7 +838,7 @@ class PhoneProvisionService
             'port' => (int) ($region['sip_port'] ?? 0) ?: $resolvedTransport['port'],
             'transport' => $transport,
             'srtp' => (int) $s['provision_srtp'],
-            'codecs' => array_values(array_intersect(explode(',', $s['provision_codecs']), self::CODECS)),
+            'codecs' => CodecPriority::orderProvisioningSelection($s['provision_codecs']) ?: CodecPriority::defaultProvisioningCodecs(),
             'ntp' => $s['provision_ntp'],
             'syslog' => $s['provision_syslog'],
             'utc_offset' => $offset,

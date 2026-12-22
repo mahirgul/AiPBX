@@ -8240,4 +8240,8 @@ Your phone will ring.',
     'siptrace.method_all' => 'All dialogs',
     'asterisk_settings.listening_ports_title' => 'SIP Listening Ports',
     'asterisk_settings.listening_ports_help' => 'Read-only summary of configured SIP transports. Change ports, bind addresses, or custom transports on System -> Transports.',
+    'asterisk_settings.codec_move_up' => 'Move up',
+    'asterisk_settings.codec_move_down' => 'Move down',
+    'asterisk_settings.codec_order_help' => 'Order sets codec negotiation priority (top = highest). Desk phone order also sets codec priority for phone provisioning and Asterisk configs.',
+    'phones.codecs_order_hint' => 'Codec priority order follows PBX Settings → Desk Phone / Classic SIP Codecs.',
 ];

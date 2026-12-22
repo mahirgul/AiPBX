@@ -8197,4 +8197,8 @@ return [
     'siptrace.method_all' => 'Усі діалоги',
     'asterisk_settings.listening_ports_title' => 'Порти прослуховування SIP',
     'asterisk_settings.listening_ports_help' => 'Огляд налаштованих SIP-транспортів лише для читання. Змінити порти, адреси або власні транспорти можна в Система -> Транспорти.',
+    'asterisk_settings.codec_move_up' => 'Перемістити вгору',
+    'asterisk_settings.codec_move_down' => 'Перемістити вниз',
+    'asterisk_settings.codec_order_help' => 'Порядок визначає пріоритет кодеків (зверху = найвищий). Порядок для настільних телефонів також застосовується у провіженінгу та конфігураціях Asterisk.',
+    'phones.codecs_order_hint' => 'Порядок пріоритету кодеків відповідає Налаштуванням АТС → Кодеки настільних / класичних SIP-телефонів.',
 ];

@@ -77,7 +77,8 @@ final class PhoneRegionTest extends TestCase
         $out = PhoneRegionService::validate(['sip_server' => 'fax.example.org', 'sip_proxy' => 'none', 'syslog' => 'none', 'transport' => 'tls', 'srtp' => '2',
             'base_url' => 'https://fax.example.org/', 'codecs' => ['pcmu', 'opus', 'bad'], 'timezone' => 'Europe/Istanbul', 'language' => 'tr', 'ntp' => 'pool.ntp.org']);
         $this->assertSame('https://fax.example.org', $out['base_url']);
-        $this->assertSame('opus,pcmu', $out['codecs']);
+        // Default pjsip_wired_codecs is g722,alaw,ulaw,g729 -> pcmu ranks ahead of opus.
+        $this->assertSame('pcmu,opus', $out['codecs']);
         $this->assertSame('none', $out['sip_proxy']);
         $this->assertSame('', PhoneRegionService::validate(['transport' => 'carrier-pigeon'])['transport']);
         $this->assertSame('91.113.163.218, 10.1.0.0/16, 2001:db8::/32',
