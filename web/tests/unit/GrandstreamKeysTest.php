@@ -68,6 +68,15 @@ final class GrandstreamKeysTest extends TestCase
         $this->assertSame(($sets['mpk']['count'] ?? 0) + ($sets['vpk']['count'] ?? 0), PhoneModels::keysOnPage($model, 0));
     }
 
+    /** The GRP260x templates list 80 keys as "virtual extensions", not as an extension board: no module pages for them. */
+    #[DataProvider('models')]
+    public function testModulePagesCoverTheVendorsList(string $model, array $sets): void
+    {
+        $modules = PhoneModels::pageCount($model) - 1;
+        $listed = $sets['ext']['count'] ?? 0;
+        $this->assertSame($listed === 160 ? 160 : 0, $modules * PhoneModels::keysOnPage($model, 1));
+    }
+
     #[DataProvider('models')]
     public function testEveryKeyTypeReachesItsKeyWithTheModesOfTheModel(string $model, array $sets): void
     {
