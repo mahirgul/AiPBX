@@ -216,11 +216,11 @@ on the user's own number.
 |--------|---------|----------|
 | Yealink | `account.N.*`, the key's `line = N` | 2 (T31G), 4 (T33G), 12 or 16 on the larger models |
 | Snom | identity `idx="N"`, the key's `context="N"` | 4 (D315, D715), 12 on the others |
-| Grandstream | accounts 2 to 4 (P401…, P501…, P601…); the phone puts each on its next line key by itself | 2 (GRP2612), 4 on the others |
+| Grandstream | accounts 2 and up (P401…, P501…), and the account of the line key | 1 (GXP1610, GXP1615) to 16 (GRP2615, GRP2616, GRP2636, GRP2650, GRP2670, GXV) |
 
 A key beyond what the model registers, or one whose extension is no longer device only, falls back
 to the user's own line. Other vendors keep a single account. The Grandstream P-values are from the
-vendor's list and not yet confirmed on a phone.
+vendor's configuration templates and not yet confirmed on a phone.
 
 Empty keys are cleared on the phone, so a key removed on the page disappears from the phone too.
 **Copy to other users** gives the same layout to several users at once ("the same 15 keys for the
@@ -237,6 +237,11 @@ Limits in this first version:
   Expansion modules have a page each (40 keys, up to 4) on the GRP2615, GRP2624, GRP2650, GRP2670, GXP2140 and
   GXP2170; leave the phone's *One Page Display Mode* off, as it halves the keys per module.
   Checked against the templates, not yet on real phones.
+- **Grandstream DECT bases (DP750, DP752, DP755):** one extension per base, which rings on all its handsets at
+  once. Assign other extensions to single handsets on the base's own page.
+- **Grandstream language and time:** a display language the model lacks becomes English, and the language of the DECT
+  bases is set on the handset. The GXV phones and the WP820 only take a time zone from their own list: another zone
+  becomes one with the same time all year, and UTC, which has none, is not written.
 - **Fanvil:** expansion modules are not written yet; codecs stay at the phone's defaults.
 - **Snom:** keys are one list (`fkey` 0…): the D7 module keys follow the phone's own keys. Park
   keys are `orbit` keys.
