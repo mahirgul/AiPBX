@@ -33,7 +33,7 @@ if ($action === 'get_supervisor_agents') {
                 $is_paused = (bool) preg_match('/\(paused(?::([^)]+?))?(?:\s+was\s+(\d+)\s+secs?\s+ago)?\)/i', $line, $pm);
                 if ($is_paused) {
                     $pause_cli_reason = trim((string) ($pm[1] ?? ''));
-                    $pause_cli_secs = isset($pm[2]) && $pm[2] !== '' ? (int) $pm[2] : null;
+                    $pause_cli_secs = isset($pm[2]) ? (int) $pm[2] : null;
                 }
                 $is_unavailable = (stripos($line, '(Unavailable)') !== false || stripos($line, '(Invalid)') !== false);
                 // "Ringing" = the phone is ringing, NO call yet (nothing to listen to).
@@ -120,7 +120,7 @@ if ($action === 'get_supervisor_agents') {
                 $pause_row = $active_pauses[$ext_str] ?? null;
                 $pause_reason = trim((string)($pause_row['pause_reason'] ?? ''));
                 if ($pause_reason === '') {
-                    $pause_reason = (string)($st_info['pause_reason'] ?? '');
+                    $pause_reason = $st_info['pause_reason'];
                 }
                 $pause_secs = null;
                 if (!empty($pause_row['start_time'])) {
@@ -128,8 +128,8 @@ if ($action === 'get_supervisor_agents') {
                     if ($start_ts !== false) {
                         $pause_secs = max(0, $now_ts - $start_ts);
                     }
-                } elseif (isset($st_info['pause_secs']) && $st_info['pause_secs'] !== null) {
-                    $pause_secs = max(0, (int)$st_info['pause_secs']);
+                } elseif ($st_info['pause_secs'] !== null) {
+                    $pause_secs = max(0, $st_info['pause_secs']);
                 }
                 if ($pause_secs !== null) {
                     $pause_duration = $pause_secs >= 3600

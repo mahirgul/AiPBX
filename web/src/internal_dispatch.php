@@ -21,7 +21,7 @@ function internalDispatchIsPortalUser(): bool
         return true;
     }
     $pw = posix_getpwuid(posix_geteuid());
-    $user = is_array($pw) ? (string) ($pw['name'] ?? '') : '';
+    $user = is_array($pw) ? $pw['name'] : '';
     return $user === 'www-data' || $user === 'root';
 }
 
