@@ -4996,6 +4996,8 @@ return [
     'phones.keys_copy_title' => '复制给其他用户',
     'phones.keys_desc' => '按键会在话机下次下载配置时写入（可使用话机页面上的重新自动配置立即发送）。空按键会在话机上被清除；按键 1 通常是线路键。',
     'phones.keys_gs_limit' => 'Grandstream：目前仅写入前 %d 个按键。',
+    'phones.keys_gs_no_blf' => '此型号的按键仅支持线路和快速拨号，其他类型将留空。',
+    'phones.keys_gs_order' => '按键 1 至 %1$d 是话机的多功能键。从按键 %2$d 开始是线路键及其后续页面；线路键仅在该处有效。',
     'phones.keys_page_module' => '扩展模块 %d',
     'phones.keys_page_phone' => '话机',
     'phones.keys_pick_user' => '选择一位用户以编辑其按键布局。',
