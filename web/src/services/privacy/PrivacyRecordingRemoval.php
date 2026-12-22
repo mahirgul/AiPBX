@@ -14,7 +14,9 @@ final class PrivacyRecordingRemoval
 
     public static function isRecordingPath(string $path): bool
     {
-        return str_starts_with($path, self::monitorPrefix()) || str_starts_with($path, 's3:recordings/');
+        return str_starts_with($path, self::monitorPrefix())
+            || str_starts_with($path, 's3:recordings/')
+            || str_starts_with($path, 'sftp:recordings/');
     }
 
     public static function acquire(PDO $db): bool
@@ -76,7 +78,7 @@ final class PrivacyRecordingRemoval
     {
         $cutoff = (string) $db->query('SELECT DATE_SUB(NOW(), INTERVAL ' . $days . ' DAY)')->fetchColumn();
         $stmt = $db->prepare("SELECT DISTINCT userfield FROM asteriskcdr
-            WHERE calldate < ? AND (LOCATE(?, userfield) = 1 OR userfield LIKE 's3:recordings/%')");
+            WHERE calldate < ? AND (LOCATE(?, userfield) = 1 OR userfield LIKE 's3:recordings/%' OR userfield LIKE 'sftp:recordings/%')");
         $stmt->execute([$cutoff, self::monitorPrefix()]);
         $paths = $stmt->fetchAll(PDO::FETCH_COLUMN);
         foreach (glob(self::monitorPrefix() . '*.{wav,WAV,mp3,ogg,gsm,ulaw,alaw,sln,g722}', GLOB_BRACE) ?: [] as $path) {

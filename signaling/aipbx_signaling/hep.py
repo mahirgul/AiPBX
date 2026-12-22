@@ -346,8 +346,10 @@ def parse_event(data: bytes, auth_key: str = "") -> Optional[dict]:
 
     src_ip = _ip(fields.get(HEP_SRC_IP4, b"")) or _ip(fields.get(HEP_SRC_IP6, b""))
     dst_ip = _ip(fields.get(HEP_DST_IP4, b"")) or _ip(fields.get(HEP_DST_IP6, b""))
-    src = "%s:%d" % (src_ip, _u16(fields.get(HEP_SRC_PORT, b"")))
-    dst = "%s:%d" % (dst_ip, _u16(fields.get(HEP_DST_PORT, b"")))
+    src_port = _u16(fields.get(HEP_SRC_PORT, b""))
+    dst_port = _u16(fields.get(HEP_DST_PORT, b""))
+    src = ("[%s]:%d" if ":" in src_ip and not src_ip.startswith("[") else "%s:%d") % (src_ip, src_port)
+    dst = ("[%s]:%d" if ":" in dst_ip and not dst_ip.startswith("[") else "%s:%d") % (dst_ip, dst_port)
 
     # The Call-ID in its own TLV is what res_hep's uuid_type=call-id fills in;
     # the header of the SIP message is the fallback.

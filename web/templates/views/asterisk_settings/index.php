@@ -46,10 +46,11 @@ $activeTab = in_array((string) ($active_tab ?? 'pjsip'), $allowedAstTabs, true) 
         <div class="u-grid-2">
             <div class="form-group">
                 <label class="form-label"><?php echo t('asterisk_settings.field_tls_method'); ?> <?php echo uiHint(t('asterisk_settings.tls_method_help') . ' ' . t('asterisk_settings.tls_method_pqc_note')); ?></label>
+                <?php $selectedTlsMethod = ($s['pjsip_tls_method'] ?? 'tlsv1_2') === 'tlsv1_2,tlsv1_3' ? 'default' : ($s['pjsip_tls_method'] ?? 'tlsv1_2'); ?>
                 <select name="pjsip_tls_method" class="form-control">
-                    <option value="tlsv1_2" <?php echo (($s['pjsip_tls_method'] ?? 'tlsv1_2') === 'tlsv1_2') ? 'selected' : ''; ?>><?php echo t('asterisk_settings.tls_method_tlsv1_2'); ?></option>
-                    <option value="tlsv1_2,tlsv1_3" <?php echo (($s['pjsip_tls_method'] ?? '') === 'tlsv1_2,tlsv1_3') ? 'selected' : ''; ?>><?php echo t('asterisk_settings.tls_method_tlsv1_2_3'); ?></option>
-                    <option value="tlsv1_3" <?php echo (($s['pjsip_tls_method'] ?? '') === 'tlsv1_3') ? 'selected' : ''; ?>><?php echo t('asterisk_settings.tls_method_tlsv1_3'); ?></option>
+                    <option value="tlsv1_2" <?php echo ($selectedTlsMethod === 'tlsv1_2') ? 'selected' : ''; ?>><?php echo t('asterisk_settings.tls_method_tlsv1_2'); ?></option>
+                    <option value="default" <?php echo ($selectedTlsMethod === 'default') ? 'selected' : ''; ?>><?php echo t('asterisk_settings.tls_method_tlsv1_2_3'); ?></option>
+                    <option value="tlsv1_3" <?php echo ($selectedTlsMethod === 'tlsv1_3') ? 'selected' : ''; ?>><?php echo t('asterisk_settings.tls_method_tlsv1_3'); ?></option>
                 </select>
             </div>
 

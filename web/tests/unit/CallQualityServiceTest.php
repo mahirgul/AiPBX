@@ -54,6 +54,10 @@ final class CallQualityServiceTest extends TestCase
         $this->assertSame(['trunk', 'VOIP'], $c('203.0.113.10:5060', '10.0.0.5:5060', '<sip:0532@x>', '<sip:3000@y>'));
         $this->assertSame(['trunk', 'NEC'], $c('10.0.0.5:5060', '10.55.3.4:5060', '<sip:3001@a>', '<sip:5123@b>'), 'CIDR of the match list');
         $this->assertSame(['extension', '3001'], $c('10.0.0.9:5060', '10.0.0.5:5060', '"Ali" <sip:3001@pbx>', '<sip:9000@pbx>'));
+        $this->assertSame(['extension', '3001'], $c('10.0.0.9:5060', '10.0.0.5:5060', 'Ali Veli <sip:3001@pbx>', '<sip:9000@pbx>'));
+        $this->assertSame(['extension', '3001'], $c('127.0.0.1:5060', '10.0.0.5:5060', '<sip:3001-webrtc@pbx>', '<sip:9000@pbx>'));
+        $this->assertSame(['extension', '3001'], $c('127.0.0.1:5060', '10.0.0.5:5060', '<sip:3001-mob-webrtc@pbx>', '<sip:9000@pbx>'));
+        $this->assertSame(['extension', '3001'], $c('10.0.0.9:5060', '10.0.0.5:5060', '<sip:3001-sip@pbx>', '<sip:9000@pbx>'));
         $this->assertSame(['other', '2001:db8::1'], $c('[2001:db8::1]:5060', '10.0.0.5:5060', '<sip:777@a>', '<sip:888@b>'));
     }
 

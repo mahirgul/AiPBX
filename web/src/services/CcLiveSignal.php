@@ -20,7 +20,7 @@ final class CcLiveSignal
             'QueueCallerJoin', 'QueueCallerLeave', 'QueueCallerAbandon',
             'AgentCalled', 'AgentConnect', 'AgentComplete', 'AgentRingNoAnswer',
             'Newchannel', 'Newstate', 'Hangup', 'BridgeEnter', 'BridgeLeave',
-            'DialBegin', 'DialEnd', 'ContactStatus', 'DeviceStateChange', 'ExtensionStatus',
+            'DialBegin', 'DialEnd', 'DeviceStateChange', 'ExtensionStatus',
         ], true);
     }
 

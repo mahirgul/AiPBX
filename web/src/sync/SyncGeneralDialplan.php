@@ -370,7 +370,7 @@ function buildGeneralDialplanConf(PDO $db): string {
     $conf .= " same => n,Hangup()\n\n";
     $conf .= "exten => h,1,NoOp(FAX Receive Completed: Status=\${FAXOPT(status)}, Pages=\${FAXOPT(pages)}, Error=\${FAXOPT(error)})\n";
     $conf .= " same => n,Set(FAX_CNUM=\${FILTER(0-9+,\${CALLERID(num)})})\n";
-    $conf .= " same => n,Set(FAX_DID=\${FILTER(0-9+,\${IF(\$[\"\${CDR(did)}\" != \"\"]?\${CDR(did)}:\${FAX_RX_EXTEN})})})\n";
+    $conf .= " same => n,Set(FAX_DID=\${FILTER(0-9+,\${IF(\$[\"\${FAX_RX_EXTEN}\" != \"\" & \"\${FAX_RX_EXTEN}\" != \"0\"]?\${FAX_RX_EXTEN}:\${IF(\$[\"\${CDR(did)}\" != \"\"]?\${CDR(did)}:\${FAX_RX_EXTEN})})})})\n";
     // Why it failed (e.g. "NO_FAX: no fax tone"): without it a failed fax could not
     // be told apart from a person who dialled a fax number. Filtered like the
     // numbers: it goes into the shell command below.
@@ -427,6 +427,7 @@ function buildGeneralDialplanConf(PDO $db): string {
     $conf .= "; Enterprise Adaptive Jitter Buffer (AJB) Subroutine for Callee Channels\n";
     $conf .= "[sub-callee-jb]\n";
     $conf .= "exten => s,1,NoOp(Applying Adaptive Jitter Buffer & Outbound Headers to Channel \${CHANNEL})\n";
+    $conf .= " same => n,ExecIf(\$[\"\${AIPBX_QUEUE_NAME}\" != \"\"]?Set(PJSIP_HEADER(add,X-AiPBX-Queue)=\${AIPBX_QUEUE_NAME}))\n";
     $conf .= " same => n,ExecIf(\$[\"\${AIPBX_GEOLOCATION_URI}\" != \"\"]?Set(PJSIP_HEADER(add,Geolocation)=\${AIPBX_GEOLOCATION_URI}))\n";
     $conf .= " same => n,ExecIf(\$[\"\${AIPBX_GEOLOCATION_ROUTING}\" != \"\"]?Set(PJSIP_HEADER(add,Geolocation-Routing)=\${AIPBX_GEOLOCATION_ROUTING}))\n";
     $conf .= " same => n,GosubIf(\$[\"\${AIPBX_TRUNK_HEADERS}\" != \"\"]?\${AIPBX_TRUNK_HEADERS},s,1)\n";

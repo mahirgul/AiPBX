@@ -331,8 +331,9 @@ class MyPhoneRepository extends BaseRepository
                 $dev = 'sip';
             }
 
+            require_once dirname(__DIR__) . '/services/RecordingStorage.php';
             $recPath = $row['userfield'] ?? '';
-            $hasRec = !empty($recPath) && (str_starts_with($recPath, 's3:') || file_exists($recPath));
+            $hasRec = !empty($recPath) && (RecordingStorage::isRemote($recPath) || file_exists($recPath));
             $dur = (int)$row['duration'];
             $bill = (int)$row['billsec'];
             $totalDur = max($dur, $bill);

@@ -65,18 +65,15 @@ if ($is_spa_request) {
         . ' data-user-ext="' . htmlspecialchars(currentUserExtension()) . '"></div>';
     return;
 }
-$is_cc_agent = userHasRole('cc_agent');
-if (!$is_cc_agent && !empty($user['extension'])) {
-    $stmt_top = $db->query("SELECT members_json FROM pbx_queues WHERE is_active = 1");
-    $q_mems = $stmt_top ? $stmt_top->fetchAll(PDO::FETCH_COLUMN) : [];
-    foreach ($q_mems as $mj) {
-        $m_arr = json_decode($mj ?? '[]', true) ?: [];
-        if (in_array((string)$user['extension'], array_map('strval', $m_arr))) {
-            $is_cc_agent = true;
-            break;
-        }
-    }
-}
+$is_read_only_viewer = (array_diff(userRoles(), ['read_only_admin']) === []);
+$user_ext_str = (string) ($user['extension'] ?? '');
+$is_cc_agent = !$is_read_only_viewer
+    && (userHasRole('cc_agent') || ($user_ext_str !== '' && userExtensionInActiveQueue($user_ext_str)));
+$can_use_ami_phone = !$is_read_only_viewer
+    && (hasModulePermission('my_phone', 'edit')
+        || canOperateOwnCallCenterAgent($user_ext_str)
+        || hasModulePermission('queue_monitor', 'access')
+        || hasModulePermission('queue_monitor', 'edit'));
 ?>
 <!DOCTYPE html>
 <html lang="<?php echo htmlspecialchars(getUserLanguage()); ?>" data-theme="<?php echo htmlspecialchars($theme); ?>" data-theme-source="user" data-theme-locked="<?php echo portalThemeLocked() ? '1' : '0'; ?>" data-ui-theme="<?php echo htmlspecialchars($_ui_theme_id); ?>" data-icon-style="<?php echo htmlspecialchars($_ui_icon_style); ?>" data-menu-display="<?php echo htmlspecialchars($_ui_menu_display); ?>">
@@ -111,6 +108,7 @@ if (!$is_cc_agent && !empty($user['extension'])) {
         window.CURRENT_USER_EXT = "<?php echo htmlspecialchars($user['extension'] ?? ''); ?>";
         window.IS_CC_AGENT = <?php echo $is_cc_agent ? 'true' : 'false'; ?>;
         window.CAN_VIEW_CC_AGENT = <?php echo hasModulePermission('cc_agent', 'view') ? 'true' : 'false'; ?>;
+        window.CAN_USE_AMI_CALL_CONTROL = <?php echo $can_use_ami_phone ? 'true' : 'false'; ?>;
         // The WebSocket path comes from sys_settings (no static value in code)
         window.PORTAL_WS_PATH = "<?php echo htmlspecialchars(getSystemSetting('pjsip_ws_path', '/ws')); ?>";
         // The SIP password is not embedded in the page source; it is fetched from /api/sip_credentials.php when needed

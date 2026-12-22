@@ -203,7 +203,7 @@ case "$cmd" in
                  [ -f "$f" ] && [ ! -L "$f" ] || continue
                  if grep -q "^TIMEZONE=" "$f"; then sed -i "s|^TIMEZONE=.*|TIMEZONE=$ZONE|" "$f"; else echo "TIMEZONE=$ZONE" >> "$f"; fi
              done
-             for s in mariadb asterisk cron aipbx-webhook-worker aipbx-call-events aipbx-chat apache2; do systemctl try-restart "$s"; done'
+             for s in mariadb asterisk cron aipbx-webhook-worker aipbx-call-events aipbx-chat aipbx-signaling apache2; do systemctl try-restart "$s"; done'
         ;;
 
     tones)
@@ -221,7 +221,7 @@ case "$cmd" in
                 if [ "$2" = tr ] && ! grep -q '^\[tr\]' "$conf"; then
                     src="$(readlink -f /var/www/html)/../conf/asterisk/indications.conf"
                     grep -q '^\[tr\]' "$src" 2>/dev/null || die "tones for tr not found"
-                    { echo; sed -n '/^\[tr\]/,$p' "$src"; } >> "$conf"
+                    { echo; awk '/^\[tr\]/{p=1; print; next} p && (/^\[/ || /^#(try)?include/){exit} p{print}' "$src"; } >> "$conf"
                 fi
                 grep -q "^\[$2\]" "$conf" || die "no tones for: $2"
                 sed -i "s/^country=[a-z]*/country=$2/" "$conf"

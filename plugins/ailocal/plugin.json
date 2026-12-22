@@ -21,6 +21,7 @@
     "hooks": {
         "ai_provider": true,
         "tts_provider": true,
+        "sync_domain": "ai_apps",
         "admin_page": {
             "route": "/ai-local",
             "group": "ai"

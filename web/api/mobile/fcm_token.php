@@ -3,12 +3,49 @@ require_once __DIR__ . '/auth_helper.php';
 mobileApiStart('GET, POST, DELETE, OPTIONS');
 
 require_once __DIR__ . '/../../src/core/BaseRepository.php';
+require_once __DIR__ . '/../../src/asterisk_sync.php';
 
 $user = requireMobileAuth();
 $userId = (int)$user['id'];
 $extension = trim($user['extension'] ?? '');
 
 $db = getDB();
+
+$hasPushDevice = static function (PDO $db, string $ext): bool {
+    if ($ext === '') {
+        return false;
+    }
+    $st = $db->prepare("SELECT 1 FROM sys_mobile_devices WHERE extension = ? AND is_active = 1 AND ((fcm_token IS NOT NULL AND fcm_token <> '') OR voip_token IS NOT NULL) AND push_type <> 'none' LIMIT 1");
+    $st->execute([$ext]);
+    return (bool) $st->fetchColumn();
+};
+
+$syncPushDialplanIfTransitioned = static function (PDO $db, array $beforeStates, int $actorUserId) use ($hasPushDevice): void {
+    $changedExts = [];
+    foreach ($beforeStates as $ext => $hadPush) {
+        if ($ext !== '' && $hasPushDevice($db, $ext) !== (bool) $hadPush) {
+            $changedExts[] = $ext;
+        }
+    }
+    if ($changedExts === []) {
+        return;
+    }
+    try {
+        $queueWasEmpty = !$db->query('SELECT 1 FROM sys_pending_sync LIMIT 1')->fetchColumn();
+        $labelExt = implode(',', $changedExts);
+        markPendingSync('general_dialplan', 'mobile_device', $changedExts[0], "Mobile push devices changed: {$labelExt}", 'update', $actorUserId);
+        if ($queueWasEmpty) {
+            $pending = $db->prepare("SELECT id, revision FROM sys_pending_sync WHERE domain = 'general_dialplan' AND entity_type = 'mobile_device' AND entity_id = ?");
+            $pending->execute([$changedExts[0]]);
+            $row = $pending->fetch(PDO::FETCH_ASSOC);
+            if ($row) {
+                applyIsolatedGeneralDialplanChange((int) $row['id'], (int) $row['revision'], $actorUserId, 'Mobile push');
+            }
+        }
+    } catch (\Throwable $e) {
+        error_log('fcm_token.php: general dialplan push sync failed: ' . $e->getMessage());
+    }
+};
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $json = mobileInput();
@@ -30,7 +67,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $voipToken = preg_match('/^[0-9a-fA-F]{64}$/', $voipTokenRaw) ? strtolower($voipTokenRaw) : null;
     // A VoIP token alone is enough to wake an iPhone for a call.
     $pushType = ($fcmToken !== null || ($tokenType === 'apns' && $voipToken !== null)) ? $tokenType : 'none';
+    $beforePush = [];
+    if ($extension !== '') {
+        $beforePush[$extension] = $hasPushDevice($db, $extension);
+    }
     if ($voipToken !== null) {
+        $vStmt = $db->prepare("SELECT DISTINCT extension FROM sys_mobile_devices WHERE voip_token = ? AND NOT (user_id = ? AND device_id <=> ?)");
+        $vStmt->execute([$voipToken, $userId, $deviceId !== '' ? $deviceId : null]);
+        foreach ($vStmt->fetchAll(PDO::FETCH_COLUMN) as $vExt) {
+            $vExt = trim((string) $vExt);
+            if ($vExt !== '' && !array_key_exists($vExt, $beforePush)) {
+                $beforePush[$vExt] = $hasPushDevice($db, $vExt);
+            }
+        }
         // A VoIP token belongs to one install: drop it from any other row.
         $db->prepare("UPDATE sys_mobile_devices SET voip_token = NULL WHERE voip_token = ? AND NOT (user_id = ? AND device_id <=> ?)")
            ->execute([$voipToken, $userId, $deviceId !== '' ? $deviceId : null]);
@@ -53,13 +102,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // install, so that phone now signs in as this user. The other row is not
         // taken over (its history stays) but switched off: otherwise the previous
         // user's calls and messages would still ring on this phone.
-        $stmt = $db->prepare("SELECT id, user_id, fcm_token, push_type, voip_token FROM sys_mobile_devices WHERE fcm_token = ? LIMIT 1");
+        $stmt = $db->prepare("SELECT id, user_id, extension, fcm_token, push_type, voip_token FROM sys_mobile_devices WHERE fcm_token = ? LIMIT 1");
         $stmt->execute([$fcmToken]);
         $foreign = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if ($foreign && (int) $foreign['user_id'] === (int) $userId) {
             $existing = $foreign;
         } elseif ($foreign) {
+            $foreignExt = trim((string) ($foreign['extension'] ?? ''));
+            if ($foreignExt !== '' && !array_key_exists($foreignExt, $beforePush)) {
+                $beforePush[$foreignExt] = $hasPushDevice($db, $foreignExt);
+            }
             $db->prepare("UPDATE sys_mobile_devices 
                              SET is_active = 0, 
                                  fcm_token = CONCAT('revoked:', id, ':', UNIX_TIMESTAMP()), 
@@ -112,6 +165,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $id = $db->lastInsertId();
     }
 
+    $syncPushDialplanIfTransitioned($db, $beforePush, $userId);
+
     mobileJson([
         'success' => true,
         'message' => t('mobile_api.device_saved'),
@@ -126,6 +181,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'DELETE') {
 
     $fcmToken = trim($json['fcm_token'] ?? $_GET['fcm_token'] ?? '');
     $deviceId = trim($json['device_id'] ?? $_GET['device_id'] ?? '');
+    $beforePush = $extension !== '' ? [$extension => $hasPushDevice($db, $extension)] : [];
 
     if ($deviceId !== '') {
         $stmt = $db->prepare("UPDATE sys_mobile_devices SET is_active = 0, updated_at = NOW() WHERE user_id = ? AND device_id = ?");
@@ -137,6 +193,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'DELETE') {
         $stmt = $db->prepare("UPDATE sys_mobile_devices SET is_active = 0, updated_at = NOW() WHERE user_id = ?");
         $stmt->execute([$userId]);
     }
+
+    $syncPushDialplanIfTransitioned($db, $beforePush, $userId);
 
     mobileJson([
         'success' => true,

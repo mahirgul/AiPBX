@@ -396,15 +396,49 @@ function hasModulePermission($module_key, $action = 'access') {
     return false;
 }
 
-/** The agent screen's access permission includes operating the signed-in agent's phone and queues. */
-function canOperateOwnCallCenterAgent(): bool
+/** Whether $ext belongs to at least one active call-center queue (pbx_queues.members_json). */
+function userExtensionInActiveQueue(string $ext): bool
 {
-    foreach (userRoles() as $role) {
+    $ext = preg_replace('/[^0-9]/', '', $ext);
+    if ($ext === '') {
+        return false;
+    }
+    try {
+        $stmt = getDB()->query('SELECT members_json FROM pbx_queues WHERE is_active = 1');
+        foreach ($stmt ? $stmt->fetchAll(PDO::FETCH_COLUMN) : [] as $mj) {
+            $mArr = json_decode((string) ($mj ?? '[]'), true) ?: [];
+            if (in_array($ext, array_map('strval', $mArr), true)) {
+                return true;
+            }
+        }
+    } catch (\Throwable $e) {
+        return false;
+    }
+    return false;
+}
+
+/**
+ * The agent screen's access permission (or direct assignment to an active queue)
+ * includes operating the signed-in agent's phone and queues.
+ * read_only_admin is strictly viewer-only and never operates queues.
+ */
+function canOperateOwnCallCenterAgent(?string $extension = null): bool
+{
+    $roles = userRoles();
+    if ($roles === [] || array_diff($roles, ['read_only_admin']) === []) {
+        return false;
+    }
+    foreach ($roles as $role) {
         if ($role !== 'read_only_admin' && roleHasModulePermission($role, 'cc_agent', 'access')) {
             return true;
         }
     }
-    return false;
+    $ext = $extension ?? (string) ($_SESSION['extension'] ?? '');
+    if ($ext === '' && !empty($_SESSION['user_id'])) {
+        $cur = getCurrentUser();
+        $ext = (string) ($cur['extension'] ?? '');
+    }
+    return userExtensionInActiveQueue($ext);
 }
 
 function roleHasModulePermission(string $role, $module_key, $action = 'access') {
@@ -567,7 +601,13 @@ function requireModulePermission($module_key, $action = 'access') {
  * Central requireRole function integrated with dynamic RBAC permissions
  */
 function requireRole($allowed_roles) {
-    requireLogin();
+    $module_key = getModuleKeyForPage();
+    $isApiRequest = ($module_key === 'cc') || str_starts_with((string) ($_SERVER['SCRIPT_NAME'] ?? ''), '/api/');
+    if ($isApiRequest) {
+        requireApiLogin();
+    } else {
+        requireLogin();
+    }
 
     // NOTE: there used to be an unconditional shortcut for $user_role === 'admin' here.
     // hasModulePermission() now applies the same nuanced logic to admin too
@@ -582,8 +622,13 @@ function requireRole($allowed_roles) {
         $allowed_roles = [$allowed_roles];
     }
 
-    $forbidden = static function (): void {
+    $forbidden = static function () use ($isApiRequest): void {
         http_response_code(403);
+        if ($isApiRequest) {
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['success' => false, 'error' => t('api.err_no_permission')]);
+            exit;
+        }
         echo '<!DOCTYPE html><html lang="' . getUserLanguage() . '"><head><title>' . t('auth.blocked') . '</title><link rel="stylesheet" href="/assets/css/variables.css"><link rel="stylesheet" href="/assets/css/layout.css">' . uiStylesheets() . '<link rel="stylesheet" href="/assets/css/fontawesome.min.css"><link rel="stylesheet" href="/assets/css/style.css"></head>';
         echo '<body class="auth-body"><div class="auth-card" style="text-align:center; max-width:480px;">';
         echo '<h2 style="color:var(--danger);"><i class="fas fa-lock"></i> 403 - ' . t('auth.forbidden') . '</h2>';
@@ -602,11 +647,9 @@ function requireRole($allowed_roles) {
         return $roles !== [];
     };
 
-    $module_key = getModuleKeyForPage();
     if ($module_key === 'cc') {
         if (array_diff($roles, ['read_only_admin']) === [] && !in_array('read_only_admin', $allowed_roles, true)) {
-            http_response_code(403);
-            exit;
+            $forbidden();
         }
         $readOnlyAllowed = in_array('read_only_admin', $allowed_roles, true);
         if ($readOnlyAllowed) {

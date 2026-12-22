@@ -153,6 +153,10 @@ final class HealthChecks
         // Endpoints with qualify: "Unavailable" means the provider does not answer.
         $contacts = self::sh('asterisk -rx "pjsip show contacts"');
         $regs = self::sh('asterisk -rx "pjsip show registrations"');
+        $answered = static fn(string $out): bool => (bool) preg_match('/^\s*(?:Objects found:\s*\d+|No objects found\.)\s*$/mi', $out);
+        if (!$answered($contacts) || !$answered($regs)) {
+            return ['fail', t('health.msg_asterisk_down')];
+        }
         $bad = [];
         $unchecked = 0;
         foreach ($trunks as $t) {

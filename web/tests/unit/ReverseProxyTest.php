@@ -394,6 +394,8 @@ final class ReverseProxyTest extends TestCase
 
         $haproxy = ReverseProxyService::generateProxyConfig('haproxy', 'pbx.example.com', '10.0.0.5', 80, 'edge', 8443);
         $this->assertStringContainsString('bind *:8443 ssl crt', $haproxy);
+        $this->assertStringContainsString('acl is_aipbx hdr(host),field(1,:) -i pbx.example.com', $haproxy);
+        $this->assertStringContainsString('https://%[hdr(host),field(1,:)]:8443%[url]', $haproxy);
 
         $apache = ReverseProxyService::generateProxyConfig('apache', 'pbx.example.com', '10.0.0.5', 80, 'edge', 8443);
         $this->assertStringContainsString('<VirtualHost *:8443>', $apache);

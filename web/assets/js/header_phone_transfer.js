@@ -143,6 +143,10 @@ function headerPhoneTransfer(target) {
     // so sending it next to a REFER the PBX rejected used to move the caller to a
     // missing extension and drop the call (no "i" handler in cc-internal).
     const amiTransfer = () => {
+        if (window.CAN_USE_AMI_CALL_CONTROL === false) {
+            if (window.notify) window.notify.error(__('js.phone.err_transfer'));
+            return;
+        }
         UIHelper.ccPost('transfer', { to: target })
         .then(data => {
             if (data.success) {

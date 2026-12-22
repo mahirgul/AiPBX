@@ -160,7 +160,8 @@ final class CiscoCallManagerTemplate extends PhoneTemplate
         $xml .= "    <callManagerGroup>\n      <members>\n        <member priority=\"0\">\n          <callManager>\n";
         $xml .= "            <ports>\n";
         $xml .= "              <sipPort>{$port}</sipPort>\n";
-        $xml .= "              <securedSipPort>5061</securedSipPort>\n";
+        $securedSipPort = $tls ? $port : 5061;
+        $xml .= "              <securedSipPort>{$securedSipPort}</securedSipPort>\n";
         $xml .= "            </ports>\n";
         $xml .= '            <processNodeName>' . self::xml($ctx['server'], 50) . "</processNodeName>\n";
         $xml .= "          </callManager>\n        </member>\n      </members>\n    </callManagerGroup>\n";
@@ -277,8 +278,13 @@ final class CiscoCallManagerTemplate extends PhoneTemplate
         $xml .= "  <informationURL></informationURL>\n";
         $xml .= "  <messagesURL></messagesURL>\n";
         $xml .= "  <servicesURL></servicesURL>\n";
-        // 1 = UDP, 2 = TCP/TLS.
-        $xml .= '  <transportLayerProtocol>' . ($tls ? 2 : 1) . "</transportLayerProtocol>\n";
+        // Cisco SIP firmware (usecallmanager.nz): 1 = TCP, 2 = UDP, 3 = TLS.
+        $transportProtocol = match ($ctx['transport']) {
+            'tcp' => 1,
+            'tls' => 3,
+            default => 2,
+        };
+        $xml .= "  <transportLayerProtocol>{$transportProtocol}</transportLayerProtocol>\n";
         $xml .= "  <autoCallPickupEnable>false</autoCallPickupEnable>\n";
         $xml .= "  <advertiseG722Codec>" . (in_array('g722', (array) $ctx['codecs'], true) ? 1 : 0) . "</advertiseG722Codec>\n";
         $xml .= "  <dndCallAlert>5</dndCallAlert>\n";

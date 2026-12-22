@@ -303,12 +303,10 @@ final class NetworkSettingsService
     public static function storeServerSettings(array $addresses): void
     {
         self::storeServer($addresses);
-        if (function_exists('runPrivilegedCommand')) {
-            try {
-                runPrivilegedCommand('netcfg', ['coturn-sync']);
-            } catch (\Throwable $e) {
-                // Non-fatal: coturn-addresses also refreshes on service start.
-            }
+        try {
+            PrivHelper::run(['netcfg', 'coturn-sync']);
+        } catch (\Throwable $e) {
+            // Non-fatal: coturn-addresses also refreshes on service start.
         }
         writeAuditLog(
             'network_settings', 'settings', 0,
@@ -395,6 +393,8 @@ final class NetworkSettingsService
         }
         $db->prepare("DELETE FROM pjsipsettings WHERE keyword REGEXP '^(localnet|netmask)_[0-9]+$' AND CAST(SUBSTRING_INDEX(keyword, '_', -1) AS UNSIGNED) >= ?")->execute([$i]);
         $uid = $_SESSION['user_id'] ?? null;
+        // Asterisk PJSIP transports keep NAT/local_net bindings until restart.
+        setSystemSetting('transports_changed_at', (string) time());
         markPendingSync('transports', 'system_setting', 'network', 'Network settings: server addresses', 'update', $uid);
         markPendingSync('rtp', 'system_setting', 'network', 'Network settings: server addresses', 'update', $uid);
         // Desk phones are known by these addresses too (SyncExtensions::pjsipIdentifyHosts()).

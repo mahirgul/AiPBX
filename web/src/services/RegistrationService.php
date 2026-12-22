@@ -151,13 +151,7 @@ final class RegistrationService
         $trunks = [];
         foreach (getDB()->query("SELECT trunk_name, title, ip_address, port, registration_enabled, is_active FROM pbx_trunks ORDER BY sort_order, id")->fetchAll(PDO::FETCH_ASSOC) ?: [] as $t) {
             $name = (string) $t['trunk_name'];
-            $reg = null;
-            foreach ($regs as $regName => $r) {
-                if ($regName === $name || str_starts_with($regName, $name . '-') || str_starts_with($regName, $name . '_')) {
-                    $reg = $r;
-                    break;
-                }
-            }
+            $reg = $regs[$name . '-reg'] ?? $regs[$name] ?? null;
             $trunks[] = [
                 'name' => $name,
                 'title' => (string) $t['title'],

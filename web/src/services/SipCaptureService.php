@@ -243,7 +243,23 @@ final class SipCaptureService
         if ($sip === null) {
             return null;
         }
-        return $sip + ['src' => $src . ':' . $sp, 'dst' => $dst . ':' . $dp];
+        return $sip + ['src' => self::formatEndpoint((string) $src, $sp), 'dst' => self::formatEndpoint((string) $dst, $dp)];
+    }
+
+    private static function formatEndpoint(string $ip, int $port): string
+    {
+        return (str_contains($ip, ':') && !str_starts_with($ip, '['))
+            ? '[' . $ip . ']:' . $port
+            : $ip . ':' . $port;
+    }
+
+    private static function hostOf(string $addr): string
+    {
+        $addr = trim($addr);
+        if (preg_match('/^\[([^\]]+)\](?::\d+)?$/', $addr, $m)) {
+            return $m[1];
+        }
+        return substr_count($addr, ':') === 1 ? explode(':', $addr)[0] : $addr;
     }
 
     private static function ip6(string $raw): string
@@ -330,8 +346,8 @@ final class SipCaptureService
             if ($c['ua'] === '' && $m['ua'] !== '') {
                 $c['ua'] = $m['ua'];
             }
-            $c['hosts'][explode(':', $m['src'])[0]] = true;
-            $c['hosts'][explode(':', $m['dst'])[0]] = true;
+            $c['hosts'][self::hostOf((string) $m['src'])] = true;
+            $c['hosts'][self::hostOf((string) $m['dst'])] = true;
             $calls[$id] = $c;
         }
         $filter = trim($filter);
