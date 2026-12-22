@@ -1,0 +1,69 @@
+{{- if eq (empty .Values.disk.imageURL) (empty .Values.disk.sourcePVC.name) }}
+{{- fail "Configure exactly one disk source: disk.imageURL or disk.sourcePVC.name" }}
+{{- end }}
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    app.kubernetes.io/name: aipbx
+    app.kubernetes.io/instance: {{ .Release.Name | quote }}
+spec:
+  runStrategy: {{ .Values.runStrategy | quote }}
+  dataVolumeTemplates:
+    - metadata:
+        name: {{ .Release.Name }}-root
+      spec:
+        source:
+          {{- if .Values.disk.imageURL }}
+          http:
+            url: {{ .Values.disk.imageURL | quote }}
+          {{- else }}
+          pvc:
+            name: {{ .Values.disk.sourcePVC.name | quote }}
+            namespace: {{ default .Release.Namespace .Values.disk.sourcePVC.namespace | quote }}
+          {{- end }}
+        storage:
+          {{- with .Values.disk.storageClass }}
+          storageClassName: {{ . | quote }}
+          {{- end }}
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests:
+              storage: {{ .Values.disk.size | quote }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: aipbx
+        app.kubernetes.io/instance: {{ .Release.Name | quote }}
+    spec:
+      terminationGracePeriodSeconds: 120
+      domain:
+        cpu:
+          cores: {{ .Values.resources.cpu }}
+        resources:
+          requests:
+            cpu: {{ .Values.resources.cpu | quote }}
+            memory: {{ .Values.resources.memory | quote }}
+        devices:
+          disks:
+            - name: root
+              disk:
+                bus: virtio
+            - name: cloudinit
+              disk:
+                bus: virtio
+          interfaces:
+            - name: default
+              masquerade: {}
+      networks:
+        - name: default
+          pod: {}
+      volumes:
+        - name: root
+          dataVolume:
+            name: {{ .Release.Name }}-root
+        - name: cloudinit
+          cloudInitNoCloud:
+            secretRef:
+              name: {{ required "cloudInitSecret must reference an existing NoCloud user-data Secret" .Values.cloudInitSecret | quote }}
