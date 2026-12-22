@@ -9,7 +9,6 @@ $paths = [
     'offline' => ['secondary', t('vpn.not_connected')],
 ];
 ?>
-<p class="u-mt-0"><?php echo t('vpn.ts_intro'); ?></p>
 <?php if ($ts['foreign']): ?>
     <div class="alert alert-warning"><i class="fas fa-triangle-exclamation"></i> <?php echo t('vpn.ts_foreign'); ?></div>
 <?php elseif ($ts['installing']): ?>

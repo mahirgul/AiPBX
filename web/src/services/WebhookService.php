@@ -149,7 +149,28 @@ class WebhookService
     private static function isAllowedTailnetIp(string $ip): bool
     {
         return self::isTailnetIp($ip)
+            && !self::isOwnLocalIp($ip)
             && in_array($ip, explode(',', (string) getSystemSetting('webhook_tailnet_hosts', '')), true);
+    }
+
+    /** Refuses any IPv4 address currently bound to a local interface (such as aipbxts0). */
+    private static function isOwnLocalIp(string $ip): bool
+    {
+        if (!function_exists('net_get_interfaces')) {
+            return false;
+        }
+        $ifaces = @net_get_interfaces();
+        if (!is_array($ifaces)) {
+            return false;
+        }
+        foreach ($ifaces as $iface) {
+            foreach ($iface['unicast'] ?? [] as $u) {
+                if (($u['address'] ?? '') === $ip) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static function isPublicIp(string $ip): bool
