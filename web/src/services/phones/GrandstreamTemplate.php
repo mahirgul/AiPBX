@@ -1,12 +1,15 @@
 <?php
 require_once __DIR__ . '/PhoneTemplate.php';
 require_once __DIR__ . '/GrandstreamKeys.php';
+require_once __DIR__ . '/GrandstreamAccounts.php';
+require_once __DIR__ . '/GrandstreamRegion.php';
 
 /**
  * Grandstream GXP/GRP: cfg<mac>.xml (also asked as cfg<mac>) in the
  * gs_provision P-value format.
  *
- * Keys: GrandstreamKeys knows where each model keeps them.
+ * Models differ in where things are and which values they take: GrandstreamAccounts,
+ * GrandstreamKeys and GrandstreamRegion know.
  */
 final class GrandstreamTemplate extends PhoneTemplate
 {
@@ -15,15 +18,6 @@ final class GrandstreamTemplate extends PhoneTemplate
 
     /** Key modes of those models. */
     private const KEY_MODES = ['speeddial' => 0, 'blf' => 1, 'park' => 9];
-
-    /**
-     * P-value base of accounts 2 to 4 (account 2: P401 active, P402 server, … P417 name), from
-     * Grandstream's P-value list for GXP/GRP. Not yet confirmed on a real phone.
-     */
-    private const ACCOUNT_BASE = [2 => 400, 3 => 500, 4 => 600];
-
-    /** RTP payload numbers in P57…P62. */
-    private const CODECS = ['pcmu' => 0, 'pcma' => 8, 'g722' => 9, 'g729' => 18, 'opus' => 123];
 
     public function vendor(): string
     {
@@ -63,53 +57,35 @@ final class GrandstreamTemplate extends PhoneTemplate
 
     public function render(array $ctx): string
     {
-        $tls = $ctx['transport'] === 'tls';
-        $server = self::clean($ctx['server'], 255) . ':' . (int) $ctx['port'];
-        $p = [
-            'P271' => '1',                                     // account 1 active
-            'P270' => self::clean($ctx['extension']),          // account name
-            'P47' => $server,                                  // SIP server
-            'P48' => $ctx['proxy'] !== '' ? self::clean($ctx['proxy'], 255) . ':' . (int) $ctx['port'] : '', // outbound proxy
-            'P35' => self::clean($ctx['extension']),           // SIP user ID
-            'P36' => self::clean($ctx['extension']),           // authenticate ID
-            'P34' => self::clean($ctx['sip_password'], 128),   // authenticate password
-            'P3' => self::clean($ctx['display_name']),         // display name
-            'P33' => self::clean($ctx['voicemail']),           // voicemail access number
-            'P130' => ['udp' => '0', 'tcp' => '1', 'tls' => '2'][$ctx['transport']] ?? '0', // transport: 0 UDP, 1 TCP, 2 TLS
-            'P183' => (string) (int) $ctx['srtp'],             // SRTP: 0 off, 1 optional, 2 forced
-            'P30' => self::clean($ctx['ntp'], 255),            // NTP server
-            'P64' => 'customize',                              // time zone: custom POSIX rule in P246
-            'P246' => self::posixTz((int) $ctx['utc_offset']),
-            'P1362' => self::clean($ctx['language'], 5),       // display language
-            'P1347' => self::clean($ctx['pickup_prefix']),     // BLF call-pickup prefix
-            'P2' => self::clean($ctx['admin_password'], 128),  // web admin password
+        $model = (string) $ctx['model'];
+        $port = ':' . (int) $ctx['port'];
+        $language = GrandstreamRegion::language($model, self::clean($ctx['language'], 5));
+        $common = [
+            'active' => '1',
+            'server' => self::clean($ctx['server'], 255) . $port,
+            'proxy' => $ctx['proxy'] !== '' ? self::clean($ctx['proxy'], 255) . $port : '',
+            'voicemail' => self::clean($ctx['voicemail']),
+            'transport' => ['udp' => '0', 'tcp' => '1', 'tls' => '2'][$ctx['transport']] ?? '0',
+            'srtp' => (string) (int) $ctx['srtp'],             // 0 off, 1 optional, 2 forced
+            'pickup' => self::clean($ctx['pickup_prefix']),    // BLF call-pickup prefix
         ];
-
-        // Accounts 2 to 4: device-only extensions of line keys.
-        foreach ($ctx['accounts'] ?? [] as $n => $account) {
-            $base = self::ACCOUNT_BASE[(int) $n] ?? null;
-            if ($base === null) {
-                continue;
-            }
-            $p['P' . ($base + 1)] = '1';                                       // account active
-            $p['P' . ($base + 17)] = self::clean($account['extension']);       // account name
-            $p['P' . ($base + 2)] = $server;                                   // SIP server
-            $p['P' . ($base + 3)] = $p['P48'];                                 // outbound proxy
-            $p['P' . ($base + 4)] = self::clean($account['extension']);        // SIP user ID
-            $p['P' . ($base + 5)] = self::clean($account['extension']);        // authenticate ID
-            $p['P' . ($base + 6)] = self::clean($account['sip_password'], 128);
-            $p['P' . ($base + 7)] = self::clean($account['display_name']);
-            $p['P' . ($base + 26)] = self::clean($ctx['voicemail']);           // voicemail access number
-            $p['P' . ($base + 48)] = $p['P130'];                               // transport
-            $p['P' . ($base + 43)] = $p['P183'];                               // SRTP
+        // Account 1 is the user's own line; the others are device-only extensions of line keys.
+        $p = [];
+        foreach ([1 => $ctx] + ($ctx['accounts'] ?? []) as $n => $account) {
+            $p += GrandstreamAccounts::settings($model, (int) $n, $common + [
+                'name' => self::clean($account['extension']),
+                'user' => self::clean($account['extension']),
+                'auth' => self::clean($account['extension']),
+                'password' => self::clean($account['sip_password'], 128),
+                'display' => self::clean($account['display_name']),
+            ], $ctx['codecs']);
         }
-
-        $slot = 57;
-        foreach ($ctx['codecs'] as $codec) {
-            if (isset(self::CODECS[$codec]) && $slot <= 62) {
-                $p['P' . $slot++] = (string) self::CODECS[$codec];
-            }
+        $p['P30'] = self::clean($ctx['ntp'], 255);             // NTP server
+        $p += GrandstreamRegion::timeZone($model, (string) ($ctx['timezone'] ?? ''), (int) $ctx['utc_offset']);
+        if ($language !== null) {
+            $p['P1362'] = $language;                           // display language
         }
+        $p['P2'] = self::clean($ctx['admin_password'], 128);   // web admin password
 
         if (!empty($ctx['keys'])) {
             if (GrandstreamKeys::layout($ctx['model']) === null) {
@@ -147,16 +123,5 @@ final class GrandstreamTemplate extends PhoneTemplate
             $p['P' . (303 + 3 * $i)] = $mode === null ? '' : self::clean($k['target']);
         }
         return $p;
-    }
-
-    /** POSIX TZ string for a fixed offset (POSIX counts west of UTC as positive). */
-    private static function posixTz(int $minutes): string
-    {
-        $west = -$minutes;
-        $sign = $west < 0 ? '-' : '';
-        $abs = abs($west);
-        $h = intdiv($abs, 60);
-        $m = $abs % 60;
-        return 'UTC' . $sign . $h . ($m ? ':' . str_pad((string) $m, 2, '0', STR_PAD_LEFT) : '');
     }
 }

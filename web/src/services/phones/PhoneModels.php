@@ -218,7 +218,8 @@ final class PhoneModels
 
     /**
      * SIP accounts (identities) a model registers, from the vendors' data sheets; a model not
-     * listed has one. Grandstream stops at 4: later accounts use other P-values, not written yet.
+     * listed has one. Grandstream: from its configuration templates (GrandstreamAccounts); the DECT
+     * bases have no keys to put a second account on, so one is written.
      * More than one lets a "line" key carry a device-only extension (docs/phones.md).
      */
     private const ACCOUNTS = [
@@ -237,15 +238,15 @@ final class PhoneModels
         'grandstream-gxp1625' => 2, 'grandstream-gxp1628' => 2, 'grandstream-gxp1630' => 3,
         'grandstream-gxp1760' => 3, 'grandstream-gxp1780' => 4, 'grandstream-gxp1782' => 4,
         'grandstream-gxp2130' => 3, 'grandstream-gxp2135' => 4, 'grandstream-gxp2140' => 4,
-        'grandstream-gxp2160' => 4, 'grandstream-gxp2170' => 4, 'grandstream-grp2601' => 2,
-        'grandstream-grp2602' => 4, 'grandstream-grp2603' => 4, 'grandstream-grp2604' => 4,
-        'grandstream-grp2612' => 2, 'grandstream-grp2613' => 4, 'grandstream-grp2614' => 4,
-        'grandstream-grp2615' => 4, 'grandstream-grp2616' => 4, 'grandstream-grp2624' => 4,
-        'grandstream-grp2634' => 4, 'grandstream-grp2636' => 4, 'grandstream-grp2650' => 4,
-        'grandstream-grp2670' => 4, 'grandstream-wp810' => 2, 'grandstream-wp820' => 2,
-        'grandstream-wp822' => 2, 'grandstream-wp825' => 2, 'grandstream-dp750' => 4,
-        'grandstream-dp752' => 4, 'grandstream-dp755' => 4, 'grandstream-gac2500' => 4,
-        'grandstream-gxv3350' => 4, 'grandstream-gxv3370' => 4, 'grandstream-gxv3380' => 4,
+        'grandstream-gxp2160' => 6, 'grandstream-gxp2170' => 6, 'grandstream-grp2601' => 2,
+        'grandstream-grp2602' => 4, 'grandstream-grp2603' => 6, 'grandstream-grp2604' => 6,
+        'grandstream-grp2612' => 4, 'grandstream-grp2613' => 4, 'grandstream-grp2614' => 12,
+        'grandstream-grp2615' => 16, 'grandstream-grp2616' => 16, 'grandstream-grp2624' => 12,
+        'grandstream-grp2634' => 12, 'grandstream-grp2636' => 16, 'grandstream-grp2650' => 16,
+        'grandstream-grp2670' => 16, 'grandstream-wp810' => 2, 'grandstream-wp820' => 2,
+        'grandstream-wp822' => 2, 'grandstream-wp825' => 2, 'grandstream-dp750' => 1,
+        'grandstream-dp752' => 1, 'grandstream-dp755' => 1, 'grandstream-gac2500' => 4,
+        'grandstream-gxv3350' => 16, 'grandstream-gxv3370' => 16, 'grandstream-gxv3380' => 16,
         'snom-d120' => 2, 'snom-d140' => 2, 'snom-d150' => 2, 'snom-d305' => 4,
         'snom-d315' => 4, 'snom-d335' => 12, 'snom-d345' => 12, 'snom-d375' => 12,
         'snom-d385' => 12, 'snom-d712' => 4, 'snom-d713' => 4, 'snom-d715' => 4,
