@@ -1,7 +1,6 @@
 <?php
 /** Versioned consumer contract. Provider execution belongs to the Python worker. */
 require_once __DIR__ . '/CloudAiService.php';
-require_once __DIR__ . '/AssistantSettingsService.php';
 require_once dirname(__DIR__) . '/LocalAiService.php';
 require_once dirname(__DIR__, 2) . '/core/PluginManager.php';
 
@@ -43,14 +42,12 @@ final class AiGateway
             throw new AiGatewayException('permission_denied');
         }
         if ((in_array($feature, ['panel', 'knowledge'], true) && $u['role'] !== 'admin')
-            || ($feature === 'assistant' && !AssistantSettingsService::canAsk((string) $u['role']))
-            || !in_array($feature, ['panel', 'assistant', 'knowledge'], true)) {
+            || !in_array($feature, ['panel', 'knowledge'], true)) {
             throw new AiGatewayException('permission_denied');
         }
-        if ($feature === 'assistant' || $feature === 'knowledge') {
-            $slug = $feature === 'assistant' ? 'pbx-assistant' : 'ai-knowledge';
+        if ($feature === 'knowledge') {
             $q = getDB()->prepare("SELECT enabled FROM sys_plugins WHERE slug = ?");
-            $q->execute([$slug]);
+            $q->execute(['ai-knowledge']);
             if (!(bool) $q->fetchColumn()) {
                 throw new AiGatewayException('feature_disabled');
             }
@@ -160,7 +157,7 @@ final class AiGateway
         return $cfg + ['scope' => $scope, 'secret_ref' => 'legacy:' . $id, 'provider' => $id];
     }
 
-    public static function chat(string $selection, string $prompt, string $feature = 'assistant', int $maxTokens = 300, array $draft = []): string
+    public static function chat(string $selection, string $prompt, string $feature = 'panel', int $maxTokens = 300, array $draft = []): string
     {
         return (string) self::execute('chat', $selection, $prompt, $feature, $maxTokens, $draft)['output'];
     }

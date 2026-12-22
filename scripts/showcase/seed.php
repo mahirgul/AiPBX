@@ -731,7 +731,7 @@ $ins('pbx_advanced_pjsip', [
 ]);
 
 // --- plugins: a few official ones on, and the SMS plugin with conversations ---
-foreach (['web-widgets', 'auto-dialer', 'ai-tts', 'pbx-assistant', 'ai-knowledge', 'ailocal', 'aicloud', 'ms-teams', 'google-auth', 'microsoft-auth'] as $slug) {
+foreach (['web-widgets', 'auto-dialer', 'ai-tts', 'ai-knowledge', 'ailocal', 'aicloud', 'ms-teams', 'google-auth', 'microsoft-auth'] as $slug) {
     PluginManager::enable($slug, 't');
 }
 $ins('plg_autodial_campaigns', [

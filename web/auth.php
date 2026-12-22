@@ -146,11 +146,6 @@ function getOtherActiveAdmins($exclude_user_id, $window_seconds = 120) {
  * Landing page after sign-in for a role (all login flows and "/" use this).
  */
 function roleHomePath(string $role): string {
-    $aiSettingsFile = __DIR__ . '/src/services/ai/AssistantSettingsService.php';
-    if (is_file($aiSettingsFile)) {
-        require_once $aiSettingsFile;
-        return AssistantSettingsService::homePath($role);
-    }
     return match ($role) {
         'admin' => '/dashboard',
         'cc_agent' => '/cc-agent',
@@ -257,9 +252,7 @@ function getModuleKeyForPage($page = null) {
         'builtin_ai_agent.php'      => 'builtin_ai_agent',
         'ai_voicemail.php'          => 'ai_voicemail',
         'ai_call_analysis.php'      => 'ai_call_analysis',
-        'ai_assistant.php'          => 'ai_assistant',
         'ai_knowledge.php'          => 'ai_knowledge',
-        'assistant.php'             => 'assistant',
         'privacy.php'               => 'privacy',
         'mail_settings.php'         => 'mail_settings',
         'file_storage.php'          => 'file_storage',
@@ -462,19 +455,7 @@ function roleHasModulePermission(string $role, $module_key, $action = 'access') 
     // 'ai_local', 'ai_cloud': installs software as root, downloads models, and holds paid cloud AI API keys.
     // 'builtin_ai_agent': the built-in agent runs database queries and tools for callers.
     // Keep in sync with RoleRepository::modulesDefinition() 'admin_only' (RbacTest checks it).
-    if ($module_key === 'assistant') {
-        $aiSettingsFile = __DIR__ . '/src/services/ai/AssistantSettingsService.php';
-        if (is_file($aiSettingsFile)) {
-            require_once $aiSettingsFile;
-            if ($action === 'edit' || $action === 'delete') {
-                return AssistantSettingsService::canChange($role);
-            }
-            return AssistantSettingsService::canAsk($role);
-        }
-        return $role === 'admin';
-    }
-
-    if (in_array($module_key, ['advanced_config', 'roles', 'system_users', 'firewall', 'fail2ban', 'mail_settings', 'system_update', 'backup', 'high_availability', 'scheduled_tasks', 'certificates', 'privacy', 'plugins', 'api_keys', 'webhooks', 'connections', 'external_dbs', 'directory_sync', 'google_integration', 'phones', 'web_widgets', 'file_storage', 'ai_local', 'ai_cloud', 'builtin_ai_agent', 'ai_voicemail', 'ai_call_analysis', 'ai_knowledge', 'ai_assistant', 'health', 'call_quality', 'custom_dialplan', 'custom_configs', 'troubleshooting', 'call_modifiers', 'parking', 'paging', 'voicemail_blast'], true)) {
+    if (in_array($module_key, ['advanced_config', 'roles', 'system_users', 'firewall', 'fail2ban', 'mail_settings', 'system_update', 'backup', 'high_availability', 'scheduled_tasks', 'certificates', 'privacy', 'plugins', 'api_keys', 'webhooks', 'connections', 'external_dbs', 'directory_sync', 'google_integration', 'phones', 'web_widgets', 'file_storage', 'ai_local', 'ai_cloud', 'builtin_ai_agent', 'ai_voicemail', 'ai_call_analysis', 'ai_knowledge', 'health', 'call_quality', 'custom_dialplan', 'custom_configs', 'troubleshooting', 'call_modifiers', 'parking', 'paging', 'voicemail_blast'], true)) {
         return $role === 'admin';
     }
 

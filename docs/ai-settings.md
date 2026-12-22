@@ -8,9 +8,8 @@ The **AI** and **AI Settings** menus organize voice agents, local models, cloud 
 - **AI TTS Studio (`/ai-tts`):** Generate speech announcements (including 8 built-in Asterisk/PBX prompt templates) with cloud/local TTS and compose instrumental **Hold Music (MOH)** via ElevenLabs Music API, saving directly to **Sounds** or **Music on Hold** classes with synthesis history.
 - **AI Voicemail (`/ai-voicemail`):** Enable/disable voicemail transcription and summary, choose per-feature engines, and inspect recent `ai_jobs` entries.
 - **Call Quality Analysis (`/ai-call-analysis`):** Configure automated Call Quality Review (Auto-QA), review criteria, opt-in **Persistent Caller AI Memory** (`ai_memories` vector similarity via MariaDB `VEC_DISTANCE_COSINE` with PHP cosine fallback, post-call fact extraction, voice AI context injection, and retention limits), and inspect recent `ai_jobs` entries.
-- **Knowledge Base (`/ai-knowledge`) & PBX Assistant (`/pbx-assistant`):** Assistant model binding, TXT/RAG knowledge base, and chat retention (defaults to 10 days; nightly pruning).
-
-Legacy URLs `/ai-models` and `/ai-settings` permanently redirect (`301`) to `/ai-local` (with `?tab=cloud` → `/ai-cloud`, `?tab=assistant` → `/pbx-assistant`, `?tab=voicemail` → `/ai-voicemail`, `?tab=cdr` → `/ai-call-analysis`).
+- **Knowledge Base (`/ai-knowledge`):** TXT/RAG knowledge base collections for Voice Apps and AI agents.
+- **Legacy redirects:** `/ai-models` and `/ai-settings` permanently redirect (`301`) to `/ai-local` (with `?tab=cloud` → `/ai-cloud`, `?tab=voicemail` → `/ai-voicemail`, `?tab=cdr` → `/ai-call-analysis`).
 
 See also: [Cloud AI](cloud-ai.md) · [Cloud TTS](cloud-tts.md) · [Local AI](local-ai.md)
 

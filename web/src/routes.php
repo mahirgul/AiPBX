@@ -123,8 +123,6 @@ return [
     '/ai-voicemail'     => ['controller' => AiVoicemailController::class, 'action' => 'index', 'module' => 'ai_voicemail.php'],
     '/ai-call-analysis' => ['controller' => AiCallAnalysisController::class, 'action' => 'index', 'module' => 'ai_call_analysis.php'],
     '/ai-knowledge'     => ['controller' => AiKnowledgeController::class, 'action' => 'index', 'module' => 'ai_knowledge.php'],
-    '/assistant'       => ['controller' => AssistantController::class, 'action' => 'index', 'module' => 'assistant.php'],
-    '/pbx-assistant'   => ['controller' => AssistantController::class, 'action' => 'settings', 'module' => 'ai_assistant.php'],
     '/plugins'         => ['controller' => PluginsController::class, 'action' => 'index', 'module' => 'plugins.php'],
     '/api-keys'        => ['controller' => ApiKeysController::class, 'action' => 'index', 'module' => 'api_keys.php'],
     '/webhooks'        => ['controller' => WebhooksController::class, 'action' => 'index', 'module' => 'webhooks.php'],

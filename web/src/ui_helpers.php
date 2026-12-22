@@ -79,7 +79,6 @@ function uiResolveShortPageTitle(string $title): array {
         '/ms-teams'             => 'sidebar.item_ms_teams',
         '/network-services'     => 'sidebar.item_network_services',
         '/pause-reports'        => 'sidebar.item_pause_reports',
-        '/pbx-assistant'        => 'sidebar.item_assistant',
         '/pending-sync'         => 'sidebar.item_pending_sync',
         '/plugins'              => 'sidebar.item_plugins',
         '/privacy'              => 'sidebar.item_privacy',

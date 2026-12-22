@@ -28,7 +28,7 @@ final class AiLayersTest extends TestCase
         'CloudAiService' => 4,
     ];
     /** classes above the account code that must not be reached from it */
-    private const ABOVE = ['AiGateway', 'AiJobService', 'AiAppService', 'AiBindingService', 'AssistantModel', 'BuiltinAiAgentService',
+    private const ABOVE = ['AiGateway', 'AiJobService', 'AiAppService', 'AiBindingService', 'BuiltinAiAgentService',
         'AiAccountTester', 'VoicemailAiService', 'CdrAiService'];
 
     /** @return list<string> class names a file refers to (comments and strings are not looked at) */
@@ -79,13 +79,11 @@ final class AiLayersTest extends TestCase
         $this->assertFalse(method_exists(CloudAiService::class, 'test'), 'the connection test is AiAccountTester, above the gateway');
     }
 
-    public function testGatewayAndAssistantLayersStayLowerTriangular(): void
+    public function testGatewayAndKnowledgeLayersStayLowerTriangular(): void
     {
         $dir = dirname(__DIR__, 2) . '/src/services/ai/';
         $forbidden = [
-            'AiGateway.php' => ['AiKnowledgeService', 'AiAppService', 'BuiltinAiAgentService', 'AiAppResolver', 'AssistantModel', 'AssistantChatService'],
-            'AssistantSettingsService.php' => ['AssistantModel', 'AssistantChatService', 'AiGateway'],
-            'AssistantModel.php' => ['AssistantChatService'],
+            'AiGateway.php' => ['AiKnowledgeService', 'AiAppService', 'BuiltinAiAgentService', 'AiAppResolver'],
             'AiKnowledgeService.php' => ['AiAppService', 'BuiltinAiAgentService', 'AiAppResolver'],
         ];
         foreach ($forbidden as $file => $above) {

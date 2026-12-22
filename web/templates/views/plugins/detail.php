@@ -15,7 +15,7 @@
  */
 
 $slug = (string) ($plugin['slug'] ?? '');
-$schema = $slug === 'pbx-assistant' ? [] : ($plugin['settings_schema'] ?? []);
+$schema = $plugin['settings_schema'] ?? [];
 $svcStatus = is_array($service_status ?? null) ? $service_status : ['isolated' => !empty($plugin['is_isolated'])];
 $isIsolated = !empty($svcStatus['isolated']);
 $lang = function_exists('getUserLanguage') ? getUserLanguage() : 'en';

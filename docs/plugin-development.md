@@ -2,7 +2,7 @@
 
 AiPBX includes a modular **Plugin Catalog & Custom `.zip` Plugin Engine** (`PluginManager`) integrated with `/api/v1/*` and Outbound Webhooks.
 
-- 📦 **Bundled catalog (`plugins/<slug>/`)**: Ships in the repository. Official plugins (14 total): `ai-call-analysis`, `ai-knowledge`, `ai-tts`, `ai-voicemail`, `aicloud`, `ailocal`, `google-auth`, `microsoft-auth`, `ms-teams`, `oidc-auth`, `pbx-assistant`, `pbx-mcp`, `saml-auth`, and `web-widgets`. Fresh installations start lean; administrators enable only the plugins they need under **Integration → Plugin Catalog** (`/plugins`). Existing installations automatically keep previously configured integrations enabled on upgrade.
+- 📦 **Bundled catalog (`plugins/<slug>/`)**: Ships in the repository. Official plugins (13 total): `ai-call-analysis`, `ai-knowledge`, `ai-tts`, `ai-voicemail`, `aicloud`, `ailocal`, `google-auth`, `microsoft-auth`, `ms-teams`, `oidc-auth`, `pbx-mcp`, `saml-auth`, and `web-widgets`. Fresh installations start lean; administrators enable only the plugins they need under **Integration → Plugin Catalog** (`/plugins`). Existing installations automatically keep previously configured integrations enabled on upgrade.
 - 🛡️ **Optional systemd & Unix-socket isolation (`"service"` block)**: Plugins can optionally run out-of-process in `php`, `python`, or `binary` runtimes inside a hardened `DynamicUser` systemd unit communicating strictly over `/run/aipbx-plugins/<slug>/plugin.sock` while legacy in-process PHP plugins keep working unchanged. See [Containerless Per-Plugin Isolation](plugin-isolation.md).
 - 🌐 **Community plugins**: published in [AiPBX-plugins](https://github.com/mahirgul/AiPBX-plugins) (`plugins/community/<slug>/`), installed and updated through the opt-in community catalog or uploaded as a `.zip`. Bundled plugins are maintained in the main repository; community plugins are maintained in the separate plugin repository.
 - 📤 **Custom Uploaded Plugins (`/var/lib/aipbx/plugins/<slug>/`)**: Any developer or administrator can package a custom integration into a `.zip` archive and upload it directly in **Integration → Plugin Catalog → Upload Custom Plugin (`.zip`)**.
@@ -235,7 +235,7 @@ version it needs, instead of the plugin failing at its first missing hook.
 ### From the community catalog (AiPBX 1.72+)
 
 **Previously bundled plugins (1.73+).** `auto-dialer` and `ai-voicemail` are maintained
-in the community repository (`ai-assistant` is the official PBX Assistant again; an upgrade removes an
+in the community repository (the legacy experimental `pbx-assistant` / `ai-assistant` plugin has been retired; use `pbx-mcp` or the community `ai-engineer` plugin instead).
 installed community copy). An upgrade moves an existing bundled copy into
 `/var/lib/aipbx/plugins/<slug>/` using an offline transition package, preserving its state and
 settings; an existing uploaded copy is kept. Fresh installations do not enable them automatically.

@@ -26,7 +26,7 @@ ln -sf "$INSTALL_DIR/web" /var/www/html
 # fax processing).
 # A root-only 750 bin/ silently broke *60/*72 because System(... &) logs nothing.
 chmod 755 "$INSTALL_DIR/web/bin"
-for script in queue_callback.php queue_record.php feature_code_action.php widget_claim.php ai_request.php ai_job_worker.php push_dispatcher.php process_incoming_fax.sh process_outgoing_fax_result.sh fax_cleanup.sh fax_pending_sweep.sh sync_queue_logs.php recordings_to_mp3.php aipbx_health.php voicemail_notify.php fax_to_bucket.php voicemail_to_bucket.php provision_tftp.php privacy_purge.php phonebook_extdb_sync.php reminder_worker.php task_dispatcher.php cdr_qa.php assistant_prune.php wakeup_dialplan.php directory_sync.php; do
+for script in queue_callback.php queue_record.php feature_code_action.php widget_claim.php ai_request.php ai_job_worker.php push_dispatcher.php process_incoming_fax.sh process_outgoing_fax_result.sh fax_cleanup.sh fax_pending_sweep.sh sync_queue_logs.php recordings_to_mp3.php aipbx_health.php voicemail_notify.php fax_to_bucket.php voicemail_to_bucket.php provision_tftp.php privacy_purge.php phonebook_extdb_sync.php reminder_worker.php task_dispatcher.php cdr_qa.php wakeup_dialplan.php directory_sync.php; do
     if [[ -f "$INSTALL_DIR/web/bin/$script" ]]; then
         ln -sf "$INSTALL_DIR/web/bin/$script" "/usr/local/bin/$script"
         chmod 755 "$INSTALL_DIR/web/bin/$script"
@@ -88,9 +88,6 @@ cat > "$AIPBX_CRON_TARGET" << 'CRON'
 
 # AI Reminders & Wake-Up Calls dispatcher
 * * * * * root /usr/local/bin/reminder_worker.php >/dev/null 2>&1
-
-# Assistant chat retention (independent of general privacy retention)
-25 3 * * * www-data /usr/local/bin/assistant_prune.php >/dev/null 2>&1
 
 # Automatic call quality review, when an administrator turned it on (AI -> Cloud services)
 */10 * * * * root /usr/local/bin/cdr_qa.php >/dev/null 2>&1

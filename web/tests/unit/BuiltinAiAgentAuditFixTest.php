@@ -33,7 +33,7 @@ final class BuiltinAiAgentAuditFixTest extends TestCase
     {
         $db = getDB();
         $this->origSettings = $db->query('SELECT setting_key, setting_value FROM sys_settings')->fetchAll(PDO::FETCH_KEY_PAIR);
-        foreach (['ailocal', 'aicloud', 'pbx-assistant', 'ai-knowledge'] as $slug) {
+        foreach (['ailocal', 'aicloud', 'ai-knowledge'] as $slug) {
             $val = $db->query("SELECT enabled FROM sys_plugins WHERE slug = '{$slug}'")->fetchColumn();
             $this->origPlugins[$slug] = $val === false ? false : (int) $val;
         }
