@@ -20,7 +20,9 @@
                 var groupTitle = (group.querySelector('.toggle-title')?.textContent || '').toLowerCase();
                 var anyMatch = false;
                 items.forEach(function (li) {
-                    var text = (li.textContent || '').toLowerCase();
+                    var link = li.querySelector('a');
+                    var titleAttr = (link && link.getAttribute('title')) || '';
+                    var text = ((li.textContent || '') + ' ' + titleAttr).toLowerCase();
                     var match = !q || text.indexOf(q) !== -1 || groupTitle.indexOf(q) !== -1;
                     li.style.display = match ? '' : 'none';
                     if (match) anyMatch = true;
