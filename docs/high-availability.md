@@ -143,7 +143,7 @@ sudo systemctl stop \
 | Custom prompts & hold music | Yes | Synced inside `config.tgz` |
 | Recordings, faxes, and local voicemail audio files | No | Sync separately (S3 offload, `rsync`, or `aipbx-ha` `sync_media`) |
 | Runtime Asterisk `AstDB` state (DND, call-forward toggles, spam list cache) | Partial (regenerated via `Apply` / blacklists) | Synced automatically by `aipbx-ha` (excluding `/registrar/` and `/dundi/`) |
-| VPN device enrolments (`/var/lib/aipbx-vpn/`) | Skipped on untrusted `--import` | Synced by `aipbx-ha` (excluding `run/`) or `aipbx-backup` SSH mirror on trusted nodes |
+| VPN device enrolments and Tailscale identity (`/var/lib/aipbx-vpn/`) | Skipped on untrusted `--import` | Synced by `aipbx-ha` (excluding `run/`) or `aipbx-backup` SSH mirror on trusted nodes |
 
 ### 4. Promoting the Standby Node
 
