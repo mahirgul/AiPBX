@@ -128,6 +128,7 @@ final class CloudAiServiceTest extends TestCase
                 'model' => 'chat-model',
                 'realtime_model' => 'voice-model',
                 'realtime_protocol' => 'openai_ga',
+                'realtime_audio_format' => 'pcm16',
                 'realtime_ws_url' => 'wss://voice.example.test/realtime',
             ]);
             $app = [
@@ -138,11 +139,13 @@ final class CloudAiServiceTest extends TestCase
             $cfg = AiAppService::serviceConfig($app)['realtime_cloud'];
             $this->assertSame('voice-model', $cfg['model']);
             $this->assertSame('openai_ga', $cfg['protocol']);
+            $this->assertSame('pcm16', $cfg['audio_format']);
             $this->assertSame('wss://voice.example.test/realtime', $cfg['ws_url']);
             $this->assertSame('chat-model', CloudAiService::llmSettings($id)['model']);
 
             foreach ([
                 ['realtime_protocol' => 'unsupported'],
+                ['realtime_audio_format' => 'unsupported'],
                 ['realtime_ws_url' => 'https://voice.example.test/realtime'],
                 ['realtime_ws_url' => 'wss://user:pass@voice.example.test/realtime'],
             ] as $invalid) {
@@ -156,12 +159,34 @@ final class CloudAiServiceTest extends TestCase
 
             CloudAiService::save($id, [
                 'base_url' => 'https://chat.example.test/v1', 'model' => 'chat-model',
-                'realtime_model' => '', 'realtime_protocol' => '', 'realtime_ws_url' => '',
+                'realtime_model' => '', 'realtime_protocol' => '', 'realtime_audio_format' => '', 'realtime_ws_url' => '',
             ]);
             $cfg = AiAppService::serviceConfig($app)['realtime_cloud'];
             $this->assertSame('chat-model', $cfg['model']);
             $this->assertSame('', $cfg['protocol']);
+            $this->assertArrayNotHasKey('audio_format', $cfg);
             $this->assertArrayNotHasKey('ws_url', $cfg);
+
+            // Qwen accepts workspace wss:// realtime_ws_url and rejects cleartext ws://.
+            $qid = CloudAiService::addAccount('qwen', 'Qwen MaaS fixture', [
+                'api_key' => 'sk-qwen-ws-test-1234',
+                'model' => 'qwen-plus',
+                'realtime_model' => 'qwen3.8-omni-flash-realtime',
+                'realtime_ws_url' => 'wss://ws-abc.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime',
+            ]);
+            $qApp = [
+                'id' => 100, 'title' => 'Qwen RT', 'app_type' => 'builtin_agent', 'model_id' => 'realtime',
+                'speed' => '1',
+                'config' => json_encode(['mode' => 'realtime', 'conversation' => true, 'realtime_account' => 'cloud:' . $qid]),
+            ];
+            $qCfg = AiAppService::serviceConfig($qApp)['realtime_cloud'];
+            $this->assertSame('wss://ws-abc.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime', $qCfg['ws_url']);
+            try {
+                CloudAiService::save($qid, ['realtime_ws_url' => 'ws://ws-abc.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime']);
+                $this->fail('Cleartext ws:// was accepted for Qwen');
+            } catch (CloudAiException $e) {
+                $this->assertSame('wss://ws-abc.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime', CloudAiService::config($qid)['realtime_ws_url']);
+            }
         } finally {
             if ($enabled !== false) {
                 $db->prepare("UPDATE sys_plugins SET enabled = ? WHERE slug = 'aicloud'")->execute([$enabled]);

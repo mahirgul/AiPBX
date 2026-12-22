@@ -116,6 +116,11 @@ final class AiProviderCatalog
                     '' => t('builtin_ai_agent.nr_off'), 'near_field' => t('builtin_ai_agent.nr_near_field'), 'far_field' => t('builtin_ai_agent.nr_far_field')]]);
             }
         }
+        $providers['qwen']['fields'][] = [
+            'key' => 'realtime_ws_url', 'label' => t('ai_cloud.realtime_ws_url'),
+            'secret' => false, 'optional' => true, 'advanced' => true,
+            'placeholder' => 'wss://dashscope-intl.aliyuncs.com/api-ws/v1/realtime',
+        ];
         $providers['openai_compat']['fields'][] = [
             'key' => 'realtime_protocol', 'label' => t('ai_cloud.realtime_protocol'),
             'secret' => false, 'optional' => true, 'advanced' => true,
@@ -123,6 +128,15 @@ final class AiProviderCatalog
                 '' => t('ai_cloud.realtime_automatic'),
                 'openai_ga' => 'OpenAI Realtime GA',
                 'openai_beta' => 'OpenAI Realtime Beta',
+            ],
+        ];
+        $providers['openai_compat']['fields'][] = [
+            'key' => 'realtime_audio_format', 'label' => t('ai_cloud.realtime_audio_format'),
+            'secret' => false, 'optional' => true, 'advanced' => true,
+            'options' => [
+                '' => t('ai_cloud.realtime_automatic'),
+                'g711_ulaw' => 'G.711 μ-law (8 kHz)',
+                'pcm16' => 'PCM16 (16 kHz / 24 kHz)',
             ],
         ];
         $providers['openai_compat']['fields'][] = [

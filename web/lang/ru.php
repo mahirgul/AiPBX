@@ -8201,4 +8201,6 @@ return [
     'asterisk_settings.codec_move_down' => 'Переместить вниз',
     'asterisk_settings.codec_order_help' => 'Порядок задаёт приоритет кодеков (сверху = наивысший). Порядок для настольных телефонов также применяется в провижининге и конфигурациях Asterisk.',
     'phones.codecs_order_hint' => 'Приоритет кодеков следует Настройкам АТС → Кодеки настольных / классических SIP-телефонов.',
+    'ai_cloud.realtime_audio_format' => 'Аудиоформат Realtime',
+    'ai_cloud.err_realtime_audio_format' => 'Выберите поддерживаемый аудиоформат Realtime.',
 ];

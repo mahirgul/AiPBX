@@ -259,6 +259,138 @@ class RealtimeAuditFixesTest(unittest.TestCase):
         # 160 samples @ 8 kHz -> 318 samples @ 16 kHz (Catmull-Rom holds last sample) = 636 bytes (not 160-byte ulaw!)
         self.assertGreater(len(raw_up), 500)
 
+    def test_qwen_workspace_maas_url_and_openai_compat_pcm16(self) -> None:
+        from aipbx_ai.realtime import _resolve_ws_endpoint, _uses_pcm16_audio
+
+        # #255: Qwen derives workspace host from base_url and appends ?model= to ws_url override.
+        ws_from_base, hdr = _resolve_ws_endpoint({
+            "provider": "qwen",
+            "api_key": "q-key",
+            "base_url": "https://ws-abc123.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+            "model": "qwen3.8-omni-flash-realtime",
+        })
+        self.assertEqual(
+            "wss://ws-abc123.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime?model=qwen3.8-omni-flash-realtime",
+            ws_from_base,
+        )
+        self.assertEqual("Bearer q-key", hdr["Authorization"])
+
+        ws_override, _ = _resolve_ws_endpoint({
+            "provider": "qwen",
+            "api_key": "q-key",
+            "ws_url": "wss://ws-sg.ap-southeast-1.maas.aliyuncs.com/api-ws/v1/realtime",
+            "model": "qwen-audio-3.0-realtime-plus",
+        })
+        self.assertEqual(
+            "wss://ws-sg.ap-southeast-1.maas.aliyuncs.com/api-ws/v1/realtime?model=qwen-audio-3.0-realtime-plus",
+            ws_override,
+        )
+
+        # #253: PCM16 detection for Qwen, explicit openai_compat audio_format, and *.aliyuncs.com endpoints.
+        self.assertTrue(_uses_pcm16_audio({"provider": "qwen"}))
+        self.assertFalse(_uses_pcm16_audio({"provider": "openai"}))
+        self.assertFalse(_uses_pcm16_audio({"provider": "openai_compat", "ws_url": "wss://voice.example.com/v1/realtime"}))
+        self.assertTrue(_uses_pcm16_audio({"provider": "openai_compat", "audio_format": "pcm16"}))
+        self.assertTrue(_uses_pcm16_audio({
+            "provider": "openai_compat",
+            "ws_url": "wss://ws-123.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime",
+        }))
+        self.assertFalse(_uses_pcm16_audio({
+            "provider": "openai_compat",
+            "audio_format": "g711_ulaw",
+            "ws_url": "wss://ws-123.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime",
+        }))
+
+        # openai_compat GA with PCM16 negotiates audio/pcm (16k in / 24k out) and downsamples 24k->8k.
+        call = _make_fake_call(realtime_cloud={
+            "provider": "openai_compat",
+            "protocol": "openai_ga",
+            "audio_format": "pcm16",
+            "api_key": "k",
+            "ws_url": "wss://ws-123.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime",
+            "model": "qwen-audio-3.0-realtime-plus",
+            "lang": "en",
+        })
+        rt = RealtimeCall(call)
+        sent: list[dict] = []
+        pcm24 = struct.pack("<480h", *([800] * 480))
+        events = [
+            {"type": "response.output_audio.delta", "item_id": "a1", "delta": base64.b64encode(pcm24).decode("ascii")},
+            {"type": "response.done"},
+            None,
+        ]
+
+        class _FakeWs:
+            def send_json(self, obj):
+                sent.append(obj)
+
+            def recv_json(self):
+                return events.pop(0) if events else None
+
+        rt._run_openai_protocol(_FakeWs())
+        audio_cfg = sent[0]["session"]["audio"]
+        self.assertEqual({"type": "audio/pcm", "rate": 16000}, audio_cfg["input"]["format"])
+        self.assertEqual({"type": "audio/pcm", "rate": 24000}, audio_cfg["output"]["format"])
+        self.assertEqual(1, rt._out_q.qsize())
+
+    def test_opening_response_create_empty_conversation_retries_once(self) -> None:
+        from aipbx_ai.realtime import _needs_conversation_item
+
+        self.assertTrue(_needs_conversation_item({
+            "param": "response.create",
+            "message": "Cannot create response: conversation has no messages or no user message.",
+        }))
+        self.assertFalse(_needs_conversation_item({"param": "session.update", "message": "no messages"}))
+        self.assertFalse(_needs_conversation_item({"param": "response.create", "message": "rate limit"}))
+        self.assertFalse(_needs_conversation_item("not-a-dict"))
+
+        # Opening error triggers ONE conversation.item.create + ONE retry response.create;
+        # a repeated error afterwards does not loop.
+        call = _make_fake_call(realtime_cloud={"provider": "qwen", "api_key": "q-key", "model": "qwen-omni-turbo-realtime", "lang": "en"})
+        rt = RealtimeCall(call)
+        sent: list[dict] = []
+        events = [
+            {"type": "error", "error": {"param": "response.create", "message": "Cannot create response: conversation has no messages or no user message."}},
+            {"type": "error", "error": {"param": "response.create", "message": "Cannot create response: conversation has no messages or no user message."}},
+            {"type": "response.done"},
+            None,
+        ]
+
+        class _FakeWs:
+            def send_json(self, obj):
+                sent.append(obj)
+
+            def recv_json(self):
+                return events.pop(0) if events else None
+
+        rt._run_openai_protocol(_FakeWs())
+        types = [m.get("type") for m in sent]
+        self.assertEqual(["session.update", "response.create", "conversation.item.create", "response.create"], types)
+        note_text = sent[2]["item"]["content"][0]["text"]
+        self.assertIn("not the caller", note_text)
+        self.assertIn("English", note_text)
+
+        # Mid-call error after a response.* event must NOT trigger opening greeting retry.
+        call2 = _make_fake_call(realtime_cloud={"provider": "qwen", "api_key": "q-key", "model": "qwen-omni-turbo-realtime", "lang": "en"})
+        rt2 = RealtimeCall(call2)
+        sent2: list[dict] = []
+        events2 = [
+            {"type": "response.created"},
+            {"type": "response.done"},
+            {"type": "error", "error": {"param": "response.create", "message": "Cannot create response: conversation has no messages or no user message."}},
+            None,
+        ]
+
+        class _FakeWs2:
+            def send_json(self, obj):
+                sent2.append(obj)
+
+            def recv_json(self):
+                return events2.pop(0) if events2 else None
+
+        rt2._run_openai_protocol(_FakeWs2())
+        self.assertEqual(["session.update", "response.create"], [m.get("type") for m in sent2])
+
     def test_y6_barge_in_false_and_no_spurious_truncate_or_cancel_after_done(self) -> None:
         # 1) barge_in=False must not clear playback, truncate, or cancel on speech_started.
         call = _make_fake_call(barge_in=False)

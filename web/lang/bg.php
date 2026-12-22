@@ -8201,4 +8201,6 @@ return [
     'asterisk_settings.codec_move_down' => 'Надолу',
     'asterisk_settings.codec_order_help' => 'Редът определя приоритета на кодеците (отгоре = най-висок). Редът за настолни телефони се прилага и при провизиране и Asterisk конфигурации.',
     'phones.codecs_order_hint' => 'Приоритетът на кодеците следва PBX настройки → Кодеци за настолни / класически SIP телефони.',
+    'ai_cloud.realtime_audio_format' => 'Аудио формат за Realtime',
+    'ai_cloud.err_realtime_audio_format' => 'Изберете поддържан Realtime аудио формат.',
 ];

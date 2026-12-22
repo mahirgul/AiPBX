@@ -9,7 +9,7 @@ from . import providers
 
 # The per-account settings that travel beside a credential reference (validated by cloud_llm/stt/tts/realtime).
 SETTINGS = ('model', 'base_url', 'temperature', 'max_tokens', 'voice', 'format',
-            'vad', 'noise_reduction', 'protocol', 'ws_url', 'endpoint', 'region')
+            'audio_format', 'vad', 'noise_reduction', 'protocol', 'ws_url', 'endpoint', 'region')
 # Set by a call for its own language / keyterms, over what the resolver returns.
 CALL_KEYS = ('lang', 'locale', 'lang_name', 'keyterms')
 

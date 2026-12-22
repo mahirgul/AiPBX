@@ -8201,4 +8201,6 @@ Puhelimesi soi.',
     'asterisk_settings.codec_move_down' => 'Siirrä alas',
     'asterisk_settings.codec_order_help' => 'Järjestys määrää koodekkien prioriteetin (ylin = korkein). Pöytäpuhelinten järjestys koskee myös provisiointia ja Asterisk-asetuksia.',
     'phones.codecs_order_hint' => 'Koodekkien prioriteettijärjestys seuraa PBX-asetukset → Pöytäpuhelin / klassiset SIP-koodekit -järjestystä.',
+    'ai_cloud.realtime_audio_format' => 'Realtime-äänimuoto',
+    'ai_cloud.err_realtime_audio_format' => 'Valitse tuettu Realtime-äänimuoto.',
 ];

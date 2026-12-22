@@ -8201,4 +8201,6 @@ Telefon zadzwoni.',
     'asterisk_settings.codec_move_down' => 'Przesuń w dół',
     'asterisk_settings.codec_order_help' => 'Kolejność określa priorytet kodeków (góra = najwyższy). Kolejność telefonów biurkowych dotyczy też provisioningu i konfiguracji Asterisk.',
     'phones.codecs_order_hint' => 'Kolejność priorytetów kodeków odpowiada Ustawieniom PBX → Kodeki telefonów biurkowych / klasycznych SIP.',
+    'ai_cloud.realtime_audio_format' => 'Format audio Realtime',
+    'ai_cloud.err_realtime_audio_format' => 'Wybierz obsługiwany format audio Realtime.',
 ];

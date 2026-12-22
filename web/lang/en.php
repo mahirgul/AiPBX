@@ -8244,4 +8244,6 @@ Your phone will ring.',
     'asterisk_settings.codec_move_down' => 'Move down',
     'asterisk_settings.codec_order_help' => 'Order sets codec negotiation priority (top = highest). Desk phone order also sets codec priority for phone provisioning and Asterisk configs.',
     'phones.codecs_order_hint' => 'Codec priority order follows PBX Settings → Desk Phone / Classic SIP Codecs.',
+    'ai_cloud.realtime_audio_format' => 'Realtime audio format',
+    'ai_cloud.err_realtime_audio_format' => 'Select a supported Realtime audio format.',
 ];

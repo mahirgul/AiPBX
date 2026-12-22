@@ -8201,4 +8201,6 @@ Vaš će telefon zazvoniti.',
     'asterisk_settings.codec_move_down' => 'Pomakni dolje',
     'asterisk_settings.codec_order_help' => 'Redoslijed određuje prioritet kodeka (vrh = najviši). Redoslijed za stolne telefone primjenjuje se i na provisioning i Asterisk konfiguracije.',
     'phones.codecs_order_hint' => 'Redoslijed prioriteta kodeka prati PBX postavke → Kodeci stolnih / klasičnih SIP telefona.',
+    'ai_cloud.realtime_audio_format' => 'Realtime audio format',
+    'ai_cloud.err_realtime_audio_format' => 'Odaberite podržani Realtime audio format.',
 ];

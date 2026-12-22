@@ -8201,4 +8201,6 @@ Telefonul dvs. va suna.',
     'asterisk_settings.codec_move_down' => 'Mută jos',
     'asterisk_settings.codec_order_help' => 'Ordinea stabilește prioritatea codecurilor (sus = cea mai mare). Ordinea telefoanelor de birou se aplică și la provisioning și configurările Asterisk.',
     'phones.codecs_order_hint' => 'Ordinea de prioritate a codecurilor urmează Setări PBX → Codecuri telefon de birou / SIP clasic.',
+    'ai_cloud.realtime_audio_format' => 'Format audio Realtime',
+    'ai_cloud.err_realtime_audio_format' => 'Selectați un format audio Realtime acceptat.',
 ];

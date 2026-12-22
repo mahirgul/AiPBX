@@ -8201,4 +8201,6 @@ Telefonunuz çalacaq.',
     'asterisk_settings.codec_move_down' => 'Aşağı daşı',
     'asterisk_settings.codec_order_help' => 'Sıralama kodek prioritetini müəyyən edir (yuxarı = ən yüksək). Masa telefonu sırası telefon provisioning və Asterisk konfiqurasiyalarında da istifadə olunur.',
     'phones.codecs_order_hint' => 'Kodek prioritet sırası PBX Ayarları → Masa Telefonu / Klassik SIP Kodekləri sırasını izləyir.',
+    'ai_cloud.realtime_audio_format' => 'Realtime səs formatı',
+    'ai_cloud.err_realtime_audio_format' => 'Dəstəklənən Realtime səs formatı seçin.',
 ];

@@ -248,9 +248,45 @@ def _gemini_supports_speech_lang(model: str) -> bool:
     return True
 
 
+_OPENING_NOTE = (
+    "[Phone line note, not the caller: the call has just started. "
+    "Greet the caller now in {lang} according to your instructions.]"
+)
+
+
+def _needs_conversation_item(error: Any) -> bool:
+    """True when the server rejects opening response.create because the conversation is empty (e.g. Qwen)."""
+    if not isinstance(error, dict):
+        return False
+    param = str(error.get("param") or "").lower()
+    if param and param != "response.create":
+        return False
+    message = str(error.get("message") or "").lower()
+    return "no messages" in message or "no user message" in message
+
+
 def _uses_openai_ga(rc: dict[str, Any]) -> bool:
     provider = rc.get("provider") or "openai"
     return provider == "openai" or (provider == "openai_compat" and rc.get("protocol") == "openai_ga")
+
+
+def _uses_pcm16_audio(rc: dict[str, Any]) -> bool:
+    """True when the realtime endpoint uses PCM16 (16 kHz in / 24 kHz out) instead of 8 kHz G.711 u-law."""
+    provider = str(rc.get("provider") or "openai")
+    if provider == "qwen":
+        return True
+    if provider == "openai_compat":
+        fmt = str(rc.get("audio_format") or "").lower()
+        if fmt == "pcm16":
+            return True
+        if fmt == "g711_ulaw":
+            return False
+        for candidate in (str(rc.get("ws_url") or ""), str(rc.get("base_url") or "")):
+            if "://" in candidate:
+                host = (urllib.parse.urlparse(candidate).hostname or "").lower()
+                if host == "aliyuncs.com" or host.endswith(".aliyuncs.com"):
+                    return True
+    return False
 
 
 def _resolve_ws_endpoint(rc: dict[str, Any]) -> tuple[str, dict[str, str]]:
@@ -269,9 +305,16 @@ def _resolve_ws_endpoint(rc: dict[str, Any]) -> tuple[str, dict[str, str]]:
 
     if provider == "qwen":
         model = str(rc.get("model") or providers.realtime_model("qwen"))
-        base = str(rc.get("base_url") or "")
-        host = "dashscope.aliyuncs.com" if "dashscope.aliyuncs.com" in base else "dashscope-intl.aliyuncs.com"
-        ws_url = ws_override or f"wss://{host}/api-ws/v1/realtime?model={urllib.parse.quote(model)}"
+        base = str(rc.get("base_url") or "").strip()
+        parsed_base = urllib.parse.urlparse(base) if "://" in base else None
+        if parsed_base and parsed_base.hostname:
+            host = parsed_base.netloc
+        elif "dashscope.aliyuncs.com" in base:
+            host = "dashscope.aliyuncs.com"
+        else:
+            host = "dashscope-intl.aliyuncs.com"
+        endpoint = ws_override or f"wss://{host}/api-ws/v1/realtime"
+        ws_url = f"{endpoint}?{urllib.parse.urlencode({'model': model})}" if "?" not in endpoint else endpoint
         return ws_url, {"Authorization": f"Bearer {api_key}", "OpenAI-Beta": "realtime=v1"}
 
     if provider == "openai_compat":
@@ -858,8 +901,8 @@ class RealtimeCall:
     def _pump_upstream(self, ws: RealtimeSocket, in_q: queue.Queue[Any]) -> None:
         if not self._wait_upstream_ready():
             return
-        is_qwen = str(self.rc.get("provider") or "openai") == "qwen"
-        upsampler = _Upsampler8to16() if is_qwen else None
+        use_pcm16 = _uses_pcm16_audio(self.rc)
+        upsampler = _Upsampler8to16() if use_pcm16 else None
         while not self._stop.is_set() and not self._closing.is_set() and not self.call.gone():
             note = self._silence_note()
             if note:
@@ -1269,6 +1312,7 @@ class RealtimeCall:
     def _run_openai_protocol(self, ws: RealtimeSocket) -> None:
         provider = str(self.rc.get("provider") or "openai")
         is_qwen = provider == "qwen"
+        use_pcm16 = _uses_pcm16_audio(self.rc)
         voice = _qwen_voice(str(self.rc.get("voice") or "")) if is_qwen else str(self.rc.get("voice") or "alloy")
         cfg_vad = self.rc.get("vad") or {}
         vad = {
@@ -1285,16 +1329,18 @@ class RealtimeCall:
 
         session = {"instructions": self._instructions(), "tools": self._build_tools()}
         if _uses_openai_ga(self.rc):
+            in_fmt: dict[str, Any] = {"type": "audio/pcm", "rate": 16000} if use_pcm16 else {"type": "audio/pcmu"}
+            out_fmt: dict[str, Any] = {"type": "audio/pcm", "rate": 24000} if use_pcm16 else {"type": "audio/pcmu"}
             session.update({
                 "type": "realtime",
                 "output_modalities": ["audio"],
                 "audio": {
                     "input": {
-                        "format": {"type": "audio/pcmu"},
+                        "format": in_fmt,
                         "transcription": transcription,
                         "turn_detection": {**vad, "interrupt_response": False},
                     },
-                    "output": {"format": {"type": "audio/pcmu"}, "voice": voice},
+                    "output": {"format": out_fmt, "voice": voice},
                 },
             })
             noise = self.rc.get("noise_reduction")
@@ -1311,11 +1357,12 @@ class RealtimeCall:
             if self.rc.get("temperature") is not None:
                 session["temperature"] = self.rc["temperature"]
         else:
+            audio_fmt = "pcm16" if use_pcm16 else "g711_ulaw"
             session.update({
                 "modalities": ["audio", "text"],
                 "voice": voice,
-                "input_audio_format": "g711_ulaw",
-                "output_audio_format": "g711_ulaw",
+                "input_audio_format": audio_fmt,
+                "output_audio_format": audio_fmt,
                 "input_audio_transcription": transcription,
                 "turn_detection": vad,
             })
@@ -1325,7 +1372,8 @@ class RealtimeCall:
         self._upstream_ready.set()
         ws.send_json({"type": "response.create"})
         self._response_active = True
-        downsampler = _Downsampler24to8() if is_qwen else None
+        opening_retry = True
+        downsampler = _Downsampler24to8() if use_pcm16 else None
         closing_deadline: float | None = None
         closing_got_audio = False
         closing_already_spoke = False
@@ -1349,6 +1397,8 @@ class RealtimeCall:
             if ev is None:
                 break
             etype = str(ev.get("type") or "")
+            if opening_retry and etype.startswith("response."):
+                opening_retry = False
             if etype == "response.created":
                 self._response_active = True
             elif etype in ("response.output_audio.delta", "response.audio.delta"):
@@ -1381,6 +1431,7 @@ class RealtimeCall:
                 self._spoke_in_turn = False
                 self._turn_tool_calls = 0
             elif etype == "input_audio_buffer.speech_started":
+                opening_retry = False
                 if self._closing.is_set():
                     continue
                 self._last_activity = time.monotonic()
@@ -1457,8 +1508,24 @@ class RealtimeCall:
                     if not triggered_followup and (closing_got_audio or closing_already_spoke or closing_done_events >= 2):
                         break
             elif etype == "error":
-                err_txt = json.dumps(ev.get("error"), ensure_ascii=False)[:200]
+                error = ev.get("error")
+                err_txt = json.dumps(error, ensure_ascii=False)[:200]
                 log.warning("Realtime error event: %s", err_txt)
+                if opening_retry and _needs_conversation_item(error):
+                    opening_retry = False
+                    self._response_active = False
+                    _, lang_name = self._lang_and_name()
+                    ws.send_json({
+                        "type": "conversation.item.create",
+                        "item": {
+                            "type": "message",
+                            "role": "user",
+                            "content": [{"type": "input_text", "text": _OPENING_NOTE.format(lang=lang_name)}],
+                        },
+                    })
+                    ws.send_json({"type": "response.create"})
+                    self._response_active = True
+                    continue
                 note = getattr(self.call.session, "note", None)
                 if callable(note):
                     note(f"Realtime error: {err_txt[:120]}")

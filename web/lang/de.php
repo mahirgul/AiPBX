@@ -8206,4 +8206,6 @@ Ihr Telefon wird klingeln.',
     'asterisk_settings.codec_move_down' => 'Nach unten',
     'asterisk_settings.codec_order_help' => 'Die Reihenfolge bestimmt die Codec-Priorität (oben = höchste). Die Tischtelefon-Reihenfolge gilt auch für Provisioning und Asterisk-Konfigurationen.',
     'phones.codecs_order_hint' => 'Die Codec-Priorität folgt PBX-Einstellungen → Tischtelefon- / klassische SIP-Codecs.',
+    'ai_cloud.realtime_audio_format' => 'Realtime-Audioformat',
+    'ai_cloud.err_realtime_audio_format' => 'Wählen Sie ein unterstütztes Realtime-Audioformat.',
 ];
