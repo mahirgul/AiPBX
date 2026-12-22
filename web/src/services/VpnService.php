@@ -330,8 +330,19 @@ class VpnService
     public static function setTailscale(array $data): array
     {
         return PBXHelper::handleAction($data['csrf_token'] ?? '', function () use ($data) {
-            $hosts = self::tailnetHosts((string) ($data['ts_webhook_hosts'] ?? ''), (string) self::status()['tailscale']['address']);
-            self::helper(['ts-set', 'enabled=' . (($data['ts_enabled'] ?? '') === '1' ? '1' : '0'), 'manage=' . (($data['ts_manage'] ?? '') === '1' ? '1' : '0')]);
+            $ts = self::status()['tailscale'];
+            $wantEnabled = ($data['ts_enabled'] ?? '') === '1';
+            if ($wantEnabled && empty($ts['enabled'])) {
+                self::refuseTrunksInTailnetRange();
+            }
+            $hosts = self::tailnetHosts((string) ($data['ts_webhook_hosts'] ?? ''), (string) $ts['address']);
+            self::helper(['ts-set', 'enabled=' . ($wantEnabled ? '1' : '0'), 'manage=' . (($data['ts_manage'] ?? '') === '1' ? '1' : '0')]);
+            if ($wantEnabled && $ts['address'] === '') {
+                $liveIp = (string) (self::status()['tailscale']['address'] ?? '');
+                if ($liveIp !== '') {
+                    $hosts = array_values(array_filter($hosts, static fn(string $ip): bool => $ip !== $liveIp));
+                }
+            }
             self::storeTailnetHosts($hosts);
             self::syncLocalNets();
             self::audit('tailscale', 0, 'Tailscale', 'update');

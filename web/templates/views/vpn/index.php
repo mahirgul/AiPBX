@@ -39,7 +39,8 @@ $tabs = [
 
     <?php echo uiHelpBoxOpen('vpnHelpBox', 'VPN'); ?>
         <p class="u-mt-0 u-mb-8"><strong><?php echo h(t('vpn.server_title')); ?>:</strong> <?php echo t('vpn.server_help'); ?></p>
-        <p class="u-m-0"><strong><?php echo h(t('vpn.client_title')); ?>:</strong> <?php echo t('vpn.client_help'); ?></p>
+        <p class="u-mt-0 u-mb-8"><strong><?php echo h(t('vpn.client_title')); ?>:</strong> <?php echo t('vpn.client_help'); ?></p>
+        <p class="u-m-0"><strong>Tailscale:</strong> <?php echo t('vpn.ts_intro'); ?></p>
     <?php echo uiHelpBoxClose(); ?>
 
     <!-- TAB: VPN SERVER -->

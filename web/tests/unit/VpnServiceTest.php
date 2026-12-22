@@ -189,4 +189,41 @@ class VpnServiceTest extends TestCase
         $this->assertStringContainsString('alert-danger', $html);
         $this->assertStringContainsString('name="ts_key"', $html);
     }
+
+    public function testReEnablingTailscaleBlocksCgnatTrunkAndStripsOwnIp(): void
+    {
+        $_SESSION['csrf_token'] = 'ts-csrf';
+        $db = getDB();
+        $tsOn = false;
+        PrivHelper::$fake = function (array $args) use (&$tsOn): array {
+            if ($args[1] === 'status') {
+                return ['success' => true, 'output' => (string) json_encode([
+                    'caps' => [],
+                    'server' => ['type' => 'off'],
+                    'tunnels' => [],
+                    'tailscale' => ['installed' => true, 'configured' => true, 'enabled' => $tsOn, 'address' => $tsOn ? '100.64.0.2' : ''],
+                ])];
+            }
+            if ($args[1] === 'ts-set') {
+                $tsOn = in_array('enabled=1', $args, true);
+            }
+            return ['success' => true, 'output' => ''];
+        };
+        $db->beginTransaction();
+        try {
+            $db->exec("INSERT INTO pbx_trunks (trunk_name, title, ip_address, is_active) VALUES ('zz_cgnat_re', 'zz', '100.70.2.2', 1)");
+            $blocked = VpnService::setTailscale(['csrf_token' => 'ts-csrf', 'ts_enabled' => '1', 'ts_manage' => '0', 'ts_webhook_hosts' => '100.64.0.5']);
+            $this->assertFalse($blocked['success']);
+            $this->assertStringContainsString('zz_cgnat_re', $blocked['message'] ?? $blocked['error'] ?? '');
+
+            $db->exec("UPDATE pbx_trunks SET is_active = 0 WHERE trunk_name = 'zz_cgnat_re'");
+            $ok = VpnService::setTailscale(['csrf_token' => 'ts-csrf', 'ts_enabled' => '1', 'ts_manage' => '0', 'ts_webhook_hosts' => '100.64.0.2, 100.64.0.5']);
+            $this->assertTrue($ok['success']);
+            $this->assertSame('100.64.0.5', getSystemSetting(VpnService::TAILNET_HOSTS_KEY, ''));
+        } finally {
+            setSystemSetting(VpnService::TAILNET_HOSTS_KEY, '');
+            $db->rollBack();
+            PrivHelper::$fake = null;
+        }
+    }
 }
