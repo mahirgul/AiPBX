@@ -590,7 +590,9 @@ function inboundBlacklistSubroutine(): string
 
     $out .= " same => n(do_block),NoOp(Spam call BLOCKED by Inbound Blacklist - CID: \${LOCAL(raw_cid)} - Action: \${BLK_ACTION})\n";
     $out .= " same => n,Set(CDR(accountcode)=SPAM_BLOCKED)\n";
+    $out .= " same => n,GotoIf(\$[\"\${MIXMONITOR_FILENAME}\" != \"\"]?blk_cdr_skip)\n";
     $out .= " same => n,Set(CDR(userfield)=Blacklist: \${BLK_ACTION})\n";
+    $out .= " same => n(blk_cdr_skip),NoOp()\n";
     $out .= " same => n,GotoIf(\$[\"\${BLK_ACTION}\" = \"busy\"]?act_busy)\n";
     $out .= " same => n,GotoIf(\$[\"\${BLK_ACTION}\" = \"congestion\"]?act_congestion)\n";
     $out .= " same => n,GotoIf(\$[\"\${BLK_ACTION}\" = \"announcement\"]?act_announcement)\n";

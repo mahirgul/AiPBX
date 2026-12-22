@@ -105,6 +105,41 @@ class TrunkService {
                 );
             }
 
+            // Validate PJSIP AOR section uniqueness: register-mode trunks name their
+            // AOR section after sanitized auth_username (SyncTrunks.php), which must
+            // not collide with any extension AOR or any other trunk AOR/name.
+            $effective_aor = $trunk_name;
+            if ($connection_mode === 'register') {
+                $sanitized_auth = preg_replace('/[^a-zA-Z0-9_-]/', '', $auth_username);
+                if ($sanitized_auth !== '') {
+                    $effective_aor = $sanitized_auth;
+                }
+                $ext_base = preg_replace('/-(?:sip|webrtc|mob-webrtc)$/', '', $effective_aor);
+                if (DBHelper::fetchOne(
+                    "SELECT id FROM sys_users WHERE extension IS NOT NULL AND extension <> '' AND extension IN (?, ?) LIMIT 1",
+                    [$effective_aor, $ext_base]
+                )) {
+                    throw new \Exception(sprintf(t('srv_trunk.err_exists'), $effective_aor));
+                }
+                if ($effective_aor === 'meeting-guest' || preg_match('/^widget-\d+$/', $effective_aor)) {
+                    throw new \Exception(sprintf(t('srv_trunk.err_exists'), $effective_aor));
+                }
+                if (DBHelper::fetchOne("SELECT id FROM pbx_trunks WHERE id <> ? AND trunk_name = ? LIMIT 1", [$trunk_id, $effective_aor])) {
+                    throw new \Exception(sprintf(t('srv_trunk.err_exists'), $effective_aor));
+                }
+            }
+            $other_reg_trunks = DBHelper::fetchAll(
+                "SELECT id, trunk_name, auth_username FROM pbx_trunks WHERE id <> ? AND connection_mode = 'register'",
+                [$trunk_id]
+            );
+            foreach ($other_reg_trunks as $ot) {
+                $other_auth = preg_replace('/[^a-zA-Z0-9_-]/', '', trim((string) ($ot['auth_username'] ?? '')));
+                $other_aor = $other_auth !== '' ? $other_auth : (string) $ot['trunk_name'];
+                if ($other_aor === $effective_aor) {
+                    throw new \Exception(sprintf(t('srv_trunk.err_exists'), $effective_aor));
+                }
+            }
+
             $registration_enabled = ($connection_mode === 'register')
                 ? 0
                 : (isset($data['registration_enabled']) ? intval($data['registration_enabled']) : 0);
@@ -369,7 +404,9 @@ class TrunkService {
                 }
                 SIPHelper::deleteSettings($t_name);
                 DBHelper::delete('pbx_trunks', 'id', $trunk_id);
-                markPendingSync('trunks', 'trunk', $t_name, "Trunk: {$t_row['title']} (deleted)", 'delete', $_SESSION['user_id'] ?? null);
+                $uid = $_SESSION['user_id'] ?? null;
+                markPendingSync('trunks', 'trunk', $t_name, "Trunk: {$t_row['title']} (deleted)", 'delete', $uid);
+                markPendingSync('inbound_dialplan', 'trunk', $t_name, "Trunk inbound route/DID: {$t_row['title']} (deleted)", 'delete', $uid);
                 $db->commit();
             } catch (Throwable $e) {
                 if ($db->inTransaction()) $db->rollBack();

@@ -64,5 +64,8 @@
     } else {
         initNetcfgCountdown();
     }
-    window.addEventListener('aipbx:page-loaded', initNetcfgCountdown);
+    if (!window._netcfgSpaBound) {
+        window._netcfgSpaBound = true;
+        document.addEventListener('spa:pageLoaded', initNetcfgCountdown);
+    }
 })();

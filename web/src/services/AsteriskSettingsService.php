@@ -190,9 +190,13 @@ class AsteriskSettingsService {
             return ['success' => false, 'error' => t('asterisk_settings.err_tls_domain', 'Invalid TLS domain name.')];
         }
 
-        $allowed_tls_methods = ['tlsv1_2', 'tlsv1_2,tlsv1_3', 'tlsv1_3'];
-        $tls_method_val = in_array($post['pjsip_tls_method'] ?? '', $allowed_tls_methods, true)
-            ? $post['pjsip_tls_method']
+        $raw_tls_method = trim((string) ($post['pjsip_tls_method'] ?? ''));
+        if ($raw_tls_method === 'tlsv1_2,tlsv1_3') {
+            $raw_tls_method = 'default';
+        }
+        $allowed_tls_methods = ['tlsv1_2', 'default', 'tlsv1_3'];
+        $tls_method_val = in_array($raw_tls_method, $allowed_tls_methods, true)
+            ? $raw_tls_method
             : 'tlsv1_2';
 
         $new_settings = $explicitPorts + [

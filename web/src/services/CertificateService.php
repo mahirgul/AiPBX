@@ -484,7 +484,7 @@ class CertificateService
             }
         }
 
-        $res = self::runPriv($args, $dryRun ? null : 'Let\'s Encrypt certificate requested');
+        $res = self::runPriv($args, $dryRun ? null : 'Let\'s Encrypt certificate requested', !$dryRun);
         @unlink(self::STAGE_DIR . '/cloudflare.ini');
         return $res;
     }
@@ -494,7 +494,7 @@ class CertificateService
         if (!self::isLetsEncryptEnabled()) {
             return ['success' => false, 'error' => t('certificates.le_disabled_err', "Let's Encrypt is currently disabled.")];
         }
-        return self::runPriv($dryRun ? ['cert', 'renew', '--dry-run'] : ['cert', 'renew'], $dryRun ? null : 'Let\'s Encrypt certificate renewed');
+        return self::runPriv($dryRun ? ['cert', 'renew', '--dry-run'] : ['cert', 'renew'], $dryRun ? null : 'Let\'s Encrypt certificate renewed', !$dryRun);
     }
 
     /** @return list<string> the extra names of the certificate (Certificates page) */
@@ -533,12 +533,13 @@ class CertificateService
         if (count($names) > 21) {
             return ['success' => false, 'error' => t('certificates.err_names_many')];
         }
-        return self::runPriv(array_merge(['cert', 'names'], $names), 'Certificate names: ' . implode(', ', $names));
+        $redeploysSelfSigned = trim(self::readFile(self::MODE_FILE)) === 'selfsigned' || !is_readable(self::ACTIVE_CRT);
+        return self::runPriv(array_merge(['cert', 'names'], $names), 'Certificate names: ' . implode(', ', $names), $redeploysSelfSigned);
     }
 
     public static function selfSigned(): array
     {
-        return self::runPriv(['cert', 'selfsigned'], 'Switched to a self-signed certificate');
+        return self::runPriv(['cert', 'selfsigned'], 'Switched to a self-signed certificate', true);
     }
 
     /**
@@ -593,7 +594,7 @@ class CertificateService
             return ['success' => false, 'error' => t('certificates.upload_failed')];
         }
 
-        $res = self::runPriv($allowMismatch ? ['cert', 'custom', '--allow-mismatch'] : ['cert', 'custom'], 'Uploaded certificate installed');
+        $res = self::runPriv($allowMismatch ? ['cert', 'custom', '--allow-mismatch'] : ['cert', 'custom'], 'Uploaded certificate installed', true);
         self::clearStage();
         if ($res['success'] && $bundle['warnings']) {
             $res['warnings'] = $bundle['warnings'];
@@ -607,7 +608,7 @@ class CertificateService
         @unlink(self::STAGE_DIR . '/key.pem');
     }
 
-    private static function runPriv(array $args, ?string $audit): array
+    private static function runPriv(array $args, ?string $audit, bool $deploysCert = false): array
     {
         $res = PrivHelper::run($args);
         $output = trim(preg_replace('/\x1b\[[0-9;]*[A-Za-z]/', '', $res['output']));
@@ -617,6 +618,11 @@ class CertificateService
             $fresh = $last && empty($last['ok']) && strtotime((string) ($last['at'] ?? '')) >= ($_SERVER['REQUEST_TIME'] ?? time()) - 1;
             $msg = $fresh ? (string) $last['message'] : $output;
             return ['success' => false, 'error' => $msg !== '' ? $msg : t('certificates.action_failed'), 'output' => $output];
+        }
+        if ($deploysCert) {
+            // Asterisk PJSIP TLS transports keep their previous certificate in memory
+            // until Asterisk restarts (checked by TransportService::restartNeeded()).
+            setSystemSetting('transports_changed_at', (string) time());
         }
         if ($audit !== null) {
             writeAuditLog(null, 'system', 'certificate', $audit . ' (' . self::domain() . ')', 'update', $_SESSION['user_id'] ?? null);

@@ -241,11 +241,15 @@ class UserService {
                 SIPHelper::syncExtensionToSIP($extension, $full_name, $effective_sip_pass);
                 markPendingSync('extensions', 'extension', $extension, "Extension: {$extension} ({$full_name})", 'update', $uid);
                 markPendingSync('general_dialplan', 'extension', $extension, "Extension dialplan: {$extension}", 'update', $uid);
+                markPendingSync('voicemail', 'extension', $extension, "Voicemail: {$extension} ({$full_name})", 'update', $uid);
+                markPendingSync('ivrs', 'extension', $extension, "IVR direct extension dialing ({$extension})", 'update', $uid);
                 $msg .= ' ' . t('common.apply_hint');
             } elseif (!empty($old_extension)) {
                 // The extension number was removed: regenerate so the old PJSIP endpoint drops out of the conf
                 markPendingSync('extensions', 'extension', $old_extension, "Extension: {$old_extension} (removed)", 'delete', $uid);
                 markPendingSync('general_dialplan', 'extension', $old_extension, "Extension dialplan: {$old_extension} (removed)", 'delete', $uid);
+                markPendingSync('voicemail', 'extension', $old_extension, "Voicemail: {$old_extension} (removed)", 'delete', $uid);
+                markPendingSync('ivrs', 'extension', $old_extension, "IVR direct extension dialing ({$old_extension} removed)", 'delete', $uid);
                 $msg .= ' ' . t('common.apply_hint');
             }
             return $msg;

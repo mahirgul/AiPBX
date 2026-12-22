@@ -15,9 +15,9 @@ $tlsModes = [
 ];
 
 $backendIp = $primary_ip ?: '127.0.0.1';
-$backendPort = 80;
 $fqdn = $settings['external_fqdn'] ?: 'pbx.example.com';
 $portalPort = (int) ($settings['portal_port'] ?? 443);
+$backendPort = ($settings['tls_termination'] ?? 'edge') === 're_encrypt' ? $portalPort : 80;
 $proxyPort = (int) ($settings['external_port'] ?? 443);
 $portWarnings = [];
 if (!$settings['enabled'] && $proxyPort !== $portalPort) {

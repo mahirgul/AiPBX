@@ -111,13 +111,15 @@ function headerPhoneHangup() {
 
     // Parallel Server-Side AMI Hangup — in "SIP desk phone" (AMI Originate)
     // mode this is the ONLY signal telling the PBX the call ended.
-    UIHelper.ccPost('hangup').then(res => {
-        if (!res || !res.success) {
+    if (window.CAN_USE_AMI_CALL_CONTROL !== false) {
+        UIHelper.ccPost('hangup').then(res => {
+            if (!res || !res.success) {
+                if (window.notify) window.notify.warning(__('js.phone.hangup_check'));
+            }
+        }).catch(err => {
             if (window.notify) window.notify.warning(__('js.phone.hangup_check'));
-        }
-    }).catch(err => {
-        if (window.notify) window.notify.warning(__('js.phone.hangup_check'));
-    });
+        });
+    }
 
     // Clear and stop remote audio stream
     const remoteAudio = document.getElementById("globalRemoteAudio");
@@ -188,6 +190,10 @@ function headerPhoneMakeCall(withVideo) {
 }
 
 function headerPhoneMakeCallAMI(target) {
+    if (window.CAN_USE_AMI_CALL_CONTROL === false) {
+        if (window.notify) window.notify.error(__('js.phone.err_call_short'));
+        return;
+    }
     updateHeaderPhoneStatus("calling", "var(--warning)");
 
     UIHelper.ccPost('originate', { to: target })
@@ -241,7 +247,9 @@ function headerPhoneToggleHold() {
         headerSetHoldBusy(false);
         return;
     }
-    UIHelper.ccPost('hold').catch(err => {});
+    if (window.CAN_USE_AMI_CALL_CONTROL !== false) {
+        UIHelper.ccPost('hold').catch(err => {});
+    }
 }
 
 function updateHoldButtonUI(isOnHold) {

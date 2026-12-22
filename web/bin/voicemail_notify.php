@@ -132,22 +132,38 @@ function voicemailNotifySend(string $ext, int $newCount): void
     // 2. Push (also reaches an app that is not connected); the same notification
     // id on the phone, so both together show one notification.
     try {
-        require_once dirname(__DIR__) . '/src/services/push/PushService.php';
-        if (!\App\Services\Push\PushService::isEnabled()) {
-            $log .= '; push off (Admin -> Push)';
+        require_once dirname(__DIR__) . '/src/internal_dispatch.php';
+        $pushData = [
+            'action' => 'voicemail',
+            'title' => 'Voicemail',
+            'body' => trim(($caller !== '' ? $caller : 'Unknown caller') . ' ' . gmdate('i:s', $duration)) . ($text !== '' ? ' — ' . $text : ''),
+            'caller' => $caller,
+            'duration' => (string) $duration,
+            'new_count' => (string) $newCount,
+            'text' => $text,
+        ];
+        if (internalDispatchIsPortalUser()) {
+            require_once dirname(__DIR__) . '/src/services/push/PushService.php';
+            if (!\App\Services\Push\PushService::isEnabled()) {
+                $log .= '; push off (Admin -> Push)';
+            } else {
+                $r = \App\Services\Push\PushService::getProvider()->sendToExtension($ext, $pushData);
+                $log .= '; push to ' . (int) ($r['delivered'] ?? 0) . ' device(s)'
+                    . (empty($r['errors']) ? '' : ', failed: ' . implode(' | ', array_slice($r['errors'], 0, 3)))
+                    . (isset($r['message']) ? ' (' . $r['message'] . ')' : '');
+            }
         } else {
-            $r = \App\Services\Push\PushService::getProvider()->sendToExtension($ext, [
-                'action' => 'voicemail',
-                'title' => 'Voicemail',
-                'body' => trim(($caller !== '' ? $caller : 'Unknown caller') . ' ' . gmdate('i:s', $duration)) . ($text !== '' ? ' — ' . $text : ''),
-                'caller' => $caller,
-                'duration' => (string) $duration,
-                'new_count' => (string) $newCount,
-                'text' => $text,
-            ]);
-            $log .= '; push to ' . (int) ($r['delivered'] ?? 0) . ' device(s)'
-                . (empty($r['errors']) ? '' : ', failed: ' . implode(' | ', array_slice($r['errors'], 0, 3)))
-                . (isset($r['message']) ? ' (' . $r['message'] . ')' : '');
+            $resp = internalDispatchCall('push', ['ext' => $ext, 'data' => $pushData], 10);
+            if ($resp === null || empty($resp['ok'])) {
+                $log .= '; push dispatch failed';
+            } elseif (!empty($resp['disabled'])) {
+                $log .= '; push off (Admin -> Push)';
+            } else {
+                $r = is_array($resp['result'] ?? null) ? $resp['result'] : [];
+                $log .= '; push to ' . (int) ($r['delivered'] ?? 0) . ' device(s)'
+                    . (empty($r['errors']) ? '' : ', failed: ' . implode(' | ', array_slice($r['errors'], 0, 3)))
+                    . (isset($r['message']) ? ' (' . $r['message'] . ')' : '');
+            }
         }
     } catch (\Throwable $e) {
         $log .= '; push error: ' . $e->getMessage();

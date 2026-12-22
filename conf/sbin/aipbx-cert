@@ -108,6 +108,7 @@ reload_services() {
     systemctl try-restart aipbx-chat >/dev/null 2>&1 || true
     if systemctl is-active --quiet asterisk; then
         asterisk -rx "module reload res_pjsip.so" >/dev/null 2>&1 || true
+        asterisk -rx "module reload http" >/dev/null 2>&1 || true
     fi
 }
 
@@ -336,8 +337,11 @@ do_custom() {
     local allow_mismatch=0
     case "${1:-}" in '') ;; --allow-mismatch) allow_mismatch=1 ;; *) die "unexpected argument: $1" ;; esac
     local d; d="$(domain)" || exit 1
-    local tmp; tmp="$(mktemp -d)" || exit 1
-    trap 'rm -rf "$tmp"' EXIT
+    # Global so the EXIT trap still sees the path after do_custom returns
+    # (set -u would otherwise fail with "tmp: unbound variable" and leak the key).
+    CUSTOM_TMP="$(mktemp -d)" || exit 1
+    trap 'rm -rf "${CUSTOM_TMP:-}"' EXIT
+    local tmp="$CUSTOM_TMP"
     read_staged "$STAGE_DIR/cert.pem" "$tmp/cert.pem" 65536
     read_staged "$STAGE_DIR/key.pem" "$tmp/key.pem" 16384
     # The portal removes staging files; root never unlinks through that directory.
@@ -405,17 +409,69 @@ do_names() {
     tmp="$(mktemp "$NAMES_FILE.XXXXXX")" || die "cannot write $NAMES_FILE"
     printf '%s\n' ${extras[@]+"${extras[@]}"} | sed '/^$/d' > "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$NAMES_FILE" \
         || { rm -f "$tmp"; die "cannot write $NAMES_FILE"; }
+    local apache_changed=0 turn_changed=0
     if [ "$main" != "$old" ]; then
+        local old_re="${old//./\\.}" main_re="${main//./\\.}"
+        local old_regex_bre="${old//./\\\\\\.}" main_regex_rep="${main//./\\\\.}"
         tmp="$(mktemp "$ENV_FILE.XXXXXX")" || die "cannot write $ENV_FILE"
         sed -e "s/^PORTAL_DOMAIN=.*/PORTAL_DOMAIN=${main}/" \
-            -e "s/^TURN_HOST=${old//./\\.}\$/TURN_HOST=${main}/" \
-            -e "s/^MAIL_FROM_ADDRESS=no-reply@${old//./\\.}\$/MAIL_FROM_ADDRESS=no-reply@${main}/" "$ENV_FILE" > "$tmp" \
+            -e "s/^TURN_HOST=${old_re}\$/TURN_HOST=${main}/" \
+            -e "s/^MAIL_FROM_ADDRESS=no-reply@${old_re}\$/MAIL_FROM_ADDRESS=no-reply@${main}/" "$ENV_FILE" > "$tmp" \
             && chown --reference="$ENV_FILE" "$tmp" && chmod --reference="$ENV_FILE" "$tmp" && mv -f "$tmp" "$ENV_FILE" \
             || { rm -f "$tmp"; die "cannot write $ENV_FILE"; }
+
+        # Keep Apache ServerName and HTTP->HTTPS redirect in sync with the primary domain.
+        local apache_conf=/etc/apache2/sites-available/aipbx.conf
+        if [ -f "$apache_conf" ] && [ ! -L "$apache_conf" ]; then
+            local apache_bak; apache_bak="$(mktemp)" || die "cannot stage $apache_conf"
+            cp -p "$apache_conf" "$apache_bak" || { rm -f "$apache_bak"; die "cannot back up $apache_conf"; }
+            tmp="$(mktemp "$apache_conf.XXXXXX")" || { rm -f "$apache_bak"; die "cannot write $apache_conf"; }
+            sed -e "s|^\([[:space:]]*ServerName[[:space:]]\+\)${old_re}\$|\1${main}|" \
+                -e "s|https://${old_re}%{REQUEST_URI}|https://${main}%{REQUEST_URI}|g" \
+                -e "s|\^(${old_regex_bre}\||\^(${main_regex_rep}\||g" "$apache_conf" > "$tmp" \
+                && chown --reference="$apache_conf" "$tmp" && chmod --reference="$apache_conf" "$tmp" \
+                || { rm -f "$tmp" "$apache_bak"; die "cannot update $apache_conf"; }
+            if ! cmp -s "$apache_conf" "$tmp"; then
+                mv -f "$tmp" "$apache_conf" || { rm -f "$tmp" "$apache_bak"; die "cannot replace $apache_conf"; }
+                if apache2ctl configtest >/dev/null 2>&1; then
+                    apache_changed=1
+                else
+                    mv -f "$apache_bak" "$apache_conf" 2>/dev/null || true
+                    echo "aipbx-cert: apache configtest failed after domain update, restored previous $apache_conf" >&2
+                fi
+            else
+                rm -f "$tmp"
+            fi
+            rm -f "$apache_bak"
+        fi
+
+        # Keep coturn realm/server-name in sync when they tracked the old portal domain.
+        local turn_conf=/etc/turnserver.conf
+        if [ -f "$turn_conf" ] && [ ! -L "$turn_conf" ]; then
+            tmp="$(mktemp "$turn_conf.XXXXXX")" || die "cannot write $turn_conf"
+            sed -e "s/^realm=${old_re}\$/realm=${main}/" \
+                -e "s/^server-name=${old_re}\$/server-name=${main}/" "$turn_conf" > "$tmp" \
+                && chown --reference="$turn_conf" "$tmp" && chmod --reference="$turn_conf" "$tmp" \
+                || { rm -f "$tmp"; die "cannot update $turn_conf"; }
+            if ! cmp -s "$turn_conf" "$tmp"; then
+                mv -f "$tmp" "$turn_conf" || { rm -f "$tmp"; die "cannot replace $turn_conf"; }
+                turn_changed=1
+            else
+                rm -f "$tmp"
+            fi
+        fi
+
         echo "portal name: $old -> $main"
     fi
     if [ "$(cat "$MODE_FILE" 2>/dev/null)" = selfsigned ] || [ ! -r "$ACTIVE_CRT" ]; then
         do_selfsigned
+    else
+        if [ "$apache_changed" = 1 ]; then
+            systemctl reload apache2 >/dev/null 2>&1 || true
+        fi
+        if [ "$turn_changed" = 1 ]; then
+            systemctl try-restart coturn >/dev/null 2>&1 || true
+        fi
     fi
     record true "names saved: $main${extras[*]:+ ${extras[*]}}"
 }

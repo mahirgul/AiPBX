@@ -135,6 +135,25 @@ class PBXHelper {
                             'update', $_SESSION['user_id'] ?? null);
                     }
                 }
+                if ($table === 'pbx_trunks') {
+                    $uid = $_SESSION['user_id'] ?? null;
+                    $lbl = ($row['label'] ?: $id) . " ({$status_text})";
+                    markPendingSync('outbound_dialplan', $meta['entity_type'], $id, $lbl, 'update', $uid);
+                    markPendingSync('inbound_dialplan', $meta['entity_type'], $id, $lbl, 'update', $uid);
+                }
+                if ($table === 'pbx_time_conditions') {
+                    $uid = $_SESSION['user_id'] ?? null;
+                    $lbl = ($row['label'] ?: $id) . " ({$status_text})";
+                    markPendingSync('general_dialplan', $meta['entity_type'], $id, $lbl, 'update', $uid);
+                    markPendingSync('featurecodes', $meta['entity_type'], $id, $lbl, 'update', $uid);
+                }
+                if ($table === 'pbx_announcements') {
+                    $uid = $_SESSION['user_id'] ?? null;
+                    $lbl = ($row['label'] ?: $id) . " ({$status_text})";
+                    foreach (['ivrs', 'time_conditions', 'ring_groups', 'widgets', 'parking', 'ai_apps', 'general_dialplan', 'voicemail'] as $ancDomain) {
+                        markPendingSync($ancDomain, $meta['entity_type'], $id, $lbl, 'update', $uid);
+                    }
+                }
                 if ($table === 'pbx_outbound_routes') {
                     markPendingSync('ivrs', $meta['entity_type'], $id, ($row['label'] ?: $id) . " ({$status_text})", 'update', $_SESSION['user_id'] ?? null);
                 }

@@ -29,7 +29,7 @@ class QueueController extends BaseController
         $moh_classes = QueueRepository::activeMohClasses();
         $ai_apps = [];
         try {
-            $ai_apps = getDB()->query('SELECT id, title, app_type FROM pbx_ai_apps WHERE is_active = 1 ORDER BY title ASC')->fetchAll(PDO::FETCH_ASSOC);
+            $ai_apps = getDB()->query("SELECT id, title, app_type FROM pbx_ai_apps WHERE is_active = 1 AND app_type <> 'announcement' ORDER BY title ASC")->fetchAll(PDO::FETCH_ASSOC);
         } catch (\Throwable $e) {
         }
 

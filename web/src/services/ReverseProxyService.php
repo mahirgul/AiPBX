@@ -1151,6 +1151,9 @@ YAML;
         $pqc = self::effectivePqcPolicy($pqcMode);
         // The portal's certificate is often its own self-signed one.
         $backendTls = ($tlsMode === 're_encrypt') ? ' ssl verify none alpn http/1.1' : '';
+        $redirectLine = $externalPort === 443
+            ? 'http-request redirect scheme https code 301 unless { ssl_fc }'
+            : "http-request redirect location https://%[hdr(host),field(1,:)]:{$externalPort}%[url] code 301 unless { ssl_fc }";
 
         return <<<HAPROXY
 # ==============================================================================
@@ -1166,9 +1169,9 @@ frontend http_in
     bind *:{$externalPort} ssl crt /etc/ssl/certs/{$fqdn}.pem alpn h2,http/1.1
     http-request set-log-level silent if { path,url_dec -m beg /provision/ } || { path,url_dec -m str /provision }
     http-request del-header X-Forwarded-SSL
-    http-request redirect scheme https code 301 unless { ssl_fc }
+    {$redirectLine}
 
-    acl is_aipbx hdr(host) -i {$fqdn}
+    acl is_aipbx hdr(host),field(1,:) -i {$fqdn}
     acl is_websocket hdr(Upgrade) -i WebSocket
     acl is_ws_path path_beg /ws
 

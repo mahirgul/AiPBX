@@ -23,7 +23,8 @@ try {
             'header' => "X-AiPBX-Internal: {$internalTok}\r\n"
         ]
     ]);
-    $chatResp = @file_get_contents('http://127.0.0.1:8086/api/internal/presence', false, $ctx);
+    $chatPort = filter_var(portalEnv('CHAT_PORT', '8086'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]]) ?: 8086;
+    $chatResp = @file_get_contents("http://127.0.0.1:{$chatPort}/api/internal/presence", false, $ctx);
     if ($chatResp !== false) {
         $chatData = json_decode($chatResp, true);
         if (!empty($chatData['online']) && is_array($chatData['online'])) {
@@ -51,14 +52,12 @@ foreach ($directory as $contact) {
     $mobWebrtcStatus = $own['mobile'] ?? 'Unavailable';
     $isChatOnline = isset($chatOnline[$cExt]);
 
-    // Status: 'online' when active on any of SIP, WebRTC or chat
-    $isOnline = ($sipStatus === 'Not in use' || $sipStatus === 'In use' ||
-                 $webrtcStatus === 'Not in use' || $webrtcStatus === 'In use' ||
-                 $mobWebrtcStatus === 'Not in use' || $mobWebrtcStatus === 'In use' ||
-                 $isChatOnline);
-    $isBusy = ($sipStatus === 'In use' || $sipStatus === 'Busy' ||
-               $webrtcStatus === 'In use' || $webrtcStatus === 'Busy' ||
-               $mobWebrtcStatus === 'In use' || $mobWebrtcStatus === 'Busy');
+    // Status: classify all Asterisk 22 PJSIP states (including Ringing, Ring+Inuse, On Hold).
+    $rawStates = [$sipStatus, $webrtcStatus, $mobWebrtcStatus];
+    $classes = array_map([AsteriskHelper::class, 'classifyStatus'], $rawStates);
+    $isRinging = array_filter($rawStates, static fn(string $s): bool => stripos($s, 'ringing') !== false) !== [];
+    $isBusy = in_array('busy', $classes, true) || $isRinging;
+    $isOnline = $isBusy || in_array('idle', $classes, true) || $isChatOnline;
 
     $status = 'offline';
     if ($isBusy) {

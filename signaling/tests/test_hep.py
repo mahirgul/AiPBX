@@ -166,6 +166,23 @@ class TestSip(unittest.TestCase):
         event = hep.parse_event(hep_packet(b"not sip at all", call_id="hep-tlv-call-id"))
         self.assertEqual("hep-tlv-call-id", event["call_id"])
 
+    def test_ipv6_endpoints_are_bracketed(self):
+        body = b""
+        body += tlv(hep.HEP_IP_FAMILY, bytes([10]))
+        body += tlv(hep.HEP_IP_PROTO, bytes([17]))
+        body += tlv(hep.HEP_SRC_PORT, struct.pack(">H", 5060))
+        body += tlv(hep.HEP_DST_PORT, struct.pack(">H", 5061))
+        body += tlv(hep.HEP_TIMESTAMP, struct.pack(">I", 1792181287))
+        body += tlv(hep.HEP_PROTOCOL_TYPE, bytes([1]))
+        body += tlv(hep.HEP_SRC_IP6, socket.inet_pton(socket.AF_INET6, "2001:db8::1"))
+        body += tlv(hep.HEP_DST_IP6, socket.inet_pton(socket.AF_INET6, "2001:db8::2"))
+        body += tlv(hep.HEP_PAYLOAD, INVITE.encode())
+        pkt = hep.HEP_MAGIC + struct.pack(">H", len(body) + 6) + body
+        event = hep.parse_event(pkt)
+        self.assertIsNotNone(event)
+        self.assertEqual("[2001:db8::1]:5060", event["src"])
+        self.assertEqual("[2001:db8::2]:5061", event["dst"])
+
 
 class TestRtcp(unittest.TestCase):
     def test_rtcp_is_not_labelled_sip(self):

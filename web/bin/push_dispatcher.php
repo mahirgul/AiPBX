@@ -16,9 +16,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 require_once dirname(__DIR__) . '/config.php';
-require_once dirname(__DIR__) . '/src/services/push/PushService.php';
-
-use App\Services\Push\PushService;
+require_once dirname(__DIR__) . '/src/internal_dispatch.php';
 
 $ext = preg_replace('/[^0-9]/', '', $argv[1] ?? '');
 $callerId = trim($argv[2] ?? '');
@@ -28,16 +26,22 @@ if ($ext === '') {
     exit(0);
 }
 
-$provider = PushService::getProvider();
-if (!$provider->isConfigured()) {
-    exit(0);
-}
-
-$provider->sendToExtension($ext, [
+$payload = [
     'action' => 'incoming_call',
     'caller_id' => $callerId,
     'caller_name' => $callerName,
     'timestamp' => (string) time(),
-]);
+];
+
+if (internalDispatchIsPortalUser()) {
+    require_once dirname(__DIR__) . '/src/services/push/PushService.php';
+    $provider = \App\Services\Push\PushService::getProvider();
+    if (!$provider->isConfigured()) {
+        exit(0);
+    }
+    $provider->sendToExtension($ext, $payload);
+} else {
+    internalDispatchCall('push', ['ext' => $ext, 'data' => $payload], 10);
+}
 
 exit(0);

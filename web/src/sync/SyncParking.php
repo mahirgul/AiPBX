@@ -45,7 +45,7 @@ function buildResParkingConf(array $cfg): string
     $conf .= "; Manual edits here will be overwritten on the next Apply.\n\n";
 
     if (empty($cfg['is_active'])) {
-        return $conf;
+        return $conf . "#tryinclude \"pbx/res_parking_custom.conf\"\n";
     }
 
     $parkext = preg_replace('/[^0-9]/', '', (string) ($cfg['parkext'] ?? '700')) ?: '700';

@@ -113,15 +113,24 @@ final class DayNightAndPinRouteTest extends TestCase
         $this->assertSame('auto', TimeConditionService::toggleOverride($tcId)['mode']);
 
         // Sync dialplan and assert AstDB override + BLF hint + SHELL toggle (never System())
+        // Dialed toggle codes (*28<id> and custom override_code) are gated inside [featurecodes-pbx].
         $this->assertTrue(syncTimeCondition($tcId));
         $tcConf = (string) file_get_contents(ASTERISK_PBX_DIR . "/extensions_timecondition_{$tcId}.conf");
         $this->assertStringContainsString("DB(TC_OVERRIDE/{$tcId})", $tcConf);
         $this->assertStringContainsString("[app-tc-toggle-{$tcId}]", $tcConf);
         $this->assertStringContainsString("exten => TC{$tcId},hint,Custom:TC{$tcId}", $tcConf);
-        $this->assertStringContainsString("exten => *28{$tcId},1,Goto(s,1)", $tcConf);
-        $this->assertStringContainsString("exten => *2899,1,Goto(s,1)", $tcConf);
+        $this->assertStringNotContainsString("exten => *28{$tcId},1,Goto(s,1)", $tcConf);
+        $this->assertStringNotContainsString("exten => *2899,1,Goto(s,1)", $tcConf);
         $this->assertStringContainsString("feature_code_action.php tc_toggle {$tcId}", $tcConf);
         $this->assertDoesNotMatchRegularExpression('/^\s*same => n,System/m', $tcConf);
+
+        // Verify feature codes emit role-gated single/multi-digit patterns + custom override_code
+        $this->assertTrue(syncFeatureCodes());
+        $fcConf = (string) file_get_contents(ASTERISK_PBX_DIR . '/extensions_featurecodes.conf');
+        $this->assertStringContainsString('exten => _*28X,1,Set(TC_ID=', $fcConf);
+        $this->assertStringContainsString('exten => _*28X.,1,Set(TC_ID=', $fcConf);
+        $this->assertStringContainsString("exten => *2899,1,Set(TC_ID={$tcId})", $fcConf);
+        $this->assertStringContainsString('exten => dnt_toggle_run,1,NoOp(', $fcConf);
 
         // Verify general dialplan includes [app-tc-toggle-<id>]
         $this->assertTrue(syncGeneralDialplan());

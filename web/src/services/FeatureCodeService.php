@@ -38,9 +38,14 @@ class FeatureCodeService {
             }
 
             if ($id > 0) {
+                $feature_key = (string) (DBHelper::fetchColumn("SELECT feature_key FROM pbx_feature_codes WHERE id = ?", [$id]) ?? '');
                 $stmt = $db->prepare("UPDATE pbx_feature_codes SET title = ?, code = ?, allowed_roles = ?, is_active = ? WHERE id = ?");
                 $stmt->execute([$title, $code, $allowed_roles, $is_active, $id]);
-                markPendingSync('featurecodes', 'feature_code', $id, "Feature code: {$title} ({$code})", 'update', $_SESSION['user_id'] ?? null);
+                $uid = $_SESSION['user_id'] ?? null;
+                markPendingSync('featurecodes', 'feature_code', $id, "Feature code: {$title} ({$code})", 'update', $uid);
+                if ($feature_key === 'day_night_toggle') {
+                    markPendingSync('time_conditions', 'feature_code', $id, "Feature code: {$title} ({$code})", 'update', $uid);
+                }
                 return sprintf(t('srv_fc.updated'), $title);
             }
             return '';
@@ -51,9 +56,16 @@ class FeatureCodeService {
         return PBXHelper::handleAction($csrf_token, function () use ($feature_id) {
             $id = intval($feature_id);
             if ($id > 0) {
-                $title = DBHelper::fetchColumn("SELECT title FROM pbx_feature_codes WHERE id = ?", [$id]);
+                $row = DBHelper::fetchOne("SELECT title, feature_key FROM pbx_feature_codes WHERE id = ?", [$id]);
+                $title = $row['title'] ?? null;
+                $feature_key = (string) ($row['feature_key'] ?? '');
                 getDB()->prepare("UPDATE pbx_feature_codes SET is_active = NOT is_active WHERE id = ?")->execute([$id]);
-                markPendingSync('featurecodes', 'feature_code', $id, "Feature code: " . ($title ?: $id) . " (status changed)", 'update', $_SESSION['user_id'] ?? null);
+                $uid = $_SESSION['user_id'] ?? null;
+                $label = "Feature code: " . ($title ?: $id) . " (status changed)";
+                markPendingSync('featurecodes', 'feature_code', $id, $label, 'update', $uid);
+                if ($feature_key === 'day_night_toggle') {
+                    markPendingSync('time_conditions', 'feature_code', $id, $label, 'update', $uid);
+                }
                 return t('srv_fc.status_updated');
             }
             return '';

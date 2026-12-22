@@ -625,6 +625,35 @@ $alwaysShowKeypad = LayoutThemeService::userPrefFlag('always_show_keypad');
             </div>
 
             <!-- Card 3: desk IP phone registration details (credentials) -->
+            <?php
+            $rawSipHost = trim((string) ($_SERVER['HTTP_HOST'] ?? '127.0.0.1'));
+            $parsedSipHost = $rawSipHost !== '' ? parse_url('https://' . $rawSipHost, PHP_URL_HOST) : null;
+            $displaySipHost = (is_string($parsedSipHost) && $parsedSipHost !== '') ? trim($parsedSipHost, '[]') : '127.0.0.1';
+            $displaySipPort = '5060 (UDP/TCP)';
+            try {
+                $pjRows = getDB()->query("SELECT keyword, data FROM pjsipsettings WHERE keyword IN ('bindport','tcp_enabled','tcp_bindport','tls_enabled','tls_bindport')")->fetchAll(PDO::FETCH_KEY_PAIR) ?: [];
+                $udpPort = max(1, min(65535, (int) ($pjRows['bindport'] ?? 5060)));
+                $tcpOn = !isset($pjRows['tcp_enabled']) || ($pjRows['tcp_enabled'] !== '0' && strtolower((string) $pjRows['tcp_enabled']) !== 'no');
+                $tcpPort = max(1, min(65535, (int) ($pjRows['tcp_bindport'] ?? $udpPort)));
+                $tlsOn = !empty($pjRows['tls_enabled']) && $pjRows['tls_enabled'] !== '0' && strtolower((string) $pjRows['tls_enabled']) !== 'no';
+                $tlsPort = max(1, min(65535, (int) ($pjRows['tls_bindport'] ?? 5061)));
+                $portParts = [];
+                if ($tcpOn && $tcpPort === $udpPort) {
+                    $portParts[] = $udpPort . ' (UDP/TCP)';
+                } else {
+                    $portParts[] = $udpPort . ' (UDP)';
+                    if ($tcpOn) {
+                        $portParts[] = $tcpPort . ' (TCP)';
+                    }
+                }
+                if ($tlsOn) {
+                    $portParts[] = $tlsPort . ' (TLS)';
+                }
+                $displaySipPort = implode(', ', $portParts);
+            } catch (\Throwable $e) {
+                // Keep default fallback when pjsipsettings is unavailable.
+            }
+            ?>
             <div class="card u-p-24 u-r-12">
                 <h3 class="u-fs-16 u-fw-700 u-mb-20 u-text-main u-d-flex u-ai-center u-gap-8">
                     <i class="fas fa-key u-primary"></i> <?php echo t('my_phone.sip_credentials_title'); ?>
@@ -632,11 +661,11 @@ $alwaysShowKeypad = LayoutThemeService::userPrefFlag('always_show_keypad');
                 <div class="u-fs-13 u-bg-bg-input u-p-16 u-r-12 u-bd-1-solid-border-color u-d-flex u-col u-gap-12">
                     <div class="u-d-flex u-jc-space-between">
                         <span class="u-muted"><?php echo t('my_phone.sip_server'); ?>:</span>
-                        <strong class="u-mono"><?php echo htmlspecialchars($_SERVER['HTTP_HOST'] ?? '127.0.0.1'); ?></strong>
+                        <strong class="u-mono"><?php echo htmlspecialchars($displaySipHost); ?></strong>
                     </div>
                     <div class="u-d-flex u-jc-space-between">
                         <span class="u-muted"><?php echo t('my_phone.sip_port'); ?>:</span>
-                        <strong class="u-mono">5060 (UDP/TCP)</strong>
+                        <strong class="u-mono"><?php echo htmlspecialchars($displaySipPort); ?></strong>
                     </div>
                     <div class="u-d-flex u-jc-space-between">
                         <span class="u-muted"><?php echo t('my_phone.sip_username'); ?>:</span>

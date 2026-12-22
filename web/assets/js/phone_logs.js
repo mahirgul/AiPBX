@@ -82,6 +82,24 @@
     text.addEventListener('input', refilter);
     level.addEventListener('change', () => load(true));
     document.getElementById('plClear').addEventListener('click', () => { rows.innerHTML = ''; add([]); });
-    setInterval(() => { if (live.checked && !document.hidden && cursor) load(false); }, 3000);
+    let pollTimer = null;
+    function stopPolling() {
+        if (pollTimer !== null) {
+            clearInterval(pollTimer);
+            pollTimer = null;
+        }
+        document.removeEventListener('spa:pageLoaded', checkConnected);
+    }
+    function checkConnected() {
+        if (!root.isConnected) stopPolling();
+    }
+    pollTimer = setInterval(() => {
+        if (!root.isConnected) {
+            stopPolling();
+            return;
+        }
+        if (live.checked && !document.hidden && cursor) load(false);
+    }, 3000);
+    document.addEventListener('spa:pageLoaded', checkConnected);
     load(true);
 })();

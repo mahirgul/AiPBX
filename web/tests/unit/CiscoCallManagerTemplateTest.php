@@ -229,11 +229,19 @@ final class CiscoCallManagerTemplateTest extends TestCase
     public function testTlsChangesTheTransportAndThePort(): void
     {
         $tls = $this->tpl->render(['transport' => 'tls', 'port' => 5061] + $this->context());
-        $this->assertStringContainsString('<transportLayerProtocol>2</transportLayerProtocol>', $tls);
+        $this->assertStringContainsString('<transportLayerProtocol>3</transportLayerProtocol>', $tls);
         $this->assertStringContainsString('<sipPort>5061</sipPort>', $tls);
         $this->assertStringContainsString('<securedSipPort>5061</securedSipPort>', $tls);
+
+        $tls443 = $this->tpl->render(['transport' => 'tls', 'port' => 443] + $this->context());
+        $this->assertStringContainsString('<transportLayerProtocol>3</transportLayerProtocol>', $tls443);
+        $this->assertStringContainsString('<securedSipPort>443</securedSipPort>', $tls443);
+
+        $tcp = $this->tpl->render(['transport' => 'tcp', 'port' => 5060] + $this->context());
+        $this->assertStringContainsString('<transportLayerProtocol>1</transportLayerProtocol>', $tcp);
+
         $udp = $this->tpl->render($this->context());
-        $this->assertStringContainsString('<transportLayerProtocol>1</transportLayerProtocol>', $udp);
+        $this->assertStringContainsString('<transportLayerProtocol>2</transportLayerProtocol>', $udp);
     }
 
     public function testAnOffsetWithNoNameGetsTheNearestOne(): void

@@ -129,8 +129,9 @@ class PrivilegeIsolationTest(unittest.TestCase):
             'pjsip send notify aipbx-reboot endpoint 200',
             'channel originate Local/100@cc-internal extension 05551234567@from-internal-web',
             'channel request hangup PJSIP/100-00000001',
-            'channel get PJSIP/100-00000001 CALLERID(num)',
             'logger rotate',
+            'logger reload',
+            'manager reload',
         ]
         for cmd in legitimate:
             matched = False

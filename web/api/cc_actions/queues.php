@@ -28,7 +28,13 @@ if ($action === 'get_supervisor_agents') {
 
                 // Asterisk 22: "(paused was 12 secs ago)" / "(paused:Lunch was 12 secs ago)"
                 // — a plain "(paused)" never matched, so a paused agent looked READY.
-                $is_paused = (bool) preg_match('/\(paused\b/i', $line);
+                $pause_cli_reason = '';
+                $pause_cli_secs = null;
+                $is_paused = (bool) preg_match('/\(paused(?::([^)]+?))?(?:\s+was\s+(\d+)\s+secs?\s+ago)?\)/i', $line, $pm);
+                if ($is_paused) {
+                    $pause_cli_reason = trim((string) ($pm[1] ?? ''));
+                    $pause_cli_secs = isset($pm[2]) && $pm[2] !== '' ? (int) $pm[2] : null;
+                }
                 $is_unavailable = (stripos($line, '(Unavailable)') !== false || stripos($line, '(Invalid)') !== false);
                 // "Ringing" = the phone is ringing, NO call yet (nothing to listen to).
                 // "Ring+Inuse" = a second call rings during a call → in a call.
@@ -58,7 +64,9 @@ if ($action === 'get_supervisor_agents') {
                     $member_statuses[$cur_queue][$ext_found] = [
                         'status_key' => $status_key,
                         'in_queue' => $in_q,
-                        'is_paused' => $is_paused
+                        'is_paused' => $is_paused,
+                        'pause_reason' => $pause_cli_reason,
+                        'pause_secs' => $pause_cli_secs,
                     ];
                 }
             }
@@ -72,7 +80,17 @@ if ($action === 'get_supervisor_agents') {
         $users_map[(string)$u['extension']] = $u;
     }
 
+    $active_pauses = [];
+    try {
+        $pause_stmt = $db->query("SELECT agent_extension, pause_reason, start_time FROM cc_pause_logs WHERE status = 'PAUSED' ORDER BY id ASC");
+        foreach ($pause_stmt ? $pause_stmt->fetchAll(PDO::FETCH_ASSOC) : [] as $pr) {
+            $active_pauses[(string)$pr['agent_extension']] = $pr;
+        }
+    } catch (\Throwable $e) {
+    }
+
     $concise_lines = CcAsteriskSnapshot::lines('core show channels concise');
+    $now_ts = time();
 
     $agents_list = [];
     foreach ($db_queues as $q) {
@@ -90,11 +108,35 @@ if ($action === 'get_supervisor_agents') {
             }
 
             $full_name = $users_map[$ext_str]['full_name'];
-            $st_info = $member_statuses[$q_name][$ext_str] ?? ['status_key' => 'OFFLINE', 'in_queue' => false, 'is_paused' => false];
+            $st_info = $member_statuses[$q_name][$ext_str] ?? ['status_key' => 'OFFLINE', 'in_queue' => false, 'is_paused' => false, 'pause_reason' => '', 'pause_secs' => null];
 
             $call_details = ($st_info['status_key'] === 'BUSY')
                 ? findAgentCallDetails($ext_str, $concise_lines)
                 : ['connected_number' => '', 'duration' => 0, 'duration_formatted' => '00:00'];
+
+            $pause_reason = '';
+            $pause_duration = '';
+            if (!empty($st_info['is_paused'])) {
+                $pause_row = $active_pauses[$ext_str] ?? null;
+                $pause_reason = trim((string)($pause_row['pause_reason'] ?? ''));
+                if ($pause_reason === '') {
+                    $pause_reason = (string)($st_info['pause_reason'] ?? '');
+                }
+                $pause_secs = null;
+                if (!empty($pause_row['start_time'])) {
+                    $start_ts = strtotime((string)$pause_row['start_time']);
+                    if ($start_ts !== false) {
+                        $pause_secs = max(0, $now_ts - $start_ts);
+                    }
+                } elseif (isset($st_info['pause_secs']) && $st_info['pause_secs'] !== null) {
+                    $pause_secs = max(0, (int)$st_info['pause_secs']);
+                }
+                if ($pause_secs !== null) {
+                    $pause_duration = $pause_secs >= 3600
+                        ? sprintf('%02d:%02d:%02d', intdiv($pause_secs, 3600), intdiv($pause_secs % 3600, 60), $pause_secs % 60)
+                        : sprintf('%02d:%02d', intdiv($pause_secs, 60), $pause_secs % 60);
+                }
+            }
 
             $agents_list[] = [
                 'extension' => $ext_str,
@@ -104,6 +146,8 @@ if ($action === 'get_supervisor_agents') {
                 'status_key' => $st_info['status_key'],
                 'in_queue' => $st_info['in_queue'],
                 'is_paused' => (bool)$st_info['is_paused'],
+                'pause_reason' => $pause_reason,
+                'pause_duration' => $pause_duration,
 
                 // cc_board (templates/views/cc_board/index.php) reads THESE fields:
                 // is_in_call -> "In a call", is_paused -> "Paused",

@@ -90,7 +90,7 @@ class AsteriskHelper {
         if ($tableOutput) {
             return (bool) preg_match("/^\s*(?:No such command|Usage:|Unable to|Error:|Failed to (?:connect|execute)|Invalid command|You don't have permissions to run)/im", (string) $output);
         }
-        return (bool) preg_match("/no such command|not found|unable to|error|failed|invalid|usage:|don't have permissions to run/i", (string) $output);
+        return (bool) preg_match("/no such command|not found|not a known channel|unable to|error|failed|invalid|usage:|don't have permissions to run/i", (string) $output);
     }
 
     /**
@@ -176,8 +176,8 @@ class AsteriskHelper {
     public static function reloadParking() {
         // An install from before parking still has "noload = res_parking.so" until its next
         // update (and restart), and "module reload" of a module that is not loaded "succeeds".
-        $loaded = self::execCLI('module show like res_parking.so');
-        if (strpos((string) ($loaded['output'] ?? ''), 'res_parking.so') === false) {
+        $loaded = self::execCLI('module show like res_parking.so', true);
+        if (!preg_match('/^res_parking\.so\b.*\s\d+\s+Running\b/m', (string) ($loaded['output'] ?? ''))) {
             return self::execCLI('module load res_parking.so');
         }
         return self::execCLI('module reload res_parking.so');

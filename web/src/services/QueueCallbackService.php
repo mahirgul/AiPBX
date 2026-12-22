@@ -130,7 +130,7 @@ final class QueueCallbackService
     /** A Local /n channel remains visible throughout an answered callback. */
     private static function activeAutomaticCalls(): array
     {
-        $channels = AsteriskHelper::execCLI('core show channels concise');
+        $channels = AsteriskHelper::execCLI('core show channels concise', true);
         if (!$channels['success']) {
             return ['unknown' => true];
         }

@@ -21,8 +21,23 @@ $allowed_roles = ['admin', 'cc_agent', 'cc_manager'];
 if (in_array($action, $READ_ONLY_SAFE_ACTIONS, true)) {
     $allowed_roles[] = 'read_only_admin';
 }
-$phoneAgentActions = ['get_queues', 'get_status', 'toggle_queue', 'login', 'logout', 'auto_login', 'pause', 'unpause'];
-if (in_array($action, $phoneAgentActions, true)) {
+$ownPhoneCallActions = ['originate', 'hangup', 'transfer', 'hold'];
+$phoneAgentActions = ['get_queues', 'get_status', 'break_status', 'toggle_queue', 'login', 'logout', 'auto_login', 'pause', 'unpause'];
+if ($action === 'live_ticket') {
+    requireApiLogin();
+} elseif (in_array($action, $ownPhoneCallActions, true)) {
+    requireApiLogin();
+    $canUseOwnPhone = (array_diff(userRoles(), ['read_only_admin']) !== [])
+        && (hasModulePermission('my_phone', 'edit')
+            || canOperateOwnCallCenterAgent()
+            || hasModulePermission('queue_monitor', 'access')
+            || hasModulePermission('queue_monitor', 'edit'));
+    if (!$canUseOwnPhone) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => t('api.err_no_permission')]);
+        exit;
+    }
+} elseif (in_array($action, $phoneAgentActions, true)) {
     requireApiLogin();
     $canRead = in_array($action, $READ_ONLY_SAFE_ACTIONS, true) && hasModulePermission('cc_agent', 'view');
     if (!canOperateOwnCallCenterAgent() && !$canRead) {
@@ -81,6 +96,7 @@ if ($action === 'live_ticket') {
     }
     if (!$canWatch) {
         http_response_code(403);
+        echo json_encode(['success' => false, 'error' => t('api.err_no_permission')]);
         exit;
     }
     require_once __DIR__ . '/../src/services/CcLiveSignal.php';

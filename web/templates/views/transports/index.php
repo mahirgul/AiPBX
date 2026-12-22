@@ -38,7 +38,7 @@
         <?php foreach ($custom as $c): ?>
             <tr>
                 <td><?php echo h($c['name']); ?><?php if ($defaultPhoneTransport === TransportService::CUSTOM_PREFIX . (string) $c['name']): ?> <span class="badge badge-info u-ml-8"><?php echo t('phones.region_default'); ?></span><?php endif; ?><?php if ($c['external_address'] !== ''): ?><div class="u-muted u-fs-11"><?php echo h($c['external_address']); ?></div><?php endif; ?></td>
-                <td><?php echo h(strtoupper((string) $c['protocol'])); ?><?php if (($c['protocol'] ?? '') === 'tls' && !empty($c['tls_method'])): ?> <span class="badge badge-info u-ml-8"><?php echo h((string) $c['tls_method']); ?></span><?php endif; ?></td>
+                <td><?php echo h(strtoupper((string) $c['protocol'])); ?><?php if (($c['protocol'] ?? '') === 'tls' && !empty($c['tls_method'])): $cTlsMethod = ((string) $c['tls_method'] === 'tlsv1_2,tlsv1_3') ? 'default' : (string) $c['tls_method']; ?> <span class="badge badge-info u-ml-8"><?php echo h($cTlsMethod === 'default' ? 'TLSv1.2 + TLSv1.3' : $cTlsMethod); ?></span><?php endif; ?></td>
                 <td><?php echo h($c['bind_addr']); ?></td>
                 <td><?php echo (int) $c['port']; ?></td>
                 <td><?php echo uiBoolBadge(!empty($c['is_active']), t('transports.state_on'), t('transports.state_off')); ?></td>
@@ -137,7 +137,7 @@
                         <select name="tls_method" id="custom_tls_method" class="form-control">
                             <option value=""><?php echo t('transports.tls_method_inherit'); ?></option>
                             <option value="tlsv1_2">TLSv1.2</option>
-                            <option value="tlsv1_2,tlsv1_3">TLSv1.2 + TLSv1.3</option>
+                            <option value="default">TLSv1.2 + TLSv1.3</option>
                             <option value="tlsv1_3">TLSv1.3 (PQC-capable)</option>
                         </select>
                         <small class="u-hint"><?php echo t('transports.field_tls_method_help'); ?></small>
@@ -159,5 +159,11 @@
         </div>
     </div>
 </div>
-<script>window.TRANSPORTS_CUSTOM = <?php echo json_encode($custom, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>; window.TRANSPORTS_DEFAULT_PHONE = <?php echo json_encode($defaultPhoneTransport, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;</script>
+<?php $customForJs = array_map(static function (array $row): array {
+    if (($row['tls_method'] ?? '') === 'tlsv1_2,tlsv1_3') {
+        $row['tls_method'] = 'default';
+    }
+    return $row;
+}, $custom); ?>
+<script>window.TRANSPORTS_CUSTOM = <?php echo json_encode($customForJs, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>; window.TRANSPORTS_DEFAULT_PHONE = <?php echo json_encode($defaultPhoneTransport, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;</script>
 <script src="<?php echo asset('/assets/js/transports.js'); ?>"></script>

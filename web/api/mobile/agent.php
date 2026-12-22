@@ -22,7 +22,7 @@ $userId = (int)($user['id'] ?? 0);
 $mainRole = (string)($user['role'] ?? '');
 $roles = $mainRole !== '' ? [$mainRole] : [];
 try {
-    $rStmt = $db->prepare('SELECT role FROM sys_user_roles WHERE user_id = ?');
+    $rStmt = $db->prepare('SELECT role_key FROM sys_user_roles WHERE user_id = ? ORDER BY role_key');
     $rStmt->execute([$userId]);
     foreach ($rStmt->fetchAll(PDO::FETCH_COLUMN) ?: [] as $sr) {
         $sr = (string)$sr;
@@ -32,13 +32,14 @@ try {
     }
 } catch (Throwable) {
 }
+$userExt = preg_replace('/[^0-9]/', '', (string)($user['extension'] ?? ''));
 $_SESSION['user_id'] = $userId;
 $_SESSION['user_role'] = $mainRole;
 $_SESSION['user_roles'] = $roles;
+$_SESSION['extension'] = $userExt;
 
-$userExt = preg_replace('/[^0-9]/', '', (string)($user['extension'] ?? ''));
 $userName = (string)($user['full_name'] ?? ('Agent ' . $userExt));
-$canOperate = canOperateOwnCallCenterAgent();
+$canOperate = canOperateOwnCallCenterAgent($userExt);
 $canView = $canOperate || hasModulePermission('cc_agent', 'view');
 
 if (!$canView || $userExt === '') {
@@ -96,6 +97,14 @@ $buildSnapshot = static function (string $message = '') use ($db, $userExt, $can
     }
     unset($q);
 
+    $pauseDuration = 0;
+    if (!empty($status['is_paused']) && !empty($status['pause_start'])) {
+        $pauseTs = strtotime((string)$status['pause_start']);
+        if ($pauseTs !== false) {
+            $pauseDuration = max(0, time() - $pauseTs);
+        }
+    }
+
     $out = [
         'success'         => true,
         'can_operate'     => $canOperate,
@@ -103,7 +112,7 @@ $buildSnapshot = static function (string $message = '') use ($db, $userExt, $can
         'is_logged_in'    => $isLoggedIn,
         'is_paused'       => !empty($status['is_paused']),
         'pause_reason'    => $status['pause_reason'] ?? null,
-        'pause_duration'  => (int)($status['pause_duration'] ?? 0),
+        'pause_duration'  => $pauseDuration,
         'queues'          => $qData['queues'],
         'reasons'         => $reasons,
         'reason_icons'    => $reasonIcons !== [] ? $reasonIcons : new stdClass(),
@@ -145,11 +154,14 @@ switch ($action) {
         }
         $targetQ = preg_replace('/[^a-zA-Z0-9_-]/', '', (string)($input['queue_name'] ?? ''));
         $queuesToJoin = ($targetQ !== '' && in_array($targetQ, $assigned, true)) ? [$targetQ] : $assigned;
+        // Close lingering breaks BEFORE setMembership() so newly joined dynamic queues are not paused in Asterisk.
+        withAgentPauseLock($db, $userExt, static function () use ($db, $userExt): void {
+            $db->prepare("UPDATE cc_pause_logs SET end_time = NOW(), duration = TIMESTAMPDIFF(SECOND, start_time, NOW()), status = 'COMPLETED' WHERE agent_extension = ? AND status = 'PAUSED'")
+               ->execute([$userExt]);
+        });
         foreach ($queuesToJoin as $qn) {
             QueueHelper::setMembership($userExt, $qn, true);
         }
-        $db->prepare("UPDATE cc_pause_logs SET end_time = NOW(), duration = TIMESTAMPDIFF(SECOND, start_time, NOW()), status = 'COMPLETED' WHERE agent_extension = ? AND status = 'PAUSED'")
-           ->execute([$userExt]);
         $message = t('api_cc.logged_in');
         break;
 
@@ -164,13 +176,24 @@ switch ($action) {
         foreach ($queuesToLeave as $qn) {
             QueueHelper::setMembership($userExt, (string)$qn, false);
         }
-        if ($staticQ === []) {
-            $db->prepare("UPDATE cc_pause_logs SET end_time = NOW(), duration = TIMESTAMPDIFF(SECOND, start_time, NOW()), status = 'COMPLETED' WHERE agent_extension = ? AND status = 'PAUSED'")
-               ->execute([$userExt]);
-            $message = t('api_cc.logged_out');
-        } else {
-            $message = t('api_cc.logged_out_dynamic');
+        $stillLoggedIn = ($staticQ !== []);
+        if (!$stillLoggedIn && $targetQ !== '') {
+            $remainingOut = [];
+            @exec('asterisk -rx ' . escapeshellarg('queue show'), $remainingOut);
+            foreach ($remainingOut as $line) {
+                if (preg_match('/(?:PJSIP|Local)\/' . preg_quote($userExt, '/') . '\b/i', $line)) {
+                    $stillLoggedIn = true;
+                    break;
+                }
+            }
         }
+        if (!$stillLoggedIn) {
+            withAgentPauseLock($db, $userExt, static function () use ($db, $userExt): void {
+                $db->prepare("UPDATE cc_pause_logs SET end_time = NOW(), duration = TIMESTAMPDIFF(SECOND, start_time, NOW()), status = 'COMPLETED' WHERE agent_extension = ? AND status = 'PAUSED'")
+                   ->execute([$userExt]);
+            });
+        }
+        $message = ($staticQ === []) ? t('api_cc.logged_out') : t('api_cc.logged_out_dynamic');
         break;
 
     case 'pause':
@@ -185,6 +208,18 @@ switch ($action) {
             $db->prepare("INSERT INTO cc_pause_logs (agent_extension, agent_name, pause_reason, start_time, status) VALUES (?, ?, ?, NOW(), 'PAUSED')")
                ->execute([$userExt, $userName, $reason]);
         });
+        require_once __DIR__ . '/../../src/services/LampService.php';
+        LampService::refresh();
+        try {
+            require_once __DIR__ . '/../../src/services/WebhookService.php';
+            WebhookService::emit('queue.member_paused', [
+                'extension'  => $userExt,
+                'paused'     => true,
+                'reason'     => $reason,
+                'queue_name' => null,
+            ]);
+        } catch (Throwable) {
+        }
         $message = sprintf(t('api_cc.break_started'), $reason);
         break;
 
@@ -197,6 +232,15 @@ switch ($action) {
         });
         require_once __DIR__ . '/../../src/services/LampService.php';
         LampService::refresh();
+        try {
+            require_once __DIR__ . '/../../src/services/WebhookService.php';
+            WebhookService::emit('queue.member_paused', [
+                'extension'  => $userExt,
+                'paused'     => false,
+                'queue_name' => null,
+            ]);
+        } catch (Throwable) {
+        }
         $message = t('api_cc.logged_in');
         break;
 

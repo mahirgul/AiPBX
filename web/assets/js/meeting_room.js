@@ -239,6 +239,9 @@
             jsSipUA.start();
 
             jsSipUA.on('connected', () => {
+                if (jsSipSession && (typeof jsSipSession.isEnded !== 'function' || !jsSipSession.isEnded())) {
+                    return;
+                }
                 const target = 'sip:' + config.room_number + '@' + window.location.hostname;
                 const callOptions = {
                     mediaStream: localStream,

@@ -23,7 +23,6 @@ const PENDING_SYNC_DOMAIN_MAP = [
     'permissions'       => 'syncPermissions',
     'extensions'        => 'syncAllExtensions',
     'trunks'            => 'syncAllTrunks',
-    'advanced_pjsip'    => 'syncAdvancedPjsip',      // checks the options against the PJSIP objects written above
     'pjsip_acl'         => 'syncPjsipAcl',
     'queues'            => 'syncAllQueues',
     'ivrs'              => 'syncAllIVRs',
@@ -44,6 +43,7 @@ const PENDING_SYNC_DOMAIN_MAP = [
     'rtp'               => 'syncRtpSettings',
     'udptl'             => 'syncUdptlSettings',
     'parking'           => 'syncParking',
+    'advanced_pjsip'    => 'syncAdvancedPjsip',      // last: checks sections/objects across PJSIP, queues, voicemail, moh, rtp, udptl, confbridge
 ];
 
 /**
@@ -328,6 +328,7 @@ function syncEverything() {
     syncUdptlSettings();
     syncSignalingCapture();
     syncParking();
+    syncAdvancedPjsip();
     if (is_file(__DIR__ . '/services/CustomConfigService.php')) {
         require_once __DIR__ . '/services/CustomConfigService.php';
         CustomConfigService::ensureFilesExist();

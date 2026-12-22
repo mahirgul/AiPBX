@@ -231,10 +231,26 @@ function __syncFeatureCodesBody() {
                 $base_code = '*28';
             }
             $prefix_len = strlen($base_code);
-            $pattern_code = "_{$base_code}X.";
 
             $conf .= "; " . toCleanAscii($c['title']) . " ({$key})\n";
-            $conf .= "exten => {$pattern_code},1,NoOp(Feature Code {$key} \${EXTEN} by \${CALLERID(num)})\n";
+            // Match both single-digit (1-9) and multi-digit (10+) time condition IDs.
+            $conf .= "exten => _{$base_code}X,1,Set(TC_ID=\${FILTER(0-9,\${EXTEN:{$prefix_len}})})\n";
+            $conf .= " same => n,Goto(dnt_toggle_run,1)\n";
+            $conf .= "exten => _{$base_code}X.,1,Set(TC_ID=\${FILTER(0-9,\${EXTEN:{$prefix_len}})})\n";
+            $conf .= " same => n,Goto(dnt_toggle_run,1)\n";
+            try {
+                $ovRows = $db->query("SELECT id, override_code FROM pbx_time_conditions WHERE is_active = 1 AND override_code IS NOT NULL AND override_code != '' ORDER BY id ASC")->fetchAll(PDO::FETCH_ASSOC);
+                foreach ($ovRows as $ovRow) {
+                    $ovId = (int) ($ovRow['id'] ?? 0);
+                    $ovCode = preg_replace('/[^0-9*#]/', '', (string) ($ovRow['override_code'] ?? ''));
+                    if ($ovId > 0 && $ovCode !== '' && $ovCode !== "{$base_code}{$ovId}") {
+                        $conf .= "exten => {$ovCode},1,Set(TC_ID={$ovId})\n";
+                        $conf .= " same => n,Goto(dnt_toggle_run,1)\n";
+                    }
+                }
+            } catch (\Throwable $e) {
+            }
+            $conf .= "exten => dnt_toggle_run,1,NoOp(Feature Code {$key} TC \${TC_ID} by \${CALLERID(num)})\n";
             if ($gated) {
                 $roles = array_filter(array_map(function ($r) { return preg_replace('/[^a-zA-Z0-9_]/', '', trim($r)); }, explode(',', $allowed)));
                 $conds = array_map(function ($r) { return "\"\${USER_ROLE}\" = \"{$r}\""; }, $roles);
@@ -244,7 +260,6 @@ function __syncFeatureCodesBody() {
                 $conf .= " same => n,Hangup()\n";
                 $conf .= " same => n(allowed_{$key}),NoOp(Permission verified: \${USER_ROLE})\n";
             }
-            $conf .= " same => n,Set(TC_ID=\${FILTER(0-9,\${EXTEN:{$prefix_len}})})\n";
             $conf .= " same => n,GotoIf(\$[\"\${TC_ID}\" = \"\"]?dnt_done)\n";
             $conf .= " same => n,GotoIf(\$[\${DIALPLAN_EXISTS(app-tc-toggle-\${TC_ID},s,1)}]?app-tc-toggle-\${TC_ID},s,1)\n";
             $conf .= " same => n(dnt_done),Playback(beep)\n";

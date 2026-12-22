@@ -189,13 +189,28 @@ function buildMobileLoginResponse(array $user): array
     }
     $mobil_allowed = in_array('mobil', parsePhoneModes($user['allowed_phone_mode'] ?? null), true);
 
+    $rawHost = trim((string) ($_SERVER['HTTP_HOST'] ?? getSystemSetting('portal_domain', 'localhost')));
+    $parsedHost = $rawHost !== '' ? parse_url('https://' . $rawHost) : false;
+    $parsedDomain = (is_array($parsedHost) && !empty($parsedHost['host'])) ? (string) $parsedHost['host'] : 'localhost';
+    $parsedPort = (is_array($parsedHost) && !empty($parsedHost['port'])) ? (int) $parsedHost['port'] : null;
+    $domain = trim($parsedDomain, '[]');
+    $wsHost = str_contains($domain, ':') ? '[' . $domain . ']' : $domain;
+    $wsAuthority = ($parsedPort !== null && $parsedPort !== 443) ? $wsHost . ':' . $parsedPort : $wsHost;
+
     // TURN over UDP 3478 and TURNS over 443, valid for 30 days (the app keeps it).
-    $turn_host = defined('TURN_HOST') && TURN_HOST !== '' ? TURN_HOST : ($_SERVER['HTTP_HOST'] ?? '127.0.0.1');
+    $turn_host = defined('TURN_HOST') && TURN_HOST !== '' ? TURN_HOST : ($wsHost !== '' ? $wsHost : '127.0.0.1');
     $turn = $mobil_allowed ? turnIceServer((string) $user['extension'], 2592000, $turn_host) : null;
 
-    $host = $_SERVER['HTTP_HOST'] ?? getSystemSetting('portal_domain', 'localhost');
-    $host_parts = explode(':', $host);
-    $domain = $host_parts[0];
+    $sipPort = 5060;
+    try {
+        $portVal = getDB()->query("SELECT data FROM pjsipsettings WHERE keyword = 'bindport' LIMIT 1")->fetchColumn();
+        $parsedSipPort = is_numeric($portVal) ? (int) $portVal : 0;
+        if ($parsedSipPort >= 1 && $parsedSipPort <= 65535) {
+            $sipPort = $parsedSipPort;
+        }
+    } catch (\Throwable $e) {
+        // Keep default 5060 when pjsipsettings is unavailable.
+    }
 
     $push_config = [
         'enabled' => getSystemSetting('push_enabled', '0') === '1',
@@ -224,8 +239,8 @@ function buildMobileLoginResponse(array $user): array
             'webrtc_username' => $user['extension'] . '-mob-webrtc',
             'sip_password' => $mobil_allowed ? ($user['sip_password'] ?? '') : '',
             'domain' => $domain,
-            'sip_port' => 5060,
-            'ws_url' => 'wss://' . $domain . $ws_path,
+            'sip_port' => $sipPort,
+            'ws_url' => 'wss://' . $wsAuthority . $ws_path,
             'turn' => $turn
         ],
         'push_config' => $push_config

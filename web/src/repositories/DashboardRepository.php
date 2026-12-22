@@ -16,14 +16,32 @@ class DashboardRepository extends BaseRepository
 
         $user_count = (int)$db->query('SELECT COUNT(*) FROM sys_users')->fetchColumn();
         $ext_count = (int)$db->query("SELECT COUNT(*) FROM sys_users WHERE extension IS NOT NULL AND extension != ''")->fetchColumn();
+        $active_ext_rows = $db->query("SELECT extension FROM sys_users WHERE extension IS NOT NULL AND extension != '' AND is_active = 1 AND COALESCE(extension_type, 'sip') = 'sip'")->fetchAll(PDO::FETCH_COLUMN);
+        $active_ext_set = array_flip(array_map('strval', $active_ext_rows ?: []));
 
-        // In the dual-endpoint architecture every extension has two endpoints,
-        // -sip/-webrtc; group by the base extension number to avoid counting twice.
+        // In the multi-endpoint architecture each extension may register on
+        // -sip/-webrtc/-mob-webrtc; group by base extension and exclude trunks/widgets.
         $pjsip_statuses = getAsteriskPJSIPStatuses();
+        $is_online_state = static function (?string $st): bool {
+            if ($st === null || $st === '') {
+                return false;
+            }
+            $cls = AsteriskHelper::classifyStatus($st);
+            if ($cls === 'down') {
+                return false;
+            }
+            return $cls === 'idle' || $cls === 'busy'
+                || stripos($st, 'ringing') !== false
+                || strcasecmp(trim($st), 'Available') === 0;
+        };
+
         $online_extensions = [];
         foreach ($pjsip_statuses as $ep => $st) {
-            if (in_array($st, ['Available', 'Not in use', 'In use', 'Ringing'], true)) {
-                $base_ext = preg_replace('/-(sip|webrtc|mob-webrtc)(\/.*)?$/', '', $ep);
+            if (!$is_online_state($st)) {
+                continue;
+            }
+            $base_ext = (string)preg_replace('/-(sip|webrtc|mob-webrtc)(\/.*)?$/', '', (string)$ep);
+            if (isset($active_ext_set[$base_ext])) {
                 $online_extensions[$base_ext] = true;
             }
         }
@@ -33,8 +51,8 @@ class DashboardRepository extends BaseRepository
         $trunk_count = count($trunks);
         $online_trunk_count = 0;
         foreach ($trunks as $t) {
-            $t_st = $pjsip_statuses[$t['trunk_name']] ?? 'Available';
-            if (in_array($t_st, ['Available', 'Not in use', 'In use', 'Ringing'], true)) {
+            $t_st = $pjsip_statuses[$t['trunk_name']] ?? 'Unavailable';
+            if ($is_online_state($t_st)) {
                 $online_trunk_count++;
             }
         }

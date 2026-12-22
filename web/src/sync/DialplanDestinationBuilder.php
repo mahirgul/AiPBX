@@ -255,15 +255,16 @@ function buildDestinationLines($dest_type, $dest_id, $orig_did = '', $depth = 0)
             break;
 
         case 'fax':
-            // The Goto target must be the DID number itself; the [from-trunk-fax]
-            // context matches the _X. pattern (single-digit sequence numbers would not).
-            // Only number characters: the value comes from a form, and a line
-            // break in it would have added its own dialplan lines (System()).
-            // A pattern DID (_X. ...) passes ${EXTEN} itself: kept as is, the
-            // filter would turn it into the literal extension "EXTEN".
-            $target = ($orig_did === '${EXTEN}')
-                ? '${EXTEN}'
-                : preg_replace('/[^0-9A-Za-z_.+*#-]/', '', (string) (!empty($orig_did) ? $orig_did : $dest_id));
+            // Prefer explicit fax unit/extension ($dest_id) when selected; fall back to
+            // the inbound DID ($orig_did, keeping ${EXTEN} for pattern DIDs) or 'default'.
+            $destClean = preg_replace('/[^0-9A-Za-z_.+*#-]/', '', (string) $dest_id);
+            if ($destClean !== '') {
+                $target = $destClean;
+            } elseif ($orig_did === '${EXTEN}') {
+                $target = '${EXTEN}';
+            } else {
+                $target = preg_replace('/[^0-9A-Za-z_.+*#-]/', '', (string) $orig_did);
+            }
             $target = $target !== '' ? $target : 'default';
             $lines[] = " same => n,Goto(from-trunk-fax,{$target},1)";
             break;

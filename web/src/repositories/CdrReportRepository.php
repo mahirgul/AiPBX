@@ -336,13 +336,14 @@ class CdrReportRepository extends BaseRepository
                 DATE_FORMAT(c.calldate, '%Y%m%d%H%i%s%f'), IF(c.channel LIKE 'Local/%', '1', '0'),
                 LPAD(c.id, 20, '0'), c.channel)), 43) USING utf8mb4)";
         }
+        $recCond = "(c.userfield LIKE '/%' OR c.userfield LIKE 's3:%' OR c.userfield LIKE 'sftp:%')";
         $inner = "SELECT
             coalesce(nullif(c.linkedid, ''), c.uniqueid) AS linkedid,
             MIN(c.calldate) AS start_time,
             GREATEST(0, TIMESTAMPDIFF(SECOND, MIN(c.calldate), MAX(c.calldate + INTERVAL greatest(c.duration, c.billsec) SECOND))) AS duration,
             COUNT(*) AS total_legs, {$detailColumns}
             COALESCE(
-                MAX(CASE WHEN c.userfield IS NOT NULL AND c.userfield != '' THEN c.id END),
+                MAX(CASE WHEN {$recCond} THEN c.id END),
                 MAX(CASE WHEN c.disposition = 'ANSWERED' AND c.channel NOT LIKE 'AudioSocket/%' AND c.channel NOT LIKE 'UnicastRTP/%' THEN c.id END),
                 MAX(CASE WHEN c.disposition = 'ANSWERED' THEN c.id END),
                 MAX(c.id)
@@ -365,7 +366,7 @@ class CdrReportRepository extends BaseRepository
                 ELSE 'NO ANSWER'
             END AS status,
             {$answeredBilled} AS billsec,
-            MAX(CASE WHEN c.userfield IS NOT NULL AND c.userfield != '' THEN c.userfield END) AS recording_path
+            MAX(CASE WHEN {$recCond} THEN c.userfield END) AS recording_path
         FROM asteriskcdr c" . $notesJoin
         . $where
         . " GROUP BY coalesce(nullif(c.linkedid, ''), c.uniqueid)";
@@ -675,7 +676,7 @@ class CdrReportRepository extends BaseRepository
                        COALESCE(SUM(c.ring_sec), 0) AS total_ring,
                        COALESCE(ROUND(AVG(CASE WHEN c.status = 'ANSWERED' THEN c.billsec END)), 0) AS avg_talk,
                        COALESCE(ROUND(AVG(c.ring_sec)), 0) AS avg_ring,
-                       SUM(c.recording_path IS NOT NULL AND c.recording_path != '') AS recorded"
+                       SUM(c.recording_path LIKE '/%' OR c.recording_path LIKE 's3:%' OR c.recording_path LIKE 'sftp:%') AS recorded"
              . $where;
 
         $stmt = static::db()->prepare($sql);

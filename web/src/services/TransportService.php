@@ -15,7 +15,7 @@ require_once __DIR__ . '/FirewallService.php';
 final class TransportService
 {
     public const PROTOCOLS = ['udp', 'tcp', 'tls'];
-    public const TLS_METHODS = ['', 'tlsv1_2', 'tlsv1_2,tlsv1_3', 'tlsv1_3'];
+    public const TLS_METHODS = ['', 'tlsv1_2', 'default', 'tlsv1_3'];
     public const CUSTOM_PREFIX = 'custom:';
     public const DEFAULT_PHONE_SETTING = 'provision_transport';
     private const CHANGED_SETTING = 'transports_changed_at';
@@ -460,7 +460,10 @@ final class TransportService
         if ($trimmed === '') {
             return null;
         }
-        if (!in_array($trimmed, ['tlsv1_2', 'tlsv1_2,tlsv1_3', 'tlsv1_3'], true)) {
+        if ($trimmed === 'tlsv1_2,tlsv1_3') {
+            $trimmed = 'default';
+        }
+        if (!in_array($trimmed, ['tlsv1_2', 'default', 'tlsv1_3'], true)) {
             throw new \Exception(t('transports.err_tls_method'));
         }
         return $trimmed;
@@ -484,8 +487,9 @@ final class TransportService
         $uid = $_SESSION['user_id'] ?? null;
         markPendingSync('transports', 'transports', 'all', "Transport: {$name}", $action, $uid);
         if ($name === 'transport-ws') {
-            // The web phone endpoints name this transport only while it is on.
+            // The web phone and website widget endpoints name this transport only while it is on.
             markPendingSync('extensions', 'transports', 'all', "Transport: {$name}", $action, $uid);
+            markPendingSync('widgets', 'transports', 'all', "Transport: {$name}", $action, $uid);
         }
         writeAuditLog('transports', 'transport', 0, $name, $action, $uid);
     }

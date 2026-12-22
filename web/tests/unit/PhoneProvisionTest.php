@@ -366,6 +366,10 @@ final class PhoneProvisionTest extends TestCase
         $net = simplexml_load_string((new NecTemplate())->render($ctx))->DT_PHONE_NETWORK_DATA->attributes();
         $this->assertSame(['192.168.1.1', '192.168.1.70', '+6'], [(string) $net['network.sntp.address'], (string) $net['network.syslog.address'], (string) $net['network.gmt.offset']]);
 
+        $ctx['transport'] = 'tcp';
+        $xml = simplexml_load_string((new NecTemplate())->render($ctx));
+        $this->assertSame('2', (string) $xml->DT_SIP_DATA['sip.transport']);
+
         $ctx['transport'] = 'tls';
         $ctx['language'] = 'de';
         $xml = simplexml_load_string((new NecTemplate())->render($ctx));

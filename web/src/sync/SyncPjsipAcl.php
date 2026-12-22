@@ -50,8 +50,9 @@ function buildPjsipAclConf(array $activeBlocks): string
 /** Reloads (or loads if inactive) res_pjsip_acl.so in Asterisk. */
 function reloadPjsipAclModule(): void
 {
-    $loaded = AsteriskHelper::execCLI('module show like res_pjsip_acl.so');
-    if (strpos((string) ($loaded['output'] ?? ''), 'res_pjsip_acl.so') === false) {
+    $loaded = AsteriskHelper::execCLI('module show like res_pjsip_acl.so', true);
+    $running = (bool) preg_match('/^res_pjsip_acl\.so\b.*\s\d+\s+Running\b/m', (string) ($loaded['output'] ?? ''));
+    if (!$running) {
         $res = AsteriskHelper::execCLI('module load res_pjsip_acl.so');
     } else {
         $res = AsteriskHelper::execCLI('module reload res_pjsip_acl.so');

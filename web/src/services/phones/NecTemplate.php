@@ -201,8 +201,12 @@ final class NecTemplate extends PhoneTemplate
             ],
             'DT_SIP_DATA' => [
                 'sip.reg.expiry' => '300',
-                // 1 = UDP, 4 = TLS
-                'sip.transport' => $ctx['transport'] === 'tls' ? '4' : '1',
+                // 1 = UDP, 2 = TCP, 4 = TLS
+                'sip.transport' => match ($ctx['transport']) {
+                    'tls' => '4',
+                    'tcp' => '2',
+                    default => '1',
+                },
                 'sip.mwi.mode' => '1',
                 'sip.prack.mode' => '2',
                 'sip.hold.reinvite' => '0',

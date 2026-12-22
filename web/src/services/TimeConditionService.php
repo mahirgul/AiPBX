@@ -76,9 +76,11 @@ class TimeConditionService {
                     throw new \Exception(sprintf(t('srv_tc.err_override_code_used'), $override_code, (string) $dupFc));
                 }
             }
-            $old_override_code = $tc_id > 0
-                ? (string) (DBHelper::fetchColumn("SELECT override_code FROM pbx_time_conditions WHERE id = ?", [$tc_id]) ?? '')
-                : '';
+            $old_tc = $tc_id > 0
+                ? DBHelper::fetchOne("SELECT override_code, is_active FROM pbx_time_conditions WHERE id = ?", [$tc_id])
+                : null;
+            $old_override_code = (string) ($old_tc['override_code'] ?? '');
+            $old_is_active = $old_tc !== null ? (int) $old_tc['is_active'] : null;
 
             $is_new = ($tc_id <= 0);
             $payload = [
@@ -100,9 +102,13 @@ class TimeConditionService {
             }
             $id = DBHelper::save('pbx_time_conditions', $payload);
 
-            markPendingSync('time_conditions', 'time_condition', $id, "Time condition: {$title}", $is_new ? 'create' : 'update', $_SESSION['user_id'] ?? null);
-            if ($is_new || $override_code !== $old_override_code) {
-                markPendingSync('general_dialplan', 'time_condition', $id, "Time condition toggle: {$title}", $is_new ? 'create' : 'update', $_SESSION['user_id'] ?? null);
+            $uid = $_SESSION['user_id'] ?? null;
+            markPendingSync('time_conditions', 'time_condition', $id, "Time condition: {$title}", $is_new ? 'create' : 'update', $uid);
+            if ($is_new || $override_code !== $old_override_code || $old_is_active !== $is_active) {
+                markPendingSync('general_dialplan', 'time_condition', $id, "Time condition toggle: {$title}", $is_new ? 'create' : 'update', $uid);
+            }
+            if ($override_code !== $old_override_code || ($override_code !== '' && ($is_new || $old_is_active !== $is_active))) {
+                markPendingSync('featurecodes', 'time_condition', $id, "Time condition override code: {$title}", $is_new ? 'create' : 'update', $uid);
             }
             // When a number was added, changed or removed, the internal targets context must be rebuilt too.
             if ($internal_number !== $old_number) {
@@ -123,15 +129,21 @@ class TimeConditionService {
             if ($refs > 0) {
                 throw new \Exception(t('srv_tc.err_in_use'));
             }
-            $tc_title = DBHelper::fetchColumn("SELECT title FROM pbx_time_conditions WHERE id = ?", [$tc_id]);
-            $removed_number = (string) (DBHelper::fetchColumn("SELECT internal_number FROM pbx_time_conditions WHERE id = ?", [$tc_id]) ?? '');
+            $tc_row = DBHelper::fetchOne("SELECT title, internal_number, override_code FROM pbx_time_conditions WHERE id = ?", [$tc_id]) ?: [];
+            $tc_title = $tc_row['title'] ?? null;
+            $removed_number = (string) ($tc_row['internal_number'] ?? '');
+            $removed_override_code = trim((string) ($tc_row['override_code'] ?? ''));
             DBHelper::delete('pbx_time_conditions', 'id', $tc_id);
-            markPendingSync('time_conditions', 'time_condition', $tc_id, "Time condition: " . ($tc_title ?: $tc_id) . " (deleted)", 'delete', $_SESSION['user_id'] ?? null);
-            markPendingSync('general_dialplan', 'time_condition', $tc_id, "Time condition toggle removed: " . ($tc_title ?: $tc_id), 'delete', $_SESSION['user_id'] ?? null);
+            $uid = $_SESSION['user_id'] ?? null;
+            markPendingSync('time_conditions', 'time_condition', $tc_id, "Time condition: " . ($tc_title ?: $tc_id) . " (deleted)", 'delete', $uid);
+            markPendingSync('general_dialplan', 'time_condition', $tc_id, "Time condition toggle removed: " . ($tc_title ?: $tc_id), 'delete', $uid);
+            if ($removed_override_code !== '') {
+                markPendingSync('featurecodes', 'time_condition', $tc_id, "Time condition override code removed: " . ($tc_title ?: $tc_id), 'delete', $uid);
+            }
             if ($removed_number !== '') {
                 markPendingSync('internal_numbers', 'time_condition', $tc_id,
                     "Internal number removed: {$removed_number}", 'delete',
-                    $_SESSION['user_id'] ?? null);
+                    $uid);
             }
 
             return t('srv_tc.deleted');

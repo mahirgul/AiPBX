@@ -790,7 +790,14 @@ final class ApiV1PbxHandlers
         if ($method === 'GET' && $idStr === 'live' && $subAction === null) {
             ApiRequestContext::requireScope('queues:read');
             $queues = ResourceNormalizer::sanitizeList(DBHelper::fetchAll('SELECT * FROM pbx_queues WHERE is_active = 1 ORDER BY id ASC'));
-            $cliRes = AsteriskHelper::execCLI('queue show');
+            $cliRes = AsteriskHelper::execCLI('queue show', true);
+            if (empty($cliRes['success'])) {
+                ApiResponse::error(
+                    'ASTERISK_UNAVAILABLE',
+                    trim((string)($cliRes['output'] ?? '')) ?: 'Failed to query Asterisk queues.',
+                    502
+                );
+            }
             $cliRaw = trim((string)($cliRes['output'] ?? ''));
             ApiResponse::success([
                 'queues'         => $queues,
@@ -865,7 +872,14 @@ final class ApiV1PbxHandlers
         }
         if ($sub === 'active' && $method === 'GET') {
             ApiRequestContext::requireScope('calls:read');
-            $rawRes = AsteriskHelper::execCLI('core show channels concise');
+            $rawRes = AsteriskHelper::execCLI('core show channels concise', true);
+            if (empty($rawRes['success'])) {
+                ApiResponse::error(
+                    'ASTERISK_UNAVAILABLE',
+                    trim((string)($rawRes['output'] ?? '')) ?: 'Failed to query active Asterisk channels.',
+                    502
+                );
+            }
             $raw = (string)($rawRes['output'] ?? '');
             $channels = [];
             foreach (explode("\n", trim($raw)) as $line) {
@@ -1000,7 +1014,18 @@ final class ApiV1PbxHandlers
                 ApiResponse::error('VALIDATION_ERROR', 'Channel identifier is required.', 422);
             }
             $out = AsteriskHelper::execCLI('channel request hangup ' . $channel);
-            ApiResponse::success(['channel' => $channel, 'asterisk_reply' => trim((string)($out['output'] ?? ''))]);
+            $reply = trim((string)($out['output'] ?? ''));
+            if (empty($out['success'])) {
+                if (stripos($reply, 'not a known channel') !== false) {
+                    ApiResponse::error('NOT_FOUND', "Active channel '{$channel}' not found.", 404);
+                }
+                ApiResponse::error(
+                    'HANGUP_FAILED',
+                    'Failed to hang up channel: ' . ($reply ?: 'Asterisk CLI error.'),
+                    502
+                );
+            }
+            ApiResponse::success(['channel' => $channel, 'asterisk_reply' => $reply]);
         }
 
         ApiResponse::error('NOT_FOUND', "Unknown calls endpoint: /api/v1/calls/{$sub}", 404);

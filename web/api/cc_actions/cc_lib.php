@@ -94,14 +94,12 @@ function findAgentCallDetails($ext, $lines = null): array
     $callerNum = $info['callerid'] ?? '';
     $duration = $info['duration'] ?? 0;
 
-    // If callerid is empty in the concise output, ask the Asterisk channel directly
-    if ($callerNum === '') {
-        @exec("asterisk -rx " . escapeshellarg("channel get {$callerChan} CALLERID(num)"), $cidOut);
-        foreach ($cidOut ?: [] as $co) {
-            if (preg_match('/Value:\s*([0-9+]+)/i', $co, $m)) {
-                $callerNum = $m[1];
-                break;
-            }
+    // If callerid is empty in the concise output, query the Asterisk channel via AMI Getvar.
+    if ($callerNum === '' && preg_match('#^[A-Za-z0-9_./@;-]{1,160}$#D', $callerChan)) {
+        $amiRes = sendAMICommand("Action: Getvar\r\nChannel: {$callerChan}\r\nVariable: CALLERID(num)\r\n\r\n");
+        if ($amiRes && str_contains($amiRes, 'Response: Success')
+            && preg_match('/^Value:\s*([0-9+]+)\s*$/m', str_replace("\r", '', $amiRes), $m)) {
+            $callerNum = $m[1];
         }
     }
 

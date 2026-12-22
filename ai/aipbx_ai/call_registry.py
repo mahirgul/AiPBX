@@ -7,7 +7,7 @@ import re
 import threading
 import time
 from collections import deque
-from . import secret_refs
+from . import cloud_tts, secret_refs
 from .call_media import SAMPLE_RATE
 from .call_session import CallSession, DONE, PLAYING, PREPARED
 from .call_text import APP_MAX, MAX_FILLED, MAX_ID_FIELD, MAX_PER_APP_DEFAULT, MAX_PER_APP_LIMIT, MAX_UNIQUEID, Refused, _FIELDS, _ID_FIELD, _UNIQUEID, _id_field, _int_field, _lookup, _speed, _text, dialplan_key, display_name, fetch_values, lookup_url, parse_form, render
@@ -107,7 +107,12 @@ class CallRegistry:
         app = _int_field(form, "app", 1, APP_MAX)
         limit = _int_field(form, "max", 1, MAX_PER_APP_LIMIT, MAX_PER_APP_DEFAULT)
         model = form.get("model", "").strip()
-        if not re.match(r"^[a-z0-9][a-z0-9._-]{0,63}$", model):
+        cloud_provider = ""
+        if model.startswith("cloud:"):
+            cloud_provider = model[6:]
+            if cloud_provider not in cloud_tts.PROVIDERS:
+                raise Refused("invalid model")
+        elif not re.match(r"^[a-z0-9][a-z0-9._-]{0,63}$", model):
             raise Refused("invalid model")
         speed = _speed(form)
         text = _text(form, "text", True)
@@ -116,22 +121,34 @@ class CallRegistry:
         caller = _id_field(form, "caller", _ID_FIELD, MAX_ID_FIELD)
         did = _id_field(form, "did", _ID_FIELD, MAX_ID_FIELD)
         uniqueid = _id_field(form, "uniqueid", _UNIQUEID, MAX_UNIQUEID)
+        lang_arg = (form.get("lang") or "").strip()[:16]
 
-        try:
-            info = self.manager.describe(model)
-        except UnknownModel:
-            raise Refused(f"unknown model {model}") from None
-        if info["kind"] != "tts":
-            raise Refused(f"model {model} is not a text-to-speech model")
-        if info["state"] != "ready":
-            raise Refused(f"model {model} is not ready ({info['state']})")
+        if not cloud_provider:
+            try:
+                info = self.manager.describe(model)
+            except UnknownModel:
+                raise Refused(f"unknown model {model}") from None
+            if info["kind"] != "tts":
+                raise Refused(f"model {model} is not a text-to-speech model")
+            if info["state"] != "ready":
+                raise Refused(f"model {model} is not ready ({info['state']})")
 
         session = CallSession(app, model, caller, did, uniqueid)
         self._reserve(session, limit)
         try:
             session.chars, spoken = self._prepare_text(session, text, fallback, lookup)
             try:
-                pcm = self.manager.synthesize(model, spoken, speed, SAMPLE_RATE)
+                if cloud_provider:
+                    pcm = cloud_tts.synthesize(
+                        {"provider": cloud_provider, "secret_ref": f"app:{app}:tts:{cloud_provider}"},
+                        spoken,
+                        lang=lang_arg or None,
+                        speed=speed,
+                    )
+                else:
+                    pcm = self.manager.synthesize(model, spoken, speed, SAMPLE_RATE)
+            except cloud_tts.CloudTtsError as e:
+                raise Refused(f"cloud synthesis failed: {e}") from None
             except NotReady:
                 raise Refused(f"model {model} is not ready") from None
             except WrongKind:

@@ -439,10 +439,11 @@ function advancedFileSections(string $file): array
 /** @return list<string> contents of the pjsip files apart from this module's */
 function advancedPjsipSourceFiles(): array
 {
-    $paths = array_merge(['/etc/asterisk/pjsip.conf'], glob(ASTERISK_PBX_DIR . '/pjsip_*.conf') ?: []);
+    $paths = array_merge([ASTERISK_CONF_DIR . '/pjsip.conf'], glob(ASTERISK_PBX_DIR . '/pjsip_*.conf') ?: []);
     $contents = [];
     foreach ($paths as $path) {
-        if (basename($path) !== ADVANCED_PJSIP_FILE && is_readable($path)) {
+        $base = basename($path);
+        if ($base !== ADVANCED_PJSIP_FILE && $base !== 'pjsip_zz_custom.conf' && is_readable($path)) {
             $contents[] = (string) file_get_contents($path);
         }
     }

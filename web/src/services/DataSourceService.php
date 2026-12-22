@@ -460,7 +460,8 @@ final class DataSourceService
         foreach ($r['vars'] as $k => $v) {
             $out .= '|' . $k . '=' . self::clean($v);
         }
-        return $out . "\n";
+        // No trailing newline: Asterisk CURL() preserves trailing \n into DR_VALUE / last var.
+        return $out;
     }
 
     /**

@@ -111,7 +111,7 @@ class QueueService {
                 $language = '';
             }
             $pre_queue_ai_app_id = intval($data['pre_queue_ai_app_id'] ?? 0);
-            if ($pre_queue_ai_app_id > 0 && !DBHelper::fetchColumn('SELECT 1 FROM pbx_ai_apps WHERE id = ? AND is_active = 1', [$pre_queue_ai_app_id])) {
+            if ($pre_queue_ai_app_id > 0 && !DBHelper::fetchColumn("SELECT 1 FROM pbx_ai_apps WHERE id = ? AND is_active = 1 AND app_type <> 'announcement'", [$pre_queue_ai_app_id])) {
                 throw new \Exception(t('queues.err_pre_queue_ai'));
             }
             $pre_queue_ai_app_id = $pre_queue_ai_app_id > 0 ? $pre_queue_ai_app_id : null;
@@ -234,7 +234,7 @@ class QueueService {
     {
         return PBXHelper::handleAction($csrf_token, function () use ($queue_id) {
             $id = (int) $queue_id;
-            $row = DBHelper::fetchOne('SELECT title, is_active, internal_number FROM pbx_queues WHERE id = ?', [$id]);
+            $row = DBHelper::fetchOne('SELECT title, is_active, internal_number, pre_queue_ai_app_id FROM pbx_queues WHERE id = ?', [$id]);
             if (!$row || $row['is_active'] === null) {
                 throw new \Exception(t('common.not_found'));
             }
@@ -244,6 +244,9 @@ class QueueService {
             $status = t($active ? 'common.active' : 'common.passive');
             $label = $row['title'] ?: $id;
             markPendingSync('queues', 'queue', $id, "{$label} ({$status})", 'update', $_SESSION['user_id'] ?? null);
+            if (!empty($row['pre_queue_ai_app_id'])) {
+                markPendingSync('ai_apps', 'queue', $id, "Pre-queue AI: {$label} ({$status})", 'update', $_SESSION['user_id'] ?? null);
+            }
             if (!empty($row['internal_number'])) {
                 self::markInternalNumber($id, "{$label} ({$status}, ext {$row['internal_number']})", 'update');
             }
@@ -267,7 +270,7 @@ class QueueService {
     public static function deleteQueue($queue_id, $csrf_token) {
         return PBXHelper::handleAction($csrf_token, function() use ($queue_id) {
             $queue_id = intval($queue_id);
-            $q_row = DBHelper::fetchOne("SELECT queue_name, title, internal_number FROM pbx_queues WHERE id = ?", [$queue_id]);
+            $q_row = DBHelper::fetchOne("SELECT queue_name, title, internal_number, pre_queue_ai_app_id FROM pbx_queues WHERE id = ?", [$queue_id]);
             $q_name = $q_row['queue_name'] ?? null;
             if (!empty($q_name)) {
                 $refs = \PBX\Destinations\DestinationRegistry::usageCount('queue', [$q_name, (string) $queue_id]);
@@ -280,6 +283,9 @@ class QueueService {
             getDB()->prepare('DELETE FROM cc_callbacks WHERE queue_id = ?')->execute([$queue_id]);
             DBHelper::delete('pbx_queues', 'id', $queue_id);
             markPendingSync('queues', 'queue', $q_name ?: ('id_' . $queue_id), "Queue: " . ($q_row['title'] ?? $q_name ?? $queue_id) . " (deleted)", 'delete', $_SESSION['user_id'] ?? null);
+            if (!empty($q_row['pre_queue_ai_app_id'])) {
+                markPendingSync('ai_apps', 'queue', $q_name ?: ('id_' . $queue_id), "Pre-queue AI: " . ($q_row['title'] ?? $q_name ?? $queue_id) . " (deleted)", 'delete', $_SESSION['user_id'] ?? null);
+            }
             if ($removed_number !== '') {
                 self::markInternalNumber($queue_id, "Internal number removed: {$removed_number}", 'delete');
             }
