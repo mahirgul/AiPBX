@@ -41,6 +41,7 @@ class WebhookService
     /**
      * Validate a target webhook URL against SSRF (blocks loopback, link-local,
      * metadata IPs, and RFC1918 unless ALLOW_PRIVATE_WEBHOOKS=1 in /etc/ai-pbx.env).
+     * Tailnet addresses the admin listed on the VPN page pass (isAllowedTailnetIp).
      */
     public static function validateTargetUrl(string $url): string
     {
@@ -106,7 +107,7 @@ class WebhookService
             throw new \InvalidArgumentException(t('webhooks.err_private_ip', 'Loopback and cloud metadata addresses are blocked for security (set ALLOW_PRIVATE_WEBHOOKS=1 in /etc/ai-pbx.env to allow internal LAN webhooks).'));
         }
         if (filter_var($cleanHost, FILTER_VALIDATE_IP)) {
-            if (!self::isPublicIp($cleanHost)) {
+            if (!self::isPublicIp($cleanHost) && !self::isAllowedTailnetIp($cleanHost)) {
                 throw new \InvalidArgumentException(t('webhooks.err_private_ip', 'Private/reserved IP ranges are blocked by default (set ALLOW_PRIVATE_WEBHOOKS=1 in /etc/ai-pbx.env to allow internal LAN webhooks).'));
             }
             return $cleanHost;
@@ -126,11 +127,29 @@ class WebhookService
             }
         }
         foreach ($ips as $ip) {
-            if (!self::isPublicIp($ip)) {
+            if (!self::isPublicIp($ip) && !self::isAllowedTailnetIp($ip)) {
                 throw new \InvalidArgumentException(t('webhooks.err_private_ip', 'Target hostname resolves to a private or reserved IP address.'));
             }
         }
         return $ips[0] ?? '';
+    }
+
+    /**
+     * An address another device of a tailnet can have: 100.64.0.0/10 without Tailscale's
+     * own resolver and a cloud metadata service that live in the same range.
+     */
+    public static function isTailnetIp(string $ip): bool
+    {
+        $bin = filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false ? false : inet_pton($ip);
+        return $bin !== false && ord($bin[0]) === 100 && (ord($bin[1]) & 0xC0) === 64
+            && !in_array($ip, ['100.100.100.100', '100.100.100.200'], true);
+    }
+
+    /** One by one, never the range: the list is on the VPN page, for admins only. */
+    private static function isAllowedTailnetIp(string $ip): bool
+    {
+        return self::isTailnetIp($ip)
+            && in_array($ip, explode(',', (string) getSystemSetting('webhook_tailnet_hosts', '')), true);
     }
 
     private static function isPublicIp(string $ip): bool

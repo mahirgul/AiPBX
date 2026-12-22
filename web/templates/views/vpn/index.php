@@ -1,9 +1,10 @@
 <?php
-/** @var string $csrf @var string $active_tab @var array $status @var ?array $qr @var string $suggestedEndpoint @var ?string $serverLog @var ?string $clientLog @var int $logId */
+/** @var string $csrf @var string $active_tab @var array $status @var ?array $qr @var string $suggestedEndpoint @var ?string $serverLog @var ?string $clientLog @var ?string $tsLog @var string $tailnetHosts @var int $logId */
 $server = $status['server'];
 $caps = $status['caps'];
 $type = $server['type'];
 $tunnels = $status['tunnels'];
+$ts = $status['tailscale'];
 $size = static function (int $bytes): string {
     return $bytes >= 1048576 ? round($bytes / 1048576, 1) . ' MB' : round($bytes / 1024) . ' KB';
 };
@@ -17,6 +18,11 @@ $tabs = [
         'label' => t('vpn.client_title'),
         'icon'  => 'fa-plug',
         'badge' => (string) count($tunnels),
+    ],
+    'tailscale' => [
+        'label' => 'Tailscale',
+        'icon'  => 'fa-circle-nodes',
+        'badge' => !$ts['enabled'] ? t('vpn.off') : ($ts['online'] ? t('vpn.connected') : t('vpn.not_connected')),
     ],
 ];
 ?>
@@ -269,7 +275,13 @@ $tabs = [
         </div>
         <?php endif; ?>
     </div>
+
+    <!-- TAB: TAILSCALE -->
+    <div data-tab-pane="tailscale"<?php echo $active_tab === 'tailscale' ? '' : ' hidden'; ?>>
+        <?php require __DIR__ . '/tailscale.php'; ?>
+    </div>
 </div>
 
 <script src="<?php echo asset('/assets/js/vpn_server.js'); ?>"></script>
 <script src="<?php echo asset('/assets/js/vpn_client.js'); ?>"></script>
+<script src="<?php echo asset('/assets/js/vpn_tailscale.js'); ?>"></script>

@@ -556,6 +556,13 @@ def _active_asterisk_calls() -> int:
     return 0
 
 
+def tailscale_missing(state_path: Path = Path('/var/lib/aipbx-vpn/state.json'),
+                      daemon: Path = Path('/usr/sbin/tailscaled')) -> bool:
+    """The replicated VPN state wants Tailscale, but this node has no package to run it with."""
+    ts = read_json(state_path).get('tailscale')
+    return isinstance(ts, dict) and bool(ts.get('enabled')) and not daemon.is_file()
+
+
 def build_status(
     paths: HaPaths,
     cfg: dict | None = None,
@@ -661,6 +668,7 @@ def build_status(
         'fenced_units_active': fenced_active,
         'vip': vip_public,
         'keepalived_installed': keepalived_installed,
+        'tailscale_missing': tailscale_missing(),
         'watchdog': watchdog_public,
         'watchdog_state': watchdog_state,
         'job': job,

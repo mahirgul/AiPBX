@@ -8,7 +8,7 @@ update.
 Incus is the community continuation of LXD, and the two use almost the same commands. The commands below are for Incus.
 With LXD, type `lxc` instead of `incus`.
 
-> The VPN pages need the WireGuard kernel module on the host and `/dev/net/tun` in the container for OpenVPN (see [VPN](vpn.md)).
+> The VPN pages need the WireGuard kernel module on the host and `/dev/net/tun` in the container for OpenVPN and Tailscale (see [VPN](vpn.md)).
 
 ## What was tested
 
