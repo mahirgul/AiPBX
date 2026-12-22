@@ -304,6 +304,7 @@ class VpnPskAndRotateTest(unittest.TestCase):
                     patch.object(vpn_helper, 'wg_preshared_keys', return_value={self.PUB_A: True}), \
                     patch.object(vpn_helper, 'wg_server_keys', return_value=('srv_priv', self.PUB_B)), \
                     patch.object(vpn_helper, 'caps', return_value={'wg': True, 'ovpn': True}), \
+                    patch.object(vpn_helper._ts, 'status', return_value={}), \
                     patch('sys.stdout', new_callable=io.StringIO) as out:
                 vpn_helper.cmd_status([])
             status_payload = json.loads(out.getvalue())
