@@ -124,7 +124,12 @@ class SIPHelper {
         } else {
             $transport = 'transport-udp';
         }
-        $codecs = !empty($t['codecs']) ? $t['codecs'] : 'alaw,ulaw';
+        require_once __DIR__ . '/services/CodecPriority.php';
+        $fallback_codecs = implode(',', CodecPriority::audioOnly(
+            function_exists('getSystemSetting') ? (string) getSystemSetting('pjsip_wired_codecs', CodecPriority::DEFAULT_WIRED) : CodecPriority::DEFAULT_WIRED,
+            ['alaw', 'ulaw']
+        ));
+        $codecs = !empty($t['codecs']) ? $t['codecs'] : $fallback_codecs;
         $qualify = intval($t['qualify_frequency'] ?? 60) ?: 60;
         $title = toCleanAscii($t['title'] ?? $t_name);
 
