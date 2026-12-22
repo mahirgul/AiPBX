@@ -232,28 +232,45 @@ def apt_source(os_release):
             f'deb [signed-by=/usr/share/keyrings/tailscale-archive-keyring.gpg] {base} {codename} main\n')
 
 
-def install(run_fn, read_file_fn):
+def install(run_fn, read_file_fn,
+            keyring='/usr/share/keyrings/tailscale-archive-keyring.gpg',
+            source_path='/etc/apt/sources.list.d/tailscale.list'):
     """Under INSTALL_UNIT, outside the portal's sandbox. The package's service is masked
     first, so that installing the package starts nothing."""
     refuse_foreign()
     if installed():
         return
     key_url, source = apt_source(read_file_fn('/etc/os-release'))
-    keyring = '/usr/share/keyrings/tailscale-archive-keyring.gpg'
-    run_fn(['systemctl', 'mask', PACKAGE_UNIT])
-    run_fn(['curl', '-fsSL', '--proto', '=https', '--max-time', '30', '-o', keyring + '.new', key_url])
-    os.chmod(keyring + '.new', 0o644)
-    os.replace(keyring + '.new', keyring)
-    path = '/etc/apt/sources.list.d/tailscale.list'
-    with open(path, 'w') as f:
-        f.write(source)
-    os.chmod(path, 0o644)
-    env = {**os.environ, 'DEBIAN_FRONTEND': 'noninteractive', 'NEEDRESTART_MODE': 'l'}
-    options = ['-o', 'DPkg::Lock::Timeout=120', '-o', 'Acquire::Retries=2', '-o', 'Acquire::https::Timeout=20']
-    for step in (['update', '-qq', '-o', f'Dir::Etc::sourcelist={path}', '-o', 'Dir::Etc::sourceparts=-', '-o', 'APT::Get::List-Cleanup=0'],
-                 ['install', '-y', '-qq', '--no-install-recommends', 'tailscale']):
-        done = subprocess.run(['apt-get', *options, *step], capture_output=True, text=True, timeout=600, env=env)
-        if done.returncode:
-            raise Refused('apt-get: ' + (done.stderr or done.stdout).strip()[-300:])
-    if not installed():
-        raise Refused('The Tailscale package was installed but its programs are missing.')
+    had_source = os.path.exists(source_path)
+    had_keyring = os.path.exists(keyring)
+    had_mask = package_unit_masked()
+    try:
+        run_fn(['systemctl', 'mask', PACKAGE_UNIT])
+        run_fn(['curl', '-fsSL', '--proto', '=https', '--max-time', '30', '-o', keyring + '.new', key_url])
+        os.chmod(keyring + '.new', 0o644)
+        os.replace(keyring + '.new', keyring)
+        with open(source_path + '.new', 'w') as f:
+            f.write(source)
+        os.chmod(source_path + '.new', 0o644)
+        os.replace(source_path + '.new', source_path)
+        env = {**os.environ, 'DEBIAN_FRONTEND': 'noninteractive', 'NEEDRESTART_MODE': 'l'}
+        options = ['-o', 'DPkg::Lock::Timeout=120', '-o', 'Acquire::Retries=2', '-o', 'Acquire::https::Timeout=20']
+        for step in (['update', '-qq', '-o', f'Dir::Etc::sourcelist={source_path}', '-o', 'Dir::Etc::sourceparts=-', '-o', 'APT::Get::List-Cleanup=0'],
+                     ['install', '-y', '-qq', '--no-install-recommends', 'tailscale']):
+            done = subprocess.run(['apt-get', *options, *step], capture_output=True, text=True, timeout=600, env=env)
+            if done.returncode:
+                raise Refused('apt-get: ' + (done.stderr or done.stdout).strip()[-300:])
+        if not installed():
+            raise Refused('The Tailscale package was installed but its programs are missing.')
+    except BaseException:
+        for tmp in (keyring + '.new', source_path + '.new'):
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+        if not installed():
+            if not had_source and os.path.exists(source_path):
+                os.unlink(source_path)
+            if not had_keyring and os.path.exists(keyring):
+                os.unlink(keyring)
+            if not had_mask and package_unit_masked():
+                subprocess.run(['systemctl', 'unmask', PACKAGE_UNIT], capture_output=True)
+        raise

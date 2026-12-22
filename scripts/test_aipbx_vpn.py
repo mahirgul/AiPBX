@@ -517,6 +517,27 @@ class Tailscale(unittest.TestCase):
             with self.assertRaises(vpn.Refused):
                 vpn._ts.apt_source(bad)
 
+    def test_failed_install_cleans_up_apt_files(self):
+        keyring = os.path.join(self.dir.name, 'tailscale-archive-keyring.gpg')
+        source_path = os.path.join(self.dir.name, 'tailscale.list')
+
+        def fake_run(cmd):
+            if cmd[0] == 'curl':
+                out_path = cmd[cmd.index('-o') + 1]
+                with open(out_path, 'w') as fh:
+                    fh.write('fake-key')
+
+        with mock.patch.object(vpn._ts, 'installed', lambda: False), \
+             mock.patch.object(vpn._ts, 'package_unit_masked', lambda: False), \
+             mock.patch.object(vpn._ts.subprocess, 'run', return_value=mock.Mock(returncode=100, stdout='', stderr='404 Not Found')):
+            with self.assertRaises(vpn.Refused):
+                vpn._ts.install(fake_run, lambda _: 'ID=ubuntu\nVERSION_CODENAME=resolute\n',
+                                keyring=keyring, source_path=source_path)
+        self.assertFalse(os.path.exists(source_path))
+        self.assertFalse(os.path.exists(source_path + '.new'))
+        self.assertFalse(os.path.exists(keyring))
+        self.assertFalse(os.path.exists(keyring + '.new'))
+
 
 if __name__ == '__main__':
     unittest.main()
