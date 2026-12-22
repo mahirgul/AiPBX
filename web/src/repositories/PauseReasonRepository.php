@@ -83,7 +83,8 @@ class PauseReasonRepository extends BaseRepository
     {
         $sql = "SELECT DISTINCT p.agent_extension
                 FROM cc_pause_logs p
-                JOIN cc_pause_reasons r ON r.name = p.pause_reason
+                JOIN cc_pause_reasons r
+                  ON r.name COLLATE utf8mb4_unicode_ci = p.pause_reason COLLATE utf8mb4_unicode_ci
                 WHERE p.status = 'PAUSED'
                   AND r.is_active = 1
                   AND r.auto_unpause = 1
