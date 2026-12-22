@@ -11,7 +11,8 @@ The installer configures **firewalld** (ufw is disabled) and opens the ports lis
   on it, so you can close the web page on the internet card and keep it on the office card. **Use
   general rules** takes a card back to the common rules.
 - **Virtual interfaces** with rules of their own (a VPN, for example) do not take the common rules:
-  their tab lists everything they open.
+  their tab lists everything they open. Tailscale is one of them: AiPBX's zone decides what the tailnet
+  reaches, because Tailscale's own firewall rules, which let everything in, are off ([VPN](vpn.md)).
 - **Turn off / Turn on:** try a change without deleting the rule; it comes back as it was. A custom
   rule can only be removed.
 - **Source:** with an address or network, only that source may use the port.

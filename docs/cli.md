@@ -21,7 +21,7 @@ before using options that restart services, replace data or change network conne
 | [`aipbx-cert`](#aipbx-cert) | SSL/TLS certificate issuance, renewal & sync | `sudo aipbx-cert renew` | Yes |
 | [`aipbx-readdress`](#aipbx-readdress) | Updates PBX configuration when server IP changes | `sudo aipbx-readdress <old-ip> <new-ip> --yes` | Yes |
 | [`aipbx-netcfg`](#aipbx-netcfg) | Manages network cards, IP, gateway & routing | `sudo aipbx-netcfg status` | Yes |
-| [`aipbx-vpn`](#aipbx-vpn) | WireGuard & OpenVPN server and tunnel management | `sudo aipbx-vpn status` | Yes |
+| [`aipbx-vpn`](#aipbx-vpn) | WireGuard & OpenVPN server, tunnel and Tailscale management | `sudo aipbx-vpn status` | Yes |
 | [`aipbx-ai-setup`](#aipbx-ai-setup) | Installs or removes local AI model Python venv | `sudo aipbx-ai-setup install` | Yes |
 | [`aipbx-sounds`](#aipbx-sounds) | Installs official voice prompts & MOH packs | `sudo aipbx-sounds install core tr g722` | Yes |
 | [`aipbx-codec-opus`](#aipbx-codec-opus) | Installs/restores patched open-source Opus transcoder (`AiPBX-open-opus`) | `sudo aipbx-codec-opus status` | Yes |
@@ -189,11 +189,21 @@ sudo aipbx-netcfg revert
 
 ## 🔐 `aipbx-vpn` — VPN Server and Client Management
 
-Manages WireGuard and OpenVPN site-to-site tunnels and client connections.
+Manages WireGuard and OpenVPN site-to-site tunnels, client connections and the Tailscale client.
 
 ```bash
 # Check status of VPN interfaces (aipbx-wg0, aipbx-tun0)
 sudo aipbx-vpn status
+
+# Install the Tailscale package without connecting (on an HA standby, before a failover needs it)
+sudo aipbx-vpn ts-install
+
+# Sign in to a tailnet; the auth key is read from stdin, not from the command line
+echo '{"key":"tskey-auth-..."}' | sudo aipbx-vpn ts-connect host=aipbx manage=0
+
+# Turn Tailscale off and on, or leave the tailnet
+sudo aipbx-vpn ts-set enabled=0
+sudo aipbx-vpn ts-logout
 ```
 
 - Operates with strict isolation: client connections never override the PBX default gateway, preventing external traffic hijacking while keeping trunk media intact.
