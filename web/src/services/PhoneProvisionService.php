@@ -856,6 +856,7 @@ class PhoneProvisionService
             'ntp' => $s['provision_ntp'],
             'syslog' => $s['provision_syslog'],
             'utc_offset' => $offset,
+            'timezone' => (string) $s['provision_timezone'],
             'language' => $s['provision_language'],
             'voicemail' => self::VOICEMAIL_CODE,
             'pickup_prefix' => self::PICKUP_PREFIX,

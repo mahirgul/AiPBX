@@ -9,7 +9,7 @@ require_once __DIR__ . '/PhoneModels.php';
  *   mac, model, extension, display_name, sip_password, server, port,
  *   transport ('udp'|'tls'), srtp (0 off, 1 optional, 2 required),
  *   codecs (list, preferred first: g722, pcma, pcmu, g729, opus), ntp,
- *   utc_offset (minutes east of UTC), language (UI code: en, tr, de …),
+ *   utc_offset (minutes east of UTC), timezone (IANA name), language (UI code: en, tr, de …),
  *   voicemail (*97), pickup_prefix (*21), admin_password,
  *   keys: list of [page, position, type, target, label]
  *         (page 0 = the phone, 1..n = expansion modules; type blf,
