@@ -31,10 +31,10 @@ export LC_ALL=C.UTF-8
 
 RELEASE_URL=https://github.com/mahirgul/AiPBX-g729/releases/latest/download
 REPO=https://github.com/mahirgul/AiPBX-g729.git
-# Pinned AiPBX-g729 source-fallback commit.
-COMMIT=b69aee920b0f649b9d7f15d96614b88dae27d5d7
+# Pinned AiPBX-g729 source-fallback commit (v2.0.2).
+COMMIT=b528a49f1c0e64084d0a23e5ed6f4d7189a3e9e9
 MODULE=codec_g729.so
-MIN_MODULE_GEN=2
+MIN_MODULE_GEN=3
 STAMP_DIR=/var/lib/aipbx-system
 STAMP_FILE=$STAMP_DIR/codec-g729-version
 DOC_DIR=/usr/local/share/doc/aipbx-codec-g729
@@ -62,7 +62,14 @@ write_atomic() {
 }
 
 module_dir() {
-    local m
+    local d m
+    if [ -r /etc/asterisk/asterisk.conf ]; then
+        d="$(sed -n 's/^[[:space:]]*astmoddir[[:space:]]*=>\?[[:space:]]*\([^;[:space:]]*\).*/\1/p' /etc/asterisk/asterisk.conf 2>/dev/null | head -1)"
+        if [ -n "$d" ] && [ -d "$d" ]; then
+            printf '%s\n' "$d"
+            return 0
+        fi
+    fi
     m="$(find /usr/lib /usr/local/lib -name codec_ulaw.so 2>/dev/null | head -1)"
     [ -n "$m" ] || return 1
     dirname "$m"

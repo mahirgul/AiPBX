@@ -1,0 +1,66 @@
+#!/bin/bash
+# aipbx-codec-reconcile — re-apply managed Asterisk codec modules after OS/apt upgrades.
+#
+# When apt/unattended-upgrades updates asterisk-modules:
+#   - stock codec_opus_open_source.so overwrites the AiPBX-open-opus build, and
+#   - codec_g729.so needs a matching build for the new Asterisk ABI.
+#
+# Invoked synchronously after apt-get upgrade in aipbx-auto-update and
+# aipbx-priv.d/update.sh, and asynchronously via systemd-run from
+# /etc/apt/apt.conf.d/90aipbx-codecs so unattended-upgrades / manual apt runs
+# also reconcile without deadlocking on the dpkg lock.
+#
+# Respects admin removal: only reconciles a codec that is currently managed
+# (Opus stamp exists; G.729 reports "outdated*").
+
+set -uo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export LC_ALL=C.UTF-8
+
+[ "$(id -u)" -eq 0 ] || { echo "aipbx-codec-reconcile: must be run as root" >&2; exit 1; }
+
+LOCK_FILE=/run/aipbx-codec-reconcile.lock
+OPUS_STAMP=/var/lib/aipbx-system/codec-opus-version
+APT_WAIT="${APT_LOCK_WAIT:-120}"
+
+needs_opus() {
+    [ -x /usr/local/sbin/aipbx-codec-opus ] && [ -f "$OPUS_STAMP" ] && [ ! -L "$OPUS_STAMP" ] \
+        && [ "$(/usr/local/sbin/aipbx-codec-opus status 2>/dev/null || echo stock)" != "installed" ]
+}
+
+needs_g729() {
+    [ -x /usr/local/sbin/aipbx-codec-g729 ] \
+        && [[ "$(/usr/local/sbin/aipbx-codec-g729 status 2>/dev/null || echo 'not installed')" == outdated* ]]
+}
+
+if [ "${1:-}" = "--check" ]; then
+    needs_opus || needs_g729
+    exit $?
+fi
+
+exec 8>"$LOCK_FILE" || exit 1
+flock -w "$APT_WAIT" 8 || { echo "aipbx-codec-reconcile: another reconcile is running" >&2; exit 0; }
+
+rc=0
+
+# Re-apply patched Opus if AiPBX manages it (stamp exists) and status is no longer installed.
+if needs_opus; then
+    echo "aipbx-codec-reconcile: re-applying patched Opus codec after package change..."
+    if ! APT_LOCK_WAIT="$APT_WAIT" /usr/local/sbin/aipbx-codec-opus upgrade; then
+        echo "aipbx-codec-reconcile: WARNING: failed to re-apply Opus codec" >&2
+        rc=1
+    fi
+fi
+
+# Upgrade G.729 if already installed and outdated (tries signed prebuilt first,
+# then falls back to pinned local source build if Ubuntu bumped asterisk-modules
+# ahead of the prebuilt release matrix).
+if needs_g729; then
+    echo "aipbx-codec-reconcile: upgrading G.729 codec for current Asterisk package..."
+    if ! APT_LOCK_WAIT="$APT_WAIT" /usr/local/sbin/aipbx-codec-g729 upgrade; then
+        echo "aipbx-codec-reconcile: WARNING: failed to upgrade G.729 codec" >&2
+        rc=1
+    fi
+fi
+
+exit "$rc"
