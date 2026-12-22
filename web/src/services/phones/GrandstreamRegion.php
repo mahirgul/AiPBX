@@ -12,12 +12,18 @@ final class GrandstreamRegion
         'pt' => 'pt', 'ru' => 'ru', 'tr' => 'tr', 'zh' => 'zh', 'cs' => 'cz',
     ];
 
+    private const WP8X6 = ['da' => 'da', 'el' => 'el', 'hr' => 'hr', 'hu' => 'hu', 'sv' => 'se', 'uk' => 'uk'];
+
     /** What each family has besides. "sv" is Slovak on several of them; Swedish is "se" there. */
     private const FAMILIES = [
         'grp260' => ['el' => 'el', 'hr' => 'hr', 'hu' => 'hu', 'sv' => 'se'],
         'grp26' => ['hr' => 'hr', 'hu' => 'hu', 'sv' => 'se', 'uk' => 'uk'],
         'gxp16' => ['hr' => 'hr', 'hu' => 'hu', 'sv' => 'se'],
         'gxp21' => ['hr' => 'hr', 'hu' => 'hu', 'sv' => 'se'],
+        'ghp63' => ['hr' => 'hr', 'hu' => 'hu', 'sv' => 'se', 'uk' => 'uk'],
+        'wp816' => self::WP8X6,
+        'wp826' => self::WP8X6,
+        'wp836' => self::WP8X6,
         'wp820' => ['hr' => 'hr', 'hu' => 'hu', 'sv' => 'sv', 'uk' => 'uk'],
         'wp8' => [],
     ];
@@ -30,7 +36,7 @@ final class GrandstreamRegion
         'ru' => 'ru_RU', 'sr' => 'sr_Latn_RS', 'sv' => 'sv_SE', 'tr' => 'tr_TR', 'uk' => 'uk_UA', 'zh' => 'zh_Hans_CN',
     ];
 
-    /** The time zones the Android phones and the WP820 choose from; they take no rule of their own. */
+    /** The time zones the Android phones and the WP820 choose from (some list four more); they take no rule of their own. */
     private const ZONES = 'Africa/Brazzaville Africa/Cairo Africa/Casablanca Africa/Harare Africa/Nairobi Africa/Windhoek '
         . 'America/Anchorage America/Barbados America/Bogota America/Buenos_Aires America/Caracas America/Chicago '
         . 'America/Chihuahua America/Costa_Rica America/Denver America/Godthab America/Halifax America/Los_Angeles '
@@ -56,11 +62,12 @@ final class GrandstreamRegion
     public static function language(string $model, string $language): ?string
     {
         $name = substr($model, strlen('grandstream-'));
-        if (str_starts_with($name, 'dp')) {
+        if (preg_match('/^(dp|ghp6[12]|gac2570$)/', $name)) {
             return null;
         }
-        if (str_starts_with($name, 'gxv')) {
-            return self::LOCALES[$language] ?? self::LOCALES['en'];
+        if (preg_match('/^(gxv|wp856$)/', $name)) {
+            $locale = self::LOCALES[$language] ?? self::LOCALES['en'];
+            return str_starts_with($name, 'gxv34') ? strtr($locale, '_', '-') : $locale;
         }
         foreach (self::FAMILIES as $family => $more) {
             if (str_starts_with($name, $family)) {
@@ -77,7 +84,7 @@ final class GrandstreamRegion
      */
     public static function timeZone(string $model, string $zone, int $offset): array
     {
-        if (preg_match('/^grandstream-(gxv|wp820$)/', $model)) {
+        if (preg_match('/^grandstream-(gxv|wp820$|wp856$|gac2570$)/', $model)) {
             $listed = self::listedZone($zone);
             return $listed === null ? [] : ['P64' => $listed];
         }

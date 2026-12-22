@@ -5,6 +5,7 @@ use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../bootstrap.php';
 require_once __DIR__ . '/../../src/services/phones/PhoneTemplates.php';
+require_once __DIR__ . '/../../src/services/PhoneProvisionService.php';
 
 /**
  * Accounts, language and time of each Grandstream model, against an extract of the vendor's own
@@ -156,6 +157,27 @@ final class GrandstreamSettingsTest extends TestCase
         $this->assertSame('103', $written['P27080']);
         for ($handset = 1; $handset <= 10; $handset++) {
             $this->assertSame('1', $written['P' . (31680 + 20 * $handset)], "handset {$handset}");
+        }
+    }
+
+    public function testTheLastKeyOfEveryModelCanBeSaved(): void
+    {
+        foreach (array_keys(PhoneModels::MODELS) as $model) {
+            for ($page = 0; $page < PhoneModels::pageCount($model); $page++) {
+                $last = PhoneModels::keysOnPage($model, $page);
+                if ($last > 0) {
+                    $key = ['page' => $page, 'position' => $last, 'type' => 'speeddial', 'target' => '200', 'label' => ''];
+                    $this->assertCount(1, PhoneKeyAndTftpHelper::validateKeys([$key]), "{$model}, page {$page}");
+                }
+            }
+        }
+    }
+
+    /** What the CSV import accepts for the models whose name ends in a letter or a word. */
+    public function testTheImportTellsTheVariantsApart(): void
+    {
+        foreach (['GRP2612' => 'grp2612', 'GRP2612W' => 'grp2612w', 'Grandstream GRP2624 Pro' => 'grp2624pro', 'grandstream-grp2624' => 'grp2624', 'GHP621W' => 'ghp621w', 'GXP1610P' => 'gxp1610p'] as $text => $key) {
+            $this->assertSame('grandstream-' . $key, PhoneProvisionService::modelFromText($text));
         }
     }
 
