@@ -8197,4 +8197,8 @@ Din telefon vil ringe.',
     'siptrace.method_all' => 'Alle dialoger',
     'asterisk_settings.listening_ports_title' => 'SIP-lytteporte',
     'asterisk_settings.listening_ports_help' => 'Skrivebeskyttet oversigt over konfigurerede SIP-transporter. Skift porte, adresser eller brugerdefinerede transporter under System -> Transporter.',
+    'asterisk_settings.codec_move_up' => 'Flyt op',
+    'asterisk_settings.codec_move_down' => 'Flyt ned',
+    'asterisk_settings.codec_order_help' => 'Rækkefølgen angiver codec-prioritet (øverst = højest). Rækkefølgen for bordtelefoner bruges også til provisioning og Asterisk-konfigurationer.',
+    'phones.codecs_order_hint' => 'Codec-prioritetsrækkefølgen følger PBX-indstillinger → Bordtelefon / klassiske SIP-codecs.',
 ];

@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/ConfWriter.php';
 
+require_once dirname(__DIR__) . '/services/CodecPriority.php';
 require_once dirname(__DIR__) . '/services/ExtensionSipOptions.php';
 /**
  * Single Master File Extension Sync Module (/etc/asterisk/pbx/pjsip_endpoints.conf)
@@ -87,8 +88,8 @@ function syncExtension($ext) {
 }
 
 /** Audio codecs of a stored codec list (the WebRTC list also holds the chosen video codecs). */
-function pbxAudioCodecs(string $list): array {
-    return array_values(array_diff(array_filter(array_map('trim', explode(',', $list))), ['vp8', 'h264']));
+function pbxAudioCodecs(string $list, array $fallback = []): array {
+    return CodecPriority::audioOnly($list, $fallback);
 }
 
 /**
@@ -218,8 +219,8 @@ function __syncAllExtensionsBody() {
 
     // Video codecs only while video calls are on (Admin -> Asterisk -> Video).
     $video_codecs = pbxVideoCodecs();
-    $webrtc_codecs = implode(',', array_merge(pbxAudioCodecs(getSystemSetting('pjsip_codecs', 'opus')), $video_codecs));
-    $wired_codecs = implode(',', array_merge(pbxAudioCodecs(getSystemSetting('pjsip_wired_codecs', 'g722,alaw,ulaw,g729')), $video_codecs));
+    $webrtc_codecs = implode(',', array_merge(pbxAudioCodecs(getSystemSetting('pjsip_codecs', CodecPriority::DEFAULT_WEBRTC), ['opus']), $video_codecs));
+    $wired_codecs = implode(',', array_merge(pbxAudioCodecs(getSystemSetting('pjsip_wired_codecs', CodecPriority::DEFAULT_WIRED), ['g722', 'alaw', 'ulaw', 'g729']), $video_codecs));
     $direct_media = getSystemSetting('pjsip_direct_media', 'no');
     $rtp_symmetric = getSystemSetting('pjsip_rtp_symmetric', 'yes');
     $use_ptime = getSystemSetting('pjsip_use_ptime', 'no') === 'yes' ? 'yes' : 'no';
@@ -536,7 +537,7 @@ function __syncAllExtensionsBody() {
     // 3. Dedicated WebRTC endpoint for /meet/{token} browser conference participants.
     // Strictly isolated to [app-meeting-guest]: guests reach only the room of a meeting their
     // token is valid for, and can never place outbound or internal extension calls.
-    $guest_audio = pbxAudioCodecs(getSystemSetting('pjsip_codecs', 'opus'));
+    $guest_audio = pbxAudioCodecs(getSystemSetting('pjsip_codecs', CodecPriority::DEFAULT_WEBRTC), ['opus']);
     $guest_video = $video_codecs ?: ['vp8', 'h264'];
     $guest_codecs = implode(',', array_unique(array_merge($guest_audio, $guest_video)));
     $guest_secret = getMeetingGuestSipSecret();

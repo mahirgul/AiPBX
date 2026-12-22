@@ -162,8 +162,8 @@ final class PhoneRegionService
         }
         $srtp = (string) ($data['srtp'] ?? '');
         $out['srtp'] = in_array($srtp, ['0', '1', '2'], true) ? $srtp : '';
-        // In the order of CODECS, as in the general settings; none ticked takes the general list.
-        $out['codecs'] = implode(',', array_intersect(PhoneProvisionService::CODECS, (array) ($data['codecs'] ?? [])));
+        // Ordered by PBX Settings -> Desk Phone / Classic SIP codec priority; none ticked takes the general list.
+        $out['codecs'] = implode(',', CodecPriority::orderProvisioningSelection((array) ($data['codecs'] ?? [])));
         $tz = (string) ($data['timezone'] ?? '');
         if ($tz !== '' && !in_array($tz, \DateTimeZone::listIdentifiers(), true)) {
             throw new \Exception(t('phones.err_timezone'));

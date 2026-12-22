@@ -8197,4 +8197,8 @@ Votre téléphone va sonner.',
     'siptrace.method_all' => 'Tous les dialogues',
     'asterisk_settings.listening_ports_title' => 'Ports d\'écoute SIP',
     'asterisk_settings.listening_ports_help' => 'Résumé en lecture seule des transports SIP configurés. Modifiez les ports, adresses d\'écoute ou transports personnalisés dans Système -> Transports.',
+    'asterisk_settings.codec_move_up' => 'Monter',
+    'asterisk_settings.codec_move_down' => 'Descendre',
+    'asterisk_settings.codec_order_help' => 'L’ordre définit la priorité des codecs (haut = la plus élevée). L’ordre des téléphones fixes s’applique aussi au provisioning et aux configurations Asterisk.',
+    'phones.codecs_order_hint' => 'L’ordre de priorité des codecs suit Paramètres PBX → Codecs téléphone fixe / SIP classique.',
 ];

@@ -8197,4 +8197,8 @@ return [
     'siptrace.method_all' => 'Όλοι οι διάλογοι',
     'asterisk_settings.listening_ports_title' => 'Θύρες ακρόασης SIP',
     'asterisk_settings.listening_ports_help' => 'Σύνοψη μόνο για ανάγνωση των ρυθμισμένων μεταφορών SIP. Αλλάξτε θύρες, διευθύνσεις ή προσαρμοσμένες μεταφορές στο Σύστημα -> Μεταφορές.',
+    'asterisk_settings.codec_move_up' => 'Μετακίνηση επάνω',
+    'asterisk_settings.codec_move_down' => 'Μετακίνηση κάτω',
+    'asterisk_settings.codec_order_help' => 'Η σειρά καθορίζει την προτεραιότητα codec (επάνω = υψηλότερη). Η σειρά επιτραπέζιων τηλεφώνων ισχύει και για το provisioning και τις ρυθμίσεις Asterisk.',
+    'phones.codecs_order_hint' => 'Η σειρά προτεραιότητας codec ακολουθεί τις Ρυθμίσεις PBX → Codecs επιτραπέζιων / κλασικών SIP.',
 ];

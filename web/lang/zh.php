@@ -8197,4 +8197,8 @@ return [
     'siptrace.method_all' => '所有对话',
     'asterisk_settings.listening_ports_title' => 'SIP 监听端口',
     'asterisk_settings.listening_ports_help' => '已配置 SIP 传输的只读摘要。如需更改端口、绑定地址或自定义传输，请前往 系统 -> 传输。',
+    'asterisk_settings.codec_move_up' => '上移',
+    'asterisk_settings.codec_move_down' => '下移',
+    'asterisk_settings.codec_order_help' => '顺序决定编解码器协商优先级（顶部最高）。桌面话机顺序也会同步应用于话机自动配置和 Asterisk 配置。',
+    'phones.codecs_order_hint' => '编解码器优先级顺序遵循 PBX 设置 → 桌面话机 / 经典 SIP 编解码器。',
 ];

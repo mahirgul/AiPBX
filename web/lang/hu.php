@@ -8197,4 +8197,8 @@ A telefonja csörögni fog.',
     'siptrace.method_all' => 'Összes dialógus',
     'asterisk_settings.listening_ports_title' => 'SIP figyelő portok',
     'asterisk_settings.listening_ports_help' => 'A konfigurált SIP transzportok csak olvasható összegzése. A portokat, címeket vagy egyéni transzportokat a Rendszer -> Transzportok oldalon módosíthatja.',
+    'asterisk_settings.codec_move_up' => 'Feljebb',
+    'asterisk_settings.codec_move_down' => 'Lejjebb',
+    'asterisk_settings.codec_order_help' => 'A sorrend meghatározza a kodekek prioritását (felül = legmagasabb). Az asztali telefonok sorrendje a provisioningre és az Asterisk konfigurációkra is érvényes.',
+    'phones.codecs_order_hint' => 'A kodekek prioritási sorrendje a PBX beállítások → Asztali / klasszikus SIP kodekek sorrendjét követi.',
 ];
