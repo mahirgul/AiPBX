@@ -38,7 +38,7 @@ abstract class PhoneTemplate
      * setting): the device file; a vendor with several files lists them all.
      * @return list<string>
      */
-    public function exportFiles(string $mac): array
+    public function exportFiles(string $mac, string $model = ''): array
     {
         return [$this->deviceFile($mac)];
     }

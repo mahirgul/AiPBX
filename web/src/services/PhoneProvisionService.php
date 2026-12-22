@@ -411,9 +411,11 @@ class PhoneProvisionService
             throw new \Exception(t('phones.err_mac_taken'));
         }
         $id = $id ?: $existing;
+        $before = null;
 
         if ($id > 0) {
-            if (self::getPhone($id) === null) {
+            $before = self::getPhone($id);
+            if ($before === null) {
                 throw new \Exception(t('phones.err_not_found'));
             }
             $db->prepare('UPDATE pbx_phones SET mac = ?, model = ?, user_id = ?, notes = ?, region_id = COALESCE(?, region_id) WHERE id = ?')
@@ -427,6 +429,14 @@ class PhoneProvisionService
         }
         $db->prepare('DELETE FROM pbx_phones_waiting WHERE mac = ?')->execute([$mac]);
         writeAuditLog('phones', 'phone', $id, PhoneModels::formatMac($mac), $action, $_SESSION['user_id'] ?? null);
+        // Models whose SIP AOR needs single-contact enforcement (e.g. NEC DT820/DT830)
+        // affect pjsip_endpoints.conf whenever they are assigned, reassigned, or switched.
+        $affectsSipAor = PhoneModels::requiresSingleSipContact($model)
+            || ($before !== null && PhoneModels::requiresSingleSipContact((string) $before['model']));
+        if ($affectsSipAor && ($userId !== null || ($before !== null && !empty($before['user_id'])))) {
+            require_once dirname(__DIR__) . '/asterisk_sync.php';
+            markPendingSync('extensions', 'phone_provision', $id, PhoneModels::formatMac($mac), $action, $_SESSION['user_id'] ?? null);
+        }
         // The SIP firmware switch travels with provisioning: a Cisco 7900 that
         // is added through any path (the automatic pool, the Approve button, the
         // form, the CSV import) is pointed at its model's SIP load here, and the
@@ -451,6 +461,10 @@ class PhoneProvisionService
             }
             getDB()->prepare('DELETE FROM pbx_phones WHERE id = ?')->execute([$id]);
             writeAuditLog('phones', 'phone', $id, PhoneModels::formatMac($phone['mac']), 'delete', $_SESSION['user_id'] ?? null);
+            if (PhoneModels::requiresSingleSipContact((string) $phone['model']) && !empty($phone['user_id'])) {
+                require_once dirname(__DIR__) . '/asterisk_sync.php';
+                markPendingSync('extensions', 'phone_provision', $id, PhoneModels::formatMac($phone['mac']), 'delete', $_SESSION['user_id'] ?? null);
+            }
             self::exportTftpQuietly();
             return t('phones.deleted');
         });
@@ -960,7 +974,7 @@ class PhoneProvisionService
     {
         $ctx['config_version'] = 0;
         $files = '';
-        foreach ($tpl->exportFiles((string) $phone['mac']) as $name) {
+        foreach ($tpl->exportFiles((string) $phone['mac'], (string) $phone['model']) as $name) {
             $files .= $name . "\0" . $tpl->renderFile($name, $ctx) . "\0";
         }
         $hash = hash('sha256', $files);
@@ -1000,7 +1014,7 @@ class PhoneProvisionService
         $ctx = self::withConfigVersion($phone, $tpl, self::buildContext($phone, $user), false);
         $secrets = $reveal ? [] : self::secretForms([(string) $ctx['sip_password'], (string) $ctx['admin_password']]);
         $out = [];
-        foreach ($tpl->exportFiles((string) $phone['mac']) as $name) {
+        foreach ($tpl->exportFiles((string) $phone['mac'], (string) $phone['model']) as $name) {
             $content = $tpl->renderFile($name, $ctx);
             foreach ($secrets as $s) {
                 $content = str_replace((string) $s, '••••••••', $content);

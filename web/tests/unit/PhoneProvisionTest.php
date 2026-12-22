@@ -61,6 +61,7 @@ final class PhoneProvisionTest extends TestCase
         $this->db->exec('DELETE FROM pbx_phone_fetch_log');
         $this->db->exec('DELETE FROM pbx_phones_waiting');
         $this->db->exec('DELETE FROM pbx_phones');
+        $this->db->exec("DELETE FROM sys_pending_sync WHERE entity_type = 'phone_provision'");
         $this->db->exec("DELETE FROM sip WHERE id IN ('" . self::EXT . "', '" . self::EXT2 . "')");
         $this->db->exec("DELETE FROM sys_users WHERE username IN ('phonetest1', 'phonetest2')");
         $this->db->exec("DELETE FROM sys_settings WHERE setting_key LIKE 'provision\\_%'");
@@ -405,6 +406,23 @@ final class PhoneProvisionTest extends TestCase
         $this->assertSame(self::$sipPassword, (string) $data['line.1.authentication.password']);
         $this->assertSame('+3', trim((string) $data['network.gmt.offset']));
         $this->assertSame(['dt-0060b9000003.cfg', 'dt-0060b9000003-phone.cfg', 'dt-0060b9000003-local.cfg'], (new NecTemplate())->exportFiles('0060b9000003'));
+        $this->assertSame(['dt-0060b9a5d7dd.cfg', 'dt-0060b9a5d7dd-phone.cfg', 'dt-0060b9a5d7dd-local.cfg'], (new NecTemplate())->exportFiles('0060b9a5d7dd', 'nec-dt710'));
+        $this->assertSame(['dt-0060b9a5d7dd.cfg', 'dt-0060b9a5d7dd-phone.cfg', 'dt-0060B9A5D7DD-local.cfg'], (new NecTemplate())->exportFiles('0060b9a5d7dd', 'nec-dt820'));
+        $this->assertSame(['dt-0060b9a5d7dd.cfg', 'dt-0060b9a5d7dd-phone.cfg', 'dt-0060B9A5D7DD-local.cfg'], (new NecTemplate())->exportFiles('0060b9a5d7dd', 'nec-dt830'));
+        $this->assertTrue(PhoneModels::requiresSingleSipContact('nec-dt820'));
+        $this->assertTrue(PhoneModels::requiresSingleSipContact('nec-dt830'));
+        $this->assertFalse(PhoneModels::requiresSingleSipContact('nec-dt710'));
+        $this->assertFalse(PhoneModels::requiresSingleSipContact('yealink-t46u'));
+    }
+
+    public function testNecDt820PreviewAndPendingSync(): void
+    {
+        $phone = $this->addPhone('0060b9a5d7dd', 'nec-dt820');
+        $preview = PhoneProvisionService::previewFiles($phone);
+        $this->assertNotNull($preview);
+        $this->assertSame(['dt-0060b9a5d7dd.cfg', 'dt-0060b9a5d7dd-phone.cfg', 'dt-0060B9A5D7DD-local.cfg'], array_column($preview, 'name'));
+        $pending = $this->db->query("SELECT COUNT(*) FROM sys_pending_sync WHERE domain = 'extensions' AND entity_type = 'phone_provision'")->fetchColumn();
+        $this->assertGreaterThanOrEqual(1, (int) $pending, 'assigning a single-contact model marks extensions pending sync');
     }
 
     /** The local file's <VERSION> rises with each change of the files, and only then. */

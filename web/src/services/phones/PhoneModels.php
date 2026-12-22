@@ -256,6 +256,24 @@ final class PhoneModels
         'gigaset-maxwell-4' => 6, 'gigaset-maxwell-10' => 12, 'gigaset-c530ip' => 6, 'gigaset-dx800a' => 6,
     ];
 
+    /**
+     * Models whose SIP stack freezes when a REGISTER 200 OK lists more than one
+     * Contact (measured on NEC DT820 firmware 4.3.36.18: the ephemeral UDP source
+     * port changes on reboot, rewrite_contact creates a second binding, and the
+     * phone hangs until a hardware watchdog reset). Keeping their SIP AOR at
+     * max_contacts=1 with remove_existing=yes evicts the stale binding on reboot
+     * without affecting WebRTC or mobile AORs.
+     */
+    private const SINGLE_SIP_CONTACT_MODELS = [
+        'nec-dt820' => true,
+        'nec-dt830' => true,
+    ];
+
+    public static function requiresSingleSipContact(string $model): bool
+    {
+        return isset(self::SINGLE_SIP_CONTACT_MODELS[$model]);
+    }
+
     public static function accountCount(string $model): int
     {
         return self::ACCOUNTS[$model] ?? 1;
