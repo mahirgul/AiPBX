@@ -579,6 +579,18 @@ class AipbxHaUnitTests(unittest.TestCase):
                 with self.assertRaises(ha.HaError):
                     ha.validate_watchdog_config(bad)
 
+    def test_tailscale_missing_only_when_the_replicated_state_wants_it(self) -> None:
+        from ha_sys import tailscale_missing
+        with tempfile.TemporaryDirectory() as tmp:
+            state, daemon = Path(tmp) / 'state.json', Path(tmp) / 'tailscaled'
+            self.assertFalse(tailscale_missing(state, daemon))
+            state.write_text('{"tailscale": {"enabled": false}}', encoding='utf-8')
+            self.assertFalse(tailscale_missing(state, daemon))
+            state.write_text('{"tailscale": {"enabled": true}}', encoding='utf-8')
+            self.assertTrue(tailscale_missing(state, daemon))
+            daemon.write_text('', encoding='utf-8')
+            self.assertFalse(tailscale_missing(state, daemon))
+
     def test_init_primary_with_peer_pubkey_and_promote_v1_gating(self) -> None:
         paths = self._sandbox_paths()
         paths.key_path.write_text('PRIVATE-KEY\n', encoding='utf-8')

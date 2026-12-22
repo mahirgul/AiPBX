@@ -353,6 +353,7 @@ def receive_stream(stdin_buf, paths: HaPaths = HaPaths(), run_db: bool = True, r
             'standby_fenced': st['standby_fenced'],
             'fenced_units_active': st['fenced_units_active'],
             'last_sync_at': st['last_sync_at'],
+            'tailscale_missing': st['tailscale_missing'],
             'asterisk_active': _unit_is_active('asterisk.service') if run_systemctl else (st['role'] == 'primary' and not st['standby_fenced']),
             'preferred_role': str(wd_cfg.get('preferred_role') or st['role']),
             'promoted_at': int(cfg.get('promoted_at') or 0),
@@ -686,9 +687,14 @@ def evaluate_check(paths: HaPaths, probe_peer: bool = True, include_systemctl: b
                     add('fail', 'Peer standby is not fenced')
                 elif probe.get('fenced_units_active'):
                     add('fail', 'Peer standby has active fenced units running')
+                if probe.get('tailscale_missing'):
+                    add('warn', 'Tailscale is not installed on the peer, so it would lose the tailnet after a failover: run "sudo aipbx-vpn ts-install" there')
             except Exception as exc:
                 st['peer_reachable'] = False
                 add('warn', f'Peer unreachable: {exc}')
+
+    if st['tailscale_missing']:
+        add('warn', 'Tailscale is set up but not installed on this server: run "sudo aipbx-vpn ts-install"')
 
     if st['last_sync_status'] == 'failed':
         add('fail', f"Last sync failed: {st['last_sync_error'] or 'unknown error'}")
