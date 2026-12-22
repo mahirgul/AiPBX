@@ -48,29 +48,36 @@ function signalingModuleIsRunning(string $module, string $cliOutput): bool
  */
 function signalingApplyAsterisk(bool $enabled, ?callable $execCli = null): void
 {
-    $run = $execCli ?? static fn(string $cmd): array => AsteriskHelper::execCLI($cmd);
+    $run = $execCli ?? static fn(string $cmd, bool $table = false): array => AsteriskHelper::execCLI($cmd, $table);
+    $results = [];
     // res_hep reads hep.conf and its includes again; calls are not touched.
-    $run('module reload res_hep.so');
-    if (!$enabled) {
-        return;
-    }
-
-    foreach (['res_hep_pjsip.so', 'res_hep_rtcp.so'] as $module) {
-        $status = $run("module show like {$module}");
-        if (!signalingModuleIsRunning($module, (string) ($status['output'] ?? ''))) {
-            $run("module load {$module}");
+    $results[] = $run('module reload res_hep.so');
+    if ($enabled) {
+        foreach (['res_hep_pjsip.so', 'res_hep_rtcp.so'] as $module) {
+            $status = $execCli !== null
+                ? $run("module show like {$module}")
+                : $run("module show like {$module}", true);
+            $results[] = $status;
+            if (!signalingModuleIsRunning($module, (string) ($status['output'] ?? ''))) {
+                $results[] = $run("module load {$module}");
+            }
         }
     }
+    AsteriskHelper::assertReloadsOk($results, t('siptrace.field_capture'));
 }
 
 function __syncSignalingCaptureBody()
 {
     $enabled = getSystemSetting('signaling_capture', '0') === '1';
-    writePBXConf(SIGNALING_CONF, signalingCaptureConf($enabled));
     $legacy = ASTERISK_PBX_DIR . '/' . SIGNALING_LEGACY_PLUGIN_CONF;
     if (is_file($legacy)) {
         @unlink($legacy);
     }
-    signalingApplyAsterisk($enabled);
-    return true;
+    $path = ASTERISK_PBX_DIR . '/' . SIGNALING_CONF;
+    $label = t('siptrace.field_capture');
+    return writeConfWithRollback(SIGNALING_CONF, signalingCaptureConf($enabled), static function () use ($path): void {
+        $current = is_file($path) ? (string) @file_get_contents($path) : '';
+        $isEnabled = (bool) preg_match('/^\s*enabled\s*=\s*yes\s*$/mi', $current);
+        signalingApplyAsterisk($isEnabled);
+    }, $label);
 }

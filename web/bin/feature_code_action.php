@@ -3,10 +3,9 @@
 /**
  * Triggered by the dialplan after a star code (DND/call forwarding/queue
  * login-logout) (see src/sync/SyncFeatureCodes.php). DND/CF update sys_users
- * and, being embedded in the dialplan, are regenerated and reloaded with
- * syncEverything(); queue login/logout is ONLY live Asterisk state (queue
- * add/remove member), so it does not touch the dialplan and syncEverything()
- * is NOT NEEDED (avoids a needless full reload).
+ * and regenerate only the general dialplan (dispatched through www-data when
+ * invoked as user asterisk); queue login/logout is ONLY live Asterisk state
+ * (queue add/remove member), so it does not touch dialplan files.
  *
  * Usage: feature_code_action.php <dnd_toggle|cf_set|cf_cancel|queue_login|queue_logout> <extension> [target|queue_id]
  */
@@ -17,6 +16,7 @@ if (PHP_SAPI !== 'cli') {   // cron/dialplan tool; never over HTTP
 require_once dirname(__DIR__) . '/config.php';
 require_once dirname(__DIR__) . '/src/asterisk_sync.php';
 require_once dirname(__DIR__) . '/src/queue_helper.php';
+require_once dirname(__DIR__) . '/src/internal_dispatch.php';
 
 $action = $argv[1] ?? '';
 $ext = preg_replace('/[^0-9]/', '', $argv[2] ?? '');
@@ -56,23 +56,21 @@ switch ($action) {
         $needs_dialplan_sync = false;
         $target = trim($argv[3] ?? '');
         $join = ($action === 'queue_login');
+        $allQueues = ($target === '' || $target === 'all' || $target === '0');
+        $targetQueues = [];
 
-        if ($target === '' || $target === 'all' || $target === '0') {
+        if ($allQueues) {
             // No target given (*81 / *80): log in/out of ALL active queues the extension is assigned to
             $stmt = $db->query("SELECT queue_name, members_json FROM pbx_queues WHERE is_active = 1");
-            $assigned_queues = [];
             foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $q_row) {
                 $mems = json_decode($q_row['members_json'] ?? '[]', true) ?: [];
                 if (in_array((string)$ext, array_map('strval', $mems))) {
-                    $assigned_queues[] = $q_row['queue_name'];
+                    $targetQueues[] = $q_row['queue_name'];
                 }
             }
-            if (empty($assigned_queues)) {
+            if (empty($targetQueues)) {
                 fwrite(STDERR, "Extension {$ext} is not a member of any active queue\n");
                 exit(1);
-            }
-            foreach ($assigned_queues as $q_name) {
-                QueueHelper::setMembership($ext, $q_name, $join);
             }
         } else {
             // A specific queue ID, extension number or queue name was dialed (*81<no> / *80<no>)
@@ -93,14 +91,45 @@ switch ($action) {
                 fwrite(STDERR, "Extension {$ext} is a static agent in queue {$queue_name} and cannot log out\n");
                 exit(1);
             }
-            QueueHelper::setMembership($ext, $queue_name, $join);
+            $targetQueues[] = $queue_name;
         }
 
-        // On queue login or logout, close the active pause record if there is one.
-        // On logout the record stays open in static queues, since the agent is still a member there (maybe paused).
-        if (!$join && !empty(QueueHelper::staticQueuesOf($ext))) break;
-        $stmt_close_pause = $db->prepare("UPDATE cc_pause_logs SET end_time = NOW(), duration = TIMESTAMPDIFF(SECOND, start_time, NOW()), status = 'COMPLETED' WHERE agent_extension = ? AND status = 'PAUSED'");
-        $stmt_close_pause->execute([$ext]);
+        // On login, close any stale open pause BEFORE setMembership(..., true) so
+        // QueueHelper does not immediately re-pause the newly added dynamic member.
+        if ($join) {
+            $stmt_close_pause = $db->prepare("UPDATE cc_pause_logs SET end_time = NOW(), duration = TIMESTAMPDIFF(SECOND, start_time, NOW()), status = 'COMPLETED' WHERE agent_extension = ? AND status = 'PAUSED'");
+            $stmt_close_pause->execute([$ext]);
+        }
+
+        foreach ($targetQueues as $q_name) {
+            QueueHelper::setMembership($ext, $q_name, $join);
+        }
+
+        if (!$join) {
+            // Keep open pause records when the agent is still a static member or still
+            // logged into another dynamic queue (e.g. single-queue *80<id> logout).
+            if (!empty(QueueHelper::staticQueuesOf($ext))) {
+                break;
+            }
+            if (!$allQueues) {
+                $stillLoggedIn = false;
+                $qOut = [];
+                @exec('asterisk -rx ' . escapeshellarg('queue show'), $qOut);
+                $localNeedle = "Local/{$ext}@from-internal-pbx";
+                $pjsipNeedle = "PJSIP/{$ext}";
+                foreach ($qOut as $line) {
+                    if (str_contains($line, $localNeedle) || preg_match('/\b' . preg_quote($pjsipNeedle, '/') . '\b/', $line)) {
+                        $stillLoggedIn = true;
+                        break;
+                    }
+                }
+                if ($stillLoggedIn) {
+                    break;
+                }
+            }
+            $stmt_close_pause = $db->prepare("UPDATE cc_pause_logs SET end_time = NOW(), duration = TIMESTAMPDIFF(SECOND, start_time, NOW()), status = 'COMPLETED' WHERE agent_extension = ? AND status = 'PAUSED'");
+            $stmt_close_pause->execute([$ext]);
+        }
         break;
 
     case 'queue_pause':
@@ -171,10 +200,23 @@ switch ($action) {
 }
 
 if ($needs_dialplan_sync) {
+    $synced = false;
     try {
-        syncEverything();
+        if (internalDispatchIsPortalUser()) {
+            $synced = (bool) syncGeneralDialplan();
+        } else {
+            $resp = internalDispatchCall('sync_general_dialplan', ['ext' => $ext, 'action' => $action], 15);
+            $synced = !empty($resp['ok']);
+        }
     } catch (\Throwable $e) {
-        fwrite(STDERR, "syncEverything() error: " . $e->getMessage() . "\n");
+        fwrite(STDERR, "general dialplan sync error: " . $e->getMessage() . "\n");
+    }
+    if (!$synced) {
+        try {
+            markPendingSync('general_dialplan', 'feature_code', $ext, "Feature code {$action}: {$ext}", 'update', null);
+        } catch (\Throwable $e) {
+            fwrite(STDERR, "markPendingSync error: " . $e->getMessage() . "\n");
+        }
     }
 }
 exit(0);

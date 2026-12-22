@@ -48,9 +48,20 @@ function transportEditCustom(id) {
     UIHelper.openOverlayModal('transportCustomModal');
 }
 
-document.addEventListener('DOMContentLoaded', () => {
+function bindCustomProtocolListener() {
     const protoSel = document.getElementById('custom_protocol');
-    if (protoSel) {
+    if (protoSel && protoSel.dataset.protocolBound !== '1') {
+        protoSel.dataset.protocolBound = '1';
         protoSel.addEventListener('change', updateCustomProtocol);
     }
-});
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bindCustomProtocolListener);
+} else {
+    bindCustomProtocolListener();
+}
+if (!window._transportsSpaBound) {
+    window._transportsSpaBound = true;
+    document.addEventListener('spa:pageLoaded', bindCustomProtocolListener);
+}

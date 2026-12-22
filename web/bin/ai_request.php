@@ -85,10 +85,24 @@ try {
 
     if ($builtin && $caller !== '' && $transcript !== '') {
         try {
-            require_once dirname(__DIR__) . '/src/services/ai/AiMemoryService.php';
-            if (AiMemoryService::isEnabled()) {
-                $memLang = (string) ($cfg['stt_lang'] ?? MailTemplateService::systemLanguage());
-                AiMemoryService::extractAndStore('caller', $caller, $transcript, 'ai_call:' . $uuid, $memLang);
+            $memLang = (string) ($cfg['stt_lang'] ?? MailTemplateService::systemLanguage());
+            require_once dirname(__DIR__) . '/src/internal_dispatch.php';
+            if (internalDispatchIsPortalUser()) {
+                require_once dirname(__DIR__) . '/src/services/ai/AiMemoryService.php';
+                if (AiMemoryService::isEnabled()) {
+                    AiMemoryService::extractAndStore('caller', $caller, $transcript, 'ai_call:' . $uuid, $memLang);
+                }
+            } else {
+                $resp = internalDispatchCall('ai_memory', [
+                    'entity_type' => 'caller',
+                    'entity_key' => $caller,
+                    'transcript' => $transcript,
+                    'source' => 'ai_call:' . $uuid,
+                    'lang' => $memLang,
+                ], 30);
+                if ($resp === null || empty($resp['ok'])) {
+                    fwrite(STDERR, "ai_request: memory dispatch failed\n");
+                }
             }
         } catch (\Throwable $e) {
             fwrite(STDERR, 'ai_request: memory extract failed: ' . $e->getMessage() . "\n");

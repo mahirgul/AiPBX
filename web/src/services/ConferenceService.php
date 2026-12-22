@@ -4,6 +4,7 @@
  */
 
 require_once dirname(__DIR__) . '/helpers.php';
+require_once dirname(__DIR__) . '/asterisk_helper.php';
 require_once dirname(__DIR__) . '/internal_numbers.php';
 require_once dirname(__DIR__) . '/asterisk_sync.php';
 require_once dirname(__DIR__, 2) . '/modules/destinations/DestinationRegistry.php';
@@ -154,20 +155,82 @@ class ConferenceService {
         $room = preg_replace('/[^0-9]/', '', (string)$roomNumber);
         if ($room === '') return [];
 
-        @exec("asterisk -rx " . escapeshellarg("confbridge list {$room}"), $rawOutput);
+        $res = AsteriskHelper::execCLI("confbridge list {$room}", true);
+        if (empty($res['success'])) {
+            return [];
+        }
+        return self::parseLiveMembers((string)($res['output'] ?? ''));
+    }
+
+    /**
+     * Parses `confbridge list <room>` fixed-width table output using header column
+     * offsets so blank Flags/Menu columns never drop participants or shift fields.
+     *
+     * @return list<array{channel: string, flags: string, is_admin: bool, is_muted: bool, callerid: string}>
+     */
+    public static function parseLiveMembers(string $output): array {
+        $lines = preg_split('/\r?\n/', $output) ?: [];
+        $cols = null;
         $members = [];
-        foreach ($rawOutput ?: [] as $line) {
-            $line = trim($line);
-            // Format: Channel Flags User Profile Bridge Profile Menu CallerID
-            if (preg_match('/^(PJSIP\/\S+|Local\/\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(.+)$/i', $line, $m)) {
-                $members[] = [
-                    'channel' => $m[1],
-                    'flags' => $m[2],
-                    'is_admin' => (stripos($m[2], 'A') !== false),
-                    'is_muted' => (stripos($m[2], 'm') !== false),
-                    'callerid' => trim($m[6]),
-                ];
+
+        foreach ($lines as $rawLine) {
+            $line = (string)preg_replace('/\x1b\[[0-9;]*[a-zA-Z]/', '', $rawLine);
+
+            if ($cols === null) {
+                if (preg_match('/^Channel\s+Flags\s+User Profile\s+Bridge Profile\s+Menu\s+CallerID/i', $line)) {
+                    $posFlags  = stripos($line, 'Flags');
+                    $posUser   = stripos($line, 'User Profile');
+                    $posBridge = stripos($line, 'Bridge Profile');
+                    $posMenu   = stripos($line, 'Menu');
+                    $posCid    = stripos($line, 'CallerID');
+                    $posMuted  = stripos($line, 'Muted');
+                    if ($posFlags !== false && $posUser !== false && $posBridge !== false && $posMenu !== false && $posCid !== false) {
+                        $cols = [
+                            'flags'    => $posFlags,
+                            'user'     => $posUser,
+                            'bridge'   => $posBridge,
+                            'menu'     => $posMenu,
+                            'callerid' => $posCid,
+                            'muted'    => ($posMuted !== false && $posMuted > $posCid) ? $posMuted : null,
+                        ];
+                    }
+                }
+                continue;
             }
+
+            if (!preg_match('/^((?:PJSIP|Local)\/\S+)/i', $line, $cm)) {
+                continue;
+            }
+            $channel = $cm[1];
+            // A channel name longer than the header width pushes the remaining columns right by the overflow.
+            $shift = max(0, strlen($channel) - ($cols['flags'] - 1));
+
+            $slice = static function (string $row, int $start, ?int $end): string {
+                if ($start >= strlen($row)) {
+                    return '';
+                }
+                return trim($end === null ? substr($row, $start) : substr($row, $start, max(0, $end - $start)));
+            };
+
+            $flags = $slice($line, $cols['flags'] + $shift, $cols['user'] + $shift);
+            $callerid = $slice(
+                $line,
+                $cols['callerid'] + $shift,
+                $cols['muted'] !== null ? ($cols['muted'] + $shift) : null
+            );
+            $mutedCol = $cols['muted'] !== null ? $slice($line, $cols['muted'] + $shift, null) : '';
+
+            // Case-sensitive flag checks: 'A' = Admin, 'm' = muted ('M' = marked user, not muted).
+            $isAdmin = strpos($flags, 'A') !== false;
+            $isMuted = strpos($flags, 'm') !== false || strcasecmp($mutedCol, 'yes') === 0;
+
+            $members[] = [
+                'channel'  => $channel,
+                'flags'    => $flags,
+                'is_admin' => $isAdmin,
+                'is_muted' => $isMuted,
+                'callerid' => $callerid,
+            ];
         }
         return $members;
     }
@@ -177,7 +240,10 @@ class ConferenceService {
             $room = preg_replace('/[^0-9]/', '', (string)$roomNumber);
             $chan = preg_replace('/[^a-zA-Z0-9\/@_;.-]/', '', (string)$channel);
             if ($room && $chan) {
-                @exec("asterisk -rx " . escapeshellarg("confbridge kick {$room} {$chan}"));
+                $res = AsteriskHelper::execCLI("confbridge kick {$room} {$chan}");
+                if (empty($res['success'])) {
+                    throw new \Exception(trim((string)($res['output'] ?? '')) ?: t('srv_conf.err_invalid'));
+                }
                 return t('srv_conf.kicked');
             }
             throw new \Exception(t('srv_conf.err_invalid'));
@@ -190,7 +256,10 @@ class ConferenceService {
             $chan = preg_replace('/[^a-zA-Z0-9\/@_;.-]/', '', (string)$channel);
             if ($room && $chan) {
                 $cmd = $mute ? "confbridge mute {$room} {$chan}" : "confbridge unmute {$room} {$chan}";
-                @exec("asterisk -rx " . escapeshellarg($cmd));
+                $res = AsteriskHelper::execCLI($cmd);
+                if (empty($res['success'])) {
+                    throw new \Exception(trim((string)($res['output'] ?? '')) ?: t('srv_conf.err_invalid'));
+                }
                 return $mute ? t('srv_conf.muted') : t('srv_conf.unmuted');
             }
             throw new \Exception(t('srv_conf.err_invalid'));

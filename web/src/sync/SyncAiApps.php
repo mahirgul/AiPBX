@@ -114,16 +114,22 @@ function buildAiAppsDialplan(array $apps, string $key, ?bool $useAri = null): st
         $id = (int) $a['id'];
         $name = dialplanText((string) $a['title']);
         $model = AiAppService::resolveTaskBinding($id, 'tts', (string) $a['model_id'], 'tr', !AiAppService::isPrivacyCloudBlocked() && AiAppService::isScopeEnabled('cloud'));
+        $dialplanModel = $model;
+        if (str_starts_with($model, 'cloud:')) {
+            $providerType = CloudAiService::typeOf(substr($model, 6));
+            $dialplanModel = $providerType !== '' ? 'cloud:' . $providerType : '';
+        }
         $speed = number_format(max(0.5, min(2.0, (float) $a['speed'])), 2, '.', '');
         $max = max(1, min(50, (int) $a['max_concurrent']));
         $post = 'app=' . $id
             . '&key=' . $key
-            . '&model=' . rawurlencode($model)
+            . '&model=' . rawurlencode($dialplanModel)
             . '&speed=' . $speed
             . '&max=' . $max
             . '&caller=${URIENCODE(${CALLERID(num)})}'
             . '&did=${URIENCODE(${CDR(did)})}'
             . '&uniqueid=${UNIQUEID}'
+            . '&lang=${URIENCODE(${CHANNEL(language)})}'
             . '&text=' . AiAppService::dialplanEncode((string) $a['text_template'])
             . '&lookup=' . rawurlencode((string) $a['lookup_url'])
             . '&fallback=' . AiAppService::dialplanEncode((string) ($a['fallback_text'] ?? ''));
@@ -132,7 +138,7 @@ function buildAiAppsDialplan(array $apps, string $key, ?bool $useAri = null): st
         $conf .= "[aipbx-ai-app-{$id}]\n";
         $conf .= "exten => s,1,NoOp(AI application {$id}: {$name})\n";
         $conf .= " same => n,Answer()\n";
-        if ($key !== '' && $model !== '') {
+        if ($key !== '' && $dialplanModel !== '') {
             // A service that hangs must not hold the call: at most 5 s, then straight on.
             $conf .= " same => n,Set(CURLOPT(httptimeout)=5)\n";
             $conf .= " same => n,Set(AI_CALL=\${CURL(" . AI_APP_SERVICE_URL . ",{$post})})\n";
@@ -140,6 +146,7 @@ function buildAiAppsDialplan(array $apps, string $key, ?bool $useAri = null): st
             $conf .= aiAppMediaLine($id, $useAri);
         }
         $conf .= " same => n(done),NoOp(AI application {$id}: done \${AI_CALL})\n";
+        $conf .= " same => n,GotoIf(\$[\"\${AIPBX_PRE_QUEUE_Q}\" != \"\"]?aipbx-queue-resume-\${AIPBX_PRE_QUEUE_Q},s,1)\n";
         $conf .= buildDestinationLines((string) $a['dest_type'], (string) $a['dest_id']) . "\n";
         $conf .= " same => n,Hangup()\n\n";
     }
@@ -155,6 +162,7 @@ function buildAiAppsDialplan(array $apps, string $key, ?bool $useAri = null): st
             $qid = (int) $pq['id'];
             $conf .= "[aipbx-queue-resume-{$qid}]\n";
             $conf .= "exten => s,1,NoOp(Resuming queue {$qid} after Pre-Queue AI handover)\n";
+            $conf .= " same => n,Set(__AIPBX_PRE_QUEUE_Q=)\n";
             $conf .= buildDestinationLines('queue', (string) $qid) . "\n";
             $conf .= " same => n,Hangup()\n\n";
         }

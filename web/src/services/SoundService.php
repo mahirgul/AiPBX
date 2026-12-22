@@ -13,6 +13,7 @@ class SoundService {
     private const POST_DEST_DOMAINS = [
         'inbound_dialplan', 'ivrs', 'time_conditions', 'ring_groups',
         'widgets', 'parking', 'ai_apps', 'general_dialplan', 'internal_numbers',
+        'voicemail',
     ];
 
     /**
@@ -140,18 +141,10 @@ class SoundService {
                 $stmt = $db->prepare("INSERT INTO pbx_announcements (title, audio_file, post_dest_type, post_dest_id, is_active) VALUES (?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE title = VALUES(title), post_dest_type = VALUES(post_dest_type), post_dest_id = VALUES(post_dest_id), is_active = VALUES(is_active)");
                 $stmt->execute([$title, $audio_file, $post_type, $post_id, $is_active]);
 
-                // The 'announcement' branch of buildDestinationLines() and
-                // pbx_hangup_actions read this table when generating the inbound
-                // route/IVR/time condition — one announcement can affect all
-                // three domains AT ONCE, so each gets its own mark.
-                if ($post_changed) {
-                    self::markPostDestChanged($existing_id > 0 ? $existing_id : $sound_name, $title, 'update');
-                } else {
-                    $uid = $_SESSION['user_id'] ?? null;
-                    markPendingSync('inbound_dialplan', 'announcement', $sound_name, "Announcement: {$title}", 'create', $uid);
-                    markPendingSync('ivrs', 'announcement', $sound_name, "Announcement: {$title}", 'create', $uid);
-                    markPendingSync('time_conditions', 'announcement', $sound_name, "Announcement: {$title}", 'create', $uid);
-                }
+                // Announcements are inlined via buildDestinationLines('announcement'),
+                // pbx_hangup_actions, and voicemail blast greetings across all routing domains.
+                $entityId = $existing_id > 0 ? $existing_id : $sound_name;
+                self::markPostDestChanged($entityId, $title, $existing_id > 0 ? 'update' : 'create');
 
                 return sprintf(t('srv_sound.uploaded'), $sound_name);
             } else {
@@ -196,20 +189,7 @@ class SoundService {
                 $fields['post_dest_id'] = $post[1];
             }
             DBHelper::update('pbx_announcements', $fields, 'id', $anc_id);
-            $uid = $_SESSION['user_id'] ?? null;
-            if ($post_changed) {
-                self::markPostDestChanged($anc_id, $title, 'update');
-            } else {
-                markPendingSync('inbound_dialplan', 'announcement', $anc_id, "Announcement: {$title}", 'update', $uid);
-                markPendingSync('ivrs', 'announcement', $anc_id, "Announcement: {$title}", 'update', $uid);
-                markPendingSync('time_conditions', 'announcement', $anc_id, "Announcement: {$title}", 'update', $uid);
-                // When a number was added, changed or removed, the internal targets context must be rebuilt too.
-                if ($internal_number !== $old_number) {
-                    markPendingSync('internal_numbers', 'announcement', $anc_id,
-                        "Internal number: " . ($internal_number !== '' ? $internal_number : 'removed'),
-                        'update', $uid);
-                }
-            }
+            self::markPostDestChanged($anc_id, $title, 'update');
             $msg = sprintf(t('srv_sound.title_updated'), $title);
 
             if (self::uploadedFile($files, 'audio_file') !== null) {
@@ -268,14 +248,7 @@ class SoundService {
                 $file_path = $custom_dir . '/' . str_replace('custom/', '', $anc['audio_file']) . '.wav';
                 FileHelper::deleteFile($file_path);
                 DBHelper::delete('pbx_announcements', 'id', $anc_id);
-                $uid = $_SESSION['user_id'] ?? null;
-                markPendingSync('inbound_dialplan', 'announcement', $anc_id, "Announcement: " . ($anc['audio_file'] ?? $anc_id) . " (deleted)", 'delete', $uid);
-                markPendingSync('ivrs', 'announcement', $anc_id, "Announcement: " . ($anc['audio_file'] ?? $anc_id) . " (deleted)", 'delete', $uid);
-                markPendingSync('time_conditions', 'announcement', $anc_id, "Announcement: " . ($anc['audio_file'] ?? $anc_id) . " (deleted)", 'delete', $uid);
-                if (!empty($removed_number)) {
-                    markPendingSync('internal_numbers', 'announcement', $anc_id,
-                        "Internal number removed: {$removed_number}", 'delete', $uid);
-                }
+                self::markPostDestChanged($anc_id, (string) ($anc['audio_file'] ?? $anc_id) . ' (deleted)', 'delete');
                 return t('srv_sound.deleted');
             }
             throw new \Exception(t('srv_sound.err_not_found'));

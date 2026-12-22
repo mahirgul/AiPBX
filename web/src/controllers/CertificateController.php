@@ -34,7 +34,7 @@ class CertificateController extends BaseController
                 $probeTarget = (string) ($_POST['probe_target'] ?? 'web');
                 $portalPort = max(1, min(65535, (int) getSystemSetting('portal_https_port', '443')));
                 [$probePort, $probeAlpn] = match ($probeTarget) {
-                    'turns' => [$portalPort, 'stun.turn'],
+                    'turns' => [443, 'stun.turn'],
                     'coturn' => [5349, ''],
                     default => [$portalPort, 'http/1.1'],
                 };

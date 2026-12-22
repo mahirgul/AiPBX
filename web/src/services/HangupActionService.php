@@ -6,6 +6,20 @@ require_once dirname(__DIR__, 2) . '/modules/destinations/DestinationRegistry.ph
  */
 
 class HangupActionService {
+    /** Every routing domain whose generator calls buildDestinationLines('hangup'). */
+    private const DEST_DOMAINS = [
+        'inbound_dialplan', 'ivrs', 'time_conditions', 'ring_groups',
+        'widgets', 'parking', 'ai_apps', 'general_dialplan', 'internal_numbers',
+    ];
+
+    private static function markDestinationsPending($actionId, string $label, string $action): void
+    {
+        $uid = $_SESSION['user_id'] ?? null;
+        foreach (self::DEST_DOMAINS as $domain) {
+            markPendingSync($domain, 'hangup_action', $actionId, $label, $action, $uid);
+        }
+    }
+
     public static function saveHangupAction($data) {
         return PBXHelper::handleAction($data['csrf_token'] ?? '', function () use ($data) {
             $action_id = intval($data['hangup_id'] ?? 0);
@@ -35,22 +49,10 @@ class HangupActionService {
                 $stmt->execute([$action_key, $title, $action_type, $announcement_id, $number_column]);
                 $action_id = $db->lastInsertId();
             }
-            // The 'hangup' branch of buildDestinationLines() reads this table
-            // when generating the inbound route/IVR/time condition/queue
-            // fallback — all three domains are affected AT ONCE, so each gets its
-            // own mark (so the bug found in the 2026-08-21 audit does not repeat
-            // in the deferred system).
-            $uid = $_SESSION['user_id'] ?? null;
+            // The 'hangup' branch of buildDestinationLines() reads this table across
+            // every routing domain (and SyncInternalNumbers for direct hangup numbers).
             $action = $is_new ? 'create' : 'update';
-            markPendingSync('inbound_dialplan', 'hangup_action', $action_id, "Hangup action: {$title}", $action, $uid);
-            markPendingSync('ivrs', 'hangup_action', $action_id, "Hangup action: {$title}", $action, $uid);
-            markPendingSync('time_conditions', 'hangup_action', $action_id, "Hangup action: {$title}", $action, $uid);
-            // When a number was added, changed or removed, the internal targets context must be rebuilt too.
-            if ($internal_number !== $old_number) {
-                markPendingSync('internal_numbers', 'hangup_action', $action_id,
-                    "Internal number: " . ($internal_number !== '' ? $internal_number : 'removed'),
-                    'update', $uid);
-            }
+            self::markDestinationsPending($action_id, "Hangup action: {$title}", $action);
             return sprintf(t('srv_hangup.saved'), $title);
         });
     }
@@ -71,15 +73,8 @@ class HangupActionService {
                 $removed_number = (string) (DBHelper::fetchColumn("SELECT internal_number FROM pbx_hangup_actions WHERE id = ?", [$action_id]) ?? '');
                 $stmt = $db->prepare("DELETE FROM pbx_hangup_actions WHERE id = ? AND action_key NOT IN ('hangup', 'busy', 'congestion')");
                 $stmt->execute([$action_id]);
-                $uid = $_SESSION['user_id'] ?? null;
                 $label = "Hangup action: " . ($title ?: $action_id) . " (deleted)";
-                markPendingSync('inbound_dialplan', 'hangup_action', $action_id, $label, 'delete', $uid);
-                markPendingSync('ivrs', 'hangup_action', $action_id, $label, 'delete', $uid);
-                markPendingSync('time_conditions', 'hangup_action', $action_id, $label, 'delete', $uid);
-                if ($removed_number !== '') {
-                    markPendingSync('internal_numbers', 'hangup_action', $action_id,
-                        "Internal number removed: {$removed_number}", 'delete', $uid);
-                }
+                self::markDestinationsPending($action_id, $label, 'delete');
                 return t('srv_hangup.deleted');
             }
             return '';

@@ -185,8 +185,9 @@ $filter_url = function (array $override) {
                         </td>
                     </tr>
                 <?php else: ?>
-                    <?php foreach ($cdrs as $c):
-                        $has_rec = (!empty($c['recording_path']) && (str_starts_with($c['recording_path'], 's3:') || file_exists($c['recording_path'])));
+                    <?php require_once dirname(__DIR__, 3) . '/src/services/RecordingStorage.php';
+                    foreach ($cdrs as $c):
+                        $has_rec = (!empty($c['recording_path']) && (RecordingStorage::isRemote($c['recording_path']) || file_exists($c['recording_path'])));
                         $is_own = (!empty($user_ext) && ($c['agent_extension'] === $user_ext || $c['caller_num'] === $user_ext));
                         $can_listen_row = ($can_listen_all || $is_own);
 
@@ -425,7 +426,7 @@ $filter_url = function (array $override) {
                                         <div class="u-relative u-pl-24 u-ml-8 u-border-left-2-dashed-border-color">
                                             <?php foreach ($c['legs'] as $leg):
                                                 $info = $leg['leg_info'];
-                                                $legHasRec = (!empty($leg['userfield']) && (str_starts_with($leg['userfield'], 's3:') || file_exists($leg['userfield'])));
+                                                $legHasRec = (!empty($leg['userfield']) && (RecordingStorage::isRemote($leg['userfield']) || file_exists($leg['userfield'])));
                                                 $legTime = formatTime($leg['calldate'], true);
                                                 $isAnsweredLeg = ($leg['disposition'] === 'ANSWERED');
                                                 $nodeColor = $isAnsweredLeg ? 'var(--success)' : ($leg['disposition'] === 'BUSY' ? 'var(--info)' : 'var(--warning)');

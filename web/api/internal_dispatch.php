@@ -1,0 +1,119 @@
+<?php
+/**
+ * Local-only internal dispatcher executed under Apache (`www-data`) for
+ * Asterisk-triggered CLI scripts (`bin/feature_code_action.php`,
+ * `bin/push_dispatcher.php`, `bin/voicemail_notify.php`, `bin/ai_request.php`)
+ * that run as user `asterisk` and cannot read `www-data` secrets or write
+ * generated Asterisk configs.
+ */
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/../config.php';
+require_once __DIR__ . '/../src/internal_dispatch.php';
+
+header('Content-Type: application/json; charset=utf-8');
+
+$local = in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true)
+    && empty($_SERVER['HTTP_X_FORWARDED_FOR'])
+    && empty($_SERVER['HTTP_X_FORWARDED_HOST']);
+
+$token = (string) ($_SERVER['HTTP_X_AIPBX_INTERNAL'] ?? '');
+if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !$local) {
+    http_response_code(403);
+    echo '{"ok":false}';
+    exit;
+}
+
+try {
+    $expected = internalDispatchToken();
+} catch (\Throwable $e) {
+    http_response_code(500);
+    echo '{"ok":false}';
+    exit;
+}
+
+if (!hash_equals($expected, $token)) {
+    http_response_code(403);
+    echo '{"ok":false}';
+    exit;
+}
+
+$raw = (string) file_get_contents('php://input');
+$req = json_decode($raw, true);
+if (!is_array($req)) {
+    http_response_code(400);
+    echo '{"ok":false,"error":"invalid_json"}';
+    exit;
+}
+
+$action = (string) ($req['action'] ?? '');
+$payload = is_array($req['payload'] ?? null) ? $req['payload'] : [];
+
+try {
+    switch ($action) {
+        case 'push':
+            $ext = preg_replace('/[^0-9]/', '', (string) ($payload['ext'] ?? ''));
+            $data = is_array($payload['data'] ?? null) ? $payload['data'] : [];
+            $pushAction = (string) ($data['action'] ?? '');
+            if ($ext === '' || !in_array($pushAction, ['incoming_call', 'voicemail'], true)) {
+                http_response_code(400);
+                echo '{"ok":false,"error":"invalid_push"}';
+                exit;
+            }
+            $allowedKeys = ['action', 'caller_id', 'caller_name', 'timestamp', 'title', 'body', 'caller', 'duration', 'new_count', 'text'];
+            $cleanData = [];
+            foreach ($allowedKeys as $k) {
+                if (isset($data[$k]) && (is_string($data[$k]) || is_numeric($data[$k]))) {
+                    $cleanData[$k] = mb_substr((string) $data[$k], 0, 1000);
+                }
+            }
+            require_once __DIR__ . '/../src/services/push/PushService.php';
+            if (!\App\Services\Push\PushService::isEnabled()) {
+                echo json_encode(['ok' => true, 'disabled' => true], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+            $provider = \App\Services\Push\PushService::getProvider();
+            if (!$provider->isConfigured()) {
+                echo json_encode(['ok' => true, 'disabled' => true], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+            $result = $provider->sendToExtension($ext, $cleanData);
+            echo json_encode(['ok' => true, 'result' => is_array($result) ? $result : []], JSON_UNESCAPED_UNICODE);
+            exit;
+
+        case 'ai_memory':
+            $entityType = (string) ($payload['entity_type'] ?? '');
+            $entityKey = mb_substr(trim((string) ($payload['entity_key'] ?? '')), 0, 40);
+            $transcript = mb_substr((string) ($payload['transcript'] ?? ''), 0, 32000);
+            $source = (string) ($payload['source'] ?? '');
+            $lang = preg_replace('/[^a-z]/', '', strtolower((string) ($payload['lang'] ?? 'tr'))) ?: 'tr';
+            if ($entityType !== 'caller' || $entityKey === '' || $transcript === '' || !preg_match('/^ai_call:[0-9a-f-]{36}$/', $source)) {
+                http_response_code(400);
+                echo '{"ok":false,"error":"invalid_memory"}';
+                exit;
+            }
+            require_once __DIR__ . '/../src/services/ai/AiMemoryService.php';
+            if (AiMemoryService::isEnabled()) {
+                AiMemoryService::extractAndStore($entityType, $entityKey, $transcript, $source, $lang);
+            }
+            echo '{"ok":true}';
+            exit;
+
+        case 'sync_general_dialplan':
+            require_once __DIR__ . '/../src/asterisk_sync.php';
+            $ok = (bool) syncGeneralDialplan();
+            echo json_encode(['ok' => $ok], JSON_UNESCAPED_UNICODE);
+            exit;
+
+        default:
+            http_response_code(400);
+            echo '{"ok":false,"error":"unknown_action"}';
+            exit;
+    }
+} catch (\Throwable $e) {
+    error_log('internal_dispatch [' . $action . ']: ' . $e->getMessage());
+    http_response_code(500);
+    echo json_encode(['ok' => false, 'error' => 'dispatch_failed'], JSON_UNESCAPED_UNICODE);
+    exit;
+}

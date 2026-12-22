@@ -123,8 +123,17 @@ final class PjsipTransportTest extends TestCase
 
     public function testTlsMethodIsConfigurable(): void
     {
-        $conf = $this->generate(['tls_method' => 'tlsv1_2,tlsv1_3']);
-        $this->assertStringContainsString("method=tlsv1_2,tlsv1_3\n", $this->block($conf, 'transport-tls'));
+        $conf = $this->generate(['tls_method' => 'default']);
+        $this->assertStringContainsString("method=default\n", $this->block($conf, 'transport-tls'));
+
+        $confTls13 = $this->generate(['tls_method' => 'tlsv1_3']);
+        $this->assertStringContainsString("method=tlsv1_3\n", $this->block($confTls13, 'transport-tls'));
+
+        // Legacy comma-separated DB rows map to Asterisk-valid method=default.
+        $confLegacy = $this->generate(['tls_method' => 'tlsv1_2,tlsv1_3']);
+        $tlsLegacy = $this->block($confLegacy, 'transport-tls');
+        $this->assertStringContainsString("method=default\n", $tlsLegacy);
+        $this->assertStringNotContainsString('method=tlsv1_2,tlsv1_3', $tlsLegacy);
     }
 
     public function testDomainAppliesToTlsOnly(): void
@@ -182,7 +191,7 @@ final class PjsipTransportTest extends TestCase
             'pjsip_udp_port'   => '5060',
             'pjsip_tls_port'   => '5062',
             'pjsip_tls_domain' => 'sip-tls.example.org',
-            'pjsip_tls_method' => 'tlsv1_2,tlsv1_3',
+            'pjsip_tls_method' => 'default',
         ];
 
         $res = AsteriskSettingsService::saveSettings($post);
@@ -190,7 +199,7 @@ final class PjsipTransportTest extends TestCase
 
         $this->assertSame('5062', getSystemSetting('pjsip_tls_port'));
         $this->assertSame('sip-tls.example.org', getSystemSetting('pjsip_tls_domain'));
-        $this->assertSame('tlsv1_2,tlsv1_3', getSystemSetting('pjsip_tls_method'));
+        $this->assertSame('default', getSystemSetting('pjsip_tls_method'));
 
         $stmt = $this->db->prepare('SELECT data FROM pjsipsettings WHERE keyword = ?');
         $stmt->execute(['tls_bindport']);
@@ -200,7 +209,14 @@ final class PjsipTransportTest extends TestCase
         $this->assertSame('sip-tls.example.org', $stmt->fetchColumn());
 
         $stmt->execute(['tls_method']);
-        $this->assertSame('tlsv1_2,tlsv1_3', $stmt->fetchColumn());
+        $this->assertSame('default', $stmt->fetchColumn());
+
+        // Legacy POST payloads using "tlsv1_2,tlsv1_3" are normalised to "default".
+        $legacyRes = AsteriskSettingsService::saveSettings(['pjsip_tls_method' => 'tlsv1_2,tlsv1_3'] + $post);
+        $this->assertTrue($legacyRes['success'], 'legacy saveSettings failed: ' . ($legacyRes['error'] ?? ''));
+        $this->assertSame('default', getSystemSetting('pjsip_tls_method'));
+        $stmt->execute(['tls_method']);
+        $this->assertSame('default', $stmt->fetchColumn());
     }
 
     public function testGeneralSaveValidatesAndStoresPjsipPortsAndAddressesTogether(): void

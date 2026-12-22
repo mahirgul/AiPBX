@@ -241,8 +241,11 @@ final class CallQualityService
             }
         }
         foreach ([$sip['from_uri'], $sip['to_uri']] as $uri) {
-            if (preg_match('/^(?:"[^"]*"\s*)?<?sips?:([^@;>]+)@/i', trim((string) $uri), $m) && isset($exts[$m[1]])) {
-                return ['extension', $m[1]];
+            if (preg_match('/^(?:"[^"]*"\s*<|[^<"]*<)?sips?:([^@;>\s]+)@/i', trim((string) $uri), $m)) {
+                $user = preg_replace('/-(?:mob-webrtc|webrtc|sip)$/i', '', $m[1]);
+                if ($user !== null && isset($exts[$user])) {
+                    return ['extension', $user];
+                }
             }
         }
         return ['other', $remote];

@@ -157,7 +157,7 @@ final class PrivacyDataSubjectHelper
                 if ($delete) {
                     // Recording retention is independent of CDR retention. Keep only the
                     // anonymized CDR and its storage reference until the worker removes it.
-                    $unconfirmed = $recDays > 0 ? "AND LOCATE(?, userfield) <> 1 AND userfield NOT LIKE 's3:recordings/%'" : '';
+                    $unconfirmed = $recDays > 0 ? "AND LOCATE(?, userfield) <> 1 AND userfield NOT LIKE 's3:recordings/%' AND userfield NOT LIKE 'sftp:recordings/%'" : '';
                     $stmt = $db->prepare("DELETE FROM asteriskcdr WHERE calldate < DATE_SUB(NOW(), INTERVAL ? DAY)
                         AND NOT EXISTS (SELECT 1 FROM privacy_recording_removals WHERE path_hash = SHA2(asteriskcdr.userfield, 256))
                         {$unconfirmed}");

@@ -154,7 +154,7 @@ class ParkingService
     public static function liveParkedCalls(): array
     {
         try {
-            $res = AsteriskHelper::execCLI('parking show default');
+            $res = AsteriskHelper::execCLI('parking show default', true);
             return self::parseParkedCalls(!empty($res['success']) ? (string) ($res['output'] ?? '') : '');
         } catch (\Throwable $e) {
             return [];

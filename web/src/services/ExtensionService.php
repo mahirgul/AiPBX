@@ -83,8 +83,9 @@ class ExtensionService {
             // made it impossible to turn the box off (#2). A caller that does
             // not send a switch keeps the stored value (new extension: on).
             $current = $user_id > 0
-                ? ($db->query('SELECT voicemail_enabled, voicemail_email_notify, voicemail_attach_audio FROM sys_users WHERE id = ' . $user_id)->fetch(PDO::FETCH_ASSOC) ?: [])
+                ? ($db->query('SELECT voicemail_enabled, voicemail_email_notify, voicemail_attach_audio, outbound_group FROM sys_users WHERE id = ' . $user_id)->fetch(PDO::FETCH_ASSOC) ?: [])
                 : [];
+            $old_outbound_group = (int) ($current['outbound_group'] ?? 1);
             $vmSwitch = fn(string $k): int => isset($data[$k]) ? (intval($data[$k]) ? 1 : 0) : (int)($current[$k] ?? 1);
             $voicemail_enabled = $vmSwitch('voicemail_enabled');
             $voicemail_email_notify = $vmSwitch('voicemail_email_notify');
@@ -197,6 +198,9 @@ class ExtensionService {
                 }
                 markPendingSync('extensions', 'extension', $extension, "Extension: {$extension} ({$full_name})", 'update', $_SESSION['user_id'] ?? null);
                 markPendingSync('general_dialplan', 'general_dialplan', 'dialplan', "Extension dialplan ({$extension})", 'update', $_SESSION['user_id'] ?? null);
+                if ($outbound_group > 1 || $outbound_group !== $old_outbound_group) {
+                    markPendingSync('outbound_dialplan', 'extension', $extension, "Extension outbound group ({$extension})", 'update', $_SESSION['user_id'] ?? null);
+                }
                 markPendingSync('ivrs', 'ivrs', 'all', "IVR direct extension dialing ({$extension})", 'update', $_SESSION['user_id'] ?? null);
                 markPendingSync('voicemail', 'voicemail', 'all', "Voicemail ({$extension})", 'update', $_SESSION['user_id'] ?? null);
                 markPendingSync('permissions', 'permissions', 'all', "Permission groups ({$extension})", 'update', $_SESSION['user_id'] ?? null);
@@ -253,6 +257,9 @@ class ExtensionService {
                 }
                 markPendingSync('extensions', 'extension', $extension, "Extension: {$extension} ({$full_name})", 'create', $_SESSION['user_id'] ?? null);
                 markPendingSync('general_dialplan', 'general_dialplan', 'dialplan', "Extension dialplan ({$extension})", 'update', $_SESSION['user_id'] ?? null);
+                if ($outbound_group > 1) {
+                    markPendingSync('outbound_dialplan', 'extension', $extension, "Extension outbound group ({$extension})", 'create', $_SESSION['user_id'] ?? null);
+                }
                 markPendingSync('ivrs', 'ivrs', 'all', "IVR direct extension dialing ({$extension})", 'update', $_SESSION['user_id'] ?? null);
                 markPendingSync('voicemail', 'voicemail', 'all', "Voicemail ({$extension})", 'update', $_SESSION['user_id'] ?? null);
                 markPendingSync('permissions', 'permissions', 'all', "Permission groups ({$extension})", 'update', $_SESSION['user_id'] ?? null);

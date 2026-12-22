@@ -54,7 +54,8 @@ function dynamicRoutingCondition(array $rule): string
         case 'exact':
             return '$["${DR_VALUE}" = "' . $v . '"]';
         case 'prefix':
-            return '$["${DR_VALUE:0:' . mb_strlen($v) . '}" = "' . $v . '"]';
+            // Asterisk ${VAR:0:N} slices by byte count, not UTF-8 code points.
+            return '$["${DR_VALUE:0:' . strlen($v) . '}" = "' . $v . '"]';
         case 'range':
             $to = (string) ($rule['value2'] ?? '');
             return '$["${DR_NUM}" != "nan" & ${DR_NUM} >= ' . $v . ' & ${DR_NUM} <= ' . $to . ']';
@@ -154,7 +155,9 @@ function buildIvrDataStepDialplanBlock(array $step): string
         $c .= " same => n,Set(__AIPBX_VERIFIED_CUSTOMER_ID=\${DR_VALUE})\n";
     }
     if (!empty($step['cdr_write'])) {
+        $c .= " same => n,GotoIf(\$[\"\${MIXMONITOR_FILENAME}\" != \"\"]?dr_cdr_skip_{$id})\n";
         $c .= " same => n,Set(CDR(userfield)=DR:{$id}=\${DR_VALUE})\n";
+        $c .= " same => n(dr_cdr_skip_{$id}),NoOp()\n";
     }
 
     // 2b. Optional spoken result (SayNumber / SayDigits / AI TTS)
@@ -165,16 +168,19 @@ function buildIvrDataStepDialplanBlock(array $step): string
     } elseif ($sayMode === 'digits') {
         $c .= " same => n,Answer()\n";
         $c .= " same => n,SayDigits(\${DR_VALUE})\n";
-    } elseif ($sayMode === 'tts' && defined('AI_APP_SERVICE_URL') && defined('AI_APP_AUDIOSOCKET')) {
-        $ttsKey = is_readable('/etc/aipbx/ai.token') ? trim((string) @file_get_contents('/etc/aipbx/ai.token')) : '';
-        $ttsModel = AiAppService::resolveTaskBinding(0, 'tts', '', 'tr', !AiAppService::isPrivacyCloudBlocked() && AiAppService::isScopeEnabled('cloud'));
+    } elseif ($sayMode === 'tts') {
+        $ttsKey = AiAppService::dialplanKey();
+        $ttsModel = dynamicRoutingTtsModel($step);
         if ($ttsKey !== '' && $ttsModel !== '') {
+            $aiUrl = defined('AI_APP_SERVICE_URL') ? AI_APP_SERVICE_URL : 'http://127.0.0.1:8790/v1/calls/start';
+            $aiAudio = defined('AI_APP_AUDIOSOCKET') ? AI_APP_AUDIOSOCKET : '127.0.0.1:8791';
+            $drAppId = min(1000000, 900000 + max(1, $id));
             $sayTpl = trim((string) ($step['say_template'] ?? '')) ?: '{value}';
             $sayExpr = dynamicRoutingExpr($sayTpl, $prefix);
             $c .= " same => n,Answer()\n";
             $c .= " same => n,Set(CURLOPT(httptimeout)=5)\n";
-            $c .= " same => n,Set(DR_TTS_CALL=\${CURL(" . AI_APP_SERVICE_URL . ',app=0&key=' . $ttsKey . '&model=' . rawurlencode($ttsModel) . '&speed=1.00&max=10&caller=${URIENCODE(${CALLERID(num)})}&did=${URIENCODE(${CDR(did)})}&uniqueid=${UNIQUEID}&text=${URIENCODE(' . $sayExpr . ")})})\n";
-            $c .= " same => n,ExecIf(\$[\"\${LEN(\${DR_TTS_CALL})}\" = \"36\"]?AudioSocket(\${DR_TTS_CALL}," . AI_APP_AUDIOSOCKET . "))\n";
+            $c .= " same => n,Set(DR_TTS_CALL=\${CURL({$aiUrl},app={$drAppId}&key={$ttsKey}&model=" . rawurlencode($ttsModel) . '&speed=1.00&max=10&caller=${URIENCODE(${CALLERID(num)})}&did=${URIENCODE(${CDR(did)})}&uniqueid=${UNIQUEID}&text=${URIENCODE(' . $sayExpr . ")})})\n";
+            $c .= " same => n,ExecIf(\$[\"\${LEN(\${DR_TTS_CALL})}\" = \"36\"]?AudioSocket(\${DR_TTS_CALL},{$aiAudio}))\n";
         }
     }
 
@@ -248,14 +254,54 @@ function buildIvrDataStepDialplanBlock(array $step): string
     return $c;
 }
 
-function syncIvrDataSteps(): bool
+/**
+ * Resolves an explicit local TTS voice ID for Dynamic Routing `say_mode = 'tts'`.
+ * Never resolves cloud accounts (no app credential principal exists for data steps).
+ *
+ * @param array<string, mixed> $step
+ */
+function dynamicRoutingTtsModel(array $step): string
 {
-    return withSyncLock('ivr_data_steps', '__syncIvrDataStepsBody');
+    if (!AiAppService::isScopeEnabled('local')) {
+        return '';
+    }
+    $candidates = [];
+    $explicit = trim((string) ($step['say_voice'] ?? ''));
+    if ($explicit !== '') {
+        $candidates[] = $explicit;
+    }
+    require_once dirname(__DIR__) . '/services/ai/AiBindingService.php';
+    foreach (['dynamic_routing', 'ai_tts'] as $feature) {
+        $bound = AiBindingService::resolve($feature, 'tts');
+        if (is_string($bound) && $bound !== '' && !str_starts_with($bound, 'cloud:')) {
+            $candidates[] = $bound;
+        }
+    }
+    foreach ($candidates as $raw) {
+        $resolved = AiAppService::resolveTaskBinding(0, 'tts', $raw, 'tr', false);
+        if ($resolved !== '') {
+            return $resolved;
+        }
+    }
+    try {
+        $voices = AiAppService::voiceModels();
+        foreach (['ready', 'installed', 'loading'] as $wantedState) {
+            foreach ($voices as $m) {
+                if (($m['state'] ?? '') === $wantedState && !empty($m['id'])) {
+                    $resolved = AiAppService::resolveTaskBinding(0, 'tts', (string) $m['id'], 'tr', false);
+                    if ($resolved !== '') {
+                        return $resolved;
+                    }
+                }
+            }
+        }
+    } catch (\Throwable $e) {
+    }
+    return '';
 }
 
-function __syncIvrDataStepsBody(): bool
+function buildIvrDataStepsConf(PDO $db): string
 {
-    $db = getDB();
     $steps = $db->query('SELECT * FROM pbx_ivr_data_steps WHERE is_active = 1 ORDER BY id ASC')->fetchAll(PDO::FETCH_ASSOC);
 
     $conf = "; ==========================================================\n";
@@ -265,6 +311,17 @@ function __syncIvrDataStepsBody(): bool
     foreach ($steps as $s) {
         $conf .= buildIvrDataStepDialplanBlock($s);
     }
+    return $conf;
+}
+
+function syncIvrDataSteps(): bool
+{
+    return withSyncLock('ivr_data_steps', '__syncIvrDataStepsBody');
+}
+
+function __syncIvrDataStepsBody(): bool
+{
+    $conf = buildIvrDataStepsConf(getDB());
 
     return writeConfWithRollback('extensions_ivrdata.conf', $conf, function () {
         AsteriskHelper::assertReloadsOk([AsteriskHelper::reloadDialplan()], t('sync.ctx_ivr_data'));

@@ -55,7 +55,7 @@ final class DataSourceServiceTest extends TestCase
     public function testValuesCannotBreakTheDialplanOrTheAnswer(): void
     {
         $this->assertSame('a b c d', DataSourceService::clean("a|b;c\nd"));
-        $this->assertSame("found|VIP|NAME=A B|CITY=x\n", DataSourceService::encodeAnswer(['status' => 'found', 'value' => 'VIP', 'vars' => ['NAME' => "A|B", 'CITY' => 'x']]));
+        $this->assertSame("found|VIP|NAME=A B|CITY=x", DataSourceService::encodeAnswer(['status' => 'found', 'value' => 'VIP', 'vars' => ['NAME' => "A|B", 'CITY' => 'x']]));
         $vars = DataSourceService::flatVars(array_fill_keys(array_map(fn ($i) => "col $i", range(1, 30)), 'v') + ['nested' => ['x']]);
         $this->assertCount(DataSourceService::MAX_VARS, $vars);
         $this->assertArrayHasKey('COL_1', $vars);

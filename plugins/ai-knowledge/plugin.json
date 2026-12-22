@@ -18,6 +18,7 @@
         "ai:read"
     ],
     "hooks": {
+        "sync_domain": "ai_apps",
         "admin_page": {
             "route": "/ai-knowledge",
             "group": "ai"

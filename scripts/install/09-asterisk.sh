@@ -88,11 +88,20 @@ fi
 # on the next reload, so no restart is needed; a file that is not there yet is simply skipped.
 # PBX -> Custom Configs writes pbx/<file>_custom.conf, pulled in the same way, after it.
 for f in rtp features queues voicemail musiconhold cdr logger manager udptl indications confbridge; do
-    [[ -f "/etc/asterisk/$f.conf" ]] || continue
-    grep -q "pbx/user_$f.conf" "/etc/asterisk/$f.conf" \
-        || printf '\n#tryinclude "pbx/user_%s.conf"\n' "$f" >> "/etc/asterisk/$f.conf"
-    grep -q "pbx/${f}_custom.conf" "/etc/asterisk/$f.conf" \
-        || printf '#tryinclude "pbx/%s_custom.conf"\n' "$f" >> "/etc/asterisk/$f.conf"
+    conf="/etc/asterisk/$f.conf"
+    [[ -f "$conf" ]] || continue
+    user_inc="#tryinclude \"pbx/user_${f}.conf\""
+    custom_inc="#tryinclude \"pbx/${f}_custom.conf\""
+    user_line="$(grep -nFx "$user_inc" "$conf" | head -n1 | cut -d: -f1 || true)"
+    custom_line="$(grep -nFx "$custom_inc" "$conf" | head -n1 | cut -d: -f1 || true)"
+    user_cnt="$(grep -cFx "$user_inc" "$conf" || true)"
+    custom_cnt="$(grep -cFx "$custom_inc" "$conf" || true)"
+    if [[ "$user_cnt" -eq 1 && "$custom_cnt" -eq 1 && -n "$user_line" && -n "$custom_line" && "$user_line" -lt "$custom_line" ]]; then
+        continue
+    fi
+    # Ensure pbx/user_<file>.conf is always included before pbx/<file>_custom.conf without duplicates.
+    sed -i -E "\~^#tryinclude \"pbx/(user_${f}|${f}_custom)\.conf\"$~d" "$conf"
+    printf '\n%s\n%s\n' "$user_inc" "$custom_inc" >> "$conf"
 done
 
 # Install Asterisk Sound Prompts (Turkish & WebRTC/IVR custom sounds)

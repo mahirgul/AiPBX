@@ -22,13 +22,15 @@ if ($action === 'login') {
         $target_q = trim($_POST['queue_name'] ?? '');
         $queues_to_join = (!empty($target_q) && in_array($target_q, $assigned)) ? [$target_q] : $assigned;
 
+        // Close any lingering active break logs BEFORE setMembership() so newly joined dynamic queues start unpaused in Asterisk.
+        withAgentPauseLock($db, $user_ext, function() use ($db, $user_ext) {
+            $stmt = $db->prepare("UPDATE cc_pause_logs SET end_time = NOW(), duration = TIMESTAMPDIFF(SECOND, start_time, NOW()), status = 'COMPLETED' WHERE agent_extension = ? AND status = 'PAUSED'");
+            $stmt->execute([$user_ext]);
+        });
+
         foreach ($queues_to_join as $qn) {
             QueueHelper::setMembership($user_ext, $qn, true);
         }
-
-        // Close any lingering active break logs
-        $stmt = $db->prepare("UPDATE cc_pause_logs SET end_time = NOW(), duration = TIMESTAMPDIFF(SECOND, start_time, NOW()), status = 'COMPLETED' WHERE agent_extension = ? AND status = 'PAUSED'");
-        $stmt->execute([$user_ext]);
     }
     echo json_encode(['success' => true, 'message' => t('api_cc.logged_in')]);
     exit;
@@ -222,7 +224,8 @@ if ($action === 'auto_login') {
             // Static members are always in the queue; dynamic members auto-login if in last_queues (or last_queues is empty)
             if ($is_assigned && ($is_static || empty($last_queues) || in_array($q_name, $last_queues))) {
                 if (!$is_static) {
-                    @exec("asterisk -rx " . escapeshellarg("queue add member Local/$user_ext@from-internal-pbx/n to $q_name penalty 0 as \"Agent $user_ext\" state_interface hint:$user_ext@from-internal-pbx"), $out);
+                    $penalty = QueueHelper::memberLevel($user_ext, $q_name);
+                    @exec("asterisk -rx " . escapeshellarg("queue add member Local/$user_ext@from-internal-pbx/n to $q_name penalty {$penalty} as \"Agent $user_ext\" state_interface hint:$user_ext@from-internal-pbx"), $out);
                 }
 
                 // After an Asterisk restart/reload the dynamic membership is

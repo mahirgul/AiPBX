@@ -374,15 +374,7 @@ final class PluginManager
             }
 
             // If plugin defines an Asterisk sync_domain hook, mark it pending
-            if (!empty($m['hooks']['sync_domain'])) {
-                try {
-                    require_once dirname(__DIR__) . '/asterisk_sync.php';
-                    $dom = (string)$m['hooks']['sync_domain'];
-                    $targetDom = defined('PENDING_SYNC_DOMAIN_MAP') && isset(PENDING_SYNC_DOMAIN_MAP[$dom]) ? $dom : 'general_dialplan';
-                    markPendingSync($targetDom, 'plugin', $slug, "Plugin enabled: {$m['name']}", 'update', $_SESSION['user_id'] ?? null);
-                } catch (\Throwable $e) {
-                }
-            }
+            self::markPluginSyncDomain(is_array($m['hooks'] ?? null) ? $m['hooks'] : [], $slug, "Plugin enabled: {$m['name']}");
 
             writeAuditLog('plugins', 'plugin', $slug, "Plugin enabled: {$m['name']} (v{$m['version']})", 'update', $_SESSION['user_id'] ?? null);
             return sprintf(t('plugins.msg_enabled', 'Plugin "%s" has been installed and enabled.'), (string)($m['name'] ?? $slug));
@@ -413,15 +405,7 @@ final class PluginManager
             }
             self::resetCache();
 
-            if (!empty($p['hooks']['sync_domain'])) {
-                try {
-                    require_once dirname(__DIR__) . '/asterisk_sync.php';
-                    $dom = (string)$p['hooks']['sync_domain'];
-                    $targetDom = defined('PENDING_SYNC_DOMAIN_MAP') && isset(PENDING_SYNC_DOMAIN_MAP[$dom]) ? $dom : 'general_dialplan';
-                    markPendingSync($targetDom, 'plugin', $slug, "Plugin disabled: {$p['name']}", 'update', $_SESSION['user_id'] ?? null);
-                } catch (\Throwable $e) {
-                }
-            }
+            self::markPluginSyncDomain(is_array($p['hooks'] ?? null) ? $p['hooks'] : [], $slug, "Plugin disabled: {$p['name']}");
 
             writeAuditLog('plugins', 'plugin', $slug, "Plugin disabled: {$p['name']}", 'update', $_SESSION['user_id'] ?? null);
             return sprintf(t('plugins.msg_disabled', 'Plugin "%s" has been disabled.'), $p['name']);
@@ -467,6 +451,8 @@ final class PluginManager
             }
 
             self::resetCache();
+            $hooks = is_array($p['hooks'] ?? null) ? $p['hooks'] : (is_array($m['hooks'] ?? null) ? $m['hooks'] : []);
+            self::markPluginSyncDomain($hooks, $slug, "Plugin uninstalled: {$p['name']}", 'delete');
             writeAuditLog('plugins', 'plugin', $slug, "Plugin uninstalled: {$p['name']}", 'delete', $_SESSION['user_id'] ?? null);
             return sprintf(t('plugins.msg_uninstalled', 'Plugin "%s" has been uninstalled.'), $p['name']);
         });
@@ -883,16 +869,33 @@ final class PluginManager
                 throw $e;
             }
 
-            if (!empty($p['hooks']['sync_domain'])) {
-                try {
-                    markPendingSync('general_dialplan', 'plugin', $slug, "Plugin settings updated: {$p['name']}", 'update', $_SESSION['user_id'] ?? null);
-                } catch (\Throwable $e) {
-                }
-            }
+            self::markPluginSyncDomain(is_array($p['hooks'] ?? null) ? $p['hooks'] : [], $slug, "Plugin settings updated: {$p['name']}");
 
             writeAuditLog('plugins', 'plugin_settings', $slug, "Plugin settings saved: {$p['name']}", 'update', $_SESSION['user_id'] ?? null);
             return sprintf(t('plugins.msg_settings_saved', 'Settings for "%s" saved.'), $p['name']);
         });
+    }
+
+    /**
+     * Marks a plugin's declared `hooks.sync_domain` pending in Asterisk sync,
+     * falling back to `general_dialplan` when the manifest declares a custom domain name.
+     *
+     * @param array<string, mixed> $hooks
+     */
+    private static function markPluginSyncDomain(array $hooks, string $slug, string $label, string $action = 'update'): void
+    {
+        if (empty($hooks['sync_domain'])) {
+            return;
+        }
+        try {
+            require_once dirname(__DIR__) . '/asterisk_sync.php';
+            $dom = (string) $hooks['sync_domain'];
+            $targetDom = defined('PENDING_SYNC_DOMAIN_MAP') && isset(PENDING_SYNC_DOMAIN_MAP[$dom])
+                ? $dom
+                : 'general_dialplan';
+            markPendingSync($targetDom, 'plugin', $slug, $label, $action, $_SESSION['user_id'] ?? null);
+        } catch (\Throwable $e) {
+        }
     }
 
     public static function getSetting(string $slug, string $key, string $default = ''): string

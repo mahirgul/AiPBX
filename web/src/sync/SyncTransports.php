@@ -40,6 +40,27 @@ function syncTransportJailPorts(): void
 }
 
 /**
+ * Normalises a stored/configured TLS method to a single Asterisk 22 PJSIP token.
+ * Asterisk's transport_tls_method_handler rejects comma-separated lists such as
+ * "tlsv1_2,tlsv1_3"; mapping that legacy value to "default" negotiates TLSv1.2+
+ * TLSv1.3 under OpenSSL's system MinProtocol=TLSv1.2 policy.
+ */
+function pjsipTlsMethodValue(string $raw, string $fallback = 'tlsv1_2'): string
+{
+    $safeFallback = ($fallback === 'tlsv1_2,tlsv1_3')
+        ? 'default'
+        : (in_array($fallback, ['default', 'tlsv1_2', 'tlsv1_3'], true) ? $fallback : 'tlsv1_2');
+    if (preg_match('/[\r\n]/', $raw)) {
+        return $safeFallback;
+    }
+    $m = trim($raw);
+    if ($m === 'tlsv1_2,tlsv1_3') {
+        return 'default';
+    }
+    return in_array($m, ['default', 'tlsv1_2', 'tlsv1_3'], true) ? $m : $safeFallback;
+}
+
+/**
  * A transport the administrator added (Transports page). symmetric_transport makes Asterisk answer
  * and call a phone from the port it registered on: with two transports of a protocol it would
  * otherwise send from the first.
@@ -55,9 +76,7 @@ function buildCustomTransport(array $t, string $localNets, string $external, str
     $bind = formatTransportBind($addr, $port);
     $conf = "[{$name}]\ntype=transport\nprotocol={$protocol}\nbind={$bind}\nsymmetric_transport=yes\n";
     if ($protocol === 'tls') {
-        $allowedMethods = ['tlsv1_2', 'tlsv1_2,tlsv1_3', 'tlsv1_3'];
-        $customMethod = trim((string) ($t['tls_method'] ?? ''));
-        $effectiveMethod = in_array($customMethod, $allowedMethods, true) ? $customMethod : $method;
+        $effectiveMethod = pjsipTlsMethodValue((string) ($t['tls_method'] ?? ''), $method);
         $conf .= ($cert !== '' ? "cert_file={$cert}\n" : '') . ($key !== '' ? "priv_key_file={$key}\n" : '') . "method={$effectiveMethod}\n";
         if (is_file('/etc/ssl/certs/ca-certificates.crt')) {
             $conf .= "ca_list_file=/etc/ssl/certs/ca-certificates.crt\n";
@@ -109,13 +128,12 @@ function __syncTransportsBody() {
     // the previous behaviour exactly: no domain= line at all.
     $tls_domain = trim(preg_replace('/[\r\n]+/', '', (string)($settings['tls_domain'] ?? '')));
 
-    // Asterisk accepts a comma-separated method list (method=tlsv1_2,tlsv1_3).
+    // Asterisk 22 PJSIP accepts single method tokens (e.g. default, tlsv1_2, tlsv1_3)
+    // and rejects comma-separated lists like "tlsv1_2,tlsv1_3". Legacy stored
+    // "tlsv1_2,tlsv1_3" maps to "default" (TLSv1.2 + TLSv1.3 via OpenSSL MinProtocol=TLSv1.2).
     // Empty stays on tlsv1_2, the value that was hardcoded, so an upgrade cannot
     // silently change what existing phones negotiate.
-    $tls_method = trim(preg_replace('/[\r\n]+/', '', (string)($settings['tls_method'] ?? '')));
-    if ($tls_method === '') {
-        $tls_method = 'tlsv1_2';
-    }
+    $tls_method = pjsipTlsMethodValue((string) ($settings['tls_method'] ?? ''), 'tlsv1_2');
 
     $wss_enabled = !isset($settings['wss_enabled']) || ($settings['wss_enabled'] !== '0' && strtolower($settings['wss_enabled']) !== 'no');
     $wss_bind = $cleanAddr((string)($settings['wss_bindaddr'] ?? ''));

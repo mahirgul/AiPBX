@@ -84,6 +84,7 @@ final class ChatCallService
             'header' => "Content-Type: application/json\r\nX-AiPBX-Internal: " . FileStorageService::internalToken() . "\r\n",
             'content' => json_encode(['room' => $room]),
         ]]);
-        @file_get_contents('http://127.0.0.1:8086/api/internal/call/ended', false, $ctx);
+        $port = filter_var(portalEnv('CHAT_PORT', '8086'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]]) ?: 8086;
+        @file_get_contents("http://127.0.0.1:{$port}/api/internal/call/ended", false, $ctx);
     }
 }

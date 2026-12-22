@@ -179,25 +179,11 @@ function __syncTimeConditionBody($tc_id) {
 
     $conf .= " same => n,Hangup()\n\n";
 
-    // Phone Day/Night toggle & BLF subscription hint context
-    $togglePrefix = '*28';
-    try {
-        $fcCode = $db->query("SELECT code FROM pbx_feature_codes WHERE feature_key = 'day_night_toggle' AND is_active = 1 LIMIT 1")->fetchColumn();
-        if (is_string($fcCode) && preg_replace('/[^0-9*#]/', '', $fcCode) !== '') {
-            $togglePrefix = preg_replace('/[^0-9*#]/', '', $fcCode);
-        }
-    } catch (\Throwable $e) {
-        $togglePrefix = '*28';
-    }
-    $defaultToggleCode = "{$togglePrefix}{$tc_id}";
-    $customOverrideCode = preg_replace('/[^0-9*#]/', '', (string) ($tc['override_code'] ?? ''));
-
+    // Phone Day/Night BLF subscription hint + toggle target context.
+    // Dialed toggle codes (*28<id> and custom override_code) live exclusively in
+    // [featurecodes-pbx] so day_night_toggle is_active & allowed_roles are enforced.
     $conf .= "[app-tc-toggle-{$tc_id}]\n";
     $conf .= "exten => TC{$tc_id},hint,Custom:TC{$tc_id}\n";
-    $conf .= "exten => {$defaultToggleCode},1,Goto(s,1)\n";
-    if ($customOverrideCode !== '' && $customOverrideCode !== $defaultToggleCode) {
-        $conf .= "exten => {$customOverrideCode},1,Goto(s,1)\n";
-    }
     $conf .= "exten => s,1,NoOp(Toggle Day/Night Time Condition {$tc_id})\n";
     $conf .= " same => n,Answer()\n";
     $conf .= " same => n,Set(TC_NEW_MODE=\${FILTER(a-z_,\${SHELL(/usr/local/bin/feature_code_action.php tc_toggle {$tc_id})})})\n";

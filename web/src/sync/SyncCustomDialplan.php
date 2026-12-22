@@ -30,12 +30,22 @@ function buildCustomDialplanConf(array $entries): string
     $conf .= "; Includes active custom contexts flagged to be accessible from internal extensions\n";
 
     $internalIncludes = [];
+    $allowedEntries = [];
     foreach ($entries as $e) {
+        $cName = preg_replace('/[^a-zA-Z0-9_-]/', '', trim((string)($e['context_name'] ?? '')));
+        if ($cName === '') {
+            continue;
+        }
+        // The portal refuses these when saving; a row from a restored backup or from
+        // SQL never went through it, and a file directive runs as Asterisk.
+        if (preg_match('/^\s*#\s*(include|tryinclude|exec|tryexec)\b/im', (string) ($e['dialplan_content'] ?? ''))
+            || in_array(strtolower($cName), CustomDialplanService::RESERVED_CONTEXTS, true)) {
+            $allowedEntries[] = ['skipped' => true, 'context_name' => $cName];
+            continue;
+        }
+        $allowedEntries[] = ['skipped' => false, 'context_name' => $cName, 'entry' => $e];
         if (!empty($e['include_in_internal'])) {
-            $cName = preg_replace('/[^a-zA-Z0-9_-]/', '', trim((string)($e['context_name'] ?? '')));
-            if ($cName !== '') {
-                $internalIncludes[] = $cName;
-            }
+            $internalIncludes[] = $cName;
         }
     }
 
@@ -49,20 +59,15 @@ function buildCustomDialplanConf(array $entries): string
 
     $conf .= "\n";
 
-    foreach ($entries as $e) {
-        $title = toCleanAscii((string)($e['title'] ?? ''));
-        $cName = preg_replace('/[^a-zA-Z0-9_-]/', '', trim((string)($e['context_name'] ?? '')));
-        if ($cName === '') {
-            continue;
-        }
-        // The portal refuses these when saving; a row from a restored backup or from
-        // SQL never went through it, and a file directive runs as Asterisk.
-        if (preg_match('/^\s*#\s*(include|tryinclude|exec|tryexec)\b/im', (string) ($e['dialplan_content'] ?? ''))
-            || in_array(strtolower($cName), CustomDialplanService::RESERVED_CONTEXTS, true)) {
+    foreach ($allowedEntries as $item) {
+        $cName = $item['context_name'];
+        if ($item['skipped']) {
             error_log("Custom dialplan [{$cName}] skipped: file directive or reserved context name");
             $conf .= "; Custom Context [{$cName}] skipped: file directive or reserved context name\n\n";
             continue;
         }
+        $e = $item['entry'];
+        $title = toCleanAscii((string)($e['title'] ?? ''));
 
         $conf .= "; =====================================================================\n";
         $conf .= "; Custom Context: {$title} [{$cName}]\n";

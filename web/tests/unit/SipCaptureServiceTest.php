@@ -63,7 +63,11 @@ final class SipCaptureServiceTest extends TestCase
         $msg6 = SipCaptureService::packet($pkt6);
         $this->assertNotNull($msg6);
         $this->assertSame('192.0.2.5:5080', $msg6['src']);
-        $this->assertSame('2001:db8::1:5060', $msg6['dst']);
+        $this->assertSame('[2001:db8::1]:5060', $msg6['dst']);
+
+        $calls6 = SipCaptureService::calls([$msg6 + ['ts' => 1700000000.0]]);
+        $this->assertCount(1, $calls6);
+        $this->assertSame(['192.0.2.5', '2001:db8::1'], $calls6[0]['hosts']);
 
         $this->assertNull(SipCaptureService::packet("\x45\x00"));
         $this->assertNull(SipCaptureService::packet("\x35\x00"));

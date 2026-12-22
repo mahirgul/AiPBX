@@ -46,7 +46,13 @@ class DialPermissionService {
                 $id = (int)$db->lastInsertId();
             }
 
-            markPendingSync('permissions', 'group', $id, $group_name, $is_new ? 'create' : 'update', $_SESSION['user_id'] ?? null);
+            $uid = $_SESSION['user_id'] ?? null;
+            markPendingSync('permissions', 'group', $id, $group_name, $is_new ? 'create' : 'update', $uid);
+            if (!$is_new) {
+                // Disabling/re-enabling or updating a group changes PERMISSION_GROUP_ID references on endpoints and CF/Follow-Me.
+                markPendingSync('extensions', 'group', $id, $group_name, 'update', $uid);
+                markPendingSync('general_dialplan', 'group', $id, $group_name, 'update', $uid);
+            }
             return t('srv_dialperm.saved');
         });
     }
@@ -66,7 +72,10 @@ class DialPermissionService {
             $del = $db->prepare("DELETE FROM pbx_permission_groups WHERE id = ?");
             $del->execute([$id]);
 
-            markPendingSync('permissions', 'group', $id, "Group #{$id}", 'delete', $_SESSION['user_id'] ?? null);
+            $uid = $_SESSION['user_id'] ?? null;
+            markPendingSync('permissions', 'group', $id, "Group #{$id}", 'delete', $uid);
+            markPendingSync('extensions', 'group', $id, "Permission group #{$id} deleted", 'update', $uid);
+            markPendingSync('general_dialplan', 'group', $id, "Permission group #{$id} deleted", 'update', $uid);
             return t('srv_dialperm.deleted');
         });
     }
