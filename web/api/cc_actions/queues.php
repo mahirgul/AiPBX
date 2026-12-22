@@ -1,11 +1,11 @@
 <?php
 // Queue monitoring and control actions: get_supervisor_agents, spy_call, toggle_queue
 if (!defined('CC_DISPATCH_ACTIVE')) { http_response_code(403); exit; }
-/** @var string $action @var PDO $db @var array<string, mixed> $user @var string $user_ext */
 require_once __DIR__ . '/../../src/queue_helper.php';
 
 if ($action === 'get_supervisor_agents') {
-    $visible_queues = CcBoardRepository::boardVisibleQueues($user, (string) $user_ext);
+    $ccUser = isset($user) && is_array($user) ? $user : [];
+    $visible_queues = CcBoardRepository::boardVisibleQueues($ccUser, (string) $user_ext);
     if ($visible_queues !== null && $visible_queues === []) {
         http_response_code(403);
         echo json_encode(['success' => false, 'error' => t('api.err_no_permission')]);
@@ -164,8 +164,9 @@ if ($action === 'spy_call') {
     }
 
     // Non-admin managers may only monitor agents belonging to active queues within their scope.
+    $ccUser = isset($user) && is_array($user) ? $user : [];
     if (!userHasRole('admin')) {
-        $visible_queues = CcBoardRepository::boardVisibleQueues($user, (string) $supervisor_ext);
+        $visible_queues = CcBoardRepository::boardVisibleQueues($ccUser, (string) $supervisor_ext);
         $scope_queues = $visible_queues === null
             ? array_map(static fn(array $q): string => (string) $q['queue_name'], CcBoardRepository::activeQueuesForSupervisorScope())
             : $visible_queues;
@@ -213,7 +214,7 @@ if ($action === 'spy_call') {
     if (!empty($res['Response']) && strtolower($res['Response']) === 'success') {
         $mode_labels = ['spy' => t('api_cc.mode_spy'), 'whisper' => t('api_cc.mode_whisper'), 'barge' => t('api_cc.mode_barge')];
         $label = $mode_labels[$mode] ?? t('api_cc.mode_spy');
-        writeAuditLog('call_center', 'spy_call', $target_ext, "Supervisor {$supervisor_ext} started {$mode} on {$target_ext}", 'create', isset($user['id']) ? (int) $user['id'] : null);
+        writeAuditLog('call_center', 'spy_call', $target_ext, "Supervisor {$supervisor_ext} started {$mode} on {$target_ext}", 'create', isset($ccUser['id']) ? (int) $ccUser['id'] : null);
         echo json_encode(['success' => true, 'message' => sprintf(t('api_cc.spy_ringing'), $label, $target_ext)]);
     } else {
         echo json_encode(['success' => false, 'error' => sprintf(t('api_cc.err_spy'), ($res['Message'] ?? 'Unknown error'))]);

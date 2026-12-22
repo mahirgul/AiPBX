@@ -1,7 +1,6 @@
 <?php
 // The agent's call history (my_cdrs) and recent contacts (recent_contacts)
 if (!defined('CC_DISPATCH_ACTIVE')) { http_response_code(403); exit; }
-/** @var string $action @var PDO $db @var array<string, mixed> $user @var string $user_ext */
 
 if ($action === 'my_cdrs') {
     $can_listen = ($user['role'] === 'admin' || !empty($user['can_listen_recordings']));
@@ -21,7 +20,7 @@ if ($action === 'my_cdrs') {
         $last_cdr = $stmt_last_cdr->fetch(PDO::FETCH_ASSOC);
 
         if ($last_cdr && !empty($last_cdr['call_id']) && !empty($last_cdr['start_time'])) {
-            $has_note_stmt = $db->prepare('SELECT 1 FROM callcenter_notes WHERE call_id = ? LIMIT 1');
+            $has_note_stmt = getDB()->prepare('SELECT 1 FROM callcenter_notes WHERE call_id = ? LIMIT 1');
             $has_note_stmt->execute([$last_cdr['call_id']]);
             if (!$has_note_stmt->fetchColumn()) {
                 $winSecs = max(0, (int) ($last_cdr['duration'] ?? 0)) + 120;

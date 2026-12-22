@@ -1,7 +1,6 @@
 <?php
 // Call-center board (wallboard) statistics action: get_board_stats
 if (!defined('CC_DISPATCH_ACTIVE')) { http_response_code(403); exit; }
-/** @var string $action @var PDO $db @var array<string, mixed> $user @var string $user_ext */
 
 /**
  * Deduplicated live board counts across selected active queues.
@@ -68,7 +67,9 @@ function ccBoardLiveStats(array $dbQueues, array $parsedQueues, ?array $selected
 }
 
 if (($action ?? '') === 'get_board_stats') {
-    $visible_queues = CcBoardRepository::boardVisibleQueues($user, (string) $user_ext);
+    $boardUser = isset($user) && is_array($user) ? $user : [];
+    $boardExt = isset($user_ext) ? (string) $user_ext : '';
+    $visible_queues = CcBoardRepository::boardVisibleQueues($boardUser, $boardExt);
     if ($visible_queues !== null && $visible_queues === []) {
         http_response_code(403);
         echo json_encode(['success' => false, 'error' => t('api.err_no_permission')]);
@@ -155,7 +156,7 @@ function ccBoardHistory(PDO $db, ?array $selected_queues, string $range): array
     $qaAgents = CdrAiService::qaByAgent($since, $qaQueue);
     if ($selected_queues !== null && count($selected_queues) > 1) {
         $allowedMembers = array_flip(CcBoardRepository::membersOfQueues($selected_queues));
-        $qaAgents = array_values(array_filter($qaAgents, static fn(array $row): bool => isset($allowedMembers[(string) ($row['agent_extension'] ?? '')])));
+        $qaAgents = array_values(array_filter($qaAgents, static fn(array $row): bool => isset($allowedMembers[(string) $row['extension']])));
     }
 
     return [
