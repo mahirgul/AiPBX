@@ -706,10 +706,13 @@ final class BuiltinAiAgentService
         if (!empty($pc['base_url'])) {
             $payload['base_url'] = (string) $pc['base_url'];
         }
+        if (AiProviderManifest::ownAddress($type) && !empty($pc['realtime_ws_url'])) {
+            $payload['ws_url'] = (string) $pc['realtime_ws_url'];
+        }
         if ($type === 'openai_compat') {
             $payload['protocol'] = $protocol;
-            if (!empty($pc['realtime_ws_url'])) {
-                $payload['ws_url'] = (string) $pc['realtime_ws_url'];
+            if (!empty($pc['realtime_audio_format'])) {
+                $payload['audio_format'] = (string) $pc['realtime_audio_format'];
             }
         }
         return $payload;

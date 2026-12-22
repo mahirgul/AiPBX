@@ -8201,4 +8201,6 @@ Din telefon kommer att ringa.',
     'asterisk_settings.codec_move_down' => 'Flytta ned',
     'asterisk_settings.codec_order_help' => 'Ordningen anger codec-prioritet (överst = högst). Ordningen för bordstelefoner används även för provisionering och Asterisk-konfigurationer.',
     'phones.codecs_order_hint' => 'Codec-prioritetsordningen följer PBX-inställningar → Bordstelefon / klassiska SIP-codecs.',
+    'ai_cloud.realtime_audio_format' => 'Realtime-ljudformat',
+    'ai_cloud.err_realtime_audio_format' => 'Välj ett ljudformat som stöds för Realtime.',
 ];

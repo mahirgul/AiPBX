@@ -474,6 +474,10 @@ def _realtime(rc, config):
         if rc["protocol"] not in ("openai_ga", "openai_beta"):
             raise ConfigError("invalid Realtime protocol")
         out["protocol"] = rc["protocol"]
+    if out["provider"] == "openai_compat" and rc.get("audio_format"):
+        if rc["audio_format"] not in ("g711_ulaw", "pcm16"):
+            raise ConfigError("invalid Realtime audio_format")
+        out["audio_format"] = rc["audio_format"]
     vad = rc.get("vad") if isinstance(rc.get("vad"), dict) else {}
     try:
         out["vad"] = {

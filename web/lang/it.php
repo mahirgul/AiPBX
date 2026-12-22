@@ -8201,4 +8201,6 @@ Il suo telefono squillerà.',
     'asterisk_settings.codec_move_down' => 'Sposta giù',
     'asterisk_settings.codec_order_help' => 'L’ordine imposta la priorità dei codec (in alto = massima). L’ordine dei telefoni fissi si applica anche al provisioning e alle configurazioni Asterisk.',
     'phones.codecs_order_hint' => 'L’ordine di priorità dei codec segue Impostazioni PBX → Codec telefoni fissi / SIP classici.',
+    'ai_cloud.realtime_audio_format' => 'Formato audio Realtime',
+    'ai_cloud.err_realtime_audio_format' => 'Seleziona un formato audio Realtime supportato.',
 ];

@@ -8201,4 +8201,6 @@ A telefonja csörögni fog.',
     'asterisk_settings.codec_move_down' => 'Lejjebb',
     'asterisk_settings.codec_order_help' => 'A sorrend meghatározza a kodekek prioritását (felül = legmagasabb). Az asztali telefonok sorrendje a provisioningre és az Asterisk konfigurációkra is érvényes.',
     'phones.codecs_order_hint' => 'A kodekek prioritási sorrendje a PBX beállítások → Asztali / klasszikus SIP kodekek sorrendjét követi.',
+    'ai_cloud.realtime_audio_format' => 'Realtime hangformátum',
+    'ai_cloud.err_realtime_audio_format' => 'Válasszon támogatott Realtime hangformátumot.',
 ];

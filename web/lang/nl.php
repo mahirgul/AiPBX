@@ -8201,4 +8201,6 @@ Je telefoon gaat over.',
     'asterisk_settings.codec_move_down' => 'Omlaag',
     'asterisk_settings.codec_order_help' => 'De volgorde bepaalt de codec-prioriteit (bovenaan = hoogste). De volgorde voor bureautelefoons geldt ook voor provisioning en Asterisk-configuraties.',
     'phones.codecs_order_hint' => 'De codec-prioriteitsvolgorde volgt PBX-instellingen → Bureautelefoon / klassieke SIP-codecs.',
+    'ai_cloud.realtime_audio_format' => 'Realtime-audioformaat',
+    'ai_cloud.err_realtime_audio_format' => 'Selecteer een ondersteund Realtime-audioformaat.',
 ];

@@ -8201,4 +8201,6 @@ Váš telefon zazvoní.',
     'asterisk_settings.codec_move_down' => 'Posunout dolů',
     'asterisk_settings.codec_order_help' => 'Pořadí určuje prioritu kodeků (nahoře = nejvyšší). Pořadí pro stolní telefony se používá také pro provisioning a konfigurace Asterisk.',
     'phones.codecs_order_hint' => 'Priorita kodeků odpovídá Nastavení PBX → Kodeky stolních / klasických SIP telefonů.',
+    'ai_cloud.realtime_audio_format' => 'Formát zvuku Realtime',
+    'ai_cloud.err_realtime_audio_format' => 'Vyberte podporovaný formát zvuku Realtime.',
 ];

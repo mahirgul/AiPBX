@@ -8206,4 +8206,6 @@ Su teléfono sonará.',
     'asterisk_settings.codec_move_down' => 'Bajar',
     'asterisk_settings.codec_order_help' => 'El orden define la prioridad de códecs (arriba = mayor). El orden de teléfonos de escritorio también se aplica al aprovisionamiento y a la configuración de Asterisk.',
     'phones.codecs_order_hint' => 'El orden de prioridad de códecs sigue Configuración PBX → Códecs de teléfono de escritorio / SIP clásico.',
+    'ai_cloud.realtime_audio_format' => 'Formato de audio Realtime',
+    'ai_cloud.err_realtime_audio_format' => 'Seleccione un formato de audio Realtime compatible.',
 ];

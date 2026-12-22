@@ -8201,4 +8201,6 @@ return [
     'asterisk_settings.codec_move_down' => 'Μετακίνηση κάτω',
     'asterisk_settings.codec_order_help' => 'Η σειρά καθορίζει την προτεραιότητα codec (επάνω = υψηλότερη). Η σειρά επιτραπέζιων τηλεφώνων ισχύει και για το provisioning και τις ρυθμίσεις Asterisk.',
     'phones.codecs_order_hint' => 'Η σειρά προτεραιότητας codec ακολουθεί τις Ρυθμίσεις PBX → Codecs επιτραπέζιων / κλασικών SIP.',
+    'ai_cloud.realtime_audio_format' => 'Μορφή ήχου Realtime',
+    'ai_cloud.err_realtime_audio_format' => 'Επιλέξτε υποστηριζόμενη μορφή ήχου Realtime.',
 ];

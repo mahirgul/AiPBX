@@ -8201,4 +8201,6 @@ O seu telefone vai tocar.',
     'asterisk_settings.codec_move_down' => 'Descer',
     'asterisk_settings.codec_order_help' => 'A ordem define a prioridade dos codecs (topo = mais alta). A ordem dos telefones de mesa também é usada no provisionamento e nas configurações do Asterisk.',
     'phones.codecs_order_hint' => 'A ordem de prioridade dos codecs segue Configurações PBX → Codecs de telefone de mesa / SIP clássico.',
+    'ai_cloud.realtime_audio_format' => 'Formato de áudio Realtime',
+    'ai_cloud.err_realtime_audio_format' => 'Selecione um formato de áudio Realtime compatível.',
 ];
