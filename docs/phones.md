@@ -2,7 +2,7 @@
 
 **Provisioning → Phones** sets up SIP desk phones without typing anything on them: the phone fetches its
 configuration over HTTPS from AiPBX and registers with the right extension, keys and settings.
-Supported: **Yealink**, **Grandstream**, **Fanvil**, **Snom** (including the D865), **Gigaset**, **Cisco SPA**, **Poly** and **NEC** DT700/DT800/DT900 (`158` models listed on the page).
+Supported: **Yealink**, **Grandstream**, **Fanvil**, **Snom** (including the D865), **Gigaset**, **Cisco SPA**, **Poly** and **NEC** DT700/DT800/DT900 (`184` models listed on the page).
 Cisco's enterprise **7900/8800 series** (CallManager firmware) are supported too, but they need firmware, an
 Asterisk patch and a folder of shared files that AiPBX cannot ship: see [Cisco 7900 / 8800 series](cisco-callmanager.md).
 A 7900 that is still running SCCP firmware is switched to Cisco's SIP load as part of provisioning — name the
@@ -232,15 +232,19 @@ Limits in this first version:
   with multi-purpose keys beside the screen (GRP2604, GRP2614, GRP2616, GRP2634, GRP2636, GXP1628, GXP1630,
   GXP2130, GXP2160) these come first and the line keys with their further pages follow; a Line key works only
   on the latter. An empty line key goes back to the factory setting. The GXP1620 and GXP1625 take only Line and
-  Speed dial, and the GXP1628 and GXP1630 have no Do not disturb key. The GXP1760, GXP1780 and GXP1782 are not
+  Speed dial, the GXP1628 and GXP1630 have no Do not disturb key, and the Android phones (GXV, WP856) take BLF,
+  Speed dial and Call park on 160 virtual keys. The page names the types a model takes. The GXP1760, GXP1780 and GXP1782 are not
   in the vendor's templates: only their first 7 keys are written, as before, on the older GXP models' P-values.
-  Expansion modules have a page each (40 keys, up to 4) on the GRP2615, GRP2624, GRP2650, GRP2670, GXP2140 and
-  GXP2170; leave the phone's *One Page Display Mode* off, as it halves the keys per module.
+  Expansion modules have a page each (40 keys, up to 4) on the GRP2615, GRP2624, GRP2624 Pro, GRP2650, GRP2670,
+  GXP2140 and GXP2170; leave the phone's *One Page Display Mode* off, as it halves the keys per module.
   Checked against the templates, not yet on real phones.
+- **Grandstream hotel phones (GHP):** speed dial only. The programmable keys come first; the last 10 positions are the
+  phone's speed dial list. The WP phones other than the WP856 and the GAC conference phones get no keys: the *Quick
+  Access* list of the WP816, WP826 and WP836 holds shortcuts from the factory that would be lost.
 - **Grandstream DECT bases (DP750, DP752, DP755):** one extension per base, which rings on all its handsets at
   once. Assign other extensions to single handsets on the base's own page.
-- **Grandstream language and time:** a display language the model lacks becomes English, and the language of the DECT
-  bases is set on the handset. The GXV phones and the WP820 only take a time zone from their own list: another zone
+- **Grandstream language and time:** a display language the model lacks becomes English. The DECT bases, the GAC2570 and
+  the GHP61x/62x have no such setting. The GXV phones, WP820, WP856 and GAC2570 only take a time zone from their own list: another zone
   becomes one with the same time all year, and UTC, which has none, is not written.
 - **Fanvil:** expansion modules are not written yet; codecs stay at the phone's defaults.
 - **Snom:** keys are one list (`fkey` 0…): the D7 module keys follow the phone's own keys. Park

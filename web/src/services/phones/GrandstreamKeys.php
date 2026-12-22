@@ -5,7 +5,7 @@
  * templates (config.gdms.cloud, December 2026). The tests check it against an extract of them:
  * web/tests/fixtures/grandstream-models.json.
  *
- * There are three sets, and a set has the same P-values on every model that has it:
+ * There are three sets, and (hotel and Android phones apart) a set has the same P-values on every model that has it:
  *   mpk  the physical multi-purpose keys next to the screen
  *   vpk  the line keys and their further pages ("virtual" multi-purpose keys)
  *   ext  the keys of the expansion modules, one list for all modules
@@ -14,18 +14,29 @@
  */
 final class GrandstreamKeys
 {
+    /** Android phones: 160 virtual keys, numbered like those of the expansion modules. */
+    private const ANDROID = ['mpk' => 0, 'vpk' => 0, 'lines' => 0, 'codes' => 'android', 'ext' => 160];
+
     /** Models without an entry have no template: see GrandstreamTemplate::LEGACY_KEYS. */
     private const LAYOUT = [
         // lines: how many of the vpk keys are line keys from the factory
         'grandstream-grp2602' => ['mpk' => 0, 'vpk' => 8, 'lines' => 4, 'codes' => 'grp'],
         'grandstream-grp2603' => ['mpk' => 0, 'vpk' => 12, 'lines' => 6, 'codes' => 'grp'],
         'grandstream-grp2604' => ['mpk' => 10, 'vpk' => 12, 'lines' => 6, 'codes' => 'grp'],
+        'grandstream-grp2610' => ['mpk' => 0, 'vpk' => 8, 'lines' => 2, 'codes' => 'grp'],
+        'grandstream-grp2610p' => ['mpk' => 0, 'vpk' => 8, 'lines' => 2, 'codes' => 'grp'],
+        'grandstream-grp2611g' => ['mpk' => 0, 'vpk' => 12, 'lines' => 3, 'codes' => 'grp'],
         'grandstream-grp2612' => ['mpk' => 0, 'vpk' => 16, 'lines' => 2, 'codes' => 'grp'],
+        'grandstream-grp2612g' => ['mpk' => 0, 'vpk' => 16, 'lines' => 2, 'codes' => 'grp'],
+        'grandstream-grp2612p' => ['mpk' => 0, 'vpk' => 16, 'lines' => 2, 'codes' => 'grp'],
+        'grandstream-grp2612w' => ['mpk' => 0, 'vpk' => 16, 'lines' => 2, 'codes' => 'grp'],
         'grandstream-grp2613' => ['mpk' => 0, 'vpk' => 24, 'lines' => 3, 'codes' => 'grp'],
+        'grandstream-grp2613w' => ['mpk' => 0, 'vpk' => 24, 'lines' => 6, 'codes' => 'grp'],
         'grandstream-grp2614' => ['mpk' => 24, 'vpk' => 16, 'lines' => 4, 'codes' => 'grp'],
         'grandstream-grp2615' => ['mpk' => 0, 'vpk' => 40, 'lines' => 5, 'codes' => 'grp'],
         'grandstream-grp2616' => ['mpk' => 24, 'vpk' => 24, 'lines' => 6, 'codes' => 'grp'],
         'grandstream-grp2624' => ['mpk' => 0, 'vpk' => 32, 'lines' => 4, 'codes' => 'grp'],
+        'grandstream-grp2624pro' => ['mpk' => 0, 'vpk' => 32, 'lines' => 4, 'codes' => 'grp'],
         'grandstream-grp2634' => ['mpk' => 10, 'vpk' => 32, 'lines' => 4, 'codes' => 'grp'],
         'grandstream-grp2636' => ['mpk' => 24, 'vpk' => 48, 'lines' => 6, 'codes' => 'grp'],
         'grandstream-grp2650' => ['mpk' => 0, 'vpk' => 56, 'lines' => 6, 'codes' => 'grp'],
@@ -39,6 +50,23 @@ final class GrandstreamKeys
         'grandstream-gxp2140' => ['mpk' => 0, 'vpk' => 16, 'lines' => 4, 'codes' => 'gxp21'],
         'grandstream-gxp2160' => ['mpk' => 24, 'vpk' => 24, 'lines' => 6, 'codes' => 'gxp21'],
         'grandstream-gxp2170' => ['mpk' => 0, 'vpk' => 48, 'lines' => 6, 'codes' => 'gxp21'],
+        // Hotel phones: programmable keys, then a speed dial list on the first P-values of the mpk set.
+        'grandstream-ghp610' => ['mpk' => 3, 'vpk' => 0, 'lines' => 0, 'codes' => 'ghp', 'speed' => 10],
+        'grandstream-ghp611' => ['mpk' => 3, 'vpk' => 0, 'lines' => 0, 'codes' => 'ghp', 'speed' => 10],
+        'grandstream-ghp620' => ['mpk' => 6, 'vpk' => 0, 'lines' => 0, 'codes' => 'ghp', 'speed' => 10],
+        'grandstream-ghp621' => ['mpk' => 6, 'vpk' => 0, 'lines' => 0, 'codes' => 'ghp', 'speed' => 10],
+        'grandstream-ghp621w' => ['mpk' => 6, 'vpk' => 0, 'lines' => 0, 'codes' => 'ghp', 'speed' => 10],
+        'grandstream-ghp630' => ['mpk' => 0, 'vpk' => 6, 'lines' => 0, 'codes' => 'ghp', 'speed' => 10],
+        'grandstream-ghp630w' => ['mpk' => 0, 'vpk' => 6, 'lines' => 0, 'codes' => 'ghp', 'speed' => 10],
+        'grandstream-ghp631' => ['mpk' => 0, 'vpk' => 6, 'lines' => 0, 'codes' => 'ghp', 'speed' => 10],
+        'grandstream-ghp631w' => ['mpk' => 0, 'vpk' => 6, 'lines' => 0, 'codes' => 'ghp', 'speed' => 10],
+        'grandstream-gxv3350' => self::ANDROID,
+        'grandstream-gxv3370' => self::ANDROID,
+        'grandstream-gxv3380' => self::ANDROID,
+        'grandstream-gxv3450' => self::ANDROID,
+        'grandstream-gxv3470' => self::ANDROID,
+        'grandstream-gxv3480' => self::ANDROID,
+        'grandstream-wp856' => self::ANDROID,
     ];
 
     /**
@@ -52,19 +80,29 @@ final class GrandstreamKeys
         // No "none" here: an empty key is a speed dial without a number, or a line key.
         'gxp1628' => ['mpk' => ['' => 0, 'speeddial' => 0, 'blf' => 1, 'park' => 9], 'vpk' => ['' => 0, 'line' => 0, 'speeddial' => 10, 'blf' => 11, 'park' => 19]],
         'gxp1620' => ['mpk' => [], 'vpk' => ['' => 0, 'line' => 0, 'speeddial' => 10]],
+        'ghp' => ['mpk' => ['' => -1, 'speeddial' => 0], 'vpk' => ['' => -1, 'speeddial' => 0]],
+        'android' => ['mpk' => ['' => 0, 'speeddial' => 0, 'blf' => 1, 'park' => 9], 'vpk' => []],
     ];
 
-    /** @return array{mpk: int, vpk: int, lines: int, codes: string}|null */
+    /** All types of the key page. */
+    public const TYPES = ['blf', 'speeddial', 'park', 'dnd', 'line'];
+
+    /** @return array{mpk: int, vpk: int, lines: int, codes: string, speed?: int, ext?: int}|null */
     public static function layout(string $model): ?array
     {
         return self::LAYOUT[$model] ?? null;
     }
 
-    /** Can a key of this model watch an extension? */
-    public static function hasBlf(string $model): bool
+    /**
+     * The key types a model takes, in the order of the key page.
+     *
+     * @return list<string>
+     */
+    public static function types(string $model): array
     {
         $layout = self::layout($model);
-        return $layout === null || isset(self::CODES[$layout['codes']]['vpk']['blf']);
+        $codes = $layout === null ? [] : self::CODES[$layout['codes']]['mpk'] + self::CODES[$layout['codes']]['vpk'];
+        return array_values(array_filter(self::TYPES, static fn(string $type): bool => $layout === null || isset($codes[$type])));
     }
 
     /**
@@ -88,8 +126,16 @@ final class GrandstreamKeys
             }
             return $out;
         }
+        for ($i = 1; $i <= ($layout['ext'] ?? 0); $i++) {
+            $out += self::key(self::four(23000 + 5 * ($i - 1)), $codes['mpk'], $keys[$i] ?? null);
+        }
+        $speed = $layout['speed'] ?? 0;
         for ($i = 1; $i <= $layout['mpk']; $i++) {
-            $out += self::key(self::mpk($i), $codes['mpk'], $keys[$i] ?? null);
+            $out += self::key(self::mpk($speed + $i), $codes['mpk'], $keys[$i] ?? null);
+        }
+        for ($i = 1; $i <= $speed; $i++) {
+            // The list starts at the second place of the set; its last entry has the first.
+            $out += self::key(self::mpk($i % $speed + 1), $codes['mpk'], $keys[$layout['mpk'] + $layout['vpk'] + $i] ?? null);
         }
         for ($i = 1; $i <= $layout['vpk']; $i++) {
             $key = $keys[$layout['mpk'] + $i] ?? null;

@@ -54,6 +54,9 @@ final class GrandstreamAccounts
         if ($dp750) {
             unset($fields['name']);
         }
+        if ($model === 'grandstream-gac2570') {
+            unset($fields['voicemail']);
+        }
         $p = [];
         foreach ($fields as $field => $value) {
             $p['P' . $at[$field]] = $value;
@@ -96,12 +99,12 @@ final class GrandstreamAccounts
         if ($n > 6) {
             return 50600 + 100 * ($n - 7);
         }
-        return $n > 4 && str_starts_with($model, 'grandstream-gxv') ? 1700 + 100 * ($n - 5) : 200 + 100 * $n;
+        return $n > 4 && preg_match('/^grandstream-(gxv|wp856$)/', $model) ? 1700 + 100 * ($n - 5) : 200 + 100 * $n;
     }
 
     private static function hasPickupPrefix(string $model): bool
     {
-        return !preg_match('/^grandstream-(gxp16|wp|dp)/', $model);
+        return !preg_match('/^grandstream-(gxp16|gxv34|wp|dp|ghp|gac2570$)/', $model);
     }
 
     private static function codec(string $model, string $codec): ?int

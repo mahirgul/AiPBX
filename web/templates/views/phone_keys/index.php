@@ -56,15 +56,26 @@ for ($page = 0; $page < PhoneModels::pageCount($model); $page++) {
         <?php $gsLayout = GrandstreamKeys::layout((string) $model); ?>
         <?php if ($gsLayout === null && PhoneModels::keysOnPage((string) $model, 0) > GrandstreamTemplate::LEGACY_KEYS): ?>
             <p class="text-muted u-fs-12"><i class="fas fa-info-circle"></i> <?php echo sprintf(t('phones.keys_gs_limit'), GrandstreamTemplate::LEGACY_KEYS); ?></p>
-        <?php elseif ($gsLayout !== null && !GrandstreamKeys::hasBlf((string) $model)): ?>
-            <p class="text-muted u-fs-12"><i class="fas fa-info-circle"></i> <?php echo t('phones.keys_gs_no_blf'); ?></p>
+        <?php endif; ?>
+        <?php $gsTypes = GrandstreamKeys::types((string) $model); ?>
+        <?php if (PhoneModels::keysOnPage((string) $model, 0) > 0 && count($gsTypes) < count(GrandstreamKeys::TYPES)): ?>
+            <p class="text-muted u-fs-12"><i class="fas fa-info-circle"></i> <?php echo sprintf(t('phones.keys_gs_types'), implode(', ', array_map(static fn(string $type): string => t('js.phones.key_' . $type), $gsTypes))); ?></p>
+        <?php endif; ?>
+        <?php if (isset($gsLayout['speed'])): ?>
+            <p class="text-muted u-fs-12"><i class="fas fa-info-circle"></i> <?php echo sprintf(t('phones.keys_gs_speed'), $gsLayout['mpk'] + $gsLayout['vpk'], $gsLayout['speed']); ?></p>
         <?php elseif ($gsLayout !== null && $gsLayout['mpk'] > 0): ?>
             <p class="text-muted u-fs-12"><i class="fas fa-info-circle"></i> <?php echo sprintf(t('phones.keys_gs_order'), $gsLayout['mpk'], $gsLayout['mpk'] + 1); ?></p>
         <?php endif; ?>
     <?php endif; ?>
 
-    <?php if (PhoneModels::accountCount((string) $model) > 1): ?>
-        <p class="text-muted u-fs-12"><i class="fas fa-info-circle"></i> <?php echo sprintf(t('phones.keys_line_accounts'), PhoneModels::accountCount((string) $model) - 1); ?></p>
+    <?php
+    // A second number needs a key of the type Line to sit on.
+    $hasLineKeys = PhoneModels::keysOnPage((string) $model, 0) > 0
+        && (PhoneModels::vendorOf((string) $model) !== 'grandstream' || in_array('line', GrandstreamKeys::types((string) $model), true));
+    $lineAccounts = $hasLineKeys ? PhoneModels::accountCount((string) $model) : 1;
+    ?>
+    <?php if ($lineAccounts > 1): ?>
+        <p class="text-muted u-fs-12"><i class="fas fa-info-circle"></i> <?php echo sprintf(t('phones.keys_line_accounts'), $lineAccounts - 1); ?></p>
     <?php endif; ?>
 
     <?php if (!$user): ?>
@@ -110,7 +121,7 @@ window.PHONE_KEYS = <?php echo json_encode([
     'pages' => $pages,
     'keys' => $keys,
     'types' => PhoneProvisionService::KEY_TYPES,
-    'accounts' => PhoneModels::accountCount((string) $model),
+    'accounts' => $lineAccounts,
     'editable' => $canEdit,
 ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
 </script>

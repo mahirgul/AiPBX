@@ -1,6 +1,18 @@
 {
   "source": "config.gdms.cloud templates, 2026-12-22",
   "tables": {
+    "hotel": {
+      "account": [366,370,374,378,382,386],
+      "description": [367,371,375,379,383,387],
+      "mode": [365,369,373,377,381,385],
+      "value": [368,372,376,380,384,388]
+    },
+    "speed": {
+      "account": [304,307,310,313,316,319,354,358,362,301],
+      "description": [305,308,311,314,317,320,355,359,363,302],
+      "mode": [324,325,326,327,328,329,353,357,361,323],
+      "value": [306,309,312,315,318,321,356,360,364,303]
+    },
     "vpk": {
       "account": [1364,1366,1368,1370,1372,1374,23801,23805,23809,23813,23817,23821,23825,23829,23833,23837,23841,23845,23849,23853,23857,23861,23865,23869,23873,23877,23881,23885,23889,23893,23897,23901,23905,23909,23913,23917,23921,23925,23929,23933,23937,23941,23945,23949,23953,23957,23961,23965,33801,33805,33809,33813,33817,33821,33825,33829],
       "description": [1465,1467,1469,1471,1473,1475,23802,23806,23810,23814,23818,23822,23826,23830,23834,23838,23842,23846,23850,23854,23858,23862,23866,23870,23874,23878,23882,23886,23890,23894,23898,23902,23906,23910,23914,23918,23922,23926,23930,23934,23938,23942,23946,23950,23954,23958,23962,23966,33802,33806,33810,33814,33818,33822,33826,33830],
@@ -21,15 +33,32 @@
     }
   },
   "models": {
+    "GHP610": {"hotel": {"count": 3, "lines": 0, "modes": {"none": -1, "speeddial": 0}}, "speed": {"count": 10, "lines": 0, "modes": {"none": -1, "speeddial": 0}}},
+    "GHP611": {"hotel": {"count": 3, "lines": 0, "modes": {"none": -1, "speeddial": 0}}, "speed": {"count": 10, "lines": 0, "modes": {"none": -1, "speeddial": 0}}},
+    "GHP620": {"hotel": {"count": 6, "lines": 0, "modes": {"none": -1, "speeddial": 0}}, "speed": {"count": 10, "lines": 0, "modes": {"none": -1, "speeddial": 0}}},
+    "GHP621": {"hotel": {"count": 6, "lines": 0, "modes": {"none": -1, "speeddial": 0}}, "speed": {"count": 10, "lines": 0, "modes": {"none": -1, "speeddial": 0}}},
+    "GHP621W": {"hotel": {"count": 6, "lines": 0, "modes": {"none": -1, "speeddial": 0}}, "speed": {"count": 10, "lines": 0, "modes": {"none": -1, "speeddial": 0}}},
+    "GHP630": {"vpk": {"count": 6, "lines": 0, "modes": {"none": -1, "speeddial": 0}}, "speed": {"count": 10, "lines": 0, "modes": {"none": -1, "speeddial": 0}}},
+    "GHP630W": {"vpk": {"count": 6, "lines": 0, "modes": {"none": -1, "speeddial": 0}}, "speed": {"count": 10, "lines": 0, "modes": {"none": -1, "speeddial": 0}}},
+    "GHP631": {"vpk": {"count": 6, "lines": 0, "modes": {"none": -1, "speeddial": 0}}, "speed": {"count": 10, "lines": 0, "modes": {"none": -1, "speeddial": 0}}},
+    "GHP631W": {"vpk": {"count": 6, "lines": 0, "modes": {"none": -1, "speeddial": 0}}, "speed": {"count": 10, "lines": 0, "modes": {"none": -1, "speeddial": 0}}},
     "GRP2602": {"vpk": {"count": 8, "lines": 4, "modes": {"none": -1, "line": 31, "speeddial": 0, "blf": 1, "park": 9, "dnd": 22}}, "ext": {"count": 80, "lines": 0, "modes": {"none": -1, "speeddial": 0, "blf": 1, "park": 9, "dnd": 22}}},
     "GRP2603": {"vpk": {"count": 12, "lines": 6, "modes": {"none": -1, "line": 31, "speeddial": 0, "blf": 1, "park": 9, "dnd": 22}}, "ext": {"count": 80, "lines": 0, "modes": {"none": -1, "speeddial": 0, "blf": 1, "park": 9, "dnd": 22}}},
     "GRP2604": {"mpk": {"count": 10, "lines": 0, "modes": {"none": -1, "speeddial": 0, "blf": 1, "park": 9, "dnd": 22}}, "vpk": {"count": 12, "lines": 6, "modes": {"none": -1, "line": 31, "speeddial": 0, "blf": 1, "park": 9, "dnd": 22}}, "ext": {"count": 80, "lines": 0, "modes": {"none": -1, "speeddial": 0, "blf": 1, "park": 9, "dnd": 22}}},
+    "GRP2610": {"vpk": {"count": 8, "lines": 2, "modes": {"none": -1, "line": 31, "speeddial": 0, "blf": 1, "park": 9, "dnd": 22}}},
+    "GRP2610P": {"vpk": {"count": 8, "lines": 2, "modes": {"none": -1, "line": 31, "speeddial": 0, "blf": 1, "park": 9, "dnd": 22}}},
+    "GRP2611G": {"vpk": {"count": 12, "lines": 3, "modes": {"none": -1, "line": 31, "speeddial": 0, "blf": 1, "park": 9, "dnd": 22}}},
     "GRP2612": {"vpk": {"count": 16, "lines": 2, "modes": {"none": -1, "line": 31, "speeddial": 0, "blf": 1, "park": 9, "dnd": 22}}},
+    "GRP2612G": {"vpk": {"count": 16, "lines": 2, "modes": {"none": -1, "line": 31, "speeddial": 0, "blf": 1, "park": 9, "dnd": 22}}},
+    "GRP2612P": {"vpk": {"count": 16, "lines": 2, "modes": {"none": -1, "line": 31, "speeddial": 0, "blf": 1, "park": 9, "dnd": 22}}},
+    "GRP2612W": {"vpk": {"count": 16, "lines": 2, "modes": {"none": -1, "line": 31, "speeddial": 0, "blf": 1, "park": 9, "dnd": 22}}},
     "GRP2613": {"vpk": {"count": 24, "lines": 3, "modes": {"none": -1, "line": 31, "speeddial": 0, "blf": 1, "park": 9, "dnd": 22}}},
+    "GRP2613W": {"vpk": {"count": 24, "lines": 6, "modes": {"none": -1, "line": 31, "speeddial": 0, "blf": 1, "park": 9, "dnd": 22}}},
     "GRP2614": {"mpk": {"count": 24, "lines": 0, "modes": {"none": -1, "speeddial": 0, "blf": 1, "park": 9, "dnd": 22}}, "vpk": {"count": 16, "lines": 4, "modes": {"none": -1, "line": 31, "speeddial": 0, "blf": 1, "park": 9, "dnd": 22}}},
     "GRP2615": {"vpk": {"count": 40, "lines": 5, "modes": {"none": -1, "line": 31, "speeddial": 0, "blf": 1, "park": 9, "dnd": 22}}, "ext": {"count": 160, "lines": 0, "modes": {"none": -1, "speeddial": 0, "blf": 1, "park": 9, "dnd": 22}}},
     "GRP2616": {"mpk": {"count": 24, "lines": 0, "modes": {"none": -1, "speeddial": 0, "blf": 1, "park": 9, "dnd": 22}}, "vpk": {"count": 24, "lines": 6, "modes": {"none": -1, "line": 31, "speeddial": 0, "blf": 1, "park": 9, "dnd": 22}}},
     "GRP2624": {"vpk": {"count": 32, "lines": 4, "modes": {"none": -1, "line": 31, "speeddial": 0, "blf": 1, "park": 9, "dnd": 22}}, "ext": {"count": 160, "lines": 0, "modes": {"none": -1, "speeddial": 0, "blf": 1, "park": 9, "dnd": 22}}},
+    "GRP2624Pro": {"vpk": {"count": 32, "lines": 4, "modes": {"none": -1, "line": 31, "speeddial": 0, "blf": 1, "park": 9, "dnd": 22}}, "ext": {"count": 160, "lines": 0, "modes": {"none": -1, "speeddial": 0, "blf": 1, "park": 9, "dnd": 22}}},
     "GRP2634": {"mpk": {"count": 10, "lines": 0, "modes": {"none": -1, "speeddial": 0, "blf": 1, "park": 9, "dnd": 22}}, "vpk": {"count": 32, "lines": 4, "modes": {"none": -1, "line": 31, "speeddial": 0, "blf": 1, "park": 9, "dnd": 22}}},
     "GRP2636": {"mpk": {"count": 24, "lines": 0, "modes": {"none": -1, "speeddial": 0, "blf": 1, "park": 9, "dnd": 22}}, "vpk": {"count": 48, "lines": 6, "modes": {"none": -1, "line": 31, "speeddial": 0, "blf": 1, "park": 9, "dnd": 22}}},
     "GRP2650": {"vpk": {"count": 56, "lines": 6, "modes": {"none": -1, "line": 31, "speeddial": 0, "blf": 1, "park": 9, "dnd": 22}}, "ext": {"count": 160, "lines": 0, "modes": {"none": -1, "speeddial": 0, "blf": 1, "park": 9, "dnd": 22}}},
@@ -42,6 +71,13 @@
     "GXP2135": {"vpk": {"count": 32, "lines": 4, "modes": {"none": -1, "line": 0, "speeddial": 10, "blf": 11, "park": 19, "dnd": 32}}},
     "GXP2140": {"vpk": {"count": 16, "lines": 4, "modes": {"none": -1, "line": 0, "speeddial": 10, "blf": 11, "park": 19, "dnd": 32}}, "ext": {"count": 160, "lines": 0, "modes": {"none": -1, "speeddial": 0, "blf": 1, "park": 9, "dnd": 22}}},
     "GXP2160": {"mpk": {"count": 24, "lines": 0, "modes": {"none": -1, "speeddial": 0, "blf": 1, "park": 9, "dnd": 22}}, "vpk": {"count": 24, "lines": 6, "modes": {"none": -1, "line": 0, "speeddial": 10, "blf": 11, "park": 19, "dnd": 32}}},
-    "GXP2170": {"vpk": {"count": 48, "lines": 6, "modes": {"none": -1, "line": 0, "speeddial": 10, "blf": 11, "park": 19, "dnd": 32}}, "ext": {"count": 160, "lines": 0, "modes": {"none": -1, "speeddial": 0, "blf": 1, "park": 9, "dnd": 22}}}
+    "GXP2170": {"vpk": {"count": 48, "lines": 6, "modes": {"none": -1, "line": 0, "speeddial": 10, "blf": 11, "park": 19, "dnd": 32}}, "ext": {"count": 160, "lines": 0, "modes": {"none": -1, "speeddial": 0, "blf": 1, "park": 9, "dnd": 22}}},
+    "GXV3350": {"android": {"count": 160, "lines": 0, "modes": {"speeddial": 0, "blf": 1, "park": 9}}},
+    "GXV3370": {"android": {"count": 160, "lines": 0, "modes": {"speeddial": 0, "blf": 1, "park": 9}}},
+    "GXV3380": {"android": {"count": 160, "lines": 0, "modes": {"speeddial": 0, "blf": 1, "park": 9}}},
+    "GXV3450": {"android": {"count": 160, "lines": 0, "modes": {"speeddial": 0, "blf": 1, "park": 9}}},
+    "GXV3470": {"android": {"count": 160, "lines": 0, "modes": {"speeddial": 0, "blf": 1, "park": 9}}},
+    "GXV3480": {"android": {"count": 160, "lines": 0, "modes": {"speeddial": 0, "blf": 1, "park": 9}}},
+    "WP856": {"android": {"count": 160, "lines": 0, "modes": {"speeddial": 0, "blf": 1, "park": 9}}}
   }
 }
