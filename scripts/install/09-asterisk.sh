@@ -340,10 +340,14 @@ info "Syncing database endpoints and dialplan to Asterisk..."
 php /var/www/html/src/asterisk_sync.php \
     || warn "Asterisk configuration sync reported an error — open the portal and apply the pending changes"
 
-# Fresh installs and upgrades try the same signed binary for this Asterisk package.
-# Load it with the CLI so a running PBX needs no additional restart.
+# Fresh installs try the fast signed binary; upgrades with an already-installed
+# G.729 module also fall back to local build if Ubuntu updated asterisk-modules
+# ahead of the prebuilt matrix.
 if APT_LOCK_WAIT="$APT_LOCK_WAIT" /usr/local/sbin/aipbx-codec-g729 install --prebuilt-only; then
     ok "G.729 codec available"
+elif [[ "$(/usr/local/sbin/aipbx-codec-g729 status 2>/dev/null || true)" == outdated* ]] \
+    && APT_LOCK_WAIT="$APT_LOCK_WAIT" /usr/local/sbin/aipbx-codec-g729 upgrade; then
+    ok "G.729 codec upgraded from source for current Asterisk package"
 else
     warn "G.729 codec unavailable. For manual installation, run: sudo aipbx-codec-g729 install"
 fi
@@ -352,6 +356,18 @@ if APT_LOCK_WAIT="$APT_LOCK_WAIT" /usr/local/sbin/aipbx-codec-opus install; then
     ok "Open-source Opus transcoder (AiPBX-open-opus) available"
 else
     warn "Patched Opus transcoder unavailable (using stock module). Manual install: sudo aipbx-codec-opus install"
+fi
+
+# Re-apply managed Opus/G.729 modules automatically after apt / unattended-upgrades
+# updates asterisk-modules. Queued via systemd-run --no-block so dpkg releases its
+# lock cleanly before aipbx-codec-reconcile runs.
+if [ -d /etc/apt/apt.conf.d ]; then
+    cat > /etc/apt/apt.conf.d/90aipbx-codecs <<'APT_HOOK'
+DPkg::Post-Invoke {
+    "if [ -x /usr/local/sbin/aipbx-codec-reconcile ] && /usr/local/sbin/aipbx-codec-reconcile --check && command -v systemd-run >/dev/null 2>&1 && systemctl is-system-running >/dev/null 2>&1; then systemd-run --no-block --quiet --collect --unit=aipbx-codec-reconcile /usr/local/sbin/aipbx-codec-reconcile >/dev/null 2>&1 || true; fi";
+};
+APT_HOOK
+    chmod 0644 /etc/apt/apt.conf.d/90aipbx-codecs
 fi
 
 systemctl restart aipbx-webhook-worker.service 2>/dev/null || true

@@ -84,6 +84,10 @@ priv_update() {
                         write_st failed "apt-get upgrade failed"
                         exit 1
                     fi
+                    if [ -x /usr/local/sbin/aipbx-codec-reconcile ]; then
+                        write_st running "Reconciling Asterisk codecs"
+                        /usr/local/sbin/aipbx-codec-reconcile >> "$LOG" 2>&1 || true
+                    fi
                     write_st done "OS packages up to date"
                 '
             ;;

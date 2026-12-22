@@ -461,9 +461,10 @@ install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-restore" /usr/loca
 install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-readdress" /usr/local/sbin/aipbx-readdress
 # Asterisk sound packs (Sounds page); the portal calls it through aipbx-priv.
 install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-sounds" /usr/local/sbin/aipbx-sounds
-# G.729 helper. The Asterisk step uses it after the service is up.
+# G.729 and Opus codec helpers + post-apt reconcile hook. The Asterisk step uses them after the service is up.
 install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-codec-g729" /usr/local/sbin/aipbx-codec-g729
 install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-codec-opus" /usr/local/sbin/aipbx-codec-opus
+install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-codec-reconcile" /usr/local/sbin/aipbx-codec-reconcile
 
 # Runtime of the local AI service (AI → Local models, step 11); the portal
 # calls it through aipbx-priv.
