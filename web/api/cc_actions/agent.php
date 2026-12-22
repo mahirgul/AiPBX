@@ -55,20 +55,7 @@ if ($action === 'logout') {
         }
 
         // Still a member (and maybe paused) in the queues where the agent is static or still in another dynamic queue — the pause record must stay open.
-        $still_logged_in = !empty($static_q);
-        if (!$still_logged_in && !empty($target_q)) {
-            @exec("asterisk -rx " . escapeshellarg("queue show"), $remaining_q_output);
-            foreach ($remaining_q_output ?: [] as $line) {
-                if (preg_match('/(?:PJSIP|Local)\/' . preg_quote($user_ext, '/') . '\b/i', $line)) {
-                    $still_logged_in = true;
-                    break;
-                }
-            }
-        }
-        if (!$still_logged_in) {
-            $stmt = $db->prepare("UPDATE cc_pause_logs SET end_time = NOW(), duration = TIMESTAMPDIFF(SECOND, start_time, NOW()), status = 'COMPLETED' WHERE agent_extension = ? AND status = 'PAUSED'");
-            $stmt->execute([$user_ext]);
-        }
+        closeAgentPauseIfNotInAnyQueue($db, (string) $user_ext, $static_q, !empty($target_q));
     }
     if (!empty($static_q)) {
         echo json_encode(['success' => true, 'message' => t('api_cc.logged_out_dynamic')]);
@@ -79,8 +66,7 @@ if ($action === 'logout') {
 }
 
 if ($action === 'pause') {
-    $reason = trim($_POST['reason'] ?? 'Break');
-    if (empty($reason)) $reason = 'Break';
+    $reason = QueueHelper::sanitizePauseReason((string) ($_POST['reason'] ?? 'Break'), 'Break');
 
     if (!empty($user_ext)) {
         // "queue pause member X reason Y" used to be sent here — Asterisk
@@ -242,7 +228,7 @@ if ($action === 'auto_login') {
                     // The reason must be quoted: an unquoted reason with spaces
                     // like "Lunch break" was rejected by the CLI with "Usage"
                     // and the paused agent stayed ACTIVE in the queue.
-                    $active_reason_cli = str_replace('"', '', (string)$active_reason);
+                    $active_reason_cli = QueueHelper::sanitizePauseReason((string) $active_reason, 'Break');
                     @exec("asterisk -rx " . escapeshellarg("queue pause member Local/$user_ext@from-internal-pbx/n queue $q_name reason \"$active_reason_cli\""), $out);
                 }
             } elseif (!$is_static) {

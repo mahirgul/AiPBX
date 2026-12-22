@@ -45,7 +45,11 @@ function ccAgentQueues(PDO $db, string $user_ext, array $parsed_queues): array
     return ['success' => true, 'queues' => $queues, 'agent_extension' => $user_ext];
 }
 
-function ccLiveCalls(PDO $db, array $q_output, array $chan_output): array
+/**
+ * @param list<string>|null $allowedQueues     null = all queues; list = only waiting calls in those queues
+ * @param list<string>|null $allowedActiveExts null = all active calls; list = only active calls involving those extensions
+ */
+function ccLiveCalls(PDO $db, array $q_output, array $chan_output, ?array $allowedQueues = null, ?array $allowedActiveExts = null): array
 {
     // Build title map from DB queues
     $stmt_q = $db->query("SELECT queue_name, title FROM pbx_queues");
@@ -68,6 +72,9 @@ function ccLiveCalls(PDO $db, array $q_output, array $chan_output): array
         }
         // Match callers line: 1. PJSIP/trunk_sip-00000001 (wait: 01:23, pri: 0)
         if (preg_match('/^\s*\d+\.\s+([^\s]+)\s+\(wait:\s*([0-9:]+)/i', $clean, $cm)) {
+            if ($allowedQueues !== null && !in_array($current_queue, $allowedQueues, true)) {
+                continue;
+            }
             $chan = trim($cm[1]);
             $wait_time = trim($cm[2]);
 
@@ -114,6 +121,13 @@ function ccLiveCalls(PDO $db, array $q_output, array $chan_output): array
             $call_id = $cols[13];
 
             if (strpos($chan_name, 'PJSIP/') !== false && !empty($caller_id)) {
+                if ($allowedActiveExts !== null) {
+                    $chanExt = preg_match('#^PJSIP/([0-9]+)(?:-|$)#', $chan_name, $em) ? $em[1] : '';
+                    if (($chanExt === '' || !in_array($chanExt, $allowedActiveExts, true))
+                        && !in_array($exten, $allowedActiveExts, true)) {
+                        continue;
+                    }
+                }
                 $active_calls[] = [
                     'channel' => $chan_name,
                     'call_id' => $call_id,
@@ -135,8 +149,22 @@ function ccLiveCalls(PDO $db, array $q_output, array $chan_output): array
     ];
 }
 
-function ccSendAgentState(string $action, PDO $db, string $user_ext, int $userId): void
+/** @param array<string, mixed>|null $user */
+function ccSendAgentState(string $action, PDO $db, string $user_ext, int $userId, ?array $user = null): void
 {
+    $allowedQueues = null;
+    $allowedActiveExts = null;
+    if ($user !== null) {
+        $boardQueues = CcBoardRepository::boardVisibleQueues($user, $user_ext);
+        $allowedQueues = CcBoardRepository::liveVisibleQueues($user, $user_ext);
+        if ($boardQueues !== null && empty($user['can_view_all_cdrs'])) {
+            $allowedActiveExts = CcBoardRepository::membersOfQueues($boardQueues);
+            if ($user_ext !== '' && !in_array($user_ext, $allowedActiveExts, true)) {
+                $allowedActiveExts[] = $user_ext;
+            }
+        }
+    }
+
     if ($action !== 'agent_state') {
         $payload = match ($action) {
             'get_callbacks' => ['success' => true, 'callbacks' => QueueCallbackService::pending($user_ext)],
@@ -145,7 +173,9 @@ function ccSendAgentState(string $action, PDO $db, string $user_ext, int $userId
             'get_live_calls' => ccLiveCalls(
                 $db,
                 CcAsteriskSnapshot::lines('queue show'),
-                CcAsteriskSnapshot::lines('core show channels concise')
+                CcAsteriskSnapshot::lines('core show channels concise'),
+                $allowedQueues,
+                $allowedActiveExts
             ),
             default => throw new InvalidArgumentException('Unknown agent state action'),
         };
@@ -156,7 +186,7 @@ function ccSendAgentState(string $action, PDO $db, string $user_ext, int $userId
     $queueLines = CcAsteriskSnapshot::lines('queue show');
     $queues = parseAsteriskQueuesOutput($queueLines);
     $payload = ccAgentQueues($db, $user_ext, $queues)
-        + ccLiveCalls($db, $queueLines, CcAsteriskSnapshot::lines('core show channels concise'))
+        + ccLiveCalls($db, $queueLines, CcAsteriskSnapshot::lines('core show channels concise'), $allowedQueues, $allowedActiveExts)
         + ['callbacks' => QueueCallbackService::pending($user_ext), 'break_status' => ccAgentBreakStatus($db, $user_ext, $queues)];
 
     $body = json_encode($payload, JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);

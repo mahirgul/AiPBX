@@ -33,24 +33,37 @@ function parseAsteriskQueuesOutput($raw_output) {
 
         if (preg_match('/(?:PJSIP|Local)\/([0-9a-zA-Z_-]+)/i', $trimmed, $mm)) {
             $ext = $mm[1];
-            $is_paused = (bool) preg_match('/\(paused\b/i', $trimmed);
+            // Asterisk 22: "(paused was 12 secs ago)" / "(paused:Lunch was 12 secs ago)"
+            $pause_cli_reason = '';
+            $pause_cli_secs = null;
+            $is_paused = (bool) preg_match('/\(paused(?::([^)]+?))?(?:\s+was\s+(\d+)\s+secs?\s+ago)?\)/i', $trimmed, $pm);
+            if ($is_paused) {
+                $pause_cli_reason = trim((string) ($pm[1] ?? ''));
+                $pause_cli_secs = isset($pm[2]) ? (int) $pm[2] : null;
+            }
             $is_unavailable = (stripos($trimmed, '(Unavailable)') !== false || stripos($trimmed, '(Invalid)') !== false);
             // A ringing phone alone does not count as a call (separate: is_ringing).
             $is_busy = (bool) preg_match('/\((In use|Busy|Ring\+Inuse|On Hold)\)/i', $trimmed);
             $is_ringing = !$is_busy && stripos($trimmed, '(Ringing)') !== false;
+            $is_idle = (stripos($trimmed, '(Not in use)') !== false);
 
             // MEMBERSHIP ≠ DEVICE STATE: a line in the queue member list means
             // the agent IS a member of the queue, even when the device (WebRTC/
-            // SIP registration) is offline.
-            $queues[$current_queue]['members'][$ext] = [
-                'extension' => $ext,
-                'in_queue' => true,
-                'is_paused' => $is_paused,
-                'is_unavailable' => $is_unavailable,
-                'is_busy' => $is_busy,
-                'is_ringing' => $is_ringing,
-                'raw_line' => $trimmed
-            ];
+            // SIP registration) is offline. Do not overwrite an active status with Unavailable.
+            if (!isset($queues[$current_queue]['members'][$ext]) || !$is_unavailable) {
+                $queues[$current_queue]['members'][$ext] = [
+                    'extension' => $ext,
+                    'in_queue' => true,
+                    'is_paused' => $is_paused,
+                    'pause_reason' => $pause_cli_reason,
+                    'pause_secs' => $pause_cli_secs,
+                    'is_unavailable' => $is_unavailable,
+                    'is_busy' => $is_busy,
+                    'is_ringing' => $is_ringing,
+                    'is_idle' => $is_idle,
+                    'raw_line' => $trimmed
+                ];
+            }
         }
     }
 
@@ -130,6 +143,47 @@ function withAgentPauseLock($db, $ext, callable $fn) {
     } finally {
         $db->query("SELECT RELEASE_LOCK(" . $db->quote($lock_name) . ")");
     }
+}
+
+/**
+ * Close any open break log for an agent once they are no longer a member of any
+ * static or dynamic Asterisk queue. Shared by logout and single-queue toggle_queue.
+ *
+ * @param list<string>|null $staticQueues
+ * @param list<string>|null $queueShowLines Optional live `queue show` lines (for tests)
+ */
+function closeAgentPauseIfNotInAnyQueue(PDO $db, string $userExt, ?array $staticQueues = null, bool $checkRemainingDynamic = true, ?array $queueShowLines = null): bool
+{
+    $userExt = preg_replace('/[^0-9]/', '', $userExt);
+    if ($userExt === '') {
+        return false;
+    }
+    require_once __DIR__ . '/../../src/queue_helper.php';
+    $staticQ = $staticQueues ?? QueueHelper::staticQueuesOf($userExt);
+    if (!empty($staticQ)) {
+        return false;
+    }
+    if ($checkRemainingDynamic) {
+        $lines = $queueShowLines;
+        if ($lines === null) {
+            $lines = [];
+            if (getenv('AIPBX_NO_ASTERISK') !== '1') {
+                @exec('asterisk -rx ' . escapeshellarg('queue show'), $lines);
+            }
+        }
+        foreach ($lines as $line) {
+            if (preg_match('/(?:PJSIP|Local)\/' . preg_quote($userExt, '/') . '\b/i', (string) $line)) {
+                return false;
+            }
+        }
+    }
+    $closed = false;
+    withAgentPauseLock($db, $userExt, static function () use ($db, $userExt, &$closed): void {
+        $stmt = $db->prepare("UPDATE cc_pause_logs SET end_time = NOW(), duration = TIMESTAMPDIFF(SECOND, start_time, NOW()), status = 'COMPLETED' WHERE agent_extension = ? AND status = 'PAUSED'");
+        $stmt->execute([$userExt]);
+        $closed = $stmt->rowCount() > 0;
+    });
+    return $closed;
 }
 
 /** Read the signed-in extension's queue membership and active break. */

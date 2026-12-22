@@ -1,6 +1,7 @@
 <?php
 // The agent's call history (my_cdrs) and recent contacts (recent_contacts)
 if (!defined('CC_DISPATCH_ACTIVE')) { http_response_code(403); exit; }
+/** @var string $action @var PDO $db @var array<string, mixed> $user @var string $user_ext */
 
 if ($action === 'my_cdrs') {
     $can_listen = ($user['role'] === 'admin' || !empty($user['can_listen_recordings']));
@@ -9,18 +10,33 @@ if ($action === 'my_cdrs') {
     $per_page = max(1, min(50, (int) ($_GET['per_page'] ?? $_POST['per_page'] ?? 10)));
 
     // Link the "pending" note entered during the active call (by agent_extension, call_id IS NULL)
-    // to this agent's most recently finished call (its CDR). A pending note entered in the last
-    // 2 hours is looked for; anything older (a forgotten draft) is not linked automatically.
+    // to this agent's most recently finished call (its CDR). Skip while the agent is still on a live
+    // call, and require the pending note timestamp to overlap the CDR window (start_time .. end + 120s)
+    // on a CDR that does not already have a note, so an active call's note never attaches to an older CDR.
     $can_claim_note = (array_diff(userRoles(), ['read_only_admin']) !== [])
         && verifyCSRFToken($_SERVER['HTTP_X_CSRF_TOKEN'] ?? $_POST['csrf_token'] ?? $_GET['csrf_token'] ?? '');
-    if (!empty($user_ext) && $can_claim_note) {
-        $stmt_last_cdr = $db->prepare('SELECT call_id FROM cdrs WHERE (agent_extension = ? OR caller_num = ?) AND call_id IS NOT NULL ORDER BY start_time DESC LIMIT 1');
+    if (!empty($user_ext) && $can_claim_note && findAgentChannels($user_ext, CcAsteriskSnapshot::lines('core show channels concise')) === []) {
+        $stmt_last_cdr = $db->prepare('SELECT call_id, start_time, duration FROM cdrs WHERE (agent_extension = ? OR caller_num = ?) AND call_id IS NOT NULL ORDER BY start_time DESC LIMIT 1');
         $stmt_last_cdr->execute([$user_ext, $user_ext]);
-        $last_call_id = $stmt_last_cdr->fetchColumn();
+        $last_cdr = $stmt_last_cdr->fetch(PDO::FETCH_ASSOC);
 
-        if ($last_call_id) {
-            $stmt_claim = $db->prepare("UPDATE callcenter_notes SET call_id = ? WHERE agent_extension = ? AND call_id IS NULL AND created_at >= (NOW() - INTERVAL 2 HOUR) ORDER BY id DESC LIMIT 1");
-            $stmt_claim->execute([$last_call_id, $user_ext]);
+        if ($last_cdr && !empty($last_cdr['call_id']) && !empty($last_cdr['start_time'])) {
+            $has_note_stmt = $db->prepare('SELECT 1 FROM callcenter_notes WHERE call_id = ? LIMIT 1');
+            $has_note_stmt->execute([$last_cdr['call_id']]);
+            if (!$has_note_stmt->fetchColumn()) {
+                $winSecs = max(0, (int) ($last_cdr['duration'] ?? 0)) + 120;
+                $stmt_claim = $db->prepare(
+                    "UPDATE callcenter_notes
+                     SET call_id = ?
+                     WHERE agent_extension = ?
+                       AND call_id IS NULL
+                       AND created_at >= (NOW() - INTERVAL 2 HOUR)
+                       AND created_at >= DATE_SUB(?, INTERVAL 5 SECOND)
+                       AND created_at <= DATE_ADD(?, INTERVAL ? SECOND)
+                     ORDER BY id DESC LIMIT 1"
+                );
+                $stmt_claim->execute([$last_cdr['call_id'], $user_ext, $last_cdr['start_time'], $last_cdr['start_time'], $winSecs]);
+            }
         }
     }
 

@@ -45,10 +45,10 @@ class QueueService {
             $strategy = trim($data['strategy'] ?? 'rrmemory');
             $timeout = intval($data['timeout'] ?? 15) ?: 15;
             $retry = intval($data['retry'] ?? 5) ?: 5;
-            $wrapup = intval($data['wrapuptime'] ?? 10) ?: 10;
+            $wrapup = max(0, intval($data['wrapuptime'] ?? 10));
             $musicclass = trim($data['musicclass'] ?? '') ?: 'default';
             $maxlen = intval($data['maxlen'] ?? 0);
-            $announce_frequency = intval($data['announce_frequency'] ?? 30);
+            $announce_frequency = max(0, intval($data['announce_frequency'] ?? 30));
             $announce_holdtime = trim($data['announce_holdtime'] ?? 'yes');
             $announce_position = ($data['announce_position'] ?? 'yes') === 'no' ? 'no' : 'yes';
             // 0 = no periodic announcement; otherwise 15–600 s.
@@ -215,26 +215,33 @@ class QueueService {
             // presses Apply on the "Apply" page (2026-08-24, deferred reload
             // system). The real regen+reload: applyPendingSync().
             $uid = $_SESSION['user_id'] ?? null;
-            markPendingSync('queues', 'queue', $queue_name, "Queue: {$title} ({$queue_name})", $is_new ? 'create' : 'update', $uid);
-            markPendingSync('ai_apps', 'queue', $queue_name, "Pre-queue AI: {$title}", 'update', $uid);
-            markPendingSync('general_dialplan', 'queue', $queue_name, "Queue callbacks: {$title}", 'update', $uid);
-            markPendingSync('outbound_dialplan', 'queue', $queue_name, "Queue callbacks: {$title}", 'update', $uid);
-            // Destination generators inline Queue() + join_announce/agent_announce/timeout/language/survey
-            // via buildDestinationLines('queue'), including internal numbers of announcements/modifiers
-            // that chain into this queue even when the queue itself has no internal_number.
-            foreach (['inbound_dialplan', 'ivrs', 'time_conditions', 'ring_groups', 'widgets', 'parking', 'internal_numbers'] as $destDomain) {
-                markPendingSync($destDomain, 'queue', $queue_name, "Queue destination dialplan: {$title} ({$queue_name})", 'update', $uid);
-            }
+            self::markQueueDialplanSync($queue_name, "{$title} ({$queue_name})", $is_new ? 'create' : 'update', $uid, true);
 
             return sprintf(t('srv_queue.saved'), $title, $queue_name);
         });
+    }
+
+    private static function markQueueDialplanSync(string|int $ref, string $label, string $action, mixed $uid, bool $includeAiApps): void
+    {
+        markPendingSync('queues', 'queue', $ref, "Queue: {$label}", $action, $uid);
+        if ($includeAiApps) {
+            markPendingSync('ai_apps', 'queue', $ref, "Pre-queue AI: {$label}", $action, $uid);
+        }
+        markPendingSync('general_dialplan', 'queue', $ref, "Queue callbacks: {$label}", 'update', $uid);
+        markPendingSync('outbound_dialplan', 'queue', $ref, "Queue callbacks: {$label}", 'update', $uid);
+        // Destination generators inline Queue() + join_announce/agent_announce/timeout/language/survey
+        // via buildDestinationLines('queue'), including internal numbers of announcements/modifiers
+        // that chain into this queue even when the queue itself has no internal_number.
+        foreach (['inbound_dialplan', 'ivrs', 'time_conditions', 'ring_groups', 'widgets', 'parking', 'internal_numbers'] as $destDomain) {
+            markPendingSync($destDomain, 'queue', $ref, "Queue destination dialplan: {$label}", 'update', $uid);
+        }
     }
 
     public static function toggleStatus($queue_id, $csrf_token)
     {
         return PBXHelper::handleAction($csrf_token, function () use ($queue_id) {
             $id = (int) $queue_id;
-            $row = DBHelper::fetchOne('SELECT title, is_active, internal_number, pre_queue_ai_app_id FROM pbx_queues WHERE id = ?', [$id]);
+            $row = DBHelper::fetchOne('SELECT queue_name, title, is_active, internal_number, pre_queue_ai_app_id FROM pbx_queues WHERE id = ?', [$id]);
             if (!$row || $row['is_active'] === null) {
                 throw new \Exception(t('common.not_found'));
             }
@@ -243,20 +250,10 @@ class QueueService {
             DBHelper::update('pbx_queues', ['is_active' => (int) $active], 'id', $id);
             $status = t($active ? 'common.active' : 'common.passive');
             $label = $row['title'] ?: $id;
-            markPendingSync('queues', 'queue', $id, "{$label} ({$status})", 'update', $_SESSION['user_id'] ?? null);
-            if (!empty($row['pre_queue_ai_app_id'])) {
-                markPendingSync('ai_apps', 'queue', $id, "Pre-queue AI: {$label} ({$status})", 'update', $_SESSION['user_id'] ?? null);
-            }
-            if (!empty($row['internal_number'])) {
-                self::markInternalNumber($id, "{$label} ({$status}, ext {$row['internal_number']})", 'update');
-            }
+            $ref = !empty($row['queue_name']) ? (string) $row['queue_name'] : $id;
+            self::markQueueDialplanSync($ref, "{$label} ({$status})", 'update', $_SESSION['user_id'] ?? null, !empty($row['pre_queue_ai_app_id']));
             return sprintf(t('common.status_set_apply'), $status);
         });
-    }
-
-    private static function markInternalNumber(int $id, string $label, string $action): void
-    {
-        markPendingSync('internal_numbers', 'queue', $id, $label, $action, $_SESSION['user_id'] ?? null);
     }
 
     /**
@@ -279,16 +276,9 @@ class QueueService {
                 }
                 QueueHelper::deleteDetails($q_name);
             }
-            $removed_number = (string) ($q_row['internal_number'] ?? '');
             getDB()->prepare('DELETE FROM cc_callbacks WHERE queue_id = ?')->execute([$queue_id]);
             DBHelper::delete('pbx_queues', 'id', $queue_id);
-            markPendingSync('queues', 'queue', $q_name ?: ('id_' . $queue_id), "Queue: " . ($q_row['title'] ?? $q_name ?? $queue_id) . " (deleted)", 'delete', $_SESSION['user_id'] ?? null);
-            if (!empty($q_row['pre_queue_ai_app_id'])) {
-                markPendingSync('ai_apps', 'queue', $q_name ?: ('id_' . $queue_id), "Pre-queue AI: " . ($q_row['title'] ?? $q_name ?? $queue_id) . " (deleted)", 'delete', $_SESSION['user_id'] ?? null);
-            }
-            if ($removed_number !== '') {
-                self::markInternalNumber($queue_id, "Internal number removed: {$removed_number}", 'delete');
-            }
+            self::markQueueDialplanSync($q_name ?: ('id_' . $queue_id), (string) ($q_row['title'] ?? $q_name ?? $queue_id) . ' (deleted)', 'delete', $_SESSION['user_id'] ?? null, !empty($q_row['pre_queue_ai_app_id']));
 
             return t('srv_queue.deleted');
         });
