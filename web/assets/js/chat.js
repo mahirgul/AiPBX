@@ -163,7 +163,8 @@ async function loadConversations() {
     } catch (e) {
         console.error('Could not fetch conversations:', e);
     } finally {
-        document.getElementById('chat-list-loading').style.display = 'none';
+        const loadingEl = document.getElementById('chat-list-loading');
+        if (loadingEl) loadingEl.style.display = 'none';
     }
 }
 
@@ -259,8 +260,10 @@ async function openConversation(conv, pushHistory = true) {
         } catch (e) {}
     }
 
-    document.getElementById('chat-empty-state').style.display = 'none';
-    document.getElementById('chat-active-pane').style.display = 'flex';
+    const emptyState = document.getElementById('chat-empty-state');
+    const activePane = document.getElementById('chat-active-pane');
+    if (emptyState) emptyState.style.display = 'none';
+    if (activePane) activePane.style.display = 'flex';
 
     const avatarBox = document.getElementById('active-target-avatar');
     const nameEl = document.getElementById('active-target-name');
@@ -271,41 +274,55 @@ async function openConversation(conv, pushHistory = true) {
     const groupInfoBtn = document.getElementById('active-group-info-btn');
 
     if (isGroup) {
-        if (conv.avatar_url) {
-            avatarBox.style.background = 'transparent';
-            avatarBox.innerHTML = `<img src="${escapeHtml(sanitizeAttachmentUrl(conv.avatar_url))}" class="chat-avatar-image">`;
-        } else {
-            avatarBox.innerHTML = `<i class="fas fa-users u-fs-18"></i>`;
-            avatarBox.style.background = 'linear-gradient(135deg, #6366f1, #8b5cf6)';
+        if (avatarBox) {
+            if (conv.avatar_url) {
+                avatarBox.style.background = 'transparent';
+                avatarBox.innerHTML = `<img src="${escapeHtml(sanitizeAttachmentUrl(conv.avatar_url))}" class="chat-avatar-image">`;
+            } else {
+                avatarBox.innerHTML = `<i class="fas fa-users u-fs-18"></i>`;
+                avatarBox.style.background = 'linear-gradient(135deg, #6366f1, #8b5cf6)';
+            }
         }
-        statusDot.style.display = 'none';
-        nameEl.textContent = conv.title || __('js.chat.group');
-        extEl.textContent = `${conv.member_count || 0} ${__('js.chat.members')}`;
-        extEl.style.background = 'rgba(99, 102, 241, 0.12)';
-        extEl.style.color = '#6366f1';
-        statusText.textContent = __('js.chat.click_group_info');
-        statusText.style.color = 'var(--text-muted)';
-        callBtn.style.display = 'none';
-        groupInfoBtn.style.display = 'inline-flex';
+        if (statusDot) statusDot.style.display = 'none';
+        if (nameEl) nameEl.textContent = conv.title || __('js.chat.group');
+        if (extEl) {
+            extEl.textContent = `${conv.member_count || 0} ${__('js.chat.members')}`;
+            extEl.style.background = 'rgba(99, 102, 241, 0.12)';
+            extEl.style.color = '#6366f1';
+        }
+        if (statusText) {
+            statusText.textContent = __('js.chat.click_group_info');
+            statusText.style.color = 'var(--text-muted)';
+        }
+        if (callBtn) callBtn.style.display = 'none';
+        if (groupInfoBtn) groupInfoBtn.style.display = 'inline-flex';
         setGroupCallButtons(true);
 
         fetchGroupDetails(conv.id);
     } else {
         setGroupCallButtons(false);
-        avatarBox.style.background = 'var(--primary)';
-        avatarBox.innerHTML = `
-            <span id="active-target-initial">${(conv.target_name || conv.target_ext || 'U').charAt(0).toUpperCase()}</span>
-            <span id="active-target-status-dot" class="chat-presence chat-presence-11${conv.target_online ? ' is-online' : ''}"></span>
-        `;
-        statusDot.style.display = 'block';
-        nameEl.textContent = conv.target_name || conv.target_ext;
-        extEl.textContent = '#' + conv.target_ext;
-        extEl.style.background = 'rgba(0,0,0,0.06)';
-        extEl.style.color = 'var(--text-muted)';
-        statusText.textContent = conv.target_online ? __('js.chat.online') : __('js.chat.offline');
-        statusText.style.color = conv.target_online ? '#10b981' : 'var(--text-muted)';
-        callBtn.style.display = 'inline-flex';
-        groupInfoBtn.style.display = 'none';
+        if (avatarBox) {
+            avatarBox.style.background = 'var(--primary)';
+            avatarBox.innerHTML = `
+                <span id="active-target-initial">${escapeHtml((conv.target_name || conv.target_ext || 'U').charAt(0).toUpperCase())}</span>
+                <span id="active-target-status-dot" class="chat-presence chat-presence-11${conv.target_online ? ' is-online' : ''}"></span>
+            `;
+        }
+        // Re-query after innerHTML replacement: opening a group chat removes #active-target-status-dot.
+        const freshStatusDot = document.getElementById('active-target-status-dot');
+        if (freshStatusDot) freshStatusDot.style.display = 'block';
+        if (nameEl) nameEl.textContent = conv.target_name || conv.target_ext;
+        if (extEl) {
+            extEl.textContent = '#' + conv.target_ext;
+            extEl.style.background = 'rgba(0,0,0,0.06)';
+            extEl.style.color = 'var(--text-muted)';
+        }
+        if (statusText) {
+            statusText.textContent = conv.target_online ? __('js.chat.online') : __('js.chat.offline');
+            statusText.style.color = conv.target_online ? '#10b981' : 'var(--text-muted)';
+        }
+        if (callBtn) callBtn.style.display = 'inline-flex';
+        if (groupInfoBtn) groupInfoBtn.style.display = 'none';
     }
 
     // Fetch the messages
@@ -316,7 +333,8 @@ async function openConversation(conv, pushHistory = true) {
 
     // Focus the textarea on desktop (only > 768px, so the keyboard does not pop up and cover the screen on mobile)
     if (window.innerWidth > 768) {
-        document.getElementById('chat-input-textarea').focus();
+        const inputEl = document.getElementById('chat-input-textarea');
+        if (inputEl) inputEl.focus();
     }
 }
 
@@ -333,8 +351,10 @@ function closeActiveChatMobile(popHistory = true) {
     currentConvId = null;
     currentConv = null;
     currentTargetExt = null;
-    document.getElementById('chat-empty-state').style.display = 'flex';
-    document.getElementById('chat-active-pane').style.display = 'none';
+    const emptyState = document.getElementById('chat-empty-state');
+    const activePane = document.getElementById('chat-active-pane');
+    if (emptyState) emptyState.style.display = 'flex';
+    if (activePane) activePane.style.display = 'none';
     renderConversationsList();
 
     if (popHistory && window.history.state && window.history.state.chatActive) {
@@ -505,7 +525,8 @@ async function handleFileSelected(event, type) {
 
 function cancelUploadPreview() {
     pendingUpload = null;
-    document.getElementById('chat-upload-preview-bar').style.display = 'none';
+    const uploadPreviewBar = document.getElementById('chat-upload-preview-bar');
+    if (uploadPreviewBar) uploadPreviewBar.style.display = 'none';
 }
 
 // 11. Typing event
@@ -619,8 +640,10 @@ function closeActiveConversation() {
     currentConvId = null;
     currentConv = null;
     currentTargetExt = null;
-    document.getElementById('chat-active-pane').style.display = 'none';
-    document.getElementById('chat-empty-state').style.display = 'flex';
+    const activePane = document.getElementById('chat-active-pane');
+    const emptyState = document.getElementById('chat-empty-state');
+    if (activePane) activePane.style.display = 'none';
+    if (emptyState) emptyState.style.display = 'flex';
     closeGroupInfoModal();
 }
 
