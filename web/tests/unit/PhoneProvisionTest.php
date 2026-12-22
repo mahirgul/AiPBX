@@ -409,8 +409,12 @@ final class PhoneProvisionTest extends TestCase
         $this->assertSame(['dt-0060b9a5d7dd.cfg', 'dt-0060b9a5d7dd-phone.cfg', 'dt-0060b9a5d7dd-local.cfg'], (new NecTemplate())->exportFiles('0060b9a5d7dd', 'nec-dt710'));
         $this->assertSame(['dt-0060b9a5d7dd.cfg', 'dt-0060b9a5d7dd-phone.cfg', 'dt-0060B9A5D7DD-local.cfg'], (new NecTemplate())->exportFiles('0060b9a5d7dd', 'nec-dt820'));
         $this->assertSame(['dt-0060b9a5d7dd.cfg', 'dt-0060b9a5d7dd-phone.cfg', 'dt-0060B9A5D7DD-local.cfg'], (new NecTemplate())->exportFiles('0060b9a5d7dd', 'nec-dt830'));
+        $this->assertSame(['dt-0060b9a5d7dd.cfg', 'dt-0060b9a5d7dd-phone.cfg', 'dt-0060B9A5D7DD-local.cfg'], (new NecTemplate())->exportFiles('0060b9a5d7dd', 'nec-dt920'));
+        $this->assertSame(['dt-0060b9a5d7dd.cfg', 'dt-0060b9a5d7dd-phone.cfg', 'dt-0060B9A5D7DD-local.cfg'], (new NecTemplate())->exportFiles('0060b9a5d7dd', 'nec-dt930'));
         $this->assertTrue(PhoneModels::requiresSingleSipContact('nec-dt820'));
         $this->assertTrue(PhoneModels::requiresSingleSipContact('nec-dt830'));
+        $this->assertTrue(PhoneModels::requiresSingleSipContact('nec-dt920'));
+        $this->assertTrue(PhoneModels::requiresSingleSipContact('nec-dt930'));
         $this->assertFalse(PhoneModels::requiresSingleSipContact('nec-dt710'));
         $this->assertFalse(PhoneModels::requiresSingleSipContact('yealink-t46u'));
     }
@@ -649,6 +653,8 @@ final class PhoneProvisionTest extends TestCase
         $this->assertSame('cisco-cm-8861', PhoneProvisionService::modelFromText('Cisco 8861'));
         $this->assertSame('cisco-cm-8861', PhoneProvisionService::modelFromText('8861'));
         $this->assertSame('cisco-spa525g', PhoneProvisionService::modelFromText('Cisco SPA525G2'));
+        $this->assertSame('nec-dt920', PhoneProvisionService::modelFromText('NEC DT920'));
+        $this->assertSame('nec-dt930', PhoneProvisionService::modelFromText('DT930'));
         $this->assertSame('', PhoneProvisionService::modelFromText('T99'));
     }
 

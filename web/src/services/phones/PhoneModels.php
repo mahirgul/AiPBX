@@ -168,12 +168,14 @@ final class PhoneModels
         'poly-edge-e350' => ['vendor' => 'poly', 'label' => 'Poly Edge E350', 'keys' => 8, 'exp_keys' => 0, 'exp_max' => 0],
         'poly-edge-e450' => ['vendor' => 'poly', 'label' => 'Poly Edge E450', 'keys' => 12, 'exp_keys' => 0, 'exp_max' => 0],
         'poly-edge-e550' => ['vendor' => 'poly', 'label' => 'Poly Edge E550', 'keys' => 16, 'exp_keys' => 0, 'exp_max' => 0],
-        // NEC DT700 / DT800 with SIP firmware (keys not written)
+        // NEC DT700 / DT800 / DT900 with SIP firmware (keys not written)
         'nec-dt710' => ['vendor' => 'nec', 'label' => 'NEC DT710', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
         'nec-dt730' => ['vendor' => 'nec', 'label' => 'NEC DT730', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
         'nec-dt750' => ['vendor' => 'nec', 'label' => 'NEC DT750', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
         'nec-dt820' => ['vendor' => 'nec', 'label' => 'NEC DT820', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
         'nec-dt830' => ['vendor' => 'nec', 'label' => 'NEC DT830', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
+        'nec-dt920' => ['vendor' => 'nec', 'label' => 'NEC DT920', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
+        'nec-dt930' => ['vendor' => 'nec', 'label' => 'NEC DT930', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
         // Gigaset PRO (N-series DECT bases & Maxwell desk phones)
         'gigaset-n510' => ['vendor' => 'gigaset', 'label' => 'Gigaset N510 IP PRO (DECT)', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
         'gigaset-n670' => ['vendor' => 'gigaset', 'label' => 'Gigaset N670 IP PRO (DECT)', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
@@ -267,6 +269,8 @@ final class PhoneModels
     private const SINGLE_SIP_CONTACT_MODELS = [
         'nec-dt820' => true,
         'nec-dt830' => true,
+        'nec-dt920' => true,
+        'nec-dt930' => true,
     ];
 
     public static function requiresSingleSipContact(string $model): bool

@@ -67,11 +67,11 @@ FTP (NEC) or HTTPS should.
 
 ## FTP
 
-Some phones fetch their files over FTP instead of TFTP, e.g. NEC DT700/DT800 (user `NECSDT700`).
+Some phones fetch their files over FTP instead of TFTP, e.g. NEC DT700/DT800/DT900 (user `NECSDT700`).
 **FTP server (read only)** is switched on separately from DHCP and TFTP and serves the same
 folder as TFTP:
 
-- The fixed user **`NECSDT700`** logs in with a password. NEC DT700/DT800 phones send
+- The fixed user **`NECSDT700`** logs in with a password. NEC DT700/DT800/DT900 phones send
   `NECSdt700` unless it was changed in their menu (their syslog shows
   `LoginName=NECSDT700, Password=NECSdt700`); that is the default. Set another one under
   *New password for NECSDT700* when the phones use another one; the badge shows whether NEC's
