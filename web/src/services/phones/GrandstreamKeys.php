@@ -68,7 +68,7 @@ final class GrandstreamKeys
     }
 
     /**
-     * The settings of all keys of one page (0 = the phone).
+     * The settings of all keys of one page (0 = the phone, 1… = its expansion modules).
      *
      * @param array<int, array<string, mixed>> $keys the page's keys by position
      * @return array<string, string> P-value => value
@@ -76,11 +76,18 @@ final class GrandstreamKeys
     public static function settings(string $model, int $page, array $keys): array
     {
         $layout = self::layout($model);
-        if ($layout === null || $page !== 0) {
+        if ($layout === null) {
             return [];
         }
         $codes = self::CODES[$layout['codes']];
         $out = [];
+        if ($page > 0) {
+            $perModule = PhoneModels::keysOnPage($model, $page);
+            for ($i = 1; $i <= $perModule; $i++) {
+                $out += self::key(self::four(23000 + 5 * (($page - 1) * $perModule + $i - 1)), self::KEY, $keys[$i] ?? null);
+            }
+            return $out;
+        }
         for ($i = 1; $i <= $layout['mpk']; $i++) {
             $out += self::key(self::mpk($i), $codes['mpk'], $keys[$i] ?? null);
         }

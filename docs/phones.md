@@ -234,6 +234,8 @@ Limits in this first version:
   on the latter. An empty line key goes back to the factory setting. The GXP1620 and GXP1625 take only Line and
   Speed dial, and the GXP1628 and GXP1630 have no Do not disturb key. The GXP1760, GXP1780 and GXP1782 are not
   in the vendor's templates: only their first 7 keys are written, as before, on the older GXP models' P-values.
+  Expansion modules have a page each (40 keys, up to 4) on the GRP2615, GRP2624, GRP2650, GRP2670, GXP2140 and
+  GXP2170; leave the phone's *One Page Display Mode* off, as it halves the keys per module.
   Checked against the templates, not yet on real phones.
 - **Fanvil:** expansion modules are not written yet; codecs stay at the phone's defaults.
 - **Snom:** keys are one list (`fkey` 0…): the D7 module keys follow the phone's own keys. Park
