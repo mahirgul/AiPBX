@@ -308,7 +308,7 @@ case "$cmd" in
         # value (profiles arrive on stdin) and is what holds the keys; "run" is for its
         # own systemd unit and is not offered here.
         case "${1:-}" in
-            status|server-set|peer-add|peer-del|peer-profile|peer-rotate-psk|peer-yealink|tunnel-add|tunnel-set|tunnel-del|log) ;;
+            status|server-set|peer-add|peer-del|peer-profile|peer-rotate-psk|peer-yealink|tunnel-add|tunnel-set|tunnel-del|ts-install|ts-connect|ts-set|ts-logout|log) ;;
             *) die "unknown vpn command: ${1:-<empty>}" ;;
         esac
         exec /usr/local/sbin/aipbx-vpn "$@"

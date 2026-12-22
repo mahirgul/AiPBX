@@ -61,6 +61,38 @@ sudo systemctl disable --now openvpn-client@NAME
 
 Do this from a console, or from a connection that does not use the tunnel, and turn on **Manage this server through this connection** if you reach the server through it. The interface is then called `aipbxc<number>` instead of `tun0`, so check any firewall rule of your own that names `tun0`.
 
+## Tailscale: this PBX in your tailnet
+
+**Network → VPN → Tailscale** makes the PBX a device of your tailnet. Phones, softphones and administrators with Tailscale reach it from anywhere, and the PBX reaches services on other devices of the tailnet. Nothing has to be opened to the internet for it. AiPBX is only a client: the tailnet itself is run by Tailscale or by a control server of your own, such as Headscale.
+
+1. Press **Install Tailscale**. This adds Tailscale's package repository to the server; nothing is installed until you do.
+2. In the admin console of your tailnet, create an **auth key**. A one-time key is enough; do not make it *ephemeral*, or the device disappears when the PBX is offline.
+3. Enter the key and a device name. With a control server of your own, enter its address too.
+4. Press **Connect**, then **Apply** so that calls use the tailnet.
+5. Register phones to the address shown on the page (`100.x.y.z`).
+
+**What the tailnet can reach on the PBX:** the same as a device of the VPN server: portal, SIP, call audio, fax and TURN. SSH is open only with **Allow SSH to this server from the tailnet**. The firewall decides this, not Tailscale; use the access rules of your tailnet to limit which people and devices get there at all.
+
+**What the PBX takes from the tailnet:** only its address. Its name servers, routes and firewall stay as they are: no MagicDNS names, subnet routes, exit nodes or Tailscale SSH. Reach services by their `100.x.y.z` address.
+
+**Services in the tailnet:**
+
+- An AI server of your own works with its `100.x.y.z` address.
+- Webhooks, connections, data sources and holiday calendars may not use private addresses. List the addresses they need under **Tailnet addresses webhooks and connections may use**, one by one. The PBX's own address and Tailscale's `100.100.100.100` cannot be listed. Signing out clears the list.
+
+**Direct or relayed:** the device list shows how traffic to each device travels. *Relayed* takes a detour through a relay server and can delay call audio. Allow UDP port 41641 to the PBX in your router or cloud firewall to make a direct path more likely.
+
+**Sign-in expiry:** tailnets let a sign-in expire, usually after 180 days, and the PBX is then cut off. Disable key expiry for this device in the admin console, or give the server a tag. The page warns 30 days ahead; **Sign in again** with a new key keeps the address.
+
+**Refused:**
+
+| Refused | Why |
+|---|---|
+| A server that already has a Tailscale | Changing it could cut off whoever manages the server through it. Remove it, with `/var/lib/tailscale`, to use this page |
+| A server with `100.64.0.0/10` on a card or in another tunnel, or an active trunk with an address in it | Tailscale uses this range for itself, and packets from it that arrive on another card are dropped |
+
+**High availability:** both servers share one identity, so the tailnet address moves with a failover. Install the package on the standby beforehand (`sudo aipbx-vpn ts-install`); the HA audit warns when it is missing. After a failover the first seconds may be relayed.
+
 ## What is refused, and why
 
 | Refused | Why |
@@ -77,4 +109,5 @@ Left out without an error (the card lists them): DNS settings, `redirect-gateway
 
 - Keys and the settings of these pages are in `/var/lib/aipbx-vpn`, readable by root only, and go into the daily backup. Treat backups as secret. Restoring a backup uploaded from a file leaves them out, so such a file cannot let anyone in over the VPN.
 - Each server or connection is a service of its own: `systemctl status aipbx-vpn@server`, `aipbx-vpn@t<number>`. They start at boot. An update does not restart them unless their configuration changed.
-- In an Incus or LXD container, OpenVPN needs `/dev/net/tun` and WireGuard needs the kernel module on the host.
+- Tailscale runs as `aipbx-vpn@ts` with the interface `aipbxts0`; the package's own `tailscaled.service` stays masked. It sends no logs to Tailscale (`--no-logs-no-support`), so Tailscale's support cannot look into them, and it is updated with the system's packages, not by the tailnet. Its identity is in `/var/lib/aipbx-vpn/ts` and is covered by the same backup rules. Do not run a restored copy next to the original: two servers with one identity disturb each other.
+- In an Incus or LXD container, OpenVPN and Tailscale need `/dev/net/tun` and WireGuard needs the kernel module on the host.
