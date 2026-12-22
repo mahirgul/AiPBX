@@ -278,7 +278,7 @@ save and inspect their changes before restoring anything; do not discard local w
      sudo -u www-data php /opt/aipbx/web/bin/call_events.php --daemon --print
      ```
      Place one internal and one external call and verify `call.ringing`, `call.offered`, `call.answered`, `call.completed` appear, then start the service again (`sudo systemctl start aipbx-call-events`).
-  3. Under **Integration → Connections**, click **Test** on the connection to verify HMAC-SHA256 webhook delivery (`webhook.test`). Private/loopback/CGNAT targets (`100.64.0.0/10`, `10.0.0.0/8`, `192.168.0.0/16`, `127.0.0.0/8`) are blocked by SSRF protection unless `ALLOW_PRIVATE_WEBHOOKS=1` is set in `/etc/ai-pbx.env`.
+  3. Under **Integration → Connections**, click **Test** on the connection to verify HMAC-SHA256 webhook delivery (`webhook.test`). Private/loopback/CGNAT targets (`100.64.0.0/10`, `10.0.0.0/8`, `192.168.0.0/16`, `127.0.0.0/8`) are blocked by SSRF protection unless `ALLOW_PRIVATE_WEBHOOKS=1` is set in `/etc/ai-pbx.env`. For a device in your tailnet, list its address on the Tailscale tab instead ([VPN](vpn.md)).
   4. If REST API calls (`POST /api/v1/calls/originate`, `/api/v1/contacts`, `/api/v1/recordings/{id}`) return `403`, verify the token's IP/CIDR allowlist and scopes under **Integration → Connections** or **REST API Keys**.
 
 ## Phonebook caller name (`CALLERID(name)`) or web caller card missing

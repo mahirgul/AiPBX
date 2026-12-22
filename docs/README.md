@@ -52,7 +52,7 @@ Administrator documentation for AiPBX on Ubuntu Server 26.04 LTS or later on amd
 | 📒 [Phonebook](phonebook.md) | Shared company contacts, VIP queue priority, LDAP phonebook, Active Directory and OpenLDAP contacts |
 | 🔵 [Cisco 7841 / 7900 / 8800](cisco-callmanager.md) | Enterprise CallManager firmware, model-specific TFTP configuration and the usecallmanager.nz Asterisk patch |
 | 🖧 [Network settings](network-settings.md) | The server's network cards, and moving every address after an IP change in one step |
-| 🔐 [VPN server and client](vpn.md) | WireGuard or OpenVPN: let phones and laptops reach the PBX through a tunnel (including Yealink OpenVPN `.tar` packages with `vpn.cnf` + keys), and connect the PBX to another network by uploading a profile |
+| 🔐 [VPN server, client and Tailscale](vpn.md) | WireGuard, OpenVPN or Tailscale: let phones and laptops reach the PBX through a tunnel (including Yealink OpenVPN `.tar` packages with `vpn.cnf` + keys), and connect the PBX to another network by uploading a profile |
 | 🛡️ [Reverse proxy setup](reverse-proxy.md) | Deploying behind Nginx, Caddy, Traefik, HAProxy, Apache; WebRTC WebSocket proxying, trusted proxies, and SIP/RTP bypass |
 | 📡 [Network services](network-services.md) | DHCP (option 66/150/160) TFTP and read-only FTP for desk phones on a phone network or VLAN, leases, the options for your own DHCP server, an NTP server and phone logs (syslog) by IP or MAC |
 | 🩺 [Health checks](health.md) | 3-tab `/health` dashboard (Checks, Alarms, Daily Summary), 29 automated checks, alarm e-mails, quiet hours, and `aipbx-selftest` |
