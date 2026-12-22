@@ -2,12 +2,13 @@
 require_once __DIR__ . '/PhoneTemplate.php';
 
 /**
- * NEC DT700 / DT800 series with SIP firmware (DT710, DT730, DT750, DT820,
- * DT830), three files per phone (lowercase MAC):
+ * NEC DT700 / DT800 / DT900 series with SIP firmware (DT710, DT730, DT750,
+ * DT820, DT830, DT920, DT930), three files per phone:
  *  - dt-<mac>.cfg        master file (<DT_APPLICATION DATA_FILES=...>, master())
  *  - dt-<mac>-phone.cfg  data file: NEC's XML data format (<DT_PHONE_CONFIG_DATA>
  *                        with one element per group, settings as attributes)
- *  - dt-<mac>-local.cfg  local override file (renderLocal())
+ *  - dt-<mac>-local.cfg  local override file (renderLocal(); uppercase MAC for
+ *                        DT800/DT900 models)
  * dt-000000000000.cfg is the shared default file and is not served.
  *
  * The file follows NEC's "Data Configuration File" template for DT700/DT800
@@ -52,11 +53,14 @@ final class NecTemplate extends PhoneTemplate
 
     /**
      * Models whose firmware requests dt-<UPPERCASE_MAC>-local.cfg over FTP/TFTP
-     * and never falls back to lowercase (measured on NEC DT820 firmware 4.3.36.18).
+     * and never falls back to lowercase (measured on NEC DT820 firmware 4.3.36.18;
+     * DT900 5.3.x shares the same DT800/DT900 SIP configuration pipeline).
      */
     private const UPPERCASE_LOCAL_MAC_MODELS = [
         'nec-dt820' => true,
         'nec-dt830' => true,
+        'nec-dt920' => true,
+        'nec-dt930' => true,
     ];
 
     public function vendor(): string

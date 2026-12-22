@@ -1213,7 +1213,7 @@ SH;
         try {
             $db->exec("INSERT IGNORE INTO sys_roles (role_key, role_name, is_system) VALUES ('user', 'User', 0)");
             $ins = $db->prepare("INSERT INTO sys_users (username, password_hash, full_name, extension, sip_password, sip_auth_digest, extension_type, role, is_active) VALUES (?, 'x', ?, ?, ?, 1, 'sip', 'user', 1)");
-            foreach ([['dt820_u', 'DT820 User', '7091'], ['dt710_u', 'DT710 User', '7092'], ['one_c_u', 'Single Contact', '7093']] as [$uname, $fname, $ext]) {
+            foreach ([['dt820_u', 'DT820 User', '7091'], ['dt710_u', 'DT710 User', '7092'], ['one_c_u', 'Single Contact', '7093'], ['dt920_u', 'DT920 User', '7094']] as [$uname, $fname, $ext]) {
                 $ins->execute([$uname, $fname, $ext, 'S' . bin2hex(random_bytes(8))]);
                 $ids[$ext] = (int) $db->lastInsertId();
                 SIPHelper::setSettings($ext, ['max_contacts' => $ext === '7093' ? '1' : '10']);
@@ -1221,6 +1221,7 @@ SH;
             $insPhone = $db->prepare('INSERT INTO pbx_phones (mac, model, user_id, token, admin_password) VALUES (?, ?, ?, ?, ?)');
             $insPhone->execute(['0060b9aa0001', 'nec-dt820', $ids['7091'], bin2hex(random_bytes(20)), 'enc']);
             $insPhone->execute(['0060b9aa0002', 'nec-dt710', $ids['7092'], bin2hex(random_bytes(20)), 'enc']);
+            $insPhone->execute(['0060b9aa0004', 'nec-dt920', $ids['7094'], bin2hex(random_bytes(20)), 'enc']);
 
             syncAllExtensions();
             $conf = $this->endpointsConf();
@@ -1232,11 +1233,14 @@ SH;
                 return (string) preg_replace('/\n\[.*/s', '', substr($conf, $pos + 1));
             };
 
-            // NEC DT820: SIP AORs capped to 1 with remove_existing=yes; WebRTC stays at 10.
+            // NEC DT820 / DT920: SIP AORs capped to 1 with remove_existing=yes; WebRTC stays at 10.
             $this->assertStringContainsString("max_contacts=1\nremove_existing=yes", $section('[7091-sip](aor-dual)'));
             $this->assertStringContainsString("max_contacts=1\nremove_existing=yes", $section('[7091](aor-dual)'));
             $this->assertStringContainsString("max_contacts=10\n", $section('[7091-webrtc](aor-dual)'));
             $this->assertStringNotContainsString('remove_existing=yes', $section('[7091-webrtc](aor-dual)'));
+            $this->assertStringContainsString("max_contacts=1\nremove_existing=yes", $section('[7094-sip](aor-dual)'));
+            $this->assertStringContainsString("max_contacts=1\nremove_existing=yes", $section('[7094](aor-dual)'));
+            $this->assertStringContainsString("max_contacts=10\n", $section('[7094-webrtc](aor-dual)'));
 
             // NEC DT710: multi-contact SIP AORs unchanged.
             $this->assertStringContainsString("max_contacts=10\n", $section('[7092-sip](aor-dual)'));
@@ -1256,9 +1260,9 @@ SH;
             $this->assertStringContainsString("max_contacts=10\n", $sec2);
             $this->assertStringNotContainsString('remove_existing=yes', $sec2);
         } finally {
-            $db->exec("DELETE FROM pbx_phones WHERE mac IN ('0060b9aa0001', '0060b9aa0002', '001565aa0003')");
-            $db->exec("DELETE FROM sip WHERE id IN ('7091', '7092', '7093')");
-            $db->exec("DELETE FROM sys_users WHERE extension IN ('7091', '7092', '7093')");
+            $db->exec("DELETE FROM pbx_phones WHERE mac IN ('0060b9aa0001', '0060b9aa0002', '0060b9aa0004', '001565aa0003')");
+            $db->exec("DELETE FROM sip WHERE id IN ('7091', '7092', '7093', '7094')");
+            $db->exec("DELETE FROM sys_users WHERE extension IN ('7091', '7092', '7093', '7094')");
         }
     }
 }

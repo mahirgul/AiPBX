@@ -2,7 +2,7 @@
 
 **Provisioning → Phones** sets up SIP desk phones without typing anything on them: the phone fetches its
 configuration over HTTPS from AiPBX and registers with the right extension, keys and settings.
-Supported: **Yealink**, **Grandstream**, **Fanvil**, **Snom** (including the D865), **Gigaset**, **Cisco SPA**, **Poly** and **NEC** DT700/DT800 (`156` models listed on the page).
+Supported: **Yealink**, **Grandstream**, **Fanvil**, **Snom** (including the D865), **Gigaset**, **Cisco SPA**, **Poly** and **NEC** DT700/DT800/DT900 (`158` models listed on the page).
 Cisco's enterprise **7900/8800 series** (CallManager firmware) are supported too, but they need firmware, an
 Asterisk patch and a folder of shared files that AiPBX cannot ship: see [Cisco 7900 / 8800 series](cisco-callmanager.md).
 A 7900 that is still running SCCP firmware is switched to Cisco's SIP load as part of provisioning — name the
@@ -238,7 +238,7 @@ Limits in this first version:
 - **Poly:** keys use line key reassignment; BLF keys watch the number, speed dial and park keys
   are *automata* entries of the same list (they dial without a lamp). Expansion module keys follow
   the phone's own keys.
-- **NEC:** the file follows NEC's data file template for DT700/DT800 group by group. The phone
+- **NEC:** the file follows NEC's data file template for DT700/DT800/DT900 group by group. The phone
   checks every value against its schema and rejects the **whole file** when one is out of range
   (syslog: *XmlConfig: configuration is invalid*, then it restarts), so AiPBX keeps to the schema:
   the NTP and syslog servers are written only as IP addresses (a name is left empty), the display
