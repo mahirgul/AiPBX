@@ -79,7 +79,7 @@ try {
                 exit;
             }
             $result = $provider->sendToExtension($ext, $cleanData);
-            echo json_encode(['ok' => true, 'result' => is_array($result) ? $result : []], JSON_UNESCAPED_UNICODE);
+            echo json_encode(['ok' => true, 'result' => $result], JSON_UNESCAPED_UNICODE);
             exit;
 
         case 'ai_memory':

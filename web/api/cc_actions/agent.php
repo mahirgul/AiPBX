@@ -23,8 +23,8 @@ if ($action === 'login') {
         $queues_to_join = (!empty($target_q) && in_array($target_q, $assigned)) ? [$target_q] : $assigned;
 
         // Close any lingering active break logs BEFORE setMembership() so newly joined dynamic queues start unpaused in Asterisk.
-        withAgentPauseLock($db, $user_ext, function() use ($db, $user_ext) {
-            $stmt = $db->prepare("UPDATE cc_pause_logs SET end_time = NOW(), duration = TIMESTAMPDIFF(SECOND, start_time, NOW()), status = 'COMPLETED' WHERE agent_extension = ? AND status = 'PAUSED'");
+        withAgentPauseLock($db, $user_ext, function() use ($user_ext) {
+            $stmt = getDB()->prepare("UPDATE cc_pause_logs SET end_time = NOW(), duration = TIMESTAMPDIFF(SECOND, start_time, NOW()), status = 'COMPLETED' WHERE agent_extension = ? AND status = 'PAUSED'");
             $stmt->execute([$user_ext]);
         });
 
