@@ -1,0 +1,5 @@
+apiVersion: v2
+name: kubevirt-aipbx
+description: Private Ubuntu guest for an AiPBX migration rehearsal
+type: application
+version: 0.1.0
