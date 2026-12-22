@@ -125,7 +125,7 @@ class VpnServiceTest extends TestCase
         $db->beginTransaction();
         try {
             $db->exec("INSERT INTO pbx_trunks (trunk_name, title, ip_address, is_active) VALUES ('zz_cgnat', 'zz', '100.70.1.1', 1)");
-            $post = ['csrf_token' => 'ts-csrf', 'ts_key' => 'tskey-auth-secret-value', 'ts_hostname' => 'pbx'];
+            $post = ['csrf_token' => 'ts-csrf', 'ts_key' => 'made-up-secret-for-tests', 'ts_hostname' => 'pbx'];
             $res = VpnService::connectTailscale($post);
             $this->assertFalse($res['success']);
             $this->assertStringContainsString('zz_cgnat', $res['message'] ?? $res['error'] ?? '');
@@ -135,7 +135,7 @@ class VpnServiceTest extends TestCase
             $this->assertTrue(VpnService::connectTailscale($post)['success']);
             $connect = array_values(array_filter($calls, fn($c) => $c[0][1] === 'ts-connect'))[0];
             $this->assertStringNotContainsString('secret', implode(' ', $connect[0]));
-            $this->assertStringContainsString('tskey-auth-secret-value', (string) $connect[1]);
+            $this->assertStringContainsString('made-up-secret-for-tests', (string) $connect[1]);
         } finally {
             $db->rollBack();
             PrivHelper::$fake = null;
