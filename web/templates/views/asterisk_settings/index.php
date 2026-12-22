@@ -120,6 +120,7 @@ $activeTab = in_array((string) ($active_tab ?? 'pjsip'), $allowedAstTabs, true) 
                 <label class="form-label"><?php echo t('asterisk_settings.field_wired_codecs'); ?> <?php echo uiHint(t('asterisk_settings.codec_order_help')); ?></label>
                 <?php $renderCodecPriorityList('wired_codecs[]', $wiredOrder, $active_wired_codecs); ?>
                 <small class="u-hint"><?php echo t('asterisk_settings.wired_codecs_help'); ?></small>
+                <small class="u-hint u-d-block u-mt-4"><?php echo h(t('asterisk_settings.codecs_transcode_note')); ?></small>
             </div>
         </div>
 
