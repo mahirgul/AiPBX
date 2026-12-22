@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""aipbx-vpn: the VPN server and VPN client connections of AiPBX.
+"""aipbx-vpn: the VPN server, VPN client connections and Tailscale client of AiPBX.
 
 The portal reaches this only through `aipbx-priv vpn ...`. It runs as root, so:
 
@@ -14,6 +14,8 @@ The portal reaches this only through `aipbx-priv vpn ...`. It runs as root, so:
    management stay where they are, and only the listed networks use the tunnel.
  - Interfaces are named aipbx*, units aipbx-vpn@*: an OpenVPN or WireGuard the
    server already runs on its own is left alone.
+ - Tailscale is a daemon of our own too (aipbx-vpn@ts), never the package's service,
+   and is refused on a server that already has a Tailscale.
 """
 
 import fcntl
@@ -22,6 +24,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import socket
 import subprocess
 import sys
@@ -99,9 +102,12 @@ from firewall import (  # noqa: E402
     CLIENT_ZONE_PORTS,
     MANAGED_ZONE_PORTS,
     SERVER_ZONE_PORTS,
+    TS_MANAGED_ZONE_PORTS,
     ZONE_CLIENT,
     ZONE_MANAGED,
     ZONE_SERVER,
+    ZONE_TS,
+    ZONE_TS_MANAGED,
     fw_bind,
     fw_ensure_zone,
     fw_running,
@@ -119,6 +125,7 @@ from runtime import (  # noqa: E402
     wg_preshared_keys,
     wg_stay,
 )
+import tailscale as _ts  # noqa: E402
 
 
 def run(args, input_text=None, check=True):
@@ -198,6 +205,8 @@ def own_networks(state):
     for t in state.get('tunnels', []):
         for r in t.get('routes', []):
             out.append((f'connection {t["name"]}', ipaddress.IPv4Network(r)))
+    if state.get('tailscale'):
+        out.append(('Tailscale', ipaddress.IPv4Network(_ts.NET4)))
     return out
 
 
@@ -266,7 +275,7 @@ def priv(*parts):
 def ensure_dirs():
     os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
     os.chmod(STATE_DIR, 0o700)
-    for d in ('wg', 'ovpn', 'ovpn/ccd', 'run'):
+    for d in ('wg', 'ovpn', 'ovpn/ccd', 'ts', 'run'):
         os.makedirs(priv(d), mode=0o700, exist_ok=True)
 
 
@@ -402,6 +411,36 @@ def remove_tunnel_files(t):
             os.unlink(priv('run', name + suffix))
 
 
+def ts_fw_port(state, port_spec):
+    """The same bookkeeping as the server's port, in a file of its own."""
+    _firewall.fw_port(state, port_spec, lambda *_: priv('run', 'ts-firewall.port'), read_file, write_private)
+
+
+def ts_off(state):
+    stop_unit(_ts.UNIT)
+    _ts.guard(False)
+    fw_unbind(_ts.IFACE)
+    ts_fw_port(state, None)
+
+
+def apply_ts(state):
+    ts = state.get('tailscale')
+    if not ts or not ts.get('enabled'):
+        # Nothing to take down on a server that never had it.
+        if ts or os.path.exists(priv('run', 'ts-firewall.port')):
+            ts_off(state)
+        return
+    if not _ts.installed():
+        raise Refused('Tailscale is set up but its package is missing: run "sudo aipbx-vpn ts-install", then "sudo aipbx-vpn reapply".')
+    _ts.refuse_foreign()
+    if ts.get('manage'):
+        fw_bind(_ts.IFACE, ZONE_TS_MANAGED, TS_MANAGED_ZONE_PORTS)
+    else:
+        fw_bind(_ts.IFACE, ZONE_TS, SERVER_ZONE_PORTS)
+    ts_fw_port(state, f'{_ts.PORT}/udp')
+    start_unit(_ts.UNIT, False)
+
+
 # ------------------------------------------- the running side (under the unit)
 
 def wg_up(iface, conf, addresses, routes, mtu=None):
@@ -420,6 +459,10 @@ def cmd_run(args):
         elif server['type'] == 'ovpn':
             os.execv('/usr/sbin/openvpn', ['openvpn', '--config', priv('run', 'server.conf')])
         raise Refused('The VPN server is off.')
+    if name == _ts.UNIT:
+        if not (state.get('tailscale') or {}).get('enabled'):
+            raise Refused('Tailscale is off.')
+        sys.exit(_ts.supervise(priv))
     if not re.match(r'^t[1-9][0-9]{0,4}$', name):
         raise Refused('unknown unit')
     t = tunnel_of(state, int(name[1:]))
@@ -500,6 +543,7 @@ def cmd_status(_args):
                    'public_key': wg_server_keys()[1] if server['type'] == 'wg' else '',
                    'tls_crypt': server_tls_crypt},
         'tunnels': tunnels,
+        'tailscale': _ts.status(state.get('tailscale'), is_active(_ts.UNIT), priv, read_file),
     }))
 
 
@@ -815,10 +859,126 @@ def cmd_tunnel_del(args):
     save_state(state)
 
 
+# ------------------------------------------------------------- tailscale commands
+
+def valid_bool(v, what):
+    if v not in ('0', '1'):
+        raise Refused(f'{what} is 0 or 1')
+    return v == '1'
+
+
+def cmd_ts_install(args):
+    """Starts the installation and returns: apt can take minutes and writes outside the
+    portal's sandbox, so it runs in a unit of its own."""
+    parse_args(args, ())
+    _ts.refuse_foreign()
+    if _ts.installed():
+        return
+    write_private(priv('run', 'ts-install.error'), '')
+    run(['systemd-run', '--quiet', '--collect', f'--unit={_ts.INSTALL_UNIT}', '--description=AiPBX: install Tailscale',
+         '/usr/local/sbin/aipbx-vpn', 'ts-install-run'])
+
+
+def cmd_ts_install_run(_args):
+    try:
+        _ts.install(run, read_file)
+    except (Refused, OSError, subprocess.TimeoutExpired) as e:
+        write_private(priv('run', 'ts-install.error'), f'{e}\n')
+        raise Refused(str(e)) from e
+
+
+def cmd_ts_connect(args):
+    """Signs this server in to a tailnet, or an expired one in again. The key comes on
+    stdin, is in a root-only file while it is used, and is not kept."""
+    a = parse_args(args, {'host', 'server', 'manage'})
+    key = _ts.valid_key(read_stdin_json().get('key', ''))
+    _ts.refuse_foreign()
+    if not _ts.installed():
+        raise Refused('Install Tailscale first.')
+    state = load_state()
+    before = state.pop('tailscale', None)
+    check_no_clash(ipaddress.IPv4Network(_ts.NET4), 'The Tailscale network', state)
+    if before is None:
+        check_port_free(_ts.PORT, 'udp', state)
+    ts = {'hostname': _ts.valid_hostname(a.get('host', '')), 'login_server': _ts.valid_login_server(a.get('server', '')),
+          'manage': valid_bool(a.get('manage', '0'), 'manage'), 'enabled': True}
+    if before and before.get('login_server', '') != ts['login_server']:
+        raise Refused('Sign out before you change the control server.')
+    state['tailscale'] = ts
+    key_path = priv('run', 'ts.key')
+    # A refused key signs a working node out, so its identity is put back in that case.
+    identity = read_file(priv('ts', 'tailscaled.state')) if before else ''
+    # The unit reads the state, so it is saved first and taken back if the sign-in fails.
+    save_state(state)
+    try:
+        apply_ts(state)
+        _ts.wait_socket(priv)
+        write_private(key_path, key + '\n')
+        done = _ts.client(priv, *_ts.up_args(key_path, ts))
+        if done.returncode:
+            raise Refused('Tailscale: ' + (done.stderr or done.stdout).replace(key, '***').strip()[-300:])
+    except BaseException as e:
+        state['tailscale'] = before
+        if before is None:
+            del state['tailscale']
+            ts_off(state)
+            ts_forget()
+        save_state(state)
+        if before is not None:
+            if identity:
+                stop_unit(_ts.UNIT)
+                write_private(priv('ts', 'tailscaled.state'), identity)
+            apply_ts(state)
+        if isinstance(e, subprocess.TimeoutExpired):
+            raise Refused('Tailscale did not answer in time.') from e
+        raise
+    finally:
+        if os.path.exists(key_path):
+            os.unlink(key_path)
+
+
+def ts_forget():
+    for d in (priv('ts'), priv('run', 'ts')):
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def cmd_ts_set(args):
+    a = parse_args(args, {'enabled', 'manage'})
+    state = load_state()
+    ts = state.get('tailscale')
+    if not ts:
+        raise Refused('Tailscale is not set up.')
+    for k in ('enabled', 'manage'):
+        if k in a:
+            ts[k] = valid_bool(a[k], k)
+    save_state(state)
+    apply_ts(state)
+
+
+def cmd_ts_logout(args):
+    """Leaves the tailnet and forgets the identity. Without a connection the control server
+    is not told: the device then stays in its list until it is removed there."""
+    parse_args(args, ())
+    state = load_state()
+    if not state.get('tailscale'):
+        raise Refused('Tailscale is not set up.')
+    told = False
+    if _ts.installed() and is_active(_ts.UNIT):
+        try:
+            told = _ts.client(priv, 'logout', timeout=20).returncode == 0
+        except subprocess.TimeoutExpired:
+            pass
+    ts_off(state)
+    del state['tailscale']
+    save_state(state)
+    ts_forget()
+    print('told' if told else 'untold')
+
+
 def cmd_log(args):
     """The newest lines of a unit's log, for the page."""
-    if len(args) != 1 or not re.match(r'^(server|t[1-9][0-9]{0,4})$', args[0]):
-        raise Refused('usage: log server|tID')
+    if len(args) != 1 or not re.match(r'^(server|ts|t[1-9][0-9]{0,4})$', args[0]):
+        raise Refused('usage: log server|ts|tID')
     done = subprocess.run(['journalctl', '-u', unit(args[0]), '-n', '60', '--no-pager', '-o', 'short-iso'], capture_output=True, text=True, timeout=20)
     print(done.stdout, end='')
 
@@ -840,15 +1000,19 @@ def cmd_reapply(_args):
             subprocess.run(['ip', 'link', 'del', 'aipbxc' + f[1:-5]], capture_output=True)
             fw_unbind('aipbxc' + f[1:-5])
             remove_tunnel_files({'id': int(f[1:-5])})
+    # Last: a missing package here must not keep the other connections down.
+    apply_ts(state)
 
 
 COMMANDS = {
     'status': cmd_status, 'server-set': cmd_server_set, 'peer-add': cmd_peer_add, 'peer-del': cmd_peer_del,
     'peer-profile': cmd_peer_profile, 'peer-rotate-psk': cmd_peer_rotate_psk, 'peer-yealink': cmd_peer_yealink,
     'tunnel-add': cmd_tunnel_add, 'tunnel-set': cmd_tunnel_set, 'tunnel-del': cmd_tunnel_del,
+    'ts-install': cmd_ts_install, 'ts-install-run': cmd_ts_install_run, 'ts-connect': cmd_ts_connect,
+    'ts-set': cmd_ts_set, 'ts-logout': cmd_ts_logout,
     'log': cmd_log, 'reapply': cmd_reapply, 'run': cmd_run,
 }
-LOCKED = {'server-set', 'peer-add', 'peer-del', 'peer-rotate-psk', 'tunnel-add', 'tunnel-set', 'tunnel-del', 'reapply'}
+LOCKED = {'server-set', 'peer-add', 'peer-del', 'peer-rotate-psk', 'tunnel-add', 'tunnel-set', 'tunnel-del', 'ts-connect', 'ts-set', 'ts-logout', 'reapply'}
 
 
 def main():

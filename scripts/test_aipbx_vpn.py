@@ -362,5 +362,160 @@ class NothingForwards(unittest.TestCase):
             self.assertNotIn(word, code)
 
 
+class Tailscale(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.calls = []
+        for target, value in ((vpn, {'STATE_DIR': self.dir.name, 'stop_unit': self.note('stop'), 'fw_bind': self.note('bind'),
+                                     'fw_unbind': self.note('unbind'), 'ts_fw_port': self.note('port'), 'start_unit': self.note('start'),
+                                     'connected_networks': lambda *_: [], 'check_port_free': lambda *_: None, 'is_active': lambda *_: True}),
+                              (vpn._ts, {'guard': self.note('guard'), 'installed': lambda: True, 'foreign': lambda: False,
+                                         'wait_socket': lambda *_: None})):
+            for name, fake in value.items():
+                patcher = mock.patch.object(target, name, fake)
+                patcher.start()
+                self.addCleanup(patcher.stop)
+        vpn.ensure_dirs()
+
+    def note(self, what):
+        return lambda *a, **_: self.calls.append((what, *a))
+
+    def connect(self, rc=0, key='tskey-auth-abcdefghijklmnop', args=('host=pbx', 'manage=0'), err=''):
+        """Runs ts-connect with a client that answers rc; returns the arguments it was called with."""
+        seen = []
+
+        def client(_priv, *a, **_):
+            seen.extend(a)
+            path = next((x.split('file:')[1] for x in a if x.startswith('--auth-key=')), None)
+            if path:
+                self.assertEqual(vpn.read_file(path).strip(), key)
+                self.assertEqual(os.stat(path).st_mode & 0o077, 0)
+                if rc:
+                    vpn.write_private(vpn.priv('ts', 'tailscaled.state'), 'signed out')
+            return mock.Mock(returncode=rc, stdout='', stderr=err)
+        with mock.patch.object(vpn._ts, 'client', client), mock.patch.object(vpn, 'read_stdin_json', return_value={'key': key}):
+            vpn.cmd_ts_connect(list(args))
+        return seen
+
+    def everything_on_disk(self):
+        out = ''
+        for root, _, files in os.walk(self.dir.name):
+            for f in files:
+                with open(os.path.join(root, f)) as fh:
+                    out += fh.read()
+        return out
+
+    def test_the_pbx_keeps_its_own_dns_routes_and_firewall(self):
+        flags = self.connect()
+        for flag in ('--accept-dns=false', '--accept-routes=false', '--netfilter-mode=off', '--ssh=false',
+                     '--advertise-exit-node=false', '--advertise-routes=', '--exit-node=', '--reset'):
+            self.assertIn(flag, flags)
+
+    def test_key_is_not_kept_nor_passed_on_the_command_line(self):
+        self.assertNotIn('tskey-auth', ' '.join(self.connect()))
+        self.assertNotIn('tskey-auth', self.everything_on_disk())
+        self.assertFalse(os.path.exists(vpn.priv('run', 'ts.key')))
+
+    def test_first_sign_in_that_fails_leaves_nothing(self):
+        with self.assertRaises(vpn.Refused) as e:
+            self.connect(rc=1, err='bad tskey-auth-abcdefghijklmnop')
+        self.assertNotIn('tskey-auth', str(e.exception))
+        self.assertNotIn('tailscale', vpn.load_state())
+        self.assertFalse(os.path.exists(vpn.priv('ts')))
+        self.assertIn(('guard', False), self.calls)
+
+    def test_wrong_key_does_not_sign_a_working_node_out(self):
+        self.connect()
+        vpn.write_private(vpn.priv('ts', 'tailscaled.state'), 'identity')
+        with self.assertRaises(vpn.Refused):
+            self.connect(rc=1)
+        self.assertEqual(vpn.read_file(vpn.priv('ts', 'tailscaled.state')), 'identity')
+        self.assertTrue(vpn.load_state()['tailscale']['enabled'])
+        self.assertEqual(self.calls[-1][0], 'start')
+
+    def test_bad_values(self):
+        for args, key in ((('host=a b',), 'k' * 20), (('host=-a',), 'k' * 20), (('host=a', 'server=ftp://x'), 'k' * 20),
+                          (('host=a', 'server=https://x.example.com/path'), 'k' * 20), (('host=a', 'server=https://u@x.example.com'), 'k' * 20),
+                          (('host=a', 'server=https://$(id)'), 'k' * 20), (('host=a', 'manage=2'), 'k' * 20), (('host=a', 'x=1'), 'k' * 20),
+                          (('host=a',), 'short'), (('host=a',), 'k' * 20 + '\nx'), (('host=a',), 'file:/etc/shadow-xxxxxxxx')):
+            with self.subTest(args=args, key=key), self.assertRaises(vpn.Refused):
+                self.connect(key=key, args=args)
+            self.assertNotIn('tailscale', vpn.load_state())
+
+    def test_control_server_changes_only_after_signing_out(self):
+        self.connect(args=('host=a', 'server=https://hs.example.com:8443/'))
+        self.assertEqual(vpn.load_state()['tailscale']['login_server'], 'https://hs.example.com:8443')
+        with self.assertRaises(vpn.Refused):
+            self.connect(args=('host=a',))
+
+    def test_a_tailscale_of_the_server_is_left_alone(self):
+        with mock.patch.object(vpn._ts, 'foreign', lambda: True):
+            for call in (self.connect, lambda: vpn.cmd_ts_install([])):
+                with self.assertRaises(vpn.Refused):
+                    call()
+        self.assertEqual(self.calls, [])
+
+    def test_range_in_use_is_refused_and_then_reserved(self):
+        lan = [(ipaddress.IPv4Network('100.72.0.0/16'), 'eth0')]
+        with mock.patch.object(vpn, 'connected_networks', lambda *_: lan), self.assertRaises(vpn.Refused):
+            self.connect()
+        self.connect()
+        with self.assertRaises(vpn.Refused):
+            vpn.valid_routes('100.64.5.0/24', vpn.load_state())
+
+    def test_ssh_only_on_request(self):
+        self.connect()
+        bind = [c for c in self.calls if c[0] == 'bind'][-1]
+        self.assertEqual(bind[2], 'aipbx-vpnt')
+        self.assertNotIn('22/tcp', bind[3])
+        vpn.cmd_ts_set(['manage=1'])
+        bind = [c for c in self.calls if c[0] == 'bind'][-1]
+        self.assertEqual(bind[2], 'aipbx-vpntm')
+        self.assertIn('22/tcp', bind[3])
+
+    def test_logout_forgets_the_identity(self):
+        self.connect()
+        vpn.write_private(vpn.priv('ts', 'tailscaled.state'), 'identity')
+        with mock.patch.object(vpn._ts, 'client', return_value=mock.Mock(returncode=0)), mock.patch('builtins.print'):
+            vpn.cmd_ts_logout([])
+        self.assertNotIn('identity', self.everything_on_disk())
+        self.assertNotIn('tailscale', vpn.load_state())
+
+    def test_reapply_without_the_package_says_so_and_never_touches_an_unused_server(self):
+        vpn.save_state(vpn.load_state())
+        vpn.apply_ts(vpn.load_state())
+        self.assertEqual(self.calls, [])
+        state = {**vpn.load_state(), 'tailscale': {'enabled': True, 'hostname': 'a'}}
+        with mock.patch.object(vpn._ts, 'installed', lambda: False), self.assertRaises(vpn.Refused) as e:
+            vpn.apply_ts(state)
+        self.assertIn('ts-install', str(e.exception))
+
+    def test_only_the_identity_is_outside_run(self):
+        args = vpn._ts.daemon_args(vpn.priv)
+        self.assertIn(f'--statedir={self.dir.name}/run/ts', args)
+        self.assertIn(f'--state={self.dir.name}/ts/tailscaled.state', args)
+        self.assertIn('--encrypt-state=false', args)
+
+    def test_status_summary(self):
+        out = vpn._ts.summarize({'BackendState': 'Running', 'TailscaleIPs': ['100.64.0.2', 'fd7a::2'],
+                                 'Self': {'Online': True, 'KeyExpiry': '2027-01-02T03:04:05Z'}, 'Peer': {
+            'a': {'HostName': 'z', 'Online': True, 'CurAddr': '1.2.3.4:5', 'TailscaleIPs': ['fd7a::3', '100.64.0.3']},
+            'b': {'HostName': 'b', 'Online': True, 'Active': True, 'CurAddr': '', 'Relay': 'mad'},
+            'c': {'HostName': 'a', 'Online': False}, 'd': {'HostName': 'y', 'Online': True}}})
+        self.assertEqual([(p['name'], p['path']) for p in out['peers']], [('b', 'relay'), ('y', 'idle'), ('z', 'direct'), ('a', 'offline')])
+        self.assertEqual((out['address'], out['online'], out['key_expiry']), ('100.64.0.2', True, 1798859045))
+        self.assertEqual(vpn._ts.summarize({})['peers'], [])
+
+    def test_apt_source(self):
+        url, line = vpn._ts.apt_source('ID=ubuntu\nVERSION_CODENAME=resolute\n')
+        self.assertEqual(url, 'https://pkgs.tailscale.com/stable/ubuntu/resolute.noarmor.gpg')
+        self.assertIn('signed-by=', line)
+        for bad in ('ID=fedora\nVERSION_CODENAME=x\n', 'ID=ubuntu\nVERSION_CODENAME=../x\n', ''):
+            with self.assertRaises(vpn.Refused):
+                vpn._ts.apt_source(bad)
+
+
 if __name__ == '__main__':
     unittest.main()
