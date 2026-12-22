@@ -53,7 +53,14 @@ for ($page = 0; $page < PhoneModels::pageCount($model); $page++) {
 
     <p class="text-muted u-fs-12"><?php echo t('phones.keys_desc'); ?></p>
     <?php if (PhoneModels::vendorOf($model) === 'grandstream'): ?>
-        <p class="text-muted u-fs-12"><i class="fas fa-info-circle"></i> <?php echo sprintf(t('phones.keys_gs_limit'), GrandstreamTemplate::WRITTEN_KEYS); ?></p>
+        <?php $gsLayout = GrandstreamKeys::layout((string) $model); ?>
+        <?php if ($gsLayout === null && PhoneModels::keysOnPage((string) $model, 0) > GrandstreamTemplate::LEGACY_KEYS): ?>
+            <p class="text-muted u-fs-12"><i class="fas fa-info-circle"></i> <?php echo sprintf(t('phones.keys_gs_limit'), GrandstreamTemplate::LEGACY_KEYS); ?></p>
+        <?php elseif ($gsLayout !== null && !GrandstreamKeys::hasBlf((string) $model)): ?>
+            <p class="text-muted u-fs-12"><i class="fas fa-info-circle"></i> <?php echo t('phones.keys_gs_no_blf'); ?></p>
+        <?php elseif ($gsLayout !== null && $gsLayout['mpk'] > 0): ?>
+            <p class="text-muted u-fs-12"><i class="fas fa-info-circle"></i> <?php echo sprintf(t('phones.keys_gs_order'), $gsLayout['mpk'], $gsLayout['mpk'] + 1); ?></p>
+        <?php endif; ?>
     <?php endif; ?>
 
     <?php if (PhoneModels::accountCount((string) $model) > 1): ?>
