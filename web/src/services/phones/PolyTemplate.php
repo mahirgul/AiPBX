@@ -62,7 +62,7 @@ final class PolyTemplate extends PhoneTemplate
         return str_starts_with(strtolower($file), 'phone') ? $this->render($ctx) : self::master($ctx['mac']);
     }
 
-    public function exportFiles(string $mac): array
+    public function exportFiles(string $mac, string $model = ''): array
     {
         return [$mac . '.cfg', 'phone' . $mac . '.cfg'];
     }

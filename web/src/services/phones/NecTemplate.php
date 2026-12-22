@@ -50,6 +50,15 @@ final class NecTemplate extends PhoneTemplate
     private const LOG_AREAS = ['cc', 'ept', 'app', 'pm', 'sntp', 'pdir', 'ch', 'cfg', 'net', 'rtpt', 'lldp', 'prof',
         'dot1x', 'crypto', 'opt', 'kmgr', 'wsmgr', 'csta', 'stup', 'usb', 'vpn'];
 
+    /**
+     * Models whose firmware requests dt-<UPPERCASE_MAC>-local.cfg over FTP/TFTP
+     * and never falls back to lowercase (measured on NEC DT820 firmware 4.3.36.18).
+     */
+    private const UPPERCASE_LOCAL_MAC_MODELS = [
+        'nec-dt820' => true,
+        'nec-dt830' => true,
+    ];
+
     public function vendor(): string
     {
         return 'nec';
@@ -64,9 +73,11 @@ final class NecTemplate extends PhoneTemplate
     }
 
     /** Master file, data file, local override file, in the order the phone reads them. */
-    public function exportFiles(string $mac): array
+    public function exportFiles(string $mac, string $model = ''): array
     {
-        return ['dt-' . $mac . '.cfg', 'dt-' . $mac . '-phone.cfg', 'dt-' . $mac . '-local.cfg'];
+        $lower = strtolower($mac);
+        $localMac = isset(self::UPPERCASE_LOCAL_MAC_MODELS[$model]) ? strtoupper($lower) : $lower;
+        return ['dt-' . $lower . '.cfg', 'dt-' . $lower . '-phone.cfg', 'dt-' . $localMac . '-local.cfg'];
     }
 
     public function supportsExtraSettings(): bool

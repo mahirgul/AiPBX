@@ -136,7 +136,7 @@ final class PhoneKeyAndTftpHelper
                     continue;
                 }
                 $ctx = PhoneProvisionService::withConfigVersion($phone, $tpl, PhoneProvisionService::buildContext($phone, $user), true);
-                foreach ($tpl->exportFiles((string) $phone['mac']) as $name) {
+                foreach ($tpl->exportFiles((string) $phone['mac'], (string) $phone['model']) as $name) {
                     if (!preg_match('/^[A-Za-z0-9_][A-Za-z0-9._-]{0,119}$/', $name) || str_contains($name, '..')) {
                         continue;
                     }

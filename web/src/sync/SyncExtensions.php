@@ -3,6 +3,7 @@ require_once __DIR__ . '/ConfWriter.php';
 
 require_once dirname(__DIR__) . '/services/CodecPriority.php';
 require_once dirname(__DIR__) . '/services/ExtensionSipOptions.php';
+require_once dirname(__DIR__) . '/services/phones/PhoneModels.php';
 /**
  * Single Master File Extension Sync Module (/etc/asterisk/pbx/pjsip_endpoints.conf)
  * Consolidates all active subscriber endpoints into a single master configuration file reading from `sip` key-value table.
@@ -181,6 +182,35 @@ function withoutSipExtension(string $conf, string $extension): string
     return preg_replace('/^\[' . $section . '\][^\r\n]*\R.*?(?=^\[|^#|^; (?:Extension [0-9]+:|Video Meeting)|\z)/ms', '', $conf) ?? $conf;
 }
 
+/**
+ * User IDs whose sole provisioned desk phone requires a single SIP AOR contact
+ * (e.g. NEC DT820/DT830, whose SIP stack freezes on multi-contact REGISTER 200 OK).
+ *
+ * @return array<int, true>
+ */
+function singleSipContactUserIds(PDO $db): array
+{
+    try {
+        $rows = $db->query('SELECT user_id, model FROM pbx_phones WHERE user_id IS NOT NULL')->fetchAll(PDO::FETCH_ASSOC);
+    } catch (\Throwable $e) {
+        return [];
+    }
+    $byUser = [];
+    foreach ($rows as $row) {
+        $uid = (int) $row['user_id'];
+        if ($uid > 0) {
+            $byUser[$uid][] = (string) $row['model'];
+        }
+    }
+    $single = [];
+    foreach ($byUser as $uid => $models) {
+        if (count($models) === 1 && PhoneModels::requiresSingleSipContact($models[0])) {
+            $single[$uid] = true;
+        }
+    }
+    return $single;
+}
+
 function __syncAllExtensionsBody() {
     $db = getDB();
     // Fax users (extension_type='fax') never register over SIP (an incoming
@@ -334,6 +364,7 @@ function __syncAllExtensionsBody() {
     }, $identify_hosts));
 
     $active_perm_groups = array_flip(array_map('intval', $db->query('SELECT id FROM pbx_permission_groups WHERE is_active = 1')->fetchAll(PDO::FETCH_COLUMN)));
+    $single_sip_contact_users = singleSipContactUserIds($db);
 
     foreach ($users as $u) {
         $ext = preg_replace('/[^0-9]/', '', (string)$u['extension']);
@@ -527,11 +558,18 @@ function __syncAllExtensionsBody() {
         // positive configured value is used as is; only a missing/invalid
         // (0 or negative) value falls back to 10.
         $max_c = (intval($max_contacts) > 0) ? intval($max_contacts) : 10;
-        $conf .= "[{$ext}-webrtc](aor-dual)\nmax_contacts={$max_c}\n\n";
+        // Single-contact SIP desk phones (e.g. NEC DT820/DT830) freeze on a multi-contact
+        // REGISTER 200 OK after reboot; cap only their SIP AORs and evict the stale binding
+        // immediately while keeping WebRTC/mobile AORs untouched. Any explicit max_contacts=1
+        // also needs remove_existing=yes so a rebooting phone is not locked out with 403.
+        $sip_max_c = isset($single_sip_contact_users[(int) $u['id']]) ? 1 : $max_c;
+        $webrtc_remove = $max_c === 1 ? "remove_existing=yes\n" : '';
+        $sip_remove = $sip_max_c === 1 ? "remove_existing=yes\n" : '';
+        $conf .= "[{$ext}-webrtc](aor-dual)\nmax_contacts={$max_c}\n{$webrtc_remove}\n";
         $conf .= "[{$ext}-mob-webrtc](aor-mobile)\n\n";
         $qualify = ExtensionSipOptions::qualifyFrequency($sip_map);
-        $conf .= "[{$ext}-sip](aor-dual)\nmax_contacts={$max_c}\n" . ($qualify !== '' ? "qualify_frequency={$qualify}\n" : '') . "\n";
-        $conf .= "[{$ext}](aor-dual)\nmax_contacts={$max_c}\n\n";
+        $conf .= "[{$ext}-sip](aor-dual)\nmax_contacts={$sip_max_c}\n{$sip_remove}" . ($qualify !== '' ? "qualify_frequency={$qualify}\n" : '') . "\n";
+        $conf .= "[{$ext}](aor-dual)\nmax_contacts={$sip_max_c}\n{$sip_remove}\n";
     }
 
     // 3. Dedicated WebRTC endpoint for /meet/{token} browser conference participants.
