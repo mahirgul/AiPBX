@@ -48,3 +48,80 @@ test('chatCallCardHtml escapes the caller name and ignores non-call messages', (
     // Broken meta must not throw.
     assert.ok(ctx.chatCallCardHtml({ system_event: 'call_ended', system_meta: '{bad' }).includes('0:00'));
 });
+
+test('openConversation switches cleanly from group chat to another group chat and back to direct chat', async () => {
+    const mkEl = (id) => ({
+        id,
+        style: {},
+        textContent: '',
+        _innerHTML: '',
+        classList: { add() {}, remove() {}, contains() { return false; }, toggle() {} },
+        focus() {},
+        get innerHTML() { return this._innerHTML; },
+        set innerHTML(v) { this._innerHTML = String(v); },
+    });
+
+    const elements = new Map([
+        ['chat-empty-state', mkEl('chat-empty-state')],
+        ['chat-active-pane', mkEl('chat-active-pane')],
+        ['active-target-name', mkEl('active-target-name')],
+        ['active-target-ext', mkEl('active-target-ext')],
+        ['active-target-status-text', mkEl('active-target-status-text')],
+        ['active-target-call-btn', mkEl('active-target-call-btn')],
+        ['active-group-info-btn', mkEl('active-group-info-btn')],
+        ['chat-messages-scroll', mkEl('chat-messages-scroll')],
+        ['chat-input-textarea', mkEl('chat-input-textarea')],
+        ['chat-convs-list', mkEl('chat-convs-list')],
+    ]);
+
+    // Simulate #active-target-status-dot living inside #active-target-avatar:
+    // setting avatarBox.innerHTML recreates or removes #active-target-status-dot.
+    let statusDotEl = mkEl('active-target-status-dot');
+    const avatarBox = mkEl('active-target-avatar');
+    Object.defineProperty(avatarBox, 'innerHTML', {
+        get() { return this._innerHTML; },
+        set(v) {
+            this._innerHTML = String(v);
+            statusDotEl = this._innerHTML.includes('id="active-target-status-dot"')
+                ? mkEl('active-target-status-dot')
+                : null;
+        },
+    });
+    elements.set('active-target-avatar', avatarBox);
+
+    const chatCtx = loadScripts(['chat_render.js', 'chat.js'], {
+        globals: {
+            document: {
+                readyState: 'complete',
+                documentElement: { lang: 'en' },
+                getElementById(id) {
+                    if (id === 'active-target-status-dot') return statusDotEl;
+                    return elements.get(id) || null;
+                },
+                querySelector() { return null; },
+                querySelectorAll() { return []; },
+                addEventListener() {},
+                createElement() { return mkEl('div'); },
+            },
+            fetch: async () => ({ json: async () => ({ success: true, data: [] }) }),
+            fetchGroupDetails() {},
+            loadConversations() {},
+            loadContacts() {},
+            initChatWebSocket() {},
+            cleanupChatWebSocket() {},
+            renderConversationsList() {},
+        },
+    });
+
+    await chatCtx.openConversation({ id: 10, type: 'group', title: 'Support', member_count: 3 }, false);
+    assert.equal(statusDotEl, null, 'group chat removes direct presence dot from avatarBox');
+
+    // Second group chat must not throw when #active-target-status-dot is already null.
+    await chatCtx.openConversation({ id: 11, type: 'group', title: 'Sales', member_count: 2 }, false);
+
+    // Switching back to a direct chat must recreate #active-target-status-dot and display it without throwing.
+    await chatCtx.openConversation({ id: 20, type: 'direct', target_ext: '1001', target_name: '<Alice>', target_online: true }, false);
+    assert.ok(statusDotEl !== null, 'direct chat recreates #active-target-status-dot');
+    assert.equal(statusDotEl.style.display, 'block');
+    assert.ok(!avatarBox.innerHTML.includes('<Alice'), 'direct avatar initial is HTML-escaped');
+});
