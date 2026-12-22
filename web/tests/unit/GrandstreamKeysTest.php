@@ -13,6 +13,9 @@ require_once __DIR__ . '/../../src/services/phones/PhoneTemplates.php';
  */
 final class GrandstreamKeysTest extends TestCase
 {
+    /** The sets of the key page, in its order: hotel phones have their own, Android phones use the list of the modules. */
+    private const PAGE = ['mpk' => 'mpk', 'hotel' => 'hotel', 'vpk' => 'vpk', 'android' => 'ext', 'speed' => 'speed'];
+
     private const NAMES = ['mpk' => 'P323', 'vpk' => 'P1363', 'ext' => 'P23000'];
 
     /** @return array<string, mixed> */
@@ -52,20 +55,26 @@ final class GrandstreamKeysTest extends TestCase
         return ['page' => $page, 'position' => $position, 'type' => $type, 'target' => $type === 'line' || $type === 'dnd' ? '' : "20{$position}", 'label' => "Key {$position}"];
     }
 
-    /** The place of a key in the vendor's lists: [set, index in it]. */
+    /** The place of a key in the vendor's lists: [set, its table, index in it]. */
     private static function place(array $sets, int $page, int $position, int $perModule): array
     {
         if ($page > 0) {
-            return ['ext', ($page - 1) * $perModule + $position - 1];
+            return ['ext', 'ext', ($page - 1) * $perModule + $position - 1];
         }
-        $mpk = $sets['mpk']['count'] ?? 0;
-        return $position <= $mpk ? ['mpk', $position - 1] : ['vpk', $position - $mpk - 1];
+        foreach (self::PAGE as $set => $table) {
+            $count = $sets[$set]['count'] ?? 0;
+            if ($position <= $count) {
+                return [$set, $table, $position - 1];
+            }
+            $position -= $count;
+        }
+        self::fail('more keys than the phone has');
     }
 
     #[DataProvider('models')]
     public function testThePageShowsAsManyKeysAsThePhoneHas(string $model, array $sets): void
     {
-        $this->assertSame(($sets['mpk']['count'] ?? 0) + ($sets['vpk']['count'] ?? 0), PhoneModels::keysOnPage($model, 0));
+        $this->assertSame(array_sum(array_column(array_diff_key($sets, ['ext' => 1]), 'count')), PhoneModels::keysOnPage($model, 0));
     }
 
     /** The GRP260x templates list 80 keys as "virtual extensions", not as an extension board: no module pages for them. */
@@ -90,8 +99,8 @@ final class GrandstreamKeysTest extends TestCase
             }
             $p = self::render($model, $keys);
             foreach ($keys as $k) {
-                [$set, $n] = self::place($sets, $k['page'], $k['position'], PhoneModels::keysOnPage($model, 1));
-                $t = $tables[$set];
+                [$set, $table, $n] = self::place($sets, $k['page'], $k['position'], PhoneModels::keysOnPage($model, 1));
+                $t = $tables[$table];
                 $modes = $sets[$set]['modes'];
                 $where = "{$type} on {$set} key " . ($n + 1);
                 // A type the key does not take leaves it empty: "none", or the 0 of models without it.
@@ -108,18 +117,26 @@ final class GrandstreamKeysTest extends TestCase
     public function testNoKeyIsWrittenThatTheModelLacks(string $model, array $sets): void
     {
         $p = self::render($model, [self::key(0, 1, 'speeddial')]);
-        foreach (self::templates()['tables'] as $set => $t) {
-            foreach ($t as $field => $list) {
-                foreach (array_slice($list, $sets[$set]['count'] ?? 0) as $n) {
-                    $this->assertArrayNotHasKey("P{$n}", $p, "{$set} {$field}");
-                }
+        $all = $has = [];
+        foreach (self::templates()['tables'] as $table => $t) {
+            $count = max([0, ...array_map(static fn(string $set): int => $sets[$set]['count'] ?? 0, array_keys(self::PAGE + ['ext' => 'ext'], $table, true))]);
+            foreach ($t as $list) {
+                $all = [...$all, ...$list];
+                $has = [...$has, ...array_slice($list, 0, $count)];
             }
+        }
+        foreach (array_diff($all, $has) as $n) {
+            $this->assertArrayNotHasKey("P{$n}", $p);
         }
     }
 
     #[DataProvider('models')]
     public function testEmptyLineKeysStayLineKeysAndTheRestAreCleared(string $model, array $sets): void
     {
+        if (($sets['vpk']['lines'] ?? 0) === 0) {
+            $this->assertStringNotContainsString('gxp', $model);
+            return; // no line keys to keep
+        }
         $count = PhoneModels::keysOnPage($model, 0);
         $p = self::render($model, [self::key(0, $count, 'speeddial')]);
         $t = self::templates()['tables']['vpk'];
@@ -129,6 +146,25 @@ final class GrandstreamKeysTest extends TestCase
             $this->assertSame((string) ($line ? $modes['line'] : $modes['none']), $p['P' . $t['mode'][$n]]);
             $this->assertSame((string) ($line ? $n : 0), $p['P' . $t['account'][$n]], 'line key n is account n, as from the factory');
         }
+    }
+
+    #[DataProvider('models')]
+    public function testThePageNamesTheTypesTheModelTakes(string $model, array $sets): void
+    {
+        $modes = [];
+        foreach ($sets as $set) {
+            $modes += $set['modes'];
+        }
+        unset($modes['none']);
+        $this->assertEqualsCanonicalizing(array_keys($modes), GrandstreamKeys::types($model));
+    }
+
+    /** The speed dial list of the hotel phones starts at P324; its tenth entry is P323. */
+    public function testHotelPhonesHaveTheirSpeedDialListAfterTheKeys(): void
+    {
+        $p = self::render('grandstream-ghp610', [self::key(0, 1, 'speeddial'), self::key(0, 4, 'speeddial'), self::key(0, 13, 'speeddial')]);
+        $this->assertSame(['201', '204', '2013'], [$p['P368'], $p['P306'], $p['P303']]);
+        $this->assertSame(['-1', '-1'], [$p['P369'], $p['P325']]);
     }
 
     public function testALayoutWithoutKeysLeavesThePhoneAlone(): void
