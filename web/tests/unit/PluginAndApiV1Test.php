@@ -253,19 +253,23 @@ final class PluginAndApiV1Test extends TestCase
 
         // Short sidebar admin_page.label keeps full plugin name in title tooltip
         $enMcp = PluginManager::enable('pbx-mcp', 'test-csrf-token');
-        $this->assertTrue($enMcp['success']);
-        $intSidebar = PluginManager::dynamicSidebarItems(true, 'integrations');
-        $mcpItem = null;
-        foreach ($intSidebar as $it) {
-            if (($it['href'] ?? '') === '/plugins/pbx-mcp') {
-                $mcpItem = $it;
-                break;
+        try {
+            $this->assertTrue($enMcp['success']);
+            $intSidebar = PluginManager::dynamicSidebarItems(true, 'integrations');
+            $mcpItem = null;
+            foreach ($intSidebar as $it) {
+                if (($it['href'] ?? '') === '/plugins/pbx-mcp') {
+                    $mcpItem = $it;
+                    break;
+                }
             }
+            $this->assertNotNull($mcpItem);
+            $this->assertSame(['plugin.pbx-mcp', 'PBX MCP'], $mcpItem['label']);
+            $this->assertSame(['plugin.title.pbx-mcp', 'PBX MCP Server'], $mcpItem['title']);
+        } finally {
+            // disable() keeps the sys_plugins row, and PbxMcpOAuthTest inserts its own.
+            PluginManager::uninstall('pbx-mcp', 'test-csrf-token');
         }
-        $this->assertNotNull($mcpItem);
-        $this->assertSame(['plugin.pbx-mcp', 'PBX MCP'], $mcpItem['label']);
-        $this->assertSame(['plugin.title.pbx-mcp', 'PBX MCP Server'], $mcpItem['title']);
-        PluginManager::disable('pbx-mcp', 'test-csrf-token');
     }
 
     public function testVoicemailPluginUsesCompletedContentAndIgnoresMetadata(): void
