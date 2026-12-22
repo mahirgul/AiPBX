@@ -228,8 +228,13 @@ sales team").
 
 Limits in this first version:
 
-- **Grandstream:** only the first 7 multi-purpose keys are written (the P-values of later keys and
-  of the GXP2200EXT module differ by model and firmware).
+- **Grandstream:** every key of the phone is written, from the vendor's configuration templates. On models
+  with multi-purpose keys beside the screen (GRP2604, GRP2614, GRP2616, GRP2634, GRP2636, GXP1628, GXP1630,
+  GXP2130, GXP2160) these come first and the line keys with their further pages follow; a Line key works only
+  on the latter. An empty line key goes back to the factory setting. The GXP1620 and GXP1625 take only Line and
+  Speed dial, and the GXP1628 and GXP1630 have no Do not disturb key. The GXP1760, GXP1780 and GXP1782 are not
+  in the vendor's templates: only their first 7 keys are written, as before, on the older GXP models' P-values.
+  Checked against the templates, not yet on real phones.
 - **Fanvil:** expansion modules are not written yet; codecs stay at the phone's defaults.
 - **Snom:** keys are one list (`fkey` 0…): the D7 module keys follow the phone's own keys. Park
   keys are `orbit` keys.

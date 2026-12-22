@@ -1,20 +1,19 @@
 <?php
 require_once __DIR__ . '/PhoneTemplate.php';
+require_once __DIR__ . '/GrandstreamKeys.php';
 
 /**
  * Grandstream GXP/GRP: cfg<mac>.xml (also asked as cfg<mac>) in the
  * gs_provision P-value format.
  *
- * Keys: the first seven multi-purpose keys use the long-standing P-values
- * (mode P323…P329, account/name/value P301…P321). Later keys and the
- * GXP2200EXT module have model- and firmware-specific P-values and are not
- * written yet (docs/phones.md).
+ * Keys: GrandstreamKeys knows where each model keeps them.
  */
 final class GrandstreamTemplate extends PhoneTemplate
 {
-    public const WRITTEN_KEYS = 7;
+    /** Models the vendor has no template for (GXP17xx) get their first keys only, on the P-values of the older GXP models. */
+    public const LEGACY_KEYS = 7;
 
-    /** MPK modes; dnd and line have no MPK mode and are skipped. */
+    /** Key modes of those models. */
     private const KEY_MODES = ['speeddial' => 0, 'blf' => 1, 'park' => 9];
 
     /**
@@ -86,8 +85,7 @@ final class GrandstreamTemplate extends PhoneTemplate
             'P2' => self::clean($ctx['admin_password'], 128),  // web admin password
         ];
 
-        // Accounts 2 to 4: device-only extensions of line keys. The phone shows each on its next
-        // line key by itself (a "line" key has no multi-purpose key mode, see KEY_MODES).
+        // Accounts 2 to 4: device-only extensions of line keys.
         foreach ($ctx['accounts'] ?? [] as $n => $account) {
             $base = self::ACCOUNT_BASE[(int) $n] ?? null;
             if ($base === null) {
@@ -114,14 +112,13 @@ final class GrandstreamTemplate extends PhoneTemplate
         }
 
         if (!empty($ctx['keys'])) {
-            $keys = self::keysByPage($ctx['keys'], 0);
-            for ($i = 0; $i < self::WRITTEN_KEYS; $i++) {
-                $k = $keys[$i + 1] ?? null;
-                $mode = $k !== null ? (self::KEY_MODES[$k['type']] ?? null) : null;
-                $p['P' . (323 + $i)] = $mode === null ? '0' : (string) $mode;
-                $p['P' . (301 + 3 * $i)] = '0';
-                $p['P' . (302 + 3 * $i)] = $mode === null ? '' : self::clean($k['label']);
-                $p['P' . (303 + 3 * $i)] = $mode === null ? '' : self::clean($k['target']);
+            if (GrandstreamKeys::layout($ctx['model']) === null) {
+                $p += self::legacyKeys(self::keysByPage($ctx['keys'], 0));
+            }
+            for ($page = 0; $page < PhoneModels::pageCount($ctx['model']); $page++) {
+                foreach (GrandstreamKeys::settings($ctx['model'], $page, self::keysByPage($ctx['keys'], $page)) as $name => $value) {
+                    $p[$name] = self::clean($value);
+                }
             }
         }
 
@@ -135,6 +132,21 @@ final class GrandstreamTemplate extends PhoneTemplate
             $xml .= "    <{$name}>" . htmlspecialchars($value, ENT_XML1 | ENT_QUOTES, 'UTF-8') . "</{$name}>\n";
         }
         return $xml . "  </config>\n</gs_provision>\n";
+    }
+
+    /** @return array<string, string> */
+    private static function legacyKeys(array $keys): array
+    {
+        $p = [];
+        for ($i = 0; $i < self::LEGACY_KEYS; $i++) {
+            $k = $keys[$i + 1] ?? null;
+            $mode = $k !== null ? (self::KEY_MODES[$k['type']] ?? null) : null;
+            $p['P' . (323 + $i)] = $mode === null ? '0' : (string) $mode;
+            $p['P' . (301 + 3 * $i)] = '0';
+            $p['P' . (302 + 3 * $i)] = $mode === null ? '' : self::clean($k['label']);
+            $p['P' . (303 + 3 * $i)] = $mode === null ? '' : self::clean($k['target']);
+        }
+        return $p;
     }
 
     /** POSIX TZ string for a fixed offset (POSIX counts west of UTC as positive). */
