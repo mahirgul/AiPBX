@@ -8202,4 +8202,8 @@ Su teléfono sonará.',
     'siptrace.method_all' => 'Todos los diálogos',
     'asterisk_settings.listening_ports_title' => 'Puertos de escucha SIP',
     'asterisk_settings.listening_ports_help' => 'Resumen de solo lectura de los transportes SIP configurados. Cambie puertos, direcciones de escucha o transportes personalizados en Sistema -> Transportes.',
+    'asterisk_settings.codec_move_up' => 'Subir',
+    'asterisk_settings.codec_move_down' => 'Bajar',
+    'asterisk_settings.codec_order_help' => 'El orden define la prioridad de códecs (arriba = mayor). El orden de teléfonos de escritorio también se aplica al aprovisionamiento y a la configuración de Asterisk.',
+    'phones.codecs_order_hint' => 'El orden de prioridad de códecs sigue Configuración PBX → Códecs de teléfono de escritorio / SIP clásico.',
 ];

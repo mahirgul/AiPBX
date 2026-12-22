@@ -8197,4 +8197,8 @@ Il suo telefono squillerà.',
     'siptrace.method_all' => 'Tutti i dialoghi',
     'asterisk_settings.listening_ports_title' => 'Porte di ascolto SIP',
     'asterisk_settings.listening_ports_help' => 'Riepilogo in sola lettura dei trasporti SIP configurati. Modifica porte, indirizzi o trasporti personalizzati in Sistema -> Trasporti.',
+    'asterisk_settings.codec_move_up' => 'Sposta su',
+    'asterisk_settings.codec_move_down' => 'Sposta giù',
+    'asterisk_settings.codec_order_help' => 'L’ordine imposta la priorità dei codec (in alto = massima). L’ordine dei telefoni fissi si applica anche al provisioning e alle configurazioni Asterisk.',
+    'phones.codecs_order_hint' => 'L’ordine di priorità dei codec segue Impostazioni PBX → Codec telefoni fissi / SIP classici.',
 ];

@@ -95,8 +95,10 @@ class AsteriskSettingsController extends BaseController
 
         $ring_sound_options = AsteriskSettingsRepository::activeRingSoundOptions();
 
-        $active_codecs = explode(',', $s['pjsip_codecs']);
-        $active_wired_codecs = explode(',', $s['pjsip_wired_codecs']);
+        $active_codecs = CodecPriority::audioOnly((string) $s['pjsip_codecs'], ['opus']);
+        $active_wired_codecs = CodecPriority::audioOnly((string) $s['pjsip_wired_codecs'], ['g722', 'alaw', 'ulaw', 'g729']);
+        $ordered_webrtc_codecs = CodecPriority::displayOrder($active_codecs, CodecPriority::WEBRTC_UI_CODECS);
+        $ordered_wired_codecs = CodecPriority::displayOrder($active_wired_codecs, CodecPriority::WIRED_AUDIO_CODECS);
 
         $page_title = t('asterisk_settings.title');
         static::renderPage('asterisk_settings/index', [
@@ -105,6 +107,8 @@ class AsteriskSettingsController extends BaseController
             'ring_sound_options' => $ring_sound_options,
             'active_codecs' => $active_codecs,
             'active_wired_codecs' => $active_wired_codecs,
+            'ordered_webrtc_codecs' => $ordered_webrtc_codecs,
+            'ordered_wired_codecs' => $ordered_wired_codecs,
             'vm_settings' => VoicemailPolicy::settings(),
             'vm_weak_pins' => VoicemailPolicy::weakPinCount(),
             'system_timezone' => RegionSettingsService::systemTimezone(),

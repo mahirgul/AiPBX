@@ -8197,4 +8197,8 @@ Telefon zadzwoni.',
     'siptrace.method_all' => 'Wszystkie dialogi',
     'asterisk_settings.listening_ports_title' => 'Porty nasłuchiwania SIP',
     'asterisk_settings.listening_ports_help' => 'Podsumowanie skonfigurowanych transportów SIP tylko do odczytu. Zmień porty, adresy lub własne transporty w System -> Transporty.',
+    'asterisk_settings.codec_move_up' => 'Przesuń w górę',
+    'asterisk_settings.codec_move_down' => 'Przesuń w dół',
+    'asterisk_settings.codec_order_help' => 'Kolejność określa priorytet kodeków (góra = najwyższy). Kolejność telefonów biurkowych dotyczy też provisioningu i konfiguracji Asterisk.',
+    'phones.codecs_order_hint' => 'Kolejność priorytetów kodeków odpowiada Ustawieniom PBX → Kodeki telefonów biurkowych / klasycznych SIP.',
 ];

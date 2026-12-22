@@ -6,6 +6,7 @@
 
 require_once __DIR__ . '/ConfWriter.php';
 
+require_once dirname(__DIR__) . '/services/CodecPriority.php';
 require_once __DIR__ . '/../sip_helper.php';
 
 function syncTrunk($trunk_id) {
@@ -45,7 +46,8 @@ function __syncAllTrunksBody() {
         } else {
             $transport = 'transport-udp';
         }
-        $codecs = toCleanAscii(!empty($sip_map['allow']) ? $sip_map['allow'] : (!empty($t['codecs']) ? $t['codecs'] : 'alaw,ulaw'));
+        $fallback_codecs = implode(',', CodecPriority::audioOnly(getSystemSetting('pjsip_wired_codecs', CodecPriority::DEFAULT_WIRED), ['alaw', 'ulaw']));
+        $codecs = toCleanAscii(!empty($sip_map['allow']) ? $sip_map['allow'] : (!empty($t['codecs']) ? $t['codecs'] : $fallback_codecs));
         $raw_context = toCleanAscii(!empty($sip_map['context']) ? $sip_map['context'] : (!empty($t['context']) ? $t['context'] : 'from-trunk-inbound'));
         $context = ($raw_context === '' || $raw_context === 'from-trunk-inbound' || $raw_context === 'from-trunk-kapanma-tonu')
             ? "from-trunk-{$t_name}"

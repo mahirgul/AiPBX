@@ -8197,4 +8197,8 @@ Vaš telefon će zazvoniti.',
     'siptrace.method_all' => 'Svi dijalozi',
     'asterisk_settings.listening_ports_title' => 'SIP portovi za slušanje',
     'asterisk_settings.listening_ports_help' => 'Pregled konfigurisanih SIP transporta samo za čitanje. Izmenite portove, adrese ili prilagođene transporte u Sistem -> Transporti.',
+    'asterisk_settings.codec_move_up' => 'Pomeri gore',
+    'asterisk_settings.codec_move_down' => 'Pomeri dole',
+    'asterisk_settings.codec_order_help' => 'Redosled određuje prioritet kodeka (vrh = najviši). Redosled za stone telefone primenjuje se i na provisioning i Asterisk konfiguracije.',
+    'phones.codecs_order_hint' => 'Redosled prioriteta kodeka prati PBX podešavanja → Kodeci stonih / klasičnih SIP telefona.',
 ];

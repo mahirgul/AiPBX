@@ -8197,4 +8197,8 @@ O seu telefone vai tocar.',
     'siptrace.method_all' => 'Todos os diálogos',
     'asterisk_settings.listening_ports_title' => 'Portas de escuta SIP',
     'asterisk_settings.listening_ports_help' => 'Resumo só de leitura dos transportes SIP configurados. Altere portas, endereços ou transportes personalizados em Sistema -> Transportes.',
+    'asterisk_settings.codec_move_up' => 'Subir',
+    'asterisk_settings.codec_move_down' => 'Descer',
+    'asterisk_settings.codec_order_help' => 'A ordem define a prioridade dos codecs (topo = mais alta). A ordem dos telefones de mesa também é usada no provisionamento e nas configurações do Asterisk.',
+    'phones.codecs_order_hint' => 'A ordem de prioridade dos codecs segue Configurações PBX → Codecs de telefone de mesa / SIP clássico.',
 ];

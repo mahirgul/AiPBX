@@ -189,9 +189,9 @@ if (!isset($regionTabs[$activeRegionTab])) {
                     <small class="u-hint"><?php echo t('phones.region_sip443_sources_help'); ?></small>
                 </div>
                 <div class="form-group">
-                    <label class="form-label"><?php echo t('phones.region_codecs'); ?></label>
+                    <label class="form-label"><?php echo t('phones.region_codecs'); ?> <?php echo uiHint(t('phones.codecs_order_hint')); ?></label>
                     <div class="u-flex-gap">
-                        <?php foreach ($codecs as $codec): ?><label class="u-fs-12"><input type="checkbox" name="codecs[]" class="region-codec" value="<?php echo htmlspecialchars((string) $codec); ?>"> <?php echo htmlspecialchars((string) $codec); ?></label><?php endforeach; ?>
+                        <?php foreach ($codecs as $idx => $codec): ?><label class="u-fs-12"><input type="checkbox" name="codecs[]" class="region-codec" value="<?php echo htmlspecialchars((string) $codec); ?>"> <span class="codec-priority-badge">#<?php echo $idx + 1; ?></span> <?php echo htmlspecialchars(strtoupper((string) $codec)); ?></label><?php endforeach; ?>
                     </div>
                     <small class="u-hint"><?php echo t('phones.region_codecs_help'); ?></small>
                 </div>

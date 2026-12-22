@@ -8197,4 +8197,8 @@ Telefonunuz çalacaq.',
     'siptrace.method_all' => 'Bütün dialoqlar',
     'asterisk_settings.listening_ports_title' => 'SIP Dinləmə Portları',
     'asterisk_settings.listening_ports_help' => 'Konfiqurasiya edilmiş SIP nəqliyyatlarının yalnız oxunan xülasəsi. Portları, ünvanları və ya xüsusi nəqliyyatları Sistem -> Nəqliyyatlar səhifəsindən dəyişin.',
+    'asterisk_settings.codec_move_up' => 'Yuxarı daşı',
+    'asterisk_settings.codec_move_down' => 'Aşağı daşı',
+    'asterisk_settings.codec_order_help' => 'Sıralama kodek prioritetini müəyyən edir (yuxarı = ən yüksək). Masa telefonu sırası telefon provisioning və Asterisk konfiqurasiyalarında da istifadə olunur.',
+    'phones.codecs_order_hint' => 'Kodek prioritet sırası PBX Ayarları → Masa Telefonu / Klassik SIP Kodekləri sırasını izləyir.',
 ];

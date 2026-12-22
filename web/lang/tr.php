@@ -8202,4 +8202,8 @@ Telefonunuz çaldırılacak.',
     'siptrace.method_all' => 'Tüm diyaloglar',
     'asterisk_settings.listening_ports_title' => 'SIP Dinleme Portları',
     'asterisk_settings.listening_ports_help' => 'Yapılandırılmış SIP taşıyıcılarının salt okunur özeti. Portları, dinleme adreslerini veya özel taşıyıcıları Sistem -> Taşıyıcılar sayfasından değiştirin.',
+    'asterisk_settings.codec_move_up' => 'Yukarı taşı',
+    'asterisk_settings.codec_move_down' => 'Aşağı taşı',
+    'asterisk_settings.codec_order_help' => 'Sıralama kodek önceliğini belirler (üstteki = en yüksek öncelik). Masa telefonu sırası, telefon provisioning ve Asterisk yapılandırmalarında da örnek alınır.',
+    'phones.codecs_order_hint' => 'Kodek öncelik sırası PBX Ayarları → Masa Telefonu / Klasik SIP Kodlayıcıları sıralamasını takip eder.',
 ];

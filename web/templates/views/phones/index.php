@@ -534,11 +534,11 @@ $configuredModels = PhoneDiscoveryService::parseModels($discovery['provision_dis
                     <div class="text-muted u-fs-11"><?php echo t('phones.cisco_loads_help'); ?></div>
                 </div>
                 <div class="form-group">
-                    <label class="form-label"><?php echo t('phones.codecs'); ?></label>
+                    <label class="form-label"><?php echo t('phones.codecs'); ?> <?php echo uiHint(t('phones.codecs_order_hint')); ?></label>
                     <div class="phones-codecs">
                         <?php $selectedCodecs = explode(',', $settings['provision_codecs']); ?>
-                        <?php foreach (PhoneProvisionService::CODECS as $codec): ?>
-                            <label class="u-check-label-6"><input type="checkbox" name="provision_codecs[]" value="<?php echo $codec; ?>" class="u-accent" <?php echo in_array($codec, $selectedCodecs, true) ? 'checked' : ''; ?>> <?php echo strtoupper($codec); ?></label>
+                        <?php foreach (PhoneProvisionService::orderedCodecs() as $idx => $codec): ?>
+                            <label class="u-check-label-6"><input type="checkbox" name="provision_codecs[]" value="<?php echo $codec; ?>" class="u-accent" <?php echo in_array($codec, $selectedCodecs, true) ? 'checked' : ''; ?>> <span class="codec-priority-badge">#<?php echo $idx + 1; ?></span> <?php echo strtoupper($codec); ?></label>
                         <?php endforeach; ?>
                     </div>
                 </div>

@@ -8197,4 +8197,8 @@ Je telefoon gaat over.',
     'siptrace.method_all' => 'Alle dialogen',
     'asterisk_settings.listening_ports_title' => 'SIP-luisterpoorten',
     'asterisk_settings.listening_ports_help' => 'Alleen-lezen overzicht van geconfigureerde SIP-transporten. Wijzig poorten, adressen of aangepaste transporten via Systeem -> Transporten.',
+    'asterisk_settings.codec_move_up' => 'Omhoog',
+    'asterisk_settings.codec_move_down' => 'Omlaag',
+    'asterisk_settings.codec_order_help' => 'De volgorde bepaalt de codec-prioriteit (bovenaan = hoogste). De volgorde voor bureautelefoons geldt ook voor provisioning en Asterisk-configuraties.',
+    'phones.codecs_order_hint' => 'De codec-prioriteitsvolgorde volgt PBX-instellingen → Bureautelefoon / klassieke SIP-codecs.',
 ];

@@ -446,7 +446,7 @@
 
                         <div class="form-group">
                             <label class="form-label"><?php echo t('extensions.sip_codecs'); ?></label>
-                            <input type="text" name="adv_allow" id="modal_adv_allow" class="form-control sip-option" placeholder="opus,g722,alaw,ulaw" maxlength="60">
+                            <input type="text" name="adv_allow" id="modal_adv_allow" class="form-control sip-option" placeholder="<?php echo htmlspecialchars((string) getSystemSetting('pjsip_wired_codecs', 'g722,alaw,ulaw,g729')); ?>" maxlength="60">
                             <small class="u-hint u-fs-11"><?php echo t('extensions.sip_codecs_help'); ?></small>
                         </div>
 

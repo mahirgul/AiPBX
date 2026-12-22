@@ -8197,4 +8197,8 @@ Telefonul dvs. va suna.',
     'siptrace.method_all' => 'Toate dialogurile',
     'asterisk_settings.listening_ports_title' => 'Porturi de ascultare SIP',
     'asterisk_settings.listening_ports_help' => 'Rezumat doar-citire al transporturilor SIP configurate. Modificați porturile, adresele sau transporturile personalizate în Sistem -> Transporturi.',
+    'asterisk_settings.codec_move_up' => 'Mută sus',
+    'asterisk_settings.codec_move_down' => 'Mută jos',
+    'asterisk_settings.codec_order_help' => 'Ordinea stabilește prioritatea codecurilor (sus = cea mai mare). Ordinea telefoanelor de birou se aplică și la provisioning și configurările Asterisk.',
+    'phones.codecs_order_hint' => 'Ordinea de prioritate a codecurilor urmează Setări PBX → Codecuri telefon de birou / SIP clasic.',
 ];

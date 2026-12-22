@@ -8202,4 +8202,8 @@ Ihr Telefon wird klingeln.',
     'siptrace.method_all' => 'Alle Dialoge',
     'asterisk_settings.listening_ports_title' => 'SIP-Lauschports',
     'asterisk_settings.listening_ports_help' => 'Schreibgeschützte Übersicht der konfigurierten SIP-Transports. Ports, Bind-Adressen oder benutzerdefinierte Transports ändern Sie unter System -> Transports.',
+    'asterisk_settings.codec_move_up' => 'Nach oben',
+    'asterisk_settings.codec_move_down' => 'Nach unten',
+    'asterisk_settings.codec_order_help' => 'Die Reihenfolge bestimmt die Codec-Priorität (oben = höchste). Die Tischtelefon-Reihenfolge gilt auch für Provisioning und Asterisk-Konfigurationen.',
+    'phones.codecs_order_hint' => 'Die Codec-Priorität folgt PBX-Einstellungen → Tischtelefon- / klassische SIP-Codecs.',
 ];

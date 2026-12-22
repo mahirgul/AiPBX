@@ -26,7 +26,7 @@ class PhoneRegionsController extends BaseController
             'settings' => $settings,
             'sipTransports' => TransportService::sipChoices(true, $defaultTransport),
             'defaultTransportLabel' => TransportService::formatSipChoice($defaultTransport),
-            'codecs' => PhoneProvisionService::CODECS,
+            'codecs' => PhoneProvisionService::orderedCodecs(),
             'localIps' => NetworkSettingsService::localIps(),
         ] + $notices, ['title' => t('phones.region_title')]);
     }

@@ -8197,4 +8197,8 @@ Puhelimesi soi.',
     'siptrace.method_all' => 'Kaikki dialogit',
     'asterisk_settings.listening_ports_title' => 'SIP-kuunteluportit',
     'asterisk_settings.listening_ports_help' => 'Vain luku -yhteenveto määritetyistä SIP-siirtotavoista. Muuta portteja, osoitteita tai mukautettuja siirtotapoja kohdassa Järjestelmä -> Siirtotavat.',
+    'asterisk_settings.codec_move_up' => 'Siirrä ylös',
+    'asterisk_settings.codec_move_down' => 'Siirrä alas',
+    'asterisk_settings.codec_order_help' => 'Järjestys määrää koodekkien prioriteetin (ylin = korkein). Pöytäpuhelinten järjestys koskee myös provisiointia ja Asterisk-asetuksia.',
+    'phones.codecs_order_hint' => 'Koodekkien prioriteettijärjestys seuraa PBX-asetukset → Pöytäpuhelin / klassiset SIP-koodekit -järjestystä.',
 ];
