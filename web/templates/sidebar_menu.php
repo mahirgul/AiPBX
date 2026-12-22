@@ -31,7 +31,6 @@ return [
         'id' => 'dashboard', 'section' => 'ops', 'icon' => 'fas fa-chart-pie u-primary', 'label' => 'sidebar.group_dashboard',
         'open_on' => ['index.php'],
         'items' => [
-            ['href' => '/assistant', 'icon' => 'fas fa-wand-magic-sparkles', 'label' => 'sidebar.item_assistant', 'show' => $can('assistant') && $pluginOn('pbx-assistant'), 'pages' => ['assistant.php'], 'experimental' => true],
             ['href' => '/dashboard', 'icon' => 'fas fa-tachometer-alt', 'label' => 'sidebar.item_dashboard_overview', 'show' => $can('dashboard'), 'pages' => ['dashboard.php']],
             ['href' => '/my-phone', 'icon' => 'fas fa-phone-volume', 'label' => 'sidebar.item_my_phone', 'show' => $can('my_phone'), 'pages' => [], 'uri' => '/my-phone'],
             ['href' => '/contacts', 'icon' => 'fas fa-star', 'label' => 'sidebar.item_contacts', 'show' => $can('my_phone'), 'pages' => ['contacts.php'], 'uri' => '/contacts'],
@@ -155,7 +154,6 @@ return [
             ['href' => '/ai-voicemail', 'icon' => 'fas fa-voicemail', 'label' => 'sidebar.item_ai_voicemail', 'show' => $can('ai_voicemail') && $pluginOn('ai-voicemail'), 'pages' => ['ai_voicemail.php']],
             ['href' => '/ai-call-analysis', 'icon' => 'fas fa-chart-line', 'label' => 'sidebar.item_ai_call_analysis', 'show' => $can('ai_call_analysis') && $pluginOn('ai-call-analysis'), 'pages' => ['ai_call_analysis.php']],
             ['href' => '/ai-knowledge', 'icon' => 'fas fa-book-open', 'label' => 'sidebar.item_ai_knowledge', 'show' => $can('ai_knowledge') && $pluginOn('ai-knowledge'), 'pages' => ['ai_knowledge.php']],
-            ['href' => '/pbx-assistant', 'icon' => 'fas fa-robot', 'label' => ['ai_settings.ast_title', 'Assistant Settings'], 'show' => $isAdmin && $pluginOn('pbx-assistant'), 'pages' => ['ai_assistant.php'], 'experimental' => true],
         ],
     ],
     [

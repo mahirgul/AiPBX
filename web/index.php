@@ -179,7 +179,6 @@ $LEGACY = [
     '/cc/supervisor.php'       => '/cc-supervisor',
     '/ai-models'               => '/ai-local',
     '/ai-settings'             => '/ai-local',
-    '/ai-assistant'            => '/pbx-assistant',
     '/ai-apps'                 => '/ai-agent',
 ];
 if (isset($LEGACY[$path])) {
@@ -188,7 +187,6 @@ if (isset($LEGACY[$path])) {
         $tab = (string) ($_GET['tab'] ?? '');
         $target = match ($tab) {
             'cloud' => '/ai-cloud',
-            'assistant' => '/pbx-assistant',
             'voicemail' => '/ai-voicemail',
             'cdr' => '/ai-call-analysis',
             default => '/ai-local',

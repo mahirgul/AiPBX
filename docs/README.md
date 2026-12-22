@@ -104,7 +104,7 @@ catalog or as uploaded ZIPs. See each guide for its minimum version and installa
 
 | Page | Plugin slug | What it covers |
 |------|-------------|----------------|
-| 🧩 [Plugin system & developer guide](plugin-development.md) | — | The 14 bundled official plugins (`plugins/`), `plg_*` database tables, per-plugin `lang/<code>.json` localization, enabling/disabling integrations, and building custom `.zip` plugins |
+| 🧩 [Plugin system & developer guide](plugin-development.md) | — | The 13 bundled official plugins (`plugins/`), `plg_*` database tables, per-plugin `lang/<code>.json` localization, enabling/disabling integrations, and building custom `.zip` plugins |
 | 🛡️ [Containerless plugin isolation](plugin-isolation.md) | — | Opt-in `"service"` manifest, hardened `systemd` units (`DynamicUser=yes`), Unix-socket IPC, `public_http` & `public_ws` WebSocket proxy (`wss-voice-bridge`), `PluginSocketClient`, and Safe Mode |
 | 🔑 [Corporate SSO: OpenID Connect, Microsoft & SAML 2.0 (Plugins)](sso.md) | `microsoft-auth`, `oidc-auth`, `saml-auth` | Enterprise Single Sign-On (SSO) with Microsoft Entra ID (Azure AD), Okta, Keycloak, Authentik, Google Workspace, and ADFS with JIT auto-provisioning |
 | 🤖 [Auto dialer & AMD campaigns (Plugin)](auto-dialer.md) | `auto-dialer` | Automated outbound calling campaigns with Answering Machine Detection (`AMD`), queue free-agent pacing, voicemail drop, and CSV call results |
@@ -119,7 +119,6 @@ catalog or as uploaded ZIPs. See each guide for its minimum version and installa
 | 🤖 [AI Voice Agent & Settings](ai-settings.md) | Built-in `/ai-agent` | Cascade and Realtime voice agents, ARI and AudioSocket, external DB tools, DTMF and outbound IVR navigation |
 | 🎙️ [AI Voice Apps](ai-apps.md) | Built-in `/ai-agent` | Building interactive AI voice apps, prompt flows, appointment booking, RAG Knowledge Base, and call-ending actions |
 | 🔀 [AI Gateway](ai-gateway.md) | Built-in `/ai-gateway` | Unified AI provider routing, fallback policies, and latency/error handling across cloud and local models |
-| ✨ [PBX Assistant (experimental)](assistant.md) | `pbx-assistant` | Plain-language PBX changes with a preview before apply, the audit trail, undo, read-only reports, shortcuts to pages and settings, and answers from the Knowledge Base |
 | [PBX MCP Server (pilot)](pbx-mcp.md) | `pbx-mcp` | Read system health, extension status, queue summaries and aggregate call statistics from an MCP client |
 | 📡 [Signaling capture](signaling.md) | Troubleshooting → SIP capture settings | What `res_hep` sends to the local `aipbx-signaling` daemon, the `pbx_signaling_events` table, `.pcap` capture files, and retention (off by default) |
 | 📮 [Voicemail](voicemail.md) | PBX settings → Voicemail | Mailboxes, listening (\*97/\*98, portal, apps, e-mail), message limits and PIN rules |

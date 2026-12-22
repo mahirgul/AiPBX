@@ -93,18 +93,9 @@ its lossiest stream, so the block with the highest `fraction_lost` is the one
 kept. The full JSON body is still not stored — the counters are the part a
 decision needs.
 
-## The Echo box (AI → Dialplan editor)
-
-The page's "Ask about the phone system" box answers from this same data:
-counts of calls (CDRs), captured SIP messages in the last 24 h, and SIP
-error responses grouped by status code (`400/403/404/480/486/500/503/603`
-…). The queries are fixed SELECTs — see
-`web/src/services/ai/EchoReporter.php`. Nothing writes, and no packet text
-leaves this server.
-
 ## What stays on this server
 
 Captured events never leave the machine: `pbx_signaling_events` is read by
-the dialplan editor's Echo box and Call quality, on this server. Sending
+the portal's signaling capture and Call quality pages, on this server. Sending
 captures to an outside Homer server is not offered: Asterisk's `res_hep` has
 one capture address, and pointing it elsewhere stops the local capture.

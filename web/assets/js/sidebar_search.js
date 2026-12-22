@@ -1,4 +1,4 @@
-/* Sidebar menu search (filters the menu, offers the Assistant) and ?highlight= from the settings search. */
+/* Sidebar menu search and ?highlight= from the settings search. */
     (function () {
         var input = document.getElementById('sidebar-menu-search');
         var sidebar = (input && input.closest('.sidebar')) || document.getElementById('app-sidebar');
@@ -14,9 +14,6 @@
         }
         currentGroups();
         input.addEventListener('input', function () {
-            // Looked up each time: the link goes away and comes back with the Assistant.
-            var aiLink = document.getElementById('sidebar-ai-ask-link');
-            var aiText = document.getElementById('sidebar-ai-ask-text');
             var q = (input.value || '').trim().toLowerCase();
             currentGroups().forEach(function (group) {
                 var items = Array.prototype.slice.call(group.querySelectorAll('.nav-submenu > li'));
@@ -38,29 +35,6 @@
             });
             if (!q && typeof window.applySidebarSection === 'function') {
                 window.applySidebarSection();
-            }
-            if (aiLink && aiText) {
-                if (q) {
-                    aiLink.classList.add('is-visible');
-                    aiLink.href = '/assistant?q=' + encodeURIComponent(input.value.trim());
-                    aiText.textContent = 'AI: "' + input.value.trim() + '"';
-                } else {
-                    aiLink.classList.remove('is-visible');
-                }
-            }
-        });
-
-        input.addEventListener('keydown', function (e) {
-            if (e.key === 'Enter') {
-                var raw = (input.value || '').trim();
-                if (!raw || !document.getElementById('sidebar-ai-ask-link')) return;
-                e.preventDefault();
-                var url = '/assistant?q=' + encodeURIComponent(raw);
-                if (window.SpaRouter && typeof window.SpaRouter.navigate === 'function') {
-                    window.SpaRouter.navigate(url);
-                } else {
-                    window.location.href = url;
-                }
             }
         });
     })();

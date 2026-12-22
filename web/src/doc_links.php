@@ -8,11 +8,9 @@
 const DOC_LINKS = [
     'advanced_config' => 'advanced-config',
     'agi_scripts' => 'agi-scripts',
-    'ai_assistant' => 'assistant',
-    'assistant' => 'assistant',
     'ai_call_analysis' => 'cloud-ai#call-quality-review',
     'ai_cloud' => 'cloud-ai',
-    'ai_knowledge' => 'assistant#knowledge-base-and-shortcuts',
+    'ai_knowledge' => 'ai-settings',
     'ai_local' => 'local-ai',
     'ai_tts' => 'cloud-tts',
     'ai_voicemail' => 'ai-voicemail',

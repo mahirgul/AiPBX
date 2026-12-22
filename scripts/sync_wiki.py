@@ -47,9 +47,9 @@ CATEGORIES = [
         "webrtc-nat", "video-calls", "meetings", "web-widgets", "transports",
         "sip-tls-probe", "ws-sip-probe", "signaling",
     ]),
-    ("Voice AI & Assistant", [
+    ("Voice AI & MCP", [
         "local-ai", "cloud-ai", "cloud-tts", "ai-settings", "ai-apps",
-        "ai-gateway", "ai-voicemail", "assistant", "pbx-mcp", "auto-dialer",
+        "ai-gateway", "ai-voicemail", "pbx-mcp", "auto-dialer",
         "external-databases", "privacy",
     ]),
     ("Security & Networking", [

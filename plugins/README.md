@@ -23,8 +23,7 @@ This directory contains the **official plugins** bundled with AiPBX. Community p
 | [`ai-tts`](./ai-tts/plugin.json) | `ai` | AiPBX Official Team | Synthesize natural IVR and queue announcements from text using Cloud TTS or lightweight local TTS engines and save directly to Asterisk sounds |
 | [`ai-voicemail`](./ai-voicemail/plugin.json) | `ai` | AiPBX Official Team | Automatic speech-to-text transcription and one-sentence summaries for voicemail messages |
 | [`ai-call-analysis`](./ai-call-analysis/plugin.json) | `ai` | AiPBX Official Team | Call recording transcription, AI summaries, and automatic quality review (Auto-QA) |
-| [`ai-knowledge`](./ai-knowledge/plugin.json) | `ai` | AiPBX Official Team | Upload TXT documents, index chunks via AI Gateway embeddings, and ground Assistant & Voice Apps answers with role-based access control |
-| [`pbx-assistant`](./pbx-assistant/plugin.json) | `ai` | AiPBX Official Team | Experimental. Chat with the PBX: plain-language changes with a preview and undo |
+| [`ai-knowledge`](./ai-knowledge/plugin.json) | `ai` | AiPBX Official Team | Upload TXT documents, index chunks via AI Gateway embeddings, and ground Voice Apps answers with role-based access control |
 | [`pbx-mcp`](./pbx-mcp/plugin.json) | `integration` | AiPBX Official Team | Experimental read-only MCP endpoint for health, extensions, queues and call totals |
 
 ## Community Plugins (`type: "community"`)
@@ -63,4 +62,4 @@ call-path timeouts, compatibility, lifecycle and required test evidence.
 
 Auto-dialer is maintained in the [community plugin repository](https://github.com/mahirgul/aipbx-plugins/tree/main/plugins/community/auto-dialer); existing installations migrate on upgrade with their campaign data and enabled state preserved.
 
-The PBX Assistant (`pbx-assistant/`, id `ai-assistant` until 1.80) is an official, experimental plugin: the chat at `/assistant`, its settings at `/pbx-assistant`. An upgrade removes an older community copy of `ai-assistant`.
+The legacy experimental `pbx-assistant` (`ai-assistant`) plugin has been retired and is removed automatically on upgrade. For external AI agent integrations use the bundled [`pbx-mcp`](./pbx-mcp/plugin.json) server, or install the community [`ai-engineer`](https://github.com/mahirgul/aipbx-plugins/tree/main/plugins/community/ai-engineer) plugin from the catalog.

@@ -52,7 +52,7 @@ final class RbacTest extends TestCase
         'google_integration',
         'file_storage',
         'ai_local',
-        'ai_knowledge', 'ai_assistant',
+        'ai_knowledge',
         'ai_cloud',
         'builtin_ai_agent',
         'ai_voicemail',
