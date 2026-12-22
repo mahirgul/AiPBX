@@ -94,7 +94,9 @@ def daemon_args(priv_fn):
     return [DAEMON, f'--tun={IFACE}', f'--state={priv_fn("ts", "tailscaled.state")}', f'--statedir={priv_fn("run", "ts")}',
             f'--socket={priv_fn("run", "ts.sock")}', f'--port={PORT}',
             # A state sealed by this machine's TPM would be useless on the standby or after a restore.
-            '--encrypt-state=false']
+            '--encrypt-state=false',
+            # Otherwise its log goes to Tailscale's log server, even with a control server of one's own.
+            '--no-logs-no-support']
 
 
 def client(priv_fn, *args, timeout=60):
@@ -145,7 +147,8 @@ def supervise(priv_fn):
     guard(True)
     child = None
     try:
-        child = subprocess.Popen(daemon_args(priv_fn))
+        # Without TS_LOGS_DIR it creates /var/lib/tailscale, which is the package service's.
+        child = subprocess.Popen(daemon_args(priv_fn), env={**os.environ, 'TS_LOGS_DIR': priv_fn('run', 'ts')})
 
         def forward(*_):
             child.terminate()
