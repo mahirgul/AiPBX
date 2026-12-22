@@ -199,7 +199,7 @@ cmd_install() (
     mv -f -- "$staged" "$dir/$MODULE" || die "install failed"
     staged=""
 
-    if systemctl is-active --quiet asterisk 2>/dev/null && ast_cli "core show version" >/dev/null; then
+    if ast_cli "core show version" >/dev/null; then
         if module_is_loaded; then
             was_loaded=1
             ast_cli "module unload $MODULE" >/dev/null 2>&1 || true
@@ -243,7 +243,7 @@ cmd_remove() (
         mv -f -- "$dir/${MODULE}.orig" "$dir/$MODULE" || die "failed to restore stock $MODULE"
     fi
     rm -f -- "$STAMP_FILE" "$ORIG_VER_FILE"
-    if systemctl is-active --quiet asterisk 2>/dev/null && ast_cli "core show version" >/dev/null; then
+    if ast_cli "core show version" >/dev/null; then
         if module_is_loaded; then
             ast_cli "module unload $MODULE" >/dev/null 2>&1 || true
             if module_is_loaded; then
