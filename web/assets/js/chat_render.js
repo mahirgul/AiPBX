@@ -32,7 +32,7 @@ function renderConversationsList() {
             const initial = (c.target_name || c.target_ext || 'U').charAt(0).toUpperCase();
             avatarHtml = `
                 <div class="u-relative u-w-40 u-h-40 u-r-50pc chat-avatar-primary u-d-flex u-ai-center u-jc-center u-fw-700 u-flex-shrink-0">
-                    ${initial}
+                    ${escapeHtml(initial)}
                     <span class="chat-presence${c.target_online ? ' is-online' : ''}"></span>
                 </div>
             `;
@@ -258,8 +258,11 @@ function updateUserPresence(extension, isOnline) {
     // If it is the conversation open right now
     if (currentTargetExt === extension) {
         document.getElementById('active-target-status-dot')?.classList.toggle('is-online', Boolean(isOnline));
-        document.getElementById('active-target-status-text').textContent = isOnline ? __('js.chat.online') : lastSeenText(extension);
-        document.getElementById('active-target-status-text').style.color = isOnline ? '#10b981' : 'var(--text-muted)';
+        const statusEl = document.getElementById('active-target-status-text');
+        if (statusEl) {
+            statusEl.textContent = isOnline ? __('js.chat.online') : lastSeenText(extension);
+            statusEl.style.color = isOnline ? '#10b981' : 'var(--text-muted)';
+        }
     }
 }
 
