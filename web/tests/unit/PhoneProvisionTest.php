@@ -155,10 +155,11 @@ final class PhoneProvisionTest extends TestCase
         $this->assertSame('*97', (string) $c->P33);
         $this->assertSame('9', (string) $c->P57);   // G.722 first
         $this->assertSame('8', (string) $c->P58);   // then PCMA
-        $this->assertSame('1', (string) $c->P323);  // key 1: BLF
-        $this->assertSame('1002', (string) $c->P303);
-        $this->assertSame('A&B', (string) $c->P302);
-        $this->assertSame('9', (string) $c->P324);  // key 2: call park
+        $this->assertSame('11', (string) $c->P1363); // key 1: BLF (a line key of a GXP: 11, not 1)
+        $this->assertSame('1002', (string) $c->P1466);
+        $this->assertSame('A&B', (string) $c->P1465);
+        $this->assertSame('19', (string) $c->P1365); // key 2: call park
+        $this->assertCount(0, $c->P323, 'this model has no multi-purpose keys');
         $this->assertSame('UTC-3', (string) $c->P246);
         $this->assertSame(self::$adminPassword, (string) $c->P2);
     }
