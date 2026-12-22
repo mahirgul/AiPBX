@@ -12,7 +12,8 @@
     "hooks": {
         "admin_page": {
             "route": "/plugins/pbx-mcp",
-            "group": "integrations"
+            "group": "integrations",
+            "label": "PBX MCP"
         },
         "public_endpoints": ["/api/plugins/pbx-mcp"],
         "oauth_resource_metadata": "oauth-metadata"

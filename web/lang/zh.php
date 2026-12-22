@@ -7711,6 +7711,7 @@ return [
     'health.msg_tls_pqc_turn_ec_curve' => 'coturn 的 turnserver.conf 中定义了 ec-curve-name，这会阻止 OpenSSL 混合 PQ 密钥交换。',
     'sidebar.item_high_availability' => '高可用性',
     'sidebar.item_directory_sync' => '目录同步',
+    'sidebar.item_dynamic_routing' => '动态路由',
     'sidebar.item_paging' => '寻呼与对讲',
     'sidebar.item_voicemail_blast' => '语音信箱群发',
     'roles.module_high_availability' => '高可用性',

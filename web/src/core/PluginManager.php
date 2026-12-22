@@ -1272,6 +1272,7 @@ final class PluginManager
         if (!$isAdmin) {
             return [];
         }
+        $lang = function_exists('getUserLanguage') ? getUserLanguage() : 'en';
         $items = [];
         foreach (self::allPlugins() as $p) {
             if (!$p['enabled']) {
@@ -1290,11 +1291,22 @@ final class PluginManager
                 continue;
             }
             if ($p['settings_url'] === $genericRoute) {
+                $menuFallback = (is_array($adminHook) && is_string($adminHook['label'] ?? null) && trim($adminHook['label']) !== '')
+                    ? trim($adminHook['label'])
+                    : (string) $p['name'];
+                $menuLabel = self::localizeText(
+                    $p['slug'],
+                    'admin_page.label',
+                    (is_array($adminHook) && is_array($adminHook['label_i18n'] ?? null)) ? $adminHook['label_i18n'] : null,
+                    $menuFallback,
+                    $lang
+                );
                 $items[] = [
                     'href'       => $genericRoute,
                     'icon'       => $p['icon'],
                     'icon_style' => $p['icon_style'] !== '' ? $p['icon_style'] : null,
-                    'label'      => ['plugin.' . $p['slug'], $p['name']],
+                    'label'      => ['plugin.' . $p['slug'], $menuLabel],
+                    'title'      => ['plugin.title.' . $p['slug'], (string) $p['name']],
                     'show'       => true,
                     'pages'      => ['plugin_' . $p['slug'] . '.php'],
                     'uri'        => '/plugins/' . $p['slug'],

@@ -171,6 +171,9 @@ $recent = PluginManager::kvList('my-crm-bridge', 'recent_calls', 20);
 
 - **`admin_page.group`**: the sidebar group of the plugin's page: `integrations` (default), `ai`
   (default for `"category": "ai"`), `security` or `call_center` (AiPBX 1.80+).
+- **`admin_page.label` / `admin_page.label_i18n`**: optional short label (1–2 words) shown in the
+  sidebar menu so long catalog titles do not wrap; the full plugin `name` remains in the Plugins
+  catalog, page header, and sidebar hover tooltip (AiPBX 1.86+).
 
 ### External databases (`PluginData`, AiPBX 1.80+)
 

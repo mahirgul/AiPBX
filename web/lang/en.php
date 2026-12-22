@@ -7730,7 +7730,8 @@ Your phone will ring.',
 
     // Sidebar, Roles, Pending Sync & Health (HA, Directory Sync, Paging, Voicemail Blast, Failed-Reg ACL)
     'sidebar.item_high_availability' => 'High Availability',
-    'sidebar.item_directory_sync' => 'Directory Sync',
+    'sidebar.item_directory_sync' => 'Directory',
+    'sidebar.item_dynamic_routing' => 'Dynamic Routing',
     'sidebar.item_paging' => 'Paging & Intercom',
     'sidebar.item_voicemail_blast' => 'Voicemail Blast',
     'roles.module_high_availability' => 'High Availability',

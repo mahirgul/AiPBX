@@ -55,7 +55,7 @@ if ($_slot_orientation === 'horizontal'):
         </button>
         <div class="topbar-nav-dropdown">
             <?php foreach ($items as $item): ?>
-                <a href="<?php echo $item['href']; ?>"<?php echo uiNavMatchPathsAttr($item); ?> class="topbar-nav-item <?php echo $is_active($item) ? 'active' : ''; ?>" onclick="onTopbarNavItemClick(this)">
+                <a href="<?php echo $item['href']; ?>"<?php echo uiNavMatchPathsAttr($item); ?> class="topbar-nav-item <?php echo $is_active($item) ? 'active' : ''; ?>" title="<?php echo htmlspecialchars($sidebar_label($item['title'] ?? $item['label']), ENT_QUOTES); ?>" onclick="onTopbarNavItemClick(this)">
                     <?php echo $sidebar_icon($item); ?>
                     <span><?php echo $sidebar_label($item['label']); ?><?php echo !empty($item['experimental']) ? ' ' . uiExperimentalBadge() : ''; ?></span>
                 </a>
