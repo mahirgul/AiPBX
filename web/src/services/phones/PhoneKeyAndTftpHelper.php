@@ -73,7 +73,7 @@ final class PhoneKeyAndTftpHelper
             }
             $page = (int) ($k['page'] ?? 0);
             $pos = (int) ($k['position'] ?? 0);
-            if ($page < 0 || $page > 6 || $pos < 1 || $pos > 120) {
+            if ($page < 0 || $page > 6 || $pos < 1 || $pos > 160) {
                 throw new \Exception(t('phones.err_key_position'));
             }
             $target = trim((string) ($k['target'] ?? ''));
