@@ -6,6 +6,8 @@ import subprocess
 ZONE_SERVER = 'aipbx-vpn'
 ZONE_CLIENT = 'aipbx-vpnc'
 ZONE_MANAGED = 'aipbx-vpnm'
+ZONE_TS = 'aipbx-vpnt'
+ZONE_TS_MANAGED = 'aipbx-vpntm'
 
 # Reached by VPN devices on this server: portal, SIP, media, T.38, TURN. Not SSH or
 # the phone file services: those stay under the admin's own firewall rules.
@@ -17,6 +19,8 @@ SERVER_ZONE_PORTS = (
 CLIENT_ZONE_PORTS = ('5060/udp', '5060/tcp', '5061/tcp', '10000-20000/udp', '4100-4999/udp')
 # A connection the admin also manages this server through: SSH and the portal on top.
 MANAGED_ZONE_PORTS = CLIENT_ZONE_PORTS + ('22/tcp', '80/tcp', '443/tcp')
+# Over Tailscale phones and the portal come in like on the VPN server; SSH only on request.
+TS_MANAGED_ZONE_PORTS = SERVER_ZONE_PORTS + ('22/tcp',)
 
 
 def fw_running():
