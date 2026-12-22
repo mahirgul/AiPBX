@@ -917,6 +917,8 @@ def cmd_ts_connect(args):
         done = _ts.client(priv, *_ts.up_args(key_path, ts))
         if done.returncode:
             raise Refused('Tailscale: ' + (done.stderr or done.stdout).replace(key, '***').strip()[-300:])
+        # Set by hand, or the tailnet's own default applies: updates are apt's job.
+        _ts.client(priv, 'set', '--auto-update=false')
     except BaseException as e:
         state['tailscale'] = before
         if before is None:
