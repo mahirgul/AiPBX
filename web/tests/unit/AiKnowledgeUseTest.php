@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 use PHPUnit\Framework\TestCase;
 
-require_once dirname(__DIR__, 2) . '/src/services/ai/AssistantChatService.php';
+require_once dirname(__DIR__, 2) . '/src/services/ai/AiKnowledgeService.php';
 require_once dirname(__DIR__, 2) . '/src/services/ai/AiAppService.php';
 require_once dirname(__DIR__, 2) . '/src/services/ai/AiAppResolver.php';
 
-/** The knowledge base where it is used: the Assistant and voice application conversations. */
+/** The knowledge base where it is used: collections, search, and voice application conversations. */
 final class AiKnowledgeUseTest extends TestCase
 {
     private ?int $wasEnabled = null;
@@ -54,26 +54,6 @@ final class AiKnowledgeUseTest extends TestCase
             $db->prepare("INSERT INTO sys_plugins (slug, name, version, enabled) VALUES ('ai-knowledge', 'Knowledge', '1.0.0', ?)")->execute([$enabled]);
         }
         PluginManager::resetCache();
-    }
-
-    public function testAssistantAnswersFromPermittedDocumentsWithSources(): void
-    {
-        $col = AiKnowledgeService::saveCollection(0, 'SSS', '', ['user'], '', (string) getUserLanguage());
-        AiKnowledgeService::saveCollection(0, 'Not for the Assistant', '', ['user'], '');
-        AiKnowledgeService::addDocument($col, 'Mesai Saatleri', 'mesai.txt', 'Destek hattimiz mesai saatleri 09:00-18:00 arasidir.');
-
-        $this->setPlugin(0);
-        $this->assertNull(AssistantChatService::knowledgeAnswer('mesai saatleri nedir', 'user'));
-
-        $this->setPlugin(1);
-        $res = AssistantChatService::knowledgeAnswer('mesai saatleri nedir', 'user');
-        $this->assertNotNull($res);
-        $this->assertStringContainsString('[1]', $res['text']);
-        $this->assertSame([['title' => 'Mesai Saatleri', 'collection' => 'SSS']], $res['payload']['sources']);
-
-        // A role without access gets nothing, and an unknown topic is not answered.
-        $this->assertNull(AssistantChatService::knowledgeAnswer('mesai saatleri nedir', 'cc_agent'));
-        $this->assertNull(AssistantChatService::knowledgeAnswer('uzay gemisi motoru', 'user'));
     }
 
     public function testBuiltInGuidesAreSeededOnceAndStayDeleted(): void
@@ -148,14 +128,6 @@ final class AiKnowledgeUseTest extends TestCase
                 $this->assertSame('invalid_request', $e->errorCode);
             }
         }
-    }
-
-    public function testModelTextReplyIsShownOnlyForTheReplyAction(): void
-    {
-        $this->assertSame('Merhaba!', AssistantPlanner::replyText('{"action": "reply", "text": " Merhaba! "}'));
-        $this->assertNull(AssistantPlanner::replyText('{"action": "none"}'));
-        $this->assertNull(AssistantPlanner::replyText('{"action": "reply", "text": ""}'));
-        $this->assertNull(AssistantPlanner::replyText(null));
     }
 
     public function testVoiceKnowledgePrincipalMayOnlyEmbed(): void

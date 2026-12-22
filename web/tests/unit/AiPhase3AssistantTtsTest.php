@@ -4,13 +4,10 @@ use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../bootstrap.php';
 require_once __DIR__ . '/../../src/services/ai/AiBindingService.php';
-require_once __DIR__ . '/../../src/services/ai/AssistantSettingsService.php';
-require_once __DIR__ . '/../../src/services/ai/AssistantModel.php';
-require_once __DIR__ . '/../../src/services/ai/AssistantChatService.php';
 require_once __DIR__ . '/../../src/services/AiTtsService.php';
 
 /**
- * Faz 3 tests: Assistant binding/rules_only/RBAC separation & TTS Studio binding resolution.
+ * Faz 3 tests: AI binding resolution & TTS Studio binding resolution.
  */
 final class AiPhase3AssistantTtsTest extends TestCase
 {
@@ -52,18 +49,6 @@ final class AiPhase3AssistantTtsTest extends TestCase
 
         AiBindingService::save('test_p3', 'chat', '');
         $this->assertNull(AiBindingService::resolve('test_p3', 'chat'));
-    }
-
-    public function testAssistantRulesOnlyAndPermissionSeparation(): void
-    {
-        $this->assertTrue(AssistantChatService::canAsk('admin'));
-        $this->assertTrue(AssistantChatService::canChange('admin'));
-        $this->assertFalse(AssistantChatService::canChange('read_only_admin'));
-
-        AiBindingService::save('assistant', 'chat', '');
-        $this->assertSame('rules_only', AssistantModel::resolvedMode());
-
-        getDB()->exec("DELETE FROM ai_bindings WHERE feature = 'assistant'");
     }
 
     public function testTtsResolveProviderEnforcesLocalAndCloudPluginState(): void

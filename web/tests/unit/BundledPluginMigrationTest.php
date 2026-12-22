@@ -41,7 +41,7 @@ final class BundledPluginMigrationTest extends TestCase
         }
     }
 
-    public function testCommunityAssistantIsReplacedByTheOfficialPbxAssistant(): void
+    public function testRetiredCommunityAndBundledAssistantsAreCleanedUp(): void
     {
         $db=getDB();$dir=sys_get_temp_dir().'/aipbx-assistant-retire-'.bin2hex(random_bytes(6));
         mkdir($dir.'/ai-assistant/lib',0700,true);
@@ -49,25 +49,20 @@ final class BundledPluginMigrationTest extends TestCase
         file_put_contents($dir.'/ai-assistant/lib/AssistantApi.php','<?php');
         $db->beginTransaction();
         try {
-            foreach ([0, 1] as $enabled) {
-                $db->prepare("INSERT INTO sys_plugins (slug,name,version,source,enabled) VALUES ('ai-assistant','AI Assistant','1.1.0','custom',?) ON DUPLICATE KEY UPDATE source='custom',name='AI Assistant',enabled=VALUES(enabled)")->execute([$enabled]);
-                $token=ApiTokenService::issuePluginToken('ai-assistant','Community assistant',['pbx:read']);
-                PluginManager::setSetting('ai-assistant','_worker_api_token',$token,true);
-                PluginManager::kvSet('ai-assistant','drafts','d1',['path'=>'/api/v1/queues']);
-                BundledPluginMigrationService::retireCommunityAssistant($db,$dir);
-                BundledPluginMigrationService::retireCommunityAssistant($db,$dir);   // a second run changes nothing
-                PluginManager::resetCache();
-                $this->assertDirectoryDoesNotExist($dir.'/ai-assistant');
-                $this->assertSame(0,(int)$db->query("SELECT COUNT(*) FROM sys_plugins WHERE slug='ai-assistant'")->fetchColumn(), 'the old id is gone');
-                $row=$db->query("SELECT source,name,version,enabled FROM sys_plugins WHERE slug='pbx-assistant'")->fetch(PDO::FETCH_ASSOC);
-                $this->assertSame(['source'=>'official','name'=>'PBX Assistant','version'=>'2.0.0','enabled'=>$enabled],
-                    ['source'=>$row['source'],'name'=>$row['name'],'version'=>$row['version'],'enabled'=>(int)$row['enabled']]);
-                $this->assertSame(0,(int)$db->query("SELECT COUNT(*) FROM sys_api_tokens WHERE plugin_slug='ai-assistant' AND is_active=1")->fetchColumn());
-                $this->assertSame(0,(int)$db->query("SELECT COUNT(*) FROM sys_plugin_settings WHERE plugin_slug='ai-assistant'")->fetchColumn());
-                $this->assertSame(0,(int)$db->query("SELECT COUNT(*) FROM sys_plugin_kv WHERE plugin_slug='ai-assistant'")->fetchColumn());
-                $this->assertSame('official',PluginManager::getPlugin('pbx-assistant')['source'] ?? null, 'the bundled manifest is the one found');
-                mkdir($dir.'/ai-assistant',0700);file_put_contents($dir.'/ai-assistant/plugin.json','{}');
-            }
+            $db->exec("INSERT INTO sys_plugins (slug,name,version,source,enabled) VALUES ('ai-assistant','AI Assistant','1.1.0','custom',1), ('pbx-assistant','PBX Assistant','2.0.0','official',1) ON DUPLICATE KEY UPDATE enabled=VALUES(enabled)");
+            $token=ApiTokenService::issuePluginToken('ai-assistant','Community assistant',['pbx:read']);
+            PluginManager::setSetting('ai-assistant','_worker_api_token',$token,true);
+            PluginManager::kvSet('ai-assistant','drafts','d1',['path'=>'/api/v1/queues']);
+            PluginManager::setSetting('pbx-assistant','note','old',false);
+            BundledPluginMigrationService::retireCommunityAssistant($db,$dir);
+            BundledPluginMigrationService::retireCommunityAssistant($db,$dir);   // a second run changes nothing
+            PluginManager::resetCache();
+            $this->assertDirectoryDoesNotExist($dir.'/ai-assistant');
+            $this->assertSame(0,(int)$db->query("SELECT COUNT(*) FROM sys_plugins WHERE slug IN ('ai-assistant','pbx-assistant')")->fetchColumn());
+            $this->assertSame(0,(int)$db->query("SELECT COUNT(*) FROM sys_api_tokens WHERE plugin_slug IN ('ai-assistant','pbx-assistant') AND is_active=1")->fetchColumn());
+            $this->assertSame(0,(int)$db->query("SELECT COUNT(*) FROM sys_plugin_settings WHERE plugin_slug IN ('ai-assistant','pbx-assistant')")->fetchColumn());
+            $this->assertSame(0,(int)$db->query("SELECT COUNT(*) FROM sys_plugin_kv WHERE plugin_slug IN ('ai-assistant','pbx-assistant')")->fetchColumn());
+            $this->assertNull(PluginManager::getPlugin('pbx-assistant'));
         } finally {
             $db->rollBack();PluginManager::resetCache();
             $it=new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir,FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::CHILD_FIRST);

@@ -84,7 +84,6 @@ class RoleRepository extends BaseRepository
             'ai_voicemail'       => ['title' => 'AI Voicemail', 'group' => 'AI', 'actions' => self::VAE, 'admin_only' => true, 'plugin' => 'ai-voicemail'],
             'ai_call_analysis'   => ['title' => 'Call Analysis', 'group' => 'AI', 'actions' => self::VAE, 'admin_only' => true, 'plugin' => 'ai-call-analysis'],
             'ai_knowledge'       => ['title' => 'Knowledge Base (TXT RAG)', 'group' => 'AI', 'actions' => self::VAE, 'admin_only' => true, 'plugin' => 'ai-knowledge'],
-            'ai_assistant'       => ['title' => 'Assistant Settings', 'group' => 'AI', 'actions' => self::VAE, 'admin_only' => true, 'plugin' => 'pbx-assistant'],
             'plugins'            => ['title' => 'Plugin Catalog', 'group' => 'Integrations', 'actions' => $all, 'admin_only' => true],
             'api_keys'           => ['title' => 'REST API Keys', 'group' => 'Integrations', 'actions' => $all, 'admin_only' => true],
             'webhooks'           => ['title' => 'Outbound Webhooks', 'group' => 'Integrations', 'actions' => $all, 'admin_only' => true],
