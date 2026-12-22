@@ -11,7 +11,111 @@ class QueueLogRepository extends BaseRepository
 
     public static function syncLatest(): void
     {
-        @exec(escapeshellarg(SYNC_QUEUE_LOGS_SCRIPT) . ' >/dev/null 2>&1');
+        try {
+            static::syncFromAsterisk(static::db());
+        } catch (\Throwable $e) {
+            error_log('[sync_queue_logs] ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Copy new rows from Asterisk's live `asteriskqueue` table into `cc_queue_logs`.
+     * Uses a MySQL named lock to prevent cron/HTTP races, an index-friendly range scan
+     * on `asteriskqueue.time`, and includes `queue_name` in deduplication so multi-queue
+     * events in the same second are never dropped.
+     */
+    public static function syncFromAsterisk(?PDO $db = null): int
+    {
+        $db ??= static::db();
+        $lockStmt = $db->query("SELECT GET_LOCK('aipbx_sync_queue_logs', 0)");
+        $gotLock = $lockStmt ? (int) $lockStmt->fetchColumn() : 0;
+        if ($gotLock !== 1) {
+            return 0;
+        }
+        try {
+            $maxStmt = $db->query('SELECT IFNULL(MAX(time_id), 0) FROM cc_queue_logs');
+            $maxTime = $maxStmt ? (int) $maxStmt->fetchColumn() : 0;
+            if ($maxTime > 0) {
+                $sinceStr = date('Y-m-d H:i:s', max(0, $maxTime - 60));
+                $stmtRows = $db->prepare(
+                    'SELECT time, callid, queuename, agent, event, data1, data2, data3, data4, data5
+                     FROM asteriskqueue
+                     WHERE time >= ?
+                     ORDER BY id ASC'
+                );
+                $stmtRows->execute([$sinceStr]);
+                $rows = $stmtRows->fetchAll(PDO::FETCH_ASSOC);
+            } else {
+                $allStmt = $db->query(
+                    'SELECT time, callid, queuename, agent, event, data1, data2, data3, data4, data5
+                     FROM asteriskqueue
+                     ORDER BY id ASC'
+                );
+                $rows = $allStmt ? $allStmt->fetchAll(PDO::FETCH_ASSOC) : [];
+            }
+
+            if (empty($rows)) {
+                return 0;
+            }
+
+            $chk = $db->prepare(
+                'SELECT id FROM cc_queue_logs WHERE time_id = ? AND call_id = ? AND queue_name = ? AND event = ? AND agent = ? LIMIT 1'
+            );
+            $stmt = $db->prepare(
+                'INSERT INTO cc_queue_logs
+                (time_id, created_at, call_id, queue_name, agent, event, data1, data2, data3, data4, data5)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            );
+
+            $inserted = 0;
+            foreach ($rows as $r) {
+                $ts = (int) strtotime(substr((string) ($r['time'] ?? ''), 0, 19));
+                if ($ts <= 0) {
+                    continue;
+                }
+                $callId = trim((string) ($r['callid'] ?? ''));
+                $queueName = trim((string) ($r['queuename'] ?? ''));
+                $agent = trim((string) ($r['agent'] ?? ''));
+                $event = trim((string) ($r['event'] ?? ''));
+
+                $chk->execute([$ts, $callId, $queueName, $event, $agent]);
+                if ($chk->fetchColumn()) {
+                    continue;
+                }
+
+                $stmt->execute([
+                    $ts,
+                    date('Y-m-d H:i:s', $ts),
+                    $callId,
+                    $queueName,
+                    $agent,
+                    $event,
+                    trim((string) ($r['data1'] ?? '')),
+                    trim((string) ($r['data2'] ?? '')),
+                    trim((string) ($r['data3'] ?? '')),
+                    trim((string) ($r['data4'] ?? '')),
+                    trim((string) ($r['data5'] ?? '')),
+                ]);
+
+                if ($event === 'ABANDON') {
+                    try {
+                        require_once dirname(__DIR__) . '/services/WebhookService.php';
+                        WebhookService::emit('queue.caller_abandoned', [
+                            'queue_name'   => $queueName,
+                            'call_id'      => $callId,
+                            'position'     => (int) trim((string) ($r['data1'] ?? '0')),
+                            'orig_pos'     => (int) trim((string) ($r['data2'] ?? '0')),
+                            'wait_seconds' => (int) trim((string) ($r['data3'] ?? '0')),
+                        ]);
+                    } catch (\Throwable $e) {
+                    }
+                }
+                $inserted++;
+            }
+            return $inserted;
+        } finally {
+            $db->query("SELECT RELEASE_LOCK('aipbx_sync_queue_logs')");
+        }
     }
 
     /**
@@ -149,9 +253,9 @@ class QueueLogRepository extends BaseRepository
                     $queueName = $ev['queue_name'];
                 }
 
-                // Extract the agent's extension (PJSIP/1001 or 1001)
+                // Extract the agent's extension (Local/1001@..., PJSIP/1001, or Agent 1001)
                 $agentExt = '';
-                if (preg_match('/PJSIP\/([0-9]+)/i', $evAgent, $m)) {
+                if (preg_match('/(?:Local|PJSIP)\/([0-9]+)/i', $evAgent, $m)) {
                     $agentExt = $m[1];
                 } else {
                     $agentExt = preg_replace('/[^0-9]/', '', $evAgent);

@@ -146,5 +146,5 @@ if (!isset($ACTION_FILES[$action])) {
 require __DIR__ . '/cc_actions/' . $ACTION_FILES[$action];
 
 if ($ACTION_FILES[$action] === 'agent_state.php') {
-    ccSendAgentState($action, $db, $user_ext, (int)$user['id']);
+    ccSendAgentState($action, $db, $user_ext, (int)$user['id'], $user);
 }

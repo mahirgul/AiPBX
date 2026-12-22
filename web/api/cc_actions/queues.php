@@ -1,75 +1,52 @@
 <?php
 // Queue monitoring and control actions: get_supervisor_agents, spy_call, toggle_queue
 if (!defined('CC_DISPATCH_ACTIVE')) { http_response_code(403); exit; }
+/** @var string $action @var PDO $db @var array<string, mixed> $user @var string $user_ext */
 require_once __DIR__ . '/../../src/queue_helper.php';
 
 if ($action === 'get_supervisor_agents') {
-    // 1. Fetch active queues and their members_json
+    $visible_queues = CcBoardRepository::boardVisibleQueues($user, (string) $user_ext);
+    if ($visible_queues !== null && $visible_queues === []) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => t('api.err_no_permission')]);
+        exit;
+    }
+
+    // 1. Fetch active queues and their members_json (scoped to supervisor visibility)
     $stmt = $db->query("SELECT queue_name, title, members_json FROM pbx_queues WHERE is_active = 1");
     $db_queues = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    if ($visible_queues !== null) {
+        $db_queues = array_values(array_filter($db_queues, static fn(array $q): bool => in_array((string) $q['queue_name'], $visible_queues, true)));
+    }
 
-    // 2. Fetch Asterisk live queue status
-    $raw_q_output = CcAsteriskSnapshot::lines('queue show');
-    $q_output = array_map(function($l) {
-        return preg_replace("/\x1b\[[0-9;]*[a-zA-Z]/", "", $l);
-    }, $raw_q_output ?: []);
-
-    // Parse member lines from Asterisk queue show
+    // 2. Fetch Asterisk live queue status via the single canonical parser in cc_lib.php
+    $parsed_queues = parseAsteriskQueuesOutput(CcAsteriskSnapshot::lines('queue show'));
     $member_statuses = [];
-    $cur_queue = '';
-    if (is_array($q_output)) {
-        foreach ($q_output as $line) {
-            if (preg_match('/^([a-zA-Z0-9_-]+)\s+has\s+\d+\s+calls/i', $line, $qm)) {
-                $cur_queue = $qm[1];
-                continue;
+    foreach ($parsed_queues as $qName => $qInfo) {
+        foreach ($qInfo['members'] ?? [] as $ext_found => $m) {
+            if (!empty($m['is_unavailable'])) {
+                $status_key = 'OFFLINE';
+                $in_q = false;
+            } elseif (!empty($m['is_busy'])) {
+                $status_key = 'BUSY';
+                $in_q = true;
+            } elseif (!empty($m['is_ringing'])) {
+                $status_key = 'RINGING';
+                $in_q = true;
+            } elseif (!empty($m['is_idle'])) {
+                $status_key = !empty($m['is_paused']) ? 'PAUSED' : 'READY';
+                $in_q = true;
+            } else {
+                $status_key = 'OFFLINE';
+                $in_q = false;
             }
-            if ($cur_queue !== '' && !preg_match('/^\s*\d+\.\s/', $line) && preg_match('/(?:PJSIP|Local)\/([0-9]+)/i', $line, $matches)) {
-                $ext_found = $matches[1];
-
-                // Asterisk 22: "(paused was 12 secs ago)" / "(paused:Lunch was 12 secs ago)"
-                // — a plain "(paused)" never matched, so a paused agent looked READY.
-                $pause_cli_reason = '';
-                $pause_cli_secs = null;
-                $is_paused = (bool) preg_match('/\(paused(?::([^)]+?))?(?:\s+was\s+(\d+)\s+secs?\s+ago)?\)/i', $line, $pm);
-                if ($is_paused) {
-                    $pause_cli_reason = trim((string) ($pm[1] ?? ''));
-                    $pause_cli_secs = isset($pm[2]) ? (int) $pm[2] : null;
-                }
-                $is_unavailable = (stripos($line, '(Unavailable)') !== false || stripos($line, '(Invalid)') !== false);
-                // "Ringing" = the phone is ringing, NO call yet (nothing to listen to).
-                // "Ring+Inuse" = a second call rings during a call → in a call.
-                $is_busy = (bool) preg_match('/\((In use|Busy|Ring\+Inuse|On Hold)\)/i', $line);
-                $is_ringing = !$is_busy && stripos($line, '(Ringing)') !== false;
-                $is_idle = (stripos($line, '(Not in use)') !== false);
-
-                if ($is_unavailable) {
-                    $status_key = 'OFFLINE';
-                    $in_q = false;
-                } elseif ($is_busy) {
-                    $status_key = 'BUSY';
-                    $in_q = true;
-                } elseif ($is_ringing) {
-                    $status_key = 'RINGING';
-                    $in_q = true;
-                } elseif ($is_idle) {
-                    $status_key = $is_paused ? 'PAUSED' : 'READY';
-                    $in_q = true;
-                } else {
-                    $status_key = 'OFFLINE';
-                    $in_q = false;
-                }
-
-                // Do not overwrite an already active status (READY/BUSY/PAUSED) with OFFLINE
-                if (!isset($member_statuses[$cur_queue][$ext_found]) || $status_key !== 'OFFLINE') {
-                    $member_statuses[$cur_queue][$ext_found] = [
-                        'status_key' => $status_key,
-                        'in_queue' => $in_q,
-                        'is_paused' => $is_paused,
-                        'pause_reason' => $pause_cli_reason,
-                        'pause_secs' => $pause_cli_secs,
-                    ];
-                }
-            }
+            $member_statuses[$qName][(string) $ext_found] = [
+                'status_key' => $status_key,
+                'in_queue' => $in_q,
+                'is_paused' => !empty($m['is_paused']),
+                'pause_reason' => (string) ($m['pause_reason'] ?? ''),
+                'pause_secs' => $m['pause_secs'] ?? null,
+            ];
         }
     }
 
@@ -186,6 +163,19 @@ if ($action === 'spy_call') {
         exit;
     }
 
+    // Non-admin managers may only monitor agents belonging to active queues within their scope.
+    if (!userHasRole('admin')) {
+        $visible_queues = CcBoardRepository::boardVisibleQueues($user, (string) $supervisor_ext);
+        $scope_queues = $visible_queues === null
+            ? array_map(static fn(array $q): string => (string) $q['queue_name'], CcBoardRepository::activeQueuesForSupervisorScope())
+            : $visible_queues;
+        if (!in_array($target_ext, CcBoardRepository::membersOfQueues($scope_queues), true)) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'error' => t('api.err_no_permission')]);
+            exit;
+        }
+    }
+
     $spy_flags = match($mode) {
         'whisper' => 'qw',
         'barge' => 'qB',
@@ -223,6 +213,7 @@ if ($action === 'spy_call') {
     if (!empty($res['Response']) && strtolower($res['Response']) === 'success') {
         $mode_labels = ['spy' => t('api_cc.mode_spy'), 'whisper' => t('api_cc.mode_whisper'), 'barge' => t('api_cc.mode_barge')];
         $label = $mode_labels[$mode] ?? t('api_cc.mode_spy');
+        writeAuditLog('call_center', 'spy_call', $target_ext, "Supervisor {$supervisor_ext} started {$mode} on {$target_ext}", 'create', isset($user['id']) ? (int) $user['id'] : null);
         echo json_encode(['success' => true, 'message' => sprintf(t('api_cc.spy_ringing'), $label, $target_ext)]);
     } else {
         echo json_encode(['success' => false, 'error' => sprintf(t('api_cc.err_spy'), ($res['Message'] ?? 'Unknown error'))]);
@@ -251,6 +242,12 @@ if ($action === 'toggle_queue') {
     }
 
     QueueHelper::setMembership($user_ext, $q_name, $do_login);
+    if (!$do_login && closeAgentPauseIfNotInAnyQueue($db, (string) $user_ext)) {
+        register_shutdown_function(static function (): void {
+            require_once __DIR__ . '/../../src/services/CcLiveSignal.php';
+            CcLiveSignal::publish('agent-edit');
+        });
+    }
     $msg = $do_login ? sprintf(t('api_cc.queue_login'), $q_name) : sprintf(t('api_cc.queue_logout'), $q_name);
 
     echo json_encode(['success' => true, 'message' => $msg]);

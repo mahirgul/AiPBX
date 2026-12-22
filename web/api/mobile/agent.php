@@ -176,31 +176,12 @@ switch ($action) {
         foreach ($queuesToLeave as $qn) {
             QueueHelper::setMembership($userExt, (string)$qn, false);
         }
-        $stillLoggedIn = ($staticQ !== []);
-        if (!$stillLoggedIn && $targetQ !== '') {
-            $remainingOut = [];
-            @exec('asterisk -rx ' . escapeshellarg('queue show'), $remainingOut);
-            foreach ($remainingOut as $line) {
-                if (preg_match('/(?:PJSIP|Local)\/' . preg_quote($userExt, '/') . '\b/i', $line)) {
-                    $stillLoggedIn = true;
-                    break;
-                }
-            }
-        }
-        if (!$stillLoggedIn) {
-            withAgentPauseLock($db, $userExt, static function () use ($db, $userExt): void {
-                $db->prepare("UPDATE cc_pause_logs SET end_time = NOW(), duration = TIMESTAMPDIFF(SECOND, start_time, NOW()), status = 'COMPLETED' WHERE agent_extension = ? AND status = 'PAUSED'")
-                   ->execute([$userExt]);
-            });
-        }
+        closeAgentPauseIfNotInAnyQueue($db, $userExt, $staticQ, $targetQ !== '');
         $message = ($staticQ === []) ? t('api_cc.logged_out') : t('api_cc.logged_out_dynamic');
         break;
 
     case 'pause':
-        $reason = trim((string)($input['reason'] ?? 'Break'));
-        if ($reason === '') {
-            $reason = 'Break';
-        }
+        $reason = QueueHelper::sanitizePauseReason((string) ($input['reason'] ?? 'Break'), 'Break');
         QueueHelper::pauseInAsterisk($userExt, $reason);
         withAgentPauseLock($db, $userExt, static function () use ($db, $userExt, $userName, $reason): void {
             $db->prepare("UPDATE cc_pause_logs SET end_time = NOW(), duration = TIMESTAMPDIFF(SECOND, start_time, NOW()), status = 'COMPLETED' WHERE agent_extension = ? AND status = 'PAUSED'")
@@ -241,7 +222,7 @@ switch ($action) {
             ]);
         } catch (Throwable) {
         }
-        $message = t('api_cc.logged_in');
+        $message = t('api_cc.break_ended');
         break;
 
     case 'toggle_queue':
@@ -257,6 +238,9 @@ switch ($action) {
             mobileJson(['success' => false, 'error' => t('api_cc.err_static')], 422);
         }
         QueueHelper::setMembership($userExt, $qName, $doLogin);
+        if (!$doLogin) {
+            closeAgentPauseIfNotInAnyQueue($db, $userExt);
+        }
         $message = $doLogin ? sprintf(t('api_cc.queue_login'), $qName) : sprintf(t('api_cc.queue_logout'), $qName);
         break;
 

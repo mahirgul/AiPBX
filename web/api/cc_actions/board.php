@@ -1,9 +1,89 @@
 <?php
 // Call-center board (wallboard) statistics action: get_board_stats
 if (!defined('CC_DISPATCH_ACTIVE')) { http_response_code(403); exit; }
+/** @var string $action @var PDO $db @var array<string, mixed> $user @var string $user_ext */
 
-if ($action === 'get_board_stats') {
+/**
+ * Deduplicated live board counts across selected active queues.
+ * An agent assigned to multiple queues is counted once per extension instead of once per queue.
+ *
+ * @param list<array<string, mixed>> $dbQueues
+ * @param array<string, array<string, mixed>> $parsedQueues
+ * @param list<string>|null $selectedQueues null = all queues in $dbQueues
+ * @return array{waiting_calls: int, agents_logged_in: int, agents_total: int, agents_available: int, active_calls: int}
+ */
+function ccBoardLiveStats(array $dbQueues, array $parsedQueues, ?array $selectedQueues = null): array
+{
+    $totalExts = [];
+    $loggedInExts = [];
+    $busyExts = [];
+    $ringingExts = [];
+    $unpausedReadyExts = [];
+    $waitingNow = 0;
+
+    foreach ($dbQueues as $q) {
+        $qName = (string) ($q['queue_name'] ?? '');
+        if ($selectedQueues !== null && !in_array($qName, $selectedQueues, true)) {
+            continue;
+        }
+        $members = json_decode((string) ($q['members_json'] ?? '[]'), true) ?: [];
+        foreach ($members as $ext) {
+            $extStr = (string) $ext;
+            if ($extStr !== '') {
+                $totalExts[$extStr] = true;
+            }
+        }
+        $qParsed = $parsedQueues[$qName] ?? null;
+        if (is_array($qParsed)) {
+            $waitingNow += (int) ($qParsed['waiting_count'] ?? 0);
+            foreach ($qParsed['members'] ?? [] as $ext => $m) {
+                $extStr = (string) $ext;
+                // Exclude offline/unavailable devices from logged-in/available counts.
+                if (!empty($m['in_queue']) && empty($m['is_unavailable'])) {
+                    $loggedInExts[$extStr] = true;
+                    if (!empty($m['is_busy'])) {
+                        $busyExts[$extStr] = true;
+                    }
+                    if (!empty($m['is_ringing'])) {
+                        $ringingExts[$extStr] = true;
+                    }
+                    if (empty($m['is_paused']) && empty($m['is_busy']) && empty($m['is_ringing'])) {
+                        $unpausedReadyExts[$extStr] = true;
+                    }
+                }
+            }
+        }
+    }
+
+    // Available = logged in & unpaused in at least one queue, and not currently busy/ringing in ANY selected queue.
+    $availableExts = array_diff_key($unpausedReadyExts, $busyExts, $ringingExts);
+
+    return [
+        'waiting_calls' => $waitingNow,
+        'agents_logged_in' => count($loggedInExts),
+        'agents_total' => count($totalExts),
+        'agents_available' => count($availableExts),
+        'active_calls' => count($busyExts),
+    ];
+}
+
+if (($action ?? '') === 'get_board_stats') {
+    $visible_queues = CcBoardRepository::boardVisibleQueues($user, (string) $user_ext);
+    if ($visible_queues !== null && $visible_queues === []) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => t('api.err_no_permission')]);
+        exit;
+    }
+
     $queue_filter = preg_replace('/[^a-zA-Z0-9_-]/', '', $_GET['queue'] ?? 'ALL');
+    if ($queue_filter !== '' && $queue_filter !== 'ALL' && $visible_queues !== null && !in_array($queue_filter, $visible_queues, true)) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => t('api.err_no_permission')]);
+        exit;
+    }
+
+    $selected_queues = ($queue_filter !== '' && $queue_filter !== 'ALL') ? [$queue_filter] : $visible_queues;
+
     // --- Live state (current queue/agent state, independent of the date range) ---
     $raw_q_output = CcAsteriskSnapshot::lines('queue show');
     $parsed = parseAsteriskQueuesOutput($raw_q_output);
@@ -11,59 +91,18 @@ if ($action === 'get_board_stats') {
     $db_queues_stmt = $db->query("SELECT queue_name, members_json FROM pbx_queues WHERE is_active = 1");
     $db_queues = $db_queues_stmt->fetchAll(PDO::FETCH_ASSOC);
 
-    $logged_in = 0;
-    $agents_total = 0;
-    $available = 0;
-    $active_calls_live = 0;
-    foreach ($db_queues as $q) {
-        if ($queue_filter !== '' && $queue_filter !== 'ALL' && $q['queue_name'] !== $queue_filter) continue;
-        $members = json_decode($q['members_json'] ?? '[]', true) ?: [];
-        $agents_total += count($members);
-        $qmembers = $parsed[$q['queue_name']]['members'] ?? [];
-        foreach ($qmembers as $m) {
-            // "queue show" lists every extension ADDED to the queue (dynamic
-            // member) — even when its device is completely offline
-            // (Unavailable), even if it was added hours ago and never logged
-            // out. On the board "Logged-in agents" means what the user expects:
-            // the number of really REACHABLE agents, so is_unavailable is
-            // excluded here too (as in the available count).
-            if (!empty($m['in_queue']) && empty($m['is_unavailable'])) {
-                $logged_in++;
-                // An agent whose phone is ringing is not available (the call is going to them).
-                if (empty($m['is_paused']) && empty($m['is_busy']) && empty($m['is_ringing'])) $available++;
-                if (!empty($m['is_busy'])) $active_calls_live++;
-            }
-        }
-    }
-
-    $waiting_now = 0;
-    if (is_array($raw_q_output)) {
-        foreach ($raw_q_output as $line) {
-            $clean = preg_replace("/\x1b\[[0-9;]*[a-zA-Z]/", "", $line);
-            if (preg_match('/^([a-zA-Z0-9_-]+)\s+has\s+(\d+)\s+calls/i', trim($clean), $m)) {
-                if ($queue_filter === '' || $queue_filter === 'ALL' || $m[1] === $queue_filter) {
-                    $waiting_now += (int)$m[2];
-                }
-            }
-        }
-    }
-
-    $live = [
-        'success' => true,
-        'waiting_calls' => $waiting_now,
-        'agents_logged_in' => $logged_in,
-        'agents_total' => $agents_total,
-        'agents_available' => $available,
-        'active_calls' => $active_calls_live,
-    ];
-    $history = ($_GET['live_only'] ?? '') === '1' ? [] : ccBoardHistory($db, $queue_filter, (string) ($_GET['range'] ?? 'today'));
+    $live = ['success' => true] + ccBoardLiveStats($db_queues, $parsed, $selected_queues);
+    $history = ($_GET['live_only'] ?? '') === '1' ? [] : ccBoardHistory($db, $selected_queues, (string) ($_GET['range'] ?? 'today'));
     echo json_encode($live + $history);
     exit;
 }
 
-function ccBoardHistory(PDO $db, string $queue_filter, string $range): array
+/** @param list<string>|null $selected_queues null = all queues */
+function ccBoardHistory(PDO $db, ?array $selected_queues, string $range): array
 {
     require_once dirname(__DIR__, 2) . '/src/services/CdrAiService.php';
+    require_once dirname(__DIR__, 2) . '/src/repositories/QueueReportRepository.php';
+    require_once dirname(__DIR__, 2) . '/src/services/QueueStats.php';
 
     switch ($range) {
         case 'week':
@@ -81,56 +120,43 @@ function ccBoardHistory(PDO $db, string $queue_filter, string $range): array
     $sla_threshold = (int) getSystemSetting('cc_sla_threshold_seconds', 20);
     if ($sla_threshold <= 0) $sla_threshold = 20;
 
-    $where_queue = '';
-    $params = [$since];
-    if ($queue_filter !== '' && $queue_filter !== 'ALL') {
-        $where_queue = ' AND queue_name = ?';
-        $params[] = $queue_filter;
+    $sinceTs = (int) strtotime($since);
+    $nowTs = time();
+    $queueList = $selected_queues ?? [];
+
+    // Use the same grouped (call_id, queue_name) call model and short-abandon SLA formula
+    // as Queue Report Centre so wallboard and reports stay consistent (and never exceed 100%).
+    $calls = QueueReportRepository::calls($sinceTs, $nowTs, $queueList);
+    $kpi = QueueStats::kpis($calls, $sla_threshold);
+
+    $total_calls = (int) $kpi['offered'];
+    $answered_calls = (int) $kpi['answered'];
+    $abandoned_calls = count(array_filter($calls, static fn(array $c): bool => ($c['lost'] ?? '') === 'abandon'));
+    $avg_wait = (int) $kpi['asa'];
+    $avg_talk = (int) $kpi['aht'];
+    $max_wait = (int) $kpi['max_wait'];
+    $sla_pct = ($total_calls - (int) $kpi['short_abandons']) > 0 ? (float) $kpi['service_level'] : 100.0;
+    $answered_rate = (int) round((float) $kpi['answer_rate']);
+    $abandon_rate = $total_calls > 0 ? (int) round(($abandoned_calls / $total_calls) * 100) : 0;
+
+    // Missed (the agent's phone rang but was not picked up): RINGNOANSWER — distinct per call_id.
+    $missSql = "SELECT COUNT(DISTINCT call_id) FROM cc_queue_logs WHERE event = 'RINGNOANSWER' AND time_id >= ? AND time_id <= ?";
+    $missParams = [$sinceTs, $nowTs];
+    if ($queueList !== []) {
+        $missSql .= ' AND queue_name IN (' . implode(',', array_fill(0, count($queueList), '?')) . ')';
+        $missParams = array_merge($missParams, $queueList);
     }
+    $stmt = $db->prepare($missSql);
+    $stmt->execute($missParams);
+    $missed_calls = (int) $stmt->fetchColumn();
+    $missed_rate = $total_calls > 0 ? (int) round(($missed_calls / $total_calls) * 100) : 0;
 
-    // Total calls (entered a queue) — see Asterisk queue_log: ENTERQUEUE
-    $stmt = $db->prepare("SELECT COUNT(*) FROM cc_queue_logs WHERE event = 'ENTERQUEUE' AND created_at >= ?$where_queue");
-    $stmt->execute($params);
-    $total_calls = (int)$stmt->fetchColumn();
-
-    // Answered calls: the CONNECT event, data1 = wait time (seconds)
-    $stmt = $db->prepare(
-        "SELECT COUNT(*), AVG(CAST(data1 AS UNSIGNED)), " .
-        "SUM(CASE WHEN CAST(data1 AS UNSIGNED) <= ? THEN 1 ELSE 0 END), MAX(CAST(data1 AS UNSIGNED)) " .
-        "FROM cc_queue_logs WHERE event = 'CONNECT' AND created_at >= ?$where_queue"
-    );
-    $stmt->execute(array_merge([$sla_threshold], $params));
-    [$answered_calls, $avg_wait, $sla_answered, $max_wait_connect] = $stmt->fetch(PDO::FETCH_NUM);
-    $answered_calls = (int)$answered_calls;
-    $avg_wait = $avg_wait !== null ? (int)round((float)$avg_wait) : 0;
-    $sla_answered = (int)$sla_answered;
-    $max_wait_connect = (int)$max_wait_connect;
-
-    // Abandoned calls: the ABANDON event, data3 = wait time until abandoned
-    // (data1/data2 are queue positions — verified with real production data, see the commit note)
-    $stmt = $db->prepare("SELECT COUNT(*), MAX(CAST(data3 AS UNSIGNED)) FROM cc_queue_logs WHERE event = 'ABANDON' AND created_at >= ?$where_queue");
-    $stmt->execute($params);
-    [$abandoned_calls, $max_wait_abandon] = $stmt->fetch(PDO::FETCH_NUM);
-    $abandoned_calls = (int)$abandoned_calls;
-    $max_wait_abandon = (int)$max_wait_abandon;
-
-    // Missed (the agent's phone rang but was not picked up): RINGNOANSWER — the same call
-    // can ring the same/another agent again and again, so it is counted DISTINCT per call_id.
-    $stmt = $db->prepare("SELECT COUNT(DISTINCT call_id) FROM cc_queue_logs WHERE event = 'RINGNOANSWER' AND created_at >= ?$where_queue");
-    $stmt->execute($params);
-    $missed_calls = (int)$stmt->fetchColumn();
-
-    // Average talk time: COMPLETEAGENT/COMPLETECALLER data2 = talk time (seconds)
-    $stmt = $db->prepare("SELECT AVG(CAST(data2 AS UNSIGNED)) FROM cc_queue_logs WHERE event IN ('COMPLETEAGENT','COMPLETECALLER') AND created_at >= ?$where_queue");
-    $stmt->execute($params);
-    $avg_talk_raw = $stmt->fetchColumn();
-    $avg_talk = $avg_talk_raw !== null ? (int)round((float)$avg_talk_raw) : 0;
-
-    $max_wait = max($max_wait_connect, $max_wait_abandon);
-    $sla_pct = $total_calls > 0 ? round(($sla_answered / $total_calls) * 100, 1) : 100.0;
-    $answered_rate = $total_calls > 0 ? round(($answered_calls / $total_calls) * 100) : 0;
-    $missed_rate = $total_calls > 0 ? round(($missed_calls / $total_calls) * 100) : 0;
-    $abandon_rate = $total_calls > 0 ? round(($abandoned_calls / $total_calls) * 100) : 0;
+    $qaQueue = ($selected_queues !== null && count($selected_queues) === 1) ? $selected_queues[0] : '';
+    $qaAgents = CdrAiService::qaByAgent($since, $qaQueue);
+    if ($selected_queues !== null && count($selected_queues) > 1) {
+        $allowedMembers = array_flip(CcBoardRepository::membersOfQueues($selected_queues));
+        $qaAgents = array_values(array_filter($qaAgents, static fn(array $row): bool => isset($allowedMembers[(string) ($row['agent_extension'] ?? '')])));
+    }
 
     return [
         'range' => $range,
@@ -147,6 +173,6 @@ function ccBoardHistory(PDO $db, string $queue_filter, string $range): array
         'missed_rate' => $missed_rate,
         'abandon_rate' => $abandon_rate,
         // Call quality review per agent, same queue and range.
-        'qa_agents' => CdrAiService::qaByAgent($since, $queue_filter !== 'ALL' ? $queue_filter : ''),
+        'qa_agents' => $qaAgents,
     ];
 }
