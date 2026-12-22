@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../priv_helper.php';
 require_once __DIR__ . '/NetworkSettingsService.php';
+require_once __DIR__ . '/WebhookService.php';
 
 use chillerlan\QRCode\QRCode;
 use chillerlan\QRCode\QROptions;
@@ -23,8 +24,13 @@ class VpnService
     public const DEFAULT_PORT = ['wg' => 51820, 'ovpn' => 1194];
     /** Which of the local networks this page added, so it can take back only those. */
     public const LOCAL_NETS_KEY = 'vpn_local_nets';
+    /** Tailnet addresses a webhook, connection or data source may use (see WebhookService). */
+    public const TAILNET_HOSTS_KEY = 'webhook_tailnet_hosts';
+    private const TS_OFF = ['installed' => false, 'foreign' => false, 'installing' => false, 'install_error' => '', 'configured' => false,
+        'enabled' => false, 'manage' => false, 'hostname' => '', 'login_server' => '', 'net' => '100.64.0.0/10', 'iface' => '', 'active' => false,
+        'state' => '', 'online' => false, 'address' => '', 'key_expiry' => 0, 'health' => [], 'peers' => []];
 
-    /** @return array{caps: array, server: array, tunnels: array, unavailable?: bool} */
+    /** @return array{caps: array, server: array, tunnels: array, tailscale: array, unavailable?: bool} */
     public static function status(): array
     {
         $res = PrivHelper::run(['vpn', 'status']);
@@ -35,10 +41,12 @@ class VpnService
                 'server' => ['type' => 'off', 'port' => self::DEFAULT_PORT['wg'], 'proto' => 'udp', 'net' => self::DEFAULT_NET,
                     'endpoint' => '', 'active' => false, 'address' => '10.99.0.1', 'peers' => [], 'counts' => [], 'public_key' => ''],
                 'tunnels' => [],
+                'tailscale' => self::TS_OFF,
                 // The helper did not answer: this says nothing about what is really set up.
                 'unavailable' => true,
             ];
         }
+        $data['tailscale'] = array_merge(self::TS_OFF, (array) ($data['tailscale'] ?? []));
         return $data;
     }
 
@@ -275,10 +283,102 @@ class VpnService
         });
     }
 
-    /** The newest lines of the log of 'server' or 't<id>'. */
+    /** Starts the installation of the client; the page follows it through status(). */
+    public static function installTailscale(array $data): array
+    {
+        return PBXHelper::handleAction($data['csrf_token'] ?? '', function () {
+            self::helper(['ts-install']);
+            self::audit('tailscale', 0, 'Tailscale', 'install');
+            return t('vpn.ts_installing');
+        });
+    }
+
+    /** Signs in to a tailnet. The key goes over stdin and is kept nowhere, the audit log included. */
+    public static function connectTailscale(array $data): array
+    {
+        return PBXHelper::handleAction($data['csrf_token'] ?? '', function () use ($data) {
+            $status = self::status()['tailscale'];
+            if (!$status['configured']) {
+                self::refuseTrunksInTailnetRange();
+            }
+            $host = trim((string) ($data['ts_hostname'] ?? ''));
+            $input = json_encode(['key' => trim((string) ($data['ts_key'] ?? ''))]);
+            self::helper(['ts-connect', 'host=' . $host, 'server=' . trim((string) ($data['ts_server'] ?? '')),
+                'manage=' . (!empty($data['ts_manage']) ? '1' : '0')], $input === false ? '{}' : $input);
+            self::syncLocalNets();
+            self::audit('tailscale', 0, $host, 'connect');
+            return t('vpn.ts_connected');
+        });
+    }
+
+    /**
+     * While Tailscale is on, 100.64.0.0/10 is reached through it only: a provider on such
+     * an address (carrier NAT) would go silent.
+     */
+    private static function refuseTrunksInTailnetRange(): void
+    {
+        foreach (getDB()->query('SELECT trunk_name, ip_address, match_hosts FROM pbx_trunks WHERE is_active = 1')->fetchAll(\PDO::FETCH_ASSOC) as $trunk) {
+            foreach (preg_split('/[\s,]+/', $trunk['ip_address'] . ',' . $trunk['match_hosts'], -1, PREG_SPLIT_NO_EMPTY) ?: [] as $host) {
+                $ip = (string) preg_replace('/[:\/]\d+$/', '', $host);
+                if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false && self::isCovered($ip . '/32', ['100.64.0.0/10'])) {
+                    throw new \Exception(sprintf(t('vpn.ts_err_trunk'), (string) $trunk['trunk_name']));
+                }
+            }
+        }
+    }
+
+    public static function setTailscale(array $data): array
+    {
+        return PBXHelper::handleAction($data['csrf_token'] ?? '', function () use ($data) {
+            $hosts = self::tailnetHosts((string) ($data['ts_webhook_hosts'] ?? ''), (string) self::status()['tailscale']['address']);
+            self::helper(['ts-set', 'enabled=' . (($data['ts_enabled'] ?? '') === '1' ? '1' : '0'), 'manage=' . (($data['ts_manage'] ?? '') === '1' ? '1' : '0')]);
+            self::storeTailnetHosts($hosts);
+            self::syncLocalNets();
+            self::audit('tailscale', 0, 'Tailscale', 'update');
+            return t('vpn.saved');
+        });
+    }
+
+    public static function logoutTailscale(array $data): array
+    {
+        return PBXHelper::handleAction($data['csrf_token'] ?? '', function () {
+            $told = trim(self::helper(['ts-logout'])) === 'told';
+            // In another tailnet the same address is another machine.
+            self::storeTailnetHosts([]);
+            self::syncLocalNets();
+            self::audit('tailscale', 0, 'Tailscale', 'logout');
+            return t($told ? 'vpn.ts_logged_out' : 'vpn.ts_logged_out_local');
+        });
+    }
+
+    /**
+     * The addresses out of the form. This PBX's own is refused: it would open the services
+     * that listen on this server only to whoever can write a webhook.
+     *
+     * @return string[]
+     */
+    public static function tailnetHosts(string $text, string $own): array
+    {
+        $hosts = [];
+        foreach (preg_split('/[\s,]+/', $text, -1, PREG_SPLIT_NO_EMPTY) ?: [] as $ip) {
+            if ($ip === $own || !WebhookService::isTailnetIp($ip)) {
+                throw new \Exception(sprintf(t('vpn.ts_err_webhook_ip'), mb_substr($ip, 0, 60)));
+            }
+            $hosts[] = $ip;
+        }
+        return array_values(array_unique($hosts));
+    }
+
+    /** @param string[] $hosts */
+    private static function storeTailnetHosts(array $hosts): void
+    {
+        setSystemSetting(self::TAILNET_HOSTS_KEY, implode(',', $hosts));
+    }
+
+    /** The newest lines of the log of 'server', 'ts' or 't<id>'. */
     public static function log(string $unit): string
     {
-        return preg_match('/^(server|t[1-9][0-9]{0,4})$/', $unit) ? self::helper(['log', $unit]) : '';
+        return preg_match('/^(server|ts|t[1-9][0-9]{0,4})$/', $unit) ? self::helper(['log', $unit]) : '';
     }
 
     private static function oneLine(string $value): string
@@ -303,6 +403,9 @@ class VpnService
                     $nets[] = (string) $route;
                 }
             }
+        }
+        if (!empty($status['tailscale']['enabled'])) {
+            $nets[] = (string) $status['tailscale']['net'];
         }
         return array_values(array_unique($nets));
     }

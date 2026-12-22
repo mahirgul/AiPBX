@@ -2,7 +2,7 @@
 require_once __DIR__ . '/../helpers.php';
 require_once __DIR__ . '/../services/VpnService.php';
 
-/** Network → VPN (Server & Client unified tabbed page). */
+/** Network → VPN (Server, Client and Tailscale: one tabbed page). */
 class VpnServerController extends BaseController
 {
     public static function index(): void
@@ -15,13 +15,15 @@ class VpnServerController extends BaseController
         static::requireRole('admin');
 
         $activeTab = (string) ($_POST['_tab'] ?? $_GET['tab'] ?? $defaultTab);
-        if (!in_array($activeTab, ['server', 'client'], true)) {
+        if (!in_array($activeTab, ['server', 'client', 'tailscale'], true)) {
             $activeTab = $defaultTab;
         }
         if (isset($_POST['tunnel_add']) || isset($_POST['tunnel_save']) || isset($_POST['tunnel_delete'])) {
             $activeTab = 'client';
         } elseif (isset($_POST['save_server']) || isset($_POST['peer_add']) || isset($_POST['peer_delete']) || isset($_POST['peer_rotate_psk'])) {
             $activeTab = 'server';
+        } elseif (isset($_POST['ts_install']) || isset($_POST['ts_connect']) || isset($_POST['ts_save']) || isset($_POST['ts_logout'])) {
+            $activeTab = 'tailscale';
         }
 
         $qr = null;
@@ -51,12 +53,17 @@ class VpnServerController extends BaseController
                 'tunnel_add' => fn() => VpnService::addTunnel($_POST, $_FILES['tunnel_file'] ?? null),
                 'tunnel_save' => fn() => VpnService::setTunnel($_POST),
                 'tunnel_delete' => fn() => VpnService::deleteTunnel($_POST),
+                'ts_install' => fn() => VpnService::installTailscale($_POST),
+                'ts_connect' => fn() => VpnService::connectTailscale($_POST),
+                'ts_save' => fn() => VpnService::setTailscale($_POST),
+                'ts_logout' => fn() => VpnService::logoutTailscale($_POST),
             ]);
         }
 
         $logId = (int) ($_GET['log'] ?? 0);
         $serverLog = ($activeTab === 'server' && isset($_GET['log'])) ? VpnService::log('server') : null;
         $clientLog = ($activeTab === 'client' && $logId > 0) ? VpnService::log('t' . $logId) : null;
+        $tsLog = ($activeTab === 'tailscale' && isset($_GET['log'])) ? VpnService::log('ts') : null;
 
         static::renderPage('vpn/index', [
             'csrf' => getCSRFToken(),
@@ -66,6 +73,8 @@ class VpnServerController extends BaseController
             'suggestedEndpoint' => VpnService::suggestedEndpoint(),
             'serverLog' => $serverLog,
             'clientLog' => $clientLog,
+            'tsLog' => $tsLog,
+            'tailnetHosts' => (string) getSystemSetting(VpnService::TAILNET_HOSTS_KEY, ''),
             'logId' => $logId,
         ], ['title' => t('vpn.server_title') . ' / ' . t('vpn.client_title')] + $notices);
     }
