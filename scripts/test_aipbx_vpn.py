@@ -382,7 +382,7 @@ class Tailscale(unittest.TestCase):
     def note(self, what):
         return lambda *a, **_: self.calls.append((what, *a))
 
-    def connect(self, rc=0, key='tskey-auth-abcdefghijklmnop', args=('host=pbx', 'manage=0'), err=''):
+    def connect(self, rc=0, key='made-up-key-for-tests', args=('host=pbx', 'manage=0'), err=''):
         """Runs ts-connect with a client that answers rc; returns the arguments it was called with."""
         seen = []
 
@@ -414,14 +414,14 @@ class Tailscale(unittest.TestCase):
             self.assertIn(flag, flags)
 
     def test_key_is_not_kept_nor_passed_on_the_command_line(self):
-        self.assertNotIn('tskey-auth', ' '.join(self.connect()))
-        self.assertNotIn('tskey-auth', self.everything_on_disk())
+        self.assertNotIn('made-up-key', ' '.join(self.connect()))
+        self.assertNotIn('made-up-key', self.everything_on_disk())
         self.assertFalse(os.path.exists(vpn.priv('run', 'ts.key')))
 
     def test_first_sign_in_that_fails_leaves_nothing(self):
         with self.assertRaises(vpn.Refused) as e:
-            self.connect(rc=1, err='bad tskey-auth-abcdefghijklmnop')
-        self.assertNotIn('tskey-auth', str(e.exception))
+            self.connect(rc=1, err='bad made-up-key-for-tests')
+        self.assertNotIn('made-up-key', str(e.exception))
         self.assertNotIn('tailscale', vpn.load_state())
         self.assertFalse(os.path.exists(vpn.priv('ts')))
         self.assertIn(('guard', False), self.calls)
