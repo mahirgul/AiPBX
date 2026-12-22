@@ -8201,4 +8201,6 @@ Votre téléphone va sonner.',
     'asterisk_settings.codec_move_down' => 'Descendre',
     'asterisk_settings.codec_order_help' => 'L’ordre définit la priorité des codecs (haut = la plus élevée). L’ordre des téléphones fixes s’applique aussi au provisioning et aux configurations Asterisk.',
     'phones.codecs_order_hint' => 'L’ordre de priorité des codecs suit Paramètres PBX → Codecs téléphone fixe / SIP classique.',
+    'ai_cloud.realtime_audio_format' => 'Format audio Realtime',
+    'ai_cloud.err_realtime_audio_format' => 'Sélectionnez un format audio Realtime pris en charge.',
 ];

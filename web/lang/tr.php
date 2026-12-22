@@ -8206,4 +8206,6 @@ Telefonunuz çaldırılacak.',
     'asterisk_settings.codec_move_down' => 'Aşağı taşı',
     'asterisk_settings.codec_order_help' => 'Sıralama kodek önceliğini belirler (üstteki = en yüksek öncelik). Masa telefonu sırası, telefon provisioning ve Asterisk yapılandırmalarında da örnek alınır.',
     'phones.codecs_order_hint' => 'Kodek öncelik sırası PBX Ayarları → Masa Telefonu / Klasik SIP Kodlayıcıları sıralamasını takip eder.',
+    'ai_cloud.realtime_audio_format' => 'Realtime ses formatı',
+    'ai_cloud.err_realtime_audio_format' => 'Desteklenen bir Realtime ses formatı seçin.',
 ];

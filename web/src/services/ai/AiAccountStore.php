@@ -368,8 +368,12 @@ final class AiAccountStore
             if ($v !== '' && $field === 'realtime_protocol' && !array_key_exists($v, $f['options'])) {
                 throw new CloudAiException(t('ai_cloud.err_realtime_protocol'));
             }
+            if ($v !== '' && $field === 'realtime_audio_format' && !array_key_exists($v, $f['options'])) {
+                throw new CloudAiException(t('ai_cloud.err_realtime_audio_format'));
+            }
             if ($v !== '' && $field === 'realtime_ws_url' && (strlen($v) > 200
                 || !preg_match('~^wss?://[^\s/?#@]+(/[^\s?#]*)?$~D', $v)
+                || (!AiProviderManifest::privateOk($p['type']) && !str_starts_with(strtolower($v), 'wss://'))
                 || filter_var($v, FILTER_VALIDATE_URL) === false)) {
                 throw new CloudAiException(t('ai_cloud.err_realtime_ws_url'));
             }
