@@ -377,6 +377,12 @@ class PluginValidator:
                     group = hook_val.get("group")
                     if not route and not group:
                         self.add_error("hooks.admin_page must specify either 'group' or 'route'")
+                    if "label" in hook_val and (not isinstance(hook_val["label"], str) or not hook_val["label"].strip()):
+                        self.add_error("hooks.admin_page.label must be a non-empty string")
+                    if "label_i18n" in hook_val:
+                        li18n = hook_val["label_i18n"]
+                        if not isinstance(li18n, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in li18n.items()):
+                            self.add_error("hooks.admin_page.label_i18n must be an object mapping language codes to strings")
                     # A settings schema can render the admin page without a custom template.
                     if not route and not data.get("settings_schema"):
                         page_php = os.path.join(self.plugin_dir, "admin", "page.php")
