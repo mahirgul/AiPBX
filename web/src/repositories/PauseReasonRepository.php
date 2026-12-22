@@ -94,14 +94,23 @@ class PauseReasonRepository extends BaseRepository
         if (!$exts) {
             return 0;
         }
+        // src/queue_helper.php is outside Composer's classmap; load it explicitly so cron auto-unpause runs.
+        require_once dirname(__DIR__) . '/queue_helper.php';
         $count = 0;
-        if (class_exists('QueueHelper')) {
-            foreach ($exts as $ext) {
-                $ext = trim((string) $ext);
-                if ($ext !== '') {
-                    QueueHelper::unpauseMember($ext);
-                    $count++;
-                }
+        foreach ($exts as $ext) {
+            $ext = trim((string) $ext);
+            if ($ext !== '') {
+                QueueHelper::unpauseMember($ext);
+                $count++;
+            }
+        }
+        if ($count > 0) {
+            try {
+                require_once dirname(__DIR__) . '/services/CcAsteriskSnapshot.php';
+                CcAsteriskSnapshot::invalidate();
+                require_once dirname(__DIR__) . '/services/CcLiveSignal.php';
+                CcLiveSignal::publish('agent-edit');
+            } catch (\Throwable $e) {
             }
         }
         return $count;

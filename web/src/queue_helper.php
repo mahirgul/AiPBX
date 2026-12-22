@@ -62,8 +62,9 @@ class QueueHelper {
         $strategy = !empty($q['strategy']) ? $q['strategy'] : 'rrmemory';
         $timeout = intval($q['timeout'] ?? 15) ?: 15;
         $retry = intval($q['retry'] ?? 5) ?: 5;
-        $wrapuptime = intval($q['wrapuptime'] ?? 10) ?: 10;
-        $announce_frequency = intval($q['announce_frequency'] ?? 30) ?: 30;
+        // 0 is valid for wrapuptime (no post-call delay) and announce_frequency (disable queue prompts).
+        $wrapuptime = max(0, intval($q['wrapuptime'] ?? 10));
+        $announce_frequency = max(0, intval($q['announce_frequency'] ?? 30));
         $announce_holdtime = !empty($q['announce_holdtime']) ? $q['announce_holdtime'] : 'yes';
         $announce_position = ($q['announce_position'] ?? 'yes') === 'no' ? 'no' : 'yes';
         $periodic_frequency = max(0, intval($q['periodic_frequency'] ?? 45));
@@ -233,6 +234,13 @@ class QueueHelper {
         return true;
     }
 
+    /** Clean a pause reason before storing in DB or passing to Asterisk CLI. */
+    public static function sanitizePauseReason(string $reason, string $fallback = 'Break'): string
+    {
+        $clean = mb_substr(trim((string) preg_replace('/[\x00-\x1F\x7F"\\\\;]/', '', $reason)), 0, 64);
+        return $clean !== '' ? $clean : $fallback;
+    }
+
     /**
      * Pauses the agent in the queues (queue pause member).
      * Both the "Pause" button in the web panel and the phone feature code
@@ -246,7 +254,7 @@ class QueueHelper {
     public static function pauseMember($ext, $reason = 'Mola', $queue_name = null) {
         $ext = preg_replace('/[^0-9]/', '', (string)$ext);
         if ($ext === '') return false;
-        $reason_cli = mb_substr(trim((string) preg_replace('/[\x00-\x1F\x7F"\\\\;]/', '', $reason)), 0, 64) ?: 'Mola';
+        $reason_cli = self::sanitizePauseReason((string) $reason, 'Mola');
 
         self::pauseInAsterisk($ext, $reason_cli, $queue_name);
 
@@ -290,7 +298,7 @@ class QueueHelper {
     public static function pauseInAsterisk(string $ext, string $reason, ?string $queue_name = null): void {
         $ext = preg_replace('/[^0-9]/', '', $ext);
         if ($ext === '' || getenv('AIPBX_NO_ASTERISK') === '1') return;
-        $reason_cli = mb_substr(trim((string) preg_replace('/[\x00-\x1F\x7F"\\\\;]/', '', $reason)), 0, 64) ?: 'Mola';
+        $reason_cli = self::sanitizePauseReason($reason, 'Mola');
 
         $target_queues = [];
         if (!empty($queue_name)) {
