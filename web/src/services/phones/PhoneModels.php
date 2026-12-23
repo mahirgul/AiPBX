@@ -14,6 +14,7 @@ final class PhoneModels
     public const MODELS = [
         // Yealink (EXP40: 20x2; EXP43/EXP50: 20x3 per module)
         'yealink-t19pe2' => ['vendor' => 'yealink', 'label' => 'Yealink T19P E2', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
+        'yealink-t21p' => ['vendor' => 'yealink', 'label' => 'Yealink T21P', 'keys' => 2, 'exp_keys' => 0, 'exp_max' => 0],
         'yealink-t21pe2' => ['vendor' => 'yealink', 'label' => 'Yealink T21P E2', 'keys' => 2, 'exp_keys' => 0, 'exp_max' => 0],
         'yealink-t23g' => ['vendor' => 'yealink', 'label' => 'Yealink T23G', 'keys' => 3, 'exp_keys' => 0, 'exp_max' => 0],
         'yealink-t27g' => ['vendor' => 'yealink', 'label' => 'Yealink T27G', 'keys' => 21, 'exp_keys' => 40, 'exp_max' => 6],
@@ -249,7 +250,7 @@ final class PhoneModels
      * More than one lets a "line" key carry a device-only extension (docs/phones.md).
      */
     private const ACCOUNTS = [
-        'yealink-t19pe2' => 1, 'yealink-t21pe2' => 2, 'yealink-t23g' => 3, 'yealink-t27g' => 6,
+        'yealink-t19pe2' => 1, 'yealink-t21p' => 2, 'yealink-t21pe2' => 2, 'yealink-t23g' => 3, 'yealink-t27g' => 6,
         'yealink-t29g' => 16, 'yealink-t30' => 1, 'yealink-t30p' => 1, 'yealink-t31' => 2,
         'yealink-t31p' => 2, 'yealink-t31g' => 2, 'yealink-t31w' => 2, 'yealink-t33p' => 4,
         'yealink-t33g' => 4, 'yealink-t34w' => 4, 'yealink-t40g' => 3, 'yealink-t41s' => 6,

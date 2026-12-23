@@ -1,10 +1,11 @@
 <?php
 require_once __DIR__ . '/PhoneTemplate.php';
+require_once __DIR__ . '/YealinkOldFirmware.php';
 
 /**
  * Yealink T19/T2x/T3x/T4x/T5x, AX83H, W60B–W90B DECT and CP9xx: <mac>.cfg (lowercase MAC)
  * in Yealink's key = value format. The shared y0000000000xx.cfg is not served: everything is in the
- * per-phone file.
+ * per-phone file. Names are those of firmware 81 and later; YealinkOldFirmware adds the older ones.
  */
 final class YealinkTemplate extends PhoneTemplate
 {
@@ -91,6 +92,8 @@ final class YealinkTemplate extends PhoneTemplate
                 $lines = array_merge($lines, self::keyLines("expansion_module.{$page}.key.%d", self::keysByPage($ctx['keys'], $page), $model['exp_keys']));
             }
         }
+
+        $lines = YealinkOldFirmware::apply((string) $ctx['model'], $lines);
 
         // The template's own line goes, so the file holds one value for each setting.
         foreach (self::extras($ctx) as $name => $value) {
