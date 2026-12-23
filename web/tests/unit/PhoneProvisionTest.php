@@ -106,6 +106,58 @@ final class PhoneProvisionTest extends TestCase
         $this->assertSame($sorted, $lengths, 'longest first');
     }
 
+    /** The SIP-T21P ends at firmware 72: only the names of that version. */
+    public function testYealinkT21pGetsTheNamesOfFirmware72(): void
+    {
+        $ctx = ['transport' => 'tls', 'port' => 5061, 'proxy' => 'proxy.example.com', 'codecs' => ['g722', 'opus', 'pcma'], 'language' => 'es']
+            + $this->context('yealink-t21p', [['page' => 0, 'position' => 2, 'type' => 'blf', 'target' => '1002', 'label' => 'Jane']]);
+        $ctx['accounts'] = [2 => ['extension' => '1003', 'display_name' => 'Lobby', 'sip_password' => 'x']];
+        $out = (new YealinkTemplate())->render($ctx);
+        foreach ([1, 2] as $n) {
+            $this->assertStringContainsString("\naccount.{$n}.transport = 2\n", $out);
+            $this->assertStringContainsString("\naccount.{$n}.outbound_host = proxy.example.com\naccount.{$n}.outbound_port = 5061\n", $out);
+            $this->assertStringContainsString("\naccount.{$n}.codec.6.enable = 1\naccount.{$n}.codec.6.payload_type = G722\n", $out);
+            $this->assertStringContainsString("\naccount.{$n}.codec.5.enable = 0\naccount.{$n}.codec.5.payload_type = G729\n", $out);
+            $this->assertStringContainsString("\naccount.{$n}.codec.6.priority = 1\n", $out);
+        }
+        $this->assertStringContainsString("\nsecurity.user_password = admin:" . self::$adminPassword . "\n", $out);
+        $this->assertStringContainsString("\nlang.gui = Spanish\nlang.wui = English\n", $out);
+        $this->assertStringContainsString("\nlinekey.2.type = 16\n", $out);
+        $this->assertDoesNotMatchRegularExpression('/^(static\.|account\.\d+\.(sip_server\.1\.transport_type|outbound_proxy\.|codec\.[a-z]))/m', $out);
+        $this->assertStringNotContainsStringIgnoringCase('opus', $out);
+    }
+
+    /** Which firmware a SIP-T21P E2 runs is not known: the names of V80 and the current ones. */
+    public function testYealinkT21pE2GetsOldAndNewNames(): void
+    {
+        $out = (new YealinkTemplate())->render(['proxy' => 'proxy.example.com'] + $this->context('yealink-t21pe2'));
+        foreach ([
+            'account.1.sip_server.1.transport_type = 0',
+            'account.1.outbound_host = proxy.example.com', 'account.1.outbound_proxy.1.address = proxy.example.com',
+            'account.1.outbound_port = 5060', 'account.1.outbound_proxy.1.port = 5060',
+            'account.1.codec.4.enable = 1', 'account.1.codec.4.payload_type = G722', 'account.1.codec.g722.enable = 1',
+            'account.1.codec.3.enable = 0', 'account.1.codec.3.payload_type = G729', 'account.1.codec.2.priority = 2',
+            'security.user_password = admin:' . self::$adminPassword, 'static.security.user_password = admin:' . self::$adminPassword,
+            'lang.gui = Turkish', 'static.lang.gui = Turkish',
+        ] as $line) {
+            $this->assertStringContainsString("\n{$line}\n", $out);
+        }
+    }
+
+    public function testYealinkOldFirmwareKeepsItsCodecsWhenNoneOfTheChosenIsKnown(): void
+    {
+        $out = (new YealinkTemplate())->render(['codecs' => ['opus']] + $this->context('yealink-t21p'));
+        $this->assertStringNotContainsString('.codec.', $out);
+    }
+
+    public function testOtherYealinkModelsGetNoOldNames(): void
+    {
+        $out = (new YealinkTemplate())->render(['proxy' => 'proxy.example.com'] + $this->context('yealink-t46u'));
+        $this->assertDoesNotMatchRegularExpression('/^(security\.|static\.lang|account\.1\.(transport|outbound_host|codec\.\d))/m', $out);
+        $this->assertSame('yealink-t21p', PhoneProvisionService::modelFromText('T21P'));
+        $this->assertSame('yealink-t21pe2', PhoneProvisionService::modelFromText('T21P E2'));
+    }
+
     public function testYealinkRendersAccountKeysAndExpansionModule(): void
     {
         $out = (new YealinkTemplate())->render($this->context('yealink-t46u', [
