@@ -247,6 +247,9 @@ Limits in this first version:
   the GHP61x/62x have no such setting. The GXV phones, WP820, WP856 and GAC2570 only take a time zone from their own list: another zone
   becomes one with the same time all year, and UTC, which has none, is not written.
 - **Fanvil:** expansion modules are not written yet; codecs stay at the phone's defaults.
+- **Yealink daylight saving time:** the phone gets the change dates of the chosen time zone and changes its clock by
+  itself. Where they follow no weekly rule (Egypt, Israel, Chile), it gets the next two dates: provision the phones again
+  once a year. Checked against the vendor's guides, not yet on real phones.
 - **Snom:** keys are one list (`fkey` 0…): the D7 module keys follow the phone's own keys. Park
   keys are `orbit` keys.
 - **Cisco SPA:** line keys use *Extended Function* (`fnc=blf+sd+cp`, `sd`, `prk`, `dnd`), SPA500S
