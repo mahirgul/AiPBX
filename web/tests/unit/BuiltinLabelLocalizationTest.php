@@ -32,7 +32,7 @@ final class BuiltinLabelLocalizationTest extends TestCase
         $_SESSION['csrf_token'] = 'i18n-262-csrf';
         $_SESSION['ui_language'] = 'en';
         unset($GLOBALS['AIPBX_REQUEST_LANGUAGE']);
-        $this->savedFeatureRow = DBHelper::fetchOne("SELECT * FROM pbx_feature_codes WHERE feature_key = 'dnd_toggle' LIMIT 1") ?: null;
+        $this->savedFeatureRow = DBHelper::fetchOne("SELECT * FROM pbx_feature_codes WHERE feature_key = 'queue_pause' LIMIT 1") ?: null;
     }
 
     protected function tearDown(): void
@@ -80,36 +80,33 @@ final class BuiltinLabelLocalizationTest extends TestCase
 
     public function testCustomFeatureCodeTitleSurvivesLanguageSwitchAndNonTitleEditsDoNotLockOutI18n(): void
     {
-        $this->assertNotNull($this->savedFeatureRow, 'Expected dnd_toggle row in test DB');
+        $this->assertNotNull($this->savedFeatureRow, 'Expected migration-seeded queue_pause row in test DB');
+        $this->assertSame(0, (int) ($this->savedFeatureRow['title_is_custom'] ?? 1), 'Migration must keep unmodified built-in feature code title_is_custom=0');
         $id = (int) $this->savedFeatureRow['id'];
         $origCode = (string) $this->savedFeatureRow['code'];
-
-        // Reset row to unmodified built-in default
-        getDB()->prepare('UPDATE pbx_feature_codes SET title = ?, title_is_custom = 0 WHERE id = ?')
-            ->execute([FeatureCodeRepository::BUILTIN_TITLES['dnd_toggle'], $id]);
 
         // Edit code only while active UI language is Turkish — must NOT write Turkish label back or set title_is_custom=1
         $_SESSION['ui_language'] = 'tr';
         $res1 = FeatureCodeService::saveFeatureCode([
             'csrf_token' => 'i18n-262-csrf',
             'feature_id' => $id,
-            'title' => FeatureCodeRepository::BUILTIN_TITLES['dnd_toggle'],
-            'code' => '*789',
+            'title' => FeatureCodeRepository::BUILTIN_TITLES['queue_pause'],
+            'code' => '_*229.',
             'allowed_roles' => '',
             'is_active' => 1,
         ], ['admin']);
         $this->assertTrue($res1['success']);
 
         $afterCodeEdit = DBHelper::fetchOne('SELECT feature_key, title, title_is_custom, code FROM pbx_feature_codes WHERE id = ?', [$id]);
-        $this->assertSame(FeatureCodeRepository::BUILTIN_TITLES['dnd_toggle'], $afterCodeEdit['title']);
+        $this->assertSame(FeatureCodeRepository::BUILTIN_TITLES['queue_pause'], $afterCodeEdit['title']);
         $this->assertSame(0, (int) $afterCodeEdit['title_is_custom'], 'Non-title edit must keep title_is_custom=0');
-        $this->assertSame(t('fc.items.dnd_toggle'), FeatureCodeRepository::displayTitle($afterCodeEdit));
+        $this->assertSame(t('fc.items.queue_pause'), FeatureCodeRepository::displayTitle($afterCodeEdit));
 
         // Now admin sets a custom title — must stick in every language
         $res2 = FeatureCodeService::saveFeatureCode([
             'csrf_token' => 'i18n-262-csrf',
             'feature_id' => $id,
-            'title' => 'Özel Rahatsız Etme',
+            'title' => 'Özel Kuyruk Molası',
             'code' => $origCode,
             'allowed_roles' => '',
             'is_active' => 1,
@@ -117,12 +114,12 @@ final class BuiltinLabelLocalizationTest extends TestCase
         $this->assertTrue($res2['success']);
 
         $afterTitleEdit = DBHelper::fetchOne('SELECT feature_key, title, title_is_custom FROM pbx_feature_codes WHERE id = ?', [$id]);
-        $this->assertSame('Özel Rahatsız Etme', $afterTitleEdit['title']);
+        $this->assertSame('Özel Kuyruk Molası', $afterTitleEdit['title']);
         $this->assertSame(1, (int) $afterTitleEdit['title_is_custom']);
 
         foreach (['en', 'tr', 'de'] as $lang) {
             $_SESSION['ui_language'] = $lang;
-            $this->assertSame('Özel Rahatsız Etme', FeatureCodeRepository::displayTitle($afterTitleEdit));
+            $this->assertSame('Özel Kuyruk Molası', FeatureCodeRepository::displayTitle($afterTitleEdit));
         }
     }
 
