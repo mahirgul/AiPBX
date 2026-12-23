@@ -2,7 +2,7 @@
 
 **Provisioning → Phones** sets up SIP desk phones without typing anything on them: the phone fetches its
 configuration over HTTPS from AiPBX and registers with the right extension, keys and settings.
-Supported: **Yealink**, **Grandstream**, **Fanvil**, **Snom** (including the D865), **Gigaset**, **Cisco SPA**, **Poly** and **NEC** DT700/DT800/DT900 (`184` models listed on the page).
+Supported: **Yealink**, **Grandstream**, **Fanvil**, **Snom** (including the D865), **Gigaset**, **Cisco SPA**, **Poly** and **NEC** DT700/DT800/DT900 (`185` models listed on the page).
 Cisco's enterprise **7900/8800 series** (CallManager firmware) are supported too, but they need firmware, an
 Asterisk patch and a folder of shared files that AiPBX cannot ship: see [Cisco 7900 / 8800 series](cisco-callmanager.md).
 A 7900 that is still running SCCP firmware is switched to Cisco's SIP load as part of provisioning — name the
@@ -246,6 +246,10 @@ Limits in this first version:
 - **Grandstream language and time:** a display language the model lacks becomes English. The DECT bases, the GAC2570 and
   the GHP61x/62x have no such setting. The GXV phones, WP820, WP856 and GAC2570 only take a time zone from their own list: another zone
   becomes one with the same time all year, and UTC, which has none, is not written.
+- **Yealink T21P and T21P E2:** the T21P ends at firmware 72 and gets the setting names of that version; its display has no
+  other languages than English, German, French, Turkish, Italian, Polish, Spanish and Portuguese (its web page only English, German,
+  Turkish and Italian), and it has no Opus. The T21P E2 gets the names of firmware 80 and those of later versions. Both are
+  past the vendor's end of life. Checked against the vendor's guides, not yet on real phones.
 - **Fanvil:** expansion modules are not written yet; codecs stay at the phone's defaults.
 - **Snom:** keys are one list (`fkey` 0…): the D7 module keys follow the phone's own keys. Park
   keys are `orbit` keys.
