@@ -151,7 +151,7 @@ abstract class PhoneTemplate
     }
 
     /** "+3", "-5", "+5:30" */
-    protected static function offsetHours(int $minutes): string
+    public static function offsetHours(int $minutes): string
     {
         $sign = $minutes < 0 ? '-' : '+';
         $abs = abs($minutes);

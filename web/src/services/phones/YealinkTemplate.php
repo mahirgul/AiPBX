@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/YealinkTime.php';
 require_once __DIR__ . '/PhoneTemplate.php';
 require_once __DIR__ . '/YealinkOldFirmware.php';
 
@@ -73,8 +74,9 @@ final class YealinkTemplate extends PhoneTemplate
         $lines[] = '';
         $lines[] = 'local_time.dhcp_time = 0';
         $lines[] = 'local_time.ntp_server1 = ' . self::clean($ctx['ntp'], 255);
-        $lines[] = 'local_time.time_zone = ' . self::offsetHours((int) $ctx['utc_offset']);
-        $lines[] = 'local_time.summer_time = 2';
+        foreach (YealinkTime::settings((string) ($ctx['timezone'] ?? ''), (int) $ctx['utc_offset']) as $name => $value) {
+            $lines[] = "{$name} = {$value}";
+        }
         $lines[] = 'lang.gui = ' . (self::LANGUAGES[$ctx['language']] ?? 'English');
         $lines[] = 'lang.wui = ' . (self::LANGUAGES[$ctx['language']] ?? 'English');
         // Pressing a ringing BLF key picks the call up with *21<extension>.
