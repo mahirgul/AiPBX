@@ -115,6 +115,10 @@ if ($action === 'get_supervisor_agents') {
                 }
             }
 
+            $pause_reason_label = ($pause_reason !== '' && class_exists('PauseReasonRepository'))
+                ? PauseReasonRepository::displayNameForRaw($pause_reason)
+                : $pause_reason;
+
             $agents_list[] = [
                 'extension' => $ext_str,
                 'full_name' => $full_name,
@@ -124,6 +128,7 @@ if ($action === 'get_supervisor_agents') {
                 'in_queue' => $st_info['in_queue'],
                 'is_paused' => (bool)$st_info['is_paused'],
                 'pause_reason' => $pause_reason,
+                'pause_reason_label' => $pause_reason_label,
                 'pause_duration' => $pause_duration,
 
                 // cc_board (templates/views/cc_board/index.php) reads THESE fields:

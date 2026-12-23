@@ -6,7 +6,7 @@ require_once __DIR__ . '/../services/NetworkSettingsService.php';
 
 /**
  * Controller for /reverse-proxy — Reverse Proxy configuration, client IP detection,
- * ports matrix, and firewall rules generator.
+ * live proxy config generator, and dynamic upstream firewall & NAT port matrix.
  */
 class ReverseProxyController extends BaseController
 {

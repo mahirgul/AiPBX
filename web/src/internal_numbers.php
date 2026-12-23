@@ -140,10 +140,15 @@ function internalNumberOwner(string $number, ?string $skipSource = null, int $sk
         return "{$type}: " . $row['full_name'];
     }
 
-    $f = $db->prepare("SELECT title FROM pbx_feature_codes WHERE code = ? LIMIT 1");
+    $f = $db->prepare("SELECT feature_key, title, title_is_custom FROM pbx_feature_codes WHERE code = ? LIMIT 1");
     $f->execute([$number]);
-    if ($title = $f->fetchColumn()) {
-        return sprintf(t('internal_number.feature_code'), $title);
+    if ($fcRow = $f->fetch(PDO::FETCH_ASSOC)) {
+        $fcLabel = class_exists('FeatureCodeRepository')
+            ? FeatureCodeRepository::displayTitle($fcRow)
+            : (string) ($fcRow['title'] ?? '');
+        if ($fcLabel !== '') {
+            return sprintf(t('internal_number.feature_code'), $fcLabel);
+        }
     }
 
     // A trunk with an all-digit name shares the `sip` rows of the extension with that number.

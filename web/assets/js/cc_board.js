@@ -257,6 +257,7 @@ function renderAgentsStatus(agents, queueFilter) {
             String(a.extension || '').toLowerCase().includes(q) ||
             String(a.full_name || a.name || '').toLowerCase().includes(q) ||
             String(a.queue_title || a.queue_name || '').toLowerCase().includes(q) ||
+            String(a.pause_reason_label || a.pause_reason || '').toLowerCase().includes(q) ||
             String(a.pause_reason || '').toLowerCase().includes(q)
         );
     }
@@ -285,7 +286,7 @@ function renderAgentsStatus(agents, queueFilter) {
             detail = '<span class="cc-agent-ringing">' + __('js.cc.call_ringing') + '</span>';
         } else if (a.is_paused) {
             statusBadge = '<span class="badge badge-warning"><i class="fas fa-pause"></i> ' + __('js.cc.paused') + '</span>';
-            detail = `<span class="u-warning u-fw-600">${escapeHtml(a.pause_reason || __('js.cc.break'))}</span>`;
+            detail = `<span class="u-warning u-fw-600">${escapeHtml(a.pause_reason_label || a.pause_reason || __('js.cc.break'))}</span>`;
             if (a.pause_duration) detail += ` (<span ${UIHelper.ccTimerAttrs(a.pause_duration)}>${escapeHtml(a.pause_duration)}</span>)`;
         } else if (a.is_logged_in) {
             statusBadge = '<span class="badge badge-success"><i class="fas fa-check"></i> ' + __('js.cc.idle') + '</span>';

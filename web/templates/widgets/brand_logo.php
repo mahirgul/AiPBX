@@ -3,7 +3,7 @@
  * Widget: brand_logo — Site logo & brand title (adapts automatically to sidebar or header/footer).
  * Clicking the logo navigates to the home page (/) with a full browser refresh (bypasses SPA).
  */
-$_brand_onclick = "if(!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey&&event.button===0){event.preventDefault();if(window.location.pathname==='/'&&!window.location.search){window.location.reload();}else{window.location.assign('/');}}";
+$_brand_onclick = "if(!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey&&event.button===0){event.preventDefault();if(typeof window.headerHasActiveCall==='function'&&window.headerHasActiveCall()&&typeof window.loadSPAPage==='function'){window.loadSPAPage('/',true);return;}if(window.location.pathname==='/'&&!window.location.search){window.location.reload();}else{window.location.assign('/');}}";
 $_brand_tip = trim((string) $brand_sub) !== ''
     ? ((string) $brand_title . ' — ' . (string) $brand_sub)
     : (string) $brand_title;

@@ -55,6 +55,22 @@
         }, 150);
     }
 
+    function hasActiveCall() {
+        return typeof window.headerHasActiveCall === 'function' && !!window.headerHasActiveCall();
+    }
+
+    function hardNavigateOrKeepCall(url) {
+        if (hasActiveCall()) {
+            if (window.notify && typeof window.notify.error === 'function') {
+                window.notify.error(typeof __ === 'function' ? __('js.common.connection_error') : 'Navigation failed while a call is active.');
+            }
+            return false;
+        }
+        window.location.href = url;
+        return true;
+    }
+    window._spaHardNavigateOrKeepCall = hardNavigateOrKeepCall;
+
     function initSPARouter() {
         createProgressBar();
         window.loadSPAPage = loadSPAPage;
@@ -227,7 +243,7 @@
                 console.error('SPA Form Handling Error:', err);
                 if (mySeq !== requestSeq) return;
                 completeProgress();
-                window.location.href = actionUrl; // hard navigation only on an HTTP error
+                hardNavigateOrKeepCall(actionUrl); // hard navigation only on an HTTP error (blocked during active call)
             });
         });
 
@@ -302,7 +318,7 @@
             console.error('SPA Router Fetch Failure:', err);
             if (mySeq !== requestSeq) return;
             completeProgress();
-            window.location.href = url; // Only navigate on hard HTTP fail
+            hardNavigateOrKeepCall(url); // Only navigate on hard HTTP fail (blocked during active call)
         });
     }
 
@@ -576,7 +592,7 @@
             const src = oldScript.getAttribute('src') || '';
 
             // Ignore global setup scripts if present
-            if (src.includes('header_phone.js') || src.includes('jssip.min.js') || src.includes('sip.min.js') || src.includes('spa_router.js') || src.includes('theme.js') || src.includes('nav.js') || src.includes('ui_helper.js')) {
+            if (src.includes('header_phone.js') || src.includes('header_phone_') || src.includes('webrtc_ice.js') || src.includes('jssip.min.js') || src.includes('sip.min.js') || src.includes('spa_router.js') || src.includes('theme.js') || src.includes('nav.js') || src.includes('ui_helper.js')) {
                 return;
             }
 

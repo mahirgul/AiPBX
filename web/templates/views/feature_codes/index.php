@@ -21,7 +21,7 @@
                 <?php else: ?>
                     <?php foreach ($codes as $fc): ?>
                         <tr>
-                            <td class="u-strong"><?php echo htmlspecialchars($fc['title']); ?></td>
+                            <td class="u-strong"><?php echo htmlspecialchars((string) ($fc['display_title'] ?? $fc['title'])); ?></td>
                             <td><code class="u-fs-14 u-fw-700 u-primary"><?php
                                 $clean_c = rtrim(ltrim($fc['code'], '_'), '.X');
                                 $suffix = '';

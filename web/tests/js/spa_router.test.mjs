@@ -21,10 +21,11 @@ function loadRouter() {
         },
     });
     if (initFn) initFn();
-    return ctx._decideSpaLinkAction;
+    return ctx;
 }
 
-const decide = loadRouter();
+const routerCtx = loadRouter();
+const decide = routerCtx._decideSpaLinkAction;
 const plain = v => ({ action: v.action, url: v.url, push: v.push });
 
 test('same path and search with same hash is a no-op', () => {
@@ -67,4 +68,19 @@ test('different path or query loads target URL and pushes history', () => {
         url: 'https://pbx.example/queues',
         push: true,
     });
+});
+
+test('hard fallback navigation is suppressed while an active call is in progress (#264)', () => {
+    let notified = 0;
+    routerCtx.notify = { error() { notified++; } };
+    routerCtx.location = { href: 'https://pbx.example/dashboard' };
+
+    routerCtx.headerHasActiveCall = () => true;
+    assert.equal(routerCtx._spaHardNavigateOrKeepCall('/cc-agent'), false);
+    assert.equal(routerCtx.location.href, 'https://pbx.example/dashboard');
+    assert.equal(notified, 1);
+
+    routerCtx.headerHasActiveCall = () => false;
+    assert.equal(routerCtx._spaHardNavigateOrKeepCall('/cc-agent'), true);
+    assert.equal(routerCtx.location.href, '/cc-agent');
 });

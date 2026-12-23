@@ -102,6 +102,7 @@ body:has(> .app-container) {
 }
 .portal-header-top .sidebar-toggle-btn,
 .portal-header-top .header-phone-status-pill,
+.portal-header-top .header-call-timer,
 .portal-header-top .topbar-btn,
 .portal-header-top .header-quick-dial-input,
 .portal-header-top .footer-stat-pill {
@@ -227,6 +228,7 @@ body:has(> .app-container) {
 
 /* Give phone controls & action buttons inside footer the exact same crisp 36px proportions as Classic */
 .app-footer-bar .header-phone-status-pill,
+.app-footer-bar .header-call-timer,
 .app-footer-bar .topbar-btn {
     height: 36px;
     min-height: 36px;
@@ -417,6 +419,14 @@ body:has(> .app-container) {
         min-width: 0 !important;
         padding: 0 10px !important;
         font-size: 0.8571rem !important;
+        border-radius: 9px !important;
+    }
+    .app-footer-bar:has(.phone-bar-widget) .header-call-timer {
+        box-sizing: border-box !important;
+        height: 34px !important;
+        min-height: 34px !important;
+        max-height: 34px !important;
+        padding: 0 8px !important;
         border-radius: 9px !important;
     }
     .app-footer-bar:has(.phone-bar-widget) .header-phone-status-pill,
