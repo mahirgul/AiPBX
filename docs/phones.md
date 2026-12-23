@@ -251,6 +251,9 @@ Limits in this first version:
   Turkish and Italian), and it has no Opus. The T21P E2 gets the names of firmware 80 and those of later versions. Both are
   past the vendor's end of life. Checked against the vendor's guides, not yet on real phones.
 - **Fanvil:** expansion modules are not written yet; codecs stay at the phone's defaults.
+- **Yealink daylight saving time:** the phone gets the change dates of the chosen time zone and changes its clock by
+  itself. Where they follow no weekly rule (Egypt, Israel, Chile), it gets the next two dates: provision the phones again
+  once a year. Checked against the vendor's guides, not yet on real phones.
 - **Snom:** keys are one list (`fkey` 0…): the D7 module keys follow the phone's own keys. Park
   keys are `orbit` keys.
 - **Cisco SPA:** line keys use *Extended Function* (`fnc=blf+sd+cp`, `sd`, `prk`, `dnd`), SPA500S
