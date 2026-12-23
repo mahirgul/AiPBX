@@ -32,13 +32,15 @@ $is_collapsed_cookie = $is_collapsed_cookie ?? (isset($_COOKIE['sidebar_collapse
                 }
             }
             foreach ($breakRows as $br) {
-                if ((string) ($br['name'] ?? '') !== '') {
-                    $breakOptions[] = [(string) $br['name'], !empty($br['icon']) ? (string) $br['icon'] : '☕'];
+                $bRaw = (string) ($br['name'] ?? '');
+                if ($bRaw !== '') {
+                    $bDisp = (string) ($br['display_name'] ?? $bRaw);
+                    $breakOptions[] = [$bRaw, $bDisp, !empty($br['icon']) ? (string) $br['icon'] : '☕'];
                 }
             }
             if ($breakOptions === []) {
                 foreach (array_filter(array_map('trim', explode(',', getSystemSetting('cc_break_reasons', t('api_cc.default_break_reasons'))))) as $reason) {
-                    $breakOptions[] = [$reason, '⏸️'];
+                    $breakOptions[] = [$reason, $reason, '⏸️'];
                 }
             }
         ?>
@@ -47,8 +49,8 @@ $is_collapsed_cookie = $is_collapsed_cookie ?? (isset($_COOKIE['sidebar_collapse
                 <span class="status-text" id="header-break-text"><?php echo htmlspecialchars($breakWorking); ?></span>
                 <select id="header-break-select" class="header-break-select" onchange="handleHeaderBreakChange(this.value)" aria-label="<?php echo htmlspecialchars(t('topbar.break_selector_tooltip')); ?>">
                     <option value="" data-emoji="✅"><?php echo htmlspecialchars('✅ ' . $breakWorking); ?></option>
-                    <?php foreach ($breakOptions as [$bName, $bIcon]): ?>
-                        <option value="<?php echo htmlspecialchars($bName); ?>" data-emoji="<?php echo htmlspecialchars($bIcon); ?>"><?php echo htmlspecialchars($bIcon . ' ' . $bName); ?></option>
+                    <?php foreach ($breakOptions as [$bRawName, $bDispName, $bIcon]): ?>
+                        <option value="<?php echo htmlspecialchars($bRawName); ?>" data-emoji="<?php echo htmlspecialchars($bIcon); ?>"><?php echo htmlspecialchars($bIcon . ' ' . $bDispName); ?></option>
                     <?php endforeach; ?>
                 </select>
             </label>
@@ -86,6 +88,7 @@ $is_collapsed_cookie = $is_collapsed_cookie ?? (isset($_COOKIE['sidebar_collapse
 
             <!-- 3. ACTIVE CALL / DIALING STATE CONTROLS -->
             <div id="header-active-controls" style="display: none; align-items: center; gap: 6px;">
+                <span id="header-call-timer" class="header-call-timer" role="timer" aria-live="off" data-tip="<?php echo htmlspecialchars(t('topbar.call_duration_tooltip'), ENT_QUOTES); ?>">00:00</span>
                 <button type="button" class="topbar-btn" onclick="toggleHeaderSoftphoneDrawer()" title="<?php echo t('topbar.dtmf_tooltip'); ?>">
                     <i class="fas fa-th"></i>
                 </button>

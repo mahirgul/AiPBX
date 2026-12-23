@@ -104,7 +104,15 @@ if ($action === 'pause') {
         }
     }
     if ($user_ext !== '') signalAgentBreakChange();
-    echo json_encode(['success' => true, 'message' => sprintf(t('api_cc.break_started'), $reason), 'reason' => $reason]);
+    $reasonLabel = class_exists('PauseReasonRepository')
+        ? PauseReasonRepository::displayNameForRaw($reason)
+        : $reason;
+    echo json_encode([
+        'success' => true,
+        'message' => sprintf(t('api_cc.break_started'), $reasonLabel),
+        'reason' => $reason,
+        'reason_label' => $reasonLabel,
+    ]);
     exit;
 }
 
@@ -155,35 +163,22 @@ if ($action === 'get_status') {
     $settings = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
 
     $auto_login = ($settings['cc_auto_queue_login'] ?? '1') === '1';
-    $reasons = [];
-    $reason_icons = [];
-    if (class_exists('PauseReasonRepository')) {
-        try {
-            foreach (PauseReasonRepository::activeOrdered() as $br) {
-                $bName = trim((string) ($br['name'] ?? ''));
-                if ($bName === '') {
-                    continue;
-                }
-                $reasons[] = $bName;
-                $reason_icons[$bName] = !empty($br['icon']) ? (string) $br['icon'] : '☕';
-            }
-        } catch (\Throwable $e) {
-            $reasons = [];
-            $reason_icons = [];
-        }
-    }
-    if ($reasons === []) {
-        $raw_reasons = $settings['cc_break_reasons'] ?? t('api_cc.default_break_reasons');
-        $reasons = array_values(array_filter(array_map('trim', explode(',', $raw_reasons))));
-    }
+    $reasonPayload = class_exists('PauseReasonRepository')
+        ? PauseReasonRepository::activeReasonPayload((string) ($settings['cc_break_reasons'] ?? ''))
+        : [
+            'reasons' => array_values(array_filter(array_map('trim', explode(',', (string) ($settings['cc_break_reasons'] ?? t('api_cc.default_break_reasons')))))),
+            'reason_icons' => [],
+            'reason_options' => [],
+        ];
 
     echo json_encode([
         'success' => true,
         'agent_extension' => $user_ext,
         ...$status,
         'auto_login' => $auto_login,
-        'reasons' => $reasons,
-        'reason_icons' => $reason_icons,
+        'reasons' => $reasonPayload['reasons'],
+        'reason_icons' => $reasonPayload['reason_icons'],
+        'reason_options' => $reasonPayload['reason_options'],
     ]);
     exit;
 }

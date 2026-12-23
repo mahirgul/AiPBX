@@ -45,13 +45,20 @@ class PauseReportController extends BaseController
 
         $avg_sec = $total_breaks > 0 ? round($total_sec / $total_breaks) : 0;
         arsort($reasons_count);
-        $top_reason = !empty($reasons_count) ? array_key_first($reasons_count) : '-';
+        $top_reason_raw = !empty($reasons_count) ? (string) array_key_first($reasons_count) : '-';
+        $reason_meta_map = class_exists('PauseReasonRepository') ? PauseReasonRepository::mapByName() : [];
+        $top_reason = ($top_reason_raw !== '-' && class_exists('PauseReasonRepository'))
+            ? PauseReasonRepository::displayNameForRaw($top_reason_raw, $reason_meta_map)
+            : $top_reason_raw;
 
         if ($format !== null) {
+            $filter_reason_label = ($reason_filter !== '' && class_exists('PauseReasonRepository'))
+                ? PauseReasonRepository::displayNameForRaw($reason_filter, $reason_meta_map)
+                : $reason_filter;
             ReportExport::send(static::exportDoc($logs, $start_date, $end_date, array_filter([
                 t('pause_reports.field_agent_filter') => $agent_filter,
-                t('pause_reports.field_reason_filter') => $reason_filter,
-            ]), compact('total_breaks', 'total_sec', 'avg_sec', 'active_breaks', 'top_reason')), $format, 'pause-report');
+                t('pause_reports.field_reason_filter') => $filter_reason_label,
+            ]), compact('total_breaks', 'total_sec', 'avg_sec', 'active_breaks', 'top_reason'), $reason_meta_map), $format, 'pause-report');
         }
 
         $agents = $can_view_all ? PauseReportRepository::distinctAgents() : [];
@@ -71,17 +78,29 @@ class PauseReportController extends BaseController
             'top_reason' => $top_reason,
             'agents' => $agents,
             'reasons_list' => $reasons_list,
+            'reason_meta_map' => $reason_meta_map,
             'logs' => $logs,
         ], ['title' => $page_title]);
     }
 
-    protected static function exportDoc(array $logs, string $startDate, string $endDate, array $filters, array $st): array
+    /**
+     * @param array<string, array<string, mixed>> $reasonMetaMap
+     */
+    protected static function exportDoc(array $logs, string $startDate, string $endDate, array $filters, array $st, array $reasonMetaMap = []): array
     {
         $other = t('pause_reports.other');
+        $labelFor = static function (string $raw) use ($other, $reasonMetaMap): string {
+            if ($raw === '') {
+                return $other;
+            }
+            return class_exists('PauseReasonRepository')
+                ? PauseReasonRepository::displayNameForRaw($raw, $reasonMetaMap)
+                : $raw;
+        };
         $byReason = [];
         $byAgent = [];
         foreach ($logs as $l) {
-            $r = $l['pause_reason'] ?: $other;
+            $r = $labelFor((string) ($l['pause_reason'] ?? ''));
             $byReason[$r] = ['count' => ($byReason[$r]['count'] ?? 0) + 1, 'sec' => ($byReason[$r]['sec'] ?? 0) + (int) $l['duration_sec']];
             $a = (string) $l['agent_extension'];
             $byAgent[$a] = ['name' => $l['agent_name'], 'count' => ($byAgent[$a]['count'] ?? 0) + 1, 'sec' => ($byAgent[$a]['sec'] ?? 0) + (int) $l['duration_sec']];
@@ -116,7 +135,7 @@ class PauseReportController extends BaseController
                     'title' => t('pause_reports.title'),
                     'columns' => [[t('pause_reports.col_extension'), 'text'], [t('pause_reports.col_agent'), 'text'], [t('pause_reports.col_reason'), 'text'],
                         [t('pause_reports.col_start'), 'datetime'], [t('pause_reports.col_end'), 'datetime'], [t('pause_reports.col_total_duration'), 'dur'], [t('pause_reports.col_status'), 'text']],
-                    'rows' => array_map(fn($l) => [(string) $l['agent_extension'], $l['agent_name'], $l['pause_reason'] ?: $other, strtotime((string) $l['start_time']),
+                    'rows' => array_map(fn($l) => [(string) $l['agent_extension'], $l['agent_name'], $labelFor((string) ($l['pause_reason'] ?? '')), strtotime((string) $l['start_time']),
                         $l['end_time'] ? strtotime((string) $l['end_time']) : '', (int) $l['duration_sec'],
                         $l['status'] === 'PAUSED' ? t('pause_reports.status_active') : t('pause_reports.status_completed')], $logs),
                 ],

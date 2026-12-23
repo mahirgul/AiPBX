@@ -43,7 +43,7 @@ $statusBadge = static function (int $code): string {
             <?php echo uiTableEmptyRow(7, t('siptrace.no_calls'), 'fa-route'); ?>
         <?php endif; ?>
         <?php foreach ($calls as $c): ?>
-            <tr class="u-pointer" onclick="location.href='/sip-call?file=<?php echo h(urlencode($file)); ?>&amp;id=<?php echo h(urlencode($c['call_id'])); ?>&amp;method=<?php echo h(urlencode($method)); ?>'">
+            <tr class="u-pointer" onclick="var u='/sip-call?file=<?php echo h(urlencode($file)); ?>&amp;id=<?php echo h(urlencode($c['call_id'])); ?>&amp;method=<?php echo h(urlencode($method)); ?>';if(window.loadSPAPage){window.loadSPAPage(u,true);}else{location.href=u;}">
                 <td class="u-mono u-fs-12 u-nowrap"><?php echo h(date('H:i:s', (int) $c['start'])); ?></td>
                 <td><strong><?php echo h($c['method'] ?: '—'); ?></strong></td>
                 <td class="u-mono"><?php echo h($c['from']); ?></td>

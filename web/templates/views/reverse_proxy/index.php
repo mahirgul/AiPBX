@@ -26,10 +26,6 @@ if (!$settings['enabled'] && $proxyPort !== $portalPort) {
 if ($portalPort !== 443 && !ReverseProxyService::portHasListener($portalPort)) {
     $portWarnings[] = sprintf(t('reverse_proxy.warn_portal_port_no_listener'), (string) $portalPort);
 }
-$extraFwPorts = [$portalPort];
-if ($settings['enabled']) {
-    $extraFwPorts[] = $proxyPort;
-}
 $allowedTabs = ['settings', 'generator', 'ports'];
 $requestedTab = (string) ($_POST['active_tab'] ?? $_GET['tab'] ?? 'settings');
 $activeTab = in_array($requestedTab, $allowedTabs, true) ? $requestedTab : 'settings';
@@ -191,6 +187,17 @@ $activeTab = in_array($requestedTab, $allowedTabs, true) ? $requestedTab : 'sett
 
     <div data-tab-pane="ports"<?php echo $activeTab !== 'ports' ? ' hidden' : ''; ?>>
         <div class="u-card-pad">
+            <div class="ui-surface-box u-mb-16 u-d-flex u-jc-space-between u-ai-center u-wrap u-gap-12">
+                <div class="u-d-flex u-ai-center u-gap-8 u-fs-13">
+                    <i class="fas fa-fire u-primary"></i>
+                    <strong><?php echo t('reverse_proxy.ports_title'); ?></strong>
+                    <?php echo uiHint(t('reverse_proxy.host_fw_hint')); ?>
+                </div>
+                <a href="/firewall" class="btn btn-secondary btn-sm keep-label">
+                    <i class="fas fa-shield-halved"></i> <?php echo t('reverse_proxy.open_host_firewall'); ?>
+                </a>
+            </div>
+
             <?php echo uiTableOpen([
                 t('reverse_proxy.th_port'),
                 t('reverse_proxy.th_proto'),
@@ -198,7 +205,7 @@ $activeTab = in_array($requestedTab, $allowedTabs, true) ? $requestedTab : 'sett
                 t('reverse_proxy.th_scope'),
                 t('reverse_proxy.th_bypass'),
                 t('reverse_proxy.th_desc'),
-            ], ['frame' => 'u-mb-24']); ?>
+            ]); ?>
                 <?php foreach ($ports as $port): ?>
                 <tr>
                     <td class="u-mono u-fw-700"><?php echo h($port['port']); ?></td>
@@ -220,31 +227,6 @@ $activeTab = in_array($requestedTab, $allowedTabs, true) ? $requestedTab : 'sett
                 </tr>
                 <?php endforeach; ?>
             <?php echo uiTableClose(); ?>
-
-            <!-- Firewall Commands Tabs -->
-            <div class="u-fw-700 u-fs-14 u-mb-12 u-d-flex u-ai-center u-gap-8">
-                <i class="fas fa-fire u-danger"></i> <?php echo t('reverse_proxy.fw_scripts_title'); ?>
-            </div>
-
-            <div class="tabs-nav">
-                <button type="button" class="tab-btn active" onclick="selectFwTab('ufw', this)">UFW (Ubuntu/Debian)</button>
-                <button type="button" class="tab-btn" onclick="selectFwTab('firewalld', this)">firewalld (RHEL/Rocky)</button>
-                <button type="button" class="tab-btn" onclick="selectFwTab('iptables', this)">iptables</button>
-            </div>
-
-            <?php foreach (['ufw' => 'UFW', 'firewalld' => 'firewalld', 'iptables' => 'iptables'] as $fwKey => $fwName): ?>
-                <div id="fwTab_<?php echo $fwKey; ?>" class="fw-tab-content" style="<?php echo $fwKey === 'ufw' ? '' : 'display: none;'; ?>">
-                    <div class="u-d-flex u-jc-space-between u-ai-center u-mb-8">
-                        <span class="u-fs-12 u-strong"><?php echo sprintf(t('reverse_proxy.fw_rules_for'), $fwName); ?></span>
-                        <button type="button" class="btn btn-secondary btn-sm" onclick="copyProxySnippet('fwSnippet_<?php echo $fwKey; ?>')">
-                            <i class="fas fa-copy"></i> <?php echo t('common.copy'); ?>
-                        </button>
-                    </div>
-                    <pre class="u-bg-0f172a u-c-e2e8f0 u-p-16-20 u-r-8 u-fs-12 u-lh-1-5 u-maxh-380 u-of-auto u-white-space-pre u-m-0" id="fwSnippet_<?php echo $fwKey; ?>"><?php
-                        echo h(ReverseProxyService::generateFirewallCommands($fwKey, $extraFwPorts));
-                    ?></pre>
-                </div>
-            <?php endforeach; ?>
         </div>
     </div>
 </div>
@@ -256,16 +238,6 @@ function selectProxyTab(key, btn) {
         el.classList.remove('active');
     });
     var target = document.getElementById('proxyTab_' + key);
-    if (target) { target.style.display = 'block'; }
-    btn.classList.add('active');
-}
-
-function selectFwTab(key, btn) {
-    document.querySelectorAll('.fw-tab-content').forEach(function(el) { el.style.display = 'none'; });
-    btn.closest('.tabs-nav').querySelectorAll('.tab-btn').forEach(function(el) {
-        el.classList.remove('active');
-    });
-    var target = document.getElementById('fwTab_' + key);
     if (target) { target.style.display = 'block'; }
     btn.classList.add('active');
 }

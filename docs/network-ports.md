@@ -64,12 +64,23 @@ On the PBX portal at **PBX Settings → PJSIP & Net**:
 
 ## 4. The Firewall page
 
-**Security → Firewall** holds these rules in the portal, common to every card or per card; see
-[Security → Firewall](security.md#firewall). The recipes below are for servers without it.
+**Security → Firewall** is the single interactive manager for local host rules in the portal,
+common to every card or per card; see [Security → Firewall](security.md#firewall).
+Saving a SIP transport (**PBX → Transports**) or changing the **Portal HTTPS Port**
+(**Network → Reverse Proxy**) updates host firewall rules automatically.
+
+To see the **live effective port and NAT requirements** for your current transports, RTP range,
+T.38 UDPTL range, and portal HTTPS port (for upstream routers, NAT, or cloud security groups),
+check **Network → Reverse Proxy → Upstream Firewall & NAT Port Requirements**.
 
 ---
 
-## 5. Production Firewall Recipes
+## 5. Default Bootstrap Firewall Recipes
+
+> **Note:** The static examples below are **default-port bootstrap recipes** for fresh manual
+> installations without the portal Firewall manager. They do **not** reflect customized SIP
+> transports, custom RTP/UDPTL ranges, interface zones, or source restrictions — do not run them
+> blindly on an already configured production host.
 
 ### A. UFW (Ubuntu / Debian)
 ```bash
