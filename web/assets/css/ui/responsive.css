@@ -143,6 +143,12 @@
         flex-wrap: wrap;
     }
 
+    .header-call-timer {
+        height: var(--topbar-control-size);
+        padding: 0 8px;
+        font-size: 0.8214rem;
+    }
+
     .header-quick-dial-input {
         width: 100%;
         min-width: 0;

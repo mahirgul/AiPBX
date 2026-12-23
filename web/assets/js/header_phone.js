@@ -66,6 +66,19 @@ function updateHeaderPhoneModeUI() {
     }
 }
 
+function getHeaderBreakDisplayLabel(selectEl, rawReason, explicitLabel) {
+    if (explicitLabel) return explicitLabel;
+    if (selectEl && rawReason) {
+        const opts = selectEl.options || [];
+        for (let i = 0; i < opts.length; i++) {
+            if (opts[i].value === rawReason) {
+                return String(opts[i].textContent || rawReason).replace(/^\S+\s+/, "");
+            }
+        }
+    }
+    return rawReason;
+}
+
 function handleHeaderBreakChange(reason) {
     if (!reason || reason === "") {
         UIHelper.ccPost('unpause')
@@ -83,10 +96,12 @@ function handleHeaderBreakChange(reason) {
             syncHeaderBreakStatus();
         });
     } else {
+        const selectEl = document.getElementById("header-break-select");
         UIHelper.ccPost('pause', { reason: reason })
         .then(data => {
             if (data.success) {
-                if (window.notify) window.notify.warning(__("js.phone.break_started", reason));
+                const label = getHeaderBreakDisplayLabel(selectEl, reason, data.reason_label || "");
+                if (window.notify) window.notify.warning(__("js.phone.break_started", label));
                 if (typeof refreshAgentState === "function") refreshAgentState();
             } else {
                 if (window.notify) window.notify.error(data.error || __('js.phone.err_break'));
@@ -105,14 +120,14 @@ var _syncHeaderBreakStatusQueued = false;
 var _headerBreakStatusHealthy = false;
 
 /** The pill shows the chosen option's icon and name (only the icon on a phone). */
-function showHeaderBreak(selectEl, paused, reason) {
+function showHeaderBreak(selectEl, paused, reason, label) {
     const opt = selectEl.options[selectEl.selectedIndex];
     const known = opt && (!paused || opt.value === reason);
     const emoji = document.getElementById("header-break-emoji");
     const text = document.getElementById("header-break-text");
     const pill = document.getElementById("header-break-pill");
     if (emoji) emoji.textContent = known ? (opt.dataset.emoji || "⏸️") : "⏸️";
-    if (text) text.textContent = known ? opt.textContent.replace(/^\S+\s+/, "") : reason;
+    if (text) text.textContent = known ? opt.textContent.replace(/^\S+\s+/, "") : (label || reason);
     if (pill) pill.classList.toggle("is-paused", paused);
 }
 
@@ -120,8 +135,9 @@ function updateHeaderBreakStatus(data) {
     const selectEl = document.getElementById("header-break-select");
     if (!selectEl) return;
     const reason = data.is_paused && data.pause_reason ? data.pause_reason : "";
+    const label = data.is_paused && data.pause_reason_label ? data.pause_reason_label : "";
     selectEl.value = reason;
-    showHeaderBreak(selectEl, !!data.is_paused, reason);
+    showHeaderBreak(selectEl, !!data.is_paused, reason, label);
 }
 
 function syncHeaderBreakStatus() {
@@ -302,28 +318,121 @@ function hideIncomingCallBanner() {
     }
 }
 
+const HEADER_PHONE_CALL_STATES = ["incoming", "calling", "ringing", "in_call", "in_call_pbx"];
+var headerCallConnectedAt = null;
+var headerCallTimerInterval = null;
+
+function formatHeaderCallDuration(totalSeconds) {
+    const sec = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+    const hrs = Math.floor(sec / 3600);
+    const mins = Math.floor((sec % 3600) / 60);
+    const rem = sec % 60;
+    const pad = (n) => String(n).padStart(2, "0");
+    return hrs > 0 ? (pad(hrs) + ":" + pad(mins) + ":" + pad(rem)) : (pad(mins) + ":" + pad(rem));
+}
+window.formatHeaderCallDuration = formatHeaderCallDuration;
+
+function updateHeaderCallTimerDisplay() {
+    const el = document.getElementById("header-call-timer");
+    if (!el) return;
+    if (headerCallConnectedAt !== null) {
+        const elapsed = Math.max(0, Math.floor((Date.now() - headerCallConnectedAt) / 1000));
+        el.textContent = formatHeaderCallDuration(elapsed);
+        if (el.classList) el.classList.add("is-live");
+    } else {
+        el.textContent = "00:00";
+        if (el.classList) el.classList.remove("is-live");
+    }
+}
+
+function startHeaderCallTimer() {
+    if (headerCallConnectedAt === null) {
+        headerCallConnectedAt = Date.now();
+    }
+    updateHeaderCallTimerDisplay();
+    if (!headerCallTimerInterval) {
+        headerCallTimerInterval = setInterval(updateHeaderCallTimerDisplay, 1000);
+    }
+}
+
+function stopHeaderCallTimer() {
+    if (headerCallTimerInterval) {
+        clearInterval(headerCallTimerInterval);
+        headerCallTimerInterval = null;
+    }
+    headerCallConnectedAt = null;
+    updateHeaderCallTimerDisplay();
+}
+
+function headerHasLiveWebRtcSession() {
+    const consulting = typeof headerConsult !== "undefined" && !!headerConsult;
+    const liveSess = typeof headerJsSipSession !== "undefined" && !!headerJsSipSession
+        && (typeof headerJsSipSession.isEnded !== "function" || !headerJsSipSession.isEnded());
+    return consulting || liveSess;
+}
+window.headerHasLiveWebRtcSession = headerHasLiveWebRtcSession;
+
+function headerHasActiveCall() {
+    if (headerHasLiveWebRtcSession()) return true;
+    if (typeof _headerCallRinging !== "undefined" && _headerCallRinging) return true;
+    return headerPhoneCurrentState === "in_call_pbx";
+}
+window.headerHasActiveCall = headerHasActiveCall;
+
+function headerEffectiveCallState() {
+    if (typeof headerConsult !== "undefined" && headerConsult) return "in_call";
+    if (typeof headerJsSipSession !== "undefined" && headerJsSipSession
+        && (typeof headerJsSipSession.isEnded !== "function" || !headerJsSipSession.isEnded())) {
+        if (typeof _headerCallRinging !== "undefined" && _headerCallRinging) return "incoming";
+        if (typeof headerJsSipSession.isEstablished === "function" && headerJsSipSession.isEstablished()) return "in_call";
+        if (HEADER_PHONE_CALL_STATES.includes(headerPhoneCurrentState)) return headerPhoneCurrentState;
+        return headerJsSipSession.direction === "incoming" ? "incoming" : "calling";
+    }
+    if (headerPhoneCurrentState === "in_call_pbx") return "in_call_pbx";
+    return null;
+}
+
+function applyHeaderCallControlsVisibility(state) {
+    const idleCtrls = document.getElementById("header-idle-controls");
+    const incomingCtrls = document.getElementById("header-incoming-controls");
+    const activeCtrls = document.getElementById("header-active-controls");
+
+    const isInCallState = HEADER_PHONE_CALL_STATES.includes(state);
+    const drawerCallBtn = document.getElementById("header-phone-drawer-call")
+        || (typeof document.querySelector === "function" ? document.querySelector(".header-phone-drawer-call") : null);
+    if (drawerCallBtn) {
+        drawerCallBtn.style.display = isInCallState ? "none" : "";
+    }
+
+    if (state === "incoming") {
+        if (idleCtrls) idleCtrls.style.display = "none";
+        if (incomingCtrls) incomingCtrls.style.display = "flex";
+        if (activeCtrls) activeCtrls.style.display = "none";
+    } else if (["calling", "ringing", "in_call", "in_call_pbx"].includes(state)) {
+        if (idleCtrls) idleCtrls.style.display = "none";
+        if (incomingCtrls) incomingCtrls.style.display = "none";
+        if (activeCtrls) activeCtrls.style.display = "flex";
+    } else {
+        if (idleCtrls) idleCtrls.style.display = "flex";
+        if (incomingCtrls) incomingCtrls.style.display = "none";
+        if (activeCtrls) activeCtrls.style.display = "none";
+    }
+}
+
+function syncHeaderCallControls() {
+    const liveState = headerEffectiveCallState();
+    if (!liveState) return;
+    applyHeaderCallControlsVisibility(liveState);
+    if (liveState === "in_call" || liveState === "in_call_pbx") {
+        startHeaderCallTimer();
+    } else {
+        updateHeaderCallTimerDisplay();
+    }
+}
+window.syncHeaderCallControls = syncHeaderCallControls;
+
 // state: ready | connecting | offline | online | incoming | calling | ringing | in_call | in_call_pbx
 function updateHeaderPhoneStatus(state, color, detail) {
-    headerPhoneCurrentState = state;
-    const text = __("js.phone.st_" + state) + (detail ? ": " + detail : "");
-    const stateEl = document.getElementById("header-phone-state");
-    if (stateEl) {
-        stateEl.textContent = text;
-        stateEl.style.color = color;
-    }
-
-    const textEl = document.getElementById("header-status-text");
-    const dotEl = document.getElementById("header-status-dot");
-    const pillEl = document.getElementById("header-phone-status-pill");
-
-    const ext = window.CURRENT_USER_EXT || "3000";
-    if (textEl) textEl.textContent = ext;
-    if (dotEl) dotEl.style.background = color || "var(--text-muted)";
-    if (pillEl) {
-        pillEl.style.borderColor = color ? color : "var(--border-color)";
-        pillEl.title = __("js.phone.status") + ": " + text;
-    }
-
     const myPhoneWebrtc = document.getElementById("my-phone-webrtc-text");
     const myPhoneWebrtcPill = document.getElementById("my-phone-webrtc-pill");
     if (myPhoneWebrtc || myPhoneWebrtcPill) {
@@ -353,29 +462,42 @@ function updateHeaderPhoneStatus(state, color, detail) {
         }
     }
 
-    // Switch Header Call Control Groups
-    const idleCtrls = document.getElementById("header-idle-controls");
-    const incomingCtrls = document.getElementById("header-incoming-controls");
-    const activeCtrls = document.getElementById("header-active-controls");
-
-    const isInCallState = ["incoming", "calling", "ringing", "in_call", "in_call_pbx"].includes(state);
-    const drawerCallBtn = document.getElementById("header-phone-drawer-call") || document.querySelector(".header-phone-drawer-call");
-    if (drawerCallBtn) {
-        drawerCallBtn.style.display = isInCallState ? "none" : "";
+    const isCallState = HEADER_PHONE_CALL_STATES.includes(state);
+    // Never let background SIP re-registration or WebSocket reconnect events
+    // overwrite active call controls while a call is still in progress (#264).
+    if (!isCallState && headerHasActiveCall()) {
+        syncHeaderCallControls();
+        return;
     }
 
-    if (state === "incoming") {
-        if (idleCtrls) idleCtrls.style.display = "none";
-        if (incomingCtrls) incomingCtrls.style.display = "flex";
-        if (activeCtrls) activeCtrls.style.display = "none";
-    } else if (["calling", "ringing", "in_call", "in_call_pbx"].includes(state)) {
-        if (idleCtrls) idleCtrls.style.display = "none";
-        if (incomingCtrls) incomingCtrls.style.display = "none";
-        if (activeCtrls) activeCtrls.style.display = "flex";
-    } else {
-        if (idleCtrls) idleCtrls.style.display = "flex";
-        if (incomingCtrls) incomingCtrls.style.display = "none";
-        if (activeCtrls) activeCtrls.style.display = "none";
+    headerPhoneCurrentState = state;
+    const text = __("js.phone.st_" + state) + (detail ? ": " + detail : "");
+    const stateEl = document.getElementById("header-phone-state");
+    if (stateEl) {
+        stateEl.textContent = text;
+        stateEl.style.color = color;
+    }
+
+    const textEl = document.getElementById("header-status-text");
+    const dotEl = document.getElementById("header-status-dot");
+    const pillEl = document.getElementById("header-phone-status-pill");
+
+    const ext = window.CURRENT_USER_EXT || "3000";
+    if (textEl) textEl.textContent = ext;
+    if (dotEl) dotEl.style.background = color || "var(--text-muted)";
+    if (pillEl) {
+        pillEl.style.borderColor = color ? color : "var(--border-color)";
+        pillEl.title = __("js.phone.status") + ": " + text;
+    }
+
+    applyHeaderCallControlsVisibility(state);
+
+    if (state === "in_call" || state === "in_call_pbx") {
+        startHeaderCallTimer();
+    } else if (state === "calling" || state === "ringing") {
+        updateHeaderCallTimerDisplay();
+    } else if (!isCallState) {
+        stopHeaderCallTimer();
     }
 }
 
@@ -384,21 +506,23 @@ function headerPhoneResetUI() {
         headerStopLocalAudioTracks(headerJsSipSession);
     }
     headerJsSipSession = null;
-    headerConsultClear();
-    headerSetHoldBusy(false);
-    setTimeout(headerPhoneCallStateChanged, 0);
-    headerHideVideo();
+    if (typeof headerConsultClear === "function") headerConsultClear();
+    if (typeof headerSetHoldBusy === "function") headerSetHoldBusy(false);
+    if (typeof headerPhoneCallStateChanged === "function") setTimeout(headerPhoneCallStateChanged, 0);
+    if (typeof headerHideVideo === "function") headerHideVideo();
     headerIncomingVideo = false;
     const answerVideoBtn = document.getElementById("header-answer-video-btn");
     if (answerVideoBtn) answerVideoBtn.style.display = "none";
     headerIsOnHold = false;
     _headerCallRinging = false;
-    stopRingtone();
-    stopRingback();
-    clearDesktopNotification();
-    stopTitleBlink();
+    headerPhoneCurrentState = "ready";
+    stopHeaderCallTimer();
+    if (typeof stopRingtone === "function") stopRingtone();
+    if (typeof stopRingback === "function") stopRingback();
+    if (typeof clearDesktopNotification === "function") clearDesktopNotification();
+    if (typeof stopTitleBlink === "function") stopTitleBlink();
     hideIncomingCallBanner();
-    updateHoldButtonUI(false);
+    if (typeof updateHoldButtonUI === "function") updateHoldButtonUI(false);
     updateHeaderPhoneStatus(headerSipRegistered ? "online" : "ready", headerSipRegistered ? "var(--success)" : "var(--text-muted)");
     headerPhoneClear();
 }
@@ -418,10 +542,21 @@ document.addEventListener("DOMContentLoaded", () => {
         document.addEventListener('visibilitychange', syncHeaderBreakStatus);
         document.addEventListener('spa:pageLoaded', syncHeaderBreakStatus);
     }
+    document.addEventListener('spa:pageLoaded', syncHeaderCallControls);
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) syncHeaderCallControls();
+    });
     initHeaderWebRTCPhone();
     applyRingVolume();
     applySavedSpeakerDevice();
     syncAgentAutoLogin();
+});
+
+window.addEventListener("beforeunload", function(e) {
+    if (headerHasLiveWebRtcSession()) {
+        e.preventDefault();
+        e.returnValue = "";
+    }
 });
 
 document.addEventListener("click", function(e) {

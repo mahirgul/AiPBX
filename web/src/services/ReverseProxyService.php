@@ -9,7 +9,7 @@ require_once __DIR__ . '/PqcService.php';
 /**
  * Service for Reverse Proxy management, client IP resolution behind trusted proxies,
  * live reverse proxy configuration generation (Nginx, Caddy, Traefik, HAProxy, Apache),
- * and network ports & firewall rule generation.
+ * and dynamic upstream firewall & NAT port requirements.
  */
 final class ReverseProxyService
 {
@@ -500,6 +500,31 @@ final class ReverseProxyService
     }
 
     /**
+     * Configured RTP / SRTP media port range (default 10000-12999, matching rtp.conf).
+     *
+     * @param array{0: int, 1: int}|null $override
+     * @return array{0: int, 1: int}
+     */
+    public static function rtpRange(?array $override = null): array
+    {
+        if ($override !== null) {
+            $start = $override[0];
+            $end = $override[1];
+        } else {
+            try {
+                $start = (int) getSystemSetting('rtp_start', '10000');
+                $end = (int) getSystemSetting('rtp_end', '12999');
+            } catch (\Throwable $e) {
+                return [10000, 12999];
+            }
+        }
+        if ($start < 1024 || $start > 65534 || $end < 1025 || $end > 65535 || $end <= $start) {
+            return [10000, 12999];
+        }
+        return [$start, $end];
+    }
+
+    /**
      * Configured T.38 UDPTL port range (default 4100-4999).
      *
      * @param array{0: int, 1: int}|null $override
@@ -525,10 +550,12 @@ final class ReverseProxyService
     }
 
     /**
-     * Complete network ports matrix for AiPBX.
+     * Effective SIP transport rows derived from built-in pjsipsettings and active custom pbx_transports.
      *
-     * @param ?int $portalPort the portal's own HTTPS port when it is not 443
-     * @param array{0: int, 1: int}|null $udptlRange optional T.38 UDPTL range override
+     * @param array{
+     *   builtin?: list<array{key: string, name: string, protocol: string, bind_addr: string, port: int, enabled: bool}>,
+     *   custom?: list<array<string, mixed>>
+     * }|null $override
      * @return list<array{
      *   port: string,
      *   proto: string,
@@ -538,33 +565,177 @@ final class ReverseProxyService
      *   description: string
      * }>
      */
-    public static function portsMatrix(?int $portalPort = null, ?array $udptlRange = null): array
+    private static function effectiveSipPortRows(?array $override = null): array
     {
-        [$udptlStart, $udptlEnd] = self::udptlRange($udptlRange);
-        $ports = [
-            [
-                'port' => '5060',
+        $builtin = [];
+        $custom = [];
+        if ($override !== null) {
+            $builtin = $override['builtin'] ?? [];
+            $custom = $override['custom'] ?? [];
+        } else {
+            try {
+                require_once __DIR__ . '/TransportService.php';
+                $builtin = TransportService::builtin();
+                $custom = TransportService::custom();
+            } catch (\Throwable $e) {
+                $builtin = [];
+                $custom = [];
+            }
+        }
+
+        if ($builtin === []) {
+            $udpFallback = max(1, min(65535, (int) getSystemSetting('pjsip_udp_port', '5060')));
+            $tlsFallback = max(1, min(65535, (int) getSystemSetting('pjsip_tls_port', '5061')));
+            $builtin = [
+                ['key' => 'udp', 'name' => 'transport-udp', 'protocol' => 'udp', 'bind_addr' => '0.0.0.0', 'port' => $udpFallback, 'enabled' => true],
+                ['key' => 'tcp', 'name' => 'transport-tcp', 'protocol' => 'tcp', 'bind_addr' => '0.0.0.0', 'port' => $udpFallback, 'enabled' => true],
+                ['key' => 'tls', 'name' => 'transport-tls', 'protocol' => 'tls', 'bind_addr' => '0.0.0.0', 'port' => $tlsFallback, 'enabled' => true],
+            ];
+        }
+
+        $byKey = [];
+        foreach ($builtin as $b) {
+            $k = (string) $b['key'];
+            if (in_array($k, ['udp', 'tcp', 'tls'], true)) {
+                $port = (int) $b['port'];
+                if ($port <= 0) {
+                    $port = ($k === 'tls') ? 5061 : 5060;
+                }
+                $byKey[$k] = [
+                    'port' => $port,
+                    'enabled' => (bool) $b['enabled'],
+                    'bind_addr' => trim((string) $b['bind_addr']) ?: '0.0.0.0',
+                ];
+            }
+        }
+
+        $rows = [];
+        $udp = $byKey['udp'] ?? ['port' => 5060, 'enabled' => true, 'bind_addr' => '0.0.0.0'];
+        $tcp = $byKey['tcp'] ?? ['port' => 5060, 'enabled' => false, 'bind_addr' => '0.0.0.0'];
+        $tls = $byKey['tls'] ?? ['port' => 5061, 'enabled' => false, 'bind_addr' => '0.0.0.0'];
+
+        if ($udp['enabled'] && $tcp['enabled'] && $udp['port'] === $tcp['port']) {
+            $rows[] = [
+                'port' => (string) $udp['port'],
                 'proto' => 'UDP / TCP',
                 'service' => 'SIP Signaling',
                 'scope' => 'Public / LAN',
                 'bypass' => true,
-                'description' => 'Standard SIP phone signaling, PBX trunks, and softphone registrations.',
-            ],
-            [
-                'port' => '5061',
+                'description' => 'Configured SIP phone signaling, PBX trunks, and softphone registrations (PBX → Transports).',
+            ];
+        } else {
+            if ($udp['enabled']) {
+                $rows[] = [
+                    'port' => (string) $udp['port'],
+                    'proto' => 'UDP',
+                    'service' => 'SIP Signaling (UDP)',
+                    'scope' => 'Public / LAN',
+                    'bypass' => true,
+                    'description' => 'Configured built-in SIP UDP listener (PBX → Transports). Must route directly.',
+                ];
+            }
+            if ($tcp['enabled']) {
+                $rows[] = [
+                    'port' => (string) $tcp['port'],
+                    'proto' => 'TCP',
+                    'service' => 'SIP Signaling (TCP)',
+                    'scope' => 'Public / LAN',
+                    'bypass' => true,
+                    'description' => 'Configured built-in SIP TCP listener (PBX → Transports). Must route directly.',
+                ];
+            }
+        }
+
+        if ($tls['enabled']) {
+            $rows[] = [
+                'port' => (string) $tls['port'],
                 'proto' => 'TCP',
                 'service' => 'SIP-TLS Signaling',
                 'scope' => 'Public / LAN',
                 'bypass' => true,
-                'description' => 'Secure encrypted SIP signaling via TLS.',
-            ],
+                'description' => 'Configured encrypted SIP signaling via TLS (PBX → Transports).',
+            ];
+        }
+
+        foreach ($custom as $c) {
+            if (empty($c['is_active'])) {
+                continue;
+            }
+            $name = trim((string) ($c['name'] ?? ''));
+            $protocol = strtolower(trim((string) ($c['protocol'] ?? '')));
+            $port = (int) ($c['port'] ?? 0);
+            if ($name === '' || !in_array($protocol, ['udp', 'tcp', 'tls'], true) || $port < 1 || $port > 65535) {
+                continue;
+            }
+            $bindAddr = trim((string) ($c['bind_addr'] ?? '')) ?: '0.0.0.0';
+            $protoLabel = ($protocol === 'udp') ? 'UDP' : 'TCP';
+            $svcLabel = ($protocol === 'tls' ? 'SIP-TLS' : 'SIP') . " ({$name})";
+            $rows[] = [
+                'port' => (string) $port,
+                'proto' => $protoLabel,
+                'service' => $svcLabel,
+                'scope' => 'Public / LAN',
+                'bypass' => true,
+                'description' => sprintf(
+                    'Custom %s SIP transport "%s" on %s:%d (PBX → Transports). Must route directly.',
+                    strtoupper($protocol),
+                    $name,
+                    $bindAddr,
+                    $port
+                ),
+            ];
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Dynamic upstream firewall & NAT port requirements matrix for AiPBX.
+     *
+     * Reflects live configured built-in/custom SIP transports, RTP media range,
+     * T.38 UDPTL range, and configured portal HTTPS port.
+     *
+     * @param ?int $portalPort the portal's own HTTPS port when it is not 443 (null = read configured setting)
+     * @param array{0: int, 1: int}|null $udptlRange optional T.38 UDPTL range override
+     * @param array{0: int, 1: int}|null $rtpRange optional RTP range override
+     * @param array{
+     *   builtin?: list<array{key: string, name: string, protocol: string, bind_addr: string, port: int, enabled: bool}>,
+     *   custom?: list<array<string, mixed>>
+     * }|null $transports optional transport list override for testing
+     * @return list<array{
+     *   port: string,
+     *   proto: string,
+     *   service: string,
+     *   scope: string,
+     *   bypass: bool,
+     *   description: string
+     * }>
+     */
+    public static function portsMatrix(
+        ?int $portalPort = null,
+        ?array $udptlRange = null,
+        ?array $rtpRange = null,
+        ?array $transports = null
+    ): array {
+        if ($portalPort === null) {
+            $portalPort = self::getSettings()['portal_port'];
+        }
+        [$rtpStart, $rtpEnd] = self::rtpRange($rtpRange);
+        [$udptlStart, $udptlEnd] = self::udptlRange($udptlRange);
+        $stunPort = (defined('STUN_PORT') && is_numeric(STUN_PORT)) ? (int) STUN_PORT : 3478;
+        $turnsPort = (defined('TURN_TLS_PORT') && is_numeric(TURN_TLS_PORT)) ? (int) TURN_TLS_PORT : 5349;
+        $wssPort = max(1, min(65535, (int) getSystemSetting('pjsip_wss_port', '8089')));
+        $hepPort = max(1, min(65535, (int) getSystemSetting('sip_capture_hep_port', '9061')));
+
+        $ports = [
+            ...self::effectiveSipPortRows($transports),
             [
-                'port' => '10000-20000',
+                'port' => "{$rtpStart}-{$rtpEnd}",
                 'proto' => 'UDP',
                 'service' => 'RTP / SRTP Media',
                 'scope' => 'Public / LAN',
                 'bypass' => true,
-                'description' => 'Real-time Transport Protocol streams for two-way audio and video calls.',
+                'description' => 'Configured Real-time Transport Protocol streams for two-way audio and video calls (PBX Settings → RTP).',
             ],
             [
                 'port' => "{$udptlStart}-{$udptlEnd}",
@@ -590,7 +761,7 @@ final class ReverseProxyService
                 'bypass' => false,
                 'description' => 'Encrypted Web portal, REST API endpoints, and WebSocket proxying.',
             ],
-            ...($portalPort !== null && $portalPort !== 443 ? [[
+            ...($portalPort !== 443 ? [[
                 'port' => (string) $portalPort,
                 'proto' => 'TCP',
                 'service' => 'HTTPS Web Portal (configured port)',
@@ -599,7 +770,7 @@ final class ReverseProxyService
                 'description' => 'The portal HTTPS port set on this page. It is served in addition to 443, which stays open for SIP-TLS, TURNS and the ALPN multiplexer.',
             ]] : []),
             [
-                'port' => '8089',
+                'port' => (string) $wssPort,
                 'proto' => 'TCP',
                 'service' => 'Asterisk WSS (WebRTC)',
                 'scope' => 'Localhost (127.0.0.1)',
@@ -615,7 +786,7 @@ final class ReverseProxyService
                 'description' => 'Behind /ws of the portal. A reverse proxy connects to the portal, not to this port.',
             ],
             [
-                'port' => '3478 / 5349',
+                'port' => "{$stunPort} / {$turnsPort}",
                 'proto' => 'UDP / TCP',
                 'service' => 'STUN / TURNS (coturn)',
                 'scope' => 'Public',
@@ -631,7 +802,7 @@ final class ReverseProxyService
                 'description' => 'Legacy desk phone configuration and firmware downloads.',
             ],
             [
-                'port' => '9061',
+                'port' => (string) $hepPort,
                 'proto' => 'UDP',
                 'service' => 'HEP / Homer SIP Capture',
                 'scope' => 'Internal / Monitoring',
@@ -697,180 +868,6 @@ final class ReverseProxyService
             'resolved_client_ip' => $resolved,
             'proxy_enabled' => $settings['enabled'],
         ];
-    }
-
-    /**
-     * Generate firewall configuration commands.
-     *
-     * @param list<int> $extraPorts additional TCP ports the portal is served on
-     * @param array{0: int, 1: int}|null $udptlRange optional T.38 UDPTL range override
-     */
-    public static function generateFirewallCommands(string $tool = 'ufw', array $extraPorts = [], ?array $udptlRange = null): string
-    {
-        $extra = [];
-        foreach ($extraPorts as $extraPort) {
-            $extraPort = (int) $extraPort;
-            if ($extraPort > 0 && $extraPort <= 65535 && $extraPort !== 443) {
-                $extra[$extraPort] = $extraPort;
-            }
-        }
-        ksort($extra);
-        $udptl = self::udptlRange($udptlRange);
-        return match ($tool) {
-            'iptables' => self::generateIptablesRules(array_values($extra), $udptl),
-            'firewalld' => self::generateFirewalldRules(array_values($extra), $udptl),
-            default => self::generateUfwRules(array_values($extra), $udptl),
-        };
-    }
-
-    /**
-     * @param list<int> $extra
-     * @param array{0: int, 1: int} $udptl
-     */
-    private static function generateUfwRules(array $extra = [], array $udptl = [4100, 4999]): string
-    {
-        $extraRules = '';
-        foreach ($extra as $port) {
-            $extraRules .= "ufw allow {$port}/tcp comment 'AiPBX portal HTTPS (configured port)'\n";
-        }
-        [$udptlStart, $udptlEnd] = $udptl;
-        return <<<BASH
-#!/usr/bin/env bash
-# AiPBX UFW Firewall Rules Setup
-# Run with root privileges
-
-set -euo pipefail
-
-# 1. Reset or set baseline defaults
-ufw default deny incoming
-ufw default allow outgoing
-
-# 2. Management & Web
-ufw allow 22/tcp comment 'SSH Access'
-ufw allow 80/tcp comment 'AiPBX Web Portal / HTTP-01'
-ufw allow 443/tcp comment 'AiPBX Web Portal / HTTPS'
-{$extraRules}
-# 3. VoIP Signaling (MUST route directly to server)
-ufw allow 5060/udp comment 'SIP Signaling UDP'
-ufw allow 5060/tcp comment 'SIP Signaling TCP'
-ufw allow 5061/tcp comment 'SIP-TLS Signaling TCP'
-
-# 4. RTP Audio / Video & T.38 Fax Media Ranges (Direct UDP)
-ufw allow 10000:20000/udp comment 'AiPBX RTP Media Streams'
-ufw allow {$udptlStart}:{$udptlEnd}/udp comment 'AiPBX T.38 Fax (UDPTL)'
-
-# 5. WebRTC STUN / TURNS Relay
-ufw allow 3478/udp comment 'STUN / TURN UDP'
-ufw allow 3478/tcp comment 'STUN / TURN TCP'
-ufw allow 5349/tcp comment 'TURNS TLS'
-
-# 6. Internal Desk Phone Provisioning (Restrict to local subnet if desired)
-# ufw allow from 192.168.1.0/24 to any port 69 proto udp comment 'TFTP Phone Provisioning'
-
-# Enable firewall
-ufw --force enable
-ufw status verbose
-BASH;
-    }
-
-    /**
-     * @param list<int> $extra
-     * @param array{0: int, 1: int} $udptl
-     */
-    private static function generateFirewalldRules(array $extra = [], array $udptl = [4100, 4999]): string
-    {
-        $extraRules = '';
-        foreach ($extra as $port) {
-            $extraRules .= "firewall-cmd --permanent --add-port={$port}/tcp\n";
-        }
-        [$udptlStart, $udptlEnd] = $udptl;
-        return <<<BASH
-#!/usr/bin/env bash
-# AiPBX firewalld Rules Setup (RHEL, Rocky, AlmaLinux, Fedora)
-# Run with root privileges
-
-set -euo pipefail
-
-# Standard Web & Management
-firewall-cmd --permanent --add-service=ssh
-firewall-cmd --permanent --add-service=http
-firewall-cmd --permanent --add-service=https
-{$extraRules}
-# VoIP Signaling & Media (MUST bypass reverse proxy)
-firewall-cmd --permanent --add-port=5060/udp
-firewall-cmd --permanent --add-port=5060/tcp
-firewall-cmd --permanent --add-port=5061/tcp
-firewall-cmd --permanent --add-port=10000-20000/udp
-firewall-cmd --permanent --add-port={$udptlStart}-{$udptlEnd}/udp
-
-# WebRTC STUN / TURN
-firewall-cmd --permanent --add-port=3478/udp
-firewall-cmd --permanent --add-port=3478/tcp
-firewall-cmd --permanent --add-port=5349/tcp
-
-# Reload rules
-firewall-cmd --reload
-firewall-cmd --list-all
-BASH;
-    }
-
-    /**
-     * @param list<int> $extra
-     * @param array{0: int, 1: int} $udptl
-     */
-    private static function generateIptablesRules(array $extra = [], array $udptl = [4100, 4999]): string
-    {
-        $extraRules = '';
-        foreach ($extra as $port) {
-            $extraRules .= "iptables -A INPUT -p tcp --dport {$port} -j ACCEPT\n";
-        }
-        [$udptlStart, $udptlEnd] = $udptl;
-        return <<<BASH
-#!/usr/bin/env bash
-# AiPBX iptables Stateful Firewall Rules
-# Run with root privileges
-
-set -euo pipefail
-
-# Flush existing rules
-iptables -F
-iptables -X
-iptables -t nat -F
-iptables -t nat -X
-
-# Default policies
-iptables -P INPUT DROP
-iptables -P FORWARD DROP
-iptables -P OUTPUT ACCEPT
-
-# Allow loopback
-iptables -A INPUT -i lo -j ACCEPT
-
-# Allow established and related connections
-iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
-
-# SSH, HTTP, HTTPS
-iptables -A INPUT -p tcp --dport 22 -j ACCEPT
-iptables -A INPUT -p tcp --dport 80 -j ACCEPT
-iptables -A INPUT -p tcp --dport 443 -j ACCEPT
-{$extraRules}
-# SIP Signaling (Direct)
-iptables -A INPUT -p udp --dport 5060 -j ACCEPT
-iptables -A INPUT -p tcp --dport 5060 -j ACCEPT
-iptables -A INPUT -p tcp --dport 5061 -j ACCEPT
-
-# RTP Audio / Video & T.38 Fax Media Streams (Direct UDP)
-iptables -A INPUT -p udp --dport 10000:20000 -j ACCEPT
-iptables -A INPUT -p udp --dport {$udptlStart}:{$udptlEnd} -j ACCEPT
-
-# WebRTC STUN/TURN & WSS
-iptables -A INPUT -p udp --dport 3478 -j ACCEPT
-iptables -A INPUT -p tcp --dport 3478 -j ACCEPT
-iptables -A INPUT -p tcp --dport 5349 -j ACCEPT
-
-# ICMP ping
-iptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT
-BASH;
     }
 
     /**

@@ -18,7 +18,7 @@ $content = (string) ($content ?? '');
     <div class="u-d-flex u-jc-space-between u-ai-center u-wrap u-gap-12 u-mb-12">
         <div class="u-d-flex u-ai-center u-gap-8 u-wrap">
             <label for="customConfigSelect" class="form-label u-m-0 u-fw-600"><i class="fas fa-folder-open u-primary"></i> <?php echo h(t('custom_configs.files_title')); ?>:</label>
-            <select id="customConfigSelect" class="form-control form-control-sm u-w-auto u-mono" onchange="window.location='/custom-configs?file=' + encodeURIComponent(this.value)">
+            <select id="customConfigSelect" class="form-control form-control-sm u-w-auto u-mono" onchange="var u='/custom-configs?file=' + encodeURIComponent(this.value);if(window.loadSPAPage){window.loadSPAPage(u,true);}else{window.location=u;}">
                 <?php foreach ($files as $key => $f): ?>
                     <option value="<?php echo h($key); ?>"<?php echo $key === $selected ? ' selected' : ''; ?>>
                         <?php echo h($f['filename'] . (!empty($f['has_content']) ? ' (' . t('custom_configs.badge_modified') . ')' : '')); ?>

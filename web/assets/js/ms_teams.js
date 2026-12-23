@@ -62,7 +62,8 @@ function submitMappingForm(e) {
         btn.disabled = false;
         btn.innerHTML = '<i class="fas fa-save"></i> ' + window.MS_TEAMS_I18N.btn_save;
         if (data.success) {
-            window.location.href = '/ms-teams?tab=users';
+            if (typeof window.loadSPAPage === 'function') window.loadSPAPage('/ms-teams?tab=users', true);
+            else window.location.href = '/ms-teams?tab=users';
         } else {
             setTeamsAlertBox(alertBox, 'alert alert-danger', 'fas fa-exclamation-circle', data.error || data.message || window.MS_TEAMS_I18N.conn_error);
         }

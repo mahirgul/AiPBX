@@ -204,10 +204,15 @@ function ccAgentBreakStatus(PDO $db, string $extension, array $queues): array
     $stmt = $db->prepare("SELECT pause_reason, start_time FROM cc_pause_logs WHERE agent_extension = ? AND status = 'PAUSED' ORDER BY id DESC LIMIT 1");
     $stmt->execute([$extension]);
     $activeBreak = $stmt->fetch(PDO::FETCH_ASSOC);
+    $rawReason = (string) ($activeBreak['pause_reason'] ?? '');
+    $reasonLabel = ($rawReason !== '' && class_exists('PauseReasonRepository'))
+        ? PauseReasonRepository::displayNameForRaw($rawReason)
+        : $rawReason;
     return [
         'in_queue' => $inQueue,
         'is_paused' => $paused || $activeBreak !== false,
-        'pause_reason' => (string) ($activeBreak['pause_reason'] ?? ''),
+        'pause_reason' => $rawReason,
+        'pause_reason_label' => $reasonLabel,
         'pause_start' => $activeBreak['start_time'] ?? null,
     ];
 }

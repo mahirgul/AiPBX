@@ -111,7 +111,7 @@ $canEdit = hasModulePermission('dial_permissions', 'edit');
                 $isSelected = ((int)$g['id'] === (int)$selected_group_id);
                 $isDefault = ((int)$g['id'] === 1);
                 ?>
-                <div style="padding: 12px 14px; border-radius: 10px; border: 1px solid <?php echo $isSelected ? 'var(--primary)' : 'var(--border-color)'; ?>; background: <?php echo $isSelected ? 'rgba(var(--primary-rgb, 2, 132, 199), 0.08)' : 'var(--bg-card)'; ?>; cursor: pointer; transition: all 0.2s;" onclick="location.href='/dial-permissions?group_id=<?php echo $g['id']; ?>'">
+                <div style="padding: 12px 14px; border-radius: 10px; border: 1px solid <?php echo $isSelected ? 'var(--primary)' : 'var(--border-color)'; ?>; background: <?php echo $isSelected ? 'rgba(var(--primary-rgb, 2, 132, 199), 0.08)' : 'var(--bg-card)'; ?>; cursor: pointer; transition: all 0.2s;" onclick="var u='/dial-permissions?group_id=<?php echo (int) $g['id']; ?>';if(window.loadSPAPage){window.loadSPAPage(u,true);}else{location.href=u;}">
                     <div class="u-d-flex u-ai-center u-jc-space-between u-mb-6">
                         <span class="u-fw-700 u-fs-14 u-text-main">
                             <?php echo htmlspecialchars($g['group_name']); ?>

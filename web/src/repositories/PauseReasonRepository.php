@@ -7,20 +7,141 @@ class PauseReasonRepository extends BaseRepository
 {
     protected static string $table = 'cc_pause_reasons';
 
+    /** @var array<string, string> */
+    public const BUILTIN_DEFAULTS = [
+        'break'    => 'Break',
+        'lunch'    => 'Lunch',
+        'meeting'  => 'Meeting',
+        'training' => 'Training',
+    ];
+
+    /**
+     * Presentation-only localized label for a pause reason row.
+     * Unmodified built-in rows translate via pause_reasons.items.<reason_key>;
+     * administrator-defined labels always take priority untouched.
+     *
+     * @param array<string, mixed> $row
+     */
+    public static function displayName(array $row): string
+    {
+        $raw = (string) ($row['name'] ?? '');
+        $key = trim((string) ($row['reason_key'] ?? ''));
+        $isCustom = !empty($row['name_is_custom']);
+        if (!$isCustom && $key !== '' && isset(self::BUILTIN_DEFAULTS[$key])) {
+            return (string) t('pause_reasons.items.' . $key, $raw !== '' ? $raw : self::BUILTIN_DEFAULTS[$key]);
+        }
+        return $raw;
+    }
+
+    /**
+     * Enriches a row with `display_name` while preserving raw `name`.
+     *
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
+    public static function localizeRow(array $row): array
+    {
+        $row['display_name'] = self::displayName($row);
+        return $row;
+    }
+
+    /**
+     * Resolves a localized display label for a raw pause_reason value (from logs,
+     * filters, or active break status) without changing the underlying raw identifier.
+     *
+     * @param array<string, array<string, mixed>>|null $metaMap
+     */
+    public static function displayNameForRaw(string $rawName, ?array $metaMap = null): string
+    {
+        if ($rawName === '') {
+            return '';
+        }
+        try {
+            $map = $metaMap ?? static::mapByName();
+        } catch (\Throwable $e) {
+            return $rawName;
+        }
+        if (isset($map[$rawName])) {
+            return self::displayName($map[$rawName]);
+        }
+        return $rawName;
+    }
+
+    /**
+     * Builds both legacy (`reasons`, `reason_icons`) and localized (`reason_options`)
+     * break reason payloads for Web and mobile APIs.
+     *
+     * @return array{
+     *   reasons: list<string>,
+     *   reason_icons: array<string, string>,
+     *   reason_options: list<array{value: string, reason_key: ?string, label: string, icon: string}>
+     * }
+     */
+    public static function activeReasonPayload(string $fallbackRawSetting = ''): array
+    {
+        $reasons = [];
+        $reasonIcons = [];
+        $reasonOptions = [];
+        try {
+            foreach (static::activeOrdered() as $br) {
+                $rawName = trim((string) ($br['name'] ?? ''));
+                if ($rawName === '') {
+                    continue;
+                }
+                $icon = !empty($br['icon']) ? (string) $br['icon'] : '☕';
+                $label = (string) ($br['display_name'] ?? self::displayName($br));
+                $rawKey = trim((string) ($br['reason_key'] ?? ''));
+                $reasons[] = $rawName;
+                $reasonIcons[$rawName] = $icon;
+                $reasonOptions[] = [
+                    'value' => $rawName,
+                    'reason_key' => $rawKey !== '' ? $rawKey : null,
+                    'label' => $label !== '' ? $label : $rawName,
+                    'icon' => $icon,
+                ];
+            }
+        } catch (\Throwable $e) {
+            $reasons = [];
+            $reasonIcons = [];
+            $reasonOptions = [];
+        }
+
+        if ($reasons === []) {
+            $raw = $fallbackRawSetting !== '' ? $fallbackRawSetting : (string) t('api_cc.default_break_reasons');
+            foreach (array_values(array_filter(array_map('trim', explode(',', $raw)))) as $item) {
+                $reasons[] = $item;
+                $reasonOptions[] = [
+                    'value' => $item,
+                    'reason_key' => null,
+                    'label' => $item,
+                    'icon' => '⏸️',
+                ];
+            }
+        }
+
+        return [
+            'reasons' => $reasons,
+            'reason_icons' => $reasonIcons,
+            'reason_options' => $reasonOptions,
+        ];
+    }
+
     /** @return list<array<string, mixed>> */
     public static function allOrdered(): array
     {
-        return static::db()
+        $rows = static::db()
             ->query('SELECT * FROM cc_pause_reasons ORDER BY sort_order ASC, id ASC')
             ->fetchAll(PDO::FETCH_ASSOC);
+        return array_map([self::class, 'localizeRow'], $rows);
     }
 
     /** @return list<array<string, mixed>> */
     public static function activeOrdered(): array
     {
-        return static::db()
+        $rows = static::db()
             ->query('SELECT * FROM cc_pause_reasons WHERE is_active = 1 ORDER BY sort_order ASC, id ASC')
             ->fetchAll(PDO::FETCH_ASSOC);
+        return array_map([self::class, 'localizeRow'], $rows);
     }
 
     /** @return array<string, array<string, mixed>> */
@@ -55,10 +176,14 @@ class PauseReasonRepository extends BaseRepository
         }
         $db = static::db();
         if ($id > 0) {
-            $stmt = $db->prepare('UPDATE cc_pause_reasons SET code = ?, name = ?, icon = ?, max_minutes = ?, warn_on_exceed = ?, auto_unpause = ?, sort_order = ?, is_active = ? WHERE id = ?');
-            $stmt->execute([$code, $name, $icon, $maxMinutes, $warnOnExceed, $autoUnpause, $sortOrder, $isActive, $id]);
+            $curStmt = $db->prepare('SELECT name, name_is_custom FROM cc_pause_reasons WHERE id = ? LIMIT 1');
+            $curStmt->execute([$id]);
+            $existing = $curStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+            $nameIsCustom = (!empty($existing['name_is_custom']) || $name !== (string) ($existing['name'] ?? '')) ? 1 : 0;
+            $stmt = $db->prepare('UPDATE cc_pause_reasons SET code = ?, name = ?, name_is_custom = ?, icon = ?, max_minutes = ?, warn_on_exceed = ?, auto_unpause = ?, sort_order = ?, is_active = ? WHERE id = ?');
+            $stmt->execute([$code, $name, $nameIsCustom, $icon, $maxMinutes, $warnOnExceed, $autoUnpause, $sortOrder, $isActive, $id]);
         } else {
-            $stmt = $db->prepare('INSERT INTO cc_pause_reasons (code, name, icon, max_minutes, warn_on_exceed, auto_unpause, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+            $stmt = $db->prepare('INSERT INTO cc_pause_reasons (code, reason_key, name, name_is_custom, icon, max_minutes, warn_on_exceed, auto_unpause, sort_order, is_active) VALUES (?, NULL, ?, 1, ?, ?, ?, ?, ?, ?)');
             $stmt->execute([$code, $name, $icon, $maxMinutes, $warnOnExceed, $autoUnpause, $sortOrder, $isActive]);
         }
     }

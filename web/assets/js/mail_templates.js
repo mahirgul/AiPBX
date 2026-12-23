@@ -104,7 +104,9 @@
     [subject, body].forEach(f => f.addEventListener('input', () => { markDirty(); preview(); }));
 
     langSel.addEventListener('change', () => {
-        location.href = '/mail-templates?t=' + encodeURIComponent(key) + '&lang=' + encodeURIComponent(langSel.value);
+        const u = '/mail-templates?t=' + encodeURIComponent(key) + '&lang=' + encodeURIComponent(langSel.value);
+        if (typeof window.loadSPAPage === 'function') window.loadSPAPage(u, true);
+        else location.href = u;
     });
 
     document.getElementById('mailTplSave').addEventListener('click', () => {

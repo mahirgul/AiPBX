@@ -44,16 +44,18 @@ $canView = $canOperate || hasModulePermission('cc_agent', 'view');
 
 if (!$canView || $userExt === '') {
     mobileJson([
-        'success'         => true,
-        'can_operate'     => false,
-        'agent_extension' => $userExt,
-        'is_logged_in'    => false,
-        'is_paused'       => false,
-        'pause_reason'    => null,
-        'pause_duration'  => 0,
-        'queues'          => [],
-        'reasons'         => [],
-        'reason_icons'    => new stdClass(),
+        'success'            => true,
+        'can_operate'        => false,
+        'agent_extension'    => $userExt,
+        'is_logged_in'       => false,
+        'is_paused'          => false,
+        'pause_reason'       => null,
+        'pause_reason_label' => null,
+        'pause_duration'     => 0,
+        'queues'             => [],
+        'reasons'            => [],
+        'reason_icons'       => new stdClass(),
+        'reason_options'     => [],
     ]);
 }
 
@@ -65,27 +67,10 @@ $buildSnapshot = static function (string $message = '') use ($db, $userExt, $can
     $stmt = $db->query("SELECT setting_key, setting_value FROM sys_settings WHERE setting_key IN ('cc_break_reasons')");
     $rawReasons = (string)($stmt->fetchAll(PDO::FETCH_KEY_PAIR)['cc_break_reasons'] ?? '');
 
-    $reasons = [];
-    $reasonIcons = [];
-    if (class_exists('PauseReasonRepository')) {
-        try {
-            foreach (PauseReasonRepository::activeOrdered() as $br) {
-                $bName = trim((string)($br['name'] ?? ''));
-                if ($bName === '') {
-                    continue;
-                }
-                $reasons[] = $bName;
-                $reasonIcons[$bName] = !empty($br['icon']) ? (string)$br['icon'] : '☕';
-            }
-        } catch (Throwable) {
-            $reasons = [];
-            $reasonIcons = [];
-        }
-    }
-    if ($reasons === []) {
-        $fallback = $rawReasons !== '' ? $rawReasons : t('api_cc.default_break_reasons');
-        $reasons = array_values(array_filter(array_map('trim', explode(',', $fallback))));
-    }
+    $reasonPayload = PauseReasonRepository::activeReasonPayload($rawReasons);
+    $reasons = $reasonPayload['reasons'];
+    $reasonIcons = $reasonPayload['reason_icons'];
+    $reasonOptions = $reasonPayload['reason_options'];
 
     $isLoggedIn = false;
     foreach ($qData['queues'] as &$q) {
@@ -106,16 +91,18 @@ $buildSnapshot = static function (string $message = '') use ($db, $userExt, $can
     }
 
     $out = [
-        'success'         => true,
-        'can_operate'     => $canOperate,
-        'agent_extension' => $userExt,
-        'is_logged_in'    => $isLoggedIn,
-        'is_paused'       => !empty($status['is_paused']),
-        'pause_reason'    => $status['pause_reason'] ?? null,
-        'pause_duration'  => $pauseDuration,
-        'queues'          => $qData['queues'],
-        'reasons'         => $reasons,
-        'reason_icons'    => $reasonIcons !== [] ? $reasonIcons : new stdClass(),
+        'success'            => true,
+        'can_operate'        => $canOperate,
+        'agent_extension'    => $userExt,
+        'is_logged_in'       => $isLoggedIn,
+        'is_paused'          => !empty($status['is_paused']),
+        'pause_reason'       => $status['pause_reason'] ?? null,
+        'pause_reason_label' => ($status['pause_reason_label'] ?? '') !== '' ? $status['pause_reason_label'] : null,
+        'pause_duration'     => $pauseDuration,
+        'queues'             => $qData['queues'],
+        'reasons'            => $reasons,
+        'reason_icons'       => $reasonIcons !== [] ? $reasonIcons : new stdClass(),
+        'reason_options'     => $reasonOptions,
     ];
     if ($message !== '') {
         $out['message'] = $message;
@@ -201,7 +188,7 @@ switch ($action) {
             ]);
         } catch (Throwable) {
         }
-        $message = sprintf(t('api_cc.break_started'), $reason);
+        $message = sprintf(t('api_cc.break_started'), PauseReasonRepository::displayNameForRaw($reason));
         break;
 
     case 'unpause':

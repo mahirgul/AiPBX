@@ -27,7 +27,7 @@
                     <td><code class="u-fw-700 u-primary"><?php echo h($r['code']); ?></code></td>
                     <td>
                         <span class="u-fs-18 u-mr-6"><?php echo h(!empty($r['icon']) ? $r['icon'] : '☕'); ?></span>
-                        <strong><?php echo h($r['name']); ?></strong>
+                        <strong><?php echo h((string) ($r['display_name'] ?? $r['name'])); ?></strong>
                         <?php if (!empty($r['max_minutes'])): ?>
                             <span class="badge badge-info u-fs-11 u-ml-6"><?php echo (int) $r['max_minutes']; ?> <?php echo h(t('common.min_short')); ?></span>
                             <?php if (!empty($r['warn_on_exceed'])): ?>

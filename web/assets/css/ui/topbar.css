@@ -25,10 +25,45 @@
     --topbar-control-size: 36px;
 }
 
-:is(.sidebar-toggle-btn, .header-phone-status-pill, .topbar-btn, .header-sync-btn, .header-quick-dial-input) {
+:is(.sidebar-toggle-btn, .header-phone-status-pill, .header-call-timer, .topbar-btn, .header-sync-btn, .header-quick-dial-input) {
     box-sizing: border-box;
     height: var(--topbar-control-size);
     border-radius: 10px;
+}
+
+.header-call-timer {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 10px;
+    background: var(--bg-input);
+    border: 1px solid var(--border-color);
+    color: var(--text-muted);
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+    font-variant-numeric: tabular-nums;
+    font-size: 0.8571rem;
+    font-weight: 700;
+    letter-spacing: 0.3px;
+    white-space: nowrap;
+    flex-shrink: 0;
+    user-select: none;
+    transition: border-color 0.2s ease, color 0.2s ease, background 0.2s ease;
+}
+
+.header-call-timer.is-live {
+    border-color: var(--success);
+    color: var(--success);
+    background: rgba(16, 185, 129, 0.1);
+}
+
+.header-call-timer.is-live::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--success);
+    flex-shrink: 0;
+    animation: header-btn-pulse 1.5s infinite;
 }
 
 .phone-bar-widget {

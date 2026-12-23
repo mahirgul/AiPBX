@@ -78,12 +78,16 @@
 
         <div class="u-d-flex u-col u-gap-4">
             <label class="u-muted u-fw-600 u-fs-12"><?php echo t('pause_reports.field_reason_filter'); ?></label>
+            <?php $reasonMetaMap = $reason_meta_map ?? (class_exists('PauseReasonRepository') ? PauseReasonRepository::mapByName() : []); ?>
             <select name="reason_filter" class="form-control form-control-sm u-minw-160">
                 <option value=""><?php echo t('pause_reports.all_reasons'); ?></option>
                 <?php foreach ($reasons_list as $r):
                     $sel = $reason_filter === $r ? 'selected' : '';
+                    $rLabel = class_exists('PauseReasonRepository')
+                        ? PauseReasonRepository::displayNameForRaw((string) $r, $reasonMetaMap)
+                        : (string) $r;
                 ?>
-                    <option value="<?php echo htmlspecialchars($r); ?>" <?php echo $sel; ?>><?php echo htmlspecialchars($r); ?></option>
+                    <option value="<?php echo htmlspecialchars($r); ?>" <?php echo $sel; ?>><?php echo htmlspecialchars($rLabel); ?></option>
                 <?php endforeach; ?>
             </select>
         </div>
@@ -111,13 +115,16 @@
                     </tr>
                 <?php else: ?>
                     <?php
-                    $reasonMetaMap = class_exists('PauseReasonRepository') ? PauseReasonRepository::mapByName() : [];
                     foreach ($logs as $l):
                         $is_active = ($l['status'] === 'PAUSED');
-                        $rMeta = $reasonMetaMap[(string) ($l['pause_reason'] ?? '')] ?? null;
+                        $rawReason = (string) ($l['pause_reason'] ?? '');
+                        $rMeta = $reasonMetaMap[$rawReason] ?? null;
                         $maxSec = ($rMeta && !empty($rMeta['max_minutes'])) ? ((int) $rMeta['max_minutes'] * 60) : 0;
                         $isExceeded = ($maxSec > 0 && (int) $l['duration_sec'] > $maxSec && !empty($rMeta['warn_on_exceed']));
                         $rIcon = ($rMeta && !empty($rMeta['icon'])) ? (string) $rMeta['icon'] : '☕';
+                        $rDisplay = class_exists('PauseReasonRepository')
+                            ? PauseReasonRepository::displayNameForRaw($rawReason, $reasonMetaMap)
+                            : $rawReason;
                     ?>
                         <tr>
                             <td class="u-fw-700"><?php echo htmlspecialchars($l['agent_name'] ?: '-'); ?></td>
@@ -126,7 +133,7 @@
                             </td>
                             <td>
                                 <span class="badge badge-warning u-fs-13">
-                                    <?php echo htmlspecialchars($rIcon . ' ' . $l['pause_reason']); ?>
+                                    <?php echo htmlspecialchars($rIcon . ' ' . $rDisplay); ?>
                                 </span>
                             </td>
                             <td><?php echo htmlspecialchars(formatDateTime($l['start_time'], true)); ?></td>

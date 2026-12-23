@@ -68,7 +68,19 @@ final class ReverseProxyTest extends TestCase
 
     public function testPortsMatrixContainsEssentialVoipAndWebPorts(): void
     {
-        $ports = ReverseProxyService::portsMatrix();
+        $ports = ReverseProxyService::portsMatrix(
+            443,
+            [4100, 4999],
+            [10000, 12999],
+            [
+                'builtin' => [
+                    ['key' => 'udp', 'name' => 'transport-udp', 'protocol' => 'udp', 'bind_addr' => '0.0.0.0', 'port' => 5060, 'enabled' => true],
+                    ['key' => 'tcp', 'name' => 'transport-tcp', 'protocol' => 'tcp', 'bind_addr' => '0.0.0.0', 'port' => 5060, 'enabled' => true],
+                    ['key' => 'tls', 'name' => 'transport-tls', 'protocol' => 'tls', 'bind_addr' => '0.0.0.0', 'port' => 5061, 'enabled' => true],
+                ],
+                'custom' => [],
+            ]
+        );
         $this->assertNotEmpty($ports);
 
         $byPort = [];
@@ -83,8 +95,8 @@ final class ReverseProxyTest extends TestCase
         $this->assertArrayHasKey('5061', $byPort);
         $this->assertTrue($byPort['5061']['bypass'], 'SIP-TLS 5061 must bypass HTTP reverse proxy');
 
-        $this->assertArrayHasKey('10000-20000', $byPort);
-        $this->assertTrue($byPort['10000-20000']['bypass'], 'RTP 10000-20000 must bypass HTTP reverse proxy');
+        $this->assertArrayHasKey('10000-12999', $byPort);
+        $this->assertTrue($byPort['10000-12999']['bypass'], 'RTP range must bypass HTTP reverse proxy');
 
         // Web ports can be reverse proxied
         $this->assertArrayHasKey('80', $byPort);
@@ -96,6 +108,112 @@ final class ReverseProxyTest extends TestCase
         // Asterisk listens on loopback only (conf/asterisk/http.conf)
         $this->assertStringContainsString('127.0.0.1', $byPort['8089']['scope']);
         $this->assertStringContainsString('127.0.0.1', $byPort['8088']['scope']);
+    }
+
+    public function testFirewallScriptGeneratorIsRemoved(): void
+    {
+        $this->assertFalse(
+            method_exists(ReverseProxyService::class, 'generateFirewallCommands'),
+            'Obsolete firewall script generator must be removed in favor of Security -> Firewall (#263)'
+        );
+    }
+
+    public function testPortsMatrixReflectsConfiguredBuiltinAndCustomSipTransports(): void
+    {
+        $ports = ReverseProxyService::portsMatrix(
+            443,
+            [4200, 4699],
+            [11000, 12500],
+            [
+                'builtin' => [
+                    ['key' => 'udp', 'name' => 'transport-udp', 'protocol' => 'udp', 'bind_addr' => '0.0.0.0', 'port' => 7060, 'enabled' => true],
+                    ['key' => 'tcp', 'name' => 'transport-tcp', 'protocol' => 'tcp', 'bind_addr' => '0.0.0.0', 'port' => 7060, 'enabled' => true],
+                    ['key' => 'tls', 'name' => 'transport-tls', 'protocol' => 'tls', 'bind_addr' => '0.0.0.0', 'port' => 5061, 'enabled' => false],
+                ],
+                'custom' => [
+                    ['name' => 'office-tls', 'protocol' => 'tls', 'bind_addr' => '0.0.0.0', 'port' => 5561, 'is_active' => 1],
+                    ['name' => 'disabled-udp', 'protocol' => 'udp', 'bind_addr' => '0.0.0.0', 'port' => 6060, 'is_active' => 0],
+                ],
+            ]
+        );
+
+        $byPort = [];
+        foreach ($ports as $p) {
+            $byPort[$p['port']] = $p;
+        }
+
+        $this->assertArrayNotHasKey('5060', $byPort, 'Stale default SIP 5060 must not appear when SIP is moved to 7060');
+        $this->assertArrayNotHasKey('5061', $byPort, 'Disabled built-in TLS listener must not appear');
+        $this->assertArrayNotHasKey('6060', $byPort, 'Inactive custom transport must not appear');
+
+        $this->assertArrayHasKey('7060', $byPort);
+        $this->assertSame('UDP / TCP', $byPort['7060']['proto']);
+        $this->assertTrue($byPort['7060']['bypass']);
+
+        $this->assertArrayHasKey('5561', $byPort);
+        $this->assertSame('TCP', $byPort['5561']['proto']);
+        $this->assertStringContainsString('office-tls', $byPort['5561']['service']);
+        $this->assertTrue($byPort['5561']['bypass']);
+
+        $this->assertArrayHasKey('11000-12500', $byPort);
+        $this->assertTrue($byPort['11000-12500']['bypass']);
+        $this->assertArrayHasKey('4200-4699', $byPort);
+        $this->assertTrue($byPort['4200-4699']['bypass']);
+    }
+
+    public function testPortsMatrixReadsLiveDbTransportsAndRtpSettings(): void
+    {
+        $db = getDB();
+        $origBindPort = $db->query("SELECT data FROM pjsipsettings WHERE keyword = 'bindport'")->fetchColumn();
+        $origTcpPort = $db->query("SELECT data FROM pjsipsettings WHERE keyword = 'tcp_bindport'")->fetchColumn();
+        $origTcpEnabled = $db->query("SELECT data FROM pjsipsettings WHERE keyword = 'tcp_enabled'")->fetchColumn();
+        $origRtpStart = $db->query("SELECT setting_value FROM sys_settings WHERE setting_key = 'rtp_start'")->fetchColumn();
+        $origRtpEnd = $db->query("SELECT setting_value FROM sys_settings WHERE setting_key = 'rtp_end'")->fetchColumn();
+
+        try {
+            $upsertPjsip = $db->prepare('INSERT INTO pjsipsettings (keyword, data, seq, type) VALUES (?, ?, 1, 0) ON DUPLICATE KEY UPDATE data = VALUES(data)');
+            $upsertPjsip->execute(['bindport', '7060']);
+            $upsertPjsip->execute(['tcp_bindport', '7060']);
+            $upsertPjsip->execute(['tcp_enabled', '1']);
+            $upsertSetting = $db->prepare('INSERT INTO sys_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)');
+            $upsertSetting->execute(['rtp_start', '10500']);
+            $upsertSetting->execute(['rtp_end', '11500']);
+            $db->prepare('DELETE FROM pbx_transports WHERE name = ?')->execute(['zz-rp-263']);
+            $db->prepare('INSERT INTO pbx_transports (name, protocol, bind_addr, port, external_address, is_active, verify_server, tls_method) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+                ->execute(['zz-rp-263', 'tls', '0.0.0.0', 7561, '', 1, 0, null]);
+
+            $ports = ReverseProxyService::portsMatrix();
+            $byPort = [];
+            foreach ($ports as $p) {
+                $byPort[$p['port']] = $p;
+            }
+
+            $this->assertArrayHasKey('7060', $byPort);
+            $this->assertArrayNotHasKey('5060', $byPort);
+            $this->assertArrayHasKey('7561', $byPort);
+            $this->assertArrayHasKey('10500-11500', $byPort);
+        } finally {
+            $db->prepare('DELETE FROM pbx_transports WHERE name = ?')->execute(['zz-rp-263']);
+            $restorePjsip = static function (string $key, mixed $val) use ($db): void {
+                if ($val === false) {
+                    $db->prepare('DELETE FROM pjsipsettings WHERE keyword = ?')->execute([$key]);
+                } else {
+                    $db->prepare('UPDATE pjsipsettings SET data = ? WHERE keyword = ?')->execute([(string) $val, $key]);
+                }
+            };
+            $restorePjsip('bindport', $origBindPort);
+            $restorePjsip('tcp_bindport', $origTcpPort);
+            $restorePjsip('tcp_enabled', $origTcpEnabled);
+            $restoreSetting = static function (string $key, mixed $val) use ($db): void {
+                if ($val === false) {
+                    $db->prepare('DELETE FROM sys_settings WHERE setting_key = ?')->execute([$key]);
+                } else {
+                    $db->prepare('UPDATE sys_settings SET setting_value = ? WHERE setting_key = ?')->execute([(string) $val, $key]);
+                }
+            };
+            $restoreSetting('rtp_start', $origRtpStart);
+            $restoreSetting('rtp_end', $origRtpEnd);
+        }
     }
 
     public function testIpInCidrIpv4(): void
@@ -296,30 +414,6 @@ final class ReverseProxyTest extends TestCase
         }
     }
 
-    public function testFirewallCommandsDoNotOpenAsterisksLoopbackPort(): void
-    {
-        foreach (['ufw', 'firewalld', 'iptables'] as $tool) {
-            $this->assertStringNotContainsString('8089', ReverseProxyService::generateFirewallCommands($tool), $tool);
-        }
-    }
-
-    public function testFirewallGenerators(): void
-    {
-        $ufw = ReverseProxyService::generateFirewallCommands('ufw');
-        $this->assertStringContainsString('ufw allow 5060/udp', $ufw);
-        $this->assertStringContainsString('ufw allow 10000:20000/udp', $ufw);
-        $this->assertStringContainsString('ufw allow 80/tcp', $ufw);
-        $this->assertStringContainsString('ufw allow 443/tcp', $ufw);
-
-        $firewalld = ReverseProxyService::generateFirewallCommands('firewalld');
-        $this->assertStringContainsString('firewall-cmd --permanent --add-port=5060/udp', $firewalld);
-        $this->assertStringContainsString('firewall-cmd --permanent --add-port=10000-20000/udp', $firewalld);
-
-        $iptables = ReverseProxyService::generateFirewallCommands('iptables');
-        $this->assertStringContainsString('iptables -A INPUT -p udp --dport 5060 -j ACCEPT', $iptables);
-        $this->assertStringContainsString('iptables -A INPUT -p udp --dport 10000:20000 -j ACCEPT', $iptables);
-    }
-
     public function testIsHttpsDetection(): void
     {
         // Direct HTTPS via $_SERVER['HTTPS'] or SERVER_PORT 443
@@ -477,25 +571,13 @@ final class ReverseProxyTest extends TestCase
         $this->assertCount(1, $attempts);
     }
 
-    public function testPortsMatrixAndFirewallScriptsFollowThePortalPort(): void
+    public function testPortsMatrixFollowsThePortalPort(): void
     {
         $ports = ReverseProxyService::portsMatrix(8444);
         $values = array_column($ports, 'port');
         $this->assertContains('8444', $values);
         $this->assertContains('443', $values, '443 stays in the matrix');
         $this->assertNotContains('8444', array_column(ReverseProxyService::portsMatrix(443), 'port'), 'default: no extra row');
-
-        foreach (['ufw', 'firewalld', 'iptables'] as $tool) {
-            $script = ReverseProxyService::generateFirewallCommands($tool, [8444]);
-            $this->assertStringContainsString('8444', $script, $tool);
-        }
-        // The generated sample keeps 443 open for TURNS / SIP-TLS.
-        $this->assertStringContainsString('443', ReverseProxyService::generateFirewallCommands('ufw', [8444]));
-        // 443 as the only "extra" port adds no duplicate rule.
-        $this->assertSame(
-            ReverseProxyService::generateFirewallCommands('ufw'),
-            ReverseProxyService::generateFirewallCommands('ufw', [443])
-        );
     }
 
     public function testFirewallTreatsThePortalPortAsCritical(): void
@@ -507,18 +589,14 @@ final class ReverseProxyTest extends TestCase
         $this->assertFalse(FirewallService::isProtected('9443'), 'another free port is not');
     }
 
-    public function testPortsMatrixAndFirewallScriptsIncludeDynamicUdptlRange(): void
+    public function testPortsMatrixIncludesDynamicUdptlRange(): void
     {
-        $ports = ReverseProxyService::portsMatrix(null, [4200, 4699]);
+        $ports = ReverseProxyService::portsMatrix(443, [4200, 4699]);
         $byPort = [];
         foreach ($ports as $p) {
             $byPort[$p['port']] = $p;
         }
         $this->assertArrayHasKey('4200-4699', $byPort);
         $this->assertTrue($byPort['4200-4699']['bypass'], 'UDPTL must bypass HTTP reverse proxy');
-
-        $this->assertStringContainsString('ufw allow 4200:4699/udp', ReverseProxyService::generateFirewallCommands('ufw', [], [4200, 4699]));
-        $this->assertStringContainsString('firewall-cmd --permanent --add-port=4200-4699/udp', ReverseProxyService::generateFirewallCommands('firewalld', [], [4200, 4699]));
-        $this->assertStringContainsString('iptables -A INPUT -p udp --dport 4200:4699 -j ACCEPT', ReverseProxyService::generateFirewallCommands('iptables', [], [4200, 4699]));
     }
 }
