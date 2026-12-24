@@ -619,7 +619,7 @@ final class BuiltinAiAgentService
             }
         }
         if ($mode === 'realtime' && $cloudAllowed) {
-            $payload = self::realtimePayload((string) ($c['realtime_account'] ?? ''), $c, $lang);
+            $payload = self::realtimePayload((string) ($c['realtime_account'] ?? ''), $c, $lang, $resolveCredentials);
             if ($payload !== null) {
                 $out['realtime_cloud'] = $payload;
             }
@@ -647,7 +647,23 @@ final class BuiltinAiAgentService
                 $llmId = substr($llm, 6);
                 if (CloudAiService::typeIfKnown($llmId) !== '' && CloudAiService::configured($llmId) && !CloudAiService::overLimit($llmId, 'llm')) {
                     $out['understand'] = 'cloud';
-                    $out['llm_cloud'] = CloudAiService::llmSettings($llmId);
+                    $llmCfg = CloudAiService::llmSettings($llmId);
+                    if ($resolveCredentials) {
+                        $llmType = (string) ($llmCfg['provider'] ?? '');
+                        if (!array_key_exists('model', $llmCfg)) {
+                            $llmCfg['model'] = '';
+                        }
+                        if (!array_key_exists('temperature', $llmCfg)) {
+                            $llmCfg['temperature'] = null;
+                        }
+                        if (!array_key_exists('max_tokens', $llmCfg)) {
+                            $llmCfg['max_tokens'] = null;
+                        }
+                        if (AiProviderManifest::ownAddress($llmType) && !array_key_exists('base_url', $llmCfg)) {
+                            $llmCfg['base_url'] = '';
+                        }
+                    }
+                    $out['llm_cloud'] = $llmCfg;
                 }
             }
         } elseif ($mode === 'cascade') {          // cloud blocked or off: only a local voice can still speak
@@ -670,7 +686,7 @@ final class BuiltinAiAgentService
     }
 
     /** The Realtime connection of an account: provider, key, model, the agent's voice and the speech-detection settings. */
-    private static function realtimePayload(string $account, array $c, string $lang): ?array
+    private static function realtimePayload(string $account, array $c, string $lang, bool $includeCleared = false): ?array
     {
         if (!str_starts_with($account, 'cloud:')) {
             return null;
@@ -702,17 +718,27 @@ final class BuiltinAiAgentService
         ];
         if (is_numeric($pc['realtime_temperature'] ?? null)) {
             $payload['temperature'] = max(0.2, min(1.2, (float) $pc['realtime_temperature']));
+        } elseif ($includeCleared) {
+            $payload['temperature'] = null;
         }
         if (!empty($pc['base_url'])) {
             $payload['base_url'] = (string) $pc['base_url'];
+        } elseif ($includeCleared && AiProviderManifest::ownAddress($type)) {
+            $payload['base_url'] = '';
         }
-        if (AiProviderManifest::ownAddress($type) && !empty($pc['realtime_ws_url'])) {
-            $payload['ws_url'] = (string) $pc['realtime_ws_url'];
+        if (AiProviderManifest::ownAddress($type)) {
+            if (!empty($pc['realtime_ws_url'])) {
+                $payload['ws_url'] = (string) $pc['realtime_ws_url'];
+            } elseif ($includeCleared) {
+                $payload['ws_url'] = '';
+            }
         }
         if ($type === 'openai_compat') {
             $payload['protocol'] = $protocol;
             if (!empty($pc['realtime_audio_format'])) {
                 $payload['audio_format'] = (string) $pc['realtime_audio_format'];
+            } elseif ($includeCleared) {
+                $payload['audio_format'] = '';
             }
         }
         return $payload;

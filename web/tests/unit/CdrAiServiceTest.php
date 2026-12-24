@@ -3,6 +3,7 @@
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../../src/services/ai/AiBindingService.php';
+require_once __DIR__ . '/../../src/services/ai/AiEndpointGuard.php';
 require_once __DIR__ . '/../bootstrap.php';
 require_once __DIR__ . '/../../src/services/CdrAiService.php';
 require_once __DIR__ . '/../../src/core/BaseRepository.php';
@@ -26,11 +27,13 @@ final class CdrAiServiceTest extends TestCase
         $db->exec("DELETE FROM cdr_ai WHERE call_id LIKE 'test-cdr-ai-%'");
         $db->exec("DELETE FROM sys_settings WHERE setting_key LIKE 'cdr_qa_%'");
         $_SESSION['user_id'] = null;
+        AiEndpointGuard::$resolver = static fn (string $host): array => ['93.184.216.34'];
     }
 
     protected function tearDown(): void
     {
         TtsHttp::$transport = null;
+        AiEndpointGuard::$resolver = null;
         CdrReportRepository::resetLookupMaps();
         $db = getDB();
         $db->exec("DELETE FROM cdr_ai WHERE call_id LIKE 'test-cdr-ai-%'");

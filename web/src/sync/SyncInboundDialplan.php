@@ -458,16 +458,19 @@ function didlessHeaderLines(string $trunk, int $trimDigits, bool $allowOutbound,
     $out = '';
     foreach (['To' => 'to', 'P-Called-Party-ID' => 'pcpi', 'Diversion' => 'div'] as $header => $label) {
         $skip = "didless_{$label}_done";
-        $out .= " same => n,GotoIf(\$[\"\${PJSIP_HEADER(read,{$header})}\" = \"\"]?{$skip})\n";
         // The user part by hand: PJSIP_PARSE_URI reads neither tel: URIs nor a header with
         // parameters after the URI (Diversion: <sip:...>;reason=...), both tried live.
-        // CUT takes a variable name; "\;" because ";" starts a comment in extensions.conf.
+        // CUT and FIELDQTY take variable names so double-quoted RFC 3261 display names
+        // (e.g. "Fwd: Sales" <sip:...>) never expand quotes inside ast_expr2 $[...].
+        // "\;" because ";" starts a comment in extensions.conf.
         $out .= " same => n,Set(AIPBX_DIALED=\${PJSIP_HEADER(read,{$header})})\n";
+        $out .= " same => n,GotoIf(\$[\${FIELDQTY(AIPBX_DIALED,:)} < 2]?{$skip})\n";
         $out .= " same => n,Set(AIPBX_DIALED=\${CUT(AIPBX_DIALED,>,1)})\n";
-        $out .= " same => n,ExecIf(\$[\"\${AIPBX_DIALED}\" : \".*<\"]?Set(AIPBX_DIALED=\${CUT(AIPBX_DIALED,<,2)}))\n";
+        $out .= " same => n,ExecIf(\$[\${FIELDQTY(AIPBX_DIALED,<)} > 1]?Set(AIPBX_DIALED=\${CUT(AIPBX_DIALED,<,2)}))\n";
         $out .= " same => n,Set(AIPBX_DIALED=\${CUT(AIPBX_DIALED,:,2)})\n";
         $out .= " same => n,Set(AIPBX_DIALED=\${CUT(AIPBX_DIALED,@,1)})\n";
         $out .= " same => n,Set(AIPBX_DIALED=\${CUT(AIPBX_DIALED,\\;,1)})\n";
+        $out .= " same => n,Set(AIPBX_DIALED=\${FILTER(0-9A-Za-z+*#._-,\${AIPBX_DIALED})})\n";
         $forms = ['${AIPBX_DIALED}'];
         if ($trimDigits > 0) {
             $forms[] = "\${AIPBX_DIALED:-{$trimDigits}}";

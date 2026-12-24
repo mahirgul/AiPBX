@@ -9,5 +9,8 @@
   "settings.client_secret.label": "Geheimer Clientschlüssel (Client Secret)",
   "settings.allowed_domains.label": "Erlaubte E-Mail-Domains (Optional)",
   "settings.auto_provision.label": "Fehlende Benutzer automatisch anlegen",
-  "settings.default_role.label": "Standardrolle für neue Benutzer"
+  "settings.default_role.label": "Standardrolle für neue Benutzer",
+  "settings.default_role.options.user": "Nebenstelle / Benutzer",
+  "settings.default_role.options.cc_agent": "Callcenter-Agent",
+  "settings.default_role.options.cc_manager": "Callcenter-Manager"
 }

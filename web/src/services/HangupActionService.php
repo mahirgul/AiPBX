@@ -22,7 +22,7 @@ class HangupActionService {
 
     public static function saveHangupAction($data) {
         return PBXHelper::handleAction($data['csrf_token'] ?? '', function () use ($data) {
-            $action_id = intval($data['hangup_id'] ?? 0);
+            $action_id = intval($data['hangup_id'] ?? $data['action_id'] ?? 0);
             $action_key = preg_replace('/[^a-zA-Z0-9_-]/', '', trim($data['action_key'] ?? ''));
             $title = trim($data['title'] ?? '');
             $action_type = trim($data['action_type'] ?? 'hangup');

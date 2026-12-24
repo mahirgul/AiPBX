@@ -17,6 +17,11 @@
   "settings.auto_provision.help": "Etkinleştirildiğinde, SSO ile ilk kez giriş yapan doğrulanmış kullanıcılara AiPBX üzerinde otomatik hesap açılır.",
   "settings.default_role.label": "Yeni Kullanıcılar İçin Varsayılan Rol",
   "settings.default_role.help": "Otomatik oluşturulan kullanıcılara atanacak varsayılan yetki rolü.",
+  "settings.default_role.options.user": "Kullanıcı",
+  "settings.default_role.options.admin": "Sistem Yöneticisi",
+  "settings.default_role.options.cc_manager": "Çağrı Merkezi Yöneticisi",
+  "settings.default_role.options.cc_agent": "Çağrı Merkezi Temsilcisi",
+  "settings.default_role.options.read_only_admin": "Salt Okunur Yönetici",
   "settings.allowed_domains.label": "İzin Verilen E-posta Alan Adları",
   "settings.allowed_domains.help": "Virgülle ayrılmış izin verilen alan adları (ör. sirketim.com). Boş bırakılırsa IdP tarafından doğrulanan tüm alan adları kabul edilir.",
   "settings.role_claim_name.label": "Rol / Grup Claim Alanı",
@@ -32,5 +37,7 @@
   "settings.avatar_claim_name.label": "Profil Fotoğrafı Claim Alanı",
   "settings.avatar_claim_name.help": "Kullanıcının profil fotoğrafı URL'sini taşıyan OIDC claim adı (varsayılan: picture). profile.avatar gibi iç içe alanları destekler. Boş bırakılırsa fotoğraf senkronizasyonu kapanır.",
   "settings.avatar_sync_mode.label": "Profil Fotoğrafı Senkronizasyon Modu",
-  "settings.avatar_sync_mode.help": "Fotoğrafın yalnızca kullanıcının mevcut profil fotoğrafı yokken mi alınacağını yoksa her girişte mi güncelleneceğini seçin. Görseller sunucu tarafında SSRF korumasıyla indirilip yerelde saklanır."
+  "settings.avatar_sync_mode.help": "Fotoğrafın yalnızca kullanıcının mevcut profil fotoğrafı yokken mi alınacağını yoksa her girişte mi güncelleneceğini seçin. Görseller sunucu tarafında SSRF korumasıyla indirilip yerelde saklanır.",
+  "settings.avatar_sync_mode.options.missing_only": "Yalnızca kullanıcının henüz fotoğrafı yoksa",
+  "settings.avatar_sync_mode.options.always": "Her girişte güncelle"
 }

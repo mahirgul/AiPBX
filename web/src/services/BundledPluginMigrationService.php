@@ -66,6 +66,8 @@ final class BundledPluginMigrationService
             $db->prepare('DELETE FROM sys_plugin_kv WHERE plugin_slug = ?')->execute([$slug]);
             $db->prepare('DELETE FROM sys_plugins WHERE slug = ?')->execute([$slug]);
         }
+        $db->prepare("DELETE FROM ai_bindings WHERE feature = 'assistant'")->execute();
+        $db->prepare("DELETE FROM sys_settings WHERE setting_key LIKE 'assistant.%'")->execute();
     }
 
     private static function removeTree(string $dir): void

@@ -760,6 +760,7 @@ final class ApiV1PbxHandlers
         if ($method === 'POST' && $idStr === null) {
             ApiRequestContext::requireScope('pbx:write');
             $body = ApiRequestContext::jsonBody();
+            $body['hangup_id'] = 0;
             $body['action_id'] = 0;
             $res = HangupActionService::saveHangupAction($body);
             ApiResponse::fromServiceResult($res, null, 201);
@@ -771,6 +772,7 @@ final class ApiV1PbxHandlers
                 ApiResponse::error('NOT_FOUND', 'Hangup action not found.', 404);
             }
             $payload = array_merge($existing, ApiRequestContext::jsonBody());
+            $payload['hangup_id'] = (int)$idStr;
             $payload['action_id'] = (int)$idStr;
             $res = HangupActionService::saveHangupAction($payload);
             ApiResponse::fromServiceResult($res, DBHelper::fetchOne('SELECT * FROM pbx_hangup_actions WHERE id = ?', [(int)$idStr]));

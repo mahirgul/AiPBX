@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../asterisk_sync.php';
 require_once __DIR__ . '/CodecPriority.php';
 require_once __DIR__ . '/NetworkSettingsService.php';
+require_once __DIR__ . '/PortRegistry.php';
 
 /**
  * Asterisk (PBX) advanced settings service
@@ -286,11 +287,15 @@ class AsteriskSettingsService {
         // cannot bind the same port — on overlap the TURN relay or RTP breaks
         // silently. (This overlap really happened on 2026-08-20; that is why
         // the range was split.)
-        $coturn_start = 13479;
-        $coturn_end   = 14999;
+        [$coturn_start, $coturn_end] = PortRegistry::turnRange();
         if ($rtp_start <= $coturn_end && $rtp_end >= $coturn_start) {
             return ['success' => false, 'error' =>
                 sprintf(t('srv_asterisk.err_rtp_overlap'), $rtp_start, $rtp_end, $coturn_start, $coturn_end)];
+        }
+        $udpTransports = self::effectiveUdpSipTransports($explicitPorts);
+        $rtpSipError = self::sipPortOverlapError($rtp_start, $rtp_end, $udpTransports);
+        if ($rtpSipError !== null) {
+            return ['success' => false, 'error' => $rtpSipError];
         }
         $new_settings['rtp_start']  = (string) $rtp_start;
         $new_settings['rtp_end']    = (string) $rtp_end;
@@ -299,7 +304,7 @@ class AsteriskSettingsService {
         // --- T.38 UDPTL (fax media) settings ----------------------------------
         $udptl_start = max(1024, min(65534, intval($post['udptl_start'] ?? 4100)));
         $udptl_end   = max(1025, min(65535, intval($post['udptl_end'] ?? 4999)));
-        $udptl_error = self::udptlRangeError($udptl_start, $udptl_end, $rtp_start, $rtp_end, $coturn_start, $coturn_end);
+        $udptl_error = self::udptlRangeError($udptl_start, $udptl_end, $rtp_start, $rtp_end, $coturn_start, $coturn_end, $udpTransports);
         if ($udptl_error !== null) {
             return ['success' => false, 'error' => $udptl_error];
         }
@@ -449,7 +454,54 @@ class AsteriskSettingsService {
     }
 
     /**
-     * Validates that the T.38 UDPTL range is ordered and does not overlap RTP or coturn TURN ports.
+     * Active built-in and custom UDP SIP transports, honoring an explicit `pjsip_udp_port`
+     * override when submitted in the same save payload.
+     *
+     * @param array<string, string> $explicitPorts
+     * @return list<array{name: string, port: int}>
+     */
+    private static function effectiveUdpSipTransports(array $explicitPorts): array
+    {
+        $out = [];
+        $hasBuiltinUdp = false;
+        foreach (PortRegistry::sipTransportPorts('udp') as $t) {
+            $port = $t['port'];
+            if (!$t['custom'] && $t['name'] === 'transport-udp') {
+                $hasBuiltinUdp = true;
+                if (isset($explicitPorts['pjsip_udp_port'])) {
+                    $port = (int) $explicitPorts['pjsip_udp_port'];
+                }
+            }
+            $out[] = ['name' => $t['name'], 'port' => $port];
+        }
+        if (!$hasBuiltinUdp && isset($explicitPorts['pjsip_udp_port'])) {
+            $out[] = ['name' => 'transport-udp', 'port' => (int) $explicitPorts['pjsip_udp_port']];
+        }
+        return $out;
+    }
+
+    /**
+     * Returns an error message when a UDP media range covers an active UDP SIP transport port.
+     *
+     * @param list<array{name: string, port: int}>|null $udpTransports
+     */
+    public static function sipPortOverlapError(int $rangeStart, int $rangeEnd, ?array $udpTransports = null): ?string
+    {
+        $transports = $udpTransports ?? PortRegistry::sipTransportPorts('udp');
+        foreach ($transports as $t) {
+            $port = (int) $t['port'];
+            if ($port >= $rangeStart && $port <= $rangeEnd) {
+                return sprintf(t('transports.err_port_used'), $port, (string) $t['name']);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Validates that the T.38 UDPTL range is ordered and does not overlap RTP,
+     * coturn TURN ports, or active UDP SIP transport ports.
+     *
+     * @param list<array{name: string, port: int}>|null $udpTransports
      */
     public static function udptlRangeError(
         int $udptlStart,
@@ -457,7 +509,8 @@ class AsteriskSettingsService {
         int $rtpStart,
         int $rtpEnd,
         int $coturnStart = 13479,
-        int $coturnEnd = 14999
+        int $coturnEnd = 14999,
+        ?array $udpTransports = null
     ): ?string {
         if ($udptlEnd <= $udptlStart) {
             return t('srv_asterisk.err_udptl_order');
@@ -467,6 +520,10 @@ class AsteriskSettingsService {
         }
         if ($udptlStart <= $coturnEnd && $udptlEnd >= $coturnStart) {
             return sprintf(t('srv_asterisk.err_udptl_turn_overlap'), $udptlStart, $udptlEnd, $coturnStart, $coturnEnd);
+        }
+        $sipError = self::sipPortOverlapError($udptlStart, $udptlEnd, $udpTransports);
+        if ($sipError !== null) {
+            return $sipError;
         }
         return null;
     }

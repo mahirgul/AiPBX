@@ -116,7 +116,7 @@ INSERT IGNORE INTO `sys_settings` VALUES
 ('pjsip_rtp_symmetric','yes'),
 ('pjsip_udp_port','5060'),
 ('pjsip_user_agent','AI-PBX'),
-('pjsip_wired_codecs','opus,alaw,ulaw,g729,g722'),
+('pjsip_wired_codecs','g722,alaw,ulaw,g729'),
 ('pjsip_wss_port','8089'),
 ('pjsip_ws_path','/ws'),
 ('portal_email_from_address',''),

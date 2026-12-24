@@ -185,6 +185,9 @@ function __syncRingGroupsBody() {
             }
         }
         $conf .= " same => n,ExecIf(\$[\"\${CHANNEL(state)}\" != \"Up\"]?Ringing())\n";
+        // Clear any leftover queue agent announce so blind transfers into a ring group never replay it on Local/ legs.
+        $conf .= " same => n,Set(_AIPBX_AGENT_ANNOUNCE=)\n";
+        $conf .= " same => n,Set(AIPBX_AGENT_ANNOUNCE=)\n";
         // A member's own voicemail must not answer the group's call.
         $conf .= " same => n,Set(__SKIP_VM=1)\n";
         $conf .= ringGroupDialLines($id, $members, $strategy, $timeout, (string) ($rg['member_filter'] ?? 'all'));

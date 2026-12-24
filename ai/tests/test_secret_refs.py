@@ -62,6 +62,48 @@ class SecretReferencesTest(unittest.TestCase):
         self.assertEqual((got['api_key'], got['model'], got['temperature'], got['lang'], got['keyterms']),
                          ('first', 'gpt-4.1-fresh', 0.4, 'en', ['destek']))
 
+    def test_explicit_cleared_optional_fields_override_stale_disk_values(self):
+        state = {
+            'ok': True,
+            'credential': {
+                'provider': 'openai_compat',
+                'api_key': '',
+                'model': 'gpt-realtime',
+                'ws_url': '',
+                'audio_format': '',
+                'base_url': '',
+                'temperature': None,
+                'protocol': '',
+            },
+        }
+        class Handler(socketserver.StreamRequestHandler):
+            def handle(self):
+                self.rfile.readline()
+                self.wfile.write(json.dumps(state).encode())
+        with tempfile.TemporaryDirectory() as tmp:
+            path = tmp + '/resolver.sock'
+            server = socketserver.UnixStreamServer(path, Handler)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                with patch.dict(os.environ, {'AIPBX_AI_RESOLVER_SOCKET': path}):
+                    got = resolve({
+                        'provider': 'openai_compat',
+                        'secret_ref': 'app:7:realtime:openai_compat',
+                        'ws_url': 'wss://stale.example/realtime',
+                        'audio_format': 'pcm16',
+                        'base_url': 'https://stale.example/v1',
+                        'temperature': 0.8,
+                        'protocol': 'openai_ga',
+                        'lang': 'tr',
+                    })
+            finally:
+                server.shutdown(); server.server_close()
+        self.assertEqual(got['api_key'], '')
+        self.assertEqual(got['model'], 'gpt-realtime')
+        self.assertEqual(got['lang'], 'tr')
+        for cleared in ('ws_url', 'audio_format', 'base_url', 'temperature', 'protocol'):
+            self.assertNotIn(cleared, got)
+
     def test_realtime_secret_ref_and_settings_preserved(self):
         cfg = {'provider': 'google_ai', 'secret_ref': 'app:7:realtime:google_ai'}
         self.assertEqual(validate_reference(cfg, 'realtime'), cfg)

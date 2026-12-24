@@ -22,19 +22,56 @@ MANAGED_ZONE_PORTS = CLIENT_ZONE_PORTS + ('22/tcp', '80/tcp', '443/tcp')
 # Over Tailscale phones and the portal come in like on the VPN server; SSH only on request.
 TS_MANAGED_ZONE_PORTS = SERVER_ZONE_PORTS + ('22/tcp',)
 
+PORTAL_PORT_CONF = '/etc/nginx/aipbx-stream.d/portal-port.conf'
+# Zones that expose the web portal (excludes ZONE_CLIENT aipbx-vpnc).
+PORTAL_ZONES = (ZONE_SERVER, ZONE_MANAGED, ZONE_TS, ZONE_TS_MANAGED)
+
+
+def configured_portal_port(conf_path=PORTAL_PORT_CONF):
+    """Returns the configured custom portal HTTPS port from nginx's drop-in, or None for 443."""
+    try:
+        with open(conf_path) as f:
+            m = re.search(r'^\s*listen\s+([0-9]{1,5})\s*;', f.read(), re.M)
+    except OSError:
+        return None
+    if not m:
+        return None
+    port = int(m.group(1))
+    return port if 1 <= port <= 65535 and port != 443 else None
+
+
+def effective_zone_ports(zone, ports, conf_path=PORTAL_PORT_CONF):
+    """Includes the custom portal HTTPS port when creating/syncing a zone that exposes the portal."""
+    result = list(ports)
+    if zone in PORTAL_ZONES:
+        portal_port = configured_portal_port(conf_path)
+        if portal_port is not None:
+            spec = f'{portal_port}/tcp'
+            if spec not in result:
+                result.append(spec)
+    return tuple(result)
+
 
 def fw_running():
     return subprocess.run(['firewall-cmd', '--state'], capture_output=True).returncode == 0
 
 
-def fw_ensure_zone(zone, ports):
+def fw_ensure_zone(zone, ports, conf_path=PORTAL_PORT_CONF):
     """A zone of our own: open only these ports and do not forward, whatever the default
     zone allows. Created once; the reload is what makes a new permanent zone exist."""
+    eff_ports = effective_zone_ports(zone, ports, conf_path=conf_path)
     if subprocess.run(['firewall-cmd', '--permanent', f'--zone={zone}', '--get-target'], capture_output=True).returncode != 0:
         subprocess.run(['firewall-cmd', '--permanent', f'--new-zone={zone}'], capture_output=True)
-        for p in ports:
+        for p in eff_ports:
             subprocess.run(['firewall-cmd', '--permanent', f'--zone={zone}', f'--add-port={p}'], capture_output=True)
         subprocess.run(['firewall-cmd', '--reload'], capture_output=True)
+    elif zone in PORTAL_ZONES:
+        portal_port = configured_portal_port(conf_path)
+        if portal_port is not None:
+            spec = f'{portal_port}/tcp'
+            for extra in ([], ['--permanent']):
+                if subprocess.run(['firewall-cmd', *extra, f'--zone={zone}', f'--query-port={spec}'], capture_output=True).returncode != 0:
+                    subprocess.run(['firewall-cmd', *extra, f'--zone={zone}', f'--add-port={spec}'], capture_output=True)
 
 
 def fw_bind(iface, zone, ports):

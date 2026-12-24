@@ -53,6 +53,11 @@ priv_fw() {
                     echo "iface $i $z"
                     zones="$zones $z"
                 done
+                for z in "${!zone_block[@]}"; do
+                    if [[ "$z" =~ ^aipbx-card[0-9]+$ ]] || [[ "$z" =~ ^aipbx-vpn(m|t|tm)?$ ]]; then
+                        zones="$zones $z"
+                    fi
+                done
                 for z in $(printf '%s\n' $zones | sort -u); do
                     echo "### zone $z"
                     if [ -n "${zone_block[$z]:-}" ]; then

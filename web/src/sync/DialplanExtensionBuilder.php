@@ -240,6 +240,10 @@ function buildExtensionDialLines(string $ext, PDO $db, string $labelPrefix = '')
     if (($jb = rtrim(jitterBufferLine())) !== '') {
         $lines[] = $jb;
     }
+    // A blind transfer out of a queue jumps the caller channel straight here, skipping the
+    // cleanup after Queue(); clear _AIPBX_AGENT_ANNOUNCE so the transfer target never hears it.
+    $lines[] = ' same => n,ExecIf($["${BLINDTRANSFER}" != ""]?Set(_AIPBX_AGENT_ANNOUNCE=))';
+    $lines[] = ' same => n,ExecIf($["${BLINDTRANSFER}" != ""]?Set(AIPBX_AGENT_ANNOUNCE=))';
     if ($callScreening) {
         $lines[] = " same => n,GotoIf(\$[\"\${SCREENED}\" = \"1\" | \"\${FM_ACTIVE}\" = \"1\" | \"\${AIPBX_FAX}\" = \"1\"]?dial_plain_{$lbl})";
         $lines[] = " same => n,Answer(250)";

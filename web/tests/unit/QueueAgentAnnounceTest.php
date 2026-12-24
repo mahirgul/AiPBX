@@ -76,19 +76,39 @@ final class QueueAgentAnnounceTest extends TestCase
         // The member's Dial (a queue rings Local/<ext>@from-internal-pbx/n) passes it to the answer gosub,
         // which plays it on the agent's phone. Extension 1000 is the CI admin's (bootstrap / CI seed).
         $dial = implode("\n", buildExtensionDialLines('1000', $db)['lines']);
-        $this->assertStringContainsString('U(aipbx-callback-answered^${FILTER(0-9+,${CALLERID(num)})}^1000^${AIPBX_AGENT_ANNOUNCE})', $dial);
+        $clearBlind = strpos($dial, 'ExecIf($["${BLINDTRANSFER}" != ""]?Set(_AIPBX_AGENT_ANNOUNCE=))');
+        $dialPos = strpos($dial, 'U(aipbx-callback-answered^${FILTER(0-9+,${CALLERID(num)})}^1000^${AIPBX_AGENT_ANNOUNCE})');
+        $this->assertNotFalse($clearBlind, 'blind transfer out of a queue clears _AIPBX_AGENT_ANNOUNCE before Dial');
+        $this->assertNotFalse($dialPos);
+        $this->assertLessThan($dialPos, $clearBlind);
+        $this->assertStringContainsString('ExecIf($["${BLINDTRANSFER}" != ""]?Set(AIPBX_AGENT_ANNOUNCE=))', $dial);
+
         $general = buildGeneralDialplanConf($db);
         $start = strpos($general, "[aipbx-callback-answered]\n");
         $this->assertNotFalse($start);
         $gosub = substr($general, $start, strpos($general, "\n\n", $start) - $start);
-        $play = strpos($gosub, 'ExecIf($["${ARG3}" != ""]?Playback(${FILTER(A-Za-z0-9_/.-,${ARG3})}))');
-        $this->assertNotFalse($play, 'the answer gosub plays ARG3');
-        $this->assertLessThan(strpos($gosub, 'Return()'), $play, 'before it returns to Dial, so before the bridge');
+        $play = strpos($gosub, 'ExecIf($["${ARG3}" != "" & "${BLINDTRANSFER}" = ""]?Playback(${FILTER(A-Za-z0-9_/.-,${ARG3})}))');
+        $this->assertNotFalse($play, 'the answer gosub plays ARG3 only when BLINDTRANSFER is empty');
+        $clearAfterPlay = strpos($gosub, 'Set(_AIPBX_AGENT_ANNOUNCE=)');
+        $this->assertNotFalse($clearAfterPlay, 'the answer gosub clears _AIPBX_AGENT_ANNOUNCE after playing');
+        $this->assertLessThan($clearAfterPlay, $play);
+        $this->assertLessThan(strpos($gosub, 'Return()'), $clearAfterPlay, 'before it returns to Dial, so before the bridge');
 
         // No announcement: the variable is set empty, so a previous queue's file never leaks into the next one.
         $db->prepare('UPDATE pbx_queues SET agent_announce = ? WHERE id = ?')->execute(['', $queueId]);
         $this->assertStringContainsString('Set(_AIPBX_AGENT_ANNOUNCE=)', buildDestinationLines('queue', (string) $queueId));
         $this->assertStringNotContainsString('custom/zz_agent_ann', buildDestinationLines('queue', (string) $queueId));
+
+        // Ring groups also clear _AIPBX_AGENT_ANNOUNCE so blind-transferring a queue caller to a ring group never replays it.
+        $db->prepare("INSERT INTO pbx_ring_groups (group_number, name, ring_strategy, ring_timeout, numbers_list, is_active) VALUES ('6999', 'ZZ Blind RG', 'ringall', 20, '1000', 1)")
+            ->execute();
+        try {
+            syncRingGroups();
+            $rgConf = (string) file_get_contents(ASTERISK_PBX_DIR . '/extensions_ringgroups.conf');
+            $this->assertStringContainsString('Set(_AIPBX_AGENT_ANNOUNCE=)', $rgConf);
+        } finally {
+            $db->exec("DELETE FROM pbx_ring_groups WHERE group_number = '6999'");
+        }
     }
 
     public function testSaveKeepsOnlyAnExistingAnnouncementWhichThenCannotBeDeleted(): void

@@ -1013,7 +1013,13 @@ class PhoneProvisionService
         }
         // The number the phone gets at its next fetch; showing it changes nothing.
         $ctx = self::withConfigVersion($phone, $tpl, self::buildContext($phone, $user), false);
-        $secrets = $reveal ? [] : self::secretForms([(string) $ctx['sip_password'], (string) $ctx['admin_password']]);
+        $passwords = [(string) $ctx['sip_password'], (string) $ctx['admin_password']];
+        foreach ((array) ($ctx['accounts'] ?? []) as $acct) {
+            if (is_array($acct) && isset($acct['sip_password']) && (string) $acct['sip_password'] !== '') {
+                $passwords[] = (string) $acct['sip_password'];
+            }
+        }
+        $secrets = $reveal ? [] : self::secretForms($passwords);
         $out = [];
         foreach ($tpl->exportFiles((string) $phone['mac'], (string) $phone['model']) as $name) {
             $content = $tpl->renderFile($name, $ctx);

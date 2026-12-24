@@ -237,7 +237,7 @@ class QueueHelper {
     /** Clean a pause reason before storing in DB or passing to Asterisk CLI. */
     public static function sanitizePauseReason(string $reason, string $fallback = 'Break'): string
     {
-        $clean = mb_substr(trim((string) preg_replace('/[\x00-\x1F\x7F"\\\\;]/', '', $reason)), 0, 64);
+        $clean = trim(mb_substr(trim((string) preg_replace('/[\x00-\x1F\x7F"\\\\;]/', '', $reason)), 0, 64));
         return $clean !== '' ? $clean : $fallback;
     }
 

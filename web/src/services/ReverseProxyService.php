@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/helpers.php';
 require_once dirname(__DIR__) . '/audit_log.php';
 require_once dirname(__DIR__) . '/priv_helper.php';
+require_once __DIR__ . '/PortRegistry.php';
 require_once __DIR__ . '/PqcService.php';
 
 /**
@@ -32,7 +33,7 @@ final class ReverseProxyService
      * nginx would fail: Apache's HTTPS backend (8443), the ALPN multiplexer's
      * internal sockets, Asterisk, coturn, TFTP, FTP and SIP/RTP.
      */
-    public const RESERVED_PORTAL_PORTS = [21, 22, 69, 80, 5060, 5061, 3478, 5349, 8088, 8089, 8443, 15349];
+    public const RESERVED_PORTAL_PORTS = PortRegistry::RESERVED_PORTAL_PORTS;
 
     /**
      * Get all reverse proxy settings with defaults.
@@ -91,18 +92,23 @@ final class ReverseProxyService
 
     /**
      * Is the portal allowed to listen on this HTTPS port? 443 is the default;
-     * 80 and the ports of the other services AiPBX runs are not available.
+     * 80, reserved service ports, configured media ranges (RTP/UDPTL/TURN/FTP),
+     * and active built-in or custom TCP/TLS SIP transports are not available.
+     *
+     * @param array{
+     *   builtin?: list<array{key?: string, name: string, protocol: string, bind_addr?: string, port: int, enabled: bool}>,
+     *   custom?: list<array<string, mixed>>
+     * }|null $transportsOverride
+     * @param array{0: int, 1: int}|null $rtpOverride
+     * @param array{0: int, 1: int}|null $udptlOverride
      */
-    public static function portalPortIsUsable(int $port): bool
-    {
-        if ($port < 1 || $port > 65535) {
-            return false;
-        }
-        if (in_array($port, self::RESERVED_PORTAL_PORTS, true)) {
-            return false;
-        }
-        // RTP media and the FTP passive range belong to other listeners.
-        return !($port >= 10000 && $port <= 20000) && !($port >= 40000 && $port <= 40049);
+    public static function portalPortIsUsable(
+        int $port,
+        ?array $transportsOverride = null,
+        ?array $rtpOverride = null,
+        ?array $udptlOverride = null
+    ): bool {
+        return PortRegistry::isPortalPortUsable($port, $transportsOverride, $rtpOverride, $udptlOverride);
     }
 
     /**
@@ -274,16 +280,10 @@ final class ReverseProxyService
         if (!function_exists('firewalld_is_active') || !firewalld_is_active()) {
             return;
         }
-        // Close the port the portal used before, unless it is 443 or still one
-        // of the ports the other services need.
-        if ($previousPort !== $portalPort && $previousPort !== 443 && self::portalPortIsUsable($previousPort)) {
-            PrivHelper::run(['fw', 'remove-port', (string) $previousPort, 'tcp']);
-            PrivHelper::run(['fw', 'remove-port', (string) $previousPort, 'tcp', '--permanent']);
-        }
-        if ($portalPort !== 443) {
-            PrivHelper::run(['fw', 'add-port', (string) $portalPort, 'tcp']);
-            PrivHelper::run(['fw', 'add-port', (string) $portalPort, 'tcp', '--permanent']);
-        }
+        // Close the port the portal used before (unless 443 or still claimed by
+        // another service) and open the new port across the default zone, all
+        // split aipbx-cardN zones, and all existing managed VPN/Tailscale zones.
+        FirewallService::syncPortalPort($portalPort, $previousPort, self::portalPortIsUsable($previousPort));
     }
 
     private static function httpsPolicyInput(bool $enabled, string $trustedProxies): string
@@ -507,21 +507,7 @@ final class ReverseProxyService
      */
     public static function rtpRange(?array $override = null): array
     {
-        if ($override !== null) {
-            $start = $override[0];
-            $end = $override[1];
-        } else {
-            try {
-                $start = (int) getSystemSetting('rtp_start', '10000');
-                $end = (int) getSystemSetting('rtp_end', '12999');
-            } catch (\Throwable $e) {
-                return [10000, 12999];
-            }
-        }
-        if ($start < 1024 || $start > 65534 || $end < 1025 || $end > 65535 || $end <= $start) {
-            return [10000, 12999];
-        }
-        return [$start, $end];
+        return PortRegistry::rtpRange($override);
     }
 
     /**
@@ -532,21 +518,7 @@ final class ReverseProxyService
      */
     public static function udptlRange(?array $override = null): array
     {
-        if ($override !== null) {
-            $start = $override[0];
-            $end = $override[1];
-        } else {
-            try {
-                $start = (int) getSystemSetting('udptl_start', '4100');
-                $end = (int) getSystemSetting('udptl_end', '4999');
-            } catch (\Throwable $e) {
-                return [4100, 4999];
-            }
-        }
-        if ($start < 1024 || $start > 65534 || $end < 1025 || $end > 65535 || $end <= $start) {
-            return [4100, 4999];
-        }
-        return [$start, $end];
+        return PortRegistry::udptlRange($override);
     }
 
     /**
@@ -573,14 +545,8 @@ final class ReverseProxyService
             $builtin = $override['builtin'] ?? [];
             $custom = $override['custom'] ?? [];
         } else {
-            try {
-                require_once __DIR__ . '/TransportService.php';
-                $builtin = TransportService::builtin();
-                $custom = TransportService::custom();
-            } catch (\Throwable $e) {
-                $builtin = [];
-                $custom = [];
-            }
+            $builtin = PortRegistry::builtinTransports();
+            $custom = PortRegistry::customTransports();
         }
 
         if ($builtin === []) {
@@ -1234,11 +1200,12 @@ HAPROXY;
     RequestHeader unset X-Forwarded-SSL
     RequestHeader set X-Forwarded-Port "{$externalPort}"
 
-    # WebRTC WebSocket Signaling
+    # WebRTC, Chat & Plugin WebSockets
     ProxyPass /ws ws://{$backendIp}:{$backendPort}/ws
     ProxyPassReverse /ws ws://{$backendIp}:{$backendPort}/ws
     ProxyPass /chat/ws ws://{$backendIp}:{$backendPort}/chat/ws
     ProxyPassReverse /chat/ws ws://{$backendIp}:{$backendPort}/chat/ws
+    ProxyPassMatch "^/api/plugins/([a-z0-9-]+)/ws$" "ws://{$backendIp}:{$backendPort}/api/plugins/$1/ws"
 
     # Main Web Portal
     ProxyPass / http://{$backendIp}:{$backendPort}/

@@ -475,16 +475,40 @@ final class HealthChecks
 
     private static function vpn(): array
     {
-        $status = VpnService::status();
+        return self::vpnStatus(VpnService::status());
+    }
+
+    /**
+     * Pure evaluator for VPN server, client tunnels, and Tailscale status.
+     *
+     * @param array<string, mixed> $status
+     * @return array{0: string, 1: string}
+     */
+    public static function vpnStatus(array $status, ?int $now = null): array
+    {
         if (!empty($status['unavailable'])) {
             return ['fail', t('health.msg_vpn_unavailable')];
         }
-        $wanted = ($status['server']['type'] ?? 'off') !== 'off';
-        $down = $wanted && empty($status['server']['active']) ? ['VPN server'] : [];
-        foreach ($status['tunnels'] as $tunnel) {
+        $now ??= time();
+        $server = is_array($status['server'] ?? null) ? $status['server'] : [];
+        $wanted = ($server['type'] ?? 'off') !== 'off';
+        $down = $wanted && empty($server['active']) ? ['VPN server'] : [];
+        foreach ((array) ($status['tunnels'] ?? []) as $tunnel) {
+            if (!is_array($tunnel)) {
+                continue;
+            }
             $wanted = $wanted || !empty($tunnel['enabled']);
             if (!empty($tunnel['enabled']) && empty($tunnel['online'])) {
-                $down[] = (string) $tunnel['name'];
+                $down[] = (string) ($tunnel['name'] ?? 'VPN tunnel');
+            }
+        }
+        $ts = is_array($status['tailscale'] ?? null) ? $status['tailscale'] : [];
+        if (!empty($ts['enabled'])) {
+            $wanted = true;
+            $keyExpiry = (int) ($ts['key_expiry'] ?? 0);
+            $expired = $keyExpiry > 0 && $keyExpiry <= $now;
+            if (empty($ts['active']) || empty($ts['online']) || $expired) {
+                $down[] = 'Tailscale';
             }
         }
         if (!$wanted) {

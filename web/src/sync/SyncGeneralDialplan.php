@@ -219,6 +219,8 @@ function buildGeneralDialplanConf(PDO $db): string {
                 $bg_strategy = $bg['ring_strategy'] ?? 'ringall';
 
                 if (!empty($sec_channels)) {
+                    $conf .= " same => n,ExecIf(\$[\"\${BLINDTRANSFER}\" != \"\"]?Set(_AIPBX_AGENT_ANNOUNCE=))\n";
+                    $conf .= " same => n,ExecIf(\$[\"\${BLINDTRANSFER}\" != \"\"]?Set(AIPBX_AGENT_ANNOUNCE=))\n";
                     $conf .= " same => n,Set(__SKIP_VM=1)\n";
                     if ($bg_strategy === 'sequential') {
                         $sec_step = max(5, intval($bg_timeout / max(1, count($sec_channels))));
@@ -253,6 +255,8 @@ function buildGeneralDialplanConf(PDO $db): string {
         $conf .= " same => n,Set(DIAL_CONTACTS=\${C_SIP}\${IF(\$[\"\${C_SIP}\" != \"\" & \"\${C_WEB}\" != \"\"]?&)}\${C_WEB})\n";
         $conf .= " same => n,Set(DIAL_CONTACTS=\${DIAL_CONTACTS}\${IF(\$[\"\${DIAL_CONTACTS}\" != \"\" & \"\${C_MOB}\" != \"\"]?&)}\${C_MOB})\n";
         $conf .= " same => n,GotoIf(\$[\"\${DIAL_CONTACTS}\" = \"\"]?unavail)\n";
+        $conf .= " same => n,ExecIf(\$[\"\${BLINDTRANSFER}\" != \"\"]?Set(_AIPBX_AGENT_ANNOUNCE=))\n";
+        $conf .= " same => n,ExecIf(\$[\"\${BLINDTRANSFER}\" != \"\"]?Set(AIPBX_AGENT_ANNOUNCE=))\n";
         $conf .= " same => n,Dial(\${DIAL_CONTACTS},{$internal_dial_timeout},tTb(sub-internal-callee-hdr^s^1)U(aipbx-callback-answered^\${FILTER(0-9+,\${CALLERID(num)})}^\${EXTEN}^\${AIPBX_AGENT_ANNOUNCE}))\n";
         $conf .= " same => n,Hangup()\n";
         $conf .= " same => n(unavail),NoOp(No registered contacts for \${EXTEN})\n";
@@ -519,7 +523,10 @@ function buildGeneralDialplanConf(PDO $db): string {
     $conf .= "exten => s,1,Set(CHANNEL(hangup_handler_push)=aipbx-callback-finished,s,1(\${ARG1},\${ARG2},\${EPOCH}))\n";
     $conf .= " same => n,ExecIf(\$[\"\${AIPBX_AUTO_CB_ID}\" != \"\"]?Gosub(aipbx-auto-callback-result,s,1(customer_answered)))\n";
     // ARG3: a queue's announcement to the agent (DialplanDestinationBuilder), on the agent's phone, before the bridge.
-    $conf .= " same => n,ExecIf(\$[\"\${ARG3}\" != \"\"]?Playback(\${FILTER(A-Za-z0-9_/.-,\${ARG3})}))\n";
+    // Suppressed on blind transfers and cleared immediately after playing so subsequent transfers never replay it.
+    $conf .= " same => n,ExecIf(\$[\"\${ARG3}\" != \"\" & \"\${BLINDTRANSFER}\" = \"\"]?Playback(\${FILTER(A-Za-z0-9_/.-,\${ARG3})}))\n";
+    $conf .= " same => n,Set(_AIPBX_AGENT_ANNOUNCE=)\n";
+    $conf .= " same => n,Set(AIPBX_AGENT_ANNOUNCE=)\n";
     $conf .= " same => n,Return()\n\n";
     $conf .= "[aipbx-callback-finished]\n";
     $conf .= "exten => s,1,System(/usr/local/bin/queue_callback.php complete '\${FILTER(0-9+,\${ARG1})}' '\${FILTER(0-9,\${ARG2})}' '\${FILTER(0-9,\${ARG3})}')\n";

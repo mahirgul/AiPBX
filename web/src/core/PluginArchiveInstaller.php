@@ -17,6 +17,54 @@ final class PluginArchiveInstaller
     public const MAX_ZIP_ENTRIES = 20000;
 
     /**
+     * Reject unsafe icon class names or CSS `icon_style` values in uploaded plugin manifests.
+     *
+     * @param array<string, mixed> $manifest
+     */
+    public static function hasSafeManifestPresentation(array $manifest): bool
+    {
+        $icons = [];
+        if (array_key_exists('icon', $manifest) && $manifest['icon'] !== null && $manifest['icon'] !== '') {
+            $icons[] = $manifest['icon'];
+        }
+        $hooks = is_array($manifest['hooks'] ?? null) ? $manifest['hooks'] : [];
+        foreach (['admin_page', 'user_page'] as $hookKey) {
+            if (is_array($hooks[$hookKey] ?? null) && array_key_exists('icon', $hooks[$hookKey])
+                && $hooks[$hookKey]['icon'] !== null && $hooks[$hookKey]['icon'] !== '') {
+                $icons[] = $hooks[$hookKey]['icon'];
+            }
+        }
+        foreach ($icons as $icon) {
+            if (!is_string($icon)) {
+                return false;
+            }
+            $icon = trim($icon);
+            if ($icon === '' || strlen($icon) > 120 || preg_match('/^[a-zA-Z0-9 _-]+$/', $icon) !== 1) {
+                return false;
+            }
+        }
+        if (array_key_exists('icon_style', $manifest) && $manifest['icon_style'] !== null && $manifest['icon_style'] !== '') {
+            if (!is_string($manifest['icon_style'])) {
+                return false;
+            }
+            $style = trim($manifest['icon_style']);
+            if (strlen($style) > 160) {
+                return false;
+            }
+            foreach (explode(';', $style) as $decl) {
+                $decl = trim($decl);
+                if ($decl === '') {
+                    continue;
+                }
+                if (preg_match('/^(color|background-color|opacity|font-size)\s*:\s*(?:#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9-]{1,40}\)|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)|[a-zA-Z]{2,20}|\d+(?:\.\d+)?(?:px|rem|em|%)?)$/i', $decl) !== 1) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
      * Checks a plugin .zip (paths, manifest, sizes, PHP syntax), puts it in the custom plugins
      * folder and enables it: the one way in for an upload and for the community catalog.
      * $how ("uploaded", "installed from the catalog") goes into the audit log.
@@ -96,6 +144,11 @@ final class PluginArchiveInstaller
         $version = trim((string) ($manifest['version'] ?? '1.0.0'));
         if (!preg_match('/^[a-z0-9][a-z0-9-]{1,48}$/', $slug) || $name === '' || ($expectSlug !== '' && $slug !== $expectSlug)
             || ($expectVersion !== '' && $version !== $expectVersion)) {
+            $zip->close();
+            throw new \Exception(t('plugins.err_manifest_fields', 'plugin.json must define a valid "slug" (lowercase alphanumeric + hyphens) and "name".'));
+        }
+
+        if (!self::hasSafeManifestPresentation($manifest)) {
             $zip->close();
             throw new \Exception(t('plugins.err_manifest_fields', 'plugin.json must define a valid "slug" (lowercase alphanumeric + hyphens) and "name".'));
         }

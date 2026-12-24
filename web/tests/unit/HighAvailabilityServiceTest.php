@@ -525,4 +525,31 @@ final class HighAvailabilityServiceTest extends TestCase
         $this->assertSame(60, $st['watchdog']['failback_stable_sec']);
         $this->assertSame('watching', $st['watchdog_state']['phase']);
     }
+
+    public function testTailscaleMissingPropagatesIntoStatusAndHealthEvaluation(): void
+    {
+        $now = 1765000000;
+        PrivHelper::$fake = static fn(array $args): array => [
+            'success' => true,
+            'output' => (string) json_encode([
+                'role' => 'primary',
+                'version' => '1.86.0',
+                'peer_version' => '1.86.0',
+                'last_sync_status' => 'ok',
+                'last_sync_at' => $now - 30,
+                'sync_interval_min' => 5,
+                'tailscale_missing' => true,
+            ]),
+        ];
+
+        $st = HighAvailabilityService::status();
+        $this->assertTrue($st['tailscale_missing']);
+
+        [$level, $msg] = HighAvailabilityService::healthEvaluation($st, $now);
+        $this->assertSame('warn', $level);
+        $this->assertStringContainsString('Tailscale', $msg);
+
+        $st['tailscale_missing'] = false;
+        $this->assertSame('ok', HighAvailabilityService::healthEvaluation($st, $now)[0]);
+    }
 }

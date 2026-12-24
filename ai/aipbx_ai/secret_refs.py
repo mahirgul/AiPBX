@@ -108,7 +108,10 @@ def resolve(cfg):
         if credential.get('provider') != cfg['provider'] or 'secret_ref' in credential:
             raise ValueError('credential unavailable')
         base = {k: cfg[k] for k in SETTINGS if cfg.get(k) is not None}
-        fresh = {k: v for k, v in credential.items() if v is not None}
+        for k in SETTINGS:
+            if k in credential and credential[k] in (None, ''):
+                base.pop(k, None)
+        fresh = {k: v for k, v in credential.items() if v is not None and not (k in SETTINGS and v == '')}
         call_overrides = {k: cfg[k] for k in CALL_KEYS if cfg.get(k) is not None}
         return {**base, **fresh, **call_overrides}
     except (OSError, ValueError, KeyError, TypeError):

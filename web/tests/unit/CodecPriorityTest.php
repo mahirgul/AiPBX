@@ -196,4 +196,22 @@ final class CodecPriorityTest extends TestCase
         $validated = PhoneRegionService::validate(['codecs' => ['pcma', 'g722', 'pcmu']]);
         $this->assertSame('g722,pcmu,pcma', $validated['codecs']);
     }
+
+    public function testFreshInstallSeedAndStaticEndpointsMatchDefaultWiredCodecs(): void
+    {
+        $repoRoot = dirname(__DIR__, 3);
+        $seed = (string) file_get_contents($repoRoot . '/db/seed.sql');
+        $this->assertStringContainsString(
+            "('pjsip_wired_codecs','" . CodecPriority::DEFAULT_WIRED . "')",
+            $seed,
+            'db/seed.sql must seed pjsip_wired_codecs with CodecPriority::DEFAULT_WIRED'
+        );
+
+        $staticConf = (string) file_get_contents($repoRoot . '/conf/asterisk/pbx/pjsip_endpoints.conf');
+        $this->assertMatchesRegularExpression(
+            '/\[endpoint-sip\]\(!\).*?allow=' . preg_quote(CodecPriority::DEFAULT_WIRED, '/') . '\n/s',
+            $staticConf,
+            'conf/asterisk/pbx/pjsip_endpoints.conf [endpoint-sip] must match CodecPriority::DEFAULT_WIRED'
+        );
+    }
 }

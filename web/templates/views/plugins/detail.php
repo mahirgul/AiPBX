@@ -276,12 +276,18 @@ $isolationHtml = ob_get_clean();
                             </div>
                         <?php elseif ($fType === 'select' && !empty($field['options']) && is_array($field['options'])): ?>
                             <select name="<?php echo htmlspecialchars($fKey); ?>" class="form-control">
-                                <?php foreach ($field['options'] as $optVal => $optLabel):
-                                    $val = is_array($optLabel) ? ($optLabel['value'] ?? (string)$optVal) : (string)$optVal;
-                                    $lbl = is_array($optLabel) ? ($optLabel['label'] ?? $optLabel['value'] ?? (string)$optVal) : (string)$optLabel;
+                                <?php
+                                $optI18nMap = is_array($field['options_i18n'] ?? null) ? $field['options_i18n'] : [];
+                                foreach ($field['options'] as $optVal => $optLabel):
+                                    $val = is_array($optLabel) ? (string)($optLabel['value'] ?? (string)$optVal) : (string)$optVal;
+                                    $rawLbl = is_array($optLabel) ? (string)($optLabel['label'] ?? $optLabel['value'] ?? (string)$optVal) : (string)$optLabel;
+                                    $legacyOptI18n = is_array($optLabel) && is_array($optLabel['label_i18n'] ?? null)
+                                        ? $optLabel['label_i18n']
+                                        : (is_array($optI18nMap[$val] ?? null) ? $optI18nMap[$val] : null);
+                                    $lbl = PluginManager::localizeText($slug, 'settings.' . $fKey . '.options.' . $val, $legacyOptI18n, $rawLbl, $lang);
                                 ?>
-                                    <option value="<?php echo htmlspecialchars((string)$val); ?>" <?php echo $curVal === (string)$val ? 'selected' : ''; ?>>
-                                        <?php echo htmlspecialchars((string)$lbl); ?>
+                                    <option value="<?php echo htmlspecialchars($val); ?>" <?php echo $curVal === $val ? 'selected' : ''; ?>>
+                                        <?php echo htmlspecialchars($lbl); ?>
                                     </option>
                                 <?php endforeach; ?>
                             </select>

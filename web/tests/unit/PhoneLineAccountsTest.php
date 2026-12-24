@@ -159,4 +159,46 @@ final class PhoneLineAccountsTest extends TestCase
         $this->assertSame((new YealinkTemplate())->render($ctx), $withKey, 'a context from before this feature renders the same');
         $this->assertStringNotContainsString('account.2.', $withKey);
     }
+
+    public function testPreviewMasksSecondaryAccountPasswordsUnlessRevealed(): void
+    {
+        $ownId = (int) $this->db->query("SELECT id FROM sys_users WHERE username = 'lineacct_own'")->fetchColumn();
+        $this->assertGreaterThan(0, $ownId);
+        // Include XML-special characters in a secondary SIP password to verify both plain and XML-escaped masking.
+        $this->db->prepare("UPDATE sys_users SET sip_password = ? WHERE username = 'lineacct_dev'")
+            ->execute(['Lobby&Sec<2>!']);
+        $_SESSION['csrf_token'] = 'lineacct-preview-csrf';
+        $saveKeys = PhoneProvisionService::saveKeys($ownId, $this->keys(), 'lineacct-preview-csrf');
+        $this->assertTrue($saveKeys['success'], (string) ($saveKeys['error'] ?? ''));
+
+        $macs = ['001565cc0001', '000b82cc0002'];
+        try {
+            $yealinkId = PhoneProvisionService::upsertPhone(0, $macs[0], 'yealink-t46u', $ownId);
+            $gsId = PhoneProvisionService::upsertPhone(0, $macs[1], 'grandstream-gxp2170', $ownId);
+            $yealink = PhoneProvisionService::getPhone($yealinkId);
+            $gs = PhoneProvisionService::getPhone($gsId);
+            $this->assertNotNull($yealink);
+            $this->assertNotNull($gs);
+
+            foreach ([$yealink, $gs] as $phone) {
+                $masked = PhoneProvisionService::previewFiles($phone, false);
+                $this->assertNotNull($masked);
+                $maskedBody = implode("\n", array_column($masked, 'content'));
+                $this->assertStringNotContainsString('Own-Secret-1!', $maskedBody);
+                $this->assertStringNotContainsString('Lobby&Sec<2>!', $maskedBody);
+                $this->assertStringNotContainsString('Lobby&amp;Sec&lt;2&gt;!', $maskedBody);
+                $this->assertStringNotContainsString('Door-Secret-3!', $maskedBody);
+                $this->assertStringContainsString('••••••••', $maskedBody);
+
+                $revealed = PhoneProvisionService::previewFiles($phone, true);
+                $this->assertNotNull($revealed);
+                $revealedBody = implode("\n", array_column($revealed, 'content'));
+                $this->assertStringContainsString('Own-Secret-1!', $revealedBody);
+                $this->assertStringContainsString('Door-Secret-3!', $revealedBody);
+            }
+        } finally {
+            $this->db->prepare('DELETE FROM pbx_phone_keys WHERE user_id = ?')->execute([$ownId]);
+            $this->db->exec("DELETE FROM pbx_phones WHERE mac IN ('" . implode("','", $macs) . "')");
+        }
+    }
 }

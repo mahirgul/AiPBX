@@ -35,7 +35,7 @@ function syncRtpSettings()
  * unit test; the generation logic was split out here so it can be tested
  * (same pattern: buildInternalNumbersConf, buildIVRDialplanBlock).
  */
-function buildRtpConf(): string
+function buildRtpConf(?callable $resolveHost = null): string
 {
     $start  = (int) getSystemSetting('rtp_start', '10000');
     $end    = (int) getSystemSetting('rtp_end', '12999');
@@ -65,7 +65,7 @@ function buildRtpConf(): string
     }
     // rtp.conf takes only an address here, so a dynamic DNS name is looked up now (and on each Apply).
     if ($extern_ip !== '' && !filter_var($extern_ip, FILTER_VALIDATE_IP)) {
-        $extern_ip = (string) gethostbyname($extern_ip);
+        $extern_ip = $resolveHost !== null ? (string) $resolveHost($extern_ip) : (string) gethostbyname($extern_ip);
     }
     // The address Asterisk's ICE host candidate carries. Not SERVER_ADDR: behind
     // the 443 nginx multiplexer that is 127.0.0.1 and the mapping never matched.

@@ -17,6 +17,11 @@
   "settings.auto_provision.help": "Wenn aktiviert, werden Benutzer bei der ersten SSO-Anmeldung automatisch in AiPBX angelegt.",
   "settings.default_role.label": "Standardrolle für neue Benutzer",
   "settings.default_role.help": "Rolle für automatisch bereitgestellte Benutzer.",
+  "settings.default_role.options.user": "Benutzer",
+  "settings.default_role.options.admin": "Administrator",
+  "settings.default_role.options.cc_manager": "Callcenter-Manager",
+  "settings.default_role.options.cc_agent": "Callcenter-Agent",
+  "settings.default_role.options.read_only_admin": "Schreibgeschützter Administrator",
   "settings.allowed_domains.label": "Erlaubte E-Mail-Domains",
   "settings.allowed_domains.help": "Kommagetrennte Liste erlaubter Domains. Leer lassen, um alle vom IdP verifizierten Domains zuzulassen.",
   "settings.role_claim_name.label": "Rollen- / Gruppen-Claim-Name",
@@ -32,5 +37,7 @@
   "settings.avatar_claim_name.label": "Profilfoto-Claim-Name",
   "settings.avatar_claim_name.help": "OIDC-Claim mit der Profilfoto-URL des Benutzers (Standard: picture). Unterstützt verschachtelte Pfade wie profile.avatar. Leer lassen, um die Synchronisierung zu deaktivieren.",
   "settings.avatar_sync_mode.label": "Profilfoto-Synchronisierungsmodus",
-  "settings.avatar_sync_mode.help": "Wählen Sie, ob das Foto nur übernommen wird, wenn der Benutzer noch keines hat, oder bei jeder Anmeldung aktualisiert wird. Bilder werden serverseitig mit SSRF-Schutz abgerufen und lokal gespeichert."
+  "settings.avatar_sync_mode.help": "Wählen Sie, ob das Foto nur übernommen wird, wenn der Benutzer noch keines hat, oder bei jeder Anmeldung aktualisiert wird. Bilder werden serverseitig mit SSRF-Schutz abgerufen und lokal gespeichert.",
+  "settings.avatar_sync_mode.options.missing_only": "Nur wenn der Benutzer noch kein Foto hat",
+  "settings.avatar_sync_mode.options.always": "Bei jeder Anmeldung aktualisieren"
 }
