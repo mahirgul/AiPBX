@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../asterisk_sync.php';
 require_once __DIR__ . '/../priv_helper.php';
 require_once __DIR__ . '/NetworkSettingsService.php';
+require_once __DIR__ . '/PortRegistry.php';
 
 /**
  * Firewall (firewalld) management service
@@ -47,6 +48,8 @@ class FirewallService {
         foreach (self::PROTECTED_RANGES as [$rf, $rt]) {
             if ($from <= $rt && $to >= $rf) return true; // ranges overlap
         }
+        [$rtpStart, $rtpEnd] = PortRegistry::rtpRange();
+        if ($from <= $rtpEnd && $to >= $rtpStart) return true;
         // A configured portal HTTPS port is as critical as 443: closing it cuts
         // the connection the administrator is working through.
         $portal = self::portalPort();
@@ -55,18 +58,35 @@ class FirewallService {
 
     /** The portal's own HTTPS port; 443 when the setting cannot be read. */
     public static function portalPort(): int {
-        require_once __DIR__ . '/ReverseProxyService.php';
-        try {
-            return (int) ReverseProxyService::getSettings()['portal_port'];
-        } catch (\Throwable $e) {
-            return 443;
-        }
+        return PortRegistry::portalHttpsPort();
     }
 
-    /** What a plain port is for, including the configured portal port. */
+    /** What a plain port is for, including the configured portal port and live media/SIP ports. */
     private static function portUse(string $port): string {
         $use = self::PORT_USES[$port] ?? '';
-        return $use !== '' ? $use : ($port === (string) self::portalPort() ? 'Web' : '');
+        if ($use !== '') {
+            return $use;
+        }
+        if ($port === (string) self::portalPort()) {
+            return 'Web';
+        }
+        [$rtpStart, $rtpEnd] = PortRegistry::rtpRange();
+        if ($port === "{$rtpStart}-{$rtpEnd}") {
+            return 'RTP';
+        }
+        [$udptlStart, $udptlEnd] = PortRegistry::udptlRange();
+        if ($port === "{$udptlStart}-{$udptlEnd}") {
+            return 'T.38';
+        }
+        if (ctype_digit($port)) {
+            $num = (int) $port;
+            foreach (PortRegistry::sipTransportPorts() as $t) {
+                if ($t['port'] === $num) {
+                    return $t['protocol'] === 'tls' ? 'SIP TLS' : 'SIP';
+                }
+            }
+        }
+        return '';
     }
 
     /** Web and SSH: closing them on the card you are connected through locks you out. */
@@ -355,9 +375,92 @@ class FirewallService {
         return $by;
     }
 
+    /** Managed VPN/Tailscale zones that expose the portal (excludes unmanaged client zone aipbx-vpnc). */
+    public const PORTAL_VPN_ZONES = ['aipbx-vpn', 'aipbx-vpnm', 'aipbx-vpnt', 'aipbx-vpntm'];
+
+    /**
+     * Zones that must receive portal HTTPS port additions/removals:
+     * the default zone, every split per-NIC `aipbx-cardN` zone, and every existing
+     * managed VPN/Tailscale portal zone (`aipbx-vpn`, `aipbx-vpnm`, `aipbx-vpnt`, `aipbx-vpntm`).
+     *
+     * @param array{default: string, ifaces: array<string,string>, zones: array<string,array>}|null $overview
+     * @return list<string>
+     */
+    public static function portalZones(?array $overview = null): array {
+        if ($overview === null) {
+            $res = PrivHelper::run(['fw', 'overview']);
+            if (!$res['success'] || trim((string) $res['output']) === '') {
+                return [];
+            }
+            $overview = self::parseOverview((string) $res['output']);
+        }
+        $zones = [];
+        $default = trim($overview['default']);
+        if ($default !== '') {
+            $zones[] = $default;
+        }
+        $candidates = array_unique(array_merge(
+            array_keys($overview['zones']),
+            array_values($overview['ifaces'])
+        ));
+        foreach ($candidates as $z) {
+            $z = (string) $z;
+            if ($z === '' || $z === $default) {
+                continue;
+            }
+            $zoneInfo = $overview['zones'][$z] ?? null;
+            if (is_array($zoneInfo) && ($zoneInfo['target'] ?? '') === 'ACCEPT') {
+                continue;
+            }
+            if (preg_match('/^aipbx-card[0-9]+$/', $z) === 1 || in_array($z, self::PORTAL_VPN_ZONES, true)) {
+                $zones[] = $z;
+            }
+        }
+        return array_values(array_unique($zones));
+    }
+
+    /**
+     * Propagates portal HTTPS port changes across the default zone, every split
+     * `aipbx-cardN` zone, and every existing managed VPN/Tailscale portal zone.
+     *
+     * @param array{default: string, ifaces: array<string,string>, zones: array<string,array>}|null $overview
+     */
+    public static function syncPortalPort(int $portalPort, int $previousPort, bool $previousPortRemovable, ?array $overview = null): void {
+        $zones = self::portalZones($overview);
+        if ($zones === []) {
+            if ($previousPort !== $portalPort && $previousPort !== 443 && $previousPortRemovable) {
+                self::runLiveAndPermanent(['remove-port', (string) $previousPort, 'tcp']);
+            }
+            if ($portalPort !== 443) {
+                self::runLiveAndPermanent(['add-port', (string) $portalPort, 'tcp']);
+            }
+            return;
+        }
+        foreach ($zones as $zone) {
+            if ($previousPort !== $portalPort && $previousPort !== 443 && $previousPortRemovable) {
+                self::runLiveAndPermanent(['zone', $zone, 'remove-port', (string) $previousPort, 'tcp']);
+            }
+            if ($portalPort !== 443) {
+                self::runLiveAndPermanent(['zone', $zone, 'add-port', (string) $portalPort, 'tcp']);
+            }
+        }
+    }
+
     /** Would closing this rule on a card cut phones off? For the confirmation. */
     public static function isCallPort(string $port): bool {
-        return in_array($port, ['5060', '5061', '10000-20000'], true);
+        [$rtpStart, $rtpEnd] = PortRegistry::rtpRange();
+        if (in_array($port, ['5060', '5061', '10000-20000', "{$rtpStart}-{$rtpEnd}"], true)) {
+            return true;
+        }
+        if (ctype_digit($port)) {
+            $num = (int) $port;
+            foreach (PortRegistry::sipTransportPorts() as $t) {
+                if ($t['port'] === $num) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** Everything the page shows. */

@@ -154,6 +154,15 @@ class PauseReasonRepository extends BaseRepository
         return $map;
     }
 
+    /**
+     * Normalizes a pause reason name identically to QueueHelper::sanitizePauseReason()
+     * so cc_pause_reasons.name always matches cc_pause_logs.pause_reason in SQL joins.
+     */
+    public static function sanitizeName(string $name): string
+    {
+        return trim(mb_substr(trim((string) preg_replace('/[\x00-\x1F\x7F"\\\\;]/', '', $name)), 0, 64));
+    }
+
     public static function saveReason(
         int $id,
         string $code,
@@ -166,7 +175,7 @@ class PauseReasonRepository extends BaseRepository
         int $autoUnpause = 0
     ): void {
         $code = trim($code);
-        $name = trim($name);
+        $name = self::sanitizeName($name);
         $icon = trim($icon);
         if ($icon === '') {
             $icon = '☕';

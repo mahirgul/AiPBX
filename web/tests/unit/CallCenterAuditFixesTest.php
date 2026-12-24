@@ -203,4 +203,45 @@ final class CallCenterAuditFixesTest extends TestCase
         $this->assertSame('Lunch break', QueueHelper::sanitizePauseReason("  Lunch \"break\";\n"));
         $this->assertSame('Break', QueueHelper::sanitizePauseReason("\"\n;"));
     }
+
+    public function testPauseReasonSaveSanitizesConsistentlyWithQueueHelperForAutoUnpause(): void
+    {
+        $db = getDB();
+        $db->exec("DELETE FROM cc_pause_reasons WHERE code IN ('zz_san_auto', 'zz_san_empty')");
+        $db->exec("DELETE FROM cc_pause_logs WHERE agent_extension = '9896'");
+        try {
+            $rawName = '  "Lunch"; \\Break ' . str_repeat('X', 70);
+            $expected = QueueHelper::sanitizePauseReason($rawName);
+            $this->assertSame(64, mb_strlen($expected));
+            $this->assertStringNotContainsString('"', $expected);
+            $this->assertStringNotContainsString(';', $expected);
+            $this->assertStringNotContainsString('\\', $expected);
+
+            PauseReasonRepository::saveReason(0, 'zz_san_auto', $rawName, '☕', 5, 101, 1, 1, 1);
+            $stored = (string) $db->query("SELECT name FROM cc_pause_reasons WHERE code = 'zz_san_auto'")->fetchColumn();
+            $this->assertSame($expected, $stored, 'stored pause reason must match QueueHelper::sanitizePauseReason()');
+
+            // Verify enforceAutoUnpause() SQL join matches the sanitized pause_reason in cc_pause_logs.
+            $loggedReason = QueueHelper::sanitizePauseReason($stored);
+            $db->prepare("INSERT INTO cc_pause_logs (agent_extension, agent_name, pause_reason, start_time, status)
+                VALUES ('9896', 'Agent 9896', ?, DATE_SUB(NOW(), INTERVAL 10 MINUTE), 'PAUSED')")
+                ->execute([$loggedReason]);
+
+            $count = PauseReasonRepository::enforceAutoUnpause();
+            $this->assertGreaterThanOrEqual(1, $count);
+            $this->assertSame('COMPLETED', $db->query("SELECT status FROM cc_pause_logs WHERE agent_extension = '9896'")->fetchColumn());
+
+            // Pure metacharacter names become empty after sanitization and must be rejected.
+            $threw = false;
+            try {
+                PauseReasonRepository::saveReason(0, 'zz_san_empty', "\";\\\n", '☕', 5, 102, 1, 1, 0);
+            } catch (\RuntimeException $e) {
+                $threw = true;
+            }
+            $this->assertTrue($threw, 'pause reason made solely of stripped metacharacters must be rejected');
+        } finally {
+            $db->exec("DELETE FROM cc_pause_logs WHERE agent_extension = '9896'");
+            $db->exec("DELETE FROM cc_pause_reasons WHERE code IN ('zz_san_auto', 'zz_san_empty')");
+        }
+    }
 }

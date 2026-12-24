@@ -18,11 +18,13 @@ final class CloudAiServiceTest extends TestCase
     {
         $this->before = getDB()->query("SELECT setting_key, setting_value FROM sys_settings WHERE setting_key LIKE 'ai_tts.%' OR setting_key LIKE 'ai_engine.%' OR setting_key LIKE 'ai_limit.%' OR setting_key LIKE 'ai_use.%' OR setting_key = 'ai_languages' OR setting_key = 'ai_cloud_accounts' OR setting_key LIKE 'ai_cloud_cache.%'")->fetchAll(PDO::FETCH_KEY_PAIR);
         $_SESSION['user_id'] = null;
+        AiEndpointGuard::$resolver = static fn (string $host): array => ['93.184.216.34'];
     }
 
     protected function tearDown(): void
     {
         TtsHttp::$transport = null;
+        AiEndpointGuard::$resolver = null;
         $ref = new ReflectionProperty(LocalAiService::class, 'modelsCache');
         $ref->setValue(null, null);
         $db = getDB();
@@ -148,6 +150,8 @@ final class CloudAiServiceTest extends TestCase
                 ['realtime_audio_format' => 'unsupported'],
                 ['realtime_ws_url' => 'https://voice.example.test/realtime'],
                 ['realtime_ws_url' => 'wss://user:pass@voice.example.test/realtime'],
+                ['realtime_ws_url' => 'wss://169.254.169.254/realtime'],
+                ['realtime_ws_url' => 'wss://metadata.google.internal/realtime'],
             ] as $invalid) {
                 try {
                     CloudAiService::save($id, $invalid + ['model' => 'unwanted-change']);
@@ -159,7 +163,7 @@ final class CloudAiServiceTest extends TestCase
 
             CloudAiService::save($id, [
                 'base_url' => 'https://chat.example.test/v1', 'model' => 'chat-model',
-                'realtime_model' => '', 'realtime_protocol' => '', 'realtime_audio_format' => '', 'realtime_ws_url' => '',
+                'realtime_model' => '', 'realtime_protocol' => '', 'realtime_audio_format' => '', 'realtime_ws_url' => '', 'realtime_temperature' => '',
             ]);
             $cfg = AiAppService::serviceConfig($app)['realtime_cloud'];
             $this->assertSame('chat-model', $cfg['model']);
@@ -167,7 +171,13 @@ final class CloudAiServiceTest extends TestCase
             $this->assertArrayNotHasKey('audio_format', $cfg);
             $this->assertArrayNotHasKey('ws_url', $cfg);
 
-            // Qwen accepts workspace wss:// realtime_ws_url and rejects cleartext ws://.
+            // Resolved broker credentials carry explicit cleared overrides so secret_refs.resolve() drops stale disk values.
+            $resolved = AiAppService::serviceConfig($app, true)['realtime_cloud'];
+            $this->assertSame('', $resolved['ws_url']);
+            $this->assertSame('', $resolved['audio_format']);
+            $this->assertNull($resolved['temperature']);
+
+            // Qwen accepts workspace wss:// realtime_ws_url and rejects cleartext ws:// and private/loopback hosts.
             $qid = CloudAiService::addAccount('qwen', 'Qwen MaaS fixture', [
                 'api_key' => 'sk-qwen-ws-test-1234',
                 'model' => 'qwen-plus',
@@ -181,11 +191,19 @@ final class CloudAiServiceTest extends TestCase
             ];
             $qCfg = AiAppService::serviceConfig($qApp)['realtime_cloud'];
             $this->assertSame('wss://ws-abc.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime', $qCfg['ws_url']);
-            try {
-                CloudAiService::save($qid, ['realtime_ws_url' => 'ws://ws-abc.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime']);
-                $this->fail('Cleartext ws:// was accepted for Qwen');
-            } catch (CloudAiException $e) {
-                $this->assertSame('wss://ws-abc.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime', CloudAiService::config($qid)['realtime_ws_url']);
+            foreach ([
+                'ws://ws-abc.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime',
+                'wss://127.0.0.1/api-ws/v1/realtime',
+                'wss://10.0.0.5/api-ws/v1/realtime',
+                'wss://localhost/api-ws/v1/realtime',
+                'wss://169.254.169.254/latest/meta-data',
+            ] as $badQwenWs) {
+                try {
+                    CloudAiService::save($qid, ['realtime_ws_url' => $badQwenWs]);
+                    $this->fail('Forbidden realtime_ws_url was accepted for Qwen: ' . $badQwenWs);
+                } catch (CloudAiException $e) {
+                    $this->assertSame('wss://ws-abc.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime', CloudAiService::config($qid)['realtime_ws_url']);
+                }
             }
         } finally {
             if ($enabled !== false) {

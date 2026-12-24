@@ -17,11 +17,13 @@
             var q = (input.value || '').trim().toLowerCase();
             currentGroups().forEach(function (group) {
                 var items = Array.prototype.slice.call(group.querySelectorAll('.nav-submenu > li'));
-                var groupTitle = (group.querySelector('.toggle-title')?.textContent || '').toLowerCase();
+                var groupBtn = group.querySelector('.nav-toggle-btn');
+                var groupTip = (groupBtn && (groupBtn.getAttribute('data-tip') || groupBtn.getAttribute('title'))) || '';
+                var groupTitle = (((group.querySelector('.toggle-title')?.textContent || '') + ' ' + groupTip)).toLowerCase();
                 var anyMatch = false;
                 items.forEach(function (li) {
                     var link = li.querySelector('a');
-                    var titleAttr = (link && link.getAttribute('title')) || '';
+                    var titleAttr = (link && (link.getAttribute('data-tip') || link.getAttribute('title'))) || '';
                     var text = ((li.textContent || '') + ' ' + titleAttr).toLowerCase();
                     var match = !q || text.indexOf(q) !== -1 || groupTitle.indexOf(q) !== -1;
                     li.style.display = match ? '' : 'none';

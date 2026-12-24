@@ -539,5 +539,43 @@ class Tailscale(unittest.TestCase):
         self.assertFalse(os.path.exists(keyring + '.new'))
 
 
+class FirewallPortalPort(unittest.TestCase):
+    def test_custom_portal_port_added_only_to_portal_zones(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            conf = os.path.join(td, 'portal-port.conf')
+            self.assertIsNone(vpn._firewall.configured_portal_port(conf))
+            with open(conf, 'w') as fh:
+                fh.write('server {\n    listen 8444;\n    listen [::]:8444;\n}\n')
+            self.assertEqual(vpn._firewall.configured_portal_port(conf), 8444)
+
+            for z, base in (
+                (vpn.ZONE_SERVER, vpn.SERVER_ZONE_PORTS),
+                (vpn.ZONE_MANAGED, vpn.MANAGED_ZONE_PORTS),
+                (vpn.ZONE_TS, vpn.SERVER_ZONE_PORTS),
+                (vpn.ZONE_TS_MANAGED, vpn.TS_MANAGED_ZONE_PORTS),
+            ):
+                eff = vpn._firewall.effective_zone_ports(z, base, conf_path=conf)
+                self.assertIn('8444/tcp', eff, z)
+
+            client_eff = vpn._firewall.effective_zone_ports(vpn.ZONE_CLIENT, vpn.CLIENT_ZONE_PORTS, conf_path=conf)
+            self.assertNotIn('8444/tcp', client_eff, 'unmanaged VPN client zone must not open the portal port')
+
+            cmds = []
+            def fake_run(cmd, **_kw):
+                cmds.append(cmd)
+                # Simulate zone already existing without 8444/tcp opened yet.
+                if '--get-target' in cmd:
+                    return mock.Mock(returncode=0)
+                if '--query-port=8444/tcp' in cmd:
+                    return mock.Mock(returncode=1)
+                return mock.Mock(returncode=0)
+
+            with mock.patch.object(vpn._firewall.subprocess, 'run', side_effect=fake_run):
+                vpn._firewall.fw_ensure_zone(vpn.ZONE_TS, vpn.SERVER_ZONE_PORTS, conf_path=conf)
+            self.assertIn(['firewall-cmd', '--zone=aipbx-vpnt', '--add-port=8444/tcp'], cmds)
+            self.assertIn(['firewall-cmd', '--permanent', '--zone=aipbx-vpnt', '--add-port=8444/tcp'], cmds)
+
+
 if __name__ == '__main__':
     unittest.main()

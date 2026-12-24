@@ -63,4 +63,47 @@ func TestLoadConfigChatDBIsolation(t *testing.T) {
 			t.Fatalf("expected error mentioning CHAT_DB_PASS, got %v", err)
 		}
 	})
+
+	t.Run("honors DB_PORT and CHAT_DB_PORT with 3306 default", func(t *testing.T) {
+		t.Setenv("DB_HOST", "127.0.0.1")
+		t.Setenv("DB_PORT", "")
+		t.Setenv("CHAT_DB_PORT", "")
+		t.Setenv("CHAT_JWT_SECRET", jwtSecret)
+
+		cfg, err := LoadConfig()
+		if err != nil {
+			t.Fatalf("LoadConfig default port failed: %v", err)
+		}
+		if cfg.DBPort != "3306" {
+			t.Fatalf("default DBPort = %q, want 3306", cfg.DBPort)
+		}
+		if got := dbAddr(cfg); got != "127.0.0.1:3306" {
+			t.Fatalf("dbAddr(default) = %q, want 127.0.0.1:3306", got)
+		}
+
+		t.Setenv("DB_PORT", "13308")
+		cfg, err = LoadConfig()
+		if err != nil {
+			t.Fatalf("LoadConfig DB_PORT failed: %v", err)
+		}
+		if cfg.DBPort != "13308" || dbAddr(cfg) != "127.0.0.1:13308" {
+			t.Fatalf("DB_PORT: port=%q addr=%q", cfg.DBPort, dbAddr(cfg))
+		}
+
+		t.Setenv("CHAT_DB_PORT", "13309")
+		cfg, err = LoadConfig()
+		if err != nil {
+			t.Fatalf("LoadConfig CHAT_DB_PORT failed: %v", err)
+		}
+		if cfg.DBPort != "13309" || dbAddr(cfg) != "127.0.0.1:13309" {
+			t.Fatalf("CHAT_DB_PORT: port=%q addr=%q", cfg.DBPort, dbAddr(cfg))
+		}
+
+		if got := dbAddr(&Config{DBHost: "::1", DBPort: "3307"}); got != "[::1]:3307" {
+			t.Fatalf("dbAddr(ipv6) = %q, want [::1]:3307", got)
+		}
+		if got := dbAddr(&Config{DBHost: "127.0.0.1:3308", DBPort: "3306"}); got != "127.0.0.1:3308" {
+			t.Fatalf("dbAddr(host:port) = %q, want 127.0.0.1:3308", got)
+		}
+	})
 }

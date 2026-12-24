@@ -23,6 +23,11 @@
   "settings.auto_provision.help": "Yetkili bir kurumsal kullanıcı ilk kez giriş yaptığında AiPBX sisteminde otomatik hesap oluşturur.",
   "settings.default_role.label": "Varsayılan Kullanıcı Rolü",
   "settings.default_role.help": "Otomatik açılan yeni kullanıcılara verilecek varsayılan yetki rolü.",
+  "settings.default_role.options.user": "Kullanıcı",
+  "settings.default_role.options.admin": "Sistem Yöneticisi",
+  "settings.default_role.options.cc_manager": "Çağrı Merkezi Yöneticisi",
+  "settings.default_role.options.cc_agent": "Çağrı Merkezi Temsilcisi",
+  "settings.default_role.options.read_only_admin": "Salt Okunur Yönetici",
   "settings.role_attribute.label": "Rol Öznitelik (Attribute) Adı",
   "settings.role_attribute.help": "Yönetici rolü eşleştirmesi için kontrol edilecek SAML attribute adı.",
   "settings.admin_role_value.label": "Yönetici Rol Eşleşme Değeri",
@@ -32,5 +37,7 @@
   "settings.avatar_attribute.label": "Profil Fotoğrafı Öznitelik (Attribute) Adı",
   "settings.avatar_attribute.help": "Profil fotoğrafı URL'si veya base64 görsel (ör. thumbnailPhoto / jpegPhoto) taşıyan opsiyonel SAML attribute adı. Boş bırakılırsa fotoğraf senkronizasyonu kapanır.",
   "settings.avatar_sync_mode.label": "Profil Fotoğrafı Senkronizasyon Modu",
-  "settings.avatar_sync_mode.help": "Fotoğrafın yalnızca kullanıcının mevcut profil fotoğrafı yokken mi alınacağını yoksa her girişte mi güncelleneceğini seçin. URL'ler sunucu tarafında SSRF korumasıyla indirilir ve görseller yerelde saklanır."
+  "settings.avatar_sync_mode.help": "Fotoğrafın yalnızca kullanıcının mevcut profil fotoğrafı yokken mi alınacağını yoksa her girişte mi güncelleneceğini seçin. URL'ler sunucu tarafında SSRF korumasıyla indirilir ve görseller yerelde saklanır.",
+  "settings.avatar_sync_mode.options.missing_only": "Yalnızca kullanıcının henüz fotoğrafı yoksa",
+  "settings.avatar_sync_mode.options.always": "Her girişte güncelle"
 }

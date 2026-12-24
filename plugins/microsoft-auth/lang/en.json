@@ -9,5 +9,8 @@
   "settings.client_secret.label": "Client Secret",
   "settings.allowed_domains.label": "Allowed E-mail Domains (Optional)",
   "settings.auto_provision.label": "Auto-create missing users",
-  "settings.default_role.label": "Default Role for New Users"
+  "settings.default_role.label": "Default Role for New Users",
+  "settings.default_role.options.user": "Extension / User",
+  "settings.default_role.options.cc_agent": "Call Center Agent",
+  "settings.default_role.options.cc_manager": "Call Center Manager"
 }

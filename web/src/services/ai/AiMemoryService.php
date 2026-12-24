@@ -462,10 +462,8 @@ final class AiMemoryService
     {
         try {
             require_once __DIR__ . '/AiBindingService.php';
-            $candidates = array_values(array_filter([
-                AiBindingService::resolve('ai_call_analysis', 'chat'),
-                AiBindingService::resolve('assistant', 'chat'),
-            ]));
+            $bound = AiBindingService::resolve('ai_call_analysis', 'chat');
+            $candidates = $bound !== null ? [$bound] : [];
             foreach (self::prioritizeAccounts(CloudAiService::withCap('llm')) as $account) {
                 $ref = 'cloud:' . $account;
                 if (!in_array($ref, $candidates, true)) {

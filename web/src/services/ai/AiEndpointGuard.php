@@ -12,6 +12,14 @@ require_once __DIR__ . '/CloudAiException.php';
 
 final class AiEndpointGuard
 {
+    /**
+     * Optional DNS lookup hook for offline unit tests: `fn(string $host): list<string>`.
+     * Null uses live PHP `dns_get_record()` / `gethostbynamel()`.
+     *
+     * @var (callable(string): list<string>)|null
+     */
+    public static $resolver = null;
+
     private static function isBlockedIp(string $ip, bool $allowPrivate): bool
     {
         if ($ip === '') {
@@ -95,20 +103,28 @@ final class AiEndpointGuard
             return [];
         }
         $ips = [];
-        $records = @dns_get_record($host, DNS_A | DNS_AAAA);
-        if (is_array($records)) {
-            foreach ($records as $rec) {
-                if (!empty($rec['ip']) && is_string($rec['ip'])) {
-                    $ips[] = $rec['ip'];
-                } elseif (!empty($rec['ipv6']) && is_string($rec['ipv6'])) {
-                    $ips[] = $rec['ipv6'];
+        if (self::$resolver !== null) {
+            foreach ((self::$resolver)($host) as $ip) {
+                if ($ip !== '') {
+                    $ips[] = $ip;
                 }
             }
-        }
-        if ($ips === []) {
-            $v4s = @gethostbynamel($host);
-            if (is_array($v4s)) {
-                $ips = $v4s;
+        } else {
+            $records = @dns_get_record($host, DNS_A | DNS_AAAA);
+            if (is_array($records)) {
+                foreach ($records as $rec) {
+                    if (!empty($rec['ip']) && is_string($rec['ip'])) {
+                        $ips[] = $rec['ip'];
+                    } elseif (!empty($rec['ipv6']) && is_string($rec['ipv6'])) {
+                        $ips[] = $rec['ipv6'];
+                    }
+                }
+            }
+            if ($ips === []) {
+                $v4s = @gethostbynamel($host);
+                if (is_array($v4s)) {
+                    $ips = $v4s;
+                }
             }
         }
         if ($ips === []) {
@@ -134,6 +150,26 @@ final class AiEndpointGuard
     {
         $url = rtrim(trim($url), '/');
         if ($url === '' || strlen($url) > 200 || !preg_match('~^https?://[^\s/?#@]+(/[^\s?#]*)?$~', $url)
+            || filter_var($url, FILTER_VALIDATE_URL) === false) {
+            return null;
+        }
+        $host = self::extractNormalizedHost($url);
+        if (self::isBlockedHost($host, $allowPrivate) || (filter_var($host, FILTER_VALIDATE_IP) !== false && self::isBlockedIp($host, $allowPrivate))) {
+            return null;
+        }
+        return $url;
+    }
+
+    /**
+     * WebSocket address of a Realtime API, or null: ws(s) (`wss://` only when private hosts are
+     * disallowed), no credentials, query string or fragments, at most 200 characters, and not a
+     * blocked/private host or IP.
+     */
+    public static function validWsUrl(string $url, bool $allowPrivate = true): ?string
+    {
+        $url = trim($url);
+        if ($url === '' || strlen($url) > 200 || !preg_match('~^wss?://[^\s/?#@]+(/[^\s?#]*)?$~D', $url)
+            || (!$allowPrivate && !str_starts_with(strtolower($url), 'wss://'))
             || filter_var($url, FILTER_VALIDATE_URL) === false) {
             return null;
         }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -131,6 +132,21 @@ func systemMeta(fields map[string]string) string {
 	return string(b)
 }
 
+func dbAddr(cfg *Config) string {
+	host := strings.TrimSpace(cfg.DBHost)
+	if host == "" {
+		host = "localhost"
+	}
+	if _, _, err := net.SplitHostPort(host); err == nil {
+		return host
+	}
+	port := strings.TrimSpace(cfg.DBPort)
+	if port == "" {
+		port = "3306"
+	}
+	return net.JoinHostPort(host, port)
+}
+
 func InitDB(cfg *Config) error {
 	if loc, err := time.LoadLocation(cfg.Timezone); err == nil {
 		displayLoc = loc
@@ -142,7 +158,7 @@ func InitDB(cfg *Config) error {
 	dsnCfg.User = cfg.DBUser
 	dsnCfg.Passwd = cfg.DBPass
 	dsnCfg.Net = "tcp"
-	dsnCfg.Addr = cfg.DBHost + ":3306"
+	dsnCfg.Addr = dbAddr(cfg)
 	dsnCfg.DBName = cfg.DBName
 	dsnCfg.Collation = "utf8mb4_general_ci"
 	dsnCfg.ParseTime = true

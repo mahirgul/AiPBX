@@ -21,9 +21,13 @@ final class TransportAndSipOptionsTest extends TestCase
         $this->assertSame('', TransportService::portProblem(5060, 'tcp', self::OTHERS, self::RANGES));
         $this->assertNotSame('', TransportService::portProblem(5060, 'udp', self::OTHERS, self::RANGES));
         $this->assertNotSame('', TransportService::portProblem(5061, 'tcp', self::OTHERS, self::RANGES));
-        foreach ([0, 70000, 443, 3306, 5038, 8089, 11000] as $bad) {
+        foreach ([0, 70000, 443, 3306, 5038, 8089, 8443, 15349, 11000] as $bad) {
             $this->assertNotSame('', TransportService::portProblem($bad, 'udp', self::OTHERS, self::RANGES), (string) $bad);
         }
+        // Custom portal_https_port and configured UDPTL range are also blocked for SIP transports.
+        $this->assertNotSame('', TransportService::portProblem(8444, 'tls', self::OTHERS, self::RANGES, 8444));
+        $this->assertSame('', TransportService::portProblem(8444, 'tls', self::OTHERS, self::RANGES, 443));
+        $this->assertNotSame('', TransportService::portProblem(6200, 'udp', self::OTHERS, [[10000, 12999], [6100, 6500]], 443));
     }
 
     public function testUptimeIsRead(): void
