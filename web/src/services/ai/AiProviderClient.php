@@ -91,6 +91,37 @@ final class AiProviderClient
                     ['x-goog-api-key' => $k, 'Content-Type' => 'application/json'], json_encode($req), 120), $id);
                 $text = trim((string) ($d['candidates'][0]['content']['parts'][0]['text'] ?? ''));
                 break;
+            case 'qwen':
+                // Qwen-Audio-ASR speaks the DashScope native multimodal-generation API, not the
+                // OpenAI /audio/transcriptions multipart path (workspace MaaS gateways reject that).
+                $model = $cfgSttModel !== '' ? $cfgSttModel : AiProviderManifest::sttModel('qwen');
+                $host = self::qwenDashscopeHost((string) ($cfg['base_url'] ?? ''));
+                $url = "https://{$host}/api/v1/services/aigc/multimodal-generation/generation";
+                $resolve = AiEndpointGuard::validatedResolve($url, AiProviderManifest::privateOk('qwen'));
+                $req = [
+                    'model' => $model,
+                    'input' => ['messages' => [['role' => 'user', 'content' => [[
+                        'type' => 'input_audio',
+                        'input_audio' => ['data' => 'data:audio/wav;base64,' . base64_encode(self::wav16kMono($wav))],
+                    ]]]]],
+                    'parameters' => ['format' => 'wav', 'sample_rate' => '16000'],
+                ];
+                $r = TtsHttp::request('POST', $url, [
+                    'Authorization' => 'Bearer ' . $k,
+                    'Content-Type' => 'application/json',
+                    'X-DashScope-SSE' => 'disable',
+                ], (string) json_encode($req, JSON_UNESCAPED_SLASHES), 120, $resolve);
+                // Pure silence comes back as an opaque 400 {}: an empty transcript, not an error.
+                if ($r['status'] === 400) {
+                    $silence = json_decode((string) $r['body'], true);
+                    if (!is_array($silence) || (!isset($silence['code']) && !isset($silence['message']) && !isset($silence['text']))) {
+                        $text = '';
+                        break;
+                    }
+                }
+                $d = self::json($r, $id);
+                $text = (string) ($d['text'] ?? '');
+                break;
             default:
                 throw new CloudAiException(t('ai_cloud.err_no_stt'));
         }
@@ -373,5 +404,77 @@ final class AiProviderClient
         $byteRate = unpack('V', substr($wav, $fmt + 16, 4))[1] ?? 0;
         $size = unpack('V', substr($wav, $data + 4, 4))[1] ?? 0;
         return $byteRate > 0 ? min($size, strlen($wav) - $data - 8) / $byteRate : 0.0;
+    }
+
+    /**
+     * DashScope host of a Qwen account: the host of its endpoint (a workspace MaaS domain
+     * keeps its own host), else the mainland/international default. Mirrors realtime.py.
+     */
+    private static function qwenDashscopeHost(string $base): string
+    {
+        $host = (string) (parse_url($base, PHP_URL_HOST) ?: '');
+        if ($host !== '') {
+            return $host;
+        }
+        return str_contains($base, 'dashscope.aliyuncs.com') ? 'dashscope.aliyuncs.com' : 'dashscope-intl.aliyuncs.com';
+    }
+
+    /**
+     * Canonical 16 kHz mono 16-bit WAV for the DashScope ASR request. Recordings are often
+     * 8 kHz; downmix stereo and linearly resample. Anything not PCM16 is passed through.
+     */
+    private static function wav16kMono(string $wav): string
+    {
+        if (strlen($wav) < 44 || substr($wav, 0, 4) !== 'RIFF') {
+            return $wav;
+        }
+        $fmt = strpos($wav, 'fmt ');
+        $data = strpos($wav, 'data');
+        if ($fmt === false || $data === false) {
+            return $wav;
+        }
+        $f = unpack('vformat/vchannels/Vrate/VbyteRate/valign/vbits', substr($wav, $fmt + 8, 16));
+        $rate = (int) $f['rate'];
+        $ch = max(1, (int) $f['channels']);
+        if ($rate === 16000 && $ch === 1 && (int) $f['bits'] === 16) {
+            return $wav;
+        }
+        if ((int) $f['bits'] !== 16 || (int) $f['format'] !== 1 || $rate <= 0) {
+            return $wav;
+        }
+        $size = unpack('V', substr($wav, $data + 4, 4))[1] ?? 0;
+        $pcm = substr($wav, $data + 8, $size);
+        $pcm = substr($pcm, 0, intdiv(strlen($pcm), 2) * 2);
+        $samples = [];
+        foreach (unpack('v*', $pcm) as $v) {
+            $samples[] = $v >= 32768 ? $v - 65536 : $v;
+        }
+        if ($ch > 1) {
+            $mono = [];
+            for ($i = 0; $i + $ch <= count($samples); $i += $ch) {
+                $sum = 0;
+                for ($c = 0; $c < $ch; $c++) {
+                    $sum += $samples[$i + $c];
+                }
+                $mono[] = (int) round($sum / $ch);
+            }
+            $samples = $mono;
+        }
+        $n = count($samples);
+        if ($n === 0) {
+            return $wav;
+        }
+        $outN = (int) round($n * 16000 / $rate);
+        $body = '';
+        for ($i = 0; $i < $outN; $i++) {
+            $t = $i * $rate / 16000;
+            $i0 = (int) floor($t);
+            $a = $samples[$i0];
+            $b = $samples[$i0 + 1] ?? $a;
+            $v = (int) round($a + ($b - $a) * ($t - $i0));
+            $body .= pack('v', max(-32768, min(32767, $v)) & 0xFFFF);
+        }
+        $len = strlen($body);
+        return 'RIFF' . pack('V', 36 + $len) . 'WAVEfmt ' . pack('VvvVVvv', 16, 1, 1, 16000, 32000, 2, 16) . 'data' . pack('V', $len) . $body;
     }
 }
