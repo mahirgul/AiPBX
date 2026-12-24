@@ -12,3 +12,6 @@ normalizer-tr>=0.5,<1; platform_machine != "aarch64"
 # Number words for the German and English text rules of the Piper and Kokoro
 # voices (aipbx_ai/textnorm.py). LGPL-2.1, installed as a separate package.
 num2words>=0.5.14,<0.6
+# Hanzi -> pinyin for the Chinese "pinyin" Piper voices (aipbx_ai/engines/pinyin.py).
+# Pure Python, MIT, no model download; only those voices need it.
+pypinyin>=0.50,<1
