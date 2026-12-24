@@ -390,7 +390,14 @@ final class ReverseProxyTest extends TestCase
         $apache = ReverseProxyService::generateProxyConfig('apache', $fqdn, $backendIp, $backendPort, 'edge');
         $this->assertStringContainsString('ServerName pbx.example.com', $apache);
         $this->assertStringContainsString('ProxyPass /ws ws://192.168.1.150:80/ws', $apache);
+        $pluginWsLine = 'ProxyPassMatch "^/api/plugins/([a-z0-9-]+)/ws$" "ws://192.168.1.150:80/api/plugins/$1/ws"';
+        $this->assertStringContainsString($pluginWsLine, $apache);
         $this->assertStringContainsString('ProxyPass / http://192.168.1.150:80/', $apache);
+        $this->assertLessThan(
+            strpos($apache, 'ProxyPass / http://192.168.1.150:80/'),
+            strpos($apache, $pluginWsLine),
+            'Plugin WebSocket ProxyPassMatch must appear before ProxyPass /'
+        );
     }
 
     public function testNoGeneratedProxyPointsAtAsteriskWhichOnlyListensOnLoopback(): void
@@ -598,5 +605,98 @@ final class ReverseProxyTest extends TestCase
         }
         $this->assertArrayHasKey('4200-4699', $byPort);
         $this->assertTrue($byPort['4200-4699']['bypass'], 'UDPTL must bypass HTTP reverse proxy');
+    }
+
+    public function testPortalPortRejectsConfiguredCustomSipTransportAndCustomRtpUdptl(): void
+    {
+        $transports = [
+            'builtin' => [
+                ['key' => 'udp', 'name' => 'transport-udp', 'protocol' => 'udp', 'bind_addr' => '0.0.0.0', 'port' => 5060, 'enabled' => true],
+            ],
+            'custom' => [
+                ['name' => 'corp-tls', 'protocol' => 'tls', 'bind_addr' => '0.0.0.0', 'port' => 9443, 'is_active' => 1],
+            ],
+        ];
+        $this->assertFalse(ReverseProxyService::portalPortIsUsable(9443, $transports, [21000, 22000], [6100, 6500]));
+        $this->assertFalse(ReverseProxyService::portalPortIsUsable(21500, $transports, [21000, 22000], [6100, 6500]));
+        $this->assertFalse(ReverseProxyService::portalPortIsUsable(6300, $transports, [21000, 22000], [6100, 6500]));
+        $this->assertTrue(ReverseProxyService::portalPortIsUsable(9444, $transports, [21000, 22000], [6100, 6500]));
+    }
+
+    public function testPortalPortSyncPropagatesToSplitCardAndManagedVpnTailscaleZones(): void
+    {
+        $overviewText = <<<'TXT'
+default public
+iface eth0 public
+iface eth1 aipbx-card1
+iface aipbxs0 aipbx-vpn
+iface aipbxc1 aipbx-vpnc
+iface aipbxc2 aipbx-vpnm
+iface aipbxts0 aipbx-vpntm
+### zone public
+public (default, active)
+  target: default
+  services: http https ssh
+  ports: 5060/udp
+  rich rules:
+### zone aipbx-card1
+aipbx-card1 (active)
+  target: default
+  services: http https ssh
+  ports: 5060/udp
+  rich rules:
+### zone aipbx-vpn
+aipbx-vpn (active)
+  target: default
+  services:
+  ports: 80/tcp 443/tcp
+  rich rules:
+### zone aipbx-vpnc
+aipbx-vpnc (active)
+  target: default
+  services:
+  ports: 5060/udp
+  rich rules:
+### zone aipbx-vpnm
+aipbx-vpnm (active)
+  target: default
+  services:
+  ports: 22/tcp 80/tcp 443/tcp
+  rich rules:
+### zone aipbx-vpnt
+aipbx-vpnt
+  target: default
+  services:
+  ports: 80/tcp 443/tcp
+  rich rules:
+### zone aipbx-vpntm
+aipbx-vpntm (active)
+  target: default
+  services:
+  ports: 22/tcp 80/tcp 443/tcp
+  rich rules:
+TXT;
+        $overview = FirewallService::parseOverview($overviewText);
+        $zones = FirewallService::portalZones($overview);
+        $this->assertSame(['public', 'aipbx-card1', 'aipbx-vpn', 'aipbx-vpnm', 'aipbx-vpnt', 'aipbx-vpntm'], $zones);
+        $this->assertNotContains('aipbx-vpnc', $zones, 'unmanaged VPN client zone must not expose the portal');
+
+        $calls = [];
+        PrivHelper::$fake = static function (array $args) use (&$calls): array {
+            $calls[] = $args;
+            return ['success' => true, 'output' => ''];
+        };
+
+        FirewallService::syncPortalPort(9443, 8444, true, $overview);
+
+        foreach ($zones as $z) {
+            $this->assertContains(['fw', 'zone', $z, 'remove-port', '8444', 'tcp'], $calls);
+            $this->assertContains(['fw', 'zone', $z, 'remove-port', '8444', 'tcp', '--permanent'], $calls);
+            $this->assertContains(['fw', 'zone', $z, 'add-port', '9443', 'tcp'], $calls);
+            $this->assertContains(['fw', 'zone', $z, 'add-port', '9443', 'tcp', '--permanent'], $calls);
+        }
+        foreach ($calls as $c) {
+            $this->assertNotContains('aipbx-vpnc', $c);
+        }
     }
 }

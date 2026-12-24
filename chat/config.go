@@ -10,6 +10,7 @@ import (
 type Config struct {
 	Port         string
 	DBHost       string
+	DBPort       string
 	DBName       string
 	DBUser       string
 	DBPass       string
@@ -27,6 +28,7 @@ func LoadConfig() (*Config, error) {
 	cfg := &Config{
 		Port:         "8086",
 		DBHost:       "localhost",
+		DBPort:       "3306",
 		DBName:       "asterisk",
 		DBUser:       "aipbx_portal",
 		DBPass:       "",
@@ -55,6 +57,10 @@ func LoadConfig() (*Config, error) {
 				switch k {
 				case "DB_HOST":
 					cfg.DBHost = v
+				case "DB_PORT":
+					if v != "" {
+						cfg.DBPort = v
+					}
 				case "DB_NAME":
 					cfg.DBName = v
 				case "DB_USER":
@@ -85,6 +91,9 @@ func LoadConfig() (*Config, error) {
 	if v := strings.TrimSpace(os.Getenv("DB_HOST")); v != "" {
 		cfg.DBHost = v
 	}
+	if v := strings.TrimSpace(os.Getenv("DB_PORT")); v != "" {
+		cfg.DBPort = v
+	}
 	if v := strings.TrimSpace(os.Getenv("DB_NAME")); v != "" {
 		cfg.DBName = v
 	}
@@ -113,6 +122,9 @@ func LoadConfig() (*Config, error) {
 	// Dedicated least-privilege chat DB credentials override portal DB settings.
 	if chatDBHost := strings.TrimSpace(os.Getenv("CHAT_DB_HOST")); chatDBHost != "" {
 		cfg.DBHost = chatDBHost
+	}
+	if chatDBPort := strings.TrimSpace(os.Getenv("CHAT_DB_PORT")); chatDBPort != "" {
+		cfg.DBPort = chatDBPort
 	}
 	if chatDBUser := strings.TrimSpace(os.Getenv("CHAT_DB_USER")); chatDBUser != "" {
 		chatDBPass := os.Getenv("CHAT_DB_PASS")

@@ -23,6 +23,11 @@
   "settings.auto_provision.help": "Legt automatisch ein Benutzerkonto in AiPBX an, wenn sich ein autorisierter Benutzer erstmals anmeldet.",
   "settings.default_role.label": "Standard-Benutzerrolle",
   "settings.default_role.help": "Rolle für automatisch angelegte Benutzer, wenn kein Admin-Attribut passt.",
+  "settings.default_role.options.user": "Benutzer",
+  "settings.default_role.options.admin": "Administrator",
+  "settings.default_role.options.cc_manager": "Callcenter-Manager",
+  "settings.default_role.options.cc_agent": "Callcenter-Agent",
+  "settings.default_role.options.read_only_admin": "Schreibgeschützter Administrator",
   "settings.role_attribute.label": "Rollen-Attributname",
   "settings.role_attribute.help": "SAML-Attributname für die Admin-Rollenzuordnung.",
   "settings.admin_role_value.label": "Admin-Rollen-Übereinstimmungswert",
@@ -32,5 +37,7 @@
   "settings.avatar_attribute.label": "Profilfoto-Attributname",
   "settings.avatar_attribute.help": "Optionales SAML-Attribut mit einer Foto-URL oder einem Base64-Bild (z. B. thumbnailPhoto / jpegPhoto). Leer lassen, um die Synchronisierung zu deaktivieren.",
   "settings.avatar_sync_mode.label": "Profilfoto-Synchronisierungsmodus",
-  "settings.avatar_sync_mode.help": "Wählen Sie, ob das Foto nur übernommen wird, wenn der Benutzer noch keines hat, oder bei jeder Anmeldung aktualisiert wird. URLs werden serverseitig mit SSRF-Schutz abgerufen und Bilder lokal gespeichert."
+  "settings.avatar_sync_mode.help": "Wählen Sie, ob das Foto nur übernommen wird, wenn der Benutzer noch keines hat, oder bei jeder Anmeldung aktualisiert wird. URLs werden serverseitig mit SSRF-Schutz abgerufen und Bilder lokal gespeichert.",
+  "settings.avatar_sync_mode.options.missing_only": "Nur wenn der Benutzer noch kein Foto hat",
+  "settings.avatar_sync_mode.options.always": "Bei jeder Anmeldung aktualisieren"
 }

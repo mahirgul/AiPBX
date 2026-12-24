@@ -54,6 +54,8 @@ final class BundledPluginMigrationTest extends TestCase
             PluginManager::setSetting('ai-assistant','_worker_api_token',$token,true);
             PluginManager::kvSet('ai-assistant','drafts','d1',['path'=>'/api/v1/queues']);
             PluginManager::setSetting('pbx-assistant','note','old',false);
+            $db->exec("INSERT INTO ai_bindings (feature,scope_ref,task,language,mode,model_ref_id,updated_at) VALUES ('assistant','global','chat','default','explicit','cloud:openai',NOW()) ON DUPLICATE KEY UPDATE model_ref_id=VALUES(model_ref_id)");
+            $db->exec("INSERT INTO sys_settings (setting_key,setting_value) VALUES ('assistant.model','cloud:openai') ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value)");
             BundledPluginMigrationService::retireCommunityAssistant($db,$dir);
             BundledPluginMigrationService::retireCommunityAssistant($db,$dir);   // a second run changes nothing
             PluginManager::resetCache();
@@ -62,6 +64,8 @@ final class BundledPluginMigrationTest extends TestCase
             $this->assertSame(0,(int)$db->query("SELECT COUNT(*) FROM sys_api_tokens WHERE plugin_slug IN ('ai-assistant','pbx-assistant') AND is_active=1")->fetchColumn());
             $this->assertSame(0,(int)$db->query("SELECT COUNT(*) FROM sys_plugin_settings WHERE plugin_slug IN ('ai-assistant','pbx-assistant')")->fetchColumn());
             $this->assertSame(0,(int)$db->query("SELECT COUNT(*) FROM sys_plugin_kv WHERE plugin_slug IN ('ai-assistant','pbx-assistant')")->fetchColumn());
+            $this->assertSame(0,(int)$db->query("SELECT COUNT(*) FROM ai_bindings WHERE feature = 'assistant'")->fetchColumn());
+            $this->assertSame(0,(int)$db->query("SELECT COUNT(*) FROM sys_settings WHERE setting_key LIKE 'assistant.%'")->fetchColumn());
             $this->assertNull(PluginManager::getPlugin('pbx-assistant'));
         } finally {
             $db->rollBack();PluginManager::resetCache();

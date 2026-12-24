@@ -8,7 +8,34 @@ $is_collapsed_cookie = $is_collapsed_cookie ?? (isset($_COOKIE['sidebar_collapse
 $_slot_orientation = $_slot_orientation ?? 'vertical';
 
 $sidebar_label = fn($l) => is_array($l) ? t($l[0], $l[1]) : t($l);
-$sidebar_icon = fn(array $e) => '<i class="' . $e['icon'] . '"' . (isset($e['icon_style']) ? ' style="' . $e['icon_style'] . '"' : '') . '></i>';
+$sidebar_esc = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
+$sidebar_icon = static function (array $e): string {
+    $rawIcon = trim((string) ($e['icon'] ?? ''));
+    $icon = ($rawIcon !== '' && strlen($rawIcon) <= 120 && preg_match('/^[a-zA-Z0-9 _-]+$/', $rawIcon) === 1)
+        ? $rawIcon
+        : 'fas fa-puzzle-piece';
+    $rawStyle = trim((string) ($e['icon_style'] ?? ''));
+    $styleAttr = '';
+    if ($rawStyle !== '' && strlen($rawStyle) <= 160) {
+        $safe = [];
+        $ok = true;
+        foreach (explode(';', $rawStyle) as $decl) {
+            $decl = trim($decl);
+            if ($decl === '') {
+                continue;
+            }
+            if (preg_match('/^(color|background-color|opacity|font-size)\s*:\s*(?:#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9-]{1,40}\)|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)|[a-zA-Z]{2,20}|\d+(?:\.\d+)?(?:px|rem|em|%)?)$/i', $decl) !== 1) {
+                $ok = false;
+                break;
+            }
+            $safe[] = $decl;
+        }
+        if ($ok && $safe !== []) {
+            $styleAttr = ' style="' . htmlspecialchars(implode('; ', $safe) . ';', ENT_QUOTES, 'UTF-8') . '"';
+        }
+    }
+    return '<i class="' . htmlspecialchars($icon, ENT_QUOTES, 'UTF-8') . '"' . $styleAttr . '></i>';
+};
 $request_path = parse_url($request_uri ?? '', PHP_URL_PATH) ?: '/';
 $is_active = fn($item) => ($item['href'] === $request_path)
     || ($active_page !== 'index.php' && in_array($active_page, $item['pages'], true))
@@ -48,16 +75,16 @@ if ($_slot_orientation === 'horizontal'):
         $group_label = $sidebar_label($group['label']);
     ?>
     <div class="topbar-nav-group <?php echo $hasActive ? 'has-active' : ''; ?>">
-        <button type="button" class="topbar-nav-group-btn" onclick="toggleTopbarNavGroup(this, event)" aria-expanded="false" data-tip="<?php echo htmlspecialchars($group_label, ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars($group_label, ENT_QUOTES); ?>">
+        <button type="button" class="topbar-nav-group-btn" onclick="toggleTopbarNavGroup(this, event)" aria-expanded="false" data-tip="<?php echo $sidebar_esc($group_label); ?>" aria-label="<?php echo $sidebar_esc($group_label); ?>">
             <?php echo $sidebar_icon($group); ?>
-            <span><?php echo $group_label; ?></span>
+            <span><?php echo $sidebar_esc($group_label); ?></span>
             <i class="fas fa-chevron-down topbar-nav-chevron"></i>
         </button>
         <div class="topbar-nav-dropdown">
             <?php foreach ($items as $item): ?>
-                <a href="<?php echo $item['href']; ?>"<?php echo uiNavMatchPathsAttr($item); ?> class="topbar-nav-item <?php echo $is_active($item) ? 'active' : ''; ?>" title="<?php echo htmlspecialchars($sidebar_label($item['title'] ?? $item['label']), ENT_QUOTES); ?>" onclick="onTopbarNavItemClick(this)">
+                <a href="<?php echo $sidebar_esc((string) $item['href']); ?>"<?php echo uiNavMatchPathsAttr($item); ?> class="topbar-nav-item <?php echo $is_active($item) ? 'active' : ''; ?>" title="<?php echo $sidebar_esc($sidebar_label($item['title'] ?? $item['label'])); ?>" onclick="onTopbarNavItemClick(this)">
                     <?php echo $sidebar_icon($item); ?>
-                    <span><?php echo $sidebar_label($item['label']); ?><?php echo !empty($item['experimental']) ? ' ' . uiExperimentalBadge() : ''; ?></span>
+                    <span><?php echo $sidebar_esc($sidebar_label($item['label'])); ?><?php echo !empty($item['experimental']) ? ' ' . uiExperimentalBadge() : ''; ?></span>
                 </a>
             <?php endforeach; ?>
         </div>
@@ -168,18 +195,18 @@ else:
             $open = $vg['open'];
             $group_label = $sidebar_label($group['label']);
         ?>
-            <li class="nav-group <?php echo ($open && !$is_collapsed_cookie) ? 'open' : ''; ?>" id="group-<?php echo $group['id']; ?>" data-section="<?php echo $sec; ?>"<?php echo ($showSwitcher && $sec !== $activeSection) ? ' hidden' : ''; ?>>
-                <button class="nav-toggle-btn" onclick="toggleNavGroup('group-<?php echo $group['id']; ?>')" title="<?php echo $group_label; ?>">
+            <li class="nav-group <?php echo ($open && !$is_collapsed_cookie) ? 'open' : ''; ?>" id="group-<?php echo $sidebar_esc((string) $group['id']); ?>" data-section="<?php echo $sidebar_esc($sec); ?>"<?php echo ($showSwitcher && $sec !== $activeSection) ? ' hidden' : ''; ?>>
+                <button class="nav-toggle-btn" onclick="toggleNavGroup('group-<?php echo $sidebar_esc((string) $group['id']); ?>')" title="<?php echo $sidebar_esc($group_label); ?>">
                     <span class="toggle-title">
-                        <?php echo $sidebar_icon($group); ?> <span class="nav-text"><?php echo $group_label; ?></span>
+                        <?php echo $sidebar_icon($group); ?> <span class="nav-text"><?php echo $sidebar_esc($group_label); ?></span>
                     </span>
                     <i class="fas fa-chevron-down chevron-icon"></i>
                 </button>
                 <ul class="nav-submenu">
                     <?php foreach ($items as $item): ?>
                         <li>
-                            <a href="<?php echo $item['href']; ?>"<?php echo uiNavMatchPathsAttr($item); ?> class="nav-link <?php echo $is_active($item) ? 'active' : ''; ?>" title="<?php echo $sidebar_label($item['title'] ?? $item['label']); ?>">
-                                <?php echo $sidebar_icon($item); ?> <span class="nav-text"><?php echo $sidebar_label($item['label']); ?><?php echo !empty($item['experimental']) ? ' ' . uiExperimentalBadge() : ''; ?></span>
+                            <a href="<?php echo $sidebar_esc((string) $item['href']); ?>"<?php echo uiNavMatchPathsAttr($item); ?> class="nav-link <?php echo $is_active($item) ? 'active' : ''; ?>" title="<?php echo $sidebar_esc($sidebar_label($item['title'] ?? $item['label'])); ?>">
+                                <?php echo $sidebar_icon($item); ?> <span class="nav-text"><?php echo $sidebar_esc($sidebar_label($item['label'])); ?><?php echo !empty($item['experimental']) ? ' ' . uiExperimentalBadge() : ''; ?></span>
                             </a>
                         </li>
                     <?php endforeach; ?>

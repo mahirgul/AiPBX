@@ -318,4 +318,46 @@ CONTACTS;
             $db->exec("DELETE FROM sys_users WHERE username LIKE 'zz_hp_%'");
         }
     }
+
+    public function testVpnStatusEvaluatesTailscaleAlongWithServerAndTunnels(): void
+    {
+        $now = 1_765_000_000;
+        $base = [
+            'server' => ['type' => 'off', 'active' => false],
+            'tunnels' => [],
+            'tailscale' => ['enabled' => false, 'active' => false, 'online' => false, 'key_expiry' => 0],
+        ];
+
+        // Nothing enabled -> off
+        $this->assertSame('off', HealthChecks::vpnStatus($base, $now)[0]);
+
+        // Helper unavailable -> fail
+        $this->assertSame('fail', HealthChecks::vpnStatus(['unavailable' => true] + $base, $now)[0]);
+
+        // Tailscale is the ONLY enabled VPN and is online -> ok (not off!)
+        $tsOk = $base;
+        $tsOk['tailscale'] = ['enabled' => true, 'active' => true, 'online' => true, 'key_expiry' => $now + 86400];
+        $this->assertSame('ok', HealthChecks::vpnStatus($tsOk, $now)[0]);
+
+        // Tailscale enabled but offline -> fail naming Tailscale
+        $tsOffline = $base;
+        $tsOffline['tailscale'] = ['enabled' => true, 'active' => true, 'online' => false, 'key_expiry' => 0];
+        [$stOff, $msgOff] = HealthChecks::vpnStatus($tsOffline, $now);
+        $this->assertSame('fail', $stOff);
+        $this->assertStringContainsString('Tailscale', $msgOff);
+
+        // Tailscale enabled but unit inactive -> fail
+        $tsStopped = $base;
+        $tsStopped['tailscale'] = ['enabled' => true, 'active' => false, 'online' => true, 'key_expiry' => 0];
+        [$stStop, $msgStop] = HealthChecks::vpnStatus($tsStopped, $now);
+        $this->assertSame('fail', $stStop);
+        $this->assertStringContainsString('Tailscale', $msgStop);
+
+        // Tailscale enabled with expired key -> fail
+        $tsExpired = $base;
+        $tsExpired['tailscale'] = ['enabled' => true, 'active' => true, 'online' => true, 'key_expiry' => $now - 60];
+        [$stExp, $msgExp] = HealthChecks::vpnStatus($tsExpired, $now);
+        $this->assertSame('fail', $stExp);
+        $this->assertStringContainsString('Tailscale', $msgExp);
+    }
 }

@@ -309,5 +309,32 @@ final class PjsipTransportTest extends TestCase
         ]);
         $this->assertFalse($res['success']);
         $this->assertStringContainsString('12500-13100', (string) ($res['error'] ?? ''));
+
+        // Active built-in and custom UDP SIP transport ports must be refused inside RTP or UDPTL ranges.
+        $udpTransports = [
+            ['name' => 'transport-udp', 'port' => 5060],
+            ['name' => 'branch-udp', 'port' => 11200],
+        ];
+        $this->assertNotNull(AsteriskSettingsService::udptlRangeError(4100, 5100, 10000, 12999, 13479, 14999, $udpTransports));
+        $this->assertNotNull(AsteriskSettingsService::sipPortOverlapError(10000, 12999, $udpTransports));
+        $this->assertNull(AsteriskSettingsService::sipPortOverlapError(20000, 22000, $udpTransports));
+
+        $this->db->beginTransaction();
+        try {
+            $this->db->prepare('INSERT INTO pbx_transports (name, protocol, bind_addr, port, external_address, is_active, verify_server, tls_method) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+                ->execute(['zz-udp-overlap', 'udp', '0.0.0.0', 21500, '', 1, 0, null]);
+            $resOverlapRtp = AsteriskSettingsService::saveSettings([
+                'csrf_token' => getCSRFToken(),
+                'rtp_start' => '21000',
+                'rtp_end' => '22000',
+                'udptl_start' => '4100',
+                'udptl_end' => '4999',
+            ]);
+            $this->assertFalse($resOverlapRtp['success']);
+            $this->assertStringContainsString('21500', (string) ($resOverlapRtp['error'] ?? ''));
+            $this->assertStringContainsString('zz-udp-overlap', (string) ($resOverlapRtp['error'] ?? ''));
+        } finally {
+            $this->db->rollBack();
+        }
     }
 }

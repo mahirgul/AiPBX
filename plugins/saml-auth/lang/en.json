@@ -23,6 +23,11 @@
   "settings.auto_provision.help": "Automatically create a user account in AiPBX when an authorized corporate user logs in for the first time.",
   "settings.default_role.label": "Default User Role",
   "settings.default_role.help": "Role assigned to new auto-provisioned users if no admin claim matches.",
+  "settings.default_role.options.user": "User",
+  "settings.default_role.options.admin": "Admin",
+  "settings.default_role.options.cc_manager": "Call Center Manager",
+  "settings.default_role.options.cc_agent": "Call Center Agent",
+  "settings.default_role.options.read_only_admin": "Read-Only Admin",
   "settings.role_attribute.label": "Role Attribute Name",
   "settings.role_attribute.help": "SAML attribute name to inspect for admin role mapping.",
   "settings.admin_role_value.label": "Admin Role Match Value",
@@ -32,5 +37,7 @@
   "settings.avatar_attribute.label": "Profile Photo Attribute Name",
   "settings.avatar_attribute.help": "Optional SAML attribute containing a photo URL or base64-encoded image (e.g. thumbnailPhoto / jpegPhoto). Leave empty to disable profile photo sync.",
   "settings.avatar_sync_mode.label": "Profile Photo Sync Mode",
-  "settings.avatar_sync_mode.help": "Choose whether to import the IdP photo only when the user has not uploaded one yet, or refresh it on every sign-in. URLs are fetched server-side with SSRF guards and images are stored locally."
+  "settings.avatar_sync_mode.help": "Choose whether to import the IdP photo only when the user has not uploaded one yet, or refresh it on every sign-in. URLs are fetched server-side with SSRF guards and images are stored locally.",
+  "settings.avatar_sync_mode.options.missing_only": "Only when user has no photo yet",
+  "settings.avatar_sync_mode.options.always": "Update on every sign-in"
 }

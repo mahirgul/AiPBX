@@ -118,6 +118,7 @@ final class HighAvailabilityService
                 'vrrp_updated_at' => (int) ($vipRaw['vrrp_updated_at'] ?? 0),
             ],
             'keepalived_installed' => !empty($rawData['keepalived_installed']),
+            'tailscale_missing' => !empty($rawData['tailscale_missing']),
             'watchdog' => [
                 'enabled' => $wdEnabled,
                 'preferred_role' => $prefRole,
@@ -227,6 +228,10 @@ final class HighAvailabilityService
         $watchdog = is_array($status['watchdog'] ?? null) ? $status['watchdog'] : [];
         if (!empty($watchdog['enabled']) && array_key_exists('service_active', $watchdog) && $watchdog['service_active'] === false) {
             return ['warn', t('ha.health_watchdog_inactive', 'Automatic failover watchdog is enabled but its service is not running')];
+        }
+
+        if (!empty($status['tailscale_missing'])) {
+            return ['warn', 'Tailscale is set up but not installed on this server: run "sudo aipbx-vpn ts-install"'];
         }
 
         return ['ok', sprintf(t('ha.health_ok', 'HA %s node healthy (last sync %d s ago)'), $role, $lag)];

@@ -157,10 +157,51 @@ jobs:
     defaults:
       run:
         working-directory: chat
+    services:
+      mariadb:
+        image: mariadb:11
+        env:
+          MARIADB_ROOT_PASSWORD: ci-root
+          MARIADB_DATABASE: asterisk_test
+          MARIADB_USER: aipbx_test
+          MARIADB_PASSWORD: ci-test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: '3306'
+      DB_NAME: asterisk_test
+      DB_USER: aipbx_test
+      DB_PASS: ci-test
+      CHAT_JWT_SECRET: ci-token-key-0123456789abcdef0123456789
+      AIPBX_SETTINGS_KEY: test-settings-key
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.5'
+          extensions: pdo_mysql, mbstring, intl, gd, curl, dom, xml, zip
+          coverage: none
+          tools: composer:v2
+      - name: Test database schema (Phinx) and chat test users
+        working-directory: web
+        run: |
+          composer install --no-dev --no-interaction --no-progress --prefer-dist
+          printf 'DB_HOST=%s\nDB_PORT=%s\nDB_NAME=%s\nDB_USER=%s\nDB_PASS=%s\n' "$DB_HOST" "$DB_PORT" "$DB_NAME" "$DB_USER" "$DB_PASS" > tests/.env.test
+          php vendor/bin/phinx migrate -e testing
+          mysql -h "$DB_HOST" -P "$DB_PORT" -u root -pci-root "$DB_NAME" -e "INSERT IGNORE INTO sys_roles (role_key, role_name, description, is_system) VALUES
+            ('admin', 'Administrator', 'Full access', 1),
+            ('user', 'User', 'User', 1);"
+          mysql -h "$DB_HOST" -P "$DB_PORT" -u root -pci-root "$DB_NAME" -e "INSERT IGNORE INTO sys_users
+            (id, username, password_hash, full_name, email, role, extension, extension_type, sip_password, is_active, is_device)
+            VALUES
+            (1, 'admin', '', 'CI Admin', 'admin@example.com', 'admin', '1000', 'sip', 'ci-not-a-secret', 1, 0),
+            (2, 'ci_user', '', 'CI User', 'user@example.com', 'user', '1001', 'sip', 'ci-not-a-secret', 1, 0);"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: 'stable'

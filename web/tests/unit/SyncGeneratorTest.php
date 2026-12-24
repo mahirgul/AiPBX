@@ -648,13 +648,28 @@ SH;
     public function testRtpStunaddrCanBeSwitchedOn(): void
     {
         $db = getDB();
-        $db->exec("DELETE FROM sys_settings WHERE setting_key = 'rtp_stunaddr_enabled'");
-        $db->prepare("INSERT INTO sys_settings (setting_key, setting_value) VALUES ('rtp_stunaddr_enabled', '1')")->execute();
+        $origServerIp = $db->query("SELECT setting_value FROM sys_settings WHERE setting_key = 'server_ip'")->fetchColumn();
+        $origExternIp = $db->query("SELECT setting_value FROM sys_settings WHERE setting_key = 'pjsip_external_ip'")->fetchColumn();
+        $db->exec("DELETE FROM sys_settings WHERE setting_key IN ('rtp_stunaddr_enabled', 'server_ip', 'pjsip_external_ip')");
+        $db->prepare("INSERT INTO sys_settings (setting_key, setting_value) VALUES ('rtp_stunaddr_enabled', '1'), ('server_ip', '10.77.0.12'), ('pjsip_external_ip', 'pbx.offline.test')")->execute();
         try {
-            $this->assertStringContainsString('stunaddr=', buildRtpConf(),
+            $resolvedHost = null;
+            $conf = buildRtpConf(static function (string $host) use (&$resolvedHost): string {
+                $resolvedHost = $host;
+                return '203.0.113.9';
+            });
+            $this->assertSame('pbx.offline.test', $resolvedHost, 'hostname resolution must use the offline stub without live DNS');
+            $this->assertStringContainsString('stunaddr=10.77.0.12:', $conf,
                 'with the setting at 1, stunaddr must be generated again');
+            $this->assertStringContainsString('10.77.0.12 => 203.0.113.9,include_local_address', $conf);
         } finally {
-            $db->exec("DELETE FROM sys_settings WHERE setting_key = 'rtp_stunaddr_enabled'");
+            $db->exec("DELETE FROM sys_settings WHERE setting_key IN ('rtp_stunaddr_enabled', 'server_ip', 'pjsip_external_ip')");
+            if ($origServerIp !== false) {
+                $db->prepare("INSERT INTO sys_settings (setting_key, setting_value) VALUES ('server_ip', ?)")->execute([(string) $origServerIp]);
+            }
+            if ($origExternIp !== false) {
+                $db->prepare("INSERT INTO sys_settings (setting_key, setting_value) VALUES ('pjsip_external_ip', ?)")->execute([(string) $origExternIp]);
+            }
         }
     }
 
@@ -834,6 +849,28 @@ SH;
         } finally {
             $db->prepare('UPDATE pbx_trunks SET auth_username = NULL, from_user = NULL WHERE trunk_name = ?')->execute([$t]);
         }
+    }
+
+    public function testDidlessHeaderExtractionAvoidsQuoteInjectionAndFiltersUserinfo(): void
+    {
+        $lines = didlessHeaderLines('testquote', 0, false);
+
+        // Must never interpolate raw SIP headers or unstripped AIPBX_DIALED into ast_expr2 "$[...]".
+        $this->assertStringNotContainsString('"${AIPBX_DIALED}" : ".*<"', $lines);
+        $this->assertStringNotContainsString('"${PJSIP_HEADER(read,', $lines);
+
+        // Uses variable-name FIELDQTY checks so quoted display names ("Fwd: Sales" <sip:...>) cannot break ast_expr2.
+        $this->assertSame(3, substr_count($lines, 'GotoIf($[${FIELDQTY(AIPBX_DIALED,:)} < 2]?didless_'));
+        $this->assertSame(3, substr_count($lines, 'ExecIf($[${FIELDQTY(AIPBX_DIALED,<)} > 1]?Set(AIPBX_DIALED=${CUT(AIPBX_DIALED,<,2)}))'));
+
+        // Filters extracted URI userinfo before GotoIf / DIALPLAN_EXISTS interpolation.
+        $filterLine = ' same => n,Set(AIPBX_DIALED=${FILTER(0-9A-Za-z+*#._-,${AIPBX_DIALED})})';
+        $this->assertSame(3, substr_count($lines, $filterLine));
+        $this->assertLessThan(
+            strpos($lines, 'DIALPLAN_EXISTS(from-trunk-testquote,${AIPBX_DIALED},1)'),
+            strpos($lines, $filterLine),
+            'FILTER must run before AIPBX_DIALED is evaluated in GotoIf / DIALPLAN_EXISTS'
+        );
     }
 
     public function testOnlyPlainUserNamesBecomeOwnUserExtensions(): void

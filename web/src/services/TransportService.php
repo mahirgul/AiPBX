@@ -2,6 +2,7 @@
 require_once dirname(__DIR__) . '/helpers.php';
 require_once dirname(__DIR__) . '/asterisk_helper.php';
 require_once dirname(__DIR__) . '/asterisk_sync.php';
+require_once __DIR__ . '/PortRegistry.php';
 require_once __DIR__ . '/FirewallService.php';
 
 /**
@@ -20,10 +21,8 @@ final class TransportService
     public const DEFAULT_PHONE_SETTING = 'provision_transport';
     private const CHANGED_SETTING = 'transports_changed_at';
 
-    /** Ports other services of AiPBX use. Ranges of settings are checked apart. */
-    private const RESERVED = [
-        21, 22, 25, 53, 67, 69, 80, 123, 443, 514, 3306, 3478, 5038, 5349, 8088, 8089,
-    ];
+    /** Ports other services of AiPBX use. Ranges of settings and custom portal_https_port are checked apart. */
+    private const RESERVED = PortRegistry::RESERVED_TRANSPORT_PORTS;
 
     /** Protocol => the keywords of a built-in transport in pjsipsettings. */
     private const BUILTIN = [
@@ -32,39 +31,16 @@ final class TransportService
         'tls' => ['tls_bindaddr', 'tls_bindport', 'tls_enabled'],
     ];
 
-    /** @return array<string, string> */
-    private static function pjsipSettings(): array
-    {
-        return getDB()->query('SELECT keyword, data FROM pjsipsettings')->fetchAll(PDO::FETCH_KEY_PAIR) ?: [];
-    }
-
-    private static function isOn(?string $value): bool
-    {
-        return !empty($value) && strtolower($value) !== 'no';
-    }
-
     /** @return list<array{key: string, name: string, protocol: string, bind_addr: string, port: int, enabled: bool, editable: bool}> */
     public static function builtin(): array
     {
-        $s = self::pjsipSettings();
-        $rows = [];
-        foreach (self::BUILTIN as $protocol => [$addr, $port, $switch]) {
-            $rows[] = [
-                'key' => $protocol, 'name' => 'transport-' . $protocol, 'protocol' => $protocol,
-                'bind_addr' => (string) ($s[$addr] ?? ''), 'port' => (int) ($s[$port] ?? 0),
-                'enabled' => $switch === null || self::isOn($s[$switch] ?? null), 'editable' => true,
-            ];
-        }
-        $wssOn = !isset($s['wss_enabled']) || self::isOn($s['wss_enabled']);
-        $rows[] = ['key' => 'wss', 'name' => 'transport-wss', 'protocol' => 'wss', 'bind_addr' => (string) ($s['wss_bindaddr'] ?? ''), 'port' => (int) ($s['wss_bindport'] ?? 0), 'enabled' => $wssOn, 'editable' => false];
-        $rows[] = ['key' => 'ws', 'name' => 'transport-ws', 'protocol' => 'ws', 'bind_addr' => (string) ($s['ws_bindaddr'] ?? ''), 'port' => (int) ($s['ws_bindport'] ?? 0), 'enabled' => self::isOn($s['ws_enabled'] ?? null), 'editable' => false];
-        return $rows;
+        return PortRegistry::builtinTransports();
     }
 
     /** @return list<array<string, mixed>> */
     public static function custom(): array
     {
-        return getDB()->query('SELECT * FROM pbx_transports ORDER BY name')->fetchAll(PDO::FETCH_ASSOC);
+        return PortRegistry::customTransports();
     }
 
     /** Stored desk-phone default transport choice ('udp'|'tcp'|'tls'|'custom:<name>'). */
@@ -280,13 +256,15 @@ final class TransportService
      *
      * @param list<array{name: string, protocol: string, port: int}> $others the transports it must not meet
      * @param list<array{0: int, 1: int}> $ranges port ranges in use by media
+     * @param int|null $portalPort configured portal HTTPS port override (null = read from PortRegistry)
      */
-    public static function portProblem(int $port, string $protocol, array $others, array $ranges): string
+    public static function portProblem(int $port, string $protocol, array $others, array $ranges, ?int $portalPort = null): string
     {
         if ($port < 1 || $port > 65535) {
             return t('transports.err_port');
         }
-        if (in_array($port, self::RESERVED, true)) {
+        $effectivePortalPort = $portalPort ?? PortRegistry::portalHttpsPort();
+        if (in_array($port, self::RESERVED, true) || $port === $effectivePortalPort) {
             return sprintf(t('transports.err_port_reserved'), $port);
         }
         foreach ($ranges as [$from, $to]) {
@@ -305,12 +283,7 @@ final class TransportService
     /** @return list<array{0: int, 1: int}> */
     private static function mediaRanges(): array
     {
-        return [
-            [(int) getSystemSetting('rtp_start', '10000'), (int) getSystemSetting('rtp_end', '12999')],
-            [4100, 4999],       // T.38 (udptl.conf)
-            [13479, 14999],     // coturn
-            [49152, 65535],     // coturn relay
-        ];
+        return PortRegistry::mediaRanges();
     }
 
     /** @return list<array{name: string, protocol: string, port: int}> every transport but the one being saved */

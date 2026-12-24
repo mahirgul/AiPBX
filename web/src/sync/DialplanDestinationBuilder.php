@@ -177,6 +177,7 @@ function buildDestinationLines($dest_type, $dest_id, $orig_did = '', $depth = 0)
             $lines[] = " same => n,Set(_AIPBX_AGENT_ANNOUNCE={$agent_file})";
             $lines[] = " same => n,Queue({$q_name}," . ($survey !== '' ? 'tTc' : 'tT') . ",,,{$queue_timeout}{$queueAgi})";
             $lines[] = " same => n,Set(_AIPBX_AGENT_ANNOUNCE=)";
+            $lines[] = " same => n,Set(AIPBX_AGENT_ANNOUNCE=)";
             $lines[] = " same => n,Set(__SKIP_VM=0)";
             if ($survey !== '') {
                 static $survey_label_seq = 0;

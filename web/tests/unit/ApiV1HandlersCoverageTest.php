@@ -638,4 +638,62 @@ ApiV1Controller::serve(" . var_export($path, true) . ");
         $this->assertSame(404, $res4['status']);
         $this->assertSame('NOT_FOUND', $res4['json']['error']['code']);
     }
+
+    public function testHangupActionsPostPutPatchAlignHangupIdWithoutOverwriteOrDuplicates(): void
+    {
+        $this->db->exec("DELETE FROM pbx_hangup_actions WHERE action_key LIKE 'zz_cov_%'");
+        try {
+            // 1. Create a first hangup action via POST
+            $res1 = $this->apiRequest('POST', '/api/v1/hangup-actions', [
+                'action_key' => 'zz_cov_ha_1',
+                'title' => 'First Hangup Action',
+                'action_type' => 'busy',
+            ]);
+            $this->assertSame(201, $res1['status'], $res1['raw']);
+            $row1 = DBHelper::fetchOne("SELECT * FROM pbx_hangup_actions WHERE action_key = 'zz_cov_ha_1'");
+            $this->assertNotNull($row1);
+            $id1 = (int) $row1['id'];
+
+            // 2. POST passing an existing hangup_id must NEVER overwrite row1; it must create a new row.
+            $res2 = $this->apiRequest('POST', '/api/v1/hangup-actions', [
+                'hangup_id' => $id1,
+                'action_id' => $id1,
+                'action_key' => 'zz_cov_ha_2',
+                'title' => 'Second Hangup Action',
+                'action_type' => 'congestion',
+            ]);
+            $this->assertSame(201, $res2['status'], $res2['raw']);
+            $row1After = DBHelper::fetchOne('SELECT * FROM pbx_hangup_actions WHERE id = ?', [$id1]);
+            $this->assertSame('First Hangup Action', $row1After['title'], 'POST must not overwrite existing hangup_id');
+            $row2 = DBHelper::fetchOne("SELECT * FROM pbx_hangup_actions WHERE action_key = 'zz_cov_ha_2'");
+            $this->assertNotNull($row2);
+            $this->assertNotSame($id1, (int) $row2['id']);
+
+            // 3. PUT /api/v1/hangup-actions/{id} must UPDATE in place (not INSERT a duplicate).
+            $resPut = $this->apiRequest('PUT', "/api/v1/hangup-actions/{$id1}", [
+                'action_key' => 'zz_cov_ha_1',
+                'title' => 'Updated Via PUT',
+                'action_type' => 'hangup',
+            ]);
+            $this->assertSame(200, $resPut['status'], $resPut['raw']);
+            $this->assertSame('Updated Via PUT', $resPut['json']['data']['title'] ?? null);
+            $count1 = (int) DBHelper::fetchColumn("SELECT COUNT(*) FROM pbx_hangup_actions WHERE action_key = 'zz_cov_ha_1'");
+            $this->assertSame(1, $count1, 'PUT must update existing row, not insert a duplicate');
+
+            // 4. PATCH /api/v1/hangup-actions/{id} must also UPDATE in place.
+            $resPatch = $this->apiRequest('PATCH', "/api/v1/hangup-actions/{$id1}", [
+                'title' => 'Updated Via PATCH',
+            ]);
+            $this->assertSame(200, $resPatch['status'], $resPatch['raw']);
+            $this->assertSame('Updated Via PATCH', $resPatch['json']['data']['title'] ?? null);
+            $this->assertSame(1, (int) DBHelper::fetchColumn("SELECT COUNT(*) FROM pbx_hangup_actions WHERE action_key = 'zz_cov_ha_1'"));
+
+            // 5. DELETE removes the row cleanly.
+            $resDel = $this->apiRequest('DELETE', "/api/v1/hangup-actions/{$id1}");
+            $this->assertSame(200, $resDel['status'], $resDel['raw']);
+            $this->assertFalse(DBHelper::fetchOne('SELECT * FROM pbx_hangup_actions WHERE id = ?', [$id1]));
+        } finally {
+            $this->db->exec("DELETE FROM pbx_hangup_actions WHERE action_key LIKE 'zz_cov_%'");
+        }
+    }
 }

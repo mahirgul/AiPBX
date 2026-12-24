@@ -199,6 +199,39 @@ final class PluginManager
         return $fallback;
     }
 
+    /** Validate icon class list (allow only `[a-zA-Z0-9 _-]`); returns safe fallback if invalid. */
+    public static function sanitizeIcon(string $icon, string $fallback = 'fas fa-puzzle-piece'): string
+    {
+        $icon = trim($icon);
+        return ($icon !== '' && strlen($icon) <= 120 && preg_match('/^[a-zA-Z0-9 _-]+$/', $icon) === 1)
+            ? $icon
+            : $fallback;
+    }
+
+    /**
+     * Validate optional inline CSS `icon_style` (allow only safe visual declarations so untrusted
+     * plugin manifests cannot inject HTML attributes, `url(...)`, or layout-redressing CSS).
+     */
+    public static function sanitizeIconStyle(string $style): string
+    {
+        $style = trim($style);
+        if ($style === '' || strlen($style) > 160) {
+            return '';
+        }
+        $safe = [];
+        foreach (explode(';', $style) as $decl) {
+            $decl = trim($decl);
+            if ($decl === '') {
+                continue;
+            }
+            if (preg_match('/^(color|background-color|opacity|font-size)\s*:\s*(?:#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9-]{1,40}\)|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)|[a-zA-Z]{2,20}|\d+(?:\.\d+)?(?:px|rem|em|%)?)$/i', $decl) !== 1) {
+                return '';
+            }
+            $safe[] = $decl;
+        }
+        return $safe === [] ? '' : implode('; ', $safe) . ';';
+    }
+
     /**
      * Return unified list of all plugins (official catalog + custom uploaded)
      * merged with their installation/enabled status in `sys_plugins`.
@@ -221,8 +254,8 @@ final class PluginManager
             $name = self::localizeText($slug, 'name', is_array($m['name_i18n'] ?? null) ? $m['name_i18n'] : null, (string)($m['name'] ?? $dbRow['name'] ?? $slug), $lang);
             $desc = self::localizeText($slug, 'description', is_array($m['description_i18n'] ?? null) ? $m['description_i18n'] : null, (string)($m['description'] ?? ''), $lang);
             $category = (string)($m['category'] ?? 'integration');
-            $icon = (string)($m['icon'] ?? 'fas fa-puzzle-piece');
-            $iconStyle = (string)($m['icon_style'] ?? '');
+            $icon = self::sanitizeIcon((string)($m['icon'] ?? 'fas fa-puzzle-piece'));
+            $iconStyle = self::sanitizeIconStyle((string)($m['icon_style'] ?? ''));
 
             $hooks = is_array($m['hooks'] ?? null) ? $m['hooks'] : [];
             $service = self::normalizeServiceConfig($m['service'] ?? null);
@@ -1251,7 +1284,7 @@ final class PluginManager
             );
             $items[] = [
                 'href'  => '/apps/' . $p['slug'],
-                'icon'  => (string) ($hook['icon'] ?? $p['icon']),
+                'icon'  => self::sanitizeIcon((string) ($hook['icon'] ?? $p['icon'])),
                 'label' => ['plugin.user.' . $p['slug'], $userPageLabel],
                 'show'  => true,
                 'pages' => ['app_' . $p['slug'] . '.php'],
@@ -1301,10 +1334,11 @@ final class PluginManager
                     $menuFallback,
                     $lang
                 );
+                $safeStyle = self::sanitizeIconStyle((string) $p['icon_style']);
                 $items[] = [
                     'href'       => $genericRoute,
-                    'icon'       => $p['icon'],
-                    'icon_style' => $p['icon_style'] !== '' ? $p['icon_style'] : null,
+                    'icon'       => self::sanitizeIcon((string) $p['icon']),
+                    'icon_style' => $safeStyle !== '' ? $safeStyle : null,
                     'label'      => ['plugin.' . $p['slug'], $menuLabel],
                     'title'      => ['plugin.title.' . $p['slug'], (string) $p['name']],
                     'show'       => true,

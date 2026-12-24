@@ -9,5 +9,8 @@
   "settings.client_secret.label": "İstemci Gizli Anahtarı (Client Secret)",
   "settings.allowed_domains.label": "İzin Verilen E-posta Alan Adları (İsteğe Bağlı)",
   "settings.auto_provision.label": "Kayıtlı olmayan kullanıcıyı otomatik oluştur",
-  "settings.default_role.label": "Yeni Kullanıcı Varsayılan Rolü"
+  "settings.default_role.label": "Yeni Kullanıcı Varsayılan Rolü",
+  "settings.default_role.options.user": "Dahili / Kullanıcı",
+  "settings.default_role.options.cc_agent": "Çağrı Merkezi Temsilcisi",
+  "settings.default_role.options.cc_manager": "Çağrı Merkezi Yöneticisi"
 }
