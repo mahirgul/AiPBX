@@ -171,6 +171,7 @@ final class CloudAiServiceTest extends TestCase
         CloudAiService::save('openai_compat', [
             'api_key' => 'sk-maas-123',
             'base_url' => 'https://ws123.cn-beijing.maas.aliyuncs.com/compatible-mode/v1',
+            'model' => 'qwen-plus',
             'stt_model' => 'qwen-audio-3.0-asr-flash',
         ]);
         $this->fake(['text' => '您好']);
@@ -181,6 +182,11 @@ final class CloudAiServiceTest extends TestCase
             $this->calls[0]['url']
         );
         $this->assertSame('disable', $this->calls[0]['headers']['X-DashScope-SSE']);
+
+        // Standard DashScope multimodal-generation payload nests text under output.choices[0].message.content[0].text.
+        $this->fake(['output' => ['choices' => [['message' => ['content' => [['text' => '你好世界']]]]]]]);
+        $r2 = CloudAiService::stt('openai_compat', self::wav(1, 16000), 'zh');
+        $this->assertSame('你好世界', $r2['text']);
     }
 
     public function testCustomRealtimeSettingsStaySeparateFromChat(): void
