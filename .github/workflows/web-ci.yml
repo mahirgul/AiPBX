@@ -196,6 +196,10 @@ jobs:
           php vendor/bin/phinx migrate -e testing
           mysql -h "$DB_HOST" -P "$DB_PORT" -u root -pci-root "$DB_NAME" -e "INSERT IGNORE INTO sys_roles (role_key, role_name, description, is_system) VALUES
             ('admin', 'Administrator', 'Full access', 1),
+            ('read_only_admin', 'Viewer', 'Viewer', 1),
+            ('cc_agent', 'Agent', 'Agent', 1),
+            ('fax_user', 'Fax', 'Fax', 1),
+            ('cc_manager', 'Queue manager', 'Queue manager', 1),
             ('user', 'User', 'User', 1);"
           mysql -h "$DB_HOST" -P "$DB_PORT" -u root -pci-root "$DB_NAME" -e "INSERT IGNORE INTO sys_users
             (id, username, password_hash, full_name, email, role, extension, extension_type, sip_password, is_active, is_device)
