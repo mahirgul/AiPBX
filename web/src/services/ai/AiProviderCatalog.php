@@ -57,7 +57,7 @@ final class AiProviderCatalog
             'nvidia' => ['title' => 'NVIDIA NIM (build.nvidia.com)', 'caps' => ['llm'],
                          'fields' => [$key[0], $model(AiProviderManifest::llmModel('nvidia'))],
                          'url' => 'https://build.nvidia.com/settings/api-keys', 'free' => true],
-            'qwen' => ['title' => 'Qwen (Alibaba Cloud Model Studio)', 'caps' => ['llm'],
+            'qwen' => ['title' => 'Qwen (Alibaba Cloud Model Studio)', 'caps' => ['llm', 'stt'],
                        'fields' => [$key[0], $model(AiProviderManifest::llmModel('qwen')),
                                     ['key' => 'base_url', 'label' => 'Endpoint', 'secret' => false, 'optional' => true,
                                      'default' => AiProviderManifest::llmBase('qwen')]],
