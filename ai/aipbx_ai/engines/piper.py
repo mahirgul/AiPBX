@@ -76,6 +76,7 @@ from math import gcd
 
 from .. import textnorm
 from ..device import onnx_providers
+from . import pinyin
 
 try:  # the service and the tests start without them; PiperVoice needs both
     import numpy as np
@@ -360,14 +361,16 @@ class PiperVoice:
     # turns it off.
     normalize_text = True
     text_language = ""
+    phoneme_type = "espeak"
 
     def __init__(self, onnx_path, config_path, threads=0):
         if np is None or ort is None:
             raise RuntimeError("numpy and onnxruntime are needed for Piper voices")
         with open(config_path, encoding="utf-8") as f:
             cfg = json.load(f)
-        if cfg.get("phoneme_type", "espeak") != "espeak":
-            raise ValueError(f"phoneme_type {cfg.get('phoneme_type')!r} is not supported")
+        self.phoneme_type = cfg.get("phoneme_type", "espeak")
+        if self.phoneme_type not in ("espeak", "pinyin"):
+            raise ValueError(f"phoneme_type {self.phoneme_type!r} is not supported")
         self.config = cfg
         self.espeak_voice = cfg["espeak"]["voice"]
         self.sample_rate = int(cfg["audio"]["sample_rate"])
@@ -391,9 +394,14 @@ class PiperVoice:
         # espeak-ng voice ("de", "en-us").
         self.text_language = lang.get("code") or self.espeak_voice
         self.missing = {}
-        if not espeak_available():
-            raise RuntimeError("espeak-ng is not installed")
-        self.fixes = espeak_fixes(self.espeak_voice)
+        if self.phoneme_type == "pinyin":
+            if not pinyin.available():
+                raise RuntimeError("pypinyin is not installed (install the runtime again)")
+            self.fixes = []
+        else:
+            if not espeak_available():
+                raise RuntimeError("espeak-ng is not installed")
+            self.fixes = espeak_fixes(self.espeak_voice)
 
         so = ort.SessionOptions()
         if threads:
@@ -407,6 +415,8 @@ class PiperVoice:
     def phonemize(self, text):
         """Phonemes per sentence (lists of single code points)."""
         text = clean_text(text)
+        if self.phoneme_type == "pinyin":
+            return pinyin.phonemize(text)
         clauses = split_clauses(text)
         ipa = [apply_fixes(x, self.fixes) for x in espeak_clauses(text, clauses, self.espeak_voice)]
         return sentences_from_clauses(ipa, [t for _, t in clauses], self.phoneme_map)
@@ -451,10 +461,13 @@ class PiperVoice:
         length_scale = self.length_scale / speed
         gap = np.zeros(round(SENTENCE_SILENCE * pause * self.sample_rate), np.float32)
         parts = []
+        is_pinyin = self.phoneme_type == "pinyin"
         for sentence in self.phonemize(text):
             pieces = []
-            for chunk in split_long(sentence):
-                ids = phonemes_to_ids(chunk, self.id_map, self.missing)
+            chunks = pinyin.split_long(sentence) if is_pinyin else split_long(sentence)
+            for chunk in chunks:
+                ids = (pinyin.phonemes_to_ids(chunk, self.id_map, self.missing) if is_pinyin
+                       else phonemes_to_ids(chunk, self.id_map, self.missing))
                 pieces.append(self.synthesize_ids(ids, length_scale, sid))
             audio = np.concatenate(pieces)
             # python_run/piper/util.py audio_float_to_int16: peak normalization

@@ -192,7 +192,7 @@ if [[ "$HAVE_GPU" == 0 || ! -f "/etc/systemd/system/$UNIT.d/gpu.conf" ]] \
 fi
 
 step check
-IMPORTS='onnxruntime, numpy, num2words'
+IMPORTS='onnxruntime, numpy, num2words, pypinyin'
 # requirements.txt leaves normalizer-tr out on arm64 (only EMA Lightning needs it).
 [[ "$(uname -m)" == aarch64 ]] || IMPORTS+=', normalizer_tr'
 "$VENV/bin/python" -c "import $IMPORTS" >>"$LOG_FILE" 2>&1 \
