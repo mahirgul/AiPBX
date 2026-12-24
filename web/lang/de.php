@@ -1177,7 +1177,7 @@ return [
     'cdr_reports.ai_summary' => 'KI-Zusammenfassung',
     'cdr_reports.ai_transcript' => 'KI-Transkript',
     'cdr_reports.ai_empty' => 'Noch kein Transkript vorhanden. Klicken Sie auf Transkribieren, um diese Aufzeichnung zu analysieren.',
-    'cdr_reports.ai_failed' => 'Aufzeichnung konnte nicht transkribiert werden. Überprüfen Sie Ihre STT-Engine unter KI -> Cloud-Dienste.',
+    'cdr_reports.ai_failed' => 'Aufzeichnung konnte nicht transkribiert werden. Überprüfen Sie Ihre STT-Engine unter KI -> Anrufanalyse.',
     'cdr_reports.locked_tooltip' => 'Sie haben keine Berechtigung zum Anhören',
     'cdr_reports.locked' => 'Gesperrt',
     'cdr_reports.delete_confirm' => 'Möchten Sie diesen Anrufeintrag und die zugehörige Audiodatei (falls vorhanden) wirklich löschen?',

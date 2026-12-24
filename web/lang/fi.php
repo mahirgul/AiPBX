@@ -1177,7 +1177,7 @@ return [
     'cdr_reports.ai_summary' => 'AI-yhteenveto',
     'cdr_reports.ai_transcript' => 'AI-transkriptio',
     'cdr_reports.ai_empty' => 'Ei vielä transkriptiota. Analysoi tämä tallenne napsauttamalla Litteroi.',
-    'cdr_reports.ai_failed' => 'Tallenteen litterointi epäonnistui. Tarkista STT-moottorisi kohdasta AI -> Pilvipalvelut.',
+    'cdr_reports.ai_failed' => 'Tallenteen litterointi epäonnistui. Tarkista STT-moottorisi kohdasta AI -> Puheluanalyysi.',
     'cdr_reports.locked_tooltip' => 'Sinulla ei ole kuunteluoikeutta',
     'cdr_reports.locked' => 'Lukittu',
     'cdr_reports.delete_confirm' => 'Haluatko varmasti poistaa tämän puhelutietueen ja sen äänitiedoston (jos sellainen on)?',

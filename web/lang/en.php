@@ -1180,7 +1180,7 @@ return [
     'cdr_reports.ai_summary' => 'AI Summary',
     'cdr_reports.ai_transcript' => 'AI Transcript',
     'cdr_reports.ai_empty' => 'No transcript yet. Click Transcribe to analyze this recording.',
-    'cdr_reports.ai_failed' => 'Could not transcribe recording. Check your STT engine in AI -> Cloud Services.',
+    'cdr_reports.ai_failed' => 'Could not transcribe recording. Check your STT engine in AI -> Call Analysis.',
     'cdr_reports.locked_tooltip' => 'You Do Not Have Listen Permission',
     'cdr_reports.locked' => 'Locked',
     'cdr_reports.delete_confirm' => 'Are you sure you want to delete this call record and its audio file (if any)?',

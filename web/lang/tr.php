@@ -1177,7 +1177,7 @@ return [
     'cdr_reports.ai_summary' => 'AI Özeti',
     'cdr_reports.ai_transcript' => 'AI Dökümü',
     'cdr_reports.ai_empty' => 'Henüz metin dökümü yok. Analiz etmek için butona tıklayın.',
-    'cdr_reports.ai_failed' => 'Ses kaydı yazıya çevrilemedi. AI -> Bulut servisleri altındaki STT motorunu kontrol edin.',
+    'cdr_reports.ai_failed' => 'Ses kaydı yazıya çevrilemedi. AI -> Çağrı Analizi altındaki STT motorunu kontrol edin.',
     'cdr_reports.locked_tooltip' => 'Dinleme Yetkiniz Yok',
     'cdr_reports.locked' => 'Kilitli',
     'cdr_reports.delete_confirm' => 'Bu arama kaydını ve varsa ses dosyasını silmek istediğinize emin misiniz?',

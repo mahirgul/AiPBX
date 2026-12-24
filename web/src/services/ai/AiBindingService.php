@@ -67,16 +67,13 @@ final class AiBindingService
         return $out;
     }
 
-    /** The model a feature page shows selected: the saved choice, or (never set up) the first usable one. */
+    /** The model a feature page shows selected: only the saved choice ('' = Off when not yet configured). */
     public static function current(string $feature, string $task, string $scopeRef = 'global'): string
     {
-        if (self::isConfigured($feature, $task, $scopeRef)) {
-            return (string) self::resolve($feature, $task, $scopeRef);
-        }
-        return (string) (array_key_first(self::options($task)) ?? '');
+        return self::resolve($feature, $task, $scopeRef) ?? '';
     }
 
-    /** `<select>` with "off" and every usable model; the first usable one is selected for a feature never set up. */
+    /** `<select>` with "off" and every usable model; never misleads by pre-selecting an unsaved binding. */
     public static function select(string $feature, string $task, string $name, string $attrs = ''): string
     {
         $h = static fn ($s): string => htmlspecialchars((string) $s, ENT_QUOTES);

@@ -49,8 +49,12 @@ final class AiProviderClient
                 break;
             case 'openai_compat':
                 $base = rtrim((string) ($cfg['base_url'] ?? ''), '/');
-                $resolve = AiEndpointGuard::validatedResolve($base, AiProviderManifest::privateOk($type));
                 $model = $cfgSttModel ?: (trim((string) ($cfg['model'] ?? '')) ?: 'whisper-1');
+                if (self::isQwenNativeAsrModel($model)) {
+                    $text = self::qwenNativeStt($id, $k, $model, $base, $wav, AiProviderManifest::privateOk($type));
+                    break;
+                }
+                $resolve = AiEndpointGuard::validatedResolve($base, AiProviderManifest::privateOk($type));
                 [$body, $contentType] = self::multipart(['model' => $model, 'language' => AiLanguages::iso639($lang), 'response_format' => 'json'], 'file', 'speech.wav', $wav);
                 $headers = ['Content-Type' => $contentType];
                 if ($k !== '') {
@@ -92,35 +96,8 @@ final class AiProviderClient
                 $text = trim((string) ($d['candidates'][0]['content']['parts'][0]['text'] ?? ''));
                 break;
             case 'qwen':
-                // Qwen-Audio-ASR speaks the DashScope native multimodal-generation API, not the
-                // OpenAI /audio/transcriptions multipart path (workspace MaaS gateways reject that).
                 $model = $cfgSttModel !== '' ? $cfgSttModel : AiProviderManifest::sttModel('qwen');
-                $host = self::qwenDashscopeHost((string) ($cfg['base_url'] ?? ''));
-                $url = "https://{$host}/api/v1/services/aigc/multimodal-generation/generation";
-                $resolve = AiEndpointGuard::validatedResolve($url, AiProviderManifest::privateOk('qwen'));
-                $req = [
-                    'model' => $model,
-                    'input' => ['messages' => [['role' => 'user', 'content' => [[
-                        'type' => 'input_audio',
-                        'input_audio' => ['data' => 'data:audio/wav;base64,' . base64_encode(self::wav16kMono($wav))],
-                    ]]]]],
-                    'parameters' => ['format' => 'wav', 'sample_rate' => '16000'],
-                ];
-                $r = TtsHttp::request('POST', $url, [
-                    'Authorization' => 'Bearer ' . $k,
-                    'Content-Type' => 'application/json',
-                    'X-DashScope-SSE' => 'disable',
-                ], (string) json_encode($req, JSON_UNESCAPED_SLASHES), 120, $resolve);
-                // Pure silence comes back as an opaque 400 {}: an empty transcript, not an error.
-                if ($r['status'] === 400) {
-                    $silence = json_decode((string) $r['body'], true);
-                    if (!is_array($silence) || (!isset($silence['code']) && !isset($silence['message']) && !isset($silence['text']))) {
-                        $text = '';
-                        break;
-                    }
-                }
-                $d = self::json($r, $id);
-                $text = (string) ($d['text'] ?? '');
+                $text = self::qwenNativeStt($id, $k, $model, (string) ($cfg['base_url'] ?? ''), $wav, AiProviderManifest::privateOk('qwen'));
                 break;
             default:
                 throw new CloudAiException(t('ai_cloud.err_no_stt'));
@@ -406,6 +383,48 @@ final class AiProviderClient
         return $byteRate > 0 ? min($size, strlen($wav) - $data - 8) / $byteRate : 0.0;
     }
 
+    private static function isQwenNativeAsrModel(string $model): bool
+    {
+        $low = strtolower(trim($model));
+        return str_starts_with($low, 'qwen-audio') && str_contains($low, 'asr');
+    }
+
+    /**
+     * Qwen-Audio-ASR speaks the DashScope native multimodal-generation API, not OpenAI
+     * /audio/transcriptions multipart (workspace MaaS gateways reject multipart bodies).
+     */
+    private static function qwenNativeStt(string $id, string $apiKey, string $model, string $baseUrl, string $wav, bool $privateOk): string
+    {
+        $host = self::qwenDashscopeHost($baseUrl);
+        $url = "https://{$host}/api/v1/services/aigc/multimodal-generation/generation";
+        $resolve = AiEndpointGuard::validatedResolve($url, $privateOk);
+        $req = [
+            'model' => $model,
+            'input' => ['messages' => [['role' => 'user', 'content' => [[
+                'type' => 'input_audio',
+                'input_audio' => ['data' => 'data:audio/wav;base64,' . base64_encode(self::wav16kMono($wav))],
+            ]]]]],
+            'parameters' => ['format' => 'wav', 'sample_rate' => '16000'],
+        ];
+        $headers = [
+            'Content-Type' => 'application/json',
+            'X-DashScope-SSE' => 'disable',
+        ];
+        if ($apiKey !== '') {
+            $headers['Authorization'] = 'Bearer ' . $apiKey;
+        }
+        $r = TtsHttp::request('POST', $url, $headers, (string) json_encode($req, JSON_UNESCAPED_SLASHES), 120, $resolve);
+        // Pure silence comes back as an opaque 400 {}: an empty transcript, not an error.
+        if ($r['status'] === 400) {
+            $silence = json_decode((string) $r['body'], true);
+            if (!is_array($silence) || (!isset($silence['code']) && !isset($silence['message']) && !isset($silence['text']))) {
+                return '';
+            }
+        }
+        $d = self::json($r, $id);
+        return (string) ($d['text'] ?? '');
+    }
+
     /**
      * DashScope host of a Qwen account: the host of its endpoint (a workspace MaaS domain
      * keeps its own host), else the mainland/international default. Mirrors realtime.py.
@@ -425,15 +444,19 @@ final class AiProviderClient
      */
     private static function wav16kMono(string $wav): string
     {
-        if (strlen($wav) < 44 || substr($wav, 0, 4) !== 'RIFF') {
+        $wavLen = strlen($wav);
+        if ($wavLen < 44 || substr($wav, 0, 4) !== 'RIFF') {
             return $wav;
         }
         $fmt = strpos($wav, 'fmt ');
         $data = strpos($wav, 'data');
-        if ($fmt === false || $data === false) {
+        if ($fmt === false || $data === false || $fmt + 24 > $wavLen || $data + 8 > $wavLen) {
             return $wav;
         }
         $f = unpack('vformat/vchannels/Vrate/VbyteRate/valign/vbits', substr($wav, $fmt + 8, 16));
+        if (!is_array($f)) {
+            return $wav;
+        }
         $rate = (int) $f['rate'];
         $ch = max(1, (int) $f['channels']);
         if ($rate === 16000 && $ch === 1 && (int) $f['bits'] === 16) {
@@ -442,11 +465,22 @@ final class AiProviderClient
         if ((int) $f['bits'] !== 16 || (int) $f['format'] !== 1 || $rate <= 0) {
             return $wav;
         }
-        $size = unpack('V', substr($wav, $data + 4, 4))[1] ?? 0;
+        $sizeUnpacked = unpack('V', substr($wav, $data + 4, 4));
+        $size = is_array($sizeUnpacked) ? (int) ($sizeUnpacked[1] ?? 0) : 0;
+        if ($size <= 0) {
+            return $wav;
+        }
         $pcm = substr($wav, $data + 8, $size);
         $pcm = substr($pcm, 0, intdiv(strlen($pcm), 2) * 2);
+        if ($pcm === '') {
+            return $wav;
+        }
+        $unpacked = unpack('v*', $pcm);
+        if (!is_array($unpacked) || $unpacked === []) {
+            return $wav;
+        }
         $samples = [];
-        foreach (unpack('v*', $pcm) as $v) {
+        foreach ($unpacked as $v) {
             $samples[] = $v >= 32768 ? $v - 65536 : $v;
         }
         if ($ch > 1) {
@@ -464,11 +498,11 @@ final class AiProviderClient
         if ($n === 0) {
             return $wav;
         }
-        $outN = (int) round($n * 16000 / $rate);
+        $outN = max(1, (int) round($n * 16000 / $rate));
         $body = '';
         for ($i = 0; $i < $outN; $i++) {
             $t = $i * $rate / 16000;
-            $i0 = (int) floor($t);
+            $i0 = min($n - 1, (int) floor($t));
             $a = $samples[$i0];
             $b = $samples[$i0 + 1] ?? $a;
             $v = (int) round($a + ($b - $a) * ($t - $i0));

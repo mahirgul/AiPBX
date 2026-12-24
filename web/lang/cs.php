@@ -1177,7 +1177,7 @@ return [
     'cdr_reports.ai_summary' => 'AI shrnutí',
     'cdr_reports.ai_transcript' => 'AI přepis',
     'cdr_reports.ai_empty' => 'Zatím žádný přepis. Klikněte na Přepsat pro analýzu této nahrávky.',
-    'cdr_reports.ai_failed' => 'Nahrávku se nepodařilo přepsat. Zkontrolujte svůj STT modul v AI -> Cloudové služby.',
+    'cdr_reports.ai_failed' => 'Nahrávku se nepodařilo přepsat. Zkontrolujte svůj STT modul v AI -> Analýza hovorů.',
     'cdr_reports.locked_tooltip' => 'Nemáte oprávnění k poslechu',
     'cdr_reports.locked' => 'Uzamčeno',
     'cdr_reports.delete_confirm' => 'Opravdu chcete smazat tento záznam hovoru a jeho zvukový soubor (pokud existuje)?',

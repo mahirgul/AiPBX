@@ -1177,7 +1177,7 @@ return [
     'cdr_reports.ai_summary' => 'AI-opsummering',
     'cdr_reports.ai_transcript' => 'AI-transskription',
     'cdr_reports.ai_empty' => 'Ingen transskription endnu. Klik på Transskriber for at analysere denne optagelse.',
-    'cdr_reports.ai_failed' => 'Kunne ikke transskribere optagelsen. Kontroller din STT-motor i AI -> Cloud-tjenester.',
+    'cdr_reports.ai_failed' => 'Kunne ikke transskribere optagelsen. Kontroller din STT-motor i AI -> Opkaldsanalyse.',
     'cdr_reports.locked_tooltip' => 'Du har ikke tilladelse til at lytte',
     'cdr_reports.locked' => 'Låst',
     'cdr_reports.delete_confirm' => 'Er du sikker på, at du vil slette denne opkaldsregistrering og dens lydfil (hvis den findes)?',
