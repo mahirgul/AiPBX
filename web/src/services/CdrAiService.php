@@ -226,24 +226,22 @@ class CdrAiService
         if ($selection === null) {
             return ['', ''];
         }
-        try {
-            if (str_starts_with($selection, 'cloud:')) {
-                $providerId = substr($selection, 6);
-                if (($fromBinding && !self::scopePluginEnabled('cloud')) || self::cloudBlocked()) {
-                    return ['', ''];
-                }
-                if (!AiJobService::checkAndReserveQuota($providerId, 'stt', 1)) {
-                    return ['', ''];
-                }
-                try {
-                    return [trim(CloudAiService::stt($providerId, $wav, $lang, feature: 'call_analysis')['text']), $selection];
-                } catch (\Throwable $e) {
-                    AiJobService::releaseReservedQuota($providerId, 'stt_seconds');
-                    throw $e;
-                }
+        if (str_starts_with($selection, 'cloud:')) {
+            $providerId = substr($selection, 6);
+            if (($fromBinding && !self::scopePluginEnabled('cloud')) || self::cloudBlocked()) {
+                return ['', ''];
             }
-        } catch (\Throwable $e) {
-            error_log("cdr AI: speech to text ({$selection}) failed: " . $e->getMessage());
+            if (!AiJobService::checkAndReserveQuota($providerId, 'stt', 1)) {
+                return ['', ''];
+            }
+            try {
+                return [trim(CloudAiService::stt($providerId, $wav, $lang, feature: 'call_analysis')['text']), $selection];
+            } catch (\Throwable $e) {
+                AiJobService::releaseReservedQuota($providerId, 'stt_seconds');
+                // A provider/network failure must reach the job queue so the recording can be
+                // retried; swallowing it here marked the job done with no transcript forever.
+                throw $e;
+            }
         }
         return ['', ''];
     }
@@ -285,7 +283,7 @@ class CdrAiService
         if ($id <= 0) {
             throw new \InvalidArgumentException('Invalid CDR ID');
         }
-        $lang = (string) ($payload['lang'] ?? CloudAiService::language(strtolower(substr((string) getSystemSetting('default_lang', 'tr'), 0, 2))));
+        $lang = (string) ($payload['lang'] ?? CloudAiService::language(strtolower(substr((string) getSystemSetting('system_default_language', ''), 0, 2))));
         $bindingRef = self::resolveSelection('stt');
         $key = 'cdr:' . $id;
         if (!empty($payload['force'])) {
@@ -325,7 +323,7 @@ class CdrAiService
                 return ['status' => 'skipped', 'reason' => 'lease_lost', 'cdr_id' => $cdrId];
             }
         }
-        $lang = (string) ($payload['lang'] ?? CloudAiService::language(strtolower(substr((string) getSystemSetting('default_lang', 'tr'), 0, 2))));
+        $lang = (string) ($payload['lang'] ?? CloudAiService::language(strtolower(substr((string) getSystemSetting('system_default_language', ''), 0, 2))));
         $force = !empty($payload['force']);
         $source = ($payload['source'] ?? 'manual') === 'auto' ? 'auto' : 'manual';
         $res = self::forCdr($cdrId, $lang, $force, null, $source);
@@ -340,7 +338,7 @@ class CdrAiService
      * Returns stored transcript/summary for $cdrId, or creates it from the call recording.
      * @return array{cdr_id: int, call_id: string, transcript: string, summary: string, engine: string, created_at: string}|null
      */
-    public static function forCdr(int $cdrId, string $lang = 'tr', bool $force = false, ?string $wavOverride = null, string $source = 'manual'): ?array
+    public static function forCdr(int $cdrId, string $lang = '', bool $force = false, ?string $wavOverride = null, string $source = 'manual'): ?array
     {
         if (!$force) {
             $done = self::find($cdrId);
@@ -348,7 +346,7 @@ class CdrAiService
                 return $done;
             }
         }
-        $lang = CloudAiService::language($lang);
+        $lang = CloudAiService::language($lang !== '' ? $lang : (string) getSystemSetting('system_default_language', ''));
         $cdr = self::resolveRecording($cdrId);
         if ($cdr === null && $wavOverride === null) {
             return null;
@@ -595,7 +593,7 @@ class CdrAiService
                   (j.status = 'pending' OR (j.status = 'running' AND j.lease_expires_at < NOW()))))
             ORDER BY c.id DESC LIMIT " . (int) $left);
         $st->execute();
-        $lang = strtolower(substr((string) getSystemSetting('default_lang', 'tr'), 0, 2));
+        $lang = strtolower(substr((string) getSystemSetting('system_default_language', ''), 0, 2));
         $lang = CloudAiService::language($lang);
         $workerId = 'cdr-qa:' . getmypid();
         $n = 0;

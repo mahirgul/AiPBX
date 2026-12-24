@@ -1177,7 +1177,7 @@ return [
     'cdr_reports.ai_summary' => 'Rezumat AI',
     'cdr_reports.ai_transcript' => 'Transcriere AI',
     'cdr_reports.ai_empty' => 'Nicio transcriere încă. Faceți clic pe Transcrie pentru a analiza această înregistrare.',
-    'cdr_reports.ai_failed' => 'Înregistrarea nu a putut fi transcrisă. Verificați motorul STT în AI -> Servicii cloud.',
+    'cdr_reports.ai_failed' => 'Înregistrarea nu a putut fi transcrisă. Verificați motorul STT în AI -> Analiză apeluri.',
     'cdr_reports.locked_tooltip' => 'Nu aveți permisiunea de ascultare',
     'cdr_reports.locked' => 'Blocat',
     'cdr_reports.delete_confirm' => 'Sigur doriți să ștergeți această înregistrare de apel și fișierul audio aferent (dacă există)?',

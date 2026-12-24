@@ -42,14 +42,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     session_write_close();
     $lang = (string) ($_POST['lang'] ?? '');
     if (!isset(CloudAiService::languages()[$lang])) {
-        $lang = CloudAiService::language((string) getSystemSetting('default_lang', 'tr'));
+        $lang = CloudAiService::language((string) getSystemSetting('system_default_language', ''));
     }
     $force = !empty($_POST['force']);
     require_once __DIR__ . '/../src/services/ai/AiJobService.php';
-    $jobId = CdrAiService::enqueue((string) $id, ['lang' => $lang, 'force' => $force, 'source' => 'manual']);
-    $job = AiJobService::claimById($jobId, 'web-cdr:' . getmypid(), 180);
     $item = null;
-    if ($job !== null) {
+    // Claim and run one job; a provider failure requeues it (bounded) instead of marking it done.
+    $run = function (int $jobId) use ($id, &$item): bool {
+        $job = AiJobService::claimById($jobId, 'web-cdr:' . getmypid(), 180);
+        if ($job === null) {
+            return false;
+        }
         $leaseOwner = (string) ($job['lease_owner'] ?? '');
         try {
             $result = CdrAiService::processJob($job);
@@ -59,8 +62,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } catch (\Throwable $e) {
             AiJobService::fail($jobId, $e->getMessage(), true, $leaseOwner);
         }
-    } elseif (!$force) {
-        $item = CdrAiService::find($id);
+        return true;
+    };
+    $claimed = $run(CdrAiService::enqueue((string) $id, ['lang' => $lang, 'force' => $force, 'source' => 'manual']));
+    if (!$claimed && !$force) {
+        $existing = CdrAiService::find($id);
+        if ($existing !== null && $existing['transcript'] !== '') {
+            $item = $existing;   // already transcribed earlier
+        } else {
+            // The canonical job is terminal with nothing stored (failed after its retries, or a
+            // silence): a manual click starts a fresh attempt rather than erroring forever.
+            $run(CdrAiService::enqueue((string) $id, ['lang' => $lang, 'force' => true, 'source' => 'manual']));
+        }
     }
     if ($item !== null) {
         // The words of a recorded call were read out (maybe by a cloud service): who, which call, which engine.

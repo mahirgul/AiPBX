@@ -1177,7 +1177,7 @@ return [
     'cdr_reports.ai_summary' => 'AI-összegzés',
     'cdr_reports.ai_transcript' => 'AI-leirat',
     'cdr_reports.ai_empty' => 'Még nincs leirat. Kattintson a Leírás gombra a rögzítés elemzéséhez.',
-    'cdr_reports.ai_failed' => 'Nem sikerült leírni a felvételt. Ellenőrizze az STT-motort az AI -> Felhőszolgáltatások menüpontban.',
+    'cdr_reports.ai_failed' => 'Nem sikerült leírni a felvételt. Ellenőrizze az STT-motort az AI -> Híváselemzés menüpontban.',
     'cdr_reports.locked_tooltip' => 'Nincs meghallgatási jogosultsága',
     'cdr_reports.locked' => 'Zárolva',
     'cdr_reports.delete_confirm' => 'Biztosan törli ezt a hívásrekordot és a hozzá tartozó hangfájlt (ha van)?',

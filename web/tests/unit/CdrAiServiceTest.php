@@ -6,6 +6,7 @@ require_once __DIR__ . '/../../src/services/ai/AiBindingService.php';
 require_once __DIR__ . '/../../src/services/ai/AiEndpointGuard.php';
 require_once __DIR__ . '/../bootstrap.php';
 require_once __DIR__ . '/../../src/services/CdrAiService.php';
+require_once __DIR__ . '/../../src/services/ai/AiJobService.php';
 require_once __DIR__ . '/../../src/core/BaseRepository.php';
 require_once __DIR__ . '/../../src/repositories/CdrReportRepository.php';
 
@@ -224,6 +225,80 @@ final class CdrAiServiceTest extends TestCase
         $later = (string) $db->query('SELECT NOW() + INTERVAL 1 HOUR')->fetchColumn();
         $this->assertSame([], array_filter(CdrAiService::qaByAgent($later), fn($r) => $r['extension'] === $ext));
         $db->exec('DELETE FROM cdr_ai WHERE cdr_id IN (' . implode(',', $ids) . ')');
+    }
+
+    private function insertCdr(string $linkedid, string $recordingPath = ''): int
+    {
+        getDB()->prepare(
+            "INSERT INTO asteriskcdr (calldate, clid, src, dst, dcontext, channel, dstchannel, lastapp, lastdata, billsec, duration, disposition, linkedid, uniqueid, userfield)
+             VALUES (NOW(), '', '0505', '100', 'from-internal-pbx', 'PJSIP/tr1-01', 'PJSIP/100-01', 'Dial', 'PJSIP/100', 42, 45, 'ANSWERED', ?, ?, ?)"
+        )->execute([$linkedid, $linkedid, $recordingPath]);
+        return (int) getDB()->lastInsertId();
+    }
+
+    public function testTranscriptionLanguageUsesTheSystemDefaultNotTurkish(): void
+    {
+        $old = (string) getSystemSetting('system_default_language', '');
+        try {
+            setSystemSetting('system_default_language', 'de');
+            getDB()->exec("DELETE FROM sys_settings WHERE setting_key = 'default_lang'");   // never written; must not force 'tr'
+            $cdrId = $this->insertCdr('test-cdr-ai-lang');
+            CloudAiService::save('deepgram', ['api_key' => 'dg-lang-key']);
+            self::choose('stt', 'cloud:deepgram');
+            $seen = '';
+            TtsHttp::$transport = function (string $method, string $url) use (&$seen): array {
+                $seen = $url;
+                return ['status' => 200, 'body' => json_encode(['results' => ['channels' => [['alternatives' => [['transcript' => 'Hallo Welt']]]]]]), 'type' => 'application/json'];
+            };
+            $item = CdrAiService::forCdr($cdrId, '', false, self::wav(1.0));
+            $this->assertNotNull($item);
+            $this->assertStringContainsString('language=de', $seen);
+            $this->assertStringNotContainsString('language=tr', $seen);
+        } finally {
+            setSystemSetting('system_default_language', $old);
+        }
+    }
+
+    public function testFailedTranscriptionPropagatesAndIsRetryable(): void
+    {
+        $wavFile = MONITOR_STORAGE_PATH . '/test-cdr-ai-retry-' . getmypid() . '.wav';
+        file_put_contents($wavFile, self::wav(1.0));
+        $cdrId = 0;
+        try {
+            $cdrId = $this->insertCdr('test-cdr-ai-retry', $wavFile);
+            CloudAiService::save('deepgram', ['api_key' => 'dg-retry-key']);
+            self::choose('stt', 'cloud:deepgram');
+            TtsHttp::$transport = fn (string $method, string $url): array => ['status' => 500, 'body' => '{"message":"boom"}', 'type' => 'application/json'];
+            $jobId = CdrAiService::enqueue((string) $cdrId, ['lang' => 'tr', 'source' => 'manual']);
+            $job = AiJobService::claimById($jobId, 'test-retry', 180);
+            $this->assertNotNull($job);
+            try {
+                CdrAiService::processJob($job);
+                $this->fail('A provider failure must propagate, not be swallowed into a permanent skip.');
+            } catch (\Throwable $e) {
+                // expected: the failure reaches the caller so the job can be requeued
+            }
+            AiJobService::fail($jobId, 'boom', true, (string) $job['lease_owner']);
+            $row = getDB()->query("SELECT status, attempts FROM ai_jobs WHERE id = {$jobId}")->fetch(PDO::FETCH_ASSOC);
+            $this->assertSame('pending', $row['status']);
+            $this->assertSame(1, (int) $row['attempts']);
+            $this->assertNotNull(AiJobService::claimById($jobId, 'test-retry-2', 180), 'a failed recording can be retried');
+        } finally {
+            @unlink($wavFile);
+            if ($cdrId > 0) {
+                getDB()->exec("DELETE FROM ai_jobs WHERE entity_type = 'cdr' AND entity_id = '{$cdrId}'");
+            }
+        }
+    }
+
+    public function testSilentRecordingIsNotAnError(): void
+    {
+        CloudAiService::save('deepgram', ['api_key' => 'dg-silence-key']);
+        self::choose('stt', 'cloud:deepgram');
+        TtsHttp::$transport = fn (string $method, string $url): array => ['status' => 200, 'body' => json_encode(['results' => ['channels' => [['alternatives' => [['transcript' => '']]]]]]), 'type' => 'application/json'];
+        [$text, $engine] = CdrAiService::transcribeAudio(self::wav(1.0), 'tr');
+        $this->assertSame('', $text);
+        $this->assertSame('cloud:deepgram', $engine);
     }
 
 }

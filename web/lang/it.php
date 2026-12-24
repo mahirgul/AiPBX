@@ -1177,7 +1177,7 @@ return [
     'cdr_reports.ai_summary' => 'Riepilogo IA',
     'cdr_reports.ai_transcript' => 'Trascrizione IA',
     'cdr_reports.ai_empty' => 'Nessuna trascrizione disponibile. Fai clic su Trascrivi per analizzare questa registrazione.',
-    'cdr_reports.ai_failed' => 'Impossibile trascrivere la registrazione. Controllare il motore STT in IA -> Servizi cloud.',
+    'cdr_reports.ai_failed' => 'Impossibile trascrivere la registrazione. Controllare il motore STT in IA -> Analisi chiamate.',
     'cdr_reports.locked_tooltip' => 'Non dispone dell\'autorizzazione all\'ascolto',
     'cdr_reports.locked' => 'Bloccato',
     'cdr_reports.delete_confirm' => 'È sicuro di voler eliminare questo record di chiamata e il relativo file audio (se presente)?',
