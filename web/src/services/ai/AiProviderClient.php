@@ -422,7 +422,8 @@ final class AiProviderClient
             }
         }
         $d = self::json($r, $id);
-        return (string) ($d['text'] ?? '');
+        $text = $d['text'] ?? ($d['output']['choices'][0]['message']['content'][0]['text'] ?? '');
+        return is_string($text) ? $text : '';
     }
 
     /**
