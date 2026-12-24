@@ -495,7 +495,7 @@ function logLoginAttempt($ip, $username, $status) {
 
 // Unified Notification Helper Functions for Session-based Flash Alerts
 function notify($message, $type = 'info') {
-    if (session_status() === PHP_SESSION_NONE) {
+    if (PHP_SAPI !== 'cli' && !defined('AIPBX_NO_SESSION') && session_status() === PHP_SESSION_NONE) {
         @session_start();
     }
     if (!isset($_SESSION['sys_notifications']) || !is_array($_SESSION['sys_notifications'])) {
@@ -509,7 +509,7 @@ function notify($message, $type = 'info') {
 }
 
 function getFlashNotifications() {
-    if (session_status() === PHP_SESSION_NONE) {
+    if (PHP_SAPI !== 'cli' && !defined('AIPBX_NO_SESSION') && session_status() === PHP_SESSION_NONE) {
         @session_start();
     }
     $list = $_SESSION['sys_notifications'] ?? [];
