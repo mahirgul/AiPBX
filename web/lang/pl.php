@@ -1177,7 +1177,7 @@ return [
     'cdr_reports.ai_summary' => 'Podsumowanie AI',
     'cdr_reports.ai_transcript' => 'Transkrypcja AI',
     'cdr_reports.ai_empty' => 'Brak transkrypcji. Kliknij Transkrybuj, aby przeanalizować to nagranie.',
-    'cdr_reports.ai_failed' => 'Nie udało się dokonać transkrypcji nagrania. Sprawdź silnik STT w AI -> Usługi w chmurze.',
+    'cdr_reports.ai_failed' => 'Nie udało się dokonać transkrypcji nagrania. Sprawdź silnik STT w AI -> Analiza połączeń.',
     'cdr_reports.locked_tooltip' => 'Brak uprawnień do odsłuchu',
     'cdr_reports.locked' => 'Zablokowane',
     'cdr_reports.delete_confirm' => 'Czy na pewno usunąć ten rekord połączenia i jego plik audio (jeśli istnieje)?',

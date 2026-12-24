@@ -362,6 +362,7 @@ class PiperVoice:
     normalize_text = True
     text_language = ""
     phoneme_type = "espeak"
+    SUPPORTED_PHONEME_TYPES = ("espeak", "pinyin")
 
     def __init__(self, onnx_path, config_path, threads=0):
         if np is None or ort is None:
@@ -369,10 +370,10 @@ class PiperVoice:
         with open(config_path, encoding="utf-8") as f:
             cfg = json.load(f)
         self.phoneme_type = cfg.get("phoneme_type", "espeak")
-        if self.phoneme_type not in ("espeak", "pinyin"):
+        if self.phoneme_type not in self.SUPPORTED_PHONEME_TYPES:
             raise ValueError(f"phoneme_type {self.phoneme_type!r} is not supported")
         self.config = cfg
-        self.espeak_voice = cfg["espeak"]["voice"]
+        self.espeak_voice = (cfg.get("espeak") or {}).get("voice", "")
         self.sample_rate = int(cfg["audio"]["sample_rate"])
         self.id_map = {k: list(v) for k, v in cfg["phoneme_id_map"].items()}
         for sym in (BOS, EOS, PAD):

@@ -1177,7 +1177,7 @@ return [
     'cdr_reports.ai_summary' => 'Resumo de IA',
     'cdr_reports.ai_transcript' => 'Transcrição de IA',
     'cdr_reports.ai_empty' => 'Ainda sem transcrição. Clique em Transcrever para analisar esta gravação.',
-    'cdr_reports.ai_failed' => 'Não foi possível transcrever a gravação. Verifique o seu motor STT em IA -> Serviços na nuvem.',
+    'cdr_reports.ai_failed' => 'Não foi possível transcrever a gravação. Verifique o seu motor STT em IA -> Análise de chamadas.',
     'cdr_reports.locked_tooltip' => 'Não tem permissão para ouvir',
     'cdr_reports.locked' => 'Bloqueado',
     'cdr_reports.delete_confirm' => 'Tem a certeza de que pretende eliminar este registo de chamada e o respetivo ficheiro de áudio (se existir)?',

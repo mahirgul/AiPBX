@@ -226,4 +226,57 @@ final class CdrAiServiceTest extends TestCase
         $db->exec('DELETE FROM cdr_ai WHERE cdr_id IN (' . implode(',', $ids) . ')');
     }
 
+    public function testDefaultLanguageUsesSystemDefaultLanguageAndFailedManualJobCanRetry(): void
+    {
+        $db = getDB();
+        $prevSysLang = getSystemSetting('system_default_language', null);
+        $prevDefaultLang = getSystemSetting('default_lang', null);
+        $db->exec("DELETE FROM ai_bindings WHERE feature = 'ai_call_analysis' AND scope_ref = 'global'");
+        try {
+            setSystemSetting('system_default_language', 'zh');
+            $db->exec("DELETE FROM sys_settings WHERE setting_key = 'default_lang'");
+            $this->assertSame('zh', CdrAiService::defaultLanguage());
+            // Unconfigured binding must report '' (Off), never a misleading pre-selected model.
+            CloudAiService::save('deepgram', ['api_key' => 'dg-cdr-key']);
+            $db->exec("UPDATE sys_plugins SET enabled = 1 WHERE slug = 'aicloud'");
+            $this->assertSame('', AiBindingService::current('ai_call_analysis', 'stt'));
+
+            $db->prepare(
+                "INSERT INTO asteriskcdr (calldate, clid, src, dst, dcontext, channel, dstchannel, lastapp, lastdata, billsec, duration, disposition, linkedid, uniqueid, userfield)
+                 VALUES (NOW(), '', '0505', '100', 'from-internal-pbx', 'PJSIP/tr1-01', 'PJSIP/100-01', 'Dial', 'PJSIP/100', 30, 32, 'ANSWERED', 'test-cdr-ai-retry', 'test-cdr-ai-retry', '')"
+            )->execute();
+            $cdrId = (int) $db->lastInsertId();
+
+            require_once __DIR__ . '/../../src/services/ai/AiJobService.php';
+            // 1. First manual attempt with no STT binding fails/skips (even if legacy code marked it succeeded).
+            $firstJobId = CdrAiService::enqueue((string) $cdrId, ['source' => 'manual']);
+            $firstJob = AiJobService::claimById($firstJobId, 'test-worker', 60);
+            $this->assertNotNull($firstJob);
+            $this->assertSame('zh', json_decode((string) $firstJob['payload_json'], true)['lang'] ?? null);
+            $firstRes = CdrAiService::processJob($firstJob);
+            $this->assertSame('skipped', $firstRes['status']);
+            $this->assertSame('no_recording', $firstRes['reason'] ?? null);
+            // Simulate both legacy succeeded-without-transcript and new failed status:
+            AiJobService::complete($firstJobId, $firstRes, (string) $firstJob['lease_owner']);
+
+            // 2. Subsequent manual attempt without force=1 MUST create a fresh claimable retry job.
+            $secondJobId = CdrAiService::enqueue((string) $cdrId, ['source' => 'manual']);
+            $this->assertNotSame($firstJobId, $secondJobId);
+            $secondJob = AiJobService::claimById($secondJobId, 'test-worker', 60);
+            $this->assertNotNull($secondJob);
+
+            $db->prepare("DELETE FROM ai_jobs WHERE id IN (?, ?)")->execute([$firstJobId, $secondJobId]);
+        } finally {
+            if ($prevSysLang === null) {
+                $db->exec("DELETE FROM sys_settings WHERE setting_key = 'system_default_language'");
+            } else {
+                setSystemSetting('system_default_language', (string) $prevSysLang);
+            }
+            if ($prevDefaultLang !== null) {
+                setSystemSetting('default_lang', (string) $prevDefaultLang);
+            }
+            $db->exec("DELETE FROM ai_bindings WHERE feature = 'ai_call_analysis' AND scope_ref = 'global'");
+        }
+    }
+
 }

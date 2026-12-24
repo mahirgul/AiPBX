@@ -1177,7 +1177,7 @@ return [
     'cdr_reports.ai_summary' => 'AI-samenvatting',
     'cdr_reports.ai_transcript' => 'AI-transcriptie',
     'cdr_reports.ai_empty' => 'Nog geen transcriptie. Klik op Transcriberen om deze opname te analyseren.',
-    'cdr_reports.ai_failed' => 'Kon opname niet transcriberen. Controleer je STT-engine in AI -> Cloudservices.',
+    'cdr_reports.ai_failed' => 'Kon opname niet transcriberen. Controleer je STT-engine in AI -> Gespreksanalyse.',
     'cdr_reports.locked_tooltip' => 'Je hebt geen toestemming om te luisteren',
     'cdr_reports.locked' => 'Vergrendeld',
     'cdr_reports.delete_confirm' => 'Weet je zeker dat je dit gespreksrecord en het bijbehorende audiobestand (indien aanwezig) wilt verwijderen?',

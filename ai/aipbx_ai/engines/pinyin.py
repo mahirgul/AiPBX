@@ -78,11 +78,17 @@ def _section(sec):
 
 
 def zh_int(n):
-    """Cardinal Chinese for an integer (0 -> 零, 10 -> 十, 10001 -> 一万零一)."""
+    """Cardinal Chinese for an integer (0 -> 零, 10 -> 十, 10001 -> 一万零一).
+
+    Numbers of 17+ digits (e.g. 18-digit IDs or long account numbers) exceed _BIG
+    and are read digit-by-digit instead of raising IndexError.
+    """
     if n == 0:
         return "零"
     if n < 0:
         return "负" + zh_int(-n)
+    if n >= 10 ** (4 * len(_BIG)):
+        return "".join(_DIG[int(d)] for d in str(n))
     secs = []
     while n > 0:
         secs.append(n % 10000)

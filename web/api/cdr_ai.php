@@ -42,34 +42,54 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     session_write_close();
     $lang = (string) ($_POST['lang'] ?? '');
     if (!isset(CloudAiService::languages()[$lang])) {
-        $lang = CloudAiService::language((string) getSystemSetting('default_lang', 'tr'));
+        $lang = CdrAiService::defaultLanguage();
     }
     $force = !empty($_POST['force']);
     require_once __DIR__ . '/../src/services/ai/AiJobService.php';
     $jobId = CdrAiService::enqueue((string) $id, ['lang' => $lang, 'force' => $force, 'source' => 'manual']);
     $job = AiJobService::claimById($jobId, 'web-cdr:' . getmypid(), 180);
     $item = null;
+    $reason = null;
     if ($job !== null) {
         $leaseOwner = (string) ($job['lease_owner'] ?? '');
         try {
             $result = CdrAiService::processJob($job);
-            if (AiJobService::complete($jobId, $result, $leaseOwner) && $result['status'] === 'succeeded') {
-                $item = CdrAiService::find($id);
+            if ($result['status'] === 'succeeded') {
+                if (AiJobService::complete($jobId, $result, $leaseOwner)) {
+                    $item = CdrAiService::find($id);
+                }
+            } else {
+                $reason = isset($result['reason']) ? (string) $result['reason'] : 'skipped';
+                AiJobService::fail($jobId, $reason, false, $leaseOwner);
             }
         } catch (\Throwable $e) {
-            AiJobService::fail($jobId, $e->getMessage(), true, $leaseOwner);
+            $reason = 'provider_error';
+            AiJobService::fail($jobId, $e->getMessage(), false, $leaseOwner);
         }
     } elseif (!$force) {
-        $item = CdrAiService::find($id);
+        $found = CdrAiService::find($id);
+        if ($found !== null && $found['transcript'] !== '') {
+            $item = $found;
+        }
     }
     if ($item !== null) {
         // The words of a recorded call were read out (maybe by a cloud service): who, which call, which engine.
         writeAuditLog(null, 'cdr', $id, 'Call record: ' . $cdr['caller_num'] . ' transcribed (' . $item['engine'] . ')', 'create', $user['id'] ?? null);
     }
+    $errorMsg = null;
+    if ($item === null) {
+        $errorMsg = match ($reason) {
+            'quota_exceeded' => t('ai_cloud.err_quota_exceeded'),
+            'cloud_blocked' => t('ai_gateway.error_privacy'),
+            'plugin_disabled' => t('ai_cloud.plugin_disabled'),
+            default => t('cdr_reports.ai_failed'),
+        };
+    }
     echo json_encode([
         'ok' => $item !== null,
         'item' => $item,
-        'error' => $item === null ? t('cdr_reports.ai_failed') : null,
+        'reason' => $item === null ? $reason : null,
+        'error' => $errorMsg,
     ], JSON_UNESCAPED_UNICODE);
     exit;
 }

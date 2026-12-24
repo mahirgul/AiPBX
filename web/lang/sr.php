@@ -1177,7 +1177,7 @@ return [
     'cdr_reports.ai_summary' => 'AI rezime',
     'cdr_reports.ai_transcript' => 'AI transkript',
     'cdr_reports.ai_empty' => 'Još nema transkripta. Kliknite na Transkribuj da biste analizirali ovaj snimak.',
-    'cdr_reports.ai_failed' => 'Nije uspelo transkribovanje snimka. Proverite svoj STT mehanizam u AI -> Cloud servisi.',
+    'cdr_reports.ai_failed' => 'Nije uspelo transkribovanje snimka. Proverite svoj STT mehanizam u AI -> Analiza poziva.',
     'cdr_reports.locked_tooltip' => 'Nemate dozvolu za slušanje',
     'cdr_reports.locked' => 'Zaključano',
     'cdr_reports.delete_confirm' => 'Da li ste sigurni da želite da obrišete ovaj zapis o pozivu i njegov audio fajl (ako postoji)?',

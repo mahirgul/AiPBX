@@ -1177,7 +1177,7 @@ return [
     'cdr_reports.ai_summary' => 'AI 摘要',
     'cdr_reports.ai_transcript' => 'AI 转写文本',
     'cdr_reports.ai_empty' => '暂无转写文本。点击“转写”以分析此录音。',
-    'cdr_reports.ai_failed' => '无法转写录音。请在 AI -> 云服务中检查 STT 引擎。',
+    'cdr_reports.ai_failed' => '无法转写录音。请在 AI -> 通话分析中检查 STT 引擎。',
     'cdr_reports.locked_tooltip' => '您没有试听权限',
     'cdr_reports.locked' => '已锁定',
     'cdr_reports.delete_confirm' => '确定要删除此通话记录及其音频文件（如有）吗？',

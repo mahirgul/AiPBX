@@ -1177,7 +1177,7 @@ return [
     'cdr_reports.ai_summary' => 'Resumen de IA',
     'cdr_reports.ai_transcript' => 'Transcripción de IA',
     'cdr_reports.ai_empty' => 'Aún no hay transcripción. Haga clic en Transcribir para analizar esta grabación.',
-    'cdr_reports.ai_failed' => 'No se pudo transcribir la grabación. Compruebe su motor STT en IA -> Servicios en la nube.',
+    'cdr_reports.ai_failed' => 'No se pudo transcribir la grabación. Compruebe su motor STT en IA -> Análisis de llamadas.',
     'cdr_reports.locked_tooltip' => 'No tiene permiso para escuchar',
     'cdr_reports.locked' => 'Bloqueado',
     'cdr_reports.delete_confirm' => '¿Está seguro de que desea eliminar este registro de llamada y su archivo de audio (si lo hay)?',

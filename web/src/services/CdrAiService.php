@@ -219,30 +219,65 @@ class CdrAiService
         return function_exists('getSystemSetting') && getSystemSetting('privacy_block_cloud_ai', '0') === '1';
     }
 
+    private static ?string $lastErrorReason = null;
+
+    /** Last non-fatal failure reason from transcribeAudio() / forCdr(), or null on success. */
+    public static function lastErrorReason(): ?string
+    {
+        return self::$lastErrorReason;
+    }
+
+    /** Configured system language for CDR STT/summary (never hardcoding Turkish on non-TR installs). */
+    public static function defaultLanguage(): string
+    {
+        $raw = '';
+        if (function_exists('getSystemSetting')) {
+            $raw = trim((string) getSystemSetting('system_default_language', ''));
+            if ($raw === '') {
+                $raw = trim((string) getSystemSetting('default_lang', ''));
+            }
+        }
+        return CloudAiService::language($raw !== '' ? strtolower(substr($raw, 0, 2)) : 'en');
+    }
+
     /** @return array{0: string, 1: string} text and engine ref ('' when none) */
     public static function transcribeAudio(string $wav, string $lang): array
     {
+        self::$lastErrorReason = null;
         [$selection, $fromBinding] = self::resolveSelectionWithSource('stt');
         if ($selection === null) {
+            self::$lastErrorReason = 'no_binding';
             return ['', ''];
         }
         try {
             if (str_starts_with($selection, 'cloud:')) {
                 $providerId = substr($selection, 6);
-                if (($fromBinding && !self::scopePluginEnabled('cloud')) || self::cloudBlocked()) {
+                if ($fromBinding && !self::scopePluginEnabled('cloud')) {
+                    self::$lastErrorReason = 'plugin_disabled';
+                    return ['', ''];
+                }
+                if (self::cloudBlocked()) {
+                    self::$lastErrorReason = 'cloud_blocked';
                     return ['', ''];
                 }
                 if (!AiJobService::checkAndReserveQuota($providerId, 'stt', 1)) {
+                    self::$lastErrorReason = 'quota_exceeded';
                     return ['', ''];
                 }
                 try {
-                    return [trim(CloudAiService::stt($providerId, $wav, $lang, feature: 'call_analysis')['text']), $selection];
+                    $text = trim(CloudAiService::stt($providerId, $wav, $lang, feature: 'call_analysis')['text']);
+                    if ($text === '') {
+                        self::$lastErrorReason = 'empty_transcript';
+                    }
+                    return [$text, $selection];
                 } catch (\Throwable $e) {
                     AiJobService::releaseReservedQuota($providerId, 'stt_seconds');
                     throw $e;
                 }
             }
+            self::$lastErrorReason = 'no_binding';
         } catch (\Throwable $e) {
+            self::$lastErrorReason = 'provider_error';
             error_log("cdr AI: speech to text ({$selection}) failed: " . $e->getMessage());
         }
         return ['', ''];
@@ -285,11 +320,20 @@ class CdrAiService
         if ($id <= 0) {
             throw new \InvalidArgumentException('Invalid CDR ID');
         }
-        $lang = (string) ($payload['lang'] ?? CloudAiService::language(strtolower(substr((string) getSystemSetting('default_lang', 'tr'), 0, 2))));
+        $lang = (string) ($payload['lang'] ?? self::defaultLanguage());
         $bindingRef = self::resolveSelection('stt');
         $key = 'cdr:' . $id;
         if (!empty($payload['force'])) {
             $key .= ':force:' . bin2hex(random_bytes(8));
+        } elseif (($payload['source'] ?? 'manual') !== 'auto') {
+            // A previous manual/auto attempt that failed or completed with no transcript must not
+            // lock out future manual clicks behind the unique idempotency key `cdr:<id>`.
+            $existingJob = getDB()->prepare("SELECT status FROM ai_jobs WHERE idempotency_key = ? LIMIT 1");
+            $existingJob->execute([$key]);
+            $prevStatus = $existingJob->fetchColumn();
+            if ($prevStatus === 'failed' || ($prevStatus === 'succeeded' && (($done = self::find($id)) === null || $done['transcript'] === ''))) {
+                $key .= ':retry:' . bin2hex(random_bytes(8));
+            }
         }
         return AiJobService::enqueue(
             'ai_call_analysis',
@@ -325,15 +369,19 @@ class CdrAiService
                 return ['status' => 'skipped', 'reason' => 'lease_lost', 'cdr_id' => $cdrId];
             }
         }
-        $lang = (string) ($payload['lang'] ?? CloudAiService::language(strtolower(substr((string) getSystemSetting('default_lang', 'tr'), 0, 2))));
+        $lang = (string) ($payload['lang'] ?? self::defaultLanguage());
         $force = !empty($payload['force']);
         $source = ($payload['source'] ?? 'manual') === 'auto' ? 'auto' : 'manual';
         $res = self::forCdr($cdrId, $lang, $force, null, $source);
-        return [
+        $out = [
             'status' => $res !== null ? 'succeeded' : 'skipped',
             'cdr_id' => $cdrId,
             'has_transcript' => $res !== null && $res['transcript'] !== '',
         ];
+        if ($res === null && self::$lastErrorReason !== null) {
+            $out['reason'] = self::$lastErrorReason;
+        }
+        return $out;
     }
 
     /**
@@ -342,6 +390,7 @@ class CdrAiService
      */
     public static function forCdr(int $cdrId, string $lang = 'tr', bool $force = false, ?string $wavOverride = null, string $source = 'manual'): ?array
     {
+        self::$lastErrorReason = null;
         if (!$force) {
             $done = self::find($cdrId);
             if ($done !== null && $done['transcript'] !== '') {     // '' = an automatic try that found nothing
@@ -351,10 +400,12 @@ class CdrAiService
         $lang = CloudAiService::language($lang);
         $cdr = self::resolveRecording($cdrId);
         if ($cdr === null && $wavOverride === null) {
+            self::$lastErrorReason = 'no_recording';
             return null;
         }
         $wav = $wavOverride ?? self::loadWavBytes((string) ($cdr['recording_path'] ?? ''));
         if ($wav === null || $wav === '') {
+            self::$lastErrorReason = 'no_recording';
             return null;
         }
         [$text, $engine] = self::transcribeAudio($wav, $lang);
@@ -595,8 +646,7 @@ class CdrAiService
                   (j.status = 'pending' OR (j.status = 'running' AND j.lease_expires_at < NOW()))))
             ORDER BY c.id DESC LIMIT " . (int) $left);
         $st->execute();
-        $lang = strtolower(substr((string) getSystemSetting('default_lang', 'tr'), 0, 2));
-        $lang = CloudAiService::language($lang);
+        $lang = self::defaultLanguage();
         $workerId = 'cdr-qa:' . getmypid();
         $n = 0;
         foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $id) {
@@ -618,7 +668,7 @@ class CdrAiService
             }
             if ($result['status'] === 'succeeded') {
                 $n++;
-            } elseif (!isset($result['reason'])) {
+            } elseif (!in_array($result['reason'] ?? '', ['cdr_deleted', 'lease_lost'], true)) {
                 // Not transcribable (no audio, no engine): remembered so it is not tried every 10 minutes.
                 $db->prepare("INSERT IGNORE INTO cdr_ai (cdr_id, transcript, source) VALUES (?, '', 'auto')")->execute([$cdrId]);
             }

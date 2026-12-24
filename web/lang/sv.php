@@ -1177,7 +1177,7 @@ return [
     'cdr_reports.ai_summary' => 'AI-sammanfattning',
     'cdr_reports.ai_transcript' => 'AI-transkription',
     'cdr_reports.ai_empty' => 'Ingen transkription än. Klicka på Transkribera för att analysera denna inspelning.',
-    'cdr_reports.ai_failed' => 'Kunde inte transkribera inspelningen. Kontrollera din STT-motor i AI -> Molntjänster.',
+    'cdr_reports.ai_failed' => 'Kunde inte transkribera inspelningen. Kontrollera din STT-motor i AI -> Samtalsanalys.',
     'cdr_reports.locked_tooltip' => 'Du har inte behörighet att lyssna',
     'cdr_reports.locked' => 'Låst',
     'cdr_reports.delete_confirm' => 'Är du säker på att du vill ta bort denna samtalspost och dess ljudfil (om sådan finns)?',
