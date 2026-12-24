@@ -143,6 +143,9 @@
     "model": "qwen-plus",
     "json_mode": true
    },
+   "stt": {
+    "model": "qwen-audio-3.0-asr-flash"
+   },
    "realtime": {
     "model": "qwen-omni-turbo-realtime"
    },
@@ -151,6 +154,9 @@
      "qwen-plus",
      "qwen-turbo",
      "qwen-max"
+    ],
+    "stt": [
+     "qwen-audio-3.0-asr-flash"
     ],
     "realtime": [
      "qwen-omni-turbo-realtime"

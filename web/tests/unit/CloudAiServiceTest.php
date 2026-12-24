@@ -117,6 +117,55 @@ final class CloudAiServiceTest extends TestCase
         CloudAiService::stt('openrouter', self::wav(1), 'tr');
     }
 
+    public function testQwenSttUsesTheNativeDashScopeApi(): void
+    {
+        CloudAiService::save('qwen', ['api_key' => 'sk-qwen-123', 'base_url' => 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1']);
+        $this->assertContains('qwen', CloudAiService::withCap('stt'));
+        $this->fake(['text' => '你好', 'usage' => ['duration' => 3]]);
+        $r = CloudAiService::stt('qwen', self::wav(1), 'zh');
+        $this->assertSame('你好', $r['text']);
+        $c = $this->calls[0];
+        $this->assertSame('https://dashscope-intl.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation', $c['url']);
+        $this->assertSame('Bearer sk-qwen-123', $c['headers']['Authorization']);
+        $this->assertSame('disable', $c['headers']['X-DashScope-SSE']);
+        $body = json_decode($c['body'], true);
+        $this->assertSame('qwen-audio-3.0-asr-flash', $body['model']);
+        $this->assertSame('16000', $body['parameters']['sample_rate']);
+        $data = $body['input']['messages'][0]['content'][0]['input_audio']['data'];
+        $this->assertStringStartsWith('data:audio/wav;base64,', $data);
+        $this->assertSame('RIFF', substr(base64_decode(substr($data, 22)), 0, 4));
+    }
+
+    public function testQwenSttResamples8kHzRecordingsTo16kHz(): void
+    {
+        CloudAiService::save('qwen', ['api_key' => 'sk-qwen-123']);
+        $this->fake(['text' => 'ok']);
+        CloudAiService::stt('qwen', self::wav(1, 8000), 'zh');
+        $body = json_decode($this->calls[0]['body'], true);
+        $data = $body['input']['messages'][0]['content'][0]['input_audio']['data'];
+        $decoded = base64_decode(substr($data, 22));
+        $rate = unpack('V', substr($decoded, strpos($decoded, 'fmt ') + 12, 4))[1];
+        $this->assertSame(16000, $rate);
+    }
+
+    public function testQwenSttMainlandHost(): void
+    {
+        CloudAiService::save('qwen', ['api_key' => 'sk-qwen-123', 'base_url' => 'https://dashscope.aliyuncs.com/compatible-mode/v1']);
+        $this->fake(['text' => 'ok']);
+        CloudAiService::stt('qwen', self::wav(1), 'zh');
+        $this->assertStringStartsWith('https://dashscope.aliyuncs.com/api/v1/', $this->calls[0]['url']);
+    }
+
+    public function testQwenSttSilenceIsAnEmptyTranscript(): void
+    {
+        CloudAiService::save('qwen', ['api_key' => 'sk-qwen-123']);
+        TtsHttp::$transport = function (string $method, string $url, array $headers, ?string $body) {
+            $this->calls[] = compact('method', 'url', 'headers', 'body');
+            return ['status' => 400, 'body' => '{}', 'type' => 'application/json'];
+        };
+        $this->assertSame('', CloudAiService::stt('qwen', self::wav(1), 'zh')['text']);
+    }
+
     public function testCustomRealtimeSettingsStaySeparateFromChat(): void
     {
         require_once __DIR__ . '/../../src/services/ai/AiAppService.php';
