@@ -23,8 +23,21 @@ class TrunkService {
     private const RESERVED_HEADERS = ['via', 'from', 'to', 'call-id', 'cseq', 'contact', 'max-forwards', 'route', 'record-route', 'content-length', 'content-type', 'authorization', 'proxy-authorization'];
 
     /**
+     * Explicit allowlist of safe Asterisk dialplan caller-ID variables that may appear inside
+     * custom outbound SIP header values (e.g. `P-Preferred-Identity: <sip:${CID_EXTERNAL}@sipgate.de>`).
+     * Arbitrary `${...}` expressions are NEVER allowed because they would allow dialplan function injection.
+     */
+    public const ALLOWED_HEADER_VARS = [
+        '${CID_EXTERNAL}',
+        '${CID_INTERNAL}',
+        '${CALLERID(num)}',
+        '${CALLERID(name)}',
+    ];
+
+    /**
      * Header lines for outgoing calls of a trunk. The values end up in the dialplan, so only plain
-     * characters are allowed: nothing that Asterisk would expand or read as a separator.
+     * characters plus the explicit ALLOWED_HEADER_VARS placeholders are allowed: nothing that
+     * Asterisk could evaluate as an arbitrary function or treat as an application argument separator.
      *
      * @return array{lines: list<array{0: string, 1: string}>, errors: list<string>}
      */
@@ -37,12 +50,18 @@ class TrunkService {
             if ($line === '') {
                 continue;
             }
-            if (!preg_match('/^([A-Za-z][A-Za-z0-9-]{0,60}):\s*([A-Za-z0-9 ._:;=+@\/<>"-]{1,200})$/D', $line, $m)
+            if (!preg_match('/^([A-Za-z][A-Za-z0-9-]{0,60}):\s*(.{1,200})$/D', $line, $m)
                 || in_array(strtolower($m[1]), self::RESERVED_HEADERS, true)) {
                 $errors[] = sprintf(t('trunks.err_sip_header'), $i + 1);
                 continue;
             }
-            $lines[] = [$m[1], trim($m[2])];
+            $value = trim($m[2]);
+            $literalOnly = str_replace(self::ALLOWED_HEADER_VARS, '', $value);
+            if ($value === '' || !preg_match('/^[A-Za-z0-9 ._:;=+@\/<>"-]*$/D', $literalOnly)) {
+                $errors[] = sprintf(t('trunks.err_sip_header'), $i + 1);
+                continue;
+            }
+            $lines[] = [$m[1], $value];
         }
         return ['lines' => $lines, 'errors' => $errors];
     }

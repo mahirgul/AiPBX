@@ -92,6 +92,11 @@ class NumberTest(unittest.TestCase):
         self.assertEqual(pinyin.zh_num("-7"), "负七")
         self.assertEqual(pinyin.zh_num("98.76"), "九十八点七六")
 
+    def test_very_long_integers_fall_back_digit_by_digit(self):
+        # 18-digit numbers (e.g. national ID / long tracking numbers) must not raise IndexError.
+        self.assertEqual(pinyin.zh_int(110101199001011234), "一一零一零一一九九零零一零一一二三四")
+        self.assertEqual(pinyin._numbers_to_words("号110101199001011234"), "号一一零一零一一九九零零一零一一二三四")
+
     def test_numbers_to_words(self):
         self.assertEqual(pinyin._numbers_to_words("77%"), "百分之七十七")
         self.assertEqual(pinyin._numbers_to_words("-7°C"), "零下七度")

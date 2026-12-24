@@ -165,14 +165,38 @@ final class InboundNormTest extends TestCase
 
     public function testSipHeadersAreCheckedLineByLine(): void
     {
-        $ok = TrunkService::parseSipHeaders("X-Account: 1234\r\n\r\nX-Tag: a=b;c");
-        $this->assertSame([['X-Account', '1234'], ['X-Tag', 'a=b;c']], $ok['lines']);
+        $ok = TrunkService::parseSipHeaders(
+            "X-Account: 1234\r\n\r\n" .
+            "X-Tag: a=b;c\n" .
+            'P-Preferred-Identity: <sip:${CID_EXTERNAL}@sipgate.de>' . "\n" .
+            'P-Asserted-Identity: <sip:${CALLERID(num)}@carrier.example>' . "\n" .
+            'X-Internal: ${CID_INTERNAL} "${CALLERID(name)}"'
+        );
+        $this->assertSame([
+            ['X-Account', '1234'],
+            ['X-Tag', 'a=b;c'],
+            ['P-Preferred-Identity', '<sip:${CID_EXTERNAL}@sipgate.de>'],
+            ['P-Asserted-Identity', '<sip:${CALLERID(num)}@carrier.example>'],
+            ['X-Internal', '${CID_INTERNAL} "${CALLERID(name)}"'],
+        ], $ok['lines']);
         $this->assertSame([], $ok['errors']);
     }
 
     public function testASipHeaderCannotInjectOrReplaceAnything(): void
     {
-        foreach (['From: <sip:x@y>', 'contact: x', 'X-A: ${SHELL(id)}', 'X-A: a)', 'X-A: a,b', 'X A: b', 'nocolon'] as $bad) {
+        foreach ([
+            'From: <sip:x@y>',
+            'contact: x',
+            'X-A: ${SHELL(id)}',
+            'X-A: ${SYSTEM(rm -rf /)}',
+            'X-A: $${CID_EXTERNAL}{SHELL(id)}',
+            'X-A: ${CID_EXTERNAL',
+            'X-A: ${CALLERID(num)}),System(id)',
+            'X-A: a)',
+            'X-A: a,b',
+            'X A: b',
+            'nocolon',
+        ] as $bad) {
             $this->assertNotSame([], TrunkService::parseSipHeaders($bad)['errors'], $bad);
         }
     }

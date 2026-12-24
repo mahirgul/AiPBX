@@ -376,7 +376,8 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 spec = catalog.piper_spec(key)
             except CatalogError as e:
-                raise ApiError(HTTPStatus.BAD_REQUEST if str(e) == "unknown voice" else HTTPStatus.BAD_GATEWAY, str(e)) from None
+                bad_req = str(e) == "unknown voice" or str(e).startswith("unsupported voice")
+                raise ApiError(HTTPStatus.BAD_REQUEST if bad_req else HTTPStatus.BAD_GATEWAY, str(e)) from None
             known = self._known_files()
             if any(path in known for path in spec.source["files"]) or manager.has(spec.id):
                 raise ApiError(HTTPStatus.CONFLICT, "this voice is already in the list")

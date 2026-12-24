@@ -1177,7 +1177,7 @@ return [
     'cdr_reports.ai_summary' => 'AI xülasəsi',
     'cdr_reports.ai_transcript' => 'AI transkripsiyası',
     'cdr_reports.ai_empty' => 'Hələ transkripsiya yoxdur. Bu yazını təhlil etmək üçün Transkripsiya et düyməsini basın.',
-    'cdr_reports.ai_failed' => 'Zəng yazısı transkripsiya edilə bilmədi. AI -> Bulud xidmətləri bölməsində STT mühərrikinizi yoxlayın.',
+    'cdr_reports.ai_failed' => 'Zəng yazısı transkripsiya edilə bilmədi. AI -> Zəng təhlili bölməsində STT mühərrikinizi yoxlayın.',
     'cdr_reports.locked_tooltip' => 'Dinləmə icazəniz yoxdur',
     'cdr_reports.locked' => 'Kilidlidir',
     'cdr_reports.delete_confirm' => 'Bu zəng qeydini və onun audio faylını (varsa) silmək istədiyinizə əminsiniz?',

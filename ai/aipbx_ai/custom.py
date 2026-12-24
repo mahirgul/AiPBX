@@ -35,6 +35,18 @@ _ID_OK = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 _KEY_OK = re.compile(r"^[A-Za-z]{2,3}_[A-Za-z]{2}-[A-Za-z0-9_]+-(x_low|low|medium|high)$")
 FREE_LICENCES = ("cc0", "public domain", "cc-by 4.0", "cc by 4.0", "cc-by-4.0", "mit", "apache")
 NONCOMMERCIAL = ("-nc", " nc", "noncommercial", "non-commercial", "by-nc")
+# Piper voices whose phoneme_type is neither espeak nor pinyin (Japanese, Hebrew, Lithuanian, Thai):
+# voices.json does not include phoneme_type, so keep known-unloadable voices out of the list,
+# and also verify phoneme_type dynamically from <voice>.onnx.json in piper_spec() before download.
+SUPPORTED_PIPER_PHONEME_TYPES = frozenset(("espeak", "pinyin"))
+UNSUPPORTED_PIPER_KEYS = frozenset((
+    "ja_JP-hi_fi_captain-medium",
+    "ja_JP-kokoro-medium",
+    "he_IL-saspeech-medium",
+    "lt_LT-ingute-medium",
+    "lt_LT-reginute1-medium",
+    "th_TH-tsync2-medium",
+))
 
 
 class CatalogError(Exception):
@@ -94,6 +106,8 @@ class Catalog:
             lang = v.get("language", {})
             size = sum(f.get("size_bytes", 0) for name, f in v.get("files", {}).items() if name.endswith(".onnx"))
             onnx = next((n for n in v.get("files", {}) if n.endswith(".onnx")), "")
+            if key in UNSUPPORTED_PIPER_KEYS and onnx not in known:
+                continue
             mid = known.get(onnx, model_id_for(key))
             out.append({
                 "key": key, "id": mid, "name": v.get("name", ""), "quality": v.get("quality", ""),
@@ -127,6 +141,13 @@ class Catalog:
             raise CatalogError(f"the voice could not be looked up: {e}") from None
         if hashlib.md5(cfg_raw).hexdigest() != files[cfg].get("md5_digest"):  # noqa: S324 - the index's own sum
             raise CatalogError("the voice's configuration does not match the index")
+        try:
+            cfg_meta = json.loads(cfg_raw)
+        except ValueError:
+            raise CatalogError("the voice's configuration is not valid JSON") from None
+        ptype = str(cfg_meta.get("phoneme_type") or "espeak")
+        if ptype not in SUPPORTED_PIPER_PHONEME_TYPES:
+            raise CatalogError(f"unsupported voice phoneme_type: {ptype}")
         licence = _licence_line(card)
         lang = v.get("language", {})
         code = lang.get("code", "").replace("_", "-")

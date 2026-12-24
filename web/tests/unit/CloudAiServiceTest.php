@@ -166,6 +166,23 @@ final class CloudAiServiceTest extends TestCase
         $this->assertSame('', CloudAiService::stt('qwen', self::wav(1), 'zh')['text']);
     }
 
+    public function testOpenAiCompatRoutesQwenAudioAsrToNativeDashScopeApi(): void
+    {
+        CloudAiService::save('openai_compat', [
+            'api_key' => 'sk-maas-123',
+            'base_url' => 'https://ws123.cn-beijing.maas.aliyuncs.com/compatible-mode/v1',
+            'stt_model' => 'qwen-audio-3.0-asr-flash',
+        ]);
+        $this->fake(['text' => '您好']);
+        $r = CloudAiService::stt('openai_compat', self::wav(1, 8000), 'zh');
+        $this->assertSame('您好', $r['text']);
+        $this->assertSame(
+            'https://ws123.cn-beijing.maas.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation',
+            $this->calls[0]['url']
+        );
+        $this->assertSame('disable', $this->calls[0]['headers']['X-DashScope-SSE']);
+    }
+
     public function testCustomRealtimeSettingsStaySeparateFromChat(): void
     {
         require_once __DIR__ . '/../../src/services/ai/AiAppService.php';

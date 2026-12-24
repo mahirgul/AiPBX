@@ -238,7 +238,7 @@ jobs:
           python-version: '3.12'
       # Text rules need num2words; numpy enables fake audio/model tests without downloading models.
       - name: Install Python test dependencies
-        run: python -m pip install 'num2words>=0.5.14,<0.6' 'numpy>=2,<3'
+        run: python -m pip install 'num2words>=0.5.14,<0.6' 'numpy>=2,<3' 'pypinyin>=0.50,<1'
       # Fake model backend: no torch or model download needed.
       - name: Unit tests
         run: python -m unittest discover -v ai/tests

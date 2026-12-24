@@ -5,19 +5,46 @@
     const safeHttpUrl = u => /^https?:\/\//i.test(String(u || '').trim()) ? String(u).trim() : '';
     const toast = (m, t) => { if (window.showFooterToast) window.showFooterToast(m, t || 'info'); };
     let localModels = D.models;
+    let lastModelsSnap = JSON.stringify(Array.isArray(localModels) ? localModels : []);
     let pendingAfterRuntime = null;
-    let runtimePollTimer = null;
-
-    function startRuntimePolling() {
-        if (runtimePollTimer) return;
-        runtimePollTimer = setInterval(() => { ailRefreshStatus(); }, 3000);
-    }
 
     function stopRuntimePolling() {
-        if (!runtimePollTimer) return;
-        clearInterval(runtimePollTimer);
-        runtimePollTimer = null;
+        if (window._ailRuntimePollTimer) {
+            clearInterval(window._ailRuntimePollTimer);
+            window._ailRuntimePollTimer = null;
+        }
     }
+
+    function startRuntimePolling() {
+        if (!document.getElementById('ail-tbody')) {
+            stopRuntimePolling();
+            return;
+        }
+        if (window._ailRuntimePollTimer) return;
+        window._ailRuntimePollTimer = setInterval(() => {
+            if (!document.getElementById('ail-tbody')) {
+                stopRuntimePolling();
+                return;
+            }
+            if (typeof window.ailRefreshStatus === 'function') {
+                window.ailRefreshStatus();
+            }
+        }, 3000);
+    }
+
+    // Clear any stale poll timer or SPA listener left behind by an earlier SPA visit.
+    stopRuntimePolling();
+    if (window._ailSpaCleanup) {
+        document.removeEventListener('spa:pageLoaded', window._ailSpaCleanup);
+    }
+    window._ailSpaCleanup = function () {
+        if (!document.getElementById('ail-tbody')) {
+            stopRuntimePolling();
+            document.removeEventListener('spa:pageLoaded', window._ailSpaCleanup);
+            window._ailSpaCleanup = null;
+        }
+    };
+    document.addEventListener('spa:pageLoaded', window._ailSpaCleanup);
 
     function emptyRowHtml(colspan, msg) {
         return `<tr><td colspan="${colspan}"><div class="empty-table-box"><i class="fas fa-inbox"></i><span>${escapeHtml(msg)}</span></div></td></tr>`;
@@ -71,11 +98,26 @@
     };
 
     window.ailRefreshStatus = function () {
+        if (!document.getElementById('ail-tbody')) {
+            stopRuntimePolling();
+            return;
+        }
         fetch('/api/ai_models.php?action=status', { credentials: 'same-origin' })
             .then(r => r.json())
             .then(s => {
                 if (!s || !s.success) return;
-                if (Array.isArray(s.models)) { localModels = s.models; ailRender(); }
+                if (!document.getElementById('ail-tbody')) {
+                    stopRuntimePolling();
+                    return;
+                }
+                if (Array.isArray(s.models)) {
+                    const snap = JSON.stringify(s.models);
+                    localModels = s.models;
+                    if (snap !== lastModelsSnap) {
+                        lastModelsSnap = snap;
+                        ailRender();
+                    }
+                }
                 const rt = document.getElementById('ail-runtime-badge');
                 if (s.runtime) {
                     const rst = s.runtime.state || 'absent';
