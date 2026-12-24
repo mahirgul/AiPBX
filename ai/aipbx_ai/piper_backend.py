@@ -5,10 +5,12 @@ rhasspy/piper-voices at a pinned revision, with the SHA-256 of its two files
 (`<voice>.onnx` and `<voice>.onnx.json`). They are downloaded into
 $AIPBX_AI_DATA/models/<id>/ as voice.onnx and voice.onnx.json and checked
 before every load. Phonemes come from the espeak-ng program (apt package,
-installed with the runtime).
+installed with the runtime); Chinese "pinyin" voices use pypinyin instead
+(a pip package in requirements.txt).
 """
 import gc
 import hashlib
+import json
 import os
 import shutil
 import urllib.request
@@ -88,13 +90,16 @@ class PiperBackend:
 
         from .engines.piper import PiperVoice, espeak_available
 
-        if not espeak_available():
+        with open(self.dir / "voice.onnx.json", encoding="utf-8") as f:
+            phoneme_type = json.load(f).get("phoneme_type", "espeak")
+        if phoneme_type != "pinyin" and not espeak_available():
             raise RuntimeError("espeak-ng is not installed (install the runtime again)")
         for name, (_remote, sha) in self._files().items():
             if _sha256(self.dir / name) != sha:
                 raise RuntimeError(f"{name}: checksum mismatch, download the model again")
         voice = PiperVoice(str(self.dir / "voice.onnx"), str(self.dir / "voice.onnx.json"))
-        voice.say(WARMUP_TEXT, sample_rate=8000, speaker=self.spec.source.get("speaker"))
+        warmup = "你好。" if phoneme_type == "pinyin" else WARMUP_TEXT
+        voice.say(warmup, sample_rate=8000, speaker=self.spec.source.get("speaker"))
         self._np, self._voice = np, voice
 
     def unload(self):
