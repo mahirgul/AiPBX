@@ -50,6 +50,7 @@ class LayoutThemeService
     public const AVATAR_SIZE = 256;
     public const THEME_IMPORT_MAX_BYTES = 131072; // 128 KB
 
+    public const APPEARANCE_PREF_KEYS = ['ui_theme', 'ui_icon_style', 'ui_menu_display', 'ui_avatar_mode', 'ui_slots_json'];
     public const BOOL_PREF_FLAGS = ['always_show_keypad'];
 
     /** @var string|null Optional override for unit tests */
@@ -174,6 +175,17 @@ class LayoutThemeService
             $_SESSION['ui_prefs'] = $prefs;
         }
         return $prefs;
+    }
+
+    public static function hasPersonalAppearancePrefs(?int $userId = null): bool
+    {
+        $prefs = self::userPrefs($userId);
+        foreach (self::APPEARANCE_PREF_KEYS as $k) {
+            if (array_key_exists($k, $prefs)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static function userPrefFlag(string $key, bool $default = false, ?int $userId = null): bool
@@ -539,7 +551,18 @@ class LayoutThemeService
      */
     public static function activeTokens(bool $ignoreUser = false): array
     {
-        $base = self::activeTheme($ignoreUser)['tokens'] ?? [];
+        $activeTheme = self::activeTheme($ignoreUser);
+        $base = $activeTheme['tokens'] ?? [];
+        // Keep system-imported custom CSS tokens from leaking onto a different personal user theme.
+        $systemThemeId = function_exists('getSystemSetting')
+            ? trim((string) getSystemSetting('ui_theme', 'classic'))
+            : 'classic';
+        $userOverridesDifferentTheme = !$ignoreUser
+            && self::hasPersonalAppearancePrefs()
+            && ((string) ($activeTheme['id'] ?? 'classic') !== $systemThemeId);
+        if ($userOverridesDifferentTheme) {
+            return $base;
+        }
         $rawCustom = function_exists('getSystemSetting')
             ? trim((string) getSystemSetting('ui_tokens_json', ''))
             : '';
@@ -854,7 +877,7 @@ class LayoutThemeService
             $hash = md5($email);
             $url = 'https://www.gravatar.com/avatar/' . $hash . '?s=64&d=404';
             return '<span class="user-avatar-circle" style="--avatar-bg:' . $color . ';" aria-hidden="true">'
-                . '<img src="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '" alt="" class="user-avatar-img" loading="lazy" onerror="this.remove()">'
+                . '<img src="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '" alt="" class="user-avatar-img" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">'
                 . '<span class="user-avatar-initials">' . $safeInitials . '</span>'
                 . '</span>';
         }

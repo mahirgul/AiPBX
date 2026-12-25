@@ -269,6 +269,17 @@
     <div id="tab_layout" class="settings-tab-pane" style="display: none;">
     <div class="card">
         <div class="card-body">
+            <?php if (LayoutThemeService::hasPersonalAppearancePrefs()): ?>
+            <div class="alert alert-info u-d-flex u-ai-center u-jc-space-between u-gap-12 u-mb-20 u-wrap">
+                <div class="u-d-flex u-ai-center u-gap-8 u-fs-13">
+                    <i class="fas fa-user-cog" aria-hidden="true"></i>
+                    <span><?php echo htmlspecialchars(t('brand_settings.personal_theme_active_notice', 'Your personal theme setting (My Phone → Appearance) overrides the system theme for your account.')); ?></span>
+                </div>
+                <button type="submit" form="brandResetOwnAppearanceForm" class="btn btn-xs btn-secondary btn-icon btn-compact-icon" data-tip="<?php echo htmlspecialchars(t('brand_settings.reset_own_appearance', 'Reset my personal theme to system defaults'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('brand_settings.reset_own_appearance', 'Reset my personal theme to system defaults'), ENT_QUOTES); ?>">
+                    <i class="fas fa-undo" aria-hidden="true"></i>
+                </button>
+            </div>
+            <?php endif; ?>
             <div class="u-d-grid u-gtc-1fr-1fr u-gap-24">
                 <div class="form-group">
                     <label class="form-label" for="ui_theme_select"><i class="fas fa-swatchbook"></i> <?php echo htmlspecialchars(t('brand_settings.layout_theme', 'Portal Theme & Icons')); ?></label>
@@ -427,6 +438,11 @@
 <form method="POST" id="brandResetForm" data-no-spa="true" style="display: none;">
     <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
     <input type="hidden" name="reset_brand_settings" value="1">
+</form>
+
+<form method="POST" id="brandResetOwnAppearanceForm" data-no-spa="true" style="display: none;">
+    <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
+    <input type="hidden" name="reset_own_appearance" value="1">
 </form>
 
 <?php if (hasModulePermission('brand_settings', 'edit')): ?>

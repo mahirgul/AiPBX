@@ -10,7 +10,7 @@ require_once dirname(__DIR__, 2) . '/src/ui_helpers.php';
 
 $user = getCurrentUser();
 $role = userHasRole('admin') ? 'admin' : ($_SESSION['user_role'] ?? 'user');
-$theme = portalTheme($_SESSION['theme'] ?? null);
+$theme = portalTheme($_SESSION['theme'] ?? ($user['theme_preference'] ?? null));
 require_once dirname(__DIR__, 2) . '/src/services/ui/LayoutThemeService.php';
 $_ui_theme_id = LayoutThemeService::activeThemeId();
 $_ui_icon_style = LayoutThemeService::activeIconStyle();

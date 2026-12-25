@@ -552,6 +552,11 @@ class PrivilegeIsolationTest(unittest.TestCase):
             'both Port 80 and Port 8443 vhosts must proxy /chat/ws with upgrade=websocket',
         )
         self.assertIn('RequestHeader set X-Forwarded-Proto "https"', webservers_sh)
+        # 5. Apache CSP must permit Gravatar avatars in img-src without opening wildcard https:.
+        self.assertIn(
+            "img-src 'self' data: blob: https://www.gravatar.com https://secure.gravatar.com https://gravatar.com;",
+            webservers_sh,
+        )
 
 
 if __name__ == '__main__':

@@ -197,4 +197,52 @@ final class LayoutThemeServiceTest extends TestCase
             @rmdir($tmpDir);
         }
     }
+
+    public function testGravatarAvatarIncludesNoReferrerAndPersonalPrefsOverrideSystemTheme(): void
+    {
+        $prevUid = $_SESSION['user_id'] ?? null;
+        $prevPrefs = $_SESSION['ui_prefs'] ?? null;
+        LayoutThemeService::resetCache();
+        try {
+            $_SESSION['user_id'] = 999999;
+
+            // Non-appearance bool flags alone must NOT count as personal appearance overrides
+            $_SESSION['ui_prefs'] = ['always_show_keypad' => true];
+            LayoutThemeService::resetCache();
+            $this->assertFalse(LayoutThemeService::hasPersonalAppearancePrefs());
+
+            // Personal appearance prefs override system theme, avatar mode, and render Gravatar safely
+            $_SESSION['ui_prefs'] = [
+                'ui_theme' => 'minimal',
+                'ui_icon_style' => 'theme',
+                'ui_menu_display' => 'theme',
+                'ui_avatar_mode' => 'gravatar',
+                'ui_slots_json' => '',
+            ];
+            LayoutThemeService::resetCache();
+            $this->assertTrue(LayoutThemeService::hasPersonalAppearancePrefs());
+            $this->assertSame('minimal', LayoutThemeService::activeThemeId());
+            $this->assertSame('gravatar', LayoutThemeService::activeAvatarMode());
+
+            $html = LayoutThemeService::renderUserAvatarHtml([
+                'id' => 999999,
+                'full_name' => 'Mahir Gul',
+                'email' => 'mahir@example.com',
+            ]);
+            $this->assertStringContainsString('https://www.gravatar.com/avatar/' . md5('mahir@example.com'), $html);
+            $this->assertStringContainsString('referrerpolicy="no-referrer"', $html);
+        } finally {
+            if ($prevUid === null) {
+                unset($_SESSION['user_id']);
+            } else {
+                $_SESSION['user_id'] = $prevUid;
+            }
+            if ($prevPrefs === null) {
+                unset($_SESSION['ui_prefs']);
+            } else {
+                $_SESSION['ui_prefs'] = $prevPrefs;
+            }
+            LayoutThemeService::resetCache();
+        }
+    }
 }
