@@ -26,7 +26,7 @@ $csrf = '<input type="hidden" name="csrf_token" value="' . h($csrf_token) . '">'
         </button>
     <?php echo uiPageHeaderActions(); ?>
         <button type="button" class="btn btn-primary btn-sm" onclick="ailApi('runtime_install')"><i class="fas fa-download"></i> <?php echo h(t('ai_models.btn_runtime_install', 'Install Runtime')); ?></button>
-        <button type="button" class="btn btn-danger btn-sm" onclick="if(confirm('Remove runtime and models?')) ailApi('runtime_remove')"><i class="fas fa-trash"></i> <?php echo h(t('ai_models.btn_runtime_remove', 'Remove Runtime')); ?></button>
+        <button type="button" class="btn btn-danger btn-sm" onclick="if(confirm(<?php echo jsArg(t('ai_local.confirm_remove_runtime', 'Remove runtime and models?')); ?>)) ailApi('runtime_remove')"><i class="fas fa-trash"></i> <?php echo h(t('ai_models.btn_runtime_remove', 'Remove Runtime')); ?></button>
     <?php echo uiPageHeaderClose(); ?>
         <?php echo uiHelpBoxOpen('aiLocalHelpBox', t('ai_local.title', 'Local TTS')); ?>
         <?php echo h(t('ai_local.help_body')); ?>

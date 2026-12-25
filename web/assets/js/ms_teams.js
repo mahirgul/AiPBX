@@ -11,7 +11,7 @@ function openTeamsTab(button) {
 function openMappingModal() {
     document.getElementById('mappingForm').reset();
     document.getElementById('mapId').value = '';
-    document.getElementById('mappingModalTitle').innerHTML = '<i class="fas fa-user-plus"></i> ' + window.MS_TEAMS_I18N.modal_new_title;
+    document.getElementById('mappingModalTitle').innerHTML = '<i class="fas fa-user-plus"></i> ' + escapeHtml(window.MS_TEAMS_I18N.modal_new_title);
     document.getElementById('modalAlert').style.display = 'none';
     UIHelper.openOverlayModal('mappingModal');
 }
@@ -23,7 +23,7 @@ function editMapping(item) {
     document.getElementById('mapPhoneNumber').value = item.phone_number || '';
     document.getElementById('mapDirectRouting').value = item.direct_routing_enabled ? '1' : '0';
     document.getElementById('mapNotes').value = item.notes || '';
-    document.getElementById('mappingModalTitle').innerHTML = '<i class="fas fa-user-edit"></i> ' + window.MS_TEAMS_I18N.modal_edit_title.replace('%s', item.extension);
+    document.getElementById('mappingModalTitle').innerHTML = '<i class="fas fa-user-edit"></i> ' + escapeHtml(window.MS_TEAMS_I18N.modal_edit_title.replace('%s', item.extension || ''));
     document.getElementById('modalAlert').style.display = 'none';
     UIHelper.openOverlayModal('mappingModal');
 }

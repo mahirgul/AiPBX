@@ -76,8 +76,7 @@
                     </td>
                     <td><span class="badge badge-secondary"><?php echo (int) $pg['timeout_sec']; ?> <?php echo t('common.sec_short'); ?></span></td>
                     <td class="text-right">
-<div class="table-actions-cell"><?php echo uiStatusToggleForm($pg['id'], $pg['is_active'], 'paging_id'); ?>
-                        <?php echo uiRowActions($pg, 'openEditPagingModal', 'paging_id', 'delete_paging_group', t('paging.confirm_delete')); ?></div>
+                        <?php echo uiRowActions($pg, 'openEditPagingModal', 'paging_id', 'delete_paging_group', t('paging.confirm_delete'), prefixHtml: uiStatusToggleForm($pg['id'], $pg['is_active'], 'paging_id')); ?>
                     </td>
                 </tr>
             <?php endforeach; ?>

@@ -90,8 +90,7 @@ $soundOptions = function () use ($announcements): string {
                         <?php endif; ?>
                     </td>
                     <td class="text-right">
-<div class="table-actions-cell"><?php echo uiStatusToggleForm($s['id'], $s['is_active'], 'id'); ?>
-                        <?php echo uiRowActions($s, 'drOpen', 'id', 'delete_step', t('ivr_data.confirm_delete')); ?></div>
+                        <?php echo uiRowActions($s, 'drOpen', 'id', 'delete_step', t('ivr_data.confirm_delete'), prefixHtml: uiStatusToggleForm($s['id'], $s['is_active'], 'id')); ?>
                     </td>
                 </tr>
             <?php endforeach; ?>

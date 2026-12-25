@@ -34,10 +34,14 @@ document.addEventListener('DOMContentLoaded', function() {
 
 // PDF Viewer Modal
 function viewPdf(url) {
+    const safeUrl = (typeof window.safeSameOriginUrl === 'function')
+        ? window.safeSameOriginUrl(url, '')
+        : '';
+    if (!safeUrl) return;
     const frame = document.getElementById('pdfFrame');
     const modal = document.getElementById('pdfModal');
     if (frame && modal) {
-        frame.src = url;
+        frame.src = safeUrl;
         modal.style.display = 'flex';
         modal.classList.add('active');
     }

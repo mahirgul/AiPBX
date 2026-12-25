@@ -119,7 +119,7 @@ function openUploadSoundModal() {
 function openEditSoundModal(anc) {
     if (!anc) return;
 
-    document.getElementById('soundModalTitle').innerHTML = '<i class="fas fa-edit u-primary"></i> ' + __('js.sounds.edit_title') + '' + anc.id;
+    document.getElementById('soundModalTitle').innerHTML = '<i class="fas fa-edit u-primary"></i> ' + escapeHtml(__('js.sounds.edit_title')) + Number(anc.id);
     document.getElementById('modal_action_upload').value = '0';
     document.getElementById('modal_action_upload').disabled = true;
     document.getElementById('modal_action_save').value = '1';
@@ -359,24 +359,31 @@ function closeMohModal() {
     UIHelper.closeOverlayModal('mohModal');
 }
 
-document.addEventListener('DOMContentLoaded', function() {
-    switchSoundTab(resolveInitialSoundTab());
-});
-document.addEventListener('spa:pageLoaded', function() {
-    // This listener is bound to document, so it keeps firing (on the other
-    // page's own spa:pageLoaded event) AFTER the SPA has moved from sounds.php
-    // to another page. If an element specific to sounds.php (mohModal) is no
-    // longer in the DOM, we are no longer on this page — a wavesurfer instance
-    // that may still be playing is stopped and cleaned up; otherwise the audio
-    // kept playing in the background with no interface left to stop it (found
-    // in the 2026-08-21 audit).
+function cleanupSoundsAudio() {
+    stopRingPreview();
+    if (wavesurfer) {
+        try { wavesurfer.destroy(); } catch (e) {}
+        wavesurfer = null;
+    }
+}
+
+function initSoundsPage() {
     if (!document.getElementById('mohModal')) {
-        stopRingPreview();
-        if (wavesurfer) {
-            try { wavesurfer.destroy(); } catch (e) {}
-            wavesurfer = null;
-        }
+        cleanupSoundsAudio();
         return;
     }
+    if (typeof window.registerSpaCleanup === 'function') {
+        window.registerSpaCleanup(cleanupSoundsAudio);
+    }
     switchSoundTab(resolveInitialSoundTab());
-});
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initSoundsPage, { once: true });
+} else {
+    initSoundsPage();
+}
+if (!window._soundsSpaBound) {
+    window._soundsSpaBound = true;
+    document.addEventListener('spa:pageLoaded', initSoundsPage);
+}

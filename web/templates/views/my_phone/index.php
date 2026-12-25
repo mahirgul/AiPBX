@@ -184,7 +184,8 @@ $alwaysShowKeypad = LayoutThemeService::userPrefFlag('always_show_keypad');
                                 $bill = (int)$c['billsec'];
                                 $ring = (int)($c['ring_sec'] ?? 0);
                                 $dur = (int)$c['duration'];
-                                $party = htmlspecialchars($c['party']);
+                                $rawParty = (string) ($c['party'] ?? '');
+                                $party = htmlspecialchars($rawParty);
                                 $partyName = htmlspecialchars($c['party_name'] ?? '');
                                 $dev = $c['device_type'] ?? '';
                                 $hasRec = !empty($c['has_recording']);
@@ -287,16 +288,16 @@ $alwaysShowKeypad = LayoutThemeService::userPrefFlag('always_show_keypad');
 
                                     <!-- Aksiyonlar -->
                                     <td class="text-right u-nowrap">
-                                        <div class="u-d-inline-flex u-ai-center u-gap-6">
+                                        <div class="table-actions-cell">
                                             <?php if ($hasRec): ?>
-                                                <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick="playCdrAudio(<?php echo $c['id']; ?>, '<?php echo htmlspecialchars(addslashes($party), ENT_QUOTES); ?>', '<?php echo htmlspecialchars(addslashes(formatDateTime($c['calldate'])), ENT_QUOTES); ?>')" title="<?php echo t('my_phone.listen_recording'); ?>">
+                                                <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick="playCdrAudio(<?php echo (int) $c['id']; ?>, <?php echo jsArg($rawParty); ?>, <?php echo jsArg(formatDateTime($c['calldate'])); ?>)" data-tip="<?php echo h(t('my_phone.listen_recording')); ?>" aria-label="<?php echo h(t('my_phone.listen_recording')); ?>">
                                                     <i class="fas fa-play"></i>
                                                 </button>
-                                                <a href="/api/cc_audio.php?id=<?php echo $c['id']; ?>&download=1" class="btn btn-icon btn-secondary btn-sm" title="<?php echo t('my_phone.download_recording'); ?>">
+                                                <a href="/api/cc_audio.php?id=<?php echo (int) $c['id']; ?>&amp;download=1" class="btn btn-icon btn-secondary btn-sm" data-tip="<?php echo h(t('my_phone.download_recording')); ?>" aria-label="<?php echo h(t('my_phone.download_recording')); ?>">
                                                     <i class="fas fa-download"></i>
                                                 </a>
                                             <?php endif; ?>
-                                            <button type="button" class="btn btn-sm btn-outline-success u-r-8 u-fw-600 u-d-inline-flex u-ai-center u-gap-4" onclick="callTargetNumber(<?php echo jsArg($party); ?>)" title="<?php echo htmlspecialchars(sprintf(t('my_phone.call_number'), $party)); ?>">
+                                            <button type="button" class="btn btn-sm btn-outline-success u-r-8 u-fw-600 u-d-inline-flex u-ai-center u-gap-4" onclick="callTargetNumber(<?php echo jsArg($rawParty); ?>)" data-tip="<?php echo h(sprintf(t('my_phone.call_number'), $rawParty)); ?>" aria-label="<?php echo h(sprintf(t('my_phone.call_number'), $rawParty)); ?>">
                                                 <i class="fas fa-phone"></i> <?php echo t('my_phone.btn_call'); ?>
                                             </button>
                                         </div>
@@ -626,33 +627,8 @@ $alwaysShowKeypad = LayoutThemeService::userPrefFlag('always_show_keypad');
 
             <!-- Card 3: desk IP phone registration details (credentials) -->
             <?php
-            $rawSipHost = trim((string) ($_SERVER['HTTP_HOST'] ?? '127.0.0.1'));
-            $parsedSipHost = $rawSipHost !== '' ? parse_url('https://' . $rawSipHost, PHP_URL_HOST) : null;
-            $displaySipHost = (is_string($parsedSipHost) && $parsedSipHost !== '') ? trim($parsedSipHost, '[]') : '127.0.0.1';
-            $displaySipPort = '5060 (UDP/TCP)';
-            try {
-                $pjRows = getDB()->query("SELECT keyword, data FROM pjsipsettings WHERE keyword IN ('bindport','tcp_enabled','tcp_bindport','tls_enabled','tls_bindport')")->fetchAll(PDO::FETCH_KEY_PAIR) ?: [];
-                $udpPort = max(1, min(65535, (int) ($pjRows['bindport'] ?? 5060)));
-                $tcpOn = !isset($pjRows['tcp_enabled']) || ($pjRows['tcp_enabled'] !== '0' && strtolower((string) $pjRows['tcp_enabled']) !== 'no');
-                $tcpPort = max(1, min(65535, (int) ($pjRows['tcp_bindport'] ?? $udpPort)));
-                $tlsOn = !empty($pjRows['tls_enabled']) && $pjRows['tls_enabled'] !== '0' && strtolower((string) $pjRows['tls_enabled']) !== 'no';
-                $tlsPort = max(1, min(65535, (int) ($pjRows['tls_bindport'] ?? 5061)));
-                $portParts = [];
-                if ($tcpOn && $tcpPort === $udpPort) {
-                    $portParts[] = $udpPort . ' (UDP/TCP)';
-                } else {
-                    $portParts[] = $udpPort . ' (UDP)';
-                    if ($tcpOn) {
-                        $portParts[] = $tcpPort . ' (TCP)';
-                    }
-                }
-                if ($tlsOn) {
-                    $portParts[] = $tlsPort . ' (TLS)';
-                }
-                $displaySipPort = implode(', ', $portParts);
-            } catch (\Throwable $e) {
-                // Keep default fallback when pjsipsettings is unavailable.
-            }
+            $displaySipHost = (string) ($displaySipHost ?? '127.0.0.1');
+            $displaySipPort = (string) ($displaySipPort ?? '5060 (UDP/TCP)');
             ?>
             <div class="card u-p-24 u-r-12">
                 <h3 class="u-fs-16 u-fw-700 u-mb-20 u-text-main u-d-flex u-ai-center u-gap-8">
@@ -1072,19 +1048,19 @@ $alwaysShowKeypad = LayoutThemeService::userPrefFlag('always_show_keypad');
 <?php require dirname(__DIR__, 2) . '/cdr_audio_player.php'; ?>
 
 <script>
-window.AUTO_ANSWER = <?php echo json_encode([
+window.AUTO_ANSWER = <?php echo jsValue([
     'mode' => $autoAnswerMode,
     'allowed' => $autoAnswerAllowed,
 ]); ?>;
 <?php if ($ext !== ''): ?>
-window.USER_PHONE_MODES = <?php echo json_encode(array_values($activeModes)); ?>;
+window.USER_PHONE_MODES = <?php echo jsValue(array_values($activeModes)); ?>;
 if (typeof updateHeaderPhoneModeUI === 'function') updateHeaderPhoneModeUI();
 <?php endif; ?>
 (function () {
     var btn = document.getElementById('header-idle-keypad-btn');
     if (btn) btn.style.display = <?php echo $alwaysShowKeypad ? "''" : "'none'"; ?>;
 })();
-window.MP_THEME_SLOT_PRESETS = <?php echo json_encode($mpThemePresets ?? [], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG); ?>;
+window.MP_THEME_SLOT_PRESETS = <?php echo jsValue($mpThemePresets ?? []); ?>;
 function mpApplyThemePresetToSlots(themeId) {
     var preset = (window.MP_THEME_SLOT_PRESETS || {})[themeId];
     if (!preset) return;

@@ -4,12 +4,17 @@
 (function () {
     'use strict';
 
-    const config = window.MEETING_CONFIG || {};
+    const config = Object.assign({}, window.MEETING_CONFIG || {});
+    if (window.MEETING_CONFIG) {
+        delete window.MEETING_CONFIG.sip_password;
+        delete window.MEETING_CONFIG.join_token;
+    }
     let localStream = null;
     let screenStream = null;
     let micEnabled = true;
     let camEnabled = true;
     let isScreenSharing = false;
+    let isLeaving = false;
     let callTimerInterval = null;
     let callStartTime = null;
 
@@ -106,12 +111,15 @@
 
     // 2. Screen Sharing
     function replacePeerVideoTrack(newTrack) {
-        if (!jsSipSession || !jsSipSession.connection) return;
+        if (!jsSipSession || !jsSipSession.connection) return false;
         const senders = jsSipSession.connection.getSenders ? jsSipSession.connection.getSenders() : [];
-        const videoSender = senders.find(s => s.track && s.track.kind === 'video');
+        const videoSender = senders.find(s => s.track && s.track.kind === 'video')
+            || senders.find(s => !s.track);
         if (videoSender && typeof videoSender.replaceTrack === 'function') {
             videoSender.replaceTrack(newTrack).catch(err => console.warn('replaceTrack failed:', err));
+            return true;
         }
+        return false;
     }
 
     async function toggleScreenShare() {
@@ -119,8 +127,16 @@
             try {
                 screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
                 const screenTrack = screenStream.getVideoTracks()[0];
+                if (!screenTrack) {
+                    stopScreenShare();
+                    return;
+                }
+                if (jsSipSession && !replacePeerVideoTrack(screenTrack)) {
+                    // Audio-only session has no video m-line; stop capture cleanly rather than pretending to share.
+                    stopScreenShare();
+                    return;
+                }
                 localVideo.srcObject = screenStream;
-                replacePeerVideoTrack(screenTrack);
                 isScreenSharing = true;
                 roomShareBtn.classList.add('btn-off');
 
@@ -165,6 +181,10 @@
 
     // 4. Timer
     function startTimer() {
+        if (callTimerInterval) {
+            clearInterval(callTimerInterval);
+            callTimerInterval = null;
+        }
         callStartTime = Date.now();
         callTimer.classList.remove('hidden');
         callTimerInterval = setInterval(() => {
@@ -176,7 +196,10 @@
     }
 
     function stopTimer() {
-        if (callTimerInterval) clearInterval(callTimerInterval);
+        if (callTimerInterval) {
+            clearInterval(callTimerInterval);
+            callTimerInterval = null;
+        }
         callTimer.classList.add('hidden');
     }
 
@@ -239,6 +262,7 @@
             jsSipUA.start();
 
             jsSipUA.on('connected', () => {
+                if (isLeaving) return;
                 if (jsSipSession && (typeof jsSipSession.isEnded !== 'function' || !jsSipSession.isEnded())) {
                     return;
                 }
@@ -339,6 +363,7 @@
     }
 
     function leaveMeeting() {
+        isLeaving = true;
         stopTimer();
         stopScreenShare();
         if (localStream) {

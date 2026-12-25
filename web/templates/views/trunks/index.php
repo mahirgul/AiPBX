@@ -77,15 +77,11 @@
                                 <span class="badge <?php echo $live_badge; ?>" title="<?php echo t('trunks.live_t'); ?>"><?php echo $live_text; ?></span>
                             </td>
                             <td class="text-right">
-<div class="table-actions-cell"><?php echo uiStatusToggleForm($t['id'], $t['is_active'], 'trunk_id'); ?>
                                 <?php
-                                    $actions = uiRowActions($t, 'openEditTrunkModal', 'trunk_id', 'delete_trunk', sprintf(t('trunks.confirm_delete'), $t['title'] . ' (' . $t['trunk_name'] . ')'));
-                                    if (hasModulePermission('trunks', 'edit')) {
-                                        $cell = '<div class="table-actions-cell">';
-                                        $actions = substr_replace($actions, $cell . uiEditButton($t, 'openCopyTrunkModal', t('trunks.copy'), 'fa-copy'), strpos($actions, $cell), strlen($cell));
-                                    }
-                                    echo $actions;
-                                ?></div>
+                                    $prefix = uiStatusToggleForm($t['id'], $t['is_active'], 'trunk_id')
+                                        . (hasModulePermission('trunks', 'edit') ? uiEditButton($t, 'openCopyTrunkModal', t('trunks.copy'), 'fa-copy') : '');
+                                    echo uiRowActions($t, 'openEditTrunkModal', 'trunk_id', 'delete_trunk', sprintf(t('trunks.confirm_delete'), $t['title'] . ' (' . $t['trunk_name'] . ')'), prefixHtml: $prefix);
+                                ?>
                             </td>
                         </tr>
                     <?php endforeach; ?>

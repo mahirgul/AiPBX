@@ -24,7 +24,7 @@ class DashboardController extends BaseController
             } elseif (!userHasRole('admin')) {
                 $error = t('api.err_no_permission');
             } else {
-                [$message, $error] = static::handleSystemAction();
+                [$message, $error] = self::handleSystemAction();
             }
             if ($message !== '') static::notifySuccess($message);
             if ($error !== '') static::notifyError($error);
@@ -35,7 +35,7 @@ class DashboardController extends BaseController
         $metrics['live'] = DashboardRepository::getLiveStats();
 
         $page_title = t('dashboard.title');
-        static::renderPage('dashboard/index', array_merge($stats, $metrics, ['services' => SystemServicesService::status()]), ['title' => $page_title, 'message' => $message ?? '', 'error' => $error ?? '']);
+        static::renderPage('dashboard/index', array_merge($stats, $metrics, ['services' => SystemServicesService::status()]), ['title' => $page_title, 'message' => $message, 'error' => $error]);
     }
 
     /**

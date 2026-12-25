@@ -272,6 +272,12 @@ function extSetFollowMe(item) {
 // Refresh live PJSIP status badges after load (resolves full-page reload race for
 // the user's own web phone in issue #198) and keep statuses live while visible.
 (() => {
+    if (window._extStatusHooks) {
+        if (typeof window._initExtStatusPolling === 'function') window._initExtStatusPolling();
+        return;
+    }
+    window._extStatusHooks = true;
+
     const POLL_MS = 10000;
     let pollTimer = null;
     let initTimer = null;
@@ -305,21 +311,22 @@ function extSetFollowMe(item) {
     function initExtStatusPolling() {
         stopTimers();
         if (!badges().length) return;
+        if (typeof window.registerSpaCleanup === 'function') {
+            window.registerSpaCleanup(stopTimers);
+        }
         initTimer = setTimeout(refreshStatuses, 1500);
         pollTimer = setInterval(refreshStatuses, POLL_MS);
     }
+    window._initExtStatusPolling = initExtStatusPolling;
 
-    if (!window._extStatusHooks) {
-        window._extStatusHooks = true;
-        document.addEventListener('spa:pageLoaded', initExtStatusPolling);
-        document.addEventListener('visibilitychange', () => {
-            if (!document.hidden && badges().length) refreshStatuses();
-        });
-        document.addEventListener('phone:registered', () => {
-            if (!badges().length) return;
-            if (regTimer) clearTimeout(regTimer);
-            regTimer = setTimeout(refreshStatuses, 600);
-        });
-    }
+    document.addEventListener('spa:pageLoaded', initExtStatusPolling);
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && badges().length) refreshStatuses();
+    });
+    document.addEventListener('phone:registered', () => {
+        if (!badges().length) return;
+        if (regTimer) clearTimeout(regTimer);
+        regTimer = setTimeout(refreshStatuses, 600);
+    });
     initExtStatusPolling();
 })();

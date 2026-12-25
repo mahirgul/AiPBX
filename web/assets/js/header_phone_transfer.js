@@ -25,6 +25,9 @@ function headerTargetOpen(mode) {
     const input = document.getElementById("phone-target-input");
     input.value = "";
     headerTargetRender([], "");
+    if (typeof window.ensureSystemExtensions === "function") {
+        window.ensureSystemExtensions();
+    }
     UIHelper.openOverlayModal("phoneTargetModal");
     setTimeout(() => input.focus(), 50);
 }
@@ -38,6 +41,14 @@ function headerTargetClose() {
 function headerTargetInput(val) {
     const q = val.trim();
     const ql = q.toLowerCase();
+    if (q && (!window.SYSTEM_EXTENSIONS || !window.SYSTEM_EXTENSIONS.length) && typeof window.ensureSystemExtensions === "function") {
+        window.ensureSystemExtensions().then((list) => {
+            const inp = document.getElementById("phone-target-input");
+            if (headerTargetMode && inp && inp.value.trim() === q && Array.isArray(list) && list.length) {
+                headerTargetInput(inp.value);
+            }
+        });
+    }
     const exts = (q && window.SYSTEM_EXTENSIONS) ? window.SYSTEM_EXTENSIONS.filter(e =>
         (e.extension && String(e.extension).toLowerCase().includes(ql)) ||
         (e.full_name && e.full_name.toLowerCase().includes(ql))
@@ -161,8 +172,13 @@ function headerPhoneTransfer(target) {
     };
 
     if (headerJsSipSession && typeof headerJsSipSession.refer === "function") {
+        const sipTarget = String(target).replace(/[\r\n<>@"';\s]/g, "");
+        if (!sipTarget) {
+            if (window.notify) window.notify.error(__('js.phone.err_transfer'));
+            return;
+        }
         try {
-            const targetUri = "sip:" + target + "@" + window.location.hostname;
+            const targetUri = "sip:" + sipTarget + "@" + window.location.hostname;
             let settled = false;
             // RFC 3515: a REFER must carry a Contact. JsSIP 3.1.2 does not add one and
             // Asterisk (pjsip evsub) answers "400 Missing Contact header", so every
@@ -233,19 +249,30 @@ function headerPhonePromptConsult() {
 
 function headerConsultStart(target) {
     const main = headerJsSipSession;
-    if (!main || main.isEnded() || !headerJsSipUA || headerConsult) {
+    const mainEstablished = main && typeof main.isEstablished === "function" ? main.isEstablished() : true;
+    if (!main || main.isEnded() || !mainEstablished || !headerJsSipUA || headerConsult) {
         if (window.notify) window.notify.error(__("js.phone.err_consult"));
         return;
     }
     const dial = String(target).replace(/^\+/, "00").replace(/[^0-9*#]/g, "");
     if (!dial) return;
 
-    headerConsult = { main: main, leg: null, target: target, answered: false, completing: false, timer: null };
-    headerSetConsultUI("ringing");
-    // The caller hears the music on hold while we talk to the target.
-    if (!headerIsOnHold) {
-        try { main.hold({ useUpdate: true }); } catch (e) {}
+    if (typeof ensureFreshHeaderPhoneTurn === "function") {
+        ensureFreshHeaderPhoneTurn();
     }
+
+    // The caller hears music on hold while we talk to the target; abort if hold fails.
+    if (!headerIsOnHold) {
+        let held = false;
+        try { held = main.hold({ useUpdate: true }) !== false; } catch (e) { held = false; }
+        if (!held) {
+            if (window.notify) window.notify.error(__("js.phone.err_consult"));
+            return;
+        }
+    }
+
+    headerConsult = { main: main, leg: null, target: target, answered: false, completing: false, timer: null, completeTimer: null };
+    headerSetConsultUI("ringing");
 
     const options = {
         mediaConstraints: { audio: getPreferredMicConstraint(), video: false },
@@ -266,6 +293,9 @@ function headerConsultStart(target) {
             failed: (e) => {
                 // Busy, no answer, no such number, or cancelled by us.
                 stopRingback();
+                if (headerConsult && headerConsult.leg && typeof headerStopLocalAudioTracks === "function") {
+                    headerStopLocalAudioTracks(headerConsult.leg);
+                }
                 if (!headerConsult || headerConsult.completing) return;
                 const cancelledByUs = e && e.originator === "local";
                 if (!cancelledByUs && window.notify) {
@@ -275,6 +305,9 @@ function headerConsultStart(target) {
             },
             ended: () => {
                 // The target hung up, or the transfer completed.
+                if (headerConsult && headerConsult.leg && typeof headerStopLocalAudioTracks === "function") {
+                    headerStopLocalAudioTracks(headerConsult.leg);
+                }
                 if (!headerConsult) return;
                 if (headerConsult.completing) return;
                 headerConsultResumeCaller();
@@ -305,6 +338,9 @@ window.headerConsultStart = headerConsultStart;
 // "Back to caller": drop the target's leg and take the caller back.
 function headerConsultBack() {
     if (!headerConsult) return;
+    headerConsult.completing = false;
+    clearTimeout(headerConsult.completeTimer);
+    headerConsult.completeTimer = null;
     const leg = headerConsult.leg;
     if (leg && !leg.isEnded()) {
         try { leg.terminate(); } catch (e) {}   // its failed/ended handler resumes the caller
@@ -316,8 +352,13 @@ function headerConsultBack() {
 function headerConsultResumeCaller() {
     if (!headerConsult) return;
     const main = headerConsult.main;
+    const leg = headerConsult.leg;
     clearTimeout(headerConsult.timer);
+    clearTimeout(headerConsult.completeTimer);
     stopRingback();
+    if (leg && typeof headerStopLocalAudioTracks === "function") {
+        headerStopLocalAudioTracks(leg);
+    }
     headerConsult = null;
     headerSetConsultUI(null);
     if (main && !main.isEnded()) {
@@ -338,7 +379,7 @@ function headerConsultResumeCaller() {
 
 // "Complete": the caller goes to the target (REFER with Replaces).
 function headerConsultComplete() {
-    if (!headerConsult || !headerConsult.answered) return;
+    if (!headerConsult || !headerConsult.answered || headerConsult.completing) return;
     const main = headerConsult.main;
     const leg = headerConsult.leg;
     const dialog = leg && leg._dialog && leg._dialog.id;
@@ -347,14 +388,25 @@ function headerConsultComplete() {
         return;
     }
     headerConsult.completing = true;
+    const completeBtn = document.getElementById("header-consult-complete-btn");
+    if (completeBtn) completeBtn.disabled = true;
     // From Asterisk's side (the recipient of Replaces) its local tag is our remote tag.
     const replaces = { request: { call_id: dialog.call_id }, to_tag: dialog.remote_tag, from_tag: dialog.local_tag };
     const contact = main._contact || (headerJsSipUA && headerJsSipUA.contact ? headerJsSipUA.contact.toString() : "");
     const fail = (why) => {
         if (!headerConsult) return;
+        clearTimeout(headerConsult.completeTimer);
+        headerConsult.completeTimer = null;
         headerConsult.completing = false;
+        const btn = document.getElementById("header-consult-complete-btn");
+        if (btn) btn.disabled = !headerConsult.answered;
         if (window.notify) window.notify.error(__("js.phone.err_transfer") + (why ? " (" + why + ")" : ""));
     };
+    headerConsult.completeTimer = setTimeout(() => {
+        if (headerConsult && headerConsult.completing) {
+            fail("timeout");
+        }
+    }, 15000);
     try {
         main.refer(leg.remote_identity.uri.toString(), {
             replaces: replaces,
@@ -366,6 +418,10 @@ function headerConsultComplete() {
                     // NOTIFY "200 OK": the caller is now talking to the target. As a
                     // desk phone does (RFC 5589), we hang up both of our calls ourselves:
                     // Asterisk does not, and the phone stayed in the consultation state.
+                    if (headerConsult) {
+                        clearTimeout(headerConsult.completeTimer);
+                        headerConsult.completeTimer = null;
+                    }
                     if (window.notify) window.notify.success(__("js.phone.transferring", headerConsult ? headerConsult.target : ""));
                     headerConsultFinish();
                 }
@@ -382,8 +438,12 @@ function headerConsultFinish() {
     const c = headerConsult;
     if (!c) return;
     clearTimeout(c.timer);
+    clearTimeout(c.completeTimer);
     headerConsult = null;
     [c.leg, c.main].forEach(sess => {
+        if (sess && typeof headerStopLocalAudioTracks === "function") {
+            headerStopLocalAudioTracks(sess);
+        }
         if (sess && !sess.isEnded()) { try { sess.terminate(); } catch (e) {} }
     });
     headerSetConsultUI(null);
@@ -396,11 +456,19 @@ function headerConsultOnMainEnded(session) {
     if (!headerConsult || session !== headerConsult.main) return false;
     const leg = headerConsult.leg;
     const completing = headerConsult.completing;
+    const answered = headerConsult.answered;
     clearTimeout(headerConsult.timer);
+    clearTimeout(headerConsult.completeTimer);
     headerConsult = null;
     headerSetConsultUI(null);
+    if (!answered && typeof stopRingback === "function") {
+        stopRingback();
+    }
     if (completing || !leg || leg.isEnded()) {
         // Transfer done (Asterisk hangs up both legs) or nothing left: normal end.
+        if (leg && typeof headerStopLocalAudioTracks === "function") {
+            headerStopLocalAudioTracks(leg);
+        }
         if (leg && !leg.isEnded()) { try { leg.terminate(); } catch (e) {} }
         headerJsSipSession = null;
         headerPhoneResetUI();
@@ -410,9 +478,27 @@ function headerConsultOnMainEnded(session) {
     headerJsSipSession = leg;
     headerIsOnHold = false;
     updateHoldButtonUI(false);
-    // From now on the leg behaves as the call: hanging up or its end resets the phone.
-    leg.on("ended", () => { if (headerJsSipSession === leg) headerPhoneResetUI(); });
-    leg.on("failed", () => { if (headerJsSipSession === leg) headerPhoneResetUI(); });
+    // From now on the leg behaves as the call: hanging up, hold/unhold, or its end resets the phone.
+    leg.on("hold", () => {
+        if (headerJsSipSession === leg) {
+            headerIsOnHold = true;
+            updateHoldButtonUI(true);
+        }
+    });
+    leg.on("unhold", () => {
+        if (headerJsSipSession === leg) {
+            headerIsOnHold = false;
+            updateHoldButtonUI(false);
+        }
+    });
+    leg.on("ended", () => {
+        if (typeof headerStopLocalAudioTracks === "function") headerStopLocalAudioTracks(leg);
+        if (headerJsSipSession === leg) headerPhoneResetUI();
+    });
+    leg.on("failed", () => {
+        if (typeof headerStopLocalAudioTracks === "function") headerStopLocalAudioTracks(leg);
+        if (headerJsSipSession === leg) headerPhoneResetUI();
+    });
     headerPhoneCallStateChanged();
     return true;
 }
@@ -420,8 +506,12 @@ function headerConsultOnMainEnded(session) {
 function headerConsultClear() {
     if (!headerConsult) return;
     clearTimeout(headerConsult.timer);
+    clearTimeout(headerConsult.completeTimer);
     const leg = headerConsult.leg;
     headerConsult = null;
+    if (leg && typeof headerStopLocalAudioTracks === "function") {
+        headerStopLocalAudioTracks(leg);
+    }
     if (leg && !leg.isEnded()) { try { leg.terminate(); } catch (e) {} }
     headerSetConsultUI(null);
 }

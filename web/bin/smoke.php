@@ -24,24 +24,27 @@ $only = null;
 // --route=<path>: scans a single route. For debugging, and to shorten the
 // window in which the live page stays broken during fault-injection checks.
 $onlyRoute = null;
-foreach (array_slice($argv, 1) as $a) {
+$VALID_ONLY = ['routes', 'rbac', 'api', 'exports', 'conventions', 'lint'];
+foreach (array_slice($argv ?? [], 1) as $a) {
     if (strpos($a, '--only=') === 0)  { $only = substr($a, 7); }
     if (strpos($a, '--route=') === 0) { $onlyRoute = substr($a, 8); }
 }
+if ($only !== null && !in_array($only, $VALID_ONLY, true)) {
+    fwrite(STDERR, "Invalid --only value '{$only}'. Expected one of: " . implode(', ', $VALID_ONLY) . "\n");
+    exit(2);
+}
 
-$FAILS  = [];
-$COUNTS = [];
+$GLOBALS['FAILS']  = [];
+$GLOBALS['COUNTS'] = [];
 
 function fail(string $group, string $what, string $detail): void
 {
-    global $FAILS;
-    $FAILS[] = ['group' => $group, 'what' => $what, 'detail' => $detail];
+    $GLOBALS['FAILS'][] = ['group' => $group, 'what' => $what, 'detail' => $detail];
 }
 
 function group_done(string $group, int $n): void
 {
-    global $COUNTS;
-    $COUNTS[$group] = $n;
+    $GLOBALS['COUNTS'][$group] = $n;
 }
 
 /**
@@ -154,12 +157,18 @@ function check_routes(?string $onlyRoute = null): void
             // and the upload_moh_file backend was completely dead because of
             // it. Checking one language is enough.
             if ($lang === 'tr') {
-                preg_match_all('/\bid=["\']([^"\']+)["\']/', $html, $mv);
-                $existing = array_flip($mv[1]);
-                preg_match_all('/getElementById\(\s*[\'"]([^\'"]+)[\'"]\s*\)/', $html, $ar);
-                foreach (array_unique($ar[1]) as $id) {
-                    if (!isset($existing[$id])) {
+                if (isset($d['ghost_ids']) && is_array($d['ghost_ids'])) {
+                    foreach ($d['ghost_ids'] as $id) {
                         fail('routes', $path, "ghost id: JS looks for element '{$id}' but the page has none");
+                    }
+                } else {
+                    preg_match_all('/\bid=["\']([^"\']+)["\']/', $html, $mv);
+                    $existing = array_flip($mv[1]);
+                    preg_match_all('/getElementById\(\s*[\'"]([^\'"]+)[\'"]\s*\)/', $html, $ar);
+                    foreach (array_unique($ar[1]) as $id) {
+                        if (!isset($existing[$id])) {
+                            fail('routes', $path, "ghost id: JS looks for element '{$id}' but the page has none");
+                        }
                     }
                 }
             }
@@ -227,6 +236,8 @@ function check_rbac(): void
         '/ai-cloud',
         '/ai-voicemail',
         '/ai-call-analysis',
+        '/ai-tts',
+        '/ai-knowledge',
         '/file-storage',
         '/mail-settings',
         '/system-update',
@@ -253,7 +264,26 @@ function check_rbac(): void
         '/paging',
         '/voicemail-blast',
         '/meetings',
+        '/ms-teams',
+        '/blacklist',
     ];
+    // Dynamically include every index route whose controller enforces requireRole('admin')
+    // so newly added admin routes never silently slip outside RBAC smoke coverage.
+    $ROUTES = require SMOKE_ROOT . '/src/routes.php';
+    foreach ($ROUTES as $path => $r) {
+        if (!is_array($r) || ($r['action'] ?? '') !== 'index') {
+            continue;
+        }
+        $ctrlFile = SMOKE_ROOT . '/src/controllers/' . ($r['controller'] ?? '') . '.php';
+        if (!is_file($ctrlFile)) {
+            continue;
+        }
+        $ctrlSrc = (string) file_get_contents($ctrlFile);
+        if (preg_match('/requireRole\s*\(\s*[\'"]admin[\'"]\s*\)/', $ctrlSrc) === 1
+            && !in_array($path, $ADMIN_ONLY, true)) {
+            $ADMIN_ONLY[] = $path;
+        }
+    }
     $n = 0;
 
     // Told apart purely by size. Measured live (2026-09-01): a blocked request
@@ -329,6 +359,10 @@ function check_api(): void
         ['api/high_availability.php', 'action=status'],
         ['api/conferences.php', 'action=members&room=1001'],
         ['api/extensions_status.php', ''],
+        ['api/pending_sync.php', ''],
+        ['api/plugin_service.php', 'slug=pbx-mcp&action=status'],
+        ['api/ai_tts.php', 'action=voices'],
+        ['api/voicemail.php', 'action=list&ext=9999'],
     ];
     $n = 0;
 
@@ -371,6 +405,19 @@ function check_api(): void
         if (($asLow['json']['success'] ?? null) !== false) {
             fail('api', $label, '403 without the JSON error body: '
                 . mb_strcut((string) ($asLow['body'] ?? ''), 0, 200, 'UTF-8'));
+        }
+    }
+
+    // Non-JSON GET endpoint: admin gets 400/404 (missing file), low-privilege fax_user must get 403.
+    $spAdmin = call_api('api/sound_play.php', 'admin', 'file=__smoke_nonexistent');
+    $n++;
+    if ($spAdmin === null || (int) ($spAdmin['code'] ?? 0) === 403) {
+        fail('api', 'api/sound_play.php', 'CANARY: admin got HTTP ' . ($spAdmin['code'] ?? '?'));
+    } else {
+        $spLow = call_api('api/sound_play.php', 'fax_user', 'file=__smoke_nonexistent');
+        $n++;
+        if ($spLow === null || (int) ($spLow['code'] ?? 0) !== 403) {
+            fail('api', 'api/sound_play.php', 'fax_user got HTTP ' . ($spLow['code'] ?? '?') . ' instead of 403');
         }
     }
     group_done('api', $n);
@@ -578,11 +625,28 @@ function check_conventions(): void
     }
 
     // 0j) Links opening a new tab (target="_blank") must include rel="noopener" or rel="noreferrer"
-    //     to prevent reverse-tabnabbing / opener window access.
+    //     to prevent reverse-tabnabbing / opener window access (templates + first-party JS).
     $n++;
-    foreach (glob(SMOKE_ROOT . '/templates/views/*/*.php') ?: [] as $f) {
-        $html = (string) preg_replace('/<\?(php|=).*?\?>/s', ' ', (string) file_get_contents($f));
-        if (preg_match_all('/<a\b[^>]*\btarget\s*=\s*["\']_blank["\'][^>]*>/i', $html, $m)) {
+    $blankTargets = [];
+    $tplIt = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(SMOKE_ROOT . '/templates', FilesystemIterator::SKIP_DOTS));
+    foreach ($tplIt as $tf) {
+        if ($tf->getExtension() === 'php') {
+            $blankTargets[] = $tf->getPathname();
+        }
+    }
+    foreach (glob(SMOKE_ROOT . '/assets/js/*.js') ?: [] as $jf) {
+        $jb = basename($jf);
+        if (!preg_match('/\.min\.js$/', $jb) && $jb !== 'quill.js') {
+            $blankTargets[] = $jf;
+        }
+    }
+    if (is_file(SMOKE_ROOT . '/widget.js')) {
+        $blankTargets[] = SMOKE_ROOT . '/widget.js';
+    }
+    foreach ($blankTargets as $f) {
+        $raw = (string) file_get_contents($f);
+        $scan = str_ends_with($f, '.php') ? (string) preg_replace('/<\?(php|=).*?\?>/s', ' ', $raw) : $raw;
+        if (preg_match_all('/<a\b[^>]*\btarget\s*=\s*["\']_blank["\'][^>]*>/i', $scan, $m)) {
             foreach ($m[0] as $tag) {
                 if (!preg_match('/\brel\s*=\s*["\'][^"\']*\b(?:noopener|noreferrer)\b[^"\']*["\']/i', $tag)) {
                     fail('conventions', $rel($f), 'target="_blank" link without rel="noopener" or rel="noreferrer"');
@@ -876,7 +940,10 @@ function check_lint(): void
     if (!$hasNode) {
         echo "  (node is not installed: JavaScript syntax is not checked on this server)\n";
     }
-    foreach ($hasNode ? glob(SMOKE_ROOT . '/assets/js/*.js') : [] as $f) {
+    $jsCheckFiles = $hasNode
+        ? array_merge(glob(SMOKE_ROOT . '/assets/js/*.js') ?: [], array_filter([SMOKE_ROOT . '/widget.js', SMOKE_ROOT . '/sw.js'], 'is_file'))
+        : [];
+    foreach ($jsCheckFiles as $f) {
         if (preg_match('/\.min\.js$/', basename($f))) { continue; }
         $o3 = [];
         exec('node --check ' . escapeshellarg($f) . ' 2>&1', $o3, $ret3);
@@ -892,15 +959,17 @@ if ($only === null || $only === 'lint') { check_lint(); }
 
 // ---------------------------------------------------------------- RAPOR
 echo "\n";
-foreach ($COUNTS as $g => $n) { printf("  %-14s %d checks\n", $g, $n); }
+foreach ($GLOBALS['COUNTS'] as $g => $n) { printf("  %-14s %d checks\n", $g, $n); }
 
-if (empty($FAILS)) {
+/** @var list<array{group: string, what: string, detail: string}> $smokeFails */
+$smokeFails = $GLOBALS['FAILS'];
+if (empty($smokeFails)) {
     echo "\nCLEAN — all checks passed.\n";
     exit(0);
 }
 
-echo "\n" . count($FAILS) . " ERRORS:\n";
-foreach ($FAILS as $f) {
+echo "\n" . count($smokeFails) . " ERRORS:\n";
+foreach ($smokeFails as $f) {
     printf("  [%s] %s\n      %s\n", $f['group'], $f['what'], $f['detail']);
 }
 exit(1);

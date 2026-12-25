@@ -29,7 +29,7 @@
 
         let opts = '<option value="">' + escapeHtml(__('js.phones.key_empty')) + '</option>';
         data.types.forEach(t => {
-            opts += '<option value="' + t + '"' + (key && key.type === t ? ' selected' : '') + '>' + escapeHtml(__('js.phones.key_' + t)) + '</option>';
+            opts += '<option value="' + escapeHtml(t) + '"' + (key && key.type === t ? ' selected' : '') + '>' + escapeHtml(__('js.phones.key_' + t)) + '</option>';
         });
         const disabled = data.editable ? '' : ' disabled';
         cell.innerHTML =

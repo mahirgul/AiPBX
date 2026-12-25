@@ -12,13 +12,21 @@ window.pendingUpload = null;
 window.newGroupAvatarUrl = '';
 window.typingTimeout = null;
 window.isTypingSent = false;
-window.audioCtx = null;
+window.audioCtx = window.audioCtx || null;
 window.ws = null;
 
 
 function initChatPage() {
-    if (!document.getElementById('chat-ws-status-badge')) {
+    const badge = document.getElementById('chat-ws-status-badge');
+    if (!badge) {
         return; // do nothing outside the chat page
+    }
+    if (badge.dataset.chatInit === '1') {
+        return;
+    }
+    badge.dataset.chatInit = '1';
+    if (typeof window.registerSpaCleanup === 'function' && typeof cleanupChatWebSocket === 'function') {
+        window.registerSpaCleanup(cleanupChatWebSocket);
     }
     initChatWebSocket();
     loadConversations();

@@ -25,7 +25,7 @@
         ['label' => t('queues.col_actions'), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($queues)): ?>
-                    <?php echo uiTableEmptyRow(7, t('queues.empty'), 'fa-layer-group'); ?>
+                    <?php echo uiTableEmptyRow(8, t('queues.empty'), 'fa-layer-group'); ?>
                 <?php else: ?>
                     <?php foreach ($queues as $q):
                         $members = !empty($q['members_json']) ? json_decode($q['members_json'], true) : [];
@@ -38,7 +38,7 @@
                                     ? '<span class="badge badge-info">' . htmlspecialchars($q['internal_number']) . '</span>'
                                     : t('internal_number.none'); ?>
                             </td>
-                            <td><span class="badge badge-success"><?php echo htmlspecialchars($q['strategy']); ?></span></td>
+                            <td class="col-hide-mobile"><span class="badge badge-success"><?php echo htmlspecialchars($q['strategy']); ?></span></td>
                             <td class="col-hide-mobile">
                                 <?php
                                 $sups = !empty($q['supervisors_json']) ? (json_decode($q['supervisors_json'], true) ?: []) : (!empty($q['supervisor_extension']) ? [$q['supervisor_extension']] : []);
@@ -69,8 +69,7 @@
                                 <?php endif; ?>
                             </td>
                             <td class="text-right">
-<div class="table-actions-cell"><?php echo uiStatusToggleForm($q['id'], $q['is_active'], 'queue_id'); ?>
-                                <?php echo uiRowActions($q, 'openEditQueueModal', 'queue_id', 'delete_queue', sprintf(t('queues.delete_confirm'), $q['title'], $q['queue_name'])); ?></div>
+                                <?php echo uiRowActions($q, 'openEditQueueModal', 'queue_id', 'delete_queue', sprintf(t('queues.delete_confirm'), $q['title'], $q['queue_name']), prefixHtml: uiStatusToggleForm($q['id'], $q['is_active'], 'queue_id')); ?>
                             </td>
                         </tr>
                     <?php endforeach; ?>

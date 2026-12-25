@@ -350,5 +350,5 @@ if (!isset($certTabs[$activeCertTab])) {
     </div>
 </div>
 
-<script>window.CERTIFICATES_WORKING = <?php echo json_encode(t('certificates.working')); ?>;</script>
+<script>window.CERTIFICATES_WORKING = <?php echo jsValue(t('certificates.working')); ?>;</script>
 <script src="<?php echo asset('/assets/js/certificates.js'); ?>"></script>

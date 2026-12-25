@@ -1,7 +1,7 @@
 /**
  * PBX -> Dynamic Routing: the step form (input, source, rules, test).
  */
-let drRuleSeq = 0;
+var drRuleSeq = 0;
 
 function drVal(id) {
     const el = document.getElementById(id);

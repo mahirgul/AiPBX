@@ -1,6 +1,7 @@
 /* Page script of templates/views/system_update/index.php */
 
-var SU_TEXT = window.SYSTEM_UPDATE_PAGE.text;
+var SU_PAGE = window.SYSTEM_UPDATE_PAGE || { text: {} };
+var SU_TEXT = SU_PAGE.text || {};
 var suPollTimer = null;
 
 function suToast(msg, type) { if (window.showFooterToast) window.showFooterToast(msg, type); }
@@ -94,6 +95,10 @@ function suRender(d) {
 }
 
 function suRefresh() {
+    if (!document.getElementById('su-current')) {
+        suStopPoll();
+        return Promise.resolve();
+    }
     // The update restarts Apache: requests may fail meanwhile, polling just continues.
     return fetch('/api/system_update.php?action=status', { cache: 'no-store' })
         .then(r => r.json()).then(suRender).catch(() => {});
@@ -216,5 +221,8 @@ function suAptUpgrade() {
             });
         });
     }
+    if (typeof window.registerSpaCleanup === 'function') {
+        window.registerSpaCleanup(suStopPoll);
+    }
 })();
-if (window.SYSTEM_UPDATE_PAGE.running || window.SYSTEM_UPDATE_PAGE.apt_running || window.SYSTEM_UPDATE_PAGE.auto_running) suPoll();
+if (SU_PAGE.running || SU_PAGE.apt_running || SU_PAGE.auto_running) suPoll();

@@ -190,8 +190,8 @@ $formatDuration = function(int $seconds): string {
                                 <td class="u-text-right u-nowrap">
                                     <?php if (!empty($c['has_recording']) && !empty($c['cdr_id'])): ?>
                                         <?php if ($can_listen_all || (!empty($user_ext) && $c['agent_ext'] === $user_ext)): ?>
-                                            <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick="playCdrAudio(<?php echo (int) $c['cdr_id']; ?>, '<?php echo htmlspecialchars(addslashes($c['caller_num']), ENT_QUOTES); ?>', '<?php echo htmlspecialchars($c['datetime'], ENT_QUOTES); ?>')" title="<?php echo t('cdr_reports.listen_tooltip'); ?>"><i class="fas fa-play"></i></button>
-                                            <a href="/api/cc_audio.php?id=<?php echo (int) $c['cdr_id']; ?>&download=1" class="btn btn-icon btn-secondary btn-sm" title="<?php echo t('cdr_reports.download_tooltip'); ?>"><i class="fas fa-download"></i></a>
+                                            <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick="playCdrAudio(<?php echo (int) $c['cdr_id']; ?>, <?php echo jsArg((string) $c['caller_num']); ?>, <?php echo jsArg((string) $c['datetime']); ?>)" data-tip="<?php echo h(t('cdr_reports.listen_tooltip')); ?>" aria-label="<?php echo h(t('cdr_reports.listen_tooltip')); ?>"><i class="fas fa-play"></i></button>
+                                            <a href="/api/cc_audio.php?id=<?php echo (int) $c['cdr_id']; ?>&amp;download=1" class="btn btn-icon btn-secondary btn-sm" data-tip="<?php echo h(t('cdr_reports.download_tooltip')); ?>" aria-label="<?php echo h(t('cdr_reports.download_tooltip')); ?>"><i class="fas fa-download"></i></a>
                                         <?php else: ?>
                                             <span class="badge badge-secondary u-fs-10" title="<?php echo t('cdr_reports.locked_tooltip'); ?>"><i class="fas fa-lock"></i></span>
                                         <?php endif; ?>
@@ -343,8 +343,8 @@ $formatDuration = function(int $seconds): string {
 
 <script>
 window.QUEUE_LOGS_I18N = {
-    collapse_all: <?php echo json_encode(t('queue_logs.btn_collapse_all')); ?>,
-    expand_all: <?php echo json_encode(t('queue_logs.btn_expand_all')); ?>
+    collapse_all: <?php echo jsValue(t('queue_logs.btn_collapse_all')); ?>,
+    expand_all: <?php echo jsValue(t('queue_logs.btn_expand_all')); ?>
 };
 </script>
 <script src="<?php echo asset('/assets/js/queue_logs.js'); ?>"></script>

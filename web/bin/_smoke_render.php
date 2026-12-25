@@ -90,6 +90,20 @@ register_shutdown_function(function () use ($path, $lang, $role, $outfile) {
         $error = $last['message'] . ' @ ' . $last['file'] . ':' . $last['line'];
     }
 
+    // Run ghost-ID detection against the FULL HTML before truncating to 200 KB
+    // so large pages (e.g. /system-users) never miss broken modal/element IDs.
+    $ghostIds = [];
+    if ($lang === 'tr' && $html !== '') {
+        preg_match_all('/\bid=["\']([^"\']+)["\']/', $html, $mv);
+        $existingIds = array_flip($mv[1]);
+        preg_match_all('/getElementById\(\s*[\'"]([^\'"]+)[\'"]\s*\)/', $html, $ar);
+        foreach (array_unique($ar[1]) as $gid) {
+            if (!isset($existingIds[$gid])) {
+                $ghostIds[] = $gid;
+            }
+        }
+    }
+
     $result = [
         'path'   => $path,
         'lang'   => $lang,
@@ -99,6 +113,7 @@ register_shutdown_function(function () use ($path, $lang, $role, $outfile) {
         'bytes'  => strlen($html),
         'closed'     => stripos($html, '</html>') !== false,
         'php_errors' => array_values(array_unique($GLOBALS['SMOKE_PHP_ERRORS'] ?? [])),
+        'ghost_ids'  => $ghostIds,
         // Unlike substr, mb_strcut does not split a multibyte UTF-8 character
         // in the middle. With plain substr, once a page passed 200 KB the cut
         // landed in the middle of a Turkish character, json_encode returned
@@ -127,8 +142,8 @@ if (is_file($SMOKE_ROOT . '/vendor/autoload.php')) {
 }
 if (session_status() !== PHP_SESSION_ACTIVE) { session_start(); }
 
-// Anonymous routes (login / password reset) are rendered without a session.
-$ANON = ['/login', '/force-reset', '/reset-password', '/forgot-password'];
+// Anonymous routes (login / 2FA / password reset) are rendered without a session.
+$ANON = ['/login', '/login-2fa', '/mobile-login', '/force-reset', '/reset-password', '/forgot-password'];
 if (!in_array($path, $ANON, true)) {
     $_SESSION['user_id']       = 1;
     $_SESSION['user_role']     = $role;

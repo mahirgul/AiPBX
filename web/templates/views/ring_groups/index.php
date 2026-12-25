@@ -32,7 +32,7 @@ use PBX\Destinations\DestinationRegistry;
         t('ring_groups.col_strategy'),
         t('ring_groups.col_time'),
         t('ring_groups.col_recording'),
-        ['label' => t('my_phone.col_actions'), 'class' => 'text-right'],
+        ['label' => t('common.actions'), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($ring_groups)): ?>
                     <?php echo uiTableEmptyRow(7, t('ring_groups.empty'), 'fa-users'); ?>
@@ -79,22 +79,7 @@ use PBX\Destinations\DestinationRegistry;
                                 <?php endif; ?>
                             </td>
                             <td class="text-right">
-<div class="table-actions-cell"><?php echo uiStatusToggleForm($rg['id'], $rg['is_active'], 'ring_group_id'); ?>
-                                <?php if (hasModulePermission('ring_groups', 'edit')): ?>
-                                    <div class="u-d-inline-flex u-gap-4">
-                                        <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick='openEditRgModal(<?php echo jsArg($rg); ?>)' title="<?php echo t('common.edit'); ?>">
-                                            <i class="fas fa-edit"></i>
-                                        </button>
-                                        <form method="POST" class="u-inline" onsubmit="return confirm(<?php echo htmlspecialchars(json_encode(t('ring_groups.confirm_delete')), ENT_QUOTES); ?>);">
-                                            <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
-                                            <input type="hidden" name="delete_ring_group" value="1">
-                                            <input type="hidden" name="ring_group_id" value="<?php echo $rg['id']; ?>">
-                                            <button type="submit" class="btn btn-icon btn-danger btn-sm" title="<?php echo t('common.delete'); ?>">
-                                                <i class="fas fa-trash"></i>
-                                            </button>
-                                        </form>
-                                    </div>
-                                <?php endif; ?></div>
+                                <?php echo uiRowActions($rg, 'openEditRgModal', 'ring_group_id', 'delete_ring_group', t('ring_groups.confirm_delete'), prefixHtml: uiStatusToggleForm($rg['id'], $rg['is_active'], 'ring_group_id')); ?>
                             </td>
                         </tr>
                     <?php endforeach; ?>

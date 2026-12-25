@@ -41,7 +41,7 @@ $realtimeTypes = array_keys(AiProviderManifest::realtimeModels());
             ['label' => t('ai_cloud.account_caps'), 'class' => 'col-hide-mobile'],
             ['label' => t('ai_cloud.account_usage'), 'class' => 'col-hide-mobile'],
             ['label' => t('common.status', 'Status')],
-            ['label' => '', 'class' => 'u-text-right'],
+            ['label' => t('common.actions'), 'class' => 'text-right'],
         ], ['search' => false]); ?>
             <?php foreach ($providers as $p):
                 $u = $p['usage'] ?? null;
@@ -89,21 +89,27 @@ $realtimeTypes = array_keys(AiProviderManifest::realtimeModels());
                             <span class="badge badge-success"><?php echo h(t('ai_cloud.account_on')); ?></span>
                         <?php endif; ?>
                     </td>
-                    <td class="u-text-right u-nowrap">
-                        <button type="button" class="btn btn-icon btn-secondary btn-xs" onclick="aiCloudOpenAccount(<?php echo h(json_encode($p['id'])); ?>)" title="<?php echo h(t('common.edit', 'Edit')); ?>"<?php echo $plugin_enabled ? '' : ' disabled'; ?>><i class="fas fa-edit"></i></button>
-                        <form method="POST" class="u-inline">
-                            <?php echo $csrf; ?>
-                            <button type="submit" name="copy_account" value="<?php echo h($p['id']); ?>" class="btn btn-icon btn-secondary btn-xs" title="<?php echo h(t('ai_cloud.account_copy')); ?>"<?php echo $plugin_enabled ? '' : ' disabled'; ?>><i class="fas fa-copy"></i></button>
-                        </form>
-                        <form method="POST" class="u-inline">
-                            <?php echo $csrf; ?>
-                                                        <input type="hidden" name="enable" value="<?php echo empty($p['enabled']) ? '1' : '0'; ?>">
-                            <button type="submit" name="toggle_account" value="<?php echo h($p['id']); ?>" class="btn btn-icon btn-secondary btn-xs" title="<?php echo h(t(empty($p['enabled']) ? 'ai_cloud.account_enable' : 'ai_cloud.account_disable')); ?>"<?php echo $plugin_enabled ? '' : ' disabled'; ?>><i class="fas <?php echo empty($p['enabled']) ? 'fa-toggle-off' : 'fa-toggle-on u-success'; ?>"></i></button>
-                        </form>
-                        <form method="POST" class="u-inline" onsubmit="return confirm(<?php echo h(json_encode(sprintf(t('ai_cloud.account_confirm_delete'), $p['title']))); ?>)">
-                            <?php echo $csrf; ?>
-                                                        <button type="submit" name="delete_account" value="<?php echo h($p['id']); ?>" class="btn btn-icon btn-danger btn-xs" title="<?php echo h(t('common.delete', 'Delete')); ?>"<?php echo $plugin_enabled ? '' : ' disabled'; ?>><i class="fas fa-trash-alt"></i></button>
-                        </form>
+                    <td class="text-right u-nowrap">
+                        <div class="table-actions-cell">
+                            <?php
+                            $accEnabled = !empty($p['enabled']);
+                            $accToggleTip = h(t($accEnabled ? 'ai_cloud.account_disable' : 'ai_cloud.account_enable'));
+                            ?>
+                            <form method="POST" class="u-inline">
+                                <?php echo $csrf; ?>
+                                <input type="hidden" name="enable" value="<?php echo $accEnabled ? '0' : '1'; ?>">
+                                <button type="submit" name="toggle_account" value="<?php echo h($p['id']); ?>" class="ui-status-icon ui-status-toggle <?php echo $accEnabled ? 'is-active' : 'is-inactive'; ?>" data-tip="<?php echo $accToggleTip; ?>" aria-label="<?php echo $accToggleTip; ?>"<?php echo $plugin_enabled ? '' : ' disabled'; ?>><i class="fas <?php echo $accEnabled ? 'fa-check-circle' : 'fa-times-circle'; ?>" aria-hidden="true"></i></button>
+                            </form>
+                            <form method="POST" class="u-inline">
+                                <?php echo $csrf; ?>
+                                <button type="submit" name="copy_account" value="<?php echo h($p['id']); ?>" class="btn btn-icon btn-compact-icon btn-secondary btn-xs" data-tip="<?php echo h(t('ai_cloud.account_copy')); ?>" aria-label="<?php echo h(t('ai_cloud.account_copy')); ?>"<?php echo $plugin_enabled ? '' : ' disabled'; ?>><i class="fas fa-copy" aria-hidden="true"></i></button>
+                            </form>
+                            <button type="button" class="btn btn-icon btn-compact-icon btn-secondary btn-xs" onclick="aiCloudOpenAccount(<?php echo jsArg($p['id']); ?>)" data-tip="<?php echo h(t('common.edit', 'Edit')); ?>" aria-label="<?php echo h(t('common.edit', 'Edit')); ?>"<?php echo $plugin_enabled ? '' : ' disabled'; ?>><i class="fas fa-edit" aria-hidden="true"></i></button>
+                            <form method="POST" class="u-inline" onsubmit="return confirm(<?php echo jsArg(sprintf(t('ai_cloud.account_confirm_delete'), $p['title'])); ?>)">
+                                <?php echo $csrf; ?>
+                                <button type="submit" name="delete_account" value="<?php echo h($p['id']); ?>" class="btn btn-icon btn-compact-icon btn-danger btn-xs" data-tip="<?php echo h(t('common.delete', 'Delete')); ?>" aria-label="<?php echo h(t('common.delete', 'Delete')); ?>"<?php echo $plugin_enabled ? '' : ' disabled'; ?>><i class="fas fa-trash-alt" aria-hidden="true"></i></button>
+                            </form>
+                        </div>
                     </td>
                 </tr>
             <?php endforeach; ?>

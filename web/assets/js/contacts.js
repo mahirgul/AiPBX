@@ -185,7 +185,7 @@
                 : '';
 
             return `
-                <article class="contact-card${dimmed}" data-user-id="${c.id}">
+                <article class="contact-card${dimmed}" data-user-id="${Number(c.id)}">
                     <div class="contact-avatar-wrap">
                         <div class="contact-avatar contact-avatar--${avatarVariant(c.extension)}">${escapeHtml(initials(c.name, c.extension))}</div>
                         <span class="contact-presence-dot is-${p}" title="${escapeHtml(__(meta.key))}"><i class="fas ${meta.icon}"></i></span>
@@ -193,7 +193,7 @@
                     <div class="contact-body">
                         <div class="contact-head">
                             <div class="contact-name" title="${escapeHtml(c.name)}">${escapeHtml(c.name)}</div>
-                            <button type="button" class="contact-fav-btn${favClass}" data-action="toggle-fav" data-user-id="${c.id}" title="${escapeHtml(favTitle)}" aria-label="${escapeHtml(favTitle)}">
+                            <button type="button" class="contact-fav-btn${favClass}" data-action="toggle-fav" data-user-id="${Number(c.id)}" title="${escapeHtml(favTitle)}" aria-label="${escapeHtml(favTitle)}">
                                 <i class="${favIcon}"></i>
                             </button>
                         </div>
@@ -378,6 +378,13 @@
         if (!root) {
             stopPolling();
             return;
+        }
+        if (root.dataset.contactsInit === '1') {
+            return;
+        }
+        root.dataset.contactsInit = '1';
+        if (typeof window.registerSpaCleanup === 'function') {
+            window.registerSpaCleanup(stopPolling);
         }
         state.contacts = Array.isArray(window.CONTACTS_INITIAL) ? window.CONTACTS_INITIAL : [];
         state.externalFavorites = Array.isArray(window.CONTACTS_EXTERNAL_FAVORITES) ? window.CONTACTS_EXTERNAL_FAVORITES : [];

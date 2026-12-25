@@ -47,7 +47,8 @@ function aiCloudRenderFields() {
         box.innerHTML = '';
         return;
     }
-    signup.innerHTML = def.url ? '<a href="' + escapeHtml(def.url) + '" target="_blank" rel="noopener">' + escapeHtml(__('js.ai_cloud.get_key')) + '</a>' : '';
+    const safeSignup = (def.url && typeof window.safeHttpUrl === 'function') ? window.safeHttpUrl(def.url) : '';
+    signup.innerHTML = safeSignup ? '<a href="' + escapeHtml(safeSignup) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(__('js.ai_cloud.get_key')) + '</a>' : '';
     const fields = acc && acc.type === type ? acc.fields : def.fields;
     const render = f => {
         const name = escapeHtml(f.key);
@@ -111,10 +112,19 @@ function aiCloudRenderFields() {
     }
 }
 
+function aiCloudModelInput(sel) {
+    const form = document.getElementById('aiCloudAccountForm');
+    if (!form || !sel || !sel.dataset.modelFor) return null;
+    const raw = String(sel.dataset.modelFor);
+    const cssEsc = (window.CSS && typeof window.CSS.escape === 'function') ? window.CSS.escape(raw) : raw.replace(/["\\]/g, '\\$&');
+    return form.querySelector('[name="' + cssEsc + '"]');
+}
+
 /** The choices of one model list: the default, the models, the stored value if it is not among them, "Other".
  *  `known`: the built-in list, not yet the provider's: a note in the list says the API key brings the full one. */
 function aiCloudFillModels(sel, models, known) {
-    const input = document.getElementById('aiCloudAccountForm').querySelector('[name="' + sel.dataset.modelFor + '"]');
+    const input = aiCloudModelInput(sel);
+    if (!input) return;
     const current = input.value;
     const list = models.slice();
     if (current && !list.includes(current)) {
@@ -138,7 +148,7 @@ function aiCloudModelKind(def, fieldKey) {
     return { llm_model: 'llm', stt_model: 'stt', tts_model: 'tts', realtime_model: 'realtime' }[fieldKey] || null;
 }
 
-let aiCloudModelsSeq = 0;
+var aiCloudModelsSeq = window.aiCloudModelsSeq || 0;
 
 /** Asks the provider for its models (with the dialog's values, cached 15 minutes) and fills every model list. */
 function aiCloudLoadModels(refresh) {
@@ -187,7 +197,8 @@ function aiCloudLoadModels(refresh) {
 
 /** A model chosen from the list goes into its field; "Other" opens the field to type a name. */
 function aiCloudPickModel(sel) {
-    const input = document.getElementById('aiCloudAccountForm').querySelector('[name="' + sel.dataset.modelFor + '"]');
+    const input = aiCloudModelInput(sel);
+    if (!input) return;
     if (sel.value === '__other') {
         input.value = '';
         input.hidden = false;
