@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # aipbx-priv handler: ai
 # AI -> Local models: the runtime of the local AI service (Python venv with
 # torch) and its unit. Installing runs detached in its own unit; progress is

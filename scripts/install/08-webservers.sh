@@ -164,7 +164,7 @@ cat > /etc/apache2/conf-available/aipbx-routing.conf << 'ROUTING'
     SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1
     RewriteEngine On
     RewriteCond %{REQUEST_URI} !^/api/(v1|plugins)(/|$)
-    RewriteRule ^(api|assets|modules)(/|$) - [L]
+    RewriteRule ^(api|assets)(/|$) - [L]
     RewriteRule ^chat/(ws|api|media)(/|$) - [L]
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteCond %{REQUEST_FILENAME} !-d
@@ -175,7 +175,7 @@ cat > /etc/apache2/conf-available/aipbx-routing.conf << 'ROUTING'
     Require all denied
 </FilesMatch>
 
-<FilesMatch "(composer\.(json|lock)|phpunit\.xml|phinx\.php|phpstan(\.dist)?\.neon|\.env(\..+)?)$">
+<FilesMatch "(^\.|composer\.(json|lock)|phpunit\.xml|phinx\.php|phpstan(?:-[A-Za-z0-9_]+)?\.neon(?:\.dist)?|^(?:config|auth)\.php$|\.env(\..+)?)$">
     Require all denied
 </FilesMatch>
 
@@ -195,9 +195,21 @@ cat > /etc/apache2/conf-available/aipbx-routing.conf << 'ROUTING'
     Require all denied
 </Directory>
 # Server-side only: templates ran as PHP on their own, the docs told outsiders the stack.
-<DirectoryMatch "^/var/www/html/(templates|config|lang|docs|etc)/">
+<DirectoryMatch "^/var/www/html/(templates|config|lang|docs|etc|modules|\..+)(/|$)">
+    Options -Indexes
+    AllowOverride None
     Require all denied
 </DirectoryMatch>
+# Never execute PHP or honor .htaccess inside static/uploadable assets (brand, avatars).
+<Directory "/var/www/html/assets">
+    AllowOverride None
+    <IfModule mod_php.c>
+        php_admin_flag engine off
+    </IfModule>
+    <FilesMatch "\.(?i:php[0-9]?|phtml|phar|phps|cgi|pl|py|sh|htaccess)$">
+        Require all denied
+    </FilesMatch>
+</Directory>
 <FilesMatch "\.md$">
     Require all denied
 </FilesMatch>
@@ -231,7 +243,7 @@ apache2ctl configtest || error "Apache configuration is invalid"
 # Composer dependencies. Errors were hidden (--quiet 2>/dev/null || true) and
 # the install then stopped at the migrations with "vendor/bin/phinx" missing.
 info "Installing PHP dependencies (Composer)..."
-cd "$INSTALL_DIR/web"   # the migrations below run from here (vendor/bin/phinx)
+cd "$INSTALL_DIR/web" || exit 1   # the migrations below run from here (vendor/bin/phinx)
 # Streamed and double-bounded exactly like the package phase above, and for the
 # same reason: `--no-progress` prints a line per package and NOTHING at all
 # while a dist file is coming down, so a slow packagist or GitHub fetch looked
@@ -388,6 +400,7 @@ stream {
         listen 443;
         listen [::]:443;
         ssl_preread on;
+        preread_buffer_size 32k;
         preread_timeout 5s;
         limit_conn aipbx_stream_conn 128;
         proxy_pass $aipbx_backend;
@@ -501,16 +514,22 @@ systemd-tmpfiles --create /etc/tmpfiles.d/aipbx-plugins.conf 2>/dev/null || true
 WEB_TLS_POLICY=$(mysql -sN asterisk -e "SELECT setting_value FROM sys_settings WHERE setting_key='web_tls_policy' LIMIT 1;" 2>/dev/null | tr -cd 'a-z0-9_' || true)
 case "$WEB_TLS_POLICY" in
     hybrid|strict_tls13|classical) ;;
-    *) WEB_TLS_POLICY="hybrid" ;;
+    *)
+        if openssl list -kem-algorithms 2>/dev/null | grep -q 'X25519MLKEM768'; then
+            WEB_TLS_POLICY="hybrid"
+        else
+            WEB_TLS_POLICY="classical"
+        fi
+        ;;
 esac
 /usr/local/sbin/aipbx-tls-policy apply-web "$WEB_TLS_POLICY" --no-reload || warn "Could not apply Web TLS policy: $WEB_TLS_POLICY"
 
 if [[ -f "$INSTALL_DIR/web/src/services/MsTeamsService.php" ]]; then
-    php -r "require '$INSTALL_DIR/web/config.php'; require_once '$INSTALL_DIR/web/src/services/MsTeamsService.php'; MsTeamsService::syncPluginWebhookSettings();" 2>/dev/null || true
+    runuser -u www-data -- /usr/bin/php -r "define('AIPBX_NO_SESSION', true); require '$INSTALL_DIR/web/config.php'; require_once '$INSTALL_DIR/web/src/services/MsTeamsService.php'; MsTeamsService::syncPluginWebhookSettings();" 2>/dev/null || true
 fi
 
 if [[ ! -f /var/lib/aipbx-system/ha-standby.fence && -f "$INSTALL_DIR/web/src/core/PluginManager.php" ]]; then
-    php -r "require '$INSTALL_DIR/web/config.php'; require_once '$INSTALL_DIR/web/src/core/PluginManager.php'; foreach (PluginManager::allPlugins() as \$p) { if (!empty(\$p['enabled']) && !empty(\$p['is_isolated'])) { echo \$p['slug'], PHP_EOL; } }" 2>/dev/null | while read -r pslug; do
+    runuser -u www-data -- /usr/bin/php -r "define('AIPBX_NO_SESSION', true); require '$INSTALL_DIR/web/config.php'; require_once '$INSTALL_DIR/web/src/core/PluginManager.php'; foreach (PluginManager::allPlugins() as \$p) { if (!empty(\$p['enabled']) && !empty(\$p['is_isolated'])) { echo \$p['slug'], PHP_EOL; } }" 2>/dev/null | while read -r pslug; do
         [[ -n "$pslug" ]] && /usr/local/sbin/aipbx-plugin-unit enable "$pslug" || warn "Could not sync isolated plugin unit: $pslug"
     done
 fi
@@ -792,14 +811,17 @@ SYSLOGUNIT
 systemctl daemon-reload
 systemctl try-restart aipbx-syslog.service 2>/dev/null || true
 
-# Sudoers: www-data may run the helper and nothing else as root. Granting
-# asterisk/postconf/fail2ban-client/firewall-cmd directly would let any code
-# execution bug in the portal escalate straight to root.
-cat > /etc/sudoers.d/aipbx << 'SUDOOVERRIDE'
+# Sudoers: www-data may run the helper and nothing else as root. Stage in a
+# dot-prefixed temp file (ignored by sudo) at 0440 and validate with visudo
+# before atomic rename into /etc/sudoers.d/aipbx.
+sudo_tmp="$(mktemp /etc/sudoers.d/.aipbx.XXXXXX)"
+cat > "$sudo_tmp" << 'SUDOOVERRIDE'
 www-data ALL=(root) NOPASSWD: /usr/local/sbin/aipbx-priv
 SUDOOVERRIDE
-chmod 440 /etc/sudoers.d/aipbx
-visudo -cf /etc/sudoers.d/aipbx >/dev/null || error "Invalid sudoers file generated: /etc/sudoers.d/aipbx"
+chown root:root "$sudo_tmp"
+chmod 0440 "$sudo_tmp"
+visudo -cf "$sudo_tmp" >/dev/null || { rm -f "$sudo_tmp"; error "Invalid sudoers file generated: /etc/sudoers.d/aipbx"; }
+mv -f "$sudo_tmp" /etc/sudoers.d/aipbx
 
 # Postfix mail service initialization
 [[ ! -L /etc/postfix/sasl_passwd ]] || error "Unsafe Postfix credential path"

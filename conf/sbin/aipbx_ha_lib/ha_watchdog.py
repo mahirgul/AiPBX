@@ -38,67 +38,70 @@ def cmd_watchdog_configure(args: list[str], paths: HaPaths = HaPaths(), run_syst
         raise HaError('Usage: watchdog-configure [--stdin-json]')
     data = _read_stdin_json() if ('--stdin-json' in args or not sys.stdin.isatty()) else {}
 
-    cfg = read_json(paths.config_path)
-    role = cfg.get('role', 'standalone')
-    if role not in ('primary', 'standby'):
-        raise HaError('Initialize node as primary or standby before enabling automatic failover')
-
-    wd = validate_watchdog_config(data, default_role=role)
-    if wd['enabled']:
-        if not cfg.get('peer_host') or not cfg.get('known_hosts'):
-            raise HaError('Save peer host and pinned SSH known_hosts before enabling automatic failover')
-        if not paths.key_path.is_file():
-            raise HaError('Local HA SSH key is missing; initialize HA first')
-
     ensure_state_dirs(paths)
-    cfg['watchdog'] = wd
-    atomic_write_json(paths.config_path, cfg, mode=0o600)
+    with acquire_lock(paths.lock_file):
+        cfg = read_json(paths.config_path)
+        role = cfg.get('role', 'standalone')
+        if role not in ('primary', 'standby'):
+            raise HaError('Initialize node as primary or standby before enabling automatic failover')
 
-    prev = read_json(paths.status_path)
-    prev_wd = prev.get('watchdog_state') if isinstance(prev.get('watchdog_state'), dict) else {}
-    prev['watchdog_state'] = {
-        **prev_wd,
-        'phase': 'watching' if wd['enabled'] else 'disabled',
-        'peer_down_sec': 0,
-        'peer_stable_sec': 0,
-        'waiting_idle': False,
-        'last_event': f"Watchdog {'enabled' if wd['enabled'] else 'disabled'} ({wd['failover_timeout_sec']}s failover / {wd['failback_stable_sec']}s failback)",
-        'last_event_at': int(time.time()),
-    }
-    install_watchdog_units(paths, enabled=wd['enabled'], run_systemctl=run_systemctl)
-    st = save_status(paths, build_status(paths, cfg=cfg, prev_status=prev, include_systemctl=run_systemctl))
-    ha_log(
-        f"Configured HA watchdog (enabled={wd['enabled']}, preferred={wd['preferred_role']}, "
-        f"interval={wd['check_interval_sec']}s, failover={wd['failover_timeout_sec']}s, "
-        f"auto_failback={wd['auto_failback']}, failback={wd['failback_stable_sec']}s)",
-        paths,
-    )
-    print(json.dumps(st, indent=2))
-    return 0
+        wd = validate_watchdog_config(data, default_role=role)
+        if wd['enabled']:
+            if not cfg.get('peer_host') or not cfg.get('known_hosts'):
+                raise HaError('Save peer host and pinned SSH known_hosts before enabling automatic failover')
+            if not paths.key_path.is_file():
+                raise HaError('Local HA SSH key is missing; initialize HA first')
+
+        cfg['watchdog'] = wd
+        atomic_write_json(paths.config_path, cfg, mode=0o600)
+
+        prev = read_json(paths.status_path)
+        prev_wd = prev.get('watchdog_state') if isinstance(prev.get('watchdog_state'), dict) else {}
+        prev['watchdog_state'] = {
+            **prev_wd,
+            'phase': 'watching' if wd['enabled'] else 'disabled',
+            'peer_down_sec': 0,
+            'peer_stable_sec': 0,
+            'waiting_idle': False,
+            'last_event': f"Watchdog {'enabled' if wd['enabled'] else 'disabled'} ({wd['failover_timeout_sec']}s failover / {wd['failback_stable_sec']}s failback)",
+            'last_event_at': int(time.time()),
+        }
+        install_watchdog_units(paths, enabled=wd['enabled'], run_systemctl=run_systemctl)
+        st = save_status(paths, build_status(paths, cfg=cfg, prev_status=prev, include_systemctl=run_systemctl))
+        ha_log(
+            f"Configured HA watchdog (enabled={wd['enabled']}, preferred={wd['preferred_role']}, "
+            f"interval={wd['check_interval_sec']}s, failover={wd['failover_timeout_sec']}s, "
+            f"auto_failback={wd['auto_failback']}, failback={wd['failback_stable_sec']}s)",
+            paths,
+        )
+        print(json.dumps(st, indent=2))
+        return 0
 
 
 def cmd_watchdog_disable(paths: HaPaths = HaPaths(), run_systemctl: bool = True) -> int:
-    cfg = read_json(paths.config_path)
-    if isinstance(cfg.get('watchdog'), dict):
-        cfg['watchdog']['enabled'] = False
-        atomic_write_json(paths.config_path, cfg, mode=0o600)
-    install_watchdog_units(paths, enabled=False, run_systemctl=run_systemctl)
+    ensure_state_dirs(paths)
+    with acquire_lock(paths.lock_file):
+        cfg = read_json(paths.config_path)
+        if isinstance(cfg.get('watchdog'), dict):
+            cfg['watchdog']['enabled'] = False
+            atomic_write_json(paths.config_path, cfg, mode=0o600)
+        install_watchdog_units(paths, enabled=False, run_systemctl=run_systemctl)
 
-    prev = read_json(paths.status_path)
-    prev_wd = prev.get('watchdog_state') if isinstance(prev.get('watchdog_state'), dict) else {}
-    prev['watchdog_state'] = {
-        **prev_wd,
-        'phase': 'disabled',
-        'peer_down_sec': 0,
-        'peer_stable_sec': 0,
-        'waiting_idle': False,
-        'last_event': 'Watchdog disabled',
-        'last_event_at': int(time.time()),
-    }
-    st = save_status(paths, build_status(paths, cfg=cfg, prev_status=prev, include_systemctl=run_systemctl))
-    ha_log('Disabled HA watchdog', paths)
-    print(json.dumps(st, indent=2))
-    return 0
+        prev = read_json(paths.status_path)
+        prev_wd = prev.get('watchdog_state') if isinstance(prev.get('watchdog_state'), dict) else {}
+        prev['watchdog_state'] = {
+            **prev_wd,
+            'phase': 'disabled',
+            'peer_down_sec': 0,
+            'peer_stable_sec': 0,
+            'waiting_idle': False,
+            'last_event': 'Watchdog disabled',
+            'last_event_at': int(time.time()),
+        }
+        st = save_status(paths, build_status(paths, cfg=cfg, prev_status=prev, include_systemctl=run_systemctl))
+        ha_log('Disabled HA watchdog', paths)
+        print(json.dumps(st, indent=2))
+        return 0
 
 
 def cmd_boot_guard(
@@ -108,9 +111,11 @@ def cmd_boot_guard(
     retry_delay: float = 2.0,
     *,
     ssh_call_fn=None,
+    ping_fn=None,
 ) -> int:
-    """Prevent split-brain on rebooted primary if peer already promoted to active primary."""
+    """Prevent split-brain on rebooted primary if peer already promoted or quorum+peer are unreachable."""
     call_ssh = ssh_call_fn if ssh_call_fn is not None else _ssh_call
+    call_ping = ping_fn if ping_fn is not None else _ping_host
     try:
         cfg = read_json(paths.config_path)
         if cfg.get('role') != 'primary':
@@ -134,7 +139,15 @@ def cmd_boot_guard(
                 if attempt + 1 < max(1, max_attempts) and retry_delay > 0:
                     time.sleep(retry_delay)
 
-        if not probe or probe.get('role') != 'primary':
+        fence_reason = ''
+        if probe and probe.get('role') == 'primary':
+            fence_reason = 'Boot guard fenced rebooted node as standby (peer is active primary)'
+        elif probe is None:
+            quorum_host = str(wd.get('quorum_host') or '').strip()
+            if quorum_host and not call_ping(quorum_host):
+                fence_reason = f'Boot guard fenced rebooted node as standby (both peer and quorum {quorum_host} unreachable)'
+
+        if not fence_reason:
             return 0
 
         with acquire_lock(paths.lock_file):
@@ -150,20 +163,23 @@ def cmd_boot_guard(
                 update_authorized_keys(paths, cfg['peer_host'], cfg['peer_pubkey'])
             prev = read_json(paths.status_path)
             prev_wd = prev.get('watchdog_state') if isinstance(prev.get('watchdog_state'), dict) else {}
-            prev['peer_role'] = 'primary'
-            prev['peer_reachable'] = True
+            if probe is not None:
+                prev['peer_role'] = str(probe.get('role') or 'primary')
+                prev['peer_reachable'] = True
+            else:
+                prev['peer_reachable'] = False
             prev['watchdog_state'] = {
                 **prev_wd,
                 'phase': 'watching',
                 'peer_down_sec': 0,
                 'peer_stable_sec': 0,
-                'last_probe_ok': True,
-                'last_probe_role': 'primary',
-                'last_event': 'Boot guard fenced rebooted node as standby (peer is active primary)',
+                'last_probe_ok': probe is not None,
+                'last_probe_role': str(probe.get('role') or '') if probe else '',
+                'last_event': fence_reason,
                 'last_event_at': int(time.time()),
             }
             save_status(paths, build_status(paths, cfg=cfg, prev_status=prev, include_systemctl=run_systemctl))
-            ha_log('Boot guard fenced rebooted primary as standby (peer is active primary)', paths)
+            ha_log(fence_reason, paths)
     except Exception as exc:
         ha_log(f'Boot guard warning (non-fatal): {exc}', paths)
     return 0
@@ -289,7 +305,16 @@ def watchdog_tick(
     if role == 'primary':
         if probe_ok and peer_role == 'primary':
             local_promoted_at = int(cfg.get('promoted_at') or 0)
-            if peer_promoted_at > local_promoted_at:
+            peer_pref = str(probe.get('preferred_role') or '')
+            local_pub = str(cfg.get('_local_pubkey') or '')
+            peer_pub = str(cfg.get('peer_pubkey') or '')
+            should_yield = peer_promoted_at > local_promoted_at
+            if not should_yield and peer_promoted_at == local_promoted_at:
+                if preferred_role == 'standby' and peer_pref == 'primary':
+                    should_yield = True
+                elif preferred_role == peer_pref and local_pub and peer_pub and local_pub < peer_pub:
+                    should_yield = True
+            if should_yield:
                 state['last_probe_ok'] = True
                 state['peer_down_since'] = None
                 state['peer_down_sec'] = 0
@@ -298,12 +323,12 @@ def watchdog_tick(
                 state['waiting_idle'] = False
                 state['phase'] = 'self_fencing'
                 log_fn(
-                    f'Dual-primary split-brain detected (peer promoted_at={peer_promoted_at} > local={local_promoted_at}); self-fencing'
+                    f'Dual-primary split-brain detected (peer promoted_at={peer_promoted_at}, local={local_promoted_at}); self-fencing'
                 )
                 demote_fn()
                 state['cooldown_until'] = now + max(20, check_interval * 4)
                 state['phase'] = 'watching'
-                state['last_event'] = 'Self-fenced as standby due to newer peer primary'
+                state['last_event'] = 'Self-fenced as standby due to peer primary resolution'
                 state['last_event_at'] = now
                 return 'self_fenced_split_brain'
 
@@ -393,8 +418,27 @@ def watchdog_tick(
                         remote_promote_fn()
                     except Exception as exc:
                         err = str(exc) or type(exc).__name__
+                        # Re-probe before rolling back: peer may have promoted before the SSH reply dropped.
+                        peer_already_primary = False
+                        try:
+                            recheck = probe_fn()
+                            if isinstance(recheck, dict) and recheck.get('ok') and recheck.get('role') == 'primary':
+                                peer_already_primary = True
+                        except Exception:
+                            peer_already_primary = False
+                        if peer_already_primary:
+                            log_fn(f'Auto-failback PROMOTE_V1 error ({err}), but peer is now primary; keeping local standby')
+                            state['peer_down_since'] = None
+                            state['peer_down_sec'] = 0
+                            state['peer_stable_since'] = None
+                            state['peer_stable_sec'] = 0
+                            state['cooldown_until'] = now + max(20, check_interval * 4)
+                            state['phase'] = 'watching'
+                            state['last_event'] = 'Auto-failback completed (peer verified primary after transient SSH error)'
+                            state['last_event_at'] = now
+                            return 'failed_back'
                         log_fn(f'Auto-failback PROMOTE_V1 failed after demote ({err}); rolling back local primary')
-                        promote_fn(switchover=False, force=True, allow_readdress=False)
+                        promote_fn(switchover=False, force=False, allow_readdress=False)
                         state['peer_stable_since'] = None
                         state['peer_stable_sec'] = 0
                         state['cooldown_until'] = now + max(20, check_interval * 4)
@@ -528,6 +572,8 @@ def cmd_watchdog(
 
         cfg_eval = dict(cfg)
         cfg_eval['_local_version'] = read_local_version(paths)
+        from ha_sys import read_local_pubkey
+        cfg_eval['_local_pubkey'] = read_local_pubkey(paths)
         peer_host = str(cfg.get('peer_host') or '')
 
         def _probe():
@@ -566,10 +612,18 @@ def cmd_watchdog(
             ha_l = acquire_lock(paths.lock_file)
             try:
                 bk_l = acquire_lock(paths.backup_lock)
+                try:
+                    rs_l = acquire_lock(paths.restore_lock)
+                except BaseException:
+                    bk_l.close()
+                    raise
             except BaseException:
                 ha_l.close()
                 raise
-            sync_locked_fn(latest_cfg, paths, latest_prev, ha_l, bk_l, write_job=True)
+            try:
+                sync_locked_fn(latest_cfg, paths, latest_prev, ha_l, bk_l, write_job=True)
+            finally:
+                rs_l.close()
 
         def _remote_promote():
             call_ssh(

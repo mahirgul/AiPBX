@@ -120,61 +120,111 @@ def find_plugin_dir(slug: str, paths: PluginUnitPaths) -> Path:
     raise FileNotFoundError(f'plugin directory not found for {slug}')
 
 
+MAX_STAGE_FILES = 4000
+MAX_STAGE_BYTES = 128 * 1024 * 1024
+
+
+def _open_dir_nofollow(path: Path) -> int:
+    try:
+        return os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError as exc:
+        if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+            raise ValueError(f'symlinks are not permitted inside plugin package: {path}') from None
+        raise
+
+
+def _open_rel_file_nofollow(root_fd: int, rel_path: str, label: str) -> int:
+    parts = [p for p in rel_path.split('/') if p]
+    if not parts or any(p in ('.', '..') for p in parts):
+        raise ValueError(f'invalid relative path: {label}')
+    cur_fd = root_fd
+    opened: list[int] = []
+    try:
+        for part in parts[:-1]:
+            try:
+                nxt = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=cur_fd)
+            except OSError as exc:
+                if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+                    raise ValueError(f'{label} must not traverse a symlink') from None
+                raise
+            opened.append(nxt)
+            cur_fd = nxt
+        try:
+            fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=cur_fd)
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                raise ValueError(f'{label} must not be a symlink') from None
+            raise
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            os.close(fd)
+            raise ValueError(f'{label} must be a regular file')
+        if st.st_nlink != 1:
+            os.close(fd)
+            raise ValueError(f'hardlinks are not permitted for {label}')
+        return fd
+    finally:
+        for d in reversed(opened):
+            os.close(d)
+
+
 def parse_and_validate_manifest(plugin_dir: Path, slug: str) -> dict:
     validate_slug(slug)
     if plugin_dir.is_symlink() or not plugin_dir.is_dir():
         raise ValueError(f'invalid plugin directory: {plugin_dir}')
-    manifest_path = plugin_dir / 'plugin.json'
-    if manifest_path.is_symlink() or not manifest_path.is_file():
-        raise ValueError(f'missing regular plugin.json in {plugin_dir}')
-    raw = manifest_path.read_bytes()
-    if len(raw) > 512 * 1024:
-        raise ValueError('plugin.json exceeds maximum size')
-    manifest = json.loads(raw.decode('utf-8'))
-    if not isinstance(manifest, dict):
-        raise ValueError('plugin.json root must be an object')
-    manifest_slug = manifest.get('slug')
-    if manifest_slug != slug:
-        raise ValueError(f'manifest slug {manifest_slug!r} does not match {slug!r}')
+    root_fd = _open_dir_nofollow(plugin_dir)
+    try:
+        try:
+            mfd = _open_rel_file_nofollow(root_fd, 'plugin.json', 'plugin.json')
+        except FileNotFoundError:
+            raise ValueError(f'missing regular plugin.json in {plugin_dir}') from None
+        with os.fdopen(mfd, 'rb') as mfh:
+            raw = mfh.read(512 * 1024 + 1)
+        if len(raw) > 512 * 1024:
+            raise ValueError('plugin.json exceeds maximum size')
+        manifest = json.loads(raw.decode('utf-8'))
+        if not isinstance(manifest, dict):
+            raise ValueError('plugin.json root must be an object')
+        manifest_slug = manifest.get('slug')
+        if manifest_slug != slug:
+            raise ValueError(f'manifest slug {manifest_slug!r} does not match {slug!r}')
 
-    service = manifest.get('service')
-    if not isinstance(service, dict):
-        raise ValueError(f'plugin {slug} does not declare a service block')
+        service = manifest.get('service')
+        if not isinstance(service, dict):
+            raise ValueError(f'plugin {slug} does not declare a service block')
 
-    for k in service:
-        kl = str(k).lower()
-        if kl in FORBIDDEN_SERVICE_KEYS or any(tok in kl for tok in ('listen', 'port', 'tls', 'ssl')):
-            raise ValueError(f'forbidden key service.{k}: isolated plugins may only use Unix sockets')
-        if k not in ALLOWED_SERVICE_KEYS:
-            raise ValueError(f'unknown key service.{k}')
+        for k in service:
+            kl = str(k).lower()
+            if kl in FORBIDDEN_SERVICE_KEYS or any(tok in kl for tok in ('listen', 'port', 'tls', 'ssl')):
+                raise ValueError(f'forbidden key service.{k}: isolated plugins may only use Unix sockets')
+            if k not in ALLOWED_SERVICE_KEYS:
+                raise ValueError(f'unknown key service.{k}')
 
-    runtime = service.get('runtime')
-    if not isinstance(runtime, str) or runtime not in RUNTIMES:
-        raise ValueError('service.runtime must be php, python, or binary')
+        runtime = service.get('runtime')
+        if not isinstance(runtime, str) or runtime not in RUNTIMES:
+            raise ValueError('service.runtime must be php, python, or binary')
 
-    entry = service.get('entry')
-    if (
-        not isinstance(entry, str)
-        or not entry
-        or entry.startswith('/')
-        or entry.startswith('\\')
-        or entry.endswith('/')
-        or '\x00' in entry
-        or '\\' in entry
-        or '..' in entry.split('/')
-        or not ENTRY_RE.fullmatch(entry)
-    ):
-        raise ValueError(f'invalid service.entry: {entry!r}')
+        entry = service.get('entry')
+        if (
+            not isinstance(entry, str)
+            or not entry
+            or entry.startswith('/')
+            or entry.startswith('\\')
+            or entry.endswith('/')
+            or '\x00' in entry
+            or '\\' in entry
+            or '..' in entry.split('/')
+            or not ENTRY_RE.fullmatch(entry)
+        ):
+            raise ValueError(f'invalid service.entry: {entry!r}')
 
-    plugin_real = plugin_dir.resolve()
-    entry_candidate = plugin_dir / entry
-    if entry_candidate.is_symlink():
-        raise ValueError('service.entry must not be a symlink')
-    entry_real = entry_candidate.resolve()
-    if entry_real == plugin_real or not str(entry_real).startswith(str(plugin_real) + os.sep):
-        raise ValueError('service.entry escapes plugin directory')
-    if not entry_real.is_file():
-        raise ValueError(f'service.entry file not found: {entry}')
+        try:
+            efd = _open_rel_file_nofollow(root_fd, entry, 'service.entry')
+        except FileNotFoundError:
+            raise ValueError(f'service.entry file not found: {entry}') from None
+        os.close(efd)
+    finally:
+        os.close(root_fd)
 
     network = service.get('network', 'none')
     if not isinstance(network, str) or network not in NETWORK_MODES:
@@ -276,56 +326,79 @@ def stage_plugin_code(plugin_dir: Path, slug: str, service_cfg: dict, paths: Plu
 
     stage_tmp = Path(tempfile.mkdtemp(prefix=f'.stage-{slug}-', dir=paths.code_dir))
     old_dir = paths.code_dir / f'.old-{slug}-{secrets.token_hex(4)}'
+    stats = {'files': 0, 'bytes': 0}
+
+    def _copy_tree_fd(src_dir_fd: int, dst_dir_fd: int, rel_prefix: Path) -> None:
+        # Walk strictly via pinned O_NOFOLLOW dir_fds so intermediate directory
+        # swaps cannot escape plugin_dir between discovery and open.
+        with os.scandir(src_dir_fd) as it:
+            entries = sorted((e.name for e in it))
+        for name in entries:
+            rel_item = rel_prefix / name
+            st_l = os.lstat(name, dir_fd=src_dir_fd)
+            if stat.S_ISLNK(st_l.st_mode):
+                raise ValueError(f'symlinks are not permitted inside plugin package: {plugin_dir / rel_item}')
+            if stat.S_ISDIR(st_l.st_mode):
+                try:
+                    child_src_fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=src_dir_fd)
+                except OSError as exc:
+                    if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+                        raise ValueError(f'symlinks are not permitted inside plugin package: {plugin_dir / rel_item}') from None
+                    raise
+                try:
+                    os.mkdir(name, mode=0o755, dir_fd=dst_dir_fd)
+                    child_dst_fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=dst_dir_fd)
+                    try:
+                        os.fchmod(child_dst_fd, 0o755)
+                        _copy_tree_fd(child_src_fd, child_dst_fd, rel_item)
+                    finally:
+                        os.close(child_dst_fd)
+                finally:
+                    os.close(child_src_fd)
+            elif stat.S_ISREG(st_l.st_mode):
+                stats['files'] += 1
+                if stats['files'] > MAX_STAGE_FILES:
+                    raise ValueError(f'plugin package exceeds maximum file count ({MAX_STAGE_FILES})')
+                try:
+                    src_fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=src_dir_fd)
+                except OSError as exc:
+                    if exc.errno == errno.ELOOP:
+                        raise ValueError(f'symlinks are not permitted inside plugin package: {plugin_dir / rel_item}') from None
+                    raise
+                with os.fdopen(src_fd, 'rb') as src_fh:
+                    st = os.fstat(src_fh.fileno())
+                    if not stat.S_ISREG(st.st_mode):
+                        raise ValueError(f'non-regular file in plugin package: {plugin_dir / rel_item}')
+                    if st.st_nlink != 1:
+                        raise ValueError(f'hardlinks are not permitted inside plugin package: {plugin_dir / rel_item}')
+                    dst_fd = os.open(
+                        name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dst_dir_fd
+                    )
+                    with os.fdopen(dst_fd, 'wb') as dst_fh:
+                        while True:
+                            chunk = src_fh.read(65536)
+                            if not chunk:
+                                break
+                            stats['bytes'] += len(chunk)
+                            if stats['bytes'] > MAX_STAGE_BYTES:
+                                raise ValueError(f'plugin package exceeds maximum size ({MAX_STAGE_BYTES} bytes)')
+                            dst_fh.write(chunk)
+                        os.fchmod(dst_fh.fileno(), 0o755 if (st.st_mode & stat.S_IXUSR) else 0o644)
+
     try:
         os.chmod(stage_tmp, 0o755)
-        for root, dirs, files in os.walk(plugin_dir, followlinks=False):
-            root_path = Path(root)
-            rel_root = root_path.relative_to(plugin_dir)
-            dst_root = stage_tmp / rel_root
-            src_dir_fd = os.open(root_path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-            dst_dir_fd = os.open(dst_root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-            try:
-                for d in list(dirs):
-                    st_d = os.lstat(d, dir_fd=src_dir_fd)
-                    if stat.S_ISLNK(st_d.st_mode):
-                        raise ValueError(f'symlinks are not permitted inside plugin package: {root_path / d}')
-                    if not stat.S_ISDIR(st_d.st_mode):
-                        continue
-                    try:
-                        os.mkdir(d, mode=0o755, dir_fd=dst_dir_fd)
-                    except FileExistsError:
-                        pass
-                    os.chmod(d, 0o755, dir_fd=dst_dir_fd)
-                for f in files:
-                    st_l = os.lstat(f, dir_fd=src_dir_fd)
-                    if stat.S_ISLNK(st_l.st_mode):
-                        raise ValueError(f'symlinks are not permitted inside plugin package: {root_path / f}')
-                    if not stat.S_ISREG(st_l.st_mode):
-                        continue
-                    try:
-                        src_fd = os.open(f, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=src_dir_fd)
-                    except OSError as exc:
-                        if exc.errno == errno.ELOOP:
-                            raise ValueError(f'symlinks are not permitted inside plugin package: {root_path / f}') from None
-                        raise
-                    with os.fdopen(src_fd, 'rb') as src_fh:
-                        st = os.fstat(src_fh.fileno())
-                        if not stat.S_ISREG(st.st_mode):
-                            raise ValueError(f'non-regular file in plugin package: {root_path / f}')
-                        dst_fd = os.open(
-                            f, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dst_dir_fd
-                        )
-                        with os.fdopen(dst_fd, 'wb') as dst_fh:
-                            shutil.copyfileobj(src_fh, dst_fh)
-                            os.fchmod(dst_fh.fileno(), 0o755 if (st.st_mode & stat.S_IXUSR) else 0o644)
-            finally:
-                os.close(dst_dir_fd)
-                os.close(src_dir_fd)
+        root_src_fd = _open_dir_nofollow(plugin_dir)
+        root_dst_fd = _open_dir_nofollow(stage_tmp)
+        try:
+            _copy_tree_fd(root_src_fd, root_dst_fd, Path())
+        finally:
+            os.close(root_dst_fd)
+            os.close(root_src_fd)
 
         staged_entry = stage_tmp / service_cfg['entry']
         if not staged_entry.is_file():
             raise ValueError(f'staged entry missing: {staged_entry}')
-        if service_cfg['runtime'] == 'binary' or os.access(plugin_dir / service_cfg['entry'], os.X_OK):
+        if service_cfg['runtime'] == 'binary':
             os.chmod(staged_entry, 0o755)
 
         if target_dir.exists():

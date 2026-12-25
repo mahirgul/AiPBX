@@ -43,7 +43,9 @@ jobs:
           set -euo pipefail
           WIKI_DIR="$(mktemp -d)"
           trap 'rm -rf "$WIKI_DIR"' EXIT
-          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          B64_AUTH="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::${B64_AUTH}"
+          AUTH_HEADER="AUTHORIZATION: basic ${B64_AUTH}"
           git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" clone "https://github.com/${REPO}.wiki.git" "$WIKI_DIR"
           python3 scripts/sync_wiki.py --repo . --wiki "$WIKI_DIR"
           cd "$WIKI_DIR"

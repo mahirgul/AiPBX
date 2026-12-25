@@ -394,6 +394,33 @@ class PrivilegeIsolationTest(unittest.TestCase):
         self.assertIn('/run/aipbx-auto-update.lock', ha_sh)
         self.assertIn('aipbx-ha-install-keepalived', ha_sh)
 
+    def test_phase1_privilege_and_installer_hardening_invariants(self):
+        priv_sh = (ROOT_DIR / 'conf/sbin/aipbx-priv').read_text()
+        self.assertIn('priv_lock_check()', priv_sh)
+
+        postfix_sh = (ROOT_DIR / 'conf/sbin/aipbx-priv.d/postfix.sh').read_text()
+        self.assertIn("grep -qa '[[:cntrl:]]'", postfix_sh)
+
+        for handler_name in ('webport.sh', 'f2b.sh'):
+            text = (ROOT_DIR / 'conf/sbin/aipbx-priv.d' / handler_name).read_text()
+            self.assertIn('10#$port', text, f'{handler_name} must normalize leading-zero ports')
+
+        install_09 = (ROOT_DIR / 'scripts/install/09-asterisk.sh').read_text()
+        self.assertIn('runuser -u www-data -- /usr/bin/php /var/www/html/src/asterisk_sync.php', install_09)
+
+        install_08 = (ROOT_DIR / 'scripts/install/08-webservers.sh').read_text()
+        self.assertIn('php_admin_flag engine off', install_08)
+        self.assertIn('visudo -cf', install_08)
+
+        agi_unit = (ROOT_DIR / 'conf/systemd/aipbx-agi.service').read_text()
+        self.assertIn('InaccessiblePaths=-/etc/ai-pbx-migrator.env', agi_unit)
+
+        merge = self.restore_env_merger()
+        current = 'DB_NAME=local_pbx\nDB_USER=aipbx_portal\nDB_PASS=fixture\n'
+        merged = merge('DB_NAME=evil_db\nDB_USER=up\nDB_PASS=up\nSITE_NAME=Ok\n', current)
+        self.assertIn('DB_NAME=local_pbx', merged)
+        self.assertNotIn('DB_NAME=evil_db', merged)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -173,9 +173,12 @@ systemctl restart fail2ban 2>/dev/null || true
 ok "firewall and fail2ban configured"
 
 # The installed version, for the bridge check of later releases (see UPGRADE_FROM).
-install -d -m 0755 /var/lib/aipbx
-tr -d '[:space:]' < "$INSTALL_DIR/VERSION" > /var/lib/aipbx-system/installed-version
-chmod 0644 /var/lib/aipbx-system/installed-version
+# /var/lib/aipbx keeps its 1755 sticky bit from 04-directories.sh; write atomically
+# under root-owned /var/lib/aipbx-system.
+ver_tmp="$(mktemp /var/lib/aipbx-system/.installed-version.XXXXXX)"
+tr -d '[:space:]' < "$INSTALL_DIR/VERSION" > "$ver_tmp"
+chmod 0644 "$ver_tmp"
+mv -f "$ver_tmp" /var/lib/aipbx-system/installed-version
 
 if is_upgrade; then
     echo ""

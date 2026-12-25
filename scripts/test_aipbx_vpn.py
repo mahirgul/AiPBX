@@ -353,6 +353,41 @@ class ServerFiles(unittest.TestCase):
         s['peers']['wg'] = [{'ip': '10.99.0.2'}]
         self.assertEqual(vpn.free_ip(s, 'wg'), '10.99.0.3')
 
+    def test_wg_conf_tunnel_revalidates_tampered_state_and_brackets_ipv6(self):
+        profile, _ = vpn.parse_wg_profile(wg())
+        profile['peers'][0]['host'] = '2001:db8::1'
+        rendered = vpn.wg_conf_tunnel({'id': 2, 'profile': profile})
+        self.assertIn('Endpoint = [2001:db8::1]:51820', rendered)
+
+        tampered = {**profile, 'private': KEY + '\nPostUp = id'}
+        with self.assertRaises(vpn.Refused):
+            vpn.wg_conf_tunnel({'id': 2, 'profile': tampered})
+
+    def test_wg_up_rejects_broad_routes_and_bad_iface(self):
+        with self.assertRaises(vpn.Refused):
+            vpn._runtime.wg_up('eth0', '/dev/null', ['10.99.0.1/24'], [], run_fn=lambda *a, **k: '', read_file_fn=lambda *_: '')
+        with self.assertRaises(vpn.Refused):
+            vpn._runtime.wg_up('aipbxc1', '/dev/null', ['10.99.0.1/24'], ['0.0.0.0/0'], run_fn=lambda *a, **k: '', read_file_fn=lambda *_: '')
+
+    def test_reconcile_ovpn_peers_removes_orphaned_ccd_and_certs(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            with mock.patch.object(vpn, 'STATE_DIR', td), \
+                 mock.patch.object(vpn, 'is_active', return_value=True), \
+                 mock.patch.object(vpn, 'ovpn_kick') as kick:
+                vpn.ensure_dirs()
+                vpn.write_private(vpn.priv('ovpn', 'ccd', 'peer-9-orphan'), 'ifconfig-push 10.99.0.9 255.255.255.0\n')
+                vpn.write_private(vpn.priv('ovpn', 'peer-9-orphan.crt'), 'CERT')
+                vpn.write_private(vpn.priv('ovpn', 'peer-9-orphan.key'), 'KEY')
+                s = self.state('ovpn')
+                s['server']['peers']['ovpn'] = [{'id': 1, 'name': 'active', 'ip': '10.99.0.2', 'cn': 'peer-1-valid'}]
+                vpn.reconcile_ovpn_peers(s)
+                self.assertTrue(os.path.exists(vpn.priv('ovpn', 'ccd', 'peer-1-valid')))
+                self.assertFalse(os.path.exists(vpn.priv('ovpn', 'ccd', 'peer-9-orphan')))
+                self.assertFalse(os.path.exists(vpn.priv('ovpn', 'peer-9-orphan.crt')))
+                self.assertFalse(os.path.exists(vpn.priv('ovpn', 'peer-9-orphan.key')))
+                kick.assert_called_once_with('peer-9-orphan')
+
 
 class NothingForwards(unittest.TestCase):
     def test_no_forwarding_or_nat_in_the_helper(self):
@@ -437,6 +472,7 @@ class Tailscale(unittest.TestCase):
 
     def test_bad_values(self):
         for args, key in ((('host=a b',), 'k' * 20), (('host=-a',), 'k' * 20), (('host=a', 'server=ftp://x'), 'k' * 20),
+                          (('host=a', 'server=http://hs.example.com'), 'k' * 20),
                           (('host=a', 'server=https://x.example.com/path'), 'k' * 20), (('host=a', 'server=https://u@x.example.com'), 'k' * 20),
                           (('host=a', 'server=https://$(id)'), 'k' * 20), (('host=a', 'manage=2'), 'k' * 20), (('host=a', 'x=1'), 'k' * 20),
                           (('host=a',), 'short'), (('host=a',), 'k' * 20 + '\nx'), (('host=a',), 'file:/etc/shadow-xxxxxxxx')):

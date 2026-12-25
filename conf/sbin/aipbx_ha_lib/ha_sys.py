@@ -471,12 +471,12 @@ def _start_active_node_services(paths: HaPaths) -> None:
 
     if Path('/usr/local/sbin/aipbx-plugin-unit').is_file() and Path('/var/www/html/src/core/PluginManager.php').is_file():
         res = _run([
-            '/usr/bin/php', '-r',
+            'runuser', '-u', 'www-data', '--', '/usr/bin/php', '-r',
             "require '/var/www/html/config.php'; "
             "require_once '/var/www/html/src/core/PluginManager.php'; "
             "foreach (PluginManager::allPlugins() as $p) { "
             "if (!empty($p['enabled']) && !empty($p['is_isolated'])) { echo $p['slug'], PHP_EOL; } }",
-        ], check=False, timeout=30)
+        ], check=False, timeout=30, extra_env={'AIPBX_NO_SESSION': '1'})
         for slug in res.stdout.decode('utf-8', errors='replace').splitlines():
             slug = slug.strip()
             if re.fullmatch(r'[a-z0-9][a-z0-9-]{0,47}', slug):
@@ -680,5 +680,7 @@ def build_status(
 
 def save_status(paths: HaPaths, status: dict) -> dict:
     ensure_state_dirs(paths)
-    atomic_write_json(paths.status_path, status, mode=0o640, gid=_www_data_gid())
+    lock_target = paths.state_dir / '.ha-status.lock' if paths.status_lock_file == Path('/run/aipbx-ha-status.lock') and os.geteuid() != 0 else paths.status_lock_file
+    with acquire_lock(lock_target):
+        atomic_write_json(paths.status_path, status, mode=0o640, gid=_www_data_gid())
     return status

@@ -11,7 +11,7 @@ import stat
 import sys
 
 DIRECTORY = Path('/var/log/aipbx')
-ROOT_LOGS = ('backup', 'restore', 'update', 'apt-upgrade', 'auto-update', 'sound-packs', 'ha')
+ROOT_LOGS = ('backup', 'restore', 'update', 'apt-upgrade', 'auto-update', 'ai-setup', 'sound-packs', 'ha')
 TAIL_BYTES = 8 * 1024 * 1024
 
 

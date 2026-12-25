@@ -14,10 +14,13 @@ from profiles import (
     RE_CIPHERS,
     RE_INT,
     RE_PEM_BLOCK,
+    RE_WG_KEY,
     RE_X509,
     Refused,
     valid_host,
+    valid_peer_cn,
     valid_port,
+    valid_v4_net,
 )
 
 SERVER_IF = 'aipbxs0'
@@ -29,19 +32,34 @@ SERVER_IF = 'aipbxs0'
 YEALINK_KEYS = '/config/openvpn/keys/'
 
 
+def _format_endpoint(host, port):
+    clean_host = valid_host(str(host))
+    clean_port = valid_port(port)
+    return f'[{clean_host}]:{clean_port}' if ':' in clean_host else f'{clean_host}:{clean_port}'
+
+
 def server_address(net):
     return ipaddress.IPv4Network(net).network_address + 1
 
 
 def tunnel_iface(t):
-    return f'aipbxc{int(t["id"])}'
+    raw_id = t.get('id')
+    if isinstance(raw_id, bool) or not isinstance(raw_id, int) or not 1 <= raw_id <= 99999:
+        raise Refused('Invalid tunnel ID.')
+    return f'aipbxc{raw_id}'
 
 
 def wg_conf_server(state, wg_server_keys_fn):
     server = state['server']
-    lines = ['[Interface]', f'PrivateKey = {wg_server_keys_fn()[0]}', f'ListenPort = {int(server["port"])}']
+    port = valid_port(server['port'])
+    lines = ['[Interface]', f'PrivateKey = {wg_server_keys_fn()[0]}', f'ListenPort = {port}']
     for p in server['peers']['wg']:
-        lines += ['', '[Peer]', f'PublicKey = {p["public"]}', f'PresharedKey = {p["psk"]}', f'AllowedIPs = {p["ip"]}/32']
+        pub = str(p.get('public', ''))
+        psk = str(p.get('psk', ''))
+        if not RE_WG_KEY.fullmatch(pub) or not RE_WG_KEY.fullmatch(psk):
+            raise Refused('Invalid WireGuard peer key in state.')
+        ip = str(ipaddress.IPv4Address(str(p.get('ip', ''))))
+        lines += ['', '[Peer]', f'PublicKey = {pub}', f'PresharedKey = {psk}', f'AllowedIPs = {ip}/32']
     return '\n'.join(lines) + '\n'
 
 
@@ -72,14 +90,15 @@ def ovpn_conf_server(state, priv_fn):
 
 def ovpn_profile_peer(state, peer, priv_fn, read_file_fn):
     server = state['server']
+    cn = valid_peer_cn(peer.get('cn', ''))
     proto = 'tcp-client' if server['proto'] == 'tcp' else 'udp'
     body = [
         '# AiPBX VPN profile: ' + peer['name'],
-        'client', 'dev tun', f'proto {proto}', f'remote {server["endpoint"]} {int(server["port"])}',
+        'client', 'dev tun', f'proto {proto}', f'remote {valid_host(server["endpoint"])} {valid_port(server["port"])}',
         'nobind', 'persist-key', 'persist-tun', 'remote-cert-tls server', 'verb 3',
         'data-ciphers AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305', 'tls-version-min 1.2',
     ]
-    for tag, path in (('ca', 'ca.crt'), ('cert', peer['cn'] + '.crt'), ('key', peer['cn'] + '.key'), ('tls-crypt', 'tls-crypt.key')):
+    for tag, path in (('ca', 'ca.crt'), ('cert', cn + '.crt'), ('key', cn + '.key'), ('tls-crypt', 'tls-crypt.key')):
         body += [f'<{tag}>', read_file_fn(priv_fn('ovpn', path)).strip(), f'</{tag}>']
     return '\n'.join(body) + '\n'
 
@@ -100,10 +119,11 @@ def yealink_vpn_cnf(state, peer):
 
 def yealink_tar_peer(state, peer, priv_fn, read_file_fn):
     """The phone's .tar: ./vpn.cnf and ./keys/ (Yealink wants exactly these names)."""
+    cn = valid_peer_cn(peer.get('cn', ''))
     now = int(time.time())
     files = [('./vpn.cnf', yealink_vpn_cnf(state, peer))]
-    for name, path in (('ca.crt', 'ca.crt'), ('client.crt', peer['cn'] + '.crt'),
-                       ('client.key', peer['cn'] + '.key'), ('ta.key', 'tls-crypt.key')):
+    for name, path in (('ca.crt', 'ca.crt'), ('client.crt', cn + '.crt'),
+                       ('client.key', cn + '.key'), ('ta.key', 'tls-crypt.key')):
         files.append(('./keys/' + name, read_file_fn(priv_fn('ovpn', path)).strip() + '\n'))
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode='w', format=tarfile.USTAR_FORMAT) as tar:
@@ -125,26 +145,49 @@ def wg_profile_peer(state, peer, priv_fn, read_file_fn, wg_server_keys_fn):
         '[Interface]', f'PrivateKey = {read_file_fn(priv_fn("wg", "peer-" + str(peer["id"]) + ".key")).strip()}',
         f'Address = {peer["ip"]}/32', '',
         '[Peer]', f'PublicKey = {wg_server_keys_fn()[1]}', f'PresharedKey = {peer["psk"]}',
-        f'Endpoint = {server["endpoint"]}:{int(server["port"])}',
+        f'Endpoint = {_format_endpoint(server["endpoint"], server["port"])}',
         f'AllowedIPs = {server_address(server["net"])}/32', 'PersistentKeepalive = 25', '',
     ])
 
 
 def wg_conf_tunnel(t):
     p = t['profile']
-    lines = ['[Interface]', f'PrivateKey = {p["private"]}']
-    if p.get('listen'):
-        lines.append(f'ListenPort = {int(p["listen"])}')
-    for peer in p['peers']:
-        lines += ['', '[Peer]', f'PublicKey = {peer["public"]}']
+    priv_key = str(p.get('private', ''))
+    if not RE_WG_KEY.fullmatch(priv_key):
+        raise Refused('Invalid WireGuard PrivateKey in tunnel profile.')
+    lines = ['[Interface]', f'PrivateKey = {priv_key}']
+    if p.get('listen') is not None and p.get('listen') != '':
+        if isinstance(p['listen'], bool):
+            raise Refused('Invalid WireGuard ListenPort in tunnel profile.')
+        lines.append(f'ListenPort = {valid_port(p["listen"])}')
+    peers = p.get('peers')
+    if not isinstance(peers, list) or not peers:
+        raise Refused('WireGuard tunnel profile has no peers.')
+    for peer in peers:
+        if not isinstance(peer, dict):
+            raise Refused('Invalid peer entry in WireGuard tunnel profile.')
+        pub = str(peer.get('public', ''))
+        if not RE_WG_KEY.fullmatch(pub):
+            raise Refused('Invalid WireGuard peer PublicKey in tunnel profile.')
+        lines += ['', '[Peer]', f'PublicKey = {pub}']
         if peer.get('psk'):
-            lines.append(f'PresharedKey = {peer["psk"]}')
+            psk = str(peer['psk'])
+            if not RE_WG_KEY.fullmatch(psk):
+                raise Refused('Invalid WireGuard PresharedKey in tunnel profile.')
+            lines.append(f'PresharedKey = {psk}')
         if peer.get('host'):
-            lines.append(f'Endpoint = {peer["host"]}:{int(peer["port"])}')
-        if peer['allowed']:
-            lines.append('AllowedIPs = ' + ','.join(peer['allowed']))
-        if peer.get('keepalive'):
-            lines.append(f'PersistentKeepalive = {int(peer["keepalive"])}')
+            lines.append(f'Endpoint = {_format_endpoint(peer["host"], peer.get("port"))}')
+        allowed = peer.get('allowed') or []
+        if not isinstance(allowed, list):
+            raise Refused('Invalid AllowedIPs in WireGuard tunnel profile.')
+        if allowed:
+            clean_allowed = [str(valid_v4_net(a)) for a in allowed]
+            lines.append('AllowedIPs = ' + ','.join(clean_allowed))
+        if peer.get('keepalive') is not None and peer.get('keepalive') != '':
+            ka = peer['keepalive']
+            if isinstance(ka, bool) or not RE_INT.fullmatch(str(ka)) or int(ka) > 65535:
+                raise Refused('Invalid PersistentKeepalive in WireGuard tunnel profile.')
+            lines.append(f'PersistentKeepalive = {int(ka)}')
     return '\n'.join(lines) + '\n'
 
 

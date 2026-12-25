@@ -3,15 +3,17 @@
 import ipaddress
 import re
 
-RE_NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$')
-RE_ID = re.compile(r'^[1-9][0-9]{0,4}$')
-RE_HOST = re.compile(r'^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?)*$')
-RE_WG_KEY = re.compile(r'^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$')
-RE_INT = re.compile(r'^[0-9]{1,7}$')
-RE_CIPHERS = re.compile(r'^[A-Za-z0-9_.:+-]{1,512}$')
-RE_X509 = re.compile(r'^[A-Za-z0-9._@=,:*-]{1,128}$')
+RE_NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}\Z')
+RE_ID = re.compile(r'^[1-9][0-9]{0,4}\Z')
+RE_HOST = re.compile(r'^(?=.{1,253}\Z)[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?)*\Z')
+RE_WG_KEY = re.compile(r'^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=\Z')
+RE_INT = re.compile(r'^[0-9]{1,7}\Z')
+RE_CIPHERS = re.compile(r'^[A-Za-z0-9_.:+-]{1,512}\Z')
+RE_X509 = re.compile(r'^[A-Za-z0-9._@=,:*-]{1,128}\Z')
 RE_PEM_BLOCK = re.compile(r'-----BEGIN ([A-Za-z0-9 -]{1,40})-----\n[A-Za-z0-9+/=\n]{16,65536}-----END \1-----')
-RE_CREDENTIAL = re.compile(r'^[^\x00-\x1f\x7f]{1,256}$')
+RE_CREDENTIAL = re.compile(r'^[^\x00-\x1f\x7f]{1,256}\Z')
+RE_PEER_CN = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z')
+RE_IFACE = re.compile(r'^aipbx[sc][0-9]{1,5}\Z')
 
 WG_DROPPED = {'dns'}
 WG_INTERFACE = {'privatekey', 'address', 'listenport', 'mtu'}
@@ -61,6 +63,12 @@ def valid_port(v):
     if not RE_INT.match(str(v)) or not 1 <= int(v) <= 65535:
         raise Refused(f'Not a port: {str(v)[:20]}')
     return int(v)
+
+
+def valid_peer_cn(v):
+    if not isinstance(v, str) or not RE_PEER_CN.fullmatch(v) or '..' in v:
+        raise Refused('Invalid OpenVPN peer common name.')
+    return v
 
 
 def valid_v4_net(v):
@@ -122,7 +130,7 @@ def parse_wg_profile(text):
                 raise Refused('The PresharedKey is not valid.')
             peer['psk'] = p['presharedkey']
         if p.get('endpoint'):
-            m = re.match(r'^\[?([^\]]+?)\]?:([0-9]{1,5})$', p['endpoint'])
+            m = re.match(r'^\[?([^\]]+?)\]?:([0-9]{1,5})\Z', p['endpoint'])
             if not m:
                 raise Refused('The Endpoint is not host:port.')
             peer['host'], peer['port'] = valid_host(m.group(1)), valid_port(m.group(2))
@@ -214,7 +222,7 @@ def parse_ovpn_profile(text):
             continue
         if line == '' or line[0] in '#;':
             continue
-        m = re.match(r'^<([a-z0-9-]{1,30})>$', line)
+        m = re.match(r'^<([a-z0-9-]{1,30})>\Z', line)
         if m:
             if m.group(1) not in OVPN_INLINE and m.group(1) != 'auth-user-pass':
                 raise Refused(f'This profile holds a <{m.group(1)}> block, which is not accepted here.')

@@ -74,7 +74,7 @@ class WebSocket:
             raise WsError(2, f"connect {host}:{port}: {exc.strerror or exc}")
 
         if parts.scheme == "wss":
-            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            ctx = ssl.create_default_context()
             # Browsers offer ALPN. A front end that routes TLS by ALPN (one
             # listener splitting the portal from the SIP-over-WSS endpoint)
             # sends a client that offers nothing down the wrong branch.
@@ -227,8 +227,19 @@ def status_of(message: str) -> tuple[int, str]:
 
 def digest_response(method: str, uri: str, user: str, password: str,
                     chal: dict[str, str]) -> tuple[str, str, str, str, str]:
-    algo = chal.get("algorithm", "MD5").upper().replace("-", "")
-    hasher = hashlib.sha256 if algo == "SHA256" else hashlib.md5
+    raw_algo = chal.get("algorithm", "MD5").strip()
+    norm = raw_algo.upper().replace("-", "")
+    if norm == "MD5":
+        hasher = hashlib.md5
+        wire_algo = "MD5"
+    elif norm == "SHA256":
+        hasher = hashlib.sha256
+        wire_algo = "SHA-256"
+    elif norm == "SHA512256":
+        hasher = lambda b: hashlib.new("sha512_256", b)  # noqa: E731
+        wire_algo = "SHA-512-256"
+    else:
+        raise WsError(5, f"unsupported digest algorithm in challenge: {raw_algo!r}")
     h = lambda s: hasher(s.encode("utf-8")).hexdigest()  # noqa: E731
 
     realm = chal.get("realm", "")
@@ -243,7 +254,7 @@ def digest_response(method: str, uri: str, user: str, password: str,
         response = h(f"{ha1}:{nonce}:{nc}:{cnonce}:{qop}:{ha2}")
     else:
         response = h(f"{ha1}:{nonce}:{ha2}")
-    return response, nc, cnonce, qop, algo
+    return response, nc, cnonce, qop, wire_algo
 
 
 def build_register(host: str, user: str, contact: str, call_id: str, cseq: int,

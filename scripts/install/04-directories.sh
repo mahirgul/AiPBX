@@ -93,7 +93,7 @@ cat > "$AIPBX_CRON_TARGET" << 'CRON'
 */10 * * * * root /usr/local/bin/cdr_qa.php >/dev/null 2>&1
 
 # AI job queue worker for pending/retried voicemail & call-analysis jobs
-* * * * * root flock -n /run/aipbx-ai-jobs.lock /usr/local/bin/ai_job_worker.php --drain >/dev/null 2>&1
+* * * * * root sh -c 'umask 077; [ ! -L /run/aipbx-ai-jobs.lock ] && exec flock -n /run/aipbx-ai-jobs.lock /usr/local/bin/ai_job_worker.php --drain' >/dev/null 2>&1
 
 # Scheduled tasks (System -> Scheduled tasks; sandboxed, as aipbx-task), SIP debug
 # switch-off and the night restart window (PBX settings)
@@ -142,17 +142,46 @@ if ! find /var/lib/asterisk/moh -maxdepth 1 \( -type f -o -type l \) | grep -q .
 fi
 mkdir -p /var/lib/aipbx/chat_files /var/lib/aipbx/tts
 # Key that encrypts cloud credentials stored in the database (AI → Cloud TTS).
-# Created here so it belongs to the web server: one made by root would lock it out.
-[[ -L /var/lib/aipbx/settings.key ]] && rm -f /var/lib/aipbx/settings.key
-if [[ ! -s /var/lib/aipbx/settings.key ]]; then
-    tmp_settings_key="$(mktemp /var/lib/aipbx/.settings.key.XXXXXX)"
-    head -c 32 /dev/urandom > "$tmp_settings_key"
-    chmod 600 "$tmp_settings_key"
-    chown www-data:www-data "$tmp_settings_key" 2>/dev/null || true
-    mv -f "$tmp_settings_key" /var/lib/aipbx/settings.key
-fi
-chmod 600 /var/lib/aipbx/settings.key
-chown www-data:www-data /var/lib/aipbx/settings.key 2>/dev/null || true
+# Created and permission-fixed via O_NOFOLLOW descriptors so a symlink planted
+# inside www-data-owned /var/lib/aipbx can never redirect root's chown/chmod.
+python3 -I - <<'PY'
+import os, pwd, secrets, stat
+pw = pwd.getpwnam('www-data')
+dfd = os.open('/var/lib/aipbx', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+try:
+    try:
+        st = os.lstat('settings.key', dir_fd=dfd)
+        if stat.S_ISLNK(st.st_mode):
+            os.unlink('settings.key', dir_fd=dfd)
+            st = None
+    except FileNotFoundError:
+        st = None
+    need_create = st is None or not stat.S_ISREG(st.st_mode) or st.st_size == 0
+    if need_create:
+        if st is not None and not stat.S_ISREG(st.st_mode):
+            os.unlink('settings.key', dir_fd=dfd)
+        tmp_name = f'.settings.key.{secrets.token_hex(6)}'
+        fd = os.open(tmp_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dfd)
+        try:
+            os.write(fd, secrets.token_bytes(32))
+            os.fsync(fd)
+            os.fchmod(fd, 0o600)
+            os.fchown(fd, pw.pw_uid, pw.pw_gid)
+        finally:
+            os.close(fd)
+        os.replace(tmp_name, 'settings.key', src_dir_fd=dfd, dst_dir_fd=dfd)
+    else:
+        fd = os.open('settings.key', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
+        try:
+            fst = os.fstat(fd)
+            if stat.S_ISREG(fst.st_mode) and fst.st_nlink == 1:
+                os.fchmod(fd, 0o600)
+                os.fchown(fd, pw.pw_uid, pw.pw_gid)
+        finally:
+            os.close(fd)
+finally:
+    os.close(dfd)
+PY
 mkdir -p /etc/asterisk/pbx
 mkdir -p /etc/asterisk/keys
 install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-system-state" /usr/local/sbin/aipbx-system-state
@@ -166,9 +195,30 @@ chown -R www-data:www-data /var/lib/aipbx
 chmod 1755 /var/lib/aipbx
 # Configuration sync locks, shared by the portal (www-data), feature codes
 # (asterisk) and root (asterisk_sync.php): group asterisk, no one else.
+# Use O_NOFOLLOW + fchown/fchmod so symlinks inside sync-locks cannot hijack root.
 install -d -o www-data -g asterisk -m 2770 /var/lib/aipbx/sync-locks
-chgrp asterisk /var/lib/aipbx/sync-locks/*.lock 2>/dev/null || true
-chmod 0660 /var/lib/aipbx/sync-locks/*.lock 2>/dev/null || true
+python3 -I - <<'PY'
+import grp, os, stat
+gid = grp.getgrnam('asterisk').gr_gid
+dfd = os.open('/var/lib/aipbx/sync-locks', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+try:
+    for entry in os.scandir(dfd):
+        if not entry.name.endswith('.lock'):
+            continue
+        try:
+            fd = os.open(entry.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
+        except OSError:
+            continue
+        try:
+            st = os.fstat(fd)
+            if stat.S_ISREG(st.st_mode) and st.st_nlink == 1:
+                os.fchown(fd, -1, gid)
+                os.fchmod(fd, 0o660)
+        finally:
+            os.close(fd)
+finally:
+    os.close(dfd)
+PY
 # Logo / favicon uploads (Appearance → Branding). The code checkout belongs to
 # root, so without this folder the portal could not save an uploaded logo.
 mkdir -p "$INSTALL_DIR/web/assets/images/brand"
@@ -184,12 +234,46 @@ chmod 0755 "$INSTALL_DIR/web/assets/images/avatars"
 # asterisk:root 750: incoming TIFFs could never be written and outgoing .call
 # files could not be dropped. setgid (2775): subdirectories inherit group asterisk.
 mkdir -p /var/www/faxes/recvd /var/www/faxes/sent /var/spool/asterisk/outgoing
-chown -R asterisk:asterisk /var/www/faxes
-chmod 2775 /var/www/faxes /var/www/faxes/recvd /var/www/faxes/sent
-# Year directories (sent/2026, recvd/2026) were made with the creator's umask
-# (0755). After the chown above the portal could not write into them, and every
-# fax upload failed with "Permission denied" (live system, 2026-10-22).
-find /var/www/faxes -type d -exec chmod 2775 {} +
+# Walk /var/www/faxes via pinned O_NOFOLLOW dir_fds so symlinks cannot be followed.
+python3 -I - <<'PY'
+import os, pwd, stat
+pw = pwd.getpwnam('asterisk')
+def fix_tree(dir_fd):
+    os.fchown(dir_fd, pw.pw_uid, pw.pw_gid)
+    os.fchmod(dir_fd, 0o2775)
+    for entry in os.scandir(dir_fd):
+        try:
+            st = os.lstat(entry.name, dir_fd=dir_fd)
+        except OSError:
+            continue
+        if stat.S_ISLNK(st.st_mode):
+            continue
+        if stat.S_ISDIR(st.st_mode):
+            try:
+                cfd = os.open(entry.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=dir_fd)
+            except OSError:
+                continue
+            try:
+                fix_tree(cfd)
+            finally:
+                os.close(cfd)
+        elif stat.S_ISREG(st.st_mode):
+            try:
+                ffd = os.open(entry.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
+            except OSError:
+                continue
+            try:
+                fst = os.fstat(ffd)
+                if stat.S_ISREG(fst.st_mode) and fst.st_nlink == 1:
+                    os.fchown(ffd, pw.pw_uid, pw.pw_gid)
+            finally:
+                os.close(ffd)
+root_fd = os.open('/var/www/faxes', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+try:
+    fix_tree(root_fd)
+finally:
+    os.close(root_fd)
+PY
 # /var/spool/asterisk: the Debian asterisk package resets EVERY directory here
 # to "asterisk: 750" on each upgrade (postinst) but leaves directories with a
 # dpkg-statoverride alone. The permissions the portal needs — reading call
@@ -224,7 +308,7 @@ chmod -R g+rX /var/spool/asterisk/voicemail /var/spool/asterisk/monitor 2>/dev/n
 # Root owns the directory; only this individual file is writable by the portal.
 # Its ownership is restored on rotation too (aipbx-web Fail2ban jail).
 cat > /etc/logrotate.d/aipbx << 'ROT'
-/var/log/aipbx/backup.log /var/log/aipbx/restore.log /var/log/aipbx/update.log /var/log/aipbx/sound-packs.log /var/log/aipbx/ha.log {
+/var/log/aipbx/backup.log /var/log/aipbx/restore.log /var/log/aipbx/update.log /var/log/aipbx/apt-upgrade.log /var/log/aipbx/auto-update.log /var/log/aipbx/ai-setup.log /var/log/aipbx/sound-packs.log /var/log/aipbx/ha.log {
     daily
     maxsize 10M
     missingok

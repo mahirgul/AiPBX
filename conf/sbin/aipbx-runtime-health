@@ -1,13 +1,14 @@
 # Shared checks for update and restore. The caller provides log, LOG_FILE,
 # the configured portal domain, and the expected database name.
 aipbx_sync_runtime() {
-    (cd "$1/web" && timeout 180 runuser -u www-data -- php src/asterisk_sync.php) >>"$LOG_FILE" 2>&1 ||
+    (cd "$1/web" && timeout 180 runuser -u www-data -- php src/asterisk_sync.php 8>&- 9>&-) >>"$LOG_FILE" 2>&1 ||
         { log "Asterisk configuration generation or sync failed"; return 1; }
 }
 
 aipbx_verify_runtime() {
     local domain="${1:-127.0.0.1}" database="$2" wait_s svc code output revision
     local -a services=(mariadb apache2 nginx asterisk aipbx-webhook-worker)
+    [[ "$database" =~ ^[A-Za-z0-9_]{1,64}$ ]] || { log "Invalid database name"; return 1; }
     if systemctl is-enabled --quiet aipbx-chat; then services+=(aipbx-chat); fi
     for wait_s in 3 8; do
         sleep "$wait_s"
@@ -15,7 +16,7 @@ aipbx_verify_runtime() {
             systemctl is-active --quiet "$svc" || { log "$svc is not running"; return 1; }
         done
     done
-    output="$(mysql -N "$database" -e 'SELECT id FROM sys_users LIMIT 1' 2>&1)" &&
+    output="$(mysql -N -- "$database" -e 'SELECT id FROM sys_users LIMIT 1' 2>&1)" &&
         [[ "$output" =~ ^[0-9]+$ ]] ||
         { log "The AiPBX database could not be verified: $output"; return 1; }
     code="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 15 --resolve "${domain}:443:127.0.0.1" "https://${domain}/login")" &&

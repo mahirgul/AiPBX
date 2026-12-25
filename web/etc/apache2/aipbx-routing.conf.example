@@ -20,7 +20,7 @@
     SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1
     RewriteEngine On
     RewriteCond %{REQUEST_URI} !^/api/(v1|plugins)(/|$)
-    RewriteRule ^(api|assets|modules)(/|$) - [L]
+    RewriteRule ^(api|assets)(/|$) - [L]
     RewriteRule ^chat/(ws|api|media)(/|$) - [L]
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteCond %{REQUEST_FILENAME} !-d
@@ -31,7 +31,7 @@
     Require all denied
 </FilesMatch>
 
-<FilesMatch "(composer\.(json|lock)|phpunit\.xml|phinx\.php|phpstan(\.dist)?\.neon|\.env(\..+)?)$">
+<FilesMatch "(^\.|composer\.(json|lock)|phpunit\.xml|phinx\.php|phpstan(?:-[A-Za-z0-9_]+)?\.neon(?:\.dist)?|^(?:config|auth)\.php$|\.env(\..+)?)$">
     Require all denied
 </FilesMatch>
 
@@ -66,11 +66,22 @@
 </Directory>
 
 # Server-side only: templates ran as PHP on their own, the docs told outsiders the stack.
-<DirectoryMatch "^/var/www/html/(templates|config|lang|docs|etc)/">
+<DirectoryMatch "^/var/www/html/(templates|config|lang|docs|etc|modules|\..+)(/|$)">
     Options -Indexes
     AllowOverride None
     Require all denied
 </DirectoryMatch>
+
+# Never execute PHP or honor .htaccess inside static/uploadable assets (brand, avatars).
+<Directory "/var/www/html/assets">
+    AllowOverride None
+    <IfModule mod_php.c>
+        php_admin_flag engine off
+    </IfModule>
+    <FilesMatch "\.(?i:php[0-9]?|phtml|phar|phps|cgi|pl|py|sh|htaccess)$">
+        Require all denied
+    </FilesMatch>
+</Directory>
 
 <FilesMatch "\.md$">
     Require all denied

@@ -15,6 +15,9 @@ FIXTURE = Path('/etc/asterisk/pbx/extensions_callback_e2e.conf')
 QUEUE = 'callback_e2e_review'
 PHONE = '03125550100'
 
+if os.geteuid() != 0 or os.environ.get('AIPBX_E2E') != '1':
+    raise RuntimeError('Run as root with AIPBX_E2E=1 on a disposable installation only')
+
 
 def php(body):
     return subprocess.check_output(['php'], input=("<?php\nrequire '" + str(ROOT / 'web/config.php')

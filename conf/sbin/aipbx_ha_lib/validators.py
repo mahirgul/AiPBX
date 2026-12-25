@@ -19,8 +19,11 @@ FENCE_FILE = '/var/lib/aipbx-system/ha-standby.fence'
 FENCE_CRON_BACKUP = '/var/lib/aipbx-system/private/cron-aipbx.standby'
 HA_CRON_FILE = '/etc/cron.d/aipbx-ha'
 LOCK_FILE = '/run/aipbx-ha.lock'
+STATUS_LOCK_FILE = '/run/aipbx-ha-status.lock'
 BACKUP_LOCK = '/run/aipbx-backup.lock'
+RESTORE_LOCK = '/run/aipbx-restore.lock'
 UPDATE_LOCK = '/run/aipbx-update.lock'
+DB_DIRTY_FILE = '/var/lib/aipbx-system/private/ha-db-dirty'
 LOG_FILE = '/var/log/aipbx/ha.log'
 
 ACTIVE_CRON_FILE = '/etc/cron.d/aipbx'
@@ -61,7 +64,7 @@ FENCED_GLOB_PATTERNS = (
     'aipbx-vpn@*.service',
 )
 
-PROTECTED_ENV_KEYS = ('DB_USER', 'DB_PASS', 'ODBC_DB_PASS', 'AMI_USER', 'AMI_PASS')
+PROTECTED_ENV_KEYS = ('DB_NAME', 'DB_USER', 'DB_PASS', 'ODBC_DB_PASS', 'AMI_USER', 'AMI_PASS')
 DANGEROUS_ENV_KEYS = {
     'AIPBX_BACKUP_COPY_TO', 'AIPBX_BACKUP_DIR', 'GS_BINARY',
     'SYNC_QUEUE_LOGS_SCRIPT', 'PATH', 'PYTHONPATH', 'PYTHONHOME',
@@ -102,6 +105,7 @@ MAX_SYNC_HEADER_BYTES = 65536
 MAX_DB_BYTES = 200 * 1024 ** 3
 MAX_ASTDB_BYTES = 64 * 1024 * 1024
 MAX_CONFIG_BYTES = 50 * 1024 ** 3
+MAX_INSPECT_BYTES = 16 * 1024 * 1024
 
 RE_HOST = re.compile(
     r'^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?'
@@ -133,6 +137,20 @@ ENV_NAME_VALUE = re.compile(r'^[^\x00-\x1f`$"\'\\;<>|&{}()\[\]]*\Z')
 ENV_VALUE = re.compile(r'^[A-Za-z0-9._@:/+=,%~-]*\Z')
 EXEC_DIRECTIVE = re.compile(rb'^[ \t]*#[ \t]*(?:try)?exec\b', re.M | re.I)
 CERTBOT_HOOK_DIRECTIVE = re.compile(rb'^[ \t]*[A-Za-z0-9_-]*_hook[ \t]*=', re.M | re.I)
+RE_LE_LIVE_SYMLINK = re.compile(r'^etc/letsencrypt/live/[A-Za-z0-9._-]+/(?:cert|chain|fullchain|privkey)\.pem\Z')
+RE_LE_ARCHIVE_TARGET = re.compile(r'^\.\./\.\./archive/[A-Za-z0-9._-]+/(?:cert|chain|fullchain|privkey)[0-9]*\.pem\Z')
+LE_TOP_KEYS = {'version', 'archive_dir', 'cert', 'privkey', 'chain', 'fullchain'}
+LE_RENEWAL_ALLOWED_KEYS = {
+    'account', 'authenticator', 'installer', 'server', 'key_type', 'elliptic_curve',
+    'rsa_key_size', 'webroot_path', 'pref_challs', 'preferred_challenges',
+    'preferred_chain', 'reuse_key', 'must_staple', 'issuance_timeout',
+    'cert_name', 'domains', 'email', 'agree_tos', 'non_interactive', 'quiet',
+    'renew_by_default', 'force_renewal', 'http01_port', 'http01_address',
+    'max_log_backups', 'dns_cloudflare_credentials', 'dns_cloudflare_propagation_seconds',
+}
+RE_LE_SAFE_VAL = re.compile(r'^[A-Za-z0-9._@:/,=+\-\s]*\Z')
+RE_LE_WEBROOT_DOMAIN = re.compile(r'^[A-Za-z0-9.*_-]{1,253}\Z')
+RE_LE_WEBROOT_PATH = re.compile(r'^/(?:var/www|var/lib/letsencrypt|etc/letsencrypt)[A-Za-z0-9._/-]*\Z')
 
 
 class HaError(ValueError):
@@ -152,7 +170,10 @@ class HaPaths:
     ha_cron_file: Path = Path(HA_CRON_FILE)
     active_cron_file: Path = Path(ACTIVE_CRON_FILE)
     lock_file: Path = Path(LOCK_FILE)
+    status_lock_file: Path = Path(STATUS_LOCK_FILE)
     backup_lock: Path = Path(BACKUP_LOCK)
+    restore_lock: Path = Path(RESTORE_LOCK)
+    db_dirty_file: Path = Path(DB_DIRTY_FILE)
     log_file: Path = Path(LOG_FILE)
     authorized_keys_path: Path = Path(AUTHORIZED_KEYS_PATH)
     keepalived_conf_path: Path = Path(KEEPALIVED_CONF_PATH)
@@ -463,7 +484,9 @@ def check_env_text(text: str) -> None:
         key = key.strip()
         if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
             value = value[1:-1]
-        if ENV_USER_KEY.fullmatch(key):
+        if key == 'DB_NAME':
+            allowed = RE_DB_NAME
+        elif ENV_USER_KEY.fullmatch(key):
             allowed = ENV_USER_VALUE
             if key == 'DB_USER' and value.lower() in RESERVED_DB_USERS:
                 raise HaError(f'Refused reserved database user {value[:32]!r}')
@@ -535,6 +558,68 @@ def _is_tar_parent_dir(path: str) -> bool:
     return any(a == path or a.startswith(path + '/') for a in HA_ALLOWED_ROOTS + HA_ALLOWED_FILES)
 
 
+def check_certbot_renewal(content: bytes, path: str) -> None:
+    """Strictly allowlist Certbot renewal config keys/sections (blocking hooks, *_ctl, quoted keys)."""
+    try:
+        text = content.decode('utf-8', 'strict')
+    except UnicodeDecodeError as exc:
+        raise HaError(f'Refused non-UTF-8 Certbot renewal file: {path}') from exc
+    if '\x00' in text:
+        raise HaError(f'Refused NUL byte in Certbot renewal file: {path}')
+    section = ''
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith('#'):
+            continue
+        if line.startswith('['):
+            if line == '[renewalparams]':
+                section = 'renewalparams'
+                continue
+            if line == '[[webroot_map]]':
+                section = 'webroot_map'
+                continue
+            raise HaError(f'Refused unsupported Certbot section in {path}')
+        key, sep, val = line.partition('=')
+        if not sep:
+            raise HaError(f'Refused malformed Certbot renewal line in {path}')
+        key = key.strip()
+        val = val.strip()
+        if any(q in key for q in ('"', "'", '\\')) or '..' in val or any(ord(c) < 0x20 for c in val):
+            raise HaError(f'Refused unsafe Certbot renewal directive in {path}')
+        if section == '':
+            if key not in LE_TOP_KEYS:
+                raise HaError(f'Refused unsupported Certbot key {key[:40]!r} in {path}')
+            if key != 'version' and not val.startswith('/etc/letsencrypt/'):
+                raise HaError(f'Refused unsafe Certbot path in {path}')
+            if not RE_LE_SAFE_VAL.fullmatch(val):
+                raise HaError(f'Refused unsafe Certbot value in {path}')
+        elif section == 'renewalparams':
+            kl = key.lower()
+            if (
+                'hook' in kl
+                or kl.startswith(('apache_', 'nginx_', 'manual_'))
+                or kl not in LE_RENEWAL_ALLOWED_KEYS
+            ):
+                raise HaError(f'Refused Certbot hook or unsafe directive {key[:40]!r} in {path}')
+            if kl.endswith('_credentials') and not (val.startswith('/etc/letsencrypt/') or val.startswith('/etc/aipbx/')):
+                raise HaError(f'Refused unsafe Certbot credentials path in {path}')
+            if not RE_LE_SAFE_VAL.fullmatch(val):
+                raise HaError(f'Refused unsafe Certbot renewal value in {path}')
+        elif section == 'webroot_map':
+            if not RE_LE_WEBROOT_DOMAIN.fullmatch(key) or not RE_LE_WEBROOT_PATH.fullmatch(val):
+                raise HaError(f'Refused unsafe Certbot webroot_map entry in {path}')
+        else:
+            raise HaError(f'Refused unsupported Certbot section in {path}')
+
+
+def _needs_content_inspection(path: str) -> bool:
+    return (
+        path.startswith('etc/asterisk/')
+        or (path.startswith('etc/letsencrypt/renewal/') and path.endswith('.conf'))
+        or path == 'etc/ai-pbx.env'
+    )
+
+
 def validate_tar_members(members, reader=None) -> list[tuple[tarfile.TarInfo, str]]:
     """Validate tar members against path traversal, escaping symlinks, devices, hardlinks, and #exec."""
     tar_obj = members if isinstance(members, tarfile.TarFile) else None
@@ -577,6 +662,9 @@ def validate_tar_members(members, reader=None) -> list[tuple[tarfile.TarInfo, st
                 raise HaError(f'Refused symlink for protected file: {path}')
             if '\x00' in member.linkname or member.linkname.startswith('/'):
                 raise HaError(f'Refused absolute symlink in HA archive: {path}')
+            if root == 'etc/letsencrypt':
+                if not RE_LE_LIVE_SYMLINK.fullmatch(path) or not RE_LE_ARCHIVE_TARGET.fullmatch(member.linkname):
+                    raise HaError(f'Refused unsafe letsencrypt symlink: {path} -> {member.linkname}')
             resolved = posixpath.normpath(posixpath.join(posixpath.dirname(path), member.linkname))
             if not (resolved == root or resolved.startswith(root + '/')):
                 raise HaError(f'Refused symlink escaping root {root}: {path} -> {member.linkname}')
@@ -587,7 +675,9 @@ def validate_tar_members(members, reader=None) -> list[tuple[tarfile.TarInfo, st
         if total_size > MAX_CONFIG_BYTES:
             raise HaError('Refused HA archive exceeding maximum size')
 
-        if member.isfile():
+        if member.isfile() and _needs_content_inspection(path):
+            if member.size > MAX_INSPECT_BYTES:
+                raise HaError(f'Refused oversized config file in HA archive: {path}')
             content: bytes | None = inline_data
             if content is None and hasattr(member, '_ha_data'):
                 content = getattr(member, '_ha_data')
@@ -595,13 +685,14 @@ def validate_tar_members(members, reader=None) -> list[tuple[tarfile.TarInfo, st
                 content = reader(member)
             if content is None and tar_obj is not None:
                 extracted = tar_obj.extractfile(member)
-                content = extracted.read() if extracted is not None else b''
+                content = extracted.read(MAX_INSPECT_BYTES + 1) if extracted is not None else b''
             if content is not None:
+                if len(content) > MAX_INSPECT_BYTES:
+                    raise HaError(f'Refused oversized config file in HA archive: {path}')
                 if path.startswith('etc/asterisk/') and EXEC_DIRECTIVE.search(content):
                     raise HaError(f'Refused #exec directive in {path}')
                 if path.startswith('etc/letsencrypt/renewal/') and path.endswith('.conf'):
-                    if CERTBOT_HOOK_DIRECTIVE.search(content):
-                        raise HaError(f'Refused Certbot hook directive in {path}')
+                    check_certbot_renewal(content, path)
                 if path == 'etc/ai-pbx.env':
                     check_env_text(content.decode('utf-8', 'strict'))
 
@@ -690,18 +781,19 @@ def render_keepalived_conf(cfg: dict) -> str:
 
 def render_boot_guard_unit() -> str:
     """Render systemd oneshot unit preventing split-brain when a downed primary reboots."""
+    before_units = ' '.join((*FENCED_STATIC_UNITS, 'cron.service'))
     return (
         f'{HA_MANAGED_UNIT_MARKER}\n'
         '[Unit]\n'
         'Description=AiPBX HA Boot Split-Brain Guard\n'
         'After=network-online.target ssh.service\n'
         'Wants=network-online.target\n'
-        'Before=asterisk.service aipbx-webhook-worker.service aipbx-call-events.service aipbx-agi.service aipbx-chat.service aipbx-signaling.service\n\n'
+        f'Before={before_units}\n\n'
         '[Service]\n'
         'Type=oneshot\n'
         'Environment=HOME=/root\n'
         'ExecStart=/usr/local/sbin/aipbx-ha boot-guard\n'
-        'TimeoutStartSec=30\n\n'
+        'TimeoutStartSec=90\n\n'
         '[Install]\n'
         'WantedBy=multi-user.target\n'
     )

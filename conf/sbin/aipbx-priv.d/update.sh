@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # aipbx-priv handler: update
 # System Update page: version check, manual updates, OS package upgrade, and scheduled policy.
 # Updates run in background systemd units (Apache may restart), sharing
@@ -10,8 +11,8 @@ priv_update_check_idle() {
        || systemctl is-active --quiet aipbx-auto-update.service; then
         die "an update is already running"
     fi
-    if ! flock -n /run/aipbx-update.lock true 2>/dev/null \
-       || ! flock -n /run/aipbx-auto-update.lock true 2>/dev/null; then
+    if ! priv_lock_check /run/aipbx-update.lock \
+       || ! priv_lock_check /run/aipbx-auto-update.lock; then
         die "an update is already running"
     fi
 }
@@ -68,6 +69,7 @@ priv_update() {
                         [[ -L "$ST" ]] && rm -f "$ST"
                         mv -f "$tmpf" "$ST"
                     }
+                    (umask 077; [ ! -L /run/aipbx-update.lock ] && : >> /run/aipbx-update.lock && chmod 0600 /run/aipbx-update.lock) || exit 1
                     exec 9>/run/aipbx-update.lock
                     if ! flock -n 9; then
                         write_st failed "another update is already running"

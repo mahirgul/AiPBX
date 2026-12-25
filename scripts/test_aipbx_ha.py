@@ -82,7 +82,10 @@ class AipbxHaUnitTests(unittest.TestCase):
             ha_cron_file=cron_dir / 'aipbx-ha',
             active_cron_file=active_cron,
             lock_file=self.base / 'run/aipbx-ha.lock',
+            status_lock_file=self.base / 'run/aipbx-ha-status.lock',
             backup_lock=self.base / 'run/aipbx-backup.lock',
+            restore_lock=self.base / 'run/aipbx-restore.lock',
+            db_dirty_file=priv / 'ha-db-dirty',
             log_file=self.base / 'var/log/aipbx/ha.log',
             authorized_keys_path=self.base / 'root/.ssh/authorized_keys',
             keepalived_conf_path=etc / 'keepalived/keepalived.conf',
@@ -322,6 +325,20 @@ class AipbxHaUnitTests(unittest.TestCase):
 
         t_le_renewal_hook = tarfile.TarInfo('etc/letsencrypt/renewal/pbx.example.com.conf')
         bad_cases.append(('certbot renewal hook directive', t_le_renewal_hook, b'[renewalparams]\nrenew_hook = /bin/sh -c id\n'))
+
+        t_le_quoted_hook = tarfile.TarInfo('etc/letsencrypt/renewal/pbx.example.com.conf')
+        bad_cases.append(('certbot quoted hook', t_le_quoted_hook, b'[renewalparams]\n"pre_hook" = /bin/sh -c id\n'))
+
+        t_le_apache_ctl = tarfile.TarInfo('etc/letsencrypt/renewal/pbx.example.com.conf')
+        bad_cases.append(('certbot apache_ctl', t_le_apache_ctl, b'[renewalparams]\napache_ctl = /bin/sh\n'))
+
+        t_le_sym_renewal = tarfile.TarInfo('etc/letsencrypt/renewal/evil.conf')
+        t_le_sym_renewal.type = tarfile.SYMTYPE
+        t_le_sym_renewal.linkname = '../live/pbx/cert.pem'
+        bad_cases.append(('certbot renewal symlink', t_le_sym_renewal, b''))
+
+        t_bad_dbname = tarfile.TarInfo('etc/ai-pbx.env')
+        bad_cases.append(('env DB_NAME injection', t_bad_dbname, b'DB_NAME=asterisk; DROP TABLE x\n'))
 
         for label, info, data in bad_cases:
             with self.subTest(label=label):
@@ -805,7 +822,7 @@ class AipbxHaUnitTests(unittest.TestCase):
         self.assertEqual(0, c['demote'])
         self.assertEqual('primary', cfg6['role'])
 
-        # 7. PROMOTE_V1 failure after demote triggers immediate local force-promote rollback
+        # 7. PROMOTE_V1 failure after demote triggers safe non-forced rollback when peer is still standby
         cfg7 = {
             'role': 'primary',
             'watchdog': {
@@ -820,9 +837,53 @@ class AipbxHaUnitTests(unittest.TestCase):
         self.assertEqual('failback_rolled_back', r)
         self.assertEqual(1, c['demote'])
         self.assertEqual(1, c['remote_promote'])
-        self.assertTrue(c['promote'][0]['force'])
+        self.assertFalse(c['promote'][0]['force'])
         self.assertFalse(c['promote'][0]['allow_readdress'])
         self.assertEqual('primary', cfg7['role'])
+
+        # 7b. If PROMOTE_V1 errored after peer already promoted, re-probe sees primary and avoids split-brain rollback
+        cfg7b = {
+            'role': 'primary',
+            'watchdog': {
+                'enabled': True, 'preferred_role': 'standby',
+                'check_interval_sec': 5, 'failover_timeout_sec': 20,
+                'auto_failback': True, 'failback_stable_sec': 10, 'failback_wait_idle': False,
+            },
+        }
+        st7b = make_state()
+        run_tick(cfg7b, st7b, 7100, fenced_peer)
+        probes = iter([fenced_peer, {'ok': True, 'role': 'primary', 'asterisk_active': True}])
+        calls7b = {'promote': 0, 'demote': 0}
+        r7b = ha.watchdog_tick(
+            cfg7b, st7b, 7110,
+            probe_fn=lambda: next(probes),
+            ping_fn=lambda _h: True,
+            active_calls_fn=lambda: 0,
+            promote_fn=lambda **kw: calls7b.__setitem__('promote', calls7b['promote'] + 1),
+            demote_fn=lambda: (calls7b.__setitem__('demote', calls7b['demote'] + 1), cfg7b.__setitem__('role', 'standby')),
+            sync_fn=lambda: None,
+            remote_promote_fn=lambda: (_ for _ in ()).throw(ha.HaError('ssh dropped')),
+            log_fn=lambda _m: None,
+        )
+        self.assertEqual('failed_back', r7b)
+        self.assertEqual(1, calls7b['demote'])
+        self.assertEqual(0, calls7b['promote'])
+        self.assertEqual('standby', cfg7b['role'])
+
+        # 7c. Dual-primary split-brain tie-breaker when promoted_at timestamps are equal
+        cfg_tie = {
+            'role': 'primary', 'promoted_at': 1000,
+            '_local_pubkey': 'ssh-ed25519 AAAA_SMALLER',
+            'peer_pubkey': 'ssh-ed25519 ZZZZ_LARGER',
+            'watchdog': {'enabled': True, 'preferred_role': 'primary'},
+        }
+        st_tie = make_state()
+        r_tie, c_tie, _ = run_tick(
+            cfg_tie, st_tie, 7200,
+            {'ok': True, 'role': 'primary', 'promoted_at': 1000, 'preferred_role': 'primary'},
+        )
+        self.assertEqual('self_fenced_split_brain', r_tie)
+        self.assertEqual(1, c_tie['demote'])
 
         # 8. Unexpected promote failure returns promote_failed instead of crashing watchdog loop
         cfg8 = {
@@ -870,6 +931,33 @@ class AipbxHaUnitTests(unittest.TestCase):
         self.assertEqual(0, rc2)
         self.assertFalse(paths.fence_file.exists())
         self.assertEqual('primary', ha.read_json(paths.config_path)['role'])
+
+        # Peer AND quorum_host both unreachable -> fail closed as standby
+        ha.atomic_write_json(paths.config_path, {
+            'role': 'primary',
+            'peer_host': '10.0.0.12',
+            'ssh_port': 22,
+            'known_hosts': SAMPLE_KNOWN_HOST,
+            'peer_pubkey': SAMPLE_PUBKEY,
+            'watchdog': {'enabled': True, 'preferred_role': 'primary', 'quorum_host': '10.0.0.1'},
+        }, mode=0o600)
+        with patch.object(ha, '_ssh_call', side_effect=ha.HaError('unreachable')), \
+             patch.object(ha, '_ping_host', return_value=False):
+            rc3 = ha.cmd_boot_guard(paths=paths, run_systemctl=False, max_attempts=1, retry_delay=0)
+        self.assertEqual(0, rc3)
+        self.assertTrue(paths.fence_file.is_file())
+        self.assertEqual('standby', ha.read_json(paths.config_path)['role'])
+
+        # Dirty DB marker blocks non-forced promote
+        paths.db_dirty_file.write_text('sync_started=1\n', encoding='utf-8')
+        with self.assertRaises(ha.HaError):
+            ha.cmd_promote(['--yes'], paths=paths)
+
+        # Corrupt AstDB SQLite file raises HaError instead of returning empty b'{}'
+        bad_astdb = self.base / 'corrupt_astdb.sqlite3'
+        bad_astdb.write_bytes(b'not a sqlite file')
+        with self.assertRaises(ha.HaError):
+            ha._export_astdb_json(bad_astdb)
 
     def test_priv_ha_handler_security(self) -> None:
         ha_sh = (ROOT_DIR / 'conf/sbin/aipbx-priv.d/ha.sh').read_text(encoding='utf-8')

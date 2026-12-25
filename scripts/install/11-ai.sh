@@ -179,7 +179,7 @@ if [[ -f "$AI_READY_MARK" ]]; then
         systemctl reset-failed aipbx-ai-setup.service >/dev/null 2>&1 || true
         systemd-run --quiet --collect --unit=aipbx-ai-setup \
             --description="AiPBX AI runtime: install" /usr/local/sbin/aipbx-ai-setup install \
-            && info "Local AI runtime is being updated in the background (/var/log/aipbx-ai-setup.log)"
+            && info "Local AI runtime is being updated in the background (/var/log/aipbx/ai-setup.log)"
         systemctl is-enabled --quiet aipbx-ai.service && systemctl restart aipbx-ai.service 2>/dev/null || true
     elif ! is_upgrade || systemctl is-enabled --quiet aipbx-ai.service; then
         # Upgrade: only a service the admin had running is restarted.
@@ -200,7 +200,7 @@ if systemctl is-active --quiet aipbx-ai.service; then
         [[ "$(curl -s -m 2 -o /dev/null -w '%{http_code}' http://127.0.0.1:8790/v1/health 2>/dev/null)" != 000 ]] && break
         sleep 0.5
     done
-    php -r "require '/var/www/html/src/asterisk_sync.php'; exit(syncAiApps() === false ? 1 : 0);" >/dev/null 2>&1 \
+    runuser -u www-data -- /usr/bin/php -r "define('AIPBX_NO_SESSION', true); require '/var/www/html/src/asterisk_sync.php'; exit(syncAiApps() === false ? 1 : 0);" >/dev/null 2>&1 \
         && ok "AI applications sent to the AI service" \
         || warn "AI applications could not be sent to the AI service — open the portal and apply the pending changes"
 fi

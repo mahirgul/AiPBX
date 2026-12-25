@@ -29,6 +29,7 @@ class ProxyPolicyTest(unittest.TestCase):
 
     def test_injection_and_invalid_prefixes_never_reach_apache(self):
         for value in ['127.0.0.1\nInclude /tmp/evil', "127.0.0.1' || true", '0.0.0.0/no',
+                      '0.0.0.0/0', '::/0',
                       '127.0.0.1/255.255.255.0', '::1/129', 'fe80::1%eth0', '127.0.0.1/33',
                       '127.0.0.1/-1', '1.2.3.4 ' * 129, 'x' * 8193]:
             with self.subTest(value=value), self.assertRaises(ValueError):

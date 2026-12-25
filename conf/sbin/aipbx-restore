@@ -44,7 +44,7 @@ migrator_env_get() {
     fi
 }
 DEST="$(env_get AIPBX_BACKUP_DIR)"; DEST="${DEST:-/var/backups/aipbx-daily}"
-DB_NAME="$(env_get DB_NAME)"; [[ "$DB_NAME" =~ ^[A-Za-z0-9_]+$ ]] || DB_NAME=asterisk
+DB_NAME="$(env_get DB_NAME)"; [[ "$DB_NAME" =~ ^[A-Za-z0-9_]{1,64}$ ]] || DB_NAME=asterisk
 
 /usr/local/sbin/aipbx-log-init restore || exit 1
 /usr/local/sbin/aipbx-system-state prepare || exit 1
@@ -65,32 +65,100 @@ status() {  # state step
 # check-backup DIR UNTRUSTED       the dump is complete, config.tgz holds only what it may
 # extract-config DIR UNTRUSTED     config.tgz to /
 py() { python3 -I - "$@" <<'PY'
-import grp, gzip, os, pwd, re, shutil, stat, sys, tarfile, tempfile
+import grp, gzip, os, pwd, re, secrets, shutil, stat, sys, tarfile, tempfile
 
 ROOTS = ('etc/asterisk', 'var/lib/asterisk/sounds/custom', 'var/lib/asterisk/moh/custom',
          'etc/letsencrypt', 'var/lib/aipbx/plugins', 'etc/ssl/aipbx', 'etc/aipbx', 'var/lib/aipbx-vpn')
 FILES = ('etc/ai-pbx.env', 'var/lib/aipbx/settings.key', 'etc/ai-pbx-migrator.env')
 MAX_CONFIG = 20 * 1024 ** 3
 MAX_DUMP = 200 * 1024 ** 3
+MAX_INSPECT_BYTES = 16 * 1024 * 1024
 # Values that cannot leave their place in a generated Apache, nginx or systemd file. A
 # generated password may hold more characters, but nothing a shell or a config file treats
 # as special; a display name may hold spaces.
-ENV_VALUE = re.compile(r'^[A-Za-z0-9._@:/+=,%~-]*$')
-ENV_USER_KEY = re.compile(r'^(DB_USER|MIGRATOR_DB_USER)$')
-ENV_USER_VALUE = re.compile(r'^[A-Za-z0-9_]{1,32}$')
+ENV_VALUE = re.compile(r'^[A-Za-z0-9._@:/+=,%~-]*\Z')
+ENV_DB_NAME_VALUE = re.compile(r'^[A-Za-z0-9_]{1,64}\Z')
+ENV_USER_KEY = re.compile(r'^(DB_USER|MIGRATOR_DB_USER)\Z')
+ENV_USER_VALUE = re.compile(r'^[A-Za-z0-9_]{1,32}\Z')
 RESERVED_DB_USERS = {'root', 'admin', 'mysql', 'mariadb.sys', 'debian-sys-maint', 'asterisk_odbc', 'asterisk'}
 ENV_SECRET_KEY = re.compile(r'(PASS|SECRET|TOKEN|KEY)')
-ENV_SECRET_VALUE = re.compile(r'^[A-Za-z0-9._@:/+=,%~!^*#?-]*$')
-ENV_NAME_KEY = re.compile(r'_NAME$')
-ENV_NAME_VALUE = re.compile(r'^[^\x00-\x1f`$"\'\\;<>|&{}()\[\]]*$')
-ENV_KEY = re.compile(r'^[A-Z][A-Z0-9_]{0,63}$')
+ENV_SECRET_VALUE = re.compile(r'^[A-Za-z0-9._@:/+=,%~!^*#?-]*\Z')
+ENV_NAME_KEY = re.compile(r'_NAME\Z')
+ENV_NAME_VALUE = re.compile(r'^[^\x00-\x1f`$"\'\\;<>|&{}()\[\]]*\Z')
+ENV_KEY = re.compile(r'^[A-Z][A-Z0-9_]{0,63}\Z')
 EXEC_DIRECTIVE = re.compile(rb'^[ \t]*#[ \t]*(?:try)?exec\b', re.M | re.I)
-CERTBOT_HOOK_DIRECTIVE = re.compile(rb'^[ \t]*(?:pre|post|deploy|renew|manual_auth|manual_cleanup)_hook[ \t]*=', re.M | re.I)
+RE_LE_LIVE_SYMLINK = re.compile(r'^etc/letsencrypt/live/[A-Za-z0-9._-]+/(?:cert|chain|fullchain|privkey)\.pem\Z')
+RE_LE_ARCHIVE_TARGET = re.compile(r'^\.\./\.\./archive/[A-Za-z0-9._-]+/(?:cert|chain|fullchain|privkey)[0-9]*\.pem\Z')
+LE_TOP_KEYS = {'version', 'archive_dir', 'cert', 'privkey', 'chain', 'fullchain'}
+LE_RENEWAL_ALLOWED_KEYS = {
+    'account', 'authenticator', 'installer', 'server', 'key_type', 'elliptic_curve',
+    'rsa_key_size', 'webroot_path', 'pref_challs', 'preferred_challenges',
+    'preferred_chain', 'reuse_key', 'must_staple', 'issuance_timeout',
+    'cert_name', 'domains', 'email', 'agree_tos', 'non_interactive', 'quiet',
+    'renew_by_default', 'force_renewal', 'http01_port', 'http01_address',
+    'max_log_backups', 'dns_cloudflare_credentials', 'dns_cloudflare_propagation_seconds',
+}
+RE_LE_SAFE_VAL = re.compile(r'^[A-Za-z0-9._@:/,=+\-\s]*\Z')
+RE_LE_WEBROOT_DOMAIN = re.compile(r'^[A-Za-z0-9.*_-]{1,253}\Z')
+RE_LE_WEBROOT_PATH = re.compile(r'^/(?:var/www|var/lib/letsencrypt|etc/letsencrypt)[A-Za-z0-9._/-]*\Z')
 
 
 def die(msg):
     print(msg, file=sys.stderr)
     sys.exit(1)
+
+
+def check_certbot_renewal(data, path):
+    try:
+        text = data.decode('utf-8', 'strict')
+    except UnicodeDecodeError:
+        die(f'refused: non-UTF-8 certbot renewal file {path}')
+    if '\x00' in text:
+        die(f'refused: NUL byte in {path}')
+    section = ''
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith('#'):
+            continue
+        if line.startswith('['):
+            if line == '[renewalparams]':
+                section = 'renewalparams'
+                continue
+            if line == '[[webroot_map]]':
+                section = 'webroot_map'
+                continue
+            die(f'refused: unsupported certbot section in {path}')
+        key, sep, val = line.partition('=')
+        if not sep:
+            die(f'refused: malformed certbot renewal line in {path}')
+        key = key.strip()
+        val = val.strip()
+        if any(q in key for q in ('"', "'", '\\')) or '..' in val or any(ord(c) < 0x20 for c in val):
+            die(f'refused: unsafe certbot renewal directive in {path}')
+        if section == '':
+            if key not in LE_TOP_KEYS:
+                die(f'refused: unsupported certbot key {key[:40]!r} in {path}')
+            if key != 'version' and not val.startswith('/etc/letsencrypt/'):
+                die(f'refused: unsafe certbot path in {path}')
+            if not RE_LE_SAFE_VAL.fullmatch(val):
+                die(f'refused: unsafe certbot value in {path}')
+        elif section == 'renewalparams':
+            kl = key.lower()
+            if (
+                'hook' in kl
+                or kl.startswith(('apache_', 'nginx_', 'manual_'))
+                or kl not in LE_RENEWAL_ALLOWED_KEYS
+            ):
+                die(f'refused: certbot directive {key[:40]!r} not allowed in {path}')
+            if kl.endswith('_credentials') and not (val.startswith('/etc/letsencrypt/') or val.startswith('/etc/aipbx/')):
+                die(f'refused: unsafe certbot credentials path in {path}')
+            if not RE_LE_SAFE_VAL.fullmatch(val):
+                die(f'refused: unsafe certbot renewal value in {path}')
+        elif section == 'webroot_map':
+            if not RE_LE_WEBROOT_DOMAIN.fullmatch(key) or not RE_LE_WEBROOT_PATH.fullmatch(val):
+                die(f'refused: unsafe certbot webroot_map entry in {path}')
+        else:
+            die(f'refused: unsupported certbot section in {path}')
 
 
 def root_of(path):
@@ -145,6 +213,9 @@ def members(tar):
         if m.issym():
             if root in FILES:
                 die(f'refused: symlink not allowed for {path}')
+            if root == 'etc/letsencrypt':
+                if not RE_LE_LIVE_SYMLINK.fullmatch(path) or not RE_LE_ARCHIVE_TARGET.fullmatch(m.linkname):
+                    die(f'refused: unsafe letsencrypt symlink {path} -> {m.linkname}')
             target = os.path.normpath(os.path.join(os.path.dirname(path), m.linkname))
             if m.linkname.startswith('/') or not (target == root or target.startswith(root + '/')):
                 die(f'refused: link {path} leads out of its folder')
@@ -163,7 +234,9 @@ def check_env(data):
         key = key.strip()
         if len(value) >= 2 and value[0] == value[-1] and value[0] in '"\'':
             value = value[1:-1]
-        if ENV_USER_KEY.match(key):
+        if key == 'DB_NAME':
+            allowed = ENV_DB_NAME_VALUE
+        elif ENV_USER_KEY.match(key):
             allowed = ENV_USER_VALUE
             if value.lower() in RESERVED_DB_USERS:
                 die(f'refused: reserved database user name {value[:40]!r}')
@@ -175,6 +248,18 @@ def check_env(data):
             allowed = ENV_VALUE
         if not sep or not ENV_KEY.match(key) or not allowed.match(value):
             die(f'refused: environment file, line of {key[:40]!r}')
+
+
+def _read_bounded(tar, m, path):
+    if m.size > MAX_INSPECT_BYTES:
+        die(f'refused: config file too large to inspect: {path}')
+    src = tar.extractfile(m)
+    if src is None:
+        return b''
+    data = src.read(MAX_INSPECT_BYTES + 1)
+    if len(data) > MAX_INSPECT_BYTES:
+        die(f'refused: config file too large to inspect: {path}')
+    return data
 
 
 def check_backup(folder, untrusted):
@@ -200,20 +285,19 @@ def check_backup(folder, untrusted):
                 if not untrusted or not m.isfile():
                     continue
                 if path in ('etc/ai-pbx.env', 'etc/ai-pbx-migrator.env'):
-                    check_env(tar.extractfile(m).read())
+                    check_env(_read_bounded(tar, m, path))
                 elif path.startswith('etc/asterisk/'):
-                    if EXEC_DIRECTIVE.search(tar.extractfile(m).read()):
+                    if EXEC_DIRECTIVE.search(_read_bounded(tar, m, path)):
                         die(f'refused: file directive in {path}')
                 elif path.startswith('etc/letsencrypt/renewal/') and path.endswith('.conf'):
-                    if CERTBOT_HOOK_DIRECTIVE.search(tar.extractfile(m).read()):
-                        die(f'refused: certbot hook directive in {path}')
+                    check_certbot_renewal(_read_bounded(tar, m, path), path)
     except (OSError, EOFError, tarfile.TarError) as e:
         die(f'refused: config.tgz: {e}')
 
 
 def preserve_runtime_db(uploaded, current):
     required = ('DB_USER', 'DB_PASS')
-    protected = ('DB_USER', 'DB_PASS', 'ODBC_DB_PASS', 'AMI_USER', 'AMI_PASS')
+    protected = ('DB_NAME', 'DB_USER', 'DB_PASS', 'ODBC_DB_PASS', 'AMI_USER', 'AMI_PASS')
     dangerous_exact = {
         'AIPBX_BACKUP_COPY_TO', 'AIPBX_BACKUP_DIR', 'GS_BINARY',
         'SYNC_QUEUE_LOGS_SCRIPT', 'PATH', 'PYTHONPATH', 'PYTHONHOME',
@@ -243,7 +327,128 @@ def preserve_runtime_db(uploaded, current):
     return '\n'.join(lines) + '\n'
 
 
+def _lookup_ids():
+    ids = {'root': (0, 0), 'asterisk': (0, 0), 'www-data': (0, 0)}
+    for name in ('asterisk', 'www-data'):
+        try:
+            ids[name] = (pwd.getpwnam(name).pw_uid, grp.getgrnam(name).gr_gid)
+        except KeyError:
+            pass
+    return ids
+
+
+def _policy_for(path, member_mode, ids):
+    root = root_of(path)
+    ast_uid, ast_gid = ids['asterisk']
+    www_uid, www_gid = ids['www-data']
+    safe_mode = (member_mode & 0o755)
+    if path == 'var/lib/aipbx/settings.key':
+        return www_uid, www_gid, 0o600, 0o750
+    if path == 'etc/ai-pbx.env':
+        return 0, ast_gid, 0o640, 0o755
+    if path == 'etc/ai-pbx-migrator.env':
+        return 0, 0, 0o600, 0o755
+    if root == 'etc/asterisk':
+        if path == 'etc/asterisk/keys' or path.startswith('etc/asterisk/keys/'):
+            return 0, ast_gid, 0o640, 0o750
+        return ast_uid, ast_gid, 0o640, 0o750
+    if root == 'etc/letsencrypt':
+        fmode = 0o600 if ('privkey' in os.path.basename(path) or path.startswith('etc/letsencrypt/accounts/')) else (safe_mode & 0o644 or 0o644)
+        return 0, 0, fmode, 0o755
+    if root == 'etc/ssl/aipbx':
+        fmode = 0o600 if path.endswith('.key') else 0o644
+        return 0, 0, fmode, 0o755
+    if root == 'etc/aipbx':
+        return 0, www_gid, 0o640, 0o750
+    if root == 'var/lib/aipbx/plugins':
+        fmode = (safe_mode & 0o750) or 0o640
+        return 0, www_gid, fmode, 0o750
+    if root == 'var/lib/aipbx-vpn':
+        return 0, 0, 0o600, 0o700
+    if root in ('var/lib/asterisk/sounds/custom', 'var/lib/asterisk/moh/custom'):
+        return ast_uid, ast_gid, 0o644, 0o755
+    return 0, 0, 0o640, 0o750
+
+
+def _open_parent_dir_fd(path, dir_mode):
+    parts = path.split('/')
+    cur_fd = os.open('/', os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for seg in parts[:-1]:
+            try:
+                next_fd = os.open(seg, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=cur_fd)
+            except FileNotFoundError:
+                os.mkdir(seg, dir_mode, dir_fd=cur_fd)
+                next_fd = os.open(seg, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=cur_fd)
+            os.close(cur_fd)
+            cur_fd = next_fd
+        return cur_fd, parts[-1]
+    except BaseException:
+        os.close(cur_fd)
+        raise
+
+
+def _safe_extract_member(tar, m, path, ids):
+    uid, gid, fmode, dmode = _policy_for(path, m.mode, ids)
+    parent_fd, leaf = _open_parent_dir_fd(path, dmode)
+    try:
+        if m.isdir():
+            try:
+                st = os.stat(leaf, dir_fd=parent_fd, follow_symlinks=False)
+                if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+                    die(f'refused: {path} target is not a safe directory')
+            except FileNotFoundError:
+                os.mkdir(leaf, dmode, dir_fd=parent_fd)
+            dfd = os.open(leaf, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd)
+            try:
+                if os.geteuid() == 0:
+                    os.fchown(dfd, uid, gid)
+                os.fchmod(dfd, dmode)
+            finally:
+                os.close(dfd)
+            return
+        if m.issym():
+            try:
+                st = os.stat(leaf, dir_fd=parent_fd, follow_symlinks=False)
+                if stat.S_ISDIR(st.st_mode):
+                    die(f'refused: cannot replace directory {path} with symlink')
+                os.unlink(leaf, dir_fd=parent_fd)
+            except FileNotFoundError:
+                pass
+            os.symlink(m.linkname, leaf, dir_fd=parent_fd)
+            return
+        if m.isfile():
+            try:
+                st = os.stat(leaf, dir_fd=parent_fd, follow_symlinks=False)
+                if stat.S_ISLNK(st.st_mode) or stat.S_ISDIR(st.st_mode):
+                    die(f'refused: {path} target is an existing symlink or directory')
+            except FileNotFoundError:
+                pass
+            src = tar.extractfile(m)
+            if src is None:
+                die(f'refused: could not read {path}')
+            tmp = f'.aipbx-restore-{secrets.token_hex(8)}'
+            tfd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=parent_fd)
+            try:
+                with src, os.fdopen(tfd, 'wb') as out:
+                    shutil.copyfileobj(src, out, 1024 * 1024)
+                    out.flush()
+                    os.fsync(out.fileno())
+                    if os.geteuid() == 0:
+                        os.fchown(out.fileno(), uid, gid)
+                    os.fchmod(out.fileno(), fmode)
+                os.replace(tmp, leaf, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
+            finally:
+                try:
+                    os.unlink(tmp, dir_fd=parent_fd)
+                except FileNotFoundError:
+                    pass
+    finally:
+        os.close(parent_fd)
+
+
 def extract_config(folder, untrusted):
+    ids = _lookup_ids()
     with tarfile.open(os.path.join(folder, 'config.tgz'), 'r:gz') as tar:
         for m, path in members(tar):
             if untrusted and path in (
@@ -258,7 +463,7 @@ def extract_config(folder, untrusted):
                 if not m.isfile():
                     continue
                 with open('/etc/ai-pbx.env', encoding='utf-8') as current:
-                    merged = preserve_runtime_db(tar.extractfile(m).read().decode('utf-8'), current.read())
+                    merged = preserve_runtime_db(_read_bounded(tar, m, path).decode('utf-8'), current.read())
                 temporary = None
                 try:
                     with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir='/etc',
@@ -278,43 +483,8 @@ def extract_config(folder, untrusted):
             if untrusted and (path == 'var/lib/aipbx-vpn' or path.startswith('var/lib/aipbx-vpn/')):
                 continue
             if m.isfile() and path.startswith('etc/letsencrypt/renewal/') and path.endswith('.conf'):
-                if CERTBOT_HOOK_DIRECTIVE.search(tar.extractfile(m).read()):
-                    die(f'refused: certbot hook directive in {path}')
-            root = root_of(path)
-            target = '/' + path
-            parent = os.path.realpath(os.path.dirname(target))
-            if path == root and m.isdir():
-                expected_parent = os.path.realpath(os.path.dirname('/' + root))
-                if parent != expected_parent:
-                    die(f'refused: {path} would land outside its folder')
-            else:
-                allowed = os.path.realpath(os.path.dirname('/' + root) if root in FILES else '/' + root)
-                if not (parent == allowed or parent.startswith(allowed + os.sep)):
-                    die(f'refused: {path} would land outside its folder')
-            ancestor = ''
-            for part in path.split('/')[:-1]:
-                ancestor += '/' + part
-                if os.path.islink(ancestor):
-                    die(f'refused: {path} traverses symlink {ancestor}')
-            if not m.issym() and os.path.islink(target):
-                die(f'refused: {path} target is an existing symlink')
-            m.name = path
-            tar.extract(m, '/', filter='tar')
-            if m.isfile() and path.startswith('etc/letsencrypt/'):
-                st = os.lstat(target)
-                if not stat.S_ISLNK(st.st_mode) and stat.S_ISREG(st.st_mode):
-                    os.chmod(target, stat.S_IMODE(st.st_mode) & ~0o111)
-            if path == 'var/lib/aipbx/settings.key':
-                if m.isfile() and not os.path.islink('/var/lib/aipbx/settings.key'):
-                    try:
-                        os.chmod('/var/lib/aipbx/settings.key', 0o600)
-                        os.lchown(
-                            '/var/lib/aipbx/settings.key',
-                            pwd.getpwnam('www-data').pw_uid,
-                            grp.getgrnam('www-data').gr_gid,
-                        )
-                    except (OSError, LookupError):
-                        pass
+                check_certbot_renewal(_read_bounded(tar, m, path), path)
+            _safe_extract_member(tar, m, path, ids)
 
 
 def check_archive(archive, out):
@@ -388,7 +558,9 @@ if [[ "${1:-}" == "--import" ]]; then
         "$STORAGE" decrypt "$FILE" "$IMPORT_TMP/archive.tar.gz" || exit 1
         FILE="$IMPORT_TMP/archive.tar.gz"
     fi
+    [[ ! -L /run/aipbx-import.lock ]] || { echo "unsafe import lock" >&2; exit 1; }
     exec 7>/run/aipbx-import.lock
+    chmod 0600 /run/aipbx-import.lock 2>/dev/null || true
     flock -n 7 || { echo "another archive is being imported" >&2; exit 3; }
     mkdir -p "$DEST" || exit 1
     STAMP="$(date +%Y%m%d-%H%M)"; OUT_NAME="aipbx-$STAMP-upload"
@@ -436,7 +608,9 @@ DIR="$DEST/$NAME"
 
 fail() { log "FAILED: $1"; status failed "$1"; exit 1; }
 
+[[ ! -L /run/aipbx-restore.lock ]] || { echo "unsafe restore lock" >&2; exit 1; }
 exec 9>/run/aipbx-restore.lock
+chmod 0600 /run/aipbx-restore.lock 2>/dev/null || true
 flock -n 9 || { echo "a restore is already running" >&2; exit 3; }
 
 status running "Checking the backup"
@@ -480,7 +654,7 @@ SAFETY="$DEST/$SAFETY_NAME"
 log "Safety backup: $SAFETY"
 
 import_uploaded_dump() {  # dump
-    local user pass cnf status
+    local user pass cnf status esc_user esc_pass
     user="$(migrator_env_get MIGRATOR_DB_USER)"; pass="$(migrator_env_get MIGRATOR_DB_PASS)"
     if [[ -z "$user" || -z "$pass" ]]; then
         log "No migration user configured in migrator env file: an uploaded dump is not run as root"
@@ -490,14 +664,26 @@ import_uploaded_dump() {  # dump
         log "Invalid database migrator user name in migrator env file: $user"
         return 1
     fi
-    cnf="$(mktemp)"  # mode 600
-    printf '[client]\nuser="%s"\npassword="%s"\n' "$user" "$pass" > "$cnf"
+    case "${user,,}" in
+        root|admin|mysql|mariadb.sys|debian-sys-maint|asterisk_odbc|asterisk)
+            log "Reserved database migrator user refused: $user"
+            return 1
+            ;;
+    esac
+    cnf="$(mktemp /var/lib/aipbx-system/private/.restore-mycnf.XXXXXX)" || return 1
+    chmod 0600 "$cnf"
+    esc_user="${user//\\/\\\\}"; esc_user="${esc_user//\"/\\\"}"
+    esc_pass="${pass//\\/\\\\}"; esc_pass="${esc_pass//\"/\\\"}"
+    printf '[client]\nuser="%s"\npassword="%s"\n' "$esc_user" "$esc_pass" > "$cnf"
     # Every DEFINER goes (views, triggers, events, routines): the object then belongs
     # to this user. A dump cannot name root, and the migrator may not set another user.
-    zcat "$1" | sed -E -e '/^\/\*!50013 DEFINER=.* SQL SECURITY (DEFINER|INVOKER) \*\/$/d' \
-            -e 's#/\*!50(017|020|117) DEFINER=[^*]*\*/ ?##g' \
-            -e 's#^CREATE DEFINER=`[^`]*`@`[^`]*` #CREATE #' \
-        | mysql --defaults-extra-file="$cnf" --binary-mode --one-database "$DB_NAME" 2>>"$LOG_FILE"
+    (
+        trap 'rm -f "$cnf"' EXIT
+        zcat "$1" | sed -E -e '/^\/\*!50013 DEFINER=.* SQL SECURITY (DEFINER|INVOKER) \*\/$/d' \
+                -e 's#/\*!50(017|020|117) DEFINER=[^*]*\*/ ?##g' \
+                -e 's#^CREATE DEFINER=`[^`]*`@`[^`]*` #CREATE #' \
+            | mysql --defaults-extra-file="$cnf" --binary-mode --one-database -- "$DB_NAME" 2>>"$LOG_FILE"
+    )
     status=$?
     rm -f "$cnf"
     return "$status"
@@ -508,9 +694,9 @@ import_db() {  # folder [uploaded]
     if [[ "${2:-}" == uploaded ]]; then
         import_uploaded_dump "$1/db.sql.gz" || return 1
     else
-        zcat "$1/db.sql.gz" | mysql --binary-mode --one-database "$DB_NAME" 2>>"$LOG_FILE" || return 1
+        zcat "$1/db.sql.gz" | mysql --binary-mode --one-database -- "$DB_NAME" 2>>"$LOG_FILE" || return 1
     fi
-    [[ "$(mysql -N "$DB_NAME" -e 'SELECT COUNT(*) FROM sys_users' 2>>"$LOG_FILE")" =~ ^[1-9] ]]
+    [[ "$(mysql -N -- "$DB_NAME" -e 'SELECT COUNT(*) FROM sys_users' 2>>"$LOG_FILE")" =~ ^[1-9] ]]
 }
 
 reapply() {

@@ -123,8 +123,14 @@ do_deploy() {
     openssl x509 -noout -in "$crt" 2>/dev/null || die "not a certificate: $crt"
     key_matches "$crt" "$key" || die "the private key does not belong to the certificate"
 
-    # Every step is checked: a failed copy used to end in "OK" anyway.
-    mkdir -p "$TLS_DIR" /etc/coturn /etc/asterisk/keys || die "cannot create the certificate folders"
+    # Enforce root-owned non-symlink key directories and deploy atomically with
+    # final owner+mode in one step (no separate symlink-following chown).
+    local dir_spec d grp mode
+    for dir_spec in "$TLS_DIR:root:0755" "/etc/coturn:turnserver:0750" "/etc/asterisk/keys:asterisk:0750"; do
+        IFS=: read -r d grp mode <<< "$dir_spec"
+        [ ! -L "$d" ] || die "unsafe symlink directory: $d"
+        install -d -o root -g "$grp" -m "$mode" "$d" || die "cannot prepare $d"
+    done
     # Copy to a temporary name first so a reader never sees a half-written pair.
     install -o root -g root -m 0644 "$crt" "$ACTIVE_CRT.new" \
         && install -o root -g root -m 0600 "$key" "$ACTIVE_KEY.new" \
@@ -135,15 +141,19 @@ do_deploy() {
     # coturn runs as "turnserver" and Asterisk as "asterisk": they read copies.
     # The whole chain goes to coturn: Let's Encrypt's chain needs its
     # cross-signs for clients that do not trust the newer roots yet.
-    install -m 0644 "$crt" /etc/coturn/aipbx.crt \
-        && install -m 0640 "$key" /etc/coturn/aipbx.key \
+    local turn_owner=root ast_owner=root
+    id -u turnserver >/dev/null 2>&1 && turn_owner=turnserver
+    id -u asterisk >/dev/null 2>&1 && ast_owner=asterisk
+    install -o "$turn_owner" -g "$turn_owner" -m 0644 "$crt" /etc/coturn/aipbx.crt.new \
+        && install -o "$turn_owner" -g "$turn_owner" -m 0600 "$key" /etc/coturn/aipbx.key.new \
+        && mv -f /etc/coturn/aipbx.crt.new /etc/coturn/aipbx.crt \
+        && mv -f /etc/coturn/aipbx.key.new /etc/coturn/aipbx.key \
         || die "could not copy the certificate for coturn"
-    chown turnserver:turnserver /etc/coturn/aipbx.crt /etc/coturn/aipbx.key 2>/dev/null || true
-    install -m 0640 "$crt" /etc/asterisk/keys/fullchain.pem \
-        && install -m 0600 "$key" /etc/asterisk/keys/privkey.pem \
+    install -o "$ast_owner" -g "$ast_owner" -m 0640 "$crt" /etc/asterisk/keys/fullchain.pem.new \
+        && install -o "$ast_owner" -g root -m 0600 "$key" /etc/asterisk/keys/privkey.pem.new \
+        && mv -f /etc/asterisk/keys/fullchain.pem.new /etc/asterisk/keys/fullchain.pem \
+        && mv -f /etc/asterisk/keys/privkey.pem.new /etc/asterisk/keys/privkey.pem \
         || die "could not copy the certificate for Asterisk"
-    chown asterisk:asterisk /etc/asterisk/keys/fullchain.pem 2>/dev/null || true
-    chown asterisk:root /etc/asterisk/keys/privkey.pem 2>/dev/null || true
 
     { echo "$mode" > "$MODE_FILE" && chmod 644 "$MODE_FILE"; } || die "could not write $MODE_FILE"
     [ "$reload" = 1 ] && reload_services
@@ -154,7 +164,7 @@ le_live() { echo "/etc/letsencrypt/live/$1"; }
 
 # Reads a staged file without following symlinks (the stage is web-writable).
 read_staged() {
-    local src="$1" dst="$2" max="$3"
+    local src="$1" dst="$2"
     local kind
     case "$src" in
         "$STAGE_DIR/cert.pem") kind=cert ;;
@@ -187,14 +197,27 @@ region_names() {
     done
 }
 
+# Returns 0 if $name is a single-label subdomain already covered by *.$base.
+covered_by_wildcard() {
+    local base="$1" name="$2"
+    [[ "$name" == *."$base" && "${name%."$base"}" != *.* ]]
+}
+
 # certbot arguments that add the region names the certificate of $d lacks, made the way that
 # certificate was made (its renewal file); nothing when none is missing. A renewal keeps a
 # certificate's names, so a name added to a region later arrives only this way.
 expand_args() {
-    local d="$1" conf="/etc/letsencrypt/renewal/$1.conf" have regions=() missing=() extra auth
+    local d="$1" conf="/etc/letsencrypt/renewal/$1.conf" have has_wc=0 regions=() filtered=() missing=() extra auth
     have=$(openssl x509 -in "$(le_live "$d")/cert.pem" -noout -ext subjectAltName 2>/dev/null | tr ',' '\n' | sed -n 's/^ *DNS://p')
+    grep -qxF "*.$d" <<<"$have" && has_wc=1
     mapfile -t regions < <(region_names "$d")
-    for extra in "${regions[@]}"; do grep -qxF "$extra" <<<"$have" || missing+=("$extra"); done
+    for extra in "${regions[@]}"; do
+        if [ "$has_wc" = 1 ] && covered_by_wildcard "$d" "$extra"; then
+            continue
+        fi
+        filtered+=("$extra")
+        grep -qxF "$extra" <<<"$have" || missing+=("$extra")
+    done
     [ ${#missing[@]} -gt 0 ] || return 0
     local args=(certonly --non-interactive --agree-tos --renew-with-new-domains --cert-name "$d")
     auth=$(sed -n 's/^authenticator = //p' "$conf")
@@ -205,8 +228,8 @@ expand_args() {
         *) echo "aipbx-cert: ${missing[*]} cannot be added, the certificate was made with '$auth'" >&2; return 0 ;;
     esac
     args+=(-d "$d")
-    grep -qxF "*.$d" <<<"$have" && args+=(-d "*.$d")
-    for extra in "${regions[@]}"; do args+=(-d "$extra"); done
+    [ "$has_wc" = 1 ] && args+=(-d "*.$d")
+    for extra in "${filtered[@]}"; do args+=(-d "$extra"); done
     printf '%s\n' "${args[@]}"
 }
 
@@ -242,13 +265,17 @@ do_letsencrypt() {
             CF_TMP="$(mktemp -d)" || exit 1
             trap 'rm -rf "${CF_TMP:-}"' EXIT
             local tmp="$CF_TMP"
-            read_staged "$STAGE_DIR/cloudflare.ini" "$tmp/cloudflare.ini" 1024
-            # The portal removes its own staging files after this command.
-            if ! grep -qE '^[[:space:]]*dns_cloudflare_api_token[[:space:]]*=[[:space:]]*[A-Za-z0-9_-]{20,100}[[:space:]]*$' "$tmp/cloudflare.ini"; then
+            read_staged "$STAGE_DIR/cloudflare.ini" "$tmp/cloudflare.ini"
+            # Reject any extra directives, comments, or control characters; install atomically.
+            if grep -vE '^[[:space:]]*$|^[[:space:]]*dns_cloudflare_api_token[[:space:]]*=[[:space:]]*[A-Za-z0-9_-]{20,100}[[:space:]]*$' "$tmp/cloudflare.ini" | grep -q . \
+               || [ "$(grep -cE '^[[:space:]]*dns_cloudflare_api_token[[:space:]]*=' "$tmp/cloudflare.ini")" -ne 1 ]; then
                 rm -rf "$tmp"
                 die "invalid Cloudflare API token format in staged credentials"
             fi
-            install -o root -g root -m 0600 "$tmp/cloudflare.ini" "$cf_cred"
+            [ ! -L "$cf_cred" ] || { rm -rf "$tmp"; die "unsafe symlink: $cf_cred"; }
+            install -o root -g root -m 0600 "$tmp/cloudflare.ini" "$cf_cred.new" \
+                && mv -f "$cf_cred.new" "$cf_cred" \
+                || { rm -rf "$tmp" "$cf_cred.new"; die "could not install $cf_cred"; }
             rm -rf "$tmp"
         elif [ ! -r "$cf_cred" ]; then
             die "Cloudflare credentials not found (expected staged credentials or $cf_cred)"
@@ -264,7 +291,12 @@ do_letsencrypt() {
         args+=(-d "$d" --cert-name "$d")
     fi
     local extra
-    for extra in $(region_names "$d"); do args+=(-d "$extra"); done
+    for extra in $(region_names "$d"); do
+        if [ "$wildcard" = 1 ] && covered_by_wildcard "$d" "$extra"; then
+            continue
+        fi
+        args+=(-d "$extra")
+    done
 
     if [ -n "$email" ]; then args+=(--email "$email"); else args+=(--register-unsafely-without-email); fi
 
@@ -342,8 +374,8 @@ do_custom() {
     CUSTOM_TMP="$(mktemp -d)" || exit 1
     trap 'rm -rf "${CUSTOM_TMP:-}"' EXIT
     local tmp="$CUSTOM_TMP"
-    read_staged "$STAGE_DIR/cert.pem" "$tmp/cert.pem" 65536
-    read_staged "$STAGE_DIR/key.pem" "$tmp/key.pem" 16384
+    read_staged "$STAGE_DIR/cert.pem" "$tmp/cert.pem"
+    read_staged "$STAGE_DIR/key.pem" "$tmp/key.pem"
     # The portal removes staging files; root never unlinks through that directory.
 
     # Nothing but certificates in the chain file, nothing but one key in the key file.
@@ -376,15 +408,28 @@ do_selfsigned() {
     if [ "$fresh" = 0 ]; then
         mkdir -p "$TLS_DIR"
         # Browsers ignore the CN and only look at subjectAltName.
-        san="DNS:${d}"
+        if [[ "$d" =~ ^[0-9.]+$ ]]; then
+            san="IP:$d"
+        else
+            san="DNS:${d}"
+        fi
         for n in $(extra_names); do [ "$n" = "$d" ] || san="$san,DNS:$n"; done
-        [ -n "$ip" ] && san="$san,IP:$ip"
-        [[ "$d" =~ ^[0-9.]+$ ]] && san="IP:$d"
-        openssl req -x509 -nodes -days 3650 -newkey rsa:2048 \
-            -keyout "$SELF_KEY" -out "$SELF_CRT" \
-            -subj "/O=AiPBX/CN=${d}" -addext "subjectAltName=${san}" 2>/dev/null \
-            || die "could not generate a self-signed certificate"
-        chmod 600 "$SELF_KEY"; chmod 644 "$SELF_CRT"
+        [ -n "$ip" ] && [ "$ip" != "$d" ] && san="$san,IP:$ip"
+        local self_tmp
+        self_tmp="$(mktemp -d "$TLS_DIR/.selfsigned.XXXXXX")" || die "could not stage self-signed certificate"
+        chmod 0700 "$self_tmp"
+        if ! openssl req -x509 -nodes -days 3650 -newkey rsa:2048 \
+            -keyout "$self_tmp/aipbx.key" -out "$self_tmp/aipbx.crt" \
+            -subj "/O=AiPBX/CN=${d}" -addext "subjectAltName=${san}" 2>/dev/null; then
+            rm -rf "$self_tmp"
+            die "could not generate a self-signed certificate"
+        fi
+        install -o root -g root -m 0600 "$self_tmp/aipbx.key" "$SELF_KEY.new" \
+            && install -o root -g root -m 0644 "$self_tmp/aipbx.crt" "$SELF_CRT.new" \
+            && mv -f "$SELF_KEY.new" "$SELF_KEY" \
+            && mv -f "$SELF_CRT.new" "$SELF_CRT" \
+            || { rm -rf "$self_tmp" "$SELF_KEY.new" "$SELF_CRT.new"; die "could not install self-signed certificate"; }
+        rm -rf "$self_tmp"
     fi
     do_deploy selfsigned "$SELF_CRT" "$SELF_KEY" || exit 1
     record true "self-signed certificate active"
@@ -411,7 +456,7 @@ do_names() {
         || { rm -f "$tmp"; die "cannot write $NAMES_FILE"; }
     local apache_changed=0 turn_changed=0
     if [ "$main" != "$old" ]; then
-        local old_re="${old//./\\.}" main_re="${main//./\\.}"
+        local old_re="${old//./\\.}"
         local old_regex_bre="${old//./\\\\\\.}" main_regex_rep="${main//./\\\\.}"
         tmp="$(mktemp "$ENV_FILE.XXXXXX")" || die "cannot write $ENV_FILE"
         sed -e "s/^PORTAL_DOMAIN=.*/PORTAL_DOMAIN=${main}/" \
