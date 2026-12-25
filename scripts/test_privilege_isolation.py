@@ -421,6 +421,33 @@ class PrivilegeIsolationTest(unittest.TestCase):
         self.assertIn('DB_NAME=local_pbx', merged)
         self.assertNotIn('DB_NAME=evil_db', merged)
 
+    def test_phase2_database_isolation_and_sql_security_invoker_preservation(self):
+        mariadb_sh = (ROOT_DIR / 'scripts/install/06-mariadb.sh').read_text()
+        self.assertIn('aipbx_chat', mariadb_sh)
+        self.assertIn('must be different accounts', mariadb_sh)
+        self.assertIn("REVOKE ALL PRIVILEGES, GRANT OPTION FROM '${DB_USER}'@'localhost';", mariadb_sh)
+        self.assertIn("REVOKE ALL PRIVILEGES, GRANT OPTION FROM '${MIGRATOR_USER}'@'localhost';", mariadb_sh)
+
+        webservers_sh = (ROOT_DIR / 'scripts/install/08-webservers.sh').read_text()
+        self.assertIn("REVOKE ALL PRIVILEGES, GRANT OPTION FROM 'asterisk_odbc'@'localhost';", webservers_sh)
+        self.assertIn('reapply_security_views.php', webservers_sh)
+
+        chat_sh = (ROOT_DIR / 'scripts/install/10-chat.sh').read_text()
+        self.assertIn("REVOKE ALL PRIVILEGES, GRANT OPTION FROM 'aipbx_chat'@'127.0.0.1';", chat_sh)
+        self.assertNotIn('ON asterisk.', chat_sh)
+
+        restore_sh = (ROOT_DIR / 'conf/sbin/aipbx-restore').read_text()
+        self.assertIn("'aipbx_chat'", restore_sh)
+        self.assertIn('aipbx_chat|asterisk', restore_sh)
+        self.assertIn('reapply_security_views.php', restore_sh)
+        # sed pipeline must strip DEFINER= while preserving SQL SECURITY INVOKER
+        sample = '/*!50013 DEFINER=`old_mig`@`localhost` SQL SECURITY INVOKER */\n'
+        sed_res = subprocess.run(
+            ['sed', '-E', r's#^(/\*!50013 )DEFINER=[^*]* (SQL SECURITY (DEFINER|INVOKER) \*/)$#\1\2#'],
+            input=sample, capture_output=True, text=True, check=True,
+        )
+        self.assertEqual('/*!50013 SQL SECURITY INVOKER */\n', sed_res.stdout)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -10,7 +10,7 @@ use Phinx\Migration\AbstractMigration;
  */
 final class CreatePhonebookContacts extends AbstractMigration
 {
-    public function change(): void
+    public function up(): void
     {
         if ($this->hasTable('phonebook_contacts')) {
             return;
@@ -31,5 +31,12 @@ final class CreatePhonebookContacts extends AbstractMigration
             ->addIndex(['source', 'external_id'], ['unique' => true])
             ->addIndex(['display_name'])
             ->create();
+    }
+
+    public function down(): void
+    {
+        if ($this->hasTable('phonebook_contacts')) {
+            $this->table('phonebook_contacts')->drop()->save();
+        }
     }
 }

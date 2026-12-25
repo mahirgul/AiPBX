@@ -26,10 +26,22 @@ foreach (['CloudAiService', 'AiKnowledgeService', 'AiAppService', 'BuiltinAiAgen
     require_once dirname(__DIR__) . "/src/services/ai/{$s}.php";
 }
 
+$cliArgs = is_array($_SERVER['argv'] ?? null) ? $_SERVER['argv'] : [];
+$force = in_array('--force', $cliArgs, true);
 $db = getDB();
-if (DBHelper::fetchColumn("SELECT setting_value FROM sys_settings WHERE setting_key = 'examples_seeded'") === '1') {
+if (!$force && DBHelper::fetchColumn("SELECT setting_value FROM sys_settings WHERE setting_key = 'examples_seeded'") === '1') {
     echo "examples: already in place\n";
     exit(0);
+}
+if (!$force) {
+    $existingUsers = (int) DBHelper::fetchColumn("SELECT COUNT(*) FROM sys_users WHERE username != 'admin'");
+    $existingEntities = (int) DBHelper::fetchColumn('SELECT COUNT(*) FROM pbx_trunks')
+        + (int) DBHelper::fetchColumn('SELECT COUNT(*) FROM pbx_queues')
+        + (int) DBHelper::fetchColumn('SELECT COUNT(*) FROM pbx_dids');
+    if ($existingUsers > 0 || $existingEntities > 0) {
+        echo "examples: skipped (existing PBX configuration detected; pass --force to seed anyway)\n";
+        exit(0);
+    }
 }
 $admin = $db->query("SELECT id, extension FROM sys_users WHERE username = 'admin'")->fetch(PDO::FETCH_ASSOC);
 if (!$admin) {
@@ -39,6 +51,8 @@ if (!$admin) {
 $_SESSION['csrf_token'] = 'examples';
 $_SESSION['user_id'] = (int) $admin['id'];
 $_SESSION['role'] = 'admin';
+$_SESSION['user_role'] = 'admin';
+$_SESSION['user_roles'] = ['admin'];
 $csrf = ['csrf_token' => 'examples'];
 $adminExt = (string) $admin['extension'];
 $out = [];
@@ -67,19 +81,23 @@ $idOf = fn(string $table, string $where, array $args = []) => (string) DBHelper:
 // --- People -------------------------------------------------------------------------------------
 $userPass = UserService::generateReadablePassword();
 $userSip = bin2hex(random_bytes(8));
-$make('User "Alex Morgan" (role user, extension 1001)', fn() => UserService::saveUser($csrf + [
+$alexRes = $make('User "Alex Morgan" (role user, extension 1001)', fn() => UserService::saveUser($csrf + [
     'username' => 'alex', 'full_name' => 'Alex Morgan', 'role' => 'user', 'extension' => '1001',
     'password' => $userPass, 'sip_password' => $userSip, 'email' => '', 'skip_invitation' => 1,
 ]));
-$out['EXAMPLE_USER_PASS'] = $userPass;
-$out['EXAMPLE_USER_SIP_PASS'] = $userSip;
+if ($alexRes !== null) {
+    $out['EXAMPLE_USER_PASS'] = $userPass;
+    $out['EXAMPLE_USER_SIP_PASS'] = $userSip;
+}
 
 $faxPass = UserService::generateReadablePassword();
-$make('Fax account "Office Fax" (fax number 5550199, login "fax")', fn() => FaxSettingsService::saveAccount($csrf + [
+$faxRes = $make('Fax account "Office Fax" (fax number 5550199, login "fax")', fn() => FaxSettingsService::saveAccount($csrf + [
     'did_id' => '', 'department_name' => 'Office Fax', 'did_extension' => '5550199', 'create_login' => 1,
     'username' => 'fax', 'password' => $faxPass, 'role' => 'fax_user', 'notification_email' => '', 'is_active' => 1,
 ]));
-$out['EXAMPLE_FAX_PASS'] = $faxPass;
+if ($faxRes !== null) {
+    $out['EXAMPLE_FAX_PASS'] = $faxPass;
+}
 
 // --- Call handling ------------------------------------------------------------------------------
 $make('Ring group "Sales" (600)', fn() => RingGroupService::saveRingGroup($csrf + [
@@ -198,14 +216,21 @@ $make('Phonebook contact "Example Customer"', fn() => PhonebookService::save(0, 
 
 $make('Group chat "General" (admin and Alex)', function () use ($db, $adminExt) {
     $db->beginTransaction();
-    $db->prepare("INSERT INTO chat_conversations (type, title, avatar_url, description, created_by, created_at, updated_at, is_deleted)
-        VALUES ('group', 'General', '', 'Example group chat for everyone', ?, NOW(), NOW(), 0)")->execute([$adminExt]);
-    $conv = (int) $db->lastInsertId();
-    $db->prepare("INSERT INTO chat_participants (conversation_id, extension, role, joined_at) VALUES (?, ?, 'admin', NOW())")->execute([$conv, $adminExt]);
-    $db->prepare("INSERT INTO chat_participants (conversation_id, extension, role, added_by, joined_at) VALUES (?, '1001', 'member', ?, NOW())")->execute([$conv, $adminExt]);
-    $db->prepare("INSERT INTO chat_messages (conversation_id, sender_ext, msg_type, message, created_at) VALUES (?, ?, 'text', ?, NOW())")
-        ->execute([$conv, $adminExt, 'Welcome to AiPBX! This is an example group chat.']);
-    $db->commit();
+    try {
+        $db->prepare("INSERT INTO chat_conversations (type, title, avatar_url, description, created_by, created_at, updated_at, is_deleted)
+            VALUES ('group', 'General', '', 'Example group chat for everyone', ?, NOW(), NOW(), 0)")->execute([$adminExt]);
+        $conv = (int) $db->lastInsertId();
+        $db->prepare("INSERT INTO chat_participants (conversation_id, extension, role, joined_at) VALUES (?, ?, 'admin', NOW())")->execute([$conv, $adminExt]);
+        $db->prepare("INSERT INTO chat_participants (conversation_id, extension, role, added_by, joined_at) VALUES (?, '1001', 'member', ?, NOW())")->execute([$conv, $adminExt]);
+        $db->prepare("INSERT INTO chat_messages (conversation_id, sender_ext, msg_type, message, created_at) VALUES (?, ?, 'text', ?, NOW())")
+            ->execute([$conv, $adminExt, 'Welcome to AiPBX! This is an example group chat.']);
+        $db->commit();
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+        throw $e;
+    }
     return true;
 });
 
@@ -217,7 +242,9 @@ $make('Video meeting "Weekly Video Meeting" (next Monday 10:00)', fn() => Meetin
 ], (int) $_SESSION['user_id']));
 
 // --- Apply --------------------------------------------------------------------------------------
-$db->prepare("REPLACE INTO sys_settings (setting_key, setting_value) VALUES ('examples_seeded', '1')")->execute();
+if ($failed === 0) {
+    $db->prepare("REPLACE INTO sys_settings (setting_key, setting_value) VALUES ('examples_seeded', '1')")->execute();
+}
 try {
     applyPendingSync((int) $_SESSION['user_id']);
     echo "  + Applied\n";

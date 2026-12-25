@@ -39,26 +39,29 @@ if [[ -f "$INSTALL_DIR/chat/main.go" ]]; then
         chat_db_pass=$(sed -n 's/^CHAT_DB_PASS=//p' "$chat_db_env")
         [[ "$chat_db_pass" =~ ^[0-9a-f]{64}$ && "$(sed -n 's/^CHAT_DB_USER=//p' "$chat_db_env")" == aipbx_chat ]] \
             || error "The chat database credential file is invalid"
+        chat_db_name="$(env_get DB_NAME)"; chat_db_name="${chat_db_name:-asterisk}"
+        [[ "$chat_db_name" =~ ^[a-zA-Z0-9_]{1,64}$ ]] || error "Invalid database name for chat service: $chat_db_name"
         mysql <<EOF || error "Could not grant chat database permissions"
 CREATE USER IF NOT EXISTS 'aipbx_chat'@'127.0.0.1' IDENTIFIED BY '$chat_db_pass';
 ALTER USER 'aipbx_chat'@'127.0.0.1' IDENTIFIED BY '$chat_db_pass';
+REVOKE ALL PRIVILEGES, GRANT OPTION FROM 'aipbx_chat'@'127.0.0.1';
 GRANT SELECT (id, username, extension, full_name, email, role, is_active, is_device, extension_type, token_epoch)
-    ON asterisk.sys_users TO 'aipbx_chat'@'127.0.0.1';
-GRANT SELECT ON asterisk.v_chat_users TO 'aipbx_chat'@'127.0.0.1';
-GRANT SELECT ON asterisk.v_chat_settings TO 'aipbx_chat'@'127.0.0.1';
-GRANT SELECT ON asterisk.phonebook_contacts TO 'aipbx_chat'@'127.0.0.1';
-GRANT INSERT ON asterisk.sys_audit_log TO 'aipbx_chat'@'127.0.0.1';
-GRANT SELECT, INSERT, UPDATE ON asterisk.chat_calls TO 'aipbx_chat'@'127.0.0.1';
-GRANT SELECT, INSERT, UPDATE ON asterisk.chat_conversations TO 'aipbx_chat'@'127.0.0.1';
-GRANT SELECT, INSERT, UPDATE ON asterisk.chat_messages TO 'aipbx_chat'@'127.0.0.1';
-GRANT SELECT, INSERT, UPDATE ON asterisk.chat_participants TO 'aipbx_chat'@'127.0.0.1';
+    ON \`${chat_db_name}\`.sys_users TO 'aipbx_chat'@'127.0.0.1';
+GRANT SELECT ON \`${chat_db_name}\`.v_chat_users TO 'aipbx_chat'@'127.0.0.1';
+GRANT SELECT ON \`${chat_db_name}\`.v_chat_settings TO 'aipbx_chat'@'127.0.0.1';
+GRANT SELECT ON \`${chat_db_name}\`.phonebook_contacts TO 'aipbx_chat'@'127.0.0.1';
+GRANT INSERT ON \`${chat_db_name}\`.sys_audit_log TO 'aipbx_chat'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE ON \`${chat_db_name}\`.chat_calls TO 'aipbx_chat'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE ON \`${chat_db_name}\`.chat_conversations TO 'aipbx_chat'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE ON \`${chat_db_name}\`.chat_messages TO 'aipbx_chat'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE ON \`${chat_db_name}\`.chat_participants TO 'aipbx_chat'@'127.0.0.1';
+FLUSH PRIVILEGES;
 EOF
 
         # Dedicated chat-only environment file so aipbx-chat never receives
         # portal DB, AMI, TURN, or ODBC credentials from /etc/ai-pbx.env.
         chat_env=/etc/aipbx-chat.env
         [[ ! -L "$chat_env" ]] || error "The chat environment file must not be a symlink"
-        chat_db_name="$(env_get DB_NAME)"; chat_db_name="${chat_db_name:-asterisk}"
         chat_jwt_secret="$(env_get CHAT_JWT_SECRET)"
         chat_settings_key="$(env_get AIPBX_SETTINGS_KEY)"
         chat_portal_domain="$(env_get PORTAL_DOMAIN)"; chat_portal_domain="${chat_portal_domain:-${PORTAL_DOMAIN:-localhost}}"

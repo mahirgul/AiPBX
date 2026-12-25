@@ -5,7 +5,7 @@ use Phinx\Migration\AbstractMigration;
 
 final class CreateVideoMeetingsTables extends AbstractMigration
 {
-    public function change(): void
+    public function up(): void
     {
         if (!$this->hasTable('pbx_meetings')) {
             $table = $this->table('pbx_meetings', ['id' => true, 'primary_key' => ['id']]);
@@ -50,6 +50,25 @@ final class CreateVideoMeetingsTables extends AbstractMigration
                           ->addColumn('max_video_streams', 'integer', ['default' => 10, 'after' => 'video_mode'])
                           ->update();
             }
+        }
+    }
+
+    public function down(): void
+    {
+        if ($this->hasTable('pbx_conferences')) {
+            $confTable = $this->table('pbx_conferences');
+            foreach (['max_video_streams', 'video_mode'] as $col) {
+                if ($confTable->hasColumn($col)) {
+                    $confTable->removeColumn($col);
+                }
+            }
+            $confTable->update();
+        }
+        if ($this->hasTable('pbx_meeting_invites')) {
+            $this->table('pbx_meeting_invites')->drop()->save();
+        }
+        if ($this->hasTable('pbx_meetings')) {
+            $this->table('pbx_meetings')->drop()->save();
         }
     }
 }

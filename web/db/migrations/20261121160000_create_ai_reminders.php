@@ -6,7 +6,7 @@ use Phinx\Migration\AbstractMigration;
 
 final class CreateAiReminders extends AbstractMigration
 {
-    public function change(): void
+    public function up(): void
     {
         if ($this->hasTable('ai_reminders')) {
             return;
@@ -28,5 +28,12 @@ final class CreateAiReminders extends AbstractMigration
             ->addIndex(['status', 'remind_at'])
             ->addIndex(['extension', 'remind_at'])
             ->create();
+    }
+
+    public function down(): void
+    {
+        if ($this->hasTable('ai_reminders')) {
+            $this->table('ai_reminders')->drop()->save();
+        }
     }
 }

@@ -26,7 +26,7 @@ final class CreateFwDisabledRules extends AbstractMigration
                 disabled_by INT NULL,
                 disabled_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 UNIQUE KEY uniq_rule (scope, kind, value)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
         }
     }
 

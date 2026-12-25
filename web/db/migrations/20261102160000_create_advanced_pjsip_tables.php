@@ -10,7 +10,7 @@ use Phinx\Migration\AbstractMigration;
  */
 final class CreateAdvancedPjsipTables extends AbstractMigration
 {
-    public function change(): void
+    public function up(): void
     {
         if (!$this->hasTable('pbx_advanced_pjsip')) {
             $this->table('pbx_advanced_pjsip')
@@ -30,6 +30,16 @@ final class CreateAdvancedPjsipTables extends AbstractMigration
                 ->addColumn('created_by', 'integer', ['null' => true])
                 ->addColumn('created_at', 'timestamp', ['default' => 'CURRENT_TIMESTAMP'])
                 ->create();
+        }
+    }
+
+    public function down(): void
+    {
+        if ($this->hasTable('pbx_advanced_pjsip_versions')) {
+            $this->table('pbx_advanced_pjsip_versions')->drop()->save();
+        }
+        if ($this->hasTable('pbx_advanced_pjsip')) {
+            $this->table('pbx_advanced_pjsip')->drop()->save();
         }
     }
 }

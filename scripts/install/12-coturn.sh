@@ -15,7 +15,10 @@ for ip in $(hostname -I); do
 done
 # Match aipbx-netcfg's resolved NAT peers so NATted upgrades keep /etc/turnserver.conf
 # identical and avoid dropping live TURN calls with an unnecessary coturn restart.
-TURN_NAT_RAW="$(mysql -N -B asterisk -e "SELECT setting_value FROM sys_settings WHERE setting_key IN ('pjsip_external_ip','pjsip_external_media_ip') ORDER BY setting_key" 2>/dev/null || true)"
+COTURN_DB_NAME="${DB_NAME:-$(env_get DB_NAME 2>/dev/null || true)}"
+COTURN_DB_NAME="${COTURN_DB_NAME:-asterisk}"
+[[ "$COTURN_DB_NAME" =~ ^[a-zA-Z0-9_]{1,64}$ ]] || COTURN_DB_NAME="asterisk"
+TURN_NAT_RAW="$(mysql -N -B "$COTURN_DB_NAME" -e "SELECT setting_value FROM sys_settings WHERE setting_key IN ('pjsip_external_ip','pjsip_external_media_ip') ORDER BY setting_key" 2>/dev/null || true)"
 if [[ -n "$TURN_NAT_RAW" ]]; then
     while IFS= read -r ip; do
         [[ -n "$ip" && -z "${_turn_seen[$ip]:-}" ]] || continue
@@ -68,7 +71,7 @@ done
 # Optional TURNS TLS policy from sys_settings (default|tls13_only; default: default).
 # Never emit ec-curve-name: coturn 4.6.1 uses legacy EC_KEY_new_by_curve_name() and
 # rejects PQ groups, whereas OpenSSL 3.5 negotiates X25519MLKEM768 natively on TLS 1.3.
-TURNS_TLS_POLICY="$(mysql -N -B asterisk -e "SELECT setting_value FROM sys_settings WHERE setting_key='turns_tls_policy'" 2>/dev/null | tr -cd 'a-z0-9_' || true)"
+TURNS_TLS_POLICY="$(mysql -N -B "$COTURN_DB_NAME" -e "SELECT setting_value FROM sys_settings WHERE setting_key='turns_tls_policy'" 2>/dev/null | tr -cd 'a-z0-9_' || true)"
 case "$TURNS_TLS_POLICY" in
     tls13_only)
         TURN_TLS_BLOCK=$'no-tlsv1\nno-tlsv1_1\nno-tlsv1_2'

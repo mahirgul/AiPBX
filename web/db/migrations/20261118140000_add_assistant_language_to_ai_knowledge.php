@@ -10,12 +10,22 @@ use Phinx\Migration\AbstractMigration;
  */
 final class AddAssistantLanguageToAiKnowledge extends AbstractMigration
 {
-    public function change(): void
+    public function up(): void
     {
         $t = $this->table('ai_knowledge_collections');
         if (!$t->hasColumn('assistant_language')) {
             $t->addColumn('assistant_language', 'string', ['limit' => 8, 'null' => true, 'default' => null, 'after' => 'embedding_binding'])
               ->update();
+        }
+    }
+
+    public function down(): void
+    {
+        if ($this->hasTable('ai_knowledge_collections')) {
+            $t = $this->table('ai_knowledge_collections');
+            if ($t->hasColumn('assistant_language')) {
+                $t->removeColumn('assistant_language')->update();
+            }
         }
     }
 }

@@ -165,8 +165,9 @@ def _validate_dump_gz(dump_gz: Path) -> None:
 
 
 def _strip_sql_definers(line: bytes) -> bytes:
-    if re.match(rb'^/\*!50013 DEFINER=.* SQL SECURITY (?:DEFINER|INVOKER) \*/\r?\n?\Z', line):
-        return b''
+    m = re.match(rb'^(/\*!50013 )DEFINER=[^*]* (SQL SECURITY (?:DEFINER|INVOKER) \*/)(\r?\n?)\Z', line)
+    if m:
+        return m.group(1) + m.group(2) + m.group(3)
     line = re.sub(rb'/\*!50(?:017|020|117) DEFINER=[^*]*\*/ ?', b'', line)
     line = re.sub(rb'^CREATE DEFINER=`[^`]*`@`[^`]*` ', b'CREATE ', line)
     return line
@@ -259,6 +260,26 @@ def _restore_mariadb_gz(paths: HaPaths, dump_gz: Path) -> None:
         count_str = check.stdout.decode('utf-8', errors='replace').strip()
         if not re.fullmatch(r'[1-9][0-9]*', count_str):
             raise HaError('Restored database failed sys_users verification')
+
+        reapply_script = Path('/var/www/html/bin/reapply_security_views.php')
+        if reapply_script.is_file():
+            env = {
+                'PATH': '/usr/sbin:/usr/bin:/sbin:/bin',
+                'HOME': '/root',
+                'LC_ALL': 'C',
+                'AIPBX_ENV_FILE': str(paths.env_file),
+                'AIPBX_MIGRATOR_ENV_FILE': str(paths.migrator_env_file),
+            }
+            res = subprocess.run(
+                ['php', str(reapply_script)],
+                capture_output=True,
+                env=env,
+                timeout=60,
+                check=False,
+            )
+            if res.returncode != 0:
+                err = (res.stderr or res.stdout or b'').decode('utf-8', errors='replace').strip()[:300]
+                raise HaError(f'Failed to reapply canonical security views: {err or f"exit {res.returncode}"}')
 
         paths.db_dirty_file.unlink(missing_ok=True)
     except BaseException:
