@@ -111,6 +111,36 @@ abstract class PhoneTemplate
         return htmlspecialchars(self::clean($value, $max), ENT_XML1 | ENT_QUOTES, 'UTF-8');
     }
 
+    /** Allowlisted SIP transport protocol ('udp', 'tcp', or 'tls'). */
+    protected static function transport(array $ctx): string
+    {
+        $t = strtolower(trim((string) ($ctx['transport'] ?? 'udp')));
+        return in_array($t, ['udp', 'tcp', 'tls'], true) ? $t : 'udp';
+    }
+
+    /** Formats a host for URI / host:port usage, bracketing bare IPv6 literals per RFC 3986. */
+    protected static function uriHost(string $host, int $max = 255): string
+    {
+        $clean = self::clean($host, $max);
+        if ($clean !== '' && str_contains($clean, ':') && !str_starts_with($clean, '[') && filter_var($clean, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false) {
+            return '[' . $clean . ']';
+        }
+        return $clean;
+    }
+
+    /** Formats host:port safely for both IPv4/hostnames and IPv6 literals. */
+    protected static function hostPort(string $host, int $port, int $max = 255): string
+    {
+        return self::uriHost($host, $max) . ':' . $port;
+    }
+
+    /** True when $name is a valid, non-reserved XML element/attribute name (no leading digits or ^xml). */
+    protected static function validXmlName(string $name): bool
+    {
+        return preg_match('/^[A-Za-z_][A-Za-z0-9_.-]{0,99}$/D', $name) === 1
+            && preg_match('/^xml/i', $name) !== 1;
+    }
+
     /**
      * Keys numbered across the phone and its expansion modules (1-based):
      * page 0 keeps its positions, module n follows the phone's keys and the

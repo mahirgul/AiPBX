@@ -77,23 +77,6 @@ class ForgotPasswordService
     /** https://<the installation's domain>, independent of the request. */
     public static function portalUrl(): string
     {
-        $domain = trim((string) portalEnv('PORTAL_DOMAIN', ''));
-        if ($domain === '') {
-            $domain = trim((string) getSystemSetting('pjsip_external_domain', ''));
-        }
-        if ($domain === '' || !preg_match('/^[A-Za-z0-9.-]+(:\d+)?$/', $domain)) {
-            $domain = preg_replace('/[^A-Za-z0-9.:-]/', '', (string) ($_SERVER['SERVER_ADDR'] ?? 'localhost'));
-        }
-        if (!str_contains($domain, ':')) {
-            require_once __DIR__ . '/ReverseProxyService.php';
-            $rp = ReverseProxyService::getSettings();
-            // Behind a reverse proxy the proxy publishes the port; otherwise the
-            // portal's own HTTPS listener is the one clients reach.
-            $port = $rp['enabled'] ? (int) $rp['external_port'] : (int) $rp['portal_port'];
-            if ($port !== 443) {
-                $domain .= ':' . $port;
-            }
-        }
-        return 'https://' . $domain;
+        return portalBaseUrl();
     }
 }

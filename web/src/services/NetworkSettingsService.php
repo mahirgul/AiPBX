@@ -380,6 +380,7 @@ final class NetworkSettingsService
         foreach ($v as $k => $val) {
             $stmt->execute([$k, $val]);
         }
+        resetSystemSettingsCache();
         // The transports read these rows (SyncTransports).
         $pj = $db->prepare('INSERT INTO pjsipsettings (keyword, data, seq, type) VALUES (?, ?, 1, 0) ON DUPLICATE KEY UPDATE data = VALUES(data)');
         $pj->execute(['externip_val', $v['pjsip_external_ip']]);
@@ -482,6 +483,7 @@ final class NetworkSettingsService
                 $stmt->execute([$c['where'], $c['to']]);
             }
         }
+        resetSystemSettingsCache();
         self::storeServer(['server_ip' => $server['server_ip'], 'pjsip_external_ip' => $server['pjsip_external_ip'], 'pjsip_external_media_ip' => $server['pjsip_external_media_ip'], 'pjsip_local_net' => $server['pjsip_local_net']]);
         $files = PrivHelper::run(['net', 'readdress', 'old=' . $old, 'new=' . $new]);
         // Calls keep running through a PJSIP / RTP reload.
@@ -554,6 +556,7 @@ final class NetworkSettingsService
             // A list, so discarding a second move does not bring the first one back (the last 10 are kept).
             ->execute(['readdress_dismissed', implode(',', array_slice(array_values(array_unique(array_merge(
                 array_filter(explode(',', (string) getSystemSetting('readdress_dismissed', ''))), [$id]))), -10))]);
+        resetSystemSettingsCache();
         writeAuditLog('readdress', 'server_address', $id, "Address move {$id} discarded", 'delete', $_SESSION['user_id'] ?? null);
     }
 

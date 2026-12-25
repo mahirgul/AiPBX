@@ -15,8 +15,11 @@ import unittest
 from aipbx_engine import config, oui
 
 WEB = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "web"))
+CONF = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "conf"))
 MODELS_PHP = os.path.join(WEB, "src", "services", "phones", "PhoneModels.php")
 DISCOVERY_PHP = os.path.join(WEB, "src", "services", "PhoneDiscoveryService.php")
+NETSVC_PHP = os.path.join(WEB, "src", "services", "NetworkServicesService.php")
+NETSVC_SH = os.path.join(CONF, "sbin", "aipbx-priv.d", "netsvc.sh")
 
 #: A key on the left of an `=>`: `yealink`, `cisco-cm`, `provision_discovery_pool`.
 #: Vendor keys may carry a hyphen — the Cisco CallManager series is `cisco-cm` —
@@ -38,7 +41,7 @@ _SETTING = re.compile(rf"'(provision_discovery[a-z_]*)'\s*=>\s*'([^']*)'")
 
 def read(path):
     if not os.path.exists(path):
-        raise unittest.SkipTest(f"cannot check parity: {path} is not in this checkout")
+        raise AssertionError(f"cannot check parity: {path} is missing")
     with open(path, encoding="utf-8") as handle:
         return handle.read()
 
@@ -70,9 +73,17 @@ def entries(body, pattern, what):
 
 def php_oui():
     body = block(read(MODELS_PHP), "private const OUI = [", "PhoneModels::OUI")
-    return {vendor: tuple(prefixes) for vendor, prefixes in
-            ((vendor, _PREFIX.findall(prefixes))
-             for vendor, prefixes in entries(body, _OUI_ENTRY, "PhoneModels::OUI"))}
+    result = {}
+    for vendor, raw_list in entries(body, _OUI_ENTRY, "PhoneModels::OUI"):
+        prefixes = _PREFIX.findall(raw_list)
+        cleaned = re.sub(r"//[^\n]*", "", raw_list)
+        leftover = [tok.strip() for tok in _PREFIX.sub("", cleaned).split(",") if tok.strip().strip("'\"")]
+        if leftover:
+            raise AssertionError(
+                f"PhoneModels::OUI[{vendor}] has unreadable prefix token(s): {leftover[:3]}"
+            )
+        result[vendor] = tuple(prefixes)
+    return result
 
 
 def php_vendors():
@@ -135,13 +146,36 @@ class Settings(unittest.TestCase):
         self.assertIn("provision_discovery_models", config.SETTINGS)
         self.assertIn("provision_discovery_pool", config.SETTINGS)
 
+    def test_dhcp_lease_file_path_matches_across_engine_portal_and_netsvc(self):
+        netsvc_php = read(NETSVC_PHP)
+        netsvc_sh = read(NETSVC_SH)
+        m_php = re.search(r"AIPBX_DHCP_LEASE_FILE'\)\s*\?:\s*'([^']+)'", netsvc_php)
+        m_dir = re.search(r'^\s*NETSVC_DIR="?([^"\s]+)"?', netsvc_sh, re.MULTILINE)
+        m_sh = re.search(r'dhcp-leasefile=([^\s"]+)', netsvc_sh)
+        self.assertIsNotNone(m_php, "NetworkServicesService::leaseFile() default not found")
+        self.assertIsNotNone(m_dir, "netsvc.sh NETSVC_DIR not found")
+        self.assertIsNotNone(m_sh, "netsvc.sh dhcp-leasefile directive not found")
+        sh_path = m_sh.group(1).replace("$NETSVC_DIR", m_dir.group(1)).replace("${NETSVC_DIR}", m_dir.group(1))
+        self.assertEqual(config.DEFAULT_LEASE_FILE, m_php.group(1))
+        self.assertEqual(config.DEFAULT_LEASE_FILE, sh_path)
+
+    def test_mac_normalization_fixtures(self):
+        self.assertEqual(oui.normalize_mac("00:15:65:AA:BB:CC"), "001565aabbcc")
+        self.assertEqual(oui.normalize_mac("00-15-65-aa-bb-cc"), "001565aabbcc")
+        self.assertEqual(oui.normalize_mac("0015.65aa.bbcc"), "001565aabbcc")
+        for bad in ("", "00:00:00:00:00:00", "ff:ff:ff:ff:ff:ff", "001565aabb", "zz:15:65:aa:bb:cc"):
+            self.assertEqual(oui.normalize_mac(bad), "", f"expected empty for {bad!r}")
+
 
 class Safety(unittest.TestCase):
     """The rules that must not be softened by accident, asserted on the PHP."""
 
     def test_the_engine_never_writes_pbx_phones(self):
-        for path in ("sources.py", "detect.py", "db.py", "config.py", "__main__.py"):
-            source = read(os.path.join(os.path.dirname(__file__), "..", "aipbx_engine", path))
+        pkg_dir = os.path.join(os.path.dirname(__file__), "..", "aipbx_engine")
+        py_files = sorted(f for f in os.listdir(pkg_dir) if f.endswith(".py"))
+        self.assertGreaterEqual(len(py_files), 6)
+        for path in py_files:
+            source = read(os.path.join(pkg_dir, path))
             for forbidden in ("INSERT INTO pbx_phones", "UPDATE pbx_phones", "DELETE FROM pbx_phones"):
                 self.assertNotIn(forbidden, source, f"{path} writes pbx_phones directly")
 

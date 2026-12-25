@@ -142,6 +142,8 @@ if ($_authHeaderRaw === '' && PHP_SAPI !== 'cli' && function_exists('getallheade
 $_isCliDaemon = (PHP_SAPI === 'cli' && getenv('DB_NAME') !== 'asterisk_test');
 $_isStatelessRequest = defined('AIPBX_NO_SESSION')
     || $_isCliDaemon
+    || $_reqUriPath === '/provision'
+    || str_starts_with($_reqUriPath, '/provision/')
     || str_starts_with($_reqUriPath, '/api/plugins/')
     || str_starts_with($_reqUriPath, '/.well-known/oauth-protected-resource/api/plugins/')
     || (str_starts_with($_reqUriPath, '/api/v1/') && $_authHeaderRaw !== '');
@@ -661,10 +663,26 @@ function jsValue($value): string {
 function toCleanAscii($str) {
     if ($str === null || $str === '') return '';
 
-    $search  = ['ç', 'Ç', 'ğ', 'Ğ', 'ı', 'İ', 'ö', 'Ö', 'ş', 'Ş', 'ü', 'Ü'];
-    $replace = ['c', 'C', 'g', 'G', 'i', 'I', 'o', 'O', 's', 'S', 'u', 'U'];
+    static $map = [
+        'ç' => 'c', 'Ç' => 'C', 'ğ' => 'g', 'Ğ' => 'G', 'ı' => 'i', 'İ' => 'I',
+        'ö' => 'o', 'Ö' => 'O', 'ş' => 's', 'Ş' => 'S', 'ü' => 'u', 'Ü' => 'U',
+        'ä' => 'a', 'Ä' => 'A', 'á' => 'a', 'Á' => 'A', 'à' => 'a', 'À' => 'A',
+        'â' => 'a', 'Â' => 'A', 'ã' => 'a', 'Ã' => 'A', 'å' => 'a', 'Å' => 'A',
+        'ą' => 'a', 'Ą' => 'A', 'ć' => 'c', 'Ć' => 'C', 'č' => 'c', 'Č' => 'C',
+        'é' => 'e', 'É' => 'E', 'è' => 'e', 'È' => 'E', 'ê' => 'e', 'Ê' => 'E',
+        'ë' => 'e', 'Ë' => 'E', 'ę' => 'e', 'Ę' => 'E', 'ě' => 'e', 'Ě' => 'E',
+        'í' => 'i', 'Í' => 'I', 'ì' => 'i', 'Ì' => 'I', 'î' => 'i', 'Î' => 'I',
+        'ï' => 'i', 'Ï' => 'I', 'ł' => 'l', 'Ł' => 'L', 'ñ' => 'n', 'Ñ' => 'N',
+        'ń' => 'n', 'Ń' => 'N', 'ó' => 'o', 'Ó' => 'O', 'ò' => 'o', 'Ò' => 'O',
+        'ô' => 'o', 'Ô' => 'O', 'õ' => 'o', 'Õ' => 'O', 'ő' => 'o', 'Ő' => 'O',
+        'ř' => 'r', 'Ř' => 'R', 'ś' => 's', 'Ś' => 'S', 'š' => 's', 'Š' => 'S',
+        'ß' => 'ss', 'ú' => 'u', 'Ú' => 'U', 'ù' => 'u', 'Ù' => 'U', 'û' => 'u',
+        'Û' => 'U', 'ů' => 'u', 'Ů' => 'U', 'ű' => 'u', 'Ű' => 'U', 'ý' => 'y',
+        'Ý' => 'Y', 'ÿ' => 'y', 'Ÿ' => 'Y', 'ź' => 'z', 'Ź' => 'Z', 'ż' => 'z',
+        'Ż' => 'Z', 'ž' => 'z', 'Ž' => 'Z',
+    ];
 
-    $str = str_replace($search, $replace, (string)$str);
+    $str = strtr((string)$str, $map);
     $str = preg_replace('/[^\x20-\x7E]/', '', $str);
 
     return trim($str);

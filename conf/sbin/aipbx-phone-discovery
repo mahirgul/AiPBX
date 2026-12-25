@@ -19,24 +19,37 @@
 # (a database that is down would only make it fail too, and the log says so).
 set -u
 
+# Always run unprivileged as www-data so manual root invocation cannot follow
+# symlinks inside www-data-owned /var/lib/aipbx/engine or leave root-owned
+# lock/state/log files that permanently wedge the www-data cron job.
+if [ "$(id -u)" -eq 0 ]; then
+    if command -v runuser >/dev/null 2>&1; then
+        exec runuser -u www-data -- "$0" "$@"
+    fi
+    echo "aipbx-phone-discovery: refusing to run as root without runuser" >&2
+    exit 1
+fi
+
 INSTALL_DIR="$(readlink -f /var/www/html 2>/dev/null)"
 INSTALL_DIR="${INSTALL_DIR%/web}"
 [ -f "$INSTALL_DIR/web/bin/aipbx_phone_discovery.php" ] || INSTALL_DIR=/opt/aipbx
 
+STATE_DIR=/var/lib/aipbx/engine
+LOCK_FILE="$STATE_DIR/discovery.lock"
+if [ -L "$STATE_DIR" ] || [ ! -d "$STATE_DIR" ] || [ -L "$LOCK_FILE" ]; then
+    echo "aipbx-phone-discovery: unsafe or missing state directory $STATE_DIR" >&2
+    exit 1
+fi
+
 # One run at a time: a sweep can take half a minute, a cron tick comes every five.
-# The lock is opened as www-data, so it belongs in the engine's own state
-# directory, which install.sh creates as www-data:www-data. /run is root:root
-# 0755 on Ubuntu: the redirection failed there, and in dash a failed exec ends
-# the script on the spot. Cron sends its stderr to /dev/null, so the run died
-# without a word every five minutes and discovery never happened.
-exec 9>/var/lib/aipbx/engine/discovery.lock || exit 0
+exec 9>"$LOCK_FILE" || exit 1
 if command -v flock >/dev/null 2>&1; then
     flock -n 9 || exit 0
 fi
 
 PYTHONPATH="$INSTALL_DIR/engine"
 export PYTHONPATH
-cd "$INSTALL_DIR/engine" || exit 0
-/usr/bin/python3 -m aipbx_engine once || exit $?
+cd "$INSTALL_DIR/engine" || exit 1
+/usr/bin/python3 -s -m aipbx_engine once || exit $?
 
 exec /usr/bin/php "$INSTALL_DIR/web/bin/aipbx_phone_discovery.php" provision

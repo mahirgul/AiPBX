@@ -64,8 +64,7 @@ class PhoneLogService
         $ino = (int) $st['ino'];
 
         if ($cursor !== null && (int) ($cursor['ino'] ?? 0) === $ino && (int) ($cursor['pos'] ?? 0) <= $size) {
-            $from = (int) $cursor['pos'];
-            $from = max($from, $size - self::FOLLOW_BYTES);
+            $from = max(0, (int) $cursor['pos'], $size - self::FOLLOW_BYTES);
             $max = 0;                                      // everything new
         } else {
             // First call, or the file was rotated / emptied since.

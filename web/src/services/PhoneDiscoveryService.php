@@ -75,6 +75,45 @@ class PhoneDiscoveryService
         return $out;
     }
 
+    /** Maximum networks allowed for active ARP sweep (mirrors engine/aipbx_engine/sources.py). */
+    public const MAX_SWEEP_NETWORKS = 2;
+
+    /** Minimum IPv4 prefix length for active ARP sweep (at most /22 = 1022 hosts). */
+    public const MIN_SWEEP_PREFIX = 22;
+
+    /** Whether $entry is an RFC1918 / CGNAT IPv4 host or subnet with prefix >= MIN_SWEEP_PREFIX. */
+    public static function isAllowedSweepNetwork(string $entry): bool
+    {
+        [$ip, $bits] = array_pad(explode('/', $entry, 2), 2, null);
+        if (filter_var((string) $ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false) {
+            return false;
+        }
+        $prefix = $bits === null ? 32 : (ctype_digit($bits) ? (int) $bits : -1);
+        if ($prefix < self::MIN_SWEEP_PREFIX || $prefix > 32) {
+            return false;
+        }
+        $long = ip2long((string) $ip);
+        if ($long === false) {
+            return false;
+        }
+        $u = (int) sprintf('%u', $long);
+        $mask = (~0 << (32 - $prefix)) & 0xFFFFFFFF;
+        $netStart = $u & $mask;
+        $netEnd = $netStart | (~$mask & 0xFFFFFFFF);
+        $privateRanges = [
+            [0x0A000000, 0x0AFFFFFF], // 10.0.0.0/8
+            [0x64400000, 0x647FFFFF], // 100.64.0.0/10 (CGNAT / WireGuard / Tailscale)
+            [0xAC100000, 0xAC1FFFFF], // 172.16.0.0/12
+            [0xC0A80000, 0xC0A8FFFF], // 192.168.0.0/16
+        ];
+        foreach ($privateRanges as [$lo, $hi]) {
+            if ($netStart >= $lo && $netEnd <= $hi) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Stores the five discovery settings after checking them. */
     public static function saveDiscoverySettings(array $data): void
     {
@@ -87,8 +126,14 @@ class PhoneDiscoveryService
             throw new \Exception(sprintf(t('phonedisc.err_models'), implode(', ', $badModels)));
         }
         $networks = PhoneProvisionService::parseNetworks((string) ($data['provision_discovery_networks'] ?? ''), $badNetworks);
-        if ($badNetworks !== []) {
-            throw new \Exception(sprintf(t('phones.err_networks'), implode(', ', $badNetworks)));
+        foreach ($networks as $net) {
+            if (!self::isAllowedSweepNetwork($net)) {
+                $badNetworks[] = $net;
+            }
+        }
+        if ($badNetworks !== [] || count($networks) > self::MAX_SWEEP_NETWORKS) {
+            $badList = $badNetworks !== [] ? $badNetworks : array_slice($networks, self::MAX_SWEEP_NETWORKS);
+            throw new \Exception(sprintf(t('phones.err_networks'), implode(', ', $badList)));
         }
         $values = [
             'provision_discovery' => !empty($data['provision_discovery']) ? '1' : '0',
@@ -102,6 +147,7 @@ class PhoneDiscoveryService
         foreach ($values as $key => $value) {
             $stmt->execute([$key, $value]);
         }
+        resetSystemSettingsCache();
         writeAuditLog('phones', 'settings', 0, 'Phone discovery', 'update', $_SESSION['user_id'] ?? null);
     }
 
@@ -232,11 +278,21 @@ class PhoneDiscoveryService
      */
     public static function summary(): array
     {
-        $counts = ['new' => 0, 'ignored' => 0, 'provisioned' => 0, 'deleted' => 0];
-        foreach (getDB()->query('SELECT d.status, p.id AS live_phone_id FROM pbx_phone_discoveries d LEFT JOIN pbx_phones p ON p.mac = d.mac')->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $counts[self::stateOf($row)]++;
-        }
-        return $counts;
+        $row = getDB()->query(
+            "SELECT
+                SUM(CASE WHEN p.id IS NOT NULL THEN 1 ELSE 0 END) AS provisioned,
+                SUM(CASE WHEN p.id IS NULL AND d.status = 'ignored' THEN 1 ELSE 0 END) AS ignored,
+                SUM(CASE WHEN p.id IS NULL AND d.status = 'provisioned' THEN 1 ELSE 0 END) AS deleted,
+                SUM(CASE WHEN p.id IS NULL AND d.status NOT IN ('ignored', 'provisioned') THEN 1 ELSE 0 END) AS `new`
+             FROM pbx_phone_discoveries d
+             LEFT JOIN pbx_phones p ON p.mac = d.mac"
+        )->fetch(PDO::FETCH_ASSOC) ?: [];
+        return [
+            'new' => (int) ($row['new'] ?? 0),
+            'ignored' => (int) ($row['ignored'] ?? 0),
+            'provisioned' => (int) ($row['provisioned'] ?? 0),
+            'deleted' => (int) ($row['deleted'] ?? 0),
+        ];
     }
 
     public static function get(int $id): ?array
@@ -304,6 +360,31 @@ class PhoneDiscoveryService
         });
     }
 
+    /** Serializes approve() and provisionFromPool() across HTTP and cron workers. */
+    private static function withProvisionLock(callable $fn): mixed
+    {
+        $db = getDB();
+        $lockName = 'aipbx_phone_discovery_provision';
+        $locked = false;
+        try {
+            $stmt = $db->prepare('SELECT GET_LOCK(?, 5)');
+            $stmt->execute([$lockName]);
+            $locked = ((int) $stmt->fetchColumn()) === 1;
+        } catch (\Throwable $e) {
+            $locked = false;
+        }
+        try {
+            return $fn();
+        } finally {
+            if ($locked) {
+                try {
+                    $db->prepare('SELECT RELEASE_LOCK(?)')->execute([$lockName]);
+                } catch (\Throwable $e) {
+                }
+            }
+        }
+    }
+
     /**
      * Approve: the one manual path, and it goes through the provisioning
      * service like every other way of adding a phone.
@@ -311,22 +392,48 @@ class PhoneDiscoveryService
     public static function approve(int $id, string $model, int $userId, string $csrf): array
     {
         return PBXHelper::handleAction($csrf, function () use ($id, $model, $userId) {
-            $row = self::get($id);
-            if ($row === null) {
-                throw new \Exception(t('phones.err_not_found'));
-            }
-            if (self::isProvisioned((string) $row['mac'])) {
-                throw new \Exception(t('phonedisc.err_already_provisioned'));
-            }
             if (PhoneModels::get($model) === null) {
                 throw new \Exception(t('phones.err_model'));
             }
-            // May throw its own errors (unknown model, user without a SIP
-            // extension); nothing is written to this table when it does.
-            $phoneId = PhoneProvisionService::upsertPhone(0, (string) $row['mac'], $model, $userId);
-            self::markProvisioned($id, $phoneId, (int) ($_SESSION['user_id'] ?? 0));
+            $mac = self::withProvisionLock(static function () use ($id, $model, $userId): string {
+                $db = getDB();
+                $startedTx = false;
+                if (!$db->inTransaction()) {
+                    $db->beginTransaction();
+                    $startedTx = true;
+                }
+                try {
+                    $stmt = $db->prepare('SELECT * FROM pbx_phone_discoveries WHERE id = ? FOR UPDATE');
+                    $stmt->execute([$id]);
+                    $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+                    if ($row === null) {
+                        throw new \Exception(t('phones.err_not_found'));
+                    }
+                    $mac = (string) $row['mac'];
+                    if (self::isProvisioned($mac)) {
+                        throw new \Exception(t('phonedisc.err_already_provisioned'));
+                    }
+                    // May throw its own errors (unknown model, user without a SIP
+                    // extension, duplicate MAC); transaction rolls back cleanly.
+                    $phoneId = PhoneProvisionService::upsertPhone(0, $mac, $model, $userId, '', null, true);
+                    self::markProvisioned($id, $phoneId, (int) ($_SESSION['user_id'] ?? 0));
+                    if ($startedTx) {
+                        $db->commit();
+                        $startedTx = false;
+                    }
+                    return $mac;
+                } catch (\Throwable $e) {
+                    if ($startedTx) {
+                        try {
+                            $db->rollBack();
+                        } catch (\Throwable) {
+                        }
+                    }
+                    throw $e;
+                }
+            });
             PhoneProvisionService::exportTftpQuietly();
-            return sprintf(t('phones.saved'), PhoneModels::formatMac((string) $row['mac']));
+            return sprintf(t('phones.saved'), PhoneModels::formatMac($mac));
         });
     }
 
@@ -366,72 +473,124 @@ class PhoneDiscoveryService
      */
     public static function provisionFromPool(int $limit = self::AUTO_MAX_PER_RUN): array
     {
-        $out = ['created' => [], 'skipped' => [], 'reason' => '', 'reconciled' => 0];
-        $settings = self::settings();
-        if (!self::isOn($settings['provision_discovery'])) {
-            $out['reason'] = t('phonedisc.off');
+        return self::withProvisionLock(static function () use ($limit): array {
+            $out = ['created' => [], 'skipped' => [], 'reason' => '', 'reconciled' => 0];
+            $settings = self::settings();
+            if (!self::isOn($settings['provision_discovery'])) {
+                $out['reason'] = t('phonedisc.off');
+                return $out;
+            }
+
+            // The table's invariant, restored before anything is decided on it:
+            // status = 'provisioned' exactly when a phone exists for that MAC. A
+            // phone added by hand (or by the CSV import) after the engine recorded
+            // the MAC would otherwise sit here as "new" for good.
+            $out['reconciled'] = self::reconcile();
+
+            $pool = self::parsePool($settings['provision_discovery_pool']);
+            if ($pool === []) {
+                $out['reason'] = t('phonedisc.no_pool');
+                return $out;
+            }
+            $models = self::parseModels($settings['provision_discovery_models']);
+            if ($models === []) {
+                $out['reason'] = t('phonedisc.no_models');
+                return $out;
+            }
+
+            $limit = max(1, min(self::AUTO_MAX_PER_RUN, $limit));
+            $rows = self::candidates($limit, array_keys($models));
+            $db = getDB();
+
+            foreach ($rows as $row) {
+                $rowId = (int) $row['id'];
+                $mac = (string) $row['mac'];
+                $vendor = strtolower((string) $row['vendor']);
+
+                if (!isset($models[$vendor])) {
+                    $out['skipped'][] = PhoneModels::formatMac($mac) . ': ' . sprintf(t('phonedisc.no_model_for_vendor'), $row['vendor']);
+                    continue;
+                }
+
+                $startedTx = false;
+                if (!$db->inTransaction()) {
+                    $db->beginTransaction();
+                    $startedTx = true;
+                }
+                try {
+                    // Re-verify row state and MAC exclusivity inside transaction with row lock.
+                    $lockRow = $db->prepare('SELECT status FROM pbx_phone_discoveries WHERE id = ? FOR UPDATE');
+                    $lockRow->execute([$rowId]);
+                    if ($lockRow->fetchColumn() !== 'new') {
+                        if ($startedTx) {
+                            $db->commit();
+                            $startedTx = false;
+                        }
+                        continue;
+                    }
+                    if (($existing = self::phoneIdForMac($mac)) > 0) {
+                        self::markProvisioned($rowId, $existing);
+                        if ($startedTx) {
+                            $db->commit();
+                            $startedTx = false;
+                        }
+                        $out['skipped'][] = PhoneModels::formatMac($mac) . ': ' . t('phonedisc.already_provisioned');
+                        continue;
+                    }
+                    $user = self::nextPoolUser($pool, true);
+                    if ($user === null) {
+                        if ($startedTx) {
+                            $db->commit();
+                            $startedTx = false;
+                        }
+                        $out['skipped'][] = sprintf(t('phonedisc.pool_exhausted'), count($out['created']));
+                        break;
+                    }
+                    $phoneId = PhoneProvisionService::upsertPhone(0, $mac, $models[$vendor], (int) $user['id'], '', null, true);
+                    self::markProvisioned($rowId, $phoneId);
+                    if ($startedTx) {
+                        $db->commit();
+                        $startedTx = false;
+                    }
+                    $out['created'][] = PhoneModels::formatMac($mac) . ' → ' . $user['extension']
+                        . ' (' . (PhoneModels::get($models[$vendor])['label'] ?? $models[$vendor]) . ')';
+                } catch (\PDOException $e) {
+                    if ($startedTx) {
+                        try {
+                            $db->rollBack();
+                        } catch (\Throwable) {
+                        }
+                    }
+                    // Duplicate MAC from a concurrent manual add: reconcile and continue instead of aborting batch.
+                    $sqlState = (string) $e->getCode();
+                    $driverCode = (int) ($e->errorInfo[1] ?? 0);
+                    if ($sqlState === '23000' && $driverCode === 1062 && ($existing = self::phoneIdForMac($mac)) > 0) {
+                        self::markProvisioned($rowId, $existing);
+                        $out['skipped'][] = PhoneModels::formatMac($mac) . ': ' . t('phonedisc.already_provisioned');
+                        continue;
+                    }
+                    throw $e;
+                } catch (\Exception $e) {
+                    if ($startedTx) {
+                        try {
+                            $db->rollBack();
+                        } catch (\Throwable) {
+                        }
+                    }
+                    if (($existing = self::phoneIdForMac($mac)) > 0) {
+                        self::markProvisioned($rowId, $existing);
+                        $out['skipped'][] = PhoneModels::formatMac($mac) . ': ' . t('phonedisc.already_provisioned');
+                        continue;
+                    }
+                    $out['skipped'][] = PhoneModels::formatMac($mac) . ': ' . $e->getMessage();
+                    continue;
+                }
+            }
+            if ($out['created'] !== []) {
+                PhoneProvisionService::exportTftpQuietly();
+            }
             return $out;
-        }
-
-        // The table's invariant, restored before anything is decided on it:
-        // status = 'provisioned' exactly when a phone exists for that MAC. A
-        // phone added by hand (or by the CSV import) after the engine recorded
-        // the MAC would otherwise sit here as "new" for good.
-        $out['reconciled'] = self::reconcile();
-
-        $pool = self::parsePool($settings['provision_discovery_pool']);
-        if ($pool === []) {
-            $out['reason'] = t('phonedisc.no_pool');
-            return $out;
-        }
-        $models = self::parseModels($settings['provision_discovery_models']);
-        if ($models === []) {
-            $out['reason'] = t('phonedisc.no_models');
-            return $out;
-        }
-
-        $limit = max(1, min(self::AUTO_MAX_PER_RUN, $limit));
-        $rows = self::candidates($limit, array_keys($models));
-
-        foreach ($rows as $row) {
-            $mac = (string) $row['mac'];
-            $vendor = strtolower((string) $row['vendor']);
-
-            // Belt and braces: the query above already excludes a MAC that is a
-            // phone, and this check runs again right before anything is written.
-            if (($existing = self::phoneIdForMac($mac)) > 0) {
-                self::markProvisioned((int) $row['id'], $existing);
-                $out['skipped'][] = PhoneModels::formatMac($mac) . ': ' . t('phonedisc.already_provisioned');
-                continue;
-            }
-            if (!isset($models[$vendor])) {
-                $out['skipped'][] = PhoneModels::formatMac($mac) . ': ' . sprintf(t('phonedisc.no_model_for_vendor'), $row['vendor']);
-                continue;
-            }
-            $user = self::nextPoolUser($pool);
-            if ($user === null) {
-                $out['skipped'][] = sprintf(t('phonedisc.pool_exhausted'), count($out['created']));
-                break;
-            }
-            // One row that cannot become a phone is reported and passed over: it
-            // is the oldest, so stopping here would stop every later run at it
-            // too. A database error still ends the run (the wrapper reports it).
-            try {
-                $phoneId = PhoneProvisionService::upsertPhone(0, $mac, $models[$vendor], (int) $user['id']);
-            } catch (\PDOException $e) {
-                throw $e;
-            } catch (\Exception $e) {
-                $out['skipped'][] = PhoneModels::formatMac($mac) . ': ' . $e->getMessage();
-                continue;
-            }
-            self::markProvisioned((int) $row['id'], $phoneId);
-            $out['created'][] = PhoneModels::formatMac($mac) . ' → ' . $user['extension']
-                . ' (' . (PhoneModels::get($models[$vendor])['label'] ?? $models[$vendor]) . ')';
-        }
-        if ($out['created'] !== []) {
-            PhoneProvisionService::exportTftpQuietly();
-        }
-        return $out;
+        });
     }
 
     /**
@@ -484,7 +643,7 @@ class PhoneDiscoveryService
      * The first extension in the pool that is an active SIP user without a
      * phone, or null when there is none left.
      */
-    private static function nextPoolUser(array $pool)
+    private static function nextPoolUser(array $pool, bool $forUpdate = false)
     {
         $db = getDB();
         $placeholders = implode(',', array_fill(0, count($pool), '?'));
@@ -493,7 +652,7 @@ class PhoneDiscoveryService
              WHERE u.extension IN ($placeholders)
                AND u.is_active = 1 AND u.extension_type = 'sip'
                AND NOT EXISTS (SELECT 1 FROM pbx_phones p WHERE p.user_id = u.id)
-             ORDER BY u.extension + 0, u.extension LIMIT 1"
+             ORDER BY u.extension + 0, u.extension LIMIT 1" . ($forUpdate ? ' FOR UPDATE' : '')
         );
         $stmt->execute($pool);
         $user = $stmt->fetch(PDO::FETCH_ASSOC);

@@ -87,7 +87,7 @@ final class CiscoCallManagerTemplate extends PhoneTemplate
 
     public function macFromFile(string $file): string
     {
-        return preg_match('/^SEP([0-9a-f]{12})\.cnf\.xml$/i', $file, $m)
+        return preg_match('/^SEP([0-9a-f]{12})\.cnf\.xml$/iD', $file, $m)
             ? PhoneModels::normalizeMac($m[1])
             : '';
     }
@@ -125,13 +125,17 @@ final class CiscoCallManagerTemplate extends PhoneTemplate
 
     private static function sharedFile(string $name): string
     {
-        return is_file(self::tftpDir() . '/' . $name) ? $name : '';
+        $dir = self::tftpDir();
+        $path = $dir . '/' . $name;
+        return (!is_link($dir) && !is_link($path) && is_file($path)) ? $name : '';
     }
 
     public function render(array $ctx): string
     {
         $model = PhoneModels::get((string) $ctx['model']) ?? ['keys' => 0];
-        $tls = $ctx['transport'] === 'tls';
+        $transport = self::transport($ctx);
+        $tls = $transport === 'tls';
+        $srtp = max(0, min(2, (int) ($ctx['srtp'] ?? 0)));
         $port = (int) $ctx['port'];
         $series = str_starts_with((string) $ctx['model'], 'cisco-cm-79') ? '7900' : '8800';
         // 7900 series: 3 = enabled and the user may change it; 8800: 1.
@@ -252,8 +256,9 @@ final class CiscoCallManagerTemplate extends PhoneTemplate
         $xml .= "    <headsetWidebandEnable>2</headsetWidebandEnable>\n";
         $xml .= "    <handsetWidebandUIControl>1</handsetWidebandUIControl>\n";
         $xml .= "    <headsetWidebandUIControl>1</headsetWidebandUIControl>\n";
-        $xml .= "    <webAccess>0</webAccess>\n";
-        $xml .= "    <sshAccess>0</sshAccess>\n";
+        // Cisco CUCM XML schema: 0 = enabled, 1 = disabled. Disable HTTP/SSH admin by default.
+        $xml .= "    <webAccess>1</webAccess>\n";
+        $xml .= "    <sshAccess>1</sshAccess>\n";
         $xml .= "    <peerFirmwareSharing>0</peerFirmwareSharing>\n";
         $xml .= "  </vendorConfig>\n";
         if ($load !== '') {
@@ -279,12 +284,15 @@ final class CiscoCallManagerTemplate extends PhoneTemplate
         $xml .= "  <messagesURL></messagesURL>\n";
         $xml .= "  <servicesURL></servicesURL>\n";
         // Cisco SIP firmware (usecallmanager.nz): 1 = TCP, 2 = UDP, 3 = TLS.
-        $transportProtocol = match ($ctx['transport']) {
+        $transportProtocol = match ($transport) {
             'tcp' => 1,
             'tls' => 3,
             default => 2,
         };
         $xml .= "  <transportLayerProtocol>{$transportProtocol}</transportLayerProtocol>\n";
+        // CUCM deviceSecurityMode: 1 = Non-Secure, 2 = Authenticated (TLS), 3 = Encrypted (TLS + SRTP).
+        $securityMode = $tls ? ($srtp > 0 ? 3 : 2) : 1;
+        $xml .= "  <deviceSecurityMode>{$securityMode}</deviceSecurityMode>\n";
         $xml .= "  <autoCallPickupEnable>false</autoCallPickupEnable>\n";
         $xml .= "  <advertiseG722Codec>" . (in_array('g722', (array) $ctx['codecs'], true) ? 1 : 0) . "</advertiseG722Codec>\n";
         $xml .= "  <dndCallAlert>5</dndCallAlert>\n";
@@ -304,8 +312,28 @@ final class CiscoCallManagerTemplate extends PhoneTemplate
         if (empty($ctx['keys'])) {
             return $xml . $this->line(1, 1, self::FEATURE_LINE, '', (string) $ctx['display_name'], '', '', $port, $callWaiting, $maxCalls, (string) $ctx['voicemail'], (string) $ctx['sip_password'], (string) $ctx['extension']) . "    </sipLines>\n";
         }
+        $pageKeys = self::keysByPage((array) $ctx['keys'], 0);
+        $hasLine = false;
+        foreach ($pageKeys as $position => $key) {
+            $position = (int) $position;
+            if (($keys <= 0 || $position <= $keys) && (string) ($key['type'] ?? '') === 'line') {
+                $hasLine = true;
+                break;
+            }
+        }
+        // Ensure at least one primary SIP line exists so a BLF/speeddial-only layout does not prevent registration.
+        if (!$hasLine) {
+            $limit = $keys > 0 ? $keys : max(1, count($pageKeys) + 1);
+            for ($slot = 1; $slot <= $limit; $slot++) {
+                if (!isset($pageKeys[$slot])) {
+                    $pageKeys[$slot] = ['type' => 'line', 'target' => '', 'label' => ''];
+                    ksort($pageKeys);
+                    break;
+                }
+            }
+        }
         $lineIndex = 0;
-        foreach (self::keysByPage((array) $ctx['keys'], 0) as $position => $key) {
+        foreach ($pageKeys as $position => $key) {
             $position = (int) $position;
             if ($keys > 0 && $position > $keys) {
                 continue;   // the layout has a key this model does not have

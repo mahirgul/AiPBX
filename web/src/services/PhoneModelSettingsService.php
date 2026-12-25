@@ -11,6 +11,7 @@ class PhoneModelSettingsService
 {
     private const MAX_LINES = 200;
     private const MAX_VALUE = 500;
+    private const MAX_BYTES = 65536;
 
     /** @var array<string, string>|null */
     private static ?array $cache = null;
@@ -103,19 +104,24 @@ class PhoneModelSettingsService
         $settings = [];
         $errors = [];
         $xmlLines = [];
+        if (strlen($text) > self::MAX_BYTES) {
+            return ['settings' => [], 'attributes' => [], 'errors' => [sprintf(t('phones.extra_err_many'), self::MAX_LINES)]];
+        }
         $isSnom = (PhoneModels::get($model)['vendor'] ?? '') === 'snom';
+        $counted = 0;
         foreach (preg_split('/\r\n|\r|\n/', $text) ?: [] as $i => $raw) {
             $line = trim($raw);
             if ($line === '' || $line[0] === '#') {
                 continue;
             }
+            $counted++;
+            if ($counted > self::MAX_LINES) {
+                $errors[] = sprintf(t('phones.extra_err_many'), self::MAX_LINES);
+                break;
+            }
             if ($isSnom && $line[0] === '<') {
                 $xmlLines[] = $line;
                 continue;
-            }
-            if ($i >= self::MAX_LINES) {
-                $errors[] = sprintf(t('phones.extra_err_many'), self::MAX_LINES);
-                break;
             }
             $at = strpos($line, '=');
             $name = $at === false ? '' : trim(substr($line, 0, $at));
@@ -124,7 +130,9 @@ class PhoneModelSettingsService
             if (strlen($value) >= 2 && ($value[0] === '"' || $value[0] === "'") && substr($value, -1) === $value[0]) {
                 $value = substr($value, 1, -1);
             }
-            if ($at === false || preg_match('/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/D', $name) !== 1) {
+            if ($at === false
+                || preg_match('/^[A-Za-z_][A-Za-z0-9_.-]{0,99}$/D', $name) !== 1
+                || preg_match('/^xml/i', $name) === 1) {
                 $errors[] = sprintf(t('phones.extra_err_line'), $i + 1);
                 continue;
             }
@@ -141,13 +149,33 @@ class PhoneModelSettingsService
                 $errors[] = t('phones.extra_err_xml');
             }
             foreach ($xml['settings'] as $name => $value) {
-                if (preg_match('/^[A-Za-z_][A-Za-z0-9_-]{0,99}(\.[0-9]{1,4})?$/D', $name) !== 1 || strlen($value) > self::MAX_VALUE || preg_match('/[\x00-\x1F\x7F]/', $value) === 1) {
+                if (preg_match('/^[A-Za-z_][A-Za-z0-9_-]{0,99}(\.[0-9]{1,4})?$/D', $name) !== 1
+                    || preg_match('/^xml/i', $name) === 1
+                    || strlen($value) > self::MAX_VALUE
+                    || preg_match('/[\x00-\x1F\x7F]/', $value) === 1) {
                     $errors[] = sprintf(t('phones.extra_err_xml_item'), mb_substr($name, 0, 60));
                     continue;
                 }
                 $settings[$name] = $value;
             }
-            $attributes = $xml['attributes'];
+            foreach ($xml['attributes'] as $key => $attrMap) {
+                if (!isset($settings[$key])) {
+                    continue;
+                }
+                $cleanAttrs = [];
+                foreach ($attrMap as $attrName => $attrVal) {
+                    if (preg_match('/^[A-Za-z_][A-Za-z0-9_-]{0,30}$/D', (string) $attrName) !== 1
+                        || preg_match('/^xml/i', (string) $attrName) === 1
+                        || strlen((string) $attrVal) > self::MAX_VALUE
+                        || preg_match('/[\x00-\x1F\x7F]/', (string) $attrVal) === 1) {
+                        continue;
+                    }
+                    $cleanAttrs[(string) $attrName] = (string) $attrVal;
+                }
+                if ($cleanAttrs !== []) {
+                    $attributes[$key] = $cleanAttrs;
+                }
+            }
             if (count($settings) > self::MAX_LINES) {
                 $errors[] = sprintf(t('phones.extra_err_many'), self::MAX_LINES);
             }

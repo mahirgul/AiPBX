@@ -88,21 +88,36 @@ def run(store: Store | None = None) -> Result:
         settings = store.settings()
     except Exception as exc:  # noqa: BLE001 - a bad run beats no engine
         result.error = f"settings: {exc}"[:200]
+        log.append(f"detect error: {result.error}")
+        return result
+
+    if store.last_error:
+        # Fail closed when DB settings cannot be read: never run network sweep
+        # or overwrite state.json with bogus provisioned=0 during a DB outage.
+        result.error = store.last_error
+        log.append(f"detect error: {result.error}")
         return result
 
     if not enabled(store, settings):
         result.reason = "provision_discovery is off"
+        log.append(f"detect {result.line}")
         return result
 
     try:
         devices = sources.collect(settings, result.notes)
     except Exception as exc:  # noqa: BLE001 - a bad run beats no engine
         result.error = f"collect: {exc}"[:200]
+        log.append(f"detect error: {result.error}")
         return result
 
     known_macs = store.discovered_macs()
     phone_macs = store.provisioned_macs()
-    result.error = store.last_error
+    if store.last_error:
+        # Fail closed before classification so provisioned phones are never
+        # misclassified as 'new' in state.json during a transient DB failure.
+        result.error = store.last_error
+        log.append(f"detect error: {result.error}")
+        return result
 
     for device in devices:
         if device["mac"] in phone_macs:
@@ -126,7 +141,7 @@ def run(store: Store | None = None) -> Result:
         "at": time.time(),
         "devices": [{"mac": d["mac"], "ip": d["ip"], "vendor": d["vendor"],
                      "hostname": d.get("hostname", ""), "source": d["source"],
-                     "state": d["state"]} for d in devices],
+                     "state": d["state"]} for d in devices[: config.MAX_STATE_DEVICES]],
         **result.as_dict(),
     })
     return result

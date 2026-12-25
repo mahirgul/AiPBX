@@ -163,6 +163,13 @@ class PBXHelper {
                     markPendingSync('general_dialplan', 'extension', $id, $lbl, 'update', $uid);
                     markPendingSync('voicemail', 'extension', $id, $lbl, 'update', $uid);
                     markPendingSync('ivrs', 'extension', $id, $lbl, 'update', $uid);
+                    try {
+                        if (is_file(__DIR__ . '/services/PhoneProvisionService.php')) {
+                            require_once __DIR__ . '/services/PhoneProvisionService.php';
+                            PhoneProvisionService::exportTftpQuietly();
+                        }
+                    } catch (\Throwable $e) {
+                    }
                 }
                 return sprintf(t('common.status_set_apply'), $status_text);
             }
@@ -231,6 +238,49 @@ function getMeetingGuestSipSecret(): string {
         throw new \RuntimeException('TURN_SECRET or DB_PASS must be configured to derive meeting-guest SIP secret.');
     }
     return substr(hash_hmac('sha256', 'aipbx-webrtc-meeting-guest-v1', $seed), 0, 32);
+}
+
+/**
+ * Canonical HTTPS base URL of this portal (https://<domain>[:port]), independent of
+ * the incoming HTTP Host header so reset links, OAuth callbacks, and phone provisioning
+ * URLs cannot be poisoned by spoofed Host headers.
+ *
+ * Lives in L1 helpers so domain services never have to couple to ForgotPasswordService
+ * or ReverseProxyService.
+ */
+function portalBaseUrl(): string {
+    $domain = trim((string) portalEnv('PORTAL_DOMAIN', ''));
+    if ($domain === '') {
+        $domain = trim((string) getSystemSetting('pjsip_external_domain', ''));
+    }
+    if ($domain === '' || !preg_match('/^[A-Za-z0-9.-]+(:\d+)?$/D', $domain)) {
+        $domain = (string) preg_replace('/[^A-Za-z0-9.:-]/', '', (string) ($_SERVER['SERVER_ADDR'] ?? 'localhost'));
+    }
+    if (!str_contains($domain, ':')) {
+        $pairs = [];
+        try {
+            $stmt = getDB()->prepare("SELECT setting_key, setting_value FROM sys_settings WHERE setting_key IN ('proxy_enabled', 'proxy_external_port', 'portal_https_port')");
+            $stmt->execute();
+            $fetched = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
+            if (is_array($fetched)) {
+                $pairs = $fetched;
+            }
+        } catch (\Throwable $e) {
+            $pairs = [];
+        }
+        $proxyEnabled = ($pairs['proxy_enabled'] ?? '0') === '1';
+        if ($proxyEnabled) {
+            $port = max(1, min(65535, (int) ($pairs['proxy_external_port'] ?? 443)));
+        } else {
+            $rawPort = (int) ($pairs['portal_https_port'] ?? 443);
+            $reserved = [21, 22, 25, 53, 69, 80, 389, 636, 3306, 3478, 5038, 5060, 5061, 5349, 8088, 8089, 8443, 15349];
+            $port = ($rawPort >= 1 && $rawPort <= 65535 && !in_array($rawPort, $reserved, true)) ? $rawPort : 443;
+        }
+        if ($port !== 443) {
+            $domain .= ':' . $port;
+        }
+    }
+    return 'https://' . $domain;
 }
 
 /**

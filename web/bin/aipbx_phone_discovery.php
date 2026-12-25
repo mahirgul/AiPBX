@@ -67,11 +67,22 @@ if ($command !== 'provision') {
     exit(2);
 }
 
+if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+    fwrite(STDERR, "aipbx-phone-discovery: refusing to run as root; invoke as www-data\n");
+    exit(1);
+}
+
 // The same lock problem as in the wrapper, one step later: this script runs as
 // www-data too, and /run is root:root 0755 on Ubuntu, so the fopen failed and
 // the provisioning step ended here with exit 0 — silently, every five minutes.
 // The engine's state directory is www-data:www-data, so the lock works there.
-$lock = fopen('/var/lib/aipbx/engine/provision.lock', 'c');
+$engineDir = PhoneDiscoveryService::engineDir();
+$lockPath = $engineDir . '/provision.lock';
+if (is_link($engineDir) || is_link($lockPath)) {
+    fwrite(STDERR, "aipbx-phone-discovery: refusing symlink in state directory\n");
+    exit(1);
+}
+$lock = @fopen($lockPath, 'c');
 if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
     exit(0);
 }

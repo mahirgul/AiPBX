@@ -376,7 +376,16 @@ final class ApiV1Controller
         }
         if ($method === 'GET') {
             ApiRequestContext::requireScope('devices:read');
-            $row = DBHelper::fetchOne('SELECT * FROM pbx_phones WHERE id = ? OR mac = ? LIMIT 1', [(int)$idStr, strtolower($idStr)]);
+            $row = null;
+            if (ctype_digit($idStr)) {
+                $row = DBHelper::fetchOne('SELECT * FROM pbx_phones WHERE id = ? LIMIT 1', [(int) $idStr]);
+            } else {
+                require_once __DIR__ . '/../services/phones/PhoneModels.php';
+                $mac = PhoneModels::normalizeMac($idStr);
+                if ($mac !== '') {
+                    $row = DBHelper::fetchOne('SELECT * FROM pbx_phones WHERE mac = ? LIMIT 1', [$mac]);
+                }
+            }
             if (!$row) {
                 ApiResponse::error('NOT_FOUND', 'Phone device not found.', 404);
             }

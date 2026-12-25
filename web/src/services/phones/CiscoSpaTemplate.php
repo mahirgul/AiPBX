@@ -32,7 +32,7 @@ final class CiscoSpaTemplate extends PhoneTemplate
 
     public function macFromFile(string $file): string
     {
-        return preg_match('/^spa([0-9a-f]{12})\.(?:xml|cfg)$/i', $file, $m) ? PhoneModels::normalizeMac($m[1]) : '';
+        return preg_match('/^spa([0-9a-f]{12})\.(?:xml|cfg)$/iD', $file, $m) ? PhoneModels::normalizeMac($m[1]) : '';
     }
 
     public function deviceFile(string $mac): string
@@ -57,7 +57,9 @@ final class CiscoSpaTemplate extends PhoneTemplate
 
     public function render(array $ctx): string
     {
-        $tls = $ctx['transport'] === 'tls';
+        $transport = self::transport($ctx);
+        $srtp = max(0, min(2, (int) ($ctx['srtp'] ?? 0)));
+        $port = (int) $ctx['port'];
         $p = [
             'Line_Enable_1_' => 'Yes',
             'Display_Name_1_' => self::xml($ctx['display_name']),
@@ -65,12 +67,14 @@ final class CiscoSpaTemplate extends PhoneTemplate
             'Password_1_' => self::xml($ctx['sip_password'], 128),
             'Use_Auth_ID_1_' => 'Yes',
             'Auth_ID_1_' => self::xml($ctx['extension']),
-            'Proxy_1_' => self::xml($ctx['server'], 255) . ':' . (int) $ctx['port'],
+            'Proxy_1_' => self::xml(self::hostPort((string) $ctx['server'], $port), 262),
             'Register_1_' => 'Yes',
             'Use_Outbound_Proxy_1_' => $ctx['proxy'] !== '' ? 'Yes' : 'No',
-            'Outbound_Proxy_1_' => $ctx['proxy'] !== '' ? self::xml($ctx['proxy'], 255) . ':' . (int) $ctx['port'] : '',
-            'SIP_Transport_1_' => strtoupper($ctx['transport']),
-            'Secure_Call_Setting_1_' => (int) $ctx['srtp'] > 0 ? 'Yes' : 'No',
+            'Outbound_Proxy_1_' => $ctx['proxy'] !== '' ? self::xml(self::hostPort((string) $ctx['proxy'], $port), 262) : '',
+            'SIP_Transport_1_' => strtoupper($transport),
+            'SRTP_Method_1_' => 's-descriptor',
+            'Secure_Call_Setting_1_' => $srtp > 0 ? 'Yes' : 'No',
+            'Secure_Call_Required_1_' => $srtp === 2 ? 'Yes' : 'No',
             'Voice_Mail_Number' => self::xml($ctx['voicemail']),
             'Call_Pickup_Code' => self::xml($ctx['pickup_prefix']),
             'Primary_NTP_Server' => self::xml($ctx['ntp'], 255),
@@ -89,6 +93,16 @@ final class CiscoSpaTemplate extends PhoneTemplate
         if (!empty($ctx['keys'])) {
             $model = PhoneModels::get($ctx['model']) ?? ['keys' => 0, 'exp_keys' => 0, 'exp_max' => 0];
             $phoneKeys = self::keysByPage($ctx['keys'], 0);
+            $hasLine = false;
+            for ($n = 1; $n <= $model['keys']; $n++) {
+                if (isset($phoneKeys[$n]) && $phoneKeys[$n]['type'] === 'line') {
+                    $hasLine = true;
+                    break;
+                }
+            }
+            if (!$hasLine && $model['keys'] >= 1 && !isset($phoneKeys[1])) {
+                $phoneKeys[1] = ['type' => 'line', 'target' => '', 'label' => ''];
+            }
             for ($n = 1; $n <= $model['keys']; $n++) {
                 $k = $phoneKeys[$n] ?? null;
                 $line = $k !== null && $k['type'] === 'line';
@@ -120,8 +134,8 @@ final class CiscoSpaTemplate extends PhoneTemplate
             return '';
         }
         $t = self::xml($k['target']);
-        // ; and = separate the fields of the function string.
-        $name = self::xml(str_replace([';', '='], '', (string) $k['label']));
+        // ; and = separate the fields of the function string; $ triggers SPA macro expansion.
+        $name = self::xml(str_replace([';', '=', '$'], '', (string) $k['label']));
         return match ($k['type']) {
             'blf' => "fnc=blf+sd+cp;sub={$t}@\$PROXY;ext={$t}@\$PROXY;nme={$name}",
             'speeddial' => "fnc=sd;ext={$t}@\$PROXY;nme={$name}",

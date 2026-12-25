@@ -18,8 +18,9 @@ require_once dirname(__DIR__) . '/helpers.php';
 require_once dirname(__DIR__) . '/sip_helper.php';
 require_once dirname(__DIR__) . '/audit_log.php';
 require_once dirname(__DIR__) . '/secret_box.php';
+require_once dirname(__DIR__) . '/pending_sync.php';
+require_once dirname(__DIR__) . '/core/ProxyTrust.php';
 require_once __DIR__ . '/CodecPriority.php';
-require_once __DIR__ . '/ForgotPasswordService.php';
 require_once __DIR__ . '/phones/PhoneTemplates.php';
 require_once __DIR__ . '/phones/PhoneKeyAndTftpHelper.php';
 require_once __DIR__ . '/phones/CiscoFirmware.php';
@@ -46,6 +47,8 @@ class PhoneProvisionService
         'provision_language' => 'en',
         'provision_allowed_networks' => '',
         'provision_allow_http' => '0',
+        // Opt-in hardening: when '1', refuse tokenless /provision/<file> MAC requests.
+        'provision_require_token' => '0',
         'provision_rate_limit' => '60',
         // Addresses written to the phones; empty = the installation's domain.
         // On phone networks without DNS (or without internet) an IP is needed.
@@ -129,6 +132,7 @@ class PhoneProvisionService
         foreach ($v as $k => $val) {
             $stmt->execute([$k, $val]);
         }
+        resetSystemSettingsCache();
         writeAuditLog('phones', 'settings', 0, 'Addresses for desk phones', 'update', $_SESSION['user_id'] ?? null);
         if (strtolower($v['provision_sip_server']) !== strtolower($sipServerBefore)) {
             // Phones send it in From:, and Asterisk knows an extension by the names in its identify list.
@@ -141,7 +145,7 @@ class PhoneProvisionService
     private static function validateAddresses(array $data): array
     {
         $ntp = trim((string) ($data['provision_ntp'] ?? ''));
-        if ($ntp === '' || !preg_match('/^[A-Za-z0-9.-]{1,255}$/', $ntp)) {
+        if ($ntp === '' || str_contains($ntp, '..') || !preg_match('/^[A-Za-z0-9.-]{1,255}$/D', $ntp)) {
             throw new \Exception(t('phones.err_ntp'));
         }
         $networks = self::parseNetworks((string) ($data['provision_allowed_networks'] ?? ''), $bad);
@@ -156,7 +160,7 @@ class PhoneProvisionService
         }
         $host = function (string $key, string $err) use ($data): string {
             $v = trim((string) ($data[$key] ?? ''));
-            if ($v !== '' && !preg_match('/^[A-Za-z0-9]([A-Za-z0-9.-]{0,253}[A-Za-z0-9])?$/', $v)) {
+            if ($v !== '' && (str_contains($v, '..') || !preg_match('/^[A-Za-z0-9]([A-Za-z0-9.-]{0,253}[A-Za-z0-9])?$/D', $v))) {
                 throw new \Exception(t($err));
             }
             return $v;
@@ -168,7 +172,7 @@ class PhoneProvisionService
             throw new \Exception(t('phones.err_syslog'));
         }
         $baseUrl = rtrim(trim((string) ($data['provision_base_url'] ?? '')), '/');
-        if ($baseUrl !== '' && !preg_match('~^(https?://)?[A-Za-z0-9]([A-Za-z0-9.-]{0,253}[A-Za-z0-9])?(:[0-9]{1,5})?$~i', $baseUrl)) {
+        if ($baseUrl !== '' && (str_contains($baseUrl, '..') || !preg_match('~^(https?://)?[A-Za-z0-9]([A-Za-z0-9.-]{0,253}[A-Za-z0-9])?(:[0-9]{1,5})?$~iD', $baseUrl))) {
             throw new \Exception(t('phones.err_base_url'));
         }
         return [
@@ -190,6 +194,7 @@ class PhoneProvisionService
         // another caller) must not wipe a value somebody set on purpose.
         $data += [
             'provision_cisco_load' => (string) getSystemSetting('provision_cisco_load', ''),
+            'provision_require_token' => (string) getSystemSetting('provision_require_token', '0'),
             PhoneFirmwareService::SETTING => (string) getSystemSetting(PhoneFirmwareService::SETTING, ''),
         ];
         return PBXHelper::handleAction($data['csrf_token'] ?? '', function () use ($data) {
@@ -213,7 +218,7 @@ class PhoneProvisionService
             $rate = max(5, min(1000, (int) ($data['provision_rate_limit'] ?? 60)));
             // A firmware load name: a file name, never a path or a URL.
             $ciscoLoad = trim((string) ($data['provision_cisco_load'] ?? ''));
-            if ($ciscoLoad !== '' && !preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/', $ciscoLoad)) {
+            if ($ciscoLoad !== '' && !preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/D', $ciscoLoad)) {
                 throw new \Exception(t('phones.err_cisco_load'));
             }
             $ciscoLoads = PhoneFirmwareService::parseLoads((string) ($data[PhoneFirmwareService::SETTING] ?? ''), $badLoads);
@@ -233,12 +238,14 @@ class PhoneProvisionService
                 'provision_timezone' => $tz,
                 'provision_language' => $lang,
                 'provision_rate_limit' => (string) $rate,
+                'provision_require_token' => (string) PBXHelper::boolFlag($data, 'provision_require_token'),
                 'provision_tftp_export' => !empty($data['provision_tftp_export']) ? '1' : '0',
             ] + $addr;
             $stmt = getDB()->prepare('INSERT INTO sys_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)');
             foreach ($values as $k => $v) {
                 $stmt->execute([$k, $v]);
             }
+            resetSystemSettingsCache();
             writeAuditLog('phones', 'settings', 0, 'Provisioning settings', 'update', $_SESSION['user_id'] ?? null);
             PhoneFirmwareService::armAllQuietly();
             self::exportTftpQuietly();
@@ -285,27 +292,11 @@ class PhoneProvisionService
     /** Is $ip inside one of $networks (IPv4 and IPv6 CIDRs or single addresses)? */
     public static function ipInNetworks(string $ip, array $networks): bool
     {
-        $addr = @inet_pton($ip);
-        if ($addr === false) {
+        if (@inet_pton($ip) === false) {
             return false;
         }
         foreach ($networks as $cidr) {
-            [$net, $bits] = array_pad(explode('/', $cidr, 2), 2, null);
-            $netAddr = @inet_pton((string) $net);
-            if ($netAddr === false || strlen($netAddr) !== strlen($addr)) {
-                continue;
-            }
-            $bits = $bits === null ? strlen($addr) * 8 : (int) $bits;
-            $bytes = intdiv($bits, 8);
-            if (substr($addr, 0, $bytes) !== substr($netAddr, 0, $bytes)) {
-                continue;
-            }
-            $rest = $bits % 8;
-            if ($rest === 0) {
-                return true;
-            }
-            $mask = (0xFF << (8 - $rest)) & 0xFF;
-            if ((ord($addr[$bytes]) & $mask) === (ord($netAddr[$bytes]) & $mask)) {
+            if (ProxyTrust::ipInCidr($ip, (string) $cidr)) {
                 return true;
             }
         }
@@ -350,7 +341,7 @@ class PhoneProvisionService
      */
     public static function httpsProvisioningUrl(array $phone): ?string
     {
-        $portal = ForgotPasswordService::portalUrl();
+        $portal = portalBaseUrl();
         if (strcasecmp(rtrim($portal, '/'), self::baseUrl($phone)) === 0) {
             return null;
         }
@@ -384,7 +375,7 @@ class PhoneProvisionService
      * password here; a MAC that was waiting leaves the waiting list. Without a region, a new phone
      * goes in the default one and an existing phone stays where it is.
      */
-    public static function upsertPhone(int $id, string $rawMac, string $model, int $userId, string $notes = '', ?int $regionId = null): int
+    public static function upsertPhone(int $id, string $rawMac, string $model, int $userId, string $notes = '', ?int $regionId = null, bool $createOnly = false): int
     {
         require_once __DIR__ . '/PhoneRegionService.php';
         if ($regionId !== null && !PhoneRegionService::exists($regionId)) {
@@ -407,6 +398,9 @@ class PhoneProvisionService
         $byMac = $db->prepare('SELECT id FROM pbx_phones WHERE mac = ?');
         $byMac->execute([$mac]);
         $existing = (int) ($byMac->fetchColumn() ?: 0);
+        if ($createOnly && $existing > 0) {
+            throw new \Exception(t('phones.err_mac_taken'));
+        }
         if ($id > 0 && $existing > 0 && $existing !== $id) {
             throw new \Exception(t('phones.err_mac_taken'));
         }
@@ -434,7 +428,6 @@ class PhoneProvisionService
         $affectsSipAor = PhoneModels::requiresSingleSipContact($model)
             || ($before !== null && PhoneModels::requiresSingleSipContact((string) $before['model']));
         if ($affectsSipAor && ($userId !== null || ($before !== null && !empty($before['user_id'])))) {
-            require_once dirname(__DIR__) . '/asterisk_sync.php';
             markPendingSync('extensions', 'phone_provision', $id, PhoneModels::formatMac($mac), $action, $_SESSION['user_id'] ?? null);
         }
         // The SIP firmware switch travels with provisioning: a Cisco 7900 that
@@ -462,7 +455,6 @@ class PhoneProvisionService
             getDB()->prepare('DELETE FROM pbx_phones WHERE id = ?')->execute([$id]);
             writeAuditLog('phones', 'phone', $id, PhoneModels::formatMac($phone['mac']), 'delete', $_SESSION['user_id'] ?? null);
             if (PhoneModels::requiresSingleSipContact((string) $phone['model']) && !empty($phone['user_id'])) {
-                require_once dirname(__DIR__) . '/asterisk_sync.php';
                 markPendingSync('extensions', 'phone_provision', $id, PhoneModels::formatMac($phone['mac']), 'delete', $_SESSION['user_id'] ?? null);
             }
             self::exportTftpQuietly();
@@ -742,62 +734,87 @@ class PhoneProvisionService
         $settings = self::settings();
         $networks = self::parseNetworks($settings['provision_allowed_networks']);
         $ua = mb_substr((string) preg_replace('/[\x00-\x1F\x7F]/u', '', $userAgent), 0, 255);
-        $file = mb_substr($file, 0, 120);
-
-        // Rate limit first: refused requests are logged too and must not flood the log.
-        if (self::recentRequests($ip) >= (int) $settings['provision_rate_limit']) {
-            return self::answer(429, 'rate_limited');
-        }
-        if ($networks === [] || !self::ipInNetworks($ip, $networks)
-            || (!$https && $settings['provision_allow_http'] !== '1')) {
-            self::log(null, '', $file, 'denied', $ip, $ua);
-            return self::answer(403, 'denied');
-        }
-        if (!preg_match('/^[A-Za-z0-9._-]{1,120}$/', $file)) {
-            self::log(null, '', $file, 'not_found', $ip, $ua);
-            return self::answer(404, 'not_found');
+        $rawFile = $file;
+        $file = mb_substr((string) preg_replace('/[\x00-\x1F\x7F]/u', '', $file), 0, 120);
+        $db = getDB();
+        $lockName = 'aipbx_prov_rl_' . substr(hash('sha256', $ip), 0, 32);
+        $locked = false;
+        try {
+            $lockStmt = $db->prepare('SELECT GET_LOCK(?, 2)');
+            $lockStmt->execute([$lockName]);
+            $locked = ((int) $lockStmt->fetchColumn()) === 1;
+        } catch (\Throwable $e) {
+            $locked = false;
         }
 
-        if ($token !== null) {
-            $phone = preg_match('/^[0-9a-f]{40}$/', $token) ? self::phoneBy('token', $token) : null;
-            if ($phone === null) {
-                self::log(null, '', $file, 'bad_token', $ip, $ua);
-                return self::answer(404, 'bad_token');
+        try {
+            // Rate limit first (serialized per IP): refused requests are logged too and must not flood the log.
+            if (self::recentRequests($ip) >= (int) $settings['provision_rate_limit']) {
+                return self::answer(429, 'rate_limited');
             }
-            $tpl = PhoneTemplates::forModel($phone['model']);
-            $mac = $tpl ? $tpl->macFromFile($file) : '';
-            if ($mac === '') {
-                self::log((int) $phone['id'], '', $file, 'not_found', $ip, $ua);
+            if ($networks === [] || !self::ipInNetworks($ip, $networks)
+                || (!$https && $settings['provision_allow_http'] !== '1')) {
+                self::log(null, '', $file, 'denied', $ip, $ua);
+                return self::answer(403, 'denied');
+            }
+            if ($rawFile !== $file || str_contains($file, '..') || !preg_match('/^[A-Za-z0-9._-]{1,120}$/D', $file)) {
+                self::log(null, '', $file, 'not_found', $ip, $ua);
                 return self::answer(404, 'not_found');
             }
-            if ($mac !== $phone['mac']) {
-                self::log((int) $phone['id'], $mac, $file, 'mac_mismatch', $ip, $ua);
-                return self::answer(404, 'mac_mismatch');
+
+            if ($token !== null) {
+                $phone = preg_match('/^[0-9a-f]{40}$/D', $token) ? self::phoneBy('token', $token) : null;
+                if ($phone === null || !hash_equals((string) $phone['token'], $token)) {
+                    self::log(null, '', $file, 'bad_token', $ip, $ua);
+                    return self::answer(404, 'bad_token');
+                }
+                $tpl = PhoneTemplates::forModel($phone['model']);
+                $mac = $tpl ? $tpl->macFromFile($file) : '';
+                if ($mac === '') {
+                    self::log((int) $phone['id'], '', $file, 'not_found', $ip, $ua);
+                    return self::answer(404, 'not_found');
+                }
+                if ($mac !== $phone['mac']) {
+                    self::log((int) $phone['id'], $mac, $file, 'mac_mismatch', $ip, $ua);
+                    return self::answer(404, 'mac_mismatch');
+                }
+                return self::serve($phone, $tpl, $file, $ip, $ua);
+            }
+
+            if (($settings['provision_require_token'] ?? '0') === '1') {
+                self::log(null, '', $file, 'denied', $ip, $ua);
+                return self::answer(403, 'denied');
+            }
+
+            // MAC-based file name: any vendor whose pattern matches.
+            $mac = '';
+            foreach (PhoneTemplates::all() as $t) {
+                $mac = $mac ?: $t->macFromFile($file);
+            }
+            if ($mac === '') {
+                self::log(null, '', $file, 'not_found', $ip, $ua);
+                return self::answer(404, 'not_found');
+            }
+            $phone = self::phoneBy('mac', $mac);
+            if ($phone === null) {
+                self::recordWaiting($mac, PhoneModels::guessVendor($mac, $ua, $file), $ip, $ua);
+                self::log(null, $mac, $file, 'unknown', $ip, $ua);
+                return self::answer(404, 'unknown');
+            }
+            $tpl = PhoneTemplates::forModel($phone['model']);
+            if ($tpl === null || $tpl->macFromFile($file) !== $mac) {
+                self::log((int) $phone['id'], $mac, $file, 'not_found', $ip, $ua);
+                return self::answer(404, 'not_found');
             }
             return self::serve($phone, $tpl, $file, $ip, $ua);
+        } finally {
+            if ($locked) {
+                try {
+                    $db->prepare('SELECT RELEASE_LOCK(?)')->execute([$lockName]);
+                } catch (\Throwable $e) {
+                }
+            }
         }
-
-        // MAC-based file name: any vendor whose pattern matches.
-        $mac = '';
-        foreach (PhoneTemplates::all() as $t) {
-            $mac = $mac ?: $t->macFromFile($file);
-        }
-        if ($mac === '') {
-            self::log(null, '', $file, 'not_found', $ip, $ua);
-            return self::answer(404, 'not_found');
-        }
-        $phone = self::phoneBy('mac', $mac);
-        if ($phone === null) {
-            self::recordWaiting($mac, PhoneModels::guessVendor($mac, $ua, $file), $ip, $ua);
-            self::log(null, $mac, $file, 'unknown', $ip, $ua);
-            return self::answer(404, 'unknown');
-        }
-        $tpl = PhoneTemplates::forModel($phone['model']);
-        if ($tpl === null || $tpl->macFromFile($file) !== $mac) {
-            self::log((int) $phone['id'], $mac, $file, 'not_found', $ip, $ua);
-            return self::answer(404, 'not_found');
-        }
-        return self::serve($phone, $tpl, $file, $ip, $ua);
     }
 
     private static function serve(array $phone, PhoneTemplate $tpl, string $file, string $ip, string $ua): array
@@ -930,7 +947,7 @@ class PhoneProvisionService
         if ($set !== '') {
             return $set;
         }
-        $host = (string) parse_url(ForgotPasswordService::portalUrl(), PHP_URL_HOST);
+        $host = (string) parse_url(portalBaseUrl(), PHP_URL_HOST);
         return trim($host, '[]') ?: 'localhost';
     }
 
@@ -950,7 +967,7 @@ class PhoneProvisionService
             $set = trim((string) (PhoneRegionService::forPhone($phone)['base_url'] ?? '')) ?: $set;
         }
         if ($set === '') {
-            $set = ForgotPasswordService::portalUrl();
+            $set = portalBaseUrl();
         }
         if (getSystemSetting('provision_allow_http', '0') !== '1') {
             return 'https://' . preg_replace('~^https?://~i', '', $set);
@@ -1053,18 +1070,25 @@ class PhoneProvisionService
 
     private static function recordWaiting(string $mac, string $vendor, string $ip, string $ua): void
     {
-        // Made-up MACs must not fill the table: at 500 waiting phones only known ones are updated.
+        // Made-up MACs must not fill the table: cap both global (500) and per-IP (20) new rows.
         $db = getDB();
         $known = $db->prepare('SELECT 1 FROM pbx_phones_waiting WHERE mac = ?');
         $known->execute([$mac]);
-        if (!$known->fetchColumn() && (int) $db->query('SELECT COUNT(*) FROM pbx_phones_waiting')->fetchColumn() >= 500) {
-            return;
+        if (!$known->fetchColumn()) {
+            if ((int) $db->query('SELECT COUNT(*) FROM pbx_phones_waiting')->fetchColumn() >= 500) {
+                return;
+            }
+            $perIp = $db->prepare('SELECT COUNT(*) FROM pbx_phones_waiting WHERE ip = ?');
+            $perIp->execute([mb_substr($ip, 0, 45)]);
+            if ((int) $perIp->fetchColumn() >= 20) {
+                return;
+            }
         }
         $db->prepare(
             'INSERT INTO pbx_phones_waiting (mac, vendor, ip, user_agent) VALUES (?, ?, ?, ?)
              ON DUPLICATE KEY UPDATE vendor = VALUES(vendor), ip = VALUES(ip), user_agent = VALUES(user_agent),
                  request_count = request_count + 1, last_seen_at = NOW()'
-        )->execute([$mac, $vendor, $ip, $ua]);
+        )->execute([$mac, $vendor, mb_substr($ip, 0, 45), $ua]);
     }
 
     private static function recentRequests(string $ip): int

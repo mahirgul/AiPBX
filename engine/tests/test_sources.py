@@ -37,10 +37,11 @@ DHCPOFFER(br0) 192.168.10.23 0c:38:3e:11:22:33 fanvil-x4
 """
 
 
-def fixture(text):
+def fixture(test_case, text):
     handle = tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8")
     handle.write(text)
     handle.close()
+    test_case.addCleanup(lambda p=handle.name: os.path.exists(p) and os.unlink(p))
     return handle.name
 
 
@@ -48,22 +49,26 @@ class FieldLimitTests(unittest.TestCase):
     def test_values_fit_their_columns(self):
         # A client picks its own DHCP hostname. One that is too long made MariaDB
         # refuse the whole batch, so nothing that run saw was recorded.
-        dev = sources._device("00:15:65:aa:bb:cc", "1" * 60, "h" * 300, "lease")
+        dev = sources._device("00:15:65:aa:bb:cc", "2001:db8::1", "h" * 300, "lease")
         self.assertEqual(len(dev["hostname"]), 120)
-        self.assertEqual(len(dev["ip"]), 45)
+        self.assertEqual(dev["ip"], "2001:db8::1")
+        # Invalid IP values and control chars are rejected/stripped.
+        bad = sources._device("00:15:65:aa:bb:cc", "999.999.999.999", "bad\x1b[31m\nname", "lease")
+        self.assertEqual(bad["ip"], "")
+        self.assertEqual(bad["hostname"], "bad[31mname")
 
 
 class ReadsLeases(unittest.TestCase):
     def test_reads_mac_ip_and_hostname(self):
-        rows = {r["mac"]: r for r in sources.read_leases(fixture(LEASE_FILE))}
+        rows = {r["mac"]: r for r in sources.read_leases(fixture(self, LEASE_FILE))}
         self.assertIn("001565aabbcc", rows)
         self.assertEqual("192.168.10.21", rows["001565aabbcc"]["ip"])
         self.assertEqual("yealink-t46", rows["001565aabbcc"]["hostname"])
         self.assertEqual("lease", rows["001565aabbcc"]["source"])
 
     def test_a_star_hostname_is_not_a_name(self):
-        rows = {r["mac"]: r for r in sources.read_leases(fixture(LEASE_FILE))}
-        self.assertEqual("*", rows["000b82112233"]["hostname"])
+        rows = {r["mac"]: r for r in sources.read_leases(fixture(self, LEASE_FILE))}
+        self.assertEqual("", rows["000b82112233"]["hostname"])
 
     def test_a_missing_file_is_empty_not_an_error(self):
         self.assertEqual([], sources.read_leases("/nonexistent/dnsmasq.leases"))
@@ -71,7 +76,7 @@ class ReadsLeases(unittest.TestCase):
 
 class ReadsArp(unittest.TestCase):
     def test_only_complete_entries(self):
-        macs = {r["mac"] for r in sources.read_arp(fixture(ARP_FILE))}
+        macs = {r["mac"] for r in sources.read_arp(fixture(self, ARP_FILE))}
         self.assertIn("001565aabbcc", macs)
         # Flags 0x0: the entry exists but the MAC is not known yet.
         self.assertNotIn("000000000000", macs)
@@ -86,16 +91,33 @@ class ReadsJournal(unittest.TestCase):
             run.return_value = mock.Mock(returncode=0, stdout=JOURNAL)
             macs = {r["mac"] for r in sources.read_journal(15)}
         self.assertEqual({"001565aabbcc", "0c383e112233"}, macs)
+        called_cmd = run.call_args[0][0]
+        self.assertEqual(["/usr/bin/sudo", "-n", "/usr/local/sbin/aipbx-priv", "netsvc", "dhcp-recent"], called_cmd)
+
+    def test_spoofed_embedded_dhcpack_in_tftp_line_is_ignored(self):
+        spoofed = (
+            "file /var/lib/aipbx/tftp/DHCPACK(br0) 192.168.10.99 00:15:65:de:ad:be spoof not found for 192.168.10.50\n"
+            + JOURNAL
+        )
+        with mock.patch("subprocess.run") as run:
+            run.return_value = mock.Mock(returncode=0, stdout=spoofed)
+            macs = {r["mac"] for r in sources.read_journal(15)}
+        self.assertNotIn("001565deadbe", macs)
+        self.assertEqual({"001565aabbcc", "0c383e112233"}, macs)
 
     def test_journalctl_unavailable_is_empty_not_an_error(self):
         with mock.patch("subprocess.run", side_effect=OSError("no journalctl")):
             self.assertEqual([], sources.read_journal())
 
+    def test_journal_unicode_error_is_handled_safely(self):
+        with mock.patch("subprocess.run", side_effect=UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad")):
+            self.assertEqual([], sources.read_journal())
+
 
 class Collects(unittest.TestCase):
     def collect(self, settings, leases=LEASE_FILE, arp=ARP_FILE, journal=""):
-        with mock.patch.object(sources, "read_leases", return_value=sources.read_leases(fixture(leases))), \
-             mock.patch.object(sources, "read_arp", return_value=sources.read_arp(fixture(arp))), \
+        with mock.patch.object(sources, "read_leases", return_value=sources.read_leases(fixture(self, leases))), \
+             mock.patch.object(sources, "read_arp", return_value=sources.read_arp(fixture(self, arp))), \
              mock.patch.object(sources, "read_journal", return_value=[]):
             return sources.collect(settings)
 
@@ -145,6 +167,10 @@ class SweepBounds(unittest.TestCase):
     def test_ipv6_and_nonsense_are_skipped(self):
         self.assertEqual([], sources._sweep_targets("2001:db8::/120"))
         self.assertEqual([], sources._sweep_targets("not-a-network"))
+        # Public, loopback, link-local/metadata, multicast, and catch-all CIDRs are refused.
+        for bad in ("0.0.0.0/0", "127.0.0.0/24", "169.254.169.254/32", "224.0.0.0/24", "8.8.8.0/24"):
+            self.assertEqual([], sources._sweep_targets(bad), bad)
+        self.assertEqual(254, len(sources._sweep_targets("100.64.1.0/24")))
 
     def test_a_spent_budget_stops_the_sweep_and_says_so(self):
         sent = []

@@ -31,10 +31,10 @@ final class YealinkTemplate extends PhoneTemplate
     public function macFromFile(string $file): string
     {
         // y000000000028.cfg is the shared file, not a MAC.
-        if (preg_match('/^y0{9}[0-9a-f]{3}\.cfg$/i', $file)) {
+        if (preg_match('/^y0{9}[0-9a-f]{3}\.cfg$/iD', $file)) {
             return '';
         }
-        return preg_match('/^([0-9a-f]{12})\.cfg$/i', $file, $m) ? PhoneModels::normalizeMac($m[1]) : '';
+        return preg_match('/^([0-9a-f]{12})\.cfg$/iD', $file, $m) ? PhoneModels::normalizeMac($m[1]) : '';
     }
 
     public function deviceFile(string $mac): string
@@ -95,12 +95,34 @@ final class YealinkTemplate extends PhoneTemplate
             }
         }
 
+        // Apply extra settings that replace modern template keys before YealinkOldFirmware
+        // translates them so older firmware aliases inherit the override too, then apply any
+        // remaining / explicit old-firmware extras afterward.
+        $extras = self::extras($ctx);
+        $remainingExtras = [];
+        foreach ($extras as $name => $value) {
+            $matched = false;
+            $cleanVal = self::clean($value, 500);
+            foreach ($lines as $idx => $line) {
+                if (str_contains($line, '=') && strcasecmp(trim(explode('=', $line, 2)[0]), (string) $name) === 0) {
+                    $matched = true;
+                    unset($lines[$idx]);
+                }
+            }
+            if ($matched) {
+                $lines = array_values($lines);
+                $lines[] = $name . ' = ' . $cleanVal;
+            } else {
+                $remainingExtras[$name] = $cleanVal;
+            }
+        }
+
         $lines = YealinkOldFirmware::apply((string) $ctx['model'], $lines);
 
         // The template's own line goes, so the file holds one value for each setting.
-        foreach (self::extras($ctx) as $name => $value) {
+        foreach ($remainingExtras as $name => $cleanVal) {
             $lines = array_values(array_filter($lines, static fn(string $line): bool => strcasecmp(trim(explode('=', $line, 2)[0]), (string) $name) !== 0));
-            $lines[] = $name . ' = ' . self::clean($value, 500);
+            $lines[] = $name . ' = ' . $cleanVal;
         }
 
         return implode("\n", $lines) . "\n";
@@ -124,7 +146,7 @@ final class YealinkTemplate extends PhoneTemplate
             "{$a}.password = " . self::clean($account['sip_password'], 128),
             "{$a}.sip_server.1.address = " . self::clean($ctx['server'], 255),
             "{$a}.sip_server.1.port = " . (int) $ctx['port'],
-            "{$a}.sip_server.1.transport_type = " . (['udp' => 0, 'tcp' => 1, 'tls' => 2][$ctx['transport']] ?? 0),
+            "{$a}.sip_server.1.transport_type = " . (['udp' => 0, 'tcp' => 1, 'tls' => 2][self::transport($ctx)] ?? 0),
             "{$a}.outbound_proxy_enable = " . ($ctx['proxy'] !== '' ? 1 : 0),
             "{$a}.outbound_proxy.1.address = " . self::clean($ctx['proxy'], 255),
             "{$a}.outbound_proxy.1.port = " . ($ctx['proxy'] !== '' ? (int) $ctx['port'] : ''),

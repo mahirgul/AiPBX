@@ -364,17 +364,28 @@ for f in names.conf addresses.conf; do
     [ -f "/etc/nginx/aipbx-sip443/$f" ] || echo "# Written by aipbx-priv sip443 (Provisioning → Regions)" > "/etc/nginx/aipbx-sip443/$f"
 done
 # The lists again from the regions, so an update never leaves them behind the database.
-if sip443_lines="$(php -r "require '$INSTALL_DIR/web/config.php'; require_once '$INSTALL_DIR/web/src/services/PhoneRegionService.php'; echo implode(PHP_EOL, PhoneRegionService::sip443Lines());" 2>/dev/null)"; then
+if sip443_lines="$(runuser -u www-data -- php -r "require '$INSTALL_DIR/web/config.php'; require_once '$INSTALL_DIR/web/src/services/PhoneRegionService.php'; echo implode(PHP_EOL, PhoneRegionService::sip443Lines());" 2>/dev/null)"; then
     printf '# Written by aipbx-priv sip443 (Provisioning → Regions)\n' | tee /etc/nginx/aipbx-sip443/names.conf > /etc/nginx/aipbx-sip443/addresses.conf
     while read -r kind value; do
-        [[ "$value" =~ ^[A-Za-z0-9.:/-]{1,253}$ ]] || continue
         case "$kind" in
-            name) echo "$value 1;" >> /etc/nginx/aipbx-sip443/names.conf ;;
-            addr) echo "$value 1;" >> /etc/nginx/aipbx-sip443/addresses.conf ;;
+            name)
+                if [[ "$value" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$ ]] && [ "${#value}" -le 253 ]; then
+                    printf '"%s" 1;\n' "$value" >> /etc/nginx/aipbx-sip443/names.conf
+                fi ;;
+            addr)
+                if [[ "$value" =~ ^[0-9A-Fa-f:.]{2,45}(/[1-9][0-9]{0,2})?$ ]]; then
+                    printf '%s 1;\n' "$value" >> /etc/nginx/aipbx-sip443/addresses.conf
+                fi ;;
         esac
     done <<< "$sip443_lines"
 fi
-mkdir -p /etc/nginx/aipbx-stream.d
+mkdir -p /etc/nginx/aipbx-stream.d /etc/systemd/system/nginx.service.d
+install -d -o root -g www-data -m 0750 /run/aipbx-sip443
+rm -f /run/aipbx-sip443.sock
+cat > /etc/systemd/system/nginx.service.d/aipbx-sip443.conf << 'NGINXSIP443'
+[Service]
+ExecStartPre=+/usr/bin/install -d -o root -g www-data -m 0750 /run/aipbx-sip443
+NGINXSIP443
 cat > /etc/nginx/aipbx-stream.conf << 'STREAM'
 # AI PBX edge multiplexer on 443 (managed by install.sh)
 stream {
@@ -382,6 +393,7 @@ stream {
     access_log /var/log/nginx/stream.log aipbx_stream;
 
     limit_conn_zone $binary_remote_addr zone=aipbx_stream_conn:10m;
+    limit_conn_zone $proxy_protocol_addr zone=aipbx_sip443_conn:10m;
 
     map $ssl_preread_server_name $aipbx_sip_name {
         default 0;
@@ -402,8 +414,8 @@ stream {
         # A browser or an HTTPS download on a region's name stays with the portal.
         ~^1:.*(h2|http/1\.1) 127.0.0.1:8443;
         # A phone region's own name, or no ALPN from its addresses: SIP over TLS.
-        ~^1:        unix:/run/aipbx-sip443.sock;
-        "0:1:"      unix:/run/aipbx-sip443.sock;
+        ~^1:        unix:/run/aipbx-sip443/sip443.sock;
+        "0:1:"      unix:/run/aipbx-sip443/sip443.sock;
     }
 
     server {
@@ -427,7 +439,8 @@ stream {
     }
 
     server {
-        listen unix:/run/aipbx-sip443.sock proxy_protocol;
+        listen unix:/run/aipbx-sip443/sip443.sock proxy_protocol;
+        limit_conn aipbx_sip443_conn 20;
         proxy_pass 127.0.0.1:5061;
         proxy_timeout 3600s;
         proxy_connect_timeout 5s;
@@ -570,11 +583,10 @@ systemctl enable aipbx-netcfg-boot.service >/dev/null 2>&1 || true
 # fresh installs AND by --upgrade.
 if [ -d "$INSTALL_DIR/engine" ]; then
     install -d -o www-data -g www-data -m 0750 /var/lib/aipbx/engine
-    # dnsmasq's DHCP log is read with journalctl and it is the source that finds a
-    # phone whose lease has expired. Without this group www-data gets "No journal
-    # files were opened due to insufficient permissions" (exit 1) and the engine's
-    # journal reader returns nothing on every run, with no other sign of trouble.
-    usermod -a -G systemd-journal www-data 2>/dev/null || true
+    # Discovery now reads the 15-minute dnsmasq-dhcp journal slice via scoped
+    # `aipbx-priv netsvc dhcp-recent`, so www-data must never hold host-wide
+    # systemd-journal read privileges. Strip legacy memberships on upgrade.
+    gpasswd -d www-data systemd-journal >/dev/null 2>&1 || true
     install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-phone-discovery" /usr/local/sbin/aipbx-phone-discovery
     chmod 755 "$INSTALL_DIR/engine"
     # The CLI the wrapper and an operator both call, next to the other bin scripts.

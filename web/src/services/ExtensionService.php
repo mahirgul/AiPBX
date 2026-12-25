@@ -204,6 +204,13 @@ class ExtensionService {
                 markPendingSync('ivrs', 'ivrs', 'all', "IVR direct extension dialing ({$extension})", 'update', $_SESSION['user_id'] ?? null);
                 markPendingSync('voicemail', 'voicemail', 'all', "Voicemail ({$extension})", 'update', $_SESSION['user_id'] ?? null);
                 markPendingSync('permissions', 'permissions', 'all', "Permission groups ({$extension})", 'update', $_SESSION['user_id'] ?? null);
+                try {
+                    if (is_file(__DIR__ . '/PhoneProvisionService.php')) {
+                        require_once __DIR__ . '/PhoneProvisionService.php';
+                        PhoneProvisionService::exportTftpQuietly();
+                    }
+                } catch (\Throwable $e) {
+                }
                 $msg = sprintf(t('srv_ext.updated'), $extension);
             } else {
                 // New extension subscriber: create a minimal system record for the device
