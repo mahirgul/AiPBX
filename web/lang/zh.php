@@ -7608,6 +7608,7 @@ return [
     'plugins.logs_empty' => '暂无日志条目。',
     'plugins.err_service_action' => '无法与插件服务管理器通信。',
     'plugins.err_not_isolated' => '插件未运行隔离的 systemd 服务。',
+    'plugins.err_service_disabled' => '重启服务前请先启用该插件。',
     'plugins.msg_service_restarted' => '“%s”的服务已重启。',
     'asterisk_settings.tls_method_tlsv1_2' => 'TLSv1.2（默认）',
     'asterisk_settings.tls_method_tlsv1_2_3' => 'TLSv1.2 + TLSv1.3',

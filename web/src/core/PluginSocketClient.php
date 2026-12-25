@@ -12,6 +12,7 @@ final class PluginSocketClient
 {
     public const DEFAULT_SOCKET_DIR = '/run/aipbx-plugins';
     public const DEFAULT_TOKEN_DIR = '/etc/aipbx/plugins';
+    public const MAX_RESPONSE_BYTES = 16777216; // 16 MiB cap against OOM from misbehaving isolated plugins
 
     private string $socketBaseDir;
     private string $tokenBaseDir;
@@ -105,12 +106,12 @@ final class PluginSocketClient
             if (strcasecmp($cleanK, 'Content-Type') === 0) {
                 $hasContentType = true;
             }
-            $headers[] = $cleanK . ': ' . str_replace(["\r", "\n"], '', (string)$hv);
+            $headers[] = $cleanK . ': ' . str_replace(["\r", "\n", "\0"], '', (string)$hv);
         }
 
         $bodyToSend = null;
         if ($payload !== null) {
-            $bodyToSend = json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $bodyToSend = json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
             if (!$hasContentType) {
                 $headers[] = 'Content-Type: application/json; charset=utf-8';
             }
@@ -121,16 +122,27 @@ final class PluginSocketClient
         $timeoutMs = max(100, $timeoutMs);
         $connectMs = min($timeoutMs, 1500);
         $respHeaders = [];
+        $bodyStr = '';
+        $tooBig = false;
+        $maxBytes = self::MAX_RESPONSE_BYTES;
 
         $opts = [
             CURLOPT_UNIX_SOCKET_PATH => $socketPath,
             CURLOPT_CUSTOMREQUEST    => $httpMethod,
-            CURLOPT_RETURNTRANSFER   => true,
+            CURLOPT_RETURNTRANSFER   => false,
             CURLOPT_CONNECTTIMEOUT_MS => $connectMs,
             CURLOPT_TIMEOUT_MS       => $timeoutMs,
             CURLOPT_FOLLOWLOCATION   => false,
             CURLOPT_PROTOCOLS        => CURLPROTO_HTTP,
             CURLOPT_HTTPHEADER       => $headers,
+            CURLOPT_WRITEFUNCTION    => static function ($curl, string $chunk) use (&$bodyStr, &$tooBig, $maxBytes): int {
+                if (strlen($bodyStr) + strlen($chunk) > $maxBytes) {
+                    $tooBig = true;
+                    return 0;
+                }
+                $bodyStr .= $chunk;
+                return strlen($chunk);
+            },
             CURLOPT_HEADERFUNCTION   => static function ($curl, string $headerLine) use (&$respHeaders): int {
                 $len = strlen($headerLine);
                 if (str_contains($headerLine, ':')) {
@@ -152,6 +164,9 @@ final class PluginSocketClient
         $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
         $curlErr = curl_error($ch);
 
+        if ($tooBig) {
+            return $this->errorResult(502, 'Plugin response exceeded 16 MiB limit');
+        }
         if ($resp === false || $curlErr !== '') {
             return [
                 'ok'      => false,
@@ -163,7 +178,6 @@ final class PluginSocketClient
             ];
         }
 
-        $bodyStr = is_string($resp) ? $resp : '';
         $decoded = json_decode($bodyStr, true);
         $json = is_array($decoded) ? $decoded : null;
         $ok = ($status >= 200 && $status < 300);

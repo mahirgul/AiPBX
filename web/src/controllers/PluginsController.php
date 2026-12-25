@@ -18,7 +18,10 @@ class PluginsController extends BaseController
         $newToken = '';
 
         if (static::isPost()) {
-            if (!static::verifyCsrf()) {
+            if ($_POST === [] && $_FILES === [] && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
+                $csrfValid = false;
+                $error = t('plugins.err_zip_too_large', 'Plugin archive exceeds the server upload limit.');
+            } elseif (!static::verifyCsrf()) {
                 $error = t('common.invalid_csrf');
             } else {
                 $csrf = static::csrfToken();
@@ -91,7 +94,8 @@ class PluginsController extends BaseController
         $isServicePlugin = !empty($plugin['is_isolated']);
         $adminRoute = (string)($manifest['hooks']['admin_page']['route'] ?? '');
         if ($adminRoute !== '' && $adminRoute !== '/plugins/' . $slug && !$isServicePlugin && empty($manifest['settings_schema']) && (empty($manifest['dir']) || !is_file($manifest['dir'] . '/admin/page.php'))) {
-            header('Location: ' . $adminRoute);
+            $safeTarget = function_exists('safeLocalRedirect') ? safeLocalRedirect($adminRoute, '/plugins') : '/plugins';
+            header('Location: ' . $safeTarget);
             exit;
         }
         if (!empty($plugin['enabled']) && !empty($manifest['dir'])) {
@@ -104,7 +108,10 @@ class PluginsController extends BaseController
 
         $csrfValid = true;
         if (static::isPost()) {
-            if (!static::verifyCsrf()) {
+            if ($_POST === [] && $_FILES === [] && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
+                $csrfValid = false;
+                $error = t('plugins.err_zip_too_large', 'Plugin archive exceeds the server upload limit.');
+            } elseif (!static::verifyCsrf()) {
                 $csrfValid = false;
                 $error = t('common.invalid_csrf');
             } else {

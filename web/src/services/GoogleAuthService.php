@@ -20,8 +20,7 @@ class GoogleAuthService
     {
         if (is_file(dirname(__DIR__) . '/core/PluginManager.php')) {
             require_once dirname(__DIR__) . '/core/PluginManager.php';
-            $installed = PluginManager::installedMap();
-            if (isset($installed['google-auth']) && empty($installed['google-auth']['enabled'])) {
+            if (!PluginManager::isEnabled('google-auth')) {
                 return false;
             }
         }

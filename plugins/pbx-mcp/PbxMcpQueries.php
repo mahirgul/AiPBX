@@ -79,7 +79,7 @@ final class PbxMcpQueries
             'description' => 'Read aggregate performance metrics for one queue for the last 1 to 24 hours.',
             'inputSchema' => self::EMPTY_INPUT + [
                 'properties' => [
-                    'queue_id' => ['type' => 'integer', 'minimum' => 1],
+                    'queue_id' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 2147483647],
                     'hours' => ['type' => 'integer', 'minimum' => 1, 'maximum' => self::MAX_REPORT_HOURS, 'default' => 1],
                 ],
                 'required' => ['queue_id'],
@@ -278,7 +278,7 @@ final class PbxMcpQueries
 
     private static function queuePerformance(mixed $queueId, mixed $hours): array
     {
-        if (!is_int($queueId) || $queueId < 1) {
+        if (!is_int($queueId) || $queueId < 1 || $queueId > 2147483647) {
             throw new InvalidArgumentException('A queue ID is required');
         }
         if (!is_int($hours) || $hours < 1 || $hours > self::MAX_REPORT_HOURS) {
