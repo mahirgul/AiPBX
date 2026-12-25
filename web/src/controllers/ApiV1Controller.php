@@ -3,9 +3,11 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/helpers.php';
-require_once dirname(__DIR__) . '/asterisk_sync.php';
+require_once dirname(__DIR__) . '/pending_sync.php';
+require_once dirname(__DIR__) . '/audit_log.php';
 require_once dirname(__DIR__) . '/core/ApiResponse.php';
 require_once dirname(__DIR__) . '/core/ApiRequestContext.php';
+require_once dirname(__DIR__) . '/core/PluginState.php';
 require_once dirname(__DIR__) . '/core/ResourceNormalizer.php';
 require_once dirname(__DIR__) . '/core/PluginManager.php';
 require_once dirname(__DIR__) . '/services/WebhookService.php';
@@ -147,7 +149,8 @@ final class ApiV1Controller
         } catch (ClientFenceLiveSipException $e) {
             ApiResponse::error('CLIENTFENCE_LIVE_SIP_UNCONFIRMED', $e->getMessage(), 503, $e->order);
         } catch (DomainException $e) {
-            ApiResponse::error('CLIENTFENCE_ORDER', $e->getMessage(), $e->getCode());
+            $code = (int) $e->getCode();
+            ApiResponse::error('CLIENTFENCE_ORDER', $e->getMessage(), ($code >= 400 && $code <= 599) ? $code : 400);
         }
         ApiResponse::success($result);
     }
@@ -187,6 +190,7 @@ final class ApiV1Controller
 
         if ($sub === 'apply-sync' && $method === 'POST') {
             ApiRequestContext::requireScope('system:write');
+            require_once dirname(__DIR__) . '/asterisk_sync.php';
             $res = applyPendingSync($_SESSION['user_id'] ?? null);
             $failed = array_filter($res, fn($r) => empty($r['success']));
             if (!empty($failed)) {
@@ -243,6 +247,50 @@ final class ApiV1Controller
 
     // ------------------------------------------------------------------ Users & Roles
 
+    private static function userHasAdminRole(int $userId, ?string $primaryRole = null): bool
+    {
+        if ($primaryRole === 'admin') {
+            return true;
+        }
+        $row = DBHelper::fetchColumn(
+            "SELECT 1 FROM sys_users u
+             WHERE u.id = ?
+               AND (u.role = 'admin' OR EXISTS (SELECT 1 FROM sys_user_roles r WHERE r.user_id = u.id AND r.role_key = 'admin'))
+             LIMIT 1",
+            [$userId]
+        );
+        return $row !== false;
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     */
+    private static function payloadRequestsAdminRole(array $payload): bool
+    {
+        if (isset($payload['role']) && strtolower(trim((string) $payload['role'])) === 'admin') {
+            return true;
+        }
+        if (isset($payload['roles']) && is_array($payload['roles'])) {
+            foreach ($payload['roles'] as $r) {
+                if (strtolower(trim((string) $r)) === 'admin') {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static function requireWildcardForAdminMutation(): void
+    {
+        if (!in_array('*', ApiRequestContext::grantedScopes(), true)) {
+            ApiResponse::error(
+                'FORBIDDEN_SCOPE',
+                'Creating, modifying, or deleting administrator accounts requires full wildcard (*) API scope.',
+                403
+            );
+        }
+    }
+
     private static function handleUsers(string $method, ?string $idStr, ?string $subAction = null): never
     {
         if ($method === 'GET' && $idStr === null && $subAction === null) {
@@ -255,8 +303,9 @@ final class ApiV1Controller
                 $params[] = (string)$_GET['role'];
             }
             if (!empty($_GET['q'])) {
-                $where .= ' AND (username LIKE ? OR full_name LIKE ? OR extension LIKE ? OR email LIKE ?)';
-                $q = '%' . trim((string)$_GET['q']) . '%';
+                $where .= " AND (username LIKE ? ESCAPE '\\\\' OR full_name LIKE ? ESCAPE '\\\\' OR extension LIKE ? ESCAPE '\\\\' OR email LIKE ? ESCAPE '\\\\')";
+                $escaped = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], trim((string)$_GET['q']));
+                $q = '%' . $escaped . '%';
                 array_push($params, $q, $q, $q, $q);
             }
             $total = (int)DBHelper::fetchColumn("SELECT COUNT(*) FROM sys_users WHERE {$where}", $params);
@@ -284,6 +333,9 @@ final class ApiV1Controller
             ApiRequestContext::requireScope('users:write');
             $body = ApiRequestContext::jsonBody();
             $body['user_id'] = 0;
+            if (self::payloadRequestsAdminRole($body)) {
+                self::requireWildcardForAdminMutation();
+            }
             $res = UserService::saveUser($body);
             $saved = !empty($res['success'])
                 ? DBHelper::fetchOne('SELECT * FROM sys_users WHERE id = ?', [DBHelper::lastSavedId()])
@@ -293,6 +345,13 @@ final class ApiV1Controller
 
         if ($method === 'POST' && $idStr !== null && $subAction === 'toggle') {
             ApiRequestContext::requireScope('users:write');
+            $target = DBHelper::fetchOne('SELECT id, role FROM sys_users WHERE id = ?', [(int)$idStr]);
+            if (!$target) {
+                ApiResponse::error('NOT_FOUND', 'User not found.', 404);
+            }
+            if (self::userHasAdminRole((int) $target['id'], (string) ($target['role'] ?? ''))) {
+                self::requireWildcardForAdminMutation();
+            }
             $res = PBXHelper::toggleStatus('sys_users', (int)$idStr, ApiRequestContext::csrfToken());
             $saved = DBHelper::fetchOne('SELECT * FROM sys_users WHERE id = ?', [(int)$idStr]);
             ApiResponse::fromServiceResult($res, $saved ? ResourceNormalizer::sanitizeRow($saved) : null);
@@ -304,7 +363,11 @@ final class ApiV1Controller
             if (!$existing) {
                 ApiResponse::error('NOT_FOUND', 'User not found.', 404);
             }
-            $payload = ResourceNormalizer::mergeForService('user', $existing, ApiRequestContext::jsonBody());
+            $body = ApiRequestContext::jsonBody();
+            if (self::userHasAdminRole((int) $existing['id'], (string) ($existing['role'] ?? '')) || self::payloadRequestsAdminRole($body)) {
+                self::requireWildcardForAdminMutation();
+            }
+            $payload = ResourceNormalizer::mergeForService('user', $existing, $body);
             $res = UserService::saveUser($payload);
             $saved = DBHelper::fetchOne('SELECT * FROM sys_users WHERE id = ?', [(int)$idStr]);
             ApiResponse::fromServiceResult($res, $saved ? ResourceNormalizer::sanitizeRow($saved) : null);
@@ -312,6 +375,13 @@ final class ApiV1Controller
 
         if ($method === 'DELETE' && $idStr !== null && $subAction === null) {
             ApiRequestContext::requireScope('users:write');
+            $target = DBHelper::fetchOne('SELECT id, role FROM sys_users WHERE id = ?', [(int)$idStr]);
+            if (!$target) {
+                ApiResponse::error('NOT_FOUND', 'User not found.', 404);
+            }
+            if (self::userHasAdminRole((int) $target['id'], (string) ($target['role'] ?? ''))) {
+                self::requireWildcardForAdminMutation();
+            }
             $res = UserService::deleteUser((int)$idStr, ApiRequestContext::csrfToken());
             ApiResponse::fromServiceResult($res);
         }
@@ -353,9 +423,22 @@ final class ApiV1Controller
         if ($method === 'POST' && $idStr === null) {
             ApiRequestContext::requireScope('sounds:write');
             $body = ApiRequestContext::jsonBody();
+            $body['anc_id'] = 0;
             $body['announcement_id'] = 0;
             $res = SoundService::saveAnnouncement($body);
             ApiResponse::fromServiceResult($res, null, 201);
+        }
+        if (in_array($method, ['PUT', 'PATCH'], true) && $idStr !== null) {
+            ApiRequestContext::requireScope('sounds:write');
+            $existing = DBHelper::fetchOne('SELECT * FROM pbx_announcements WHERE id = ?', [(int)$idStr]);
+            if (!$existing) {
+                ApiResponse::error('NOT_FOUND', 'Announcement not found.', 404);
+            }
+            $payload = array_merge($existing, ApiRequestContext::jsonBody());
+            $payload['anc_id'] = (int)$idStr;
+            $res = SoundService::saveAnnouncement($payload);
+            $saved = DBHelper::fetchOne('SELECT * FROM pbx_announcements WHERE id = ?', [(int)$idStr]);
+            ApiResponse::fromServiceResult($res, $saved);
         }
         if ($method === 'DELETE' && $idStr !== null) {
             ApiRequestContext::requireScope('sounds:write');
@@ -407,7 +490,10 @@ final class ApiV1Controller
         }
         if ($method === 'POST' && $idStr === null && $subAction === null) {
             ApiRequestContext::requireScope('system:write');
-            $res = WebhookService::save(ApiRequestContext::jsonBody());
+            $body = ApiRequestContext::jsonBody();
+            $body['id'] = 0;
+            $body['webhook_id'] = 0;
+            $res = WebhookService::save($body);
             ApiResponse::fromServiceResult($res, null, 201);
         }
         if ($method === 'POST' && $idStr !== null && $subAction === 'test') {
@@ -503,12 +589,20 @@ final class ApiV1Controller
             ApiResponse::success(PluginManager::allPlugins());
         }
 
-        if ($slug === null) {
-            ApiResponse::error('NOT_FOUND', 'Plugin slug is required.', 404);
+        if ($slug === null || preg_match('/^[a-z0-9][a-z0-9-]{1,48}$/D', $slug) !== 1) {
+            ApiResponse::error('NOT_FOUND', 'Valid plugin slug is required.', 404);
         }
 
+        // Only an enabled plugin's own worker token with explicit `plugin:<slug>` scope
+        // (never wildcard `*` tokens or browser admin sessions) may read unmasked secrets.
+        $tokenRow = ApiRequestContext::tokenRow();
+        $isOwnPluginWorker = $tokenRow !== null
+            && (string) ($tokenRow['plugin_slug'] ?? '') === $slug
+            && PluginState::isEnabled($slug)
+            && in_array('plugin:' . $slug, ApiRequestContext::grantedScopes(), true);
+
         if ($subAction === null && $method === 'GET') {
-            if (!ApiRequestContext::hasScope('plugin:' . $slug)) {
+            if (!$isOwnPluginWorker) {
                 ApiRequestContext::requireScope('system:read');
             }
             $p = PluginManager::getPlugin($slug);
@@ -531,32 +625,34 @@ final class ApiV1Controller
         }
 
         if ($subAction === 'settings') {
-            $hasPluginScope = ApiRequestContext::hasScope('plugin:' . $slug);
             if ($method === 'GET') {
-                if (!$hasPluginScope) {
+                if (!$isOwnPluginWorker) {
                     ApiRequestContext::requireScope('system:read');
                 }
-                ApiResponse::success(PluginManager::getAllSettings($slug, !$hasPluginScope));
+                ApiResponse::success(PluginManager::getAllSettings($slug, !$isOwnPluginWorker));
             }
             if (in_array($method, ['POST', 'PUT', 'PATCH'], true)) {
-                if (!$hasPluginScope) {
+                if (!$isOwnPluginWorker) {
                     ApiRequestContext::requireScope('system:write');
                 }
-                $res = PluginManager::savePluginSettings($slug, ApiRequestContext::jsonBody(), ApiRequestContext::csrfToken());
+                $res = PluginManager::savePluginSettings($slug, ApiRequestContext::jsonBody(), ApiRequestContext::csrfToken(), $method === 'PATCH');
                 ApiResponse::fromServiceResult($res, PluginManager::getAllSettings($slug, true));
             }
         }
 
         if ($subAction === 'kv' && $collection !== null) {
-            $hasPluginScope = ApiRequestContext::hasScope('plugin:' . $slug);
+            if (preg_match('/^[A-Za-z0-9._-]{1,64}$/D', $collection) !== 1
+                || ($itemKey !== null && preg_match('/^[A-Za-z0-9._:-]{1,128}$/D', $itemKey) !== 1)) {
+                ApiResponse::error('VALIDATION_ERROR', 'Invalid plugin KV collection or key.', 422);
+            }
             if ($method === 'GET' && $itemKey === null) {
-                if (!$hasPluginScope) {
+                if (!$isOwnPluginWorker) {
                     ApiRequestContext::requireScope('system:read');
                 }
                 ApiResponse::success(PluginManager::kvList($slug, $collection));
             }
             if ($method === 'GET') {
-                if (!$hasPluginScope) {
+                if (!$isOwnPluginWorker) {
                     ApiRequestContext::requireScope('system:read');
                 }
                 $item = PluginManager::kvGet($slug, $collection, $itemKey);
@@ -566,26 +662,30 @@ final class ApiV1Controller
                 ApiResponse::success($item);
             }
             if (in_array($method, ['PUT', 'POST'], true) && $itemKey !== null) {
-                if (!$hasPluginScope) {
+                if (!$isOwnPluginWorker) {
                     ApiRequestContext::requireScope('system:write');
                 }
                 $body = ApiRequestContext::jsonBody();
                 unset($body['csrf_token']);
                 $value = $body['value'] ?? $body;
-                PluginManager::kvSet($slug, $collection, $itemKey, $value);
+                try {
+                    PluginManager::kvSet($slug, $collection, $itemKey, $value);
+                } catch (\InvalidArgumentException $e) {
+                    ApiResponse::error('VALIDATION_ERROR', $e->getMessage(), 422);
+                }
                 // A plugin's own token writes its data all the time; an admin token changing it is worth a line.
-                if (!$hasPluginScope) {
-                    writeAuditLog('plugins', 'plugin_kv', "{$slug}/{$collection}/{$itemKey}", "Plugin data changed through the API: {$slug}/{$collection}/{$itemKey}", 'update');
+                if (!$isOwnPluginWorker) {
+                    writeAuditLog('plugins', 'plugin_kv', "{$slug}/{$collection}/{$itemKey}", "Plugin data changed through the API: {$slug}/{$collection}/{$itemKey}", 'update', ApiRequestContext::userId());
                 }
                 ApiResponse::success(PluginManager::kvGet($slug, $collection, $itemKey));
             }
             if ($method === 'DELETE' && $itemKey !== null) {
-                if (!$hasPluginScope) {
+                if (!$isOwnPluginWorker) {
                     ApiRequestContext::requireScope('system:write');
                 }
                 PluginManager::kvDelete($slug, $collection, $itemKey);
-                if (!$hasPluginScope) {
-                    writeAuditLog('plugins', 'plugin_kv', "{$slug}/{$collection}/{$itemKey}", "Plugin data deleted through the API: {$slug}/{$collection}/{$itemKey}", 'delete');
+                if (!$isOwnPluginWorker) {
+                    writeAuditLog('plugins', 'plugin_kv', "{$slug}/{$collection}/{$itemKey}", "Plugin data deleted through the API: {$slug}/{$collection}/{$itemKey}", 'delete', ApiRequestContext::userId());
                 }
                 ApiResponse::success(['deleted' => true, 'key' => $itemKey]);
             }
@@ -624,15 +724,34 @@ final class ApiV1Controller
             unset($w['sip_secret']);
             ApiResponse::success($w);
         }
-        if ($method === 'POST') {
-            ApiRequestContext::requireScope('pbx:write');
+        if ($method === 'POST' && $idStr === null) {
+            ApiRequestContext::requireScope('system:write');
             $data = ApiRequestContext::jsonBody();
+            $data['id'] = 0;
             $data['csrf_token'] = ApiRequestContext::csrfToken();
             $res = WebWidgetService::saveWidget($data);
-            ApiResponse::fromServiceResult($res);
+            ApiResponse::fromServiceResult($res, null, 201);
+        }
+        if (in_array($method, ['PUT', 'PATCH'], true) && $idStr !== null) {
+            ApiRequestContext::requireScope('system:write');
+            $existing = WebWidgetService::getWidget((int)$idStr);
+            if (!$existing) {
+                ApiResponse::error('NOT_FOUND', 'Widget not found.', 404);
+            }
+            $data = array_merge($existing, ApiRequestContext::jsonBody());
+            $data['id'] = (int)$idStr;
+            $data['csrf_token'] = ApiRequestContext::csrfToken();
+            $res = WebWidgetService::saveWidget($data);
+            $saved = WebWidgetService::getWidget((int)$idStr);
+            if ($saved) {
+                $saved['token'] = (string)($saved['public_id'] ?? '');
+                $saved['embed'] = WebWidgetService::embedCode($saved);
+                unset($saved['sip_secret']);
+            }
+            ApiResponse::fromServiceResult($res, $saved);
         }
         if ($method === 'DELETE' && $idStr !== null) {
-            ApiRequestContext::requireScope('pbx:write');
+            ApiRequestContext::requireScope('system:write');
             $res = WebWidgetService::deleteWidget((int)$idStr, ApiRequestContext::csrfToken());
             ApiResponse::fromServiceResult($res);
         }
@@ -664,7 +783,15 @@ final class ApiV1Controller
             PluginManager::setSetting($pluginSlug, '_worker_api_token', $token, true);
         }
 
-        $url = 'https://127.0.0.1' . (str_starts_with($path, '/') ? $path : '/' . $path);
+        $normPath = str_starts_with($path, '/') ? $path : '/' . $path;
+        if (!str_starts_with($normPath, '/api/v1/') || str_contains($normPath, '..') || preg_match('/[\x00-\x1F\x7F]/', $normPath) === 1) {
+            return [
+                'status_code' => 400,
+                'response'    => ['success' => false, 'error' => 'Invalid loopback API path.'],
+            ];
+        }
+
+        $url = 'https://127.0.0.1' . $normPath;
         $ch = curl_init($url);
         if ($ch === false) {
             return ['status_code' => 500, 'response' => ['success' => false, 'error' => 'cURL init failed']];
@@ -674,13 +801,25 @@ final class ApiV1Controller
             'Authorization: Bearer ' . $token,
             'Accept: application/json',
         ];
+        $raw = '';
+        $maxBytes = 2 * 1024 * 1024;
         $opts = [
             CURLOPT_CUSTOMREQUEST  => strtoupper($method),
-            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_RETURNTRANSFER => false,
+            CURLOPT_PROXY          => '',
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_PROTOCOLS      => CURLPROTO_HTTPS,
             CURLOPT_SSL_VERIFYPEER => false,
             CURLOPT_SSL_VERIFYHOST => 0,
             CURLOPT_TIMEOUT        => 15,
             CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_WRITEFUNCTION  => static function ($curl, string $chunk) use (&$raw, $maxBytes): int {
+                if (strlen($raw) + strlen($chunk) > $maxBytes) {
+                    return 0;
+                }
+                $raw .= $chunk;
+                return strlen($chunk);
+            },
         ];
         if (!in_array(strtoupper($method), ['GET', 'HEAD'], true) && !empty($body)) {
             $headers[] = 'Content-Type: application/json';
@@ -689,10 +828,9 @@ final class ApiV1Controller
         $opts[CURLOPT_HTTPHEADER] = $headers;
         curl_setopt_array($ch, $opts);
 
-        $raw = curl_exec($ch);
+        $ok = curl_exec($ch);
         $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-
-        $decoded = is_string($raw) ? json_decode($raw, true) : null;
+        $decoded = ($ok !== false && $raw !== '') ? json_decode($raw, true) : null;
         return [
             'status_code' => $code > 0 ? $code : 500,
             'response'    => is_array($decoded) ? $decoded : ['raw' => (string)$raw],

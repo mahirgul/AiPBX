@@ -188,10 +188,14 @@ function buildWidgetDialplan(array $widgets): string {
         if ((int) $w['callback_enabled'] === 1 && $routeId > 0) {
             $conf .= "[widget-{$id}-out]\n";
             $conf .= "exten => _X.,1,NoOp(Web widget {$id}: calling back \${EXTEN})\n";
+            $conf .= " same => n,Set(GROUP(aipbx_widget_cb)=w{$id})\n";
+            $conf .= " same => n,GotoIf(\$[\${GROUP_COUNT(w{$id}@aipbx_widget_cb)} > {$max}]?widget_cb_busy)\n";
             $conf .= " same => n,Set(CDR(direction)=outbound)\n";
             $conf .= " same => n,Set(CALLERID(num)={$outsideCid})\n";
             $conf .= " same => n,Set(__CID_EXTERNAL={$outsideCid})\n";
-            $conf .= " same => n,Goto(outbound-route-{$routeId},\${EXTEN},1)\n\n";
+            $conf .= " same => n,Goto(outbound-route-{$routeId},\${EXTEN},1)\n";
+            $conf .= " same => n(widget_cb_busy),NoOp(Web widget {$id}: {$max} callbacks already active)\n";
+            $conf .= " same => n,Busy(10)\n\n";
 
             $conf .= "[widget-{$id}-callback]\n";
             $conf .= "exten => _X.,1,NoOp(Web widget {$id}: call-back answered by \${EXTEN})\n";

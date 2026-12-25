@@ -32,10 +32,18 @@ function safeLocalRedirect(?string $uri, string $fallback = '/dashboard'): strin
     if (!is_string($uri) || $uri === '') {
         return $fallback;
     }
-    if (preg_match('/[\x00-\x1f\x7f]/', $uri) === 1) {
+    if (preg_match('/[\x00-\x1f\x7f]/', $uri) === 1 || preg_match('/%(?:0[0-9a-f]|1[0-9a-f]|7f)/i', $uri) === 1) {
         return $fallback;
     }
     if ($uri[0] !== '/' || (isset($uri[1]) && ($uri[1] === '/' || $uri[1] === '\\'))) {
+        return $fallback;
+    }
+    $parsed = parse_url($uri);
+    if (!is_array($parsed) || isset($parsed['scheme']) || isset($parsed['host']) || isset($parsed['user'])) {
+        return $fallback;
+    }
+    $path = (string) ($parsed['path'] ?? '');
+    if ($path === '' || $path[0] !== '/' || str_contains($path, '\\')) {
         return $fallback;
     }
     return $uri;
@@ -574,6 +582,23 @@ function userEffectiveRole(): string {
 /** Any of the user's roles opens the module for $action (each role is checked as before). */
 function hasModulePermission($module_key, $action = 'access') {
     foreach (userRoles() as $role) {
+        if (roleHasModulePermission($role, $module_key, $action)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Like hasModulePermission(), but ignores the viewer-only `read_only_admin` role so
+ * multi-role users (e.g. `read_only_admin` + `user`) never inherit mutating or
+ * phone-control permissions from `read_only_admin`'s read/access grants.
+ */
+function hasNonReadOnlyModulePermission(string $module_key, string $action = 'access'): bool {
+    foreach (userRoles() as $role) {
+        if ($role === 'read_only_admin') {
+            continue;
+        }
         if (roleHasModulePermission($role, $module_key, $action)) {
             return true;
         }

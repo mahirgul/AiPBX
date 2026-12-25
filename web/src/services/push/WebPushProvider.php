@@ -65,7 +65,11 @@ class WebPushProvider implements PushProviderInterface
         try {
             $pdo = getDB();
             $stmt = $pdo->prepare(
-                'SELECT id, endpoint, p256dh, auth FROM web_push_subscriptions WHERE extension = ?'
+                'SELECT id, endpoint, p256dh, auth
+                 FROM web_push_subscriptions
+                 WHERE extension = ?
+                 ORDER BY last_seen_at DESC, id DESC
+                 LIMIT 10'
             );
             $stmt->execute([$cleanExt]);
             $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -80,8 +84,14 @@ class WebPushProvider implements PushProviderInterface
         $delivered = 0;
         $failed = 0;
         $errors = [];
+        $startedAt = microtime(true);
+        $budgetSeconds = 12.0;
 
         foreach ($rows as $row) {
+            if ((microtime(true) - $startedAt) >= $budgetSeconds) {
+                $errors[] = 'Web Push dispatch time budget exceeded.';
+                break;
+            }
             $res = $this->sendToSubscription(
                 (string)$row['endpoint'],
                 (string)$row['p256dh'],
@@ -162,13 +172,20 @@ class WebPushProvider implements PushProviderInterface
         }
 
         $ttl = isset($payload['ttl']) ? max(0, min(86400, (int)$payload['ttl'])) : 60;
-        $urgency = ($payload['type'] ?? '') === 'incoming_call' ? 'high' : 'normal';
+        $eventType = (string)($payload['type'] ?? $payload['action'] ?? '');
+        $urgency = $eventType === 'incoming_call' ? 'high' : 'normal';
+
+        $responseBody = '';
+        $receivedBytes = 0;
+        $maxStoreBytes = 65536;
+        $maxTotalBytes = 262144;
 
         $curlOpts = [
             CURLOPT_POST            => true,
             CURLOPT_POSTFIELDS      => $encrypted['body'],
-            CURLOPT_RETURNTRANSFER  => true,
+            CURLOPT_RETURNTRANSFER  => false,
             CURLOPT_FOLLOWLOCATION  => false,
+            CURLOPT_PROXY           => '',
             CURLOPT_PROTOCOLS       => CURLPROTO_HTTPS,
             CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
             CURLOPT_SSL_VERIFYPEER  => true,
@@ -182,17 +199,29 @@ class WebPushProvider implements PushProviderInterface
                 'TTL: ' . $ttl,
                 'Urgency: ' . $urgency,
             ],
+            CURLOPT_WRITEFUNCTION   => static function ($handle, string $chunk) use (&$responseBody, &$receivedBytes, $maxStoreBytes, $maxTotalBytes): int {
+                $len = strlen($chunk);
+                $receivedBytes += $len;
+                if ($receivedBytes > $maxTotalBytes) {
+                    return 0;
+                }
+                $rem = $maxStoreBytes - strlen($responseBody);
+                if ($rem > 0) {
+                    $responseBody .= substr($chunk, 0, $rem);
+                }
+                return $len;
+            },
         ];
         if (!empty($curlResolve)) {
             $curlOpts[CURLOPT_RESOLVE] = $curlResolve;
         }
         curl_setopt_array($ch, $curlOpts);
 
-        $response = curl_exec($ch);
+        $ok = curl_exec($ch);
         $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $curlErr = curl_error($ch);
 
-        if ($response === false) {
+        if ($ok === false) {
             return ['success' => false, 'message' => '', 'error' => $curlErr ?: 'Web Push network error.'];
         }
         if ($code >= 200 && $code < 300) {
@@ -213,6 +242,10 @@ class WebPushProvider implements PushProviderInterface
         if ($bin === false) {
             return false;
         }
+        $flags = FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE;
+        if (defined('FILTER_FLAG_GLOBAL_RANGE')) {
+            $flags |= FILTER_FLAG_GLOBAL_RANGE;
+        }
         if (strlen($bin) === 16) {
             // Unwrap IPv4-mapped IPv6 (::ffff:0:0/96)
             if (substr($bin, 0, 12) === "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff") {
@@ -229,7 +262,7 @@ class WebPushProvider implements PushProviderInterface
             if (($b0 & 0xFE) === 0xFC || ($b0 === 0xFE && ($b1 & 0xC0) === 0x80) || $b0 === 0xFF) {
                 return false;
             }
-            return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
+            return filter_var($ip, FILTER_VALIDATE_IP, $flags) !== false;
         }
 
         $b = array_values(unpack('C4', $bin) ?: []);
@@ -250,7 +283,7 @@ class WebPushProvider implements PushProviderInterface
         ) {
             return false;
         }
-        return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
+        return filter_var($ip, FILTER_VALIDATE_IP, $flags) !== false;
     }
 
     public static function isValidEndpoint(string $endpoint, ?array &$curlResolve = null, bool $requireDns = false): bool
@@ -284,7 +317,7 @@ class WebPushProvider implements PushProviderInterface
             return false;
         }
         $port = isset($parts['port']) ? (int)$parts['port'] : 443;
-        if ($port < 1) {
+        if ($port !== 443) {
             return false;
         }
 
@@ -348,8 +381,10 @@ class WebPushProvider implements PushProviderInterface
      */
     private function normalizePayload(array $payload): array
     {
-        $type = (string)($payload['type'] ?? 'notification');
-        $caller = (string)($payload['caller_name'] ?? $payload['caller_number'] ?? '');
+        $type = (string)($payload['type'] ?? $payload['action'] ?? 'notification');
+        $callerNumber = (string)($payload['caller_number'] ?? $payload['caller_id'] ?? '');
+        $callerName = trim((string)($payload['caller_name'] ?? ''));
+        $caller = $callerName !== '' ? $callerName : $callerNumber;
         $title = (string)($payload['title'] ?? match ($type) {
             'incoming_call' => $caller !== '' ? 'Incoming call: ' . $caller : 'Incoming call',
             'chat_message'  => (string)($payload['sender_name'] ?? 'New message'),
@@ -357,9 +392,9 @@ class WebPushProvider implements PushProviderInterface
             default         => 'AiPBX',
         });
         $body = (string)($payload['body'] ?? match ($type) {
-            'incoming_call' => (string)($payload['caller_number'] ?? 'Tap to answer in AiPBX'),
+            'incoming_call' => $callerNumber !== '' ? $callerNumber : 'Tap to answer in AiPBX',
             'chat_message'  => (string)($payload['preview'] ?? 'New chat message'),
-            'voicemail'     => (string)($payload['caller_id'] ?? 'New voicemail message'),
+            'voicemail'     => $callerNumber !== '' ? $callerNumber : 'New voicemail message',
             default         => (string)($payload['message'] ?? ''),
         });
 

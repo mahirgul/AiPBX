@@ -1,5 +1,7 @@
 <?php
 header('Content-Type: application/json; charset=utf-8');
+header('X-Content-Type-Options: nosniff');
+header('Cache-Control: private, no-store');
 require_once __DIR__ . '/_bootstrap.php';
 require_once __DIR__ . '/../src/services/VoicemailService.php';
 
@@ -66,6 +68,9 @@ if ($action === 'delete') {
 }
 
 if ($action === 'list') {
+    if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_ACTIVE) {
+        session_write_close();
+    }
     $messages = VoicemailService::getVoicemailMessages($targetExt);
     echo json_encode(['success' => true, 'messages' => $messages]);
     exit;

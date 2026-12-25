@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+require_once dirname(__DIR__, 2) . '/asterisk_helper.php';
 require_once dirname(__DIR__, 2) . '/services/RecordingStorage.php';
 require_once dirname(__DIR__, 2) . '/services/MobilePairingService.php';
 
@@ -11,6 +12,84 @@ require_once dirname(__DIR__, 2) . '/services/MobilePairingService.php';
 final class ApiV1PbxHandlers
 {
     // ------------------------------------------------------------------ Extensions
+
+    /**
+     * Deterministic lookup for /api/v1/extensions/{id}: prefers exact extension
+     * number match, then numeric user ID only if that account actually owns an extension.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function findExtensionRow(string $idStr): ?array
+    {
+        $row = DBHelper::fetchOne(
+            "SELECT * FROM sys_users WHERE extension = ? AND extension IS NOT NULL AND extension != '' LIMIT 1",
+            [$idStr]
+        );
+        if ($row) {
+            return $row;
+        }
+        if (ctype_digit($idStr)) {
+            $row = DBHelper::fetchOne(
+                "SELECT * FROM sys_users WHERE id = ? AND extension IS NOT NULL AND extension != '' LIMIT 1",
+                [(int) $idStr]
+            );
+            if ($row) {
+                return $row;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Blocks `pbx:write`-only tokens from modifying or deleting administrator accounts
+     * via the extensions endpoint (requires wildcard `*` or `users:write`).
+     *
+     * @param array<string, mixed> $existing
+     */
+    private static function guardAdminExtensionMutation(array $existing): void
+    {
+        $userId = (int) ($existing['id'] ?? 0);
+        if ($userId <= 0) {
+            return;
+        }
+        $isAdmin = (($existing['role'] ?? '') === 'admin')
+            || DBHelper::fetchColumn(
+                "SELECT 1 FROM sys_user_roles WHERE user_id = ? AND role_key = 'admin' LIMIT 1",
+                [$userId]
+            ) !== false;
+        if ($isAdmin && !ApiRequestContext::hasScope('users:write')) {
+            ApiResponse::error(
+                'FORBIDDEN_SCOPE',
+                'Modifying an administrator extension requires users:write or wildcard (*) scope.',
+                403
+            );
+        }
+    }
+
+    /**
+     * Sanitize a meeting row for API v1 output (strips PINs and guest tokens,
+     * preserving boolean indicators and public join URL).
+     *
+     * @param array<string, mixed> $row
+     * @param bool $includeInvites
+     * @return array<string, mixed>
+     */
+    private static function sanitizeMeetingRow(array $row, bool $includeInvites = false): array
+    {
+        $hasPin = trim((string) ($row['pin'] ?? '')) !== '';
+        $hasHostPin = trim((string) ($row['host_pin'] ?? '')) !== '';
+        $meetingId = (int) ($row['id'] ?? 0);
+        $joinUrl = MeetingService::getMeetingUrl((string) ($row['meeting_token'] ?? ''));
+
+        $clean = ResourceNormalizer::sanitizeRow($row);
+        $clean['has_pin'] = $hasPin;
+        $clean['has_host_pin'] = $hasHostPin;
+        $clean['join_url'] = $joinUrl;
+        if ($includeInvites && $meetingId > 0) {
+            $clean['invites'] = ResourceNormalizer::sanitizeList(MeetingService::getInvites($meetingId));
+        }
+        return $clean;
+    }
 
     public static function handleExtensions(string $method, ?string $idStr, ?string $subAction = null): never
     {
@@ -45,10 +124,7 @@ final class ApiV1PbxHandlers
 
         if ($method === 'GET') {
             ApiRequestContext::requireScope('pbx:read');
-            $row = DBHelper::fetchOne(
-                "SELECT * FROM sys_users WHERE (id = ? OR extension = ?) AND extension IS NOT NULL AND extension != '' LIMIT 1",
-                [(int)$idStr, $idStr]
-            );
+            $row = self::findExtensionRow((string) $idStr);
             if (!$row) {
                 ApiResponse::error('NOT_FOUND', 'Extension not found.', 404);
             }
@@ -58,7 +134,7 @@ final class ApiV1PbxHandlers
         if ($method === 'POST' && $idStr === null) {
             ApiRequestContext::requireScope('pbx:write');
             $body = ApiRequestContext::jsonBody();
-            $body['user_id'] = (int)($body['user_id'] ?? 0);
+            $body['user_id'] = 0;
             if (!isset($body['is_active'])) {
                 $body['is_active'] = 1;
             }
@@ -71,13 +147,11 @@ final class ApiV1PbxHandlers
 
         if (in_array($method, ['PUT', 'PATCH'], true) && $idStr !== null) {
             ApiRequestContext::requireScope('pbx:write');
-            $existing = DBHelper::fetchOne(
-                "SELECT * FROM sys_users WHERE (id = ? OR extension = ?) LIMIT 1",
-                [(int)$idStr, $idStr]
-            );
+            $existing = self::findExtensionRow($idStr);
             if (!$existing) {
                 ApiResponse::error('NOT_FOUND', 'Extension not found.', 404);
             }
+            self::guardAdminExtensionMutation($existing);
             $payload = ResourceNormalizer::mergeForService('extension', $existing, ApiRequestContext::jsonBody());
             $res = ExtensionService::saveExtension($payload);
             $saved = DBHelper::fetchOne('SELECT * FROM sys_users WHERE id = ?', [(int)$existing['id']]);
@@ -86,13 +160,11 @@ final class ApiV1PbxHandlers
 
         if ($method === 'DELETE' && $idStr !== null) {
             ApiRequestContext::requireScope('pbx:write');
-            $existing = DBHelper::fetchOne(
-                "SELECT id FROM sys_users WHERE (id = ? OR extension = ?) LIMIT 1",
-                [(int)$idStr, $idStr]
-            );
+            $existing = self::findExtensionRow($idStr);
             if (!$existing) {
                 ApiResponse::error('NOT_FOUND', 'Extension not found.', 404);
             }
+            self::guardAdminExtensionMutation($existing);
             $res = ExtensionService::removeExtension((int)$existing['id'], ApiRequestContext::csrfToken());
             ApiResponse::fromServiceResult($res);
         }
@@ -580,11 +652,10 @@ final class ApiV1PbxHandlers
         if ($method === 'GET' && $idStr === null && $subAction === null) {
             ApiRequestContext::requireScope('pbx:read');
             $status = isset($_GET['status']) && is_string($_GET['status']) && $_GET['status'] !== '' ? $_GET['status'] : null;
-            $rows = MeetingService::getMeetings($status);
-            foreach ($rows as &$r) {
-                $r['join_url'] = MeetingService::getMeetingUrl((string)($r['meeting_token'] ?? ''));
-            }
-            unset($r);
+            $rows = array_map(
+                static fn(array $r): array => self::sanitizeMeetingRow($r, false),
+                MeetingService::getMeetings($status)
+            );
             ApiResponse::success($rows);
         }
         if ($method === 'GET' && $idStr !== null && $subAction === null) {
@@ -593,9 +664,7 @@ final class ApiV1PbxHandlers
             if (!$row) {
                 ApiResponse::error('NOT_FOUND', 'Meeting not found.', 404);
             }
-            $row['join_url'] = MeetingService::getMeetingUrl((string)($row['meeting_token'] ?? ''));
-            $row['invites'] = MeetingService::getInvites((int)$row['id']);
-            ApiResponse::success($row);
+            ApiResponse::success(self::sanitizeMeetingRow($row, true));
         }
         if ($method === 'POST' && $idStr === null) {
             ApiRequestContext::requireScope('pbx:write');
@@ -604,10 +673,9 @@ final class ApiV1PbxHandlers
             $res = MeetingService::saveMeeting($body, isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null);
             $saved = null;
             if (!empty($res['success']) && !empty($res['meeting_id'])) {
-                $saved = MeetingService::getMeeting((int)$res['meeting_id']);
-                if ($saved) {
-                    $saved['join_url'] = MeetingService::getMeetingUrl((string)($saved['meeting_token'] ?? ''));
-                    $saved['invites'] = MeetingService::getInvites((int)$saved['id']);
+                $row = MeetingService::getMeeting((int)$res['meeting_id']);
+                if ($row) {
+                    $saved = self::sanitizeMeetingRow($row, true);
                 }
             }
             ApiResponse::fromServiceResult($res, $saved, 201);
@@ -643,11 +711,8 @@ final class ApiV1PbxHandlers
             $payload = array_merge($existing, ApiRequestContext::jsonBody());
             $payload['id'] = (int)$existing['id'];
             $res = MeetingService::saveMeeting($payload, isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null);
-            $saved = MeetingService::getMeeting((int)$existing['id']);
-            if ($saved) {
-                $saved['join_url'] = MeetingService::getMeetingUrl((string)($saved['meeting_token'] ?? ''));
-                $saved['invites'] = MeetingService::getInvites((int)$saved['id']);
-            }
+            $row = MeetingService::getMeeting((int)$existing['id']);
+            $saved = $row ? self::sanitizeMeetingRow($row, true) : null;
             ApiResponse::fromServiceResult($res, $saved);
         }
         if ($method === 'DELETE' && $idStr !== null && $subAction === null) {
@@ -687,7 +752,7 @@ final class ApiV1PbxHandlers
             if (!$existing) {
                 ApiResponse::error('NOT_FOUND', 'Boss-Secretary group not found.', 404);
             }
-            $payload = array_merge($existing, ApiRequestContext::jsonBody());
+            $payload = ResourceNormalizer::mergeForService('boss_secretary', $existing, ApiRequestContext::jsonBody());
             $res = BossSecretaryService::saveGroup($payload);
             ApiResponse::fromServiceResult($res, BossSecretaryService::getGroup((int)$idStr));
         }
@@ -721,9 +786,10 @@ final class ApiV1PbxHandlers
             if (!$existing) {
                 ApiResponse::error('NOT_FOUND', 'Dial permission group not found.', 404);
             }
-            $payload = array_merge($existing, ApiRequestContext::jsonBody());
+            $payload = ResourceNormalizer::mergeForService('dial_permission', $existing, ApiRequestContext::jsonBody());
             $res = DialPermissionService::saveGroup($payload);
-            ApiResponse::fromServiceResult($res, DialPermissionService::getGroup((int)$idStr));
+            $saved = DialPermissionService::getGroup((int)$idStr);
+            ApiResponse::fromServiceResult($res, $saved ? ResourceNormalizer::sanitizeRow($saved) : null);
         }
         if ($method === 'DELETE' && $idStr !== null) {
             ApiRequestContext::requireScope('pbx:write');
@@ -1019,9 +1085,9 @@ final class ApiV1PbxHandlers
         if ($sub === 'hangup' && $method === 'POST') {
             ApiRequestContext::requireScope('calls:write');
             $body = ApiRequestContext::jsonBody();
-            $channel = preg_replace('/[^A-Za-z0-9\/_.@;-]/', '', (string)($body['channel'] ?? ''));
-            if ($channel === '') {
-                ApiResponse::error('VALIDATION_ERROR', 'Channel identifier is required.', 422);
+            $channel = trim((string)($body['channel'] ?? ''));
+            if ($channel === '' || preg_match('/^(?:PJSIP|SIP|Local|IAX2|DAHDI|ConfBridge|CBAnn|UnicastRTP|AudioSocket|WebSocket)\/[A-Za-z0-9_.@;\/-]{1,120}$/D', $channel) !== 1) {
+                ApiResponse::error('VALIDATION_ERROR', 'A valid Asterisk channel identifier (e.g. PJSIP/1001-00000001) is required.', 422);
             }
             $out = AsteriskHelper::execCLI('channel request hangup ' . $channel);
             $reply = trim((string)($out['output'] ?? ''));
@@ -1071,12 +1137,12 @@ final class ApiV1PbxHandlers
             $params[] = $dt . ' 23:59:59';
         }
         if (!empty($_GET['src'])) {
-            $where .= ' AND src LIKE ?';
-            $params[] = '%' . trim((string)$_GET['src']) . '%';
+            $where .= " AND src LIKE ? ESCAPE '\\\\'";
+            $params[] = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], trim((string)$_GET['src'])) . '%';
         }
         if (!empty($_GET['dst'])) {
-            $where .= ' AND dst LIKE ?';
-            $params[] = '%' . trim((string)$_GET['dst']) . '%';
+            $where .= " AND dst LIKE ? ESCAPE '\\\\'";
+            $params[] = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], trim((string)$_GET['dst'])) . '%';
         }
         if (!empty($_GET['disposition'])) {
             $where .= ' AND disposition = ?';

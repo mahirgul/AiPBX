@@ -10,6 +10,9 @@ if (!userHasRole('admin')
     http_response_code(403);
     die('Forbidden');
 }
+if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_ACTIVE) {
+    session_write_close();
+}
 
 $file = preg_replace('/[^a-zA-Z0-9_-]/', '', $_GET['file'] ?? '');
 if (empty($file)) {

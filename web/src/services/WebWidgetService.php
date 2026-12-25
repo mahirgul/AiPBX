@@ -28,8 +28,7 @@
 
 require_once dirname(__DIR__) . '/helpers.php';
 require_once dirname(__DIR__) . '/audit_log.php';
-require_once dirname(__DIR__) . '/asterisk_sync.php';
-require_once __DIR__ . '/ForgotPasswordService.php';
+require_once dirname(__DIR__) . '/pending_sync.php';
 require_once dirname(__DIR__, 2) . '/modules/destinations/DestinationRegistry.php';
 
 use PBX\Destinations\DestinationRegistry;
@@ -266,7 +265,7 @@ class WebWidgetService
     /** The one line the website owner pastes into their pages. */
     public static function embedCode(array $w): string
     {
-        return '<script src="' . ForgotPasswordService::portalUrl() . '/widget.js" data-widget="'
+        return '<script src="' . portalBaseUrl() . '/widget.js" data-widget="'
             . $w['public_id'] . '" async></script>';
     }
 
@@ -428,7 +427,7 @@ class WebWidgetService
         if ($host === '') {
             return false;
         }
-        $portal = strtolower((string) parse_url(ForgotPasswordService::portalUrl(), PHP_URL_HOST));
+        $portal = strtolower((string) parse_url(portalBaseUrl(), PHP_URL_HOST));
         if ($host === $portal) {
             return true;
         }
@@ -461,7 +460,7 @@ class WebWidgetService
             'is_offline' => $isOffline,
             'offline_message' => $isOffline ? (string) ($w['offline_message'] ?? '') : '',
             'max_seconds' => (int) $w['max_call_seconds'],
-            'jssip' => ForgotPasswordService::portalUrl() . '/assets/js/jssip.min.js',
+            'jssip' => portalBaseUrl() . '/assets/js/jssip.min.js',
         ];
     }
 
@@ -491,6 +490,10 @@ class WebWidgetService
             if ($refused !== null) {
                 return $refused;
             }
+            $maxIssued = max(20, (int) ($current['max_concurrent'] ?? 2) * 10);
+            if (self::activeIssuedTokens((int) $current['id']) >= $maxIssued) {
+                return self::refuse(429, 'rate_ip');
+            }
             self::log((int) $current['id'], 'call', 'issued', $origin, $ip, $ua, $name, '', $token);
             return ['widget' => $current];
         });
@@ -499,8 +502,9 @@ class WebWidgetService
         }
         $w = $result['widget'];
 
-        $host = (string) parse_url(ForgotPasswordService::portalUrl(), PHP_URL_HOST);
-        $hostPort = (string) preg_replace('#^https://#', '', ForgotPasswordService::portalUrl());
+        $portalUrl = portalBaseUrl();
+        $host = (string) parse_url($portalUrl, PHP_URL_HOST);
+        $hostPort = (string) preg_replace('#^https://#', '', $portalUrl);
         $user = self::endpointName($w);
         return ['status' => 200, 'body' => [
             'success' => true,
@@ -558,6 +562,10 @@ class WebWidgetService
                 return $previous['caller_number'] === $number
                     ? self::callbackResponse($previous['result'])
                     : self::refuse(409, 'request_conflict');
+            }
+
+            if ($number !== '' && self::hasRecentCallbackToNumber($id, $number)) {
+                return self::refuse(429, 'rate_number');
             }
 
             $refused = self::checkLimits($current, 'callback', $origin, $ip, $ua, $name, $number);
@@ -749,6 +757,42 @@ class WebWidgetService
 
     // ------------------------------------------------------------ helpers
 
+    private static function hasRecentCallbackToNumber(int $widgetId, string $number): bool
+    {
+        $stmt = getDB()->prepare(
+            "SELECT 1 FROM pbx_web_widget_sessions
+             WHERE widget_id = ? AND kind = 'callback' AND caller_number = ?
+               AND result IN ('callback', 'callback_pending')
+               AND created_at >= (NOW() - INTERVAL 60 SECOND)
+             LIMIT 1"
+        );
+        $stmt->execute([$widgetId, mb_substr($number, 0, 32)]);
+        return (bool) $stmt->fetchColumn();
+    }
+
+    private static function activeIssuedTokens(int $widgetId): int
+    {
+        $stmt = getDB()->prepare(
+            "SELECT COUNT(*) FROM pbx_web_widget_sessions
+             WHERE widget_id = ? AND result = 'issued'
+               AND created_at >= (NOW() - INTERVAL " . self::TOKEN_TTL . ' SECOND)'
+        );
+        $stmt->execute([$widgetId]);
+        return (int) $stmt->fetchColumn();
+    }
+
+    private static function logThrottledRefusal(int $widgetId, string $kind, string $result, string $origin, string $ip, string $ua, string $name, string $number): void
+    {
+        $stmt = getDB()->prepare(
+            'SELECT COUNT(*) FROM pbx_web_widget_sessions
+             WHERE widget_id = ? AND ip = ? AND result = ? AND created_at >= (NOW() - INTERVAL 1 MINUTE)'
+        );
+        $stmt->execute([$widgetId, mb_substr($ip, 0, 45), $result]);
+        if ((int) $stmt->fetchColumn() < 5) {
+            self::log($widgetId, $kind, $result, $origin, $ip, $ua, $name, $number);
+        }
+    }
+
     /**
      * Shared checks of a call and a call-back request; logs and returns the
      * refusal, or null when the request may go on.
@@ -759,16 +803,16 @@ class WebWidgetService
     {
         $id = (int) $w['id'];
         if ((int) $w['is_active'] !== 1 || (int) $w[$kind === 'call' ? 'call_enabled' : 'callback_enabled'] !== 1) {
-            self::log($id, $kind, 'disabled', $origin, $ip, $ua, $name, $number);
+            self::logThrottledRefusal($id, $kind, 'disabled', $origin, $ip, $ua, $name, $number);
             return self::refuse(403, 'disabled');
         }
         if (!self::originAllowed($w, $origin)) {
-            self::log($id, $kind, 'denied_origin', $origin, $ip, $ua, $name, $number);
+            self::logThrottledRefusal($id, $kind, 'denied_origin', $origin, $ip, $ua, $name, $number);
             return self::refuse(403, 'denied_origin');
         }
         $tgId = (int) ($w['time_group_id'] ?? 0);
         if ($tgId > 0 && !self::isWithinTimeGroup($tgId)) {
-            self::log($id, $kind, 'offline', $origin, $ip, $ua, $name, $number);
+            self::logThrottledRefusal($id, $kind, 'offline', $origin, $ip, $ua, $name, $number);
             return self::refuse(403, 'offline');
         }
         return null;
@@ -884,8 +928,14 @@ class WebWidgetService
 
     private static function originHost(string $origin): string
     {
-        if (!preg_match('#^https?://#i', $origin)) {
+        if (!preg_match('#^https?://[a-z0-9.-]+(?::(\d{1,5}))?$#iD', $origin, $m)) {
             return '';
+        }
+        if (isset($m[1])) {
+            $port = (int) $m[1];
+            if ($port < 1 || $port > 65535) {
+                return '';
+            }
         }
         return strtolower((string) parse_url($origin, PHP_URL_HOST));
     }

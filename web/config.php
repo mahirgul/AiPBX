@@ -140,13 +140,25 @@ if ($_authHeaderRaw === '' && PHP_SAPI !== 'cli' && function_exists('getallheade
     $_authHeaderRaw = (string)($_hdrs['Authorization'] ?? $_hdrs['authorization'] ?? '');
 }
 $_isCliDaemon = (PHP_SAPI === 'cli' && getenv('DB_NAME') !== 'asterisk_test');
+$_isApiV1Path = ($_reqUriPath === '/api/v1' || str_starts_with($_reqUriPath, '/api/v1/'));
+$_isStatelessApiV1 = $_isApiV1Path && (
+    $_authHeaderRaw !== ''
+    || strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? '')) === 'OPTIONS'
+    || $_reqUriPath === '/api/v1'
+    || $_reqUriPath === '/api/v1/openapi.json'
+    || str_starts_with($_reqUriPath, '/api/v1/clientfence/')
+    || empty($_COOKIE[session_name()])
+);
 $_isStatelessRequest = defined('AIPBX_NO_SESSION')
     || $_isCliDaemon
     || $_reqUriPath === '/provision'
     || str_starts_with($_reqUriPath, '/provision/')
+    || $_reqUriPath === '/widget-api'
+    || str_starts_with($_reqUriPath, '/widget-api/')
+    || str_starts_with($_reqUriPath, '/api/mobile/')
     || str_starts_with($_reqUriPath, '/api/plugins/')
     || str_starts_with($_reqUriPath, '/.well-known/oauth-protected-resource/api/plugins/')
-    || (str_starts_with($_reqUriPath, '/api/v1/') && $_authHeaderRaw !== '');
+    || $_isStatelessApiV1;
 if ($_isStatelessRequest) {
     if (!defined('AIPBX_NO_SESSION')) {
         define('AIPBX_NO_SESSION', true);

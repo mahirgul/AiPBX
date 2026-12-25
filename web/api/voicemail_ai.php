@@ -6,14 +6,27 @@
  * VoicemailAiService::internalToken). Answers {"transcript", "summary"} of the
  * requested queue job or newest INBOX message of the mailbox, or {} when unavailable.
  */
+if (!defined('AIPBX_NO_SESSION')) {
+    define('AIPBX_NO_SESSION', true);
+}
+require_once __DIR__ . '/../src/core/LoopbackAuth.php';
+header('Content-Type: application/json');
+if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !LoopbackAuth::isStrictLoopback()) {
+    http_response_code(403);
+    echo '{}';
+    exit;
+}
 require_once __DIR__ . '/../config.php';
 require_once __DIR__ . '/../src/services/VoicemailAiService.php';
 
-header('Content-Type: application/json');
-$local = in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true)
-    && empty($_SERVER['HTTP_X_FORWARDED_FOR']) && empty($_SERVER['HTTP_X_FORWARDED_HOST']);
-if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !$local
-    || !hash_equals(VoicemailAiService::internalToken(), (string) ($_SERVER['HTTP_X_AIPBX_INTERNAL'] ?? ''))) {
+try {
+    $expected = VoicemailAiService::internalToken();
+} catch (\Throwable $e) {
+    http_response_code(500);
+    echo '{}';
+    exit;
+}
+if (!hash_equals($expected, (string) ($_SERVER['HTTP_X_AIPBX_INTERNAL'] ?? ''))) {
     http_response_code(403);
     echo '{}';
     exit;

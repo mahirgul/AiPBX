@@ -7,9 +7,11 @@
 require_once __DIR__ . '/../config.php';
 require_once __DIR__ . '/../auth.php';
 require_once __DIR__ . '/../src/services/CcAsteriskSnapshot.php';
-header('Content-Type: application/json');
+header('Content-Type: application/json; charset=utf-8');
+header('X-Content-Type-Options: nosniff');
+header('Cache-Control: private, no-store');
 
-$action = $_GET['action'] ?? $_POST['action'] ?? '';
+$action = (string) ($_GET['action'] ?? $_POST['action'] ?? '');
 
 // read_only_admin may only call read-only/viewing actions — actions that
 // affect the PBX such as hangup/originate/transfer/hold/pause/toggle_queue/
@@ -28,10 +30,10 @@ if ($action === 'live_ticket') {
 } elseif (in_array($action, $ownPhoneCallActions, true)) {
     requireApiLogin();
     $canUseOwnPhone = (array_diff(userRoles(), ['read_only_admin']) !== [])
-        && (hasModulePermission('my_phone', 'edit')
+        && (hasNonReadOnlyModulePermission('my_phone', 'edit')
             || canOperateOwnCallCenterAgent()
-            || hasModulePermission('queue_monitor', 'access')
-            || hasModulePermission('queue_monitor', 'edit'));
+            || hasNonReadOnlyModulePermission('queue_monitor', 'access')
+            || hasNonReadOnlyModulePermission('queue_monitor', 'edit'));
     if (!$canUseOwnPhone) {
         http_response_code(403);
         echo json_encode(['success' => false, 'error' => t('api.err_no_permission')]);
@@ -75,15 +77,25 @@ if (!in_array($action, $READ_ONLY_SAFE_ACTIONS, true)) {
 
 $db = getDB();
 $user = getCurrentUser();
+if (!is_array($user)) {
+    http_response_code(401);
+    echo json_encode(['success' => false, 'error' => t('api.err_login_required')]);
+    exit;
+}
 // A user without an extension stays empty — the actions reject on
 // empty($user_ext). '101' used to be assumed: an admin without an extension
 // could start calls and pause as 101 and see 101's call records.
-$user_ext = preg_replace('/[^0-9]/', '', (string)($user['extension'] ?? ''));
-$user_name = $user['full_name'] ?? ('Agent ' . $user_ext);
+$user_ext = (string) preg_replace('/[^0-9]/', '', (string) ($user['extension'] ?? ''));
+$user_name = (string) ($user['full_name'] ?? ('Agent ' . $user_ext));
+
+// Auth, CSRF, and user context are loaded; release the session lock before AMI/CLI/DB queries.
+if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_ACTIVE) {
+    session_write_close();
+}
 
 if ($action === 'live_ticket') {
-    header('Cache-Control: no-store');
     $canWatch = userHasRole('cc_agent') || !empty($user['can_view_queue_monitor'])
+        || hasModulePermission('cc_agent', 'view')
         || hasModulePermission('cc_board', 'view') || hasModulePermission('queue_monitor', 'view')
         || CcAgentRepository::isAssignedQueueAgent($user_ext);
     if (!$canWatch && $user_ext !== '') {
@@ -143,8 +155,14 @@ if (!isset($ACTION_FILES[$action])) {
     exit;
 }
 
-require __DIR__ . '/cc_actions/' . $ACTION_FILES[$action];
+require_once __DIR__ . '/cc_actions/' . $ACTION_FILES[$action];
 
-if ($ACTION_FILES[$action] === 'agent_state.php') {
-    ccSendAgentState($action, $db, $user_ext, (int)$user['id'], $user);
-}
+match ($ACTION_FILES[$action]) {
+    'agent_state.php' => ccSendAgentState($action, $db, $user_ext, (int) ($user['id'] ?? 0), $user),
+    'agent.php'       => ccHandleAgentAction($action, $db, $user_ext, $user_name),
+    'board.php'       => ccHandleBoardAction($action, $db, $user, $user_ext),
+    'calls.php'       => ccHandleCallAction($action, $db, $user, $user_ext),
+    'cdrs.php'        => ccHandleCdrAction($action, $db, $user, $user_ext),
+    'notes.php'       => ccHandleNoteAction($action, $db, $user, $user_ext),
+    'queues.php'      => ccHandleQueueAction($action, $db, $user, $user_ext),
+};

@@ -144,8 +144,13 @@ class ExternalDbsController extends BaseController
     private static function getViewData(?array $queryDraft = null): array
     {
         $queryTab = $queryDraft !== null || ($_GET['tab'] ?? '') === 'queries';
+        $connections = array_map(static function (array $c): array {
+            $c['has_password'] = !empty($c['password_encrypted']);
+            unset($c['password_encrypted']);
+            return $c;
+        }, ExternalDbRepository::findAll('name ASC'));
         return [
-            'connections' => ExternalDbRepository::findAll('name ASC'),
+            'connections' => $connections,
             'drivers' => ExternalDbService::SUPPORTED_DRIVERS,
             'query_tab' => $queryTab,
             'queries' => $queryTab ? ExternalDbQueryService::all() : [],

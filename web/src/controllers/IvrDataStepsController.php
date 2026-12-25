@@ -130,12 +130,29 @@ class IvrDataStepsController extends BaseController
         $id = (int) ($post['id'] ?? 0);
         $saved = $id > 0 ? IvrDataStepRepository::findById($id) : null;
         $headers = trim((string) ($post['http_headers'] ?? ''));
+        $submittedUrl = trim((string) ($post['http_url'] ?? ''));
+        // Only reuse stored encrypted headers when the target origin (scheme + host + port)
+        // matches the saved URL so an attacker cannot exfiltrate stored API tokens to another host.
+        $reuseSavedHeaders = false;
+        if ($headers === '' && is_array($saved) && !empty($saved['http_headers_enc'])) {
+            $pSub = parse_url($submittedUrl);
+            $pSaved = parse_url(trim((string) ($saved['http_url'] ?? '')));
+            if (is_array($pSub) && is_array($pSaved)) {
+                $subScheme = strtolower((string) ($pSub['scheme'] ?? ''));
+                $savedScheme = strtolower((string) ($pSaved['scheme'] ?? ''));
+                $subHost = strtolower((string) ($pSub['host'] ?? ''));
+                $savedHost = strtolower((string) ($pSaved['host'] ?? ''));
+                $subPort = (int) ($pSub['port'] ?? ($subScheme === 'https' ? 443 : 80));
+                $savedPort = (int) ($pSaved['port'] ?? ($savedScheme === 'https' ? 443 : 80));
+                $reuseSavedHeaders = ($subScheme !== '' && $subScheme === $savedScheme && $subHost !== '' && $subHost === $savedHost && $subPort === $savedPort);
+            }
+        }
         $s = IvrDataStepService::sourceOf([
             'data_source' => $source, 'external_db_id' => $post['external_db_id'] ?? 0, 'query_sql' => $post['query_sql'] ?? '',
             'saved_query_id' => $post['saved_query_id'] ?? null,
-            'http_url' => $post['http_url'] ?? '', 'http_method' => $post['http_method'] ?? 'GET', 'http_body' => $post['http_body'] ?? '',
+            'http_url' => $submittedUrl, 'http_method' => $post['http_method'] ?? 'GET', 'http_body' => $post['http_body'] ?? '',
             'json_path' => $post['json_path'] ?? '', 'value_template' => $post['value_template'] ?? '',
-            'http_headers_enc' => $headers !== '' ? DataSourceService::sealHeaders($headers) : (string) ($saved['http_headers_enc'] ?? ''),
+            'http_headers_enc' => $headers !== '' ? DataSourceService::sealHeaders($headers) : ($reuseSavedHeaders ? (string) $saved['http_headers_enc'] : ''),
         ]);
         $errors = DataSourceService::validate($s + ['headers' => $headers]);
         if ($errors) {

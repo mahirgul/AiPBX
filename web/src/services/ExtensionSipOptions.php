@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/../sip_helper.php';
+
 /**
  * The per-extension SIP settings of the Extensions page. They apply to the extension's SIP object
  * only: browser and mobile objects keep their own. Kept in the `sip` table under adv_ names, as older

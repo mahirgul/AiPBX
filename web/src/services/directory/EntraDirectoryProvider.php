@@ -265,24 +265,36 @@ final class EntraDirectoryProvider implements DirectoryProviderInterface
         if ($ch === false) {
             throw new RuntimeException('Failed to initialize HTTP client.');
         }
+        $raw = '';
+        $maxBytes = 5 * 1024 * 1024;
         curl_setopt_array($ch, [
             CURLOPT_CUSTOMREQUEST => $method,
-            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_RETURNTRANSFER => false,
             CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
             CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
+            CURLOPT_PROXY => '',
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_CONNECTTIMEOUT => 5,
             CURLOPT_TIMEOUT => 20,
             CURLOPT_HTTPHEADER => $headers,
             CURLOPT_USERAGENT => 'AiPBX-DirectorySync/1.0',
+            CURLOPT_WRITEFUNCTION => static function ($curl, string $chunk) use (&$raw, $maxBytes): int {
+                if (strlen($raw) + strlen($chunk) > $maxBytes) {
+                    return 0;
+                }
+                $raw .= $chunk;
+                return strlen($chunk);
+            },
         ]);
         if ($body !== null) {
             curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
         }
-        $raw = curl_exec($ch);
+        $ok = curl_exec($ch);
         $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $err = curl_error($ch);
-        if (!is_string($raw)) {
+        if ($ok === false) {
             throw new RuntimeException('HTTPS request failed: ' . ($err !== '' ? $err : 'unknown error'));
         }
         return ['code' => $code, 'body' => $raw];

@@ -1,5 +1,7 @@
 <?php
-require_once __DIR__ . '/../asterisk_sync.php';
+require_once __DIR__ . '/../helpers.php';
+require_once __DIR__ . '/../audit_log.php';
+require_once __DIR__ . '/MobileAuthService.php';
 
 use chillerlan\QRCode\QRCode;
 use chillerlan\QRCode\QROptions;
@@ -56,7 +58,23 @@ class QrLoginService
     public static function emailLinkAllowed(array $user): bool
     {
         require_once __DIR__ . '/SsoOnlyService.php';
-        return empty($user['two_factor_enabled']) && SsoOnlyService::roleMayUsePassword((string) ($user['role'] ?? ''));
+        if (!empty($user['two_factor_enabled'])) {
+            return false;
+        }
+        $userId = (int) ($user['id'] ?? 0);
+        $primaryRole = (string) ($user['role'] ?? '');
+        $roles = ($userId > 0 && function_exists('loadUserRoles'))
+            ? loadUserRoles($userId, $primaryRole)
+            : MobileAuthService::rolesOf($user);
+        if ($roles === []) {
+            return SsoOnlyService::roleMayUsePassword($primaryRole);
+        }
+        foreach ($roles as $r) {
+            if (!SsoOnlyService::roleMayUsePassword($r)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -444,13 +462,9 @@ class QrLoginService
             logLoginAttempt($clientIp, $record['username'], 'SUCCESS');
         }
 
-        // The same package as the password and Google sign-in (one place for the
-        // mobile-client rule, TURN and push settings).
-        require_once dirname(__DIR__, 2) . '/api/mobile/auth_helper.php';
-
         writeAuditLog(null, 'user_account', $record['id'], "Mobile QR code sign-in: {$record['username']} ({$deviceName})", 'login', $record['id']);
 
-        $loginResponse = buildMobileLoginResponse($record);
+        $loginResponse = MobileAuthService::buildLoginResponse($record);
 
         return ['success' => true, 'response' => $loginResponse];
     }

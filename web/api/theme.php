@@ -1,11 +1,29 @@
 <?php
 require_once __DIR__ . '/_bootstrap.php';
-header('Content-Type: application/json');
+header('Content-Type: application/json; charset=utf-8');
+header('X-Content-Type-Options: nosniff');
+header('Cache-Control: private, no-store');
 
-$input = json_decode(file_get_contents('php://input'), true);
-$csrf = $input['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+    http_response_code(405);
+    echo json_encode(['success' => false, 'error' => t('api.err_post_only')]);
+    exit;
+}
+
+$raw = (string) file_get_contents('php://input', false, null, 0, 4097);
+if (strlen($raw) > 4096) {
+    http_response_code(413);
+    echo json_encode(['success' => false, 'error' => t('common.action_failed')]);
+    exit;
+}
+$input = json_decode($raw, true);
+if (!is_array($input)) {
+    $input = [];
+}
+$csrf = (string) ($input['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
 if (!verifyCSRFToken($csrf)) {
-    echo json_encode(['success' => false, 'error' => 'CSRF token invalid']);
+    http_response_code(403);
+    echo json_encode(['success' => false, 'error' => t('common.invalid_csrf')]);
     exit;
 }
 
@@ -14,9 +32,9 @@ if (portalThemeLocked()) {
     exit;
 }
 
-$theme = $input['theme'] ?? 'light';
+$theme = (string) ($input['theme'] ?? 'light');
 
-if (!in_array($theme, ['dark', 'light'])) {
+if (!in_array($theme, ['dark', 'light'], true)) {
     $theme = 'light';
 }
 

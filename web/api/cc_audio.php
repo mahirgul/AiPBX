@@ -37,10 +37,17 @@ $user_ext = (string) ($user['extension'] ?? '');
 // through a queue (see the cdrs view update) — caller_num is checked
 // separately too, so the "own call" check covers both caller and callee.
 $is_own_call = ($user_ext !== '' && ($cdr['agent_extension'] === $user_ext || $cdr['caller_num'] === $user_ext));
-$can_listen_all = ($role === 'admin')
-    || (!empty($user['can_listen_recordings']) && (!empty($user['can_view_all_cdrs']) || userHasRole('cc_manager')));
+$can_listen_global = ($role === 'admin')
+    || (!empty($user['can_listen_recordings']) && !empty($user['can_view_all_cdrs']));
+$can_listen_supervised = false;
+if (!$can_listen_global && !$is_own_call && !empty($user['can_listen_recordings']) && userHasRole('cc_manager')) {
+    $supervisedExts = CcBoardRepository::supervisedMemberExtensions($user, $user_ext);
+    $can_listen_supervised = $supervisedExts === null
+        || in_array((string) ($cdr['agent_extension'] ?? ''), $supervisedExts, true)
+        || in_array((string) ($cdr['caller_num'] ?? ''), $supervisedExts, true);
+}
 
-if (!$can_listen_all && !$is_own_call) {
+if (!$can_listen_global && !$can_listen_supervised && !$is_own_call) {
     http_response_code(403);
     die('Access denied');
 }

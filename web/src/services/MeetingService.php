@@ -2,12 +2,12 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../helpers.php';
+require_once __DIR__ . '/../core/PortalSecrets.php';
 require_once __DIR__ . '/../sync/SyncConferences.php';
 require_once __DIR__ . '/../audit_log.php';
 require_once __DIR__ . '/../internal_numbers.php';
 require_once __DIR__ . '/ConferenceService.php';
 require_once __DIR__ . '/MailTemplateService.php';
-require_once __DIR__ . '/ForgotPasswordService.php';
 
 /**
  * Service for Video Meetings & Conference Scheduling.
@@ -87,44 +87,66 @@ class MeetingService
     }
 
     /**
+     * Get meeting strictly by public meeting_token (never falls back to numeric ID).
+     */
+    public static function getMeetingByToken(string $token): ?array
+    {
+        if (preg_match('/^m_[0-9a-f]{32}$/D', $token) !== 1) {
+            return null;
+        }
+        $db = getDB();
+        $stmt = $db->prepare('SELECT m.*, u.full_name AS host_name, u.email AS host_email,
+                (SELECT c.admin_pin FROM pbx_conferences c WHERE BINARY c.room_number = BINARY m.room_number LIMIT 1) AS host_pin
+            FROM pbx_meetings m
+            LEFT JOIN sys_users u ON m.host_user_id = u.id
+            WHERE m.meeting_token = ?');
+        $stmt->execute([$token]);
+        $res = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $res ?: null;
+    }
+
+    /**
      * Resolve a guest or meeting token.
      * Returns meeting info and invite details if guest token was used.
+     * Strictly requires a 128-bit random m_/g_ token so numeric pbx_meetings.id
+     * values can never be resolved via /meet/<id>.
      *
      * @return array{meeting: array<string, mixed>, invite: ?array<string, mixed>, role: string}|null
      */
     public static function resolveToken(string $token): ?array
     {
         $token = trim($token);
-        if ($token === '') {
+        if (preg_match('/^[mg]_[0-9a-f]{32}$/D', $token) !== 1) {
             return null;
         }
 
-        $db = getDB();
+        if ($token[0] === 'g') {
+            $db = getDB();
+            $stmt = $db->prepare('SELECT i.*, m.meeting_token, m.title, m.room_number, m.pin,
+                    m.scheduled_start, m.scheduled_end, m.video_mode, m.status AS meeting_status,
+                    m.allow_guests
+                FROM pbx_meeting_invites i
+                JOIN pbx_meetings m ON i.meeting_id = m.id
+                WHERE i.guest_token = ?');
+            $stmt->execute([$token]);
+            $guestRow = $stmt->fetch(PDO::FETCH_ASSOC);
 
-        // 1. Check if token is a guest magic token
-        $stmt = $db->prepare('SELECT i.*, m.meeting_token, m.title, m.room_number, m.pin,
-                m.scheduled_start, m.scheduled_end, m.video_mode, m.status AS meeting_status,
-                m.allow_guests
-            FROM pbx_meeting_invites i
-            JOIN pbx_meetings m ON i.meeting_id = m.id
-            WHERE i.guest_token = ?');
-        $stmt->execute([$token]);
-        $guestRow = $stmt->fetch(PDO::FETCH_ASSOC);
-
-        if ($guestRow) {
-            $meeting = self::getMeeting((int)$guestRow['meeting_id']);
-            if (!$meeting || $meeting['status'] === 'cancelled') {
-                return null;
+            if ($guestRow) {
+                $meeting = self::getMeeting((int)$guestRow['meeting_id']);
+                if (!$meeting || $meeting['status'] === 'cancelled') {
+                    return null;
+                }
+                return [
+                    'meeting' => $meeting,
+                    'invite' => $guestRow,
+                    'role' => 'guest',
+                ];
             }
-            return [
-                'meeting' => $meeting,
-                'invite' => $guestRow,
-                'role' => 'guest',
-            ];
+            return null;
         }
 
-        // 2. Check if token is meeting_token
-        $meeting = self::getMeeting($token);
+        // Check meeting_token strictly (never numeric ID)
+        $meeting = self::getMeetingByToken($token);
         if ($meeting && $meeting['status'] !== 'cancelled') {
             return [
                 'meeting' => $meeting,
@@ -166,7 +188,7 @@ class MeetingService
      */
     public static function staffJoinKey(array $meeting): string
     {
-        return 's_' . substr(hash_hmac('sha256', 'staff|' . (string)($meeting['meeting_token'] ?? ''), getMeetingGuestSipSecret()), 0, 32);
+        return 's_' . substr(hash_hmac('sha256', 'staff|' . (string)($meeting['meeting_token'] ?? ''), PortalSecrets::mobileTokenSecret()), 0, 32);
     }
 
     /**
@@ -385,6 +407,11 @@ class MeetingService
      */
     public static function addInvite(int $meetingId, string $email, string $name = ''): array
     {
+        $meeting = self::getMeeting($meetingId);
+        if (!$meeting || ($meeting['status'] ?? '') === 'cancelled') {
+            return ['success' => false, 'error' => t('meetings.err_not_found')];
+        }
+
         $email = strtolower(trim($email));
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
             return ['success' => false, 'error' => t('meetings.err_invalid_email')];
@@ -447,8 +474,20 @@ class MeetingService
      */
     public static function getMeetingUrl(string $token): string
     {
-        $baseUrl = rtrim(ForgotPasswordService::portalUrl(), '/');
+        $baseUrl = rtrim(portalBaseUrl(), '/');
         return "{$baseUrl}/meet/{$token}";
+    }
+
+    /**
+     * Escapes text values per RFC 5545 while preserving valid UTF-8 and stripping
+     * control characters so CR/LF injection cannot forge extra iCalendar properties.
+     */
+    private static function escapeIcsText(string $value): string
+    {
+        $value = str_replace(["\r\n", "\r"], "\n", $value);
+        $value = (string) preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $value);
+        $value = str_replace(['\\', ';', ',', "\n"], ['\\\\', '\\;', '\\,', '\\n'], $value);
+        return $value;
     }
 
     /**
@@ -456,13 +495,15 @@ class MeetingService
      */
     public static function generateIcs(array $meeting, ?string $joinUrl = null): string
     {
-        $joinUrl = $joinUrl ?: self::getMeetingUrl((string)($meeting['meeting_token'] ?? ''));
-        $title = preg_replace('/[^\x20-\x7E]/', '', (string)$meeting['title']);
-        $desc = preg_replace('/[^\x20-\x7E]/', '', (string)($meeting['description'] ?? ''));
+        $joinUrl = (string) preg_replace('/[\x00-\x1F\x7F]/', '', $joinUrl ?: self::getMeetingUrl((string)($meeting['meeting_token'] ?? '')));
+        $title = self::escapeIcsText((string)($meeting['title'] ?? ''));
+        $desc = self::escapeIcsText((string)($meeting['description'] ?? ''));
         $startUtc = gmdate('Ymd\THis\Z', strtotime((string)$meeting['scheduled_start']));
         $endUtc = gmdate('Ymd\THis\Z', strtotime((string)$meeting['scheduled_end']));
         $createdUtc = gmdate('Ymd\THis\Z', strtotime((string)($meeting['created_at'] ?? 'now')));
-        $uid = $meeting['meeting_token'] . '@' . (portalEnv('PORTAL_DOMAIN') ?: 'aipbx.local');
+        $safeDomain = (string) preg_replace('/[^A-Za-z0-9.-]/', '', (string) (portalEnv('PORTAL_DOMAIN') ?: 'aipbx.local')) ?: 'aipbx.local';
+        $safeToken = (string) preg_replace('/[^A-Za-z0-9_-]/', '', (string) ($meeting['meeting_token'] ?? ''));
+        $uid = $safeToken . '@' . $safeDomain;
 
         return "BEGIN:VCALENDAR\r\n" .
             "VERSION:2.0\r\n" .
@@ -475,7 +516,7 @@ class MeetingService
             "DTSTART:{$startUtc}\r\n" .
             "DTEND:{$endUtc}\r\n" .
             "SUMMARY:{$title}\r\n" .
-            "DESCRIPTION:{$desc}\\n\\nJoin Link: {$joinUrl}\r\n" .
+            "DESCRIPTION:{$desc}\\n\\nJoin Link: " . self::escapeIcsText($joinUrl) . "\r\n" .
             "URL:{$joinUrl}\r\n" .
             "STATUS:CONFIRMED\r\n" .
             "END:VEVENT\r\n" .
