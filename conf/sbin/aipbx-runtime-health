@@ -16,7 +16,7 @@ aipbx_verify_runtime() {
             systemctl is-active --quiet "$svc" || { log "$svc is not running"; return 1; }
         done
     done
-    output="$(mysql -N -- "$database" -e 'SELECT id FROM sys_users LIMIT 1' 2>&1)" &&
+    output="$(mysql -N --database="$database" -e 'SELECT id FROM sys_users LIMIT 1' 2>&1)" &&
         [[ "$output" =~ ^[0-9]+$ ]] ||
         { log "The AiPBX database could not be verified: $output"; return 1; }
     code="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 15 --resolve "${domain}:443:127.0.0.1" "https://${domain}/login")" &&
