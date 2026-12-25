@@ -1,5 +1,7 @@
 <?php
 require_once __DIR__ . '/../../src/services/ChatSettingsService.php';
+require_once __DIR__ . '/../../src/core/PluginManager.php';
+require_once __DIR__ . '/../../src/services/MobileExternalInboxService.php';
 require_once __DIR__ . '/auth_helper.php';
 mobileApiStart('GET, POST, OPTIONS');
 
@@ -28,6 +30,15 @@ function mobileConferenceRooms(): array {
         ];
     }
     return $rooms;
+}
+
+function mobileExternalChannels(array $user): array {
+    try {
+        return MobileExternalInboxService::visibleChannels($user);
+    } catch (\Throwable $e) {
+        error_log('mobile/features.php external channels error: ' . $e->getMessage());
+        return [];
+    }
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -119,7 +130,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'conference_prefix' => getConferencePrefix(),
             'chat_calls' => true, // conferences started from a group chat (POST /chat/api/conversations/call)
             'chat_delete_window_minutes' => ChatSettingsService::deleteWindowMinutes(),
-            'conference_rooms' => mobileConferenceRooms()
+            'conference_rooms' => mobileConferenceRooms(),
+            'external_channels' => mobileExternalChannels($user)
         ]
     ]);
 }
@@ -142,6 +154,7 @@ mobileJson([
         'conference_prefix' => getConferencePrefix(),
         'chat_calls' => true, // conferences started from a group chat (POST /chat/api/conversations/call)
         'chat_delete_window_minutes' => ChatSettingsService::deleteWindowMinutes(),
-        'conference_rooms' => mobileConferenceRooms()
+        'conference_rooms' => mobileConferenceRooms(),
+        'external_channels' => mobileExternalChannels($user)
     ]
 ]);
