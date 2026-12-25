@@ -46,7 +46,28 @@ class BrandSettingsController extends BaseController
             },
             'save_brand_settings' => fn() => BrandSettingsService::saveSettings($_POST),
             'reset_brand_settings' => fn() => BrandSettingsService::resetToDefaults($_POST),
+            'reset_own_appearance' => static function (): array {
+                if (!static::verifyCsrf()) {
+                    return ['success' => false, 'error' => t('common.invalid_csrf')];
+                }
+                $uid = (int) ($_SESSION['user_id'] ?? 0);
+                if ($uid > 0) {
+                    LayoutThemeService::resetUserPrefs($uid);
+                    writeAuditLog(null, 'user_settings', 'appearance', 'Reset personal theme & layout to system defaults', 'update', $uid);
+                }
+                return ['success' => true, 'message' => t('brand_settings.msg_own_appearance_reset', 'Your personal theme preference was reset to follow the system theme.')];
+            },
         ]);
+
+        // Full PRG reload after resetting the current admin's personal appearance override.
+        if (static::isPost() && isset($_POST['reset_own_appearance'])) {
+            if (!empty($notices['error'])) {
+                static::notifyError((string) $notices['error']);
+            } elseif (!empty($notices['message'])) {
+                static::notifySuccess((string) $notices['message']);
+            }
+            static::redirect('/brand-settings?tab=layout');
+        }
 
         // Full PRG reload after theme import (preserving theme tab on both success and error).
         if (static::isPost() && isset($_POST['import_theme_json'])) {

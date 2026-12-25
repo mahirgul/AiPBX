@@ -248,7 +248,7 @@ cat > /etc/apache2/conf-available/aipbx-security.conf << 'SECHDR'
 <IfModule mod_headers.c>
     Header always set X-Content-Type-Options "nosniff"
     Header always setifempty X-Frame-Options "SAMEORIGIN"
-    Header setifempty Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self' wss: ws:; worker-src 'self'; form-action 'self'; frame-ancestors 'self'; base-uri 'self'; object-src 'none'"
+    Header setifempty Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://www.gravatar.com https://secure.gravatar.com https://gravatar.com; font-src 'self' data:; media-src 'self' blob:; connect-src 'self' wss: ws:; worker-src 'self'; form-action 'self'; frame-ancestors 'self'; base-uri 'self'; object-src 'none'"
     Header setifempty Referrer-Policy "strict-origin-when-cross-origin"
     Header setifempty Permissions-Policy "camera=(self), microphone=(self), geolocation=(), payment=(), usb=()"
     # Brand files uploaded by the admin (may be SVG): the regex clean-up can be

@@ -800,7 +800,7 @@ $alwaysShowKeypad = LayoutThemeService::userPrefFlag('always_show_keypad');
         <?php
         $mpThemes = LayoutThemeService::availableThemes();
         $mpUserPrefs = LayoutThemeService::userPrefs();
-        $mpHasPersonalPrefs = $mpUserPrefs !== [];
+        $mpHasPersonalPrefs = LayoutThemeService::hasPersonalAppearancePrefs();
         $mpThemeId = LayoutThemeService::activeThemeId();
         $mpIconPref = (string) ($mpUserPrefs['ui_icon_style'] ?? getSystemSetting('ui_icon_style', 'theme'));
         $mpMenuPref = (string) ($mpUserPrefs['ui_menu_display'] ?? getSystemSetting('ui_menu_display', 'theme'));
