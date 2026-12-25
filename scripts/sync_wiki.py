@@ -36,8 +36,8 @@ CATEGORIES = [
         "Install", "portal", "incus-lxd", "troubleshooting", "cli", "Changelog",
     ]),
     ("Telephony & Routing", [
-        "extensions", "trunks", "inbound-routes", "outbound-routes", "queues",
-        "queue-callbacks", "time-conditions", "dynamic-routing", "caller-id",
+        "extensions", "trunks", "inbound-routes", "outbound-routes", "ring-groups",
+        "queues", "queue-callbacks", "time-conditions", "dynamic-routing", "caller-id",
         "call-normalization", "number-normalization", "call-modifiers",
         "blacklist", "parking", "voicemail", "sounds", "recordings",
         "fax-users", "fax-cover-page", "sms", "reports", "call-quality",
@@ -91,12 +91,17 @@ def _repo_rel_path(path_part: str, is_root_file: bool) -> str | None:
 
 def rewrite_links(text: str, valid_pages: set[str], is_root_file: bool) -> str:
     root_map = {k.lower(): v[0] for k, v in ROOT_PAGES.items()}
-    link_re = re.compile(r"(!?)\[([^\]]+)\]\(([^)\s]+)\)")
-    inline_code_re = re.compile(r"(`+[^`]*`+)")
+    # Match standalone inline code spans OR markdown links (whose label may contain
+    # backticked code like [`aipbx-update`](cli.md)) in one left-to-right pass so
+    # `[NotALink](docs/portal.md)` inside backticks stays literal while backticked
+    # link labels still rewrite properly.
+    token_re = re.compile(r"(`+[^`]*`+)|(!?)\[((?:`[^`]+`|[^\]`]+)+)\]\(([^)\s]+)\)")
     fence_re = re.compile(r"^\s*(`{3,}|~{3,})")
 
     def repl(match: re.Match) -> str:
-        bang, label, target = match.group(1), match.group(2), match.group(3).strip()
+        if match.group(1) is not None:
+            return match.group(1)
+        bang, label, target = match.group(2), match.group(3), match.group(4).strip()
         if target.startswith(("http://", "https://", "mailto:", "#")):
             return match.group(0)
 
@@ -141,10 +146,7 @@ def rewrite_links(text: str, valid_pages: set[str], is_root_file: bool) -> str:
         if fence_char:
             out_lines.append(line)
             continue
-        parts = inline_code_re.split(line)
-        for i in range(0, len(parts), 2):
-            parts[i] = link_re.sub(repl, parts[i])
-        out_lines.append("".join(parts))
+        out_lines.append(token_re.sub(repl, line))
     return "".join(out_lines)
 
 

@@ -65,12 +65,19 @@ final class DocsServiceTest extends TestCase
     public function testDiagramIsInlinedOnlyFromDocsImg(): void
     {
         $html = DocsService::render("![System map](img/system-map.svg)");
-        $this->assertStringStartsWith('<figure class="doc-diagram" role="img" aria-label="System map"><svg', $html);
-        $this->assertStringContainsString('id="diagram-system-map"', $html);
-        $this->assertMatchesRegularExpression('/<svg [^>]*style="width: clamp\(\d+px, 100%, \d+px\); max-width: none; /', $html);
+        $this->assertStringStartsWith('<figure class="doc-diagram"><img class="doc-diagram-img" src="data:image/svg+xml;base64,', $html);
+        $this->assertStringNotContainsString('<svg', $html);
+        $this->assertStringContainsString('alt="System map"', $html);
+        $this->assertMatchesRegularExpression('/src="data:image\/svg\+xml;base64,([A-Za-z0-9+\/=]+)"/', $html, 'Expected base64 SVG data URI');
+        preg_match('/src="data:image\/svg\+xml;base64,([A-Za-z0-9+\/=]+)"/', $html, $m);
+        $decoded = base64_decode($m[1] ?? '', true);
+        $this->assertIsString($decoded);
+        $this->assertStringContainsString('id="diagram-system-map"', $decoded);
         // Only names under docs/img: no path tricks, no other file types.
         foreach (['![x](img/../../web/config.svg)', '![x](/etc/img/a.svg)', '![x](img/logo.png)'] as $md) {
-            $this->assertStringNotContainsString('<svg', DocsService::render($md));
+            $rendered = DocsService::render($md);
+            $this->assertStringNotContainsString('<svg', $rendered);
+            $this->assertStringNotContainsString('data:image/svg+xml', $rendered);
         }
         $this->assertSame("<p><em>Missing</em></p>\n", DocsService::render('![Missing](img/no-such-diagram.svg)'));
     }

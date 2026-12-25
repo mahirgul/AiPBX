@@ -75,7 +75,7 @@ and the [changelog](../CHANGELOG.md) describe shipped behavior.
 | Configurable portal HTTPS port (`web-port`), WebPhone attended transfer (`Consult` + searchable target picker), always-on chat widget (`AiPBXChat`), live Contacts & Favorites, operator panel | [Portal basics](portal.md), [Queues](queues.md), [Network settings](network-settings.md) |
 | Optional post-quantum cryptography (`X25519MLKEM768` hybrid TLS, Coturn TURNS policy, per-transport `tlsv1_3` SIP-TLS, PQ `age` offsite backups, WireGuard PSK rotation, `tls_pqc` health check) | [Post-Quantum Cryptography](post-quantum-cryptography.md) |
 | Containerless per-plugin `systemd` + Unix-socket isolation (`"service"` manifest, `aipbx-plugin-unit`, `PluginSocketClient`, Safe Mode, `outbound_public` private-IP egress block) | [Plugin Isolation](plugin-isolation.md) |
-| Opt-in scheduled automatic updates across OS packages (`apt`), AiPBX releases, and signed community catalog plugins with active-call deferral and shared locking (`#190`) | [Server CLI](cli.md#aipbx-update) |
+| Opt-in scheduled automatic updates across OS packages (`apt`), AiPBX releases, and signed community catalog plugins with active-call deferral and shared locking (`#190`) | [Server CLI](cli.md#aipbx-update--system-updating--rollback) |
 
 ## Earlier implementation waves
 
@@ -97,7 +97,7 @@ All of them are off (or unchanged) until switched on.
 |---|---|
 | Scheduled tasks: sandboxed shell, PHP, Python background scripts | System → Scheduled tasks; [Scheduled tasks](scheduled-tasks.md) |
 | External database connections: encrypted MySQL/PostgreSQL storage & test | Integrations → Database connections; [External databases](external-databases.md) |
-| IVR data step: caller lookup via external DB or HTTP API | PBX → IVR Data Steps; [IVR data steps](external-databases.md#ivr-data-steps) |
+| IVR data step: caller lookup via external DB or HTTP API | PBX → Dynamic Routing; [Dynamic Routing](dynamic-routing.md) |
 | Carrier format & dialled number normalisation per trunk | Trunks → edit; [Trunks](trunks.md#carrier-dialled-number-format) |
 | PBX fine tuning: per-trunk DTMF, session timers, 100rel, T.38, jitter buffer tuning, SIP timers, night restart, SIP debug | PBX settings → Tuning & Ops; [PBX fine tuning](pbx-tuning.md), [Trunks](trunks.md#media-and-signaling) |
 | Failed-registration threshold alarm & native Asterisk PJSIP ACL (`res_pjsip_acl`) | Health checks → Failed Registrations; Security → Fail2ban (`/fail2ban?tab=pjsip_acl`); [Health checks](health.md#checks), [Security](security.md) |
@@ -238,10 +238,10 @@ Also waiting: per-domain apply of pending changes (#120).
 |---|------|-------|------|
 | 1 | [Website call widget](#1-website-call-widget) and WordPress plugin (incl. CDR attribution, outside-office-hours message, shortcode override) | [#14](https://github.com/mahirgul/AiPBX/issues/14) | done |
 | 2 | [Delete chat messages and attachments](#2-delete-chat-messages-and-attachments) (incl. admin delete window, audit log, web/Android/iOS) | [#15](https://github.com/mahirgul/AiPBX/issues/15) | done |
-| 3 | [S3 storage for chat attachments](#3-s3-storage-for-chat-attachments): done, see [File storage](file-storage.md) | [#15](https://github.com/mahirgul/AiPBX/issues/15) | done |
+| 3 | [S3 storage for chat attachments](#3-s3-storage-for-chat-attachments--delivered): done, see [File storage](file-storage.md) | [#15](https://github.com/mahirgul/AiPBX/issues/15) | done |
 | 4 | [Video calls](#4-video-calls): web phone, Android, iOS and desk video phones done (1.22/1.50), see [Video calls](video-calls.md) | [#15](https://github.com/mahirgul/AiPBX/issues/15) | done |
 | 5 | [Local AI models](#5-local-ai-models-embeddinggemma-2-ema-lightning) (EmbeddingGemma 2, EMA Lightning): steps 0–1 in [Local AI models](local-ai.md) | | large, in steps |
-| 6 | [iOS app parity](#6-ios-app-parity): same features as Android (swipe remove calls, notification reply, own message deletion, in-app image viewer) | | done |
+| 6 | [iOS app parity](#6-ios-app-parity--done): same features as Android (swipe remove calls, notification reply, own message deletion, in-app image viewer) | | done |
 | 7 | [Dialplan pattern clean-up](#7-dialplan-pattern-clean-up) | | small |
 | 8 | [Busy lamps (BLF) and voicemail lamp on desk phones](#8-busy-lamps-blf-and-voicemail-lamp-on-desk-phones): watching 10–100 colleagues on multi-key phones | | medium |
 | 9 | [Phone provisioning page](#9-phone-provisioning-page) | | large |
@@ -325,7 +325,9 @@ message can still be deleted.
 Local and S3-compatible attachment storage, connection testing and migration controls are available
 on **System → File storage**. Access checks remain in the chat service. See [File storage](file-storage.md) for the current setup and behavior.
 
-## 4. Video calls *(done in 1.60.0: Asterisk ConfBridge SFU multi-screen WebRTC gallery, Follow-Talker for SIP video phones, /meetings scheduler, /meet/{token} zero-install public guest lobby, .ics calendar invitations)*
+## 4. Video calls
+
+*(Done in 1.60.0: Asterisk ConfBridge SFU multi-screen WebRTC gallery, Follow-Talker for SIP video phones, `/meetings` scheduler, `/meet/{token}` zero-install public guest lobby, `.ics` calendar invitations.)*
 
 The server allows VP8, VP9, and H.264 codecs for WebRTC. Asterisk ConfBridge SFU forwards RTP video streams directly without server-side transcoding, enabling responsive multi-party gallery grid video conferences in browsers, while Follow-Talker mode supports hardware SIP video phones. Includes pre-join device check lobby, screen sharing, email invitations, and Outlook/Google Calendar `.ics` attachments.
 

@@ -133,8 +133,10 @@ class HelpController extends BaseController
             }
         }
 
-        $query = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 100);
-        $requestedDoc = (string) ($_GET['doc'] ?? '');
+        $rawQuery = $_GET['q'] ?? '';
+        $query = is_string($rawQuery) ? mb_substr(trim($rawQuery), 0, 100) : '';
+        $rawDoc = $_GET['doc'] ?? '';
+        $requestedDoc = is_string($rawDoc) ? $rawDoc : '';
         $name = $requestedDoc;
         if ($name === '' && $query === '') {
             $name = 'system-map';
@@ -142,7 +144,8 @@ class HelpController extends BaseController
         $source = $name !== '' ? DocsService::source($name) : null;
 
         $allowedTabs = ['docs', 'guides', 'cli'];
-        $requestedTab = (string) ($_GET['tab'] ?? 'docs');
+        $rawTab = $_GET['tab'] ?? 'docs';
+        $requestedTab = is_string($rawTab) ? $rawTab : 'docs';
         if ($requestedDoc !== '' || $query !== '') {
             $activeTab = 'docs';
         } else {

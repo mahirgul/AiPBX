@@ -27,7 +27,7 @@
 - [ ] AC-1: [Specific verifiable condition]
 - [ ] AC-2: [Specific verifiable condition]
 - [ ] AC-3: [Security / RBAC check]
-- [ ] AC-4: [22-Language i18n parity check]
+- [ ] AC-4: [24-Language i18n parity check]
 - [ ] AC-5: [Automated test passes]
 
 ---
@@ -69,7 +69,7 @@
   - [ ] Build responsive view with CSRF and notices
   - [ ] Add menu item in `sidebar_menu.php`
 - [ ] **Phase 4: i18n & RBAC**
-  - [ ] Add strings across all 22 languages (`web/lang/*.php`)
+  - [ ] Add strings across all 24 languages (`web/lang/*.php`)
   - [ ] Configure `RoleRepository.php` permissions and `auth.php` circuit breaker
 - [ ] **Phase 5: Quality Gate & Verification**
   - [ ] Write unit tests in `tests/unit/`

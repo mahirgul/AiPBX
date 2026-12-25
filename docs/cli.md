@@ -7,34 +7,34 @@ before using options that restart services, replace data or change network conne
 
 ---
 
-## 📋 Overview of Commands
+## Overview of Commands
 
 | Command | Purpose | Typical Usage | Requires Root? |
 |---------|---------|---------------|----------------|
-| [`aipbx-update`](#aipbx-update) | Upgrades, checks, or rolls back AiPBX releases | `sudo aipbx-update` | Yes |
-| [`aipbx-auto-update`](#aipbx-update) | Opt-in scheduled maintenance updates (AiPBX, plugins, OS) | `sudo aipbx-auto-update --scheduled` | Yes |
-| [`aipbx-backup`](#aipbx-backup) | Creates full DB and configuration backups | `sudo aipbx-backup --label pre-change` | Yes |
-| [`aipbx-ha`](#aipbx-ha) | Manages Active/Standby replication, fencing, promotion & VRRP VIP | `sudo aipbx-ha status --json` | Yes |
-| [`aipbx-restore`](#aipbx-restore) | Restores system state from backup archives | `sudo aipbx-restore <backup-name>` | Yes |
-| [`aipbx-selftest`](#aipbx-selftest) | Immediate diagnostic check of all subsystems | `sudo aipbx-selftest` | Yes |
+| [`aipbx-update`](#aipbx-update--system-updating--rollback) | Upgrades, checks, or rolls back AiPBX releases | `sudo aipbx-update` | Yes |
+| [`aipbx-auto-update`](#aipbx-update--system-updating--rollback) | Opt-in scheduled maintenance updates (AiPBX, plugins, OS) | `sudo aipbx-auto-update --scheduled` | Yes |
+| [`aipbx-backup`](#aipbx-backup--database--configuration-backups) | Creates full DB and configuration backups | `sudo aipbx-backup --label pre-change` | Yes |
+| [`aipbx-ha`](#aipbx-ha--activestandby-high-availability) | Manages Active/Standby replication, fencing, promotion & VRRP VIP | `sudo aipbx-ha status --json` | Yes |
+| [`aipbx-restore`](#aipbx-restore--disaster-recovery--restore) | Restores system state from backup archives | `sudo aipbx-restore <backup-name>` | Yes |
+| [`aipbx-selftest`](#aipbx-selftest--instant-system-health-check) | Immediate diagnostic check of all subsystems | `sudo aipbx-selftest` | Yes |
 | [`aipbx-diag`](troubleshooting.md#problem-recording) | Problem recording start/stop/status/delete (masked diagnostic zip) | `sudo aipbx-diag start minutes=15` | Yes |
-| [`aipbx-cert`](#aipbx-cert) | SSL/TLS certificate issuance, renewal & sync | `sudo aipbx-cert renew` | Yes |
-| [`aipbx-readdress`](#aipbx-readdress) | Updates PBX configuration when server IP changes | `sudo aipbx-readdress <old-ip> <new-ip> --yes` | Yes |
-| [`aipbx-netcfg`](#aipbx-netcfg) | Manages network cards, IP, gateway & routing | `sudo aipbx-netcfg status` | Yes |
-| [`aipbx-vpn`](#aipbx-vpn) | WireGuard & OpenVPN server, tunnel and Tailscale management | `sudo aipbx-vpn status` | Yes |
-| [`aipbx-ai-setup`](#aipbx-ai-setup) | Installs or removes local AI model Python venv | `sudo aipbx-ai-setup install` | Yes |
-| [`aipbx-sounds`](#aipbx-sounds) | Installs official voice prompts & MOH packs | `sudo aipbx-sounds install core tr g722` | Yes |
-| [`aipbx-codec-opus`](#aipbx-codec-opus) | Installs/restores patched open-source Opus transcoder (`AiPBX-open-opus`) | `sudo aipbx-codec-opus status` | Yes |
+| [`aipbx-cert`](#aipbx-cert--ssltls-certificate-management) | SSL/TLS certificate issuance, renewal & sync | `sudo aipbx-cert renew` | Yes |
+| [`aipbx-readdress`](#aipbx-readdress--server-ip-migration-tool) | Updates PBX configuration when server IP changes | `sudo aipbx-readdress <old-ip> <new-ip> --yes` | Yes |
+| [`aipbx-netcfg`](#aipbx-netcfg--network-interface--static-routing) | Manages network cards, IP, gateway & routing | `sudo aipbx-netcfg status` | Yes |
+| [`aipbx-vpn`](#aipbx-vpn--vpn-server-and-client-management) | WireGuard & OpenVPN server, tunnel and Tailscale management | `sudo aipbx-vpn status` | Yes |
+| [`aipbx-ai-setup`](#aipbx-ai-setup--on-device-ai-engine-management) | Installs or removes local AI model Python venv | `sudo aipbx-ai-setup install` | Yes |
+| [`aipbx-sounds`](#aipbx-sounds--voice-prompts--music-on-hold-packs) | Installs official voice prompts & MOH packs | `sudo aipbx-sounds install core tr g722` | Yes |
+| [`aipbx-codec-opus`](#aipbx-codec-opus--patched-open-source-opus-transcoder) | Installs/restores patched open-source Opus transcoder (`AiPBX-open-opus`) | `sudo aipbx-codec-opus status` | Yes |
 | [`aipbx-codec-g729`](extensions.md#g729) | Installs/removes signed G.729 Asterisk codec module | `sudo aipbx-codec-g729 status` | Yes |
 | [`aipbx-plugin-unit`](#security-tls-policy-backups-vpn--plugin-isolation) | Manages isolated plugin systemd units and logs | `sudo aipbx-plugin-unit status <slug>` | Yes |
 | [`aipbx-tls-policy`](#security-tls-policy-backups-vpn--plugin-isolation) | Configures hybrid/strict post-quantum TLS policies and live probes | `sudo aipbx-tls-policy status` | Yes |
-| [`aipbx-phone-discovery`](#aipbx-phone-discovery) | Scans LAN for desk phones and provisions them | `sudo aipbx-phone-discovery` | Yes (or www-data) |
-| [`aipbx-dhcp-probe`](#aipbx-dhcp-probe) | Detects competing DHCP servers on an interface | `sudo aipbx-dhcp-probe eth0` | Yes |
-| [`aipbx_sso_recovery.php`](#sso-recovery) | Emergency login link when SSO provider fails | `sudo php /opt/aipbx/web/bin/aipbx_sso_recovery.php` | Yes |
+| [`aipbx-phone-discovery`](#aipbx-phone-discovery--aipbx-dhcp-probe) | Scans LAN for desk phones and provisions them | `sudo aipbx-phone-discovery` | Yes (or www-data) |
+| [`aipbx-dhcp-probe`](#aipbx-phone-discovery--aipbx-dhcp-probe) | Detects competing DHCP servers on an interface | `sudo aipbx-dhcp-probe eth0` | Yes |
+| [`aipbx_sso_recovery.php`](#single-sign-on-sso-emergency-recovery) | Emergency login link when SSO provider fails | `sudo php /opt/aipbx/web/bin/aipbx_sso_recovery.php` | Yes |
 
 ---
 
-## 🚀 `aipbx-update` — System Updating & Rollback
+## `aipbx-update` — System Updating & Rollback
 
 Updates the PBX to the latest (or a specific) published GitHub release (`git tag vX.Y.Z`).
 
@@ -66,7 +66,7 @@ sudo aipbx-auto-update --run-now     # Run configured OS / AiPBX / plugin update
 
 ---
 
-## 💾 `aipbx-backup` — Database & Configuration Backups
+## `aipbx-backup` — Database & Configuration Backups
 
 Creates a point-in-time backup containing the full MariaDB database dump, Asterisk configuration files, environment variables, SSL certificates, custom audio prompts, MOH, and VPN keys.
 
@@ -86,7 +86,7 @@ sudo aipbx-backup --label pre-cutover
 
 ---
 
-## 🔄 `aipbx-restore` — Disaster Recovery & Restore
+## `aipbx-restore` — Disaster Recovery & Restore
 
 Imports an external archive for validation, or restores an existing named backup. Importing does
 not start a restore; use the name it prints in the restore command.
@@ -119,7 +119,7 @@ for the full policy. Root job status is in `/var/lib/aipbx-system`; root logs ar
 The portal reads these areas but must not own them. See [Job state](root-state-paths.md) and
 [Log permissions](root-log-paths.md).
 
-## 🩺 `aipbx-selftest` — Instant System Health Check
+## `aipbx-selftest` — Instant System Health Check
 
 Runs all health checks and prints the current status of all PBX subsystems directly to the terminal.
 
@@ -133,7 +133,7 @@ sudo aipbx-selftest
 
 ---
 
-## 🔒 `aipbx-cert` — SSL/TLS Certificate Management
+## `aipbx-cert` — SSL/TLS Certificate Management
 
 Manages certificates for Apache (web portal), Asterisk (SIP-TLS, WebRTC WSS), and coturn (TURNS). The active certificate and private key are stored in `/etc/ssl/aipbx/active.{crt,key}` and synchronized with the respective system services.
 
@@ -153,7 +153,7 @@ sudo aipbx-cert selfsigned
 
 ---
 
-## 🌐 `aipbx-readdress` — Server IP Migration Tool
+## `aipbx-readdress` — Server IP Migration Tool
 
 When the physical or virtual IP address of the AiPBX server changes, this tool updates all references across Asterisk transports, PJSIP endpoints, portal configurations, and phone provisioning files.
 
@@ -167,7 +167,7 @@ sudo aipbx-readdress 192.168.1.100 192.168.1.200 --yes
 
 ---
 
-## 🖧 `aipbx-netcfg` — Network Interface & Static Routing
+## `aipbx-netcfg` — Network Interface & Static Routing
 
 Manages Linux network interfaces, Netplan configurations, secondary routing tables, and default gateways with safety timeouts.
 
@@ -187,7 +187,7 @@ sudo aipbx-netcfg revert
 
 ---
 
-## 🔐 `aipbx-vpn` — VPN Server and Client Management
+## `aipbx-vpn` — VPN Server and Client Management
 
 Manages WireGuard and OpenVPN site-to-site tunnels, client connections and the Tailscale client.
 
@@ -210,7 +210,7 @@ sudo aipbx-vpn ts-logout
 
 ---
 
-## 🧠 `aipbx-ai-setup` — On-Device AI Engine Management
+## `aipbx-ai-setup` — On-Device AI Engine Management
 
 Installs or purges the dedicated Python virtual environment and ONNX Runtime for local AI models (such as EMA Lightning TTS or Whisper speech recognition).
 
@@ -227,7 +227,7 @@ sudo aipbx-ai-setup remove
 
 ---
 
-## 🔊 `aipbx-sounds` — Voice Prompts & Music On Hold Packs
+## `aipbx-sounds` — Voice Prompts & Music On Hold Packs
 
 Installs or removes official voice sound packages from downloads.asterisk.org and AiPBX Turkish voice prompt packs.
 
@@ -247,7 +247,7 @@ sudo aipbx-sounds remove core tr g722
 
 ---
 
-## 🎙️ `aipbx-codec-opus` — Patched Open-Source Opus Transcoder
+## `aipbx-codec-opus` — Patched Open-Source Opus Transcoder
 
 Builds and loads the patched `codec_opus_open_source.so` module from [AiPBX-open-opus](https://github.com/mahirgul/AiPBX-open-opus) (fixing Asterisk 18/20/22 `opus_attr` ABI mismatches and PLC fallback on corrupted/DTX frames), or restores the stock distribution module:
 
@@ -259,7 +259,7 @@ sudo aipbx-codec-opus remove    # restore stock codec_opus_open_source.so and re
 
 ---
 
-## ☎️ `aipbx-phone-discovery` & `aipbx-dhcp-probe`
+## `aipbx-phone-discovery` & `aipbx-dhcp-probe`
 
 ### Desk Phone Discovery:
 ```bash
@@ -276,7 +276,7 @@ Use this before enabling AiPBX's built-in DHCP server (**Network Services**) to 
 
 ---
 
-## 🚨 Emergency Recovery & Helper Scripts
+## Emergency Recovery & Helper Scripts
 
 ### Single Sign-On (SSO) Emergency Recovery:
 If SSO is enforced (`auth_sso_only = 1`) and your identity provider (Google, Microsoft, Keycloak) is down:
@@ -317,7 +317,7 @@ sudo journalctl -u asterisk -f
 
 ---
 
-## 🔐 Security, TLS Policy, Backups, VPN & Plugin Isolation
+## Security, TLS Policy, Backups, VPN & Plugin Isolation
 
 ```bash
 # Post-quantum TLS policy & live handshake probes
@@ -341,7 +341,7 @@ sudo aipbx-plugin-unit logs <slug> 80
 
 ---
 
-## 🔁 `aipbx-ha` — Active/Standby High Availability
+## `aipbx-ha` — Active/Standby High Availability
 
 Manages dual-node Active/Standby replication, deterministic standby service fencing, coordinated switchover/failover, and optional Keepalived VRRP Virtual IP configuration (paired with **System → High Availability**).
 
