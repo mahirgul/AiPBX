@@ -65,6 +65,27 @@ abstract class BaseController
             }
             foreach ($actions as $field => $action) {
                 if (isset($_POST[$field])) {
+                    if (isset($_SESSION['user_id'], $_SESSION['user_role'])
+                        && function_exists('hasModulePermission')
+                        && function_exists('getModuleKeyForPage')
+                        && !empty($_SERVER['PHP_SELF'])
+                        && str_ends_with((string) $_SERVER['PHP_SELF'], '.php')) {
+                        $module = getModuleKeyForPage();
+                        if ($module !== '' && !in_array($module, ['security', 'login', 'login_2fa', 'force_reset', 'reset_password', 'forgot_password', 'mobile_login', 'plugin_apps', 'logout'], true)) {
+                            $isDeleteField = str_starts_with($field, 'delete_')
+                                || str_starts_with($field, 'remove_')
+                                || str_starts_with($field, 'cancel_')
+                                || $field === 'delete';
+                            $requiredAction = $isDeleteField ? 'delete' : 'edit';
+                            $moduleConfigured = hasModulePermission($module, 'access') || (userRoles() === ['read_only_admin']);
+                            if ($moduleConfigured && !hasModulePermission($module, $requiredAction)) {
+                                return [
+                                    'message' => '',
+                                    'error' => t($isDeleteField ? 'auth.no_delete_module' : 'auth.no_edit_module'),
+                                ];
+                            }
+                        }
+                    }
                     return static::notices($action());
                 }
             }
@@ -86,9 +107,11 @@ abstract class BaseController
     }
 
     /** Sends a JSON response and ends the request. */
-    protected static function json(array $payload): never
+    protected static function json(array $payload, int $httpCode = 200): never
     {
+        http_response_code($httpCode);
         header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store, private');
         echo json_encode($payload, JSON_UNESCAPED_UNICODE);
         exit;
     }
@@ -101,10 +124,10 @@ abstract class BaseController
     protected static function requireAjaxAccess(string $moduleKey, string $permission, string $deniedMessage, string $csrfMessage): void
     {
         if (!hasModulePermission($moduleKey, $permission)) {
-            static::json(['success' => false, 'message' => $deniedMessage]);
+            static::json(['success' => false, 'message' => $deniedMessage], 403);
         }
         if (!verifyCSRFToken($_POST['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '')) {
-            static::json(['success' => false, 'message' => $csrfMessage]);
+            static::json(['success' => false, 'message' => $csrfMessage], 403);
         }
     }
 
@@ -127,14 +150,16 @@ abstract class BaseController
     protected static function renderPage(string $view, array $data = [], array $page = []): void
     {
         require_once dirname(__DIR__, 2) . '/auth.php';
+        require_once dirname(__DIR__) . '/ui_helpers.php';
+        emitSecurityHeaders(false);
         // Second line of defence: on top of the controller's own
         // requireRole/requireModule check, the page's module permission
         // (RBAC matrix).
         requireLogin();
         $module = getModuleKeyForPage();
-        if ($module === 'plugin_apps') {
-            // A plugin's user page: not in the RBAC matrix on purpose. Every signed-in user may reach
-            // /apps/<slug>; PluginsController::userPage() asks the plugin (user/visible.php) who sees it.
+        if ($module === 'plugin_apps' || $module === 'security') {
+            // plugin_apps: every signed-in user may reach /apps/<slug>; the plugin's user/visible.php decides.
+            // security: every signed-in user manages their own password, 2FA, and passkeys on /security.
         } elseif ($module === 'cdr_reports') {
             if (!hasModulePermission('cdr_reports', 'view') && !hasModulePermission('cc_reports', 'view')) {
                 requireModulePermission('cdr_reports', 'view');
@@ -155,17 +180,10 @@ abstract class BaseController
 
         $layouts = dirname(__DIR__, 2) . '/templates/layouts';
         require $layouts . '/app_header.php';
-        require_once dirname(__DIR__) . '/services/WelcomeService.php';
-        if (WelcomeService::shouldShow()) {
-            require dirname(__DIR__, 2) . '/templates/welcome_card.php';
-        }
-        if (!empty($_SESSION['ai_wizard_return']) && userHasRole('admin')) {
-            require_once dirname(__DIR__) . '/services/ai/BuiltinAiAgentService.php';
-            $wizardBar = BuiltinAiAgentService::wizardBar((string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH));
-            if ($wizardBar !== null) {
-                require dirname(__DIR__, 2) . '/templates/views/builtin_ai_agent/wizard_bar.php';
-            }
-        }
+        PortalHooks::query(
+            'layout.pre_content_banners',
+            (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH)
+        );
         View::render($view, $data);
         require $layouts . '/app_footer.php';
     }
@@ -179,6 +197,8 @@ abstract class BaseController
      */
     protected static function renderAuthPage(string $view, array $data = [], array $page = []): void
     {
+        require_once dirname(__DIR__) . '/ui_helpers.php';
+        emitSecurityHeaders(true);
         if (!headers_sent()) {
             header('X-Robots-Tag: noindex, nofollow');
         }

@@ -94,8 +94,12 @@
                 ]); ?>
                     <?php
                     $csvOut = "\xEF\xBB\xBFkullanici_adi;ad_soyad;dahili;sifre\r\n";
+                    $csvSafe = static function ($v): string {
+                        $s = str_replace([';', "\r", "\n"], ' ', (string) $v);
+                        return preg_match('/^[=+\-@\t]/', $s) === 1 ? "'" . $s : $s;
+                    };
                     foreach ($import_result['generated'] as $g):
-                        $csvOut .= implode(';', array_map(fn($v) => str_replace([';', "\r", "\n"], ' ', (string) $v), [$g['username'], $g['full_name'], $g['extension'], $g['password']])) . "\r\n";
+                        $csvOut .= implode(';', array_map($csvSafe, [$g['username'], $g['full_name'], $g['extension'], $g['password']])) . "\r\n";
                     ?>
                         <tr><td><?php echo htmlspecialchars($g['username']); ?></td><td><?php echo htmlspecialchars($g['full_name']); ?></td><td><?php echo htmlspecialchars($g['extension']); ?></td><td><code class="u-user-select-all"><?php echo htmlspecialchars($g['password']); ?></code></td></tr>
                     <?php endforeach; ?>
@@ -250,7 +254,7 @@
                                             </button>
                                         </form>
                                     <?php endif; ?>
-                                    <button class="btn btn-icon btn-secondary btn-sm" onclick='openResetUserModal(<?php echo $u['id']; ?>, "<?php echo htmlspecialchars($u['username'], ENT_QUOTES); ?>")' title="<?php echo t('system_users.reset_password_tooltip'); ?>">
+                                    <button class="btn btn-icon btn-secondary btn-sm" onclick="openResetUserModal(<?php echo (int) $u['id']; ?>, <?php echo jsArg($u['username']); ?>)" title="<?php echo t('system_users.reset_password_tooltip'); ?>">
                                         <i class="fas fa-key"></i>
                                     </button>
                                     <?php echo uiEditButton($u, 'openEditUserModal'); ?>

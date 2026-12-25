@@ -38,13 +38,42 @@ class SecurityController extends BaseController
                 $error = t('login.csrf_error');
             } else {
                 $action = $_POST['action'] ?? '';
+                $authMethod = (string) ($_SESSION['auth_method'] ?? 'local');
+                $requiresLocalPassword = ($authMethod === '' || $authMethod === 'local');
 
-                // 1. Enable 2FA (confirm the code)
+                // Shared re-authentication throttle across all sensitive security actions:
+                // five wrong current passwords terminate the session immediately.
+                $verifyCurrentPassword = static function (string $candidate) use ($db, $userId, $user): bool {
+                    $pStmt = $db->prepare('SELECT password_hash FROM sys_users WHERE id = ?');
+                    $pStmt->execute([$userId]);
+                    $curHash = (string) ($pStmt->fetchColumn() ?: '');
+                    if ($candidate !== '' && $curHash !== '' && verifyLoginPassword($candidate, $curHash)) {
+                        unset($_SESSION['reauth_failures'], $_SESSION['password_change_failures']);
+                        return true;
+                    }
+                    $failures = (int) ($_SESSION['reauth_failures'] ?? $_SESSION['password_change_failures'] ?? 0) + 1;
+                    $_SESSION['reauth_failures'] = $failures;
+                    $_SESSION['password_change_failures'] = $failures;
+                    if ($failures >= 5) {
+                        writeAuditLog('security', 'sys_users', (string) $userId, "User '{$user['username']}': session ended after five wrong current passwords", 'security', $userId);
+                        destroySessionAndCookie();
+                        header('Location: /login');
+                        exit;
+                    }
+                    return false;
+                };
+
+                // 1. Enable 2FA (confirm the code using ONLY the server-stored setup secret)
                 if ($action === 'enable_2fa') {
-                    $secret = trim($_POST['secret'] ?? '');
-                    $code = trim($_POST['verify_code'] ?? '');
-                    if (empty($secret) || empty($code)) {
+                    $secret = (string) ($_SESSION['pending_2fa_setup_secret'] ?? '');
+                    $code = trim((string) ($_POST['verify_code'] ?? ''));
+                    $curPass = (string) ($_POST['current_password'] ?? '');
+                    if ($twoFactorEnabled) {
+                        $error = t('common.action_failed');
+                    } elseif ($secret === '' || $code === '') {
                         $error = t('security.enter_code_error');
+                    } elseif ($requiresLocalPassword && !$verifyCurrentPassword($curPass)) {
+                        $error = t('security.wrong_current_password');
                     } else {
                         $res = TwoFactorService::enableTwoFactor($userId, $secret, $code);
                         if ($res['success']) {
@@ -61,25 +90,33 @@ class SecurityController extends BaseController
                 // 2. Disable 2FA
                 elseif ($action === 'disable_2fa') {
                     $password = (string)($_POST['current_password'] ?? '');
-                    $res = TwoFactorService::disableTwoFactor($userId, $password);
-                    if ($res['success']) {
-                        $twoFactorEnabled = false;
-                        unset($_SESSION['pending_2fa_setup_secret']);
-                        $message = t('security.2fa_disabled_success');
+                    if (!$verifyCurrentPassword($password)) {
+                        $error = t('srv_2fa.err_password');
                     } else {
-                        $error = $res['error'] ?? t('common.action_failed');
+                        $res = TwoFactorService::disableTwoFactor($userId, $password);
+                        if ($res['success']) {
+                            $twoFactorEnabled = false;
+                            unset($_SESSION['pending_2fa_setup_secret']);
+                            $message = t('security.2fa_disabled_success');
+                        } else {
+                            $error = $res['error'] ?? t('common.action_failed');
+                        }
                     }
                 }
 
                 // 3. Generate new recovery codes
                 elseif ($action === 'regen_recovery_codes') {
                     $password = (string)($_POST['current_password'] ?? '');
-                    $res = TwoFactorService::regenerateRecoveryCodes($userId, $password);
-                    if ($res['success']) {
-                        $newRecoveryCodes = $res['recovery_codes'];
-                        $message = t('security.recovery_codes_regen_success');
+                    if (!$verifyCurrentPassword($password)) {
+                        $error = t('srv_2fa.err_password');
                     } else {
-                        $error = $res['error'] ?? t('common.action_failed');
+                        $res = TwoFactorService::regenerateRecoveryCodes($userId, $password);
+                        if ($res['success']) {
+                            $newRecoveryCodes = $res['recovery_codes'];
+                            $message = t('security.recovery_codes_regen_success');
+                        } else {
+                            $error = $res['error'] ?? t('common.action_failed');
+                        }
                     }
                 }
 
@@ -89,21 +126,7 @@ class SecurityController extends BaseController
                     $newPass = (string)($_POST['new_password'] ?? '');
                     $confPass = (string)($_POST['confirm_password'] ?? '');
 
-                    $pStmt = $db->prepare('SELECT password_hash FROM sys_users WHERE id = ?');
-                    $pStmt->execute([$userId]);
-                    $curHash = $pStmt->fetchColumn();
-
-                    if (!password_verify($curPass, $curHash)) {
-                        // A stolen session must not be able to try passwords here
-                        // forever: this sign-in ends after five wrong ones.
-                        $_SESSION['password_change_failures'] = (int) ($_SESSION['password_change_failures'] ?? 0) + 1;
-                        if ($_SESSION['password_change_failures'] >= 5) {
-                            writeAuditLog('security', 'sys_users', (string) $userId, "User '{$user['username']}': session ended after five wrong current passwords", 'security');
-                            $_SESSION = [];
-                            session_destroy();
-                            header('Location: /login');
-                            exit;
-                        }
+                    if (!$verifyCurrentPassword($curPass)) {
                         $error = t('security.wrong_current_password');
                     } elseif (passwordTooShort($newPass)) {
                         $error = t('security.password_min_length');
@@ -111,11 +134,10 @@ class SecurityController extends BaseController
                         $error = t('security.password_mismatch');
                     } else {
                         $newHash = password_hash($newPass, PASSWORD_DEFAULT);
-                        // When the password changes, the sessions on the phones drop too (token_epoch).
-                        $upd = $db->prepare('UPDATE sys_users SET password_hash = ?, token_epoch = token_epoch + 1 WHERE id = ?');
+                        $upd = $db->prepare('UPDATE sys_users SET password_hash = ? WHERE id = ?');
                         $upd->execute([$newHash, $userId]);
-                        refreshOwnSessionEpoch((int) $userId);
-                        unset($_SESSION['password_change_failures']);
+                        bumpUserTokenEpoch($userId);
+                        refreshOwnSessionEpoch($userId);
                         if (function_exists('writeAuditLog')) {
                             writeAuditLog('security', 'sys_users', (string)$userId, "User '{$user['username']}' changed their web password.", 'password_change', (int)$userId);
                         }
@@ -124,7 +146,7 @@ class SecurityController extends BaseController
                 }
 
                 // 5. Google sign-in settings (administrators only)
-                elseif ($action === 'save_google_settings' && $user['role'] === 'admin') {
+                elseif ($action === 'save_google_settings' && userHasRole('admin')) {
                     $res = GoogleAuthService::saveSettings($_POST);
                     if ($res['success']) {
                         $message = $res['message'];

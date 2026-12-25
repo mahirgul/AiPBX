@@ -24,8 +24,36 @@ $args = $_SERVER['argv'] ?? [];
 $all = in_array('--all', $args, true);
 $mail = !in_array('--no-mail', $args, true) && !$all;
 
-$lock = fopen('/run/aipbx-health.lock', 'c');
-if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
+$lockPath = '/run/aipbx-health.lock';
+if (is_link($lockPath)) {
+    fwrite(STDERR, "aipbx-health: refusing symlink lock path\n");
+    exit(2);
+}
+$oldUmask = umask(0077);
+$lock = @fopen($lockPath, 'c');
+umask($oldUmask);
+if (!$lock) {
+    exit(0);
+}
+$lst = @lstat($lockPath);
+$fst = @fstat($lock);
+$isRoot = function_exists('posix_geteuid') && posix_geteuid() === 0;
+if (
+    $lst === false || $fst === false
+    || ($lst['mode'] & 0170000) !== 0100000
+    || ($fst['mode'] & 0170000) !== 0100000
+    || $fst['dev'] !== $lst['dev'] || $fst['ino'] !== $lst['ino']
+    || ($isRoot && (int) $fst['uid'] !== 0)
+) {
+    fclose($lock);
+    fwrite(STDERR, "aipbx-health: unsafe lock file ownership or type\n");
+    exit(2);
+}
+if ($isRoot) {
+    @chmod($lockPath, 0600);
+}
+if (!flock($lock, LOCK_EX | LOCK_NB)) {
+    fclose($lock);
     exit(0);
 }
 

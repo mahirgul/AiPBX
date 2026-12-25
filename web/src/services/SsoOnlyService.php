@@ -106,7 +106,12 @@ final class SsoOnlyService
         $stmt = $db->prepare('SELECT setting_value FROM sys_settings WHERE setting_key = ?');
         $stmt->execute([self::RECOVERY]);
         [$hash, $until] = array_pad(explode(':', (string) $stmt->fetchColumn(), 2), 2, '0');
+        $clientIp = function_exists('getClientIP') ? getClientIP() : (string) ($_SERVER['REMOTE_ADDR'] ?? '');
         if ($token === '' || $hash === '' || (int) $until < time() || !hash_equals($hash, hash('sha256', $token))) {
+            if (function_exists('logLoginAttempt')) {
+                logLoginAttempt($clientIp !== '' ? $clientIp : '127.0.0.1', 'sso_recovery', 'FAILED');
+            }
+            writeAuditLog(null, 'auth_sso_only', 'recovery', 'Invalid recovery link probe from ' . $clientIp, 'login_failed', null);
             return false;
         }
         // Deleting first and counting the rows makes a second use of the same link fail.
@@ -119,7 +124,7 @@ final class SsoOnlyService
             session_regenerate_id(true);
         }
         $_SESSION['sso_recovery_until'] = time() + self::SESSION_SECONDS;
-        writeAuditLog(null, 'auth_sso_only', 'recovery', 'Recovery link used from ' . ($_SERVER['REMOTE_ADDR'] ?? ''), 'update', null);
+        writeAuditLog(null, 'auth_sso_only', 'recovery', 'Recovery link used from ' . $clientIp, 'update', null);
         return true;
     }
 }

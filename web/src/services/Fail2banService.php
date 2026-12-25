@@ -228,14 +228,22 @@ class Fail2banService {
         if (!in_array($jail, self::listJails(), true)) {
             return ['success' => false, 'error' => t('srv_f2b.err_jail')];
         }
-        if ($bantime < 60 || $findtime < 60 || $maxretry < 1) {
+        if ($bantime < 60 || $bantime > 31536000 || $findtime < 60 || $findtime > 31536000 || $maxretry < 1 || $maxretry > 10000) {
             return ['success' => false, 'error' => t('srv_f2b.err_values')];
         }
 
+        $prev = self::readOverrideState()['jails'][$jail] ?? [];
         $r1 = self::run('set', $jail, 'bantime', (string) $bantime);
-        $r2 = self::run('set', $jail, 'findtime', (string) $findtime);
-        $r3 = self::run('set', $jail, 'maxretry', (string) $maxretry);
+        $r2 = $r1['success'] ? self::run('set', $jail, 'findtime', (string) $findtime) : ['success' => false, 'output' => ''];
+        $r3 = ($r1['success'] && $r2['success']) ? self::run('set', $jail, 'maxretry', (string) $maxretry) : ['success' => false, 'output' => ''];
         if (!$r1['success'] || !$r2['success'] || !$r3['success']) {
+            // Roll back any partially applied parameters to their previous values.
+            if ($r1['success'] && !empty($prev['bantime'])) {
+                self::run('set', $jail, 'bantime', (string) (int) $prev['bantime']);
+            }
+            if ($r2['success'] && !empty($prev['findtime'])) {
+                self::run('set', $jail, 'findtime', (string) (int) $prev['findtime']);
+            }
             return ['success' => false, 'error' => sprintf(t('srv_f2b.err_apply'), trim($r1['output'] . ' ' . $r2['output'] . ' ' . $r3['output']))];
         }
 
@@ -248,6 +256,53 @@ class Fail2banService {
         return ['success' => true, 'message' => sprintf(t('srv_f2b.jail_updated'), $jail)];
     }
 
+    /** Returns true if $ipOrCidr matches or overlaps 127.0.0.0/8 or ::1/128. */
+    public static function isLoopbackIgnoreEntry(string $ipOrCidr): bool {
+        $ipOrCidr = trim($ipOrCidr);
+        if (in_array($ipOrCidr, self::PROTECTED_IGNOREIPS, true)) {
+            return true;
+        }
+        $parts = explode('/', $ipOrCidr, 2);
+        $bin = @inet_pton($parts[0]);
+        if ($bin === false) {
+            return false;
+        }
+        if (strlen($bin) === 4) {
+            $prefix = isset($parts[1]) ? (int) $parts[1] : 32;
+            $firstOctet = ord($bin[0]);
+            if ($firstOctet === 127) {
+                return true;
+            }
+            // A wide CIDR (prefix < 8) whose masked range covers 127.0.0.0/8
+            if ($prefix < 8) {
+                $mask = $prefix === 0 ? 0 : (~0 << (32 - $prefix)) & 0xFFFFFFFF;
+                $net = (int) ip2long($parts[0]) & $mask;
+                $lo = (int) ip2long('127.0.0.0') & $mask;
+                return $net === $lo;
+            }
+            return false;
+        }
+        // IPv6 ::1 or ::ffff:127.x.x.x
+        $lo6 = inet_pton('::1');
+        if ($lo6 !== false) {
+            $prefix = isset($parts[1]) ? (int) $parts[1] : 128;
+            $fullBytes = intdiv($prefix, 8);
+            $remBits = $prefix % 8;
+            $match = substr($bin, 0, $fullBytes) === substr($lo6, 0, $fullBytes);
+            if ($match && $remBits > 0) {
+                $maskByte = (0xFF << (8 - $remBits)) & 0xFF;
+                $match = (ord($bin[$fullBytes]) & $maskByte) === (ord($lo6[$fullBytes]) & $maskByte);
+            }
+            if ($match) {
+                return true;
+            }
+        }
+        if (substr($bin, 0, 12) === "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff" && ord($bin[12]) === 127) {
+            return true;
+        }
+        return false;
+    }
+
     public static function addIgnoreIp(string $ip, string $csrfToken): array {
         if (!verifyCSRFToken($csrfToken)) {
             return ['success' => false, 'error' => t('common.invalid_csrf')];
@@ -256,8 +311,15 @@ class Fail2banService {
         if (($err = self::validateIpOrCidr($ip)) !== null) {
             return ['success' => false, 'error' => $err];
         }
+        $liveErrors = [];
         foreach (self::listJails() as $jail) {
-            self::run('set', $jail, 'addignoreip', $ip);
+            $res = self::run('set', $jail, 'addignoreip', $ip);
+            if (!$res['success']) {
+                $liveErrors[] = $jail . ': ' . trim((string) $res['output']);
+            }
+        }
+        if ($liveErrors !== []) {
+            return ['success' => false, 'error' => sprintf(t('srv_f2b.err_apply'), implode('; ', $liveErrors))];
         }
         $state = self::readOverrideState();
         if (!in_array($ip, $state['ignoreip'], true)) $state['ignoreip'][] = $ip;
@@ -273,11 +335,21 @@ class Fail2banService {
             return ['success' => false, 'error' => t('common.invalid_csrf')];
         }
         $ip = trim($ip);
-        if (in_array($ip, self::PROTECTED_IGNOREIPS, true)) {
+        if (($err = self::validateIpOrCidr($ip)) !== null) {
+            return ['success' => false, 'error' => $err];
+        }
+        if (self::isLoopbackIgnoreEntry($ip)) {
             return ['success' => false, 'error' => sprintf(t('srv_f2b.err_localhost'), $ip)];
         }
+        $liveErrors = [];
         foreach (self::listJails() as $jail) {
-            self::run('set', $jail, 'delignoreip', $ip);
+            $res = self::run('set', $jail, 'delignoreip', $ip);
+            if (!$res['success']) {
+                $liveErrors[] = $jail . ': ' . trim((string) $res['output']);
+            }
+        }
+        if ($liveErrors !== []) {
+            return ['success' => false, 'error' => sprintf(t('srv_f2b.err_apply'), implode('; ', $liveErrors))];
         }
         $state = self::readOverrideState();
         $state['ignoreip'] = array_values(array_diff($state['ignoreip'], [$ip]));

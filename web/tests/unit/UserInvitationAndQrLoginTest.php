@@ -127,9 +127,14 @@ final class UserInvitationAndQrLoginTest extends TestCase
         $qrRes = QrLoginService::generateQr($this->testUserId, 1);
         $token = $qrRes['qr_token'];
 
-        // Move the token's expiry into the past
+        // Raw token must never be stored in plaintext; DB holds SHA-256 hash.
+        $rawMatch = $this->db->prepare("SELECT COUNT(*) FROM sys_user_qr_tokens WHERE token = ?");
+        $rawMatch->execute([$token]);
+        $this->assertSame(0, (int) $rawMatch->fetchColumn());
+
+        // Move the token's expiry into the past (lookup by SHA-256 hash)
         $pastDate = date('Y-m-d H:i:s', time() - 60);
-        $this->db->prepare("UPDATE sys_user_qr_tokens SET expires_at = ? WHERE token = ?")->execute([$pastDate, $token]);
+        $this->db->prepare("UPDATE sys_user_qr_tokens SET expires_at = ? WHERE token = ?")->execute([$pastDate, QrLoginService::hashToken($token)]);
 
         $authRes = QrLoginService::authenticateMobile($token, 'Test-Device', '127.0.0.1');
         $this->assertFalse($authRes['success']);
@@ -150,9 +155,9 @@ final class UserInvitationAndQrLoginTest extends TestCase
         }
         $this->assertSame($this->testExtension, $info['user']['extension']);
 
-        // Valid for 7 days
+        // Valid for 7 days (stored hashed at rest)
         $exp = $this->db->prepare('SELECT purpose, expires_at FROM sys_user_qr_tokens WHERE token = ?');
-        $exp->execute([$token]);
+        $exp->execute([QrLoginService::hashToken($token)]);
         $row = $exp->fetch(PDO::FETCH_ASSOC);
         $this->assertSame('email', $row['purpose']);
         $this->assertGreaterThan(time() + 6 * 86400, strtotime($row['expires_at']));

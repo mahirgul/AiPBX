@@ -27,6 +27,7 @@ final class TwoFactorAndPasskeyTest extends TestCase
         $db = getDB();
         $db->exec('DELETE FROM sys_user_passkeys');
         $db->exec("DELETE FROM sys_users WHERE username IN ('test_2fa_user', 'test_normal_user')");
+        $db->exec("DELETE FROM sys_login_logs WHERE ip_address = '127.0.0.1'");
 
         // Create a 2FA user for the test
         $this->testPassword = 'T' . bin2hex(random_bytes(8));
@@ -44,6 +45,7 @@ final class TwoFactorAndPasskeyTest extends TestCase
         $db = getDB();
         $db->exec('DELETE FROM sys_user_passkeys');
         $db->exec("DELETE FROM sys_users WHERE username IN ('test_2fa_user', 'test_normal_user')");
+        $db->exec("DELETE FROM sys_login_logs WHERE ip_address = '127.0.0.1'");
         $_SESSION = [];
     }
 
@@ -298,14 +300,19 @@ final class TwoFactorAndPasskeyTest extends TestCase
         $stmt->execute([$this->testUserId]);
         $stored = (string)$stmt->fetchColumn();
 
-        // First use in step succeeds; immediate replay in the same step fails.
-        $this->assertTrue(TwoFactorService::verifyCodeForUser($this->testUserId, $stored, $code0, 1, $t0));
+        // Enrollment code itself must NOT be replayable immediately after enabling 2FA.
         $this->assertFalse(TwoFactorService::verifyCodeForUser($this->testUserId, $stored, $code0, 1, $t0));
 
-        // Next 30s time step succeeds; going backwards is rejected.
+        // Next 30s time step succeeds; immediate replay in that step fails.
         $t1 = $t0 + 30;
         $code1 = TwoFactorService::calculateCode($secret, $t1);
         $this->assertTrue(TwoFactorService::verifyCodeForUser($this->testUserId, $stored, $code1, 1, $t1));
-        $this->assertFalse(TwoFactorService::verifyCodeForUser($this->testUserId, $stored, $code0, 1, $t1));
+        $this->assertFalse(TwoFactorService::verifyCodeForUser($this->testUserId, $stored, $code1, 1, $t1));
+
+        // Subsequent step succeeds; going backwards is rejected.
+        $t2 = $t0 + 60;
+        $code2 = TwoFactorService::calculateCode($secret, $t2);
+        $this->assertTrue(TwoFactorService::verifyCodeForUser($this->testUserId, $stored, $code2, 1, $t2));
+        $this->assertFalse(TwoFactorService::verifyCodeForUser($this->testUserId, $stored, $code1, 1, $t2));
     }
 }

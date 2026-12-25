@@ -28,7 +28,7 @@ RE_PORT='^[0-9]{1,5}(-[0-9]{1,5})?$'
 RE_PROTO='^(tcp|udp)$'
 RE_HOST='^[A-Za-z0-9.:_-]{1,253}$'
 RE_RICH_RULE='^rule [A-Za-z0-9 ="./:_-]{1,400}$'
-RE_EMAIL='^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}$'
+RE_EMAIL='^[A-Za-z0-9][A-Za-z0-9._%+-]{0,63}@[A-Za-z0-9.-]{1,253}$'
 
 match() { [[ "$1" =~ $2 ]] || die "invalid value: $1"; }
 

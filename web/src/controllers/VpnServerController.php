@@ -34,6 +34,8 @@ class VpnServerController extends BaseController
                 $id = (int) ($_POST['peer_id'] ?? 0);
                 $profile = isset($_POST['peer_yealink']) ? VpnService::peerYealinkTar($id) : VpnService::peerProfile($id);
                 if (isset($_POST['peer_qr'])) {
+                    header('Cache-Control: no-store, private');
+                    header('Pragma: no-cache');
                     $qr = ['name' => $profile['name'], 'image' => VpnService::profileQr($profile['content'])];
                     return '';
                 }

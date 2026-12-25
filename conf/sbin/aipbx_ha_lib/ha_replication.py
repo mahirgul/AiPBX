@@ -307,7 +307,6 @@ def _build_config_tar(paths: HaPaths, out_tgz: Path, sync_media: bool) -> dict[s
     """Package allowed AiPBX files and directories into config.tgz."""
     rel_sources: list[tuple[Path, str]] = [
         (paths.env_file, 'etc/ai-pbx.env'),
-        (paths.settings_key_path, 'var/lib/aipbx/settings.key'),
         (Path('/etc/asterisk'), 'etc/asterisk'),
         (Path('/etc/letsencrypt'), 'etc/letsencrypt'),
         (Path('/etc/ssl/aipbx'), 'etc/ssl/aipbx'),
@@ -318,6 +317,12 @@ def _build_config_tar(paths: HaPaths, out_tgz: Path, sync_media: bool) -> dict[s
         (Path('/var/lib/asterisk/sounds/custom'), 'var/lib/asterisk/sounds/custom'),
         (Path('/var/lib/asterisk/moh/custom'), 'var/lib/asterisk/moh/custom'),
     ]
+    # Canonical /etc/aipbx/settings.key is already packaged via /etc/aipbx above;
+    # handle custom test overrides or pre-migration hosts safely without following symlinks.
+    if paths.settings_key_path != Path('/etc/aipbx/settings.key') and paths.settings_key_path.is_file() and not paths.settings_key_path.is_symlink():
+        rel_sources.append((paths.settings_key_path, 'etc/aipbx/settings.key'))
+    elif not paths.settings_key_path.exists() and paths.legacy_settings_key_path.is_file() and not paths.legacy_settings_key_path.is_symlink():
+        rel_sources.append((paths.legacy_settings_key_path, 'var/lib/aipbx/settings.key'))
     if sync_media:
         rel_sources.extend([
             (Path('/var/spool/asterisk/monitor'), 'var/spool/asterisk/monitor'),
@@ -473,6 +478,7 @@ def _extract_config_tar(paths: HaPaths, tar_path: Path, *, path_cls=Path) -> Non
     brand_base = path_cls(os.path.realpath(brand_real))
     with tarfile.open(tar_path, 'r:gz') as tar:
         validated = validate_tar_members(tar)
+        has_canonical_key = any(p == 'etc/aipbx/settings.key' and m.isfile() for m, p in validated)
         for member, path in validated:
             if path in SKIP_ON_RECEIVE_ASTERISK or path == 'etc/ai-pbx-migrator.env':
                 continue
@@ -501,10 +507,18 @@ def _extract_config_tar(paths: HaPaths, tar_path: Path, *, path_cls=Path) -> Non
                 _extract_tar_member(tar, member, dest, uid=uid, gid=gid, file_mode=fmode, dir_mode=dmode)
                 continue
 
-            if path == 'var/lib/aipbx/settings.key':
+            if path == 'etc/aipbx/settings.key':
                 if not member.isfile():
                     continue
-                _extract_tar_member(tar, member, paths.settings_key_path, uid=uid, gid=gid, file_mode=0o600, dir_mode=0o750)
+                _, www_gid = _www_data_ids()
+                _extract_tar_member(tar, member, paths.settings_key_path, uid=0, gid=www_gid, file_mode=0o640, dir_mode=0o750)
+                continue
+
+            if path == 'var/lib/aipbx/settings.key':
+                if not member.isfile() or has_canonical_key:
+                    continue
+                _, www_gid = _www_data_ids()
+                _extract_tar_member(tar, member, paths.settings_key_path, uid=0, gid=www_gid, file_mode=0o640, dir_mode=0o750)
                 continue
 
             if member.isdir() and _tar_root_of(path) is None:

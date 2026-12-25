@@ -128,10 +128,18 @@ final class TwoFactorCoverageTest extends TestCase
     public function testCancelActionClearsSessionAndRedirects(): void
     {
         $_SERVER['REQUEST_METHOD'] = 'POST';
-        $_POST = ['action' => 'cancel'];
         $_SESSION['pending_2fa_user_id'] = $this->testUserId;
         $_SESSION['pending_2fa_username'] = 'zz_cov_2fa_7901';
 
+        // Cancel without CSRF token must be refused and keep pending session intact.
+        $_POST = ['action' => 'cancel'];
+        TestableTwoFactorLoginController::index();
+        $this->assertNull(TestableTwoFactorLoginController::$redirectedTo);
+        $this->assertSame($this->testUserId, $_SESSION['pending_2fa_user_id'] ?? null);
+
+        // Cancel with valid CSRF clears pending session and redirects to /login.
+        TestableTwoFactorLoginController::resetTestState();
+        $_POST = ['action' => 'cancel', 'csrf_token' => getCSRFToken()];
         TestableTwoFactorLoginController::index();
 
         $this->assertSame('/login', TestableTwoFactorLoginController::$redirectedTo);

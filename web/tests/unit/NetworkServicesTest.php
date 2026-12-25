@@ -191,12 +191,14 @@ final class NetworkServicesTest extends TestCase
     public function testFtpNeedsPasswordsAndCarriesOnlyHashes(): void
     {
         // On without any user: NECSDT700 with NEC's default password, no anonymous login.
+        // Password hashes must travel over stdin (ftpStdin), never in CLI argv (ftpArgs).
         $v = NetworkServicesService::validate(['netsvc_mode' => 'off', 'netsvc_ftp' => '1'], self::IFACES, ['192.168.10.0/24', '2001:db8::/32']);
         $args = NetworkServicesService::ftpArgs($v, ['192.168.10.0/24', '2001:db8::/32']);
-        $this->assertSame(['netsvc', 'ftp-on'], array_slice($args, 0, 2));
-        $this->assertMatchesRegularExpression('#^user=NECSDT700:\$6\$[A-Za-z0-9./]{1,16}\$[A-Za-z0-9./]{86}$#', $args[2]);
-        $this->assertTrue(password_verify('NECSdt700', substr($args[2], strlen('user=NECSDT700:'))));
-        $this->assertSame(['net=192.168.10.0/24'], array_slice($args, 3));
+        $stdinLines = array_values(array_filter(explode("\n", NetworkServicesService::ftpStdin($v))));
+        $this->assertSame(['netsvc', 'ftp-on', 'users=stdin', 'net=192.168.10.0/24'], $args);
+        $this->assertStringNotContainsString('$6$', implode(' ', $args), 'SHA-512 hashes must never appear in CLI argv');
+        $this->assertMatchesRegularExpression('#^user=NECSDT700:\$6\$[A-Za-z0-9./]{1,16}\$[A-Za-z0-9./]{86}$#', $stdinLines[0]);
+        $this->assertTrue(password_verify('NECSdt700', substr($stdinLines[0], strlen('user=NECSDT700:'))));
         $this->assertNotContains('anonymous=1', $args);
         $this->assertSame('', $v['netsvc_ftp_fixed_hash']);
 
@@ -209,16 +211,20 @@ final class NetworkServicesTest extends TestCase
         $this->assertTrue(password_verify('Phone-77', $v['netsvc_ftp_fixed_hash']));
         $kept = NetworkServicesService::validate(['netsvc_mode' => 'off', 'netsvc_ftp' => '1'], self::IFACES, ['192.168.10.0/24'], [], $v['netsvc_ftp_fixed_hash']);
         $this->assertSame($v['netsvc_ftp_fixed_hash'], $kept['netsvc_ftp_fixed_hash']);
-        $this->assertSame('user=NECSDT700:' . $v['netsvc_ftp_fixed_hash'], NetworkServicesService::ftpArgs($kept, ['192.168.10.0/24'])[2]);
+        $keptLines = array_values(array_filter(explode("\n", NetworkServicesService::ftpStdin($kept))));
+        $this->assertSame('user=NECSDT700:' . $v['netsvc_ftp_fixed_hash'], $keptLines[0]);
+        $this->assertStringNotContainsString('Phone-77', NetworkServicesService::ftpStdin($kept));
         $this->assertStringNotContainsString('Phone-77', implode(' ', NetworkServicesService::ftpArgs($kept, ['192.168.10.0/24'])));
 
-        // An extra user goes over as name:hash only, after NECSDT700.
+        // An extra user goes over stdin as name:hash only, after NECSDT700.
         $v = NetworkServicesService::validate(['netsvc_mode' => 'off', 'netsvc_ftp' => '1',
             'netsvc_ftp_new_user' => 'yealink', 'netsvc_ftp_new_password' => 'Secret123'], self::IFACES, ['192.168.10.0/24']);
         $args = NetworkServicesService::ftpArgs($v, ['192.168.10.0/24']);
-        $this->assertMatchesRegularExpression('#^user=yealink:\$6\$[A-Za-z0-9./]{1,16}\$[A-Za-z0-9./]{86}$#', $args[3], 'the form aipbx-priv accepts');
-        $this->assertTrue(password_verify('Secret123', substr($args[3], strlen('user=yealink:'))));
+        $stdinLines = array_values(array_filter(explode("\n", NetworkServicesService::ftpStdin($v))));
+        $this->assertMatchesRegularExpression('#^user=yealink:\$6\$[A-Za-z0-9./]{1,16}\$[A-Za-z0-9./]{86}$#', $stdinLines[1], 'the form aipbx-priv accepts');
+        $this->assertTrue(password_verify('Secret123', substr($stdinLines[1], strlen('user=yealink:'))));
         $this->assertStringNotContainsString('Secret123', implode(' ', $args));
+        $this->assertStringNotContainsString('Secret123', NetworkServicesService::ftpStdin($v));
 
         // Kept on the next save, removed when ticked, password replaced by the same name.
         $users = NetworkServicesService::ftpUsers($v['netsvc_ftp_users']);

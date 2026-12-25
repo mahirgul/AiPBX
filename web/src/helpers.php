@@ -9,19 +9,6 @@ require_once __DIR__ . '/file_helper.php';
 require_once __DIR__ . '/asterisk_helper.php';
 require_once __DIR__ . '/asterisk_sync.php';
 
-// Require Domain Services
-require_once __DIR__ . '/services/UserService.php';
-require_once __DIR__ . '/services/TrunkService.php';
-require_once __DIR__ . '/services/QueueService.php';
-require_once __DIR__ . '/services/IVRService.php';
-require_once __DIR__ . '/services/TimeConditionService.php';
-require_once __DIR__ . '/services/RouteService.php';
-require_once __DIR__ . '/services/SoundService.php';
-require_once __DIR__ . '/services/SoundPackService.php';
-require_once __DIR__ . '/services/ExtensionService.php';
-require_once __DIR__ . '/services/FeatureCodeService.php';
-require_once __DIR__ . '/services/HangupActionService.php';
-
 class PBXHelper {
     /**
      * Normalises a boolean/checkbox field from either an HTML form POST
@@ -52,7 +39,7 @@ class PBXHelper {
             return ['success' => true, 'message' => is_string($msg) ? $msg : t('common.done')];
         } catch (\PDOException $e) {
             error_log('[AI PBX DB] ' . $uri . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine());
-            return ['success' => false, 'error' => sprintf(t('common.db_error'), $e->getMessage())];
+            return ['success' => false, 'error' => sprintf(t('common.db_error'), t('common.error'))];
         } catch (\Throwable $e) {
             error_log('[AI PBX Error] ' . $uri . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine());
             return ['success' => false, 'error' => sprintf(t('common.error_colon'), $e->getMessage())];
@@ -103,16 +90,26 @@ class PBXHelper {
             // same protection in deleteUser() applies here too (see
             // UserService::deleteUser()).
             if ($table === 'sys_users' && $new_status === 0) {
-                $target_role = DBHelper::fetchColumn("SELECT role FROM sys_users WHERE id = ?", [$id]);
-                if ($target_role === 'admin') {
-                    $other_admins = DBHelper::fetchColumn("SELECT COUNT(*) FROM sys_users WHERE role = 'admin' AND is_active = 1 AND id != ?", [$id]);
-                    if (intval($other_admins) < 1) {
+                $target_role = (string) DBHelper::fetchColumn("SELECT role FROM sys_users WHERE id = ?", [$id]);
+                $hasAdminExtra = (int) DBHelper::fetchColumn("SELECT COUNT(*) FROM sys_user_roles WHERE user_id = ? AND role_key = 'admin'", [$id]) > 0;
+                if ($target_role === 'admin' || $hasAdminExtra) {
+                    $other_admins = function_exists('countOtherActiveAdmins')
+                        ? countOtherActiveAdmins($id)
+                        : (int) DBHelper::fetchColumn("SELECT COUNT(*) FROM sys_users WHERE role = 'admin' AND is_active = 1 AND id != ?", [$id]);
+                    if ($other_admins < 1) {
                         throw new \Exception(t('srv_user.err_last_admin_disable'));
                     }
                 }
             }
 
             DBHelper::update($table, ['is_active' => $new_status], 'id', $id);
+            if ($table === 'sys_users' && $new_status === 0) {
+                if (function_exists('bumpUserTokenEpoch')) {
+                    bumpUserTokenEpoch($id);
+                } else {
+                    getDB()->prepare('UPDATE sys_users SET token_epoch = token_epoch + 1 WHERE id = ?')->execute([$id]);
+                }
+            }
 
             $status_text = ($new_status == 1) ? t('common.active') : t('common.passive');
             // sys_users special case: the active/passive state of a user

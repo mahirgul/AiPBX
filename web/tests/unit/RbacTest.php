@@ -193,9 +193,15 @@ final class RbacTest extends TestCase
         $_POST['action'] = 'delete_mapping';
         $this->assertTrue(isPostDeleteRequest());
 
-        $_POST = [];
+        // GET query parameters must NEVER classify a POST as a delete action (prevents edit-permission bypass).
+        $_POST = ['save_trunk' => '1'];
         $_GET['action'] = 'delete_mapping';
-        $this->assertTrue(isPostDeleteRequest());
+        $this->assertFalse(isPostDeleteRequest());
+
+        // Mixing a non-delete submit key with a delete key must NOT bypass edit permission.
+        $_POST = ['save_trunk' => '1', 'delete' => '1'];
+        $_GET = [];
+        $this->assertFalse(isPostDeleteRequest());
 
         $_POST = [];
         $_GET = [];

@@ -48,6 +48,12 @@ if ($method === 'POST') {
         return;
     }
 
+    if (!userHasRole('admin') && array_intersect(array_column(getPendingSyncList(), 'domain'), ['readdress', 'transports', 'pjsip_acl', 'advanced_pjsip']) !== []) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => t('api.err_no_permission')]);
+        return;
+    }
+
     $applied_results = applyPendingSync($_SESSION['user_id'] ?? null);
     $ok_count = count(array_filter($applied_results, fn($r) => $r['success']));
     $fail_count = count($applied_results) - $ok_count;

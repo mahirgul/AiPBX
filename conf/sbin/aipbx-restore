@@ -450,13 +450,25 @@ def _safe_extract_member(tar, m, path, ids):
 def extract_config(folder, untrusted):
     ids = _lookup_ids()
     with tarfile.open(os.path.join(folder, 'config.tgz'), 'r:gz') as tar:
-        for m, path in members(tar):
+        all_members = list(members(tar))
+        has_canonical_key = any(p == 'etc/aipbx/settings.key' and m.isfile() for m, p in all_members)
+        for m, path in all_members:
             if untrusted and path in (
                 'etc/asterisk/asterisk.conf',
                 'etc/asterisk/cli_permissions.conf',
                 'etc/asterisk/ari.conf',
                 'etc/ai-pbx-migrator.env',
             ):
+                continue
+            # Migrate legacy var/lib/aipbx/settings.key straight into root-owned /etc/aipbx/settings.key
+            # so older backups remain readable and never recreate a www-data-writable key file.
+            if path == 'var/lib/aipbx/settings.key':
+                if not has_canonical_key and m.isfile():
+                    _safe_extract_member(tar, m, 'etc/aipbx/settings.key', ids)
+                try:
+                    os.unlink('/var/lib/aipbx/settings.key')
+                except FileNotFoundError:
+                    pass
                 continue
             # Merge before publishing so uploaded DB credentials are never installed.
             if untrusted and path == 'etc/ai-pbx.env':
@@ -485,6 +497,11 @@ def extract_config(folder, untrusted):
             if m.isfile() and path.startswith('etc/letsencrypt/renewal/') and path.endswith('.conf'):
                 check_certbot_renewal(_read_bounded(tar, m, path), path)
             _safe_extract_member(tar, m, path, ids)
+        if has_canonical_key:
+            try:
+                os.unlink('/var/lib/aipbx/settings.key')
+            except FileNotFoundError:
+                pass
 
 
 def check_archive(archive, out):

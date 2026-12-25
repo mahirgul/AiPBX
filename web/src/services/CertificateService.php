@@ -393,13 +393,20 @@ class CertificateService
     /**
      * Enable or disable Let's Encrypt issuance and automatic renewal.
      *
-     * @return array{success: bool, enabled: bool}
+     * @return array{success: bool, enabled: bool, error?: string}
      */
     public static function setLetsEncryptEnabled(bool $enabled): array
     {
+        $res = PrivHelper::run(['cert', 'le-toggle', $enabled ? 'enable' : 'disable']);
+        if (!$res['success']) {
+            $msg = trim((string) $res['output']);
+            return [
+                'success' => false,
+                'enabled' => self::isLetsEncryptEnabled(),
+                'error' => $msg !== '' ? $msg : t('certificates.action_failed'),
+            ];
+        }
         setSystemSetting(self::LE_SETTING_KEY, $enabled ? '1' : '0');
-        // Best-effort sync of the root-owned flag file read by `aipbx-cert renewal-hook` / `renew`.
-        PrivHelper::run(['cert', 'le-toggle', $enabled ? 'enable' : 'disable']);
         writeAuditLog(
             'security',
             'certificate',
@@ -450,12 +457,14 @@ class CertificateService
         }
         $email = trim($email);
         if ($email !== '') {
-            if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            if (!filter_var($email, FILTER_VALIDATE_EMAIL) || str_starts_with($email, '-')) {
                 return ['success' => false, 'error' => t('certificates.invalid_email')];
             }
             array_push($args, '--email', $email);
         }
 
+        $cfStagePath = self::STAGE_DIR . '/cloudflare.ini';
+        $stagedCf = false;
         if ($method === 'dns_cloudflare') {
             $token = trim($cfApiToken);
             if ($token !== '') {
@@ -466,15 +475,19 @@ class CertificateService
                     return ['success' => false, 'error' => t('certificates.err_stage_failed')];
                 }
                 @chmod(self::STAGE_DIR, 0700);
-                $stageFile = self::STAGE_DIR . '/cloudflare.ini';
                 $content = "dns_cloudflare_api_token = " . $token . "\n";
                 $old = umask(0077);
-                $written = @file_put_contents($stageFile, $content) !== false;
+                $written = @file_put_contents($cfStagePath, $content) !== false;
                 umask($old);
                 if (!$written) {
+                    @unlink($cfStagePath);
                     return ['success' => false, 'error' => t('certificates.err_stage_failed')];
                 }
-                @chmod($stageFile, 0600);
+                @chmod($cfStagePath, 0600);
+                $stagedCf = true;
+                register_shutdown_function(static function () use ($cfStagePath): void {
+                    @unlink($cfStagePath);
+                });
             } elseif (!is_file(self::CF_CRED)) {
                 return ['success' => false, 'error' => t('certificates.err_invalid_cf_token')];
             }
@@ -484,9 +497,13 @@ class CertificateService
             }
         }
 
-        $res = self::runPriv($args, $dryRun ? null : 'Let\'s Encrypt certificate requested', !$dryRun);
-        @unlink(self::STAGE_DIR . '/cloudflare.ini');
-        return $res;
+        try {
+            return self::runPriv($args, $dryRun ? null : 'Let\'s Encrypt certificate requested', !$dryRun);
+        } finally {
+            if ($stagedCf) {
+                @unlink($cfStagePath);
+            }
+        }
     }
 
     public static function renew(bool $dryRun): array
@@ -593,9 +610,13 @@ class CertificateService
             self::clearStage();
             return ['success' => false, 'error' => t('certificates.upload_failed')];
         }
+        register_shutdown_function([self::class, 'clearStage']);
 
-        $res = self::runPriv($allowMismatch ? ['cert', 'custom', '--allow-mismatch'] : ['cert', 'custom'], 'Uploaded certificate installed', true);
-        self::clearStage();
+        try {
+            $res = self::runPriv($allowMismatch ? ['cert', 'custom', '--allow-mismatch'] : ['cert', 'custom'], 'Uploaded certificate installed', true);
+        } finally {
+            self::clearStage();
+        }
         if ($res['success'] && $bundle['warnings']) {
             $res['warnings'] = $bundle['warnings'];
         }

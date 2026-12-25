@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../core/BaseController.php';
 require_once __DIR__ . '/../services/SamlAuthService.php';
+require_once __DIR__ . '/../services/SsoOnlyService.php';
 
 /**
  * SamlAuthController
@@ -16,7 +17,7 @@ class SamlAuthController extends BaseController
      */
     public static function login(): void
     {
-        if (!SamlAuthService::isEnabled()) {
+        if (!SamlAuthService::isEnabled() || (SsoOnlyService::isActive() && SsoOnlyService::provider() !== 'saml')) {
             notify(t('saml.err_disabled', 'SAML 2.0 Single Sign-On is not enabled on this PBX.'), 'warning');
             static::redirect('/login');
             return;
@@ -52,8 +53,8 @@ class SamlAuthController extends BaseController
      */
     public static function acs(): void
     {
-        // A plugin that was switched off must not keep signing people in with its stored certificate.
-        if (!SamlAuthService::isEnabled()) {
+        // A plugin that was switched off (or superseded by another SSO-only provider) must not sign people in.
+        if (!SamlAuthService::isEnabled() || (SsoOnlyService::isActive() && SsoOnlyService::provider() !== 'saml')) {
             notify(t('saml.err_disabled', 'SAML 2.0 Single Sign-On is not enabled on this PBX.'), 'warning');
             static::redirect('/login');
             return;
@@ -80,9 +81,29 @@ class SamlAuthController extends BaseController
         }
 
         $continuation = ($_POST['saml_continue'] ?? '') === '1';
-        if ($continuation && ($_SERVER['HTTP_SEC_FETCH_SITE'] ?? 'same-origin') !== 'same-origin') {
-            http_response_code(403);
-            return;
+        if ($continuation) {
+            $secFetchSite = $_SERVER['HTTP_SEC_FETCH_SITE'] ?? null;
+            if (is_string($secFetchSite) && $secFetchSite !== '') {
+                if ($secFetchSite !== 'same-origin') {
+                    http_response_code(403);
+                    return;
+                }
+            } else {
+                // Fail closed when Sec-Fetch-Site is omitted unless Origin/Referer matches this portal's exact origin.
+                $origin = (string)($_SERVER['HTTP_ORIGIN'] ?? $_SERVER['HTTP_REFERER'] ?? '');
+                $expectedBase = parse_url(SamlAuthService::getBasePortalUrl());
+                $actualOrigin = $origin !== '' ? parse_url($origin) : false;
+                $expScheme = is_array($expectedBase) ? strtolower((string)($expectedBase['scheme'] ?? '')) : '';
+                $expHost = is_array($expectedBase) ? strtolower((string)($expectedBase['host'] ?? '')) : '';
+                $expPort = is_array($expectedBase) ? (isset($expectedBase['port']) ? (int)$expectedBase['port'] : ($expScheme === 'https' ? 443 : 80)) : 0;
+                $actScheme = is_array($actualOrigin) ? strtolower((string)($actualOrigin['scheme'] ?? '')) : '';
+                $actHost = is_array($actualOrigin) ? strtolower((string)($actualOrigin['host'] ?? '')) : '';
+                $actPort = is_array($actualOrigin) ? (isset($actualOrigin['port']) ? (int)$actualOrigin['port'] : ($actScheme === 'https' ? 443 : 80)) : -1;
+                if ($expHost === '' || $actScheme !== $expScheme || $actHost !== $expHost || $actPort !== $expPort) {
+                    http_response_code(403);
+                    return;
+                }
+            }
         }
         if (!$continuation && SamlAuthService::pendingRequest()['id'] === '') {
             header('Cache-Control: no-store');
@@ -118,10 +139,19 @@ class SamlAuthController extends BaseController
             if (session_status() !== PHP_SESSION_ACTIVE && !headers_sent()) {
                 @session_start();
             }
-            session_regenerate_id(true);
-            $_SESSION['pending_2fa_user_id'] = $user['id'];
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                session_regenerate_id(true);
+            }
+            unset($_SESSION['pending_reset_user_id'], $_SESSION['pending_reset_expires_at'], $_SESSION['pending_reset_epoch'], $_SESSION['pending_reset_2fa_verified']);
+            $_SESSION['pending_2fa_user_id'] = (int)$user['id'];
             $_SESSION['pending_2fa_username'] = $user['username'];
             $_SESSION['pending_2fa_full_name'] = $user['full_name'];
+            $_SESSION['pending_2fa_expires_at'] = time() + 300;
+            $_SESSION['pending_2fa_epoch'] = (int)($user['token_epoch'] ?? 0);
+            $_SESSION['pending_2fa_auth_method'] = 'saml';
+            $_SESSION['pending_2fa_saml_name_id'] = (string)($result['name_id'] ?? '');
+            $_SESSION['pending_2fa_saml_session_index'] = (string)($result['session_index'] ?? '');
+            $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
             static::redirect('/login-2fa');
             return;
         }
@@ -154,8 +184,9 @@ class SamlAuthController extends BaseController
 
         $returnTo = '/dashboard';
         if (!empty($_SESSION['return_to'])) {
-            $returnTo = (string)$_SESSION['return_to'];
+            $rawReturnTo = (string)$_SESSION['return_to'];
             unset($_SESSION['return_to']);
+            $returnTo = function_exists('safeLocalRedirect') ? safeLocalRedirect($rawReturnTo, '/dashboard') : '/dashboard';
         } elseif (function_exists('roleHomePath')) {
             $returnTo = roleHomePath((string)$user['role']);
         }

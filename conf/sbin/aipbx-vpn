@@ -39,7 +39,9 @@ MAX_PROFILE = 256 * 1024
 MAX_ROUTES = 32
 DEFAULT_NET = '10.99.0.0/24'
 # Ports a VPN server must not take: they belong to the PBX or to the phone services.
-RESERVED_PORTS = {21, 22, 25, 53, 67, 69, 80, 123, 443, 514, 3306, 3478, 5038, 5060, 5061, 5349, 8088, 8089}
+RESERVED_PORTS = {
+    21, 22, 25, 53, 67, 69, 80, 123, 389, 443, 514, 636, 3306, 3478, 5038, 5060, 5061, 5349, 8088, 8089, 8443, 15349, 41641,
+}
 
 
 def _load_vpn_lib_path():
@@ -617,7 +619,13 @@ def cmd_server_set(args):
     if not c['wg' if kind == 'wg' else 'ovpn']:
         raise Refused('WireGuard is not available on this server.' if kind == 'wg' else 'OpenVPN is not available on this server.')
     port = valid_port(a.get('port', ''))
-    if port in RESERVED_PORTS or 10000 <= port <= 20000 or 4100 <= port <= 4999:
+    if (
+        port in RESERVED_PORTS
+        or 10000 <= port <= 20000
+        or 4100 <= port <= 4999
+        or 40000 <= port <= 40049
+        or 49152 <= port <= 65535
+    ):
         raise Refused(f'Port {port} belongs to the PBX. Choose another one.')
     proto = a.get('proto', 'udp') if kind == 'ovpn' else 'udp'
     if proto not in ('udp', 'tcp'):

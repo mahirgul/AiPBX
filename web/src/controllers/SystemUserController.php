@@ -111,13 +111,12 @@ class SystemUserController extends BaseController
                     $error = $res['error'] ?? t('common.action_failed');
                 }
             } elseif (isset($_POST['save_system_role'])) {
-                // Uses the same RoleService::saveRole() as the full permission
-                // matrix form on /roles, but stays on this page (its 'redirect'
-                // result is NOT followed): this form is a quick role draft and
-                // the matrix can be set on /roles later. The success message
-                // comes from saveRole()'s own notify() call, so $message is
-                // not set here (it would show two notifications).
-                $res = RoleService::saveRole($_POST, $modules_definition);
+                // Quick role metadata draft/edit on /system-users: never submit
+                // permissions here so editing an existing role preserves its
+                // sys_role_permissions matrix managed on /roles.
+                $rolePost = $_POST;
+                unset($rolePost['perms'], $rolePost['perms_matrix_submitted']);
+                $res = RoleService::saveRole($rolePost, $modules_definition);
                 if (!isset($res['redirect'])) {
                     $error = $res['error'] ?? '';
                 }

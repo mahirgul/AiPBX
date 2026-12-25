@@ -90,6 +90,14 @@ def check_static(address, gateway, dns):
     if '/' not in address:
         raise Refused('The address needs a subnet mask.')
     ip = iface.ip
+    is_net_or_bcast = iface.network.prefixlen < 31 and (
+        ip == iface.network.network_address or ip == iface.network.broadcast_address
+    )
+    if (
+        ip.is_loopback or ip.is_unspecified or ip.is_multicast or ip.is_link_local or ip.is_reserved
+        or is_net_or_bcast
+    ):
+        raise Refused('The address must be a usable host IPv4 address.')
     # An inner card has no gateway and no DNS of its own: both may stay empty.
     gw = ''
     if (gateway or '').strip():
@@ -99,14 +107,18 @@ def check_static(address, gateway, dns):
             raise Refused('The gateway must be an IPv4 address.')
         if gw == ip:
             raise Refused('The gateway cannot be the address of the card itself.')
+        if gw.is_loopback or gw.is_unspecified or gw.is_multicast or gw.is_link_local or gw.is_reserved:
+            raise Refused('The gateway must be a usable unicast IPv4 address.')
     servers = [d.strip() for d in (dns or '').split(',') if d.strip()]
     if len(servers) > 3:
         raise Refused('Give at most three DNS servers.')
     for d in servers:
         try:
-            ipaddress.IPv4Address(d)
+            dns_ip = ipaddress.IPv4Address(d)
         except ValueError:
             raise Refused('A DNS server must be an IPv4 address.')
+        if dns_ip.is_unspecified or dns_ip.is_multicast or dns_ip.is_reserved:
+            raise Refused('A DNS server must be a usable IPv4 address.')
     return str(iface), str(gw), servers
 
 

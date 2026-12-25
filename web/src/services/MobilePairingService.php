@@ -24,13 +24,13 @@ class MobilePairingService
         $user = false;
         if ($idOrExtension !== '') {
             $stmt = $db->prepare("SELECT id, username, role, extension, two_factor_enabled FROM sys_users
-                                  WHERE extension = ? AND extension != '' LIMIT 1");
+                                  WHERE extension = ? AND extension != '' AND is_active = 1 AND is_device = 0 LIMIT 1");
             $stmt->execute([$idOrExtension]);
             $user = $stmt->fetch(PDO::FETCH_ASSOC);
         }
         if (!$user && ctype_digit($idOrExtension) && (int) $idOrExtension > 0) {
             $stmt = $db->prepare("SELECT id, username, role, extension, two_factor_enabled FROM sys_users
-                                  WHERE id = ? AND extension IS NOT NULL AND extension != '' LIMIT 1");
+                                  WHERE id = ? AND extension IS NOT NULL AND extension != '' AND is_active = 1 AND is_device = 0 LIMIT 1");
             $stmt->execute([(int) $idOrExtension]);
             $user = $stmt->fetch(PDO::FETCH_ASSOC);
         }
@@ -41,7 +41,7 @@ class MobilePairingService
     public static function issueForUserId(int $userId): array
     {
         $stmt = getDB()->prepare("SELECT id, username, role, extension, two_factor_enabled FROM sys_users
-                                 WHERE id = ? AND extension IS NOT NULL AND extension != '' LIMIT 1");
+                                 WHERE id = ? AND extension IS NOT NULL AND extension != '' AND is_active = 1 AND is_device = 0 LIMIT 1");
         $stmt->execute([$userId]);
         return self::issueForAccount($stmt->fetch(PDO::FETCH_ASSOC));
     }
@@ -51,7 +51,12 @@ class MobilePairingService
         if (!$user) {
             return ['success' => false, 'status' => 404, 'error' => t('srv_qr.err_pairing_none')];
         }
-        if (!in_array((string) $user['role'], self::ROLES, true)) {
+        // Check ALL effective roles (primary + sys_user_roles extra roles): an account
+        // with primary role 'user' and extra role 'admin' must never receive a pairing link.
+        $effectiveRoles = function_exists('loadUserRoles')
+            ? loadUserRoles((int) $user['id'], (string) $user['role'])
+            : [(string) $user['role']];
+        if ($effectiveRoles === [] || array_diff($effectiveRoles, self::ROLES) !== []) {
             return ['success' => false, 'status' => 403, 'error' => t('srv_qr.err_pairing_role')];
         }
         if (!QrLoginService::emailLinkAllowed($user)) {

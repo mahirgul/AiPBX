@@ -169,11 +169,29 @@ class AsteriskSettingsService {
         // Only validate and persist them here when explicitly submitted by a caller,
         // so saving PBX Settings never overwrites ports managed on /transports.
         $explicitPorts = [];
-        foreach (['pjsip_wss_port', 'pjsip_udp_port', 'pjsip_tls_port'] as $portKey) {
+        $portProtos = ['pjsip_udp_port' => 'udp', 'pjsip_tls_port' => 'tls', 'pjsip_wss_port' => 'wss'];
+        foreach ($portProtos as $portKey => $proto) {
             if (array_key_exists($portKey, $post)) {
                 $val = filter_var(trim((string) $post[$portKey]), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]]);
                 if ($val === false) {
                     return ['success' => false, 'error' => 'Invalid PJSIP port (1-65535).'];
+                }
+                if ($proto === 'udp' || $proto === 'tls') {
+                    $others = [];
+                    foreach (PortRegistry::builtinTransports() as $b) {
+                        if ($b['key'] !== $proto && $b['enabled']) {
+                            $others[] = ['name' => $b['name'], 'protocol' => $b['protocol'], 'port' => $b['port']];
+                        }
+                    }
+                    foreach (PortRegistry::customTransports() as $c) {
+                        $others[] = ['name' => (string) $c['name'], 'protocol' => (string) $c['protocol'], 'port' => (int) $c['port']];
+                    }
+                    $prob = PortRegistry::transportPortProblem((int) $val, $proto, $others, PortRegistry::mediaRanges());
+                    if ($prob !== '') {
+                        return ['success' => false, 'error' => $prob];
+                    }
+                } elseif (in_array((int) $val, [21, 22, 25, 53, 67, 69, 80, 123, 389, 443, 514, 636, 3306, 3478, 5038, 5349, 8443, 15349, 41641], true)) {
+                    return ['success' => false, 'error' => 'Invalid PJSIP port: reserved by another system service.'];
                 }
                 $explicitPorts[$portKey] = (string) $val;
             }

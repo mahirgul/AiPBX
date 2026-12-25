@@ -93,7 +93,17 @@ class QrLoginService
     }
 
     /**
+     * Computes the SHA-256 storage hash of a raw QR token so a database dump
+     * never exposes usable mobile pairing tokens.
+     */
+    public static function hashToken(string $token): string
+    {
+        return hash('sha256', trim($token));
+    }
+
+    /**
      * READ-ONLY check for the /mobile-login page — does not spend the code.
+     * Only invitation/email tokens (`purpose === 'email'`) may be inspected here.
      *
      * @return array{valid: bool, reason?: string, user?: array, server_url?: string, token?: string, payload?: array}
      */
@@ -103,22 +113,25 @@ class QrLoginService
         if (!preg_match('/^[a-f0-9]{64}$/', $token)) {
             return ['valid' => false, 'reason' => 'invalid'];
         }
-        $stmt = getDB()->prepare('SELECT q.expires_at, q.used_at, q.purpose, u.id, u.username, u.full_name, u.extension, u.is_active
-                                  FROM sys_user_qr_tokens q JOIN sys_users u ON u.id = q.user_id
-                                  WHERE q.token = ? LIMIT 1');
-        $stmt->execute([$token]);
+        $stmt = getDB()->prepare(
+            'SELECT q.expires_at, q.used_at, q.purpose, q.token_epoch AS issued_epoch,
+                    u.id, u.username, u.full_name, u.extension, u.is_active, u.is_device, u.token_epoch AS user_epoch
+             FROM sys_user_qr_tokens q JOIN sys_users u ON u.id = q.user_id
+             WHERE q.token = ? LIMIT 1'
+        );
+        $stmt->execute([self::hashToken($token)]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
-        if (!$row || $row['purpose'] === 'google') {
+        if (!$row || ($row['purpose'] ?? '') !== 'email') {
             return ['valid' => false, 'reason' => 'invalid'];
         }
         if (!empty($row['used_at'])) {
             return ['valid' => false, 'reason' => 'used'];
         }
-        if (strtotime($row['expires_at']) < time()) {
+        if (strtotime($row['expires_at']) < time() || (int) $row['issued_epoch'] !== (int) $row['user_epoch']) {
             return ['valid' => false, 'reason' => 'expired'];
         }
-        if (empty($row['is_active']) || empty($row['extension'])) {
+        if (empty($row['is_active']) || !empty($row['is_device']) || empty($row['extension'])) {
             return ['valid' => false, 'reason' => 'inactive'];
         }
 
@@ -166,7 +179,7 @@ class QrLoginService
 
     /**
      * Generates a fresh mobile pairing QR PNG and emails it (with a 7-day pairing link when allowed)
-     * to the chosen recipient (admin or user).
+     * to the chosen recipient (admin or user). Enforces emailLinkAllowed() and issues email-purpose tokens.
      *
      * @return array{success: bool, message?: string, error?: string}
      */
@@ -176,34 +189,37 @@ class QrLoginService
         if (!filter_var($recipientEmail, FILTER_VALIDATE_EMAIL)) {
             return ['success' => false, 'error' => t('srv_mail.err_to')];
         }
-        $qr = self::generateQr($targetUserId, 600);
-        if (empty($qr['success']) || empty($qr['payload'])) {
-            return ['success' => false, 'error' => (string) ($qr['error'] ?? t('system_users.qr_generate_failed'))];
-        }
-        $stmt = getDB()->prepare('SELECT id, username, full_name, extension, role, two_factor_enabled, preferred_language FROM sys_users WHERE id = ? LIMIT 1');
+        $stmt = getDB()->prepare('SELECT id, username, full_name, extension, role, two_factor_enabled, is_active, is_device, language_preference FROM sys_users WHERE id = ? LIMIT 1');
         $stmt->execute([$targetUserId]);
         $user = $stmt->fetch(PDO::FETCH_ASSOC);
-        if (!$user) {
+        if (!$user || empty($user['is_active']) || !empty($user['is_device'])) {
             return ['success' => false, 'error' => t('srv_invite.err_not_found')];
         }
+        if (!self::emailLinkAllowed($user)) {
+            return ['success' => false, 'error' => t('srv_qr.err_email_link_blocked')];
+        }
+
+        // Issue email-purpose token so 2FA/SSO policy is re-checked at redemption.
+        $link = self::createEmailLink($targetUserId);
+        if (empty($link['success']) || empty($link['url'])) {
+            return ['success' => false, 'error' => (string) ($link['error'] ?? t('system_users.qr_generate_failed'))];
+        }
+        parse_str((string) parse_url((string) $link['url'], PHP_URL_QUERY), $query);
+        $emailedToken = (string) ($query['token'] ?? '');
+        $serverUrl = self::serverUrl();
+        $payload = self::payload($serverUrl, $emailedToken, $user, strtotime((string) $link['expires_at']));
 
         require_once __DIR__ . '/MailTemplateService.php';
         require_once __DIR__ . '/UserInvitationService.php';
-        $mailLang = $lang !== '' ? $lang : ((string) ($user['preferred_language'] ?? '') ?: 'en');
-        $mobileBlock = ['html' => '', 'text' => ''];
-        if (self::emailLinkAllowed($user)) {
-            $link = self::createEmailLink($targetUserId);
-            if (!empty($link['success']) && !empty($link['url'])) {
-                $mobileBlock = MailTemplateService::inLanguage($mailLang, static fn () => [
-                    'html' => MailTemplateService::buttonBlock((string) $link['url'], t('srv_invite.mobile_button'))['html'],
-                    'text' => MailTemplateService::buttonBlock((string) $link['url'], t('srv_invite.mobile_button'))['text'],
-                ]);
-            }
-        }
+        $mailLang = $lang !== '' ? $lang : ((string) ($user['language_preference'] ?? '') ?: 'en');
+        $mobileBlock = MailTemplateService::inLanguage($mailLang, static fn () => [
+            'html' => MailTemplateService::buttonBlock((string) $link['url'], t('srv_invite.mobile_button'))['html'],
+            'text' => MailTemplateService::buttonBlock((string) $link['url'], t('srv_invite.mobile_button'))['text'],
+        ]);
 
         $attachments = [];
         $tmpPng = null;
-        $pngBytes = self::renderQrPngBytes($qr['payload']);
+        $pngBytes = self::renderQrPngBytes($payload);
         if ($pngBytes !== '') {
             $tmp = tempnam(sys_get_temp_dir(), 'aipbx_qr_');
             if ($tmp !== false && file_put_contents($tmp, $pngBytes) !== false) {
@@ -231,6 +247,10 @@ class QrLoginService
         }
 
         if (empty($res['success'])) {
+            if ($emailedToken !== '') {
+                getDB()->prepare('DELETE FROM sys_user_qr_tokens WHERE user_id = ? AND token = ? AND used_at IS NULL')
+                    ->execute([$targetUserId, self::hashToken($emailedToken)]);
+            }
             return ['success' => false, 'error' => (string) ($res['error'] ?? t('srv_mail.err_unknown'))];
         }
         return ['success' => true, 'message' => sprintf(t('system_users.qr_mail_sent'), $recipientEmail)];
@@ -246,7 +266,7 @@ class QrLoginService
         }
 
         $db = getDB();
-        $stmt = $db->prepare('SELECT id, username, full_name, extension, is_active, is_device FROM sys_users WHERE id = ?');
+        $stmt = $db->prepare('SELECT id, username, full_name, extension, is_active, is_device, token_epoch FROM sys_users WHERE id = ?');
         $stmt->execute([$userId]);
         $user = $stmt->fetch(PDO::FETCH_ASSOC);
 
@@ -264,14 +284,15 @@ class QrLoginService
             $db->prepare('DELETE FROM sys_user_qr_tokens WHERE user_id = ? AND purpose = ? AND used_at IS NULL')->execute([$userId, $purpose]);
         }
 
-        // Secure 256-bit random token
+        // Secure 256-bit random token; store ONLY its SHA-256 hash in the DB.
         $token = bin2hex(random_bytes(32));
+        $tokenHash = self::hashToken($token);
         $expTimestamp = time() + $ttlSeconds;
         $expiresAt = date('Y-m-d H:i:s', $expTimestamp);
         $clientIp = function_exists('getClientIP') ? getClientIP() : ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
 
-        $ins = $db->prepare('INSERT INTO sys_user_qr_tokens (user_id, token, purpose, expires_at, ip_address) VALUES (?, ?, ?, ?, ?)');
-        $ins->execute([$userId, $token, $purpose, $expiresAt, $clientIp]);
+        $ins = $db->prepare('INSERT INTO sys_user_qr_tokens (user_id, token, purpose, token_epoch, expires_at, ip_address) VALUES (?, ?, ?, ?, ?, ?)');
+        $ins->execute([$userId, $tokenHash, $purpose, (int) ($user['token_epoch'] ?? 0), $expiresAt, $clientIp]);
 
         return ['success' => true, 'token' => $token, 'user' => $user, 'expires_at' => $expiresAt, 'expires_ts' => $expTimestamp];
     }
@@ -307,12 +328,13 @@ class QrLoginService
         }
 
         $db = getDB();
+        $tokenHash = self::hashToken($token);
         if ($userId !== null && $userId > 0) {
             $stmt = $db->prepare('SELECT used_at, expires_at, device_name FROM sys_user_qr_tokens WHERE token = ? AND user_id = ? LIMIT 1');
-            $stmt->execute([$token, $userId]);
+            $stmt->execute([$tokenHash, $userId]);
         } else {
             $stmt = $db->prepare('SELECT used_at, expires_at, device_name FROM sys_user_qr_tokens WHERE token = ? LIMIT 1');
-            $stmt->execute([$token]);
+            $stmt->execute([$tokenHash]);
         }
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
@@ -347,35 +369,60 @@ class QrLoginService
             return ['success' => false, 'error' => t('mobile_api.qr_token_required'), 'code' => 400];
         }
 
+        if (function_exists('checkBruteForceLockout') && checkBruteForceLockout($clientIp, 'qr_login')) {
+            return ['success' => false, 'error' => t('mobile_api.too_many_attempts'), 'code' => 429];
+        }
+
         $db = getDB();
-        $stmt = $db->prepare('SELECT q.id AS token_id, q.user_id, q.expires_at, q.used_at, q.purpose, u.two_factor_enabled,
-                                     u.id, u.username, u.full_name, u.role, u.extension,
-                                     u.email, u.extension_type, u.sip_password, u.allowed_phone_mode, u.is_active, u.token_epoch
-                              FROM sys_user_qr_tokens q
-                              JOIN sys_users u ON q.user_id = u.id
-                              WHERE q.token = ?
-                              LIMIT 1');
-        $stmt->execute([$qrToken]);
+        $stmt = $db->prepare(
+            'SELECT q.id AS token_id, q.user_id, q.expires_at, q.used_at, q.purpose, q.token_epoch AS issued_epoch,
+                    u.two_factor_enabled, u.must_reset_password, u.is_device,
+                    u.id, u.username, u.full_name, u.role, u.extension,
+                    u.email, u.extension_type, u.sip_password, u.allowed_phone_mode, u.is_active, u.token_epoch
+             FROM sys_user_qr_tokens q
+             JOIN sys_users u ON q.user_id = u.id
+             WHERE q.token = ?
+             LIMIT 1'
+        );
+        $stmt->execute([self::hashToken($qrToken)]);
         $record = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$record) {
+            if (function_exists('logLoginAttempt')) {
+                logLoginAttempt($clientIp, 'qr_login', 'FAILED');
+            }
             return ['success' => false, 'error' => t('srv_qr.err_invalid'), 'code' => 401];
         }
 
         if (!empty($record['used_at'])) {
+            if (function_exists('logLoginAttempt')) {
+                logLoginAttempt($clientIp, $record['username'], 'FAILED');
+            }
             return ['success' => false, 'error' => t('srv_qr.err_used'), 'code' => 401];
         }
 
-        if (strtotime($record['expires_at']) < time()) {
+        if (strtotime($record['expires_at']) < time() || (int) $record['issued_epoch'] !== (int) $record['token_epoch']) {
+            if (function_exists('logLoginAttempt')) {
+                logLoginAttempt($clientIp, $record['username'], 'FAILED');
+            }
             return ['success' => false, 'error' => t('srv_qr.err_expired'), 'code' => 401];
         }
 
-        if (empty($record['is_active'])) {
+        if (empty($record['is_active']) || !empty($record['is_device'])) {
+            if (function_exists('logLoginAttempt')) {
+                logLoginAttempt($clientIp, $record['username'], 'FAILED');
+            }
             return ['success' => false, 'error' => t('mobile_api.account_disabled'), 'code' => 403];
         }
 
         if (empty($record['extension'])) {
             return ['success' => false, 'error' => t('mobile_api.no_extension_assigned'), 'code' => 400];
+        }
+
+        // Invitation email links are intended for initial onboarding even while must_reset_password=1,
+        // whereas screen/google tokens must not bypass a forced password reset.
+        if (!empty($record['must_reset_password']) && ($record['purpose'] ?? '') !== 'email') {
+            return ['success' => false, 'error' => t('mobile_api.must_reset_password'), 'code' => 403];
         }
 
         // The e-mailed link proves only the mailbox: not enough where 2FA or

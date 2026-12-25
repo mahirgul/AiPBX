@@ -106,7 +106,9 @@ function uiDocLink(?string $page = null): string {
     }
     [$doc, $anchor] = array_pad(explode('#', $target, 2), 2, '');
     $hash = $anchor !== '' ? '#' . $anchor : '';
-    $admin = ($_SESSION['user_role'] ?? '') === 'admin';
+    $admin = function_exists('userHasRole')
+        ? userHasRole('admin')
+        : (($_SESSION['user_role'] ?? '') === 'admin');
     $url = $admin ? '/help?doc=' . rawurlencode($doc) . $hash : 'https://aipbx.bid/docs/' . rawurlencode($doc) . $hash;
     return '<p class="u-mt-10 u-mb-0"><a href="' . htmlspecialchars($url, ENT_QUOTES) . '"'
         . ($admin ? '' : ' target="_blank" rel="noopener"') . '><i class="fas fa-book"></i> '

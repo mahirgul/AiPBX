@@ -4,11 +4,16 @@ class LogoutController extends BaseController
 {
     public static function index(): void
     {
-        // session_destroy() alone deleted the server-side session data but did
-        // not empty the $_SESSION array and did not explicitly invalidate the
-        // session cookie on the client — thanks to the httponly/secure/samesite
-        // flags the practical risk was low, but the standard logout pattern is
-        // applied for defence in depth (found in the 2026-08-21 audit).
+        // Require POST + valid CSRF token so cross-site <img src="/logout"> or
+        // link prefetches cannot force-logout an authenticated user (and drop
+        // their active call-center queue membership).
+        if (!static::isPost() || !static::verifyCsrf()) {
+            if (!isset($_SESSION['user_id'])) {
+                static::redirect('/login');
+            }
+            static::redirect('/');
+        }
+
         $ext = $_SESSION['extension'] ?? '';
         if (!empty($ext)) {
             require_once __DIR__ . '/../queue_helper.php';
@@ -44,12 +49,7 @@ class LogoutController extends BaseController
             error_log('Single Logout: ' . $e->getMessage()); // Signing out of AiPBX still works.
         }
 
-        $_SESSION = [];
-        if (ini_get('session.use_cookies')) {
-            $params = session_get_cookie_params();
-            setcookie(session_name(), '', time() - 42000, $params['path'], $params['domain'], $params['secure'], $params['httponly']);
-        }
-        session_destroy();
+        destroySessionAndCookie();
         static::redirect($providerLogout ?? '/login?signed_out=1');
     }
 }

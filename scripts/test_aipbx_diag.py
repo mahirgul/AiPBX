@@ -119,6 +119,24 @@ class MaskTest(unittest.TestCase):
         self.assertIn('1001 => ***,Alice', out)
         self.assertIn('https://admin:***@pbx.example.com/hook', out)
 
+    def test_conf_pin_expressions_authenticate_and_spaced_prefixed_secrets_masked(self):
+        text = (
+            'same => n,GotoIf($["${CONF_PIN}" = "4829"]?cf_admin_1)\n'
+            'same => n,Authenticate(654321)\n'
+            'dns_cloudflare_api_token = cf_live_secret_token_9876543210\n'
+            'my_custom_webhook_secret : custom_wh_val_abc123\n'
+        )
+        out = diag.mask(text)
+        for secret in ('4829', '654321', 'cf_live_secret_token_9876543210', 'custom_wh_val_abc123'):
+            self.assertNotIn(secret, out, f'secret leaked: {secret}')
+        self.assertIn('Authenticate(***)', out)
+        self.assertIn('dns_cloudflare_api_token = ***', out)
+
+    def test_diag_storage_lives_outside_www_data_owned_parent(self):
+        self.assertEqual(diag.DIR, '/var/lib/aipbx-diag')
+        self.assertEqual(diag.PRIVATE_DIR, '/var/lib/aipbx-system/private/diag')
+        self.assertFalse(diag.DIR.startswith('/var/lib/aipbx/'))
+
     def test_mask_pcap_packet_rejects_bad_ihl_and_overflow(self):
         # IPv4 with IHL=3 (<5) must return None instead of corrupting header
         bad_ihl = bytes([0x43]) + b'\x00' * 30

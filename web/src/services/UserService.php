@@ -64,6 +64,9 @@ class UserService {
             if ($username === '') {
                 throw new \Exception(t('srv_user.err_username_required'));
             }
+            if (preg_match('/^[A-Za-z0-9._@-]{2,64}$/D', $username) !== 1) {
+                throw new \Exception(t('api.err_param'));
+            }
             // No extension is fine: such a user has the portal, but no phone and no chat.
             if ($full_name === '') {
                 $full_name = $username;
@@ -127,10 +130,20 @@ class UserService {
             // the equivalent protection in UserService::deleteUser() and
             // PBXHelper::toggleStatus()).
             if ($user_id > 0) {
-                $old_role = DBHelper::fetchColumn('SELECT role FROM sys_users WHERE id = ?', [$user_id]);
-                if ($old_role === 'admin' && ($role !== 'admin' || $is_active == 0)) {
-                    $other_admins = DBHelper::fetchColumn("SELECT COUNT(*) FROM sys_users WHERE role = 'admin' AND is_active = 1 AND id != ?", [$user_id]);
-                    if (intval($other_admins) < 1) {
+                $oldRow = DBHelper::fetchOne('SELECT role, is_active FROM sys_users WHERE id = ?', [$user_id]);
+                $old_role = (string) ($oldRow['role'] ?? '');
+                $old_active = (int) ($oldRow['is_active'] ?? 1);
+                $hadAdminExtra = (int) DBHelper::fetchColumn("SELECT COUNT(*) FROM sys_user_roles WHERE user_id = ? AND role_key = 'admin'", [$user_id]) > 0;
+                $wasAdmin = ($old_role === 'admin' || $hadAdminExtra);
+                $newExtraRoles = !empty($data['extra_roles_sent'])
+                    ? array_map('strval', (array) ($data['extra_roles'] ?? []))
+                    : ($hadAdminExtra ? ['admin'] : []);
+                $willRemainActiveAdmin = ($is_active == 1) && ($role === 'admin' || in_array('admin', $newExtraRoles, true));
+                if ($wasAdmin && !$willRemainActiveAdmin) {
+                    $other_admins = function_exists('countOtherActiveAdmins')
+                        ? countOtherActiveAdmins($user_id)
+                        : (int) DBHelper::fetchColumn("SELECT COUNT(*) FROM sys_users WHERE role = 'admin' AND is_active = 1 AND id != ?", [$user_id]);
+                    if ($other_admins < 1) {
                         throw new \Exception(t('srv_user.err_last_admin_role'));
                     }
                 }
@@ -160,9 +173,15 @@ class UserService {
                     $save_data['sip_password'] = $sip_password;
                 }
                 DBHelper::save('sys_users', $save_data);
-                if (!empty($password)) {
-                    getDB()->prepare('UPDATE sys_users SET token_epoch = token_epoch + 1 WHERE id = ?')->execute([$user_id]);
-                    refreshOwnSessionEpoch((int) $user_id);
+                if (!empty($password) || ($old_active === 1 && $is_active == 0)) {
+                    if (function_exists('bumpUserTokenEpoch')) {
+                        bumpUserTokenEpoch((int) $user_id);
+                    } else {
+                        getDB()->prepare('UPDATE sys_users SET token_epoch = token_epoch + 1 WHERE id = ?')->execute([$user_id]);
+                    }
+                    if (!empty($password) && $is_active == 1) {
+                        refreshOwnSessionEpoch((int) $user_id);
+                    }
                 }
                 if ((int) $user_id === (int) ($_SESSION['user_id'] ?? 0)) {
                     // Renaming yourself shows at once, not after the next sign-in.
@@ -275,10 +294,13 @@ class UserService {
             // admin account in the system is deleted, nobody can reach these
             // two pages anymore and the system is locked for good. This check
             // used to exist only in the interface, not on the server at all.
-            $target_role = DBHelper::fetchColumn("SELECT role FROM sys_users WHERE id = ?", [$user_id]);
-            if ($target_role === 'admin') {
-                $other_admins = DBHelper::fetchColumn("SELECT COUNT(*) FROM sys_users WHERE role = 'admin' AND is_active = 1 AND id != ?", [$user_id]);
-                if (intval($other_admins) < 1) {
+            $target_role = (string) DBHelper::fetchColumn("SELECT role FROM sys_users WHERE id = ?", [$user_id]);
+            $hasAdminExtra = (int) DBHelper::fetchColumn("SELECT COUNT(*) FROM sys_user_roles WHERE user_id = ? AND role_key = 'admin'", [$user_id]) > 0;
+            if ($target_role === 'admin' || $hasAdminExtra) {
+                $other_admins = function_exists('countOtherActiveAdmins')
+                    ? countOtherActiveAdmins($user_id)
+                    : (int) DBHelper::fetchColumn("SELECT COUNT(*) FROM sys_users WHERE role = 'admin' AND is_active = 1 AND id != ?", [$user_id]);
+                if ($other_admins < 1) {
                     throw new \Exception(t('srv_user.err_last_admin_delete'));
                 }
             }
@@ -393,8 +415,12 @@ class UserService {
             }
             DBHelper::update('sys_users', $up_fields, 'id', $user_id);
             if (!empty($new_password)) {
-                // When an administrator resets the password, the sessions on the phones drop too.
-                getDB()->prepare('UPDATE sys_users SET token_epoch = token_epoch + 1 WHERE id = ?')->execute([$user_id]);
+                // When an administrator resets the password, the sessions on the phones and pending QR tokens drop too.
+                if (function_exists('bumpUserTokenEpoch')) {
+                    bumpUserTokenEpoch($user_id);
+                } else {
+                    getDB()->prepare('UPDATE sys_users SET token_epoch = token_epoch + 1 WHERE id = ?')->execute([$user_id]);
+                }
                 refreshOwnSessionEpoch($user_id);
             }
 
