@@ -19,7 +19,7 @@ import (
 // Deleting a message: only the sender can delete their own message. The row
 // stays (the conversation keeps its order and the receipts their ids), it is
 // marked deleted, its text and attachment fields are cleared and the attached
-// file is removed from disk. Every participant gets a "message_deleted" event.
+// file is removed from disk/S3. Every participant gets a "message_deleted" event.
 
 // deleteWindowSettingKey: sys_settings key with how many minutes after
 // sending a message can still be deleted; 0 or missing means always.
@@ -61,7 +61,7 @@ func attachmentKeys(url string) []string {
 	if url == "" || !validMediaURL(url) {
 		return nil
 	}
-	rel := strings.TrimPrefix(strings.TrimPrefix(url, "/chat"), "/media/")
+	rel := canonicalMediaKey(url)
 	dir, name := path.Split(rel)
 	dir = strings.TrimSuffix(dir, "/")
 	if name == "" || name == "." || strings.ContainsAny(name, `/\`) {
@@ -77,6 +77,22 @@ func attachmentKeys(url string) []string {
 	}
 	// Avatars and thumbnails are never message attachments.
 	return nil
+}
+
+// avatarKeys maps a group avatar URL to its stored avatar and thumbnail keys.
+func avatarKeys(url string) []string {
+	if url == "" || !validMediaURL(url) {
+		return nil
+	}
+	rel := canonicalMediaKey(url)
+	dir, name := path.Split(rel)
+	dir = strings.TrimSuffix(dir, "/")
+	if dir != "avatars" || name == "" || name == "." || strings.ContainsAny(name, `/\`) {
+		return nil
+	}
+	ext := path.Ext(name)
+	thumb := strings.TrimSuffix(name, ext) + "_thumb" + ext
+	return []string{"avatars/" + name, "thumbs/" + thumb}
 }
 
 // attachmentFilePaths: attachmentKeys as files in the local upload folder.
@@ -102,8 +118,6 @@ func GetDeleteWindowMinutes() int {
 		return 0
 	}
 	if err != nil {
-		// The setting exists but could not be read: a database hiccup must not
-		// lift a limit the administrator set.
 		return deleteWindowOnReadError
 	}
 	n, err := strconv.Atoi(strings.TrimSpace(v))
@@ -114,14 +128,36 @@ func GetDeleteWindowMinutes() int {
 }
 
 // DeleteMessage marks msgID deleted for ext and returns the conversation id,
-// the time it was deleted and the attachment URL it had (its file is still on
-// disk; the caller removes it when no other message uses it).
+// the time it was deleted and the attachment URL it had.
 func DeleteMessage(msgID int64, ext string, windowMinutes int) (int, time.Time, string, *sendError) {
+	return DeleteMessageByUser(msgID, &User{Extension: ext}, windowMinutes)
+}
+
+// DeleteMessageByUser performs atomic message deletion with conversation-first
+// locking (preventing AB-BA deadlocks and last_message_text races) and audit logging.
+func DeleteMessageByUser(msgID int64, user *User, windowMinutes int) (int, time.Time, string, *sendError) {
+	ext := ""
+	if user != nil {
+		ext = user.Extension
+	}
 	if msgID <= 0 || ext == "" {
 		return 0, time.Time{}, "", &sendError{http.StatusBadRequest, "Invalid message_id."}
 	}
+	if isReadOnlyUser(user) {
+		return 0, time.Time{}, "", &sendError{http.StatusForbidden, "Read-only users cannot delete messages."}
+	}
 	if db == nil {
 		return 0, time.Time{}, "", &sendError{http.StatusServiceUnavailable, "Database unavailable."}
+	}
+
+	// Resolve conversation_id before starting the transaction so we can acquire
+	// locks in the canonical order: chat_conversations -> chat_messages.
+	var convID int
+	if err := db.QueryRow("SELECT conversation_id FROM chat_messages WHERE id = ?", msgID).Scan(&convID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, time.Time{}, "", &sendError{http.StatusNotFound, "Message not found."}
+		}
+		return 0, time.Time{}, "", &sendError{http.StatusInternalServerError, "The message could not be deleted."}
 	}
 
 	tx, err := db.Begin()
@@ -130,6 +166,19 @@ func DeleteMessage(msgID int64, ext string, windowMinutes int) (int, time.Time, 
 	}
 	defer tx.Rollback()
 
+	// Canonical lock #1: conversation row (serializes preview updates with SaveMessage).
+	var isDeletedConv int
+	if err := tx.QueryRow("SELECT is_deleted FROM chat_conversations WHERE id = ? FOR UPDATE", convID).Scan(&isDeletedConv); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, time.Time{}, "", &sendError{http.StatusNotFound, "Message not found."}
+		}
+		return 0, time.Time{}, "", &sendError{http.StatusInternalServerError, "The message could not be deleted."}
+	}
+	if isDeletedConv != 0 {
+		return 0, time.Time{}, "", &sendError{http.StatusForbidden, "You are not a participant of this conversation."}
+	}
+
+	// Canonical lock #2: message row.
 	var m messageForDelete
 	var deleted int
 	err = tx.QueryRow(`
@@ -144,8 +193,6 @@ func DeleteMessage(msgID int64, ext string, windowMinutes int) (int, time.Time, 
 	}
 	m.IsDeleted = deleted == 1
 
-	// The same participant check as reading and sending: a member who left a
-	// group (or a deleted group) can no longer change its history.
 	if isPart, err := isParticipantQ(tx, m.ConversationID, ext); err != nil || !isPart {
 		return 0, time.Time{}, "", &sendError{http.StatusForbidden, "You are not a participant of this conversation."}
 	}
@@ -161,66 +208,84 @@ func DeleteMessage(msgID int64, ext string, windowMinutes int) (int, time.Time, 
 		return 0, time.Time{}, "", &sendError{http.StatusInternalServerError, "The message could not be deleted."}
 	}
 
-	// The conversation list shows the last message: restore the previous non-deleted message preview.
-	var lastID int64
-	_ = tx.QueryRow("SELECT COALESCE(MAX(id), 0) FROM chat_messages WHERE conversation_id = ?", m.ConversationID).Scan(&lastID)
-	if lastID == msgID {
-		var prevType, prevMsg, prevFile string
-		var prevAt time.Time
-		err := tx.QueryRow(`
-			SELECT msg_type, COALESCE(message, ''), COALESCE(file_name, ''), created_at
-			FROM chat_messages
-			WHERE conversation_id = ? AND is_deleted = 0
-			ORDER BY id DESC
-			LIMIT 1`, m.ConversationID).Scan(&prevType, &prevMsg, &prevFile, &prevAt)
-		if err == nil {
-			prevPreview := prevMsg
-			switch prevType {
-			case "image":
-				prevPreview = "📷 [Photo]"
-			case "file":
-				prevPreview = "📎 [File] " + prevFile
-			case "audio":
-				prevPreview = "🎤 [Voice]"
-			}
-			prevPreview = truncateRunes(prevPreview, 250)
-			_, _ = tx.Exec("UPDATE chat_conversations SET last_message_text = ?, last_message_at = ?, updated_at = NOW() WHERE id = ?",
-				prevPreview, prevAt, m.ConversationID)
-		} else {
-			_, _ = tx.Exec("UPDATE chat_conversations SET last_message_text = '', updated_at = NOW() WHERE id = ?", m.ConversationID)
+	// Unconditionally refresh last_message_text/last_message_at from the latest
+	// non-deleted message so deleting a message below an already-deleted newer
+	// message can NEVER leave deleted plaintext stuck in chat_conversations.
+	var prevType, prevMsg, prevFile string
+	var prevAt time.Time
+	err = tx.QueryRow(`
+		SELECT msg_type, COALESCE(message, ''), COALESCE(file_name, ''), created_at
+		FROM chat_messages
+		WHERE conversation_id = ? AND is_deleted = 0
+		ORDER BY id DESC
+		LIMIT 1`, m.ConversationID).Scan(&prevType, &prevMsg, &prevFile, &prevAt)
+	if err == nil {
+		prevPreview := prevMsg
+		switch prevType {
+		case "image":
+			prevPreview = "📷 [Photo]"
+		case "file":
+			prevPreview = "📎 [File] " + prevFile
+		case "audio":
+			prevPreview = "🎤 [Voice]"
 		}
+		prevPreview = truncateRunes(prevPreview, 250)
+		if _, err := tx.Exec(
+			"UPDATE chat_conversations SET last_message_text = ?, last_message_at = ?, updated_at = NOW() WHERE id = ?",
+			prevPreview, prevAt, m.ConversationID,
+		); err != nil {
+			return 0, time.Time{}, "", &sendError{http.StatusInternalServerError, "The message could not be deleted."}
+		}
+	} else if errors.Is(err, sql.ErrNoRows) {
+		if _, err := tx.Exec(
+			"UPDATE chat_conversations SET last_message_text = '', updated_at = NOW() WHERE id = ?",
+			m.ConversationID,
+		); err != nil {
+			return 0, time.Time{}, "", &sendError{http.StatusInternalServerError, "The message could not be deleted."}
+		}
+	} else {
+		return 0, time.Time{}, "", &sendError{http.StatusInternalServerError, "The message could not be deleted."}
 	}
 
 	if err := tx.Commit(); err != nil {
 		return 0, time.Time{}, "", &sendError{http.StatusInternalServerError, "The message could not be deleted."}
 	}
-	// Best-effort audit record for compliance visibility (does not fail delete if audit table is absent).
+
+	actorName := ext
+	actorID := 0
+	if user != nil {
+		actorID = user.ID
+		if user.FullName != "" {
+			actorName = user.FullName
+		} else if user.Username != "" {
+			actorName = user.Username
+		}
+	}
 	label := clipRunes(fmt.Sprintf("Message %d deleted in conversation %d by ext %s", msgID, m.ConversationID, ext), 255)
-	_, _ = db.Exec(
-		"INSERT INTO sys_audit_log (domain, entity_type, entity_id, entity_label, action, username, created_at) VALUES ('chat', 'chat_message', ?, ?, 'delete', ?, NOW())",
-		strconv.FormatInt(msgID, 10), label, ext,
-	)
+	writeChatAuditLog(actorID, actorName, "chat_message", strconv.FormatInt(msgID, 10), "delete", label)
 	return m.ConversationID, time.Now(), m.AttachmentURL, nil
 }
 
-// attachmentStillUsed: the same upload can be attached to more than one
-// message or used as a group avatar (only by its uploader); its file stays
-// while any of them is live.
+// attachmentStillUsed checks both /chat/media/<key> and /media/<key> variants
+// so deleting a message under one prefix never deletes a file still referenced
+// under the alternate prefix.
 func attachmentStillUsed(url string) bool {
 	if url == "" || db == nil {
 		return false
 	}
+	key := canonicalMediaKey(url)
+	u1 := "/chat/media/" + key
+	u2 := "/media/" + key
 	var one int
 	err := db.QueryRow(`
-		SELECT 1 FROM chat_messages WHERE attachment_url = ? AND is_deleted = 0
+		SELECT 1 FROM chat_messages WHERE attachment_url IN (?, ?) AND is_deleted = 0
 		UNION ALL
-		SELECT 1 FROM chat_conversations WHERE avatar_url = ? AND is_deleted = 0
-		LIMIT 1`, url, url).Scan(&one)
+		SELECT 1 FROM chat_conversations WHERE avatar_url IN (?, ?) AND is_deleted = 0
+		LIMIT 1`, u1, u2, u1, u2).Scan(&one)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return false
 		}
-		// On transient DB error, fail-safe: preserve the attachment file
 		log.Printf("[Chat] attachmentStillUsed query error for %s: %v", url, err)
 		return true
 	}
@@ -236,24 +301,60 @@ func removeAttachmentFiles(uploadDir, url string) {
 	}
 }
 
-// removeUnusedAttachment deletes the file behind url unless a message or a group
-// picture still uses it.
+func removeKeysFromDisk(uploadDir string, keys []string) {
+	if uploadDir == "" {
+		return
+	}
+	for _, k := range keys {
+		p := filepath.Join(uploadDir, filepath.FromSlash(k))
+		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+			log.Printf("[Chat] Could not remove media file %s: %v", p, err)
+		}
+	}
+}
+
+// removeUnusedAttachment deletes the file behind url unless a message or group
+// picture still uses it, using a bounded timeout so slow S3 never stalls WS loops.
 func (h *Hub) removeUnusedAttachment(url string) {
 	if url == "" || attachmentStillUsed(url) {
 		return
 	}
+	keys := attachmentKeys(url)
+	if len(keys) == 0 {
+		return
+	}
 	if h.storage != nil {
-		// From the bucket too when S3 is in use.
-		h.storage.Remove(context.Background(), attachmentKeys(url))
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		h.storage.Remove(ctx, keys)
 	} else {
 		removeAttachmentFiles(h.uploadDir, url)
+	}
+}
+
+// removeUnusedAvatar deletes a replaced group avatar (and its thumbnail) when
+// no active group references it anymore.
+func (h *Hub) removeUnusedAvatar(url string) {
+	if url == "" || attachmentStillUsed(url) {
+		return
+	}
+	keys := avatarKeys(url)
+	if len(keys) == 0 {
+		return
+	}
+	if h.storage != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		h.storage.Remove(ctx, keys)
+	} else {
+		removeKeysFromDisk(h.uploadDir, keys)
 	}
 }
 
 // DeleteMessage is the one delete path behind POST /api/messages/delete and
 // the "delete_message" WebSocket action.
 func (h *Hub) DeleteMessage(user *User, msgID int64) (map[string]interface{}, *sendError) {
-	convID, deletedAt, attachmentURL, e := DeleteMessage(msgID, user.Extension, GetDeleteWindowMinutes())
+	convID, deletedAt, attachmentURL, e := DeleteMessageByUser(msgID, user, GetDeleteWindowMinutes())
 	if e != nil {
 		return nil, e
 	}
@@ -269,7 +370,6 @@ func (h *Hub) DeleteMessage(user *User, msgID int64) (map[string]interface{}, *s
 		"event": "message_deleted",
 		"data":  data,
 	})
-	// Everyone in the conversation, the sender's other devices included.
 	h.BroadcastToConversation(convID, payload, "")
 	return data, nil
 }
@@ -284,6 +384,14 @@ func (c *Client) handleDeleteMessage(in *InMessage) {
 func (s *Server) HandleDeleteMessage(w http.ResponseWriter, r *http.Request, user *User) {
 	if r.Method != http.MethodPost {
 		writeJSONError(w, http.StatusMethodNotAllowed, "Invalid request method.")
+		return
+	}
+	if isReadOnlyUser(user) {
+		writeJSONError(w, http.StatusForbidden, "Read-only users cannot delete messages.")
+		return
+	}
+	if !s.allowUserAction("delete", user.Extension, 0.5, 10) {
+		writeJSONError(w, http.StatusTooManyRequests, "Too many requests.")
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 64*1024)

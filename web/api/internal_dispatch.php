@@ -62,16 +62,23 @@ try {
             $ext = preg_replace('/[^0-9]/', '', (string) ($payload['ext'] ?? ''));
             $data = is_array($payload['data'] ?? null) ? $payload['data'] : [];
             $pushAction = (string) ($data['action'] ?? '');
-            if ($ext === '' || !in_array($pushAction, ['incoming_call', 'voicemail'], true)) {
+            $allowedPushActions = ['incoming_call', 'voicemail', 'new_message', 'group_created', 'group_member_added'];
+            if ($ext === '' || !in_array($pushAction, $allowedPushActions, true)) {
                 http_response_code(400);
                 echo '{"ok":false,"error":"invalid_push"}';
                 exit;
             }
-            $allowedKeys = ['action', 'caller_id', 'caller_name', 'timestamp', 'title', 'body', 'caller', 'duration', 'new_count', 'text'];
+            $allowedKeys = [
+                'action', 'caller_id', 'caller_name', 'timestamp', 'title', 'body',
+                'caller', 'duration', 'new_count', 'text',
+                'conversation_id', 'sender_ext', 'sender_name', 'msg_id', 'msg_type',
+                'conversation_type', 'group_title', 'system_event', 'call_id', 'call_video',
+            ];
             $cleanData = [];
             foreach ($allowedKeys as $k) {
                 if (isset($data[$k]) && (is_string($data[$k]) || is_numeric($data[$k]))) {
-                    $cleanData[$k] = mb_substr((string) $data[$k], 0, 1000);
+                    $val = str_replace("\0", '', (string) $data[$k]);
+                    $cleanData[$k] = mb_substr($val, 0, 1000);
                 }
             }
             require_once __DIR__ . '/../src/services/push/PushService.php';

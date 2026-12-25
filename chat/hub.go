@@ -17,10 +17,15 @@ import (
 )
 
 const (
-	writeWait      = 10 * time.Second
-	pongWait       = 60 * time.Second
-	pingPeriod     = (pongWait * 9) / 10
-	maxMessageSize = 512 * 1024 // 512 KB for socket control frames
+	writeWait         = 10 * time.Second
+	pongWait          = 60 * time.Second
+	pingPeriod        = (pongWait * 9) / 10
+	maxMessageSize    = 32 * 1024 // 32 KB for socket control frames (messages max 16 KB)
+	maxChatWSPerExt   = 16
+	maxChatWSTotal    = 4096
+	maxLastSeenCount  = 4096
+	lastSeenRetention = 7 * 24 * time.Hour
+	wsRecheckInterval = 60 * time.Second
 )
 
 func hostWithoutPort(h string) string {
@@ -31,19 +36,49 @@ func hostWithoutPort(h string) string {
 	return strings.ToLower(strings.Trim(h, "[]"))
 }
 
+func portOfHost(h string) string {
+	h = strings.TrimSpace(h)
+	if _, port, err := net.SplitHostPort(h); err == nil {
+		return port
+	}
+	return ""
+}
+
 func isLoopbackHost(h string) bool {
 	host := hostWithoutPort(h)
 	return host == "localhost" || host == "127.0.0.1" || host == "::1"
 }
 
+// requestTargetHost extracts the authoritative target host. When Apache
+// mod_proxy_http appends to a client-supplied X-Forwarded-Host, the rightmost
+// entry is the proxy-added host; taking index 0 would trust attacker input.
 func requestTargetHost(r *http.Request) string {
-	if xfh := r.Header.Get("X-Forwarded-Host"); xfh != "" {
-		firstHost := strings.TrimSpace(strings.Split(xfh, ",")[0])
-		if firstHost != "" {
-			return firstHost
+	vals := r.Header.Values("X-Forwarded-Host")
+	for i := len(vals) - 1; i >= 0; i-- {
+		parts := strings.Split(vals[i], ",")
+		for j := len(parts) - 1; j >= 0; j-- {
+			if candidate := strings.TrimSpace(parts[j]); candidate != "" {
+				return candidate
+			}
 		}
 	}
 	return strings.TrimSpace(r.Host)
+}
+
+func requestTargetProto(r *http.Request) string {
+	vals := r.Header.Values("X-Forwarded-Proto")
+	for i := len(vals) - 1; i >= 0; i-- {
+		parts := strings.Split(vals[i], ",")
+		for j := len(parts) - 1; j >= 0; j-- {
+			if p := strings.ToLower(strings.TrimSpace(parts[j])); p == "http" || p == "https" {
+				return p
+			}
+		}
+	}
+	if r.TLS != nil {
+		return "https"
+	}
+	return ""
 }
 
 func parseHTTPOrigin(origin string) (*url.URL, bool) {
@@ -60,18 +95,68 @@ func parseHTTPOrigin(origin string) (*url.URL, bool) {
 	return u, true
 }
 
+func effectivePort(scheme, rawPort string) string {
+	if rawPort != "" {
+		return rawPort
+	}
+	if scheme == "https" {
+		return "443"
+	}
+	return "80"
+}
+
 func isSameHostOrigin(r *http.Request, origin string) bool {
+	return isSameHostOriginForDomain(r, origin, "")
+}
+
+func isSameHostOriginForDomain(r *http.Request, origin, portalDomain string) bool {
 	u, ok := parseHTTPOrigin(origin)
 	if !ok {
 		return false
 	}
-	originHost := hostWithoutPort(u.Host)
+	originBare := hostWithoutPort(u.Host)
 	targetHost := requestTargetHost(r)
 	targetBare := hostWithoutPort(targetHost)
-	if originHost == "" || targetBare == "" {
+	if originBare == "" || targetBare == "" || originBare != targetBare {
 		return false
 	}
-	return strings.EqualFold(u.Host, targetHost) || originHost == targetBare
+	// If a canonical non-loopback PortalDomain is configured, reject mismatched Host/X-Forwarded-Host.
+	if pd := strings.TrimSpace(portalDomain); pd != "" && !isLoopbackHost(pd) {
+		if !strings.EqualFold(targetBare, hostWithoutPort(pd)) {
+			return false
+		}
+	}
+	// Enforce scheme match when the proxy/server reports the external scheme.
+	targetProto := requestTargetProto(r)
+	if targetProto != "" && u.Scheme != targetProto {
+		return false
+	}
+	// Enforce port consistency: non-default Origin ports must match the target port.
+	originPort := u.Port()
+	targetPort := portOfHost(targetHost)
+	if targetPort != "" {
+		return effectivePort(u.Scheme, originPort) == targetPort
+	}
+	if originPort != "" {
+		return effectivePort(u.Scheme, originPort) == effectivePort(u.Scheme, "")
+	}
+	return true
+}
+
+func checkWebSocketOrigin(r *http.Request, portalDomain string) bool {
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	if origin == "" {
+		return true
+	}
+	u, ok := parseHTTPOrigin(origin)
+	if !ok {
+		return false
+	}
+	if isSameHostOriginForDomain(r, origin, portalDomain) {
+		return true
+	}
+	targetHost := requestTargetHost(r)
+	return isLoopbackHost(u.Host) && isLoopbackHost(targetHost)
 }
 
 var upgrader = websocket.Upgrader{
@@ -79,58 +164,125 @@ var upgrader = websocket.Upgrader{
 	WriteBufferSize: 1024,
 	// Allow native mobile clients (no Origin header), same-host origins, or loopback origins when target is loopback.
 	CheckOrigin: func(r *http.Request) bool {
-		origin := strings.TrimSpace(r.Header.Get("Origin"))
-		if origin == "" {
-			return true
-		}
-		u, ok := parseHTTPOrigin(origin)
-		if !ok {
-			return false
-		}
-		if isSameHostOrigin(r, origin) {
-			return true
-		}
-		targetHost := requestTargetHost(r)
-		return isLoopbackHost(u.Host) && isLoopbackHost(targetHost)
+		return checkWebSocketOrigin(r, "")
 	},
 }
 
+// tokenBucket implements a lightweight per-client/per-user rate limiter.
+type tokenBucket struct {
+	mu       sync.Mutex
+	tokens   float64
+	capacity float64
+	rate     float64 // tokens per second
+	last     time.Time
+}
+
+func newTokenBucket(ratePerSec float64, burst int) *tokenBucket {
+	return &tokenBucket{
+		tokens:   float64(burst),
+		capacity: float64(burst),
+		rate:     ratePerSec,
+		last:     time.Now(),
+	}
+}
+
+func (b *tokenBucket) allow(now time.Time) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.last.IsZero() {
+		b.last = now
+		b.tokens = b.capacity
+	}
+	elapsed := now.Sub(b.last).Seconds()
+	if elapsed > 0 {
+		b.tokens += elapsed * b.rate
+		if b.tokens > b.capacity {
+			b.tokens = b.capacity
+		}
+		b.last = now
+	}
+	if b.tokens < 1.0 {
+		return false
+	}
+	b.tokens -= 1.0
+	return true
+}
+
 type Client struct {
-	hub  *Hub
-	conn *websocket.Conn
-	user *User
-	send chan []byte
+	hub            *Hub
+	conn           *websocket.Conn
+	user           *User
+	send           chan []byte
+	tokenExpiresAt time.Time
+	tokenEpoch     int64
 	// active: the user is actually using this device (app in foreground /
 	// portal tab visible). An extension is online while any client is active.
 	// Guarded by hub.mu.
 	active bool
+
+	rlSetActive *tokenBucket
+	rlTyping    *tokenBucket
+	rlSend      *tokenBucket
+	rlRead      *tokenBucket
+	rlDelete    *tokenBucket
+}
+
+func (c *Client) initLimiters() {
+	if c.rlSetActive == nil {
+		c.rlSetActive = newTokenBucket(0.5, 3)
+	}
+	if c.rlTyping == nil {
+		c.rlTyping = newTokenBucket(2.0, 5)
+	}
+	if c.rlSend == nil {
+		c.rlSend = newTokenBucket(5.0, 10)
+	}
+	if c.rlRead == nil {
+		c.rlRead = newTokenBucket(5.0, 10)
+	}
+	if c.rlDelete == nil {
+		c.rlDelete = newTokenBucket(2.0, 5)
+	}
 }
 
 type Hub struct {
-	clients    map[string]map[*Client]bool // ext -> set of active clients
-	broadcast  chan []byte
-	register   chan *Client
-	unregister chan *Client
-	mu         sync.RWMutex
-	// For upload signature verification (uploads.go); set by main.go.
-	secretKey string
-	// Where the uploaded files are, to remove a deleted message's attachment; set by main.go.
-	uploadDir string
-	// Where chat files are kept (local folder or S3); set by main.go. Nil:
-	// the local uploadDir only.
-	storage *Storage
-	// When each extension last went offline (in memory, reset on restart).
-	lastSeen map[string]time.Time
+	clients         map[string]map[*Client]bool // ext -> set of active clients
+	totalClients    int
+	register        chan *Client
+	unregister      chan *Client
+	stop            chan struct{}
+	stopOnce        sync.Once
+	mu              sync.RWMutex
+	secretKey       string
+	uploadDir       string
+	storage         *Storage
+	lastSeen        map[string]time.Time
+	deliverMu       sync.Mutex
+	inFlightDeliver map[string]bool
 }
 
 func NewHub() *Hub {
 	return &Hub{
-		clients:    make(map[string]map[*Client]bool),
-		broadcast:  make(chan []byte),
-		register:   make(chan *Client),
-		unregister: make(chan *Client),
-		lastSeen:   make(map[string]time.Time),
+		clients:         make(map[string]map[*Client]bool),
+		register:        make(chan *Client, 64),
+		unregister:      make(chan *Client, 64),
+		stop:            make(chan struct{}),
+		lastSeen:        make(map[string]time.Time),
+		inFlightDeliver: make(map[string]bool),
 	}
+}
+
+// CanAcceptClient checks per-extension and global connection caps before upgrading a WebSocket.
+func (h *Hub) CanAcceptClient(ext string) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	if h.totalClients >= maxChatWSTotal {
+		return false
+	}
+	if len(h.clients[ext]) >= maxChatWSPerExt {
+		return false
+	}
+	return true
 }
 
 // activeLocked reports whether ext has an active client; caller holds h.mu.
@@ -150,6 +302,30 @@ func (h *Hub) lastSeenLocked(ext string) string {
 	return ""
 }
 
+func (h *Hub) setLastSeenLocked(ext string, now time.Time) {
+	if h.lastSeen == nil {
+		h.lastSeen = make(map[string]time.Time)
+	}
+	h.lastSeen[ext] = now
+	if len(h.lastSeen) > maxLastSeenCount {
+		cutoff := now.Add(-lastSeenRetention)
+		oldestExt := ""
+		var oldestTime time.Time
+		for e, t := range h.lastSeen {
+			if t.Before(cutoff) {
+				delete(h.lastSeen, e)
+				continue
+			}
+			if oldestExt == "" || t.Before(oldestTime) {
+				oldestExt, oldestTime = e, t
+			}
+		}
+		if len(h.lastSeen) > maxLastSeenCount && oldestExt != "" {
+			delete(h.lastSeen, oldestExt)
+		}
+	}
+}
+
 // SetActive changes a client's active state and announces presence changes.
 func (h *Hub) SetActive(c *Client, active bool) {
 	h.mu.Lock()
@@ -161,18 +337,99 @@ func (h *Hub) SetActive(c *Client, active bool) {
 	before := h.activeLocked(ext)
 	c.active = active
 	after := h.activeLocked(ext)
+	var presencePayload []byte
 	if before && !after {
-		h.lastSeen[ext] = time.Now()
+		h.setLastSeenLocked(ext, time.Now())
 	}
 	if before != after {
-		h.broadcastPresenceLocked(ext, after, h.lastSeenLocked(ext))
+		presencePayload = buildPresencePayload(ext, after, h.lastSeenLocked(ext))
+		h.broadcastToAllLocked(presencePayload)
 	}
 	h.mu.Unlock()
 }
 
+// RevokeUser forcefully closes every active WebSocket belonging to userID (and/or ext).
+func (h *Hub) RevokeUser(userID int, ext string) int {
+	var victims []*Client
+	h.mu.RLock()
+	for e, devMap := range h.clients {
+		if ext != "" && e == ext {
+			for c := range devMap {
+				victims = append(victims, c)
+			}
+			continue
+		}
+		if userID > 0 {
+			for c := range devMap {
+				if c.user != nil && c.user.ID == userID {
+					victims = append(victims, c)
+				}
+			}
+		}
+	}
+	h.mu.RUnlock()
+	for _, c := range victims {
+		if c.conn != nil {
+			_ = c.conn.WriteControl(
+				websocket.CloseMessage,
+				websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "session revoked"),
+				time.Now().Add(time.Second),
+			)
+			_ = c.conn.Close()
+		}
+	}
+	return len(victims)
+}
+
+// Shutdown closes all connected clients and stops Hub.Run cleanly.
+func (h *Hub) Shutdown() {
+	h.stopOnce.Do(func() {
+		close(h.stop)
+	})
+	var conns []*websocket.Conn
+	h.mu.Lock()
+	for ext, devMap := range h.clients {
+		for c := range devMap {
+			if c.conn != nil {
+				conns = append(conns, c.conn)
+			}
+			delete(devMap, c)
+			close(c.send)
+		}
+		delete(h.clients, ext)
+	}
+	h.totalClients = 0
+	h.mu.Unlock()
+	for _, conn := range conns {
+		_ = conn.WriteControl(
+			websocket.CloseMessage,
+			websocket.FormatCloseMessage(websocket.CloseGoingAway, "server shutting down"),
+			time.Now().Add(time.Second),
+		)
+		_ = conn.Close()
+	}
+}
+
 // deliverPending marks everything sent to ext so far as delivered (ext just
-// connected) and updates the senders' receipts.
+// connected) and updates the senders' receipts. Deduplicated per extension.
 func (h *Hub) deliverPending(ext string) {
+	h.deliverMu.Lock()
+	if h.inFlightDeliver == nil {
+		h.inFlightDeliver = make(map[string]bool)
+	}
+	if h.inFlightDeliver[ext] {
+		h.deliverMu.Unlock()
+		return
+	}
+	h.inFlightDeliver[ext] = true
+	h.deliverMu.Unlock()
+
+	defer func() {
+		h.deliverMu.Lock()
+		delete(h.inFlightDeliver, ext)
+		h.deliverMu.Unlock()
+	}()
+
 	convs, err := MarkAllDelivered(ext)
 	if err != nil {
 		log.Printf("[Hub] MarkAllDelivered(%s): %v", ext, err)
@@ -184,38 +441,57 @@ func (h *Hub) deliverPending(ext string) {
 }
 
 // PushReceipts sends every participant of convID up to which message id the
-// others have received and read ("receipts" event).
+// others have received and read ("receipts" event) in a single O(N) SQL query.
 func (h *Hub) PushReceipts(convID int) {
-	participants, err := GetParticipants(convID)
+	receipts, err := GetAllReceipts(convID)
 	if err != nil {
 		return
 	}
-	for _, ext := range participants {
-		readUpto, deliveredUpto, err := GetReceipts(convID, ext)
-		if err != nil {
-			continue
-		}
+	for ext, pair := range receipts {
 		msg, _ := json.Marshal(map[string]interface{}{
 			"event":           "receipts",
 			"conversation_id": convID,
-			"read_upto":       readUpto,
-			"delivered_upto":  deliveredUpto,
+			"read_upto":       pair[0],
+			"delivered_upto":  pair[1],
 		})
 		h.SendToExtension(ext, msg)
 	}
 }
 
+func buildPresencePayload(ext string, isOnline bool, lastSeen string) []byte {
+	payload := map[string]interface{}{
+		"event":     "presence",
+		"extension": ext,
+		"is_online": isOnline,
+	}
+	if lastSeen != "" {
+		payload["last_seen"] = lastSeen
+	}
+	msg, _ := json.Marshal(payload)
+	return msg
+}
+
 func (h *Hub) Run() {
 	for {
 		select {
+		case <-h.stop:
+			return
 		case client := <-h.register:
 			h.mu.Lock()
 			ext := client.user.Extension
+			if h.totalClients >= maxChatWSTotal || len(h.clients[ext]) >= maxChatWSPerExt {
+				h.mu.Unlock()
+				if client.conn != nil {
+					_ = client.conn.Close()
+				}
+				continue
+			}
 			before := h.activeLocked(ext)
 			if _, ok := h.clients[ext]; !ok {
 				h.clients[ext] = make(map[*Client]bool)
 			}
 			h.clients[ext][client] = true
+			h.totalClients++
 			after := h.activeLocked(ext)
 
 			var onlineExts []string
@@ -232,11 +508,10 @@ func (h *Hub) Run() {
 			}
 			remaining := len(h.clients[ext])
 			if !before && after {
-				h.broadcastPresenceLocked(ext, true, "")
+				h.broadcastToAllLocked(buildPresencePayload(ext, true, ""))
 			}
+			h.mu.Unlock()
 
-			// Sent even when the list is empty: the client uses the snapshot as
-			// the full list and clears the old "online" entries it holds.
 			if onlineExts == nil {
 				onlineExts = []string{}
 			}
@@ -245,14 +520,18 @@ func (h *Hub) Run() {
 				"extensions": onlineExts,
 				"last_seen":  seenMap,
 			})
-			select {
-			case client.send <- snapshotMsg:
-			default:
+			h.mu.RLock()
+			if _, stillPresent := h.clients[ext][client]; stillPresent {
+				select {
+				case client.send <- snapshotMsg:
+				default:
+				}
 			}
-			h.mu.Unlock()
+			h.mu.RUnlock()
+
 			log.Printf("[WS] Client connected: %s (%s) [Total devices for ext: %d]",
 				client.user.FullName, ext, remaining)
-			go h.deliverPending(ext)
+			goSafe("deliverPending", func() { h.deliverPending(ext) })
 
 		case client := <-h.unregister:
 			h.mu.Lock()
@@ -261,14 +540,17 @@ func (h *Hub) Run() {
 				if _, ok := clients[client]; ok {
 					before := h.activeLocked(ext)
 					delete(clients, client)
+					if h.totalClients > 0 {
+						h.totalClients--
+					}
 					close(client.send)
 					if len(clients) == 0 {
 						delete(h.clients, ext)
 						log.Printf("[WS] All devices disconnected for ext: %s", ext)
 					}
 					if before && !h.activeLocked(ext) {
-						h.lastSeen[ext] = time.Now()
-						h.broadcastPresenceLocked(ext, false, h.lastSeenLocked(ext))
+						h.setLastSeenLocked(ext, time.Now())
+						h.broadcastToAllLocked(buildPresencePayload(ext, false, h.lastSeenLocked(ext)))
 					}
 				}
 			}
@@ -293,19 +575,6 @@ func (h *Hub) GetOnlineExtensions() []string {
 		}
 	}
 	return list
-}
-
-func (h *Hub) broadcastPresenceLocked(ext string, isOnline bool, lastSeen string) {
-	payload := map[string]interface{}{
-		"event":     "presence",
-		"extension": ext,
-		"is_online": isOnline,
-	}
-	if lastSeen != "" {
-		payload["last_seen"] = lastSeen
-	}
-	msg, _ := json.Marshal(payload)
-	h.broadcastToAllLocked(msg)
 }
 
 func (h *Hub) BroadcastToAll(msg []byte) {
@@ -374,16 +643,48 @@ type InMessage struct {
 	Active         *bool  `json:"active"`
 }
 
+func (c *Client) sessionStillValid(now time.Time) bool {
+	if !c.tokenExpiresAt.IsZero() && !now.Before(c.tokenExpiresAt) {
+		return false
+	}
+	if db == nil || c.user == nil || c.user.ID <= 0 {
+		return true
+	}
+	u, err := GetUserByID(c.user.ID)
+	if err != nil || u == nil {
+		return false
+	}
+	if u.TokenEpoch != c.tokenEpoch || u.Extension != c.user.Extension || u.Role != c.user.Role {
+		return false
+	}
+	return true
+}
+
 func (c *Client) readPump() {
+	c.initLimiters()
 	defer func() {
-		c.hub.unregister <- c
+		select {
+		case c.hub.unregister <- c:
+		case <-c.hub.stop:
+		}
 		c.conn.Close()
 	}()
 
 	c.conn.SetReadLimit(maxMessageSize)
 	_ = c.conn.SetReadDeadline(time.Now().Add(pongWait))
+	lastRecheck := time.Now()
 	c.conn.SetPongHandler(func(string) error {
-		_ = c.conn.SetReadDeadline(time.Now().Add(pongWait))
+		now := time.Now()
+		if !c.tokenExpiresAt.IsZero() && !now.Before(c.tokenExpiresAt) {
+			return errors.New("token expired")
+		}
+		if now.Sub(lastRecheck) >= wsRecheckInterval {
+			lastRecheck = now
+			if !c.sessionStillValid(now) {
+				return errors.New("session revoked")
+			}
+		}
+		_ = c.conn.SetReadDeadline(now.Add(pongWait))
 		return nil
 	})
 
@@ -394,6 +695,17 @@ func (c *Client) readPump() {
 				log.Printf("[WS] Read error for %s: %v", c.user.Extension, err)
 			}
 			break
+		}
+
+		now := time.Now()
+		if !c.tokenExpiresAt.IsZero() && !now.Before(c.tokenExpiresAt) {
+			break
+		}
+		if now.Sub(lastRecheck) >= wsRecheckInterval {
+			lastRecheck = now
+			if !c.sessionStillValid(now) {
+				break
+			}
 		}
 
 		var in InMessage
@@ -407,19 +719,31 @@ func (c *Client) readPump() {
 			c.sendPong()
 
 		case "send_message":
+			if isReadOnlyUser(c.user) || !c.rlSend.allow(now) {
+				continue
+			}
 			c.handleSendMessage(&in)
 
 		case "typing":
+			if isReadOnlyUser(c.user) || !c.rlTyping.allow(now) {
+				continue
+			}
 			c.handleTyping(&in)
 
 		case "mark_read":
+			if isReadOnlyUser(c.user) || !c.rlRead.allow(now) {
+				continue
+			}
 			c.handleMarkRead(&in)
 
 		case "delete_message":
+			if isReadOnlyUser(c.user) || !c.rlDelete.allow(now) {
+				continue
+			}
 			c.handleDeleteMessage(&in)
 
 		case "set_active":
-			if in.Active != nil {
+			if in.Active != nil && c.rlSetActive.allow(now) {
 				c.hub.SetActive(c, *in.Active)
 			}
 		}
@@ -443,12 +767,29 @@ type sendError struct {
 
 func (e *sendError) Error() string { return e.msg }
 
+func sanitizeMimeType(raw string) string {
+	raw = strings.TrimSpace(stripNUL(raw))
+	if len(raw) > 100 {
+		raw = raw[:100]
+	}
+	var b strings.Builder
+	for i := 0; i < len(raw); i++ {
+		c := raw[i]
+		if c >= 0x20 && c < 0x7f && c != '\r' && c != '\n' {
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
+}
+
 // SendMessage checks, stores and delivers a message from user: live over the
 // WebSocket to every participant's devices, as a push notification to the
-// other participants, then the receipts. It is the one send path behind both
-// POST /api/messages and the "send_message" WebSocket action. The returned
-// message is the sender's view (is_me, status "sent").
+// other participants, then the receipts.
 func (h *Hub) SendMessage(user *User, in *InMessage) (*Message, *sendError) {
+	if isReadOnlyUser(user) {
+		return nil, &sendError{http.StatusForbidden, "Read-only users cannot send messages."}
+	}
+
 	msgType := in.MsgType
 	if msgType == "" {
 		msgType = "text"
@@ -459,9 +800,9 @@ func (h *Hub) SendMessage(user *User, in *InMessage) (*Message, *sendError) {
 		return nil, &sendError{http.StatusBadRequest, "Invalid message type."}
 	}
 
-	textMsg := in.Message
+	textMsg := stripNUL(in.Message)
 	if textMsg == "" && in.Content != "" {
-		textMsg = in.Content
+		textMsg = stripNUL(in.Content)
 	}
 	if len(textMsg) > 16384 {
 		return nil, &sendError{http.StatusBadRequest, "Message is too long (max 16 KB)."}
@@ -469,15 +810,44 @@ func (h *Hub) SendMessage(user *User, in *InMessage) (*Message, *sendError) {
 	if msgType == "text" && strings.TrimSpace(textMsg) == "" && in.AttachmentURL == "" {
 		return nil, &sendError{http.StatusBadRequest, "Message cannot be empty."}
 	}
+	if msgType != "text" && strings.TrimSpace(in.AttachmentURL) == "" {
+		return nil, &sendError{http.StatusBadRequest, "Attachment is required for media messages."}
+	}
 
-	// CH-4: attachment_url may only be one of our own media paths and the sender's own upload
-	if in.AttachmentURL != "" {
-		if !validMediaURL(in.AttachmentURL) {
+	// CH-4: attachment_url may only be one of our own message media paths (images/ or docs/)
+	// uploaded by the sender; avatars/ and thumbs/ cannot be attached as message files.
+	attachmentURL := strings.TrimSpace(in.AttachmentURL)
+	fileName := ""
+	fileSize := 0
+	mimeType := ""
+	if attachmentURL != "" {
+		if !validMediaURL(attachmentURL) {
 			return nil, &sendError{http.StatusBadRequest, "Invalid attachment_url format."}
 		}
-		if !attachmentOwnedBy(h.secretKey, in.AttachmentURL, user.Extension) {
+		key := canonicalMediaKey(attachmentURL)
+		dir := strings.SplitN(key, "/", 2)[0]
+		if dir != "images" && dir != "docs" {
+			return nil, &sendError{http.StatusBadRequest, "Invalid attachment directory."}
+		}
+		if msgType == "image" && dir != "images" {
+			return nil, &sendError{http.StatusBadRequest, "Image messages must reference an uploaded image."}
+		}
+		if (msgType == "file" || msgType == "audio") && dir != "docs" {
+			return nil, &sendError{http.StatusBadRequest, "File or audio messages must reference an uploaded document or audio file."}
+		}
+		if !attachmentOwnedBy(h.secretKey, attachmentURL, user.Extension) {
 			return nil, &sendError{http.StatusForbidden, "You may not attach this file."}
 		}
+		attachmentURL = "/chat/media/" + key
+		fileName = clipRunes(sanitizeUploadFilename(stripNUL(in.FileName)), 250)
+		if in.FileSize > 0 {
+			if in.FileSize > 25*1024*1024 {
+				fileSize = 25 * 1024 * 1024
+			} else {
+				fileSize = in.FileSize
+			}
+		}
+		mimeType = sanitizeMimeType(in.MimeType)
 	}
 
 	convID := in.ConversationID
@@ -498,13 +868,16 @@ func (h *Hub) SendMessage(user *User, in *InMessage) (*Message, *sendError) {
 		return nil, &sendError{http.StatusBadRequest, "conversation_id or target_ext is required."}
 	}
 
-	// CH-2: participant check (prevents IDOR)
+	// CH-2: participant check (re-verified atomically inside SaveMessage tx)
 	if isPart, err := IsParticipant(convID, user.Extension); err != nil || !isPart {
 		return nil, &sendError{http.StatusForbidden, "You may not send messages to this conversation."}
 	}
 
-	saved, err := SaveMessage(convID, user.Extension, msgType, textMsg, in.AttachmentURL, in.FileName, in.FileSize, in.MimeType)
+	saved, err := SaveMessage(convID, user.Extension, msgType, textMsg, attachmentURL, fileName, fileSize, mimeType)
 	if err != nil {
+		if errors.Is(err, errNotParticipant) {
+			return nil, &sendError{http.StatusForbidden, "You may not send messages to this conversation."}
+		}
 		log.Printf("[Hub] message not saved (conversation %d): %v", convID, err)
 		return nil, &sendError{http.StatusInternalServerError, "The message could not be saved."}
 	}
@@ -595,8 +968,6 @@ func (c *Client) handleTyping(in *InMessage) {
 	if in.ConversationID <= 0 {
 		return
 	}
-	// Same participant check as every other action: otherwise anyone could
-	// send typing events into conversations they do not belong to.
 	if isPart, _ := IsParticipant(in.ConversationID, c.user.Extension); !isPart {
 		return
 	}
@@ -623,14 +994,17 @@ func (c *Client) handleMarkRead(in *InMessage) {
 	if !isPart {
 		return
 	}
-	_ = MarkConversationAsRead(in.ConversationID, c.user.Extension, in.LastMessageID)
+	clampedID, err := MarkConversationAsRead(in.ConversationID, c.user.Extension, in.LastMessageID)
+	if err != nil {
+		return
+	}
 
 	participants, _ := GetParticipants(in.ConversationID)
 	out, _ := json.Marshal(map[string]interface{}{
 		"event":           "messages_read",
 		"conversation_id": in.ConversationID,
 		"reader_ext":      c.user.Extension,
-		"last_message_id": in.LastMessageID,
+		"last_message_id": clampedID,
 	})
 	for _, ext := range participants {
 		if ext != c.user.Extension {

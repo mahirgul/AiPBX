@@ -23,30 +23,34 @@ func main() {
 		log.Fatalf("[DB] Failed to connect: %v", err)
 	}
 
-	_ = os.MkdirAll(cfg.UploadDir+"/images", 0755)
-	_ = os.MkdirAll(cfg.UploadDir+"/thumbs", 0755)
-	_ = os.MkdirAll(cfg.UploadDir+"/docs", 0755)
-	_ = os.MkdirAll(cfg.UploadDir+"/avatars", 0755)
+	setPushSecret(cfg.SecretKey)
+
+	for _, sub := range []string{"images", "thumbs", "docs", "avatars"} {
+		if err := os.MkdirAll(cfg.UploadDir+"/"+sub, 0750); err != nil {
+			log.Printf("[Storage] Could not ensure upload directory %s/%s: %v", cfg.UploadDir, sub, err)
+		}
+	}
 
 	hub := NewHub()
 	hub.secretKey = cfg.SecretKey
 	hub.uploadDir = cfg.UploadDir
 	storage := NewStorage(cfg.UploadDir, cfg.SettingsKey)
 	hub.storage = storage
-	go hub.Run()
+	goSafe("hub.Run", hub.Run)
+
 	ldapCtx, ldapCancel := context.WithCancel(context.Background())
 	ldapDone := make(chan struct{})
-	go func() {
+	goSafe("RunLdapDirectory", func() {
 		defer close(ldapDone)
 		RunLdapDirectory(ldapCtx, db, cfg.SettingsKey)
-	}()
+	})
 
 	server := NewServer(cfg, hub)
 	server.storage = storage
 
 	mux := http.NewServeMux()
 
-	registerRoutes := func(prefix string) {
+	registerPublicRoutes := func(prefix string) {
 		mux.HandleFunc(prefix+"/ws", server.HandleWS)
 
 		mux.HandleFunc(prefix+"/api/me", server.authMiddleware(server.HandleMe))
@@ -71,45 +75,53 @@ func main() {
 		mux.HandleFunc(prefix+"/api/conversations/group/delete", server.authMiddleware(server.HandleDeleteGroup))
 
 		mux.HandleFunc(prefix+"/api/messages", server.authMiddleware(func(w http.ResponseWriter, r *http.Request, user *User) {
-			if r.Method == http.MethodPost {
+			switch r.Method {
+			case http.MethodPost:
 				server.HandleSendMessage(w, r, user)
-			} else {
+			case http.MethodGet, http.MethodHead:
 				server.HandleGetMessages(w, r, user)
+			default:
+				writeJSONError(w, http.StatusMethodNotAllowed, "Invalid request method.")
 			}
 		}))
 		mux.HandleFunc(prefix+"/api/messages/delete", server.authMiddleware(server.HandleDeleteMessage))
 		mux.HandleFunc(prefix+"/api/read", server.authMiddleware(server.HandleMarkRead))
 		mux.HandleFunc(prefix+"/api/upload", server.authMiddleware(server.HandleUpload))
 		mux.HandleFunc(prefix+"/media/", server.authMiddleware(server.HandleMedia))
+		mux.HandleFunc(prefix+"/api/browser-notices", server.handleBrowserNoticePoll)
 		mux.HandleFunc(prefix+"/health", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"status":"ok","service":"aipbx-chat"}`))
 		})
-		mux.HandleFunc(prefix+"/api/internal/presence", server.HandleInternalPresence)
-		mux.HandleFunc(prefix+"/api/internal/notify", server.HandleInternalNotify)
-		mux.HandleFunc(prefix+"/api/browser-notices", server.handleBrowserNoticePoll)
-		mux.HandleFunc(prefix+"/api/internal/browser-call-notices", server.handleInternalBrowserCallNotices)
-		mux.HandleFunc(prefix+"/api/internal/cc-live", server.handleCcLiveSignal)
-		mux.HandleFunc(prefix+"/api/internal/call/ended", server.HandleInternalCallEnded)
-		mux.HandleFunc(prefix+"/api/internal/files", server.HandlePbxFiles)
-		mux.HandleFunc(prefix+"/api/internal/storage/test", server.HandleStorageTest)
-		mux.HandleFunc(prefix+"/api/internal/storage/migrate", server.HandleStorageMigrate)
-		mux.HandleFunc(prefix+"/api/internal/storage/status", server.HandleStorageStatus)
 	}
 
-	// Register with and without /chat prefix for seamless reverse proxying
-	registerRoutes("")
-	registerRoutes("/chat")
+	// Public routes registered with and without /chat prefix for reverse proxying.
+	registerPublicRoutes("")
+	registerPublicRoutes("/chat")
 
+	// Loopback-only internal endpoints registered ONLY without /chat prefix so
+	// Apache /chat/api/ proxies can never accidentally reach them.
+	mux.HandleFunc("/api/internal/presence", server.HandleInternalPresence)
+	mux.HandleFunc("/api/internal/notify", server.HandleInternalNotify)
+	mux.HandleFunc("/api/internal/revoke-user", server.HandleInternalRevokeUser)
+	mux.HandleFunc("/api/internal/browser-call-notices", server.handleInternalBrowserCallNotices)
+	mux.HandleFunc("/api/internal/cc-live", server.handleCcLiveSignal)
+	mux.HandleFunc("/api/internal/call/ended", server.HandleInternalCallEnded)
+	mux.HandleFunc("/api/internal/files", server.HandlePbxFiles)
+	mux.HandleFunc("/api/internal/storage/test", server.HandleStorageTest)
+	mux.HandleFunc("/api/internal/storage/migrate", server.HandleStorageMigrate)
+	mux.HandleFunc("/api/internal/storage/status", server.HandleStorageStatus)
+
+	// Tight server-wide defaults; large media upload/download handlers extend
+	// per-request deadlines via http.ResponseController.
 	httpServer := &http.Server{
-		Addr:    "127.0.0.1:" + cfg.Port,
-		Handler: mux,
-		// A 25 MB file on a slow line takes minutes: the old 30 s cut it off. The
-		// header timeout is what stops a client that sends nothing.
-		ReadHeaderTimeout: 15 * time.Second,
-		ReadTimeout:       15 * time.Minute,
-		WriteTimeout:      15 * time.Minute,
-		IdleTimeout:       2 * time.Minute,
+		Addr:              "127.0.0.1:" + cfg.Port,
+		Handler:           mux,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    64 << 10,
 	}
 
 	stop := make(chan os.Signal, 1)
@@ -127,11 +139,15 @@ func main() {
 
 	ldapCancel()
 	<-ldapDone
+	storage.CancelMigration()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
 	_ = httpServer.Shutdown(ctx)
+	hub.Shutdown()
+	stopPushWorkers(ctx)
+	stopAuthCacheSweep()
 	if db != nil {
 		_ = db.Close()
 	}

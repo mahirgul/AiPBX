@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/xml"
@@ -13,6 +12,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -22,6 +22,11 @@ import (
 // on 127.0.0.1 while production strictly blocks loopback/IMDS/link-local SSRF.
 var allowLoopbackS3ForTests bool
 
+var (
+	s3BucketRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]{0,61}[a-z0-9])?$`)
+	s3RegionRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
+)
+
 var blockedS3Prefixes = []netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/8"),
 	netip.MustParsePrefix("100.64.0.0/10"),
@@ -29,6 +34,12 @@ var blockedS3Prefixes = []netip.Prefix{
 	netip.MustParsePrefix("224.0.0.0/4"),
 	netip.MustParsePrefix("240.0.0.0/4"),
 	netip.MustParsePrefix("::/128"),
+	netip.MustParsePrefix("::/96"),           // IPv4-compatible IPv6
+	netip.MustParsePrefix("::ffff:0:0:0/96"), // IPv4-translated / mapped space
+	netip.MustParsePrefix("64:ff9b::/96"),    // NAT64 well-known prefix
+	netip.MustParsePrefix("64:ff9b:1::/48"),  // NAT64 local-use prefix
+	netip.MustParsePrefix("2001::/32"),       // Teredo tunneling
+	netip.MustParsePrefix("2002::/16"),       // 6to4 tunneling
 	netip.MustParsePrefix("fe80::/10"),
 	netip.MustParsePrefix("ff00::/8"),
 	netip.MustParsePrefix("fd00:ec2::/32"),
@@ -70,6 +81,30 @@ func validateS3EndpointHost(host string) error {
 		}
 	}
 	return nil
+}
+
+func isPrivateS3Host(host string) bool {
+	h := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	addr, err := netip.ParseAddr(h)
+	if err != nil {
+		return false
+	}
+	addr = addr.Unmap()
+	return addr.IsPrivate()
+}
+
+func validS3Prefix(prefix string) bool {
+	for _, r := range prefix {
+		if r < 0x20 || r == 0x7f || r == '\\' {
+			return false
+		}
+	}
+	for _, part := range strings.Split(strings.Trim(prefix, "/"), "/") {
+		if part == ".." || part == "." {
+			return false
+		}
+	}
+	return true
 }
 
 func safeS3DialContext(ctx context.Context, network, address string) (net.Conn, error) {
@@ -129,8 +164,13 @@ type S3Store struct {
 
 func NewS3Store(cfg S3Config) (*S3Store, error) {
 	cfg.Endpoint = strings.TrimRight(strings.TrimSpace(cfg.Endpoint), "/")
+	cfg.Region = strings.TrimSpace(cfg.Region)
+	cfg.Bucket = strings.TrimSpace(cfg.Bucket)
 	if cfg.Region == "" {
 		cfg.Region = "us-east-1"
+	}
+	if !s3RegionRe.MatchString(cfg.Region) {
+		return nil, fmt.Errorf("invalid S3 region %q", cfg.Region)
 	}
 	if cfg.Endpoint == "" {
 		cfg.Endpoint = "https://s3." + cfg.Region + ".amazonaws.com"
@@ -142,8 +182,17 @@ func NewS3Store(cfg S3Config) (*S3Store, error) {
 	if err := validateS3EndpointHost(u.Hostname()); err != nil {
 		return nil, err
 	}
+	if u.Scheme == "http" && !allowLoopbackS3ForTests && !isPrivateS3Host(u.Hostname()) {
+		return nil, fmt.Errorf("S3 endpoint %q must use https", cfg.Endpoint)
+	}
 	if cfg.Bucket == "" || cfg.AccessKey == "" || cfg.SecretKey == "" {
 		return nil, errors.New("S3 bucket, access key and secret key are required")
+	}
+	if !s3BucketRe.MatchString(cfg.Bucket) || strings.Contains(cfg.Bucket, "..") {
+		return nil, fmt.Errorf("invalid S3 bucket name %q", cfg.Bucket)
+	}
+	if !validS3Prefix(cfg.Prefix) {
+		return nil, fmt.Errorf("invalid S3 key prefix %q", cfg.Prefix)
 	}
 	if p := strings.Trim(cfg.Prefix, "/"); p != "" {
 		cfg.Prefix = p + "/"
@@ -159,6 +208,7 @@ func NewS3Store(cfg S3Config) (*S3Store, error) {
 			Transport: &http.Transport{
 				Proxy:                 nil,
 				DialContext:           safeS3DialContext,
+				TLSHandshakeTimeout:   10 * time.Second,
 				ResponseHeaderTimeout: 30 * time.Second,
 				IdleConnTimeout:       90 * time.Second,
 				MaxIdleConnsPerHost:   8,
@@ -169,6 +219,13 @@ func NewS3Store(cfg S3Config) (*S3Store, error) {
 }
 
 func (s *S3Store) Name() string { return "s3" }
+
+// CloseIdleConnections releases idle keep-alive sockets when a store is retired.
+func (s *S3Store) CloseIdleConnections() {
+	if s != nil && s.client != nil {
+		s.client.CloseIdleConnections()
+	}
+}
 
 // objectURL is the URL of one object (key without the prefix).
 func (s *S3Store) objectURL(key string) *url.URL {
@@ -214,6 +271,7 @@ func (s *S3Store) Put(ctx context.Context, key string, r io.Reader, size int64, 
 	if resp.StatusCode/100 != 2 {
 		return s3Error(resp)
 	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 	return nil
 }
 
@@ -223,7 +281,8 @@ func (s *S3Store) Get(ctx context.Context, key string) (io.ReadCloser, int64, er
 		return nil, 0, err
 	}
 	if resp.StatusCode == http.StatusNotFound {
-		resp.Body.Close()
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		_ = resp.Body.Close()
 		return nil, 0, ErrNotFound
 	}
 	if resp.StatusCode/100 != 2 {
@@ -239,7 +298,7 @@ func (s *S3Store) Size(ctx context.Context, key string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound {
 		return 0, ErrNotFound
 	}
@@ -259,6 +318,7 @@ func (s *S3Store) Delete(ctx context.Context, key string) error {
 	if resp.StatusCode/100 != 2 && resp.StatusCode != http.StatusNotFound {
 		return s3Error(resp)
 	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 	return nil
 }
 
@@ -307,12 +367,6 @@ func (s *S3Store) sign(req *http.Request, payloadHash string, t time.Time) {
 
 	req.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential="+s.cfg.AccessKey+"/"+scope+
 		", SignedHeaders="+signedHeaders+", Signature="+signature)
-}
-
-func hmacSHA256(key []byte, data string) []byte {
-	m := hmac.New(sha256.New, key)
-	m.Write([]byte(data))
-	return m.Sum(nil)
 }
 
 // s3EscapePath encodes an object key the way SigV4 expects: every byte

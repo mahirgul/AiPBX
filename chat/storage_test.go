@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"image"
+	"image/png"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -17,8 +18,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/disintegration/imaging"
 )
 
 // The example from the AWS documentation ("Example: GET Object",
@@ -314,14 +313,14 @@ func TestInternalStorageEndpointsNeedTokenAndDirectCall(t *testing.T) {
 func uploadPNG(t *testing.T, srv *Server) map[string]interface{} {
 	t.Helper()
 	img := image.NewRGBA(image.Rect(0, 0, 600, 400))
-	var png bytes.Buffer
-	if err := imaging.Encode(&png, img, imaging.PNG); err != nil {
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
 		t.Fatal(err)
 	}
 	body := &bytes.Buffer{}
 	mw := multipart.NewWriter(body)
 	part, _ := mw.CreateFormFile("file", "photo.png")
-	_, _ = part.Write(png.Bytes())
+	_, _ = part.Write(buf.Bytes())
 	_ = mw.Close()
 	req := httptest.NewRequest(http.MethodPost, "/api/upload", body)
 	req.Header.Set("Content-Type", mw.FormDataContentType())

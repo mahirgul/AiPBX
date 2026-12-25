@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/hmac"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -15,7 +14,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"time"
 )
 
@@ -26,24 +24,8 @@ import (
 // internal token (an HMAC of the chat secret); requests through the Apache
 // proxy are refused.
 
-func internalToken(secret string) string {
-	return hex.EncodeToString(hmacSHA256([]byte(secret), "chat-internal:storage"))
-}
-
-// localInternalRequest: a direct connection from this machine, not through
-// the Apache reverse proxy (which connects from 127.0.0.1 too but adds
-// X-Forwarded-For).
-func localInternalRequest(r *http.Request) bool {
-	if r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("X-Forwarded-Host") != "" {
-		return false
-	}
-	return strings.HasPrefix(r.RemoteAddr, "127.0.0.1:") || strings.HasPrefix(r.RemoteAddr, "[::1]:")
-}
-
 func (s *Server) internalStorageAllowed(w http.ResponseWriter, r *http.Request) bool {
-	tok := r.Header.Get("X-AiPBX-Internal")
-	if !localInternalRequest(r) || s.cfg == nil || s.cfg.SecretKey == "" ||
-		!hmac.Equal([]byte(tok), []byte(internalToken(s.cfg.SecretKey))) {
+	if !s.internalRequestAllowedForScope(r, "storage") {
 		writeJSONError(w, http.StatusForbidden, "Access denied.")
 		return false
 	}
@@ -59,6 +41,7 @@ func (s *Server) HandleStorageTest(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusMethodNotAllowed, "POST only.")
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, 16384)
 	var in struct {
 		Endpoint  string `json:"endpoint"`
 		Region    string `json:"region"`
@@ -68,13 +51,16 @@ func (s *Server) HandleStorageTest(w http.ResponseWriter, r *http.Request) {
 		SecretKey string `json:"secret_key"`
 		PathStyle bool   `json:"path_style"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 16384)).Decode(&in); err != nil {
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "Invalid JSON.")
 		return
 	}
-	store, err := NewS3Store(S3Config{Endpoint: in.Endpoint, Region: in.Region, Bucket: in.Bucket, Prefix: in.Prefix,
-		AccessKey: in.AccessKey, SecretKey: in.SecretKey, PathStyle: in.PathStyle})
+	store, err := NewS3Store(S3Config{
+		Endpoint: in.Endpoint, Region: in.Region, Bucket: in.Bucket, Prefix: in.Prefix,
+		AccessKey: in.AccessKey, SecretKey: in.SecretKey, PathStyle: in.PathStyle,
+	})
 	if err == nil {
+		defer store.CloseIdleConnections()
 		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 		defer cancel()
 		err = testStore(ctx, store)
@@ -89,7 +75,9 @@ func (s *Server) HandleStorageTest(w http.ResponseWriter, r *http.Request) {
 // testStore writes, reads back and deletes a small object.
 func testStore(ctx context.Context, store Store) error {
 	rnd := make([]byte, 8)
-	_, _ = rand.Read(rnd)
+	if _, err := rand.Read(rnd); err != nil {
+		return fmt.Errorf("random token: %w", err)
+	}
 	key := "aipbx-connection-test-" + hex.EncodeToString(rnd) + ".txt"
 	body := []byte("AiPBX storage test " + time.Now().UTC().Format(time.RFC3339))
 	if err := store.Put(ctx, key, bytes.NewReader(body), int64(len(body)), "text/plain"); err != nil {
@@ -100,7 +88,7 @@ func testStore(ctx context.Context, store Store) error {
 		return fmt.Errorf("download: %w", err)
 	}
 	got, err := io.ReadAll(io.LimitReader(rc, 4096))
-	rc.Close()
+	_ = rc.Close()
 	if err != nil {
 		return fmt.Errorf("download: %w", err)
 	}
@@ -147,41 +135,89 @@ func (st *Storage) localFiles() ([]string, error) {
 	return keys, nil
 }
 
+// localFileCount counts regular media files without allocating/sorting a full key slice.
+func (st *Storage) localFileCount() (int, error) {
+	total := 0
+	for dir := range mediaDirs {
+		entries, err := os.ReadDir(filepath.Join(st.Local.dir, dir))
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return 0, err
+		}
+		for _, e := range entries {
+			if e.Type().IsRegular() && validMediaKey(dir+"/"+e.Name()) {
+				total++
+			}
+		}
+	}
+	return total, nil
+}
+
 // StartMigration moves the local files into the bucket in the background.
 // Each file is removed from the disk only once the bucket holds it with the
 // same size; a failed file stays on the disk (and is still served from there).
 func (st *Storage) StartMigration() (migrationState, error) {
-	st.mu.Lock()
-	dst, _ := st.storesLocked()
+	st.invalidateCache()
+	dst, _ := st.stores()
 	if dst == Store(st.Local) {
-		state := st.migration
-		st.mu.Unlock()
-		return state, errors.New("S3 storage is not active")
+		return st.Status(), errors.New("S3 storage is not active")
 	}
+
+	st.migMu.Lock()
 	if st.migration.Running {
 		state := st.migration
-		st.mu.Unlock()
+		st.migMu.Unlock()
 		return state, nil
 	}
+	st.migMu.Unlock()
+
 	keys, err := st.localFiles()
 	if err != nil {
-		state := st.migration
-		st.mu.Unlock()
-		return state, err
+		return st.Status(), err
 	}
-	st.migration = migrationState{Running: true, Total: len(keys), Started: time.Now().UTC().Format(time.RFC3339)}
-	state := st.migration
-	st.mu.Unlock()
 
-	go st.migrate(dst, keys)
+	st.migMu.Lock()
+	if st.migration.Running {
+		state := st.migration
+		st.migMu.Unlock()
+		return state, nil
+	}
+	if cur := st.Primary(); cur != dst {
+		state := st.migration
+		st.migMu.Unlock()
+		return state, errors.New("S3 storage changed during startup")
+	}
+	migCtx, cancel := context.WithCancel(context.Background())
+	st.migCancel = cancel
+	st.migration = migrationState{
+		Running: true,
+		Total:   len(keys),
+		Started: time.Now().UTC().Format(time.RFC3339),
+	}
+	state := st.migration
+	st.migWG.Add(1)
+	st.migMu.Unlock()
+
+	goSafe("storage.migrate", func() {
+		defer st.migWG.Done()
+		defer cancel()
+		st.migrate(migCtx, dst, keys)
+	})
 	return state, nil
 }
 
-func (st *Storage) migrate(dst Store, keys []string) {
-	ctx := context.Background()
+func (st *Storage) migrate(ctx context.Context, dst Store, keys []string) {
 	for _, key := range keys {
+		if ctx.Err() != nil {
+			break
+		}
 		n, err := st.moveOne(ctx, dst, key)
-		st.mu.Lock()
+		if errors.Is(err, context.Canceled) {
+			break
+		}
+		st.migMu.Lock()
 		if err != nil {
 			st.migration.Failed++
 			st.migration.LastError = key + ": " + err.Error()
@@ -189,20 +225,28 @@ func (st *Storage) migrate(dst Store, keys []string) {
 			st.migration.Moved++
 			st.migration.Bytes += n
 		}
-		st.mu.Unlock()
+		st.migMu.Unlock()
 		if err != nil {
 			log.Printf("[Storage] Could not move %s to S3: %v", key, err)
 		}
 	}
-	st.mu.Lock()
+	st.migMu.Lock()
 	st.migration.Running = false
 	st.migration.Finished = time.Now().UTC().Format(time.RFC3339)
+	st.migCancel = nil
 	done := st.migration
-	st.mu.Unlock()
+	st.migMu.Unlock()
 	log.Printf("[Storage] Moving files to S3 finished: %d moved, %d failed", done.Moved, done.Failed)
 }
 
 func (st *Storage) moveOne(ctx context.Context, dst Store, key string) (int64, error) {
+	lk := st.keyLock(key)
+	lk.Lock()
+	defer lk.Unlock()
+
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
 	f, size, err := st.Local.Get(ctx, key)
 	if errors.Is(err, ErrNotFound) {
 		return 0, nil // deleted meanwhile
@@ -210,28 +254,47 @@ func (st *Storage) moveOne(ctx context.Context, dst Store, key string) (int64, e
 	if err != nil {
 		return 0, err
 	}
+	var origFI os.FileInfo
+	if of, ok := f.(*os.File); ok {
+		origFI, _ = of.Stat()
+	}
 	defer f.Close()
-	if have, err := dst.Size(ctx, key); err != nil || have != size {
-		pctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
-		err := dst.Put(pctx, key, f, size, "")
-		cancel()
-		if err != nil {
-			return 0, err
+
+	sctx, scancel := context.WithTimeout(ctx, 30*time.Second)
+	have, sizeErr := dst.Size(sctx, key)
+	scancel()
+	if sizeErr != nil || have != size {
+		pctx, pcancel := context.WithTimeout(ctx, 10*time.Minute)
+		putErr := dst.Put(pctx, key, f, size, "")
+		pcancel()
+		if putErr != nil {
+			return 0, putErr
 		}
-		if have, err := dst.Size(ctx, key); err != nil || have != size {
+		vctx, vcancel := context.WithTimeout(ctx, 30*time.Second)
+		have, sizeErr = dst.Size(vctx, key)
+		vcancel()
+		if sizeErr != nil || have != size {
 			return 0, fmt.Errorf("size check after upload failed (%d bytes on disk)", size)
 		}
 	}
-	f.Close()
-	if err := st.Local.Delete(ctx, key); err != nil {
+	_ = f.Close()
+
+	if err := ctx.Err(); err != nil {
 		return 0, err
+	}
+	removed, err := st.Local.deleteIfSameFile(key, origFI)
+	if err != nil {
+		return 0, err
+	}
+	if !removed {
+		return 0, nil
 	}
 	return size, nil
 }
 
 func (st *Storage) Status() migrationState {
-	st.mu.Lock()
-	defer st.mu.Unlock()
+	st.migMu.Lock()
+	defer st.migMu.Unlock()
 	return st.migration
 }
 
@@ -256,12 +319,17 @@ func (s *Server) HandleStorageStatus(w http.ResponseWriter, r *http.Request) {
 	if !s.internalStorageAllowed(w, r) {
 		return
 	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeJSONError(w, http.StatusMethodNotAllowed, "GET only.")
+		return
+	}
 	files := s.files()
-	local, _ := files.localFiles()
+	files.invalidateCache()
+	localCount, _ := files.localFileCount()
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"success":     true,
 		"backend":     files.Primary().Name(),
-		"local_files": len(local),
+		"local_files": localCount,
 		"migration":   files.Status(),
 	})
 }

@@ -14,32 +14,57 @@ import (
 	"time"
 )
 
-const maxAuthCacheEntries = 4096
+const (
+	maxAuthCacheEntries = 4096
+	authCacheTTL        = 15 * time.Second
+	badAuthCacheTTL     = 5 * time.Second
+)
 
 type cachedAuth struct {
-	user      *User
-	expiresAt time.Time
+	user           *User
+	userID         int
+	tokenExpiresAt time.Time
+	expiresAt      time.Time
 }
 
 var (
-	authCacheMu    sync.RWMutex
-	authCache      = make(map[string]cachedAuth)
-	authCacheSweep sync.Once
+	authCacheMu       sync.RWMutex
+	authCache         = make(map[string]cachedAuth)
+	badAuthCache      = make(map[string]time.Time)
+	authCacheSweep    sync.Once
+	authCacheStopOnce sync.Once
+	authCacheStopCh   = make(chan struct{})
 )
 
-// sweepAuthCache drops expired entries; they were only removed when the same
-// token came back, so the cache grew with every token ever seen.
+// sweepAuthCache drops expired entries periodically until stopped on shutdown.
 func sweepAuthCache() {
-	for range time.Tick(time.Minute) {
-		now := time.Now()
-		authCacheMu.Lock()
-		for k, v := range authCache {
-			if !now.Before(v.expiresAt) {
-				delete(authCache, k)
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-authCacheStopCh:
+			return
+		case now := <-ticker.C:
+			authCacheMu.Lock()
+			for k, v := range authCache {
+				if !now.Before(v.expiresAt) {
+					delete(authCache, k)
+				}
 			}
+			for k, exp := range badAuthCache {
+				if !now.Before(exp) {
+					delete(badAuthCache, k)
+				}
+			}
+			authCacheMu.Unlock()
 		}
-		authCacheMu.Unlock()
 	}
+}
+
+func stopAuthCacheSweep() {
+	authCacheStopOnce.Do(func() {
+		close(authCacheStopCh)
+	})
 }
 
 func authCacheKey(token, secretKey string) string {
@@ -49,7 +74,7 @@ func authCacheKey(token, secretKey string) string {
 }
 
 func authCacheExpiry(now time.Time, expiresAt int64) time.Time {
-	capUntil := now.Add(60 * time.Second)
+	capUntil := now.Add(authCacheTTL)
 	tokenExp := time.Unix(expiresAt, 0)
 	if tokenExp.Before(capUntil) {
 		return tokenExp
@@ -58,23 +83,31 @@ func authCacheExpiry(now time.Time, expiresAt int64) time.Time {
 }
 
 func loadAuthCache(cacheKey string) (*User, bool) {
+	u, _, ok := loadAuthCacheFull(cacheKey)
+	return u, ok
+}
+
+func loadAuthCacheFull(cacheKey string) (*User, time.Time, bool) {
 	now := time.Now()
 	authCacheMu.RLock()
 	c, ok := authCache[cacheKey]
 	authCacheMu.RUnlock()
 	if !ok {
-		return nil, false
+		return nil, time.Time{}, false
 	}
-	if now.Before(c.expiresAt) {
-		return c.user, true
+	if now.Before(c.expiresAt) && (c.tokenExpiresAt.IsZero() || now.Before(c.tokenExpiresAt)) {
+		return c.user, c.tokenExpiresAt, true
 	}
 	authCacheMu.Lock()
 	delete(authCache, cacheKey)
 	authCacheMu.Unlock()
-	return nil, false
+	return nil, time.Time{}, false
 }
 
 func storeAuthCache(cacheKey string, entry cachedAuth) {
+	if entry.userID == 0 && entry.user != nil {
+		entry.userID = entry.user.ID
+	}
 	now := time.Now()
 	authCacheMu.Lock()
 	defer authCacheMu.Unlock()
@@ -95,14 +128,91 @@ func storeAuthCache(cacheKey string, entry cachedAuth) {
 	authCache[cacheKey] = entry
 }
 
+// EvictAuthCacheUser immediately invalidates every cached Bearer token belonging to userID.
+func EvictAuthCacheUser(userID int) {
+	if userID <= 0 {
+		return
+	}
+	authCacheMu.Lock()
+	for k, v := range authCache {
+		if v.userID == userID || (v.user != nil && v.user.ID == userID) {
+			delete(authCache, k)
+		}
+	}
+	authCacheMu.Unlock()
+}
+
+func isNegativeCached(cacheKey string) bool {
+	now := time.Now()
+	authCacheMu.RLock()
+	exp, ok := badAuthCache[cacheKey]
+	authCacheMu.RUnlock()
+	if !ok {
+		return false
+	}
+	if now.Before(exp) {
+		return true
+	}
+	authCacheMu.Lock()
+	delete(badAuthCache, cacheKey)
+	authCacheMu.Unlock()
+	return false
+}
+
+func storeNegativeCache(cacheKey string) {
+	now := time.Now()
+	authCacheMu.Lock()
+	defer authCacheMu.Unlock()
+	if len(badAuthCache) >= maxAuthCacheEntries {
+		for k, exp := range badAuthCache {
+			if !now.Before(exp) {
+				delete(badAuthCache, k)
+			}
+		}
+		if len(badAuthCache) >= maxAuthCacheEntries {
+			for k := range badAuthCache {
+				delete(badAuthCache, k)
+				break
+			}
+		}
+	}
+	badAuthCache[cacheKey] = now.Add(badAuthCacheTTL)
+}
+
+func containsControlOrSpace(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c <= 0x20 || c == 0x7f {
+			return true
+		}
+	}
+	return false
+}
+
+// isReadOnlyUser reports whether a chat user holds the viewer-only role and
+// must be blocked from mutating chat state.
+func isReadOnlyUser(u *User) bool {
+	return u != nil && u.Role == "read_only_admin"
+}
+
 func ValidateBearerToken(tokenStr string, secretKey string) (*User, error) {
-	return validateBearerTokenWithLoader(tokenStr, secretKey, GetUserByID)
+	u, _, err := validateBearerTokenWithExpiryLoader(tokenStr, secretKey, GetUserByID)
+	return u, err
+}
+
+func validateBearerTokenWithExpiry(tokenStr string, secretKey string) (*User, time.Time, error) {
+	return validateBearerTokenWithExpiryLoader(tokenStr, secretKey, GetUserByID)
 }
 
 func validateBearerTokenWithLoader(tokenStr string, secretKey string, lookupUser func(int) (*User, error)) (*User, error) {
-	tokenStr = strings.TrimSpace(tokenStr)
+	u, _, err := validateBearerTokenWithExpiryLoader(tokenStr, secretKey, lookupUser)
+	return u, err
+}
+
+func validateBearerTokenWithExpiryLoader(tokenStr string, secretKey string, lookupUser func(int) (*User, error)) (*User, time.Time, error) {
+	tokenStr = strings.Trim(tokenStr, " ")
 	if tokenStr == "" || len(tokenStr) > 256 {
-		return nil, fmt.Errorf("empty or oversized token")
+		return nil, time.Time{}, fmt.Errorf("empty or oversized token")
 	}
 
 	if strings.Contains(tokenStr, "%") {
@@ -110,79 +220,127 @@ func validateBearerTokenWithLoader(tokenStr string, secretKey string, lookupUser
 			tokenStr = unescaped
 		}
 	}
+	// Reject embedded/trailing \r, \n, spaces, or control characters before base64 decoding
+	// so attackers cannot generate thousands of equivalent tokens to thrash authCache.
+	if containsControlOrSpace(tokenStr) {
+		return nil, time.Time{}, fmt.Errorf("invalid token characters")
+	}
 
-	authCacheSweep.Do(func() { go sweepAuthCache() })
+	authCacheSweep.Do(func() { goSafe("sweepAuthCache", sweepAuthCache) })
 
 	decodedBytes, err := base64.StdEncoding.DecodeString(tokenStr)
 	if err != nil {
-		return nil, fmt.Errorf("invalid base64 encoding")
+		return nil, time.Time{}, fmt.Errorf("invalid base64 encoding")
 	}
 
 	parts := strings.Split(string(decodedBytes), ":")
-	if len(parts) != 3 {
-		return nil, fmt.Errorf("invalid token format")
+	if len(parts) != 3 && len(parts) != 4 {
+		return nil, time.Time{}, fmt.Errorf("invalid token format")
 	}
 
-	userIDStr, expiresAtStr, sig := parts[0], parts[1], parts[2]
+	userIDStr := parts[0]
+	expiresAtStr := parts[1]
+	var claimedEpochStr string
+	var sig string
+	hasEmbeddedEpoch := len(parts) == 4
+	if hasEmbeddedEpoch {
+		claimedEpochStr = parts[2]
+		sig = parts[3]
+	} else {
+		sig = parts[2]
+	}
+
 	if len(sig) != sha256.Size*2 {
-		return nil, fmt.Errorf("invalid signature format")
+		return nil, time.Time{}, fmt.Errorf("invalid signature format")
 	}
 	if _, err := hex.DecodeString(sig); err != nil {
-		return nil, fmt.Errorf("invalid signature encoding")
+		return nil, time.Time{}, fmt.Errorf("invalid signature encoding")
 	}
 
 	expiresAt, err := strconv.ParseInt(expiresAtStr, 10, 64)
 	if err != nil {
-		return nil, fmt.Errorf("invalid expiration timestamp")
+		return nil, time.Time{}, fmt.Errorf("invalid expiration timestamp")
 	}
+	tokenExp := time.Unix(expiresAt, 0)
 
 	if time.Now().Unix() > expiresAt {
-		return nil, fmt.Errorf("token expired")
-	}
-
-	cacheKey := authCacheKey(tokenStr, secretKey)
-
-	// Check cache
-	if user, ok := loadAuthCache(cacheKey); ok {
-		return user, nil
+		return nil, time.Time{}, fmt.Errorf("token expired")
 	}
 
 	userID, err := strconv.Atoi(userIDStr)
 	if err != nil || userID <= 0 || strconv.Itoa(userID) != userIDStr {
-		return nil, fmt.Errorf("invalid user id")
+		return nil, time.Time{}, fmt.Errorf("invalid user id")
+	}
+
+	var claimedEpoch int64
+	if hasEmbeddedEpoch {
+		claimedEpoch, err = strconv.ParseInt(claimedEpochStr, 10, 64)
+		if err != nil || claimedEpoch < 0 || strconv.FormatInt(claimedEpoch, 10) != claimedEpochStr {
+			return nil, time.Time{}, fmt.Errorf("invalid token epoch")
+		}
+		// Verify HMAC strictly BEFORE touching MariaDB on v2 tokens with embedded epoch.
+		payload := userIDStr + ":" + expiresAtStr
+		if claimedEpoch > 0 {
+			payload += ":" + claimedEpochStr
+		}
+		expectedSig := hex.EncodeToString(hmacSHA256([]byte(secretKey), payload))
+		if !hmac.Equal([]byte(sig), []byte(expectedSig)) {
+			return nil, time.Time{}, fmt.Errorf("invalid signature")
+		}
+	}
+
+	// Canonical cache key (invariant to base64 padding/escaping variants).
+	canon := userIDStr + ":" + expiresAtStr + ":" + sig
+	if hasEmbeddedEpoch {
+		canon = userIDStr + ":" + expiresAtStr + ":" + claimedEpochStr + ":" + sig
+	}
+	cacheKey := authCacheKey(canon, secretKey)
+
+	if user, cachedExp, ok := loadAuthCacheFull(cacheKey); ok {
+		if cachedExp.IsZero() {
+			cachedExp = tokenExp
+		}
+		return user, cachedExp, nil
+	}
+	if !hasEmbeddedEpoch && isNegativeCached(cacheKey) {
+		return nil, time.Time{}, fmt.Errorf("invalid signature")
 	}
 
 	user, err := lookupUser(userID)
-	if err != nil {
-		return nil, fmt.Errorf("user not found or inactive: %w", err)
+	if err != nil || user == nil {
+		return nil, time.Time{}, fmt.Errorf("user not found or inactive: %w", err)
 	}
 
-	// The signed text is the same as mobileTokenPayload() in PHP: "id:exp"
-	// while token_epoch is 0, otherwise "id:exp:epoch". The epoch increments on
-	// a password reset and old tokens drop here (the cache lags at most 60 s).
-	payload := userIDStr + ":" + expiresAtStr
-	if user.TokenEpoch > 0 {
-		payload += ":" + strconv.FormatInt(user.TokenEpoch, 10)
-	}
-	mac := hmac.New(sha256.New, []byte(secretKey))
-	mac.Write([]byte(payload))
-	expectedSig := hex.EncodeToString(mac.Sum(nil))
-
-	if !hmac.Equal([]byte(sig), []byte(expectedSig)) {
-		return nil, fmt.Errorf("invalid signature")
+	if hasEmbeddedEpoch {
+		if user.TokenEpoch != claimedEpoch {
+			return nil, time.Time{}, fmt.Errorf("invalid signature")
+		}
+	} else {
+		// Legacy 3-part token matching mobileTokenPayload() in PHP: "id:exp"
+		// while token_epoch is 0, otherwise "id:exp:epoch".
+		payload := userIDStr + ":" + expiresAtStr
+		if user.TokenEpoch > 0 {
+			payload += ":" + strconv.FormatInt(user.TokenEpoch, 10)
+		}
+		expectedSig := hex.EncodeToString(hmacSHA256([]byte(secretKey), payload))
+		if !hmac.Equal([]byte(sig), []byte(expectedSig)) {
+			storeNegativeCache(cacheKey)
+			return nil, time.Time{}, fmt.Errorf("invalid signature")
+		}
 	}
 
 	if user.Extension == "" || user.Role == "fax_user" {
-		return nil, fmt.Errorf("user has no assigned chat extension")
+		return nil, time.Time{}, fmt.Errorf("user has no assigned chat extension")
 	}
 
-	// Cache for up to 60 seconds, bounded by the token's own expiry.
 	storeAuthCache(cacheKey, cachedAuth{
-		user:      user,
-		expiresAt: authCacheExpiry(time.Now(), expiresAt),
+		user:           user,
+		userID:         user.ID,
+		tokenExpiresAt: tokenExp,
+		expiresAt:      authCacheExpiry(time.Now(), expiresAt),
 	})
 
-	return user, nil
+	return user, tokenExp, nil
 }
 
 func ExtractToken(r *http.Request) string {
@@ -202,8 +360,6 @@ func ExtractToken(r *http.Request) string {
 	}
 
 	// 2. Query param ?token=... (ONLY for WebSocket /ws or /media/ requests, CH-10)
-	// On a WebSocket connection the browser passes the query param directly, so it comes before the cookie.
-	// r.URL.Query() already unescapes percent-encoding; do not call QueryUnescape again (which turns '+' into ' ').
 	path := r.URL.Path
 	if strings.HasSuffix(path, "/ws") || strings.Contains(path, "/media/") {
 		if qToken := r.URL.Query().Get("token"); qToken != "" {
@@ -214,11 +370,7 @@ func ExtractToken(r *http.Request) string {
 		}
 	}
 
-	// 3. Cookie: ONLY for /media/ (<img> tags cannot send a header). A browser
-	// adds the cookie to requests any page makes, and a WebSocket handshake
-	// has no CORS: with the cookie on /ws or /api/ another site could act as
-	// the user (cross-site WebSocket hijacking, CSRF). Every client sends the
-	// token in the Authorization header or ?token= there.
+	// 3. Cookie: ONLY for /media/ (<img> tags cannot send a header).
 	if !strings.Contains(path, "/media/") {
 		return ""
 	}

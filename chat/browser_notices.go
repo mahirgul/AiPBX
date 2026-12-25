@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -31,16 +32,55 @@ func (m browserNoticeMarkers) latest() int64 {
 }
 
 type browserNoticeFeed struct {
-	mu       sync.Mutex
-	watchers map[string]map[chan browserNoticeMessage]struct{}
-	latest   map[string]browserNoticeMarkers
-	total    int
+	mu          sync.Mutex
+	watchers    map[string]map[chan browserNoticeMessage]struct{}
+	latest      map[string]browserNoticeMarkers
+	userConns   map[int]map[*websocket.Conn]struct{}
+	pollLimiter map[string]*tokenBucket
+	total       int
 }
 
 func newBrowserNoticeFeed() *browserNoticeFeed {
 	return &browserNoticeFeed{
-		watchers: make(map[string]map[chan browserNoticeMessage]struct{}),
-		latest:   make(map[string]browserNoticeMarkers),
+		watchers:    make(map[string]map[chan browserNoticeMessage]struct{}),
+		latest:      make(map[string]browserNoticeMarkers),
+		userConns:   make(map[int]map[*websocket.Conn]struct{}),
+		pollLimiter: make(map[string]*tokenBucket),
+	}
+}
+
+func (f *browserNoticeFeed) allowPoll(ext string, now time.Time) bool {
+	f.mu.Lock()
+	if f.pollLimiter == nil {
+		f.pollLimiter = make(map[string]*tokenBucket)
+	}
+	b := f.pollLimiter[ext]
+	if b == nil {
+		if len(f.pollLimiter) >= 2048 {
+			for k := range f.pollLimiter {
+				delete(f.pollLimiter, k)
+				break
+			}
+		}
+		b = newTokenBucket(0.5, 15) // 30 polls/min steady, burst 15
+		f.pollLimiter[ext] = b
+	}
+	f.mu.Unlock()
+	return b.allow(now)
+}
+
+func (f *browserNoticeFeed) revokeUser(userID int) {
+	if f == nil || userID <= 0 {
+		return
+	}
+	f.mu.Lock()
+	var conns []*websocket.Conn
+	for conn := range f.userConns[userID] {
+		conns = append(conns, conn)
+	}
+	f.mu.Unlock()
+	for _, conn := range conns {
+		_ = conn.Close()
 	}
 }
 
@@ -62,11 +102,16 @@ func (f *browserNoticeFeed) subscribe(extension string) (chan browserNoticeMessa
 func (f *browserNoticeFeed) unsubscribe(extension string, listener chan browserNoticeMessage) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if _, ok := f.watchers[extension][listener]; !ok {
+		return
+	}
 	delete(f.watchers[extension], listener)
 	if len(f.watchers[extension]) == 0 {
 		delete(f.watchers, extension)
 	}
-	f.total--
+	if f.total > 0 {
+		f.total--
+	}
 }
 
 func (f *browserNoticeFeed) publish(extension string, message browserNoticeMessage) {
@@ -111,7 +156,7 @@ func (f *browserNoticeFeed) record(extension, event string, now time.Time) {
 }
 
 func (s *Server) handleInternalBrowserCallNotices(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost || !s.internalRequestAllowed(r) {
+	if r.Method != http.MethodPost || !s.internalRequestAllowedForScope(r, "browser-notices") {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
@@ -171,9 +216,27 @@ func parseBrowserNoticeTicket(ticket, secret string, now time.Time) (browserNoti
 }
 
 func browserNoticeOrigin(r *http.Request) bool {
-	origin, err := url.Parse(r.Header.Get("Origin"))
-	return err == nil && origin.Host != "" &&
-		(origin.Scheme == "chrome-extension" || origin.Scheme == "moz-extension")
+	raw := strings.TrimSpace(r.Header.Get("Origin"))
+	if raw == "" || strings.ContainsAny(raw, "\r\n") {
+		return false
+	}
+	origin, err := url.Parse(raw)
+	if err != nil || origin.Host == "" || origin.User != nil ||
+		(origin.Path != "" && origin.Path != "/") || origin.RawQuery != "" || origin.Fragment != "" {
+		return false
+	}
+	if origin.Scheme != "chrome-extension" && origin.Scheme != "moz-extension" {
+		return false
+	}
+	if allow := strings.TrimSpace(os.Getenv("AIPBX_EXTENSION_ORIGINS")); allow != "" {
+		for _, entry := range strings.Split(allow, ",") {
+			if strings.EqualFold(strings.TrimSpace(entry), raw) {
+				return true
+			}
+		}
+		return false
+	}
+	return true
 }
 
 func (s *Server) browserNoticeUser(ticket string) (browserNoticeClaims, bool) {
@@ -204,6 +267,10 @@ func (s *Server) handleBrowserNoticePoll(w http.ResponseWriter, r *http.Request)
 	claim, valid := s.browserNoticeUser(ticket)
 	if !valid {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if !s.browserNotices.allowPoll(claim.extension, time.Now()) {
+		http.Error(w, "Too many requests", http.StatusTooManyRequests)
 		return
 	}
 	s.browserNotices.mu.Lock()
@@ -247,15 +314,29 @@ func (s *Server) tryBrowserNoticesWS(w http.ResponseWriter, r *http.Request) boo
 	if err != nil {
 		return true
 	}
-	defer conn.Close()
+	s.browserNotices.mu.Lock()
+	if s.browserNotices.userConns[claim.userID] == nil {
+		s.browserNotices.userConns[claim.userID] = make(map[*websocket.Conn]struct{})
+	}
+	s.browserNotices.userConns[claim.userID][conn] = struct{}{}
+	s.browserNotices.mu.Unlock()
+	defer func() {
+		s.browserNotices.mu.Lock()
+		delete(s.browserNotices.userConns[claim.userID], conn)
+		if len(s.browserNotices.userConns[claim.userID]) == 0 {
+			delete(s.browserNotices.userConns, claim.userID)
+		}
+		s.browserNotices.mu.Unlock()
+		conn.Close()
+	}()
 	conn.SetReadLimit(64)
 	_ = conn.SetReadDeadline(claim.expires)
 	closed := make(chan struct{})
-	go func() {
+	goSafe("browserNoticesRead", func() {
 		defer close(closed)
 		// This is a receive-only subscription.
 		_, _, _ = conn.ReadMessage()
-	}()
+	})
 	send := func(event browserNoticeMessage) error {
 		_ = conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
 		return conn.WriteJSON(event)

@@ -51,12 +51,12 @@ func TestAuthCacheKeyRotatesWithSecretAndHidesRawToken(t *testing.T) {
 
 func TestAuthCacheExpiryIsCappedToTokenExpiry(t *testing.T) {
 	now := time.Unix(1700000000, 0)
-	shortCap := authCacheExpiry(now, now.Unix()+15)
-	if !shortCap.Equal(time.Unix(now.Unix()+15, 0)) {
-		t.Fatalf("short-lived token cap = %v, want %v", shortCap, time.Unix(now.Unix()+15, 0))
+	shortCap := authCacheExpiry(now, now.Unix()+5)
+	if !shortCap.Equal(time.Unix(now.Unix()+5, 0)) {
+		t.Fatalf("short-lived token cap = %v, want %v", shortCap, time.Unix(now.Unix()+5, 0))
 	}
 	longCap := authCacheExpiry(now, now.Unix()+3600)
-	if !longCap.Equal(now.Add(60 * time.Second)) {
-		t.Fatalf("long-lived token cap = %v, want %v", longCap, now.Add(60*time.Second))
+	if !longCap.Equal(now.Add(authCacheTTL)) {
+		t.Fatalf("long-lived token cap = %v, want %v", longCap, now.Add(authCacheTTL))
 	}
 }

@@ -154,6 +154,29 @@ function bumpUserTokenEpoch(int $userId): void {
         // Table may not exist in pre-migration bootstrap.
     }
     resetAuthRequestCache();
+    // Best-effort instant eviction of cached Bearer tokens & active WebSockets in aipbx-chat.
+    if (PHP_SAPI !== 'cli' && function_exists('curl_init') && class_exists('PortalSecrets')) {
+        try {
+            $secret = PortalSecrets::mobileTokenSecret();
+            $chatPort = filter_var(portalEnv('CHAT_PORT', '8086'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]]) ?: 8086;
+            $tok = hash_hmac('sha256', 'chat-internal:revoke', $secret);
+            $ch = curl_init("http://127.0.0.1:{$chatPort}/api/internal/revoke-user");
+            if ($ch !== false) {
+                curl_setopt_array($ch, [
+                    CURLOPT_POST              => true,
+                    CURLOPT_POSTFIELDS        => json_encode(['user_id' => $userId]),
+                    CURLOPT_HTTPHEADER        => ['Content-Type: application/json', 'X-AiPBX-Internal: ' . $tok],
+                    CURLOPT_RETURNTRANSFER    => true,
+                    CURLOPT_PROXY             => '',
+                    CURLOPT_CONNECTTIMEOUT_MS => 300,
+                    CURLOPT_TIMEOUT_MS        => 500,
+                ]);
+                @curl_exec($ch);
+            }
+        } catch (\Throwable $e) {
+            // Best-effort only: short authCache TTL + periodic WS recheck cover chat restarts.
+        }
+    }
 }
 
 /**

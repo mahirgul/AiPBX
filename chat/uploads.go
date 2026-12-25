@@ -10,12 +10,17 @@ import (
 
 // Uploaded file names look like "<unix>_<random>_<signature>"; the signature
 // is tied to the uploader's extension. Only a file the sender uploaded
-// THEMSELVES can be attached to a message/group picture. attachment_url used
-// to be taken from the client as is: someone who knew another chat's file name
-// could "attach" it to their own chat and download it through /chat/media (a
-// member removed from a group could keep their access that way too).
+// THEMSELVES can be attached to a message/group picture.
+// New uploads use 128-bit (32 hex char) HMAC-SHA256 signatures; legacy 64-bit
+// (16 hex char) signatures on pre-existing uploads remain accepted for reads.
 
 func uploadSignature(secret, ext, base string) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte("chat-upload:" + ext + ":" + base))
+	return hex.EncodeToString(mac.Sum(nil))[:32]
+}
+
+func uploadSignatureLegacy(secret, ext, base string) string {
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write([]byte("chat-upload:" + ext + ":" + base))
 	return hex.EncodeToString(mac.Sum(nil))[:16]
@@ -26,12 +31,24 @@ func signedUploadBase(secret, ext, base string) string {
 	return base + "_" + uploadSignature(secret, ext, base)
 }
 
+// canonicalMediaKey strips /chat/media/ or /media/ prefix from a media URL.
+func canonicalMediaKey(u string) string {
+	switch {
+	case strings.HasPrefix(u, "/chat/media/"):
+		return strings.TrimPrefix(u, "/chat/media/")
+	case strings.HasPrefix(u, "/media/"):
+		return strings.TrimPrefix(u, "/media/")
+	default:
+		return u
+	}
+}
+
 // attachmentOwnedBy checks that the file in the URL was uploaded by this extension.
 func attachmentOwnedBy(secret, url, ext string) bool {
 	if secret == "" || ext == "" || url == "" {
 		return false
 	}
-	rel := strings.TrimPrefix(strings.TrimPrefix(url, "/chat/media/"), "/media/")
+	rel := canonicalMediaKey(url)
 	if strings.Contains(rel, "/") && !validMediaKey(rel) {
 		return false
 	}
@@ -43,7 +60,10 @@ func attachmentOwnedBy(secret, url, ext string) bool {
 		return false
 	}
 	base, sig := name[:i], name[i+1:]
-	return hmac.Equal([]byte(sig), []byte(uploadSignature(secret, ext, base)))
+	if len(sig) == 32 && hmac.Equal([]byte(sig), []byte(uploadSignature(secret, ext, base))) {
+		return true
+	}
+	return len(sig) == 16 && hmac.Equal([]byte(sig), []byte(uploadSignatureLegacy(secret, ext, base)))
 }
 
 // validMediaURL: only our own server's media paths (prevents XSS/tracking pixels).
