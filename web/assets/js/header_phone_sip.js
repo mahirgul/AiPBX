@@ -66,6 +66,9 @@ function refreshHeaderPhoneTurn() {
     .then(res => {
         if (res.status === 401 || res.status === 403) {
             headerAuthBlocked = true;
+            if (res.status === 401 && typeof window.handleSessionExpired === 'function') {
+                window.handleSessionExpired(true);
+            }
             return null;
         }
         if (!res.ok) throw new Error("HTTP " + res.status);

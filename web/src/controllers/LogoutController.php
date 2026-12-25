@@ -66,6 +66,9 @@ class LogoutController extends BaseController
             error_log('Single Logout: ' . $e->getMessage()); // Signing out of AiPBX still works.
         }
 
+        if (class_exists('AuthReturnTo')) {
+            AuthReturnTo::clear();
+        }
         destroySessionAndCookie();
         static::redirect($providerLogout ?? '/login?signed_out=1');
     }

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../core/BaseController.php';
+require_once __DIR__ . '/../core/AuthReturnTo.php';
 require_once __DIR__ . '/../services/OidcAuthService.php';
 require_once __DIR__ . '/../services/SsoOnlyService.php';
 
@@ -24,6 +25,9 @@ class OidcAuthController extends BaseController
         }
 
         $isMobile = !empty($_GET['mobile']) || (isset($_GET['platform']) && in_array($_GET['platform'], ['android', 'ios'], true));
+        if (!$isMobile && isset($_GET['return_to']) && is_string($_GET['return_to'])) {
+            AuthReturnTo::capture($_GET['return_to']);
+        }
 
         if (session_status() === PHP_SESSION_ACTIVE) {
             session_regenerate_id(true);

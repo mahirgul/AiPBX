@@ -1824,6 +1824,7 @@ return [
     'login.submit_tooltip' => 'Log ind',
     'login.mobile_app_desc' => 'Download Android-appen for at bruge dit PBX-lokalnummer fra din mobilenhed.',
     'login.csrf_error' => 'Sikkerhedsbekræftelsen (CSRF) mislykkedes! Opdater siden, og prøv igen.',
+    'login.session_expired' => 'Din session er udløbet. Log ind igen for at fortsætte.',
     'force_reset.page_title' => 'Nulstilling af adgangskode påkrævet',
     'force_reset.heading' => 'Nulstilling af adgangskode påkrævet',
     'force_reset.sent_prefix' => 'Et nulstillingslink blev sendt til',

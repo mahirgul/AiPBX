@@ -1824,6 +1824,7 @@ return [
     'login.submit_tooltip' => 'Se connecter',
     'login.mobile_app_desc' => 'Téléchargez l\'application Android pour utiliser votre poste du PBX depuis votre appareil mobile.',
     'login.csrf_error' => 'Échec de la vérification de sécurité (CSRF) ! Veuillez actualiser la page et réessayer.',
+    'login.session_expired' => 'Votre session a expiré. Veuillez vous reconnecter pour continuer.',
     'force_reset.page_title' => 'Réinitialisation du mot de passe requise',
     'force_reset.heading' => 'Réinitialisation du mot de passe requise',
     'force_reset.sent_prefix' => 'Un lien de réinitialisation a été envoyé à',

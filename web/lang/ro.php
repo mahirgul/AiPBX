@@ -1824,6 +1824,7 @@ return [
     'login.submit_tooltip' => 'Autentificare',
     'login.mobile_app_desc' => 'Descărcați aplicația Android pentru a folosi interiorul PBX de pe dispozitivul mobil.',
     'login.csrf_error' => 'Verificarea de securitate (CSRF) a eșuat! Vă rugăm să reîmprospătați pagina și să încercați din nou.',
+    'login.session_expired' => 'Sesiunea dumneavoastră a expirat. Vă rugăm să vă autentificați din nou pentru a continua.',
     'force_reset.page_title' => 'Resetarea parolei este obligatorie',
     'force_reset.heading' => 'Resetarea parolei este obligatorie',
     'force_reset.sent_prefix' => 'Un link de resetare a fost trimis la',

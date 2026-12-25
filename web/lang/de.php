@@ -1824,6 +1824,7 @@ return [
     'login.submit_tooltip' => 'Anmelden',
     'login.mobile_app_desc' => 'Laden Sie die Android-App herunter, um Ihre PBX-Nebenstelle auf Ihrem Mobilgerät zu nutzen.',
     'login.csrf_error' => 'Sicherheitsprüfung (CSRF) fehlgeschlagen! Bitte laden Sie die Seite neu und versuchen Sie es erneut.',
+    'login.session_expired' => 'Ihre Sitzung ist abgelaufen. Bitte melden Sie sich erneut an, um fortzufahren.',
     'force_reset.page_title' => 'Passwortänderung erforderlich',
     'force_reset.heading' => 'Passwortänderung erforderlich',
     'force_reset.sent_prefix' => 'Ein Link zum Zurücksetzen wurde gesendet an',

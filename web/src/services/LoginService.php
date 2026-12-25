@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/LoginCaptchaService.php';
 require_once __DIR__ . '/SsoOnlyService.php';
+require_once dirname(__DIR__) . '/core/AuthReturnTo.php';
 
 /**
  * Login service
@@ -102,7 +103,8 @@ class LoginService {
             // Reset captcha
             unset($_SESSION['captcha_num1'], $_SESSION['captcha_num2']);
 
-            return ['redirect' => roleHomePath($user['role'])];
+            $candidateReturnTo = is_string($post['return_to'] ?? null) ? $post['return_to'] : null;
+            return ['redirect' => AuthReturnTo::consume(roleHomePath($user['role']), $user, $candidateReturnTo)];
         }
 
         logLoginAttempt($clientIp, $username, 'FAILED');

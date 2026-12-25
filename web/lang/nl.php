@@ -1824,6 +1824,7 @@ return [
     'login.submit_tooltip' => 'Inloggen',
     'login.mobile_app_desc' => 'Download de Android-app om je PBX-toestel op je mobiele apparaat te gebruiken.',
     'login.csrf_error' => 'Beveiligingsverificatie (CSRF) mislukt! Vernieuw de pagina en probeer het opnieuw.',
+    'login.session_expired' => 'Uw sessie is verlopen. Meld u opnieuw aan om door te gaan.',
     'force_reset.page_title' => 'Wachtwoord resetten vereist',
     'force_reset.heading' => 'Wachtwoord resetten vereist',
     'force_reset.sent_prefix' => 'Er is een resetlink verstuurd naar',

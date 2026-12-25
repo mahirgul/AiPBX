@@ -1824,6 +1824,7 @@ return [
     'login.submit_tooltip' => 'Logga in',
     'login.mobile_app_desc' => 'Ladda ner Android-appen för att använda din PBX-anknytning från din mobila enhet.',
     'login.csrf_error' => 'Säkerhetsverifieringen (CSRF) misslyckades! Uppdatera sidan och försök igen.',
+    'login.session_expired' => 'Din session har löpt ut. Logga in igen för att fortsätta.',
     'force_reset.page_title' => 'Lösenordsbyte krävs',
     'force_reset.heading' => 'Lösenordsbyte krävs',
     'force_reset.sent_prefix' => 'En återställningslänk har skickats till',

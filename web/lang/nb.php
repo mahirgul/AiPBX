@@ -1824,6 +1824,7 @@ return [
     'login.submit_tooltip' => 'Logg inn',
     'login.mobile_app_desc' => 'Last ned Android-appen for å bruke PBX-internnummeret ditt fra mobilen.',
     'login.csrf_error' => 'Sikkerhetsbekreftelsen (CSRF) mislyktes! Oppdater siden og prøv igjen.',
+    'login.session_expired' => 'Økten din har utløpt. Logg inn på nytt for å fortsette.',
     'force_reset.page_title' => 'Tilbakestilling av passord kreves',
     'force_reset.heading' => 'Tilbakestilling av passord kreves',
     'force_reset.sent_prefix' => 'En lenke for tilbakestilling ble sendt til',

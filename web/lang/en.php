@@ -1824,6 +1824,7 @@ return [
     'login.submit_tooltip' => 'Sign In',
     'login.mobile_app_desc' => 'Download the Android app to use your PBX extension from your mobile device.',
     'login.csrf_error' => 'Security verification (CSRF) failed! Please refresh the page and try again.',
+    'login.session_expired' => 'Your session has expired. Please sign in again to continue.',
     'force_reset.page_title' => 'Password Reset Required',
     'force_reset.heading' => 'Password Reset Required',
     'force_reset.sent_prefix' => 'A reset link was sent to',

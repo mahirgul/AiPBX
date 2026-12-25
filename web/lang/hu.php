@@ -1824,6 +1824,7 @@ return [
     'login.submit_tooltip' => 'Bejelentkezés',
     'login.mobile_app_desc' => 'Töltse le az Android alkalmazást, hogy PBX mellékét mobileszközéről is használhassa.',
     'login.csrf_error' => 'A biztonsági ellenőrzés (CSRF) sikertelen! Kérjük, frissítse az oldalt, és próbálja újra.',
+    'login.session_expired' => 'A munkamenete lejárt. A folytatáshoz kérjük, jelentkezzen be újra.',
     'force_reset.page_title' => 'Jelszó-visszaállítás szükséges',
     'force_reset.heading' => 'Jelszó-visszaállítás szükséges',
     'force_reset.sent_prefix' => 'Visszaállító hivatkozást küldtünk a következő címre:',

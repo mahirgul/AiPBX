@@ -63,7 +63,15 @@
 
     function load(paint) {
         return fetch('/api/notices.php', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
-            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (r) {
+                if (r.status === 401) {
+                    if (typeof window.handleSessionExpired === 'function') {
+                        window.handleSessionExpired(true);
+                    }
+                    return null;
+                }
+                return r.ok ? r.json() : null;
+            })
             .then(function (data) {
                 if (!data || !data.success) return;
                 paintBadge(data);

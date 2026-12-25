@@ -1824,6 +1824,7 @@ return [
     'login.submit_tooltip' => 'Daxil ol',
     'login.mobile_app_desc' => 'PBX daxili nömrənizdən mobil cihazınızda istifadə etmək üçün Android tətbiqini endirin.',
     'login.csrf_error' => 'Təhlükəsizlik yoxlaması (CSRF) uğursuz oldu! Zəhmət olmasa, səhifəni yeniləyin və yenidən cəhd edin.',
+    'login.session_expired' => 'Sessiyanızın müddəti bitdi. Davam etmək üçün yenidən daxil olun.',
     'force_reset.page_title' => 'Şifrənin sıfırlanması tələb olunur',
     'force_reset.heading' => 'Şifrənin sıfırlanması tələb olunur',
     'force_reset.sent_prefix' => 'Sıfırlama linki bu ünvana göndərildi:',

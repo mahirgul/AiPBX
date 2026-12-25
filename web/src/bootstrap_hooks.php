@@ -105,3 +105,14 @@ PortalHooks::on('plugin.enabled', 'ms_teams_sync_settings', static function (arr
         MsTeamsService::syncPluginWebhookSettings();
     }
 });
+
+PortalHooks::setProvider('auth.user_app_accessible', static function (string $slug, array $user): bool {
+    $file = __DIR__ . '/core/PluginManager.php';
+    if (!class_exists('PluginManager', false) && is_file($file)) {
+        require_once $file;
+    }
+    if (!class_exists('PluginManager', false)) {
+        return false;
+    }
+    return PluginManager::userPageDir($slug, $user) !== null;
+});

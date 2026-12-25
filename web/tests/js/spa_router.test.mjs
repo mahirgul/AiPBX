@@ -84,3 +84,63 @@ test('hard fallback navigation is suppressed while an active call is in progress
     assert.equal(routerCtx._spaHardNavigateOrKeepCall('/cc-agent'), true);
     assert.equal(routerCtx.location.href, '/cc-agent');
 });
+
+test('buildExpiredLoginUrl preserves safe portal target and strips loop/auth/transient params (#204)', () => {
+    const build = routerCtx._buildExpiredLoginUrl;
+    assert.equal(
+        build({ pathname: '/extensions', search: '?page=2&spa=1&timeout=1&return_to=%2Fevil' }, true),
+        '/login?timeout=1&return_to=%2Fextensions%3Fpage%3D2'
+    );
+    assert.equal(
+        build({ pathname: '/cdr-reports/', search: '?start=2026-12-01&ext=1001' }, false),
+        '/login?return_to=%2Fcdr-reports%3Fstart%3D2026-12-01%26ext%3D1001'
+    );
+    assert.equal(build({ pathname: '/', search: '' }, true), '/login?timeout=1');
+    assert.equal(build({ pathname: '/login', search: '?timeout=1' }, true), '/login?timeout=1');
+    assert.equal(build({ pathname: '/auth/oidc', search: '' }, true), '/login?timeout=1');
+    assert.equal(build({ pathname: '/api/notices.php', search: '' }, true), '/login?timeout=1');
+});
+
+test('handleSessionExpired redirects cleanly, prevents loops on auth pages, and defers during active calls (#204)', () => {
+    routerCtx._spaResetSessionStateForTest();
+    routerCtx.headerHasActiveCall = () => false;
+
+    // Never redirect if already on an auth page (loop guard).
+    routerCtx.location = { href: 'https://pbx.example/login', pathname: '/login', search: '?timeout=1', origin: 'https://pbx.example' };
+    assert.equal(routerCtx.handleSessionExpired(true), false);
+    assert.equal(routerCtx.location.href, 'https://pbx.example/login');
+
+    // Defer while a call is active (never drop live audio) and re-check after call ends.
+    routerCtx.location = { href: 'https://pbx.example/extensions?page=2', pathname: '/extensions', search: '?page=2', origin: 'https://pbx.example' };
+    routerCtx.headerHasActiveCall = () => true;
+    assert.equal(routerCtx.handleSessionExpired(true), false);
+    assert.equal(routerCtx.location.href, 'https://pbx.example/extensions?page=2');
+
+    // Once call ends, deferred check completes the redirect exactly once (idempotent).
+    routerCtx.headerHasActiveCall = () => false;
+    assert.equal(routerCtx.handleSessionExpired(true), true);
+    assert.equal(routerCtx.location.href, '/login?timeout=1&return_to=%2Fextensions%3Fpage%3D2');
+    assert.equal(routerCtx.handleSessionExpired(true), false);
+});
+
+test('passive session status check redirects on HTTP 401 and ignores network/200 responses (#204)', async () => {
+    routerCtx._spaResetSessionStateForTest();
+    routerCtx.headerHasActiveCall = () => false;
+    routerCtx.location = { href: 'https://pbx.example/trunks?tab=1', pathname: '/trunks', search: '?tab=1', origin: 'https://pbx.example' };
+
+    routerCtx.fetch = async () => ({
+        status: 200,
+        ok: true,
+        json: async () => ({ success: true, authenticated: true, expires_in: 1200 }),
+    });
+    assert.equal(await routerCtx._spaCheckSessionStatus(true), true);
+    assert.equal(routerCtx.location.href, 'https://pbx.example/trunks?tab=1');
+
+    routerCtx.fetch = async () => { throw new Error('offline'); };
+    assert.equal(await routerCtx._spaCheckSessionStatus(true), null);
+    assert.equal(routerCtx.location.href, 'https://pbx.example/trunks?tab=1');
+
+    routerCtx.fetch = async () => ({ status: 401, ok: false });
+    assert.equal(await routerCtx._spaCheckSessionStatus(true), false);
+    assert.equal(routerCtx.location.href, '/login?timeout=1&return_to=%2Ftrunks%3Ftab%3D1');
+});

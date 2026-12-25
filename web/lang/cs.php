@@ -1824,6 +1824,7 @@ return [
     'login.submit_tooltip' => 'Přihlásit se',
     'login.mobile_app_desc' => 'Stáhněte si aplikaci pro Android a používejte svou pobočku ústředny z mobilního zařízení.',
     'login.csrf_error' => 'Bezpečnostní ověření (CSRF) selhalo! Obnovte prosím stránku a zkuste to znovu.',
+    'login.session_expired' => 'Platnost vaší relace vypršela. Pro pokračování se prosím znovu přihlaste.',
     'force_reset.page_title' => 'Vyžadováno obnovení hesla',
     'force_reset.heading' => 'Vyžadováno obnovení hesla',
     'force_reset.sent_prefix' => 'Odkaz pro obnovení byl odeslán na adresu',
