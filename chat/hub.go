@@ -49,6 +49,33 @@ func isLoopbackHost(h string) bool {
 	return host == "localhost" || host == "127.0.0.1" || host == "::1"
 }
 
+func isLocalInterfaceIP(h string) bool {
+	ip := net.ParseIP(hostWithoutPort(h))
+	if ip == nil {
+		return false
+	}
+	if ip.IsLoopback() {
+		return true
+	}
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return false
+	}
+	for _, a := range addrs {
+		var ifaceIP net.IP
+		switch v := a.(type) {
+		case *net.IPNet:
+			ifaceIP = v.IP
+		case *net.IPAddr:
+			ifaceIP = v.IP
+		}
+		if ifaceIP != nil && ip.Equal(ifaceIP) {
+			return true
+		}
+	}
+	return false
+}
+
 // requestTargetHost extracts the authoritative target host. When Apache
 // mod_proxy_http appends to a client-supplied X-Forwarded-Host, the rightmost
 // entry is the proxy-added host; taking index 0 would trust attacker input.
@@ -120,9 +147,10 @@ func isSameHostOriginForDomain(r *http.Request, origin, portalDomain string) boo
 	if originBare == "" || targetBare == "" || originBare != targetBare {
 		return false
 	}
-	// If a canonical non-loopback PortalDomain is configured, reject mismatched Host/X-Forwarded-Host.
+	// If a canonical non-loopback PortalDomain is configured, reject mismatched Host/X-Forwarded-Host
+	// unless the browser connected directly to one of the host's own interface IPs (LAN/VPN access).
 	if pd := strings.TrimSpace(portalDomain); pd != "" && !isLoopbackHost(pd) {
-		if !strings.EqualFold(targetBare, hostWithoutPort(pd)) {
+		if !strings.EqualFold(targetBare, hostWithoutPort(pd)) && !isLocalInterfaceIP(targetBare) {
 			return false
 		}
 	}

@@ -300,6 +300,45 @@ func TestPhase8OriginValidationHardening(t *testing.T) {
 	if isSameHostOriginForDomain(req2, "https://attacker.example", "pbx.example.com") {
 		t.Fatal("Host header spoofing outside configured PortalDomain must be rejected")
 	}
+
+	// Foreign IP outside configured PortalDomain must also be rejected.
+	reqForeignIP := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8086/chat/ws", nil)
+	reqForeignIP.Host = "127.0.0.1:8086"
+	reqForeignIP.Header.Set("X-Forwarded-Host", "198.51.100.99")
+	reqForeignIP.Header.Set("X-Forwarded-Proto", "https")
+	if isSameHostOriginForDomain(reqForeignIP, "https://198.51.100.99", "pbx.example.com") {
+		t.Fatal("foreign IP outside configured PortalDomain must be rejected")
+	}
+
+	// Direct LAN/VPN access via one of the server's own local interface IPs must be allowed
+	// when Origin, X-Forwarded-Host, and X-Forwarded-Proto all match, while cross-origin fails.
+	if addrs, err := net.InterfaceAddrs(); err == nil {
+		for _, a := range addrs {
+			ipNet, ok := a.(*net.IPNet)
+			if !ok || ipNet.IP == nil || ipNet.IP.IsLoopback() || ipNet.IP.IsLinkLocalUnicast() {
+				continue
+			}
+			v4 := ipNet.IP.To4()
+			if v4 == nil {
+				continue
+			}
+			localIP := v4.String()
+			reqLocal := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8086/chat/ws", nil)
+			reqLocal.Host = "127.0.0.1:8086"
+			reqLocal.Header.Set("X-Forwarded-Host", localIP)
+			reqLocal.Header.Set("X-Forwarded-Proto", "https")
+			if !isSameHostOriginForDomain(reqLocal, "https://"+localIP, "pbx.example.com") {
+				t.Fatalf("same-host HTTPS access via local interface IP %s must be allowed", localIP)
+			}
+			if isSameHostOriginForDomain(reqLocal, "http://"+localIP, "pbx.example.com") {
+				t.Fatalf("scheme downgrade on local interface IP %s must be rejected", localIP)
+			}
+			if isSameHostOriginForDomain(reqLocal, "https://attacker.example", "pbx.example.com") {
+				t.Fatalf("cross-origin against local interface IP %s must be rejected", localIP)
+			}
+			break
+		}
+	}
 }
 
 // 6. read_only_admin blocked across all mutating REST handlers.

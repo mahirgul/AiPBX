@@ -103,8 +103,8 @@ cat > /etc/apache2/sites-available/aipbx.conf << VHOST
     # Asterisk WebRTC & Go Chat Reverse Proxy (for edge-terminated reverse proxies forwarding to port 80)
     ProxyPass /ws ws://127.0.0.1:8088/ws retry=0 timeout=3600
     ProxyPassReverse /ws ws://127.0.0.1:8088/ws
-    ProxyPass /chat/ws ws://127.0.0.1:8086/ws retry=0 timeout=3600 keepalive=On
-    ProxyPassReverse /chat/ws ws://127.0.0.1:8086/ws
+    ProxyPass /chat/ws http://127.0.0.1:8086/ws upgrade=websocket retry=0 timeout=3600 keepalive=On
+    ProxyPassReverse /chat/ws http://127.0.0.1:8086/ws
     ProxyPass /chat/api/ http://127.0.0.1:8086/api/
     ProxyPassReverse /chat/api/ http://127.0.0.1:8086/api/
     ProxyPass /chat/media/ http://127.0.0.1:8086/media/
@@ -142,8 +142,9 @@ cat > /etc/apache2/sites-available/aipbx.conf << VHOST
     IncludeOptional /etc/apache2/aipbx/plugins/*.conf
     Header always set Strict-Transport-Security "max-age=31536000"
 
-    # Strip client-supplied X-Forwarded-Host so mod_proxy_http sets a single authoritative host.
+    # Strip client-supplied X-Forwarded-Host/Proto so mod_proxy_http sets authoritative values.
     RequestHeader unset X-Forwarded-Host
+    RequestHeader set X-Forwarded-Proto "https"
 
     # Never proxy internal-only Go chat endpoints from external HTTPS requests.
     ProxyPass /chat/api/internal/ !
@@ -155,9 +156,9 @@ cat > /etc/apache2/sites-available/aipbx.conf << VHOST
     ProxyPass /ws ws://127.0.0.1:8088/ws retry=0 timeout=3600
     ProxyPassReverse /ws ws://127.0.0.1:8088/ws
 
-    # Go Chat WebSocket & HTTP API Reverse Proxy
-    ProxyPass /chat/ws ws://127.0.0.1:8086/ws retry=0 timeout=3600 keepalive=On
-    ProxyPassReverse /chat/ws ws://127.0.0.1:8086/ws
+    # Go Chat WebSocket & HTTP API Reverse Proxy (mod_proxy_http upgrade=websocket forwards X-Forwarded-Host)
+    ProxyPass /chat/ws http://127.0.0.1:8086/ws upgrade=websocket retry=0 timeout=3600 keepalive=On
+    ProxyPassReverse /chat/ws http://127.0.0.1:8086/ws
     ProxyPass /chat/api/ http://127.0.0.1:8086/api/
     ProxyPassReverse /chat/api/ http://127.0.0.1:8086/api/
     ProxyPass /chat/media/ http://127.0.0.1:8086/media/
