@@ -71,6 +71,9 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
 
 
+_MAX_RESPONSE_BYTES = 256 * 1024
+
+
 class PbxToolsClient:
     """Calls /api/internal_ai_tools.php over loopback HTTP."""
 
@@ -92,12 +95,16 @@ class PbxToolsClient:
         )
         try:
             with _OPENER.open(req, timeout=self.timeout) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
+                raw = resp.read(_MAX_RESPONSE_BYTES + 1)
+                if len(raw) > _MAX_RESPONSE_BYTES:
+                    return {"ok": False, "kind": "lookup", "text": "Tool execution response too large"}
+                data = json.loads(raw.decode("utf-8"))
                 return data if isinstance(data, dict) else {"ok": False, "text": "Invalid response"}
         except urllib.error.HTTPError as e:
+            code = getattr(e, "code", 0)
             try:
-                return {"ok": False, "kind": "lookup", "text": f"Tool execution error: {e}"}
+                return {"ok": False, "kind": "lookup", "text": f"Tool execution error (HTTP {code})"}
             finally:
                 e.close()
         except (urllib.error.URLError, OSError, json.JSONDecodeError) as e:
-            return {"ok": False, "kind": "lookup", "text": f"Tool execution error: {e}"}
+            return {"ok": False, "kind": "lookup", "text": f"Tool execution error ({type(e).__name__})"}

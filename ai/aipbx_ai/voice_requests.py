@@ -36,7 +36,7 @@ from array import array
 from collections import OrderedDict
 from pathlib import Path
 
-from . import cloud_llm, cloud_stt, cloud_tts, conversation, langs
+from . import cloud_llm, cloud_stt, cloud_tts, conversation, langs, net, providers
 from .models import READY, UnknownModel
 
 log = logging.getLogger("aipbx_ai.voice_requests")
@@ -444,10 +444,17 @@ def choose_greeting(config, lang, caller_name="", rng=random):
     return rng.choice([t for o, t in pool if o == lowest])
 
 
+_QWEN_REALTIME_HOSTS = frozenset(("dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com"))
+TTS_CACHE_MAX_FILES = 512
+TTS_CACHE_MAX_BYTES = 64 * 1024 * 1024
+TTS_CACHE_MAX_AGE = 24 * 3600
+
+
 def _realtime(rc, config):
     """The realtime_cloud block: provider, model, voice, language, endpoint, and the tuning keys."""
+    provider = str(rc.get("provider") or "openai")
     out = {
-        "provider": str(rc.get("provider") or "openai"),
+        "provider": provider,
         "model": str(rc.get("model") or ""),
         "voice": str(rc.get("voice") or "alloy"),
         "lang": str(rc.get("lang") or config.get("language") or "tr"),
@@ -466,10 +473,43 @@ def _realtime(rc, config):
             cloud_llm.check_model(out["model"], "realtime_cloud")
         except ValueError as e:
             raise ConfigError(str(e)) from None
+    allow_priv = provider in providers.PRIVATE_OK
     if rc.get("ws_url"):
-        out["ws_url"] = str(rc["ws_url"])
+        if provider != "openai_compat":
+            raise ConfigError("realtime_cloud.ws_url is only allowed for openai_compat")
+        ws_val = str(rc["ws_url"]).strip()
+        try:
+            net.validate_url(
+                ws_val,
+                schemes=("ws", "wss"),
+                allow_cleartext=allow_priv,
+                allow_public_cleartext=False,
+                resolve=False,
+                allow_private=allow_priv,
+                allow_loopback=allow_priv,
+            )
+        except ValueError as e:
+            raise ConfigError(f"realtime_cloud.ws_url is invalid: {e}") from None
+        out["ws_url"] = ws_val
     if rc.get("base_url"):
-        out["base_url"] = str(rc["base_url"])
+        if provider not in providers.OWN_ADDRESS:
+            raise ConfigError("realtime_cloud.base_url is not allowed for this provider")
+        base_val = str(rc["base_url"]).strip().rstrip("/")
+        try:
+            parts, _, _ = net.validate_url(
+                base_val,
+                schemes=("http", "https"),
+                allow_cleartext=allow_priv,
+                allow_public_cleartext=False,
+                resolve=False,
+                allow_private=allow_priv,
+                allow_loopback=allow_priv,
+            )
+        except ValueError as e:
+            raise ConfigError(f"realtime_cloud.base_url is invalid: {e}") from None
+        if provider == "qwen" and (parts.hostname or "").lower() not in _QWEN_REALTIME_HOSTS:
+            raise ConfigError("realtime_cloud.base_url must be an official Qwen DashScope host")
+        out["base_url"] = base_val
     if out["provider"] == "openai_compat" and rc.get("protocol"):
         if rc["protocol"] not in ("openai_ga", "openai_beta"):
             raise ConfigError("invalid Realtime protocol")
@@ -763,7 +803,39 @@ class AppStore:
                 pass
         return None
 
-    def _phrase_put(self, key, pcm):
+    def prune_tts_cache(self, max_files=TTS_CACHE_MAX_FILES, max_bytes=TTS_CACHE_MAX_BYTES, max_age=TTS_CACHE_MAX_AGE):
+        """Evict expired or surplus cached PCM files so tts_cache/ never grows unbounded."""
+        if self.tts_dir is None or not self.tts_dir.is_dir():
+            return 0
+        now = time.time()
+        entries = []
+        removed = 0
+        for p in self.tts_dir.glob("*.pcm"):
+            try:
+                st = p.stat()
+            except OSError:
+                continue
+            if max_age and (now - st.st_mtime) > max_age:
+                try:
+                    p.unlink()
+                    removed += 1
+                except OSError:
+                    pass
+            else:
+                entries.append((st.st_mtime, st.st_size, p))
+        entries.sort()  # oldest first
+        total_bytes = sum(sz for _, sz, _ in entries)
+        while entries and (len(entries) > max_files or total_bytes > max_bytes):
+            _, sz, p = entries.pop(0)
+            try:
+                p.unlink()
+                removed += 1
+                total_bytes -= sz
+            except OSError:
+                pass
+        return removed
+
+    def _phrase_put(self, key, pcm, *, persist=True):
         if not pcm:
             return
         with self._mu:
@@ -771,7 +843,7 @@ class AppStore:
             self._phrase_cache.move_to_end(key)
             while len(self._phrase_cache) > PHRASE_CACHE_MEMORY:
                 self._phrase_cache.popitem(last=False)
-        if self.tts_dir is not None:
+        if persist and self.tts_dir is not None:
             try:
                 self.tts_dir.mkdir(parents=True, exist_ok=True)
                 _atomic_write(self.tts_dir / f"{key}.pcm", pcm)
@@ -847,9 +919,10 @@ class AppStore:
         parts = [self.speech(app_id, config, seg) for seg in segments]
         return stitch_pcm(parts, segments)
 
-    def speech(self, app_id, config, text):
+    def speech(self, app_id, config, text, *, persist=True):
         """Any text in the application's voice as 8 kHz PCM (b"" for an empty text), cached by content+voice:
-        the prompts, greeting segments, and the answers of a conversation."""
+        the prompts, greeting segments, and the answers of a conversation. Dynamic replies pass persist=False
+        so spoken caller PII is kept only in bounded RAM LRU."""
         pcm = b""
         text = (text or "").strip()
         if text:
@@ -872,7 +945,7 @@ class AppStore:
             if len(pcm) % 2:
                 pcm = pcm[:-1]
             if pcm:
-                self._phrase_put(key, pcm)
+                self._phrase_put(key, pcm, persist=persist)
         return pcm
 
     def warm(self, app_id, version, config):

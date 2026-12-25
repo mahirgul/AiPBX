@@ -100,7 +100,8 @@ def _request(url, headers, body, allow_private=ALLOW_PRIVATE_URLS):
             max_bytes=2 * 1024 * 1024,
             allow_private=allow_private,
             allow_loopback=allow_private,
-            allow_cleartext=True,
+            allow_cleartext=allow_private,
+            allow_public_cleartext=False,
             resolver=socket.getaddrinfo,
         )
         return json.loads(raw.decode("utf-8"))
@@ -145,9 +146,10 @@ def transcribe(cfg, wav, request=_request):
             url = "https://api.groq.com/openai/v1/audio/transcriptions"
             model = cfg.get("model") or providers.stt_model("groq")
         else:
-            base = str(cfg.get("base_url") or "").strip().rstrip("/")
-            if not base:
-                raise CloudSttError("base_url is missing")
+            try:
+                base = _base_url(cfg.get("base_url")).strip().rstrip("/")
+            except ValueError as e:
+                raise CloudSttError(str(e)) from None
             url = f"{base}/audio/transcriptions"
             model = cfg.get("model") or providers.stt_model("openai_compat")
         body, ctype = _multipart({"model": model, "language": iso_lang, "response_format": "json"}, wav)
@@ -175,8 +177,9 @@ def transcribe(cfg, wav, request=_request):
         region = str(cfg.get("region") or "").strip()
         if not region or not _REGION.match(region):
             raise CloudSttError("region is missing")
+        az_query = urllib.parse.urlencode({"format": "simple", "language": cfg.get("locale") or langs.locale(lang)})
         d = request(f"https://{region}.stt.speech.microsoft.com/speech/recognition/conversation/cognitiveservices/v1"
-                    f"?format=simple&language={cfg.get('locale') or langs.locale(lang)}",
+                    f"?{az_query}",
                     {"Ocp-Apim-Subscription-Key": key, "Content-Type": "audio/wav; codecs=audio/pcm; samplerate=16000"}, wav)
         return str(d.get("DisplayText") or "").strip()
     if p == "elevenlabs":
@@ -193,7 +196,7 @@ def transcribe(cfg, wav, request=_request):
         req = {"contents": [{"parts": [{"text": prompt},
                                        {"inline_data": {"mime_type": "audio/wav", "data": base64.b64encode(wav).decode()}}]}],
                "generationConfig": gen_cfg}
-        d = request(ENDPOINTS[p].format(model=model),
+        d = request(ENDPOINTS[p].format(model=urllib.parse.quote(model, safe="")),
                     {"x-goog-api-key": key, "Content-Type": "application/json"}, json.dumps(req).encode())
         return str(gemini_text(d) or "").strip()
     raise CloudSttError("unsupported provider")

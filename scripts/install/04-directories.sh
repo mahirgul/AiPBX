@@ -87,13 +87,13 @@ cat > "$AIPBX_CRON_TARGET" << 'CRON'
 15 2 * * * root /usr/local/bin/phonebook_extdb_sync.php >/dev/null 2>&1
 
 # AI Reminders & Wake-Up Calls dispatcher
-* * * * * root /usr/local/bin/reminder_worker.php >/dev/null 2>&1
+* * * * * www-data sh -c 'umask 077; [ ! -L /var/lib/aipbx/sync-locks/aipbx-reminder-worker.lock ] && exec flock -n /var/lib/aipbx/sync-locks/aipbx-reminder-worker.lock /usr/local/bin/reminder_worker.php' >/dev/null 2>&1
 
 # Automatic call quality review, when an administrator turned it on (AI -> Cloud services)
 */10 * * * * root /usr/local/bin/cdr_qa.php >/dev/null 2>&1
 
 # AI job queue worker for pending/retried voicemail & call-analysis jobs
-* * * * * root sh -c 'umask 077; [ ! -L /run/aipbx-ai-jobs.lock ] && exec flock -n /run/aipbx-ai-jobs.lock /usr/local/bin/ai_job_worker.php --drain' >/dev/null 2>&1
+* * * * * www-data sh -c 'umask 077; [ ! -L /var/lib/aipbx/sync-locks/aipbx-ai-jobs.lock ] && exec flock -n /var/lib/aipbx/sync-locks/aipbx-ai-jobs.lock /usr/local/bin/ai_job_worker.php --drain' >/dev/null 2>&1
 
 # Scheduled tasks (System -> Scheduled tasks; sandboxed, as aipbx-task), SIP debug
 # switch-off and the night restart window (PBX settings)

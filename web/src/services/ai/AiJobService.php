@@ -11,8 +11,11 @@ require_once __DIR__ . '/CloudAiService.php';
  */
 final class AiJobService
 {
+    public const MAX_JSON_BYTES = 262144;
+    public const MAX_ERROR_CHARS = 2000;
+
     // The quota a running job has reserved is kept by AiUsageMeter, which the usage count reads: the job queue above
-    // it writes there. These two forward for the code and the tests that ask the job service.
+    // it writes there. These forward for the code and the tests that ask the job service.
     public static function activeReservedQuota(string $providerId, string $col): int
     {
         return AiUsageMeter::activeReservedQuota($providerId, $col);
@@ -25,16 +28,16 @@ final class AiJobService
 
     public static function releaseReservedQuota(string $providerId, string $col, ?string $month = null): void
     {
-        $v = self::consumeReservedQuota($providerId, $col);
-        if ($v <= 0 || !in_array($col, ['stt_seconds', 'tts_chars', 'llm_tokens'], true)) {
-            return;
-        }
-        try {
-            getDB()->prepare("UPDATE ai_cloud_usage SET {$col} = GREATEST(0, {$col} - ?) WHERE provider = ? AND month = ?")
-                ->execute([$v, $providerId, $month ?? date('Y-m')]);
-        } catch (\Throwable) {
-        }
+        AiUsageMeter::releaseReservedQuota($providerId, $col, $month);
     }
+
+    /** Exponential retry backoff (15s, 30s, 60s, ... capped at 15 min) plus bounded jitter. */
+    public static function backoffSeconds(int $attempts): int
+    {
+        $base = min(900, 15 * (1 << min(6, max(0, $attempts - 1))));
+        return $base + random_int(0, 10);
+    }
+
     /**
      * Enqueues a job idempotently by `idempotency_key`.
      * If a job with the same `idempotency_key` already exists, returns its ID without duplicating it.
@@ -52,34 +55,42 @@ final class AiJobService
         int $maxAttempts = 3
     ): int {
         $db = getDB();
-        $now = date('Y-m-d H:i:s');
         $maxAttempts = max(1, min(255, $maxAttempts));
         $payloadJson = $payload !== []
             ? (json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}')
             : null;
+        if ($payloadJson !== null && strlen($payloadJson) > self::MAX_JSON_BYTES) {
+            throw new \InvalidArgumentException('AI job payload exceeds size limit.');
+        }
 
-        $st = $db->prepare(
-            "INSERT IGNORE INTO ai_jobs
-             (feature, task, entity_type, entity_id, idempotency_key, binding_ref, status, attempts, max_attempts, payload_json, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?, ?)"
-        );
-        $st->execute([
-            $feature,
-            $task,
-            $entityType,
-            $entityId,
-            $idempotencyKey,
-            $bindingRef,
-            $maxAttempts,
-            $payloadJson,
-            $now,
-            $now,
-        ]);
+        try {
+            $st = $db->prepare(
+                "INSERT IGNORE INTO ai_jobs
+                 (feature, task, entity_type, entity_id, idempotency_key, binding_ref, status, attempts, max_attempts, payload_json, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, NOW(), NOW())"
+            );
+            $st->execute([
+                $feature,
+                $task,
+                $entityType,
+                $entityId,
+                $idempotencyKey,
+                $bindingRef,
+                $maxAttempts,
+                $payloadJson,
+            ]);
 
-        if ($st->rowCount() > 0) {
-            $id = (int) $db->lastInsertId();
-            if ($id > 0) {
-                return $id;
+            if ($st->rowCount() > 0) {
+                $id = (int) $db->lastInsertId();
+                if ($id > 0) {
+                    return $id;
+                }
+            }
+        } catch (\PDOException $e) {
+            $sqlState = (string) ($e->errorInfo[0] ?? $e->getCode());
+            $driverCode = (int) ($e->errorInfo[1] ?? 0);
+            if ($sqlState !== '23000' && $driverCode !== 1062) {
+                throw $e;
             }
         }
 
@@ -89,8 +100,9 @@ final class AiJobService
     }
 
     /**
-     * Atomically claims the next `pending` job or recovers an expired `running` job
-     * whose `lease_expires_at < NOW()` (restart recovery).
+     * Atomically claims the next due `pending` job or recovers an expired `running` job
+     * whose `lease_expires_at < NOW()` (restart recovery), using FOR UPDATE SKIP LOCKED
+     * so concurrent workers never serialize or contend on the same queue head.
      *
      * @return array<string, mixed>|null
      */
@@ -106,11 +118,14 @@ final class AiJobService
         try {
             $sel = $db->prepare(
                 "SELECT id FROM ai_jobs
-                 WHERE (status = 'pending' OR (status = 'running' AND lease_expires_at IS NOT NULL AND lease_expires_at < NOW()))
+                 WHERE (
+                     (status = 'pending' AND (available_at IS NULL OR available_at <= NOW()))
+                     OR (status = 'running' AND lease_expires_at IS NOT NULL AND lease_expires_at < NOW())
+                 )
                    AND attempts < max_attempts
                  ORDER BY CASE WHEN status = 'running' THEN 0 ELSE 1 END, id ASC
                  LIMIT 1
-                 FOR UPDATE"
+                 FOR UPDATE SKIP LOCKED"
             );
             $sel->execute();
             $jobId = $sel->fetchColumn();
@@ -130,9 +145,13 @@ final class AiJobService
                      attempts = attempts + 1,
                      lease_owner = ?,
                      lease_expires_at = DATE_ADD(NOW(), INTERVAL ? SECOND),
+                     available_at = NULL,
                      updated_at = NOW()
                  WHERE id = ?
-                   AND (status = 'pending' OR (status = 'running' AND lease_expires_at IS NOT NULL AND lease_expires_at < NOW()))"
+                   AND (
+                       (status = 'pending' AND (available_at IS NULL OR available_at <= NOW()))
+                       OR (status = 'running' AND lease_expires_at IS NOT NULL AND lease_expires_at < NOW())
+                   )"
             );
             $upd->execute([$leaseOwner, $leaseSeconds, $jobId]);
 
@@ -210,6 +229,23 @@ final class AiJobService
         return (bool) $st->fetchColumn();
     }
 
+    /** Extends an active running job's lease while long STT/LLM calls are in flight. */
+    public static function renewLease(int $jobId, string $expectedLeaseOwner, int $leaseSeconds = 120): bool
+    {
+        if ($jobId <= 0 || $expectedLeaseOwner === '') {
+            return false;
+        }
+        $leaseSeconds = max(10, $leaseSeconds);
+        $st = getDB()->prepare(
+            "UPDATE ai_jobs
+             SET lease_expires_at = DATE_ADD(NOW(), INTERVAL ? SECOND),
+                 updated_at = NOW()
+             WHERE id = ? AND status = 'running' AND lease_owner = ?"
+        );
+        $st->execute([$leaseSeconds, $jobId, $expectedLeaseOwner]);
+        return $st->rowCount() > 0;
+    }
+
     /**
      * Marks a job as succeeded and stores its result JSON, fenced by status='running' and optional lease_owner.
      *
@@ -220,12 +256,19 @@ final class AiJobService
         $resultJson = $result !== []
             ? (json_encode($result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}')
             : null;
+        if ($resultJson !== null && strlen($resultJson) > self::MAX_JSON_BYTES) {
+            $resultJson = json_encode([
+                'status' => (string) ($result['status'] ?? 'succeeded'),
+                'truncated' => true,
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}';
+        }
 
         $sql = "UPDATE ai_jobs
                 SET status = 'succeeded',
                     result_json = ?,
                     lease_owner = NULL,
                     lease_expires_at = NULL,
+                    available_at = NULL,
                     last_error = NULL,
                     updated_at = NOW(),
                     finished_at = NOW()
@@ -243,27 +286,46 @@ final class AiJobService
 
     /**
      * Marks a job as failed; re-queues as `pending` if `$retryable === true`
-     * and `attempts < max_attempts`. Non-retryable errors fail immediately.
-     * Fenced atomically by `status = 'running'` and optional `lease_owner`.
+     * and `attempts < max_attempts` (optionally delayed by `$backoffSeconds`).
+     * Non-retryable errors fail immediately. Fenced atomically by `status = 'running'`
+     * and optional `lease_owner`.
      */
-    public static function fail(int $jobId, string $error, bool $retryable = true, ?string $expectedLeaseOwner = null): bool
+    public static function fail(int $jobId, string $error, bool $retryable = true, ?string $expectedLeaseOwner = null, int $backoffSeconds = 0): bool
     {
         $db = getDB();
+        $error = mb_substr($error, 0, self::MAX_ERROR_CHARS);
         $leaseClause = $expectedLeaseOwner !== null ? ' AND lease_owner = ?' : '';
         $baseParams = $expectedLeaseOwner !== null ? [$error, $jobId, $expectedLeaseOwner] : [$error, $jobId];
 
         if ($retryable) {
-            $upd = $db->prepare(
-                "UPDATE ai_jobs
-                 SET status = 'pending',
-                     lease_owner = NULL,
-                     lease_expires_at = NULL,
-                     last_error = ?,
-                     updated_at = NOW(),
-                     finished_at = NULL
-                 WHERE id = ? AND status = 'running' AND attempts < max_attempts{$leaseClause}"
-            );
-            $upd->execute($baseParams);
+            $backoffSeconds = max(0, min(3600, $backoffSeconds));
+            if ($backoffSeconds > 0) {
+                $upd = $db->prepare(
+                    "UPDATE ai_jobs
+                     SET status = 'pending',
+                         lease_owner = NULL,
+                         lease_expires_at = NULL,
+                         available_at = DATE_ADD(NOW(), INTERVAL ? SECOND),
+                         last_error = ?,
+                         updated_at = NOW(),
+                         finished_at = NULL
+                     WHERE id = ? AND status = 'running' AND attempts < max_attempts{$leaseClause}"
+                );
+                $upd->execute(array_merge([$backoffSeconds], $baseParams));
+            } else {
+                $upd = $db->prepare(
+                    "UPDATE ai_jobs
+                     SET status = 'pending',
+                         lease_owner = NULL,
+                         lease_expires_at = NULL,
+                         available_at = NULL,
+                         last_error = ?,
+                         updated_at = NOW(),
+                         finished_at = NULL
+                     WHERE id = ? AND status = 'running' AND attempts < max_attempts{$leaseClause}"
+                );
+                $upd->execute($baseParams);
+            }
             if ($upd->rowCount() > 0) {
                 return true;
             }
@@ -274,6 +336,7 @@ final class AiJobService
              SET status = 'failed',
                  lease_owner = NULL,
                  lease_expires_at = NULL,
+                 available_at = NULL,
                  last_error = ?,
                  updated_at = NOW(),
                  finished_at = NOW()
@@ -345,80 +408,12 @@ final class AiJobService
     }
 
     /**
-     * Atomically checks `CloudAiService::overLimit` / `sys_settings` quota and reserves
-     * `$units` in `ai_cloud_usage` for the current month so concurrent workers do not
-     * overshoot paid cloud quotas or blindly retry uncertain paid requests.
+     * Atomically checks `AiUsageMeter` quota and reserves `$units` in `ai_cloud_usage`
+     * for the current month so concurrent workers do not overshoot paid cloud quotas.
      */
     public static function checkAndReserveQuota(string $providerId, string $metric, int $units = 1, ?string $month = null): bool
     {
-        $providerId = trim($providerId);
-        if ($providerId === '') {
-            return false;
-        }
-        $units = max(0, $units);
-
-        $map = match ($metric) {
-            'stt', 'stt_min', 'stt_seconds' => ['job' => 'stt', 'col' => 'stt_seconds', 'limit_key' => 'stt_min', 'mult' => 60],
-            'tts', 'tts_chars' => ['job' => 'tts', 'col' => 'tts_chars', 'limit_key' => 'tts_chars', 'mult' => 1],
-            'llm', 'llm_tokens' => ['job' => 'llm', 'col' => 'llm_tokens', 'limit_key' => 'llm_tokens', 'mult' => 1],
-            default => null,
-        };
-        if ($map === null) {
-            return false;
-        }
-
-        if (CloudAiService::overLimit($providerId, $map['job'])) {
-            return false;
-        }
-
-        $limits = CloudAiService::limits($providerId);
-        $limit = (float) $limits[$map['limit_key']] * $map['mult'];
-        if ($limit <= 0.0) {
-            return true;
-        }
-
-        $db = getDB();
-        $month ??= date('Y-m');
-        $col = $map['col'];
-        $ownTx = !$db->inTransaction();
-        if ($ownTx) {
-            $db->beginTransaction();
-        }
-
-        try {
-            $ins = $db->prepare('INSERT IGNORE INTO ai_cloud_usage (provider, month) VALUES (?, ?)');
-            $ins->execute([$providerId, $month]);
-
-            $sel = $db->prepare("SELECT {$col} FROM ai_cloud_usage WHERE provider = ? AND month = ? FOR UPDATE");
-            $sel->execute([$providerId, $month]);
-            $current = (float) ($sel->fetchColumn() ?: 0);
-
-            if ($current >= $limit || ($current + $units) > $limit) {
-                if ($ownTx) {
-                    $db->rollBack();
-                }
-                return false;
-            }
-
-            if ($units > 0) {
-                $upd = $db->prepare("UPDATE ai_cloud_usage SET {$col} = {$col} + ? WHERE provider = ? AND month = ?");
-                $upd->execute([$units, $providerId, $month]);
-                AiUsageMeter::addReservation($providerId, $col, (int) $units);
-            }
-
-            if ($ownTx) {
-                $db->commit();
-            }
-            return true;
-        } catch (\Throwable $e) {
-            if ($ownTx) {
-                try {
-                    $db->rollBack();
-                } catch (\Throwable) {
-                }
-            }
-            return false;
-        }
+        return AiUsageMeter::checkAndReserveQuota($providerId, $metric, $units, $month);
     }
 
     /** @return array<string, mixed>|null */

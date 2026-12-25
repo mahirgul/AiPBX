@@ -200,6 +200,9 @@ final class AiAccountStore
             $db->prepare('DELETE FROM sys_settings WHERE setting_key LIKE ?')->execute([str_replace('_', '\_', $like)]);
         }
         $db->prepare('DELETE FROM sys_settings WHERE setting_key = ?')->execute(['ai_cloud_cache.' . $id]);
+        if (function_exists('resetSystemSettingsCache')) {
+            resetSystemSettingsCache();
+        }
     }
 
     private static function cleanName(string $name): string
@@ -223,24 +226,35 @@ final class AiAccountStore
     {
         $cfg = [];
         foreach (self::provider($id)['fields'] as $f) {
-            $raw = (string) getSystemSetting("ai_tts.{$id}.{$f['key']}", '');
-            $cfg[$f['key']] = $f['secret'] ? SecretBox::decrypt($raw) : ($raw !== '' ? $raw : ($f['default'] ?? ''));
+            $settingKey = "ai_tts.{$id}.{$f['key']}";
+            $raw = (string) getSystemSetting($settingKey, '');
+            $cfg[$f['key']] = $f['secret']
+                ? SecretBox::decryptWithContext($raw, $settingKey)
+                : ($raw !== '' ? $raw : ($f['default'] ?? ''));
         }
         return $cfg;
     }
 
-    public static function isLoopbackOllama(string $id): bool
+    public static function isLoopbackLocal(string $id, array $post = []): bool
     {
-        if (self::typeIfKnown($id) !== 'ollama') {
+        $type = self::typeIfKnown($id);
+        if ($type === '' || !AiProviderManifest::localCapable($type)) {
             return false;
         }
-        $host = strtolower((string) parse_url((string) (self::config($id)['base_url'] ?? ''), PHP_URL_HOST));
-        return in_array($host, ['127.0.0.1', 'localhost', '::1', '[::1]'], true);
+        $typedBase = trim((string) ($post['base_url'] ?? ''));
+        $base = $typedBase !== '' ? $typedBase : (string) (self::config($id)['base_url'] ?? '');
+        $host = strtolower(trim((string) parse_url($base, PHP_URL_HOST), '[]'));
+        return in_array($host, ['127.0.0.1', 'localhost', '::1'], true);
+    }
+
+    public static function isLoopbackOllama(string $id): bool
+    {
+        return self::isLoopbackLocal($id);
     }
 
     public static function configured(string $id, array $post = []): bool
     {
-        if (function_exists('getSystemSetting') && getSystemSetting('privacy_block_cloud_ai', '0') === '1' && !self::isLoopbackOllama($id)) {
+        if (function_exists('getSystemSetting') && getSystemSetting('privacy_block_cloud_ai', '0') === '1' && !self::isLoopbackLocal($id, $post)) {
             return false;
         }
         $a = self::registry()[$id] ?? null;
@@ -253,7 +267,7 @@ final class AiAccountStore
     /** Completeness check for interactive Test / Discover (allows disabled accounts and fresh 2nd accounts). */
     public static function configuredForTest(string $id, array $post = [], bool $isNew = false): bool
     {
-        if (function_exists('getSystemSetting') && getSystemSetting('privacy_block_cloud_ai', '0') === '1' && !self::isLoopbackOllama($id)) {
+        if (function_exists('getSystemSetting') && getSystemSetting('privacy_block_cloud_ai', '0') === '1' && !self::isLoopbackLocal($id, $post)) {
             return false;
         }
         return self::fieldsComplete($id, $post, $isNew);
@@ -331,6 +345,7 @@ final class AiAccountStore
     public static function save(string $id, array $post): void
     {
         $p = self::provider($id);
+        $existing = self::config($id);
         $db = getDB();
         $values = [];
         $clear = !empty($post['clear']);
@@ -356,7 +371,7 @@ final class AiAccountStore
             if ($v !== '' && isset($ranges[$field]) && (!is_numeric($v) || $v < $ranges[$field][0] || $v > $ranges[$field][1])) {
                 throw new CloudAiException(t('ai_cloud.err_number'));
             }
-            if ($v !== '' && $field === 'realtime_voice' && !preg_match('/^[A-Za-z0-9_-]{1,40}$/', $v)) {
+            if ($v !== '' && $field === 'realtime_voice' && !preg_match('/^[A-Za-z0-9_-]{1,40}$/D', $v)) {
                 throw new CloudAiException(t('ai_cloud.err_model'));
             }
             if ($v !== '' && $field === 'realtime_noise_reduction' && !array_key_exists($v, $f['options'])) {
@@ -376,6 +391,20 @@ final class AiAccountStore
             }
             $values[$field] = $v;
         }
+        // Changing base_url or realtime_ws_url must never silently reuse an existing stored secret against a new host.
+        $endpointChanged = false;
+        if (!$clear) {
+            foreach (['base_url', 'realtime_ws_url'] as $epField) {
+                if (array_key_exists($epField, $values)) {
+                    $oldEp = rtrim(trim((string) ($existing[$epField] ?? '')), '/');
+                    $newEp = rtrim(trim((string) $values[$epField]), '/');
+                    if ($oldEp !== $newEp) {
+                        $endpointChanged = true;
+                        break;
+                    }
+                }
+            }
+        }
         $set = $db->prepare('INSERT INTO sys_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)');
         $del = $db->prepare('DELETE FROM sys_settings WHERE setting_key = ?');
         foreach ($p['fields'] as $f) {
@@ -390,7 +419,9 @@ final class AiAccountStore
             $v = $values[$f['key']];
             if ($f['secret']) {
                 if ($v !== '') {
-                    $set->execute([$key, SecretBox::encrypt($v)]);
+                    $set->execute([$key, SecretBox::encryptWithContext($v, $key)]);
+                } elseif ($endpointChanged) {
+                    $del->execute([$key]);
                 }
             } elseif ($v === '') {
                 $del->execute([$key]);
@@ -399,6 +430,9 @@ final class AiAccountStore
             }
         }
         AiUsageMeter::saveLimits($id, $post);
+        if (function_exists('resetSystemSettingsCache')) {
+            resetSystemSettingsCache();
+        }
         writeAuditLog('ai_cloud', 'provider', $id, $p['title'] . (!empty($post['clear']) ? ' (credentials removed)' : ' (settings saved)'), 'update', $_SESSION['user_id'] ?? null);
     }
 

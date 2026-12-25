@@ -10,7 +10,7 @@ from collections import deque
 from . import cloud_tts, secret_refs
 from .call_media import SAMPLE_RATE
 from .call_session import CallSession, DONE, PLAYING, PREPARED
-from .call_text import APP_MAX, MAX_FILLED, MAX_ID_FIELD, MAX_PER_APP_DEFAULT, MAX_PER_APP_LIMIT, MAX_UNIQUEID, Refused, _FIELDS, _ID_FIELD, _UNIQUEID, _id_field, _int_field, _lookup, _speed, _text, dialplan_key, display_name, fetch_values, lookup_url, parse_form, render
+from .call_text import APP_MAX, MAX_FILLED, MAX_ID_FIELD, MAX_PER_APP_DEFAULT, MAX_PER_APP_LIMIT, MAX_UNIQUEID, Refused, _FIELDS, _ID_FIELD, _UNIQUEID, _id_field, _int_field, _lookup, _speed, _text, dialplan_key, display_name, fetch_values, lookup_url, parse_form, pbx_tools_key, render
 from .calllog import CallLog
 from .models import NotReady, ServiceBusy, UnknownModel, WrongKind
 from .voice_requests import APP_TYPE as VOICE_REQUESTS, AppStore, ResultStore, call_language, choose_greeting
@@ -43,6 +43,7 @@ class CallRegistry:
     def __init__(self, manager, token, ttl=SESSION_TTL, max_live=MAX_LIVE, data_dir=None, max_call_seconds=MAX_CALL_SECONDS):
         self.manager = manager
         self.key = dialplan_key(token).encode()
+        self.pbx_tools_key = pbx_tools_key(token)
         self.apps = AppStore(manager, data_dir)
         self.results = ResultStore(data_dir)
         self.log = CallLog(data_dir)
@@ -77,6 +78,10 @@ class CallRegistry:
 
     def register_listen_session(self, session):
         with self._mu:
+            if self._draining:
+                raise Refused("draining")
+            if len(self._live) >= self.max_live:
+                raise Refused(f"service busy: {self.max_live} live calls")
             self._live[session.uuid] = session
         return session
 
@@ -390,6 +395,9 @@ class CallRegistry:
                     removed = self.results.cleanup()
                     if removed:
                         log.info("deleted %d voice_requests result file(s) older than 24 h", removed)
+                    pruned = self.apps.prune_tts_cache()
+                    if pruned:
+                        log.info("pruned %d cached TTS audio file(s)", pruned)
             except Exception:  # noqa: BLE001
                 log.exception("call sweeper failed")
 

@@ -4,6 +4,7 @@ use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../bootstrap.php';
 require_once __DIR__ . '/../../src/services/ai/CloudAiService.php';
+require_once __DIR__ . '/../../src/services/ai/BuiltinAiAgentService.php';
 
 /**
  * AI → Cloud services: speech to text request shapes per provider (fake
@@ -210,7 +211,7 @@ final class CloudAiServiceTest extends TestCase
                 'speed' => '1',
                 'config' => json_encode(['mode' => 'realtime', 'conversation' => true, 'realtime_account' => 'cloud:' . $id]),
             ];
-            $cfg = AiAppService::serviceConfig($app)['realtime_cloud'];
+            $cfg = BuiltinAiAgentService::serviceConfig($app)['realtime_cloud'];
             $this->assertSame('voice-model', $cfg['model']);
             $this->assertSame('openai_ga', $cfg['protocol']);
             $this->assertSame('pcm16', $cfg['audio_format']);
@@ -237,14 +238,14 @@ final class CloudAiServiceTest extends TestCase
                 'base_url' => 'https://chat.example.test/v1', 'model' => 'chat-model',
                 'realtime_model' => '', 'realtime_protocol' => '', 'realtime_audio_format' => '', 'realtime_ws_url' => '', 'realtime_temperature' => '',
             ]);
-            $cfg = AiAppService::serviceConfig($app)['realtime_cloud'];
+            $cfg = BuiltinAiAgentService::serviceConfig($app)['realtime_cloud'];
             $this->assertSame('chat-model', $cfg['model']);
             $this->assertSame('', $cfg['protocol']);
             $this->assertArrayNotHasKey('audio_format', $cfg);
             $this->assertArrayNotHasKey('ws_url', $cfg);
 
             // Resolved broker credentials carry explicit cleared overrides so secret_refs.resolve() drops stale disk values.
-            $resolved = AiAppService::serviceConfig($app, true)['realtime_cloud'];
+            $resolved = BuiltinAiAgentService::serviceConfig($app, true)['realtime_cloud'];
             $this->assertSame('', $resolved['ws_url']);
             $this->assertSame('', $resolved['audio_format']);
             $this->assertNull($resolved['temperature']);
@@ -261,7 +262,7 @@ final class CloudAiServiceTest extends TestCase
                 'speed' => '1',
                 'config' => json_encode(['mode' => 'realtime', 'conversation' => true, 'realtime_account' => 'cloud:' . $qid]),
             ];
-            $qCfg = AiAppService::serviceConfig($qApp)['realtime_cloud'];
+            $qCfg = BuiltinAiAgentService::serviceConfig($qApp)['realtime_cloud'];
             $this->assertSame('wss://ws-abc.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime', $qCfg['ws_url']);
             foreach ([
                 'ws://ws-abc.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime',

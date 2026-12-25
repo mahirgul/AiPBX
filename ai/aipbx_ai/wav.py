@@ -75,14 +75,15 @@ def pcm16_from_wav(data):
         raw_frames = raw_frames[:-(len(raw_frames) % frame_bytes)]
     if not raw_frames:
         raise ValueError("empty or corrupted WAV audio")
+    actual_seconds = (len(raw_frames) // frame_bytes) / rate
     try:
         import numpy as np
         x = np.frombuffer(raw_frames, dtype="<i2").astype(np.float32) / 32768.0
         if channels == 2:
             x = x.reshape(-1, 2).mean(axis=1)
         if rate != RATE:
-            from .engines.piper import resample
+            from .audio_dsp import resample
             x = resample(x, rate, RATE)
-        return (np.clip(x, -1.0, 1.0) * 32767.0).round().astype("<i2").tobytes(), frames / rate
+        return (np.clip(x, -1.0, 1.0) * 32767.0).round().astype("<i2").tobytes(), actual_seconds
     except ImportError:
-        return _pcm16_stdlib(raw_frames, rate, channels), frames / rate
+        return _pcm16_stdlib(raw_frames, rate, channels), actual_seconds

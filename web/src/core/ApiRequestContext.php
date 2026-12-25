@@ -5,6 +5,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/ApiResponse.php';
 require_once __DIR__ . '/ApiTokenScopes.php';
 require_once __DIR__ . '/PluginState.php';
+require_once dirname(__DIR__) . '/db_helper.php';
 require_once dirname(__DIR__, 2) . '/auth.php';
 
 /**

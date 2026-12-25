@@ -17,9 +17,11 @@
  *   POST action=hf_add repo= revision= accept_license=1 [language=] [token=] → add & download HF model
  */
 require_once __DIR__ . '/_bootstrap.php';
+require_once __DIR__ . '/../src/core/PluginManager.php';
 require_once __DIR__ . '/../src/services/LocalAiService.php';
 
 header('Content-Type: application/json; charset=utf-8');
+header('X-Content-Type-Options: nosniff');
 header('Cache-Control: no-store');
 
 if (!userHasRole('admin')) {
@@ -31,10 +33,12 @@ if (!userHasRole('admin')) {
 $action = $_GET['action'] ?? $_POST['action'] ?? '';
 
 if ($action === 'status') {
+    session_write_close();
     echo json_encode(['success' => true] + LocalAiService::status(), JSON_UNESCAPED_UNICODE);
     exit;
 }
 if ($action === 'piper_catalog') {
+    session_write_close();
     try {
         echo json_encode(['success' => true, 'voices' => LocalAiService::piperCatalog()], JSON_UNESCAPED_UNICODE);
     } catch (LocalAiException $e) {
@@ -45,6 +49,11 @@ if ($action === 'piper_catalog') {
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     http_response_code(405);
     echo json_encode(['success' => false, 'error' => 'POST required']);
+    exit;
+}
+if (!PluginManager::isEnabled('ailocal')) {
+    http_response_code(403);
+    echo json_encode(['success' => false, 'error' => t('ai_local.plugin_disabled', 'Local AI plugin is disabled.')]);
     exit;
 }
 if (!verifyCSRFToken($_POST['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '')) {

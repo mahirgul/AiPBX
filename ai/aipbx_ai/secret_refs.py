@@ -3,8 +3,31 @@ import json
 import os
 import re
 import socket
+import urllib.parse
 
 from . import providers
+
+_QWEN_HOST_RE = re.compile(r"^(?:dashscope(?:-intl)?|[a-z0-9-]+\.[a-z0-9-]+\.maas)\.aliyuncs\.com$")
+
+
+def _is_qwen_host(url):
+    host = (urllib.parse.urlsplit(str(url)).hostname or "").lower()
+    return bool(_QWEN_HOST_RE.match(host))
+
+
+def _strip_disallowed_urls(provider, mapping):
+    """Drop endpoint overrides not permitted for `provider` (prevents key exfiltration)."""
+    if provider == "qwen":
+        if mapping.get("ws_url") and not _is_qwen_host(mapping["ws_url"]):
+            mapping.pop("ws_url", None)
+    elif provider != "openai_compat":
+        mapping.pop("ws_url", None)
+    if provider not in providers.OWN_ADDRESS:
+        mapping.pop("base_url", None)
+    elif provider == "qwen" and mapping.get("base_url") and not _is_qwen_host(mapping["base_url"]):
+        mapping.pop("base_url", None)
+    if provider != "elevenlabs":
+        mapping.pop("endpoint", None)
 
 
 # The per-account settings that travel beside a credential reference (validated by cloud_llm/stt/tts/realtime).
@@ -108,6 +131,7 @@ def resolve(cfg):
         if credential.get('provider') != cfg['provider'] or 'secret_ref' in credential:
             raise ValueError('credential unavailable')
         base = {k: cfg[k] for k in SETTINGS if cfg.get(k) is not None}
+        _strip_disallowed_urls(cfg["provider"], base)
         for k in SETTINGS:
             if k in credential and credential[k] in (None, ''):
                 base.pop(k, None)
@@ -129,12 +153,15 @@ def reference_config(app_id, config):
                 break
     for task in ('llm', 'stt', 'tts', 'realtime'):
         key = task + '_cloud'
-        if isinstance(out.get(key), dict) and out[key].get('provider'):
-            provider = out[key]['provider']
+        block = out.get(key)
+        if not isinstance(block, dict):
+            continue
+        provider = block.get('provider')
+        if not provider and task == 'realtime' and any(block.get(k) for k in ('api_key', 'model', 'ws_url', 'base_url', 'secret_ref')):
+            provider = 'openai'
+        if provider:
             keys = SETTINGS + (('lang',) if task == 'realtime' else ())
-            kept = {k: out[key][k] for k in keys if out[key].get(k) is not None}
-            if provider not in providers.OWN_ADDRESS:      # only these have an address of their own
-                kept.pop('base_url', None)
-                kept.pop('ws_url', None)
+            kept = {k: block[k] for k in keys if block.get(k) is not None}
+            _strip_disallowed_urls(provider, kept)
             out[key] = {**kept, 'provider': provider, 'secret_ref': f'app:{app_id}:{task}:{provider}'}
     return out

@@ -67,12 +67,21 @@ final class ReminderService
                 'SELECT r.*, u.full_name FROM ai_reminders r LEFT JOIN sys_users u ON u.id = r.user_id ORDER BY r.remind_at DESC, r.id DESC LIMIT 200'
             )->fetchAll(PDO::FETCH_ASSOC) ?: [];
         }
+        if ($userId !== null && $userId > 0) {
+            $st = $db->prepare(
+                'SELECT r.*, u.full_name FROM ai_reminders r LEFT JOIN sys_users u ON u.id = r.user_id
+                 WHERE r.user_id = ? OR (r.user_id IS NULL AND r.extension = ? AND ? <> "")
+                 ORDER BY r.remind_at DESC, r.id DESC LIMIT 100'
+            );
+            $st->execute([$userId, $extension, $extension]);
+            return $st->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        }
         $st = $db->prepare(
             'SELECT r.*, u.full_name FROM ai_reminders r LEFT JOIN sys_users u ON u.id = r.user_id
-             WHERE r.user_id = ? OR (r.extension = ? AND ? <> "")
+             WHERE r.extension = ? AND ? <> ""
              ORDER BY r.remind_at DESC, r.id DESC LIMIT 100'
         );
-        $st->execute([$userId ?? 0, $extension, $extension]);
+        $st->execute([$extension, $extension]);
         return $st->fetchAll(PDO::FETCH_ASSOC) ?: [];
     }
 

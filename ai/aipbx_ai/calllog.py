@@ -67,7 +67,11 @@ class CallLog:
         line = json.dumps(record, ensure_ascii=False, separators=(",", ":"))
         with self._mu:
             try:
-                with open(self.path, "a", encoding="utf-8") as f:
+                flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND
+                if hasattr(os, "O_NOFOLLOW"):
+                    flags |= os.O_NOFOLLOW
+                fd = os.open(self.path, flags, 0o600)
+                with os.fdopen(fd, "a", encoding="utf-8") as f:
                     f.write(line + "\n")
                 self._writes += 1
                 if self._writes % 25 == 0:
@@ -86,7 +90,11 @@ class CallLog:
         keep = self._fresh(self._lines())[-self.keep:]
         tmp = self.path + ".tmp"
         try:
-            with open(tmp, "w", encoding="utf-8") as f:
+            flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+            if hasattr(os, "O_NOFOLLOW"):
+                flags |= os.O_NOFOLLOW
+            fd = os.open(tmp, flags, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write("".join(x + "\n" for x in keep))
             os.replace(tmp, self.path)
         except OSError:

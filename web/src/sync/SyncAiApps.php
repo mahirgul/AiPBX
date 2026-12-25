@@ -71,8 +71,8 @@ function pushAiAppConfigs(array $apps): void {
                 continue;
             }
             try {
-                $config = AiAppService::serviceConfig($a);
-                require_once dirname(__DIR__) . '/services/ai/BuiltinAiAgentService.php';
+                require_once dirname(__DIR__) . '/services/ai/AiAppResolver.php';
+                $config = AiAppResolver::serviceConfig($a);
                 // Only what can answer: an app without its models is not ready, its calls go to its destination.
                 $ready = $a['app_type'] === AiAppService::BUILTIN_AGENT ? BuiltinAiAgentService::ready($config)
                     : ($config['tts_model'] ?? '') !== '' && ($config['stt_model'] ?? '') !== '';
@@ -142,6 +142,7 @@ function buildAiAppsDialplan(array $apps, string $key, ?bool $useAri = null): st
             // A service that hangs must not hold the call: at most 5 s, then straight on.
             $conf .= " same => n,Set(CURLOPT(httptimeout)=5)\n";
             $conf .= " same => n,Set(AI_CALL=\${CURL(" . AI_APP_SERVICE_URL . ",{$post})})\n";
+            $conf .= " same => n,Set(AI_CALL=\${FILTER(0-9a-f-,\${AI_CALL})})\n";
             $conf .= " same => n,GotoIf(\$[\"\${LEN(\${AI_CALL})}\" != \"36\"]?done)\n";
             $conf .= aiAppMediaLine($id, $useAri);
         }
@@ -195,10 +196,10 @@ function buildVoiceRequestsContext(array $a, string $key, ?bool $useAri = null):
     $svcCfg = [];
     $voiceReady = false;
     try {
-        $svcCfg = AiAppService::serviceConfig($a);
+        require_once dirname(__DIR__) . '/services/ai/AiAppResolver.php';
+        $svcCfg = AiAppResolver::serviceConfig($a);
         $voiceReady = ($svcCfg['tts_model'] ?? '') !== '' && ($svcCfg['stt_model'] ?? '') !== '';
         if ($builtin) {
-            require_once dirname(__DIR__) . '/services/ai/BuiltinAiAgentService.php';
             $voiceReady = BuiltinAiAgentService::ready($svcCfg);      // by mode: Realtime needs its account, cascade its three
         }
     } catch (\Throwable $e) {
@@ -228,6 +229,7 @@ function buildVoiceRequestsContext(array $a, string $key, ?bool $useAri = null):
     if ($key !== '' && $voiceReady) {
         $c .= " same => n,Set(CURLOPT(httptimeout)=5)\n";
         $c .= " same => n,Set(AI_CALL=\${CURL(" . AI_APP_SERVICE_URL . ",{$post})})\n";
+        $c .= " same => n,Set(AI_CALL=\${FILTER(0-9a-f-,\${AI_CALL})})\n";
         $c .= " same => n,GotoIf(\$[\"\${LEN(\${AI_CALL})}\" != \"36\"]?fallback)\n";
         $c .= aiAppMediaLine($id, $useAri);
         $c .= " same => n,Set(AI_INTENT=\${CURL(http://127.0.0.1:8790/v1/calls/\${AI_CALL}/result?key={$key})})\n";
@@ -235,9 +237,9 @@ function buildVoiceRequestsContext(array $a, string $key, ?bool $useAri = null):
             // Its summary goes with the call: to the next assistant (above) and into the request log.
             $c .= " same => n,Set(__AI_SUMMARY=\${CURL(http://127.0.0.1:8790/v1/calls/\${AI_CALL}/summary?key={$key})})\n";
         }
-        // The request worker reads the resolved name from the AI call result.
+        // The request worker reads the resolved name from the AI call result (no key passed on argv).
         $c .= " same => n,Set(AI_REQ_LOGGED=1)\n";
-        $c .= " same => n,System(/usr/local/bin/ai_request.php {$id} \${FILTER(0-9a-f-,\${AI_CALL})} {$key} >/dev/null 2>&1 &)\n";
+        $c .= " same => n,System(/usr/local/bin/ai_request.php {$id} \${FILTER(0-9a-f-,\${AI_CALL})} >/dev/null 2>&1 &)\n";
         foreach ($intents as $i) {
             $iid = preg_replace('/[^a-z0-9_]/', '', (string) ($i['route_id'] ?? $i['id']));
             $c .= " same => n,GotoIf(\$[\"\${AI_INTENT}\" = \"{$iid}\"]?req_{$iid})\n";
@@ -271,7 +273,7 @@ function buildVoiceRequestsContext(array $a, string $key, ?bool $useAri = null):
         $c .= " same => n(pbx_ext_xfer),NoOp(AI application {$id}: dynamic PBX extension transfer \${AI_INTENT})\n";
         $c .= " same => n,Set(AI_XFER_EXT=\${FILTER(0-9,\${AI_INTENT:4})})\n";
         $c .= " same => n,GotoIf(\$[\"\${AI_XFER_EXT}\" = \"\"]?fallback)\n";
-        $c .= " same => n,GotoIf(\$[\${DIALPLAN_EXISTS(from-internal-pbx-ortak,\${AI_XFER_EXT},1)}]?from-internal-pbx-ortak,\${AI_XFER_EXT},1:fallback)\n";
+        $c .= " same => n,GotoIf(\$[\${DIALPLAN_EXISTS(aipbx-ai-ext-transfer,\${AI_XFER_EXT},1)}]?aipbx-ai-ext-transfer,\${AI_XFER_EXT},1:fallback)\n";
     }
     if ($builtin) {
         $c .= " same => n(reentry),GotoIf(\$[\"\${AIPBX_PRE_QUEUE_Q}\" != \"\"]?aipbx-queue-resume-\${AIPBX_PRE_QUEUE_Q},s,1)\n";
@@ -281,7 +283,7 @@ function buildVoiceRequestsContext(array $a, string $key, ?bool $useAri = null):
         // If the caller hangs up inside Stasis()/AudioSocket(), exten => s never continues: log via h once.
         $c .= "exten => h,1,GotoIf(\$[\"\${AI_REQ_LOGGED}\" = \"1\" | \"\${LEN(\${AI_CALL})}\" != \"36\"]?h_done)\n";
         $c .= " same => n,Set(AI_REQ_LOGGED=1)\n";
-        $c .= " same => n,System(/usr/local/bin/ai_request.php {$id} \${FILTER(0-9a-f-,\${AI_CALL})} {$key} >/dev/null 2>&1 &)\n";
+        $c .= " same => n,System(/usr/local/bin/ai_request.php {$id} \${FILTER(0-9a-f-,\${AI_CALL})} >/dev/null 2>&1 &)\n";
         $c .= " same => n(h_done),NoOp()\n";
     }
     return $c . "\n";

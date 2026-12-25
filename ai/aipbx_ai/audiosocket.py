@@ -18,6 +18,8 @@ log = logging.getLogger("aipbx_ai.calls")
 
 MAX_CONNECTIONS = 100        # simultaneous AudioSocket connections
 
+MAX_AUDIO_FRAME_BYTES = 4096 # cap inbound AudioSocket frames (128ms @ 16kHz PCM)
+
 
 UUID_WAIT = 5.0              # seconds to wait for the UUID message
 
@@ -66,6 +68,10 @@ class _Reader:
         """Handles every complete message in the buffer; False once the peer is gone."""
         while len(self.buf) >= 3:
             kind, length = struct.unpack_from(">BH", self.buf)
+            if kind in AUDIO_RATES and length > MAX_AUDIO_FRAME_BYTES:
+                log.warning("AudioSocket: oversized audio frame (%d bytes), closing", length)
+                self._gone("oversized frame")
+                return False
             if len(self.buf) < 3 + length:
                 break
             payload = bytes(self.buf[3:3 + length])

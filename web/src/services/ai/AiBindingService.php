@@ -1,5 +1,9 @@
 <?php
 
+require_once dirname(__DIR__) . '/LocalAiService.php';
+require_once __DIR__ . '/CloudAiService.php';
+require_once dirname(__DIR__, 2) . '/core/PluginManager.php';
+
 /**
  * What each AI feature uses: one explicit account or model per feature and task (voicemail STT, call-analysis
  * summary, the PBX Assistant, reminders ...). There is no default model and no per-language override: a feature
@@ -7,6 +11,73 @@
  */
 final class AiBindingService
 {
+    public const CLOUD_TTS_PROVIDERS = ['openai', 'azure', 'elevenlabs', 'google', 'openai_compat'];
+
+    public static function isPrivacyCloudBlocked(): bool
+    {
+        return function_exists('getSystemSetting') && getSystemSetting('privacy_block_cloud_ai', '0') === '1';
+    }
+
+    public static function isScopeEnabled(string $scope): bool
+    {
+        if ($scope === 'cloud' && self::isPrivacyCloudBlocked()) {
+            return false;
+        }
+        $slug = $scope === 'local' ? 'ailocal' : ($scope === 'cloud' ? 'aicloud' : '');
+        if ($slug === '') {
+            return false;
+        }
+        $installed = PluginManager::installedMap();
+        if (isset($installed[$slug])) {
+            return !empty($installed[$slug]['enabled']);
+        }
+        return true;
+    }
+
+    public static function isCloudTtsAccount(string $account): bool
+    {
+        return in_array(CloudAiService::typeIfKnown($account), self::CLOUD_TTS_PROVIDERS, true);
+    }
+
+    /**
+     * Accounts a voice application can speak with: configured, and Google Cloud only with an
+     * API key (the service account works on the TTS page only).
+     * @return list<string>
+     */
+    public static function cloudTtsAccounts(): array
+    {
+        return array_values(array_filter(array_keys(CloudAiService::accounts()), static fn (string $id): bool => self::isCloudTtsAccount($id)
+            && CloudAiService::configured($id)
+            && (CloudAiService::typeOf($id) !== 'google' || trim((string) (CloudAiService::config($id)['api_key'] ?? '')) !== '')));
+    }
+
+    /**
+     * Usable models per capability: installed local TTS voices and configured cloud accounts.
+     * @return array{llm: array<string,string>, stt: array<string,string>, tts: array<string,string>}
+     */
+    public static function models(): array
+    {
+        $options = ['llm' => [], 'stt' => [], 'tts' => []];
+        if (PluginManager::isEnabled('ailocal')) {
+            foreach (LocalAiService::models() as $model) {
+                if (($model['kind'] ?? '') === 'tts' && in_array($model['state'] ?? '', ['ready', 'installed', 'loading'], true)) {
+                    $options['tts']['local:' . $model['id']] = (string) $model['title'];
+                }
+            }
+        }
+        if (self::isScopeEnabled('cloud')) {
+            foreach (['llm', 'stt'] as $kind) {
+                foreach (CloudAiService::withCap($kind) as $account) {
+                    $options[$kind]['cloud:' . $account] = (string) CloudAiService::provider($account)['title'];
+                }
+            }
+            foreach (self::cloudTtsAccounts() as $account) {
+                $options['tts']['cloud:' . $account] = (string) CloudAiService::provider($account)['title'];
+            }
+        }
+        return $options;
+    }
+
     /** The model a feature uses for a task ('stt', 'chat', 'tts', 'embed'), or null when it is off. */
     public static function resolve(string $feature, string $task, string $scopeRef = 'global'): ?string
     {
@@ -51,15 +122,14 @@ final class AiBindingService
      */
     public static function options(string $task): array
     {
-        require_once __DIR__ . '/BuiltinAiAgentService.php';
-        return BuiltinAiAgentService::models()[$task === 'chat' ? 'llm' : $task] ?? ($task === 'embed' ? self::embedOptions() : []);
+        return self::models()[$task === 'chat' ? 'llm' : $task] ?? ($task === 'embed' ? self::embedOptions() : []);
     }
 
     /** @return array<string, string> */
     private static function embedOptions(): array
     {
         $out = [];
-        if (AiAppService::isScopeEnabled('cloud')) {
+        if (self::isScopeEnabled('cloud')) {
             foreach (CloudAiService::withCap('embed') as $account) {
                 $out['cloud:' . $account] = CloudAiService::provider($account)['title'];
             }

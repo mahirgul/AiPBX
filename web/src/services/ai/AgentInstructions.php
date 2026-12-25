@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/AiEndpointGuard.php';
+
 /**
  * The tools an AI agent's administrator writes into its instructions, in curly brackets with commas:
  *
@@ -91,7 +93,7 @@ final class AgentInstructions
                     $url = $rest(2);
                     $httpDesc = mb_substr(str_replace('|', '-', $sentence), 0, 300);
                     try {
-                        AiAppService::parseHttpTools($name . ' | ' . $httpDesc . ' | ' . $url);
+                        self::parseHttpTools($name . ' | ' . $httpDesc . ' | ' . $url);
                     } catch (\Exception $e) {
                         throw $fail('url');
                     }
@@ -209,6 +211,35 @@ final class AgentInstructions
             'pbx_tools' => array_values($out['pbx_tools']),
             'found' => $out['found'],
         ];
+    }
+
+    /**
+     * Parses `name | description | https://...` HTTP tool lines, rejecting non-HTTPS, private/loopback,
+     * metadata, non-canonical IPv4, and `{var}` host-injection URLs via AiEndpointGuard.
+     *
+     * @return array<string, array{name: string, description: string, url: string}>
+     */
+    public static function parseHttpTools(string $input): array
+    {
+        $tools = [];
+        foreach (preg_split('/\R/', $input) ?: [] as $line) {
+            if (trim($line) === '') {
+                continue;
+            }
+            $parts = array_map('trim', explode('|', $line));
+            $name = strtolower($parts[0]);
+            $url = (string) ($parts[2] ?? '');
+            $validUrl = AiEndpointGuard::validExternalUrl($url, false, 500);
+            if (count($parts) !== 3 || $validUrl === null || !preg_match('/^[a-z0-9_]{1,30}$/D', $name)
+                || $parts[1] === '' || mb_strlen($parts[1]) > 300 || isset($tools[$name])) {
+                throw new \Exception(sprintf(t('ai_apps.err_tool'), mb_substr($line, 0, 60)));
+            }
+            $tools[$name] = ['name' => $name, 'description' => $parts[1], 'url' => $validUrl];
+        }
+        if (count($tools) > 5) {
+            throw new \Exception(sprintf(t('ai_apps.err_tool'), '> 5'));
+        }
+        return $tools;
     }
 
     /**
