@@ -750,7 +750,7 @@ import_uploaded_dump() {  # dump
                 -e 's#^(/\*!50013 )DEFINER=[^*]* (SQL SECURITY (DEFINER|INVOKER) \*/)$#\1\2#' \
                 -e 's#/\*!50(017|020|117) DEFINER=[^*]*\*/ ?##g' \
                 -e 's#^CREATE DEFINER=`[^`]*`@`[^`]*` #CREATE #' \
-            | mysql --defaults-extra-file="$cnf" --binary-mode --one-database --database="$DB_NAME" 2>>"$LOG_FILE"
+            | mysql --defaults-extra-file="$cnf" --binary-mode --one-database -- "$DB_NAME" 2>>"$LOG_FILE"
     )
     status=$?
     rm -f "$cnf"
@@ -762,7 +762,7 @@ import_db() {  # folder [uploaded]
     if [[ "${2:-}" == uploaded ]]; then
         import_uploaded_dump "$1/db.sql.gz" || return 1
     else
-        zcat "$1/db.sql.gz" | mysql --binary-mode --one-database --database="$DB_NAME" 2>>"$LOG_FILE" || return 1
+        zcat "$1/db.sql.gz" | mysql --binary-mode --one-database -- "$DB_NAME" 2>>"$LOG_FILE" || return 1
     fi
     [[ "$(mysql -N --database="$DB_NAME" -e 'SELECT COUNT(*) FROM sys_users' 2>>"$LOG_FILE")" =~ ^[1-9] ]]
 }
