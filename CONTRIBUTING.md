@@ -187,7 +187,7 @@ portal's offline Help, and on aipbx.bid/docs.
 
 ## 🌍 Translations
 
-The portal is available in 23 languages (see [docs/translating.md](docs/translating.md)), and new languages
+The portal is available in 24 languages (see [docs/translating.md](docs/translating.md)), and new languages
 or corrections are very welcome — no PHP knowledge needed. The texts live in
 `web/lang/<code>.php`; `scripts/i18n.py` exports the missing strings, checks
 your translation (placeholders, HTML tags) and writes the file. Step-by-step
