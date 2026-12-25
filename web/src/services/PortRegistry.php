@@ -38,7 +38,9 @@ final class PortRegistry
      *
      * @var list<int>
      */
-    public const RESERVED_PORTAL_PORTS = [21, 22, 69, 80, 5060, 5061, 3478, 5349, 8088, 8089, 8443, 15349];
+    public const RESERVED_PORTAL_PORTS = [
+        21, 22, 25, 53, 69, 80, 389, 636, 3306, 3478, 5038, 5060, 5061, 5349, 8088, 8089, 8443, 15349,
+    ];
 
     /**
      * Ports reserved by system/PBX services that SIP transports may never take.
@@ -46,7 +48,7 @@ final class PortRegistry
      * @var list<int>
      */
     public const RESERVED_TRANSPORT_PORTS = [
-        21, 22, 25, 53, 67, 69, 80, 123, 443, 514, 3306, 3478, 5038, 5349, 8088, 8089, 8443, 15349,
+        21, 22, 25, 53, 67, 69, 80, 123, 389, 443, 514, 636, 3306, 3478, 5038, 5349, 8088, 8089, 8443, 15349, 41641,
     ];
 
     /** Protocol => [bindaddr_key, bindport_key, enabled_key|null] in pjsipsettings. */
@@ -342,7 +344,49 @@ final class PortRegistry
                 return false;
             }
         }
+        $builtin = $transportsOverride !== null ? ($transportsOverride['builtin'] ?? []) : self::builtinTransports();
+        foreach ($builtin as $b) {
+            $proto = strtolower($b['protocol']);
+            if (in_array($proto, ['ws', 'wss'], true) && !empty($b['enabled']) && $b['port'] === $port) {
+                return false;
+            }
+        }
         return true;
+    }
+
+    /**
+     * Pure transport port conflict checker (lower-layer primitive shared by
+     * TransportService and AsteriskSettingsService without upward coupling).
+     *
+     * @param list<array{name: string, protocol: string, port: int}> $others
+     * @param list<array{0: int, 1: int}> $ranges
+     */
+    public static function transportPortProblem(
+        int $port,
+        string $protocol,
+        array $others,
+        array $ranges,
+        ?int $portalPort = null
+    ): string {
+        if ($port < 1 || $port > 65535) {
+            return t('transports.err_port');
+        }
+        $effectivePortalPort = $portalPort ?? self::portalHttpsPort();
+        if (in_array($port, self::RESERVED_TRANSPORT_PORTS, true) || $port === $effectivePortalPort) {
+            return sprintf(t('transports.err_port_reserved'), $port);
+        }
+        foreach ($ranges as [$from, $to]) {
+            if ($port >= $from && $port <= $to) {
+                return sprintf(t('transports.err_port_range'), $port, $from, $to);
+            }
+        }
+        $socketKind = static fn(string $p): string => $p === 'udp' ? 'udp' : 'tcp';
+        foreach ($others as $other) {
+            if ((int) $other['port'] === $port && $socketKind((string) $other['protocol']) === $socketKind($protocol)) {
+                return sprintf(t('transports.err_port_used'), $port, $other['name']);
+            }
+        }
+        return '';
     }
 
     /**

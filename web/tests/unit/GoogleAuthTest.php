@@ -128,6 +128,8 @@ final class GoogleAuthTest extends TestCase
             $saved = $db->query("SELECT setting_key, setting_value FROM sys_settings WHERE setting_key LIKE 'google_%'")->fetchAll(PDO::FETCH_KEY_PAIR);
             $this->assertSame('1', $saved['google_oauth_enabled']);
             $this->assertSame('test-client.apps.googleusercontent.com', $saved['google_client_id']);
+            $this->assertStringStartsWith('sb2:', $saved['google_client_secret']);
+            $this->assertSame('test-secret', GoogleAuthService::getClientSecret());
         } finally {
             $db->exec("DELETE FROM sys_settings WHERE setting_key LIKE 'google_%'");
             $ins = $db->prepare('INSERT INTO sys_settings (setting_key, setting_value) VALUES (?, ?)');

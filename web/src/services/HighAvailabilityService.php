@@ -354,9 +354,7 @@ final class HighAvailabilityService
         $oldIp = trim((string) ($input['failover_old_ip'] ?? ''));
         $newIp = trim((string) ($input['failover_new_ip'] ?? ''));
         if ($readdress) {
-            if (filter_var($oldIp, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false
-                || filter_var($newIp, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false
-                || $oldIp === $newIp) {
+            if (!self::isUsableIpv4($oldIp) || !self::isUsableIpv4($newIp) || $oldIp === $newIp) {
                 throw new \InvalidArgumentException(t('ha.err_wd_readdress_ips'));
             }
         } else {
@@ -377,6 +375,21 @@ final class HighAvailabilityService
             'failover_old_ip' => $oldIp,
             'failover_new_ip' => $newIp,
         ];
+    }
+
+    private static function isUsableIpv4(string $ip): bool
+    {
+        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false) {
+            return false;
+        }
+        $parts = array_map('intval', explode('.', $ip));
+        if ($parts[0] === 0 || $parts[0] === 127 || $parts[0] >= 224) {
+            return false;
+        }
+        if ($parts[0] === 169 && $parts[1] === 254) {
+            return false;
+        }
+        return $ip !== '255.255.255.255';
     }
 
     /**
@@ -531,9 +544,7 @@ final class HighAvailabilityService
         $oldIp = trim((string) ($post['readdress_old'] ?? ''));
         $newIp = trim((string) ($post['readdress_new'] ?? ''));
         if ($oldIp !== '' || $newIp !== '') {
-            if (filter_var($oldIp, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false
-                || filter_var($newIp, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false
-                || $oldIp === $newIp) {
+            if (!self::isUsableIpv4($oldIp) || !self::isUsableIpv4($newIp) || $oldIp === $newIp) {
                 return ['success' => false, 'error' => t('ha.err_readdress_ips')];
             }
             $args[] = '--readdress';

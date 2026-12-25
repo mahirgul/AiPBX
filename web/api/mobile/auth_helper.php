@@ -4,6 +4,8 @@
  * Bearer token issue/validation used by the Android and iOS apps.
  */
 require_once __DIR__ . '/../../config.php';
+require_once __DIR__ . '/../../src/core/PortalSecrets.php';
+require_once __DIR__ . '/../../src/bootstrap_hooks.php';
 
 /**
  * Common JSON/CORS headers; answers the CORS preflight (OPTIONS) and ends it.
@@ -48,15 +50,7 @@ function mobileInput(): array
 
 function getMobileTokenSecret(): string
 {
-    if (defined('CHAT_JWT_SECRET') && CHAT_JWT_SECRET !== '') {
-        return CHAT_JWT_SECRET;
-    }
-    if (defined('TURN_SECRET') && TURN_SECRET !== '') {
-        return TURN_SECRET;
-    }
-    // No fallback to the database password (it signed every token on an
-    // install without these keys; whoever knew it could sign in as anyone).
-    throw new \RuntimeException('CHAT_JWT_SECRET or TURN_SECRET must be set in /etc/ai-pbx.env');
+    return PortalSecrets::mobileTokenSecret();
 }
 
 /**
@@ -189,10 +183,36 @@ function buildMobileLoginResponse(array $user): array
     }
     $mobil_allowed = in_array('mobil', parsePhoneModes($user['allowed_phone_mode'] ?? null), true);
 
-    $rawHost = trim((string) ($_SERVER['HTTP_HOST'] ?? getSystemSetting('portal_domain', 'localhost')));
+    // Prefer configured canonical portal domain over untrusted Host header so an attacker
+    // cannot poison ws_url / sip.domain via Host header spoofing.
+    $configuredAuthority = '';
+    $envDomain = trim((string) (function_exists('portalEnv') ? portalEnv('PORTAL_DOMAIN', '') : ''));
+    $extDomain = trim((string) getSystemSetting('pjsip_external_domain', ''));
+    $portalDomain = trim((string) getSystemSetting('portal_domain', ''));
+    if ($envDomain !== '' || $extDomain !== '') {
+        require_once dirname(__DIR__, 2) . '/src/services/ForgotPasswordService.php';
+        $parsedCanonical = parse_url(ForgotPasswordService::portalUrl());
+        if (is_array($parsedCanonical) && !empty($parsedCanonical['host'])) {
+            $configuredAuthority = (string) $parsedCanonical['host'];
+            if (!empty($parsedCanonical['port'])) {
+                $configuredAuthority .= ':' . (int) $parsedCanonical['port'];
+            }
+        }
+    } elseif ($portalDomain !== ''
+        && !in_array(strtolower($portalDomain), ['localhost', '127.0.0.1', '::1'], true)
+        && preg_match('/^(\[[0-9A-Fa-f:]+\]|[A-Za-z0-9.-]+)(:\d{1,5})?$/', $portalDomain) === 1
+    ) {
+        $configuredAuthority = $portalDomain;
+    }
+
+    $rawHost = $configuredAuthority !== ''
+        ? $configuredAuthority
+        : trim((string) ($_SERVER['HTTP_HOST'] ?? ($portalDomain !== '' ? $portalDomain : 'localhost')));
     $parsedHost = $rawHost !== '' ? parse_url('https://' . $rawHost) : false;
     $parsedDomain = (is_array($parsedHost) && !empty($parsedHost['host'])) ? (string) $parsedHost['host'] : 'localhost';
-    $parsedPort = (is_array($parsedHost) && !empty($parsedHost['port'])) ? (int) $parsedHost['port'] : null;
+    $parsedPort = (is_array($parsedHost) && !empty($parsedHost['port']))
+        ? (int) $parsedHost['port']
+        : null;
     $domain = trim($parsedDomain, '[]');
     $wsHost = str_contains($domain, ':') ? '[' . $domain . ']' : $domain;
     $wsAuthority = ($parsedPort !== null && $parsedPort !== 443) ? $wsHost . ':' . $parsedPort : $wsHost;

@@ -115,14 +115,20 @@ if ! mysqldump --single-transaction --routines --triggers --events --hex-blob --
 fi
 
 paths=()
-# var/lib/aipbx/settings.key decrypts the secrets stored in the database (cloud
-# AI/TTS keys, S3, mail): a database restored without it cannot read them.
-# etc/ssl/aipbx holds uploaded or self-signed certificates, etc/aipbx the AI
-# service token. The archive is root-only (umask 077 above).
+# etc/aipbx/settings.key (included via etc/aipbx) decrypts the secrets stored in
+# the database (cloud AI/TTS keys, S3, mail): a database restored without it
+# cannot read them. etc/ssl/aipbx holds uploaded or self-signed certificates,
+# etc/aipbx the settings key and AI service token. The archive is root-only
+# (umask 077 above).
 for p in etc/ai-pbx.env etc/asterisk var/lib/asterisk/sounds/custom var/lib/asterisk/moh/custom etc/letsencrypt \
-         var/lib/aipbx/settings.key var/lib/aipbx/plugins etc/ssl/aipbx etc/aipbx var/lib/aipbx-vpn; do
+         var/lib/aipbx/plugins etc/ssl/aipbx etc/aipbx var/lib/aipbx-vpn; do
     [[ -e "/$p" ]] && paths+=("$p")
 done
+# Pre-migration fallback: include legacy var/lib/aipbx/settings.key only if the
+# canonical root-owned /etc/aipbx/settings.key does not exist and it is a real file.
+if [[ ! -f /etc/aipbx/settings.key && -f /var/lib/aipbx/settings.key && ! -L /var/lib/aipbx/settings.key ]]; then
+    paths+=(var/lib/aipbx/settings.key)
+fi
 # run/ is generated from the state on every start, and holds sockets.
 ERROR=archive
 if ! tar czf "$WORK/config.tgz" \

@@ -63,10 +63,17 @@ class UserInvitationService
         // On a phone it opens the app and signs in; on a computer it shows a QR.
         // A user without an extension gets no mobile sign-in (it needs a SIP account).
         $mobileUrl = '';
+        $createdMobileToken = null;
         require_once __DIR__ . '/QrLoginService.php';
         if (!empty($user['extension']) && QrLoginService::emailLinkAllowed($user)) {
             $mobileRes = QrLoginService::createEmailLink($userId);
             $mobileUrl = $mobileRes['url'] ?? '';
+            if (!empty($mobileUrl)) {
+                parse_str((string) parse_url($mobileUrl, PHP_URL_QUERY), $q);
+                if (!empty($q['token']) && is_string($q['token'])) {
+                    $createdMobileToken = $q['token'];
+                }
+            }
         }
 
         // Recipient's language; the text comes from the "invite"/"invite_new"
@@ -95,6 +102,15 @@ class UserInvitationService
                 'message' => sprintf(t('srv_invite.sent'), $user['username'], $email),
                 'token' => $token
             ];
+        }
+
+        // Mail delivery failed: revoke the unmailed reset token and mobile QR token
+        // so undelivered credentials never stay live in the database.
+        $db->prepare('UPDATE sys_users SET reset_token = NULL, reset_token_expires = NULL WHERE id = ? AND reset_token = ?')
+            ->execute([$userId, hash('sha256', $token)]);
+        if ($createdMobileToken !== null) {
+            $db->prepare('DELETE FROM sys_user_qr_tokens WHERE user_id = ? AND token = ? AND used_at IS NULL')
+                ->execute([$userId, hash('sha256', $createdMobileToken)]);
         }
 
         return [

@@ -37,7 +37,7 @@ final class SamlAuthTest extends TestCase
         $this->db->exec('DELETE FROM sys_saml_used_assertions');
         $this->db->exec("DELETE FROM sys_plugin_settings WHERE plugin_slug = 'saml-auth'");
         PluginManager::resetCache();
-        unset($_COOKIE['aipbx_saml_request'], $_COOKIE['__Host-aipbx_saml_continue']);
+        unset($_COOKIE['__Host-aipbx_saml_request'], $_COOKIE['__Host-aipbx_saml_continue']);
         parent::tearDown();
     }
 
@@ -315,11 +315,14 @@ XML;
         $email = $o['email'] ?? 'saml_test_low@example.com';
         $req = $o['in_response_to'] ?? '_' . str_repeat('a', 32);
         $aud = $o['audience'] ?? SamlAuthService::getSpEntityId();
+        $issuer = $o['issuer'] ?? 'https://idp.test/entity';
+        $recipient = array_key_exists('recipient', $o) ? $o['recipient'] : SamlAuthService::getAcsUrl();
+        $recipientAttr = ($recipient !== null && $recipient !== '') ? ' Recipient="' . htmlspecialchars((string)$recipient, ENT_XML1, 'UTF-8') . '"' : '';
         $nsDecl = ($o['ns_on_response'] ?? false) ? '' : ' xmlns:saml="' . $nsA . '"';
         $assertion = '<saml:Assertion' . $nsDecl . ' ID="' . $id . '" Version="2.0" IssueInstant="' . gmdate('Y-m-d\TH:i:s\Z') . '">'
-            . '<saml:Issuer>idp</saml:Issuer>'
+            . '<saml:Issuer>' . htmlspecialchars((string)$issuer, ENT_XML1, 'UTF-8') . '</saml:Issuer>'
             . '<saml:Subject><saml:NameID>' . $email . '</saml:NameID>'
-            . '<saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer"><saml:SubjectConfirmationData NotOnOrAfter="' . $until . '" InResponseTo="' . $req . '"/></saml:SubjectConfirmation></saml:Subject>'
+            . '<saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer"><saml:SubjectConfirmationData NotOnOrAfter="' . $until . '"' . $recipientAttr . ' InResponseTo="' . $req . '"/></saml:SubjectConfirmation></saml:Subject>'
             . '<saml:Conditions NotOnOrAfter="' . $until . '"><saml:AudienceRestriction><saml:Audience>' . $aud . '</saml:Audience></saml:AudienceRestriction></saml:Conditions>'
             . '</saml:Assertion>';
         $wrapOpen = '<samlp:Response xmlns:samlp="' . $nsP . '"' . (($o['ns_on_response'] ?? false) ? ' xmlns:saml="' . $nsA . '"' : '') . ' ID="_r' . bin2hex(random_bytes(6)) . '">'
@@ -339,7 +342,7 @@ XML;
         $signature = '<ds:Signature xmlns:ds="' . $ds . '">' . $si . '<ds:SignatureValue>' . base64_encode($sig) . '</ds:SignatureValue></ds:Signature>';
 
         $xml = $wrapOpen . str_replace('</saml:Issuer>', '</saml:Issuer>' . $signature, $assertion) . '</samlp:Response>';
-        return ['xml' => $xml, 'cert' => $pem, 'signature' => $signature, 'request' => $req];
+        return ['xml' => $xml, 'cert' => $pem, 'signature' => $signature, 'request' => $req, 'issuer' => $issuer];
     }
 
     private function dom(string $xml): DOMDocument
@@ -388,10 +391,11 @@ XML;
         $this->assertFalse(SamlAuthService::verifyXmlSignature($this->dom($xslt), $r['cert'])['valid']);
     }
 
-    private function process(array $r, ?string $cookieRequest = null, bool $mobile = false): array
+    private function process(array $r, ?string $cookieRequest = null, bool $mobile = false, ?string $configuredIssuer = null): array
     {
         PluginManager::setSetting('saml-auth', 'idp_x509_cert', $r['cert']);
-        $_COOKIE['aipbx_saml_request'] = ($cookieRequest ?? $r['request']) . '.' . ($mobile ? '1' : '0');
+        PluginManager::setSetting('saml-auth', 'idp_entity_id', $configuredIssuer ?? ($r['issuer'] ?? 'https://idp.test/entity'));
+        $_COOKIE['__Host-aipbx_saml_request'] = ($cookieRequest ?? $r['request']) . '.' . ($mobile ? '1' : '0');
         return SamlAuthService::processResponse(base64_encode($r['xml']));
     }
 
@@ -435,7 +439,8 @@ XML;
         $this->assertStringContainsString('started in this browser', (string)$other['error']);
 
         PluginManager::setSetting('saml-auth', 'idp_x509_cert', $r['cert']);
-        unset($_COOKIE['aipbx_saml_request']);
+        PluginManager::setSetting('saml-auth', 'idp_entity_id', $r['issuer']);
+        unset($_COOKIE['__Host-aipbx_saml_request']);
         $none = SamlAuthService::processResponse(base64_encode($r['xml']));
         $this->assertFalse($none['success']);
     }
@@ -449,6 +454,18 @@ XML;
         $foreign = $this->process($this->signedResponse(['audience' => 'https://other.example.com/sp']));
         $this->assertFalse($foreign['success']);
         $this->assertStringContainsString('Audience', (string)$foreign['error']);
+
+        $wrongIssuer = $this->process($this->signedResponse(['issuer' => 'https://evil-idp.test']), null, false, 'https://idp.test/entity');
+        $this->assertFalse($wrongIssuer['success']);
+        $this->assertStringContainsString('Issuer', (string)$wrongIssuer['error']);
+
+        $missingRecipient = $this->process($this->signedResponse(['recipient' => '']));
+        $this->assertFalse($missingRecipient['success']);
+        $this->assertStringContainsString('Recipient', (string)$missingRecipient['error']);
+
+        $wrongHostRecipient = $this->process($this->signedResponse(['recipient' => 'https://evil.example.com/auth/saml/acs']));
+        $this->assertFalse($wrongHostRecipient['success']);
+        $this->assertStringContainsString('Recipient', (string)$wrongHostRecipient['error']);
     }
 
     public function testAuthnRequestRemembersTheRequestInTheBrowser(): void
@@ -468,12 +485,13 @@ XML;
         $r = $this->signedResponse();
         $response = base64_encode($r['xml']);
         PluginManager::setSetting('saml-auth', 'idp_x509_cert', $r['cert']);
+        PluginManager::setSetting('saml-auth', 'idp_entity_id', $r['issuer']);
         $this->assertFalse(SamlAuthService::processResponse($response, true)['success']);
-        $_COOKIE['aipbx_saml_request'] = $r['request'] . '.1';
+        $_COOKIE['__Host-aipbx_saml_request'] = $r['request'] . '.1';
         $_COOKIE['__Host-aipbx_saml_continue'] = '_' . str_repeat('b', 32) . '.1';
         $this->assertFalse(SamlAuthService::processResponse($response, true)['success']);
 
-        unset($_COOKIE['aipbx_saml_request']);
+        unset($_COOKIE['__Host-aipbx_saml_request']);
         $_COOKIE['__Host-aipbx_saml_continue'] = $r['request'] . '.1';
         $this->assertFalse(SamlAuthService::processResponse($response)['success']);
         $continued = SamlAuthService::processResponse($response, true);
@@ -497,7 +515,7 @@ XML;
 
     public function testProcessResponseRejectsOversizedOrMalformedBase64BeforeDecoding(): void
     {
-        $_COOKIE['aipbx_saml_request'] = '_' . str_repeat('a', 32) . '.0';
+        $_COOKIE['__Host-aipbx_saml_request'] = '_' . str_repeat('a', 32) . '.0';
         $tooBig = str_repeat('A', 524289);
         $resBig = SamlAuthService::processResponse($tooBig);
         $this->assertFalse($resBig['success']);

@@ -1,5 +1,173 @@
 <?php
 require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/src/core/PluginState.php';
+
+/**
+ * Per-request auth cache store (memoizes session epoch, current user, and
+ * active queue membership in web requests; cleared on login/logout/epoch change).
+ *
+ * @return array{epoch: array<int, bool>, user: array<int, mixed>, queue_exts: array<string, true>|null}
+ */
+function &_authRequestCache(): array {
+    static $cache = [
+        'epoch' => [],
+        'user' => [],
+        'queue_exts' => null,
+    ];
+    return $cache;
+}
+
+function resetAuthRequestCache(): void {
+    $cache = &_authRequestCache();
+    $cache['epoch'] = [];
+    $cache['user'] = [];
+    $cache['queue_exts'] = null;
+}
+
+/**
+ * Validates that a redirect target stays strictly on this origin (single leading
+ * slash, no protocol-relative //, no backslash /\, no CR/LF control characters).
+ */
+function safeLocalRedirect(?string $uri, string $fallback = '/dashboard'): string {
+    if (!is_string($uri) || $uri === '') {
+        return $fallback;
+    }
+    if (preg_match('/[\x00-\x1f\x7f]/', $uri) === 1) {
+        return $fallback;
+    }
+    if ($uri[0] !== '/' || (isset($uri[1]) && ($uri[1] === '/' || $uri[1] === '\\'))) {
+        return $fallback;
+    }
+    return $uri;
+}
+
+/**
+ * Clears session state and expires the session cookie preserving its SameSite
+ * and Secure/HttpOnly attributes.
+ */
+function destroySessionAndCookie(): void {
+    $_SESSION = [];
+    if (PHP_SAPI !== 'cli' && !headers_sent() && ini_get('session.use_cookies')) {
+        $params = session_get_cookie_params();
+        setcookie(session_name(), '', [
+            'expires'  => time() - 42000,
+            'path'     => (string) $params['path'],
+            'domain'   => (string) $params['domain'],
+            'secure'   => (bool) $params['secure'],
+            'httponly' => (bool) $params['httponly'],
+            'samesite' => (string) $params['samesite'],
+        ]);
+    }
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_destroy();
+    }
+    resetAuthRequestCache();
+}
+
+/**
+ * Centralized post-authentication session establishment.
+ * Regenerates the session ID, clears stale pre-auth/pending keys, stamps
+ * session_epoch immediately, rotates the CSRF token, and loads multi-roles.
+ *
+ * @param array<string, mixed> $user
+ * @param array<string, mixed> $extra
+ */
+function establishUserSession(array $user, array $extra = []): void {
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_regenerate_id(true);
+    }
+    $userId = (int) ($user['id'] ?? 0);
+    $role = (string) ($user['role'] ?? 'user');
+
+    // Clear any stale auth/login/challenge flow keys before establishing session.
+    foreach (array_keys($_SESSION) as $k) {
+        if (str_starts_with((string) $k, 'pending_')
+            || str_starts_with((string) $k, 'force_reset_')
+            || str_starts_with((string) $k, 'webauthn_')
+            || str_starts_with((string) $k, 'oauth_')
+            || str_starts_with((string) $k, 'oidc_')
+            || str_starts_with((string) $k, 'google_oauth_')
+            || str_starts_with((string) $k, 'ms_oauth_')
+            || str_starts_with((string) $k, 'microsoft_oauth_')
+            || $k === 'password_change_failures'
+            || $k === 'reauth_failures') {
+            unset($_SESSION[$k]);
+        }
+    }
+
+    $tokenEpoch = array_key_exists('token_epoch', $user) ? (int) $user['token_epoch'] : null;
+    if ($tokenEpoch === null && $userId > 0) {
+        try {
+            $st = getDB()->prepare('SELECT token_epoch FROM sys_users WHERE id = ?');
+            $st->execute([$userId]);
+            $tokenEpoch = (int) $st->fetchColumn();
+        } catch (\Throwable $e) {
+            $tokenEpoch = 0;
+        }
+    }
+
+    $_SESSION['user_id'] = $userId;
+    $_SESSION['username'] = (string) ($user['username'] ?? '');
+    $_SESSION['full_name'] = (string) ($user['full_name'] ?? '');
+    $_SESSION['user_role'] = $role;
+    $_SESSION['user_roles'] = $userId > 0 ? loadUserRoles($userId, $role) : ($role !== '' ? [$role] : []);
+    $_SESSION['extension'] = (string) ($user['extension'] ?? '');
+    $_SESSION['last_activity'] = time();
+    $_SESSION['session_epoch'] = $userId . ':' . (int) ($tokenEpoch ?? 0);
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+
+    if (!empty($user['theme_preference']) && in_array($user['theme_preference'], ['light', 'dark'], true)) {
+        $_SESSION['theme'] = (string) $user['theme_preference'];
+    }
+    if (!empty($user['language_preference']) && isset(UI_LANGUAGES[$user['language_preference']])) {
+        $_SESSION['ui_language'] = (string) $user['language_preference'];
+    }
+
+    foreach ($extra as $k => $v) {
+        $_SESSION[$k] = $v;
+    }
+
+    resetAuthRequestCache();
+}
+
+/**
+ * Increments sys_users.token_epoch and revokes any unredeemed QR login tokens
+ * for the user so stolen sessions, mobile Bearer tokens, and QR codes drop immediately.
+ */
+function bumpUserTokenEpoch(int $userId): void {
+    if ($userId <= 0) {
+        return;
+    }
+    $db = getDB();
+    $db->prepare('UPDATE sys_users SET token_epoch = token_epoch + 1 WHERE id = ?')->execute([$userId]);
+    try {
+        $db->prepare('DELETE FROM sys_user_qr_tokens WHERE user_id = ? AND used_at IS NULL')->execute([$userId]);
+    } catch (\Throwable $e) {
+        // Table may not exist in pre-migration bootstrap.
+    }
+    resetAuthRequestCache();
+}
+
+/**
+ * Counts other active users holding the 'admin' role (either as primary role
+ * in sys_users.role or as an extra role in sys_user_roles).
+ */
+function countOtherActiveAdmins(int $excludeUserId): int {
+    $db = getDB();
+    try {
+        $st = $db->prepare(
+            "SELECT COUNT(DISTINCT u.id) FROM sys_users u
+             WHERE u.is_active = 1 AND COALESCE(u.is_device, 0) = 0 AND u.id != ?
+               AND (u.role = 'admin' OR EXISTS (SELECT 1 FROM sys_user_roles ur WHERE ur.user_id = u.id AND ur.role_key = 'admin'))"
+        );
+        $st->execute([$excludeUserId]);
+        return (int) $st->fetchColumn();
+    } catch (\Throwable $e) {
+        $st = $db->prepare("SELECT COUNT(*) FROM sys_users WHERE role = 'admin' AND is_active = 1 AND id != ?");
+        $st->execute([$excludeUserId]);
+        return (int) $st->fetchColumn();
+    }
+}
 
 function requireLogin() {
     if (!isset($_SESSION['user_id'])) {
@@ -15,14 +183,12 @@ function requireLogin() {
     // cc_agent etc. — therefore never time out while "in use", exactly the
     // desired behaviour).
     if (!_isSessionActivityFresh()) {
-        $_SESSION = [];
-        session_destroy();
+        destroySessionAndCookie();
         header('Location: /login?timeout=1');
         exit;
     }
     if (!_isSessionEpochCurrent()) {
-        $_SESSION = [];
-        session_destroy();
+        destroySessionAndCookie();
         header('Location: /login');
         exit;
     }
@@ -33,22 +199,30 @@ function requireLogin() {
 /**
  * Web sessions follow sys_users.token_epoch, which goes up when a password is
  * changed: without this, changing the password of a stolen account left the
- * thief's browser signed in. A session is stamped on its first request, so a
- * session from before this check is not thrown out, and the stamp names the user
- * because signing in as someone else keeps the same session data. A disabled or
- * removed account loses its session here too. The role is read again on every
- * request: an admin turned into a user kept admin rights until signing out.
+ * thief's browser signed in. A session is stamped on login via
+ * establishUserSession() (and stamped once for legacy pre-upgrade sessions),
+ * and the stamp names the user because signing in as someone else keeps the
+ * same session data. A disabled or removed account loses its session here too.
+ * The role is read again on every request: an admin turned into a user kept
+ * admin rights until signing out.
  */
 function _isSessionEpochCurrent(): bool {
     $userId = (int) ($_SESSION['user_id'] ?? 0);
     if ($userId <= 0) {
         return false;
     }
+    $cache = &_authRequestCache();
+    if (PHP_SAPI !== 'cli' && array_key_exists($userId, $cache['epoch'])) {
+        return $cache['epoch'][$userId];
+    }
     $stmt = getDB()->prepare('SELECT token_epoch, is_active, is_device, role FROM sys_users WHERE id = ?');
     $stmt->execute([$userId]);
     $row = $stmt->fetch(PDO::FETCH_ASSOC);
     // A device-only extension is no account, however the session came to be.
     if (!$row || empty($row['is_active']) || !empty($row['is_device'])) {
+        if (PHP_SAPI !== 'cli') {
+            $cache['epoch'][$userId] = false;
+        }
         return false;
     }
     if (!(PHP_SAPI === 'cli' && defined('AIPBX_SMOKE_FORGED_ROLE'))) {
@@ -60,13 +234,19 @@ function _isSessionEpochCurrent(): bool {
     $held = $_SESSION['session_epoch'] ?? null;
     if ($held === null || !str_starts_with((string) $held, $userId . ':')) {
         $_SESSION['session_epoch'] = $stamp;
-        return true;
+        $ok = true;
+    } else {
+        $ok = hash_equals($stamp, (string) $held);
     }
-    return hash_equals($stamp, (string) $held);
+    if (PHP_SAPI !== 'cli') {
+        $cache['epoch'][$userId] = $ok;
+    }
+    return $ok;
 }
 
 /** After changing their own password the user keeps this session; the others end. */
 function refreshOwnSessionEpoch(int $changedUserId): void {
+    resetAuthRequestCache();
     if ((int) ($_SESSION['user_id'] ?? 0) !== $changedUserId) {
         return;
     }
@@ -86,8 +266,7 @@ function requireApiLogin(bool $recordActivity = true) {
     $valid = isset($_SESSION['user_id']) && _isSessionActivityFresh() && _isSessionEpochCurrent();
     if (!$valid) {
         if (isset($_SESSION['user_id'])) {
-            $_SESSION = [];
-            session_destroy();
+            destroySessionAndCookie();
         }
         http_response_code(401);
         header('Content-Type: application/json');
@@ -130,15 +309,27 @@ function _touchLastSeen($user_id) {
 function getOtherActiveAdmins($exclude_user_id, $window_seconds = 120) {
     try {
         $stmt = getDB()->prepare(
-            "SELECT id, full_name, last_seen_at FROM sys_users
-             WHERE role = 'admin' AND is_active = 1 AND id != ?
-             AND last_seen_at IS NOT NULL AND last_seen_at >= (NOW() - INTERVAL ? SECOND)
-             ORDER BY last_seen_at DESC"
+            "SELECT DISTINCT u.id, u.full_name, u.last_seen_at FROM sys_users u
+             WHERE (u.role = 'admin' OR EXISTS (SELECT 1 FROM sys_user_roles ur WHERE ur.user_id = u.id AND ur.role_key = 'admin'))
+             AND u.is_active = 1 AND COALESCE(u.is_device, 0) = 0 AND u.id != ?
+             AND u.last_seen_at IS NOT NULL AND u.last_seen_at >= (NOW() - INTERVAL ? SECOND)
+             ORDER BY u.last_seen_at DESC"
         );
         $stmt->execute([$exclude_user_id, $window_seconds]);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     } catch (\Exception $e) {
-        return [];
+        try {
+            $stmt = getDB()->prepare(
+                "SELECT id, full_name, last_seen_at FROM sys_users
+                 WHERE role = 'admin' AND is_active = 1 AND id != ?
+                 AND last_seen_at IS NOT NULL AND last_seen_at >= (NOW() - INTERVAL ? SECOND)
+                 ORDER BY last_seen_at DESC"
+            );
+            $stmt->execute([$exclude_user_id, $window_seconds]);
+            return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        } catch (\Exception $e2) {
+            return [];
+        }
     }
 }
 
@@ -389,25 +580,37 @@ function hasModulePermission($module_key, $action = 'access') {
     return false;
 }
 
-/** Whether $ext belongs to at least one active call-center queue (pbx_queues.members_json). */
+/** Whether $ext belongs to at least one active call-center queue (dynamic or static members). */
 function userExtensionInActiveQueue(string $ext): bool
 {
     $ext = preg_replace('/[^0-9]/', '', $ext);
     if ($ext === '') {
         return false;
     }
+    $cache = &_authRequestCache();
+    if (PHP_SAPI !== 'cli' && $cache['queue_exts'] !== null) {
+        return isset($cache['queue_exts'][$ext]);
+    }
     try {
-        $stmt = getDB()->query('SELECT members_json FROM pbx_queues WHERE is_active = 1');
-        foreach ($stmt ? $stmt->fetchAll(PDO::FETCH_COLUMN) : [] as $mj) {
-            $mArr = json_decode((string) ($mj ?? '[]'), true) ?: [];
-            if (in_array($ext, array_map('strval', $mArr), true)) {
-                return true;
+        $stmt = getDB()->query('SELECT members_json, static_members_json FROM pbx_queues WHERE is_active = 1');
+        $exts = [];
+        foreach ($stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [] as $row) {
+            foreach (['members_json', 'static_members_json'] as $col) {
+                $mArr = json_decode((string) ($row[$col] ?? '[]'), true);
+                if (is_array($mArr)) {
+                    foreach ($mArr as $m) {
+                        $exts[(string) $m] = true;
+                    }
+                }
             }
         }
+        if (PHP_SAPI !== 'cli') {
+            $cache['queue_exts'] = $exts;
+        }
+        return isset($exts[$ext]);
     } catch (\Throwable $e) {
         return false;
     }
-    return false;
 }
 
 /**
@@ -467,11 +670,8 @@ function roleHasModulePermission(string $role, $module_key, $action = 'access') 
         'ai_tts'   => 'ai-tts',
     ];
     if ($role !== 'admin' && isset($pluginModuleSlugs[$module_key])) {
-        if (is_file(__DIR__ . '/src/core/PluginManager.php')) {
-            require_once __DIR__ . '/src/core/PluginManager.php';
-            if (!PluginManager::isEnabled($pluginModuleSlugs[$module_key])) {
-                return false;
-            }
+        if (!PluginState::isEnabled($pluginModuleSlugs[$module_key])) {
+            return false;
         }
     }
 
@@ -520,21 +720,38 @@ function roleHasModulePermission(string $role, $module_key, $action = 'access') 
 }
 
 /**
- * Detect if an incoming POST request is an entity deletion action
+ * Detect if an incoming POST request is strictly an entity deletion action.
+ *
+ * Security: inspects ONLY $_POST (never $_GET['action']), validates string types,
+ * and returns false if any non-delete mutation submit key is present alongside a
+ * delete key so a role with delete=1, edit=0 cannot smuggle a write action by
+ * appending delete=1 or ?action=delete.
  */
 function isPostDeleteRequest(): bool {
+    $hasDeleteSignal = false;
+    $hasNonDeleteAction = false;
     foreach ($_POST as $k => $v) {
+        if (!is_string($k)) {
+            continue;
+        }
         if (str_starts_with($k, 'delete_') || str_starts_with($k, 'remove_') || str_starts_with($k, 'cancel_') || $k === 'delete') {
-            return true;
+            $hasDeleteSignal = true;
+            continue;
+        }
+        if (preg_match('/^(?:save|add|create|update|edit|toggle|reset|import|bulk|upload|enable|disable|send|generate|test|sync|apply|discard|assign|unblock|clear|rotate)_/', $k) === 1
+            || $k === 'apply') {
+            $hasNonDeleteAction = true;
         }
     }
-    $req_action = $_POST['action'] ?? $_GET['action'] ?? '';
-    if ($req_action !== '') {
-        if (str_starts_with($req_action, 'delete_') || str_starts_with($req_action, 'remove_') || str_starts_with($req_action, 'cancel_') || $req_action === 'delete') {
-            return true;
+    $reqAction = $_POST['action'] ?? '';
+    if (is_string($reqAction) && $reqAction !== '') {
+        if (str_starts_with($reqAction, 'delete_') || str_starts_with($reqAction, 'remove_') || str_starts_with($reqAction, 'cancel_') || $reqAction === 'delete') {
+            $hasDeleteSignal = true;
+        } else {
+            $hasNonDeleteAction = true;
         }
     }
-    return false;
+    return $hasDeleteSignal && !$hasNonDeleteAction;
 }
 
 /**
@@ -554,19 +771,20 @@ function requireModulePermission($module_key, $action = 'access') {
                 if (function_exists('notify')) {
                     notify(t('auth.no_delete_module'), "danger");
                 }
-                header('Location: ' . ($_SERVER['REQUEST_URI'] ?? '/dashboard'));
+                header('Location: ' . safeLocalRedirect($_SERVER['REQUEST_URI'] ?? null));
                 exit;
             }
         } elseif (!hasModulePermission($module_key, 'edit')) {
             if (function_exists('notify')) {
                 notify(t('auth.no_edit_module'), "danger");
             }
-            header('Location: ' . ($_SERVER['REQUEST_URI'] ?? '/dashboard'));
+            header('Location: ' . safeLocalRedirect($_SERVER['REQUEST_URI'] ?? null));
             exit;
         }
     }
 
     if (!$allowed) {
+        require_once __DIR__ . '/src/ui_helpers.php';
         http_response_code(403);
         echo '<!DOCTYPE html><html lang="' . getUserLanguage() . '"><head><title>403 - ' . t('auth.forbidden') . '</title><link rel="stylesheet" href="/assets/css/variables.css"><link rel="stylesheet" href="/assets/css/layout.css">' . uiStylesheets() . '<link rel="stylesheet" href="/assets/css/fontawesome.min.css"><link rel="stylesheet" href="/assets/css/style.css"></head>';
         echo '<body class="auth-body"><div class="auth-card" style="text-align:center; max-width:480px;">';
@@ -610,6 +828,7 @@ function requireRole($allowed_roles) {
             echo json_encode(['success' => false, 'error' => t('api.err_no_permission')]);
             exit;
         }
+        require_once __DIR__ . '/src/ui_helpers.php';
         echo '<!DOCTYPE html><html lang="' . getUserLanguage() . '"><head><title>' . t('auth.blocked') . '</title><link rel="stylesheet" href="/assets/css/variables.css"><link rel="stylesheet" href="/assets/css/layout.css">' . uiStylesheets() . '<link rel="stylesheet" href="/assets/css/fontawesome.min.css"><link rel="stylesheet" href="/assets/css/style.css"></head>';
         echo '<body class="auth-body"><div class="auth-card" style="text-align:center; max-width:480px;">';
         echo '<h2 style="color:var(--danger);"><i class="fas fa-lock"></i> 403 - ' . t('auth.forbidden') . '</h2>';
@@ -617,6 +836,32 @@ function requireRole($allowed_roles) {
         echo '<a href="/" class="btn btn-primary"><i class="fas fa-arrow-left"></i> ' . t('auth.back_home') . '</a>';
         echo '</div></body></html>';
         exit;
+    };
+    $enforcePostPerm = static function () use ($module_key, $isApiRequest, $forbidden): void {
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+            return;
+        }
+        if (isPostDeleteRequest()) {
+            if (!hasModulePermission($module_key, 'delete')) {
+                if ($isApiRequest) {
+                    $forbidden();
+                }
+                if (function_exists('notify')) {
+                    notify(t('auth.no_delete_page'), "danger");
+                }
+                header('Location: ' . safeLocalRedirect($_SERVER['REQUEST_URI'] ?? null));
+                exit;
+            }
+        } elseif (!hasModulePermission($module_key, 'edit')) {
+            if ($isApiRequest) {
+                $forbidden();
+            }
+            if (function_exists('notify')) {
+                notify(t('auth.no_edit_page'), "danger");
+            }
+            header('Location: ' . safeLocalRedirect($_SERVER['REQUEST_URI'] ?? null));
+            exit;
+        }
     };
     // Explicitly set in roles.php for every one of the user's roles (closed, not just unconfigured).
     $setForAllRoles = static function (array $modules) use ($roles): bool {
@@ -658,23 +903,7 @@ function requireRole($allowed_roles) {
     }
 
     if (hasModulePermission($module_key, 'access')) {
-        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-            if (isPostDeleteRequest()) {
-                if (!hasModulePermission($module_key, 'delete')) {
-                    if (function_exists('notify')) {
-                        notify(t('auth.no_delete_page'), "danger");
-                    }
-                    header('Location: ' . ($_SERVER['REQUEST_URI'] ?? '/dashboard'));
-                    exit;
-                }
-            } elseif (!hasModulePermission($module_key, 'edit')) {
-                if (function_exists('notify')) {
-                    notify(t('auth.no_edit_page'), "danger");
-                }
-                header('Location: ' . ($_SERVER['REQUEST_URI'] ?? '/dashboard'));
-                exit;
-            }
-        }
+        $enforcePostPerm();
         return;
     }
 
@@ -688,6 +917,16 @@ function requireRole($allowed_roles) {
     // own access to the module is not set (closed) in roles.php.
     foreach ($roles as $r) {
         if (in_array($r, $allowed_roles, true) && !isset(getRolePermissionsMap($r)[$module_key])) {
+            if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && array_diff($roles, ['read_only_admin']) === []) {
+                if ($isApiRequest) {
+                    $forbidden();
+                }
+                if (function_exists('notify')) {
+                    notify(t('auth.no_edit_page'), "danger");
+                }
+                header('Location: ' . safeLocalRedirect($_SERVER['REQUEST_URI'] ?? null));
+                exit;
+            }
             return;
         }
     }
@@ -696,8 +935,18 @@ function requireRole($allowed_roles) {
 
 function getCurrentUser() {
     if (!isset($_SESSION['user_id'])) return null;
+    $uid = (int) $_SESSION['user_id'];
+    if ($uid <= 0) return null;
+    $cache = &_authRequestCache();
+    if (PHP_SAPI !== 'cli' && array_key_exists($uid, $cache['user'])) {
+        return $cache['user'][$uid];
+    }
     $db = getDB();
     $stmt = $db->prepare('SELECT u.id, u.username, u.full_name, u.email, u.extension, u.sip_password, u.role, u.can_listen_recordings, u.can_view_all_cdrs, u.can_view_queue_monitor, u.allowed_phone_mode, u.auto_answer_mode, u.auto_answer_allowed, u.outbound_group, u.permission_group_id, u.theme_preference, COALESCE(r.role_name, u.role) as role_display_name FROM sys_users u LEFT JOIN sys_roles r ON u.role = r.role_key WHERE u.id = ?');
-    $stmt->execute([$_SESSION['user_id']]);
-    return $stmt->fetch();
+    $stmt->execute([$uid]);
+    $row = $stmt->fetch();
+    if (PHP_SAPI !== 'cli') {
+        $cache['user'][$uid] = $row;
+    }
+    return $row;
 }

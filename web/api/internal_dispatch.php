@@ -9,6 +9,10 @@
 
 declare(strict_types=1);
 
+if (!defined('AIPBX_NO_SESSION')) {
+    define('AIPBX_NO_SESSION', true);
+}
+
 require_once __DIR__ . '/../config.php';
 require_once __DIR__ . '/../src/internal_dispatch.php';
 

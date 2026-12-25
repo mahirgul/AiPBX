@@ -11,10 +11,14 @@ priv_net() {
         sub="$1"; shift
         ipv4() {
             [[ "$1" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]] || die "invalid address: $1"
-            local o
-            for o in "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}"; do
-                (( 10#$o >= 0 && 10#$o <= 255 )) || die "invalid address: $1"
+            local o o1=$((10#${BASH_REMATCH[1]})) o2=$((10#${BASH_REMATCH[2]})) o3=$((10#${BASH_REMATCH[3]})) o4=$((10#${BASH_REMATCH[4]}))
+            for o in "$o1" "$o2" "$o3" "$o4"; do
+                (( o >= 0 && o <= 255 )) || die "invalid address: $1"
             done
+            # Reject unspecified, loopback, link-local, multicast, and reserved/broadcast IPv4 addresses.
+            (( o1 != 0 && o1 != 127 && o1 < 224 )) || die "unusable IPv4 address: $1"
+            (( !(o1 == 169 && o2 == 254) )) || die "unusable IPv4 address: $1"
+            (( !(o1 == 255 && o2 == 255 && o3 == 255 && o4 == 255) )) || die "unusable IPv4 address: $1"
         }
         case "$sub" in
             status)
@@ -66,6 +70,12 @@ priv_net() {
                     esac
                 done
                 [ -n "$old" ] && [ -n "$new" ] && [ "$old" != "$new" ] || die "usage: net readdress old=IP new=IP"
+                # Exclusive lock prevents concurrent readdress-run invocations even if called directly.
+                umask 077
+                exec 9>/run/aipbx-readdress.lock
+                chmod 0600 /run/aipbx-readdress.lock 2>/dev/null || true
+                flock -n 9 || die "an address change is already running"
+                umask 022
                 if [ -f /etc/turnserver.conf ]; then
                     [ ! -L /etc/turnserver.conf ] || die "unsafe coturn configuration"
                     chmod 0600 /etc/turnserver.conf && chown root:turnserver /etc/turnserver.conf && chmod 0640 /etc/turnserver.conf || die "cannot secure coturn configuration"
@@ -76,8 +86,12 @@ priv_net() {
                     fi
                     cp -p /etc/turnserver.conf "/etc/turnserver.conf.before-readdress" || die "cannot back up coturn configuration"
                     sed -i "s/^relay-ip=${old//./\\.}\$/relay-ip=${new}/" /etc/turnserver.conf
-                    sed -i '/^allowed-peer-ip=/d' /etc/turnserver.conf
-                    for ip in $(hostname -I); do echo "allowed-peer-ip=$ip"; done >> /etc/turnserver.conf
+                    if [ -x /usr/local/sbin/aipbx-netcfg ]; then
+                        /usr/local/sbin/aipbx-netcfg coturn-addresses >/dev/null 2>&1 || true
+                    else
+                        sed -i '/^allowed-peer-ip=/d' /etc/turnserver.conf
+                        for ip in $(hostname -I); do echo "allowed-peer-ip=$ip"; done >> /etc/turnserver.conf
+                    fi
                     systemctl stop aipbx-coturn-restart.service >/dev/null 2>&1 || true
                     systemd-run --quiet --collect --unit=aipbx-coturn-restart /bin/bash -c \
                         'for i in $(seq 1 2880); do n=$(asterisk -rx "core show channels count" 2>/dev/null | awk "/active call/{print \$1}"); { [ "$n" = 0 ] || [[ "$(systemctl show -p ActiveState --value asterisk)" =~ ^(inactive|failed)$ ]]; } && exec systemctl restart coturn; sleep 15; done' \

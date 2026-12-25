@@ -4,7 +4,11 @@
  * Lets the mobile apps (Android & iOS) sign in without a password using the QR token they read with the camera.
  */
 require_once __DIR__ . '/auth_helper.php';
-mobileApiStart('GET, POST, OPTIONS');
+mobileApiStart('POST, OPTIONS');
+
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+    mobileError(t('api.err_post_only'), 405);
+}
 
 require_once __DIR__ . '/../../src/services/QrLoginService.php';
 

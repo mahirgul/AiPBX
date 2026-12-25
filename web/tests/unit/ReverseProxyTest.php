@@ -485,7 +485,7 @@ final class ReverseProxyTest extends TestCase
     {
         $nginx = ReverseProxyService::generateProxyConfig('nginx', 'pbx.example.com', '10.0.0.5', 80, 'edge', 8443);
         $this->assertStringContainsString('listen 8443 ssl http2;', $nginx);
-        $this->assertStringContainsString('https://$host:8443$request_uri', $nginx);
+        $this->assertStringContainsString('https://pbx.example.com:8443$request_uri', $nginx);
 
         $caddy = ReverseProxyService::generateProxyConfig('caddy', 'pbx.example.com', '10.0.0.5', 80, 'edge', 8443);
         $this->assertStringContainsString('pbx.example.com:8443 {', $caddy);
@@ -496,10 +496,13 @@ final class ReverseProxyTest extends TestCase
         $haproxy = ReverseProxyService::generateProxyConfig('haproxy', 'pbx.example.com', '10.0.0.5', 80, 'edge', 8443);
         $this->assertStringContainsString('bind *:8443 ssl crt', $haproxy);
         $this->assertStringContainsString('acl is_aipbx hdr(host),field(1,:) -i pbx.example.com', $haproxy);
-        $this->assertStringContainsString('https://%[hdr(host),field(1,:)]:8443%[url]', $haproxy);
+        $this->assertStringContainsString('http-request del-header X-Real-IP', $haproxy);
+        $this->assertStringContainsString('http-request set-header X-Real-IP %[src]', $haproxy);
+        $this->assertStringContainsString('https://pbx.example.com:8443%[url] code 301 if is_aipbx !{ ssl_fc }', $haproxy);
 
         $apache = ReverseProxyService::generateProxyConfig('apache', 'pbx.example.com', '10.0.0.5', 80, 'edge', 8443);
         $this->assertStringContainsString('<VirtualHost *:8443>', $apache);
+        $this->assertStringContainsString('RequestHeader unset X-Real-IP', $apache);
         $this->assertStringContainsString('RequestHeader set X-Forwarded-Port "8443"', $apache);
     }
 

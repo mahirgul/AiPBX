@@ -1,0 +1,61 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * L4 composition root — wires higher-level domain services into L0 PortalHooks
+ * lazily so lower kernel layers (config.php, auth.php, BaseController) never
+ * directly require or depend on domain services.
+ */
+require_once __DIR__ . '/core/PortalHooks.php';
+
+PortalHooks::on('auth.before_login_success', 'login_alert', static function (array $payload): void {
+    if (!class_exists('LoginAlertService', false)) {
+        $file = __DIR__ . '/services/LoginAlertService.php';
+        if (is_file($file)) {
+            require_once $file;
+        }
+    }
+    if (class_exists('LoginAlertService', false)) {
+        LoginAlertService::beforeSuccessfulLogin(
+            (string) ($payload['ip'] ?? ''),
+            (string) ($payload['username'] ?? '')
+        );
+    }
+});
+
+PortalHooks::on('auth.login_failed', 'webhook_login_failed', static function (array $payload): void {
+    $file = __DIR__ . '/services/WebhookService.php';
+    if (!class_exists('WebhookService', false) && is_file($file)) {
+        require_once $file;
+    }
+    if (class_exists('WebhookService', false)) {
+        WebhookService::emit('security.login_failed', [
+            'ip_address' => (string) ($payload['ip'] ?? ''),
+            'username'   => (string) ($payload['username'] ?? ''),
+            'user_agent' => (string) ($payload['user_agent'] ?? ''),
+        ]);
+    }
+});
+
+PortalHooks::setProvider('layout.pre_content_banners', static function (string $requestPath): void {
+    $welcomeFile = __DIR__ . '/services/WelcomeService.php';
+    if (!class_exists('WelcomeService', false) && is_file($welcomeFile)) {
+        require_once $welcomeFile;
+    }
+    if (class_exists('WelcomeService', false) && WelcomeService::shouldShow()) {
+        require dirname(__DIR__) . '/templates/welcome_card.php';
+    }
+    if (!empty($_SESSION['ai_wizard_return']) && function_exists('userHasRole') && userHasRole('admin')) {
+        $wizardFile = __DIR__ . '/services/ai/BuiltinAiAgentService.php';
+        if (!class_exists('BuiltinAiAgentService', false) && is_file($wizardFile)) {
+            require_once $wizardFile;
+        }
+        if (class_exists('BuiltinAiAgentService', false)) {
+            $wizardBar = BuiltinAiAgentService::wizardBar($requestPath);
+            if ($wizardBar !== null) {
+                require dirname(__DIR__) . '/templates/views/builtin_ai_agent/wizard_bar.php';
+            }
+        }
+    }
+});

@@ -10,13 +10,23 @@ class ResetPasswordController extends BaseController
 {
     public static function index(): void
     {
+        require_once __DIR__ . '/../services/SsoOnlyService.php';
+        if (SsoOnlyService::localSignInBlocked()) {
+            notify(t('sso_only.err_local_off'), 'danger');
+            static::redirect('/login');
+        }
+
         $error = '';
         $success = false;
 
         $token = trim($_GET['token'] ?? $_POST['token'] ?? '');
         $user = ResetPasswordRepository::lookupResetUser($token);
+        if ($user && !SsoOnlyService::roleMayUsePassword((string) ($user['role'] ?? ''))) {
+            $user = null;
+            $error = t('sso_only.err_local_off');
+        }
 
-        if (static::isPost()) {
+        if (static::isPost() && $error === '') {
             $res = ResetPasswordService::resetPassword($_POST, $user);
             $success = $res['success'];
             $error = $res['error'] ?? '';

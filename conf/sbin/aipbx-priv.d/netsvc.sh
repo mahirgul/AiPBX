@@ -228,19 +228,15 @@ priv_netsvc() {
                 exec systemctl restart aipbx-dnsmasq.service
                 ;;
             ftp-on)
-                # netsvc ftp-on [user=NAME:CRYPT]... [anonymous=0|1] net=CIDR...
-                # Read-only FTP (vsftpd, unit aipbx-vsftpd) of the TFTP folder for
-                # phones that fetch their files over FTP (e.g. NEC DT700: user
-                # NECSDT700). Every user, NECSDT700 included, logs in with a
-                # password from ftp.passwd (pam_pwdfile, guest = ftp; no system
-                # accounts) and may only read. Anonymous login (no password) only
-                # with anonymous=1 (the page's switch, off by default): the folder
-                # holds the phones' files with their SIP passwords.
-                ftpusers=(); nets=(); anon=0
+                # netsvc ftp-on [users=stdin] [anonymous=0|1] net=CIDR...
+                # Password hashes (user=NAME:$6$...) are read over stdin so hashes
+                # never appear in /proc/<pid>/cmdline or sudo audit logs.
+                ftpusers=(); nets=(); anon=0; read_stdin=0
                 for kv in "$@"; do
                     k="${kv%%=*}"; v="${kv#*=}"
                     [ "$k" != "$kv" ] || die "expected KEY=VALUE: $kv"
                     case "$k" in
+                        users) [ "$v" = stdin ] || die "invalid users mode: $v"; read_stdin=1 ;;
                         user) match "$v" '^[A-Za-z0-9._-]{1,32}:\$6\$[A-Za-z0-9./]{1,16}\$[A-Za-z0-9./]{86}$'
                             [ "${#ftpusers[@]}" -lt 21 ] || die "too many FTP users"; ftpusers+=("$v") ;;
                         anonymous) case "$v" in 0|1) anon="$v" ;; *) die "invalid anonymous: $v" ;; esac ;;
@@ -248,6 +244,16 @@ priv_netsvc() {
                         *) die "unknown key: $k" ;;
                     esac
                 done
+                if [ "$read_stdin" = 1 ]; then
+                    while IFS= read -r line || [ -n "$line" ]; do
+                        [ -n "$line" ] || continue
+                        [[ "$line" == user=* ]] || die "expected user=NAME:HASH on stdin"
+                        v="${line#user=}"
+                        match "$v" '^[A-Za-z0-9._-]{1,32}:\$6\$[A-Za-z0-9./]{1,16}\$[A-Za-z0-9./]{86}$'
+                        [ "${#ftpusers[@]}" -lt 21 ] || die "too many FTP users"
+                        ftpusers+=("$v")
+                    done
+                fi
                 [ "${#nets[@]}" -gt 0 ] || die "ftp needs at least one net="
                 [ -x /usr/sbin/vsftpd ] || die "vsftpd is not installed (run install.sh --upgrade)"
                 id -u ftp >/dev/null 2>&1 || die "the ftp system user is missing"
@@ -256,13 +262,15 @@ priv_netsvc() {
                 [ -d /var/lib/aipbx/tftp ] || install -d -o www-data -g www-data -m 0755 /var/lib/aipbx/tftp
                 install -d -o root -g root -m 0755 /var/run/vsftpd/empty
                 umask 077
-                # FTP users with their password hashes (NECSDT700 and the extra ones).
-                : > "$NETSVC_DIR/ftp.passwd.tmp"
-                [ "${#ftpusers[@]}" -eq 0 ] || printf '%s\n' "${ftpusers[@]}" > "$NETSVC_DIR/ftp.passwd.tmp"
-                install -o root -g root -m 0600 "$NETSVC_DIR/ftp.passwd.tmp" "$NETSVC_DIR/ftp.passwd"
-                rm -f "$NETSVC_DIR/ftp.passwd.tmp"
+                # FTP users with their password hashes (NECSDT700 and the extra ones), staged atomically.
+                ftp_pw_tmp="$(mktemp "$NETSVC_DIR/.ftp.passwd.XXXXXX")" || die "cannot stage ftp.passwd"
+                ftp_conf_tmp="$(mktemp "$NETSVC_DIR/.vsftpd.conf.XXXXXX")" || { rm -f "$ftp_pw_tmp"; die "cannot stage vsftpd.conf"; }
+                trap 'rm -f "$ftp_pw_tmp" "$ftp_conf_tmp"' EXIT
+                [ "${#ftpusers[@]}" -eq 0 ] || printf '%s\n' "${ftpusers[@]}" > "$ftp_pw_tmp"
+                install -o root -g root -m 0600 "$ftp_pw_tmp" "$NETSVC_DIR/ftp.passwd"
+                rm -f "$ftp_pw_tmp"
                 umask 022
-                cat > "$NETSVC_DIR/vsftpd.conf.tmp" << 'FTPCONF'
+                cat > "$ftp_conf_tmp" << 'FTPCONF'
 # Written by aipbx-priv (PBX -> Network services). Do not edit: the next apply replaces it.
 listen=YES
 listen_ipv6=NO
@@ -293,9 +301,10 @@ pasv_max_port=40049
 xferlog_enable=YES
 vsftpd_log_file=/var/log/aipbx-ftp.log
 FTPCONF
-                [ "$anon" = 1 ] && sed -i 's/^anonymous_enable=NO$/anonymous_enable=YES/' "$NETSVC_DIR/vsftpd.conf.tmp"
-                install -o root -g root -m 0644 "$NETSVC_DIR/vsftpd.conf.tmp" "$NETSVC_DIR/vsftpd.conf"
-                rm -f "$NETSVC_DIR/vsftpd.conf.tmp"
+                [ "$anon" = 1 ] && sed -i 's/^anonymous_enable=NO$/anonymous_enable=YES/' "$ftp_conf_tmp"
+                install -o root -g root -m 0644 "$ftp_conf_tmp" "$NETSVC_DIR/vsftpd.conf"
+                rm -f "$ftp_conf_tmp"
+                trap - EXIT
 
                 # Port 21 and the passive ports, from the allowed networks only.
                 ftp_fw_clear

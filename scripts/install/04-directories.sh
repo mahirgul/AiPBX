@@ -141,46 +141,78 @@ if ! find /var/lib/asterisk/moh -maxdepth 1 \( -type f -o -type l \) | grep -q .
     done
 fi
 mkdir -p /var/lib/aipbx/chat_files /var/lib/aipbx/tts
-# Key that encrypts cloud credentials stored in the database (AI → Cloud TTS).
-# Created and permission-fixed via O_NOFOLLOW descriptors so a symlink planted
-# inside www-data-owned /var/lib/aipbx can never redirect root's chown/chmod.
+install -d -o root -g www-data -m 0750 /etc/aipbx
+# Key that encrypts credentials stored in the database (SecretBox).
+# Stored under root-owned /etc/aipbx (0750 root:www-data) as 0640 root:www-data so
+# www-data can read it but can never unlink/replace it with a symlink. Migrates any
+# legacy 32-byte key from /var/lib/aipbx/settings.key using O_NOFOLLOW descriptors.
 python3 -I - <<'PY'
-import os, pwd, secrets, stat
-pw = pwd.getpwnam('www-data')
-dfd = os.open('/var/lib/aipbx', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+import grp, os, secrets, stat
+www_gid = grp.getgrnam('www-data').gr_gid
+etc_dfd = os.open('/etc/aipbx', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
 try:
     try:
-        st = os.lstat('settings.key', dir_fd=dfd)
-        if stat.S_ISLNK(st.st_mode):
-            os.unlink('settings.key', dir_fd=dfd)
-            st = None
+        est = os.lstat('settings.key', dir_fd=etc_dfd)
+        if stat.S_ISLNK(est.st_mode):
+            os.unlink('settings.key', dir_fd=etc_dfd)
+            est = None
     except FileNotFoundError:
-        st = None
-    need_create = st is None or not stat.S_ISREG(st.st_mode) or st.st_size == 0
+        est = None
+    need_create = est is None or not stat.S_ISREG(est.st_mode) or est.st_size != 32
+    key_bytes = None
     if need_create:
-        if st is not None and not stat.S_ISREG(st.st_mode):
-            os.unlink('settings.key', dir_fd=dfd)
-        tmp_name = f'.settings.key.{secrets.token_hex(6)}'
-        fd = os.open(tmp_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dfd)
         try:
-            os.write(fd, secrets.token_bytes(32))
+            leg_dfd = os.open('/var/lib/aipbx', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                lfd = os.open('settings.key', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=leg_dfd)
+                try:
+                    lst = os.fstat(lfd)
+                    if stat.S_ISREG(lst.st_mode) and lst.st_nlink == 1 and lst.st_size == 32:
+                        data = os.read(lfd, 33)
+                        if len(data) == 32:
+                            key_bytes = data
+                finally:
+                    os.close(lfd)
+            except OSError:
+                pass
+            finally:
+                os.close(leg_dfd)
+        except OSError:
+            pass
+        if est is not None and not stat.S_ISREG(est.st_mode):
+            os.unlink('settings.key', dir_fd=etc_dfd)
+        tmp_name = f'.settings.key.{secrets.token_hex(6)}'
+        fd = os.open(tmp_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=etc_dfd)
+        try:
+            os.write(fd, key_bytes if key_bytes is not None else secrets.token_bytes(32))
             os.fsync(fd)
-            os.fchmod(fd, 0o600)
-            os.fchown(fd, pw.pw_uid, pw.pw_gid)
+            os.fchown(fd, 0, www_gid)
+            os.fchmod(fd, 0o640)
         finally:
             os.close(fd)
-        os.replace(tmp_name, 'settings.key', src_dir_fd=dfd, dst_dir_fd=dfd)
+        os.replace(tmp_name, 'settings.key', src_dir_fd=etc_dfd, dst_dir_fd=etc_dfd)
     else:
-        fd = os.open('settings.key', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
+        fd = os.open('settings.key', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=etc_dfd)
         try:
             fst = os.fstat(fd)
             if stat.S_ISREG(fst.st_mode) and fst.st_nlink == 1:
-                os.fchmod(fd, 0o600)
-                os.fchown(fd, pw.pw_uid, pw.pw_gid)
+                os.fchown(fd, 0, www_gid)
+                os.fchmod(fd, 0o640)
         finally:
             os.close(fd)
+    # Remove legacy /var/lib/aipbx/settings.key once /etc/aipbx/settings.key is verified in place.
+    try:
+        leg_dfd = os.open('/var/lib/aipbx', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.unlink('settings.key', dir_fd=leg_dfd)
+        except FileNotFoundError:
+            pass
+        finally:
+            os.close(leg_dfd)
+    except OSError:
+        pass
 finally:
-    os.close(dfd)
+    os.close(etc_dfd)
 PY
 mkdir -p /etc/asterisk/pbx
 mkdir -p /etc/asterisk/keys

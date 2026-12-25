@@ -507,14 +507,24 @@ class FirewallService {
         $port = trim($port);
         $protocol = in_array($protocol, ['tcp', 'udp'], true) ? $protocol : 'tcp';
         $source = trim($source);
-        if (!preg_match('/^[0-9]{1,5}(-[0-9]{1,5})?$/', $port)) {
+        if (!preg_match('/^([0-9]{1,5})(?:-([0-9]{1,5}))?$/', $port, $pm)) {
             return ['success' => false, 'error' => t('srv_fw.err_port')];
         }
-        if ($source !== '' && !preg_match('#^\d{1,3}(\.\d{1,3}){3}(/\d{1,2})?$#', $source)) {
-            return ['success' => false, 'error' => t('srv_fw.err_subnet')];
+        $pFrom = (int) $pm[1];
+        $pTo = isset($pm[2]) ? (int) $pm[2] : $pFrom;
+        if ($pFrom < 1 || $pTo > 65535 || $pFrom > $pTo) {
+            return ['success' => false, 'error' => t('srv_fw.err_port')];
         }
-        if ($source !== '' && !filter_var(explode('/', $source)[0], FILTER_VALIDATE_IP)) {
-            return ['success' => false, 'error' => t('srv_fw.err_ip')];
+        if ($source !== '') {
+            if (!preg_match('#^(\d{1,3}(?:\.\d{1,3}){3})(?:/(\d{1,2}))?$#', $source, $sm)) {
+                return ['success' => false, 'error' => t('srv_fw.err_subnet')];
+            }
+            if (!filter_var($sm[1], FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+                return ['success' => false, 'error' => t('srv_fw.err_ip')];
+            }
+            if (isset($sm[2]) && ((int) $sm[2] < 0 || (int) $sm[2] > 32)) {
+                return ['success' => false, 'error' => t('srv_fw.err_subnet')];
+            }
         }
 
         $state = self::overview();
@@ -574,6 +584,9 @@ class FirewallService {
         }
         if ($found === null) {
             return ['success' => false, 'error' => t('srv_fw.err_rule')];
+        }
+        if (self::wouldLockOutAdmin($state, $iface, $found)) {
+            return ['success' => false, 'error' => sprintf(t('srv_fw.err_remove'), t('srv_fw.err_rule'))];
         }
         $zone = self::zoneForChange($state, $iface);
         if ($zone === null) {
@@ -642,6 +655,9 @@ class FirewallService {
         $rule = self::findRule($state, 'common', $kind, $value);
         if ($rule === null) {
             return ['success' => false, 'error' => t('srv_fw.err_rule'), 'zones' => []];
+        }
+        if (self::wouldLockOutAdmin($state, 'common', $rule)) {
+            return ['success' => false, 'error' => sprintf(t('srv_fw.err_remove'), t('srv_fw.err_rule')), 'zones' => []];
         }
         $args = self::ruleArgs($rule, false);
         $zones = [];
@@ -714,6 +730,9 @@ class FirewallService {
         if (self::ruleArgs($rule, true) === null) {
             return ['success' => false, 'error' => t('firewall.err_custom_toggle')];
         }
+        if ($scope !== 'common' && self::wouldLockOutAdmin($state, $scope, $rule)) {
+            return ['success' => false, 'error' => sprintf(t('srv_fw.err_remove'), t('srv_fw.err_rule'))];
+        }
         if ($scope === 'common') {
             $res = self::removeEverywhere($state, $kind, $value);
             if (!$res['success']) {
@@ -761,6 +780,9 @@ class FirewallService {
         if ($args === null) {
             return ['success' => false, 'error' => t('srv_fw.err_rule')];
         }
+        if (!$on && self::wouldLockOutAdmin($state, $iface, $rule)) {
+            return ['success' => false, 'error' => sprintf(t('srv_fw.err_remove'), t('srv_fw.err_rule'))];
+        }
         $zone = self::zoneForChange($state, $iface);
         if ($zone === null || $zone === $state['default_zone']) {
             return ['success' => false, 'error' => t('srv_fw.err_card')];
@@ -771,6 +793,76 @@ class FirewallService {
         }
         writeAuditLog(null, 'firewall', $iface, "Firewall common rule " . ($on ? 'opened' : 'closed') . " on {$iface}: {$value}", 'update', $_SESSION['user_id'] ?? null);
         return ['success' => true, 'message' => sprintf(t($on ? 'firewall.common_opened' : 'firewall.common_closed'), $iface)];
+    }
+
+    /**
+     * Prevents removing or disabling the last open SSH (22/tcp) or portal HTTPS (443 / custom
+     * portal_https_port) rule across `common` or the sole remaining non-virtual interface.
+     */
+    private static function isAdminAccessRule(array $rule): bool {
+        $kind = (string) ($rule['kind'] ?? '');
+        $val = strtolower((string) ($rule['value'] ?? ''));
+        $portalPort = PortRegistry::portalHttpsPort();
+        if ($kind === 'service') {
+            return in_array($val, ['ssh', 'https'], true);
+        }
+        $proto = strtolower((string) ($rule['protocol'] ?? ''));
+        if ($proto !== 'tcp') {
+            return false;
+        }
+        $portStr = (string) ($rule['port'] ?? '');
+        if (!preg_match('/^(\d+)(?:-(\d+))?$/', $portStr, $m)) {
+            return false;
+        }
+        $from = (int) $m[1];
+        $to = isset($m[2]) ? (int) $m[2] : $from;
+        foreach (array_unique([22, 443, $portalPort]) as $p) {
+            if ($p >= $from && $p <= $to) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static function wouldLockOutAdmin(array $state, string $scope, array $rule): bool {
+        if (!self::isAdminAccessRule($rule)) {
+            return false;
+        }
+        if ($scope === 'common') {
+            return true;
+        }
+        $ruleKey = self::ruleKey($rule);
+        $physicalCards = array_values(array_filter(
+            (array) ($state['cards'] ?? []),
+            static fn(array $c): bool => empty($c['virtual'])
+        ));
+        if (count($physicalCards) <= 1) {
+            return true;
+        }
+        // Allow closing on one NIC only if at least one other physical NIC still permits it.
+        foreach ($physicalCards as $card) {
+            if (($card['iface'] ?? '') === $scope) {
+                continue;
+            }
+            if (!empty($card['open_all'])) {
+                return false;
+            }
+            foreach ((array) ($card['rules'] ?? []) as $other) {
+                if (self::ruleKey($other) === $ruleKey || self::isAdminAccessRule($other)) {
+                    return false;
+                }
+            }
+            $closedKeys = array_map([self::class, 'ruleKey'], (array) ($card['closed_common'] ?? []));
+            foreach ((array) ($state['common'] ?? []) as $commonRule) {
+                if (in_array(self::ruleKey($commonRule), $closedKeys, true)) {
+                    continue;
+                }
+                if (self::ruleKey($commonRule) === $ruleKey) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     /** @return array<string, list<array<string, mixed>>> scope => rules turned off */

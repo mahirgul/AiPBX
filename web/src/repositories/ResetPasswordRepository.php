@@ -14,7 +14,7 @@ class ResetPasswordRepository extends BaseRepository
         if ($token === '') return null;
         // Only the SHA-256 of a link token is stored: a leaked row is no link.
         $token = hash('sha256', $token);
-        $stmt = static::db()->query("SELECT id, username, email, reset_token FROM sys_users WHERE reset_token IS NOT NULL AND reset_token_expires > NOW()");
+        $stmt = static::db()->query("SELECT id, username, email, role, reset_token FROM sys_users WHERE reset_token IS NOT NULL AND reset_token_expires > NOW() AND is_active = 1 AND is_device = 0");
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
             if (hash_equals((string)$row['reset_token'], $token)) {
                 unset($row['reset_token']);

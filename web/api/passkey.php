@@ -4,19 +4,25 @@
  * Handles the registration and sign-in WebAuthn ceremony requests.
  */
 header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store, private');
 
 require_once __DIR__ . '/../config.php';
 require_once __DIR__ . '/../auth.php';
+require_once __DIR__ . '/../src/bootstrap_hooks.php';
 require_once __DIR__ . '/../src/services/PasskeyService.php';
+require_once __DIR__ . '/../src/services/SsoOnlyService.php';
 
 $action = $_GET['action'] ?? $_POST['action'] ?? '';
 $clientIp = function_exists('getClientIP') ? getClientIP() : ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
 
 // Read the JSON body (if any)
 $rawInput = file_get_contents('php://input');
-$inputData = json_decode($rawInput, true) ?: $_POST;
+$inputData = json_decode((string) $rawInput, true);
+if (!is_array($inputData)) {
+    $inputData = $_POST;
+}
 
-if (empty($action) && isset($inputData['action'])) {
+if (empty($action) && isset($inputData['action']) && is_string($inputData['action'])) {
     $action = $inputData['action'];
 }
 
@@ -25,13 +31,24 @@ switch ($action) {
     // SIGN-IN: get the auth options (creates the challenge)
     // -------------------------------------------------------------
     case 'auth-options':
-        $username = trim($inputData['username'] ?? $_GET['username'] ?? '');
+        if (SsoOnlyService::isActive()) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'error' => t('sso_only.err_local_off')]);
+            exit;
+        }
+        $username = trim((string) ($inputData['username'] ?? $_GET['username'] ?? ''));
+        if (checkBruteForceLockout($clientIp, $username !== '' ? $username : 'passkey_login')) {
+            http_response_code(429);
+            echo json_encode(['success' => false, 'error' => t('mobile_api.too_many_attempts')]);
+            exit;
+        }
         try {
-            $args = PasskeyService::getLoginArgs(!empty($username) ? $username : null);
+            $args = PasskeyService::getLoginArgs($username !== '' ? $username : null);
             echo json_encode(['success' => true, 'options' => $args]);
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
+            error_log('[passkey auth-options] ' . $e->getMessage());
             http_response_code(400);
-            echo json_encode(['success' => false, 'error' => $e->getMessage()]);
+            echo json_encode(['success' => false, 'error' => t('common.action_failed')]);
         }
         exit;
 
@@ -39,23 +56,33 @@ switch ($action) {
     // SIGN-IN: verify the browser response and sign in
     // -------------------------------------------------------------
     case 'auth-verify':
-        $clientDataJSON = $inputData['clientDataJSON'] ?? '';
-        $authenticatorData = $inputData['authenticatorData'] ?? '';
-        $signature = $inputData['signature'] ?? '';
-        $credentialId = $inputData['id'] ?? '';
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+            http_response_code(405);
+            echo json_encode(['success' => false, 'error' => t('api.err_post_only')]);
+            exit;
+        }
+        if (SsoOnlyService::isActive()) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'error' => t('sso_only.err_local_off')]);
+            exit;
+        }
+        $clientDataJSON = (string) ($inputData['clientDataJSON'] ?? '');
+        $authenticatorData = (string) ($inputData['authenticatorData'] ?? '');
+        $signature = (string) ($inputData['signature'] ?? '');
+        $credentialId = (string) ($inputData['id'] ?? '');
 
-        if (empty($clientDataJSON) || empty($authenticatorData) || empty($signature) || empty($credentialId)) {
+        if ($clientDataJSON === '' || $authenticatorData === '' || $signature === '' || $credentialId === '') {
             http_response_code(400);
             echo json_encode(['success' => false, 'error' => t('api.err_auth_params')]);
             exit;
         }
 
         $res = PasskeyService::processLogin($clientDataJSON, $authenticatorData, $signature, $credentialId, $clientIp);
-        if ($res['success']) {
+        if (!empty($res['success'])) {
             echo json_encode($res);
         } else {
-            http_response_code(401);
-            echo json_encode($res);
+            http_response_code((int) ($res['code'] ?? 401));
+            echo json_encode(['success' => false, 'error' => (string) ($res['error'] ?? t('srv_passkey.err_unknown'))]);
         }
         exit;
 
@@ -63,7 +90,7 @@ switch ($action) {
     // REGISTRATION: get the register options (must be signed in)
     // -------------------------------------------------------------
     case 'register-options':
-        requireLogin();
+        requireApiLogin();
 
         $user = getCurrentUser();
         if (!$user) {
@@ -75,9 +102,10 @@ switch ($action) {
         try {
             $args = PasskeyService::getRegisterArgs((int)$user['id'], $user['username'], $user['full_name']);
             echo json_encode(['success' => true, 'options' => $args]);
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
+            error_log('[passkey register-options] ' . $e->getMessage());
             http_response_code(400);
-            echo json_encode(['success' => false, 'error' => $e->getMessage()]);
+            echo json_encode(['success' => false, 'error' => t('common.action_failed')]);
         }
         exit;
 
@@ -85,8 +113,8 @@ switch ($action) {
     // REGISTRATION: verify and store the browser's passkey creation response
     // -------------------------------------------------------------
     case 'register-verify':
-        requireLogin();
-        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        requireApiLogin();
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
             http_response_code(405);
             echo json_encode(['success' => false, 'error' => t('api.err_post_only')]);
             exit;
@@ -98,18 +126,35 @@ switch ($action) {
             exit;
         }
 
-        $clientDataJSON = $inputData['clientDataJSON'] ?? '';
-        $attestationObject = $inputData['attestationObject'] ?? '';
-        $deviceName = $inputData['deviceName'] ?? 'Passkey';
+        // Require recent authentication (<= 10 min) or explicit current_password confirmation
+        // before enrolling a passwordless/MFA-bypassing passkey.
+        $authTime = (int) ($_SESSION['auth_time'] ?? 0);
+        $authMethod = (string) ($_SESSION['auth_method'] ?? 'local');
+        if (($authTime === 0 || (time() - $authTime) > 600) && ($authMethod === '' || $authMethod === 'local')) {
+            $curPass = (string) ($inputData['current_password'] ?? '');
+            $pStmt = getDB()->prepare('SELECT password_hash FROM sys_users WHERE id = ?');
+            $pStmt->execute([(int) $_SESSION['user_id']]);
+            $curHash = (string) ($pStmt->fetchColumn() ?: '');
+            if ($curPass === '' || $curHash === '' || !verifyLoginPassword($curPass, $curHash)) {
+                http_response_code(403);
+                echo json_encode(['success' => false, 'error' => t('security.wrong_current_password'), 'reauth_required' => true]);
+                exit;
+            }
+            $_SESSION['auth_time'] = time();
+        }
 
-        if (empty($clientDataJSON) || empty($attestationObject)) {
+        $clientDataJSON = (string) ($inputData['clientDataJSON'] ?? '');
+        $attestationObject = (string) ($inputData['attestationObject'] ?? '');
+        $deviceName = (string) ($inputData['deviceName'] ?? 'Passkey');
+
+        if ($clientDataJSON === '' || $attestationObject === '') {
             http_response_code(400);
             echo json_encode(['success' => false, 'error' => t('api.err_reg_params')]);
             exit;
         }
 
         $res = PasskeyService::processRegister((int)$_SESSION['user_id'], $clientDataJSON, $attestationObject, $deviceName);
-        if ($res['success']) {
+        if (!empty($res['success'])) {
             echo json_encode($res);
         } else {
             http_response_code(400);
@@ -121,8 +166,8 @@ switch ($action) {
     // DELETE: delete a registered passkey
     // -------------------------------------------------------------
     case 'delete':
-        requireLogin();
-        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        requireApiLogin();
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
             http_response_code(405);
             echo json_encode(['success' => false, 'error' => t('api.err_post_only')]);
             exit;
