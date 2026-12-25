@@ -2,13 +2,15 @@ package main
 
 import (
 	"bytes"
-	"crypto/hmac"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
+	"image/gif"
+	"image/jpeg"
+	"image/png"
 	"io"
 	"io/fs"
 	"log"
@@ -22,7 +24,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/disintegration/imaging"
+	"github.com/gorilla/websocket"
+	"golang.org/x/image/draw"
 )
 
 type Server struct {
@@ -30,8 +33,10 @@ type Server struct {
 	hub            *Hub
 	ccLive         *ccLive
 	browserNotices *browserNoticeFeed
-	// Local folder or S3 bucket for chat files (storage.go).
-	storage *Storage
+	storage        *Storage
+
+	rateMu       sync.Mutex
+	rateLimiters map[string]*tokenBucket
 }
 
 func NewServer(cfg *Config, hub *Hub) *Server {
@@ -40,22 +45,69 @@ func NewServer(cfg *Config, hub *Hub) *Server {
 		hub:            hub,
 		ccLive:         newCcLive(),
 		browserNotices: newBrowserNoticeFeed(),
+		rateLimiters:   make(map[string]*tokenBucket),
 	}
 }
 
+func (s *Server) portalDomain() string {
+	if s != nil && s.cfg != nil {
+		return s.cfg.PortalDomain
+	}
+	return ""
+}
+
+func (s *Server) wsUpgrader() websocket.Upgrader {
+	u := upgrader
+	pd := s.portalDomain()
+	u.CheckOrigin = func(r *http.Request) bool {
+		return checkWebSocketOrigin(r, pd)
+	}
+	return u
+}
+
+func (s *Server) allowUserAction(action, key string, ratePerSec float64, burst int) bool {
+	if s == nil {
+		return true
+	}
+	s.rateMu.Lock()
+	if s.rateLimiters == nil {
+		s.rateLimiters = make(map[string]*tokenBucket)
+	}
+	bucketKey := action + ":" + key
+	b := s.rateLimiters[bucketKey]
+	if b == nil {
+		if len(s.rateLimiters) >= 4096 {
+			for k := range s.rateLimiters {
+				delete(s.rateLimiters, k)
+				break
+			}
+		}
+		b = newTokenBucket(ratePerSec, burst)
+		s.rateLimiters[bucketKey] = b
+	}
+	s.rateMu.Unlock()
+	return b.allow(time.Now())
+}
+
 func setSameHostCORS(w http.ResponseWriter, r *http.Request) {
+	setSameHostCORSForDomain(w, r, "")
+}
+
+func setSameHostCORSForDomain(w http.ResponseWriter, r *http.Request, portalDomain string) {
 	w.Header().Set("Vary", "Origin")
 	origin := strings.TrimSpace(r.Header.Get("Origin"))
-	if origin != "" && isSameHostOrigin(r, origin) {
+	if origin != "" && isSameHostOriginForDomain(r, origin, portalDomain) {
 		w.Header().Set("Access-Control-Allow-Origin", origin)
 	}
 }
 
 func (s *Server) authMiddleware(next func(http.ResponseWriter, *http.Request, *User)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		setSameHostCORS(w, r)
+		setSameHostCORSForDomain(w, r, s.portalDomain())
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cache-Control", "no-store")
 
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusOK)
@@ -93,6 +145,10 @@ func writeJSONError(w http.ResponseWriter, status int, errMsg string) {
 
 // GET /chat/api/me
 func (s *Server) HandleMe(w http.ResponseWriter, r *http.Request, user *User) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeJSONError(w, http.StatusMethodNotAllowed, "Invalid request method.")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 		"user":    user,
@@ -101,6 +157,10 @@ func (s *Server) HandleMe(w http.ResponseWriter, r *http.Request, user *User) {
 
 // GET /chat/api/contacts
 func (s *Server) HandleContacts(w http.ResponseWriter, r *http.Request, user *User) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeJSONError(w, http.StatusMethodNotAllowed, "Invalid request method.")
+		return
+	}
 	contacts, err := GetContacts(user.Extension)
 	if err != nil {
 		writeInternalError(w, "Could not load the contacts", err)
@@ -119,6 +179,10 @@ func (s *Server) HandleContacts(w http.ResponseWriter, r *http.Request, user *Us
 
 // GET /chat/api/conversations
 func (s *Server) HandleConversations(w http.ResponseWriter, r *http.Request, user *User) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeJSONError(w, http.StatusMethodNotAllowed, "Invalid request method.")
+		return
+	}
 	convs, err := GetConversations(user.Extension)
 	if err != nil {
 		writeInternalError(w, "Could not load the conversations", err)
@@ -139,6 +203,18 @@ func (s *Server) HandleConversations(w http.ResponseWriter, r *http.Request, use
 
 // POST /chat/api/conversations/direct
 func (s *Server) HandleCreateDirectConversation(w http.ResponseWriter, r *http.Request, user *User) {
+	if r.Method != http.MethodPost {
+		writeJSONError(w, http.StatusMethodNotAllowed, "Invalid request method.")
+		return
+	}
+	if isReadOnlyUser(user) {
+		writeJSONError(w, http.StatusForbidden, "Read-only users cannot create conversations.")
+		return
+	}
+	if !s.allowUserAction("direct", user.Extension, 0.5, 10) {
+		writeJSONError(w, http.StatusTooManyRequests, "Too many requests.")
+		return
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, 64*1024)
 	var body struct {
 		TargetExtension string `json:"target_extension"`
@@ -178,6 +254,10 @@ func (s *Server) HandleCreateDirectConversation(w http.ResponseWriter, r *http.R
 
 // GET /chat/api/messages
 func (s *Server) HandleGetMessages(w http.ResponseWriter, r *http.Request, user *User) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeJSONError(w, http.StatusMethodNotAllowed, "Invalid request method.")
+		return
+	}
 	convIDStr := r.URL.Query().Get("conversation_id")
 	convID, err := strconv.Atoi(convIDStr)
 	if err != nil || convID <= 0 {
@@ -185,7 +265,6 @@ func (s *Server) HandleGetMessages(w http.ResponseWriter, r *http.Request, user 
 		return
 	}
 
-	// CH-1: authorization check (prevents IDOR)
 	isPart, err := IsParticipant(convID, user.Extension)
 	if err != nil || !isPart {
 		writeJSONError(w, http.StatusForbidden, "You have no access to this conversation.")
@@ -210,9 +289,12 @@ func (s *Server) HandleGetMessages(w http.ResponseWriter, r *http.Request, user 
 		return
 	}
 
-	// Otomatik okundu yap
-	_ = MarkConversationAsRead(convID, user.Extension, 0)
-	s.hub.PushReceipts(convID)
+	// Only auto-mark read on initial GET page load for non-read-only users.
+	if r.Method == http.MethodGet && beforeID == 0 && !isReadOnlyUser(user) {
+		if _, err := MarkConversationAsRead(convID, user.Extension, 0); err == nil {
+			s.hub.PushReceipts(convID)
+		}
+	}
 
 	readUpto, deliveredUpto, _ := GetReceipts(convID, user.Extension)
 	for i := range messages {
@@ -230,6 +312,18 @@ func (s *Server) HandleGetMessages(w http.ResponseWriter, r *http.Request, user 
 
 // POST /chat/api/messages
 func (s *Server) HandleSendMessage(w http.ResponseWriter, r *http.Request, user *User) {
+	if r.Method != http.MethodPost {
+		writeJSONError(w, http.StatusMethodNotAllowed, "Invalid request method.")
+		return
+	}
+	if isReadOnlyUser(user) {
+		writeJSONError(w, http.StatusForbidden, "Read-only users cannot send messages.")
+		return
+	}
+	if !s.allowUserAction("send", user.Extension, 1.0, 15) {
+		writeJSONError(w, http.StatusTooManyRequests, "Too many requests.")
+		return
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, 64*1024)
 	var in InMessage
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
@@ -250,6 +344,14 @@ func (s *Server) HandleSendMessage(w http.ResponseWriter, r *http.Request, user 
 
 // POST /chat/api/read
 func (s *Server) HandleMarkRead(w http.ResponseWriter, r *http.Request, user *User) {
+	if r.Method != http.MethodPost {
+		writeJSONError(w, http.StatusMethodNotAllowed, "Invalid request method.")
+		return
+	}
+	if isReadOnlyUser(user) {
+		writeJSONError(w, http.StatusForbidden, "Read-only users cannot mark messages as read.")
+		return
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, 64*1024)
 	var body struct {
 		ConversationID int   `json:"conversation_id"`
@@ -260,21 +362,24 @@ func (s *Server) HandleMarkRead(w http.ResponseWriter, r *http.Request, user *Us
 		return
 	}
 
-	// CH-1: participant check
 	isPart, err := IsParticipant(body.ConversationID, user.Extension)
 	if err != nil || !isPart {
 		writeJSONError(w, http.StatusForbidden, "You have no access to this conversation.")
 		return
 	}
 
-	_ = MarkConversationAsRead(body.ConversationID, user.Extension, body.LastMessageID)
+	clampedID, err := MarkConversationAsRead(body.ConversationID, user.Extension, body.LastMessageID)
+	if err != nil {
+		writeInternalError(w, "Could not mark conversation as read", err)
+		return
+	}
 
 	participants, _ := GetParticipants(body.ConversationID)
 	out, _ := json.Marshal(map[string]interface{}{
 		"event":           "messages_read",
 		"conversation_id": body.ConversationID,
 		"reader_ext":      user.Extension,
-		"last_message_id": body.LastMessageID,
+		"last_message_id": clampedID,
 	})
 	for _, ext := range participants {
 		if ext != user.Extension {
@@ -283,7 +388,7 @@ func (s *Server) HandleMarkRead(w http.ResponseWriter, r *http.Request, user *Us
 	}
 	s.hub.PushReceipts(body.ConversationID)
 
-	writeJSON(w, http.StatusOK, map[string]interface{}{"success": true})
+	writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "last_message_id": clampedID})
 }
 
 var allowedUploadExts = map[string]bool{
@@ -306,10 +411,17 @@ var allowedUploadExts = map[string]bool{
 }
 
 const defaultMaxChatStorageBytes int64 = 5 * 1024 * 1024 * 1024
+const localDirCacheTTL = 30 * time.Second
+
+type cachedDirUsage struct {
+	used      int64
+	checkedAt time.Time
+}
 
 var (
 	uploadCapMu         sync.Mutex
 	inFlightUploadBytes int64
+	dirUsageCache       = make(map[string]cachedDirUsage)
 )
 
 func maxChatStorageBytes() int64 {
@@ -352,24 +464,52 @@ func localDirBytes(dir string) (int64, error) {
 	return total, err
 }
 
-func reserveLocalUploadSpace(dir string, incoming int64) (func(), bool, error) {
+// reserveLocalUploadSpace avoids synchronous full-tree WalkDir on every upload
+// by caching per-directory byte usage and only re-walking outside the mutex
+// when stale (>30s) or when the cached total approaches the storage cap.
+func reserveLocalUploadSpace(dir string, incoming int64) (func(int64), bool, error) {
 	if dir == "" {
-		return func() {}, true, nil
+		return func(int64) {}, true, nil
+	}
+	if incoming < 0 {
+		return nil, false, nil
 	}
 	limit := maxChatStorageBytes()
+	now := time.Now()
+
+	uploadCapMu.Lock()
+	cached, ok := dirUsageCache[dir]
+	needScan := !ok || now.Sub(cached.checkedAt) > localDirCacheTTL || cached.used+inFlightUploadBytes+incoming > limit
+	uploadCapMu.Unlock()
+
+	if needScan {
+		used, err := localDirBytes(dir)
+		if err != nil {
+			return nil, false, err
+		}
+		uploadCapMu.Lock()
+		if len(dirUsageCache) >= 64 {
+			dirUsageCache = make(map[string]cachedDirUsage)
+		}
+		dirUsageCache[dir] = cachedDirUsage{used: used, checkedAt: time.Now()}
+		cached = dirUsageCache[dir]
+		uploadCapMu.Unlock()
+	}
+
 	uploadCapMu.Lock()
 	defer uploadCapMu.Unlock()
-	used, err := localDirBytes(dir)
-	if err != nil {
-		return nil, false, err
-	}
-	if incoming < 0 || used+inFlightUploadBytes+incoming > limit {
+	cached = dirUsageCache[dir]
+	if cached.used+inFlightUploadBytes+incoming > limit {
 		return nil, false, nil
 	}
 	inFlightUploadBytes += incoming
-	return func() {
+	return func(written int64) {
 		uploadCapMu.Lock()
 		inFlightUploadBytes -= incoming
+		if c, exists := dirUsageCache[dir]; exists && written > 0 {
+			c.used += written
+			dirUsageCache[dir] = c
+		}
 		uploadCapMu.Unlock()
 	}, true, nil
 }
@@ -409,14 +549,40 @@ func validUploadMagic(ext string, head []byte, lowerMime string) bool {
 		return bytes.HasPrefix(head, []byte("PK\x03\x04"))
 	case ".doc", ".xls":
 		return bytes.HasPrefix(head, []byte{0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1})
+	case ".ogg":
+		return bytes.HasPrefix(head, []byte("OggS"))
+	case ".wav":
+		return len(head) >= 12 && bytes.HasPrefix(head, []byte("RIFF")) && bytes.Equal(head[8:12], []byte("WAVE"))
+	case ".mp3":
+		return bytes.HasPrefix(head, []byte("ID3")) || (len(head) >= 2 && head[0] == 0xFF && (head[1]&0xE0) == 0xE0)
+	case ".m4a":
+		return len(head) >= 8 && bytes.Equal(head[4:8], []byte("ftyp"))
+	case ".txt":
+		return bytes.IndexByte(head, 0) < 0
 	default:
-		return true
+		return false
 	}
 }
 
 // POST /chat/api/upload
 func (s *Server) HandleUpload(w http.ResponseWriter, r *http.Request, user *User) {
-	// Max 25 MB
+	if r.Method != http.MethodPost {
+		writeJSONError(w, http.StatusMethodNotAllowed, "Invalid request method.")
+		return
+	}
+	if isReadOnlyUser(user) {
+		writeJSONError(w, http.StatusForbidden, "Read-only users cannot upload files.")
+		return
+	}
+	if !s.allowUserAction("upload", user.Extension, 0.35, 10) {
+		writeJSONError(w, http.StatusTooManyRequests, "Too many upload requests.")
+		return
+	}
+	// Extend per-request deadlines for legitimate up-to-25 MB uploads on slow links.
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(10 * time.Minute))
+	_ = rc.SetWriteDeadline(time.Now().Add(10 * time.Minute))
+
 	const maxUploadSize = 25 * 1024 * 1024
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadSize)
 
@@ -441,13 +607,11 @@ func (s *Server) HandleUpload(w http.ResponseWriter, r *http.Request, user *User
 	ext := strings.ToLower(filepath.Ext(origName))
 	fileSize := handler.Size
 
-	// CH-5: extension whitelist check
 	if !allowedUploadExts[ext] {
 		writeJSONError(w, http.StatusBadRequest, "Unsupported file extension.")
 		return
 	}
 
-	// CH-8: content MIME detection (first 512 bytes)
 	sniffBuf := make([]byte, 512)
 	n, readErr := io.ReadFull(file, sniffBuf)
 	if errors.Is(readErr, io.EOF) || n == 0 {
@@ -468,9 +632,7 @@ func (s *Server) HandleUpload(w http.ResponseWriter, r *http.Request, user *User
 	}
 
 	lowerMime := strings.ToLower(detectedMime)
-	if strings.Contains(lowerMime, "html") || strings.Contains(lowerMime, "xml") ||
-		strings.Contains(lowerMime, "javascript") || strings.Contains(lowerMime, "x-sh") ||
-		strings.Contains(lowerMime, "executable") {
+	if strings.Contains(lowerMime, "html") || strings.Contains(lowerMime, "xml") {
 		writeJSONError(w, http.StatusBadRequest, "This file type cannot be uploaded for security reasons.")
 		return
 	}
@@ -523,6 +685,7 @@ func (s *Server) HandleUpload(w http.ResponseWriter, r *http.Request, user *User
 	}
 
 	store := files.Primary()
+	var writtenBytes int64
 	if store.Name() == "local" && files.Local != nil {
 		releaseSpace, allowed, capErr := reserveLocalUploadSpace(files.Local.dir, fileSize)
 		if capErr != nil {
@@ -533,20 +696,21 @@ func (s *Server) HandleUpload(w http.ResponseWriter, r *http.Request, user *User
 			writeJSONError(w, http.StatusInsufficientStorage, "Chat upload storage limit reached.")
 			return
 		}
-		defer releaseSpace()
+		defer func() { releaseSpace(writtenBytes) }()
 	}
 	if err := store.Put(ctx, subDir+"/"+savedFileName, reader, fileSize, detectedMime); err != nil {
 		log.Printf("[Upload] Could not store %s/%s (%s): %v", subDir, savedFileName, store.Name(), err)
 		writeInternalError(w, "Could not save the file", err)
 		return
 	}
+	writtenBytes = fileSize
 
 	if isImage {
-		// Create a thumbnail (max 300x300); without one the image itself is shown.
 		thumbFileName := uniqueBase + "_thumb" + ext
 		if thumb, ok := makeThumbnail(file, ext); ok {
 			if err := store.Put(ctx, "thumbs/"+thumbFileName, bytes.NewReader(thumb), int64(len(thumb)), detectedMime); err == nil {
 				thumbURL = "/chat/media/thumbs/" + thumbFileName
+				writtenBytes += int64(len(thumb))
 			} else {
 				log.Printf("[Upload] Could not store thumbnail %s: %v", thumbFileName, err)
 			}
@@ -576,7 +740,11 @@ func (s *Server) HandleUpload(w http.ResponseWriter, r *http.Request, user *User
 
 // GET /chat/media/* (CH-3, CH-5)
 func (s *Server) HandleMedia(w http.ResponseWriter, r *http.Request, user *User) {
-	setSameHostCORS(w, r)
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeJSONError(w, http.StatusMethodNotAllowed, "Invalid request method.")
+		return
+	}
+	setSameHostCORSForDomain(w, r, s.portalDomain())
 	w.Header().Set("Cache-Control", "private, max-age=86400")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
@@ -596,23 +764,14 @@ func (s *Server) HandleMedia(w http.ResponseWriter, r *http.Request, user *User)
 		return
 	}
 
-	// CH-3 & T-10: authorization check (fail-closed & thumbnail support)
 	filename := path.Base(key)
-	lookupName := filename
-	if strings.Contains(lookupName, "_thumb.") {
-		lookupName = strings.Replace(lookupName, "_thumb.", ".", 1)
-	}
 
-	// The uploader may view their own signed file (e.g. group avatar preview
-	// before the group is saved), or the caller must be an active participant
-	// of one of the chats that contain the file (a message attachment or a
-	// group picture).
 	secretKey := ""
 	if s.cfg != nil {
 		secretKey = s.cfg.SecretKey
 	}
 	if !attachmentOwnedBy(secretKey, key, user.Extension) {
-		ok, err := CanAccessAttachment(lookupName, user.Extension)
+		ok, err := CanAccessAttachment(key, user.Extension)
 		if err != nil || !ok {
 			http.Error(w, "Forbidden: you have no access to this media", http.StatusForbidden)
 			return
@@ -628,12 +787,26 @@ func (s *Server) HandleMedia(w http.ResponseWriter, r *http.Request, user *User)
 		w.Header().Set("Content-Disposition", "inline")
 	}
 
+	// Extend per-request write deadline for large media streaming.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(15 * time.Minute))
+
+	ctype := mime.TypeByExtension(ext)
+	if ctype == "" {
+		ctype = "application/octet-stream"
+	}
+
 	files := s.files()
-	// On the local disk: ServeFile answers Range and If-Modified-Since requests.
-	fullPath := files.Local.path(key)
-	if st, err := os.Stat(fullPath); err == nil && st.Mode().IsRegular() {
-		http.ServeFile(w, r, fullPath)
-		return
+	// Open local file atomically via LocalStore.openRegular (os.OpenRoot +
+	// Lstat + os.SameFile) and serve with http.ServeContent — eliminates
+	// os.Stat -> ServeFile TOCTOU during live Local->S3 migration and blocks
+	// both escaping and intra-root planted symlinks.
+	if files.Local != nil && files.Local.dir != "" {
+		if f, st, openErr := files.Local.openRegular(key); openErr == nil {
+			defer f.Close()
+			w.Header().Set("Content-Type", ctype)
+			http.ServeContent(w, r, filename, st.ModTime(), f)
+			return
+		}
 	}
 
 	rc, size, err := files.Open(r.Context(), key)
@@ -647,10 +820,6 @@ func (s *Server) HandleMedia(w http.ResponseWriter, r *http.Request, user *User)
 		return
 	}
 	defer rc.Close()
-	ctype := mime.TypeByExtension(ext)
-	if ctype == "" {
-		ctype = "application/octet-stream"
-	}
 	w.Header().Set("Content-Type", ctype)
 	if size > 0 {
 		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
@@ -661,50 +830,101 @@ func (s *Server) HandleMedia(w http.ResponseWriter, r *http.Request, user *User)
 	_, _ = io.Copy(w, rc)
 }
 
-// maxThumbPixels: larger images are stored without a thumbnail (40 MP covers
-// any phone camera).
-const maxThumbPixels = 40_000_000
+// Thumbnail bounds: cap BOTH total pixels (25 MP) AND per-axis width/height
+// (8192 px) BEFORE decoding pixels so extreme aspect ratios like 40,000,000x1
+// cannot trigger multi-GB resampler allocations, and bound concurrent thumbnail
+// decodes to 2 goroutines at once.
+const (
+	maxThumbPixels = 25_000_000
+	maxThumbDim    = 8192
+	thumbMaxEdge   = 300
+)
 
-// makeThumbnail returns the image scaled to fit 300x300, encoded like the
-// original; false when the format cannot be decoded or encoded (webp).
-func makeThumbnail(file io.ReadSeeker, ext string) ([]byte, bool) {
-	format, err := imaging.FormatFromExtension(ext)
-	if err != nil {
+var thumbSem = make(chan struct{}, 2)
+
+// makeThumbnail scales JPEG/PNG/GIF images to fit 300x300 using stdlib decoders
+// + golang.org/x/image/draw (no abandoned imaging / TIFF / BMP decoders).
+func makeThumbnail(file io.ReadSeeker, ext string) (out []byte, ok bool) {
+	ext = strings.ToLower(ext)
+	if ext != ".jpg" && ext != ".jpeg" && ext != ".png" && ext != ".gif" {
+		return nil, false
+	}
+	// Acquire thumbnail semaphore with short timeout so bursts never pile up RAM.
+	select {
+	case thumbSem <- struct{}{}:
+		defer func() { <-thumbSem }()
+	case <-time.After(2 * time.Second):
+		return nil, false
+	}
+	defer func() {
+		if rec := recover(); rec != nil {
+			log.Printf("[Upload] Thumbnail panic recovered: %v", rec)
+			out = nil
+			ok = false
+		}
+	}()
+
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return nil, false
+	}
+	cfg, format, err := image.DecodeConfig(file)
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 ||
+		cfg.Width > maxThumbDim || cfg.Height > maxThumbDim ||
+		int64(cfg.Width)*int64(cfg.Height) > maxThumbPixels {
+		return nil, false
+	}
+	if format != "jpeg" && format != "png" && format != "gif" {
 		return nil, false
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return nil, false
 	}
-	// The decoder allocates width x height from the header before reading the
-	// pixels: a small file claiming 60000x60000 asked for ~14 GB and the
-	// out-of-memory crash took the whole chat service down.
-	cfg, _, err := image.DecodeConfig(file)
-	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > maxThumbPixels {
-		return nil, false
-	}
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		return nil, false
-	}
-	img, err := imaging.Decode(file)
+	img, _, err := image.Decode(file)
 	if err != nil {
 		return nil, false
 	}
+
+	b := img.Bounds()
+	srcW, srcH := b.Dx(), b.Dy()
+	if srcW <= 0 || srcH <= 0 {
+		return nil, false
+	}
+	dstW, dstH := srcW, srcH
+	if srcW > thumbMaxEdge || srcH > thumbMaxEdge {
+		if srcW >= srcH {
+			dstW = thumbMaxEdge
+			dstH = max(1, (srcH*thumbMaxEdge+srcW/2)/srcW)
+		} else {
+			dstH = thumbMaxEdge
+			dstW = max(1, (srcW*thumbMaxEdge+srcH/2)/srcH)
+		}
+	}
+
+	dst := image.NewRGBA(image.Rect(0, 0, dstW, dstH))
+	draw.BiLinear.Scale(dst, dst.Bounds(), img, b, draw.Over, nil)
+
 	var buf bytes.Buffer
-	if err := imaging.Encode(&buf, imaging.Fit(img, 300, 300, imaging.Lanczos), format); err != nil {
+	switch ext {
+	case ".jpg", ".jpeg":
+		err = jpeg.Encode(&buf, dst, &jpeg.Options{Quality: 85})
+	case ".png":
+		err = png.Encode(&buf, dst)
+	case ".gif":
+		err = gif.Encode(&buf, dst, nil)
+	default:
+		return nil, false
+	}
+	if err != nil {
 		return nil, false
 	}
 	return buf.Bytes(), true
 }
 
-// writeInternalError logs the cause and gives the client only the message:
-// database and storage errors named tables, paths and hosts.
 func writeInternalError(w http.ResponseWriter, msg string, err error) {
 	log.Printf("[HTTP] %s: %v", msg, err)
 	writeJSONError(w, http.StatusInternalServerError, msg+".")
 }
 
-// writeActionError sends a 400 response when err is a known validation error
-// (userError), and otherwise logs the internal/DB error and sends a generic 500.
 func writeActionError(w http.ResponseWriter, fallbackMsg string, err error) {
 	var ue userError
 	if errors.As(err, &ue) {
@@ -718,8 +938,6 @@ func writeActionError(w http.ResponseWriter, fallbackMsg string, err error) {
 	writeInternalError(w, fallbackMsg, err)
 }
 
-// files returns where chat files are kept (the local folder when main.go
-// set no storage, as in tests).
 func (s *Server) files() *Storage {
 	if s.storage != nil {
 		return s.storage
@@ -743,39 +961,75 @@ func (s *Server) HandleWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user, err := ValidateBearerToken(token, s.cfg.SecretKey)
+	user, tokenExp, err := validateBearerTokenWithExpiry(token, s.cfg.SecretKey)
 	if err != nil {
 		log.Printf("[WS Auth Failed] Invalid token for %s: %v (remote: %s)", r.URL.Path, err, r.RemoteAddr)
 		http.Error(w, "Unauthorized: invalid or expired session", http.StatusUnauthorized)
 		return
 	}
 
-	conn, err := upgrader.Upgrade(w, r, nil)
+	if !s.hub.CanAcceptClient(user.Extension) {
+		http.Error(w, "Too many active connections", http.StatusTooManyRequests)
+		return
+	}
+
+	u := s.wsUpgrader()
+	conn, err := u.Upgrade(w, r, nil)
 	if err != nil {
 		log.Printf("[WS] Upgrade failed for ext %s: %v", user.Extension, err)
 		return
 	}
 
-	// ?active=0: a background connection (e.g. the Android foreground service)
-	// that must not make the user look online; it sends set_active later.
 	client := &Client{
-		hub:    s.hub,
-		conn:   conn,
-		user:   user,
-		send:   make(chan []byte, 256),
-		active: r.URL.Query().Get("active") != "0",
+		hub:            s.hub,
+		conn:           conn,
+		user:           user,
+		send:           make(chan []byte, 256),
+		tokenExpiresAt: tokenExp,
+		tokenEpoch:     user.TokenEpoch,
+		active:         r.URL.Query().Get("active") != "0",
 	}
 
-	client.hub.register <- client
+	select {
+	case client.hub.register <- client:
+	case <-client.hub.stop:
+		_ = conn.Close()
+		return
+	}
 
-	go client.writePump()
-	go client.readPump()
+	goSafe("ws.writePump", client.writePump)
+	goSafe("ws.readPump", client.readPump)
+}
+
+func validateGroupAvatarURL(secret, rawURL, ext string) (string, bool) {
+	if rawURL == "" {
+		return "", true
+	}
+	if !validMediaURL(rawURL) {
+		return "", false
+	}
+	key := canonicalMediaKey(rawURL)
+	if !strings.HasPrefix(key, "avatars/") {
+		return "", false
+	}
+	if !attachmentOwnedBy(secret, rawURL, ext) {
+		return "", false
+	}
+	return "/chat/media/" + key, true
 }
 
 // POST /chat/api/conversations/group (CH-G1, CH-G2, CH-G3, CH-G4)
 func (s *Server) HandleCreateGroup(w http.ResponseWriter, r *http.Request, user *User) {
 	if r.Method != http.MethodPost {
 		writeJSONError(w, http.StatusMethodNotAllowed, "Invalid request method.")
+		return
+	}
+	if isReadOnlyUser(user) {
+		writeJSONError(w, http.StatusForbidden, "Read-only users cannot create groups.")
+		return
+	}
+	if !s.allowUserAction("create_group", user.Extension, 0.2, 5) {
+		writeJSONError(w, http.StatusTooManyRequests, "Too many requests.")
 		return
 	}
 
@@ -797,33 +1051,37 @@ func (s *Server) HandleCreateGroup(w http.ResponseWriter, r *http.Request, user 
 		return
 	}
 
-	if body.AvatarURL != "" && (!validMediaURL(body.AvatarURL) || !attachmentOwnedBy(s.cfg.SecretKey, body.AvatarURL, user.Extension)) {
+	avatarURL, ok := validateGroupAvatarURL(s.cfg.SecretKey, strings.TrimSpace(body.AvatarURL), user.Extension)
+	if !ok {
 		writeJSONError(w, http.StatusBadRequest, "Invalid group image.")
 		return
 	}
 
-	conv, sysMsg, err := CreateGroupConversation(body.Title, user.Extension, body.AvatarURL, body.Description, body.Members)
+	conv, sysMsg, err := CreateGroupConversation(body.Title, user.Extension, avatarURL, body.Description, body.Members)
 	if err != nil {
 		writeActionError(w, "Could not create the group", err)
 		return
 	}
 
-	// Notify the participants
 	participants, _ := GetParticipants(conv.ID)
 	createdPayload, _ := json.Marshal(map[string]interface{}{
 		"event": "group_created",
 		"data":  conv,
 	})
-	sysMsgPayload, _ := json.Marshal(map[string]interface{}{
-		"event": "new_message",
-		"data":  sysMsg,
-	})
+	var sysMsgPayload []byte
+	if sysMsg != nil {
+		sysMsgPayload, _ = json.Marshal(map[string]interface{}{
+			"event": "new_message",
+			"data":  sysMsg,
+		})
+	}
 
 	for _, ext := range participants {
 		s.hub.SendToExtension(ext, createdPayload)
-		s.hub.SendToExtension(ext, sysMsgPayload)
+		if sysMsgPayload != nil {
+			s.hub.SendToExtension(ext, sysMsgPayload)
+		}
 
-		// FCM notification to the added members ("you were added to the group")
 		if ext != user.Extension {
 			pushTitle := conv.Title
 			pushBody := fmt.Sprintf("%s sizi \"%s\" grubuna ekledi", user.FullName, conv.Title)
@@ -843,6 +1101,10 @@ func (s *Server) HandleCreateGroup(w http.ResponseWriter, r *http.Request, user 
 
 // GET /chat/api/conversations/group?conversation_id=X (CH-G1)
 func (s *Server) HandleGetGroupDetails(w http.ResponseWriter, r *http.Request, user *User) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeJSONError(w, http.StatusMethodNotAllowed, "Invalid request method.")
+		return
+	}
 	convIDStr := r.URL.Query().Get("conversation_id")
 	convID, err := strconv.Atoi(convIDStr)
 	if err != nil || convID <= 0 {
@@ -850,7 +1112,6 @@ func (s *Server) HandleGetGroupDetails(w http.ResponseWriter, r *http.Request, u
 		return
 	}
 
-	// CH-G1: participant check
 	isPart, err := IsParticipant(convID, user.Extension)
 	if err != nil || !isPart {
 		writeJSONError(w, http.StatusForbidden, "You have no access to this conversation.")
@@ -859,11 +1120,10 @@ func (s *Server) HandleGetGroupDetails(w http.ResponseWriter, r *http.Request, u
 
 	conv, err := GetGroupDetails(convID, user.Extension)
 	if err != nil {
-		writeInternalError(w, "Could not load the group details", err)
+		writeActionError(w, "Could not load the group details", err)
 		return
 	}
 
-	// Add the presence information
 	onlineCount := 0
 	for i := range conv.Participants {
 		conv.Participants[i].IsOnline = s.hub.IsOnline(conv.Participants[i].Extension)
@@ -885,6 +1145,14 @@ func (s *Server) HandleUpdateGroup(w http.ResponseWriter, r *http.Request, user 
 		writeJSONError(w, http.StatusMethodNotAllowed, "Invalid request method.")
 		return
 	}
+	if isReadOnlyUser(user) {
+		writeJSONError(w, http.StatusForbidden, "Read-only users cannot update groups.")
+		return
+	}
+	if !s.allowUserAction("group_mut", user.Extension, 0.5, 10) {
+		writeJSONError(w, http.StatusTooManyRequests, "Too many requests.")
+		return
+	}
 
 	r.Body = http.MaxBytesReader(w, r.Body, 64*1024)
 	var body struct {
@@ -898,33 +1166,32 @@ func (s *Server) HandleUpdateGroup(w http.ResponseWriter, r *http.Request, user 
 		return
 	}
 
-	// CH-G1: admin check
 	isAdmin, err := IsGroupAdmin(body.ConversationID, user.Extension)
 	if err != nil || !isAdmin {
 		writeJSONError(w, http.StatusForbidden, "You must be a group admin to update the group.")
 		return
 	}
 
-	// When the group picture changes, the new file must be the sender's own upload
-	// (sending the current picture back unchanged is allowed).
 	cur, _ := GetConversationByID(body.ConversationID)
-	if body.AvatarURL != "" {
-		if cur == nil || cur.AvatarURL != body.AvatarURL {
-			if !validMediaURL(body.AvatarURL) || !attachmentOwnedBy(s.cfg.SecretKey, body.AvatarURL, user.Extension) {
+	avatarURL := strings.TrimSpace(body.AvatarURL)
+	if avatarURL != "" {
+		if cur == nil || cur.AvatarURL != avatarURL {
+			canonical, ok := validateGroupAvatarURL(s.cfg.SecretKey, avatarURL, user.Extension)
+			if !ok {
 				writeJSONError(w, http.StatusBadRequest, "Invalid group image.")
 				return
 			}
+			avatarURL = canonical
 		}
 	}
 
-	sysMsg, err := UpdateGroupInfo(body.ConversationID, user.Extension, body.Title, body.AvatarURL, body.Description)
+	sysMsg, err := UpdateGroupInfo(body.ConversationID, user.Extension, body.Title, avatarURL, body.Description)
 	if err != nil {
 		writeActionError(w, "Could not update the group", err)
 		return
 	}
-	// The old picture stays on disk for nobody once it is replaced.
-	if cur != nil && cur.AvatarURL != body.AvatarURL {
-		s.hub.removeUnusedAttachment(cur.AvatarURL)
+	if cur != nil && cur.AvatarURL != avatarURL {
+		s.hub.removeUnusedAvatar(cur.AvatarURL)
 	}
 
 	conv, err := GetConversationByID(body.ConversationID)
@@ -943,14 +1210,19 @@ func (s *Server) HandleUpdateGroup(w http.ResponseWriter, r *http.Request, user 
 			"description":     conv.Description,
 		},
 	})
-	sysMsgPayload, _ := json.Marshal(map[string]interface{}{
-		"event": "new_message",
-		"data":  sysMsg,
-	})
+	var sysMsgPayload []byte
+	if sysMsg != nil {
+		sysMsgPayload, _ = json.Marshal(map[string]interface{}{
+			"event": "new_message",
+			"data":  sysMsg,
+		})
+	}
 
 	for _, ext := range participants {
 		s.hub.SendToExtension(ext, updatePayload)
-		s.hub.SendToExtension(ext, sysMsgPayload)
+		if sysMsgPayload != nil {
+			s.hub.SendToExtension(ext, sysMsgPayload)
+		}
 	}
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
@@ -965,6 +1237,14 @@ func (s *Server) HandleAddGroupMembers(w http.ResponseWriter, r *http.Request, u
 		writeJSONError(w, http.StatusMethodNotAllowed, "Invalid request method.")
 		return
 	}
+	if isReadOnlyUser(user) {
+		writeJSONError(w, http.StatusForbidden, "Read-only users cannot modify group membership.")
+		return
+	}
+	if !s.allowUserAction("group_mut", user.Extension, 0.5, 10) {
+		writeJSONError(w, http.StatusTooManyRequests, "Too many requests.")
+		return
+	}
 
 	r.Body = http.MaxBytesReader(w, r.Body, 64*1024)
 	var body struct {
@@ -976,7 +1256,6 @@ func (s *Server) HandleAddGroupMembers(w http.ResponseWriter, r *http.Request, u
 		return
 	}
 
-	// CH-G1: admin check
 	isAdmin, err := IsGroupAdmin(body.ConversationID, user.Extension)
 	if err != nil || !isAdmin {
 		writeJSONError(w, http.StatusForbidden, "You must be a group admin to add members.")
@@ -1000,17 +1279,21 @@ func (s *Server) HandleAddGroupMembers(w http.ResponseWriter, r *http.Request, u
 			"actor":           user.Extension,
 		},
 	})
-	sysMsgPayload, _ := json.Marshal(map[string]interface{}{
-		"event": "new_message",
-		"data":  sysMsg,
-	})
+	var sysMsgPayload []byte
+	if sysMsg != nil {
+		sysMsgPayload, _ = json.Marshal(map[string]interface{}{
+			"event": "new_message",
+			"data":  sysMsg,
+		})
+	}
 
 	for _, ext := range participants {
 		s.hub.SendToExtension(ext, addedPayload)
-		s.hub.SendToExtension(ext, sysMsgPayload)
+		if sysMsgPayload != nil {
+			s.hub.SendToExtension(ext, sysMsgPayload)
+		}
 	}
 
-	// "You were added to the group" notification to the added users
 	title := ""
 	if conv != nil {
 		title = conv.Title
@@ -1036,6 +1319,14 @@ func (s *Server) HandleRemoveGroupMember(w http.ResponseWriter, r *http.Request,
 		writeJSONError(w, http.StatusMethodNotAllowed, "Invalid request method.")
 		return
 	}
+	if isReadOnlyUser(user) {
+		writeJSONError(w, http.StatusForbidden, "Read-only users cannot modify group membership.")
+		return
+	}
+	if !s.allowUserAction("group_mut", user.Extension, 0.5, 10) {
+		writeJSONError(w, http.StatusTooManyRequests, "Too many requests.")
+		return
+	}
 
 	r.Body = http.MaxBytesReader(w, r.Body, 64*1024)
 	var body struct {
@@ -1047,7 +1338,6 @@ func (s *Server) HandleRemoveGroupMember(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	// CH-G1: admin check
 	isAdmin, err := IsGroupAdmin(body.ConversationID, user.Extension)
 	if err != nil || !isAdmin {
 		writeJSONError(w, http.StatusForbidden, "You must be a group admin to remove members.")
@@ -1060,7 +1350,6 @@ func (s *Server) HandleRemoveGroupMember(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	// Notify the removed member too (so the chat drops off their list)
 	removedPayload, _ := json.Marshal(map[string]interface{}{
 		"event": "group_member_removed",
 		"data": map[string]interface{}{
@@ -1071,16 +1360,20 @@ func (s *Server) HandleRemoveGroupMember(w http.ResponseWriter, r *http.Request,
 	})
 	s.hub.SendToExtension(body.Extension, removedPayload)
 
-	// Notify the remaining participants
 	participants, _ := GetParticipants(body.ConversationID)
-	sysMsgPayload, _ := json.Marshal(map[string]interface{}{
-		"event": "new_message",
-		"data":  sysMsg,
-	})
+	var sysMsgPayload []byte
+	if sysMsg != nil {
+		sysMsgPayload, _ = json.Marshal(map[string]interface{}{
+			"event": "new_message",
+			"data":  sysMsg,
+		})
+	}
 
 	for _, ext := range participants {
 		s.hub.SendToExtension(ext, removedPayload)
-		s.hub.SendToExtension(ext, sysMsgPayload)
+		if sysMsgPayload != nil {
+			s.hub.SendToExtension(ext, sysMsgPayload)
+		}
 	}
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
@@ -1092,6 +1385,14 @@ func (s *Server) HandleRemoveGroupMember(w http.ResponseWriter, r *http.Request,
 func (s *Server) HandleUpdateGroupMemberRole(w http.ResponseWriter, r *http.Request, user *User) {
 	if r.Method != http.MethodPost {
 		writeJSONError(w, http.StatusMethodNotAllowed, "Invalid request method.")
+		return
+	}
+	if isReadOnlyUser(user) {
+		writeJSONError(w, http.StatusForbidden, "Read-only users cannot change group roles.")
+		return
+	}
+	if !s.allowUserAction("group_mut", user.Extension, 0.5, 10) {
+		writeJSONError(w, http.StatusTooManyRequests, "Too many requests.")
 		return
 	}
 
@@ -1106,7 +1407,6 @@ func (s *Server) HandleUpdateGroupMemberRole(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// CH-G1: admin check
 	isAdmin, err := IsGroupAdmin(body.ConversationID, user.Extension)
 	if err != nil || !isAdmin {
 		writeJSONError(w, http.StatusForbidden, "You must be a group admin to change roles.")
@@ -1144,6 +1444,10 @@ func (s *Server) HandleLeaveGroup(w http.ResponseWriter, r *http.Request, user *
 		writeJSONError(w, http.StatusMethodNotAllowed, "Invalid request method.")
 		return
 	}
+	if isReadOnlyUser(user) {
+		writeJSONError(w, http.StatusForbidden, "Read-only users cannot leave groups.")
+		return
+	}
 
 	r.Body = http.MaxBytesReader(w, r.Body, 64*1024)
 	var body struct {
@@ -1154,7 +1458,6 @@ func (s *Server) HandleLeaveGroup(w http.ResponseWriter, r *http.Request, user *
 		return
 	}
 
-	// CH-G1: participant check
 	isPart, err := IsParticipant(body.ConversationID, user.Extension)
 	if err != nil || !isPart {
 		writeJSONError(w, http.StatusForbidden, "You are not an active member of this group.")
@@ -1167,7 +1470,6 @@ func (s *Server) HandleLeaveGroup(w http.ResponseWriter, r *http.Request, user *
 		return
 	}
 
-	// Notify the user who left
 	leftPayload, _ := json.Marshal(map[string]interface{}{
 		"event": "group_member_removed",
 		"data": map[string]interface{}{
@@ -1178,7 +1480,6 @@ func (s *Server) HandleLeaveGroup(w http.ResponseWriter, r *http.Request, user *
 	})
 	s.hub.SendToExtension(user.Extension, leftPayload)
 
-	// Notify the remaining participants
 	participants, _ := GetParticipants(body.ConversationID)
 	var sysMsgPayload []byte
 	if sysMsg != nil {
@@ -1206,6 +1507,14 @@ func (s *Server) HandleDeleteGroup(w http.ResponseWriter, r *http.Request, user 
 		writeJSONError(w, http.StatusMethodNotAllowed, "Invalid request method.")
 		return
 	}
+	if isReadOnlyUser(user) {
+		writeJSONError(w, http.StatusForbidden, "Read-only users cannot delete groups.")
+		return
+	}
+	if !s.allowUserAction("group_mut", user.Extension, 0.5, 10) {
+		writeJSONError(w, http.StatusTooManyRequests, "Too many requests.")
+		return
+	}
 
 	r.Body = http.MaxBytesReader(w, r.Body, 64*1024)
 	var body struct {
@@ -1216,19 +1525,17 @@ func (s *Server) HandleDeleteGroup(w http.ResponseWriter, r *http.Request, user 
 		return
 	}
 
-	// CH-G1: admin check
 	isAdmin, err := IsGroupAdmin(body.ConversationID, user.Extension)
 	if err != nil || !isAdmin {
 		writeJSONError(w, http.StatusForbidden, "You must be a group admin to delete the group.")
 		return
 	}
 
-	// Get the participants before deleting them
 	participants, _ := GetParticipants(body.ConversationID)
 
 	err = DeleteGroup(body.ConversationID, user.Extension)
 	if err != nil {
-		writeInternalError(w, "Could not delete the group", err)
+		writeActionError(w, "Could not delete the group", err)
 		return
 	}
 
@@ -1248,23 +1555,24 @@ func (s *Server) HandleDeleteGroup(w http.ResponseWriter, r *http.Request, user 
 	})
 }
 
-// internalRequestAllowed requires both local loopback and the internal HMAC token.
-func (s *Server) internalRequestAllowed(r *http.Request) bool {
-	if !localInternalRequest(r) || s.cfg == nil || s.cfg.SecretKey == "" {
-		return false
-	}
-	tok := r.Header.Get("X-AiPBX-Internal")
-	return hmac.Equal([]byte(tok), []byte(internalToken(s.cfg.SecretKey)))
-}
-
 // internalNotifyEvents: what the PBX may push to the apps over this endpoint.
 var internalNotifyEvents = map[string]bool{"voicemail": true}
 
+func validNotifyExt(ext string) bool {
+	if len(ext) < 2 || len(ext) > 16 {
+		return false
+	}
+	for i := 0; i < len(ext); i++ {
+		if ext[i] < '0' || ext[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 // POST /api/internal/notify (Internal only): {"extension": "1001", "event": "voicemail", "data": {...}}
-// sends {"event": ..., "data": ...} to every connected device of the extension
-// (bin/voicemail_notify.php: a new voicemail while the app is connected).
 func (s *Server) HandleInternalNotify(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost || !s.internalRequestAllowed(r) {
+	if r.Method != http.MethodPost || !s.internalRequestAllowedForScope(r, "notify") {
 		writeJSONError(w, http.StatusForbidden, "Access denied.")
 		return
 	}
@@ -1274,7 +1582,7 @@ func (s *Server) HandleInternalNotify(w http.ResponseWriter, r *http.Request) {
 		Data      map[string]interface{} `json:"data"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16*1024)).Decode(&req); err != nil ||
-		req.Extension == "" || !internalNotifyEvents[req.Event] {
+		!validNotifyExt(req.Extension) || !internalNotifyEvents[req.Event] {
 		writeJSONError(w, http.StatusBadRequest, "invalid request")
 		return
 	}
@@ -1286,14 +1594,47 @@ func (s *Server) HandleInternalNotify(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// POST /api/internal/revoke-user (Internal only): immediately evicts cached Bearer
+// tokens and disconnects active WebSockets for a revoked/deactivated user.
+func (s *Server) HandleInternalRevokeUser(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost || !s.internalRequestAllowedForScope(r, "revoke") {
+		writeJSONError(w, http.StatusForbidden, "Access denied.")
+		return
+	}
+	var req struct {
+		UserID    int    `json:"user_id"`
+		Extension string `json:"extension"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil || (req.UserID <= 0 && req.Extension == "") {
+		writeJSONError(w, http.StatusBadRequest, "invalid request")
+		return
+	}
+	if req.UserID > 0 {
+		EvictAuthCacheUser(req.UserID)
+		if s.ccLive != nil {
+			s.ccLive.revokeUser(uint64(req.UserID))
+		}
+		if s.browserNotices != nil {
+			s.browserNotices.revokeUser(req.UserID)
+		}
+	}
+	disconnected := 0
+	if s.hub != nil {
+		disconnected = s.hub.RevokeUser(req.UserID, strings.TrimSpace(req.Extension))
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"success":      true,
+		"disconnected": disconnected,
+	})
+}
+
 // GET /api/internal/presence (Internal only)
 func (s *Server) HandleInternalPresence(w http.ResponseWriter, r *http.Request) {
-	// The Apache reverse proxy connects from 127.0.0.1 too: looking only at
-	// the address opened this endpoint to anyone without a session through
-	// /chat/api/internal/presence (the list of online extensions). A request
-	// via the proxy carries X-Forwarded-For; PHP (api/mobile/contacts.php)
-	// connects directly with X-AiPBX-Internal.
-	if !s.internalRequestAllowed(r) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeJSONError(w, http.StatusMethodNotAllowed, "GET only.")
+		return
+	}
+	if !s.internalRequestAllowedForScope(r, "presence") {
 		writeJSONError(w, http.StatusForbidden, "Access denied.")
 		return
 	}

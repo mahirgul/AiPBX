@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/big"
 	"net/http"
+	"regexp"
 	"strconv"
 	"time"
 )
@@ -16,12 +17,10 @@ import (
 // after the PBX has checked that the caller is a member (api/chat_call_check.php),
 // and tells us when the last one left.
 
-// chatCallStaleSeconds: an open call nobody closed (Asterisk restarted) is not
-// joined after this; the PBX uses the same limit (ChatCallService::STALE_SECONDS).
 const chatCallStaleSeconds = 21600
-
-// chatCallDialPrefix: the apps call "cc<room>" (ChatCallService::DIAL_PREFIX).
 const chatCallDialPrefix = "cc"
+
+var chatCallRoomPattern = regexp.MustCompile(`^[0-9]{12}$`)
 
 type ChatCall struct {
 	ID             int64  `json:"id"`
@@ -45,7 +44,8 @@ func newChatRoom() (string, error) {
 }
 
 // OpenChatCall returns the open call of the conversation, or starts one.
-// created says whether this request started it.
+// Participant membership is checked BEFORE revealing whether the conversation
+// exists or is a group vs direct chat (prevents existence/type enumeration).
 func OpenChatCall(convID int, ext string, video bool) (call *ChatCall, created bool, err error) {
 	tx, err := db.Begin()
 	if err != nil {
@@ -53,16 +53,15 @@ func OpenChatCall(convID int, ext string, video bool) (call *ChatCall, created b
 	}
 	defer tx.Rollback()
 
-	// The conversation row is the lock: two members pressing at once get one call.
 	var convType string
 	if err = tx.QueryRow(`SELECT type FROM chat_conversations WHERE id = ? AND is_deleted = 0 FOR UPDATE`, convID).Scan(&convType); err != nil {
-		return nil, false, userError("Conversation not found.")
+		return nil, false, userError("Conversation not found or access denied.")
+	}
+	if ok, perr := isParticipantQ(tx, convID, ext); perr != nil || !ok {
+		return nil, false, userError("Conversation not found or access denied.")
 	}
 	if convType != "group" {
 		return nil, false, userError("Conference calls are for group chats.")
-	}
-	if ok, perr := isParticipantQ(tx, convID, ext); perr != nil || !ok {
-		return nil, false, userError("You are not an active member of this group.")
 	}
 
 	if _, err = tx.Exec(`UPDATE chat_calls SET ended_at = NOW() WHERE conversation_id = ? AND ended_at IS NULL
@@ -96,30 +95,38 @@ func OpenChatCall(convID int, ext string, video bool) (call *ChatCall, created b
 	return c, true, tx.Commit()
 }
 
-// JoinChatCall: the dial address of an open call, for the "Join" of its chat card.
+// JoinChatCall returns the dial address of an open call only when ext is an
+// active participant of the live group — returning a uniform error otherwise
+// so non-members cannot probe call_id liveness across private groups.
 func JoinChatCall(callID int64, ext string) (*ChatCall, error) {
 	c := &ChatCall{ID: callID}
 	var v int
-	err := db.QueryRow(`SELECT conversation_id, room, video, started_by FROM chat_calls
-		WHERE id = ? AND ended_at IS NULL AND started_at > DATE_SUB(NOW(), INTERVAL ? SECOND)`,
-		callID, chatCallStaleSeconds).Scan(&c.ConversationID, &c.room, &v, &c.StartedBy)
+	err := db.QueryRow(`
+		SELECT cc.conversation_id, cc.room, cc.video, cc.started_by
+		FROM chat_calls cc
+		JOIN chat_conversations cv ON cv.id = cc.conversation_id AND cv.is_deleted = 0
+		JOIN chat_participants cp ON cp.conversation_id = cc.conversation_id AND cp.extension = ? AND cp.left_at IS NULL
+		WHERE cc.id = ? AND cc.ended_at IS NULL AND cc.started_at > DATE_SUB(NOW(), INTERVAL ? SECOND)
+		LIMIT 1`,
+		ext, callID, chatCallStaleSeconds).Scan(&c.ConversationID, &c.room, &v, &c.StartedBy)
 	if err != nil {
 		return nil, userError("This call has ended.")
-	}
-	if ok, perr := IsParticipant(c.ConversationID, ext); perr != nil || !ok {
-		return nil, userError("You are not an active member of this group.")
 	}
 	c.Video = v != 0
 	c.Dial = chatCallDialPrefix + c.room
 	return c, nil
 }
 
-// endedChatCall: the call of a room the PBX has just closed.
+// endedChatCall looks up an ended call for a live (non-deleted) conversation.
 func endedChatCall(room string) (*ChatCall, int, error) {
 	c := &ChatCall{room: room}
 	var v int
 	var ended sql.NullTime
-	err := db.QueryRow(`SELECT id, conversation_id, video, started_by, started_at, ended_at, peak_parties FROM chat_calls WHERE room = ?`,
+	err := db.QueryRow(`
+		SELECT cc.id, cc.conversation_id, cc.video, cc.started_by, cc.started_at, cc.ended_at, cc.peak_parties
+		FROM chat_calls cc
+		JOIN chat_conversations cv ON cv.id = cc.conversation_id AND cv.is_deleted = 0
+		WHERE cc.room = ?`,
 		room).Scan(&c.ID, &c.ConversationID, &v, &c.StartedBy, &c.startedAt, &ended, &c.peak)
 	if err != nil || !ended.Valid {
 		return nil, 0, userError("No ended call in this room.")
@@ -140,7 +147,7 @@ func chatCallMeta(c *ChatCall, extra map[string]string) string {
 	for k, v := range extra {
 		m[k] = v
 	}
-	return systemMeta(m)
+	return boundedSystemMeta(m, 250)
 }
 
 // sendCallMessage writes the call's system message and sends it to every member;
@@ -177,14 +184,17 @@ func (s *Server) sendCallMessage(c *ChatCall, event, text, meta string, push boo
 }
 
 // POST /chat/api/conversations/call
-//
-//	{"conversation_id": 12, "video": true}   start a call, or get the one that is open
-//	{"call_id": 34}                          join that call (refused once it has ended)
-//
-// Answers {"success": true, "created": bool, "call": {"id", "conversation_id", "video", "started_by", "dial"}}.
 func (s *Server) HandleCall(w http.ResponseWriter, r *http.Request, user *User) {
 	if r.Method != http.MethodPost {
 		writeJSONError(w, http.StatusMethodNotAllowed, "Invalid request method.")
+		return
+	}
+	if isReadOnlyUser(user) {
+		writeJSONError(w, http.StatusForbidden, "Read-only users cannot start or join group calls.")
+		return
+	}
+	if !s.allowUserAction("call", user.Extension, 0.35, 10) {
+		writeJSONError(w, http.StatusTooManyRequests, "Too many requests.")
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4*1024)
@@ -228,16 +238,17 @@ func (s *Server) HandleCall(w http.ResponseWriter, r *http.Request, user *User) 
 }
 
 // POST /api/internal/call/ended (Internal only): {"room": "123456789012"}.
-// The PBX closed the call when the last participant left; the group is told.
+// Idempotent: a repeat notification for an already-announced ended call is a no-op.
 func (s *Server) HandleInternalCallEnded(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost || !s.internalRequestAllowed(r) {
+	if r.Method != http.MethodPost || !s.internalRequestAllowedForScope(r, "call-ended") {
 		writeJSONError(w, http.StatusForbidden, "Access denied.")
 		return
 	}
 	var req struct {
 		Room string `json:"room"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&req); err != nil || req.Room == "" || db == nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&req); err != nil ||
+		!chatCallRoomPattern.MatchString(req.Room) || db == nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid request")
 		return
 	}
@@ -246,9 +257,66 @@ func (s *Server) HandleInternalCallEnded(w http.ResponseWriter, r *http.Request)
 		writeJSONError(w, http.StatusNotFound, err.Error())
 		return
 	}
-	s.sendCallMessage(call, "call_ended", "The call ended", chatCallMeta(call, map[string]string{
+
+	// Atomically guard against replay/duplicate "call_ended" system messages.
+	meta := chatCallMeta(call, map[string]string{
 		"duration": strconv.Itoa(seconds),
 		"parties":  strconv.Itoa(call.peak),
-	}), false)
+	})
+	callIDNeedle := fmt.Sprintf(`"call_id":"%d"`, call.ID)
+	tx, err := db.Begin()
+	if err != nil {
+		writeInternalError(w, "Could not record call end", err)
+		return
+	}
+	defer tx.Rollback()
+
+	var isDeleted int
+	if err := tx.QueryRow("SELECT is_deleted FROM chat_conversations WHERE id = ? FOR UPDATE", call.ConversationID).Scan(&isDeleted); err != nil || isDeleted != 0 {
+		writeJSONError(w, http.StatusNotFound, "Conversation unavailable.")
+		return
+	}
+	var already int
+	if err := tx.QueryRow(
+		"SELECT 1 FROM chat_messages WHERE conversation_id = ? AND system_event = 'call_ended' AND LOCATE(?, system_meta) > 0 LIMIT 1",
+		call.ConversationID, callIDNeedle,
+	).Scan(&already); err == nil {
+		_ = tx.Commit()
+		writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "duplicate": true})
+		return
+	}
+	text := "The call ended"
+	res, err := tx.Exec(`
+		INSERT INTO chat_messages (conversation_id, sender_ext, msg_type, message, system_event, system_meta, created_at)
+		VALUES (?, ?, 'system', ?, 'call_ended', ?, NOW())`,
+		call.ConversationID, call.StartedBy, text, meta)
+	if err != nil {
+		writeInternalError(w, "Could not record call end", err)
+		return
+	}
+	msgID, _ := res.LastInsertId()
+	_, _ = tx.Exec("UPDATE chat_conversations SET last_message_text = ?, last_message_at = NOW(), updated_at = NOW() WHERE id = ?", text, call.ConversationID)
+	actorName := getUserNameTx(tx, call.StartedBy)
+	if err := tx.Commit(); err != nil {
+		writeInternalError(w, "Could not commit call end", err)
+		return
+	}
+
+	msg := &Message{
+		ID:             msgID,
+		ConversationID: call.ConversationID,
+		SenderExt:      call.StartedBy,
+		SenderName:     actorName,
+		MsgType:        "system",
+		Message:        text,
+		SystemEvent:    "call_ended",
+		SystemMeta:     meta,
+		CreatedAt:      fmtTime(time.Now()),
+	}
+	payload, _ := json.Marshal(map[string]interface{}{"event": "new_message", "data": msg})
+	participants, _ := GetParticipants(call.ConversationID)
+	for _, ext := range participants {
+		s.hub.SendToExtension(ext, payload)
+	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{"success": true})
 }

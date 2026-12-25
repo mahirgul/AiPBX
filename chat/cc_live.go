@@ -29,10 +29,30 @@ type ccLive struct {
 	agentRevision uint64
 	watchers      map[chan struct{}]struct{}
 	perUser       map[uint64]int
+	userConns     map[uint64]map[*websocket.Conn]struct{}
 }
 
 func newCcLive() *ccLive {
-	return &ccLive{watchers: make(map[chan struct{}]struct{}), perUser: make(map[uint64]int)}
+	return &ccLive{
+		watchers:  make(map[chan struct{}]struct{}),
+		perUser:   make(map[uint64]int),
+		userConns: make(map[uint64]map[*websocket.Conn]struct{}),
+	}
+}
+
+func (c *ccLive) revokeUser(userID uint64) {
+	if c == nil || userID == 0 {
+		return
+	}
+	c.mu.Lock()
+	var conns []*websocket.Conn
+	for conn := range c.userConns[userID] {
+		conns = append(conns, conn)
+	}
+	c.mu.Unlock()
+	for _, conn := range conns {
+		_ = conn.Close()
+	}
 }
 
 func (c *ccLive) snapshot() ccLiveState {
@@ -75,7 +95,7 @@ func (c *ccLive) signal(event string) {
 }
 
 func (s *Server) handleCcLiveSignal(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost || !s.internalRequestAllowed(r) {
+	if r.Method != http.MethodPost || !s.internalRequestAllowedForScope(r, "cc-live") {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
@@ -135,27 +155,53 @@ func (s *Server) handleCcLiveWS(w http.ResponseWriter, r *http.Request, protocol
 		s.ccLive.mu.Unlock()
 	}()
 
-	ccUpgrader := upgrader
+	ccUpgrader := s.wsUpgrader()
 	ccUpgrader.Subprotocols = []string{ccLiveProtocol}
 	conn, err := ccUpgrader.Upgrade(w, r, nil)
 	if err != nil {
 		return
 	}
-	defer conn.Close()
+	s.ccLive.mu.Lock()
+	if s.ccLive.userConns[userID] == nil {
+		s.ccLive.userConns[userID] = make(map[*websocket.Conn]struct{})
+	}
+	s.ccLive.userConns[userID][conn] = struct{}{}
+	s.ccLive.mu.Unlock()
+	defer func() {
+		s.ccLive.mu.Lock()
+		delete(s.ccLive.userConns[userID], conn)
+		if len(s.ccLive.userConns[userID]) == 0 {
+			delete(s.ccLive.userConns, userID)
+		}
+		s.ccLive.mu.Unlock()
+		conn.Close()
+	}()
 	conn.SetReadLimit(256)
 	_ = conn.SetReadDeadline(expires)
 	closed := make(chan struct{})
-	go func() {
+	goSafe("ccLiveRead", func() {
 		defer close(closed)
 		// The browser never sends application messages.
 		_, _, _ = conn.ReadMessage()
-	}()
+	})
 
 	tick := time.NewTicker(3 * time.Second)
 	defer tick.Stop()
+	var lastSent ccLiveState
+	hasSent := false
 	for {
+		if !time.Now().Before(expires) {
+			return
+		}
+		snap := s.ccLive.snapshot()
 		_ = conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
-		if !time.Now().Before(expires) || conn.WriteJSON(s.ccLive.snapshot()) != nil {
+		if !hasSent || snap != lastSent {
+			if conn.WriteJSON(snap) != nil {
+				return
+			}
+			lastSent = snap
+			hasSent = true
+		} else if conn.WriteMessage(websocket.PingMessage, nil) != nil {
 			return
 		}
 		select {

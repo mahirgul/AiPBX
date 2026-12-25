@@ -91,6 +91,15 @@ cat > /etc/apache2/sites-available/aipbx.conf << VHOST
     RewriteCond %{CONN_REMOTE_ADDR} !^(127\.0\.0\.1|::1)\$
     RewriteRule ^ https://${PORTAL_DOMAIN}%{REQUEST_URI} [END,NE,R=permanent]
 
+    # Strip client-supplied X-Forwarded-Host so mod_proxy_http sets a single authoritative host.
+    RequestHeader unset X-Forwarded-Host
+
+    # Never proxy internal-only Go chat endpoints from external HTTP/HTTPS requests.
+    ProxyPass /chat/api/internal/ !
+    <Location "/chat/api/internal">
+        Require all denied
+    </Location>
+
     # Asterisk WebRTC & Go Chat Reverse Proxy (for edge-terminated reverse proxies forwarding to port 80)
     ProxyPass /ws ws://127.0.0.1:8088/ws retry=0 timeout=3600
     ProxyPassReverse /ws ws://127.0.0.1:8088/ws
@@ -105,8 +114,12 @@ cat > /etc/apache2/sites-available/aipbx.conf << VHOST
     IncludeOptional /etc/apache2/aipbx/plugins/*.conf
 
     ErrorLog \${APACHE_LOG_DIR}/aipbx_error.log
+    LogFormat "%a %l %u %t \\"%r\\" %>s %O \\"%{Referer}i\\" \\"%{User-Agent}i\\"" aipbx_combined
+    LogFormat "%a %l %u %t \\"%m %U %H\\" %>s %O \\"%{Referer}i\\" \\"%{User-Agent}i\\"" aipbx_noquery
+    SetEnvIf Request_URI "^/chat/(ws|media/)" aipbx_no_query
     Include /etc/apache2/aipbx/provision-log.conf
-    CustomLog \${APACHE_LOG_DIR}/aipbx_access.log combined env=!aipbx_phone_log
+    CustomLog \${APACHE_LOG_DIR}/aipbx_access.log aipbx_combined "expr=-z reqenv('aipbx_phone_log') && -z reqenv('aipbx_no_query')"
+    CustomLog \${APACHE_LOG_DIR}/aipbx_access.log aipbx_noquery "expr=-z reqenv('aipbx_phone_log') && -n reqenv('aipbx_no_query')"
     CustomLog \${APACHE_LOG_DIR}/aipbx_access.log aipbx_phone_safe env=aipbx_phone_log
 </VirtualHost>
 
@@ -128,6 +141,15 @@ cat > /etc/apache2/sites-available/aipbx.conf << VHOST
     IncludeOptional /etc/apache2/aipbx/tls-policy.conf
     IncludeOptional /etc/apache2/aipbx/plugins/*.conf
     Header always set Strict-Transport-Security "max-age=31536000"
+
+    # Strip client-supplied X-Forwarded-Host so mod_proxy_http sets a single authoritative host.
+    RequestHeader unset X-Forwarded-Host
+
+    # Never proxy internal-only Go chat endpoints from external HTTPS requests.
+    ProxyPass /chat/api/internal/ !
+    <Location "/chat/api/internal">
+        Require all denied
+    </Location>
 
     # Asterisk WebRTC WebSocket Reverse Proxy
     ProxyPass /ws ws://127.0.0.1:8088/ws retry=0 timeout=3600

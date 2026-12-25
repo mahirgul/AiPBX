@@ -3,10 +3,13 @@ package main
 import (
 	"errors"
 	"io"
+	"log"
+	"mime"
 	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // PBX files in the bucket: call recordings, faxes and archived voicemail
@@ -21,6 +24,8 @@ import (
 //
 // Same guard as the other internal storage endpoints: direct local calls with
 // the internal token only.
+
+const maxPbxFileSize = 2 * 1024 * 1024 * 1024 // 2 GiB safety cap
 
 // pbxDirs are the top-level folders of PBX files.
 var pbxDirs = map[string]bool{"recordings": true, "faxes": true, "voicemail": true}
@@ -54,7 +59,8 @@ func (st *Storage) Bucket() Store {
 }
 
 func (s *Server) HandlePbxFiles(w http.ResponseWriter, r *http.Request) {
-	if !s.internalStorageAllowed(w, r) {
+	if !s.internalRequestAllowedForScope(r, "files") {
+		writeJSONError(w, http.StatusForbidden, "Access denied.")
 		return
 	}
 	key := r.URL.Query().Get("key")
@@ -67,40 +73,57 @@ func (s *Server) HandlePbxFiles(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusConflict, "no S3 bucket configured")
 		return
 	}
+	rcCtrl := http.NewResponseController(w)
 	switch r.Method {
 	case http.MethodPut:
 		if r.ContentLength < 0 {
 			writeJSONError(w, http.StatusLengthRequired, "Content-Length required")
 			return
 		}
-		ctype := r.Header.Get("Content-Type")
-		if ctype == "" {
-			ctype = "application/octet-stream"
+		if r.ContentLength > maxPbxFileSize {
+			writeJSONError(w, http.StatusRequestEntityTooLarge, "file too large")
+			return
+		}
+		_ = rcCtrl.SetReadDeadline(time.Now().Add(10 * time.Minute))
+		r.Body = http.MaxBytesReader(w, r.Body, maxPbxFileSize)
+
+		ctype := "application/octet-stream"
+		if raw := strings.TrimSpace(r.Header.Get("Content-Type")); raw != "" {
+			if mt, _, err := mime.ParseMediaType(raw); err == nil && mt != "" {
+				ctype = mt
+			}
 		}
 		if err := bucket.Put(r.Context(), key, r.Body, r.ContentLength, ctype); err != nil {
-			writeJSONError(w, http.StatusBadGateway, err.Error())
+			log.Printf("[PBXFiles] PUT %s failed: %v", key, err)
+			writeJSONError(w, http.StatusBadGateway, "storage backend error")
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "key": key})
 	case http.MethodGet:
+		_ = rcCtrl.SetWriteDeadline(time.Now().Add(10 * time.Minute))
 		rc, size, err := bucket.Get(r.Context(), key)
 		if errors.Is(err, ErrNotFound) {
 			writeJSONError(w, http.StatusNotFound, "not found")
 			return
 		}
 		if err != nil {
-			writeJSONError(w, http.StatusBadGateway, err.Error())
+			log.Printf("[PBXFiles] GET %s failed: %v", key, err)
+			writeJSONError(w, http.StatusBadGateway, "storage backend error")
 			return
 		}
 		defer rc.Close()
 		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Disposition", "attachment")
 		if size >= 0 {
 			w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 		}
 		_, _ = io.Copy(w, rc)
 	case http.MethodDelete:
 		if err := bucket.Delete(r.Context(), key); err != nil && !errors.Is(err, ErrNotFound) {
-			writeJSONError(w, http.StatusBadGateway, err.Error())
+			log.Printf("[PBXFiles] DELETE %s failed: %v", key, err)
+			writeJSONError(w, http.StatusBadGateway, "storage backend error")
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]interface{}{"success": true})
