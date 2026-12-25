@@ -27,6 +27,7 @@ final class ExpandAllowedPhoneMode extends AbstractMigration
             $this->execute("UPDATE sys_users SET allowed_phone_mode = 'sip_only' WHERE allowed_phone_mode = 'sip'");
             $this->execute("UPDATE sys_users SET allowed_phone_mode = 'webrtc_only' WHERE allowed_phone_mode LIKE '%web%' AND allowed_phone_mode NOT LIKE '%sip%'");
             $this->execute("UPDATE sys_users SET allowed_phone_mode = 'both' WHERE allowed_phone_mode LIKE '%sip%' AND (allowed_phone_mode LIKE '%web%' OR allowed_phone_mode LIKE '%mobil%')");
+            $this->execute("UPDATE sys_users SET allowed_phone_mode = 'both' WHERE allowed_phone_mode IS NOT NULL AND CHAR_LENGTH(allowed_phone_mode) > 20");
 
             $table = $this->table('sys_users');
             $table->changeColumn('allowed_phone_mode', 'string', [

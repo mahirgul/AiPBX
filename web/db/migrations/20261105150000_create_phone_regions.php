@@ -29,7 +29,7 @@ final class CreatePhoneRegions extends AbstractMigration
                 timezone VARCHAR(64) NOT NULL DEFAULT '',
                 language VARCHAR(10) NOT NULL DEFAULT '',
                 UNIQUE KEY uniq_name (name)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
             $this->execute("INSERT INTO pbx_phone_regions (name, is_default) VALUES ('Internal', 1), ('External', 0)");
         }
         $phones = $this->table('pbx_phones');
@@ -41,7 +41,9 @@ final class CreatePhoneRegions extends AbstractMigration
 
     public function down(): void
     {
-        $this->table('pbx_phones')->removeColumn('region_id')->update();
+        if ($this->hasTable('pbx_phones') && $this->table('pbx_phones')->hasColumn('region_id')) {
+            $this->table('pbx_phones')->removeColumn('region_id')->update();
+        }
         $this->execute('DROP TABLE IF EXISTS pbx_phone_regions');
     }
 }

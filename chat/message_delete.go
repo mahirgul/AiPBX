@@ -195,9 +195,10 @@ func DeleteMessage(msgID int64, ext string, windowMinutes int) (int, time.Time, 
 		return 0, time.Time{}, "", &sendError{http.StatusInternalServerError, "The message could not be deleted."}
 	}
 	// Best-effort audit record for compliance visibility (does not fail delete if audit table is absent).
+	label := clipRunes(fmt.Sprintf("Message %d deleted in conversation %d by ext %s", msgID, m.ConversationID, ext), 255)
 	_, _ = db.Exec(
-		"INSERT INTO sys_audit_log (module, entity_type, entity_id, details, action, created_at) VALUES ('chat', 'chat_message', ?, ?, 'delete', NOW())",
-		msgID, fmt.Sprintf("Message %d deleted in conversation %d by ext %s", msgID, m.ConversationID, ext),
+		"INSERT INTO sys_audit_log (domain, entity_type, entity_id, entity_label, action, username, created_at) VALUES ('chat', 'chat_message', ?, ?, 'delete', ?, NOW())",
+		strconv.FormatInt(msgID, 10), label, ext,
 	)
 	return m.ConversationID, time.Now(), m.AttachmentURL, nil
 }

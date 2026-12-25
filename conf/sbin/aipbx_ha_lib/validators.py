@@ -70,7 +70,7 @@ DANGEROUS_ENV_KEYS = {
     'SYNC_QUEUE_LOGS_SCRIPT', 'PATH', 'PYTHONPATH', 'PYTHONHOME',
     'ENV', 'BASH_ENV',
 }
-RESERVED_DB_USERS = {'root', 'admin', 'mysql', 'mariadb.sys', 'debian-sys-maint', 'asterisk_odbc', 'asterisk'}
+RESERVED_DB_USERS = {'root', 'admin', 'mysql', 'mariadb.sys', 'debian-sys-maint', 'asterisk_odbc', 'aipbx_chat', 'asterisk'}
 SKIP_ON_RECEIVE_ASTERISK = {
     'etc/asterisk/asterisk.conf',
     'etc/asterisk/manager.conf',

@@ -377,4 +377,55 @@ final class ScheduledTasksTest extends TestCase
         $this->assertStringContainsString('aipbx_exp_0123456789', $executed[0]);
         $this->assertStringContainsString('aipbx_exp_0123456789', $executed[1]);
     }
+
+    public function testNonPiiExportViewsMaskExternalNumbersInCdrsAndQueueLogs(): void
+    {
+        $db = getDB();
+        $uidOut = 'zz-export-out-' . bin2hex(random_bytes(4));
+        $uidInt = 'zz-export-int-' . bin2hex(random_bytes(4));
+        $qCall = 'zz-export-ql-' . bin2hex(random_bytes(4));
+        try {
+            // Outbound external call: src=1001, dst=+905321234567 -> agent_extension must be masked in v_export_cdrs
+            $db->prepare(
+                "INSERT INTO asteriskcdr (calldate, clid, src, dst, dcontext, channel, lastapp, duration, billsec, disposition, uniqueid, linkedid)
+                 VALUES (NOW(), '1001', '1001', '+905321234567', 'from-internal', 'PJSIP/1001-01', 'Dial', 30, 20, 'ANSWERED', ?, ?),
+                        (NOW(), '05559998877', '05559998877', '1001', 'from-external', 'PJSIP/tr-01', 'Dial', 20, 15, 'ANSWERED', ?, ?)"
+            )->execute([$uidOut, $uidOut, $uidInt, $uidInt]);
+
+            $outRow = $db->prepare('SELECT caller_num_masked, agent_extension FROM v_export_cdrs WHERE call_id = ?');
+            $outRow->execute([$uidOut]);
+            $out = $outRow->fetch(PDO::FETCH_ASSOC);
+            $this->assertIsArray($out);
+            $this->assertSame('****', $out['caller_num_masked']);
+            $this->assertSame('*********4567', $out['agent_extension'], 'external destination must be masked in non-PII v_export_cdrs');
+
+            $intRow = $db->prepare('SELECT caller_num_masked, agent_extension FROM v_export_cdrs WHERE call_id = ?');
+            $intRow->execute([$uidInt]);
+            $int = $intRow->fetch(PDO::FETCH_ASSOC);
+            $this->assertIsArray($int);
+            $this->assertSame('*******8877', $int['caller_num_masked']);
+            $this->assertSame('1001', $int['agent_extension'], 'internal extension should remain visible');
+
+            // Queue log ENTERQUEUE data2 holds raw caller phone -> must be masked; CONNECT metrics stay intact
+            $db->prepare(
+                "INSERT INTO cc_queue_logs (created_at, time_id, call_id, queue_name, agent, event, data1, data2, data3)
+                 VALUES (NOW(), 1700000000, ?, 'support', 'NONE', 'ENTERQUEUE', '', '05329876543', '1'),
+                        (NOW(), 1700000005, ?, 'support', 'Local/1001', 'CONNECT', '5', '1700000000.9', '3'),
+                        (NOW(), 1700000010, ?, 'support', 'Local/1001', 'TRANSFER', '+905331112233', 'from-internal', '5'),
+                        (NOW(), 1700000012, ?, 'support', 'Local/1001', 'TRANSFER', '1002', 'from-internal', '5')"
+            )->execute([$qCall, $qCall, $qCall, $qCall]);
+
+            $qStmt = $db->prepare('SELECT event, data1, data2 FROM v_export_queue_logs WHERE call_id = ? ORDER BY time_id ASC');
+            $qStmt->execute([$qCall]);
+            $qRows = $qStmt->fetchAll(PDO::FETCH_ASSOC);
+            $this->assertCount(4, $qRows);
+            $this->assertSame('*******6543', $qRows[0]['data2'], 'ENTERQUEUE caller number must be masked in v_export_queue_logs');
+            $this->assertSame('1700000000.9', $qRows[1]['data2'], 'CONNECT bridge ID must remain intact');
+            $this->assertSame('*********2233', $qRows[2]['data1'], 'External TRANSFER destination must be masked');
+            $this->assertSame('1002', $qRows[3]['data1'], 'Internal TRANSFER extension must remain visible');
+        } finally {
+            $db->prepare('DELETE FROM asteriskcdr WHERE uniqueid IN (?, ?)')->execute([$uidOut, $uidInt]);
+            $db->prepare('DELETE FROM cc_queue_logs WHERE call_id = ?')->execute([$qCall]);
+        }
+    }
 }

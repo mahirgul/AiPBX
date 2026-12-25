@@ -10,12 +10,22 @@ use Phinx\Migration\AbstractMigration;
  */
 final class AddPbxLanguageToSysUsers extends AbstractMigration
 {
-    public function change(): void
+    public function up(): void
     {
         $t = $this->table('sys_users');
         if (!$t->hasColumn('pbx_language')) {
             $t->addColumn('pbx_language', 'string', ['limit' => 10, 'default' => '', 'null' => false, 'after' => 'language_preference'])
               ->update();
+        }
+    }
+
+    public function down(): void
+    {
+        if ($this->hasTable('sys_users')) {
+            $t = $this->table('sys_users');
+            if ($t->hasColumn('pbx_language')) {
+                $t->removeColumn('pbx_language')->update();
+            }
         }
     }
 }

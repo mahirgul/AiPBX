@@ -31,8 +31,18 @@ final class CdrDidColumnAndView extends AbstractMigration
 
     public function down(): void
     {
-        // Put the view back to its did-less form.
+        // Put the view back to its did-less form before dropping `did`.
         $this->execute($this->viewSql('`c`.`dst`'));
+        if ($this->hasTable('asteriskcdr')) {
+            $table = $this->table('asteriskcdr');
+            if ($table->hasIndex(['did'])) {
+                $table->removeIndex(['did']);
+            }
+            if ($table->hasColumn('did')) {
+                $table->removeColumn('did');
+            }
+            $table->update();
+        }
     }
 
     /** The view definition; the target expression is given in one place so up/down do not diverge. */

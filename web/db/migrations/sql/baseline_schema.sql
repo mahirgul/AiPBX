@@ -1,6 +1,4 @@
-SET FOREIGN_KEY_CHECKS=0;
-
-CREATE TABLE `callcenter_notes` (
+CREATE TABLE IF NOT EXISTS `callcenter_notes` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `call_id` varchar(64) DEFAULT NULL,
   `agent_extension` varchar(20) DEFAULT NULL,
@@ -12,7 +10,7 @@ CREATE TABLE `callcenter_notes` (
   PRIMARY KEY (`id`),
   KEY `idx_agent_pending` (`agent_extension`,`call_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-CREATE TABLE `cc_pause_logs` (
+CREATE TABLE IF NOT EXISTS `cc_pause_logs` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `agent_extension` varchar(20) NOT NULL,
   `agent_name` varchar(100) DEFAULT NULL,
@@ -26,7 +24,7 @@ CREATE TABLE `cc_pause_logs` (
   KEY `idx_start_time` (`start_time`),
   KEY `idx_agent_status` (`agent_extension`,`status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-CREATE TABLE `cc_queue_logs` (
+CREATE TABLE IF NOT EXISTS `cc_queue_logs` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   `time_id` int(10) unsigned NOT NULL DEFAULT 0,
@@ -47,7 +45,7 @@ CREATE TABLE `cc_queue_logs` (
   KEY `idx_event` (`event`),
   KEY `idx_agent` (`agent`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-CREATE TABLE `fax_received` (
+CREATE TABLE IF NOT EXISTS `fax_received` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `did_extension` varchar(20) NOT NULL,
   `caller_id` varchar(50) DEFAULT '',
@@ -63,7 +61,7 @@ CREATE TABLE `fax_received` (
   KEY `idx_did` (`did_extension`),
   KEY `idx_received_at` (`received_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-CREATE TABLE `fax_sent` (
+CREATE TABLE IF NOT EXISTS `fax_sent` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `user_id` int(11) NOT NULL,
   `sender_extension` varchar(20) NOT NULL,
@@ -80,7 +78,7 @@ CREATE TABLE `fax_sent` (
   KEY `idx_status` (`status`),
   KEY `idx_user_created` (`user_id`,`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-CREATE TABLE `pbx_announcements` (
+CREATE TABLE IF NOT EXISTS `pbx_announcements` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `title` varchar(100) NOT NULL,
   `audio_file` varchar(255) NOT NULL,
@@ -90,7 +88,7 @@ CREATE TABLE `pbx_announcements` (
   `is_active` tinyint(1) DEFAULT 1,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-CREATE TABLE `pbx_dids` (
+CREATE TABLE IF NOT EXISTS `pbx_dids` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `did_number` varchar(50) NOT NULL,
   `cid_pattern` varchar(50) DEFAULT NULL,
@@ -106,7 +104,7 @@ CREATE TABLE `pbx_dids` (
   UNIQUE KEY `did_number` (`did_number`),
   KEY `dest_type` (`dest_type`,`dest_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-CREATE TABLE `pbx_feature_codes` (
+CREATE TABLE IF NOT EXISTS `pbx_feature_codes` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `feature_key` varchar(50) NOT NULL,
   `title` varchar(100) NOT NULL,
@@ -118,7 +116,7 @@ CREATE TABLE `pbx_feature_codes` (
   UNIQUE KEY `feature_key` (`feature_key`),
   UNIQUE KEY `code` (`code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-CREATE TABLE `pbx_hangup_actions` (
+CREATE TABLE IF NOT EXISTS `pbx_hangup_actions` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `action_key` varchar(50) NOT NULL,
   `title` varchar(100) NOT NULL,
@@ -131,7 +129,7 @@ CREATE TABLE `pbx_hangup_actions` (
   KEY `fk_hangup_announcement` (`announcement_id`),
   CONSTRAINT `fk_hangup_announcement` FOREIGN KEY (`announcement_id`) REFERENCES `pbx_announcements` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-CREATE TABLE `pbx_ivr_entries` (
+CREATE TABLE IF NOT EXISTS `pbx_ivr_entries` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `ivr_id` int(11) NOT NULL,
   `digit` varchar(5) NOT NULL,
@@ -141,7 +139,7 @@ CREATE TABLE `pbx_ivr_entries` (
   UNIQUE KEY `unique_ivr_digit` (`ivr_id`,`digit`),
   CONSTRAINT `pbx_ivr_entries_ibfk_1` FOREIGN KEY (`ivr_id`) REFERENCES `pbx_ivrs` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-CREATE TABLE `pbx_ivrs` (
+CREATE TABLE IF NOT EXISTS `pbx_ivrs` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `title` varchar(100) NOT NULL,
   `prompt_file` varchar(255) NOT NULL DEFAULT 'custom/welcome',
@@ -157,7 +155,7 @@ CREATE TABLE `pbx_ivrs` (
   `is_active` tinyint(1) DEFAULT 1,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-CREATE TABLE `pbx_moh_classes` (
+CREATE TABLE IF NOT EXISTS `pbx_moh_classes` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(50) NOT NULL,
   `directory` varchar(255) NOT NULL,
@@ -168,7 +166,7 @@ CREATE TABLE `pbx_moh_classes` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `name` (`name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-CREATE TABLE `pbx_outbound_routes` (
+CREATE TABLE IF NOT EXISTS `pbx_outbound_routes` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `route_name` varchar(100) NOT NULL,
   `match_pattern` varchar(50) NOT NULL,
@@ -182,7 +180,7 @@ CREATE TABLE `pbx_outbound_routes` (
   `created_at` datetime DEFAULT current_timestamp(),
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-CREATE TABLE `pbx_queues` (
+CREATE TABLE IF NOT EXISTS `pbx_queues` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `queue_name` varchar(50) NOT NULL,
   `title` varchar(100) NOT NULL,
@@ -211,7 +209,7 @@ CREATE TABLE `pbx_queues` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `queue_name` (`queue_name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-CREATE TABLE `pbx_time_conditions` (
+CREATE TABLE IF NOT EXISTS `pbx_time_conditions` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `title` varchar(100) NOT NULL,
   `time_group_id` int(11) NOT NULL,
@@ -226,7 +224,7 @@ CREATE TABLE `pbx_time_conditions` (
   KEY `time_group_id` (`time_group_id`),
   CONSTRAINT `pbx_time_conditions_ibfk_1` FOREIGN KEY (`time_group_id`) REFERENCES `pbx_time_groups` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-CREATE TABLE `pbx_time_groups` (
+CREATE TABLE IF NOT EXISTS `pbx_time_groups` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `title` varchar(100) NOT NULL,
   `time_start` time DEFAULT '08:30:00',
@@ -237,7 +235,7 @@ CREATE TABLE `pbx_time_groups` (
   `is_active` tinyint(1) DEFAULT 1,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-CREATE TABLE `pbx_trunks` (
+CREATE TABLE IF NOT EXISTS `pbx_trunks` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `trunk_name` varchar(50) NOT NULL,
   `title` varchar(100) NOT NULL,
@@ -252,14 +250,14 @@ CREATE TABLE `pbx_trunks` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `trunk_name` (`trunk_name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-CREATE TABLE `pjsipsettings` (
+CREATE TABLE IF NOT EXISTS `pjsipsettings` (
   `keyword` varchar(50) NOT NULL,
   `data` varchar(255) NOT NULL DEFAULT '',
   `seq` tinyint(1) NOT NULL DEFAULT 1,
   `type` tinyint(1) NOT NULL DEFAULT 0,
   PRIMARY KEY (`keyword`,`seq`,`type`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-CREATE TABLE `queues_details` (
+CREATE TABLE IF NOT EXISTS `queues_details` (
   `id` varchar(50) NOT NULL COMMENT 'Queue name (e.g. queue_cc, queue_100)',
   `keyword` varchar(50) NOT NULL COMMENT 'Queue directive key (e.g. strategy, timeout, wrapuptime, ringinuse)',
   `data` varchar(255) NOT NULL DEFAULT '' COMMENT 'Directive value',
@@ -268,7 +266,7 @@ CREATE TABLE `queues_details` (
   KEY `idx_id` (`id`),
   KEY `idx_keyword` (`keyword`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-CREATE TABLE `sip` (
+CREATE TABLE IF NOT EXISTS `sip` (
   `id` varchar(50) NOT NULL COMMENT 'Extension number or Trunk ID (e.g., 101, trunk_sip)',
   `keyword` varchar(50) NOT NULL COMMENT 'PJSIP directive key (e.g., secret, context, transport, allow)',
   `data` varchar(255) NOT NULL DEFAULT '' COMMENT 'PJSIP directive value',
@@ -277,7 +275,7 @@ CREATE TABLE `sip` (
   KEY `idx_id` (`id`),
   KEY `idx_keyword` (`keyword`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-CREATE TABLE `sys_did_mappings` (
+CREATE TABLE IF NOT EXISTS `sys_did_mappings` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `did_extension` varchar(20) DEFAULT NULL,
   `department_name` varchar(100) NOT NULL,
@@ -291,7 +289,7 @@ CREATE TABLE `sys_did_mappings` (
   KEY `fk_did_assigned_user` (`assigned_user_id`),
   CONSTRAINT `fk_did_assigned_user` FOREIGN KEY (`assigned_user_id`) REFERENCES `sys_users` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-CREATE TABLE `sys_login_logs` (
+CREATE TABLE IF NOT EXISTS `sys_login_logs` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `ip_address` varchar(45) NOT NULL,
   `username` varchar(100) NOT NULL,
@@ -301,7 +299,7 @@ CREATE TABLE `sys_login_logs` (
   PRIMARY KEY (`id`),
   KEY `idx_ip_status` (`ip_address`,`status`,`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-CREATE TABLE `sys_role_permissions` (
+CREATE TABLE IF NOT EXISTS `sys_role_permissions` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `role_key` varchar(64) NOT NULL,
   `module_key` varchar(64) NOT NULL,
@@ -314,7 +312,7 @@ CREATE TABLE `sys_role_permissions` (
   UNIQUE KEY `role_module` (`role_key`,`module_key`),
   KEY `role_key` (`role_key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-CREATE TABLE `sys_roles` (
+CREATE TABLE IF NOT EXISTS `sys_roles` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `role_key` varchar(64) NOT NULL,
   `role_name` varchar(128) NOT NULL,
@@ -324,12 +322,12 @@ CREATE TABLE `sys_roles` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `role_key` (`role_key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-CREATE TABLE `sys_settings` (
+CREATE TABLE IF NOT EXISTS `sys_settings` (
   `setting_key` varchar(50) NOT NULL,
   `setting_value` text NOT NULL,
   PRIMARY KEY (`setting_key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-CREATE TABLE `sys_users` (
+CREATE TABLE IF NOT EXISTS `sys_users` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `username` varchar(50) NOT NULL,
   `password_hash` varchar(255) NOT NULL,
@@ -368,7 +366,7 @@ CREATE TABLE `sys_users` (
 -- cdr_adaptive_odbc.conf). It is in this migration ONLY so that the `cdrs` view can be
 -- created on a fresh database. On a real installation Asterisk manages this table;
 -- application migrations MUST NOT CHANGE IT.
-CREATE TABLE `asteriskcdr` (
+CREATE TABLE IF NOT EXISTS `asteriskcdr` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `calldate` datetime NOT NULL DEFAULT '2000-01-01 00:00:00',
   `clid` varchar(80) NOT NULL DEFAULT '',
@@ -401,6 +399,4 @@ CREATE TABLE `asteriskcdr` (
 -- cdrs view (with the caller/callee logic of agent_extension, see the project history).
 -- DEFINER is left out on purpose: the creating user (CURRENT_USER) is used, so the dump
 -- loads anywhere (root@localhost on production, another user on a fresh database).
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `cdrs` AS select `c`.`id` AS `id`,`c`.`uniqueid` AS `call_id`,`c`.`src` AS `caller_num`,case when `c`.`lastapp` = 'ReceiveFAX' then 'fax_in' when `c`.`lastapp` = 'SendFAX' then 'fax_out' when `c`.`lastapp` = 'Queue' then substring_index(`c`.`lastdata`,',',1) when `d`.`title` is not null then `d`.`title` when `c`.`dcontext` = 'from-internal-pbx' then 'internal' else concat('did:',`c`.`dst`) end AS `queue_name`,case when `c`.`accountcode` is not null and `c`.`accountcode` <> '' and `c`.`accountcode` <> `c`.`src` then `c`.`accountcode` when `c`.`dst` is not null and `c`.`dst` <> '' and `c`.`dst` <> '0' and `c`.`dst` <> `c`.`src` then `c`.`dst` else NULL end AS `agent_extension`,`u`.`full_name` AS `agent_name`,`c`.`calldate` AS `start_time`,`c`.`calldate` AS `answer_time`,`c`.`calldate` + interval `c`.`duration` second AS `end_time`,`c`.`duration` AS `duration`,`c`.`billsec` AS `billsec`,`c`.`disposition` AS `status`,case when `c`.`userfield` is not null and `c`.`userfield` <> '' then `c`.`userfield` when `c`.`lastapp` = 'ReceiveFAX' then substring_index(`c`.`lastdata`,',',1) else '' end AS `recording_path`,`c`.`calldate` AS `created_at` from ((`asteriskcdr` `c` left join `sys_users` `u` on(`u`.`extension` = case when `c`.`accountcode` is not null and `c`.`accountcode` <> '' and `c`.`accountcode` <> `c`.`src` then `c`.`accountcode` when `c`.`dst` is not null and `c`.`dst` <> '' and `c`.`dst` <> '0' and `c`.`dst` <> `c`.`src` then `c`.`dst` else NULL end)) left join `pbx_dids` `d` on(`d`.`did_number` = `c`.`dst`));
-
-SET FOREIGN_KEY_CHECKS=1;
+CREATE OR REPLACE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `cdrs` AS select `c`.`id` AS `id`,`c`.`uniqueid` AS `call_id`,`c`.`src` AS `caller_num`,case when `c`.`lastapp` = 'ReceiveFAX' then 'fax_in' when `c`.`lastapp` = 'SendFAX' then 'fax_out' when `c`.`lastapp` = 'Queue' then substring_index(`c`.`lastdata`,',',1) when `d`.`title` is not null then `d`.`title` when `c`.`dcontext` = 'from-internal-pbx' then 'internal' else concat('did:',`c`.`dst`) end AS `queue_name`,case when `c`.`accountcode` is not null and `c`.`accountcode` <> '' and `c`.`accountcode` <> `c`.`src` then `c`.`accountcode` when `c`.`dst` is not null and `c`.`dst` <> '' and `c`.`dst` <> '0' and `c`.`dst` <> `c`.`src` then `c`.`dst` else NULL end AS `agent_extension`,`u`.`full_name` AS `agent_name`,`c`.`calldate` AS `start_time`,`c`.`calldate` AS `answer_time`,`c`.`calldate` + interval `c`.`duration` second AS `end_time`,`c`.`duration` AS `duration`,`c`.`billsec` AS `billsec`,`c`.`disposition` AS `status`,case when `c`.`userfield` is not null and `c`.`userfield` <> '' then `c`.`userfield` when `c`.`lastapp` = 'ReceiveFAX' then substring_index(`c`.`lastdata`,',',1) else '' end AS `recording_path`,`c`.`calldate` AS `created_at` from ((`asteriskcdr` `c` left join `sys_users` `u` on(`u`.`extension` = case when `c`.`accountcode` is not null and `c`.`accountcode` <> '' and `c`.`accountcode` <> `c`.`src` then `c`.`accountcode` when `c`.`dst` is not null and `c`.`dst` <> '' and `c`.`dst` <> '0' and `c`.`dst` <> `c`.`src` then `c`.`dst` else NULL end)) left join `pbx_dids` `d` on(`d`.`did_number` = `c`.`dst`));

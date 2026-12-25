@@ -12,7 +12,7 @@ use Phinx\Migration\AbstractMigration;
  */
 final class AddDidTrimAndTransitToTrunks extends AbstractMigration
 {
-    public function change(): void
+    public function up(): void
     {
         $table = $this->table('pbx_trunks');
 
@@ -43,6 +43,20 @@ final class AddDidTrimAndTransitToTrunks extends AbstractMigration
             ]);
         }
 
+        $table->update();
+    }
+
+    public function down(): void
+    {
+        if (!$this->hasTable('pbx_trunks')) {
+            return;
+        }
+        $table = $this->table('pbx_trunks');
+        foreach (['outbound_route_group', 'allow_outbound_routing', 'did_trim_digits'] as $col) {
+            if ($table->hasColumn($col)) {
+                $table->removeColumn($col);
+            }
+        }
         $table->update();
     }
 }

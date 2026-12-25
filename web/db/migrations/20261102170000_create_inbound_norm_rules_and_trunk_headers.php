@@ -10,7 +10,7 @@ use Phinx\Migration\AbstractMigration;
  */
 final class CreateInboundNormRulesAndTrunkHeaders extends AbstractMigration
 {
-    public function change(): void
+    public function up(): void
     {
         if (!$this->hasTable('pbx_inbound_norm_rules')) {
             $this->table('pbx_inbound_norm_rules')
@@ -28,6 +28,19 @@ final class CreateInboundNormRulesAndTrunkHeaders extends AbstractMigration
         $trunks = $this->table('pbx_trunks');
         if (!$trunks->hasColumn('custom_sip_headers')) {
             $trunks->addColumn('custom_sip_headers', 'text', ['null' => true, 'after' => 'custom_pjsip_params'])->update();
+        }
+    }
+
+    public function down(): void
+    {
+        if ($this->hasTable('pbx_trunks')) {
+            $trunks = $this->table('pbx_trunks');
+            if ($trunks->hasColumn('custom_sip_headers')) {
+                $trunks->removeColumn('custom_sip_headers')->update();
+            }
+        }
+        if ($this->hasTable('pbx_inbound_norm_rules')) {
+            $this->table('pbx_inbound_norm_rules')->drop()->save();
         }
     }
 }

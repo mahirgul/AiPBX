@@ -80,7 +80,7 @@ ENV_VALUE = re.compile(r'^[A-Za-z0-9._@:/+=,%~-]*\Z')
 ENV_DB_NAME_VALUE = re.compile(r'^[A-Za-z0-9_]{1,64}\Z')
 ENV_USER_KEY = re.compile(r'^(DB_USER|MIGRATOR_DB_USER)\Z')
 ENV_USER_VALUE = re.compile(r'^[A-Za-z0-9_]{1,32}\Z')
-RESERVED_DB_USERS = {'root', 'admin', 'mysql', 'mariadb.sys', 'debian-sys-maint', 'asterisk_odbc', 'asterisk'}
+RESERVED_DB_USERS = {'root', 'admin', 'mysql', 'mariadb.sys', 'debian-sys-maint', 'asterisk_odbc', 'aipbx_chat', 'asterisk'}
 ENV_SECRET_KEY = re.compile(r'(PASS|SECRET|TOKEN|KEY)')
 ENV_SECRET_VALUE = re.compile(r'^[A-Za-z0-9._@:/+=,%~!^*#?-]*\Z')
 ENV_NAME_KEY = re.compile(r'_NAME\Z')
@@ -665,7 +665,7 @@ import_uploaded_dump() {  # dump
         return 1
     fi
     case "${user,,}" in
-        root|admin|mysql|mariadb.sys|debian-sys-maint|asterisk_odbc|asterisk)
+        root|admin|mysql|mariadb.sys|debian-sys-maint|asterisk_odbc|aipbx_chat|asterisk)
             log "Reserved database migrator user refused: $user"
             return 1
             ;;
@@ -675,11 +675,12 @@ import_uploaded_dump() {  # dump
     esc_user="${user//\\/\\\\}"; esc_user="${esc_user//\"/\\\"}"
     esc_pass="${pass//\\/\\\\}"; esc_pass="${esc_pass//\"/\\\"}"
     printf '[client]\nuser="%s"\npassword="%s"\n' "$esc_user" "$esc_pass" > "$cnf"
-    # Every DEFINER goes (views, triggers, events, routines): the object then belongs
-    # to this user. A dump cannot name root, and the migrator may not set another user.
+    # Strip DEFINER= from views, triggers, events, and routines while PRESERVING
+    # SQL SECURITY INVOKER/DEFINER so v_chat_users never silently upgrades to DEFINER.
     (
         trap 'rm -f "$cnf"' EXIT
-        zcat "$1" | sed -E -e '/^\/\*!50013 DEFINER=.* SQL SECURITY (DEFINER|INVOKER) \*\/$/d' \
+        zcat "$1" | sed -E \
+                -e 's#^(/\*!50013 )DEFINER=[^*]* (SQL SECURITY (DEFINER|INVOKER) \*/)$#\1\2#' \
                 -e 's#/\*!50(017|020|117) DEFINER=[^*]*\*/ ?##g' \
                 -e 's#^CREATE DEFINER=`[^`]*`@`[^`]*` #CREATE #' \
             | mysql --defaults-extra-file="$cnf" --binary-mode --one-database -- "$DB_NAME" 2>>"$LOG_FILE"
@@ -704,6 +705,10 @@ reapply() {
     if [[ "$ALLOW_CALLS" == true ]]; then restart=no; fi
     AIPBX_ASTERISK_RESTART="$restart" bash "$INSTALL_DIR/install.sh" --upgrade </dev/null >>"$LOG_FILE" 2>&1 ||
         { log "The installer could not reapply the settings"; return 1; }
+    if [[ -f "$INSTALL_DIR/web/bin/reapply_security_views.php" ]]; then
+        php "$INSTALL_DIR/web/bin/reapply_security_views.php" >>"$LOG_FILE" 2>&1 ||
+            { log "Could not reapply canonical security SQL views"; return 1; }
+    fi
     aipbx_sync_runtime "$INSTALL_DIR" || return 1
     if [[ "$ALLOW_CALLS" == true ]]; then
         output="$(timeout 30 asterisk -rx 'core reload' 2>&1)" &&

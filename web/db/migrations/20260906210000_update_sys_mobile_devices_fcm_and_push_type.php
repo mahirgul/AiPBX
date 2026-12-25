@@ -24,6 +24,7 @@ final class UpdateSysMobileDevicesFcmAndPushType extends AbstractMigration
     public function down(): void
     {
         if ($this->hasTable('sys_mobile_devices')) {
+            $this->execute("UPDATE sys_mobile_devices SET fcm_token = '' WHERE fcm_token IS NULL");
             $table = $this->table('sys_mobile_devices');
             if ($table->hasColumn('push_type')) {
                 $table->removeColumn('push_type');

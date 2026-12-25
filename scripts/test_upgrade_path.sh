@@ -70,10 +70,12 @@ EOF
 
 export DB_HOST=127.0.0.1 DB_PORT="$PORT" DB_NAME=asterisk_test DB_USER=aipbx_test DB_PASS=aipbx_test
 PHP_SYS_SCAN_DIR="$(php --ini 2>/dev/null | sed -n 's/^Scan for additional \.ini files in: *//p' | head -n 1)"
+PHP_SYS_SCAN_DIR="${PHP_SYS_SCAN_DIR#\"}"
+PHP_SYS_SCAN_DIR="${PHP_SYS_SCAN_DIR%\"}"
 if [ -n "$PHP_SYS_SCAN_DIR" ] && [ "$PHP_SYS_SCAN_DIR" != "(none)" ] && [ -d "$PHP_SYS_SCAN_DIR" ]; then
     export PHP_INI_SCAN_DIR="${PHP_SYS_SCAN_DIR}:${PHPINI}"
 else
-    export PHP_INI_SCAN_DIR="${PHPINI}"
+    export PHP_INI_SCAN_DIR=":${PHPINI}"
 fi
 
 cd "$ROOT/web"

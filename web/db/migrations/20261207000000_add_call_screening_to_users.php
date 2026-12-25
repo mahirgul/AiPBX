@@ -6,7 +6,7 @@ use Phinx\Migration\AbstractMigration;
 
 final class AddCallScreeningToUsers extends AbstractMigration
 {
-    public function change(): void
+    public function up(): void
     {
         $table = $this->table('sys_users');
         if (!$table->hasColumn('call_screening_enabled')) {
@@ -15,6 +15,16 @@ final class AddCallScreeningToUsers extends AbstractMigration
                 'null' => false,
                 'after' => 'dnd_enabled',
             ])->update();
+        }
+    }
+
+    public function down(): void
+    {
+        if ($this->hasTable('sys_users')) {
+            $table = $this->table('sys_users');
+            if ($table->hasColumn('call_screening_enabled')) {
+                $table->removeColumn('call_screening_enabled')->update();
+            }
         }
     }
 }

@@ -13,7 +13,7 @@ final class CreatePhoneModelSettings extends AbstractMigration
             model VARCHAR(64) NOT NULL PRIMARY KEY,
             extra_settings TEXT NOT NULL,
             updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
     }
 
     public function down(): void

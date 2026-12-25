@@ -6,7 +6,7 @@ use Phinx\Migration\AbstractMigration;
 /** Conference calls started from a group chat: one open row per conversation at a time. */
 final class CreateChatCalls extends AbstractMigration
 {
-    public function change(): void
+    public function up(): void
     {
         if ($this->hasTable('chat_calls')) {
             return;
@@ -22,5 +22,12 @@ final class CreateChatCalls extends AbstractMigration
             ->addIndex(['room'], ['unique' => true])
             ->addIndex(['conversation_id', 'ended_at'])
             ->create();
+    }
+
+    public function down(): void
+    {
+        if ($this->hasTable('chat_calls')) {
+            $this->table('chat_calls')->drop()->save();
+        }
     }
 }

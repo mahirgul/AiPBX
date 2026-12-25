@@ -9,7 +9,7 @@ use Phinx\Migration\AbstractMigration;
  */
 final class CreateWebPushSubscriptions extends AbstractMigration
 {
-    public function change(): void
+    public function up(): void
     {
         if ($this->hasTable('web_push_subscriptions')) {
             return;
@@ -31,5 +31,12 @@ final class CreateWebPushSubscriptions extends AbstractMigration
             ->addIndex(['user_id'], ['name' => 'idx_web_push_user'])
             ->addForeignKey('user_id', 'sys_users', 'id', ['delete' => 'CASCADE'])
             ->create();
+    }
+
+    public function down(): void
+    {
+        if ($this->hasTable('web_push_subscriptions')) {
+            $this->table('web_push_subscriptions')->drop()->save();
+        }
     }
 }

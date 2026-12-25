@@ -51,15 +51,10 @@ final class CreateTeamsIntegrationTables extends AbstractMigration
         // 3. ms_teams module permissions for sys_role_permissions
         if ($this->hasTable('sys_role_permissions')) {
             $this->execute("
-                INSERT INTO sys_role_permissions (role_key, module_key, can_view, can_access, can_edit, can_delete)
+                INSERT IGNORE INTO sys_role_permissions (role_key, module_key, can_view, can_access, can_edit, can_delete)
                 VALUES 
                     ('admin', 'ms_teams', 1, 1, 1, 1),
                     ('read_only_admin', 'ms_teams', 1, 1, 0, 0)
-                ON DUPLICATE KEY UPDATE 
-                    can_view = VALUES(can_view), 
-                    can_access = VALUES(can_access), 
-                    can_edit = VALUES(can_edit), 
-                    can_delete = VALUES(can_delete)
             ");
         }
     }

@@ -284,11 +284,19 @@ chmod 0755 "$INSTALL_DIR/web/vendor/bin/"* 2>/dev/null || true
 # behind (no conference / boss-secretary / permission-group tables, 48 missing
 # columns) and migrations never ran on fresh installs. Re-running install.sh
 # upgrades an existing database the same way.
+DB_NAME="${DB_NAME:-$(env_get DB_NAME 2>/dev/null || true)}"
+DB_NAME="${DB_NAME:-asterisk}"
+[[ "$DB_NAME" =~ ^[a-zA-Z0-9_]{1,64}$ ]] || error "Invalid database name: $DB_NAME"
+
 info "Applying database migrations..."
 ( cd "$INSTALL_DIR/web" && php vendor/bin/phinx migrate -e production ) \
     || error "Database migrations failed (see output above)"
+if [[ -f "$INSTALL_DIR/web/bin/reapply_security_views.php" ]]; then
+    php "$INSTALL_DIR/web/bin/reapply_security_views.php" \
+        || error "Could not verify canonical security SQL views"
+fi
 # seed.sql uses INSERT IGNORE: safe on a migrated or already-seeded database.
-mysql asterisk < "$INSTALL_DIR/db/seed.sql" || error "Loading seed data failed"
+mysql "$DB_NAME" < "$INSTALL_DIR/db/seed.sql" || error "Loading seed data failed"
 # Stop campaign/event work until the moved plugins and their dialplan are ready.
 systemctl stop aipbx-webhook-worker.service 2>/dev/null || true
 # Move formerly bundled plugins before discovering hooks; no network required.
@@ -300,9 +308,9 @@ php -r "require '$INSTALL_DIR/web/config.php'; if (is_file('$INSTALL_DIR/web/src
 
 if ! is_upgrade; then
 ADMIN_HASH=$(printf '%s' "$ADMIN_PASS" | php -r 'echo password_hash(stream_get_contents(STDIN), PASSWORD_BCRYPT);')
-ADMIN_EXISTS=$(mysql -sN asterisk -e "SELECT COUNT(*) FROM sys_users WHERE username='admin';" 2>/dev/null || echo "0")
+ADMIN_EXISTS=$(mysql -sN "$DB_NAME" -e "SELECT COUNT(*) FROM sys_users WHERE username='admin';" 2>/dev/null || echo "0")
 if [[ "${ADMIN_EXISTS:-0}" -eq 0 ]]; then
-    mysql asterisk <<EOF
+    mysql "$DB_NAME" <<EOF
     INSERT INTO sys_users (username, password_hash, full_name, extension, sip_password, role, is_active, can_listen_recordings, can_view_all_cdrs, can_view_queue_monitor)
     VALUES ('admin', '${ADMIN_HASH}', 'Administrator', '1000', '${ADMIN_SIP_PASS}', 'admin', 1, 1, 1, 1);
     -- A new installation starts with Cloud AI on: it does nothing until an account has a key.
@@ -310,12 +318,12 @@ if [[ "${ADMIN_EXISTS:-0}" -eq 0 ]]; then
 EOF
     ok "Admin user created"
 else
-    mysql asterisk <<EOF || error "Could not update the existing admin password"
+    mysql "$DB_NAME" <<EOF || error "Could not update the existing admin password"
     UPDATE sys_users SET password_hash='${ADMIN_HASH}' WHERE username='admin';
 EOF
     # Reinstalling a partial setup preserves the existing SIP account. Keep
     # the root-only credential receipt consistent with the stored SIP password.
-    ADMIN_SIP_PASS="$(mysql --raw -N -B asterisk -e "SELECT COALESCE(sip_password, '') FROM sys_users WHERE username='admin' LIMIT 1")" \
+    ADMIN_SIP_PASS="$(mysql --raw -N -B "$DB_NAME" -e "SELECT COALESCE(sip_password, '') FROM sys_users WHERE username='admin' LIMIT 1")" \
         || error "Could not read the existing admin SIP credential"
     ok "Admin password updated in existing database"
 fi
@@ -328,8 +336,9 @@ fi   # install mode — the admin password is never touched on upgrade
 mysql <<EOF
 CREATE USER IF NOT EXISTS 'asterisk_odbc'@'localhost' IDENTIFIED BY '$(sql_q "${ODBC_PASS}")';
 ALTER USER 'asterisk_odbc'@'localhost' IDENTIFIED BY '$(sql_q "${ODBC_PASS}")';
-GRANT SELECT, INSERT ON asterisk.asteriskcdr TO 'asterisk_odbc'@'localhost';
-GRANT SELECT, INSERT ON asterisk.asteriskqueue TO 'asterisk_odbc'@'localhost';
+REVOKE ALL PRIVILEGES, GRANT OPTION FROM 'asterisk_odbc'@'localhost';
+GRANT SELECT, INSERT ON \`${DB_NAME}\`.asteriskcdr TO 'asterisk_odbc'@'localhost';
+GRANT SELECT, INSERT ON \`${DB_NAME}\`.asteriskqueue TO 'asterisk_odbc'@'localhost';
 FLUSH PRIVILEGES;
 EOF
 ok "Database schema migrated, seed data and ODBC user in place"

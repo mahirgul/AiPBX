@@ -19,7 +19,7 @@ final class CreateTransportsAndRegionPort extends AbstractMigration
                 external_address VARCHAR(255) NOT NULL DEFAULT '',
                 is_active TINYINT(1) NOT NULL DEFAULT 1,
                 UNIQUE KEY uniq_name (name)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
         }
         $regions = $this->table('pbx_phone_regions');
         if (!$regions->hasColumn('sip_port')) {
@@ -29,7 +29,9 @@ final class CreateTransportsAndRegionPort extends AbstractMigration
 
     public function down(): void
     {
-        $this->table('pbx_phone_regions')->removeColumn('sip_port')->update();
+        if ($this->hasTable('pbx_phone_regions') && $this->table('pbx_phone_regions')->hasColumn('sip_port')) {
+            $this->table('pbx_phone_regions')->removeColumn('sip_port')->update();
+        }
         $this->execute('DROP TABLE IF EXISTS pbx_transports');
     }
 }
