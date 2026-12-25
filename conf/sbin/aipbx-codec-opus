@@ -18,7 +18,7 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export LC_ALL=C.UTF-8
 
 REPO=https://github.com/mahirgul/AiPBX-open-opus.git
-COMMIT=7220492353c55e373861dbf80621937d3c1a22d4
+COMMIT=4eb3607ea7783de3d621f5390949290d6199a3f8
 MODULE=codec_opus_open_source.so
 STAMP_DIR=/var/lib/aipbx-system
 STAMP_FILE=$STAMP_DIR/codec-opus-version
