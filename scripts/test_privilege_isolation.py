@@ -534,6 +534,11 @@ class PrivilegeIsolationTest(unittest.TestCase):
         self.assertTrue(ns['is_regenerated_asterisk_path']('etc/asterisk/voicemail.conf'))
         self.assertFalse(ns['is_regenerated_asterisk_path']('etc/asterisk/extensions.conf'))
 
+        # 3. MariaDB client rejects -e after `--` (options must precede positional DB or use --database=)
+        for rel in ('conf/sbin/aipbx-runtime-health', 'conf/sbin/aipbx-restore', 'conf/sbin/aipbx-update'):
+            txt = (ROOT_DIR / rel).read_text()
+            self.assertNotRegex(txt, r'mysql\b[^\n]*\s--\s[^\n]*\s-e\b', f'{rel} passes -e after -- to mysql')
+
 
 if __name__ == '__main__':
     unittest.main()
