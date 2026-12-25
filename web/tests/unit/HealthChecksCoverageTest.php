@@ -360,4 +360,30 @@ CONTACTS;
         $this->assertSame('fail', $stExp);
         $this->assertStringContainsString('Tailscale', $msgExp);
     }
+
+    public function testAsteriskUbuntuPlcPackageAdvisory(): void
+    {
+        $affected = '1:22.5.2~dfsg+~cs6.15.60671435-1';
+        $this->assertTrue(HealthChecks::isAffectedUbuntuPlcPackage($affected));
+        $this->assertTrue(HealthChecks::isAffectedUbuntuPlcPackage($affected . "\n"));
+        $this->assertFalse(HealthChecks::isAffectedUbuntuPlcPackage('1:22.5.2~dfsg+~cs6.15.60671435-1ubuntu0.1'));
+        $this->assertFalse(HealthChecks::isAffectedUbuntuPlcPackage('1:22.8.0~dfsg+~cs6.15.60671435-1'));
+        $this->assertFalse(HealthChecks::isAffectedUbuntuPlcPackage(''));
+
+        // Clean package -> ok
+        [$stClean, $msgClean] = HealthChecks::asteriskStatus(3600, 2, [], false, '1:22.5.2~dfsg+~cs6.15.60671435-1ubuntu0.1');
+        $this->assertSame('ok', $stClean);
+        $this->assertStringNotContainsString('LP#2193661', $msgClean);
+
+        // Affected Ubuntu 26.04 package -> info (never triggers alarm e-mails)
+        [$stInfo, $msgInfo] = HealthChecks::asteriskStatus(3600, 2, [], false, $affected);
+        $this->assertSame('info', $stInfo);
+        $this->assertStringContainsString('LP#2193661', $msgInfo);
+
+        // Affected package + pending security libs (night restart off) -> stays warn and keeps both notices
+        [$stWarn, $msgWarn] = HealthChecks::asteriskStatus(3600, 2, ['libssl.so.3'], false, $affected);
+        $this->assertSame('warn', $stWarn);
+        $this->assertStringContainsString('libssl.so.3', $msgWarn);
+        $this->assertStringContainsString('LP#2193661', $msgWarn);
+    }
 }
