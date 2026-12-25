@@ -392,6 +392,39 @@ func TestLdapFailedBindRateLimitingAndReset(t *testing.T) {
 	if err := c2.Bind(ldapBindDN, "s3cret"); !ldap.IsErrorWithCode(err, ldap.LDAPResultBusy) {
 		t.Fatalf("6th bind after 5 failures: want rate-limit refusal (busy), got %v", err)
 	}
+	c2.Close()
+
+	// Reconnecting on a brand-new TCP connection must NOT clear the active lockout.
+	c3 := dialUntil(t, func() (*ldap.Conn, error) { return ldap.DialURL("ldap://127.0.0.1:" + plain) })
+	defer c3.Close()
+	if err := c3.Bind(ldapBindDN, "s3cret"); !ldap.IsErrorWithCode(err, ldap.LDAPResultBusy) {
+		t.Fatalf("reconnect after lockout: want rate-limit refusal (busy), got %v", err)
+	}
+}
+
+func TestLdapRateLimitAcrossSeparateConnections(t *testing.T) {
+	plain := freePort(t)
+	t.Setenv("CREDENTIALS_DIRECTORY", "")
+	t.Setenv("LDAP_PORT", plain)
+	l := &LdapDirectory{load: func() ([]ldapEntry, error) { return testEntries(), nil }, bound: map[string]bool{},
+		settings: ldapSettings{Enabled: true, Password: "s3cret"}}
+	l.start()
+	defer l.stop()
+
+	// 5 failed binds across 5 separate short-lived connections must still trigger lockout.
+	for i := 0; i < 5; i++ {
+		c := dialUntil(t, func() (*ldap.Conn, error) { return ldap.DialURL("ldap://127.0.0.1:" + plain) })
+		if err := c.Bind(ldapBindDN, "wrong"); !ldap.IsErrorWithCode(err, ldap.LDAPResultInvalidCredentials) {
+			c.Close()
+			t.Fatalf("conn %d: want invalid credentials, got %v", i+1, err)
+		}
+		c.Close()
+	}
+	c := dialUntil(t, func() (*ldap.Conn, error) { return ldap.DialURL("ldap://127.0.0.1:" + plain) })
+	defer c.Close()
+	if err := c.Bind(ldapBindDN, "s3cret"); !ldap.IsErrorWithCode(err, ldap.LDAPResultBusy) {
+		t.Fatalf("6th connection after 5 cross-connection failures: want busy, got %v", err)
+	}
 }
 
 func TestLdapStartTLSResetsPriorAuthAndRequireTLS(t *testing.T) {

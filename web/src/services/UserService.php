@@ -271,6 +271,15 @@ class UserService {
                 markPendingSync('ivrs', 'extension', $old_extension, "IVR direct extension dialing ({$old_extension} removed)", 'delete', $uid);
                 $msg .= ' ' . t('common.apply_hint');
             }
+            if (!empty($extension) || !empty($old_extension)) {
+                try {
+                    if (is_file(__DIR__ . '/PhoneProvisionService.php')) {
+                        require_once __DIR__ . '/PhoneProvisionService.php';
+                        PhoneProvisionService::exportTftpQuietly();
+                    }
+                } catch (\Throwable $e) {
+                }
+            }
             return $msg;
         });
         if (!empty($res['success']) && $generated_password !== '') {
@@ -439,6 +448,13 @@ class UserService {
                 // the old secret stays valid despite the rotation.
                 SIPHelper::setSettings($u_ext, ['secret' => $new_sip_password]);
                 markPendingSync('extensions', 'extension', $u_ext, "Extension: {$u_ext} (SIP password changed)", 'update', $_SESSION['user_id'] ?? null);
+                try {
+                    if (is_file(__DIR__ . '/PhoneProvisionService.php')) {
+                        require_once __DIR__ . '/PhoneProvisionService.php';
+                        PhoneProvisionService::exportTftpQuietly();
+                    }
+                } catch (\Throwable $e) {
+                }
                 return t('srv_user.pw_updated_apply');
             }
             return t('srv_user.pw_updated');

@@ -48,10 +48,14 @@ _ARP_RE = re.compile(
     r"(?P<mac>[0-9a-fA-F:]{17})\s+(?P<mask>\S+)\s+(?P<dev>\S+)"
 )
 #: dnsmasq's own log: ``DHCPACK(br0) 192.168.1.7 00:15:65:aa:bb:cc hostname``.
+#: Anchored at line start so untrusted TFTP filenames or client strings logged
+#: later on a line can never spoof a DHCP reply.
 _JOURNAL_RE = re.compile(
-    r"DHCP(?:ACK|OFFER)\((?P<iface>[^)]+)\)\s+(?P<ip>\d+\.\d+\.\d+\.\d+)\s+"
+    r"^DHCP(?:ACK|OFFER)\((?P<iface>[A-Za-z0-9._-]+)\)\s+(?P<ip>\d+\.\d+\.\d+\.\d+)\s+"
     r"(?P<mac>[0-9a-fA-F:]{17})(?:\s+(?P<name>\S+))?"
 )
+_CTRL_RE = re.compile(r"[\x00-\x1f\x7f]+")
+_CGNAT_NET = ipaddress.IPv4Network("100.64.0.0/10")
 
 #: The sweep's probe target: port 9 (discard) on each address. Nothing listens;
 #: the reply we want is the ARP exchange the kernel performs before it can even
@@ -63,9 +67,19 @@ def _device(mac: str, ip: str = "", hostname: str = "", source: str = "") -> dic
     mac = oui.normalize_mac(mac)
     if mac == "":
         return None
+    raw_ip = _CTRL_RE.sub("", (ip or "").strip())
+    clean_ip = ""
+    if raw_ip:
+        try:
+            clean_ip = str(ipaddress.ip_address(raw_ip))[:45]
+        except ValueError:
+            clean_ip = ""
+    clean_name = _CTRL_RE.sub("", (hostname or "").strip())
+    if clean_name == "*":
+        clean_name = ""
     # Cut to the columns of pbx_phone_discoveries: a client chooses its own DHCP
     # hostname, and one value too long makes the database refuse the whole batch.
-    return {"mac": mac, "ip": (ip or "").strip()[:45], "hostname": (hostname or "").strip()[:120],
+    return {"mac": mac, "ip": clean_ip, "hostname": clean_name[:120],
             "source": source}
 
 
@@ -110,24 +124,23 @@ def read_arp(path: str | None = None) -> list[dict]:
 def read_journal(minutes: int | None = None) -> list[dict]:
     """dnsmasq's DHCP replies from the system journal.
 
-    The lease file survives a dnsmasq restart, so this is not a fallback for a
-    missing file: it is the source that catches a phone whose lease expired
-    (a short lease, a phone that was off all night) while the machine still
-    reported a handheld to the network this morning.
+    Reads via the scoped ``aipbx-priv netsvc dhcp-recent`` helper so ``www-data``
+    never needs host-wide ``systemd-journal`` group membership.
     """
-    minutes = config.JOURNAL_MINUTES if minutes is None else minutes
+    _ = minutes  # scoped helper enforces the 15-minute window
+    cmd = ["/usr/bin/sudo", "-n", "/usr/local/sbin/aipbx-priv", "netsvc", "dhcp-recent"]
     try:
         result = subprocess.run(
-            ["journalctl", "--since", f"{minutes} min ago", "--no-pager", "-u", "aipbx-dnsmasq", "-o", "cat"],
-            capture_output=True, text=True, timeout=15,
+            cmd,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15,
         )
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError, UnicodeError):
         return []
     if result.returncode != 0:
         return []
     out: list[dict] = []
-    for line in result.stdout.splitlines():
-        m = _JOURNAL_RE.search(line)
+    for line in result.stdout.splitlines()[:2000]:
+        m = _JOURNAL_RE.match(line.strip())
         if m:
             dev = _device(m.group("mac"), m.group("ip"), m.group("name") or "", "journal")
             if dev:
@@ -143,10 +156,13 @@ def local_networks() -> list[str]:
     still runs on nothing until that setting is filled in: the engine does not
     decide which networks are a phone network.
     """
+    ip_bin = "/usr/sbin/ip" if os.path.exists("/usr/sbin/ip") else "/sbin/ip"
     try:
-        result = subprocess.run(["ip", "-4", "-o", "addr", "show"],
-                                capture_output=True, text=True, timeout=10)
-    except (OSError, subprocess.SubprocessError):
+        result = subprocess.run(
+            [ip_bin, "-4", "-o", "addr", "show"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError, UnicodeError):
         return []
     if result.returncode != 0:
         return []
@@ -161,13 +177,22 @@ def local_networks() -> list[str]:
     return out
 
 
+def _is_sweepable_ipv4_network(net: ipaddress.IPv4Network) -> bool:
+    """ARP sweeps are strictly limited to local private IPv4 subnets (RFC1918 / RFC6598)."""
+    if net.is_loopback or net.is_link_local or net.is_multicast or net.is_unspecified or net.is_reserved:
+        return False
+    if net.prefixlen < 8:
+        return False
+    return net.is_private or net.subnet_of(_CGNAT_NET)
+
+
 def _sweep_targets(network: str) -> list[str]:
-    """The addresses of one CIDR, bounded, minus the network and broadcast ones."""
+    """The addresses of one private IPv4 CIDR, bounded, minus network and broadcast."""
     try:
         net = ipaddress.ip_network(network, strict=False)
     except ValueError:
         return []
-    if net.version != 4:
+    if net.version != 4 or not _is_sweepable_ipv4_network(net):
         return []
     # islice, not a slice of the whole list: a /8 has 16 million addresses and
     # building them all to keep the first 1024 would cost a minute of memory.
@@ -229,16 +254,17 @@ def collect(settings: dict, notes: list[str] | None = None) -> list[dict]:
     add(read_arp())
     add(read_journal())
 
-    networks = [n.strip() for n in str(settings.get("provision_discovery_networks", "")).replace("\n", ",").split(",") if n.strip()]
+    networks = [n for n in re.split(r"[\s,]+", str(settings.get("provision_discovery_networks", "")).strip()) if n]
     if not networks:
         notes.append("sweep: no networks configured")
-    elif str(settings.get("provision_discovery_sweep", "0")).strip() not in ("1", "yes", "true", "on"):
+    elif str(settings.get("provision_discovery_sweep", "0")).strip().lower() not in ("1", "yes", "true", "on"):
         notes.append("sweep: off")
     else:
-        swept, truncated = sweep(networks)
+        bounded = networks[: config.MAX_NETWORKS_PER_RUN]
+        swept, truncated = sweep(bounded)
         add(swept)
         notes.append(
-            f"sweep: {len(networks)} network(s), "
+            f"sweep: {len(bounded)} network(s), "
             + ("budget reached, the rest is left for the next run" if truncated else "complete")
         )
 
@@ -251,4 +277,7 @@ def collect(settings: dict, notes: list[str] | None = None) -> list[dict]:
             continue
         out.append(dict(dev, vendor=vendor))
     out.sort(key=lambda d: d["mac"])
+    if len(out) > config.MAX_DEVICES_PER_RUN:
+        notes.append(f"capped at {config.MAX_DEVICES_PER_RUN} devices")
+        out = out[: config.MAX_DEVICES_PER_RUN]
     return out

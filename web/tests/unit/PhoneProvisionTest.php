@@ -407,7 +407,9 @@ final class PhoneProvisionTest extends TestCase
         $this->assertSame('0', (string) $xml->DT_PHONE_DST_DATA['dst.start.month'], 'no daylight saving');
         $this->assertSame('0', (string) $xml->DT_PHONE_DST_DATA['dst.time.adjustment']);
         $this->assertNull($xml->DT_PHONE_SECURITY_DATA['security.admin.password'], 'keypad takes digits only');
-        $this->assertSame('1', (string) $xml->DT_PHONE_SECURITY_DATA['security.telnet.mode']);
+        $this->assertSame('0', (string) $xml->DT_PHONE_SECURITY_DATA['security.telnet.mode']);
+        $this->assertSame('0', (string) $xml->DT_PHONE_SECURITY_DATA['security.ipphn.mgr.mode']);
+        $this->assertSame('0', (string) $xml->DT_PHONE_SECURITY_DATA['security.push.access']);
         $this->assertStringNotContainsString(self::$adminPassword, $out);
         $this->assertSame('en_UK', (string) $xml->DT_USER_DATA['user.lang.value'], 'no Turkish on the phone');
         // The groups of NEC's DT700/DT800 data file template, in its order.

@@ -51,12 +51,14 @@ def device(mac, vendor="yealink", source="arp"):
 
 class Cycle(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.mkdtemp()
+        self.tmp_dir = tempfile.TemporaryDirectory()
+        self.tmp = self.tmp_dir.name
         self.env = mock.patch.dict(os.environ, {"AIPBX_ENGINE_STATE": self.tmp})
         self.env.start()
 
     def tearDown(self):
         self.env.stop()
+        self.tmp_dir.cleanup()
 
     def test_records_every_sighting_once(self):
         store = FakeStore()
@@ -98,6 +100,32 @@ class Cycle(unittest.TestCase):
         result = detect.run(FakeStore(fail_settings=True))
         self.assertFalse(result.ran)
         self.assertTrue(result.error.startswith("settings:"))
+
+    def test_db_outage_fails_closed_without_sweeping_or_clobbering_state(self):
+        store = FakeStore()
+        store.last_error = "reading settings: connection refused"
+        log.save_state({"seen": 5, "provisioned": 5, "devices": []})
+        with mock.patch.object(sources, "collect") as collect:
+            result = detect.run(store)
+        collect.assert_not_called()
+        self.assertFalse(result.ran)
+        self.assertEqual(5, log.state()["provisioned"])
+
+    def test_log_sanitizes_newlines_and_refuses_symlinks(self):
+        log.append("line1\n2099-01-01 00:00:00 forged")
+        lines = log.tail(5)
+        self.assertEqual(1, len(lines))
+        self.assertNotIn("\n", lines[0])
+        sym = os.path.join(self.tmp, "state.json")
+        target = os.path.join(self.tmp, "outside.txt")
+        with open(target, "w", encoding="utf-8") as fh:
+            fh.write("keep")
+        os.symlink(target, sym)
+        log.save_state({"seen": 1})
+        # os.replace replaces the symlink itself atomically without modifying the target.
+        with open(target, "r", encoding="utf-8") as fh:
+            self.assertEqual("keep", fh.read())
+        self.assertFalse(os.path.islink(sym))
 
     def test_the_run_is_recorded_in_the_log_and_the_state_file(self):
         store = FakeStore()

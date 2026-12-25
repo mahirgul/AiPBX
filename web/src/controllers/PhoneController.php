@@ -106,7 +106,7 @@ class PhoneController extends BaseController
             'discovery' => PhoneDiscoveryService::settings(),
             'discoveryPoolFree' => PhoneDiscoveryService::poolFree(),
             'discoveryEngine' => PhoneDiscoveryService::engineStatus(),
-            'macBaseUrl' => ForgotPasswordService::portalUrl() . '/provision/',
+            'macBaseUrl' => portalBaseUrl() . '/provision/',
         ], ['title' => t('phones.title')] + $notices);
     }
 

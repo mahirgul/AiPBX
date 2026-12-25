@@ -38,7 +38,7 @@ final class SnomTemplate extends PhoneTemplate
 
     public function macFromFile(string $file): string
     {
-        return preg_match('/^snom(?:[a-z0-9]+)?-([0-9a-f]{12})\.(?:htm|xml)$/i', $file, $m) ? PhoneModels::normalizeMac($m[1]) : '';
+        return preg_match('/^snom(?:[a-z0-9]+)?-([0-9a-f]{12})\.(?:htm|xml)$/iD', $file, $m) ? PhoneModels::normalizeMac($m[1]) : '';
     }
 
     public function deviceFile(string $mac): string
@@ -63,8 +63,10 @@ final class SnomTemplate extends PhoneTemplate
 
     public function render(array $ctx): string
     {
-        $tls = $ctx['transport'] === 'tls';
+        $transport = self::transport($ctx);
         $server = self::xml($ctx['server'], 255);
+        $outboundHost = $ctx['proxy'] !== '' ? (string) $ctx['proxy'] : (string) $ctx['server'];
+        $outbound = self::xml(self::hostPort($outboundHost, (int) $ctx['port']), 262) . ';transport=' . $transport;
         $codecs = [];
         foreach ($ctx['codecs'] as $c) {
             if (isset(self::CODECS[$c])) {
@@ -87,7 +89,7 @@ final class SnomTemplate extends PhoneTemplate
                 ['user_realname', self::xml($account['display_name']), $n],
                 ['user_host', $server, $n],
                 // Outbound proxy: the one set in the provisioning settings, else the server itself.
-                ['user_outbound', ($ctx['proxy'] !== '' ? self::xml($ctx['proxy'], 255) : $server) . ':' . (int) $ctx['port'] . ';transport=' . $ctx['transport'], $n],
+                ['user_outbound', $outbound, $n],
                 ['user_srtp', (int) $ctx['srtp'] > 0 ? 'on' : 'off', $n],
                 ['user_savp', $srtp, $n],
                 ['user_mailbox', self::xml($ctx['voicemail']), $n],
@@ -148,7 +150,9 @@ final class SnomTemplate extends PhoneTemplate
     private static function attributes(array $given, array $defaults): string
     {
         foreach ($given as $name => $value) {
-            if (preg_match('/^[A-Za-z_][A-Za-z0-9_-]{0,30}$/D', (string) $name) === 1 && $name !== 'idx') {
+            if (preg_match('/^[A-Za-z_][A-Za-z0-9_-]{0,30}$/D', (string) $name) === 1
+                && preg_match('/^xml/i', (string) $name) !== 1
+                && $name !== 'idx') {
                 $defaults[$name] = self::xml((string) $value, 128);
             }
         }
@@ -172,7 +176,8 @@ final class SnomTemplate extends PhoneTemplate
     {
         $fkeys = [];
         foreach ($extras as $full => $value) {
-            if (preg_match('/^([A-Za-z_][A-Za-z0-9_-]*)(?:\.(\d+))?$/D', (string) $full, $m) !== 1) {
+            if (preg_match('/^([A-Za-z_][A-Za-z0-9_-]*)(?:\.(\d+))?$/D', (string) $full, $m) !== 1
+                || preg_match('/^xml/i', $m[1]) === 1) {
                 continue;
             }
             $name = $m[1];
@@ -212,7 +217,7 @@ final class SnomTemplate extends PhoneTemplate
             return 'none';
         }
         $target = self::xml($k['target']);
-        $server = self::xml($ctx['server'], 255);
+        $server = self::xml(self::uriHost((string) $ctx['server']), 257);
         return match ($k['type']) {
             'blf' => "blf &lt;sip:{$target}@{$server}&gt;|" . self::xml($ctx['pickup_prefix']),
             'speeddial' => "speed {$target}",

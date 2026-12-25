@@ -47,7 +47,6 @@
 require_once dirname(__DIR__) . '/helpers.php';
 require_once dirname(__DIR__) . '/priv_helper.php';
 require_once dirname(__DIR__) . '/audit_log.php';
-require_once __DIR__ . '/ForgotPasswordService.php';
 require_once __DIR__ . '/PhoneProvisionService.php';
 
 class NetworkServicesService
@@ -93,6 +92,16 @@ class NetworkServicesService
     private const DHCP_VALUE = '/^[A-Za-z0-9 .:\/_@,+=%~!$&()*;?-]{1,200}$/';
 
     public const MAX_TFTP_FILE = 64 * 1024 * 1024;
+    public const MAX_TFTP_TOTAL_BYTES = 1024 * 1024 * 1024;
+    public const MAX_TFTP_FILES = 500;
+
+    /** Safe firmware / shared provisioning file extensions allowed in TFTP uploads. */
+    private const ALLOWED_TFTP_EXTENSIONS = [
+        'bin', 'rom', 'cfg', 'xml', 'loads', 'sbn', 'jar', 'txt', 'wav', 'raw',
+        'tar', 'tgz', 'gz', 'zip', 'pem', 'crt', 'cer', 'der', 'img', 'fw',
+        'ld', 'lck', 'def', 'dat', 'tlv', 'csv', 'htm', 'html', 'cnf', 'rfs',
+        'z', 'bz2', 'xz', 'cab', 'pkg', 'p7b', 'p12', 'sgn', 'sig',
+    ];
 
     public static function tftpDir(): string
     {
@@ -101,7 +110,7 @@ class NetworkServicesService
 
     public static function leaseFile(): string
     {
-        return getenv('AIPBX_DHCP_LEASE_FILE') ?: '/var/lib/aipbx-netsvc/dnsmasq.leases';
+        return getenv('AIPBX_DHCP_LEASE_FILE') ?: '/var/lib/aipbx-netsvc/leases/dnsmasq.leases';
     }
 
     // ------------------------------------------------------------ settings
@@ -505,6 +514,7 @@ class NetworkServicesService
                         $stmt->execute([$k, $v[$k]]);
                     }
                 }
+                resetSystemSettingsCache();
             };
 
             // Persist each service's settings immediately once its live apply succeeds so a
@@ -550,6 +560,7 @@ class NetworkServicesService
             foreach ($v as $k => $val) {
                 $stmt->execute([$k, $val]);
             }
+            resetSystemSettingsCache();
             writeAuditLog('network_services', 'settings', 0, 'Network services: ' . $v['netsvc_mode'] . ($v['netsvc_mode'] === 'dhcp' ? ' (TFTP ' . ($v['netsvc_tftp'] === '1' ? 'on' : 'off') . ')' : '') . ', FTP ' . ($v['netsvc_ftp'] === '1' ? 'on (' . count(self::ftpUsers($v['netsvc_ftp_users'])) . ' extra users)' : 'off') . ', syslog ' . ($v['netsvc_syslog'] === '1' ? 'on' : 'off') . ', NTP server ' . ($v['netsvc_ntp_server'] === '1' ? 'on' : 'off'), 'update', $_SESSION['user_id'] ?? null);
             return t('netsvc.saved_' . $v['netsvc_mode'] . ($v['netsvc_mode'] === 'dhcp' && $v['netsvc_tftp'] === '1' ? '_tftp' : ''))
                 . ($v['netsvc_ftp'] === '1' ? ' ' . sprintf(t('netsvc.saved_ftp'), self::FTP_FIXED_USER) : '')
@@ -755,7 +766,11 @@ class NetworkServicesService
      */
     public static function validTftpName(string $name): bool
     {
-        if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/', $name)) {
+        if (str_contains($name, '..') || !preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/D', $name)) {
+            return false;
+        }
+        $ext = strtolower((string) pathinfo($name, PATHINFO_EXTENSION));
+        if ($ext === '' || !in_array($ext, self::ALLOWED_TFTP_EXTENSIONS, true)) {
             return false;
         }
         // Shared files with a 12-digit name that starts with zeros stay allowed
@@ -779,17 +794,40 @@ class NetworkServicesService
             if (!self::validTftpName($name)) {
                 throw new \Exception(t('netsvc.err_tftp_name'));
             }
-            if ((int) ($file['size'] ?? 0) > self::MAX_TFTP_FILE) {
+            $size = (int) ($file['size'] ?? 0);
+            if ($size > self::MAX_TFTP_FILE) {
                 throw new \Exception(t('netsvc.err_tftp_size'));
             }
             $dir = self::tftpDir();
+            if (is_link($dir)) {
+                throw new \Exception(t('netsvc.err_upload'));
+            }
             if (!is_dir($dir) && !@mkdir($dir, 0755, true)) {
                 throw new \Exception(t('netsvc.err_upload'));
             }
-            if (!move_uploaded_file($file['tmp_name'], $dir . '/' . $name)) {
+            $dest = $dir . '/' . $name;
+            if (is_link($dest)) {
                 throw new \Exception(t('netsvc.err_upload'));
             }
-            @chmod($dir . '/' . $name, 0644);
+            // Enforce directory file count and total size quota to prevent disk exhaustion.
+            $existingFiles = self::tftpFiles();
+            $totalBytes = 0;
+            $replacing = false;
+            foreach ($existingFiles as $ef) {
+                if ($ef['name'] === $name) {
+                    $replacing = true;
+                } else {
+                    $totalBytes += $ef['size'];
+                }
+            }
+            if ((!$replacing && count($existingFiles) >= self::MAX_TFTP_FILES)
+                || ($totalBytes + $size) > self::MAX_TFTP_TOTAL_BYTES) {
+                throw new \Exception(t('netsvc.err_tftp_size'));
+            }
+            if (!move_uploaded_file($file['tmp_name'], $dest)) {
+                throw new \Exception(t('netsvc.err_upload'));
+            }
+            @chmod($dest, 0644);
             writeAuditLog('network_services', 'tftp_file', 0, 'TFTP file: ' . $name, 'create', $_SESSION['user_id'] ?? null);
             return sprintf(t('netsvc.tftp_uploaded'), $name);
         });
@@ -798,8 +836,10 @@ class NetworkServicesService
     public static function deleteTftp(string $name, string $csrf): array
     {
         return PBXHelper::handleAction($csrf, function () use ($name) {
-            $path = self::tftpDir() . '/' . $name;
-            if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/', $name) || !is_file($path) || is_link($path) || !@unlink($path)) {
+            $dir = self::tftpDir();
+            $path = $dir . '/' . $name;
+            if (is_link($dir) || str_contains($name, '..') || !preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/D', $name)
+                || !is_file($path) || is_link($path) || !@unlink($path)) {
                 throw new \Exception(t('netsvc.err_tftp_delete'));
             }
             writeAuditLog('network_services', 'tftp_file', 0, 'TFTP file: ' . $name, 'delete', $_SESSION['user_id'] ?? null);
