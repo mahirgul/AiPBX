@@ -54,17 +54,22 @@ esac
 /usr/local/sbin/aipbx-system-state prepare || exit 1
 COPY_TO="$(env_get AIPBX_BACKUP_COPY_TO)"
 DB="$(env_get DB_NAME)"; DB="${DB:-asterisk}"
+[[ "$DB" =~ ^[A-Za-z0-9_]{1,64}$ ]] || { echo "invalid DB_NAME" >&2; exit 1; }
 
+umask 077
 # A regular backup and a restore must not overlap. The restore already holds
 # this lock when it asks for its own safety backup.
 if [[ "$LABEL" != before-restore ]]; then
+    [[ ! -L /run/aipbx-restore.lock ]] || { echo "unsafe restore lock" >&2; exit 1; }
     exec 8>/run/aipbx-restore.lock
+    chmod 0600 /run/aipbx-restore.lock 2>/dev/null || true
     flock -n 8 || { log "a restore is running"; exit 3; }
 fi
+[[ ! -L /run/aipbx-backup.lock ]] || { echo "unsafe backup lock" >&2; exit 1; }
 exec 9>/run/aipbx-backup.lock
+chmod 0600 /run/aipbx-backup.lock 2>/dev/null || true
 flock -n 9 || { log "another backup is running"; exit 3; }
 
-umask 077
 STARTED="$(date +%s)"
 NAME=""
 SIZE=0
@@ -103,7 +108,7 @@ fi
 WORK="$(mktemp -d "$DEST/.$NAME.partial.XXXXXXXX")" || exit 1
 
 ERROR=database
-if ! mysqldump --single-transaction --routines --triggers --events --hex-blob --databases "$DB" 2>>"$LOG_FILE" \
+if ! mysqldump --single-transaction --routines --triggers --events --hex-blob --databases -- "$DB" 2>>"$LOG_FILE" \
         | gzip > "$WORK/db.sql.gz" \
    || ! zcat "$WORK/db.sql.gz" | tail -n 1 | grep -q 'Dump completed'; then
     exit 1

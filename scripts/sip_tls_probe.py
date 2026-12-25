@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import ipaddress
 import os
 import re
 import socket
@@ -134,11 +135,11 @@ def _name_matches(host: str, names: list[str]) -> bool:
             # *.example.com matches a.example.com but not a.b.example.com
             if host.split(".", 1)[1] == name[2:]:
                 return True
-        # An IP certificate may be written either way round
+        # An IP certificate may be written either way round (IPv4 or IPv6)
         try:
-            if socket.inet_aton(name) == socket.inet_aton(host):
+            if ipaddress.ip_address(name) == ipaddress.ip_address(host):
                 return True
-        except OSError:
+        except ValueError:
             pass
     return False
 
@@ -146,7 +147,7 @@ def _name_matches(host: str, names: list[str]) -> bool:
 def open_tls(host: str, port: int, timeout: float, insecure: bool) -> tuple[ssl.SSLSocket, list[str]]:
     """Connect and complete the TLS handshake. Raises StepError on failure."""
     lines: list[str] = []
-    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx = ssl.create_default_context()
     if insecure:
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
@@ -253,8 +254,19 @@ def status_of(message: str) -> tuple[int, str]:
 
 def digest_response(method: str, uri: str, user: str, password: str,
                     chal: dict[str, str]) -> tuple[str, str, str, str, str]:
-    algo = chal.get("algorithm", "MD5").upper().replace("-", "")
-    hasher = hashlib.sha256 if algo == "SHA256" else hashlib.md5
+    raw_algo = chal.get("algorithm", "MD5").strip()
+    norm = raw_algo.upper().replace("-", "")
+    if norm == "MD5":
+        hasher = hashlib.md5
+        wire_algo = "MD5"
+    elif norm == "SHA256":
+        hasher = hashlib.sha256
+        wire_algo = "SHA-256"
+    elif norm == "SHA512256":
+        hasher = lambda b: hashlib.new("sha512_256", b)  # noqa: E731
+        wire_algo = "SHA-512-256"
+    else:
+        raise StepError(5, [f"x unsupported digest algorithm in challenge: {raw_algo!r}"])
     h = lambda s: hasher(s.encode("utf-8")).hexdigest()  # noqa: E731
 
     realm = chal.get("realm", "")
@@ -269,7 +281,7 @@ def digest_response(method: str, uri: str, user: str, password: str,
         response = h(f"{ha1}:{nonce}:{nc}:{cnonce}:{qop}:{ha2}")
     else:
         response = h(f"{ha1}:{nonce}:{ha2}")
-    return response, nc, cnonce, qop, algo
+    return response, nc, cnonce, qop, wire_algo
 
 
 def build_register(host: str, port: int, user: str, local_ip: str, local_port: int,

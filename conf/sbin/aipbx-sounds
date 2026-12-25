@@ -201,23 +201,135 @@ do_install() {
     if tar -tvf "$tmp/$PKG" 2>/dev/null | grep -q '^[^-d]'; then
         fail "Archive contains links or special files"
     fi
-    mkdir -p "$TARGET"
-    if [[ "$LANG_CODE" == tr ]]; then
-        # Formats the packages do not ship (a stale .g729 or .sln of the same
-        # prompt) go first, or Asterisk could still pick the old recording.
-        sed -n 's|^\./||; /\.[a-z0-9]*$/{ s/\.[a-z0-9]*$//; p }' "$tmp/list" | sort -u | while IFS= read -r base; do
-            rm -f "$TARGET/$base".{g729,sln,sln32,sln48,siren7,siren14,wav16}
-        done
-    fi
-    tar -xf "$tmp/$PKG" --no-same-owner --no-same-permissions -C "$TARGET" 2>>"$LOG_FILE" \
+    # Extract into a root-owned 0700 staging directory first, then copy into
+    # TARGET strictly via O_NOFOLLOW dir_fds with root:asterisk ownership so
+    # symlinks planted in asterisk/www-data writable parents can never escape.
+    local stage="$tmp/extract"
+    mkdir -m 0700 "$stage"
+    tar -xf "$tmp/$PKG" --no-same-owner --no-same-permissions -C "$stage" 2>>"$LOG_FILE" \
         || fail "Extraction failed"
     sed 's|^\./||' "$tmp/list" | grep -v '/$' | sort -u > "$tmp/manifest"
+    python3 -I - "$stage" "$TARGET" "$tmp/manifest" "$LANG_CODE" <<'PY' || fail "Safe sound pack installation failed"
+import errno, grp, os, shutil, stat, sys
+stage, target, manifest_path, lang_code = sys.argv[1:5]
+ast_gid = grp.getgrnam('asterisk').gr_gid
+
+def open_dir_chain(path, create=False):
+    parts = [p for p in os.path.normpath(path).split('/') if p]
+    fd = os.open('/', os.O_RDONLY | os.O_DIRECTORY)
+    for part in parts:
+        try:
+            nxt = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+        except FileNotFoundError:
+            if not create:
+                os.close(fd)
+                raise
+            os.mkdir(part, 0o755, dir_fd=fd)
+            nxt = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            os.fchown(nxt, 0, ast_gid)
+            os.fchmod(nxt, 0o755)
+        except OSError:
+            os.close(fd)
+            raise
+        os.close(fd)
+        fd = nxt
+    return fd
+
+def open_sub_dir(root_fd, rel_dir, create=False):
+    cur = root_fd
+    opened = []
+    try:
+        for part in [p for p in rel_dir.split('/') if p and p != '.']:
+            if part == '..':
+                raise ValueError('invalid path component')
+            try:
+                nxt = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=cur)
+            except FileNotFoundError:
+                if not create:
+                    raise
+                os.mkdir(part, 0o755, dir_fd=cur)
+                nxt = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=cur)
+                os.fchown(nxt, 0, ast_gid)
+                os.fchmod(nxt, 0o755)
+            opened.append(nxt)
+            cur = nxt
+        return cur, opened
+    except BaseException:
+        for d in reversed(opened):
+            os.close(d)
+        raise
+
+tgt_fd = open_dir_chain(target, create=True)
+try:
+    os.fchown(tgt_fd, 0, ast_gid)
+    os.fchmod(tgt_fd, 0o755)
+    stale_exts = ('g729', 'sln', 'sln32', 'sln48', 'siren7', 'siren14', 'wav16')
+    with open(manifest_path, encoding='utf-8') as mf:
+        rels = [line.strip() for line in mf if line.strip()]
+    if lang_code == 'tr':
+        bases = sorted({os.path.splitext(r)[0] for r in rels if '.' in os.path.basename(r)})
+        for base in bases:
+            rel_dir, name = os.path.dirname(base), os.path.basename(base)
+            try:
+                dfd, opened = open_sub_dir(tgt_fd, rel_dir, create=False)
+            except FileNotFoundError:
+                continue
+            try:
+                for ext in stale_exts:
+                    cand = f'{name}.{ext}'
+                    try:
+                        st = os.lstat(cand, dir_fd=dfd)
+                        if stat.S_ISREG(st.st_mode) or stat.S_ISLNK(st.st_mode):
+                            os.unlink(cand, dir_fd=dfd)
+                    except FileNotFoundError:
+                        pass
+            finally:
+                for d in reversed(opened):
+                    os.close(d)
+    for rel in rels:
+        if rel.startswith('/') or '..' in rel.split('/'):
+            raise ValueError(f'unsafe relative path: {rel}')
+        src_path = os.path.join(stage, rel)
+        st_src = os.lstat(src_path)
+        if not stat.S_ISREG(st_src.st_mode):
+            continue
+        rel_dir, fname = os.path.dirname(rel), os.path.basename(rel)
+        dfd, opened = open_sub_dir(tgt_fd, rel_dir, create=True)
+        try:
+            tmp_name = f'.{fname}.new'
+            try:
+                os.unlink(tmp_name, dir_fd=dfd)
+            except FileNotFoundError:
+                pass
+            dst_fd = os.open(tmp_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=dfd)
+            try:
+                with open(src_path, 'rb') as sfh, os.fdopen(dst_fd, 'wb') as dfh:
+                    shutil.copyfileobj(sfh, dfh)
+                    dfh.flush()
+                    os.fchown(dfh.fileno(), 0, ast_gid)
+                    os.fchmod(dfh.fileno(), 0o644)
+            except BaseException:
+                try:
+                    os.unlink(tmp_name, dir_fd=dfd)
+                except FileNotFoundError:
+                    pass
+                raise
+            try:
+                lst = os.lstat(fname, dir_fd=dfd)
+                if stat.S_ISLNK(lst.st_mode):
+                    raise ValueError(f'refusing symlink target file: {rel}')
+            except FileNotFoundError:
+                pass
+            os.replace(tmp_name, fname, src_dir_fd=dfd, dst_dir_fd=dfd)
+        finally:
+            for d in reversed(opened):
+                os.close(d)
+finally:
+    os.close(tgt_fd)
+PY
     chmod 644 "$tmp/manifest"
     [[ -L "$MANIFEST" ]] && rm -f "$MANIFEST"
     mv -f "$tmp/manifest" "$MANIFEST"
-    chown -R asterisk:asterisk "$TARGET"
-    find "$TARGET" -type d -exec chmod 755 {} +
-    find "$TARGET" -type f -exec chmod 644 {} +
 
     [[ "$KIND" == core ]] && link_language
 
@@ -242,24 +354,89 @@ do_remove() {
     log "===== Removing $KEY ====="
     status running "Removing $KEY"
 
-    # A file another installed pack also lists (same name and format) stays.
-    local others=()
-    for m in "$MANIFEST_DIR"/*.list; do
+    # A file another installed pack in the SAME target directory also lists stays.
+    local others=() pattern
+    if [[ "$KIND" == moh ]]; then
+        pattern="$MANIFEST_DIR/moh-${LANG_CODE}-*.list"
+    else
+        pattern="$MANIFEST_DIR/*-${LANG_CODE}-*.list"
+    fi
+    for m in $pattern; do
         [[ "$m" != "$MANIFEST" && -f "$m" ]] && others+=("$m")
     done
-    while IFS= read -r rel; do
-        [[ -z "$rel" || "$rel" == /* || "$rel" == *..* ]] && continue
-        if (( ${#others[@]} )) && grep -qxF -- "$rel" "${others[@]}" 2>/dev/null; then
-            continue
-        fi
-        rm -f -- "$TARGET/$rel"
-    done < "$MANIFEST"
-    find "$TARGET" -mindepth 1 -type d -empty -delete 2>/dev/null
+    python3 -I - "$TARGET" "$MANIFEST" "${others[@]}" <<'PY' || fail "Safe sound pack removal failed"
+import os, stat, sys
+target, manifest_path = sys.argv[1], sys.argv[2]
+keep = set()
+for other in sys.argv[3:]:
+    try:
+        with open(other, encoding='utf-8') as f:
+            for line in f:
+                s = line.strip()
+                if s:
+                    keep.add(s)
+    except OSError:
+        pass
 
+def open_dir_chain(path):
+    parts = [p for p in os.path.normpath(path).split('/') if p]
+    fd = os.open('/', os.O_RDONLY | os.O_DIRECTORY)
+    for part in parts:
+        nxt = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+        os.close(fd)
+        fd = nxt
+    return fd
+
+try:
+    tgt_fd = open_dir_chain(target)
+except FileNotFoundError:
+    sys.exit(0)
+try:
+    touched_dirs = set()
+    with open(manifest_path, encoding='utf-8') as mf:
+        for line in mf:
+            rel = line.strip()
+            if not rel or rel.startswith('/') or '..' in rel.split('/') or rel in keep:
+                continue
+            parts = [p for p in rel.split('/') if p and p != '.']
+            cur = tgt_fd
+            opened = []
+            try:
+                for p in parts[:-1]:
+                    nxt = os.open(p, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=cur)
+                    opened.append(nxt)
+                    cur = nxt
+                st = os.lstat(parts[-1], dir_fd=cur)
+                if stat.S_ISREG(st.st_mode):
+                    os.unlink(parts[-1], dir_fd=cur)
+                    if len(parts) > 1:
+                        touched_dirs.add(tuple(parts[:-1]))
+            except FileNotFoundError:
+                pass
+            finally:
+                for d in reversed(opened):
+                    os.close(d)
+    for dparts in sorted(touched_dirs, key=len, reverse=True):
+        cur = tgt_fd
+        opened = []
+        try:
+            for p in dparts[:-1]:
+                nxt = os.open(p, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=cur)
+                opened.append(nxt)
+                cur = nxt
+            os.rmdir(dparts[-1], dir_fd=cur)
+        except OSError:
+            pass
+        finally:
+            for d in reversed(opened):
+                os.close(d)
+finally:
+    os.close(tgt_fd)
+PY
     rm -f "$MANIFEST"
     db_write del "$KEY"
     [[ "$last_core" == true ]] && unlink_language
-    [[ -d "$TARGET" && -z "$(ls -A "$TARGET")" ]] && rmdir "$TARGET"
+    [[ -d "$TARGET" && ! -L "$TARGET" && -z "$(ls -A "$TARGET")" ]] && rmdir "$TARGET"
     log "===== Removed $KEY ====="
     status "done" "Removed: $KEY"
 }

@@ -1,5 +1,6 @@
 """Systemd unit control, WireGuard runtime lifecycle, and live VPN telemetry for aipbx-vpn."""
 
+import ipaddress
 import json
 import re
 import shutil
@@ -9,7 +10,7 @@ import subprocess
 import sys
 import time
 
-from profiles import RE_WG_KEY, Refused
+from profiles import RE_IFACE, RE_PEER_CN, RE_WG_KEY, Refused, valid_host, valid_port
 
 
 def unit(name):
@@ -38,18 +39,46 @@ def start_unit(name, changed, is_active_fn=None):
 
 
 def wg_up(iface, conf, addresses, routes, mtu=None, run_fn=None, read_file_fn=None):
+    if not isinstance(iface, str) or not RE_IFACE.fullmatch(iface):
+        raise Refused(f'Invalid WireGuard interface name: {str(iface)[:32]}')
+    clean_addrs = []
+    for a in addresses:
+        try:
+            clean_addrs.append(ipaddress.IPv4Interface(str(a)).with_prefixlen)
+        except ValueError as exc:
+            raise Refused(f'Invalid WireGuard interface address: {str(a)[:40]}') from exc
+    clean_routes = []
+    for r in routes:
+        try:
+            net = ipaddress.IPv4Network(str(r), strict=False)
+        except ValueError as exc:
+            raise Refused(f'Invalid WireGuard route: {str(r)[:40]}') from exc
+        if net.prefixlen < 8:
+            raise Refused(f'Refused overly broad WireGuard route: {net}')
+        clean_routes.append(str(net))
+    if mtu is not None:
+        if isinstance(mtu, bool) or not 576 <= int(mtu) <= 9000:
+            raise Refused('Invalid WireGuard MTU.')
     subprocess.run(['ip', 'link', 'del', iface], capture_output=True)
     run_fn(['ip', 'link', 'add', iface, 'type', 'wireguard'])
     # Through a pipe: the wg AppArmor profile lets it open files under /etc/wireguard only,
     # which the portal's sandbox cannot write, even as root.
     run_fn(['wg', 'setconf', iface, '/dev/stdin'], input_text=read_file_fn(conf))
-    for a in addresses:
+    for a in clean_addrs:
         run_fn(['ip', 'addr', 'add', a, 'dev', iface])
     if mtu:
         run_fn(['ip', 'link', 'set', iface, 'mtu', str(int(mtu))])
     run_fn(['ip', 'link', 'set', iface, 'up'])
-    for r in routes:
+    for r in clean_routes:
         run_fn(['ip', 'route', 'replace', r, 'dev', iface])
+
+
+def _is_ip_literal(value):
+    try:
+        ipaddress.ip_address(value)
+        return True
+    except ValueError:
+        return False
 
 
 def wg_stay(iface, peers=()):
@@ -63,8 +92,15 @@ def wg_stay(iface, peers=()):
     while True:
         time.sleep(120)
         for p in peers:
-            if p.get('host') and not re.match(r'^[0-9.]+$', p['host']):
-                subprocess.run(['wg', 'set', iface, 'peer', p['public'], 'endpoint', f'{p["host"]}:{int(p["port"])}'], capture_output=True)
+            host = p.get('host')
+            if host and not _is_ip_literal(host):
+                try:
+                    clean_host = valid_host(host)
+                    clean_port = valid_port(p['port'])
+                except Refused:
+                    continue
+                endpoint = f'[{clean_host}]:{clean_port}' if ':' in clean_host else f'{clean_host}:{clean_port}'
+                subprocess.run(['wg', 'set', iface, 'peer', p['public'], 'endpoint', endpoint], capture_output=True)
 
 
 def wg_dump(iface):
@@ -128,6 +164,8 @@ def caps():
 def ovpn_kick(cn, priv_fn):
     """A connection already up keeps its session until told otherwise. Over the management
     socket, so that only this device is cut off and the others stay in their calls."""
+    if not isinstance(cn, str) or not RE_PEER_CN.fullmatch(cn) or '..' in cn:
+        return
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
             s.settimeout(5)

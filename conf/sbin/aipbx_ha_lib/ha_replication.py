@@ -9,6 +9,8 @@ import os
 from pathlib import Path
 import pwd
 import re
+import secrets
+import shutil
 import signal
 import sqlite3
 import stat
@@ -60,8 +62,8 @@ def _export_astdb_json(astdb_path: Path) -> bytes:
     try:
         src.backup(mem)
         rows = mem.execute('SELECT key, value FROM astdb').fetchall()
-    except sqlite3.Error:
-        rows = []
+    except sqlite3.Error as exc:
+        raise HaError(f'Failed to export AstDB: {exc}') from exc
     finally:
         mem.close()
         src.close()
@@ -87,7 +89,7 @@ def _import_astdb_json(astdb_path: Path, raw_json: bytes, check_asterisk: bool =
         try:
             conn.execute('CREATE TABLE astdb (key VARCHAR(256), value VARCHAR(256), PRIMARY KEY(key))')
             conn.executemany(
-                'INSERT INTO astdb (key, value) VALUES (?, ?)',
+                'INSERT OR REPLACE INTO astdb (key, value) VALUES (?, ?)',
                 [(str(k)[:256], str(v)[:256]) for k, v in filtered.items()],
             )
             conn.commit()
@@ -107,37 +109,40 @@ def _dump_mariadb_gz(db_name: str, out_gz: Path) -> None:
     if not RE_DB_NAME.fullmatch(db_name):
         raise HaError(f'Invalid DB_NAME: {db_name}')
     env = {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'HOME': '/root', 'LC_ALL': 'C'}
-    proc = subprocess.Popen(
-        [
-            'mysqldump', '--single-transaction', '--routines', '--triggers',
-            '--events', '--hex-blob', '--databases', db_name,
-        ],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        env=env,
-        start_new_session=True,
-    )
-    tail = b''
-    try:
-        assert proc.stdout is not None
-        with gzip.open(out_gz, 'wb') as gz:
-            while True:
-                chunk = proc.stdout.read(1024 * 1024)
-                if not chunk:
-                    break
-                gz.write(chunk)
-                tail = (tail + chunk)[-4096:]
-        _, err_bytes = proc.communicate(timeout=3600)
-    except BaseException:
+    with tempfile.TemporaryFile() as err_tmp:
+        proc = subprocess.Popen(
+            [
+                'mysqldump', '--single-transaction', '--routines', '--triggers',
+                '--events', '--hex-blob', '--databases', '--', db_name,
+            ],
+            stdout=subprocess.PIPE,
+            stderr=err_tmp,
+            env=env,
+            start_new_session=True,
+        )
+        tail = b''
         try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        proc.wait()
-        raise
-    if proc.returncode != 0 or b'Dump completed' not in tail:
-        err = err_bytes.decode('utf-8', errors='replace').strip()[:300]
-        raise HaError(f'mysqldump failed: {err or "incomplete dump"}')
+            assert proc.stdout is not None
+            with gzip.open(out_gz, 'wb') as gz:
+                while True:
+                    chunk = proc.stdout.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    gz.write(chunk)
+                    tail = (tail + chunk)[-4096:]
+            proc.stdout.close()
+            proc.wait(timeout=3600)
+        except BaseException:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.wait()
+            raise
+        if proc.returncode != 0 or b'Dump completed' not in tail:
+            err_tmp.seek(0)
+            err = err_tmp.read(1024).decode('utf-8', errors='replace').strip()[:300]
+            raise HaError(f'mysqldump failed: {err or "incomplete dump"}')
 
 
 def _validate_dump_gz(dump_gz: Path) -> None:
@@ -167,6 +172,44 @@ def _strip_sql_definers(line: bytes) -> bytes:
     return line
 
 
+def _stream_sql_into_mysql(db_name: str, dump_gz: Path, cnf_path: Path | None) -> None:
+    env = {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'HOME': '/root', 'LC_ALL': 'C'}
+    cmd = ['mysql']
+    if cnf_path is not None:
+        cmd.append(f'--defaults-extra-file={cnf_path}')
+    cmd.extend(['--binary-mode', '--one-database', '--', db_name])
+    with tempfile.TemporaryFile() as err_tmp:
+        proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=err_tmp,
+            env=env,
+            start_new_session=True,
+        )
+        try:
+            assert proc.stdin is not None
+            with gzip.open(dump_gz, 'rb') as gz:
+                for line in gz:
+                    cleaned = _strip_sql_definers(line) if cnf_path is not None else line
+                    if cleaned:
+                        proc.stdin.write(cleaned)
+            proc.stdin.flush()
+            proc.stdin.close()
+            proc.wait(timeout=3600)
+        except BaseException:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.wait()
+            raise
+        if proc.returncode != 0:
+            err_tmp.seek(0)
+            err = err_tmp.read(1024).decode('utf-8', errors='replace').strip()[:400]
+            raise HaError(f'Database restore failed: {err or f"exit {proc.returncode}"}')
+
+
 def _restore_mariadb_gz(paths: HaPaths, dump_gz: Path) -> None:
     db_name = read_env_value(paths.env_file, 'DB_NAME', 'asterisk')
     if not RE_DB_NAME.fullmatch(db_name):
@@ -179,59 +222,64 @@ def _restore_mariadb_gz(paths: HaPaths, dump_gz: Path) -> None:
     if not RE_DB_USER.fullmatch(user) or user.lower() in RESERVED_DB_USERS:
         raise HaError('Invalid or reserved migrator database user')
 
-    _run(
-        [
-            'mysql', '-e',
-            f'DROP DATABASE IF EXISTS `{db_name}`; CREATE DATABASE `{db_name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci',
-        ],
-        check=True,
-        timeout=120,
-    )
+    # Save a local safety snapshot before dropping standby DB so an interrupted sync can recover.
+    safety_gz = paths.private_dir / '.ha-pre-sync-db.sql.gz'
+    has_safety = False
+    try:
+        pre_check = _run(['mysql', '-N', '--', db_name, '-e', 'SELECT COUNT(*) FROM sys_users'], check=False, timeout=20)
+        if pre_check.returncode == 0 and re.fullmatch(r'[1-9][0-9]*', pre_check.stdout.decode('utf-8', errors='replace').strip()):
+            _dump_mariadb_gz(db_name, safety_gz)
+            has_safety = True
+    except Exception:
+        safety_gz.unlink(missing_ok=True)
+        has_safety = False
+
+    atomic_write_bytes(paths.db_dirty_file, f'sync_started={os.getpid()}\n'.encode('utf-8'), mode=0o600)
 
     cnf_fd, cnf_name = tempfile.mkstemp(prefix='.ha-mycnf-', dir=paths.private_dir)
     os.close(cnf_fd)
     cnf_path = Path(cnf_name)
     try:
+        _run(
+            [
+                'mysql', '-e',
+                f'DROP DATABASE IF EXISTS `{db_name}`; CREATE DATABASE `{db_name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci',
+            ],
+            check=True,
+            timeout=120,
+        )
+
         esc_user = user.replace('\\', '\\\\').replace('"', '\\"')
         esc_pass = password.replace('\\', '\\\\').replace('"', '\\"')
         atomic_write_bytes(cnf_path, f'[client]\nuser="{esc_user}"\npassword="{esc_pass}"\n'.encode('utf-8'), mode=0o600)
 
-        env = {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'HOME': '/root', 'LC_ALL': 'C'}
-        proc = subprocess.Popen(
-            ['mysql', f'--defaults-extra-file={cnf_path}', '--binary-mode', '--one-database', db_name],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            env=env,
-            start_new_session=True,
-        )
-        try:
-            assert proc.stdin is not None
-            with gzip.open(dump_gz, 'rb') as gz:
-                for line in gz:
-                    cleaned = _strip_sql_definers(line)
-                    if cleaned:
-                        proc.stdin.write(cleaned)
-            proc.stdin.flush()
-            proc.stdin.close()
-            _, err_bytes = proc.communicate(timeout=3600)
-        except BaseException:
+        _stream_sql_into_mysql(db_name, dump_gz, cnf_path)
+
+        check = _run(['mysql', '-N', '--', db_name, '-e', 'SELECT COUNT(*) FROM sys_users'], check=True, timeout=30)
+        count_str = check.stdout.decode('utf-8', errors='replace').strip()
+        if not re.fullmatch(r'[1-9][0-9]*', count_str):
+            raise HaError('Restored database failed sys_users verification')
+
+        paths.db_dirty_file.unlink(missing_ok=True)
+    except BaseException:
+        if has_safety and safety_gz.is_file():
             try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
+                _run(
+                    [
+                        'mysql', '-e',
+                        f'DROP DATABASE IF EXISTS `{db_name}`; CREATE DATABASE `{db_name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci',
+                    ],
+                    check=True,
+                    timeout=120,
+                )
+                _stream_sql_into_mysql(db_name, safety_gz, None)
+                paths.db_dirty_file.unlink(missing_ok=True)
+            except Exception:
                 pass
-            proc.wait()
-            raise
-        if proc.returncode != 0:
-            err = err_bytes.decode('utf-8', errors='replace').strip()[:400]
-            raise HaError(f'Database restore failed: {err or f"exit {proc.returncode}"}')
+        raise
     finally:
         cnf_path.unlink(missing_ok=True)
-
-    check = _run(['mysql', '-N', db_name, '-e', 'SELECT COUNT(*) FROM sys_users'], check=True, timeout=30)
-    count_str = check.stdout.decode('utf-8', errors='replace').strip()
-    if not re.fullmatch(r'[1-9][0-9]*', count_str):
-        raise HaError('Restored database failed sys_users verification')
+        safety_gz.unlink(missing_ok=True)
 
 
 def _build_config_tar(paths: HaPaths, out_tgz: Path, sync_media: bool) -> dict[str, str]:
@@ -284,37 +332,118 @@ def _build_config_tar(paths: HaPaths, out_tgz: Path, sync_media: bool) -> dict[s
     return manifest
 
 
-def _extract_tar_member(tar: tarfile.TarFile, member: tarfile.TarInfo, dest_path: Path) -> None:
+def _ha_member_policy(path: str, member_mode: int) -> tuple[int, int, int, int]:
+    """Deterministic (uid, gid, file_mode, dir_mode) per HA root; never trusts untrusted tar uid/gid."""
+    ast_uid, ast_gid = _asterisk_ids()
+    www_uid, www_gid = _www_data_ids()
+    root = _tar_root_of(path)
+    safe_mode = member_mode & 0o755
+    if path == 'var/lib/aipbx/settings.key':
+        return www_uid, www_gid, 0o600, 0o750
+    if root == 'etc/asterisk':
+        if path == 'etc/asterisk/keys' or path.startswith('etc/asterisk/keys/'):
+            return 0, ast_gid, 0o640, 0o750
+        return ast_uid, ast_gid, 0o640, 0o750
+    if root == 'etc/letsencrypt':
+        base = os.path.basename(path)
+        if 'privkey' in base or path.startswith('etc/letsencrypt/accounts/'):
+            fmode = 0o600
+        else:
+            fmode = (safe_mode & 0o644) or 0o644
+        return 0, 0, fmode, 0o755
+    if root == 'etc/ssl/aipbx':
+        return 0, 0, (0o600 if path.endswith('.key') else 0o644), 0o755
+    if root == 'etc/aipbx':
+        return 0, www_gid, 0o640, 0o750
+    if root == 'var/lib/aipbx/plugins':
+        return 0, www_gid, ((safe_mode & 0o750) or 0o640), 0o750
+    if root == 'var/lib/aipbx-vpn':
+        return 0, 0, 0o600, 0o700
+    if root == 'var/www/html/assets/images/brand':
+        return www_uid, www_gid, 0o644, 0o755
+    if root in (
+        'var/lib/asterisk/sounds/custom',
+        'var/lib/asterisk/moh/custom',
+        'var/spool/asterisk/monitor',
+        'var/spool/asterisk/voicemail',
+    ):
+        return ast_uid, ast_gid, 0o640, 0o750
+    if root in ('var/www/faxes', 'var/lib/aipbx/chat_files', 'var/lib/aipbx/tts'):
+        return www_uid, www_gid, 0o640, 0o750
+    return 0, 0, 0o640, 0o750
+
+
+def _extract_tar_member(
+    tar: tarfile.TarFile,
+    member: tarfile.TarInfo,
+    dest_path: Path,
+    *,
+    uid: int | None = None,
+    gid: int | None = None,
+    file_mode: int | None = None,
+    dir_mode: int | None = None,
+) -> None:
     if dest_path.parent.is_symlink():
         raise HaError(f'Refused extracting over symlink parent: {dest_path.parent}')
-    dest_path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
-    if member.isdir():
-        if dest_path.is_symlink():
-            raise HaError(f'Refused extracting directory over symlink: {dest_path}')
-        dest_path.mkdir(mode=member.mode & 0o777 or 0o755, parents=True, exist_ok=True)
-        return
-    if member.issym():
-        if dest_path.exists() or dest_path.is_symlink():
-            dest_path.unlink()
-        os.symlink(member.linkname, dest_path)
-        return
-    if member.isfile():
-        src = tar.extractfile(member)
-        if src is None:
+    dmode = dir_mode if dir_mode is not None else ((member.mode & 0o755) or 0o755)
+    fmode = file_mode if file_mode is not None else ((member.mode & 0o644) or 0o640)
+    dest_path.parent.mkdir(mode=dmode, parents=True, exist_ok=True)
+    parent_fd = os.open(dest_path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    leaf = dest_path.name
+    try:
+        if member.isdir():
+            try:
+                st = os.stat(leaf, dir_fd=parent_fd, follow_symlinks=False)
+                if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+                    raise HaError(f'Refused extracting directory over symlink: {dest_path}')
+            except FileNotFoundError:
+                os.mkdir(leaf, dmode, dir_fd=parent_fd)
+            dfd = os.open(leaf, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd)
+            try:
+                if os.geteuid() == 0 and (uid is not None or gid is not None):
+                    os.fchown(dfd, 0 if uid is None else uid, os.getegid() if gid is None else gid)
+                os.fchmod(dfd, dmode)
+            finally:
+                os.close(dfd)
             return
-        data = src.read()
-        uid = None
-        gid = None
-        if os.geteuid() == 0:
+        if member.issym():
             try:
-                uid = pwd.getpwnam(member.uname).pw_uid if member.uname else member.uid
-            except KeyError:
-                uid = member.uid
+                st = os.stat(leaf, dir_fd=parent_fd, follow_symlinks=False)
+                if stat.S_ISDIR(st.st_mode):
+                    raise HaError(f'Refused replacing directory with symlink: {dest_path}')
+                os.unlink(leaf, dir_fd=parent_fd)
+            except FileNotFoundError:
+                pass
+            os.symlink(member.linkname, leaf, dir_fd=parent_fd)
+            return
+        if member.isfile():
             try:
-                gid = grp.getgrnam(member.gname).gr_gid if member.gname else member.gid
-            except KeyError:
-                gid = member.gid
-        atomic_write_bytes(dest_path, data, mode=(member.mode & 0o777) or 0o644, uid=uid, gid=gid)
+                st = os.stat(leaf, dir_fd=parent_fd, follow_symlinks=False)
+                if stat.S_ISLNK(st.st_mode) or stat.S_ISDIR(st.st_mode):
+                    raise HaError(f'Refused extracting file over symlink or directory: {dest_path}')
+            except FileNotFoundError:
+                pass
+            src = tar.extractfile(member)
+            if src is None:
+                return
+            tmp = f'.{leaf}.{secrets.token_hex(8)}'
+            tfd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=parent_fd)
+            try:
+                with src, os.fdopen(tfd, 'wb') as out:
+                    shutil.copyfileobj(src, out, 1024 * 1024)
+                    out.flush()
+                    os.fsync(out.fileno())
+                    if os.geteuid() == 0:
+                        os.fchown(out.fileno(), 0 if uid is None else uid, os.getegid() if gid is None else gid)
+                    os.fchmod(out.fileno(), fmode)
+                os.replace(tmp, leaf, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
+            finally:
+                try:
+                    os.unlink(tmp, dir_fd=parent_fd)
+                except FileNotFoundError:
+                    pass
+    finally:
+        os.close(parent_fd)
 
 
 def _extract_config_tar(paths: HaPaths, tar_path: Path, *, path_cls=Path) -> None:
@@ -337,6 +466,8 @@ def _extract_config_tar(paths: HaPaths, tar_path: Path, *, path_cls=Path) -> Non
                 atomic_write_bytes(paths.env_file, merged.encode('utf-8'), mode=0o640, gid=ast_gid)
                 continue
 
+            uid, gid, fmode, dmode = _ha_member_policy(path, member.mode)
+
             if path == 'var/www/html/assets/images/brand' or path.startswith('var/www/html/assets/images/brand/'):
                 rel = path[len('var/www/html/assets/images/brand'):].lstrip('/')
                 dest = brand_real / rel if rel else brand_real
@@ -346,21 +477,13 @@ def _extract_config_tar(paths: HaPaths, tar_path: Path, *, path_cls=Path) -> Non
                         raise HaError(f'Refused path escaping brand directory: {path}')
                 elif not (dest_parent_real == brand_base or str(dest_parent_real).startswith(str(brand_base) + os.sep)):
                     raise HaError(f'Refused path escaping brand directory: {path}')
-                _extract_tar_member(tar, member, dest)
-                if os.geteuid() == 0 and os.path.lexists(dest) and not dest.is_symlink():
-                    w_uid, w_gid = _www_data_ids()
-                    os.lchown(dest, w_uid, w_gid)
+                _extract_tar_member(tar, member, dest, uid=uid, gid=gid, file_mode=fmode, dir_mode=dmode)
                 continue
 
             if path == 'var/lib/aipbx/settings.key':
                 if not member.isfile():
                     continue
-                _extract_tar_member(tar, member, paths.settings_key_path)
-                if paths.settings_key_path.is_file() and not paths.settings_key_path.is_symlink():
-                    w_uid, w_gid = _www_data_ids()
-                    if os.geteuid() == 0:
-                        os.lchown(paths.settings_key_path, w_uid, w_gid)
-                    os.chmod(paths.settings_key_path, 0o600)
+                _extract_tar_member(tar, member, paths.settings_key_path, uid=uid, gid=gid, file_mode=0o600, dir_mode=0o750)
                 continue
 
             if member.isdir() and _tar_root_of(path) is None:
@@ -385,11 +508,4 @@ def _extract_config_tar(paths: HaPaths, tar_path: Path, *, path_cls=Path) -> Non
                 if cur.is_symlink():
                     raise HaError(f'Refused symlink ancestor in extraction path: {cur}')
 
-            _extract_tar_member(tar, member, dest)
-            if member.isfile() and path.startswith('etc/letsencrypt/'):
-                try:
-                    st = dest.lstat()
-                    if not stat.S_ISLNK(st.st_mode) and stat.S_ISREG(st.st_mode):
-                        os.chmod(dest, stat.S_IMODE(st.st_mode) & ~0o111)
-                except OSError:
-                    pass
+            _extract_tar_member(tar, member, dest, uid=uid, gid=gid, file_mode=fmode, dir_mode=dmode)

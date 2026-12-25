@@ -2,6 +2,7 @@
 """Root-only regression checks for a disposable installed PBX."""
 import os
 from pathlib import Path
+import pwd
 import subprocess
 import tempfile
 
@@ -28,6 +29,8 @@ def web(code, *args):
 def main():
     if os.geteuid() != 0 or os.environ.get('AIPBX_E2E') != '1':
         raise RuntimeError('Use root and AIPBX_E2E=1 only on a disposable installation')
+    www = pwd.getpwnam('www-data')
+    www_uid, www_gid = www.pw_uid, www.pw_gid
     check(run([HELPER, 'prepare']).returncode == 0, 'protected state initialization succeeds')
     check(ROOT.stat().st_uid == 0 and ROOT.stat().st_mode & 0o777 == 0o750,
           'state namespace belongs to root with mode 0750')
@@ -64,7 +67,7 @@ def main():
             old.unlink(missing_ok=True)
             if previous is not None:
                 old.write_bytes(previous)
-                os.chown(old, 33, 33)
+                os.chown(old, www_uid, www_gid)
             if previous_keep is not None:
                 run([HELPER, 'keep', previous_keep.decode().strip()])
             else:
@@ -81,14 +84,14 @@ def main():
                   'snapshot rejects an intermediate directory symlink')
             stage.unlink()
             stage.mkdir(mode=0o700)
-            os.chown(stage, 33, 33)
+            os.chown(stage, www_uid, www_gid)
             leaf = stage / 'cert.pem'
             leaf.symlink_to(canary)
             check(run([HELPER, 'snapshot', 'cert', str(work / 'copied')]).returncode != 0,
                   'snapshot rejects a leaf symlink')
             leaf.unlink()
             leaf.write_bytes(b'bounded upload fixture')
-            os.chown(leaf, 33, 33)
+            os.chown(leaf, www_uid, www_gid)
             check(run([HELPER, 'snapshot', 'cert', str(work / 'copied')]).returncode == 0
                   and (work / 'copied').read_bytes() == leaf.read_bytes(),
                   'snapshot accepts a regular portal-owned upload')
@@ -99,7 +102,7 @@ def main():
                   'snapshot rejects oversized input')
             leaf.unlink()
             os.mkfifo(leaf)
-            os.chown(leaf, 33, 33)
+            os.chown(leaf, www_uid, www_gid)
             check(run([HELPER, 'snapshot', 'cert', str(work / 'fifo')]).returncode != 0,
                   'snapshot refuses a FIFO without blocking')
             leaf.unlink()

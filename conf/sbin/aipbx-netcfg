@@ -19,7 +19,7 @@ the networks listed for it go through that router.
 The work runs in its own systemd units: the portal's Apache sandbox keeps /etc read-only,
 and the network may go away under the request that asked for this.
 """
-import grp, ipaddress, json, os, re, shutil, socket, stat, subprocess, sys, tempfile, time, zlib
+import contextlib, fcntl, grp, ipaddress, json, os, re, shutil, socket, stat, subprocess, sys, tempfile, time, zlib
 
 NETPLAN = '/etc/netplan'
 STATE_DIR = '/var/lib/aipbx-system/netcfg'
@@ -32,10 +32,34 @@ REVERT_UNIT = 'aipbx-netcfg-revert'
 CONFIRM_SECONDS = 180
 VIRTUAL = ('veth', 'docker', 'lxd', 'incus', 'br-', 'virbr', 'tun', 'tap', 'wg', 'aipbx', 'p2p')
 COTURN_CONF = '/etc/turnserver.conf'
+NETCFG_LOCK = '/run/aipbx-netcfg.lock'
+COTURN_LOCK = '/run/aipbx-coturn-conf.lock'
 
 
 class Refused(Exception):
     pass
+
+
+def _runtime_lock_path(path):
+    if os.geteuid() == 0:
+        return path
+    return os.path.join(tempfile.gettempdir(), f"{os.path.basename(path)}-{os.getuid()}")
+
+
+@contextlib.contextmanager
+def file_lock(path):
+    target = _runtime_lock_path(path)
+    fd = os.open(target, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, 'rb') as lock:
+        info = os.fstat(lock.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_nlink != 1:
+            raise Refused(f'Unsafe lock file: {target}')
+        os.fchmod(lock.fileno(), 0o600)
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
 
 
 def run(args, check=False):
@@ -48,7 +72,13 @@ def run(args, check=False):
 # ---------------------------------------------------------------- checks (no root needed)
 
 def valid_iface(name):
-    return re.fullmatch(r'[A-Za-z0-9_.:-]{1,15}', name or '') is not None
+    if not isinstance(name, str) or not name or name == 'lo' or '..' in name:
+        return False
+    return re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.:-]{0,14}\Z', name) is not None
+
+
+def iface_exists(name):
+    return valid_iface(name) and os.path.isdir(f'/sys/class/net/{name}')
 
 
 def check_static(address, gateway, dns):
@@ -241,10 +271,33 @@ def load_state():
 
 def save_state(state):
     os.makedirs(STATE_DIR, mode=0o750, exist_ok=True)
-    tmp = STATE + '.tmp'
-    with open(tmp, 'w', encoding='utf-8') as f:
-        json.dump(state, f)
-    os.replace(tmp, STATE)
+    fd, tmp = tempfile.mkstemp(prefix='.state.', dir=STATE_DIR)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            os.fchmod(f.fileno(), 0o600)
+            json.dump(state, f)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, STATE)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def atomic_write_yaml(path, data):
+    import yaml
+    directory = os.path.dirname(path) or '.'
+    fd, tmp = tempfile.mkstemp(prefix='.netcfg.', dir=directory)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            os.fchmod(f.fileno(), 0o600)
+            yaml.safe_dump(data, f, default_flow_style=False, sort_keys=False)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
 
 
 def link_dns(name):
@@ -308,8 +361,8 @@ def cmd_apply(args):
     iface, mode = a.get('iface', ''), a.get('mode', '')
     if not valid_iface(iface) or mode not in ('dhcp', 'static'):
         raise Refused('Choose an interface and dhcp or static.')
-    if load_state().get('state') == 'pending':
-        raise Refused('An address change is waiting to be confirmed.')
+    if not iface_exists(iface):
+        raise Refused('Interface does not exist.')
     is_default = a.get('default', '1') == '1'
     extra = [f"default={'1' if is_default else '0'}"]
     cidr = ''
@@ -317,20 +370,29 @@ def cmd_apply(args):
         cidr, gw, dns = check_static(a.get('address', ''), a.get('gateway', ''), a.get('dns', ''))
         nets = check_nets(a.get('nets', ''), gw)
         extra += [f'address={cidr}', f'gateway={gw}', 'dns=' + ','.join(dns), 'nets=' + ','.join(nets)]
-    old_ip = ''
-    for link in ip_json('-4', 'addr', 'show', iface):
-        for info in link.get('addr_info', []):
-            if info.get('local'):
-                old_ip = info['local']
+    with file_lock(NETCFG_LOCK):
+        prev_state = load_state()
+        if prev_state.get('state') == 'pending':
+            raise Refused('An address change is waiting to be confirmed.')
+        old_ip = ''
+        for link in ip_json('-4', 'addr', 'show', iface):
+            for info in link.get('addr_info', []):
+                if info.get('local'):
+                    old_ip = info['local']
+                    break
+            if old_ip:
                 break
-        if old_ip:
-            break
-    # Record pending state synchronously so the immediate portal response never races do-apply.
-    save_state({'state': 'pending', 'iface': iface, 'mode': mode, 'address': cidr,
-                'old_ip': old_ip, 'new_ip': cidr.split('/')[0] if cidr else '',
-                'deadline': time.time() + CONFIRM_SECONDS})
-    run(['systemctl', 'reset-failed', APPLY_UNIT, REVERT_UNIT])
-    unit(APPLY_UNIT, 'do-apply', f'iface={iface}', f'mode={mode}', *extra)
+        how = backend(iface)
+        # Record pending state synchronously so the immediate portal response never races do-apply.
+        save_state({'state': 'pending', 'iface': iface, 'mode': mode, 'backend': how, 'address': cidr,
+                    'old_ip': old_ip, 'new_ip': cidr.split('/')[0] if cidr else '',
+                    'deadline': time.time() + CONFIRM_SECONDS})
+        try:
+            run(['systemctl', 'reset-failed', APPLY_UNIT, REVERT_UNIT])
+            unit(APPLY_UNIT, 'do-apply', f'iface={iface}', f'mode={mode}', *extra)
+        except Exception:
+            save_state(prev_state)
+            raise
 
 
 def nm_uuid(iface):
@@ -382,9 +444,28 @@ def cur_rules(iface):
     return rules
 
 
+def _route_needs_onlink(route, restored_nets):
+    flags = route.get('flags') or ()
+    if isinstance(flags, (list, tuple, set)) and 'onlink' in flags:
+        return True
+    if not restored_nets:
+        return False
+    try:
+        gw = ipaddress.IPv4Address(route.get('gateway', ''))
+    except ValueError:
+        return False
+    return not any(gw in net for net in restored_nets)
+
+
 def live_restore(b):
     iface = b['iface']
     t = str(table_of(iface))
+    restored_nets = []
+    for cidr in b.get('addresses', []):
+        try:
+            restored_nets.append(ipaddress.IPv4Interface(cidr).network)
+        except ValueError:
+            pass
     run(['ip', '-4', 'addr', 'flush', 'dev', iface])
     for r in cur_rules(iface):
         run(['ip', 'rule', 'del', 'from', r, 'table', t])
@@ -392,9 +473,16 @@ def live_restore(b):
     for cidr in b['addresses']:
         run(['ip', 'addr', 'add', cidr, 'dev', iface])
     for r in b['routes']:
-        run(['ip', 'route', 'replace', r['dst'], 'via', r['gateway'], 'dev', iface])
+        cmd = ['ip', 'route', 'replace', r['dst'], 'via', r['gateway'], 'dev', iface]
+        if _route_needs_onlink(r, restored_nets):
+            cmd.append('onlink')
+        run(cmd)
     for r in b.get('table_routes', []):
-        run(['ip', 'route', 'replace', r['dst'], 'via', r['gateway'], 'dev', iface, 'table', t])
+        cmd = ['ip', 'route', 'replace', r['dst'], 'via', r['gateway'], 'dev', iface]
+        if _route_needs_onlink(r, restored_nets):
+            cmd.append('onlink')
+        cmd += ['table', t]
+        run(cmd)
     for old_r in b.get('rules', []):
         run(['ip', 'rule', 'add', 'from', old_r, 'table', t])
     if 'dns' in b and shutil.which('resolvectl'):
@@ -418,7 +506,7 @@ def do_apply_live(a, iface, mode, is_default, old_ip):
         'rules': old_rules,
         'dns': live_dns(iface),
     }
-    save_state({'state': 'pending', 'iface': iface, 'mode': mode, 'address': cidr, 'live_backup': backup,
+    save_state({'state': 'pending', 'iface': iface, 'mode': mode, 'backend': 'live', 'address': cidr, 'live_backup': backup,
                 'old_ip': old_ip, 'new_ip': ip, 'deadline': time.time() + CONFIRM_SECONDS})
     unit(REVERT_UNIT, 'do-revert', delay=CONFIRM_SECONDS)
     for r in old_rules:
@@ -485,7 +573,7 @@ def do_apply_nm(a, iface, mode, is_default, old_ip):
                 routes = ', '.join(x for x in (values['ipv4.routes'], own) if x)
                 settings += ['ipv4.gateway', '', 'ipv4.routes', routes, 'ipv4.routing-rules', f'priority {t} from {first}/32 table {t}']
             changes.append((other_uuid, settings))
-    save_state({'state': 'pending', 'iface': iface, 'mode': mode, 'address': a.get('address', ''), 'nm_backup': backup,
+    save_state({'state': 'pending', 'iface': iface, 'mode': mode, 'backend': 'nm', 'address': a.get('address', ''), 'nm_backup': backup,
                 'old_ip': old_ip, 'new_ip': a.get('address', '').split('/')[0], 'deadline': time.time() + CONFIRM_SECONDS})
     unit(REVERT_UNIT, 'do-revert', delay=CONFIRM_SECONDS)
     for u, settings in changes:
@@ -502,63 +590,63 @@ def do_apply_nm(a, iface, mode, is_default, old_ip):
 def cmd_do_apply(args):
     import yaml
     a = dict(x.split('=', 1) for x in args if '=' in x)
-    iface, mode = a['iface'], a['mode']
-    before = [x for link in ip_json('-4', 'addr', 'show', iface) for x in link.get('addr_info', [])]
-    old_ip = before[0]['local'] if before else ''
-    is_default = a.get('default', '1') == '1'
-    how = backend(iface)
-    if how == 'nm':
-        do_apply_nm(a, iface, mode, is_default, old_ip)
-        return
-    if how == 'live':
-        do_apply_live(a, iface, mode, is_default, old_ip)
-        return
-    found = files_with(iface)
-    # netplan merges its files and the last one wins.
-    path = os.path.join(NETPLAN, found[-1] if found else f'60-aipbx-{iface}.yaml')
-    shutil.rmtree(BACKUP, ignore_errors=True)
-    os.makedirs(BACKUP, mode=0o700)
-    for n in os.listdir(NETPLAN):
-        if n.endswith('.yaml'):
-            shutil.copy2(os.path.join(NETPLAN, n), os.path.join(BACKUP, n))
-    if found:
-        with open(path, encoding='utf-8') as f:
-            cfg = yaml.safe_load(f)
-    else:
-        cfg = {'network': {'version': 2, 'ethernets': {iface: {}}}}
-    dns = [d for d in a.get('dns', '').split(',') if d]
-    nets = [n for n in a.get('nets', '').split(',') if n]
-    edit_config(cfg, iface, mode, a.get('address', ''), a.get('gateway', ''), dns, is_default, nets)
-    with open(path, 'w', encoding='utf-8') as f:
-        yaml.safe_dump(cfg, f, default_flow_style=False, sort_keys=False)
-    os.chmod(path, 0o600)
-    if is_default and (a.get('gateway') or mode == 'dhcp'):
-        # One default gateway: the card that had it keeps its router for its own traffic.
-        holder = next((r.get('dev', '') for r in ip_json('-4', 'route', 'show', 'default')), '')
-        for n in sorted(os.listdir(NETPLAN)):
-            if not n.endswith('.yaml'):
-                continue
-            other_path = os.path.join(NETPLAN, n)
-            with open(other_path, encoding='utf-8') as f:
-                other = yaml.safe_load(f) or {}
-            changed = False
-            for name, eth in ((other.get('network') or {}).get('ethernets') or {}).items():
-                # A DHCP card that does not hold it keeps what its server gives it.
-                if name != iface and isinstance(eth, dict) and (eth.get('dhcp4') is not True or name == holder) and demote_default(eth, name):
-                    changed = True
-            if changed:
-                with open(other_path, 'w', encoding='utf-8') as f:
-                    yaml.safe_dump(other, f, default_flow_style=False, sort_keys=False)
-    if run(['netplan', 'generate']).returncode != 0:
-        restore_backup()
-        save_state({'state': 'failed', 'error': 'netplan refused the new configuration'})
-        return
-    new_ip = a.get('address', '').split('/')[0]
-    save_state({'state': 'pending', 'iface': iface, 'mode': mode, 'address': a.get('address', ''),
-                'old_ip': old_ip, 'new_ip': new_ip, 'deadline': time.time() + CONFIRM_SECONDS})
-    # The timer first: from here on the server may be unreachable.
-    unit(REVERT_UNIT, 'do-revert', delay=CONFIRM_SECONDS)
-    run(['netplan', 'apply'])
+    iface, mode = a.get('iface', ''), a.get('mode', '')
+    if not iface_exists(iface) or mode not in ('dhcp', 'static'):
+        raise Refused('Invalid interface or mode.')
+    with file_lock(NETCFG_LOCK):
+        before = [x for link in ip_json('-4', 'addr', 'show', iface) for x in link.get('addr_info', [])]
+        old_ip = before[0]['local'] if before else ''
+        is_default = a.get('default', '1') == '1'
+        how = backend(iface)
+        if how == 'nm':
+            do_apply_nm(a, iface, mode, is_default, old_ip)
+            return
+        if how == 'live':
+            do_apply_live(a, iface, mode, is_default, old_ip)
+            return
+        found = files_with(iface)
+        # netplan merges its files and the last one wins.
+        path = os.path.join(NETPLAN, found[-1] if found else f'60-aipbx-{iface}.yaml')
+        shutil.rmtree(BACKUP, ignore_errors=True)
+        os.makedirs(BACKUP, mode=0o700)
+        for n in os.listdir(NETPLAN):
+            if n.endswith('.yaml'):
+                shutil.copy2(os.path.join(NETPLAN, n), os.path.join(BACKUP, n))
+        if found:
+            with open(path, encoding='utf-8') as f:
+                cfg = yaml.safe_load(f)
+        else:
+            cfg = {'network': {'version': 2, 'ethernets': {iface: {}}}}
+        dns = [d for d in a.get('dns', '').split(',') if d]
+        nets = [n for n in a.get('nets', '').split(',') if n]
+        edit_config(cfg, iface, mode, a.get('address', ''), a.get('gateway', ''), dns, is_default, nets)
+        atomic_write_yaml(path, cfg)
+        if is_default and (a.get('gateway') or mode == 'dhcp'):
+            # One default gateway: the card that had it keeps its router for its own traffic.
+            holder = next((r.get('dev', '') for r in ip_json('-4', 'route', 'show', 'default')), '')
+            for n in sorted(os.listdir(NETPLAN)):
+                if not n.endswith('.yaml'):
+                    continue
+                other_path = os.path.join(NETPLAN, n)
+                with open(other_path, encoding='utf-8') as f:
+                    other = yaml.safe_load(f) or {}
+                changed = False
+                for name, eth in ((other.get('network') or {}).get('ethernets') or {}).items():
+                    # A DHCP card that does not hold it keeps what its server gives it.
+                    if name != iface and isinstance(eth, dict) and (eth.get('dhcp4') is not True or name == holder) and demote_default(eth, name):
+                        changed = True
+                if changed:
+                    atomic_write_yaml(other_path, other)
+        if run(['netplan', 'generate']).returncode != 0:
+            restore_backup()
+            save_state({'state': 'failed', 'error': 'netplan refused the new configuration'})
+            return
+        new_ip = a.get('address', '').split('/')[0]
+        save_state({'state': 'pending', 'iface': iface, 'mode': mode, 'backend': 'netplan', 'address': a.get('address', ''),
+                    'old_ip': old_ip, 'new_ip': new_ip, 'deadline': time.time() + CONFIRM_SECONDS})
+        # The timer first: from here on the server may be unreachable.
+        unit(REVERT_UNIT, 'do-revert', delay=CONFIRM_SECONDS)
+        run(['netplan', 'apply'])
 
 
 def stop_timer():
@@ -566,15 +654,16 @@ def stop_timer():
 
 
 def cmd_confirm(_args):
-    if load_state().get('state') != 'pending':
-        raise Refused('No address change is waiting.')
-    # Stop the rollback timer and finalize state synchronously (no IP drop happens here)
-    # so the portal immediately sees 'confirmed' without racing a background unit.
-    stop_timer()
-    cmd_do_confirm([])
+    with file_lock(NETCFG_LOCK):
+        if load_state().get('state') != 'pending':
+            raise Refused('No address change is waiting.')
+        # Stop the rollback timer and finalize state synchronously (no IP drop happens here)
+        # so the portal immediately sees 'confirmed' without racing a background unit.
+        stop_timer()
+        _finalize_confirm()
 
 
-def cmd_do_confirm(_args):
+def _finalize_confirm():
     state = load_state()
     if os.path.isdir('/etc/cloud/cloud.cfg.d') and os.path.isdir(BACKUP) and '50-cloud-init.yaml' in os.listdir(BACKUP):
         # Otherwise cloud-init writes its own network file back at a reboot.
@@ -585,6 +674,11 @@ def cmd_do_confirm(_args):
     if refresh_coturn():
         # Nothing to wait for: the address of this server has just changed anyway.
         run(['systemctl', 'try-restart', 'coturn'])
+
+
+def cmd_do_confirm(_args):
+    with file_lock(NETCFG_LOCK):
+        _finalize_confirm()
 
 
 def coturn_conf(text, ips, route_ip, public_ips=()):
@@ -647,50 +741,51 @@ def resolve_public_peer_ips(values, resolver=None):
 
 def refresh_coturn():
     """Returns True when the addresses in coturn's configuration changed."""
-    try:
-        fd = os.open(COTURN_CONF, os.O_RDONLY | os.O_NOFOLLOW)
-    except FileNotFoundError:
-        return False
-    except OSError as e:
-        raise Refused('Cannot safely open coturn configuration') from e
-    try:
-        with os.fdopen(fd, encoding='utf-8') as f:
-            gid = grp.getgrnam('turnserver').gr_gid
-            info = os.fstat(f.fileno())
-            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-                raise Refused('Unsafe coturn configuration')
-            # Repair permissions even on a no-op refresh or while no IP is up.
-            os.fchmod(f.fileno(), 0o600)
-            os.fchown(f.fileno(), 0, gid)
-            os.fchmod(f.fileno(), 0o640)
-            text = f.read()
-    except (OSError, KeyError) as e:
-        raise Refused('Cannot secure coturn configuration') from e
-    ips = run(['hostname', '-I']).stdout.split()
-    route = re.search(r'\bsrc (\S+)', run(['ip', '-4', 'route', 'get', '1.1.1.1']).stdout or '')
-    if not ips:
-        return False
-    nat = run(['mysql', '-N', '-B', 'asterisk', '-e',
-               "SELECT setting_value FROM sys_settings WHERE setting_key IN ('pjsip_external_ip','pjsip_external_media_ip') ORDER BY setting_key"])
-    if nat.returncode != 0:
-        return False  # Keep the installed allowlist while MariaDB is unavailable.
-    public_ips = resolve_public_peer_ips(nat.stdout.splitlines())
-    new = coturn_conf(text, ips, route.group(1) if route else ips[0], public_ips)
-    if new == text:
-        return False
-    fd, path = tempfile.mkstemp(prefix='turnserver.conf.', dir=os.path.dirname(COTURN_CONF))
-    try:
-        with os.fdopen(fd, 'w', encoding='utf-8') as f:
-            os.fchown(f.fileno(), 0, gid)
-            os.fchmod(f.fileno(), 0o640)
-            f.write(new)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(path, COTURN_CONF)
-    finally:
-        if os.path.exists(path):
-            os.unlink(path)
-    return True
+    with file_lock(COTURN_LOCK):
+        try:
+            fd = os.open(COTURN_CONF, os.O_RDONLY | os.O_NOFOLLOW)
+        except FileNotFoundError:
+            return False
+        except OSError as e:
+            raise Refused('Cannot safely open coturn configuration') from e
+        try:
+            with os.fdopen(fd, encoding='utf-8') as f:
+                gid = grp.getgrnam('turnserver').gr_gid
+                info = os.fstat(f.fileno())
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                    raise Refused('Unsafe coturn configuration')
+                # Repair permissions even on a no-op refresh or while no IP is up.
+                os.fchmod(f.fileno(), 0o600)
+                os.fchown(f.fileno(), 0, gid)
+                os.fchmod(f.fileno(), 0o640)
+                text = f.read()
+        except (OSError, KeyError) as e:
+            raise Refused('Cannot secure coturn configuration') from e
+        ips = run(['hostname', '-I']).stdout.split()
+        route = re.search(r'\bsrc (\S+)', run(['ip', '-4', 'route', 'get', '1.1.1.1']).stdout or '')
+        if not ips:
+            return False
+        nat = run(['mysql', '-N', '-B', 'asterisk', '-e',
+                   "SELECT setting_value FROM sys_settings WHERE setting_key IN ('pjsip_external_ip','pjsip_external_media_ip') ORDER BY setting_key"])
+        if nat.returncode != 0:
+            return False  # Keep the installed allowlist while MariaDB is unavailable.
+        public_ips = resolve_public_peer_ips(nat.stdout.splitlines())
+        new = coturn_conf(text, ips, route.group(1) if route else ips[0], public_ips)
+        if new == text:
+            return False
+        fd, path = tempfile.mkstemp(prefix='turnserver.conf.', dir=os.path.dirname(COTURN_CONF))
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                os.fchown(f.fileno(), 0, gid)
+                os.fchmod(f.fileno(), 0o640)
+                f.write(new)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(path, COTURN_CONF)
+        finally:
+            if os.path.exists(path):
+                os.unlink(path)
+        return True
 
 
 def cmd_coturn_addresses(_args):
@@ -705,25 +800,39 @@ def cmd_coturn_sync(_args):
 
 
 def cmd_revert(_args):
-    if load_state().get('state') != 'pending':
-        raise Refused('No address change is waiting.')
-    stop_timer()
-    unit(APPLY_UNIT + '-end', 'do-revert')
+    with file_lock(NETCFG_LOCK):
+        if load_state().get('state') != 'pending':
+            raise Refused('No address change is waiting.')
+        stop_timer()
+        unit(APPLY_UNIT + '-end', 'do-revert')
 
 
 def cmd_do_revert(_args):
-    state = load_state()
-    if state.get('state') != 'pending':
-        return
-    if state.get('nm_backup'):
-        nm_restore(state['nm_backup'])
-    elif state.get('live_backup'):
-        live_restore(state['live_backup'])
-    else:
-        restore_backup()
-        run(['netplan', 'apply'])
-    shutil.rmtree(BACKUP, ignore_errors=True)
-    save_state({'state': 'reverted', 'old_ip': state.get('old_ip', ''), 'at': time.time()})
+    with file_lock(NETCFG_LOCK):
+        state = load_state()
+        if state.get('state') != 'pending':
+            return
+        how = state.get('backend')
+        if how == 'nm':
+            if state.get('nm_backup'):
+                nm_restore(state['nm_backup'])
+        elif how == 'live':
+            if state.get('live_backup'):
+                live_restore(state['live_backup'])
+        elif how == 'netplan':
+            if os.path.isdir(BACKUP):
+                restore_backup()
+                run(['netplan', 'apply'])
+        else:
+            if state.get('nm_backup'):
+                nm_restore(state['nm_backup'])
+            elif state.get('live_backup'):
+                live_restore(state['live_backup'])
+            elif os.path.isdir(BACKUP):
+                restore_backup()
+                run(['netplan', 'apply'])
+        shutil.rmtree(BACKUP, ignore_errors=True)
+        save_state({'state': 'reverted', 'old_ip': state.get('old_ip', ''), 'at': time.time()})
 
 
 def cmd_boot_check(_args):

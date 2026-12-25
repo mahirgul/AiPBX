@@ -1,6 +1,9 @@
 {{- if eq (empty .Values.disk.imageURL) (empty .Values.disk.sourcePVC.name) }}
 {{- fail "Configure exactly one disk source: disk.imageURL or disk.sourcePVC.name" }}
 {{- end }}
+{{- if and .Values.disk.imageURL (not (hasPrefix "https://" .Values.disk.imageURL)) }}
+{{- fail "disk.imageURL must use https://" }}
+{{- end }}
 apiVersion: kubevirt.io/v1
 kind: VirtualMachine
 metadata:
@@ -45,7 +48,11 @@ spec:
           requests:
             cpu: {{ .Values.resources.cpu | quote }}
             memory: {{ .Values.resources.memory | quote }}
+          limits:
+            cpu: {{ .Values.resources.cpu | quote }}
+            memory: {{ .Values.resources.memory | quote }}
         devices:
+          rng: {}
           disks:
             - name: root
               disk:

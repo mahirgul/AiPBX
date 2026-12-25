@@ -89,6 +89,44 @@ class MaskTest(unittest.TestCase):
             with self.assertRaises(diag.Refused):
                 diag.main(argv)
 
+    def test_extended_tokens_pins_urls_escaped_json_and_inline_headers_masked(self):
+        ai_hex = 'a1b2c3d4' * 8
+        jwt_tok = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMDAxIiwiZXhwIjoxOTk5OTk5fQ.sigValue12345678'
+        text = (
+            f'System(/usr/local/bin/ai_request.php 9 1111-2222 {ai_hex} >/dev/null 2>&1 &)\n'
+            '1001 => 48291,Alice,alice@example.com\n'
+            'same => n,Set(CONF_PIN=987654)\n'
+            'tskey-auth-k1234567890abcdef-secret\n'
+            'AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ\n'
+            'sk-proj-1234567890abcdefghijklmnop\n'
+            'AIzaSyDaGmWKa4JsXZ-HjGw7ISLn_3namBGewQe\n'
+            'AKIAIOSFODNN7EXAMPLE\n'
+            'ghp_1234567890abcdefghij1234567890ab\n'
+            f'token_seen {jwt_tok}\n'
+            'https://admin:MyS3cretPass@pbx.example.com/hook\n'
+            '{"nested":"{\\"password\\":\\"EscSecret!\\",\\"api_token\\":\\"EscTok!\\"}"}\n'
+            'wg peer PresharedKey=SecretWgPskValue PrivateKey=SecretWgPrivValue\n'
+            'req hdr X-Api-Key: InlineApiKey999 ok\n'
+        )
+        out = diag.mask(text)
+        for secret in (
+            ai_hex, '48291', '987654', 'k1234567890abcdef', 'QQQQQQQQQQQQQQQQQQ',
+            'sk-proj-1234567890', 'AIzaSyDaGmWKa4JsXZ', 'AKIAIOSFODNN7EXAMPLE',
+            'ghp_1234567890', 'sigValue12345678', 'MyS3cretPass',
+            'EscSecret!', 'EscTok!', 'SecretWgPskValue', 'SecretWgPrivValue', 'InlineApiKey999',
+        ):
+            self.assertNotIn(secret, out, f'secret leaked: {secret}')
+        self.assertIn('1001 => ***,Alice', out)
+        self.assertIn('https://admin:***@pbx.example.com/hook', out)
+
+    def test_mask_pcap_packet_rejects_bad_ihl_and_overflow(self):
+        # IPv4 with IHL=3 (<5) must return None instead of corrupting header
+        bad_ihl = bytes([0x43]) + b'\x00' * 30
+        self.assertIsNone(diag.mask_pcap_packet(bad_ihl))
+        # Huge payload overflowing uint16 length must return None instead of struct.error
+        huge = bytes([0x45]) + b'\x00' * 27 + (b'A' * 65540)
+        self.assertIsNone(diag.mask_pcap_packet(huge))
+
 
 
 class CaptureSliceTest(unittest.TestCase):

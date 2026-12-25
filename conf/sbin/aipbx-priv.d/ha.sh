@@ -27,7 +27,7 @@ priv_ha() {
                 die "an HA operation is already running"
             fi
         done
-        if [[ -e /run/aipbx-ha.lock ]] && ! flock -n /run/aipbx-ha.lock true 2>/dev/null; then
+        if ! priv_lock_check /run/aipbx-ha.lock; then
             die "an HA operation is already running"
         fi
     }
@@ -74,8 +74,8 @@ priv_ha() {
                     die "an update is already running"
                 fi
             done
-            if ! flock -n /run/aipbx-update.lock true 2>/dev/null \
-               || ! flock -n /run/aipbx-auto-update.lock true 2>/dev/null; then
+            if ! priv_lock_check /run/aipbx-update.lock \
+               || ! priv_lock_check /run/aipbx-auto-update.lock; then
                 die "an update is already running"
             fi
             systemctl reset-failed aipbx-ha-install-keepalived.service >/dev/null 2>&1 || true

@@ -92,16 +92,20 @@ class LogPathsTest(unittest.TestCase):
             self.prepare()
 
     def test_legacy_named_and_default_acls_are_removed(self):
-        entries = [(1, 7, 0xffffffff), (2, 7, 65534), (4, 0, 0xffffffff),
-                   (16, 7, 0xffffffff), (32, 0, 0xffffffff)]
-        acl = struct.pack('<I', 2) + b''.join(struct.pack('<HHI', *entry) for entry in entries)
-        try:
-            os.setxattr(self.directory, 'system.posix_acl_access', acl)
-            os.setxattr(self.directory, 'system.posix_acl_default', acl)
-        except OSError as error:
-            if error.errno == errno.ENOTSUP:
-                self.skipTest('filesystem has no POSIX ACL support')
-            raise
+        for target_uid in (65534, os.getuid()):
+            entries = [(1, 7, 0xffffffff), (2, 7, target_uid), (4, 0, 0xffffffff),
+                       (16, 7, 0xffffffff), (32, 0, 0xffffffff)]
+            acl = struct.pack('<I', 2) + b''.join(struct.pack('<HHI', *entry) for entry in entries)
+            try:
+                os.setxattr(self.directory, 'system.posix_acl_access', acl)
+                os.setxattr(self.directory, 'system.posix_acl_default', acl)
+                break
+            except OSError as error:
+                if error.errno == errno.EINVAL and target_uid == 65534:
+                    continue
+                if error.errno == errno.ENOTSUP:
+                    self.skipTest('filesystem has no POSIX ACL support')
+                raise
         self.prepare()
         for name in ('system.posix_acl_access', 'system.posix_acl_default'):
             with self.assertRaises(OSError) as caught:

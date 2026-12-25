@@ -48,7 +48,9 @@ MODE=update; TARGET=""; ASSUME_YES=false; ALLOW_CALLS=false; WAIT_CALLS=false
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --check) MODE=check ;;
-        --to) TARGET="${2:-}"; shift ;;
+        --to)
+            [[ $# -ge 2 && -n "${2:-}" && "${2:-}" != -* ]] || { echo "--to requires a release tag" >&2; exit 64; }
+            TARGET="$2"; shift ;;
         --yes|-y) ASSUME_YES=true ;;
         --allow-calls) ALLOW_CALLS=true ;;
         --wait-calls) WAIT_CALLS=true ;;
@@ -66,9 +68,30 @@ done
 mkdir -p "$STATE_DIR" "$BACKUP_ROOT"
 chmod 700 "$BACKUP_ROOT"
 
+open_private_lock() {
+    local fd="$1" lock_path="$2"
+    [[ ! -L "$lock_path" ]] || { echo "Refusing symlink lock: $lock_path" >&2; return 1; }
+    local old_umask
+    old_umask="$(umask)"
+    umask 077
+    eval "exec ${fd}>\"\$lock_path\""
+    umask "$old_umask"
+    chmod 0600 "$lock_path" 2>/dev/null || true
+}
+
 if [[ "${MODE:-}" != check ]]; then
-    exec 9>/run/aipbx-update.lock
+    open_private_lock 9 /run/aipbx-update.lock || exit 1
     flock -n 9 || { echo "Another AiPBX or OS update is already running" >&2; exit 1; }
+else
+    open_private_lock 8 /run/aipbx-update-check.lock || exit 1
+    flock -w 30 8 || { echo "Another release check is already running" >&2; exit 1; }
+    if [[ "${AIPBX_UPDATE_SELF_CHECK:-0}" != 1 ]]; then
+        open_private_lock 9 /run/aipbx-update.lock || exit 1
+        if ! flock -n 9; then
+            echo "An AiPBX update is currently in progress; skipping release fetch."
+            exit 0
+        fi
+    fi
 fi
 
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" | tee -a "$LOG_FILE"; }
@@ -395,12 +418,53 @@ rollback() {
     fi
     log "Database restored from backup"
     status running "Rolling back: restoring configuration"
-    cp -p "$BACKUP_DIR/ai-pbx.env" /etc/ai-pbx.env || rollback_failed "environment restore"
-    for archive in etc-asterisk custom-plugins; do
-        if [[ -s "$BACKUP_DIR/$archive.tgz" ]]; then
-            tar xzf "$BACKUP_DIR/$archive.tgz" -C / 2>>"$LOG_FILE" || rollback_failed "$archive restore"
+    local tmp_env
+    tmp_env="$(mktemp /etc/.ai-pbx.env.XXXXXX)" || rollback_failed "environment temp file"
+    if ! (umask 077 && cp -p "$BACKUP_DIR/ai-pbx.env" "$tmp_env" && chmod 0640 "$tmp_env" && chown root:www-data "$tmp_env" && mv -f "$tmp_env" /etc/ai-pbx.env); then
+        rm -f "$tmp_env"
+        rollback_failed "environment restore"
+    fi
+    if [[ -s "$BACKUP_DIR/etc-asterisk.tgz" ]]; then
+        tar xzf "$BACKUP_DIR/etc-asterisk.tgz" -C / 2>>"$LOG_FILE" || rollback_failed "etc-asterisk restore"
+    fi
+    if [[ -s "$BACKUP_DIR/custom-plugins.tgz" ]]; then
+        local plug_stage
+        plug_stage="$(mktemp -d /var/lib/aipbx-system/private/.rollback-plugins.XXXXXX)" || rollback_failed "custom-plugins staging"
+        chmod 0700 "$plug_stage"
+        if ! python3 - "$BACKUP_DIR/custom-plugins.tgz" "$plug_stage" 2>>"$LOG_FILE" <<'PY'
+import os, shutil, stat, sys, tarfile
+
+archive, stage = sys.argv[1], sys.argv[2]
+with tarfile.open(archive, 'r:gz') as tf:
+    for m in tf.getmembers():
+        norm = os.path.normpath(m.name).lstrip('/')
+        if norm != 'var/lib/aipbx/plugins' and not norm.startswith('var/lib/aipbx/plugins/'):
+            raise RuntimeError(f'unexpected member: {m.name}')
+        if m.issym() or m.islnk() or m.isdev():
+            raise RuntimeError(f'unsafe member type: {m.name}')
+        rel = os.path.relpath(norm, 'var/lib/aipbx/plugins')
+        dst = os.path.join(stage, rel) if rel != '.' else stage
+        if m.isdir():
+            os.makedirs(dst, mode=0o750, exist_ok=True)
+        elif m.isfile():
+            os.makedirs(os.path.dirname(dst), mode=0o750, exist_ok=True)
+            with tf.extractfile(m) as src, open(dst, 'wb') as out:
+                shutil.copyfileobj(src, out, 65536)
+            os.chmod(dst, m.mode & 0o640)
+PY
+        then
+            rm -rf "$plug_stage"
+            rollback_failed "custom-plugins restore"
         fi
-    done
+        if [[ -L /var/lib/aipbx/plugins ]]; then
+            rm -f /var/lib/aipbx/plugins
+        else
+            rm -rf /var/lib/aipbx/plugins
+        fi
+        mv -f "$plug_stage" /var/lib/aipbx/plugins || { rm -rf "$plug_stage"; rollback_failed "custom-plugins swap"; }
+        chown -R root:www-data /var/lib/aipbx/plugins 2>>"$LOG_FILE" || true
+        chmod 0750 /var/lib/aipbx/plugins 2>>"$LOG_FILE" || true
+    fi
     status running "Rolling back: reapplying previous release"
     bash "$INSTALL_DIR/install.sh" --upgrade >>"$LOG_FILE" 2>&1 || rollback_failed "previous release reapply"
     aipbx_sync_runtime "$INSTALL_DIR" || rollback_failed "previous PBX configuration sync"
@@ -408,7 +472,7 @@ rollback() {
     update_verify || rollback_failed "runtime verification"
     log "===== Rolled back to $CURRENT ($1) ====="
     status rolled_back "$1"
-    /bin/bash "${AIPBX_UPDATE_REEXEC:-$0}" --check >/dev/null 2>&1 || true
+    AIPBX_UPDATE_SELF_CHECK=1 /bin/bash "${AIPBX_UPDATE_REEXEC:-$0}" --check 9>&- >/dev/null 2>&1 || true
     exit 1
 }
 
@@ -476,7 +540,7 @@ HAND_NOTE=""
 [[ ${#HAND_FILES[@]} -gt 0 ]] && HAND_NOTE=", files changed by hand: $HAND_KEPT kept, $HAND_REPLACED replaced"
 status "done" "Updated: $CURRENT → $TARGET$HAND_NOTE$SMOKE_NOTE"
 # Refresh the portal's "update available" information.
-/bin/bash "${AIPBX_UPDATE_REEXEC:-$0}" --check >/dev/null 2>&1 || true
+AIPBX_UPDATE_SELF_CHECK=1 /bin/bash "${AIPBX_UPDATE_REEXEC:-$0}" --check 9>&- >/dev/null 2>&1 || true
 echo "AiPBX updated to $TARGET. Backup: $BACKUP_DIR"
 
 # Continue from the bridge release to the requested one with the bridge's own

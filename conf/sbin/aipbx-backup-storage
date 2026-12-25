@@ -562,8 +562,14 @@ def pull_snapshot(cfg, name, work):
     folder.mkdir()
     with restic_repository(cfg, work) as (arguments, environment):
         for file in ('db.sql.gz', 'config.tgz', 'version'):
-            with (folder / file).open('wb') as out:
-                run('restic', [*arguments, 'dump', name, str(PRIVATE / 'restic-input' / file)], output=out, environment=environment)
+            target = folder / file
+            try:
+                with target.open('wb') as out:
+                    run('restic', [*arguments, 'dump', name, str(PRIVATE / 'restic-input' / file)], output=out, environment=environment)
+            except BackupError:
+                target.unlink(missing_ok=True)
+                if file != 'version':
+                    raise
     bundle = work / 'restore.tar.gz'
     run('tar', ['-czf', bundle, '-C', work, folder.name])
     return restore_archive(bundle)
@@ -602,7 +608,15 @@ def main(args):
     with temporary() as work:
         if operation == 'configure' and not params:
             data = json.loads(sys.stdin.buffer.read(65537))
-            with open('/run/aipbx-restore.lock', 'a') as restore_lock, open('/run/aipbx-backup.lock', 'a') as backup_lock:
+            rfd = os.open('/run/aipbx-restore.lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+            try:
+                bfd = os.open('/run/aipbx-backup.lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+            except BaseException:
+                os.close(rfd)
+                raise
+            with os.fdopen(rfd, 'rb') as restore_lock, os.fdopen(bfd, 'rb') as backup_lock:
+                os.fchmod(restore_lock.fileno(), 0o600)
+                os.fchmod(backup_lock.fileno(), 0o600)
                 try:
                     fcntl.flock(restore_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                     fcntl.flock(backup_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

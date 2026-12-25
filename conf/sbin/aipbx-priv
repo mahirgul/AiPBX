@@ -32,6 +32,18 @@ RE_EMAIL='^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}$'
 
 match() { [[ "$1" =~ $2 ]] || die "invalid value: $1"; }
 
+# Check whether a root-owned lock file is currently free without ever creating
+# a world-readable (0644) lock file that unprivileged users could flock read-only.
+priv_lock_check() {
+    local lock_file="$1"
+    [ ! -L "$lock_file" ] || die "unsafe lock path: $lock_file"
+    if [ -e "$lock_file" ]; then
+        chmod 0600 "$lock_file" 2>/dev/null || true
+        flock -n "$lock_file" true 2>/dev/null || return 1
+    fi
+    return 0
+}
+
 # Optional last argument: only "--permanent" is accepted.
 permanent_flag() {
     case "${1:-}" in

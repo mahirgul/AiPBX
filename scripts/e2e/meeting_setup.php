@@ -1,7 +1,11 @@
 <?php
 // Creates or removes the video meeting scripts/e2e/meeting_call.mjs joins. Run as root on the
-// installed machine: php meeting_setup.php create   prints the meeting's token
-//                    php meeting_setup.php clean
+// installed machine: AIPBX_E2E=1 php meeting_setup.php create   prints the meeting's token
+//                    AIPBX_E2E=1 php meeting_setup.php clean
+if (PHP_SAPI !== 'cli' || getenv('AIPBX_E2E') !== '1') {
+    fwrite(STDERR, "Run from CLI with AIPBX_E2E=1 on a disposable installation only\n");
+    exit(1);
+}
 $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 $_SERVER['HTTP_HOST'] = 'localhost';
 $web = getenv('AIPBX_WEB') ?: '/var/www/html';
