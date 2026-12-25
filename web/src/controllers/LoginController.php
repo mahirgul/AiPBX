@@ -16,8 +16,17 @@ class LoginController extends BaseController
 {
     public static function index(): void
     {
+        if (isset($_GET['signed_out'])) {
+            AuthReturnTo::clear();
+        } elseif (isset($_GET['return_to']) && is_string($_GET['return_to'])) {
+            AuthReturnTo::capture($_GET['return_to']);
+        } elseif (static::isPost() && isset($_POST['return_to']) && is_string($_POST['return_to']) && AuthReturnTo::peek() === null) {
+            AuthReturnTo::capture($_POST['return_to']);
+        }
+
         $client_ip = function_exists('getClientIP') ? getClientIP() : ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
         $error = '';
+        $session_expired = !static::isPost() && (($_GET['timeout'] ?? '') === '1');
         if (isset($_GET['recovery'])) {
             if (checkBruteForceLockout($client_ip, 'sso_recovery')) {
                 $error = t('mobile_api.too_many_attempts');
@@ -37,6 +46,7 @@ class LoginController extends BaseController
             }
             static::renderAuthPage('login/sso_only', [
                 'error' => $error,
+                'session_expired' => $session_expired && $error === '',
                 'sso_url' => SsoOnlyService::loginUrl(),
             ] + self::brandVars(), ['title' => t('login.page_title')]);
             return;
@@ -73,9 +83,12 @@ class LoginController extends BaseController
         $oidcPublicSettings = $oidcLoginEnabled ? OidcAuthService::getPublicSettings() : [];
         $samlLoginEnabled = SamlAuthService::isEnabled();
         $samlPublicSettings = $samlLoginEnabled ? SamlAuthService::getPublicSettings() : [];
+        $return_to = AuthReturnTo::peek() ?? '';
 
         static::renderAuthPage('login/index', [
             'error' => $error,
+            'session_expired' => $session_expired && $error === '',
+            'return_to' => $return_to,
             'num1' => $num1,
             'num2' => $num2,
             'csrf_token' => $csrf_token,

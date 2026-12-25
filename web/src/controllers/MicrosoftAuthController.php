@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../core/BaseController.php';
+require_once __DIR__ . '/../core/AuthReturnTo.php';
 require_once __DIR__ . '/../services/MicrosoftAuthService.php';
 require_once __DIR__ . '/../services/GoogleAuthService.php';
 require_once __DIR__ . '/../services/SsoOnlyService.php';
@@ -15,6 +16,9 @@ class MicrosoftAuthController extends BaseController
             notify(t('microsoft.err_disabled'), 'warning');
             static::redirect('/login');
             return;
+        }
+        if (isset($_GET['return_to']) && is_string($_GET['return_to'])) {
+            AuthReturnTo::capture($_GET['return_to']);
         }
         if (session_status() === PHP_SESSION_ACTIVE) {
             session_regenerate_id(true);

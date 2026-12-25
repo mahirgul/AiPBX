@@ -5,6 +5,7 @@
  */
 
 require_once __DIR__ . '/../core/BaseController.php';
+require_once __DIR__ . '/../core/AuthReturnTo.php';
 require_once __DIR__ . '/../services/GoogleAuthService.php';
 require_once __DIR__ . '/../services/SsoOnlyService.php';
 
@@ -22,6 +23,9 @@ class GoogleAuthController extends BaseController
         }
 
         $isMobile = !empty($_GET['mobile']) || (isset($_GET['platform']) && in_array($_GET['platform'], ['android', 'ios']));
+        if (!$isMobile && isset($_GET['return_to']) && is_string($_GET['return_to'])) {
+            AuthReturnTo::capture($_GET['return_to']);
+        }
         // A new session id re-sends the session cookie with the current
         // attributes (SameSite=Lax): a cookie the browser got while it was
         // still Strict would otherwise be withheld on Google's redirect back (#9).

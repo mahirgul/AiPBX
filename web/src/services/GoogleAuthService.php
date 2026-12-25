@@ -5,6 +5,7 @@
  */
 
 require_once dirname(__DIR__) . '/secret_box.php';
+require_once dirname(__DIR__) . '/core/AuthReturnTo.php';
 
 class GoogleAuthService
 {
@@ -443,7 +444,7 @@ class GoogleAuthService
             writeAuditLog('security', 'sys_users', (string)$user['id'], "User '{$user['username']}' signed in with {$provider} ({$user['email']}).", strtolower($provider) . '_login', (int)$user['id']);
         }
 
-        return roleHomePath($user['role']);
+        return AuthReturnTo::consume(roleHomePath($user['role']), $user);
     }
 
     /**

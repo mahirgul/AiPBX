@@ -1824,6 +1824,7 @@ return [
     'login.submit_tooltip' => 'Giriş Yap',
     'login.mobile_app_desc' => 'Dahilinizi cep telefonunuzdan kullanmak için Android uygulamasını indirin.',
     'login.csrf_error' => 'Güvenlik doğrulaması (CSRF) başarısız! Lütfen sayfayı yenileyip tekrar deneyin.',
+    'login.session_expired' => 'Oturumunuzun süresi doldu. Devam etmek için lütfen tekrar giriş yapın.',
     'force_reset.page_title' => 'Şifre Sıfırlama Gerekli',
     'force_reset.heading' => 'Şifre Sıfırlama Gerekli',
     'force_reset.sent_prefix' => 'Sıfırlama bağlantısı',

@@ -1824,6 +1824,7 @@ return [
     'login.submit_tooltip' => '登录',
     'login.mobile_app_desc' => '下载 Android 应用以在移动设备上使用您的 PBX 分机。',
     'login.csrf_error' => '安全验证（CSRF）失败！请刷新页面后重试。',
+    'login.session_expired' => '您的会话已过期，请重新登录以继续。',
     'force_reset.page_title' => '需要重置密码',
     'force_reset.heading' => '需要重置密码',
     'force_reset.sent_prefix' => '重置链接已发送至',

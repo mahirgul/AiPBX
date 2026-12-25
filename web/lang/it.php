@@ -1824,6 +1824,7 @@ return [
     'login.submit_tooltip' => 'Accedi',
     'login.mobile_app_desc' => 'Scarichi l\'app Android per usare il Suo interno del PBX dal dispositivo mobile.',
     'login.csrf_error' => 'Verifica di sicurezza (CSRF) non riuscita! Aggiorni la pagina e riprovi.',
+    'login.session_expired' => 'La tua sessione è scaduta. Accedi nuovamente per continuare.',
     'force_reset.page_title' => 'Reimpostazione password obbligatoria',
     'force_reset.heading' => 'Reimpostazione password obbligatoria',
     'force_reset.sent_prefix' => 'È stato inviato un link di reimpostazione a',
