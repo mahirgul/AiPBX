@@ -366,6 +366,7 @@ CONTACTS;
         $affected = '1:22.5.2~dfsg+~cs6.15.60671435-1';
         $this->assertTrue(HealthChecks::isAffectedUbuntuPlcPackage($affected));
         $this->assertTrue(HealthChecks::isAffectedUbuntuPlcPackage($affected . "\n"));
+        $this->assertFalse(HealthChecks::isAffectedUbuntuPlcPackage('1:22.5.2~dfsg+~cs6.15.60671435-1ubuntu0~aipbx1'));
         $this->assertFalse(HealthChecks::isAffectedUbuntuPlcPackage('1:22.5.2~dfsg+~cs6.15.60671435-1ubuntu0.1'));
         $this->assertFalse(HealthChecks::isAffectedUbuntuPlcPackage('1:22.8.0~dfsg+~cs6.15.60671435-1'));
         $this->assertFalse(HealthChecks::isAffectedUbuntuPlcPackage(''));

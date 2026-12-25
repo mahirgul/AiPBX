@@ -521,7 +521,8 @@ install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-restore" /usr/loca
 install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-readdress" /usr/local/sbin/aipbx-readdress
 # Asterisk sound packs (Sounds page); the portal calls it through aipbx-priv.
 install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-sounds" /usr/local/sbin/aipbx-sounds
-# G.729 and Opus codec helpers + post-apt reconcile hook. The Asterisk step uses them after the service is up.
+# G.729, Opus, and Ubuntu 26.04 Asterisk PLC patch helpers + post-apt reconcile hook.
+install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-asterisk-plc" /usr/local/sbin/aipbx-asterisk-plc
 install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-codec-g729" /usr/local/sbin/aipbx-codec-g729
 install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-codec-opus" /usr/local/sbin/aipbx-codec-opus
 install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-codec-reconcile" /usr/local/sbin/aipbx-codec-reconcile

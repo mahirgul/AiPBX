@@ -419,6 +419,18 @@ $nrconf{override_rc}{qr(^asterisk\.service$)} = 0;
 NR
 fi
 
+# Apply the Ed25519-signed Ubuntu 26.04 Asterisk PLC patch package (Debian #1151451 /
+# LP#2053070) on fresh installs or upgrades that already permit an Asterisk restart.
+# No-op on patched hosts, non-Ubuntu-26.04 hosts, or once Ubuntu ships an official SRU.
+if [[ -x /usr/local/sbin/aipbx-asterisk-plc ]] \
+    && (! is_upgrade || [[ "${AIPBX_ASTERISK_RESTART:-yes}" != no ]]); then
+    if APT_LOCK_WAIT="$APT_LOCK_WAIT" /usr/local/sbin/aipbx-asterisk-plc install --allow-calls; then
+        ok "Asterisk PLC package status: $(/usr/local/sbin/aipbx-asterisk-plc status 2>/dev/null || echo ok)"
+    else
+        warn "Ubuntu 26.04 Asterisk PLC fix could not be applied automatically. Manual install: sudo aipbx-asterisk-plc install"
+    fi
+fi
+
 # A restart can fail although Asterisk comes up a moment later through the
 # unit's Restart=on-failure (seen once on an update: the new process got a
 # SIGKILL at start and was running 2 s later). Wait for that before failing

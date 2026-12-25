@@ -228,6 +228,13 @@ fetch_prebuilt() {
 
     match_line="$(awk -F'\t' -v v="$ast_version" -v o="$os_id" -v r="$os_ver" -v a="$arch" \
         '$1==v && $2==o && $3==r && $4==a { print $5 "\t" $6; exit }' "$work/MANIFEST.tsv")"
+    if [ -z "$match_line" ] && [[ "$ast_version" == *ubuntu0~aipbx* ]]; then
+        # AiPBX-asterisk only patches main/translate.c (2016_opus_plc.patch) with
+        # zero module ABI change; reuse the matching stock prebuilt codec_g729.so.
+        local base_ast_version="${ast_version%%ubuntu0~aipbx*}"
+        match_line="$(awk -F'\t' -v v="$base_ast_version" -v o="$os_id" -v r="$os_ver" -v a="$arch" \
+            '$1==v && $2==o && $3==r && $4==a { print $5 "\t" $6; exit }' "$work/MANIFEST.tsv")"
+    fi
     [ -n "$match_line" ] || return 1
 
     file="${match_line%%$'\t'*}"
