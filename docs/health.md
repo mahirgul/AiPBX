@@ -16,7 +16,7 @@ Saving settings preserves the active tab automatically.
 
 | Check | Default | Warning / failed when |
 |-------|---------|------------------------|
-| Asterisk | 5 min | Asterisk does not answer (failed); a security update (OpenSSL, the C library, SRTP …) waits for an Asterisk restart and the [night restart window](pbx-tuning.md#safe-night-maintenance-restart-window) is off (warning). Updates of other libraries are not reported |
+| Asterisk | 5 min | Asterisk does not answer (failed); a security update (OpenSSL, the C library, SRTP …) waits for an Asterisk restart and the [night restart window](pbx-tuning.md#safe-night-maintenance-restart-window) is off (warning); Ubuntu 26.04's unpatched `asterisk` `1:22.5.2~dfsg+~cs6.15.60671435-1` package is installed (info — [known PLC patch bug](extensions.md#intermittent-one-way-audio-on-transcoded-calls-ubuntu-2604-stock-asterisk), never an alarm). Updates of other libraries are not reported |
 | Database | 5 min | MariaDB does not answer |
 | Web portal | 5 min | the sign-in page does not answer 200 |
 | Chat service | 5 min | `aipbx-chat` is not running |

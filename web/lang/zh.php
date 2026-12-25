@@ -5652,6 +5652,7 @@ return [
     'health.msg_cdr_missing' => 'Asterisk 自 %s 前启动以来处理了 %d 路通话，但没有一条进入通话历史。在没有通话进行时重启 Asterisk。',
     'health.msg_asterisk_old_libs' => '安全更新（%s）仅在重启 Asterisk 后生效。启用夜间重启窗口（PBX 设置 → 调优），以便在没有通话进行时自动完成，或在空闲时段自行重启。',
     'health.msg_asterisk_libs_night' => '安全更新（%s）将在下一个夜间重启窗口加载。',
+    'health.msg_asterisk_plc_bug' => 'Ubuntu 26.04 的 asterisk (1:22.5.2-1) 软件包存在已知的 Debian/Ubuntu PLC 补丁缺陷 (LP#2193661)，可能导致单通语音或单边录音；详见 docs/extensions.md。',
     'health.msg_netsvc_off' => '已关闭。',
     'health.msg_netsvc_ok' => '运行中。',
     'health.msg_netsvc_port_busy' => '另一个程序占用了 UDP 端口 69，因此 TFTP 无法启动，电话会获取该程序的文件，而不是网络服务下的文件。请停止该程序。',
