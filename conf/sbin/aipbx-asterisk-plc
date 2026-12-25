@@ -1,0 +1,266 @@
+#!/bin/bash
+# aipbx-asterisk-plc — install or revert the Ed25519-signed Ubuntu 26.04
+# Asterisk single-patch rebuild fixing 2016_opus_plc.patch (Debian #1151451 /
+# Ubuntu LP#2053070).
+#
+#   aipbx-asterisk-plc status                  print affected / patched / not affected
+#   aipbx-asterisk-plc install [--allow-calls] upgrade stock -1 to -1ubuntu0~aipbx1
+#   aipbx-asterisk-plc revert  [--allow-calls] downgrade back to Ubuntu stock -1
+#
+# Source & CI: https://github.com/mahirgul/AiPBX-asterisk (GPL-2.0).
+# Only debian/patches/2016_opus_plc.patch is replaced with Debian 1:24.0.0's
+# fixed patch (native_plc guard + PLC_MAX_SEQNO_GAP 50). The package version
+# 1:22.5.2~dfsg+~cs6.15.60671435-1ubuntu0~aipbx1 strictly sorts below
+# -1ubuntu0.1, so standard apt upgrades automatically replace it with Ubuntu's
+# official SRU or security update (no apt-mark hold).
+#
+# install.sh COPIES this file to /usr/local/sbin as root:root 0755.
+
+set -uo pipefail
+umask 022
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export LC_ALL=C.UTF-8
+
+RELEASE_URL=https://github.com/mahirgul/AiPBX-asterisk/releases/latest/download
+STOCK_VERSION="1:22.5.2~dfsg+~cs6.15.60671435-1"
+UPPER_SRU_VERSION="1:22.5.2~dfsg+~cs6.15.60671435-1ubuntu0.1"
+LOCK_FILE=/run/aipbx-asterisk-plc.lock
+
+# Public key that signs SHA256SUMS in AiPBX-asterisk (also in its signing-public.pem).
+read -r -d '' SIGNING_KEY <<'EOF'
+-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAb0odM0SMTa6yeXPpDFTRmgxpHkHd+MRUPbuxYuSEe0A=
+-----END PUBLIC KEY-----
+EOF
+
+die() { echo "aipbx-asterisk-plc: $*" >&2; exit 1; }
+
+validate_apt_wait() {
+    [[ "$1" =~ ^[0-9]+$ ]] || die "invalid APT_LOCK_WAIT: $1"
+}
+
+installed_asterisk_version() {
+    dpkg-query -W -f='${db:Status-Status}\t${Version}\n' asterisk 2>/dev/null \
+        | awk -F'\t' '$1 == "installed" { print $2; exit }'
+}
+
+active_call_count() {
+    local out
+    out="$(timeout 5 asterisk -rx "core show channels count" 2>/dev/null || true)"
+    awk '/active call/ { print $1; exit }' <<<"$out"
+}
+
+verify_sha256() {
+    local dir="$1" fname="$2" line
+    line="$(awk -v f="$fname" \
+        '$1 ~ /^[0-9a-f]{64}$/ && substr($0, 65, 2) == "  " && substr($0, 67) == f { print; found=1; exit } END { exit !found }' \
+        "$dir/SHA256SUMS")" || return 1
+    (cd "$dir" && printf '%s\n' "$line" | sha256sum -c --status)
+}
+
+collect_installed_asterisk_source_pkgs() {
+    local target_ver="$1"
+    dpkg-query -W -f='${Source}\t${Package}\t${Architecture}\t${Version}\t${db:Status-Status}\n' 'asterisk*' 2>/dev/null \
+        | awk -F'\t' -v ver="$target_ver" '
+            $5 == "installed" && $4 == ver {
+                src = $1
+                sub(/ .*/, "", src)
+                if (src == "" && $2 == "asterisk") src = "asterisk"
+                if (src == "asterisk") print $2 "\t" $3
+            }'
+}
+
+cmd_status() {
+    [ $# -eq 0 ] || die "usage: aipbx-asterisk-plc status"
+    local ver
+    ver="$(installed_asterisk_version)"
+    if [[ -z "$ver" ]]; then
+        echo "not installed"
+    elif [[ "$ver" == "$STOCK_VERSION" ]]; then
+        echo "affected ($ver)"
+    elif [[ "$ver" == *ubuntu0~aipbx* ]]; then
+        echo "patched ($ver)"
+    else
+        echo "not affected ($ver)"
+    fi
+}
+
+cmd_install() {
+    local allow_calls=false apt_wait="${APT_LOCK_WAIT:-120}"
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --allow-calls) allow_calls=true ;;
+            *) die "usage: aipbx-asterisk-plc install [--allow-calls]" ;;
+        esac
+        shift
+    done
+
+    [ "$(id -u)" -eq 0 ] || die "must be run as root"
+    validate_apt_wait "$apt_wait"
+    command -v curl >/dev/null && command -v openssl >/dev/null || die "curl and openssl are required"
+
+    [ ! -L "$LOCK_FILE" ] || die "refusing symlink lock file: $LOCK_FILE"
+    exec 9>"$LOCK_FILE" || die "could not open lock file: $LOCK_FILE"
+    flock -w "$apt_wait" 9 || die "another aipbx-asterisk-plc operation is running"
+
+    [ -r /etc/os-release ] || die "/etc/os-release is unreadable"
+    # shellcheck disable=SC1091
+    . /etc/os-release
+    local os_id="${ID:-}" os_ver="${VERSION_ID:-}"
+    local cur_ver
+    cur_ver="$(installed_asterisk_version)"
+    if [[ -z "$cur_ver" ]]; then
+        echo "aipbx-asterisk-plc: asterisk package is not installed; nothing to do"
+        return 0
+    fi
+    if [[ "$os_id" != "ubuntu" || "$os_ver" != "26.04" ]]; then
+        echo "aipbx-asterisk-plc: ${os_id:-unknown} ${os_ver:-unknown} is not affected; nothing to do"
+        return 0
+    fi
+    if [[ "$cur_ver" != "$STOCK_VERSION" ]]; then
+        echo "aipbx-asterisk-plc: already at $cur_ver; nothing to do"
+        return 0
+    fi
+
+    if ! $allow_calls; then
+        local calls
+        calls="$(active_call_count)"
+        if [[ "$calls" =~ ^[0-9]+$ ]] && (( calls > 0 )); then
+            echo "aipbx-asterisk-plc: $calls active call(s) in progress; re-run with --allow-calls during a maintenance window" >&2
+            return 3
+        fi
+    fi
+
+    local work
+    work="$(mktemp -d /tmp/aipbx-asterisk-plc.XXXXXX)" || die "mktemp failed"
+    trap 'rm -rf -- "${work:-}"' EXIT
+    chmod 0755 "$work"
+
+    local f
+    for f in MANIFEST.tsv SHA256SUMS SHA256SUMS.sig; do
+        curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 \
+            -o "$work/$f" "$RELEASE_URL/$f" || die "could not download $f from $RELEASE_URL"
+    done
+
+    printf '%s\n' "$SIGNING_KEY" > "$work/pub.pem" || die "could not write verification key"
+    openssl pkeyutl -verify -rawin -pubin -inkey "$work/pub.pem" \
+        -in "$work/SHA256SUMS" -sigfile "$work/SHA256SUMS.sig" >/dev/null 2>&1 \
+        || die "Ed25519 signature of SHA256SUMS is INVALID; refusing to install"
+    verify_sha256 "$work" "MANIFEST.tsv" \
+        || die "MANIFEST.tsv does not match signed SHA256SUMS; refusing to install"
+
+    local -a pkgs=()
+    local pkg arch
+    while IFS=$'\t' read -r pkg arch; do
+        [[ -n "$pkg" && -n "$arch" ]] && pkgs+=("${pkg}:${arch}")
+    done < <(collect_installed_asterisk_source_pkgs "$STOCK_VERSION")
+    [ "${#pkgs[@]}" -gt 0 ] || die "no installed asterisk source packages matched $STOCK_VERSION"
+
+    local -a debs=()
+    local entry match patched_ver fname deb_pkg deb_ver deb_arch
+    for entry in "${pkgs[@]}"; do
+        pkg="${entry%:*}"
+        arch="${entry#*:}"
+        match="$(awk -F'\t' \
+            -v sv="$STOCK_VERSION" -v o="$os_id" -v r="$os_ver" -v a="$arch" -v p="$pkg" \
+            '$1==sv && $3==o && $4==r && $5==a && $6==p { print $2 "\t" $7; exit }' \
+            "$work/MANIFEST.tsv")"
+        [ -n "$match" ] || die "no signed package in MANIFEST.tsv for ${pkg} (${arch}); refusing partial upgrade"
+        patched_ver="${match%%$'\t'*}"
+        fname="${match#*$'\t'}"
+
+        if ! dpkg --compare-versions "$STOCK_VERSION" lt "$patched_ver" \
+            || ! dpkg --compare-versions "$patched_ver" lt "$UPPER_SRU_VERSION"; then
+            die "refusing unsafe package version $patched_ver for $pkg"
+        fi
+        if ! [[ "$fname" =~ ^[A-Za-z0-9][A-Za-z0-9._+~:-]*\.deb$ ]]; then
+            die "invalid filename in MANIFEST.tsv: $fname"
+        fi
+
+        curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 10 --max-time 60 \
+            -o "$work/$fname" "$RELEASE_URL/$fname" || die "could not download $fname"
+        verify_sha256 "$work" "$fname" \
+            || die "$fname does not match signed SHA256SUMS; refusing to install"
+
+        deb_pkg="$(dpkg-deb -f "$work/$fname" Package 2>/dev/null || true)"
+        deb_ver="$(dpkg-deb -f "$work/$fname" Version 2>/dev/null || true)"
+        deb_arch="$(dpkg-deb -f "$work/$fname" Architecture 2>/dev/null || true)"
+        if [[ "$deb_pkg" != "$pkg" || "$deb_ver" != "$patched_ver" || "$deb_arch" != "$arch" ]]; then
+            die "metadata mismatch in $fname (got ${deb_pkg}/${deb_arch}/${deb_ver}, expected ${pkg}/${arch}/${patched_ver})"
+        fi
+        chmod 0644 "$work/$fname"
+        debs+=("$work/$fname")
+    done
+
+    echo "aipbx-asterisk-plc: installing ${#debs[@]} verified package(s) (${patched_ver})..."
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        -o Dpkg::Options::=--force-confdef \
+        -o Dpkg::Options::=--force-confold \
+        -o "DPkg::Lock::Timeout=$apt_wait" \
+        "${debs[@]}" || die "apt-get install of patched Asterisk packages failed"
+
+    if [[ -x /usr/local/sbin/aipbx-codec-reconcile ]]; then
+        APT_LOCK_WAIT="$apt_wait" /usr/local/sbin/aipbx-codec-reconcile || true
+    fi
+
+    echo "aipbx-asterisk-plc: installed $(installed_asterisk_version)"
+}
+
+cmd_revert() {
+    local allow_calls=false apt_wait="${APT_LOCK_WAIT:-120}"
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --allow-calls) allow_calls=true ;;
+            *) die "usage: aipbx-asterisk-plc revert [--allow-calls]" ;;
+        esac
+        shift
+    done
+
+    [ "$(id -u)" -eq 0 ] || die "must be run as root"
+    validate_apt_wait "$apt_wait"
+    [ ! -L "$LOCK_FILE" ] || die "refusing symlink lock file: $LOCK_FILE"
+    exec 9>"$LOCK_FILE" || die "could not open lock file: $LOCK_FILE"
+    flock -w "$apt_wait" 9 || die "another aipbx-asterisk-plc operation is running"
+
+    local cur_ver
+    cur_ver="$(installed_asterisk_version)"
+    if [[ "$cur_ver" != *ubuntu0~aipbx* ]]; then
+        echo "aipbx-asterisk-plc: installed version ($cur_ver) is not an AiPBX PLC patch build; nothing to revert"
+        return 0
+    fi
+
+    if ! $allow_calls; then
+        local calls
+        calls="$(active_call_count)"
+        if [[ "$calls" =~ ^[0-9]+$ ]] && (( calls > 0 )); then
+            echo "aipbx-asterisk-plc: $calls active call(s) in progress; re-run with --allow-calls during a maintenance window" >&2
+            return 3
+        fi
+    fi
+
+    local -a specs=()
+    local pkg arch
+    while IFS=$'\t' read -r pkg arch; do
+        [[ -n "$pkg" ]] && specs+=("${pkg}=${STOCK_VERSION}")
+    done < <(collect_installed_asterisk_source_pkgs "$cur_ver")
+    [ "${#specs[@]}" -gt 0 ] || die "no installed patched asterisk packages found"
+
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --allow-downgrades --no-install-recommends \
+        -o Dpkg::Options::=--force-confdef \
+        -o Dpkg::Options::=--force-confold \
+        -o "DPkg::Lock::Timeout=$apt_wait" \
+        "${specs[@]}" || die "apt-get downgrade to stock Asterisk failed"
+
+    if [[ -x /usr/local/sbin/aipbx-codec-reconcile ]]; then
+        APT_LOCK_WAIT="$apt_wait" /usr/local/sbin/aipbx-codec-reconcile || true
+    fi
+
+    echo "aipbx-asterisk-plc: reverted to $(installed_asterisk_version)"
+}
+
+case "${1:-}" in
+    status)  shift; cmd_status "$@" ;;
+    install) shift; cmd_install "$@" ;;
+    revert)  shift; cmd_revert "$@" ;;
+    *)       echo "usage: aipbx-asterisk-plc status | install [--allow-calls] | revert [--allow-calls]" >&2; exit 2 ;;
+esac

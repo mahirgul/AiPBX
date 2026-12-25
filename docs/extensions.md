@@ -92,9 +92,18 @@ Ubuntu 26.04's distribution `asterisk` package (`1:22.5.2~dfsg+~cs6.15.60671435-
 1. **One-way live audio on transcoded calls:** when a G.711 SIP trunk switches RTP streams (a new SSRC whose sequence numbers start below the previous stream, common between `183` early media and `200 OK`), Asterisk silently drops subsequent frames on **any** transcoded call (Opus or G.722 ↔ G.711).
 2. **Intermittent one-sided MixMonitor call recordings (even on `alaw ↔ alaw` calls):** `MixMonitor` hooks into the channel and invokes `ast_translate()` (`alaw → slin`) to mix audio to disk. When Asterisk's adaptive `JITTERBUFFER` emits a synthetic `seqno == 0` frame (or a trunk switches SSRC), `translate.c` can get stuck dropping that leg's translated frames into the recording file even though live audio between endpoints continues normally.
 
-**Workarounds until Ubuntu ships the SRU (`LP#2193661`):**
+**Automated AiPBX fix (recommended until Ubuntu ships the SRU):**
+- AiPBX provides a minimal, Ed25519-signed single-patch rebuild of Ubuntu 26.04's stock `asterisk` package ([AiPBX-asterisk](https://github.com/mahirgul/AiPBX-asterisk), version `1:22.5.2~dfsg+~cs6.15.60671435-1ubuntu0~aipbx1`) that replaces only `debian/patches/2016_opus_plc.patch` with Debian `1:24.0.0`'s fixed version (`native_plc` guard + `PLC_MAX_SEQNO_GAP 50`). Because `-1ubuntu0~aipbx1` strictly sorts below `-1ubuntu0.1`, standard `apt upgrade` automatically replaces it as soon as Ubuntu publishes an official SRU or security update (no `apt-mark hold`).
+- Fresh installs and Asterisk-restarting upgrades apply it automatically, or run on the server as root:
+  ```bash
+  sudo aipbx-asterisk-plc status
+  sudo aipbx-asterisk-plc install   # add --allow-calls if upgrading during live traffic
+  sudo aipbx-asterisk-plc revert    # optional: revert to stock Ubuntu package
+  ```
+
+**Manual workarounds (if keeping stock Ubuntu `-1`):**
 - **Live audio:** in **System → PBX Settings**, select only the G.711 codec used by your SIP trunk (`aLaw` or `uLaw`) under **Audio Codecs** (for WebRTC / mobile clients) **and** under **Desk Phone / Classic SIP Codecs** (for G.722 desk phones), then press **Apply** (and re-provision desk phones if needed). Calls through the trunk then stay on G.711 end to end without transcoding.
-- **MixMonitor recordings:** under **PBX → PBX Settings → Tuning & Ops**, switching **Jitter Buffer Mode** to **Disabled (Off)** eliminates synthetic `seqno == 0` frames from Asterisk's adaptive jitter buffer (removing the primary trigger on non-transcoded `alaw ↔ alaw` calls, though a remote trunk SSRC reset can still hit `translate.c` until Ubuntu publishes the patched `asterisk` package). **System → Health checks** automatically shows an informational advisory on the **Asterisk** check while this affected Ubuntu package version is installed.
+- **MixMonitor recordings:** under **PBX → PBX Settings → Tuning & Ops**, switching **Jitter Buffer Mode** to **Disabled (Off)** eliminates synthetic `seqno == 0` frames from Asterisk's adaptive jitter buffer (removing the primary trigger on non-transcoded `alaw ↔ alaw` calls, though a remote trunk SSRC reset can still hit `translate.c` until the patched `asterisk` package is installed). **System → Health checks** automatically shows an informational advisory on the **Asterisk** check while the affected stock Ubuntu `-1` package version is installed.
 
 ### G.729
 
