@@ -15,8 +15,17 @@ first_arg="${env[agi_arg_1]}"
 agi "GET VARIABLE DR_INPUT"
 digits=$(sed -n 's/.*(\(.*\))$/\1/p' <<< "$answer")
 
+agi_quote() {
+    local v="$1"
+    v="${v//$'\r'/ }"
+    v="${v//$'\n'/ }"
+    v="${v//\\/\\\\}"
+    v="${v//\"/\\\"}"
+    printf '"%s"' "$v"
+}
+
 # Your logic here; for example a VIP list.
 if [[ "$caller" == *1000 ]]; then result=vip; else result=normal; fi
 
-agi "SET VARIABLE AGI_RESULT \"$result\""
-agi "SET VARIABLE AGI_NAME \"Customer $caller\""
+agi "SET VARIABLE AGI_RESULT $(agi_quote "$result")"
+agi "SET VARIABLE AGI_NAME $(agi_quote "Customer $caller")"

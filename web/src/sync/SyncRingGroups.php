@@ -137,11 +137,14 @@ function __syncRingGroupsBody() {
         // to the external members (an inbound call has no group: allowed).
         $conf .= " same => n,Set(__PERMISSION_GROUP_ID=\${PERMISSION_GROUP_ID})\n";
 
-        // Letters, digits, space and . _ - only: quotes or brackets broke the
-        // ExecIf() expression around it.
+        // Standalone Set() via GotoIf so colons/parentheses in CALLERID(name) can never split ExecIf().
         $clean_prefix = dialplanText($cid_prefix);
         if ($clean_prefix !== '') {
-            $conf .= " same => n,ExecIf(\$[\"\${CALLERID(name)}\" != \"\"]?Set(CALLERID(name)={$clean_prefix} \${CALLERID(name)}):Set(CALLERID(name)={$clean_prefix} \${CALLERID(num)}))\n";
+            $conf .= " same => n,GotoIf(\$[\${LEN(\${CALLERID(name)})} = 0]?rg_cid_num_{$id})\n";
+            $conf .= " same => n,Set(CALLERID(name)={$clean_prefix} \${CALLERID(name)})\n";
+            $conf .= " same => n,Goto(rg_cid_done_{$id})\n";
+            $conf .= " same => n(rg_cid_num_{$id}),Set(CALLERID(name)={$clean_prefix} \${CALLERID(num)})\n";
+            $conf .= " same => n(rg_cid_done_{$id}),NoOp()\n";
         }
 
         if ($record) {

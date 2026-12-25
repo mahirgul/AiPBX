@@ -33,7 +33,7 @@ function syncAllIVRs() {
  * the same exten twice causes an "already in use" warning on Asterisk reload).
  */
 function buildIVRDialplanBlock($ivr, $entries, $active_exts = [], $internal_numbers = [], $outbound_routes = []) {
-    $ivr_id = $ivr['id'];
+    $ivr_id = (int) $ivr['id'];
     $title = dialplanText($ivr['title']);
     $prompt = FileHelper::sanitizeAudioPath($ivr['prompt_file']);
     $timeout = intval($ivr['timeout_seconds'] ?: 10);
@@ -57,10 +57,14 @@ function buildIVRDialplanBlock($ivr, $entries, $active_exts = [], $internal_numb
     $used_digits = [];
     if (!empty($entries)) {
         foreach ($entries as $e) {
-            $digit = trim($e['digit']);
+            $digit = preg_replace('/[^0-9*#]/', '', trim((string) ($e['digit'] ?? ''))) ?? '';
+            if ($digit === '' || isset($used_digits[$digit])) {
+                continue;
+            }
             $used_digits[$digit] = true;
+            $entryDestType = sanitizeDestType((string) ($e['dest_type'] ?? ''));
             $conf .= "; Option Digit {$digit}\n";
-            $conf .= "exten => {$digit},1,NoOp(IVR {$ivr_id} Pressed Digit {$digit} -> {$e['dest_type']})\n";
+            $conf .= "exten => {$digit},1,NoOp(IVR {$ivr_id} Pressed Digit {$digit} -> {$entryDestType})\n";
             $conf .= buildDestinationLines($e['dest_type'], $e['dest_id']) . "\n\n";
         }
     }
@@ -70,7 +74,7 @@ function buildIVRDialplanBlock($ivr, $entries, $active_exts = [], $internal_numb
         $dialable = [];
         if (!empty($active_exts)) {
             foreach ($active_exts as $e) {
-                $ext = trim($e['extension']);
+                $ext = preg_replace('/[^0-9]/', '', trim((string) ($e['extension'] ?? ''))) ?? '';
                 if ($ext !== '' && !isset($used_digits[$ext]) && !isset($dialable[$ext])) {
                     $dialable[$ext] = "Extension {$ext}";
                 }
@@ -78,7 +82,7 @@ function buildIVRDialplanBlock($ivr, $entries, $active_exts = [], $internal_numb
         }
         if (!empty($internal_numbers)) {
             foreach ($internal_numbers as $in) {
-                $num = trim((string)($in['number'] ?? ''));
+                $num = preg_replace('/[^0-9]/', '', trim((string) ($in['number'] ?? ''))) ?? '';
                 if ($num !== '' && !isset($used_digits[$num]) && !isset($dialable[$num])) {
                     $dialable[$num] = "Internal Target {$num}";
                 }
@@ -108,8 +112,11 @@ function buildIVRDialplanBlock($ivr, $entries, $active_exts = [], $internal_numb
         }
     }
 
+    $timeoutDestType = sanitizeDestType((string) ($ivr['timeout_dest_type'] ?? ''));
+    $invalidDestType = sanitizeDestType((string) ($ivr['invalid_dest_type'] ?? ''));
+
     $conf .= "; Timeout Destination\n";
-    $conf .= "exten => t,1,NoOp(IVR {$ivr_id} Timed Out -> {$ivr['timeout_dest_type']})\n";
+    $conf .= "exten => t,1,NoOp(IVR {$ivr_id} Timed Out -> {$timeoutDestType})\n";
     if (!empty($ivr['timeout_repeat'])) {
         // No key pressed: "Please try again." and the menu once more; it counts
         // with the wrong keys, so after max_failures the timeout destination follows.
@@ -117,7 +124,7 @@ function buildIVRDialplanBlock($ivr, $entries, $active_exts = [], $internal_numb
         $conf .= " same => n,GotoIf(\$[0\${{$fail_var}} >= {$max_failures}]?tdest)\n";
         $conf .= " same => n,Playback(please-try-again)\n";
         $conf .= " same => n,Goto(s,1)\n";
-        $conf .= " same => n(tdest),NoOp(IVR {$ivr_id} no key {$max_failures} times -> {$ivr['timeout_dest_type']})\n";
+        $conf .= " same => n(tdest),NoOp(IVR {$ivr_id} no key {$max_failures} times -> {$timeoutDestType})\n";
     }
     $conf .= buildDestinationLines($ivr['timeout_dest_type'], $ivr['timeout_dest_id']) . "\n\n";
 
@@ -128,7 +135,7 @@ function buildIVRDialplanBlock($ivr, $entries, $active_exts = [], $internal_numb
     $conf .= " same => n,Playback(conf-errormenu)\n";
     $conf .= " same => n,Set({$fail_var}=\$[0\${{$fail_var}} + 1])\n";
     $conf .= " same => n,GotoIf(\$[0\${{$fail_var}} < {$max_failures}]?s,1)\n";
-    $conf .= " same => n,NoOp(IVR {$ivr_id} Max Invalid Attempts ({$max_failures}) Reached -> {$ivr['invalid_dest_type']})\n";
+    $conf .= " same => n,NoOp(IVR {$ivr_id} Max Invalid Attempts ({$max_failures}) Reached -> {$invalidDestType})\n";
     $conf .= buildDestinationLines($ivr['invalid_dest_type'], $ivr['invalid_dest_id']) . "\n\n";
 
     $conf .= "exten => h,1,Hangup()\n\n";
@@ -155,16 +162,8 @@ function __syncAllIVRsBody() {
         $conf .= buildIVRDialplanBlock($ivr, $entries, $active_exts, $internal_numbers, $outbound_routes);
     }
 
-    // Delete old individual IVR files if any exist
-    $old_files = glob(ASTERISK_PBX_DIR . '/extensions_ivr_*.conf');
-    if (is_array($old_files)) {
-        foreach ($old_files as $f) {
-            FileHelper::deleteFile($f);
-        }
-    }
-
     if (function_exists('buildIvrDataStepsConf')) {
-        return withSyncLock('ivr_data_steps', static function () use ($db, $conf) {
+        $ok = withSyncLock('ivr_data_steps', static function () use ($db, $conf) {
             $dataConf = buildIvrDataStepsConf($db);
             return writeConfsWithRollback([
                 'extensions_ivrs.conf' => $conf,
@@ -173,9 +172,19 @@ function __syncAllIVRsBody() {
                 AsteriskHelper::assertReloadsOk([AsteriskHelper::reloadDialplan()], t('pending_sync.domain_ivrs'));
             }, t('pending_sync.domain_ivrs'));
         });
+    } else {
+        $ok = writeConfWithRollback("extensions_ivrs.conf", $conf, function() {
+            AsteriskHelper::assertReloadsOk([AsteriskHelper::reloadDialplan()], t('pending_sync.domain_ivrs'));
+        }, t('pending_sync.domain_ivrs'));
     }
 
-    return writeConfWithRollback("extensions_ivrs.conf", $conf, function() {
-        AsteriskHelper::assertReloadsOk([AsteriskHelper::reloadDialplan()], t('pending_sync.domain_ivrs'));
-    }, t('pending_sync.domain_ivrs'));
+    // Delete old individual IVR files only after the consolidated config reloads cleanly.
+    $old_files = glob(ASTERISK_PBX_DIR . '/extensions_ivr_*.conf');
+    if (is_array($old_files)) {
+        foreach ($old_files as $f) {
+            FileHelper::deleteFile($f);
+        }
+    }
+
+    return $ok;
 }

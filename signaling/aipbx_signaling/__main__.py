@@ -29,7 +29,7 @@ import threading
 import time
 
 from . import hep
-from .db import BATCH_MAX, Store
+from .db import BATCH_MAX, ENV_FILE, Store, read_env
 from .pcap import PcapWriter
 
 LOG = logging.getLogger("aipbx-signaling")
@@ -53,7 +53,16 @@ SETTINGS_SECONDS = 30
 
 
 def parse_listen(value: str) -> tuple:
-    """"host:port" -> (host, port). A bare port means the loopback address."""
+    """"host:port" or "[ipv6]:port" -> (host, port). A bare port means loopback."""
+    value = value.strip()
+    if value.startswith("["):
+        end = value.find("]")
+        if end != -1:
+            host = value[1:end] or "::1"
+            rest = value[end + 1:]
+            if rest.startswith(":") and rest[1:].isdigit():
+                return host, int(rest[1:])
+            return host, 9061
     if ":" not in value:
         if value.isdigit():
             return "127.0.0.1", int(value)
@@ -89,6 +98,9 @@ class Capture:
             return
         self.stats["parsed"] += 1
         self.pcap.write(event)
+        # Drop PCAP-only raw payload keys so the DB queue stays small under backpressure.
+        for key in ("_payload", "_ts_us", "_src", "_dst"):
+            event.pop(key, None)
         with self.lock:
             self.queue.append(event)
             if len(self.queue) > MAX_QUEUE:
@@ -147,7 +159,8 @@ def serve(listen: str = "", source_check: bool = True, store: Store = None,
     if source_check and host not in ("0.0.0.0", "::", ""):
         capture.allowed_source = host
 
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    sock = socket.socket(family, socket.SOCK_DGRAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
         sock.bind((host, port))
@@ -185,7 +198,11 @@ def serve(listen: str = "", source_check: bool = True, store: Store = None,
             LOG.error("receive failed: %s", exc)
             break
         if data:
-            capture.handle(data, addr)
+            try:
+                capture.handle(data, addr)
+            except Exception as exc:  # noqa: BLE001 - malformed packet must never kill daemon
+                capture.stats["dropped"] += 1
+                LOG.warning("malformed datagram from %s: %s", addr, exc)
 
         now = time.monotonic()
         if capture.queue and now - last_flush >= FLUSH_SECONDS:
@@ -222,6 +239,9 @@ def main() -> int:
                         format="%(levelname)s %(name)s: %(message)s")
     check = os.environ.get("AIPBX_SIGNALING_SOURCE", "1") != "0"
     auth_key = os.environ.get("AIPBX_SIGNALING_AUTH_KEY", "")
+    if not auth_key:
+        env_file = os.environ.get("AIPBX_SIGNALING_ENV", ENV_FILE)
+        auth_key = read_env(env_file).get("HEP_AUTH_KEY", "")
     return serve(source_check=check, auth_key=auth_key)
 
 

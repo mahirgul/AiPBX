@@ -5,6 +5,7 @@
  */
 
 require_once __DIR__ . '/ConfWriter.php';
+require_once __DIR__ . '/SyncAdvancedPjsip.php';
 
 require_once __DIR__ . '/../queue_helper.php';
 require_once __DIR__ . '/../services/QueueCallbackService.php';
@@ -59,9 +60,10 @@ DIALPLAN;
     $callbacks .= "\n\n";
 
     foreach ($queues as $q) {
-        $q_name = $q['queue_name'];
+        $q_name = preg_replace('/[^a-zA-Z0-9_-]/', '', (string) ($q['queue_name'] ?? '')) ?? '';
+        if ($q_name === '') continue;
         $title = toCleanAscii($q['title']);
-        $musicclass = toCleanAscii(!empty($q['musicclass']) ? $q['musicclass'] : 'default');
+        $musicclass = preg_replace('/[^a-zA-Z0-9_-]/', '', (string) (!empty($q['musicclass']) ? $q['musicclass'] : 'default')) ?: 'default';
 
         // Fetch details map from `queues_details` table
         $q_map = QueueHelper::getDetailsMap($q_name);
@@ -97,8 +99,9 @@ DIALPLAN;
         // announce is omitted because agent announcements play via the member
         // Dial U() gosub (_AIPBX_AGENT_ANNOUNCE) instead of app_queue.
         foreach ($q_map as $k => $v) {
-            if ($v === '' || $v === null || $k === 'monitor-format' || $k === 'announce') continue;
-            $conf .= toCleanAscii($k) . "=" . confValue(toCleanAscii($v)) . "\n";
+            $kClean = preg_replace('/[^a-zA-Z0-9_-]/', '', (string) $k) ?? '';
+            if ($kClean === '' || $v === '' || $v === null || $kClean === 'monitor-format' || $kClean === 'announce') continue;
+            $conf .= $kClean . "=" . confValue(toCleanAscii($v)) . "\n";
         }
 
         // Static agents: a member loaded from the config is not "dynamic" for
@@ -117,14 +120,6 @@ DIALPLAN;
         $conf .= "\n";
     }
 
-    // Delete old individual queue files if any exist
-    $old_files = glob(ASTERISK_PBX_DIR . '/queue_*.conf');
-    if (is_array($old_files)) {
-        foreach ($old_files as $f) {
-            FileHelper::deleteFile($f);
-        }
-    }
-
     $result = writeConfsWithRollback([
         'extensions_queue_callbacks.conf' => $callbacks,
         'queues_pbx.conf' => $conf,
@@ -136,15 +131,25 @@ DIALPLAN;
         ], t('sync.ctx_queues'));
     }, t('sync.ctx_queues'));
 
+    // Delete old individual queue files only after the consolidated config reloads cleanly.
+    $old_files = glob(ASTERISK_PBX_DIR . '/queue_*.conf');
+    if (is_array($old_files)) {
+        foreach ($old_files as $f) {
+            FileHelper::deleteFile($f);
+        }
+    }
+
     foreach ($queues as $q) {
-        purgeStaticFromPersistentMembers($q['queue_name'], QueueHelper::staticMembersOf($q));
+        $qNameClean = preg_replace('/[^a-zA-Z0-9_-]/', '', (string) ($q['queue_name'] ?? '')) ?? '';
+        if ($qNameClean === '') continue;
+        purgeStaticFromPersistentMembers($qNameClean, QueueHelper::staticMembersOf($q));
         // Logged-in dynamic members take a changed level at once (a static one has it from the file).
         $levels = json_decode((string) ($q['member_levels_json'] ?? ''), true) ?: [];
         $static = QueueHelper::staticMembersOf($q);
         foreach (json_decode((string) ($q['members_json'] ?? '[]'), true) ?: [] as $m) {
             $m = preg_replace('/[^0-9]/', '', (string) $m);
             if ($m !== '' && !in_array($m, $static, true)) {
-                AsteriskHelper::execCLI(sprintf('queue set penalty %d on Local/%s@from-internal-pbx/n in %s', (int) ($levels[$m] ?? 0), $m, $q['queue_name']));
+                AsteriskHelper::execCLI(sprintf('queue set penalty %d on Local/%s@from-internal-pbx/n in %s', (int) ($levels[$m] ?? 0), $m, $qNameClean));
             }
         }
     }
@@ -162,10 +167,13 @@ DIALPLAN;
  * dump_queue_members).
  */
 function purgeStaticFromPersistentMembers($q_name, array $static_exts) {
-    if (empty($static_exts)) return;
-    @exec("asterisk -rx " . escapeshellarg("database get Queue/PersistentMembers $q_name"), $out);
+    $q_name = preg_replace('/[^a-zA-Z0-9_-]/', '', (string) $q_name) ?? '';
+    if ($q_name === '' || empty($static_exts)) return;
+    $res = AsteriskHelper::execCLI("database get Queue/PersistentMembers {$q_name}");
+    if (empty($res['success'])) return;
+    $out = explode("\n", (string) ($res['output'] ?? ''));
     $value = null;
-    foreach ($out ?: [] as $line) {
+    foreach ($out as $line) {
         if (strpos($line, 'Value: ') === 0) $value = substr($line, 7);
     }
     if ($value === null || $value === '') return;
@@ -176,9 +184,10 @@ function purgeStaticFromPersistentMembers($q_name, array $static_exts) {
     if (count($kept) === count($entries)) return;
 
     if (empty($kept)) {
-        @exec("asterisk -rx " . escapeshellarg("database del Queue/PersistentMembers $q_name"));
+        AsteriskHelper::execCLI("database del Queue/PersistentMembers {$q_name}");
     } else {
-        @exec("asterisk -rx " . escapeshellarg("database put Queue/PersistentMembers $q_name \"" . str_replace('"', '', implode('|', $kept)) . "\""));
+        $safeVal = preg_replace('/[\x00-\x1F\x7F"]/', '', implode('|', $kept)) ?? '';
+        AsteriskHelper::execCLI("database put Queue/PersistentMembers {$q_name} \"{$safeVal}\"");
     }
 }
 

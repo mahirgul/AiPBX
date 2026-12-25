@@ -59,3 +59,15 @@ PortalHooks::setProvider('layout.pre_content_banners', static function (string $
         }
     }
 });
+
+PortalHooks::on('asterisk.pjsip_pre_reload', 'advanced_pjsip', static function (): void {
+    if (!function_exists('refreshAdvancedPjsipOverlay')) {
+        $file = __DIR__ . '/sync/SyncAdvancedPjsip.php';
+        if (is_file($file)) {
+            require_once $file;
+        }
+    }
+    if (function_exists('refreshAdvancedPjsipOverlay')) {
+        refreshAdvancedPjsipOverlay();
+    }
+});

@@ -112,7 +112,7 @@ abstract class BaseController
         http_response_code($httpCode);
         header('Content-Type: application/json; charset=utf-8');
         header('Cache-Control: no-store, private');
-        echo json_encode($payload, JSON_UNESCAPED_UNICODE);
+        echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
         exit;
     }
 

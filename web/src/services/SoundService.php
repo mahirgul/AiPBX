@@ -195,9 +195,12 @@ class SoundService {
             if (self::uploadedFile($files, 'audio_file') !== null) {
                 $anc = DBHelper::fetchOne("SELECT audio_file FROM pbx_announcements WHERE id = ?", [$anc_id]);
                 if ($anc) {
-                    $sound_name = str_replace('custom/', '', $anc['audio_file']);
+                    $sound_name = basename(str_replace('custom/', '', (string) $anc['audio_file']));
+                    if (!preg_match('/^[A-Za-z0-9._-]+$/D', $sound_name) || str_contains($sound_name, '..')) {
+                        throw new \Exception(t('srv_sound.err_not_found'));
+                    }
                     $target_file = $custom_dir . '/' . $sound_name . '.wav';
-                    $raw_upload = $custom_dir . '/.raw_' . uniqid() . '_' . $sound_name;
+                    $raw_upload = $custom_dir . '/.raw_' . bin2hex(random_bytes(8)) . '_' . $sound_name;
                     if (move_uploaded_file($files['audio_file']['tmp_name'], $raw_upload)) {
                         try {
                             self::convertToAsteriskWav($raw_upload, $target_file);
@@ -245,8 +248,11 @@ class SoundService {
                 if ($refs > 0) {
                     throw new \Exception(t('srv_tc.err_in_use'));
                 }
-                $file_path = $custom_dir . '/' . str_replace('custom/', '', $anc['audio_file']) . '.wav';
-                FileHelper::deleteFile($file_path);
+                $sound_name = basename(str_replace('custom/', '', (string) $anc['audio_file']));
+                if (preg_match('/^[A-Za-z0-9._-]+$/D', $sound_name) && !str_contains($sound_name, '..')) {
+                    $file_path = $custom_dir . '/' . $sound_name . '.wav';
+                    FileHelper::deleteFile($file_path);
+                }
                 DBHelper::delete('pbx_announcements', 'id', $anc_id);
                 self::markPostDestChanged($anc_id, (string) ($anc['audio_file'] ?? $anc_id) . ' (deleted)', 'delete');
                 return t('srv_sound.deleted');

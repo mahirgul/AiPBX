@@ -60,6 +60,11 @@ class AsteriskHelper {
     }
 
     public static function execCLI($command, bool $tableOutput = false) {
+        $command = (string) $command;
+        if ($command === '' || preg_match('/[\x00-\x1F\x7F]/', $command)) {
+            return ['success' => false, 'output' => 'Invalid Asterisk CLI command'];
+        }
+
         // TEST LOCK: automated tests must NEVER send commands to the live
         // Asterisk. Generators such as syncAllTrunks() trigger reloads from
         // inside writeConfWithRollback(); without this lock the unit tests
@@ -70,7 +75,7 @@ class AsteriskHelper {
             return ['success' => true, 'output' => '[test-modu] atlandi: ' . $command];
         }
 
-        $cmd = 'asterisk -rx ' . escapeshellarg($command);
+        $cmd = 'timeout -k 2 15 asterisk -rx ' . escapeshellarg($command);
         exec($cmd . ' 2>&1', $out, $ret);
         $output = implode("\n", $out);
         return [
@@ -117,8 +122,8 @@ class AsteriskHelper {
      * Reload PJSIP module
      */
     public static function reloadPJSIP() {
-        if (function_exists('refreshAdvancedPjsipOverlay')) {
-            refreshAdvancedPjsipOverlay();
+        if (class_exists('PortalHooks')) {
+            PortalHooks::emit('asterisk.pjsip_pre_reload');
         }
         return self::execCLI('pjsip reload');
     }
@@ -134,7 +139,14 @@ class AsteriskHelper {
      * Reload Queues
      */
     public static function reloadQueue($queue = 'all') {
-        return self::execCLI($queue === 'all' ? 'queue reload all' : "queue reload {$queue}");
+        if ($queue === 'all') {
+            return self::execCLI('queue reload all');
+        }
+        $cleanQueue = (string) preg_replace('/[^a-zA-Z0-9_-]/', '', (string) $queue);
+        if ($cleanQueue === '') {
+            return ['success' => false, 'output' => 'Invalid queue name'];
+        }
+        return self::execCLI("queue reload {$cleanQueue}");
     }
 
     /**

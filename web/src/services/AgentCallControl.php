@@ -31,6 +31,11 @@ function agentDialScope(array $user, PDO $db): array
  */
 function buildOriginateCommand(string $user_ext, string $to, string $outbound_context, int $perm_group, int $automaticCallbackId = 0, int $automaticAttempt = 0): string
 {
+    foreach ([$user_ext, $to, $outbound_context] as $field) {
+        if (strpbrk($field, "\r\n\0") !== false) {
+            throw new InvalidArgumentException('Control characters are not allowed in AMI Originate fields');
+        }
+    }
     $perm_group = max(1, $perm_group);
     if ($automaticCallbackId > 0) {
         require_once __DIR__ . '/QueueCallbackService.php';
@@ -164,6 +169,9 @@ function findCallerChannelForAgent($ext, $lines = null, ?string $agentChannel = 
 
 function redirectAgentCaller(string $caller, string $target, array $user, PDO $db, ?callable $amiSender = null): bool
 {
+    if (strpbrk($caller, "\r\n\0") !== false || strpbrk($target, "\r\n\0") !== false) {
+        return false;
+    }
     [$context, $permissionGroup] = agentDialScope($user, $db);
     if ($context === 'from-internal-web') {
         $context = 'cc-internal';

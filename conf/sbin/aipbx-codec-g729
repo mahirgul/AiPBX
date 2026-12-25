@@ -26,6 +26,7 @@
 # binaries cleanly. install.sh COPIES this file to /usr/local/sbin as root:root 0755.
 
 set -uo pipefail
+umask 022
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export LC_ALL=C.UTF-8
 
@@ -37,6 +38,7 @@ MODULE=codec_g729.so
 MIN_MODULE_GEN=3
 STAMP_DIR=/var/lib/aipbx-system
 STAMP_FILE=$STAMP_DIR/codec-g729-version
+RELOAD_PENDING_FILE=$STAMP_DIR/codec-g729-reload-pending
 DOC_DIR=/usr/local/share/doc/aipbx-codec-g729
 LOCK_FILE=/run/aipbx-codec-g729.lock
 
@@ -61,18 +63,54 @@ write_atomic() {
     fi
 }
 
+is_root_owned_safe_mode() {
+    local path="$1" uid mode
+    uid="$(stat -c '%u' "$path" 2>/dev/null)" || return 1
+    mode="$(stat -c '%a' "$path" 2>/dev/null)" || return 1
+    [[ "$uid" == "0" && "$mode" =~ ^[0-7]{3,4}$ ]] || return 1
+    (( (8#$mode & 8#022) == 0 ))
+}
+
+is_safe_module_dir() {
+    local candidate="$1" real
+    [ -n "$candidate" ] && [ -d "$candidate" ] || return 1
+    real="$(realpath -e "$candidate" 2>/dev/null)" || return 1
+    [[ "$real" =~ ^/usr(/local)?/lib(/[A-Za-z0-9._+-]+)*/asterisk/modules$ ]] || return 1
+    is_root_owned_safe_mode "$real" || return 1
+    printf '%s\n' "$real"
+}
+
 module_dir() {
-    local d m
-    if [ -r /etc/asterisk/asterisk.conf ]; then
+    local d m safe
+    if [[ -f /etc/asterisk/asterisk.conf && ! -L /etc/asterisk/asterisk.conf && -r /etc/asterisk/asterisk.conf ]] \
+        && is_root_owned_safe_mode /etc/asterisk/asterisk.conf; then
         d="$(sed -n 's/^[[:space:]]*astmoddir[[:space:]]*=>\?[[:space:]]*\([^;[:space:]]*\).*/\1/p' /etc/asterisk/asterisk.conf 2>/dev/null | head -1)"
-        if [ -n "$d" ] && [ -d "$d" ]; then
-            printf '%s\n' "$d"
+        if safe="$(is_safe_module_dir "$d")"; then
+            printf '%s\n' "$safe"
             return 0
         fi
     fi
-    m="$(find /usr/lib /usr/local/lib -name codec_ulaw.so 2>/dev/null | head -1)"
+    m="$(find /usr/lib /usr/local/lib -maxdepth 4 -type f -name codec_ulaw.so 2>/dev/null | head -1)"
     [ -n "$m" ] || return 1
-    dirname "$m"
+    is_safe_module_dir "$(dirname "$m")"
+}
+
+validate_apt_wait() {
+    [[ "$1" =~ ^[0-9]+$ ]] || die "invalid APT_LOCK_WAIT: $1"
+}
+
+git_safe() {
+    GIT_TERMINAL_PROMPT=0 git \
+        -c core.fsmonitor=false \
+        -c core.hooksPath=/dev/null \
+        -c protocol.ext.allow=never \
+        -c protocol.file.allow=never \
+        -c http.sslVersion=tlsv1.2 \
+        "$@"
+}
+
+file_sha256() {
+    sha256sum "$1" 2>/dev/null | awk '{print $1}'
 }
 
 ast_cli() { timeout 10 asterisk -rx "$1" 2>/dev/null; }
@@ -88,15 +126,20 @@ ast_pkg_ver_or_unknown() {
 }
 
 stamp_is_current() {
-    local stamp cur_ver stamp_ver stamp_gen
+    local dir="$1" stamp cur_ver stamp_ver rest stamp_gen stamp_sha actual_sha
     [[ -f "$STAMP_FILE" && ! -L "$STAMP_FILE" ]] || return 1
+    [[ -f "$dir/$MODULE" && ! -L "$dir/$MODULE" ]] || return 1
     stamp="$(cat "$STAMP_FILE" 2>/dev/null || true)"
-    [[ "$stamp" == *:* ]] || return 1
-    stamp_ver="${stamp%:*}"
-    stamp_gen="${stamp##*:}"
+    [[ "$stamp" == *:*:* ]] || return 1
+    stamp_sha="${stamp##*:}"
+    rest="${stamp%:*}"
+    stamp_gen="${rest##*:}"
+    stamp_ver="${rest%:*}"
     cur_ver="$(ast_pkg_ver_or_unknown)"
-    [[ "$stamp_ver" == "$cur_ver" && "$stamp_gen" =~ ^[0-9]+$ ]] || return 1
-    (( stamp_gen >= MIN_MODULE_GEN ))
+    [[ "$stamp_ver" == "$cur_ver" && "$stamp_gen" =~ ^[0-9]+$ && "$stamp_sha" =~ ^[0-9a-f]{64}$ ]] || return 1
+    (( stamp_gen >= MIN_MODULE_GEN )) || return 1
+    actual_sha="$(file_sha256 "$dir/$MODULE")"
+    [[ -n "$actual_sha" && "$actual_sha" == "$stamp_sha" ]]
 }
 
 module_is_loaded() {
@@ -143,10 +186,14 @@ cmd_status() {
     [ $# -eq 0 ] || die "usage: aipbx-codec-g729 status"
     local dir
     dir="$(module_dir)" || { echo "not installed"; return 0; }
-    if [[ ! -f "$dir/$MODULE" ]]; then
+    if [[ ! -f "$dir/$MODULE" || -L "$dir/$MODULE" ]]; then
         echo "not installed"
-    elif stamp_is_current; then
-        echo "installed"
+    elif stamp_is_current "$dir"; then
+        if [[ -f "$RELOAD_PENDING_FILE" && ! -L "$RELOAD_PENDING_FILE" ]]; then
+            echo "installed (reload pending)"
+        else
+            echo "installed"
+        fi
     else
         echo "outdated (run: aipbx-codec-g729 upgrade)"
     fi
@@ -189,7 +236,7 @@ fetch_prebuilt() {
         echo "aipbx-codec-g729: prebuilt release $file is legacy (gen=${gen:-1} < required $MIN_MODULE_GEN); refusing downgrade" >&2
         return 1
     fi
-    if ! [[ "$file" =~ ^[A-Za-z0-9._-]+\.so$ ]]; then
+    if ! [[ "$file" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*\.so$ ]]; then
         echo "aipbx-codec-g729: invalid filename in MANIFEST.tsv: $file" >&2
         return 2
     fi
@@ -224,6 +271,7 @@ ast_dev_matches() {
 
 build_local() {
     local work="$1" apt_wait="${APT_LOCK_WAIT:-120}" ast_ver dev_ver jobs src_gen
+    validate_apt_wait "$apt_wait"
     ast_ver="$(ast_pkg_ver)"
     dev_ver="$(dpkg-query -W -f='${Version}' asterisk-dev 2>/dev/null || true)"
 
@@ -252,13 +300,21 @@ build_local() {
         die "asterisk-dev ($dev_ver) does not match installed asterisk-modules ($ast_ver); align package versions before building"
     fi
 
-    GIT_TERMINAL_PROMPT=0 git clone --quiet "$REPO" "$work/src" || die "could not download the source"
-    git -C "$work/src" checkout --quiet "$COMMIT" || die "pinned commit missing"
+    git_safe clone --quiet "$REPO" "$work/src" || die "could not download the source"
+    git_safe -C "$work/src" checkout --quiet "$COMMIT" || die "pinned commit missing"
     jobs="$(nproc 2>/dev/null || echo 1)"
-    make -C "$work/src" -j"$jobs" -s all >/dev/null || die "build failed"
+    if command -v runuser >/dev/null 2>&1 && id -u nobody >/dev/null 2>&1; then
+        chmod 0711 "$work"
+        chown -R nobody "$work/src"
+        chmod 0700 "$work/src"
+        runuser -u nobody -- make -C "$work/src" -j"$jobs" -s all >/dev/null || die "build failed"
+    else
+        make -C "$work/src" -j"$jobs" -s all >/dev/null || die "build failed"
+    fi
+    [[ -f "$work/src/$MODULE" && ! -L "$work/src/$MODULE" ]] || die "build did not produce regular $MODULE"
 
     for doc in LICENSE NOTICE; do
-        [[ -f "$work/src/$doc" ]] && cp -f -- "$work/src/$doc" "$work/$doc"
+        [[ -f "$work/src/$doc" && ! -L "$work/src/$doc" ]] && cp -f -- "$work/src/$doc" "$work/$doc"
     done
     src_gen="$(sed -n 's/^MODULE_GEN=\([0-9][0-9]*\).*/\1/p' "$work/src/build.sh" 2>/dev/null | head -1)"
     if [[ "$src_gen" =~ ^[0-9]+$ ]] && (( src_gen >= MIN_MODULE_GEN )); then
@@ -287,6 +343,8 @@ cmd_install() (
         shift
     done
 
+    validate_apt_wait "$apt_wait"
+    [ ! -L "$LOCK_FILE" ] || die "refusing symlink lock file: $LOCK_FILE"
     exec 9>"$LOCK_FILE" || die "could not open lock file $LOCK_FILE"
     flock -w "$apt_wait" 9 || die "another aipbx-codec-g729 operation is running"
 
@@ -294,14 +352,17 @@ cmd_install() (
 
     if [[ -f "$dir/$MODULE" && ! -L "$dir/$MODULE" ]]; then
         had_existing=1
-        if (( force == 0 )) && stamp_is_current; then
+        if (( force == 0 )) && stamp_is_current "$dir"; then
             if ast_cli "core show version" >/dev/null; then
                 if load_module; then
-                    echo "already installed"
-                    return 0
+                    if [[ ! -f "$RELOAD_PENDING_FILE" ]]; then
+                        echo "already installed"
+                        return 0
+                    fi
+                else
+                    echo "aipbx-codec-g729: installed $MODULE failed to load; attempting repair" >&2
                 fi
-                echo "aipbx-codec-g729: installed $MODULE failed to load; attempting repair" >&2
-            else
+            elif [[ ! -f "$RELOAD_PENDING_FILE" ]]; then
                 echo "already installed"
                 return 0
             fi
@@ -309,7 +370,7 @@ cmd_install() (
     fi
 
     work="$(mktemp -d /tmp/aipbx-g729.XXXXXX)" || die "mktemp failed"
-    trap 'rm -rf -- "$work"; [[ -z "$staged" ]] || rm -f -- "$staged"; [[ -z "$backup" ]] || rm -f -- "$backup"' EXIT
+    trap 'rm -rf -- "$work"; [[ -z "$staged" ]] || rm -f -- "$staged"; [[ -z "$backup" ]] || rm -f -- "$backup"' EXIT INT TERM
 
     built="$(fetch_prebuilt "$work")"
     case $? in
@@ -372,14 +433,20 @@ cmd_install() (
     fi
 
     install_docs "$work"
-    write_atomic "$STAMP_FILE" "$(ast_pkg_ver_or_unknown):${installed_gen}"
+    local installed_sha
+    installed_sha="$(file_sha256 "$dir/$MODULE")"
+    [ -n "$installed_sha" ] || die "failed to hash installed $MODULE"
+    write_atomic "$STAMP_FILE" "$(ast_pkg_ver_or_unknown):${installed_gen}:${installed_sha}"
 
     if (( reload_pending == 1 )); then
+        write_atomic "$RELOAD_PENDING_FILE" "${installed_sha}"
         echo "aipbx-codec-g729: upgraded $MODULE on disk, but active calls kept the previous version loaded; reload or restart Asterisk after calls finish" >&2
         echo "upgraded (reload pending)"
     elif (( had_existing == 1 )); then
+        rm -f -- "$RELOAD_PENDING_FILE"
         echo "upgraded"
     else
+        rm -f -- "$RELOAD_PENDING_FILE"
         echo "installed"
     fi
 )
@@ -389,6 +456,8 @@ cmd_remove() (
     [ $# -eq 0 ] || die "usage: aipbx-codec-g729 remove"
     local dir apt_wait="${APT_LOCK_WAIT:-120}"
 
+    validate_apt_wait "$apt_wait"
+    [ ! -L "$LOCK_FILE" ] || die "refusing symlink lock file: $LOCK_FILE"
     exec 9>"$LOCK_FILE" || die "could not open lock file $LOCK_FILE"
     flock -w "$apt_wait" 9 || die "another aipbx-codec-g729 operation is running"
 
@@ -399,7 +468,7 @@ cmd_remove() (
             die "$MODULE is still loaded; finish calls that use it before removing it"
         fi
     fi
-    rm -f -- "$dir/$MODULE" "$STAMP_FILE" || die "could not remove $MODULE"
+    rm -f -- "$dir/$MODULE" "$STAMP_FILE" "$RELOAD_PENDING_FILE" || die "could not remove $MODULE"
     if [[ -d "$DOC_DIR" && ! -L "$DOC_DIR" ]]; then
         rm -f -- "$DOC_DIR/LICENSE" "$DOC_DIR/NOTICE"
         rmdir "$DOC_DIR" 2>/dev/null || true

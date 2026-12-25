@@ -102,9 +102,16 @@ function callEventAutoSave(array $data): void
 function callEventEmitAll(array $events, bool $print): bool
 {
     foreach ($events as [$name, $data]) {
-        WebhookService::emit($name, $data);
+        try {
+            WebhookService::emit($name, $data);
+        } catch (Throwable $e) {
+            fwrite(STDERR, 'call_events: webhook emit failed: ' . $e->getMessage() . "\n");
+            if (!callEventEnsureDb()) {
+                return false;
+            }
+        }
         if ($print) {
-            echo json_encode(['event' => $name, 'data' => $data], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n";
+            echo json_encode(['event' => $name, 'data' => $data], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), "\n";
         }
         if ($name === 'call.completed') {
             try {
@@ -166,6 +173,10 @@ function callEventRead($fp, array &$msg = [], string &$lineBuf = ''): ?array
             return !empty($meta['timed_out']) ? [] : null;
         }
         $lineBuf .= $chunk;
+        if (strlen($lineBuf) > 65536) {
+            fwrite(STDERR, "call_events: AMI line exceeded 64 KB cap; reconnecting\n");
+            return null;
+        }
         if (!str_ends_with($lineBuf, "\n")) {
             if (feof($fp)) {
                 return null;
@@ -185,6 +196,10 @@ function callEventRead($fp, array &$msg = [], string &$lineBuf = ''): ?array
                 return $done;
             }
             continue;
+        }
+        if (count($msg) >= 256) {
+            fwrite(STDERR, "call_events: AMI event exceeded 256 headers; reconnecting\n");
+            return null;
         }
         $p = strpos($line, ': ');
         if ($p !== false) {

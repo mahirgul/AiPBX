@@ -251,8 +251,8 @@ function __syncAllExtensionsBody() {
     $video_codecs = pbxVideoCodecs();
     $webrtc_codecs = implode(',', array_merge(pbxAudioCodecs(getSystemSetting('pjsip_codecs', CodecPriority::DEFAULT_WEBRTC), ['opus']), $video_codecs));
     $wired_codecs = implode(',', array_merge(pbxAudioCodecs(getSystemSetting('pjsip_wired_codecs', CodecPriority::DEFAULT_WIRED), ['g722', 'alaw', 'ulaw', 'g729']), $video_codecs));
-    $direct_media = getSystemSetting('pjsip_direct_media', 'no');
-    $rtp_symmetric = getSystemSetting('pjsip_rtp_symmetric', 'yes');
+    $direct_media = getSystemSetting('pjsip_direct_media', 'no') === 'yes' ? 'yes' : 'no';
+    $rtp_symmetric = getSystemSetting('pjsip_rtp_symmetric', 'yes') === 'no' ? 'no' : 'yes';
     $use_ptime = getSystemSetting('pjsip_use_ptime', 'no') === 'yes' ? 'yes' : 'no';
     $qualify_frequency = intval(getSystemSetting('pjsip_qualify_frequency', '60'));
     $qualify_frequency_mobile = intval(getSystemSetting('pjsip_qualify_frequency_mobile', '0'));
@@ -358,13 +358,17 @@ function __syncAllExtensionsBody() {
 
     // 2. Active Extension Endpoints (Driven by `sip` Key-Value Data)
     // Identify bloklarinda kabul edilecek From host'lari (tek sefer hesaplanir).
-    $identify_hosts = pjsipIdentifyHosts();
-    $identify_host_re = implode('|', array_map(function ($h) {
-        return str_replace(['.', '-'], ['\\.', '\\-'], $h);
+    $identify_hosts = array_values(array_filter(array_map(
+        static fn(string $h): string => preg_replace('/[^A-Za-z0-9.:_-]/', '', $h) ?? '',
+        pjsipIdentifyHosts()
+    )));
+    $identify_host_re = implode('|', array_map(static function (string $h): string {
+        return str_replace('.', '\\.', $h);
     }, $identify_hosts));
 
     $active_perm_groups = array_flip(array_map('intval', $db->query('SELECT id FROM pbx_permission_groups WHERE is_active = 1')->fetchAll(PDO::FETCH_COLUMN)));
     $single_sip_contact_users = singleSipContactUserIds($db);
+    $has_noauth_endpoint = false;
 
     foreach ($users as $u) {
         $ext = preg_replace('/[^0-9]/', '', (string)$u['extension']);
@@ -428,10 +432,11 @@ function __syncAllExtensionsBody() {
             $web_context = $stored_ctx;
         }
 
-        $callerid = !empty($sip_map['callerid']) ? $sip_map['callerid'] : "\"{$name}\" <{$ext}>";
+        $callerid = !empty($sip_map['callerid']) ? (string) $sip_map['callerid'] : "\"{$name}\" <{$ext}>";
+        $callerid = preg_replace('/[\x00-\x1F\x7F;]/', '', $callerid) ?? "\"{$name}\" <{$ext}>";
         // The stored value may hold the name too: a quote inside it ends the name early.
-        if (preg_match('/^"(.*)"\s*<([^<>]*)>$/s', (string) $callerid, $cidParts)) {
-            $callerid = '"' . str_replace(['"', '\\'], '', $cidParts[1]) . '" <' . $cidParts[2] . '>';
+        if (preg_match('/^"(.*)"\s*<([^<>]*)>$/', $callerid, $cidParts)) {
+            $callerid = '"' . str_replace(['"', '\\'], '', $cidParts[1]) . '" <' . preg_replace('/[^0-9A-Za-z+*#._-]/', '', $cidParts[2]) . '>';
         }
         $max_contacts = !empty($sip_map['max_contacts']) ? $sip_map['max_contacts'] : '5';
 
@@ -439,9 +444,9 @@ function __syncAllExtensionsBody() {
         // the endpoint as channel variables; [from-internal-outbound] applies
         // one of them as CALLERID(num) depending on the route type (see
         // SyncDialplan.php).
-        $cid_internal = toCleanAscii($u['cid_internal'] ?? '');
-        $cid_external = toCleanAscii($u['cid_external'] ?? '');
-        $role = trim($u['role'] ?? '');
+        $cid_internal = cleanRoutePrefix((string) ($u['cid_internal'] ?? ''));
+        $cid_external = cleanRoutePrefix((string) ($u['cid_external'] ?? ''));
+        $role = preg_replace('/[^a-zA-Z0-9_-]/', '', trim((string) ($u['role'] ?? ''))) ?? '';
         // Only an active group has its perm-group-N context (SyncPermissions);
         // a disabled or deleted group means no restriction, not a dead end.
         $perm_group = intval($u['permission_group_id'] ?? 1);
@@ -462,6 +467,10 @@ function __syncAllExtensionsBody() {
         $conf .= "[{$ext}-sip](endpoint-sip)\n";
         if ($auth_digest) {
             $conf .= "auth=auth{$ext}-sip\n";
+        } else {
+            // Digest auth disabled (legacy LAN desk phone): restrict source IP to local/private networks.
+            $has_noauth_endpoint = true;
+            $conf .= "acl=aipbx-noauth-lan-acl\n";
         }
         $conf .= "aors={$ext}-sip,{$ext}\n";
         $conf .= "context={$sip_context}\n";
@@ -472,6 +481,7 @@ function __syncAllExtensionsBody() {
             $conf .= "send_pai=no\n";
         }
         $conf .= $set_vars;
+        $conf .= "set_var=TRANSFER_CONTEXT={$sip_context}\n";
         $conf .= "set_var=AIPBX_CLIENT_TYPE=desktop\n";
         $conf .= $pickup_lines;
         // Voicemail lamp on desk phones (MWI): new messages are signalled to
@@ -485,7 +495,11 @@ function __syncAllExtensionsBody() {
         // Pass-through any extra custom PJSIP parameters stored in `sip` table.
         // WebRTC-specific keys (dtls/ice/avpf/direct_media) are NEVER written to
         // the standard SIP endpoint — desk phones are incompatible with them.
-        $ignore_keys = ['send_pai', 'type', 'account', 'secret', 'context', 'callerid', 'transport', 'max_contacts', 'remove_existing', 'auth_digest'];
+        $ignore_keys = [
+            'send_pai', 'type', 'account', 'secret', 'context', 'callerid', 'transport',
+            'max_contacts', 'remove_existing', 'auth_digest', 'auth', 'aors', 'acl',
+            'allow_transfer', 'identify_by', 'set_var',
+        ];
         $sip_blocked = [
             'disallow', 'allow', 'rtp_symmetric', 'rewrite_contact', 'force_rport',
             'direct_media', 'ice_support', 'use_avpf', 'media_encryption',
@@ -493,9 +507,10 @@ function __syncAllExtensionsBody() {
             'dtls_cert_file', 'dtls_ca_file', 'dtls_rekey', 'force_avp'
         ];
         foreach ($sip_map as $k => $v) {
-            if (in_array($k, $ignore_keys) || $v === '' || ExtensionSipOptions::isOwnKey((string) $k)) continue;
-            if (!in_array($k, $sip_blocked)) {
-                $conf .= toCleanAscii($k) . "=" . confValue(toCleanAscii($v)) . "\n";
+            $kClean = preg_replace('/[^a-zA-Z0-9_]/', '', (string) $k) ?? '';
+            if ($kClean === '' || in_array($kClean, $ignore_keys, true) || $v === '' || ExtensionSipOptions::isOwnKey($kClean)) continue;
+            if (!in_array($kClean, $sip_blocked, true)) {
+                $conf .= $kClean . "=" . confValue(toCleanAscii($v)) . "\n";
             }
         }
         $conf .= "\n";
@@ -507,6 +522,7 @@ function __syncAllExtensionsBody() {
         $conf .= "callerid={$callerid}\n";
         $conf .= $lang_line;
         $conf .= $set_vars;
+        $conf .= "set_var=TRANSFER_CONTEXT={$web_context}\n";
         $conf .= "set_var=AIPBX_CLIENT_TYPE=web\n";
         $conf .= $pickup_lines . "\n";
 
@@ -517,6 +533,7 @@ function __syncAllExtensionsBody() {
         $conf .= "callerid={$callerid}\n";
         $conf .= $lang_line;
         $conf .= $set_vars;
+        $conf .= "set_var=TRANSFER_CONTEXT={$mob_context}\n";
         $conf .= "set_var=AIPBX_CLIENT_TYPE=mobile\n";
         $conf .= $pickup_lines . "\n";
 
@@ -572,6 +589,38 @@ function __syncAllExtensionsBody() {
         $conf .= "[{$ext}](aor-dual)\nmax_contacts={$sip_max_c}\n{$sip_remove}\n";
     }
 
+    if ($has_noauth_endpoint) {
+        $conf .= "; LAN/Localnet ACL for extensions with SIP digest auth disabled\n";
+        $conf .= "[aipbx-noauth-lan-acl]\n";
+        $conf .= "type=acl\n";
+        $conf .= "deny=0.0.0.0/0\n";
+        $conf .= "deny=::/0\n";
+        $permits = [
+            '127.0.0.0/8',
+            '::1/128',
+            '10.0.0.0/8',
+            '172.16.0.0/12',
+            '192.168.0.0/16',
+        ];
+        try {
+            $pjsipRows = $db->query("SELECT keyword, data FROM pjsipsettings WHERE keyword LIKE 'localnet_%' OR keyword LIKE 'netmask_%'")->fetchAll(PDO::FETCH_KEY_PAIR);
+            for ($i = 0; isset($pjsipRows["localnet_{$i}"]); $i++) {
+                $net = trim((string) $pjsipRows["localnet_{$i}"]);
+                $mask = trim((string) ($pjsipRows["netmask_{$i}"] ?? '255.255.255.0'));
+                if ($net !== '' && filter_var($net, FILTER_VALIDATE_IP) !== false
+                    && (preg_match('/^\d{1,3}$/', $mask) || filter_var($mask, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false)) {
+                    $permits[] = "{$net}/{$mask}";
+                }
+            }
+        } catch (\Throwable $e) {
+            // Keep default RFC1918 + loopback permits if pjsipsettings is unavailable.
+        }
+        foreach (array_values(array_unique($permits)) as $permit) {
+            $conf .= "permit={$permit}\n";
+        }
+        $conf .= "\n";
+    }
+
     // 3. Dedicated WebRTC endpoint for /meet/{token} browser conference participants.
     // Strictly isolated to [app-meeting-guest]: guests reach only the room of a meeting their
     // token is valid for, and can never place outbound or internal extension calls.
@@ -584,6 +633,7 @@ function __syncAllExtensionsBody() {
     $conf .= "[meeting-guest](endpoint-wss)\n";
     $conf .= "auth=auth-meeting-guest\n";
     $conf .= "context=app-meeting-guest\n";
+    $conf .= "allow_transfer=no\n";
     $conf .= "disallow=all\n";
     $conf .= "allow={$guest_codecs}\n";
     // No RTP timeout: bundled WebRTC video looks inactive to Asterisk, which would hang up every
@@ -600,7 +650,14 @@ function __syncAllExtensionsBody() {
     $conf .= "username=meeting-guest\n";
     $conf .= "password={$guest_secret}\n\n";
 
-    // Clean up old individual files if any exist
+    $ok = writeConfWithRollback("pjsip_endpoints.conf", $conf, function() {
+        AsteriskHelper::assertReloadsOk([
+            AsteriskHelper::reloadPJSIP(),
+            AsteriskHelper::reloadDialplan(),
+        ], t('sync.ctx_extensions'));
+    }, t('sync.ctx_extensions'));
+
+    // Clean up old individual files only after the consolidated config reloads cleanly.
     $old_files = glob(ASTERISK_PBX_DIR . '/pjsip_ext_*.conf');
     if (is_array($old_files)) {
         foreach ($old_files as $f) {
@@ -609,11 +666,6 @@ function __syncAllExtensionsBody() {
     }
     FileHelper::deleteFile(ASTERISK_PBX_DIR . '/pjsip_00_template.conf');
 
-    return writeConfWithRollback("pjsip_endpoints.conf", $conf, function() {
-        AsteriskHelper::assertReloadsOk([
-            AsteriskHelper::reloadPJSIP(),
-            AsteriskHelper::reloadDialplan(),
-        ], t('sync.ctx_extensions'));
-    }, t('sync.ctx_extensions'));
+    return $ok;
 }
 

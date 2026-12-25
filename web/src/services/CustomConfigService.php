@@ -146,7 +146,10 @@ final class CustomConfigService
         if (strpos($content, "\0") !== false) {
             return t('custom_configs.err_nul');
         }
-        if (preg_match('/^\s*#(exec|include|tryinclude)\b/mi', $content)) {
+        if (str_contains($content, ';--') || str_contains($content, '--;')) {
+            return t('custom_configs.err_directive');
+        }
+        if (preg_match('/^\s*#\s*(exec|tryexec|include|tryinclude)\b/mi', $content)) {
             return t('custom_configs.err_directive');
         }
         $ami = defined('AMI_USER') ? strtolower((string) AMI_USER) : '';

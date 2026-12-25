@@ -50,8 +50,8 @@ function buildWidgetPjsipConf(array $widgets, ?bool $wsEnabled = null): string {
     require_once dirname(__DIR__) . '/services/CodecPriority.php';
     // Website callers talk, they do not send video: audio codecs only, in configured priority order.
     $codecs = implode(',', CodecPriority::audioOnly(getSystemSetting('pjsip_codecs', CodecPriority::DEFAULT_WEBRTC), ['opus']));
-    $directMedia = getSystemSetting('pjsip_direct_media', 'no');
-    $rtpSymmetric = getSystemSetting('pjsip_rtp_symmetric', 'yes');
+    $directMedia = getSystemSetting('pjsip_direct_media', 'no') === 'yes' ? 'yes' : 'no';
+    $rtpSymmetric = getSystemSetting('pjsip_rtp_symmetric', 'yes') === 'no' ? 'no' : 'yes';
     $usePtime = getSystemSetting('pjsip_use_ptime', 'no') === 'yes' ? 'yes' : 'no';
     if ($wsEnabled === null) {
         if (function_exists('wsTransportEnabled')) {
@@ -83,6 +83,7 @@ function buildWidgetPjsipConf(array $widgets, ?bool $wsEnabled = null): string {
         $conf .= "[widget-{$id}]\n";
         $conf .= "type=endpoint\n";
         $conf .= "context=widget-{$id}\n";
+        $conf .= "allow_transfer=no\n";
         $conf .= "auth=widget-{$id}-auth\n";
         $conf .= "callerid=\"Web widget\" <{$number}>\n";
         $conf .= "disallow=all\n";
@@ -161,6 +162,7 @@ function buildWidgetDialplan(array $widgets): string {
         // 2. Routing shared by browser calls and answered call-backs.
         $conf .= "[widget-{$id}-route]\n";
         $conf .= "exten => s,1,NoOp(Web widget {$id}: {$name})\n";
+        $conf .= " same => n,Set(TRANSFER_CONTEXT=aipbx-transfer-denied)\n";
         $conf .= " same => n,Set(GROUP(aipbx_widget)=w{$id})\n";
         $conf .= " same => n,GotoIf(\$[\${GROUP_COUNT(w{$id}@aipbx_widget)} > {$max}]?widget_busy)\n";
         $conf .= " same => n,Set(TIMEOUT(absolute)={$seconds})\n";

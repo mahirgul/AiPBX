@@ -101,6 +101,46 @@ class PcapTest(unittest.TestCase):
         self.assertEqual(removed, 3)
         self.assertEqual(self.files(), [keep[2]])
 
+    def test_sip_auth_and_sdp_crypto_keys_are_redacted_in_pcap(self):
+        sensitive = (
+            "INVITE sip:101@10.0.0.1 SIP/2.0\r\n"
+            "Call-ID: redact-test\r\n"
+            "Authorization: Digest username=\"101\", response=\"0123456789abcdef\", cnonce=\"mycnonce\", opaque=\"myopaque\"\r\n"
+            "X-API-Key: top-secret-api-key\r\n"
+            "Cookie: sid=secret-cookie\r\n"
+            "\r\n"
+            "v=0\r\n"
+            "a=crypto:1 AES_CM_128_HMAC_SHA1_80 inline:MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkw\r\n"
+            "a=ice-pwd:supersecreticepwd\r\n"
+        ).encode()
+        self.w.write(event(payload=sensitive))
+        self.w.close()
+        [name] = self.files()
+        _, _, [(_, _, pkt)] = read_pcap(os.path.join(self.tmp.name, name))
+        body = pkt[28:].decode("utf-8", errors="replace")
+        for secret in (
+            "0123456789abcdef",
+            "mycnonce",
+            "myopaque",
+            "top-secret-api-key",
+            "secret-cookie",
+            "MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkw",
+            "supersecreticepwd",
+        ):
+            self.assertNotIn(secret, body)
+        self.assertIn("[REDACTED]", body)
+        self.assertIn("Call-ID: redact-test", body)
+
+    def test_same_second_rollover_never_overwrites_earlier_file(self):
+        self.w.max_bytes = 500
+        for _ in range(5):
+            self.w.write(event(ts=1794700000, payload=b"A" * 300))
+        self.w.close()
+        names = self.files()
+        self.assertGreaterEqual(len(names), 3)
+        total = sum(len(read_pcap(os.path.join(self.tmp.name, f))[2]) for f in names)
+        self.assertEqual(total, 5)
+
 
 if __name__ == "__main__":
     unittest.main()

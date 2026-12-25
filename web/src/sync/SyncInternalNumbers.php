@@ -98,8 +98,10 @@ function buildInternalNumbersConf(array $entries): string
         $seen[$num] = true;
 
         $label = dialplanText((string) $e['label']);
-        $conf .= "\n; " . $e['dest_type'] . " #" . $e['dest_id'] . " ({$label})\n";
-        $conf .= "exten => {$num},1,NoOp(Internal number {$num} -> " . $e['dest_type'] . "/" . $e['dest_id'] . " - {$label})\n";
+        $safeDestType = sanitizeDestType((string) ($e['dest_type'] ?? ''));
+        $safeDestId = dialplanText((string) ($e['dest_id'] ?? ''));
+        $conf .= "\n; {$safeDestType} #{$safeDestId} ({$label})\n";
+        $conf .= "exten => {$num},1,NoOp(Internal number {$num} -> {$safeDestType}/{$safeDestId} - {$label})\n";
         $conf .= " same => n,Set(CDR(direction)=internal)\n";
         $conf .= " same => n,ExecIf(\$[\"\${CDR(did)}\" = \"\"]?Set(CDR(did)={$num}))\n";
         if (internalNumberNeedsAnswer($e['dest_type'], $e['dest_id'])) {

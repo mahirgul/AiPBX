@@ -729,9 +729,15 @@ final class PrivacyDataSubjectHelper
 
         $delSig = 0;
         try {
-            $stmt = $db->prepare("DELETE FROM pbx_signaling_events WHERE from_uri LIKE ? OR to_uri LIKE ? OR first_line LIKE ?");
-            $stmt->execute([$uriLike, $uriLike, $uriLike]);
-            $delSig = $stmt->rowCount();
+            $stmt = $db->prepare("DELETE FROM pbx_signaling_events WHERE from_uri LIKE ? OR to_uri LIKE ? OR first_line LIKE ? LIMIT 5000");
+            for ($batch = 0; $batch < 200; $batch++) {
+                $stmt->execute([$uriLike, $uriLike, $uriLike]);
+                $rows = $stmt->rowCount();
+                $delSig += $rows;
+                if ($rows < 5000) {
+                    break;
+                }
+            }
         } catch (\Throwable $e) {
             self::logDbException('erase.pbx_signaling_events', $e);
         }

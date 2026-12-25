@@ -21,7 +21,14 @@ require_once __DIR__ . '/../asterisk_helper.php';
  * Helper to safely write file with ownership
  */
 function writePBXConf($filename, $content) {
+    $filename = (string) $filename;
+    if ($filename === '' || $filename === '.' || $filename === '..' || strpbrk($filename, "/\\\0") !== false) {
+        throw new \Exception(sprintf(t('sync.err_write'), $filename, 'Invalid configuration filename'));
+    }
     $file_path = ASTERISK_PBX_DIR . '/' . $filename;
+    if (is_link($file_path) || is_link($file_path . '.written')) {
+        throw new \Exception(sprintf(t('sync.err_write'), $file_path, 'Refusing to write through symbolic link'));
+    }
     keepHandEditedConf($filename, $file_path);
     // A failed write used to pass silently: the reload then succeeded with the
     // old file and the pending change was marked as applied.
@@ -42,18 +49,22 @@ function writePBXConf($filename, $content) {
  */
 function keepHandEditedConf(string $filename, string $file_path): void
 {
+    if (is_link($file_path) || is_link($file_path . '.written')) {
+        return;
+    }
     $written = @file_get_contents($file_path . '.written');
     $current = is_file($file_path) ? @file_get_contents($file_path) : false;
     if (!is_string($written) || !is_string($current) || hash('sha256', $current) === trim($written)) {
         return;
     }
     $copy = $file_path . '.edited-' . date('Ymd-His');
-    if (@copy($file_path, $copy)) {
-        @chmod($copy, 0640);
+    if (!is_link($copy) && FileHelper::writeFile($copy, $current, 'asterisk', 'asterisk', 0640)) {
         $old = glob($file_path . '.edited-*') ?: [];
         sort($old);
         foreach (array_slice($old, 0, max(0, count($old) - 5)) as $stale) {
-            @unlink($stale);
+            if (!is_link($stale)) {
+                @unlink($stale);
+            }
         }
     }
     writeAuditLog('system', 'config_file', 0, $filename, 'hand_edit', $_SESSION['user_id'] ?? null);
@@ -105,6 +116,9 @@ function writeConfsWithRollback(array $files, callable $reloadFn, string $contex
     $previous = [];
     foreach (array_keys($files) as $filename) {
         $path = ASTERISK_PBX_DIR . '/' . $filename;
+        if (is_link($path)) {
+            throw new \RuntimeException(sprintf(t('sync.err_write'), $path, 'Refusing to read or overwrite symbolic link'));
+        }
         $previous[$filename] = is_file($path) ? file_get_contents($path) : null;
         if ($previous[$filename] === false) {
             throw new \RuntimeException(sprintf(t('sync.err_write'), $path, 'Cannot read the previous configuration'));
@@ -122,7 +136,10 @@ function writeConfsWithRollback(array $files, callable $reloadFn, string $contex
         // to on the next failure (the current file is exactly the new one already).
         foreach ($previous as $filename => $old) {
             if ($old !== null) {
-                @FileHelper::writeFile(ASTERISK_PBX_DIR . '/' . $filename . '.prev', $old, 'asterisk', 'asterisk', 0640);
+                $prevPath = ASTERISK_PBX_DIR . '/' . $filename . '.prev';
+                if (!is_link($prevPath)) {
+                    @FileHelper::writeFile($prevPath, $old, 'asterisk', 'asterisk', 0640);
+                }
             }
         }
         return true;
@@ -138,10 +155,12 @@ function writeConfsWithRollback(array $files, callable $reloadFn, string $contex
                     continue;
                 }
                 $path = ASTERISK_PBX_DIR . '/' . $filename;
-                if (is_file($path) && !unlink($path)) {
+                if (!is_link($path) && is_file($path) && !unlink($path)) {
                     throw new \RuntimeException(sprintf(t('sync.err_write'), $path, 'Cannot remove the new configuration'));
                 }
-                @unlink($path . '.written');
+                if (!is_link($path . '.written')) {
+                    @unlink($path . '.written');
+                }
             }
             $reloadFn();
         } catch (\Throwable $e2) {
@@ -172,18 +191,51 @@ function withSyncLock($lock_name, callable $fn, bool $requireLock = false) {
     // without a lock). Group asterisk, which www-data is in (install.sh);
     // closed to every other user, who could otherwise hold a lock forever.
     $lock_dir = is_dir('/var/lib/aipbx') ? '/var/lib/aipbx/sync-locks' : sys_get_temp_dir() . '/aipbx_sync_locks';
+    if (is_link($lock_dir)) {
+        if ($requireLock) {
+            throw new RuntimeException("Refusing symlink lock dir for {$lock_name} sync");
+        }
+        return $fn();
+    }
     if (!is_dir($lock_dir) && @mkdir($lock_dir, 0770, true)) {
         @chgrp($lock_dir, 'asterisk');
         @chmod($lock_dir, 02770);   // setgid: lock files get the group too
     }
     $lock_file = $lock_dir . '/' . preg_replace('/[^a-z0-9_]/', '', $lock_name) . '.lock';
+    if (is_link($lock_file)) {
+        if ($requireLock) {
+            throw new RuntimeException("Refusing symlink lock file for {$lock_name} sync");
+        }
+        return $fn();
+    }
     $created = !file_exists($lock_file);
     $lock_fp = @fopen($lock_file, 'c');
-    if ($lock_fp !== false && $created) {
-        @chmod($lock_file, 0660);
+    if ($lock_fp !== false) {
+        $fstat = @fstat($lock_fp);
+        $lstat = @lstat($lock_file);
+        $isRegular = is_array($fstat) && (($fstat['mode'] & 0170000) === 0100000);
+        $sameInode = is_array($fstat) && is_array($lstat)
+            && $fstat['dev'] === $lstat['dev'] && $fstat['ino'] === $lstat['ino'];
+        if (!$isRegular || !$sameInode) {
+            fclose($lock_fp);
+            $lock_fp = false;
+        } elseif ($created) {
+            @chmod($lock_file, 0660);
+        }
     }
-    if ($lock_fp === false) {
+    clearstatcache(true, $lock_file);
+    if ($lock_fp === false && !is_link($lock_file)) {
         $lock_fp = @fopen($lock_file, 'r');   // flock() works on a read-only handle too
+        if ($lock_fp !== false) {
+            $fstat = @fstat($lock_fp);
+            $lstat = @lstat($lock_file);
+            if (!is_array($fstat) || !is_array($lstat)
+                || (($fstat['mode'] & 0170000) !== 0100000)
+                || $fstat['dev'] !== $lstat['dev'] || $fstat['ino'] !== $lstat['ino']) {
+                fclose($lock_fp);
+                $lock_fp = false;
+            }
+        }
     }
     if ($lock_fp === false || !flock($lock_fp, LOCK_EX)) {
         if (is_resource($lock_fp)) {

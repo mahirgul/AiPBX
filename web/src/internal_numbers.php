@@ -172,6 +172,43 @@ function internalNumberOwner(string $number, ?string $skipSource = null, int $sk
         }
     }
 
+    // Login-less fax DIDs in sys_did_mappings are also dialable internal/fax numbers.
+    if ($skipSource !== 'did' && $skipSource !== 'fax_did') {
+        try {
+            $didSql = "SELECT department_name, did_extension FROM sys_did_mappings WHERE did_extension = ? AND is_active = 1";
+            $didParams = [$number];
+            if (($skipSource === 'user' || $skipSource === 'sys_users') && $skipId > 0) {
+                $didSql .= " AND (assigned_user_id IS NULL OR assigned_user_id <> ?)";
+                $didParams[] = $skipId;
+            }
+            $did = $db->prepare($didSql . " LIMIT 1");
+            $did->execute($didParams);
+            if ($didRow = $did->fetch(PDO::FETCH_ASSOC)) {
+                $label = trim((string) ($didRow['department_name'] ?? '')) ?: (string) $didRow['did_extension'];
+                return t('internal_number.fax_extension') . ': ' . $label;
+            }
+        } catch (\Throwable $e) {
+            // Pre-migration safety.
+        }
+    }
+
+    // Time condition override codes can also be numeric dial codes.
+    try {
+        $tcSql = "SELECT title FROM pbx_time_conditions WHERE override_code = ?";
+        $tcParams = [$number];
+        if ($skipSource === 'time_condition' && $skipId > 0) {
+            $tcSql .= " AND id <> ?";
+            $tcParams[] = $skipId;
+        }
+        $tc = $db->prepare($tcSql . " LIMIT 1");
+        $tc->execute($tcParams);
+        if ($tcLabel = $tc->fetchColumn()) {
+            return t('internal_number.src_time_condition', 'Time condition') . ': ' . (string) $tcLabel;
+        }
+    } catch (\Throwable $e) {
+        // Pre-migration safety.
+    }
+
     if ($skipSource !== 'parking') {
         try {
             $pk = $db->query("SELECT parkext, slot_start, slot_end FROM pbx_parking WHERE is_active = 1 ORDER BY id ASC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
@@ -180,7 +217,8 @@ function internalNumberOwner(string $number, ?string $skipSource = null, int $sk
                 $sStart = (int) $pk['slot_start'];
                 $sEnd = (int) $pk['slot_end'];
                 $numInt = ctype_digit($number) ? (int) $number : -1;
-                if ($number === $parkext || ($numInt >= $sStart && $numInt <= $sEnd && strlen($number) === strlen((string) $sStart))) {
+                $numLen = strlen($number);
+                if ($number === $parkext || ($numInt >= $sStart && $numInt <= $sEnd && $numLen >= strlen((string) $sStart) && $numLen <= strlen((string) $sEnd))) {
                     return sprintf(t('internal_number.parking', 'Call parking (%s / %d–%d)'), $parkext, $sStart, $sEnd);
                 }
             }

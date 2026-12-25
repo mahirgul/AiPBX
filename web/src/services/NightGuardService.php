@@ -49,7 +49,7 @@ final class NightGuardService
         if (!verifyCSRFToken($post['csrf_token'] ?? '')) {
             return ['success' => false, 'error' => t('common.invalid_csrf')];
         }
-        $time = fn($v, $def) => preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', (string) $v) ? (string) $v : $def;
+        $time = fn($v, $def) => preg_match('/^([01]\d|2[0-3]):[0-5]\d$/D', (string) $v) ? (string) $v : $def;
         $values = [
             'night_guard_enabled' => !empty($post['night_guard_enabled']) ? '1' : '0',
             'night_guard_from' => $time($post['night_guard_from'] ?? '', '20:00'),
@@ -88,7 +88,10 @@ final class NightGuardService
         if ($s['night_guard_enabled'] !== '1' || !$prefixes) {
             return '';
         }
-        [$from, $to] = [$s['night_guard_from'], $s['night_guard_to']];
+        $validTime = static fn(string $v, string $def): string => preg_match('/^([01]\d|2[0-3]):[0-5]\d$/D', $v) ? $v : $def;
+        $from = $validTime($s['night_guard_from'], self::DEFAULTS['night_guard_from']);
+        $to = $validTime($s['night_guard_to'], self::DEFAULTS['night_guard_to']);
+        $pin = preg_replace('/\D/', '', $s['night_guard_pin']);
         $c = "; Night dialling protection (Dial permissions page)\n";
         $c .= "[sub-night-guard]\n";
         $c .= "exten => s,1,GotoIf(\$[\"\${AIPBX_FAX}\" = \"1\"]?ok)\n";
@@ -110,10 +113,10 @@ final class NightGuardService
         }
         $c .= " same => n,Return()\n";
         $c .= " same => n(guard),Set(CDR(userfield)=NIGHT_GUARD)\n";
-        if ($s['night_guard_action'] === 'pin' && strlen($s['night_guard_pin']) >= 4) {
+        if ($s['night_guard_action'] === 'pin' && strlen($pin) >= 4) {
             // Three tries ("Please enter your password, then press pound"), then hang up.
             $c .= " same => n,Answer()\n";
-            $c .= " same => n,Authenticate({$s['night_guard_pin']})\n";
+            $c .= " same => n,Authenticate({$pin})\n";
             $c .= " same => n,Return()\n\n";
         } else {
             // Early media: the call is not answered, so nobody is billed for the refusal.

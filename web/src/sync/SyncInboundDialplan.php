@@ -159,6 +159,8 @@ function __syncInboundDialplanBody() {
             // Any DID: plain digits or +E.164 (see CATCH_ALL_EXTEN_PATTERNS).
             $same = " same => n,Set(CDR(direction)=inbound)\n";
             $same .= " same => n,Set(CDR(inbound_trunk)={$t_name})\n";
+            $same .= " same => n,Set(TRANSFER_CONTEXT=aipbx-transfer-denied)\n";
+            $same .= " same => n,Set(CALLERID(name)=\${FILTER(A-Za-z0-9 ._+/\\-,\${CALLERID(name)})})\n";
             // The caller's number first, so the blacklist sees the same form as everything after it.
             $same .= inboundNormLines($normRules, $t_name, 'caller');
 
@@ -204,6 +206,8 @@ function __syncInboundDialplanBody() {
             $conf .= "exten => s,1,NoOp(Inbound call without DID [{$t_name}] - caller: \${CALLERID(num)})\n";
             $conf .= " same => n,Set(CDR(direction)=inbound)\n";
             $conf .= " same => n,Set(CDR(inbound_trunk)={$t_name})\n";
+            $conf .= " same => n,Set(TRANSFER_CONTEXT=aipbx-transfer-denied)\n";
+            $conf .= " same => n,Set(CALLERID(name)=\${FILTER(A-Za-z0-9 ._+/\\-,\${CALLERID(name)})})\n";
             $conf .= didlessHeaderLines($t_name, $trim_digits, $allow_outbound, $normRules);
             $no_did_number = preg_replace('/[^0-9+]/', '', (string) ($t['no_did_number'] ?? ''));
             if ($no_did_number !== '') {
@@ -373,6 +377,8 @@ function __syncInboundDialplanBody() {
     $conf .= "; --- Inbound route wrapper with hang-up tone detection ---\n";
     $conf .= "[from-trunk-kapanma-tonu]\n";
     $conf .= "exten => _X.,1,NoOp(Hangup tone detector active - DID \${EXTEN})\n";
+    $conf .= " same => n,Set(TRANSFER_CONTEXT=aipbx-transfer-denied)\n";
+    $conf .= " same => n,Set(CALLERID(name)=\${FILTER(A-Za-z0-9 ._+/\\-,\${CALLERID(name)})})\n";
     $conf .= " same => n,Gosub(sub-inbound-blacklist,s,1)\n";
     $conf .= " same => n,Gosub(sub-phonebook-name,s,1)\n";
     $conf .= " same => n,GosubIf(\$[\${DIALPLAN_EXISTS(sub-cnam-lookup,s,1)}]?sub-cnam-lookup,s,1)\n";
@@ -564,21 +570,25 @@ function inboundBlacklistSubroutine(): string
     $patterns = [];
     try {
         $patterns = $db->query("SELECT number, block_action FROM pbx_inbound_blacklist WHERE is_active = 1 AND number LIKE '\\_%' ORDER BY number ASC")->fetchAll(PDO::FETCH_ASSOC);
-    } catch (\Exception $e) {
+    } catch (\PDOException $e) {
+        if ($e->getCode() !== '42S02' && ($e->errorInfo[1] ?? null) !== 1146) {
+            throw $e;
+        }
         $patterns = [];
     }
 
     $out = "; --- Inbound Spam & Blacklist Filter ---\n";
     $out .= "[sub-inbound-blacklist]\n";
     $out .= "exten => s,1,NoOp(Inbound Blacklist Filter - Caller: \${CALLERID(num)})\n";
-    $out .= " same => n,Set(LOCAL(raw_cid)=\${CALLERID(num)})\n";
+    $out .= " same => n,Set(LOCAL(raw_cid)=\${FILTER(0-9+*#,\${CALLERID(num)})})\n";
     $out .= " same => n,Set(LOCAL(clean_cid)=\${FILTER(0-9,\${LOCAL(raw_cid)})})\n";
-    $out .= " same => n,GotoIf(\$[\"\${LOCAL(clean_cid)}\" = \"\"]?chk_raw)\n";
+    $out .= " same => n,GotoIf(\$[\${LEN(\${LOCAL(clean_cid)})} = 0]?chk_raw)\n";
     $out .= " same => n,GotoIf(\$[\${DB_EXISTS(blacklist/\${LOCAL(clean_cid)})}]?blocked_clean)\n";
-    $out .= " same => n(chk_raw),GotoIf(\$[\"\${LOCAL(raw_cid)}\" = \"\"]?allow)\n";
+    $out .= " same => n(chk_raw),GotoIf(\$[\${LEN(\${LOCAL(raw_cid)})} = 0]?allow)\n";
     $out .= " same => n,GotoIf(\$[\${DB_EXISTS(blacklist/\${LOCAL(raw_cid)})}]?blocked_raw)\n";
     if (!empty($patterns)) {
-        $out .= " same => n,Set(LOCAL(match_target)=\${IF(\$[\"\${LOCAL(clean_cid)}\" != \"\"]?\${LOCAL(clean_cid)}:\${LOCAL(raw_cid)})})\n";
+        $out .= " same => n,Set(LOCAL(match_target)=\${IF(\$[\${LEN(\${LOCAL(clean_cid)})} > 0]?\${LOCAL(clean_cid)}:\${LOCAL(raw_cid)})})\n";
+        $out .= " same => n,GotoIf(\$[\${LEN(\${LOCAL(match_target)})} = 0]?allow)\n";
         $out .= " same => n,Set(BLK_MATCH=0)\n";
         $out .= " same => n,Set(BLK_ACTION=)\n";
         $out .= " same => n,GosubIf(\$[\${DIALPLAN_EXISTS(sub-inbound-blacklist-patterns,\${LOCAL(match_target)},1)}]?sub-inbound-blacklist-patterns,\${LOCAL(match_target)},1)\n";

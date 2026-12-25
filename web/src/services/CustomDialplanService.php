@@ -33,6 +33,58 @@ class CustomDialplanService
         'cc-internal',
     ];
 
+    /** Reserved context prefixes that custom dialplan entries may never define or extend */
+    public const RESERVED_CONTEXT_PREFIXES = [
+        'from-trunk-',
+        'from-internal-',
+        'outbound-route-',
+        'sub-',
+        'app-',
+        'aipbx-',
+        'perm-group-',
+        'widget-',
+        'innorm-',
+        'chat-calls-',
+        'followme-',
+    ];
+
+    public const EXTRA_RESERVED_CONTEXTS = [
+        'parkedcalls',
+        'kapanma-tonu',
+    ];
+
+    /** Check whether a context name is reserved by AiPBX core dialplan. */
+    public static function isReservedContext(string $contextName): bool
+    {
+        $lower = strtolower(trim($contextName));
+        if (in_array($lower, self::RESERVED_CONTEXTS, true) || in_array($lower, self::EXTRA_RESERVED_CONTEXTS, true)) {
+            return true;
+        }
+        foreach (self::RESERVED_CONTEXT_PREFIXES as $prefix) {
+            if (str_starts_with($lower, $prefix)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Detect dangerous Asterisk dialplan applications/functions that allow OS command
+     * execution, arbitrary file access, or external media/socket takeover.
+     */
+    public static function containsDangerousCall(string $line): ?string
+    {
+        // Strip trailing single-line comment outside quoted strings (best-effort)
+        $code = (string) preg_replace('/(?<!\\\\);.*$/', '', $line);
+        if (preg_match('/\b(TrySystem|System|SHELL|EVAL|FILE|Originate|EAGI|DeadAGI|ExternalIVR|AudioSocket|ExternalMedia|DB_DELETE)\s*\(/i', $code, $m)) {
+            return $m[1];
+        }
+        // MixMonitor(file,options,command): reject 3rd shell command argument
+        if (preg_match('/\bMixMonitor\s*\([^,)]+,[^,)]*,[^)\s]+/i', $code)) {
+            return 'MixMonitor(command)';
+        }
+        return null;
+    }
     /**
      * Return all custom dialplans ordered.
      *
@@ -69,12 +121,34 @@ class CustomDialplanService
             return ['valid' => false, 'errors' => $errors, 'warnings' => $warnings];
         }
 
+        if (strpos($content, "\0") !== false) {
+            $errors[] = t('custom_configs.err_nul');
+            return ['valid' => false, 'errors' => $errors, 'warnings' => $warnings];
+        }
+        if (str_contains($content, ';--') || str_contains($content, '--;')) {
+            $errors[] = sprintf(t('custom_dialplan.err_directive_forbidden'), 1);
+            return ['valid' => false, 'errors' => $errors, 'warnings' => $warnings];
+        }
+
         $lines = explode("\n", $content);
         foreach ($lines as $idx => $rawLine) {
             $lineNum = $idx + 1;
             $line = trim($rawLine);
 
             if ($line === '' || str_starts_with($line, ';')) {
+                continue;
+            }
+
+            // A file directive anywhere on a line would pull outside content or command output into the dialplan.
+            if (preg_match('/#\s*(include|tryinclude|exec|tryexec)\b/i', $line)) {
+                $errors[] = sprintf(t('custom_dialplan.err_directive_forbidden'), $lineNum);
+                continue;
+            }
+
+            // Block dangerous shell/file/originate/eval applications & functions.
+            $dangerous = self::containsDangerousCall($line);
+            if ($dangerous !== null) {
+                $errors[] = sprintf(t('custom_dialplan.err_directive_forbidden'), $lineNum) . " ({$dangerous})";
                 continue;
             }
 
@@ -97,17 +171,11 @@ class CustomDialplanService
                 $errors[] = sprintf(t('custom_dialplan.err_unbalanced_var'), $lineNum);
             }
 
-            // A file directive would pull outside content, or a command's output, into the dialplan.
-            if (preg_match('/^#\s*(include|tryinclude|exec|tryexec)\b/i', $line)) {
-                $errors[] = sprintf(t('custom_dialplan.err_directive_forbidden'), $lineNum);
-                continue;
-            }
-
             // Prevent reserved system [context] redefinition inside dialplan body,
             // also in the extending forms [ctx](+), [ctx](!) and [ctx](template).
             if (preg_match('/^\[([a-zA-Z0-9_\-]+)\]\s*(\([^)]*\))?\s*(;.*)?$/', $line, $m)) {
                 $inlineCtx = $m[1];
-                if (in_array(strtolower($inlineCtx), self::RESERVED_CONTEXTS, true)) {
+                if (self::isReservedContext($inlineCtx)) {
                     $errors[] = sprintf(t('custom_dialplan.err_context_reserved'), $inlineCtx);
                 }
                 continue;
@@ -150,7 +218,7 @@ class CustomDialplanService
             $errors[] = t('custom_dialplan.err_context_required');
         } elseif (!preg_match('/^[a-zA-Z0-9_-]{2,80}$/', $contextName)) {
             $errors[] = t('custom_dialplan.err_context_invalid_format');
-        } elseif (in_array(strtolower($contextName), self::RESERVED_CONTEXTS, true)) {
+        } elseif (self::isReservedContext($contextName)) {
             $errors[] = sprintf(t('custom_dialplan.err_context_reserved'), $contextName);
         } else {
             $existing = CustomDialplanRepository::findByContextName($contextName);
@@ -261,7 +329,7 @@ class CustomDialplanService
                 'description' => t('custom_dialplan.tpl_intercom_desc'),
                 'include_in_internal' => 1,
                 'content' => "; " . t('custom_dialplan.tpl_intercom_title') . "\n"
-                    . "exten => _*80.,1,NoOp(Intercom Auto-Answer to \${EXTEN:3} by \${CALLERID(num)})\n"
+                    . "exten => _*85.,1,NoOp(Intercom Auto-Answer to \${EXTEN:3} by \${CALLERID(num)})\n"
                     . " same => n,Set(TARGET_EXT=\${FILTER(0123456789,\${EXTEN:3})})\n"
                     . " same => n,GotoIf(\$[\"\${TARGET_EXT}\" = \"\"]?empty)\n"
                     . " same => n,Set(PJSIP_HEADER(add,Alert-Info)=<http://www.google.com>;info=alert-autoanswer;delay=0)\n"
@@ -309,7 +377,8 @@ class CustomDialplanService
                     . "exten => s,1,NoOp(CRM Webhook Trigger for Caller \${CALLERID(num)})\n"
                     . " same => n,Set(SAFE_CALLER=\${FILTER(0123456789+,\${CALLERID(num)})})\n"
                     . " same => n,Set(SAFE_DID=\${FILTER(0123456789+,\${CDR(did)})})\n"
-                    . " same => n,System(curl -s -X POST -d \"caller=\${SAFE_CALLER}&did=\${SAFE_DID}\" http://127.0.0.1:8080/api/call-notify &)\n"
+                    . " same => n,Set(CURLOPT(httptimeout)=3)\n"
+                    . " same => n,Set(CRM_RES=\${CURL(http://127.0.0.1:8080/api/call-notify,caller=\${URIENCODE(\${SAFE_CALLER})}&did=\${URIENCODE(\${SAFE_DID})})})\n"
                     . " same => n,Return()\n",
             ],
             'vip_inbound' => [

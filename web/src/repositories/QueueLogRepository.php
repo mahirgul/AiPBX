@@ -35,28 +35,7 @@ class QueueLogRepository extends BaseRepository
         try {
             $maxStmt = $db->query('SELECT IFNULL(MAX(time_id), 0) FROM cc_queue_logs');
             $maxTime = $maxStmt ? (int) $maxStmt->fetchColumn() : 0;
-            if ($maxTime > 0) {
-                $sinceStr = date('Y-m-d H:i:s', max(0, $maxTime - 60));
-                $stmtRows = $db->prepare(
-                    'SELECT time, callid, queuename, agent, event, data1, data2, data3, data4, data5
-                     FROM asteriskqueue
-                     WHERE time >= ?
-                     ORDER BY id ASC'
-                );
-                $stmtRows->execute([$sinceStr]);
-                $rows = $stmtRows->fetchAll(PDO::FETCH_ASSOC);
-            } else {
-                $allStmt = $db->query(
-                    'SELECT time, callid, queuename, agent, event, data1, data2, data3, data4, data5
-                     FROM asteriskqueue
-                     ORDER BY id ASC'
-                );
-                $rows = $allStmt ? $allStmt->fetchAll(PDO::FETCH_ASSOC) : [];
-            }
-
-            if (empty($rows)) {
-                return 0;
-            }
+            $sinceStr = $maxTime > 0 ? date('Y-m-d H:i:s', max(0, $maxTime - 60)) : null;
 
             $chk = $db->prepare(
                 'SELECT id FROM cc_queue_logs WHERE time_id = ? AND call_id = ? AND queue_name = ? AND event = ? AND agent = ? LIMIT 1'
@@ -66,52 +45,83 @@ class QueueLogRepository extends BaseRepository
                 (time_id, created_at, call_id, queue_name, agent, event, data1, data2, data3, data4, data5)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             );
+            $batchSize = 5000;
+            $stmtBatch = $sinceStr !== null
+                ? $db->prepare(
+                    "SELECT id, time, callid, queuename, agent, event, data1, data2, data3, data4, data5
+                     FROM asteriskqueue
+                     WHERE time >= ? AND id > ?
+                     ORDER BY id ASC
+                     LIMIT {$batchSize}"
+                )
+                : $db->prepare(
+                    "SELECT id, time, callid, queuename, agent, event, data1, data2, data3, data4, data5
+                     FROM asteriskqueue
+                     WHERE id > ?
+                     ORDER BY id ASC
+                     LIMIT {$batchSize}"
+                );
 
             $inserted = 0;
-            foreach ($rows as $r) {
-                $ts = (int) strtotime(substr((string) ($r['time'] ?? ''), 0, 19));
-                if ($ts <= 0) {
-                    continue;
+            $lastId = 0;
+            do {
+                if ($sinceStr !== null) {
+                    $stmtBatch->execute([$sinceStr, $lastId]);
+                } else {
+                    $stmtBatch->execute([$lastId]);
                 }
-                $callId = trim((string) ($r['callid'] ?? ''));
-                $queueName = trim((string) ($r['queuename'] ?? ''));
-                $agent = trim((string) ($r['agent'] ?? ''));
-                $event = trim((string) ($r['event'] ?? ''));
-
-                $chk->execute([$ts, $callId, $queueName, $event, $agent]);
-                if ($chk->fetchColumn()) {
-                    continue;
+                $rows = $stmtBatch->fetchAll(PDO::FETCH_ASSOC);
+                if (empty($rows)) {
+                    break;
                 }
 
-                $stmt->execute([
-                    $ts,
-                    date('Y-m-d H:i:s', $ts),
-                    $callId,
-                    $queueName,
-                    $agent,
-                    $event,
-                    trim((string) ($r['data1'] ?? '')),
-                    trim((string) ($r['data2'] ?? '')),
-                    trim((string) ($r['data3'] ?? '')),
-                    trim((string) ($r['data4'] ?? '')),
-                    trim((string) ($r['data5'] ?? '')),
-                ]);
-
-                if ($event === 'ABANDON') {
-                    try {
-                        require_once dirname(__DIR__) . '/services/WebhookService.php';
-                        WebhookService::emit('queue.caller_abandoned', [
-                            'queue_name'   => $queueName,
-                            'call_id'      => $callId,
-                            'position'     => (int) trim((string) ($r['data1'] ?? '0')),
-                            'orig_pos'     => (int) trim((string) ($r['data2'] ?? '0')),
-                            'wait_seconds' => (int) trim((string) ($r['data3'] ?? '0')),
-                        ]);
-                    } catch (\Throwable $e) {
+                foreach ($rows as $r) {
+                    $lastId = max($lastId, (int) ($r['id'] ?? 0));
+                    $ts = (int) strtotime(substr((string) ($r['time'] ?? ''), 0, 19));
+                    if ($ts <= 0) {
+                        continue;
                     }
+                    $callId = trim((string) ($r['callid'] ?? ''));
+                    $queueName = trim((string) ($r['queuename'] ?? ''));
+                    $agent = trim((string) ($r['agent'] ?? ''));
+                    $event = trim((string) ($r['event'] ?? ''));
+
+                    $chk->execute([$ts, $callId, $queueName, $event, $agent]);
+                    if ($chk->fetchColumn()) {
+                        continue;
+                    }
+
+                    $stmt->execute([
+                        $ts,
+                        date('Y-m-d H:i:s', $ts),
+                        $callId,
+                        $queueName,
+                        $agent,
+                        $event,
+                        trim((string) ($r['data1'] ?? '')),
+                        trim((string) ($r['data2'] ?? '')),
+                        trim((string) ($r['data3'] ?? '')),
+                        trim((string) ($r['data4'] ?? '')),
+                        trim((string) ($r['data5'] ?? '')),
+                    ]);
+
+                    if ($event === 'ABANDON') {
+                        try {
+                            require_once dirname(__DIR__) . '/services/WebhookService.php';
+                            WebhookService::emit('queue.caller_abandoned', [
+                                'queue_name'   => $queueName,
+                                'call_id'      => $callId,
+                                'position'     => (int) trim((string) ($r['data1'] ?? '0')),
+                                'orig_pos'     => (int) trim((string) ($r['data2'] ?? '0')),
+                                'wait_seconds' => (int) trim((string) ($r['data3'] ?? '0')),
+                            ]);
+                        } catch (\Throwable $e) {
+                        }
+                    }
+                    $inserted++;
                 }
-                $inserted++;
-            }
+            } while (count($rows) === $batchSize);
+
             return $inserted;
         } finally {
             $db->query("SELECT RELEASE_LOCK('aipbx_sync_queue_logs')");

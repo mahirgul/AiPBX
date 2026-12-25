@@ -1,7 +1,7 @@
 <?php
 require_once dirname(__DIR__) . '/helpers.php';
 require_once dirname(__DIR__) . '/asterisk_helper.php';
-require_once dirname(__DIR__) . '/asterisk_sync.php';
+require_once dirname(__DIR__) . '/pending_sync.php';
 require_once __DIR__ . '/PortRegistry.php';
 require_once __DIR__ . '/FirewallService.php';
 
@@ -55,49 +55,7 @@ final class TransportService
      */
     public static function sipChoices(bool $onlyEnabled = false, string $includeValue = ''): array
     {
-        $choices = [];
-        foreach (self::builtin() as $b) {
-            if (!in_array($b['protocol'], self::PROTOCOLS, true)) {
-                continue;
-            }
-            $value = $b['key'];
-            $port = $b['port'] > 0 ? $b['port'] : ($b['protocol'] === 'tls' ? 5061 : 5060);
-            if ($onlyEnabled && !$b['enabled'] && $value !== $includeValue) {
-                continue;
-            }
-            $choices[] = [
-                'value' => $value,
-                'name' => $b['name'],
-                'protocol' => $b['protocol'],
-                'port' => $port,
-                'custom' => false,
-                'enabled' => $b['enabled'],
-                'label' => sprintf('%s (:%d)', strtoupper($b['protocol']), $port),
-            ];
-        }
-        foreach (self::custom() as $c) {
-            $name = (string) ($c['name'] ?? '');
-            $protocol = (string) ($c['protocol'] ?? '');
-            if ($name === '' || !in_array($protocol, self::PROTOCOLS, true)) {
-                continue;
-            }
-            $value = self::CUSTOM_PREFIX . $name;
-            $enabled = !empty($c['is_active']);
-            $port = (int) ($c['port'] ?? 0);
-            if ($onlyEnabled && !$enabled && $value !== $includeValue) {
-                continue;
-            }
-            $choices[] = [
-                'value' => $value,
-                'name' => $name,
-                'protocol' => $protocol,
-                'port' => $port > 0 ? $port : ($protocol === 'tls' ? 5061 : 5060),
-                'custom' => true,
-                'enabled' => $enabled,
-                'label' => sprintf('%s (%s :%d)', $name, strtoupper($protocol), $port),
-            ];
-        }
-        return $choices;
+        return PortRegistry::sipChoices($onlyEnabled, $includeValue);
     }
 
     /**
@@ -108,72 +66,13 @@ final class TransportService
      */
     public static function resolveSipChoice(string $choice): array
     {
-        $choice = trim($choice);
-        if (in_array($choice, self::PROTOCOLS, true)) {
-            foreach (self::sipChoices(false) as $item) {
-                if ($item['value'] === $choice) {
-                    return [
-                        'value' => $item['value'],
-                        'name' => $item['name'],
-                        'protocol' => $item['protocol'],
-                        'port' => $item['port'],
-                        'custom' => false,
-                        'label' => $item['label'],
-                        'found' => true,
-                    ];
-                }
-            }
-        }
-        if (str_starts_with($choice, self::CUSTOM_PREFIX)) {
-            $name = substr($choice, strlen(self::CUSTOM_PREFIX));
-            foreach (self::sipChoices(true) as $item) {
-                if ($item['custom'] && $item['name'] === $name) {
-                    return [
-                        'value' => $item['value'],
-                        'name' => $item['name'],
-                        'protocol' => $item['protocol'],
-                        'port' => $item['port'],
-                        'custom' => true,
-                        'label' => $item['label'],
-                        'found' => true,
-                    ];
-                }
-            }
-        }
-        $udp = self::sipChoices(false)[0] ?? [
-            'value' => 'udp', 'name' => 'transport-udp', 'protocol' => 'udp', 'port' => 5060, 'label' => 'UDP (:5060)',
-        ];
-        return [
-            'value' => 'udp',
-            'name' => (string) $udp['name'],
-            'protocol' => 'udp',
-            'port' => (int) $udp['port'],
-            'custom' => false,
-            'label' => (string) $udp['label'],
-            'found' => false,
-        ];
+        return PortRegistry::resolveSipChoice($choice);
     }
 
     /** Whether $choice is a valid desk-phone SIP transport choice. */
     public static function isValidSipChoice(string $choice, bool $allowEmpty = false): bool
     {
-        $choice = trim($choice);
-        if ($choice === '') {
-            return $allowEmpty;
-        }
-        if (in_array($choice, self::PROTOCOLS, true)) {
-            return true;
-        }
-        if (!str_starts_with($choice, self::CUSTOM_PREFIX)) {
-            return false;
-        }
-        $name = substr($choice, strlen(self::CUSTOM_PREFIX));
-        if ($name === '') {
-            return false;
-        }
-        $stmt = getDB()->prepare('SELECT 1 FROM pbx_transports WHERE name = ? AND is_active = 1 LIMIT 1');
-        $stmt->execute([$name]);
-        return $stmt->fetchColumn() !== false;
+        return PortRegistry::isValidSipChoice($choice, $allowEmpty);
     }
 
     /** Human-readable label for a stored transport choice (e.g. "office-tls (TLS :5561)" or "UDP (:5060)"). */
@@ -322,7 +221,7 @@ final class TransportService
             if ($enabled && !empty($data['set_default_phone'])) {
                 setSystemSetting(self::DEFAULT_PHONE_SETTING, $key);
             }
-            return self::afterChange("transport-{$key}", $enabled ? $port : 0, $key, 'update', (string) ($data['csrf_token'] ?? ''));
+            return self::afterChange("transport-{$key}", $enabled ? $port : 0, $key, 'update', (string) ($data['csrf_token'] ?? ''), $addr);
         });
     }
 
@@ -352,7 +251,8 @@ final class TransportService
             $active = empty($data['is_active']) ? 0 : 1;
             $verifyServer = !empty($data['verify_server']) ? 1 : 0;
             $tlsMethod = self::normalizeTlsMethod($protocol, (string) ($data['tls_method'] ?? ''));
-            $taken = in_array($name, ['transport-udp', 'transport-tcp', 'transport-tls', 'transport-ws', 'transport-wss'], true);
+            $taken = in_array($name, ['transport-udp', 'transport-tcp', 'transport-tls', 'transport-ws', 'transport-wss', 'global', 'system', 'acl', 'anonymous', 'meeting-guest'], true)
+                || preg_match('/^(?:endpoint|auth|aor|aipbx|widget)-/', $name) === 1;
             $db = getDB();
             $same = $db->prepare('SELECT id FROM pbx_transports WHERE name = ? AND id <> ?');
             $same->execute([$name, $id]);
@@ -380,7 +280,7 @@ final class TransportService
             if ($active === 1 && !empty($data['set_default_phone'])) {
                 setSystemSetting(self::DEFAULT_PHONE_SETTING, self::CUSTOM_PREFIX . $name);
             }
-            return self::afterChange($name, $active ? $port : 0, $protocol, $id > 0 ? 'update' : 'create', (string) ($data['csrf_token'] ?? ''));
+            return self::afterChange($name, $active ? $port : 0, $protocol, $id > 0 ? 'update' : 'create', (string) ($data['csrf_token'] ?? ''), $addr);
         });
     }
 
@@ -422,12 +322,22 @@ final class TransportService
         return $trimmed;
     }
 
+    private static function isLoopbackAddr(string $addr): bool
+    {
+        $addr = trim($addr, " \t[]");
+        if ($addr === '::1' || $addr === '0:0:0:0:0:0:0:1') {
+            return true;
+        }
+        $bin = @inet_pton($addr);
+        return $bin !== false && strlen($bin) === 4 && ord($bin[0]) === 127;
+    }
+
     /** The new port opens in the firewall now; an old one stays open until somebody closes it. */
-    private static function afterChange(string $name, int $port, string $protocol, string $action, string $csrf): string
+    private static function afterChange(string $name, int $port, string $protocol, string $action, string $csrf, string $bindAddr = ''): string
     {
         self::markChanged($name, $action);
         $message = t('transports.saved');
-        if ($port > 0 && firewalld_is_active()) {
+        if ($port > 0 && !self::isLoopbackAddr($bindAddr) && firewalld_is_active()) {
             $open = FirewallService::addRule((string) $port, self::socketKind($protocol), '', 'all', $csrf);
             $message .= ' ' . (!empty($open['success']) ? sprintf(t('transports.firewall_opened'), "{$port}/" . self::socketKind($protocol)) : sprintf(t('transports.firewall_failed'), "{$port}/" . self::socketKind($protocol)));
         }

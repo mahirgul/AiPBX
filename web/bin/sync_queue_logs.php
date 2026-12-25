@@ -18,9 +18,14 @@ require_once dirname(__DIR__) . '/src/repositories/PauseReasonRepository.php';
 require_once dirname(__DIR__) . '/src/repositories/QueueLogRepository.php';
 
 $appendLog = static function (string $path, string $line): void {
-    $writable = file_exists($path) ? is_writable($path) : is_writable(dirname($path));
+    $dir = dirname($path);
+    if (is_link($path) || is_link($dir)) {
+        error_log('[sync_queue_logs] refusing symlink log path: ' . $path);
+        return;
+    }
+    $writable = file_exists($path) ? is_writable($path) : is_writable($dir);
     if ($writable) {
-        @file_put_contents($path, $line, FILE_APPEND);
+        @file_put_contents($path, $line, FILE_APPEND | LOCK_EX);
     } else {
         error_log('[sync_queue_logs] ' . trim($line));
     }

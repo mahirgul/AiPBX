@@ -6,6 +6,7 @@
  * the real regen+reload (applyPendingSync()).
  */
 require_once __DIR__ . '/../helpers.php';
+require_once __DIR__ . '/../asterisk_sync.php';
 
 class PendingSyncController extends BaseController
 {

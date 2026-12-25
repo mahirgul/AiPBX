@@ -117,11 +117,12 @@ final class PortRegistryTest extends TestCase
         };
 
         $forbidden = [
-            'PortRegistry.php' => ['TransportService', 'FirewallService', 'ReverseProxyService', 'AsteriskSettingsService'],
+            'PortRegistry.php' => ['TransportService', 'FirewallService', 'ReverseProxyService', 'AsteriskSettingsService', 'NetworkSettingsService', 'PhoneProvisionService'],
             'FirewallService.php' => ['ReverseProxyService', 'TransportService', 'AsteriskSettingsService'],
             'ReverseProxyService.php' => ['TransportService', 'AsteriskSettingsService'],
             'TransportService.php' => ['ReverseProxyService', 'AsteriskSettingsService'],
             'AsteriskSettingsService.php' => ['TransportService', 'FirewallService', 'ReverseProxyService'],
+            'PhoneProvisionService.php' => ['TransportService'],
         ];
 
         foreach ($forbidden as $file => $disallowedRefs) {

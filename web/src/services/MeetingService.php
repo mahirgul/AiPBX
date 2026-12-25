@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../helpers.php';
+require_once __DIR__ . '/../sync/SyncConferences.php';
 require_once __DIR__ . '/../audit_log.php';
 require_once __DIR__ . '/../internal_numbers.php';
 require_once __DIR__ . '/ConferenceService.php';

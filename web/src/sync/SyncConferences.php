@@ -45,6 +45,7 @@ function __syncConferencesBody() {
     // for joining right now. Anything else, or a failed check, is refused.
     $conf .= "[app-meeting-guest]\n";
     $conf .= "exten => _X.,1,NoOp(Meeting guest joining room \${EXTEN})\n";
+    $conf .= " same => n,GotoIf(\$[\${LEN(\${FILTER(0-9,\${EXTEN})})} != \${LEN(\${EXTEN})}]?deny)\n";
     $conf .= " same => n,Set(MEET_TOKEN=\${FILTER(a-zA-Z0-9_,\${PJSIP_HEADER(read,X-Meeting-Token)})})\n";
     $conf .= " same => n,GotoIf(\$[\"\${MEET_TOKEN}\" = \"\"]?deny)\n";
     // The prefix is required: digits in an HTTP error page must never pass for a limit.

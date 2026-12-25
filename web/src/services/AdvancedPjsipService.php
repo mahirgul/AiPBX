@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/helpers.php';
 require_once dirname(__DIR__) . '/asterisk_helper.php';
-require_once dirname(__DIR__) . '/asterisk_sync.php';
+require_once dirname(__DIR__) . '/pending_sync.php';
 
 /**
  * Administrator's own PJSIP options on the sections AiPBX generates (/advanced-config). They are
@@ -197,6 +197,9 @@ final class AdvancedPjsipService
     public static function checkRaw(string $text, string $file): array
     {
         $errors = [];
+        if (str_contains($text, "\0") || str_contains($text, ';--') || str_contains($text, '--;')) {
+            return [sprintf(t('advanced_config.err_line'), 1)];
+        }
         $inSection = false;
         foreach (explode("\n", str_replace("\r", '', $text)) as $i => $raw) {
             $line = trim($raw);
@@ -279,6 +282,9 @@ final class AdvancedPjsipService
      */
     public static function checkOptions(string $text, array $known, string $file = 'pjsip'): array
     {
+        if (str_contains($text, "\0") || str_contains($text, ';--') || str_contains($text, '--;')) {
+            return ['lines' => [], 'errors' => [sprintf(t('advanced_config.err_line'), 1)]];
+        }
         // Other files also have "name => value" lines and names such as messages.log or a DTMF key.
         $format = $file === 'pjsip' ? '/^([A-Za-z0-9_]+)\s*(=)\s*(.*)$/' : '/^([A-Za-z0-9_.*-]+)\s*(=>|=)\s*(.*)$/';
         $lines = [];

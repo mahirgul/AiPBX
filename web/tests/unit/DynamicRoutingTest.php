@@ -52,8 +52,9 @@ final class DynamicRoutingTest extends TestCase
         $this->assertStringContainsString('Set(CRM_${CUT(DR_KV,=,1)}=${CUT(DR_KV,=,2-)})', $block);
         $this->assertStringContainsString(
             'Set(DR_CALLER_NAME=${CRM_NAME})' . "\n"
-            . ' same => n,ExecIf($[${LEN(${CALLERID(name)})} > 0]?Set(DR_CALLER_NAME=${DR_CALLER_NAME} – ${CALLERID(name)}))' . "\n"
-            . ' same => n,Set(CALLERID(name)=${DR_CALLER_NAME})',
+            . ' same => n,GotoIf($[${LEN(${CALLERID(name)})} = 0]?dr_cid_skip_901)' . "\n"
+            . ' same => n,Set(DR_CALLER_NAME=${DR_CALLER_NAME} – ${CALLERID(name)})' . "\n"
+            . ' same => n(dr_cid_skip_901),Set(CALLERID(name)=${DR_CALLER_NAME})',
             $block
         );
         $this->assertStringContainsString('GotoIf($["${DR_VALUE}" = "VIP"]?rule0)', $block);
