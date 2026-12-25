@@ -4,7 +4,7 @@
  */
 
 require_once dirname(__DIR__) . '/helpers.php';
-require_once dirname(__DIR__) . '/asterisk_sync.php';
+require_once dirname(__DIR__) . '/pending_sync.php';
 
 class DialPermissionService {
     public static function getGroups() {
@@ -91,13 +91,18 @@ class DialPermissionService {
         return PBXHelper::handleAction($data['csrf_token'] ?? '', function() use ($data) {
             $id = intval($data['id'] ?? 0);
             $group_id = intval($data['group_id'] ?? 0);
-            $pattern = trim($data['pattern'] ?? '');
+            $pattern = preg_replace('/[^0-9NXZnxz.\[\]_!*#+-]/', '', trim((string) ($data['pattern'] ?? ''))) ?? '';
             $pattern_type = ($data['pattern_type'] ?? 'prefix') === 'exact' ? 'exact' : 'prefix';
             $action = ($data['action'] ?? 'deny') === 'allow' ? 'allow' : 'deny';
             $priority = intval($data['priority'] ?? 10);
             $description = trim($data['description'] ?? '');
 
-            if ($group_id <= 0 || empty($pattern)) {
+            if ($group_id <= 0 || $pattern === '' || $pattern === '_') {
+                throw new \Exception(t('srv_dialperm.err_rule'));
+            }
+            require_once dirname(__DIR__) . '/sync/SyncPermissions.php';
+            $compiled = '/' . permissionPatternToRegex($pattern, $pattern_type === 'exact') . '/';
+            if (@preg_match($compiled, '') === false) {
                 throw new \Exception(t('srv_dialperm.err_rule'));
             }
 

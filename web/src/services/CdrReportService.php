@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../db_helper.php';
-require_once __DIR__ . '/../asterisk_sync.php';
+require_once __DIR__ . '/../helpers.php';
+require_once __DIR__ . '/../audit_log.php';
 require_once __DIR__ . '/CdrRecordingDeletion.php';
 
 /**
@@ -30,6 +31,26 @@ class CdrReportService {
             if ($userExt === '' || (($cdr['agent_extension'] ?? '') !== $userExt && ($cdr['caller_num'] ?? '') !== $userExt)) {
                 notify(t('srv_cdr.err_no_delete'), 'danger');
                 return false;
+            }
+            // Prevent a non-privileged user from deleting an entire multi-leg linkedid
+            // when another extension answered or owns a recording on a sibling leg.
+            $linkedId = (string) ($cdr['linkedid'] ?? '');
+            if ($linkedId !== '') {
+                $extLike = 'PJSIP/' . addcslashes($userExt, '%_\\') . '-%';
+                $localLike = 'Local/' . addcslashes($userExt, '%_\\') . '@%';
+                $otherLeg = DBHelper::fetchColumn(
+                    "SELECT 1 FROM asteriskcdr
+                     WHERE (linkedid = ? OR uniqueid = ?)
+                       AND id <> ?
+                       AND (disposition = 'ANSWERED' OR userfield <> '')
+                       AND NOT (src = ? OR dst = ? OR accountcode = ? OR channel LIKE ? OR dstchannel LIKE ? OR channel LIKE ? OR dstchannel LIKE ?)
+                     LIMIT 1",
+                    [$linkedId, $linkedId, $del_id, $userExt, $userExt, $userExt, $extLike, $extLike, $localLike, $localLike]
+                );
+                if ($otherLeg !== false) {
+                    notify(t('srv_cdr.err_no_delete'), 'danger');
+                    return false;
+                }
             }
         }
         $db = getDB();

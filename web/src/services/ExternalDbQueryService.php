@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-require_once __DIR__ . '/DataSourceService.php';
+require_once __DIR__ . '/SqlTemplateHelper.php';
 
 final class ExternalDbQueryService
 {
@@ -68,18 +68,18 @@ final class ExternalDbQueryService
         }
         if ($isWrite) {
             $access = 'write';
-            if (empty($db['allow_write']) || DataSourceService::writeProblem($sql, self::WRITE_VARS) !== null) {
+            if (empty($db['allow_write']) || SqlTemplateHelper::writeProblem($sql, self::WRITE_VARS) !== null) {
                 throw new InvalidArgumentException(t('external_dbs.query_invalid'));
             }
         } else {
-            $placeholders = DataSourceService::placeholders($sql, true);
+            $placeholders = SqlTemplateHelper::placeholders($sql, true);
             $hasCustomer = in_array(self::CUSTOMER, $placeholders, true);
             if ($access === '') {
                 $access = $hasCustomer ? 'verified' : 'public';
             }
             if (!empty($db['allow_write']) || !in_array($access, ['public', 'verified'], true)
                 || ($hasCustomer !== ($access === 'verified'))
-                || array_diff(DataSourceService::unknownPlaceholders($sql, true), self::READ_VARS)) {
+                || array_diff(SqlTemplateHelper::unknownPlaceholders($sql, true), self::READ_VARS)) {
                 throw new InvalidArgumentException(t('external_dbs.query_invalid'));
             }
             try {

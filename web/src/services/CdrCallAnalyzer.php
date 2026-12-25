@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/../core/CdrCallConstants.php';
+
 /**
  * Reads one call (all CDR legs sharing a linkedid) and says, in report terms,
  * who called whom over which trunks.
@@ -12,13 +14,13 @@
  */
 final class CdrCallAnalyzer
 {
-    public const INBOUND = 'inbound';
-    public const OUTBOUND = 'outbound';
-    public const INTERNAL = 'internal';
-    public const TRANSIT = 'transit';
+    public const INBOUND = CdrCallConstants::INBOUND;
+    public const OUTBOUND = CdrCallConstants::OUTBOUND;
+    public const INTERNAL = CdrCallConstants::INTERNAL;
+    public const TRANSIT = CdrCallConstants::TRANSIT;
 
     /** MariaDB REGEXP for a channel that belongs to an extension (kept in sync with endpoint()). */
-    public const SQL_EXT_CHANNEL = '^PJSIP/[0-9]+(-[a-z]+)*-[0-9a-f]+$';
+    public const SQL_EXT_CHANNEL = CdrCallConstants::SQL_EXT_CHANNEL;
 
     /**
      * A CDR row (alias c) that a person answered. A call is answered when it
@@ -26,7 +28,7 @@ final class CdrCallAnalyzer
      * the queue row ANSWERED even when no agent took it: that row has no
      * destination channel and does not count.
      */
-    public const SQL_ANSWERED_LEG = "(c.disposition = 'ANSWERED' AND NOT (c.lastapp = 'Queue' AND COALESCE(c.dstchannel, '') = ''))";
+    public const SQL_ANSWERED_LEG = CdrCallConstants::SQL_ANSWERED_LEG;
 
     /**
      * @param array<string, string> $trunkTitles trunk_name => title

@@ -14,7 +14,20 @@ class FaxInboxRepository extends BaseRepository
         $dids = [];
         $ext = trim($userExt);
         if ($ext !== '') {
-            $dids[] = $ext;
+            if ($userId > 0) {
+                $uStmt = static::db()->prepare("SELECT extension, extension_type, is_active FROM sys_users WHERE id = ? LIMIT 1");
+                $uStmt->execute([$userId]);
+                $uRow = $uStmt->fetch(PDO::FETCH_ASSOC);
+                if ($uRow && !empty($uRow['is_active']) && ($uRow['extension_type'] ?? '') === 'fax' && (string) ($uRow['extension'] ?? '') === $ext) {
+                    $dids[] = $ext;
+                }
+            } else {
+                $uStmt = static::db()->prepare("SELECT 1 FROM sys_users WHERE extension = ? AND extension_type = 'fax' AND is_active = 1 LIMIT 1");
+                $uStmt->execute([$ext]);
+                if ($uStmt->fetchColumn() !== false) {
+                    $dids[] = $ext;
+                }
+            }
         }
         if ($userId > 0) {
             $stmt = static::db()->prepare("SELECT m.did_extension FROM sys_did_mappings m JOIN pbx_fax_number_users f ON f.did_mapping_id = m.id WHERE f.user_id = ? AND m.is_active = 1");

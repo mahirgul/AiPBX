@@ -69,30 +69,37 @@ try {
 
     $tmp = null;
     $attachments = [];
-    if ($msg['attachment'] !== null) {
-        $tmp = tempnam(sys_get_temp_dir(), 'aipbx-vm-');
-        file_put_contents($tmp, $msg['attachment']['data']);
-        $attachments[] = ['path' => $tmp, 'name' => $msg['attachment']['name'], 'type' => $msg['attachment']['type']];
-    }
-
-    $vars = VoicemailMailParser::templateVars($info, $user) + [
-        'portal_link' => 'https://' . $domain . '/my-phone?tab=voicemail',
-    ];
-    if ($vars['caller'] === '') {
-        $vars['caller'] = MailTemplateService::inLanguage($lang, fn() => t('mail_templates.unknown_caller'));
-    }
-    // Voicemail as text (AI -> Cloud services -> Voicemail): never holds the mail back.
-    $ai = null;
     try {
-        $ai = VoicemailAiService::forNewest((string) ($info['mailbox'] ?? ''));
-    } catch (\Throwable $e) {
-        syslog(LOG_WARNING, 'voicemail text not made: ' . $e->getMessage());
-    }
-    $blocks = ['ai_text' => MailTemplateService::inLanguage($lang, fn() => MailTemplateService::voicemailTextBlock(
-        (string) ($ai['summary'] ?? ''), (string) ($ai['transcript'] ?? '')))];
-    $res = MailTemplateService::send('voicemail', $msg['to'], $lang, $vars, $blocks, $attachments);
-    if ($tmp) {
-        @unlink($tmp);
+        if ($msg['attachment'] !== null) {
+            $oldUmask = umask(0077);
+            $tmp = tempnam(sys_get_temp_dir(), 'aipbx-vm-');
+            umask($oldUmask);
+            if ($tmp !== false) {
+                file_put_contents($tmp, $msg['attachment']['data']);
+                $attachments[] = ['path' => $tmp, 'name' => $msg['attachment']['name'], 'type' => $msg['attachment']['type']];
+            }
+        }
+
+        $vars = VoicemailMailParser::templateVars($info, $user) + [
+            'portal_link' => 'https://' . $domain . '/my-phone?tab=voicemail',
+        ];
+        if ($vars['caller'] === '') {
+            $vars['caller'] = MailTemplateService::inLanguage($lang, fn() => t('mail_templates.unknown_caller'));
+        }
+        // Voicemail as text (AI -> Cloud services -> Voicemail): never holds the mail back.
+        $ai = null;
+        try {
+            $ai = VoicemailAiService::forNewest((string) ($info['mailbox'] ?? ''));
+        } catch (\Throwable $e) {
+            syslog(LOG_WARNING, 'voicemail text not made: ' . $e->getMessage());
+        }
+        $blocks = ['ai_text' => MailTemplateService::inLanguage($lang, fn() => MailTemplateService::voicemailTextBlock(
+            (string) ($ai['summary'] ?? ''), (string) ($ai['transcript'] ?? '')))];
+        $res = MailTemplateService::send('voicemail', $msg['to'], $lang, $vars, $blocks, $attachments);
+    } finally {
+        if (is_string($tmp)) {
+            @unlink($tmp);
+        }
     }
     if (!$res['success']) {
         $fallback($res['error'] ?? 'send failed');

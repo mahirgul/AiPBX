@@ -16,12 +16,8 @@ final class RemindersController extends BaseController
         static::requireModule('my_phone', 'view');
         $userId = isset($_SESSION['user_id']) ? (int) $_SESSION['user_id'] : null;
         $isAdmin = userHasRole('admin');
-        $userExt = (string) ($_SESSION['extension'] ?? '');
-        if ($userExt === '' && $userId) {
-            $st = getDB()->prepare('SELECT extension FROM sys_users WHERE id = ? LIMIT 1');
-            $st->execute([$userId]);
-            $userExt = (string) ($st->fetchColumn() ?: '');
-        }
+        $curUser = getCurrentUser();
+        $userExt = (string) ($curUser['extension'] ?? '');
         $canEdit = hasModulePermission('my_phone', 'edit');
         $token = (string) ($_POST['csrf_token'] ?? '');
 

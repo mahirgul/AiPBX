@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../helpers.php';
 require_once __DIR__ . '/../services/ParkingService.php';
+require_once __DIR__ . '/../../modules/destinations/DestinationRegistry.php';
 
 /**
  * Call Parking configuration page (/parking, res_parking.conf).

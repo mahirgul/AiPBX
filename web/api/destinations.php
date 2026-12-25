@@ -45,5 +45,7 @@ try {
 
     echo json_encode(['success' => false, 'error' => t('api.err_no_module')]);
 } catch (Exception $e) {
-    echo json_encode(['success' => false, 'error' => $e->getMessage()]);
+    error_log('[api/destinations] ' . $e->getMessage());
+    http_response_code(500);
+    echo json_encode(['success' => false, 'error' => t('common.action_failed')]);
 }

@@ -1,8 +1,15 @@
 <?php
 
+require_once __DIR__ . '/../core/StoragePath.php';
+
 class QueueLogRepository extends BaseRepository
 {
     protected static string $table = 'cc_queue_logs';
+
+    private static function escapeLike(string $value): string
+    {
+        return strtr($value, ['\\' => '\\\\', '%' => '\\%', '_' => '\\_']);
+    }
 
     public static function agentMap(): array
     {
@@ -23,8 +30,10 @@ class QueueLogRepository extends BaseRepository
      * Uses a MySQL named lock to prevent cron/HTTP races, an index-friendly range scan
      * on `asteriskqueue.time`, and includes `queue_name` in deduplication so multi-queue
      * events in the same second are never dropped.
+     *
+     * @param ?callable(array<string, mixed>): void $onAbandon optional service-layer callback invoked for each inserted ABANDON event
      */
-    public static function syncFromAsterisk(?PDO $db = null): int
+    public static function syncFromAsterisk(?PDO $db = null, ?callable $onAbandon = null): int
     {
         $db ??= static::db();
         $lockStmt = $db->query("SELECT GET_LOCK('aipbx_sync_queue_logs', 0)");
@@ -105,10 +114,9 @@ class QueueLogRepository extends BaseRepository
                         trim((string) ($r['data5'] ?? '')),
                     ]);
 
-                    if ($event === 'ABANDON') {
+                    if ($event === 'ABANDON' && $onAbandon !== null) {
                         try {
-                            require_once dirname(__DIR__) . '/services/WebhookService.php';
-                            WebhookService::emit('queue.caller_abandoned', [
+                            $onAbandon([
                                 'queue_name'   => $queueName,
                                 'call_id'      => $callId,
                                 'position'     => (int) trim((string) ($r['data1'] ?? '0')),
@@ -167,12 +175,13 @@ class QueueLogRepository extends BaseRepository
         if (!empty($agentFilter)) {
             $where .= " AND (agent = ? OR agent LIKE ?)";
             $params[] = $agentFilter;
-            $params[] = "%$agentFilter%";
+            $params[] = '%' . self::escapeLike($agentFilter) . '%';
         }
         if (!empty($searchQuery)) {
             $where .= " AND (call_id LIKE ? OR queue_name LIKE ? OR agent LIKE ? OR data1 LIKE ? OR data2 LIKE ?)";
+            $escapedSearch = '%' . self::escapeLike($searchQuery) . '%';
             for ($i = 0; $i < 5; $i++) {
-                $params[] = "%$searchQuery%";
+                $params[] = $escapedSearch;
             }
         }
 
@@ -204,35 +213,37 @@ class QueueLogRepository extends BaseRepository
             return array_merge(['view_mode' => 'grouped', 'logs' => [], 'total' => $totalCalls], $stats);
         }
 
-        $callIds = array_column($callRows, 'call_id');
-        $placeholders = implode(',', array_fill(0, count($callIds), '?'));
+        $callIds = array_values(array_unique(array_map('strval', array_column($callRows, 'call_id'))));
 
-        // Fetch ALL events of the selected calls (chronological order)
-        $sqlEvents = "SELECT id, time_id, created_at, call_id, queue_name, agent, event, data1, data2, data3, data4, data5 
-                      FROM cc_queue_logs 
-                      WHERE call_id IN ($placeholders) 
-                      ORDER BY time_id ASC, id ASC";
-        $stmtEvents = $db->prepare($sqlEvents);
-        $stmtEvents->execute($callIds);
-        $allEvents = $stmtEvents->fetchAll(PDO::FETCH_ASSOC);
-
+        // Fetch ALL events of the selected calls in safe chunks (avoids >65,535 placeholders on large exports)
         $eventsByCall = [];
-        foreach ($allEvents as $ev) {
-            $eventsByCall[$ev['call_id']][] = $ev;
+        foreach (array_chunk($callIds, 500) as $chunk) {
+            $placeholders = implode(',', array_fill(0, count($chunk), '?'));
+            $sqlEvents = "SELECT id, time_id, created_at, call_id, queue_name, agent, event, data1, data2, data3, data4, data5 
+                          FROM cc_queue_logs 
+                          WHERE call_id IN ($placeholders) 
+                          ORDER BY time_id ASC, id ASC";
+            $stmtEvents = $db->prepare($sqlEvents);
+            $stmtEvents->execute($chunk);
+            foreach ($stmtEvents->fetchAll(PDO::FETCH_ASSOC) as $ev) {
+                $eventsByCall[$ev['call_id']][] = $ev;
+            }
         }
 
-        // Match recordings (userfield) from the Asterisk CDR table
+        // Match recordings (userfield) from the Asterisk CDR table in chunks
         $recordingsMap = [];
         try {
-            $sqlCdr = "SELECT uniqueid, linkedid, userfield, id FROM asteriskcdr 
-                       WHERE (uniqueid IN ($placeholders) OR linkedid IN ($placeholders)) 
-                         AND userfield IS NOT NULL AND userfield != ''";
-            $stmtCdr = $db->prepare($sqlCdr);
-            $stmtCdr->execute(array_merge($callIds, $callIds));
-            $cdrRows = $stmtCdr->fetchAll(PDO::FETCH_ASSOC);
-            foreach ($cdrRows as $cr) {
-                if (!empty($cr['uniqueid'])) $recordingsMap[$cr['uniqueid']] = $cr;
-                if (!empty($cr['linkedid'])) $recordingsMap[$cr['linkedid']] = $cr;
+            foreach (array_chunk($callIds, 500) as $chunk) {
+                $placeholders = implode(',', array_fill(0, count($chunk), '?'));
+                $sqlCdr = "SELECT uniqueid, linkedid, userfield, id FROM asteriskcdr 
+                           WHERE (uniqueid IN ($placeholders) OR linkedid IN ($placeholders)) 
+                             AND userfield IS NOT NULL AND userfield != ''";
+                $stmtCdr = $db->prepare($sqlCdr);
+                $stmtCdr->execute(array_merge($chunk, $chunk));
+                foreach ($stmtCdr->fetchAll(PDO::FETCH_ASSOC) as $cr) {
+                    if (!empty($cr['uniqueid'])) $recordingsMap[$cr['uniqueid']] = $cr;
+                    if (!empty($cr['linkedid'])) $recordingsMap[$cr['linkedid']] = $cr;
+                }
             }
         } catch (\Throwable $e) {
             // fallback
@@ -378,7 +389,7 @@ class QueueLogRepository extends BaseRepository
                 'steps_count' => count($journeySteps),
                 'steps' => $journeySteps,
                 'recording_path' => $recordingPath,
-                'has_recording' => (!empty($recordingPath) && file_exists($recordingPath)),
+                'has_recording' => ($recordingPath !== '' && (StoragePath::isRemote($recordingPath) || file_exists($recordingPath))),
                 'cdr_id' => $cdrId,
             ];
         }
@@ -413,12 +424,13 @@ class QueueLogRepository extends BaseRepository
         if (!empty($agentFilter)) {
             $sqlWhere .= " AND (agent = ? OR agent LIKE ?)";
             $params[] = $agentFilter;
-            $params[] = "%$agentFilter%";
+            $params[] = '%' . self::escapeLike($agentFilter) . '%';
         }
         if (!empty($searchQuery)) {
             $sqlWhere .= " AND (call_id LIKE ? OR queue_name LIKE ? OR agent LIKE ? OR data1 LIKE ? OR data2 LIKE ?)";
+            $escapedSearch = '%' . self::escapeLike($searchQuery) . '%';
             for ($i = 0; $i < 5; $i++) {
-                $params[] = "%$searchQuery%";
+                $params[] = $escapedSearch;
             }
         }
 
@@ -509,12 +521,13 @@ class QueueLogRepository extends BaseRepository
         if (!empty($agentFilter)) {
             $sql .= " AND (agent = ? OR agent LIKE ?)";
             $params[] = $agentFilter;
-            $params[] = "%$agentFilter%";
+            $params[] = '%' . self::escapeLike($agentFilter) . '%';
         }
         if (!empty($searchQuery)) {
             $sql .= " AND (call_id LIKE ? OR queue_name LIKE ? OR agent LIKE ? OR data1 LIKE ? OR data2 LIKE ?)";
+            $escapedSearch = '%' . self::escapeLike($searchQuery) . '%';
             for ($i = 0; $i < 5; $i++) {
-                $params[] = "%$searchQuery%";
+                $params[] = $escapedSearch;
             }
         }
 

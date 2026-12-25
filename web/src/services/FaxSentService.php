@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../db_helper.php';
-require_once __DIR__ . '/../asterisk_sync.php';
+require_once __DIR__ . '/../asterisk_helper.php';
+require_once __DIR__ . '/../audit_log.php';
 require_once __DIR__ . '/../repositories/FaxSettingsRepository.php';
 require_once __DIR__ . '/FaxSendService.php';
 

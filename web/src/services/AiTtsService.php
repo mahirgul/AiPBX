@@ -1,5 +1,6 @@
 <?php
-require_once __DIR__ . '/../asterisk_sync.php';   // writeAuditLog, markPendingSync
+require_once __DIR__ . '/../pending_sync.php';
+require_once __DIR__ . '/../audit_log.php';
 require_once __DIR__ . '/../secret_box.php';
 require_once __DIR__ . '/tts/TtsProviders.php';
 require_once __DIR__ . '/tts/LocalTts.php';
@@ -262,6 +263,7 @@ class AiTtsService
                 $set->execute([$key, mb_substr($v, 0, 200)]);
             }
         }
+        resetSystemSettingsCache();
         self::forgetVoices($id);
         writeAuditLog(null, 'ai_tts', $id, $cls::title() . (!empty($post['clear']) ? ' (credentials removed)' : ' (settings saved)'), 'update', $_SESSION['user_id'] ?? null);
     }
@@ -498,9 +500,9 @@ class AiTtsService
             ->execute([$title, 'custom/' . $soundName]);
         $db->prepare('UPDATE ai_tts_history SET announcement = ? WHERE id = ?')->execute(['custom/' . $soundName, $id]);
 
-        // Same as an upload in Sounds & Announcements: destinations read the table.
+        // Same as an upload in Sounds & Announcements: destinations across all routing domains read the table.
         $uid = $_SESSION['user_id'] ?? null;
-        foreach (['inbound_dialplan', 'ivrs', 'time_conditions'] as $domain) {
+        foreach (SoundService::POST_DEST_DOMAINS as $domain) {
             markPendingSync($domain, 'announcement', $soundName, "Announcement: {$title}", 'create', $uid);
         }
         writeAuditLog(null, 'ai_tts', (string) $id, "Saved as announcement custom/{$soundName}", 'create', $uid);

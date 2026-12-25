@@ -5,6 +5,7 @@ import configparser
 from contextlib import contextmanager
 import fcntl
 import hashlib
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ import re
 import secrets
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -37,6 +39,67 @@ SECRET_FIELDS = ('identity', 'secret', 'ssh_key', 'restic_password')
 TOOLS = {'age': '/usr/bin/age', 'age-keygen': '/usr/bin/age-keygen',
          'rclone': '/usr/bin/rclone', 'restic': '/usr/bin/restic',
          'mount': '/usr/bin/mount', 'umount': '/usr/bin/umount', 'tar': '/usr/bin/tar', 'curl': '/usr/bin/curl'}
+
+BLOCKED_BACKUP_NETWORKS = (
+    ipaddress.ip_network('0.0.0.0/8'),
+    ipaddress.ip_network('127.0.0.0/8'),
+    ipaddress.ip_network('100.64.0.0/10'),
+    ipaddress.ip_network('169.254.0.0/16'),
+    ipaddress.ip_network('224.0.0.0/4'),
+    ipaddress.ip_network('240.0.0.0/4'),
+    ipaddress.ip_network('::/128'),
+    ipaddress.ip_network('::1/128'),
+    ipaddress.ip_network('fe80::/10'),
+    ipaddress.ip_network('ff00::/8'),
+    ipaddress.ip_network('fd00:ec2::/32'),
+)
+BLOCKED_BACKUP_HOSTS = {'localhost', 'localhost.localdomain', 'metadata.google.internal', 'metadata.goog', 'instance-data'}
+
+
+def is_blocked_ip(raw_ip):
+    try:
+        ip = ipaddress.ip_address(raw_ip.strip('[]'))
+    except ValueError:
+        return True
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return any(ip in net for net in BLOCKED_BACKUP_NETWORKS)
+
+
+def validate_host_target(host):
+    bare = host.strip().strip('[]').rstrip('.').lower()
+    if not bare:
+        raise BackupError('Invalid remote host')
+    if bare in BLOCKED_BACKUP_HOSTS or bare.endswith('.localhost') or bare.endswith('.localdomain'):
+        raise BackupError('Remote host address is not allowed')
+    try:
+        ipaddress.ip_address(bare)
+    except ValueError:
+        return bare
+    if is_blocked_ip(bare):
+        raise BackupError('Remote host address is not allowed')
+    return bare
+
+
+def resolve_allowed_ip(host):
+    bare = validate_host_target(host)
+    try:
+        ipaddress.ip_address(bare)
+        return bare
+    except ValueError:
+        pass
+    try:
+        infos = socket.getaddrinfo(bare, None, type=socket.SOCK_STREAM)
+    except OSError:
+        return None
+    resolved = []
+    for info in infos:
+        addr = info[4][0].split('%', 1)[0]
+        if is_blocked_ip(addr):
+            raise BackupError('Remote host resolves to a restricted address')
+        if addr not in resolved:
+            resolved.append(addr)
+    return resolved[0] if resolved else None
 
 
 class BackupError(Exception):
@@ -232,6 +295,8 @@ def validate(data, old, work):
                                    or endpoint.password or endpoint.path not in ('', '/')
                                    or endpoint.query or endpoint.fragment or not 1 <= (endpoint.port or 443) <= 65535):
             raise BackupError('Enter an HTTPS S3 endpoint')
+        if result['endpoint']:
+            validate_host_target(endpoint.hostname)
         if not re.fullmatch(r'[A-Za-z0-9_=-]{1,128}', result['user']) or not result['secret'] or '\n' in result['secret']:
             raise BackupError('Enter S3 access and secret keys')
         result['path_style'] = data.get('path_style') is True
@@ -239,6 +304,7 @@ def validate(data, old, work):
 
     if not HOST.fullmatch(result['host']):
         raise BackupError('Invalid remote host')
+    validate_host_target(result['host'])
     if kind == 'nfs':
         if not result['export'].startswith('/') or not clean_path(result['export'][1:]):
             raise BackupError('Enter an absolute NFS export path')
@@ -275,12 +341,14 @@ def backend(cfg, work):
     config = work / 'rclone.conf'
     parser = configparser.ConfigParser(interpolation=None)
     if kind == 'nfs':
+        resolved_nfs = resolve_allowed_ip(cfg['host'])
+        mount_host = (f'[{resolved_nfs}]' if resolved_nfs and ':' in resolved_nfs else (resolved_nfs or cfg['host']))
         # Keep the mount outside TemporaryDirectory's recursive cleanup. A failed
         # unmount must never cause cleanup to traverse files on the backup server.
         mountpoint = Path(tempfile.mkdtemp(prefix='backup-nfs.', dir=PRIVATE))
         try:
             run('mount', ['-t', 'nfs', '-o', 'nosuid,nodev,noexec,nosymfollow,soft,timeo=50,retrans=2,retry=0',
-                          cfg['host'] + ':' + cfg['export'], mountpoint], timeout=25)
+                          mount_host + ':' + cfg['export'], mountpoint], timeout=25)
         except BackupError:
             mountpoint.rmdir()
             raise
@@ -292,12 +360,17 @@ def backend(cfg, work):
             mountpoint.rmdir()
         return
     if kind == 's3':
+        if cfg['endpoint']:
+            ep = urlsplit(cfg['endpoint'])
+            if ep.hostname:
+                resolve_allowed_ip(ep.hostname)
         options = {'type': 's3', 'provider': 'Other' if cfg['endpoint'] else 'AWS',
                    'region': cfg['region'] or 'us-east-1', 'endpoint': cfg['endpoint'],
                    'access_key_id': cfg['user'], 'secret_access_key': cfg['secret'],
                    'force_path_style': str(cfg['path_style']).lower()}
         base = 'aipbx:' + cfg['bucket']
     else:
+        resolve_allowed_ip(cfg['host'])
         options = {'type': 'sftp' if kind == 'sftp' else 'ftp', 'host': cfg['host'].strip('[]'),
                    'port': cfg['port'], 'user': cfg['user']}
         base = 'aipbx:'
@@ -391,12 +464,19 @@ def transfer(cfg, config, local, remote, upload, timeout=21600):
     # Some bundled rclone FTP clients close the TLS data connection before the
     # last buffers are written. Use curl for the FTPS data stream while rclone
     # continues to handle listing, renames and retention.
+    bare_host = cfg['host'].strip('[]')
+    resolved_ip = resolve_allowed_ip(cfg['host'])
     path = quote(remote.removeprefix('aipbx:').lstrip('/'), safe='/')
     url = f'ftp://{cfg["host"]}:{cfg["port"]}/{path}'
     credentials = f'{cfg["user"]}:{cfg["secret"]}'.replace('\\', '\\\\').replace('"', '\\"')
-    arguments = ['--disable', '--config', '-', '--ssl-reqd', '--fail', '--silent', '--show-error',
+    arguments = ['--disable', '--config', '-', '--ssl-reqd', '--noproxy', '*', '--max-redirs', '0',
+                 '--fail', '--silent', '--show-error',
                  '--connect-timeout', '8', '--speed-time', '30', '--speed-limit', '1',
-                 '--retry', '2', '--retry-all-errors', '--upload-file' if upload else '--output', local, url]
+                 '--retry', '2', '--retry-all-errors']
+    if resolved_ip and resolved_ip != bare_host:
+        pinned = f'[{resolved_ip}]' if ':' in resolved_ip else resolved_ip
+        arguments.extend(['--resolve', f'{bare_host}:{cfg["port"]}:{pinned}'])
+    arguments.extend(['--upload-file' if upload else '--output', local, url])
     run('curl', arguments, data=f'user = "{credentials}"\n'.encode(), timeout=timeout)
 
 
@@ -468,6 +548,9 @@ def restic_repository(cfg, work):
     elif kind == 's3':
         region = cfg['region'] or 'us-east-1'
         endpoint = cfg['endpoint'].rstrip('/') or f'https://s3.{region}.amazonaws.com'
+        ep = urlsplit(endpoint)
+        if ep.hostname:
+            resolve_allowed_ip(ep.hostname)
         base = location(endpoint, cfg['bucket'])
         if cfg['path']:
             base = location(base, cfg['path'])
@@ -477,6 +560,7 @@ def restic_repository(cfg, work):
         yield ['--repo', 's3:' + location(base, 'snapshots'), *options,
                '-o', 's3.bucket-lookup=' + bucket_lookup], env
     else:
+        resolve_allowed_ip(cfg['host'])
         known_hosts = secret_file(work, 'known_hosts', cfg['known_hosts'])
         config = ['Host aipbx-backup', f'Hostname {cfg["host"].strip("[]")}', f'Port {cfg["port"]}',
                   f'User {cfg["user"]}', 'ConnectTimeout 8', 'ServerAliveInterval 15', 'ServerAliveCountMax 2',
@@ -542,6 +626,8 @@ def pull(cfg, name, work):
         raise BackupError('Invalid remote backup name')
     with backend(cfg, work) as (config, base):
         metadata = archive_catalog(config, base).get(name)
+        if not metadata and not name.endswith('.age'):
+            raise BackupError('The remote backup catalog entry is missing; refusing unverified unencrypted archive')
         transfer(cfg, config, work / name, location(base, 'archives/') + name, upload=False)
     if metadata and digest(work / name) != metadata['sha256']:
         raise BackupError('The downloaded archive checksum does not match')

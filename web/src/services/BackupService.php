@@ -351,10 +351,16 @@ class BackupService
     /** PHP takes 2 MB at a time by default, and a backup is larger: the page sends pieces. */
     public static function uploadStart(): array
     {
+        $active = 0;
         foreach (glob(self::UPLOAD_DIR . '/*.part') ?: [] as $old) {
-            if (filemtime($old) < time() - 86400) {
+            if (is_link($old) || filemtime($old) < time() - 86400) {
                 @unlink($old);
+            } else {
+                $active++;
             }
+        }
+        if ($active >= 10) {
+            return ['success' => false, 'error' => t('backup.upload_failed')];
         }
         $token = bin2hex(random_bytes(16));
         if (file_put_contents(self::UPLOAD_DIR . "/{$token}.part", '') === false) {
@@ -373,21 +379,50 @@ class BackupService
         if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_uploaded_file((string) $file['tmp_name'])) {
             return ['success' => false, 'error' => t('backup.upload_failed')];
         }
-        clearstatcache(true, $path);
-        $size = (int) filesize($path);
-        if ($offset !== $size) {
-            return ['success' => false, 'error' => t('backup.err_upload_state')];
+        $data = file_get_contents((string) $file['tmp_name']);
+        if ($data === false) {
+            return ['success' => false, 'error' => t('backup.upload_failed')];
         }
-        $piece = (int) $file['size'];
-        if ($piece > self::CHUNK_BYTES * 2 || $size + $piece > self::MAX_UPLOAD_GB * 1024 ** 3) {
+        $piece = strlen($data);
+        if ($piece > self::CHUNK_BYTES * 2) {
             @unlink($path);
             return ['success' => false, 'error' => sprintf(t('backup.err_upload_size'), self::MAX_UPLOAD_GB)];
         }
-        $data = file_get_contents((string) $file['tmp_name']);
-        if ($data === false || file_put_contents($path, $data, FILE_APPEND | LOCK_EX) === false) {
+        $fh = @fopen($path, 'c+b');
+        if ($fh === false) {
             return ['success' => false, 'error' => t('backup.upload_failed')];
         }
-        return ['success' => true, 'received' => $size + $piece];
+        try {
+            if (!flock($fh, LOCK_EX)) {
+                return ['success' => false, 'error' => t('backup.upload_failed')];
+            }
+            $st = fstat($fh);
+            $size = is_array($st) ? (int) $st['size'] : -1;
+            if ($offset !== $size) {
+                return ['success' => false, 'error' => t('backup.err_upload_state')];
+            }
+            if ($size + $piece > self::MAX_UPLOAD_GB * 1024 ** 3) {
+                ftruncate($fh, 0);
+                fclose($fh);
+                $fh = null;
+                @unlink($path);
+                return ['success' => false, 'error' => sprintf(t('backup.err_upload_size'), self::MAX_UPLOAD_GB)];
+            }
+            if (fseek($fh, 0, SEEK_END) !== 0) {
+                return ['success' => false, 'error' => t('backup.upload_failed')];
+            }
+            $written = fwrite($fh, $data);
+            if ($written !== $piece || !fflush($fh)) {
+                ftruncate($fh, $size);
+                return ['success' => false, 'error' => t('backup.upload_failed')];
+            }
+            return ['success' => true, 'received' => $size + $piece];
+        } finally {
+            if (is_resource($fh)) {
+                @flock($fh, LOCK_UN);
+                @fclose($fh);
+            }
+        }
     }
 
     public static function uploadFinish(string $token, string $recoveryKey = ''): array

@@ -200,6 +200,11 @@ final class FaxStorage
         if (!is_dir(dirname($target))) {
             @mkdir(dirname($target), 0775, true);
         }
-        return BucketFiles::download($path, $target) ? $target : null;
+        if (!BucketFiles::download($path, $target)) {
+            return null;
+        }
+        @chgrp($target, 'asterisk');
+        @chmod($target, 0660);
+        return $target;
     }
 }

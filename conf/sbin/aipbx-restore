@@ -72,6 +72,8 @@ ROOTS = ('etc/asterisk', 'var/lib/asterisk/sounds/custom', 'var/lib/asterisk/moh
 FILES = ('etc/ai-pbx.env', 'var/lib/aipbx/settings.key', 'etc/ai-pbx-migrator.env')
 MAX_CONFIG = 20 * 1024 ** 3
 MAX_DUMP = 200 * 1024 ** 3
+MAX_UNTRUSTED_CONFIG = 5 * 1024 ** 3
+MAX_UNTRUSTED_DUMP = 25 * 1024 ** 3
 MAX_INSPECT_BYTES = 16 * 1024 * 1024
 # Values that cannot leave their place in a generated Apache, nginx or systemd file. A
 # generated password may hold more characters, but nothing a shell or a config file treats
@@ -87,6 +89,13 @@ ENV_NAME_KEY = re.compile(r'_NAME\Z')
 ENV_NAME_VALUE = re.compile(r'^[^\x00-\x1f`$"\'\\;<>|&{}()\[\]]*\Z')
 ENV_KEY = re.compile(r'^[A-Z][A-Z0-9_]{0,63}\Z')
 EXEC_DIRECTIVE = re.compile(rb'^[ \t]*#[ \t]*(?:try)?exec\b', re.M | re.I)
+DANGEROUS_ASTERISK_CONF = re.compile(
+    rb'(?:'
+    rb'\b(?:TrySystem|System|SHELL|Exec|TryExec|EAGI|DeadAGI|AGI|ExternalIVR|AudioSocket|ExternalMedia)\s*\('
+    rb'|^[ \t]*(?:mailcmd|externnotify)\s*='
+    rb')',
+    re.M | re.I,
+)
 RE_LE_LIVE_SYMLINK = re.compile(r'^etc/letsencrypt/live/[A-Za-z0-9._-]+/(?:cert|chain|fullchain|privkey)\.pem\Z')
 RE_LE_ARCHIVE_TARGET = re.compile(r'^\.\./\.\./archive/[A-Za-z0-9._-]+/(?:cert|chain|fullchain|privkey)[0-9]*\.pem\Z')
 LE_TOP_KEYS = {'version', 'archive_dir', 'cert', 'privkey', 'chain', 'fullchain'}
@@ -264,6 +273,13 @@ def _read_bounded(tar, m, path):
 
 def check_backup(folder, untrusted):
     dump = os.path.join(folder, 'db.sql.gz')
+    max_dump = MAX_UNTRUSTED_DUMP if untrusted else MAX_DUMP
+    max_cfg = MAX_UNTRUSTED_CONFIG if untrusted else MAX_CONFIG
+    try:
+        st_fs = os.statvfs(folder)
+        free_bytes = st_fs.f_bavail * st_fs.f_frsize
+    except OSError:
+        free_bytes = 0
     size, tail = 0, b''
     try:
         with gzip.open(dump, 'rb') as f:
@@ -272,23 +288,32 @@ def check_backup(folder, untrusted):
                 if not block:
                     break
                 size += len(block)
-                if size > MAX_DUMP:
+                if size > max_dump:
                     die('refused: the database dump is too large')
                 tail = (tail + block)[-4096:]
     except (OSError, EOFError) as e:
         die(f'refused: database dump: {e}')
     if b'Dump completed' not in tail:
         die('refused: the database dump is not complete')
+    cfg_total = 0
     try:
         with tarfile.open(os.path.join(folder, 'config.tgz'), 'r:gz') as tar:
             for m, path in members(tar):
+                cfg_total += m.size
+                if cfg_total > max_cfg:
+                    die('refused: config.tgz unpacks to too much')
+                if untrusted and free_bytes > 0 and cfg_total > int(free_bytes * 0.8):
+                    die('refused: insufficient disk space for uploaded backup config')
                 if not untrusted or not m.isfile():
                     continue
                 if path in ('etc/ai-pbx.env', 'etc/ai-pbx-migrator.env'):
                     check_env(_read_bounded(tar, m, path))
                 elif path.startswith('etc/asterisk/'):
-                    if EXEC_DIRECTIVE.search(_read_bounded(tar, m, path)):
+                    raw = _read_bounded(tar, m, path)
+                    if EXEC_DIRECTIVE.search(raw):
                         die(f'refused: file directive in {path}')
+                    if DANGEROUS_ASTERISK_CONF.search(raw):
+                        die(f'refused: executable dialplan or hook directive in {path}')
                 elif path.startswith('etc/letsencrypt/renewal/') and path.endswith('.conf'):
                     check_certbot_renewal(_read_bounded(tar, m, path), path)
     except (OSError, EOFError, tarfile.TarError) as e:
@@ -491,8 +516,14 @@ def extract_config(folder, untrusted):
                     if temporary and os.path.exists(temporary):
                         os.unlink(temporary)
                 continue
-            # Keys from an uploaded file would let its maker in over the VPN.
-            if untrusted and (path == 'var/lib/aipbx-vpn' or path.startswith('var/lib/aipbx-vpn/')):
+            # Keys from an uploaded file would let its maker in over the VPN; unsigned
+            # third-party plugins in an untrusted upload must never be extracted into executable code dirs.
+            if untrusted and (
+                path == 'var/lib/aipbx-vpn'
+                or path.startswith('var/lib/aipbx-vpn/')
+                or path == 'var/lib/aipbx/plugins'
+                or path.startswith('var/lib/aipbx/plugins/')
+            ):
                 continue
             if m.isfile() and path.startswith('etc/letsencrypt/renewal/') and path.endswith('.conf'):
                 check_certbot_renewal(_read_bounded(tar, m, path), path)

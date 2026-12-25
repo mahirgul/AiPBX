@@ -127,11 +127,13 @@ class IvrDataStepService
             'var_prefix' => $prefix,
             'rules_json' => $rules ? json_encode($rules, JSON_UNESCAPED_UNICODE) : null,
             'caller_name_mode' => $nameMode,
-            'caller_name_template' => $nameMode !== '' ? mb_substr(trim((string) ($data['caller_name_template'] ?? '')), 0, 100) : null,
+            'caller_name_template' => $nameMode !== ''
+                ? mb_substr(trim((string) preg_replace('/[\x00-\x1F\x7F]+/', '', (string) ($data['caller_name_template'] ?? ''))), 0, 100)
+                : null,
             'cache_ttl_sec' => max(0, min(86400, (int) ($data['cache_ttl_sec'] ?? 0))),
             'say_mode' => in_array($sayMode = (string) ($data['say_mode'] ?? 'none'), ['none', 'number', 'digits', 'tts'], true) ? $sayMode : 'none',
             'say_template' => ($sayMode === 'tts' && trim((string) ($data['say_template'] ?? '')) !== '')
-                ? mb_substr(trim((string) $data['say_template']), 0, 255) : null,
+                ? mb_substr(trim((string) preg_replace('/[\x00-\x1F\x7F]+/', ' ', (string) $data['say_template'])), 0, 255) : null,
             'cdr_write' => empty($data['cdr_write']) ? 0 : 1,
             'direct_extension' => empty($data['direct_extension']) ? 0 : 1,
             'busy_dest_type' => $busyT, 'busy_dest_id' => $busyI,
@@ -261,6 +263,9 @@ class IvrDataStepService
 
     public static function deleteStep(int $id): bool
     {
+        if ($id <= 0 || self::usageCount($id) > 0) {
+            return false;
+        }
         $stmt = getDB()->prepare('DELETE FROM pbx_ivr_data_steps WHERE id = ?');
         $stmt->execute([$id]);
         $ok = $stmt->rowCount() > 0;

@@ -76,8 +76,10 @@ function findAgentChannels($ext, ?array $lines = null) {
     if ($ext === '') return [];
 
     if ($lines === null) {
-        $lines = [];
-        @exec("asterisk -rx " . escapeshellarg("core show channels concise"), $lines);
+        require_once dirname(__DIR__) . '/asterisk_helper.php';
+        $res = AsteriskHelper::execCLI('core show channels concise');
+        $raw = (string) ($res['output'] ?? '');
+        $lines = $raw !== '' ? explode("\n", str_replace("\r\n", "\n", $raw)) : [];
     }
     $channels = [];
     $pattern = '#^(PJSIP/' . preg_quote($ext, '#') . '-(sip|webrtc|mob-webrtc)-|Local/' . preg_quote($ext, '#') . '@)#';
@@ -117,8 +119,10 @@ function findCallerChannelForAgent($ext, $lines = null, ?string $agentChannel = 
     if ($ext === '') return null;
 
     if ($lines === null) {
-        $lines = [];
-        @exec("asterisk -rx " . escapeshellarg("core show channels concise"), $lines);
+        require_once dirname(__DIR__) . '/asterisk_helper.php';
+        $res = AsteriskHelper::execCLI('core show channels concise');
+        $raw = (string) ($res['output'] ?? '');
+        $lines = $raw !== '' ? explode("\n", str_replace("\r\n", "\n", $raw)) : [];
     }
 
     // "core show channels concise" has 14 columns separated by '!'

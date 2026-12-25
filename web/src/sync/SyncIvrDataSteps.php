@@ -191,13 +191,13 @@ function buildIvrDataStepDialplanBlock(array $step): string
     }
 
     // 3. Caller name
-    $nameTpl = trim((string) ($step['caller_name_template'] ?? ''));
+    $nameTpl = trim((string) preg_replace('/[\x00-\x1F\x7F]+/', '', (string) ($step['caller_name_template'] ?? '')));
     $mode = (string) ($step['caller_name_mode'] ?? '');
     if ($nameTpl !== '' && in_array($mode, ['prefix', 'replace'], true)) {
         if ($mode === 'prefix') {
             // "VIP -" + name; without a caller name only "VIP" (no dangling separator).
             // Standalone Set() via GotoIf so untrusted characters in CALLERID(name) can never split ExecIf().
-            $head = (string) preg_replace('~[\s\-–—|/]+$~u', '', $nameTpl);
+            $head = (string) preg_replace('~[ \-–—|/]+$~u', '', $nameTpl);
             $sep = $head === '' ? '' : substr($nameTpl, strlen($head));
             $expr = dynamicRoutingExpr($head === '' ? $nameTpl : $head, $prefix);
             $c .= ' same => n,Set(DR_CALLER_NAME=' . $expr . ")\n";

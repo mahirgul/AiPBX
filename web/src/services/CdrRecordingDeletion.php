@@ -8,7 +8,7 @@ require_once __DIR__ . '/CdrAiService.php';
 final class CdrRecordingDeletion
 {
     /** Coordinates storage changes with recordings_to_mp3.php across processes. */
-    public const STORAGE_LOCK = 'aipbx.cdr-recording-storage';
+    public const STORAGE_LOCK = RecordingStorage::STORAGE_LOCK;
 
     public static function enqueue(PDO $db, int $id, string $linkedId, ?int $userId): void
     {
@@ -40,7 +40,7 @@ final class CdrRecordingDeletion
             ->execute([json_encode($paths, JSON_THROW_ON_ERROR), $id]);
 
         $counts = ['deleted' => 0, 'missing' => 0, 'shared' => 0];
-        $other = $db->prepare("SELECT 1 FROM asteriskcdr WHERE userfield = ? AND NOT ({$scope}) LIMIT 1");
+        $other = $db->prepare("SELECT 1 FROM asteriskcdr WHERE BINARY userfield = ? AND NOT ({$scope}) LIMIT 1");
         foreach ($paths as $path) {
             $other->execute([$path, ...$args]);
             if ($other->fetchColumn() !== false) {
@@ -59,10 +59,35 @@ final class CdrRecordingDeletion
             ++$counts[$result];
         }
 
+        $legStmt = $db->prepare("SELECT id, uniqueid, linkedid FROM asteriskcdr WHERE {$scope}");
+        $legStmt->execute($args);
+        $legRows = $legStmt->fetchAll(PDO::FETCH_ASSOC);
+        $legIds = [$id];
+        $callIds = $linkedId !== '' ? [$linkedId] : [];
+        foreach ($legRows as $lr) {
+            $legIds[] = (int) $lr['id'];
+            if (!empty($lr['uniqueid'])) {
+                $callIds[] = (string) $lr['uniqueid'];
+            }
+            if (!empty($lr['linkedid'])) {
+                $callIds[] = (string) $lr['linkedid'];
+            }
+        }
+        $legIds = array_values(array_unique(array_filter($legIds, static fn(int $v): bool => $v > 0)));
+        $callIds = array_values(array_unique($callIds));
+
         $db->beginTransaction();
         try {
             $db->prepare("DELETE FROM asteriskcdr WHERE {$scope}")->execute($args);
-            CdrAiService::deleteForCdr($id, $linkedId);
+            CdrAiService::deleteForCdr($id, $linkedId, $db, $legIds, $callIds);
+            if ($callIds !== []) {
+                try {
+                    $in = implode(',', array_fill(0, count($callIds), '?'));
+                    $db->prepare("DELETE FROM callcenter_notes WHERE call_id IN ({$in})")->execute($callIds);
+                } catch (Throwable $ignore) {
+                    // callcenter_notes may not exist in minimal test fixtures
+                }
+            }
             writeAuditLog(null, 'cdr', $id, sprintf(
                 'Call record deleted (recordings removed: %d, already absent: %d, shared: %d, retry attempts: %d)',
                 $counts['deleted'], $counts['missing'], $counts['shared'], $job['attempts']

@@ -7,6 +7,15 @@ requireLogin();
 $user = getCurrentUser();
 $role = userEffectiveRole();
 
+if ($role !== 'admin'
+    && !hasModulePermission('cdr_reports', 'view')
+    && !hasModulePermission('cc_reports', 'view')
+    && !hasModulePermission('queue_logs', 'view')
+    && !hasModulePermission('my_phone', 'view')) {
+    http_response_code(403);
+    die('Access denied');
+}
+
 $id = intval($_GET['id'] ?? 0);
 if ($id <= 0) {
     http_response_code(400);
@@ -23,22 +32,35 @@ if (!$cdr) {
     die('Record not found');
 }
 
-$user_ext = $user['extension'] ?? '';
+$user_ext = (string) ($user['extension'] ?? '');
 // agent_extension can now also show the CALLED side on calls not routed
 // through a queue (see the cdrs view update) — caller_num is checked
 // separately too, so the "own call" check covers both caller and callee.
-$is_own_call = (!empty($user_ext) && ($cdr['agent_extension'] === $user_ext || $cdr['caller_num'] === $user_ext));
-$can_listen = !empty($user['can_listen_recordings']);
+$is_own_call = ($user_ext !== '' && ($cdr['agent_extension'] === $user_ext || $cdr['caller_num'] === $user_ext));
+$can_listen_all = ($role === 'admin')
+    || (!empty($user['can_listen_recordings']) && (!empty($user['can_view_all_cdrs']) || userHasRole('cc_manager')));
 
-if ($role !== 'admin' && !$can_listen && !$is_own_call) {
+if (!$can_listen_all && !$is_own_call) {
     http_response_code(403);
     die('Access denied');
+}
+
+$isDownload = !empty($_GET['download']);
+if (!empty($cdr['recording_path'])) {
+    writeAuditLog(
+        null,
+        'cdr',
+        $id,
+        'Recording ' . ($isDownload ? 'downloaded' : 'played') . ': cdr #' . $id,
+        $isDownload ? 'download' : 'view',
+        $user['id'] ?? null
+    );
 }
 
 session_write_close();
 
 // From the bucket (#69) or the monitor folder; RecordingStorage refuses paths outside it.
-if (!RecordingStorage::send($cdr['recording_path'], !empty($_GET['download']) ? 'cagri_kaydi_' . $id : '')) {
+if (!RecordingStorage::send($cdr['recording_path'], $isDownload ? 'cagri_kaydi_' . $id : '')) {
     http_response_code(404);
     die('Audio file not found');
 }

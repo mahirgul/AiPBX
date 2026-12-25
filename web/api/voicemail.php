@@ -16,16 +16,23 @@ if (!hasModulePermission('my_phone', 'view')) {
     exit;
 }
 
-// Only the own extension can be listened to/managed, unless the user has the admin/read_only_admin role
-if (array_intersect(userRoles(), ['admin', 'read_only_admin']) === [] && ($targetExt === '' || $targetExt !== $userExt)) {
+// Only the own extension can be listened to/managed, unless admin (full) or read_only_admin (read-only list/play).
+$isAdmin = userHasRole('admin');
+$isReadOnlyAdmin = userHasRole('read_only_admin');
+if ($action === 'delete') {
+    if (array_diff(userRoles(), ['read_only_admin']) === [] || !hasModulePermission('my_phone', 'delete')) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => t('api.err_no_permission')]);
+        exit;
+    }
+    if (!$isAdmin && ($targetExt === '' || $targetExt !== $userExt)) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => t('api.err_vm_access')]);
+        exit;
+    }
+} elseif (!$isAdmin && !$isReadOnlyAdmin && ($targetExt === '' || $targetExt !== $userExt)) {
     http_response_code(403);
     echo json_encode(['success' => false, 'error' => t('api.err_vm_access')]);
-    exit;
-}
-
-if ($action === 'delete' && !hasModulePermission('my_phone', 'delete')) {
-    http_response_code(403);
-    echo json_encode(['success' => false, 'error' => t('api.err_no_permission')]);
     exit;
 }
 

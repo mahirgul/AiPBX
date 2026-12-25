@@ -331,9 +331,9 @@ class MyPhoneRepository extends BaseRepository
                 $dev = 'sip';
             }
 
-            require_once dirname(__DIR__) . '/services/RecordingStorage.php';
+            require_once dirname(__DIR__) . '/core/StoragePath.php';
             $recPath = $row['userfield'] ?? '';
-            $hasRec = !empty($recPath) && (RecordingStorage::isRemote($recPath) || file_exists($recPath));
+            $hasRec = !empty($recPath) && (StoragePath::isRemote($recPath) || file_exists($recPath));
             $dur = (int)$row['duration'];
             $bill = (int)$row['billsec'];
             $totalDur = max($dur, $bill);
@@ -536,12 +536,22 @@ class MyPhoneRepository extends BaseRepository
         if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
             throw new \InvalidArgumentException(t('my_phone.vm_email_invalid'));
         }
-        // A new PIN must follow the rules (PBX settings → Voicemail).
-        if ($pin !== '') {
-            require_once dirname(__DIR__) . '/services/VoicemailPolicy.php';
-            $ext = (string) static::db()->query('SELECT extension FROM sys_users WHERE id = ' . $userId)->fetchColumn();
-            if (($pinError = VoicemailPolicy::pinError($pin, $ext)) !== null) {
-                throw new \InvalidArgumentException($pinError);
+        // A new PIN (or enabling voicemail when previously disabled or without any stored PIN) must follow the rules.
+        $enabled = $flag('voicemail_enabled');
+        if ($pin !== '' || $enabled === 1) {
+            require_once dirname(__DIR__) . '/core/VoicemailPinPolicy.php';
+            $rowStmt = static::db()->prepare('SELECT extension, voicemail_pin, voicemail_enabled FROM sys_users WHERE id = ? LIMIT 1');
+            $rowStmt->execute([$userId]);
+            $uRow = $rowStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+            $ext = (string) ($uRow['extension'] ?? '');
+            $existingPin = (string) ($uRow['voicemail_pin'] ?? '');
+            $wasEnabled = !empty($uRow['voicemail_enabled']);
+            $mustCheck = ($pin !== '') || ($existingPin === '') || !$wasEnabled;
+            if ($mustCheck) {
+                $effectivePin = $pin !== '' ? $pin : $existingPin;
+                if (($pinError = VoicemailPinPolicy::pinError($effectivePin, $ext)) !== null) {
+                    throw new \InvalidArgumentException($pinError);
+                }
             }
         }
 
@@ -777,10 +787,12 @@ class MyPhoneRepository extends BaseRepository
     /** @param array<string, mixed> $cols ExtensionService::followMeColumns() */
     public static function updateFollowMe(int $userId, array $cols): void
     {
-        if ($cols === []) {
+        $allowed = ['followme_numbers', 'followme_mode', 'followme_ring_time', 'followme_confirm'];
+        $filtered = array_intersect_key($cols, array_flip($allowed));
+        if ($filtered === []) {
             return;
         }
-        $set = implode(', ', array_map(static fn(string $c): string => "{$c} = ?", array_keys($cols)));
-        static::db()->prepare("UPDATE sys_users SET {$set} WHERE id = ?")->execute([...array_values($cols), $userId]);
+        $set = implode(', ', array_map(static fn(string $c): string => "{$c} = ?", array_keys($filtered)));
+        static::db()->prepare("UPDATE sys_users SET {$set} WHERE id = ?")->execute([...array_values($filtered), $userId]);
     }
 }

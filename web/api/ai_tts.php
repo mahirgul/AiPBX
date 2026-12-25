@@ -30,17 +30,20 @@ if ($action === 'audio') {
     session_write_close();
     $id = (int) ($_GET['id'] ?? 0);
     $path = AiTtsService::audioPath($id);
-    if ($id <= 0 || !AiTtsService::get($id) || !is_file($path)) {
+    $baseDir = realpath(AiTtsService::audioDir());
+    $realPath = ($id > 0 && is_file($path) && !is_link($path)) ? realpath($path) : false;
+    if ($id <= 0 || !AiTtsService::get($id) || $baseDir === false || $realPath === false || !str_starts_with($realPath, $baseDir . '/')) {
         http_response_code(404);
         exit;
     }
+    header('X-Content-Type-Options: nosniff');
     header('Content-Type: audio/mpeg');
-    header('Content-Length: ' . filesize($path));
+    header('Content-Length: ' . filesize($realPath));
     header('Cache-Control: private, max-age=3600');
     if (!empty($_GET['download'])) {
         header('Content-Disposition: attachment; filename="tts-' . $id . '.mp3"');
     }
-    readfile($path);
+    readfile($realPath);
     exit;
 }
 
@@ -95,10 +98,16 @@ try {
         aiTtsJson(['success' => true, 'item' => $row]);
     }
     if ($action === 'save_announcement') {
+        if (!userHasRole('admin') && !hasModulePermission('sounds', 'edit')) {
+            aiTtsJson(['success' => false, 'error' => 'Unauthorized'], 403);
+        }
         $file = AiTtsService::saveAsAnnouncement((int) ($_POST['id'] ?? 0), (string) ($_POST['sound_name'] ?? ''), (string) ($_POST['title'] ?? ''));
         aiTtsJson(['success' => true, 'announcement' => $file, 'message' => sprintf(t('ai_tts.msg_saved_announcement'), $file)]);
     }
     if ($action === 'save_moh') {
+        if (!userHasRole('admin') && !hasModulePermission('sounds', 'edit')) {
+            aiTtsJson(['success' => false, 'error' => 'Unauthorized'], 403);
+        }
         $saved = AiTtsService::saveAsMoh(
             (int) ($_POST['id'] ?? 0),
             (string) ($_POST['moh_class'] ?? 'default'),

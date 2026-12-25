@@ -72,8 +72,8 @@ class RouteService {
             $match_pattern = preg_replace('/[^0-9NXZnxz.\[\]_!*#+-]/', '', trim($data['match_pattern'] ?? ''));
             $prepend = cleanRoutePrefix((string)($data['prepend'] ?? ''));
             $append = preg_replace('/[^0-9]/', '', trim($data['append'] ?? ''));
-            $strip_front = intval($data['strip_front'] ?? 0);
-            $strip_back = intval($data['strip_back'] ?? 0);
+            $strip_front = max(0, min(30, intval($data['strip_front'] ?? 0)));
+            $strip_back = max(0, min(30, intval($data['strip_back'] ?? 0)));
             $is_internal = PBXHelper::boolFlag($data, 'is_internal', 0);
             // Outbound route group: which user group may use this route.
             // 1 is the default; an invalid value falls back to 1 so the route

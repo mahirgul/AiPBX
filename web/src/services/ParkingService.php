@@ -2,8 +2,10 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../helpers.php';
+require_once __DIR__ . '/../asterisk_helper.php';
 require_once __DIR__ . '/../internal_numbers.php';
-require_once __DIR__ . '/../asterisk_sync.php';
+require_once __DIR__ . '/../pending_sync.php';
+require_once __DIR__ . '/../audit_log.php';
 
 /**
  * Call Parking configuration service (pbx_parking / res_parking.conf).
@@ -95,10 +97,10 @@ class ParkingService
             for ($s = $slotStart; $s <= $slotEnd; $s++) {
                 $numbersToCheck[] = (string) $s;
             }
+            $conflicts = internalNumberOwners($numbersToCheck, 'parking');
             foreach ($numbersToCheck as $num) {
-                $owner = internalNumberOwner($num, 'parking');
-                if ($owner !== null) {
-                    return ['success' => false, 'error' => sprintf(t('parking.err_conflict'), $num, $owner)];
+                if (isset($conflicts[$num])) {
+                    return ['success' => false, 'error' => sprintf(t('parking.err_conflict'), $num, $conflicts[$num])];
                 }
             }
         }

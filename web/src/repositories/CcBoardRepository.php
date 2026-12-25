@@ -55,9 +55,8 @@ class CcBoardRepository extends BaseRepository
     {
         if (
             userHasRole('admin')
+            || userHasRole('read_only_admin')
             || !empty($user['can_view_queue_monitor'])
-            || hasModulePermission('cc_board', 'view')
-            || hasModulePermission('queue_monitor', 'view')
         ) {
             return null;
         }

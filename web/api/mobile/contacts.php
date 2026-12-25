@@ -7,6 +7,7 @@ require_once __DIR__ . '/../../src/repositories/MyPhoneRepository.php';
 require_once __DIR__ . '/../../src/asterisk_helper.php';
 
 $user = requireMobileAuth();
+requireMobilePermission($user, 'my_phone', 'view');
 
 $directory = MyPhoneRepository::getInternalDirectory();
 $pjsipStatuses = AsteriskHelper::getPJSIPStatuses();

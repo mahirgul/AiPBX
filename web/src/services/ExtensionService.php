@@ -172,8 +172,8 @@ class ExtensionService {
                   // Only when the form sends them: the API and imports leave a user's choice as it is.
                   + array_intersect_key(['pbx_language' => $pbx_language, 'record_policy' => $record_policy], $data)
                   + self::followMeColumns($data), 'id', $user_id);
-                if ($is_device === 1) {
-                    // Sessions and mobile tokens of the former user end now.
+                if ($is_device === 1 || ($old_ext !== false && (string) $old_ext !== $extension)) {
+                    // Sessions and mobile tokens of the user end when converted to device-only or reassigned extension.
                     getDB()->prepare('UPDATE sys_users SET token_epoch = token_epoch + 1 WHERE id = ?')->execute([$user_id]);
                 }
                 // The SIP secret must follow the panel password: SyncExtensions

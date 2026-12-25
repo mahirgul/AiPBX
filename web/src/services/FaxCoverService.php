@@ -104,6 +104,7 @@ final class FaxCoverService
         foreach ($values as $key => $value) {
             $stmt->execute([$key, $value]);
         }
+        resetSystemSettingsCache();
         writeAuditLog(null, 'fax_cover', 'general', 'Fax cover page settings', 'update', $_SESSION['user_id'] ?? null);
         return ['success' => true, 'message' => t('fax_cover.saved')];
     }
@@ -205,8 +206,8 @@ final class FaxCoverService
     public static function pageCount(string $pdf): int
     {
         $tif = tempnam(sys_get_temp_dir(), 'aipbx_cover');
-        exec(escapeshellarg(GS_BINARY) . ' -q -dSAFER -dNOPAUSE -dBATCH -sDEVICE=tiffg4 -r50 -sOutputFile=' . escapeshellarg($tif) . ' ' . escapeshellarg($pdf) . ' 2>/dev/null');
-        $count = (int) trim((string) shell_exec('tiffinfo ' . escapeshellarg($tif) . " 2>/dev/null | grep -c 'TIFF Directory'"));
+        exec('timeout 30 ' . escapeshellarg(GS_BINARY) . ' -q -P- -dSAFER -dNOPLATFONTS -dNOPAUSE -dBATCH -sDEVICE=tiffg4 -r50 -sOutputFile=' . escapeshellarg($tif) . ' -f ' . escapeshellarg($pdf) . ' 2>/dev/null');
+        $count = (int) trim((string) shell_exec('tiffinfo -- ' . escapeshellarg($tif) . " 2>/dev/null | grep -c 'TIFF Directory'"));
         @unlink($tif);
         return $count;
     }
@@ -229,7 +230,7 @@ final class FaxCoverService
                 self::html($fields, $settings, self::facts($senderExt, $toNumber, $pages + 1), $settings['logo'] ? self::logoPath() : null),
                 $cover
             );
-            exec(escapeshellarg(GS_BINARY) . ' -q -dSAFER -dNOPAUSE -dBATCH -sDEVICE=pdfwrite -sOutputFile=' . escapeshellarg($merged) . ' ' . escapeshellarg($cover) . ' ' . escapeshellarg($pdf) . ' 2>/dev/null', $out, $rc);
+            exec('timeout 30 ' . escapeshellarg(GS_BINARY) . ' -q -P- -dSAFER -dNOPLATFONTS -dNOPAUSE -dBATCH -sDEVICE=pdfwrite -sOutputFile=' . escapeshellarg($merged) . ' -f ' . escapeshellarg($cover) . ' -f ' . escapeshellarg($pdf) . ' 2>/dev/null', $out, $rc);
             if ($rc !== 0 || !is_file($merged) || filesize($merged) === 0 || !rename($merged, $pdf)) {
                 throw new \RuntimeException(t('fax_cover.err_read'));
             }
@@ -253,7 +254,7 @@ final class FaxCoverService
                 self::html($fields, $settings, self::facts($senderExt, $toNumber, 1), $settings['logo'] ? self::logoPath() : null),
                 $cover
             );
-            exec(escapeshellarg(GS_BINARY) . ' -q -dSAFER -dNOPAUSE -dBATCH -sDEVICE=pngmono -r204x196 -dFirstPage=1 -dLastPage=1 -sOutputFile=' . escapeshellarg($png) . ' ' . escapeshellarg($cover) . ' 2>/dev/null');
+            exec('timeout 30 ' . escapeshellarg(GS_BINARY) . ' -q -P- -dSAFER -dNOPLATFONTS -dNOPAUSE -dBATCH -sDEVICE=pngmono -r204x196 -dFirstPage=1 -dLastPage=1 -sOutputFile=' . escapeshellarg($png) . ' -f ' . escapeshellarg($cover) . ' 2>/dev/null');
             return (string) file_get_contents($png);
         } finally {
             @unlink($cover);

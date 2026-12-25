@@ -43,10 +43,12 @@ priv_backup() {
                 match "$1" "$RE_BACKUP"
                 (
                     umask 077
-                    [ ! -L /run/aipbx-restore.lock ] || die "unsafe lock path"
+                    [ ! -L /run/aipbx-restore.lock ] && [ ! -L /run/aipbx-backup.lock ] || die "unsafe lock path"
                     exec 8>/run/aipbx-restore.lock || exit 1
-                    chmod 0600 /run/aipbx-restore.lock || exit 1
+                    exec 9>/run/aipbx-backup.lock || exit 1
+                    chmod 0600 /run/aipbx-restore.lock /run/aipbx-backup.lock || exit 1
                     flock -n 8 || die "backup or restore is running"
+                    flock -n 9 || die "backup or restore is running"
                     [ ! -L "$BACKUP_DIR/$1" ] || die "no such backup"
                     [ -d "$BACKUP_DIR/$1" ] || die "no such backup"
                     rm -rf -- "${BACKUP_DIR:?}/$1"
@@ -56,6 +58,11 @@ priv_backup() {
                 # The archive to stdout (Download).
                 [ $# -eq 1 ] || die "usage: backup fetch NAME"
                 match "$1" "$RE_BACKUP"
+                [ ! -L /run/aipbx-restore.lock ] && [ ! -L /run/aipbx-backup.lock ] || die "unsafe lock path"
+                exec 8>/run/aipbx-restore.lock || exit 1
+                exec 9>/run/aipbx-backup.lock || exit 1
+                flock -s -n 8 || die "backup or restore is running"
+                flock -s -n 9 || die "backup or restore is running"
                 [ ! -L "$BACKUP_DIR/$1" ] || die "no such backup"
                 if [[ -f "$BACKUP_DIR/$1/backup.age" ]]; then
                     [ ! -L "$BACKUP_DIR/$1/backup.age" ] || die "no such backup"

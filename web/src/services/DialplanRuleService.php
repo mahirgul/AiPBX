@@ -267,6 +267,7 @@ class DialplanRuleService
         return PBXHelper::handleAction($csrfToken, function() use ($enabled) {
             $stmt = getDB()->prepare("INSERT INTO sys_settings (setting_key, setting_value) VALUES ('dialplan_rules_enabled', ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)");
             $stmt->execute([$enabled ? '1' : '0']);
+            resetSystemSettingsCache();
             if (function_exists('markPendingSync')) {
                 markPendingSync('outbound_dialplan', 'dialplan_rule', 'enabled',
                     'Call normalization ' . ($enabled ? 'enabled' : 'disabled'), 'update', $_SESSION['user_id'] ?? null);
@@ -364,6 +365,30 @@ class DialplanRuleService
     }
 
     /**
+     * Country calling codes that have a preset file on disk (override dir + shipped dir),
+     * discovered by directory listing without reading or decoding every JSON file.
+     *
+     * @return list<string>
+     */
+    public static function availablePresetCountryCodes(): array
+    {
+        $override = getenv('AIPBX_PRESET_DIR') ?: self::PRESET_OVERRIDE_DIR;
+        $codes = [];
+        foreach ([$override, dirname(__DIR__, 2) . '/config/normalization_presets'] as $dir) {
+            if (!is_dir($dir)) {
+                continue;
+            }
+            foreach (glob($dir . '/*.json') ?: [] as $file) {
+                $base = basename($file, '.json');
+                if (preg_match('/^[0-9]{1,4}$/D', $base) === 1) {
+                    $codes[$base] = true;
+                }
+            }
+        }
+        return array_keys($codes);
+    }
+
+    /**
      * Ready-made rules of a country. A copy in PRESET_OVERRIDE_DIR wins over the one that ships with
      * AiPBX: updates do not touch it, and editing a shipped file would make aipbx-update refuse.
      *
@@ -431,6 +456,7 @@ class DialplanRuleService
                 $stmtSet->execute([$cleanCc]);
 
                 $db->commit();
+                resetSystemSettingsCache();
             } catch (\Throwable $e) {
                 if ($db->inTransaction()) {
                     $db->rollBack();

@@ -7,7 +7,7 @@ $can_delete = $canDelete ?? false;
     <div class="alert alert-success"><i class="fas fa-check-circle"></i> <?php echo htmlspecialchars($notices['message']); ?></div>
 <?php endif; ?>
 <?php if (!empty($notices['error'])): ?>
-    <div class="alert alert-danger"><i class="fas fa-exclamation-triangle"></i> <?php echo $notices['error']; ?></div>
+    <div class="alert alert-danger"><i class="fas fa-exclamation-triangle"></i> <?php echo nl2br(htmlspecialchars((string)$notices['error'], ENT_QUOTES, 'UTF-8')); ?></div>
 <?php endif; ?>
 <?php if (!empty($notices['warnings'])): ?>
     <div class="alert alert-warning">
@@ -331,14 +331,27 @@ function checkSyntax() {
         if (data && data.success && data.result) {
             const res = data.result;
             fb.style.display = 'block';
+            fb.textContent = '';
+            const makeAlert = (cls, iconCls, lines) => {
+                const div = document.createElement('div');
+                div.className = 'alert ' + cls;
+                const icon = document.createElement('i');
+                icon.className = 'fas ' + iconCls;
+                div.appendChild(icon);
+                div.appendChild(document.createTextNode(' '));
+                lines.forEach((line, idx) => {
+                    if (idx > 0) div.appendChild(document.createElement('br'));
+                    div.appendChild(document.createTextNode(String(line)));
+                });
+                return div;
+            };
             if (res.valid) {
-                let html = '<div class="alert alert-success py-2 mb-0"><i class="fas fa-check-circle"></i> ' + <?php echo jsValue(t('custom_dialplan.syntax_valid', 'Sözdizimi geçerli ve dengeli.')); ?> + '</div>';
+                fb.appendChild(makeAlert('alert-success py-2 mb-0', 'fa-check-circle', [<?php echo jsValue(t('custom_dialplan.syntax_valid', 'Sözdizimi geçerli ve dengeli.')); ?>]));
                 if (res.warnings && res.warnings.length > 0) {
-                    html += '<div class="alert alert-warning py-2 mt-1 mb-0"><i class="fas fa-exclamation-triangle"></i> ' + res.warnings.join('<br>') + '</div>';
+                    fb.appendChild(makeAlert('alert-warning py-2 mt-1 mb-0', 'fa-exclamation-triangle', res.warnings));
                 }
-                fb.innerHTML = html;
             } else {
-                fb.innerHTML = '<div class="alert alert-danger py-2 mb-0"><i class="fas fa-times-circle"></i> ' + res.errors.join('<br>') + '</div>';
+                fb.appendChild(makeAlert('alert-danger py-2 mb-0', 'fa-times-circle', res.errors || []));
             }
         }
     })

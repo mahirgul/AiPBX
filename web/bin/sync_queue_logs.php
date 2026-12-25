@@ -16,6 +16,8 @@ require_once dirname(__DIR__) . '/src/queue_helper.php';
 require_once dirname(__DIR__) . '/src/core/BaseRepository.php';
 require_once dirname(__DIR__) . '/src/repositories/PauseReasonRepository.php';
 require_once dirname(__DIR__) . '/src/repositories/QueueLogRepository.php';
+require_once dirname(__DIR__) . '/src/services/PauseReasonService.php';
+require_once dirname(__DIR__) . '/src/services/QueueLogSyncService.php';
 
 $appendLog = static function (string $path, string $line): void {
     $dir = dirname($path);
@@ -35,12 +37,12 @@ try {
     $db = getDB();
 
     try {
-        PauseReasonRepository::enforceAutoUnpause();
+        PauseReasonService::enforceAutoUnpause();
     } catch (\Throwable $e) {
         $appendLog('/var/log/asterisk/sync_queue_logs_error.log', date('[Y-m-d H:i:s] ') . 'auto_unpause: ' . $e->getMessage() . "\n");
     }
 
-    $inserted = QueueLogRepository::syncFromAsterisk($db);
+    $inserted = QueueLogSyncService::syncFromAsterisk($db);
     if ($inserted > 0) {
         $appendLog('/var/log/asterisk/sync_queue_logs.log', date('[Y-m-d H:i:s] ') . "Synced {$inserted} queue_log rows\n");
     }

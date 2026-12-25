@@ -67,6 +67,25 @@ final class XlsxWriter
         return $s;
     }
 
+    /**
+     * Neutralizes spreadsheet formula injection (CSV/XLSX DDE/formula payloads)
+     * in text cells while preserving standalone '-' placeholders and pure E.164
+     * phone numbers like +905321112233.
+     */
+    public static function neutralizeFormula(string $s): string
+    {
+        if ($s === '' || $s === '-') {
+            return $s;
+        }
+        if (preg_match('/^\+[0-9][0-9\s().-]{2,24}$/D', $s) === 1) {
+            return $s;
+        }
+        if (preg_match('/^[\x00-\x20]*[=+\-@]|^[\t\r\n]/', $s) === 1) {
+            return "'" . $s;
+        }
+        return $s;
+    }
+
     /** @return string the .xlsx file contents */
     public function build(): string
     {
@@ -74,23 +93,41 @@ final class XlsxWriter
             $this->addSheet('Sheet', []);
         }
         $tmp = tempnam(sys_get_temp_dir(), 'xlsx');
-        $zip = new ZipArchive();
-        $zip->open($tmp, ZipArchive::OVERWRITE);
-        $zip->addFromString('[Content_Types].xml', $this->contentTypes());
-        $zip->addFromString('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-            . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
-            . '</Relationships>');
-        $zip->addFromString('xl/workbook.xml', $this->workbook());
-        $zip->addFromString('xl/_rels/workbook.xml.rels', $this->workbookRels());
-        $zip->addFromString('xl/styles.xml', $this->styles());
-        foreach ($this->sheets as $i => $sheet) {
-            $zip->addFromString('xl/worksheets/sheet' . ($i + 1) . '.xml', $this->sheet($sheet));
+        if ($tmp === false) {
+            throw new \RuntimeException('Unable to create temporary xlsx file');
         }
-        $zip->close();
-        $data = (string) file_get_contents($tmp);
-        @unlink($tmp);
-        return $data;
+        $sheetFiles = [];
+        try {
+            $zip = new ZipArchive();
+            if ($zip->open($tmp, ZipArchive::OVERWRITE) !== true) {
+                throw new \RuntimeException('Unable to open temporary xlsx archive');
+            }
+            $zip->addFromString('[Content_Types].xml', $this->contentTypes());
+            $zip->addFromString('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
+                . '</Relationships>');
+            $zip->addFromString('xl/workbook.xml', $this->workbook());
+            $zip->addFromString('xl/_rels/workbook.xml.rels', $this->workbookRels());
+            $zip->addFromString('xl/styles.xml', $this->styles());
+            foreach ($this->sheets as $i => $sheet) {
+                $sheetTmp = tempnam(sys_get_temp_dir(), 'xlsxs');
+                if ($sheetTmp === false) {
+                    throw new \RuntimeException('Unable to create temporary worksheet xml file');
+                }
+                $sheetFiles[] = $sheetTmp;
+                $this->writeSheetToFile($sheet, $sheetTmp);
+                $zip->addFile($sheetTmp, 'xl/worksheets/sheet' . ($i + 1) . '.xml');
+            }
+            $zip->close();
+            $data = (string) file_get_contents($tmp);
+            return $data;
+        } finally {
+            foreach ($sheetFiles as $sf) {
+                @unlink($sf);
+            }
+            @unlink($tmp);
+        }
     }
 
     private static function esc(string $s): string
@@ -182,53 +219,71 @@ final class XlsxWriter
             . '</cellXfs></styleSheet>';
     }
 
-    private function sheet(array $s): string
+    private function writeSheetToFile(array $s, string $path): void
     {
-        $x = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            . '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">';
-        if ($s['freeze']) {
-            $x .= '<sheetViews><sheetView workbookViewId="0"><pane ySplit="' . ($s['freeze'] - 1) . '" topLeftCell="A' . $s['freeze'] . '" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>';
+        $fp = fopen($path, 'wb');
+        if ($fp === false) {
+            throw new \RuntimeException('Unable to open temporary worksheet file for writing');
         }
-        if ($s['widths']) {
-            $x .= '<cols>';
-            foreach ($s['widths'] as $i => $w) {
-                $x .= '<col min="' . ($i + 1) . '" max="' . ($i + 1) . '" width="' . round((float) $w, 1) . '" customWidth="1"/>';
+        try {
+            $buf = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                . '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">';
+            if ($s['freeze']) {
+                $buf .= '<sheetViews><sheetView workbookViewId="0"><pane ySplit="' . ($s['freeze'] - 1) . '" topLeftCell="A' . $s['freeze'] . '" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>';
             }
-            $x .= '</cols>';
-        }
-        $x .= '<sheetData>';
-        foreach ($s['rows'] as $ri => $row) {
-            $r = $ri + 1;
-            $x .= '<row r="' . $r . '">';
-            foreach (array_values($row) as $ci => $cell) {
-                $style = self::S_TEXT;
-                $v = $cell;
-                if (is_array($cell)) {
-                    $v = $cell['v'] ?? null;
-                    $style = (int) ($cell['s'] ?? self::S_TEXT);
+            if ($s['widths']) {
+                $buf .= '<cols>';
+                foreach ($s['widths'] as $i => $w) {
+                    $buf .= '<col min="' . ($i + 1) . '" max="' . ($i + 1) . '" width="' . round((float) $w, 1) . '" customWidth="1"/>';
                 }
-                if ($v === null || $v === '') {
-                    if ($style !== self::S_TEXT) {
-                        $x .= '<c r="' . self::column($ci + 1) . $r . '" s="' . $style . '"/>';
+                $buf .= '</cols>';
+            }
+            $buf .= '<sheetData>';
+            fwrite($fp, $buf);
+            $buf = '';
+
+            foreach ($s['rows'] as $ri => $row) {
+                $r = $ri + 1;
+                $buf .= '<row r="' . $r . '">';
+                foreach (array_values($row) as $ci => $cell) {
+                    $style = self::S_TEXT;
+                    $v = $cell;
+                    if (is_array($cell)) {
+                        $v = $cell['v'] ?? null;
+                        $style = (int) ($cell['s'] ?? self::S_TEXT);
                     }
-                    continue;
+                    if ($v === null || $v === '') {
+                        if ($style !== self::S_TEXT) {
+                            $buf .= '<c r="' . self::column($ci + 1) . $r . '" s="' . $style . '"/>';
+                        }
+                        continue;
+                    }
+                    $ref = self::column($ci + 1) . $r;
+                    if ((is_int($v) || is_float($v)) && is_finite((float) $v)) {
+                        $buf .= '<c r="' . $ref . '" s="' . $style . '"><v>' . $v . '</v></c>';
+                    } else {
+                        $safe = self::neutralizeFormula((string) $v);
+                        $buf .= '<c r="' . $ref . '" s="' . $style . '" t="inlineStr"><is><t xml:space="preserve">' . self::esc($safe) . '</t></is></c>';
+                    }
                 }
-                $ref = self::column($ci + 1) . $r;
-                if ((is_int($v) || is_float($v)) && is_finite((float) $v)) {
-                    $x .= '<c r="' . $ref . '" s="' . $style . '"><v>' . $v . '</v></c>';
-                } else {
-                    $x .= '<c r="' . $ref . '" s="' . $style . '" t="inlineStr"><is><t xml:space="preserve">' . self::esc((string) $v) . '</t></is></c>';
+                $buf .= '</row>';
+                if (strlen($buf) >= 65536) {
+                    fwrite($fp, $buf);
+                    $buf = '';
                 }
             }
-            $x .= '</row>';
+
+            $buf .= '</sheetData>';
+            if ($s['filter']) {
+                [$r1, $c1, $r2, $c2] = $s['filter'];
+                $buf .= '<autoFilter ref="' . self::column($c1) . $r1 . ':' . self::column($c2) . max($r1, $r2) . '"/>';
+            }
+            $buf .= '<pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/>'
+                . '<pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/>'
+                . '</worksheet>';
+            fwrite($fp, $buf);
+        } finally {
+            fclose($fp);
         }
-        $x .= '</sheetData>';
-        if ($s['filter']) {
-            [$r1, $c1, $r2, $c2] = $s['filter'];
-            $x .= '<autoFilter ref="' . self::column($c1) . $r1 . ':' . self::column($c2) . max($r1, $r2) . '"/>';
-        }
-        $x .= '<pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/>'
-            . '<pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/>';
-        return $x . '</worksheet>';
     }
 }

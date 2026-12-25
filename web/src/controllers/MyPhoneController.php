@@ -126,7 +126,12 @@ class MyPhoneController extends BaseController
                     $vm[$k] = isset($_POST[$k]) ? 1 : 0;
                 }
                 try {
+                    $prevVm = MyPhoneRepository::getUserExtensionDetails($userId) ?: [];
+                    $prevEnabled = (int) ($prevVm['voicemail_enabled'] ?? 0);
                     MyPhoneRepository::updateVoicemailSettings($userId, $vm);
+                    if ($prevEnabled !== (int) $vm['voicemail_enabled']) {
+                        markPendingSync('extensions', 'voicemail', (string) $userId, "Extension MWI (#{$userId})", 'update', $userId);
+                    }
                     try {
                         require_once dirname(__DIR__) . '/sync/SyncGeneralDialplan.php';
                         syncGeneralDialplan();

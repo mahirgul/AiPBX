@@ -17,7 +17,6 @@ require_once __DIR__ . '/ai/AiBindingService.php';
 require_once __DIR__ . '/ai/AiLanguages.php';
 require_once __DIR__ . '/ai/AiJobService.php';
 require_once __DIR__ . '/ai/AiGateway.php';
-require_once __DIR__ . '/ai/AiJobService.php';
 
 final class VoicemailAiService
 {
@@ -54,6 +53,7 @@ final class VoicemailAiService
         // The language of the summary: the language of the message (empty) or one fixed language of the language table.
         $lang = (string) ($post['ai_vm_summary_lang'] ?? '');
         $set->execute(['ai_vm_summary_lang', isset(AiLanguages::TABLE[$lang]) ? $lang : '']);
+        resetSystemSettingsCache();
         writeAuditLog('ai_voicemail', 'voicemail', 0, 'Voicemail AI settings', 'update', $_SESSION['user_id'] ?? null);
     }
 
@@ -334,9 +334,9 @@ final class VoicemailAiService
             throw new \RuntimeException('Voicemail transcription produced empty result');
         }
 
-        require_once __DIR__ . '/PrivacyService.php';
-        $text = PrivacyService::redactTranscriptIfEnabled($text);
-        $summary = self::summaryOn() ? PrivacyService::redactTranscriptIfEnabled(self::summarize($text, $lang)) : '';
+        require_once __DIR__ . '/privacy/PiiRedactor.php';
+        $text = PiiRedactor::redactTranscriptIfEnabled($text);
+        $summary = self::summaryOn() ? PiiRedactor::redactTranscriptIfEnabled(self::summarize($text, $lang)) : '';
 
         // Re-verify existence right before persisting so late jobs never write for deleted voicemails.
         /** @phpstan-ignore booleanNot.alwaysFalse */
@@ -416,11 +416,14 @@ final class VoicemailAiService
             $files = self::newestMessage($mailbox);
             return $files !== null ? self::forMessage($mailbox, $files['wav'], $files['txt']) : null;
         }
-        $ch = curl_init('https://127.0.0.1/api/voicemail_ai.php');
+        $rawPort = (int) getSystemSetting('portal_https_port', '443');
+        $portalPort = ($rawPort >= 1 && $rawPort <= 65535) ? $rawPort : 443;
+        $ch = curl_init('https://127.0.0.1:' . $portalPort . '/api/voicemail_ai.php');
         curl_setopt_array($ch, [
             CURLOPT_POST => true, CURLOPT_POSTFIELDS => http_build_query(['mailbox' => $mailbox, 'job_id' => $jobId]),
             CURLOPT_HTTPHEADER => ['X-AiPBX-Internal: ' . self::internalToken()],
             CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 60, CURLOPT_CONNECTTIMEOUT => 3,
+            CURLOPT_PROXY => '',
             // The portal's own certificate is for its name, not 127.0.0.1.
             CURLOPT_SSL_VERIFYPEER => false, CURLOPT_SSL_VERIFYHOST => 0,
         ]);
@@ -454,8 +457,8 @@ final class VoicemailAiService
     /** Signature of the internal request (same secret as the mobile tokens). */
     public static function internalToken(): string
     {
-        require_once __DIR__ . '/../../api/mobile/auth_helper.php';
-        return hash_hmac('sha256', 'internal:voicemail-ai', getMobileTokenSecret());
+        require_once dirname(__DIR__) . '/core/PortalSecrets.php';
+        return hash_hmac('sha256', 'internal:voicemail-ai', PortalSecrets::mobileTokenSecret());
     }
 
     /** The stored result of a message, or null. */
@@ -491,9 +494,9 @@ final class VoicemailAiService
         if ($text === '') {
             return null;
         }
-        require_once __DIR__ . '/PrivacyService.php';
-        $text = PrivacyService::redactTranscriptIfEnabled($text);
-        $summary = self::summaryOn() ? PrivacyService::redactTranscriptIfEnabled(self::summarize($text, $lang)) : '';
+        require_once __DIR__ . '/privacy/PiiRedactor.php';
+        $text = PiiRedactor::redactTranscriptIfEnabled($text);
+        $summary = self::summaryOn() ? PiiRedactor::redactTranscriptIfEnabled(self::summarize($text, $lang)) : '';
 
         if (!self::voicemailExists($mailbox, $origtime, 0, $txtPath, $messageKey)) {
             return null;
