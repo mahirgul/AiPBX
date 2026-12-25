@@ -231,6 +231,162 @@ function internalNumberOwner(string $number, ?string $skipSource = null, int $sk
 }
 
 /**
+ * Batch version of internalNumberOwner(): checks a list of candidate numbers in
+ * O(tables) queries instead of O(numbers * tables).
+ *
+ * @param list<string> $numbers
+ * @return array<string, string> conflicting number => human-readable owner
+ */
+function internalNumberOwners(array $numbers, ?string $skipSource = null, int $skipId = 0): array
+{
+    $clean = [];
+    foreach ($numbers as $raw) {
+        $n = internalNumberSanitize($raw);
+        if ($n !== '') {
+            $clean[$n] = true;
+        }
+    }
+    if ($clean === []) {
+        return [];
+    }
+    $list = array_keys($clean);
+    $in = implode(',', array_fill(0, count($list), '?'));
+    $db = getDB();
+    $owners = [];
+
+    // 1. sys_users
+    $uSql = "SELECT extension, full_name, extension_type FROM sys_users WHERE extension IN ({$in})";
+    $uParams = $list;
+    if (($skipSource === 'user' || $skipSource === 'sys_users') && $skipId > 0) {
+        $uSql .= ' AND id != ?';
+        $uParams[] = $skipId;
+    }
+    $u = $db->prepare($uSql);
+    $u->execute($uParams);
+    foreach ($u->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $ext = (string) $row['extension'];
+        if (!isset($owners[$ext])) {
+            $type = ($row['extension_type'] === 'fax') ? t('internal_number.fax_extension') : t('internal_number.extension');
+            $owners[$ext] = "{$type}: " . $row['full_name'];
+        }
+    }
+
+    // 2. pbx_feature_codes
+    $f = $db->prepare("SELECT code, feature_key, title, title_is_custom FROM pbx_feature_codes WHERE code IN ({$in})");
+    $f->execute($list);
+    foreach ($f->fetchAll(PDO::FETCH_ASSOC) as $fcRow) {
+        $code = (string) $fcRow['code'];
+        if (!isset($owners[$code])) {
+            $fcLabel = class_exists('FeatureCodeRepository')
+                ? FeatureCodeRepository::displayTitle($fcRow)
+                : (string) ($fcRow['title'] ?? '');
+            if ($fcLabel !== '') {
+                $owners[$code] = sprintf(t('internal_number.feature_code'), $fcLabel);
+            }
+        }
+    }
+
+    // 3. pbx_trunks
+    $tr = $db->prepare("SELECT trunk_name FROM pbx_trunks WHERE trunk_name IN ({$in})");
+    $tr->execute($list);
+    foreach ($tr->fetchAll(PDO::FETCH_COLUMN) as $name) {
+        $nameStr = (string) $name;
+        if (!isset($owners[$nameStr])) {
+            $owners[$nameStr] = sprintf(t('internal_number.trunk'), $nameStr);
+        }
+    }
+
+    // 4. INTERNAL_NUMBER_SOURCES
+    foreach (INTERNAL_NUMBER_SOURCES as $key => $src) {
+        $sql = "SELECT internal_number, {$src['label_col']} AS label FROM {$src['table']} WHERE internal_number IN ({$in})";
+        $params = $list;
+        if ($key === $skipSource && $skipId > 0) {
+            $sql .= ' AND id <> ?';
+            $params[] = $skipId;
+        }
+        $st = $db->prepare($sql);
+        $st->execute($params);
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $num = (string) $row['internal_number'];
+            if (!isset($owners[$num]) && $row['label'] !== null && $row['label'] !== '') {
+                $owners[$num] = t('internal_number.src_' . $key, $src['ui']) . ': ' . $row['label'];
+            }
+        }
+    }
+
+    // 5. sys_did_mappings
+    if ($skipSource !== 'did' && $skipSource !== 'fax_did') {
+        try {
+            $didSql = "SELECT did_extension, department_name FROM sys_did_mappings WHERE did_extension IN ({$in}) AND is_active = 1";
+            $didParams = $list;
+            if (($skipSource === 'user' || $skipSource === 'sys_users') && $skipId > 0) {
+                $didSql .= ' AND (assigned_user_id IS NULL OR assigned_user_id <> ?)';
+                $didParams[] = $skipId;
+            }
+            $did = $db->prepare($didSql);
+            $did->execute($didParams);
+            foreach ($did->fetchAll(PDO::FETCH_ASSOC) as $didRow) {
+                $num = (string) $didRow['did_extension'];
+                if (!isset($owners[$num])) {
+                    $label = trim((string) ($didRow['department_name'] ?? '')) ?: $num;
+                    $owners[$num] = t('internal_number.fax_extension') . ': ' . $label;
+                }
+            }
+        } catch (\Throwable $e) {
+            // Pre-migration safety.
+        }
+    }
+
+    // 6. pbx_time_conditions override_code
+    try {
+        $tcSql = "SELECT override_code, title FROM pbx_time_conditions WHERE override_code IN ({$in})";
+        $tcParams = $list;
+        if ($skipSource === 'time_condition' && $skipId > 0) {
+            $tcSql .= ' AND id <> ?';
+            $tcParams[] = $skipId;
+        }
+        $tc = $db->prepare($tcSql);
+        $tc->execute($tcParams);
+        foreach ($tc->fetchAll(PDO::FETCH_ASSOC) as $tcRow) {
+            $num = (string) $tcRow['override_code'];
+            if (!isset($owners[$num]) && $tcRow['title'] !== null && $tcRow['title'] !== '') {
+                $owners[$num] = t('internal_number.src_time_condition', 'Time condition') . ': ' . (string) $tcRow['title'];
+            }
+        }
+    } catch (\Throwable $e) {
+        // Pre-migration safety.
+    }
+
+    // 7. pbx_parking
+    if ($skipSource !== 'parking') {
+        try {
+            $pk = $db->query("SELECT parkext, slot_start, slot_end FROM pbx_parking WHERE is_active = 1 ORDER BY id ASC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+            if ($pk) {
+                $parkext = internalNumberSanitize((string) $pk['parkext']);
+                $sStart = (int) $pk['slot_start'];
+                $sEnd = (int) $pk['slot_end'];
+                $minLen = strlen((string) $sStart);
+                $maxLen = strlen((string) $sEnd);
+                foreach ($list as $num) {
+                    if (isset($owners[$num])) {
+                        continue;
+                    }
+                    $numInt = ctype_digit($num) ? (int) $num : -1;
+                    $numLen = strlen($num);
+                    if ($num === $parkext || ($numInt >= $sStart && $numInt <= $sEnd && $numLen >= $minLen && $numLen <= $maxLen)) {
+                        $owners[$num] = sprintf(t('internal_number.parking', 'Call parking (%s / %d–%d)'), $parkext, $sStart, $sEnd);
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            // Pre-migration safety.
+        }
+    }
+
+    return $owners;
+}
+
+/**
  * The number offered for a new extension: one above the highest extension,
  * skipping numbers anything else uses. '' when there is no extension yet or no room.
  */

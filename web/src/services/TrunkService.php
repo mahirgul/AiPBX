@@ -284,8 +284,12 @@ class TrunkService {
             $send_pai = isset($data['send_pai']) ? intval($data['send_pai']) : 0;
             $send_rpid = isset($data['send_rpid']) ? intval($data['send_rpid']) : 0;
             $custom_pjsip_params = trim($data['custom_pjsip_params'] ?? '');
-            // An unknown option here makes the trunk's endpoint disappear at the next Asterisk restart.
-            $custom_check = AdvancedPjsipService::checkOptions($custom_pjsip_params, AdvancedPjsipService::optionNames('endpoint'));
+            // An unknown or security-sensitive option here makes the trunk unsafe or disappear on restart.
+            $allowed_custom = array_values(array_diff(
+                AdvancedPjsipService::optionNames('endpoint'),
+                ['type', 'context', 'allow_transfer', 'auth', 'outbound_auth', 'aors', 'acl', 'identify_by', 'set_var']
+            ));
+            $custom_check = AdvancedPjsipService::checkOptions($custom_pjsip_params, $allowed_custom);
             if ($custom_check['errors'] !== []) {
                 throw new \Exception(implode(' ', $custom_check['errors']));
             }

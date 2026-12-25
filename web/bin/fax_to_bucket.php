@@ -41,8 +41,12 @@ if (($args[1] ?? '') === '--delete') {
     exit($failed ? 1 : 0);
 }
 
-$lock = fopen('/run/aipbx-fax-to-bucket.lock', 'c');
-if (!$lock || !flock($lock, LOCK_EX | LOCK_NB) || !FaxStorage::enabled()) {
+$lock = @fopen('/run/aipbx-fax-to-bucket.lock', 'c');
+if (!$lock) {
+    fwrite(STDERR, "fax_to_bucket: cannot open /run/aipbx-fax-to-bucket.lock\n");
+    exit(1);
+}
+if (!flock($lock, LOCK_EX | LOCK_NB) || !FaxStorage::enabled()) {
     exit(0);
 }
 
@@ -53,15 +57,17 @@ $age = FaxStorage::MIN_AGE_SECONDS;
 // Local files of finished faxes, oldest first.
 $candidates = [];
 $queries = [
-    "SELECT pdf_path AS p FROM fax_received WHERE pdf_path LIKE :r1 AND received_at < NOW() - INTERVAL $age SECOND
-     UNION SELECT tif_path FROM fax_received WHERE tif_path LIKE :r2 AND received_at < NOW() - INTERVAL $age SECOND",
-    "SELECT pdf_path AS p FROM fax_sent WHERE pdf_path LIKE :r1 AND status <> 'PENDING' AND COALESCE(completed_at, created_at) < NOW() - INTERVAL $age SECOND
-     UNION SELECT tif_path FROM fax_sent WHERE tif_path LIKE :r2 AND status <> 'PENDING' AND COALESCE(completed_at, created_at) < NOW() - INTERVAL $age SECOND",
+    "SELECT pdf_path AS p, received_at AS ts FROM fax_received WHERE pdf_path LIKE :r1 AND received_at < NOW() - INTERVAL $age SECOND
+     UNION SELECT tif_path, received_at FROM fax_received WHERE tif_path LIKE :r2 AND received_at < NOW() - INTERVAL $age SECOND
+     ORDER BY ts ASC",
+    "SELECT pdf_path AS p, COALESCE(completed_at, created_at) AS ts FROM fax_sent WHERE pdf_path LIKE :r1 AND status <> 'PENDING' AND COALESCE(completed_at, created_at) < NOW() - INTERVAL $age SECOND
+     UNION SELECT tif_path, COALESCE(completed_at, created_at) FROM fax_sent WHERE tif_path LIKE :r2 AND status <> 'PENDING' AND COALESCE(completed_at, created_at) < NOW() - INTERVAL $age SECOND
+     ORDER BY ts ASC",
 ];
 foreach ($queries as $sql) {
     $stmt = $db->prepare($sql);
     $stmt->execute(['r1' => $root . '/%', 'r2' => $root . '/%']);
-    foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $p) {
+    foreach ($stmt->fetchAll(PDO::FETCH_COLUMN, 0) as $p) {
         $candidates[$p] = true;
     }
 }
@@ -87,7 +93,7 @@ foreach (array_slice(array_keys($candidates), 0, MAX_UPLOADS_PER_RUN) as $path) 
         }
         // A deletion may have removed the references since candidate selection.
         $referenced->execute([$path, $path, $path, $path]);
-        if ($referenced->fetchColumn() === false || !is_file($path)) {
+        if ($referenced->fetchColumn() === false || is_link($path) || !is_file($path) || !is_readable($path)) {
             return 'skip';
         }
         $key = FaxStorage::keyFor($path);

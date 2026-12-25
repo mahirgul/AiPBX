@@ -18,10 +18,12 @@ class CcBoardController extends BaseController
         $user = getCurrentUser();
         $user_ext = (string)($user['extension'] ?? '');
 
-        // WITHOUT the global permission, look at the queues the user is assigned to as supervisor.
+        // WITHOUT global monitor visibility (admin, read_only_admin, or explicit can_view_queue_monitor flag),
+        // scope strictly to queues the user is assigned to supervise.
         $has_global_queue_view = (
-            !empty($user['can_view_queue_monitor']) ||
-            hasModulePermission($globalViewPermission, 'view')
+            userHasRole('admin')
+            || userHasRole('read_only_admin')
+            || !empty($user['can_view_queue_monitor'])
         );
 
         $my_queues = [];

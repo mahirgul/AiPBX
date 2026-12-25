@@ -76,12 +76,38 @@ class CustomDialplanService
     {
         // Strip trailing single-line comment outside quoted strings (best-effort)
         $code = (string) preg_replace('/(?<!\\\\);.*$/', '', $line);
-        if (preg_match('/\b(TrySystem|System|SHELL|EVAL|FILE|Originate|EAGI|DeadAGI|ExternalIVR|AudioSocket|ExternalMedia|DB_DELETE)\s*\(/i', $code, $m)) {
+        if (preg_match('/\b(TrySystem|System|SHELL|EVAL|FILE_COUNT_LINE|FILE_FORMAT|FILE|STAT|ENV|Originate|TryExec|Exec|EAGI|DeadAGI|AGI|ExternalIVR|AudioSocket|ExternalMedia|Monitor|DB_DELETE|DB_KEYS)\s*\(/i', $code, $m)) {
             return $m[1];
         }
-        // MixMonitor(file,options,command): reject 3rd shell command argument
-        if (preg_match('/\bMixMonitor\s*\([^,)]+,[^,)]*,[^)\s]+/i', $code)) {
-            return 'MixMonitor(command)';
+        // MixMonitor(file,options,command): reject 3rd shell command argument using balanced-paren parsing
+        if (preg_match_all('/\bMixMonitor\s*\(/i', $code, $matches, PREG_OFFSET_CAPTURE)) {
+            foreach ($matches[0] as [$matchStr, $offset]) {
+                $start = $offset + strlen($matchStr);
+                $depth = 1;
+                $argIndex = 0;
+                $thirdArg = '';
+                $len = strlen($code);
+                for ($i = $start; $i < $len; $i++) {
+                    $ch = $code[$i];
+                    if ($ch === '(' || $ch === '{') {
+                        $depth++;
+                    } elseif ($ch === ')' || $ch === '}') {
+                        $depth--;
+                        if ($depth === 0) {
+                            break;
+                        }
+                    } elseif ($ch === ',' && $depth === 1) {
+                        $argIndex++;
+                        continue;
+                    }
+                    if ($argIndex >= 2) {
+                        $thirdArg .= $ch;
+                    }
+                }
+                if (trim($thirdArg) !== '') {
+                    return 'MixMonitor(command)';
+                }
+            }
         }
         return null;
     }
@@ -171,9 +197,13 @@ class CustomDialplanService
                 $errors[] = sprintf(t('custom_dialplan.err_unbalanced_var'), $lineNum);
             }
 
-            // Prevent reserved system [context] redefinition inside dialplan body,
-            // also in the extending forms [ctx](+), [ctx](!) and [ctx](template).
-            if (preg_match('/^\[([a-zA-Z0-9_\-]+)\]\s*(\([^)]*\))?\s*(;.*)?$/', $line, $m)) {
+            // Prevent reserved system [context] redefinition or malformed section headers inside dialplan body,
+            // including extending forms [ctx](+), [ctx](!), [ctx](template) or chained modifiers.
+            if (str_starts_with($line, '[')) {
+                if (!preg_match('/^\[([a-zA-Z0-9_\-]+)\](?:\s*\([^)]*\))*\s*(;.*)?$/D', $line, $m)) {
+                    $errors[] = sprintf(t('custom_dialplan.err_directive_forbidden'), $lineNum);
+                    continue;
+                }
                 $inlineCtx = $m[1];
                 if (self::isReservedContext($inlineCtx)) {
                     $errors[] = sprintf(t('custom_dialplan.err_context_reserved'), $inlineCtx);
@@ -185,7 +215,7 @@ class CustomDialplanService
             $isValidStatement = (bool)preg_match('/^(exten|same|include|ignorepat|switch)\s*=>/i', $line);
 
             if (!$isValidStatement) {
-                $warnings[] = sprintf(t('custom_dialplan.warn_unknown_statement'), $lineNum, htmlspecialchars(mb_substr($line, 0, 40)));
+                $warnings[] = sprintf(t('custom_dialplan.warn_unknown_statement'), $lineNum, mb_substr($line, 0, 40));
             }
         }
 

@@ -10,7 +10,7 @@ class SoundService {
      * Sync domains whose generators copy an announcement, and the destination
      * after it, into their own dialplan (buildDestinationLines('announcement')).
      */
-    private const POST_DEST_DOMAINS = [
+    public const POST_DEST_DOMAINS = [
         'inbound_dialplan', 'ivrs', 'time_conditions', 'ring_groups',
         'widgets', 'parking', 'ai_apps', 'general_dialplan', 'internal_numbers',
         'voicemail',
@@ -64,10 +64,20 @@ class SoundService {
      * not play in Asterisk or played broken/at the wrong speed.
      */
     public static function convertToAsteriskWav($srcPath, $destPath) {
-        $cmd = 'sox ' . escapeshellarg($srcPath) . ' -t wav -r 8000 -c 1 -b 16 ' . escapeshellarg($destPath) . ' 2>&1';
+        if (is_link($srcPath) || is_link($destPath)) {
+            throw new \Exception(sprintf(t('srv_sound.err_convert'), 'Symlinks are not permitted'));
+        }
+        $tmpDest = dirname($destPath) . '/.wav_' . bin2hex(random_bytes(8)) . '.wav';
+        $cmd = 'sox -- ' . escapeshellarg($srcPath) . ' -t wav -r 8000 -c 1 -b 16 ' . escapeshellarg($tmpDest) . ' 2>&1';
         exec($cmd, $out, $ret);
-        if ($ret !== 0 || !file_exists($destPath) || filesize($destPath) === 0) {
-            throw new \Exception(sprintf(t('srv_sound.err_convert'), implode(' ', $out)));
+        if ($ret !== 0 || !is_file($tmpDest) || is_link($tmpDest) || filesize($tmpDest) === 0) {
+            @unlink($tmpDest);
+            error_log('[SoundService] sox conversion failed: ' . implode(' ', $out));
+            throw new \Exception(sprintf(t('srv_sound.err_convert'), 'Audio conversion failed'));
+        }
+        if (!@rename($tmpDest, $destPath)) {
+            @unlink($tmpDest);
+            throw new \Exception(sprintf(t('srv_sound.err_convert'), 'Could not store converted audio'));
         }
     }
 
@@ -241,9 +251,11 @@ class SoundService {
                         UNION ALL
                         SELECT id FROM pbx_hangup_actions WHERE announcement_id = ?
                         UNION ALL
+                        SELECT id FROM pbx_voicemail_blast_groups WHERE announcement_id = ?
+                        UNION ALL
                         SELECT 1 AS id FROM sys_settings WHERE setting_key = 'privacy_notice_sound_id' AND setting_value = ?
                     ) refs",
-                    [$afile, $afile, $afile, $afile, $afile, $afile, $anc_id, $sid]
+                    [$afile, $afile, $afile, $afile, $afile, $afile, $anc_id, $anc_id, $sid]
                 );
                 if ($refs > 0) {
                     throw new \Exception(t('srv_tc.err_in_use'));
@@ -290,12 +302,24 @@ class SoundService {
             $class_name = $stmt->fetchColumn();
 
             if ($class_name) {
+                $class_name = (string) $class_name;
+                if (!preg_match('/^[a-zA-Z0-9_-]{1,64}$/D', $class_name)) {
+                    throw new \Exception(t('srv_sound.err_moh_name'));
+                }
                 $dir = MOH_BASE_DIR . '/' . $class_name;
                 $stmt = $db->prepare("DELETE FROM pbx_moh_classes WHERE id = ?");
                 $stmt->execute([$moh_id]);
-                if (is_dir($dir)) {
-                    $files = glob($dir . '/*');
-                    foreach ($files as $f) { if (is_file($f)) @unlink($f); }
+                if (is_dir($dir) && !is_link($dir)) {
+                    $entries = @scandir($dir) ?: [];
+                    foreach ($entries as $entry) {
+                        if ($entry === '.' || $entry === '..') {
+                            continue;
+                        }
+                        $f = $dir . '/' . $entry;
+                        if (is_file($f) && !is_link($f)) {
+                            @unlink($f);
+                        }
+                    }
                     @rmdir($dir);
                 }
                 markPendingSync('moh', 'moh_class', $class_name, "MOH class: {$class_name} (deleted)", 'delete', $_SESSION['user_id'] ?? null);
@@ -322,9 +346,12 @@ class SoundService {
             }
 
             $base_name = preg_replace('/[^a-zA-Z0-9_-]/', '', pathinfo($files['moh_audio']['name'], PATHINFO_FILENAME));
+            if ($base_name === '' || $base_name === null) {
+                throw new \Exception(t('srv_sound.err_moh_upload'));
+            }
             $file_name = $base_name . '.wav';
             $target_path = $target_dir . '/' . $file_name;
-            $raw_upload = $target_dir . '/.raw_' . uniqid() . '_' . $base_name;
+            $raw_upload = $target_dir . '/.raw_' . bin2hex(random_bytes(8)) . '_' . $base_name;
 
             if (move_uploaded_file($files['moh_audio']['tmp_name'], $raw_upload)) {
                 try {
@@ -431,6 +458,7 @@ class SoundService {
         foreach ($new as $k => $v) {
             $stmt->execute([$k, $v]);
         }
+        resetSystemSettingsCache();
 
         if ($promptChanged) {
             // The prompts are in the extensions' dialplan (general_dialplan). 'dialplan' is no

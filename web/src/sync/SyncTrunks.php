@@ -63,7 +63,7 @@ function __syncAllTrunksBody() {
             $transport = 'transport-udp';
         }
         $fallback_codecs = implode(',', CodecPriority::audioOnly(getSystemSetting('pjsip_wired_codecs', CodecPriority::DEFAULT_WIRED), ['alaw', 'ulaw']));
-        $codecs = toCleanAscii(!empty($sip_map['allow']) ? $sip_map['allow'] : (!empty($t['codecs']) ? $t['codecs'] : $fallback_codecs));
+        $codecs = confValue(toCleanAscii(!empty($sip_map['allow']) ? $sip_map['allow'] : (!empty($t['codecs']) ? $t['codecs'] : $fallback_codecs)));
         $raw_context = toCleanAscii(!empty($sip_map['context']) ? $sip_map['context'] : (!empty($t['context']) ? $t['context'] : 'from-trunk-inbound'));
         $context = ($raw_context === '' || $raw_context === 'from-trunk-inbound' || $raw_context === 'from-trunk-kapanma-tonu')
             ? "from-trunk-{$t_name}"
@@ -92,7 +92,7 @@ function __syncAllTrunksBody() {
         $fax_detect = (!empty($sip_map['fax_detect']) && $sip_map['fax_detect'] === 'yes') || (!empty($t['fax_detect']) && (int)$t['fax_detect'] === 1);
         $fax_detect_timeout = !empty($sip_map['fax_detect_timeout']) ? intval($sip_map['fax_detect_timeout']) : intval($t['fax_detect_timeout'] ?? 10 ?: 10);
 
-        $auth_user = toCleanAscii(!empty($sip_map['auth_username']) ? $sip_map['auth_username'] : (!empty($t['auth_username']) ? $t['auth_username'] : ''));
+        $auth_user = confValue(toCleanAscii(!empty($sip_map['auth_username']) ? $sip_map['auth_username'] : (!empty($t['auth_username']) ? $t['auth_username'] : '')));
         $auth_pass = confValue(toCleanAscii(!empty($sip_map['auth_password']) ? $sip_map['auth_password'] : (!empty($t['auth_password']) ? $t['auth_password'] : '')));
         $has_auth = ($auth_user !== '' && $auth_pass !== '');
 
@@ -209,7 +209,7 @@ function __syncAllTrunksBody() {
         // Custom parameters from pbx_trunks.custom_pjsip_params (validated against section/#exec/;-- injection)
         if (!empty($t['custom_pjsip_params'])) {
             $customCheck = AdvancedPjsipService::checkOptions((string) $t['custom_pjsip_params'], [], 'pjsip');
-            $blockedCustomKeys = ['type', 'context', 'allow_transfer', 'auth', 'outbound_auth', 'aors', 'acl', 'identify_by'];
+            $blockedCustomKeys = ['type', 'context', 'allow_transfer', 'auth', 'outbound_auth', 'aors', 'acl', 'identify_by', 'set_var'];
             if ($customCheck['errors'] === []) {
                 foreach ($customCheck['lines'] as $cline) {
                     $eqPos = strpos($cline, '=');
@@ -232,7 +232,7 @@ function __syncAllTrunksBody() {
             'outbound_auth', 'outbound_proxy', 'match_hosts',
             'outbound_caller_id', 'callerid', 'did_trim_digits', 'allow_outbound_routing', 'outbound_route_group',
             'connection_mode', 'is_active', 'created_at', 'custom_pjsip_params', 'custom_sip_headers',
-            'allow_transfer', 'auth', 'aors', 'acl', 'identify_by',
+            'allow_transfer', 'auth', 'aors', 'acl', 'identify_by', 'set_var',
         ];
         foreach ($sip_map as $k => $v) {
             $kClean = preg_replace('/[^a-zA-Z0-9_]/', '', (string) $k) ?? '';

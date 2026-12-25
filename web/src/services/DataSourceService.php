@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/ExternalDbService.php';
+require_once __DIR__ . '/SqlTemplateHelper.php';
 require_once __DIR__ . '/WebhookService.php';
 require_once __DIR__ . '/../secret_box.php';
 
@@ -24,7 +25,7 @@ final class DataSourceService
     public const TYPES = ['database', 'http', 'agi', 'value'];
 
     /** The variables every source can use (docs/dynamic-routing.md lists them). */
-    public const VARS = ['input', 'caller_id', 'caller_name', 'customer_id', 'external_id', 'did', 'uniqueid', 'linkedid', 'lang', 'date', 'time'];
+    public const VARS = SqlTemplateHelper::VARS;
 
     /** The dialplan expression that gives each variable's value. */
     public const DIALPLAN_VALUES = [
@@ -39,23 +40,7 @@ final class DataSourceService
     public const MAX_VARS = 20;
     public const VALUE_MAX = 128;
 
-    private const NAME_RE = '(?:var_[A-Za-z][A-Za-z0-9_]{0,39}|[a-z][a-z_]{1,19})';
     private static bool $resolvingCustomer = false;
-
-    /**
-     * Scans SQL outside string literals, backtick identifiers, and comments.
-     */
-    private static function scanSqlPlaceholders(string $sql, string $namePattern, callable $onParam): string
-    {
-        $re = "~'(?:\\\\.|''|[^'\\\\])*'|\"(?:\\\\.|\"\"|[^\"\\\\])*\"|`(?:``|[^`])*`|--[^\\r\\n]*|#[^\\r\\n]*|/\\*[\\s\\S]*?\\*/|\\{({$namePattern})\\}|(?<!\\w)\\$({$namePattern})\\b|(?<![:\\w]):({$namePattern})\\b~";
-        return (string) preg_replace_callback($re, static function (array $m) use ($onParam): string {
-            $name = ($m[1] ?? '') !== '' ? $m[1] : (($m[2] ?? '') !== '' ? $m[2] : ($m[3] ?? ''));
-            if ($name === '') {
-                return $m[0];
-            }
-            return $onParam($m[0], $name);
-        }, $sql);
-    }
 
     /**
      * The variable names a template uses, known ones only, each once.
@@ -64,52 +49,24 @@ final class DataSourceService
      */
     public static function placeholders(string $template, bool $sql = false): array
     {
-        if ($sql) {
-            $found = [];
-            self::scanSqlPlaceholders($template, self::NAME_RE, static function (string $full, string $name) use (&$found): string {
-                if (self::isVar($name)) {
-                    $found[] = $name;
-                }
-                return $full;
-            });
-            return array_values(array_unique($found));
-        }
-        preg_match_all('/\{(' . self::NAME_RE . ')\}/', $template, $m);
-        return array_values(array_unique(array_filter($m[1], [self::class, 'isVar'])));
+        return SqlTemplateHelper::placeholders($template, $sql);
     }
 
     public static function isVar(string $name): bool
     {
-        return in_array($name, self::VARS, true) || preg_match('/^var_[A-Za-z][A-Za-z0-9_]{0,39}$/', $name) === 1;
+        return SqlTemplateHelper::isVar($name);
     }
 
     /** Unknown names in a template, for a save-time error. @return list<string> */
     public static function unknownPlaceholders(string $template, bool $sql = false): array
     {
-        if ($sql) {
-            $unknown = [];
-            self::scanSqlPlaceholders($template, '[A-Za-z_][A-Za-z0-9_]*', static function (string $full, string $name) use (&$unknown): string {
-                if (!self::isVar($name)) {
-                    $unknown[] = $name;
-                }
-                return $full;
-            });
-            return array_values(array_unique($unknown));
-        }
-        preg_match_all('/\{([A-Za-z_][A-Za-z0-9_]*)\}/', $template, $m);
-        return array_values(array_unique(array_filter($m[1], fn (string $n): bool => !self::isVar($n))));
+        return SqlTemplateHelper::unknownPlaceholders($template, $sql);
     }
 
     /** {name} replaced by its value; URL-encoded for a URL. Unknown names stay as written. */
     public static function fill(string $template, array $values, bool $urlEncode = false): string
     {
-        return (string) preg_replace_callback('/\{(' . self::NAME_RE . ')\}/', function (array $m) use ($values, $urlEncode): string {
-            if (!self::isVar($m[1])) {
-                return $m[0];
-            }
-            $v = (string) ($values[$m[1]] ?? '');
-            return $urlEncode ? rawurlencode($v) : $v;
-        }, $template);
+        return SqlTemplateHelper::fill($template, $values, $urlEncode);
     }
 
     /**
@@ -119,17 +76,7 @@ final class DataSourceService
      */
     public static function bindSql(string $sql, array $values): array
     {
-        $params = [];
-        $n = 0;
-        $sql = self::scanSqlPlaceholders($sql, self::NAME_RE, static function (string $full, string $varName) use (&$params, &$n, $values): string {
-            if (!self::isVar($varName) && !array_key_exists($varName, $values)) {
-                return $full;
-            }
-            $name = ':p' . (++$n);
-            $params[$name] = (string) ($values[$varName] ?? '');
-            return $name;
-        });
-        return [$sql, $params];
+        return SqlTemplateHelper::bindSql($sql, $values);
     }
 
     /** Date, time and customer ID (resolved from the phonebook, CRM connection, or saved lookup query by caller number). */
@@ -226,6 +173,8 @@ final class DataSourceService
             $url = trim((string) ($s['url'] ?? ''));
             if ($bad = self::unknownPlaceholders($url . ' ' . (string) ($s['body'] ?? ''))) {
                 $e['url'] = sprintf(t('data_source.err_var'), '{' . $bad[0] . '}');
+            } elseif (preg_match('~^(?:[^:/?#]*\{|https?://[^/?#]*\{)~i', $url)) {
+                $e['url'] = 'URL scheme and host cannot contain placeholders';
             } else {
                 try {
                     WebhookService::validateTargetUrl(self::fill($url, array_fill_keys(self::placeholders($url), '1'), true));
@@ -334,10 +283,17 @@ final class DataSourceService
         $resolve = WebhookService::validatedResolve($url);
         $headers = self::parseHeaders(SecretBox::decrypt((string) ($s['headers_enc'] ?? ''))) ?? [];
         $ch = curl_init();
+        $resp = '';
+        $maxBytes = 524288; // 512 KiB response cap to prevent memory exhaustion
         curl_setopt_array($ch, [
-            CURLOPT_URL => $url, CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_URL => $url, CURLOPT_RETURNTRANSFER => false, CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_PROXY => '',
             CURLOPT_TIMEOUT_MS => $timeoutMs, CURLOPT_CONNECTTIMEOUT_MS => min(1500, $timeoutMs),
             CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS, CURLOPT_USERAGENT => 'AiPBX',
+            CURLOPT_WRITEFUNCTION => static function ($ch, string $chunk) use (&$resp, $maxBytes): int {
+                $resp .= $chunk;
+                return strlen($resp) > $maxBytes ? 0 : strlen($chunk);
+            },
         ]);
         if ($resolve) {
             curl_setopt($ch, CURLOPT_RESOLVE, $resolve);
@@ -356,13 +312,16 @@ final class DataSourceService
         if ($headers) {
             curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
         }
-        $resp = curl_exec($ch);
+        $ok = curl_exec($ch);
         $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $err = curl_error($ch);
+        if (strlen($resp) > $maxBytes) {
+            throw new RuntimeException('HTTP response exceeds size limit');
+        }
         if ($code === 404) {
             return ['not_found', '', []];
         }
-        if (!is_string($resp) || $code < 200 || $code >= 300) {
+        if ($ok === false || $code < 200 || $code >= 300) {
             throw new RuntimeException($err !== '' ? $err : 'HTTP ' . $code);
         }
         return self::fromBody(trim($resp), trim((string) ($s['json_path'] ?? '')));
@@ -499,25 +458,6 @@ final class DataSourceService
      */
     public static function writeProblem(string $sql, array $allowed = []): ?string
     {
-        $forbiddenPattern = '/\b(' .
-            'DROP|ALTER|CREATE|TRUNCATE|GRANT|REVOKE|RENAME|REPLACE|MERGE|UPSERT|DELETE|' .
-            'LOAD|LOAD_FILE|OUTFILE|DUMPFILE|HANDLER|CALL|EXEC|EXECUTE|DO|PREPARE|DEALLOCATE|' .
-            'SHOW|USE|LOCK|UNLOCK|BEGIN|COMMIT|ROLLBACK|SAVEPOINT|XA|FLUSH|RESET|PURGE|KILL|SHUTDOWN|' .
-            'INSTALL|UNINSTALL|PLUGIN|COPY|OPENROWSET|OPENDATASOURCE|OPENQUERY|OPENXML|BULK|' .
-            'PG_READ_FILE|PG_READ_BINARY_FILE|PG_LS_DIR|PG_STAT_FILE|LO_IMPORT|LO_EXPORT|DBLINK|DBLINK_EXEC|' .
-            'XP_CMDSHELL|SP_OACREATE|SP_CONFIGURE' .
-            ')\b/i';
-
-        foreach ([false, true] as $backslashEscapes) {
-            $check = ExternalDbService::sanitizeSqlForValidation($sql, $backslashEscapes);
-            if ($check === null || !preg_match('/^(INSERT|UPDATE)\b/i', $check)) {
-                return t('data_source.err_write_sql');
-            }
-            if (substr_count(rtrim($check, "; \t\r\n"), ';') > 0 || preg_match($forbiddenPattern, $check)) {
-                return t('data_source.err_write_sql');
-            }
-        }
-        $bad = array_values(array_diff(self::unknownPlaceholders($sql, true), $allowed));
-        return $bad ? sprintf(t('data_source.err_var'), ':' . $bad[0]) : null;
+        return SqlTemplateHelper::writeProblem($sql, $allowed);
     }
 }

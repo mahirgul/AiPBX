@@ -9,12 +9,100 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"sort"
 	"strings"
 	"time"
 )
+
+// allowLoopbackS3ForTests lets unit tests point NewS3Store at httptest.Server
+// on 127.0.0.1 while production strictly blocks loopback/IMDS/link-local SSRF.
+var allowLoopbackS3ForTests bool
+
+var blockedS3Prefixes = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("169.254.0.0/16"),
+	netip.MustParsePrefix("224.0.0.0/4"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("::/128"),
+	netip.MustParsePrefix("fe80::/10"),
+	netip.MustParsePrefix("ff00::/8"),
+	netip.MustParsePrefix("fd00:ec2::/32"),
+}
+
+func isBlockedS3Addr(addr netip.Addr) bool {
+	if !addr.IsValid() {
+		return true
+	}
+	addr = addr.Unmap()
+	if addr.IsLoopback() {
+		return !allowLoopbackS3ForTests
+	}
+	if addr.IsUnspecified() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() || addr.IsMulticast() {
+		return true
+	}
+	for _, p := range blockedS3Prefixes {
+		if p.Contains(addr) {
+			return true
+		}
+	}
+	return false
+}
+
+func validateS3EndpointHost(host string) error {
+	h := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	if h == "" {
+		return errors.New("empty S3 endpoint host")
+	}
+	if !allowLoopbackS3ForTests && (h == "localhost" || strings.HasSuffix(h, ".localhost") || strings.HasSuffix(h, ".localdomain")) {
+		return fmt.Errorf("restricted S3 endpoint host %q", host)
+	}
+	if h == "metadata.google.internal" || h == "metadata.goog" || h == "instance-data" {
+		return fmt.Errorf("restricted S3 endpoint host %q", host)
+	}
+	if addr, err := netip.ParseAddr(h); err == nil {
+		if isBlockedS3Addr(addr) {
+			return fmt.Errorf("restricted S3 endpoint address %q", host)
+		}
+	}
+	return nil
+}
+
+func safeS3DialContext(ctx context.Context, network, address string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateS3EndpointHost(host); err != nil {
+		return nil, err
+	}
+	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if err != nil {
+		return nil, err
+	}
+	if len(ips) == 0 {
+		return nil, fmt.Errorf("S3 host %q resolved to no addresses", host)
+	}
+	for _, ip := range ips {
+		if isBlockedS3Addr(ip) {
+			return nil, fmt.Errorf("S3 host %q resolves to restricted address %s", host, ip.String())
+		}
+	}
+	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
+	var lastErr error
+	for _, ip := range ips {
+		conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.Unmap().String(), port))
+		if err == nil {
+			return conn, nil
+		}
+		lastErr = err
+	}
+	return nil, lastErr
+}
 
 // S3-compatible object storage (AWS S3, MinIO, Wasabi, Backblaze B2, ...)
 // for chat attachments. Only the four calls the chat service needs (PUT, GET,
@@ -48,8 +136,11 @@ func NewS3Store(cfg S3Config) (*S3Store, error) {
 		cfg.Endpoint = "https://s3." + cfg.Region + ".amazonaws.com"
 	}
 	u, err := url.Parse(cfg.Endpoint)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" {
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
 		return nil, fmt.Errorf("invalid S3 endpoint %q", cfg.Endpoint)
+	}
+	if err := validateS3EndpointHost(u.Hostname()); err != nil {
+		return nil, err
 	}
 	if cfg.Bucket == "" || cfg.AccessKey == "" || cfg.SecretKey == "" {
 		return nil, errors.New("S3 bucket, access key and secret key are required")
@@ -61,12 +152,18 @@ func NewS3Store(cfg S3Config) (*S3Store, error) {
 	}
 	return &S3Store{
 		cfg: cfg,
-		client: &http.Client{Transport: &http.Transport{
-			Proxy:                 http.ProxyFromEnvironment,
-			ResponseHeaderTimeout: 30 * time.Second,
-			IdleConnTimeout:       90 * time.Second,
-			MaxIdleConnsPerHost:   8,
-		}},
+		client: &http.Client{
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+			Transport: &http.Transport{
+				Proxy:                 nil,
+				DialContext:           safeS3DialContext,
+				ResponseHeaderTimeout: 30 * time.Second,
+				IdleConnTimeout:       90 * time.Second,
+				MaxIdleConnsPerHost:   8,
+			},
+		},
 		now: time.Now,
 	}, nil
 }

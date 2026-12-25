@@ -9,7 +9,7 @@
 
 require_once dirname(__DIR__) . '/helpers.php';
 require_once dirname(__DIR__) . '/internal_numbers.php';
-require_once dirname(__DIR__) . '/asterisk_sync.php';
+require_once dirname(__DIR__) . '/pending_sync.php';
 require_once dirname(__DIR__, 2) . '/modules/destinations/DestinationRegistry.php';
 
 use PBX\Destinations\DestinationRegistry;

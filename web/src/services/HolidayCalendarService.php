@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../helpers.php';
-require_once __DIR__ . '/../asterisk_sync.php';
+require_once __DIR__ . '/../pending_sync.php';
 require_once __DIR__ . '/WebhookService.php';
 
 /**
@@ -282,6 +282,7 @@ final class HolidayCalendarService
             CURLOPT_TIMEOUT => 20,
             CURLOPT_CONNECTTIMEOUT => 5,
             CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_PROXY => '',
             CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
             CURLOPT_USERAGENT => 'AiPBX holiday calendar',
             CURLOPT_WRITEFUNCTION => static function ($ch, string $chunk) use (&$body): int {

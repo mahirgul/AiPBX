@@ -64,9 +64,38 @@ class ScheduledTaskRunner
         if (!$task) {
             return ['ok' => false, 'run_id' => 0, 'exit_code' => -1, 'output' => '', 'error' => 'Task not found'];
         }
-        if (ScheduledTaskRepository::isTaskRunning($taskId)) {
+        $db = getDB();
+        $lockName = 'aipbx.scheduled-task.' . $taskId;
+        $gotLock = false;
+        try {
+            $lockStmt = $db->prepare('SELECT GET_LOCK(?, 0)');
+            $lockStmt->execute([$lockName]);
+            $gotLock = (int) $lockStmt->fetchColumn() === 1;
+        } catch (Throwable $ignored) {
+            $gotLock = false;
+        }
+        if (!$gotLock) {
             return ['ok' => false, 'run_id' => 0, 'exit_code' => -1, 'output' => '', 'error' => 'Task is already running'];
         }
+        try {
+            if (ScheduledTaskRepository::isTaskRunning($taskId)) {
+                return ['ok' => false, 'run_id' => 0, 'exit_code' => -1, 'output' => '', 'error' => 'Task is already running'];
+            }
+            return self::runLocked($taskId, $task, $triggeredBy);
+        } finally {
+            try {
+                $db->prepare('DO RELEASE_LOCK(?)')->execute([$lockName]);
+            } catch (Throwable $ignored) {
+            }
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $task
+     * @return array{ok: bool, run_id: int, exit_code: int, output: string, error?: string}
+     */
+    private static function runLocked(int $taskId, array $task, string $triggeredBy): array
+    {
 
         $runId = ScheduledTaskRepository::recordRunStart($taskId, $triggeredBy);
         $problem = self::sandboxProblem();
@@ -402,7 +431,12 @@ class ScheduledTaskRunner
                     return 0;
                 }
             } else {
-                $runningCount = (int) getDB()->query("SELECT COUNT(*) FROM pbx_scheduled_task_runs WHERE status = 'running'")->fetchColumn();
+                $runningCount = (int) getDB()->query(
+                    "SELECT COUNT(*) FROM pbx_scheduled_task_runs r
+                     LEFT JOIN pbx_scheduled_tasks t ON t.id = r.task_id
+                     WHERE r.status = 'running'
+                       AND r.started_at > NOW() - INTERVAL (COALESCE(t.timeout_sec, 300) + 120) SECOND"
+                )->fetchColumn();
                 if ($runningCount > 0) {
                     return 0;
                 }
@@ -474,17 +508,36 @@ class ScheduledTaskRunner
         $lines = [];
         foreach ($vars as $k => $v) {
             $clean = str_replace(["\r", "\n", "\0"], '', (string) $v);
-            $lines[] = $k . '=' . $clean;
+            $quoted = '"' . str_replace(['\\', '"'], ['\\\\', '\\"'], $clean) . '"';
+            $lines[] = $k . '=' . $quoted;
         }
         $dir = self::SCRIPT_DIR;
         if (!is_dir($dir) && !@mkdir($dir, 0711, true)) {
             return null;
         }
-        $file = $dir . '/' . bin2hex(random_bytes(16)) . '.env';
-        if (@file_put_contents($file, implode("\n", $lines) . "\n") === false) {
+        clearstatcache();
+        $stat = @lstat($dir);
+        if ($stat === false || is_link($dir) || (function_exists('posix_getuid') && posix_getuid() === 0 && $stat['uid'] !== 0)) {
             return null;
         }
-        @chmod($file, 0400);
+        $file = $dir . '/' . bin2hex(random_bytes(16)) . '.env';
+        $oldUmask = umask(0077);
+        try {
+            $fh = @fopen($file, 'xb');
+            if ($fh === false) {
+                return null;
+            }
+            $payload = implode("\n", $lines) . "\n";
+            $written = fwrite($fh, $payload);
+            fclose($fh);
+            if ($written !== strlen($payload)) {
+                @unlink($file);
+                return null;
+            }
+            @chmod($file, 0400);
+        } finally {
+            umask($oldUmask);
+        }
         return $file;
     }
 

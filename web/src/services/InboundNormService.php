@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/helpers.php';
-require_once dirname(__DIR__) . '/asterisk_sync.php';
+require_once dirname(__DIR__) . '/pending_sync.php';
 require_once dirname(__DIR__) . '/repositories/DialplanRuleRepository.php';
 require_once __DIR__ . '/DialplanRuleService.php';
 
@@ -84,6 +84,29 @@ final class InboundNormService
             self::markChanged("#{$id}", 'delete');
             return t('inbound_norm.deleted');
         });
+    }
+
+    /**
+     * Country calling codes that offer inbound normalization presets, without parsing
+     * and validating every JSON preset file on each page load.
+     *
+     * @return list<string>
+     */
+    public static function presetCountryCodes(): array
+    {
+        $override = getenv('AIPBX_PRESET_DIR') ?: DialplanRuleService::PRESET_OVERRIDE_DIR;
+        $shipped = dirname(__DIR__, 2) . '/config/normalization_presets';
+        $out = [];
+        foreach (DialplanRuleService::availablePresetCountryCodes() as $cc) {
+            $path = is_readable("{$override}/{$cc}.json")
+                ? "{$override}/{$cc}.json"
+                : "{$shipped}/{$cc}.json";
+            $raw = is_readable($path) ? (string) file_get_contents($path) : '';
+            if ($raw !== '' && str_contains($raw, '"inbound"')) {
+                $out[] = $cc;
+            }
+        }
+        return $out;
     }
 
     /**
@@ -187,6 +210,7 @@ final class InboundNormService
             $on = !empty($data['enabled']);
             getDB()->prepare("INSERT INTO sys_settings (setting_key, setting_value) VALUES ('inbound_norm_enabled', ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)")
                 ->execute([$on ? '1' : '0']);
+            resetSystemSettingsCache();
             self::markChanged('Inbound normalization ' . ($on ? 'on' : 'off'), 'update');
             return t($on ? 'inbound_norm.msg_enabled' : 'inbound_norm.msg_disabled');
         });

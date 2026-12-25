@@ -12,6 +12,9 @@ final class RecordingStorage
 {
     public const PREFIX = BucketFiles::PREFIX;
 
+    /** Coordinates storage changes across recordings_to_mp3.php, deletion, and retention. */
+    public const STORAGE_LOCK = 'aipbx.cdr-recording-storage';
+
     /** Configured destination for recordings ('local', 's3', or 'sftp'). */
     public static function target(): string
     {

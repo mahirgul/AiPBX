@@ -104,7 +104,10 @@ final class TrunkUsageService
             AsteriskHelper::execCLI('database del trunkmonth ' . preg_replace('/[^a-zA-Z0-9_-]/', '', (string) $gone));
         }
         foreach ($trunks as $t) {
-            $name = (string) $t['trunk_name'];
+            $name = preg_replace('/[^a-zA-Z0-9_-]/', '', (string) ($t['trunk_name'] ?? '')) ?? '';
+            if ($name === '') {
+                continue;
+            }
             $key = 'trunk_month_' . $name;
             $limited = self::limited($t) && !empty($t['is_active']);
             $usage = $limited ? self::evaluate($t, self::monthlyMinutes($name, $monthStart)) : ['state' => 'none'];

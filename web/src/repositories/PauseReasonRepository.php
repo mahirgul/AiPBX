@@ -210,10 +210,13 @@ class PauseReasonRepository extends BaseRepository
     }
 
     /**
-     * Automatically unpause agents whose active break exceeded max_minutes
-     * for reasons configured with auto_unpause = 1.
+     * Returns extensions whose active pause exceeded max_minutes for an active
+     * auto_unpause=1 pause reason. Side effects (Asterisk unpause, snapshot
+     * invalidation, live signal) are performed in PauseReasonService.
+     *
+     * @return list<string>
      */
-    public static function enforceAutoUnpause(): int
+    public static function findExpiredAutoUnpauseExtensions(): array
     {
         $sql = "SELECT DISTINCT p.agent_extension
                 FROM cc_pause_logs p
@@ -225,29 +228,7 @@ class PauseReasonRepository extends BaseRepository
                   AND r.max_minutes IS NOT NULL
                   AND r.max_minutes > 0
                   AND TIMESTAMPDIFF(MINUTE, p.start_time, NOW()) >= r.max_minutes";
-        $exts = static::db()->query($sql)->fetchAll(PDO::FETCH_COLUMN);
-        if (!$exts) {
-            return 0;
-        }
-        // src/queue_helper.php is outside Composer's classmap; load it explicitly so cron auto-unpause runs.
-        require_once dirname(__DIR__) . '/queue_helper.php';
-        $count = 0;
-        foreach ($exts as $ext) {
-            $ext = trim((string) $ext);
-            if ($ext !== '') {
-                QueueHelper::unpauseMember($ext);
-                $count++;
-            }
-        }
-        if ($count > 0) {
-            try {
-                require_once dirname(__DIR__) . '/services/CcAsteriskSnapshot.php';
-                CcAsteriskSnapshot::invalidate();
-                require_once dirname(__DIR__) . '/services/CcLiveSignal.php';
-                CcLiveSignal::publish('agent-edit');
-            } catch (\Throwable $e) {
-            }
-        }
-        return $count;
+        $rows = static::db()->query($sql)->fetchAll(PDO::FETCH_COLUMN);
+        return array_values(array_map('strval', $rows ?: []));
     }
 }

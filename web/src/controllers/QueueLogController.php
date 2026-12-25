@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../services/ReportExport.php';
+require_once __DIR__ . '/../services/QueueLogSyncService.php';
 
 /**
  * Queue Log page (/queue-logs).
@@ -43,9 +44,7 @@ class QueueLogController extends BaseController
         $page_size = View::pageSize(50);
 
         // Ensure latest logs are synced to DB
-        QueueLogRepository::syncLatest();
-
-        $result = QueueLogRepository::searchAndParse($start_ts, $end_ts, $event_filter, $agent_filter, $search_query, $agent_map, $view_mode, $current_page, $page_size);
+        QueueLogSyncService::syncLatest();
 
         $format = ReportExport::requestedFormat($_GET['export'] ?? null);
         if ($format !== null) {
@@ -57,6 +56,8 @@ class QueueLogController extends BaseController
                 t('export.f_search') => $search_query,
             ])), $format, 'queue-log');
         }
+
+        $result = QueueLogRepository::searchAndParse($start_ts, $end_ts, $event_filter, $agent_filter, $search_query, $agent_map, $view_mode, $current_page, $page_size);
 
         $total_records = (int)($result['total'] ?? count($result['logs']));
         $total_pages = max(1, (int)ceil($total_records / $page_size));

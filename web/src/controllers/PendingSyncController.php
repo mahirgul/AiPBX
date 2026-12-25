@@ -37,7 +37,7 @@ class PendingSyncController extends BaseController
         if (static::isPost() && isset($_POST['apply'])) {
             if (!static::verifyCsrf()) {
                 static::notifyError(t('pending_sync.msg_csrf_error'));
-            } elseif (!userHasRole('admin') && array_intersect(array_column(getPendingSyncList(), 'domain'), ['readdress', 'transports', 'pjsip_acl', 'advanced_pjsip']) !== []) {
+            } elseif (!userHasRole('admin') && array_intersect(array_keys(getPendingSyncList()), ['readdress', 'transports', 'pjsip_acl', 'advanced_pjsip']) !== []) {
                 static::notifyError(t('api.err_no_permission'));
             } else {
                 $applied_results = applyPendingSync($_SESSION['user_id'] ?? null);

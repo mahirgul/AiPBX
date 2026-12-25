@@ -12,16 +12,20 @@ class PauseReportRepository extends BaseRepository
     public static function search(string $startDate, string $endDate, bool $canViewAll, string $userExt, string $agentFilter, string $reasonFilter, int $limit = 500): array
     {
         $sql = "SELECT p.*, TIMESTAMPDIFF(SECOND, p.start_time, IFNULL(p.end_time, NOW())) AS duration_sec
-                FROM cc_pause_logs p WHERE DATE(p.start_time) BETWEEN ? AND ?";
-        $params = [$startDate, $endDate];
+                FROM cc_pause_logs p WHERE p.start_time >= ? AND p.start_time <= ?";
+        $params = [$startDate . ' 00:00:00', $endDate . ' 23:59:59'];
 
         if (!$canViewAll) {
-            $sql .= " AND p.agent_extension = ?";
-            $params[] = $userExt;
+            if (trim($userExt) === '') {
+                $sql .= " AND 1=0";
+            } else {
+                $sql .= " AND p.agent_extension = ?";
+                $params[] = $userExt;
+            }
         } elseif (!empty($agentFilter)) {
             $sql .= " AND (p.agent_extension = ? OR p.agent_name LIKE ?)";
             $params[] = $agentFilter;
-            $params[] = "%$agentFilter%";
+            $params[] = '%' . addcslashes($agentFilter, '%_\\') . '%';
         }
 
         if (!empty($reasonFilter)) {

@@ -20,15 +20,18 @@ if ($action === 'get_call_note') {
     // Ownership check: the same pattern as in cdrs.php (apart from admin /
     // can_view_all_cdrs, everyone sees only the notes of their own calls) —
     // otherwise another agent's customer/note data could be read by guessing call_id.
-    $can_view_all = ($user['role'] === 'admin' || !empty($user['can_view_all_cdrs']));
+    $can_view_all = (userHasRole('admin') || !empty($user['can_view_all_cdrs']));
     if ($can_view_all) {
         $stmt = $db->prepare('SELECT id, call_id, customer_name, phone, disposition, notes, created_at FROM callcenter_notes WHERE call_id = ? ORDER BY id DESC LIMIT 1');
         $stmt->execute([$call_id]);
+        $note = $stmt->fetch();
+    } elseif ($user_ext === '') {
+        $note = false;
     } else {
         $stmt = $db->prepare('SELECT id, call_id, customer_name, phone, disposition, notes, created_at FROM callcenter_notes WHERE call_id = ? AND agent_extension = ? ORDER BY id DESC LIMIT 1');
         $stmt->execute([$call_id, $user_ext]);
+        $note = $stmt->fetch();
     }
-    $note = $stmt->fetch();
 
     echo json_encode(['success' => true, 'note' => $note ?: null]);
     exit;
@@ -60,10 +63,9 @@ if ($action === 'save_call_note') {
 
     if ($call_id !== '') {
         // A note for a finished call (from the CDR list): upsert by call_id.
-        // Ownership check: apart from admin/can_view_all_cdrs, a user can only
-        // note a call that belongs to their own extension — otherwise another
-        // agent's note could be overwritten or shadowed by guessing call_id.
-        $can_edit_all = ($user['role'] === 'admin' || !empty($user['can_view_all_cdrs']));
+        // Ownership check: only admin/cc_manager may edit notes on other agents' calls;
+        // read-only can_view_all_cdrs never grants cross-agent write privileges.
+        $can_edit_all = (userHasRole('admin') || userHasRole('cc_manager'));
         if (!$can_edit_all) {
             if ($user_ext === '') {
                 echo json_encode(['success' => false, 'error' => t('api_cc.err_note_ext')]);

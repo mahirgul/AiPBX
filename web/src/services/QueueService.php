@@ -43,13 +43,19 @@ class QueueService {
             $queue_name = preg_replace('/[^a-zA-Z0-9_-]/', '', trim($data['queue_name'] ?? ''));
             $title = trim($data['title'] ?? $queue_name);
             $strategy = trim($data['strategy'] ?? 'rrmemory');
+            if (!in_array($strategy, ['ringall', 'leastrecent', 'fewestcalls', 'random', 'rrmemory', 'rrordered', 'linear', 'wrandom'], true)) {
+                $strategy = 'rrmemory';
+            }
             $timeout = intval($data['timeout'] ?? 15) ?: 15;
             $retry = intval($data['retry'] ?? 5) ?: 5;
             $wrapup = max(0, intval($data['wrapuptime'] ?? 10));
             $musicclass = trim($data['musicclass'] ?? '') ?: 'default';
-            $maxlen = intval($data['maxlen'] ?? 0);
+            $maxlen = max(0, intval($data['maxlen'] ?? 0));
             $announce_frequency = max(0, intval($data['announce_frequency'] ?? 30));
             $announce_holdtime = trim($data['announce_holdtime'] ?? 'yes');
+            if (!in_array($announce_holdtime, ['yes', 'no', 'once'], true)) {
+                $announce_holdtime = 'yes';
+            }
             $announce_position = ($data['announce_position'] ?? 'yes') === 'no' ? 'no' : 'yes';
             // 0 = no periodic announcement; otherwise 15–600 s.
             $periodic_frequency = intval($data['periodic_frequency'] ?? 45);
@@ -77,11 +83,20 @@ class QueueService {
             }
             $periodic_announce = implode(',', $periodic_list);
             $joinempty = trim($data['joinempty'] ?? 'yes');
+            if (!in_array($joinempty, ['yes', 'no', 'strict', 'loose', 'penalty,paused,invalid,unavailable,inuse,ringing'], true)) {
+                $joinempty = 'yes';
+            }
             $leavewhenempty = trim($data['leavewhenempty'] ?? 'no');
-            $ringinuse = trim($data['ringinuse'] ?? 'no');
-            $max_wait_seconds = intval($data['max_wait_seconds'] ?? 300) ?: 300;
+            if (!in_array($leavewhenempty, ['yes', 'no', 'strict', 'loose', 'penalty,paused,invalid,unavailable,inuse,ringing'], true)) {
+                $leavewhenempty = 'no';
+            }
+            $ringinuse = ($data['ringinuse'] ?? 'no') === 'yes' ? 'yes' : 'no';
+            $max_wait_seconds = max(1, intval($data['max_wait_seconds'] ?? 300) ?: 300);
             $default_priority = max(0, min(100, intval($data['default_priority'] ?? 0)));
             $fallback_action = trim($data['fallback_action'] ?? 'hangup');
+            if (!in_array($fallback_action, ['hangup', 'forward', 'voicemail', 'announcement', 'ivr', 'queue'], true)) {
+                $fallback_action = 'hangup';
+            }
             $fallback_target = preg_replace('/[^0-9]/', '', trim($data['fallback_target'] ?? '')) ?: null;
             // One list on the form: off, from the agent's answer, from entering the queue.
             $record_mode = (string) ($data['record_mode'] ?? 'answer');
@@ -149,10 +164,17 @@ class QueueService {
                     }
                 }
             }
-            $selected_supervisors = $data['supervisors'] ?? [];
-            if (!is_array($selected_supervisors)) $selected_supervisors = [];
-            if (empty($selected_supervisors) && !empty($data['supervisor_extension'])) {
-                $selected_supervisors = [$data['supervisor_extension']];
+            $raw_supervisors = $data['supervisors'] ?? [];
+            if (!is_array($raw_supervisors)) $raw_supervisors = [];
+            if (empty($raw_supervisors) && !empty($data['supervisor_extension'])) {
+                $raw_supervisors = [$data['supervisor_extension']];
+            }
+            $selected_supervisors = [];
+            foreach ($raw_supervisors as $sup_ext) {
+                $sup_clean = preg_replace('/[^0-9]/', '', (string) $sup_ext);
+                if ($sup_clean !== '' && !in_array($sup_clean, $selected_supervisors, true)) {
+                    $selected_supervisors[] = $sup_clean;
+                }
             }
 
             if (empty($queue_name)) throw new \Exception(t('srv_queue.err_name'));
@@ -163,7 +185,7 @@ class QueueService {
 
             $members_json = json_encode(array_values($selected_members));
             $static_members_json = json_encode(array_values($selected_static));
-            $supervisors_json = json_encode(array_values($selected_supervisors));
+            $supervisors_json = json_encode($selected_supervisors);
             $primary_supervisor = !empty($selected_supervisors) ? $selected_supervisors[0] : null;
 
             $q_data = [

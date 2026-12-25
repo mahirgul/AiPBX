@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../helpers.php';
 require_once __DIR__ . '/../secret_box.php';
+require_once __DIR__ . '/SqlTemplateHelper.php';
 require_once __DIR__ . '/ExternalDbQueryService.php';
 
 /**
@@ -128,6 +129,7 @@ final class PhonebookService
             if ($ownTx) {
                 $db->commit();
             }
+            resetSystemSettingsCache();
         } catch (\Throwable $e) {
             if ($ownTx) {
                 try {
@@ -308,6 +310,7 @@ final class PhonebookService
             if ($ownTx) {
                 $db->commit();
             }
+            resetSystemSettingsCache();
         } catch (\Throwable $e) {
             if ($ownTx) {
                 try {
@@ -621,6 +624,7 @@ final class PhonebookService
             'ldap_server_password' => SecretBox::encrypt($pw)] as $k => $v) {
             $st->execute([$k, $v]);
         }
+        resetSystemSettingsCache();
     }
 
     /** Is the chat service answering on the port (it follows the switch within 15 s)? */
@@ -656,7 +660,7 @@ final class PhonebookService
             $dbId = 0;
             $sql = '';
             if ($q && ExternalDbQueryService::available($q) && $q['access_mode'] === 'public'
-                && !DataSourceService::placeholders((string) $q['query_sql'], true)) {
+                && !SqlTemplateHelper::placeholders((string) $q['query_sql'], true)) {
                 $dbId = (int) $q['external_db_id'];
                 $sql = (string) $q['query_sql'];
             }
@@ -699,6 +703,7 @@ final class PhonebookService
         foreach ($pairs as $k => $v) {
             $st->execute([$k, $v]);
         }
+        resetSystemSettingsCache();
     }
 
     /**

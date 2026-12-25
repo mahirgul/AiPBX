@@ -6,7 +6,7 @@
  * class and passes the data to the view.
  */
 require_once __DIR__ . '/../asterisk_helper.php';
-require_once __DIR__ . '/../services/CdrCallAnalyzer.php';
+require_once __DIR__ . '/../core/CdrCallConstants.php';
 
 class DashboardRepository extends BaseRepository
 {
@@ -59,7 +59,7 @@ class DashboardRepository extends BaseRepository
 
         $fax_rx_count = (int)$db->query("SELECT COUNT(*) FROM fax_received WHERE status = 'SUCCESS'")->fetchColumn();
         $fax_tx_count = (int)$db->query('SELECT COUNT(*) FROM fax_sent')->fetchColumn();
-        $cc_count = (int)$db->query('SELECT COUNT(*) FROM cdrs')->fetchColumn();
+        $cc_count = (int)$db->query('SELECT COUNT(*) FROM asteriskcdr')->fetchColumn();
 
         return [
             'user_count' => $user_count,
@@ -121,7 +121,7 @@ class DashboardRepository extends BaseRepository
         // Today's calls, one per call (linkedid), answered if any leg was answered.
         $row = $db->query(
             "SELECT COUNT(*) AS total, COALESCE(SUM(answered), 0) AS answered FROM (
-                 SELECT MAX(" . CdrCallAnalyzer::SQL_ANSWERED_LEG . ") AS answered
+                 SELECT MAX(" . CdrCallConstants::SQL_ANSWERED_LEG . ") AS answered
                  FROM asteriskcdr c
                  WHERE calldate >= CURDATE()
                  GROUP BY COALESCE(NULLIF(linkedid, ''), uniqueid)

@@ -45,7 +45,7 @@ final class MailSettingsTest extends TestCase
 
     public function testPostfixStatusReturnsStructure(): void
     {
-        $status = MailSettingsRepository::getPostfixStatus();
+        $status = MailSettingsService::getPostfixStatus();
         $this->assertIsArray($status);
         $this->assertArrayHasKey('is_running', $status);
         $this->assertArrayHasKey('relayhost', $status);

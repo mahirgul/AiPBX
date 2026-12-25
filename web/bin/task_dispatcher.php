@@ -13,6 +13,22 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 }
 
+$lockPath = is_dir('/run') && is_writable('/run')
+    ? '/run/aipbx-task-dispatcher.lock'
+    : sys_get_temp_dir() . '/aipbx-task-dispatcher.lock';
+if (is_link($lockPath)) {
+    fwrite(STDERR, "[task_dispatcher] Refusing symlink lock path: {$lockPath}\n");
+    exit(1);
+}
+$lockHandle = @fopen($lockPath, 'c+');
+if (!$lockHandle) {
+    fwrite(STDERR, "[task_dispatcher] Cannot open lock file: {$lockPath}\n");
+    exit(1);
+}
+if (!flock($lockHandle, LOCK_EX | LOCK_NB)) {
+    exit(0);
+}
+
 require_once dirname(__DIR__) . '/config.php';
 require_once dirname(__DIR__) . '/src/sync/SyncTimeConditions.php';
 require_once dirname(__DIR__) . '/src/services/ScheduledTaskService.php';

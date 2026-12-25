@@ -238,7 +238,7 @@ final class AppointmentService
     }
 
     /** @return array{ok: bool, error?: string} */
-    public static function cancel(int $id, string $customerPhone = ''): array
+    public static function cancel(int $id, string $customerPhone = '', string $assignedExtension = ''): array
     {
         if ($id <= 0) {
             return ['ok' => false, 'error' => 'Invalid appointment ID.'];
@@ -249,6 +249,11 @@ final class AppointmentService
         if ($phone !== '') {
             $sql .= ' AND customer_phone = ?';
             $params[] = $phone;
+        }
+        $ext = preg_replace('/[^0-9]/', '', $assignedExtension) ?? '';
+        if ($ext !== '') {
+            $sql .= ' AND assigned_extension = ?';
+            $params[] = $ext;
         }
         $st = getDB()->prepare($sql);
         $st->execute($params);

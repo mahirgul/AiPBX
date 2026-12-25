@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/../core/QueueCallHelpers.php';
+
 /**
  * Call-centre statistics for the Queue Report Centre, computed from one row
  * per queued call (see QueueReportRepository::calls()).
@@ -23,18 +25,13 @@ final class QueueStats
 
     public static function agentExt(string $agent): string
     {
-        // Members are "Local/3001@from-internal-pbx/n" or named "Temsilci 3001".
-        if (preg_match('#(?:Local|PJSIP)/(\d+)#', $agent, $m)) {
-            return $m[1];
-        }
-        return preg_replace('/\D/', '', $agent) ?? '';
+        return QueueCallHelpers::agentExt($agent);
     }
 
     /** Digits only, last 10: 0532…, 90532… and +90532… are the same caller. */
     public static function normalizeNumber(string $n): string
     {
-        $d = preg_replace('/\D/', '', $n) ?? '';
-        return strlen($d) > 10 ? substr($d, -10) : $d;
+        return QueueCallHelpers::normalizeNumber($n);
     }
 
     /**

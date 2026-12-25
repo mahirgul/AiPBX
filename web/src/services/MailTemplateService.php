@@ -357,10 +357,15 @@ class MailTemplateService
             if ($darkUrl !== '' && getSystemSetting('mail_logo_variant', 'light') === 'dark') {
                 $url = $darkUrl;
             }
-            $path = realpath(dirname(__DIR__, 2) . parse_url($url, PHP_URL_PATH));
-            // Mail clients show png/jpg/gif; an svg or webp logo is left out.
-            if ($path && is_file($path) && preg_match('/\.(png|jpe?g|gif)$/i', $path)) {
-                $logo = $path;
+            $webRoot = realpath(dirname(__DIR__, 2));
+            if ($webRoot !== false) {
+                $relPath = (string) parse_url($url, PHP_URL_PATH);
+                $candidate = dirname(__DIR__, 2) . $relPath;
+                $path = !is_link($candidate) ? realpath($candidate) : false;
+                // Mail clients show png/jpg/gif; strictly enforce webroot containment so settings cannot attach arbitrary server files.
+                if ($path !== false && str_starts_with($path, $webRoot . '/') && is_file($path) && preg_match('/\.(png|jpe?g|gif)$/iD', $path)) {
+                    $logo = $path;
+                }
             }
         }
         return $brand = [
@@ -436,9 +441,11 @@ class MailTemplateService
             $addr = getSystemSetting('mail_from_address', getSystemSetting('portal_email_from_address', 'no-reply@example.com'));
             $name = getSystemSetting('mail_from_name', getSystemSetting('portal_email_from_name', 'AiPBX'));
         }
-        // An address saved before it was checked never reaches sendmail's command line.
-        $addr = $clean($addr);
-        if (filter_var($addr, FILTER_VALIDATE_EMAIL) === false) {
+        // An address saved before it was checked, or containing sendmail flag/shell chars, never reaches sendmail's command line.
+        $addr = trim((string) $clean($addr));
+        if (str_starts_with($addr, '-')
+            || filter_var($addr, FILTER_VALIDATE_EMAIL) === false
+            || preg_match('/[\s\'"\\\\`$|;&<>()]/', $addr) === 1) {
             $addr = 'no-reply@example.com';
         }
         return [$addr, $clean($name)];

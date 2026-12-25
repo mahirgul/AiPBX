@@ -4,7 +4,8 @@
  */
 
 require_once dirname(__DIR__) . '/helpers.php';
-require_once dirname(__DIR__) . '/asterisk_sync.php';
+require_once dirname(__DIR__) . '/pending_sync.php';
+require_once dirname(__DIR__) . '/audit_log.php';
 
 /**
  * Voicemail of a user: settings, the message list read from Asterisk's spool
@@ -24,6 +25,9 @@ class VoicemailService {
             $db = getDB();
             $pin = preg_replace('/[^0-9]/', '', trim($data['voicemail_pin'] ?? ''));
             $email = trim($data['voicemail_email'] ?? '');
+            if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                throw new \Exception(t('my_phone.vm_email_invalid'));
+            }
             $attach = isset($data['voicemail_attach_audio']) ? intval($data['voicemail_attach_audio']) : 1;
             $vm_on_noanswer = isset($data['vm_on_noanswer']) ? intval($data['vm_on_noanswer']) : 0;
             $vm_on_busy = isset($data['vm_on_busy']) ? intval($data['vm_on_busy']) : 0;
@@ -154,7 +158,7 @@ class VoicemailService {
     /** Deletes the files of one message (portal and mobile app); throws on failure. */
     public static function deleteFiles(string $ext, string $msgId, ?string $spool = null): string {
         $ext = preg_replace('/[^0-9]/', '', $ext);
-        if (preg_match('/^Archive:(\d+)$/', $msgId, $a)) {
+        if (preg_match('/^Archive:(\d+)$/D', $msgId, $a)) {
             $key = self::archivedKey($ext, $msgId);
             if ($key === null) {
                 throw new \Exception(t('srv_vm.err_not_found'));
@@ -168,12 +172,14 @@ class VoicemailService {
             } catch (\Throwable $e) {
             }
             require_once __DIR__ . '/BucketFiles.php';
-            BucketFiles::delete($key);
+            if (!BucketFiles::delete($key)) {
+                throw new \Exception(t('srv_vm.err_delete'));
+            }
             getDB()->prepare('DELETE FROM voicemail_archive WHERE id = ? AND mailbox = ?')->execute([(int) $a[1], $ext]);
             self::deleteAiTranscript($ext, $messageKey);
             return t('srv_vm.deleted');
         }
-        if ($ext === '' || !preg_match('/^(INBOX|Old):(msg[0-9]{4})$/', $msgId, $m)) {
+        if ($ext === '' || !preg_match('/^(INBOX|Old):(msg[0-9]{4})$/D', $msgId, $m)) {
             throw new \Exception(t('srv_vm.err_id'));
         }
         $baseDir = $spool ?? '/var/spool/asterisk/voicemail/default';
@@ -266,36 +272,48 @@ class VoicemailService {
     public static function markHeard(string $ext, string $msgId, ?string $spool = null): string
     {
         $ext = preg_replace('/[^0-9]/', '', $ext);
-        if ($ext === '' || !preg_match('/^INBOX:(msg[0-9]{4})$/', $msgId, $m)) {
-            if (preg_match('/^(Old:msg[0-9]{4}|Archive:\d+)$/', $msgId)) {
+        if ($ext === '' || !preg_match('/^INBOX:(msg[0-9]{4})$/D', $msgId, $m)) {
+            if (preg_match('/^(Old:msg[0-9]{4}|Archive:\d+)$/D', $msgId)) {
                 return $msgId; // already heard
             }
             throw new \Exception(t('srv_vm.err_id'));
         }
         $box = ($spool ?? '/var/spool/asterisk/voicemail/default') . '/' . $ext;
-        $files = glob("{$box}/INBOX/{$m[1]}.*") ?: [];
-        if ($files === []) {
-            throw new \Exception(t('srv_vm.err_not_found'));
+        $lockFile = $box . '/.mark_heard.lock';
+        $lockFh = (!is_link($lockFile) && is_dir($box)) ? @fopen($lockFile, 'c+') : false;
+        if ($lockFh !== false) {
+            @flock($lockFh, LOCK_EX);
         }
-        if (!is_dir("{$box}/Old")) {
-            if (!@mkdir("{$box}/Old", 0775)) {
-                throw new \Exception(t('srv_vm.err_delete'));
+        try {
+            $files = glob("{$box}/INBOX/{$m[1]}.*") ?: [];
+            if ($files === []) {
+                throw new \Exception(t('srv_vm.err_not_found'));
             }
-            // Asterisk moves messages it plays into Old too: the folder must stay
-            // writable for the asterisk group (www-data is a member), as it would
-            // be had Asterisk created it.
-            @chgrp("{$box}/Old", 'asterisk');
-            @chmod("{$box}/Old", 0775);
-        }
-        $next = 0;
-        foreach (glob("{$box}/Old/msg[0-9][0-9][0-9][0-9].*") ?: [] as $f) {
-            $next = max($next, (int) substr(basename($f), 3, 4) + 1);
-        }
-        $target = sprintf('msg%04d', $next);
-        foreach ($files as $f) {
-            $suffix = substr(basename($f), strlen($m[1]));
-            if (!@rename($f, "{$box}/Old/{$target}{$suffix}")) {
-                throw new \Exception(t('srv_vm.err_delete'));
+            if (!is_dir("{$box}/Old")) {
+                if (!@mkdir("{$box}/Old", 0775)) {
+                    throw new \Exception(t('srv_vm.err_delete'));
+                }
+                // Asterisk moves messages it plays into Old too: the folder must stay
+                // writable for the asterisk group (www-data is a member), as it would
+                // be had Asterisk created it.
+                @chgrp("{$box}/Old", 'asterisk');
+                @chmod("{$box}/Old", 0775);
+            }
+            $next = 0;
+            foreach (glob("{$box}/Old/msg[0-9][0-9][0-9][0-9].*") ?: [] as $f) {
+                $next = max($next, (int) substr(basename($f), 3, 4) + 1);
+            }
+            $target = sprintf('msg%04d', $next);
+            foreach ($files as $f) {
+                $suffix = substr(basename($f), strlen($m[1]));
+                if (!@rename($f, "{$box}/Old/{$target}{$suffix}")) {
+                    throw new \Exception(t('srv_vm.err_delete'));
+                }
+            }
+        } finally {
+            if (is_resource($lockFh)) {
+                @flock($lockFh, LOCK_UN);
+                @fclose($lockFh);
             }
         }
         self::syncInboxCount($ext, $spool);
@@ -347,6 +365,7 @@ class VoicemailService {
         try {
             getDB()->prepare('INSERT INTO sys_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)')
                 ->execute(['vm_notify_new_' . $ext, (string) $inboxCount]);
+            resetSystemSettingsCache();
         } catch (\Throwable $e) {
         }
     }

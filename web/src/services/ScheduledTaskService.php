@@ -76,6 +76,7 @@ class ScheduledTaskService
              ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)'
         );
         $stmt->execute([self::SETTING_KEY, $enabled ? '1' : '0']);
+        resetSystemSettingsCache();
     }
 
     /**

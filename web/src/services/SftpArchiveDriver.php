@@ -101,6 +101,9 @@ final class SftpArchiveDriver
         if (str_starts_with($host, '[') && filter_var(trim($host, '[]'), FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false) {
             throw new InvalidArgumentException('Enter a valid bracketed IPv6 SFTP host.');
         }
+        if (self::isRestrictedHost($host)) {
+            throw new InvalidArgumentException('SFTP host address is not allowed.');
+        }
 
         $portRaw = trim((string)($raw['port'] ?? '22'));
         if ($portRaw === '') {
@@ -546,6 +549,9 @@ final class SftpArchiveDriver
 
     private function withEphemeralConfig(callable $fn)
     {
+        if ($this->runner === null) {
+            self::assertHostResolvesSafely((string)$this->config['host']);
+        }
         $workDir = sys_get_temp_dir() . '/aipbx-sftp-' . bin2hex(random_bytes(8));
         if (!@mkdir($workDir, 0700, true)) {
             throw new RuntimeException('Unable to create ephemeral SFTP work directory');
@@ -782,12 +788,91 @@ final class SftpArchiveDriver
         return is_executable('/usr/bin/rclone') ? '/usr/bin/rclone' : 'rclone';
     }
 
+    public static function isRestrictedHost(string $host): bool
+    {
+        $bare = rtrim(strtolower(trim(trim($host), '[]')), '.');
+        if ($bare === '') {
+            return true;
+        }
+        if (in_array($bare, ['localhost', 'localhost.localdomain', 'metadata.google.internal', 'metadata.goog', 'instance-data'], true)
+            || str_ends_with($bare, '.localhost')
+            || str_ends_with($bare, '.localdomain')) {
+            return true;
+        }
+        if (filter_var($bare, FILTER_VALIDATE_IP) !== false) {
+            return self::isRestrictedIp($bare);
+        }
+        return false;
+    }
+
+    public static function isRestrictedIp(string $ip): bool
+    {
+        $bin = @inet_pton(trim($ip, '[]'));
+        if ($bin === false) {
+            return true;
+        }
+        if (strlen($bin) === 16 && substr($bin, 0, 12) === "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff") {
+            $bin = substr($bin, 12, 4);
+        }
+        if (strlen($bin) === 4) {
+            $n = unpack('N', $bin)[1];
+            return ($n & 0xFF000000) === 0x00000000
+                || ($n & 0xFF000000) === 0x7F000000
+                || ($n & 0xFFC00000) === 0x64400000
+                || ($n & 0xFFFF0000) === 0xA9FE0000
+                || ($n & 0xF0000000) === 0xE0000000
+                || ($n & 0xF0000000) === 0xF0000000;
+        }
+        if ($bin === str_repeat("\x00", 16) || $bin === str_repeat("\x00", 15) . "\x01") {
+            return true;
+        }
+        $b0 = ord($bin[0]);
+        $b1 = ord($bin[1]);
+        if (($b0 === 0xFE && ($b1 & 0xC0) === 0x80) || $b0 === 0xFF || substr($bin, 0, 4) === "\xfd\x00\x0e\xc2") {
+            return true;
+        }
+        return false;
+    }
+
+    private static function assertHostResolvesSafely(string $host): void
+    {
+        if (self::isRestrictedHost($host)) {
+            throw new RuntimeException('SFTP host address is not allowed.');
+        }
+        $bare = trim($host, '[]');
+        if (filter_var($bare, FILTER_VALIDATE_IP) !== false) {
+            return;
+        }
+        $ips = [];
+        $records = @dns_get_record($bare, DNS_A | DNS_AAAA);
+        if (is_array($records)) {
+            foreach ($records as $rec) {
+                $addr = $rec['ip'] ?? $rec['ipv6'] ?? null;
+                if (is_string($addr) && $addr !== '') {
+                    $ips[] = $addr;
+                }
+            }
+        }
+        if ($ips === []) {
+            $v4 = @gethostbynamel($bare);
+            if (is_array($v4)) {
+                $ips = $v4;
+            }
+        }
+        foreach ($ips as $addr) {
+            if (self::isRestrictedIp($addr)) {
+                throw new RuntimeException('SFTP host resolves to a restricted address.');
+            }
+        }
+    }
+
     private static function summarizeStderr(string $stderr, string $fallback): string
     {
         $clean = trim(preg_replace('/\s+/', ' ', $stderr) ?? '');
         if ($clean === '') {
             return $fallback;
         }
+        $clean = preg_replace('#/(?:tmp|var|etc|home|root|usr|mnt|srv)[^\s:\'",)]*#', '<path>', $clean) ?? $clean;
         return substr($clean, 0, 320);
     }
 }

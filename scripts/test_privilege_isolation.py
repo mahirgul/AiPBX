@@ -448,6 +448,52 @@ class PrivilegeIsolationTest(unittest.TestCase):
         )
         self.assertEqual('/*!50013 SQL SECURITY INVOKER */\n', sed_res.stdout)
 
+    def test_phase6_backup_restore_and_fax_hardening_invariants(self):
+        # 1. aipbx-restore untrusted archive hardening
+        restore_sh = (ROOT_DIR / 'conf/sbin/aipbx-restore').read_text()
+        self.assertIn('var/lib/aipbx/plugins/', restore_sh)
+        self.assertIn('os.statvfs', restore_sh)
+        self.assertIn('#exec', restore_sh)
+
+        # 2. aipbx-priv.d/backup.sh checks both backup and restore locks on delete/fetch
+        backup_priv = (ROOT_DIR / 'conf/sbin/aipbx-priv.d/backup.sh').read_text()
+        self.assertIn('/run/aipbx-restore.lock', backup_priv)
+        self.assertIn('/run/aipbx-backup.lock', backup_priv)
+
+        # 3. aipbx-backup-storage blocks loopback/IMDS/link-local SSRF targets & unverified unencrypted pull
+        storage_path = ROOT_DIR / 'conf/sbin/aipbx-backup-storage'
+        storage_code = storage_path.read_text()
+        self.assertIn('BLOCKED_BACKUP_NETWORKS', storage_code)
+        self.assertIn('--noproxy', storage_code)
+        self.assertIn('--max-redirs', storage_code)
+        self.assertIn('refusing unverified unencrypted archive', storage_code)
+
+        import importlib.machinery
+        import importlib.util
+        loader = importlib.machinery.SourceFileLoader('aipbx_backup_storage_p6', str(storage_path))
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        mod = importlib.util.module_from_spec(spec)
+        loader.exec_module(mod)
+
+        for bad_ip in ('127.0.0.1', '169.254.169.254', '0.0.0.0', '100.64.0.1', '::1', 'fe80::1', 'fd00:ec2::254'):
+            self.assertTrue(mod.is_blocked_ip(bad_ip), f'backup storage must block {bad_ip}')
+        for ok_ip in ('192.168.1.50', '10.0.0.5', '198.51.100.10'):
+            self.assertFalse(mod.is_blocked_ip(ok_ip), f'backup storage should allow {ok_ip}')
+        for bad_host in ('localhost', 'metadata.google.internal', '127.0.0.1', '169.254.169.254'):
+            with self.assertRaises(mod.BackupError):
+                mod.validate_host_target(bad_host)
+
+        # 4. Fax shell scripts: private stall state + no TIFF-as-PostScript fallback
+        sweep_sh = (ROOT_DIR / 'web/bin/fax_pending_sweep.sh').read_text()
+        self.assertIn('/var/lib/aipbx-system/private', sweep_sh)
+        self.assertNotIn('/tmp/aipbx_fax_stall_state', sweep_sh)
+        self.assertIn('mv -Tf', sweep_sh)
+
+        incoming_sh = (ROOT_DIR / 'web/bin/process_incoming_fax.sh').read_text()
+        self.assertNotIn('gs -sDEVICE=pdfwrite', incoming_sh)
+        self.assertNotIn('command -v gs', incoming_sh)
+        self.assertIn('set -uo pipefail', incoming_sh)
+
 
 if __name__ == '__main__':
     unittest.main()

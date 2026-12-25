@@ -148,9 +148,8 @@ final class PrivacyDataSubjectHelper
                         continue;
                     }
                     if (str_starts_with($attUrl, 's3:') || str_starts_with($attUrl, 'sftp:')) {
-                        $key = preg_replace('/^(?:s3|sftp):/', '', $attUrl);
-                        if (is_string($key) && $key !== '') {
-                            BucketFiles::delete($key);
+                        if (BucketFiles::key($attUrl) !== '') {
+                            BucketFiles::delete($attUrl);
                         }
                         continue;
                     }

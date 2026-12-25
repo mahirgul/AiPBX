@@ -158,13 +158,27 @@ class TimeConditionService {
             $time_end = trim($data['time_end'] ?? '17:30');
             if (!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $time_start)) $time_start = '08:30';
             if (!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $time_end)) $time_end = '17:30';
-            $days = isset($data['days']) && is_array($data['days']) ? implode(',', $data['days']) : (trim($data['days_of_week'] ?? '1,2,3,4,5'));
+            $daysRaw = isset($data['days']) && is_array($data['days'])
+                ? $data['days']
+                : explode(',', trim((string) ($data['days_of_week'] ?? '1,2,3,4,5')));
+            $validDays = [];
+            foreach ($daysRaw as $dVal) {
+                $dStr = trim((string) $dVal);
+                if (ctype_digit($dStr) && (int) $dStr >= 1 && (int) $dStr <= 7) {
+                    $validDays[(int) $dStr] = (string) ((int) $dStr);
+                }
+            }
+            ksort($validDays);
+            $days = $validDays !== [] ? implode(',', $validDays) : '1,2,3,4,5';
             $is_active = isset($data['is_active']) ? intval($data['is_active']) : 1;
 
-            $holidays_raw = trim($data['holidays'] ?? '');
-            $holidays_arr = array_filter(array_map('trim', explode(',', $holidays_raw)));
-            $holidays_json = !empty($holidays_arr) ? json_encode(array_values($holidays_arr)) : null;
             require_once __DIR__ . '/HolidayCalendarService.php';
+            $holidays_raw = trim($data['holidays'] ?? '');
+            $holidays_arr = array_values(array_unique(array_filter(
+                array_map('trim', explode(',', $holidays_raw)),
+                static fn(string $d): bool => HolidayCalendarService::validDate($d)
+            )));
+            $holidays_json = !empty($holidays_arr) ? json_encode($holidays_arr) : null;
             $calendar_ids = HolidayCalendarService::idCsv($data['holiday_calendars'] ?? []);
 
             if (strlen($time_start) == 5) $time_start .= ':00';
@@ -228,9 +242,25 @@ class TimeConditionService {
                 throw new \Exception(t('srv_tc.err_group_id'));
             }
             $db = getDB();
-            $check = $db->prepare("SELECT COUNT(*) FROM pbx_time_conditions WHERE time_group_id = ? OR rules_json LIKE ?");
-            $check->execute([$tg_id, '%"time_group_id":' . $tg_id . '%']);
-            if ($check->fetchColumn() > 0) {
+            $checkDirect = $db->prepare("SELECT COUNT(*) FROM pbx_time_conditions WHERE time_group_id = ?");
+            $checkDirect->execute([$tg_id]);
+            $inUse = (int) $checkDirect->fetchColumn() > 0;
+            if (!$inUse) {
+                $allRules = $db->query("SELECT rules_json FROM pbx_time_conditions WHERE rules_json IS NOT NULL AND rules_json <> ''")->fetchAll(PDO::FETCH_COLUMN);
+                foreach ($allRules as $rJson) {
+                    $decoded = json_decode((string) $rJson, true);
+                    if (!is_array($decoded)) {
+                        continue;
+                    }
+                    foreach ($decoded as $rule) {
+                        if (is_array($rule) && (int) ($rule['time_group_id'] ?? 0) === $tg_id) {
+                            $inUse = true;
+                            break 2;
+                        }
+                    }
+                }
+            }
+            if ($inUse) {
                 throw new \Exception(t('srv_tc.err_group_in_use'));
             }
             $name = $db->prepare('SELECT title FROM pbx_time_groups WHERE id = ?');

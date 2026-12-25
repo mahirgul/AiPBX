@@ -56,6 +56,7 @@ final class CallQualityService
         foreach ($values as $k => $v) {
             $st->execute([$k, $v]);
         }
+        resetSystemSettingsCache();
         writeAuditLog('call_quality', 'settings', 0, 'Call quality', 'update', null);
         return ['success' => true, 'message' => t('call_quality.saved')];
     }
@@ -372,6 +373,7 @@ final class CallQualityService
     {
         getDB()->prepare('INSERT INTO sys_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)')
             ->execute([$key, $value]);
+        resetSystemSettingsCache();
     }
 
     private static function signalingTable(PDO $db): bool

@@ -106,6 +106,9 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func newFakeS3(t *testing.T) (*fakeS3, *httptest.Server) {
+	prev := allowLoopbackS3ForTests
+	allowLoopbackS3ForTests = true
+	t.Cleanup(func() { allowLoopbackS3ForTests = prev })
 	f := &fakeS3{objects: map[string][]byte{}}
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
