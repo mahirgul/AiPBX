@@ -7608,6 +7608,7 @@ return [
     'plugins.logs_empty' => 'Все още няма записи в дневника.',
     'plugins.err_service_action' => 'Неуспешна комуникация с диспечера на услуги за плъгини.',
     'plugins.err_not_isolated' => 'Плъгинът не изпълнява изолирана systemd услуга.',
+    'plugins.err_service_disabled' => 'Активирайте приставката, преди да рестартирате нейната услуга.',
     'plugins.msg_service_restarted' => 'Услугата за "%s" беше рестартирана.',
     'asterisk_settings.tls_method_tlsv1_2' => 'TLSv1.2 (по подразбиране)',
     'asterisk_settings.tls_method_tlsv1_2_3' => 'TLSv1.2 + TLSv1.3',

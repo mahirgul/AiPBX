@@ -75,7 +75,7 @@ $pluginTabs = [
             </div>
             <div class="form-group">
                 <label class="form-label" for="mcp-rate-limit"><?php echo t('api_keys.field_rate_limit'); ?></label>
-                <input class="form-control" id="mcp-rate-limit" name="rate_limit" type="number" min="10" max="10000" value="30" required>
+                <input class="form-control" id="mcp-rate-limit" name="rate_limit" type="number" min="10" max="120" value="30" required>
             </div>
         </div>
         <details class="u-mb-12">

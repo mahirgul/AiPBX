@@ -62,6 +62,8 @@ final class PbxMcpProposals
         if (!self::enabled() || !$principal['propose'] || !PbxMcpOAuth::isActiveAdmin($requester)) {
             throw new InvalidArgumentException('Change proposals are unavailable');
         }
+        require_once __DIR__ . '/PbxMcpCallControl.php';
+        PbxMcpCallControl::assertExtensionAllowed($extension, is_array($principal['scopes'] ?? null) ? $principal['scopes'] : [], 'dnd_allowed_extensions');
         $row = DBHelper::fetchOne(
             "SELECT id, dnd_enabled FROM sys_users WHERE extension = ? AND is_active = 1 AND COALESCE(extension_type, 'sip') = 'sip' ORDER BY id LIMIT 1",
             [$extension]
@@ -71,7 +73,7 @@ final class PbxMcpProposals
         }
         $previous = (bool) $row['dnd_enabled'];
         if ($previous === $enabled) {
-            $pending = DBHelper::fetchColumn("SELECT 1 FROM sys_pending_sync WHERE domain = 'general_dialplan' AND entity_id = ? LIMIT 1", [$extension]);
+            $pending = DBHelper::fetchColumn("SELECT 1 FROM sys_pending_sync WHERE domain = 'general_dialplan' AND entity_type = 'extension' AND entity_id = ? LIMIT 1", [$extension]);
             return ['status' => $pending ? 'pending_apply' : 'already_set', 'enabled' => $enabled];
         }
         $now = time();
@@ -94,6 +96,20 @@ final class PbxMcpProposals
         writeAuditLog('plugins', 'mcp_proposal', $id, "MCP DND change proposed for {$extension}", 'create', $requester);
         $result = ['proposal_id' => $id, 'status' => 'pending_approval', 'extension' => $extension, 'previous' => $previous, 'enabled' => $enabled, 'expires_at' => gmdate('c', $expires)];
         if (self::mode() === 'automatic') {
+            // Limit rapid live dialplan reloads per extension (max 3 automatic applies per 60s).
+            $coolKey = 'dnd-auto:' . $extension;
+            $cool = PluginManager::kvGet(self::SLUG, 'cooldown', $coolKey);
+            $recentHits = is_array($cool['value']['hits'] ?? null)
+                ? array_values(array_filter($cool['value']['hits'], static fn(mixed $t): bool => is_int($t) && ($now - $t) < 60))
+                : [];
+            if (count($recentHits) >= 3) {
+                throw new InvalidArgumentException('Too many automatic DND updates for this extension; retry shortly');
+            }
+            $recentHits[] = $now;
+            try {
+                PluginManager::kvSet(self::SLUG, 'cooldown', $coolKey, ['hits' => $recentHits]);
+            } catch (Throwable) {
+            }
             try {
                 $pending = self::resolve($id, true, $requester, true);
             } catch (Throwable $e) {

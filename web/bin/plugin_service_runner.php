@@ -17,6 +17,8 @@ if (PHP_SAPI !== 'cli') {
 
 const RUNNER_MAX_HEADER_BYTES = 65536;
 const RUNNER_MAX_BODY_BYTES = 20971520;
+const RUNNER_HEADER_DEADLINE_SEC = 5.0;
+const RUNNER_TOTAL_DEADLINE_SEC = 15.0;
 
 /**
  * @return array{plugin: string, entry: string, socket: string, token_file: string}
@@ -119,6 +121,7 @@ function runnerHttpReason(int $status): string
         403 => 'Forbidden',
         404 => 'Not Found',
         405 => 'Method Not Allowed',
+        408 => 'Request Timeout',
         413 => 'Payload Too Large',
         431 => 'Request Header Fields Too Large',
         default => $status >= 500 ? 'Internal Server Error' : 'OK',
@@ -189,10 +192,20 @@ function runnerWriteJson($conn, int $status, array $payload, array $headers = []
  */
 function runnerReadHttpRequest($conn): array
 {
-    stream_set_timeout($conn, 15);
+    $startedAt = microtime(true);
+    $headerDeadline = $startedAt + RUNNER_HEADER_DEADLINE_SEC;
+    $totalDeadline = $startedAt + RUNNER_TOTAL_DEADLINE_SEC;
+    stream_set_timeout($conn, 5);
     $buf = '';
     $headerEnd = false;
     while (strlen($buf) < RUNNER_MAX_HEADER_BYTES) {
+        $rem = $headerDeadline - microtime(true);
+        if ($rem <= 0) {
+            return ['ok' => false, 'status' => 408, 'error' => 'Header read timeout'];
+        }
+        $sec = (int)floor($rem);
+        $usec = (int)(($rem - $sec) * 1000000);
+        stream_set_timeout($conn, max(0, $sec), max(1000, $usec));
         $chunk = fread($conn, 8192);
         if ($chunk === false || $chunk === '') {
             break;
@@ -205,6 +218,9 @@ function runnerReadHttpRequest($conn): array
         }
     }
     if ($headerEnd === false) {
+        if (microtime(true) >= $headerDeadline) {
+            return ['ok' => false, 'status' => 408, 'error' => 'Header read timeout'];
+        }
         if (strlen($buf) >= RUNNER_MAX_HEADER_BYTES) {
             return ['ok' => false, 'status' => 431, 'error' => 'Headers too large'];
         }
@@ -238,8 +254,19 @@ function runnerReadHttpRequest($conn): array
     $te = strtolower($headers['transfer-encoding'] ?? '');
     if (str_contains($te, 'chunked')) {
         $raw = $rest;
+        $chunks = 0;
         while (true) {
+            if (++$chunks > 100000) {
+                return ['ok' => false, 'status' => 400, 'error' => 'Too many chunks'];
+            }
             while (!str_contains($raw, "\r\n")) {
+                $rem = $totalDeadline - microtime(true);
+                if ($rem <= 0) {
+                    return ['ok' => false, 'status' => 408, 'error' => 'Request body timeout'];
+                }
+                $sec = (int)floor($rem);
+                $usec = (int)(($rem - $sec) * 1000000);
+                stream_set_timeout($conn, max(0, $sec), max(1000, $usec));
                 $more = fread($conn, 8192);
                 if ($more === false || $more === '') {
                     return ['ok' => false, 'status' => 400, 'error' => 'Incomplete chunked body'];
@@ -254,10 +281,14 @@ function runnerReadHttpRequest($conn): array
                 return ['ok' => false, 'status' => 400, 'error' => 'Invalid chunk header'];
             }
             $sizeHex = trim(explode(';', substr($raw, 0, $crlf), 2)[0]);
-            if (!ctype_xdigit($sizeHex)) {
+            // Guard against 64-bit integer overflow (e.g. 8000000000000000 -> negative int).
+            if ($sizeHex === '' || strlen($sizeHex) > 7 || !ctype_xdigit($sizeHex)) {
                 return ['ok' => false, 'status' => 400, 'error' => 'Invalid chunk size'];
             }
             $chunkLen = (int)hexdec($sizeHex);
+            if ($chunkLen < 0 || $chunkLen > RUNNER_MAX_BODY_BYTES) {
+                return ['ok' => false, 'status' => 413, 'error' => 'Body too large'];
+            }
             $raw = substr($raw, $crlf + 2);
             if ($chunkLen === 0) {
                 break;
@@ -266,25 +297,42 @@ function runnerReadHttpRequest($conn): array
                 return ['ok' => false, 'status' => 413, 'error' => 'Body too large'];
             }
             while (strlen($raw) < $chunkLen + 2) {
+                $rem = $totalDeadline - microtime(true);
+                if ($rem <= 0) {
+                    return ['ok' => false, 'status' => 408, 'error' => 'Request body timeout'];
+                }
+                $sec = (int)floor($rem);
+                $usec = (int)(($rem - $sec) * 1000000);
+                stream_set_timeout($conn, max(0, $sec), max(1000, $usec));
                 $more = fread($conn, min(65536, ($chunkLen + 2) - strlen($raw)));
                 if ($more === false || $more === '') {
                     return ['ok' => false, 'status' => 400, 'error' => 'Truncated chunk'];
                 }
                 $raw .= $more;
             }
+            if (substr($raw, $chunkLen, 2) !== "\r\n") {
+                return ['ok' => false, 'status' => 400, 'error' => 'Malformed chunk terminator'];
+            }
             $body .= substr($raw, 0, $chunkLen);
             $raw = substr($raw, $chunkLen + 2);
         }
     } elseif (isset($headers['content-length'])) {
-        if (!ctype_digit($headers['content-length'])) {
+        if (!ctype_digit($headers['content-length']) || strlen($headers['content-length']) > 10) {
             return ['ok' => false, 'status' => 400, 'error' => 'Invalid Content-Length'];
         }
         $len = (int)$headers['content-length'];
-        if ($len > RUNNER_MAX_BODY_BYTES) {
+        if ($len < 0 || $len > RUNNER_MAX_BODY_BYTES) {
             return ['ok' => false, 'status' => 413, 'error' => 'Body too large'];
         }
         $body = $rest;
         while (strlen($body) < $len) {
+            $rem = $totalDeadline - microtime(true);
+            if ($rem <= 0) {
+                return ['ok' => false, 'status' => 408, 'error' => 'Request body timeout'];
+            }
+            $sec = (int)floor($rem);
+            $usec = (int)(($rem - $sec) * 1000000);
+            stream_set_timeout($conn, max(0, $sec), max(1000, $usec));
             $more = fread($conn, min(65536, $len - strlen($body)));
             if ($more === false || $more === '') {
                 break;
@@ -365,8 +413,8 @@ if (is_array($loaded)) {
     $fallbackCallable = $loaded;
 }
 
-if (file_exists($socketPath)) {
-    if (is_dir($socketPath)) {
+if (file_exists($socketPath) || is_link($socketPath)) {
+    if (is_dir($socketPath) && !is_link($socketPath)) {
         fwrite(STDERR, "Socket path is a directory: {$socketPath}\n");
         exit(1);
     }
@@ -457,13 +505,14 @@ while ($running && is_resource($server)) {
             }
         }
 
-        if ($method === 'GET' && $path === '/healthz') {
-            runnerWriteJson($conn, 200, ['ok' => true, 'slug' => $slug, 'pid' => getmypid()]);
+        $isPublicProxy = trim((string)($headers['x-aipbx-public-proxy'] ?? '')) !== '';
+        if ($isPublicProxy && preg_match('#^/(?:hook|healthz)(?:/|$)#i', $path) === 1) {
+            runnerWriteJson($conn, 403, ['ok' => false, 'error' => 'Forbidden on public proxy']);
             continue;
         }
 
-        if (trim((string)($headers['x-aipbx-public-proxy'] ?? '')) !== '' && preg_match('#^/hook(?:/|$)#i', $path) === 1) {
-            runnerWriteJson($conn, 403, ['ok' => false, 'error' => 'Forbidden on public proxy']);
+        if ($method === 'GET' && $path === '/healthz') {
+            runnerWriteJson($conn, 200, ['ok' => true, 'slug' => $slug, 'pid' => getmypid()]);
             continue;
         }
 

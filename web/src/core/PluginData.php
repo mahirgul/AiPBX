@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/PluginManager.php';
+require_once dirname(__DIR__) . '/repositories/ExternalDbRepository.php';
 require_once dirname(__DIR__) . '/services/DataSourceService.php';
 require_once dirname(__DIR__) . '/services/ExternalDbQueryService.php';
 require_once dirname(__DIR__) . '/services/ExternalDbService.php';
@@ -56,7 +57,7 @@ final class PluginData
     {
         self::requireScope($slug, self::SCOPE_READ);
         [$bound, $params] = DataSourceService::bindSql($sql, DataSourceService::withDefaults($values));
-        $rows = ExternalDbService::executeQuery($connectionId, $bound, $params);
+        $rows = ExternalDbService::executeQuery($connectionId, $bound, $params, self::MAX_ROWS);
         return array_slice($rows, 0, self::MAX_ROWS);
     }
 

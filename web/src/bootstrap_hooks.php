@@ -92,3 +92,16 @@ PortalHooks::on('dialplan.isolated_general_sync', 'pbx_tool_dialplan', static fu
         }
     }
 });
+
+PortalHooks::on('plugin.enabled', 'ms_teams_sync_settings', static function (array $payload): void {
+    if ((string) ($payload['slug'] ?? '') !== 'ms-teams') {
+        return;
+    }
+    $file = __DIR__ . '/services/MsTeamsService.php';
+    if (!class_exists('MsTeamsService', false) && is_file($file)) {
+        require_once $file;
+    }
+    if (class_exists('MsTeamsService', false)) {
+        MsTeamsService::syncPluginWebhookSettings();
+    }
+});

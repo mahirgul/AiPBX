@@ -31,8 +31,7 @@ function __syncWidgetsBody() {
     $widgets = getDB()->query('SELECT * FROM pbx_web_widgets WHERE is_active = 1 ORDER BY id ASC')->fetchAll(PDO::FETCH_ASSOC);
     if (is_file(dirname(__DIR__) . '/core/PluginManager.php')) {
         require_once dirname(__DIR__) . '/core/PluginManager.php';
-        $installed = PluginManager::installedMap();
-        if (isset($installed['web-widgets']) && empty($installed['web-widgets']['enabled'])) {
+        if (!PluginManager::isEnabled('web-widgets')) {
             $widgets = [];
         }
     }

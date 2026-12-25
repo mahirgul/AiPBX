@@ -24,12 +24,15 @@ final class PluginSchemaMigrations
         $out = [];
         foreach ($versions as $offset => $entry) {
             $version = $offset + 1;
-            if (($entry['version'] ?? null) !== $version || !is_array($entry['steps'] ?? null)
+            if (!is_array($entry) || ($entry['version'] ?? null) !== $version || !is_array($entry['steps'] ?? null)
                 || !array_is_list($entry['steps']) || $entry['steps'] === [] || count($entry['steps']) > 20) {
                 throw new RuntimeException('Plugin migration versions must be consecutive and have 1–20 steps.');
             }
             $sql = [];
             foreach ($entry['steps'] as $step) {
+                if (!is_array($step)) {
+                    throw new RuntimeException('Invalid plugin migration step.');
+                }
                 $table = self::identifier($step['table'] ?? null);
                 if (!in_array($table, $ownedTables, true)) {
                     throw new RuntimeException('Plugin migration table is outside the package schema.');

@@ -30,8 +30,7 @@ class WidgetApiController
 
         if (is_file(dirname(__DIR__) . '/core/PluginManager.php')) {
             require_once dirname(__DIR__) . '/core/PluginManager.php';
-            $installed = PluginManager::installedMap();
-            if (isset($installed['web-widgets']) && empty($installed['web-widgets']['enabled'])) {
+            if (!PluginManager::isEnabled('web-widgets')) {
                 self::answer(404, ['success' => false, 'error' => 'disabled']);
             }
         }

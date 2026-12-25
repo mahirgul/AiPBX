@@ -133,9 +133,8 @@ class SamlAuthService
      */
     public static function getBasePortalUrl(): string
     {
-        if (class_exists('ForgotPasswordService')) {
-            require_once __DIR__ . '/ForgotPasswordService.php';
-            return rtrim(ForgotPasswordService::portalUrl(), '/');
+        if (function_exists('portalBaseUrl')) {
+            return rtrim(portalBaseUrl(), '/');
         }
 
         $domain = function_exists('getSystemSetting') ? getSystemSetting('portal_domain', '127.0.0.1') : '127.0.0.1';

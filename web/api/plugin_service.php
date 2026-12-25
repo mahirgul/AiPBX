@@ -32,6 +32,7 @@ if (preg_match('/^[a-z0-9][a-z0-9-]{0,47}$/', $slug) !== 1) {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+    session_write_close();
     if ($action === 'status') {
         echo json_encode([
             'success' => true,
@@ -55,7 +56,8 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit;
 }
 
-$csrf = (string)($_POST['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
+$rawCsrf = $_POST['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
+$csrf = is_string($rawCsrf) ? $rawCsrf : '';
 if (!verifyCSRFToken($csrf)) {
     http_response_code(403);
     echo json_encode(['success' => false, 'error' => 'Invalid CSRF token']);

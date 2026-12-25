@@ -305,7 +305,7 @@ final class PluginServiceBridge
             $cleanSegments[] = $rawSeg;
         }
         $normalizedPath = implode('/', $cleanSegments);
-        if (preg_match('/^\/?hook(?:\/|$)/i', rawurldecode($normalizedPath)) === 1) {
+        if (preg_match('/^\/?(?:hook|healthz)(?:\/|$)/i', rawurldecode($normalizedPath)) === 1) {
             self::denyProxyHttp();
             return;
         }
@@ -317,7 +317,16 @@ final class PluginServiceBridge
             if ($qs !== '') {
                 $targetPath .= '?' . $qs;
             }
-            $rawBody = @file_get_contents('php://input');
+            $maxReqBody = 20971520; // 20 MiB cap matching runner limit
+            $rawBody = @file_get_contents('php://input', false, null, 0, $maxReqBody + 1);
+            if (is_string($rawBody) && strlen($rawBody) > $maxReqBody) {
+                http_response_code(413);
+                if (!headers_sent()) {
+                    header('Content-Type: application/json; charset=utf-8');
+                }
+                echo json_encode(['success' => false, 'error' => 'Payload too large']);
+                return;
+            }
             $forwardHeaders = ['X-AiPBX-Public-Proxy' => '1'];
             if (!empty($_SERVER['CONTENT_TYPE'])) {
                 $ct = str_replace(["\r", "\n", "\0"], '', (string)$_SERVER['CONTENT_TYPE']);
@@ -344,10 +353,18 @@ final class PluginServiceBridge
                 throw new \RuntimeException($res['error'] !== '' ? $res['error'] : 'Plugin service unavailable');
             }
             http_response_code($res['status']);
-            if (!empty($res['headers']['content-type']) && !headers_sent()) {
-                $respCt = str_replace(["\r", "\n", "\0"], '', (string)$res['headers']['content-type']);
-                if ($respCt !== '') {
+            if (!headers_sent()) {
+                // Sandbox all public responses from isolated plugins so they can never execute JS on the portal origin.
+                header("Content-Security-Policy: default-src 'none'; sandbox");
+                header('X-Content-Type-Options: nosniff');
+                $respCt = str_replace(["\r", "\n", "\0"], '', (string)($res['headers']['content-type'] ?? ''));
+                $mediaType = strtolower(trim(explode(';', $respCt, 2)[0]));
+                $safeTypes = ['application/json', 'text/plain', 'application/xml', 'text/xml', 'application/octet-stream'];
+                if ($respCt !== '' && in_array($mediaType, $safeTypes, true)) {
                     header('Content-Type: ' . $respCt);
+                } else {
+                    header('Content-Type: application/octet-stream');
+                    header('Content-Disposition: attachment; filename="response.bin"');
                 }
             }
             echo $res['body'];
@@ -359,6 +376,7 @@ final class PluginServiceBridge
             http_response_code(502);
             if (!headers_sent()) {
                 header('Content-Type: application/json; charset=utf-8');
+                header('X-Content-Type-Options: nosniff');
             }
             echo json_encode(['success' => false, 'error' => 'Isolated plugin service error']);
         }

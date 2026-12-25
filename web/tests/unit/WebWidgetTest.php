@@ -18,12 +18,19 @@ final class WebWidgetTest extends TestCase
 
     private PDO $db;
     private int $routeId;
+    private ?int $prevWebWidgetsEnabled = null;
 
     protected function setUp(): void
     {
         Fixtures::load();
         $this->db = getDB();
         $this->cleanUp();
+        $prev = $this->db->query("SELECT enabled FROM sys_plugins WHERE slug = 'web-widgets'")->fetchColumn();
+        $this->prevWebWidgetsEnabled = $prev === false ? null : (int) $prev;
+        $this->db->exec("INSERT INTO sys_plugins (slug, name, version, source, enabled) VALUES ('web-widgets', 'Web Widgets', '1.2.0', 'official', 1) ON DUPLICATE KEY UPDATE enabled = 1");
+        if (class_exists('PluginManager', false)) {
+            PluginManager::resetCache();
+        }
         putenv('PORTAL_DOMAIN=pbx.test.example');
         $this->db->prepare("INSERT INTO sys_users (username, password_hash, full_name, email, role, extension, extension_type, sip_password, is_active)
             VALUES ('widgettest', '', 'Widget Agent', 'w@example.com', 'user', ?, 'sip', ?, 1)")
@@ -34,6 +41,14 @@ final class WebWidgetTest extends TestCase
     protected function tearDown(): void
     {
         $this->cleanUp();
+        if ($this->prevWebWidgetsEnabled === null) {
+            $this->db->exec("DELETE FROM sys_plugins WHERE slug = 'web-widgets'");
+        } else {
+            $this->db->prepare("UPDATE sys_plugins SET enabled = ? WHERE slug = 'web-widgets'")->execute([$this->prevWebWidgetsEnabled]);
+        }
+        if (class_exists('PluginManager', false)) {
+            PluginManager::resetCache();
+        }
         putenv('PORTAL_DOMAIN');
     }
 
