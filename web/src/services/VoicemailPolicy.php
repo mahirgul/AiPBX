@@ -53,7 +53,34 @@ final class VoicemailPolicy
         if ($s['vm_pin_not_extension'] && $pin === preg_replace('/\D/', '', $extension)) {
             return t('voicemail_policy.err_pin_extension');
         }
+        if (self::isTrivialPin($pin)) {
+            return t('voicemail_policy.err_pin_extension');
+        }
         return null;
+    }
+
+    /** Rejects all-identical digits (0000, 111111) and strict ascending/descending sequences (1234, 4321). */
+    private static function isTrivialPin(string $pin): bool
+    {
+        $len = strlen($pin);
+        if ($len < 4) {
+            return true;
+        }
+        if (preg_match('/^(\d)\1+$/', $pin) === 1) {
+            return true;
+        }
+        $asc = true;
+        $desc = true;
+        for ($i = 1; $i < $len; $i++) {
+            $diff = ord($pin[$i]) - ord($pin[$i - 1]);
+            if ($diff !== 1) {
+                $asc = false;
+            }
+            if ($diff !== -1) {
+                $desc = false;
+            }
+        }
+        return $asc || $desc;
     }
 
     /** A random PIN that passes the rules (for a mailbox saved without one). */

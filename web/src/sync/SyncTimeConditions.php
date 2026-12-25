@@ -19,6 +19,10 @@ function syncTimeCondition($tc_id) {
 }
 
 function __syncTimeConditionBody($tc_id) {
+    $tc_id = (int) $tc_id;
+    if ($tc_id <= 0) {
+        return false;
+    }
     $db = getDB();
     $st = $db->prepare("SELECT * FROM pbx_time_conditions WHERE id = ?");
     $st->execute([$tc_id]);
@@ -68,8 +72,14 @@ function __syncTimeConditionBody($tc_id) {
         $tg = $tg_st->fetch();
         if (!$tg) continue;
 
-        $t_start = substr($tg['time_start'] ?? '08:30:00', 0, 5);
-        $t_end = substr($tg['time_end'] ?? '17:30:00', 0, 5);
+        $t_start = substr((string) ($tg['time_start'] ?? '08:30:00'), 0, 5);
+        $t_end = substr((string) ($tg['time_end'] ?? '17:30:00'), 0, 5);
+        if (!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/D', $t_start)) {
+            $t_start = '08:30';
+        }
+        if (!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/D', $t_end)) {
+            $t_end = '17:30';
+        }
         $days_raw = $tg['days_of_week'] ?? '1,2,3,4,5';
 
         $ast_days = [];
@@ -163,17 +173,20 @@ function __syncTimeConditionBody($tc_id) {
 
     foreach ($resolved_rules as $i => $r) {
         $rule_num = $i + 1;
-        $conf .= " same => n(tc_rule_{$i}),NoOp(Time Condition {$tc_id} Rule {$rule_num} Matched -> {$r['match_dest_type']})\n";
+        $matchTypeClean = sanitizeDestType((string) $r['match_dest_type']);
+        $conf .= " same => n(tc_rule_{$i}),NoOp(Time Condition {$tc_id} Rule {$rule_num} Matched -> {$matchTypeClean})\n";
         $conf .= buildDestinationLines($r['match_dest_type'], $r['match_dest_id']) . "\n\n";
     }
 
-    $conf .= " same => n(tc_nomatch),NoOp(Time Condition {$tc_id} Not Matched -> {$tc['nomatch_dest_type']})\n";
+    $nomatchTypeClean = sanitizeDestType((string) ($tc['nomatch_dest_type'] ?? ''));
+    $conf .= " same => n(tc_nomatch),NoOp(Time Condition {$tc_id} Not Matched -> {$nomatchTypeClean})\n";
     $conf .= buildDestinationLines($tc['nomatch_dest_type'], $tc['nomatch_dest_id']) . "\n\n";
 
     if (empty($resolved_rules)) {
         $fallbackMatchType = $tc['match_dest_type'] ?: 'hangup';
+        $fallbackMatchTypeClean = sanitizeDestType((string) $fallbackMatchType);
         $fallbackMatchId = $tc['match_dest_id'] ?? '';
-        $conf .= " same => n(tc_force_open),NoOp(Time Condition {$tc_id} Forced Open -> {$fallbackMatchType})\n";
+        $conf .= " same => n(tc_force_open),NoOp(Time Condition {$tc_id} Forced Open -> {$fallbackMatchTypeClean})\n";
         $conf .= buildDestinationLines($fallbackMatchType, $fallbackMatchId) . "\n\n";
     }
 
@@ -196,23 +209,27 @@ function __syncTimeConditionBody($tc_id) {
 }
 
 function syncAllTimeConditions() {
-    $db = getDB();
-    $tcs = $db->query("SELECT id FROM pbx_time_conditions WHERE is_active = 1")->fetchAll(PDO::FETCH_COLUMN);
-    $active_files = [];
+    return withSyncLock('time_conditions_all', static function () {
+        $db = getDB();
+        $tcs = $db->query("SELECT id FROM pbx_time_conditions WHERE is_active = 1")->fetchAll(PDO::FETCH_COLUMN);
+        $active_files = [];
 
-    foreach ($tcs as $id) {
-        syncTimeCondition($id);
-        $active_files[] = "extensions_timecondition_{$id}.conf";
-    }
-
-    $all_files = glob(ASTERISK_PBX_DIR . '/extensions_timecondition_*.conf');
-    foreach ($all_files as $f) {
-        $b = basename($f);
-        if (!in_array($b, $active_files)) {
-            FileHelper::deleteFile($f);
+        foreach ($tcs as $id) {
+            $id = (int) $id;
+            if ($id <= 0) continue;
+            syncTimeCondition($id);
+            $active_files[] = "extensions_timecondition_{$id}.conf";
         }
-    }
 
-    AsteriskHelper::assertReloadsOk([AsteriskHelper::reloadDialplan()], t('sync.ctx_time_conditions_all'));
-    return true;
+        $all_files = glob(ASTERISK_PBX_DIR . '/extensions_timecondition_*.conf') ?: [];
+        foreach ($all_files as $f) {
+            $b = basename($f);
+            if (!in_array($b, $active_files, true)) {
+                FileHelper::deleteFile($f);
+            }
+        }
+
+        AsteriskHelper::assertReloadsOk([AsteriskHelper::reloadDialplan()], t('sync.ctx_time_conditions_all'));
+        return true;
+    });
 }

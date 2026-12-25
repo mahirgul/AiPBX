@@ -22,10 +22,7 @@ class FeatureCodeService {
 
             // Normal codes start with '*' (e.g. *78) or '#' (e.g. #9). Codes with a variable parameter (e.g. *81/*80
             // with a queue ID dialed, or #9 with a conference room) start with '_*' or '_#' in Asterisk pattern syntax (e.g. _*81. or _#9.).
-            $starts_ok = ($code !== '') && (
-                ($code[0] === '*' || $code[0] === '#') ||
-                (strpos($code, '_*') === 0 || strpos($code, '_#') === 0)
-            );
+            $starts_ok = ($code !== '') && (bool) preg_match('/^_?[*#][0-9A-Za-z*#.!\[\]-]{1,15}$/D', $code);
             if (empty($title) || !$starts_ok) {
                 throw new \Exception(t('srv_fc.err_code'));
             }

@@ -266,8 +266,8 @@ class AsteriskSettingsService {
 
             // Night Restart Window
             'night_restart_enabled' => (($post['night_restart_enabled'] ?? '0') === '1') ? '1' : '0',
-            'night_restart_window_start' => preg_match('/^\d{2}:\d{2}$/', trim((string)($post['night_restart_window_start'] ?? ''))) ? trim((string)$post['night_restart_window_start']) : '03:00',
-            'night_restart_window_end' => preg_match('/^\d{2}:\d{2}$/', trim((string)($post['night_restart_window_end'] ?? ''))) ? trim((string)$post['night_restart_window_end']) : '05:00',
+            'night_restart_window_start' => preg_match('/^([01]\d|2[0-3]):[0-5]\d$/D', trim((string)($post['night_restart_window_start'] ?? ''))) ? trim((string)$post['night_restart_window_start']) : '03:00',
+            'night_restart_window_end' => preg_match('/^([01]\d|2[0-3]):[0-5]\d$/D', trim((string)($post['night_restart_window_end'] ?? ''))) ? trim((string)$post['night_restart_window_end']) : '05:00',
         ];
         // PJSIP ACL threshold settings now live under Security -> Fail2ban (?tab=pjsip_acl);
         // only persist them here when explicitly submitted to avoid resetting them on save.

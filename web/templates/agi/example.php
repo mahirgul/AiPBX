@@ -20,6 +20,12 @@ function getVar(string $name): string
     return preg_match('/\((.*)\)$/', $answer, $m) ? $m[1] : '';
 }
 
+function agiQuote(string $value): string
+{
+    $clean = str_replace(["\r", "\n", "\0"], ' ', $value);
+    return '"' . str_replace(['\\', '"'], ['\\\\', '\\"'], $clean) . '"';
+}
+
 $caller = $env['agi_callerid'] ?? '';
 $firstArg = $env['agi_arg_1'] ?? '';
 $digits = getVar('DR_INPUT');
@@ -27,5 +33,5 @@ $digits = getVar('DR_INPUT');
 // Your logic here; for example a VIP list.
 $result = str_ends_with($caller, '1000') ? 'vip' : 'normal';
 
-agi('SET VARIABLE AGI_RESULT "' . $result . '"');
-agi('SET VARIABLE AGI_NAME "Customer ' . $caller . '"');
+agi('SET VARIABLE AGI_RESULT ' . agiQuote($result));
+agi('SET VARIABLE AGI_NAME ' . agiQuote('Customer ' . $caller));

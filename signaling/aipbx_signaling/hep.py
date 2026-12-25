@@ -121,11 +121,16 @@ def iter_tlvs(data: bytes) -> Iterator[tuple[int, bytes]]:
     """Yields (chunk type, value) for every complete chunk of a HEPv3 datagram.
 
     Stops at the first chunk whose declared length is shorter than its header
-    or would run past the datagram. Only the generic vendor (0) is read; a
-    vendor chunk is skipped.
+    or would run past the declared HEP packet length or datagram boundary. Only
+    the generic vendor (0) is read; a vendor chunk is skipped.
     """
+    if len(data) < HEADER_LEN:
+        return
+    total_len = _u16(data[4:6])
+    if total_len < HEADER_LEN:
+        return
     pos = HEADER_LEN
-    end = len(data)
+    end = min(len(data), total_len)
     while pos + CHUNK_HEADER_LEN <= end:
         vendor = _u16(data[pos:pos + 2])
         chunk_type = _u16(data[pos + 2:pos + 4])
@@ -149,9 +154,17 @@ def sip_summary(text: str) -> Optional[dict]:
 
     Recognised by content: a request line with a known method, or a
     "SIP/2.0 <code>" status line. Anything else is not SIP — see
-    :func:`classify`.
+    :func:`classify`. Only the header block (before the first blank line) is
+    parsed, using first-match-wins and RFC 3261 compact header aliases so
+    message bodies or repeated headers cannot spoof dialog metadata.
     """
-    lines = text.split("\r\n")
+    if "\r\n\r\n" in text:
+        head = text.split("\r\n\r\n", 1)[0]
+    elif "\n\n" in text:
+        head = text.split("\n\n", 1)[0]
+    else:
+        head = text
+    lines = head.splitlines()
     if not lines:
         return None
     first_line = lines[0].strip()
@@ -169,13 +182,22 @@ def sip_summary(text: str) -> Optional[dict]:
         "method": "",
         "status_code": "",
     }
+    header_map = {
+        "from": "from",
+        "f": "from",
+        "to": "to",
+        "t": "to",
+        "call-id": "call_id",
+        "i": "call_id",
+        "cseq": "cseq",
+    }
     for line in lines[1:]:
         if ":" not in line:
             continue
         name, _, value = line.partition(":")
-        name = name.strip().lower()
-        if name in ("from", "to", "call-id", "cseq"):
-            summary[name.replace("-", "_")] = value.strip()[:220]
+        key = header_map.get(name.strip().lower())
+        if key and not summary[key]:
+            summary[key] = value.strip()[:220]
 
     cseq = summary["cseq"]
     if cseq:
@@ -266,7 +288,10 @@ def rtcp_summary(text: str) -> Optional[dict]:
         }
 
     rtype_str = str(rtype)
-    name = _RTCP_TYPES.get(int(rtype_str), "") if (rtype_str.isascii() and rtype_str.isdigit()) else ""
+    if len(rtype_str) <= 4 and rtype_str.isascii() and rtype_str.isdigit():
+        name = _RTCP_TYPES.get(int(rtype_str), "")
+    else:
+        name = ""
     label = "RTCP %s" % (name or rtype) if (name or rtype != "") else "RTCP"
     summary = {
         "first_line": ("RTCP %s SSRC=%s" % (name, ssrc)).strip()[:160] if name

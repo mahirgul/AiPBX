@@ -95,4 +95,39 @@ final class SyncLayersTest extends TestCase
             $this->assertTrue(function_exists($fn), "{$domain}: {$fn}() does not exist");
         }
     }
+
+    /**
+     * Phase 4 Axiomatic Design invariants:
+     * - pending_sync.php, helpers.php, ConfWriter.php, and asterisk_helper.php stay strictly
+     *   below the Sync* modules and the asterisk_sync.php orchestrator (no upward requires/calls).
+     */
+    public function testLowerKernelAndHelperLayersHaveNoUpwardSyncDependencies(): void
+    {
+        $src = dirname(__DIR__, 2) . '/src';
+        $lowerFiles = [
+            'pending_sync.php',
+            'helpers.php',
+            'asterisk_helper.php',
+            'sync/ConfWriter.php',
+        ];
+        foreach ($lowerFiles as $rel) {
+            $code = (string) file_get_contents($src . '/' . $rel);
+            $this->assertDoesNotMatchRegularExpression(
+                '/^\s*require(_once)?\b[^\n;]*(asterisk_sync\.php|sync\/Sync[A-Za-z]+\.php)/m',
+                $code,
+                "{$rel} must not require asterisk_sync.php or Sync*.php"
+            );
+        }
+
+        $astHelper = (string) file_get_contents($src . '/asterisk_helper.php');
+        $this->assertStringNotContainsString(
+            'refreshAdvancedPjsipOverlay',
+            $astHelper,
+            'AsteriskHelper must emit PortalHooks instead of directly coupling to SyncAdvancedPjsip'
+        );
+        $this->assertStringContainsString(
+            "PortalHooks::emit('asterisk.pjsip_pre_reload')",
+            $astHelper
+        );
+    }
 }

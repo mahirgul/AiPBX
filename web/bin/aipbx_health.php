@@ -21,6 +21,10 @@ require_once dirname(__DIR__) . '/src/services/AsteriskAclService.php';
 require_once dirname(__DIR__) . '/src/sync/SyncPjsipAcl.php';
 
 $args = $_SERVER['argv'] ?? [];
+if (in_array('--sync-pjsip-acl', $args, true)) {
+    syncPjsipAcl();
+    exit(0);
+}
 $all = in_array('--all', $args, true);
 $mail = !in_array('--no-mail', $args, true) && !$all;
 
@@ -70,7 +74,17 @@ if (!$all) {
     try {
         $aclRes = AsteriskAclService::enforceFailedRegistrationThreshold();
         if (!empty($aclRes['changed'])) {
-            syncPjsipAcl();
+            if ($isRoot && is_executable('/usr/sbin/runuser')) {
+                $cmd = '/usr/sbin/runuser -u www-data -- ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' --sync-pjsip-acl';
+                $out = [];
+                $rc = 1;
+                @exec($cmd . ' 2>&1', $out, $rc);
+                if ($rc !== 0) {
+                    throw new \RuntimeException('www-data syncPjsipAcl failed: ' . implode(' ', $out));
+                }
+            } else {
+                syncPjsipAcl();
+            }
         }
     } catch (\Throwable $e) {
         fwrite(STDERR, 'aipbx-health pjsip_acl: ' . $e->getMessage() . "\n");

@@ -148,8 +148,12 @@ function buildTrunkCidNormalizeLine($norm) {
     if ($keep <= 0 && $prepend === '') {
         return '';
     }
+    static $cidNormSeq = 0;
+    $skip = 'cid_norm_skip_' . (++$cidNormSeq);
     $core = $keep > 0 ? "\${CALLERID(num):-{$keep}}" : "\${CALLERID(num)}";
-    return " same => n,ExecIf(\$[\"\${CALLERID(num)}\" != \"\"]?Set(CALLERID(num)={$prepend}{$core}))\n";
+    return " same => n,GotoIf(\$[\${LEN(\${CALLERID(num)})} = 0]?{$skip})\n"
+        . " same => n,Set(CALLERID(num)={$prepend}{$core})\n"
+        . " same => n({$skip}),NoOp()\n";
 }
 
 /**

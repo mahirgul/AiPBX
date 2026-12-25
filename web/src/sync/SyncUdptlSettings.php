@@ -46,9 +46,11 @@ function __syncUdptlSettingsBody()
     try {
         AsteriskHelper::assertReloadsOk([AsteriskHelper::reloadUDPTL()], t('sync.ctx_udptl'));
     } catch (\Exception $e) {
-        if ($previous !== null && FileHelper::writeFile(UDPTL_CONF_PATH, $previous, 'asterisk', 'asterisk', 0664)) {
-            AsteriskHelper::reloadUDPTL();
-            throw new \Exception(sprintf(t('sync.err_settings_rolled_back'), 'UDPTL', $e->getMessage()));
+        if ($previous !== null && $previous !== false && FileHelper::writeFile(UDPTL_CONF_PATH, $previous, 'asterisk', 'asterisk', 0664)) {
+            $rb = AsteriskHelper::reloadUDPTL();
+            if (!empty($rb['success'])) {
+                throw new \Exception(sprintf(t('sync.err_settings_rolled_back'), 'UDPTL', $e->getMessage()));
+            }
         }
         throw new \Exception(sprintf(t('sync.err_settings_no_rollback'), 'UDPTL', $e->getMessage()));
     }

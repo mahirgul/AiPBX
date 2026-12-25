@@ -164,7 +164,10 @@ function buildIvrDataStepDialplanBlock(array $step): string
     $sayMode = (string) ($step['say_mode'] ?? 'none');
     if ($sayMode === 'number') {
         $c .= " same => n,Answer()\n";
-        $c .= " same => n,ExecIf(\$[\${REGEX(\"^-?[0-9]+$\" \${DR_VALUE})}]?SayNumber(\${DR_VALUE}))\n";
+        $c .= " same => n,GotoIf(\$[\${LEN(\${FILTER(0-9\\-,\${DR_VALUE})})} != \${LEN(\${DR_VALUE})}]?dr_say_skip_{$id})\n";
+        $c .= " same => n,GotoIf(\$[\${REGEX(\"^-?[0-9]+\$\" \${DR_VALUE})} = 0]?dr_say_skip_{$id})\n";
+        $c .= " same => n,SayNumber(\${DR_VALUE})\n";
+        $c .= " same => n(dr_say_skip_{$id}),NoOp()\n";
     } elseif ($sayMode === 'digits') {
         $c .= " same => n,Answer()\n";
         $c .= " same => n,SayDigits(\${DR_VALUE})\n";
@@ -180,7 +183,10 @@ function buildIvrDataStepDialplanBlock(array $step): string
             $c .= " same => n,Answer()\n";
             $c .= " same => n,Set(CURLOPT(httptimeout)=5)\n";
             $c .= " same => n,Set(DR_TTS_CALL=\${CURL({$aiUrl},app={$drAppId}&key={$ttsKey}&model=" . rawurlencode($ttsModel) . '&speed=1.00&max=10&caller=${URIENCODE(${CALLERID(num)})}&did=${URIENCODE(${CDR(did)})}&uniqueid=${UNIQUEID}&text=${URIENCODE(' . $sayExpr . ")})})\n";
-            $c .= " same => n,ExecIf(\$[\"\${LEN(\${DR_TTS_CALL})}\" = \"36\"]?AudioSocket(\${DR_TTS_CALL},{$aiAudio}))\n";
+            $c .= " same => n,Set(DR_TTS_CALL=\${FILTER(0-9a-fA-F\\-,\${DR_TTS_CALL})})\n";
+            $c .= " same => n,GotoIf(\$[\${REGEX(\"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\$\" \${DR_TTS_CALL})} = 0]?dr_tts_skip_{$id})\n";
+            $c .= " same => n,AudioSocket(\${DR_TTS_CALL},{$aiAudio})\n";
+            $c .= " same => n(dr_tts_skip_{$id}),NoOp()\n";
         }
     }
 
@@ -190,12 +196,14 @@ function buildIvrDataStepDialplanBlock(array $step): string
     if ($nameTpl !== '' && in_array($mode, ['prefix', 'replace'], true)) {
         if ($mode === 'prefix') {
             // "VIP -" + name; without a caller name only "VIP" (no dangling separator).
+            // Standalone Set() via GotoIf so untrusted characters in CALLERID(name) can never split ExecIf().
             $head = (string) preg_replace('~[\s\-–—|/]+$~u', '', $nameTpl);
             $sep = $head === '' ? '' : substr($nameTpl, strlen($head));
             $expr = dynamicRoutingExpr($head === '' ? $nameTpl : $head, $prefix);
             $c .= ' same => n,Set(DR_CALLER_NAME=' . $expr . ")\n";
-            $c .= ' same => n,ExecIf($[${LEN(${CALLERID(name)})} > 0]?Set(DR_CALLER_NAME=${DR_CALLER_NAME}' . $sep . ' ${CALLERID(name)}))' . "\n";
-            $c .= ' same => n,Set(CALLERID(name)=${DR_CALLER_NAME})' . "\n";
+            $c .= " same => n,GotoIf(\$[\${LEN(\${CALLERID(name)})} = 0]?dr_cid_skip_{$id})\n";
+            $c .= ' same => n,Set(DR_CALLER_NAME=${DR_CALLER_NAME}' . $sep . ' ${CALLERID(name)})' . "\n";
+            $c .= " same => n(dr_cid_skip_{$id}),Set(CALLERID(name)=\${DR_CALLER_NAME})\n";
         } else {
             $c .= ' same => n,Set(CALLERID(name)=' . dynamicRoutingExpr($nameTpl, $prefix) . ")\n";
         }

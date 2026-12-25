@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../helpers.php';
+require_once __DIR__ . '/../sync/SyncAdvancedPjsip.php';
 require_once __DIR__ . '/../services/AdvancedPjsipService.php';
 
 /**

@@ -681,7 +681,8 @@ function passwordTooShort(string $password): bool {
  * left alone: a password must reach Asterisk as the phone sends it.
  */
 function confValue($str): string {
-    return (string) preg_replace(['/[\x00-\x1F\x7F]/', '/(?<!\\\\);/'], ['', '\\;'], trim((string) $str));
+    $clean = (string) preg_replace('/[\x00-\x1F\x7F]/', '', trim((string) $str));
+    return str_replace(';', '\\;', $clean);
 }
 
 /**

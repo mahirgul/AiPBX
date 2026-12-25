@@ -255,7 +255,7 @@ ApiV1Controller::serve(" . var_export($path, true) . ");
             'email'                  => 'zz_cov_7971@example.com',
             'password'               => 'StrongPass7971!',
             'sip_password'           => 'SecretSipPass7971!',
-            'voicemail_pin'          => '9876',
+            'voicemail_pin'          => '4829',
             'voicemail_enabled'      => true,
             'voicemail_email_notify' => true,
         ];

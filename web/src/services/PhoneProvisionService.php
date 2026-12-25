@@ -24,7 +24,7 @@ require_once __DIR__ . '/phones/PhoneTemplates.php';
 require_once __DIR__ . '/phones/PhoneKeyAndTftpHelper.php';
 require_once __DIR__ . '/phones/CiscoFirmware.php';
 require_once __DIR__ . '/PhoneFirmwareService.php';
-require_once __DIR__ . '/TransportService.php';
+require_once __DIR__ . '/PortRegistry.php';
 
 class PhoneProvisionService
 {
@@ -122,7 +122,7 @@ class PhoneProvisionService
         $v = self::validateAddresses($data);
         if (array_key_exists('provision_transport', $data)) {
             $tr = trim((string) $data['provision_transport']);
-            $v['provision_transport'] = TransportService::isValidSipChoice($tr) ? $tr : 'udp';
+            $v['provision_transport'] = PortRegistry::isValidSipChoice($tr) ? $tr : 'udp';
         }
         $sipServerBefore = (string) getSystemSetting('provision_sip_server', '');
         $stmt = getDB()->prepare('INSERT INTO sys_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)');
@@ -194,7 +194,7 @@ class PhoneProvisionService
         ];
         return PBXHelper::handleAction($data['csrf_token'] ?? '', function () use ($data) {
             $rawTransport = trim((string) ($data['provision_transport'] ?? ''));
-            $transport = TransportService::isValidSipChoice($rawTransport) ? $rawTransport : 'udp';
+            $transport = PortRegistry::isValidSipChoice($rawTransport) ? $rawTransport : 'udp';
             $srtp = (string) max(0, min(2, (int) ($data['provision_srtp'] ?? 0)));
             // Ordered by PBX Settings -> Desk Phone / Classic SIP codec priority.
             $codecs = CodecPriority::orderProvisioningSelection((array) ($data['provision_codecs'] ?? []));
@@ -831,7 +831,7 @@ class PhoneProvisionService
         $ext = (string) preg_replace('/[^0-9]/', '', (string) $user['extension']);
         $sipMap = SIPHelper::getSettingsMap($ext);
         $secret = !empty($sipMap['secret']) ? (string) $sipMap['secret'] : (string) $user['sip_password'];
-        $resolvedTransport = TransportService::resolveSipChoice((string) $s['provision_transport']);
+        $resolvedTransport = PortRegistry::resolveSipChoice((string) $s['provision_transport']);
         $transport = $resolvedTransport['protocol'];
         try {
             $offset = intdiv((new \DateTimeZone($s['provision_timezone']))->getOffset(new \DateTimeImmutable('now')), 60);

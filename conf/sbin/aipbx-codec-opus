@@ -13,6 +13,7 @@
 # install.sh COPIES this file to /usr/local/sbin as root:root 0755.
 
 set -uo pipefail
+umask 022
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export LC_ALL=C.UTF-8
 
@@ -21,6 +22,7 @@ COMMIT=7220492353c55e373861dbf80621937d3c1a22d4
 MODULE=codec_opus_open_source.so
 STAMP_DIR=/var/lib/aipbx-system
 STAMP_FILE=$STAMP_DIR/codec-opus-version
+RELOAD_PENDING_FILE=$STAMP_DIR/codec-opus-reload-pending
 ORIG_VER_FILE=$STAMP_DIR/codec-opus-orig-pkg
 LOCK_FILE=/run/aipbx-codec-opus.lock
 
@@ -38,18 +40,72 @@ write_atomic() {
     fi
 }
 
+is_root_owned_safe_mode() {
+    local path="$1" uid mode
+    uid="$(stat -c '%u' "$path" 2>/dev/null)" || return 1
+    mode="$(stat -c '%a' "$path" 2>/dev/null)" || return 1
+    [[ "$uid" == "0" && "$mode" =~ ^[0-7]{3,4}$ ]] || return 1
+    (( (8#$mode & 8#022) == 0 ))
+}
+
+is_safe_module_dir() {
+    local candidate="$1" real
+    [ -n "$candidate" ] && [ -d "$candidate" ] || return 1
+    real="$(realpath -e "$candidate" 2>/dev/null)" || return 1
+    [[ "$real" =~ ^/usr(/local)?/lib(/[A-Za-z0-9._+-]+)*/asterisk/modules$ ]] || return 1
+    is_root_owned_safe_mode "$real" || return 1
+    printf '%s\n' "$real"
+}
+
 module_dir() {
-    local d m
-    if [ -r /etc/asterisk/asterisk.conf ]; then
+    local d m safe
+    if [[ -f /etc/asterisk/asterisk.conf && ! -L /etc/asterisk/asterisk.conf && -r /etc/asterisk/asterisk.conf ]] \
+        && is_root_owned_safe_mode /etc/asterisk/asterisk.conf; then
         d="$(sed -n 's/^[[:space:]]*astmoddir[[:space:]]*=>\?[[:space:]]*\([^;[:space:]]*\).*/\1/p' /etc/asterisk/asterisk.conf 2>/dev/null | head -1)"
-        if [ -n "$d" ] && [ -d "$d" ]; then
-            printf '%s\n' "$d"
+        if safe="$(is_safe_module_dir "$d")"; then
+            printf '%s\n' "$safe"
             return 0
         fi
     fi
-    m="$(find /usr/lib /usr/local/lib -name codec_ulaw.so 2>/dev/null | head -1)"
+    m="$(find /usr/lib /usr/local/lib -maxdepth 4 -type f -name codec_ulaw.so 2>/dev/null | head -1)"
     [ -n "$m" ] || return 1
-    dirname "$m"
+    is_safe_module_dir "$(dirname "$m")"
+}
+
+validate_apt_wait() {
+    [[ "$1" =~ ^[0-9]+$ ]] || die "invalid APT_LOCK_WAIT: $1"
+}
+
+git_safe() {
+    GIT_TERMINAL_PROMPT=0 git \
+        -c core.fsmonitor=false \
+        -c core.hooksPath=/dev/null \
+        -c protocol.ext.allow=never \
+        -c protocol.file.allow=never \
+        -c http.sslVersion=tlsv1.2 \
+        "$@"
+}
+
+copy_atomic() {
+    local src="$1" dst="$2" mode="${3:-0644}" dir tmp
+    [[ -f "$src" && ! -L "$src" ]] || die "refusing non-regular source: $src"
+    dir="$(dirname "$dst")"
+    [ ! -L "$dir" ] || die "refusing symlink directory: $dir"
+    tmp="$(mktemp "$dir/.$(basename "$dst").XXXXXX")" || die "mktemp failed for $dst"
+    if ! install -o root -g root -m "$mode" "$src" "$tmp" || ! mv -f -- "$tmp" "$dst"; then
+        rm -f -- "$tmp"
+        die "failed to copy $src to $dst"
+    fi
+}
+
+is_stock_dpkg_module() {
+    local target="$1" rel expected actual md5file="/var/lib/dpkg/info/asterisk-modules.md5sums"
+    [[ -f "$md5file" && ! -L "$md5file" ]] || return 1
+    rel="${target#/}"
+    expected="$(awk -v p="$rel" '$2 == p { print $1; exit }' "$md5file" 2>/dev/null || true)"
+    [[ "$expected" =~ ^[0-9a-f]{32}$ ]] || return 1
+    actual="$(md5sum "$target" 2>/dev/null | awk '{print $1}')"
+    [[ "$actual" == "$expected" ]]
 }
 
 ast_cli() { timeout 10 asterisk -rx "$1" 2>/dev/null; }
@@ -105,7 +161,11 @@ cmd_status() {
     local dir
     dir="$(module_dir)" || { echo "stock"; return 0; }
     if stamp_is_current "$dir"; then
-        echo "installed"
+        if [[ -f "$RELOAD_PENDING_FILE" && ! -L "$RELOAD_PENDING_FILE" ]]; then
+            echo "installed (reload pending)"
+        else
+            echo "installed"
+        fi
     else
         echo "stock"
     fi
@@ -117,6 +177,8 @@ cmd_install() (
     local dir cur_pkg_ver dev_ver orig_ver="" had_existing=0 reload_pending=0 was_loaded=0
     local work="" staged="" backup=""
 
+    validate_apt_wait "$apt_wait"
+    [ ! -L "$LOCK_FILE" ] || die "refusing symlink lock file: $LOCK_FILE"
     exec 9>"$LOCK_FILE" || die "could not open lock file $LOCK_FILE"
     flock -w "$apt_wait" 9 || die "another aipbx-codec-opus operation is running"
 
@@ -125,10 +187,12 @@ cmd_install() (
     if stamp_is_current "$dir"; then
         if ast_cli "core show version" >/dev/null; then
             if load_module; then
-                echo "already installed"
-                return 0
+                if [[ ! -f "$RELOAD_PENDING_FILE" ]]; then
+                    echo "already installed"
+                    return 0
+                fi
             fi
-        else
+        elif [[ ! -f "$RELOAD_PENDING_FILE" ]]; then
             echo "already installed"
             return 0
         fi
@@ -162,11 +226,19 @@ cmd_install() (
     fi
 
     work="$(mktemp -d /tmp/aipbx-opus.XXXXXX)" || die "mktemp failed"
-    trap 'rm -rf -- "$work"; [[ -z "$staged" ]] || rm -f -- "$staged"; [[ -z "$backup" ]] || rm -f -- "$backup"' EXIT
+    trap 'rm -rf -- "$work"; [[ -z "$staged" ]] || rm -f -- "$staged"; [[ -z "$backup" ]] || rm -f -- "$backup"' EXIT INT TERM
 
-    GIT_TERMINAL_PROMPT=0 git clone --quiet "$REPO" "$work/src" || die "git clone $REPO failed"
-    git -C "$work/src" checkout --quiet "$COMMIT" || die "git checkout $COMMIT failed"
-    make -C "$work/src" -s all || die "build failed"
+    git_safe clone --quiet "$REPO" "$work/src" || die "git clone $REPO failed"
+    git_safe -C "$work/src" checkout --quiet "$COMMIT" || die "git checkout $COMMIT failed"
+    if command -v runuser >/dev/null 2>&1 && id -u nobody >/dev/null 2>&1; then
+        chmod 0711 "$work"
+        chown -R nobody "$work/src"
+        chmod 0700 "$work/src"
+        runuser -u nobody -- make -C "$work/src" -s all || die "build failed"
+    else
+        make -C "$work/src" -s all || die "build failed"
+    fi
+    [[ -f "$work/src/$MODULE" && ! -L "$work/src/$MODULE" ]] || die "build did not produce regular $MODULE"
 
     local pkg_label
     pkg_label="$(ast_pkg_ver_or_unknown)"
@@ -176,21 +248,18 @@ cmd_install() (
     if [ -f "$dir/$MODULE" ] && [ ! -L "$dir/$MODULE" ]; then
         had_existing=1
         backup="$(mktemp "$dir/.aipbx-opus-bak.XXXXXX")" || die "could not back up current $MODULE"
-        cp -p -- "$dir/$MODULE" "$backup" || die "could not back up current $MODULE"
+        install -o root -g root -m 0644 "$dir/$MODULE" "$backup" || die "could not back up current $MODULE"
 
-        if [ ! -f "$dir/${MODULE}.orig" ]; then
-            cp -p -- "$dir/$MODULE" "$dir/${MODULE}.orig" || die "failed to back up stock $MODULE"
-            write_atomic "$ORIG_VER_FILE" "$pkg_label"
-        elif [ -n "$orig_ver" ] && [ "$orig_ver" != "$pkg_label" ]; then
-            if ! dpkg --verify asterisk-modules 2>/dev/null | grep -Fq "$dir/$MODULE"; then
-                cp -p -- "$dir/$MODULE" "$dir/${MODULE}.orig" || die "failed to refresh stock $MODULE backup"
+        if [[ ! -f "$dir/${MODULE}.orig" || -L "$dir/${MODULE}.orig" ]]; then
+            if is_stock_dpkg_module "$dir/$MODULE" || [ ! -f "$STAMP_FILE" ]; then
+                copy_atomic "$dir/$MODULE" "$dir/${MODULE}.orig" 0644
+                write_atomic "$ORIG_VER_FILE" "$pkg_label"
             fi
-            write_atomic "$ORIG_VER_FILE" "$pkg_label"
-        elif [ -z "$orig_ver" ]; then
-            if ! dpkg --verify asterisk-modules 2>/dev/null | grep -Fq "$dir/$MODULE"; then
-                cp -p -- "$dir/$MODULE" "$dir/${MODULE}.orig" || die "failed to refresh stock $MODULE backup"
+        elif [ -z "$orig_ver" ] || [ "$orig_ver" != "$pkg_label" ]; then
+            if is_stock_dpkg_module "$dir/$MODULE"; then
+                copy_atomic "$dir/$MODULE" "$dir/${MODULE}.orig" 0644
+                write_atomic "$ORIG_VER_FILE" "$pkg_label"
             fi
-            write_atomic "$ORIG_VER_FILE" "$pkg_label"
         fi
     fi
 
@@ -214,19 +283,23 @@ cmd_install() (
                 if (( was_loaded == 1 )); then
                     ast_cli "module load $MODULE" >/dev/null 2>&1 || true
                 fi
-            elif [ -f "$dir/${MODULE}.orig" ]; then
-                cp -p -- "$dir/${MODULE}.orig" "$dir/$MODULE" || true
+            elif [[ -f "$dir/${MODULE}.orig" && ! -L "$dir/${MODULE}.orig" ]]; then
+                copy_atomic "$dir/${MODULE}.orig" "$dir/$MODULE" 0644
                 ast_cli "module load $MODULE" >/dev/null 2>&1 || true
             fi
             die "installed $MODULE but failed to load it in Asterisk; restored previous module"
         fi
     fi
 
-    write_atomic "$STAMP_FILE" "$(expected_stamp "$dir/$MODULE")"
+    local new_stamp
+    new_stamp="$(expected_stamp "$dir/$MODULE")" || die "failed to hash installed $MODULE"
+    write_atomic "$STAMP_FILE" "$new_stamp"
     if (( reload_pending == 1 )); then
+        write_atomic "$RELOAD_PENDING_FILE" "$new_stamp"
         echo "aipbx-codec-opus: upgraded $MODULE on disk, but active calls kept the previous version loaded; reload or restart Asterisk after calls finish" >&2
         echo "upgraded (reload pending)"
     else
+        rm -f -- "$RELOAD_PENDING_FILE"
         echo "installed"
     fi
 )
@@ -235,21 +308,24 @@ cmd_remove() (
     [ "$(id -u)" -eq 0 ] || die "must be run as root"
     local apt_wait="${APT_LOCK_WAIT:-120}" dir reload_pending=0
 
+    validate_apt_wait "$apt_wait"
+    [ ! -L "$LOCK_FILE" ] || die "refusing symlink lock file: $LOCK_FILE"
     exec 9>"$LOCK_FILE" || die "could not open lock file $LOCK_FILE"
     flock -w "$apt_wait" 9 || die "another aipbx-codec-opus operation is running"
 
     dir="$(module_dir)" || die "could not locate Asterisk module directory"
-    if [ -f "$dir/${MODULE}.orig" ]; then
-        mv -f -- "$dir/${MODULE}.orig" "$dir/$MODULE" || die "failed to restore stock $MODULE"
+    if [[ ! -f "$dir/${MODULE}.orig" || -L "$dir/${MODULE}.orig" ]]; then
+        die "stock backup ${MODULE}.orig not found; reinstall asterisk-modules to restore stock $MODULE"
     fi
-    rm -f -- "$STAMP_FILE" "$ORIG_VER_FILE"
+    mv -f -- "$dir/${MODULE}.orig" "$dir/$MODULE" || die "failed to restore stock $MODULE"
+    rm -f -- "$STAMP_FILE" "$RELOAD_PENDING_FILE" "$ORIG_VER_FILE"
     if ast_cli "core show version" >/dev/null; then
         if module_is_loaded; then
             ast_cli "module unload $MODULE" >/dev/null 2>&1 || true
             if module_is_loaded; then
                 reload_pending=1
-            else
-                ast_cli "module load $MODULE" >/dev/null 2>&1 || true
+            elif ! load_module; then
+                die "restored stock $MODULE on disk, but Asterisk failed to load it"
             fi
         fi
     fi

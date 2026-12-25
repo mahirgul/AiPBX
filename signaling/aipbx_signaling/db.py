@@ -54,8 +54,11 @@ def read_env(path: str = ENV_FILE) -> dict:
 def db_config(env: Optional[dict] = None) -> dict:
     """Connection settings, with the same names the portal uses."""
     env = read_env() if env is None else env
+    raw_port = str(env.get("DB_PORT", "3306")).strip()
+    port = int(raw_port) if raw_port.isdigit() and 1 <= int(raw_port) <= 65535 else 3306
     return {
         "host": env.get("DB_HOST", "localhost"),
+        "port": port,
         "user": env.get("DB_USER", ""),
         "password": env.get("DB_PASS", ""),
         "database": env.get("DB_NAME", "asterisk"),
@@ -78,6 +81,7 @@ class Store:
 
         return pymysql.connect(
             host=self.config["host"],
+            port=int(self.config.get("port", 3306)),
             user=self.config["user"],
             password=self.config["password"],
             database=self.config["database"],
@@ -185,18 +189,24 @@ class Store:
         return DEFAULT_RETENTION_DAYS
 
     def prune(self, days: Optional[int] = None) -> int:
-        """Drops events older than the retention window. Returns rows deleted."""
+        """Drops events older than the retention window in bounded batches. Returns rows deleted."""
         days = self.retention_days() if days is None else days
+        total_deleted = 0
         try:
             conn = self.connection()
-            with conn.cursor() as cur:
-                cur.execute(
-                    "DELETE FROM pbx_signaling_events "
-                    "WHERE ts < (NOW() - INTERVAL %s DAY)", (days,))
-                deleted = cur.rowcount
-            conn.commit()
-            return max(deleted, 0)
+            for _ in range(200):
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "DELETE FROM pbx_signaling_events "
+                        "WHERE ts < (NOW() - INTERVAL %s DAY) "
+                        "ORDER BY id ASC LIMIT 5000", (days,))
+                    deleted = max(cur.rowcount, 0)
+                conn.commit()
+                total_deleted += deleted
+                if deleted < 5000:
+                    break
+            return total_deleted
         except Exception as exc:  # noqa: BLE001
             self.last_error = str(exc)[:200]
             self._close()
-            return 0
+            return total_deleted

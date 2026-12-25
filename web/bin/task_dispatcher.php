@@ -14,6 +14,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 require_once dirname(__DIR__) . '/config.php';
+require_once dirname(__DIR__) . '/src/sync/SyncTimeConditions.php';
 require_once dirname(__DIR__) . '/src/services/ScheduledTaskService.php';
 require_once dirname(__DIR__) . '/src/services/ScheduledTaskRunner.php';
 require_once dirname(__DIR__) . '/src/services/CronScheduleHelper.php';

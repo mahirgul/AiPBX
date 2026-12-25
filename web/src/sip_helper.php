@@ -35,12 +35,29 @@ class SIPHelper {
      */
     public static function setSettings($id, array $pairs, $flags = 0) {
         $db = getDB();
-        $stmt = $db->prepare("INSERT INTO sip (id, keyword, data, flags) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE data = VALUES(data), flags = VALUES(flags)");
-        foreach ($pairs as $key => $val) {
-            if ($val === null) continue;
-            $stmt->execute([$id, (string)$key, (string)$val, (int)$flags]);
+        $startedTx = !$db->inTransaction();
+        if ($startedTx) {
+            $db->beginTransaction();
         }
-        return true;
+        try {
+            $stmt = $db->prepare("INSERT INTO sip (id, keyword, data, flags) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE data = VALUES(data), flags = VALUES(flags)");
+            foreach ($pairs as $key => $val) {
+                if ($val === null) continue;
+                $stmt->execute([$id, (string)$key, (string)$val, (int)$flags]);
+            }
+            if ($startedTx) {
+                $db->commit();
+            }
+            return true;
+        } catch (\Throwable $e) {
+            if ($startedTx) {
+                try {
+                    $db->rollBack();
+                } catch (\Throwable $_) {
+                }
+            }
+            throw $e;
+        }
     }
 
     /**
@@ -65,23 +82,40 @@ class SIPHelper {
     public static function deleteKeys($id, array $keys) {
         if (empty($keys)) return true;
         $db = getDB();
-        $stmt = $db->prepare("DELETE FROM sip WHERE id = ? AND keyword = ?");
-        foreach ($keys as $k) {
-            $stmt->execute([$id, (string) $k]);
+        $startedTx = !$db->inTransaction();
+        if ($startedTx) {
+            $db->beginTransaction();
         }
-        return true;
+        try {
+            $stmt = $db->prepare("DELETE FROM sip WHERE id = ? AND keyword = ?");
+            foreach ($keys as $k) {
+                $stmt->execute([$id, (string) $k]);
+            }
+            if ($startedTx) {
+                $db->commit();
+            }
+            return true;
+        } catch (\Throwable $e) {
+            if ($startedTx) {
+                try {
+                    $db->rollBack();
+                } catch (\Throwable $_) {
+                }
+            }
+            throw $e;
+        }
     }
 
     /**
      * Generate cryptographically secure random SIP authentication password
      */
     public static function generateStrongSIPPassword($length = 16) {
-        $bytes = random_bytes($length);
+        $length = max(1, (int) $length);
         $chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*_-';
         $password = '';
         $max = strlen($chars) - 1;
         for ($i = 0; $i < $length; $i++) {
-            $password .= $chars[ord($bytes[$i]) % ($max + 1)];
+            $password .= $chars[random_int(0, $max)];
         }
         return $password;
     }
@@ -230,8 +264,26 @@ class SIPHelper {
             'auth_username', 'auth_password',
             'registration_enabled', 'registration_expiration', 'registration_retry_interval',
         ];
-        self::deleteKeys($t_name, array_values(array_diff($conditional_fields, array_keys($defaults))));
-
-        return self::setSettings($t_name, $defaults);
+        $db = getDB();
+        $startedTx = !$db->inTransaction();
+        if ($startedTx) {
+            $db->beginTransaction();
+        }
+        try {
+            self::deleteKeys($t_name, array_values(array_diff($conditional_fields, array_keys($defaults))));
+            $ok = self::setSettings($t_name, $defaults);
+            if ($startedTx) {
+                $db->commit();
+            }
+            return $ok;
+        } catch (\Throwable $e) {
+            if ($startedTx) {
+                try {
+                    $db->rollBack();
+                } catch (\Throwable $_) {
+                }
+            }
+            throw $e;
+        }
     }
 }

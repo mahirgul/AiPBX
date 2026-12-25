@@ -7,7 +7,7 @@
 require_once __DIR__ . '/db_helper.php';
 require_once __DIR__ . '/file_helper.php';
 require_once __DIR__ . '/asterisk_helper.php';
-require_once __DIR__ . '/asterisk_sync.php';
+require_once __DIR__ . '/pending_sync.php';
 
 class PBXHelper {
     /**
@@ -183,7 +183,7 @@ function getConferencePrefix(): string {
     try {
         $code = DBHelper::fetchColumn("SELECT code FROM pbx_feature_codes WHERE feature_key = 'conference_join' AND is_active = 1 LIMIT 1");
         if (!empty($code)) {
-            $cleaned = rtrim(ltrim((string)$code, '_'), '.X');
+            $cleaned = (string) preg_replace('/[^0-9*#]/', '', rtrim(ltrim((string) $code, '_'), '.X'));
             if ($cleaned !== '') {
                 $cached = $cleaned;
                 return $cached;
@@ -221,9 +221,15 @@ function cleanGeolocationUri(string $uri): ?string {
  * Used by browser participants joining a conference via /meet/{token}.
  */
 function getMeetingGuestSipSecret(): string {
-    $seed = (defined('TURN_SECRET') && TURN_SECRET !== '')
-        ? (string)TURN_SECRET
-        : (defined('DB_PASS') ? (string)DB_PASS : 'aipbx-meeting-guest');
+    $seed = '';
+    if (defined('TURN_SECRET') && (string) TURN_SECRET !== '') {
+        $seed = (string) TURN_SECRET;
+    } elseif (defined('DB_PASS') && (string) DB_PASS !== '') {
+        $seed = (string) DB_PASS;
+    }
+    if ($seed === '') {
+        throw new \RuntimeException('TURN_SECRET or DB_PASS must be configured to derive meeting-guest SIP secret.');
+    }
     return substr(hash_hmac('sha256', 'aipbx-webrtc-meeting-guest-v1', $seed), 0, 32);
 }
 
