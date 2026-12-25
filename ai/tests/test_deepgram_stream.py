@@ -83,12 +83,7 @@ class DeepgramStreamTest(unittest.TestCase):
         t = threading.Thread(target=serve, daemon=True)
         t.start()
 
-        class _FakeCtx:
-            def wrap_socket(self, s, server_hostname=None):
-                return s
-
-        with patch("socket.create_connection", return_value=client_sock), \
-             patch("ssl.create_default_context", return_value=_FakeCtx()):
+        with patch("aipbx_ai.net.connect_pinned", return_value=(client_sock, None, 443, 0.0)):
             dg = DeepgramStream("dg-secret-key", lang="tr", sample_rate=8000)
             dg.connect()
             dg.send_audio(b"\x01\x02" * 160)
@@ -112,12 +107,7 @@ class DeepgramStreamTest(unittest.TestCase):
         t = threading.Thread(target=serve, daemon=True)
         t.start()
 
-        class _FakeCtx:
-            def wrap_socket(self, s, server_hostname=None):
-                return s
-
-        with patch("socket.create_connection", return_value=client_sock), \
-             patch("ssl.create_default_context", return_value=_FakeCtx()):
+        with patch("aipbx_ai.net.connect_pinned", return_value=(client_sock, None, 443, 0.0)):
             dg = DeepgramStream("bad-key")
             with self.assertRaises(ConnectionError):
                 dg.connect()
@@ -155,12 +145,7 @@ class DeepgramStreamTest(unittest.TestCase):
         t = threading.Thread(target=serve, daemon=True)
         t.start()
 
-        class _FakeCtx:
-            def wrap_socket(self, s, server_hostname=None):
-                return s
-
-        with patch("socket.create_connection", return_value=client_sock), \
-             patch("ssl.create_default_context", return_value=_FakeCtx()):
+        with patch("aipbx_ai.net.connect_pinned", return_value=(client_sock, None, 443, 0.0)):
             dg = DeepgramStream("dg-secret-key", lang="tr", sample_rate=8000)
             dg.connect()
             dg.send_audio(b"\x01\x02" * 160)
@@ -217,12 +202,7 @@ class DeepgramStreamTest(unittest.TestCase):
         t = threading.Thread(target=serve, daemon=True)
         t.start()
 
-        class _FakeCtx:
-            def wrap_socket(self, s, server_hostname=None):
-                return s
-
-        with patch("socket.create_connection", return_value=client_sock), \
-             patch("ssl.create_default_context", return_value=_FakeCtx()):
+        with patch("aipbx_ai.net.connect_pinned", return_value=(client_sock, None, 443, 0.0)):
             dg = DeepgramStream("dg-secret-key", lang="tr", sample_rate=8000)
             dg.connect()
             self.assertFalse(dg.speech_final_ready())

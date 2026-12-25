@@ -14,8 +14,9 @@ import gc
 import hashlib
 import os
 import shutil
-import urllib.request
 from pathlib import Path
+
+from . import hf
 
 RELEASE = "https://github.com/mahirgul/AiPBX/releases/download/models-ema-lightning-1/"
 FILES = {
@@ -64,12 +65,14 @@ class EmaLightningBackend:
         return not self.installed() and (self.data_dir / LEGACY_REPO_DIR).exists()
 
     def _remove_legacy(self):
-        for sub in ("hf", "cache"):
-            shutil.rmtree(self.data_dir / sub, ignore_errors=True)
+        # Only remove the legacy PyTorch HF cache; never wipe data_dir/cache
+        # where custom.py stores piper-voices.json.
+        shutil.rmtree(self.data_dir / "hf", ignore_errors=True)
 
     def download(self, progress):
         self.dir.mkdir(parents=True, exist_ok=True)
         total = max(1, self.spec.download_mb * 1024 * 1024)
+        max_file_bytes = max(64 * 1024 * 1024, self.spec.download_mb * 2 * 1024 * 1024)
         done = 0
         for name, sha in (*FILES.items(), *LICENSE_FILES.items()):
             target = self.dir / name
@@ -77,13 +80,14 @@ class EmaLightningBackend:
                 done += target.stat().st_size
                 continue
             part = self.dir / (name + ".part")
-            req = urllib.request.Request(RELEASE + name, headers={"User-Agent": "aipbx-ai"})
             try:
-                with urllib.request.urlopen(req, timeout=60) as resp, open(part, "wb") as out:
-                    while block := resp.read(1 << 16):
-                        out.write(block)
-                        done += len(block)
-                        progress(min(99, 100 * done // total))
+                def _step(n):
+                    nonlocal done
+                    done += n
+                    progress(min(99, 100 * done // total))
+
+                with hf.open_github_download(RELEASE + name) as resp:
+                    hf.stream_to_file(resp, part, max_bytes=max_file_bytes, on_chunk=_step)
                 got = _sha256(part)
                 if got != sha:
                     raise RuntimeError(f"{name}: checksum mismatch ({got[:12]}…), not loaded")

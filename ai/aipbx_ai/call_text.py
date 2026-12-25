@@ -18,6 +18,7 @@ log = logging.getLogger("aipbx_ai.calls")
 
 
 DIALPLAN_KEY_MSG = b"aipbx-dialplan"
+PBX_TOOLS_KEY_MSG = b"aipbx-pbx-tools"
 
 
 MAX_TEXT = 2000
@@ -78,6 +79,12 @@ def dialplan_key(token):
     """The key the dialplan sends: hex HMAC-SHA256(token, b"aipbx-dialplan")."""
     token = token.encode() if isinstance(token, str) else bytes(token)
     return hmac.new(token, DIALPLAN_KEY_MSG, hashlib.sha256).hexdigest()
+
+
+def pbx_tools_key(token):
+    """Dedicated key for internal PBX tool execution (distinct from asterisk-readable dialplan key)."""
+    token = token.encode() if isinstance(token, str) else bytes(token)
+    return hmac.new(token, PBX_TOOLS_KEY_MSG, hashlib.sha256).hexdigest()
 
 
 class Refused(Exception):
@@ -164,7 +171,13 @@ def lookup_url(url, caller, did, app, query=None):
 
     def _sub_path(match):
         val = _resolve(match.group(1))
-        return match.group(0) if val is None else urllib.parse.quote(val, safe="")
+        if val is None:
+            return match.group(0)
+        # Prevent RFC 3986 dot-segment collapse ("." or "..") inside URL paths.
+        encoded = urllib.parse.quote(val, safe="")
+        if encoded in (".", ".."):
+            encoded = encoded.replace(".", "%2E")
+        return encoded
 
     def _sub_query(match):
         val = _resolve(match.group(1))
@@ -197,7 +210,8 @@ def fetch_values(url, timeout=LOOKUP_TIMEOUT):
                 max_bytes=LOOKUP_MAX_BYTES,
                 allow_private=ALLOW_PRIVATE_LOOKUP,
                 allow_loopback=ALLOW_PRIVATE_LOOKUP,
-                allow_cleartext=True,
+                allow_cleartext=ALLOW_PRIVATE_LOOKUP,
+                allow_public_cleartext=False,
             )
             data = json.loads(raw.decode("utf-8"))
             if not isinstance(data, dict):

@@ -71,3 +71,24 @@ PortalHooks::on('asterisk.pjsip_pre_reload', 'advanced_pjsip', static function (
         refreshAdvancedPjsipOverlay();
     }
 });
+
+PortalHooks::on('dialplan.isolated_general_sync', 'pbx_tool_dialplan', static function (array $payload): void {
+    if (getenv('AIPBX_NO_ASTERISK') === '1') {
+        return;
+    }
+    $file = __DIR__ . '/sync/SyncGeneralDialplan.php';
+    if (!function_exists('applyIsolatedGeneralDialplanChange') && is_file($file)) {
+        require_once $file;
+    }
+    if (function_exists('applyIsolatedGeneralDialplanChange')) {
+        $applied = applyIsolatedGeneralDialplanChange(
+            (int) ($payload['pending_id'] ?? 0),
+            (int) ($payload['revision'] ?? 0),
+            (int) ($payload['user_id'] ?? 0),
+            (string) ($payload['source'] ?? 'AI Tool')
+        );
+        if ($applied && !empty($payload['refresh_lamps']) && class_exists('LampService')) {
+            LampService::refresh();
+        }
+    }
+});

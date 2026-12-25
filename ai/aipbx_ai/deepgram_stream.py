@@ -9,14 +9,12 @@ import base64
 import json
 import logging
 import os
-import socket
-import ssl
 import struct
 import threading
 import time
 import urllib.parse
 
-from . import langs
+from . import langs, net
 from .ws_reader import LockedSocket, WS_GUID as _WS_GUID, WebSocketReader, ws_frame as _ws_frame
 
 log = logging.getLogger("aipbx_ai.deepgram_stream")
@@ -36,6 +34,8 @@ class DeepgramStream:
                  sample_rate: int = 8000, connect_timeout: float = 2.0, keyterms=(),
                  endpointing_ms: int | None = None, end_of_turn: str = "fixed"):
         self.api_key = api_key.strip()
+        if any(c in self.api_key for c in "\r\n\x00"):
+            raise ValueError("Deepgram api_key contains invalid control characters")
         self.keyterms = list(keyterms or ())
         raw_lang = (lang or "tr").strip().replace("_", "-")
         low_lang = raw_lang.lower()
@@ -79,13 +79,14 @@ class DeepgramStream:
         }, doseq=True)
         ws_key = base64.b64encode(os.urandom(16)).decode("ascii")
 
-        raw_sock = socket.create_connection(("api.deepgram.com", 443), timeout=self.connect_timeout)
-        try:
-            ctx = ssl.create_default_context()
-            sock = ctx.wrap_socket(raw_sock, server_hostname="api.deepgram.com")
-        except BaseException:
-            raw_sock.close()
-            raise
+        sock, _, _, _ = net.connect_pinned(
+            "https://api.deepgram.com:443",
+            schemes=("https",),
+            allow_cleartext=False,
+            allow_private=False,
+            allow_loopback=False,
+            timeout=self.connect_timeout,
+        )
 
         req = (
             f"GET /v1/listen?{qs} HTTP/1.1\r\n"

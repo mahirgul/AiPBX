@@ -99,7 +99,10 @@ def _start_ari_if_configured(audiosocket_port: int, calls=None):
         mgr.on_dtmf = calls.digit_from_ari
         mgr.on_error = calls.note
         nav = OutboundNavigator(mgr, calls)
-        mgr.outbound_navigator = nav
+        mgr.register_stasis_handler("outbound_nav", nav.on_ari_event)
+        mgr.register_stasis_handler("outbound_bridge", nav.on_ari_event)
+        mgr.add_event_listener(nav.on_ari_event)
+        mgr.add_stale_listener(nav.cleanup_stale)
         calls.outbound_navigator = nav
     return AriRunner(base_url, username, password, mgr).start()
 

@@ -24,6 +24,7 @@ import re
 import shutil
 import subprocess
 import threading
+import time
 import unicodedata
 
 from ..device import onnx_providers
@@ -112,7 +113,13 @@ class Phonemized:
         return len(self.ids)
 
 
+_PUA_RE = re.compile(r"[\ue000-\uf8ff]")
+_MAX_ESPEAK_MANY_FALLBACK = 64
+_MAX_ESPEAK_MANY_SECONDS = 30.0
+
+
 def normalize_text(text):
+    text = _PUA_RE.sub(" ", text)
     text = unicodedata.normalize("NFKC", text).translate(_QUOTES)
     text = re.sub(r"\.{3,}", "…", text)
     text = re.sub(r"-{2,}|\s-\s", "—", text)
@@ -199,7 +206,17 @@ def espeak_ipa_many(pieces):
         for idx, line in zip(non_empty, lines):
             out[idx] = line.replace("??", "ʊɐ").replace("ʏ", "y")
         return out
-    return [espeak_ipa(p) if p else "" for p in cleaned]
+    out = [""] * len(cleaned)
+    deadline = time.monotonic() + _MAX_ESPEAK_MANY_SECONDS
+    calls = 0
+    for idx, piece in enumerate(cleaned):
+        if not piece:
+            continue
+        if calls >= _MAX_ESPEAK_MANY_FALLBACK or time.monotonic() > deadline:
+            break
+        out[idx] = espeak_ipa(piece)
+        calls += 1
+    return out
 
 
 @functools.lru_cache(maxsize=4096)
@@ -329,6 +346,7 @@ def phonemize_de(text, ipa_many=None, word_ipa=None):
     """German rev-3 phonemization returning `Phonemized` (ids, stress, symbols)."""
     if not isinstance(text, str) or not text.strip():
         raise ValueError("text must not be empty")
+    text = _PUA_RE.sub(" ", text)
     _, cleaned = expressive_de.extract_style(text)
     marked, paras = expressive_de.extract_paralinguistic_placeholders(cleaned)
     if not paras:

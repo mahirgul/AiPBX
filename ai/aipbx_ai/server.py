@@ -14,6 +14,7 @@ import logging
 import os
 import platform
 import re
+import threading
 import urllib.parse
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -74,6 +75,7 @@ class ApiError(Exception):
 class AiServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+    max_concurrent_requests = 64
 
     def __init__(self, address, token, manager, catalog=None, calls=None):
         if not token:
@@ -83,7 +85,25 @@ class AiServer(ThreadingHTTPServer):
         self.catalog = catalog
         self.calls = calls if calls is not None else CallRegistry(manager, self.token)
         self.cpu = sysinfo.CpuMeter()
+        self._req_slots = threading.BoundedSemaphore(self.max_concurrent_requests)
         super().__init__(address, Handler)
+
+    def process_request(self, request, client_address):
+        if not self._req_slots.acquire(blocking=False):
+            log.warning("HTTP server at max concurrency (%d), closing connection", self.max_concurrent_requests)
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self._req_slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._req_slots.release()
 
 
 def _redact_key(text):
@@ -148,6 +168,7 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(HTTPStatus.BAD_REQUEST, "invalid Content-Length")
         n = int(length)
         if n > limit:
+            self.close_connection = True
             raise ApiError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "request body too large")
         if n == 0:
             return {}
@@ -250,14 +271,14 @@ class Handler(BaseHTTPRequestHandler):
                 self._authorize()
                 raise ApiError(HTTPStatus.METHOD_NOT_ALLOWED, "method not allowed")
             if method == "POST" and path == "/v1/ari/dtmf":
-                self._authorize_or_key()
+                self._authorize()
                 return self._ari_dtmf(self._body())
             if method == "POST" and path == "/v1/outbound/navigate":
-                self._authorize_or_key()
+                self._authorize()
                 return self._outbound_navigate(self._body())
             out_job = _OUTBOUND_JOB.match(path)
             if out_job and method == "GET":
-                self._authorize_or_key()
+                self._authorize()
                 return self._outbound_status(out_job.group(1))
             self._authorize()
             if method == "POST" and path == "/v1/gateway/execute":
@@ -511,6 +532,10 @@ class Handler(BaseHTTPRequestHandler):
             app_id = int(body.get("app_id") or 0)
         except (ValueError, TypeError):
             raise ApiError(HTTPStatus.BAD_REQUEST, "invalid app_id") from None
+        try:
+            perm_grp = int(body.get("permission_group_id") or 0)
+        except (ValueError, TypeError):
+            raise ApiError(HTTPStatus.BAD_REQUEST, "invalid permission_group_id") from None
         res = nav.start_navigation(
             target_number=str(body.get("target_number") or ""),
             requester_ext=str(body.get("requester_ext") or ""),
@@ -519,6 +544,8 @@ class Handler(BaseHTTPRequestHandler):
             app_id=app_id,
             caller_call_uuid=str(body.get("call_uuid") or ""),
             mode=str(body.get("mode") or "callback"),
+            outbound_context=str(body.get("outbound_context") or "from-internal-pbx"),
+            permission_group_id=perm_grp,
         )
         if not res.get("ok"):
             raise ApiError(HTTPStatus.BAD_REQUEST, str(res.get("error") or "invalid request"))

@@ -2,10 +2,12 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/../LocalAiService.php';
 require_once __DIR__ . '/../PhonebookService.php';
 require_once __DIR__ . '/../MailTemplateService.php';
 require_once __DIR__ . '/../VoicemailService.php';
 require_once __DIR__ . '/../PrivacyService.php';
+require_once __DIR__ . '/../../core/PortalHooks.php';
 require_once __DIR__ . '/../../queue_helper.php';
 require_once __DIR__ . '/../../repositories/MyPhoneRepository.php';
 require_once __DIR__ . '/ReminderService.php';
@@ -308,9 +310,9 @@ final class PbxToolRegistry
             ],
             [
                 'name' => 'dial_and_navigate',
-                'description' => 'Dial an external or internal phone number, wait for answer, listen to any IVR/greeting, automatically press a sub-extension or menu digits via DTMF, and connect/transfer to the requester.',
+                'description' => 'Dial an external or internal phone number, wait for answer, listen to any IVR/greeting, automatically press a sub-extension or menu digits via DTMF, and connect/transfer to the requester (requires caller confirmation).',
                 'kind' => 'action',
-                'confirm' => false,
+                'confirm' => true,
                 'permission' => 'everyone',
                 'parameters' => [
                     'type' => 'object',
@@ -320,12 +322,13 @@ final class PbxToolRegistry
                         'target_dtmf' => ['type' => 'string', 'description' => 'Known sub-extension or DTMF sequence (e.g. 1000) to dial once answered'],
                         'goal' => ['type' => 'string', 'description' => 'Target department or person goal for IVR navigation (e.g. müşteri temsilcisi)'],
                         'mode' => ['type' => 'string', 'enum' => ['wait', 'callback'], 'description' => 'wait bridges immediately if requester stays on line; callback rings requester when representative answers'],
+                        'confirmed' => ['type' => 'boolean', 'description' => 'True only after the caller verbally confirmed'],
                     ],
-                    'required' => ['target_number'],
+                    'required' => ['target_number', 'confirmed'],
                 ],
                 'input_examples' => [
-                    ['target_number' => '5550100', 'target_dtmf' => '1000', 'mode' => 'wait'],
-                    ['target_number' => '5550199', 'goal' => 'customer support', 'mode' => 'callback'],
+                    ['target_number' => '5550100', 'target_dtmf' => '1000', 'mode' => 'wait', 'confirmed' => true],
+                    ['target_number' => '5550199', 'goal' => 'customer support', 'mode' => 'callback', 'confirmed' => true],
                 ],
             ],
             [
@@ -447,9 +450,6 @@ final class PbxToolRegistry
         if ($def === null) {
             return ['ok' => false, 'kind' => 'lookup', 'text' => 'Unknown tool'];
         }
-        if (!empty($def['confirm']) && filter_var($args['confirmed'] ?? false, FILTER_VALIDATE_BOOLEAN) !== true) {
-            return ['ok' => false, 'kind' => (string) $def['kind'], 'text' => 'Caller confirmation required before running this tool.'];
-        }
         $authExt = (string) preg_replace('/[^0-9]/', '', (string) ($context['auth_ext'] ?? ''));
         if (($def['permission'] ?? '') === 'self') {
             if ($authExt === '') {
@@ -467,6 +467,9 @@ final class PbxToolRegistry
             if ($reqExt !== '' && $reqExt !== $authExt) {
                 return ['ok' => false, 'kind' => (string) $def['kind'], 'text' => 'Permission denied: you can only manage your own extension.'];
             }
+        }
+        if (!empty($def['confirm']) && filter_var($args['confirmed'] ?? false, FILTER_VALIDATE_BOOLEAN) !== true) {
+            return ['ok' => false, 'kind' => (string) $def['kind'], 'text' => 'Caller confirmation required before running this tool.'];
         }
 
         return match ($name) {
@@ -534,29 +537,60 @@ final class PbxToolRegistry
         return trim((string) ($context['caller_id'] ?? ''));
     }
 
+    /**
+     * Rejects anonymous/unknown/withheld/all-zero/too-short CallerIDs so unauthenticated callers
+     * cannot list, book under, or cancel other anonymous callers' appointments.
+     */
+    private static function verifiedCallablePhone(string $raw): string
+    {
+        $trimmed = trim($raw);
+        if ($trimmed === '') {
+            return '';
+        }
+        $low = strtolower($trimmed);
+        if (in_array($low, ['anonymous', 'unknown', 'restricted', 'private', 'unavailable', 'withheld', 'asterisk', 's'], true)) {
+            return '';
+        }
+        $digits = preg_replace('/[^0-9]/', '', $trimmed) ?? '';
+        if (strlen($digits) < 6 || strlen($digits) > 20 || trim($digits, '0') === '') {
+            return '';
+        }
+        return str_starts_with($trimmed, '+') ? ('+' . $digits) : $digits;
+    }
+
     /** @return array{ok: bool, kind: string, text: string} */
     private static function execAppointmentBook(array $args, array $context, string $authExt = ''): array
     {
         if (empty($args['confirmed'])) {
             return ['ok' => false, 'kind' => 'action', 'text' => 'Caller confirmation is required before booking an appointment.'];
         }
-        $callerPhone = self::resolveCallerPhone($context);
-        // External callers must bind to their verified caller phone when present so they cannot spoof another customer.
-        if ($authExt === '' && $callerPhone !== '') {
-            $phone = $callerPhone;
+        $rawCallerPhone = self::resolveCallerPhone($context);
+        $duration = (int) ($args['duration_minutes'] ?? 30);
+        if ($authExt === '') {
+            $phone = self::verifiedCallablePhone($rawCallerPhone);
+            if ($phone === '') {
+                return ['ok' => false, 'kind' => 'action', 'text' => 'Permission denied: a valid caller phone number is required to book an appointment.'];
+            }
+            $duration = max(5, min(60, $duration));
+            if (count(AppointmentService::listUpcoming('', $phone, 4)) >= 3) {
+                return ['ok' => false, 'kind' => 'action', 'text' => 'Maximum active upcoming appointments reached for this phone number.'];
+            }
         } else {
             $phone = trim((string) ($args['customer_phone'] ?? ''));
             if ($phone === '') {
-                $phone = $callerPhone;
+                $phone = $rawCallerPhone;
             }
         }
-        $assignedExt = $authExt !== '' ? $authExt : (string) ($args['assigned_extension'] ?? '');
+        $assignedExt = $authExt !== '' ? $authExt : trim((string) ($args['assigned_extension'] ?? ''));
+        if ($assignedExt !== '' && !preg_match('/^[0-9]{2,10}$/D', $assignedExt)) {
+            return ['ok' => false, 'kind' => 'action', 'text' => 'Invalid assigned extension.'];
+        }
         $res = AppointmentService::book([
             'title' => (string) ($args['title'] ?? ''),
             'customer_name' => (string) ($args['customer_name'] ?? ''),
             'customer_phone' => $phone,
             'starts_at' => (string) ($args['starts_at'] ?? ''),
-            'duration_minutes' => (int) ($args['duration_minutes'] ?? 30),
+            'duration_minutes' => $duration,
             'assigned_extension' => $assignedExt,
             'notes' => (string) ($args['notes'] ?? ''),
             'source' => 'ai_voice',
@@ -575,8 +609,9 @@ final class PbxToolRegistry
     /** @return array{ok: bool, kind: string, text: string} */
     private static function execAppointmentList(array $args, array $context, string $authExt = ''): array
     {
-        $callerPhone = self::resolveCallerPhone($context);
+        $rawCallerPhone = self::resolveCallerPhone($context);
         if ($authExt === '') {
+            $callerPhone = self::verifiedCallablePhone($rawCallerPhone);
             if ($callerPhone === '') {
                 return ['ok' => false, 'kind' => 'lookup', 'text' => 'Permission denied: verified caller identity is required to list appointments.'];
             }
@@ -607,7 +642,8 @@ final class PbxToolRegistry
         if (empty($args['confirmed'])) {
             return ['ok' => false, 'kind' => 'action', 'text' => 'Caller confirmation is required before cancelling an appointment.'];
         }
-        $callerPhone = self::resolveCallerPhone($context);
+        $rawCallerPhone = self::resolveCallerPhone($context);
+        $callerPhone = $authExt === '' ? self::verifiedCallablePhone($rawCallerPhone) : '';
         if ($authExt === '' && $callerPhone === '') {
             return ['ok' => false, 'kind' => 'action', 'text' => 'Permission denied: verified caller identity is required to cancel an appointment.'];
         }
@@ -736,41 +772,27 @@ final class PbxToolRegistry
     /** @return array{ok: bool, kind: string, text: string, action?: array<string, mixed>} */
     private static function execTransferCall(string $target, string $announce): array
     {
-        $clean = (string) preg_replace('/[^0-9A-Za-z_-]/', '', $target);
-        if ($clean === '') {
+        $clean = (string) preg_replace('/[^0-9]/', '', $target);
+        if ($clean === '' || strlen($clean) > 10) {
             return ['ok' => false, 'kind' => 'action', 'text' => 'Invalid transfer target.'];
         }
-        $st = getDB()->prepare('SELECT extension, full_name FROM sys_users WHERE is_active = 1 AND extension = ? LIMIT 1');
+        $st = getDB()->prepare('SELECT extension, full_name FROM sys_users WHERE is_active = 1 AND is_device = 0 AND extension = ? LIMIT 1');
         $st->execute([$clean]);
         $u = $st->fetch(PDO::FETCH_ASSOC);
-        if ($u) {
-            return [
-                'ok' => true,
-                'kind' => 'action',
-                'text' => "Transferring to {$u['full_name']} ({$clean}).",
-                'action' => [
-                    'type' => 'transfer',
-                    'target' => $clean,
-                    'route_id' => 'ext:' . $clean,
-                    'endpoint' => 'PJSIP/' . $clean . '-sip',
-                    'announce' => mb_substr($announce, 0, 200),
-                ],
-            ];
-        }
-        $action = [
-            'type' => 'transfer',
-            'target' => $clean,
-            'endpoint' => '',
-            'announce' => mb_substr($announce, 0, 200),
-        ];
-        if (ctype_digit($clean)) {
-            $action['route_id'] = 'ext:' . $clean;
+        if (!$u) {
+            return ['ok' => false, 'kind' => 'action', 'text' => "Extension {$clean} not found or inactive."];
         }
         return [
             'ok' => true,
             'kind' => 'action',
-            'text' => "Transferring to {$clean}.",
-            'action' => $action,
+            'text' => "Transferring to {$u['full_name']} ({$clean}).",
+            'action' => [
+                'type' => 'transfer',
+                'target' => $clean,
+                'route_id' => 'ext:' . $clean,
+                'endpoint' => 'PJSIP/' . $clean . '-sip',
+                'announce' => mb_substr($announce, 0, 200),
+            ],
         ];
     }
 
@@ -1015,15 +1037,13 @@ final class PbxToolRegistry
         if (getenv('AIPBX_NO_ASTERISK') === '1') {
             return;
         }
-        try {
-            require_once __DIR__ . '/../../sync/SyncGeneralDialplan.php';
-            $applied = applyIsolatedGeneralDialplanChange($pendingId, $revision, $userId, 'AI Tool');
-            if ($applied && $refreshAllLamps) {
-                LampService::refresh();
-            }
-        } catch (\Throwable $e) {
-            error_log('AI Tool dialplan sync: ' . $e->getMessage());
-        }
+        PortalHooks::emit('dialplan.isolated_general_sync', [
+            'pending_id' => $pendingId,
+            'revision' => $revision,
+            'user_id' => $userId,
+            'source' => 'AI Tool',
+            'refresh_lamps' => $refreshAllLamps,
+        ]);
     }
 
     /** @return array{ok: bool, kind: string, text: string} */
@@ -1139,20 +1159,41 @@ final class PbxToolRegistry
      */
     private static function execDialAndNavigate(array $args, array $context): array
     {
-        $target = (string) preg_replace('/[^0-9+*#]/', '', (string) ($args['target_number'] ?? ''));
-        if (strlen($target) < 2 || strlen($target) > 24) {
+        $rawTarget = trim((string) ($args['target_number'] ?? ''));
+        if (strpbrk($rawTarget, '*#') !== false) {
+            return ['ok' => false, 'kind' => 'action', 'text' => 'Invalid target_number.'];
+        }
+        $plus = str_starts_with($rawTarget, '+') ? '+' : '';
+        $digits = (string) preg_replace('/[^0-9]/', '', $rawTarget);
+        $target = $plus . $digits;
+        if (strlen($digits) < 2 || strlen($digits) > 20) {
             return ['ok' => false, 'kind' => 'action', 'text' => 'Invalid target_number.'];
         }
         $requesterExt = (string) preg_replace('/[^0-9]/', '', (string) ($args['requester_ext'] ?? ($context['auth_ext'] ?? '')));
         if ($requesterExt === '' || strlen($requesterExt) > 10) {
             return ['ok' => false, 'kind' => 'action', 'text' => 'Valid requester_ext is required to transfer or call back.'];
         }
+        $st = getDB()->prepare(
+            'SELECT outbound_group, permission_group_id FROM sys_users
+             WHERE extension = ? AND is_active = 1 AND is_device = 0 LIMIT 1'
+        );
+        $st->execute([$requesterExt]);
+        $reqUser = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$reqUser) {
+            return ['ok' => false, 'kind' => 'action', 'text' => 'Requester extension not found or inactive.'];
+        }
+        $outGroup = max(1, (int) ($reqUser['outbound_group'] ?? 1));
+        $outboundContext = $outGroup > 1 ? "from-internal-g{$outGroup}" : 'from-internal-pbx';
+        $permGroupId = max(0, (int) ($reqUser['permission_group_id'] ?? 0));
+
         $targetDtmf = (string) preg_replace('/[^0-9*#ABCDwW,]/', '', (string) ($args['target_dtmf'] ?? ''));
         $goal = trim(mb_substr((string) ($args['goal'] ?? ''), 0, 200));
         $mode = in_array((string) ($args['mode'] ?? ''), ['wait', 'callback'], true) ? (string) $args['mode'] : 'callback';
         $payload = [
             'target_number' => $target,
             'requester_ext' => $requesterExt,
+            'outbound_context' => $outboundContext,
+            'permission_group_id' => $permGroupId,
             'target_dtmf' => $targetDtmf,
             'goal' => $goal,
             'mode' => $mode,
@@ -1174,33 +1215,6 @@ final class PbxToolRegistry
      */
     private static function postLocalAiService(string $path, array $payload, float $timeout = 3.0): array
     {
-        require_once __DIR__ . '/AiAppService.php';
-        $key = AiAppService::dialplanKey();
-        if ($key === '') {
-            return ['ok' => false, 'error' => 'Local AI service key not configured.'];
-        }
-        $url = 'http://127.0.0.1:8790' . $path . '?key=' . rawurlencode($key);
-        $ch = curl_init($url);
-        if ($ch === false) {
-            return ['ok' => false, 'error' => 'Failed to initialize request.'];
-        }
-        curl_setopt_array($ch, [
-            CURLOPT_POST => true,
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_CONNECTTIMEOUT => 2,
-            CURLOPT_TIMEOUT => max(1, (int) ceil($timeout)),
-            CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Accept: application/json'],
-            CURLOPT_POSTFIELDS => (string) json_encode($payload, JSON_UNESCAPED_UNICODE),
-        ]);
-        $raw = curl_exec($ch);
-        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $err = curl_error($ch);
-        if (!is_string($raw) || $raw === '' || $code >= 400) {
-            $decoded = is_string($raw) ? json_decode($raw, true) : null;
-            $msg = is_array($decoded) && !empty($decoded['error']) ? (string) $decoded['error'] : ($err ?: "HTTP {$code}");
-            return ['ok' => false, 'error' => $msg];
-        }
-        $decoded = json_decode($raw, true);
-        return is_array($decoded) ? $decoded : ['ok' => false, 'error' => 'Invalid response'];
+        return LocalAiService::postJson($path, $payload, max(1, (int) ceil($timeout)));
     }
 }

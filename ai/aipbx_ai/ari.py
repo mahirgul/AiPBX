@@ -11,17 +11,15 @@ import json
 import logging
 import os
 import socket
-import ssl
 import threading
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 import uuid
 from dataclasses import dataclass
 from typing import Any
 
-from .ws_reader import WebSocketReader
+from . import net
+from .ws_reader import WebSocketReader, ws_frame
 
 log = logging.getLogger("aipbx_ai.ari")
 
@@ -62,17 +60,25 @@ class AriClient:
         if body is not None:
             data = json.dumps(body).encode("utf-8")
             headers["Content-Type"] = "application/json"
-        req = urllib.request.Request(url, data=data, method=method.upper(), headers=headers)
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                raw = resp.read()
-                if not raw:
-                    return None
-                return json.loads(raw.decode("utf-8"))
-        except urllib.error.HTTPError as e:
-            detail = e.read().decode("utf-8", errors="replace")[:300]
-            raise AriError(f"ARI {method} {path} -> {e.code}: {detail}") from e
-        except OSError as e:
+            raw = net.http_request(
+                method.upper(),
+                url,
+                headers=headers,
+                body=data,
+                timeout=self.timeout,
+                max_bytes=4 * 1024 * 1024,
+                allow_private=True,
+                allow_loopback=True,
+                allow_cleartext=True,
+            )
+            if not raw:
+                return None
+            return json.loads(raw.decode("utf-8"))
+        except net.HttpResponseError as e:
+            detail = e.body.decode("utf-8", errors="replace")[:300]
+            raise AriError(f"ARI {method} {path} -> {e.status}: {detail}") from e
+        except (OSError, ValueError, net.ResponseTooLargeError) as e:
             raise AriError(f"ARI {method} {path} failed: {e}") from e
 
     def list_channels(self) -> list[dict[str, Any]]:
@@ -153,6 +159,7 @@ class AriClient:
         caller_id: str = "",
         timeout: int = 30,
         channel_id: str = "",
+        variables: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         params: dict[str, Any] = {
             "endpoint": endpoint,
@@ -165,7 +172,8 @@ class AriClient:
             params["callerId"] = caller_id
         if channel_id:
             params["channelId"] = channel_id
-        res = self.request("POST", "/channels", params=params)
+        body = {"variables": dict(variables)} if variables else None
+        res = self.request("POST", "/channels", params=params, body=body)
         return res if isinstance(res, dict) else {}
 
     def play(self, channel_id: str, media: str) -> dict[str, Any]:
@@ -241,6 +249,34 @@ class AriSessionManager:
         self.on_dtmf: Any = None
         self.on_error: Any = None      # (call_uuid, text): shown in the call log
         self.outbound_navigator: Any = None
+        self._stasis_handlers: dict[str, Any] = {}
+        self._event_listeners: list[Any] = []
+        self._stale_listeners: list[Any] = []
+
+    def register_stasis_handler(self, prefix: str, handler: Any) -> None:
+        with self._lock:
+            self._stasis_handlers[prefix] = handler
+
+    def add_event_listener(self, listener: Any) -> None:
+        with self._lock:
+            if listener not in self._event_listeners:
+                self._event_listeners.append(listener)
+
+    def add_stale_listener(self, listener: Any) -> None:
+        with self._lock:
+            if listener not in self._stale_listeners:
+                self._stale_listeners.append(listener)
+
+    def _notify_listeners(self, event: dict[str, Any]) -> None:
+        with self._lock:
+            listeners = list(self._event_listeners)
+        if not listeners and self.outbound_navigator is not None:
+            listeners = [self.outbound_navigator.on_ari_event]
+        for fn in listeners:
+            try:
+                fn(event)
+            except Exception:  # noqa: BLE001
+                log.exception("ARI event listener failed for %s", event.get("type"))
 
     def register_ext_channel(self, channel_id: str) -> None:
         with self._lock:
@@ -270,6 +306,7 @@ class AriSessionManager:
             state = self._by_uuid.pop(call_uuid, None)
             if state is not None:
                 self._by_caller.pop(state.caller_channel_id, None)
+                self._ext_channels.discard(state.call_uuid)
                 self._ext_channels.discard(state.ext_channel_id)
                 pending = self._pending_join.pop(state.ext_channel_id, None)
             else:
@@ -301,8 +338,8 @@ class AriSessionManager:
             self._on_channel_destroyed(event)
         elif etype == "ChannelDtmfReceived":
             self._on_channel_dtmf(event)
-        elif etype == "ChannelStateChange" and self.outbound_navigator is not None:
-            self.outbound_navigator.on_ari_event(event)
+        elif etype == "ChannelStateChange":
+            self._notify_listeners(event)
 
     def _on_channel_dtmf(self, event: dict[str, Any]) -> None:
         ch = event.get("channel") or {}
@@ -310,8 +347,7 @@ class AriSessionManager:
         digit = str(event.get("digit") or "")
         if not ch_id or not digit:
             return
-        if self.outbound_navigator is not None:
-            self.outbound_navigator.on_ari_event(event)
+        self._notify_listeners(event)
         with self._lock:
             state = self._by_caller.get(ch_id)
         if state is not None and self.on_dtmf is not None:
@@ -339,10 +375,16 @@ class AriSessionManager:
             self._on_xfer_stasis_start(ch_id, args[1])
             return
 
-        if args and args[0] in ("outbound_nav", "outbound_bridge"):
-            if self.outbound_navigator is not None:
-                self.outbound_navigator.on_ari_event(event)
-            return
+        if args:
+            with self._lock:
+                stasis_handler = self._stasis_handlers.get(args[0])
+            if stasis_handler is not None:
+                stasis_handler(event)
+                return
+            if args[0] in ("outbound_nav", "outbound_bridge"):
+                if self.outbound_navigator is not None:
+                    self.outbound_navigator.on_ari_event(event)
+                return
 
         if "ext_media" in args or (args and args[0] == "ext"):
             return
@@ -471,6 +513,7 @@ class AriSessionManager:
             state = self._by_uuid.pop(call_uuid, None)
             if state is not None:
                 self._by_caller.pop(state.caller_channel_id, None)
+                self._ext_channels.discard(state.call_uuid)
                 self._ext_channels.discard(state.ext_channel_id)
         if state is not None:
             self._teardown_bridge_and_ext(state)
@@ -492,7 +535,7 @@ class AriSessionManager:
         ch_id = str(ch.get("id") or "")
         if not ch_id:
             return
-        self._cleanup_transferred_channel(ch_id, hangup_peers=False)
+        self._cleanup_transferred_channel(ch_id, hangup_peers=True)
         self._cleanup_by_channel(ch_id)
 
     def _on_channel_destroyed(self, event: dict[str, Any]) -> None:
@@ -500,8 +543,7 @@ class AriSessionManager:
         ch_id = str(ch.get("id") or "")
         if not ch_id:
             return
-        if self.outbound_navigator is not None:
-            self.outbound_navigator.on_ari_event(event)
+        self._notify_listeners(event)
         with self._lock:
             for pending in self._pending_xfers.values():
                 ids = pending.get("originated_ids") or ()
@@ -543,6 +585,7 @@ class AriSessionManager:
             state = self._by_caller.pop(ch_id, None)
             if state is not None:
                 self._by_uuid.pop(state.call_uuid, None)
+                self._ext_channels.discard(state.call_uuid)
                 self._ext_channels.discard(state.ext_channel_id)
                 pending = self._pending_join.pop(state.ext_channel_id, None)
                 if pending is not None:      # the caller hung up before the media channel joined
@@ -575,6 +618,7 @@ class AriSessionManager:
             state = self._by_uuid.pop(call_uuid, None)
             if state is not None:
                 self._by_caller.pop(state.caller_channel_id, None)
+                self._ext_channels.discard(state.call_uuid)
                 self._ext_channels.discard(state.ext_channel_id)
                 pending = self._pending_join.pop(state.ext_channel_id, None)
             else:
@@ -654,6 +698,7 @@ class AriSessionManager:
                 state.transferred = True
                 self._by_uuid.pop(call_uuid, None)
                 self._by_caller.pop(state.caller_channel_id, None)
+                self._ext_channels.discard(state.call_uuid)
                 self._ext_channels.discard(state.ext_channel_id)
                 pending_join = self._pending_join.pop(state.ext_channel_id, None)
                 self._transferred_bridges[state.bridge_id] = {state.caller_channel_id, target_ch}
@@ -710,6 +755,7 @@ class AriSessionManager:
                 if state.caller_channel_id not in live_ids:
                     self._by_uuid.pop(uid, None)
                     self._by_caller.pop(state.caller_channel_id, None)
+                    self._ext_channels.discard(state.call_uuid)
                     self._ext_channels.discard(state.ext_channel_id)
                     stale_states.append(state)
             for ext_id in list(self._ext_channels):
@@ -726,6 +772,7 @@ class AriSessionManager:
                     for dead in members - alive:
                         self._xfer_bridge_by_ch.pop(dead, None)
                     self._transferred_bridges[bid] = alive
+            stale_listeners = list(self._stale_listeners)
         for state in stale_states:
             self._teardown_bridge_and_ext(state)
         for bid in stale_bridges:
@@ -733,6 +780,13 @@ class AriSessionManager:
                 self.client.destroy_bridge(bid)
             except AriError:
                 pass
+        if not stale_listeners and self.outbound_navigator is not None and hasattr(self.outbound_navigator, "cleanup_stale"):
+            stale_listeners = [self.outbound_navigator.cleanup_stale]
+        for fn in stale_listeners:
+            try:
+                fn(live_ids)
+            except Exception:  # noqa: BLE001
+                log.exception("ARI stale cleanup listener failed")
 
     def release_all(self) -> None:
         self.cancel_pending()
@@ -743,11 +797,7 @@ class AriSessionManager:
 
 
 def _ws_send_pong(sock: socket.socket, data: bytes) -> None:
-    mask = os.urandom(4)
-    n = len(data)
-    header = bytes([0x8A, 0x80 | n]) + mask
-    masked = bytes(b ^ mask[i & 3] for i, b in enumerate(data))
-    sock.sendall(header + masked)
+    sock.sendall(ws_frame(0xA, data[:125]))
 
 
 class AriRunner:
@@ -759,6 +809,7 @@ class AriRunner:
         self.password = password
         self.manager = manager
         self._stop = threading.Event()
+        self._sock_lock = threading.Lock()
         self._sock: socket.socket | None = None
         self._thread: threading.Thread | None = None
         self._reader: WebSocketReader | None = None
@@ -770,9 +821,16 @@ class AriRunner:
 
     def close(self) -> None:
         self._stop.set()
-        if self._sock is not None:
+        with self._sock_lock:
+            sock = self._sock
+            self._sock = None
+        if sock is not None:
             try:
-                self._sock.close()
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            try:
+                sock.close()
             except OSError:
                 pass
         self.manager.release_all()
@@ -788,7 +846,7 @@ class AriRunner:
         sock = socket.create_connection((host, port), timeout=5.0)
         if parsed.scheme == "https":
             try:
-                sock = ssl.create_default_context().wrap_socket(sock, server_hostname=host)
+                sock = net.tls_context().wrap_socket(sock, server_hostname=host)
             except Exception:
                 sock.close()
                 raise
@@ -815,8 +873,13 @@ class AriRunner:
         reconnecting = False
         while not self._stop.is_set():
             connected_now = False
+            sock: socket.socket | None = None
             try:
-                self._sock = self._connect_ws()
+                sock = self._connect_ws()
+                with self._sock_lock:
+                    if self._stop.is_set():
+                        raise OSError("stopped")
+                    self._sock = sock
                 connected_now = True
                 backoff = 1.0
                 log.info("ARI WebSocket connected (%s, app=%s)", self.base_url, self.manager.app_name)
@@ -831,7 +894,7 @@ class AriRunner:
                     if opcode == 0x8:
                         break
                     if opcode == 0x9:
-                        _ws_send_pong(self._sock, payload)
+                        _ws_send_pong(sock, payload)
                         continue
                     if opcode == 0x1:
                         try:
@@ -848,12 +911,14 @@ class AriRunner:
                 if not self._stop.is_set():
                     log.debug("ARI WebSocket disconnected: %s", e)
             finally:
-                if self._sock is not None:
+                with self._sock_lock:
+                    if self._sock is sock:
+                        self._sock = None
+                if sock is not None:
                     try:
-                        self._sock.close()
+                        sock.close()
                     except OSError:
                         pass
-                    self._sock = None
                 if connected_now and not self._stop.is_set():
                     self.manager.cancel_pending()
             if not self._stop.is_set():

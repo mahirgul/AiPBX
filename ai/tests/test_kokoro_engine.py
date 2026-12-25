@@ -234,11 +234,15 @@ class KokoroBackendTest(unittest.TestCase):
         for path, body in self.files.items():
             (base / path).write_bytes(body)
         self.data = root / "data"
-        self.orig = kokoro_backend.REPO_URL
+        from aipbx_ai import hf as _hf
+        import urllib.request as _urllib_req
+        self._hf = _hf
+        self.orig = (kokoro_backend.REPO_URL, _hf.open_download)
         kokoro_backend.REPO_URL = self.repo.as_uri() + "/"
+        _hf.open_download = lambda url, timeout=30: _urllib_req.urlopen(url, timeout=timeout)
 
     def tearDown(self):
-        kokoro_backend.REPO_URL = self.orig
+        kokoro_backend.REPO_URL, self._hf.open_download = self.orig
         self.tmp.cleanup()
 
     def entry(self, path, body=None):

@@ -132,7 +132,8 @@ class K2TransferRouteIdTest(unittest.TestCase):
             with patch.object(pbx_tools.PbxToolsClient, "__init__", fake_init), \
                  patch.object(pbx_tools.PbxToolsClient, "execute", return_value={"ok": True, "text": "Found"}):
                 vcall.resolve_lookup("find_person", {"query": "Ali"})
-            self.assertEqual([reg.key.decode("ascii")], captured_keys)
+            self.assertEqual([reg.pbx_tools_key], captured_keys)
+            self.assertNotEqual(reg.key.decode("ascii"), reg.pbx_tools_key)
         finally:
             reg.close()
 
@@ -317,7 +318,7 @@ class K7Y13AriHardeningTest(unittest.TestCase):
         ctx = MagicMock()
         ctx.wrap_socket.return_value = wrapped_sock
         with patch("aipbx_ai.ari.socket.create_connection", return_value=raw_sock), \
-             patch("aipbx_ai.ari.ssl.create_default_context", return_value=ctx), \
+             patch("aipbx_ai.ari.net.tls_context", return_value=ctx), \
              patch("aipbx_ai.ari.WebSocketReader") as mock_reader_cls:
             mock_reader_cls.return_value.read_upgrade.return_value = None
             sock = tls_runner._connect_ws()

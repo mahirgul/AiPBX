@@ -124,7 +124,7 @@ final class BuiltinAiAgentAuditFixTest extends TestCase
         $this->assertStringContainsString('GotoIf($["${AI_INTENT:0:4}" = "ext:"]?pbx_ext_xfer)', $conf);
         $this->assertStringContainsString('same => n(pbx_ext_xfer),NoOp(AI application 95: dynamic PBX extension transfer ${AI_INTENT})', $conf);
         $this->assertStringContainsString('same => n,Set(AI_XFER_EXT=${FILTER(0-9,${AI_INTENT:4})})', $conf);
-        $this->assertStringContainsString('GotoIf($[${DIALPLAN_EXISTS(from-internal-pbx-ortak,${AI_XFER_EXT},1)}]?from-internal-pbx-ortak,${AI_XFER_EXT},1:fallback)', $conf);
+        $this->assertStringContainsString('GotoIf($[${DIALPLAN_EXISTS(aipbx-ai-ext-transfer,${AI_XFER_EXT},1)}]?aipbx-ai-ext-transfer,${AI_XFER_EXT},1:fallback)', $conf);
 
         // Ensure pbx_ext_xfer appears before exten => h so it belongs to exten => s.
         $posXfer = strpos($conf, 'n(pbx_ext_xfer)');

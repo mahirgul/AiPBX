@@ -133,8 +133,12 @@ def year(n):
     return cardinal(n)
 
 
+MAX_SPELL_DIGITS = 15
+MAX_SPOKEN_DIGITS = 32
+
+
 def digits(text):
-    return " ".join(ONES[int(d)] for d in text)
+    return " ".join(ONES[int(d)] for d in text[:MAX_SPOKEN_DIGITS])
 
 
 def _ending(before, noun):
@@ -163,9 +167,13 @@ def _date_ending(before):
 
 def _number(text, following=""):
     """One number as words, looking at the word after it for "ein"/"eine" and years."""
+    if len(text) > MAX_SPELL_DIGITS:
+        return digits(text)
     if len(text) > 1 and text.startswith("0"):
         return digits(text)
     n = int(text)
+    if n >= 10 ** 12:
+        return digits(text)
     noun = following.strip().split(" ")[0].rstrip(".,;:!?") if following.strip() else ""
     if n == 1 and noun[:1].isupper():
         return "eine" if GENDER.get(SINGULAR.get(noun, noun)) == "f" else "ein"
@@ -225,10 +233,12 @@ def spell_de(text):
         word = UNITS[m[2]]
         return m[1] + " " + (SINGULAR.get(word, word) if m[1] == "1" else word)
     text = _sub(rf"((?:\d+,)?\d+)\s?({units})(?![\wÄÖÜäöüß])", unit, text)
-    text = _sub(r"\b(\d+),(\d+)\b", lambda m: cardinal(int(m[1])) + " Komma " + digits(m[2]), text)
+    text = _sub(r"\b(\d+),(\d+)\b", lambda m: (_number(m[1]) if len(m[1]) > MAX_SPELL_DIGITS else cardinal(int(m[1]))) + " Komma " + digits(m[2]), text)
 
     # Decades, line names, letter-number codes.
     def decade(m):
+        if len(m[1]) > 4:
+            return m[0]
         n = int(m[1])
         return (year(n) if n >= 100 else cardinal(n)) + "er" + (m[2].replace("-", " ") if m[2] else "")
     text = _sub(r"\b(\d+)er(-?Jahre\w*)?\b", decade, text)

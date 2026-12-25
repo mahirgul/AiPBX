@@ -47,12 +47,16 @@ if ($action === 'audio') {
     exit;
 }
 
-if ($action === 'voices') {
+if ($action === 'voices' && $_SERVER['REQUEST_METHOD'] === 'GET') {
+    session_write_close();
     try {
         $prov = AiTtsService::resolveProvider((string) ($_GET['provider'] ?? ''));
-        aiTtsJson(['success' => true, 'voices' => AiTtsService::voices($prov, !empty($_GET['refresh']))]);
+        aiTtsJson(['success' => true, 'voices' => AiTtsService::voices($prov, false)]);
+    } catch (TtsException|CloudAiException|LocalAiException $e) {
+        aiTtsJson(['success' => false, 'error' => mb_substr($e->getMessage(), 0, 300)]);
     } catch (\Throwable $e) {
-        aiTtsJson(['success' => false, 'error' => $e->getMessage()]);
+        error_log('ai_tts voices error: ' . $e->getMessage());
+        aiTtsJson(['success' => false, 'error' => t('ai_gateway.error_unavailable')]);
     }
 }
 
@@ -72,8 +76,13 @@ if (is_file(__DIR__ . '/../src/core/PluginManager.php')) {
         aiTtsJson(['success' => false, 'error' => 'AI TTS plugin is disabled.'], 403);
     }
 }
+session_write_close();
 
 try {
+    if ($action === 'voices') {
+        $prov = AiTtsService::resolveProvider((string) ($_POST['provider'] ?? ''));
+        aiTtsJson(['success' => true, 'voices' => AiTtsService::voices($prov, !empty($_POST['refresh']))]);
+    }
     if ($action === 'synthesize') {
         // Long texts take several provider calls.
         @set_time_limit(300);
@@ -115,7 +124,10 @@ try {
         );
         aiTtsJson(['success' => true, 'moh' => $saved, 'message' => sprintf(t('ai_tts.msg_saved_moh'), $saved)]);
     }
+} catch (TtsException|CloudAiException|LocalAiException $e) {
+    aiTtsJson(['success' => false, 'error' => mb_substr($e->getMessage(), 0, 300)]);
 } catch (\Throwable $e) {
-    aiTtsJson(['success' => false, 'error' => $e->getMessage()]);
+    error_log('ai_tts API error: ' . $e->getMessage());
+    aiTtsJson(['success' => false, 'error' => t('ai_gateway.error_unavailable')]);
 }
 aiTtsJson(['success' => false, 'error' => 'Invalid action'], 400);
