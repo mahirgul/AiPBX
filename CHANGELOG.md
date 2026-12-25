@@ -11,6 +11,37 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ---
 
+## 1.86.0
+
+> 🌍 **A heartfelt thank you to our global community:** This has been one of the most productive weeks in AiPBX's history thanks to extraordinary international collaboration — **26 merged community pull requests**, real-world production testing across Europe and Asia, deep SIP/Asterisk/Exchange diagnostics, and upstream Ubuntu Launchpad bug reports. Thank you to **@soymgomez**, **@gao385573958**, **@phb911**, and **@kbekus** for helping make AiPBX stronger for everyone!
+
+### Added
+
+- **Tailscale VPN client & High Availability node checks (#256).** Added built-in Tailscale tailnet client integration keeping logs and updates local, HA warning when a node lacks the Tailscale package, and hardened install/cleanup plus trunk and self-IP guards.
+- **Major desk-phone provisioning expansion (#258, #259, #260, #265, #266).** Added **26 Grandstream models** with expansion-module key writing and per-model account/language/time templates, **NEC DT900 series** (DT920/DT930) provisioning, **Yealink T21P** & older firmware names with automatic Daylight Saving Time configuration, and custom default/per-region SIP transport selection.
+- **PBX call-flow controls & announcements (#238, #239, #240, #241, #242).** Added day-of-month and month rules to Time Groups (#238), configurable post-announcement destinations on Sounds (#239), agent-answer whisper announcements via member `Dial()` (#240, #241), and Ring Group member-state filtering (`every member`, `not on a call`, `idle`, #242).
+- **AI voice, Qwen DashScope, OpenAI-compatible TTS & local models (#253, #254, #255, #268, #271, #272, #276).** Added **Qwen Speech-to-Text** via DashScope native ASR API (#268, #272) and Qwen Realtime `pcm16` + workspace MaaS domain support (#253–#255), **OpenAI-compatible TTS** (`openai_compat`) in portal TTS Studio & AI Apps (#276), **Chinese pinyin Piper voices** via `pypinyin` (#271), **tiny-voca-de v0.2.0** German local ONNX TTS, 10 ms barge-in fade-out, LLM prompt caching split, and MCP Tool Use Examples.
+- **Enterprise SSO profile photo & extension sync (#233).** Added first-sign-in extension assignment from OIDC IdP claims (with nested claim path & concurrency guards) and automatic user profile photo sync from OIDC claims and SAML attributes.
+- **Call Events & Ubuntu 26.04 Asterisk PLC advisory (#243, #244, #246, #277).** Added routed DID/number reporting and `agent_name` to call events, UDPTL port validation in the firewall matrix, and an automatic `HealthChecks` advisory + documentation (`docs/extensions.md`, `docs/recordings.md`) for Ubuntu 26.04's stock `asterisk` `2016_opus_plc.patch` bug (Debian `#1151451`, Ubuntu `LP#2053070` / `LP#2193661`).
+
+### Security
+
+- **12-phase full-stack security & architecture audit (`Phases 1–12`).** Completed a comprehensive end-to-end audit across OS privilege boundaries & installer (`aipbx-priv`, `aipbx-ha`, `aipbx-vpn`, `aipbx-restore`), MariaDB database isolation & 10 `SQL SECURITY INVOKER` views (`Phase2SchemaHardening`), portal auth/RBAC/MFA/SSO (`Phase3AuthSecurityHardening`), Asterisk 22/PJSIP/AGI/AMI/HEP & codec installers, phone provisioning, PBX routing/CC/CDR/fax/backup, REST API v1/webhooks, Go chat/S3/LDAP, local & cloud AI runtime (`Phase9AiJobBackoff`), plugin isolation/schema validator/`pbx-mcp`, zero-baseline PHPStan, and `DocsService` SVG sandbox isolation.
+
+### Changed
+
+- **PBX Settings, Reverse Proxy matrix & localized built-in labels (#237, #262, #263).** Consolidated **PBX Settings** and **Transports** under the PBX menu with a single-writer summary (#237), replaced the static Reverse Proxy firewall script generator with a live dynamic port/NAT matrix (#263), localized built-in feature code titles and pause reason names across all 24 languages without overwriting custom labels (#262), and added a clear personal-theme override notice with one-click reset on **Brand Settings → Theme & Layout**.
+- **Codec delivery & G.729 v2.0.1 / Open-Source Opus hardening.** Pinned hardened `AiPBX-g729` (steady-tone & ABI upgrade/recovery) and `AiPBX-open-opus` installers with post-`apt` reconciliation and CLI-based Asterisk detection.
+
+### Fixed
+
+- **Live-LXD & production fixes.** Fixed `/chat/ws` browser WebSocket `CheckOrigin` rejections by proxying via `mod_proxy_http` (`upgrade=websocket`) with `X-Forwarded-Proto "https"` and local interface IP origin support; allowed Gravatar origins in Apache CSP (`img-src`) with `referrerpolicy="no-referrer"`; fixed `aipbx-cert` mode shadowing (`0750`), `aipbx-restore` stock Asterisk comment false-positives & MariaDB 11.8 CLI flags (`--database=` vs positional `--binary-mode --one-database`), CLI `seed_examples.php` missing `formatPhoneModes()`, and standalone `/meet/{token}` lobby `h()` crash.
+- **Community-reported bugs & operations (#230–#232, #234–#236, #245, #247–#249, #261, #264, #267, #269, #270, #274).** Fixed `firewall-cmd` / `fail2ban-client` overview speed (#230, #231), inbound routes API `sort_order` (#232), status prompts & Spanish no-answer (#234), SIP Traffic Calls `INVITE` filtering (#235), dynamic NAT SIP port advice (#236), inbound trunk own-user DID routing (#245), installer `umask 022` (#247), webhook worker plugin reload (#248), orphan fax number cleanup (#249), Break Reasons HTTP 503 (`PBXHelper`, #261), softphone call control persistence during menu navigation (#264), NEC DT820/DT830 reboot loop, manual recording transcription language/retry/error link (#267), non-espeak Piper voice filtering (#269), `/ai-local` stale SPA poll timer (#270), and `TrunkService::parseSipHeaders()` character handling (#274).
+
+*Community contributors thanked in this release: @soymgomez, @gao385573958, @phb911, and @kbekus — with companion community plugin updates (`exchange-ews-sync` v0.1.2 for Exchange 2013/2016/2019/SE & 20-plugin hardening) shipping alongside in `AiPBX-plugins`.*
+
+---
+
 ## 1.85.0
 
 ### Added
