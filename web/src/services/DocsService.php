@@ -30,11 +30,11 @@ class DocsService
         'plugin-isolation',
         'auto-dialer',
         'ai-voicemail',
-        'assistant',
         'cloud-ai',
         'cloud-tts',
         'cnam',
         'local-ai',
+        'pbx-mcp',
         'provider-templates',
         'signaling',
         'sms',
@@ -101,12 +101,12 @@ class DocsService
         'plugin-development' => 'Developer Guide',
         'plugin-isolation' => 'Plugin Isolation',
         'ai-voicemail' => 'AI Voicemail',
-        'assistant' => 'PBX Assistant',
         'auto-dialer' => 'Auto Dialer',
         'cloud-ai' => 'Cloud AI',
         'cloud-tts' => 'Cloud TTS',
         'cnam' => 'CNAM Lookup',
         'local-ai' => 'Local TTS',
+        'pbx-mcp' => 'PBX MCP Server',
         'provider-templates' => 'SIP Templates',
         'signaling' => 'Signaling Capture',
         'sms' => 'SMS & MMS',
@@ -176,23 +176,54 @@ class DocsService
         'SECURITY',
     ];
 
-    /** The Markdown of a document, or null (unknown name or not a docs/ file). */
-    public static function source(string $name): ?string
+    /** Resolve a document name to its canonical file path inside docs/ or ROOT_DOCS, or null. */
+    public static function resolveFile(string $name): ?string
     {
-        if (str_contains($name, '..') || !preg_match('/^[A-Za-z0-9_.-]{1,64}$/', $name)) {
+        if (str_contains($name, '..') || !preg_match('/^[A-Za-z0-9_.-]{1,64}$/D', $name)) {
             return null;
         }
-        $file = self::dir() . '/' . $name . '.md';
-        if (is_file($file)) {
-            return (string) file_get_contents($file);
+        $docsDir = realpath(self::dir());
+        if ($docsDir !== false) {
+            $candidate = realpath($docsDir . '/' . $name . '.md');
+            if ($candidate !== false && is_file($candidate) && str_starts_with($candidate, $docsDir . DIRECTORY_SEPARATOR)) {
+                return $candidate;
+            }
         }
         if (in_array($name, self::ROOT_DOCS, true)) {
-            $rootFile = dirname(self::dir()) . '/' . $name . '.md';
-            if (is_file($rootFile)) {
-                return (string) file_get_contents($rootFile);
+            $repoRoot = realpath(dirname(self::dir()));
+            if ($repoRoot !== false) {
+                $rootCandidate = realpath($repoRoot . '/' . $name . '.md');
+                if ($rootCandidate !== false && is_file($rootCandidate) && str_starts_with($rootCandidate, $repoRoot . DIRECTORY_SEPARATOR)) {
+                    return $rootCandidate;
+                }
             }
         }
         return null;
+    }
+
+    /** The Markdown of a document, or null (unknown name or not a docs/ file). */
+    public static function source(string $name): ?string
+    {
+        $file = self::resolveFile($name);
+        if ($file === null) {
+            return null;
+        }
+        $contents = @file_get_contents($file);
+        return is_string($contents) ? $contents : null;
+    }
+
+    /** Display title for any doc or ROOT_DOCS entry (SHORT_TITLES, then H1, then name). */
+    public static function titleOf(string $name): ?string
+    {
+        $file = self::resolveFile($name);
+        if ($file === null) {
+            return null;
+        }
+        if (isset(self::SHORT_TITLES[$name])) {
+            return self::SHORT_TITLES[$name];
+        }
+        $h1 = self::title($file);
+        return $h1 !== '' ? $h1 : $name;
     }
 
     /**
@@ -265,7 +296,15 @@ class DocsService
     /** GitHub's heading anchor: lowercase, punctuation dropped, spaces to dashes. */
     public static function slug(string $heading): string
     {
-        $text = strip_tags(preg_replace('/\[([^\]]*)\]\([^)]*\)/', '$1', $heading) ?? $heading);
+        $text = (string) (preg_replace('/\[([^\]]*)\]\([^)]*\)/', '$1', $heading) ?? $heading);
+        $text = str_replace("\x01", '', $text);
+        $codes = [];
+        $text = (string) preg_replace_callback('/`([^`]+)`/', static function (array $m) use (&$codes): string {
+            $codes[] = $m[1];
+            return "\x01" . (count($codes) - 1) . "\x01";
+        }, $text);
+        $text = strip_tags($text);
+        $text = (string) preg_replace_callback("/\x01(\d+)\x01/", static fn(array $m): string => $codes[(int) $m[1]] ?? '', $text);
         $text = str_replace('`', '', mb_strtolower(trim($text)));
         $text = (string) preg_replace('/[^\p{L}\p{N}\s_-]/u', '', $text);
         return (string) preg_replace('/\s/u', '-', $text);
@@ -450,23 +489,33 @@ class DocsService
     /** Inline Markdown of already plain text: escaped first, code spans kept apart. */
     public static function inline(string $text): string
     {
-        // Links first (their label is rendered on its own), then code spans.
-        $links = [];
-        $text = (string) preg_replace_callback('/\[([^\]]+)\]\(([^)\s]+)\)/', function ($m) use (&$links) {
-            $links[] = self::link($m[2], $m[1]);
-            return "\x02" . (count($links) - 1) . "\x02";
-        }, $text);
-        $codes = [];
-        $text = (string) preg_replace_callback('/`([^`]+)`/', function ($m) use (&$codes) {
-            $codes[] = '<code>' . self::e($m[1]) . '</code>';
-            return "\x01" . (count($codes) - 1) . "\x01";
-        }, $text);
+        // Strip sentinel control bytes so input text can never collide with token placeholders.
+        $text = str_replace(["\x01", "\x02"], '', $text);
+        // Single-pass left-to-right tokenization: standalone `code` spans stay literal
+        // (even when containing `[x](y)`), while links with backticked labels (`[`cmd`](#a)`)
+        // still resolve as links whose inner label renders as <code>.
+        $tokens = [];
+        $text = (string) preg_replace_callback(
+            '/(`[^`]+`)|\[((?>`[^`]+`|[^\]`]+)+)\]\(([^)\s]+)\)/',
+            static function (array $m) use (&$tokens): string {
+                if ($m[1] !== '') {
+                    $tokens[] = '<code>' . self::e(substr($m[1], 1, -1)) . '</code>';
+                } else {
+                    $tokens[] = self::link($m[3], $m[2]);
+                }
+                return "\x01" . (count($tokens) - 1) . "\x01";
+            },
+            $text
+        );
         $text = self::e($text);
         $text = (string) preg_replace('/\*\*(.+?)\*\*/', '<strong>$1</strong>', $text);
         $text = (string) preg_replace('/(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])/', '<em>$1</em>', $text);
         $text = (string) preg_replace('/(?<![\w])_(?!\s)(.+?)(?<!\s)_(?![\w])/', '<em>$1</em>', $text);
-        $text = (string) preg_replace_callback("/\x01(\d+)\x01/", fn($m) => $codes[(int) $m[1]], $text);
-        return (string) preg_replace_callback("/\x02(\d+)\x02/", fn($m) => $links[(int) $m[1]], $text);
+        return (string) preg_replace_callback(
+            "/\x01(\d+)\x01/",
+            static fn(array $m): string => $tokens[(int) $m[1]] ?? $m[0],
+            $text
+        );
     }
 
     private static function link(string $url, string $label): string
@@ -481,9 +530,29 @@ class DocsService
         if (preg_match('~^https?://~i', $url)) {
             return '<a href="' . self::e($url) . '" target="_blank" rel="noopener noreferrer">' . $inner . '</a>';
         }
-        // Repository files (../web/..., ../CHANGELOG.md): on disk in the portal, on GitHub on the website.
-        $path = ltrim($url, './');
-        if (self::$repoUrl !== null) {
+        if (preg_match('~^mailto:[^\s<>"\']+$~i', $url)) {
+            return '<a href="' . self::e($url) . '">' . $inner . '</a>';
+        }
+        // Reject unsafe or unsupported URI schemes (javascript:, data:, vbscript:, file:, etc.).
+        if (preg_match('/^[a-z][a-z0-9+.-]*:/i', $url)) {
+            return $inner;
+        }
+        // Relative repository paths: ../path points to repo root, while plain/./ paths
+        // in docs/*.md point beneath docs/ unless already prefixed with docs/.
+        $fromRepoRoot = str_starts_with($url, '../');
+        $rawPath = ltrim($url, './');
+        $segments = [];
+        foreach (explode('/', str_replace('\\', '/', $rawPath)) as $seg) {
+            if ($seg === '' || $seg === '.' || $seg === '..') {
+                continue;
+            }
+            $segments[] = $seg;
+        }
+        $path = implode('/', $segments);
+        if (!$fromRepoRoot && $path !== '' && !str_starts_with($path, 'docs/')) {
+            $path = 'docs/' . $path;
+        }
+        if (self::$repoUrl !== null && $path !== '') {
             return '<a href="' . self::e(rtrim(self::$repoUrl, '/') . '/' . $path) . '" target="_blank" rel="noopener noreferrer">'
                 . $inner . '</a>';
         }
@@ -492,26 +561,29 @@ class DocsService
 
     /**
      * docs/img/<name>.svg, rendered from docs/diagrams/<name>.mmd by
-     * scripts/render-diagrams.sh, put into the page as it is: the portal does not
-     * serve docs/ as files, and an inline SVG needs no extra URL on the website.
-     * Only a plain SVG is taken (no script, event handler or embedded HTML);
-     * anything else is shown as its alt text.
+     * scripts/render-diagrams.sh, embedded as an isolated base64 data-URI <img>:
+     * works 100% offline in the portal and website without injecting raw <svg>
+     * DOM nodes (browsers disable scripting, DOM access and external fetches
+     * inside <img src="data:image/svg+xml;base64,...">).
      */
     private static function diagram(string $name, string $alt): string
     {
-        $svg = @file_get_contents(self::dir() . '/img/' . $name . '.svg');
+        if (!preg_match('/^[a-z0-9-]+$/D', $name)) {
+            return '<p><em>' . self::e($alt !== '' ? $alt : $name) . "</em></p>\n";
+        }
+        $imgDir = realpath(self::dir() . '/img');
+        $svgPath = $imgDir !== false ? realpath($imgDir . '/' . $name . '.svg') : false;
+        if ($imgDir === false || $svgPath === false || !is_file($svgPath) || !str_starts_with($svgPath, $imgDir . DIRECTORY_SEPARATOR)) {
+            return '<p><em>' . self::e($alt !== '' ? $alt : $name) . "</em></p>\n";
+        }
+        $svg = @file_get_contents($svgPath);
         $svg = is_string($svg) ? trim((string) preg_replace('/^<\?xml[^>]*>\s*/', '', $svg)) : '';
         if (!str_starts_with($svg, '<svg') || preg_match('/<script|<foreignObject|\son\w+\s*=|javascript:/i', $svg)) {
             return '<p><em>' . self::e($alt !== '' ? $alt : $name) . "</em></p>\n";
         }
-        // Fit the column, but never below 80 % of the drawn size: the text would
-        // become unreadable; the figure scrolls sideways instead.
-        $svg = (string) preg_replace_callback('/style="max-width:\s*([\d.]+)px;\s*/', function ($m) {
-            $w = (float) $m[1];
-            return sprintf('style="width: clamp(%dpx, 100%%, %dpx); max-width: none; ', (int) ($w * 0.8), (int) ceil($w));
-        }, $svg, 1);
-        $label = $alt !== '' ? ' role="img" aria-label="' . self::e($alt) . '"' : '';
-        return '<figure class="doc-diagram"' . $label . '>' . $svg . "</figure>\n";
+        $src = 'data:image/svg+xml;base64,' . base64_encode($svg);
+        $altText = $alt !== '' ? $alt : $name;
+        return '<figure class="doc-diagram"><img class="doc-diagram-img" src="' . $src . '" alt="' . self::e($altText) . '" loading="lazy" decoding="async"></figure>' . "\n";
     }
 
     private static function e(string $s): string

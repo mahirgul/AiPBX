@@ -11,13 +11,12 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import sync_wiki  # noqa: E402
 
-LINK_RE = re.compile(r"(!?)\[([^\]]+)\]\(([^)\s]+)\)")
-INLINE_CODE_RE = re.compile(r"(`+[^`]*`+)")
+TOKEN_RE = re.compile(r"(`+[^`]*`+)|(!?)\[((?:`[^`]+`|[^\]`]+)+)\]\(([^)\s]+)\)")
 FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
 
 
 def iter_markdown_links(text: str):
-    """Yield (line_no, bang, label, target) outside fenced and inline code."""
+    """Yield (line_no, bang, label, target) outside fenced and standalone inline code."""
     fence_char = ""
     fence_len = 0
     for idx, line in enumerate(text.splitlines(), 1):
@@ -31,10 +30,10 @@ def iter_markdown_links(text: str):
             continue
         if fence_char:
             continue
-        parts = INLINE_CODE_RE.split(line)
-        for i in range(0, len(parts), 2):
-            for bang, label, target in LINK_RE.findall(parts[i]):
-                yield idx, bang, label, target
+        for tm in TOKEN_RE.finditer(line):
+            if tm.group(1) is not None:
+                continue
+            yield idx, tm.group(2), tm.group(3), tm.group(4)
 
 
 class SyncWikiTest(unittest.TestCase):
@@ -60,11 +59,12 @@ class SyncWikiTest(unittest.TestCase):
         self.assertIn("'scripts/sync_wiki.py'", wf)
 
     def test_rewrite_links_preserves_code_and_resolves_targets(self):
-        valid = {"portal", "Install", "Architecture", "Contributing"}
+        valid = {"portal", "cli", "Install", "Architecture", "Contributing"}
         src = "\n".join([
             "See [Portal](docs/portal.md#login) and [Docs](docs/README.md).",
+            "Backticked label [`aipbx-update`](docs/cli.md#aipbx-update--system-updating--rollback) rewrites.",
             "Internal [Plan](docs/code-simplification.md) and [Plate](docs/diagrams/x.mmd).",
-            "Inline `[NotALink](docs/portal.md)` stays literal.",
+            "Inline `[NotALink](docs/portal.md)` and `[name](+type=endpoint)` stay literal.",
             "![Diagram](docs/img/ai-architecture.svg)",
             "```markdown",
             "![Example](img/<name>.svg)",
@@ -74,6 +74,7 @@ class SyncWikiTest(unittest.TestCase):
         out = sync_wiki.rewrite_links(src, valid, is_root_file=True)
         self.assertIn("[Portal](portal#login)", out)
         self.assertIn("[Docs](Home)", out)
+        self.assertIn("[`aipbx-update`](cli#aipbx-update--system-updating--rollback)", out)
         self.assertIn(
             f"[Plan]({sync_wiki.BLOB_BASE}/docs/code-simplification.md)",
             out,
@@ -83,6 +84,7 @@ class SyncWikiTest(unittest.TestCase):
             out,
         )
         self.assertIn("`[NotALink](docs/portal.md)`", out)
+        self.assertIn("`[name](+type=endpoint)`", out)
         self.assertIn(
             f"![Diagram]({sync_wiki.RAW_BASE}/docs/img/ai-architecture.svg)",
             out,

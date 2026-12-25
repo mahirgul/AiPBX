@@ -1,6 +1,6 @@
 # Specification-Driven Development (SDD) Guide & Constitution
 
-AiPBX uses a lightweight **Specification-Driven Development (SDD)** workflow. Before writing code for non-trivial features, we define **what** we are building, **why**, and the **technical blueprint**. This eliminates guesswork, prevents security gaps, and keeps our 1,000+ unit test suite green.
+AiPBX uses a lightweight **Specification-Driven Development (SDD)** workflow. Before writing code for non-trivial features, we define **what** we are building, **why**, and the **technical blueprint**. This eliminates guesswork, prevents security gaps, and keeps our 2,500+ unit test suite green.
 
 ---
 
@@ -21,8 +21,8 @@ Every new feature, API endpoint, or configuration generator in AiPBX must respec
 4. **Schema Migrations First:**
    - Never run manual `CREATE TABLE` or `ALTER TABLE` queries. All database schema adjustments must be encapsulated in Phinx migrations applied to both `asterisk` (production) and `asterisk_test` (unit test environment).
 
-5. **100% 22-Language Parity:**
-   - New user-facing text must be added to all 22 languages (`web/lang/*.php`). No PR or release is permitted with missing language keys (`php web/bin/lint_lang.php` or `python3 scripts/i18n.py check` must report 0 missing keys).
+5. **100% 24-Language Parity:**
+   - New user-facing text must be added to all 24 languages (`web/lang/*.php`). No PR or release is permitted with missing language keys (`php web/bin/lint_lang.php` or `python3 scripts/i18n.py check` must report 0 missing keys).
 
 6. **Automated Quality Gate:**
    - Every service must have dedicated unit tests in `web/tests/unit/`.

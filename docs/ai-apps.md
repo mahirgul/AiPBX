@@ -1,6 +1,6 @@
-# AI applications (Plugin)
+# AI Voice Apps & Built-in AI Agent
 
-> **Plugin (`ai-apps`)**: Optional plugin from the official catalog. Enable it under **Integration → Plugin Catalog** (see [Plugin system & developer guide](plugin-development.md)).
+> **Built-in (`/ai-agent`)**: Conversational voice agents are built directly into AiPBX under **AI → AI Agent** (superseding the legacy `ai-apps` plugin). See also [AI Voice Agent & Settings](ai-settings.md).
 
 **AI → Applications** (admin only) are AI features that take calls. Each application has an
 **internal number** (dial it from an extension) and can be chosen as a destination wherever

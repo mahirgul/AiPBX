@@ -144,7 +144,7 @@ code on *My Phone*, with the link in their invitation e-mail, or via a one-time 
 | 🎨 [Portal UI Design Standard](UI_STANDARD.md) | Canonical layout, page header, `uiTabs`, CRUD table, `uiStatusToggleForm`, tooltip, and `UiConsistencyTest` rules |
 | ✅ [Release & Stabilization Checklist](RELEASE_CHECKLIST.md) | Pre-release verification gates (`scripts/pre_release_check.sh`, `test_upgrade_path.sh`), weekly `next` → `main` cadence, and multi-repo sync rules |
 | 🧹 [Code Simplification Tracker](code-simplification.md) | Ongoing modularization and technical-debt reduction milestones across PHP, Android, and iOS |
-| 📜 [SDD Guide & Constitution](specs/README.md) | Specification-Driven Development (SDD) guide, core architectural rules (zero regressions, circuit breakers, pure generators), and living specifications index (Specs 001, 002, 003) |
+| 📜 [SDD Guide & Constitution](specs/README.md) | Specification-Driven Development (SDD) guide, core architectural rules (zero regressions, circuit breakers, pure generators), and living specifications index (Specs 001, 002, 003, 004) |
 | 🗺️ [Roadmap](roadmap.md) | Planned work across future waves with detailed requirements and milestone criteria |
 | 📦 [Roadmap Archive](roadmap-archive.md) | Historical record of completed waves and delivered milestones |
 

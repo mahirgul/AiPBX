@@ -538,7 +538,7 @@ See the [PBX MCP setup guide](https://github.com/mahirgul/AiPBX/blob/v1.82.10/do
 - **Optional call detectors:** two small models, installed with one click on *Local AI → Hugging Face* (3 and 9 MB, nothing is added to the installation): *Silero VAD* tells a voice from line noise, *Smart Turn* decides from the sound whether the caller has finished (0.4 s for a finished sentence, up to 1.6 s for an unfinished one, instead of a fixed 0.8 s). An agent chooses them under *Advanced settings*; the default is the standard detection and every decision is in the AI call log. See [Local AI models](docs/local-ai.md).
 - **Goodbye ends the call:** a short goodbye or thank you from the caller (*thanks, goodbye*, or *no, thank you* after *anything else?*) and a goodbye from the agent itself end the call, also when a small model would carry on. English, Turkish and German; a longer sentence, or thanks for the answer to a question, still goes to the model.
 - **Barge-in:** a cough or a *mm-hm* no longer stops a prompt; the caller has to talk for a quarter of a second.
-- **Documentation:** every help box links to its page of the documentation (Help on this server for administrators). New diagrams show [caller ID](docs/caller-id.md) for outgoing and incoming calls, a call of the [built-in AI agent](docs/ai-apps.md#how-a-call-goes) and the [PBX Assistant](docs/assistant.md).
+- **Documentation:** every help box links to its page of the documentation (Help on this server for administrators). New diagrams show [caller ID](docs/caller-id.md) for outgoing and incoming calls, a call of the [built-in AI agent](docs/ai-apps.md#how-a-call-goes) and the legacy PBX Assistant (`docs/assistant.md`, later retired).
 - **Call reports:** each row of the AI call log downloads as a file with the call's settings, timings, notes and what was said, without any key, for a support request.
 - **AI Agent calls:** the agent list shows the last 30 days (calls, handed over, finished, not understood, hung up, turns), and the last 90 days download as CSV. An e-mail address per agent receives every call's conversation and summary with the caller's last recording.
 - **Local AI voices:** each voice has folded *Voice settings*: speed, speaker (voices with several speakers) and the pause between sentences. They apply to every call and test.
@@ -607,7 +607,7 @@ A large release: the CRM layer (address book, live call events, Connections, Odo
   - Several accounts per cloud provider.
   - **AI Agent** (AI → AI Agent): a built-in voice agent with your knowledge collection. It can transfer calls and look up data over HTTP or in an external database, and the caller can interrupt it ([docs/ai-apps.md](docs/ai-apps.md#built-in-ai-agent)).
   - A durable AI job queue with retries, now used by voicemail and call analysis.
-  - ([docs/ai-settings.md](docs/ai-settings.md), [docs/assistant.md](docs/assistant.md))
+  - ([docs/ai-settings.md](docs/ai-settings.md); legacy `docs/assistant.md` later retired)
 - **PBX:**
   - **Holiday calendars:** typed in, imported from an `.ics` file, or read daily from an `.ics` address; time groups pick them ([docs/time-conditions.md](docs/time-conditions.md)).
   - **Follow Me:** up to 5 numbers per extension, one after the other or all together. "Press 1 to accept" keeps a mobile's voicemail from taking the call ([docs/extensions.md](docs/extensions.md#follow-me)).
