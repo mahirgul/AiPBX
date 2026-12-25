@@ -72,7 +72,7 @@ answer=$(( $(awk '{print $1}' <<<"$captcha") + $(awk '{print $3}' <<<"$captcha")
     --data-urlencode "username=admin" --data-urlencode "password=$E2E_PASS" \
     --data-urlencode "captcha_answer=$answer" "$URL/login"
 dash="$("${CURL[@]}" -c "$JAR" -b "$JAR" -w '\n%{http_code} %{url_effective}' "$URL/dashboard")"
-if tail -n 1 <<<"$dash" | grep -q '^200 .*/dashboard$' && grep -q 'dashLive' <<<"$dash"; then
+if tail -n 1 <<<"$dash" | grep -q '^200 .*/dashboard$' && grep -q 'id="dash-root"' <<<"$dash"; then
     pass "portal login as admin, dashboard renders"
 else
     fail "portal login as admin, dashboard renders" "$(tail -n 1 <<<"$dash")"

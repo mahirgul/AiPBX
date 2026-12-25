@@ -57,4 +57,34 @@ final class FormatHelpersTest extends TestCase
             $this->assertStringContainsString('%s', $lang['common.pct_fmt'], basename($file));
         }
     }
+
+    public function testDomainPhoneModeHelpersAvailableWithoutUiHelpersInCli(): void
+    {
+        $root = dirname(__DIR__, 2);
+        $code = 'require ' . var_export($root . '/config.php', true) . ';'
+            . ' require_once ' . var_export($root . '/src/services/UserService.php', true) . ';'
+            . ' echo formatPhoneModes(parsePhoneModes("both")) . "|" . (function_exists("uiTabs") ? "ui" : "no-ui");';
+        $out = (string) shell_exec('php -r ' . escapeshellarg($code) . ' 2>&1');
+        $this->assertSame('web,mobil,sip,video|no-ui', trim($out));
+    }
+
+    public function testStandaloneMeetingLobbyRendersWithoutUiHelpers(): void
+    {
+        $root = dirname(__DIR__, 2);
+        $code = 'require ' . var_export($root . '/config.php', true) . ';'
+            . ' require_once ' . var_export($root . '/src/helpers.php', true) . ';'
+            . ' $meeting = ["title" => "E2E <Meet>", "room_number" => "8899", "video_mode" => "sfu", "pin" => ""];'
+            . ' $token = "m_test123"; $joinToken = "jt_test"; $role = "guest"; $defaultName = "Alice";'
+            . ' ob_start(); require ' . var_export($root . '/templates/views/meetings/lobby.php', true) . '; $html = ob_get_clean();'
+            . ' echo (str_contains($html, "id=\"btnJoinRoom\"") && str_contains($html, "window.MEETING_CONFIG") && str_contains($html, "SFU")) ? "OK" : "BROKEN:" . substr($html, -300);';
+        $env = 'TURN_SECRET=e2e-test-turn-secret ';
+        foreach (['DB_HOST', 'DB_PORT', 'DB_NAME', 'DB_USER', 'DB_PASS', 'AIPBX_SETTINGS_KEY'] as $k) {
+            $v = getenv($k);
+            if ($v !== false && $v !== '') {
+                $env .= $k . '=' . escapeshellarg($v) . ' ';
+            }
+        }
+        $out = (string) shell_exec($env . 'php -r ' . escapeshellarg($code) . ' 2>&1');
+        $this->assertSame('OK', trim($out), $out);
+    }
 }
