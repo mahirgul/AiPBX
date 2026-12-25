@@ -4,6 +4,7 @@ require_once __DIR__ . '/../audit_log.php';
 require_once __DIR__ . '/../secret_box.php';
 require_once __DIR__ . '/tts/TtsProviders.php';
 require_once __DIR__ . '/tts/LocalTts.php';
+require_once __DIR__ . '/tts/OpenAiCompatTts.php';
 require_once __DIR__ . '/SoundService.php';
 
 /**
@@ -20,7 +21,7 @@ class AiTtsService
     public const MAX_TEXT = 20000;
     public const MAX_MUSIC_PROMPT = 2000;
     /** @var list<class-string<TtsProvider>> */
-    public const PROVIDERS = [LocalTts::class, GoogleTts::class, PollyTts::class, AzureTts::class, ElevenLabsTts::class, OpenAiTts::class];
+    public const PROVIDERS = [LocalTts::class, GoogleTts::class, PollyTts::class, AzureTts::class, ElevenLabsTts::class, OpenAiTts::class, OpenAiCompatTts::class];
 
     /**
      * Built-in Asterisk / PBX prompt templates that can be loaded directly into TTS Studio.
@@ -297,6 +298,11 @@ class AiTtsService
             $voices = self::client($id)->voices();
             usort($voices, fn($a, $b) => [$a['language'], $a['name']] <=> [$b['language'], $b['name']]);
             return $voices;
+        }
+        // OpenAI-compatible accounts build their voice list locally from the account's configured
+        // tts_voice + standard presets: skip disk cache and keep the configured custom voice first.
+        if (self::providerClass($id) === OpenAiCompatTts::class) {
+            return self::client($id)->voices();
         }
         $file = self::voiceCacheFile($id);
         if (!$refresh && is_readable($file) && !is_link($file) && filemtime($file) > time() - 43200) {

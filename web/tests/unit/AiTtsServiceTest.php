@@ -54,8 +54,12 @@ final class AiTtsServiceTest extends TestCase
     protected function tearDown(): void
     {
         TtsHttp::$transport = null;
+        AiEndpointGuard::$resolver = null;
         $db = getDB();
-        $db->exec("DELETE FROM sys_settings WHERE setting_key LIKE 'ai_tts.%'");
+        $db->exec("DELETE FROM sys_settings WHERE setting_key LIKE 'ai_tts.%' OR setting_key = 'ai_cloud_accounts'");
+        if (function_exists('resetSystemSettingsCache')) {
+            resetSystemSettingsCache();
+        }
         if ($this->prevAicloud === false) {
             $db->exec("DELETE FROM sys_plugins WHERE slug = 'aicloud'");
         } else {
@@ -287,5 +291,54 @@ final class AiTtsServiceTest extends TestCase
         // Path traversal yields empty sanitized base name and is rejected.
         $this->expectException(TtsException::class);
         AiTtsService::saveAsMoh((int) $row['id'], 'default', '../..');
+    }
+
+    public function testOpenAiCompatAccountWorksEndToEndInPortalTts(): void
+    {
+        require_once dirname(__DIR__, 2) . '/src/services/ai/CloudAiService.php';
+        $accountId = CloudAiService::addAccount('openai_compat', 'Local Kokoro TTS', [
+            'base_url' => 'http://10.0.0.5:8880/v1',
+            'model' => 'gpt-4o-mini',
+            'tts_model' => 'kokoro',
+            'tts_voice' => 'af_heart',
+        ]);
+        $this->assertSame('openai_compat', $accountId);
+        $this->assertSame('openai_compat', AiTtsService::resolveProvider('cloud:' . $accountId));
+        $this->assertContains($accountId, AiTtsService::configuredProviders());
+
+        $byId = array_column(AiTtsService::providersForPage(), null, 'id');
+        $this->assertArrayHasKey($accountId, $byId);
+        $this->assertTrue($byId[$accountId]['configured']);
+        $this->assertSame('openai_compat', $byId[$accountId]['type']);
+        $this->assertSame('Local Kokoro TTS', $byId[$accountId]['title']);
+
+        $voices = AiTtsService::voices($accountId);
+        $this->assertSame('af_heart', $voices[0]['id']);
+
+        // Updating tts_voice in Cloud AI must take effect immediately (no stale 12h voice cache).
+        CloudAiService::save($accountId, [
+            'base_url' => 'http://10.0.0.5:8880/v1',
+            'model' => 'gpt-4o-mini',
+            'tts_model' => 'kokoro',
+            'tts_voice' => 'zh_female_1',
+        ]);
+        $updatedVoices = AiTtsService::voices($accountId);
+        $this->assertSame('zh_female_1', $updatedVoices[0]['id']);
+
+        $captured = [];
+        TtsHttp::$transport = function ($method, $url, $headers, $body) use (&$captured) {
+            $captured[] = compact('method', 'url', 'headers', 'body');
+            return ['status' => 200, 'type' => 'audio/mpeg', 'body' => self::$mp3];
+        };
+        $usedBefore = CloudAiService::usageThisMonth()[$accountId]['tts_chars'] ?? 0;
+        $row = AiTtsService::synthesize('cloud:' . $accountId, 'zh_female_1', '*', 'Merhaba gateway.', 1.0);
+        $this->assertSame($accountId, $row['provider']);
+        $this->assertSame('zh_female_1', $row['voice']);
+        $this->assertSame('http://10.0.0.5:8880/v1/audio/speech', $captured[0]['url']);
+        $payload = json_decode((string) $captured[0]['body'], true);
+        $this->assertSame('kokoro', $payload['model']);
+        $this->assertSame('zh_female_1', $payload['voice']);
+        $this->assertSame($usedBefore + mb_strlen('Merhaba gateway.'), CloudAiService::usageThisMonth()[$accountId]['tts_chars']);
+        $this->assertStringEqualsFile(AiTtsService::audioPath((int) $row['id']), self::$mp3);
     }
 }
