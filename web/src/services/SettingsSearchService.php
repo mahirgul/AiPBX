@@ -170,7 +170,8 @@ class SettingsSearchService
 
         $langFile = dirname(__DIR__, 2) . '/lang/' . $lang . '.php';
         $langMtime = is_file($langFile) ? (int) filemtime($langFile) : 0;
-        $cacheFile = sys_get_temp_dir() . '/aipbx_settings_idx_' . preg_replace('/[^a-z0-9_-]/i', '', $lang) . '.json';
+        $cacheDir = self::cacheDirectory();
+        $cacheFile = $cacheDir . '/aipbx_settings_idx_' . preg_replace('/[^a-z0-9_-]/i', '', $lang) . '.json';
 
         $dirs = glob($viewsDir . '/*', GLOB_ONLYDIR) ?: [];
         $latestViewMtime = $langMtime;
@@ -183,7 +184,7 @@ class SettingsSearchService
             }
         }
 
-        if (is_file($cacheFile) && (int) filemtime($cacheFile) >= $latestViewMtime) {
+        if (is_file($cacheFile) && !is_link($cacheFile) && (int) filemtime($cacheFile) >= $latestViewMtime) {
             $raw = @file_get_contents($cacheFile);
             if ($raw !== false) {
                 $decoded = json_decode($raw, true);
@@ -217,8 +218,45 @@ class SettingsSearchService
             }
         }
 
-        @file_put_contents($cacheFile, json_encode($index, JSON_UNESCAPED_UNICODE));
+        $encoded = json_encode($index, JSON_UNESCAPED_UNICODE);
+        if (is_string($encoded) && is_dir($cacheDir) && is_writable($cacheDir)) {
+            $tmp = $cacheDir . '/.idx.' . bin2hex(random_bytes(6)) . '.tmp';
+            $oldUmask = umask(0077);
+            $fp = @fopen($tmp, 'xb');
+            umask($oldUmask);
+            if ($fp !== false) {
+                $ok = fwrite($fp, $encoded) === strlen($encoded) && fflush($fp);
+                fclose($fp);
+                if ($ok) {
+                    @chmod($tmp, 0640);
+                    if (!@rename($tmp, $cacheFile)) {
+                        @unlink($tmp);
+                    }
+                } else {
+                    @unlink($tmp);
+                }
+            }
+        }
         return $index;
+    }
+
+    private static function cacheDirectory(): string
+    {
+        $preferred = '/var/lib/aipbx/cache';
+        if (is_dir($preferred) && !is_link($preferred) && is_writable($preferred)) {
+            return $preferred;
+        }
+        if (is_dir('/var/lib/aipbx') && !is_link('/var/lib/aipbx') && is_writable('/var/lib/aipbx')) {
+            if (@mkdir($preferred, 0750, true) || (is_dir($preferred) && !is_link($preferred))) {
+                return $preferred;
+            }
+        }
+        $uid = function_exists('posix_geteuid') ? posix_geteuid() : getmyuid();
+        $fallback = sys_get_temp_dir() . '/aipbx-cache-' . (int) $uid;
+        if (!is_dir($fallback)) {
+            @mkdir($fallback, 0700, true);
+        }
+        return $fallback;
     }
 
     private static function lower(string $s): string

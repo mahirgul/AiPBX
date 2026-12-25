@@ -484,6 +484,9 @@ final class BuiltinAiAgentAuditFixTest extends TestCase
         $this->assertStringContainsString("'stats' => BuiltinAiAgentService::stats(),", $ctrlSrc);
 
         $baseSrc = (string) file_get_contents(dirname(__DIR__, 2) . '/src/core/BaseController.php');
-        $this->assertStringContainsString("userHasRole('admin')", $baseSrc);
+        $this->assertStringContainsString("PortalHooks::query(", $baseSrc);
+        $this->assertStringContainsString("'layout.pre_content_banners'", $baseSrc);
+        $hooksSrc = (string) file_get_contents(dirname(__DIR__, 2) . '/src/bootstrap_hooks.php');
+        $this->assertStringContainsString("userHasRole('admin')", $hooksSrc);
     }
 }

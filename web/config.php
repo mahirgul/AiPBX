@@ -8,6 +8,8 @@
 if (is_file(__DIR__ . '/vendor/autoload.php')) {
     require_once __DIR__ . '/vendor/autoload.php';
 }
+require_once __DIR__ . '/src/core/ProxyTrust.php';
+require_once __DIR__ . '/src/core/PortalHooks.php';
 
 /**
  * Reads /etc/ai-pbx.env (key=value lines, # comments).
@@ -18,6 +20,9 @@ function loadPortalEnv($path = null) {
     if ($cache !== null) return $cache;
     $cache = [];
     if ($path === null) {
+        if (PHP_SAPI === 'cli' && getenv('DB_NAME') === 'asterisk_test') {
+            return $cache;
+        }
         $path = '/etc/ai-pbx.env';
     }
     if (is_readable($path)) {
@@ -113,17 +118,8 @@ function turnIceServer(string $user, int $ttl = 3600, ?string $host = null): ?ar
 }
 
 // Hardened Session Configuration for Public Security
-// Bearer-authenticated API requests, public plugin endpoints and internal loopback
-// helpers marked AIPBX_NO_SESSION never write session files or emit cookies.
-$_reqUriPath = (string)parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
-if (defined('AIPBX_NO_SESSION')
-    || str_starts_with($_reqUriPath, '/api/plugins/')
-    || str_starts_with($_reqUriPath, '/.well-known/oauth-protected-resource/api/plugins/')
-    || (str_starts_with($_reqUriPath, '/api/v1/') && !empty($_SERVER['HTTP_AUTHORIZATION']))) {
-    if (!isset($_SESSION)) {
-        $_SESSION = [];
-    }
-} elseif (session_status() === PHP_SESSION_NONE) {
+// Always set hardened session flags before any code path could start a session.
+if (session_status() === PHP_SESSION_NONE && !headers_sent()) {
     ini_set('session.cookie_httponly', '1');
     ini_set('session.cookie_secure', '1');
     // Lax, not Strict: the browser must send the session cookie when Google
@@ -133,6 +129,30 @@ if (defined('AIPBX_NO_SESSION')
     // cross-site POSTs; changes need POST + CSRF token everywhere.
     ini_set('session.cookie_samesite', 'Lax');
     ini_set('session.use_strict_mode', '1');
+}
+
+// Bearer-authenticated API requests, public plugin endpoints, non-test CLI daemons,
+// and internal loopback helpers marked AIPBX_NO_SESSION never write session files or emit cookies.
+$_reqUriPath = (string)parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
+$_authHeaderRaw = (string)($_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? $_SERVER['Authorization'] ?? '');
+if ($_authHeaderRaw === '' && PHP_SAPI !== 'cli' && function_exists('getallheaders')) {
+    $_hdrs = getallheaders();
+    $_authHeaderRaw = (string)($_hdrs['Authorization'] ?? $_hdrs['authorization'] ?? '');
+}
+$_isCliDaemon = (PHP_SAPI === 'cli' && getenv('DB_NAME') !== 'asterisk_test');
+$_isStatelessRequest = defined('AIPBX_NO_SESSION')
+    || $_isCliDaemon
+    || str_starts_with($_reqUriPath, '/api/plugins/')
+    || str_starts_with($_reqUriPath, '/.well-known/oauth-protected-resource/api/plugins/')
+    || (str_starts_with($_reqUriPath, '/api/v1/') && $_authHeaderRaw !== '');
+if ($_isStatelessRequest) {
+    if (!defined('AIPBX_NO_SESSION')) {
+        define('AIPBX_NO_SESSION', true);
+    }
+    if (!isset($_SESSION)) {
+        $_SESSION = [];
+    }
+} elseif (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
@@ -177,8 +197,6 @@ function renderFatalErrorPage($title, $message, $logDetail = '', $httpCode = 503
         echo json_encode(['success' => false, 'error' => $message]);
         exit;
     }
-    // This page can come before the end of this file loads the UI helpers.
-    require_once __DIR__ . '/src/ui_helpers.php';
     ?><!DOCTYPE html>
 <html lang="<?php echo htmlspecialchars(getUserLanguage()); ?>">
 <head>
@@ -187,7 +205,9 @@ function renderFatalErrorPage($title, $message, $logDetail = '', $httpCode = 503
 <title><?php echo htmlspecialchars($title); ?></title>
 <link rel="stylesheet" href="/assets/css/variables.css">
 <link rel="stylesheet" href="/assets/css/layout.css">
-<?php echo uiStylesheets(); ?><link rel="stylesheet" href="/assets/css/fontawesome.min.css">
+<link rel="stylesheet" href="/assets/css/ui/buttons.css">
+<link rel="stylesheet" href="/assets/css/ui/auth.css">
+<link rel="stylesheet" href="/assets/css/fontawesome.min.css">
 <link rel="stylesheet" href="/assets/css/style.css">
 </head>
 <body class="auth-body" data-theme="light">
@@ -258,8 +278,32 @@ function getCSRFToken() {
     return $_SESSION['csrf_token'];
 }
 
-function verifyCSRFToken($token) {
-    return isset($_SESSION['csrf_token']) && hash_equals($_SESSION['csrf_token'], $token);
+function verifyCSRFToken($token): bool {
+    if (!is_string($token) || $token === '') {
+        return false;
+    }
+    $expected = $_SESSION['csrf_token'] ?? null;
+    return is_string($expected) && $expected !== '' && hash_equals($expected, $token);
+}
+
+/**
+ * Emits baseline browser security headers. Auth pages get stricter clickjacking
+ * protection (X-Frame-Options: DENY, frame-ancestors 'none') and no-store caching.
+ */
+function emitSecurityHeaders(bool $isAuthPage = false): void {
+    if (PHP_SAPI === 'cli' || headers_sent()) {
+        return;
+    }
+    header('X-Content-Type-Options: nosniff');
+    header('Referrer-Policy: strict-origin-when-cross-origin');
+    if (isHttpsRequest()) {
+        header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
+    }
+    if ($isAuthPage) {
+        header('X-Frame-Options: DENY');
+        header('Cache-Control: no-store, private');
+        header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'");
+    }
 }
 
 // Fetch System Setting Value with Fallback Default
@@ -288,8 +332,51 @@ function portalTheme(?string $userTheme = null): string {
     return getSystemSetting('theme_default', 'light') === 'dark' ? 'dark' : 'light';
 }
 
+/**
+ * Internal per-request sys_settings cache state.
+ * Active by default for web requests (PHP_SAPI !== 'cli') to eliminate dozens
+ * of redundant SELECTs per page render, while disabled in CLI daemons/tests
+ * unless explicitly toggled via setSystemSettingsCacheEnabled().
+ *
+ * @return array{enabled: bool, map: array<string, string>|null}
+ */
+function &_systemSettingsCacheState(): array {
+    static $state = null;
+    if ($state === null) {
+        $state = [
+            'enabled' => (PHP_SAPI !== 'cli'),
+            'map' => null,
+        ];
+    }
+    return $state;
+}
+
+function resetSystemSettingsCache(): void {
+    $state = &_systemSettingsCacheState();
+    $state['map'] = null;
+}
+
+function setSystemSettingsCacheEnabled(bool $enabled): void {
+    $state = &_systemSettingsCacheState();
+    $state['enabled'] = $enabled;
+    $state['map'] = null;
+}
+
 function getSystemSetting($key, $default = '') {
+    $key = (string) $key;
     try {
+        $state = &_systemSettingsCacheState();
+        if ($state['enabled']) {
+            if ($state['map'] === null) {
+                $stmt = getDB()->query('SELECT setting_key, setting_value FROM sys_settings');
+                $state['map'] = $stmt ? ($stmt->fetchAll(PDO::FETCH_KEY_PAIR) ?: []) : [];
+            }
+            if (array_key_exists($key, $state['map'])) {
+                $val = $state['map'][$key];
+                return ($val !== null && $val !== '') ? $val : $default;
+            }
+            return $default;
+        }
         $db = getDB();
         $stmt = $db->prepare("SELECT setting_value FROM sys_settings WHERE setting_key = ? LIMIT 1");
         $stmt->execute([$key]);
@@ -305,6 +392,10 @@ function setSystemSetting(string $key, string $value): void {
         $db = getDB();
         $stmt = $db->prepare("INSERT INTO sys_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)");
         $stmt->execute([$key, $value]);
+        $state = &_systemSettingsCacheState();
+        if ($state['enabled'] && $state['map'] !== null) {
+            $state['map'][$key] = $value;
+        }
         if (($key === 'date_format' || $key === 'time_format') && function_exists('resetDateTimeFormatCache')) {
             resetDateTimeFormatCache();
         }
@@ -418,28 +509,31 @@ function verifyLoginPassword(string $input, string $hash): bool
 /**
  * Resolves the client IP address. When reverse proxy support is enabled and the
  * immediate connection (REMOTE_ADDR) is in the trusted proxies list, X-Forwarded-For
- * or X-Real-IP headers are inspected.
+ * or X-Real-IP headers are inspected via the L0 ProxyTrust primitive.
  */
 function getClientIP(): string {
     $remote = (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
-    if (!class_exists('ReverseProxyService', false)) {
-        require_once __DIR__ . '/src/services/ReverseProxyService.php';
-    }
-    return ReverseProxyService::resolveClientIp($remote, $_SERVER);
+    $enabled = getSystemSetting('proxy_enabled', '0') === '1';
+    $trusted = (string)getSystemSetting('proxy_trusted_proxies', ProxyTrust::DEFAULT_TRUSTED_PROXIES);
+    return ProxyTrust::resolveClientIp($remote, $_SERVER, $enabled, $trusted);
 }
 
 /**
  * Checks if the incoming request is over HTTPS (directly or via a trusted reverse proxy).
  */
 function isHttpsRequest(): bool {
-    if (!class_exists('ReverseProxyService', false)) {
-        require_once __DIR__ . '/src/services/ReverseProxyService.php';
-    }
-    return ReverseProxyService::isHttps($_SERVER);
+    $enabled = getSystemSetting('proxy_enabled', '0') === '1';
+    $trusted = (string)getSystemSetting('proxy_trusted_proxies', ProxyTrust::DEFAULT_TRUSTED_PROXIES);
+    return ProxyTrust::isHttps($_SERVER, $enabled, $trusted);
+}
+
+function normalizeLoginThrottleKey($username): string {
+    return mb_substr(trim((string) $username), 0, 100, 'UTF-8');
 }
 
 function checkBruteForceLockout($ip, $username) {
     $db = getDB();
+    $normUser = normalizeLoginThrottleKey($username);
 
     // Per-IP lockout: catches classic brute force from one source; the
     // threshold can stay low because it only affects that IP.
@@ -453,19 +547,26 @@ function checkBruteForceLockout($ip, $username) {
     // 5 wrong attempts in a row, without any authentication (the same risk
     // applies to a shared IP behind a campus NAT) — so a much higher threshold
     // is used (found in the 2026-08-21 audit).
+    if ($normUser === '') {
+        return false;
+    }
     $stmt = $db->prepare("SELECT COUNT(*) FROM sys_login_logs WHERE username = ? AND status = 'FAILED' AND created_at > DATE_SUB(NOW(), INTERVAL 15 MINUTE)");
-    $stmt->execute([$username]);
+    $stmt->execute([$normUser]);
     return $stmt->fetchColumn() >= 20;
 }
 
 function logLoginAttempt($ip, $username, $status) {
     $db = getDB();
+    $normUser = normalizeLoginThrottleKey($username);
     if ($status === 'SUCCESS') {
-        LoginAlertService::beforeSuccessfulLogin((string) $ip, (string) $username);
+        PortalHooks::emit('auth.before_login_success', [
+            'ip' => (string) $ip,
+            'username' => $normUser,
+        ]);
     }
     $ua = $_SERVER['HTTP_USER_AGENT'] ?? '';
     $stmt = $db->prepare("INSERT INTO sys_login_logs (ip_address, username, status, user_agent) VALUES (?, ?, ?, ?)");
-    $stmt->execute([$ip, $username, $status, $ua]);
+    $stmt->execute([$ip, $normUser, $status, $ua]);
     
     // Log failures to Fail2ban logfile
     if ($status === 'FAILED') {
@@ -473,7 +574,7 @@ function logLoginAttempt($ip, $username, $status) {
         // \r\n, fake extra lines could be injected into the log file
         // (misleading fail2ban/analysis tools), so it is cleaned before being
         // written to the log line.
-        $safe_username = preg_replace('/[\r\n]+/', ' ', $username);
+        $safe_username = preg_replace('/[\r\n]+/', ' ', $normUser);
         // The timestamp is written with its timezone offset: the portal
         // TIMEZONE and the server's system timezone may differ, and fail2ban
         // would take an offset-less time for system time and ignore the lines
@@ -481,15 +582,11 @@ function logLoginAttempt($ip, $username, $status) {
         // its parent stays root-owned (/etc/fail2ban watches this file).
         $log_line = sprintf("%s - [%s] FAILED_LOGIN user=%s\n", $ip, date(DATE_ATOM), $safe_username);
         @file_put_contents('/var/log/aipbx/web_login_failures.log', $log_line, FILE_APPEND);
-        try {
-            require_once __DIR__ . '/src/services/WebhookService.php';
-            WebhookService::emit('security.login_failed', [
-                'ip_address' => (string)$ip,
-                'username'   => (string)$safe_username,
-                'user_agent' => (string)$ua,
-            ]);
-        } catch (\Throwable $e) {
-        }
+        PortalHooks::emit('auth.login_failed', [
+            'ip' => (string) $ip,
+            'username' => (string) $safe_username,
+            'user_agent' => (string) $ua,
+        ]);
     }
 }
 
@@ -850,7 +947,3 @@ function jsI18nScript(): string {
 
 // Audit log (writeAuditLog) — needed by services called from API endpoints too.
 require_once __DIR__ . '/src/audit_log.php';
-
-// UI component helpers moved to their own file (2026-08-31) — see src/ui_helpers.php.
-// Required from here so they keep working everywhere config.php is loaded.
-require_once __DIR__ . '/src/ui_helpers.php';

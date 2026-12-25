@@ -15,7 +15,7 @@ priv_webport() {
         (( 10#$port >= 1 && 10#$port <= 65535 )) || die "port outside the allowed range"
         port=$((10#$port))
         case "$((10#$port))" in
-            21|22|69|80|5060|5061|3478|5349|8088|8089|8443|15349) die "port belongs to another AiPBX service" ;;
+            21|22|25|53|69|80|389|636|3306|5038|5060|5061|3478|5349|8088|8089|8443|15349) die "port belongs to another AiPBX service" ;;
         esac
         (( 10#$port >= 10000 && 10#$port <= 20000 )) && die "port belongs to the RTP media range"
         (( 10#$port >= 40000 && 10#$port <= 40049 )) && die "port belongs to the FTP passive range"

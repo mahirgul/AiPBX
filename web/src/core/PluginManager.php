@@ -72,6 +72,9 @@ final class PluginManager
         self::$dbCache = null;
         self::$manifestCache = null;
         self::$userPageCache = [];
+        if (class_exists('PluginState', false)) {
+            PluginState::resetCache();
+        }
     }
 
     /**

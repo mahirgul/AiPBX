@@ -194,10 +194,14 @@ final class GoogleAuthCoverageTest extends TestCase
         $this->assertStringContainsString('redirect_uri=' . urlencode('https://custom.aipbx.test/callback'), $url);
         $this->assertStringContainsString('scope=' . urlencode('openid email profile'), $url);
         $this->assertStringContainsString('state=', $url);
+        $this->assertStringContainsString('nonce=', $url);
+        $this->assertStringContainsString('code_challenge_method=S256', $url);
 
         $settings = GoogleAuthService::settingsForPage();
         $this->assertArrayHasKey('enabled', $settings);
         $this->assertArrayHasKey('client_id', $settings);
+        $this->assertArrayHasKey('has_client_secret', $settings);
+        $this->assertSame('', $settings['client_secret']);
         $this->assertSame('client-7903', $settings['client_id']);
     }
 

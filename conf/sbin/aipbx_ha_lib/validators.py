@@ -183,7 +183,8 @@ class HaPaths:
     version_path: Path = Path(VERSION_PATH)
     systemd_dir: Path = Path(SYSTEMD_DIR)
     brand_dir: Path = Path('/var/www/html/assets/images/brand')
-    settings_key_path: Path = Path('/var/lib/aipbx/settings.key')
+    settings_key_path: Path = Path('/etc/aipbx/settings.key')
+    legacy_settings_key_path: Path = Path('/var/lib/aipbx/settings.key')
     netsvc_dir: Path = Path('/var/lib/aipbx-netsvc')
     update_lock: Path = Path(UPDATE_LOCK)
 

@@ -155,7 +155,15 @@
                     <form method="POST" action="/security" class="u-mt-14">
                         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
                         <input type="hidden" name="action" value="enable_2fa">
-                        <input type="hidden" name="secret" value="<?php echo htmlspecialchars($setupSecret); ?>">
+
+                        <?php if (empty($_SESSION['auth_method']) || $_SESSION['auth_method'] === 'local'): ?>
+                        <div class="form-group">
+                            <label class="form-label u-fw-700 u-fs-13">
+                                <?php echo t('security.field_current_password'); ?>
+                            </label>
+                            <input type="password" name="current_password" class="form-control" autocomplete="current-password" required>
+                        </div>
+                        <?php endif; ?>
 
                         <div class="form-group">
                             <label class="form-label u-fw-700 u-fs-13">
@@ -225,7 +233,7 @@
                                         <?php echo !empty($pk['last_used_at']) ? htmlspecialchars(formatDateTime($pk['last_used_at'])) : '—'; ?>
                                     </td>
                                     <td class="u-text-right">
-                                        <button type="button" class="btn btn-icon btn-outline-danger btn-xs" onclick="deletePasskey(<?php echo (int)$pk['id']; ?>, '<?php echo htmlspecialchars(addslashes($pk['device_name'])); ?>')" title="<?php echo t('common.delete'); ?>">
+                                        <button type="button" class="btn btn-icon btn-outline-danger btn-xs" onclick="deletePasskey(<?php echo (int)$pk['id']; ?>, <?php echo jsArg($pk['device_name']); ?>)" title="<?php echo t('common.delete'); ?>">
                                             <i class="fas fa-trash-alt"></i>
                                         </button>
                                     </td>

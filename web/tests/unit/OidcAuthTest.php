@@ -440,12 +440,14 @@ final class OidcAuthTest extends TestCase
         $this->assertTrue(OidcAuthService::issuerMatches('https://idp.example/realm/', 'https://idp.example/realm'));
         $this->assertFalse(OidcAuthService::issuerMatches('https://idp.example/realm', 'https://evil.example/realm'));
         $this->assertFalse(OidcAuthService::issuerMatches('https://idp.example/realm', ''));
-        $this->assertTrue(OidcAuthService::issuerMatches('', 'anything'), 'no issuer in the discovery document');
+        $this->assertFalse(OidcAuthService::issuerMatches('', 'anything'), 'missing issuer in discovery document must fail closed');
 
         $ms = 'https://login.microsoftonline.com/{tenantid}/v2.0';
-        $this->assertTrue(OidcAuthService::issuerMatches($ms, 'https://login.microsoftonline.com/1234-abcd/v2.0'));
-        $this->assertFalse(OidcAuthService::issuerMatches($ms, 'https://evil.example/1234-abcd/v2.0'));
-        $this->assertFalse(OidcAuthService::issuerMatches($ms, 'https://login.microsoftonline.com/a/b/v2.0'));
+        $this->assertFalse(OidcAuthService::issuerMatches($ms, 'https://login.microsoftonline.com/1234-abcd/v2.0', []), 'wildcard tenant requires explicit allowlist');
+        $this->assertTrue(OidcAuthService::issuerMatches($ms, 'https://login.microsoftonline.com/1234-abcd/v2.0', ['1234-abcd']));
+        $this->assertFalse(OidcAuthService::issuerMatches($ms, 'https://login.microsoftonline.com/other-tenant/v2.0', ['1234-abcd']));
+        $this->assertFalse(OidcAuthService::issuerMatches($ms, 'https://evil.example/1234-abcd/v2.0', ['1234-abcd']));
+        $this->assertFalse(OidcAuthService::issuerMatches($ms, 'https://login.microsoftonline.com/a/b/v2.0', ['a/b']));
     }
 
     public function testIdTokenNonceAndExpirationValidation(): void
@@ -454,33 +456,74 @@ final class OidcAuthTest extends TestCase
         OidcAuthService::$jwksForTests = [$jwk];
         $makeToken = fn(array $claims): string => $this->signRsa($claims, $private, 'k1');
 
-        // 1. Valid nonce & future exp succeeds
-        $validJwt = $makeToken([
-            'sub'   => 'u-1',
-            'email' => 'valid@company.com',
-            'name'  => 'Valid User',
-            'nonce' => 'nonce-abc-123',
-            'exp'   => time() + 600,
+        $issuer = 'https://idp.unit-test.example/realm';
+        $discoveryUrl = $issuer . '/.well-known/openid-configuration';
+        $cacheKey = 'endpoints:' . hash('sha256', $discoveryUrl);
+        $oldDiscovery = PluginManager::getSetting('oidc-auth', 'discovery_url');
+        PluginManager::setSetting('oidc-auth', 'discovery_url', $discoveryUrl);
+        PluginManager::kvSet('oidc-auth', 'discovery_cache', $cacheKey, [
+            'time' => time(),
+            'data' => [
+                'authorization_endpoint' => $issuer . '/auth',
+                'token_endpoint'         => $issuer . '/token',
+                'userinfo_endpoint'      => '',
+                'jwks_uri'               => $issuer . '/jwks',
+                'issuer'                 => $issuer,
+            ],
         ]);
-        $info = OidcAuthService::getUserInfo('dummy-access', $validJwt, 'nonce-abc-123');
-        $this->assertNotNull($info);
-        $this->assertSame('valid@company.com', $info['email']);
 
-        // 2. Mismatched nonce fails
-        $badNonceInfo = OidcAuthService::getUserInfo('dummy-access', $validJwt, 'wrong-nonce');
-        $this->assertNull($badNonceInfo);
-        $this->assertStringContainsString('nonce', (string)OidcAuthService::getLastError());
+        try {
+            // 1. Valid issuer, verified email, nonce & future exp succeeds
+            $validJwt = $makeToken([
+                'iss'            => $issuer,
+                'sub'            => 'u-1',
+                'email'          => 'valid@company.com',
+                'email_verified' => true,
+                'name'           => 'Valid User',
+                'nonce'          => 'nonce-abc-123',
+                'exp'            => time() + 600,
+            ]);
+            $info = OidcAuthService::getUserInfo('dummy-access', $validJwt, 'nonce-abc-123');
+            $this->assertNotNull($info, (string)OidcAuthService::getLastError());
+            $this->assertSame('valid@company.com', $info['email']);
+            $this->assertSame($issuer, $info['issuer']);
 
-        // 3. Expired token fails
-        $expiredJwt = $makeToken([
-            'sub'   => 'u-1',
-            'email' => 'expired@company.com',
-            'nonce' => 'nonce-abc-123',
-            'exp'   => time() - 600,
-        ]);
-        $expiredInfo = OidcAuthService::getUserInfo('dummy-access', $expiredJwt, 'nonce-abc-123');
-        $this->assertNull($expiredInfo);
-        $this->assertStringContainsString('expired', (string)OidcAuthService::getLastError());
+            // 2. Mismatched nonce fails
+            $badNonceInfo = OidcAuthService::getUserInfo('dummy-access', $validJwt, 'wrong-nonce');
+            $this->assertNull($badNonceInfo);
+            $this->assertStringContainsString('nonce', (string)OidcAuthService::getLastError());
+
+            // 3. Expired token fails
+            $expiredJwt = $makeToken([
+                'iss'            => $issuer,
+                'sub'            => 'u-1',
+                'email'          => 'expired@company.com',
+                'email_verified' => true,
+                'nonce'          => 'nonce-abc-123',
+                'exp'            => time() - 600,
+            ]);
+            $expiredInfo = OidcAuthService::getUserInfo('dummy-access', $expiredJwt, 'nonce-abc-123');
+            $this->assertNull($expiredInfo);
+            $this->assertStringContainsString('expired', (string)OidcAuthService::getLastError());
+
+            // 4. Unverified email fails (nOAuth protection)
+            $unverifiedJwt = $makeToken([
+                'iss'   => $issuer,
+                'sub'   => 'u-2',
+                'email' => 'unverified@company.com',
+                'nonce' => 'nonce-abc-123',
+                'exp'   => time() + 600,
+            ]);
+            $this->assertNull(OidcAuthService::getUserInfo('dummy-access', $unverifiedJwt, 'nonce-abc-123'));
+            $this->assertStringContainsString('verified', (string)OidcAuthService::getLastError());
+
+            // 5. Missing ID token fails closed
+            $this->assertNull(OidcAuthService::getUserInfo('dummy-access', null, 'nonce-abc-123'));
+        } finally {
+            PluginManager::setSetting('oidc-auth', 'discovery_url', $oldDiscovery);
+            $this->db->prepare("DELETE FROM sys_plugin_kv WHERE plugin_slug = 'oidc-auth' AND collection = 'discovery_cache' AND item_key = ?")
+                ->execute([$cacheKey]);
+        }
     }
 
     private static function b64(string $raw): string
@@ -579,7 +622,10 @@ final class OidcAuthTest extends TestCase
         $this->assertNull(OidcAuthService::validateEndpointUrl('https://[::ffff:127.0.0.1]/oidc', false));
         $this->assertNull(OidcAuthService::validateEndpointUrl('https://169.254.169.254/latest/meta-data/', false));
         $this->assertNull(OidcAuthService::validateEndpointUrl('https://100.100.100.200/latest/meta-data/', false));
+        $this->assertNull(OidcAuthService::validateEndpointUrl('https://[fd00:ec2::254]/latest/meta-data/', false));
         $this->assertNull(OidcAuthService::validateEndpointUrl('https://[fe80::1]/oidc', false));
+        $this->assertNull(OidcAuthService::validateEndpointUrl('http://93.184.216.34/oidc', false));
+        $this->assertNull(OidcAuthService::validateEndpointUrl('http://idp.example.com/oidc', false));
         $this->assertNull(OidcAuthService::validateEndpointUrl('https://localhost.localdomain/oidc', false));
         $this->assertNull(OidcAuthService::validateEndpointUrl('https://metadata.goog/oidc', false));
         $this->assertNull(OidcAuthService::validateEndpointUrl('https://user:pass@idp.example.com/oidc', false));

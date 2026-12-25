@@ -11,15 +11,31 @@ class ForceResetController extends BaseController
 {
     public static function index(): void
     {
+        $clearReset = static function (): void {
+            unset(
+                $_SESSION['pending_reset_user_id'],
+                $_SESSION['pending_reset_username'],
+                $_SESSION['pending_reset_expires_at'],
+                $_SESSION['pending_reset_epoch'],
+                $_SESSION['pending_reset_2fa_verified']
+            );
+        };
+
         if (empty($_SESSION['pending_reset_user_id'])) {
+            static::redirect('/login');
+        }
+        if (isset($_SESSION['pending_reset_expires_at']) && time() > (int) $_SESSION['pending_reset_expires_at']) {
+            $clearReset();
             static::redirect('/login');
         }
 
         $user_id = (int)$_SESSION['pending_reset_user_id'];
         $user = ForceResetRepository::findPendingResetUser($user_id);
 
-        if (!$user || empty($user['must_reset_password'])) {
-            unset($_SESSION['pending_reset_user_id']);
+        if (!$user || empty($user['must_reset_password'])
+            || (isset($_SESSION['pending_reset_epoch']) && (int) $_SESSION['pending_reset_epoch'] !== (int) ($user['token_epoch'] ?? 0))
+            || (!empty($user['two_factor_enabled']) && empty($_SESSION['pending_reset_2fa_verified']))) {
+            $clearReset();
             static::redirect('/login');
         }
 

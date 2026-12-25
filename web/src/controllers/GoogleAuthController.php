@@ -6,6 +6,7 @@
 
 require_once __DIR__ . '/../core/BaseController.php';
 require_once __DIR__ . '/../services/GoogleAuthService.php';
+require_once __DIR__ . '/../services/SsoOnlyService.php';
 
 class GoogleAuthController extends BaseController
 {
@@ -14,7 +15,7 @@ class GoogleAuthController extends BaseController
      */
     public static function auth(): void
     {
-        if (!GoogleAuthService::isEnabled()) {
+        if (!GoogleAuthService::isEnabled() || SsoOnlyService::isActive()) {
             notify(t('mobile_api.google_disabled'), 'warning');
             static::redirect('/login');
             return;
@@ -38,6 +39,12 @@ class GoogleAuthController extends BaseController
      */
     public static function callback(): void
     {
+        if (!GoogleAuthService::isEnabled() || SsoOnlyService::isActive()) {
+            notify(t('mobile_api.google_disabled'), 'warning');
+            static::redirect('/login');
+            return;
+        }
+
         $clientIp = function_exists('getClientIP') ? getClientIP() : ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
 
         // 1. Did the user cancel or did an error occur?
@@ -67,21 +74,28 @@ class GoogleAuthController extends BaseController
             return;
         }
 
-        // 4. Exchange the code for tokens
-        $tokenData = GoogleAuthService::exchangeCode($code);
+        // 4. Exchange the code for tokens (with PKCE code_verifier)
+        $tokenData = GoogleAuthService::exchangeCode($code, $stateResult['code_verifier'] !== '' ? $stateResult['code_verifier'] : null);
         if (!$tokenData || empty($tokenData['access_token'])) {
             notify(t('google.err_token'), 'danger');
             static::redirect('/login');
             return;
         }
 
-        // 5. Get the user info
-        $userInfo = null;
-        if (!empty($tokenData['id_token'])) {
-            $userInfo = GoogleAuthService::verifyIdToken($tokenData['id_token']);
+        // 5. Cryptographically verify the signed Google ID token (fail-closed: never fall back to UserInfo on failure)
+        if (empty($tokenData['id_token'])) {
+            notify(t('google.err_token'), 'danger');
+            static::redirect('/login');
+            return;
         }
-        if (!$userInfo && !empty($tokenData['access_token'])) {
-            $userInfo = GoogleAuthService::getUserInfo($tokenData['access_token']);
+        $userInfo = GoogleAuthService::verifyIdToken(
+            (string)$tokenData['id_token'],
+            $stateResult['nonce'] !== '' ? $stateResult['nonce'] : null
+        );
+        if (!$userInfo) {
+            notify(t('google.err_token'), 'danger');
+            static::redirect('/login');
+            return;
         }
 
         $email = $userInfo['email'] ?? '';
@@ -114,10 +128,17 @@ class GoogleAuthController extends BaseController
                 self::renderMobileCallback(false, t('google.otp_title'), null, t('google.otp_text'));
                 return;
             }
-            session_regenerate_id(true);
-            $_SESSION['pending_2fa_user_id'] = $user['id'];
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                session_regenerate_id(true);
+            }
+            unset($_SESSION['pending_reset_user_id'], $_SESSION['pending_reset_expires_at'], $_SESSION['pending_reset_epoch'], $_SESSION['pending_reset_2fa_verified']);
+            $_SESSION['pending_2fa_user_id'] = (int)$user['id'];
             $_SESSION['pending_2fa_username'] = $user['username'];
             $_SESSION['pending_2fa_full_name'] = $user['full_name'];
+            $_SESSION['pending_2fa_expires_at'] = time() + 300;
+            $_SESSION['pending_2fa_epoch'] = (int)($user['token_epoch'] ?? 0);
+            $_SESSION['pending_2fa_auth_method'] = 'google';
+            $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
             static::redirect('/login-2fa');
             return;
         }

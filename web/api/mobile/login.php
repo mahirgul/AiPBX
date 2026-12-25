@@ -1,6 +1,10 @@
 <?php
 require_once __DIR__ . '/auth_helper.php';
-mobileApiStart('GET, POST, OPTIONS');
+mobileApiStart('POST, OPTIONS');
+
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+    mobileError(t('api.err_post_only'), 405);
+}
 
 $client_ip = function_exists('getClientIP') ? getClientIP() : ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
 
@@ -26,7 +30,12 @@ if (checkBruteForceLockout($client_ip, $username)) {
 
 $user = findLoginUser($username, 'id, username, password_hash, full_name, email, role, extension, extension_type, sip_password, allowed_phone_mode, is_active, two_factor_enabled, two_factor_secret, must_reset_password');
 
-if (!$user || !verifyLoginPassword($password, (string) $user['password_hash'])) {
+if (!$user) {
+    password_verify($password, '$2y$10$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ01234');
+    logLoginAttempt($client_ip, $username, 'FAILED');
+    mobileError(t('mobile_api.invalid_credentials'), 401);
+}
+if (!verifyLoginPassword($password, (string) $user['password_hash'])) {
     logLoginAttempt($client_ip, $username, 'FAILED');
     mobileError(t('mobile_api.invalid_credentials'), 401);
 }
@@ -40,15 +49,8 @@ if (empty($user['extension'])) {
     mobileError(t('mobile_api.no_extension_assigned'), 400);
 }
 
-// A password the administrator handed out must be changed on the web first:
-// the mobile app has no screen for it, so it stayed in use for good.
-if (!empty($user['must_reset_password'])) {
-    mobileError(t('mobile_api.must_reset_password'), 403);
-}
-
-// On an account with two-step verification the password alone is not enough
-// (mobile sign-in used to skip 2FA completely). Without a code the app is told
-// to ask for one; a wrong code counts as a failed attempt (5 → 15 min lock).
+// On an account with two-step verification check 2FA BEFORE must_reset_password
+// so account status cannot be probed before the second factor.
 if (!empty($user['two_factor_enabled'])) {
     require_once __DIR__ . '/../../src/services/TwoFactorService.php';
     $otp = trim((string)($json['otp'] ?? $_POST['otp'] ?? ''));
@@ -64,6 +66,12 @@ if (!empty($user['two_factor_enabled'])) {
                 : t('mobile_api.otp_invalid')
         ], 401);
     }
+}
+
+// A password the administrator handed out must be changed on the web first:
+// the mobile app has no screen for it, so it stayed in use for good.
+if (!empty($user['must_reset_password'])) {
+    mobileError(t('mobile_api.must_reset_password'), 403);
 }
 
 if (!in_array('mobil', parsePhoneModes($user['allowed_phone_mode'] ?? null), true)) {

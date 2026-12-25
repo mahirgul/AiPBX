@@ -7,6 +7,7 @@
  * Expected variables (set by renderPage): $page_title
  */
 $db = getDB();
+require_once dirname(__DIR__, 2) . '/src/ui_helpers.php';
 
 $user = getCurrentUser();
 $role = userHasRole('admin') ? 'admin' : ($_SESSION['user_role'] ?? 'user');

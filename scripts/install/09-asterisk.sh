@@ -292,7 +292,7 @@ except OSError:
 if dfd is not None:
     try:
         os.fchown(dfd, pw.pw_uid, pw.pw_gid)
-        os.fchmod(dfd, 0o2775)
+        os.fchmod(dfd, 0o2770)
         for entry in os.scandir(dfd):
             if not entry.name.endswith('.conf'):
                 continue

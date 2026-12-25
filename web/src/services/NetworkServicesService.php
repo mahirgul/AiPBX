@@ -305,8 +305,8 @@ class NetworkServicesService
     }
 
     /**
-     * Arguments for `aipbx-priv netsvc ftp-on` / `ftp-off`: NECSDT700 and the
-     * extra users as name:SHA-512-hash.
+     * Arguments for `aipbx-priv netsvc ftp-on` / `ftp-off` (hashes are passed on stdin
+     * via ftpStdin() so credentials never appear in /proc/<pid>/cmdline or sudo logs).
      *
      * @param array<string, string> $v validated settings
      * @return string[]
@@ -316,17 +316,31 @@ class NetworkServicesService
         if ($v['netsvc_ftp'] !== '1') {
             return ['netsvc', 'ftp-off'];
         }
-        $args = ['netsvc', 'ftp-on', 'user=' . self::FTP_FIXED_USER . ':' . self::fixedHash($v['netsvc_ftp_fixed_hash'] ?? '')];
+        $args = ['netsvc', 'ftp-on', 'users=stdin'];
         if (($v['netsvc_ftp_anonymous'] ?? '0') === '1') {
             $args[] = 'anonymous=1';
-        }
-        foreach (self::ftpUsers($v['netsvc_ftp_users']) as $u) {
-            $args[] = 'user=' . $u['user'] . ':' . $u['hash'];
         }
         foreach (self::serviceNetworks($v, $tftpNetworks) as $n) {
             $args[] = 'net=' . $n;
         }
         return $args;
+    }
+
+    /**
+     * Stdin payload (`user=NAME:SHA-512-hash` per line) for `aipbx-priv netsvc ftp-on users=stdin`.
+     *
+     * @param array<string, string> $v validated settings
+     */
+    public static function ftpStdin(array $v): string
+    {
+        if ($v['netsvc_ftp'] !== '1') {
+            return '';
+        }
+        $lines = ['user=' . self::FTP_FIXED_USER . ':' . self::fixedHash($v['netsvc_ftp_fixed_hash'] ?? '')];
+        foreach (self::ftpUsers($v['netsvc_ftp_users']) as $u) {
+            $lines[] = 'user=' . $u['user'] . ':' . $u['hash'];
+        }
+        return implode("\n", $lines) . "\n";
     }
 
     /**
@@ -484,32 +498,55 @@ class NetworkServicesService
             if ($v['netsvc_ntp_server'] === '1' && $v['netsvc_ntp'] === '' && isset($interfaces[$v['netsvc_interface']])) {
                 $dhcp['netsvc_ntp'] = $interfaces[$v['netsvc_interface']]['ip'];
             }
+            $stmt = getDB()->prepare('INSERT INTO sys_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)');
+            $persistKeys = static function (array $keys) use ($stmt, $v): void {
+                foreach ($keys as $k) {
+                    if (array_key_exists($k, $v)) {
+                        $stmt->execute([$k, $v[$k]]);
+                    }
+                }
+            };
+
+            // Persist each service's settings immediately once its live apply succeeds so a
+            // later service failure never leaves earlier running services out of sync in DB.
             $res = $v['netsvc_mode'] === 'off'
                 ? PrivHelper::run(['netsvc', 'off'])
                 : PrivHelper::run(self::privArgs($dhcp, $tftpNets, self::provisioningUrl()));
             if (!$res['success']) {
                 throw new \Exception(sprintf(t('netsvc.err_apply'), $res['output']));
             }
+            $persistKeys([
+                'netsvc_mode', 'netsvc_interface', 'netsvc_range_start', 'netsvc_range_end',
+                'netsvc_netmask', 'netsvc_gateway', 'netsvc_dns', 'netsvc_ntp',
+                'netsvc_lease_hours', 'netsvc_tftp', 'netsvc_dhcp_options',
+            ]);
+
             if ($v['netsvc_ftp'] === '1' || getSystemSetting('netsvc_ftp', '0') === '1') {
-                $res = PrivHelper::run(self::ftpArgs($v, $tftpNets));
+                $ftpArgs = self::ftpArgs($v, $tftpNets);
+                $ftpIn = $v['netsvc_ftp'] === '1' ? self::ftpStdin($v) : null;
+                $res = PrivHelper::run($ftpArgs, $ftpIn);
                 if (!$res['success']) {
                     throw new \Exception(sprintf(t('netsvc.err_apply'), $res['output']));
                 }
             }
+            $persistKeys(['netsvc_ftp', 'netsvc_ftp_anonymous', 'netsvc_ftp_users', 'netsvc_ftp_fixed_hash']);
+
             if ($v['netsvc_syslog'] === '1' || getSystemSetting('netsvc_syslog', '0') === '1') {
                 $res = PrivHelper::run(self::syslogArgs($v, $tftpNets));
                 if (!$res['success']) {
                     throw new \Exception(sprintf(t('netsvc.err_apply'), $res['output']));
                 }
             }
+            $persistKeys(['netsvc_syslog']);
+
             if ($v['netsvc_ntp_server'] === '1' || getSystemSetting('netsvc_ntp_server', '0') === '1') {
                 $res = PrivHelper::run(self::ntpArgs($v, $tftpNets));
                 if (!$res['success']) {
                     throw new \Exception(sprintf(t('netsvc.err_apply'), $res['output']));
                 }
             }
+            $persistKeys(['netsvc_ntp_server']);
 
-            $stmt = getDB()->prepare('INSERT INTO sys_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)');
             foreach ($v as $k => $val) {
                 $stmt->execute([$k, $val]);
             }
@@ -532,7 +569,7 @@ class NetworkServicesService
             return ['success' => true, 'output' => 'FTP is off'];
         }
         $v = self::settings();
-        return PrivHelper::run(self::ftpArgs($v, self::tftpNetworks()));
+        return PrivHelper::run(self::ftpArgs($v, self::tftpNetworks()), self::ftpStdin($v));
     }
 
     // ------------------------------------------------------------ DHCP check

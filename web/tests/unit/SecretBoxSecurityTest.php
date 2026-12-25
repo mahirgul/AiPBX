@@ -112,6 +112,35 @@ final class SecretBoxSecurityTest extends TestCase
         $this->assertSame($plain, SecretBox::decrypt(SecretBox::encrypt($plain)));
     }
 
+    public function testContextBoundEncryptionRejectsCrossColumnTransplantation(): void
+    {
+        $ct = SecretBox::encryptWithContext('top-secret-api-key', 'google_client_secret');
+        $this->assertStringStartsWith('sb2:', $ct);
+        $this->assertSame('top-secret-api-key', SecretBox::decryptWithContext($ct, 'google_client_secret'));
+        $this->assertSame('', SecretBox::decryptWithContext($ct, 'teams_webhook_url'));
+        // Legacy sb1: ciphertexts still decrypt via decryptWithContext for backward compatibility
+        $legacy = SecretBox::encrypt('legacy-secret');
+        $this->assertSame('legacy-secret', SecretBox::decryptWithContext($legacy, 'google_client_secret'));
+    }
+
+    public function testPersistentKeyRefusesSymlink(): void
+    {
+        $dir = sys_get_temp_dir() . '/aipbx-key-sym-' . bin2hex(random_bytes(8));
+        mkdir($dir, 0700);
+        $target = $dir . '/real.txt';
+        $link = $dir . '/settings.key';
+        file_put_contents($target, str_repeat('a', 32));
+        symlink($target, $link);
+        try {
+            $this->expectException(RuntimeException::class);
+            (new ReflectionMethod(SecretBox::class, 'persistentKey'))->invoke(null, $link);
+        } finally {
+            @unlink($link);
+            @unlink($target);
+            @rmdir($dir);
+        }
+    }
+
     public function testEnvironmentKeySurvivesResetAndRejectsAnotherKey(): void
     {
         $previous = getenv('AIPBX_SETTINGS_KEY');

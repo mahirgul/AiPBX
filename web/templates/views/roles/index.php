@@ -68,6 +68,7 @@ $group_slugs = RoleRepository::groupSlugs();
             <form method="POST" autocomplete="off" id="roleForm">
                 <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
                 <input type="hidden" name="save_role" value="1">
+                <input type="hidden" name="perms_matrix_submitted" value="1">
                 <input type="hidden" name="role_id" id="modal_role_id" value="">
 
                 <div id="modal_system_role_hint" class="ui-callout-info u-mb-16" style="display: none;">

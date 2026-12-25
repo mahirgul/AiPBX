@@ -8,6 +8,11 @@ class TransportController extends BaseController
     public static function index(): void
     {
         static::requireRole('admin');
+        if (!userHasRole('admin')) {
+            http_response_code(403);
+            static::notifyError(t('api.err_no_permission'));
+            static::redirect('/');
+        }
 
         $notices = static::handlePost([
             'save_builtin' => fn() => TransportService::saveBuiltin($_POST),

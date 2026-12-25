@@ -156,8 +156,16 @@ final class PhoneKeyAndTftpHelper
                     }
                     $bytes = @fwrite($fh, $body);
                     @fclose($fh);
-                    if ($bytes === strlen($body) && @chmod($tmp, 0644) && @rename($tmp, $path)) {
-                        $written++;
+                    if ($bytes === strlen($body) && @chmod($tmp, 0644)) {
+                        if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+                            @chown($tmp, 'www-data');
+                            @chgrp($tmp, 'www-data');
+                        }
+                        if (@rename($tmp, $path)) {
+                            $written++;
+                        } else {
+                            @unlink($tmp);
+                        }
                     } else {
                         @unlink($tmp);
                     }

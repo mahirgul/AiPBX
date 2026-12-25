@@ -18,7 +18,7 @@ if (empty($_SESSION['user_id'])) {
 
 $action = trim($_REQUEST['action'] ?? 'generate');
 $sessionUserId = (int) $_SESSION['user_id'];
-$isAdmin = ($_SESSION['user_role'] ?? '') === 'admin';
+$isAdmin = userHasRole('admin');
 
 if ($action === 'generate') {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -42,6 +42,8 @@ if ($action === 'generate') {
     $res = QrLoginService::generateQr($targetUserId, 600);
     if (!$res['success']) {
         http_response_code(400);
+    } elseif ($targetUserId !== $sessionUserId && function_exists('writeAuditLog')) {
+        writeAuditLog('security', 'user_account', (string) $targetUserId, "Admin issued mobile pairing QR for user #{$targetUserId}", 'create', $sessionUserId);
     }
     echo json_encode($res, JSON_UNESCAPED_UNICODE);
     exit;
@@ -70,7 +72,7 @@ if ($action === 'generate') {
         exit;
     }
     $lookupId = $recipient === 'admin' ? $sessionUserId : $targetUserId;
-    $st = getDB()->prepare('SELECT email, preferred_language FROM sys_users WHERE id = ? LIMIT 1');
+    $st = getDB()->prepare('SELECT email, language_preference FROM sys_users WHERE id = ? LIMIT 1');
     $st->execute([$lookupId]);
     $row = $st->fetch(PDO::FETCH_ASSOC) ?: [];
     $toEmail = trim((string) ($row['email'] ?? ''));
@@ -79,10 +81,12 @@ if ($action === 'generate') {
         echo json_encode(['success' => false, 'error' => t($recipient === 'admin' ? 'system_users.qr_admin_no_email' : 'system_users.qr_user_no_email')], JSON_UNESCAPED_UNICODE);
         exit;
     }
-    $lang = (string) ($row['preferred_language'] ?? (function_exists('getUserLanguage') ? getUserLanguage() : 'en'));
+    $lang = (string) ($row['language_preference'] ?? (function_exists('getUserLanguage') ? getUserLanguage() : 'en'));
     $res = QrLoginService::emailQrTo($targetUserId, $toEmail, $lang);
     if (empty($res['success'])) {
         http_response_code(400);
+    } elseif (function_exists('writeAuditLog')) {
+        writeAuditLog('security', 'user_account', (string) $targetUserId, "Admin emailed mobile pairing QR for user #{$targetUserId} to {$recipient}", 'mail_sent', $sessionUserId);
     }
     echo json_encode($res, JSON_UNESCAPED_UNICODE);
     exit;

@@ -11,7 +11,7 @@ class MicrosoftAuthController extends BaseController
 {
     public static function auth(): void
     {
-        if (!MicrosoftAuthService::isEnabled() || SsoOnlyService::localSignInBlocked()) {
+        if (!MicrosoftAuthService::isEnabled() || SsoOnlyService::isActive()) {
             notify(t('microsoft.err_disabled'), 'warning');
             static::redirect('/login');
             return;
@@ -25,7 +25,7 @@ class MicrosoftAuthController extends BaseController
 
     public static function callback(): void
     {
-        if (!MicrosoftAuthService::isEnabled() || SsoOnlyService::localSignInBlocked()) {
+        if (!MicrosoftAuthService::isEnabled() || SsoOnlyService::isActive()) {
             notify(t('microsoft.err_disabled'), 'warning');
             static::redirect('/login');
             return;
@@ -81,10 +81,17 @@ class MicrosoftAuthController extends BaseController
         }
 
         if (!empty($user['two_factor_enabled'])) {
-            session_regenerate_id(true);
-            $_SESSION['pending_2fa_user_id'] = $user['id'];
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                session_regenerate_id(true);
+            }
+            unset($_SESSION['pending_reset_user_id'], $_SESSION['pending_reset_expires_at'], $_SESSION['pending_reset_epoch'], $_SESSION['pending_reset_2fa_verified']);
+            $_SESSION['pending_2fa_user_id'] = (int) $user['id'];
             $_SESSION['pending_2fa_username'] = $user['username'];
             $_SESSION['pending_2fa_full_name'] = $user['full_name'];
+            $_SESSION['pending_2fa_expires_at'] = time() + 300;
+            $_SESSION['pending_2fa_epoch'] = (int) ($user['token_epoch'] ?? 0);
+            $_SESSION['pending_2fa_auth_method'] = 'microsoft';
+            $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
             static::redirect('/login-2fa');
             return;
         }

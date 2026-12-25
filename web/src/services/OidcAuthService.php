@@ -53,8 +53,13 @@ class OidcAuthService
             }
             $b0 = ord($bin[0]);
             $b1 = ord($bin[1]);
-            // Block link-local fe80::/10 and multicast ff00::/8 (allow RFC4193 ULA fc00::/7 for enterprise IdPs)
-            if (($b0 === 0xFE && ($b1 & 0xC0) === 0x80) || $b0 === 0xFF) {
+            // Block link-local fe80::/10, multicast ff00::/8, and AWS IPv6 IMDS fd00:ec2::/32
+            // (allow other RFC4193 ULA fc00::/7 addresses for enterprise IdPs)
+            if (
+                ($b0 === 0xFE && ($b1 & 0xC0) === 0x80)
+                || $b0 === 0xFF
+                || ($b0 === 0xFD && $b1 === 0x00 && ord($bin[2]) === 0x0E && ord($bin[3]) === 0xC2)
+            ) {
                 return false;
             }
             return true;
@@ -80,8 +85,40 @@ class OidcAuthService
     }
 
     /**
+     * Returns true when the IP belongs to a private LAN range (RFC1918 or RFC4193 ULA
+     * excluding AWS IPv6 IMDS fd00:ec2::/32) where self-hosted HTTP IdPs may operate.
+     */
+    private static function isPrivateLanIp(string $ip): bool
+    {
+        $bin = @inet_pton($ip);
+        if ($bin === false) {
+            return false;
+        }
+        if (strlen($bin) === 16) {
+            if (substr($bin, 0, 12) === "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff") {
+                $mapped = @inet_ntop(substr($bin, 12));
+                return is_string($mapped) && self::isPrivateLanIp($mapped);
+            }
+            $b0 = ord($bin[0]);
+            $b1 = ord($bin[1]);
+            if ($b0 === 0xFD && $b1 === 0x00 && ord($bin[2]) === 0x0E && ord($bin[3]) === 0xC2) {
+                return false;
+            }
+            return ($b0 & 0xFE) === 0xFC;
+        }
+        $b = array_values(unpack('C4', $bin) ?: []);
+        if (count($b) !== 4) {
+            return false;
+        }
+        return $b[0] === 10
+            || ($b[0] === 172 && $b[1] >= 16 && $b[1] <= 31)
+            || ($b[0] === 192 && $b[1] === 168);
+    }
+
+    /**
      * Validates an OIDC endpoint URL (allowing RFC1918 enterprise IdPs while blocking
-     * loopback, link-local/IMDS, unspecified, multicast, URL credentials, non-http(s))
+     * loopback, link-local/IMDS, unspecified, multicast, URL credentials, non-http(s),
+     * and plaintext http:// to public internet hosts)
      * and resolves/pins safe DNS records into CURLOPT_RESOLVE format.
      *
      * @return list<string>|null null when invalid/disallowed; list of CURLOPT_RESOLVE strings otherwise
@@ -132,10 +169,19 @@ class OidcAuthService
         }
 
         if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
-            return self::isAllowedEndpointIp($host) ? [] : null;
+            if (!self::isAllowedEndpointIp($host)) {
+                return null;
+            }
+            if ($scheme === 'http' && !self::isPrivateLanIp($host)) {
+                return null;
+            }
+            return [];
         }
 
         if (!$resolveDns) {
+            if ($scheme === 'http') {
+                return null;
+            }
             return [];
         }
 
@@ -164,6 +210,9 @@ class OidcAuthService
         $formattedIps = [];
         foreach (array_values(array_unique($ips)) as $ip) {
             if (!self::isAllowedEndpointIp($ip)) {
+                return null;
+            }
+            if ($scheme === 'http' && !self::isPrivateLanIp($ip)) {
                 return null;
             }
             $formattedIps[] = str_contains($ip, ':') ? "[{$ip}]" : $ip;
@@ -314,8 +363,8 @@ class OidcAuthService
         }
 
         $ch = curl_init($url);
+        $body = '';
         $curlOpts = [
-            CURLOPT_RETURNTRANSFER  => true,
             CURLOPT_FOLLOWLOCATION  => false,
             CURLOPT_PROTOCOLS       => CURLPROTO_HTTP | CURLPROTO_HTTPS,
             CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
@@ -325,24 +374,37 @@ class OidcAuthService
             CURLOPT_SSL_VERIFYHOST  => 2,
             CURLOPT_HTTPHEADER      => ['Accept: application/json'],
             CURLOPT_USERAGENT       => 'AiPBX-OIDC-Client/1.0',
+            CURLOPT_WRITEFUNCTION   => static function ($handle, string $chunk) use (&$body): int {
+                if (strlen($body) + strlen($chunk) > 262144) {
+                    return 0;
+                }
+                $body .= $chunk;
+                return strlen($chunk);
+            },
         ];
         if ($resolve !== []) {
             $curlOpts[CURLOPT_RESOLVE] = $resolve;
         }
         curl_setopt_array($ch, $curlOpts);
 
-        $body = curl_exec($ch);
+        $ok = curl_exec($ch);
         $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $err = curl_error($ch);
 
-        if ($code !== 200 || empty($body)) {
+        if ($ok === false || $code !== 200 || $body === '') {
             self::setLastError("HTTP {$code} from IdP" . ($err ? " ({$err})" : ''));
             return null;
         }
 
-        $data = json_decode((string)$body, true);
+        $data = json_decode($body, true);
         if (!is_array($data) || empty($data['authorization_endpoint'])) {
             self::setLastError('Malformed discovery document: missing authorization_endpoint');
+            return null;
+        }
+
+        $issuer = trim((string)($data['issuer'] ?? ''));
+        if ($issuer === '') {
+            self::setLastError('Malformed discovery document: missing issuer');
             return null;
         }
 
@@ -370,18 +432,19 @@ class OidcAuthService
             'token_endpoint'         => $tokenEndpoint,
             'userinfo_endpoint'      => $userinfoEndpoint,
             'jwks_uri'               => $jwksUri,
-            'issuer'                 => (string)($data['issuer'] ?? ''),
+            'issuer'                 => $issuer,
             'end_session_endpoint'   => $endSession,
         ];
     }
 
     /**
-     * Generates a cryptographically secure random state parameter for CSRF mitigation.
+     * Generates a cryptographically secure random state, nonce, and PKCE S256 verifier.
      */
     public static function generateState(bool $isMobile = false): string
     {
         $csrf = bin2hex(random_bytes(16));
         $nonce = bin2hex(random_bytes(16));
+        $codeVerifier = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
 
         $stateData = [
             'csrf'   => $csrf,
@@ -398,6 +461,7 @@ class OidcAuthService
 
         $_SESSION['oidc_oauth_state'] = $state;
         $_SESSION['oidc_oauth_nonce'] = $nonce;
+        $_SESSION['oidc_oauth_code_verifier'] = $codeVerifier;
 
         return $state;
     }
@@ -405,35 +469,37 @@ class OidcAuthService
     /**
      * Validates incoming OAuth state parameter against session state.
      *
-     * @return array{valid: bool, mobile: bool, nonce: string}
+     * @return array{valid: bool, mobile: bool, nonce: string, code_verifier: string}
      */
     public static function verifyState(?string $state): array
     {
         if (empty($state) || empty($_SESSION['oidc_oauth_state'])) {
-            return ['valid' => false, 'mobile' => false, 'nonce' => ''];
+            return ['valid' => false, 'mobile' => false, 'nonce' => '', 'code_verifier' => ''];
         }
 
         if (!hash_equals((string)$_SESSION['oidc_oauth_state'], $state)) {
-            return ['valid' => false, 'mobile' => false, 'nonce' => ''];
+            return ['valid' => false, 'mobile' => false, 'nonce' => '', 'code_verifier' => ''];
         }
 
         $nonce = (string)($_SESSION['oidc_oauth_nonce'] ?? '');
-        unset($_SESSION['oidc_oauth_state'], $_SESSION['oidc_oauth_nonce']);
+        $codeVerifier = (string)($_SESSION['oidc_oauth_code_verifier'] ?? '');
+        unset($_SESSION['oidc_oauth_state'], $_SESSION['oidc_oauth_nonce'], $_SESSION['oidc_oauth_code_verifier']);
 
         $decoded = json_decode(base64_decode($state), true);
         if (!is_array($decoded) || empty($decoded['time']) || (time() - (int)$decoded['time']) > 600) {
-            return ['valid' => false, 'mobile' => false, 'nonce' => ''];
+            return ['valid' => false, 'mobile' => false, 'nonce' => '', 'code_verifier' => ''];
         }
 
         return [
-            'valid'  => true,
-            'mobile' => !empty($decoded['mobile']),
-            'nonce'  => (string)($decoded['nonce'] ?? $nonce),
+            'valid'         => true,
+            'mobile'        => !empty($decoded['mobile']),
+            'nonce'         => (string)($decoded['nonce'] ?? $nonce),
+            'code_verifier' => $codeVerifier,
         ];
     }
 
     /**
-     * Builds the authorization redirect URL to send user to IdP.
+     * Builds the authorization redirect URL to send user to IdP (with PKCE S256).
      */
     public static function getAuthUrl(bool $isMobile = false): ?string
     {
@@ -447,6 +513,7 @@ class OidcAuthService
         $scopes = self::getSetting('scopes', 'openid email profile');
         $state = self::generateState($isMobile);
         $nonce = $_SESSION['oidc_oauth_nonce'] ?? bin2hex(random_bytes(16));
+        $codeVerifier = (string)($_SESSION['oidc_oauth_code_verifier'] ?? '');
 
         $params = [
             'client_id'     => $clientId,
@@ -457,6 +524,10 @@ class OidcAuthService
             'nonce'         => $nonce,
             'prompt'        => 'select_account',
         ];
+        if ($codeVerifier !== '') {
+            $params['code_challenge'] = rtrim(strtr(base64_encode(hash('sha256', $codeVerifier, true)), '+/', '-_'), '=');
+            $params['code_challenge_method'] = 'S256';
+        }
 
         return $endpoints['authorization_endpoint'] . '?' . http_build_query($params);
     }
@@ -466,7 +537,7 @@ class OidcAuthService
      *
      * @return array{access_token?: string, id_token?: string, token_type?: string, expires_in?: int}|null
      */
-    public static function exchangeCode(string $code): ?array
+    public static function exchangeCode(string $code, ?string $codeVerifier = null): ?array
     {
         $endpoints = self::getEndpoints();
         if (!$endpoints || empty($endpoints['token_endpoint'])) {
@@ -484,6 +555,9 @@ class OidcAuthService
             'redirect_uri' => $redirectUri,
             'client_id'    => $clientId,
         ];
+        if ($codeVerifier !== null && $codeVerifier !== '') {
+            $postData['code_verifier'] = $codeVerifier;
+        }
 
         $headers = [
             'Content-Type: application/x-www-form-urlencoded',
@@ -504,11 +578,11 @@ class OidcAuthService
         }
 
         $ch = curl_init($endpoints['token_endpoint']);
+        $response = '';
         $curlOpts = [
             CURLOPT_POST            => true,
             CURLOPT_POSTFIELDS      => http_build_query($postData),
             CURLOPT_HTTPHEADER      => $headers,
-            CURLOPT_RETURNTRANSFER  => true,
             CURLOPT_FOLLOWLOCATION  => false,
             CURLOPT_PROTOCOLS       => CURLPROTO_HTTP | CURLPROTO_HTTPS,
             CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
@@ -516,22 +590,29 @@ class OidcAuthService
             CURLOPT_TIMEOUT         => 12,
             CURLOPT_SSL_VERIFYPEER  => true,
             CURLOPT_SSL_VERIFYHOST  => 2,
+            CURLOPT_WRITEFUNCTION   => static function ($handle, string $chunk) use (&$response): int {
+                if (strlen($response) + strlen($chunk) > 262144) {
+                    return 0;
+                }
+                $response .= $chunk;
+                return strlen($chunk);
+            },
         ];
         if ($tokenResolve !== []) {
             $curlOpts[CURLOPT_RESOLVE] = $tokenResolve;
         }
         curl_setopt_array($ch, $curlOpts);
 
-        $response = curl_exec($ch);
+        $ok = curl_exec($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $err = curl_error($ch);
 
-        if ($httpCode !== 200 || empty($response)) {
+        if ($ok === false || $httpCode !== 200 || $response === '') {
             self::setLastError("Token exchange failed: HTTP {$httpCode}" . ($err ? " ({$err})" : ''));
             return null;
         }
 
-        $data = json_decode((string)$response, true);
+        $data = json_decode($response, true);
         if (!is_array($data) || empty($data['access_token'])) {
             self::setLastError('Token endpoint returned no access_token');
             return null;
@@ -559,17 +640,47 @@ class OidcAuthService
         ]);
     }
 
-    public static function issuerMatches(string $expected, string $actual): bool
+    /**
+     * Strictly matches the ID token `iss` claim against the configured discovery issuer.
+     * Fails closed when either value is empty. Multi-tenant `{tenantid}` templates require
+     * an explicit tenant allowlist (`allowed_tenants` plugin setting or `$allowedTenants`).
+     *
+     * @param list<string>|null $allowedTenants
+     */
+    public static function issuerMatches(string $expected, string $actual, ?array $allowedTenants = null): bool
     {
-        // A discovery document without an issuer: nothing to compare with.
-        if ($expected === '') {
-            return true;
+        $expected = rtrim(trim($expected), '/');
+        $actual = rtrim(trim($actual), '/');
+        if ($expected === '' || $actual === '') {
+            return false;
         }
         if (!str_contains($expected, '{')) {
-            return hash_equals(rtrim($expected, '/'), rtrim($actual, '/'));
+            return hash_equals($expected, $actual);
         }
-        $regex = '#^' . str_replace('\\{tenantid\\}', '[^/]+', preg_quote(rtrim($expected, '/'), '#')) . '$#';
-        return preg_match($regex, rtrim($actual, '/')) === 1;
+        if (!str_contains($expected, '{tenantid}')) {
+            return false;
+        }
+        $regex = '#^' . str_replace('\\{tenantid\\}', '([^/]+)', preg_quote($expected, '#')) . '$#';
+        if (preg_match($regex, $actual, $m) !== 1) {
+            return false;
+        }
+        $tenantId = strtolower(trim($m[1]));
+        if ($allowedTenants === null) {
+            $rawAllowed = trim(self::getSetting('allowed_tenants', ''));
+            $allowedTenants = $rawAllowed === '' ? [] : array_values(array_filter(array_map(
+                static fn(string $t): string => strtolower(trim($t)),
+                explode(',', $rawAllowed)
+            )));
+        } else {
+            $allowedTenants = array_values(array_filter(array_map(
+                static fn(string $t): string => strtolower(trim($t)),
+                $allowedTenants
+            )));
+        }
+        if ($allowedTenants === []) {
+            return false;
+        }
+        return in_array($tenantId, $allowedTenants, true);
     }
 
     /** The provider's signing keys, set by tests instead of a fetch. */
@@ -595,8 +706,8 @@ class OidcAuthService
             return [];
         }
         $ch = curl_init($url);
+        $body = '';
         $curlOpts = [
-            CURLOPT_RETURNTRANSFER  => true,
             CURLOPT_FOLLOWLOCATION  => false,
             CURLOPT_PROTOCOLS       => CURLPROTO_HTTP | CURLPROTO_HTTPS,
             CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
@@ -606,13 +717,22 @@ class OidcAuthService
             CURLOPT_SSL_VERIFYHOST  => 2,
             CURLOPT_HTTPHEADER      => ['Accept: application/json'],
             CURLOPT_USERAGENT       => 'AiPBX-OIDC-Client/1.0',
+            CURLOPT_WRITEFUNCTION   => static function ($handle, string $chunk) use (&$body): int {
+                if (strlen($body) + strlen($chunk) > 262144) {
+                    return 0;
+                }
+                $body .= $chunk;
+                return strlen($chunk);
+            },
         ];
         if ($resolve !== []) {
             $curlOpts[CURLOPT_RESOLVE] = $resolve;
         }
         curl_setopt_array($ch, $curlOpts);
-        $body = curl_exec($ch);
-        $data = is_string($body) ? json_decode($body, true) : null;
+        if (curl_exec($ch) === false || (int) curl_getinfo($ch, CURLINFO_HTTP_CODE) !== 200 || $body === '') {
+            return [];
+        }
+        $data = json_decode($body, true);
         return is_array($data) && is_array($data['keys'] ?? null) ? array_values($data['keys']) : [];
     }
 
@@ -853,77 +973,113 @@ class OidcAuthService
     }
 
     /**
-     * Fetches user profile from userinfo endpoint and merges with id_token claims.
+     * Verifies whether the OIDC claims explicitly assert a verified email address
+     * (standard `email_verified` or Microsoft Entra `xms_edov`), failing closed when absent or false.
      *
-     * @return array{email: string, full_name: string, preferred_username: string, sub: string, claims: array<string, mixed>}|null
+     * @param array<string, mixed> $claims
+     */
+    public static function isClaimsEmailVerified(array $claims): bool
+    {
+        $truthy = [true, 'true', 1, '1'];
+        if (array_key_exists('email_verified', $claims) && !in_array($claims['email_verified'], $truthy, true)) {
+            return false;
+        }
+        if (array_key_exists('xms_edov', $claims) && !in_array($claims['xms_edov'], $truthy, true)) {
+            return false;
+        }
+        return in_array($claims['email_verified'] ?? null, $truthy, true)
+            || in_array($claims['xms_edov'] ?? null, $truthy, true);
+    }
+
+    /**
+     * Validates the signed ID token, optionally enriches profile metadata from UserInfo,
+     * and enforces strict issuer, audience/azp, nbf/exp, nonce, sub, and verified email checks.
+     *
+     * @return array{email: string, full_name: string, preferred_username: string, sub: string, issuer: string, claims: array<string, mixed>}|null
      */
     public static function getUserInfo(string $accessToken, ?string $idToken = null, ?string $expectedNonce = null): ?array
     {
-        $claims = [];
-        $idSub = '';
+        // 1. A cryptographically signed ID Token is mandatory for OIDC authentication
+        if (empty($idToken)) {
+            self::setLastError('OIDC ID Token is required');
+            return null;
+        }
+        if (!self::idTokenSignatureValid($idToken)) {
+            self::setLastError('OIDC ID Token signature could not be verified');
+            return null;
+        }
+        $idClaims = self::parseJwtClaims($idToken);
+        if (!is_array($idClaims)) {
+            self::setLastError('OIDC ID Token payload could not be parsed');
+            return null;
+        }
 
-        // 1. Parse claims from ID Token if available
-        if (!empty($idToken)) {
-            if (!self::idTokenSignatureValid($idToken)) {
-                self::setLastError('OIDC ID Token signature could not be verified');
+        $now = time();
+        // Validate expiration (exp) and not-before (nbf) with 120s clock skew tolerance
+        if (!isset($idClaims['exp']) || !is_numeric($idClaims['exp']) || ($now - 120) >= (int)$idClaims['exp']) {
+            self::setLastError('OIDC ID Token has expired');
+            return null;
+        }
+        if (isset($idClaims['nbf']) && (!is_numeric($idClaims['nbf']) || ($now + 120) < (int)$idClaims['nbf'])) {
+            self::setLastError('OIDC ID Token is not yet valid (nbf)');
+            return null;
+        }
+
+        $endpoints = self::getEndpoints();
+        $expectedIssuer = trim((string)(($endpoints ?: [])['issuer'] ?? ''));
+        $idIssuer = trim((string)($idClaims['iss'] ?? ''));
+        if ($idIssuer === '' || !self::issuerMatches($expectedIssuer, $idIssuer)) {
+            self::setLastError('OIDC ID Token issuer mismatch');
+            return null;
+        }
+
+        // Validate audience (aud) and authorized party (azp) when client_id is configured
+        $clientId = trim(self::getSetting('client_id', ''));
+        if ($clientId !== '') {
+            $audList = is_array($idClaims['aud'] ?? null) ? $idClaims['aud'] : [(string)($idClaims['aud'] ?? '')];
+            if (!in_array($clientId, $audList, true)) {
+                self::setLastError('OIDC ID Token audience mismatch');
                 return null;
             }
-            $idClaims = self::parseJwtClaims($idToken);
-            if (is_array($idClaims)) {
-                // Validate expiration (exp) with 120s clock skew tolerance
-                if (!isset($idClaims['exp']) || !is_numeric($idClaims['exp']) || (time() - 120) >= (int)$idClaims['exp']) {
-                    self::setLastError('OIDC ID Token has expired');
-                    return null;
-                }
-
-                // The issuer must be the provider that was configured. Microsoft's
-                // multi-tenant document says https://login.microsoftonline.com/{tenantid}/v2.0:
-                // its tenant part is checked by the provider, the rest here.
-                $issuer = (string) ((self::getEndpoints() ?: [])['issuer'] ?? '');
-                if (!self::issuerMatches($issuer, (string) ($idClaims['iss'] ?? ''))) {
-                    self::setLastError('OIDC ID Token issuer mismatch');
-                    return null;
-                }
-
-                // Validate audience (aud) if client_id is configured
-                $clientId = self::getSetting('client_id', '');
-                if ($clientId !== '') {
-                    $audList = is_array($idClaims['aud'] ?? null) ? $idClaims['aud'] : [(string)($idClaims['aud'] ?? '')];
-                    if (!in_array($clientId, $audList, true)) {
-                        self::setLastError('OIDC ID Token audience mismatch');
-                        return null;
-                    }
-                }
-
-                // Validate nonce if expectedNonce was supplied
-                if ($expectedNonce !== null && $expectedNonce !== '') {
-                    $tokenNonce = (string)($idClaims['nonce'] ?? '');
-                    if ($tokenNonce === '' || !hash_equals($expectedNonce, $tokenNonce)) {
-                        self::setLastError('OIDC ID Token nonce mismatch');
-                        return null;
-                    }
-                }
-
-                if (isset($idClaims['sub']) && is_scalar($idClaims['sub'])) {
-                    $idSub = trim((string)$idClaims['sub']);
-                }
-                $claims = array_merge($claims, $idClaims);
+            if (isset($idClaims['azp']) && (string)$idClaims['azp'] !== $clientId) {
+                self::setLastError('OIDC ID Token authorized party (azp) mismatch');
+                return null;
+            }
+            if (count($audList) > 1 && (string)($idClaims['azp'] ?? '') !== $clientId) {
+                self::setLastError('OIDC ID Token missing matching azp for multi-audience token');
+                return null;
             }
         }
 
-        // 2. Query userinfo endpoint if available
-        $endpoints = self::getEndpoints();
+        // Validate nonce if expectedNonce was supplied
+        if ($expectedNonce !== null && $expectedNonce !== '') {
+            $tokenNonce = (string)($idClaims['nonce'] ?? '');
+            if ($tokenNonce === '' || !hash_equals($expectedNonce, $tokenNonce)) {
+                self::setLastError('OIDC ID Token nonce mismatch');
+                return null;
+            }
+        }
+
+        $idSub = isset($idClaims['sub']) && is_scalar($idClaims['sub']) ? trim((string)$idClaims['sub']) : '';
+        if ($idSub === '') {
+            self::setLastError('OIDC ID Token missing sub claim');
+            return null;
+        }
+
+        $claims = $idClaims;
+
+        // 2. Query userinfo endpoint if available (supplemental attributes only; never override core identity claims)
         if ($endpoints && !empty($endpoints['userinfo_endpoint'])) {
             $uiResolve = self::validateEndpointUrl((string)$endpoints['userinfo_endpoint'], true);
             if ($uiResolve !== null) {
                 $ch = curl_init($endpoints['userinfo_endpoint']);
+                $body = '';
                 $curlOpts = [
                     CURLOPT_HTTPHEADER      => [
                         'Authorization: Bearer ' . $accessToken,
                         'Accept: application/json',
                         'User-Agent: AiPBX-OIDC-Client/1.0',
                     ],
-                    CURLOPT_RETURNTRANSFER  => true,
                     CURLOPT_FOLLOWLOCATION  => false,
                     CURLOPT_PROTOCOLS       => CURLPROTO_HTTP | CURLPROTO_HTTPS,
                     CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
@@ -931,24 +1087,37 @@ class OidcAuthService
                     CURLOPT_TIMEOUT         => 8,
                     CURLOPT_SSL_VERIFYPEER  => true,
                     CURLOPT_SSL_VERIFYHOST  => 2,
+                    CURLOPT_WRITEFUNCTION   => static function ($handle, string $chunk) use (&$body): int {
+                        if (strlen($body) + strlen($chunk) > 262144) {
+                            return 0;
+                        }
+                        $body .= $chunk;
+                        return strlen($chunk);
+                    },
                 ];
                 if ($uiResolve !== []) {
                     $curlOpts[CURLOPT_RESOLVE] = $uiResolve;
                 }
                 curl_setopt_array($ch, $curlOpts);
 
-                $body = curl_exec($ch);
+                $ok = curl_exec($ch);
                 $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
 
-                if ($code === 200 && !empty($body)) {
-                    $uiClaims = json_decode((string)$body, true);
+                if ($ok !== false && $code === 200 && $body !== '') {
+                    $uiClaims = json_decode($body, true);
                     if (is_array($uiClaims)) {
-                        if ($idSub !== '') {
-                            $uiSub = isset($uiClaims['sub']) && is_scalar($uiClaims['sub']) ? trim((string)$uiClaims['sub']) : '';
-                            if ($uiSub === '' || !hash_equals($idSub, $uiSub)) {
-                                self::setLastError('OIDC UserInfo sub mismatch');
-                                return null;
-                            }
+                        $uiSub = isset($uiClaims['sub']) && is_scalar($uiClaims['sub']) ? trim((string)$uiClaims['sub']) : '';
+                        if ($uiSub === '' || !hash_equals($idSub, $uiSub)) {
+                            self::setLastError('OIDC UserInfo sub mismatch');
+                            return null;
+                        }
+                        // Never allow UserInfo to overwrite core ID token security claims
+                        foreach (['iss', 'sub', 'aud', 'azp', 'exp', 'nbf', 'iat', 'nonce'] as $protected) {
+                            unset($uiClaims[$protected]);
+                        }
+                        // Do not overwrite an already-verified ID token email with an unverified UserInfo email
+                        if (isset($idClaims['email']) && self::isClaimsEmailVerified($idClaims) && !self::isClaimsEmailVerified($uiClaims)) {
+                            unset($uiClaims['email'], $uiClaims['email_verified'], $uiClaims['xms_edov']);
                         }
                         $claims = array_merge($claims, $uiClaims);
                     }
@@ -956,22 +1125,17 @@ class OidcAuthService
             }
         }
 
-        // Resolve Email
-        $email = trim((string)($claims['email'] ?? ($claims['upn'] ?? ($claims['preferred_username'] ?? ''))));
-        if (empty($email) || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        // Resolve Email strictly from `email` (never fall back to mutable preferred_username/upn: blocks nOAuth)
+        $email = trim((string)($claims['email'] ?? ''));
+        if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
             self::setLastError('No valid email address found in OIDC claims');
             return null;
         }
 
-        // Check email verification status
-        // Microsoft Entra ID does not always set email_verified; verified_primary_email or directory account is standard.
-        if (isset($claims['email_verified'])) {
-            $v = $claims['email_verified'];
-            $isVerified = ($v === true || $v === 'true' || $v === 1 || $v === '1');
-            if (!$isVerified) {
-                self::setLastError('Email is not verified by Identity Provider');
-                return null;
-            }
+        // Require explicit email verification from the Identity Provider
+        if (!self::isClaimsEmailVerified($claims)) {
+            self::setLastError('Email is not verified by Identity Provider');
+            return null;
         }
 
         // Resolve Full Name
@@ -992,7 +1156,8 @@ class OidcAuthService
             'email'              => mb_strtolower($email),
             'full_name'          => $name,
             'preferred_username' => $username,
-            'sub'                => (string)($claims['sub'] ?? ''),
+            'sub'                => $idSub,
+            'issuer'             => $idIssuer,
             'claims'             => $claims,
         ];
     }
@@ -1053,7 +1218,7 @@ class OidcAuthService
     }
 
     /**
-     * Looks up user by email in sys_users.
+     * Looks up a unique non-device user by email in sys_users (fails closed on duplicates).
      *
      * @return array<string, mixed>|null
      */
@@ -1068,15 +1233,129 @@ class OidcAuthService
         $stmt = $db->prepare('
             SELECT id, username, full_name, email, role, extension, extension_type,
                    sip_password, allowed_phone_mode, theme_preference, language_preference, is_active,
-                   must_reset_password, two_factor_enabled
+                   is_device, must_reset_password, two_factor_enabled, token_epoch
             FROM sys_users
-            WHERE LOWER(TRIM(email)) = ?
-            LIMIT 1
+            WHERE LOWER(TRIM(email)) = ? AND is_device = 0
+            LIMIT 2
         ');
         $stmt->execute([$cleanEmail]);
-        $user = $stmt->fetch(PDO::FETCH_ASSOC);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        return $user ?: null;
+        return count($rows) === 1 ? $rows[0] : null;
+    }
+
+    /**
+     * Looks up a user by immutable OIDC (provider, issuer, sub) identity in sys_oidc_identities,
+     * or binds a first-time verified email account (or auto-provisions) atomically.
+     * Prevents cross-subject account takeover (nOAuth) when email claims change on the IdP.
+     *
+     * @param array{email: string, full_name: string, preferred_username: string, sub: string, issuer?: string, claims: array<string, mixed>} $userInfo
+     * @return array{user: array<string, mixed>|null, created: bool, error: string|null}
+     */
+    public static function findOrBindIdentity(string $issuer, string $sub, array $userInfo, bool $autoProvision): array
+    {
+        $issuer = rtrim(trim($issuer), '/');
+        $sub = trim($sub);
+        if ($issuer === '' || $sub === '') {
+            return ['user' => null, 'created' => false, 'error' => 'Missing OIDC issuer or subject'];
+        }
+
+        $db = getDB();
+        $boundStmt = $db->prepare('
+            SELECT u.id, u.username, u.full_name, u.email, u.role, u.extension, u.extension_type,
+                   u.sip_password, u.allowed_phone_mode, u.theme_preference, u.language_preference,
+                   u.is_active, u.is_device, u.must_reset_password, u.two_factor_enabled, u.token_epoch
+            FROM sys_oidc_identities oi
+            INNER JOIN sys_users u ON u.id = oi.user_id
+            WHERE oi.provider = ? AND oi.issuer = ? AND oi.subject = ?
+            LIMIT 1
+        ');
+        $boundStmt->execute(['oidc', $issuer, $sub]);
+        $boundUser = $boundStmt->fetch(PDO::FETCH_ASSOC);
+        if (is_array($boundUser)) {
+            if (!empty($boundUser['is_device'])) {
+                return ['user' => null, 'created' => false, 'error' => 'Account is not eligible for SSO'];
+            }
+            $db->prepare('UPDATE sys_oidc_identities SET last_login_at = NOW() WHERE provider = ? AND issuer = ? AND subject = ?')
+                ->execute(['oidc', $issuer, $sub]);
+            return ['user' => $boundUser, 'created' => false, 'error' => null];
+        }
+
+        $email = trim(mb_strtolower($userInfo['email']));
+        if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return ['user' => null, 'created' => false, 'error' => 'Missing verified email'];
+        }
+
+        $startedTx = !$db->inTransaction();
+        if ($startedTx) {
+            $db->beginTransaction();
+        }
+        try {
+            $emailStmt = $db->prepare('
+                SELECT id, username, full_name, email, role, extension, extension_type,
+                       sip_password, allowed_phone_mode, theme_preference, language_preference,
+                       is_active, is_device, must_reset_password, two_factor_enabled, token_epoch
+                FROM sys_users
+                WHERE LOWER(TRIM(email)) = ? AND is_device = 0
+                LIMIT 2
+            ');
+            $emailStmt->execute([$email]);
+            $matches = $emailStmt->fetchAll(PDO::FETCH_ASSOC);
+            if (count($matches) > 1) {
+                if ($startedTx) {
+                    $db->rollBack();
+                }
+                self::setLastError('Ambiguous email match across multiple accounts');
+                return ['user' => null, 'created' => false, 'error' => self::$lastError];
+            }
+
+            $user = $matches[0] ?? null;
+            $created = false;
+
+            if ($user !== null) {
+                // Refuse linking if this local account is already bound to a different subject on this issuer.
+                $existingSubStmt = $db->prepare('SELECT subject FROM sys_oidc_identities WHERE provider = ? AND issuer = ? AND user_id = ? LIMIT 1');
+                $existingSubStmt->execute(['oidc', $issuer, (int)$user['id']]);
+                $existingSub = $existingSubStmt->fetchColumn();
+                if ($existingSub !== false && !hash_equals((string)$existingSub, $sub)) {
+                    if ($startedTx) {
+                        $db->rollBack();
+                    }
+                    self::setLastError('Account is already linked to a different OIDC identity');
+                    return ['user' => null, 'created' => false, 'error' => self::$lastError];
+                }
+            } elseif ($autoProvision) {
+                $user = self::autoProvisionUser($userInfo);
+                $created = $user !== null;
+            }
+
+            if ($user === null) {
+                if ($startedTx) {
+                    $db->rollBack();
+                }
+                return ['user' => null, 'created' => false, 'error' => null];
+            }
+
+            $db->prepare('INSERT INTO sys_oidc_identities (provider, issuer, subject, user_id, last_login_at) VALUES (?, ?, ?, ?, NOW())')
+                ->execute(['oidc', $issuer, $sub, (int)$user['id']]);
+
+            if ($startedTx) {
+                $db->commit();
+            }
+            return ['user' => $user, 'created' => $created, 'error' => null];
+        } catch (\Throwable $e) {
+            if ($startedTx) {
+                try {
+                    $db->rollBack();
+                } catch (\Throwable $ignore) {
+                }
+            }
+            if ($e instanceof \PDOException && (int)($e->errorInfo[1] ?? 0) === 1062) {
+                self::setLastError('OIDC identity binding conflict');
+                return ['user' => null, 'created' => false, 'error' => self::$lastError];
+            }
+            throw $e;
+        }
     }
 
     /**
@@ -1126,8 +1405,8 @@ class OidcAuthService
         $passHash = password_hash($randomSecret, PASSWORD_DEFAULT);
 
         $stmt = $db->prepare('
-            INSERT INTO sys_users (username, full_name, email, role, password_hash, is_active, must_reset_password, created_at)
-            VALUES (?, ?, ?, ?, ?, 1, 0, NOW())
+            INSERT INTO sys_users (username, full_name, email, role, password_hash, is_active, is_device, must_reset_password, created_at)
+            VALUES (?, ?, ?, ?, ?, 1, 0, 0, NOW())
         ');
         $success = $stmt->execute([$candidateUsername, $fullName, $email, $role, $passHash]);
 
@@ -1149,7 +1428,15 @@ class OidcAuthService
             );
         }
 
-        return self::findUserByEmail($email);
+        $reloaded = $db->prepare('
+            SELECT id, username, full_name, email, role, extension, extension_type,
+                   sip_password, allowed_phone_mode, theme_preference, language_preference, is_active,
+                   is_device, must_reset_password, two_factor_enabled, token_epoch
+            FROM sys_users WHERE id = ? LIMIT 1
+        ');
+        $reloaded->execute([$newUserId]);
+        $row = $reloaded->fetch(PDO::FETCH_ASSOC);
+        return is_array($row) ? $row : null;
     }
 
     /**
@@ -1365,13 +1652,18 @@ class OidcAuthService
      */
     public static function loginUser(array $user, string $clientIp = '127.0.0.1'): string
     {
-        if (session_status() === PHP_SESSION_NONE) {
-            session_start();
+        if (session_status() === PHP_SESSION_NONE && !headers_sent()) {
+            @session_start();
         }
 
         if (!empty($user['must_reset_password'])) {
-            session_regenerate_id(true);
-            $_SESSION['pending_reset_user_id'] = $user['id'];
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                session_regenerate_id(true);
+            }
+            $_SESSION['pending_reset_user_id'] = (int)$user['id'];
+            $_SESSION['pending_reset_expires_at'] = time() + 300;
+            $_SESSION['pending_reset_epoch'] = (int)($user['token_epoch'] ?? 0);
+            $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
             unset($_SESSION['captcha_num1'], $_SESSION['captcha_num2']);
             if (function_exists('logLoginAttempt')) {
                 logLoginAttempt($clientIp, (string)$user['username'], 'SUCCESS');
@@ -1389,25 +1681,36 @@ class OidcAuthService
             return '/force-reset';
         }
 
-        session_regenerate_id(true);
-
-        $_SESSION['user_id'] = $user['id'];
-        $_SESSION['username'] = $user['username'];
-        $_SESSION['full_name'] = $user['full_name'];
-        $_SESSION['user_role'] = $user['role'];
-        $_SESSION['role'] = $user['role'];
-        $_SESSION['extension'] = $user['extension'] ?? '';
-        $_SESSION['extension_type'] = $user['extension_type'] ?? '';
-        $_SESSION['allowed_phone_mode'] = $user['allowed_phone_mode'] ?? 'both';
-        $_SESSION['last_activity'] = time();
-        $_SESSION['theme'] = $user['theme_preference'] ?? null;
-        $_SESSION['language'] = $user['language_preference'] ?? 'tr';
-        $_SESSION['auth_method'] = 'oidc';
-        $_SESSION['auth_provider'] = 'oidc';
-
-        $_SESSION['ui_language'] = (defined('UI_LANGUAGES') && isset(UI_LANGUAGES[$user['language_preference'] ?? '']))
+        $uiLang = (defined('UI_LANGUAGES') && isset(UI_LANGUAGES[$user['language_preference'] ?? '']))
             ? $user['language_preference']
             : (defined('DEFAULT_UI_LANGUAGE') ? DEFAULT_UI_LANGUAGE : 'en');
+        $extra = [
+            'role'               => $user['role'],
+            'extension_type'     => $user['extension_type'] ?? '',
+            'allowed_phone_mode' => $user['allowed_phone_mode'] ?? 'both',
+            'theme'              => $user['theme_preference'] ?? null,
+            'language'           => $user['language_preference'] ?? 'tr',
+            'ui_language'        => $uiLang,
+            'auth_method'        => 'oidc',
+            'auth_provider'      => 'oidc',
+            'auth_time'          => time(),
+        ];
+        if (function_exists('establishUserSession')) {
+            establishUserSession($user, $extra);
+        } else {
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                session_regenerate_id(true);
+            }
+            $_SESSION['user_id'] = $user['id'];
+            $_SESSION['username'] = $user['username'];
+            $_SESSION['full_name'] = $user['full_name'];
+            $_SESSION['user_role'] = $user['role'];
+            $_SESSION['extension'] = $user['extension'] ?? '';
+            $_SESSION['last_activity'] = time();
+            foreach ($extra as $k => $v) {
+                $_SESSION[$k] = $v;
+            }
+        }
 
         unset($_SESSION['captcha_num1'], $_SESSION['captcha_num2']);
 

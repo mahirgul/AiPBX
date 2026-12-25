@@ -112,7 +112,7 @@ if ($is_spa_request) {
 <?php
 $_licAcceptedAt = function_exists('getSystemSetting') ? (string)getSystemSetting('license_accepted_at', '') : '';
 $_licAcceptedBy = function_exists('getSystemSetting') ? (string)getSystemSetting('license_accepted_by', '') : '';
-$_licNeedsPrompt = ($_licAcceptedAt === '' && !empty($user) && ($user['role'] ?? '') === 'admin');
+$_licNeedsPrompt = ($_licAcceptedAt === '' && !empty($user) && (function_exists('userHasRole') ? userHasRole('admin') : (($user['role'] ?? '') === 'admin')));
 ?>
 <div id="aipbxLicenseModal" class="modal" style="display:<?php echo $_licNeedsPrompt ? 'flex' : 'none'; ?>; position:fixed; inset:0; z-index:9999; background:rgba(15,23,42,0.72); align-items:center; justify-content:center; padding:16px;">
     <div class="card" style="max-width:620px; width:100%; max-height:90vh; overflow-y:auto; margin:0; padding:24px; border-radius:12px; box-shadow:0 20px 50px rgba(0,0,0,0.35);">

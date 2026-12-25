@@ -14,6 +14,7 @@ final class SsoOnlyTest extends TestCase
     protected function tearDown(): void
     {
         getDB()->exec("DELETE FROM sys_settings WHERE setting_key IN ('auth_sso_only', 'auth_sso_provider', 'auth_sso_recovery')");
+        getDB()->exec("DELETE FROM sys_login_logs WHERE username = 'sso_recovery'");
         unset($_SESSION['sso_recovery_until'], $_SESSION['auth_method']);
     }
 

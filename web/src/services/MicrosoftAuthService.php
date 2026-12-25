@@ -40,19 +40,24 @@ class MicrosoftAuthService
     {
         $s = self::settings();
         $state = bin2hex(random_bytes(24));
+        $codeVerifier = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+        $codeChallenge = rtrim(strtr(base64_encode(hash('sha256', $codeVerifier, true)), '+/', '-_'), '=');
         $_SESSION['microsoft_oauth_state'] = $state;
         $_SESSION['microsoft_oauth_state_at'] = time();
         $_SESSION['microsoft_oauth_nonce'] = bin2hex(random_bytes(24));
+        $_SESSION['microsoft_oauth_verifier'] = $codeVerifier;
 
         $params = [
-            'client_id'     => trim((string) ($s['client_id'] ?? '')),
-            'response_type' => 'code',
-            'redirect_uri'  => self::getRedirectUri(),
-            'response_mode' => 'query',
-            'scope'         => 'openid profile email User.Read',
-            'state'         => $state,
-            'nonce'         => $_SESSION['microsoft_oauth_nonce'],
-            'prompt'        => 'select_account',
+            'client_id'             => trim((string) ($s['client_id'] ?? '')),
+            'response_type'         => 'code',
+            'redirect_uri'          => self::getRedirectUri(),
+            'response_mode'         => 'query',
+            'scope'                 => 'openid profile email User.Read',
+            'state'                 => $state,
+            'nonce'                 => $_SESSION['microsoft_oauth_nonce'],
+            'code_challenge'        => $codeChallenge,
+            'code_challenge_method' => 'S256',
+            'prompt'                => 'select_account',
         ];
         return 'https://login.microsoftonline.com/' . rawurlencode(self::getTenant()) . '/oauth2/v2.0/authorize?' . http_build_query($params);
     }
@@ -63,12 +68,12 @@ class MicrosoftAuthService
         $at = (int) ($_SESSION['microsoft_oauth_state_at'] ?? 0);
         unset($_SESSION['microsoft_oauth_state'], $_SESSION['microsoft_oauth_state_at']);
         if ($state === '' || $expected === '' || (time() - $at) > 600) {
-            unset($_SESSION['microsoft_oauth_nonce']);
+            unset($_SESSION['microsoft_oauth_nonce'], $_SESSION['microsoft_oauth_verifier']);
             return false;
         }
         $valid = hash_equals($expected, $state);
         if (!$valid) {
-            unset($_SESSION['microsoft_oauth_nonce']);
+            unset($_SESSION['microsoft_oauth_nonce'], $_SESSION['microsoft_oauth_verifier']);
         }
         return $valid;
     }
@@ -77,22 +82,33 @@ class MicrosoftAuthService
     public static function exchangeCode(string $code): ?array
     {
         $s = self::settings();
+        $codeVerifier = (string) ($_SESSION['microsoft_oauth_verifier'] ?? '');
+        unset($_SESSION['microsoft_oauth_verifier']);
+        $postFields = [
+            'client_id'     => trim((string) ($s['client_id'] ?? '')),
+            'client_secret' => trim((string) ($s['client_secret'] ?? '')),
+            'code'          => $code,
+            'redirect_uri'  => self::getRedirectUri(),
+            'grant_type'    => 'authorization_code',
+        ];
+        if ($codeVerifier !== '') {
+            $postFields['code_verifier'] = $codeVerifier;
+        }
         $url = 'https://login.microsoftonline.com/' . rawurlencode(self::getTenant()) . '/oauth2/v2.0/token';
         $ch = curl_init($url);
         if ($ch === false) {
             return null;
         }
         curl_setopt_array($ch, [
-            CURLOPT_POST           => true,
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 12,
-            CURLOPT_POSTFIELDS     => http_build_query([
-                'client_id'     => trim((string) ($s['client_id'] ?? '')),
-                'client_secret' => trim((string) ($s['client_secret'] ?? '')),
-                'code'          => $code,
-                'redirect_uri'  => self::getRedirectUri(),
-                'grant_type'    => 'authorization_code',
-            ]),
+            CURLOPT_POST            => true,
+            CURLOPT_RETURNTRANSFER  => true,
+            CURLOPT_FOLLOWLOCATION  => false,
+            CURLOPT_PROTOCOLS       => CURLPROTO_HTTPS,
+            CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
+            CURLOPT_SSL_VERIFYPEER  => true,
+            CURLOPT_SSL_VERIFYHOST  => 2,
+            CURLOPT_TIMEOUT         => 12,
+            CURLOPT_POSTFIELDS      => http_build_query($postFields),
         ]);
         $raw = curl_exec($ch);
         $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -103,7 +119,7 @@ class MicrosoftAuthService
         return is_array($data) ? $data : null;
     }
 
-    /** @return array{email: string, name: string, identity_key: string, app_key: string}|null */
+    /** @return array{email: string, name: string, identity_key: string, app_key: string, email_verified: bool}|null */
     public static function resolveProfile(array $tokenData): ?array
     {
         require_once __DIR__ . '/OidcAuthService.php';
@@ -140,18 +156,21 @@ class MicrosoftAuthService
             $token, $clientId, $base . 'common/discovery/v2.0/keys', $issuer, self::SLUG, $nonce,
             static fn(array $key): bool => in_array($key['issuer'] ?? '', [$issuer, $base . '{tenantid}/v2.0'], true)
         );
-        if ($claims === null || !self::isClaimsEmailVerified($claims)) {
+        if ($claims === null) {
             return null;
         }
-        $email = trim((string) ($claims['email'] ?? $claims['preferred_username'] ?? $claims['upn'] ?? ''));
+        $emailVerified = self::isClaimsEmailVerified($claims);
+        $email = trim((string) ($claims['email'] ?? ($claims['preferred_username'] ?? ($claims['upn'] ?? ''))));
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
             return null;
         }
         $name = trim((string) ($claims['name'] ?? ''));
         return [
-            'email' => strtolower($email), 'name' => $name !== '' ? $name : $email,
+            'email' => strtolower($email),
+            'name' => $name !== '' ? $name : $email,
             'identity_key' => hash('sha256', $clientId . "\0" . $issuer . "\0" . $claims['sub']),
             'app_key' => hash('sha256', $clientId),
+            'email_verified' => $emailVerified,
         ];
     }
 
@@ -167,6 +186,12 @@ class MicrosoftAuthService
         $user = $find->fetch(PDO::FETCH_ASSOC);
         if ($user !== false) {
             return !empty($user['is_active']) && empty($user['is_device']) ? $user : null;
+        }
+
+        // First-time linking or JIT provisioning strictly requires explicit email verification (email_verified / xms_edov)
+        // in both single-tenant and multi-tenant configurations to block nOAuth account takeover.
+        if (empty($profile['email_verified'])) {
+            return null;
         }
 
         $db->beginTransaction();
@@ -190,11 +215,12 @@ class MicrosoftAuthService
     }
 
     /**
-     * Verify email ownership claims from Entra ID tokens, enforcing email_verified / xms_edov on multi-tenant endpoints.
+     * Strictly verifies email ownership claims from Entra ID tokens (`email_verified` or `xms_edov`),
+     * failing closed in both single-tenant and multi-tenant modes.
      *
      * @param array<string, mixed> $claims
      */
-    private static function isClaimsEmailVerified(array $claims): bool
+    public static function isClaimsEmailVerified(array $claims): bool
     {
         $truthy = [true, 'true', 1, '1'];
         if (array_key_exists('email_verified', $claims) && !in_array($claims['email_verified'], $truthy, true)) {
@@ -203,11 +229,8 @@ class MicrosoftAuthService
         if (array_key_exists('xms_edov', $claims) && !in_array($claims['xms_edov'], $truthy, true)) {
             return false;
         }
-        if (in_array(strtolower(self::getTenant()), ['common', 'organizations', 'consumers'], true)) {
-            return in_array($claims['email_verified'] ?? null, $truthy, true)
-                || in_array($claims['xms_edov'] ?? null, $truthy, true);
-        }
-        return true;
+        return in_array($claims['email_verified'] ?? null, $truthy, true)
+            || in_array($claims['xms_edov'] ?? null, $truthy, true);
     }
 
     public static function isDomainAllowed(string $email): bool

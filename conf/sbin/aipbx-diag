@@ -32,10 +32,11 @@ import tempfile
 import time
 import zipfile
 
-DIR = '/var/lib/aipbx/diag'
-STATE = os.path.join(DIR, 'state.json')
+DIR = '/var/lib/aipbx-diag'
+PRIVATE_DIR = '/var/lib/aipbx-system/private/diag'
+STATE = os.path.join(PRIVATE_DIR, 'state.json')
 LOG = '/var/log/asterisk/aipbx-diag.log'
-RTP_PCAP = os.path.join(DIR, 'rtp.pcap')
+RTP_PCAP = os.path.join(PRIVATE_DIR, 'rtp.pcap')
 TIMER = 'aipbx-diag-stop'
 RTP_UNIT = 'aipbx-diag-rtp'
 KEEP_DAYS = 7
@@ -91,9 +92,16 @@ def ast(cmd):
     return run(['asterisk', '-rx', cmd], timeout=30)
 
 
-def ensure_safe_dir(path, create=False):
+def open_safe_dir(path, create=False, mode=0o750, gid=None):
+    """Open and verify a root-owned, non-world/group-writable directory without following symlinks.
+
+    Returns an open directory file descriptor; caller MUST close it.
+    """
     if create and not os.path.lexists(path):
-        os.makedirs(path, mode=0o750, exist_ok=True)
+        os.makedirs(path, mode=mode, exist_ok=True)
+        if os.geteuid() == 0:
+            os.chown(path, 0, -1 if gid is None else gid)
+            os.chmod(path, mode)
     try:
         fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     except OSError as e:
@@ -102,58 +110,85 @@ def ensure_safe_dir(path, create=False):
         st = os.fstat(fd)
         if not stat.S_ISDIR(st.st_mode):
             raise Refused(f'Unsafe diagnostic directory: {path}')
-    finally:
+        if os.geteuid() == 0 and (st.st_uid != 0 or (st.st_mode & 0o022) != 0):
+            raise Refused(f'Diagnostic directory must be root-owned and non-writable by group/other: {path}')
+        return fd
+    except BaseException:
         os.close(fd)
+        raise
+
+
+def ensure_safe_dir(path, create=False, mode=0o750, gid=None):
+    fd = open_safe_dir(path, create=create, mode=mode, gid=gid)
+    os.close(fd)
+
+
+def _www_data_gid():
+    try:
+        import grp
+        return grp.getgrnam('www-data').gr_gid
+    except KeyError:
+        return None
 
 
 def load_state():
+    dfd = None
+    fd = None
     try:
-        ensure_safe_dir(DIR)
-        fd = os.open(STATE, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    except (OSError, Refused):
-        return {}
-    try:
+        dfd = open_safe_dir(PRIVATE_DIR, mode=0o700)
+        fd = os.open('state.json', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
         st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode):
+        if not stat.S_ISREG(st.st_mode) or (os.geteuid() == 0 and st.st_uid != 0):
             return {}
         with os.fdopen(fd, 'r', encoding='utf-8', closefd=False) as f:
             return json.load(f)
-    except (OSError, ValueError):
+    except (OSError, ValueError, Refused):
         return {}
     finally:
-        os.close(fd)
+        if fd is not None:
+            os.close(fd)
+        if dfd is not None:
+            os.close(dfd)
 
 
 def save_state(state):
-    ensure_safe_dir(DIR, create=True)
-    with tempfile.NamedTemporaryFile(mode='w', dir=DIR, delete=False) as f:
-        tmp = f.name
-        try:
-            os.fchmod(f.fileno(), 0o600)
+    dfd = open_safe_dir(PRIVATE_DIR, create=True, mode=0o700)
+    tmp_name = f'.state.{os.getpid()}.{time.time_ns()}.tmp'
+    tfd = None
+    try:
+        tfd = os.open(tmp_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dfd)
+        with os.fdopen(tfd, 'w', encoding='utf-8', closefd=False) as f:
             json.dump(state, f)
             f.flush()
             os.fsync(f.fileno())
-            f.close()
-            os.replace(tmp, STATE)
-        finally:
-            if os.path.exists(tmp):
-                os.unlink(tmp)
+        os.close(tfd)
+        tfd = None
+        os.replace(tmp_name, 'state.json', src_dir_fd=dfd, dst_dir_fd=dfd)
+    finally:
+        if tfd is not None:
+            os.close(tfd)
+        try:
+            os.unlink(tmp_name, dir_fd=dfd)
+        except FileNotFoundError:
+            pass
+        os.close(dfd)
 
 
 # ------------------------------------------------------------------ masking
 
 SECRET_LINE = re.compile(
-    r'^(\s*(?:password|secret|md5_cred|auth_pass|remotesecret|inkeys|outkeys|api_?key|token|'
-    r'capture_password|webhook_secret|private_key|client_secret|'
-    r'db_pass|ami_pass|odbc_db_pass|migrator_db_pass|turn_secret|jwt_secret|'
-    r'api_?token|access_token|refresh_token|auth_token|session_token|csrf_token|bot_token|'
-    r'auth_password|sip_password|smtp_pass|ldap_bind_pass|bind_pw|restic_password|backup_pass|'
-    r'presharedkey|privatekey|conf_pin|voicemail_pin|vm_pin|'
-    r'x-aipbx-plugin-token|x-api-key|x-ai-token)\s*[=:]\s*)(.+)$', re.I | re.M)
+    r'^(\s*[A-Za-z0-9_.-]*(?:password|passwd|remotesecret|webhook_secret|client_secret|turn_secret|jwt_secret|'
+    r'api_?key|api_?token|access_token|refresh_token|auth_token|session_token|csrf_token|bot_token|'
+    r'private_?key|preshared_?key|auth_?pass|db_?pass|ami_?pass|smtp_?pass|backup_?pass|bind_?pw|'
+    r'md5_cred|inkeys|outkeys|conf_pin|voicemail_pin|vm_pin|capture_password|restic_password|'
+    r'x-aipbx-plugin-token|x-api-key|x-ai-token)\s*[=:]\s*|'
+    r'\s*(?:secret|token)\s*[=:]\s*)(.+)$', re.I | re.M)
 INLINE_HEADER_SECRET = re.compile(
     r'(\b(?:X-AiPBX-Plugin-Token|X-Api-Key|X-AI-Token)\s*:\s*)([^\s,"\';<>]+)', re.I)
 INLINE_KV_SECRET = re.compile(
     r'(\b(?:PresharedKey|PrivateKey|CONF_PIN|VM_PIN|CONFBRIDGE\([^)]*pin\))\s*=\s*)([^\s,)"\';<>]+)', re.I)
+CONF_PIN_EXPR = re.compile(r'(\$\{CONF_PIN\}["\']?\s*=\s*["\']?)([^"\'\s\]]+)', re.I)
+AUTHENTICATE_PIN = re.compile(r'(\bAuthenticate\s*\(\s*)(\d{3,16})')
 AI_REQUEST_TOKEN = re.compile(r'(ai_request\.php\s+\S+\s+\S+\s+)([0-9a-fA-F]{32,128})\b')
 VOICEMAIL_PIN = re.compile(r'^(\s*\d{2,10}\s*=>\s*)(\d{3,16})([,\s]|$)', re.M)
 PEM_PRIVATE_KEY = re.compile(
@@ -273,6 +308,8 @@ def mask(text):
     text = SECRET_LINE.sub(lambda m: m.group(1) + '***', text)
     text = INLINE_HEADER_SECRET.sub(r'\1***', text)
     text = INLINE_KV_SECRET.sub(r'\1***', text)
+    text = CONF_PIN_EXPR.sub(r'\1***', text)
+    text = AUTHENTICATE_PIN.sub(r'\1***', text)
     text = AI_REQUEST_TOKEN.sub(r'\1***', text)
     text = VOICEMAIL_PIN.sub(r'\1***\3', text)
     text = JSON_SECRET.sub(r'\1***\3', text)
@@ -372,12 +409,19 @@ def cmd_start(args):
     state = load_state()
     if state.get('running'):
         raise Refused('A recording is already running.')
-    ensure_safe_dir(DIR, create=True)
-    for p in (LOG, RTP_PCAP):
+    ensure_safe_dir(DIR, create=True, mode=0o750, gid=_www_data_gid())
+    priv_dfd = open_safe_dir(PRIVATE_DIR, create=True, mode=0o700)
+    try:
         try:
-            os.unlink(p)
+            os.unlink('rtp.pcap', dir_fd=priv_dfd)
         except FileNotFoundError:
             pass
+    finally:
+        os.close(priv_dfd)
+    try:
+        os.unlink(LOG)
+    except FileNotFoundError:
+        pass
     state = {'running': True, 'start': int(time.time()), 'minutes': minutes, 'options': opts}
     save_state(state)
     # The channel has its own verbose level: "core set verbose" over asterisk -rx only
@@ -407,11 +451,10 @@ def window_sql(start, end):
 
 
 def build_zip(start, end, minutes, opts=None, snapshot_mode=False):
-    ensure_safe_dir(DIR, create=True)
+    ensure_safe_dir(DIR, create=True, mode=0o750, gid=_www_data_gid())
     opts = {**DEFAULT_OPTS, **(opts or {})}
     t_from, t_to = window_sql(start, end)
     name = 'aipbx-diag-' + datetime.datetime.fromtimestamp(end if snapshot_mode else start).strftime('%Y%m%d-%H%M%S') + '.zip'
-    path = os.path.join(DIR, name)
     version = (_read_regular_nofollow('/opt/aipbx/VERSION', max_bytes=256) or '?').strip() or '?'
     files = {}
 
@@ -540,28 +583,38 @@ def build_zip(start, end, minutes, opts=None, snapshot_mode=False):
             finally:
                 os.close(fd)
 
-    fd, tmp = tempfile.mkstemp(dir=DIR)
-    os.close(fd)
+    www_gid = _www_data_gid()
+    dfd = open_safe_dir(DIR, create=True, mode=0o750, gid=www_gid)
+    tmp_name = f'.{name}.{os.getpid()}.{time.time_ns()}.tmp'
+    tfd = None
     try:
-        with zipfile.ZipFile(tmp, 'w', zipfile.ZIP_DEFLATED) as z:
-            for fname, text in files.items():
-                z.writestr(fname, mask(text))  # always: the zip leaves the PBX
-            if opts['sip_pcap']:
-                pcap = capture_slice(start, end)
-                if pcap:
-                    z.writestr('sip.pcap', pcap)
-            if opts['rtp_pcap'] and os.path.isfile(RTP_PCAP) and os.path.getsize(RTP_PCAP) > 24:
-                write_pcap_slice(z, RTP_PCAP, 'rtp.pcap', MAX_PCAP)
-        os.chmod(tmp, 0o640)
-        try:
-            import grp
-            os.chown(tmp, 0, grp.getgrnam('www-data').gr_gid)
-        except (KeyError, OSError):
-            pass
-        os.replace(tmp, path)
+        tfd = os.open(tmp_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dfd)
+        with os.fdopen(tfd, 'wb', closefd=False) as tf:
+            with zipfile.ZipFile(tf, 'w', zipfile.ZIP_DEFLATED) as z:
+                for fname, text in files.items():
+                    z.writestr(fname, mask(text))  # always: the zip leaves the PBX
+                if opts['sip_pcap']:
+                    pcap = capture_slice(start, end)
+                    if pcap:
+                        z.writestr('sip.pcap', pcap)
+                if opts['rtp_pcap'] and os.path.isfile(RTP_PCAP) and os.path.getsize(RTP_PCAP) > 24:
+                    write_pcap_slice(z, RTP_PCAP, 'rtp.pcap', MAX_PCAP)
+            tf.flush()
+            os.fsync(tf.fileno())
+        os.fchmod(tfd, 0o640)
+        if os.geteuid() == 0 and www_gid is not None:
+            os.fchown(tfd, 0, www_gid)
+        os.close(tfd)
+        tfd = None
+        os.replace(tmp_name, name, src_dir_fd=dfd, dst_dir_fd=dfd)
     finally:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
+        if tfd is not None:
+            os.close(tfd)
+        try:
+            os.unlink(tmp_name, dir_fd=dfd)
+        except FileNotFoundError:
+            pass
+        os.close(dfd)
     return name
 
 
@@ -647,25 +700,41 @@ def cmd_stop(_args):
 def prune():
     if not os.path.lexists(DIR):
         return
-    ensure_safe_dir(DIR)
-    limit = time.time() - KEEP_DAYS * 86400
-    for z in glob.glob(os.path.join(DIR, 'aipbx-diag-*.zip')):
-        if os.path.islink(z):
-            continue
-        if os.path.getmtime(z) < limit:
-            os.unlink(z)
+    dfd = open_safe_dir(DIR)
+    try:
+        limit = time.time() - KEEP_DAYS * 86400
+        for entry in os.scandir(dfd):
+            if not re.fullmatch(r'aipbx-diag-\d{8}-\d{6}\.zip', entry.name):
+                continue
+            try:
+                st = os.lstat(entry.name, dir_fd=dfd)
+                if stat.S_ISREG(st.st_mode) and st.st_mtime < limit:
+                    os.unlink(entry.name, dir_fd=dfd)
+            except OSError:
+                continue
+    finally:
+        os.close(dfd)
 
 
 def zips():
     if not os.path.lexists(DIR):
         return []
-    ensure_safe_dir(DIR)
-    out = []
-    for z in sorted(glob.glob(os.path.join(DIR, 'aipbx-diag-*.zip')), reverse=True):
-        if os.path.islink(z):
-            continue
-        out.append({'name': os.path.basename(z), 'size': os.path.getsize(z), 'mtime': int(os.path.getmtime(z))})
-    return out
+    dfd = open_safe_dir(DIR)
+    try:
+        out = []
+        for entry in os.scandir(dfd):
+            if not re.fullmatch(r'aipbx-diag-\d{8}-\d{6}\.zip', entry.name):
+                continue
+            try:
+                st = os.lstat(entry.name, dir_fd=dfd)
+                if stat.S_ISREG(st.st_mode):
+                    out.append({'name': entry.name, 'size': st.st_size, 'mtime': int(st.st_mtime)})
+            except OSError:
+                continue
+        out.sort(key=lambda item: item['name'], reverse=True)
+        return out
+    finally:
+        os.close(dfd)
 
 
 def cmd_status(_args):
@@ -683,7 +752,7 @@ def cmd_snapshot(args):
         if k in args:
             opts[k] = (args[k] == '1')
     opts['rtp_pcap'] = False  # RTP audio cannot be captured retroactively
-    ensure_safe_dir(DIR, create=True)
+    ensure_safe_dir(DIR, create=True, mode=0o750, gid=_www_data_gid())
     end = int(time.time())
     start = end - hours * 3600
     name = build_zip(start, end, hours * 60, opts, snapshot_mode=True)
@@ -692,14 +761,20 @@ def cmd_snapshot(args):
 
 
 def cmd_delete(args):
-    ensure_safe_dir(DIR)
     name = args.get('name', '')
     if not re.fullmatch(r'aipbx-diag-\d{8}-\d{6}\.zip', name):
         raise Refused('No such recording.')
-    path = os.path.join(DIR, name)
-    if os.path.islink(path) or not os.path.exists(path):
-        raise Refused('No such recording.')
-    os.unlink(path)
+    dfd = open_safe_dir(DIR)
+    try:
+        try:
+            st = os.lstat(name, dir_fd=dfd)
+        except FileNotFoundError:
+            raise Refused('No such recording.')
+        if not stat.S_ISREG(st.st_mode):
+            raise Refused('No such recording.')
+        os.unlink(name, dir_fd=dfd)
+    finally:
+        os.close(dfd)
     print(json.dumps({'deleted': name}))
 
 

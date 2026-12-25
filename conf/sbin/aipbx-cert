@@ -298,7 +298,7 @@ do_letsencrypt() {
         args+=(-d "$extra")
     done
 
-    if [ -n "$email" ]; then args+=(--email "$email"); else args+=(--register-unsafely-without-email); fi
+    if [ -n "$email" ]; then args+=(--email="$email"); else args+=(--register-unsafely-without-email); fi
 
     # Always validate against the staging server first: a failure there costs
     # nothing, while failed production attempts count against rate limits.

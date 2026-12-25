@@ -128,11 +128,20 @@ final class ApiRequestContext
             return;
         }
 
+        // Detach any active PHP session before populating in-memory admin context
+        // so Bearer-authenticated API requests can never persist admin privileges
+        // back into a browser's PHPSESSID session store.
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_abort();
+        }
+        $_SESSION = [];
+
         // Populate in-memory request context so existing services work without cookies
         self::$internalCsrf = bin2hex(random_bytes(32));
         $_SESSION['csrf_token'] = self::$internalCsrf;
         $_SESSION['user_id'] = !empty($row['created_by']) ? (int)$row['created_by'] : null;
         $_SESSION['user_role'] = 'admin';
+        $_SESSION['user_roles'] = ['admin'];
     }
 
     /**
@@ -248,7 +257,8 @@ final class ApiRequestContext
         if ($allowlist === '' || $allowlist === '*') {
             return true;
         }
-        $clientBin = @inet_pton($clientIp);
+        $normClient = ProxyTrust::normalizeIp($clientIp);
+        $clientBin = @inet_pton($normClient);
         if ($clientBin === false) {
             return false;
         }
@@ -261,7 +271,8 @@ final class ApiRequestContext
         }
         foreach ($entries as $entry) {
             if (!str_contains($entry, '/')) {
-                $entryBin = @inet_pton($entry);
+                $normEntry = ProxyTrust::normalizeIp($entry);
+                $entryBin = @inet_pton($normEntry);
                 if ($entryBin !== false && $entryBin === $clientBin) {
                     return true;
                 }
@@ -271,34 +282,21 @@ final class ApiRequestContext
             if (count($parts) !== 2 || $parts[1] === '' || !ctype_digit($parts[1])) {
                 continue;
             }
-            $subBin = @inet_pton($parts[0]);
-            if ($subBin === false || strlen($subBin) !== strlen($clientBin)) {
-                continue;
-            }
-            $maxBits = strlen($clientBin) * 8;
-            $bits = (int)$parts[1];
-            if ($bits < 0 || $bits > $maxBits) {
-                continue;
-            }
+            $bits = (int) $parts[1];
             if ($bits === 0) {
-                $canon = inet_ntop($subBin);
-                if (($maxBits === 32 && $canon === '0.0.0.0') || ($maxBits === 128 && $canon === '::')) {
-                    return true;
+                $subNorm = ProxyTrust::normalizeIp($parts[0]);
+                $subBin = @inet_pton($subNorm);
+                if ($subBin !== false && strlen($subBin) === strlen($clientBin)) {
+                    $canon = @inet_ntop($subBin);
+                    if ((strlen($clientBin) === 4 && $canon === '0.0.0.0') || (strlen($clientBin) === 16 && $canon === '::')) {
+                        return true;
+                    }
                 }
                 continue;
             }
-            $fullBytes = intdiv($bits, 8);
-            $remBits = $bits % 8;
-            if ($fullBytes > 0 && substr($clientBin, 0, $fullBytes) !== substr($subBin, 0, $fullBytes)) {
-                continue;
+            if (ProxyTrust::ipInCidr($normClient, $entry)) {
+                return true;
             }
-            if ($remBits > 0) {
-                $mask = (0xFF << (8 - $remBits)) & 0xFF;
-                if ((ord($clientBin[$fullBytes]) & $mask) !== (ord($subBin[$fullBytes]) & $mask)) {
-                    continue;
-                }
-            }
-            return true;
         }
         return false;
     }

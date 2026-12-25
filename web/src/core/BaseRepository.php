@@ -21,6 +21,14 @@ abstract class BaseRepository
     protected static string $table = '';
     protected static string $primaryKey = 'id';
 
+    protected static function assertIdentifier(string $ident): string
+    {
+        if (preg_match('/^[A-Za-z_][A-Za-z0-9_]{0,63}$/D', $ident) !== 1) {
+            throw new \InvalidArgumentException('Invalid SQL identifier');
+        }
+        return $ident;
+    }
+
     protected static function db(): PDO
     {
         return getDB();
@@ -28,7 +36,8 @@ abstract class BaseRepository
 
     public static function findAll(string $orderBy = ''): array
     {
-        $sql = 'SELECT * FROM ' . static::$table;
+        $table = static::assertIdentifier(static::$table);
+        $sql = 'SELECT * FROM ' . $table;
         if ($orderBy !== '') {
             $sql .= ' ORDER BY ' . $orderBy;
         }
@@ -37,7 +46,9 @@ abstract class BaseRepository
 
     public static function findById($id): ?array
     {
-        $stmt = static::db()->prepare('SELECT * FROM ' . static::$table . ' WHERE ' . static::$primaryKey . ' = ?');
+        $table = static::assertIdentifier(static::$table);
+        $pk = static::assertIdentifier(static::$primaryKey);
+        $stmt = static::db()->prepare('SELECT * FROM ' . $table . ' WHERE ' . $pk . ' = ?');
         $stmt->execute([$id]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row !== false ? $row : null;
@@ -49,7 +60,8 @@ abstract class BaseRepository
      */
     public static function findWhere(string $where, array $params = [], string $orderBy = ''): array
     {
-        $sql = 'SELECT * FROM ' . static::$table . ' WHERE ' . $where;
+        $table = static::assertIdentifier(static::$table);
+        $sql = 'SELECT * FROM ' . $table . ' WHERE ' . $where;
         if ($orderBy !== '') {
             $sql .= ' ORDER BY ' . $orderBy;
         }
@@ -66,7 +78,8 @@ abstract class BaseRepository
 
     public static function count(string $where = '1=1', array $params = []): int
     {
-        $stmt = static::db()->prepare('SELECT COUNT(*) FROM ' . static::$table . ' WHERE ' . $where);
+        $table = static::assertIdentifier(static::$table);
+        $stmt = static::db()->prepare('SELECT COUNT(*) FROM ' . $table . ' WHERE ' . $where);
         $stmt->execute($params);
         return (int)$stmt->fetchColumn();
     }

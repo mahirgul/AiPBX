@@ -20,6 +20,7 @@ final class PasskeyCoverageTest extends TestCase
         $_SESSION = [];
 
         $db = getDB();
+        $db->exec("DELETE FROM sys_login_logs WHERE ip_address = '127.0.0.1'");
         $passHash = password_hash('Pass_zz_7902!', PASSWORD_DEFAULT);
 
         // Active user
@@ -47,7 +48,7 @@ final class PasskeyCoverageTest extends TestCase
         $db = getDB();
         $db->exec("DELETE FROM sys_user_passkeys WHERE user_id IN ({$this->activeUserId}, {$this->inactiveUserId})");
         $db->exec("DELETE FROM sys_users WHERE id IN ({$this->activeUserId}, {$this->inactiveUserId})");
-        $db->exec("DELETE FROM sys_login_logs WHERE username LIKE 'zz_cov_pk_%'");
+        $db->exec("DELETE FROM sys_login_logs WHERE username LIKE 'zz_cov_pk_%' OR ip_address = '127.0.0.1'");
         $_SESSION = [];
     }
 
@@ -169,7 +170,8 @@ final class PasskeyCoverageTest extends TestCase
         $res = PasskeyService::processLogin('{}', 'auth', 'sig', $this->inactiveCredId, '127.0.0.1');
 
         $this->assertFalse($res['success']);
-        $this->assertSame(t('srv_passkey.err_inactive'), $res['error'] ?? '');
+        // Unified generic error prevents account-status enumeration via passkey probes.
+        $this->assertSame(t('srv_passkey.err_unknown'), $res['error'] ?? '');
         $this->assertArrayNotHasKey('user_id', $_SESSION);
     }
 

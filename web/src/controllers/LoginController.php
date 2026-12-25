@@ -16,12 +16,16 @@ class LoginController extends BaseController
 {
     public static function index(): void
     {
+        $client_ip = function_exists('getClientIP') ? getClientIP() : ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
         $error = '';
         if (isset($_GET['recovery'])) {
-            if (SsoOnlyService::useRecoveryToken((string) $_GET['recovery'])) {
+            if (checkBruteForceLockout($client_ip, 'sso_recovery')) {
+                $error = t('mobile_api.too_many_attempts');
+            } elseif (SsoOnlyService::useRecoveryToken((string) $_GET['recovery'])) {
                 static::redirect('/login');
+            } else {
+                $error = t('sso_only.err_recovery');
             }
-            $error = t('sso_only.err_recovery');
         }
         if (SsoOnlyService::localSignInBlocked()) {
             // Not straight back to the provider after signing out or after it failed: that would never end.

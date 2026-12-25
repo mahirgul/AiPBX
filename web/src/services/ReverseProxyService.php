@@ -259,6 +259,9 @@ final class ReverseProxyService
         }
 
         self::syncPortalServices($portalPort, (int) $before['portal_port']);
+        if (function_exists('resetSystemSettingsCache')) {
+            resetSystemSettingsCache();
+        }
 
         writeAuditLog('security', 'reverse_proxy', 'update', "Updated reverse proxy settings (enabled={$enabled}, fqdn={$fqdn}, portal_port={$portalPort})", 'update', $userId);
 
@@ -329,47 +332,8 @@ final class ReverseProxyService
         if ($server === []) {
             $server = $_SERVER;
         }
-
-        $remote = trim($remoteAddr);
-        if ($remote === '') {
-            $remote = '127.0.0.1';
-        }
-
         $settings = self::getSettings();
-        if (!$settings['enabled']) {
-            return $remote;
-        }
-
-        if (!self::isIpTrusted($remote, $settings['trusted_proxies'])) {
-            return $remote;
-        }
-
-        // Remote is trusted. Traverse X-Forwarded-For from right to left to find the first untrusted IP.
-        $forwardedFor = (string) ($server['HTTP_X_FORWARDED_FOR'] ?? '');
-        if ($forwardedFor !== '') {
-            $hops = array_map('trim', explode(',', $forwardedFor));
-            $clientCandidate = null;
-            for ($i = count($hops) - 1; $i >= 0; $i--) {
-                $candidate = $hops[$i];
-                if (filter_var($candidate, FILTER_VALIDATE_IP) !== false) {
-                    if (!self::isIpTrusted($candidate, $settings['trusted_proxies'])) {
-                        return $candidate;
-                    }
-                    $clientCandidate = $candidate;
-                }
-            }
-            if ($clientCandidate !== null) {
-                return $clientCandidate;
-            }
-        }
-
-        // Fallback to X-Real-IP
-        $realIp = trim((string) ($server['HTTP_X_REAL_IP'] ?? ''));
-        if ($realIp !== '' && filter_var($realIp, FILTER_VALIDATE_IP) !== false) {
-            return $realIp;
-        }
-
-        return $remote;
+        return ProxyTrust::resolveClientIp($remoteAddr, $server, $settings['enabled'], $settings['trusted_proxies']);
     }
 
     /**
@@ -383,24 +347,8 @@ final class ReverseProxyService
         if ($server === []) {
             $server = $_SERVER;
         }
-
-        $direct = isset($server['HTTPS'])
-            ? in_array(strtolower((string) $server['HTTPS']), ['on', '1'], true)
-            : (int) ($server['SERVER_PORT'] ?? 0) === 443;
-        $remote = trim((string) ($server['REMOTE_ADDR'] ?? ''));
-        if ($remote === '' || !isset($server['HTTP_X_FORWARDED_PROTO'])) {
-            return $direct;
-        }
-
         $settings = self::getSettings();
-        if (!$settings['enabled'] || !self::isIpTrusted($remote, $settings['trusted_proxies'])) {
-            return $direct;
-        }
-
-        // Even when the backend connection is TLS, the last trusted hop's
-        // scheme describes the client connection. Older SSL aliases are ignored.
-        $protocols = explode(',', (string) $server['HTTP_X_FORWARDED_PROTO']);
-        return strtolower(trim(end($protocols))) === 'https';
+        return ProxyTrust::isHttps($server, $settings['enabled'], $settings['trusted_proxies']);
     }
 
     /**
@@ -408,30 +356,7 @@ final class ReverseProxyService
      */
     public static function isIpTrusted(string $ip, string $trustedList): bool
     {
-        $ip = trim($ip);
-        $packed = @inet_pton($ip);
-        if ($packed === false) {
-            return false;
-        }
-
-        $tokens = preg_split('/[\s,]+/', trim($trustedList), -1, PREG_SPLIT_NO_EMPTY) ?: [];
-        foreach ($tokens as $token) {
-            $token = trim($token);
-            if ($token === '') {
-                continue;
-            }
-            if (str_contains($token, '/')) {
-                if (self::ipInCidr($ip, $token)) {
-                    return true;
-                }
-            } else {
-                if (@inet_pton($token) === $packed) {
-                    return true;
-                }
-            }
-        }
-
-        return false;
+        return ProxyTrust::isIpTrusted($ip, $trustedList);
     }
 
     /**
@@ -439,64 +364,7 @@ final class ReverseProxyService
      */
     public static function ipInCidr(string $ip, string $cidr): bool
     {
-        if (!str_contains($cidr, '/')) {
-            $packed = @inet_pton($ip);
-            return $packed !== false && $packed === @inet_pton($cidr);
-        }
-
-        [$subnet, $mask] = explode('/', $cidr, 2);
-        if (!preg_match('/^[0-9]{1,3}$/D', $mask)) {
-            return false;
-        }
-        $mask = (int) $mask;
-
-        $isIpV6 = filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false;
-        $isSubnetV6 = filter_var($subnet, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false;
-
-        if ($isIpV6 !== $isSubnetV6) {
-            return false;
-        }
-
-        if (!$isIpV6) {
-            // IPv4 CIDR
-            if ($mask < 0 || $mask > 32) {
-                return false;
-            }
-            $ipLong = ip2long($ip);
-            $subnetLong = ip2long($subnet);
-            if ($ipLong === false || $subnetLong === false) {
-                return false;
-            }
-            if ($mask === 0) {
-                return true;
-            }
-            $netmask = ~((1 << (32 - $mask)) - 1);
-            return ($ipLong & $netmask) === ($subnetLong & $netmask);
-        }
-
-        // IPv6 CIDR
-        if ($mask < 0 || $mask > 128) {
-            return false;
-        }
-        $ipPacked = inet_pton($ip);
-        $subnetPacked = inet_pton($subnet);
-        if ($ipPacked === false || $subnetPacked === false) {
-            return false;
-        }
-
-        $bytes = intdiv($mask, 8);
-        $remainder = $mask % 8;
-
-        if (strncmp($ipPacked, $subnetPacked, $bytes) !== 0) {
-            return false;
-        }
-
-        if ($remainder > 0 && isset($ipPacked[$bytes], $subnetPacked[$bytes])) {
-            $byteMask = (0xFF << (8 - $remainder)) & 0xFF;
-            return (ord($ipPacked[$bytes]) & $byteMask) === (ord($subnetPacked[$bytes]) & $byteMask);
-        }
-
-        return true;
+        return ProxyTrust::ipInCidr($ip, $cidr);
     }
 
     /**
@@ -901,8 +769,8 @@ TEXT;
     {
         $pqc = self::effectivePqcPolicy($pqcMode);
         $redirectTarget = $externalPort === 443
-            ? 'https://$host$request_uri'
-            : "https://\$host:{$externalPort}\$request_uri";
+            ? "https://{$fqdn}\$request_uri"
+            : "https://{$fqdn}:{$externalPort}\$request_uri";
         return <<<NGINX
 # ==============================================================================
 # /etc/nginx/sites-available/aipbx.conf
@@ -1115,8 +983,8 @@ YAML;
         // The portal's certificate is often its own self-signed one.
         $backendTls = ($tlsMode === 're_encrypt') ? ' ssl verify none alpn http/1.1' : '';
         $redirectLine = $externalPort === 443
-            ? 'http-request redirect scheme https code 301 unless { ssl_fc }'
-            : "http-request redirect location https://%[hdr(host),field(1,:)]:{$externalPort}%[url] code 301 unless { ssl_fc }";
+            ? "http-request redirect location https://{$fqdn}%[url] code 301 if is_aipbx !{ ssl_fc }"
+            : "http-request redirect location https://{$fqdn}:{$externalPort}%[url] code 301 if is_aipbx !{ ssl_fc }";
 
         return <<<HAPROXY
 # ==============================================================================
@@ -1132,11 +1000,14 @@ frontend http_in
     bind *:{$externalPort} ssl crt /etc/ssl/certs/{$fqdn}.pem alpn h2,http/1.1
     http-request set-log-level silent if { path,url_dec -m beg /provision/ } || { path,url_dec -m str /provision }
     http-request del-header X-Forwarded-SSL
-    {$redirectLine}
+    http-request del-header X-Real-IP
+    http-request set-header X-Real-IP %[src]
 
     acl is_aipbx hdr(host),field(1,:) -i {$fqdn}
     acl is_websocket hdr(Upgrade) -i WebSocket
     acl is_ws_path path_beg /ws
+
+    {$redirectLine}
 
     use_backend aipbx_ws_backend if is_aipbx is_websocket or is_aipbx is_ws_path
     use_backend aipbx_web_backend if is_aipbx
@@ -1146,7 +1017,7 @@ backend aipbx_web_backend
     option forwardfor
     http-request set-header X-Forwarded-Proto https if { ssl_fc }
     http-request set-header X-Forwarded-Proto http unless { ssl_fc }
-    http-request set-header X-Forwarded-Host %[req.hdr(host)]
+    http-request set-header X-Forwarded-Host {$fqdn}
     server aipbx1 {$backendIp}:{$backendPort} check{$backendTls}
 
 backend aipbx_ws_backend
@@ -1196,6 +1067,8 @@ HAPROXY;
     SSLCertificateKeyFile /etc/letsencrypt/live/{$fqdn}/privkey.pem
 
     ProxyPreserveHost On
+    RequestHeader unset X-Real-IP
+    RequestHeader set X-Real-IP "%{REMOTE_ADDR}s"
     RequestHeader set X-Forwarded-Proto "https"
     RequestHeader unset X-Forwarded-SSL
     RequestHeader set X-Forwarded-Port "{$externalPort}"

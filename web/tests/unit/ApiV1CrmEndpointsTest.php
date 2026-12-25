@@ -173,7 +173,7 @@ ApiV1Controller::serve(" . var_export("/api/v1/" . $path, true) . ");";
         parse_str((string) parse_url($d['url'], PHP_URL_QUERY), $q);
         $this->assertTrue(QrLoginService::inspectToken($q['token'])['valid']);
         $spent = $this->db->prepare('UPDATE sys_user_qr_tokens SET used_at = NOW() WHERE token = ?');
-        $spent->execute([$q['token']]);
+        $spent->execute([QrLoginService::hashToken($q['token'])]);
         $this->assertSame('used', QrLoginService::inspectToken($q['token'])['reason'], 'a spent link is refused');
         $this->assertSame(200, $this->api('POST', 'extensions/79802/pairing', [], [], 'users')['status'], 'the extension number works as the id');
     }

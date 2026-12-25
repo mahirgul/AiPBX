@@ -21,9 +21,6 @@ final class TransportService
     public const DEFAULT_PHONE_SETTING = 'provision_transport';
     private const CHANGED_SETTING = 'transports_changed_at';
 
-    /** Ports other services of AiPBX use. Ranges of settings and custom portal_https_port are checked apart. */
-    private const RESERVED = PortRegistry::RESERVED_TRANSPORT_PORTS;
-
     /** Protocol => the keywords of a built-in transport in pjsipsettings. */
     private const BUILTIN = [
         'udp' => ['bindaddr', 'bindport', null],
@@ -260,24 +257,7 @@ final class TransportService
      */
     public static function portProblem(int $port, string $protocol, array $others, array $ranges, ?int $portalPort = null): string
     {
-        if ($port < 1 || $port > 65535) {
-            return t('transports.err_port');
-        }
-        $effectivePortalPort = $portalPort ?? PortRegistry::portalHttpsPort();
-        if (in_array($port, self::RESERVED, true) || $port === $effectivePortalPort) {
-            return sprintf(t('transports.err_port_reserved'), $port);
-        }
-        foreach ($ranges as [$from, $to]) {
-            if ($port >= $from && $port <= $to) {
-                return sprintf(t('transports.err_port_range'), $port, $from, $to);
-            }
-        }
-        foreach ($others as $other) {
-            if ((int) $other['port'] === $port && self::socketKind((string) $other['protocol']) === self::socketKind($protocol)) {
-                return sprintf(t('transports.err_port_used'), $port, $other['name']);
-            }
-        }
-        return '';
+        return PortRegistry::transportPortProblem($port, $protocol, $others, $ranges, $portalPort);
     }
 
     /** @return list<array{0: int, 1: int}> */

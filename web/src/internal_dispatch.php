@@ -12,7 +12,7 @@
 
 declare(strict_types=1);
 
-require_once dirname(__DIR__) . '/api/mobile/auth_helper.php';
+require_once __DIR__ . '/core/PortalSecrets.php';
 
 /** True when the current process runs as the portal user (`www-data`) or `root`. */
 function internalDispatchIsPortalUser(): bool
@@ -28,7 +28,7 @@ function internalDispatchIsPortalUser(): bool
 /** Shared HMAC token for `X-AiPBX-Internal` on `/api/internal_dispatch.php`. */
 function internalDispatchToken(): string
 {
-    return hash_hmac('sha256', 'internal:asterisk-dispatch', getMobileTokenSecret());
+    return hash_hmac('sha256', 'internal:asterisk-dispatch', PortalSecrets::mobileTokenSecret());
 }
 
 /**

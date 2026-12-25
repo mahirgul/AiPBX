@@ -411,9 +411,28 @@ final class NetworkSettingsService
      *
      * @return list<array{where: string, from: string, to: string}>
      */
+    /** True for unicast non-loopback/unspecified/link-local/multicast/broadcast IPv4 addresses. */
+    public static function isUsableHostIpv4(string $ip): bool
+    {
+        if (!preg_match(self::IPV4, $ip) || filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false) {
+            return false;
+        }
+        $parts = array_map('intval', explode('.', $ip));
+        if ($parts[0] === 0 || $parts[0] === 127 || $parts[0] >= 224) {
+            return false;
+        }
+        if ($parts[0] === 169 && $parts[1] === 254) {
+            return false;
+        }
+        if ($ip === '255.255.255.255') {
+            return false;
+        }
+        return true;
+    }
+
     public static function readdressPreview(string $old, string $new, ?array $settings = null, ?array $files = null, ?int $newPrefix = null): array
     {
-        if (!preg_match(self::IPV4, $old) || !preg_match(self::IPV4, $new) || $old === $new) {
+        if (!self::isUsableHostIpv4($old) || !self::isUsableHostIpv4($new) || $old === $new) {
             throw new \Exception(t('netset.err_readdress'));
         }
         $settings = $settings ?? self::settings();
@@ -525,6 +544,11 @@ final class NetworkSettingsService
     /** Pending page: the admin does not want this move; it is not queued again for the same addresses. */
     public static function discardReaddress(string $id): void
     {
+        $id = trim($id);
+        $parts = explode('>', $id, 2);
+        if (count($parts) !== 2 || !self::isUsableHostIpv4($parts[0]) || !self::isUsableHostIpv4($parts[1]) || $parts[0] === $parts[1]) {
+            throw new \InvalidArgumentException(t('netset.err_readdress'));
+        }
         getDB()->prepare("DELETE FROM sys_pending_sync WHERE domain = 'readdress' AND entity_id = ?")->execute([$id]);
         getDB()->prepare('INSERT INTO sys_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)')
             // A list, so discarding a second move does not bring the first one back (the last 10 are kept).

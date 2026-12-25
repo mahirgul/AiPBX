@@ -62,21 +62,29 @@ class AsteriskSettingsController extends BaseController
             static::redirect('/sounds?tab=ring');
         }
 
+        $adminOnly = static fn(callable $fn): array => !userHasRole('admin')
+            ? ['success' => false, 'error' => t('api.err_no_permission')]
+            : $fn();
+
         $notices = static::handlePost([
-            'save_asterisk_settings' => fn() => self::saveUnifiedSettings($_POST),
-            'save_region' => fn() => RegionSettingsService::save($_POST),
-            'save_server' => fn() => NetworkSettingsService::saveServer($_POST),
-            'enable_sip_debug' => fn() => !static::verifyCsrf()
+            'save_asterisk_settings' => fn() => (
+                (isset($_POST['system_timezone']) && !userHasRole('admin'))
+                    ? ['success' => false, 'error' => t('api.err_no_permission')]
+                    : self::saveUnifiedSettings($_POST)
+            ),
+            'save_region' => fn() => $adminOnly(static fn() => RegionSettingsService::save($_POST)),
+            'save_server' => fn() => $adminOnly(static fn() => NetworkSettingsService::saveServer($_POST)),
+            'enable_sip_debug' => fn() => $adminOnly(static fn() => !static::verifyCsrf()
                 ? ['success' => false, 'error' => t('common.invalid_csrf')]
-                : AsteriskSettingsService::enableSipDebug(600),
-            'disable_sip_debug' => fn() => !static::verifyCsrf()
+                : AsteriskSettingsService::enableSipDebug(600)),
+            'disable_sip_debug' => fn() => $adminOnly(static fn() => !static::verifyCsrf()
                 ? ['success' => false, 'error' => t('common.invalid_csrf')]
-                : AsteriskSettingsService::disableSipDebug(),
-            'rotate_logs' => fn() => !static::verifyCsrf()
+                : AsteriskSettingsService::disableSipDebug()),
+            'rotate_logs' => fn() => $adminOnly(static fn() => !static::verifyCsrf()
                 ? ['success' => false, 'error' => t('common.invalid_csrf')]
-                : AsteriskSettingsService::rotateLogs(),
-            'add_acl_block' => fn() => AsteriskAclService::addManualBlockAction($_POST),
-            'unblock_acl' => fn() => AsteriskAclService::unblockAction((int) ($_POST['acl_block_id'] ?? 0), static::csrfToken()),
+                : AsteriskSettingsService::rotateLogs()),
+            'add_acl_block' => fn() => $adminOnly(static fn() => AsteriskAclService::addManualBlockAction($_POST)),
+            'unblock_acl' => fn() => $adminOnly(static fn() => AsteriskAclService::unblockAction((int) ($_POST['acl_block_id'] ?? 0), static::csrfToken())),
         ]);
 
         $active_tab = self::resolveActiveTab((string) ($_POST['active_tab'] ?? $_GET['tab'] ?? 'pjsip'));

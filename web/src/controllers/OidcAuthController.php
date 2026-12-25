@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../core/BaseController.php';
 require_once __DIR__ . '/../services/OidcAuthService.php';
+require_once __DIR__ . '/../services/SsoOnlyService.php';
 
 /**
  * OidcAuthController
@@ -16,7 +17,7 @@ class OidcAuthController extends BaseController
      */
     public static function auth(): void
     {
-        if (!OidcAuthService::isEnabled()) {
+        if (!OidcAuthService::isEnabled() || (SsoOnlyService::isActive() && SsoOnlyService::provider() !== 'oidc')) {
             notify(t('oidc.err_disabled', 'Corporate SSO (OIDC) is not enabled on this PBX.'), 'warning');
             static::redirect('/login');
             return;
@@ -45,6 +46,12 @@ class OidcAuthController extends BaseController
      */
     public static function callback(): void
     {
+        if (!OidcAuthService::isEnabled() || (SsoOnlyService::isActive() && SsoOnlyService::provider() !== 'oidc')) {
+            notify(t('oidc.err_disabled', 'Corporate SSO (OIDC) is not enabled on this PBX.'), 'warning');
+            static::redirect('/login');
+            return;
+        }
+
         $clientIp = function_exists('getClientIP') ? getClientIP() : ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
 
         // 1. Check for IdP errors
@@ -76,19 +83,19 @@ class OidcAuthController extends BaseController
             return;
         }
 
-        // 4. Exchange authorization code for tokens
-        $tokenData = OidcAuthService::exchangeCode($code);
-        if (!$tokenData || empty($tokenData['access_token'])) {
+        // 4. Exchange authorization code for tokens (with PKCE code_verifier)
+        $tokenData = OidcAuthService::exchangeCode($code, $stateResult['code_verifier'] !== '' ? $stateResult['code_verifier'] : null);
+        if (!$tokenData || empty($tokenData['access_token']) || empty($tokenData['id_token'])) {
             $lastErr = OidcAuthService::getLastError();
             notify(sprintf(t('oidc.err_token', 'Failed to retrieve access token from identity provider: %s'), $lastErr ?: 'Invalid response'), 'danger');
             static::redirect('/login');
             return;
         }
 
-        // 5. Fetch user profile from UserInfo / ID Token
+        // 5. Verify ID Token & fetch supplemental profile from UserInfo
         $userInfo = OidcAuthService::getUserInfo(
             (string)$tokenData['access_token'],
-            isset($tokenData['id_token']) ? (string)$tokenData['id_token'] : null,
+            (string)$tokenData['id_token'],
             $stateResult['nonce']
         );
 
@@ -109,26 +116,20 @@ class OidcAuthController extends BaseController
             return;
         }
 
-        // 7. Lookup user or auto-provision
-        $user = OidcAuthService::findUserByEmail($email);
-        $createdNow = false;
+        // 7. Lookup bound OIDC (issuer, sub) identity or bind/auto-provision atomically
+        $autoProvision = (OidcAuthService::getSetting('auto_provision', '1') === '1');
+        $identityRes = OidcAuthService::findOrBindIdentity($userInfo['issuer'], $userInfo['sub'], $userInfo, $autoProvision);
+        $user = $identityRes['user'];
+        $createdNow = $identityRes['created'];
         if (!$user) {
-            $autoProvision = (OidcAuthService::getSetting('auto_provision', '1') === '1');
-            if ($autoProvision) {
-                $user = OidcAuthService::autoProvisionUser($userInfo);
-                $createdNow = $user !== null;
-            }
-
-            if (!$user) {
-                $safeEmail = htmlspecialchars($email);
-                if ($isMobile) {
-                    self::renderMobileCallback(false, t('srv_2fa.err_user', 'User not found'), null, sprintf(t('oidc.err_no_user', 'No user found for %s'), $email));
-                    return;
-                }
-                notify(sprintf(t('oidc.err_no_user', 'No active AiPBX user is registered with this SSO account (%s). Please contact your administrator.'), $safeEmail), 'danger');
-                static::redirect('/login');
+            $safeEmail = htmlspecialchars($email);
+            if ($isMobile) {
+                self::renderMobileCallback(false, t('srv_2fa.err_user', 'User not found'), null, sprintf(t('oidc.err_no_user', 'No user found for %s'), $email));
                 return;
             }
+            notify(sprintf(t('oidc.err_no_user', 'No active AiPBX user is registered with this SSO account (%s). Please contact your administrator.'), $safeEmail), 'danger');
+            static::redirect('/login');
+            return;
         }
 
         // 8. Check if user is active
@@ -157,10 +158,18 @@ class OidcAuthController extends BaseController
                 self::renderMobileCallback(false, t('google.otp_title', 'Two-step verification'), null, t('google.otp_text', 'Two-step verification is required.'));
                 return;
             }
-            session_regenerate_id(true);
-            $_SESSION['pending_2fa_user_id'] = $user['id'];
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                session_regenerate_id(true);
+            }
+            unset($_SESSION['pending_reset_user_id'], $_SESSION['pending_reset_expires_at'], $_SESSION['pending_reset_epoch'], $_SESSION['pending_reset_2fa_verified']);
+            $_SESSION['pending_2fa_user_id'] = (int)$user['id'];
             $_SESSION['pending_2fa_username'] = $user['username'];
             $_SESSION['pending_2fa_full_name'] = $user['full_name'];
+            $_SESSION['pending_2fa_expires_at'] = time() + 300;
+            $_SESSION['pending_2fa_epoch'] = (int)($user['token_epoch'] ?? 0);
+            $_SESSION['pending_2fa_auth_method'] = 'oidc';
+            $_SESSION['pending_2fa_oidc_id_token'] = (string)$tokenData['id_token'];
+            $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
             static::redirect('/login-2fa');
             return;
         }
@@ -182,7 +191,7 @@ class OidcAuthController extends BaseController
 
         // 11. Web login session
         $redirectUrl = OidcAuthService::loginUser($user, $clientIp);
-        $_SESSION['oidc_id_token'] = (string) ($tokenData['id_token'] ?? '');
+        $_SESSION['oidc_id_token'] = (string)$tokenData['id_token'];
         notify(sprintf(t('oidc.welcome', 'Welcome, %s! Signed in via Corporate SSO.'), htmlspecialchars((string)$user['full_name'])), 'success');
         static::redirect($redirectUrl);
     }

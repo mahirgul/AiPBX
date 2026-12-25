@@ -5,6 +5,7 @@
  *
  * Expected variables: $auth_title (page title), $auth_head (extra <head> content, raw HTML)
  */
+require_once dirname(__DIR__, 2) . '/src/ui_helpers.php';
 $auth_site_title = getSystemSetting('site_title', 'AI PBX Portal');
 $auth_favicon = getSystemSetting('site_favicon_url', '');
 ?>

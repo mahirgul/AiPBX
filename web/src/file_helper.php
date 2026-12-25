@@ -41,9 +41,24 @@ class FileHelper {
         // (found in the 2026-08-21 audit). Writing to a temp file in the same
         // directory and moving it with rename() is atomic on POSIX — the reader
         // sees either the old or the new COMPLETE file, never half of it.
-        $tmp_path = $filepath . '.tmp' . getmypid() . '_' . uniqid();
-        $res = file_put_contents($tmp_path, $content);
-        if ($res === false) {
+        // Create temp file exclusively (O_CREAT|O_EXCL via 'xb') under restrictive umask
+        // with CSPRNG suffix so concurrent workers or symlink races cannot collide or leak
+        // secrets between creation and chmod/rename.
+        $tmp_path = $dir . '/.' . $baseName . '.tmp.' . bin2hex(random_bytes(8));
+        $oldUmask = umask(0077);
+        $fp = @fopen($tmp_path, 'xb');
+        umask($oldUmask);
+        if ($fp === false) {
+            return false;
+        }
+        $data = (string) $content;
+        $written = fwrite($fp, $data);
+        $flushed = ($written === strlen($data)) && fflush($fp);
+        if ($flushed && function_exists('fsync')) {
+            @fsync($fp);
+        }
+        fclose($fp);
+        if (!$flushed) {
             @unlink($tmp_path);
             return false;
         }
@@ -51,8 +66,21 @@ class FileHelper {
         // Only root can give a file to another user; only a user or group this system has
         // (a test or CI machine has no asterisk user).
         if ($owner && function_exists('posix_geteuid') && posix_geteuid() === 0
-            && (is_int($owner) || posix_getpwnam($owner))) @chown($tmp_path, $owner);
-        if ($group && (is_int($group) || !function_exists('posix_getgrnam') || posix_getgrnam($group))) @chgrp($tmp_path, $group);
+            && (is_int($owner) || posix_getpwnam($owner))) {
+            @chown($tmp_path, $owner);
+        }
+        if ($group) {
+            $targetGid = is_int($group)
+                ? $group
+                : (function_exists('posix_getgrnam') ? (posix_getgrnam($group)['gid'] ?? null) : null);
+            $canChgrp = $targetGid !== null && (
+                (function_exists('posix_geteuid') && posix_geteuid() === 0)
+                || (function_exists('posix_getgroups') && in_array($targetGid, posix_getgroups(), true))
+            );
+            if ($canChgrp) {
+                @chgrp($tmp_path, $targetGid);
+            }
+        }
         if ($mode) @chmod($tmp_path, $mode);
 
         if (!@rename($tmp_path, $filepath)) {

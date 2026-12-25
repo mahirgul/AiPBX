@@ -2,7 +2,7 @@
 $is_enabled = !empty($settings['enabled']);
 $raw_enabled = !empty($settings['raw_enabled']);
 $client_id = $settings['client_id'] ?? '';
-$client_secret = $settings['client_secret'] ?? '';
+$has_client_secret = !empty($settings['has_client_secret']);
 $redirect_uri = $settings['redirect_uri'] ?? '';
 ?>
 
@@ -57,7 +57,7 @@ $redirect_uri = $settings['redirect_uri'] ?? '';
                 <i class="fas fa-key u-primary"></i> Google Client Secret
             </label>
             <div class="u-relative">
-                <input type="password" id="googleClientSecretInput" name="google_client_secret" class="form-control u-h-40 u-mono u-fs-13 u-pr-40" autocomplete="new-password" value="<?php echo htmlspecialchars($client_secret); ?>" placeholder="<?php echo t('common.eg'); ?> GOCSPX-xxxxxx...">
+                <input type="password" id="googleClientSecretInput" name="google_client_secret" class="form-control u-h-40 u-mono u-fs-13 u-pr-40" autocomplete="new-password" value="" placeholder="<?php echo htmlspecialchars($has_client_secret ? t('brand_settings.turnstile_secret_keep') : (t('common.eg') . ' GOCSPX-xxxxxx...')); ?>">
                 <button class="u-pos-absolute u-right-10 u-top-50pc u-transform-translatey-50pc u-bg-none u-bd-none u-muted u-pointer" type="button" onclick="toggleSecretVisibility()" title="<?php echo t('my_phone.show_hide'); ?>">
                     <i class="fas fa-eye" id="secretEyeIcon"></i>
                 </button>

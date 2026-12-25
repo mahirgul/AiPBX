@@ -38,19 +38,17 @@ class SamlAuthService
     private const SAML_NS_METADATA = 'urn:oasis:names:tc:SAML:2.0:metadata';
     private const XMLDSIG_NS = 'http://www.w3.org/2000/09/xmldsig#';
     private const EXC_C14N = 'http://www.w3.org/2001/10/xml-exc-c14n#';
-    private const STATE_COOKIE = 'aipbx_saml_request';
+    private const STATE_COOKIE = '__Host-aipbx_saml_request';
     private const CONTINUATION_COOKIE = '__Host-aipbx_saml_continue';
     private const STATE_TTL = 600;
 
     private const DIGEST_ALGORITHMS = [
-        'http://www.w3.org/2000/09/xmldsig#sha1'        => 'sha1',
         'http://www.w3.org/2001/04/xmlenc#sha256'       => 'sha256',
         'http://www.w3.org/2001/04/xmldsig-more#sha384' => 'sha384',
         'http://www.w3.org/2001/04/xmlenc#sha512'       => 'sha512',
     ];
 
     private const SIGNATURE_ALGORITHMS = [
-        'http://www.w3.org/2000/09/xmldsig#rsa-sha1'          => OPENSSL_ALGO_SHA1,
         'http://www.w3.org/2001/04/xmldsig-more#rsa-sha256'   => OPENSSL_ALGO_SHA256,
         'http://www.w3.org/2001/04/xmldsig-more#rsa-sha384'   => OPENSSL_ALGO_SHA384,
         'http://www.w3.org/2001/04/xmldsig-more#rsa-sha512'   => OPENSSL_ALGO_SHA512,
@@ -224,7 +222,7 @@ XML;
     private static function writeRequestCookies(string $value, int $expires): void
     {
         $cookies = [
-            self::STATE_COOKIE => ['/auth/saml/', 'None'],
+            self::STATE_COOKIE => ['/', 'None'],
             self::CONTINUATION_COOKIE => ['/', 'Lax'],
         ];
         foreach ($cookies as $name => [$path, $sameSite]) {
@@ -269,7 +267,7 @@ XML;
     }
 
     /**
-     * Records an assertion ID; false when it was already used (replay).
+     * Records an assertion ID in UTC; false when it was already used (replay).
      */
     private static function consumeAssertion(string $assertionId, int $validUntil): bool
     {
@@ -277,20 +275,39 @@ XML;
             return false;
         }
         $db = getDB();
-        $db->exec('DELETE FROM sys_saml_used_assertions WHERE expires_at < NOW()');
-        $stmt = $db->prepare('INSERT IGNORE INTO sys_saml_used_assertions (assertion_hash, expires_at) VALUES (?, FROM_UNIXTIME(?))');
-        // Keep the grace period in the database clock used for expiry above.
-        $stmt->execute([hash('sha256', $assertionId), $validUntil + 600]);
+        $db->exec('DELETE FROM sys_saml_used_assertions WHERE expires_at < UTC_TIMESTAMP()');
+        $ttl = max(60, ($validUntil - time()) + 600);
+        $stmt = $db->prepare('INSERT IGNORE INTO sys_saml_used_assertions (assertion_hash, expires_at) VALUES (?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? SECOND))');
+        $stmt->execute([hash('sha256', $assertionId), $ttl]);
         return $stmt->rowCount() === 1;
     }
 
     /**
-     * Same ACS endpoint? Compares the path only: behind a proxy the host the IdP was given can
-     * differ from the configured portal URL; the Audience check binds the response to this PBX.
+     * Exact normalized origin + path match against the configured ACS endpoint URL.
      */
-    private static function sameAcsPath(string $url, string $expectedAcs): bool
+    private static function sameAcsEndpoint(string $url, string $expectedAcs): bool
     {
-        return rtrim((string)parse_url($url, PHP_URL_PATH), '/') === rtrim((string)parse_url($expectedAcs, PHP_URL_PATH), '/');
+        $a = parse_url(trim($url));
+        $b = parse_url(trim($expectedAcs));
+        if (!is_array($a) || !is_array($b)) {
+            return false;
+        }
+        $schemeA = strtolower((string)($a['scheme'] ?? ''));
+        $schemeB = strtolower((string)($b['scheme'] ?? ''));
+        if (!in_array($schemeA, ['http', 'https'], true) || $schemeA !== $schemeB) {
+            return false;
+        }
+        $hostA = strtolower((string)($a['host'] ?? ''));
+        $hostB = strtolower((string)($b['host'] ?? ''));
+        if ($hostA === '' || $hostA !== $hostB) {
+            return false;
+        }
+        $portA = isset($a['port']) ? (int)$a['port'] : ($schemeA === 'https' ? 443 : 80);
+        $portB = isset($b['port']) ? (int)$b['port'] : ($schemeB === 'https' ? 443 : 80);
+        if ($portA !== $portB) {
+            return false;
+        }
+        return rtrim((string)($a['path'] ?? ''), '/') === rtrim((string)($b['path'] ?? ''), '/');
     }
 
     /**
@@ -676,7 +693,7 @@ XML;
     }
 
     /**
-     * Looks up user by email in sys_users.
+     * Looks up a unique non-device user by email in sys_users (fails closed on duplicates).
      *
      * @return array<string, mixed>|null
      */
@@ -691,15 +708,15 @@ XML;
         $stmt = $db->prepare('
             SELECT id, username, full_name, email, role, extension, extension_type,
                    sip_password, allowed_phone_mode, theme_preference, language_preference, is_active,
-                   must_reset_password, two_factor_enabled
+                   is_device, must_reset_password, two_factor_enabled, token_epoch
             FROM sys_users
-            WHERE LOWER(TRIM(email)) = ?
-            LIMIT 1
+            WHERE LOWER(TRIM(email)) = ? AND is_device = 0
+            LIMIT 2
         ');
         $stmt->execute([$cleanEmail]);
-        $user = $stmt->fetch(PDO::FETCH_ASSOC);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        return $user ?: null;
+        return count($rows) === 1 ? $rows[0] : null;
     }
 
     /**
@@ -809,9 +826,12 @@ XML;
         $dom = new DOMDocument();
         $dom->preserveWhiteSpace = true;
         $dom->formatOutput = false;
-        // Secure XML loading: no network, no entity substitution; a DOCTYPE is refused below.
+        // Secure XML loading: no network, no entity substitution; a DOCTYPE is refused immediately.
         if (!$dom->loadXML($xml, LIBXML_NONET | LIBXML_NOWARNING | LIBXML_NOERROR)) {
             return $fail('Failed to parse SAML XML response');
+        }
+        if ($dom->doctype !== null) {
+            return $fail('DOCTYPE is not allowed in a SAML response');
         }
 
         $xpath = new DOMXPath($dom);
@@ -862,6 +882,29 @@ XML;
 
         // From here on only direct children are read: this is the content the signature covers.
 
+        // 3b. Validate SAML Issuer against configured IdP Entity ID (mandatory)
+        $configuredIssuer = trim(self::getSetting('idp_entity_id', ''));
+        if ($configuredIssuer === '') {
+            return $fail('IdP Entity ID is not configured in settings');
+        }
+        $assertionIssuerNodes = $xpath->query('saml:Issuer', $assertion);
+        if (!$assertionIssuerNodes || $assertionIssuerNodes->length !== 1) {
+            return $fail('Missing or ambiguous SAML Assertion Issuer');
+        }
+        $assertionIssuer = trim((string)$assertionIssuerNodes->item(0)->textContent);
+        if ($assertionIssuer === '' || !hash_equals($configuredIssuer, $assertionIssuer)) {
+            return $fail('SAML Assertion Issuer mismatch');
+        }
+        if (($sigResult['signed'] ?? '') === 'response') {
+            $respIssuerNodes = $xpath->query('/samlp:Response/saml:Issuer');
+            if ($respIssuerNodes && $respIssuerNodes->length > 0) {
+                $respIssuer = trim((string)$respIssuerNodes->item(0)->textContent);
+                if ($respIssuer === '' || !hash_equals($configuredIssuer, $respIssuer)) {
+                    return $fail('SAML Response Issuer mismatch');
+                }
+            }
+        }
+
         // 4. Bearer subject confirmation (required by the Web Browser SSO profile)
         $confirmations = $xpath->query('saml:Subject/saml:SubjectConfirmation[@Method="urn:oasis:names:tc:SAML:2.0:cm:bearer"]/saml:SubjectConfirmationData', $assertion);
         if (!$confirmations || $confirmations->length === 0) {
@@ -873,8 +916,8 @@ XML;
         if ($confirmUntil === false || ($now - $clockSkew) >= $confirmUntil) {
             return $fail('SAML subject confirmation has expired (NotOnOrAfter)');
         }
-        $recipient = $confirmation->getAttribute('Recipient');
-        if ($recipient !== '' && !self::sameAcsPath($recipient, $expectedAcs)) {
+        $recipient = trim($confirmation->getAttribute('Recipient'));
+        if ($recipient === '' || !self::sameAcsEndpoint($recipient, $expectedAcs)) {
             return $fail("SAML Recipient mismatch: expected {$expectedAcs}, received {$recipient}");
         }
 
@@ -891,8 +934,8 @@ XML;
         // 6. Validate Destination (if specified in response)
         $destNodes = $xpath->query('/samlp:Response/@Destination');
         if ($destNodes->length > 0) {
-            $dest = (string)$destNodes->item(0)->nodeValue;
-            if (!empty($dest) && !self::sameAcsPath($dest, $expectedAcs)) {
+            $dest = trim((string)$destNodes->item(0)->nodeValue);
+            if ($dest !== '' && !self::sameAcsEndpoint($dest, $expectedAcs)) {
                 return $fail("SAML Destination mismatch: expected {$expectedAcs}, received {$dest}");
             }
         }
@@ -1086,6 +1129,10 @@ XML;
             self::setLastError('Invalid XML structure');
             return null;
         }
+        if ($dom->doctype !== null) {
+            self::setLastError('DOCTYPE is not allowed in SAML metadata');
+            return null;
+        }
 
         $xpath = new DOMXPath($dom);
         $xpath->registerNamespace('md', self::SAML_NS_METADATA);
@@ -1137,8 +1184,13 @@ XML;
         }
 
         if (!empty($user['must_reset_password'])) {
-            session_regenerate_id(true);
-            $_SESSION['pending_reset_user_id'] = $user['id'];
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                session_regenerate_id(true);
+            }
+            $_SESSION['pending_reset_user_id'] = (int)$user['id'];
+            $_SESSION['pending_reset_expires_at'] = time() + 300;
+            $_SESSION['pending_reset_epoch'] = (int)($user['token_epoch'] ?? 0);
+            $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
             unset($_SESSION['captcha_num1'], $_SESSION['captcha_num2']);
             $clientIp = function_exists('getClientIP') ? getClientIP() : ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
             if (function_exists('logLoginAttempt')) {
@@ -1150,24 +1202,36 @@ XML;
             return '/force-reset';
         }
 
-        session_regenerate_id(true);
-
-        $_SESSION['user_id'] = $user['id'];
-        $_SESSION['username'] = $user['username'];
-        $_SESSION['full_name'] = $user['full_name'];
-        $_SESSION['user_role'] = $user['role'];
-        $_SESSION['role'] = $user['role'];
-        $_SESSION['extension'] = $user['extension'] ?? '';
-        $_SESSION['extension_type'] = $user['extension_type'] ?? '';
-        $_SESSION['allowed_phone_mode'] = $user['allowed_phone_mode'] ?? 'both';
-        $_SESSION['theme'] = $user['theme_preference'] ?? null;
-        $_SESSION['language'] = $user['language_preference'] ?? 'tr';
-        $_SESSION['ui_language'] = (defined('UI_LANGUAGES') && isset(UI_LANGUAGES[$user['language_preference'] ?? '']))
+        $uiLang = (defined('UI_LANGUAGES') && isset(UI_LANGUAGES[$user['language_preference'] ?? '']))
             ? $user['language_preference']
             : (defined('DEFAULT_UI_LANGUAGE') ? DEFAULT_UI_LANGUAGE : 'tr');
-        $_SESSION['auth_provider'] = 'saml';
-        $_SESSION['auth_method'] = 'saml';
-        $_SESSION['last_activity'] = time();
+        $extra = [
+            'role'               => $user['role'],
+            'extension_type'     => $user['extension_type'] ?? '',
+            'allowed_phone_mode' => $user['allowed_phone_mode'] ?? 'both',
+            'theme'              => $user['theme_preference'] ?? null,
+            'language'           => $user['language_preference'] ?? 'tr',
+            'ui_language'        => $uiLang,
+            'auth_provider'      => 'saml',
+            'auth_method'        => 'saml',
+            'auth_time'          => time(),
+        ];
+        if (function_exists('establishUserSession')) {
+            establishUserSession($user, $extra);
+        } else {
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                session_regenerate_id(true);
+            }
+            $_SESSION['user_id'] = $user['id'];
+            $_SESSION['username'] = $user['username'];
+            $_SESSION['full_name'] = $user['full_name'];
+            $_SESSION['user_role'] = $user['role'];
+            $_SESSION['extension'] = $user['extension'] ?? '';
+            $_SESSION['last_activity'] = time();
+            foreach ($extra as $k => $v) {
+                $_SESSION[$k] = $v;
+            }
+        }
 
         unset($_SESSION['captcha_num1'], $_SESSION['captcha_num2']);
 

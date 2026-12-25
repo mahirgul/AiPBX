@@ -10,20 +10,41 @@ class TwoFactorLoginController extends BaseController
 {
     public static function index(): void
     {
-        // Back to login if the session has no user waiting for 2FA
+        $clearPending = static function (): void {
+            unset(
+                $_SESSION['pending_2fa_user_id'],
+                $_SESSION['pending_2fa_username'],
+                $_SESSION['pending_2fa_full_name'],
+                $_SESSION['pending_2fa_expires_at'],
+                $_SESSION['pending_2fa_epoch'],
+                $_SESSION['pending_2fa_failures'],
+                $_SESSION['pending_2fa_auth_method'],
+                $_SESSION['pending_2fa_oidc_id_token'],
+                $_SESSION['pending_2fa_saml_name_id'],
+                $_SESSION['pending_2fa_saml_session_index']
+            );
+        };
+
+        // Back to login if the session has no valid unexpired user waiting for 2FA
         if (empty($_SESSION['pending_2fa_user_id'])) {
+            static::redirect('/login');
+            return;
+        }
+        if (isset($_SESSION['pending_2fa_expires_at']) && time() > (int) $_SESSION['pending_2fa_expires_at']) {
+            $clearPending();
             static::redirect('/login');
             return;
         }
 
         $userId = (int)$_SESSION['pending_2fa_user_id'];
         $db = getDB();
-        $stmt = $db->prepare('SELECT id, username, full_name, role, extension, theme_preference, language_preference, two_factor_enabled, two_factor_secret, must_reset_password FROM sys_users WHERE id = ? AND is_active = 1');
+        $stmt = $db->prepare('SELECT id, username, full_name, role, extension, theme_preference, language_preference, two_factor_enabled, two_factor_secret, must_reset_password, token_epoch FROM sys_users WHERE id = ? AND is_active = 1 AND is_device = 0');
         $stmt->execute([$userId]);
         $user = $stmt->fetch(PDO::FETCH_ASSOC);
 
-        if (!$user || (int)$user['two_factor_enabled'] !== 1) {
-            unset($_SESSION['pending_2fa_user_id'], $_SESSION['pending_2fa_username'], $_SESSION['pending_2fa_full_name']);
+        if (!$user || (int)$user['two_factor_enabled'] !== 1
+            || (isset($_SESSION['pending_2fa_epoch']) && (int) $_SESSION['pending_2fa_epoch'] !== (int) $user['token_epoch'])) {
+            $clearPending();
             static::redirect('/login');
             return;
         }
@@ -34,23 +55,21 @@ class TwoFactorLoginController extends BaseController
         if (static::isPost()) {
             $action = $_POST['action'] ?? 'verify';
 
-            if ($action === 'cancel') {
-                unset($_SESSION['pending_2fa_user_id'], $_SESSION['pending_2fa_username'], $_SESSION['pending_2fa_full_name']);
-                static::redirect('/login');
-                return;
-            }
-
             // Brute force: failed 2FA attempts were logged but the lockout was
             // not checked — someone knowing the password could try the 6-digit
             // code without limit. The same IP/user lockout as the web login.
-            if (checkBruteForceLockout($clientIp, $user['username'])) {
-                unset($_SESSION['pending_2fa_user_id'], $_SESSION['pending_2fa_username'], $_SESSION['pending_2fa_full_name'], $_SESSION['pending_2fa_failures']);
+            if ($action !== 'cancel' && checkBruteForceLockout($clientIp, $user['username'])) {
+                $clearPending();
                 notify(t('login.too_many_attempts'), 'danger');
                 static::redirect('/login');
                 return;
             }
             if (!static::verifyCsrf()) {
                 $error = t('login.csrf_error');
+            } elseif ($action === 'cancel') {
+                $clearPending();
+                static::redirect('/login');
+                return;
             } else {
                 $authMode = $_POST['auth_mode'] ?? 'totp';
                 $isValid = false;
@@ -79,14 +98,25 @@ class TwoFactorLoginController extends BaseController
                 }
 
                 if ($isValid) {
-                    unset($_SESSION['pending_2fa_failures']);
-                    // Regenerate the session ID
-                    session_regenerate_id(true);
+                    $pendingMethod = (string) ($_SESSION['pending_2fa_auth_method'] ?? 'local');
+                    if (!in_array($pendingMethod, ['local', 'oidc', 'saml', 'google', 'microsoft'], true)) {
+                        $pendingMethod = 'local';
+                    }
+                    $pendingOidcIdToken = (string) ($_SESSION['pending_2fa_oidc_id_token'] ?? '');
+                    $pendingSamlNameId = (string) ($_SESSION['pending_2fa_saml_name_id'] ?? '');
+                    $pendingSamlSessionIndex = (string) ($_SESSION['pending_2fa_saml_session_index'] ?? '');
 
+                    $clearPending();
                     if (!empty($user['must_reset_password'])) {
-                        unset($_SESSION['pending_2fa_user_id'], $_SESSION['pending_2fa_username'], $_SESSION['pending_2fa_full_name']);
-                        $_SESSION['pending_reset_user_id'] = $user['id'];
+                        if (session_status() === PHP_SESSION_ACTIVE) {
+                            session_regenerate_id(true);
+                        }
+                        $_SESSION['pending_reset_user_id'] = (int) $user['id'];
                         $_SESSION['pending_reset_username'] = $user['username'];
+                        $_SESSION['pending_reset_expires_at'] = time() + 300;
+                        $_SESSION['pending_reset_epoch'] = (int) ($user['token_epoch'] ?? 0);
+                        $_SESSION['pending_reset_2fa_verified'] = true;
+                        $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
                         if (function_exists('logLoginAttempt')) {
                             logLoginAttempt($clientIp, $user['username'], 'SUCCESS');
                         }
@@ -94,19 +124,31 @@ class TwoFactorLoginController extends BaseController
                         return;
                     }
 
-                    $_SESSION['user_id'] = $user['id'];
-                    $_SESSION['username'] = $user['username'];
-                    $_SESSION['full_name'] = $user['full_name'];
-                    $_SESSION['user_role'] = $user['role'];
-                    $_SESSION['role'] = $user['role'];
-                    $_SESSION['extension'] = $user['extension'];
-                    $_SESSION['last_activity'] = time();
-                    $_SESSION['theme'] = $user['theme_preference'] ?? null;
-                    $_SESSION['ui_language'] = (defined('UI_LANGUAGES') && isset(UI_LANGUAGES[$user['language_preference'] ?? '']))
-                        ? $user['language_preference']
-                        : DEFAULT_UI_LANGUAGE;
+                    $sessionExtra = [
+                        'role' => $user['role'],
+                        'auth_method' => $pendingMethod,
+                        'auth_time' => time(),
+                        'theme' => $user['theme_preference'] ?? null,
+                        'ui_language' => (defined('UI_LANGUAGES') && isset(UI_LANGUAGES[$user['language_preference'] ?? '']))
+                            ? $user['language_preference']
+                            : DEFAULT_UI_LANGUAGE,
+                    ];
+                    if ($pendingMethod === 'oidc') {
+                        $sessionExtra['auth_provider'] = 'oidc';
+                        if ($pendingOidcIdToken !== '') {
+                            $sessionExtra['oidc_id_token'] = $pendingOidcIdToken;
+                        }
+                    } elseif ($pendingMethod === 'saml') {
+                        $sessionExtra['auth_provider'] = 'saml';
+                        if ($pendingSamlNameId !== '') {
+                            $sessionExtra['saml_name_id'] = $pendingSamlNameId;
+                        }
+                        if ($pendingSamlSessionIndex !== '') {
+                            $sessionExtra['saml_session_index'] = $pendingSamlSessionIndex;
+                        }
+                    }
 
-                    unset($_SESSION['pending_2fa_user_id'], $_SESSION['pending_2fa_username'], $_SESSION['pending_2fa_full_name']);
+                    establishUserSession($user, $sessionExtra);
 
                     if (function_exists('logLoginAttempt')) {
                         logLoginAttempt($clientIp, $user['username'], 'SUCCESS');
@@ -125,7 +167,7 @@ class TwoFactorLoginController extends BaseController
                     // has to start over with the password (that step is subject to the lockout too).
                     $_SESSION['pending_2fa_failures'] = ($_SESSION['pending_2fa_failures'] ?? 0) + 1;
                     if ($_SESSION['pending_2fa_failures'] >= 5) {
-                        unset($_SESSION['pending_2fa_user_id'], $_SESSION['pending_2fa_username'], $_SESSION['pending_2fa_full_name'], $_SESSION['pending_2fa_failures']);
+                        $clearPending();
                         notify(t('login_2fa.too_many_failures'), 'danger');
                         static::redirect('/login');
                         return;

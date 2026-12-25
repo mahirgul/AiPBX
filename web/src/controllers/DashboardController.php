@@ -21,6 +21,8 @@ class DashboardController extends BaseController
         if (static::isPost() && isset($_POST['system_action'])) {
             if (!static::verifyCsrf()) {
                 $error = t('dashboard.msg_csrf_error');
+            } elseif (!userHasRole('admin')) {
+                $error = t('api.err_no_permission');
             } else {
                 [$message, $error] = static::handleSystemAction();
             }

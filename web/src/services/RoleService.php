@@ -54,44 +54,62 @@ class RoleService {
                 $stmt->execute([$role_key, $role_name, $description]);
             }
 
-            // Update Permissions Matrix
-            $perms_post = $data['perms'] ?? [];
-            // The matrix definition says which boxes exist for each module
-            // (RoleRepository::modulesDefinition()); anything else is stored as 0.
-            // Admin-only modules are never granted to another role — auth.php
-            // refuses them anyway, the matrix must not suggest otherwise.
-            foreach ($modulesDefinition as $mod_key => $mod_info) {
-                $actions = $mod_info['actions'] ?? RoleRepository::ALL_ACTIONS;
+            // Update Permissions Matrix ONLY when creating a new role or when
+            // the permissions matrix was actually submitted (e.g. /roles form).
+            // Editing role name/description via /system-users modal omits the
+            // matrix and must preserve existing sys_role_permissions rows.
+            $updateMatrix = ($role_id === 0)
+                || !empty($data['perms_matrix_submitted'])
+                || array_key_exists('perms', $data);
+            if ($updateMatrix) {
+                $perms_post = is_array($data['perms'] ?? null) ? $data['perms'] : [];
                 $isAdmin = ($role_key === 'admin');
-                $grant = [];
-                foreach (RoleRepository::ALL_ACTIONS as $action) {
-                    if (!in_array($action, $actions, true)) {
-                        $grant[$action] = 0;
-                    } elseif (!empty($mod_info['admin_only'])) {
-                        $grant[$action] = $isAdmin ? 1 : 0;
-                    } elseif (!empty($mod_info['admin_only_edit']) && !$isAdmin && in_array($action, ['edit', 'delete'], true)) {
-                        $grant[$action] = 0;
-                    } else {
-                        $grant[$action] = isset($perms_post[$mod_key][$action]) ? 1 : 0;
+                $isReadOnlyAdmin = ($role_key === 'read_only_admin');
+                // The matrix definition says which boxes exist for each module
+                // (RoleRepository::modulesDefinition()); anything else is stored as 0.
+                // Admin-only modules are never granted to another role — auth.php
+                // refuses them anyway, the matrix must not suggest otherwise.
+                foreach ($modulesDefinition as $mod_key => $mod_info) {
+                    $actions = $mod_info['actions'] ?? RoleRepository::ALL_ACTIONS;
+                    $grant = [];
+                    foreach (RoleRepository::ALL_ACTIONS as $action) {
+                        if (!in_array($action, $actions, true)) {
+                            $grant[$action] = 0;
+                        } elseif (!empty($mod_info['admin_only'])) {
+                            $grant[$action] = $isAdmin ? 1 : 0;
+                        } elseif ($isReadOnlyAdmin && in_array($action, ['edit', 'delete'], true)) {
+                            $grant[$action] = 0;
+                        } elseif (!empty($mod_info['admin_only_edit']) && !$isAdmin && in_array($action, ['edit', 'delete'], true)) {
+                            $grant[$action] = 0;
+                        } else {
+                            $grant[$action] = isset($perms_post[$mod_key][$action]) ? 1 : 0;
+                        }
                     }
-                }
-                [$can_view, $can_access, $can_edit, $can_delete] = [$grant['view'], $grant['access'], $grant['edit'], $grant['delete']];
+                    [$can_view, $can_access, $can_edit, $can_delete] = [$grant['view'], $grant['access'], $grant['edit'], $grant['delete']];
 
-                $stmt = $db->prepare("INSERT INTO sys_role_permissions (role_key, module_key, can_view, can_access, can_edit, can_delete)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                    ON DUPLICATE KEY UPDATE can_view = VALUES(can_view), can_access = VALUES(can_access), can_edit = VALUES(can_edit), can_delete = VALUES(can_delete)");
-                $stmt->execute([$role_key, $mod_key, $can_view, $can_access, $can_edit, $can_delete]);
+                    $stmt = $db->prepare("INSERT INTO sys_role_permissions (role_key, module_key, can_view, can_access, can_edit, can_delete)
+                        VALUES (?, ?, ?, ?, ?, ?)
+                        ON DUPLICATE KEY UPDATE can_view = VALUES(can_view), can_access = VALUES(can_access), can_edit = VALUES(can_edit), can_delete = VALUES(can_delete)");
+                    $stmt->execute([$role_key, $mod_key, $can_view, $can_access, $can_edit, $can_delete]);
+                }
+                if (function_exists('getRolePermissionsMap')) {
+                    getRolePermissionsMap(null, true);
+                }
             }
 
             // This does not affect the Asterisk config at all (RBAC is read
             // from the DB on every request) — so writeAuditLog() directly, NOT
             // markPendingSync() (domain=NULL, not a PENDING_SYNC_DOMAIN_MAP domain).
-            writeAuditLog(null, 'role', $role_key, "Role: {$role_name} (permission matrix updated)", $role_id > 0 ? 'update' : 'create', $_SESSION['user_id'] ?? null);
+            $auditDetail = $updateMatrix
+                ? "Role: {$role_name} (permission matrix updated)"
+                : "Role: {$role_name} (metadata updated)";
+            writeAuditLog(null, 'role', $role_key, $auditDetail, $role_id > 0 ? 'update' : 'create', $_SESSION['user_id'] ?? null);
 
             notify(sprintf(t('srv_role.saved'), $role_name), "success");
             return ['redirect' => '/roles'];
-        } catch (\Exception $e) {
-            return ['error' => sprintf(t('common.error_detail'), $e->getMessage())];
+        } catch (\Throwable $e) {
+            error_log('[RoleService::saveRole] ' . $e->getMessage());
+            return ['error' => sprintf(t('common.db_error'), t('common.error'))];
         }
     }
 

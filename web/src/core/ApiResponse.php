@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/PendingSyncCounter.php';
+
 /**
  * Standardized JSON Response Envelope for /api/v1/* endpoints.
  */
@@ -27,20 +29,10 @@ final class ApiResponse
     {
         http_response_code($httpCode);
         header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store, private');
         header('X-Request-Id: ' . self::requestId());
 
-        $pendingCount = 0;
-        if (function_exists('getPendingSyncCount')) {
-            $pendingCount = getPendingSyncCount();
-        } else {
-            $syncFile = dirname(__DIR__) . '/asterisk_sync.php';
-            if (is_file($syncFile)) {
-                require_once $syncFile;
-                if (function_exists('getPendingSyncCount')) {
-                    $pendingCount = getPendingSyncCount();
-                }
-            }
-        }
+        $pendingCount = PendingSyncCounter::count();
 
         $envelope = [
             'success' => true,
@@ -65,6 +57,7 @@ final class ApiResponse
     {
         http_response_code($httpCode);
         header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store, private');
         header('X-Request-Id: ' . self::requestId());
 
         $envelope = [

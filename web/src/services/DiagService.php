@@ -13,7 +13,7 @@ require_once __DIR__ . '/../priv_helper.php';
  */
 final class DiagService
 {
-    public const DIR = '/var/lib/aipbx/diag';
+    public const DIR = '/var/lib/aipbx-diag';
     private const NAME = '/^aipbx-diag-\d{8}-\d{6}\.zip$/';
 
     /** @return array{running: bool, start: ?int, minutes: ?int, options: ?array<string, bool>, zips: list<array{name: string, size: int, mtime: int}>} */

@@ -223,9 +223,10 @@ sed -i 's/^ServerTokens .*/ServerTokens Prod/; s/^ServerSignature .*/ServerSigna
 cat > /etc/apache2/conf-available/aipbx-security.conf << 'SECHDR'
 <IfModule mod_headers.c>
     Header always set X-Content-Type-Options "nosniff"
-    Header always set X-Frame-Options "SAMEORIGIN"
-    Header always set Content-Security-Policy "frame-ancestors 'self'; base-uri 'self'; object-src 'none'"
+    Header always setifempty X-Frame-Options "SAMEORIGIN"
+    Header setifempty Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self' wss: ws:; worker-src 'self'; form-action 'self'; frame-ancestors 'self'; base-uri 'self'; object-src 'none'"
     Header setifempty Referrer-Policy "strict-origin-when-cross-origin"
+    Header setifempty Permissions-Policy "camera=(self), microphone=(self), geolocation=(), payment=(), usb=()"
     # Brand files uploaded by the admin (may be SVG): the regex clean-up can be
     # bypassed, so no script may ever run in an SVG opened directly.
     <LocationMatch "^/assets/images/brand/">
@@ -542,8 +543,10 @@ if [[ ! -f /var/lib/aipbx-system/ha-standby.fence && -f "$INSTALL_DIR/web/src/co
         [[ -n "$pslug" ]] && /usr/local/sbin/aipbx-plugin-unit enable "$pslug" || warn "Could not sync isolated plugin unit: $pslug"
     done
 fi
-install -d -o root -g www-data -m 0750 /var/lib/aipbx/diag
-chown -R root:www-data /var/lib/aipbx/diag  # after the chown -R of 04-directories.sh
+install -d -o root -g www-data -m 0750 /var/lib/aipbx-diag
+install -d -o root -g root -m 0700 /var/lib/aipbx-system/private/diag
+# Remove legacy www-data-parented diag directory if empty after migration.
+rmdir /var/lib/aipbx/diag 2>/dev/null || true
 # The server's own address (Network settings); a change on trial goes back at a reboot.
 install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-netcfg" /usr/local/sbin/aipbx-netcfg
 cat > /etc/systemd/system/aipbx-netcfg-boot.service << 'NETCFGUNIT'

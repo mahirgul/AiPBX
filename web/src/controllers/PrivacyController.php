@@ -22,7 +22,14 @@ class PrivacyController extends BaseController
             $info = PrivacyService::lookupSubject($rawSubject);
             if ($info !== null) {
                 if (function_exists('writeAuditLog')) {
-                    writeAuditLog('privacy', 'sar_export', $info['query'], 'Exported SAR data package for ' . $info['query'], 'create', $_SESSION['user_id'] ?? null);
+                    $digits = (string) ($info['digits'] ?? '');
+                    $len = strlen($digits);
+                    $maskedSubject = $len <= 5
+                        ? str_repeat('*', $len)
+                        : ($len === 6
+                            ? substr($digits, 0, 1) . '****' . substr($digits, -1)
+                            : substr($digits, 0, 3) . str_repeat('*', $len - 5) . substr($digits, -2));
+                    writeAuditLog('privacy', 'sar_export', $maskedSubject, 'Exported SAR data package for ' . $maskedSubject, 'create', $_SESSION['user_id'] ?? null);
                 }
                 $settings = PrivacyService::settings();
                 $profiles = PrivacyService::profiles();

@@ -1,4 +1,5 @@
 <?php
+require_once dirname(__DIR__) . '/ui_helpers.php';
 require_once __DIR__ . '/XlsxWriter.php';
 
 /**

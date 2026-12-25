@@ -17,16 +17,16 @@ class PendingSyncController extends BaseController
 
         // The server's address changed outside the portal: the move waits here, to apply or discard.
         require_once __DIR__ . '/../services/NetworkSettingsService.php';
-        if (static::isPost() && isset($_POST['discard_readdress']) && hasModulePermission('pending_sync', 'edit')) {
+        if (static::isPost() && isset($_POST['discard_readdress']) && userHasRole('admin')) {
             if (static::verifyCsrf()) {
                 NetworkSettingsService::discardReaddress((string) $_POST['discard_readdress']);
                 static::notifySuccess(t('netset.readdress_discarded'));
             }
-        } else {
+        } elseif (userHasRole('admin')) {
             NetworkSettingsService::queueReaddress();
         }
 
-        if (static::isPost() && isset($_POST['save_auto_apply']) && hasModulePermission('pending_sync', 'edit')) {
+        if (static::isPost() && isset($_POST['save_auto_apply']) && userHasRole('admin')) {
             if (static::verifyCsrf()) {
                 setSystemSetting('pending_sync_auto_apply', !empty($_POST['auto_apply']) ? '1' : '0');
                 static::notifySuccess(t('pending_sync.auto_apply_saved'));
@@ -36,6 +36,8 @@ class PendingSyncController extends BaseController
         if (static::isPost() && isset($_POST['apply'])) {
             if (!static::verifyCsrf()) {
                 static::notifyError(t('pending_sync.msg_csrf_error'));
+            } elseif (!userHasRole('admin') && array_intersect(array_column(getPendingSyncList(), 'domain'), ['readdress', 'transports', 'pjsip_acl', 'advanced_pjsip']) !== []) {
+                static::notifyError(t('api.err_no_permission'));
             } else {
                 $applied_results = applyPendingSync($_SESSION['user_id'] ?? null);
                 $ok_count = count(array_filter($applied_results, fn($r) => $r['success']));

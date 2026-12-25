@@ -19,4 +19,5 @@
  */
 require_once __DIR__ . '/../config.php';
 require_once __DIR__ . '/../auth.php';
+require_once __DIR__ . '/../src/bootstrap_hooks.php';
 requireApiLogin(!defined('AIPBX_API_PASSIVE_SESSION') || !AIPBX_API_PASSIVE_SESSION);

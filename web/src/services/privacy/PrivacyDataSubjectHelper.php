@@ -116,13 +116,78 @@ final class PrivacyDataSubjectHelper
             $counts['fax_pending'] = $faxes['pending'];
         }
 
-        // 4. Chat messages older than ret_chat_days
+        // 4. Chat messages older than ret_chat_days (also clean up unreferenced attachment files and refresh conversation summaries)
         $chatDays = (int)$cfg['ret_chat_days'];
         if ($chatDays > 0) {
             try {
+                $attStmt = $db->prepare(
+                    "SELECT DISTINCT conversation_id, attachment_url FROM chat_messages
+                     WHERE created_at < DATE_SUB(NOW(), INTERVAL ? DAY)"
+                );
+                $attStmt->execute([$chatDays]);
+                $affectedConvIds = [];
+                $candidateAttachments = [];
+                foreach ($attStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                    $affectedConvIds[(int) $row['conversation_id']] = true;
+                    $attUrl = trim((string) ($row['attachment_url'] ?? ''));
+                    if ($attUrl !== '') {
+                        $candidateAttachments[$attUrl] = true;
+                    }
+                }
+
                 $stmt = $db->prepare("DELETE FROM chat_messages WHERE created_at < DATE_SUB(NOW(), INTERVAL ? DAY)");
                 $stmt->execute([$chatDays]);
                 $counts['chat'] += $stmt->rowCount();
+
+                // Delete local or remote chat attachment files that are no longer referenced by any remaining message.
+                $chatFilesDir = '/var/lib/aipbx/chat_files';
+                $refStmt = $db->prepare('SELECT COUNT(*) FROM chat_messages WHERE attachment_url = ?');
+                foreach (array_keys($candidateAttachments) as $attUrl) {
+                    $refStmt->execute([$attUrl]);
+                    if ((int) $refStmt->fetchColumn() > 0) {
+                        continue;
+                    }
+                    if (str_starts_with($attUrl, 's3:') || str_starts_with($attUrl, 'sftp:')) {
+                        $key = preg_replace('/^(?:s3|sftp):/', '', $attUrl);
+                        if (is_string($key) && $key !== '') {
+                            BucketFiles::delete($key);
+                        }
+                        continue;
+                    }
+                    $base = basename((string) parse_url($attUrl, PHP_URL_PATH));
+                    if ($base !== '' && preg_match('/^[A-Za-z0-9._-]+$/D', $base) === 1 && is_dir($chatFilesDir)) {
+                        $realBase = realpath($chatFilesDir);
+                        $candidate = $chatFilesDir . '/' . $base;
+                        if ($realBase !== false && is_file($candidate) && !is_link($candidate)
+                            && str_starts_with((string) realpath($candidate), $realBase . '/')) {
+                            @unlink($candidate);
+                        }
+                        $thumb = $chatFilesDir . '/thumb_' . $base;
+                        if ($realBase !== false && is_file($thumb) && !is_link($thumb)
+                            && str_starts_with((string) realpath($thumb), $realBase . '/')) {
+                            @unlink($thumb);
+                        }
+                    }
+                }
+
+                // Refresh cached last_message_text / last_message_at on affected conversations so purged text doesn't linger.
+                if ($affectedConvIds !== []) {
+                    $latestStmt = $db->prepare(
+                        'SELECT message, created_at FROM chat_messages WHERE conversation_id = ? ORDER BY id DESC LIMIT 1'
+                    );
+                    $updConv = $db->prepare(
+                        'UPDATE chat_conversations SET last_message_text = ?, last_message_at = ? WHERE id = ?'
+                    );
+                    foreach (array_keys($affectedConvIds) as $cid) {
+                        $latestStmt->execute([$cid]);
+                        $latest = $latestStmt->fetch(PDO::FETCH_ASSOC);
+                        $updConv->execute([
+                            $latest ? mb_substr((string) ($latest['message'] ?? ''), 0, 255) : null,
+                            $latest ? $latest['created_at'] : null,
+                            $cid,
+                        ]);
+                    }
+                }
             } catch (\Throwable $e) {
                 self::logDbException('retention.chat_messages', $e);
             }
@@ -166,14 +231,50 @@ final class PrivacyDataSubjectHelper
                 }
                 $stmt = $db->prepare(
                     "UPDATE asteriskcdr
-                     SET src = 'REDACTED', dst = 'REDACTED', clid = 'REDACTED'
+                     SET src = 'REDACTED', dst = 'REDACTED', clid = 'REDACTED',
+                         lastdata = 'REDACTED', channel = 'REDACTED', dstchannel = 'REDACTED',
+                         accountcode = '', peeraccount = ''
                      WHERE calldate < DATE_SUB(NOW(), INTERVAL ? DAY)
-                       AND (src != 'REDACTED' OR dst != 'REDACTED' OR clid != 'REDACTED')"
+                       AND (src != 'REDACTED' OR dst != 'REDACTED' OR clid != 'REDACTED'
+                            OR lastdata != 'REDACTED' OR channel != 'REDACTED' OR dstchannel != 'REDACTED')"
                 );
                 $stmt->execute([$cdrDays]);
                 $counts['cdr'] += $stmt->rowCount();
             } catch (\Throwable $e) {
                 self::logDbException('retention.asteriskcdr', $e);
+            }
+            // Scrub expired PII in queue logs, appointments, and callbacks along with CDR retention.
+            try {
+                $db->prepare(
+                    "UPDATE cc_queue_logs SET data2 = 'REDACTED'
+                     WHERE event = 'ENTERQUEUE' AND data2 <> '' AND data2 <> 'REDACTED'
+                       AND created_at < DATE_SUB(NOW(), INTERVAL ? DAY)"
+                )->execute([$cdrDays]);
+            } catch (\Throwable $e) {
+                self::logDbException('retention.cc_queue_logs', $e);
+            }
+            try {
+                $db->prepare(
+                    "UPDATE asteriskqueue SET data2 = 'REDACTED', data = 'REDACTED'
+                     WHERE event = 'ENTERQUEUE' AND (data2 <> 'REDACTED' OR data <> 'REDACTED')
+                       AND created_at < DATE_SUB(NOW(), INTERVAL ? DAY)"
+                )->execute([$cdrDays]);
+            } catch (\Throwable $e) {
+                self::logDbException('retention.asteriskqueue', $e);
+            }
+            try {
+                $db->prepare(
+                    "UPDATE pbx_appointments SET customer_name = 'REDACTED', customer_phone = 'REDACTED', notes = '[REDACTED]'
+                     WHERE ends_at < DATE_SUB(NOW(), INTERVAL ? DAY)
+                       AND (customer_phone <> 'REDACTED' OR customer_name <> 'REDACTED')"
+                )->execute([$cdrDays]);
+            } catch (\Throwable $e) {
+                self::logDbException('retention.pbx_appointments', $e);
+            }
+            try {
+                $db->prepare('DELETE FROM cc_callbacks WHERE requested_at < DATE_SUB(NOW(), INTERVAL ? DAY)')->execute([$cdrDays]);
+            } catch (\Throwable $e) {
+                self::logDbException('retention.cc_callbacks', $e);
             }
         }
 
@@ -384,19 +485,66 @@ final class PrivacyDataSubjectHelper
             self::logDbException('lookup.pbx_signaling_events', $e);
         }
 
+        $queueLogCount = 0;
+        foreach ([
+            ['cc_queue_logs', 'SELECT COUNT(*) FROM cc_queue_logs WHERE data2 = ? OR data2 LIKE ?'],
+            ['asteriskqueue', 'SELECT COUNT(*) FROM asteriskqueue WHERE data2 = ? OR data2 LIKE ? OR data LIKE ?'],
+        ] as [$tbl, $sql]) {
+            try {
+                $st = $db->prepare($sql);
+                $st->execute($tbl === 'asteriskqueue' ? [$clean, $like, $like] : [$clean, $like]);
+                $queueLogCount += (int) $st->fetchColumn();
+            } catch (\Throwable $e) {
+                self::logDbException('lookup.' . $tbl, $e);
+            }
+        }
+
+        $appointments = [];
+        try {
+            $st = $db->prepare(
+                'SELECT id, title, customer_name, customer_phone, assigned_extension, starts_at, ends_at, status
+                 FROM pbx_appointments
+                 WHERE customer_phone = ? OR customer_phone LIKE ? OR assigned_extension = ?
+                 ORDER BY starts_at DESC LIMIT 100'
+            );
+            $st->execute([$clean, $like, $digitsOnly]);
+            $appointments = $st->fetchAll(PDO::FETCH_ASSOC);
+        } catch (\Throwable $e) {
+            self::logDbException('lookup.pbx_appointments', $e);
+        }
+
+        $callbacks = [];
+        try {
+            $st = $db->prepare(
+                'SELECT id, queue_id, phone, dial_number, requested_at
+                 FROM cc_callbacks
+                 WHERE phone = ? OR phone LIKE ? OR dial_number = ? OR dial_number LIKE ?
+                 ORDER BY requested_at DESC LIMIT 100'
+            );
+            $st->execute([$clean, $like, $clean, $like]);
+            $callbacks = $st->fetchAll(PDO::FETCH_ASSOC);
+        } catch (\Throwable $e) {
+            self::logDbException('lookup.cc_callbacks', $e);
+        }
+
         return [
-            'query'           => $clean,
-            'digits'          => $digitsOnly,
-            'cdr_count'       => count($cdrs),
-            'cdrs'            => array_slice($cdrs, 0, 25),
-            'all_cdrs'        => $cdrs,
-            'recording_count' => count($recordingFiles),
-            'recording_files' => array_values($recordingFiles),
-            'voicemail_count' => count($voicemails),
-            'voicemails'      => $voicemails,
-            'fax_count'       => count($faxes),
-            'faxes'           => $faxes,
-            'signaling_count' => $signalingCount,
+            'query'             => $clean,
+            'digits'            => $digitsOnly,
+            'cdr_count'         => count($cdrs),
+            'cdrs'              => array_slice($cdrs, 0, 25),
+            'all_cdrs'          => $cdrs,
+            'recording_count'   => count($recordingFiles),
+            'recording_files'   => array_values($recordingFiles),
+            'voicemail_count'   => count($voicemails),
+            'voicemails'        => $voicemails,
+            'fax_count'         => count($faxes),
+            'faxes'             => $faxes,
+            'signaling_count'   => $signalingCount,
+            'queue_log_count'   => $queueLogCount,
+            'appointment_count' => count($appointments),
+            'appointments'      => $appointments,
+            'callback_count'    => count($callbacks),
+            'callbacks'         => $callbacks,
         ];
     }
 
@@ -473,13 +621,47 @@ final class PrivacyDataSubjectHelper
                 "UPDATE asteriskcdr
                  SET src = IF(src = ? OR src LIKE ?, 'REDACTED', src),
                      dst = IF(dst = ? OR dst LIKE ?, 'REDACTED', dst),
-                     clid = 'REDACTED'
+                     clid = 'REDACTED',
+                     lastdata = 'REDACTED',
+                     channel = 'REDACTED',
+                     dstchannel = 'REDACTED',
+                     accountcode = '',
+                     peeraccount = ''
                  WHERE src = ? OR dst = ? OR src LIKE ? OR dst LIKE ? OR clid LIKE ?"
             );
             $stmt->execute([$clean, $like, $clean, $like, $clean, $clean, $like, $like, $cidLike]);
             $anonCdrs += $stmt->rowCount();
         } catch (\Throwable $e) {
             self::logDbException('erase.asteriskcdr', $e);
+        }
+        try {
+            $db->prepare(
+                "UPDATE cc_queue_logs SET data2 = 'REDACTED' WHERE data2 = ? OR data2 LIKE ?"
+            )->execute([$clean, $like]);
+        } catch (\Throwable $e) {
+            self::logDbException('erase.cc_queue_logs', $e);
+        }
+        try {
+            $db->prepare(
+                "UPDATE asteriskqueue SET data2 = 'REDACTED', data = 'REDACTED' WHERE data2 = ? OR data2 LIKE ? OR data LIKE ?"
+            )->execute([$clean, $like, $like]);
+        } catch (\Throwable $e) {
+            self::logDbException('erase.asteriskqueue', $e);
+        }
+        try {
+            $db->prepare(
+                "UPDATE pbx_appointments SET customer_name = 'REDACTED', customer_phone = 'REDACTED', notes = '[REDACTED]'
+                 WHERE customer_phone = ? OR customer_phone LIKE ?"
+            )->execute([$clean, $like]);
+        } catch (\Throwable $e) {
+            self::logDbException('erase.pbx_appointments', $e);
+        }
+        try {
+            $db->prepare(
+                'DELETE FROM cc_callbacks WHERE phone = ? OR phone LIKE ? OR dial_number = ? OR dial_number LIKE ?'
+            )->execute([$clean, $like, $clean, $like]);
+        } catch (\Throwable $e) {
+            self::logDbException('erase.cc_callbacks', $e);
         }
 
         $delVm = 0;

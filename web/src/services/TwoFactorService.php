@@ -144,20 +144,13 @@ class TwoFactorService
             return false;
         }
 
-        try {
-            $db = getDB();
-            $stmt = $db->prepare(
-                'UPDATE sys_users SET two_factor_last_step = ? ' .
-                'WHERE id = ? AND (two_factor_last_step IS NULL OR two_factor_last_step < ?)'
-            );
-            $stmt->execute([$matchedStep, $userId, $matchedStep]);
-            return $stmt->rowCount() === 1;
-        } catch (PDOException $e) {
-            if (($e->errorInfo[0] ?? (string)$e->getCode()) === '42S22') {
-                return true;
-            }
-            throw $e;
-        }
+        $db = getDB();
+        $stmt = $db->prepare(
+            'UPDATE sys_users SET two_factor_last_step = ? ' .
+            'WHERE id = ? AND (two_factor_last_step IS NULL OR two_factor_last_step < ?)'
+        );
+        $stmt->execute([$matchedStep, $userId, $matchedStep]);
+        return $stmt->rowCount() === 1;
     }
 
     /**
@@ -311,36 +304,36 @@ class TwoFactorService
      */
     public static function enableTwoFactor(int $userId, string $secret, string $verifyCode): array
     {
-        if (!self::verifyCode($secret, $verifyCode)) {
+        $plainSecret = strtoupper(trim(self::decryptSecret($secret)));
+        if (preg_match('/^[A-Z2-7]{32,128}$/D', $plainSecret) !== 1) {
+            return ['success' => false, 'error' => t('srv_2fa.err_code')];
+        }
+
+        $matchedStep = self::matchTotpStep($plainSecret, $verifyCode);
+        if ($matchedStep === null) {
             return ['success' => false, 'error' => t('srv_2fa.err_code')];
         }
 
         $plainCodes = self::generateRecoveryCodes(8);
         $hashedCodes = self::hashRecoveryCodes($plainCodes);
-
-        $plainSecret = self::decryptSecret($secret);
         $storedSecret = SecretBox::encrypt($plainSecret);
 
         $db = getDB();
-        // token_epoch + 1: sessions opened before 2FA (the mobile app's too) end;
-        // this browser stays signed in (refreshOwnSessionEpoch).
+        // Enforce two_factor_enabled = 0 atomically so an attacker cannot overwrite
+        // an existing 2FA secret without disabling 2FA with the current password first.
+        // Store the matched TOTP step so the enrollment code cannot be replayed.
+        $stmt = $db->prepare(
+            'UPDATE sys_users SET two_factor_enabled = 1, two_factor_secret = ?, two_factor_recovery_codes = ?, ' .
+            'two_factor_confirmed_at = NOW(), two_factor_last_step = ?, token_epoch = token_epoch + 1 ' .
+            'WHERE id = ? AND two_factor_enabled = 0'
+        );
+        $stmt->execute([$storedSecret, $hashedCodes, $matchedStep, $userId]);
+        if ($stmt->rowCount() !== 1) {
+            return ['success' => false, 'error' => t('common.action_failed')];
+        }
         try {
-            $stmt = $db->prepare('UPDATE sys_users SET two_factor_enabled = 1, two_factor_secret = ?, two_factor_recovery_codes = ?, two_factor_confirmed_at = NOW(), two_factor_last_step = NULL, token_epoch = token_epoch + 1 WHERE id = ?');
-            $stmt->execute([$storedSecret, $hashedCodes, $userId]);
-        } catch (PDOException $e) {
-            if (($e->errorInfo[0] ?? (string)$e->getCode()) !== '42S22') {
-                throw $e;
-            }
-            $stmt = $db->prepare('UPDATE sys_users SET two_factor_enabled = 1, two_factor_secret = ?, two_factor_recovery_codes = ?, two_factor_confirmed_at = NOW(), token_epoch = token_epoch + 1 WHERE id = ?');
-            try {
-                $stmt->execute([$storedSecret, $hashedCodes, $userId]);
-            } catch (PDOException $e2) {
-                if (($e2->errorInfo[0] ?? (string)$e2->getCode()) !== '22001') {
-                    throw $e2;
-                }
-                // Pre-migration schema still has VARCHAR(64) two_factor_secret.
-                $stmt->execute([$plainSecret, $hashedCodes, $userId]);
-            }
+            $db->prepare('DELETE FROM sys_user_qr_tokens WHERE user_id = ? AND used_at IS NULL')->execute([$userId]);
+        } catch (\Throwable $e) {
         }
         if (function_exists('refreshOwnSessionEpoch')) {
             refreshOwnSessionEpoch($userId);
@@ -380,16 +373,8 @@ class TwoFactorService
             }
         }
 
-        try {
-            $upd = $db->prepare('UPDATE sys_users SET two_factor_enabled = 0, two_factor_secret = NULL, two_factor_recovery_codes = NULL, two_factor_confirmed_at = NULL, two_factor_last_step = NULL WHERE id = ?');
-            $upd->execute([$userId]);
-        } catch (PDOException $e) {
-            if (($e->errorInfo[0] ?? (string)$e->getCode()) !== '42S22') {
-                throw $e;
-            }
-            $upd = $db->prepare('UPDATE sys_users SET two_factor_enabled = 0, two_factor_secret = NULL, two_factor_recovery_codes = NULL, two_factor_confirmed_at = NULL WHERE id = ?');
-            $upd->execute([$userId]);
-        }
+        $upd = $db->prepare('UPDATE sys_users SET two_factor_enabled = 0, two_factor_secret = NULL, two_factor_recovery_codes = NULL, two_factor_confirmed_at = NULL, two_factor_last_step = NULL WHERE id = ?');
+        $upd->execute([$userId]);
 
         if (function_exists('writeAuditLog')) {
             $actorId = $_SESSION['user_id'] ?? $userId;
