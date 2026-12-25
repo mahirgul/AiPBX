@@ -262,6 +262,14 @@ final class Phase6BusinessLayerHardeningTest extends TestCase
         // cc_agent must NEVER get global queue access (null) from boardVisibleQueues even though seed grants cc_board.view/queue_monitor.view
         $db = getDB();
         $db->exec("DELETE FROM sys_users WHERE username = 'zz_cc_agent_rbac'");
+        $prevSession = [
+            'user_id' => $_SESSION['user_id'] ?? null,
+            'role' => $_SESSION['role'] ?? null,
+            'roles' => $_SESSION['roles'] ?? null,
+            'user_role' => $_SESSION['user_role'] ?? null,
+            'user_roles' => $_SESSION['user_roles'] ?? null,
+            'extension' => $_SESSION['extension'] ?? null,
+        ];
         try {
             $db->exec("INSERT INTO sys_users (username, password_hash, full_name, role, extension, extension_type, is_active)
                 VALUES ('zz_cc_agent_rbac', 'x', 'Restricted Agent', 'cc_agent', '9865', 'sip', 1)");
@@ -269,14 +277,20 @@ final class Phase6BusinessLayerHardeningTest extends TestCase
             $_SESSION['user_id'] = $uid;
             $_SESSION['role'] = 'cc_agent';
             $_SESSION['roles'] = ['cc_agent'];
+            $_SESSION['user_role'] = 'cc_agent';
+            $_SESSION['user_roles'] = ['cc_agent'];
             $_SESSION['extension'] = '9865';
 
             $visible = CcBoardRepository::boardVisibleQueues(['id' => $uid, 'role' => 'cc_agent', 'roles' => ['cc_agent'], 'extension' => '9865'], '9865');
             $this->assertIsArray($visible, 'cc_agent must receive scoped queue list, never null (global access)');
         } finally {
-            $_SESSION['user_id'] = 1;
-            $_SESSION['role'] = 'admin';
-            $_SESSION['roles'] = ['admin'];
+            foreach ($prevSession as $k => $v) {
+                if ($v === null) {
+                    unset($_SESSION[$k]);
+                } else {
+                    $_SESSION[$k] = $v;
+                }
+            }
             $db->exec("DELETE FROM sys_users WHERE username = 'zz_cc_agent_rbac'");
         }
 
