@@ -996,6 +996,15 @@ final class DirectorySyncService
 
         $db->prepare('UPDATE sys_directory_sources SET last_sync_at = NOW(), last_sync_status = ?, last_sync_summary = ? WHERE id = ?')
             ->execute([$status, (string)json_encode($summary, JSON_UNESCAPED_UNICODE), $sourceId]);
+        if ($dirtyExtensions) {
+            try {
+                if (is_file(__DIR__ . '/PhoneProvisionService.php')) {
+                    require_once __DIR__ . '/PhoneProvisionService.php';
+                    PhoneProvisionService::exportTftpQuietly();
+                }
+            } catch (\Throwable $e) {
+            }
+        }
         writeAuditLog('directory_sync', 'directory_source', $sourceId, (string)$rawSource['name'], 'sync', $actorUserId);
 
         return [

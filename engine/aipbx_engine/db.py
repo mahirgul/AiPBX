@@ -30,12 +30,23 @@ INSERT_SQL = (
     "(mac, ip, vendor, hostname, source, first_seen_at, last_seen_at, seen_count) "
     "VALUES (%s, %s, %s, %s, %s, NOW(), NOW(), 1) "
     "ON DUPLICATE KEY UPDATE "
-    "ip = VALUES(ip), "
+    "ip = IF(VALUES(ip) = '', ip, VALUES(ip)), "
     "vendor = IF(vendor = '', VALUES(vendor), vendor), "
     "hostname = IF(VALUES(hostname) = '', hostname, VALUES(hostname)), "
     "source = VALUES(source), "
     "last_seen_at = NOW(), "
     "seen_count = seen_count + 1"
+)
+
+UPDATE_EXISTING_SQL = (
+    "UPDATE pbx_phone_discoveries "
+    "SET ip = IF(%s = '', ip, %s), "
+    "vendor = IF(vendor = '', %s, vendor), "
+    "hostname = IF(%s = '', hostname, %s), "
+    "source = %s, "
+    "last_seen_at = NOW(), "
+    "seen_count = seen_count + 1 "
+    "WHERE mac = %s"
 )
 
 
@@ -55,12 +66,15 @@ class Store:
 
         return pymysql.connect(
             host=self.config["host"],
+            port=int(self.config.get("port", 3306)),
             user=self.config["user"],
             password=self.config["password"],
             database=self.config["database"],
             charset=self.config.get("charset", "utf8mb4"),
             autocommit=False,
             connect_timeout=5,
+            read_timeout=15,
+            write_timeout=15,
         )
 
     def connection(self):
@@ -104,8 +118,23 @@ class Store:
         return default
 
     def settings(self) -> dict:
-        """Every setting the engine reads: the portal's, else the default."""
-        return {key: self.setting(key, default) for key, default in config.SETTINGS.items()}
+        """Every setting the engine reads in one query: the portal's, else the default."""
+        out = dict(config.SETTINGS)
+        keys = tuple(config.SETTINGS.keys())
+        placeholders = ", ".join(["%s"] * len(keys))
+        try:
+            conn = self.connection()
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"SELECT setting_key, setting_value FROM sys_settings WHERE setting_key IN ({placeholders})",
+                    keys,
+                )
+                for k, v in cur.fetchall():
+                    if k in out and v is not None:
+                        out[str(k)] = str(v)
+        except Exception as exc:  # noqa: BLE001 - reported, never raised
+            self._fail(exc, "reading settings")
+        return out
 
     @staticmethod
     def is_on(value: str) -> bool:
@@ -133,13 +162,26 @@ class Store:
         try:
             conn = self.connection()
             with conn.cursor() as cur:
-                cur.executemany(INSERT_SQL, rows)
+                cur.execute("SELECT COUNT(*) FROM pbx_phone_discoveries")
+                total_rows = int((cur.fetchone() or (0,))[0])
+                if total_rows >= config.MAX_DISCOVERY_ROWS:
+                    # Table cap reached: still refresh existing MACs, drop net-new floods.
+                    update_rows = [
+                        (ip, ip, vendor, hostname, hostname, source, mac)
+                        for mac, ip, vendor, hostname, source in rows
+                    ]
+                    cur.executemany(UPDATE_EXISTING_SQL, update_rows)
+                    written = max(0, cur.rowcount)
+                else:
+                    remaining = max(0, config.MAX_DISCOVERY_ROWS - total_rows)
+                    cur.executemany(INSERT_SQL, rows[:remaining])
+                    written = min(len(rows), remaining)
             conn.commit()
         except Exception as exc:  # noqa: BLE001 - reported, never raised
             self._fail(exc, "writing discoveries")
             return 0
-        self.rows_written += len(rows)
-        return len(rows)
+        self.rows_written += written
+        return written
 
     def discovered_macs(self) -> set:
         """MACs the engine has recorded before, for the "new" count in the log."""

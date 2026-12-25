@@ -123,75 +123,115 @@ final class PhoneKeyAndTftpHelper
     public static function exportTftp(?string $dir, callable $userRowFn): array
     {
         $dir = $dir ?? (getenv('AIPBX_TFTP_DIR') ?: '/var/lib/aipbx/tftp');
-        $old = json_decode((string) getSystemSetting('provision_tftp_files', '[]'), true);
-        $old = is_array($old) ? $old : [];
-        $new = [];
-        $written = 0;
-        if (getSystemSetting('provision_tftp_export', '0') === '1' && is_dir($dir) && !is_link($dir) && is_writable($dir)) {
-            $phones = getDB()->query('SELECT * FROM pbx_phones WHERE user_id IS NOT NULL')->fetchAll(PDO::FETCH_ASSOC);
-            foreach ($phones as $phone) {
-                $tpl = PhoneTemplates::forModel((string) $phone['model']);
-                $user = $userRowFn((int) $phone['user_id']);
-                if ($tpl === null || $user === null || (int) $user['is_active'] !== 1) {
-                    continue;
-                }
-                $ctx = PhoneProvisionService::withConfigVersion($phone, $tpl, PhoneProvisionService::buildContext($phone, $user), true);
-                foreach ($tpl->exportFiles((string) $phone['mac'], (string) $phone['model']) as $name) {
-                    if (!preg_match('/^[A-Za-z0-9_][A-Za-z0-9._-]{0,119}$/', $name) || str_contains($name, '..')) {
+        $db = getDB();
+        $lockName = 'aipbx_tftp_export';
+        $locked = false;
+        try {
+            $lockStmt = $db->prepare('SELECT GET_LOCK(?, 10)');
+            $lockStmt->execute([$lockName]);
+            $locked = ((int) $lockStmt->fetchColumn()) === 1;
+        } catch (\Throwable $e) {
+            $locked = false;
+        }
+        try {
+            $old = json_decode((string) getSystemSetting('provision_tftp_files', '[]'), true);
+            $old = is_array($old) ? array_values(array_filter($old, 'is_string')) : [];
+            $exportEnabled = getSystemSetting('provision_tftp_export', '0') === '1';
+            $dirOk = is_dir($dir) && !is_link($dir) && is_writable($dir);
+
+            // Never wipe the tracked file list if the folder is temporarily missing/unwritable or symlinked.
+            if ($exportEnabled && !$dirOk) {
+                return ['written' => 0, 'removed' => 0, 'files' => count(array_unique($old))];
+            }
+
+            $new = [];
+            $written = 0;
+            if ($exportEnabled) {
+                $phones = $db->query('SELECT * FROM pbx_phones WHERE user_id IS NOT NULL')->fetchAll(PDO::FETCH_ASSOC);
+                foreach ($phones as $phone) {
+                    $tpl = PhoneTemplates::forModel((string) $phone['model']);
+                    $user = $userRowFn((int) $phone['user_id']);
+                    if ($tpl === null || $user === null || (int) $user['is_active'] !== 1) {
                         continue;
                     }
-                    $new[] = $name;
-                    $body = $tpl->renderFile($name, $ctx);
-                    $path = $dir . '/' . $name;
-                    if (is_link($path)) {
-                        continue;
-                    }
-                    if (is_file($path) && @file_get_contents($path) === $body) {
-                        continue;
-                    }
-                    $tmp = $dir . '/.' . $name . '.' . bin2hex(random_bytes(8)) . '.tmp';
-                    $fh = @fopen($tmp, 'xb');
-                    if ($fh === false) {
-                        continue;
-                    }
-                    $bytes = @fwrite($fh, $body);
-                    @fclose($fh);
-                    if ($bytes === strlen($body) && @chmod($tmp, 0644)) {
-                        if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
-                            @chown($tmp, 'www-data');
-                            @chgrp($tmp, 'www-data');
+                    $ctx = PhoneProvisionService::withConfigVersion($phone, $tpl, PhoneProvisionService::buildContext($phone, $user), true);
+                    foreach ($tpl->exportFiles((string) $phone['mac'], (string) $phone['model']) as $name) {
+                        if (!preg_match('/^[A-Za-z0-9_][A-Za-z0-9._-]{0,119}$/D', $name) || str_contains($name, '..')) {
+                            continue;
                         }
-                        if (@rename($tmp, $path)) {
-                            $written++;
+                        $new[] = $name;
+                        $body = $tpl->renderFile($name, $ctx);
+                        $path = $dir . '/' . $name;
+                        if (is_link($path)) {
+                            continue;
+                        }
+                        if (is_file($path) && @file_get_contents($path) === $body) {
+                            continue;
+                        }
+                        $tmp = $dir . '/.' . $name . '.' . bin2hex(random_bytes(8)) . '.tmp';
+                        $fh = @fopen($tmp, 'xb');
+                        if ($fh === false) {
+                            continue;
+                        }
+                        $bytes = @fwrite($fh, $body);
+                        @fclose($fh);
+                        if ($bytes === strlen($body) && @chmod($tmp, 0644)) {
+                            if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+                                @chown($tmp, 'www-data');
+                                @chgrp($tmp, 'www-data');
+                            }
+                            if (@rename($tmp, $path)) {
+                                $written++;
+                            } else {
+                                @unlink($tmp);
+                            }
                         } else {
                             @unlink($tmp);
                         }
-                    } else {
-                        @unlink($tmp);
                     }
                 }
             }
-        }
-        $removed = 0;
-        if (!is_link($dir)) {
-            foreach (array_diff($old, $new) as $name) {
-                if (
-                    is_string($name)
-                    && preg_match('/^[A-Za-z0-9_][A-Za-z0-9._-]{0,119}$/', $name)
-                    && !str_contains($name, '..')
-                ) {
-                    $oldPath = $dir . '/' . $name;
-                    if (!is_link($oldPath) && @unlink($oldPath)) {
-                        $removed++;
+
+            $removed = 0;
+            $keptFailed = [];
+            if ($dirOk) {
+                foreach (array_diff($old, $new) as $name) {
+                    if (
+                        preg_match('/^[A-Za-z0-9_][A-Za-z0-9._-]{0,119}$/D', $name)
+                        && !str_contains($name, '..')
+                    ) {
+                        $oldPath = $dir . '/' . $name;
+                        if (is_link($oldPath)) {
+                            $keptFailed[] = $name;
+                        } elseif (file_exists($oldPath)) {
+                            if (@unlink($oldPath)) {
+                                $removed++;
+                            } else {
+                                $keptFailed[] = $name;
+                            }
+                        }
                     }
+                }
+            } else {
+                // Export disabled while folder is unavailable: keep stale tracking so cleanup runs once writable.
+                $keptFailed = array_values(array_diff($old, $new));
+            }
+
+            $persisted = array_values(array_unique(array_merge($new, $keptFailed)));
+            if ($old !== $persisted) {
+                $db->prepare('INSERT INTO sys_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)')
+                    ->execute(['provision_tftp_files', (string) json_encode($persisted)]);
+                resetSystemSettingsCache();
+            }
+            return ['written' => $written, 'removed' => $removed, 'files' => count(array_unique($new))];
+        } finally {
+            if ($locked) {
+                try {
+                    $db->prepare('SELECT RELEASE_LOCK(?)')->execute([$lockName]);
+                } catch (\Throwable $e) {
                 }
             }
         }
-        if ($old !== $new) {
-            getDB()->prepare('INSERT INTO sys_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)')
-                ->execute(['provision_tftp_files', (string) json_encode(array_values(array_unique($new)))]);
-        }
-        return ['written' => $written, 'removed' => $removed, 'files' => count(array_unique($new))];
     }
 
     /**
@@ -206,7 +246,7 @@ final class PhoneKeyAndTftpHelper
             if (strlen($p) < 4) {
                 continue;
             }
-            foreach ([$p, mb_substr($p, 0, 31)] as $v) {
+            foreach ([$p, mb_substr($p, 0, 128), mb_substr($p, 0, 31)] as $v) {
                 $forms[] = $v;
                 $forms[] = htmlspecialchars($v, ENT_XML1 | ENT_QUOTES, 'UTF-8');
             }

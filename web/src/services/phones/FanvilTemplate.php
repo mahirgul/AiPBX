@@ -20,7 +20,7 @@ final class FanvilTemplate extends PhoneTemplate
 
     public function macFromFile(string $file): string
     {
-        return preg_match('/^([0-9a-f]{12})\.cfg$/i', $file, $m) ? PhoneModels::normalizeMac($m[1]) : '';
+        return preg_match('/^([0-9a-f]{12})\.cfg$/iD', $file, $m) ? PhoneModels::normalizeMac($m[1]) : '';
     }
 
     public function deviceFile(string $mac): string
@@ -45,7 +45,8 @@ final class FanvilTemplate extends PhoneTemplate
 
     public function render(array $ctx): string
     {
-        $tls = $ctx['transport'] === 'tls';
+        $transport = self::transport($ctx);
+        $srtp = max(0, min(2, (int) ($ctx['srtp'] ?? 0)));
         $ext = self::clean($ctx['extension']);
         $l = [
             '<<VOIP CONFIG FILE>>Version:2.0002',
@@ -70,8 +71,8 @@ final class FanvilTemplate extends PhoneTemplate
             'SIP1 Register Pswd :' . self::clean($ctx['sip_password'], 128),
             'SIP1 Register TTL  :1800',
             'SIP1 Enable Reg    :1',
-            'SIP1 Transport     :' . (['udp' => 0, 'tcp' => 1, 'tls' => 2][$ctx['transport']] ?? 0),
-            'SIP1 Enable SRTP   :' . ((int) $ctx['srtp'] > 0 ? 1 : 0),
+            'SIP1 Transport     :' . (['udp' => 0, 'tcp' => 1, 'tls' => 2][$transport] ?? 0),
+            'SIP1 Enable SRTP   :' . $srtp,
             'SIP1 MWI Num       :' . self::clean($ctx['voicemail']),
             'SIP1 BLF Pickup Num:' . self::clean($ctx['pickup_prefix']),
             '',

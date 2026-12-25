@@ -308,6 +308,10 @@ jobs:
             conf/sbin/aipbx-auto-update \
             conf/sbin/aipbx-readdress \
             conf/sbin/aipbx-selftest \
+            conf/sbin/aipbx-phone-discovery \
+            conf/sbin/aipbx-codec-g729 \
+            conf/sbin/aipbx-codec-opus \
+            conf/sbin/aipbx-codec-reconcile \
             scripts/asterisk-restart-needed.sh \
             scripts/release.sh \
             scripts/pre_release_check.sh \

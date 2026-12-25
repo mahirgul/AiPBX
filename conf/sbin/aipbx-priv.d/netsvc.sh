@@ -277,8 +277,10 @@ listen_ipv6=NO
 background=NO
 ftpd_banner=AiPBX
 # Read only. Anonymous login only when switched on (the folder holds the
-# phones' SIP passwords).
+# phones' SIP passwords). Directory listing is disabled so FTP clients must
+# fetch exact known filenames rather than harvesting the entire fleet.
 write_enable=NO
+dirlist_enable=NO
 anonymous_enable=NO
 anon_upload_enable=NO
 anon_mkdir_write_enable=NO
@@ -335,10 +337,16 @@ FTPCONF
                 case "$1" in
                     ftp) [ -f /var/log/aipbx-ftp.log ] || exit 0
                          exec tail -n 2000 /var/log/aipbx-ftp.log ;;
-                    tftp) exec journalctl -u aipbx-dnsmasq.service -t dnsmasq-tftp -n 2000 -o short-iso --no-pager -q ;;
-                    dhcp) exec journalctl -u aipbx-dnsmasq.service -t dnsmasq-dhcp -n 2000 -o short-iso --no-pager -q ;;
+                    tftp) exec /usr/bin/journalctl -u aipbx-dnsmasq.service -t dnsmasq-tftp -n 2000 -o short-iso --no-pager -q ;;
+                    dhcp) exec /usr/bin/journalctl -u aipbx-dnsmasq.service -t dnsmasq-dhcp -n 2000 -o short-iso --no-pager -q ;;
                     *) die "invalid log: $1" ;;
                 esac
+                ;;
+            dhcp-recent)
+                # Scoped 15-minute dnsmasq-dhcp journal slice for aipbx-phone-discovery
+                # so www-data does not require host-wide systemd-journal group membership.
+                [ $# -eq 0 ] || die "usage: netsvc dhcp-recent"
+                exec /usr/bin/journalctl --since "15 min ago" --no-pager -u aipbx-dnsmasq.service -t dnsmasq-dhcp -n 2000 -o cat -q
                 ;;
             ftp-status)
                 [ $# -eq 0 ] || die "usage: netsvc ftp-status"

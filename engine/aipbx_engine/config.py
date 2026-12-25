@@ -24,7 +24,7 @@ import os
 ENV_FILE = "/etc/ai-pbx.env"
 
 #: Settings keys and their defaults. These are the defaults of
-#: ``PhoneProvisionService::SETTINGS`` in the portal;
+#: ``PhoneDiscoveryService::SETTINGS`` in the portal;
 #: ``engine/tests/test_parity.py`` reads that file and fails when the two
 #: drift apart, so a new default cannot land in only one of them.
 SETTINGS: dict[str, str] = {
@@ -45,7 +45,7 @@ SETTINGS: dict[str, str] = {
 }
 
 #: The AiPBX DHCP server's lease file (PBX -> Network services -> DHCP).
-DEFAULT_LEASE_FILE = "/var/lib/aipbx-netsvc/dnsmasq.leases"
+DEFAULT_LEASE_FILE = "/var/lib/aipbx-netsvc/leases/dnsmasq.leases"
 #: The kernel's neighbour table: what talked on the local segment recently.
 DEFAULT_ARP_FILE = "/proc/net/arp"
 #: State and log of the engine itself.
@@ -73,6 +73,12 @@ JOURNAL_MINUTES = 15
 LOG_MAX_BYTES = 512 * 1024
 
 
+#: Maximum discovered devices retained per run / table / state file (DoS cap).
+MAX_DEVICES_PER_RUN = 500
+MAX_DISCOVERY_ROWS = 2000
+MAX_STATE_DEVICES = 200
+
+
 def read_env(path: str = ENV_FILE) -> dict:
     """Parses the portal's environment file (key=value, # comments)."""
     env: dict = {}
@@ -90,10 +96,22 @@ def read_env(path: str = ENV_FILE) -> dict:
 
 
 def db_config(env: dict | None = None) -> dict:
-    """Connection settings, with the same names the portal uses."""
-    env = read_env() if env is None else env
+    """Connection settings, with the same names and env precedence the portal uses."""
+    if env is None:
+        merged = read_env()
+        for key in ("DB_HOST", "DB_PORT", "DB_USER", "DB_PASS", "DB_NAME"):
+            if key in os.environ and os.environ[key] != "":
+                merged[key] = os.environ[key]
+        env = merged
+    try:
+        port = int(env.get("DB_PORT", "3306"))
+        if not (1 <= port <= 65535):
+            port = 3306
+    except (TypeError, ValueError):
+        port = 3306
     return {
         "host": env.get("DB_HOST", "localhost"),
+        "port": port,
         "user": env.get("DB_USER", ""),
         "password": env.get("DB_PASS", ""),
         "database": env.get("DB_NAME", "asterisk"),
@@ -119,7 +137,3 @@ def log_file() -> str:
 
 def state_file() -> str:
     return os.path.join(state_dir(), "state.json")
-
-
-def sys_class_net() -> str:
-    return os.environ.get("AIPBX_SYS_CLASS_NET") or "/sys/class/net"

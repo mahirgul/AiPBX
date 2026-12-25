@@ -1,9 +1,12 @@
 <?php
-require_once __DIR__ . '/PhoneProvisionService.php';
-require_once __DIR__ . '/TransportService.php';
+require_once __DIR__ . '/../helpers.php';
+require_once __DIR__ . '/../audit_log.php';
+require_once __DIR__ . '/../pending_sync.php';
 require_once __DIR__ . '/../priv_helper.php';
+require_once __DIR__ . '/CodecPriority.php';
+require_once __DIR__ . '/PortRegistry.php';
 require_once __DIR__ . '/CertificateService.php';
-require_once __DIR__ . '/../asterisk_sync.php';
+require_once __DIR__ . '/PhoneProvisionService.php';
 
 /**
  * Regions of desk phones (PBX → Phones): a phone is put in one by hand, and gets the region's
@@ -67,16 +70,32 @@ final class PhoneRegionService
         return 0;
     }
 
-    /** @return array<string, mixed> the phone's region; a phone without one is in the default region */
-    public static function forPhone(array $phone): array
+    /** @return array<string, mixed>|null exact region row by id, or null */
+    private static function findById(int $id): ?array
     {
-        $id = (int) ($phone['region_id'] ?? 0) ?: self::defaultId();
+        if ($id <= 0) {
+            return null;
+        }
         foreach (self::all() as $r) {
             if ((int) $r['id'] === $id) {
                 return $r;
             }
         }
-        return [];
+        return null;
+    }
+
+    /** @return array<string, mixed> the phone's region; falls back to the default region when missing */
+    public static function forPhone(array $phone): array
+    {
+        $id = (int) ($phone['region_id'] ?? 0);
+        if ($id > 0) {
+            $match = self::findById($id);
+            if ($match !== null) {
+                return $match;
+            }
+        }
+        $defaultId = self::defaultId();
+        return $defaultId > 0 ? (self::findById($defaultId) ?? []) : [];
     }
 
     public static function exists(int $id): bool
@@ -107,6 +126,28 @@ final class PhoneRegionService
         return $settings;
     }
 
+    /** Nginx map directive keywords that must never appear as bare hostnames. */
+    private const NGINX_MAP_KEYWORDS = ['default', 'include', 'hostnames', 'volatile'];
+
+    private static function isValidHost(string $v): bool
+    {
+        if (filter_var($v, FILTER_VALIDATE_IP) !== false) {
+            return true;
+        }
+        if (str_contains($v, '..') || in_array(strtolower($v), self::NGINX_MAP_KEYWORDS, true)) {
+            return false;
+        }
+        if (preg_match('/^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/D', $v) !== 1) {
+            return false;
+        }
+        foreach (explode('.', $v) as $label) {
+            if ($label === '' || strlen($label) > 63 || $label[0] === '-' || $label[strlen($label) - 1] === '-') {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /**
      * The region fields of a form, checked. Throws on the first bad one.
      *
@@ -116,7 +157,7 @@ final class PhoneRegionService
     {
         $host = static function (string $field, string $err, bool $none = false) use ($data): string {
             $v = trim((string) ($data[$field] ?? ''));
-            if ($v !== '' && !($none && $v === self::NONE) && !preg_match('/^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/D', $v)) {
+            if ($v !== '' && !($none && $v === self::NONE) && !self::isValidHost($v)) {
                 throw new \Exception(t($err));
             }
             return $v;
@@ -132,12 +173,12 @@ final class PhoneRegionService
         }
         $out['syslog'] = $syslog;
         $baseUrl = rtrim(trim((string) ($data['base_url'] ?? '')), '/');
-        if ($baseUrl !== '' && !preg_match('~^(https?://)?[A-Za-z0-9]([A-Za-z0-9.-]{0,253}[A-Za-z0-9])?(:[0-9]{1,5})?$~iD', $baseUrl)) {
+        if ($baseUrl !== '' && (str_contains($baseUrl, '..') || !preg_match('~^(https?://)?[A-Za-z0-9]([A-Za-z0-9.-]{0,253}[A-Za-z0-9])?(:[0-9]{1,5})?$~iD', $baseUrl))) {
             throw new \Exception(t('phones.err_base_url'));
         }
         $out['base_url'] = $baseUrl;
         $transport = trim((string) ($data['transport'] ?? ''));
-        $out['transport'] = TransportService::isValidSipChoice($transport, true) ? $transport : '';
+        $out['transport'] = PortRegistry::isValidSipChoice($transport, true) ? $transport : '';
         $port = trim((string) ($data['sip_port'] ?? ''));
         if ($port !== '' && (!ctype_digit($port) || (int) $port < 1 || (int) $port > 65535)) {
             throw new \Exception(t('phones.region_err_port'));
@@ -187,7 +228,7 @@ final class PhoneRegionService
             [$ip, $prefix] = array_pad(explode('/', $item, 2), 2, null);
             $v6 = filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false;
             if (filter_var($ip, FILTER_VALIDATE_IP) === false
-                || ($prefix !== null && (!ctype_digit($prefix) || (int) $prefix > ($v6 ? 128 : 32)))) {
+                || ($prefix !== null && (!ctype_digit($prefix) || (int) $prefix < 1 || (int) $prefix > ($v6 ? 128 : 32)))) {
                 throw new \Exception(sprintf(t('phones.region_err_sip443'), $item));
             }
             $out[] = $item;
@@ -196,13 +237,18 @@ final class PhoneRegionService
     }
 
     /**
-     * The region's own SIP server name for SIP on 443: a host name other than the portal's. Browsers
-     * reach TURN on 443 by the portal's name, so only another name tells nginx a phone is calling.
+     * The region's own SIP server name for SIP on 443: a multi-label host name other than the
+     * portal's. Browsers reach TURN on 443 by the portal's name, so only another name tells nginx
+     * a phone is calling.
      */
     public static function sip443Name(array $region): string
     {
-        $host = strtolower((string) ($region['sip_server'] ?? ''));
-        return $host === '' || filter_var($host, FILTER_VALIDATE_IP) !== false || $host === CertificateService::domain() ? '' : $host;
+        $host = strtolower(trim((string) ($region['sip_server'] ?? '')));
+        if ($host === '' || !str_contains($host, '.') || filter_var($host, FILTER_VALIDATE_IP) !== false
+            || !self::isValidHost($host) || $host === CertificateService::domain()) {
+            return '';
+        }
+        return $host;
     }
 
     /**
@@ -276,20 +322,42 @@ final class PhoneRegionService
                 throw new \Exception(t('phones.region_err_missing'));
             }
             $columns = array_keys($fields);
-            $before = $id > 0 ? self::forPhone(['region_id' => $id]) : [];
-            if ($id > 0) {
-                $set = implode(', ', array_map(static fn(string $c): string => "{$c} = ?", $columns));
-                $db->prepare("UPDATE pbx_phone_regions SET name = ?, {$set} WHERE id = ?")->execute([$name, ...array_values($fields), $id]);
-            } else {
-                $marks = implode(', ', array_fill(0, count($columns), '?'));
-                $db->prepare('INSERT INTO pbx_phone_regions (name, ' . implode(', ', $columns) . ") VALUES (?, {$marks})")->execute([$name, ...array_values($fields)]);
-                $id = (int) $db->lastInsertId();
+            $before = $id > 0 ? (self::findById($id) ?? []) : [];
+            $isUpdate = !empty($data['region_id']);
+            $startedTx = false;
+            if (!$db->inTransaction()) {
+                $db->beginTransaction();
+                $startedTx = true;
             }
-            self::resetCache();
-            writeAuditLog('phones', 'phone_region', $id, $name, !empty($data['region_id']) ? 'update' : 'create', $_SESSION['user_id'] ?? null);
+            try {
+                if ($id > 0) {
+                    $set = implode(', ', array_map(static fn(string $c): string => "{$c} = ?", $columns));
+                    $db->prepare("UPDATE pbx_phone_regions SET name = ?, {$set} WHERE id = ?")->execute([$name, ...array_values($fields), $id]);
+                } else {
+                    $marks = implode(', ', array_fill(0, count($columns), '?'));
+                    $db->prepare('INSERT INTO pbx_phone_regions (name, ' . implode(', ', $columns) . ") VALUES (?, {$marks})")->execute([$name, ...array_values($fields)]);
+                    $id = (int) $db->lastInsertId();
+                }
+                self::resetCache();
+                // Sync nginx lists before committing so a refused nginx config rolls back the DB row.
+                $note = self::afterChange($before, ['id' => $id, 'name' => $name] + $fields);
+                writeAuditLog('phones', 'phone_region', $id, $name, $isUpdate ? 'update' : 'create', $_SESSION['user_id'] ?? null);
+                if ($startedTx) {
+                    $db->commit();
+                    $startedTx = false;
+                }
+            } catch (\Throwable $e) {
+                if ($startedTx) {
+                    try {
+                        $db->rollBack();
+                    } catch (\Throwable) {
+                    }
+                }
+                self::resetCache();
+                throw $e;
+            }
             PhoneProvisionService::exportTftpQuietly();
-            // Saving a region with SIP on 443 again also repairs a list a failed write left behind.
-            return sprintf(t('phones.region_saved'), $name) . self::afterChange($before, ['id' => $id, 'name' => $name] + $fields);
+            return sprintf(t('phones.region_saved'), $name) . $note;
         });
     }
 
@@ -298,24 +366,44 @@ final class PhoneRegionService
     {
         return PBXHelper::handleAction($data['csrf_token'] ?? '', function () use ($data) {
             $id = (int) ($data['region_id'] ?? 0);
-            $region = self::forPhone(['region_id' => $id]);
-            if ($region === [] || (int) $region['id'] !== $id) {
+            $region = self::findById($id);
+            if ($region === null) {
                 throw new \Exception(t('phones.region_err_missing'));
             }
             if (!empty($region['is_default'])) {
                 throw new \Exception(t('phones.region_err_default'));
             }
             $db = getDB();
-            $count = $db->prepare('SELECT COUNT(*) FROM pbx_phones WHERE region_id = ?');
-            $count->execute([$id]);
-            $phones = (int) $count->fetchColumn();
-            if ($phones > 0) {
-                throw new \Exception(sprintf(t('phones.region_err_used'), $phones));
+            $startedTx = false;
+            if (!$db->inTransaction()) {
+                $db->beginTransaction();
+                $startedTx = true;
             }
-            $db->prepare('DELETE FROM pbx_phone_regions WHERE id = ?')->execute([$id]);
-            self::resetCache();
-            self::afterChange($region, []);
-            writeAuditLog('phones', 'phone_region', $id, (string) $region['name'], 'delete', $_SESSION['user_id'] ?? null);
+            try {
+                $count = $db->prepare('SELECT COUNT(*) FROM pbx_phones WHERE region_id = ?');
+                $count->execute([$id]);
+                $phones = (int) $count->fetchColumn();
+                if ($phones > 0) {
+                    throw new \Exception(sprintf(t('phones.region_err_used'), $phones));
+                }
+                $db->prepare('DELETE FROM pbx_phone_regions WHERE id = ?')->execute([$id]);
+                self::resetCache();
+                self::afterChange($region, []);
+                writeAuditLog('phones', 'phone_region', $id, (string) $region['name'], 'delete', $_SESSION['user_id'] ?? null);
+                if ($startedTx) {
+                    $db->commit();
+                    $startedTx = false;
+                }
+            } catch (\Throwable $e) {
+                if ($startedTx) {
+                    try {
+                        $db->rollBack();
+                    } catch (\Throwable) {
+                    }
+                }
+                self::resetCache();
+                throw $e;
+            }
             return t('phones.region_deleted');
         });
     }

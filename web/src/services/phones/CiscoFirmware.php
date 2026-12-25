@@ -30,7 +30,7 @@ final class CiscoFirmware
     /** A load name: the manifest's file name without `.loads`. */
     public static function validLoad(string $load): bool
     {
-        return (bool) preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/', $load);
+        return (bool) preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/D', $load);
     }
 
     /** The folder phones fetch from (Network services → TFTP/FTP folder). */
@@ -54,11 +54,11 @@ final class CiscoFirmware
     {
         $dir = $dir ?? self::dir();
         $out = ['load' => $load, 'state' => 'unreadable', 'missing' => [], 'components' => 0, 'dir' => $dir];
-        if (!self::validLoad($load)) {
+        if (!self::validLoad($load) || is_link($dir)) {
             return $out;
         }
         $manifest = $dir . '/' . $load . '.loads';
-        if (!is_file($manifest) || !is_readable($manifest)) {
+        if (is_link($manifest) || !is_file($manifest) || !is_readable($manifest)) {
             $out['state'] = 'missing';
             $out['missing'] = [$load . '.loads'];
             return $out;
@@ -86,7 +86,8 @@ final class CiscoFirmware
             return $out;   // nothing readable: do not claim the set is fine
         }
         foreach ($components as $name) {
-            if (!is_file($dir . '/' . $name)) {
+            $compPath = $dir . '/' . $name;
+            if (is_link($compPath) || !is_file($compPath)) {
                 $out['missing'][] = $name;
             }
         }
