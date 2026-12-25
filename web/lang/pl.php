@@ -1824,6 +1824,7 @@ return [
     'login.submit_tooltip' => 'Zaloguj się',
     'login.mobile_app_desc' => 'Pobierz aplikację na Androida, aby korzystać z numeru wewnętrznego centrali na urządzeniu mobilnym.',
     'login.csrf_error' => 'Weryfikacja bezpieczeństwa (CSRF) nie powiodła się! Odśwież stronę i spróbuj ponownie.',
+    'login.session_expired' => 'Twoja sesja wygasła. Zaloguj się ponownie, aby kontynuować.',
     'force_reset.page_title' => 'Wymagane zresetowanie hasła',
     'force_reset.heading' => 'Wymagane zresetowanie hasła',
     'force_reset.sent_prefix' => 'Link do resetowania wysłano na adres',

@@ -42,6 +42,7 @@ final class KernelLayersTest extends TestCase
     /** @var list<string> */
     private const L2_FILES = [
         'auth.php',
+        'src/core/AuthReturnTo.php',
         'src/core/BaseController.php',
         'src/core/ApiResponse.php',
         'src/core/ApiRequestContext.php',

@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/src/core/PluginState.php';
+require_once __DIR__ . '/src/core/AuthReturnTo.php';
 
 /**
  * Per-request auth cache store (memoizes session epoch, current user, and
@@ -202,7 +203,7 @@ function countOtherActiveAdmins(int $excludeUserId): int {
 
 function requireLogin() {
     if (!isset($_SESSION['user_id'])) {
-        header('Location: /login');
+        header('Location: ' . AuthReturnTo::loginUrl(false, AuthReturnTo::currentRequestTarget()));
         exit;
     }
 
@@ -214,13 +215,15 @@ function requireLogin() {
     // cc_agent etc. — therefore never time out while "in use", exactly the
     // desired behaviour).
     if (!_isSessionActivityFresh()) {
+        $returnTo = AuthReturnTo::currentRequestTarget();
         destroySessionAndCookie();
-        header('Location: /login?timeout=1');
+        header('Location: ' . AuthReturnTo::loginUrl(true, $returnTo));
         exit;
     }
     if (!_isSessionEpochCurrent()) {
+        $returnTo = AuthReturnTo::currentRequestTarget();
         destroySessionAndCookie();
-        header('Location: /login');
+        header('Location: ' . AuthReturnTo::loginUrl(false, $returnTo));
         exit;
     }
     $_SESSION['last_activity'] = time();

@@ -1824,6 +1824,7 @@ return [
     'login.submit_tooltip' => 'Kirjaudu sisään',
     'login.mobile_app_desc' => 'Lataa Android-sovellus, jotta voit käyttää PBX-alanumeroasi mobiililaitteella.',
     'login.csrf_error' => 'Turvatarkistus (CSRF) epäonnistui! Päivitä sivu ja yritä uudelleen.',
+    'login.session_expired' => 'Istuntosi on vanhentunut. Kirjaudu sisään uudelleen jatkaaksesi.',
     'force_reset.page_title' => 'Salasanan vaihto vaaditaan',
     'force_reset.heading' => 'Salasanan vaihto vaaditaan',
     'force_reset.sent_prefix' => 'Palautuslinkki lähetettiin osoitteeseen',

@@ -1824,6 +1824,7 @@ return [
     'login.submit_tooltip' => 'Prijava',
     'login.mobile_app_desc' => 'Preuzmite Android aplikaciju kako biste svoj PBX lokal koristili na mobilnom uređaju.',
     'login.csrf_error' => 'Sigurnosna provjera (CSRF) nije uspjela! Osvježite stranicu i pokušajte ponovno.',
+    'login.session_expired' => 'Vaša sesija je istekla. Prijavite se ponovno za nastavak.',
     'force_reset.page_title' => 'Potrebno je postaviti novu lozinku',
     'force_reset.heading' => 'Potrebno je postaviti novu lozinku',
     'force_reset.sent_prefix' => 'Poveznica za poništavanje poslana je na',

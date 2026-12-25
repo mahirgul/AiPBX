@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/core/PluginManager.php';
+require_once dirname(__DIR__) . '/core/AuthReturnTo.php';
 
 /**
  * OidcAuthService (OpenID Connect / Enterprise SSO Authentication Service)
@@ -1731,10 +1732,7 @@ class OidcAuthService
             );
         }
 
-        if (function_exists('roleHomePath')) {
-            return roleHomePath((string)$user['role']);
-        }
-
-        return '/dashboard';
+        $fallback = function_exists('roleHomePath') ? roleHomePath((string)$user['role']) : '/dashboard';
+        return AuthReturnTo::consume($fallback, $user);
     }
 }

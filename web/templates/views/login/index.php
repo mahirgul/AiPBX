@@ -25,9 +25,17 @@ $brand_html = ob_get_clean();
         <?php if (!$is_mobile_device) echo $brand_html; ?>
 
         <?php require dirname(__DIR__, 2) . '/auth_error.php'; ?>
+        <?php if (!empty($session_expired)): ?>
+        <div class="alert alert-warning u-mb-16" role="status">
+            <i class="fas fa-clock" aria-hidden="true"></i> <?php echo htmlspecialchars(t('login.session_expired')); ?>
+        </div>
+        <?php endif; ?>
 
         <form method="POST" action="">
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
+            <?php if (!empty($return_to)): ?>
+            <input type="hidden" name="return_to" value="<?php echo htmlspecialchars((string) $return_to, ENT_QUOTES); ?>">
+            <?php endif; ?>
 
             <div class="form-group">
                 <label class="form-label" for="login_username"><?php echo t('login.field_username'); ?></label>

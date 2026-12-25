@@ -2,7 +2,10 @@
 /**
  * The top bar's bell (administrators): GET lists the open problems and the
  * recent changes, POST action=seen marks them seen for the signed-in user.
+ * GET polling is passive so background bell refreshes never keep an idle
+ * session alive indefinitely.
  */
+define('AIPBX_API_PASSIVE_SESSION', ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET');
 require_once __DIR__ . '/_bootstrap.php';
 require_once __DIR__ . '/../src/services/NoticeService.php';
 
@@ -38,6 +41,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 }
 
 if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_ACTIVE) {
-    session_write_close();
+    session_abort();
 }
 echo json_encode(['success' => true] + NoticeService::forUser($userId));

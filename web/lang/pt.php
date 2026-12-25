@@ -1824,6 +1824,7 @@ return [
     'login.submit_tooltip' => 'Iniciar sessão',
     'login.mobile_app_desc' => 'Transfira a aplicação Android para utilizar a sua extensão do PBX a partir do seu dispositivo móvel.',
     'login.csrf_error' => 'A verificação de segurança (CSRF) falhou! Atualize a página e tente novamente.',
+    'login.session_expired' => 'A sua sessão expirou. Inicie sessão novamente para continuar.',
     'force_reset.page_title' => 'Reposição de palavra-passe obrigatória',
     'force_reset.heading' => 'Reposição de palavra-passe obrigatória',
     'force_reset.sent_prefix' => 'Foi enviada uma ligação de reposição para',
