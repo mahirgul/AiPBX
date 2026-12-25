@@ -125,11 +125,11 @@ do_deploy() {
 
     # Enforce root-owned non-symlink key directories and deploy atomically with
     # final owner+mode in one step (no separate symlink-following chown).
-    local dir_spec d grp mode
+    local dir_spec d grp dmode
     for dir_spec in "$TLS_DIR:root:0755" "/etc/coturn:turnserver:0750" "/etc/asterisk/keys:asterisk:0750"; do
-        IFS=: read -r d grp mode <<< "$dir_spec"
+        IFS=: read -r d grp dmode <<< "$dir_spec"
         [ ! -L "$d" ] || die "unsafe symlink directory: $d"
-        install -d -o root -g "$grp" -m "$mode" "$d" || die "cannot prepare $d"
+        install -d -o root -g "$grp" -m "$dmode" "$d" || die "cannot prepare $d"
     done
     # Copy to a temporary name first so a reader never sees a half-written pair.
     install -o root -g root -m 0644 "$crt" "$ACTIVE_CRT.new" \

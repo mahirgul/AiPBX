@@ -494,6 +494,46 @@ class PrivilegeIsolationTest(unittest.TestCase):
         self.assertNotIn('command -v gs', incoming_sh)
         self.assertIn('set -uo pipefail', incoming_sh)
 
+    def test_cert_deploy_does_not_clobber_mode_and_restore_handles_asterisk_comments(self):
+        # 1. aipbx-cert do_deploy must not shadow $mode with directory permission bits (e.g. 0750).
+        cert_sh = (ROOT_DIR / 'conf/sbin/aipbx-cert').read_text()
+        self.assertIn('local dir_spec d grp dmode', cert_sh)
+        self.assertNotIn('local dir_spec d grp mode', cert_sh)
+
+        # 2. aipbx-restore Asterisk config scanner must ignore ; comments (e.g. Ubuntu's
+        # stock cdr_pgsql.conf "on this system (check ...)") and allow regenerated
+        # etc/asterisk/pbx/* & voicemail.conf while still blocking active RCE directives.
+        restore_sh = (ROOT_DIR / 'conf/sbin/aipbx-restore').read_text()
+        m = re.search(r"py\(\) \{ python3 -I - \"\$@\" <<'PY'\n(.*?)\nPY\n\}", restore_sh, re.S)
+        self.assertIsNotNone(m, 'embedded python block missing in aipbx-restore')
+        py_src = m.group(1).split('\ncmd = sys.argv[1]', 1)[0]
+        ns = {}
+        exec(compile(py_src, 'aipbx-restore', 'exec'), ns)
+
+        # Stock Ubuntu cdr_pgsql.conf comment mentioning "system (" must NOT trigger scanner
+        stock_comment = b'; This is configured on this system (check for pgsessions.conf)\n[global]\n'
+        self.assertIsNone(ns['DANGEROUS_ASTERISK_CONF'].search(ns['strip_asterisk_comments'](stock_comment)))
+
+        # Block comment ;-- System(id) --; must NOT trigger scanner
+        block_comment = b';-- System(id) --;\n[global]\n'
+        self.assertIsNone(ns['DANGEROUS_ASTERISK_CONF'].search(ns['strip_asterisk_comments'](block_comment)))
+
+        # Active System(), SHELL(), mailcmd= MUST still be caught
+        for payload in (
+            b'exten => s,1,System(id)\n',
+            b'same => n,Set(X=${SHELL(whoami)})\n',
+            b'mailcmd=/tmp/evil.sh\n',
+        ):
+            self.assertIsNotNone(ns['DANGEROUS_ASTERISK_CONF'].search(ns['strip_asterisk_comments'](payload)), payload)
+
+        # Preprocessor #exec MUST be caught even before comment stripping
+        self.assertIsNotNone(ns['EXEC_DIRECTIVE'].search(b'#exec /bin/sh -c id\n'))
+
+        # Regenerated paths are recognized so untrusted extract_config skips them
+        self.assertTrue(ns['is_regenerated_asterisk_path']('etc/asterisk/pbx/extensions_general.conf'))
+        self.assertTrue(ns['is_regenerated_asterisk_path']('etc/asterisk/voicemail.conf'))
+        self.assertFalse(ns['is_regenerated_asterisk_path']('etc/asterisk/extensions.conf'))
+
 
 if __name__ == '__main__':
     unittest.main()
