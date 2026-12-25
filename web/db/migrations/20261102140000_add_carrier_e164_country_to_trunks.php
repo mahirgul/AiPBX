@@ -9,12 +9,22 @@ use Phinx\Migration\AbstractMigration;
  */
 final class AddCarrierE164CountryToTrunks extends AbstractMigration
 {
-    public function change(): void
+    public function up(): void
     {
         $table = $this->table('pbx_trunks');
         if (!$table->hasColumn('carrier_e164_country')) {
             $table->addColumn('carrier_e164_country', 'string', ['limit' => 4, 'null' => true, 'after' => 'carrier_add_prefix'])
                 ->update();
+        }
+    }
+
+    public function down(): void
+    {
+        if ($this->hasTable('pbx_trunks')) {
+            $table = $this->table('pbx_trunks');
+            if ($table->hasColumn('carrier_e164_country')) {
+                $table->removeColumn('carrier_e164_country')->update();
+            }
         }
     }
 }

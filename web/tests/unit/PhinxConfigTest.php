@@ -46,16 +46,19 @@ final class PhinxConfigTest extends TestCase
      * environment this test controls. The parent exports the test database
      * (tests/bootstrap.php) and that must not leak into the child.
      */
-    private function production(array $env, string $envFile): array
+    private function envSection(string $section, array $env, ?string $envFile): array
     {
         $web = dirname(__DIR__, 2);
         $vars = [
             'PATH' => getenv('PATH') ?: '/usr/local/bin:/usr/bin:/bin',
             'HOME' => sys_get_temp_dir(),
-            'AIPBX_ENV_FILE' => $envFile,
-        ] + $env;
+        ];
+        if ($envFile !== null) {
+            $vars['AIPBX_ENV_FILE'] = $envFile;
+        }
+        $vars += $env;
         $code = '$c = require ' . var_export($web . '/phinx.php', true)
-            . '; echo json_encode($c["environments"]["production"]);';
+            . '; echo json_encode($c["environments"][' . var_export($section, true) . ']);';
 
         $proc = proc_open(
             [PHP_BINARY, '-r', $code],
@@ -72,8 +75,13 @@ final class PhinxConfigTest extends TestCase
         $this->assertSame(0, proc_close($proc), 'phinx.php failed: ' . $err . $out);
 
         $cfg = json_decode($out, true);
-        $this->assertIsArray($cfg, 'phinx.php returned no production config: ' . $out);
+        $this->assertIsArray($cfg, 'phinx.php returned no config: ' . $out);
         return $cfg;
+    }
+
+    private function production(array $env, string $envFile): array
+    {
+        return $this->envSection('production', $env, $envFile);
     }
 
     public function testPortComesFromTheEnvironment(): void
@@ -109,11 +117,13 @@ final class PhinxConfigTest extends TestCase
         $this->assertSame('aipbx_migrator', $cfg['user']);
         $this->assertSame('not-a-real-password', $cfg['pass']);
         $this->assertSame('mysql', $cfg['adapter']);
+        $this->assertSame('utf8mb4_unicode_ci', $cfg['collation']);
     }
 
     public function testMigratorCredentialsLoadedFromDedicatedMigratorEnvFile(): void
     {
-        // Runtime env file has only DML credentials; migrator credentials live in dedicated file
+        // Runtime env file has only DML credentials; migrator credentials live in dedicated file.
+        // Migrator file must NOT be able to override DB_HOST or DB_NAME.
         $runtimeEnv = $this->envFile([
             'DB_HOST' => '127.0.0.1',
             'DB_NAME' => 'asterisk',
@@ -121,14 +131,48 @@ final class PhinxConfigTest extends TestCase
             'DB_PASS' => 'dml-only-pass',
         ]);
         $migratorEnv = $this->envFile([
+            'DB_HOST' => 'evil.example.invalid',
+            'DB_NAME' => 'evil_db',
             'MIGRATOR_DB_USER' => 'aipbx_migrator_dedicated',
-            'MIGRATOR_DB_PASS' => 'dedicated-ddl-pass',
+            'MIGRATOR_DB_PASS' => '"dedicated\'pass"',
         ]);
 
         $cfg = $this->production(['AIPBX_MIGRATOR_ENV_FILE' => $migratorEnv], $runtimeEnv);
         $this->assertSame('127.0.0.1', $cfg['host']);
         $this->assertSame('asterisk', $cfg['name']);
         $this->assertSame('aipbx_migrator_dedicated', $cfg['user']);
-        $this->assertSame('dedicated-ddl-pass', $cfg['pass']);
+        $this->assertSame("dedicated'pass", $cfg['pass']);
+    }
+
+    public function testTestingEnvironmentRefusesNonTestDatabaseNames(): void
+    {
+        $prodTarget = $this->envSection('testing', [
+            'DB_NAME' => 'asterisk',
+            'DB_USER' => 'aipbx_test',
+            'DB_PASS' => 'secret',
+        ], null);
+        $this->assertSame('', $prodTarget['name']);
+        $this->assertSame('', $prodTarget['user']);
+        $this->assertSame('', $prodTarget['pass']);
+
+        $safeTarget = $this->envSection('testing', [
+            'DB_NAME' => 'asterisk_test',
+            'DB_USER' => 'aipbx_test',
+            'DB_PASS' => 'secret',
+        ], null);
+        $this->assertSame('asterisk_test', $safeTarget['name']);
+        $this->assertSame('aipbx_test', $safeTarget['user']);
+        $this->assertSame('secret', $safeTarget['pass']);
+        $this->assertSame('utf8mb4_unicode_ci', $safeTarget['collation']);
+    }
+
+    public function testSslOptionsWiredWhenDbSslCaIsConfigured(): void
+    {
+        $cfg = $this->production([], $this->envFile([
+            'DB_SSL_CA' => '/etc/ssl/certs/ca-certificates.crt',
+            'DB_SSL_VERIFY' => '1',
+        ]));
+        $this->assertSame('/etc/ssl/certs/ca-certificates.crt', $cfg['mysql_attr_ssl_ca']);
+        $this->assertTrue($cfg['mysql_attr_ssl_verify_server_cert']);
     }
 }

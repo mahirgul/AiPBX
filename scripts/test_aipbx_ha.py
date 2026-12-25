@@ -973,6 +973,20 @@ class AipbxHaUnitTests(unittest.TestCase):
         self.assertIn('RE_HA_IPV4', ha_sh)
         self.assertIn('unknown ha command', ha_sh)
 
+    def test_strip_sql_definers_preserves_sql_security_invoker_and_reserved_chat_user(self) -> None:
+        from ha_replication import _strip_sql_definers
+        from validators import RESERVED_DB_USERS
+
+        self.assertIn('aipbx_chat', RESERVED_DB_USERS)
+        inv = b'/*!50013 DEFINER=`aipbx_migrator`@`localhost` SQL SECURITY INVOKER */\n'
+        self.assertEqual(b'/*!50013 SQL SECURITY INVOKER */\n', _strip_sql_definers(inv))
+        defn = b'/*!50013 DEFINER=`root`@`localhost` SQL SECURITY DEFINER */\r\n'
+        self.assertEqual(b'/*!50013 SQL SECURITY DEFINER */\r\n', _strip_sql_definers(defn))
+        trig = b'/*!50017 DEFINER=`root`@`localhost`*/ CREATE TRIGGER t1\n'
+        self.assertEqual(b'CREATE TRIGGER t1\n', _strip_sql_definers(trig))
+        proc = b'CREATE DEFINER=`root`@`localhost` PROCEDURE p1()\n'
+        self.assertEqual(b'CREATE PROCEDURE p1()\n', _strip_sql_definers(proc))
+
 
 if __name__ == '__main__':
     unittest.main()

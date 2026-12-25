@@ -10,12 +10,22 @@ use Phinx\Migration\AbstractMigration;
  */
 final class AddRecordModeToPbxQueues extends AbstractMigration
 {
-    public function change(): void
+    public function up(): void
     {
         $t = $this->table('pbx_queues');
         if (!$t->hasColumn('record_mode')) {
             $t->addColumn('record_mode', 'string', ['limit' => 10, 'default' => 'answer', 'null' => false, 'after' => 'record_format'])
               ->update();
+        }
+    }
+
+    public function down(): void
+    {
+        if ($this->hasTable('pbx_queues')) {
+            $t = $this->table('pbx_queues');
+            if ($t->hasColumn('record_mode')) {
+                $t->removeColumn('record_mode')->update();
+            }
         }
     }
 }

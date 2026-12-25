@@ -16,9 +16,8 @@ final class AddMeetingsRolePermissions extends AbstractMigration
             ];
             foreach ($defaults as [$role, $view, $access, $edit, $del]) {
                 $this->execute(sprintf(
-                    "INSERT INTO `sys_role_permissions` (`role_key`, `module_key`, `can_view`, `can_access`, `can_edit`, `can_delete`)
-                     VALUES ('%s', 'meetings', %d, %d, %d, %d)
-                     ON DUPLICATE KEY UPDATE `can_view` = VALUES(`can_view`), `can_access` = VALUES(`can_access`)",
+                    "INSERT IGNORE INTO `sys_role_permissions` (`role_key`, `module_key`, `can_view`, `can_access`, `can_edit`, `can_delete`)
+                     VALUES ('%s', 'meetings', %d, %d, %d, %d)",
                     $role,
                     $view,
                     $access,

@@ -9,7 +9,7 @@ use Phinx\Migration\AbstractMigration;
  */
 final class CreateSysUserFavoriteNumbers extends AbstractMigration
 {
-    public function change(): void
+    public function up(): void
     {
         if ($this->hasTable('sys_user_favorite_numbers')) {
             return;
@@ -22,5 +22,12 @@ final class CreateSysUserFavoriteNumbers extends AbstractMigration
             ->addIndex(['user_id', 'number'], ['unique' => true, 'name' => 'uq_user_fav_number'])
             ->addForeignKey('user_id', 'sys_users', 'id', ['delete' => 'CASCADE'])
             ->create();
+    }
+
+    public function down(): void
+    {
+        if ($this->hasTable('sys_user_favorite_numbers')) {
+            $this->table('sys_user_favorite_numbers')->drop()->save();
+        }
     }
 }

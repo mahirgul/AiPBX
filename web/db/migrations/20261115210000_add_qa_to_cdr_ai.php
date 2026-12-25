@@ -11,7 +11,7 @@ use Phinx\Migration\AbstractMigration;
  */
 final class AddQaToCdrAi extends AbstractMigration
 {
-    public function change(): void
+    public function up(): void
     {
         $t = $this->table('cdr_ai');
         foreach ([
@@ -23,6 +23,20 @@ final class AddQaToCdrAi extends AbstractMigration
         ] as [$name, $type, $opt]) {
             if (!$t->hasColumn($name)) {
                 $t->addColumn($name, $type, $opt);
+            }
+        }
+        $t->update();
+    }
+
+    public function down(): void
+    {
+        if (!$this->hasTable('cdr_ai')) {
+            return;
+        }
+        $t = $this->table('cdr_ai');
+        foreach (['source', 'qa_notes', 'qa_resolved', 'qa_sentiment', 'qa_score'] as $col) {
+            if ($t->hasColumn($col)) {
+                $t->removeColumn($col);
             }
         }
         $t->update();

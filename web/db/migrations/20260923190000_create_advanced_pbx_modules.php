@@ -152,7 +152,7 @@ final class CreateAdvancedPbxModules extends AbstractMigration
             $rolesQuoted = "'" . addslashes($fc['allowed_roles']) . "'";
             $ex = $this->query("SELECT id FROM `pbx_feature_codes` WHERE `feature_key` = {$keyQuoted}")->fetchAll();
             if (empty($ex)) {
-                $this->execute("INSERT INTO `pbx_feature_codes` (`feature_key`, `title`, `code`, `allowed_roles`, `is_active`) VALUES ({$keyQuoted}, {$titleQuoted}, {$codeQuoted}, {$rolesQuoted}, 1)");
+                $this->execute("INSERT IGNORE INTO `pbx_feature_codes` (`feature_key`, `title`, `code`, `allowed_roles`, `is_active`) VALUES ({$keyQuoted}, {$titleQuoted}, {$codeQuoted}, {$rolesQuoted}, 1)");
             }
         }
     }

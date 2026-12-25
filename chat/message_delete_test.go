@@ -184,6 +184,17 @@ func TestDeleteMessageEndToEnd(t *testing.T) {
 	if len(msgs) != 1 || !msgs[0].IsDeleted || msgs[0].AttachmentURL != "" {
 		t.Fatalf("the message list must keep the message as deleted: %+v", msgs)
 	}
+	var auditDomain, auditAction, auditLabel string
+	if err := db.QueryRow(
+		"SELECT domain, action, entity_label FROM sys_audit_log WHERE entity_type = 'chat_message' AND entity_id = ? ORDER BY id DESC LIMIT 1",
+		fmt.Sprintf("%d", msg.ID),
+	).Scan(&auditDomain, &auditAction, &auditLabel); err != nil {
+		t.Fatalf("expected sys_audit_log record for deleted message %d, got err: %v", msg.ID, err)
+	}
+	if auditDomain != "chat" || auditAction != "delete" || auditLabel == "" {
+		t.Fatalf("unexpected audit record: domain=%q action=%q label=%q", auditDomain, auditAction, auditLabel)
+	}
+	_, _ = db.Exec("DELETE FROM sys_audit_log WHERE entity_type = 'chat_message' AND entity_id = ?", fmt.Sprintf("%d", msg.ID))
 	if _, e := hub.DeleteMessage(&User{Extension: a}, msg.ID); e == nil {
 		t.Fatal("a message must not be deleted twice")
 	}

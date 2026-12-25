@@ -6,7 +6,7 @@ use Phinx\Migration\AbstractMigration;
 
 final class AddPhonebookSubExtension extends AbstractMigration
 {
-    public function change(): void
+    public function up(): void
     {
         if (!$this->hasTable('phonebook_contacts')) {
             return;
@@ -19,6 +19,17 @@ final class AddPhonebookSubExtension extends AbstractMigration
                 'null' => false,
                 'after' => 'company',
             ])->update();
+        }
+    }
+
+    public function down(): void
+    {
+        if (!$this->hasTable('phonebook_contacts')) {
+            return;
+        }
+        $table = $this->table('phonebook_contacts');
+        if ($table->hasColumn('sub_extension')) {
+            $table->removeColumn('sub_extension')->update();
         }
     }
 }

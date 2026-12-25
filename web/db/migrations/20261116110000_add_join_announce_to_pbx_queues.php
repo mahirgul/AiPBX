@@ -10,12 +10,22 @@ use Phinx\Migration\AbstractMigration;
  */
 final class AddJoinAnnounceToPbxQueues extends AbstractMigration
 {
-    public function change(): void
+    public function up(): void
     {
         $t = $this->table('pbx_queues');
         if (!$t->hasColumn('join_announce')) {
             $t->addColumn('join_announce', 'string', ['limit' => 255, 'default' => '', 'null' => false])
               ->update();
+        }
+    }
+
+    public function down(): void
+    {
+        if ($this->hasTable('pbx_queues')) {
+            $t = $this->table('pbx_queues');
+            if ($t->hasColumn('join_announce')) {
+                $t->removeColumn('join_announce')->update();
+            }
         }
     }
 }

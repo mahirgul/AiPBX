@@ -31,10 +31,15 @@ final class BaselineSchema extends AbstractMigration
     {
         $sql = file_get_contents(__DIR__ . '/sql/baseline_schema.sql');
         $statements = $this->splitSqlStatements($sql);
-        foreach ($statements as $statement) {
-            $statement = trim($statement);
-            if ($statement === '') continue;
-            $this->execute($statement);
+        $this->execute('SET FOREIGN_KEY_CHECKS=0');
+        try {
+            foreach ($statements as $statement) {
+                $statement = trim($statement);
+                if ($statement === '') continue;
+                $this->execute($statement);
+            }
+        } finally {
+            $this->execute('SET FOREIGN_KEY_CHECKS=1');
         }
     }
 
@@ -51,10 +56,13 @@ final class BaselineSchema extends AbstractMigration
             'sys_role_permissions', 'sys_roles', 'sys_settings', 'sys_users',
         ];
         $this->execute('SET FOREIGN_KEY_CHECKS=0');
-        foreach ($tables as $table) {
-            $this->execute("DROP TABLE IF EXISTS `{$table}`");
+        try {
+            foreach ($tables as $table) {
+                $this->execute("DROP TABLE IF EXISTS `{$table}`");
+            }
+        } finally {
+            $this->execute('SET FOREIGN_KEY_CHECKS=1');
         }
-        $this->execute('SET FOREIGN_KEY_CHECKS=1');
     }
 
     /**

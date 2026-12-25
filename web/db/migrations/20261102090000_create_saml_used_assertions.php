@@ -9,7 +9,7 @@ use Phinx\Migration\AbstractMigration;
  */
 final class CreateSamlUsedAssertions extends AbstractMigration
 {
-    public function change(): void
+    public function up(): void
     {
         if (!$this->hasTable('sys_saml_used_assertions')) {
             $this->table('sys_saml_used_assertions', ['id' => false, 'primary_key' => ['assertion_hash']])
@@ -17,6 +17,13 @@ final class CreateSamlUsedAssertions extends AbstractMigration
                 ->addColumn('expires_at', 'datetime')
                 ->addIndex(['expires_at'])
                 ->create();
+        }
+    }
+
+    public function down(): void
+    {
+        if ($this->hasTable('sys_saml_used_assertions')) {
+            $this->table('sys_saml_used_assertions')->drop()->save();
         }
     }
 }
