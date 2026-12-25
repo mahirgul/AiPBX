@@ -661,7 +661,8 @@ class RealtimeSettingsTest(unittest.TestCase):
 
     def test_unreachable_provider_ends_as_hangup_without_a_cascade(self) -> None:
         call = _FakeCall("ws://127.0.0.1:1/rt")           # nothing listens there
-        self.assertFalse(RealtimeCall(call).run())
+        with patch.object(realtime, "ALLOW_PRIVATE_WS", True):
+            self.assertFalse(RealtimeCall(call).run())
         self.assertEqual("hangup", call.saved_result)
         self.assertEqual("hangup", call.session.result)
         self.assertTrue(any("Realtime provider unreachable" in n for n in call.session.notes))
