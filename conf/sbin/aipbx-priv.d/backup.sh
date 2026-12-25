@@ -32,7 +32,7 @@ priv_backup() {
             creating)
                 [ $# -eq 0 ] || die "usage: backup creating"
                 if systemctl is-active --quiet aipbx-backup-now.service \
-                    || { [[ -e /run/aipbx-backup.lock ]] && ! flock -n /run/aipbx-backup.lock true; }; then
+                    || ! priv_lock_check /run/aipbx-backup.lock; then
                     echo yes
                 else
                     echo no
@@ -41,11 +41,16 @@ priv_backup() {
             delete)
                 [ $# -eq 1 ] || die "usage: backup delete NAME"
                 match "$1" "$RE_BACKUP"
-                exec 8>/run/aipbx-restore.lock
-                flock -n 8 || die "backup or restore is running"
-                [ ! -L "$BACKUP_DIR/$1" ] || die "no such backup"
-                [ -d "$BACKUP_DIR/$1" ] || die "no such backup"
-                rm -rf -- "${BACKUP_DIR:?}/$1"
+                (
+                    umask 077
+                    [ ! -L /run/aipbx-restore.lock ] || die "unsafe lock path"
+                    exec 8>/run/aipbx-restore.lock || exit 1
+                    chmod 0600 /run/aipbx-restore.lock || exit 1
+                    flock -n 8 || die "backup or restore is running"
+                    [ ! -L "$BACKUP_DIR/$1" ] || die "no such backup"
+                    [ -d "$BACKUP_DIR/$1" ] || die "no such backup"
+                    rm -rf -- "${BACKUP_DIR:?}/$1"
+                ) || exit $?
                 ;;
             fetch)
                 # The archive to stdout (Download).
@@ -113,14 +118,19 @@ priv_backup() {
                 else
                     match "$1" '^[0-9a-f]{64}$'
                 fi
-                exec 6>/run/aipbx-backup-pull.lock
-                flock -n 6 || die "another archive is being imported"
-                systemctl is-active --quiet aipbx-backup-pull.service && die "another archive is being imported"
-                "$storage" pull-status running || exit 1
-                if ! systemd-run --quiet --collect --unit=aipbx-backup-pull "$storage" pull-job "$sub" "$1"; then
-                    "$storage" pull-status failed
-                    exit 1
-                fi
+                (
+                    umask 077
+                    [ ! -L /run/aipbx-backup-pull.lock ] || die "unsafe lock path"
+                    exec 6>/run/aipbx-backup-pull.lock || exit 1
+                    chmod 0600 /run/aipbx-backup-pull.lock || exit 1
+                    flock -n 6 || die "another archive is being imported"
+                    systemctl is-active --quiet aipbx-backup-pull.service && die "another archive is being imported"
+                    "$storage" pull-status running || exit 1
+                    if ! systemd-run --quiet --collect --unit=aipbx-backup-pull "$storage" pull-job "$sub" "$1"; then
+                        "$storage" pull-status failed
+                        exit 1
+                    fi
+                ) || exit $?
                 ;;
             *) die "unknown backup command: $sub" ;;
         esac

@@ -298,7 +298,15 @@ class DigestTests(unittest.TestCase):
         _, _, _, _, algo = ws_probe.digest_response(
             "REGISTER", "sip:example.com", "2001", CREDENTIAL,
             {"realm": "asterisk", "nonce": NONCE, "algorithm": "SHA-256"})
-        self.assertEqual(algo, "SHA256")
+        self.assertEqual(algo, "SHA-256")
+        _, _, _, _, algo512 = ws_probe.digest_response(
+            "REGISTER", "sip:example.com", "2001", CREDENTIAL,
+            {"realm": "asterisk", "nonce": NONCE, "algorithm": "SHA-512-256"})
+        self.assertEqual(algo512, "SHA-512-256")
+        with self.assertRaises(ws_probe.WsError):
+            ws_probe.digest_response(
+                "REGISTER", "sip:example.com", "2001", CREDENTIAL,
+                {"realm": "asterisk", "nonce": NONCE, "algorithm": "BOGUS"})
 
 
 class MessageTests(unittest.TestCase):

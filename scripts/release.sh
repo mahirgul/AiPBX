@@ -47,9 +47,9 @@ ci_passed() {
     if [[ -z "$line" ]]; then
         # Only fall back to the last run on main when this commit truly changes no files matched by $wf.
         local changed_files="" matching=0
-        changed_files="$(git diff-tree --no-commit-id --name-only -r "$head" 2>/dev/null || true)"
+        changed_files="$(git diff-tree --no-commit-id --name-only -r -m --first-parent "$head" 2>/dev/null || true)"
         if [[ "$wf" == "web-ci.yml" ]]; then
-            grep -Eq '^(web/|chat/|ai/|signaling/|engine/|plugins/|conf/sbin/|conf/asterisk/cli_permissions\.conf|scripts/(check_plugins|i18n)\.py|scripts/test_[^/]+\.py|composer\.|phpcs|phpstan|\.github/workflows/web-ci\.yml)' <<<"$changed_files" && matching=1 || true
+            grep -Eq '^(web/|chat/|ai/|signaling/|engine/|plugins/|conf/sbin/|conf/systemd/|conf/asterisk/cli_permissions\.conf|install\.sh$|scripts/install/|scripts/(check_plugins|i18n|sync_wiki|sip_tls_probe|ws_sip_probe)\.py|scripts/asterisk-restart-needed\.sh|scripts/test_[^/]+\.py|composer\.|phpcs|phpstan|\.github/workflows/web-ci\.yml)' <<<"$changed_files" && matching=1 || true
         else
             matching=1
         fi

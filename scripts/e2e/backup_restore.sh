@@ -2,6 +2,10 @@
 # Backup and restore on a real install (run as root inside the e2e container): a restore
 # brings the data back and keeps a safety backup, and a bad upload is refused.
 set -uo pipefail
+if [[ "$(id -u)" -ne 0 || "${AIPBX_E2E:-}" != "1" ]]; then
+    echo "Run as root with AIPBX_E2E=1 on a disposable installation only" >&2
+    exit 1
+fi
 PASS=0; FAIL=0
 pass() { echo "PASS  $1"; PASS=$((PASS + 1)); }
 fail() { echo "FAIL  $1${2:+ — $2}"; FAIL=$((FAIL + 1)); }
@@ -67,7 +71,11 @@ for svc in mariadb apache2 nginx asterisk aipbx-webhook-worker; do
 done
 http="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 15 https://127.0.0.1/login)"
 if [[ "$http" == 200 ]]; then pass "the portal answers"; else fail "the portal answers" "HTTP $http"; fi
-rm -rf "${DEST:?}/$NAME" "${DEST:?}/$UP" "${DEST:?}/$SAFETY"
+for d in "${NAME:-}" "${UP:-}" "${SAFETY:-}"; do
+    if [[ -n "$d" && "$d" =~ ^aipbx-[0-9]{8}-[0-9]{4}(-[a-z0-9-]+)?$ ]]; then
+        rm -rf -- "${DEST:?}/${d}"
+    fi
+done
 
 echo "== $PASS passed, $FAIL failed"
 [[ $FAIL -eq 0 ]]

@@ -71,10 +71,12 @@ jobs:
             if (lines > MAX_LINES) reasons.push(`it changes **${lines} lines** (limit ~${MAX_LINES}, translations and lock files not counted)`);
             if (files.length > MAX_FILES) reasons.push(`it changes **${files.length} files** (limit ~${MAX_FILES})`);
 
-            const { data: comments } = await github.rest.issues.listComments({
+            const comments = await github.paginate(github.rest.issues.listComments, {
               owner: context.repo.owner, repo: context.repo.repo, issue_number: pr.number, per_page: 100,
             });
-            const mine = comments.find(c => c.body && c.body.includes(MARKER));
+            const mine = comments.find(
+              c => c.user && c.user.login === 'github-actions[bot]' && c.body && c.body.includes(MARKER),
+            );
             const hasLabel = pr.labels.some(l => l.name === LABEL);
 
             if (reasons.length === 0) {

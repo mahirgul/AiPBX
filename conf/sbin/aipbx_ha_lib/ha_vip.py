@@ -52,60 +52,63 @@ def cmd_vip_configure(args: list[str], paths: HaPaths = HaPaths()) -> int:
         raise HaError('keepalived is not installed (run: apt-get install -y keepalived)')
 
     ensure_state_dirs(paths)
-    cfg = read_json(paths.config_path)
-    old_vip = cfg.get('vip') if isinstance(cfg.get('vip'), dict) else {}
-    auth_pass = str(data.get('auth_pass') or '').strip() or str(old_vip.get('auth_pass') or '').strip()
-    if not auth_pass:
-        alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
-        auth_pass = ''.join(secrets.choice(alphabet) for _ in range(8))
+    with acquire_lock(paths.lock_file):
+        cfg = read_json(paths.config_path)
+        old_vip = cfg.get('vip') if isinstance(cfg.get('vip'), dict) else {}
+        auth_pass = str(data.get('auth_pass') or '').strip() or str(old_vip.get('auth_pass') or '').strip()
+        if not auth_pass:
+            alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
+            auth_pass = ''.join(secrets.choice(alphabet) for _ in range(8))
 
-    vrid_raw = data.get('virtual_router_id')
-    if vrid_raw in (None, ''):
-        vrid_raw = 51
-    prio_raw = data.get('priority')
-    if prio_raw in (None, ''):
-        prio_raw = 150 if cfg.get('role') == 'primary' else 100
+        vrid_raw = data.get('virtual_router_id')
+        if vrid_raw in (None, ''):
+            vrid_raw = 51
+        prio_raw = data.get('priority')
+        if prio_raw in (None, ''):
+            prio_raw = 150 if cfg.get('role') == 'primary' else 100
 
-    vip_cfg = {
-        'enabled': True,
-        'interface': validate_interface(data.get('interface', '')),
-        'vip_cidr': validate_vip_cidr(data.get('vip_cidr', '')),
-        'virtual_router_id': vrid_raw,
-        'priority': prio_raw,
-        'unicast_peer': str(data.get('unicast_peer') or '').strip(),
-        'auth_pass': auth_pass,
-    }
-    rendered = render_keepalived_conf(vip_cfg)
-    vip_cfg['virtual_router_id'] = int(vip_cfg['virtual_router_id'])
-    vip_cfg['priority'] = int(vip_cfg['priority'])
-    if not Path(f'/sys/class/net/{vip_cfg["interface"]}').exists():
-        raise HaError(f'Network interface does not exist: {vip_cfg["interface"]}')
+        vip_cfg = {
+            'enabled': True,
+            'interface': validate_interface(data.get('interface', '')),
+            'vip_cidr': validate_vip_cidr(data.get('vip_cidr', '')),
+            'virtual_router_id': vrid_raw,
+            'priority': prio_raw,
+            'unicast_peer': str(data.get('unicast_peer') or '').strip(),
+            'auth_pass': auth_pass,
+        }
+        rendered = render_keepalived_conf(vip_cfg)
+        vip_cfg['virtual_router_id'] = int(vip_cfg['virtual_router_id'])
+        vip_cfg['priority'] = int(vip_cfg['priority'])
+        if not Path(f'/sys/class/net/{vip_cfg["interface"]}').exists():
+            raise HaError(f'Network interface does not exist: {vip_cfg["interface"]}')
 
-    paths.keepalived_conf_path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
-    atomic_write_bytes(paths.keepalived_conf_path, rendered.encode('utf-8'), mode=0o600)
+        paths.keepalived_conf_path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+        atomic_write_bytes(paths.keepalived_conf_path, rendered.encode('utf-8'), mode=0o600)
 
-    cfg['vip'] = vip_cfg
-    atomic_write_json(paths.config_path, cfg, mode=0o600)
-    if _systemctl_available():
-        _run(['systemctl', 'enable', 'keepalived.service'], check=False, timeout=20)
-        _run(['systemctl', 'restart', 'keepalived.service'], check=True, timeout=30)
+        cfg['vip'] = vip_cfg
+        atomic_write_json(paths.config_path, cfg, mode=0o600)
+        if _systemctl_available():
+            _run(['systemctl', 'enable', 'keepalived.service'], check=False, timeout=20)
+            _run(['systemctl', 'restart', 'keepalived.service'], check=True, timeout=30)
 
-    st = save_status(paths, build_status(paths, cfg=cfg))
-    ha_log(f"Configured Keepalived VIP {vip_cfg['vip_cidr']} on {vip_cfg['interface']} (VRID {vip_cfg['virtual_router_id']})", paths)
-    print(json.dumps(st, indent=2))
-    return 0
+        st = save_status(paths, build_status(paths, cfg=cfg))
+        ha_log(f"Configured Keepalived VIP {vip_cfg['vip_cidr']} on {vip_cfg['interface']} (VRID {vip_cfg['virtual_router_id']})", paths)
+        print(json.dumps(st, indent=2))
+        return 0
 
 
 def cmd_vip_disable(paths: HaPaths = HaPaths()) -> int:
-    cfg = read_json(paths.config_path)
-    _disable_vip_internal(paths)
-    if isinstance(cfg.get('vip'), dict):
-        cfg['vip']['enabled'] = False
-    atomic_write_json(paths.config_path, cfg, mode=0o600)
-    st = save_status(paths, build_status(paths, cfg=cfg))
-    ha_log('Disabled Keepalived VRRP VIP', paths)
-    print(json.dumps(st, indent=2))
-    return 0
+    ensure_state_dirs(paths)
+    with acquire_lock(paths.lock_file):
+        cfg = read_json(paths.config_path)
+        _disable_vip_internal(paths)
+        if isinstance(cfg.get('vip'), dict):
+            cfg['vip']['enabled'] = False
+        atomic_write_json(paths.config_path, cfg, mode=0o600)
+        st = save_status(paths, build_status(paths, cfg=cfg))
+        ha_log('Disabled Keepalived VRRP VIP', paths)
+        print(json.dumps(st, indent=2))
+        return 0
 
 
 def cmd_vrrp_check(paths: HaPaths = HaPaths()) -> int:

@@ -215,6 +215,19 @@ class TlsPolicyTest(unittest.TestCase):
         self.assertNotIn('-ign_eof', called_cmd)
         self.assertEqual('', probe_run.call_args.kwargs.get('input'))
 
+        # Classical fallback when OpenSSL lacks ML-KEM support
+        with patch.object(tls_policy, 'which_bin', return_value='/usr/bin/openssl'), \
+                patch.object(tls_policy, 'validate_probe_target', return_value=('127.0.0.1', 443, '', '127.0.0.1')), \
+                patch.object(tls_policy, 'openssl_capabilities', return_value={'pq_kem_supported': False}), \
+                patch.object(tls_policy.subprocess, 'run') as probe_run2:
+            probe_run2.return_value = subprocess.CompletedProcess(
+                ['openssl'], 0, 'Protocol: TLSv1.3\nCipher: TLS_AES_256_GCM_SHA384\n', ''
+            )
+            res2 = tls_policy.probe_endpoint('127.0.0.1', 443)
+        self.assertTrue(res2['ok'])
+        groups_idx = probe_run2.call_args.args[0].index('-groups')
+        self.assertEqual(tls_policy.CLASSICAL_GROUPS, probe_run2.call_args.args[0][groups_idx + 1])
+
 
 class BackupAgeDualKeyTest(unittest.TestCase):
     CLASSICAL_KEY = 'AGE-SECRET-KEY-1' + 'Q' * 58

@@ -356,6 +356,10 @@ class PluginIsolationUnitTest(unittest.TestCase):
             (pdir / 'leak.txt').symlink_to(canary)
             with self.assertRaises(ValueError):
                 unit_mgr.sync_plugin('sym-plugin', paths=paths, run_systemctl=False, reload_apache=False)
+            (pdir / 'leak.txt').unlink()
+            os.link(canary, pdir / 'hardleak.txt')
+            with self.assertRaises(ValueError):
+                unit_mgr.sync_plugin('sym-plugin', paths=paths, run_systemctl=False, reload_apache=False)
 
     def test_status_parsing_returns_expected_json_shape(self):
         with tempfile.TemporaryDirectory() as tmp:

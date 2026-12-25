@@ -5,6 +5,7 @@
 #   aipbx-auto-update --run-now     run configured automatic updates immediately
 
 set -uo pipefail
+umask 022
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export LC_ALL=C.UTF-8
 export DEBIAN_FRONTEND=noninteractive
@@ -40,9 +41,20 @@ if [[ "$MODE" == scheduled ]]; then
     fi
 fi
 
+open_private_lock() {
+    local fd="$1" lock_path="$2"
+    [[ ! -L "$lock_path" ]] || { echo "Refusing symlink lock: $lock_path" >&2; return 1; }
+    local old_umask
+    old_umask="$(umask)"
+    umask 077
+    eval "exec ${fd}>\"\$lock_path\""
+    umask "$old_umask"
+    chmod 0600 "$lock_path" 2>/dev/null || true
+}
+
 # Outer lock spans the whole maintenance run without conflicting with aipbx-update's
 # internal /run/aipbx-update.lock acquisition during Step 1.
-exec 8>/run/aipbx-auto-update.lock
+open_private_lock 8 /run/aipbx-auto-update.lock || exit 1
 flock -n 8 || exit 0
 
 /usr/local/sbin/aipbx-log-init auto-update || exit 1
@@ -100,8 +112,18 @@ active_calls() {
     echo "${c:-0}"
 }
 
+update_lock_busy() {
+    [[ -L /run/aipbx-update.lock ]] && return 0
+    (
+        umask 077
+        exec 9>/run/aipbx-update.lock
+        chmod 0600 /run/aipbx-update.lock 2>/dev/null || true
+        flock -n 9
+    ) 2>/dev/null && return 1 || return 0
+}
+
 if systemctl is-active --quiet aipbx-update.service || systemctl is-active --quiet aipbx-apt-upgrade.service \
-   || ! flock -n /run/aipbx-update.lock true 2>/dev/null; then
+   || update_lock_busy; then
     log "Skipped: another AiPBX or OS update is already running"
     write_status deferred "Skipped: another update is already running"
     exit 0
@@ -123,7 +145,7 @@ print(d["frequency"], int(bool(d["update_os"])), int(bool(d["update_aipbx"])), i
 
 if [[ "$UPD_OS" != 1 && "$UPD_AIPBX" != 1 && "$UPD_PLUGINS" != 1 ]]; then
     log "No update targets selected (frequency=$FREQ)"
-    write_status done "Nothing selected to update"
+    write_status "done" "Nothing selected to update"
     exit 0
 fi
 
@@ -153,9 +175,12 @@ except Exception:
                 RES_AIPBX=deferred_calls
                 ANY_DEFERRED=1
             else
+                upd_args=(--yes)
+                [[ -n "$CHK_LATEST" ]] && upd_args+=(--to "$CHK_LATEST")
+                [[ "$CALLS_POLICY" == wait ]] && upd_args+=(--wait-calls)
                 write_status running "Updating AiPBX core (${CHK_LATEST})"
-                log "[AiPBX] Updating to ${CHK_LATEST} (--yes --wait-calls)..."
-                /usr/local/sbin/aipbx-update --yes --wait-calls >> "$LOG" 2>&1
+                log "[AiPBX] Updating to ${CHK_LATEST} (${upd_args[*]})..."
+                /usr/local/sbin/aipbx-update "${upd_args[@]}" 8>&- >> "$LOG" 2>&1
                 rc=$?
                 if [[ $rc -eq 0 ]]; then
                     RES_AIPBX=updated
@@ -185,12 +210,19 @@ fi
 if [[ "$UPD_PLUGINS" == 1 ]]; then
     write_status running "Checking community catalog plugins"
     log "[Plugins] Checking community plugin catalog..."
-    exec 9>/run/aipbx-update.lock
-    if ! flock -w 30 9; then
+    continue_plugins=1
+    open_private_lock 9 /run/aipbx-update.lock || {
+        RES_PLUGINS=failed
+        ANY_FAILED=1
+        log "[Plugins] ERROR: unsafe /run/aipbx-update.lock"
+        continue_plugins=0
+    }
+    if [[ "${continue_plugins:-1}" == 1 ]] && ! flock -w 30 9; then
         RES_PLUGINS=failed
         ANY_FAILED=1
         log "[Plugins] ERROR: could not acquire /run/aipbx-update.lock"
-    else
+        exec 9>&-
+    elif [[ "${continue_plugins:-1}" == 1 ]]; then
         PLUGIN_UPDATER=/var/www/html/bin/plugin_catalog_update.php
         [[ -f "$PLUGIN_UPDATER" ]] || PLUGIN_UPDATER=/opt/aipbx/web/bin/plugin_catalog_update.php
         if [[ ! -f "$PLUGIN_UPDATER" ]]; then
@@ -198,7 +230,7 @@ if [[ "$UPD_PLUGINS" == 1 ]]; then
             ANY_FAILED=1
             log "[Plugins] ERROR: $PLUGIN_UPDATER not found"
         else
-            pjson="$(runuser -u www-data -- /usr/bin/php "$PLUGIN_UPDATER" 2>>"$LOG")"
+            pjson="$(runuser -u www-data -- /usr/bin/php "$PLUGIN_UPDATER" 8>&- 9>&- 2>>"$LOG")"
             prc=$?
             log "[Plugins] Output: ${pjson:-{}}"
             IFS=$'\t' read -r p_enabled p_updated p_errors < <(
@@ -230,12 +262,19 @@ fi
 if [[ "$UPD_OS" == 1 ]]; then
     write_status running "Checking OS packages (apt)"
     log "[OS] Acquiring lock for apt package upgrade..."
-    exec 9>/run/aipbx-update.lock
-    if ! flock -w 30 9; then
+    continue_os=1
+    open_private_lock 9 /run/aipbx-update.lock || {
+        RES_OS=failed
+        ANY_FAILED=1
+        log "[OS] ERROR: unsafe /run/aipbx-update.lock"
+        continue_os=0
+    }
+    if [[ "$continue_os" == 1 ]] && ! flock -w 30 9; then
         RES_OS=failed
         ANY_FAILED=1
         log "[OS] ERROR: could not acquire /run/aipbx-update.lock"
-    else
+        exec 9>&-
+    elif [[ "$continue_os" == 1 ]]; then
         waited=0
         while [[ "$CALLS_POLICY" == wait && "$(active_calls)" -gt 0 && $waited -lt 3600 ]]; do
             write_status running "Waiting for active calls before OS upgrade"
@@ -301,5 +340,5 @@ elif [[ "$ANY_DEFERRED" -eq 1 ]]; then
 fi
 
 log "===== Scheduled update completed (aipbx=$RES_AIPBX plugins=$RES_PLUGINS os=$RES_OS) ====="
-write_status done "Scheduled update completed (AiPBX: $RES_AIPBX, Plugins: $RES_PLUGINS, OS: $RES_OS)"
+write_status "done" "Scheduled update completed (AiPBX: $RES_AIPBX, Plugins: $RES_PLUGINS, OS: $RES_OS)"
 exit 0

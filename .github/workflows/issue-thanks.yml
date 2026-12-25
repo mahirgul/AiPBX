@@ -7,8 +7,13 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: issue-thanks-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
 jobs:
   thank:
+    if: github.event.issue.user.type != 'Bot'
     permissions:
       issues: write
     runs-on: ubuntu-latest

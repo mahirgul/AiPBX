@@ -217,13 +217,14 @@ def _extract_config_tar(paths: HaPaths, tar_path: Path) -> None:
 
 
 def cmd_boot_guard(paths: HaPaths = HaPaths(), run_systemctl: bool = True, max_attempts: int = 5, retry_delay: float = 2.0) -> int:
-    """Facade forwarding module-level _ssh_call for unit tests."""
+    """Facade forwarding module-level _ssh_call and _ping_host for unit tests."""
     return _cmd_boot_guard_impl(
         paths=paths,
         run_systemctl=run_systemctl,
         max_attempts=max_attempts,
         retry_delay=retry_delay,
         ssh_call_fn=_ssh_call,
+        ping_fn=_ping_host,
     )
 
 
@@ -257,35 +258,36 @@ def cmd_init_primary(args: list[str], paths: HaPaths = HaPaths(), run_systemctl:
     sync_media = bool(data.get('sync_media', False))
 
     ensure_state_dirs(paths)
-    ensure_ssh_keypair(paths)
-    existing = read_json(paths.config_path)
-    raw_peer_pubkey = str(data.get('peer_pubkey') or '').strip()
-    peer_pubkey = validate_ssh_pubkey(raw_peer_pubkey) if raw_peer_pubkey else str(existing.get('peer_pubkey') or '')
+    with acquire_lock(paths.lock_file):
+        ensure_ssh_keypair(paths)
+        existing = read_json(paths.config_path)
+        raw_peer_pubkey = str(data.get('peer_pubkey') or '').strip()
+        peer_pubkey = validate_ssh_pubkey(raw_peer_pubkey) if raw_peer_pubkey else str(existing.get('peer_pubkey') or '')
 
-    cfg = {
-        'role': 'primary',
-        'peer_host': peer_host,
-        'ssh_port': ssh_port,
-        'known_hosts': known_hosts,
-        'sync_interval_min': sync_interval_min,
-        'sync_media': sync_media,
-        'vip': existing.get('vip', {}),
-        'promoted_at': int(existing.get('promoted_at') or int(time.time())),
-    }
-    if peer_pubkey:
-        cfg['peer_pubkey'] = peer_pubkey
-        update_authorized_keys(paths, peer_host, peer_pubkey)
-    if isinstance(existing.get('watchdog'), dict) and existing['watchdog']:
-        cfg['watchdog'] = existing['watchdog']
-    atomic_write_json(paths.config_path, cfg, mode=0o600)
-    if paths.fence_file.exists():
-        remove_standby_fence(paths, start_units=False, run_systemctl=run_systemctl)
-    install_ha_cron(paths)
+        cfg = {
+            'role': 'primary',
+            'peer_host': peer_host,
+            'ssh_port': ssh_port,
+            'known_hosts': known_hosts,
+            'sync_interval_min': sync_interval_min,
+            'sync_media': sync_media,
+            'vip': existing.get('vip', {}),
+            'promoted_at': int(existing.get('promoted_at') or int(time.time())),
+        }
+        if peer_pubkey:
+            cfg['peer_pubkey'] = peer_pubkey
+            update_authorized_keys(paths, peer_host, peer_pubkey)
+        if isinstance(existing.get('watchdog'), dict) and existing['watchdog']:
+            cfg['watchdog'] = existing['watchdog']
+        atomic_write_json(paths.config_path, cfg, mode=0o600)
+        if paths.fence_file.exists():
+            remove_standby_fence(paths, start_units=False, run_systemctl=run_systemctl)
+        install_ha_cron(paths)
 
-    status = save_status(paths, build_status(paths, cfg=cfg, include_systemctl=run_systemctl))
-    ha_log(f'Configured node as primary (peer={peer_host}:{ssh_port}, interval={sync_interval_min}m)', paths)
-    print(json.dumps(status, indent=2))
-    return 0
+        status = save_status(paths, build_status(paths, cfg=cfg, include_systemctl=run_systemctl))
+        ha_log(f'Configured node as primary (peer={peer_host}:{ssh_port}, interval={sync_interval_min}m)', paths)
+        print(json.dumps(status, indent=2))
+        return 0
 
 
 def cmd_init_standby(args: list[str], paths: HaPaths = HaPaths(), run_systemctl: bool = True) -> int:
@@ -300,30 +302,31 @@ def cmd_init_standby(args: list[str], paths: HaPaths = HaPaths(), run_systemctl:
     sync_media = bool(data.get('sync_media', False))
 
     ensure_state_dirs(paths)
-    ensure_ssh_keypair(paths)
-    existing = read_json(paths.config_path)
-    cfg = {
-        'role': 'standby',
-        'peer_host': peer_host,
-        'ssh_port': ssh_port,
-        'known_hosts': known_hosts,
-        'peer_pubkey': peer_pubkey,
-        'sync_interval_min': int(existing.get('sync_interval_min') or 5),
-        'sync_media': sync_media,
-        'vip': existing.get('vip', {}),
-        'promoted_at': 0,
-    }
-    if isinstance(existing.get('watchdog'), dict) and existing['watchdog']:
-        cfg['watchdog'] = existing['watchdog']
-    atomic_write_json(paths.config_path, cfg, mode=0o600)
-    update_authorized_keys(paths, peer_host, peer_pubkey)
-    remove_ha_cron(paths)
-    apply_standby_fence(paths, run_systemctl=run_systemctl)
+    with acquire_lock(paths.lock_file):
+        ensure_ssh_keypair(paths)
+        existing = read_json(paths.config_path)
+        cfg = {
+            'role': 'standby',
+            'peer_host': peer_host,
+            'ssh_port': ssh_port,
+            'known_hosts': known_hosts,
+            'peer_pubkey': peer_pubkey,
+            'sync_interval_min': int(existing.get('sync_interval_min') or 5),
+            'sync_media': sync_media,
+            'vip': existing.get('vip', {}),
+            'promoted_at': 0,
+        }
+        if isinstance(existing.get('watchdog'), dict) and existing['watchdog']:
+            cfg['watchdog'] = existing['watchdog']
+        atomic_write_json(paths.config_path, cfg, mode=0o600)
+        update_authorized_keys(paths, peer_host, peer_pubkey)
+        remove_ha_cron(paths)
+        apply_standby_fence(paths, run_systemctl=run_systemctl)
 
-    status = save_status(paths, build_status(paths, cfg=cfg, include_systemctl=run_systemctl))
-    ha_log(f'Configured node as standby (peer={peer_host}:{ssh_port})', paths)
-    print(json.dumps(status, indent=2))
-    return 0
+        status = save_status(paths, build_status(paths, cfg=cfg, include_systemctl=run_systemctl))
+        ha_log(f'Configured node as standby (peer={peer_host}:{ssh_port})', paths)
+        print(json.dumps(status, indent=2))
+        return 0
 
 
 def receive_stream(stdin_buf, paths: HaPaths = HaPaths(), run_db: bool = True, run_systemctl: bool = True) -> dict:
@@ -362,6 +365,8 @@ def receive_stream(stdin_buf, paths: HaPaths = HaPaths(), run_db: bool = True, r
 
     if frame == 'DEMOTE_V1':
         with acquire_lock(paths.lock_file):
+            cfg = read_json(paths.config_path)
+            role = cfg.get('role', 'standalone')
             if role == 'standby' and paths.fence_file.exists():
                 return {'ok': True, 'frame': 'DEMOTE_V1', 'role': 'standby', 'already': True}
             remove_ha_cron(paths)
@@ -403,6 +408,12 @@ def receive_stream(stdin_buf, paths: HaPaths = HaPaths(), run_db: bool = True, r
             return {'ok': True, 'frame': 'PROMOTE_V1', 'role': st['role'], 'standby_fenced': st['standby_fenced']}
 
         with acquire_lock(paths.lock_file):
+            cfg = read_json(paths.config_path)
+            role = cfg.get('role', 'standalone')
+            if role == 'primary' and not paths.fence_file.exists():
+                return {'ok': True, 'frame': 'PROMOTE_V1', 'role': 'primary', 'already': True}
+            if role != 'standby' or not paths.fence_file.exists():
+                raise HaError('Refused PROMOTE_V1: receiver must be a fenced standby')
             remove_standby_fence(paths, start_units=False, run_systemctl=False)
             cfg['role'] = 'primary'
             cfg['promoted_at'] = int(time.time())
@@ -414,7 +425,10 @@ def receive_stream(stdin_buf, paths: HaPaths = HaPaths(), run_db: bool = True, r
     if frame != 'SYNC_V1':
         raise HaError(f'Unsupported HA frame: {frame!r}')
 
-    with acquire_lock(paths.lock_file):
+    restore_lock_path = paths.lock_file.parent / 'aipbx-restore.lock' if paths.restore_lock == Path('/run/aipbx-restore.lock') and os.geteuid() != 0 else paths.restore_lock
+    with acquire_lock(paths.lock_file), acquire_lock(restore_lock_path):
+        cfg = read_json(paths.config_path)
+        role = cfg.get('role', 'standalone')
         if role != 'standby' or not paths.fence_file.exists():
             raise HaError('Refused SYNC_V1: receiver must be a fenced standby node')
 
@@ -611,12 +625,20 @@ def cmd_sync(args: list[str], paths: HaPaths = HaPaths()) -> int:
             if scheduled:
                 return 0
             raise HaError('Wait until the active backup finishes before syncing HA')
+        try:
+            rs_lock = acquire_lock(paths.restore_lock, nonblocking=True)
+        except BlockingIOError:
+            bk_lock.close()
+            if scheduled:
+                return 0
+            raise HaError('Wait until the active restore finishes before syncing HA')
     except BaseException:
         ha_lock.close()
         raise
 
     try:
-        res = _perform_sync_locked(cfg, paths, prev, ha_lock, bk_lock, write_job=True)
+        with rs_lock:
+            res = _perform_sync_locked(cfg, paths, prev, ha_lock, bk_lock, write_job=True)
         print(json.dumps(res))
         return 0
     except Exception as exc:
@@ -767,11 +789,12 @@ def cmd_promote(args: list[str], paths: HaPaths = HaPaths()) -> int:
     if not yes:
         raise HaError('Refused promote without --yes confirmation')
 
-    cfg = read_json(paths.config_path)
-    if cfg.get('role') not in ('standby', 'primary'):
-        raise HaError('Node is standalone; initialize HA before promoting')
-
     with acquire_lock(paths.lock_file):
+        cfg = read_json(paths.config_path)
+        if cfg.get('role') not in ('standby', 'primary'):
+            raise HaError('Node is standalone; initialize HA before promoting')
+        if paths.db_dirty_file.exists() and not force:
+            raise HaError('Standby database is incomplete after an interrupted sync; resync before promoting or pass --force')
         write_job_state(paths, 'running', 'promote', 'Probing peer before promotion')
         try:
             if cfg.get('peer_host') and cfg.get('known_hosts') and paths.key_path.is_file():
@@ -823,6 +846,8 @@ def cmd_promote(args: list[str], paths: HaPaths = HaPaths()) -> int:
             if health_helper.is_file() and _systemctl_available():
                 domain = read_env_value(paths.env_file, 'PORTAL_DOMAIN', '127.0.0.1')
                 db_name = read_env_value(paths.env_file, 'DB_NAME', 'asterisk')
+                if not RE_DB_NAME.fullmatch(db_name):
+                    db_name = 'asterisk'
                 _run(
                     [
                         '/bin/bash', '-c',
@@ -848,8 +873,8 @@ def cmd_promote(args: list[str], paths: HaPaths = HaPaths()) -> int:
 def cmd_demote(args: list[str], paths: HaPaths = HaPaths()) -> int:
     if args != ['--yes']:
         raise HaError('Usage: demote --yes')
-    cfg = read_json(paths.config_path)
     with acquire_lock(paths.lock_file):
+        cfg = read_json(paths.config_path)
         write_job_state(paths, 'running', 'demote', 'Stopping active units and applying standby fence')
         try:
             remove_ha_cron(paths)

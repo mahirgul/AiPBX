@@ -32,7 +32,10 @@ def render(settings):
             raise ValueError('invalid trusted proxy')
         if '/' in token and not re.fullmatch(r'[0-9]{1,3}', token.split('/', 1)[1]):
             raise ValueError('invalid trusted proxy prefix')
-        network = str(ipaddress.ip_network(token, strict=False))
+        net_obj = ipaddress.ip_network(token, strict=False)
+        if settings['enabled'] and net_obj.prefixlen == 0:
+            raise ValueError('trusted proxy cannot match all addresses')
+        network = str(net_obj)
         if network not in networks:
             networks.append(network)
     condition = 'true'

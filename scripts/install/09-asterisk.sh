@@ -141,17 +141,59 @@ EOF
     fi
 fi
 
-chown -R asterisk:asterisk /var/lib/asterisk/sounds/
-chmod -R 755 /var/lib/asterisk/sounds/
-# The portal (www-data, in the asterisk group) writes uploaded and AI-made
-# announcements into custom/: group-writable, and files it may overwrite too.
-chmod 2775 /var/lib/asterisk/sounds/custom
-find /var/lib/asterisk/sounds/custom -maxdepth 1 -type f -exec chmod 664 {} +
-# Hold music the same way: the portal uploads into the class folders and makes
-# new ones. They were asterisk:root 0755 (custom/ even root:root), so every
-# upload failed with "Permission denied" (#164). Links to the stock tracks stay.
-find /var/lib/asterisk/moh -type d -exec chown asterisk:asterisk {} + -exec chmod 2775 {} +
-find /var/lib/asterisk/moh -type f -exec chown asterisk:asterisk {} + -exec chmod 664 {} +
+# Safely fix ownership/modes on sounds/custom and moh via pinned O_NOFOLLOW
+# descriptors so symlinks planted by www-data/asterisk are never followed.
+python3 -I - <<'PY'
+import os, pwd, stat
+pw = pwd.getpwnam('asterisk')
+
+def safe_fix(path, dir_mode, file_mode, recursive=True, owner=True):
+    try:
+        root_fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError:
+        return
+    def walk(dfd):
+        if owner:
+            os.fchown(dfd, pw.pw_uid, pw.pw_gid)
+        os.fchmod(dfd, dir_mode)
+        for entry in os.scandir(dfd):
+            try:
+                st = os.lstat(entry.name, dir_fd=dfd)
+            except OSError:
+                continue
+            if stat.S_ISLNK(st.st_mode):
+                continue
+            if stat.S_ISDIR(st.st_mode) and recursive:
+                try:
+                    cfd = os.open(entry.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=dfd)
+                except OSError:
+                    continue
+                try:
+                    walk(cfd)
+                finally:
+                    os.close(cfd)
+            elif stat.S_ISREG(st.st_mode):
+                try:
+                    ffd = os.open(entry.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
+                except OSError:
+                    continue
+                try:
+                    fst = os.fstat(ffd)
+                    if stat.S_ISREG(fst.st_mode) and fst.st_nlink == 1:
+                        if owner:
+                            os.fchown(ffd, pw.pw_uid, pw.pw_gid)
+                        os.fchmod(ffd, file_mode)
+                finally:
+                    os.close(ffd)
+    try:
+        walk(root_fd)
+    finally:
+        os.close(root_fd)
+
+safe_fix('/var/lib/asterisk/sounds', 0o755, 0o644, recursive=True)
+safe_fix('/var/lib/asterisk/sounds/custom', 0o2775, 0o664, recursive=False)
+safe_fix('/var/lib/asterisk/moh', 0o2775, 0o664, recursive=True)
+PY
 
 # Debian's Asterisk searches prompts in /usr/share/asterisk/sounds, where
 # "custom" points at /usr/local/share/asterisk/sounds. The portal stores sounds
@@ -167,10 +209,32 @@ link_sound_dir() {  # link_sound_dir TARGET LINK
 }
 link_sound_dir /var/lib/asterisk/sounds/custom /usr/local/share/asterisk/sounds
 link_sound_dir /var/lib/asterisk/sounds/tr /usr/share/asterisk/sounds/tr
-chown -R asterisk:asterisk /var/lib/asterisk/sounds/custom /var/lib/asterisk/sounds/tr
-chmod 2775 /var/lib/asterisk/sounds/custom
-chmod 755 /var/lib/asterisk/sounds/tr
-find /var/lib/asterisk/sounds/custom -maxdepth 1 -type f -exec chmod 664 {} +
+python3 -I - <<'PY'
+import os, pwd, stat
+pw = pwd.getpwnam('asterisk')
+for path, dmode, fmode in (('/var/lib/asterisk/sounds/custom', 0o2775, 0o664), ('/var/lib/asterisk/sounds/tr', 0o755, 0o644)):
+    try:
+        dfd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError:
+        continue
+    try:
+        os.fchown(dfd, pw.pw_uid, pw.pw_gid)
+        os.fchmod(dfd, dmode)
+        for entry in os.scandir(dfd):
+            try:
+                ffd = os.open(entry.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
+            except OSError:
+                continue
+            try:
+                fst = os.fstat(ffd)
+                if stat.S_ISREG(fst.st_mode) and fst.st_nlink == 1:
+                    os.fchown(ffd, pw.pw_uid, pw.pw_gid)
+                    os.fchmod(ffd, fmode)
+            finally:
+                os.close(ffd)
+    finally:
+        os.close(dfd)
+PY
 
 # Turkish prompts: AiPBX's own asterisk-core-sounds-tr packages (built by
 # scripts/build_tr_sounds.sh, texts in sounds/core-sounds-tr.txt), one per
@@ -214,12 +278,38 @@ else
         warn "Turkish prompts not installed for: ${TR_SOUNDS_FAILED[*]} (see /var/log/aipbx/sound-packs.log) — install them later on Sounds → Asterisk Sound Packs"
     fi
 fi
-chown -R asterisk:asterisk /etc/asterisk/
+chown -R -h asterisk:asterisk /etc/asterisk/
 [[ -d /etc/asterisk && ! -L /etc/asterisk ]] && chown root:asterisk /etc/asterisk && chmod 0755 /etc/asterisk
-[[ -d /etc/asterisk/pbx && ! -L /etc/asterisk/pbx ]] && chown -R asterisk:asterisk /etc/asterisk/pbx && chmod 2775 /etc/asterisk/pbx
-for f in /etc/asterisk/pbx/*.conf; do
-    [[ -f "$f" && ! -L "$f" ]] && chmod 660 "$f"
-done
+# Keep /etc/asterisk/keys root-owned so asterisk cannot swap key symlinks before root cert deploys.
+[[ ! -L /etc/asterisk/keys ]] && install -d -o root -g asterisk -m 0750 /etc/asterisk/keys
+python3 -I - <<'PY'
+import os, pwd, stat
+pw = pwd.getpwnam('asterisk')
+try:
+    dfd = os.open('/etc/asterisk/pbx', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+except OSError:
+    dfd = None
+if dfd is not None:
+    try:
+        os.fchown(dfd, pw.pw_uid, pw.pw_gid)
+        os.fchmod(dfd, 0o2775)
+        for entry in os.scandir(dfd):
+            if not entry.name.endswith('.conf'):
+                continue
+            try:
+                ffd = os.open(entry.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
+            except OSError:
+                continue
+            try:
+                fst = os.fstat(ffd)
+                if stat.S_ISREG(fst.st_mode) and fst.st_nlink == 1:
+                    os.fchown(ffd, pw.pw_uid, pw.pw_gid)
+                    os.fchmod(ffd, 0o660)
+            finally:
+                os.close(ffd)
+    finally:
+        os.close(dfd)
+PY
 for f in /etc/asterisk/rtp.conf /etc/asterisk/udptl.conf /etc/asterisk/voicemail.conf /etc/asterisk/codecs.conf; do
     [[ -f "$f" && ! -L "$f" ]] && chmod 664 "$f"
 done
@@ -333,11 +423,11 @@ systemctl enable asterisk
 # External AI agents were removed in 1.82: their files would still be loaded by the pbx/*.conf includes.
 rm -f /etc/asterisk/pbx/{pjsip,extensions}_ai_agents.conf{,.written}
 
-# Sync initial endpoints, dialplans, and transports from DB to Asterisk
+# Sync initial endpoints, dialplans, and transports from DB to Asterisk.
+# Run as www-data so custom plugin Sync.php never runs as root and newly emitted
+# /etc/asterisk/pbx/*.conf files stay group-writable by the portal.
 info "Syncing database endpoints and dialplan to Asterisk..."
-# Not silent: phones point at generated contexts (from-internal-desktop/-mobile/-web);
-# if this fails they cannot call until the configuration is applied from the portal.
-php /var/www/html/src/asterisk_sync.php \
+runuser -u www-data -- /usr/bin/php /var/www/html/src/asterisk_sync.php \
     || warn "Asterisk configuration sync reported an error — open the portal and apply the pending changes"
 
 # Fresh installs try the fast signed binary; upgrades with an already-installed

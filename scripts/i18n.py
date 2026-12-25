@@ -14,30 +14,50 @@ and the HTML tags must be the same as in English. "check" applies the same rules
 to the language files themselves, e.g. to translations coming from Weblate
 (docs/translating.md), and also reports keys English does not have.
 """
+from html.parser import HTMLParser
 import json, os, re, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB = os.path.join(ROOT, 'web')
 # Work files (chunks, progress); not part of the repository.
 DIR = os.environ.get('I18N_WORK_DIR', os.path.join(ROOT, '.i18n-work'))
+RE_LANG_CODE = re.compile(r'^[a-z]{2}(?:_[A-Z]{2}|-[A-Za-z0-9]{2,8})?\Z')
+DANGEROUS_URL_SCHEME = re.compile(r'^\s*(?:javascript|vbscript|data)\s*:', re.I)
+
+
+def valid_code(code):
+    if not isinstance(code, str) or not RE_LANG_CODE.fullmatch(code):
+        raise ValueError(f'invalid language code: {code!r}')
+    return code
+
+
+def _load_php_array(path):
+    res = subprocess.run(
+        ['php', '-r', 'echo json_encode(require $argv[1], JSON_UNESCAPED_UNICODE);', '--', path],
+        capture_output=True, text=True, check=False,
+    )
+    if res.returncode != 0:
+        raise RuntimeError(res.stderr.strip()[:200] or f'php exited {res.returncode}')
+    data = json.loads(res.stdout)
+    if not isinstance(data, dict):
+        raise RuntimeError('PHP file did not return an associative array')
+    return data
 
 
 def load_en():
-    out = subprocess.run(['php', '-r', f'echo json_encode(require "{WEB}/lang/en.php", JSON_UNESCAPED_UNICODE);'],
-                         capture_output=True, text=True, check=True).stdout
-    return list(json.loads(out).items())
+    return list(_load_php_array(os.path.join(WEB, 'lang', 'en.php')).items())
 
 
 def load_db(code):
     """Progress of a language: the work file, else the existing lang/<code>.php."""
-    path = f'{DIR}/{code}.json'
+    code = valid_code(code)
+    path = os.path.join(DIR, f'{code}.json')
     if os.path.exists(path):
-        return json.load(open(path, encoding='utf-8'))
-    php = f'{WEB}/lang/{code}.php'
+        with open(path, encoding='utf-8') as f:
+            return json.load(f)
+    php = os.path.join(WEB, 'lang', f'{code}.php')
     if os.path.exists(php):
-        out = subprocess.run(['php', '-r', f'echo json_encode(require "{php}", JSON_UNESCAPED_UNICODE);'],
-                             capture_output=True, text=True, check=True).stdout
-        return json.loads(out) or {}
+        return _load_php_array(php) or {}
     return {}
 
 
@@ -45,8 +65,61 @@ def placeholders(v):
     return sorted(re.sub(r'%\d+\$', '%', m) for m in re.findall(r'%(?:\d+\$)?[sd]', v))
 
 
+class _HtmlSigParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=False)
+        self.events = []
+        self.unsafe = []
+
+    def handle_starttag(self, tag, attrs):
+        t = tag.lower()
+        clean_attrs = []
+        for k, v in attrs:
+            kl = (k or '').lower()
+            val = '' if v is None else v
+            if kl.startswith('on') or kl in ('srcdoc', 'formaction'):
+                self.unsafe.append(f'forbidden attribute {kl} on <{t}>')
+            if kl in ('href', 'src', 'action', 'xlink:href') and DANGEROUS_URL_SCHEME.match(val):
+                self.unsafe.append(f'dangerous URL scheme in {kl} on <{t}>')
+            clean_attrs.append((kl, val))
+        clean_attrs.sort()
+        self.events.append(('start', t, tuple(clean_attrs)))
+
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)
+        self.events.append(('end', tag.lower(), ()))
+
+    def handle_endtag(self, tag):
+        self.events.append(('end', tag.lower(), ()))
+
+
+def _parse_html(v):
+    p = _HtmlSigParser()
+    p.feed(v)
+    p.close()
+    return p.events, p.unsafe
+
+
 def tags(v):
-    return sorted(re.findall(r'</?([a-zA-Z][a-zA-Z0-9]*)\b', v))
+    events, _ = _parse_html(v)
+    return sorted(t for _, t, _ in events)
+
+
+def html_problems(orig, translated):
+    """Compare HTML tags and attributes strictly against English, blocking event handlers & URL injection."""
+    orig_events, _ = _parse_html(orig)
+    tr_events, tr_unsafe = _parse_html(translated)
+    if tr_unsafe:
+        return '; '.join(tr_unsafe)
+    orig_tags = sorted((kind, tag) for kind, tag, _ in orig_events)
+    tr_tags = sorted((kind, tag) for kind, tag, _ in tr_events)
+    if tr_tags != orig_tags:
+        return f'HTML tags {tr_tags} != {orig_tags}'
+    orig_attrs = sorted((tag, attrs) for kind, tag, attrs in orig_events if kind == 'start')
+    tr_attrs = sorted((tag, attrs) for kind, tag, attrs in tr_events if kind == 'start')
+    if tr_attrs != orig_attrs:
+        return f'HTML attributes {tr_attrs} != {orig_attrs}'
+    return ''
 
 
 def php_str(v):
@@ -61,17 +134,14 @@ def check(en, codes, strict=False):
     """
     en_map = dict(en)
     if not codes:
-        codes = sorted(f[:-4] for f in os.listdir(f'{WEB}/lang') if f.endswith('.php') and f != 'en.php')
+        codes = sorted(f[:-4] for f in os.listdir(os.path.join(WEB, 'lang')) if f.endswith('.php') and f != 'en.php')
     problems = 0
     for code in codes:
-        php = f'{WEB}/lang/{code}.php'
-        out = subprocess.run(['php', '-r', f'echo json_encode(require "{php}", JSON_UNESCAPED_UNICODE);'],
-                             capture_output=True, text=True)
         try:
-            db = json.loads(out.stdout)
-            assert isinstance(db, dict)
-        except Exception:
-            print(f'{code}: lang/{code}.php does not return an array of texts {out.stderr.strip()[:200]}')
+            code = valid_code(code)
+            db = _load_php_array(os.path.join(WEB, 'lang', f'{code}.php'))
+        except Exception as exc:
+            print(f'{code}: lang/{code}.php does not return an array of texts {str(exc)[:200]}')
             problems += 1
             continue
         errors = []
@@ -82,8 +152,10 @@ def check(en, codes, strict=False):
                 errors.append(f'{key}: not a text')
             elif placeholders(val) != placeholders(en_map[key]):
                 errors.append(f'{key}: placeholders {placeholders(val)} != {placeholders(en_map[key])}')
-            elif tags(val) != tags(en_map[key]):
-                errors.append(f'{key}: HTML tags {tags(val)} != {tags(en_map[key])}')
+            else:
+                h_err = html_problems(en_map[key], val)
+                if h_err:
+                    errors.append(f'{key}: {h_err}')
         if strict:
             missing = [key for key in en_map if key not in db]
             errors += [f'{key}: missing' for key in missing]
@@ -104,60 +176,66 @@ def main():
     if cmd == 'export':
         size = int(sys.argv[2])
         for c in range(0, len(en), size):
-            with open(f'{DIR}/en_{c // size:02d}.txt', 'w', encoding='utf-8') as f:
+            with open(os.path.join(DIR, f'en_{c // size:02d}.txt'), 'w', encoding='utf-8') as f:
                 for i in range(c, min(c + size, len(en))):
                     f.write(f'{i}\t{en[i][0]}\t{json.dumps(en[i][1], ensure_ascii=False)}\n')
         print(f'{len(en)} strings in {(len(en) + size - 1) // size} chunks of {size} -> {DIR}')
     elif cmd == 'export-missing':
-        code, size = sys.argv[2], int(sys.argv[3])
+        code, size = valid_code(sys.argv[2]), int(sys.argv[3])
         db = load_db(code)
         todo = [i for i, (k, _) in enumerate(en) if k not in db]
         for c in range(0, len(todo), size):
-            with open(f'{DIR}/{code}_missing_{c // size:02d}.txt', 'w', encoding='utf-8') as f:
+            with open(os.path.join(DIR, f'{code}_missing_{c // size:02d}.txt'), 'w', encoding='utf-8') as f:
                 for i in todo[c:c + size]:
                     f.write(f'{i}\t{en[i][0]}\t{json.dumps(en[i][1], ensure_ascii=False)}\n')
         print(f'{code}: {len(todo)} missing strings in {(len(todo) + size - 1) // size} chunk(s) -> {DIR}')
     elif cmd == 'import':
-        code, src = sys.argv[2], sys.argv[3]
-        db_path = f'{DIR}/{code}.json'
+        code, src = valid_code(sys.argv[2]), sys.argv[3]
+        db_path = os.path.join(DIR, f'{code}.json')
         db = load_db(code)
         errors, n = [], 0
-        for ln, line in enumerate(open(src, encoding='utf-8'), 1):
-            line = line.rstrip('\n')
-            if not line.strip():
-                continue
-            try:
-                parts = line.split('\t')
-                idx_s, val_s = parts[0], parts[-1]
-                idx, val = int(idx_s), json.loads(val_s)
-            except Exception as e:
-                errors.append(f'line {ln}: unreadable ({e}): {line[:80]}')
-                continue
-            if not (0 <= idx < len(en)):
-                errors.append(f'line {ln}: no string #{idx}')
-                continue
-            key, orig = en[idx]
-            if placeholders(val) != placeholders(orig):
-                errors.append(f'#{idx} {key}: placeholders {placeholders(val)} != {placeholders(orig)}')
-                continue
-            if tags(val) != tags(orig):
-                errors.append(f'#{idx} {key}: HTML tags differ')
-                continue
-            db[key] = val
-            n += 1
-        json.dump(db, open(db_path, 'w', encoding='utf-8'), ensure_ascii=False, indent=0)
+        with open(src, encoding='utf-8') as fh:
+            for ln, line in enumerate(fh, 1):
+                line = line.rstrip('\n')
+                if not line.strip():
+                    continue
+                try:
+                    parts = line.split('\t')
+                    idx_s, val_s = parts[0], parts[-1]
+                    idx, val = int(idx_s), json.loads(val_s)
+                except Exception as e:
+                    errors.append(f'line {ln}: unreadable ({e}): {line[:80]}')
+                    continue
+                if not isinstance(val, str):
+                    errors.append(f'line {ln}: translation value must be a JSON string')
+                    continue
+                if not (0 <= idx < len(en)):
+                    errors.append(f'line {ln}: no string #{idx}')
+                    continue
+                key, orig = en[idx]
+                if placeholders(val) != placeholders(orig):
+                    errors.append(f'#{idx} {key}: placeholders {placeholders(val)} != {placeholders(orig)}')
+                    continue
+                h_err = html_problems(orig, val)
+                if h_err:
+                    errors.append(f'#{idx} {key}: {h_err}')
+                    continue
+                db[key] = val
+                n += 1
+        with open(db_path, 'w', encoding='utf-8') as out_fh:
+            json.dump(db, out_fh, ensure_ascii=False, indent=0)
         print(f'{code}: imported {n}, rejected {len(errors)}, total {len(db)}/{len(en)}')
         for e in errors[:40]:
             print('  ' + e)
     elif cmd == 'status':
-        code = sys.argv[2]
+        code = valid_code(sys.argv[2])
         db = load_db(code)
         missing = [i for i, (k, _) in enumerate(en) if k not in db]
         print(f'{code}: {len(db)}/{len(en)} done, {len(missing)} missing')
         if missing:
             print('missing indexes (first 30):', missing[:30])
     elif cmd == 'build':
-        code, name = sys.argv[2], sys.argv[3]
+        code, name = valid_code(sys.argv[2]), sys.argv[3]
         db = load_db(code)
         lines = ['<?php', '/**',
                  f' * {name} translation strings — same keys as en.php.',
@@ -167,12 +245,17 @@ def main():
             if key in db:
                 lines.append(f'    {php_str(key)} => {php_str(db[key])},')
         lines.append('];')
-        path = f'{WEB}/lang/{code}.php'
-        open(path, 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
+        path = os.path.join(WEB, 'lang', f'{code}.php')
+        with open(path, 'w', encoding='utf-8') as out_fh:
+            out_fh.write('\n'.join(lines) + '\n')
         r = subprocess.run(['php', '-l', path], capture_output=True, text=True)
         print(r.stdout.strip(), f'({len(db)} strings)')
+        if r.returncode != 0:
+            print(r.stderr.strip(), file=sys.stderr)
+            sys.exit(1)
     else:
         sys.exit(__doc__)
 
 
-main()
+if __name__ == '__main__':
+    main()

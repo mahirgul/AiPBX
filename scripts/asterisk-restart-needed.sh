@@ -42,7 +42,8 @@ changed_paths="$(awk -F'\t' '
         sub(/^(conf\/asterisk|asterisk-config)\//, "", b);
         if (a == b) next;
     }
-    { print ($3 != "" ? $3 : $2) }
+    $3 != "" { print $2; print $3; next }
+    { print $2 }
 ' <<<"$status_lines")"
 conf="$(grep -E '^(conf/asterisk/|asterisk-config/)' <<<"$changed_paths" | grep -v -E '^(conf/asterisk/|asterisk-config/)pbx/' | head -3 | tr '\n' ' ')"
 if [[ -n "$conf" ]]; then

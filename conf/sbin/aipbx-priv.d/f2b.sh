@@ -59,6 +59,7 @@ sync_web_jail_ports() (
     port="$1"
     [[ "$port" =~ ^[0-9]{1,5}$ ]] || die "invalid web port"
     (( 10#$port >= 1 && 10#$port <= 65535 )) || die "web port outside the allowed range"
+    port=$((10#$port))
 
     umask 077
     [[ ! -L /run/aipbx-f2b-web-ports.lock ]] || die "unsafe lock path"

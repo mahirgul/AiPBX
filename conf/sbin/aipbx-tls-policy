@@ -228,9 +228,18 @@ def configure_web(
     return {'mode': mode, 'apache_path': str(apache_path), 'nginx_preread': nginx_managed}
 
 
-def configure_turns(mode, reload=True, coturn_conf=COTURN_CONF, tls13_supported=None):
+def _coturn_lock_path(lock_path=None):
+    if lock_path is not None:
+        return Path(lock_path)
+    if os.geteuid() == 0:
+        return Path('/run/aipbx-coturn-conf.lock')
+    return Path(tempfile.gettempdir()) / f'aipbx-coturn-conf-{os.getuid()}.lock'
+
+
+def configure_turns(mode, reload=True, coturn_conf=COTURN_CONF, tls13_supported=None, lock_path=None):
     if mode not in TURNS_MODES:
         raise ValueError(f'invalid TURNS TLS policy: {mode}')
+    coturn_conf = Path(coturn_conf)
     if not coturn_conf.exists() and not coturn_conf.is_symlink():
         if not which_bin('turnserver', ('/usr/bin/turnserver', '/usr/sbin/turnserver')):
             return {'mode': mode, 'applied': False, 'reason': 'coturn_not_installed'}
@@ -244,21 +253,30 @@ def configure_turns(mode, reload=True, coturn_conf=COTURN_CONF, tls13_supported=
                 'keeping TLS 1.2 + TLS 1.3 compatibility to avoid breaking WebRTC TURNS.'
             )
 
-    old_bytes = ensure_safe_file(coturn_conf, max_size=262144)
-    old_text = (old_bytes or b'').decode('utf-8', errors='strict')
-    new_bytes = render_turns(old_text, mode).encode('utf-8')
-    turn_gid = group_gid('turnserver')
+    resolved_lock = _coturn_lock_path(lock_path)
+    lock_fd = os.open(resolved_lock, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(lock_fd, 'rb') as lock:
+        info = os.fstat(lock.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_nlink != 1:
+            raise ValueError('unsafe coturn lock file')
+        os.fchmod(lock.fileno(), 0o600)
+        fcntl.flock(lock, fcntl.LOCK_EX)
 
-    if new_bytes != old_bytes:
-        atomic_write(coturn_conf, new_bytes, mode=0o640, gid=turn_gid)
-        if reload and service_active('coturn'):
-            try:
-                service_reload('coturn', 'restart')
-            except (subprocess.SubprocessError, OSError):
-                restore_file(coturn_conf, old_bytes, mode=0o640, gid=turn_gid)
-                subprocess.run([which_bin('systemctl', ('/usr/bin/systemctl',)), 'restart', 'coturn'],
-                               capture_output=True, timeout=60)
-                raise RuntimeError('coturn failed to restart with updated TLS policy; restored previous config') from None
+        old_bytes = ensure_safe_file(coturn_conf, max_size=262144)
+        old_text = (old_bytes or b'').decode('utf-8', errors='strict')
+        new_bytes = render_turns(old_text, mode).encode('utf-8')
+        turn_gid = group_gid('turnserver')
+
+        if new_bytes != old_bytes:
+            atomic_write(coturn_conf, new_bytes, mode=0o640, gid=turn_gid)
+            if reload and service_active('coturn'):
+                try:
+                    service_reload('coturn', 'restart')
+                except (subprocess.SubprocessError, OSError):
+                    restore_file(coturn_conf, old_bytes, mode=0o640, gid=turn_gid)
+                    subprocess.run([which_bin('systemctl', ('/usr/bin/systemctl',)), 'restart', 'coturn'],
+                                   capture_output=True, timeout=60)
+                    raise RuntimeError('coturn failed to restart with updated TLS policy; restored previous config') from None
 
     return {'mode': mode, 'applied': True, 'changed': new_bytes != old_bytes}
 
@@ -496,10 +514,11 @@ def probe_endpoint(host, port_raw, alpn='', env_file=ENV_FILE, timeout=5):
             'protocol': '', 'cipher': '', 'group': '', 'pq_negotiated': False,
             'error': 'openssl binary not found',
         }
+    probe_groups = HYBRID_GROUPS if openssl_capabilities().get('pq_kem_supported') else CLASSICAL_GROUPS
     cmd = [
         openssl_bin, 's_client',
         '-connect', f'{connect_host}:{port}',
-        '-groups', HYBRID_GROUPS,
+        '-groups', probe_groups,
     ]
     if sni:
         cmd.extend(['-servername', sni])

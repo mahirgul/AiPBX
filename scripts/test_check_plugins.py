@@ -285,14 +285,28 @@ class PluginValidatorTests(unittest.TestCase):
     def test_schema_sql_forbidden_sql_rejected(self):
         slug = "sample-plugin"
         manifest = valid_manifest(slug)
+        for label, sql in (
+            ("drop", "CREATE TABLE plg_data (id INT); DROP TABLE sys_users;"),
+            ("exec comment", "CREATE TABLE plg_data (id INT); /*!50000 DROP TABLE sys_users */;"),
+            ("ctas select", "CREATE TABLE plg_data AS SELECT * FROM sys_users;"),
+            ("data dir", "CREATE TABLE plg_data (id INT) DATA DIRECTORY = '/tmp';"),
+            ("pbx ref", "CREATE TABLE plg_data (id INT REFERENCES pbx_trunks(id));"),
+        ):
+            with self.subTest(label=label), TempPluginTree(slug, {"plugin.json": manifest, "schema.sql": sql}) as path:
+                v = PluginValidator(path, slug=slug, check_php_syntax=False)
+                self.assertFalse(v.validate(), f"Expected rejection for {label}")
+
+    def test_migrations_install_sql_is_validated(self):
+        slug = "sample-plugin"
+        manifest = valid_manifest(slug)
         files = {
             "plugin.json": manifest,
-            "schema.sql": "CREATE TABLE plg_data (id INT); DROP TABLE sys_users;",
+            "migrations/install.sql": "CREATE TABLE evil_table (id INT);",
         }
         with TempPluginTree(slug, files) as path:
             v = PluginValidator(path, slug=slug, check_php_syntax=False)
             self.assertFalse(v.validate())
-            self.assertTrue(any("forbidden SQL keyword" in e for e in v.errors))
+            self.assertTrue(any("migrations/install.sql" in e for e in v.errors))
 
     def test_valid_schema_sql_passes(self):
         slug = "sample-plugin"

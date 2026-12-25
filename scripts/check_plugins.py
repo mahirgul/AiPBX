@@ -85,8 +85,20 @@ FORBIDDEN_SERVICE_KEYS = {
 }
 
 FORBIDDEN_SQL_KEYWORDS = re.compile(
-    r"\b(DROP|TRUNCATE|ALTER|GRANT|REVOKE|INTO\s+OUTFILE|LOAD_FILE|sys_users|sys_settings|sys_api_tokens|sys_plugins)\b",
+    r"\b(DROP|TRUNCATE|ALTER|GRANT|REVOKE|INTO\s+OUTFILE|INTO\s+DUMPFILE|LOAD_FILE|"
+    r"SELECT|UNION|INSERT|REPLACE|LIKE|DATA\s+DIRECTORY|INDEX\s+DIRECTORY|"
+    r"REFERENCES|GENERATED|sys_[a-z0-9_]+|pbx_[a-z0-9_]+)\b",
     re.IGNORECASE,
+)
+CREATE_TABLE_STRICT_RE = re.compile(
+    r"^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?([a-zA-Z0-9_]+)`?\s*\(.+\)\s*"
+    r"(?:ENGINE\s*=\s*[A-Za-z0-9_]+)?(?:\s+DEFAULT\s+CHARSET\s*=\s*[A-Za-z0-9_]+)?"
+    r"(?:\s+COLLATE\s*=\s*[A-Za-z0-9_]+)?\Z",
+    re.IGNORECASE | re.DOTALL,
+)
+CREATE_TABLE_AS_RE = re.compile(
+    r"\)\s*AS\b|^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?[a-zA-Z0-9_]+`?\s+AS\b",
+    re.IGNORECASE | re.DOTALL,
 )
 
 SETTINGS_DIRECT_READ = re.compile(r"\$settings\s*\[\s*['\"]([a-zA-Z0-9_]+)['\"]\s*\]")
@@ -519,42 +531,131 @@ class PluginValidator:
                             f"{rel_path}: reads setting '{k}', but '{k}' is never declared in plugin.json settings_schema"
                         )
 
+    def _lex_sql_statements(self, raw_sql: str, rel_label: str) -> list[tuple[str, str]] | None:
+        """Mirror PluginSchemaValidator::parseAndValidate() lexer: reject /*! comments, track quotes."""
+        n = len(raw_sql)
+        i = 0
+        clean_buf: list[str] = []
+        unquoted_buf: list[str] = []
+        parts: list[tuple[str, str]] = []
+        while i < n:
+            ch = raw_sql[i]
+            if ch == "'":
+                clean_buf.append("'")
+                unquoted_buf.append("''")
+                i += 1
+                closed = False
+                while i < n:
+                    c = raw_sql[i]
+                    clean_buf.append(c)
+                    i += 1
+                    if c == "'":
+                        if i < n and raw_sql[i] == "'":
+                            clean_buf.append("'")
+                            i += 1
+                            continue
+                        closed = True
+                        break
+                if not closed:
+                    self.add_error(f"{rel_label} security violation: unterminated string literal")
+                    return None
+                continue
+            if ch == "`":
+                clean_buf.append("`")
+                unquoted_buf.append("`")
+                i += 1
+                closed = False
+                while i < n:
+                    c = raw_sql[i]
+                    clean_buf.append(c)
+                    unquoted_buf.append(c)
+                    i += 1
+                    if c == "`":
+                        if i < n and raw_sql[i] == "`":
+                            clean_buf.append("`")
+                            unquoted_buf.append("`")
+                            i += 1
+                            continue
+                        closed = True
+                        break
+                if not closed:
+                    self.add_error(f"{rel_label} security violation: unterminated identifier")
+                    return None
+                continue
+            if ch == "/" and i + 1 < n and raw_sql[i + 1] == "*":
+                if i + 2 < n and raw_sql[i + 2] == "!":
+                    self.add_error(f"{rel_label} security violation: executable SQL comments (/*! ... */) are not allowed")
+                    return None
+                end = raw_sql.find("*/", i + 2)
+                if end == -1:
+                    self.add_error(f"{rel_label} security violation: unterminated block comment")
+                    return None
+                clean_buf.append(" ")
+                unquoted_buf.append(" ")
+                i = end + 2
+                continue
+            if (ch == "-" and i + 1 < n and raw_sql[i + 1] == "-") or ch == "#":
+                nl = raw_sql.find("\n", i)
+                i = n if nl == -1 else nl
+                clean_buf.append(" ")
+                unquoted_buf.append(" ")
+                continue
+            if ch == ";":
+                c_trim = "".join(clean_buf).strip()
+                u_trim = "".join(unquoted_buf).strip()
+                if c_trim or u_trim:
+                    parts.append((c_trim, u_trim))
+                clean_buf.clear()
+                unquoted_buf.clear()
+                i += 1
+                continue
+            clean_buf.append(ch)
+            unquoted_buf.append(ch)
+            i += 1
+        c_trim = "".join(clean_buf).strip()
+        u_trim = "".join(unquoted_buf).strip()
+        if c_trim or u_trim:
+            parts.append((c_trim, u_trim))
+        return parts
+
     def _validate_database_schema(self) -> None:
-        """Enforce plg_* prefix and security rules on schema.sql."""
-        schema_file = os.path.join(self.plugin_dir, "schema.sql")
-        if not os.path.isfile(schema_file):
+        """Enforce plg_* prefix and security rules on schema.sql and migrations/install.sql."""
+        schema_candidates = [
+            ("schema.sql", os.path.join(self.plugin_dir, "schema.sql")),
+            ("migrations/install.sql", os.path.join(self.plugin_dir, "migrations", "install.sql")),
+        ]
+        present = [(lbl, p) for lbl, p in schema_candidates if os.path.isfile(p)]
+        if not present:
             return
-
-        try:
-            with open(schema_file, "r", encoding="utf-8", errors="replace") as f:
-                raw_sql = f.read()
-        except OSError as e:
-            self.add_error(f"Failed to read schema.sql: {e}")
-            return
-
-        # Strip comments
-        clean = re.sub(r"/\*.*?\*/", "", raw_sql, flags=re.DOTALL)
-        clean_lines = [line for line in clean.splitlines() if not line.strip().startswith("--")]
-        statements = [s.strip() for s in "\n".join(clean_lines).split(";") if s.strip()]
 
         created_tables: list[str] = []
-        for stmt in statements:
-            # Check for forbidden keywords
-            if FORBIDDEN_SQL_KEYWORDS.search(stmt):
-                self.add_error(f"schema.sql security violation: statement contains forbidden SQL keyword or core table reference")
+        for rel_label, schema_file in present:
+            try:
+                with open(schema_file, "r", encoding="utf-8", errors="replace") as f:
+                    raw_sql = f.read()
+            except OSError as e:
+                self.add_error(f"Failed to read {rel_label}: {e}")
                 continue
 
-            # Must be CREATE TABLE
-            m = re.match(r"^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?([a-zA-Z0-9_]+)`?", stmt, re.IGNORECASE)
-            if not m:
-                self.add_error(f"schema.sql violation: only 'CREATE TABLE [IF NOT EXISTS] plg_<name>' statements are allowed")
+            parts = self._lex_sql_statements(raw_sql, rel_label)
+            if parts is None:
                 continue
 
-            tbl_name = m.group(1).lower()
-            if not tbl_name.startswith("plg_"):
-                self.add_error(f"schema.sql security violation: table '{tbl_name}' must start with 'plg_' prefix")
-            else:
-                created_tables.append(tbl_name)
+            for stmt, unquoted in parts:
+                if FORBIDDEN_SQL_KEYWORDS.search(unquoted) or CREATE_TABLE_AS_RE.search(unquoted):
+                    self.add_error(f"{rel_label} security violation: statement contains forbidden SQL keyword or core table reference")
+                    continue
+
+                m = CREATE_TABLE_STRICT_RE.match(stmt)
+                if not m:
+                    self.add_error(f"{rel_label} violation: only 'CREATE TABLE [IF NOT EXISTS] plg_<name> (...)' statements are allowed")
+                    continue
+
+                tbl_name = m.group(1).lower()
+                if not re.fullmatch(r"plg_[a-z0-9_]{2,58}", tbl_name):
+                    self.add_error(f"{rel_label} security violation: table '{tbl_name}' must start with 'plg_' prefix")
+                else:
+                    created_tables.append(tbl_name)
 
         # Check declared tables in plugin.json
         declared_tables = self.manifest_data.get("tables")

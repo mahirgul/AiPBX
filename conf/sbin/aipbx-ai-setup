@@ -28,8 +28,10 @@ APP_DIR="$BASE/app"
 VENV="$BASE/venv"
 READY_MARK="$VENV/.aipbx-requirements"   # sha256 of requirements.txt; install.sh reads it
 DATA_DIR=/var/lib/aipbx-ai
-STATE_FILE="$DATA_DIR/runtime.json"
-LOG_FILE=/var/log/aipbx-ai-setup.log
+STATE_DIR=/var/lib/aipbx-system
+STATE_FILE="$STATE_DIR/ai-runtime.json"
+LEGACY_STATE_FILE="$DATA_DIR/runtime.json"
+LOG_FILE=/var/log/aipbx/ai-setup.log
 UNIT=aipbx-ai.service
 
 die() { echo "aipbx-ai-setup: $*" >&2; exit 64; }
@@ -44,15 +46,31 @@ case "$ACTION" in install|remove|status) ;; *) die "invalid action: $ACTION" ;; 
 if [[ "$ACTION" == status ]]; then
     running=0
     systemctl is-active --quiet aipbx-ai-setup.service && running=1
-    exec python3 - "$STATE_FILE" "$running" "$VENV" <<'PY'
-import json, os, sys
-path, running, venv = sys.argv[1], sys.argv[2] == "1", sys.argv[3]
-try:
-    with open(path) as f:
-        st = json.load(f)
-    if not isinstance(st, dict):
-        raise ValueError
-except (OSError, ValueError):
+    exec python3 -I - "$STATE_FILE" "$LEGACY_STATE_FILE" "$running" "$VENV" <<'PY'
+import json, os, stat, sys
+path, legacy_path, running, venv = sys.argv[1], sys.argv[2], sys.argv[3] == "1", sys.argv[4]
+st = None
+for cand in (path, legacy_path):
+    try:
+        fd = os.open(cand, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        continue
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > 65536:
+            continue
+        with os.fdopen(fd, 'r', encoding='utf-8') as f:
+            fd = -1
+            parsed = json.load(f)
+        if isinstance(parsed, dict):
+            st = parsed
+            break
+    except (OSError, ValueError):
+        pass
+    finally:
+        if fd != -1:
+            os.close(fd)
+if st is None:
     st = {"state": "installed" if os.path.exists(os.path.join(venv, ".aipbx-requirements")) else "absent",
           "step": "", "started": None, "finished": None, "error": None}
 if st.get("state") == "installing" and not running:
@@ -61,28 +79,31 @@ print(json.dumps(st, ensure_ascii=False))
 PY
 fi
 
-mkdir -p "$DATA_DIR"
-touch "$LOG_FILE"; chgrp www-data "$LOG_FILE" 2>/dev/null; chmod 640 "$LOG_FILE"
+/usr/local/sbin/aipbx-system-state prepare || die "could not prepare $STATE_DIR"
+/usr/local/sbin/aipbx-log-init ai-setup || die "could not prepare $LOG_FILE"
 
+(umask 077; [ ! -L /run/aipbx-ai-setup.lock ] && : >> /run/aipbx-ai-setup.lock && chmod 0600 /run/aipbx-ai-setup.lock) || die "unsafe lock path"
 exec 9>/run/aipbx-ai-setup.lock
 flock -n 9 || die "another aipbx-ai-setup is running"
 
 STARTED="$(date +%s)"
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" | tee -a "$LOG_FILE"; }
 
-# runtime STATE STEP [ERROR] — rewritten atomically, readable by the portal.
+# runtime STATE STEP [ERROR] — written atomically under root-owned /var/lib/aipbx-system.
 runtime() {
     local tmpf finished=""
     [[ "$1" == installing ]] || finished="$(date +%s)"
-    tmpf="$(mktemp "$DATA_DIR/.runtime.XXXXXX")" || return 1
-    python3 - "$1" "$2" "$STARTED" "$finished" "${3:-}" > "$tmpf" <<'PY'
+    tmpf="$(mktemp "$STATE_DIR/.ai-runtime.XXXXXX")" || return 1
+    python3 -I - "$1" "$2" "$STARTED" "$finished" "${3:-}" > "$tmpf" <<'PY'
 import json, sys
 state, step, started, finished, error = sys.argv[1:6]
 print(json.dumps({"state": state, "step": step, "started": int(started),
                   "finished": int(finished) if finished else None,
                   "error": error or None}, ensure_ascii=False))
 PY
-    chmod 644 "$tmpf"; mv -f "$tmpf" "$STATE_FILE"
+    chmod 644 "$tmpf"
+    [[ -L "$STATE_FILE" ]] && rm -f "$STATE_FILE"
+    mv -f "$tmpf" "$STATE_FILE"
 }
 
 FRESH_VENV=0
@@ -103,6 +124,8 @@ if [[ "$ACTION" == remove ]]; then
     runtime installing remove
     systemctl stop "$UNIT" >>"$LOG_FILE" 2>&1 || true
     rm -rf "$VENV" "$DATA_DIR/hf" "$DATA_DIR/cache" "$DATA_DIR/models"
+    rm -f "/etc/systemd/system/$UNIT.d/gpu.conf"
+    systemctl daemon-reload >>"$LOG_FILE" 2>&1 || true
     runtime absent ""
     systemctl enable "$UNIT" >>"$LOG_FILE" 2>&1 || true
     systemctl start "$UNIT" >>"$LOG_FILE" 2>&1 || true

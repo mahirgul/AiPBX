@@ -13,9 +13,16 @@ on:
   pull_request:
     paths:
       - 'install.sh'
+      - 'scripts/install/**'
       - 'scripts/test_install_watchdog.sh'
       - '.github/workflows/watchdog-selftest.yml'
   push:
+    branches: [ main, next ]
+    paths:
+      - 'install.sh'
+      - 'scripts/install/**'
+      - 'scripts/test_install_watchdog.sh'
+      - '.github/workflows/watchdog-selftest.yml'
     tags: [ 'v*' ]
   workflow_dispatch:
 

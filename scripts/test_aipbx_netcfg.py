@@ -34,7 +34,7 @@ class Checks(unittest.TestCase):
 
     def test_iface_name(self):
         self.assertTrue(nc.valid_iface('ens192'))
-        for bad in ['', 'a b', 'a;b', '../x', 'x' * 16]:
+        for bad in ['', 'lo', '-eth0', '.eth0', 'a..b', 'eth0\n', 'a b', 'a;b', '../x', 'x' * 16]:
             self.assertFalse(nc.valid_iface(bad), bad)
 
 
@@ -215,6 +215,35 @@ class RollbackAndConfirm(unittest.TestCase):
         self.assertIn(['ip', 'route', 'replace', 'default', 'via', '10.23.3.1', 'dev', 'eth0', 'table', '150'], calls)
         self.assertIn(['ip', 'rule', 'add', 'from', '10.23.3.70', 'table', '150'], calls)
         self.assertIn(['resolvectl', 'dns', 'eth0', '1.1.1.1', '8.8.8.8'], calls)
+
+    def test_live_restore_adds_onlink_for_point_to_point_gateway(self):
+        calls = []
+        snap = {
+            'iface': 'eth0',
+            'addresses': ['203.0.113.5/32'],
+            'routes': [{'dst': 'default', 'gateway': '203.0.113.1'}],
+            'table_routes': [{'dst': 'default', 'gateway': '203.0.113.1', 'flags': ['onlink']}],
+            'rules': [],
+            'dns': [],
+        }
+        with patch.object(nc, 'run', side_effect=lambda cmd, check=True: calls.append(cmd) or SimpleNamespace(returncode=0, stdout='', stderr='')), \
+             patch.object(nc, 'table_of', return_value=150), \
+             patch.object(nc.shutil, 'which', return_value=None):
+            nc.live_restore(snap)
+        self.assertIn(['ip', 'route', 'replace', 'default', 'via', '203.0.113.1', 'dev', 'eth0', 'onlink'], calls)
+        self.assertIn(['ip', 'route', 'replace', 'default', 'via', '203.0.113.1', 'dev', 'eth0', 'onlink', 'table', '150'], calls)
+
+    def test_do_revert_dispatches_on_backend_without_running_netplan_for_nm(self):
+        with tempfile.TemporaryDirectory() as temp:
+            state_file = temp + '/state.json'
+            with patch.object(nc, 'STATE_DIR', temp), \
+                 patch.object(nc, 'STATE', state_file), \
+                 patch.object(nc, 'BACKUP', temp + '/backup'), \
+                 patch.object(nc, 'run') as mock_run:
+                nc.save_state({'state': 'pending', 'backend': 'nm', 'iface': 'eth0', 'old_ip': '10.0.0.5'})
+                nc.cmd_do_revert([])
+                mock_run.assert_not_called()
+                self.assertEqual(nc.load_state()['state'], 'reverted')
 
     def test_cmd_confirm_runs_synchronously_and_marks_confirmed(self):
         with tempfile.TemporaryDirectory() as temp:

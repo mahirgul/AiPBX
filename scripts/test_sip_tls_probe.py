@@ -304,6 +304,19 @@ class NameMatchTests(unittest.TestCase):
     def test_ip_certificate(self) -> None:
         self.assertTrue(probe._name_matches("192.0.2.10", ["192.0.2.10"]))
         self.assertFalse(probe._name_matches("192.0.2.11", ["192.0.2.10"]))
+        self.assertTrue(probe._name_matches("2001:0db8::1", ["2001:db8::1"]))
+        self.assertFalse(probe._name_matches("2001:db8::2", ["2001:db8::1"]))
+
+    def test_digest_algorithms_keep_canonical_wire_tokens_and_reject_unknown(self) -> None:
+        _, _, _, _, algo256 = probe.digest_response(
+            "REGISTER", "sip:pbx", "1001", "pw", {"realm": "r", "nonce": "n", "algorithm": "SHA-256"})
+        self.assertEqual(algo256, "SHA-256")
+        _, _, _, _, algo512 = probe.digest_response(
+            "REGISTER", "sip:pbx", "1001", "pw", {"realm": "r", "nonce": "n", "algorithm": "SHA-512-256"})
+        self.assertEqual(algo512, "SHA-512-256")
+        with self.assertRaises(probe.StepError):
+            probe.digest_response(
+                "REGISTER", "sip:pbx", "1001", "pw", {"realm": "r", "nonce": "n", "algorithm": "UNKNOWN-ALGO"})
 
 
 if __name__ == "__main__":

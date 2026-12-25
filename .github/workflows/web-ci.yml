@@ -16,10 +16,16 @@ on:
       - 'engine/**'
       - 'plugins/**'
       - 'conf/sbin/**'
+      - 'conf/systemd/**'
       - 'conf/asterisk/cli_permissions.conf'
+      - 'install.sh'
+      - 'scripts/install/**'
       - 'scripts/check_plugins.py'
       - 'scripts/i18n.py'
       - 'scripts/sync_wiki.py'
+      - 'scripts/sip_tls_probe.py'
+      - 'scripts/ws_sip_probe.py'
+      - 'scripts/asterisk-restart-needed.sh'
       - 'scripts/test_*.py'
       - '.github/workflows/web-ci.yml'
   pull_request:
@@ -31,10 +37,16 @@ on:
       - 'engine/**'
       - 'plugins/**'
       - 'conf/sbin/**'
+      - 'conf/systemd/**'
       - 'conf/asterisk/cli_permissions.conf'
+      - 'install.sh'
+      - 'scripts/install/**'
       - 'scripts/check_plugins.py'
       - 'scripts/i18n.py'
       - 'scripts/sync_wiki.py'
+      - 'scripts/sip_tls_probe.py'
+      - 'scripts/ws_sip_probe.py'
+      - 'scripts/asterisk-restart-needed.sh'
       - 'scripts/test_*.py'
       - '.github/workflows/web-ci.yml'
   workflow_dispatch:
@@ -102,7 +114,9 @@ jobs:
         run: composer audit --locked --no-dev
 
       - name: JavaScript syntax
-        run: find assets/js -name '*.js' -not -name '*.min.js' -print0 | xargs -0 -n1 node --check
+        run: |
+          find assets/js -name '*.js' -not -name '*.min.js' -print0 | xargs -0 -n1 node --check
+          node --check widget.js
 
       - name: JavaScript unit tests (node --test, no npm packages)
         run: node --test tests/js/*.test.mjs
@@ -110,8 +124,11 @@ jobs:
       - name: Language files (tr/en keys)
         run: php bin/lint_lang.php
 
-      - name: Translations (keys, placeholders, HTML tags against English)
+      - name: Translations (keys, placeholders, HTML tags & attributes against English)
         run: python3 ../scripts/i18n.py check
+
+      - name: Validate bundled plugins (manifest, SQL schema & PHP syntax)
+        run: python3 ../scripts/check_plugins.py
 
       - name: PHPStan
         run: php -d memory_limit=2G vendor/bin/phpstan analyse --no-progress --error-format=github
@@ -219,7 +236,7 @@ jobs:
         run: go test -race ./...
       - name: Go dependency advisories
         run: |
-          go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+          go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
       - name: Static build (CGO off — also runs on older glibc, e.g. Rocky 8)
         run: CGO_ENABLED=0 go build -o /dev/null .
 
@@ -273,23 +290,28 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - name: Plugin checker unit tests
-        run: python3 scripts/test_check_plugins.py
-      - name: VPN helper tests
-        run: python3 scripts/test_aipbx_vpn.py && python3 scripts/test_aipbx_netcfg.py && python3 scripts/test_aipbx_diag.py
-      - name: Trusted proxy policy security tests
-        run: python3 scripts/test_proxy_https.py
-      - name: Root log path security tests
-        run: python3 scripts/test_log_paths.py && python3 scripts/test_system_state.py
-      - name: Privilege isolation security tests (P1.3 / P1.4)
-        run: python3 scripts/test_privilege_isolation.py
-      - name: TLS policy & PQC unit tests
-        run: python3 scripts/test_tls_policy.py
-      - name: Plugin isolation security tests
-        run: python3 scripts/test_plugin_isolation.py
-      - name: High availability helper tests
-        run: python3 scripts/test_aipbx_ha.py
-      - name: Documentation & Wiki sync tests
-        run: python3 scripts/test_sync_wiki.py
+      - name: Helper, security, probe & i18n unit tests (all scripts/test_*.py)
+        run: |
+          for t in scripts/test_*.py; do
+            echo "=== $t ==="
+            python3 "$t"
+          done
+      - name: ShellCheck on privileged helpers & scripts
+        run: |
+          shellcheck -S warning \
+            conf/sbin/aipbx-priv \
+            conf/sbin/aipbx-priv.d/*.sh \
+            conf/sbin/aipbx-backup \
+            conf/sbin/aipbx-restore \
+            conf/sbin/aipbx-cert \
+            conf/sbin/aipbx-update \
+            conf/sbin/aipbx-auto-update \
+            conf/sbin/aipbx-readdress \
+            conf/sbin/aipbx-selftest \
+            scripts/asterisk-restart-needed.sh \
+            scripts/release.sh \
+            scripts/pre_release_check.sh \
+            scripts/test_install_watchdog.sh \
+            scripts/test_upgrade_path.sh
       - name: Validate catalog plugins
         run: python3 scripts/check_plugins.py --no-php-lint

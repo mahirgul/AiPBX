@@ -44,7 +44,7 @@ priv_postfix() {
                 src="$tmpdir/input"
                 dd of="$src" bs=4097 count=1 iflag=fullblock status=none || die "credential input failed"
                 [ "$(stat -c %s "$src")" -gt 0 ] && [ "$(stat -c %s "$src")" -le 4096 ] || die "invalid credential size"
-                ! tr -d '\n' < "$src" | LC_ALL=C grep -q '[[:cntrl:]]' || die "control characters in credentials"
+                ! tr -d '\n' < "$src" | LC_ALL=C grep -qa '[[:cntrl:]]' || die "control characters in credentials"
                 lines="$(grep -cve '^[[:space:]]*$' "$src" || true)"
                 [ "$lines" -eq 1 ] || die "expected a single relay entry"
                 line="$(grep -m1 -ve '^[[:space:]]*$' "$src")"

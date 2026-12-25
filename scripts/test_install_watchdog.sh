@@ -179,9 +179,16 @@ status_is() {
 # means something else on macOS, and matching on text would also match this
 # script's own arguments.
 gone() {
-    local pid="$1" what="$2"
+    local pid="$1" what="$2" state=""
     if [ -z "$pid" ]; then bad "$what: the case never reported a pid"; return; fi
     if kill -0 "$pid" 2>/dev/null; then
+        # In container/sandbox PID namespaces PID 1 may not reap an already-dead
+        # zombie child immediately; a Z-state process has already terminated.
+        state="$(ps -o stat= -p "$pid" 2>/dev/null | tr -d '[:space:]')"
+        if [[ "$state" == Z* ]]; then
+            pass "$what (pid $pid) is gone (zombie awaiting init reap)"
+            return
+        fi
         bad "$what (pid $pid) is still running"
         kill -9 "$pid" 2>/dev/null   # do not leak it into the next case
     else

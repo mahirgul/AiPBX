@@ -31,9 +31,9 @@ PACKAGE_UNIT = 'tailscaled.service'
 INSTALL_UNIT = 'aipbx-ts-install'
 MAX_PEERS_SHOWN = 250
 
-RE_KEY = re.compile(r'^[A-Za-z0-9_-]{16,256}$')
-RE_HOSTNAME = re.compile(r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$')
-RE_URL = re.compile(r'^(https?)://([^/:@?#\s]+)(?::([0-9]{1,5}))?/?$')
+RE_KEY = re.compile(r'^[A-Za-z0-9_-]{16,256}\Z')
+RE_HOSTNAME = re.compile(r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z')
+RE_URL = re.compile(r'^(https)://([^/:@?#\s]+)(?::([0-9]{1,5}))?/?\Z')
 
 # What an admin console or an earlier run may have changed goes back to these: the name
 # servers, routes and firewall of the PBX stay its own.
@@ -121,6 +121,14 @@ def wait_socket(priv_fn, seconds=15):
 
 # ------------------------------------------------------------------ anti-spoofing
 
+def _ipv6_enabled():
+    try:
+        with open('/proc/sys/net/ipv6/conf/all/disable_ipv6') as f:
+            return f.read().strip() != '1'
+    except OSError:
+        return False
+
+
 def guard(on):
     """With --netfilter-mode=off Tailscale does not drop packets that claim a tailnet
     address on another card, so we do. Before connection tracking, in a chain of our own."""
@@ -137,8 +145,8 @@ def guard(on):
                   and ipt('-I', 'PREROUTING', '-j', CHAIN))
             if not ok:
                 print(f'{cmd}: could not protect {net} against spoofing', file=sys.stderr)
-                if cmd == 'iptables':
-                    raise Refused('The firewall rule for tailnet addresses could not be set.')
+                if cmd == 'iptables' or _ipv6_enabled():
+                    raise Refused(f'The firewall rule for tailnet addresses ({cmd}) could not be set.')
 
 
 def supervise(priv_fn):
@@ -225,7 +233,7 @@ def apt_source(os_release):
     values = dict(line.split('=', 1) for line in os_release.splitlines() if '=' in line)
     distro = values.get('ID', '').strip('"')
     codename = values.get('VERSION_CODENAME', '').strip('"')
-    if distro not in ('ubuntu', 'debian') or not re.match(r'^[a-z]{3,20}$', codename):
+    if distro not in ('ubuntu', 'debian') or not re.match(r'^[a-z]{3,20}\Z', codename):
         raise Refused('Tailscale packages are only set up on Ubuntu and Debian.')
     base = f'https://pkgs.tailscale.com/stable/{distro}'
     return (f'{base}/{codename}.noarmor.gpg',

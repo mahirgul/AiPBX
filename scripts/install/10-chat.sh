@@ -6,7 +6,7 @@ step "10. Building Chat Service"
 
 if [[ -f "$INSTALL_DIR/chat/main.go" ]]; then
     info "Building chat service..."
-    cd "$INSTALL_DIR/chat"
+    cd "$INSTALL_DIR/chat" || error "Could not enter $INSTALL_DIR/chat"
     # -buildvcs=false: when the install dir belongs to another user (dev
     # installs such as /home/pbx), git refuses the repo as "dubious ownership"
     # and VCS stamping would fail the whole build.

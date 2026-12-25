@@ -18,6 +18,7 @@ The portal reaches this only through `aipbx-priv vpn ...`. It runs as root, so:
    and is refused on a server that already has a Tailscale.
 """
 
+import copy
 import fcntl
 import ipaddress
 import json
@@ -26,6 +27,7 @@ import re
 import secrets
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -70,6 +72,7 @@ from profiles import (  # noqa: E402
     RE_ID,
     RE_INT,
     RE_NAME,
+    RE_PEER_CN,
     RE_PEM_BLOCK,
     RE_WG_KEY,
     RE_X509,
@@ -83,6 +86,7 @@ from profiles import (  # noqa: E402
     parse_wg_profile,
     valid_host,
     valid_name,
+    valid_peer_cn,
     valid_port,
     valid_v4_net,
     wg_routes_from_profile,
@@ -357,6 +361,37 @@ def write_if_changed(path, text):
     return True
 
 
+def reconcile_ovpn_peers(state):
+    """Ensure ovpn/ccd and peer cert/key files match state.json; revoke & kick any orphaned CNs."""
+    server = state['server']
+    net = ipaddress.IPv4Network(server['net'])
+    ccd_dir = priv('ovpn', 'ccd')
+    os.makedirs(ccd_dir, mode=0o700, exist_ok=True)
+    active_cns = set()
+    for peer in server['peers']['ovpn']:
+        cn = valid_peer_cn(peer.get('cn', ''))
+        ip = str(ipaddress.IPv4Address(str(peer.get('ip', ''))))
+        active_cns.add(cn)
+        write_if_changed(os.path.join(ccd_dir, cn), f'ifconfig-push {ip} {net.netmask}\n')
+    server_running = is_active('server')
+    for entry in os.listdir(ccd_dir):
+        if entry not in active_cns:
+            path = os.path.join(ccd_dir, entry)
+            if os.path.isfile(path) or os.path.islink(path):
+                os.unlink(path)
+            if server_running and RE_PEER_CN.fullmatch(entry) and '..' not in entry:
+                ovpn_kick(entry)
+    ovpn_dir = priv('ovpn')
+    if os.path.isdir(ovpn_dir):
+        for entry in os.listdir(ovpn_dir):
+            if entry.startswith('peer-') and (entry.endswith('.crt') or entry.endswith('.key')):
+                stem = entry[:-4]
+                if stem not in active_cns:
+                    path = os.path.join(ovpn_dir, entry)
+                    if os.path.isfile(path) or os.path.islink(path):
+                        os.unlink(path)
+
+
 def apply_server(state):
     server = state['server']
     if server['type'] == 'off':
@@ -369,6 +404,7 @@ def apply_server(state):
         return
     if server['type'] == 'ovpn':
         ovpn_ensure_pki()
+        reconcile_ovpn_peers(state)
     conf, port = render_server(state)
     changed = write_if_changed(priv('run', 'server.conf'), conf)
     meta_changed = write_if_changed(priv('run', 'server.meta'), json.dumps([server['type'], server['net']]))
@@ -568,9 +604,14 @@ def cmd_server_set(args):
     if kind not in ('off', 'wg', 'ovpn'):
         raise Refused('Choose WireGuard, OpenVPN or off.')
     if kind == 'off':
+        prev_state = copy.deepcopy(state)
         server['type'] = 'off'
-        apply_server(state)
         save_state(state)
+        try:
+            apply_server(state)
+        except BaseException:
+            save_state(prev_state)
+            raise
         return
     c = caps()
     if not c['wg' if kind == 'wg' else 'ovpn']:
@@ -592,12 +633,17 @@ def cmd_server_set(args):
     endpoint = valid_host(a.get('endpoint', ''))
     check_port_free(port, proto, state)
     before = dict(server)
+    prev_state = copy.deepcopy(state)
     server.update({'type': kind, 'port': port, 'proto': proto, 'net': str(net), 'endpoint': endpoint})
-    if before.get('type') not in ('off', kind):
-        # Switching type: the other program's interface goes first, under the same name.
-        stop_unit('server')
-    apply_server(state)
     save_state(state)
+    try:
+        if before.get('type') not in ('off', kind):
+            # Switching type: the other program's interface goes first, under the same name.
+            stop_unit('server')
+        apply_server(state)
+    except BaseException:
+        save_state(prev_state)
+        raise
 
 
 def free_ip(server, kind):
@@ -623,23 +669,37 @@ def cmd_peer_add(args):
         raise Refused('Too many devices.')
     if any(p['name'].lower() == name.lower() for p in peers):
         raise Refused(f'A device named {name} is already there.')
+    prev_state = copy.deepcopy(state)
     ident = next_id(state)
     peer = {'id': ident, 'name': name, 'ip': free_ip(server, kind)}
-    if kind == 'wg':
-        private, public = wg_keypair()
-        write_private(priv('wg', f'peer-{ident}.key'), private + '\n')
-        peer['public'] = public
-        peer['psk'] = run(['wg', 'genpsk'])
-    else:
-        ovpn_ensure_pki()
-        # Unique for every device, so a new device under an old name never fits an old certificate.
-        peer['cn'] = f'peer-{ident}-{secrets.token_hex(6)}'
-        ovpn_issue(peer['cn'])
-        mask = ipaddress.IPv4Network(server['net']).netmask
-        write_private(priv('ovpn', 'ccd', peer['cn']), f'ifconfig-push {peer["ip"]} {mask}\n')
-    peers.append(peer)
-    apply_server(state)
-    save_state(state)
+    created_files = []
+    try:
+        if kind == 'wg':
+            private, public = wg_keypair()
+            key_path = priv('wg', f'peer-{ident}.key')
+            write_private(key_path, private + '\n')
+            created_files.append(key_path)
+            peer['public'] = public
+            peer['psk'] = run(['wg', 'genpsk'])
+        else:
+            ovpn_ensure_pki()
+            # Unique for every device, so a new device under an old name never fits an old certificate.
+            peer['cn'] = f'peer-{ident}-{secrets.token_hex(6)}'
+            ovpn_issue(peer['cn'])
+            created_files.extend([priv('ovpn', peer['cn'] + '.crt'), priv('ovpn', peer['cn'] + '.key')])
+            mask = ipaddress.IPv4Network(server['net']).netmask
+            ccd_path = priv('ovpn', 'ccd', peer['cn'])
+            write_private(ccd_path, f'ifconfig-push {peer["ip"]} {mask}\n')
+            created_files.append(ccd_path)
+        peers.append(peer)
+        save_state(state)
+        apply_server(state)
+    except BaseException:
+        save_state(prev_state)
+        for path in created_files:
+            if os.path.exists(path):
+                os.unlink(path)
+        raise
     print(ident)
 
 
@@ -660,19 +720,26 @@ def ovpn_kick(cn):
 def cmd_peer_del(args):
     a = parse_args(args, {'id'})
     state = load_state()
+    prev_state = copy.deepcopy(state)
     kind = state['server']['type']
     peer = find_peer(state, a.get('id', ''))
+    if kind == 'ovpn':
+        cn = valid_peer_cn(peer.get('cn', ''))
     state['server']['peers'][kind].remove(peer)
-    if kind == 'wg':
-        if os.path.exists(priv('wg', f'peer-{peer["id"]}.key')):
-            os.unlink(priv('wg', f'peer-{peer["id"]}.key'))
-    else:
-        for f in (priv('ovpn', 'ccd', peer['cn']), priv('ovpn', peer['cn'] + '.crt'), priv('ovpn', peer['cn'] + '.key')):
-            if os.path.exists(f):
-                os.unlink(f)
-        ovpn_kick(peer['cn'])
-    apply_server(state)
     save_state(state)
+    try:
+        if kind == 'wg':
+            if os.path.exists(priv('wg', f'peer-{peer["id"]}.key')):
+                os.unlink(priv('wg', f'peer-{peer["id"]}.key'))
+        else:
+            for f in (priv('ovpn', 'ccd', cn), priv('ovpn', cn + '.crt'), priv('ovpn', cn + '.key')):
+                if os.path.exists(f):
+                    os.unlink(f)
+            ovpn_kick(cn)
+        apply_server(state)
+    except BaseException:
+        save_state(prev_state)
+        raise
 
 
 def cmd_peer_profile(args):
@@ -810,10 +877,16 @@ def cmd_tunnel_add(args):
             if not RE_CREDENTIAL.match(user) or not RE_CREDENTIAL.match(password):
                 raise Refused('This profile needs a username and a password.')
             t['username'], t['password'] = user, password
+    prev_state = copy.deepcopy(state)
     t.update({'id': next_id(state), 'profile': profile, 'routes': routes, 'ignored': sorted(set(ignored))})
     state['tunnels'].append(t)
-    apply_tunnel(t)
     save_state(state)
+    try:
+        apply_tunnel(t)
+    except BaseException:
+        save_state(prev_state)
+        remove_tunnel_files(t)
+        raise
     print(t['id'])
 
 
@@ -826,6 +899,7 @@ def valid_tunnel_id(v):
 def cmd_tunnel_set(args):
     a = parse_args(args, {'id', 'enabled', 'routes', 'manage'})
     state = load_state()
+    prev_state = copy.deepcopy(state)
     t = tunnel_of(state, valid_tunnel_id(a.get('id', '')))
     if 'routes' in a:
         routes = valid_routes(a['routes'], state, skip_tunnel=t['id'])
@@ -844,8 +918,12 @@ def cmd_tunnel_set(args):
         t['enabled'] = a['enabled'] == '1'
     if 'manage' in a:
         t['manage'] = a['manage'] == '1'
-    apply_tunnel(t)
     save_state(state)
+    try:
+        apply_tunnel(t)
+    except BaseException:
+        save_state(prev_state)
+        raise
 
 
 def cmd_tunnel_del(args):
@@ -918,7 +996,9 @@ def cmd_ts_connect(args):
         if done.returncode:
             raise Refused('Tailscale: ' + (done.stderr or done.stdout).replace(key, '***').strip()[-300:])
         # Set by hand, or the tailnet's own default applies: updates are apt's job.
-        _ts.client(priv, 'set', '--auto-update=false')
+        auto_upd = _ts.client(priv, 'set', '--auto-update=false')
+        if auto_upd.returncode:
+            raise Refused('Tailscale: could not disable auto-update: ' + (auto_upd.stderr or auto_upd.stdout).strip()[-200:])
     except BaseException as e:
         state['tailscale'] = before
         if before is None:
@@ -1024,7 +1104,12 @@ def main():
     cmd = sys.argv[1]
     ensure_dirs()
     if cmd in LOCKED:
-        lock = open(priv('run', '.lock'), 'w')
+        lock_fd = os.open(priv('run', '.lock'), os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        lock = os.fdopen(lock_fd, 'rb')
+        st = os.fstat(lock.fileno())
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.geteuid() or st.st_nlink != 1:
+            raise Refused('Unsafe VPN lock file.')
+        os.fchmod(lock.fileno(), 0o600)
         fcntl.flock(lock, fcntl.LOCK_EX)
     COMMANDS[cmd](sys.argv[2:])
 

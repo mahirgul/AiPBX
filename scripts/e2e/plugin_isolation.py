@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import pwd
 import shutil
 import subprocess
 
@@ -57,10 +58,13 @@ def main() -> None:
         SECRET_CANARY.chmod(0o600)
         created_canary = True
 
+    www = pwd.getpwnam('www-data')
+    www_uid, www_gid = www.pw_uid, www.pw_gid
+
     try:
         shutil.rmtree(PLUGIN_DIR, ignore_errors=True)
         PLUGIN_DIR.mkdir(mode=0o750, parents=True, exist_ok=True)
-        os.chown(PLUGIN_DIR, 33, 33)
+        os.chown(PLUGIN_DIR, www_uid, www_gid)
 
         manifest = {
             'slug': SLUG,
@@ -120,8 +124,8 @@ return [
 """,
             encoding='utf-8',
         )
-        os.chown(PLUGIN_DIR / 'plugin.json', 33, 33)
-        os.chown(PLUGIN_DIR / 'service.php', 33, 33)
+        os.chown(PLUGIN_DIR / 'plugin.json', www_uid, www_gid)
+        os.chown(PLUGIN_DIR / 'service.php', www_uid, www_gid)
 
         en = run([PRIV, 'plugin-unit', 'enable', SLUG])
         check(en.returncode == 0, f'aipbx-priv plugin-unit enable {SLUG} succeeds ({en.stderr.strip()})')
@@ -161,10 +165,10 @@ return [
 
         # Verify Apache front-end proxy path (TLS terminated by nginx/apache)
         pub_res = run(['curl', '-sk', '-o', '-', '-w', '\n%{http_code}', f'https://127.0.0.1/api/plugins/{SLUG}/healthz'])
-        if pub_res.returncode == 0:
-            pub_parts = pub_res.stdout.rsplit('\n', 1)
-            pub_code = int(pub_parts[1]) if len(pub_parts) == 2 and pub_parts[1].isdigit() else 0
-            check(pub_code == 200, f'public_http proxy /api/plugins/{SLUG}/healthz returns HTTP 200')
+        check(pub_res.returncode == 0, f'public_http proxy curl succeeded ({pub_res.stderr.strip()})')
+        pub_parts = pub_res.stdout.rsplit('\n', 1)
+        pub_code = int(pub_parts[1]) if len(pub_parts) == 2 and pub_parts[1].isdigit() else 0
+        check(pub_code == 200, f'public_http proxy /api/plugins/{SLUG}/healthz returns HTTP 200 (got {pub_code})')
     finally:
         rm_res = run([PRIV, 'plugin-unit', 'remove', SLUG])
         shutil.rmtree(PLUGIN_DIR, ignore_errors=True)

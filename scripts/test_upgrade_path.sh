@@ -8,15 +8,17 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-DBDIR="/tmp/aipbx-upgrade-test-db-$$"
-PHPINI="/tmp/aipbx-upgrade-php-ini-$$"
-PHPSESS="/tmp/aipbx-upgrade-php-sess-$$"
+WORKDIR="$(mktemp -d)"
+chmod 700 "$WORKDIR"
+DBDIR="$WORKDIR/db"
+PHPINI="$WORKDIR/php-ini"
+PHPSESS="$WORKDIR/php-sess"
 PORT=13307
 ENVFILE="$ROOT/web/tests/.env.test"
 ENVBAK=""
 
 if [ -f "$ENVFILE" ]; then
-    ENVBAK="/tmp/aipbx-upgrade-env-$$.bak"
+    ENVBAK="$WORKDIR/env.bak"
     cp "$ENVFILE" "$ENVBAK"
 fi
 
@@ -26,12 +28,12 @@ cleanup() {
         kill "$DBPID" 2>/dev/null || true
         wait "$DBPID" 2>/dev/null || true
     fi
-    rm -rf "$DBDIR" "$PHPINI" "$PHPSESS"
     if [ -n "$ENVBAK" ] && [ -f "$ENVBAK" ]; then
         mv "$ENVBAK" "$ENVFILE"
     else
         rm -f "$ENVFILE"
     fi
+    rm -rf "$WORKDIR"
 }
 trap cleanup EXIT
 
@@ -67,7 +69,12 @@ DB_PASS=aipbx_test
 EOF
 
 export DB_HOST=127.0.0.1 DB_PORT="$PORT" DB_NAME=asterisk_test DB_USER=aipbx_test DB_PASS=aipbx_test
-export PHP_INI_SCAN_DIR="/etc/php/8.5/cli/conf.d:$PHPINI"
+PHP_SYS_SCAN_DIR="$(php --ini 2>/dev/null | sed -n 's/^Scan for additional \.ini files in: *//p' | head -n 1)"
+if [ -n "$PHP_SYS_SCAN_DIR" ] && [ "$PHP_SYS_SCAN_DIR" != "(none)" ] && [ -d "$PHP_SYS_SCAN_DIR" ]; then
+    export PHP_INI_SCAN_DIR="${PHP_SYS_SCAN_DIR}:${PHPINI}"
+else
+    export PHP_INI_SCAN_DIR="${PHPINI}"
+fi
 
 cd "$ROOT/web"
 
