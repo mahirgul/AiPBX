@@ -5,8 +5,8 @@ declare(strict_types=1);
  * Plugin-agnostic External Inbox coordinator for mobile clients (L2).
  *
  * Discovers enabled plugins that expose both `user/visible.php` (via
- * PluginManager::userPageDir) and `user/mobile_inbox.php` (declared with
- * `hooks.mobile_inbox: true`), aggregates their normalized threads, and routes
+ * PluginManager::userPageDir) and `user/mobile_inbox.php` (under
+ * `hooks.user_page`), aggregates their normalized threads, and routes
  * thread/send/attachment/action/templates calls without coupling AiPBX core to
  * any provider-specific database tables or APIs.
  */
@@ -32,7 +32,7 @@ final class MobileExternalInboxService
                 continue;
             }
             $hooks = is_array($plugin['hooks'] ?? null) ? $plugin['hooks'] : [];
-            if (empty($hooks['mobile_inbox'])) {
+            if (empty($hooks['user_page'])) {
                 continue;
             }
             $dir = PluginManager::userPageDir($slug, $user);
@@ -120,7 +120,7 @@ final class MobileExternalInboxService
         }
         $plugin = class_exists('PluginManager') ? PluginManager::getPlugin($channel) : null;
         $hooks = is_array($plugin['hooks'] ?? null) ? $plugin['hooks'] : [];
-        if (!$plugin || empty($plugin['enabled']) || empty($hooks['mobile_inbox'])) {
+        if (!$plugin || empty($plugin['enabled']) || empty($hooks['user_page'])) {
             return ['status' => 404, 'payload' => ['success' => false, 'error' => 'Channel is not available.']];
         }
         $dir = PluginManager::userPageDir($channel, $user);
