@@ -17,26 +17,37 @@ if (empty($file)) {
     die('Invalid file');
 }
 
+$customBase = realpath(SOUNDS_CUSTOM_DIR);
+$fallbackBase = realpath(dirname(__DIR__, 2) . '/sounds/custom');
+
 $path = SOUNDS_CUSTOM_DIR . "/$file.wav";
-if (!file_exists($path)) {
-    $fallback = dirname(__DIR__, 2) . "/sounds/custom/$file.wav";
-    if (file_exists($fallback)) {
-        if (!is_dir(SOUNDS_CUSTOM_DIR)) {
-            @mkdir(SOUNDS_CUSTOM_DIR, 0755, true);
-        }
-        @copy($fallback, $path);
-        $path = file_exists($path) ? $path : $fallback;
-    } else {
-        http_response_code(404);
-        die('Sound file not found');
+$resolved = null;
+if (is_file($path) && !is_link($path) && $customBase !== false) {
+    $real = realpath($path);
+    if ($real !== false && str_starts_with($real, $customBase . '/')) {
+        $resolved = $real;
     }
+}
+if ($resolved === null && $fallbackBase !== false) {
+    $fallback = $fallbackBase . "/$file.wav";
+    if (is_file($fallback) && !is_link($fallback)) {
+        $real = realpath($fallback);
+        if ($real !== false && str_starts_with($real, $fallbackBase . '/')) {
+            $resolved = $real;
+        }
+    }
+}
+if ($resolved === null) {
+    http_response_code(404);
+    die('Sound file not found');
 }
 
 if (isset($_GET['download']) && $_GET['download'] == 1) {
     header('Content-Disposition: attachment; filename="' . $file . '.wav"');
 }
 
+header('X-Content-Type-Options: nosniff');
 header('Content-Type: audio/wav');
-header('Content-Length: ' . filesize($path));
-readfile($path);
+header('Content-Length: ' . filesize($resolved));
+readfile($resolved);
 exit;

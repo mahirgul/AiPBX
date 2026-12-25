@@ -114,41 +114,34 @@ if ($action === 'pickup_call') {
         exit;
     }
 
-    // Queue membership check: so a regular cc_agent cannot take a call from a
-    // queue they do not belong to by seeing it in the list and guessing/copying
-    // the channel name, the queue the target channel is really waiting in is
-    // found from the "queue show" output and the caller's membership of that
-    // queue is checked. Admin/cc_manager (supervisor roles) can take calls from
-    // any queue and are exempt from this check.
-    if (array_intersect(userRoles(), ['admin', 'cc_manager']) === []) {
-        @exec("asterisk -rx " . escapeshellarg("queue show"), $qs_output);
-        $found_queue = null;
-        $cur_q = '';
-        if (is_array($qs_output)) {
-            foreach ($qs_output as $qline) {
-                $qclean = preg_replace("/\x1b\[[0-9;]*[a-zA-Z]/", "", $qline);
-                if (preg_match('/^([a-zA-Z0-9_-]+)\s+has\s+\d+\s+calls/i', trim($qclean), $qm)) {
-                    $cur_q = $qm[1];
-                }
-                // Only waiting-caller lines ("1. PJSIP/trunk-0000002a (wait: …")
-                // and the full channel name — a substring match would also fit …-0000001 to …-00000012.
-                if ($cur_q !== '' && preg_match('/^\d+\.\s+(\S+)/', trim($qclean), $cm) && $cm[1] === $target_channel) {
-                    $found_queue = $cur_q;
-                    break;
-                }
-            }
+    // ALWAYS verify that $target_channel is genuinely a live waiting queue caller
+    // (for ALL roles, including admin/cc_manager) so an arbitrary active channel can
+    // never be hijacked via AMI Redirect.
+    $qs_output = CcAsteriskSnapshot::lines('queue show');
+    $found_queue = null;
+    $cur_q = '';
+    foreach ($qs_output as $qline) {
+        $qclean = preg_replace("/\x1b\[[0-9;]*[a-zA-Z]/", "", (string) $qline);
+        if (preg_match('/^([a-zA-Z0-9_-]+)\s+has\s+\d+\s+calls/i', trim((string) $qclean), $qm)) {
+            $cur_q = $qm[1];
         }
-        // A channel not waiting in any queue (someone else's ongoing call, an
-        // extension leg…) cannot be taken — the check used to be skipped in
-        // that case and any channel could be redirected to the agent.
-        if ($found_queue === null) {
-            echo json_encode(['success' => false, 'error' => t('api_cc.err_not_waiting')]);
-            exit;
+        // Only waiting-caller lines ("1. PJSIP/trunk-0000002a (wait: …")
+        // and the full channel name — a substring match would also fit …-0000001 to …-00000012.
+        if ($cur_q !== '' && preg_match('/^\d+\.\s+(\S+)/', trim((string) $qclean), $cm) && $cm[1] === $target_channel) {
+            $found_queue = $cur_q;
+            break;
         }
-        $mem_stmt = $db->prepare("SELECT members_json FROM pbx_queues WHERE queue_name = ? AND is_active = 1");
-        $mem_stmt->execute([$found_queue]);
-        $members = json_decode($mem_stmt->fetchColumn() ?: '[]', true) ?: [];
-        if (!in_array((string)$user_ext, array_map('strval', $members), true)) {
+    }
+    if ($found_queue === null) {
+        echo json_encode(['success' => false, 'error' => t('api_cc.err_not_waiting')]);
+        exit;
+    }
+
+    // Non-admins may only pick up calls from queues within their scope (supervised or assigned member).
+    if (!userHasRole('admin')) {
+        $allowed_queues = CcBoardRepository::liveVisibleQueues(isset($user) && is_array($user) ? $user : [], (string) $user_ext);
+        if ($allowed_queues !== null && !in_array($found_queue, $allowed_queues, true)) {
+            http_response_code(403);
             echo json_encode(['success' => false, 'error' => t('api_cc.err_not_member')]);
             exit;
         }

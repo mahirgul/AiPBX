@@ -215,7 +215,7 @@ function _isSessionEpochCurrent(): bool {
     if (PHP_SAPI !== 'cli' && array_key_exists($userId, $cache['epoch'])) {
         return $cache['epoch'][$userId];
     }
-    $stmt = getDB()->prepare('SELECT token_epoch, is_active, is_device, role FROM sys_users WHERE id = ?');
+    $stmt = getDB()->prepare('SELECT token_epoch, is_active, is_device, role, extension FROM sys_users WHERE id = ?');
     $stmt->execute([$userId]);
     $row = $stmt->fetch(PDO::FETCH_ASSOC);
     // A device-only extension is no account, however the session came to be.
@@ -227,8 +227,9 @@ function _isSessionEpochCurrent(): bool {
     }
     if (!(PHP_SAPI === 'cli' && defined('AIPBX_SMOKE_FORGED_ROLE'))) {
         $_SESSION['user_role'] = (string) $row['role'];
-        // Read on every request like the main role: a role taken away applies at once.
+        // Read on every request like the main role: a role or extension change applies at once.
         $_SESSION['user_roles'] = loadUserRoles($userId, (string) $row['role']);
+        $_SESSION['extension'] = (string) ($row['extension'] ?? '');
     }
     $stamp = $userId . ':' . (int) $row['token_epoch'];
     $held = $_SESSION['session_epoch'] ?? null;
@@ -629,10 +630,13 @@ function canOperateOwnCallCenterAgent(?string $extension = null): bool
             return true;
         }
     }
-    $ext = $extension ?? (string) ($_SESSION['extension'] ?? '');
-    if ($ext === '' && !empty($_SESSION['user_id'])) {
+    if ($extension !== null) {
+        $ext = $extension;
+    } elseif (!empty($_SESSION['user_id'])) {
         $cur = getCurrentUser();
         $ext = (string) ($cur['extension'] ?? '');
+    } else {
+        $ext = (string) ($_SESSION['extension'] ?? '');
     }
     return userExtensionInActiveQueue($ext);
 }

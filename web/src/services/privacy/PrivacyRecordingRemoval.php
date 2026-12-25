@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-require_once dirname(__DIR__) . '/CdrRecordingDeletion.php';
+require_once dirname(__DIR__) . '/RecordingStorage.php';
 require_once dirname(__DIR__, 2) . '/secret_box.php';
 
 final class PrivacyRecordingRemoval
@@ -22,13 +22,13 @@ final class PrivacyRecordingRemoval
     public static function acquire(PDO $db): bool
     {
         $stmt = $db->prepare('SELECT GET_LOCK(?, 0)');
-        $stmt->execute([CdrRecordingDeletion::STORAGE_LOCK]);
+        $stmt->execute([RecordingStorage::STORAGE_LOCK]);
         return (int) $stmt->fetchColumn() === 1;
     }
 
     public static function release(PDO $db): void
     {
-        $db->prepare('DO RELEASE_LOCK(?)')->execute([CdrRecordingDeletion::STORAGE_LOCK]);
+        $db->prepare('DO RELEASE_LOCK(?)')->execute([RecordingStorage::STORAGE_LOCK]);
     }
 
     /**
@@ -81,10 +81,31 @@ final class PrivacyRecordingRemoval
             WHERE calldate < ? AND (LOCATE(?, userfield) = 1 OR userfield LIKE 's3:recordings/%' OR userfield LIKE 'sftp:recordings/%')");
         $stmt->execute([$cutoff, self::monitorPrefix()]);
         $paths = $stmt->fetchAll(PDO::FETCH_COLUMN);
-        foreach (glob(self::monitorPrefix() . '*.{wav,WAV,mp3,ogg,gsm,ulaw,alaw,sln,g722}', GLOB_BRACE) ?: [] as $path) {
-            $mtime = @filemtime($path);
-            if (is_file($path) && $mtime !== false && $mtime < strtotime($cutoff)) {
-                $paths[] = $path;
+        $cutoffTs = strtotime($cutoff);
+        $monitorRoot = rtrim(self::monitorPrefix(), '/');
+        if ($cutoffTs !== false && is_dir($monitorRoot) && !is_link($monitorRoot)) {
+            $allowedExt = ['wav', 'mp3', 'ogg', 'gsm', 'ulaw', 'alaw', 'sln', 'g722'];
+            try {
+                $it = new RecursiveIteratorIterator(
+                    new RecursiveDirectoryIterator($monitorRoot, FilesystemIterator::SKIP_DOTS),
+                    RecursiveIteratorIterator::LEAVES_ONLY
+                );
+                foreach ($it as $entry) {
+                    if (!$entry instanceof SplFileInfo || $entry->isLink() || !$entry->isFile()) {
+                        continue;
+                    }
+                    $ext = strtolower($entry->getExtension());
+                    if (!in_array($ext, $allowedExt, true)) {
+                        continue;
+                    }
+                    $path = $entry->getPathname();
+                    $mtime = @filemtime($path);
+                    if ($mtime !== false && $mtime < $cutoffTs) {
+                        $paths[] = $path;
+                    }
+                }
+            } catch (Throwable $e) {
+                // Non-fatal if monitor dir is temporarily unreadable
             }
         }
         return self::processLocal($db, self::enqueue($db, $paths, $cutoff));

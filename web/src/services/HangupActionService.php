@@ -26,6 +26,9 @@ class HangupActionService {
             $action_key = preg_replace('/[^a-zA-Z0-9_-]/', '', trim($data['action_key'] ?? ''));
             $title = trim($data['title'] ?? '');
             $action_type = trim($data['action_type'] ?? 'hangup');
+            if (!in_array($action_type, ['hangup', 'busy', 'congestion', 'announcement', 'ring_forever', 'silent_wait'], true)) {
+                $action_type = 'hangup';
+            }
             $announcement_id = !empty($data['announcement_id']) ? intval($data['announcement_id']) : null;
 
             if (empty($action_key) || empty($title)) {
@@ -63,16 +66,21 @@ class HangupActionService {
             if ($action_id > 0) {
                 $db = getDB();
                 $action_key = (string) (DBHelper::fetchColumn("SELECT action_key FROM pbx_hangup_actions WHERE id = ?", [$action_id]) ?? '');
-                if ($action_key !== '' && !in_array($action_key, ['hangup', 'busy', 'congestion'], true)) {
+                if (in_array($action_key, ['hangup', 'busy', 'congestion'], true)) {
+                    throw new \Exception(t('common.action_failed'));
+                }
+                if ($action_key !== '') {
                     $refs = \PBX\Destinations\DestinationRegistry::usageCount('hangup', $action_key);
                     if ($refs > 0) {
                         throw new \Exception(t('srv_tc.err_in_use'));
                     }
                 }
                 $title = DBHelper::fetchColumn("SELECT title FROM pbx_hangup_actions WHERE id = ?", [$action_id]);
-                $removed_number = (string) (DBHelper::fetchColumn("SELECT internal_number FROM pbx_hangup_actions WHERE id = ?", [$action_id]) ?? '');
                 $stmt = $db->prepare("DELETE FROM pbx_hangup_actions WHERE id = ? AND action_key NOT IN ('hangup', 'busy', 'congestion')");
                 $stmt->execute([$action_id]);
+                if ($stmt->rowCount() === 0) {
+                    throw new \Exception(t('common.not_found'));
+                }
                 $label = "Hangup action: " . ($title ?: $action_id) . " (deleted)";
                 self::markDestinationsPending($action_id, $label, 'delete');
                 return t('srv_hangup.deleted');

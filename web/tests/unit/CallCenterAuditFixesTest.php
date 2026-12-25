@@ -8,6 +8,7 @@ require_once dirname(__DIR__, 2) . '/tests/Fixtures.php';
 require_once dirname(__DIR__, 2) . '/src/helpers.php';
 require_once dirname(__DIR__, 2) . '/src/core/BaseRepository.php';
 require_once dirname(__DIR__, 2) . '/src/repositories/PauseReasonRepository.php';
+require_once dirname(__DIR__, 2) . '/src/services/PauseReasonService.php';
 require_once dirname(__DIR__, 2) . '/src/repositories/QueueLogRepository.php';
 require_once dirname(__DIR__, 2) . '/src/repositories/CcBoardRepository.php';
 require_once dirname(__DIR__, 2) . '/src/services/QueueService.php';
@@ -48,7 +49,7 @@ final class CallCenterAuditFixesTest extends TestCase
             $db->exec("INSERT INTO cc_pause_logs (agent_extension, agent_name, pause_reason, start_time, status)
                 VALUES ('9893', 'A3', 'ZZ Manual Break', DATE_SUB(NOW(), INTERVAL 20 MINUTE), 'PAUSED')");
 
-            $count = PauseReasonRepository::enforceAutoUnpause();
+            $count = PauseReasonService::enforceAutoUnpause();
             $this->assertGreaterThanOrEqual(1, $count);
 
             $st = $db->query("SELECT agent_extension, status FROM cc_pause_logs WHERE agent_extension IN ('9891','9892','9893')")->fetchAll(PDO::FETCH_KEY_PAIR);
@@ -227,7 +228,7 @@ final class CallCenterAuditFixesTest extends TestCase
                 VALUES ('9896', 'Agent 9896', ?, DATE_SUB(NOW(), INTERVAL 10 MINUTE), 'PAUSED')")
                 ->execute([$loggedReason]);
 
-            $count = PauseReasonRepository::enforceAutoUnpause();
+            $count = PauseReasonService::enforceAutoUnpause();
             $this->assertGreaterThanOrEqual(1, $count);
             $this->assertSame('COMPLETED', $db->query("SELECT status FROM cc_pause_logs WHERE agent_extension = '9896'")->fetchColumn());
 

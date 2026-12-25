@@ -19,7 +19,8 @@ class FaxInboxController extends BaseController
 
         $user_role = userEffectiveRole();
         $user_id = intval($_SESSION['user_id'] ?? 0);
-        $user_ext = $_SESSION['extension'] ?? '';
+        $cur_user = getCurrentUser();
+        $user_ext = (string) ($cur_user['extension'] ?? ($_SESSION['extension'] ?? ''));
 
         $search = trim($_GET['search'] ?? '');
         $date_from = trim($_GET['date_from'] ?? '');
@@ -44,7 +45,7 @@ class FaxInboxController extends BaseController
             'date_to' => $date_to,
             'page' => $page,
             'page_size' => $per_page,
-            'total_rows' => $result['total'] ?? null,
+            'total_rows' => $result['total_count'],
             'total_count' => $result['total_count'],
             'total_pages' => $result['total_pages'],
             'faxes' => $result['faxes'],

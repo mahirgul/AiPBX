@@ -12,6 +12,8 @@ require_once __DIR__ . '/FaxCoverService.php';
 class FaxSendService {
     /** Faxes one user may send in an hour, until an administrator changes it. */
     public const DEFAULT_LIMIT_PER_HOUR = 30;
+    public const MAX_PDF_BYTES = 26214400; // 25 MiB
+    public const MAX_PAGES = 100;
 
     /**
      * Uploads a PDF and converts it to TIFF G4, records it in fax_sent and
@@ -74,7 +76,11 @@ class FaxSendService {
             $file_tmp = $files['pdf_file']['tmp_name'];
             $file_name = $files['pdf_file']['name'];
             $ext = strtolower(pathinfo($file_name, PATHINFO_EXTENSION));
+            $file_size = (int) ($files['pdf_file']['size'] ?? @filesize($file_tmp));
 
+            if ($file_size <= 0 || $file_size > self::MAX_PDF_BYTES) {
+                return ['success' => false, 'error' => t('srv_fax.err_pdf_only')];
+            }
             if ($ext !== 'pdf' || !self::hasPdfSignature($file_tmp)) {
                 return ['success' => false, 'error' => t('srv_fax.err_pdf_only')];
             }
@@ -90,7 +96,7 @@ class FaxSendService {
         if (AsteriskHelper::getPrimaryTrunkName() === null && !FaxSettingsRepository::isActiveFaxNumber($dest_number)) {
             return ['success' => false, 'error' => t('srv_fax.err_no_trunk')];
         }
-        $refused = self::refusalFor($dest_number, (string) $sender_did, $userId, (string) $current_role);
+        $refused = self::refusalFor($dest_number, (string) $sender_did, $effective_user_id, (string) $current_role);
         if ($refused !== null) {
             return ['success' => false, 'error' => $refused];
         }
@@ -139,7 +145,7 @@ class FaxSendService {
         }
         if (FaxCoverService::wanted($post)) {
             try {
-                FaxCoverService::prepend($archived_pdf, FaxCoverService::fieldsFromPost($post), (string) $sender_did, FaxCoverService::settingsFor($post, (int) $userId, (string) $current_role), (string) $dest_number);
+                FaxCoverService::prepend($archived_pdf, FaxCoverService::fieldsFromPost($post), (string) $sender_did, FaxCoverService::settingsFor($post, $effective_user_id, (string) $current_role), (string) $dest_number);
             } catch (\Throwable $e) {
                 @unlink($archived_pdf);
                 return ['success' => false, 'error' => sprintf(t('fax_cover.err_make'), $e->getMessage())];
@@ -147,29 +153,44 @@ class FaxSendService {
         }
         @chown($archived_pdf, 'asterisk');
 
-        // Convert PDF to Fax TIFF G4 format via Ghostscript (gs) with -dSAFER.
-        $gs_cmd = escapeshellarg(GS_BINARY) . " -q -dSAFER -dNOPAUSE -dBATCH -sDEVICE=tiffg4 -r204x196 -sOutputFile=" . escapeshellarg($archived_tif) . " " . escapeshellarg($archived_pdf) . " 2>&1";
+        // Convert PDF to Fax TIFF G4 format via Ghostscript (gs) with strict sandboxing & page cap.
+        $gs_cmd = 'timeout 30 ' . escapeshellarg(GS_BINARY)
+            . ' -q -P- -dSAFER -dNOPLATFONTS -dNOPAUSE -dBATCH -dFirstPage=1 -dLastPage=' . (self::MAX_PAGES + 1)
+            . ' -sDEVICE=tiffg4 -r204x196 -sOutputFile=' . escapeshellarg($archived_tif)
+            . ' -f ' . escapeshellarg($archived_pdf) . ' 2>&1';
         exec($gs_cmd, $output, $return_code);
 
-        if (!(file_exists($archived_tif) && filesize($archived_tif) > 0)) {
+        if ($return_code !== 0 || !(file_exists($archived_tif) && filesize($archived_tif) > 0)) {
+            error_log('[FaxSendService] Ghostscript failed (rc=' . $return_code . '): ' . implode(' ', $output));
             @unlink($archived_pdf);
             @unlink($archived_tif);
-            return ['success' => false, 'error' => sprintf(t('srv_fax.err_tiff'), implode(" ", $output))];
+            return ['success' => false, 'error' => sprintf(t('srv_fax.err_tiff'), 'PDF conversion failed')];
         }
         @chown($archived_tif, 'asterisk');
 
-        // Detect page count using tiffinfo or pdfinfo
+        // Detect page count using tiffinfo
         $page_count = 1;
-        $tiffinfo_cmd = "tiffinfo " . escapeshellarg($archived_tif) . " | grep -c 'TIFF Directory' 2>/dev/null";
-        $detected_pages = intval(trim(shell_exec($tiffinfo_cmd)));
+        $tiffinfo_cmd = 'tiffinfo -- ' . escapeshellarg($archived_tif) . " 2>/dev/null | grep -c 'TIFF Directory'";
+        $detected_pages = intval(trim((string) shell_exec($tiffinfo_cmd)));
         if ($detected_pages > 0) {
             $page_count = $detected_pages;
         }
+        if ($page_count > self::MAX_PAGES) {
+            @unlink($archived_pdf);
+            @unlink($archived_tif);
+            return ['success' => false, 'error' => sprintf(t('srv_fax.err_tiff'), 'Max ' . self::MAX_PAGES . ' pages')];
+        }
 
         // Insert record into MySQL fax_sent table
-        $stmt = $db->prepare('INSERT INTO fax_sent (user_id, sender_extension, destination_number, pdf_path, tif_path, pages, status, created_at) VALUES (?, ?, ?, ?, ?, ?, "PENDING", NOW())');
-        $stmt->execute([$userId, $sender_did, $dest_number, $archived_pdf, $archived_tif, $page_count]);
-        $fax_id = $db->lastInsertId();
+        try {
+            $stmt = $db->prepare('INSERT INTO fax_sent (user_id, sender_extension, destination_number, pdf_path, tif_path, pages, status, created_at) VALUES (?, ?, ?, ?, ?, ?, "PENDING", NOW())');
+            $stmt->execute([$effective_user_id, $sender_did, $dest_number, $archived_pdf, $archived_tif, $page_count]);
+            $fax_id = $db->lastInsertId();
+        } catch (\Throwable $e) {
+            @unlink($archived_pdf);
+            @unlink($archived_tif);
+            throw $e;
+        }
 
         // Create Asterisk Call File for outbound SendFAX()
         try {
@@ -228,11 +249,15 @@ class FaxSendService {
         return !str_contains((string) ($res['output'] ?? ''), 'There is no existence');
     }
 
-    /** Checks for the PDF magic header (%PDF-) within the first 1024 bytes. */
+    /** Checks that the file begins with a PDF magic header (%PDF-x.y) and is not a PostScript polyglot. */
     public static function hasPdfSignature(string $path): bool
     {
         $head = @file_get_contents($path, false, null, 0, 1024);
-        return is_string($head) && str_contains($head, '%PDF-');
+        if (!is_string($head) || str_contains($head, '%!PS')) {
+            return false;
+        }
+        $trimmed = ltrim($head, "\xEF\xBB\xBF \t\r\n");
+        return (bool) preg_match('/^%PDF-[12]\.[0-9]/', $trimmed);
     }
 
     /**

@@ -85,7 +85,7 @@ class CustomDialplanController extends BaseController
                             $notices['warnings'] = $res['warnings'];
                         }
                     } else {
-                        $notices['error'] = implode('<br>', $res['errors'] ?? [t('common.action_failed')]);
+                        $notices['error'] = implode("\n", $res['errors'] ?? [t('common.action_failed')]);
                     }
                 } elseif ($postAction === 'delete_entry' && $canDelete) {
                     $id = intval($_POST['entry_id'] ?? 0);

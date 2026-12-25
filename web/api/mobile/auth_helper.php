@@ -145,7 +145,74 @@ function validateMobileToken(?string $token): ?array
         return null;
     }
 
+    // Hydrate multi-role set from sys_user_roles so mobile endpoints enforce full RBAC.
+    $roles = [];
+    try {
+        $rStmt = $db->prepare('SELECT role_key FROM sys_user_roles WHERE user_id = ?');
+        $rStmt->execute([(int) $user['id']]);
+        $roles = array_values(array_filter(array_map('strval', $rStmt->fetchAll(PDO::FETCH_COLUMN) ?: [])));
+    } catch (\Throwable $e) {
+        // Minimal schema fallback
+    }
+    if ($roles === [] && !empty($user['role'])) {
+        $roles = [(string) $user['role']];
+    }
+    $user['roles'] = $roles;
+
     return $user;
+}
+
+/**
+ * Checks whether a mobile-authenticated user holds a role (multi-role safe).
+ */
+function mobileUserHasRole(array $user, string $role): bool
+{
+    $roles = is_array($user['roles'] ?? null) && $user['roles'] !== []
+        ? $user['roles']
+        : array_filter([(string) ($user['role'] ?? '')]);
+    return in_array($role, $roles, true);
+}
+
+/**
+ * Checks RBAC module permissions for a mobile-authenticated user without needing a web session.
+ * Enforces the read_only_admin write ban for edit/delete actions.
+ */
+function mobileUserHasPermission(array $user, string $module, string $action = 'view'): bool
+{
+    $fallbackRole = trim((string) ($user['role'] ?? ''));
+    $roles = is_array($user['roles'] ?? null) && $user['roles'] !== []
+        ? array_values($user['roles'])
+        : ($fallbackRole !== '' ? [$fallbackRole] : []);
+    if ($roles === []) {
+        return false;
+    }
+    if (in_array('admin', $roles, true)) {
+        return true;
+    }
+    if (in_array($action, ['edit', 'delete'], true) && array_diff($roles, ['read_only_admin']) === []) {
+        return false;
+    }
+    $col = match ($action) {
+        'access' => 'can_access',
+        'view'   => 'can_view',
+        'edit'   => 'can_edit',
+        'delete' => 'can_delete',
+        default  => null,
+    };
+    if ($col === null) {
+        return false;
+    }
+    $in = implode(',', array_fill(0, count($roles), '?'));
+    $stmt = getDB()->prepare("SELECT 1 FROM sys_role_permissions WHERE role_key IN ({$in}) AND module_key = ? AND {$col} = 1 LIMIT 1");
+    $stmt->execute([...$roles, $module]);
+    return (bool) $stmt->fetchColumn();
+}
+
+function requireMobilePermission(array $user, string $module, string $action = 'view'): void
+{
+    if (!mobileUserHasPermission($user, $module, $action)) {
+        mobileError(t('api.err_no_permission'), 403);
+    }
 }
 
 /**

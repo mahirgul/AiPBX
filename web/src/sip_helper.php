@@ -151,10 +151,19 @@ class SIPHelper {
         $ip = trim($t['ip_address'] ?? '');
         $port = intval($t['port'] ?? 5060) ?: 5060;
         $raw_tr = strtolower(trim($t['transport'] ?? 'udp'));
-        if (strpos($raw_tr, 'transport-') === 0) {
+        if (preg_match('/^transport-[a-z0-9-]+$/D', $raw_tr)) {
             $transport = $raw_tr;
-        } elseif (in_array($raw_tr, ['udp', 'tcp', 'tls', 'wss', 'ws'])) {
+        } elseif (in_array($raw_tr, ['udp', 'tcp', 'tls', 'wss', 'ws'], true)) {
             $transport = 'transport-' . $raw_tr;
+        } elseif (preg_match('/^[a-z0-9][a-z0-9-]{0,31}$/D', $raw_tr)) {
+            $isCustom = false;
+            try {
+                $stTr = getDB()->prepare('SELECT 1 FROM pbx_transports WHERE LOWER(name) = ? AND is_active = 1 LIMIT 1');
+                $stTr->execute([$raw_tr]);
+                $isCustom = $stTr->fetchColumn() !== false;
+            } catch (\Throwable $e) {
+            }
+            $transport = $isCustom ? $raw_tr : 'transport-udp';
         } else {
             $transport = 'transport-udp';
         }

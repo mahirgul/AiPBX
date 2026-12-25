@@ -9,6 +9,15 @@ header('Content-Type: application/json; charset=utf-8');
 $user = getCurrentUser();
 $role = userEffectiveRole();
 
+if ($role !== 'admin'
+    && !hasModulePermission('cdr_reports', 'view')
+    && !hasModulePermission('cc_reports', 'view')
+    && !hasModulePermission('my_phone', 'view')) {
+    http_response_code(403);
+    echo json_encode(['ok' => false, 'error' => 'Access denied']);
+    exit;
+}
+
 $id = (int) ($_GET['id'] ?? $_POST['id'] ?? 0);
 if ($id <= 0) {
     http_response_code(400);
@@ -25,15 +34,31 @@ if (!$cdr) {
 
 $userExt = (string) ($user['extension'] ?? '');
 $isOwnCall = ($userExt !== '' && ($cdr['agent_extension'] === $userExt || $cdr['caller_num'] === $userExt));
-$canListen = !empty($user['can_listen_recordings']);
+$canListenAll = ($role === 'admin')
+    || (!empty($user['can_listen_recordings']) && (!empty($user['can_view_all_cdrs']) || userHasRole('cc_manager')));
 
-if ($role !== 'admin' && !$canListen && !$isOwnCall) {
+if (!$canListenAll && !$isOwnCall) {
     http_response_code(403);
     echo json_encode(['ok' => false, 'error' => 'Access denied']);
     exit;
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (array_diff(userRoles(), ['read_only_admin']) === []) {
+        http_response_code(403);
+        echo json_encode(['ok' => false, 'error' => 'Access denied']);
+        exit;
+    }
+    $canTriggerAi = ($role === 'admin')
+        || hasModulePermission('cdr_reports', 'edit')
+        || hasModulePermission('cc_reports', 'edit')
+        || hasModulePermission('ai_call_analysis', 'edit')
+        || $isOwnCall;
+    if (!$canTriggerAi) {
+        http_response_code(403);
+        echo json_encode(['ok' => false, 'error' => 'Access denied']);
+        exit;
+    }
     if (!verifyCSRFToken($_POST['csrf_token'] ?? '')) {
         http_response_code(403);
         echo json_encode(['ok' => false, 'error' => t('common.invalid_csrf')]);

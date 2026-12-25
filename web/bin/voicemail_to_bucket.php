@@ -22,8 +22,12 @@ const MAX_PER_RUN = 200;
 // A mailbox Asterisk changed this recently may be in use (someone listening): next run.
 const BUSY_SECONDS = 120;
 
-$lock = fopen('/run/aipbx-voicemail-to-bucket.lock', 'c');
-if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
+$lock = @fopen('/run/aipbx-voicemail-to-bucket.lock', 'c');
+if (!$lock) {
+    fwrite(STDERR, "voicemail_to_bucket: cannot open /run/aipbx-voicemail-to-bucket.lock\n");
+    exit(1);
+}
+if (!flock($lock, LOCK_EX | LOCK_NB)) {
     exit(0);
 }
 $days = (int) getSystemSetting('voicemail_archive_days', '0');
@@ -34,6 +38,7 @@ if ($days <= 0 || !$backendReady) {
 }
 
 $db = getDB();
+$existsCheck = $db->prepare('SELECT 1 FROM voicemail_archive WHERE mailbox = ? AND object_key = ? LIMIT 1');
 $insert = $db->prepare('INSERT INTO voicemail_archive (mailbox, callerid, origtime, duration, object_key, message_key) VALUES (?, ?, ?, ?, ?, ?)');
 $cutoff = time() - $days * 86400;
 $archived = 0;
@@ -87,11 +92,20 @@ foreach (glob('/var/spool/asterisk/voicemail/default/*/Old', GLOB_ONLYDIR) ?: []
             break 2; // destination unreachable or verification failed: leave spool intact and retry next run
         }
         $storedKey = $target === 'sftp' ? BucketFiles::SFTP_PREFIX . $key : $key;
-        $insert->execute([$ext, (string) ($info['callerid'] ?? ''), $origtime, (int) ($info['duration'] ?? 0), $storedKey, $messageKey]);
-        foreach (glob($base . '.*') ?: [] as $f) {
-            @unlink($f);
+        $existsCheck->execute([$ext, $storedKey]);
+        if (!$existsCheck->fetchColumn()) {
+            $insert->execute([$ext, (string) ($info['callerid'] ?? ''), $origtime, (int) ($info['duration'] ?? 0), $storedKey, $messageKey]);
         }
-        $archived++;
+        $unlinked = true;
+        foreach (glob($base . '.*') ?: [] as $f) {
+            if (!is_link($f) && !@unlink($f)) {
+                $unlinked = false;
+                fwrite(STDERR, "voicemail_to_bucket: could not unlink archived spool file: {$f}\n");
+            }
+        }
+        if ($unlinked) {
+            $archived++;
+        }
     }
 }
 if ($archived > 0 && $failed === 0) {

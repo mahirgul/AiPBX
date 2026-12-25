@@ -21,6 +21,9 @@ class IvrDataStepsController extends BaseController
 
         if (static::isPost() && isset($_POST['test_step'])) {
             static::requireModule('ivrs', 'edit');
+            if (($_POST['data_source'] ?? '') === 'database') {
+                static::requireModule('external_dbs', 'view');
+            }
             if (!static::verifyCsrf()) {
                 static::json(['ok' => false, 'error' => t('common.invalid_csrf')]);
             }
@@ -54,8 +57,11 @@ class IvrDataStepsController extends BaseController
             },
             'toggle_status' => function () use ($csrf) {
                 static::requireModule('ivrs', 'edit');
+                if (!$csrf()) {
+                    return ['error' => t('common.invalid_csrf')];
+                }
                 $id = (int) ($_POST['id'] ?? 0);
-                $step = $csrf() ? IvrDataStepRepository::findById($id) : null;
+                $step = IvrDataStepRepository::findById($id);
                 if ($step) {
                     IvrDataStepService::toggleActive($id, empty($step['is_active']));
                 }

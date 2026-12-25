@@ -39,8 +39,9 @@ class InboundNormController extends BaseController
         ]);
 
         $countries = [];
-        foreach (DialplanRuleService::getAllCountries() as $cc => $_country) {
-            if (InboundNormService::presets((string) $cc) !== []) {
+        $allCountries = DialplanRuleService::getAllCountries();
+        foreach (InboundNormService::presetCountryCodes() as $cc) {
+            if (isset($allCountries[$cc])) {
                 $countries[$cc] = DialplanRuleService::getCountryName((string) $cc);
             }
         }

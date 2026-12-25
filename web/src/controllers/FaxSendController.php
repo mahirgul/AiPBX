@@ -12,12 +12,15 @@ class FaxSendController extends BaseController
             static::requireRole(['admin', 'fax_user']);
         }
 
-        $user_id = $_SESSION['user_id'];
-        $user_ext = (string)($_SESSION['extension'] ?? '');
+        $user_id = (int) ($_SESSION['user_id'] ?? 0);
+        $cur_user = getCurrentUser();
+        $user_ext = (string) ($cur_user['extension'] ?? ($_SESSION['extension'] ?? ''));
         $user_role = userEffectiveRole();
+        $canEdit = hasModulePermission('fax_send', 'edit') && (array_diff(userRoles(), ['read_only_admin']) !== []);
+        $canDelete = hasModulePermission('fax_send', 'delete') && (array_diff(userRoles(), ['read_only_admin']) !== []);
 
         if (static::isPost() && !empty($_POST['cover_preview']) && static::verifyCsrf()) {
-            $settings = FaxCoverService::settingsFor($_POST, (int) $user_id, (string) $user_role);
+            $settings = FaxCoverService::settingsFor($_POST, $user_id, (string) $user_role);
             // The settings page previews what is in its form, before it is saved.
             if (isset($_POST['fax_cover_company']) && $user_role === 'admin') {
                 $settings['company'] = mb_substr(trim((string) $_POST['fax_cover_company']), 0, 120);
@@ -27,10 +30,10 @@ class FaxSendController extends BaseController
             $reqSender = (string) preg_replace('/[^0-9]/', '', trim((string) ($_POST['sender_did'] ?? '')));
             if ($user_role === 'admin' && $reqSender !== '' && FaxSettingsRepository::findActiveSenderIdentity($reqSender) !== []) {
                 $previewSender = $reqSender;
-            } elseif ($reqSender !== '' && in_array($reqSender, FaxInboxRepository::sendableNumbers((int) $user_id), true)) {
+            } elseif ($reqSender !== '' && in_array($reqSender, FaxInboxRepository::sendableNumbers($user_id), true)) {
                 $previewSender = $reqSender;
             } else {
-                $previewSender = FaxInboxRepository::sendableNumbers((int) $user_id)[0] ?? $user_ext;
+                $previewSender = FaxInboxRepository::sendableNumbers($user_id)[0] ?? $user_ext;
             }
             $png = FaxCoverService::previewPng(
                 FaxCoverService::fieldsFromPost($_POST),
@@ -44,12 +47,23 @@ class FaxSendController extends BaseController
             exit;
         }
 
-        $notices = !empty($_POST['save_cover_template'])
-            ? static::notices(FaxCoverService::saveTemplate($_POST, (int) $user_id))
-            : (!empty($_POST['delete_cover_template']) ? static::notices(FaxCoverService::deleteTemplate($_POST, (int) $user_id)) : null);
-        $notices ??= static::isPost()
-            ? static::notices(FaxSendService::sendFax($_POST, $_FILES, $user_id, $user_ext))
-            : ['message' => '', 'error' => ''];
+        $notices = null;
+        if (static::isPost()) {
+            if (!empty($_POST['save_cover_template'])) {
+                $notices = $canEdit
+                    ? static::notices(FaxCoverService::saveTemplate($_POST, $user_id))
+                    : ['message' => '', 'error' => t('api.err_no_permission')];
+            } elseif (!empty($_POST['delete_cover_template'])) {
+                $notices = ($canEdit || $canDelete)
+                    ? static::notices(FaxCoverService::deleteTemplate($_POST, $user_id))
+                    : ['message' => '', 'error' => t('api.err_no_permission')];
+            } else {
+                $notices = $canEdit
+                    ? static::notices(FaxSendService::sendFax($_POST, $_FILES, $user_id, $user_ext))
+                    : ['message' => '', 'error' => t('api.err_no_permission')];
+            }
+        }
+        $notices ??= ['message' => '', 'error' => ''];
 
         $csrf_token = getCSRFToken();
 

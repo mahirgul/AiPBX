@@ -48,7 +48,7 @@ if ($method === 'POST') {
         return;
     }
 
-    if (!userHasRole('admin') && array_intersect(array_column(getPendingSyncList(), 'domain'), ['readdress', 'transports', 'pjsip_acl', 'advanced_pjsip']) !== []) {
+    if (!userHasRole('admin') && array_intersect(array_keys(getPendingSyncList()), ['readdress', 'transports', 'pjsip_acl', 'advanced_pjsip']) !== []) {
         http_response_code(403);
         echo json_encode(['success' => false, 'error' => t('api.err_no_permission')]);
         return;

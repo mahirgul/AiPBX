@@ -1,5 +1,4 @@
 <?php
-require_once __DIR__ . '/../../modules/destinations/DestinationRegistry.php';
 
 /**
  * Database access for the Time conditions page.

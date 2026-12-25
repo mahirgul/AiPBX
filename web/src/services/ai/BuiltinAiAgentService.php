@@ -6,7 +6,8 @@ require_once __DIR__ . '/AiAppService.php';
 require_once __DIR__ . '/AiKnowledgeService.php';
 require_once __DIR__ . '/PbxToolRegistry.php';
 require_once __DIR__ . '/AgentInstructions.php';
-require_once __DIR__ . '/../PrivacyService.php';
+require_once __DIR__ . '/../privacy/PiiRedactor.php';
+require_once __DIR__ . '/../XlsxWriter.php';
 
 use PBX\Destinations\DestinationRegistry;
 
@@ -321,10 +322,10 @@ final class BuiltinAiAgentService
                 $row['result'] ?? '',
                 $row['intent_name'] ?? '',
                 $row['turns'] ?? '',
-                PrivacyService::redactTranscriptIfEnabled((string) ($row['transcript'] ?? '')),
+                PiiRedactor::redactTranscriptIfEnabled((string) ($row['transcript'] ?? '')),
             ];
-            // A cell starting with = + - @ would run as a formula in a spreadsheet.
-            $rows[] = array_map(static fn ($v) => preg_match('/^[=+\-@\t\r]/', (string) $v) ? "'" . $v : (string) $v, $cells);
+            // A cell starting with = + - @ would run as a formula in a spreadsheet (preserve E.164 phone numbers).
+            $rows[] = array_map(static fn ($v) => XlsxWriter::neutralizeFormula((string) $v), $cells);
         }
         return $rows;
     }
@@ -346,7 +347,7 @@ final class BuiltinAiAgentService
                 'result' => (string) ($row['result'] ?? ''),
                 'handed_to' => (string) ($row['intent_name'] ?? ''),
                 'turns' => (int) ($row['turns'] ?? 0),
-                'conversation' => PrivacyService::redactTranscriptIfEnabled((string) ($row['transcript'] ?? '')),
+                'conversation' => PiiRedactor::redactTranscriptIfEnabled((string) ($row['transcript'] ?? '')),
             ];
         }
         return $out;
@@ -386,10 +387,10 @@ final class BuiltinAiAgentService
         if (is_string($value)) {
             $str = preg_replace('/\bBearer\s+[A-Za-z0-9._~+\/=-]+/i', 'Bearer [REDACTED]', $value) ?? $value;
             if ($inToolContext) {
-                return PrivacyService::redactText($str);
+                return PiiRedactor::redactText($str);
             }
             if (in_array(strtolower($keyName), ['transcript', 'transcripts', 'conversation'], true)) {
-                return PrivacyService::redactTranscriptIfEnabled($str);
+                return PiiRedactor::redactTranscriptIfEnabled($str);
             }
             return $str;
         }

@@ -55,6 +55,7 @@ final class AiMemoryService
         );
         $stmt->execute(['ai_memory_enabled', $enabled ? '1' : '0']);
         $stmt->execute(['ai_memory_retention_days', $days]);
+        resetSystemSettingsCache();
     }
 
     public static function normalizeEntityKey(string $scope, string $raw): string

@@ -58,9 +58,10 @@ class DestinationRegistry {
         'pbx_dids' => ['dest'], 'pbx_ivr_entries' => ['dest'], 'pbx_ivrs' => ['timeout_dest', 'invalid_dest'],
         'pbx_time_conditions' => ['match_dest', 'nomatch_dest'], 'pbx_announcements' => ['post_dest'],
         'pbx_boss_secretary_groups' => ['fallback_dest'], 'pbx_ring_groups' => ['fallback_dest'],
-        'pbx_ivr_data_steps' => ['found_dest', 'not_found_dest', 'timeout_dest'], 'pbx_web_widgets' => ['dest'],
+        'pbx_ivr_data_steps' => ['found_dest', 'not_found_dest', 'timeout_dest', 'busy_dest'], 'pbx_web_widgets' => ['dest'],
         'pbx_ai_apps' => ['dest'],
         'pbx_call_modifiers' => ['dest'],
+        'pbx_parking' => ['timeout_dest'],
     ];
 
     /**
@@ -76,6 +77,9 @@ class DestinationRegistry {
      */
     public static function usageCount(string $type, $ids, array $except = []): int {
         $ids = array_values(array_unique(array_map('strval', (array) $ids)));
+        if ($ids === []) {
+            return 0;
+        }
         $in = implode(',', array_fill(0, count($ids), '?'));
         $db = \getDB();
         $n = 0;

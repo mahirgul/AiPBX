@@ -38,6 +38,7 @@ class FaxMailSettingsService {
         foreach ($fax_settings as $k => $v) {
             $stmt->execute([$k, $v]);
         }
+        resetSystemSettingsCache();
 
         // Most other fields (mail settings, retry/wait times) really do not
         // affect the Asterisk config — fax_send.php/the scripts read

@@ -82,7 +82,7 @@ class PhonebookController extends BaseController
             writeAuditLog(null, 'phonebook', null, "Phonebook CSV import: {$added} added, {$skipped} skipped", 'create', $user);
             return ['message' => sprintf(t('phonebook.msg_imported'), $added, $skipped), 'error' => ''];
         }
-        if ($action === 'import_external_db' && $canEdit) {
+        if ($action === 'import_external_db' && $canAdmin && hasModulePermission('external_dbs', 'view')) {
             $queryKey = trim((string) ($_POST['saved_query_key'] ?? ''));
             $nightly = !empty($_POST['nightly_sync']);
             $scopeSource = !empty($_POST['scope_source']);
@@ -95,9 +95,7 @@ class PhonebookController extends BaseController
                 $dbId = (int) $q['external_db_id'];
                 $source = $scopeSource ? PhonebookService::externalDbSource($dbId) : 'manual';
                 $res = PhonebookService::syncFromExternalDb($dbId, (string) $q['query_sql'], $source);
-                if ($canAdmin) {
-                    PhonebookService::saveExternalDbSettings($dbId, (string) $q['query_sql'], $nightly, (string) $q['query_key'], $scopeSource);
-                }
+                PhonebookService::saveExternalDbSettings($dbId, (string) $q['query_sql'], $nightly, (string) $q['query_key'], $scopeSource);
                 writeAuditLog(null, 'phonebook', null, "Phonebook external DB sync ({$source}): {$res['added']} added, {$res['updated']} updated, {$res['skipped']} skipped", 'create', $user);
                 return ['message' => sprintf(t('phonebook.msg_extdb_synced'), $res['added'], $res['updated'], $res['skipped']), 'error' => ''];
             } catch (\Throwable $e) {

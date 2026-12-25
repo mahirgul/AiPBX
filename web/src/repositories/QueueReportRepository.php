@@ -1,5 +1,5 @@
 <?php
-require_once __DIR__ . '/../services/QueueStats.php';
+require_once __DIR__ . '/../core/QueueCallHelpers.php';
 
 /**
  * Data for the Queue Report Centre. Everything comes from Asterisk's
@@ -97,7 +97,7 @@ class QueueReportRepository extends BaseRepository
         $stmt->execute(array_merge([$from, $to], $qParams));
         $out = [];
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
-            $ext = QueueStats::agentExt((string) $r['agent']);
+            $ext = QueueCallHelpers::agentExt((string) $r['agent']);
             if ($ext === '') {
                 continue;
             }
@@ -117,7 +117,7 @@ class QueueReportRepository extends BaseRepository
             $stmt = static::db()->prepare("SELECT agent_extension, COUNT(*) AS n,
                     COALESCE(SUM(GREATEST(0, TIMESTAMPDIFF(SECOND, GREATEST(start_time, ?), LEAST(IFNULL(end_time, NOW()), ?)))), 0) AS secs
                 FROM cc_pause_logs
-                WHERE start_time <= ? AND IFNULL(end_time, NOW()) >= ? AND agent_extension != ''
+                WHERE start_time <= ? AND (end_time IS NULL OR end_time >= ?) AND agent_extension != ''
                 GROUP BY agent_extension");
             $stmt->execute([$f, $t, $t, $f]);
             foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
@@ -157,11 +157,11 @@ class QueueReportRepository extends BaseRepository
      * @param string[] $numbers callers of lost calls
      * @return array<string, list<int>>
      */
-    public static function outgoingTo(array $numbers, int $from): array
+    public static function outgoingTo(array $numbers, int $from, ?int $to = null): array
     {
         $want = [];
         foreach ($numbers as $n) {
-            $k = QueueStats::normalizeNumber($n);
+            $k = QueueCallHelpers::normalizeNumber($n);
             if (strlen($k) >= 7) {
                 $want[$k] = true;
             }
@@ -171,11 +171,18 @@ class QueueReportRepository extends BaseRepository
         }
         $out = [];
         // Calls placed by an extension (channel PJSIP/<digits>…) to an external number.
-        $stmt = static::db()->prepare("SELECT dst, UNIX_TIMESTAMP(calldate) AS ts FROM asteriskcdr
-            WHERE calldate >= ? AND dst REGEXP '^[+0-9]{7,}$' AND channel REGEXP '^PJSIP/[0-9]+(-[a-z]+)*-[0-9a-f]+$'");
-        $stmt->execute([date('Y-m-d H:i:s', $from)]);
+        $sql = "SELECT dst, UNIX_TIMESTAMP(calldate) AS ts FROM asteriskcdr
+            WHERE calldate >= ?";
+        $params = [date('Y-m-d H:i:s', $from)];
+        if ($to !== null) {
+            $sql .= " AND calldate <= ?";
+            $params[] = date('Y-m-d H:i:s', $to + 86400);
+        }
+        $sql .= " AND channel LIKE 'PJSIP/%' AND dst REGEXP '^[+0-9]{7,}$' AND channel REGEXP '^PJSIP/[0-9]+(-[a-z]+)*-[0-9a-f]+$'";
+        $stmt = static::db()->prepare($sql);
+        $stmt->execute($params);
         while ($r = $stmt->fetch(PDO::FETCH_ASSOC)) {
-            $k = QueueStats::normalizeNumber((string) $r['dst']);
+            $k = QueueCallHelpers::normalizeNumber((string) $r['dst']);
             if (isset($want[$k])) {
                 $out[$k][] = (int) $r['ts'];
             }

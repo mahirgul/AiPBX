@@ -9,6 +9,7 @@ require_once __DIR__ . '/../../src/helpers.php';
 require_once __DIR__ . '/../../src/asterisk_sync.php';
 
 $user = requireMobileAuth();
+requireMobilePermission($user, 'my_phone', $_SERVER['REQUEST_METHOD'] === 'POST' ? 'edit' : 'view');
 $userId = (int)$user['id'];
 
 function mobileConferenceRooms(): array {
@@ -67,7 +68,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             : (int)($currentDetails['cf_noanswer_timeout'] ?? 20));
 
     $mode = $currentDetails['allowed_phone_mode'] ?? 'web,mobil,sip,video';
-    if (($user['role'] ?? '') === 'admin') {
+    if (mobileUserHasRole($user, 'admin')) {
         if (isset($json['phone_modes']) && is_array($json['phone_modes'])) {
             $mode = formatPhoneModes($json['phone_modes']);
         } elseif (isset($json['allowed_phone_mode'])) {

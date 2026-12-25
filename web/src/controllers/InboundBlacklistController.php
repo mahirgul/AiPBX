@@ -16,10 +16,23 @@ class InboundBlacklistController extends BaseController
         static::requireLogin();
         static::requireModule('did_routes', 'access');
 
-        // AJAX helper: get last caller for an extension
+        // AJAX helper: get last caller for an extension (restricted to own ext or global CDR viewer/admin)
         if (isset($_GET['action']) && $_GET['action'] === 'last_caller') {
             header('Content-Type: application/json; charset=utf-8');
-            $ext = preg_replace('/[^0-9]/', '', (string)($_GET['extension'] ?? ''));
+            if (!hasModulePermission('did_routes', 'edit')) {
+                http_response_code(403);
+                echo json_encode(['success' => false, 'error' => t('api.err_no_permission')]);
+                exit;
+            }
+            $user = getCurrentUser();
+            $ownExt = preg_replace('/[^0-9]/', '', (string) ($user['extension'] ?? ''));
+            $canQueryAny = userHasRole('admin') || !empty($user['can_view_all_cdrs']);
+            $ext = preg_replace('/[^0-9]/', '', (string) ($_GET['extension'] ?? ''));
+            if (!$canQueryAny && ($ext === '' || $ext !== $ownExt)) {
+                http_response_code(403);
+                echo json_encode(['success' => false, 'error' => t('api.err_no_permission')]);
+                exit;
+            }
             $last = $ext !== '' ? InboundBlacklistService::getLastCallerForExtension($ext) : null;
             echo json_encode(['success' => true, 'caller' => $last]);
             exit;
@@ -104,8 +117,13 @@ class InboundBlacklistController extends BaseController
         if ($tmp === '' || (!is_uploaded_file($tmp) && (PHP_SAPI !== 'cli' || !file_exists($tmp)))) {
             return ['message' => '', 'error' => t('blacklist.err_no_file', 'Lütfen geçerli bir CSV dosyası seçin.')];
         }
+        $maxBytes = 2 * 1024 * 1024; // 2 MiB
+        $fileSize = @filesize($tmp);
+        if ($fileSize === false || $fileSize > $maxBytes) {
+            return ['message' => '', 'error' => t('blacklist.err_read_file', 'Dosya okunamadı.')];
+        }
 
-        $handle = fopen($_FILES['csv_file']['tmp_name'], 'r');
+        $handle = fopen($tmp, 'r');
         if (!$handle) {
             return ['message' => '', 'error' => t('blacklist.err_read_file', 'Dosya okunamadı.')];
         }
@@ -113,6 +131,8 @@ class InboundBlacklistController extends BaseController
         $defaultAction = (string)($_POST['default_action'] ?? 'busy');
         $imported = 0;
         $skipped = 0;
+        $maxRows = 10000;
+        $seenRows = 0;
 
         $firstLine = fgets($handle);
         $delimiter = ',';
@@ -126,6 +146,9 @@ class InboundBlacklistController extends BaseController
         }
 
         while (($row = fgetcsv($handle, 1000, $delimiter, '"', '')) !== false) {
+            if (++$seenRows > $maxRows) {
+                break;
+            }
             if (!isset($row[0]) || trim((string)$row[0]) === '') {
                 continue;
             }

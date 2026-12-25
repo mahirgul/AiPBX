@@ -71,7 +71,7 @@ class InboundBlacklistService
     public static function add(string $number, ?string $title = null, string $action = 'busy', bool $isActive = true, bool $deferSync = false): array
     {
         $cleanNumber = self::normalizeNumber($number);
-        if ($cleanNumber === '' || $cleanNumber === '_') {
+        if ($cleanNumber === '' || $cleanNumber === '_' || $cleanNumber === '+' || (!str_starts_with($cleanNumber, '_') && preg_replace('/[^0-9]/', '', $cleanNumber) === '')) {
             return ['success' => false, 'error' => t('blacklist.err_invalid_number', 'Geçersiz arayan numara.')];
         }
 
@@ -114,7 +114,7 @@ class InboundBlacklistService
         }
 
         $cleanNumber = self::normalizeNumber($number);
-        if ($cleanNumber === '' || $cleanNumber === '_') {
+        if ($cleanNumber === '' || $cleanNumber === '_' || $cleanNumber === '+' || (!str_starts_with($cleanNumber, '_') && preg_replace('/[^0-9]/', '', $cleanNumber) === '')) {
             return ['success' => false, 'error' => t('blacklist.err_invalid_number', 'Geçersiz arayan numara.')];
         }
 
@@ -200,10 +200,11 @@ class InboundBlacklistService
         if ($cleanKey === '') {
             return;
         }
+        $safeAction = in_array($action, self::VALID_ACTIONS, true) ? $action : 'busy';
 
         if ($isActive) {
             AsteriskHelper::execCLI("database put blacklist {$cleanKey} 1");
-            AsteriskHelper::execCLI("database put blacklist_action {$cleanKey} {$action}");
+            AsteriskHelper::execCLI("database put blacklist_action {$cleanKey} {$safeAction}");
         } else {
             AsteriskHelper::execCLI("database del blacklist {$cleanKey}");
             AsteriskHelper::execCLI("database del blacklist_action {$cleanKey}");
@@ -215,6 +216,9 @@ class InboundBlacklistService
      */
     public static function removeFromAstDb(string $number): void
     {
+        if (str_starts_with($number, '_')) {
+            return;
+        }
         $cleanKey = preg_replace('/[^0-9]/', '', $number);
         if ($cleanKey !== '') {
             AsteriskHelper::execCLI("database del blacklist {$cleanKey}");
@@ -237,7 +241,8 @@ class InboundBlacklistService
             if (!str_starts_with($num, '_')) {
                 $cleanKey = preg_replace('/[^0-9]/', '', $num);
                 if ($cleanKey !== '') {
-                    $action = (string)($entry['block_action'] ?? 'busy');
+                    $rawAction = (string)($entry['block_action'] ?? 'busy');
+                    $action = in_array($rawAction, self::VALID_ACTIONS, true) ? $rawAction : 'busy';
                     AsteriskHelper::execCLI("database put blacklist {$cleanKey} 1");
                     AsteriskHelper::execCLI("database put blacklist_action {$cleanKey} {$action}");
                 }

@@ -3,8 +3,8 @@
 if (!defined('CC_DISPATCH_ACTIVE')) { http_response_code(403); exit; }
 
 if ($action === 'my_cdrs') {
-    $can_listen = ($user['role'] === 'admin' || !empty($user['can_listen_recordings']));
-    $can_view_all = ($user['role'] === 'admin' || !empty($user['can_view_all_cdrs']));
+    $can_listen = (userHasRole('admin') || !empty($user['can_listen_recordings']));
+    $can_view_all = (userHasRole('admin') || !empty($user['can_view_all_cdrs']));
     $page = max(1, (int) ($_GET['page'] ?? $_POST['page'] ?? 1));
     $per_page = max(1, min(50, (int) ($_GET['per_page'] ?? $_POST['per_page'] ?? 10)));
 
@@ -74,9 +74,16 @@ if ($action === 'my_cdrs') {
     require_once dirname(__DIR__, 2) . '/src/services/RecordingStorage.php';
     foreach ($cdrs as &$c) {
         $has_rec = (!empty($c['recording_path']) && (RecordingStorage::isRemote($c['recording_path']) || file_exists($c['recording_path'])));
+        $is_own = (!empty($user_ext) && ($c['agent_extension'] === $user_ext || $c['caller_num'] === $user_ext));
+        $can_listen_row = userHasRole('admin')
+            || $is_own
+            || ($can_listen && ($can_view_all || userHasRole('cc_manager')));
         $c['has_recording'] = $has_rec;
-        $c['can_listen'] = $can_listen || (!empty($user_ext) && ($c['agent_extension'] === $user_ext || $c['caller_num'] === $user_ext));
-        $c['audio_url'] = $has_rec ? '/api/cc_audio.php?id=' . $c['id'] : null;
+        $c['can_listen'] = $can_listen_row;
+        $c['audio_url'] = ($has_rec && $can_listen_row) ? '/api/cc_audio.php?id=' . $c['id'] : null;
+        if (!$can_listen_row) {
+            $c['recording_path'] = null;
+        }
     }
     unset($c);
 
@@ -94,7 +101,7 @@ if ($action === 'my_cdrs') {
 }
 
 if ($action === 'recent_contacts') {
-    $can_view_all = ($user['role'] === 'admin' || !empty($user['can_view_all_cdrs']));
+    $can_view_all = (userHasRole('admin') || !empty($user['can_view_all_cdrs']));
     $limit = max(1, min(50, (int) ($_GET['limit'] ?? 30)));
 
     $pdo = getDB();
@@ -118,7 +125,8 @@ if ($action === 'recent_contacts') {
     }
 
     $seen = [];
-    $contacts = [];
+    $pending = [];
+    $externalNumbers = [];
     foreach ($rows as $row) {
         $caller = trim((string) ($row['caller_num'] ?? ''));
         $agent = trim((string) ($row['agent_extension'] ?? ''));
@@ -142,33 +150,46 @@ if ($action === 'recent_contacts') {
         $seen[$norm] = true;
 
         $isExt = isset($extMap[$norm]);
+        if (!$isExt) {
+            $externalNumbers[] = $peer;
+        }
+        $pending[] = [
+            'peer' => $peer,
+            'norm' => $norm,
+            'is_ext' => $isExt,
+            'last_at' => (string) ($row['start_time'] ?? ''),
+        ];
+        if (count($pending) >= $limit) {
+            break;
+        }
+    }
+
+    // Batch-resolve phonebook names in a single query instead of per-row lookups.
+    $pbNames = $externalNumbers !== [] ? PhonebookService::namesFor($externalNumbers) : [];
+    $contacts = [];
+    foreach ($pending as $item) {
+        $peer = $item['peer'];
+        $norm = $item['norm'];
+        $isExt = $item['is_ext'];
         $name = '';
         $sub = '';
         if ($isExt) {
             $name = $extMap[$norm];
             $sub = $norm;
-        } else {
-            $pb = PhonebookService::findByNumber($peer);
-            if ($pb !== null) {
-                $name = trim((string) ($pb['display_name'] ?? ''));
-                $company = trim((string) ($pb['company'] ?? ''));
-                $sub = $company !== '' ? ($company . ' · ' . $peer) : $peer;
-            }
+        } elseif (isset($pbNames[$peer]) && trim($pbNames[$peer]) !== '') {
+            $name = trim($pbNames[$peer]);
+            $sub = $peer;
         }
         if ($name === '') {
             $name = $peer;
         }
-
         $contacts[] = [
             'number' => $peer,
             'name' => $name,
             'sub' => $sub,
             'is_ext' => $isExt,
-            'last_at' => (string) ($row['start_time'] ?? ''),
+            'last_at' => $item['last_at'],
         ];
-        if (count($contacts) >= $limit) {
-            break;
-        }
     }
 
     echo json_encode(['success' => true, 'contacts' => $contacts]);

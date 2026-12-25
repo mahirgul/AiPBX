@@ -1,7 +1,7 @@
 <?php
 require_once __DIR__ . '/../helpers.php';
 require_once __DIR__ . '/../secret_box.php';
-require_once __DIR__ . '/../../api/mobile/auth_helper.php';
+require_once __DIR__ . '/../core/PortalSecrets.php';
 
 /**
  * Admin → File storage: where the chat service keeps chat attachments,
@@ -165,7 +165,7 @@ class FileStorageService
         ];
     }
 
-    /** http(s)://host[:port] with no path, query or credentials. */
+    /** http(s)://host[:port] with no path, query, credentials, or loopback/link-local/IMDS targets. */
     public static function validEndpoint(string $url): bool
     {
         $p = parse_url($url);
@@ -175,7 +175,67 @@ class FileStorageService
         if (isset($p['user']) || isset($p['pass']) || isset($p['query']) || isset($p['fragment']) || (($p['path'] ?? '') !== '' && $p['path'] !== '/')) {
             return false;
         }
-        return (bool) preg_match('/^[A-Za-z0-9.-]+$|^\[[0-9A-Fa-f:.]+\]$/', $p['host']);
+        if (!preg_match('/^[A-Za-z0-9.-]+$|^\[[0-9A-Fa-f:.]+\]$/D', $p['host'])) {
+            return false;
+        }
+        return !self::isRestrictedStorageHost($p['host']);
+    }
+
+    /**
+     * Blocks loopback, unspecified, link-local / cloud metadata (IMDS), CGNAT,
+     * multicast, reserved ranges, and localhost aliases while permitting LAN RFC 1918 hosts.
+     */
+    public static function isRestrictedStorageHost(string $host): bool
+    {
+        $bare = rtrim(strtolower(trim(trim($host), '[]')), '.');
+        if ($bare === '') {
+            return true;
+        }
+        if (in_array($bare, ['localhost', 'localhost.localdomain', 'metadata.google.internal', 'metadata.goog', 'instance-data'], true)
+            || str_ends_with($bare, '.localhost')
+            || str_ends_with($bare, '.localdomain')) {
+            return true;
+        }
+        if (filter_var($bare, FILTER_VALIDATE_IP) !== false) {
+            return self::isRestrictedStorageIp($bare);
+        }
+        return false;
+    }
+
+    public static function isRestrictedStorageIp(string $ip): bool
+    {
+        $bin = @inet_pton(trim($ip, '[]'));
+        if ($bin === false) {
+            return true;
+        }
+        // Unmap IPv4-mapped IPv6 (::ffff:a.b.c.d) before checking IPv4 ranges.
+        if (strlen($bin) === 16 && substr($bin, 0, 12) === "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff") {
+            $bin = substr($bin, 12, 4);
+        }
+        if (strlen($bin) === 4) {
+            $n = unpack('N', $bin)[1];
+            return ($n & 0xFF000000) === 0x00000000   // 0.0.0.0/8
+                || ($n & 0xFF000000) === 0x7F000000   // 127.0.0.0/8
+                || ($n & 0xFFC00000) === 0x64400000   // 100.64.0.0/10 (CGNAT / Alibaba IMDS)
+                || ($n & 0xFFFF0000) === 0xA9FE0000   // 169.254.0.0/16 (link-local / cloud IMDS)
+                || ($n & 0xF0000000) === 0xE0000000   // 224.0.0.0/4 (multicast)
+                || ($n & 0xF0000000) === 0xF0000000;  // 240.0.0.0/4 (reserved / broadcast)
+        }
+        if ($bin === str_repeat("\x00", 16) || $bin === str_repeat("\x00", 15) . "\x01") {
+            return true; // :: or ::1
+        }
+        $b0 = ord($bin[0]);
+        $b1 = ord($bin[1]);
+        if ($b0 === 0xFE && ($b1 & 0xC0) === 0x80) {
+            return true; // fe80::/10 link-local
+        }
+        if ($b0 === 0xFF) {
+            return true; // ff00::/8 multicast
+        }
+        if (substr($bin, 0, 4) === "\xfd\x00\x0e\xc2") {
+            return true; // fd00:ec2::/32 AWS IPv6 IMDS
+        }
+        return false;
     }
 
     /** S3 bucket naming rules: 3–63 of a-z 0-9 . -, starting and ending with a letter or digit. */
@@ -227,6 +287,7 @@ class FileStorageService
             foreach ($v as $k => $val) {
                 $stmt->execute([$k, $val]);
             }
+            resetSystemSettingsCache();
             $label = $v['storage_backend'] === 's3' ? 'S3 bucket ' . $v['storage_s3_bucket'] : 'local disk';
             writeAuditLog('file_storage', 'settings', 0, 'File storage: ' . $label, 'update', $_SESSION['user_id'] ?? null);
             return t('storage.saved_' . $v['storage_backend']);
@@ -338,6 +399,7 @@ class FileStorageService
             foreach ($toSave as $k => $val) {
                 $stmt->execute([$k, $val]);
             }
+            resetSystemSettingsCache();
             writeAuditLog(
                 'file_storage',
                 'settings',
@@ -438,6 +500,6 @@ class FileStorageService
     /** Same as chat/storage_admin.go internalToken(): HMAC of the chat secret. */
     public static function internalToken(): string
     {
-        return hash_hmac('sha256', 'chat-internal:storage', getMobileTokenSecret());
+        return hash_hmac('sha256', 'chat-internal:storage', PortalSecrets::mobileTokenSecret());
     }
 }

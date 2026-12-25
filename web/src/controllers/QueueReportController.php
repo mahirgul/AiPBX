@@ -37,7 +37,7 @@ class QueueReportController extends BaseController
 
         // Every tab shows the "not called back" tile, so it is always computed.
         $lostCallers = array_column(array_filter($calls, fn($c) => !$c['answered'] && $c['lost'] !== ''), 'caller');
-        $lost = QueueStats::lostCalls($calls, QueueReportRepository::outgoingTo($lostCallers, $from));
+        $lost = QueueStats::lostCalls($calls, QueueReportRepository::outgoingTo($lostCallers, $from, $to));
         $data['unresolved'] = count(array_filter($lost, fn($l) => $l['resolved_at'] === null));
 
         switch ($tab) {

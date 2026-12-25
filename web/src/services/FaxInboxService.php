@@ -1,6 +1,6 @@
 <?php
 require_once __DIR__ . '/../db_helper.php';
-require_once __DIR__ . '/../asterisk_sync.php';
+require_once __DIR__ . '/../audit_log.php';
 
 /**
  * Fax inbox (incoming faxes) service

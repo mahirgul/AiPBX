@@ -21,8 +21,8 @@ class MailSettingsController extends BaseController
                 : ['success' => false, 'error' => t('common.invalid_csrf')],
         ]);
 
-        $sys_settings = MailSettingsRepository::allSettings();
-        $postfix_status = MailSettingsRepository::getPostfixStatus();
+        $sys_settings = MailSettingsService::allSettings();
+        $postfix_status = MailSettingsService::getPostfixStatus();
 
         $page_title = t('mail_settings.title');
         static::renderPage('mail_settings/index', [

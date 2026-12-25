@@ -25,8 +25,8 @@ class PauseReportController extends BaseController
 
         $format = ReportExport::requestedFormat($_GET['export'] ?? null);
         $exporting = $format !== null;
-        // The page lists the latest 500; an export takes all of the period.
-        $logs = PauseReportRepository::search($start_date, $end_date, $can_view_all, $user_ext, $agent_filter, $reason_filter, $exporting ? ReportExport::XLSX_MAX_ROWS : 500);
+        // The page lists the latest 500; an export respects each format's row limit.
+        $logs = PauseReportRepository::search($start_date, $end_date, $can_view_all, $user_ext, $agent_filter, $reason_filter, $format !== null ? ReportExport::rowLimit($format) : 500);
 
         // Statistics calculation
         $total_breaks = count($logs);

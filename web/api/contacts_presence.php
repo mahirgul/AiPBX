@@ -35,6 +35,10 @@ if ($method === 'GET') {
 }
 
 if ($method === 'POST') {
+    if (array_diff(userRoles(), ['read_only_admin']) === [] || !hasModulePermission('my_phone', 'edit')) {
+        $reply(['success' => false, 'error' => t('api.err_no_permission')], 403);
+        return;
+    }
     $csrf = $_POST['csrf_token'] ?? '';
     if (!is_string($csrf) || !verifyCSRFToken($csrf)) {
         $reply(['success' => false, 'error' => t('common.invalid_csrf')], 403);

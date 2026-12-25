@@ -19,6 +19,7 @@ class TextFaxHelper {
     /** Allowed tags and (for the style attribute only) the allowed CSS properties. */
     const ALLOWED_TAGS = ['p', 'br', 'b', 'strong', 'i', 'em', 'u', 's', 'ol', 'ul', 'li', 'span'];
     const ALLOWED_STYLE_PROPS = ['font-family', 'font-size', 'text-align', 'font-weight', 'font-style', 'text-decoration'];
+    const MAX_HTML_BYTES = 262144; // 256 KiB
 
     /** These are not unwrapped (to keep the text) — they are deleted WITH THEIR CONTENT. */
     const DROP_ENTIRELY_TAGS = ['script', 'style', 'iframe', 'object', 'embed', 'link', 'meta', 'svg', 'math', 'img', 'form', 'input', 'button'];
@@ -33,12 +34,15 @@ class TextFaxHelper {
     public static function sanitizeHtml(string $html): string {
         $html = trim($html);
         if ($html === '') return '';
+        if (strlen($html) > self::MAX_HTML_BYTES) {
+            $html = substr($html, 0, self::MAX_HTML_BYTES);
+        }
 
         $doc = new \DOMDocument();
         libxml_use_internal_errors(true);
         $doc->loadHTML(
             '<?xml encoding="utf-8"?><div id="__aipbx_root">' . $html . '</div>',
-            LIBXML_NOERROR | LIBXML_NOWARNING | LIBXML_HTML_NODEFDTD | LIBXML_HTML_NOIMPLIED
+            LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING | LIBXML_HTML_NODEFDTD | LIBXML_HTML_NOIMPLIED
         );
         libxml_clear_errors();
 
@@ -118,10 +122,15 @@ class TextFaxHelper {
             $parts = explode(':', $decl, 2);
             if (count($parts) !== 2) continue;
             $prop = strtolower(trim($parts[0]));
-            $val = trim($parts[1]);
+            $val = strtolower(trim($parts[1]));
             if ($val === '' || !in_array($prop, self::ALLOWED_STYLE_PROPS, true)) continue;
             if (preg_match('/url\s*\(|expression\s*\(|javascript:/i', $val)) continue;
-            if ($prop === 'font-family' && !in_array(strtolower($val), self::ALLOWED_FONTS, true)) continue;
+            if ($prop === 'font-family' && !in_array($val, self::ALLOWED_FONTS, true)) continue;
+            if ($prop === 'font-size' && !preg_match('/^(?:[1-9]\d?(?:\.\d{1,2})?(?:pt|px|em|rem|%)|xx-small|x-small|small|medium|large|x-large|xx-large)$/D', $val)) continue;
+            if ($prop === 'text-align' && !in_array($val, ['left', 'right', 'center', 'justify'], true)) continue;
+            if ($prop === 'font-weight' && !in_array($val, ['normal', 'bold', '100', '200', '300', '400', '500', '600', '700', '800', '900'], true)) continue;
+            if ($prop === 'font-style' && !in_array($val, ['normal', 'italic', 'oblique'], true)) continue;
+            if ($prop === 'text-decoration' && !in_array($val, ['none', 'underline', 'line-through', 'underline line-through'], true)) continue;
             $out[] = $prop . ': ' . $val;
         }
         return implode('; ', $out);
@@ -133,9 +142,17 @@ class TextFaxHelper {
      * independent of the system fonts on the server (fc-list).
      */
     public static function htmlToPdf(string $safeHtml, string $outputPath): void {
-        $tempDir = sys_get_temp_dir() . '/aipbx_mpdf';
-        if (!is_dir($tempDir)) {
-            @mkdir($tempDir, 0770, true);
+        $tempDir = '/var/lib/aipbx/mpdf';
+        if (!is_dir($tempDir) && !@mkdir($tempDir, 0700, true)) {
+            $uid = function_exists('posix_geteuid') ? posix_geteuid() : (int) getmyuid();
+            $tempDir = sys_get_temp_dir() . '/aipbx_mpdf_' . $uid;
+            if (!is_dir($tempDir)) {
+                @mkdir($tempDir, 0700, true);
+                @chmod($tempDir, 0700);
+            }
+        }
+        if (is_link($tempDir)) {
+            throw new \RuntimeException('Refusing symlink mPDF temp directory');
         }
 
         $mpdf = new \Mpdf\Mpdf([

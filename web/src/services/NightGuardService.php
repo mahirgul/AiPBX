@@ -73,6 +73,7 @@ final class NightGuardService
         foreach ($values as $k => $v) {
             $st->execute([$k, $v]);
         }
+        resetSystemSettingsCache();
         markPendingSync('permissions', 'night_guard', 0, 'Night dialling protection: ' . ($values['night_guard_enabled'] === '1' ? 'on' : 'off'), 'update', $_SESSION['user_id'] ?? null);
         return ['success' => true, 'message' => t('night_guard.saved')];
     }

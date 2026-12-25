@@ -15,7 +15,11 @@ if (PHP_SAPI !== 'cli') {
 require_once dirname(__DIR__) . '/config.php';
 require_once dirname(__DIR__) . '/src/services/CdrAiService.php';
 
-$fp = fopen(sys_get_temp_dir() . '/aipbx-cdr-qa.lock', 'c');
+$lockPath = is_writable('/run') ? '/run/aipbx-cdr-qa.lock' : '/var/lib/aipbx/cdr-qa.lock';
+if (is_link($lockPath)) {
+    exit(1);
+}
+$fp = @fopen($lockPath, 'c');
 if ($fp === false || !flock($fp, LOCK_EX | LOCK_NB)) {
     exit(0);                     // the previous run is still busy
 }

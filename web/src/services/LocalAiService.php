@@ -57,7 +57,7 @@ class LocalAiService
             $headers['Content-Type'] = 'application/json';
         }
         try {
-            return TtsHttp::request($method, self::BASE_URL . $path, $headers, $json !== null ? self::body($json) : null, $timeout);
+            return TtsHttp::request($method, self::BASE_URL . $path, $headers, $json !== null ? self::body($json) : null, $timeout, ['127.0.0.1:8790:127.0.0.1']);
         } catch (TtsException $e) {
             throw new LocalAiException(t('ai_models.err_no_service'));
         }
@@ -232,7 +232,7 @@ class LocalAiService
 
     public static function validId(string $id): bool
     {
-        return !str_contains($id, '..') && (bool) preg_match('/^[a-z0-9][a-z0-9._-]{1,63}$/', $id);
+        return !str_contains($id, '..') && (bool) preg_match('/^[a-z0-9][a-z0-9._-]{1,63}$/D', $id);
     }
 
     private static function requireId(string $id): void
@@ -266,7 +266,7 @@ class LocalAiService
     /** Adds a Piper voice from the list (licence accepted) and starts its download. */
     public static function addPiperVoice(string $key, bool $acceptLicense): string
     {
-        if (!preg_match('/^[A-Za-z]{2,3}_[A-Za-z]{2}-[A-Za-z0-9_]+-(x_low|low|medium|high)$/', $key)) {
+        if (!preg_match('/^[A-Za-z]{2,3}_[A-Za-z]{2}-[A-Za-z0-9_]+-(x_low|low|medium|high)$/D', $key)) {
             throw new LocalAiException(t('ai_models.err_model'));
         }
         if (!$acceptLicense) {
@@ -431,12 +431,19 @@ class LocalAiService
     /** WAV → MP3 (what Cloud TTS keeps and plays), with lame. */
     public static function wavToMp3(string $wav): string
     {
-        $in = tempnam(sys_get_temp_dir(), 'aipbx-ai-');
-        $out = $in . '.mp3';
+        $workDir = sys_get_temp_dir() . '/aipbx-ai-' . bin2hex(random_bytes(8));
+        if (!@mkdir($workDir, 0700, true)) {
+            throw new LocalAiException('Unable to create temporary audio directory');
+        }
+        @chmod($workDir, 0700);
+        $in = $workDir . '/in.wav';
+        $out = $workDir . '/out.mp3';
         try {
-            file_put_contents($in, $wav);
+            if (file_put_contents($in, $wav) === false) {
+                throw new LocalAiException('Failed to write temporary WAV input');
+            }
             exec('lame --quiet -b 64 ' . escapeshellarg($in) . ' ' . escapeshellarg($out) . ' 2>&1', $o, $ret);
-            $mp3 = $ret === 0 ? (string) @file_get_contents($out) : '';
+            $mp3 = ($ret === 0 && is_file($out) && !is_link($out)) ? (string) @file_get_contents($out) : '';
             if ($mp3 === '') {
                 throw new LocalAiException('MP3 conversion failed: ' . implode(' ', $o));
             }
@@ -444,6 +451,7 @@ class LocalAiService
         } finally {
             @unlink($in);
             @unlink($out);
+            @rmdir($workDir);
         }
     }
 

@@ -6,6 +6,7 @@ require_once __DIR__ . '/../../src/core/BaseRepository.php';
 require_once __DIR__ . '/../../src/repositories/MyPhoneRepository.php';
 
 $user = requireMobileAuth();
+requireMobilePermission($user, 'my_phone', $_SERVER['REQUEST_METHOD'] === 'POST' ? 'edit' : 'view');
 $ext = trim($user['extension'] ?? '');
 
 if ($ext === '') {

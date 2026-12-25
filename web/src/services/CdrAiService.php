@@ -15,7 +15,7 @@ require_once __DIR__ . '/ai/AiBindingService.php';
 require_once __DIR__ . '/ai/AiGateway.php';
 require_once __DIR__ . '/ai/AiJobService.php';
 require_once __DIR__ . '/LocalAiService.php';
-require_once __DIR__ . '/PrivacyService.php';
+require_once __DIR__ . '/privacy/PiiRedactor.php';
 require_once __DIR__ . '/RecordingStorage.php';
 
 class CdrAiService
@@ -97,14 +97,20 @@ class CdrAiService
             return null;
         }
         if (RecordingStorage::isRemote($recordingPath)) {
-            $key = RecordingStorage::key($recordingPath);
-            $ext = strtolower(pathinfo($key, PATHINFO_EXTENSION));
-            $tmp = tempnam(sys_get_temp_dir(), 'cdrai_s3_');
-            if ($tmp === false) {
+            $key = BucketFiles::keyIn($recordingPath, 'recordings');
+            if ($key === '') {
                 return null;
             }
-            $target = $tmp . ($ext !== '' ? '.' . $ext : '');
-            @unlink($tmp);
+            $ext = strtolower(pathinfo($key, PATHINFO_EXTENSION));
+            if ($ext !== '' && !preg_match('/^[a-z0-9]{1,8}$/D', $ext)) {
+                return null;
+            }
+            $workDir = sys_get_temp_dir() . '/aipbx-cdrai-' . bin2hex(random_bytes(8));
+            if (!@mkdir($workDir, 0700, true)) {
+                return null;
+            }
+            @chmod($workDir, 0700);
+            $target = $workDir . '/audio' . ($ext !== '' ? '.' . $ext : '');
             try {
                 if (!BucketFiles::download($recordingPath, $target)) {
                     return null;
@@ -112,12 +118,13 @@ class CdrAiService
                 return self::toWavBytes($target);
             } finally {
                 @unlink($target);
+                @rmdir($workDir);
             }
         }
 
         $file = realpath($recordingPath);
         $allowedDir = realpath(MONITOR_STORAGE_PATH);
-        if (!$file || !$allowedDir || strpos($file, rtrim($allowedDir, '/') . '/') !== 0 || !is_file($file)) {
+        if (!$file || !$allowedDir || is_link($recordingPath) || strpos($file, rtrim($allowedDir, '/') . '/') !== 0 || !is_file($file)) {
             return null;
         }
         return self::toWavBytes($file);
@@ -125,23 +132,24 @@ class CdrAiService
 
     private static function toWavBytes(string $path): ?string
     {
-        if (!is_file($path) || !is_readable($path)) {
+        if (!is_file($path) || is_link($path) || !is_readable($path)) {
             return null;
         }
+        $maxBytes = 24 * 1024 * 1024;
         $head = (string) @file_get_contents($path, false, null, 0, 12);
         if (strlen($head) === 12 && str_starts_with($head, 'RIFF') && substr($head, 8, 4) === 'WAVE') {
             $sz = @filesize($path);
-            if ($sz !== false && $sz > 44 && $sz <= 24 * 1024 * 1024) {
+            if ($sz !== false && $sz > 44 && $sz <= $maxBytes) {
                 $raw = @file_get_contents($path);
                 return $raw !== false && $raw !== '' ? $raw : null;
             }
         }
-        $tmpWav = tempnam(sys_get_temp_dir(), 'cdrai_wav_');
-        if ($tmpWav === false) {
+        $workDir = sys_get_temp_dir() . '/aipbx-cdrai-wav-' . bin2hex(random_bytes(8));
+        if (!@mkdir($workDir, 0700, true)) {
             return null;
         }
-        $wavOut = $tmpWav . '.wav';
-        @unlink($tmpWav);
+        @chmod($workDir, 0700);
+        $wavOut = $workDir . '/out.wav';
         try {
             $ok = false;
             $ffmpeg = trim((string) @shell_exec('command -v ffmpeg 2>/dev/null'));
@@ -150,16 +158,18 @@ class CdrAiService
                 $out = [];
                 $code = 1;
                 @exec($cmd, $out, $code);
-                $ok = $code === 0 && is_file($wavOut) && filesize($wavOut) > 44;
+                $sz = is_file($wavOut) && !is_link($wavOut) ? @filesize($wavOut) : false;
+                $ok = $code === 0 && $sz !== false && $sz > 44 && $sz <= $maxBytes;
             }
             if (!$ok) {
                 $sox = trim((string) @shell_exec('command -v sox 2>/dev/null'));
                 if ($sox !== '') {
-                    $cmd = escapeshellarg($sox) . ' ' . escapeshellarg($path) . ' -r 16000 -c 1 -b 16 -t wav ' . escapeshellarg($wavOut) . ' 2>/dev/null';
+                    $cmd = escapeshellarg($sox) . ' -- ' . escapeshellarg($path) . ' -r 16000 -c 1 -b 16 -t wav ' . escapeshellarg($wavOut) . ' 2>/dev/null';
                     $out = [];
                     $code = 1;
                     @exec($cmd, $out, $code);
-                    $ok = $code === 0 && is_file($wavOut) && filesize($wavOut) > 44;
+                    $sz = is_file($wavOut) && !is_link($wavOut) ? @filesize($wavOut) : false;
+                    $ok = $code === 0 && $sz !== false && $sz > 44 && $sz <= $maxBytes;
                 }
             }
             if (!$ok) {
@@ -169,6 +179,7 @@ class CdrAiService
             return $raw !== false && $raw !== '' ? $raw : null;
         } finally {
             @unlink($wavOut);
+            @rmdir($workDir);
         }
     }
 
@@ -412,10 +423,10 @@ class CdrAiService
         if ($text === '') {
             return null;
         }
-        $text = PrivacyService::redactTranscriptIfEnabled($text);
+        $text = PiiRedactor::redactTranscriptIfEnabled($text);
         $summary = self::summarize($text, $lang);
         if ($summary !== '') {
-            $summary = PrivacyService::redactTranscriptIfEnabled($summary);
+            $summary = PiiRedactor::redactTranscriptIfEnabled($summary);
         }
         $callId = mb_substr((string) ($cdr['call_id'] ?? ''), 0, 64);
         $qa = self::review($text, $lang);
@@ -586,7 +597,7 @@ class CdrAiService
             'qa_score' => max(0, min(100, (int) round((float) $d['score']))),
             'qa_sentiment' => in_array($d['sentiment'] ?? '', ['positive', 'neutral', 'negative'], true) ? $d['sentiment'] : '',
             'qa_resolved' => is_bool($d['resolved'] ?? null) ? $d['resolved'] : null,
-            'qa_notes' => PrivacyService::redactTranscriptIfEnabled(mb_substr(trim((string) ($d['notes'] ?? '')), 0, 500)),
+            'qa_notes' => PiiRedactor::redactTranscriptIfEnabled(mb_substr(trim((string) ($d['notes'] ?? '')), 0, 500)),
         ];
     }
 
@@ -676,17 +687,30 @@ class CdrAiService
         return $n;
     }
 
-    public static function deleteForCdr(int $cdrId, ?string $linkedId = null): void
+    /**
+     * @param list<int> $cdrIds
+     * @param list<string> $callIds
+     */
+    public static function deleteForCdr(int $cdrId, ?string $linkedId = null, ?PDO $db = null, array $cdrIds = [], array $callIds = []): void
     {
-        if ($cdrId <= 0 && ($linkedId === null || $linkedId === '')) {
+        $ids = array_values(array_unique(array_filter(array_merge([$cdrId], array_map('intval', $cdrIds)), static fn(int $v): bool => $v > 0)));
+        $calls = array_values(array_unique(array_filter(array_merge($linkedId !== null ? [$linkedId] : [], array_map('strval', $callIds)), static fn(string $v): bool => $v !== '')));
+        if ($ids === [] && $calls === []) {
             return;
         }
+        $conn = $db ?? getDB();
         try {
-            if ($linkedId !== null && $linkedId !== '') {
-                getDB()->prepare('DELETE FROM cdr_ai WHERE cdr_id = ? OR call_id = ?')->execute([$cdrId, $linkedId]);
-            } else {
-                getDB()->prepare('DELETE FROM cdr_ai WHERE cdr_id = ?')->execute([$cdrId]);
+            $conds = [];
+            $params = [];
+            if ($ids !== []) {
+                $conds[] = 'cdr_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')';
+                array_push($params, ...$ids);
             }
+            if ($calls !== []) {
+                $conds[] = 'call_id IN (' . implode(',', array_fill(0, count($calls), '?')) . ')';
+                array_push($params, ...$calls);
+            }
+            $conn->prepare('DELETE FROM cdr_ai WHERE ' . implode(' OR ', $conds))->execute($params);
         } catch (\Throwable $e) {
             // Table may not exist yet before migration runs.
         }

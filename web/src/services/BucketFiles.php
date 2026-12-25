@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/../core/StoragePath.php';
 require_once __DIR__ . '/FileStorageService.php';
 require_once __DIR__ . '/SftpArchiveDriver.php';
 
@@ -11,9 +12,9 @@ require_once __DIR__ . '/SftpArchiveDriver.php';
  */
 final class BucketFiles
 {
-    public const PREFIX = 's3:';
-    public const SFTP_PREFIX = 'sftp:';
-    public const SCHEMES = ['s3', 'sftp'];
+    public const PREFIX = StoragePath::PREFIX;
+    public const SFTP_PREFIX = StoragePath::SFTP_PREFIX;
+    public const SCHEMES = StoragePath::SCHEMES;
 
     private static string $lastError = '';
 
@@ -37,7 +38,7 @@ final class BucketFiles
 
     public static function isRemote(?string $path): bool
     {
-        return is_string($path) && (str_starts_with($path, self::PREFIX) || str_starts_with($path, self::SFTP_PREFIX));
+        return StoragePath::isRemote($path);
     }
 
     /** Returns 'sftp' for "sftp:..." refs, 's3' for "s3:..." or legacy unprefixed keys. */
@@ -289,8 +290,8 @@ final class BucketFiles
             }
         }
 
-        $tmp = $target . '.part';
-        $fh = @fopen($tmp, 'wb');
+        $tmp = $target . '.part-' . bin2hex(random_bytes(8));
+        $fh = @fopen($tmp, 'xb');
         if (!$fh) {
             return false;
         }

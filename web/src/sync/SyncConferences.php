@@ -74,6 +74,8 @@ function __syncConferencesBody() {
         $mute = !empty($cf['mute_on_join']) ? 'yes' : 'no';
         $moh = preg_replace('/[^a-zA-Z0-9_-]/', '', $cf['music_on_hold'] ?? 'default') ?: 'default';
         $video_mode = in_array($cf['video_mode'] ?? 'none', ['sfu', 'follow_talker', 'talker'], true) ? $cf['video_mode'] : 'none';
+        $max_members = max(0, min(500, intval($cf['max_members'] ?? 0)));
+        $max_video_streams = max(0, min(50, intval($cf['max_video_streams'] ?? 0)));
 
         $conf .= "; ---- Conference #{$id}: {$title} ({$num}) ----\n";
         $conf .= "[app-confbridge-{$id}]\n";
@@ -83,8 +85,14 @@ function __syncConferencesBody() {
 
         // ConfBridge dynamic settings
         $conf .= " same => n,Set(CONFBRIDGE(bridge,record_conference)={$record})\n";
+        if ($max_members > 0) {
+            $conf .= " same => n,Set(CONFBRIDGE(bridge,max_members)={$max_members})\n";
+        }
         if ($video_mode !== 'none') {
             $conf .= " same => n,Set(CONFBRIDGE(bridge,video_mode)={$video_mode})\n";
+            if ($max_video_streams > 0) {
+                $conf .= " same => n,Set(CONFBRIDGE(bridge,max_video_streams)={$max_video_streams})\n";
+            }
             $conf .= " same => n,Set(CONFBRIDGE(bridge,video_update_discard)=0)\n";
             $conf .= " same => n,Set(CONFBRIDGE(bridge,remb_send_interval)=1000)\n";
             $conf .= " same => n,Set(CONFBRIDGE(bridge,remb_behavior)=average)\n";

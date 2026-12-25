@@ -16,6 +16,7 @@ mobileApiStart('GET, POST, OPTIONS');
 require_once __DIR__ . '/../../src/services/VoicemailService.php';
 
 $user = requireMobileAuth();
+requireMobilePermission($user, 'my_phone', 'view');
 $ext = preg_replace('/[^0-9]/', '', (string) ($user['extension'] ?? ''));
 if ($ext === '') {
     mobileError(t('mobile_api.no_extension_for_user'), 400);
@@ -24,8 +25,14 @@ if ($ext === '') {
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $in = mobileInput();
     $id = (string) ($in['id'] ?? '');
+    $postAction = (string) ($in['action'] ?? '');
+    if ($postAction === 'heard') {
+        requireMobilePermission($user, 'my_phone', 'edit');
+    } elseif ($postAction === 'delete') {
+        requireMobilePermission($user, 'my_phone', 'delete');
+    }
     try {
-        switch ((string) ($in['action'] ?? '')) {
+        switch ($postAction) {
             case 'heard':
                 mobileJson(['success' => true, 'id' => VoicemailService::markHeard($ext, $id)]);
             case 'delete':

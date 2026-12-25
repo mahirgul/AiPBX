@@ -47,10 +47,7 @@ class CdrReportController extends BaseController
         $start_ts = null;
         $end_ts = null;
 
-        if ($date_filter === 'today') {
-            $start_ts = date('Y-m-d 00:00:00');
-            $end_ts = date('Y-m-d 23:59:59');
-        } elseif ($date_filter === 'yesterday') {
+        if ($date_filter === 'yesterday') {
             $start_ts = date('Y-m-d 00:00:00', strtotime('-1 day'));
             $end_ts = date('Y-m-d 23:59:59', strtotime('-1 day'));
         } elseif ($date_filter === 'week') {
@@ -59,9 +56,18 @@ class CdrReportController extends BaseController
         } elseif ($date_filter === 'month') {
             $start_ts = date('Y-m-d 00:00:00', strtotime('-30 days'));
             $end_ts = date('Y-m-d 23:59:59');
-        } elseif ($date_filter === 'custom' && !empty($start_date) && !empty($end_date)) {
+        } elseif (
+            $date_filter === 'custom'
+            && preg_match('/^\d{4}-\d{2}-\d{2}$/D', $start_date) === 1
+            && preg_match('/^\d{4}-\d{2}-\d{2}$/D', $end_date) === 1
+            && $end_date >= $start_date
+        ) {
             $start_ts = $start_date . ' 00:00:00';
             $end_ts = $end_date . ' 23:59:59';
+        } else {
+            $date_filter = 'today';
+            $start_ts = date('Y-m-d 00:00:00');
+            $end_ts = date('Y-m-d 23:59:59');
         }
 
         $status_filter = trim($_GET['status'] ?? '');

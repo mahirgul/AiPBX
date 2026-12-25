@@ -68,6 +68,7 @@ if ($action === 'get_supervisor_agents') {
 
     $concise_lines = CcAsteriskSnapshot::lines('core show channels concise');
     $now_ts = time();
+    $pause_meta_map = class_exists('PauseReasonRepository') ? PauseReasonRepository::mapByName() : [];
 
     $agents_list = [];
     foreach ($db_queues as $q) {
@@ -116,7 +117,7 @@ if ($action === 'get_supervisor_agents') {
             }
 
             $pause_reason_label = ($pause_reason !== '' && class_exists('PauseReasonRepository'))
-                ? PauseReasonRepository::displayNameForRaw($pause_reason)
+                ? PauseReasonRepository::displayNameForRaw($pause_reason, $pause_meta_map)
                 : $pause_reason;
 
             $agents_list[] = [
@@ -153,8 +154,10 @@ if ($action === 'get_supervisor_agents') {
 }
 
 if ($action === 'spy_call') {
-    $role = $_SESSION['user_role'] ?? '';
-    if (array_intersect(userRoles(), ['admin', 'cc_manager']) === []) {
+    $can_spy = userHasRole('admin')
+        || (userHasRole('cc_manager') && hasModulePermission('queue_monitor', 'access'));
+    if (!$can_spy) {
+        http_response_code(403);
         echo json_encode(['success' => false, 'error' => t('api.err_no_permission')]);
         exit;
     }

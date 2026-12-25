@@ -338,6 +338,13 @@ final class ApiV1PbxHandlers
 
         if ($method === 'DELETE' && $idStr !== null && $subAction === 'entries' && $subId !== null) {
             ApiRequestContext::requireScope('pbx:write');
+            $belongs = DBHelper::fetchColumn(
+                'SELECT 1 FROM pbx_ivr_entries WHERE id = ? AND ivr_id = ? LIMIT 1',
+                [(int)$subId, (int)$idStr]
+            );
+            if ($belongs === false) {
+                ApiResponse::error('NOT_FOUND', 'IVR entry not found for this IVR.', 404);
+            }
             $res = IVRService::deleteIVREntry((int)$subId, ApiRequestContext::csrfToken());
             ApiResponse::fromServiceResult($res);
         }
@@ -554,7 +561,8 @@ final class ApiV1PbxHandlers
             }
             $payload = ResourceNormalizer::mergeForService('conference', $existing, ApiRequestContext::jsonBody());
             $res = ConferenceService::saveConference($payload);
-            ApiResponse::fromServiceResult($res, ConferenceService::getConference((int)$idStr));
+            $saved = ConferenceService::getConference((int)$idStr);
+            ApiResponse::fromServiceResult($res, $saved ? ResourceNormalizer::sanitizeRow($saved) : null);
         }
         if ($method === 'DELETE' && $idStr !== null && $subAction === null) {
             ApiRequestContext::requireScope('pbx:write');
@@ -1047,12 +1055,20 @@ final class ApiV1PbxHandlers
         $params = [];
 
         if (!empty($_GET['date_from'])) {
+            $df = trim((string)$_GET['date_from']);
+            if (!preg_match('/^\d{4}-\d{2}-\d{2}$/D', $df)) {
+                ApiResponse::error('VALIDATION_ERROR', 'date_from must be in YYYY-MM-DD format.', 422);
+            }
             $where .= ' AND calldate >= ?';
-            $params[] = trim((string)$_GET['date_from']) . ' 00:00:00';
+            $params[] = $df . ' 00:00:00';
         }
         if (!empty($_GET['date_to'])) {
+            $dt = trim((string)$_GET['date_to']);
+            if (!preg_match('/^\d{4}-\d{2}-\d{2}$/D', $dt)) {
+                ApiResponse::error('VALIDATION_ERROR', 'date_to must be in YYYY-MM-DD format.', 422);
+            }
             $where .= ' AND calldate <= ?';
-            $params[] = trim((string)$_GET['date_to']) . ' 23:59:59';
+            $params[] = $dt . ' 23:59:59';
         }
         if (!empty($_GET['src'])) {
             $where .= ' AND src LIKE ?';
@@ -1115,13 +1131,15 @@ final class ApiV1PbxHandlers
             ApiResponse::error('NOT_FOUND', 'Recording id is required: /api/v1/recordings/{id}', 404);
         }
         $path = (string)DBHelper::fetchColumn('SELECT userfield FROM asteriskcdr WHERE id = ?', [(int)$sub]);
+        if ($path !== '') {
+            writeAuditLog(null, 'cdr', (int)$sub, 'Recording downloaded via API: cdr #' . (int)$sub, 'download', ApiRequestContext::userId());
+        }
         if (session_status() === PHP_SESSION_ACTIVE) {
             session_write_close();
         }
         if (!RecordingStorage::send($path, !empty($_GET['download']) ? 'recording_' . (int)$sub : '')) {
             ApiResponse::error('NOT_FOUND', 'No recording for this call.', 404);
         }
-        writeAuditLog(null, 'cdr', (int)$sub, 'Recording downloaded via API: cdr #' . (int)$sub, 'download', ApiRequestContext::userId());
         exit;
     }
 

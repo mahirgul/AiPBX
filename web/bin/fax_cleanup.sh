@@ -1,4 +1,5 @@
 #!/bin/bash
+set -uo pipefail
 # ==========================================================
 # Fax Retention & Spool Cleanup
 # fax_retention_days: deletes archived fax records (DB + file)
@@ -8,6 +9,9 @@
 # ==========================================================
 
 LOGFILE="/var/log/fax_cleanup.log"
+if ! { : >>"$LOGFILE"; } 2>/dev/null; then
+    LOGFILE=/dev/null
+fi
 log() {
     echo "$(date '+%Y-%m-%d %H:%M:%S') [FAX-CLEANUP] $*" >> "$LOGFILE"
 }
@@ -16,15 +20,15 @@ log() {
 # when there is one. install.sh never wrote that file, so until 1.20.0 these
 # queries failed silently and nothing was cleaned up or swept.
 if [ -r /root/.my.cnf ]; then
-    MYSQL_CMD="mysql --defaults-extra-file=/root/.my.cnf -N -s asterisk"
+    MYSQL_CMD=(mysql --defaults-extra-file=/root/.my.cnf -N -s asterisk)
 else
-    MYSQL_CMD="mysql -N -s asterisk"
+    MYSQL_CMD=(mysql -N -s asterisk)
 fi
 
-RETENTION_DAYS=$($MYSQL_CMD -e "SELECT setting_value FROM sys_settings WHERE setting_key = 'fax_retention_days' LIMIT 1;" 2>/dev/null)
+RETENTION_DAYS=$("${MYSQL_CMD[@]}" -e "SELECT setting_value FROM sys_settings WHERE setting_key = 'fax_retention_days' LIMIT 1;" 2>/dev/null || true)
 if ! [[ "$RETENTION_DAYS" =~ ^[0-9]+$ ]]; then RETENTION_DAYS=60; fi
 
-SPOOL_DAYS=$($MYSQL_CMD -e "SELECT setting_value FROM sys_settings WHERE setting_key = 'sys_spool_cleanup_days' LIMIT 1;" 2>/dev/null)
+SPOOL_DAYS=$("${MYSQL_CMD[@]}" -e "SELECT setting_value FROM sys_settings WHERE setting_key = 'sys_spool_cleanup_days' LIMIT 1;" 2>/dev/null || true)
 if ! [[ "$SPOOL_DAYS" =~ ^[0-9]+$ ]] || [ "$SPOOL_DAYS" -lt 1 ]; then SPOOL_DAYS=7; fi
 
 log "=== Cleanup start: retention=${RETENTION_DAYS}d spool=${SPOOL_DAYS}d ==="

@@ -112,9 +112,13 @@ class CdrReportRepository extends BaseRepository
         $params = [];
 
         if (!$canViewAll) {
-            $sql .= " AND (c.agent_extension = ? OR c.caller_num = ?)";
-            $params[] = $userExt;
-            $params[] = $userExt;
+            if (trim($userExt) === '') {
+                $sql .= " AND 1=0";
+            } else {
+                $sql .= " AND (c.agent_extension = ? OR c.caller_num = ?)";
+                $params[] = $userExt;
+                $params[] = $userExt;
+            }
         }
         if ($startTs && $endTs) {
             $sql .= " AND c.start_time >= ? AND c.start_time <= ?";
@@ -134,15 +138,16 @@ class CdrReportRepository extends BaseRepository
             $params[] = $deviceFilter;
         }
         if (!empty($searchQuery)) {
+            $likeSearch = '%' . addcslashes($searchQuery, '%_\\') . '%';
             $aiSql = '';
             $aiParams = [];
             if (static::hasCdrAiTable()) {
                 $aiSql = " OR EXISTS (SELECT 1 FROM cdr_ai ca WHERE (ca.cdr_id = c.id OR (ca.call_id != '' AND ca.call_id = c.call_id)) AND (ca.transcript LIKE ? OR ca.summary LIKE ?))";
-                $aiParams = ["%$searchQuery%", "%$searchQuery%"];
+                $aiParams = [$likeSearch, $likeSearch];
             }
             $sql .= " AND (c.caller_num LIKE ? OR c.agent_extension LIKE ? OR c.agent_name LIKE ? OR c.call_id LIKE ? OR n.customer_name LIKE ? OR n.phone LIKE ? OR n.disposition LIKE ? OR n.notes LIKE ?{$aiSql})";
             for ($i = 0; $i < 8; $i++) {
-                $params[] = "%$searchQuery%";
+                $params[] = $likeSearch;
             }
             array_push($params, ...$aiParams);
         }
@@ -273,35 +278,43 @@ class CdrReportRepository extends BaseRepository
         $params = [];
 
         if (!$canViewAll) {
-            $where .= " AND (c.src = ? OR c.dst = ? OR c.accountcode = ? OR c.dstchannel LIKE ? OR c.channel LIKE ?)";
-            array_push($params, $userExt, $userExt, $userExt, "PJSIP/{$userExt}-%", "PJSIP/{$userExt}-%");
+            if (trim($userExt) === '') {
+                $where .= " AND 1=0";
+            } else {
+                $extLike = 'PJSIP/' . addcslashes($userExt, '%_\\') . '-%';
+                $where .= " AND (c.src = ? OR c.dst = ? OR c.accountcode = ? OR c.dstchannel LIKE ? OR c.channel LIKE ?)";
+                array_push($params, $userExt, $userExt, $userExt, $extLike, $extLike);
+            }
         }
         if ($startTs && $endTs) {
             $where .= " AND c.calldate >= ? AND c.calldate <= ?";
             array_push($params, $startTs, $endTs);
         }
         if (!empty($agentFilter)) {
+            $agEsc = addcslashes($agentFilter, '%_\\');
             $where .= " AND (c.dst = ? OR c.src = ? OR c.accountcode = ? OR c.dstchannel LIKE ? OR c.channel LIKE ? OR c.dstchannel LIKE ?)";
-            array_push($params, $agentFilter, $agentFilter, $agentFilter, "PJSIP/{$agentFilter}-%", "PJSIP/{$agentFilter}-%", "Local/{$agentFilter}@%");
+            array_push($params, $agentFilter, $agentFilter, $agentFilter, "PJSIP/{$agEsc}-%", "PJSIP/{$agEsc}-%", "Local/{$agEsc}@%");
         }
         if (!empty($deviceFilter)) {
+            $devLike = '%-' . addcslashes($deviceFilter, '%_\\') . '%';
             $where .= " AND (c.dstchannel LIKE ? OR c.channel LIKE ?)";
-            array_push($params, "%-{$deviceFilter}%", "%-{$deviceFilter}%");
+            array_push($params, $devLike, $devLike);
         }
         if (!empty($searchQuery)) {
+            $likeSearch = '%' . addcslashes($searchQuery, '%_\\') . '%';
             $aiSql = '';
             $aiParams = [];
             if (static::hasCdrAiTable()) {
                 $aiSql .= " OR EXISTS (SELECT 1 FROM cdr_ai ca WHERE (ca.cdr_id = c.id OR (ca.call_id != '' AND (ca.call_id = c.uniqueid OR ca.call_id = c.linkedid))) AND (ca.transcript LIKE ? OR ca.summary LIKE ?))";
-                array_push($aiParams, "%$searchQuery%", "%$searchQuery%");
+                array_push($aiParams, $likeSearch, $likeSearch);
             }
             if (static::hasAiAppsTable()) {
                 $aiSql .= " OR EXISTS (SELECT 1 FROM pbx_ai_apps a WHERE c.dcontext = CONCAT('aipbx-ai-app-', a.id) AND (a.title LIKE ? OR a.internal_number LIKE ?))";
-                array_push($aiParams, "%$searchQuery%", "%$searchQuery%");
+                array_push($aiParams, $likeSearch, $likeSearch);
             }
             $where .= " AND (c.src LIKE ? OR c.dst LIKE ? OR c.did LIKE ? OR c.clid LIKE ? OR c.uniqueid LIKE ? OR c.linkedid LIKE ? OR n.customer_name LIKE ? OR n.phone LIKE ? OR n.notes LIKE ?{$aiSql})";
             for ($i = 0; $i < 9; $i++) {
-                $params[] = "%$searchQuery%";
+                $params[] = $likeSearch;
             }
             array_push($params, ...$aiParams);
         }
@@ -432,7 +445,7 @@ class CdrReportRepository extends BaseRepository
         }
 
         $linkedIds = array_unique(array_filter(array_column($rows, 'linkedid')));
-        $legsByLinkedId = static::fetchLegsForLinkedIds($linkedIds);
+        $legsByLinkedId = static::fetchLegsForLinkedIds($linkedIds, $canViewAll ? null : $userExt);
         $analyzer = static::analyzer();
 
         foreach ($rows as &$r) {
@@ -492,10 +505,11 @@ class CdrReportRepository extends BaseRepository
     }
 
     /**
-     * Fetches all sub-legs of the given linkedid list and enriches them with
-     * human-friendly descriptions.
+     * Fetches sub-legs of the given linkedid list and enriches them with
+     * human-friendly descriptions. When $scopedExt is provided (non-privileged
+     * users without can_view_all_cdrs), only legs involving that extension are returned.
      */
-    public static function fetchLegsForLinkedIds(array $linkedIds): array
+    public static function fetchLegsForLinkedIds(array $linkedIds, ?string $scopedExt = null): array
     {
         if (empty($linkedIds)) {
             return [];
@@ -504,6 +518,17 @@ class CdrReportRepository extends BaseRepository
         [$userMap, $didMap] = static::getLookupMaps();
 
         $in = implode(',', array_fill(0, count($linkedIds), '?'));
+        $params = array_merge($linkedIds, $linkedIds);
+        $scopeSql = '';
+        if ($scopedExt !== null) {
+            if (trim($scopedExt) === '') {
+                return [];
+            }
+            $extLike = 'PJSIP/' . addcslashes($scopedExt, '%_\\') . '-%';
+            $localLike = 'Local/' . addcslashes($scopedExt, '%_\\') . '@%';
+            $scopeSql = " AND (c.src = ? OR c.dst = ? OR c.accountcode = ? OR c.channel LIKE ? OR c.dstchannel LIKE ? OR c.channel LIKE ? OR c.dstchannel LIKE ?)";
+            array_push($params, $scopedExt, $scopedExt, $scopedExt, $extLike, $extLike, $localLike, $localLike);
+        }
         $sql = "SELECT c.id, c.uniqueid, coalesce(nullif(c.linkedid, ''), c.uniqueid) AS linkedid,
                        c.calldate, c.clid, c.src, c.dst, c.did, c.dcontext, c.channel, c.dstchannel, c.accountcode,
                        c.lastapp, c.lastdata, c.duration, c.billsec, c.disposition, c.userfield,
@@ -517,11 +542,11 @@ class CdrReportRepository extends BaseRepository
                            ELSE ''
                        END AS device_type
                 FROM asteriskcdr c
-                WHERE c.linkedid IN ($in) OR c.uniqueid IN ($in)
+                WHERE (c.linkedid IN ($in) OR c.uniqueid IN ($in)){$scopeSql}
                 ORDER BY (c.channel LIKE 'AudioSocket/%' OR c.channel LIKE 'UnicastRTP/%') ASC, c.calldate ASC, (c.channel LIKE 'Local/%') ASC, c.id ASC";
 
         $stmt = static::db()->prepare($sql);
-        $stmt->execute(array_merge($linkedIds, $linkedIds));
+        $stmt->execute($params);
         $allLegs = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         $analyzer = static::analyzer();
@@ -693,7 +718,8 @@ class CdrReportRepository extends BaseRepository
      */
     public static function summaryGrouped(bool $canViewAll, string $userExt, ?string $startTs, ?string $endTs, string $statusFilter, string $agentFilter, string $searchQuery, string $deviceFilter = '', string $directionFilter = '', string $trunkFilter = ''): array
     {
-        [$sql, $params] = static::groupedCallsSql($canViewAll, $userExt, $startTs, $endTs, $statusFilter, $agentFilter, $searchQuery, $deviceFilter, $directionFilter, $trunkFilter);
+        $includeDetails = ($trunkFilter !== '');
+        [$sql, $params] = static::groupedCallsSql($canViewAll, $userExt, $startTs, $endTs, $statusFilter, $agentFilter, $searchQuery, $deviceFilter, $directionFilter, $trunkFilter, $includeDetails);
 
         static::db()->exec('SET SESSION group_concat_max_len = 65535');
         $stmt = static::db()->prepare("SELECT

@@ -17,6 +17,62 @@ class MailSettingsService
     /** Seconds the test e-mail waits for postfix to report the delivery result. */
     const TEST_WAIT = 20;
 
+    /**
+     * Loads DB mail settings and, when mail_relay_host has never been stored in
+     * sys_settings, falls back to reading the live Postfix relayhost.
+     *
+     * @return array<string, mixed>
+     */
+    public static function allSettings(): array
+    {
+        $settings = getDB()->query("SELECT setting_key, setting_value FROM sys_settings")->fetchAll(PDO::FETCH_KEY_PAIR);
+
+        if (!array_key_exists('mail_relay_host', $settings)) {
+            $rawRelay = trim((string) shell_exec('postconf -h relayhost 2>/dev/null'));
+            if ($rawRelay !== '') {
+                if (preg_match('/^(?:\[([^\]]+)\]|([^:]+))(?::(\d+))?$/', $rawRelay, $m)) {
+                    $settings['mail_relay_host'] = !empty($m[1]) ? $m[1] : (!empty($m[2]) ? $m[2] : '');
+                    if (!empty($m[3]) && (empty($settings['mail_smtp_port']) || $settings['mail_smtp_port'] === '25')) {
+                        $settings['mail_smtp_port'] = $m[3];
+                    }
+                } else {
+                    $settings['mail_relay_host'] = trim($rawRelay, '[]');
+                }
+            }
+        }
+
+        $settings += ['mail_relay_host' => ''];
+        return $settings;
+    }
+
+    /**
+     * Inspects local Postfix service state, relayhost, and queue size.
+     *
+     * @return array{is_running: bool, relayhost: string, queue_summary: string, queue_count: int}
+     */
+    public static function getPostfixStatus(): array
+    {
+        exec('systemctl is-active --quiet postfix 2>/dev/null', $unused, $ret);
+        $is_running = ($ret === 0);
+
+        $relayhost = trim((string) shell_exec('postconf -h relayhost 2>/dev/null')) ?: '';
+
+        $queue_raw = trim((string) shell_exec('mailq 2>/dev/null | tail -1'));
+        $queue_count = 0;
+        if (preg_match('/--\s+(\d+)\s+Kbytes\s+in\s+(\d+)\s+Request/i', $queue_raw, $m)) {
+            $queue_count = (int) $m[2];
+        } elseif (stripos($queue_raw, 'Mail queue is empty') !== false) {
+            $queue_count = 0;
+        }
+
+        return [
+            'is_running' => $is_running,
+            'relayhost' => $relayhost,
+            'queue_summary' => $queue_raw ?: t('mail.queue_empty'),
+            'queue_count' => $queue_count,
+        ];
+    }
+
     public static function saveSettings(array $data): array
     {
         if (!verifyCSRFToken($data['csrf_token'] ?? '')) {
@@ -74,6 +130,7 @@ class MailSettingsService
         foreach ($settings as $k => $v) {
             $stmt->execute([$k, $v]);
         }
+        resetSystemSettingsCache();
 
         // Postfix system sync
         $postfix_msg = '';

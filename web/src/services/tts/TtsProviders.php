@@ -206,6 +206,11 @@ final class GoogleTts extends TtsProvider
         return $this->cfg('service_account') !== '' || $this->cfg('api_key') !== '';
     }
 
+    private const ALLOWED_TOKEN_URIS = [
+        'https://oauth2.googleapis.com/token',
+        'https://www.googleapis.com/oauth2/v4/token',
+    ];
+
     /**
      * Checks a pasted/uploaded service account key; returns it re-encoded.
      * @throws TtsException
@@ -215,6 +220,10 @@ final class GoogleTts extends TtsProvider
         $sa = json_decode($json, true);
         if (!is_array($sa) || ($sa['type'] ?? '') !== 'service_account' || empty($sa['client_email']) || empty($sa['private_key'])) {
             throw new TtsException('Google: not a service account JSON key');
+        }
+        $tokenUri = (string) ($sa['token_uri'] ?? 'https://oauth2.googleapis.com/token');
+        if (!in_array($tokenUri, self::ALLOWED_TOKEN_URIS, true)) {
+            throw new TtsException('Google: unexpected token_uri');
         }
         if (!@openssl_pkey_get_private((string) $sa['private_key'])) {
             throw new TtsException('Google: the service account private key cannot be read');
@@ -228,12 +237,13 @@ final class GoogleTts extends TtsProvider
     {
         $sa = json_decode($this->cfg('service_account'), true) ?: [];
         $email = (string) ($sa['client_email'] ?? '');
-        $cached = self::$tokens[$email] ?? null;
+        $cacheKey = $email . ':' . (string) ($sa['private_key_id'] ?? '');
+        $cached = self::$tokens[$cacheKey] ?? null;
         if ($cached && $cached['exp'] > time() + 60) {
             return $cached['token'];
         }
         $tokenUri = (string) ($sa['token_uri'] ?? 'https://oauth2.googleapis.com/token');
-        if (!preg_match('#^https://[a-z0-9.-]+\.googleapis\.com/#', $tokenUri)) {
+        if (!in_array($tokenUri, self::ALLOWED_TOKEN_URIS, true)) {
             throw new TtsException('Google: unexpected token_uri');
         }
         $now = time();
@@ -252,8 +262,8 @@ final class GoogleTts extends TtsProvider
             $msg = is_array($data) ? (($data['error_description'] ?? '') ?: ($data['error'] ?? '')) : '';
             throw new TtsException('Google ' . $r['status'] . ': ' . ($msg ?: TtsHttp::errorText($r)));
         }
-        self::$tokens[$email] = ['token' => (string) $data['access_token'], 'exp' => $now + (int) ($data['expires_in'] ?? 3600)];
-        return self::$tokens[$email]['token'];
+        self::$tokens[$cacheKey] = ['token' => (string) $data['access_token'], 'exp' => $now + (int) ($data['expires_in'] ?? 3600)];
+        return self::$tokens[$cacheKey]['token'];
     }
 
     /** @return array{0: string, 1: array<string, string>} [query suffix, headers] */
@@ -342,7 +352,7 @@ final class PollyTts extends TtsProvider
     private function call(string $method, string $path, string $body = ''): array
     {
         $region = $this->cfg('region', 'eu-central-1');
-        if (!preg_match('/^[a-z]{2}(-[a-z]+)+-\d$/', $region)) {
+        if (!preg_match('/^[a-z]{2}(-[a-z]+)+-\d$/D', $region)) {
             throw new TtsException('Polly: invalid region ' . $region);
         }
         $url = "https://polly.{$region}.amazonaws.com{$path}";
@@ -409,7 +419,7 @@ final class AzureTts extends TtsProvider
     private function host(): string
     {
         $region = $this->cfg('region', 'westeurope');
-        if (!preg_match('/^[a-z0-9]{3,30}$/', $region)) {
+        if (!preg_match('/^[a-z0-9]{3,30}$/D', $region)) {
             throw new TtsException('Azure: invalid region ' . $region);
         }
         return "https://{$region}.tts.speech.microsoft.com";
@@ -475,7 +485,7 @@ final class ElevenLabsTts extends TtsProvider
 
     public function synthesize(string $text, string $voice, string $language, float $speed): string
     {
-        if (!preg_match('/^[A-Za-z0-9]{8,64}$/', $voice)) {
+        if (!preg_match('/^[A-Za-z0-9]{8,64}$/D', $voice)) {
             throw new TtsException('ElevenLabs: invalid voice');
         }
         $body = json_encode([

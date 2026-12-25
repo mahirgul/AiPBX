@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../helpers.php';
 require_once __DIR__ . '/../services/HolidayCalendarService.php';
 require_once __DIR__ . '/../services/TimeGroupDates.php';
+require_once __DIR__ . '/../../modules/destinations/DestinationRegistry.php';
 
 use PBX\Destinations\DestinationRegistry;
 

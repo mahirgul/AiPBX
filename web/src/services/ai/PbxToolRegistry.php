@@ -494,7 +494,7 @@ final class PbxToolRegistry
             'collect_dtmf' => self::execCollectDtmf($args),
             'dial_and_navigate' => self::execDialAndNavigate(['requester_ext' => $authExt] + $args, $context),
             'appointment_check_availability' => self::execAppointmentAvailability($args),
-            'appointment_book' => self::execAppointmentBook($args, $context),
+            'appointment_book' => self::execAppointmentBook($args, $context, $authExt),
             'appointment_list' => self::execAppointmentList($args, $context, $authExt),
             'appointment_cancel' => self::execAppointmentCancel($args, $context, $authExt),
             default => ['ok' => false, 'kind' => 'lookup', 'text' => 'Unsupported tool'],
@@ -535,23 +535,29 @@ final class PbxToolRegistry
     }
 
     /** @return array{ok: bool, kind: string, text: string} */
-    private static function execAppointmentBook(array $args, array $context): array
+    private static function execAppointmentBook(array $args, array $context, string $authExt = ''): array
     {
         if (empty($args['confirmed'])) {
             return ['ok' => false, 'kind' => 'action', 'text' => 'Caller confirmation is required before booking an appointment.'];
         }
         $callerPhone = self::resolveCallerPhone($context);
-        $phone = trim((string) ($args['customer_phone'] ?? ''));
-        if ($phone === '') {
+        // External callers must bind to their verified caller phone when present so they cannot spoof another customer.
+        if ($authExt === '' && $callerPhone !== '') {
             $phone = $callerPhone;
+        } else {
+            $phone = trim((string) ($args['customer_phone'] ?? ''));
+            if ($phone === '') {
+                $phone = $callerPhone;
+            }
         }
+        $assignedExt = $authExt !== '' ? $authExt : (string) ($args['assigned_extension'] ?? '');
         $res = AppointmentService::book([
             'title' => (string) ($args['title'] ?? ''),
             'customer_name' => (string) ($args['customer_name'] ?? ''),
             'customer_phone' => $phone,
             'starts_at' => (string) ($args['starts_at'] ?? ''),
             'duration_minutes' => (int) ($args['duration_minutes'] ?? 30),
-            'assigned_extension' => (string) ($args['assigned_extension'] ?? ''),
+            'assigned_extension' => $assignedExt,
             'notes' => (string) ($args['notes'] ?? ''),
             'source' => 'ai_voice',
         ]);
@@ -576,8 +582,12 @@ final class PbxToolRegistry
             }
             $rows = AppointmentService::listUpcoming('', $callerPhone);
         } else {
+            $reqExt = preg_replace('/[^0-9]/', '', (string) ($args['extension'] ?? '')) ?? '';
+            if ($reqExt !== '' && $reqExt !== $authExt) {
+                return ['ok' => false, 'kind' => 'lookup', 'text' => 'Permission denied: you can only list appointments for your own extension.'];
+            }
             $rows = AppointmentService::listUpcoming(
-                (string) ($args['extension'] ?? ''),
+                $authExt,
                 (string) ($args['customer_phone'] ?? '')
             );
         }
@@ -602,7 +612,7 @@ final class PbxToolRegistry
             return ['ok' => false, 'kind' => 'action', 'text' => 'Permission denied: verified caller identity is required to cancel an appointment.'];
         }
         $ownerPhone = $authExt === '' ? $callerPhone : '';
-        $res = AppointmentService::cancel((int) ($args['id'] ?? 0), $ownerPhone);
+        $res = AppointmentService::cancel((int) ($args['id'] ?? 0), $ownerPhone, $authExt);
         if (empty($res['ok'])) {
             return ['ok' => false, 'kind' => 'action', 'text' => (string) ($res['error'] ?? 'Appointment not found.')];
         }
@@ -849,7 +859,7 @@ final class PbxToolRegistry
             return ['ok' => false, 'kind' => 'lookup', 'text' => 'Missing extension.'];
         }
         $rows = array_values(array_filter(
-            ReminderService::listForUser(null, true, $ext),
+            ReminderService::listForUser(null, false, $ext),
             static fn (array $r): bool => $r['extension'] === $ext && $r['status'] === 'pending'
         ));
         if ($rows === []) {
@@ -1052,7 +1062,7 @@ final class PbxToolRegistry
             return ['ok' => true, 'kind' => 'lookup', 'text' => "No recent missed calls for {$ext}."];
         }
         $lines = array_map(
-            static fn (array $r): string => trim((string) ($r['caller_id_name'] ?? '') . ' ' . ($r['src'] ?? $r['other_party'] ?? '')) . ' at ' . ($r['calldate'] ?? ''),
+            static fn (array $r): string => trim((string) ($r['party_name'] ?? '') . ' ' . ($r['party'] ?? '')) . ' at ' . ($r['calldate'] ?? ''),
             array_slice($rows, 0, 5)
         );
         return ['ok' => true, 'kind' => 'lookup', 'text' => implode('; ', $lines)];

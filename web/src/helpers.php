@@ -296,6 +296,7 @@ function markCallModifierPendingSync(int $modifierId, string $label, string $act
         'general_dialplan',
         'internal_numbers',
         'widgets',
+        'parking',
         'ai_apps',
     ];
     foreach ($domains as $domain) {
