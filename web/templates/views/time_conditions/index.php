@@ -127,8 +127,7 @@
                                     </div>
                                 </td>
                                 <td class="text-right">
-<div class="table-actions-cell"><?php echo uiStatusToggleForm($tc['id'], $tc['is_active'], 'tc_id'); ?>
-                                    <?php echo uiRowActions($tc, 'openEditTcModal', 'tc_id', 'delete_time_condition', t('tc.confirm_delete')); ?></div>
+                                    <?php echo uiRowActions($tc, 'openEditTcModal', 'tc_id', 'delete_time_condition', t('tc.confirm_delete'), prefixHtml: uiStatusToggleForm($tc['id'], $tc['is_active'], 'tc_id')); ?>
                                 </td>
                             </tr>
                         <?php endforeach; ?>
@@ -194,8 +193,7 @@
                                     <?php endif; ?>
                                 </td>
                                 <td class="text-right">
-<div class="table-actions-cell"><?php echo uiStatusToggleForm($tg['id'], $tg['is_active'] ?? 1, 'tg_id', 'toggle_tg_status'); ?>
-                                    <?php echo uiRowActions($tg, 'openEditTgModal', 'tg_id', 'delete_time_group', sprintf(t('tc.confirm_delete_group'), $tg['title'])); ?></div>
+                                    <?php echo uiRowActions($tg, 'openEditTgModal', 'tg_id', 'delete_time_group', sprintf(t('tc.confirm_delete_group'), $tg['title']), prefixHtml: uiStatusToggleForm($tg['id'], $tg['is_active'] ?? 1, 'tg_id', 'toggle_tg_status')); ?>
                                 </td>
                             </tr>
                         <?php endforeach; ?>
@@ -299,7 +297,7 @@
                     <input type="text" name="override_code" id="modal_override_code"
                            class="form-control" pattern="[0-9*#]{2,20}" maxlength="20"
                            placeholder="<?php echo t('common.eg'); ?> *281">
-                    <small class="u-hint"><?php echo t('tc.override_code_help'); ?></small>
+                    <small class="u-hint"><?php echo h(t('tc.override_code_help')); ?></small>
                 </div>
 
                 <div class="form-group u-mt-10 u-mb-15">
@@ -477,8 +475,8 @@
 
 <!-- Pass Time Groups and Destination Modules to JS -->
 <script>
-window.TIME_GROUPS_LIST = <?php echo json_encode($time_groups, JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
-window.DEST_MODULES_LIST = <?php echo json_encode($modules, JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+window.TIME_GROUPS_LIST = <?php echo jsValue($time_groups); ?>;
+window.DEST_MODULES_LIST = <?php echo jsValue($modules); ?>;
 </script>
 
 <script src="<?php echo asset('/assets/js/destinations_helper.js'); ?>"></script>

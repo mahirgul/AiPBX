@@ -24,6 +24,13 @@ final class AiAccountStore
     public const ACCOUNTS_SETTING = 'ai_cloud_accounts';
     public const MAX_ACCOUNTS = 50;
 
+    private static int $cacheVersion = 0;
+
+    public static function cacheVersion(): int
+    {
+        return self::$cacheVersion;
+    }
+
     /**
      * The stored list as it is: account id => type, name, enabled (removed: a type's own
      * account deleted on the page). Entries with an unknown type are left out.
@@ -47,6 +54,7 @@ final class AiAccountStore
     private static function saveRegistry(array $reg): void
     {
         setSystemSetting(self::ACCOUNTS_SETTING, (string) json_encode($reg, JSON_UNESCAPED_UNICODE));
+        self::$cacheVersion++;
     }
 
     /** An engine choice may name any listed account, or a provider's own account not yet set up. */
@@ -203,6 +211,7 @@ final class AiAccountStore
         if (function_exists('resetSystemSettingsCache')) {
             resetSystemSettingsCache();
         }
+        self::$cacheVersion++;
     }
 
     private static function cleanName(string $name): string
@@ -433,6 +442,7 @@ final class AiAccountStore
         if (function_exists('resetSystemSettingsCache')) {
             resetSystemSettingsCache();
         }
+        self::$cacheVersion++;
         writeAuditLog('ai_cloud', 'provider', $id, $p['title'] . (!empty($post['clear']) ? ' (credentials removed)' : ' (settings saved)'), 'update', $_SESSION['user_id'] ?? null);
     }
 

@@ -117,6 +117,7 @@ jobs:
         run: |
           find assets/js -name '*.js' -not -name '*.min.js' -print0 | xargs -0 -n1 node --check
           node --check widget.js
+          node --check sw.js
 
       - name: JavaScript unit tests (node --test, no npm packages)
         run: node --test tests/js/*.test.mjs
@@ -125,7 +126,7 @@ jobs:
         run: php bin/lint_lang.php
 
       - name: Translations (keys, placeholders, HTML tags & attributes against English)
-        run: python3 ../scripts/i18n.py check
+        run: python3 ../scripts/i18n.py check --strict
 
       - name: Validate bundled plugins (manifest, SQL schema & PHP syntax)
         run: python3 ../scripts/check_plugins.py

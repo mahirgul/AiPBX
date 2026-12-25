@@ -227,7 +227,10 @@ function loadCdrs(page) {
                         audioBtn = `<button type="button" class="btn btn-icon btn-secondary btn-xs" onclick="playCdrAudio(${Number(cdr.id)}, '${escapeJsAttr(cdr.caller_num || '')}', '${escapeJsAttr(cdr.start_time || '')}')" title="${__('js.cc.spy')}"><i class="fas fa-play"></i></button>`
                             + ` <a href="/api/cc_audio.php?id=${Number(cdr.id)}&download=1" class="btn btn-icon btn-secondary btn-xs" title="Download"><i class="fas fa-download"></i></a>`;
                     } else {
-                        audioBtn = `<button class="btn btn-secondary btn-xs" onclick="playAudio('${escapeJsAttr(cdr.audio_url)}')"><i class="fas fa-play"></i> ${__('js.cc.spy')}</button>`;
+                        const safeAudio = typeof window.safeSameOriginUrl === 'function' ? window.safeSameOriginUrl(cdr.audio_url, '') : '';
+                        if (safeAudio) {
+                            audioBtn = `<button class="btn btn-secondary btn-xs" onclick="playAudio('${escapeJsAttr(safeAudio)}')"><i class="fas fa-play"></i> ${__('js.cc.spy')}</button>`;
+                        }
                     }
                 }
 
@@ -255,7 +258,9 @@ function loadCdrs(page) {
 }
 
 function playAudio(url) {
-    window.open(url, '_blank');
+    const safeUrl = typeof window.safeSameOriginUrl === 'function' ? window.safeSameOriginUrl(url, '') : '';
+    if (!safeUrl) return;
+    window.open(safeUrl, '_blank', 'noopener,noreferrer');
 }
 
 // --- Call note (callcenter_notes) ---

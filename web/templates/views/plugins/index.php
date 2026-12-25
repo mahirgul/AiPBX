@@ -157,23 +157,13 @@ $renderPluginCategoryTables = static function (array $listByCat) use ($categorie
                                     </form>
                                 <?php endif; ?>
 
-                                <?php if (!empty($p['from_catalog'])): ?>
-                                <?php elseif (!$p['enabled']): ?>
-                                    <?php $enLabel = htmlspecialchars($p['installed'] ? t('plugins.btn_enable', 'Enable') : t('plugins.btn_install_enable', 'Install & Enable'), ENT_QUOTES); ?>
+                                <?php if (empty($p['from_catalog']) && empty($p['installed'])): ?>
+                                    <?php $enLabel = htmlspecialchars(t('plugins.btn_install_enable', 'Install & Enable'), ENT_QUOTES); ?>
                                     <form method="POST" class="u-d-inline">
                                         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
                                         <input type="hidden" name="enable_plugin" value="<?php echo htmlspecialchars($p['slug']); ?>">
-                                        <button type="submit" class="btn btn-success btn-sm btn-icon btn-compact-icon" data-tip="<?php echo $enLabel; ?>" aria-label="<?php echo $enLabel; ?>">
-                                            <i class="fas fa-power-off" aria-hidden="true"></i>
-                                        </button>
-                                    </form>
-                                <?php else: ?>
-                                    <?php $disLabel = htmlspecialchars(t('plugins.btn_disable', 'Disable'), ENT_QUOTES); ?>
-                                    <form method="POST" class="u-d-inline">
-                                        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
-                                        <input type="hidden" name="disable_plugin" value="<?php echo htmlspecialchars($p['slug']); ?>">
-                                        <button type="submit" class="btn btn-secondary btn-sm btn-icon btn-compact-icon" data-tip="<?php echo $disLabel; ?>" aria-label="<?php echo $disLabel; ?>">
-                                            <i class="fas fa-pause" aria-hidden="true"></i>
+                                        <button type="submit" class="btn btn-primary btn-sm btn-icon btn-compact-icon" data-tip="<?php echo $enLabel; ?>" aria-label="<?php echo $enLabel; ?>">
+                                            <i class="fas fa-download" aria-hidden="true"></i>
                                         </button>
                                     </form>
                                 <?php endif; ?>

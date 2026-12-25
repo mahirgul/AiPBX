@@ -32,7 +32,7 @@ function openCreateTcModal() {
 function openEditTcModal(tc) {
     if (!tc) return;
 
-    document.getElementById('tcModalTitle').innerHTML = '<i class="fas fa-edit u-primary"></i> ' + __('js.tc.edit_title') + '' + tc.id;
+    document.getElementById('tcModalTitle').innerHTML = '<i class="fas fa-edit u-primary"></i> ' + escapeHtml(__('js.tc.edit_title')) + Number(tc.id);
     document.getElementById('modal_tc_id').value = tc.id;
     document.getElementById('modal_title').value = tc.title || '';
     var inEl = document.getElementById('modal_internal_number');
@@ -103,14 +103,14 @@ function addTcRuleRow(ruleData = null) {
 
     row.innerHTML = `
         <span class="u-fw-700 u-fs-13 u-primary">#${idx}</span>
-        <select name="rules[${idx}][time_group_id]" class="form-control" aria-label="${escapeHtml(__('tc.tab_groups'))}" required>
+        <select name="rules[${idx}][time_group_id]" class="form-control" aria-label="${escapeHtml(__('js.tc.tab_groups'))}" required>
             ${tgOptionsHtml}
         </select>
-        <select name="rules[${idx}][match_dest_type]" id="rule_m_type_${idx}" class="form-control" aria-label="${escapeHtml(__('tc.field_dest_type'))}">
+        <select name="rules[${idx}][match_dest_type]" id="rule_m_type_${idx}" class="form-control" aria-label="${escapeHtml(__('js.tc.field_dest_type'))}">
             ${modOptionsHtml}
         </select>
-        <select name="rules[${idx}][match_dest_id]" id="rule_m_id_${idx}" class="form-control" aria-label="${escapeHtml(__('common.target'))}"></select>
-        <button type="button" class="btn btn-danger btn-icon" title="${escapeHtml(__('js.tc.delete_rule'))}">
+        <select name="rules[${idx}][match_dest_id]" id="rule_m_id_${idx}" class="form-control" aria-label="${escapeHtml(__('js.common.target'))}"></select>
+        <button type="button" class="btn btn-danger btn-icon" data-tip="${escapeHtml(__('js.tc.delete_rule'))}" aria-label="${escapeHtml(__('js.tc.delete_rule'))}">
             <i class="fas fa-trash-alt"></i>
         </button>
     `;
@@ -158,7 +158,7 @@ function openCreateTgModal() {
 function openEditTgModal(tg) {
     if (!tg) return;
 
-    document.getElementById('tgModalTitle').innerHTML = '<i class="fas fa-edit u-primary"></i> ' + __('js.tc.edit_group_title') + '' + tg.id;
+    document.getElementById('tgModalTitle').innerHTML = '<i class="fas fa-edit u-primary"></i> ' + escapeHtml(__('js.tc.edit_group_title')) + Number(tg.id);
     document.getElementById('modal_tg_id').value = tg.id;
     document.getElementById('modal_tg_title').value = tg.title || '';
     document.getElementById('modal_tg_time_start').value = (tg.time_start || '08:30:00').substring(0, 5);

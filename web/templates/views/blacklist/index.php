@@ -215,7 +215,7 @@ $can_delete = $canDelete ?? false;
 
 <script>
 function openCreateBlacklistModal() {
-    document.getElementById('blacklistModalTitle').innerHTML = '<i class="fas fa-ban text-danger"></i> ' + <?php echo json_encode(t('blacklist.new_entry')); ?>;
+    document.getElementById('blacklistModalTitle').innerHTML = '<i class="fas fa-ban text-danger"></i> ' + escapeHtml(<?php echo jsValue(t('blacklist.new_entry')); ?>);
     document.getElementById('modal_entry_id').value = '';
     document.getElementById('modal_number').value = '';
     document.getElementById('modal_title').value = '';
@@ -230,7 +230,7 @@ function openCreateBlacklistModal() {
 
 function openEditBlacklistModal(item) {
     if (!item) return;
-    document.getElementById('blacklistModalTitle').innerHTML = '<i class="fas fa-edit text-primary"></i> ' + <?php echo json_encode(t('blacklist.edit_entry')); ?> + ' - ' + escapeHtml(item.number || '');
+    document.getElementById('blacklistModalTitle').innerHTML = '<i class="fas fa-edit text-primary"></i> ' + escapeHtml(<?php echo jsValue(t('blacklist.edit_entry')); ?>) + ' - ' + escapeHtml(item.number || '');
     document.getElementById('modal_entry_id').value = item.id || '';
     document.getElementById('modal_number').value = item.number || '';
     document.getElementById('modal_title').value = item.title || '';
@@ -258,7 +258,7 @@ function fetchLastCallerForExt() {
     const ext = document.getElementById('quick_ext_input').value.trim();
     const hint = document.getElementById('quick_ext_hint');
     if (!ext) {
-        hint.textContent = <?php echo json_encode(t('blacklist.err_enter_ext', 'Lütfen dahili numara girin.')); ?>;
+        hint.textContent = <?php echo jsValue(t('blacklist.err_enter_ext', 'Lütfen dahili numara girin.')); ?>;
         hint.style.color = 'var(--danger)';
         hint.style.display = 'block';
         return;
@@ -269,17 +269,17 @@ function fetchLastCallerForExt() {
         .then(data => {
             if (data.success && data.caller) {
                 document.getElementById('modal_number').value = data.caller;
-                hint.textContent = <?php echo json_encode(t('blacklist.caller_found', 'Son arayan numara aktarıldı: ')); ?> + data.caller;
+                hint.textContent = <?php echo jsValue(t('blacklist.caller_found', 'Son arayan numara aktarıldı: ')); ?> + data.caller;
                 hint.style.color = 'var(--success)';
                 hint.style.display = 'block';
             } else {
-                hint.textContent = <?php echo json_encode(t('blacklist.no_caller_found', 'Bu dahili için son gelen çağrı bulunamadı.')); ?>;
+                hint.textContent = <?php echo jsValue(t('blacklist.no_caller_found', 'Bu dahili için son gelen çağrı bulunamadı.')); ?>;
                 hint.style.color = 'var(--warning)';
                 hint.style.display = 'block';
             }
         })
         .catch(err => {
-            hint.textContent = <?php echo json_encode(t('common.action_failed')); ?>;
+            hint.textContent = <?php echo jsValue(t('common.action_failed')); ?>;
             hint.style.color = 'var(--danger)';
             hint.style.display = 'block';
         });

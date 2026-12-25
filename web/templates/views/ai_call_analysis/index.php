@@ -14,10 +14,9 @@ $memRetentionDays = (int) ($memory_settings['retention_days'] ?? 90);
 ?>
 <div class="card">
     <?php echo uiPageHeaderOpen('fa-chart-line', t('ai_call_analysis.title', 'Call Analysis'), 'aiCallAnalysisHelpBox'); ?>
-        <?php echo uiPageHeaderActions([
-            ['href' => '/ai-local', 'icon' => 'fa-microchip', 'label' => t('ai_local.title', 'Local AI'), 'class' => 'btn-secondary btn-sm'],
-            ['href' => '/ai-cloud', 'icon' => 'fa-cloud', 'label' => t('ai_cloud.title', 'Cloud AI'), 'class' => 'btn-secondary btn-sm'],
-        ]); ?>
+        <?php echo uiPageHeaderActions(); ?>
+        <a href="/ai-local" class="btn btn-secondary btn-icon btn-sm" data-tip="<?php echo h(t('ai_local.title', 'Local AI')); ?>" aria-label="<?php echo h(t('ai_local.title', 'Local AI')); ?>"><i class="fas fa-microchip" aria-hidden="true"></i></a>
+        <a href="/ai-cloud" class="btn btn-secondary btn-icon btn-sm" data-tip="<?php echo h(t('ai_cloud.title', 'Cloud AI')); ?>" aria-label="<?php echo h(t('ai_cloud.title', 'Cloud AI')); ?>"><i class="fas fa-cloud" aria-hidden="true"></i></a>
     <?php echo uiPageHeaderClose(); ?>
     <?php echo uiTabs($tabs, $active_tab); ?>
     <?php echo uiHelpBoxOpen('aiCallAnalysisHelpBox', t('ai_call_analysis.title', 'Call Analysis')); ?>

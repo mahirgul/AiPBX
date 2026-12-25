@@ -371,7 +371,7 @@
     </div>
     <script>
     (function () {
-        var presets = <?php echo json_encode($themeSlotPresetsJson, JSON_UNESCAPED_SLASHES); ?>;
+        var presets = <?php echo jsValue($themeSlotPresetsJson); ?>;
         window.openSlotDiagramModal = function () {
             var m = document.getElementById('slotDiagramModal');
             if (m) m.style.display = 'flex';

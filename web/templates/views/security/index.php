@@ -6,10 +6,6 @@
                     <i class="fas <?php echo $twoFactorEnabled ? 'fa-lock' : 'fa-unlock-alt'; ?>"></i>
                     2FA: <?php echo $twoFactorEnabled ? t('security.status_enabled') : t('security.status_disabled'); ?>
                 </span>
-                <span class="badge <?php echo !empty($passkeys) ? 'badge-info' : 'badge-secondary'; ?> u-fs-12-5 u-fw-700">
-                    <i class="fas fa-fingerprint"></i>
-                    Passkey: <?php echo count($passkeys); ?> <?php echo t('security.unit_registered'); ?>
-                </span>
 <?php echo uiPageHeaderActions(); ?>
 <?php echo uiPageHeaderClose(); ?>
 <?php echo uiHelpBoxOpen('securityHelpBox', t('common.module_guide')); ?><?php echo t('security.page_subtitle'); ?><?php echo uiHelpBoxClose(); ?>
@@ -216,7 +212,7 @@
                     t('security.col_device'),
                     t('security.col_created'),
                     t('security.col_last_used'),
-                    ['label' => t('common.action'), 'class' => 'u-text-right'],
+                    ['label' => t('common.actions'), 'class' => 'text-right'],
                 ]); ?>
                             <?php foreach ($passkeys as $pk): ?>
                                 <tr>
@@ -232,10 +228,12 @@
                                     <td class="u-fs-12-5 u-muted">
                                         <?php echo !empty($pk['last_used_at']) ? htmlspecialchars(formatDateTime($pk['last_used_at'])) : '—'; ?>
                                     </td>
-                                    <td class="u-text-right">
-                                        <button type="button" class="btn btn-icon btn-outline-danger btn-xs" onclick="deletePasskey(<?php echo (int)$pk['id']; ?>, <?php echo jsArg($pk['device_name']); ?>)" title="<?php echo t('common.delete'); ?>">
-                                            <i class="fas fa-trash-alt"></i>
-                                        </button>
+                                    <td class="text-right">
+                                        <div class="table-actions-cell">
+                                            <button type="button" class="btn btn-icon btn-compact-icon btn-danger btn-sm" onclick="deletePasskey(<?php echo (int)$pk['id']; ?>, <?php echo jsArg($pk['device_name']); ?>)" data-tip="<?php echo h(t('common.delete')); ?>" aria-label="<?php echo h(t('common.delete')); ?>">
+                                                <i class="fas fa-trash-alt" aria-hidden="true"></i>
+                                            </button>
+                                        </div>
                                     </td>
                                 </tr>
                             <?php endforeach; ?>
@@ -326,16 +324,16 @@
 
 <script>
 window.SECURITY_PAGE = {
-    csrf: <?php echo json_encode($csrf_token); ?>,
-    recoveryCodes: <?php echo json_encode($newRecoveryCodes ?? []); ?>,
+    csrf: <?php echo jsValue($csrf_token); ?>,
+    recoveryCodes: <?php echo jsValue($newRecoveryCodes ?? []); ?>,
     i18n: {
-        secret_copied: <?php echo json_encode(t('security.secret_copied')); ?>,
-        codes_copied: <?php echo json_encode(t('security.codes_copied')); ?>,
-        webauthn_not_supported: <?php echo json_encode(t('security.webauthn_not_supported')); ?>,
-        prompt_device_name: <?php echo json_encode(t('security.prompt_device_name')); ?>,
-        passkey_added_success: <?php echo json_encode(t('security.passkey_added_success')); ?>,
-        confirm_delete_passkey: <?php echo json_encode(t('security.confirm_delete_passkey')); ?>,
-        passkey_deleted_success: <?php echo json_encode(t('security.passkey_deleted_success')); ?>
+        secret_copied: <?php echo jsValue(t('security.secret_copied')); ?>,
+        codes_copied: <?php echo jsValue(t('security.codes_copied')); ?>,
+        webauthn_not_supported: <?php echo jsValue(t('security.webauthn_not_supported')); ?>,
+        prompt_device_name: <?php echo jsValue(t('security.prompt_device_name')); ?>,
+        passkey_added_success: <?php echo jsValue(t('security.passkey_added_success')); ?>,
+        confirm_delete_passkey: <?php echo jsValue(t('security.confirm_delete_passkey')); ?>,
+        passkey_deleted_success: <?php echo jsValue(t('security.passkey_deleted_success')); ?>
     }
 };
 </script>

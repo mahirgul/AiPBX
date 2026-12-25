@@ -111,7 +111,7 @@ function __syncTransportsBody() {
     $bind_udp = $cleanAddr((string)($settings['bindaddr'] ?? ''));
     $bind_udp_port = $cleanPort($settings['bindport'] ?? '');
 
-    $tcp_enabled = !empty($settings['tcp_enabled']) && $settings['tcp_enabled'] !== '0' && strtolower($settings['tcp_enabled']) !== 'no';
+    $tcp_enabled = !empty($settings['tcp_enabled']) && strtolower((string) $settings['tcp_enabled']) !== 'no';
     $bind_tcp = $cleanAddr((string)($settings['tcp_bindaddr'] ?? ''));
     $bind_tcp_port = $cleanPort($settings['tcp_bindport'] ?? '');
 
@@ -126,7 +126,7 @@ function __syncTransportsBody() {
         return $v;
     };
 
-    $tls_enabled = !empty($settings['tls_enabled']) && $settings['tls_enabled'] !== '0' && strtolower($settings['tls_enabled']) !== 'no';
+    $tls_enabled = !empty($settings['tls_enabled']) && strtolower((string) $settings['tls_enabled']) !== 'no';
     $bind_tls = $cleanAddr((string)($settings['tls_bindaddr'] ?? ''));
     $bind_tls_port = $cleanPort($settings['tls_bindport'] ?? '');
     $tls_cert = $cleanFilePath((string)($settings['tls_cert_file'] ?? ''));
@@ -150,7 +150,7 @@ function __syncTransportsBody() {
     $wss_bind = $cleanAddr((string)($settings['wss_bindaddr'] ?? ''));
     $wss_port = $cleanPort($settings['wss_bindport'] ?? '');
 
-    $ws_enabled = !empty($settings['ws_enabled']) && $settings['ws_enabled'] !== '0' && strtolower($settings['ws_enabled']) !== 'no';
+    $ws_enabled = !empty($settings['ws_enabled']) && strtolower((string) $settings['ws_enabled']) !== 'no';
     $ws_bind = $cleanAddr((string)($settings['ws_bindaddr'] ?? ''));
     $ws_port = $cleanPort($settings['ws_bindport'] ?? '');
 

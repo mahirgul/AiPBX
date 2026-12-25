@@ -23,7 +23,7 @@
         ['label' => t('end_call.col_actions'), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($actions)): ?>
-                    <?php echo uiTableEmptyRow(5, t('end_call.empty'), 'fa-phone-slash'); ?>
+                    <?php echo uiTableEmptyRow(6, t('end_call.empty'), 'fa-phone-slash'); ?>
                 <?php else: ?>
                     <?php foreach ($actions as $act): ?>
                         <tr>

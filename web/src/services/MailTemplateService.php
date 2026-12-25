@@ -311,7 +311,7 @@ class MailTemplateService
         return [
             'html' => '<table role="presentation" cellpadding="0" cellspacing="0" style="margin:24px auto;"><tr><td style="border-radius:8px;background:' . $color . ';">'
                 // style first: frame() colours body links by matching '<a href=', the button keeps its own colour.
-                . '<a style="display:inline-block;padding:13px 30px;color:#ffffff;text-decoration:none;font-weight:600;font-size:15px;" href="' . $u . '" target="_blank">' . $l . '</a>'
+                . '<a style="display:inline-block;padding:13px 30px;color:#ffffff;text-decoration:none;font-weight:600;font-size:15px;" href="' . $u . '" target="_blank" rel="noopener noreferrer">' . $l . '</a>'
                 . '</td></tr></table>',
             'text' => $label . ': ' . $url,
         ];

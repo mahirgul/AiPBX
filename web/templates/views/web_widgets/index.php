@@ -137,7 +137,7 @@ $activeTab = in_array($requestedTab, $allowedTabs, true) ? $requestedTab : 'widg
                     <tr>
                         <td class="u-fs-11"><?php echo htmlspecialchars($row['created_at']); ?></td>
                         <td><?php echo htmlspecialchars($row['widget_name']); ?></td>
-                        <td><?php echo t('web_widgets.kind_' . $row['kind'], $row['kind']); ?></td>
+                        <td><?php echo h(t('web_widgets.kind_' . $row['kind'], $row['kind'])); ?></td>
                         <td><?php echo uiStatusBadge($row['result'], $resultBadges, 'secondary', t('web_widgets.result_' . $row['result'], $row['result'])); ?></td>
                         <td class="u-fs-11"><?php echo htmlspecialchars(trim($row['caller_name'] . ' ' . $row['caller_number'])); ?></td>
                         <td class="u-fs-11"><?php echo htmlspecialchars($row['origin']); ?></td>

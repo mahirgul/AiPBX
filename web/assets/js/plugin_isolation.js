@@ -152,9 +152,12 @@
     }
 
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', initPluginIsolation);
+        document.addEventListener('DOMContentLoaded', initPluginIsolation, { once: true });
     } else {
         initPluginIsolation();
     }
-    document.addEventListener('spa:pageLoaded', initPluginIsolation);
+    if (!window._pluginIsolationSpaBound) {
+        window._pluginIsolationSpaBound = true;
+        document.addEventListener('spa:pageLoaded', initPluginIsolation);
+    }
 })();

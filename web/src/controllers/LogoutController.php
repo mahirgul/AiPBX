@@ -35,6 +35,23 @@ class LogoutController extends BaseController
             }
         }
 
+        $userId = (int) ($_SESSION['user_id'] ?? 0);
+        if ($userId > 0) {
+            try {
+                $db = getDB();
+                $pushEndpoint = trim((string) ($_POST['web_push_endpoint'] ?? ''));
+                if ($pushEndpoint !== '') {
+                    $db->prepare('DELETE FROM web_push_subscriptions WHERE endpoint_hash = ? AND user_id = ?')
+                        ->execute([hash('sha256', $pushEndpoint), $userId]);
+                } elseif (($_POST['web_push_clear_all'] ?? '') === '1') {
+                    $db->prepare('DELETE FROM web_push_subscriptions WHERE user_id = ?')
+                        ->execute([$userId]);
+                }
+            } catch (\Throwable $e) {
+                error_log('Logout web push cleanup failed: ' . $e->getMessage());
+            }
+        }
+
         // Read before the session goes. Only when this session signed in that way.
         $providerLogout = null;
         try {

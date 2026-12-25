@@ -6,7 +6,6 @@
  *
  * Expected variables (set by renderPage): $page_title
  */
-$db = getDB();
 require_once dirname(__DIR__, 2) . '/src/ui_helpers.php';
 
 $user = getCurrentUser();
@@ -54,7 +53,7 @@ if ($is_spa_request) {
     // updates the sidebar badge with JS — sidebar.php itself does not run on
     // this request, so the needed function is required here separately (the
     // same defensive pattern as in sidebar.php).
-    require_once dirname(__DIR__, 2) . '/src/asterisk_sync.php';
+    require_once dirname(__DIR__, 2) . '/src/pending_sync.php';
     $pending_sync_count_for_spa = hasModulePermission('pending_sync', 'view') ? getPendingSyncCount() : 0;
     ob_start();
     // A plugin was switched on/off: the sidebar's plugin pages changed, and
@@ -104,35 +103,36 @@ $can_use_ami_phone = !$is_read_only_viewer
             var savedFont = localStorage.getItem('font_size_pref') || 'normal';
             document.documentElement.setAttribute('data-font-size', savedFont);
         })();
-        window.CSRF_TOKEN = "<?php echo getCSRFToken(); ?>";
-        window.PENDING_AUTO_APPLY = <?php require_once dirname(__DIR__, 2) . '/src/asterisk_sync.php'; echo pendingSyncAutoApplyNow() ? 'true' : 'false'; ?>;
-        window.CURRENT_USER_EXT = "<?php echo htmlspecialchars($user['extension'] ?? ''); ?>";
+        window.CSRF_TOKEN = <?php echo jsValue(getCSRFToken()); ?>;
+        window.PENDING_AUTO_APPLY = <?php require_once dirname(__DIR__, 2) . '/src/pending_sync.php'; echo pendingSyncAutoApplyNow() ? 'true' : 'false'; ?>;
+        window.CURRENT_USER_EXT = <?php echo jsValue((string) ($user['extension'] ?? '')); ?>;
         window.IS_CC_AGENT = <?php echo $is_cc_agent ? 'true' : 'false'; ?>;
         window.CAN_VIEW_CC_AGENT = <?php echo hasModulePermission('cc_agent', 'view') ? 'true' : 'false'; ?>;
         window.CAN_USE_AMI_CALL_CONTROL = <?php echo $can_use_ami_phone ? 'true' : 'false'; ?>;
         // The WebSocket path comes from sys_settings (no static value in code)
-        window.PORTAL_WS_PATH = "<?php echo htmlspecialchars(getSystemSetting('pjsip_ws_path', '/ws')); ?>";
+        window.PORTAL_WS_PATH = <?php echo jsValue((string) getSystemSetting('pjsip_ws_path', '/ws')); ?>;
         // The SIP password is not embedded in the page source; it is fetched from /api/sip_credentials.php when needed
-        window.ALLOWED_PHONE_MODE = "<?php echo htmlspecialchars($user['allowed_phone_mode'] ?? 'both'); ?>";
-        window.USER_PHONE_MODES = <?php echo json_encode(parsePhoneModes($user['allowed_phone_mode'] ?? 'both')); ?>;
-        window.SYSTEM_EXTENSIONS = <?php echo json_encode($db->query("SELECT extension, full_name FROM sys_users WHERE extension IS NOT NULL AND extension != '' ORDER BY full_name ASC")->fetchAll(PDO::FETCH_ASSOC), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+        window.ALLOWED_PHONE_MODE = <?php echo jsValue((string) ($user['allowed_phone_mode'] ?? 'both')); ?>;
+        window.USER_PHONE_MODES = <?php echo jsValue(parsePhoneModes($user['allowed_phone_mode'] ?? 'both')); ?>;
+        // Lazy-loaded on demand via /api/extensions_lookup.php (ensureSystemExtensions() in ui_helper.js)
+        window.SYSTEM_EXTENSIONS = [];
         // Softphone ring/ringback tone — if none is chosen in the admin panel, header_phone.js uses its own default
         <?php $ring_in = getSystemSetting('webrtc_ring_incoming', ''); $ring_out = getSystemSetting('webrtc_ring_outgoing', ''); ?>
-        window.WEBRTC_RING_INCOMING_URL = "<?php echo $ring_in !== '' ? '/api/sound_play.php?file=' . urlencode($ring_in) : ''; ?>";
-        window.WEBRTC_RING_OUTGOING_URL = "<?php echo $ring_out !== '' ? '/api/sound_play.php?file=' . urlencode($ring_out) : ''; ?>";
+        window.WEBRTC_RING_INCOMING_URL = <?php echo jsValue($ring_in !== '' ? '/api/sound_play.php?file=' . urlencode($ring_in) : ''); ?>;
+        window.WEBRTC_RING_OUTGOING_URL = <?php echo jsValue($ring_out !== '' ? '/api/sound_play.php?file=' . urlencode($ring_out) : ''); ?>;
         // Video calls: on for the PBX (Admin -> Asterisk -> Video) and allowed for this user (phone modes).
-        window.VIDEO_CALLS = <?php echo json_encode([
+        window.VIDEO_CALLS = <?php echo jsValue([
             'enabled' => getSystemSetting('video_calls_enabled', '0') === '1' && in_array('video', parsePhoneModes($user['allowed_phone_mode'] ?? 'both'), true),
             'resolution' => getSystemSetting('video_max_resolution', '1280x720'),
             'fps' => (int) getSystemSetting('video_max_framerate', '24'),
         ]); ?>;
         // Per-user WebRTC auto-answer preference (My Phone -> Call Settings, #205).
-        window.AUTO_ANSWER = <?php echo json_encode([
+        window.AUTO_ANSWER = <?php echo jsValue([
             'mode' => (string) ($user['auto_answer_mode'] ?? 'off'),
             'allowed' => (string) ($user['auto_answer_allowed'] ?? ''),
         ]); ?>;
-        window.LANG_APPLYING = <?php echo json_encode(t('topbar.applying'), JSON_UNESCAPED_UNICODE); ?>;
-        window.AIPBX_DATETIME_FORMAT = <?php echo json_encode(dateTimeFormatJsConfig(), JSON_UNESCAPED_UNICODE); ?>;
+        window.LANG_APPLYING = <?php echo jsValue(t('topbar.applying')); ?>;
+        window.AIPBX_DATETIME_FORMAT = <?php echo jsValue(dateTimeFormatJsConfig()); ?>;
         if ("serviceWorker" in navigator && window.isSecureContext) {
             var isSelfSignedHost = location.protocol === 'https:' && (location.hostname === 'localhost' || location.hostname === '127.0.0.1' || /^\d+\.\d+\.\d+\.\d+$/.test(location.hostname));
             if (!isSelfSignedHost) {
@@ -165,7 +165,7 @@ $can_use_ami_phone = !$is_read_only_viewer
 <body>
 <?php
 $is_collapsed_cookie = isset($_COOKIE['sidebar_collapsed']) && $_COOKIE['sidebar_collapsed'] === 'true';
-$_render_widget = static function (string $widgetId, string $orientation) use ($db, $user, $role, $theme, $active_page, $request_uri, $site_title, $brand_title, $brand_sub, $site_logo_type, $site_logo_icon, $site_logo_image, $site_logo_image_dark, $site_logo_wide, $site_favicon_url, $is_cc_agent, $is_collapsed_cookie): void {
+$_render_widget = static function (string $widgetId, string $orientation) use ($user, $role, $theme, $active_page, $request_uri, $site_title, $brand_title, $brand_sub, $site_logo_type, $site_logo_icon, $site_logo_image, $site_logo_image_dark, $site_logo_wide, $site_favicon_url, $is_cc_agent, $is_collapsed_cookie): void {
     $_slot_orientation = $orientation;
     $file = dirname(__DIR__) . '/widgets/' . $widgetId . '.php';
     if (is_file($file)) {

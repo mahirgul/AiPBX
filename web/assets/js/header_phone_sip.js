@@ -14,7 +14,19 @@ var HEADER_PHONE_ICE_SERVERS = [];
 // so pcConfig reads fresh credentials on every call without extra delay.
 var HEADER_PHONE_TURN_INDEX = -1;
 var HEADER_PHONE_TURN_TIMER = null;
+var HEADER_PHONE_TURN_EXPIRES_AT = 0;
+var HEADER_PHONE_TURN_RETRY_TIMER = null;
+var HEADER_PHONE_TURN_RETRY_ATTEMPT = 0;
+var HEADER_PHONE_TURN_INFLIGHT = null;
+var headerAuthBlocked = false;
 const HEADER_PHONE_TURN_REFRESH_MS = 30 * 60 * 1000;
+const HEADER_PHONE_TURN_LEAD_MS = 10 * 60 * 1000;
+
+function parseTurnExpiryMs(username) {
+    const raw = String(username || "").split(":")[0];
+    const sec = parseInt(raw, 10);
+    return Number.isFinite(sec) && sec > 1_000_000_000 ? sec * 1000 : 0;
+}
 
 function applyHeaderPhoneTurn(turn) {
     if (!turn || !turn.urls) return;
@@ -24,10 +36,26 @@ function applyHeaderPhoneTurn(turn) {
     } else {
         HEADER_PHONE_TURN_INDEX = HEADER_PHONE_ICE_SERVERS.push(entry) - 1;
     }
+    const exp = parseTurnExpiryMs(turn.username);
+    HEADER_PHONE_TURN_EXPIRES_AT = exp || (Date.now() + 55 * 60 * 1000);
+    HEADER_PHONE_TURN_RETRY_ATTEMPT = 0;
+    clearTimeout(HEADER_PHONE_TURN_RETRY_TIMER);
+    HEADER_PHONE_TURN_RETRY_TIMER = null;
+}
+
+function scheduleHeaderPhoneTurnRetry() {
+    if (HEADER_PHONE_TURN_RETRY_TIMER || headerAuthBlocked) return;
+    const delay = Math.min(120000, 10000 * (2 ** HEADER_PHONE_TURN_RETRY_ATTEMPT));
+    HEADER_PHONE_TURN_RETRY_ATTEMPT = Math.min(4, HEADER_PHONE_TURN_RETRY_ATTEMPT + 1);
+    HEADER_PHONE_TURN_RETRY_TIMER = setTimeout(() => {
+        HEADER_PHONE_TURN_RETRY_TIMER = null;
+        refreshHeaderPhoneTurn();
+    }, delay);
 }
 
 function refreshHeaderPhoneTurn() {
-    fetch("/api/sip_credentials.php", {
+    if (HEADER_PHONE_TURN_INFLIGHT) return HEADER_PHONE_TURN_INFLIGHT;
+    HEADER_PHONE_TURN_INFLIGHT = fetch("/api/sip_credentials.php", {
         method: "POST",
         headers: {
             "Content-Type": "application/x-www-form-urlencoded",
@@ -35,24 +63,59 @@ function refreshHeaderPhoneTurn() {
         },
         body: "csrf_token=" + encodeURIComponent(window.CSRF_TOKEN || "")
     })
-    .then(res => res.json())
-    .then(data => {
-        if (data && data.success && data.turn) applyHeaderPhoneTurn(data.turn);
+    .then(res => {
+        if (res.status === 401 || res.status === 403) {
+            headerAuthBlocked = true;
+            return null;
+        }
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        return res.json();
     })
-    .catch(err => console.warn("TURN kimligi tazelenemedi:", err));
+    .then(data => {
+        if (data && data.success && data.turn) {
+            applyHeaderPhoneTurn(data.turn);
+        } else if (data && data.success) {
+            // Valid credentials without TURN configured; avoid tight retry loop.
+            HEADER_PHONE_TURN_RETRY_ATTEMPT = 0;
+        } else if (data !== null) {
+            scheduleHeaderPhoneTurnRetry();
+        }
+    })
+    .catch(err => {
+        console.warn("TURN credential refresh failed:", err);
+        scheduleHeaderPhoneTurnRetry();
+    })
+    .finally(() => {
+        HEADER_PHONE_TURN_INFLIGHT = null;
+    });
+    return HEADER_PHONE_TURN_INFLIGHT;
+}
+
+function ensureFreshHeaderPhoneTurn() {
+    if (headerAuthBlocked) return;
+    if (!HEADER_PHONE_TURN_EXPIRES_AT || Date.now() >= (HEADER_PHONE_TURN_EXPIRES_AT - HEADER_PHONE_TURN_LEAD_MS)) {
+        refreshHeaderPhoneTurn();
+    }
 }
 
 function startHeaderPhoneTurnRefresh() {
     if (HEADER_PHONE_TURN_TIMER) return;
-    HEADER_PHONE_TURN_TIMER = setInterval(refreshHeaderPhoneTurn, HEADER_PHONE_TURN_REFRESH_MS);
+    HEADER_PHONE_TURN_TIMER = setInterval(() => ensureFreshHeaderPhoneTurn(), HEADER_PHONE_TURN_REFRESH_MS);
 }
 
 // Shared softphone runtime state
 var headerPhoneDigits = window.headerPhoneDigits || "";
 var headerJsSipUA = window.headerJsSipUA || null;
 var headerJsSipSession = window.headerJsSipSession || null;
-// A call in progress moves its audio to the new network when the network changes.
-var headerIceWatch = window.AiPBXIce ? AiPBXIce.watchNetwork(() => headerJsSipSession, () => headerJsSipUA) : null;
+// Calls in progress (including consultation leg) move audio to the new network when the network changes.
+var headerIceWatch = window.AiPBXIce ? AiPBXIce.watchNetwork(() => {
+    const list = [];
+    if (headerJsSipSession) list.push(headerJsSipSession);
+    if (typeof headerConsult !== "undefined" && headerConsult && headerConsult.leg && headerConsult.leg !== headerJsSipSession) {
+        list.push(headerConsult.leg);
+    }
+    return list;
+}, () => headerJsSipUA) : null;
 var headerSipRegistered = window.headerSipRegistered || false;
 var headerIsOnHold = false;
 var headerCallInProgress = false;
@@ -87,8 +150,8 @@ function headerShouldAutoAnswer(callerUser, hasVideoOffer, cfg) {
     return { answer: true, video: wantVideo };
 }
 
-// Stops all local audio sender tracks and _localMediaStream tracks for a session
-// so swapped microphone tracks can never leak after hangup/ended/failed/reset.
+// Stops all local audio & video sender tracks and _localMediaStream tracks for a session
+// so swapped microphone/camera tracks can never leak after hangup/ended/failed/reset.
 function headerStopLocalAudioTracks(sessionOverride) {
     const sess = sessionOverride || (typeof headerJsSipSession !== "undefined" ? headerJsSipSession : null);
     if (!sess) return;
@@ -96,7 +159,7 @@ function headerStopLocalAudioTracks(sessionOverride) {
         const pc = sess.connection;
         if (pc && typeof pc.getSenders === "function") {
             pc.getSenders().forEach(s => {
-                if (s && s.track && s.track.kind === "audio") {
+                if (s && s.track && (s.track.kind === "audio" || s.track.kind === "video")) {
                     try { s.track.stop(); } catch (e) {}
                 }
             });
@@ -191,7 +254,7 @@ async function initHeaderWebRTCPhone() {
             return;
         }
         applyHeaderPhoneTurn(data.turn);
-        if (data.turn?.urls) startHeaderPhoneTurnRefresh();
+        startHeaderPhoneTurnRefresh();
         headerPhoneSetupState = "started";
         headerPhoneSetupAttempt = 0;
     } catch (error) {
@@ -285,6 +348,7 @@ function initHeaderJsSIPPhone(ext, webrtcUsername, pass) {
             connection_recovery_max_interval: 30
         };
 
+        headerAuthBlocked = false;
         headerJsSipUA = new JsSIP.UA(configuration);
         // A UA stopped by headerPhoneFollowExtension() still reports its end; only the current one counts.
         const thisUA = headerJsSipUA;
@@ -304,6 +368,7 @@ function initHeaderJsSIPPhone(ext, webrtcUsername, pass) {
         });
 
         headerJsSipUA.on("registered", () => {
+            headerAuthBlocked = false;
             headerSipRegistered = true;
             updateHeaderPhoneStatus("online", "var(--success)");
             const videoBtn = document.getElementById("header-video-call-btn");
@@ -321,6 +386,10 @@ function initHeaderJsSIPPhone(ext, webrtcUsername, pass) {
         headerJsSipUA.on("registrationFailed", (e) => {
             if (thisUA !== headerJsSipUA) return;
             headerSipRegistered = false;
+            const code = e && e.response ? Number(e.response.status_code) : 0;
+            if (code === 401 || code === 403) {
+                headerAuthBlocked = true;
+            }
             console.warn("JsSIP Registration Failed:", e.cause);
             updateHeaderPhoneStatus("offline", "var(--danger)");
         });
@@ -547,7 +616,7 @@ document.addEventListener("click", function _unlockAudioAndNotify() {
 
 // WebRTC connection & registration watch (recovers automatically if the WebSocket drops in a background tab)
 setInterval(() => {
-    if (headerJsSipUA) {
+    if (headerJsSipUA && !headerAuthBlocked) {
         if (!headerJsSipUA.isConnected()) {
             try { headerJsSipUA.start(); } catch (e) {}
         } else if (!headerSipRegistered) {
@@ -556,10 +625,27 @@ setInterval(() => {
     }
 }, 15000);
 
+window.addEventListener("online", () => {
+    if (headerJsSipUA && !headerAuthBlocked) {
+        ensureFreshHeaderPhoneTurn();
+    }
+});
+
 document.addEventListener("visibilitychange", () => {
-    if (!document.hidden && headerJsSipUA) {
+    if (!document.hidden && headerJsSipUA && !headerAuthBlocked) {
+        ensureFreshHeaderPhoneTurn();
         if (!headerSipRegistered) {
             try { headerJsSipUA.register(); } catch (e) {}
         }
+    }
+});
+
+window.addEventListener("pagehide", () => {
+    if (typeof headerConsult !== "undefined" && headerConsult && headerConsult.leg) {
+        headerStopLocalAudioTracks(headerConsult.leg);
+    }
+    headerStopLocalAudioTracks(headerJsSipSession);
+    if (headerJsSipUA) {
+        try { headerJsSipUA.stop(); } catch (e) {}
     }
 });

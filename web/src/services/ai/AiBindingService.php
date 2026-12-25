@@ -13,6 +13,16 @@ final class AiBindingService
 {
     public const CLOUD_TTS_PROVIDERS = ['openai', 'azure', 'elevenlabs', 'google', 'openai_compat'];
 
+    /** @var array{llm: array<string,string>, stt: array<string,string>, tts: array<string,string>}|null */
+    private static ?array $modelsCache = null;
+    private static string $modelsCacheKey = '';
+
+    public static function resetCache(): void
+    {
+        self::$modelsCache = null;
+        self::$modelsCacheKey = '';
+    }
+
     public static function isPrivacyCloudBlocked(): bool
     {
         return function_exists('getSystemSetting') && getSystemSetting('privacy_block_cloud_ai', '0') === '1';
@@ -53,15 +63,21 @@ final class AiBindingService
      */
     public static function models(): array
     {
+        $localEnabled = PluginManager::isEnabled('ailocal');
+        $cloudEnabled = self::isScopeEnabled('cloud');
+        $cacheKey = ($localEnabled ? '1' : '0') . ':' . ($cloudEnabled ? '1' : '0') . ':' . AiAccountStore::cacheVersion();
+        if (self::$modelsCache !== null && self::$modelsCacheKey === $cacheKey) {
+            return self::$modelsCache;
+        }
         $options = ['llm' => [], 'stt' => [], 'tts' => []];
-        if (PluginManager::isEnabled('ailocal')) {
+        if ($localEnabled) {
             foreach (LocalAiService::models() as $model) {
                 if (($model['kind'] ?? '') === 'tts' && in_array($model['state'] ?? '', ['ready', 'installed', 'loading'], true)) {
                     $options['tts']['local:' . $model['id']] = (string) $model['title'];
                 }
             }
         }
-        if (self::isScopeEnabled('cloud')) {
+        if ($cloudEnabled) {
             foreach (['llm', 'stt'] as $kind) {
                 foreach (CloudAiService::withCap($kind) as $account) {
                     $options[$kind]['cloud:' . $account] = (string) CloudAiService::provider($account)['title'];
@@ -71,7 +87,8 @@ final class AiBindingService
                 $options['tts']['cloud:' . $account] = (string) CloudAiService::provider($account)['title'];
             }
         }
-        return $options;
+        self::$modelsCacheKey = $cacheKey;
+        return self::$modelsCache = $options;
     }
 
     /** The model a feature uses for a task ('stt', 'chat', 'tts', 'embed'), or null when it is off. */

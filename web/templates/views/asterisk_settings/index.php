@@ -255,8 +255,11 @@ $activeTab = in_array((string) ($active_tab ?? 'pjsip'), $allowedAstTabs, true) 
     <!-- SECTION: RTP (media) settings -->
     <div id="tab_rtp" class="settings-tab-pane<?php echo $activeTab === 'rtp' ? ' active' : ''; ?>" style="display: <?php echo $activeTab === 'rtp' ? 'block' : 'none'; ?>;">
     <div class="card">
-
-        <?php echo uiHelpBoxOpen('asteriskSettingsHelpBox', t('asterisk_settings.info_title')); ?>
+        <div class="card-header">
+            <div class="card-title"><i class="fas fa-wave-square u-primary"></i> <?php echo t('asterisk_settings.tab_rtp'); ?></div>
+            <?php echo uiHelpButton('astHelpBoxRtp'); ?>
+        </div>
+        <?php echo uiHelpBoxOpen('astHelpBoxRtp', t('asterisk_settings.info_title')); ?>
             <?php echo t('asterisk_settings.rtp_help_body'); ?>
 <?php echo uiHelpBoxClose(); ?>
 
@@ -289,8 +292,11 @@ $activeTab = in_array((string) ($active_tab ?? 'pjsip'), $allowedAstTabs, true) 
     <!-- SECTION: T.38 UDPTL (fax media) settings -->
     <div id="tab_t38" class="settings-tab-pane<?php echo $activeTab === 't38' ? ' active' : ''; ?>" style="display: <?php echo $activeTab === 't38' ? 'block' : 'none'; ?>;">
     <div class="card">
-
-        <?php echo uiHelpBoxOpen('asteriskSettingsHelpBox', t('asterisk_settings.info_title')); ?>
+        <div class="card-header">
+            <div class="card-title"><i class="fas fa-fax u-primary"></i> <?php echo t('asterisk_settings.tab_t38'); ?></div>
+            <?php echo uiHelpButton('astHelpBoxT38'); ?>
+        </div>
+        <?php echo uiHelpBoxOpen('astHelpBoxT38', t('asterisk_settings.info_title')); ?>
             <?php echo t('asterisk_settings.udptl_help_body'); ?>
 <?php echo uiHelpBoxClose(); ?>
 
@@ -331,8 +337,11 @@ $activeTab = in_array((string) ($active_tab ?? 'pjsip'), $allowedAstTabs, true) 
     <!-- SECTION: video calls -->
     <div id="tab_video" class="settings-tab-pane<?php echo $activeTab === 'video' ? ' active' : ''; ?>" style="display: <?php echo $activeTab === 'video' ? 'block' : 'none'; ?>;">
     <div class="card">
-
-        <?php echo uiHelpBoxOpen('asteriskSettingsHelpBox', t('asterisk_settings.info_title')); ?>
+        <div class="card-header">
+            <div class="card-title"><i class="fas fa-video u-primary"></i> <?php echo t('asterisk_settings.tab_video'); ?></div>
+            <?php echo uiHelpButton('astHelpBoxVideo'); ?>
+        </div>
+        <?php echo uiHelpBoxOpen('astHelpBoxVideo', t('asterisk_settings.info_title')); ?>
             <?php echo t('asterisk_settings.video_calls_help'); ?>
 <?php echo uiHelpBoxClose(); ?>
 
@@ -378,8 +387,11 @@ $activeTab = in_array((string) ($active_tab ?? 'pjsip'), $allowedAstTabs, true) 
     <!-- SECTION: language settings -->
     <div id="tab_lang" class="settings-tab-pane<?php echo $activeTab === 'lang' ? ' active' : ''; ?>" style="display: <?php echo $activeTab === 'lang' ? 'block' : 'none'; ?>;">
     <div class="card">
-
-        <?php echo uiHelpBoxOpen('asteriskSettingsHelpBox', t('asterisk_settings.info_title')); ?>
+        <div class="card-header">
+            <div class="card-title"><i class="fas fa-language u-primary"></i> <?php echo t('asterisk_settings.tab_lang'); ?></div>
+            <?php echo uiHelpButton('astHelpBoxLang'); ?>
+        </div>
+        <?php echo uiHelpBoxOpen('astHelpBoxLang', t('asterisk_settings.info_title')); ?>
             <?php echo t('asterisk_settings.lang_help'); ?>
 <?php echo uiHelpBoxClose(); ?>
 
@@ -399,8 +411,9 @@ $activeTab = in_array((string) ($active_tab ?? 'pjsip'), $allowedAstTabs, true) 
     <div class="card">
         <div class="card-header">
             <div class="card-title"><i class="fas fa-globe u-primary"></i> <?php echo t('region.title'); ?></div>
+            <?php echo uiHelpButton('astHelpBoxRegion'); ?>
         </div>
-        <?php echo uiHelpBoxOpen('asteriskSettingsHelpBox', t('asterisk_settings.info_title')); ?>
+        <?php echo uiHelpBoxOpen('astHelpBoxRegion', t('asterisk_settings.info_title')); ?>
             <?php echo t('region.help'); ?>
 <?php echo uiHelpBoxClose(); ?>
         <?php if ($system_timezone !== $portal_timezone): ?>
@@ -467,7 +480,7 @@ $activeTab = in_array((string) ($active_tab ?? 'pjsip'), $allowedAstTabs, true) 
             var previewEl = document.getElementById('region_datetime_preview');
             if (!selDate || !selTime || !previewEl) return;
 
-            var presetTokens = <?php echo json_encode(DATE_FORMAT_PRESETS, JSON_UNESCAPED_UNICODE); ?>;
+            var presetTokens = <?php echo jsValue(DATE_FORMAT_PRESETS); ?>;
             var tokenMap = { YYYY: '2026', YY: '26', MM: '04', M: '4', DD: '09', D: '9' };
             var allowedSeps = new Set(['-', '.', '/', ' ', ',', '年', '月', '日']);
 
@@ -523,8 +536,11 @@ $activeTab = in_array((string) ($active_tab ?? 'pjsip'), $allowedAstTabs, true) 
     <!-- SECTION: AMD (Answering Machine Detection) settings -->
     <div id="tab_amd" class="settings-tab-pane<?php echo $activeTab === 'amd' ? ' active' : ''; ?>" style="display: <?php echo $activeTab === 'amd' ? 'block' : 'none'; ?>;">
     <div class="card">
-
-        <?php echo uiHelpBoxOpen('asteriskSettingsHelpBox', t('asterisk_settings.info_title')); ?>
+        <div class="card-header">
+            <div class="card-title"><i class="fas fa-robot u-primary"></i> <?php echo t('asterisk_settings.tab_amd', 'AMD'); ?></div>
+            <?php echo uiHelpButton('astHelpBoxAmd'); ?>
+        </div>
+        <?php echo uiHelpBoxOpen('astHelpBoxAmd', t('asterisk_settings.info_title')); ?>
             <p><?php echo t('asterisk_settings.amd_help_body', 'Global timing and word-detection parameters used by Asterisk\'s <code>AMD()</code> application during automated outbound campaigns (Auto Dialer). Times are in milliseconds (ms).'); ?></p>
 <?php echo uiHelpBoxClose(); ?>
 
@@ -583,7 +599,11 @@ $activeTab = in_array((string) ($active_tab ?? 'pjsip'), $allowedAstTabs, true) 
     <!-- SECTION: voicemail limits and PIN rules (VoicemailPolicy) -->
     <div id="tab_voicemail" class="settings-tab-pane<?php echo $activeTab === 'voicemail' ? ' active' : ''; ?>" style="display: <?php echo $activeTab === 'voicemail' ? 'block' : 'none'; ?>;">
     <div class="card">
-        <?php echo uiHelpBoxOpen('asteriskSettingsHelpBox', t('asterisk_settings.info_title')); ?>
+        <div class="card-header">
+            <div class="card-title"><i class="fas fa-voicemail u-primary"></i> <?php echo t('asterisk_settings.tab_voicemail'); ?></div>
+            <?php echo uiHelpButton('astHelpBoxVoicemail'); ?>
+        </div>
+        <?php echo uiHelpBoxOpen('astHelpBoxVoicemail', t('asterisk_settings.info_title')); ?>
             <p><?php echo t('asterisk_settings.vm_help'); ?></p>
             <?php if (($vm_weak_pins ?? 0) > 0): ?>
                 <p class="u-warning"><strong><?php echo htmlspecialchars(sprintf(t('asterisk_settings.vm_weak_pins'), (int) $vm_weak_pins)); ?></strong></p>
@@ -611,7 +631,11 @@ $activeTab = in_array((string) ($active_tab ?? 'pjsip'), $allowedAstTabs, true) 
     <!-- SECTION: Fine Tuning & Maintenance (Roadmap 2.5 & 2.6) -->
     <div id="tab_tuning" class="settings-tab-pane<?php echo $activeTab === 'tuning' ? ' active' : ''; ?>" style="display: <?php echo $activeTab === 'tuning' ? 'block' : 'none'; ?>;">
         <div class="card">
-            <?php echo uiHelpBoxOpen('asteriskSettingsHelpBox', t('asterisk_settings.tuning_help_title')); ?>
+            <div class="card-header">
+                <div class="card-title"><i class="fas fa-sliders-h u-primary"></i> <?php echo t('asterisk_settings.tab_tuning'); ?></div>
+                <?php echo uiHelpButton('astHelpBoxTuning'); ?>
+            </div>
+            <?php echo uiHelpBoxOpen('astHelpBoxTuning', t('asterisk_settings.tuning_help_title')); ?>
                 <p><?php echo t('asterisk_settings.tuning_help_body'); ?></p>
 <?php echo uiHelpBoxClose(); ?>
 
@@ -715,10 +739,10 @@ function selectAsteriskSettingsTab(tabKey, btn) {
     } catch (e) {}
 }
 (function() {
-    var allowed = <?php echo json_encode($allowedAstTabs); ?>;
+    var allowed = <?php echo jsValue($allowedAstTabs); ?>;
     var params = new URLSearchParams(window.location.search);
     var rawTab = params.get('tab') || window.location.hash.replace(/^#(?:tab_)?/, '');
-    var tab = allowed.indexOf(rawTab) !== -1 ? rawTab : <?php echo json_encode($activeTab); ?>;
+    var tab = allowed.indexOf(rawTab) !== -1 ? rawTab : <?php echo jsValue($activeTab); ?>;
     var btn = document.querySelector('.settings-tabs .settings-tab-btn[data-tab="' + tab + '"]');
     if (btn) {
         selectAsteriskSettingsTab(tab, btn);

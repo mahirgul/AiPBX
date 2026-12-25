@@ -398,16 +398,22 @@ class WebPushProvider implements PushProviderInterface
             default         => (string)($payload['message'] ?? ''),
         });
 
+        $defaultUrl = match ($type) {
+            'chat_message' => '/chat',
+            'voicemail'    => '/my-phone',
+            default        => '/my-phone',
+        };
+        $rawUrl = trim((string)($payload['url'] ?? ''));
+        $safeUrl = ($rawUrl !== '' && preg_match('#^/(?!/)[^\x00-\x1f\x7f\\\\]*$#D', $rawUrl) === 1)
+            ? $rawUrl
+            : $defaultUrl;
+
         return [
             'type'  => $type,
             'title' => $title,
             'body'  => $body,
             'tag'   => (string)($payload['tag'] ?? $type),
-            'url'   => (string)($payload['url'] ?? match ($type) {
-                'chat_message' => '/chat',
-                'voicemail'    => '/my-phone',
-                default        => '/my-phone',
-            }),
+            'url'   => $safeUrl,
         ];
     }
 

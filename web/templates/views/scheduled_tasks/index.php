@@ -310,18 +310,18 @@ $csrf = getCSRFToken();
         <div class="u-p-20 u-overflow-y-auto u-flex-1">
             <h5><?php echo htmlspecialchars(t('scheduled_tasks.recent_runs', 'Recent Runs')); ?></h5>
             <?php echo uiTableOpen([
-                'Started',
-                'Trigger',
-                'Duration',
-                'Exit Code',
-                'Status',
+                t('scheduled_tasks.col_started', 'Started'),
+                t('scheduled_tasks.col_trigger', 'Trigger'),
+                t('scheduled_tasks.col_duration', 'Duration'),
+                t('scheduled_tasks.col_exit_code', 'Exit Code'),
+                t('common.status', 'Status'),
             ], ['body_id' => 'historyRunsBody', 'frame' => 'u-mb-24']); ?><?php echo uiTableClose(); ?>
 
             <h5><?php echo htmlspecialchars(t('scheduled_tasks.version_history', 'Script Versions')); ?></h5>
             <?php echo uiTableOpen([
-                'Version',
-                'Date',
-                'Preview',
+                t('scheduled_tasks.col_version', 'Version'),
+                t('scheduled_tasks.col_date', 'Date'),
+                t('scheduled_tasks.col_preview', 'Preview'),
             ], ['body_id' => 'historyVersionsBody']); ?><?php echo uiTableClose(); ?>
         </div>
         <div class="u-p-12-20 u-border-top-1-solid-border-color u-ta-right">
@@ -334,7 +334,7 @@ $csrf = getCSRFToken();
 
 <script>
 function showNewTaskForm() {
-    document.getElementById('taskFormTitle').innerHTML = '<i class="fas fa-plus"></i> ' + <?php echo jsValue(t('scheduled_tasks.btn_new', 'New Task')); ?>;
+    document.getElementById('taskFormTitle').innerHTML = '<i class="fas fa-plus"></i> ' + escapeHtml(<?php echo jsValue(t('scheduled_tasks.btn_new', 'New Task')); ?>);
     document.getElementById('taskForm').reset();
     document.getElementById('task_id').value = '';
     document.getElementById('task_cron').value = '0 3 * * *';
@@ -349,7 +349,7 @@ function showNewTaskForm() {
 }
 
 function editTask(t) {
-    document.getElementById('taskFormTitle').innerHTML = '<i class="fas fa-pencil-alt"></i> ' + <?php echo jsValue(t('common.edit', 'Edit Task')); ?> + ': ' + escapeHtml(t.name || '');
+    document.getElementById('taskFormTitle').innerHTML = '<i class="fas fa-edit"></i> ' + escapeHtml(<?php echo jsValue(t('common.edit', 'Edit Task')); ?>) + ': ' + escapeHtml(t.name || '');
     document.getElementById('task_id').value = t.id;
     document.getElementById('task_name').value = t.name || '';
     document.getElementById('task_description').value = t.description || '';
@@ -474,7 +474,7 @@ function showHistory(taskId) {
         }
 
         var t = res.task;
-        document.getElementById('historyModalTitle').innerHTML = '<i class="fas fa-history"></i> ' + <?php echo jsValue(t('scheduled_tasks.btn_history')); ?> + ': ' + escapeHtml(t.name || '');
+        document.getElementById('historyModalTitle').innerHTML = '<i class="fas fa-history"></i> ' + escapeHtml(<?php echo jsValue(t('scheduled_tasks.btn_history')); ?>) + ': ' + escapeHtml(t.name || '');
 
         if (!t.runs || t.runs.length === 0) {
             runsBody.innerHTML = '<tr><td colspan="5" class="text-center u-muted">' + __('js.scheduled_tasks.no_runs') + '</td></tr>';

@@ -56,7 +56,7 @@ function renderConversationsList() {
                     <span class="u-fs-12 u-muted u-nowrap u-of-hidden u-text-overflow-ellipsis u-flex-1 u-minw-0">
                         ${escapeHtml(subtitleText)}
                     </span>
-                    ${c.unread_count > 0 ? `<span class="badge chat-unread-badge">${c.unread_count}</span>` : ''}
+                    ${Number(c.unread_count) > 0 ? `<span class="badge chat-unread-badge">${Number(c.unread_count)}</span>` : ''}
                 </div>
             </div>
         `;
@@ -78,7 +78,7 @@ function renderContactsList() {
         item.innerHTML = `
             <div class="u-relative u-w-38 u-h-38 u-r-50pc chat-avatar-primary u-d-flex u-ai-center u-jc-center u-fw-700 u-flex-shrink-0">
                 ${escapeHtml(initial)}
-                <span id="contact-dot-${u.extension}" class="chat-presence${u.is_online ? ' is-online' : ''}"></span>
+                <span id="contact-dot-${escapeHtml(u.extension)}" class="chat-presence${u.is_online ? ' is-online' : ''}"></span>
             </div>
             <div class="u-flex-1 u-minw-0">
                 <div class="u-fs-13-5 u-fw-600 u-text-main u-nowrap u-of-hidden u-text-overflow-ellipsis">
@@ -126,7 +126,7 @@ function appendMessageToUI(msg, replaceEl) {
         const safeUrl = sanitizeAttachmentUrl(msg.attachment_url);
         contentHtml = `
             <div onclick="openSafeLightbox(this)" data-url="${escapeHtml(safeUrl)}" class="u-pointer">
-                <img src="${escapeHtml(safeUrl)}" alt="${__('js.chat.photo')}" class="chat-photo">
+                <img src="${escapeHtml(safeUrl)}" alt="${escapeHtml(__('js.chat.photo'))}" class="chat-photo">
             </div>
             ${msg.message ? `<div class="u-mt-6 u-fs-13-5">${escapeHtml(msg.message)}</div>` : ''}
         `;
@@ -141,7 +141,7 @@ function appendMessageToUI(msg, replaceEl) {
                     <div class="u-fs-13 u-fw-600 u-text-overflow-ellipsis u-of-hidden u-nowrap">${safeName}</div>
                     <div class="u-fs-11 u-opacity-0-8">${fileSizeStr}</div>
                 </div>
-                <a href="${escapeHtml(safeUrl)}" download="${safeName}" target="_blank" class="chat-attachment-download">
+                <a href="${escapeHtml(safeUrl)}" download="${safeName}" target="_blank" rel="noopener noreferrer" class="chat-attachment-download">
                     <i class="fas fa-download"></i>
                 </a>
             </div>
@@ -174,7 +174,7 @@ function appendMessageToUI(msg, replaceEl) {
             <div class="u-d-flex u-ai-center u-jc-flex-end u-gap-4 u-mt-4 u-fs-10-5 u-opacity-0-8">
                 ${isMe && !msg.is_deleted && msg.id && withinDeleteWindow ? `<button type="button" class="chat-msg-delete" title="${escapeHtml(__('js.chat.delete_msg'))}" aria-label="${escapeHtml(__('js.chat.delete_msg'))}" onclick="deleteChatMessage(${Number(msg.id)})"><i class="fas fa-trash-alt"></i></button>` : ''}
                 <span>${formatTime(msg.created_at)}</span>
-                ${isMe && !msg.is_deleted ? `<span class="msg-tick" data-msg-id="${msg.id}">${tickHtml(msg.status || statusFromReceipts(msg.id))}</span>` : ''}
+                ${isMe && !msg.is_deleted ? `<span class="msg-tick" data-msg-id="${Number(msg.id)}">${tickHtml(msg.status || statusFromReceipts(msg.id))}</span>` : ''}
             </div>
         </div>
     `;
@@ -290,7 +290,7 @@ function chatCallCardHtml(msg) {
         const dur = Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
         return `<span data-call-ended="${callId}">${icon}${escapeHtml(__('js.chat.call_ended', dur))}</span>`;
     }
-    const who = escapeHtml(msg.sender_name || msg.sender_ext || '');
+    const who = String(msg.sender_name || msg.sender_ext || '');
     const text = escapeHtml(__(video ? 'js.chat.call_started_video' : 'js.chat.call_started_voice', who));
     return `${icon}${text} <button type="button" class="btn btn-xs btn-primary u-r-8 u-ml-8" data-call-join="${callId}" data-call-video="${video ? 1 : 0}" onclick="joinChatCall(${callId}, ${video})">${escapeHtml(__('js.chat.call_join'))}</button>`;
 }

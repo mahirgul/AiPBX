@@ -20,6 +20,127 @@ final class UiConsistencyTest extends TestCase
 {
     private const VIEWS_DIR = __DIR__ . '/../../templates/views';
     private const UI_HELPERS = __DIR__ . '/../../src/ui_helpers.php';
+    private const UI_CSS_DIR = __DIR__ . '/../../assets/css/ui';
+
+    /**
+     * Extract every balanced [...] first-argument list passed to uiTableOpen([...])
+     * without truncating at nested column arrays like ['label' => ..., 'class' => ...].
+     *
+     * @return list<array{body: string, end_pos: int}>
+     */
+    private static function extractUiTableOpenHeaders(string $src): array
+    {
+        $results = [];
+        $offset = 0;
+        while (preg_match('/uiTableOpen\s*\(\s*\[/i', $src, $m, PREG_OFFSET_CAPTURE, $offset) === 1) {
+            $openBracketPos = (int) $m[0][1] + strlen($m[0][0]) - 1;
+            $len = strlen($src);
+            $depth = 0;
+            $inSingle = false;
+            $inDouble = false;
+            $escape = false;
+            $endPos = -1;
+            for ($i = $openBracketPos; $i < $len; $i++) {
+                $ch = $src[$i];
+                if ($escape) {
+                    $escape = false;
+                    continue;
+                }
+                if ($inSingle) {
+                    if ($ch === '\\') {
+                        $escape = true;
+                    } elseif ($ch === "'") {
+                        $inSingle = false;
+                    }
+                    continue;
+                }
+                if ($inDouble) {
+                    if ($ch === '\\') {
+                        $escape = true;
+                    } elseif ($ch === '"') {
+                        $inDouble = false;
+                    }
+                    continue;
+                }
+                if ($ch === "'") {
+                    $inSingle = true;
+                } elseif ($ch === '"') {
+                    $inDouble = true;
+                } elseif ($ch === '[') {
+                    $depth++;
+                } elseif ($ch === ']') {
+                    $depth--;
+                    if ($depth === 0) {
+                        $endPos = $i;
+                        break;
+                    }
+                }
+            }
+            if ($endPos === -1) {
+                break;
+            }
+            $results[] = [
+                'body' => substr($src, $openBracketPos + 1, $endPos - $openBracketPos - 1),
+                'end_pos' => $endPos,
+            ];
+            $offset = $endPos + 1;
+        }
+        return $results;
+    }
+
+    /** Count top-level array items inside a uiTableOpen([...]) body when static (no conditionals/spreads). */
+    private static function countStaticColumns(string $body): ?int
+    {
+        $trimmed = trim($body);
+        if ($trimmed === '' || str_contains($trimmed, '...') || preg_match('/\?.*:/s', $trimmed)) {
+            return null;
+        }
+        $len = strlen($trimmed);
+        $depth = 0;
+        $inSingle = false;
+        $inDouble = false;
+        $escape = false;
+        $count = 1;
+        $hasContentAfterComma = false;
+        for ($i = 0; $i < $len; $i++) {
+            $ch = $trimmed[$i];
+            if ($escape) {
+                $escape = false;
+                continue;
+            }
+            if ($inSingle) {
+                if ($ch === '\\') $escape = true;
+                elseif ($ch === "'") $inSingle = false;
+                continue;
+            }
+            if ($inDouble) {
+                if ($ch === '\\') $escape = true;
+                elseif ($ch === '"') $inDouble = false;
+                continue;
+            }
+            if ($ch === "'") {
+                $inSingle = true;
+                $hasContentAfterComma = true;
+            } elseif ($ch === '"') {
+                $inDouble = true;
+                $hasContentAfterComma = true;
+            } elseif ($ch === '[' || $ch === '(') {
+                $depth++;
+                $hasContentAfterComma = true;
+            } elseif ($ch === ']' || $ch === ')') {
+                $depth--;
+            } elseif ($ch === ',' && $depth === 0) {
+                $count++;
+                $hasContentAfterComma = false;
+            } elseif (!ctype_space($ch)) {
+                $hasContentAfterComma = true;
+            }
+        }
+        if (!$hasContentAfterComma) {
+            $count--;
+        }
+        return $count > 0 ? $count : null;
+    }
 
     /**
      * Views with genuine non-ID '#' columns:
@@ -177,21 +298,86 @@ final class UiConsistencyTest extends TestCase
             }
 
             // uiTableOpen([...]) header entries for '#' or 'ID' or common.id / *.col_id / *.th_id
-            if (preg_match_all('/uiTableOpen\s*\(\s*\[(.*?)\]\s*(?:,|\))/is', $src, $tables)) {
-                foreach ($tables[1] as $headerList) {
-                    if ($allowHash) {
+            foreach (self::extractUiTableOpenHeaders($src) as $tbl) {
+                $headerList = $tbl['body'];
+                if (!$allowHash && preg_match("/(?:'label'\s*=>\s*)?'#'/", $headerList)) {
+                    $violations[] = "{$rel}: uiTableOpen() defines standalone '#' column";
+                }
+                if (preg_match("/(?:'label'\s*=>\s*)?'ID'|t\(\s*'(?:common\.id|[a-z0-9_]+\.(?:col_id|th_id))'\s*\)/i", $headerList, $hm)) {
+                    // cdr_reports.col_id is the call-journey expand toggle ('#'), not a DB ID column.
+                    if ($rel === 'cdr_reports/index.php' && stripos($hm[0], 'cdr_reports.col_id') !== false) {
                         continue;
                     }
-                    if (preg_match("/(?:'label'\s*=>\s*)?'#'/", $headerList)) {
-                        $violations[] = "{$rel}: uiTableOpen() defines standalone '#' column";
-                    }
-                    if (preg_match("/(?:'label'\s*=>\s*)?'ID'|t\(\s*'(?:common\.id|[a-z0-9_]+\.(?:col_id|th_id))'\s*\)/i", $headerList, $hm)) {
-                        $violations[] = "{$rel}: uiTableOpen() defines standalone ID column ({$hm[0]})";
-                    }
+                    $violations[] = "{$rel}: uiTableOpen() defines standalone ID column ({$hm[0]})";
                 }
             }
         }
         $this->assertSame([], $violations, "Standalone ID/# columns found:\n" . implode("\n", $violations));
+    }
+
+    public function testCssContainsNoLegacyTooltipOrDragRules(): void
+    {
+        $cssDir = realpath(self::UI_CSS_DIR);
+        $this->assertNotFalse($cssDir);
+        $violations = [];
+        foreach (glob($cssDir . '/*.css') ?: [] as $file) {
+            $src = (string) file_get_contents($file);
+            if (preg_match_all('/\.(?:field-help|form-label-help|field-help-tip|row-drag-handle|row-dragging)\b/', $src, $m)) {
+                $violations[] = basename($file) . ': prohibited legacy CSS selector(s): ' . implode(', ', array_unique($m[0]));
+            }
+        }
+        $this->assertSame([], $violations, "Legacy tooltip/drag CSS found:\n" . implode("\n", $violations));
+    }
+
+    public function testTableEmptyRowColspanMatchesHeaderCount(): void
+    {
+        $violations = [];
+        foreach (self::allViewFiles() as $rel => $src) {
+            $tables = self::extractUiTableOpenHeaders($src);
+            foreach ($tables as $idx => $tbl) {
+                $colCount = self::countStaticColumns($tbl['body']);
+                if ($colCount === null) {
+                    continue;
+                }
+                $nextStart = $tables[$idx + 1]['end_pos'] ?? strlen($src);
+                $slice = substr($src, $tbl['end_pos'], $nextStart - $tbl['end_pos']);
+                $closePos = strpos($slice, 'uiTableClose()');
+                if ($closePos !== false) {
+                    $slice = substr($slice, 0, $closePos);
+                }
+                if (preg_match('/uiTableEmptyRow\s*\(\s*(\d+)\s*,/', $slice, $em)) {
+                    $emptySpan = (int) $em[1];
+                    if ($emptySpan !== $colCount) {
+                        $violations[] = "{$rel}: uiTableEmptyRow({$emptySpan}) does not match uiTableOpen() column count ({$colCount})";
+                    }
+                }
+            }
+        }
+        $this->assertSame([], $violations, "Table empty-row colspan mismatch:\n" . implode("\n", $violations));
+    }
+
+    public function testDeleteButtonsInTablesUseDangerStyle(): void
+    {
+        $violations = [];
+        foreach (self::allViewFiles() as $rel => $src) {
+            if (!preg_match_all('/<td\b[^>]*>(.*?)<\/td>/is', $src, $cells)) {
+                continue;
+            }
+            foreach ($cells[1] as $body) {
+                if (!preg_match_all('/<button\b[^>]*>.*?<\/button>/is', $body, $btns)) {
+                    continue;
+                }
+                foreach ($btns[0] as $btn) {
+                    if (!preg_match('/\bfa-trash(?:-alt)?\b/', $btn)) {
+                        continue;
+                    }
+                    if (!preg_match('/\bbtn-danger\b/', $btn)) {
+                        $violations[] = "{$rel}: table trash delete button missing btn-danger class";
+                    }
+                }
+            }
+        }
+        $this->assertSame([], $violations, "Non-danger delete button(s) found in tables:\n" . implode("\n", $violations));
     }
 
     public function testStatusBadgesUseIconOnlyStyle(): void

@@ -50,9 +50,10 @@ if (!empty($user)):
                 <i class="fas fa-shield-alt"></i>
             </a>
             <div style="width: 1px; height: 18px; background: var(--border-color);"></div>
-            <form method="POST" action="/logout" data-no-spa="true" style="flex: 1; display: flex; margin: 0;">
+            <form method="POST" action="/logout" data-no-spa="true" data-logout-form="1" style="flex: 1; display: flex; margin: 0;">
                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(getCSRFToken(), ENT_QUOTES); ?>">
-                <button type="submit" class="btn btn-xs" style="flex: 1; border-radius: 6px; padding: 6px; border: none; cursor: pointer; background: transparent; color: var(--danger); text-align: center;" title="<?php echo t('sidebar.logout_tooltip'); ?>" aria-label="<?php echo htmlspecialchars(t('sidebar.logout_tooltip'), ENT_QUOTES); ?>">
+                <input type="hidden" name="web_push_endpoint" value="">
+                <button type="submit" class="btn btn-xs" style="flex: 1; border-radius: 6px; padding: 6px; border: none; cursor: pointer; background: transparent; color: var(--danger); text-align: center;" data-tip="<?php echo htmlspecialchars(t('sidebar.logout_tooltip'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('sidebar.logout_tooltip'), ENT_QUOTES); ?>">
                     <i class="fas fa-sign-out-alt"></i>
                 </button>
             </form>

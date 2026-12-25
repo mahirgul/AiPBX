@@ -33,11 +33,15 @@ $collectionNames = array_column($collections, 'name', 'id');
     <?php if (!$agents): ?><?php echo uiTableEmptyRow(6, t('common.no_records')); ?><?php endif; ?>
     <?php $pct = static fn (array $s, string $k): string => $s['calls'] > 0 ? (string) round(100 * $s[$k] / $s['calls']) : '0'; ?>
     <?php foreach ($agents as $agent): ?>
-        <?php $cfg = AiAppService::config($agent); ?>
+        <?php
+        $aid = (int) ($agent['id'] ?? 0);
+        $cfg = $agent_configs[$aid] ?? AiAppService::config($agent);
+        $broken = $broken_transfers_by_agent[$aid] ?? [];
+        ?>
         <tr>
             <td><?php echo h($agent['title']); ?>
-                <?php $broken = BuiltinAiAgentService::brokenTransfers($cfg); if ($broken): ?>
-                    <span class="badge badge-danger u-fs-10" title="<?php echo h(sprintf(t('builtin_ai_agent.broken_help'), implode(', ', $broken))); ?>"><i class="fas fa-triangle-exclamation"></i> <?php echo h(t('builtin_ai_agent.broken')); ?></span>
+                <?php if ($broken): ?>
+                    <span class="badge badge-danger u-fs-10" data-tip="<?php echo h(sprintf(t('builtin_ai_agent.broken_help'), implode(', ', $broken))); ?>"><i class="fas fa-triangle-exclamation"></i> <?php echo h(t('builtin_ai_agent.broken')); ?></span>
                 <?php endif; ?></td>
             <td><?php echo h($agent['internal_number'] ?? '—'); ?></td>
             <td><?php echo h(implode(', ', array_filter(array_map(static fn ($i) => $collectionNames[(int) $i] ?? '', (array) ($cfg['knowledge_collections'] ?? [])))) ?: '—'); ?></td>
@@ -59,8 +63,8 @@ $collectionNames = array_column($collections, 'name', 'id');
 <?php if ($edit !== null): ?>
 <link rel="stylesheet" href="<?php echo asset('/assets/css/pages/ai_agent.css'); ?>">
 <?php
-$mode = ($edit['mode'] ?? '') === 'realtime' ? 'realtime' : (($edit['mode'] ?? '') === 'cascade' ? 'cascade' : (BuiltinAiAgentService::realtimeAccounts() ? 'realtime' : 'cascade'));
-$rtAccounts = BuiltinAiAgentService::realtimeAccounts();
+$rtAccounts = is_array($rt_accounts ?? null) ? $rt_accounts : [];
+$mode = ($edit['mode'] ?? '') === 'realtime' ? 'realtime' : (($edit['mode'] ?? '') === 'cascade' ? 'cascade' : ($rtAccounts ? 'realtime' : 'cascade'));
 $destType = (string) ($edit['dest_type'] ?? 'hangup');
 $destId = (string) ($edit['dest_id'] ?? '');
 $destModules = \PBX\Destinations\DestinationRegistry::getModules();
@@ -68,7 +72,7 @@ $languages = CloudAiService::languages();
 uasort($languages, static fn ($a, $b) => strcmp($a['name'], $b['name']));          // by name in the language picker
 $agentLang = (string) ($edit['language'] ?? $edit['stt_lang'] ?? '');            // a refused save comes back with what was posted
 $agentLang = isset($languages[$agentLang]) ? $agentLang : CloudAiService::language('');
-[$srcTargets, $srcQueries, $srcBases, $srcPbx, $srcLangs] = BuiltinAiAgentService::instructionSources();
+[$srcTargets, $srcQueries, $srcBases, $srcPbx, $srcLangs] = is_array($instruction_sources ?? null) ? $instruction_sources : [[], [], [], [], []];
 $typeNames = ['extension' => t('builtin_ai_agent.tt_extension'), 'queue' => t('builtin_ai_agent.tt_queue'), 'ring_group' => t('builtin_ai_agent.tt_ring_group')];
 $targetOptions = [];                                   // what the transfer picker inserts: extension:<id>, queue:<id>, group:<id>
 foreach ($srcTargets as $type => $list) {
@@ -353,7 +357,7 @@ $instrValue = array_key_exists('instructions', $edit) ? (string) $edit['instruct
 
     <div data-tab-pane="calls"<?php echo $tab === 'calls' ? '' : ' hidden'; ?>>
 <?php
-$appTitles = array_column(array_merge($agents, AiAppService::all(false)), 'title', 'id');
+$appTitles = is_array($app_titles ?? null) ? $app_titles : array_column($agents, 'title', 'id');
 // Normal endings are green or grey; a call that failed, timed out or was not understood is red.
 $resultClass = static fn (string $r, bool $notes): string => match (true) {
     in_array($r, ['expired', 'error', 'not_understood', 'timeout'], true) => 'badge-danger',

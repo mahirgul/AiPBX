@@ -297,8 +297,11 @@ function headerCallerCard(number, shown, seq) {
             parts.push(escapeHtml(number));
             if (c && c.company && !String(shown || '').includes(c.company)) parts.push(escapeHtml(c.company));
             let link = '';
-            if (c && c.external_url) {
-                link = `<a href="${escapeHtml(c.external_url)}" target="_blank" rel="noopener" class="u-fs-11"><i class="fas fa-arrow-up-right-from-square"></i> ${__('js.phone.contact_open')}</a>`;
+            const extUrl = (c && c.external_url && typeof window.safeHttpUrl === 'function')
+                ? window.safeHttpUrl(c.external_url)
+                : '';
+            if (extUrl) {
+                link = `<a href="${escapeHtml(extUrl)}" target="_blank" rel="noopener noreferrer" class="u-fs-11"><i class="fas fa-arrow-up-right-from-square"></i> ${__('js.phone.contact_open')}</a>`;
             } else if (c && res.can_access !== false) {
                 link = `<a href="/phonebook" class="u-fs-11"><i class="fas fa-address-book"></i> ${__('js.phone.contact_open')}</a>`;
             } else if (!c && res.can_add) {
@@ -504,6 +507,16 @@ function updateHeaderPhoneStatus(state, color, detail) {
 function headerPhoneResetUI() {
     if (typeof headerStopLocalAudioTracks === "function") {
         headerStopLocalAudioTracks(headerJsSipSession);
+    }
+    const remoteAudio = document.getElementById("globalRemoteAudio");
+    if (remoteAudio) {
+        try {
+            if (remoteAudio.srcObject && typeof remoteAudio.srcObject.getTracks === "function") {
+                remoteAudio.srcObject.getTracks().forEach(t => { try { t.stop(); } catch (_) {} });
+            }
+            remoteAudio.srcObject = null;
+            if (typeof remoteAudio.pause === "function") remoteAudio.pause();
+        } catch (_) {}
     }
     headerJsSipSession = null;
     if (typeof headerConsultClear === "function") headerConsultClear();

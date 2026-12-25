@@ -42,6 +42,6 @@ class RoleController extends BaseController
             'modules_definition' => $modules_definition,
             'roles' => $roles,
             'all_permissions' => $all_permissions,
-        ], ['title' => $page_title, 'message' => $message ?? '', 'error' => $error ?? '']);
+        ], ['title' => $page_title, 'message' => $message, 'error' => $error]);
     }
 }

@@ -37,7 +37,7 @@ if ($reopen) {
         t('advanced_config.field_name'),
         t('advanced_config.field_options'),
         t('advanced_config.status'),
-        '',
+        ['label' => t('common.actions'), 'class' => 'text-right'],
     ]); ?>
         <?php foreach ($entries as $e):
             $state = $states[(int) $e['id']];
@@ -60,14 +60,16 @@ if ($reopen) {
                     <?php else: ?><span class="badge badge-success"><?php echo t('advanced_config.status_applied'); ?></span><?php endif; ?>
                     <div class="u-muted u-fs-11"><?php echo t(AdvancedPjsipService::needsRestart($e) ? 'advanced_config.needs_restart' : 'advanced_config.needs_reload'); ?></div>
                 </td>
-                <td class="u-nowrap">
-                    <a class="btn btn-icon btn-xs btn-secondary" href="/advanced-config?edit=<?php echo (int) $e['id']; ?>"><i class="fas fa-edit"></i></a>
-                    <form method="POST" action="/advanced-config" class="u-d-inline" onsubmit="return confirm(<?php echo jsArg(t('advanced_config.delete_confirm')); ?>);">
-                        <input type="hidden" name="csrf_token" value="<?php echo h($csrf); ?>">
-                        <input type="hidden" name="delete_entry" value="1">
-                        <input type="hidden" name="id" value="<?php echo (int) $e['id']; ?>">
-                        <button type="submit" class="btn btn-icon btn-xs btn-danger" title="<?php echo t('common.delete'); ?>"><i class="fas fa-trash"></i></button>
-                    </form>
+                <td class="text-right u-nowrap">
+                    <div class="table-actions-cell">
+                        <a class="btn btn-icon btn-compact-icon btn-xs btn-secondary" href="/advanced-config?edit=<?php echo (int) $e['id']; ?>" data-tip="<?php echo h(t('common.edit')); ?>" aria-label="<?php echo h(t('common.edit')); ?>"><i class="fas fa-edit" aria-hidden="true"></i></a>
+                        <form method="POST" action="/advanced-config" class="u-d-inline" onsubmit="return confirm(<?php echo jsArg(t('advanced_config.delete_confirm')); ?>);">
+                            <input type="hidden" name="csrf_token" value="<?php echo h($csrf); ?>">
+                            <input type="hidden" name="delete_entry" value="1">
+                            <input type="hidden" name="id" value="<?php echo (int) $e['id']; ?>">
+                            <button type="submit" class="btn btn-icon btn-compact-icon btn-xs btn-danger" data-tip="<?php echo h(t('common.delete')); ?>" aria-label="<?php echo h(t('common.delete')); ?>"><i class="fas fa-trash-alt" aria-hidden="true"></i></button>
+                        </form>
+                    </div>
                 </td>
             </tr>
         <?php endforeach; ?>

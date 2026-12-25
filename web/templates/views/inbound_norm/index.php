@@ -97,11 +97,11 @@ foreach ($trunks as $trunk) {
                             <?php if ($canEdit): ?>
                                 <button type="button" class="btn btn-sm btn-icon" data-rule="<?php echo h(json_encode($r)); ?>" onclick="openEditInboundRule(this)" title="<?php echo t('common.edit'); ?>"><i class="fas fa-edit"></i></button>
                                 <button type="button" class="btn btn-sm btn-icon" data-rule="<?php echo h(json_encode($r)); ?>" onclick="openCopyInboundRule(this)" title="<?php echo t('inbound_norm.copy'); ?>"><i class="fas fa-copy"></i></button>
-                                <form method="POST" class="u-d-inline" onsubmit="return confirm(<?php echo h(json_encode(sprintf(t('dialplan_rules.confirm_delete'), $r['rule_name']))); ?>);">
+                                <form method="POST" class="u-d-inline" onsubmit="return confirm(<?php echo jsArg(sprintf(t('dialplan_rules.confirm_delete'), $r['rule_name'])); ?>);">
                                     <input type="hidden" name="csrf_token" value="<?php echo h($csrf); ?>">
                                     <input type="hidden" name="delete_rule" value="1">
                                     <input type="hidden" name="rule_id" value="<?php echo (int) $r['id']; ?>">
-                                    <button type="submit" class="btn btn-sm btn-icon text-danger" title="<?php echo t('common.delete'); ?>"><i class="fas fa-trash-alt"></i></button>
+                                    <button type="submit" class="btn btn-sm btn-icon btn-compact-icon btn-danger" data-tip="<?php echo h(t('common.delete')); ?>" aria-label="<?php echo h(t('common.delete')); ?>"><i class="fas fa-trash-alt" aria-hidden="true"></i></button>
                                 </form>
                             <?php endif; ?>
                         </div></td>

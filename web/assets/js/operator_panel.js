@@ -335,6 +335,14 @@
     function onSearch(val, showBrowse) {
         const q = val.trim();
         const ql = q.toLowerCase();
+        if ((!window.SYSTEM_EXTENSIONS || !window.SYSTEM_EXTENSIONS.length) && typeof window.ensureSystemExtensions === 'function') {
+            window.ensureSystemExtensions().then(list => {
+                const inp = document.getElementById('operator-search');
+                if (root() && inp && inp.value.trim() === q && Array.isArray(list) && list.length && (q || showBrowse)) {
+                    onSearch(inp.value, showBrowse);
+                }
+            });
+        }
         const exts = window.SYSTEM_EXTENSIONS ? window.SYSTEM_EXTENSIONS.filter(e =>
             !q ||
             (e.extension && String(e.extension).toLowerCase().includes(ql)) ||
@@ -419,7 +427,7 @@
     function appendMini(m) {
         const list = document.getElementById('op-chat-list');
         if (!list || !m) return;
-        if (m.id && list.querySelector('[data-msg-id="' + String(m.id) + '"]')) return;
+        if (m.id && list.querySelector('[data-msg-id="' + Number(m.id) + '"]')) return;
         const empty = list.querySelector('.op-empty');
         if (empty) empty.remove();
         const mine = String(m.sender_ext) === String(window.AiPBXChat.ext);
@@ -597,8 +605,23 @@
     function init() {
         const r = root();
         const host = cardsRoot();
+        if (!r || !host) {
+            if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+            clearTimeout(searchTimer);
+            return;
+        }
+        if (r.dataset.opInit === '1') return;
+        r.dataset.opInit = '1';
         if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
-        if (!r || !host) return;
+        if (typeof window.registerSpaCleanup === 'function') {
+            window.registerSpaCleanup(() => {
+                if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+                clearTimeout(searchTimer);
+            });
+        }
+        if (typeof window.ensureSystemExtensions === 'function') {
+            window.ensureSystemExtensions();
+        }
         if (!host.dataset.bound) {
             host.dataset.bound = '1';
             host.addEventListener('click', (e) => {

@@ -17,10 +17,11 @@ parameters:
         - config.php
         - auth.php
         - index.php
+        - phinx.php
     scanFiles:
         - config.php
     tmpDir: .phpstan-cache
-    reportUnmatchedIgnoredErrors: false
+    reportUnmatchedIgnoredErrors: true
     ignoreErrors:
         # The define() constants of config.php are read from /etc/ai-pbx.env at
         # run time; PHPStan cannot see them.

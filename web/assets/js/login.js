@@ -95,7 +95,10 @@ async function loginWithPasskey() {
             } catch (e) {
                 console.warn(e);
             }
-            window.location.href = verifyData.redirect || '/dashboard';
+            const dest = (typeof window.safeSameOriginUrl === 'function')
+                ? window.safeSameOriginUrl(verifyData.redirect, '/dashboard')
+                : '/dashboard';
+            window.location.href = dest;
         } else {
             throw new Error(verifyData.error || __('js.login.passkey_not_verified'));
         }

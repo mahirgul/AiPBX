@@ -107,8 +107,27 @@ final class BuiltinAiAgentController extends BaseController
         if ($tab === 'wizard') {
             $_SESSION['ai_wizard_return'] = 1;                    // the pages its steps open show a way back
         }
+        $allTargets = BuiltinAiAgentService::targets(false);
+        $agentConfigs = [];
+        $brokenTransfersByAgent = [];
+        foreach ($agents as $agent) {
+            $aid = (int) ($agent['id'] ?? 0);
+            $cfg = AiAppService::config($agent);
+            $agentConfigs[$aid] = $cfg;
+            $brokenTransfersByAgent[$aid] = BuiltinAiAgentService::brokenTransfers($cfg, $allTargets);
+        }
+        $rtAccounts = $edit !== null ? BuiltinAiAgentService::realtimeAccounts() : [];
+        $instructionSources = $edit !== null ? BuiltinAiAgentService::instructionSources() : null;
+        $appTitles = array_column(array_merge($agents, AiAppService::all(false)), 'title', 'id');
+
         static::renderPage('builtin_ai_agent/index', [
-            'agents' => $agents, 'edit' => $edit, 'models' => $edit !== null ? BuiltinAiAgentService::models() : [],
+            'agents' => $agents,
+            'agent_configs' => $agentConfigs,
+            'broken_transfers_by_agent' => $brokenTransfersByAgent,
+            'rt_accounts' => $rtAccounts,
+            'instruction_sources' => $instructionSources,
+            'app_titles' => $appTitles,
+            'edit' => $edit, 'models' => $edit !== null ? BuiltinAiAgentService::models() : [],
             'collections' => PluginManager::isEnabled('ai-knowledge') ? AiKnowledgeService::collections() : [],
             'saved_queries' => $savedQueries,
             'default_instructions' => BuiltinAiAgentService::defaultInstructionsTemplate(),

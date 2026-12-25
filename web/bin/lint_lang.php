@@ -102,9 +102,11 @@ if (!empty($only_in_en)) {
 // Note: dynamic keys (e.g. t($var)) cannot be caught with a regex — this
 // script only scans CONSTANT string literal calls; dynamic use needs a manual
 // review (a rare pattern in this code base).
-$dirs = ['src', 'templates', 'modules'];
+$dirs = ['src', 'templates', 'modules', 'api', 'bin'];
 $root_files = ['config.php', 'auth.php', 'index.php', 'templates/layouts/app_header.php', 'templates/layouts/app_footer.php'];
 $used_keys = [];
+$js_missing = [];
+$js_non_prefixed = [];
 
 $scan_paths = [];
 foreach ($dirs as $d) {
@@ -123,13 +125,22 @@ foreach ($root_files as $rf) {
 
 $dynamic_prefixes = [];
 foreach ($scan_paths as $path) {
+    if (realpath($path) === __FILE__) continue;
     $src = file_get_contents($path);
     if ($src === false) continue;
+    // Strip PHP comments so docblock examples like t('...') never raise false positives.
+    $code = '';
+    foreach (token_get_all($src) as $tok) {
+        if (is_array($tok) && ($tok[0] === T_COMMENT || $tok[0] === T_DOC_COMMENT)) {
+            continue;
+        }
+        $code .= is_array($tok) ? $tok[1] : $tok;
+    }
     // Captured group 2 is the character right after the closing quote — if it
     // is a '.', this is a DYNAMIC key such as t('prefix' . $var) (e.g. the
     // group/module badges in roles.php); "prefix" itself is not a real key and
     // is excluded from the missing-key check (listed separately, for info).
-    if (preg_match_all('/\bt\(\s*[\'"]([a-zA-Z0-9_.]+)[\'"](\s*\.)?/', $src, $m, PREG_SET_ORDER)) {
+    if (preg_match_all('/\bt\(\s*[\'"]([a-zA-Z0-9_]+\.[a-zA-Z0-9_.]*)[\'"](\s*\.)?/', $code, $m, PREG_SET_ORDER)) {
         foreach ($m as $match) {
             $key = $match[1];
             if (!empty($match[2])) {
@@ -137,6 +148,36 @@ foreach ($scan_paths as $path) {
                 continue;
             }
             $used_keys[$key][] = $path;
+        }
+    }
+}
+
+// 2b) JavaScript __('...') / __("...") literals: window.I18N only exports keys
+//     starting with 'js.', so any JS key missing from en.php OR lacking the
+//     'js.' prefix renders as a broken raw key in the browser.
+$js_paths = array_merge(
+    glob($root . '/assets/js/*.js') ?: [],
+    array_filter([$root . '/widget.js', $root . '/sw.js'], 'is_file')
+);
+foreach ($js_paths as $path) {
+    if (preg_match('/\.min\.js$/', basename($path)) || basename($path) === 'quill.js') {
+        continue;
+    }
+    $src = file_get_contents($path);
+    if ($src === false) continue;
+    if (preg_match_all('/(?<![\w$])__\(\s*[\'"]([a-zA-Z0-9_.]+)[\'"](\s*\+)?/', $src, $m, PREG_SET_ORDER)) {
+        foreach ($m as $match) {
+            $key = $match[1];
+            if (!empty($match[2])) {
+                $dynamic_prefixes[$key][] = $path;
+                continue;
+            }
+            $used_keys[$key][] = $path;
+            if (!str_starts_with($key, 'js.')) {
+                $js_non_prefixed[$key][] = $path;
+            } elseif (!array_key_exists($key, $en)) {
+                $js_missing[$key][] = $path;
+            }
         }
     }
 }
@@ -158,6 +199,14 @@ if (!empty($missing)) {
     $problems += count($missing);
 }
 
+if (!empty($js_non_prefixed)) {
+    echo "\nJS __('...') keys missing required 'js.' prefix (not exported to window.I18N) (" . count($js_non_prefixed) . "):\n";
+    foreach ($js_non_prefixed as $key => $files) {
+        echo "  - $key — " . $files[0] . (count($files) > 1 ? ' +' . (count($files) - 1) . ' more file(s)' : '') . "\n";
+    }
+    $problems += count($js_non_prefixed);
+}
+
 if (!empty($dynamic_prefixes)) {
     echo "\nDynamic key prefixes (t('prefix' . \$var), not checked — " . count($dynamic_prefixes) . "):\n";
     foreach ($dynamic_prefixes as $prefix => $files) {
@@ -170,7 +219,8 @@ if (!empty($dynamic_prefixes)) {
 // breaks sprintf) and every language of UI_LANGUAGES has a file. Keys a
 // language lacks are only reported: t() shows the English text for them.
 function placeholderCount(string $v): int {
-    return preg_match_all('/%(?:\d+\$)?[sd]/', $v);
+    $clean = str_replace('%%', '', $v);
+    return preg_match_all('/%(?:\d+\$)?(?:\.\d+)?[bcdeEfFgGhHosuxX]/', $clean);
 }
 $config_src = (string) file_get_contents($root . '/config.php');
 preg_match("/const UI_LANGUAGES = \[(.*?)\];/s", $config_src, $ui);

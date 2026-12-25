@@ -65,15 +65,11 @@
                                 <?php endif; ?>
                             </td>
                             <td class="text-right">
-<div class="table-actions-cell"><?php echo uiStatusToggleForm($r['id'], $r['is_active'], 'route_id'); ?>
                                 <?php
-                                    $actions = uiRowActions($r, 'openEditRouteModal', 'route_id', 'delete_route', sprintf(t('outbound.confirm_delete'), $r['route_name']));
-                                    if (hasModulePermission('outbound_routes', 'edit')) {
-                                        $cell = '<div class="table-actions-cell">';
-                                        $actions = substr_replace($actions, $cell . uiEditButton($r, 'openCopyRouteModal', t('outbound.copy'), 'fa-copy'), strpos($actions, $cell), strlen($cell));
-                                    }
-                                    echo $actions;
-                                ?></div>
+                                    $prefix = uiStatusToggleForm($r['id'], $r['is_active'], 'route_id')
+                                        . (hasModulePermission('outbound_routes', 'edit') ? uiEditButton($r, 'openCopyRouteModal', t('outbound.copy'), 'fa-copy') : '');
+                                    echo uiRowActions($r, 'openEditRouteModal', 'route_id', 'delete_route', sprintf(t('outbound.confirm_delete'), $r['route_name']), prefixHtml: $prefix);
+                                ?>
                             </td>
                         </tr>
                     <?php endforeach; ?>

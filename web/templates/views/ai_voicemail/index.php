@@ -9,9 +9,8 @@ $disabledAttr = ($plugin_enabled && $can_edit) ? '' : ' disabled';
 ?>
 <div class="card">
     <?php echo uiPageHeaderOpen('fa-voicemail', t('ai_voicemail.title', 'Voicemail AI'), 'aiVoicemailHelpBox'); ?>
-        <?php echo uiPageHeaderActions([
-            ['label' => t('ai_cloud.title', 'Cloud AI'), 'href' => '/ai-cloud', 'icon' => 'fa-cloud', 'class' => 'btn-secondary btn-sm'],
-        ]); ?>
+        <?php echo uiPageHeaderActions(); ?>
+        <a href="/ai-cloud" class="btn btn-secondary btn-icon btn-sm" data-tip="<?php echo h(t('ai_cloud.title', 'Cloud AI')); ?>" aria-label="<?php echo h(t('ai_cloud.title', 'Cloud AI')); ?>"><i class="fas fa-cloud" aria-hidden="true"></i></a>
     <?php echo uiPageHeaderClose(); ?>
     <?php echo uiTabs($tabs, $active_tab); ?>
     <?php echo uiHelpBoxOpen('aiVoicemailHelpBox', t('ai_voicemail.title', 'Voicemail AI')); ?>

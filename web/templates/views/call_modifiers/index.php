@@ -42,8 +42,7 @@ $destCache = [];
                         </span>
                     </td>
                     <td class="text-right">
-<div class="table-actions-cell"><?php echo uiStatusToggleForm($m['id'], $m['is_active'], 'modifier_id'); ?>
-                        <?php echo uiRowActions($m, 'openEditModifierModal', 'modifier_id', 'delete_modifier', t('call_modifiers.confirm_delete')); ?></div>
+                        <?php echo uiRowActions($m, 'openEditModifierModal', 'modifier_id', 'delete_modifier', t('call_modifiers.confirm_delete'), prefixHtml: uiStatusToggleForm($m['id'], $m['is_active'], 'modifier_id')); ?>
                     </td>
                 </tr>
             <?php endforeach; ?>

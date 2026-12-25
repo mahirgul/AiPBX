@@ -366,6 +366,125 @@ function escapeJsAttr(str) {
         .replace(/"/g, '&quot;');
 }
 
+function safeSameOriginUrl(url, fallback) {
+    const fb = typeof fallback === 'string' ? fallback : '/';
+    if (typeof url !== 'string') return fb;
+    const raw = url.trim();
+    if (!raw || /[\x00-\x1f\x7f\\]/.test(raw)) return fb;
+    try {
+        const base = (window.location && window.location.origin && window.location.origin !== 'null')
+            ? window.location.origin
+            : (window.location && window.location.href ? new URL(window.location.href).origin : 'http://localhost');
+        const parsed = new URL(raw, base);
+        if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.origin !== base) {
+            return fb;
+        }
+        return parsed.pathname + parsed.search + parsed.hash;
+    } catch (_) {
+        return fb;
+    }
+}
+
+function safeHttpUrl(url) {
+    if (typeof url !== 'string') return '';
+    const raw = url.trim();
+    if (!raw || /[\x00-\x1f\x7f]/.test(raw)) return '';
+    try {
+        const parsed = new URL(raw, window.location ? window.location.href : 'http://localhost');
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+        return parsed.href;
+    } catch (_) {
+        return '';
+    }
+}
+
+function safeDataImageUrl(url) {
+    if (typeof url !== 'string') return '';
+    const raw = url.trim();
+    if (/^data:image\/(?:png|jpeg|jpg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/=\s]+$/i.test(raw)) {
+        return raw;
+    }
+    return '';
+}
+
+window.safeSameOriginUrl = safeSameOriginUrl;
+window.safeHttpUrl = safeHttpUrl;
+window.safeDataImageUrl = safeDataImageUrl;
+
+/**
+ * Lazy-loads active extensions for quick-dial, transfer picker & operator search
+ * instead of embedding every system user in every HTML layout payload.
+ */
+function ensureSystemExtensions() {
+    if (Array.isArray(window.SYSTEM_EXTENSIONS) && window.SYSTEM_EXTENSIONS.length > 0 && window._systemExtensionsLoaded) {
+        return Promise.resolve(window.SYSTEM_EXTENSIONS);
+    }
+    if (window._systemExtensionsPromise) {
+        return window._systemExtensionsPromise;
+    }
+    if (typeof fetch !== 'function') {
+        return Promise.resolve(Array.isArray(window.SYSTEM_EXTENSIONS) ? window.SYSTEM_EXTENSIONS : []);
+    }
+    window._systemExtensionsPromise = fetch('/api/extensions_lookup.php', {
+        credentials: 'same-origin',
+        headers: { 'Accept': 'application/json' }
+    })
+        .then(r => (r.ok ? r.json() : null))
+        .then(data => {
+            if (data && data.success && Array.isArray(data.extensions)) {
+                window.SYSTEM_EXTENSIONS = data.extensions;
+                window._systemExtensionsLoaded = true;
+                return window.SYSTEM_EXTENSIONS;
+            }
+            window._systemExtensionsPromise = null;
+            return Array.isArray(window.SYSTEM_EXTENSIONS) ? window.SYSTEM_EXTENSIONS : [];
+        })
+        .catch(() => {
+            window._systemExtensionsPromise = null;
+            return Array.isArray(window.SYSTEM_EXTENSIONS) ? window.SYSTEM_EXTENSIONS : [];
+        });
+    return window._systemExtensionsPromise;
+}
+window.ensureSystemExtensions = ensureSystemExtensions;
+
+// Unsubscribe browser Web Push cleanly before logout so shared workstations
+// never receive another user's incoming-call / chat push notifications.
+if (!window._aipbxLogoutPushBound) {
+    window._aipbxLogoutPushBound = true;
+    document.addEventListener('submit', function (e) {
+        const form = e.target;
+        if (!form || !form.matches || !form.matches('form[data-logout-form="1"]')) return;
+        if (form.dataset.pushCleaned === '1') return;
+        if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
+        e.preventDefault();
+        form.dataset.pushCleaned = '1';
+        let submitted = false;
+        const finish = () => {
+            if (submitted) return;
+            submitted = true;
+            if (typeof HTMLFormElement !== 'undefined' && HTMLFormElement.prototype && typeof HTMLFormElement.prototype.submit === 'function') {
+                form.submit();
+            }
+        };
+        const timer = setTimeout(finish, 400);
+        navigator.serviceWorker.ready
+            .then(reg => (reg && reg.pushManager ? reg.pushManager.getSubscription() : null))
+            .then(sub => {
+                if (!sub) return null;
+                const endpointInput = form.querySelector('input[name="web_push_endpoint"]');
+                if (endpointInput && sub.endpoint) {
+                    endpointInput.value = String(sub.endpoint);
+                }
+                return sub.unsubscribe().catch(() => {});
+            })
+            .catch(() => {})
+            .finally(() => {
+                clearTimeout(timer);
+                finish();
+            });
+    }, true);
+}
+
 // Legacy .field-help elements are upgraded by upgradeLegacyTooltips() to use
 // the unified #aipbx-tooltip ([data-tip-tap="1"]) engine below.
 

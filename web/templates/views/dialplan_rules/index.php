@@ -138,12 +138,12 @@ $deviceBadge = static function (string $type): string {
                                                 <button type="button" class="btn btn-sm btn-icon" onclick='openCopyRuleModal(<?php echo json_encode($r, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>)' title="<?php echo htmlspecialchars(t('common.copy')); ?>">
                                                     <i class="fas fa-copy"></i>
                                                 </button>
-                                                <form method="POST" class="u-d-inline" onsubmit="return confirm(<?php echo htmlspecialchars(json_encode(sprintf(t('dialplan_rules.confirm_delete'), $r['rule_name'])), ENT_QUOTES); ?>);">
+                                                <form method="POST" class="u-d-inline" onsubmit="return confirm(<?php echo jsArg(sprintf(t('dialplan_rules.confirm_delete'), $r['rule_name'])); ?>);">
                                                     <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                                                     <input type="hidden" name="action" value="delete_rule">
                                                     <input type="hidden" name="rule_id" value="<?php echo (int)$r['id']; ?>">
-                                                    <button type="submit" class="btn btn-sm btn-icon text-danger" title="<?php echo htmlspecialchars(t('common.delete')); ?>">
-                                                        <i class="fas fa-trash-alt"></i>
+                                                    <button type="submit" class="btn btn-sm btn-icon btn-compact-icon btn-danger" data-tip="<?php echo h(t('common.delete')); ?>" aria-label="<?php echo h(t('common.delete')); ?>">
+                                                        <i class="fas fa-trash-alt" aria-hidden="true"></i>
                                                     </button>
                                                 </form>
                                             <?php endif; ?>
@@ -272,11 +272,11 @@ $deviceBadge = static function (string $type): string {
 </div>
 
 <script>
-    window.DPR_I18N = <?php echo json_encode([
+    window.DPR_I18N = <?php echo jsValue([
         'modal_new'   => t('dialplan_rules.modal_title_new'),
         'modal_edit'  => t('dialplan_rules.modal_title_edit'),
         'modal_copy'  => t('dialplan_rules.modal_title_copy'),
         'copy_suffix' => t('dialplan_rules.copy_suffix'),
-    ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG); ?>;
+    ]); ?>;
 </script>
 <script src="<?php echo asset('/assets/js/dialplan_rules.js'); ?>"></script>

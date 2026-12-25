@@ -79,7 +79,7 @@ class QueueRepository extends BaseRepository
             foreach (json_decode($row['j'] ?? '[]', true) ?: [] as $e) $exts[] = (string)$e;
             if ($jsonColumn === 'supervisors_json' && !empty($row['supervisor_extension'])) $exts[] = (string)$row['supervisor_extension'];
         }
-        $exts = array_values(array_unique(array_filter($exts, 'strlen')));
+        $exts = array_values(array_unique(array_filter($exts, static fn(string $e): bool => $e !== '')));
         if (empty($exts)) return [];
         $in = implode(',', array_fill(0, count($exts), '?'));
         $role_in = implode(',', array_fill(0, count($roles), '?'));

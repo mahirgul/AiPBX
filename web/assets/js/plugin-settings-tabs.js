@@ -61,4 +61,7 @@
     });
     restoreTab();
     window.addEventListener('hashchange', restoreTab);
+    if (typeof window.registerSpaCleanup === 'function') {
+        window.registerSpaCleanup(() => window.removeEventListener('hashchange', restoreTab));
+    }
 })();

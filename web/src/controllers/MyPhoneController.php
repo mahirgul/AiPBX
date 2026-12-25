@@ -211,6 +211,11 @@ class MyPhoneController extends BaseController
         $webrtcStatus = $ownStatuses['webrtc'];
         $mobileStatus = $ownStatuses['mobile'];
 
+        $rawSipHost = trim((string) ($_SERVER['HTTP_HOST'] ?? '127.0.0.1'));
+        $parsedSipHost = $rawSipHost !== '' ? parse_url('https://' . $rawSipHost, PHP_URL_HOST) : null;
+        $displaySipHost = (is_string($parsedSipHost) && $parsedSipHost !== '') ? trim($parsedSipHost, '[]') : '127.0.0.1';
+        $displaySipPort = MyPhoneRepository::getSipDisplayPort();
+
         $page_title = t('my_phone.title');
         static::renderPage('my_phone/index', [
             'user' => $user,
@@ -227,6 +232,8 @@ class MyPhoneController extends BaseController
             'mobileIdle' => AsteriskHelper::isEndpointIdle($mobileStatus),
             'mobileDevices' => MyPhoneRepository::getUserMobileDevices($userId),
             'voicemailMessages' => $voicemailMessages,
+            'displaySipHost' => $displaySipHost,
+            'displaySipPort' => $displaySipPort,
         ], ['title' => $page_title]);
     }
 }

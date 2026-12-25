@@ -1,13 +1,5 @@
 <div class="card">
-    <?php echo uiPageHeaderOpen('fa-inbox', t('fax_inbox.header_title'), 'faxInboxHelpBox'); ?>
-<?php echo uiPageHeaderActions(); ?>
-<div class="u-d-flex u-ai-center u-gap-12">
-            <div class="u-fs-13 u-muted">
-                <?php echo t('fax_inbox.total_prefix'); ?> <?php echo $total_count; ?> <?php echo t('fax_inbox.total_suffix'); ?> <?php if ($total_pages > 1): ?>(<?php echo sprintf(t('fax_inbox.page_of'), $page, $total_pages); ?>)<?php endif; ?>
-            </div>
-            
-        </div>
-<?php echo uiPageHeaderClose(); ?>
+    <?php echo uiPageHeader('fa-inbox', t('fax_inbox.header_title'), 'faxInboxHelpBox'); ?>
 
         <?php echo uiHelpBoxOpen('faxInboxHelpBox', t('fax_inbox.help_title')); ?>
         <?php echo t('fax_inbox.help_body'); ?>
@@ -25,9 +17,8 @@
     </form>
 
     <!-- Fax Data Table -->
-    <div class="table-responsive">
-        <?php require dirname(__DIR__, 2) . '/pagination_controls.php'; ?>
-        <?php echo uiTableOpen([
+    <?php require dirname(__DIR__, 2) . '/pagination_controls.php'; ?>
+    <?php echo uiTableOpen([
             t('fax_inbox.col_did'),
             t('fax_inbox.col_caller'),
             t('fax_inbox.col_date'),
@@ -83,7 +74,6 @@
                     <?php endforeach; ?>
                 <?php endif; ?>
             <?php echo uiTableClose(); ?>
-    </div>
 
     <?php if ($total_pages > 1): ?>
     <?php require dirname(__DIR__, 2) . '/pagination.php'; ?>

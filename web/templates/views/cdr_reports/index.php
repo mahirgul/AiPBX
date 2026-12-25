@@ -159,14 +159,13 @@ $filter_url = function (array $override) {
     </form>
 
     <!-- CDR Records Data Table -->
-    <div class="table-responsive">
-        <?php
-            // The "Show: N records" selector sits ABOVE the table, on the right —
-            // in the same place as the other tables in the system (dt-controls-bar).
-            $page_size = $page_size;
-            require dirname(__DIR__, 2) . '/pagination_controls.php';
-        ?>
-        <?php echo uiTableOpen([
+    <?php
+        // The "Show: N records" selector sits ABOVE the table, on the right —
+        // in the same place as the other tables in the system (dt-controls-bar).
+        $page_size = $page_size;
+        require dirname(__DIR__, 2) . '/pagination_controls.php';
+    ?>
+    <?php echo uiTableOpen([
             ['label' => t('cdr_reports.col_id'), 'class' => 'col-hide-mobile'],
             t('cdr_reports.col_datetime'),
             t('cdr_reports.col_direction'),
@@ -353,14 +352,14 @@ $filter_url = function (array $override) {
                             </td>
                             <td class="u-text-right u-nowrap">
                                 <?php if ($has_rec && $can_listen_row): ?>
-                                    <button class="btn btn-icon btn-secondary btn-sm" onclick="playCdrAudio(<?php echo $c['id']; ?>, '<?php echo htmlspecialchars(addslashes($c['caller_num']), ENT_QUOTES); ?>', '<?php echo htmlspecialchars(addslashes(formatDateTime($c['start_time'])), ENT_QUOTES); ?>')" title="<?php echo t('cdr_reports.listen_tooltip'); ?>">
+                                    <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick="playCdrAudio(<?php echo (int) $c['id']; ?>, <?php echo jsArg((string) $c['caller_num']); ?>, <?php echo jsArg(formatDateTime($c['start_time'])); ?>)" data-tip="<?php echo h(t('cdr_reports.listen_tooltip')); ?>" aria-label="<?php echo h(t('cdr_reports.listen_tooltip')); ?>">
                                         <i class="fas fa-play"></i>
                                     </button>
-                                    <a href="/api/cc_audio.php?id=<?php echo $c['id']; ?>&download=1" class="btn btn-icon btn-secondary btn-sm" title="<?php echo t('cdr_reports.download_tooltip'); ?>">
+                                    <a href="/api/cc_audio.php?id=<?php echo (int) $c['id']; ?>&amp;download=1" class="btn btn-icon btn-secondary btn-sm" data-tip="<?php echo h(t('cdr_reports.download_tooltip')); ?>" aria-label="<?php echo h(t('cdr_reports.download_tooltip')); ?>">
                                         <i class="fas fa-download"></i>
                                     </a>
                                 <?php elseif ($has_rec): ?>
-                                    <span class="badge badge-secondary u-fs-10" title="<?php echo t('cdr_reports.locked_tooltip'); ?>"><i class="fas fa-lock"></i> <?php echo t('cdr_reports.locked'); ?></span>
+                                    <span class="badge badge-secondary u-fs-10" data-tip="<?php echo h(t('cdr_reports.locked_tooltip')); ?>"><i class="fas fa-lock"></i> <?php echo t('cdr_reports.locked'); ?></span>
                                 <?php else: ?>
                                     <span class="u-muted u-fs-12">-</span>
                                 <?php endif; ?>
@@ -368,8 +367,8 @@ $filter_url = function (array $override) {
                                 <?php if ($can_delete_cdr): ?>
                                     <form method="POST" autocomplete="off" class="u-d-inline-block u-ml-4" onsubmit="return confirm(<?php echo jsArg(t('cdr_reports.delete_confirm')); ?>);">
                                         <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
-                                        <input type="hidden" name="delete_cdr_id" value="<?php echo $c['id']; ?>">
-                                        <button type="submit" class="btn btn-icon btn-danger btn-sm" title="<?php echo t('cdr_reports.delete_tooltip'); ?>">
+                                        <input type="hidden" name="delete_cdr_id" value="<?php echo (int) $c['id']; ?>">
+                                        <button type="submit" class="btn btn-icon btn-danger btn-sm" data-tip="<?php echo h(t('cdr_reports.delete_tooltip')); ?>" aria-label="<?php echo h(t('cdr_reports.delete_tooltip')); ?>">
                                             <i class="fas fa-trash-alt"></i>
                                         </button>
                                     </form>
@@ -377,7 +376,7 @@ $filter_url = function (array $override) {
                             </td>
                         </tr>
                         <?php if ($show_journey): ?>
-                            <tr id="journey-row-<?php echo $c['id']; ?>" style="display: none;">
+                            <tr id="journey-row-<?php echo (int) $c['id']; ?>" style="display: none;">
                                 <td class="u-p-16-20 u-bg-rgba-0-242-254-0-02 u-border-bottom-2-solid-border-color" colspan="10">
                                     <div class="u-bg-bg-card u-bd-1-solid-border-color u-r-12 u-p-16-20 u-box-shadow-0-2-8-rgba-0-0-0-0-03">
                                         <div class="u-d-flex u-jc-space-between u-ai-center u-mb-12 u-pb-8 u-border-bottom-1-solid-border-color u-wrap u-gap-8">
@@ -460,11 +459,11 @@ $filter_url = function (array $override) {
 
                                                         <div class="u-d-flex u-ai-center u-gap-6 u-nowrap">
                                                             <?php if ($legHasRec && $can_listen_row): ?>
-                                                                <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick="playCdrAudio(<?php echo $leg['id']; ?>, '<?php echo htmlspecialchars(addslashes($leg['src']), ENT_QUOTES); ?>', '<?php echo htmlspecialchars(addslashes(formatDateTime($leg['calldate'])), ENT_QUOTES); ?>')" title="<?php echo t('cdr_reports.listen_tooltip'); ?>">
+                                                                <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick="playCdrAudio(<?php echo (int) $leg['id']; ?>, <?php echo jsArg((string) $leg['src']); ?>, <?php echo jsArg(formatDateTime($leg['calldate'])); ?>)" data-tip="<?php echo h(t('cdr_reports.listen_tooltip')); ?>" aria-label="<?php echo h(t('cdr_reports.listen_tooltip')); ?>">
                                                                     <i class="fas fa-play"></i>
                                                                 </button>
                                                             <?php endif; ?>
-                                                            <span class="u-fs-11 u-muted u-mono">#<?php echo $leg['id']; ?></span>
+                                                            <span class="u-fs-11 u-muted u-mono">#<?php echo (int) $leg['id']; ?></span>
                                                         </div>
                                                     </div>
                                                 </div>
@@ -477,7 +476,6 @@ $filter_url = function (array $override) {
                     <?php endforeach; ?>
                 <?php endif; ?>
             <?php echo uiTableClose(); ?>
-    </div>
 
     <?php
         // Sistem genelinde tek sayfalama gorunumu (templates/pagination.php).

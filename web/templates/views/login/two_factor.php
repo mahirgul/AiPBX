@@ -67,8 +67,8 @@
 
     <script>
         window.LOGIN_2FA_TEXT = {
-            use_totp: <?php echo json_encode(t('login_2fa.use_totp_code')); ?>,
-            use_recovery: <?php echo json_encode(t('login_2fa.use_recovery_code')); ?>
+            use_totp: <?php echo jsValue(t('login_2fa.use_totp_code')); ?>,
+            use_recovery: <?php echo jsValue(t('login_2fa.use_recovery_code')); ?>
         };
     </script>
 <script src="<?php echo asset('/assets/js/login_two_factor.js'); ?>"></script>

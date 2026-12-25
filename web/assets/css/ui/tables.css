@@ -78,12 +78,12 @@
 
 .data-table tbody td.text-right,
 .portal-table tbody td.text-right {
-    background-color: var(--bg-card);
+    background-color: var(--bg-sidebar);
 }
 
 .data-table tbody tr:hover td.text-right,
 .portal-table tbody tr:hover td.text-right {
-    background-color: var(--bg-card-hover);
+    background-color: var(--bg-input);
 }
 
 .table-actions-cell {

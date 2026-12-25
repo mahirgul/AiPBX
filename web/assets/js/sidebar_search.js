@@ -56,7 +56,10 @@
             if ((el.textContent || '').toLowerCase().indexOf(term) !== -1) {
                 var pane = el.closest('.tab-pane');
                 if (pane && pane.id) {
-                    var tabBtn = document.querySelector('[data-bs-target="#' + pane.id + '"], [href="#' + pane.id + '"]');
+                    var escId = (window.CSS && typeof window.CSS.escape === 'function')
+                        ? window.CSS.escape(pane.id)
+                        : pane.id.replace(/["\\]/g, '\\$&');
+                    var tabBtn = document.querySelector('[data-bs-target="#' + escId + '"], [href="#' + escId + '"]');
                     if (tabBtn && typeof tabBtn.click === 'function') tabBtn.click();
                 }
                 var target = el.closest('.form-group, .card, tr') || el;

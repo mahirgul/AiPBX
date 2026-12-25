@@ -19,6 +19,7 @@ final class CustomDialplanTest extends TestCase
         if (defined('DB_NAME') && DB_NAME !== 'asterisk_test') {
             $this->fail('Tests must run only on asterisk_test');
         }
+        getDB()->exec('DELETE FROM sys_pending_sync');
     }
 
     /** A row from a restored backup or SQL never went through the portal's check. */
@@ -42,6 +43,7 @@ final class CustomDialplanTest extends TestCase
             CustomDialplanRepository::delete($id);
         }
         $this->createdIds = [];
+        getDB()->exec('DELETE FROM sys_pending_sync');
     }
 
     public function testRepositoryCrud(): void

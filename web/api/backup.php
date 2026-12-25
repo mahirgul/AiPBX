@@ -2,7 +2,7 @@
 /**
  * Backup API (admin only).
  *   GET  ?action=status              list, whether a backup is running, last restore, log
- *   GET  ?action=download&name=N&csrf_token=T   the backup as .tar.gz
+ *   POST action=download&name=N&csrf_token=T   the backup as .tar.gz
  *   POST action=create|delete|keep|policy|upload_start|upload_chunk|upload_finish|restore
  *   POST action=storage-configure|storage-test|remote-list|remote-pull|snapshot-list|snapshot-pull
  */
@@ -19,9 +19,13 @@ if (!userHasRole('admin')) {
 $action = $_GET['action'] ?? $_POST['action'] ?? '';
 
 if ($action === 'download') {
-    // A link, not a form, so the token comes in the URL: it is one secret request of the
-    // administrator's own browser, and without the check another site could start one.
-    if (!verifyCSRFToken($_GET['csrf_token'] ?? '')) {
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+        http_response_code(405);
+        header('Allow: POST');
+        echo 'POST required';
+        exit;
+    }
+    if (!verifyCSRFToken($_POST['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '')) {
         http_response_code(403);
         echo 'Invalid CSRF token';
         exit;
@@ -29,7 +33,7 @@ if ($action === 'download') {
     if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_ACTIVE) {
         session_write_close();
     }
-    BackupService::download((string) ($_GET['name'] ?? ''));
+    BackupService::download((string) ($_POST['name'] ?? ''));
     exit;
 }
 

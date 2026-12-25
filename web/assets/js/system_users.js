@@ -9,9 +9,12 @@ function setUserExtraRoles(roles) {
         cb.disabled = cb.value === main;
     });
 }
-document.addEventListener('change', e => {
-    if (e.target && e.target.id === 'modal_role') setUserExtraRoles([...document.querySelectorAll('#modal_extra_roles input:checked')].map(cb => cb.value));
-});
+if (!window._sysUserRoleListenerBound) {
+    window._sysUserRoleListenerBound = true;
+    document.addEventListener('change', e => {
+        if (e.target && e.target.id === 'modal_role') setUserExtraRoles([...document.querySelectorAll('#modal_extra_roles input:checked')].map(cb => cb.value));
+    });
+}
 
 function openCreateUserModal() {
     document.getElementById('userModalTitle').innerHTML = '<i class="fas fa-user-plus u-primary"></i> ' + __('js.users.new_title') + '';
@@ -121,7 +124,12 @@ function openEditUserModal(u) {
     }
 }
 
-let _adminQrTimer = null;
+var _adminQrTimer = window._adminQrTimer || null;
+if (typeof window.registerSpaCleanup === 'function') {
+    window.registerSpaCleanup(() => {
+        if (_adminQrTimer) { clearInterval(_adminQrTimer); _adminQrTimer = null; }
+    });
+}
 
 function switchUserModalTab(tab) {
     const settingsPane = document.getElementById('userModalPaneSettings');
@@ -159,7 +167,10 @@ function loadAdminUserQr() {
         .then(r => r.json())
         .then(data => {
             if (loading) loading.hidden = true;
-            if (!data.success || !data.qr_data_uri) {
+            const safeUri = (data && data.qr_data_uri && typeof window.safeDataImageUrl === 'function')
+                ? window.safeDataImageUrl(data.qr_data_uri)
+                : '';
+            if (!data.success || !safeUri) {
                 const st = document.getElementById('adminQrMailStatus');
                 if (st) {
                     st.hidden = false;
@@ -170,7 +181,7 @@ function loadAdminUserQr() {
             }
             if (wrapper) {
                 const img = document.createElement('img');
-                img.src = data.qr_data_uri;
+                img.src = safeUri;
                 img.alt = 'QR';
                 img.className = 'u-w-100 u-d-block';
                 wrapper.replaceChildren(img);

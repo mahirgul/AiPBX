@@ -360,12 +360,26 @@
 
         window.addEventListener('resize', scheduleMasonry);
 
-        const api = { apply, scheduleMasonry, openModal, closeModal, saveModal, resetModal, destroy };
+        const api = { gridId, apply, scheduleMasonry, openModal, closeModal, saveModal, resetModal, destroy };
         if (instanceKey) {
             activeInstances.set(instanceKey, api);
         }
         return api;
     }
 
-    window.CardGridLayout = { create };
+    function cleanupDisconnectedInstances() {
+        activeInstances.forEach((inst) => {
+            if (!inst || !inst.gridId) return;
+            const el = document.getElementById(inst.gridId);
+            if (!el || !el.isConnected) {
+                inst.destroy();
+            }
+        });
+    }
+
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+        document.addEventListener('spa:pageLoaded', cleanupDisconnectedInstances);
+    }
+
+    window.CardGridLayout = { create, cleanupDisconnectedInstances };
 })();

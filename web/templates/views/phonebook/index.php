@@ -281,7 +281,7 @@ if (!isset($pbTabs[$activePbTab])) {
                         <input type="checkbox" name="scope_source" value="1" class="u-accent" <?php echo !empty($extCfg['scope_source']) ? 'checked' : ''; ?>>
                         <span><?php echo t('phonebook.extdb_scope_source'); ?></span>
                     </label>
-                    <small class="u-hint u-fs-11"><?php echo t('phonebook.extdb_scope_source_help'); ?></small>
+                    <small class="u-hint u-fs-11"><?php echo h(t('phonebook.extdb_scope_source_help')); ?></small>
                 </div>
                 <?php if ($can_admin): ?>
                 <div class="form-group">

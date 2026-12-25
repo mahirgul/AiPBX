@@ -17,7 +17,7 @@
         t('transports.col_address'),
         t('transports.col_port'),
         t('transports.col_state'),
-        '',
+        ['label' => t('common.actions'), 'class' => 'text-right'],
     ]); ?>
         <?php foreach ($builtin as $b): ?>
             <tr>
@@ -27,11 +27,13 @@
                 <td><?php echo (int) $b['port']; ?></td>
                 <td><?php echo uiBoolBadge($b['enabled'], t('transports.state_on'), t('transports.state_off')); ?></td>
                 <td class="text-right">
-                    <?php if ($b['editable']): ?>
-                        <button type="button" class="btn btn-icon btn-xs btn-secondary" onclick="transportEditBuiltin(<?php echo h(json_encode($b)); ?>)"><i class="fas fa-edit"></i></button>
-                    <?php else: ?>
-                        <span class="u-muted u-fs-11" title="<?php echo t('transports.web_note'); ?>"><i class="fas fa-lock"></i></span>
-                    <?php endif; ?>
+                    <div class="table-actions-cell">
+                        <?php if ($b['editable']): ?>
+                            <button type="button" class="btn btn-icon btn-compact-icon btn-xs btn-secondary" onclick="transportEditBuiltin(<?php echo jsArg($b); ?>)" data-tip="<?php echo h(t('common.edit')); ?>" aria-label="<?php echo h(t('common.edit')); ?>"><i class="fas fa-edit" aria-hidden="true"></i></button>
+                        <?php else: ?>
+                            <span class="ui-status-icon is-muted" data-tip="<?php echo h(t('transports.web_note')); ?>" data-tip-tap="1" aria-label="<?php echo h(t('transports.web_note')); ?>"><i class="fas fa-lock" aria-hidden="true"></i></span>
+                        <?php endif; ?>
+                    </div>
                 </td>
             </tr>
         <?php endforeach; ?>
@@ -43,13 +45,15 @@
                 <td><?php echo (int) $c['port']; ?></td>
                 <td><?php echo uiBoolBadge(!empty($c['is_active']), t('transports.state_on'), t('transports.state_off')); ?></td>
                 <td class="text-right u-nowrap">
-                    <button type="button" class="btn btn-icon btn-xs btn-secondary" onclick="transportEditCustom(<?php echo (int) $c['id']; ?>)"><i class="fas fa-edit"></i></button>
-                    <form method="POST" class="u-inline" onsubmit="return confirm(<?php echo h(json_encode(t('transports.delete_confirm'))); ?>);">
-                        <input type="hidden" name="csrf_token" value="<?php echo h($csrf); ?>">
-                        <input type="hidden" name="delete_custom" value="1">
-                        <input type="hidden" name="id" value="<?php echo (int) $c['id']; ?>">
-                        <button type="submit" class="btn btn-icon btn-xs btn-danger"><i class="fas fa-trash"></i></button>
-                    </form>
+                    <div class="table-actions-cell">
+                        <button type="button" class="btn btn-icon btn-compact-icon btn-xs btn-secondary" onclick="transportEditCustom(<?php echo (int) $c['id']; ?>)" data-tip="<?php echo h(t('common.edit')); ?>" aria-label="<?php echo h(t('common.edit')); ?>"><i class="fas fa-edit" aria-hidden="true"></i></button>
+                        <form method="POST" class="u-inline" onsubmit="return confirm(<?php echo jsArg(t('transports.delete_confirm')); ?>);">
+                            <input type="hidden" name="csrf_token" value="<?php echo h($csrf); ?>">
+                            <input type="hidden" name="delete_custom" value="1">
+                            <input type="hidden" name="id" value="<?php echo (int) $c['id']; ?>">
+                            <button type="submit" class="btn btn-icon btn-compact-icon btn-xs btn-danger" data-tip="<?php echo h(t('common.delete')); ?>" aria-label="<?php echo h(t('common.delete')); ?>"><i class="fas fa-trash-alt" aria-hidden="true"></i></button>
+                        </form>
+                    </div>
                 </td>
             </tr>
         <?php endforeach; ?>

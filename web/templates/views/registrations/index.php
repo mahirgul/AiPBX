@@ -84,7 +84,7 @@ $refreshHref = $activeTab === 'extensions' ? '/registrations' : '/registrations?
             <?php foreach ($reg['trunks'] as $t): ?>
                 <tr>
                     <td><strong><?php echo h($t['title'] !== '' ? $t['title'] : $t['name']); ?></strong> <code class="u-fs-11"><?php echo h($t['name']); ?></code>
-                        <?php if (!$t['active']): ?><span class="badge badge-secondary"><?php echo t('common.passive'); ?></span><?php endif; ?></td>
+                        <?php if (!$t['active']): ?><span class="ui-status-icon is-inactive u-ml-6" data-tip="<?php echo h(t('common.passive')); ?>" data-tip-tap="1" aria-label="<?php echo h(t('common.passive')); ?>"><i class="fas fa-times-circle" aria-hidden="true"></i></span><?php endif; ?></td>
                     <td class="col-hide-mobile u-mono u-fs-12"><?php echo h($t['host']); ?></td>
                     <td><?php echo !$t['registers'] ? '<span class="u-muted u-fs-12">' . h(t('registrations.ip_trunk')) . '</span>'
                         : ($t['registration'] ? $stateBadge((string) $t['registration']['status']) : $stateBadge(t('registrations.no_registration'))); ?></td>

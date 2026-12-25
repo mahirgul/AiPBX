@@ -44,13 +44,15 @@ $confirmFor = static function (array $r, string $scope, ?array $card): string {
 /** A small form with one button; $fields are its hidden inputs. */
 $button = static function (string $scope, array $fields, string $class, string $icon, string $label, string $confirm = '') use ($csrf_token): string {
     $html = '<form method="POST" action="/firewall?card=' . urlencode($scope) . '" class="u-inline" autocomplete="off"'
-        . ($confirm !== '' ? ' onsubmit="return confirm(' . h(json_encode($confirm)) . ');"' : '') . '>'
+        . ($confirm !== '' ? ' onsubmit="return confirm(' . jsArg($confirm) . ');"' : '') . '>'
         . '<input type="hidden" name="csrf_token" value="' . h($csrf_token) . '">';
     foreach ($fields as $k => $v) {
         $html .= '<input type="hidden" name="' . h($k) . '" value="' . h($v) . '">';
     }
-    return $html . '<button type="submit" class="btn ' . $class . '" title="' . h($label) . '"><i class="fas ' . $icon . '"></i>'
-        . (str_contains($class, 'btn-icon') ? '' : ' ' . h($label)) . '</button></form>';
+    $iconOnly = str_contains($class, 'btn-icon') || str_contains($class, 'ui-status-toggle');
+    $btnCls = str_contains($class, 'ui-status-toggle') ? $class : ('btn ' . $class);
+    return $html . '<button type="submit" class="' . $btnCls . '" data-tip="' . h($label) . '" aria-label="' . h($label) . '"><i class="fas ' . $icon . '" aria-hidden="true"></i>'
+        . ($iconOnly ? '' : ' ' . h($label)) . '</button></form>';
 };
 
 /** One rule row. $scope: 'common' or an interface; $off: the rule is turned off (fw_disabled_rules). */
@@ -81,27 +83,26 @@ $row = static function (array $r, string $scope, bool $off, ?array $card) use ($
         }
         $html .= '</td>';
     }
-    $html .= '<td class="u-text-right u-nowrap">';
+    $html .= '<td class="text-right u-nowrap"><div class="table-actions-cell">';
     $id = ['kind' => $r['kind'], 'value' => $r['value']];
     if ($canEdit && !$custom) {
         $html .= $off
-            ? $button($scope, ['toggle_rule' => 1, 'scope' => $scope, 'on' => 1] + $id, 'btn-xs btn-success', 'fa-toggle-off', t('firewall.turn_on'))
-            : $button($scope, ['toggle_rule' => 1, 'scope' => $scope, 'on' => 0] + $id, 'btn-xs btn-secondary', 'fa-toggle-on', t('firewall.turn_off'), $confirmFor($r, $scope, $card));
-        $html .= ' ';
+            ? $button($scope, ['toggle_rule' => 1, 'scope' => $scope, 'on' => 1] + $id, 'ui-status-icon ui-status-toggle is-inactive', 'fa-times-circle', t('firewall.turn_on'))
+            : $button($scope, ['toggle_rule' => 1, 'scope' => $scope, 'on' => 0] + $id, 'ui-status-icon ui-status-toggle is-active', 'fa-check-circle', t('firewall.turn_off'), $confirmFor($r, $scope, $card));
     }
     if ($canRemove) {
         $html .= $off
-            ? $button($scope, ['delete_disabled' => 1, 'scope' => $scope] + $id, 'btn-icon btn-xs btn-danger', 'fa-trash-alt', t('firewall.remove_tooltip'), t('firewall.delete_off_confirm'))
-            : $button($scope, ['remove_rule' => 1, 'iface' => $scope] + $id, 'btn-icon btn-xs btn-danger', 'fa-trash-alt', t('firewall.remove_tooltip'), $confirmFor($r, $scope, $card));
+            ? $button($scope, ['delete_disabled' => 1, 'scope' => $scope] + $id, 'btn-icon btn-compact-icon btn-xs btn-danger', 'fa-trash-alt', t('firewall.remove_tooltip'), t('firewall.delete_off_confirm'))
+            : $button($scope, ['remove_rule' => 1, 'iface' => $scope] + $id, 'btn-icon btn-compact-icon btn-xs btn-danger', 'fa-trash-alt', t('firewall.remove_tooltip'), $confirmFor($r, $scope, $card));
     }
-    return $html . '</td></tr>';
+    return $html . '</div></td></tr>';
 };
 
 /** The rules table of one tab. */
 $table = static function (array $rules, array $off, string $scope, ?array $card, string $empty) use ($row, $useCommon): string {
     $cols = $scope === 'common' && $useCommon ? 6 : 5;
     $html = uiTableOpen([t('firewall.col_port'), t('firewall.col_protocol'), t('firewall.col_source'), t('firewall.col_use'),
-        $cols === 6 ? t('firewall.col_cards') : null, ''], ['search' => false]);
+        $cols === 6 ? t('firewall.col_cards') : null, ['label' => t('common.actions'), 'class' => 'text-right']], ['search' => false]);
     if ($rules === [] && $off === []) {
         $html .= uiTableEmptyRow($cols, $empty, 'fa-shield-halved');
     }

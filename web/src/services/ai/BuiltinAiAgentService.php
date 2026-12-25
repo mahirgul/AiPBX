@@ -484,12 +484,12 @@ final class BuiltinAiAgentService
     }
 
     /** Transfers whose target no longer exists (deleted after the agent was saved): their ids. @return list<string> */
-    public static function brokenTransfers(array $c): array
+    public static function brokenTransfers(array $c, ?array $preloadedTargets = null): array
     {
         if (empty($c['transfers'])) {
             return [];
         }
-        $targets = self::targets();
+        $targets = $preloadedTargets ?? self::targets();
         $out = [];
         foreach ((array) $c['transfers'] as $t) {
             if (!isset($targets[$t['type'] ?? ''][(string) ($t['target'] ?? '')])) {

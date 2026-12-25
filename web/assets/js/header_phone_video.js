@@ -44,11 +44,12 @@ function headerVideoPanel() {
     if (panel) return panel;
     panel = document.createElement("div");
     panel.id = "headerVideoPanel";
+    const fsLabel = escapeHtml(__("js.phone.fullscreen"));
     panel.innerHTML = `
         <video id="headerRemoteVideo" autoplay playsinline muted></video>
         <video id="headerLocalVideo" autoplay playsinline muted></video>
         <div id="headerVideoName"></div>
-        <button type="button" onclick="headerVideoFullscreen()" title="${__("js.phone.fullscreen")}" class="header-video-fullscreen">
+        <button type="button" onclick="headerVideoFullscreen()" data-tip="${fsLabel}" aria-label="${fsLabel}" class="header-video-fullscreen">
             <i class="fas fa-expand"></i>
         </button>`;
     document.body.appendChild(panel);
@@ -67,6 +68,8 @@ function headerShowVideoPanel(name) {
 // gives a track that never unmutes, and no black window).
 function headerAttachRemoteVideo(track, stream) {
     const show = () => {
+        if (track && track.readyState === "ended") return;
+        if (typeof headerHasLiveWebRtcSession === "function" && !headerHasLiveWebRtcSession()) return;
         headerShowVideoPanel(headerVideoPeer);
         const el = document.getElementById("headerRemoteVideo");
         if (el) {
@@ -162,7 +165,20 @@ function handleHeaderQuickDialInput(val) {
 
     autocompleteUserMoved = false;
     val = val.trim().toLowerCase();
-    if (!val || !window.SYSTEM_EXTENSIONS || !window.SYSTEM_EXTENSIONS.length) {
+    if (!val) {
+        selectedAutocompleteIndex = -1;
+        dropdown.style.display = "none";
+        return;
+    }
+    if (!window.SYSTEM_EXTENSIONS || !window.SYSTEM_EXTENSIONS.length) {
+        if (typeof window.ensureSystemExtensions === "function") {
+            window.ensureSystemExtensions().then((list) => {
+                const inp = document.getElementById("header-quick-dial-input");
+                if (inp && inp.value.trim().toLowerCase() === val && Array.isArray(list) && list.length) {
+                    handleHeaderQuickDialInput(inp.value);
+                }
+            });
+        }
         selectedAutocompleteIndex = -1;
         dropdown.style.display = "none";
         return;

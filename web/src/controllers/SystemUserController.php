@@ -101,7 +101,7 @@ class SystemUserController extends BaseController
                 if ($res['success']) {
                     $message = $res['message'];
                 } else {
-                    $error = $res['message'] ?: ($res['error'] ?? t('system_users.err_bulk_mail'));
+                    $error = $res['message'] !== '' ? $res['message'] : t('system_users.err_bulk_mail');
                 }
             } elseif (isset($_POST['reset_2fa'])) {
                 $res = TwoFactorService::disableTwoFactor((int) ($_POST['user_id'] ?? 0), '', true);

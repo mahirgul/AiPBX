@@ -199,7 +199,7 @@ $activeProfileCode = $profiles[$settings['jurisdiction_profile']]['code'] ?? 'GD
                 <h3 class="u-m-0"><i class="fas fa-clock-rotate-left u-primary"></i> <?php echo htmlspecialchars(t('privacy.retention_card_title')); ?></h3>
                 <p class="u-muted u-fs-13 u-m-4-0-0-0"><?php echo htmlspecialchars(t('privacy.retention_card_help')); ?></p>
             </div>
-            <form method="post" action="/privacy" onsubmit="return confirm(<?php echo json_encode(t('privacy.confirm_purge_now')); ?>);">
+            <form method="post" action="/privacy" onsubmit="return confirm(<?php echo jsArg(t('privacy.confirm_purge_now')); ?>);">
                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf); ?>">
                 <input type="hidden" name="run_purge" value="1">
                 <button type="submit" class="btn btn-warning btn-sm">
@@ -296,7 +296,7 @@ $activeProfileCode = $profiles[$settings['jurisdiction_profile']]['code'] ?? 'GD
                                 <i class="fas fa-file-export"></i> <?php echo htmlspecialchars(t('privacy.btn_export_sar')); ?>
                             </button>
                         </form>
-                        <form method="post" action="/privacy" onsubmit="return confirm(<?php echo json_encode(t('privacy.confirm_erase_subject')); ?>);">
+                        <form method="post" action="/privacy" onsubmit="return confirm(<?php echo jsArg(t('privacy.confirm_erase_subject')); ?>);">
                             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf); ?>">
                             <input type="hidden" name="subject_number" value="<?php echo htmlspecialchars($subjectResult['query']); ?>">
                             <input type="hidden" name="erase_subject" value="1">

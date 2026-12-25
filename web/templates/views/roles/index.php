@@ -200,8 +200,8 @@ $group_slugs = RoleRepository::groupSlugs();
 </div>
 
 <script>
-    window.ALL_PERMISSIONS = <?php echo json_encode($all_permissions); ?>;
+    window.ALL_PERMISSIONS = <?php echo jsValue($all_permissions); ?>;
     // Modules whose edit/delete only admin may have (RoleRepository::modulesDefinition()).
-    window.ADMIN_ONLY_EDIT_MODULES = <?php echo json_encode(array_keys(array_filter($modules_definition, fn($m) => !empty($m['admin_only_edit'])))); ?>;
+    window.ADMIN_ONLY_EDIT_MODULES = <?php echo jsValue(array_keys(array_filter($modules_definition, fn($m) => !empty($m['admin_only_edit'])))); ?>;
 </script>
 <script src="<?php echo asset('/assets/js/roles.js'); ?>"></script>

@@ -13,7 +13,7 @@
 </div>
 <script>
     // Try to return to the app automatically
-    window.location.href = <?php echo json_encode($deep_link); ?>;
+    window.location.href = <?php echo jsValue($deep_link); ?>;
     setTimeout(function () {
         var btn = document.getElementById('btnReturn');
         if (btn) btn.focus();

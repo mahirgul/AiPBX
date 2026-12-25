@@ -245,7 +245,7 @@ function selectProxyTab(key, btn) {
 function copyProxySnippet(id) {
     var el = document.getElementById(id);
     if (!el) return;
-    UIHelper.copyToClipboard(el.innerText, <?php echo json_encode(t('common.copied_to_clipboard')); ?>);
+    UIHelper.copyToClipboard(el.innerText, <?php echo jsValue(t('common.copied_to_clipboard')); ?>);
 }
 
 (function () {

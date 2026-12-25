@@ -67,8 +67,7 @@
                         <?php endif; ?>
                     </td>
                     <td class="text-right">
-<div class="table-actions-cell"><?php echo uiStatusToggleForm($g['id'], $g['is_active'], 'vmblast_id'); ?>
-                        <?php echo uiRowActions($g, 'openEditVmBlastModal', 'vmblast_id', 'delete_vmblast_group', t('vmblast.confirm_delete')); ?></div>
+                        <?php echo uiRowActions($g, 'openEditVmBlastModal', 'vmblast_id', 'delete_vmblast_group', t('vmblast.confirm_delete'), prefixHtml: uiStatusToggleForm($g['id'], $g['is_active'], 'vmblast_id')); ?>
                     </td>
                 </tr>
             <?php endforeach; ?>

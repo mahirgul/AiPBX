@@ -183,8 +183,8 @@ class QueueService {
             assertInternalNumberAvailable($internal_number, 'queue', $queue_id);
 
 
-            $members_json = json_encode(array_values($selected_members));
-            $static_members_json = json_encode(array_values($selected_static));
+            $members_json = json_encode($selected_members);
+            $static_members_json = json_encode($selected_static);
             $supervisors_json = json_encode($selected_supervisors);
             $primary_supervisor = !empty($selected_supervisors) ? $selected_supervisors[0] : null;
 

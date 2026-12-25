@@ -62,8 +62,7 @@ $destOptionsCache = [];
                                 <?php endif; ?>
                             </td>
                             <td class="text-right">
-<div class="table-actions-cell"><?php echo uiStatusToggleForm($r['id'], $r['is_active'], 'route_id'); ?>
-                                <?php echo uiRowActions($r, 'openEditDidModal', 'route_id', 'delete_did_route', t('did.confirm_delete')); ?></div>
+                                <?php echo uiRowActions($r, 'openEditDidModal', 'route_id', 'delete_did_route', t('did.confirm_delete'), prefixHtml: uiStatusToggleForm($r['id'], $r['is_active'], 'route_id')); ?>
                             </td>
                         </tr>
                     <?php endforeach; ?>

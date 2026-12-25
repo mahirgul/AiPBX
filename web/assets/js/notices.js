@@ -29,8 +29,11 @@
 
     function row(item, recent) {
         var sev = item.severity === 'ok' ? 'ok' : (item.severity === 'fail' ? 'fail' : 'warn');
-        var r = el(item.link ? 'a' : 'div', 'header-notices-item is-' + sev);
-        if (item.link) { r.href = item.link; r.addEventListener('click', closeNotices); }
+        var safeLink = (item.link && typeof window.safeSameOriginUrl === 'function')
+            ? window.safeSameOriginUrl(item.link, '')
+            : '';
+        var r = el(safeLink ? 'a' : 'div', 'header-notices-item is-' + sev);
+        if (safeLink) { r.href = safeLink; r.addEventListener('click', closeNotices); }
         var icon = sev === 'ok' ? 'fa-circle-check' : (sev === 'fail' ? 'fa-circle-xmark' : 'fa-triangle-exclamation');
         r.appendChild(el('i', 'fas ' + icon + ' header-notices-icon'));
         var text = el('div', 'header-notices-text');

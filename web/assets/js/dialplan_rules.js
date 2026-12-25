@@ -13,11 +13,25 @@ function getCsrfToken() {
            (document.querySelector('input[name="csrf_token"]')?.value) || '';
 }
 
-document.addEventListener('DOMContentLoaded', function () {
+function bindDialplanPreviewInputs() {
     ['modal_preview_test', 'modal_strip_front', 'modal_strip_back', 'modal_prepend', 'modal_append'].forEach(function (id) {
-        document.getElementById(id)?.addEventListener('input', updateModalPreview);
+        var el = document.getElementById(id);
+        if (el && el.dataset.dprBound !== '1') {
+            el.dataset.dprBound = '1';
+            el.addEventListener('input', updateModalPreview);
+        }
     });
-});
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bindDialplanPreviewInputs, { once: true });
+} else {
+    bindDialplanPreviewInputs();
+}
+if (!window._dprSpaBound) {
+    window._dprSpaBound = true;
+    document.addEventListener('spa:pageLoaded', bindDialplanPreviewInputs);
+}
 
 /* ---------------------------------------------------------------- modal */
 

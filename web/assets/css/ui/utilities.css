@@ -7,6 +7,10 @@
 .u-accent-color-success:not(#u):not(#u) { accent-color: var(--success); }
 .u-ai-start:not(#u):not(#u) { align-items: start; }
 .u-align-self-center:not(#u):not(#u) { align-self: center; }
+@keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.45; }
+}
 .u-animation-pulse-1-5s-infinite:not(#u):not(#u) { animation: pulse 1.5s infinite; }
 .u-bd-1-dashed-border-color:not(#u):not(#u) { border: 1px dashed var(--border-color); }
 .u-bd-1-dashed-rgba-37-99-235-0-28:not(#u):not(#u) { border: 1px dashed rgba(37,99,235,0.28); }

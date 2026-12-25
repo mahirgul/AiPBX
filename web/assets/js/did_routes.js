@@ -21,7 +21,7 @@ function openCreateDidModal() {
 function openEditDidModal(route) {
     if (!route) return;
 
-    document.getElementById('didModalTitle').innerHTML = '<i class="fas fa-edit u-primary"></i> ' + __('js.did.edit_title') + '' + route.id;
+    document.getElementById('didModalTitle').innerHTML = '<i class="fas fa-edit u-primary"></i> ' + escapeHtml(__('js.did.edit_title')) + Number(route.id);
     document.getElementById('modal_route_id').value = route.id;
     document.getElementById('modal_did_number').value = route.did_number || '';
     document.getElementById('modal_title').value = route.title || '';
@@ -51,7 +51,13 @@ function didFaxDetectChanged() {
     document.getElementById('fax_detect_fields').style.display = document.getElementById('modal_fax_detect').checked ? '' : 'none';
 }
 
-document.getElementById('modal_dest_type').addEventListener('change', didFaxDetectChanged);
+(function () {
+    const el = document.getElementById('modal_dest_type');
+    if (el && !el.dataset.didFaxBound) {
+        el.dataset.didFaxBound = '1';
+        el.addEventListener('change', didFaxDetectChanged);
+    }
+})();
 
 function closeDidModal() {
     UIHelper.closeOverlayModal('didModal');

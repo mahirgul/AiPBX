@@ -668,11 +668,10 @@ class LayoutThemeService
         if (empty($parsed['ok']) || empty($parsed['settings'])) {
             return ['success' => false, 'error' => (string) ($parsed['error'] ?? t('brand_settings.err_theme_import_json', 'Invalid theme.json format.'))];
         }
-        $db = getDB();
-        $stmt = $db->prepare('INSERT INTO sys_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)');
         foreach ($parsed['settings'] as $k => $v) {
-            $stmt->execute([$k, $v]);
+            setSystemSetting((string) $k, (string) $v);
         }
+        self::resetCache();
         if (function_exists('writeAuditLog')) {
             writeAuditLog(null, 'brand_settings', 'theme_import', 'Imported theme.json (' . $parsed['settings']['ui_theme'] . ')', 'update', $_SESSION['user_id'] ?? null);
         }

@@ -205,7 +205,7 @@ if (!$cert['exists']) {
                         <?php echo uiTableEmptyRow(6, t('ms_teams.empty_mappings'), 'fa-user-slash'); ?>
                     <?php else: ?>
                         <?php foreach ($mappings as $m): ?>
-                            <tr id="mapping-row-<?php echo $m['id']; ?>">
+                            <tr id="mapping-row-<?php echo (int) $m['id']; ?>">
                                 <td>
                                     <span class="u-mono u-fs-14 u-fw-700 u-c-6264a7">
                                         <i class="fas fa-phone-alt u-fs-11"></i> <?php echo htmlspecialchars($m['extension']); ?>
@@ -228,13 +228,13 @@ if (!$cert['exists']) {
                                     <div class="table-actions-cell">
                                         <?php echo uiStatusToggleForm($m['id'], !empty($m['direct_routing_enabled']) ? 1 : 0, 'mapping_id'); ?>
                                         <?php if ($can_edit): ?>
-                                            <button type="button" class="btn btn-icon btn-sm btn-outline-primary" onclick='editMapping(<?php echo json_encode($m, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>)' title="<?php echo t('ms_teams.btn_edit'); ?>">
-                                                <i class="fas fa-edit"></i>
+                                            <button type="button" class="btn btn-icon btn-compact-icon btn-sm btn-secondary" onclick='editMapping(<?php echo jsArg($m); ?>)' data-tip="<?php echo h(t('ms_teams.btn_edit')); ?>" aria-label="<?php echo h(t('ms_teams.btn_edit')); ?>">
+                                                <i class="fas fa-edit" aria-hidden="true"></i>
                                             </button>
                                         <?php endif; ?>
                                         <?php if ($can_delete): ?>
-                                            <button type="button" class="btn btn-icon btn-sm btn-outline-danger" onclick="deleteMapping(<?php echo (int)$m['id']; ?>, <?php echo jsArg($m['extension']); ?>)" title="<?php echo t('ms_teams.btn_delete'); ?>">
-                                                <i class="fas fa-trash-alt"></i>
+                                            <button type="button" class="btn btn-icon btn-compact-icon btn-sm btn-danger" onclick="deleteMapping(<?php echo (int)$m['id']; ?>, <?php echo jsArg($m['extension']); ?>)" data-tip="<?php echo h(t('ms_teams.btn_delete')); ?>" aria-label="<?php echo h(t('ms_teams.btn_delete')); ?>">
+                                                <i class="fas fa-trash-alt" aria-hidden="true"></i>
                                             </button>
                                         <?php endif; ?>
                                     </div>
@@ -452,18 +452,18 @@ if (!$cert['exists']) {
 
 <script>
 window.MS_TEAMS_I18N = {
-    modal_new_title: <?php echo json_encode(t('ms_teams.modal_new_title'), JSON_UNESCAPED_UNICODE); ?>,
-    modal_edit_title: <?php echo json_encode(t('ms_teams.modal_edit_title'), JSON_UNESCAPED_UNICODE); ?>,
-    btn_save: <?php echo json_encode(t('ms_teams.btn_save'), JSON_UNESCAPED_UNICODE); ?>,
-    saving: <?php echo json_encode(t('ms_teams.saving'), JSON_UNESCAPED_UNICODE); ?>,
-    sending: <?php echo json_encode(t('ms_teams.sending'), JSON_UNESCAPED_UNICODE); ?>,
-    btn_test: <?php echo json_encode(t('ms_teams.btn_test'), JSON_UNESCAPED_UNICODE); ?>,
-    delete_confirm: <?php echo json_encode(t('ms_teams.js_delete_confirm'), JSON_UNESCAPED_UNICODE); ?>,
-    enter_webhook_url: <?php echo json_encode(t('ms_teams.js_enter_webhook_url'), JSON_UNESCAPED_UNICODE); ?>,
-    copied: <?php echo json_encode(t('ms_teams.js_copied'), JSON_UNESCAPED_UNICODE); ?>,
-    delete_failed: <?php echo json_encode(t('ms_teams.js_delete_failed'), JSON_UNESCAPED_UNICODE); ?>,
-    conn_error: <?php echo json_encode(t('ms_teams.js_conn_error'), JSON_UNESCAPED_UNICODE); ?>,
-    test_failed: <?php echo json_encode(t('ms_teams.js_test_failed'), JSON_UNESCAPED_UNICODE); ?>
+    modal_new_title: <?php echo jsValue(t('ms_teams.modal_new_title')); ?>,
+    modal_edit_title: <?php echo jsValue(t('ms_teams.modal_edit_title')); ?>,
+    btn_save: <?php echo jsValue(t('ms_teams.btn_save')); ?>,
+    saving: <?php echo jsValue(t('ms_teams.saving')); ?>,
+    sending: <?php echo jsValue(t('ms_teams.sending')); ?>,
+    btn_test: <?php echo jsValue(t('ms_teams.btn_test')); ?>,
+    delete_confirm: <?php echo jsValue(t('ms_teams.js_delete_confirm')); ?>,
+    enter_webhook_url: <?php echo jsValue(t('ms_teams.js_enter_webhook_url')); ?>,
+    copied: <?php echo jsValue(t('ms_teams.js_copied')); ?>,
+    delete_failed: <?php echo jsValue(t('ms_teams.js_delete_failed')); ?>,
+    conn_error: <?php echo jsValue(t('ms_teams.js_conn_error')); ?>,
+    test_failed: <?php echo jsValue(t('ms_teams.js_test_failed')); ?>
 };
 </script>
 <script src="<?php echo asset('/assets/js/ms_teams.js'); ?>"></script>
