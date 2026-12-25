@@ -111,6 +111,16 @@ final class FaxInboxAndSentServiceTest extends TestCase
 
     public function testFaxCoverPrependProducesCombinedTwoPagePdf(): void
     {
+        $coverSrc = (string) file_get_contents(dirname(__DIR__, 2) . '/src/services/FaxCoverService.php');
+        $this->assertStringContainsString('-sDEVICE=pdfwrite -sOutputFile=', $coverSrc);
+        $this->assertStringContainsString("-f ' . escapeshellarg(\$cover) . ' -f ' . escapeshellarg(\$pdf)", $coverSrc);
+
+        $hasGs = is_executable(GS_BINARY) || trim((string) @shell_exec('command -v ' . escapeshellarg(GS_BINARY) . ' 2>/dev/null')) !== '';
+        $hasTiff = trim((string) @shell_exec('command -v tiffinfo 2>/dev/null')) !== '';
+        if (!$hasGs || !$hasTiff) {
+            $this->markTestSkipped('gs and tiffinfo are required for live PDF cover merge execution');
+        }
+
         $pdf = tempnam(sys_get_temp_dir(), 'faxbody');
         $this->assertNotFalse($pdf);
         file_put_contents($pdf, "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 1/Kids[3 0 R]>>endobj\n3 0 obj<</Type/Page/MediaBox[0 0 612 792]/Parent 2 0 R>>endobj\nxref\n0 4\n0000000000 65535 f \n0000000009 00000 n \n0000000054 00000 n \n0000000105 00000 n \ntrailer<</Size 4/Root 1 0 R>>\nstartxref\n173\n%%EOF\n");
