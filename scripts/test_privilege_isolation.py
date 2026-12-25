@@ -541,6 +541,18 @@ class PrivilegeIsolationTest(unittest.TestCase):
             self.assertNotRegex(txt, r'mysql\b[^\n]*\s--\s[^\n]*\s-e\b', f'{rel} passes -e after -- to mysql')
             self.assertNotRegex(txt, r'--binary-mode\s+--one-database\s+--database=', f'{rel} pairs --binary-mode --one-database with --database=')
 
+        # 4. Apache /chat/ws proxy must use mod_proxy_http upgrade=websocket (not ws://
+        #    mod_proxy_wstunnel) so X-Forwarded-Host is forwarded for Go CheckOrigin, and
+        #    the HTTPS backend vhost must assert X-Forwarded-Proto "https".
+        webservers_sh = (ROOT_DIR / 'scripts/install/08-webservers.sh').read_text()
+        self.assertNotIn('ProxyPass /chat/ws ws://', webservers_sh)
+        self.assertEqual(
+            webservers_sh.count('ProxyPass /chat/ws http://127.0.0.1:8086/ws upgrade=websocket'),
+            2,
+            'both Port 80 and Port 8443 vhosts must proxy /chat/ws with upgrade=websocket',
+        )
+        self.assertIn('RequestHeader set X-Forwarded-Proto "https"', webservers_sh)
+
 
 if __name__ == '__main__':
     unittest.main()
