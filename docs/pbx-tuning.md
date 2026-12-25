@@ -20,6 +20,12 @@ Jitter buffering smooths out network packet arrival timing variations on VoIP ca
 
 - **Fax exemption:** Jitter buffering is automatically bypassed for faxes. Reshaping audio packet timing
   disrupts T.30 / T.38 modem handshakes and causes faxes to drop.
+- **Ubuntu 26.04 stock Asterisk note:** On servers running Ubuntu 26.04's unpatched `asterisk` package
+  (`1:22.5.2~dfsg+~cs6.15.60671435-1`), synthetic `seqno == 0` frames emitted by the adaptive jitter
+  buffer can trigger `2016_opus_plc.patch` inside `MixMonitor` and produce one-sided call recordings
+  even on non-transcoded G.711 calls. Switching **Jitter Buffer Mode** to **Disabled (Off)** avoids
+  that trigger until Ubuntu ships the SRU — see
+  [Extensions → Ubuntu 26.04 stock Asterisk](extensions.md#intermittent-one-way-audio-on-transcoded-calls-ubuntu-2604-stock-asterisk).
 
 ## SIP protocol timers & Max-Forwards
 

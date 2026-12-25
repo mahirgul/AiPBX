@@ -96,6 +96,50 @@ final class HealthChecks
 
     // ------------------------------------------------------------------ checks
 
+    /**
+     * Ubuntu 26.04 stock Asterisk 1:22.5.2~dfsg+~cs6.15.60671435-1 ships an older
+     * Debian 2016_opus_plc.patch (Debian #1151451 / Ubuntu LP#2193661) that drops
+     * translated frames after an SSRC/seqno reset (one-way audio on transcoded calls
+     * and intermittent one-sided MixMonitor recordings when adaptive JITTERBUFFER
+     * emits synthetic seqno=0 frames). Any Ubuntu SRU (e.g. -1ubuntu0.1) clears it.
+     */
+    public static function isAffectedUbuntuPlcPackage(string $dpkgVersion): bool
+    {
+        return trim($dpkgVersion) === '1:22.5.2~dfsg+~cs6.15.60671435-1';
+    }
+
+    /**
+     * Evaluates the Asterisk health check result from parsed runtime metrics.
+     *
+     * @param list<string> $replacedLibs
+     * @return array{0: string, 1: string}
+     */
+    public static function asteriskStatus(int $uptimeSec, int $activeCalls, array $replacedLibs, bool $nightRestart, string $dpkgVersion = ''): array
+    {
+        $msg = sprintf(t('health.msg_asterisk_ok'), self::duration($uptimeSec), $activeCalls);
+        $status = 'ok';
+        // needrestart leaves Asterisk alone (it dropped calls): after a library
+        // update it keeps running on the replaced files until restarted. Only a
+        // security fix is worth a note, and no alarm when the night restart
+        // window will load it anyway: a quiet weekend is not a problem.
+        if ($replacedLibs !== []) {
+            $list = implode(', ', array_slice($replacedLibs, 0, 5));
+            if ($nightRestart) {
+                $msg .= ' ' . sprintf(t('health.msg_asterisk_libs_night'), $list);
+            } else {
+                $status = 'warn';
+                $msg .= ' ' . sprintf(t('health.msg_asterisk_old_libs'), $list);
+            }
+        }
+        if (self::isAffectedUbuntuPlcPackage($dpkgVersion)) {
+            if ($status === 'ok') {
+                $status = 'info';
+            }
+            $msg .= ' ' . t('health.msg_asterisk_plc_bug');
+        }
+        return [$status, $msg];
+    }
+
     private static function asterisk(): array
     {
         $out = self::sh('asterisk -rx "core show uptime seconds"');
@@ -104,19 +148,14 @@ final class HealthChecks
         }
         $calls = self::sh('asterisk -rx "core show channels count"');
         $n = preg_match('/(\d+) active call/', $calls, $c) ? (int) $c[1] : 0;
-        $msg = sprintf(t('health.msg_asterisk_ok'), self::duration((int) $m[1]), $n);
-        // needrestart leaves Asterisk alone (it dropped calls): after a library
-        // update it keeps running on the replaced files until restarted. Only a
-        // security fix is worth a note, and no alarm when the night restart
-        // window will load it anyway: a quiet weekend is not a problem.
-        if ($libs = AsteriskHelper::replacedSecurityLibraries()) {
-            $list = implode(', ', array_slice($libs, 0, 5));
-            if (getSystemSetting('night_restart_enabled', '0') === '1') {
-                return ['ok', $msg . ' ' . sprintf(t('health.msg_asterisk_libs_night'), $list)];
-            }
-            return ['warn', $msg . ' ' . sprintf(t('health.msg_asterisk_old_libs'), $list)];
-        }
-        return ['ok', $msg];
+        $pkgVer = trim(self::sh("dpkg-query -W -f='\${Version}' asterisk"));
+        return self::asteriskStatus(
+            (int) $m[1],
+            $n,
+            AsteriskHelper::replacedSecurityLibraries(),
+            getSystemSetting('night_restart_enabled', '0') === '1',
+            $pkgVer
+        );
     }
 
     private static function database(): array
