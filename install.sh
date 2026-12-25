@@ -150,7 +150,7 @@ fi
 # when it and conf/asterisk/ are unchanged, Asterisk is only reloaded and
 # calls in progress stay up.
 # shellcheck disable=SC2034 # Read externally by scripts/asterisk-restart-needed.sh from git tree
-ASTERISK_RESTART_EPOCH=2
+ASTERISK_RESTART_EPOCH=3
 
 # --- Bounded waits: a stall must become an error, not a 45-minute silence ---
 # On 2026-10-26 the install test sat inside `install.sh` until the job timeout
