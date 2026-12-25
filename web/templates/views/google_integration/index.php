@@ -127,5 +127,5 @@ $redirect_uri = $settings['redirect_uri'] ?? '';
     </div>
 </div>
 
-<script>window.GOOGLE_INTEGRATION_COPIED = <?php echo json_encode(t('google_integration.copied')); ?>;</script>
+<script>window.GOOGLE_INTEGRATION_COPIED = <?php echo jsValue(t('google_integration.copied')); ?>;</script>
 <script src="<?php echo asset('/assets/js/google_integration.js'); ?>"></script>

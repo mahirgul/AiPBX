@@ -43,16 +43,16 @@ function sendTestPush() {
         btn.innerHTML = '<i class="fas fa-paper-plane"></i> ' + __('js.push.send_test') + '';
         resultBox.style.display = 'block';
         if (data.success) {
-            resultBox.innerHTML = '<div class="alert alert-success"><i class="fas fa-check-circle"></i> ' + (data.message || __('js.common.success')) + '</div>';
+            resultBox.innerHTML = '<div class="alert alert-success"><i class="fas fa-check-circle"></i> ' + escapeHtml(data.message || __('js.common.success')) + '</div>';
         } else {
-            resultBox.innerHTML = '<div class="alert alert-danger"><i class="fas fa-exclamation-triangle"></i> ' + (data.message || __('js.push.send_failed')) + '</div>';
+            resultBox.innerHTML = '<div class="alert alert-danger"><i class="fas fa-exclamation-triangle"></i> ' + escapeHtml(data.message || __('js.push.send_failed')) + '</div>';
         }
     })
     .catch(function(err) {
         btn.disabled = false;
         btn.innerHTML = '<i class="fas fa-paper-plane"></i> ' + __('js.push.send_test') + '';
         resultBox.style.display = 'block';
-        resultBox.innerHTML = '<div class="alert alert-danger"><i class="fas fa-times-circle"></i> ' + __('js.common.request_failed_colon') + '' + err + '</div>';
+        resultBox.innerHTML = '<div class="alert alert-danger"><i class="fas fa-times-circle"></i> ' + escapeHtml(__('js.common.request_failed_colon') + String(err || '')) + '</div>';
     });
 }
 

@@ -40,8 +40,7 @@ function playCdrAudio(cdrId, callerNum, dateTime) {
         barWidth: 2,
         barRadius: 2,
         cursorWidth: 2,
-        height: 80,
-        responsive: true
+        height: 80
     });
 
     const audioUrl = '/api/cc_audio.php?id=' + cdrId;
@@ -205,8 +204,10 @@ function setCdrVolume(val) {
 
 function toggleCdrMute() {
     if (!wavesurferCdr) return;
-    const isMuted = wavesurferCdr.getMute();
-    wavesurferCdr.setMute(!isMuted);
+    const isMuted = typeof wavesurferCdr.getMuted === 'function' ? wavesurferCdr.getMuted() : false;
+    if (typeof wavesurferCdr.setMuted === 'function') {
+        wavesurferCdr.setMuted(!isMuted);
+    }
     const muteIcon = document.getElementById('cdrMuteIcon');
     if (muteIcon) {
         muteIcon.className = isMuted ? 'fas fa-volume-up' : 'fas fa-volume-mute';
@@ -250,36 +251,41 @@ function toggleCallJourney(id) {
     }
 }
 
-document.addEventListener('DOMContentLoaded', function() {
+function bindCdrAudioModalBackdrop() {
     const modalEl = document.getElementById('cdrAudioModal');
-    if (modalEl) {
-        modalEl.addEventListener('click', function (e) {
-            if (e.target === this) {
-                closeCdrAudioModal();
-            }
-        });
-    }
-});
-document.addEventListener('spa:pageLoaded', function() {
-    const modalEl = document.getElementById('cdrAudioModal');
-    // This listener is bound to document, so it keeps firing AFTER the SPA
-    // has moved from cdr_reports.php to another page. If the modal is no
-    // longer in the DOM we are not on this page — a wavesurferCdr instance
-    // that may still be playing is stopped and cleaned up; otherwise the audio
-    // kept playing in the background with no interface left to stop it
-    // (found in the 2026-08-21 audit).
     if (!modalEl) {
-        if (window.wavesurferCdr) {
-            try { window.wavesurferCdr.destroy(); } catch (e) {}
+        if (wavesurferCdr) {
+            try { wavesurferCdr.destroy(); } catch (e) {}
+            wavesurferCdr = null;
             window.wavesurferCdr = null;
         }
         return;
     }
-    if (modalEl) {
+    if (modalEl.dataset.cdrModalBound !== '1') {
+        modalEl.dataset.cdrModalBound = '1';
         modalEl.addEventListener('click', function (e) {
             if (e.target === this) {
                 closeCdrAudioModal();
             }
         });
     }
-});
+    if (typeof window.registerSpaCleanup === 'function') {
+        window.registerSpaCleanup(function () {
+            if (wavesurferCdr) {
+                try { wavesurferCdr.destroy(); } catch (e) {}
+                wavesurferCdr = null;
+                window.wavesurferCdr = null;
+            }
+        });
+    }
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bindCdrAudioModalBackdrop, { once: true });
+} else {
+    bindCdrAudioModalBackdrop();
+}
+if (!window._cdrSpaBound) {
+    window._cdrSpaBound = true;
+    document.addEventListener('spa:pageLoaded', bindCdrAudioModalBackdrop);
+}

@@ -70,7 +70,7 @@
                                         <span class="badge badge-info" title="<?php echo t('conferences.announce_t'); ?>"><i class="fas fa-volume-up"></i> <?php echo t('conferences.announce'); ?></span>
                                     <?php endif; ?>
                                     <?php if (!empty($cf['video_mode']) && $cf['video_mode'] !== 'none'): ?>
-                                        <span class="badge badge-purple" title="<?php echo t('conferences.video_mode'); ?>: <?php echo htmlspecialchars($cf['video_mode']); ?>"><i class="fas fa-video"></i> <?php echo strtoupper($cf['video_mode'] === 'follow_talker' ? 'talker' : $cf['video_mode']); ?></span>
+                                        <span class="badge badge-purple" title="<?php echo t('conferences.video_mode'); ?>: <?php echo htmlspecialchars($cf['video_mode']); ?>"><i class="fas fa-video"></i> <?php echo h(strtoupper($cf['video_mode'] === 'follow_talker' ? 'talker' : (string) $cf['video_mode'])); ?></span>
                                     <?php endif; ?>
                                 </div>
                             </td>
@@ -83,7 +83,7 @@
                                 <?php endif; ?>
                             </td>
                             <td class="text-right">
-                                <div class="u-d-inline-flex u-gap-4">
+                                <div class="table-actions-cell">
 <?php echo uiStatusToggleForm($cf['id'], $cf['is_active'], 'conference_id'); ?>
                                     <button type="button" class="btn btn-info btn-sm" onclick="showLiveMembers(<?php echo jsArg($cf['room_number']); ?>, <?php echo jsArg($cf['title']); ?>)" title="<?php echo t('conferences.live_members'); ?>">
                                         <i class="fas fa-users-viewfinder"></i> <?php echo t('conferences.live'); ?>

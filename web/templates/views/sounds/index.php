@@ -95,7 +95,7 @@
                                     <button class="btn btn-icon btn-secondary btn-sm" data-sound="<?php echo htmlspecialchars($file_name); ?>" onclick="playAnnouncement(<?php echo jsArg($file_name); ?>, <?php echo jsArg($anc['title']); ?>)" title="<?php echo t('sounds.listen_tooltip'); ?>">
                                         <i class="fas fa-play"></i>
                                     </button>
-                                    <a href="/api/sound_play.php?file=<?php echo htmlspecialchars($file_name); ?>&download=1" class="btn btn-icon btn-secondary btn-sm" title="<?php echo t('sounds.download_tooltip'); ?>">
+                                    <a href="/api/sound_play.php?file=<?php echo h(urlencode($file_name)); ?>&amp;download=1" class="btn btn-icon btn-secondary btn-sm" data-tip="<?php echo h(t('sounds.download_tooltip')); ?>" aria-label="<?php echo h(t('sounds.download_tooltip')); ?>">
                                         <i class="fas fa-download"></i>
                                     </a>
                                     <?php echo uiEditButton($anc, 'openEditSoundModal'); ?>
@@ -541,7 +541,7 @@ window.SOUND_PACKS_PAGE = <?php echo json_encode($sound_packs + [
     </div>
 </div>
 
-<script src="/assets/js/wavesurfer.min.js"></script>
+<script src="<?php echo asset('/assets/js/wavesurfer.min.js'); ?>"></script>
 <script src="<?php echo asset('/assets/js/destinations_helper.js'); ?>"></script>
 <script src="<?php echo asset('/assets/js/sounds.js'); ?>"></script>
 <script src="<?php echo asset('/assets/js/sound_packs.js'); ?>"></script>

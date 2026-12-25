@@ -229,8 +229,8 @@
 
 <script>
 window.DASHBOARD_PAGE = {
-    labels: { free: <?php echo json_encode(t('dashboard.live_trunk_idle')); ?>, none: <?php echo json_encode(t('dashboard.live_no_trunks')); ?> },
-    live: <?php echo json_encode($live, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG); ?>
+    labels: { free: <?php echo jsValue(t('dashboard.live_trunk_idle')); ?>, none: <?php echo jsValue(t('dashboard.live_no_trunks')); ?> },
+    live: <?php echo jsValue($live); ?>
 };
 </script>
 <script src="<?php echo asset('/assets/js/card_grid_layout.js'); ?>"></script>

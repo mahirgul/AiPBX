@@ -795,4 +795,34 @@ class MyPhoneRepository extends BaseRepository
         $set = implode(', ', array_map(static fn(string $c): string => "{$c} = ?", array_keys($filtered)));
         static::db()->prepare("UPDATE sys_users SET {$set} WHERE id = ?")->execute([...array_values($filtered), $userId]);
     }
+
+    /** Formats active PJSIP UDP/TCP/TLS port summary for the My Phone credentials card. */
+    public static function getSipDisplayPort(): string
+    {
+        try {
+            $pjRows = static::db()->query(
+                "SELECT keyword, data FROM pjsipsettings WHERE keyword IN ('bindport','tcp_enabled','tcp_bindport','tls_enabled','tls_bindport')"
+            )->fetchAll(PDO::FETCH_KEY_PAIR) ?: [];
+            $udpPort = max(1, min(65535, (int) ($pjRows['bindport'] ?? 5060)));
+            $tcpOn = !isset($pjRows['tcp_enabled']) || ($pjRows['tcp_enabled'] !== '0' && strtolower((string) $pjRows['tcp_enabled']) !== 'no');
+            $tcpPort = max(1, min(65535, (int) ($pjRows['tcp_bindport'] ?? $udpPort)));
+            $tlsOn = !empty($pjRows['tls_enabled']) && strtolower((string) $pjRows['tls_enabled']) !== 'no';
+            $tlsPort = max(1, min(65535, (int) ($pjRows['tls_bindport'] ?? 5061)));
+            $portParts = [];
+            if ($tcpOn && $tcpPort === $udpPort) {
+                $portParts[] = $udpPort . ' (UDP/TCP)';
+            } else {
+                $portParts[] = $udpPort . ' (UDP)';
+                if ($tcpOn) {
+                    $portParts[] = $tcpPort . ' (TCP)';
+                }
+            }
+            if ($tlsOn) {
+                $portParts[] = $tlsPort . ' (TLS)';
+            }
+            return implode(', ', $portParts);
+        } catch (\Throwable $e) {
+            return '5060 (UDP/TCP)';
+        }
+    }
 }

@@ -90,7 +90,7 @@ if (!isset($phonesTabs[$activePhonesTab])) {
         ['label' => t('phones.col_actions'), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($phones)): ?>
-                    <?php echo uiTableEmptyRow(6, t('phones.empty'), 'fa-phone'); ?>
+                    <?php echo uiTableEmptyRow(7, t('phones.empty'), 'fa-phone'); ?>
                 <?php else: ?>
                     <?php foreach ($phones as $p): ?>
                         <?php $m = PhoneModels::get($p['model']); ?>
@@ -268,7 +268,7 @@ $configuredModels = PhoneDiscoveryService::parseModels($discovery['provision_dis
                                         <form method="POST" class="u-inline">
                                             <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                                             <input type="hidden" name="discovery_id" value="<?php echo (int) $d['id']; ?>">
-                                            <button type="submit" name="delete_discovery" value="1" class="btn btn-icon btn-secondary btn-sm" title="<?php echo t('phonedisc.delete'); ?>" onclick="return confirm(<?php echo htmlspecialchars(json_encode(t('phonedisc.delete_confirm')), ENT_QUOTES); ?>);"><i class="fas fa-trash"></i></button>
+                                            <button type="submit" name="delete_discovery" value="1" class="btn btn-icon btn-danger btn-sm" data-tip="<?php echo h(t('phonedisc.delete')); ?>" aria-label="<?php echo h(t('phonedisc.delete')); ?>" onclick="return confirm(<?php echo jsArg(t('phonedisc.delete_confirm')); ?>);"><i class="fas fa-trash-alt"></i></button>
                                         </form>
                                     <?php endif; ?>
                                     <?php if ($canEdit && $d['state'] === 'ignored'): ?>
@@ -320,7 +320,7 @@ $configuredModels = PhoneDiscoveryService::parseModels($discovery['provision_dis
                                     <form method="POST" class="u-inline">
                                         <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                                         <input type="hidden" name="waiting_id" value="<?php echo (int) $w['id']; ?>">
-                                        <button type="submit" name="delete_waiting" value="1" class="btn btn-icon btn-danger btn-sm" title="<?php echo t('common.delete'); ?>"><i class="fas fa-times"></i></button>
+                                        <button type="submit" name="delete_waiting" value="1" class="btn btn-icon btn-danger btn-sm" data-tip="<?php echo h(t('common.delete')); ?>" aria-label="<?php echo h(t('common.delete')); ?>"><i class="fas fa-trash-alt"></i></button>
                                     </form>
                                 <?php endif; ?>
                             </td>
@@ -572,7 +572,7 @@ $configuredModels = PhoneDiscoveryService::parseModels($discovery['provision_dis
                     <a href="/phone-regions"><?php echo t('sidebar.item_phone_regions'); ?></a></div>
                 <div class="form-group">
                     <label class="u-check-label"><input type="checkbox" class="u-accent" name="provision_tftp_export" value="1" <?php echo $settings['provision_tftp_export'] === '1' ? 'checked' : ''; ?>> <?php echo t('phones.tftp_export'); ?></label>
-                    <div class="text-muted u-fs-11"><?php echo t('phones.tftp_export_help'); ?></div>
+                    <div class="text-muted u-fs-11"><?php echo h(t('phones.tftp_export_help')); ?></div>
                 </div>
                 <?php echo uiModalFooter("UIHelper.closeOverlayModal('provisionSettingsModal')", t('common.save'), '', 'fa-save'); ?>
             </form>

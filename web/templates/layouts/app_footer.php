@@ -122,7 +122,7 @@ $_licNeedsPrompt = ($_licAcceptedAt === '' && !empty($user) && (function_exists(
                 <?php echo htmlspecialchars(t('license.modal_title', 'Open Source License & Telecom Disclaimer')); ?>
             </h3>
             <?php if (!$_licNeedsPrompt): ?>
-            <button type="button" onclick="closeAipbxLicenseModal()" class="btn btn-xs btn-secondary" style="border:none; background:transparent; font-size:16px; cursor:pointer;">✕</button>
+            <button type="button" onclick="closeAipbxLicenseModal()" class="btn btn-xs btn-secondary" style="border:none; background:transparent; font-size:16px; cursor:pointer;" data-tip="<?php echo h(t('common.close', 'Close')); ?>" aria-label="<?php echo h(t('common.close', 'Close')); ?>">✕</button>
             <?php endif; ?>
         </div>
 
@@ -177,7 +177,7 @@ function closeAipbxLicenseModal() {
 function submitAipbxLicenseAccept(btn) {
     if (btn) btn.disabled = true;
     var fd = new FormData();
-    fd.append('csrf_token', <?php echo json_encode(function_exists('getCSRFToken') ? getCSRFToken() : ($_SESSION['csrf_token'] ?? '')); ?>);
+    fd.append('csrf_token', <?php echo jsValue(function_exists('getCSRFToken') ? getCSRFToken() : ($_SESSION['csrf_token'] ?? '')); ?>);
     fetch('/accept-license', { method: 'POST', body: fd, credentials: 'same-origin' })
         .then(function(r) { return r.json(); })
         .then(function(res) {
@@ -198,7 +198,7 @@ function submitAipbxLicenseAccept(btn) {
 <script src="<?php echo asset('/assets/js/modal.js'); ?>"></script>
 <script src="<?php echo asset('/assets/js/qr_login.js'); ?>"></script>
 <script src="<?php echo asset('/assets/js/footer_notify.js'); ?>"></script>
-<?php $chatUser = getCurrentUser(); if (!empty($chatUser['extension']) && (hasModulePermission('chat', 'access') || hasModulePermission('chat', 'view'))): ?><script src="<?php echo asset('/assets/js/chat_global.js'); ?>"></script><?php endif; ?>
+<?php $chatUser = $user ?? getCurrentUser(); if (!empty($chatUser['extension']) && (hasModulePermission('chat', 'access') || hasModulePermission('chat', 'view'))): ?><script src="<?php echo asset('/assets/js/chat_global.js'); ?>"></script><?php endif; ?>
 <?php if (userHasRole('admin')): ?><script src="<?php echo asset('/assets/js/notices.js'); ?>"></script><?php endif; ?>
 <script src="<?php echo asset('/assets/js/datatable_enhancer.js'); ?>"></script>
 

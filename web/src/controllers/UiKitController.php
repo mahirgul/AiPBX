@@ -7,6 +7,6 @@ class UiKitController extends BaseController
     public static function index(): void
     {
         static::requireRole('admin');
-        static::renderPage('ui_kit/index', ['csrf' => getCSRFToken()], ['title' => 'UI kit']);
+        static::renderPage('ui_kit/index', ['csrf' => getCSRFToken()], ['title' => t('ui_kit.title', 'UI Kit')]);
     }
 }

@@ -5,7 +5,9 @@
  */
 /** Opens a tab from a button elsewhere on the page (uiTabs, shared switching). */
 function switchMyPhoneTab(tabName) {
-    const btn = document.querySelector('.ui-tab[data-tab="' + tabName + '"]') || document.querySelector('.ui-tab[data-tab="history"]') || document.querySelector('.ui-tab[data-tab="appearance"]');
+    const raw = String(tabName || '');
+    const cssEsc = (window.CSS && typeof window.CSS.escape === 'function') ? window.CSS.escape(raw) : raw.replace(/["\\]/g, '\\$&');
+    const btn = document.querySelector('.ui-tab[data-tab="' + cssEsc + '"]') || document.querySelector('.ui-tab[data-tab="history"]') || document.querySelector('.ui-tab[data-tab="appearance"]');
     if (btn) UIHelper.selectTab(btn);
 }
 
@@ -133,11 +135,20 @@ function initMyPhone() {
         loadMyPhoneAudioDevices();
     }
 
-    // Keep the WebRTC status in sync with the softphone
+    // Keep the WebRTC status in sync with the softphone while /my-phone is mounted
+    function stopMyPhoneSync() {
+        if (window._myPhoneSyncInterval) {
+            clearInterval(window._myPhoneSyncInterval);
+            window._myPhoneSyncInterval = null;
+        }
+    }
     function syncMyPhoneWebrtc() {
         const txt = document.getElementById("my-phone-webrtc-text");
         const pill = document.getElementById("my-phone-webrtc-pill");
-        if (!txt && !pill) return;
+        if (!txt && !pill) {
+            stopMyPhoneSync();
+            return;
+        }
         if (typeof headerSipRegistered !== "undefined" && headerSipRegistered) {
             const label = __('js.my_phone.online');
             if (txt) {
@@ -152,9 +163,13 @@ function initMyPhone() {
             }
         }
     }
+    stopMyPhoneSync();
     syncMyPhoneWebrtc();
-    if (!window._myPhoneSyncInterval) {
+    if (document.getElementById("my-phone-webrtc-text") || document.getElementById("my-phone-webrtc-pill")) {
         window._myPhoneSyncInterval = setInterval(syncMyPhoneWebrtc, 1000);
+        if (typeof window.registerSpaCleanup === "function") {
+            window.registerSpaCleanup(stopMyPhoneSync);
+        }
     }
 }
 

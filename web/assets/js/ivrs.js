@@ -40,7 +40,7 @@ function openCreateIvrModal() {
 function openEditIvrModal(ivr) {
     if (!ivr) return;
 
-    document.getElementById('ivrModalTitle').innerHTML = '<i class="fas fa-edit u-primary"></i> ' + __('js.ivr.edit_title') + '' + ivr.id;
+    document.getElementById('ivrModalTitle').innerHTML = '<i class="fas fa-edit u-primary"></i> ' + escapeHtml(__('js.ivr.edit_title')) + Number(ivr.id);
     document.getElementById('modal_ivr_id').value = ivr.id;
     document.getElementById('modal_title').value = ivr.title || '';
     var inEl = document.getElementById('modal_internal_number');

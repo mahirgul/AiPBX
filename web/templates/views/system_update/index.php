@@ -201,29 +201,29 @@ if (!isset($suTabs[$activeSuTab])) {
 
 <script>
 window.SYSTEM_UPDATE_PAGE = {
-    running: <?php echo json_encode($state === 'running'); ?>,
-    apt_running: <?php echo json_encode($aptState === 'running'); ?>,
-    auto_running: <?php echo json_encode($autoState === 'running'); ?>,
-    restart: <?php echo json_encode($restart); ?>,
+    running: <?php echo jsValue($state === 'running'); ?>,
+    apt_running: <?php echo jsValue($aptState === 'running'); ?>,
+    auto_running: <?php echo jsValue($autoState === 'running'); ?>,
+    restart: <?php echo jsValue($restart); ?>,
     text: {
-    running: <?php echo json_encode(t('system_update.state_running')); ?>,
-    done: <?php echo json_encode(t('system_update.state_done')); ?>,
-    failed: <?php echo json_encode(t('system_update.state_failed')); ?>,
-    rolled_back: <?php echo json_encode(t('system_update.state_rolled_back')); ?>,
-    deferred: <?php echo json_encode(t('system_update.auto_state_deferred')); ?>,
-    confirm: <?php echo json_encode(t('system_update.confirm')); ?>,
-    confirm_no_restart: <?php echo json_encode(t('system_update.confirm_no_restart')); ?>,
-    confirm_end_calls: <?php echo json_encode(t('system_update.confirm_end_calls')); ?>,
-    confirm_apt: <?php echo json_encode(t('system_update.confirm_apt')); ?>,
-    apt_started: <?php echo json_encode(t('system_update.apt_started')); ?>,
-    confirm_auto_run: <?php echo json_encode(t('system_update.auto_confirm_run')); ?>,
-    auto_started: <?php echo json_encode(t('system_update.auto_started')); ?>,
-    policy_saved: <?php echo json_encode(t('system_update.auto_policy_saved')); ?>,
-    policy_invalid: <?php echo json_encode(t('system_update.auto_policy_invalid')); ?>,
-    restart_yes: <?php echo json_encode(t('system_update.restart_yes')); ?>,
-    restart_no: <?php echo json_encode(t('system_update.restart_no')); ?>,
-    up_to_date: <?php echo json_encode(t('system_update.up_to_date')); ?>,
-    unreachable: <?php echo json_encode(t('system_update.unreachable')); ?>
+    running: <?php echo jsValue(t('system_update.state_running')); ?>,
+    done: <?php echo jsValue(t('system_update.state_done')); ?>,
+    failed: <?php echo jsValue(t('system_update.state_failed')); ?>,
+    rolled_back: <?php echo jsValue(t('system_update.state_rolled_back')); ?>,
+    deferred: <?php echo jsValue(t('system_update.auto_state_deferred')); ?>,
+    confirm: <?php echo jsValue(t('system_update.confirm')); ?>,
+    confirm_no_restart: <?php echo jsValue(t('system_update.confirm_no_restart')); ?>,
+    confirm_end_calls: <?php echo jsValue(t('system_update.confirm_end_calls')); ?>,
+    confirm_apt: <?php echo jsValue(t('system_update.confirm_apt')); ?>,
+    apt_started: <?php echo jsValue(t('system_update.apt_started')); ?>,
+    confirm_auto_run: <?php echo jsValue(t('system_update.auto_confirm_run')); ?>,
+    auto_started: <?php echo jsValue(t('system_update.auto_started')); ?>,
+    policy_saved: <?php echo jsValue(t('system_update.auto_policy_saved')); ?>,
+    policy_invalid: <?php echo jsValue(t('system_update.auto_policy_invalid')); ?>,
+    restart_yes: <?php echo jsValue(t('system_update.restart_yes')); ?>,
+    restart_no: <?php echo jsValue(t('system_update.restart_no')); ?>,
+    up_to_date: <?php echo jsValue(t('system_update.up_to_date')); ?>,
+    unreachable: <?php echo jsValue(t('system_update.unreachable')); ?>
     }
 };
 </script>

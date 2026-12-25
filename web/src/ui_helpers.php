@@ -144,7 +144,8 @@ function uiPageHeaderOpen(string $icon, string $title, string $help = ''): strin
 
 /** The "Experimental" mark of a feature that still changes (sidebar entry, page title). */
 function uiExperimentalBadge(): string {
-    return '<span class="badge badge-warning u-fs-10" title="' . htmlspecialchars(t('common.experimental_hint')) . '">'
+    $hint = htmlspecialchars(t('common.experimental_hint'), ENT_QUOTES);
+    return '<span class="badge badge-warning u-fs-10" data-tip="' . $hint . '" data-tip-tap="1" aria-label="' . $hint . '">'
         . htmlspecialchars(t('common.experimental')) . '</span>';
 }
 
@@ -198,7 +199,7 @@ function uiPageHeader(string $icon, string $title, string $help = ''): string {
 /** The round "?" that opens a help box. */
 function uiHelpButton(string $boxId): string {
     $label = htmlspecialchars(t('common.module_guide'), ENT_QUOTES);
-    return '<button type="button" class="btn-help" onclick="toggleModuleHelp(\'' . htmlspecialchars($boxId, ENT_QUOTES) . '\')" title="'
+    return '<button type="button" class="btn-help" onclick="toggleModuleHelp(' . jsArg($boxId) . ')" data-tip="'
         . $label . '" aria-label="' . $label . '"><i class="fas fa-question-circle" aria-hidden="true"></i></button>';
 }
 
@@ -262,13 +263,15 @@ function uiSaveButton($title = null, $extra_attr = '', $icon = 'fa-save') {
     if (!hasModulePermission($module, 'edit')) {
         return '';
     }
-    return '<button type="submit" class="btn btn-primary" title="' . htmlspecialchars($title, ENT_QUOTES) . '" ' . $extra_attr . '><i class="fas ' . htmlspecialchars($icon, ENT_QUOTES) . '"></i><span class="btn-label">' . htmlspecialchars($title, ENT_QUOTES) . '</span></button>';
+    $safe = htmlspecialchars($title, ENT_QUOTES);
+    return '<button type="submit" class="btn btn-primary" data-tip="' . $safe . '" aria-label="' . $safe . '" ' . $extra_attr . '><i class="fas ' . htmlspecialchars($icon, ENT_QUOTES) . '" aria-hidden="true"></i><span class="btn-label">' . $safe . '</span></button>';
 }
 
 function uiCancelButton($onclick = '', $title = null) {
     $title = $title ?? t('common.cancel');
     $click_attr = !empty($onclick) ? 'onclick="' . htmlspecialchars($onclick, ENT_QUOTES) . '"' : '';
-    return '<button type="button" class="btn btn-secondary" ' . $click_attr . ' title="' . htmlspecialchars($title, ENT_QUOTES) . '"><i class="fas fa-times"></i><span class="btn-label">' . htmlspecialchars($title, ENT_QUOTES) . '</span></button>';
+    $safe = htmlspecialchars($title, ENT_QUOTES);
+    return '<button type="button" class="btn btn-secondary" ' . $click_attr . ' data-tip="' . $safe . '" aria-label="' . $safe . '"><i class="fas fa-times" aria-hidden="true"></i><span class="btn-label">' . $safe . '</span></button>';
 }
 
 function uiModalFooter($close_fn = '', $save_title = null, $save_attr = '', $save_icon = 'fa-save', ?string $customActionsHtml = null) {
@@ -333,12 +336,13 @@ function uiDeleteForm($id, $idFieldName, $deleteField, $confirmMessage = null, $
     $formAttr = ($formStyle === '' || $formStyle === 'display:inline;')
         ? 'class="u-inline"'
         : 'style="' . htmlspecialchars($formStyle) . '"';
+    $safeTitle = htmlspecialchars($title, ENT_QUOTES);
     return '<form method="POST" autocomplete="off" ' . $formAttr . ' onsubmit="return confirm(' . jsArg($confirmMessage) . ');">'
         . '<input type="hidden" name="csrf_token" value="' . getCSRFToken() . '">'
         . '<input type="hidden" name="' . htmlspecialchars($deleteField) . '" value="1">'
         . '<input type="hidden" name="' . htmlspecialchars($idFieldName) . '" value="' . htmlspecialchars($id) . '">'
         . $extraHtml
-        . '<button type="submit" class="btn btn-danger btn-sm" title="' . htmlspecialchars($title, ENT_QUOTES) . '" aria-label="' . htmlspecialchars($title, ENT_QUOTES) . '"><i class="fas ' . htmlspecialchars($icon) . '" aria-hidden="true"></i></button>'
+        . '<button type="submit" class="btn btn-danger btn-sm" data-tip="' . $safeTitle . '" aria-label="' . $safeTitle . '"><i class="fas ' . htmlspecialchars($icon) . '" aria-hidden="true"></i></button>'
         . '</form>';
 }
 
@@ -358,21 +362,21 @@ function uiEditButton(array $row, $editJsFn, $title = null, $icon = 'fa-edit', $
     }
     $safeFn = preg_replace('/[^a-zA-Z0-9_$.]/', '', (string) $editJsFn);
     $label = htmlspecialchars($title, ENT_QUOTES);
-    return '<button class="btn ' . htmlspecialchars($btnClass) . ' btn-sm" onclick=\'' . $safeFn . '(' . jsArg($row) . ')\' title="' . $label . '" aria-label="' . $label . '"><i class="fas ' . htmlspecialchars($icon) . '" aria-hidden="true"></i></button>';
+    return '<button type="button" class="btn ' . htmlspecialchars($btnClass) . ' btn-sm" onclick=\'' . $safeFn . '(' . jsArg($row) . ')\' data-tip="' . $label . '" aria-label="' . $label . '"><i class="fas ' . htmlspecialchars($icon) . '" aria-hidden="true"></i></button>';
 }
 
 /**
- * Composes uiEditButton() + uiDeleteForm() into the standard .table-actions-cell wrapper — the
- * common case where a row's actions are exactly "edit" + "delete". Set $showDelete = false for rows
- * where deletion is conditionally disabled (e.g. end_call.php's built-in hangup/busy/congestion).
+ * Composes optional $prefixHtml (e.g. uiStatusToggleForm() / copy button) + uiEditButton() + uiDeleteForm()
+ * into a single canonical .table-actions-cell wrapper. Set $showDelete = false for rows where deletion is
+ * conditionally disabled (e.g. end_call.php's built-in hangup/busy/congestion).
  */
-function uiRowActions(array $row, $editJsFn, $idFieldName, $deleteField, $confirmMessage = null, $deleteTitle = null, $deleteIcon = 'fa-trash-alt', $editTitle = null, $editIcon = 'fa-edit', array $extraHidden = [], $showDelete = true, $editBtnClass = 'btn-secondary') {
+function uiRowActions(array $row, $editJsFn, $idFieldName, $deleteField, $confirmMessage = null, $deleteTitle = null, $deleteIcon = 'fa-trash-alt', $editTitle = null, $editIcon = 'fa-edit', array $extraHidden = [], $showDelete = true, $editBtnClass = 'btn-secondary', string $prefixHtml = '') {
     $module = getModuleKeyForPage();
     if (!hasModulePermission($module, 'delete')) {
         $showDelete = false;
     }
     $id = $row['id'] ?? '';
-    $html = '<div class="table-actions-cell">' . uiEditButton($row, $editJsFn, $editTitle, $editIcon, $editBtnClass);
+    $html = '<div class="table-actions-cell">' . $prefixHtml . uiEditButton($row, $editJsFn, $editTitle, $editIcon, $editBtnClass);
     if ($showDelete) {
         $html .= uiDeleteForm($id, $idFieldName, $deleteField, $confirmMessage, $deleteTitle, $deleteIcon, $extraHidden);
     }

@@ -239,11 +239,11 @@ $tabs = [
 
 <script>
 window.TTS = {
-    csrf: <?php echo json_encode($csrf_token); ?>,
-    lang: <?php echo json_encode(getUserLanguage()); ?>,
-    templates: <?php echo json_encode($prompt_templates, JSON_UNESCAPED_UNICODE); ?>,
-    musicPresets: <?php echo json_encode($music_presets, JSON_UNESCAPED_UNICODE); ?>,
-    text: <?php echo json_encode([
+    csrf: <?php echo jsValue($csrf_token); ?>,
+    lang: <?php echo jsValue(getUserLanguage()); ?>,
+    templates: <?php echo jsValue($prompt_templates); ?>,
+    musicPresets: <?php echo jsValue($music_presets); ?>,
+    text: <?php echo jsValue([
         'all_voices' => t('ai_tts.multilingual'),
         'loading' => t('ai_tts.loading_voices'),
         'working' => t('ai_tts.working'),

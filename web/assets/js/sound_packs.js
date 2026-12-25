@@ -46,8 +46,9 @@ function spRender(d) {
                 ? '<span class="badge badge-success" title="SHA1">' + spEsc(P.text.verified) + '</span>'
                 : '<span class="badge badge-warning">' + spEsc(P.text.unverified) + '</span>';
             const removeBtn = P.can_edit
-                ? '<button type="button" class="btn btn-secondary btn-sm" ' + (running ? 'disabled ' : '')
-                    + 'onclick="spRemove(\'' + spEsc(p.kind) + '\',\'' + spEsc(p.lang) + '\',\'' + spEsc(p.format) + '\')" title="' + spEsc(P.text.remove) + '">'
+                ? '<button type="button" class="btn btn-danger btn-icon btn-compact-icon" ' + (running ? 'disabled ' : '')
+                    + 'data-sp-remove="1" data-kind="' + spEsc(p.kind) + '" data-lang="' + spEsc(p.lang) + '" data-format="' + spEsc(p.format) + '" '
+                    + 'data-tip="' + spEsc(P.text.remove) + '" aria-label="' + spEsc(P.text.remove) + '">'
                     + '<i class="fas fa-trash-alt"></i></button>'
                 : '';
             return '<tr>'
@@ -124,7 +125,19 @@ function spRemove(kind, lang, format) {
 
 (function spInit() {
     const P = spPage();
-    if (!P || !document.getElementById('sp-installed')) return;
+    const tbody = document.getElementById('sp-installed');
+    if (!P || !tbody) return;
+    if (!tbody.dataset.spBound) {
+        tbody.dataset.spBound = '1';
+        tbody.addEventListener('click', function (e) {
+            const btn = e.target.closest ? e.target.closest('button[data-sp-remove="1"]') : null;
+            if (!btn || btn.disabled) return;
+            spRemove(btn.dataset.kind || '', btn.dataset.lang || '', btn.dataset.format || '');
+        });
+    }
+    if (typeof window.registerSpaCleanup === 'function') {
+        window.registerSpaCleanup(spStopPoll);
+    }
     spFillLanguages();
     spRender({ installed: P.installed, status: P.status, log: P.log });
 })();

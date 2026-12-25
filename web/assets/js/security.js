@@ -1,7 +1,7 @@
 /* Page script of templates/views/security/index.php */
 
-var CSRF_TOKEN = window.SECURITY_PAGE.csrf;
-var RECOVERY_CODES = window.SECURITY_PAGE.recoveryCodes;
+var CSRF_TOKEN = (window.SECURITY_PAGE && window.SECURITY_PAGE.csrf) || window.CSRF_TOKEN || '';
+var RECOVERY_CODES = (window.SECURITY_PAGE && window.SECURITY_PAGE.recoveryCodes) || [];
 
 function copySecretKey() {
     const text = document.getElementById('manual_secret_key').innerText.trim();
@@ -21,12 +21,14 @@ function downloadRecoveryCodes() {
                   + __('js.sec.codes_once') + ":\n\n"
                   + RECOVERY_CODES.map((c, i) => (i + 1) + ". " + c).join("\n") + "\n";
     const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+    const objectUrl = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
+    a.href = objectUrl;
     a.download = "aipbx-recovery-codes.txt";
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 10000);
 }
 
 function openDisable2faModal() {

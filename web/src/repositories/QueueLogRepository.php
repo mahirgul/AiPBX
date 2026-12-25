@@ -192,7 +192,7 @@ class QueueLogRepository extends BaseRepository
         $totalCalls = (int)$countStmt->fetchColumn();
 
         // Statistics (over all rows in the filtered range)
-        $stats = static::calculateStats($startTs, $endTs, $eventFilter, $agentFilter, $searchQuery);
+        $stats = self::calculateStats($startTs, $endTs, $eventFilter, $agentFilter, $searchQuery);
 
         if ($totalCalls === 0) {
             return array_merge(['view_mode' => 'grouped', 'logs' => [], 'total' => 0], $stats);
@@ -440,7 +440,7 @@ class QueueLogRepository extends BaseRepository
         $countStmt->execute($params);
         $totalRaw = (int)$countStmt->fetchColumn();
 
-        $stats = static::calculateStats($startTs, $endTs, $eventFilter, $agentFilter, $searchQuery);
+        $stats = self::calculateStats($startTs, $endTs, $eventFilter, $agentFilter, $searchQuery);
 
         if ($totalRaw === 0) {
             return array_merge(['view_mode' => 'raw', 'logs' => [], 'total' => 0], $stats);

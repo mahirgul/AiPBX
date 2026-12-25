@@ -1,6 +1,6 @@
 /* Page script of templates/views/backup/index.php */
 
-var BK = window.BACKUP_PAGE;
+var BK = window.BACKUP_PAGE || { text: {} };
 var bkTimer = null;
 var bkRestoreName = '';
 var bkToken = '';
@@ -65,6 +65,10 @@ function bkShowState(state, step) {
 }
 
 function bkRefresh() {
+    if (!document.getElementById('bk-rows') && !bkToken) {
+        bkStopPoll();
+        return Promise.resolve();
+    }
     // A restore restarts Apache and replaces the database: a failed request is normal then.
     if (bkToken) {
         return fetch('/api/restore_status.php', { headers: { 'X-Restore-Token': bkToken }, cache: 'no-store' })
@@ -247,7 +251,22 @@ if (bkKeygenBtn) {
 }
 
 function bkDownload(name) {
-    window.location.href = '/api/backup.php?action=download&name=' + encodeURIComponent(name) + '&csrf_token=' + encodeURIComponent(bkCsrf());
+    // Submit via POST so CSRF_TOKEN never appears in URLs, browser history, or access logs.
+    var form = document.createElement('form');
+    form.method = 'POST';
+    form.action = '/api/backup.php';
+    form.setAttribute('data-no-spa', 'true');
+    form.style.display = 'none';
+    [['action', 'download'], ['name', String(name || '')], ['csrf_token', bkCsrf()]].forEach(function (pair) {
+        var inp = document.createElement('input');
+        inp.type = 'hidden';
+        inp.name = pair[0];
+        inp.value = pair[1];
+        form.appendChild(inp);
+    });
+    document.body.appendChild(form);
+    form.submit();
+    form.remove();
 }
 
 function bkDelete(name) {
@@ -341,7 +360,8 @@ function bkUpload() {
 
 (function () {
     var rows = document.getElementById('bk-rows');
-    if (rows) {
+    if (rows && rows.dataset.bkBound !== '1') {
+        rows.dataset.bkBound = '1';
         rows.addEventListener('click', function (e) {
             var btn = e.target.closest ? e.target.closest('button[data-act]') : null;
             if (!btn) return;
@@ -351,5 +371,8 @@ function bkUpload() {
             if (btn.getAttribute('data-act') === 'delete') bkDelete(name);
         });
     }
-    if (BK.running || BK.creating || BK.pulling) bkPoll();
+    if (typeof window.registerSpaCleanup === 'function') {
+        window.registerSpaCleanup(bkStopPoll);
+    }
+    if (BK && (BK.running || BK.creating || BK.pulling)) bkPoll();
 })();

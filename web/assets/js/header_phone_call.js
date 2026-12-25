@@ -162,7 +162,16 @@ function headerPhoneMakeCall(withVideo) {
     }
 
     if (headerJsSipUA && headerSipRegistered) {
-        const targetUri = "sip:" + target + "@" + window.location.hostname;
+        const sipTarget = String(target).replace(/[\r\n<>@"';\s]/g, "");
+        if (!sipTarget) {
+            headerCallInProgress = false;
+            if (window.notify) window.notify.warning(__('js.phone.enter_number'));
+            return;
+        }
+        if (typeof ensureFreshHeaderPhoneTurn === "function") {
+            ensureFreshHeaderPhoneTurn();
+        }
+        const targetUri = "sip:" + sipTarget + "@" + window.location.hostname;
         updateHeaderPhoneStatus("calling", "var(--warning)");
         if (typeof applySavedSpeakerDevice === "function") applySavedSpeakerDevice();
         if (typeof logActivePhoneAudioDevices === "function") logActivePhoneAudioDevices("outgoing-call-before");

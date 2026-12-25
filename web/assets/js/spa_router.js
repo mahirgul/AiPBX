@@ -22,6 +22,52 @@
     // still be the "latest request", otherwise it is silently dropped.
     let requestSeq = 0;
     let lastPathAndSearch = (window.location.pathname || '') + (window.location.search || '');
+    const spaCleanups = new Set();
+
+    window.registerSpaCleanup = function(fn) {
+        if (typeof fn !== 'function') return function() {};
+        spaCleanups.add(fn);
+        return function() { spaCleanups.delete(fn); };
+    };
+
+    function runSpaCleanups(nextUrl) {
+        const list = Array.from(spaCleanups);
+        spaCleanups.clear();
+        list.forEach(fn => {
+            try { fn(nextUrl); } catch (e) { console.warn('[SPA Router] Cleanup error:', e); }
+        });
+        try {
+            if (typeof document.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+                document.dispatchEvent(new CustomEvent('spa:beforeNavigate', { detail: { url: nextUrl } }));
+            }
+        } catch (_) {}
+    }
+
+    function currentOrigin() {
+        if (window.location && window.location.origin && window.location.origin !== 'null') {
+            return window.location.origin;
+        }
+        try {
+            if (window.location && window.location.href) {
+                return new URL(window.location.href).origin;
+            }
+        } catch (_) {}
+        return '';
+    }
+
+    function isSameOriginNavUrl(url) {
+        if (typeof url !== 'string') return false;
+        const raw = url.trim();
+        if (!raw || /[\x00-\x1f\x7f\\]/.test(raw)) return false;
+        const orig = currentOrigin();
+        try {
+            const parsed = new URL(raw, orig || 'http://localhost');
+            if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+            return !orig || parsed.origin === orig;
+        } catch (_) {
+            return false;
+        }
+    }
 
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', initSPARouter);
@@ -60,6 +106,9 @@
     }
 
     function hardNavigateOrKeepCall(url) {
+        if (!isSameOriginNavUrl(url)) {
+            return false;
+        }
         if (hasActiveCall()) {
             if (window.notify && typeof window.notify.error === 'function') {
                 window.notify.error(typeof __ === 'function' ? __('js.common.connection_error') : 'Navigation failed while a call is active.');
@@ -237,7 +286,7 @@
             .then(data => {
                 if (data === null) return; // a file was downloaded
                 if (mySeq !== requestSeq) return; // a newer navigation has already started
-                renderSPAPage(data.html, data.url, true);
+                renderSPAPage(data.html, data.url, true, mySeq);
             })
             .catch(err => {
                 console.error('SPA Form Handling Error:', err);
@@ -288,6 +337,9 @@
     }
 
     function loadSPAPage(url, pushHistory) {
+        if (!isSameOriginNavUrl(url)) {
+            return;
+        }
         startProgress();
         const mySeq = ++requestSeq;
         let finalUrl = url;
@@ -306,13 +358,13 @@
             }
             // res.url is the FINAL url after redirects (e.g. an expired session
             // lands on /login?timeout=1), not the link that was clicked.
-            finalUrl = res.url || url;
+            finalUrl = (res.url && isSameOriginNavUrl(res.url)) ? res.url : url;
             return res.text();
         })
         .then(html => {
             if (html === null) return; // a file was downloaded, the page stays as it is
             if (mySeq !== requestSeq) return; // a newer navigation has already started
-            renderSPAPage(html, finalUrl, pushHistory);
+            renderSPAPage(html, finalUrl, pushHistory, mySeq);
         })
         .catch(err => {
             console.error('SPA Router Fetch Failure:', err);
@@ -322,10 +374,11 @@
         });
     }
 
-    function renderSPAPage(html, url, pushHistory) {
+    function renderSPAPage(html, url, pushHistory, mySeq) {
+        const seq = typeof mySeq === 'number' ? mySeq : requestSeq;
         const contentArea = document.querySelector('.content-area');
         if (!contentArea) {
-            window.location.href = url;
+            hardNavigateOrKeepCall(url);
             return;
         }
 
@@ -342,11 +395,11 @@
         // Extract inner page content. Pages without .content-area (login after a
         // session timeout, 2FA, password reset, 404) are not app pages: leave the
         // SPA with a full navigation to the final URL instead of injecting them
-        // into the app shell.
+        // into the app shell (preserving active calls when possible).
         const newContent = doc.querySelector('.content-area');
         if (!newContent) {
             completeProgress();
-            window.location.href = url;
+            hardNavigateOrKeepCall(url);
             return;
         }
         
@@ -359,18 +412,12 @@
         }
 
         // Atomic DOM Swap
-        // NOTE: writing innerHTML + updating the sidebar + injecting scripts
-        // all used to happen in the SAME requestAnimationFrame callback — on
-        // big pages this blocked the main thread for 400ms+, with the browser
-        // warning "Violation: 'requestAnimationFrame' handler took Xms" (a
-        // short "stutter"). Now only the visual work (innerHTML, scroll,
-        // progress bar) happens in this frame; the less urgent work (sidebar
-        // active link, script injection) runs AFTER the browser has painted it
-        // (on the next tick).
         requestAnimationFrame(() => {
+            if (seq !== requestSeq) return;
+            runSpaCleanups(url);
             contentArea.innerHTML = newContent.innerHTML;
 
-            if (pushHistory) {
+            if (pushHistory && isSameOriginNavUrl(url)) {
                 window.history.pushState({ url: url }, '', url);
             }
             try {
@@ -402,6 +449,7 @@
             window.scrollTo({ top: 0, behavior: 'instant' });
 
             setTimeout(() => {
+                if (seq !== requestSeq) return;
                 updateActiveSidebarNav(url);
                 updatePendingSyncBadge(pageData);
                 // The user's own extension changed and was applied: the web phone moves to it.
@@ -415,13 +463,9 @@
                     refreshSidebarMenu(url);
                 }
 
-                // The <script src> tags injected by executePageScripts() load
-                // ASYNCHRONOUSLY in the browser — firing spa:pageLoaded right
-                // here missed the event before the page script (e.g.
-                // agent_ui.js) had loaded and registered its listener (the page
-                // stayed stuck on "Loading..."). Now we wait for the load/error
-                // results.
+                // Wait for injected page scripts before firing spa:pageLoaded, dropping stale navigations.
                 executePageScripts(contentArea).then(() => {
+                    if (seq !== requestSeq) return;
                     document.dispatchEvent(new CustomEvent('spa:pageLoaded', { detail: { url: url } }));
                 });
             }, 0);
@@ -598,7 +642,10 @@
 
             if (src) {
                 const baseSrc = src.split('?')[0];
-                document.querySelectorAll(`script[src*="${baseSrc}"]`).forEach(s => s.remove());
+                const escSrc = (window.CSS && typeof window.CSS.escape === 'function')
+                    ? window.CSS.escape(baseSrc)
+                    : baseSrc.replace(/["\\]/g, '\\$&');
+                document.querySelectorAll(`script[src*="${escSrc}"]`).forEach(s => s.remove());
 
                 const newScript = document.createElement('script');
                 Array.from(oldScript.attributes).forEach(attr => {

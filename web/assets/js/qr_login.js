@@ -18,8 +18,8 @@ function closeQrLoginModal() {
         modal.style.display = "none";
         modal.classList.remove("active");
     }
-    if (_qrTimer) clearInterval(_qrTimer);
-    if (_qrPollInterval) clearInterval(_qrPollInterval);
+    if (_qrTimer) { clearInterval(_qrTimer); _qrTimer = null; }
+    if (_qrPollInterval) { clearInterval(_qrPollInterval); _qrPollInterval = null; }
 }
 
 function generateNewQrCode() {
@@ -51,11 +51,14 @@ function generateNewQrCode() {
     })
     .then(r => r.json())
     .then(data => {
-        if (data.success && data.qr_data_uri) {
+        const safeUri = (data && data.qr_data_uri && typeof window.safeDataImageUrl === "function")
+            ? window.safeDataImageUrl(data.qr_data_uri)
+            : "";
+        if (data.success && safeUri) {
             _qrToken = data.qr_token;
             if (spinner) spinner.style.display = "none";
             if (svgWrapper) {
-                svgWrapper.innerHTML = '<img src="' + escapeHtml(data.qr_data_uri) + '" alt="' + __('js.my_phone.qr_alt') + '" class="qr-login-image">';
+                svgWrapper.innerHTML = '<img src="' + escapeHtml(safeUri) + '" alt="' + escapeHtml(__('js.my_phone.qr_alt')) + '" class="qr-login-image">';
                 svgWrapper.style.display = "block";
             }
             _qrSecondsLeft = data.expires_in || 600;
@@ -77,6 +80,8 @@ function startQrCountdown() {
     function update() {
         if (_qrSecondsLeft <= 0) {
             clearInterval(_qrTimer);
+            _qrTimer = null;
+            if (_qrPollInterval) { clearInterval(_qrPollInterval); _qrPollInterval = null; }
             if (el) el.textContent = __('js.my_phone.expired');
             const svgWrapper = document.getElementById("qrSvgWrapper");
             if (svgWrapper) svgWrapper.style.opacity = "0.25";
@@ -100,7 +105,9 @@ function startQrPolling() {
         .then(res => {
             if (res.success && res.data && res.data.used) {
                 clearInterval(_qrPollInterval);
+                _qrPollInterval = null;
                 clearInterval(_qrTimer);
+                _qrTimer = null;
                 const alertEl = document.getElementById("qrSuccessAlert");
                 const devEl = document.getElementById("qrPairedDevice");
                 if (devEl) devEl.textContent = res.data.device_name || __('js.my_phone.mobile_device');

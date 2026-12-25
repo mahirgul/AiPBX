@@ -10,7 +10,6 @@ function fmtPct(v) {
     return String(window.CC_BOARD_PCT_FMT || '%s%%').replace('%%', '\u0000').replace('%s', txt).replace('\u0000', '%');
 }
 var boardState;
-var boardVisibilityBound = false;
 var ccBoardLayout = null;
 var BOARD_PAGE_SIZE = 10;
 var boardCache = { waiting: [], agents: [], qa: [], queueFilter: 'ALL' };
@@ -398,11 +397,17 @@ function initUnifiedBoardPage() {
     const state = {root, failures: 0, loading: false, queued: false, timer: null, filter: '', historyAt: 0};
     boardState = state;
     state.live = UIHelper.watchCcLive(root, loadAllBoardData);
+    if (typeof window.registerSpaCleanup === 'function') {
+        window.registerSpaCleanup(() => {
+            clearTimeout(state.timer);
+            state.timer = null;
+        });
+    }
 
     loadAllBoardData();
 
-    if (!boardVisibilityBound) {
-        boardVisibilityBound = true;
+    if (!window._ccBoardVisibilityBound) {
+        window._ccBoardVisibilityBound = true;
         // Back in front: show the current state at once instead of waiting for the slow turn of a hidden tab.
         document.addEventListener('visibilitychange', () => {
             if (!document.hidden) loadAllBoardData();

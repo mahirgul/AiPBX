@@ -40,7 +40,13 @@ window.AiPBXIce = {
 	// it or the new gathering is done (4 s at most).
 	restart(session) {
 		const pc = session && session.connection;
-		if (!pc || !session.isEstablished || !session.isEstablished()) return false;
+		if (!pc || pc.signalingState === "closed" || !session.isEstablished || !session.isEstablished()) return false;
+		// Refresh ICE servers on the PeerConnection before ICE restart so updated TURN credentials take effect.
+		if (typeof pc.setConfiguration === "function" && Array.isArray(window.HEADER_PHONE_ICE_SERVERS) && window.HEADER_PHONE_ICE_SERVERS.length > 0) {
+			try {
+				pc.setConfiguration({ iceServers: window.HEADER_PHONE_ICE_SERVERS });
+			} catch (e) {}
+		}
 		const orig = pc.setLocalDescription;
 		let sawGathering = false;
 		const onState = () => {
@@ -59,6 +65,10 @@ window.AiPBXIce = {
 					new Promise((resolve) => {
 						const t0 = Date.now();
 						(function poll() {
+							if (pc.signalingState === "closed" || pc.connectionState === "closed") {
+								cleanup();
+								return resolve();
+							}
 							const sdp = (pc.localDescription && pc.localDescription.sdp) || "";
 							if (/ typ relay /.test(sdp) || (sawGathering && pc.iceGatheringState === "complete") || Date.now() - t0 > 4000) {
 								cleanup();
@@ -90,8 +100,11 @@ window.AiPBXIce = {
 	watchNetwork(getSession, getUA) {
 		let pending = false;
 		const restart = (why) => {
-			const s = getSession();
-			if (!s || !s.isEstablished || !s.isEstablished()) {
+			const raw = getSession();
+			const list = (Array.isArray(raw) ? raw : [raw]).filter(
+				(s) => s && s.isEstablished && s.isEstablished()
+			);
+			if (!list.length) {
 				pending = false;
 				return;
 			}
@@ -101,7 +114,9 @@ window.AiPBXIce = {
 				return;
 			}
 			pending = false;
-			if (window.AiPBXIce.restart(s)) console.info("ICE restart:", why);
+			list.forEach((s) => {
+				if (window.AiPBXIce.restart(s)) console.info("ICE restart:", why);
+			});
 		};
 		window.addEventListener("online", () => restart("back online"));
 		if (navigator.connection && navigator.connection.addEventListener) {

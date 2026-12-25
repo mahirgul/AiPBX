@@ -151,8 +151,8 @@ $brand_html = ob_get_clean();
     </div>
 
     <div class="footer-toast-container" id="footer-toast-container"></div>
-    <script src="/assets/js/theme.js"></script>
-    <script src="/assets/js/footer_notify.js"></script>
+    <script src="<?php echo asset('/assets/js/theme.js'); ?>"></script>
+    <script src="<?php echo asset('/assets/js/footer_notify.js'); ?>"></script>
 
 <script src="<?php echo asset('/assets/js/login.js'); ?>"></script>
 
@@ -160,7 +160,7 @@ $brand_html = ob_get_clean();
     <script>
         document.addEventListener('DOMContentLoaded', function() {
             if (window.notify) {
-                window.notify.error(<?php echo json_encode($error); ?>);
+                window.notify.error(<?php echo jsValue($error); ?>);
             }
         });
     </script>

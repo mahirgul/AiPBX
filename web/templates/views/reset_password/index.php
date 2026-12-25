@@ -47,5 +47,5 @@
     </div>
 
     <div class="footer-toast-container" id="footer-toast-container"></div>
-    <script src="/assets/js/theme.js"></script>
-    <script src="/assets/js/footer_notify.js"></script>
+    <script src="<?php echo asset('/assets/js/theme.js'); ?>"></script>
+    <script src="<?php echo asset('/assets/js/footer_notify.js'); ?>"></script>

@@ -343,27 +343,50 @@ function savePhoneRingVolume(val) {
     if (lbl) lbl.textContent = pct + "%";
 }
 
+let _activeTestAudio = null;
+let _activeTestAudioTimer = null;
+
+function stopActiveTestAudio() {
+    clearTimeout(_activeTestAudioTimer);
+    _activeTestAudioTimer = null;
+    if (_activeTestAudio) {
+        try {
+            _activeTestAudio.pause();
+            _activeTestAudio.currentTime = 0;
+        } catch (e) {}
+        _activeTestAudio = null;
+    }
+}
+
 function testPhoneSpeaker() {
+    stopActiveTestAudio();
     const spkSelect = document.getElementById("phone_speaker_select") || document.getElementById("my_phone_speaker_select");
     const savedId = (spkSelect && spkSelect.value) ? spkSelect.value : (localStorage.getItem("phone_speaker_device_id") || "default");
     const testAudio = new Audio(window.WEBRTC_RING_OUTGOING_URL || "/assets/sounds/ring1.mp3");
+    _activeTestAudio = testAudio;
     const saved = parseFloat(localStorage.getItem("phone_ring_volume"));
     testAudio.volume = isNaN(saved) ? 1 : Math.min(1, Math.max(0, saved));
     setAudioSink(testAudio, savedId, "test speaker").then(() => {
+        if (_activeTestAudio !== testAudio) return;
         testAudio.play().catch(() => {});
     });
 }
 
 function testPhoneRinger() {
+    stopActiveTestAudio();
     const ringerSelect = document.getElementById("phone_ringer_select") || document.getElementById("my_phone_ringer_select");
     const selected = ringerSelect ? ringerSelect.value : (localStorage.getItem("phone_ringer_device_id") || "");
     const deviceId = selected ? selected : (localStorage.getItem("phone_speaker_device_id") || "default");
     const testAudio = new Audio(window.WEBRTC_RING_INCOMING_URL || "/assets/sounds/ringtone.mp3");
+    _activeTestAudio = testAudio;
     const saved = parseFloat(localStorage.getItem("phone_ring_volume"));
     testAudio.volume = isNaN(saved) ? 1 : Math.min(1, Math.max(0, saved));
     setAudioSink(testAudio, deviceId, "test ringer").then(() => {
+        if (_activeTestAudio !== testAudio) return;
         testAudio.play().catch(() => {});
-        setTimeout(() => { try { testAudio.pause(); } catch (e) {} }, 4000);
+        _activeTestAudioTimer = setTimeout(() => {
+            if (_activeTestAudio === testAudio) stopActiveTestAudio();
+        }, 4000);
     });
 }
 

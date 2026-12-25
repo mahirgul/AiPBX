@@ -62,7 +62,29 @@ def load_db(code):
 
 
 def placeholders(v):
-    return sorted(re.sub(r'%\d+\$', '%', m) for m in re.findall(r'%(?:\d+\$)?[sd]', v))
+    clean = v.replace('%%', '')
+    return sorted(re.sub(r'%\d+\$', '%', m) for m in re.findall(r'%(?:\d+\$)?(?:\.\d+)?[bcdeEfFgGhHosuxX]', clean))
+
+
+def brace_vars(v):
+    return sorted(re.findall(r'\{[A-Za-z_][A-Za-z0-9_]*\}', v))
+
+
+def duplicate_keys_in_php(path):
+    """Detect duplicate top-level array keys in a lang/*.php file before PHP silently overwrites them."""
+    seen = {}
+    dups = []
+    with open(path, encoding='utf-8') as fh:
+        for lineno, line in enumerate(fh, 1):
+            m = re.match(r"^\s*'((?:\\'|[^'])+)'\s*=>", line)
+            if not m:
+                continue
+            key = m.group(1).replace("\\'", "'")
+            if key in seen:
+                dups.append((key, seen[key], lineno))
+            else:
+                seen[key] = lineno
+    return dups
 
 
 class _HtmlSigParser(HTMLParser):
@@ -133,18 +155,41 @@ def check(en, codes, strict=False):
     progress. strict counts it as one.
     """
     en_map = dict(en)
+    problems = 0
+
+    # Validate English source file itself for duplicate keys and unsafe HTML attributes/schemes.
+    en_path = os.path.join(WEB, 'lang', 'en.php')
+    en_errors = []
+    for dup_key, first_ln, second_ln in duplicate_keys_in_php(en_path):
+        en_errors.append(f'{dup_key}: duplicate key in en.php (lines {first_ln} and {second_ln})')
+    for key, val in en_map.items():
+        if not isinstance(val, str):
+            en_errors.append(f'{key}: not a text')
+            continue
+        _, en_unsafe = _parse_html(val)
+        if en_unsafe:
+            en_errors.append(f'{key}: ' + '; '.join(en_unsafe))
+    if en_errors:
+        print(f'en: {len(en_map)} strings, {len(en_errors)} problem(s)')
+        for e in en_errors:
+            print('  ' + e)
+        problems += len(en_errors)
+
     if not codes:
         codes = sorted(f[:-4] for f in os.listdir(os.path.join(WEB, 'lang')) if f.endswith('.php') and f != 'en.php')
-    problems = 0
     for code in codes:
+        lang_path = os.path.join(WEB, 'lang', f'{code}.php')
         try:
             code = valid_code(code)
-            db = _load_php_array(os.path.join(WEB, 'lang', f'{code}.php'))
+            lang_path = os.path.join(WEB, 'lang', f'{code}.php')
+            db = _load_php_array(lang_path)
         except Exception as exc:
             print(f'{code}: lang/{code}.php does not return an array of texts {str(exc)[:200]}')
             problems += 1
             continue
         errors = []
+        for dup_key, first_ln, second_ln in duplicate_keys_in_php(lang_path):
+            errors.append(f'{dup_key}: duplicate key (lines {first_ln} and {second_ln})')
         for key, val in db.items():
             if key not in en_map:
                 errors.append(f'{key}: not in en.php')
@@ -152,6 +197,8 @@ def check(en, codes, strict=False):
                 errors.append(f'{key}: not a text')
             elif placeholders(val) != placeholders(en_map[key]):
                 errors.append(f'{key}: placeholders {placeholders(val)} != {placeholders(en_map[key])}')
+            elif (key.startswith('mailtpl.') or key == 'dynamic_routing.say_tpl_hint') and brace_vars(val) != brace_vars(en_map[key]):
+                errors.append(f'{key}: template variables {brace_vars(val)} != {brace_vars(en_map[key])}')
             else:
                 h_err = html_problems(en_map[key], val)
                 if h_err:

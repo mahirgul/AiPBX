@@ -16,6 +16,7 @@
     "autoload": {
         "classmap": [
             "src/core/",
+            "src/db/",
             "src/controllers/",
             "src/repositories/",
             "src/services/"

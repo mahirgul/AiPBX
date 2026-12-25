@@ -339,7 +339,7 @@ $meetingConfig = [
         <div class="meeting-info">
             <span class="badge badge-room"><i class="fas fa-hashtag"></i> <?php echo htmlspecialchars($roomNumber); ?></span>
             <span class="badge <?php echo $videoMode === 'sfu' ? 'badge-sfu' : 'badge-talker'; ?>">
-                <i class="fas fa-satellite-dish"></i> <?php echo strtoupper($videoMode); ?>
+                <i class="fas fa-satellite-dish"></i> <?php echo h(strtoupper((string) $videoMode)); ?>
             </span>
             <span id="callTimer" class="badge badge-room hidden"><i class="far fa-clock"></i> 00:00</span>
         </div>
