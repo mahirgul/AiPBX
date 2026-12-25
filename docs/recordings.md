@@ -14,7 +14,7 @@ Recordings are written by Asterisk (MixMonitor) to `/var/spool/asterisk/monitor/
 The CDR stores the file path; the portal (CDR reports, *My Phone*, queue reports, mobile apps) plays and
 downloads recordings through it.
 
-> **Ubuntu 26.04 stock Asterisk note:** If recordings intermittently capture only one side of a call (even on non-transcoded G.711 calls), this is a known bug in Ubuntu 26.04's stock `asterisk` package (`2016_opus_plc.patch`, Ubuntu LP#2193661). See [Intermittent one-way audio on transcoded calls (Ubuntu 26.04 stock Asterisk)](extensions.md#intermittent-one-way-audio-on-transcoded-calls-ubuntu-2604-stock-asterisk) for root cause and jitter-buffer mitigation.
+> **Ubuntu 26.04 stock Asterisk note:** If recordings intermittently capture only one side of a call (even on non-transcoded G.711 calls), this is a known bug in Ubuntu 26.04's stock `asterisk` package (`2016_opus_plc.patch`, Ubuntu [LP#2053070](https://bugs.launchpad.net/ubuntu/+source/asterisk/+bug/2053070) / [LP#2193661](https://bugs.launchpad.net/ubuntu/+source/asterisk/+bug/2193661)). See [Intermittent one-way audio on transcoded calls (Ubuntu 26.04 stock Asterisk)](extensions.md#intermittent-one-way-audio-on-transcoded-calls-ubuntu-2604-stock-asterisk) for root cause and jitter-buffer mitigation.
 
 ## Automatic MP3 conversion
 
