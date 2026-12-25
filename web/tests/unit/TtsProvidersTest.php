@@ -4,6 +4,7 @@ use PHPUnit\Framework\TestCase;
 
 require_once dirname(__DIR__, 2) . '/src/secret_box.php';
 require_once dirname(__DIR__, 2) . '/src/services/tts/TtsProviders.php';
+require_once dirname(__DIR__, 2) . '/src/services/tts/OpenAiCompatTts.php';
 
 /**
  * Cloud TTS clients: the requests they build and how they read answers.
@@ -18,6 +19,7 @@ final class TtsProvidersTest extends TestCase
     protected function tearDown(): void
     {
         TtsHttp::$transport = null;
+        AiEndpointGuard::$resolver = null;
         SecretBox::useKey(null);
     }
 
@@ -221,5 +223,74 @@ final class TtsProvidersTest extends TestCase
 
         $this->expectException(TtsException::class);
         $e->generateMusic('Valid prompt', 30000, true, 'music_invalid');
+    }
+
+    public function testOpenAiCompatCustomEndpointModelVoiceAndKeylessLan(): void
+    {
+        // Public HTTPS endpoint with custom model, custom voice, and Bearer key
+        AiEndpointGuard::$resolver = static fn(string $host): array => ['93.184.216.34'];
+        $c = new OpenAiCompatTts([
+            'base_url' => 'https://tts.example.com/v1/',
+            'tts_model' => 'qwen3-tts-flash',
+            'tts_voice' => 'Cherry',
+            'api_key' => 'sk-compat-123',
+        ]);
+        $this->assertTrue($c->configured());
+        $voices = $c->voices();
+        $this->assertSame('Cherry', $voices[0]['id']);
+        $this->assertSame('Cherry', $voices[0]['name']);
+        $this->assertSame('*', $voices[0]['language']);
+        $this->assertContains('alloy', array_column($voices, 'id'));
+
+        $this->answer(200, 'ID3COMPAT', 'audio/mpeg');
+        $bytes = $c->synthesize('Hello custom gateway', 'Cherry', '*', 1.15);
+        $this->assertSame('ID3COMPAT', $bytes);
+        $this->assertSame('POST', $this->sent[0]['method']);
+        $this->assertSame('https://tts.example.com/v1/audio/speech', $this->sent[0]['url']);
+        $this->assertSame('Bearer sk-compat-123', $this->sent[0]['headers']['Authorization'] ?? null);
+        $payload = json_decode((string) $this->sent[0]['body'], true);
+        $this->assertSame([
+            'model' => 'qwen3-tts-flash',
+            'input' => 'Hello custom gateway',
+            'voice' => 'Cherry',
+            'response_format' => 'mp3',
+            'speed' => 1.15,
+        ], $payload);
+
+        // Keyless LAN endpoint (Kokoro-FastAPI / OpenedAI Speech / Speaches) omits Authorization header
+        $lan = new OpenAiCompatTts([
+            'base_url' => 'http://10.0.0.5:8880/v1',
+            'tts_model' => 'kokoro',
+            'tts_voice' => 'af_heart',
+        ]);
+        $this->assertTrue($lan->configured());
+        $this->answer(200, 'ID3LAN', 'audio/mpeg');
+        $this->assertSame('ID3LAN', $lan->synthesize('Local TTS', 'af_heart', '*', 1.0));
+        $this->assertSame('http://10.0.0.5:8880/v1/audio/speech', $this->sent[0]['url']);
+        $this->assertArrayNotHasKey('Authorization', $this->sent[0]['headers']);
+
+        // SSRF & cleartext public URLs are rejected
+        $this->assertFalse((new OpenAiCompatTts(['base_url' => 'http://169.254.169.254/latest/meta-data']))->configured());
+        $this->assertFalse((new OpenAiCompatTts(['base_url' => 'http://tts.example.com/v1']))->configured());
+        try {
+            (new OpenAiCompatTts(['base_url' => 'http://169.254.169.254/v1']))->synthesize('hi', 'alloy', '*', 1.0);
+            $this->fail('IMDS endpoint must be rejected');
+        } catch (TtsException) {
+            $this->addToAssertionCount(1);
+        }
+
+        // Invalid model / voice with whitespace rejected before network call
+        try {
+            $lan->synthesize('hi', "bad voice\r\n", '*', 1.0);
+            $this->fail('voice with whitespace must be rejected');
+        } catch (TtsException $e) {
+            $this->assertStringContainsString('invalid voice', $e->getMessage());
+        }
+        try {
+            (new OpenAiCompatTts(['base_url' => 'http://10.0.0.5:8880/v1', 'tts_model' => 'bad model!']))->synthesize('hi', 'alloy', '*', 1.0);
+            $this->fail('invalid model must be rejected');
+        } catch (TtsException $e) {
+            $this->assertStringContainsString('invalid model', $e->getMessage());
+        }
     }
 }

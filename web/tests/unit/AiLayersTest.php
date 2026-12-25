@@ -7,7 +7,7 @@ use PHPUnit\Framework\TestCase;
 require_once dirname(__DIR__, 2) . '/src/services/ai/CloudAiService.php';
 
 /**
- * Full Axiomatic Design layer & cycle guard for ALL 29 PHP AI and TTS service modules
+ * Full Axiomatic Design layer & cycle guard for ALL 30 PHP AI and TTS service modules
  * (`src/services/ai/*.php`, `src/services/*Ai*.php`, `src/services/tts/*.php`).
  *
  * Every module may only reference (via ::, new, extends, implements, instanceof, or require_once)
@@ -29,10 +29,11 @@ final class AiLayersTest extends TestCase
         'AiProviderCatalog' => 1,
         'LocalAiService' => 1,
         'AiAppDbLookup' => 1,
-        // L2: Account store, pure instruction/HTTP-tool parser, local TTS provider
+        // L2: Account store, pure instruction/HTTP-tool parser, local & OpenAI-compatible TTS providers
         'AiAccountStore' => 2,
         'AgentInstructions' => 2,
         'LocalTts' => 2,
+        'OpenAiCompatTts' => 2,
         // L3: Cloud provider HTTP client
         'AiProviderClient' => 3,
         // L4: Cloud AI facade
@@ -144,7 +145,7 @@ final class AiLayersTest extends TestCase
     public function testEveryAiAndTtsModuleIsRegisteredAndLowerTriangular(): void
     {
         $files = self::allModuleFiles();
-        $this->assertGreaterThanOrEqual(29, count($files));
+        $this->assertGreaterThanOrEqual(30, count($files));
         foreach ($files as $mod => $path) {
             $this->assertArrayHasKey($mod, self::LAYERS, "New AI/TTS module {$mod}.php must declare its architectural layer in AiLayersTest.php");
         }
