@@ -22,7 +22,6 @@
 require_once dirname(__DIR__, 2) . '/helpers.php';
 require_once dirname(__DIR__, 2) . '/secret_box.php';
 require_once dirname(__DIR__, 2) . '/audit_log.php';
-require_once dirname(__DIR__) . '/LocalAiService.php';
 require_once __DIR__ . '/AiLanguages.php';
 require_once __DIR__ . '/CloudAiException.php';
 require_once __DIR__ . '/AiProviderManifest.php';

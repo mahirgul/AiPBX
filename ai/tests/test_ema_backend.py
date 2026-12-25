@@ -7,12 +7,13 @@ import hashlib
 import sys
 import tempfile
 import unittest
+import urllib.request
 from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from aipbx_ai import ema  # noqa: E402
+from aipbx_ai import ema, hf  # noqa: E402
 
 
 class EmaBackendTest(unittest.TestCase):
@@ -32,12 +33,13 @@ class EmaBackendTest(unittest.TestCase):
             body = f"fake {name}".encode()
             (self.release / name).write_bytes(body)
             license_files[name] = hashlib.sha256(body).hexdigest()
-        self.orig = (ema.RELEASE, ema.FILES, ema.LICENSE_FILES)
+        self.orig = (ema.RELEASE, ema.FILES, ema.LICENSE_FILES, hf.open_github_download)
         ema.RELEASE, ema.FILES, ema.LICENSE_FILES = self.release.as_uri() + "/", files, license_files
+        hf.open_github_download = lambda url, timeout=30: urllib.request.urlopen(url, timeout=timeout)
         self.backend = ema.EmaLightningBackend(SimpleNamespace(id="ema-lightning", download_mb=1), self.data)
 
     def tearDown(self):
-        ema.RELEASE, ema.FILES, ema.LICENSE_FILES = self.orig
+        ema.RELEASE, ema.FILES, ema.LICENSE_FILES, hf.open_github_download = self.orig
         self.tmp.cleanup()
 
     def test_download_checks_and_installs(self):

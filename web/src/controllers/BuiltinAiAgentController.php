@@ -10,14 +10,17 @@ final class BuiltinAiAgentController extends BaseController
     {
         static::requireRole('admin');
         if (isset($_GET['diag'])) {                               // one call's report for a support request
+            session_write_close();
             $uuid = strtolower((string) $_GET['diag']);
-            $entry = preg_match('/^[0-9a-f-]{36}$/', $uuid)
+            $entry = preg_match('/^[0-9a-f-]{36}$/D', $uuid)
                 ? current(array_filter(LocalAiService::callLog(100), static fn ($c) => ($c['uuid'] ?? '') === $uuid)) : false;
             if (!$entry) {
                 http_response_code(404);
                 exit;
             }
             header('Content-Type: application/json; charset=utf-8');
+            header('Cache-Control: no-store, private');
+            header('X-Content-Type-Options: nosniff');
             header('Content-Disposition: attachment; filename="ai-call-' . $uuid . '.json"');
             echo json_encode([
                 'report' => 'aipbx ai call',
@@ -27,7 +30,10 @@ final class BuiltinAiAgentController extends BaseController
             exit;
         }
         if (($_GET['export'] ?? '') === 'csv') {
+            session_write_close();
             header('Content-Type: text/csv; charset=utf-8');
+            header('Cache-Control: no-store, private');
+            header('X-Content-Type-Options: nosniff');
             header('Content-Disposition: attachment; filename="ai-agent-calls-' . date('Ymd') . '.csv"');
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF");                       // BOM: spreadsheets read UTF-8
@@ -38,7 +44,10 @@ final class BuiltinAiAgentController extends BaseController
             exit;
         }
         if (($_GET['export'] ?? '') === 'json') {
+            session_write_close();
             header('Content-Type: application/json; charset=utf-8');
+            header('Cache-Control: no-store, private');
+            header('X-Content-Type-Options: nosniff');
             header('Content-Disposition: attachment; filename="ai-agent-calls-' . date('Ymd') . '.json"');
             echo json_encode([
                 'exported_at' => date('c'),

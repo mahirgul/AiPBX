@@ -170,23 +170,24 @@ class TinyVocaBackendTest(unittest.TestCase):
             },
         )
 
-    def _fake_urlopen(self, req, timeout=60):
-        if req.full_url.endswith("tiny-voca-de.onnx"):
+    def _fake_urlopen(self, url, timeout=60):
+        full_url = url.full_url if hasattr(url, "full_url") else str(url)
+        if full_url.endswith("tiny-voca-de.onnx"):
             return io.BytesIO(self.model_bytes)
-        if req.full_url.endswith("tiny-voca-de.json"):
+        if full_url.endswith("tiny-voca-de.json"):
             return io.BytesIO(self.meta_bytes)
-        raise AssertionError(f"unexpected URL {req.full_url}")
+        raise AssertionError(f"unexpected URL {full_url}")
 
     def test_shared_download_disk_accounting_and_cleanup(self):
         bf = tiny_voca_backend.TinyVocaBackend(self._spec("tiny-voca-de-f", "DE-F"), self.tmp.name)
         bm = tiny_voca_backend.TinyVocaBackend(self._spec("tiny-voca-de-m", "DE-M"), self.tmp.name)
         urls = []
 
-        def fake_open(req, timeout=60):
-            urls.append(req.full_url)
-            return self._fake_urlopen(req, timeout=timeout)
+        def fake_open(url, timeout=60):
+            urls.append(str(url))
+            return self._fake_urlopen(url, timeout=timeout)
 
-        with patch("urllib.request.urlopen", side_effect=fake_open):
+        with patch("aipbx_ai.hf.open_github_download", side_effect=fake_open):
             bf.download(lambda _: None)
             bm.download(lambda _: None)
         # Second voice reuses shared ONNX and metadata without re-downloading.
@@ -205,7 +206,7 @@ class TinyVocaBackendTest(unittest.TestCase):
 
     def test_tampered_file_is_refused(self):
         bf = tiny_voca_backend.TinyVocaBackend(self._spec("tiny-voca-de-f", "DE-F"), self.tmp.name)
-        with patch("urllib.request.urlopen", side_effect=self._fake_urlopen):
+        with patch("aipbx_ai.hf.open_github_download", side_effect=self._fake_urlopen):
             bf.download(lambda _: None)
         bf.model_path.write_bytes(b"corrupted")
         with patch("aipbx_ai.engines.piper.espeak_available", return_value=True):
@@ -217,7 +218,7 @@ class TinyVocaBackendTest(unittest.TestCase):
         np = tiny_voca.np
         bf = tiny_voca_backend.TinyVocaBackend(self._spec("tiny-voca-de-f", "DE-F"), self.tmp.name)
         bm = tiny_voca_backend.TinyVocaBackend(self._spec("tiny-voca-de-m", "DE-M"), self.tmp.name)
-        with patch("urllib.request.urlopen", side_effect=self._fake_urlopen):
+        with patch("aipbx_ai.hf.open_github_download", side_effect=self._fake_urlopen):
             bf.download(lambda _: None)
             bm.download(lambda _: None)
         created = []

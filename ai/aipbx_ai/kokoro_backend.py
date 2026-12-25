@@ -30,8 +30,9 @@ import hashlib
 import os
 import shutil
 import threading
-import urllib.request
 from pathlib import Path
+
+from . import hf
 
 REPO_URL = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/"
 SHARED_DIR = Path("_shared") / "kokoro"
@@ -109,23 +110,32 @@ class KokoroBackend:
                 total += self.model_path.stat().st_size
         return total
 
-    def _fetch(self, entry, target, progress, done, total):
+    def _fetch(self, entry, target, progress, done, total, *, shared_commit=False):
         """Downloads one file to target (checked); returns the bytes counted so far."""
         if target.is_file() and _sha256(target) == entry["sha256"]:
             return done + target.stat().st_size
         part = target.with_name(f"{target.name}.{self.spec.id}.part")
         url = REPO_URL + self.spec.source["revision"] + "/" + entry["path"]
-        req = urllib.request.Request(url, headers={"User-Agent": "aipbx-ai"})
+        raw_bytes = int(entry.get("bytes") or 0)
+        max_bytes = max(64 * 1024, raw_bytes * 2) if raw_bytes > 0 else 512 * 1024 * 1024
         try:
-            with urllib.request.urlopen(req, timeout=60) as resp, open(part, "wb") as out:
-                while block := resp.read(1 << 16):
-                    out.write(block)
-                    done += len(block)
-                    progress(min(99, 100 * done // total))
+            def _step(n):
+                nonlocal done
+                done += n
+                progress(min(99, 100 * done // total))
+
+            with hf.open_download(url) as resp:
+                hf.stream_to_file(resp, part, max_bytes=max_bytes, on_chunk=_step)
             got = _sha256(part)
             if got != entry["sha256"]:
                 raise RuntimeError(f"{entry['path'].rsplit('/', 1)[-1]}: checksum mismatch ({got[:12]}…), not loaded")
-            os.replace(part, target)
+            if shared_commit:
+                with _shared_lock:
+                    if (self.dir / REF_FILE).is_file():
+                        self.shared_dir.mkdir(parents=True, exist_ok=True)
+                        os.replace(part, target)
+            else:
+                os.replace(part, target)
         finally:
             part.unlink(missing_ok=True)
         return done
@@ -137,9 +147,11 @@ class KokoroBackend:
         done = 0
         with _shared_lock:
             # Claim the model first: a parallel removal of another voice keeps it.
+            # Release _shared_lock during network transfer so remove() on other
+            # voices never blocks for minutes.
             (self.dir / REF_FILE).write_text(self.model_sha + "\n")
             self.shared_dir.mkdir(parents=True, exist_ok=True)
-            done = self._fetch(src["model"], self.model_path, progress, done, total)
+        done = self._fetch(src["model"], self.model_path, progress, done, total, shared_commit=True)
         for name, entry in self._own_files().items():
             done = self._fetch(entry, self.dir / name, progress, done, total)
         progress(100)

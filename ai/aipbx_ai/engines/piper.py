@@ -71,10 +71,11 @@ import json
 import re
 import shutil
 import subprocess
+import time
 import unicodedata
-from math import gcd
 
-from .. import textnorm
+from .. import audio_dsp, textnorm
+from ..audio_dsp import _polyphase, resample
 from ..device import onnx_providers
 from . import pinyin
 
@@ -100,7 +101,11 @@ PEAK = 0.95
 # piper-phonemize DEFAULT_PHONEME_MAP (phonemize.cpp)
 DEFAULT_PHONEME_MAP = {"pt-br": {"c": ["k"]}}
 
-UNSAFE = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+UNSAFE = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\ue000-\uf8ff]")
+_ESPEAK_VOICE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_+.-]{0,31}$")
+MAX_ESPEAK_FALLBACK_CALLS = 64
+MAX_ESPEAK_FALLBACK_SECONDS = 30.0
+MAX_ESPEAK_OUTPUT_BYTES = 1024 * 1024
 # Clause punctuation as espeak-ng's ReadClause() (readclause.c, 1.52) reads
 # it: a run of dots (an ellipsis), a run of ? and ! (the first one counts),
 # or one of . , : ; and the dashes, followed by white space, the end of the
@@ -178,8 +183,18 @@ def split_clauses(text):
     return clauses
 
 
+def _validate_espeak_voice(voice):
+    v = str(voice or "").strip()
+    if not _ESPEAK_VOICE_RE.match(v) or ".." in v:
+        raise ValueError(f"invalid espeak voice: {voice!r}")
+    return v
+
+
 def _run_espeak(lines, voice, ipa="--ipa"):
     """Phoneme lines of espeak-ng; `ipa` is its IPA option ("--ipa=2": ties)."""
+    voice = _validate_espeak_voice(voice)
+    if ipa not in ("--ipa", "--ipa=1", "--ipa=2", "--ipa=3"):
+        raise ValueError(f"invalid espeak ipa flag: {ipa!r}")
     proc = subprocess.run(
         [ESPEAK, "-q", "-b", "1", ipa, "-v", voice, "--stdin"],
         input="".join(line + "\n" for line in lines).encode("utf-8"),
@@ -188,7 +203,8 @@ def _run_espeak(lines, voice, ipa="--ipa"):
     if proc.returncode != 0:
         err = proc.stderr.decode("utf-8", "replace").strip()
         raise RuntimeError(f"espeak-ng failed ({proc.returncode}): {err[:200]}")
-    return [ln.strip() for ln in proc.stdout.decode("utf-8", "replace").splitlines() if ln.strip()]
+    raw = proc.stdout[:MAX_ESPEAK_OUTPUT_BYTES]
+    return [ln.strip() for ln in raw.decode("utf-8", "replace").splitlines() if ln.strip()]
 
 
 def espeak_clauses(text, clauses, voice, ipa="--ipa"):
@@ -198,14 +214,24 @@ def espeak_clauses(text, clauses, voice, ipa="--ipa"):
     see their neighbours as they did in training; it prints one line per
     clause. When its clause count differs from split_clauses() (a quote
     right after the punctuation, a word espeak-ng's dictionary handles
-    differently), each clause is phonemized by a call of its own instead.
+    differently), each clause is phonemized by a call of its own instead
+    (bounded by call count and deadline to prevent subprocess fan-out DoS).
     """
     if not clauses:
         return []
     out = _run_espeak([text], voice, ipa)
     if len(out) == len(clauses):
         return out
-    return [" ".join(_run_espeak([clause], voice, ipa)) for clause, _ in clauses]
+    results = []
+    deadline = time.monotonic() + MAX_ESPEAK_FALLBACK_SECONDS
+    for idx, (clause, _) in enumerate(clauses):
+        if idx >= MAX_ESPEAK_FALLBACK_CALLS or time.monotonic() > deadline:
+            rest = " ".join(c for c, _ in clauses[idx:])
+            results.append(" ".join(_run_espeak([rest], voice, ipa)) if rest.strip() else "")
+            results.extend("" for _ in range(len(clauses) - idx - 1))
+            break
+        results.append(" ".join(_run_espeak([clause], voice, ipa)))
+    return results
 
 
 # Compensation for espeak-ng versions that differ from the one Piper voices
@@ -301,57 +327,8 @@ def split_long(phonemes, limit=MAX_PHONEMES):
     return parts
 
 
-# ---- resampler ----------------------------------------------------------
-
-_FILTERS = {}
-
-
-def _polyphase(up, down, zero_crossings=32, rolloff=0.9, beta=8.6):
-    """Kaiser-windowed sinc low-pass for up/down, split into `up` phases."""
-    key = (up, down)
-    if key not in _FILTERS:
-        width = max(up, down)
-        half = zero_crossings * width
-        n = np.arange(-half, half + 1, dtype=np.float64)
-        cutoff = rolloff * 0.5 / width  # cycles per sample at rate*up
-        h = 2 * cutoff * np.sinc(2 * cutoff * n) * np.kaiser(2 * half + 1, beta)
-        h *= up / h.sum()  # each phase sums to ~1: DC kept
-        taps = -(-len(h) // up)
-        h = np.concatenate([h, np.zeros(taps * up - len(h))])
-        # phases[p, k] = h[p + k*up]
-        _FILTERS[key] = (h.reshape(taps, up).T.astype(np.float32).copy(), half)
-    return _FILTERS[key]
-
-
-def resample(audio, from_rate, to_rate, block=8192):
-    """Rational resampling (upsample by L, low-pass, downsample by M) in numpy.
-
-    upfirdn-style polyphase form: output sample n sits at t = n*M + delay on
-    the upsampled grid; it is the dot product of filter phase t mod L with
-    the input samples ending at t // L. Output length is ceil(len * L / M).
-    """
-    if np is None:
-        raise RuntimeError("numpy is needed to resample")
-    x = np.asarray(audio, dtype=np.float32).reshape(-1)
-    from_rate, to_rate = int(from_rate), int(to_rate)
-    if from_rate <= 0 or to_rate <= 0:
-        raise ValueError("sample rates must be positive")
-    if from_rate == to_rate or not len(x):
-        return x.copy()
-    g = gcd(from_rate, to_rate)
-    up, down = to_rate // g, from_rate // g
-    phases, delay = _polyphase(up, down)
-    taps = phases.shape[1]
-    n_out = -(-len(x) * up // down)
-    xp = np.concatenate([np.zeros(taps, np.float32), x, np.zeros(taps + 1, np.float32)])
-    k = np.arange(taps)
-    out = np.empty(n_out, np.float32)
-    for start in range(0, n_out, block):
-        t = np.arange(start, min(n_out, start + block), dtype=np.int64) * down + delay
-        idx = (t // up)[:, None] - k[None, :] + taps  # into the padded input
-        np.clip(idx, 0, len(xp) - 1, out=idx)
-        out[start:start + len(t)] = np.einsum("nk,nk->n", phases[t % up], xp[idx])
-    return out
+# ---- resampler (re-exported from Layer-0 audio_dsp) ---------------------
+_ = (audio_dsp, _polyphase, resample)
 
 
 # ---- voice ----------------------------------------------------------------
@@ -400,6 +377,7 @@ class PiperVoice:
                 raise RuntimeError("pypinyin is not installed (install the runtime again)")
             self.fixes = []
         else:
+            self.espeak_voice = _validate_espeak_voice(self.espeak_voice)
             if not espeak_available():
                 raise RuntimeError("espeak-ng is not installed")
             self.fixes = espeak_fixes(self.espeak_voice)

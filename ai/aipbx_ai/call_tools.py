@@ -185,7 +185,8 @@ class CallTools:
                 if self.registry.ari_manager.send_dtmf_for_call(s.uuid, digits, between=pause_ms):
                     return json.dumps({"ok": True, "text": f"Sent DTMF digits: {digits}"})
             except Exception as e:
-                return json.dumps({"ok": False, "text": f"Could not send DTMF: {e}"})
+                log.warning("send_dtmf failed for call %s: %s", s.uuid, e)
+                return json.dumps({"ok": False, "text": "Could not send DTMF."})
             return json.dumps({"ok": False, "text": "Active call channel not found for DTMF."})
         pbx_map = {t["name"]: t for t in (self.config.get("pbx_tools") or []) if isinstance(t, dict) and t.get("name")}
         if tool in pbx_map:
@@ -204,7 +205,7 @@ class CallTools:
                 args = {key_name: query.strip()}
             pbx_key = str(self.config.get("pbx_tools_key") or "")
             if not pbx_key:
-                reg_key = getattr(self.registry, "key", b"")
+                reg_key = getattr(self.registry, "pbx_tools_key", None) or getattr(self.registry, "key", b"")
                 if isinstance(reg_key, bytes):
                     pbx_key = reg_key.decode("ascii", errors="ignore")
                 elif isinstance(reg_key, str):
@@ -224,19 +225,24 @@ class CallTools:
                 atype = action.get("type")
                 if atype == "transfer":
                     target = str(action.get("target") or "")
+                    explicit_route = str(action.get("route_id") or "")
                     if target:
                         matched_intent = next((i for i in (self.config.get("intents") or []) if i.get("id") == target), None)
-                        if matched_intent is None:
-                            route_id = str(action.get("route_id") or f"ext:{target}")
-                            intent = {"id": target, "name": target, "route_id": route_id}
-                        else:
+                        if matched_intent is not None:
                             intent = dict(matched_intent)
-                            route_id = str(action.get("route_id") or intent.get("route_id") or "")
+                            route_id = explicit_route or str(intent.get("route_id") or "")
                             if route_id:
                                 intent["route_id"] = route_id
-                        self.matched = intent
-                        s.intent = target
-                        s.route_id = route_id or None
+                            self.matched = intent
+                            s.intent = target
+                            s.route_id = route_id or None
+                        else:
+                            if not explicit_route and re.fullmatch(r"[0-9]{2,8}", target):
+                                explicit_route = f"ext:{target}"
+                            if re.fullmatch(r"ext:[0-9]{2,8}", explicit_route):
+                                self.matched = {"id": target, "name": target, "route_id": explicit_route}
+                                s.intent = target
+                                s.route_id = explicit_route
                 elif atype in ("hangup", "end"):
                     s.intent = "_end"
             return str(res.get("text") or json.dumps(res, ensure_ascii=False))
@@ -247,7 +253,7 @@ class CallTools:
     def _collect_dtmf_live(self, max_digits=11, timeout_sec=8, terminator="#"):
         """Collects DTMF keypad input from the caller over listen_q."""
         s = self.session
-        q = queue.Queue()
+        q = queue.Queue(maxsize=500)
         digits = []
         s.listen_q = q
         deadline = time.monotonic() + float(timeout_sec)

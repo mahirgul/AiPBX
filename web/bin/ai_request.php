@@ -21,17 +21,37 @@ require_once dirname(__DIR__) . '/config.php';
 require_once dirname(__DIR__) . '/src/services/ai/AiAppService.php';
 require_once dirname(__DIR__) . '/src/services/MailTemplateService.php';
 require_once dirname(__DIR__) . '/src/services/PrivacyService.php';
+require_once dirname(__DIR__) . '/src/internal_dispatch.php';
+
 $appId = (int) ($argv[1] ?? 0);
 $uuid = strtolower((string) ($argv[2] ?? ''));
 $key = strtolower((string) ($argv[3] ?? ''));
-if ($appId <= 0 || !preg_match('/^[0-9a-f-]{36}$/', $uuid) || !preg_match('/^[0-9a-f]{64}$/', $key)) {
-    fwrite(STDERR, "usage: ai_request.php <app id> <uuid> <key>\n");
+if ($appId <= 0 || !preg_match('/^[0-9a-f-]{36}$/D', $uuid) || ($key !== '' && !preg_match('/^[0-9a-f]{64}$/D', $key))) {
+    fwrite(STDERR, "usage: ai_request.php <app id> <uuid> [key]\n");
     exit(2);
+}
+
+// Keep secrets out of /proc/cmdline: when run as asterisk without an explicit key,
+// delegate to the signed www-data internal dispatcher instead of passing dialplanKey in argv.
+if ($key === '') {
+    if (internalDispatchIsPortalUser()) {
+        $key = strtolower(trim(AiAppService::dialplanKey()));
+        if (!preg_match('/^[0-9a-f]{64}$/D', $key)) {
+            fwrite(STDERR, "ai_request: dialplan key unavailable\n");
+            exit(0);
+        }
+    } else {
+        $resp = internalDispatchCall('ai_request_log', ['app_id' => $appId, 'uuid' => $uuid], 30);
+        if ($resp === null || empty($resp['ok'])) {
+            fwrite(STDERR, "ai_request: internal dispatch failed for {$uuid}\n");
+        }
+        exit(0);
+    }
 }
 
 $get = function (string $path) use ($key): array {
     $ch = curl_init('http://127.0.0.1:8790' . $path . (str_contains($path, '?') ? '&' : '?') . 'key=' . $key);
-    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_CONNECTTIMEOUT => 3]);
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_CONNECTTIMEOUT => 3, CURLOPT_PROXY => '']);
     $body = curl_exec($ch);
     return [(int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE), is_string($body) ? $body : ''];
 };
@@ -86,7 +106,6 @@ try {
     if ($builtin && $caller !== '' && $transcript !== '') {
         try {
             $memLang = (string) ($cfg['stt_lang'] ?? MailTemplateService::systemLanguage());
-            require_once dirname(__DIR__) . '/src/internal_dispatch.php';
             if (internalDispatchIsPortalUser()) {
                 require_once dirname(__DIR__) . '/src/services/ai/AiMemoryService.php';
                 if (AiMemoryService::isEnabled()) {
@@ -116,28 +135,36 @@ try {
     if ($to !== '') {
         $attachments = [];
         $tmp = null;
-        if (!empty($call['audio'])) {
-            [$st, $wav] = $get('/v1/calls/' . $uuid . '/audio');
-            if ($st === 200 && str_starts_with($wav, 'RIFF')) {
-                $tmp = tempnam(sys_get_temp_dir(), 'aireq');
-                file_put_contents($tmp, $wav);
-                $attachments[] = ['path' => $tmp, 'name' => 'request-' . date('Ymd-His') . '.wav', 'type' => 'audio/wav'];
+        try {
+            if (!empty($call['audio'])) {
+                [$st, $wav] = $get('/v1/calls/' . $uuid . '/audio');
+                if ($st === 200 && str_starts_with($wav, 'RIFF')) {
+                    $tmp = tempnam(sys_get_temp_dir(), 'aireq');
+                    if ($tmp !== false) {
+                        @chmod($tmp, 0600);
+                        file_put_contents($tmp, $wav);
+                        $attachments[] = ['path' => $tmp, 'name' => 'request-' . date('Ymd-His') . '.wav', 'type' => 'audio/wav'];
+                    } else {
+                        $tmp = null;
+                    }
+                }
             }
-        }
-        $lang = MailTemplateService::systemLanguage();
-        $domain = getSystemSetting('pjsip_external_domain', '') ?: portalEnv('PORTAL_DOMAIN', gethostname() ?: 'localhost');
-        $res = MailTemplateService::send('ai_request', $to, $lang, [
-            'request' => $intent['name'] ?? (string) $app['title'], 'caller' => trim($callerName . ' ' . $caller), 'caller_name' => $callerName,
-            'caller_number' => $caller, 'transcript' => $transcript !== '' ? $transcript : '—', 'app' => (string) $app['title'],
-            'date' => formatDateTime(), 'portal_link' => 'https://' . $domain . '/ai-agent',
-        ], [], $attachments);
-        if ($tmp) {
-            @unlink($tmp);
-        }
-        if (!empty($res['success'])) {
-            getDB()->prepare('UPDATE ai_requests SET mail_sent = 1 WHERE call_uuid = ?')->execute([$uuid]);
-        } else {
-            fwrite(STDERR, 'ai_request: mail failed: ' . ($res['error'] ?? '?') . "\n");
+            $lang = MailTemplateService::systemLanguage();
+            $domain = getSystemSetting('pjsip_external_domain', '') ?: portalEnv('PORTAL_DOMAIN', gethostname() ?: 'localhost');
+            $res = MailTemplateService::send('ai_request', $to, $lang, [
+                'request' => $intent['name'] ?? (string) $app['title'], 'caller' => trim($callerName . ' ' . $caller), 'caller_name' => $callerName,
+                'caller_number' => $caller, 'transcript' => $transcript !== '' ? $transcript : '—', 'app' => (string) $app['title'],
+                'date' => formatDateTime(), 'portal_link' => 'https://' . $domain . '/ai-agent',
+            ], [], $attachments);
+            if (!empty($res['success'])) {
+                getDB()->prepare('UPDATE ai_requests SET mail_sent = 1 WHERE call_uuid = ?')->execute([$uuid]);
+            } else {
+                fwrite(STDERR, 'ai_request: mail failed: ' . ($res['error'] ?? '?') . "\n");
+            }
+        } finally {
+            if ($tmp) {
+                @unlink($tmp);
+            }
         }
     }
 } catch (\Throwable $e) {

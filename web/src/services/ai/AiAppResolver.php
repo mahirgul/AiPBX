@@ -8,11 +8,22 @@
 
 require_once __DIR__ . '/AiGateway.php';
 require_once __DIR__ . '/AiAppService.php';
+require_once __DIR__ . '/AiAppDbLookup.php';
 require_once __DIR__ . '/AiKnowledgeService.php';
+require_once __DIR__ . '/BuiltinAiAgentService.php';
 require_once dirname(__DIR__, 2) . '/core/PluginManager.php';
 
 final class AiAppResolver
 {
+    /** Dispatches serviceConfig() for either a built-in AI agent or a regular AI voice app. */
+    public static function serviceConfig(array $app, bool $resolveCredentials = false): array
+    {
+        if (($app['app_type'] ?? '') === AiAppService::BUILTIN_AGENT) {
+            return BuiltinAiAgentService::serviceConfig($app, $resolveCredentials);
+        }
+        return AiAppService::serviceConfig($app, $resolveCredentials);
+    }
+
     /**
      * Service principal scoped to one active voice application and one configured task.
      *
@@ -37,12 +48,30 @@ final class AiAppResolver
         if ($app['app_type'] !== AiAppService::BUILTIN_AGENT && !PluginManager::isEnabled('ai-apps')) {
             throw new AiGatewayException('feature_disabled');
         }
-        $config = AiAppService::serviceConfig($app, true);
+        $config = self::serviceConfig($app, true);
         $credential = $config[$m[2] . '_cloud'] ?? null;
         if (!is_array($credential) || ($credential['provider'] ?? '') !== $m[3]) {
             throw new AiGatewayException('configuration_changed');
         }
         return ['credential' => $credential];
+    }
+
+    /**
+     * Loads an active voice application and runs one of its configured read-only DB lookups.
+     */
+    public static function dbLookupForApp(int $appId, string $queryId, array $params, string $verifiedCustomer, array $context = []): array
+    {
+        if ($appId < 1) {
+            return ['status' => 'unavailable'];
+        }
+        $app = AiAppService::get($appId);
+        if (!$app || !$app['is_active'] || !AiAppService::listens((string) $app['app_type'])) {
+            return ['status' => 'unavailable'];
+        }
+        if (AiAppService::isPrivacyCloudBlocked()) {
+            return ['status' => 'unavailable'];
+        }
+        return AiAppDbLookup::runForConfig(AiAppService::config($app), $queryId, $params, $verifiedCustomer, $context);
     }
 
     /**

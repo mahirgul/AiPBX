@@ -22,6 +22,7 @@ import http.client
 import json
 import re
 import socket
+import urllib.parse
 
 from . import net, providers
 
@@ -49,12 +50,13 @@ def _is_forbidden_ip(ip, allow_private=False, allow_loopback=False):
 
 
 def assert_public_url(url, *, resolve=True, allow_private=False, allow_loopback=False):
-    """Validates an http(s) URL and rejects loopback, link-local, or reserved hosts."""
+    """Validates an http(s) URL and rejects loopback, link-local, reserved, or public cleartext hosts."""
     try:
         net.validate_url(
             url,
             schemes=("http", "https"),
-            allow_cleartext=True,
+            allow_cleartext=(allow_private or allow_loopback),
+            allow_public_cleartext=False,
             resolve=resolve,
             allow_private=allow_private,
             allow_loopback=allow_loopback,
@@ -233,7 +235,8 @@ def _post(url, headers, body, allow_private=ALLOW_PRIVATE_URLS):
             max_bytes=1024 * 1024,
             allow_private=allow_private,
             allow_loopback=allow_private,
-            allow_cleartext=True,
+            allow_cleartext=allow_private,
+            allow_public_cleartext=False,
             resolver=socket.getaddrinfo,
         )
         return json.loads(raw.decode("utf-8"))
@@ -260,7 +263,7 @@ def _answer_text(cfg, text, post, system=None):
         payload = {"contents": [{"parts": [{"text": text}]}], "generationConfig": generation}
         if system:
             payload["systemInstruction"] = {"parts": [{"text": system}]}
-        d = post(ENDPOINTS[provider].format(model=model), {"x-goog-api-key": cfg["api_key"]}, payload)
+        d = post(ENDPOINTS[provider].format(model=urllib.parse.quote(model, safe="")), {"x-goog-api-key": cfg["api_key"]}, payload)
         answer = gemini_text(d)
         if answer is None:
             raise CloudLlmError("no answer")

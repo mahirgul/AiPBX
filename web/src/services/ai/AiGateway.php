@@ -32,6 +32,20 @@ final class AiGateway
     public const VERSION = 1;
     public const OPERATIONS = ['chat', 'transcribe', 'synthesize', 'embed'];
 
+    private static bool $trustedInternalMemory = false;
+
+    /** Runs a callback with trusted internal memory principal (used only by authenticated loopback dispatch). */
+    public static function runAsTrustedMemory(callable $fn): mixed
+    {
+        $prev = self::$trustedInternalMemory;
+        self::$trustedInternalMemory = true;
+        try {
+            return $fn();
+        } finally {
+            self::$trustedInternalMemory = $prev;
+        }
+    }
+
     /** Server-side principal only; the session role is never an authorization source. */
     public static function authorize(int $userId, string $feature, ?int $epoch = null): array
     {
@@ -148,10 +162,13 @@ final class AiGateway
         if ($scope === 'cloud' && $policy === '1') {
             throw new AiGatewayException('policy_blocked');
         }
-        if ($scope !== 'local' && !($allowDisabled ? CloudAiService::configuredForTest($id, $draft, !empty($draft['_is_new'])) : CloudAiService::configured($id, $draft))) {
+        $isUsable = $allowDisabled
+            ? CloudAiService::configuredForTest($id, $draft, !empty($draft['_is_new']))
+            : CloudAiService::configured($id, $draft);
+        if (!$isUsable) {
             throw new AiGatewayException('connection_unavailable');
         }
-        if (CloudAiService::overLimit($id, 'llm')) {
+        if ($scope !== 'local' && CloudAiService::overLimit($id, 'llm')) {
             throw new AiGatewayException('budget_exceeded');
         }
         return $cfg + ['scope' => $scope, 'secret_ref' => 'legacy:' . $id, 'provider' => $id];
@@ -186,7 +203,7 @@ final class AiGateway
             $user = self::voiceKnowledgePrincipal();
         } elseif ($feature === 'memory') {
             $sessionUid = (int) ($_SESSION['user_id'] ?? 0);
-            if ($sessionUid === 0 && PHP_SAPI === 'cli') {
+            if ($sessionUid === 0 && (PHP_SAPI === 'cli' || self::$trustedInternalMemory)) {
                 $user = self::memoryPrincipal();
             } else {
                 $user = self::authorizeMemoryUser($sessionUid);
@@ -202,19 +219,35 @@ final class AiGateway
             throw new AiGatewayException('invalid_request');
         }
         $connection = self::connection($selection, $draft, $operation, $feature === 'panel');
+        $providerId = isset($connection['provider']) ? (string) $connection['provider'] : '';
+        $reserveQuota = $providerId !== '' && ($connection['scope'] ?? 'cloud') !== 'local' && $draft === [];
+        $month = date('Y-m');
+        if ($reserveQuota && !AiUsageMeter::checkAndReserveQuota($providerId, 'llm', 1, $month)) {
+            throw new AiGatewayException('budget_exceeded');
+        }
+        $counted = false;
         $requestId = bin2hex(random_bytes(16));
         $payload = json_encode(['protocol_version' => self::VERSION, 'request_id' => $requestId,
             'operation' => $operation, 'input' => $input, 'max_tokens' => $maxTokens,
             'deadline_at' => time() + 90], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
-        if (strlen($payload) > 131072) { throw new AiGatewayException('invalid_request'); }
+        if (strlen($payload) > 131072) {
+            if ($reserveQuota) {
+                AiUsageMeter::releaseReservedQuota($providerId, 'llm_tokens', $month);
+            }
+            throw new AiGatewayException('invalid_request');
+        }
         $db = getDB();
         $db->exec('DELETE FROM ai_gateway_tickets WHERE expires_at < UNIX_TIMESTAMP()');
         $q = $db->prepare('INSERT INTO ai_gateway_tickets (request_id,user_id,token_epoch,feature,selection,config_revision,payload_hash,draft_sealed,expires_at) VALUES (?,?,?,?,?,?,?,?,?)');
         $q->execute([$requestId, $user['id'], $user['token_epoch'], $feature, $selection,
             hash('sha256', json_encode($connection, JSON_THROW_ON_ERROR)), hash('sha256', $payload),
-            $draft === [] ? null : SecretBox::encrypt(json_encode($draft, JSON_THROW_ON_ERROR)), time() + 90]);
+            $draft === [] ? null : SecretBox::encryptWithContext(json_encode($draft, JSON_THROW_ON_ERROR), 'ai_gateway_draft:' . $requestId), time() + 90]);
         try {
-            $token = trim((string) file_get_contents(LocalAiService::tokenFile()));
+            $tokenFile = LocalAiService::tokenFile();
+            $token = is_readable($tokenFile) ? trim((string) file_get_contents($tokenFile)) : '';
+            if ($token === '') {
+                throw new AiGatewayException('worker_unavailable');
+            }
             $response = TtsHttp::request('POST', LocalAiService::BASE_URL . '/v1/gateway/execute',
                 ['Authorization' => 'Bearer ' . $token, 'Content-Type' => 'application/json'], $payload, 95);
             $data = json_decode($response['body'], true);
@@ -223,15 +256,19 @@ final class AiGateway
             }
             if (($data['status'] ?? '') !== 'succeeded') {
                 $code = (string) ($data['error']['code'] ?? 'provider_unavailable');
-                throw new AiGatewayException(preg_match('/^[a-z_]{1,40}$/', $code) ? $code : 'provider_unavailable');
+                throw new AiGatewayException(preg_match('/^[a-z_]{1,40}$/D', $code) ? $code : 'provider_unavailable');
             }
-            if (isset($connection['provider']) && $draft === []) {
-                CloudAiService::count($connection['provider'], 'llm_tokens', (float) ($data['usage']['amount'] ?? 0), $feature);
+            if ($reserveQuota) {
+                AiUsageMeter::count($providerId, 'llm_tokens', (float) ($data['usage']['amount'] ?? 0), $month, $feature);
+                $counted = true;
             }
             return $data;
         } catch (TtsException $e) {
             throw new AiGatewayException('worker_unavailable');
         } finally {
+            if ($reserveQuota && !$counted) {
+                AiUsageMeter::releaseReservedQuota($providerId, 'llm_tokens', $month);
+            }
             $q = $db->prepare('DELETE FROM ai_gateway_tickets WHERE request_id = ?');
             $q->execute([$requestId]);
         }
@@ -264,7 +301,7 @@ final class AiGateway
             } else {
                 self::authorize((int) $row['user_id'], $row['feature'], (int) $row['token_epoch']);
             }
-            $draft = $row['draft_sealed'] === null ? [] : json_decode(SecretBox::decrypt($row['draft_sealed']), true, 16, JSON_THROW_ON_ERROR);
+            $draft = $row['draft_sealed'] === null ? [] : json_decode(SecretBox::decryptWithContext($row['draft_sealed'], 'ai_gateway_draft:' . $requestId), true, 16, JSON_THROW_ON_ERROR);
             $explicitOp = $row['operation'] ?? null;
             $ops = is_string($explicitOp) && in_array($explicitOp, ['chat', 'embed'], true)
                 ? [$explicitOp]

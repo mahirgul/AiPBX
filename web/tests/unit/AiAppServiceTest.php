@@ -431,8 +431,9 @@ final class AiAppServiceTest extends TestCase
         $before = $db->query("SELECT setting_key, setting_value FROM sys_settings WHERE setting_key LIKE 'ai_tts.openai.%' OR setting_key LIKE 'ai_tts.google_ai.%'")->fetchAll(\PDO::FETCH_KEY_PAIR);
         SecretBox::useKey(str_repeat('k', 32));
         try {
+            require_once dirname(__DIR__, 2) . '/src/services/ai/BuiltinAiAgentService.php';
             CloudAiService::save('openai', ['api_key' => 'sk-test-realtime-123', 'realtime_voice' => 'coral']);   // the voice is the account's
-            $cfg = AiAppService::serviceConfig([
+            $cfg = BuiltinAiAgentService::serviceConfig([
                 'id' => 99,
                 'title' => 'RT Agent',
                 'app_type' => AiAppService::BUILTIN_AGENT,
@@ -447,7 +448,7 @@ final class AiAppServiceTest extends TestCase
             $this->assertNotSame('', $cfg['retry']);
             $this->assertNotSame('', $cfg['goodbye']);
             $this->assertTrue($cfg['end_on_goodbye']);
-            $saved = AiAppService::serviceConfig(['id' => 99, 'title' => 'RT Agent', 'app_type' => AiAppService::BUILTIN_AGENT,
+            $saved = BuiltinAiAgentService::serviceConfig(['id' => 99, 'title' => 'RT Agent', 'app_type' => AiAppService::BUILTIN_AGENT,
                 'model_id' => 'local:piper-tr-fahrettin', 'speed' => '1',
                 'config' => json_encode(['conversation' => true, 'goodbye' => 'Hoşça kalın.', 'retry' => 'Efendim?'])]);
             $this->assertSame(['Hoşça kalın.', 'Efendim?'], [$saved['goodbye'], $saved['retry']]);   // a saved sentence reaches the service
@@ -456,13 +457,13 @@ final class AiAppServiceTest extends TestCase
             $this->assertSame('coral', $cfg['realtime_cloud']['voice'] ?? null);
             $this->assertSame('app:99:realtime:openai', $cfg['realtime_cloud']['secret_ref'] ?? null);
             $this->assertArrayNotHasKey('api_key', $cfg['realtime_cloud']);
-            $resolved = AiAppService::serviceConfig([
+            $resolved = BuiltinAiAgentService::serviceConfig([
                 'id' => 99, 'title' => 'RT Agent', 'app_type' => AiAppService::BUILTIN_AGENT, 'model_id' => 'realtime',
                 'speed' => '1', 'config' => json_encode(['mode' => 'realtime', 'conversation' => true, 'realtime_account' => 'cloud:openai']),
             ], true);
             $this->assertSame('sk-test-realtime-123', $resolved['realtime_cloud']['api_key'] ?? null);
             CloudAiService::save('openai', ['realtime_model' => 'gpt-realtime-mini']);
-            $overridden = AiAppService::serviceConfig([
+            $overridden = BuiltinAiAgentService::serviceConfig([
                 'id' => 99, 'title' => 'RT Agent', 'app_type' => AiAppService::BUILTIN_AGENT, 'model_id' => 'realtime',
                 'speed' => '1',
                 'config' => json_encode(['mode' => 'realtime', 'conversation' => true, 'realtime_account' => 'cloud:openai']),
@@ -471,12 +472,11 @@ final class AiAppServiceTest extends TestCase
             $this->assertSame('app:99:realtime:openai', $overridden['realtime_cloud']['secret_ref'] ?? null);
             $this->assertArrayNotHasKey('api_key', $overridden['realtime_cloud']);
 
-            require_once dirname(__DIR__, 2) . '/src/services/ai/BuiltinAiAgentService.php';
             CloudAiService::save('google_ai', ['api_key' => 'g-test-realtime-123']);
             $rtAccounts = BuiltinAiAgentService::realtimeAccounts();
             $this->assertArrayHasKey('cloud:openai', $rtAccounts);
             $this->assertArrayHasKey('cloud:google_ai', $rtAccounts);
-            $gCfg = AiAppService::serviceConfig([
+            $gCfg = BuiltinAiAgentService::serviceConfig([
                 'id' => 100,
                 'title' => 'Gemini RT Agent',
                 'app_type' => AiAppService::BUILTIN_AGENT, 'model_id' => 'realtime',

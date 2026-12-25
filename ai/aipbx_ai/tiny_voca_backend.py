@@ -16,8 +16,9 @@ import hashlib
 import os
 import shutil
 import threading
-import urllib.request
 from pathlib import Path
+
+from . import hf
 
 RELEASE_URL = "https://github.com/marselnenaj/tiny-voca-de/releases/download/"
 SHARED_DIR = Path("_shared") / "tiny-voca"
@@ -100,17 +101,22 @@ class TinyVocaBackend:
             return done + target.stat().st_size
         part = target.with_name(f"{target.name}.{self.spec.id}.part")
         url = RELEASE_URL + self.spec.source["release"] + "/" + entry["file"]
-        req = urllib.request.Request(url, headers={"User-Agent": "aipbx-ai"})
+        max_bytes = int(entry.get("bytes") or 0)
         try:
-            with urllib.request.urlopen(req, timeout=60) as resp, open(part, "wb") as out:
-                while block := resp.read(1 << 16):
-                    out.write(block)
-                    done += len(block)
-                    progress(min(99, 100 * done // total))
+            def _step(n):
+                nonlocal done
+                done += n
+                progress(min(99, 100 * done // total))
+
+            with hf.open_github_download(url) as resp:
+                hf.stream_to_file(resp, part, max_bytes=max_bytes, on_chunk=_step)
             got = _sha256(part)
             if got != entry["sha256"]:
                 raise RuntimeError(f"{entry['file']}: checksum mismatch ({got[:12]}…), not loaded")
-            os.replace(part, target)
+            with _shared_lock:
+                if (self.dir / REF_FILE).is_file():
+                    self.shared_dir.mkdir(parents=True, exist_ok=True)
+                    os.replace(part, target)
         finally:
             part.unlink(missing_ok=True)
         return done
@@ -123,8 +129,8 @@ class TinyVocaBackend:
         with _shared_lock:
             (self.dir / REF_FILE).write_text(self.model_sha + "\n")
             self.shared_dir.mkdir(parents=True, exist_ok=True)
-            done = self._fetch(src["model"], self.model_path, progress, done, total)
-            done = self._fetch(src["meta"], self.meta_path, progress, done, total)
+        done = self._fetch(src["model"], self.model_path, progress, done, total)
+        done = self._fetch(src["meta"], self.meta_path, progress, done, total)
         progress(100)
 
     def delete_files(self):

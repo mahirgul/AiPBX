@@ -385,6 +385,7 @@ class VoiceRequestsCall(CallTools, CallTurn, CallMedia):
             heard = any(a["speech_seconds"] for a in self.attempts)
             return self._finish(self.prompt("not_understood"), "not_understood" if heard else "silence")
         finally:
+            session.listen_q = None
             self._active_cfg = None
 
     saved = False

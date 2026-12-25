@@ -308,6 +308,15 @@ function buildGeneralDialplanConf(PDO $db): string {
         // Ignore when pbx_time_conditions is unavailable.
     }
 
+    $conf .= "\n; Extension-only transfer context for AI dynamic transfers (no parkedcalls, feature codes, or custom dialplan)\n";
+    $conf .= "[aipbx-ai-ext-transfer]\n";
+    foreach ($active_exts ?: [] as $row) {
+        $xExt = preg_replace('/[^0-9]/', '', (string) ($row['extension'] ?? ''));
+        if ($xExt !== '') {
+            $conf .= "exten => {$xExt},1,Goto(from-internal-pbx-ortak,{$xExt},1)\n";
+        }
+    }
+
     $conf .= "\n; Default (group 1) — internal + outbound routes\n";
     $conf .= "[from-internal-pbx]\n";
     $conf .= "include => from-internal-pbx-ortak\n";

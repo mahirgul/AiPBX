@@ -35,14 +35,14 @@ class CallTurn:
         if not self.config.get("barge_in") or not pcm:
             return self.play(pcm, stop_when=stop_when), None
         session = self.session
-        q = queue.Queue()
+        q = queue.Queue(maxsize=500)
         # only its speech detection is used here; without its own setting a faint line profile does not
         # carry over (line noise would stop prompts)
         cfg = self.config
         barge_profile = cfg.get("barge_profile") or ("noisy" if cfg.get("line_profile") == "noisy" else "normal")
 
         def make_probe():
-            return Listener(3600, silence_seconds=3600, profile=barge_profile,
+            return Listener(300, silence_seconds=300, profile=barge_profile,
                             start_frames=BARGE_FRAMES, vad=self.detectors()[0])
 
         probe = make_probe()
@@ -137,7 +137,7 @@ class CallTurn:
         if pre is not None:
             q, listener, started, digits, reason = pre
         else:
-            q, listener, started, digits, reason = queue.Queue(), self.new_listener(), time.monotonic(), [], None
+            q, listener, started, digits, reason = queue.Queue(maxsize=500), self.new_listener(), time.monotonic(), [], None
         # Collect the caller's audio before the Deepgram connection is made: opening it
         # may take up to its connect timeout, and audio not queued by then was lost.
         session.listen_q = q
@@ -305,7 +305,8 @@ class CallTurn:
         pcm = b""
         use_cfg = cfg or getattr(self, "_active_cfg", None) or self.config
         try:
-            pcm = self.registry.apps.speech(self.session.app, use_cfg, speakable(text))
+            # Dynamic conversation turns stay in bounded RAM LRU only (never written to disk tts_cache/).
+            pcm = self.registry.apps.speech(self.session.app, use_cfg, speakable(text), persist=False)
             return pcm
         except Exception as e:  # noqa: BLE001
             log.warning("call app=%d: speech failed (%s)", self.session.app, type(e).__name__)

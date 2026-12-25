@@ -57,7 +57,9 @@ final class TtsProvidersTest extends TestCase
         $g = new GoogleTts(['api_key' => 'KEY1']);
         $this->answer(200, json_encode(['voices' => [['name' => 'tr-TR-Wavenet-A', 'languageCodes' => ['tr-TR'], 'ssmlGender' => 'FEMALE']]]));
         $this->assertSame([['id' => 'tr-TR-Wavenet-A', 'name' => 'tr-TR-Wavenet-A', 'language' => 'tr-TR', 'gender' => 'female']], $g->voices('tr-TR'));
-        $this->assertStringContainsString('/v1/voices?languageCode=tr-TR&key=KEY1', $this->sent[0]['url']);
+        $this->assertStringContainsString('/v1/voices?languageCode=tr-TR', $this->sent[0]['url']);
+        $this->assertStringNotContainsString('KEY1', $this->sent[0]['url']);
+        $this->assertSame('KEY1', $this->sent[0]['headers']['X-Goog-Api-Key'] ?? null);
 
         $this->answer(200, json_encode(['audioContent' => base64_encode('MP3DATA')]));
         $this->assertSame('MP3DATA', $g->synthesize('Merhaba dünya', 'tr-TR-Wavenet-A', 'tr-TR', 1.1));

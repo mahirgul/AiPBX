@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../DataSourceService.php';
 require_once __DIR__ . '/../ExternalDbQueryService.php';
+require_once __DIR__ . '/../ExternalDbService.php';
 
 final class AiAppDbLookup
 {
@@ -54,6 +55,11 @@ final class AiAppDbLookup
                 || count($params) > 3 || array_filter($params, static fn (string $name): bool => !str_starts_with($name, 'var_'))) {
                 throw new InvalidArgumentException(sprintf(t('ai_apps.err_db_lookup'), $i + 1));
             }
+            try {
+                ExternalDbService::assertReadOnlyQuery($sql);
+            } catch (\Throwable $e) {
+                throw new InvalidArgumentException(sprintf(t('ai_apps.err_db_lookup'), $i + 1), 0, $e);
+            }
             $lookups[$id] = [
                 'id' => $id, 'description' => $description, 'db_id' => (int) $dbId, 'access' => $access,
                 'sql' => $sql, 'params' => array_map(static fn (string $name): string => substr($name, 4), $params),
@@ -89,18 +95,14 @@ final class AiAppDbLookup
             'sql' => $query['query_sql'], 'access' => $query['access_mode'], 'params' => array_keys($bindings), 'bindings' => $bindings];
     }
 
-    /** The resolver reads the saved app on every request, including during in-flight calls. */
-    public static function run(int $appId, string $queryId, array $params, string $verifiedCustomer, array $context = []): array
+    /**
+     * Executes a registered read-only lookup for an already-loaded active application config.
+     * Kept strictly lower-triangular (no dependency on AiAppService); callers resolving by appId
+     * go through AiAppResolver::dbLookupForApp().
+     */
+    public static function runForConfig(array $config, string $queryId, array $params, string $verifiedCustomer, array $context = []): array
     {
-        if ($appId < 1 || !preg_match(self::ID, $queryId)) {
-            return ['status' => 'unavailable'];
-        }
-        $app = AiAppService::get($appId);
-        if (!$app || !$app['is_active'] || !AiAppService::listens($app['app_type'])) {
-            return ['status' => 'unavailable'];
-        }
-        $config = AiAppService::config($app);
-        if (empty($config['conversation']) || AiAppService::isPrivacyCloudBlocked()) {
+        if (!preg_match(self::ID, $queryId) || empty($config['conversation'])) {
             return ['status' => 'unavailable'];
         }
         $lookups = array_column($config['db_lookups'] ?? [], null, 'id');

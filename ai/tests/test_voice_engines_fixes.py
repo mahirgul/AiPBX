@@ -676,12 +676,12 @@ class DeepgramStreamFixesTest(unittest.TestCase):
         t = threading.Thread(target=serve, daemon=True)
         t.start()
 
-        class _FakeCtx:
-            def wrap_socket(self, s, server_hostname=None):
-                return s
+        import urllib.parse as _up
 
-        with patch("socket.create_connection", return_value=client_sock), \
-             patch("ssl.create_default_context", return_value=_FakeCtx()), \
+        def fake_connect_pinned(url, **_kw):
+            return client_sock, _up.urlsplit(url), 443, time.monotonic() + 8.0
+
+        with patch("aipbx_ai.net.connect_pinned", side_effect=fake_connect_pinned), \
              patch.object(deepgram_stream, "_KEEPALIVE_INTERVAL", 0.1):
             dg = DeepgramStream("dg-key", lang="pt-pt", end_of_turn="smart")
             self.assertEqual("pt-PT", dg.lang)

@@ -670,6 +670,10 @@ class ModelManager:
                     log.exception("%s: partial files not deleted", spec_id)
             with self._mu:
                 entry.state, entry.error = ERROR, _short(e)
+                if was_downloading and entry.spec.custom:
+                    # delete_files() removed manifest.json; evict the entry so a
+                    # future retry re-persists manifest.json cleanly.
+                    self._entries.pop(spec_id, None)
 
     # ---- jobs ------------------------------------------------------------
 

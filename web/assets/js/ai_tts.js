@@ -56,8 +56,10 @@
         const provider = $('ttsProvider').value;
         status(T.text.loading);
         $('ttsVoice').innerHTML = '';
-        fetch('/api/ai_tts.php?action=voices&provider=' + encodeURIComponent(provider) + (refresh ? '&refresh=1' : ''), { cache: 'no-store' })
-            .then(r => r.json())
+        const req = refresh
+            ? post({ action: 'voices', provider: provider, refresh: '1' })
+            : fetch('/api/ai_tts.php?action=voices&provider=' + encodeURIComponent(provider), { cache: 'no-store' }).then(r => r.json());
+        req
             .then(d => {
                 if (!d.success) { status(d.error || T.text.error, 'error'); return; }
                 voices = d.voices || [];
@@ -175,8 +177,7 @@
 
     window.ttsTest = function (provider, btn) {
         btn.disabled = true;
-        fetch('/api/ai_tts.php?action=voices&refresh=1&provider=' + encodeURIComponent(provider), { cache: 'no-store' })
-            .then(r => r.json())
+        post({ action: 'voices', provider: provider, refresh: '1' })
             .then(d => {
                 btn.disabled = false;
                 const msg = d.success ? T.text.test_ok.replace('%d', (d.voices || []).length) : (d.error || T.text.error);

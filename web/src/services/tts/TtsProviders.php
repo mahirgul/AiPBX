@@ -16,25 +16,56 @@ final class TtsHttp
     /** @var ?callable(string $method, string $url, array $headers, ?string $body): array{status: int, body: string, type: string} */
     public static $transport = null;
 
+    public const DEFAULT_MAX_BYTES = 26214400; // 25 MiB
+
     /** @return array{status: int, body: string, type: string} */
-    public static function request(string $method, string $url, array $headers = [], ?string $body = null, int $timeout = 60, ?array $validatedResolve = null): array
+    public static function request(string $method, string $url, array $headers = [], ?string $body = null, int $timeout = 60, ?array $validatedResolve = null, int $maxBytes = self::DEFAULT_MAX_BYTES): array
     {
         if (self::$transport) {
             return (self::$transport)($method, $url, $headers, $body);
         }
-        $ch = curl_init($url);
         $h = [];
         foreach ($headers as $k => $v) {
-            $h[] = $k . ': ' . $v;
+            $ks = (string) $k;
+            $vs = (string) $v;
+            if (strpbrk($ks, "\r\n\0:") !== false || strpbrk($vs, "\r\n\0") !== false) {
+                throw new TtsException('invalid HTTP header');
+            }
+            $h[] = $ks . ': ' . $vs;
         }
-        curl_setopt_array($ch, [
+        $ch = curl_init($url);
+        if ($ch === false) {
+            throw new TtsException('connection failed: unable to initialize HTTP client');
+        }
+        $maxBytes = max(1024, $maxBytes);
+        $buffer = '';
+        $overflow = false;
+        $opts = [
             CURLOPT_CUSTOMREQUEST => $method,
             CURLOPT_HTTPHEADER => $h,
-            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_RETURNTRANSFER => false,
             CURLOPT_CONNECTTIMEOUT => 10,
             CURLOPT_TIMEOUT => $timeout,
             CURLOPT_FOLLOWLOCATION => false,
-        ]);
+            CURLOPT_SSLVERSION => CURL_SSLVERSION_TLSv1_2,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+            CURLOPT_WRITEFUNCTION => static function ($curl, string $chunk) use (&$buffer, &$overflow, $maxBytes): int {
+                $len = strlen($chunk);
+                if (strlen($buffer) + $len > $maxBytes) {
+                    $overflow = true;
+                    return 0;
+                }
+                $buffer .= $chunk;
+                return $len;
+            },
+        ];
+        if (defined('CURLOPT_PROTOCOLS_STR')) {
+            $opts[CURLOPT_PROTOCOLS_STR] = 'http,https';
+        } elseif (defined('CURLOPT_PROTOCOLS')) {
+            $opts[CURLOPT_PROTOCOLS] = CURLPROTO_HTTP | CURLPROTO_HTTPS;
+        }
+        curl_setopt_array($ch, $opts);
         if ($validatedResolve !== null) {
             // An outbound proxy would resolve the host itself and bypass the checked addresses.
             curl_setopt($ch, CURLOPT_PROXY, '');
@@ -43,14 +74,17 @@ final class TtsHttp
         if ($body !== null) {
             curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
         }
-        $resp = curl_exec($ch);
-        if ($resp === false) {
+        $ok = curl_exec($ch);
+        if ($overflow) {
+            throw new TtsException('connection failed: response exceeded size limit');
+        }
+        if ($ok === false) {
             $err = curl_error($ch);
             throw new TtsException('connection failed: ' . $err);
         }
         $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
         $type = (string) curl_getinfo($ch, CURLINFO_CONTENT_TYPE);
-        return ['status' => $status, 'body' => (string) $resp, 'type' => $type];
+        return ['status' => $status, 'body' => $buffer, 'type' => $type];
     }
 
     /** Decodes a JSON answer or throws with the provider's own error message. */
@@ -272,7 +306,7 @@ final class GoogleTts extends TtsProvider
         if ($this->cfg('service_account') !== '') {
             return ['', ['Authorization' => 'Bearer ' . $this->token()]];
         }
-        return ['key=' . rawurlencode($this->cfg('api_key')), []];
+        return ['', ['X-Goog-Api-Key' => $this->cfg('api_key')]];
     }
 
     private static function url(string $path, string $query): string

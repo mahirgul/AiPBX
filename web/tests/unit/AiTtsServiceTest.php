@@ -83,7 +83,7 @@ final class AiTtsServiceTest extends TestCase
     {
         AiTtsService::saveProvider('google', ['api_key' => 'AIzaSyTESTKEY987654']);
         $raw = (string) getSystemSetting('ai_tts.google.api_key', '');
-        $this->assertStringStartsWith('sb1:', $raw);
+        $this->assertStringStartsWith('sb2:', $raw);
         $this->assertStringNotContainsString('TESTKEY', $raw);
         $this->assertSame('AIzaSyTESTKEY987654', AiTtsService::config('google')['api_key']);
 

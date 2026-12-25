@@ -16,9 +16,12 @@ require_once dirname(__DIR__, 2) . '/helpers.php';
 require_once dirname(__DIR__, 2) . '/asterisk_sync.php';
 require_once dirname(__DIR__, 2) . '/internal_numbers.php';
 require_once dirname(__DIR__) . '/LocalAiService.php';
-require_once dirname(__DIR__) . '/ai/CloudAiService.php';
-require_once dirname(__DIR__) . '/ai/AiBindingService.php';
+require_once __DIR__ . '/AiEndpointGuard.php';
+require_once __DIR__ . '/AgentInstructions.php';
+require_once __DIR__ . '/CloudAiService.php';
+require_once __DIR__ . '/AiBindingService.php';
 require_once __DIR__ . '/AiAppDbLookup.php';
+require_once __DIR__ . '/AiKnowledgeService.php';
 require_once dirname(__DIR__, 2) . '/core/PluginManager.php';
 require_once dirname(__DIR__, 3) . '/modules/destinations/DestinationRegistry.php';
 
@@ -26,7 +29,7 @@ class AiAppService
 {
     public const BUILTIN_AGENT = 'builtin_agent';
     public const TYPES = ['announcement', 'voice_requests', 'speech_routing'];
-    public const CLOUD_TTS_PROVIDERS = ['openai', 'azure', 'elevenlabs', 'google', 'openai_compat'];
+    public const CLOUD_TTS_PROVIDERS = AiBindingService::CLOUD_TTS_PROVIDERS;
 
     /**
      * Types that listen to the caller: voice requests, and routing by speech
@@ -60,27 +63,12 @@ class AiAppService
 
     public static function isPrivacyCloudBlocked(): bool
     {
-        return function_exists('getSystemSetting') && getSystemSetting('privacy_block_cloud_ai', '0') === '1';
+        return AiBindingService::isPrivacyCloudBlocked();
     }
 
     public static function isScopeEnabled(string $scope): bool
     {
-        if ($scope === 'cloud' && self::isPrivacyCloudBlocked()) {
-            return false;
-        }
-        $slug = $scope === 'local' ? 'ailocal' : ($scope === 'cloud' ? 'aicloud' : '');
-        if ($slug === '') {
-            return false;
-        }
-        $pm = dirname(__DIR__, 2) . '/core/PluginManager.php';
-        if (is_file($pm)) {
-            require_once $pm;
-            $installed = PluginManager::installedMap();
-            if (isset($installed[$slug])) {
-                return !empty($installed[$slug]['enabled']);
-            }
-        }
-        return true;
+        return AiBindingService::isScopeEnabled($scope);
     }
 
     /** Local voice models that can speak for an application (downloaded or running). */
@@ -130,8 +118,12 @@ class AiAppService
             throw new \Exception(sprintf(t('ai_apps.err_text'), self::MAX_TEXT));
         }
         $lookup = trim((string) ($d['lookup_url'] ?? ''));
-        if ($lookup !== '' && (strlen($lookup) > 500 || !preg_match('#^https?://[^\s]+$#', $lookup) || !filter_var($lookup, FILTER_VALIDATE_URL))) {
-            throw new \Exception(t('ai_apps.err_lookup'));
+        if ($lookup !== '') {
+            $validLookup = AiEndpointGuard::validExternalUrl($lookup, false, 500);
+            if ($validLookup === null) {
+                throw new \Exception(t('ai_apps.err_lookup'));
+            }
+            $lookup = $validLookup;
         }
         $destType = (string) ($d['dest_type'] ?? 'hangup');
         $destId = (string) ($d['dest_id'] ?? '');
@@ -328,28 +320,7 @@ class AiAppService
 
     public static function parseHttpTools(string $input): array
     {
-        $tools = [];
-        foreach (preg_split('/\R/', $input) ?: [] as $line) {
-            if (trim($line) === '') {
-                continue;
-            }
-            $parts = array_map('trim', explode('|', $line));
-            $name = strtolower($parts[0]);
-            $url = (string) ($parts[2] ?? '');
-            // The AI service asks only addresses on the internet (no own network: it runs on the PBX).
-            $host = trim((string) parse_url($url, PHP_URL_HOST), '[]');
-            $ownNetwork = $host === '' || strcasecmp($host, 'localhost') === 0 || (filter_var($host, FILTER_VALIDATE_IP)
-                && !filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE));
-            if (count($parts) !== 3 || $ownNetwork || !preg_match('/^[a-z0-9_]{1,30}$/', $name) || $parts[1] === '' || mb_strlen($parts[1]) > 300
-                || !preg_match('#^https?://[^\s|]+$#', $url) || strlen($url) > 500 || isset($tools[$name])) {
-                throw new \Exception(sprintf(t('ai_apps.err_tool'), mb_substr($line, 0, 60)));
-            }
-            $tools[$name] = ['name' => $name, 'description' => $parts[1], 'url' => $url];
-        }
-        if (count($tools) > 5) {
-            throw new \Exception(sprintf(t('ai_apps.err_tool'), '> 5'));
-        }
-        return $tools;
+        return AgentInstructions::parseHttpTools($input);
     }
 
     /**
@@ -419,7 +390,7 @@ class AiAppService
     /** Whether a cloud account's provider can speak in a call (CLOUD_TTS_PROVIDERS). */
     public static function isCloudTtsAccount(string $account): bool
     {
-        return in_array(CloudAiService::typeIfKnown($account), self::CLOUD_TTS_PROVIDERS, true);
+        return AiBindingService::isCloudTtsAccount($account);
     }
 
     /**
@@ -428,9 +399,7 @@ class AiAppService
      */
     public static function cloudTtsAccounts(): array
     {
-        return array_values(array_filter(array_keys(CloudAiService::accounts()), fn($id) => self::isCloudTtsAccount($id)
-            && CloudAiService::configured($id)
-            && (CloudAiService::typeOf($id) !== 'google' || trim((string) (CloudAiService::config($id)['api_key'] ?? '')) !== '')));
+        return AiBindingService::cloudTtsAccounts();
     }
 
     public static function isCloudTtsReady(string $provider): bool
@@ -497,13 +466,9 @@ class AiAppService
         return $out;
     }
 
-    /** What PUT /v1/apps/<id> sends to the local AI service. */
+    /** What PUT /v1/apps/<id> sends to the local AI service (for non-builtin voice apps). */
     public static function serviceConfig(array $app, bool $resolveCredentials = false): array
     {
-        if (($app['app_type'] ?? '') === self::BUILTIN_AGENT) {
-            require_once __DIR__ . '/BuiltinAiAgentService.php';
-            return BuiltinAiAgentService::serviceConfig($app, $resolveCredentials);
-        }
         $c = self::config($app);
         $appId = (int) ($app['id'] ?? 0);
         $cloudAllowed = !self::isPrivacyCloudBlocked() && self::isScopeEnabled('cloud');
@@ -537,11 +502,10 @@ class AiAppService
             $understand = 'keywords';
         }
         if (!empty($c['conversation']) && isset($extra['llm_cloud'])) {
-            require_once __DIR__ . '/BuiltinAiAgentService.php';
             $extra += ['conversation' => true, 'instructions' => (string) ($c['instructions'] ?? ''),
                 'max_turns' => (int) ($c['max_turns'] ?? 6), 'tools' => $c['tools'] ?? [],
                 'knowledge' => !empty($c['knowledge_collections']) && PluginManager::isEnabled('ai-knowledge'),
-                'knowledge_sources' => BuiltinAiAgentService::knowledgeSources($c),
+                'knowledge_sources' => AiKnowledgeService::sourcesForConfig($c),
                 'db_queries' => AiAppDbLookup::metadata($c['db_lookups'] ?? [])];
         }
         if (!$resolveCredentials) {
@@ -662,6 +626,17 @@ class AiAppService
         $file = LocalAiService::tokenFile();
         $token = is_readable($file) ? trim((string) file_get_contents($file)) : '';
         return $token !== '' ? hash_hmac('sha256', 'aipbx-dialplan', $token) : '';
+    }
+
+    /**
+     * Dedicated shared secret for loopback `/api/internal_ai_tools.php`, strictly separated
+     * from `dialplanKey()` so Asterisk dialplan files never carry PBX tool execution credentials.
+     */
+    public static function pbxToolsKey(): string
+    {
+        $file = LocalAiService::tokenFile();
+        $token = is_readable($file) ? trim((string) file_get_contents($file)) : '';
+        return $token !== '' ? hash_hmac('sha256', 'aipbx-pbx-tools', $token) : '';
     }
 
     /**

@@ -276,7 +276,7 @@ def load_voice_packs(path):
     packs = {}
     for f in files:
         if f.suffix == ".npz":
-            with np.load(f) as z:
+            with np.load(f, allow_pickle=False) as z:
                 packs.update({k: np.asarray(z[k], np.float32).reshape(-1, 1, STYLE_DIM) for k in z.files})
         else:
             packs[f.stem] = np.fromfile(f, dtype=np.float32).reshape(-1, 1, STYLE_DIM)

@@ -12,15 +12,19 @@ import gc
 import hashlib
 import json
 import os
+import re
 import shutil
-import urllib.request
+from pathlib import Path
 
 from . import hf
-from pathlib import Path
 
 REPO_URL = "https://huggingface.co/rhasspy/piper-voices/resolve/"
 WARMUP_TEXT = "Hallo."
 LOCAL_NAMES = {".onnx": "voice.onnx", ".onnx.json": "voice.onnx.json"}
+_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+_REV_RE = re.compile(r"^[0-9a-fA-F]{6,64}$")
+_SHA_RE = re.compile(r"^[0-9a-f]{64}$")
+_REMOTE_RE = re.compile(r"^[A-Za-z0-9_./-]+$")
 
 
 def _sha256(path):
@@ -56,22 +60,29 @@ class PiperBackend:
     def download(self, progress):
         self.dir.mkdir(parents=True, exist_ok=True)
         total = max(1, self.spec.download_mb * 1024 * 1024)
+        max_file_bytes = max(32 * 1024 * 1024, self.spec.download_mb * 2 * 1024 * 1024)
         done = 0
-        repo = self.spec.source.get("repo", "rhasspy/piper-voices")
-        base = f"https://huggingface.co/{repo}/resolve/{self.spec.source['revision']}/"
+        repo = str(self.spec.source.get("repo", "rhasspy/piper-voices"))
+        revision = str(self.spec.source.get("revision", ""))
+        if not _REPO_RE.match(repo) or ".." in repo or not _REV_RE.match(revision):
+            raise RuntimeError("invalid Piper model source metadata")
+        base = f"https://huggingface.co/{repo}/resolve/{revision}/"
         for name, (remote, sha) in self._files().items():
+            if not _REMOTE_RE.match(remote) or ".." in remote or remote.startswith("/") or not _SHA_RE.match(str(sha)):
+                raise RuntimeError("invalid Piper file metadata")
             target = self.dir / name
             if target.is_file() and _sha256(target) == sha:
                 done += target.stat().st_size
                 continue
             part = self.dir / (name + ".part")
-            req = urllib.request.Request(base + remote, headers={"User-Agent": "aipbx-ai"})
             try:
-                with hf.open_download(req.full_url) as resp, open(part, "wb") as out:
-                    while block := resp.read(1 << 16):
-                        out.write(block)
-                        done += len(block)
-                        progress(min(99, 100 * done // total))
+                def _step(n):
+                    nonlocal done
+                    done += n
+                    progress(min(99, 100 * done // total))
+
+                with hf.open_download(base + remote) as resp:
+                    hf.stream_to_file(resp, part, max_bytes=max_file_bytes, on_chunk=_step)
                 got = _sha256(part)
                 if got != sha:
                     raise RuntimeError(f"{remote.rsplit('/', 1)[-1]}: checksum mismatch ({got[:12]}…), not loaded")

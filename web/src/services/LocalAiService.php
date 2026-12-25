@@ -81,6 +81,28 @@ class LocalAiService
         return $data;
     }
 
+    /**
+     * Authenticated Bearer POST to the loopback local AI service (`/v1/ari/dtmf`, `/v1/outbound/navigate`, etc.).
+     * Never places secrets in query strings.
+     *
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     */
+    public static function postJson(string $path, array $payload, int $timeout = 5): array
+    {
+        try {
+            $r = self::call('POST', $path, $payload, max(1, $timeout));
+        } catch (LocalAiException $e) {
+            return ['ok' => false, 'error' => $e->getMessage()];
+        }
+        $decoded = json_decode($r['body'], true);
+        if ($r['status'] >= 400 || !is_array($decoded)) {
+            $msg = is_array($decoded) && !empty($decoded['error']) ? (string) $decoded['error'] : 'HTTP ' . $r['status'];
+            return ['ok' => false, 'error' => mb_substr($msg, 0, 300)];
+        }
+        return $decoded;
+    }
+
     // ------------------------------------------------------------ runtime
 
     /**

@@ -73,25 +73,7 @@ final class BuiltinAiAgentService
      */
     public static function models(): array
     {
-        $options = ['llm' => [], 'stt' => [], 'tts' => []];
-        if (PluginManager::isEnabled('ailocal')) {
-            foreach (LocalAiService::models() as $model) {
-                if (($model['kind'] ?? '') === 'tts' && in_array($model['state'] ?? '', ['ready', 'installed', 'loading'], true)) {
-                    $options['tts']['local:' . $model['id']] = $model['title'];
-                }
-            }
-        }
-        if (AiAppService::isScopeEnabled('cloud')) {
-            foreach (['llm', 'stt'] as $kind) {
-                foreach (CloudAiService::withCap($kind) as $account) {
-                    $options[$kind]['cloud:' . $account] = CloudAiService::provider($account)['title'];
-                }
-            }
-            foreach (AiAppService::cloudTtsAccounts() as $account) {
-                $options['tts']['cloud:' . $account] = CloudAiService::provider($account)['title'];
-            }
-        }
-        return $options;
+        return AiBindingService::models();
     }
 
     public static function targets(bool $fallback = false): array
@@ -386,10 +368,11 @@ final class BuiltinAiAgentService
         }
         if (is_string($value)) {
             $str = preg_replace('/\bBearer\s+[A-Za-z0-9._~+\/=-]+/i', 'Bearer [REDACTED]', $value) ?? $value;
+            $str = preg_replace('/([?&](?:key|api_key|token|access_token|secret|auth)=)[^&\s]+/i', '$1[REDACTED]', $str) ?? $str;
             if ($inToolContext) {
                 return PiiRedactor::redactText($str);
             }
-            if (in_array(strtolower($keyName), ['transcript', 'transcripts', 'conversation'], true)) {
+            if (in_array(strtolower($keyName), ['transcript', 'transcripts', 'conversation', 'summary', 'notes'], true)) {
                 return PiiRedactor::redactTranscriptIfEnabled($str);
             }
             return $str;
@@ -461,7 +444,7 @@ final class BuiltinAiAgentService
                 'route_id' => substr(hash('sha256', "{$t['id']}:{$t['type']}:{$t['target']}"), 0, 16)];
         }
         try {
-            $http = AiAppService::parseHttpTools((string) ($c['http_tools'] ?? ''));
+            $http = AgentInstructions::parseHttpTools((string) ($c['http_tools'] ?? ''));
         } catch (\Exception $e) {
             $http = [];
             error_log('AI agent: HTTP lookups left out: ' . $e->getMessage());
@@ -534,18 +517,7 @@ final class BuiltinAiAgentService
     /** The knowledge bases an agent may search: [{id, name, description}], the model chooses one by its description. */
     public static function knowledgeSources(array $c): array
     {
-        if (!PluginManager::isEnabled('ai-knowledge')) {
-            return [];
-        }
-        $out = [];
-        foreach ((array) ($c['knowledge_collections'] ?? []) as $cid) {
-            $collection = AiKnowledgeService::collection((int) $cid);
-            if ($collection && trim((string) $collection['description']) !== '') {
-                $out[] = ['id' => (int) $collection['id'], 'name' => mb_substr((string) $collection['name'], 0, 60),
-                    'description' => mb_substr(trim((string) $collection['description']), 0, 200)];
-            }
-        }
-        return $out;
+        return AiKnowledgeService::sourcesForConfig($c);
     }
 
     /** Whether the agent can answer at all: what its mode needs is chosen and usable. */
@@ -612,11 +584,10 @@ final class BuiltinAiAgentService
             $out['knowledge_sources'] = $sources;
         }
         if (!empty($c['pbx_tools']) && is_array($c['pbx_tools'])) {
-            require_once __DIR__ . '/PbxToolRegistry.php';
             $enabledPbx = PbxToolRegistry::forEnabled(array_map('strval', $c['pbx_tools']));
             if ($enabledPbx !== []) {
                 $out['pbx_tools'] = $enabledPbx;
-                $out['pbx_tools_key'] = AiAppService::dialplanKey();
+                $out['pbx_tools_key'] = AiAppService::pbxToolsKey();
             }
         }
         if ($mode === 'realtime' && $cloudAllowed) {

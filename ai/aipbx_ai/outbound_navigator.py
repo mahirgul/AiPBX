@@ -17,10 +17,24 @@ from .wav import pcm16_from_wav, wav_bytes
 
 log = logging.getLogger("aipbx_ai.outbound_nav")
 MAX_MENU_REPEATS = 2      # an announcement heard a fourth time: the navigator gives up
+MAX_ACTIVE_JOBS = 4       # concurrent outbound ARI origination cap
+MAX_PER_EXT_JOBS = 1      # concurrent active outbound jobs per requesting extension
+_VALID_OUTBOUND_CTX = re.compile(r"^from-internal-(?:pbx|g[0-9]{1,4}|desktop-[0-9]{1,4})$")
 
 
 def _clean_number(value: str) -> str:
-    return re.sub(r"[^0-9+*#]", "", str(value or ""))[:24]
+    # Allow only dialable numeric/E.164 digits — reject '*'/'#' Asterisk feature codes.
+    raw = str(value or "").strip()
+    if "*" in raw or "#" in raw:
+        return ""
+    plus = "+" if raw.startswith("+") else ""
+    digits = re.sub(r"[^0-9]", "", raw)[:20]
+    return (plus + digits) if len(digits) >= 2 else ""
+
+
+def _clean_outbound_context(value: str) -> str:
+    ctx = str(value or "").strip()
+    return ctx if _VALID_OUTBOUND_CTX.match(ctx) else "from-internal-pbx"
 
 
 def _clean_ext(value: str) -> str:
@@ -134,6 +148,8 @@ class OutboundJob:
         app_id: int = 0,
         caller_call_uuid: str = "",
         mode: str = "callback",
+        outbound_context: str = "from-internal-pbx",
+        permission_group_id: int = 0,
     ) -> None:
         self.job_id = str(uuid_mod.uuid4())
         self.target_number = target_number
@@ -144,6 +160,8 @@ class OutboundJob:
         self.caller_call_uuid = caller_call_uuid
         self.caller_channel_id = ""
         self.mode = mode if mode in ("wait", "callback") else "callback"
+        self.outbound_context = _clean_outbound_context(outbound_context)
+        self.permission_group_id = max(0, int(permission_group_id or 0))
         self.state = "dialing"
         self.detail = ""
         self.originated_id = ""
@@ -195,6 +213,8 @@ class OutboundNavigator:
         app_id: int = 0,
         caller_call_uuid: str = "",
         mode: str = "callback",
+        outbound_context: str = "from-internal-pbx",
+        permission_group_id: int = 0,
     ) -> dict[str, Any]:
         clean_num = _clean_number(target_number)
         clean_ext = _clean_ext(requester_ext)
@@ -212,10 +232,20 @@ class OutboundNavigator:
             app_id=max(0, int(app_id or 0)),
             caller_call_uuid=str(caller_call_uuid or "").strip(),
             mode=mode,
+            outbound_context=outbound_context,
+            permission_group_id=permission_group_id,
         )
         if job.mode == "wait" and job.caller_call_uuid and hasattr(self.ari, "get_caller_channel_id"):
             job.caller_channel_id = str(self.ari.get_caller_channel_id(job.caller_call_uuid) or "")
         with self._lock:
+            active = [
+                existing for existing in self._jobs.values()
+                if existing.state not in ("failed", "completed") and not existing.ended_ev.is_set()
+            ]
+            if len(active) >= MAX_ACTIVE_JOBS:
+                return {"ok": False, "error": "Too many active outbound navigation calls"}
+            if sum(1 for existing in active if existing.requester_ext == clean_ext) >= MAX_PER_EXT_JOBS:
+                return {"ok": False, "error": "An outbound navigation call is already active for this extension"}
             self._jobs[job.job_id] = job
             # Keep memory bounded to last 200 jobs, evicting only finished jobs.
             if len(self._jobs) > 200:
@@ -233,6 +263,23 @@ class OutboundNavigator:
             "status": job.state,
             "message": f"Dialing {clean_num}" + (f" (ext/dtmf {clean_dtmf})" if clean_dtmf else "") + f" for {clean_ext} ({job.mode}).",
         }
+
+    def cleanup_stale(self, live_ids: set[str]) -> None:
+        """Unblock bridged/active jobs whose channels vanished during an ARI WS disconnect."""
+        with self._lock:
+            for job in self._jobs.values():
+                if job.ended_ev.is_set():
+                    continue
+                tracked = [cid for cid in (job.outbound_channel_id, job.bridge_channel_id, job.caller_channel_id) if cid]
+                if tracked and not any(cid in live_ids for cid in tracked):
+                    if job.state == "bridged":
+                        job.state = "completed"
+                    elif job.state not in ("failed", "completed"):
+                        job.state = "failed"
+                        job.detail = job.detail or "Channel ended during ARI reconnect"
+                    job.answered_ev.set()
+                    job.bridge_ev.set()
+                    job.ended_ev.set()
 
     def on_ari_event(self, event: dict[str, Any]) -> None:
         etype = str(event.get("type") or "")
@@ -334,13 +381,16 @@ class OutboundNavigator:
     def _run_job(self, job: OutboundJob) -> None:
         nav_session = None
         try:
-            orig = self.ari.client.originate(
-                endpoint=f"Local/{job.target_number}@from-internal-pbx/n",
-                app=self.ari.app_name,
-                app_args=f"outbound_nav,{job.job_id}",
-                caller_id=job.requester_ext,
-                timeout=35,
-            )
+            orig_kwargs: dict[str, Any] = {
+                "endpoint": f"Local/{job.target_number}@{job.outbound_context}/n",
+                "app": self.ari.app_name,
+                "app_args": f"outbound_nav,{job.job_id}",
+                "caller_id": job.requester_ext,
+                "timeout": 35,
+            }
+            if job.permission_group_id > 0:
+                orig_kwargs["variables"] = {"__PERMISSION_GROUP_ID": str(job.permission_group_id)}
+            orig = self.ari.client.originate(**orig_kwargs)
             with self._lock:
                 job.originated_id = str(orig.get("id") or "")
                 if job.originated_id and job.originated_id in self._recent_destroyed:
@@ -371,17 +421,17 @@ class OutboundNavigator:
             app_cfg, _ = self.calls.apps.get(job.app_id) if job.app_id > 0 else (None, None)
             if app_cfg is not None and (not app_cfg.get("stt_model") or app_cfg.get("mode") == "realtime"):
                 app_cfg = None
-            if app_cfg is None:
-                # Pick first active cascade app config with STT/LLM if app_id wasn't given or uses Realtime
-                for item in self.calls.apps.list():
-                    c, _ = self.calls.apps.get(int(item["id"]))
-                    if c and c.get("stt_model") and c.get("mode") != "realtime":
-                        app_cfg = c
+            if app_cfg is None and job.app_id == 0:
+                for meta in self.calls.apps.list():
+                    aid = int(meta.get("id") or 0)
+                    cand, _ = self.calls.apps.get(aid)
+                    if cand and cand.get("stt_model") and cand.get("mode") != "realtime":
+                        app_cfg = cand
                         break
 
             # Attach listen-only AudioSocket to hear remote greeting/IVR
             nav_session = CallSession(job.app_id, "listen", job.target_number, job.requester_ext, job.job_id, kind="listen")
-            nav_session.listen_q = queue.Queue()
+            nav_session.listen_q = queue.Queue(maxsize=500)
             job.nav_uuid = nav_session.uuid
             self.calls.register_listen_session(nav_session)
             self.ari.register_ext_channel(job.nav_uuid)
@@ -524,6 +574,8 @@ class OutboundNavigator:
 
             if job.state == "bridged":
                 job.ended_ev.wait(timeout=7200.0)
+                if job.state == "bridged":
+                    job.state = "completed"
         except Exception as e:
             log.warning("outbound job %s error: %s", job.job_id, e)
             job.state = "failed"
@@ -543,7 +595,7 @@ class OutboundNavigator:
                     job.callback_originated_id,
                     job.bridge_channel_id,
                 ]
-                if job.mode != "wait" or job.state == "bridged":
+                if job.mode != "wait" or job.state in ("bridged", "completed"):
                     hangup_candidates.append(job.caller_channel_id)
                 hangup_ids = [
                     cid for cid in dict.fromkeys(hangup_candidates)

@@ -23,8 +23,10 @@ require_once dirname(__DIR__) . '/src/services/ai/AiAppService.php';
 require_once dirname(__DIR__) . '/src/services/ai/PbxToolRegistry.php';
 
 header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store');
 
-$expectedKey = strtolower(trim(AiAppService::dialplanKey()));
+// Dedicated PBX-tools HMAC key (strictly separated from dialplanKey() written into Asterisk confs).
+$expectedKey = strtolower(trim(AiAppService::pbxToolsKey()));
 $givenKey = strtolower(trim((string) ($_SERVER['HTTP_X_AIPBX_KEY'] ?? '')));
 if ($expectedKey === '' || !hash_equals($expectedKey, $givenKey)) {
     http_response_code(401);
@@ -60,6 +62,15 @@ $callerCtx = is_array($body['caller'] ?? null) ? $body['caller'] : [];
 $callerCtx['auth_ext'] = is_string($callerCtx['auth_ext'] ?? null)
     ? (string) preg_replace('/[^0-9]/', '', $callerCtx['auth_ext'])
     : '';
+$appId = (int) ($callerCtx['app_id'] ?? 0);
+$app = $appId > 0 ? AiAppService::get($appId) : null;
+$appCfg = $app ? AiAppService::config($app) : [];
+$allowedTools = is_array($appCfg['pbx_tools'] ?? null) ? array_map('strval', $appCfg['pbx_tools']) : [];
+if (!$app || empty($app['is_active']) || !in_array($body['tool'], $allowedTools, true)) {
+    http_response_code(403);
+    echo json_encode(['ok' => false, 'text' => 'Tool not enabled for this application']);
+    exit(1);
+}
 
 $res = PbxToolRegistry::execute(
     $body['tool'],

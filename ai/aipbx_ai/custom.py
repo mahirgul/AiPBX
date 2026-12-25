@@ -13,10 +13,11 @@ registered again on every start; removing the model deletes the folder.
 import hashlib
 import json
 import logging
+import os
 import re
+import tempfile
 import threading
 import time
-import urllib.request
 from dataclasses import asdict
 from pathlib import Path
 
@@ -33,6 +34,9 @@ PIPER_REPO = "rhasspy/piper-voices"
 INDEX_MAX_AGE = 24 * 3600
 _ID_OK = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 _KEY_OK = re.compile(r"^[A-Za-z]{2,3}_[A-Za-z]{2}-[A-Za-z0-9_]+-(x_low|low|medium|high)$")
+_VDIR_OK = re.compile(r"^[A-Za-z]{2,3}/[A-Za-z0-9_/-]{1,120}$")
+_REV_OK = re.compile(r"^[0-9a-fA-F]{6,64}$")
+_SHA_OK = re.compile(r"^[0-9a-f]{64}$")
 FREE_LICENCES = ("cc0", "public domain", "cc-by 4.0", "cc by 4.0", "cc-by-4.0", "mit", "apache")
 NONCOMMERCIAL = ("-nc", " nc", "noncommercial", "non-commercial", "by-nc")
 # Piper voices whose phoneme_type is neither espeak nor pinyin (Japanese, Hebrew, Lithuanian, Thai):
@@ -53,10 +57,20 @@ class CatalogError(Exception):
     pass
 
 
-def _get(url, timeout=30):
-    req = urllib.request.Request(url, headers={"User-Agent": "aipbx-ai"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.read()
+def _atomic_write_bytes(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
+    try:
+        os.chmod(fd, 0o600)
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 class Catalog:
@@ -88,8 +102,7 @@ class Catalog:
             except Exception as e:  # noqa: BLE001
                 raise CatalogError(f"the voice list could not be loaded: {e}") from None
             try:
-                cache.parent.mkdir(parents=True, exist_ok=True)
-                cache.write_bytes(raw)
+                _atomic_write_bytes(cache, raw)
             except OSError:
                 pass
             self._index, self._index_time = index, now
@@ -126,17 +139,25 @@ class Catalog:
         if not v:
             raise CatalogError("unknown voice")
         vdir = _voice_dir(v)
+        if not _VDIR_OK.match(vdir) or ".." in vdir:
+            raise CatalogError("the voice path is invalid")
         onnx = f"{vdir}/{key}.onnx"
         cfg = f"{vdir}/{key}.onnx.json"
         files = v.get("files", {})
         if onnx not in files or cfg not in files:
             raise CatalogError("the voice has no model files")
         try:
-            revision = json.loads(self.fetch(f"{HUB}/api/models/{PIPER_REPO}"))["sha"]
+            revision = str(json.loads(self.fetch(f"{HUB}/api/models/{PIPER_REPO}"))["sha"])
+            if not _REV_OK.match(revision):
+                raise CatalogError("invalid repository revision")
             tree = json.loads(self.fetch(f"{HUB}/api/models/{PIPER_REPO}/tree/{revision}/{vdir}"))
-            onnx_sha = next(f["lfs"]["oid"] for f in tree if f.get("path") == onnx and f.get("lfs"))
+            onnx_sha = str(next(f["lfs"]["oid"] for f in tree if f.get("path") == onnx and f.get("lfs")))
+            if not _SHA_OK.match(onnx_sha):
+                raise CatalogError("invalid model checksum")
             cfg_raw = self.fetch(f"{HUB}/{PIPER_REPO}/resolve/{revision}/{cfg}")
             card = self.fetch(f"{HUB}/{PIPER_REPO}/resolve/{revision}/{vdir}/MODEL_CARD").decode("utf-8", "replace")
+        except CatalogError:
+            raise
         except Exception as e:  # noqa: BLE001
             raise CatalogError(f"the voice could not be looked up: {e}") from None
         if hashlib.md5(cfg_raw).hexdigest() != files[cfg].get("md5_digest"):  # noqa: S324 - the index's own sum
@@ -176,7 +197,7 @@ class Catalog:
         data = asdict(spec)
         data["backend"] = spec.engine
         data["languages"] = list(spec.languages)
-        (folder / "manifest.json").write_text(json.dumps(data, ensure_ascii=False, indent=1))
+        _atomic_write_bytes(folder / "manifest.json", json.dumps(data, ensure_ascii=False, indent=1).encode("utf-8"))
 
     def load_saved(self):
         specs = []

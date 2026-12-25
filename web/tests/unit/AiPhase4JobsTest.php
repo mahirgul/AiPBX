@@ -247,8 +247,10 @@ final class AiPhase4JobsTest extends TestCase
     public function testVoicemailJobsUseTheMatchingSpoolAudioAndAreScopedToTheMailbox(): void
     {
         $db = getDB();
-        $base = tempnam(sys_get_temp_dir(), 'vm-job-test-');
-        $this->assertNotFalse($base);
+        $spoolDir = sys_get_temp_dir() . '/vm-job-spool-' . bin2hex(random_bytes(4));
+        mkdir($spoolDir, 0700, true);
+        $base = $spoolDir . '/msg0000';
+        VoicemailAiService::$spoolRoot = $spoolDir;
         $db->beginTransaction();
         try {
             $db->exec("UPDATE sys_plugins SET enabled = 1 WHERE slug = 'ai-voicemail'");
@@ -272,11 +274,12 @@ final class AiPhase4JobsTest extends TestCase
             $this->assertNotNull($job);
             VoicemailAiService::processJob($job);
         } finally {
+            VoicemailAiService::$spoolRoot = null;
             $db->rollBack();
             PluginManager::resetCache();
-            unlink($base . '.WAV');
-            unlink($base . '.txt');
-            unlink($base);
+            @unlink($base . '.WAV');
+            @unlink($base . '.txt');
+            @rmdir($spoolDir);
         }
     }
 

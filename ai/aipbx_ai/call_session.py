@@ -2,6 +2,7 @@
 """
 from array import array
 import logging
+import queue
 import sys
 import threading
 import time
@@ -133,6 +134,20 @@ class CallSession:
                 "transcripts": [clip(t) for t in tr[:8]], "notes": self.notes, "settings": settings(self.config),
                 "language": self.lang, "turns": self.turns}
 
+    @staticmethod
+    def _q_put(q, item):
+        try:
+            q.put_nowait(item)
+        except queue.Full:
+            try:
+                q.get_nowait()
+            except queue.Empty:
+                pass
+            try:
+                q.put_nowait(item)
+            except queue.Full:
+                pass
+
     def audio_in(self, kind, payload):
         self.inbound_bytes += len(payload)
         self.inbound_frames += 1
@@ -140,11 +155,11 @@ class CallSession:
         q = self.listen_q
         if q is not None:
             if kind == KIND_AUDIO:
-                q.put(("audio", time.monotonic(), payload))
+                self._q_put(q, ("audio", time.monotonic(), payload))
             elif kind == KIND_AUDIO_16K:
                 pcm8k = _downsample_16k_to_8k(payload)
                 if pcm8k:
-                    q.put(("audio", time.monotonic(), pcm8k))
+                    self._q_put(q, ("audio", time.monotonic(), pcm8k))
             elif not self._warned_rate:
                 self._warned_rate = True
                 log.warning("call app=%s: unsupported AudioSocket inbound rate %d Hz (kind=0x%02x)",
@@ -160,7 +175,7 @@ class CallSession:
         self.dtmf_event.set()
         q = self.listen_q
         if q is not None:
-            q.put(("dtmf", now, digit))
+            self._q_put(q, ("dtmf", now, digit))
 
     def seconds(self):
         end = self.ended_mono if self.ended_mono is not None else time.monotonic()

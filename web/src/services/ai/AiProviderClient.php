@@ -72,7 +72,7 @@ final class AiProviderClient
                 break;
             case 'azure':
                 $region = $cfg['region'] ?: 'westeurope';
-                if (!preg_match('/^[a-z0-9]{3,30}$/', $region)) {
+                if (!preg_match('/^[a-z0-9]{3,30}$/D', $region)) {
                     throw new CloudAiException('Azure: invalid region');
                 }
                 $d = self::json(TtsHttp::request('POST', "https://{$region}.stt.speech.microsoft.com/speech/recognition/conversation/cognitiveservices/v1?format=simple&language=" . rawurlencode(AiLanguages::localeOf($lang)),
@@ -206,7 +206,7 @@ final class AiProviderClient
             $typedModel = trim((string) ($post['model'] ?? ''));
         }
         if ($typedModel !== '') {
-            if (!preg_match('#^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$#', $typedModel)) {
+            if (!preg_match('#^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$#D', $typedModel)) {
                 throw new CloudAiException(t('ai_cloud.err_model'));
             }
             $model = $typedModel;
@@ -271,7 +271,11 @@ final class AiProviderClient
         }
         $cacheKey = 'ai_cloud_cache.' . $id;
         [$base, , $key] = self::llmTarget($id, $post, $isNew);
-        $fingerprint = hash('sha256', $id . '|' . $base . '|' . $key);     // another key: another list
+        try {
+            $fingerprint = hash_hmac('sha256', $id . '|' . $base . '|' . $key, SecretBox::derivedKey('ai-model-cache'));
+        } catch (\Throwable) {
+            $fingerprint = hash('sha256', $id . '|' . $base . '|' . $key);
+        }
         if (!$isNew && !$refresh && function_exists('getSystemSetting')) {
             $raw = json_decode((string) getSystemSetting($cacheKey, ''), true);
             if (is_array($raw) && ($raw['fp'] ?? '') === $fingerprint && (int) ($raw['exp'] ?? 0) > time()

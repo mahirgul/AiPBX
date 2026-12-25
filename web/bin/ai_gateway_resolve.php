@@ -25,8 +25,8 @@ try {
         }
         $result = ['name' => $name, 'customer_id' => $custId, 'memory' => $memory];
     } elseif (isset($data['db_app'])) {
-        require_once dirname(__DIR__) . '/src/services/ai/AiAppService.php';
-        $result = AiAppDbLookup::run((int) $data['db_app'], (string) ($data['query_id'] ?? ''),
+        require_once dirname(__DIR__) . '/src/services/ai/AiAppResolver.php';
+        $result = AiAppResolver::dbLookupForApp((int) $data['db_app'], (string) ($data['query_id'] ?? ''),
             $data['params'] ?? [], (string) ($data['verified_customer'] ?? ''), $data['call_context'] ?? []);
     } elseif (isset($data['knowledge_app'])) {
         require_once dirname(__DIR__) . '/src/services/ai/AiAppResolver.php';

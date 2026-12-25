@@ -34,16 +34,108 @@ final class AiUsageMeter
         return $v;
     }
 
+    /** Releases an active in-process reservation back to ai_cloud_usage when a call fails or yields 0 usage. */
+    public static function releaseReservedQuota(string $providerId, string $col, ?string $month = null): void
+    {
+        $v = self::consumeReservedQuota($providerId, $col);
+        if ($v <= 0 || !in_array($col, ['stt_seconds', 'tts_chars', 'llm_tokens'], true)) {
+            return;
+        }
+        try {
+            getDB()->prepare("UPDATE ai_cloud_usage SET {$col} = GREATEST(0, {$col} - ?) WHERE provider = ? AND month = ?")
+                ->execute([$v, $providerId, $month ?? date('Y-m')]);
+        } catch (\Throwable) {
+        }
+    }
+
+    /**
+     * Atomically checks monthly limits and reserves `$units` in `ai_cloud_usage` for `$month`
+     * so concurrent requests/workers cannot race past configured cloud budgets.
+     */
+    public static function checkAndReserveQuota(string $providerId, string $metric, int $units = 1, ?string $month = null): bool
+    {
+        $providerId = trim($providerId);
+        if ($providerId === '') {
+            return false;
+        }
+        $units = max(0, $units);
+        $map = match ($metric) {
+            'stt', 'stt_min', 'stt_seconds' => ['job' => 'stt', 'col' => 'stt_seconds', 'limit_key' => 'stt_min', 'mult' => 60],
+            'tts', 'tts_chars' => ['job' => 'tts', 'col' => 'tts_chars', 'limit_key' => 'tts_chars', 'mult' => 1],
+            'llm', 'llm_tokens' => ['job' => 'llm', 'col' => 'llm_tokens', 'limit_key' => 'llm_tokens', 'mult' => 1],
+            default => null,
+        };
+        if ($map === null) {
+            return false;
+        }
+        if (self::overLimit($providerId, $map['job'])) {
+            return false;
+        }
+        $limits = self::limits($providerId);
+        $limit = (float) $limits[$map['limit_key']] * $map['mult'];
+        if ($limit <= 0.0) {
+            return true;
+        }
+
+        $db = getDB();
+        $month ??= date('Y-m');
+        $col = $map['col'];
+        $ownTx = !$db->inTransaction();
+        if ($ownTx) {
+            $db->beginTransaction();
+        }
+        try {
+            $db->prepare('INSERT IGNORE INTO ai_cloud_usage (provider, month) VALUES (?, ?)')
+                ->execute([$providerId, $month]);
+            $sel = $db->prepare("SELECT {$col} FROM ai_cloud_usage WHERE provider = ? AND month = ? FOR UPDATE");
+            $sel->execute([$providerId, $month]);
+            $current = (float) ($sel->fetchColumn() ?: 0);
+            if ($current >= $limit || ($current + $units) > $limit) {
+                if ($ownTx) {
+                    $db->rollBack();
+                }
+                return false;
+            }
+            if ($units > 0) {
+                $db->prepare("UPDATE ai_cloud_usage SET {$col} = {$col} + ? WHERE provider = ? AND month = ?")
+                    ->execute([$units, $providerId, $month]);
+                self::addReservation($providerId, $col, $units);
+            }
+            if ($ownTx) {
+                $db->commit();
+            }
+            return true;
+        } catch (\Throwable) {
+            if ($ownTx) {
+                try {
+                    $db->rollBack();
+                } catch (\Throwable) {
+                }
+            }
+            return false;
+        }
+    }
+
     /** Adds to this month's use of a provider (seconds of audio, characters, tokens). */
     public static function count(string $provider, string $unit, float $amount, ?string $month = null, string $feature = 'other'): void
     {
-        if (!in_array($unit, ['stt_seconds', 'tts_chars', 'llm_tokens'], true) || $amount <= 0) {
+        if (!in_array($unit, ['stt_seconds', 'tts_chars', 'llm_tokens'], true)) {
             return;
         }
+        $month = $month ?? date('Y-m');
         $reserved = self::consumeReservedQuota($provider, $unit);
+        if ($amount <= 0) {
+            if ($reserved > 0) {
+                try {
+                    getDB()->prepare("UPDATE ai_cloud_usage SET {$unit} = GREATEST(0, {$unit} - ?) WHERE provider = ? AND month = ?")
+                        ->execute([$reserved, $provider, $month]);
+                } catch (\Throwable) {
+                }
+            }
+            return;
+        }
         $delta = $amount - $reserved;
         $insertVal = max(0.0, $delta);
-        $month = $month ?? date('Y-m');
         try {
             getDB()->prepare("INSERT INTO ai_cloud_usage (provider, month, {$unit}) VALUES (?, ?, ?)
                               ON DUPLICATE KEY UPDATE {$unit} = GREATEST(0, {$unit} + ?)")
@@ -119,6 +211,9 @@ final class AiUsageMeter
             } else {
                 $set->execute([$key, (string) $v]);
             }
+        }
+        if (function_exists('resetSystemSettingsCache')) {
+            resetSystemSettingsCache();
         }
     }
 

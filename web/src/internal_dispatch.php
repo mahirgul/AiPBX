@@ -43,7 +43,9 @@ function internalDispatchCall(string $action, array $payload, int $timeout = 10)
     if (!is_string($body)) {
         return null;
     }
-    $ch = curl_init('https://127.0.0.1/api/internal_dispatch.php');
+    $rawPort = function_exists('getSystemSetting') ? (int) getSystemSetting('portal_https_port', '443') : 443;
+    $portalPort = ($rawPort >= 1 && $rawPort <= 65535) ? $rawPort : 443;
+    $ch = curl_init('https://127.0.0.1:' . $portalPort . '/api/internal_dispatch.php');
     if ($ch === false) {
         return null;
     }
@@ -57,6 +59,7 @@ function internalDispatchCall(string $action, array $payload, int $timeout = 10)
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_TIMEOUT => max(2, $timeout),
         CURLOPT_CONNECTTIMEOUT => 3,
+        CURLOPT_PROXY => '',
         // The portal certificate is issued for the external hostname, not 127.0.0.1.
         CURLOPT_SSL_VERIFYPEER => false,
         CURLOPT_SSL_VERIFYHOST => 0,

@@ -66,12 +66,15 @@ class _OnnxBackend:
         for name, info in src["files"].items():
             part = self.dir / (name + ".part")
             url = f"{REPO_URL}{src['repo']}/resolve/{src['revision']}/{info['path']}"
+            max_bytes = int(info.get("bytes") or 0)
             try:
-                with hf.open_download(url) as resp, open(part, "wb") as out:
-                    while block := resp.read(1 << 16):
-                        out.write(block)
-                        done += len(block)
-                        progress(min(99, 99 * done // total))
+                def _step(n):
+                    nonlocal done
+                    done += n
+                    progress(min(99, 99 * done // total))
+
+                with hf.open_download(url) as resp:
+                    hf.stream_to_file(resp, part, max_bytes=max_bytes, on_chunk=_step)
                 got = _sha256(part)
                 if got != info["sha256"]:
                     raise RuntimeError(f"{name}: checksum mismatch ({got[:12]}…)")
@@ -87,6 +90,10 @@ class _OnnxBackend:
 
     def load(self):
         import onnxruntime as ort
+        for name, info in self.spec.source["files"].items():
+            path = self.dir / name
+            if not path.is_file() or _sha256(path) != info["sha256"]:
+                raise RuntimeError(f"{name}: missing or checksum mismatch, download the model again")
         opts = ort.SessionOptions()
         opts.intra_op_num_threads = 1      # tiny models: a second thread costs more than it gives
         self.session = ort.InferenceSession(str(self.dir / "model.onnx"), opts, providers=["CPUExecutionProvider"])

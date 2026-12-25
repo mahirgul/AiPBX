@@ -109,13 +109,20 @@ def zh_int(n):
     return out
 
 
+_MAX_ZH_DIGITS = 16
+_MAX_ZH_SPOKEN_DIGITS = 32
+
+
 def zh_num(s):
     """Read a decimal string aloud: 7.5 -> 七点五, -7 -> 负七."""
     if s.startswith("-"):
         return "负" + zh_num(s[1:])
     if "." in s:
         a, b = s.split(".", 1)
-        return zh_int(int(a)) + "点" + "".join(_DIG[int(d)] for d in b)
+        head = "".join(_DIG[int(d)] for d in a[:_MAX_ZH_SPOKEN_DIGITS]) if len(a) > _MAX_ZH_DIGITS else zh_int(int(a))
+        return head + "点" + "".join(_DIG[int(d)] for d in b[:_MAX_ZH_SPOKEN_DIGITS])
+    if len(s) > _MAX_ZH_DIGITS:
+        return "".join(_DIG[int(d)] for d in s[:_MAX_ZH_SPOKEN_DIGITS])
     return zh_int(int(s))
 
 

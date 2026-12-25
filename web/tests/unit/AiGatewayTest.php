@@ -86,7 +86,7 @@ final class AiGatewayTest extends TestCase
         TtsHttp::$transport=function($method,$url,$headers,$body){
             $this->assertStringNotContainsString('draft-secret',$body);$d=json_decode($body,true);
             $sealed=getDB()->query('SELECT draft_sealed FROM ai_gateway_tickets')->fetchColumn();
-            $this->assertStringStartsWith('sb1:',$sealed);$this->assertStringNotContainsString('draft-secret',$sealed);
+            $this->assertStringStartsWith('sb2:',$sealed);$this->assertStringNotContainsString('draft-secret',$sealed);
             $c=AiGateway::resolve($d['request_id'],hash('sha256',$body));$this->assertSame('draft-secret',$c['connection']['api_key']);
             return ['status'=>200,'type'=>'application/json','body'=>json_encode(['protocol_version'=>1,'request_id'=>$d['request_id'],'status'=>'succeeded','output'=>'OK'])];
         };

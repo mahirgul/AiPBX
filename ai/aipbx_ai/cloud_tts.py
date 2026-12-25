@@ -16,7 +16,7 @@ import wave
 import xml.sax.saxutils
 from array import array
 
-from . import langs, net
+from . import audio_dsp, langs, net
 from .cloud_llm import assert_public_url
 from .cloud_stt import _is_local_http
 
@@ -122,7 +122,15 @@ def validate(cfg):
             raise ValueError("tts_cloud.endpoint is invalid")
         clean_ep = endpoint.strip().rstrip("/")
         try:
-            assert_public_url(clean_ep, resolve=False, allow_private=ALLOW_PRIVATE_URLS, allow_loopback=ALLOW_PRIVATE_URLS)
+            net.validate_url(
+                clean_ep,
+                schemes=("https",) if not ALLOW_PRIVATE_URLS else ("http", "https"),
+                allow_cleartext=ALLOW_PRIVATE_URLS,
+                allow_public_cleartext=False,
+                resolve=False,
+                allow_private=ALLOW_PRIVATE_URLS,
+                allow_loopback=ALLOW_PRIVATE_URLS,
+            )
         except ValueError:
             raise ValueError("tts_cloud.endpoint is invalid") from None
         out["endpoint"] = clean_ep
@@ -144,7 +152,8 @@ def _http_post(url, headers, body, allow_private=ALLOW_PRIVATE_URLS):
             max_bytes=MAX_RESPONSE_BYTES,
             allow_private=allow_private,
             allow_loopback=allow_private,
-            allow_cleartext=True,
+            allow_cleartext=allow_private,
+            allow_public_cleartext=False,
             resolver=socket.getaddrinfo,
         )
     except net.HttpResponseError as e:
@@ -155,16 +164,17 @@ def _http_post(url, headers, body, allow_private=ALLOW_PRIVATE_URLS):
 
 def _resample_8k(pcm: bytes, from_rate: int) -> bytes:
     """Converts 16-bit LE mono PCM from `from_rate` to 8000 Hz 16-bit LE mono PCM."""
+    if not 8000 <= int(from_rate) <= 48000:
+        raise CloudTtsError("unsupported WAV sample rate")
     if len(pcm) % 2:
         pcm = pcm[:-1]
     if from_rate == 8000 or not pcm:
         return pcm
-    from .engines import piper
 
-    if piper.np is not None:
-        np = piper.np
+    if audio_dsp.np is not None:
+        np = audio_dsp.np
         x = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768.0
-        y = piper.resample(x, from_rate, 8000)
+        y = audio_dsp.resample(x, from_rate, 8000)
         return (np.clip(y, -1.0, 1.0) * 32767.0).round().astype("<i2").tobytes()
 
     samples = array("h")
@@ -190,9 +200,12 @@ def _wav_to_pcm_8k(raw: bytes) -> bytes:
             rate = w.getframerate()
             channels = w.getnchannels()
             width = w.getsampwidth()
-            frames = w.readframes(w.getnframes())
-        if width != 2:
-            raise CloudTtsError("unsupported WAV width")
+            nframes = w.getnframes()
+            if width != 2:
+                raise CloudTtsError("unsupported WAV width")
+            if channels not in (1, 2) or not 8000 <= rate <= 48000:
+                raise CloudTtsError("unsupported WAV format")
+            frames = w.readframes(min(nframes, MAX_RESPONSE_BYTES // (width * channels)))
         if channels > 1:
             samples = array("h")
             samples.frombytes(frames[:len(frames) - (len(frames) % (2 * channels))])
@@ -203,7 +216,7 @@ def _wav_to_pcm_8k(raw: bytes) -> bytes:
                 mono.byteswap()
             frames = mono.tobytes()
         return _resample_8k(frames, rate)
-    except wave.Error:
+    except (wave.Error, EOFError):
         raise CloudTtsError("invalid WAV") from None
 
 
@@ -261,9 +274,10 @@ def synthesize(cfg: dict, text: str, lang: str | None = None, speed: float = 1.0
         return _wav_to_pcm_8k(raw) if raw.startswith(b"RIFF") else _resample_8k(raw, 24000)
 
     if provider == "openai_compat":
-        base = str(cfg.get("base_url") or "").strip().rstrip("/")
-        if not base:
-            raise CloudTtsError("base_url is missing")
+        try:
+            base = _base_url(cfg.get("base_url"))
+        except ValueError as e:
+            raise CloudTtsError(str(e)) from None
         body = {
             "model": cfg.get("model") or "tts-1",
             "voice": cfg.get("voice") or "alloy",
@@ -310,7 +324,23 @@ def synthesize(cfg: dict, text: str, lang: str | None = None, speed: float = 1.0
         return _resample_8k(raw, 8000)
 
     if provider == "elevenlabs":
-        base = (cfg.get("endpoint") or "https://api.elevenlabs.io").rstrip("/")
+        raw_ep = str(cfg.get("endpoint") or "").strip().rstrip("/")
+        if raw_ep:
+            try:
+                net.validate_url(
+                    raw_ep,
+                    schemes=("https",) if not ALLOW_PRIVATE_URLS else ("http", "https"),
+                    allow_cleartext=ALLOW_PRIVATE_URLS,
+                    allow_public_cleartext=False,
+                    resolve=False,
+                    allow_private=ALLOW_PRIVATE_URLS,
+                    allow_loopback=ALLOW_PRIVATE_URLS,
+                )
+            except ValueError:
+                raise CloudTtsError("tts_cloud.endpoint is invalid") from None
+            base = raw_ep
+        else:
+            base = "https://api.elevenlabs.io"
         voice = cfg.get("voice") or _ELEVENLABS_DEFAULT_VOICE
         url = f"{base}/v1/text-to-speech/{urllib.parse.quote(voice, safe='')}?output_format=pcm_16000"
         body = {

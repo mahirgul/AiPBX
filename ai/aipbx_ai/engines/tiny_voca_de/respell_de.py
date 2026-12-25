@@ -56,18 +56,27 @@ _COMPOUND = re.compile(r"\b([A-ZÄÖÜa-zäöüß][a-zäöüß]{2,}?)(" + _SECON
 _SCH = re.compile(r"ʃ_?[tp]")
 
 
+_MAX_COMPOUND_LOOKUPS = 64
+
+
 def compounds(text, ipa):
     """Split the st/sp compounds that eSpeak reads with s: ``ipa(word)`` is eSpeak's IPA for one word.
 
     Only a word that eSpeak says without sch at the boundary is split, so words it already reads right
     ("verstanden", "Beispiel") keep eSpeak's stress and vowels."""
+    seen = {}
+
     def split(m):
         word, first, second, rest = m[0], m[1], m[2], m[3]
         lower = word.lower()
         if lower in NOT_COMPOUNDS or any(piece in lower for piece in NOT_INSIDE):
             return word
+        if word not in seen:
+            if len(seen) >= _MAX_COMPOUND_LOOKUPS:
+                return word
+            seen[word] = ipa(word)
         expected = 1 + (lower[:2] in ("st", "sp"))
-        if len(_SCH.findall(ipa(word))) >= expected:
+        if len(_SCH.findall(seen[word])) >= expected:
             return word
         return first + "-" + second + rest
     return _COMPOUND.sub(split, text)
