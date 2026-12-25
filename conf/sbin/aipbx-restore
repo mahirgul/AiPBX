@@ -89,6 +89,7 @@ ENV_NAME_KEY = re.compile(r'_NAME\Z')
 ENV_NAME_VALUE = re.compile(r'^[^\x00-\x1f`$"\'\\;<>|&{}()\[\]]*\Z')
 ENV_KEY = re.compile(r'^[A-Z][A-Z0-9_]{0,63}\Z')
 EXEC_DIRECTIVE = re.compile(rb'^[ \t]*#[ \t]*(?:try)?exec\b', re.M | re.I)
+ASTERISK_BLOCK_COMMENT = re.compile(rb';--.*?--;', re.S)
 DANGEROUS_ASTERISK_CONF = re.compile(
     rb'(?:'
     rb'\b(?:TrySystem|System|SHELL|Exec|TryExec|EAGI|DeadAGI|AGI|ExternalIVR|AudioSocket|ExternalMedia)\s*\('
@@ -96,6 +97,21 @@ DANGEROUS_ASTERISK_CONF = re.compile(
     rb')',
     re.M | re.I,
 )
+# Regenerated cleanly from MariaDB during reapply()/aipbx_sync_runtime, so untrusted
+# uploads never extract these paths directly onto disk (and legitimate AiPBX-generated
+# backups containing System()/SHELL()/mailcmd in them are not falsely refused).
+UNTRUSTED_REGENERATED_ASTERISK = {
+    'etc/asterisk/voicemail.conf',
+}
+
+
+def strip_asterisk_comments(raw):
+    cleaned = ASTERISK_BLOCK_COMMENT.sub(b'', raw)
+    return b'\n'.join(line.split(b';', 1)[0] for line in cleaned.splitlines())
+
+
+def is_regenerated_asterisk_path(path):
+    return path in UNTRUSTED_REGENERATED_ASTERISK or path == 'etc/asterisk/pbx' or path.startswith('etc/asterisk/pbx/')
 RE_LE_LIVE_SYMLINK = re.compile(r'^etc/letsencrypt/live/[A-Za-z0-9._-]+/(?:cert|chain|fullchain|privkey)\.pem\Z')
 RE_LE_ARCHIVE_TARGET = re.compile(r'^\.\./\.\./archive/[A-Za-z0-9._-]+/(?:cert|chain|fullchain|privkey)[0-9]*\.pem\Z')
 LE_TOP_KEYS = {'version', 'archive_dir', 'cert', 'privkey', 'chain', 'fullchain'}
@@ -312,7 +328,7 @@ def check_backup(folder, untrusted):
                     raw = _read_bounded(tar, m, path)
                     if EXEC_DIRECTIVE.search(raw):
                         die(f'refused: file directive in {path}')
-                    if DANGEROUS_ASTERISK_CONF.search(raw):
+                    if not is_regenerated_asterisk_path(path) and DANGEROUS_ASTERISK_CONF.search(strip_asterisk_comments(raw)):
                         die(f'refused: executable dialplan or hook directive in {path}')
                 elif path.startswith('etc/letsencrypt/renewal/') and path.endswith('.conf'):
                     check_certbot_renewal(_read_bounded(tar, m, path), path)
@@ -478,11 +494,14 @@ def extract_config(folder, untrusted):
         all_members = list(members(tar))
         has_canonical_key = any(p == 'etc/aipbx/settings.key' and m.isfile() for m, p in all_members)
         for m, path in all_members:
-            if untrusted and path in (
-                'etc/asterisk/asterisk.conf',
-                'etc/asterisk/cli_permissions.conf',
-                'etc/asterisk/ari.conf',
-                'etc/ai-pbx-migrator.env',
+            if untrusted and (
+                path in (
+                    'etc/asterisk/asterisk.conf',
+                    'etc/asterisk/cli_permissions.conf',
+                    'etc/asterisk/ari.conf',
+                    'etc/ai-pbx-migrator.env',
+                )
+                or is_regenerated_asterisk_path(path)
             ):
                 continue
             # Migrate legacy var/lib/aipbx/settings.key straight into root-owned /etc/aipbx/settings.key

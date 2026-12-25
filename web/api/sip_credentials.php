@@ -3,6 +3,7 @@
 // The password needed for the WebRTC softphone registration is no longer
 // embedded in the page source; it is handed out only after session + CSRF checks.
 require_once __DIR__ . '/_bootstrap.php';
+require_once __DIR__ . '/../src/helpers.php';
 header('Content-Type: application/json');
 header('X-Content-Type-Options: nosniff');
 header('Cache-Control: private, no-store');

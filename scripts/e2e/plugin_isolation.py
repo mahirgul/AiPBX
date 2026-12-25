@@ -92,6 +92,9 @@ return [
         },
     ],
     'http' => [
+        '/public' => static function (): array {
+            return ['ok' => true, 'public' => true];
+        },
         '/probe' => static function (): array {
             $ifaces = [];
             $netDev = @file_get_contents('/proc/net/dev');
@@ -163,12 +166,21 @@ return [
         notok_code, _ = curl_unix_as_www(sock, 'GET', '/healthz', token=None)
         check(notok_code in (401, 403), f'missing token rejected over Unix socket (HTTP {notok_code})')
 
-        # Verify Apache front-end proxy path (TLS terminated by nginx/apache)
-        pub_res = run(['curl', '-sk', '-o', '-', '-w', '\n%{http_code}', f'https://127.0.0.1/api/plugins/{SLUG}/healthz'])
+        # Verify Apache front-end proxy path (TLS terminated by nginx/apache):
+        # internal /healthz and /hook endpoints must stay blocked publicly (HTTP 403),
+        # while ordinary public_http routes (/public) are proxied cleanly (HTTP 200).
+        hz_res = run(['curl', '-sk', '-o', '-', '-w', '\n%{http_code}', f'https://127.0.0.1/api/plugins/{SLUG}/healthz'])
+        check(hz_res.returncode == 0, f'public_http healthz probe curl succeeded ({hz_res.stderr.strip()})')
+        hz_parts = hz_res.stdout.rsplit('\n', 1)
+        hz_code = int(hz_parts[1]) if len(hz_parts) == 2 and hz_parts[1].isdigit() else 0
+        check(hz_code == 403, f'public_http proxy blocks internal /api/plugins/{SLUG}/healthz with HTTP 403 (got {hz_code})')
+
+        pub_res = run(['curl', '-sk', '-o', '-', '-w', '\n%{http_code}', f'https://127.0.0.1/api/plugins/{SLUG}/public'])
         check(pub_res.returncode == 0, f'public_http proxy curl succeeded ({pub_res.stderr.strip()})')
         pub_parts = pub_res.stdout.rsplit('\n', 1)
         pub_code = int(pub_parts[1]) if len(pub_parts) == 2 and pub_parts[1].isdigit() else 0
-        check(pub_code == 200, f'public_http proxy /api/plugins/{SLUG}/healthz returns HTTP 200 (got {pub_code})')
+        check(pub_code == 200 and json.loads(pub_parts[0]).get('public') is True,
+              f'public_http proxy /api/plugins/{SLUG}/public returns HTTP 200 (got {pub_code})')
     finally:
         rm_res = run([PRIV, 'plugin-unit', 'remove', SLUG])
         shutil.rmtree(PLUGIN_DIR, ignore_errors=True)

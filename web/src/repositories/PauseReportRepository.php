@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/../helpers.php';
+
 /**
  * Database access for the Pause reports (call center).
  * Tables: cc_pause_logs.

@@ -11,6 +11,7 @@
 /**
  * UI Component Helpers for Centralized Single-Point UI Management
  */
+require_once __DIR__ . '/helpers.php';
 /**
  * The shared styles, in cascade order: a later file may refine an earlier one, so keep this order.
  */
@@ -454,112 +455,4 @@ function uiTableEmptyRow($colspan = 1, $message = null, $icon = 'fa-inbox') {
                    '<span>' . htmlspecialchars($message) . '</span>' .
                '</div>' .
            '</td></tr>';
-}
-
-/**
- * Supported phone modes:
- * - web: web softphone (WebRTC calls in the browser)
- * - mobil: mobile softphone / mobile WebRTC with push notifications
- * - sip: desk / hardware IP SIP phone
- * - video: video call capability (VP8/H.264)
- */
-const SUPPORTED_PHONE_MODES = ['web', 'mobil', 'sip', 'video'];
-
-/**
- * Turns the raw mode text or legacy values into an array.
- * Backward compatibility:
- * - 'both' or empty/null -> ['web', 'mobil', 'sip', 'video']
- * - 'webrtc_only' -> ['web', 'mobil', 'video']
- * - 'sip_only' -> ['sip']
- * - 'web,mobil,sip,video' -> ['web', 'mobil', 'sip', 'video']
- *
- * @param string|null $raw
- * @return array<string>
- */
-function parsePhoneModes(?string $raw): array {
-    if ($raw === null || trim($raw) === '' || $raw === 'both') {
-        return SUPPORTED_PHONE_MODES;
-    }
-    $trimmed = trim($raw);
-    if ($trimmed === 'webrtc_only') {
-        return ['web', 'mobil', 'video'];
-    }
-    if ($trimmed === 'sip_only') {
-        return ['sip'];
-    }
-    $tokens = array_filter(array_map('trim', explode(',', $trimmed)));
-    $filtered = [];
-    foreach (SUPPORTED_PHONE_MODES as $m) {
-        if (in_array($m, $tokens, true)) {
-            $filtered[] = $m;
-        }
-    }
-    return !empty($filtered) ? $filtered : SUPPORTED_PHONE_MODES;
-}
-
-/**
- * Turns the mode array into the comma-separated text stored in the database.
- *
- * @param array $modes
- * @return string
- */
-function formatPhoneModes(array $modes): string {
-    $filtered = [];
-    foreach (SUPPORTED_PHONE_MODES as $m) {
-        if (in_array($m, $modes, true)) {
-            $filtered[] = $m;
-        }
-    }
-    if (empty($filtered)) {
-        return 'web';
-    }
-    return implode(',', $filtered);
-}
-
-
-
-/**
- * Decimal and thousands separators of the active language: [".", ","] for en/zh, [",", "."] for the rest.
- * @return array{0: string, 1: string}
- */
-function numberSeparators(): array {
-    return in_array(getUserLanguage(), ['en', 'zh'], true) ? ['.', ','] : [',', '.'];
-}
-
-/** A number with the separators of the active language (12345.6 => "12,345.60" en, "12.345,60" tr). */
-function formatNumber(float|int|string|null $value, int $decimals = 0): string {
-    [$dec, $thou] = numberSeparators();
-    return number_format((float) $value, max(0, $decimals), $dec, $thou);
-}
-
-/**
- * Percent text where the language decides the sign position (common.pct_fmt:
- * "%s%%" => 50%, Turkish/Azerbaijani "%%%s" => %50) and the decimal separator.
- * One decimal, trailing zero trimmed (12.0 => 12, 12.34 => 12.3). Portal, PDF and CSV share it.
- */
-function formatPct(float|int|string|null $value, int $decimals = 1): string {
-    [$dec] = numberSeparators();
-    $num = number_format((float) $value, max(0, $decimals), $dec, '');
-    if ($decimals > 0 && str_contains($num, $dec)) {
-        $num = rtrim(rtrim($num, '0'), $dec);
-    }
-    return sprintf(t('common.pct_fmt', '%s%%'), $num);
-}
-
-/**
- * Seconds as "1h 20min 5s" / "20min 5s" / "5s" with unit words from the language files.
- * Leading zero units are dropped; exactly one hour gives "1h 0min 0s".
- */
-function formatDuration(int $seconds): string {
-    $seconds = max(0, $seconds);
-    $h = intdiv($seconds, 3600);
-    $m = intdiv($seconds % 3600, 60);
-    $s = $seconds % 60;
-    $hu = t('common.hour_short', 'h');
-    $mu = t('common.min_short', 'min');
-    $su = t('common.sec_short', 's');
-    if ($h > 0) {
-        return "{$h}{$hu} {$m}{$mu} {$s}{$su}";
-    }
-    return $m > 0 ? "{$m}{$mu} {$s}{$su}" : "{$s}{$su}";
 }
