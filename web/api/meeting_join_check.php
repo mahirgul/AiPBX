@@ -7,16 +7,22 @@ declare(strict_types=1);
  * Called by Asterisk CURL() when a browser participant of /meet/{token} calls a room.
  * Returns "JOIN:<participant limit>", or "DENY" when the call must be refused.
  */
-// Asterisk on this server only; a request that came through a proxy is not it.
-$remote = $_SERVER['REMOTE_ADDR'] ?? '';
-if (!in_array($remote, ['127.0.0.1', '::1'], true)
-    || !empty($_SERVER['HTTP_X_FORWARDED_FOR']) || !empty($_SERVER['HTTP_X_FORWARDED_HOST'])) {
+if (!defined('AIPBX_NO_SESSION')) {
+    define('AIPBX_NO_SESSION', true);
+}
+require_once dirname(__DIR__) . '/src/core/LoopbackAuth.php';
+if (!LoopbackAuth::isStrictLoopback()) {
     http_response_code(403);
     echo "DENY\n";
     exit(0);
 }
 
 require_once dirname(__DIR__) . '/config.php';
+if (!LoopbackAuth::verifyDialplan('meeting_join_check')) {
+    http_response_code(403);
+    echo "DENY\n";
+    exit(0);
+}
 require_once dirname(__DIR__) . '/src/services/MeetingService.php';
 
 $room = preg_replace('/[^0-9]/', '', (string)($_GET['room'] ?? '')) ?? '';

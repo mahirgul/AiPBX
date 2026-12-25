@@ -48,16 +48,21 @@ class CcBoardRepository extends BaseRepository
      * Returns null when the user has global board/monitor visibility (all active queues),
      * or a list of active queue names the user explicitly supervises.
      *
+     * When `$forMutation` is true, viewer-only `read_only_admin` is never granted
+     * global visibility so multi-role users cannot escalate call pickup or spying.
+     *
      * @param array<string, mixed> $user
      * @return list<string>|null
      */
-    public static function boardVisibleQueues(array $user, string $userExt): ?array
+    public static function boardVisibleQueues(array $user, string $userExt, bool $forMutation = false): ?array
     {
-        if (
-            userHasRole('admin')
-            || userHasRole('read_only_admin')
-            || !empty($user['can_view_queue_monitor'])
-        ) {
+        if (userHasRole('admin')) {
+            return null;
+        }
+        if (!$forMutation && (userHasRole('read_only_admin') || !empty($user['can_view_queue_monitor']))) {
+            return null;
+        }
+        if ($forMutation && userHasRole('cc_manager') && !empty($user['can_view_queue_monitor'])) {
             return null;
         }
         if ($userExt === '') {
@@ -73,15 +78,16 @@ class CcBoardRepository extends BaseRepository
     }
 
     /**
-     * Queue names whose waiting callers this user may view (global monitor, supervised queues,
-     * or queues the extension is assigned to as an agent). Returns null for global access.
+     * Queue names whose waiting callers this user may view (or pick up when `$forMutation`
+     * is true): global monitor (read-only) / admin, supervised queues, or queues the
+     * extension is assigned to as an agent. Returns null for global access.
      *
      * @param array<string, mixed> $user
      * @return list<string>|null
      */
-    public static function liveVisibleQueues(array $user, string $userExt): ?array
+    public static function liveVisibleQueues(array $user, string $userExt, bool $forMutation = false): ?array
     {
-        $boardQueues = static::boardVisibleQueues($user, $userExt);
+        $boardQueues = static::boardVisibleQueues($user, $userExt, $forMutation);
         if ($boardQueues === null) {
             return null;
         }
@@ -96,6 +102,32 @@ class CcBoardRepository extends BaseRepository
             }
         }
         return array_values(array_unique($visible));
+    }
+
+    /**
+     * Extensions whose CDRs/recordings/notes this user may access when operating
+     * in a supervisor/manager capacity.
+     * Returns null when the user has global CDR access (`admin` or `can_view_all_cdrs`),
+     * or the list of extensions belonging to queues explicitly supervised by the user
+     * (plus the user's own extension).
+     *
+     * @param array<string, mixed> $user
+     * @return list<string>|null
+     */
+    public static function supervisedMemberExtensions(array $user, string $userExt): ?array
+    {
+        if (userHasRole('admin') || !empty($user['can_view_all_cdrs'])) {
+            return null;
+        }
+        $queues = static::boardVisibleQueues($user, $userExt, true);
+        if ($queues === null) {
+            return null;
+        }
+        $exts = static::membersOfQueues($queues);
+        if ($userExt !== '' && !in_array($userExt, $exts, true)) {
+            $exts[] = $userExt;
+        }
+        return $exts;
     }
 
     /**

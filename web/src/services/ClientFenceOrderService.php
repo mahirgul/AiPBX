@@ -5,7 +5,9 @@ declare(strict_types=1);
 require_once __DIR__ . '/ExtensionService.php';
 require_once __DIR__ . '/MobilePairingService.php';
 require_once __DIR__ . '/RegistrationService.php';
-require_once dirname(__DIR__) . '/asterisk_sync.php';
+require_once dirname(__DIR__) . '/pending_sync.php';
+require_once dirname(__DIR__) . '/sip_helper.php';
+require_once dirname(__DIR__) . '/asterisk_helper.php';
 require_once dirname(__DIR__) . '/core/PluginManager.php';
 require_once dirname(__DIR__) . '/sync/SyncExtensions.php';
 

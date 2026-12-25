@@ -58,10 +58,15 @@ if ($type === 'sent') {
         }
     }
 
-    $db->prepare('UPDATE fax_received SET is_read = 1 WHERE id = ?')->execute([$fax_id]);
+    if (array_diff(userRoles(), ['read_only_admin']) !== []) {
+        $db->prepare('UPDATE fax_received SET is_read = 1 WHERE id = ?')->execute([$fax_id]);
+    }
 }
 
 session_write_close();
+
+header('X-Content-Type-Options: nosniff');
+header('Cache-Control: private, no-store');
 
 $disposition = ($is_view ? 'inline' : 'attachment') . '; filename="fax_' . $fax_id . '.pdf"';
 if (BucketFiles::isRemote($fax['pdf_path'])) {

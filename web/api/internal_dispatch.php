@@ -13,17 +13,14 @@ if (!defined('AIPBX_NO_SESSION')) {
     define('AIPBX_NO_SESSION', true);
 }
 
+require_once __DIR__ . '/../src/core/LoopbackAuth.php';
 require_once __DIR__ . '/../config.php';
 require_once __DIR__ . '/../src/internal_dispatch.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
-$local = in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true)
-    && empty($_SERVER['HTTP_X_FORWARDED_FOR'])
-    && empty($_SERVER['HTTP_X_FORWARDED_HOST']);
-
 $token = (string) ($_SERVER['HTTP_X_AIPBX_INTERNAL'] ?? '');
-if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !$local) {
+if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !LoopbackAuth::isStrictLoopback()) {
     http_response_code(403);
     echo '{"ok":false}';
     exit;
@@ -43,7 +40,12 @@ if (!hash_equals($expected, $token)) {
     exit;
 }
 
-$raw = (string) file_get_contents('php://input');
+$raw = (string) file_get_contents('php://input', false, null, 0, 65537);
+if (strlen($raw) > 65536) {
+    http_response_code(413);
+    echo '{"ok":false,"error":"payload_too_large"}';
+    exit;
+}
 $req = json_decode($raw, true);
 if (!is_array($req)) {
     http_response_code(400);
@@ -105,7 +107,7 @@ try {
             exit;
 
         case 'sync_general_dialplan':
-            require_once __DIR__ . '/../src/asterisk_sync.php';
+            require_once __DIR__ . '/../src/sync/SyncGeneralDialplan.php';
             $ok = (bool) syncGeneralDialplan();
             echo json_encode(['ok' => $ok], JSON_UNESCAPED_UNICODE);
             exit;

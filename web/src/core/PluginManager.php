@@ -838,9 +838,9 @@ final class PluginManager
      * @param array<string, mixed> $input
      * @return array<string, mixed>
      */
-    public static function savePluginSettings(string $slug, array $input, string $csrfToken): array
+    public static function savePluginSettings(string $slug, array $input, string $csrfToken, bool $partial = false): array
     {
-        return PBXHelper::handleAction($csrfToken, function () use ($slug, $input) {
+        return PBXHelper::handleAction($csrfToken, function () use ($slug, $input, $partial) {
             $p = self::getPlugin($slug);
             if (!$p) {
                 throw new \Exception(t('common.not_found', 'Plugin not found.'));
@@ -857,6 +857,9 @@ final class PluginManager
                 $isSecret = !empty($field['secret']);
 
                 if ($type === 'boolean' || $type === 'checkbox') {
+                    if ($partial && !array_key_exists($key, $input)) {
+                        continue;
+                    }
                     $val = (string)PBXHelper::boolFlag($input, $key, 0);
                     $changes[$key] = [$val, false];
                     continue;
@@ -1008,6 +1011,7 @@ final class PluginManager
         $keys = self::LEGACY_CONFIG_SETTINGS[$capability];
         $placeholders = implode(', ', array_fill(0, count($keys), '?'));
         getDB()->prepare("DELETE FROM sys_settings WHERE setting_key IN ({$placeholders})")->execute($keys);
+        resetSystemSettingsCache();
     }
 
     /**

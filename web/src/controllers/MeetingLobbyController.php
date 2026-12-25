@@ -12,6 +12,22 @@ class MeetingLobbyController
 {
     public static function index(string $token): void
     {
+        if (PHP_SAPI !== 'cli' && !headers_sent()) {
+            if (function_exists('emitSecurityHeaders')) {
+                emitSecurityHeaders(false);
+            }
+            header('Cache-Control: no-store, private');
+            header('Referrer-Policy: no-referrer');
+            header('X-Robots-Tag: noindex, nofollow');
+            header('X-Frame-Options: DENY');
+        }
+
+        $signedIn = !empty($_SESSION['user_id']);
+        $sessionFullName = (string) ($_SESSION['full_name'] ?? '');
+        if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+
         $info = MeetingService::resolveToken($token);
 
         if (!$info) {
@@ -30,7 +46,7 @@ class MeetingLobbyController
         $invite = $info['invite'];
         $role = $info['role'];
 
-        if (empty($meeting['allow_guests']) && $role !== 'guest' && empty($_SESSION['user_id'])) {
+        if (empty($meeting['allow_guests']) && $role !== 'guest' && !$signedIn) {
             http_response_code(403);
             require_once __DIR__ . '/../../config.php';
             renderFatalErrorPage(
@@ -58,9 +74,9 @@ class MeetingLobbyController
             return;
         }
 
-        $joinToken = MeetingService::sipJoinToken($meeting, $token, $role, !empty($_SESSION['user_id']));
+        $joinToken = MeetingService::sipJoinToken($meeting, $token, $role, $signedIn);
 
-        $defaultName = $invite['name'] ?? ($_SESSION['full_name'] ?? '');
+        $defaultName = $invite['name'] ?? $sessionFullName;
 
         // Render standalone WebRTC meeting room layout
         require __DIR__ . '/../../templates/views/meetings/lobby.php';

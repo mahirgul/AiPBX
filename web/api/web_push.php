@@ -9,7 +9,8 @@ require_once __DIR__ . '/../src/services/push/WebPushProvider.php';
 use App\Services\Push\WebPushProvider;
 
 header('Content-Type: application/json; charset=utf-8');
-header('Cache-Control: no-store');
+header('X-Content-Type-Options: nosniff');
+header('Cache-Control: private, no-store');
 
 $reply = static function (array $body, int $status = 200): void {
     http_response_code($status);
@@ -49,13 +50,25 @@ if ($method !== 'POST') {
     return;
 }
 
+if (!hasNonReadOnlyModulePermission('my_phone', 'view')) {
+    $reply(['success' => false, 'error' => t('api.err_no_permission')], 403);
+    return;
+}
+
 $csrf = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? $_POST['csrf_token'] ?? '';
 if (!is_string($csrf) || !verifyCSRFToken($csrf)) {
     $reply(['success' => false, 'error' => t('common.invalid_csrf')], 403);
     return;
 }
+if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_ACTIVE) {
+    session_write_close();
+}
 
-$raw = file_get_contents('php://input');
+$raw = file_get_contents('php://input', false, null, 0, 8193);
+if (is_string($raw) && strlen($raw) > 8192) {
+    $reply(['success' => false, 'error' => 'Payload too large'], 413);
+    return;
+}
 $input = is_string($raw) && $raw !== '' ? json_decode($raw, true) : $_POST;
 if (!is_array($input)) {
     $reply(['success' => false, 'error' => 'Invalid JSON payload'], 400);
@@ -100,5 +113,19 @@ $stmt = $pdo->prepare(
        last_seen_at = NOW()'
 );
 $stmt->execute([$userId, $extension, $endpoint, $endpointHash, $p256dh, $auth, $ua]);
+
+// Keep at most 10 active subscriptions per user (prune oldest beyond 10).
+$keepStmt = $pdo->prepare(
+    'SELECT id FROM web_push_subscriptions WHERE user_id = ? ORDER BY last_seen_at DESC, id DESC LIMIT 10'
+);
+$keepStmt->execute([$userId]);
+$keepIds = array_map('intval', $keepStmt->fetchAll(PDO::FETCH_COLUMN));
+if (count($keepIds) === 10) {
+    $placeholders = implode(',', array_fill(0, count($keepIds), '?'));
+    $pruneStmt = $pdo->prepare(
+        "DELETE FROM web_push_subscriptions WHERE user_id = ? AND id NOT IN ({$placeholders})"
+    );
+    $pruneStmt->execute(array_merge([$userId], $keepIds));
+}
 
 $reply(['success' => true, 'subscribed' => true]);

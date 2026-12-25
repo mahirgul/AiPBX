@@ -236,24 +236,41 @@ class ApnsPushProvider implements PushProviderInterface
 
         $host = $this->environment === 'sandbox' ? self::HOST_SANDBOX : self::HOST_PRODUCTION;
         $ch = curl_init($host . '/3/device/' . $token);
+        if ($ch === false) {
+            return ['success' => false, 'message' => 'Failed to initialize cURL.', 'error' => 'NETWORK_ERROR'];
+        }
+        $response = '';
+        $receivedBytes = 0;
+        $maxBytes = 65536;
         curl_setopt_array($ch, [
             CURLOPT_POST => true,
             CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_2_0,
             CURLOPT_HTTPHEADER => $httpHeaders,
             CURLOPT_POSTFIELDS => json_encode($body, JSON_UNESCAPED_UNICODE),
-            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_RETURNTRANSFER => false,
             CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_PROXY => '',
             CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+            CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
             CURLOPT_SSL_VERIFYPEER => true,
             CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_TIMEOUT => 10,
-            CURLOPT_CONNECTTIMEOUT => 5
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$response, &$receivedBytes, $maxBytes): int {
+                $len = strlen($chunk);
+                $receivedBytes += $len;
+                if ($receivedBytes > $maxBytes) {
+                    return 0;
+                }
+                $response .= $chunk;
+                return $len;
+            },
         ]);
-        $response = curl_exec($ch);
+        $ok = curl_exec($ch);
         $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $curlErr = curl_error($ch);
 
-        if ($response === false) {
+        if ($ok === false) {
             return ['success' => false, 'message' => 'CURL network error: ' . $curlErr, 'error' => 'NETWORK_ERROR'];
         }
         if ($httpCode === 200) {
@@ -299,24 +316,33 @@ class ApnsPushProvider implements PushProviderInterface
     private function jwtCacheFile(): ?string
     {
         $uid = function_exists('posix_geteuid') ? (int)posix_geteuid() : (function_exists('getmyuid') ? (int)getmyuid() : 0);
-        $dir = rtrim(sys_get_temp_dir(), '/\\') . '/aipbx-push-cache-' . $uid;
-        if (is_link($dir)) {
-            return null;
+        $candidates = [];
+        if (is_dir('/run/aipbx') && !is_link('/run/aipbx') && is_writable('/run/aipbx')) {
+            $candidates[] = '/run/aipbx/push-cache-' . $uid;
         }
-        if (!is_dir($dir)) {
-            $oldUmask = umask(0077);
-            try {
-                is_dir($dir) || @mkdir($dir, 0700, true);
-            } finally {
-                umask($oldUmask);
+        $candidates[] = rtrim(sys_get_temp_dir(), '/\\') . '/aipbx-push-cache-' . $uid;
+
+        foreach ($candidates as $dir) {
+            if (is_link($dir)) {
+                continue;
             }
+            if (!is_dir($dir)) {
+                $oldUmask = umask(0077);
+                try {
+                    is_dir($dir) || @mkdir($dir, 0700, true);
+                } finally {
+                    umask($oldUmask);
+                }
+            }
+            $st = @lstat($dir);
+            if (!is_dir($dir) || $st === false || (int)$st['uid'] !== $uid) {
+                continue;
+            }
+            @chmod($dir, 0700);
+            $keyFingerprint = hash('sha256', $this->teamId . '|' . $this->keyId . '|' . hash('sha256', $this->privateKey));
+            return $dir . '/apns_jwt_' . $keyFingerprint . '.json';
         }
-        $st = @lstat($dir);
-        if (!is_dir($dir) || $st === false || (int)$st['uid'] !== $uid) {
-            return null;
-        }
-        @chmod($dir, 0700);
-        return $dir . '/apns_jwt_' . hash('sha256', $this->teamId . '|' . $this->keyId) . '.json';
+        return null;
     }
 
     /**
@@ -330,7 +356,19 @@ class ApnsPushProvider implements PushProviderInterface
             $uid = function_exists('posix_geteuid') ? (int)posix_geteuid() : (function_exists('getmyuid') ? (int)getmyuid() : 0);
             $st = @lstat($cacheFile);
             if ($st !== false && (int)$st['uid'] === $uid) {
-                $cache = json_decode((string)@file_get_contents($cacheFile), true);
+                $fh = @fopen($cacheFile, 'rb');
+                $raw = false;
+                if ($fh !== false) {
+                    try {
+                        if (@flock($fh, LOCK_SH)) {
+                            $raw = @stream_get_contents($fh);
+                            @flock($fh, LOCK_UN);
+                        }
+                    } finally {
+                        @fclose($fh);
+                    }
+                }
+                $cache = is_string($raw) ? json_decode($raw, true) : null;
                 if (is_array($cache) && !empty($cache['jwt']) && ($cache['issued_at'] ?? 0) > time() - self::JWT_TTL) {
                     return (string)$cache['jwt'];
                 }
@@ -340,20 +378,32 @@ class ApnsPushProvider implements PushProviderInterface
         $now = time();
         $jwt = self::signJwt($this->privateKey, $this->keyId, $this->teamId, $now);
         if ($cacheFile !== null && !is_link($cacheFile) && !is_link(dirname($cacheFile))) {
-            $tmp = $cacheFile . '.tmp.' . bin2hex(random_bytes(8));
-            $oldUmask = umask(0077);
-            try {
-                $fh = @fopen($tmp, 'xb');
-                if ($fh !== false) {
-                    @fwrite($fh, (string)json_encode(['jwt' => $jwt, 'issued_at' => $now]));
-                    @fclose($fh);
-                    @chmod($tmp, 0600);
-                    if (!@rename($tmp, $cacheFile)) {
-                        @unlink($tmp);
+            $lockFile = $cacheFile . '.lock';
+            if (!is_link($lockFile)) {
+                $tmp = $cacheFile . '.tmp.' . bin2hex(random_bytes(8));
+                $oldUmask = umask(0077);
+                $lockFh = @fopen($lockFile, 'c+');
+                try {
+                    if ($lockFh !== false) {
+                        @chmod($lockFile, 0600);
+                        @flock($lockFh, LOCK_EX);
                     }
+                    $fh = @fopen($tmp, 'xb');
+                    if ($fh !== false) {
+                        @fwrite($fh, (string)json_encode(['jwt' => $jwt, 'issued_at' => $now]));
+                        @fclose($fh);
+                        @chmod($tmp, 0600);
+                        if (!@rename($tmp, $cacheFile)) {
+                            @unlink($tmp);
+                        }
+                    }
+                } finally {
+                    if ($lockFh !== false) {
+                        @flock($lockFh, LOCK_UN);
+                        @fclose($lockFh);
+                    }
+                    umask($oldUmask);
                 }
-            } finally {
-                umask($oldUmask);
             }
         }
         return $jwt;
@@ -384,19 +434,34 @@ class ApnsPushProvider implements PushProviderInterface
      */
     public static function derToRawSignature(string $der): string
     {
+        $total = strlen($der);
+        if ($total < 8 || ord($der[0]) !== 0x30) {
+            throw new Exception('Unexpected ECDSA signature format.');
+        }
         $offset = 2;
-        if (ord($der[1]) & 0x80) {
-            $offset += ord($der[1]) & 0x7f;
+        $seqLenByte = ord($der[1]);
+        if ($seqLenByte & 0x80) {
+            $numLenBytes = $seqLenByte & 0x7f;
+            if ($numLenBytes === 0 || $numLenBytes > 4) {
+                throw new Exception('Unexpected ECDSA signature length.');
+            }
+            $offset += $numLenBytes;
         }
         $parts = [];
         for ($i = 0; $i < 2; $i++) {
-            if (ord($der[$offset]) !== 0x02) {
+            if (($offset + 2) > $total || ord($der[$offset]) !== 0x02) {
                 throw new Exception('Unexpected ECDSA signature format.');
             }
             $len = ord($der[$offset + 1]);
+            if (($len & 0x80) !== 0 || $len === 0 || ($offset + 2 + $len) > $total) {
+                throw new Exception('Unexpected ECDSA signature integer length.');
+            }
             $int = substr($der, $offset + 2, $len);
             $offset += 2 + $len;
             $int = ltrim($int, "\x00");
+            if (strlen($int) > 32) {
+                throw new Exception('ECDSA signature component exceeds P-256 width.');
+            }
             $parts[] = str_pad($int, 32, "\x00", STR_PAD_LEFT);
         }
         return $parts[0] . $parts[1];

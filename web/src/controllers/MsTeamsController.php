@@ -37,19 +37,14 @@ class MsTeamsController extends BaseController
         // --- AJAX: save / edit a user mapping ---
         if ($ajax === 'save_mapping') {
             static::requireAjaxAccess('ms_teams', 'edit', $noEdit, $badCsrf);
-            static::json(MsTeamsRepository::saveUserMapping($_POST));
+            static::json(MsTeamsService::saveUserMapping($_POST));
         }
 
         // --- AJAX: delete a user mapping ---
         if ($ajax === 'delete_mapping') {
             static::requireAjaxAccess('ms_teams', 'delete', t('ms_teams.msg_no_delete_perm'), $badCsrf);
             $id = (int) ($_POST['id'] ?? 0);
-            if ($id <= 0) {
-                static::json(['success' => false, 'message' => t('ms_teams.msg_invalid_id')]);
-            }
-            static::json(MsTeamsRepository::deleteUserMapping($id)
-                ? ['success' => true, 'message' => t('ms_teams.msg_delete_success')]
-                : ['success' => false, 'message' => t('ms_teams.msg_delete_error')]);
+            static::json(MsTeamsService::deleteUserMapping($id));
         }
 
         // --- Download the PowerShell script ---
@@ -59,6 +54,8 @@ class MsTeamsController extends BaseController
             $script = MsTeamsService::generatePowerShellScript($settings, $mappings);
 
             $filename = 'aipbx_teams_setup_' . date('Ymd_His') . '.ps1';
+            header('X-Content-Type-Options: nosniff');
+            header('Cache-Control: private, no-store');
             header('Content-Type: text/plain; charset=utf-8');
             header('Content-Disposition: attachment; filename="' . $filename . '"');
             header('Content-Length: ' . strlen($script));
@@ -75,7 +72,7 @@ class MsTeamsController extends BaseController
         $notices = static::handlePost([
             'save_direct_routing' => fn() => $guarded(fn() => MsTeamsService::saveDirectRoutingSettings($_POST)),
             'save_webhook_settings' => fn() => $guarded(fn() => MsTeamsService::saveWebhookSettings($_POST)),
-            'toggle_status' => fn() => $guarded(fn() => MsTeamsRepository::toggleUserMapping((int) ($_POST['mapping_id'] ?? 0))),
+            'toggle_status' => fn() => $guarded(fn() => MsTeamsService::toggleUserMapping((int) ($_POST['mapping_id'] ?? 0))),
         ]);
         if (isset($_POST['save_webhook_settings'])) {
             $active_tab = 'webhooks';
@@ -86,12 +83,12 @@ class MsTeamsController extends BaseController
         }
 
         $settings = MsTeamsRepository::currentSettings();
-        if (($settings['teams_webhook_enabled'] ?? '0') === '1' && is_file(__DIR__ . '/../core/PluginManager.php')) {
-            require_once __DIR__ . '/../core/PluginManager.php';
-            if (PluginManager::getSetting('ms-teams', 'teams_webhook_enabled', '') === '') {
-                MsTeamsService::syncPluginWebhookSettings($settings);
-            }
-        }
+        $rawWebhookUrl = (string)($settings['teams_webhook_url'] ?? '');
+        $hasWebhookUrl = $rawWebhookUrl !== '';
+        $webhookUrlMasked = MsTeamsService::maskWebhookUrl($rawWebhookUrl);
+        $viewSettings = $settings;
+        $viewSettings['teams_webhook_url'] = '';
+
         $mappings = MsTeamsRepository::allUserMappings();
         $extensions = MsTeamsRepository::availableExtensions();
         $tlsCert = MsTeamsService::resolveTlsCert($settings);
@@ -100,15 +97,17 @@ class MsTeamsController extends BaseController
 
         $page_title = t('ms_teams.title');
         static::renderPage('ms_teams/index', [
-            'settings'         => $settings,
-            'mappings'         => $mappings,
-            'extensions'       => $extensions,
-            'tlsCert'          => $tlsCert,
-            'certInfo'         => $certInfo,
-            'powerShellScript' => $powerShellScript,
-            'active_tab'       => $active_tab,
-            'can_edit'         => hasModulePermission('ms_teams', 'edit'),
-            'can_delete'       => hasModulePermission('ms_teams', 'delete'),
+            'settings'           => $viewSettings,
+            'has_webhook_url'    => $hasWebhookUrl,
+            'webhook_url_masked' => $webhookUrlMasked,
+            'mappings'           => $mappings,
+            'extensions'         => $extensions,
+            'tlsCert'            => $tlsCert,
+            'certInfo'           => $certInfo,
+            'powerShellScript'   => $powerShellScript,
+            'active_tab'         => $active_tab,
+            'can_edit'           => hasModulePermission('ms_teams', 'edit'),
+            'can_delete'         => hasModulePermission('ms_teams', 'delete'),
         ], ['title' => $page_title] + $notices);
     }
 }

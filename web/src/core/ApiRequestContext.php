@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/ApiResponse.php';
+require_once __DIR__ . '/ApiTokenScopes.php';
+require_once __DIR__ . '/PluginState.php';
 require_once dirname(__DIR__, 2) . '/auth.php';
 
 /**
@@ -78,18 +80,48 @@ final class ApiRequestContext
         $stmt->execute([$hash]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
-        if (!$row || empty($row['is_active'])) {
+        if (!$row || empty($row['is_active']) || !hash_equals((string) ($row['token_hash'] ?? ''), $hash)) {
             if ($bearerOnlyScope !== null) {
                 header('WWW-Authenticate: Bearer error="invalid_token"');
             }
             ApiResponse::error('INVALID_TOKEN', 'API token is invalid or has been revoked.', 401);
         }
 
-        if (!empty($row['expires_at']) && strtotime((string)$row['expires_at']) < time()) {
+        if (!empty($row['expires_at']) && strtotime((string)$row['expires_at']) <= time()) {
             if ($bearerOnlyScope !== null) {
                 header('WWW-Authenticate: Bearer error="invalid_token"');
             }
             ApiResponse::error('TOKEN_EXPIRED', 'API token has expired.', 401);
+        }
+
+        if (!empty($row['plugin_slug']) && !PluginState::isEnabled((string) $row['plugin_slug'])) {
+            ApiResponse::error('PLUGIN_DISABLED', 'The plugin owning this API token is disabled.', 403);
+        }
+
+        if (!empty($row['created_by'])) {
+            $creatorId = (int) $row['created_by'];
+            $creator = DBHelper::fetchOne(
+                "SELECT id, role, is_active, COALESCE(is_device, 0) AS is_device FROM sys_users WHERE id = ? LIMIT 1",
+                [$creatorId]
+            );
+            $creatorIsAdmin = false;
+            if ($creator && (int) $creator['is_active'] === 1 && (int) $creator['is_device'] === 0) {
+                if (($creator['role'] ?? '') === 'admin') {
+                    $creatorIsAdmin = true;
+                } else {
+                    $hasAdminRole = DBHelper::fetchColumn(
+                        "SELECT 1 FROM sys_user_roles WHERE user_id = ? AND role_key = 'admin' LIMIT 1",
+                        [$creatorId]
+                    );
+                    $creatorIsAdmin = $hasAdminRole !== false;
+                }
+            }
+            if (!$creatorIsAdmin) {
+                if ($bearerOnlyScope !== null) {
+                    header('WWW-Authenticate: Bearer error="invalid_token"');
+                }
+                ApiResponse::error('TOKEN_CREATOR_INACTIVE', 'The administrator account that issued this API token is no longer active.', 401);
+            }
         }
 
         $decodedScopes = json_decode((string)($row['scopes_json'] ?? '[]'), true);
@@ -124,17 +156,17 @@ final class ApiRequestContext
         } else {
             $GLOBALS['AIPBX_AUDIT_ACTOR'] = '[API: ' . $row['name'] . ']';
         }
-        if ($bearerOnlyScope !== null) {
-            return;
-        }
-
-        // Detach any active PHP session before populating in-memory admin context
-        // so Bearer-authenticated API requests can never persist admin privileges
-        // back into a browser's PHPSESSID session store.
+        // Detach any active PHP session before returning or populating in-memory
+        // context so Bearer-authenticated API requests (including dedicated bearer-only
+        // endpoints) can never read or persist state into a browser's PHPSESSID store.
         if (session_status() === PHP_SESSION_ACTIVE) {
             session_abort();
         }
         $_SESSION = [];
+
+        if ($bearerOnlyScope !== null) {
+            return;
+        }
 
         // Populate in-memory request context so existing services work without cookies
         self::$internalCsrf = bin2hex(random_bytes(32));
@@ -180,8 +212,7 @@ final class ApiRequestContext
 
     public static function matchesDedicatedScopes(array $scopes, string $requiredScope, array $additionalScopes = []): bool
     {
-        return array_is_list($scopes) && in_array($requiredScope, $scopes, true)
-            && array_all($scopes, static fn(mixed $scope): bool => $scope === $requiredScope || in_array($scope, $additionalScopes, true));
+        return ApiTokenScopes::matchesDedicatedScopes($scopes, $requiredScope, $additionalScopes);
     }
 
     public static function csrfToken(): string
@@ -199,11 +230,15 @@ final class ApiRequestContext
      */
     public static function jsonBody(): array
     {
-        $raw = (string)file_get_contents('php://input');
+        $maxBytes = 1048576; // 1 MiB cap on REST JSON payloads
+        $raw = (string) file_get_contents('php://input', false, null, 0, $maxBytes + 1);
+        if (strlen($raw) > $maxBytes) {
+            ApiResponse::error('PAYLOAD_TOO_LARGE', 'Request body exceeds the 1 MiB limit.', 413);
+        }
         $data = [];
         if (trim($raw) !== '') {
             $decoded = json_decode($raw, true);
-            if (!is_array($decoded)) {
+            if (!is_array($decoded) || ($decoded !== [] && array_is_list($decoded))) {
                 ApiResponse::error('INVALID_JSON', 'Request body must be a valid JSON object.', 400);
             }
             $data = $decoded;
@@ -221,7 +256,7 @@ final class ApiRequestContext
      */
     public static function pagination(int $defaultPerPage = 50, int $maxPerPage = 200): array
     {
-        $page = max(1, (int)($_GET['page'] ?? 1));
+        $page = max(1, min(10000, (int)($_GET['page'] ?? 1)));
         $perPage = max(1, min($maxPerPage, (int)($_GET['per_page'] ?? $defaultPerPage)));
         return [
             'page'     => $page,
@@ -310,7 +345,14 @@ final class ApiRequestContext
     public static function rateLimitDirectory(): string
     {
         $dir = (string) portalEnv('AIPBX_API_RATE_LIMIT_DIR', '/var/lib/aipbx/api-ratelimit');
-        if (!is_dir($dir) && !@mkdir($dir, 0770, true) && !is_dir($dir)) {
+        if (is_link($dir)) {
+            ApiResponse::error('RATE_LIMIT_UNAVAILABLE', 'The request limiter is temporarily unavailable.', 503);
+        }
+        if (!is_dir($dir) && !@mkdir($dir, 0750, true) && !is_dir($dir)) {
+            ApiResponse::error('RATE_LIMIT_UNAVAILABLE', 'The request limiter is temporarily unavailable.', 503);
+        }
+        clearstatcache(true, $dir);
+        if (is_link($dir)) {
             ApiResponse::error('RATE_LIMIT_UNAVAILABLE', 'The request limiter is temporarily unavailable.', 503);
         }
         return $dir;
@@ -334,13 +376,21 @@ final class ApiRequestContext
         // Keep anonymous traffic, proxy peers, OAuth principals, and tokens in isolated shards.
         $prefix = is_int($tokenId) ? 'token-' : ($bucket . '-');
         $base = self::rateLimitDirectory() . '/' . $prefix . substr($key, 0, 2);
-        $lock = @fopen($base . '.lock', 'c');
+        $lockPath = $base . '.lock';
+        $file = $base . '.json';
+        if (is_link($lockPath) || is_link($file)) {
+            ApiResponse::error('RATE_LIMIT_UNAVAILABLE', 'The request limiter is temporarily unavailable.', 503);
+        }
+        $lock = @fopen($lockPath, 'c');
         if ($lock === false || !flock($lock, LOCK_EX)) {
             ApiResponse::error('RATE_LIMIT_UNAVAILABLE', 'The request limiter is temporarily unavailable.', 503);
         }
 
         try {
-            $file = $base . '.json';
+            clearstatcache(true, $file);
+            if (is_link($file)) {
+                throw new RuntimeException('Symlinked rate-limit shard rejected');
+            }
             $raw = is_file($file) ? @file_get_contents($file, false, null, 0, 65536) : null;
             $stored = is_string($raw) ? json_decode($raw, true) : null;
             if ($raw !== null && (!is_array($stored) || !is_int($stored['window'] ?? null) || !is_array($stored['counts'] ?? null))) {
@@ -356,8 +406,14 @@ final class ApiRequestContext
                 if ($count <= $limitPerMin) {
                     $counts[$key] = $count;
                     $encoded = json_encode(['window' => $window, 'counts' => $counts], JSON_THROW_ON_ERROR);
-                    $temp = $base . '.next';
-                    if (@file_put_contents($temp, $encoded) !== strlen($encoded) || !@rename($temp, $file)) {
+                    $temp = $base . '.tmp.' . getmypid() . '.' . bin2hex(random_bytes(4));
+                    if (is_link($temp) || @file_put_contents($temp, $encoded, LOCK_EX) !== strlen($encoded)) {
+                        @unlink($temp);
+                        throw new RuntimeException('Request limiter state could not be saved');
+                    }
+                    @chmod($temp, 0640);
+                    if (!@rename($temp, $file)) {
+                        @unlink($temp);
                         throw new RuntimeException('Request limiter state could not be saved');
                     }
                 }

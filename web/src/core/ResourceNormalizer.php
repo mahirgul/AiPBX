@@ -28,6 +28,11 @@ final class ResourceNormalizer
         'user_pin',
         'admin_pin',
         'admin_password',
+        'pin_codes_encrypted',
+        'password_encrypted',
+        'host_pin',
+        'pin',
+        'guest_token',
     ];
 
     private const JSON_COLUMNS = [
@@ -59,6 +64,9 @@ final class ResourceNormalizer
                 continue;
             }
             if (in_array($k, self::SECRET_COLUMNS, true)) {
+                continue;
+            }
+            if (preg_match('/(?:_encrypted|_secret|_password|_hash)$/', $k) === 1) {
                 continue;
             }
             $out[$k] = $v;
@@ -102,7 +110,7 @@ final class ResourceNormalizer
             'time_condition' => 'tc_id',
             'time_group' => 'tg_id',
             'feature_code' => 'feature_id',
-            'ring_group', 'conference' => 'id',
+            'ring_group', 'conference', 'boss_secretary', 'dial_permission' => 'id',
             default => null,
         };
         // The API route selects the record. Services receive its stored ID

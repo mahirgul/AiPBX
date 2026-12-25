@@ -22,8 +22,16 @@ if (is_file(dirname(__DIR__) . '/src/core/PluginManager.php')) {
 
 function sweepCdrAndFaxEvents(): void
 {
+    $db = null;
+    $lockName = null;
     try {
         $db = getDB();
+        $lockName = 'aipbx_wh_sweep_' . substr(hash('sha256', (string) DB_NAME), 0, 24);
+        $lk = $db->prepare('SELECT GET_LOCK(?, 0)');
+        $lk->execute([$lockName]);
+        if ((int) $lk->fetchColumn() !== 1) {
+            return;
+        }
         $upsertSetting = $db->prepare(
             'INSERT INTO sys_settings (setting_key, setting_value) VALUES (?, ?)
              ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)'
@@ -138,8 +146,16 @@ function sweepCdrAndFaxEvents(): void
                 $upsertSetting->execute(['webhook_last_fax_tx_time', $lastTxTime . '|' . $lastTxId]);
             }
         }
+        resetSystemSettingsCache();
     } catch (\Throwable $e) {
         error_log('[WebhookWorker] sweep error: ' . $e->getMessage());
+    } finally {
+        if ($db instanceof PDO && $lockName !== null) {
+            try {
+                $db->prepare('DO RELEASE_LOCK(?)')->execute([$lockName]);
+            } catch (\Throwable $ignore) {
+            }
+        }
     }
 }
 

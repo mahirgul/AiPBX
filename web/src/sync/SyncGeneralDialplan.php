@@ -529,11 +529,13 @@ function buildGeneralDialplanConf(PDO $db): string {
     // After-call survey of a queue (DialplanDestinationBuilder): the agent hung up, the caller
     // rates the call 1-5 with a key. ARG1 the queue, ARG2 the question (an announcement).
     // The agent is the extension in MEMBERINTERFACE (Local/<ext>@from-internal-pbx/n).
+    require_once dirname(__DIR__) . '/core/LoopbackAuth.php';
+    $surveyKey = LoopbackAuth::dialplanToken('queue_survey');
     $conf .= "[sub-queue-survey]\n";
     $conf .= "exten => s,1,Set(LOCAL(agent)=\${FILTER(0-9,\${CUT(MEMBERINTERFACE,@,1)})})\n";
     $conf .= " same => n,Read(QSCORE,\${ARG2},1,,2,6)\n";
     $conf .= " same => n,GotoIf(\$[\"\${FILTER(1-5,\${QSCORE})}\" = \"\"]?done)\n";
-    $conf .= " same => n,Set(LOCAL(r)=\${CURL(http://127.0.0.1/api/queue_survey.php?q=\${ARG1}&a=\${agent}&s=\${QSCORE}&u=\${UNIQUEID}&c=\${FILTER(0-9,\${CALLERID(num)})})})\n";
+    $conf .= " same => n,Set(LOCAL(r)=\${CURL(http://127.0.0.1/api/queue_survey.php?q=\${ARG1}&a=\${agent}&s=\${QSCORE}&u=\${UNIQUEID}&c=\${FILTER(0-9,\${CALLERID(num)})},_k={$surveyKey})})\n";
     $conf .= " same => n,Playback(auth-thankyou)\n";
     $conf .= " same => n(done),Return()\n\n";
 

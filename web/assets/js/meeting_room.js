@@ -345,6 +345,24 @@
             localStream.getTracks().forEach(t => t.stop());
             localStream = null;
         }
+        const remoteAudio = document.getElementById('remoteAudio');
+        if (remoteAudio) {
+            remoteAudio.srcObject = null;
+        }
+        if (localVideo) {
+            localVideo.srcObject = null;
+        }
+        if (lobbyVideo) {
+            lobbyVideo.srcObject = null;
+        }
+        if (videoGrid) {
+            videoGrid.querySelectorAll('.remote-tile').forEach(tile => {
+                const v = tile.querySelector('video');
+                if (v) v.srcObject = null;
+                tile.remove();
+            });
+            updateGridLayout();
+        }
         if (jsSipSession) {
             try { jsSipSession.terminate(); } catch (e) {}
             jsSipSession = null;
@@ -357,6 +375,12 @@
         roomScreen.classList.add('hidden');
         endedScreen.classList.remove('hidden');
     }
+
+    window.addEventListener('pagehide', () => {
+        if (jsSipSession || jsSipUA || localStream || screenStream) {
+            leaveMeeting();
+        }
+    });
 
     function copyLink() {
         const url = window.location.href;

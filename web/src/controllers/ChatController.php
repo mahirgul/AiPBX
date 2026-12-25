@@ -1,6 +1,6 @@
 <?php
 
-require_once __DIR__ . '/../../api/mobile/auth_helper.php';
+require_once __DIR__ . '/../services/MobileAuthService.php';
 require_once __DIR__ . '/../services/ChatSettingsService.php';
 
 /**
@@ -36,7 +36,7 @@ class ChatController extends BaseController
             ])
             : ['message' => '', 'error' => ''];
 
-        $token = generateMobileToken($user, 86400); // valid for 24 hours for the web chat session
+        $token = MobileAuthService::generateToken($user, 86400); // valid for 24 hours for the web chat session
         setcookie('chat_token', $token, [
             'expires' => time() + 86400,
             'path' => '/',

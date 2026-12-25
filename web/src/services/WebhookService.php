@@ -50,44 +50,42 @@ class WebhookService
             throw new \InvalidArgumentException(t('webhooks.err_invalid_url', 'Enter a valid HTTP/HTTPS target URL.'));
         }
         $parts = parse_url($url);
+        if (!is_array($parts) || isset($parts['user']) || isset($parts['pass'])) {
+            throw new \InvalidArgumentException(t('webhooks.err_invalid_url', 'Webhook URL must not contain embedded credentials.'));
+        }
         $scheme = strtolower((string)($parts['scheme'] ?? ''));
         $host = strtolower((string)($parts['host'] ?? ''));
         if (!in_array($scheme, ['http', 'https'], true) || $host === '') {
             throw new \InvalidArgumentException(t('webhooks.err_invalid_url', 'Webhook URL must use http:// or https://.'));
         }
+        if (isset($parts['port']) && (int)$parts['port'] < 1) {
+            throw new \InvalidArgumentException(t('webhooks.err_invalid_url', 'Webhook URL port is invalid.'));
+        }
 
         $allowPrivate = portalEnv('ALLOW_PRIVATE_WEBHOOKS', '0') === '1';
-        if (!$allowPrivate) {
-            self::resolveAndValidatePublicIp($host);
-        }
+        self::resolveAndValidateIp($host, $allowPrivate);
         return $url;
     }
 
     /**
      * Validates the URL and returns the CURLOPT_RESOLVE entry that pins the
      * checked address, so a DNS answer that changes between the check and the
-     * request (rebinding) cannot reach an internal address. Throws like
-     * validateTargetUrl(); empty when private targets are allowed or the host
-     * is an IP literal.
+     * request (rebinding) cannot reach an internal address.
      *
      * @return list<string>
      */
     public static function validatedResolve(string $url): array
     {
         self::validateTargetUrl($url);
-        if (portalEnv('ALLOW_PRIVATE_WEBHOOKS', '0') === '1') {
-            return [];
-        }
+        $allowPrivate = portalEnv('ALLOW_PRIVATE_WEBHOOKS', '0') === '1';
         $parts = parse_url($url);
         $host = strtolower(trim((string)($parts['host'] ?? ''), '[]'));
         $scheme = strtolower((string)($parts['scheme'] ?? 'https'));
         $port = (int)($parts['port'] ?? ($scheme === 'https' ? 443 : 80));
-        $ip = self::resolveAndValidatePublicIp($host);
+        $ip = self::resolveAndValidateIp($host, $allowPrivate);
         if (filter_var($host, FILTER_VALIDATE_IP)) {
             return [];
         }
-        // Nothing resolved means nothing was checked: curl would look the name up
-        // again by itself, and that answer could be an internal address.
         if ($ip === '') {
             throw new \InvalidArgumentException(t('webhooks.err_unresolved'));
         }
@@ -96,18 +94,55 @@ class WebhookService
     }
 
     /**
-     * Resolve a hostname or IP literal and verify that every resolved address is a
-     * public, non-reserved IPv4/IPv6 address. Returns the first validated IP so
-     * `deliverHttp()` can pin DNS resolution via `CURLOPT_RESOLVE`.
+     * True for cloud metadata, link-local, and unspecified IP addresses that must
+     * NEVER be reachable by webhooks even when ALLOW_PRIVATE_WEBHOOKS=1.
      */
-    private static function resolveAndValidatePublicIp(string $host): string
+    private static function isAlwaysBlockedIp(string $ip): bool
+    {
+        $bin = @inet_pton($ip);
+        if ($bin === false) {
+            return true;
+        }
+        if (strlen($bin) === 16) {
+            if (substr($bin, 0, 12) === "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff") {
+                $mapped = @inet_ntop(substr($bin, 12));
+                return !is_string($mapped) || self::isAlwaysBlockedIp($mapped);
+            }
+            $b0 = ord($bin[0]);
+            $b1 = ord($bin[1]);
+            // Unspecified ::, link-local fe80::/10, AWS IPv6 IMDS fd00:ec2::/32
+            return $bin === str_repeat("\x00", 16)
+                || ($b0 === 0xFE && ($b1 & 0xC0) === 0x80)
+                || substr($bin, 0, 4) === "\xfd\x00\x0e\xc2";
+        }
+        $b = array_values(unpack('C4', $bin) ?: []);
+        if (count($b) !== 4) {
+            return true;
+        }
+        // 0.0.0.0/8, 169.254.0.0/16 (IMDS/link-local), 100.100.100.200 (Alibaba IMDS)
+        return $b[0] === 0 || ($b[0] === 169 && $b[1] === 254) || $ip === '100.100.100.200';
+    }
+
+    /**
+     * Resolve a hostname or IP literal and verify all resolved addresses.
+     * Cloud metadata/link-local/unspecified targets are unconditionally blocked
+     * even when `$allowPrivate` is true.
+     */
+    private static function resolveAndValidateIp(string $host, bool $allowPrivate): string
     {
         $cleanHost = trim($host, '[]');
-        if (in_array(strtolower($cleanHost), ['localhost', '127.0.0.1', '::1', '0.0.0.0', '169.254.169.254'], true)) {
+        $lowerHost = strtolower(rtrim($cleanHost, '.'));
+        if (in_array($lowerHost, ['0.0.0.0', '::', '169.254.169.254', '100.100.100.200', 'metadata.google.internal', 'metadata.goog'], true)) {
+            throw new \InvalidArgumentException(t('webhooks.err_private_ip', 'Cloud metadata and unspecified addresses are blocked for security.'));
+        }
+        if (!$allowPrivate && in_array($lowerHost, ['localhost', 'localhost.localdomain', '127.0.0.1', '::1'], true)) {
             throw new \InvalidArgumentException(t('webhooks.err_private_ip', 'Loopback and cloud metadata addresses are blocked for security (set ALLOW_PRIVATE_WEBHOOKS=1 in /etc/ai-pbx.env to allow internal LAN webhooks).'));
         }
         if (filter_var($cleanHost, FILTER_VALIDATE_IP)) {
-            if (!self::isPublicIp($cleanHost) && !self::isAllowedTailnetIp($cleanHost)) {
+            if (self::isAlwaysBlockedIp($cleanHost)) {
+                throw new \InvalidArgumentException(t('webhooks.err_private_ip', 'Link-local, metadata, and unspecified IP addresses are blocked.'));
+            }
+            if (!$allowPrivate && !self::isPublicIp($cleanHost) && !self::isAllowedTailnetIp($cleanHost)) {
                 throw new \InvalidArgumentException(t('webhooks.err_private_ip', 'Private/reserved IP ranges are blocked by default (set ALLOW_PRIVATE_WEBHOOKS=1 in /etc/ai-pbx.env to allow internal LAN webhooks).'));
             }
             return $cleanHost;
@@ -127,7 +162,10 @@ class WebhookService
             }
         }
         foreach ($ips as $ip) {
-            if (!self::isPublicIp($ip) && !self::isAllowedTailnetIp($ip)) {
+            if (self::isAlwaysBlockedIp($ip)) {
+                throw new \InvalidArgumentException(t('webhooks.err_private_ip', 'Target hostname resolves to a blocked link-local or metadata address.'));
+            }
+            if (!$allowPrivate && !self::isPublicIp($ip) && !self::isAllowedTailnetIp($ip)) {
                 throw new \InvalidArgumentException(t('webhooks.err_private_ip', 'Target hostname resolves to a private or reserved IP address.'));
             }
         }
@@ -175,7 +213,11 @@ class WebhookService
 
     private static function isPublicIp(string $ip): bool
     {
-        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
+        $flags = FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE;
+        if (defined('FILTER_FLAG_GLOBAL_RANGE')) {
+            $flags |= FILTER_FLAG_GLOBAL_RANGE;
+        }
+        if (filter_var($ip, FILTER_VALIDATE_IP, $flags) === false) {
             return false;
         }
         $bin = @inet_pton($ip);
@@ -364,6 +406,7 @@ class WebhookService
                 ->execute([$candidate]);
             $db->prepare("UPDATE sys_settings SET setting_value = ? WHERE setting_key = 'instance_id' AND (setting_value IS NULL OR setting_value = '')")
                 ->execute([$candidate]);
+            resetSystemSettingsCache();
             $st->execute();
             $existing = trim((string)($st->fetchColumn() ?: ''));
             $id = $existing !== '' ? $existing : $candidate;
@@ -378,6 +421,10 @@ class WebhookService
         $queued = 0;
         try {
             $db = getDB();
+            $pendingDepth = (int) $db->query("SELECT COUNT(*) FROM sys_webhook_queue WHERE status = 'pending'")->fetchColumn();
+            if ($pendingDepth >= 5000) {
+                return 0;
+            }
             $eventId = self::uuidV4();
             $envelope = [
                 'event_id'    => $eventId,
@@ -565,7 +612,13 @@ class WebhookService
             return ['ok' => false, 'http_code' => 0, 'error' => $e->getMessage()];
         }
 
-        $secret = !empty($wh['secret_encrypted']) ? SecretBox::decrypt((string)$wh['secret_encrypted']) : '';
+        $secret = '';
+        if (!empty($wh['secret_encrypted'])) {
+            $secret = SecretBox::decrypt((string) $wh['secret_encrypted']);
+            if ($secret === '') {
+                return ['ok' => false, 'http_code' => 0, 'error' => 'Webhook signing secret could not be decrypted.'];
+            }
+        }
         $timestamp = (string)time();
         $signature = hash_hmac('sha256', $timestamp . '.' . $payloadJson, $secret);
 
@@ -591,28 +644,42 @@ class WebhookService
 
         $timeout = max(2, min(15, (int)($wh['timeout_sec'] ?? 5)));
         $ch = curl_init($url);
+        $respBody = '';
+        $receivedBytes = 0;
+        $maxStoreBytes = 65536;
+        $maxReadBytes = 262144;
         $curlOpts = [
-            CURLOPT_POST           => true,
-            CURLOPT_POSTFIELDS     => $payloadJson,
-            CURLOPT_HTTPHEADER     => $headers,
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => $timeout,
-            CURLOPT_CONNECTTIMEOUT => min(3, $timeout),
-            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_POST            => true,
+            CURLOPT_POSTFIELDS      => $payloadJson,
+            CURLOPT_HTTPHEADER      => $headers,
+            CURLOPT_RETURNTRANSFER  => false,
+            CURLOPT_PROTOCOLS       => CURLPROTO_HTTP | CURLPROTO_HTTPS,
+            CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
+            CURLOPT_PROXY           => '',
+            CURLOPT_TIMEOUT         => $timeout,
+            CURLOPT_CONNECTTIMEOUT  => min(3, $timeout),
+            CURLOPT_FOLLOWLOCATION  => false,
+            CURLOPT_WRITEFUNCTION   => static function ($curl, string $chunk) use (&$respBody, &$receivedBytes, $maxStoreBytes, $maxReadBytes): int {
+                $len = strlen($chunk);
+                $receivedBytes += $len;
+                if (strlen($respBody) < $maxStoreBytes) {
+                    $respBody .= substr($chunk, 0, $maxStoreBytes - strlen($respBody));
+                }
+                if ($receivedBytes > $maxReadBytes) {
+                    return 0;
+                }
+                return $len;
+            },
         ];
-        if (portalEnv('ALLOW_PRIVATE_WEBHOOKS', '0') !== '1') {
-            // An outbound proxy would resolve the host itself and bypass the checked addresses.
-            $curlOpts[CURLOPT_PROXY] = '';
-        }
         if (!empty($pinnedResolve)) {
             $curlOpts[CURLOPT_RESOLVE] = $pinnedResolve;
         }
         curl_setopt_array($ch, $curlOpts);
-        $respBody = curl_exec($ch);
+        $execOk = curl_exec($ch);
         $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $curlErr = curl_error($ch);
 
-        $ok = ($respBody !== false && $httpCode >= 200 && $httpCode < 300);
+        $ok = ($execOk !== false && $httpCode >= 200 && $httpCode < 300);
         $errText = $ok ? '' : ($curlErr !== '' ? $curlErr : 'HTTP ' . $httpCode);
 
         $db = getDB();

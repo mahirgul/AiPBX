@@ -22,8 +22,11 @@ class MeetingController extends BaseController
             $m = MeetingService::getMeeting($meetingId);
             if ($m) {
                 $ics = MeetingService::generateIcs($m);
+                $safeRoom = (string) preg_replace('/[^0-9A-Za-z_-]/', '', (string) ($m['room_number'] ?? '')) ?: 'room';
                 header('Content-Type: text/calendar; charset=utf-8');
-                header('Content-Disposition: attachment; filename="meeting-' . $m['room_number'] . '.ics"');
+                header('X-Content-Type-Options: nosniff');
+                header('Cache-Control: no-store, private');
+                header('Content-Disposition: attachment; filename="meeting-' . $safeRoom . '.ics"');
                 echo $ics;
                 exit;
             }

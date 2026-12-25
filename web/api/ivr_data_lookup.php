@@ -7,16 +7,22 @@ declare(strict_types=1);
  * Called by Asterisk CURL() during a call.
  * Returns: <status>|<value>|NAME=value|... (status: found, not_found, timeout)
  */
-// Asterisk on this server only; a request that came through a proxy is not it.
-$remote = $_SERVER['REMOTE_ADDR'] ?? '';
-if (!in_array($remote, ['127.0.0.1', '::1'], true)
-    || !empty($_SERVER['HTTP_X_FORWARDED_FOR']) || !empty($_SERVER['HTTP_X_FORWARDED_HOST'])) {
+if (!defined('AIPBX_NO_SESSION')) {
+    define('AIPBX_NO_SESSION', true);
+}
+require_once dirname(__DIR__) . '/src/core/LoopbackAuth.php';
+if (!LoopbackAuth::isStrictLoopback()) {
     http_response_code(403);
     echo "timeout|forbidden\n";
     exit(1);
 }
 
 require_once dirname(__DIR__) . '/config.php';
+if (!LoopbackAuth::verifyDialplan('ivr_data_lookup')) {
+    http_response_code(403);
+    echo "timeout|forbidden\n";
+    exit(1);
+}
 require_once dirname(__DIR__) . '/src/services/IvrDataStepService.php';
 
 $stepId = (int) ($_GET['step_id'] ?? 0);

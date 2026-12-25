@@ -39,8 +39,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 VoicemailService::deleteFiles($ext, $id);
                 mobileJson(['success' => true]);
         }
-    } catch (\Exception $e) {
-        mobileError($e->getMessage(), 404);
+    } catch (\Throwable $e) {
+        error_log('[mobile/voicemail] ' . $e->getMessage());
+        mobileError(t('common.action_failed'), 404);
     }
     mobileError(t('mobile_api.invalid_request'), 400);
 }

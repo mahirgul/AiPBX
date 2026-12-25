@@ -217,19 +217,26 @@ require ' . var_export($endpoint, true) . ';';
             return ['body' => $body, 'meta' => json_decode($metaRaw, true)];
         };
 
-        $ok = $run(['REMOTE_ADDR' => '127.0.0.1'], '+905321112233');
+        require_once dirname(__DIR__, 2) . '/src/core/LoopbackAuth.php';
+        $pbToken = LoopbackAuth::dialplanToken('phonebook_name');
+
+        $ok = $run(['REMOTE_ADDR' => '127.0.0.1', 'HTTP_X_AIPBX_INTERNAL' => $pbToken], '+905321112233');
         $this->assertSame(200, $ok['meta']['status']);
         $this->assertSame(PHP_SESSION_NONE, $ok['meta']['session']);
         $this->assertSame('NAME:Ayse - ACME', $ok['body'], 'no trailing newline and CR/LF stripped');
-        $this->assertSame('VIP:Ayse - ACME', $run(['REMOTE_ADDR' => '127.0.0.1'], '+905321112233', true)['body']);
+        $this->assertSame('VIP:Ayse - ACME', $run(['REMOTE_ADDR' => '127.0.0.1', 'HTTP_X_AIPBX_INTERNAL' => $pbToken], '+905321112233', true)['body']);
         PhonebookService::store($id, $contact, false);
-        $this->assertSame('NAME:Ayse - ACME', $run(['REMOTE_ADDR' => '127.0.0.1'], '+905321112233', true)['body']);
+        $this->assertSame('NAME:Ayse - ACME', $run(['REMOTE_ADDR' => '127.0.0.1', 'HTTP_X_AIPBX_INTERNAL' => $pbToken], '+905321112233', true)['body']);
 
-        $miss = $run(['REMOTE_ADDR' => '127.0.0.1'], '05320000000');
+        $miss = $run(['REMOTE_ADDR' => '127.0.0.1', 'HTTP_X_AIPBX_INTERNAL' => $pbToken], '05320000000');
         $this->assertSame('NONE', $miss['body']);
 
-        foreach (['HTTP_X_FORWARDED_FOR', 'HTTP_X_FORWARDED_HOST', 'HTTP_FORWARDED', 'HTTP_X_REAL_IP', 'HTTP_X_FORWARDED_PROTO'] as $hdr) {
-            $blocked = $run(['REMOTE_ADDR' => '127.0.0.1', $hdr => '10.0.0.1'], '+905321112233');
+        $noToken = $run(['REMOTE_ADDR' => '127.0.0.1'], '+905321112233');
+        $this->assertSame(403, $noToken['meta']['status'], 'missing internal dialplan token');
+        $this->assertSame('NONE', $noToken['body']);
+
+        foreach (['HTTP_X_FORWARDED_FOR', 'HTTP_X_FORWARDED_HOST', 'HTTP_FORWARDED', 'HTTP_X_REAL_IP', 'HTTP_X_FORWARDED_PROTO', 'HTTP_VIA'] as $hdr) {
+            $blocked = $run(['REMOTE_ADDR' => '127.0.0.1', 'HTTP_X_AIPBX_INTERNAL' => $pbToken, $hdr => '10.0.0.1'], '+905321112233');
             $this->assertSame(403, $blocked['meta']['status'], $hdr);
             $this->assertSame('NONE', $blocked['body'], $hdr);
         }

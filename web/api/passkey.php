@@ -15,9 +15,14 @@ require_once __DIR__ . '/../src/services/SsoOnlyService.php';
 $action = $_GET['action'] ?? $_POST['action'] ?? '';
 $clientIp = function_exists('getClientIP') ? getClientIP() : ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
 
-// Read the JSON body (if any)
-$rawInput = file_get_contents('php://input');
-$inputData = json_decode((string) $rawInput, true);
+// Read the JSON body (if any), bounded to 64 KiB
+$rawInput = (string) file_get_contents('php://input', false, null, 0, 65537);
+if (strlen($rawInput) > 65536) {
+    http_response_code(413);
+    echo json_encode(['success' => false, 'error' => t('common.action_failed')]);
+    exit;
+}
+$inputData = json_decode($rawInput, true);
 if (!is_array($inputData)) {
     $inputData = $_POST;
 }
@@ -91,6 +96,17 @@ switch ($action) {
     // -------------------------------------------------------------
     case 'register-options':
         requireApiLogin();
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+            http_response_code(405);
+            echo json_encode(['success' => false, 'error' => t('api.err_post_only')]);
+            exit;
+        }
+        $csrf = (string) ($inputData['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
+        if (!verifyCSRFToken($csrf)) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'error' => t('common.invalid_csrf')]);
+            exit;
+        }
 
         $user = getCurrentUser();
         if (!$user) {
@@ -126,21 +142,28 @@ switch ($action) {
             exit;
         }
 
-        // Require recent authentication (<= 10 min) or explicit current_password confirmation
-        // before enrolling a passwordless/MFA-bypassing passkey.
+        // Require recent authentication (<= 10 min) for ALL auth methods; local
+        // sessions may confirm with current_password, while SSO/passkey/QR sessions
+        // must re-authenticate freshly before enrolling a new passkey.
         $authTime = (int) ($_SESSION['auth_time'] ?? 0);
         $authMethod = (string) ($_SESSION['auth_method'] ?? 'local');
-        if (($authTime === 0 || (time() - $authTime) > 600) && ($authMethod === '' || $authMethod === 'local')) {
-            $curPass = (string) ($inputData['current_password'] ?? '');
-            $pStmt = getDB()->prepare('SELECT password_hash FROM sys_users WHERE id = ?');
-            $pStmt->execute([(int) $_SESSION['user_id']]);
-            $curHash = (string) ($pStmt->fetchColumn() ?: '');
-            if ($curPass === '' || $curHash === '' || !verifyLoginPassword($curPass, $curHash)) {
+        if ($authTime === 0 || (time() - $authTime) > 600) {
+            if ($authMethod === '' || $authMethod === 'local') {
+                $curPass = (string) ($inputData['current_password'] ?? '');
+                $pStmt = getDB()->prepare('SELECT password_hash FROM sys_users WHERE id = ?');
+                $pStmt->execute([(int) $_SESSION['user_id']]);
+                $curHash = (string) ($pStmt->fetchColumn() ?: '');
+                if ($curPass === '' || $curHash === '' || !verifyLoginPassword($curPass, $curHash)) {
+                    http_response_code(403);
+                    echo json_encode(['success' => false, 'error' => t('security.wrong_current_password'), 'reauth_required' => true]);
+                    exit;
+                }
+                $_SESSION['auth_time'] = time();
+            } else {
                 http_response_code(403);
-                echo json_encode(['success' => false, 'error' => t('security.wrong_current_password'), 'reauth_required' => true]);
+                echo json_encode(['success' => false, 'error' => t('mobile_api.session_expired'), 'reauth_required' => true]);
                 exit;
             }
-            $_SESSION['auth_time'] = time();
         }
 
         $clientDataJSON = (string) ($inputData['clientDataJSON'] ?? '');

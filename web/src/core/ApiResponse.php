@@ -29,6 +29,7 @@ final class ApiResponse
     {
         http_response_code($httpCode);
         header('Content-Type: application/json; charset=utf-8');
+        header('X-Content-Type-Options: nosniff');
         header('Cache-Control: no-store, private');
         header('X-Request-Id: ' . self::requestId());
 
@@ -57,6 +58,7 @@ final class ApiResponse
     {
         http_response_code($httpCode);
         header('Content-Type: application/json; charset=utf-8');
+        header('X-Content-Type-Options: nosniff');
         header('Cache-Control: no-store, private');
         header('X-Request-Id: ' . self::requestId());
 

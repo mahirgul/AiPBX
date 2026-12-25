@@ -127,13 +127,23 @@ class ExtensionService {
             // Save/Update Extension
             if ($user_id > 0) {
                 $old_role = DBHelper::fetchColumn('SELECT role FROM sys_users WHERE id = ?', [$user_id]);
+                $is_admin_target = ($old_role === 'admin')
+                    || DBHelper::fetchColumn("SELECT 1 FROM sys_user_roles WHERE user_id = ? AND role_key = 'admin' LIMIT 1", [$user_id]) !== false;
                 // An admin, or the account doing this, would be locked out of the portal.
-                if ($is_device === 1 && ($old_role === 'admin' || $user_id === (int) ($_SESSION['user_id'] ?? 0))) {
+                if ($is_device === 1 && ($is_admin_target || $user_id === (int) ($_SESSION['user_id'] ?? 0))) {
                     throw new \Exception(t('srv_ext.err_device_admin'));
                 }
-                if ($old_role === 'admin' && $is_active == 0) {
-                    $other_admins = DBHelper::fetchColumn("SELECT COUNT(*) FROM sys_users WHERE role = 'admin' AND is_active = 1 AND id != ?", [$user_id]);
-                    if (intval($other_admins) < 1) {
+                if ($is_admin_target && $is_active == 0) {
+                    $other_admins = function_exists('countOtherActiveAdmins')
+                        ? countOtherActiveAdmins($user_id)
+                        : (int) DBHelper::fetchColumn(
+                            "SELECT COUNT(DISTINCT u.id) FROM sys_users u
+                             LEFT JOIN sys_user_roles r ON r.user_id = u.id
+                             WHERE u.is_active = 1 AND COALESCE(u.is_device, 0) = 0 AND u.id != ?
+                               AND (u.role = 'admin' OR r.role_key = 'admin')",
+                            [$user_id]
+                        );
+                    if ($other_admins < 1) {
                         throw new \Exception(t('srv_user.err_last_admin_role'));
                     }
                 }
@@ -172,8 +182,8 @@ class ExtensionService {
                   // Only when the form sends them: the API and imports leave a user's choice as it is.
                   + array_intersect_key(['pbx_language' => $pbx_language, 'record_policy' => $record_policy], $data)
                   + self::followMeColumns($data), 'id', $user_id);
-                if ($is_device === 1 || ($old_ext !== false && (string) $old_ext !== $extension)) {
-                    // Sessions and mobile tokens of the user end when converted to device-only or reassigned extension.
+                if ($is_device === 1 || $is_active === 0 || ($old_ext !== false && (string) $old_ext !== $extension)) {
+                    // Sessions and mobile tokens of the user end when deactivated, converted to device-only, or reassigned extension.
                     getDB()->prepare('UPDATE sys_users SET token_epoch = token_epoch + 1 WHERE id = ?')->execute([$user_id]);
                 }
                 // The SIP secret must follow the panel password: SyncExtensions

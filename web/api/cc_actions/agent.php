@@ -1,149 +1,8 @@
 <?php
 // Agent session actions: login, logout, pause, unpause, get_status, auto_login
 if (!defined('CC_DISPATCH_ACTIVE')) { http_response_code(403); exit; }
+require_once __DIR__ . '/../../src/asterisk_helper.php';
 require_once __DIR__ . '/../../src/queue_helper.php';
-
-if ($action === 'login') {
-    if (!empty($user_ext)) {
-        $stmt = $db->query("SELECT queue_name, members_json FROM pbx_queues WHERE is_active = 1");
-        $assigned = [];
-        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $q_row) {
-            $mems = json_decode($q_row['members_json'] ?? '[]', true) ?: [];
-            if (in_array((string)$user_ext, array_map('strval', $mems))) {
-                $assigned[] = $q_row['queue_name'];
-            }
-        }
-
-        if (empty($assigned)) {
-            echo json_encode(['success' => false, 'error' => sprintf(t('api_cc.err_no_queue'), $user_ext)]);
-            exit;
-        }
-
-        $target_q = trim($_POST['queue_name'] ?? '');
-        $queues_to_join = (!empty($target_q) && in_array($target_q, $assigned)) ? [$target_q] : $assigned;
-
-        // Close any lingering active break logs BEFORE setMembership() so newly joined dynamic queues start unpaused in Asterisk.
-        withAgentPauseLock($db, $user_ext, function() use ($user_ext) {
-            $stmt = getDB()->prepare("UPDATE cc_pause_logs SET end_time = NOW(), duration = TIMESTAMPDIFF(SECOND, start_time, NOW()), status = 'COMPLETED' WHERE agent_extension = ? AND status = 'PAUSED'");
-            $stmt->execute([$user_ext]);
-        });
-
-        foreach ($queues_to_join as $qn) {
-            QueueHelper::setMembership($user_ext, $qn, true);
-        }
-    }
-    echo json_encode(['success' => true, 'message' => t('api_cc.logged_in')]);
-    exit;
-}
-
-if ($action === 'logout') {
-    $static_q = [];
-    if (!empty($user_ext)) {
-        $stmt = $db->query("SELECT queue_name FROM pbx_queues WHERE is_active = 1");
-        $all_q = $stmt->fetchAll(PDO::FETCH_COLUMN) ?: [];
-
-        $target_q = trim($_POST['queue_name'] ?? '');
-        $static_q = QueueHelper::staticQueuesOf($user_ext);
-        if (!empty($target_q) && in_array($target_q, $static_q, true)) {
-            echo json_encode(['success' => false, 'error' => t('api_cc.err_static')]);
-            exit;
-        }
-        $queues_to_leave = array_diff((!empty($target_q)) ? [$target_q] : $all_q, $static_q);
-
-        foreach ($queues_to_leave as $qn) {
-            QueueHelper::setMembership($user_ext, $qn, false);
-        }
-
-        // Still a member (and maybe paused) in the queues where the agent is static or still in another dynamic queue — the pause record must stay open.
-        closeAgentPauseIfNotInAnyQueue($db, (string) $user_ext, $static_q, !empty($target_q));
-    }
-    if (!empty($static_q)) {
-        echo json_encode(['success' => true, 'message' => t('api_cc.logged_out_dynamic')]);
-        exit;
-    }
-    echo json_encode(['success' => true, 'message' => t('api_cc.logged_out')]);
-    exit;
-}
-
-if ($action === 'pause') {
-    $reason = QueueHelper::sanitizePauseReason((string) ($_POST['reason'] ?? 'Break'), 'Break');
-
-    if (!empty($user_ext)) {
-        // "queue pause member X reason Y" used to be sent here — Asterisk
-        // does not accept a reason without a queue name, so the command was
-        // rejected with "Usage" and calls kept going to the paused agent.
-        QueueHelper::pauseInAsterisk((string)$user_ext, $reason);
-
-        withAgentPauseLock($db, $user_ext, function() use ($db, $user_ext, $user_name, $reason) {
-            try {
-                $db->beginTransaction();
-                // Complete any active break log
-                $stmt = $db->prepare("UPDATE cc_pause_logs SET end_time = NOW(), duration = TIMESTAMPDIFF(SECOND, start_time, NOW()), status = 'COMPLETED' WHERE agent_extension = ? AND status = 'PAUSED'");
-                $stmt->execute([$user_ext]);
-
-                // Insert new break log
-                $stmt = $db->prepare("INSERT INTO cc_pause_logs (agent_extension, agent_name, pause_reason, start_time, status) VALUES (?, ?, ?, NOW(), 'PAUSED')");
-                $stmt->execute([$user_ext, $user_name, $reason]);
-                $db->commit();
-            } catch (Exception $e) {
-                $db->rollBack();
-            }
-        });
-
-        require_once __DIR__ . '/../../src/services/LampService.php';
-        LampService::refresh();
-        try {
-            require_once __DIR__ . '/../../src/services/WebhookService.php';
-            WebhookService::emit('queue.member_paused', [
-                'extension'  => (string)$user_ext,
-                'paused'     => true,
-                'reason'     => $reason,
-                'queue_name' => null,
-            ]);
-        } catch (\Throwable $e) {
-        }
-    }
-    if ($user_ext !== '') signalAgentBreakChange();
-    $reasonLabel = class_exists('PauseReasonRepository')
-        ? PauseReasonRepository::displayNameForRaw($reason)
-        : $reason;
-    echo json_encode([
-        'success' => true,
-        'message' => sprintf(t('api_cc.break_started'), $reasonLabel),
-        'reason' => $reason,
-        'reason_label' => $reasonLabel,
-    ]);
-    exit;
-}
-
-if ($action === 'unpause') {
-    if (!empty($user_ext)) {
-        // Asterisk: without a specific queue name, the member is unpaused in ALL queues it belongs to
-        @exec("asterisk -rx " . escapeshellarg("queue unpause member Local/$user_ext@from-internal-pbx/n"), $out);
-        @exec("asterisk -rx " . escapeshellarg("queue unpause member PJSIP/$user_ext"), $out);
-
-        // Complete active break log
-        withAgentPauseLock($db, $user_ext, function() use ($db, $user_ext) {
-            $stmt = $db->prepare("UPDATE cc_pause_logs SET end_time = NOW(), duration = TIMESTAMPDIFF(SECOND, start_time, NOW()), status = 'COMPLETED' WHERE agent_extension = ? AND status = 'PAUSED'");
-            $stmt->execute([$user_ext]);
-        });
-
-        require_once __DIR__ . '/../../src/services/LampService.php';
-        LampService::refresh();
-        try {
-            require_once __DIR__ . '/../../src/services/WebhookService.php';
-            WebhookService::emit('queue.member_paused', [
-                'extension'  => (string)$user_ext,
-                'paused'     => false,
-                'queue_name' => null,
-            ]);
-        } catch (\Throwable $e) {
-        }
-    }
-    if ($user_ext !== '') signalAgentBreakChange();
-    echo json_encode(['success' => true, 'message' => t('api_cc.break_ended')]);
-    exit;
-}
 
 function signalAgentBreakChange(): void
 {
@@ -154,87 +13,239 @@ function signalAgentBreakChange(): void
     });
 }
 
-if ($action === 'get_status') {
-    $queues = parseAsteriskQueuesOutput(CcAsteriskSnapshot::lines('queue show'));
-    $status = ccAgentBreakStatus($db, $user_ext, $queues);
-
-    // Fetch break reasons configuration & auto-login setting
-    $stmt = $db->query("SELECT setting_key, setting_value FROM sys_settings WHERE setting_key IN ('cc_auto_queue_login', 'cc_break_reasons')");
-    $settings = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
-
-    $auto_login = ($settings['cc_auto_queue_login'] ?? '1') === '1';
-    $reasonPayload = class_exists('PauseReasonRepository')
-        ? PauseReasonRepository::activeReasonPayload((string) ($settings['cc_break_reasons'] ?? ''))
-        : [
-            'reasons' => array_values(array_filter(array_map('trim', explode(',', (string) ($settings['cc_break_reasons'] ?? t('api_cc.default_break_reasons')))))),
-            'reason_icons' => [],
-            'reason_options' => [],
-        ];
-
-    echo json_encode([
-        'success' => true,
-        'agent_extension' => $user_ext,
-        ...$status,
-        'auto_login' => $auto_login,
-        'reasons' => $reasonPayload['reasons'],
-        'reason_icons' => $reasonPayload['reason_icons'],
-        'reason_options' => $reasonPayload['reason_options'],
-    ]);
-    exit;
-}
-
-if ($action === 'auto_login') {
-    $stmt = $db->query("SELECT setting_value FROM sys_settings WHERE setting_key = 'cc_auto_queue_login'");
-    $auto = $stmt->fetchColumn() ?: '1';
-
-    if ($auto === '1' && !empty($user_ext)) {
-        $last_queues = json_decode($_POST['last_queues'] ?? '[]', true) ?: [];
-
-        // Fetch assigned active queues for this user
-        $stmt = $db->query("SELECT queue_name, members_json, static_members_json FROM pbx_queues WHERE is_active = 1");
-        $all_queues = $stmt->fetchAll(PDO::FETCH_ASSOC);
-
-        foreach ($all_queues as $q) {
-            $q_name = $q['queue_name'];
-            $members = json_decode($q['members_json'] ?? '[]', true) ?: [];
-
-            // STRICT ASSIGNMENT CHECK: Extension MUST be explicitly in members_json
-            $is_assigned = in_array((string)$user_ext, array_map('strval', $members));
-            $is_static = in_array((string)$user_ext, QueueHelper::staticMembersOf($q), true);
-
-            // Static members are always in the queue; dynamic members auto-login if in last_queues (or last_queues is empty)
-            if ($is_assigned && ($is_static || empty($last_queues) || in_array($q_name, $last_queues))) {
-                if (!$is_static) {
-                    $penalty = QueueHelper::memberLevel($user_ext, $q_name);
-                    @exec("asterisk -rx " . escapeshellarg("queue add member Local/$user_ext@from-internal-pbx/n to $q_name penalty {$penalty} as \"Agent $user_ext\" state_interface hint:$user_ext@from-internal-pbx"), $out);
-                }
-
-                // After an Asterisk restart/reload the dynamic membership is
-                // reset and a newly added member starts UNPAUSED (active) by
-                // default. If the agent's own PAUSED record still exists,
-                // reflect it on the Asterisk side too — otherwise a real call
-                // could go to a paused agent.
-                $stmt_chk = $db->prepare("SELECT pause_reason FROM cc_pause_logs WHERE agent_extension = ? AND status = 'PAUSED' ORDER BY id DESC LIMIT 1");
-                $stmt_chk->execute([$user_ext]);
-                $active_reason = $stmt_chk->fetchColumn();
-                if ($active_reason === false) {
-                    @exec("asterisk -rx " . escapeshellarg("queue unpause member Local/$user_ext@from-internal-pbx/n queue $q_name"), $out);
-                } else {
-                    // The reason must be quoted: an unquoted reason with spaces
-                    // like "Lunch break" was rejected by the CLI with "Usage"
-                    // and the paused agent stayed ACTIVE in the queue.
-                    $active_reason_cli = QueueHelper::sanitizePauseReason((string) $active_reason, 'Break');
-                    @exec("asterisk -rx " . escapeshellarg("queue pause member Local/$user_ext@from-internal-pbx/n queue $q_name reason \"$active_reason_cli\""), $out);
-                }
-            } elseif (!$is_static) {
-                // If not assigned to this queue (and not static), strictly remove extension from Asterisk queue
-                @exec("asterisk -rx " . escapeshellarg("queue remove member Local/$user_ext@from-internal-pbx/n from $q_name"), $out);
-                @exec("asterisk -rx " . escapeshellarg("queue remove member PJSIP/$user_ext from $q_name"), $out);
+function ccHandleAgentAction(string $action, PDO $db, string $user_ext, string $user_name): never
+{
+    if ($action === 'login') {
+        if ($user_ext === '') {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'error' => t('api_cc.err_ext')]);
+            exit;
+        }
+        $stmt = $db->query("SELECT queue_name, members_json FROM pbx_queues WHERE is_active = 1");
+        $assigned = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $q_row) {
+            $mems = json_decode((string) ($q_row['members_json'] ?? '[]'), true) ?: [];
+            if (in_array($user_ext, array_map('strval', $mems), true)) {
+                $assigned[] = (string) $q_row['queue_name'];
             }
         }
+
+        if ($assigned === []) {
+            echo json_encode(['success' => false, 'error' => sprintf(t('api_cc.err_no_queue'), $user_ext)]);
+            exit;
+        }
+
+        $target_q = trim((string) ($_POST['queue_name'] ?? ''));
+        $queues_to_join = ($target_q !== '' && in_array($target_q, $assigned, true)) ? [$target_q] : $assigned;
+
+        // Close any lingering active break logs BEFORE setMembership() so newly joined dynamic queues start unpaused in Asterisk.
+        withAgentPauseLock($db, $user_ext, static function () use ($db, $user_ext): void {
+            $upd = $db->prepare("UPDATE cc_pause_logs SET end_time = NOW(), duration = TIMESTAMPDIFF(SECOND, start_time, NOW()), status = 'COMPLETED' WHERE agent_extension = ? AND status = 'PAUSED'");
+            $upd->execute([$user_ext]);
+        });
+
+        foreach ($queues_to_join as $qn) {
+            QueueHelper::setMembership($user_ext, $qn, true);
+        }
+        echo json_encode(['success' => true, 'message' => t('api_cc.logged_in')]);
+        exit;
+    }
+
+    if ($action === 'logout') {
+        if ($user_ext === '') {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'error' => t('api_cc.err_ext')]);
+            exit;
+        }
+        $stmt = $db->query("SELECT queue_name FROM pbx_queues WHERE is_active = 1");
+        $all_q = array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN) ?: []);
+
+        $target_q = (string) preg_replace('/[^a-zA-Z0-9_-]/', '', trim((string) ($_POST['queue_name'] ?? '')));
+        if ($target_q !== '' && !in_array($target_q, $all_q, true)) {
+            http_response_code(422);
+            echo json_encode(['success' => false, 'error' => t('api_cc.err_queue_ext')]);
+            exit;
+        }
+        $static_q = QueueHelper::staticQueuesOf($user_ext);
+        if ($target_q !== '' && in_array($target_q, $static_q, true)) {
+            echo json_encode(['success' => false, 'error' => t('api_cc.err_static')]);
+            exit;
+        }
+        $queues_to_leave = array_diff($target_q !== '' ? [$target_q] : $all_q, $static_q);
+
+        foreach ($queues_to_leave as $qn) {
+            QueueHelper::setMembership($user_ext, (string) $qn, false);
+        }
+
+        // Still a member (and maybe paused) in the queues where the agent is static or still in another dynamic queue — the pause record must stay open.
+        closeAgentPauseIfNotInAnyQueue($db, $user_ext, $static_q, $target_q !== '');
+        if ($static_q !== []) {
+            echo json_encode(['success' => true, 'message' => t('api_cc.logged_out_dynamic')]);
+            exit;
+        }
+        echo json_encode(['success' => true, 'message' => t('api_cc.logged_out')]);
+        exit;
+    }
+
+    if ($action === 'pause') {
+        if ($user_ext === '') {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'error' => t('api_cc.err_ext')]);
+            exit;
+        }
+        $reason = QueueHelper::sanitizePauseReason((string) ($_POST['reason'] ?? 'Break'), 'Break');
+
+        // "queue pause member X reason Y" used to be sent here — Asterisk
+        // does not accept a reason without a queue name, so the command was
+        // rejected with "Usage" and calls kept going to the paused agent.
+        QueueHelper::pauseInAsterisk($user_ext, $reason);
+
+        withAgentPauseLock($db, $user_ext, static function () use ($db, $user_ext, $user_name, $reason): void {
+            try {
+                $db->beginTransaction();
+                $stmt = $db->prepare("UPDATE cc_pause_logs SET end_time = NOW(), duration = TIMESTAMPDIFF(SECOND, start_time, NOW()), status = 'COMPLETED' WHERE agent_extension = ? AND status = 'PAUSED'");
+                $stmt->execute([$user_ext]);
+
+                $stmt = $db->prepare("INSERT INTO cc_pause_logs (agent_extension, agent_name, pause_reason, start_time, status) VALUES (?, ?, ?, NOW(), 'PAUSED')");
+                $stmt->execute([$user_ext, $user_name, $reason]);
+                $db->commit();
+            } catch (\Throwable $e) {
+                if ($db->inTransaction()) {
+                    $db->rollBack();
+                }
+            }
+        });
+
         require_once __DIR__ . '/../../src/services/LampService.php';
         LampService::refresh();
+        try {
+            require_once __DIR__ . '/../../src/services/WebhookService.php';
+            WebhookService::emit('queue.member_paused', [
+                'extension'  => $user_ext,
+                'paused'     => true,
+                'reason'     => $reason,
+                'queue_name' => null,
+            ]);
+        } catch (\Throwable $e) {
+        }
+        signalAgentBreakChange();
+        $reasonLabel = class_exists('PauseReasonRepository')
+            ? PauseReasonRepository::displayNameForRaw($reason)
+            : $reason;
+        echo json_encode([
+            'success' => true,
+            'message' => sprintf(t('api_cc.break_started'), $reasonLabel),
+            'reason' => $reason,
+            'reason_label' => $reasonLabel,
+        ]);
+        exit;
     }
-    echo json_encode(['success' => true, 'message' => t('api_cc.auto_check_done')]);
+
+    if ($action === 'unpause') {
+        if ($user_ext === '') {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'error' => t('api_cc.err_ext')]);
+            exit;
+        }
+        // Asterisk: without a specific queue name, the member is unpaused in ALL queues it belongs to
+        AsteriskHelper::execCLI("queue unpause member Local/{$user_ext}@from-internal-pbx/n");
+        AsteriskHelper::execCLI("queue unpause member PJSIP/{$user_ext}");
+
+        withAgentPauseLock($db, $user_ext, static function () use ($db, $user_ext): void {
+            $stmt = $db->prepare("UPDATE cc_pause_logs SET end_time = NOW(), duration = TIMESTAMPDIFF(SECOND, start_time, NOW()), status = 'COMPLETED' WHERE agent_extension = ? AND status = 'PAUSED'");
+            $stmt->execute([$user_ext]);
+        });
+
+        require_once __DIR__ . '/../../src/services/LampService.php';
+        LampService::refresh();
+        try {
+            require_once __DIR__ . '/../../src/services/WebhookService.php';
+            WebhookService::emit('queue.member_paused', [
+                'extension'  => $user_ext,
+                'paused'     => false,
+                'queue_name' => null,
+            ]);
+        } catch (\Throwable $e) {
+        }
+        signalAgentBreakChange();
+        echo json_encode(['success' => true, 'message' => t('api_cc.break_ended')]);
+        exit;
+    }
+
+    if ($action === 'get_status') {
+        $queues = parseAsteriskQueuesOutput(CcAsteriskSnapshot::lines('queue show'));
+        $status = ccAgentBreakStatus($db, $user_ext, $queues);
+
+        $stmt = $db->query("SELECT setting_key, setting_value FROM sys_settings WHERE setting_key IN ('cc_auto_queue_login', 'cc_break_reasons')");
+        $settings = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
+
+        $auto_login = ($settings['cc_auto_queue_login'] ?? '1') === '1';
+        $reasonPayload = class_exists('PauseReasonRepository')
+            ? PauseReasonRepository::activeReasonPayload((string) ($settings['cc_break_reasons'] ?? ''))
+            : [
+                'reasons' => array_values(array_filter(array_map('trim', explode(',', (string) ($settings['cc_break_reasons'] ?? t('api_cc.default_break_reasons')))))),
+                'reason_icons' => [],
+                'reason_options' => [],
+            ];
+
+        echo json_encode([
+            'success' => true,
+            'agent_extension' => $user_ext,
+            ...$status,
+            'auto_login' => $auto_login,
+            'reasons' => $reasonPayload['reasons'],
+            'reason_icons' => $reasonPayload['reason_icons'],
+            'reason_options' => $reasonPayload['reason_options'],
+        ]);
+        exit;
+    }
+
+    if ($action === 'auto_login') {
+        $stmt = $db->query("SELECT setting_value FROM sys_settings WHERE setting_key = 'cc_auto_queue_login'");
+        $auto = $stmt->fetchColumn() ?: '1';
+
+        if ($auto === '1' && $user_ext !== '') {
+            $decoded = json_decode((string) ($_POST['last_queues'] ?? '[]'), true);
+            $last_queues = is_array($decoded) ? array_map('strval', $decoded) : [];
+
+            $stmt = $db->query("SELECT queue_name, members_json, static_members_json FROM pbx_queues WHERE is_active = 1");
+            $all_queues = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+            foreach ($all_queues as $q) {
+                $q_name = (string) $q['queue_name'];
+                $members = json_decode((string) ($q['members_json'] ?? '[]'), true) ?: [];
+
+                $is_assigned = in_array($user_ext, array_map('strval', $members), true);
+                $is_static = in_array($user_ext, QueueHelper::staticMembersOf($q), true);
+
+                if ($is_assigned && ($is_static || $last_queues === [] || in_array($q_name, $last_queues, true))) {
+                    if (!$is_static) {
+                        $penalty = QueueHelper::memberLevel($user_ext, $q_name);
+                        AsteriskHelper::execCLI("queue add member Local/{$user_ext}@from-internal-pbx/n to {$q_name} penalty {$penalty} as \"Agent {$user_ext}\" state_interface hint:{$user_ext}@from-internal-pbx");
+                    }
+
+                    $stmt_chk = $db->prepare("SELECT pause_reason FROM cc_pause_logs WHERE agent_extension = ? AND status = 'PAUSED' ORDER BY id DESC LIMIT 1");
+                    $stmt_chk->execute([$user_ext]);
+                    $active_reason = $stmt_chk->fetchColumn();
+                    if ($active_reason === false) {
+                        AsteriskHelper::execCLI("queue unpause member Local/{$user_ext}@from-internal-pbx/n queue {$q_name}");
+                    } else {
+                        $active_reason_cli = QueueHelper::sanitizePauseReason((string) $active_reason, 'Break');
+                        AsteriskHelper::execCLI("queue pause member Local/{$user_ext}@from-internal-pbx/n queue {$q_name} reason \"{$active_reason_cli}\"");
+                    }
+                } elseif (!$is_static) {
+                    AsteriskHelper::execCLI("queue remove member Local/{$user_ext}@from-internal-pbx/n from {$q_name}");
+                    AsteriskHelper::execCLI("queue remove member PJSIP/{$user_ext} from {$q_name}");
+                }
+            }
+            require_once __DIR__ . '/../../src/services/LampService.php';
+            LampService::refresh();
+        }
+        echo json_encode(['success' => true, 'message' => t('api_cc.auto_check_done')]);
+        exit;
+    }
+
+    http_response_code(400);
+    echo json_encode(['success' => false, 'error' => t('api.err_invalid_action')]);
     exit;
 }

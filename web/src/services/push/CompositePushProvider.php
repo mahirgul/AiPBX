@@ -63,15 +63,34 @@ class CompositePushProvider implements PushProviderInterface
     }
 
     /**
-     * A raw token goes to APNs when it has the APNs shape (64 hex chars),
-     * otherwise to the first other provider (FCM).
+     * Routes a raw token by shape:
+     *  - JSON Web Push subscription object -> 'webpush'
+     *  - 64-char hex APNs device token     -> 'apns'
+     *  - everything else                   -> 'fcm' (or first other configured provider)
      */
     public function sendToToken(string $token, array $payload = []): array
     {
-        $wantApns = ApnsPushProvider::looksLikeApnsToken(trim($token));
+        $trimmed = trim($token);
+        $targetId = 'fcm';
+        if (str_starts_with($trimmed, '{')) {
+            $decoded = json_decode($trimmed, true);
+            if (is_array($decoded) && !empty($decoded['endpoint']) && !empty($decoded['p256dh']) && !empty($decoded['auth'])) {
+                $targetId = 'webpush';
+            }
+        } elseif (ApnsPushProvider::looksLikeApnsToken($trimmed)) {
+            $targetId = 'apns';
+        }
+
         foreach ($this->providers as $p) {
-            if (($p->getIdentifier() === 'apns') === $wantApns && $p->isConfigured()) {
+            if ($p->getIdentifier() === $targetId && $p->isConfigured()) {
                 return $p->sendToToken($token, $payload);
+            }
+        }
+        if ($targetId === 'fcm') {
+            foreach ($this->providers as $p) {
+                if (!in_array($p->getIdentifier(), ['apns', 'webpush'], true) && $p->isConfigured()) {
+                    return $p->sendToToken($token, $payload);
+                }
             }
         }
         return [

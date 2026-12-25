@@ -36,9 +36,11 @@
             err_busy: 'All lines are busy. Please try again later.',
             err_failed: 'The call could not be connected.',
             err_rate_ip: 'Too many attempts. Please try again later.',
+            err_rate_number: 'A call-back for this number was already requested. Please wait a minute.',
             err_limit_daily: 'No more calls can be taken today.',
             err_bad_number: 'This number cannot be called back.',
             err_disabled: 'Calls are not available right now.',
+            err_offline: 'We are currently offline. Please try again during office hours.',
             err_default: 'Something went wrong. Please try again later.'
         },
         tr: {
@@ -55,9 +57,11 @@
             err_busy: 'Tüm hatlar meşgul. Lütfen daha sonra tekrar deneyin.',
             err_failed: 'Arama bağlanamadı.',
             err_rate_ip: 'Çok fazla deneme. Lütfen daha sonra tekrar deneyin.',
+            err_rate_number: 'Bu numara için az önce geri arama istendi. Lütfen bir dakika bekleyin.',
             err_limit_daily: 'Bugün daha fazla arama alınamıyor.',
             err_bad_number: 'Bu numara geri aranamıyor.',
             err_disabled: 'Arama şu an kullanılamıyor.',
+            err_offline: 'Şu an çalışma saatleri dışındayız. Lütfen daha sonra tekrar deneyin.',
             err_default: 'Bir sorun oluştu. Lütfen daha sonra tekrar deneyin.'
         },
         de: {
@@ -74,9 +78,11 @@
             err_busy: 'Alle Leitungen sind besetzt. Bitte später erneut versuchen.',
             err_failed: 'Der Anruf konnte nicht verbunden werden.',
             err_rate_ip: 'Zu viele Versuche. Bitte später erneut versuchen.',
+            err_rate_number: 'Für diese Nummer wurde gerade ein Rückruf angefordert. Bitte eine Minute warten.',
             err_limit_daily: 'Heute sind keine Anrufe mehr möglich.',
             err_bad_number: 'Diese Nummer kann nicht zurückgerufen werden.',
             err_disabled: 'Anrufe sind gerade nicht möglich.',
+            err_offline: 'Wir sind derzeit nicht erreichbar. Bitte versuchen Sie es zu den Geschäftszeiten erneut.',
             err_default: 'Etwas ist schiefgelaufen. Bitte später erneut versuchen.'
         },
         fr: {
@@ -93,9 +99,11 @@
             err_busy: 'Toutes les lignes sont occupées. Réessayez plus tard.',
             err_failed: "L'appel n'a pas pu être établi.",
             err_rate_ip: 'Trop de tentatives. Réessayez plus tard.',
+            err_rate_number: 'Un rappel a déjà été demandé pour ce numéro. Veuillez patienter une minute.',
             err_limit_daily: "Plus aucun appel possible aujourd'hui.",
             err_bad_number: 'Ce numéro ne peut pas être rappelé.',
             err_disabled: 'Les appels ne sont pas disponibles pour le moment.',
+            err_offline: 'Nous sommes actuellement hors ligne. Veuillez réessayer pendant les heures d’ouverture.',
             err_default: 'Une erreur est survenue. Réessayez plus tard.'
         },
         es: {
@@ -112,9 +120,11 @@
             err_busy: 'Todas las líneas están ocupadas. Inténtelo más tarde.',
             err_failed: 'No se pudo conectar la llamada.',
             err_rate_ip: 'Demasiados intentos. Inténtelo más tarde.',
+            err_rate_number: 'Ya se solicitó una devolución para este número. Espere un minuto.',
             err_limit_daily: 'Hoy no se pueden atender más llamadas.',
             err_bad_number: 'No se puede devolver la llamada a este número.',
             err_disabled: 'Las llamadas no están disponibles ahora.',
+            err_offline: 'Actualmente estamos fuera de horario. Inténtelo de nuevo más tarde.',
             err_default: 'Algo salió mal. Inténtelo más tarde.'
         }
     };
@@ -136,6 +146,7 @@
         if (opts.method === 'GET') {
             url += '?' + body.toString();
         } else {
+            url += '?w=' + encodeURIComponent(WIDGET_ID);
             opts.body = body;
         }
         return fetch(url, opts).then(function (r) {
@@ -191,7 +202,8 @@
         var host = el('div', { id: 'aipbx-widget' });
         var root = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
         var style = el('style');
-        style.textContent = css(cfg.color, cfg.position === 'left' ? 'left' : 'right');
+        var safeColor = /^#[0-9a-f]{6}$/i.test(String(cfg.color || '')) ? cfg.color : '#2563eb';
+        style.textContent = css(safeColor, cfg.position === 'left' ? 'left' : 'right');
         root.appendChild(style);
 
         ui.button = el('button', { class: 'btn', type: 'button', 'aria-label': cfg.button_text || T.button });
@@ -225,7 +237,7 @@
             });
             var callChildren = [];
             if (cfg.is_offline) {
-                callChildren.push(el('div', { class: 'offline', text: cfg.offline_message || T.busy }));
+                callChildren.push(el('div', { class: 'offline', text: cfg.offline_message || T.err_offline }));
                 ui.callGo.disabled = true;
             } else {
                 callChildren.push(el('p', { class: 'hint', text: T.call_hint }));
@@ -241,9 +253,16 @@
             ui.cbNumber = el('input', { type: 'tel', maxlength: '20', placeholder: T.number, autocomplete: 'tel', required: 'required' });
             ui.cbGo = el('button', { class: 'go', type: 'button', text: T.send, onclick: requestCallback });
             ui.cbStatus = el('div', { class: 'status', 'aria-live': 'polite' });
-            ui.cbBody = el('div', { class: 'body' + (cfg.call ? ' hidden' : '') }, [
-                el('p', { class: 'hint', text: T.callback_hint }), ui.cbName, ui.cbNumber, ui.cbGo, ui.cbStatus
-            ]);
+            var cbChildren = [];
+            if (cfg.is_offline) {
+                cbChildren.push(el('div', { class: 'offline', text: cfg.offline_message || T.err_offline }));
+                ui.cbGo.disabled = true;
+            } else {
+                cbChildren.push(el('p', { class: 'hint', text: T.callback_hint }));
+            }
+            ui.cbBody = el('div', { class: 'body' + (cfg.call ? ' hidden' : '') }, cbChildren.concat([
+                ui.cbName, ui.cbNumber, ui.cbGo, ui.cbStatus
+            ]));
             ui.panel.appendChild(ui.cbBody);
         }
 
@@ -275,8 +294,19 @@
             return Promise.resolve(window.JsSIP);
         }
         return new Promise(function (resolve, reject) {
+            var jssipUrl;
+            try {
+                jssipUrl = new URL(cfg.jssip, BASE);
+            } catch (e) {
+                reject(new Error('jssip'));
+                return;
+            }
+            if (jssipUrl.origin !== BASE) {
+                reject(new Error('jssip'));
+                return;
+            }
             var s = document.createElement('script');
-            s.src = cfg.jssip;
+            s.src = jssipUrl.href;
             s.async = true;
             s.onload = function () { window.JsSIP ? resolve(window.JsSIP) : reject(new Error('jssip')); };
             s.onerror = function () { reject(new Error('jssip')); };
@@ -433,6 +463,10 @@
             stream.getTracks().forEach(function (t) { t.stop(); });
             stream = null;
         }
+        if (ui.audio) {
+            try { ui.audio.pause(); } catch (e) {}
+            ui.audio.srcObject = null;
+        }
         if (ua) {
             var old = ua;
             ua = null;
@@ -440,13 +474,22 @@
         }
         session = null;
         muted = false;
-        ui.muteBtn.textContent = T.mute;
-        ui.pad.classList.remove('open');
-        ui.inCall.classList.add('hidden');
-        ui.callGo.classList.remove('hidden');
-        ui.callGo.disabled = false;
-        setStatus(ui.callStatus, text, isError);
+        if (ui.muteBtn) { ui.muteBtn.textContent = T.mute; }
+        if (ui.pad) { ui.pad.classList.remove('open'); }
+        if (ui.inCall) { ui.inCall.classList.add('hidden'); }
+        if (ui.callGo) {
+            ui.callGo.classList.remove('hidden');
+            ui.callGo.disabled = !!(cfg && cfg.is_offline);
+        }
+        if (ui.callStatus) { setStatus(ui.callStatus, text, isError); }
     }
+
+    window.addEventListener('pagehide', function () {
+        if (session || stream || ua) {
+            hangup();
+            finish('', false);
+        }
+    });
 
     // ------------------------------------------------------------ call-back
 

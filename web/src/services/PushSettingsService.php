@@ -3,7 +3,8 @@
 require_once __DIR__ . '/push/PushService.php';
 require_once __DIR__ . '/push/WebPushCrypto.php';
 require_once __DIR__ . '/../repositories/PushSettingsRepository.php';
-require_once __DIR__ . '/../asterisk_sync.php';
+require_once __DIR__ . '/../pending_sync.php';
+require_once __DIR__ . '/../audit_log.php';
 require_once __DIR__ . '/../secret_box.php';
 
 use App\Services\Push\PushService;
@@ -196,7 +197,7 @@ class PushSettingsService
         }
 
         if ($enabled === '1' && $provider === 'fcm') {
-            if (empty($projectId)) {
+            if (empty($projectId) || !FcmPushProvider::isValidProjectId($projectId)) {
                 return [
                     'success' => false,
                     'error' => t('srv_push.err_project')
@@ -257,6 +258,8 @@ class PushSettingsService
         }
 
         if ($changed) {
+            resetSystemSettingsCache();
+            PushService::setProvider(null);
             writeAuditLog('general_dialplan', 'sys_settings', 'push_settings', 'Mobile push settings', 'update', $_SESSION['user_id'] ?? null);
             // The push settings affect the extensions' dial lines
             // (buildExtensionDialLines) → the general dialplan must be

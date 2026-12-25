@@ -26,14 +26,21 @@ if ($action === 'download') {
         echo 'Invalid CSRF token';
         exit;
     }
+    if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_ACTIVE) {
+        session_write_close();
+    }
     BackupService::download((string) ($_GET['name'] ?? ''));
     exit;
 }
 
 header('Content-Type: application/json; charset=utf-8');
-header('Cache-Control: no-store');
+header('X-Content-Type-Options: nosniff');
+header('Cache-Control: private, no-store');
 
 if ($action === 'status') {
+    if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_ACTIVE) {
+        session_write_close();
+    }
     echo json_encode([
         'success' => true,
         'backups' => array_map(static function (array $b): array {

@@ -33,7 +33,10 @@ class WebhooksController extends BaseController
                     $res = WebhookService::delete((int)$_POST['delete_webhook_id'], $csrf);
                     ['message' => $message, 'error' => $error] = static::notices($res);
                 } elseif (isset($_POST['process_queue_now'])) {
-                    $stats = WebhookService::processPendingBatch(50);
+                    if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_ACTIVE) {
+                        session_write_close();
+                    }
+                    $stats = WebhookService::processPendingBatch(10);
                     $message = sprintf(
                         t('webhooks.msg_queue_processed', 'Processed %d queued job(s): %d delivered, %d failed.'),
                         $stats['processed'],

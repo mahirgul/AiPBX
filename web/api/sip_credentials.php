@@ -4,7 +4,8 @@
 // embedded in the page source; it is handed out only after session + CSRF checks.
 require_once __DIR__ . '/_bootstrap.php';
 header('Content-Type: application/json');
-header('Cache-Control: no-store');
+header('X-Content-Type-Options: nosniff');
+header('Cache-Control: private, no-store');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $csrf = $_POST['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
@@ -19,9 +20,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     exit;
 }
 
+$canUseWebPhone = (array_diff(userRoles(), ['read_only_admin']) !== [])
+    && (hasNonReadOnlyModulePermission('my_phone', 'edit')
+        || canOperateOwnCallCenterAgent()
+        || hasNonReadOnlyModulePermission('queue_monitor', 'edit'));
+if (!$canUseWebPhone) {
+    http_response_code(403);
+    echo json_encode(['success' => false, 'error' => t('api.err_no_permission')]);
+    exit;
+}
+
+$userId = (int) ($_SESSION['user_id'] ?? 0);
+if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_ACTIVE) {
+    session_write_close();
+}
+
 $db = getDB();
 $stmt = $db->prepare('SELECT extension, sip_password, extension_type, is_active, allowed_phone_mode FROM sys_users WHERE id = ?');
-$stmt->execute([$_SESSION['user_id']]);
+$stmt->execute([$userId]);
 $user = $stmt->fetch();
 
 if (!$user) {

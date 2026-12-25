@@ -103,6 +103,9 @@ final class PluginKeyValueStore
         $col = mb_substr($collection, 0, 64);
         $key = mb_substr($itemKey, 0, 128);
         $json = (string)json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if (strlen($json) > 65536) {
+            throw new \InvalidArgumentException('Plugin KV value exceeds the 64 KiB limit.');
+        }
         $db = getDB();
         $stmt = $db->prepare(
             "INSERT INTO sys_plugin_kv (plugin_slug, collection, item_key, payload_json, updated_at)

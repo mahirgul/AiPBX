@@ -66,17 +66,23 @@ function ccBoardLiveStats(array $dbQueues, array $parsedQueues, ?array $selected
     ];
 }
 
-if (($action ?? '') === 'get_board_stats') {
-    $boardUser = isset($user) && is_array($user) ? $user : [];
-    $boardExt = isset($user_ext) ? (string) $user_ext : '';
-    $visible_queues = CcBoardRepository::boardVisibleQueues($boardUser, $boardExt);
+/** @param array<string, mixed> $user */
+function ccHandleBoardAction(string $action, PDO $db, array $user, string $user_ext): never
+{
+    if ($action !== 'get_board_stats') {
+        http_response_code(400);
+        echo json_encode(['success' => false, 'error' => t('api.err_invalid_action')]);
+        exit;
+    }
+
+    $visible_queues = CcBoardRepository::boardVisibleQueues($user, $user_ext);
     if ($visible_queues !== null && $visible_queues === []) {
         http_response_code(403);
         echo json_encode(['success' => false, 'error' => t('api.err_no_permission')]);
         exit;
     }
 
-    $queue_filter = preg_replace('/[^a-zA-Z0-9_-]/', '', $_GET['queue'] ?? 'ALL');
+    $queue_filter = (string) preg_replace('/[^a-zA-Z0-9_-]/', '', (string) ($_GET['queue'] ?? 'ALL'));
     if ($queue_filter !== '' && $queue_filter !== 'ALL' && $visible_queues !== null && !in_array($queue_filter, $visible_queues, true)) {
         http_response_code(403);
         echo json_encode(['success' => false, 'error' => t('api.err_no_permission')]);

@@ -46,9 +46,14 @@ class FcmPushProvider implements PushProviderInterface
         return 'fcm';
     }
 
+    public static function isValidProjectId(string $projectId): bool
+    {
+        return (bool)preg_match('/^[a-z][a-z0-9-]{4,62}$/D', $projectId);
+    }
+
     public function isConfigured(): bool
     {
-        return !empty($this->projectId) && !empty($this->serviceAccountData);
+        return self::isValidProjectId($this->projectId) && !empty($this->serviceAccountData);
     }
 
     /**
@@ -174,6 +179,16 @@ class FcmPushProvider implements PushProviderInterface
         ];
 
         $ch = curl_init($url);
+        if ($ch === false) {
+            return [
+                'success' => false,
+                'message' => 'Failed to initialize cURL.',
+                'error' => 'NETWORK_ERROR'
+            ];
+        }
+        $response = '';
+        $receivedBytes = 0;
+        $maxBytes = 65536;
         curl_setopt_array($ch, [
             CURLOPT_POST => true,
             CURLOPT_HTTPHEADER => [
@@ -181,20 +196,31 @@ class FcmPushProvider implements PushProviderInterface
                 'Content-Type: application/json; charset=UTF-8'
             ],
             CURLOPT_POSTFIELDS => json_encode($msgBody, JSON_UNESCAPED_UNICODE),
-            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_RETURNTRANSFER => false,
             CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_PROXY => '',
             CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+            CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
             CURLOPT_SSL_VERIFYPEER => true,
             CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_TIMEOUT => 10,
-            CURLOPT_CONNECTTIMEOUT => 5
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$response, &$receivedBytes, $maxBytes): int {
+                $len = strlen($chunk);
+                $receivedBytes += $len;
+                if ($receivedBytes > $maxBytes) {
+                    return 0;
+                }
+                $response .= $chunk;
+                return $len;
+            },
         ]);
 
-        $response = curl_exec($ch);
-        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $ok = curl_exec($ch);
+        $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $curlErr = curl_error($ch);
 
-        if ($response === false) {
+        if ($ok === false) {
             return [
                 'success' => false,
                 'message' => 'CURL network error: ' . $curlErr,
@@ -294,29 +320,46 @@ class FcmPushProvider implements PushProviderInterface
 
         // Exchange JWT for OAuth2 Access Token
         $ch = curl_init('https://oauth2.googleapis.com/token');
+        if ($ch === false) {
+            throw new Exception('Failed to initialize OAuth token cURL handle');
+        }
+        $tokenResponse = '';
+        $tokenReceived = 0;
+        $tokenMaxBytes = 65536;
         curl_setopt_array($ch, [
             CURLOPT_POST => true,
             CURLOPT_POSTFIELDS => http_build_query([
                 'grant_type' => 'urn:ietf:params:oauth:grant-type:jwt-bearer',
                 'assertion' => $jwt
             ]),
-            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_RETURNTRANSFER => false,
             CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_PROXY => '',
             CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+            CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
             CURLOPT_SSL_VERIFYPEER => true,
             CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_HTTPHEADER => [
                 'Content-Type: application/x-www-form-urlencoded'
             ],
             CURLOPT_TIMEOUT => 10,
-            CURLOPT_CONNECTTIMEOUT => 5
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$tokenResponse, &$tokenReceived, $tokenMaxBytes): int {
+                $len = strlen($chunk);
+                $tokenReceived += $len;
+                if ($tokenReceived > $tokenMaxBytes) {
+                    return 0;
+                }
+                $tokenResponse .= $chunk;
+                return $len;
+            },
         ]);
 
-        $tokenResponse = curl_exec($ch);
-        $tokenHttpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $tokenOk = curl_exec($ch);
+        $tokenHttpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $tokenErr = curl_error($ch);
 
-        if ($tokenResponse === false) {
+        if ($tokenOk === false) {
             throw new Exception('OAuth token curl failed: ' . $tokenErr);
         }
 
@@ -342,24 +385,32 @@ class FcmPushProvider implements PushProviderInterface
     private function oauthCacheFile(string $clientEmail): ?string
     {
         $uid = function_exists('posix_geteuid') ? (int)posix_geteuid() : (function_exists('getmyuid') ? (int)getmyuid() : 0);
-        $dir = rtrim(sys_get_temp_dir(), '/\\') . '/aipbx-push-cache-' . $uid;
-        if (is_link($dir)) {
-            return null;
+        $candidates = [];
+        if (is_dir('/run/aipbx') && !is_link('/run/aipbx') && is_writable('/run/aipbx')) {
+            $candidates[] = '/run/aipbx/push-cache-' . $uid;
         }
-        if (!is_dir($dir)) {
-            $oldUmask = umask(0077);
-            try {
-                is_dir($dir) || @mkdir($dir, 0700, true);
-            } finally {
-                umask($oldUmask);
+        $candidates[] = rtrim(sys_get_temp_dir(), '/\\') . '/aipbx-push-cache-' . $uid;
+
+        foreach ($candidates as $dir) {
+            if (is_link($dir)) {
+                continue;
             }
+            if (!is_dir($dir)) {
+                $oldUmask = umask(0077);
+                try {
+                    is_dir($dir) || @mkdir($dir, 0700, true);
+                } finally {
+                    umask($oldUmask);
+                }
+            }
+            $st = @lstat($dir);
+            if (!is_dir($dir) || $st === false || (int)$st['uid'] !== $uid) {
+                continue;
+            }
+            @chmod($dir, 0700);
+            return $dir . '/fcm_oauth_' . hash('sha256', $clientEmail) . '.json';
         }
-        $st = @lstat($dir);
-        if (!is_dir($dir) || $st === false || (int)$st['uid'] !== $uid) {
-            return null;
-        }
-        @chmod($dir, 0700);
-        return $dir . '/fcm_oauth_' . hash('sha256', $clientEmail) . '.json';
+        return null;
     }
 
     private static function readSecureCache(string $file): ?array
@@ -372,7 +423,19 @@ class FcmPushProvider implements PushProviderInterface
         if ($st === false || (int)$st['uid'] !== $uid) {
             return null;
         }
-        $raw = @file_get_contents($file);
+        $fh = @fopen($file, 'rb');
+        if ($fh === false) {
+            return null;
+        }
+        $raw = false;
+        try {
+            if (@flock($fh, LOCK_SH)) {
+                $raw = @stream_get_contents($fh);
+                @flock($fh, LOCK_UN);
+            }
+        } finally {
+            @fclose($fh);
+        }
         $data = is_string($raw) ? json_decode($raw, true) : null;
         return is_array($data) ? $data : null;
     }
@@ -383,9 +446,18 @@ class FcmPushProvider implements PushProviderInterface
         if (is_link($dir) || !is_dir($dir) || is_link($file)) {
             return;
         }
+        $lockFile = $file . '.lock';
+        if (is_link($lockFile)) {
+            return;
+        }
         $tmp = $file . '.tmp.' . bin2hex(random_bytes(8));
         $oldUmask = umask(0077);
+        $lockFh = @fopen($lockFile, 'c+');
         try {
+            if ($lockFh !== false) {
+                @chmod($lockFile, 0600);
+                @flock($lockFh, LOCK_EX);
+            }
             $fh = @fopen($tmp, 'xb');
             if ($fh === false) {
                 return;
@@ -397,6 +469,10 @@ class FcmPushProvider implements PushProviderInterface
                 @unlink($tmp);
             }
         } finally {
+            if ($lockFh !== false) {
+                @flock($lockFh, LOCK_UN);
+                @fclose($lockFh);
+            }
             umask($oldUmask);
         }
     }

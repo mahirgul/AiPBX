@@ -206,7 +206,10 @@ final class DirectorySyncService
                 $scheme = 'ldaps';
             }
             $host = trim((string)($data['ldap_host'] ?? $data['host'] ?? ''));
-            if (!preg_match('/^[A-Za-z0-9.\[\]-]{1,253}$/', $host)) {
+            $validLdapHost = str_starts_with($host, '[') && str_ends_with($host, ']')
+                ? filter_var(substr($host, 1, -1), FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false
+                : preg_match('/^[A-Za-z0-9.-]{1,253}$/', $host) === 1;
+            if (!$validLdapHost) {
                 $errors['host'] = t('directory_sync.err_ldap_host');
             }
             $port = (int)($data['ldap_port'] ?? $data['port'] ?? ($scheme === 'ldaps' ? 636 : 389));
@@ -339,9 +342,6 @@ final class DirectorySyncService
         }
 
         $secret = (string)($data['secret'] ?? '');
-        if ($secret === '' && is_array($storedRow) && !empty($storedRow['secret_encrypted'])) {
-            $secret = SecretBox::decrypt((string)$storedRow['secret_encrypted']);
-        }
 
         if ($providerName === 'entra') {
             $config = [
@@ -349,6 +349,13 @@ final class DirectorySyncService
                 'client_id' => trim((string)($data['client_id'] ?? $storedCfg['client_id'] ?? '')),
                 'extension_attribute' => trim((string)($data['extension_attribute'] ?? $storedCfg['extension_attribute'] ?? 'businessPhones')),
             ];
+            $targetMatchesStored = is_array($storedRow)
+                && strtolower((string) ($storedRow['provider'] ?? '')) === 'entra'
+                && strtolower($config['tenant_id']) === strtolower((string) ($storedCfg['tenant_id'] ?? ''))
+                && strtolower($config['client_id']) === strtolower((string) ($storedCfg['client_id'] ?? ''));
+            if ($secret === '' && $targetMatchesStored && !empty($storedRow['secret_encrypted'])) {
+                $secret = SecretBox::decrypt((string)$storedRow['secret_encrypted']);
+            }
             $provider = new EntraDirectoryProvider();
         } else {
             $scheme = strtolower(trim((string)($data['ldap_scheme'] ?? $data['scheme'] ?? $storedCfg['scheme'] ?? 'ldaps')));
@@ -366,6 +373,19 @@ final class DirectorySyncService
                 'base_dn' => trim((string)($data['base_dn'] ?? $storedCfg['base_dn'] ?? '')),
                 'user_filter' => trim((string)($data['user_filter'] ?? $storedCfg['user_filter'] ?? '(objectClass=person)')),
             ];
+            $storedScheme = strtolower((string) ($storedCfg['scheme'] ?? 'ldaps'));
+            $storedVerifyTls = !array_key_exists('verify_tls', $storedCfg) || !empty($storedCfg['verify_tls']);
+            $targetMatchesStored = is_array($storedRow)
+                && strtolower((string) ($storedRow['provider'] ?? '')) === 'ldap'
+                && $scheme === $storedScheme
+                && strtolower($config['host']) === strtolower((string) ($storedCfg['host'] ?? ''))
+                && $config['port'] === (int) ($storedCfg['port'] ?? ($storedScheme === 'ldaps' ? 636 : 389))
+                && (bool) $config['use_starttls'] === !empty($storedCfg['use_starttls'])
+                && (bool) $config['verify_tls'] === $storedVerifyTls
+                && $config['bind_dn'] === trim((string) ($storedCfg['bind_dn'] ?? ''));
+            if ($secret === '' && $targetMatchesStored && !empty($storedRow['secret_encrypted'])) {
+                $secret = SecretBox::decrypt((string)$storedRow['secret_encrypted']);
+            }
             $provider = new LdapDirectoryProvider();
         }
 
@@ -547,6 +567,24 @@ final class DirectorySyncService
                     'user_id' => (int)$matchedUser['id'],
                     'username' => (string)$matchedUser['username'],
                     'code' => 'device_account',
+                ];
+                continue;
+            }
+
+            // Invariant 1b: Never silently auto-link an unlinked local administrator account
+            // by email or username match (prevents upstream takeover of local admin accounts).
+            if ($link === null && $matchedUser !== null && (($matchedUser['role'] ?? '') === 'admin')) {
+                $skipped[] = [
+                    'external_id' => $extId,
+                    'user_id' => (int)$matchedUser['id'],
+                    'username' => (string)$matchedUser['username'],
+                    'reason' => 'unlinked_admin_protected',
+                ];
+                $warnings[] = [
+                    'external_id' => $extId,
+                    'user_id' => (int)$matchedUser['id'],
+                    'username' => (string)$matchedUser['username'],
+                    'code' => 'unlinked_admin_protected',
                 ];
                 continue;
             }
@@ -793,6 +831,17 @@ final class DirectorySyncService
         };
 
         $db = getDB();
+        $syncLock = null;
+        if (!$dryRun) {
+            $syncLock = 'aipbx_dirsync_' . substr(hash('sha256', (string) DB_NAME . ':' . $sourceId), 0, 24);
+            $lkStmt = $db->prepare('SELECT GET_LOCK(?, 5)');
+            $lkStmt->execute([$syncLock]);
+            if ((int) $lkStmt->fetchColumn() !== 1) {
+                return ['ok' => false, 'dry_run' => false, 'error' => 'Directory sync is already running for this source.'];
+            }
+        }
+
+        try {
         try {
             $upstreamUsers = $provider->fetchUsers($config, $secret);
         } catch (\Throwable $e) {
@@ -887,8 +936,18 @@ final class DirectorySyncService
             }
             $nextActive = (int)$item['is_active'];
             $nextRole = (string)$item['role'];
-            if ($cur['role'] === 'admin' && !empty($cur['is_active']) && ($nextActive === 0 || $nextRole !== 'admin')) {
-                $others = (int)DBHelper::fetchColumn("SELECT COUNT(*) FROM sys_users WHERE role = 'admin' AND is_active = 1 AND is_device = 0 AND id != ?", [$userId]);
+            $curIsAdmin = ($cur['role'] === 'admin')
+                || (DBHelper::fetchColumn("SELECT 1 FROM sys_user_roles WHERE user_id = ? AND role_key = 'admin' LIMIT 1", [$userId]) !== false);
+            if ($curIsAdmin && !empty($cur['is_active']) && ($nextActive === 0 || $nextRole !== 'admin')) {
+                $others = function_exists('countOtherActiveAdmins')
+                    ? countOtherActiveAdmins($userId)
+                    : (int) DBHelper::fetchColumn(
+                        "SELECT COUNT(DISTINCT u.id) FROM sys_users u
+                         LEFT JOIN sys_user_roles r ON r.user_id = u.id
+                         WHERE u.is_active = 1 AND COALESCE(u.is_device, 0) = 0 AND u.id != ?
+                           AND (u.role = 'admin' OR r.role_key = 'admin')",
+                        [$userId]
+                    );
                 if ($others < 1) {
                     $applied['warnings'][] = ['external_id' => $item['external_id'], 'user_id' => $userId, 'code' => 'last_admin_protected'];
                     $nextActive = 1;
@@ -908,12 +967,21 @@ final class DirectorySyncService
 
             $wasActive = (int)$cur['is_active'] === 1;
             $deactivateNow = $wasActive && $nextActive === 0;
+            $roleChanged = ((string) $cur['role'] !== $nextRole);
+            $bumpEpoch = $deactivateNow || $roleChanged;
             $upd = $db->prepare(
                 'UPDATE sys_users
-                 SET full_name = ?, email = ?, role = ?, extension = ?, is_active = ?' . ($deactivateNow ? ', token_epoch = token_epoch + 1' : '') . '
+                 SET full_name = ?, email = ?, role = ?, extension = ?, is_active = ?' . ($bumpEpoch ? ', token_epoch = token_epoch + 1' : '') . '
                  WHERE id = ? AND is_device = 0'
             );
             $upd->execute([$item['full_name'], $item['email'], $nextRole, $nextExt, $nextActive, $userId]);
+            if ($roleChanged) {
+                try {
+                    $db->prepare('DELETE FROM sys_user_roles WHERE user_id = ?')->execute([$userId]);
+                    $db->prepare('INSERT IGNORE INTO sys_user_roles (user_id, role_key) VALUES (?, ?)')->execute([$userId, $nextRole]);
+                } catch (\Throwable $ignore) {
+                }
+            }
 
             $oldExt = trim((string)($cur['extension'] ?? ''));
             if ($oldExt !== '' && $oldExt !== (string)$nextExt) {
@@ -955,8 +1023,18 @@ final class DirectorySyncService
             if (!$cur || !empty($cur['is_device']) || empty($cur['is_active'])) {
                 continue;
             }
-            if ($cur['role'] === 'admin') {
-                $others = (int)DBHelper::fetchColumn("SELECT COUNT(*) FROM sys_users WHERE role = 'admin' AND is_active = 1 AND is_device = 0 AND id != ?", [$userId]);
+            $curIsAdmin = ($cur['role'] === 'admin')
+                || (DBHelper::fetchColumn("SELECT 1 FROM sys_user_roles WHERE user_id = ? AND role_key = 'admin' LIMIT 1", [$userId]) !== false);
+            if ($curIsAdmin) {
+                $others = function_exists('countOtherActiveAdmins')
+                    ? countOtherActiveAdmins($userId)
+                    : (int) DBHelper::fetchColumn(
+                        "SELECT COUNT(DISTINCT u.id) FROM sys_users u
+                         LEFT JOIN sys_user_roles r ON r.user_id = u.id
+                         WHERE u.is_active = 1 AND COALESCE(u.is_device, 0) = 0 AND u.id != ?
+                           AND (u.role = 'admin' OR r.role_key = 'admin')",
+                        [$userId]
+                    );
                 if ($others < 1) {
                     $applied['warnings'][] = ['external_id' => $item['external_id'], 'user_id' => $userId, 'code' => 'last_admin_protected'];
                     continue;
@@ -1014,6 +1092,14 @@ final class DirectorySyncService
             'summary' => $summary,
             'warnings' => $applied['warnings'],
         ];
+        } finally {
+            if ($syncLock !== null) {
+                try {
+                    $db->prepare('DO RELEASE_LOCK(?)')->execute([$syncLock]);
+                } catch (\Throwable $ignore) {
+                }
+            }
+        }
     }
 
     /**

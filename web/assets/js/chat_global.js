@@ -37,7 +37,14 @@
 
     async function getToken() {
         try {
-            const res = await fetch('/api/chat_token.php', { credentials: 'same-origin', cache: 'no-store' });
+            const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+            const csrfToken = (csrfMeta && csrfMeta.getAttribute('content')) || (window.CSRF_TOKEN || '');
+            const res = await fetch('/api/chat_token.php', {
+                method: 'POST',
+                credentials: 'same-origin',
+                cache: 'no-store',
+                headers: csrfToken ? { 'X-CSRF-Token': csrfToken } : {},
+            });
             if (!res.ok) return false;
             const json = await res.json();
             if (json && json.success && json.token) {

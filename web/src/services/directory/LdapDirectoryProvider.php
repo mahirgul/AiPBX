@@ -281,11 +281,11 @@ final class LdapDirectoryProvider implements DirectoryProviderInterface
         if ($port < 1 || $port > 65535) {
             throw new InvalidArgumentException('Invalid LDAP port.');
         }
+
+        self::assertSafeLdapHost($host);
+
         $verifyTls = !array_key_exists('verify_tls', $config) || !empty($config['verify_tls']);
         $useStartTls = $scheme === 'ldap' && (!array_key_exists('use_starttls', $config) || !empty($config['use_starttls']));
-
-        // Enforce TLS verification policy globally on libldap before connecting
-        @ldap_set_option(null, LDAP_OPT_X_TLS_REQUIRE_CERT, $verifyTls ? LDAP_OPT_X_TLS_HARD : LDAP_OPT_X_TLS_ALLOW);
 
         $uri = "{$scheme}://{$host}:{$port}";
         $ds = @ldap_connect($uri);
@@ -296,6 +296,12 @@ final class LdapDirectoryProvider implements DirectoryProviderInterface
         @ldap_set_option($ds, LDAP_OPT_REFERRALS, 0);
         @ldap_set_option($ds, LDAP_OPT_NETWORK_TIMEOUT, 10);
         @ldap_set_option($ds, LDAP_OPT_TIMELIMIT, 20);
+        // Set TLS verification policy per-connection handle (never globally on null) so one
+        // directory source with verify_tls=false cannot weaken TLS across the PHP worker.
+        @ldap_set_option($ds, LDAP_OPT_X_TLS_REQUIRE_CERT, $verifyTls ? LDAP_OPT_X_TLS_HARD : LDAP_OPT_X_TLS_ALLOW);
+        if (defined('LDAP_OPT_X_TLS_NEWCTX')) {
+            @ldap_set_option($ds, LDAP_OPT_X_TLS_NEWCTX, 0);
+        }
 
         if ($useStartTls && !@ldap_start_tls($ds)) {
             $err = ldap_error($ds);
@@ -317,5 +323,76 @@ final class LdapDirectoryProvider implements DirectoryProviderInterface
         }
 
         return $ds;
+    }
+
+    /**
+     * Rejects loopback, unspecified, link-local, and cloud metadata endpoints so
+     * LDAP directory sync cannot be abused for local/IMDS SSRF.
+     */
+    public static function assertSafeLdapHost(string $host): void
+    {
+        $clean = trim($host, " \t\n\r\0\x0B[]");
+        $lower = strtolower(rtrim($clean, '.'));
+        if ($lower === ''
+            || $lower === 'localhost'
+            || $lower === 'localhost.localdomain'
+            || str_ends_with($lower, '.localhost')
+            || in_array($lower, ['0.0.0.0', '::', '169.254.169.254', '100.100.100.200', 'metadata.google.internal', 'metadata.goog'], true)) {
+            throw new InvalidArgumentException('Loopback, unspecified, and cloud metadata hosts are blocked for LDAP directory sync.');
+        }
+
+        $checkIp = static function (string $ip): void {
+            $bin = @inet_pton($ip);
+            if ($bin === false) {
+                throw new InvalidArgumentException('Invalid LDAP IP address.');
+            }
+            if (strlen($bin) === 16 && substr($bin, 0, 12) === "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff") {
+                $mapped = @inet_ntop(substr($bin, 12));
+                if (is_string($mapped)) {
+                    $ip = $mapped;
+                    $bin = @inet_pton($ip);
+                }
+            }
+            if ($bin === false) {
+                throw new InvalidArgumentException('Invalid LDAP IP address.');
+            }
+            if (strlen($bin) === 16) {
+                $b0 = ord($bin[0]);
+                $b1 = ord($bin[1]);
+                if ($bin === str_repeat("\x00", 16)
+                    || $bin === str_repeat("\x00", 15) . "\x01"
+                    || ($b0 === 0xFE && ($b1 & 0xC0) === 0x80)
+                    || substr($bin, 0, 4) === "\xfd\x00\x0e\xc2") {
+                    throw new InvalidArgumentException('Loopback, link-local, metadata, and unspecified addresses are blocked for LDAP directory sync.');
+                }
+                return;
+            }
+            $b = array_values(unpack('C4', $bin) ?: []);
+            if (count($b) !== 4 || $b[0] === 0 || $b[0] === 127 || ($b[0] === 169 && $b[1] === 254) || $ip === '100.100.100.200') {
+                throw new InvalidArgumentException('Loopback, link-local, metadata, and unspecified addresses are blocked for LDAP directory sync.');
+            }
+        };
+
+        if (filter_var($clean, FILTER_VALIDATE_IP) !== false) {
+            $checkIp($clean);
+            return;
+        }
+
+        $ips = [];
+        $v4 = @gethostbynamel($clean);
+        if (is_array($v4)) {
+            $ips = array_merge($ips, $v4);
+        }
+        $v6 = @dns_get_record($clean, DNS_AAAA);
+        if (is_array($v6)) {
+            foreach ($v6 as $rec) {
+                if (!empty($rec['ipv6']) && is_string($rec['ipv6'])) {
+                    $ips[] = $rec['ipv6'];
+                }
+            }
+        }
+        foreach ($ips as $ip) {
+            $checkIp($ip);
+        }
     }
 }

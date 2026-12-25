@@ -7,11 +7,11 @@ declare(strict_types=1);
  * GET  -> list JSON Schema tool catalog
  * POST -> execute a tool call {tool, args, caller}
  */
-$remote = $_SERVER['REMOTE_ADDR'] ?? '';
-if (!in_array($remote, ['127.0.0.1', '::1'], true)
-    || !empty($_SERVER['HTTP_X_FORWARDED_FOR'])
-    || !empty($_SERVER['HTTP_X_FORWARDED_HOST'])
-    || !empty($_SERVER['HTTP_FORWARDED'])) {
+if (!defined('AIPBX_NO_SESSION')) {
+    define('AIPBX_NO_SESSION', true);
+}
+require_once dirname(__DIR__) . '/src/core/LoopbackAuth.php';
+if (!LoopbackAuth::isStrictLoopback()) {
     http_response_code(403);
     header('Content-Type: application/json');
     echo json_encode(['ok' => false, 'text' => 'Forbidden']);
@@ -25,11 +25,7 @@ require_once dirname(__DIR__) . '/src/services/ai/PbxToolRegistry.php';
 header('Content-Type: application/json; charset=utf-8');
 
 $expectedKey = strtolower(trim(AiAppService::dialplanKey()));
-$rawKey = $_SERVER['HTTP_X_AIPBX_KEY'] ?? '';
-if ($rawKey === '') {
-    $rawKey = $_GET['key'] ?? '';
-}
-$givenKey = strtolower(trim((string) $rawKey));
+$givenKey = strtolower(trim((string) ($_SERVER['HTTP_X_AIPBX_KEY'] ?? '')));
 if ($expectedKey === '' || !hash_equals($expectedKey, $givenKey)) {
     http_response_code(401);
     echo json_encode(['ok' => false, 'text' => 'Unauthorized']);

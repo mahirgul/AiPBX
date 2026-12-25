@@ -52,8 +52,10 @@ final class SyncIvrDataStepsCoverageTest extends TestCase
         $this->assertStringContainsString("exten => s,1,NoOp(Dynamic Routing {$id}: zz_cov_step_{$id})", $conf);
         $this->assertStringContainsString('same => n,Answer()', $conf);
         $this->assertStringContainsString('same => n(ask),Read(DR_INPUT,custom/acct_prompt,12,,,8)', $conf);
+        require_once dirname(__DIR__, 2) . '/src/core/LoopbackAuth.php';
+        $drKey = LoopbackAuth::dialplanToken('ivr_data_lookup');
         $this->assertStringContainsString('same => n,Set(CURLOPT(httptimeout)=3)', $conf);
-        $this->assertStringContainsString("same => n,Set(DR_RAW=\${CURL(http://127.0.0.1/api/ivr_data_lookup.php?step_id={$id}&input=\${URIENCODE(\${DR_INPUT})}&caller_id=\${URIENCODE(\${CALLERID(num)})})})", $conf);
+        $this->assertStringContainsString("same => n,Set(DR_RAW=\${CURL(http://127.0.0.1/api/ivr_data_lookup.php?step_id={$id}&input=\${URIENCODE(\${DR_INPUT})}&caller_id=\${URIENCODE(\${CALLERID(num)})},_k={$drKey})})", $conf);
         $this->assertStringContainsString('same => n,Set(DR_STATUS=${CUT(DR_RAW,|,1)})', $conf);
         $this->assertStringContainsString('same => n,Set(DR_VALUE=${CUT(DR_RAW,|,2)})', $conf);
         $this->assertStringContainsString('same => n,Set(ACCT_NUM=${DR_VALUE})', $conf);

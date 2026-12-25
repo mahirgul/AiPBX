@@ -40,24 +40,46 @@ function msTeamsRunnerValidatePublicUrl(string $webhookUrl, array &$curlResolve 
     }
 
     $isPublicIp = static function (string $ip): bool {
-        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
+        $bin = @inet_pton($ip);
+        if ($bin === false) {
             return false;
         }
-        if (defined('FILTER_FLAG_GLOBAL_RANGE') && filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_GLOBAL_RANGE) === false) {
+        $flags = FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE;
+        if (defined('FILTER_FLAG_GLOBAL_RANGE')) {
+            $flags |= FILTER_FLAG_GLOBAL_RANGE;
+        }
+        if (strlen($bin) === 16) {
+            if (substr($bin, 0, 12) === "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff") {
+                return false;
+            }
+            if ($bin === str_repeat("\x00", 16) || $bin === (str_repeat("\x00", 15) . "\x01")) {
+                return false;
+            }
+            $b0 = ord($bin[0]);
+            $b1 = ord($bin[1]);
+            // Reject fc00::/7 (includes fd00:ec2::/32), fe80::/10, ff00::/8
+            if (($b0 & 0xFE) === 0xFC || ($b0 === 0xFE && ($b1 & 0xC0) === 0x80) || $b0 === 0xFF) {
+                return false;
+            }
+            return filter_var($ip, FILTER_VALIDATE_IP, $flags) !== false;
+        }
+        $b = array_values(unpack('C4', $bin) ?: []);
+        if (count($b) !== 4) {
             return false;
         }
-        if (str_starts_with($ip, '169.254.') || str_starts_with($ip, '127.') || $ip === '::1') {
-            return false;
-        }
-        $lowerIp = strtolower($ip);
-        if (str_starts_with($lowerIp, 'fe80:')
-            || str_starts_with($lowerIp, 'fc')
-            || str_starts_with($lowerIp, 'fd')
-            || str_starts_with($lowerIp, '::ffff:')
+        if (
+            $b[0] === 0
+            || $b[0] === 10
+            || ($b[0] === 100 && ($b[1] & 0xC0) === 64)
+            || $b[0] === 127
+            || ($b[0] === 169 && $b[1] === 254)
+            || ($b[0] === 172 && $b[1] >= 16 && $b[1] <= 31)
+            || ($b[0] === 192 && $b[1] === 168)
+            || $b[0] >= 224
         ) {
             return false;
         }
-        return true;
+        return filter_var($ip, FILTER_VALIDATE_IP, $flags) !== false;
     };
 
     if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
@@ -114,9 +136,13 @@ function msTeamsRunnerSendCard(string $webhookUrl, array $card): array
     if ($ch === false) {
         return ['ok' => false, 'http_code' => 0, 'curl_errno' => 1, 'error' => 'curl_init_failed'];
     }
+    $responseBody = '';
+    $receivedBytes = 0;
+    $maxStoreBytes = 65536;
+    $maxTotalBytes = 262144;
     curl_setopt($ch, CURLOPT_CUSTOMREQUEST, 'POST');
     curl_setopt($ch, CURLOPT_POSTFIELDS, $jsonPayload);
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, false);
     curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
     curl_setopt($ch, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTPS);
     curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
@@ -132,6 +158,18 @@ function msTeamsRunnerSendCard(string $webhookUrl, array $card): array
     curl_setopt($ch, CURLOPT_TIMEOUT, 10);
     curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
     curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+    curl_setopt($ch, CURLOPT_WRITEFUNCTION, static function ($handle, string $chunk) use (&$responseBody, &$receivedBytes, $maxStoreBytes, $maxTotalBytes): int {
+        $len = strlen($chunk);
+        $receivedBytes += $len;
+        if ($receivedBytes > $maxTotalBytes) {
+            return 0;
+        }
+        $rem = $maxStoreBytes - strlen($responseBody);
+        if ($rem > 0) {
+            $responseBody .= substr($chunk, 0, $rem);
+        }
+        return $len;
+    });
 
     curl_exec($ch);
     $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
