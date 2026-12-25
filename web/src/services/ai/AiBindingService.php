@@ -27,11 +27,7 @@ final class AiBindingService
         if ($slug === '') {
             return false;
         }
-        $installed = PluginManager::installedMap();
-        if (isset($installed[$slug])) {
-            return !empty($installed[$slug]['enabled']);
-        }
-        return true;
+        return PluginManager::isEnabled($slug);
     }
 
     public static function isCloudTtsAccount(string $account): bool

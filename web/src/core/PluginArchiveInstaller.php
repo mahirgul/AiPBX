@@ -61,6 +61,21 @@ final class PluginArchiveInstaller
                 }
             }
         }
+        if (is_array($hooks['admin_page'] ?? null) && array_key_exists('route', $hooks['admin_page'])
+            && $hooks['admin_page']['route'] !== null && $hooks['admin_page']['route'] !== '') {
+            if (!is_string($hooks['admin_page']['route'])) {
+                return false;
+            }
+            $route = trim($hooks['admin_page']['route']);
+            $slug = trim((string) ($manifest['slug'] ?? ''));
+            // Custom plugins may only route to their own /plugins/<slug> page; never allow javascript: or external URLs.
+            if (preg_match('#^/[a-z0-9/_-]{1,120}$#D', $route) !== 1 || str_contains($route, '..') || str_starts_with($route, '//')) {
+                return false;
+            }
+            if ($slug !== '' && $route !== '/plugins/' . $slug) {
+                return false;
+            }
+        }
         return true;
     }
 
@@ -108,9 +123,11 @@ final class PluginArchiveInstaller
             throw new \Exception(t('plugins.err_zip_unpacked'));
         }
 
-        // Security inspection: block path traversal (Zip-Slip), absolute paths, and locate plugin.json
+        // Security inspection: block path traversal (Zip-Slip), duplicate entry names (manifest smuggling),
+        // symlinks, absolute paths, and locate plugin.json unambiguously.
         $manifestContent = null;
         $prefixDir = '';
+        $seenEntries = [];
         for ($i = 0; $i < $zip->numFiles; $i++) {
             $stat = $zip->statIndex($i);
             $entryName = (string) ($stat['name'] ?? '');
@@ -119,10 +136,35 @@ final class PluginArchiveInstaller
                 $zip->close();
                 throw new \Exception(t('plugins.err_unsafe_zip', 'Unsafe path detected inside plugin archive.'));
             }
+            // Reject ZIP symlink entries (external_attributes Unix S_IFLNK = 0120000).
+            $opsys = 0;
+            $extAttr = 0;
+            if ($zip->getExternalAttributesIndex($i, $opsys, $extAttr) && $opsys === \ZipArchive::OPSYS_UNIX) {
+                $mode = ($extAttr >> 16) & 0170000;
+                if ($mode === 0120000) {
+                    $zip->close();
+                    throw new \Exception(t('plugins.err_unsafe_zip', 'Unsafe path detected inside plugin archive.'));
+                }
+            }
+            $normKey = rtrim($entryName, '/');
+            if (isset($seenEntries[$normKey])) {
+                $zip->close();
+                throw new \Exception(t('plugins.err_unsafe_zip', 'Duplicate entry detected inside plugin archive.'));
+            }
+            $seenEntries[$normKey] = true;
+
             if ($entryName === 'plugin.json') {
+                if ($manifestContent !== null) {
+                    $zip->close();
+                    throw new \Exception(t('plugins.err_unsafe_zip', 'Multiple plugin.json manifests detected inside archive.'));
+                }
                 $manifestContent = $zip->getFromIndex($i);
                 $prefixDir = '';
-            } elseif (preg_match('#^([a-zA-Z0-9_-]+/)plugin\.json$#', $entryName, $m) && $manifestContent === null) {
+            } elseif (preg_match('#^([a-zA-Z0-9_-]+/)plugin\.json$#D', $entryName, $m)) {
+                if ($manifestContent !== null) {
+                    $zip->close();
+                    throw new \Exception(t('plugins.err_unsafe_zip', 'Multiple plugin.json manifests detected inside archive.'));
+                }
                 $manifestContent = $zip->getFromIndex($i);
                 $prefixDir = $m[1];
             }
@@ -142,7 +184,7 @@ final class PluginArchiveInstaller
         $slug = trim((string) ($manifest['slug'] ?? ''));
         $name = trim((string) ($manifest['name'] ?? ''));
         $version = trim((string) ($manifest['version'] ?? '1.0.0'));
-        if (!preg_match('/^[a-z0-9][a-z0-9-]{1,48}$/', $slug) || $name === '' || ($expectSlug !== '' && $slug !== $expectSlug)
+        if (!preg_match('/^[a-z0-9][a-z0-9-]{1,47}$/D', $slug) || $name === '' || ($expectSlug !== '' && $slug !== $expectSlug)
             || ($expectVersion !== '' && $version !== $expectVersion)) {
             $zip->close();
             throw new \Exception(t('plugins.err_manifest_fields', 'plugin.json must define a valid "slug" (lowercase alphanumeric + hyphens) and "name".'));
@@ -195,12 +237,16 @@ final class PluginArchiveInstaller
         $targetDir = $customDir . '/' . $slug;
         $lock = null;
         $oldDir = '';
+        $oldHadService = false;
         $swapped = false;
         $db = null;
         $ownTransaction = false;
         $savepoint = null;
+        $zipOpen = true;
+        $enabled = false;
         try {
             $written = 0;
+            $seenRelPaths = [];
             for ($i = 0; $i < $zip->numFiles; $i++) {
                 $entryName = (string) $zip->getNameIndex($i);
                 if ($prefixDir === '') {
@@ -213,24 +259,45 @@ final class PluginArchiveInstaller
                 if ($relPath === '' || str_ends_with($relPath, '/')) {
                     continue;
                 }
+                if (isset($seenRelPaths[$relPath])) {
+                    throw new \Exception(t('plugins.err_unsafe_zip', 'Duplicate entry detected inside plugin archive.'));
+                }
+                $seenRelPaths[$relPath] = true;
+
                 $destFile = $stageDir . '/' . $relPath;
                 $destParent = dirname($destFile);
                 if (!is_dir($destParent)) {
                     @mkdir($destParent, 0750, true);
                 }
-                $stream = $zip->getStream($entryName);
+                $stream = $zip->getStreamIndex($i);
                 if ($stream === false) {
                     throw new \RuntimeException("Could not read plugin archive entry {$entryName}.");
                 }
-                $left = self::MAX_UNPACKED_BYTES - $written;
-                $data = stream_get_contents($stream, $left + 1);
-                fclose($stream);
-                $written += strlen((string) $data);
-                if ($written > self::MAX_UNPACKED_BYTES) {
-                    throw new \Exception(t('plugins.err_zip_unpacked'));
-                }
-                if ($data === false || file_put_contents($destFile, $data) !== strlen($data)) {
+                $outFp = @fopen($destFile, 'wb');
+                if ($outFp === false) {
+                    fclose($stream);
                     throw new \RuntimeException("Could not stage plugin file {$relPath}.");
+                }
+                try {
+                    while (!feof($stream)) {
+                        $chunk = fread($stream, 65536);
+                        if ($chunk === false) {
+                            throw new \RuntimeException("Could not read plugin archive entry {$entryName}.");
+                        }
+                        if ($chunk === '') {
+                            continue;
+                        }
+                        $written += strlen($chunk);
+                        if ($written > self::MAX_UNPACKED_BYTES) {
+                            throw new \Exception(t('plugins.err_zip_unpacked'));
+                        }
+                        if (fwrite($outFp, $chunk) !== strlen($chunk)) {
+                            throw new \RuntimeException("Could not stage plugin file {$relPath}.");
+                        }
+                    }
+                } finally {
+                    fclose($stream);
+                    fclose($outFp);
                 }
 
                 if (str_ends_with(strtolower($destFile), '.php')) {
@@ -243,6 +310,13 @@ final class PluginArchiveInstaller
                 }
             }
             $zip->close();
+            $zipOpen = false;
+
+            // Verify the extracted manifest bytes match the validated manifest byte-for-byte.
+            $extractedManifest = @file_get_contents($stageDir . '/plugin.json');
+            if (!is_string($extractedManifest) || !hash_equals($manifestContent, $extractedManifest)) {
+                throw new \Exception(t('plugins.err_unsafe_zip', 'Manifest integrity mismatch after extraction.'));
+            }
 
             if (array_key_exists('service', $manifest)) {
                 $validateServiceManifest($manifest, $stageDir);
@@ -254,6 +328,9 @@ final class PluginArchiveInstaller
             }
 
             if (is_dir($targetDir)) {
+                $prevManifestRaw = @file_get_contents($targetDir . '/plugin.json');
+                $prevManifest = is_string($prevManifestRaw) ? json_decode($prevManifestRaw, true) : null;
+                $oldHadService = is_array($prevManifest) && array_key_exists('service', $prevManifest);
                 $backup = $customDir . '/.old-' . bin2hex(random_bytes(8));
                 if (!@rename($targetDir, $backup)) {
                     throw new \RuntimeException('Could not move the previous plugin package aside.');
@@ -304,13 +381,31 @@ final class PluginArchiveInstaller
                 $scopes = is_array($manifest['scopes'] ?? null) ? $manifest['scopes'] : [];
                 $rawToken = $issuePluginToken($slug, $name, $scopes);
                 $setSetting($slug, '_worker_api_token', $rawToken, true);
+            } else {
+                // Revoke any stale worker token when an upgrade drops worker/scopes or remains disabled.
+                $db->prepare("DELETE FROM sys_plugin_settings WHERE plugin_slug = ? AND setting_key = '_worker_api_token'")
+                    ->execute([$slug]);
+                $db->prepare("DELETE FROM sys_api_tokens WHERE plugin_slug = ? AND name LIKE 'Plugin Worker:%'")
+                    ->execute([$slug]);
             }
+
+            // Keep .install-<slug>.lock held while syncing/enabling or removing the isolated service
+            // so concurrent lifecycle operations cannot race and failures roll back cleanly.
+            if (array_key_exists('service', $manifest)) {
+                $runServiceLifecycle($slug, $enabled ? 'enable' : 'sync');
+            } elseif ($oldHadService) {
+                $runServiceLifecycle($slug, 'remove');
+            }
+
             if ($ownTransaction) {
                 $db->commit();
             } else {
                 $db->exec('RELEASE SAVEPOINT ' . $savepoint);
             }
         } catch (\Throwable $e) {
+            if ($zipOpen) {
+                @$zip->close();
+            }
             try {
                 if ($ownTransaction && $db !== null && $db->inTransaction()) {
                     $db->rollBack();
@@ -329,17 +424,14 @@ final class PluginArchiveInstaller
             throw $e;
         } finally {
             self::removeDirectoryRecursive($stageDir);
+            if ($oldDir !== '' && is_dir($oldDir)) {
+                self::removeDirectoryRecursive($oldDir);
+            }
             $resetCache();
             if (is_resource($lock)) {
+                @flock($lock, LOCK_UN);
                 fclose($lock);
             }
-        }
-        if ($oldDir !== '') {
-            self::removeDirectoryRecursive($oldDir);
-        }
-
-        if (array_key_exists('service', $manifest)) {
-            $runServiceLifecycle($slug, $enabled ? 'enable' : 'sync');
         }
 
         if ($enabled && !empty($manifest['hooks']['sync_domain'])) {

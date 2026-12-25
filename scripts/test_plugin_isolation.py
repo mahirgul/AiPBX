@@ -250,23 +250,28 @@ class PluginIsolationUnitTest(unittest.TestCase):
             self.assertEqual(0o640, conf_file.stat().st_mode & 0o777)
             conf_text = conf_file.read_text(encoding='utf-8')
             token = (paths.secrets_dir / 'pub-api' / 'api_token').read_text(encoding='utf-8')
-            self.assertIn('<LocationMatch "(?i)^/api/plugins/pub-api/hook(?:/|$)">', conf_text)
+            self.assertIn('<LocationMatch "(?i)^/api/plugins/pub-api/(?:hook|healthz)(?:/|$)">', conf_text)
             self.assertIn('Require all denied', conf_text)
             self.assertIn('<Location /api/plugins/pub-api/>', conf_text)
             self.assertIn(
                 'RequestHeader edit* Connection "(?i)(?:^|,\\s*)x-aipbx-[a-z0-9-]+(?=\\s*,|$)" ""',
                 conf_text,
             )
+            self.assertIn('RequestHeader unset Cookie', conf_text)
+            self.assertIn('Header always unset Set-Cookie', conf_text)
+            self.assertIn('Header always set Content-Security-Policy "default-src \'none\'; sandbox"', conf_text)
+            self.assertIn('Header always set X-Content-Type-Options "nosniff"', conf_text)
             self.assertIn(f'RequestHeader set X-AiPBX-Plugin-Token "{token}"', conf_text)
             self.assertIn('RequestHeader set X-AiPBX-Public-Proxy "1"', conf_text)
-            self.assertIn('ProxyPassMatch "(?i)^/api/plugins/pub-api/hook(?:/|$)" !', conf_text)
+            self.assertIn('ProxyPassMatch "(?i)^/api/plugins/pub-api/(?:hook|healthz)(?:/|$)" !', conf_text)
             self.assertIn('ProxyPass /api/plugins/pub-api/hook/ !', conf_text)
             self.assertIn('ProxyPass /api/plugins/pub-api/hook !', conf_text)
+            self.assertIn('ProxyPass /api/plugins/pub-api/healthz !', conf_text)
             self.assertIn('ProxyPass /api/plugins/pub-api/ unix:', conf_text)
             self.assertIn('|http://localhost/', conf_text)
             self.assertIn('ProxyPassReverse /api/plugins/pub-api/ unix:', conf_text)
             self.assertLess(
-                conf_text.index('ProxyPassMatch "(?i)^/api/plugins/pub-api/hook(?:/|$)" !'),
+                conf_text.index('ProxyPassMatch "(?i)^/api/plugins/pub-api/(?:hook|healthz)(?:/|$)" !'),
                 conf_text.index('ProxyPass /api/plugins/pub-api/ unix:'),
             )
             self.assertLess(
@@ -277,7 +282,13 @@ class PluginIsolationUnitTest(unittest.TestCase):
                 conf_text.index('ProxyPass /api/plugins/pub-api/hook !'),
                 conf_text.index('ProxyPass /api/plugins/pub-api/ unix:'),
             )
-            self.assertNotIn('/healthz', conf_text)
+            self.assertLess(
+                conf_text.index('ProxyPass /api/plugins/pub-api/healthz !'),
+                conf_text.index('ProxyPass /api/plugins/pub-api/ unix:'),
+            )
+            self.assertIn('0.0.0.0/8', unit_mgr.OUTBOUND_PUBLIC_DENY)
+            self.assertIn('::/128', unit_mgr.OUTBOUND_PUBLIC_DENY)
+            self.assertIn('::ffff:0:0/96', unit_mgr.OUTBOUND_PUBLIC_DENY)
 
             # Rollback test when apache2ctl configtest fails
             previous = b'# previous conf\n'
@@ -311,7 +322,10 @@ class PluginIsolationUnitTest(unittest.TestCase):
             conf_file = paths.apache_plugins_dir / 'ws-bridge.conf'
             self.assertTrue(conf_file.is_file())
             conf_text = conf_file.read_text(encoding='utf-8')
-            self.assertIn('<LocationMatch "(?i)^/api/plugins/ws-bridge/hook(?:/|$)">', conf_text)
+            self.assertIn('<LocationMatch "(?i)^/api/plugins/ws-bridge/(?:hook|healthz)(?:/|$)">', conf_text)
+            self.assertIn('RequestHeader unset Cookie', conf_text)
+            self.assertIn('Header always unset Set-Cookie', conf_text)
+            self.assertIn('Header always set Content-Security-Policy "default-src \'none\'; sandbox"', conf_text)
             self.assertIn('<LocationMatch "^/api/plugins/ws-bridge/ws(?:/|$)">', conf_text)
             self.assertIn('Require expr "%{HTTP:Upgrade} =~ /^websocket$/i"', conf_text)
             self.assertIn(
@@ -333,7 +347,7 @@ class PluginIsolationUnitTest(unittest.TestCase):
             )
             self.assertNotIn('Require expr "%{HTTP:Upgrade} =~ /^websocket$/i"', combined)
             self.assertLess(
-                combined.index('ProxyPassMatch "(?i)^/api/plugins/ws-bridge/hook(?:/|$)" !'),
+                combined.index('ProxyPassMatch "(?i)^/api/plugins/ws-bridge/(?:hook|healthz)(?:/|$)" !'),
                 combined.index('ProxyPassMatch "^/api/plugins/ws-bridge(/ws)$" unix:'),
             )
             self.assertLess(

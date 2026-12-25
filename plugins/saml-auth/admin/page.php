@@ -70,7 +70,7 @@ $pluginTabs = [
         <?= htmlspecialchars(t('saml.preview_idp_desc', 'Paste IdP metadata to preview the entity ID, sign-in URL and public certificate before updating settings.')) ?>
     </p>
 
-    <form method="POST" action="/plugins/saml-auth#plugin-settings">
+    <form method="POST" action="/plugins/saml-auth#saml-import">
         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
         <input type="hidden" name="parse_saml_idp_metadata" value="1">
 

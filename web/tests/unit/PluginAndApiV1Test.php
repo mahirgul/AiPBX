@@ -12,14 +12,22 @@ require_once dirname(__DIR__, 2) . '/src/services/WebhookService.php';
 
 final class PluginAndApiV1Test extends TestCase
 {
-    private function installMovedPluginFixture(string $slug): void
+    private function installMovedPluginFixture(string $slug, ?string $asSlug = null): void
     {
+        $targetSlug = $asSlug ?? $slug;
         $dir = sys_get_temp_dir() . '/aipbx-test-community-plugins';
         if (!is_dir($dir)) { mkdir($dir, 0700, true); }
         putenv('AIPBX_CUSTOM_PLUGINS_DIR=' . $dir);
         $zip = new ZipArchive();
         $zip->open(dirname(__DIR__, 3) . '/conf/plugin-transitions/' . $slug . '-1.1.0.zip');
-        $zip->extractTo($dir . '/' . $slug); $zip->close();
+        $zip->extractTo($dir . '/' . $targetSlug); $zip->close();
+        if ($targetSlug !== $slug && is_file($dir . '/' . $targetSlug . '/plugin.json')) {
+            $manifest = json_decode((string) file_get_contents($dir . '/' . $targetSlug . '/plugin.json'), true);
+            if (is_array($manifest)) {
+                $manifest['slug'] = $targetSlug;
+                file_put_contents($dir . '/' . $targetSlug . '/plugin.json', json_encode($manifest));
+            }
+        }
         PluginManager::resetCache();
     }
 
@@ -196,11 +204,12 @@ final class PluginAndApiV1Test extends TestCase
 
     public function testPluginCatalogSettingsKvAndSignalingCaptureSync(): void
     {
-        $this->installMovedPluginFixture('ai-voicemail');
+        $this->installMovedPluginFixture('ai-voicemail', 'ai-voicemail-legacy');
         $this->installMovedPluginFixture('auto-dialer');
         PluginManager::resetCache();
         $manifests = PluginManager::discoverManifests();
         $this->assertArrayHasKey('auto-dialer', $manifests);
+        $this->assertArrayHasKey('ai-voicemail-legacy', $manifests);
         $this->assertArrayHasKey('oidc-auth', $manifests);
         $this->assertArrayHasKey('google-auth', $manifests);
         $this->assertArrayHasKey('ms-teams', $manifests);
@@ -227,13 +236,13 @@ final class PluginAndApiV1Test extends TestCase
         $this->assertNotSame('my-secret-key', $masked['client_secret']);
         PluginManager::setSetting('oidc-auth', 'client_secret', $before, true);
 
-        // Enable ai-voicemail and test voicemail.transcribed event hook + AI sidebar group
-        $enVm = PluginManager::enable('ai-voicemail', 'test-csrf-token');
+        // Enable custom ai-voicemail-legacy fixture and test voicemail.transcribed event hook + AI sidebar group
+        $enVm = PluginManager::enable('ai-voicemail-legacy', 'test-csrf-token');
         $this->assertTrue($enVm['success']);
         $aiSidebar = PluginManager::dynamicSidebarItems(true, 'ai');
         $this->assertNotEmpty($aiSidebar);
 
-        PluginManager::deliverEventToPlugin('ai-voicemail', 'voicemail.transcribed', [
+        PluginManager::deliverEventToPlugin('ai-voicemail-legacy', 'voicemail.transcribed', [
             'event' => 'voicemail.transcribed',
             'occurred_at' => date(DATE_ATOM),
             'data' => [
@@ -247,9 +256,10 @@ final class PluginAndApiV1Test extends TestCase
         $vmSummaries = PluginManager::kvList('ai-voicemail', 'summaries');
         $this->assertNotEmpty($vmSummaries);
 
-        // Disable plugins
-        PluginManager::disable('ai-voicemail', 'test-csrf-token');
-        $this->assertFalse(PluginManager::isEnabled('ai-voicemail'));
+        // Disable and remove temporary legacy fixture row
+        PluginManager::disable('ai-voicemail-legacy', 'test-csrf-token');
+        $this->assertFalse(PluginManager::isEnabled('ai-voicemail-legacy'));
+        PluginManager::uninstall('ai-voicemail-legacy', 'test-csrf-token');
 
         // Short sidebar admin_page.label keeps full plugin name in title tooltip
         $enMcp = PluginManager::enable('pbx-mcp', 'test-csrf-token');
@@ -274,32 +284,32 @@ final class PluginAndApiV1Test extends TestCase
 
     public function testVoicemailPluginUsesCompletedContentAndIgnoresMetadata(): void
     {
-        $this->installMovedPluginFixture('ai-voicemail');
+        $this->installMovedPluginFixture('ai-voicemail', 'ai-voicemail-legacy');
         $this->installMovedPluginFixture('auto-dialer');
-        $this->assertTrue(PluginManager::enable('ai-voicemail', 'test-csrf-token')['success']);
-        PluginManager::savePluginSettings('ai-voicemail', ['api_key' => ''], 'test-csrf-token');
-        $this->assertContains('ai-voicemail', PluginManager::pluginsSubscribedToEvent('voicemail.transcribed'));
-        $this->assertNotContains('ai-voicemail', PluginManager::pluginsSubscribedToEvent('voicemail.created'));
+        $this->assertTrue(PluginManager::enable('ai-voicemail-legacy', 'test-csrf-token')['success']);
+        PluginManager::savePluginSettings('ai-voicemail-legacy', ['api_key' => ''], 'test-csrf-token');
+        $this->assertContains('ai-voicemail-legacy', PluginManager::pluginsSubscribedToEvent('voicemail.transcribed'));
+        $this->assertNotContains('ai-voicemail-legacy', PluginManager::pluginsSubscribedToEvent('voicemail.created'));
         $event = ['event_id' => 'vm-content-regression', 'occurred_at' => '2026-11-10T12:00:00Z',
             'data' => ['extension' => '101', 'caller' => 'test', 'duration' => 18, 'new_count' => 1]];
         $key = hash('sha256', '101:vm-content-regression');
         PluginManager::kvDelete('ai-voicemail', 'summaries', $key);
         try {
-            PluginManager::deliverEventToPlugin('ai-voicemail', 'voicemail.created', $event);
-            PluginManager::deliverEventToPlugin('ai-voicemail', 'voicemail.transcribed', $event);
+            PluginManager::deliverEventToPlugin('ai-voicemail-legacy', 'voicemail.created', $event);
+            PluginManager::deliverEventToPlugin('ai-voicemail-legacy', 'voicemail.transcribed', $event);
             $this->assertNull(PluginManager::kvGet('ai-voicemail', 'summaries', $key));
             $event['data']['transcript'] = 'Please send the contract tomorrow morning.';
             $event['data']['summary'] = 'Caller requests the contract tomorrow.';
-            PluginManager::deliverEventToPlugin('ai-voicemail', 'voicemail.transcribed', $event);
+            PluginManager::deliverEventToPlugin('ai-voicemail-legacy', 'voicemail.transcribed', $event);
             $value = PluginManager::kvGet('ai-voicemail', 'summaries', $key)['value'];
             $this->assertSame($event['data']['transcript'], $value['transcript']);
             $this->assertSame($event['data']['summary'], $value['summary']);
             $event['data']['summary'] = 'A retry must not overwrite the completed result.';
-            PluginManager::deliverEventToPlugin('ai-voicemail', 'voicemail.transcribed', $event);
+            PluginManager::deliverEventToPlugin('ai-voicemail-legacy', 'voicemail.transcribed', $event);
             $this->assertSame($value, PluginManager::kvGet('ai-voicemail', 'summaries', $key)['value']);
         } finally {
             PluginManager::kvDelete('ai-voicemail', 'summaries', $key);
-            PluginManager::disable('ai-voicemail', 'test-csrf-token');
+            PluginManager::uninstall('ai-voicemail-legacy', 'test-csrf-token');
         }
     }
 
@@ -625,7 +635,15 @@ final class PluginAndApiV1Test extends TestCase
         putenv('AIPBX_CUSTOM_PLUGINS_DIR=' . $dir);
         $wasOn = getSystemSetting('plugins_community_catalog', '0');
         setSystemSetting('plugins_community_catalog', '1');
-        file_put_contents($dir . '/.catalog.json', json_encode($catalog));
+        $keyBefore = PluginManager::$catalogKey;
+        $pair = sodium_crypto_sign_keypair();
+        PluginManager::$catalogKey = base64_encode(sodium_crypto_sign_publickey($pair));
+        $catalogJson = json_encode($catalog, JSON_THROW_ON_ERROR);
+        $catalogEnvelope = json_encode([
+            'payload' => base64_encode($catalogJson),
+            'signature' => base64_encode(sodium_crypto_sign_detached($catalogJson, sodium_crypto_sign_secretkey($pair))),
+        ], JSON_THROW_ON_ERROR);
+        file_put_contents($dir . '/.catalog.json', $catalogEnvelope);
         PluginManager::$fetch = static function (string $url) use ($zips): ?string {
             return preg_match('#/([a-z-]+)\.zip$#', $url, $m) ? ($zips[$m[1]] ?? null) : null;
         };
@@ -647,6 +665,7 @@ final class PluginAndApiV1Test extends TestCase
             $this->assertSame([], glob($dir . '/.download-*'), 'no download is left behind');
         } finally {
             PluginManager::$fetch = null;
+            PluginManager::$catalogKey = $keyBefore;
             PluginManager::uninstall('catalog-test', 'test-csrf-token');
             setSystemSetting('plugins_community_catalog', (string) $wasOn);
             putenv($prev === false ? 'AIPBX_CUSTOM_PLUGINS_DIR' : 'AIPBX_CUSTOM_PLUGINS_DIR=' . $prev);

@@ -6,6 +6,7 @@ require_once __DIR__ . '/PbxMcpOAuth.php';
 require_once dirname(__DIR__, 2) . '/web/src/audit_log.php';
 require_once dirname(__DIR__, 2) . '/web/src/services/AgentCallControl.php';
 require_once dirname(__DIR__, 2) . '/web/src/services/CcAsteriskSnapshot.php';
+require_once dirname(__DIR__, 2) . '/web/src/services/DialPermissionService.php';
 require_once dirname(__DIR__, 2) . '/web/src/services/ParkingService.php';
 
 /** Live call inspection and AMI call control tools for the PBX MCP server. */
@@ -14,8 +15,11 @@ final class PbxMcpCallControl
     private const SLUG = 'pbx-mcp';
     private const EXTENSION_PATTERN = '^[0-9]{2,10}$';
     private const TARGET_PATTERN = '^\+?[0-9]{2,20}$';
+    private const CALL_ID_PATTERN = '^[a-f0-9]{12}$';
+    private const REQUEST_ID_PATTERN = '^[A-Za-z0-9._-]{8,64}$';
     private const SAFE_CHANNEL_REGEX = '#^[A-Za-z0-9_./@;-]{1,160}$#D';
     private const ACTIVE_CALL_LIMIT = 100;
+    private const ALLOWED_STATES = ['down', 'rsrvd', 'offhook', 'dialing', 'ring', 'ringing', 'up', 'busy', 'pre-ring', 'unknown'];
 
     public const DEFAULT_ENABLED_TOOLS = ['call_originate', 'call_transfer', 'call_park', 'call_hangup'];
 
@@ -28,6 +32,7 @@ final class PbxMcpCallControl
                 'properties' => [
                     'extension' => ['type' => 'string', 'pattern' => self::EXTENSION_PATTERN],
                     'target' => ['type' => 'string', 'pattern' => self::TARGET_PATTERN],
+                    'client_request_id' => ['type' => 'string', 'pattern' => self::REQUEST_ID_PATTERN],
                 ],
                 'required' => ['extension', 'target'],
                 'additionalProperties' => false,
@@ -40,12 +45,13 @@ final class PbxMcpCallControl
         ],
         'call_transfer' => [
             'name' => 'call_transfer',
-            'description' => 'Blind-transfer the active bridged call on a SIP extension to another destination.',
+            'description' => 'Blind-transfer the active two-party bridged call on a SIP extension to another destination.',
             'inputSchema' => [
                 'type' => 'object',
                 'properties' => [
                     'extension' => ['type' => 'string', 'pattern' => self::EXTENSION_PATTERN],
                     'target' => ['type' => 'string', 'pattern' => self::TARGET_PATTERN],
+                    'call_id' => ['type' => 'string', 'pattern' => self::CALL_ID_PATTERN],
                 ],
                 'required' => ['extension', 'target'],
                 'additionalProperties' => false,
@@ -62,6 +68,7 @@ final class PbxMcpCallControl
                 'type' => 'object',
                 'properties' => [
                     'extension' => ['type' => 'string', 'pattern' => self::EXTENSION_PATTERN],
+                    'call_id' => ['type' => 'string', 'pattern' => self::CALL_ID_PATTERN],
                 ],
                 'required' => ['extension'],
                 'additionalProperties' => false,
@@ -78,6 +85,7 @@ final class PbxMcpCallControl
                 'type' => 'object',
                 'properties' => [
                     'extension' => ['type' => 'string', 'pattern' => self::EXTENSION_PATTERN],
+                    'call_id' => ['type' => 'string', 'pattern' => self::CALL_ID_PATTERN],
                 ],
                 'required' => ['extension'],
                 'additionalProperties' => false,
@@ -161,8 +169,8 @@ final class PbxMcpCallControl
         $lines = self::channelLines();
         $byChannel = [];
         foreach ($lines as $line) {
-            $cols = explode('!', $line);
-            if (count($cols) >= 14 && $cols[0] !== '') {
+            $cols = self::parseConciseLine($line);
+            if ($cols !== null) {
                 $byChannel[$cols[0]] = $cols;
             }
         }
@@ -184,17 +192,18 @@ final class PbxMcpCallControl
                 'webrtc' => 'web',
                 default => 'mobile',
             };
-            $state = strtolower(trim($cols[4]));
+            $rawState = strtolower(trim($cols[4]));
+            $state = in_array($rawState, self::ALLOWED_STATES, true) ? $rawState : 'unknown';
             $duration = max(0, (int) $cols[11]);
             $unique = trim($cols[13]) !== '' ? trim($cols[13]) : $chanName;
             $peerChannel = findCallerChannelForAgent($ext, $lines, $chanName);
             [$peerType, $peer] = self::classifyPeer($peerChannel, $cols, $byChannel, $activeExtensions, $internalNumbers, $ext);
 
             $calls[] = [
-                'call_id' => substr(hash('sha256', 'mcp-call:' . $unique), 0, 12),
+                'call_id' => self::opaqueCallId($unique),
                 'extension' => $ext,
                 'device' => $kind,
-                'state' => $state !== '' ? $state : 'unknown',
+                'state' => $state,
                 'duration_seconds' => $duration,
                 'peer_type' => $peerType,
                 'peer' => $peer,
@@ -204,7 +213,8 @@ final class PbxMcpCallControl
         $truncated = count($calls) > self::ACTIVE_CALL_LIMIT;
         return [
             'calls' => array_slice($calls, 0, self::ACTIVE_CALL_LIMIT),
-            'parked_calls' => self::listParkedCalls($internalNumbers),
+            // Avoid leaking PBX-wide parked calls when the caller scoped the query to one extension.
+            'parked_calls' => $extFilter !== null ? [] : array_slice(self::listParkedCalls($internalNumbers), 0, self::ACTIVE_CALL_LIMIT),
             'truncated' => $truncated,
         ];
     }
@@ -231,15 +241,63 @@ final class PbxMcpCallControl
         self::assertAuthorized($principal, $grantedScopes);
         $extUser = self::activeExtensionUser($args['extension'] ?? null);
         $extension = (string) $extUser['extension'];
+        self::assertExtensionAllowed($extension, $grantedScopes);
         $actorUserId = $principal !== null ? (int) $principal['user_id'] : null;
 
+        $callId = null;
+        if (array_key_exists('call_id', $args)) {
+            if (!is_string($args['call_id']) || !preg_match('/' . self::CALL_ID_PATTERN . '/D', $args['call_id'])) {
+                throw new InvalidArgumentException('Invalid call_id');
+            }
+            $callId = $args['call_id'];
+        }
+        $clientRequestId = null;
+        if (array_key_exists('client_request_id', $args)) {
+            if (!is_string($args['client_request_id']) || !preg_match('/' . self::REQUEST_ID_PATTERN . '/D', $args['client_request_id'])) {
+                throw new InvalidArgumentException('Invalid client_request_id');
+            }
+            $clientRequestId = $args['client_request_id'];
+        }
+
         return match ($name) {
-            'call_originate' => self::originate($extension, $extUser, $args['target'] ?? null, $actorUserId, $callerIdentity),
-            'call_transfer' => self::transfer($extension, $extUser, $args['target'] ?? null, $actorUserId, $callerIdentity),
-            'call_park' => self::park($extension, $actorUserId, $callerIdentity),
-            'call_hangup' => self::hangup($extension, $actorUserId, $callerIdentity),
+            'call_originate' => self::originate($extension, $extUser, $args['target'] ?? null, $actorUserId, $callerIdentity, $clientRequestId),
+            'call_transfer' => self::transfer($extension, $extUser, $args['target'] ?? null, $actorUserId, $callerIdentity, $callId),
+            'call_park' => self::park($extension, $actorUserId, $callerIdentity, $callId),
+            'call_hangup' => self::hangup($extension, $actorUserId, $callerIdentity, $callId),
             default => throw new InvalidArgumentException('Unknown call-control tool'),
         };
+    }
+
+    /**
+     * Enforce global `call_control_allowed_extensions` allowlist and optional per-key
+     * `mcp-ext:<ext>` scope restrictions so MCP call control cannot target out-of-scope extensions.
+     *
+     * @param list<string> $grantedScopes
+     */
+    public static function assertExtensionAllowed(string $extension, array $grantedScopes, string $settingKey = 'call_control_allowed_extensions'): void
+    {
+        $keyExts = [];
+        foreach ($grantedScopes as $sc) {
+            if (str_starts_with($sc, 'mcp-ext:')) {
+                $e = substr($sc, 8);
+                if (preg_match('/' . self::EXTENSION_PATTERN . '/D', $e) === 1) {
+                    $keyExts[$e] = true;
+                }
+            }
+        }
+        if ($keyExts !== [] && !isset($keyExts[$extension])) {
+            throw new InvalidArgumentException('Extension is not within this key\'s allowed extensions');
+        }
+        $rawList = trim(PluginManager::getSetting(self::SLUG, $settingKey, ''));
+        if ($rawList !== '') {
+            $allowed = array_filter(
+                array_map('trim', preg_split('/[\s,;]+/', $rawList) ?: []),
+                static fn(string $v): bool => preg_match('/' . self::EXTENSION_PATTERN . '/D', $v) === 1
+            );
+            if ($allowed !== [] && !in_array($extension, $allowed, true)) {
+                throw new InvalidArgumentException('Extension is not permitted by PBX MCP extension policy');
+            }
+        }
     }
 
     /**
@@ -268,7 +326,7 @@ final class PbxMcpCallControl
             throw new InvalidArgumentException('A numeric internal extension is required');
         }
         $row = DBHelper::fetchOne(
-            "SELECT id, extension, outbound_group, permission_group_id
+            "SELECT id, extension, outbound_group, permission_group_id, dnd_enabled, call_forward_number
              FROM sys_users
              WHERE extension = ? AND is_active = 1 AND COALESCE(extension_type, 'sip') = 'sip'
              LIMIT 1",
@@ -289,6 +347,9 @@ final class PbxMcpCallControl
         if ($target === $extension) {
             throw new InvalidArgumentException('Cannot target the same extension');
         }
+        if (self::isForbiddenSystemCode($target)) {
+            throw new InvalidArgumentException('Target destination is a reserved PBX code or parking slot');
+        }
         [, $internalNumbers] = self::internalDirectory();
         $isInternal = preg_match('/' . self::EXTENSION_PATTERN . '/D', $target) === 1
             && isset($internalNumbers[$target]);
@@ -298,40 +359,132 @@ final class PbxMcpCallControl
         return [$target, $isInternal];
     }
 
-    /**
-     * @param array<string, mixed> $extUser
-     * @return array<string, mixed>
-     */
-    private static function originate(string $extension, array $extUser, mixed $rawTarget, ?int $actorUserId, string $callerIdentity): array
+    /** Reject parking slots, feature codes, time-condition overrides, and fax extensions. */
+    private static function isForbiddenSystemCode(string $target): bool
     {
-        [$target, $isInternal] = self::validateTarget($extension, $rawTarget);
-        [$outboundContext, $permGroup] = agentDialScope($extUser, getDB());
-        $cmd = buildOriginateCommand($extension, $target, $outboundContext, $permGroup);
-        $res = self::ami($cmd);
-        if (!$res || !str_contains($res, 'Response: Success')) {
-            throw new InvalidArgumentException('Failed to originate call for extension');
+        try {
+            $park = ParkingService::getConfig();
+            $parkExt = trim((string) ($park['parkext'] ?? ''));
+            if ($parkExt !== '' && $target === $parkExt) {
+                return true;
+            }
+            $slotStart = (int) ($park['slot_start'] ?? 0);
+            $slotEnd = (int) ($park['slot_end'] ?? 0);
+            if ($slotStart > 0 && $slotEnd >= $slotStart && ctype_digit($target)) {
+                $n = (int) $target;
+                if ($n >= $slotStart && $n <= $slotEnd) {
+                    return true;
+                }
+            }
+        } catch (Throwable) {
         }
-        $displayTarget = $isInternal ? $target : self::maskExternalNumber($target);
-        self::audit($extension, "MCP call_originate from {$extension} to {$displayTarget}", $actorUserId, $callerIdentity);
-        return [
-            'status' => 'originated',
-            'extension' => $extension,
-            'target' => $displayTarget,
-            'target_type' => $isInternal ? 'internal' : 'external',
-        ];
+        try {
+            if (DBHelper::fetchColumn('SELECT 1 FROM pbx_feature_codes WHERE code = ? LIMIT 1', [$target])) {
+                return true;
+            }
+        } catch (Throwable) {
+        }
+        try {
+            if (DBHelper::fetchColumn('SELECT 1 FROM pbx_time_conditions WHERE override_code = ? LIMIT 1', [$target])) {
+                return true;
+            }
+        } catch (Throwable) {
+        }
+        try {
+            if (DBHelper::fetchColumn("SELECT 1 FROM sys_users WHERE extension = ? AND extension_type = 'fax' LIMIT 1", [$target])) {
+                return true;
+            }
+        } catch (Throwable) {
+        }
+        return false;
+    }
+
+    private static function isInternalChannel(string $channel): bool
+    {
+        return preg_match('#^(?:PJSIP/[0-9]{2,10}-(?:sip|webrtc|mob-webrtc)-|Local/[0-9]{2,10}@)#', $channel) === 1;
     }
 
     /**
      * @param array<string, mixed> $extUser
      * @return array<string, mixed>
      */
-    private static function transfer(string $extension, array $extUser, mixed $rawTarget, ?int $actorUserId, string $callerIdentity): array
+    private static function originate(string $extension, array $extUser, mixed $rawTarget, ?int $actorUserId, string $callerIdentity, ?string $clientRequestId = null): array
+    {
+        if (!empty($extUser['dnd_enabled'])) {
+            throw new InvalidArgumentException('Cannot originate call on an extension with Do Not Disturb enabled');
+        }
+        $fwd = trim((string) ($extUser['call_forward_number'] ?? ''));
+        if ($fwd !== '') {
+            [, $internalNumbers] = self::internalDirectory();
+            if (!isset($internalNumbers[$fwd])) {
+                throw new InvalidArgumentException('Cannot originate call on an extension with external call forwarding active');
+            }
+        }
+        [$target, $isInternal] = self::validateTarget($extension, $rawTarget);
+        [$outboundContext, $permGroup] = agentDialScope($extUser, getDB());
+        if (!$isInternal && !DialPermissionService::isDestinationAllowed($permGroup, $target)) {
+            throw new InvalidArgumentException('Target destination is barred by the extension dial permission group');
+        }
+
+        if ($clientRequestId !== null) {
+            $dedupKey = 'orig:' . hash('sha256', $callerIdentity . '|' . $extension . '|' . $clientRequestId);
+            $prev = PluginManager::kvGet(self::SLUG, 'idempotency', $dedupKey);
+            if ($prev !== null && is_array($prev['value'] ?? null) && ((int) ($prev['value']['expires'] ?? 0)) > time()) {
+                return (array) $prev['value']['response'];
+            }
+        }
+
+        $cmd = buildOriginateCommand($extension, $target, $outboundContext, $permGroup);
+        $res = self::ami($cmd);
+        if (!$res || !str_contains($res, 'Response: Success')) {
+            throw new InvalidArgumentException('Failed to originate call for extension');
+        }
+        if (self::$channelLinesProvider === null) {
+            CcAsteriskSnapshot::invalidate();
+        }
+        $displayTarget = $isInternal ? $target : self::maskExternalNumber($target);
+        self::audit($extension, "MCP call_originate from {$extension} to {$displayTarget}", $actorUserId, $callerIdentity);
+        $response = [
+            'status' => 'originated',
+            'extension' => $extension,
+            'target' => $displayTarget,
+            'target_type' => $isInternal ? 'internal' : 'external',
+        ];
+        if ($clientRequestId !== null) {
+            $dedupKey = 'orig:' . hash('sha256', $callerIdentity . '|' . $extension . '|' . $clientRequestId);
+            try {
+                PluginManager::kvSet(self::SLUG, 'idempotency', $dedupKey, [
+                    'expires' => time() + 300,
+                    'response' => $response,
+                ]);
+            } catch (Throwable) {
+            }
+        }
+        return $response;
+    }
+
+    /**
+     * @param array<string, mixed> $extUser
+     * @return array<string, mixed>
+     */
+    private static function transfer(string $extension, array $extUser, mixed $rawTarget, ?int $actorUserId, string $callerIdentity, ?string $callId = null): array
     {
         [$target, $isInternal] = self::validateTarget($extension, $rawTarget);
+        [, $permGroup] = agentDialScope($extUser, getDB());
+        if (!$isInternal && !DialPermissionService::isDestinationAllowed($permGroup, $target)) {
+            throw new InvalidArgumentException('Target destination is barred by the extension dial permission group');
+        }
+        if (self::$channelLinesProvider === null) {
+            CcAsteriskSnapshot::invalidate();
+        }
         $lines = self::channelLines();
-        $caller = findCallerChannelForAgent($extension, $lines);
-        if ($caller === null || !preg_match(self::SAFE_CHANNEL_REGEX, $caller)) {
-            throw new InvalidArgumentException('No active bridged call found for extension');
+        [$device, $caller] = self::findTwoPartyBridge($extension, $lines, $callId);
+        if ($device === null || $caller === null || !preg_match(self::SAFE_CHANNEL_REGEX, $caller)) {
+            throw new InvalidArgumentException('No active two-party bridged call found for extension');
+        }
+        // Prevent external trunk-to-PSTN call-through toll fraud via blind transfer.
+        if (!$isInternal && !self::isInternalChannel($caller)) {
+            throw new InvalidArgumentException('Cannot transfer an external trunk caller to an external destination');
         }
         $ok = redirectAgentCaller(
             $caller,
@@ -342,6 +495,9 @@ final class PbxMcpCallControl
         );
         if (!$ok) {
             throw new InvalidArgumentException('Failed to transfer active call');
+        }
+        if (self::$channelLinesProvider === null) {
+            CcAsteriskSnapshot::invalidate();
         }
         $displayTarget = $isInternal ? $target : self::maskExternalNumber($target);
         self::audit($extension, "MCP call_transfer from {$extension} to {$displayTarget}", $actorUserId, $callerIdentity);
@@ -354,32 +510,25 @@ final class PbxMcpCallControl
     }
 
     /** @return array<string, mixed> */
-    private static function park(string $extension, ?int $actorUserId, string $callerIdentity): array
+    private static function park(string $extension, ?int $actorUserId, string $callerIdentity, ?string $callId = null): array
     {
         if (empty(ParkingService::getConfig()['is_active'])) {
             throw new InvalidArgumentException('Call parking is disabled on this PBX');
         }
-        $lines = self::channelLines();
-        $devicePattern = '#^PJSIP/' . preg_quote($extension, '#') . '-(sip|webrtc|mob-webrtc)-#';
-        $device = null;
-        $caller = null;
-        foreach (findAgentChannels($extension, $lines) as $candidate) {
-            if (!preg_match($devicePattern, $candidate) || !preg_match(self::SAFE_CHANNEL_REGEX, $candidate)) {
-                continue;
-            }
-            $bridged = findCallerChannelForAgent($extension, $lines, $candidate);
-            if ($bridged !== null && preg_match(self::SAFE_CHANNEL_REGEX, $bridged)) {
-                $device = $candidate;
-                $caller = $bridged;
-                break;
-            }
+        if (self::$channelLinesProvider === null) {
+            CcAsteriskSnapshot::invalidate();
         }
+        $lines = self::channelLines();
+        [$device, $caller] = self::findTwoPartyBridge($extension, $lines, $callId);
         if ($device === null || $caller === null) {
             throw new InvalidArgumentException('No parkable two-party call found for extension');
         }
         $res = self::ami("Action: Park\r\nChannel: {$caller}\r\nAnnounceChannel: {$device}\r\nTimeoutChannel: {$device}\r\nParkinglot: default\r\n\r\n");
         if (!$res || !str_contains($res, 'Response: Success')) {
             throw new InvalidArgumentException('Failed to park active call');
+        }
+        if (self::$channelLinesProvider === null) {
+            CcAsteriskSnapshot::invalidate();
         }
         $slot = null;
         for ($attempt = 0; $attempt < 3; $attempt++) {
@@ -401,12 +550,30 @@ final class PbxMcpCallControl
     }
 
     /** @return array<string, mixed> */
-    private static function hangup(string $extension, ?int $actorUserId, string $callerIdentity): array
+    private static function hangup(string $extension, ?int $actorUserId, string $callerIdentity, ?string $callId = null): array
     {
+        if (self::$channelLinesProvider === null) {
+            CcAsteriskSnapshot::invalidate();
+        }
+        $lines = self::channelLines();
         $channels = array_values(array_filter(
-            findAgentChannels($extension, self::channelLines()),
+            findAgentChannels($extension, $lines),
             static fn(string $ch): bool => preg_match(self::SAFE_CHANNEL_REGEX, $ch) === 1
         ));
+        if ($callId !== null) {
+            $byChannel = [];
+            foreach ($lines as $line) {
+                $cols = self::parseConciseLine($line);
+                if ($cols !== null) {
+                    $byChannel[$cols[0]] = $cols;
+                }
+            }
+            $channels = array_values(array_filter($channels, static function (string $ch) use ($byChannel, $callId): bool {
+                $cols = $byChannel[$ch] ?? null;
+                $unique = ($cols !== null && trim($cols[13]) !== '') ? trim($cols[13]) : $ch;
+                return hash_equals($callId, self::opaqueCallId($unique));
+            }));
+        }
         if ($channels === []) {
             return [
                 'status' => 'no_active_call',
@@ -424,12 +591,88 @@ final class PbxMcpCallControl
         if ($hungUp === 0) {
             throw new InvalidArgumentException('Failed to hang up active call');
         }
+        if (self::$channelLinesProvider === null) {
+            CcAsteriskSnapshot::invalidate();
+        }
         self::audit($extension, "MCP call_hangup on {$extension}", $actorUserId, $callerIdentity);
         return [
             'status' => 'hung_up',
             'extension' => $extension,
             'hung_up_channels' => $hungUp,
         ];
+    }
+
+    /**
+     * Find a strict two-party bridged `(deviceChannel, callerChannel)` pair for `$extension`.
+     * Enforces `$agentChannel !== null` in `findCallerChannelForAgent` so multi-party / conference
+     * bridges are rejected cleanly, and optionally narrows to a specific `call_id`.
+     *
+     * @param list<string> $lines
+     * @return array{0: ?string, 1: ?string}
+     */
+    private static function findTwoPartyBridge(string $extension, array $lines, ?string $callId): array
+    {
+        $byChannel = [];
+        foreach ($lines as $line) {
+            $cols = self::parseConciseLine($line);
+            if ($cols !== null) {
+                $byChannel[$cols[0]] = $cols;
+            }
+        }
+        $devicePattern = '#^PJSIP/' . preg_quote($extension, '#') . '-(sip|webrtc|mob-webrtc)-#';
+        foreach (findAgentChannels($extension, $lines) as $candidate) {
+            if (!preg_match($devicePattern, $candidate) || !preg_match(self::SAFE_CHANNEL_REGEX, $candidate)) {
+                continue;
+            }
+            if ($callId !== null) {
+                $cols = $byChannel[$candidate] ?? null;
+                $unique = ($cols !== null && trim($cols[13]) !== '') ? trim($cols[13]) : $candidate;
+                if (!hash_equals($callId, self::opaqueCallId($unique))) {
+                    continue;
+                }
+            }
+            $bridged = findCallerChannelForAgent($extension, $lines, $candidate);
+            if ($bridged !== null && preg_match(self::SAFE_CHANNEL_REGEX, $bridged)) {
+                return [$candidate, $bridged];
+            }
+        }
+        return [null, null];
+    }
+
+    /**
+     * Parse an Asterisk `core show channels concise` `!`-delimited line safely even if
+     * an attacker puts `!` inside SIP CallerID (col 7), by anchoring the trailing 3 fixed
+     * fields (duration, bridge_id, uniqueid) from the right.
+     *
+     * @return list<string>|null
+     */
+    private static function parseConciseLine(string $line): ?array
+    {
+        $cols = explode('!', $line);
+        $n = count($cols);
+        if ($n < 14 || $cols[0] === '') {
+            return null;
+        }
+        if ($n === 14) {
+            return $cols;
+        }
+        // Reassemble overflow inside CallerID/account fields while preserving fixed indices 0..6 and 11..13.
+        $head = array_slice($cols, 0, 7);
+        $tail = array_slice($cols, $n - 6); // cols 8..13
+        $cid = implode('!', array_slice($cols, 7, $n - 13));
+        return array_merge($head, [$cid], $tail);
+    }
+
+    private static function opaqueCallId(string $unique): string
+    {
+        $secret = '';
+        if (function_exists('portalEnv')) {
+            $secret = (string) (portalEnv('APP_KEY', '') ?: portalEnv('JWT_SECRET', '') ?: portalEnv('CHAT_JWT_SECRET', ''));
+        }
+        if ($secret === '' && defined('DB_PASS')) {
+            $secret = (string) constant('DB_PASS');
+        }
+        return substr(hash_hmac('sha256', 'mcp-call:' . $unique, $secret !== '' ? $secret : __FILE__), 0, 12);
     }
 
     /** @return array{0: array<string, true>, 1: array<string, true>} */
@@ -482,23 +725,25 @@ final class PbxMcpCallControl
                 && isset($activeExtensions[$m[1]])) {
                 return ['internal', $m[1]];
             }
+            $isTrunkChannel = str_starts_with($peerChannel, 'PJSIP/') && !self::isInternalChannel($peerChannel);
             $peerCols = $byChannel[$peerChannel] ?? [];
             $cid = trim((string) ($peerCols[7] ?? ''));
             $digits = preg_replace('/[^0-9]/', '', $cid) ?? '';
             if ($digits !== '') {
-                if (preg_match('/' . self::EXTENSION_PATTERN . '/D', $digits) === 1 && isset($internalNumbers[$digits])) {
+                // Never trust spoofable CallerID digits on an external SIP trunk channel as "internal".
+                if (!$isTrunkChannel && preg_match('/' . self::EXTENSION_PATTERN . '/D', $digits) === 1 && isset($internalNumbers[$digits])) {
                     return ['internal', $digits];
                 }
                 return ['external', self::maskExternalNumber($digits)];
             }
             $peerExten = preg_replace('/[^0-9]/', '', trim((string) ($peerCols[2] ?? ''))) ?? '';
             if ($peerExten !== '' && $peerExten !== $ownExt) {
-                if (isset($internalNumbers[$peerExten])) {
+                if (!$isTrunkChannel && isset($internalNumbers[$peerExten])) {
                     return ['internal', $peerExten];
                 }
                 return ['external', self::maskExternalNumber($peerExten)];
             }
-            return ['unknown', null];
+            return $isTrunkChannel ? ['external', '***'] : ['unknown', null];
         }
 
         foreach ([trim((string) ($ownCols[2] ?? '')), trim((string) ($ownCols[7] ?? ''))] as $candidate) {

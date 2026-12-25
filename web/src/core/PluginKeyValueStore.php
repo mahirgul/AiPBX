@@ -114,23 +114,30 @@ final class PluginKeyValueStore
         );
         $stmt->execute([$slug, $col, $key, $json]);
 
-        // Cap collection size at 500 items per (plugin_slug, collection)
+        // Cap collection size at 500 items per (plugin_slug, collection) with deterministic tie-breaker.
         $cutoffStmt = $db->prepare(
-            "SELECT updated_at FROM sys_plugin_kv
+            "SELECT updated_at, item_key FROM sys_plugin_kv
              WHERE plugin_slug = ? AND collection = ?
-             ORDER BY updated_at DESC
+             ORDER BY updated_at DESC, item_key DESC
              LIMIT 1 OFFSET 500"
         );
         $cutoffStmt->execute([$slug, $col]);
-        $cutoff = $cutoffStmt->fetchColumn();
-        if ($cutoff !== false && $cutoff !== null) {
+        $cutoffRow = $cutoffStmt->fetch(\PDO::FETCH_ASSOC);
+        if (is_array($cutoffRow) && isset($cutoffRow['updated_at'], $cutoffRow['item_key'])) {
             $pruneStmt = $db->prepare(
                 "DELETE FROM sys_plugin_kv
-                 WHERE plugin_slug = ? AND collection = ? AND updated_at <= ?
-                 ORDER BY updated_at ASC
+                 WHERE plugin_slug = ? AND collection = ?
+                   AND (updated_at < ? OR (updated_at = ? AND item_key <= ?))
+                 ORDER BY updated_at ASC, item_key ASC
                  LIMIT 100"
             );
-            $pruneStmt->execute([$slug, $col, (string)$cutoff]);
+            $pruneStmt->execute([
+                $slug,
+                $col,
+                (string)$cutoffRow['updated_at'],
+                (string)$cutoffRow['updated_at'],
+                (string)$cutoffRow['item_key'],
+            ]);
         }
     }
 

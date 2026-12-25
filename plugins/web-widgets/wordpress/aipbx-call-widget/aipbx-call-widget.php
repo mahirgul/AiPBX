@@ -16,21 +16,38 @@ if (!defined('ABSPATH')) {
 }
 
 const AIPBX_CW_OPTION = 'aipbx_call_widget';
+const AIPBX_CW_TOKEN_OPTION = 'aipbx_call_widget_token';
 
 /**
- * The stored settings: the PBX address, the widget id, optional API token, and where it shows.
+ * The stored settings: the PBX address, the widget id, and where it shows.
+ * The optional API key is stored in a separate non-autoloaded option so it is
+ * never loaded into memory on public front-end page loads.
  *
  * @return array{base: string, widget: string, api_token: string, everywhere: bool}
  */
-function aipbx_cw_settings()
+function aipbx_cw_settings($includeToken = false)
 {
     $o = get_option(AIPBX_CW_OPTION, []);
+    $token = '';
+    if ($includeToken) {
+        $stored = get_option(AIPBX_CW_TOKEN_OPTION, '');
+        if (is_string($stored) && $stored !== '') {
+            $token = $stored;
+        } elseif (!empty($o['api_token']) && is_string($o['api_token'])) {
+            $token = $o['api_token'];
+        }
+    }
     return [
         'base'       => isset($o['base']) ? (string) $o['base'] : '',
         'widget'     => isset($o['widget']) ? (string) $o['widget'] : '',
-        'api_token'  => isset($o['api_token']) ? (string) $o['api_token'] : '',
+        'api_token'  => $token,
         'everywhere' => !isset($o['everywhere']) || !empty($o['everywhere']),
     ];
+}
+
+function aipbx_cw_valid_token($token)
+{
+    return is_string($token) && preg_match('/^apbx_[A-Za-z0-9_-]{20,80}$/D', $token) === 1;
 }
 
 /**
@@ -57,12 +74,17 @@ function aipbx_cw_parse_embed($code)
  */
 function aipbx_cw_fetch_remote_widgets($base, $apiToken)
 {
-    if ($base === '' || $apiToken === '' || !function_exists('wp_remote_get')) {
+    if ($base === '' || !aipbx_cw_valid_token($apiToken) || !function_exists('wp_safe_remote_get')) {
         return [];
     }
-    $res = wp_remote_get(rtrim($base, '/') . '/api/v1/web-widgets', [
-        'timeout' => 5,
-        'headers' => [
+    if (!preg_match('#^https://[A-Za-z0-9.-]+(?::\d+)?$#D', $base)) {
+        return [];
+    }
+    $res = wp_safe_remote_get(rtrim($base, '/') . '/api/v1/web-widgets', [
+        'timeout'     => 5,
+        'redirection' => 0,
+        'sslverify'   => true,
+        'headers'     => [
             'Authorization' => 'Bearer ' . $apiToken,
             'Accept'        => 'application/json',
         ],
@@ -95,23 +117,32 @@ function aipbx_cw_sanitize($input)
     if (is_array($input) && !isset($input['embed']) && isset($input['base'], $input['widget'])) {
         $base = (string) $input['base'];
         $widget = (string) $input['widget'];
-        $apiToken = isset($input['api_token']) ? trim((string) $input['api_token']) : '';
         $everywhere = !empty($input['everywhere']);
         if ($base !== '' && $widget !== ''
-            && preg_match('#^https://[A-Za-z0-9.-]+(?::\d+)?$#', $base)
-            && preg_match('#^w_[a-z0-9]{8,20}$#', $widget)) {
-            return ['base' => $base, 'widget' => $widget, 'api_token' => $apiToken, 'everywhere' => $everywhere];
+            && preg_match('#^https://[A-Za-z0-9.-]+(?::\d+)?$#D', $base)
+            && preg_match('#^w_[a-z0-9]{8,20}$#D', $widget)) {
+            return ['base' => $base, 'widget' => $widget, 'everywhere' => $everywhere];
         }
-        return ['base' => $base, 'widget' => '', 'api_token' => $apiToken, 'everywhere' => $everywhere];
+        return ['base' => $base, 'widget' => '', 'everywhere' => $everywhere];
     }
-    $old = aipbx_cw_settings();
+    $old = aipbx_cw_settings(true);
     $clearToken = !empty($input['clear_api_token']);
     $submittedToken = isset($input['api_token']) ? trim((string) wp_unslash($input['api_token'])) : '';
-    $apiToken = $clearToken ? '' : ($submittedToken !== '' ? $submittedToken : $old['api_token']);
+    if ($clearToken) {
+        delete_option(AIPBX_CW_TOKEN_OPTION);
+    } elseif ($submittedToken !== '') {
+        if (aipbx_cw_valid_token($submittedToken)) {
+            update_option(AIPBX_CW_TOKEN_OPTION, $submittedToken, false);
+        } else {
+            add_settings_error(AIPBX_CW_OPTION, 'api_token', __('Invalid AiPBX API key format.', 'aipbx-call-widget'));
+        }
+    } elseif ($old['api_token'] !== '' && get_option(AIPBX_CW_TOKEN_OPTION, '') === '' && aipbx_cw_valid_token($old['api_token'])) {
+        // Migrate legacy autoloaded token into the non-autoloaded option.
+        update_option(AIPBX_CW_TOKEN_OPTION, $old['api_token'], false);
+    }
     $out = [
         'base'       => $old['base'],
         'widget'     => $old['widget'],
-        'api_token'  => $apiToken,
         'everywhere' => !empty($input['everywhere']),
     ];
 
@@ -178,7 +209,7 @@ function aipbx_cw_settings_page()
     if (!current_user_can('manage_options')) {
         return;
     }
-    $s = aipbx_cw_settings();
+    $s = aipbx_cw_settings(true);
     $remoteWidgets = aipbx_cw_fetch_remote_widgets($s['base'], $s['api_token']);
     ?>
     <div class="wrap">

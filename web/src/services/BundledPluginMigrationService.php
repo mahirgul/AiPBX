@@ -21,12 +21,10 @@ final class BundledPluginMigrationService
             $manifestPath = $target . '/plugin.json';
             $manifest = is_file($manifestPath) ? json_decode((string) file_get_contents($manifestPath), true) : null;
             if (is_array($manifest) && ($manifest['type'] ?? '') === 'community') {
-                try {
-                    self::removeTree($target);
-                } catch (\Throwable $e) {
-                }
+                self::removeTree($target);
             }
         }
+        $db->prepare("UPDATE sys_api_tokens SET is_active = 0 WHERE plugin_slug = 'ai-voicemail'")->execute();
         $q = $db->prepare("SELECT source FROM sys_plugins WHERE slug = 'ai-voicemail'");
         $q->execute();
         if ($q->fetchColumn() !== 'custom') {

@@ -43,8 +43,13 @@ final class PbxMcpAccess
         if ($inherits) {
             return $base;
         }
+        // Exclude OAuth-only read tools (call_history, recording_search) from API-key tool scopes.
+        $apiKeyQueryTools = array_values(array_filter(
+            array_keys(PbxMcpQueries::TOOLS),
+            static fn(string $t): bool => PbxMcpOAuth::toolScope($t) === null
+        ));
         $allowed = array_fill_keys(
-            $allowCallControl ? self::allToolNames() : array_keys(PbxMcpQueries::TOOLS),
+            $allowCallControl ? array_merge($apiKeyQueryTools, array_keys(PbxMcpCallControl::TOOLS)) : $apiKeyQueryTools,
             true
         );
         $tools = array_intersect_key($allowed, array_fill_keys(array_filter($submitted, 'is_string'), true));

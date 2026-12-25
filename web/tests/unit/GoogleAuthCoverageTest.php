@@ -15,6 +15,7 @@ final class GoogleAuthCoverageTest extends TestCase
     private string $resetEmail = 'zz_cov_g_reset_7903@example.com';
     /** @var array<string, string|null> */
     private array $origSettings = [];
+    private ?int $prevGooglePluginEnabled = null;
 
     protected function setUp(): void
     {
@@ -25,6 +26,12 @@ final class GoogleAuthCoverageTest extends TestCase
 
         // Save original system settings
         $db = getDB();
+        $prevPlugin = $db->query("SELECT enabled FROM sys_plugins WHERE slug = 'google-auth'")->fetchColumn();
+        $this->prevGooglePluginEnabled = $prevPlugin === false ? null : (int) $prevPlugin;
+        $db->exec("INSERT INTO sys_plugins (slug, name, version, source, enabled) VALUES ('google-auth', 'Google Sign-In', '1.1.0', 'official', 1) ON DUPLICATE KEY UPDATE enabled = 1");
+        if (class_exists('PluginManager', false)) {
+            PluginManager::resetCache();
+        }
         $keys = ['google_oauth_enabled', 'google_client_id', 'google_client_secret', 'google_redirect_uri'];
         foreach ($keys as $k) {
             $stmt = $db->prepare('SELECT setting_value FROM sys_settings WHERE setting_key = ?');
@@ -67,6 +74,14 @@ final class GoogleAuthCoverageTest extends TestCase
             } else {
                 $db->prepare('INSERT INTO sys_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)')->execute([$k, $val]);
             }
+        }
+        if ($this->prevGooglePluginEnabled === null) {
+            $db->exec("DELETE FROM sys_plugins WHERE slug = 'google-auth'");
+        } else {
+            $db->prepare("UPDATE sys_plugins SET enabled = ? WHERE slug = 'google-auth'")->execute([$this->prevGooglePluginEnabled]);
+        }
+        if (class_exists('PluginManager', false)) {
+            PluginManager::resetCache();
         }
 
         $_SESSION = [];

@@ -3,8 +3,7 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/helpers.php';
-require_once dirname(__DIR__) . '/secret_box.php';
-require_once dirname(__DIR__) . '/services/ApiTokenService.php';
+require_once __DIR__ . '/PluginTokenStore.php';
 require_once __DIR__ . '/PluginSocketClient.php';
 require_once __DIR__ . '/PluginServiceBridge.php';
 require_once __DIR__ . '/PluginKeyValueStore.php';
@@ -61,7 +60,15 @@ final class PluginManager
         if ($envDir !== '') {
             return rtrim($envDir, '/');
         }
-        return is_dir('/var/lib/aipbx') ? '/var/lib/aipbx/plugins' : sys_get_temp_dir() . '/aipbx_plugins';
+        if (is_dir('/var/lib/aipbx')) {
+            return '/var/lib/aipbx/plugins';
+        }
+        // Only fall back to /tmp in isolated unit-test environments; never use a predictable
+        // world-writable /tmp plugin directory in production web requests.
+        if (getenv('DB_NAME') === 'asterisk_test') {
+            return sys_get_temp_dir() . '/aipbx_plugins';
+        }
+        return '/var/lib/aipbx/plugins';
     }
 
     /** @var array<string, ?string> userPageDir() answers of this request */
@@ -118,10 +125,14 @@ final class PluginManager
         ];
 
         foreach ($sources as $sourceType => $baseDir) {
-            if (!is_dir($baseDir)) {
+            if (!is_dir($baseDir) || is_link($baseDir)) {
                 continue;
             }
             foreach (glob($baseDir . '/*/plugin.json') ?: [] as $manifestFile) {
+                $pluginDir = dirname($manifestFile);
+                if (is_link($pluginDir) || is_link($manifestFile)) {
+                    continue;
+                }
                 $raw = @file_get_contents($manifestFile);
                 if (!is_string($raw) || $raw === '') {
                     continue;
@@ -130,15 +141,20 @@ final class PluginManager
                 if (!is_array($manifest)) {
                     continue;
                 }
-                $slug = (string)($manifest['slug'] ?? basename(dirname($manifestFile)));
-                if (!preg_match('/^[a-z0-9][a-z0-9-]{1,48}$/', $slug)) {
+                $dirSlug = basename($pluginDir);
+                $slug = (string)($manifest['slug'] ?? $dirSlug);
+                if ($slug !== $dirSlug || !preg_match('/^[a-z0-9][a-z0-9-]{1,47}$/D', $slug)) {
+                    continue;
+                }
+                // Never allow a custom plugin directory to shadow an official bundled plugin.
+                if ($sourceType === 'custom' && isset(self::$manifestCache[$slug])) {
                     continue;
                 }
                 $manifest['slug'] = $slug;
                 $manifest['source'] = $sourceType;
-                $manifest['dir'] = dirname($manifestFile);
-                if (function_exists('registerPluginLangDir') && is_dir($manifest['dir'] . '/lang')) {
-                    registerPluginLangDir($slug, $manifest['dir'] . '/lang');
+                $manifest['dir'] = $pluginDir;
+                if (function_exists('registerPluginLangDir') && is_dir($pluginDir . '/lang')) {
+                    registerPluginLangDir($slug, $pluginDir . '/lang');
                 }
                 self::$manifestCache[$slug] = $manifest;
             }
@@ -260,24 +276,29 @@ final class PluginManager
             $icon = self::sanitizeIcon((string)($m['icon'] ?? 'fas fa-puzzle-piece'));
             $iconStyle = self::sanitizeIconStyle((string)($m['icon_style'] ?? ''));
 
-            $hooks = is_array($m['hooks'] ?? null) ? $m['hooks'] : [];
-            $service = self::normalizeServiceConfig($m['service'] ?? null);
-            $adminPageHook = is_array($hooks['admin_page'] ?? null) ? $hooks['admin_page'] : null;
-            $settingsUrl = null;
-            if ($adminPageHook) {
-                $settingsUrl = !empty($adminPageHook['route'])
-                    ? (string)$adminPageHook['route']
-                    : '/plugins/' . $slug;
-            } elseif (!empty($m['settings_schema']) || $service !== null) {
-                $settingsUrl = '/plugins/' . $slug;
-            }
-
             // "Official" comes from where the plugin is installed, never from
             // its own manifest: an uploaded .zip could claim "type": "official"
             // and get the badge. A bundled plugin may still mark itself community.
             $source = (string)($m['source'] ?? $dbRow['source'] ?? 'official');
             $rawType = (string)($m['type'] ?? ($source === 'official' ? 'official' : 'community'));
             $type = ($source === 'official' && $rawType === 'official') ? 'official' : 'community';
+
+            $hooks = is_array($m['hooks'] ?? null) ? $m['hooks'] : [];
+            $service = self::normalizeServiceConfig($m['service'] ?? null);
+            $adminPageHook = is_array($hooks['admin_page'] ?? null) ? $hooks['admin_page'] : null;
+            $settingsUrl = null;
+            if ($adminPageHook) {
+                $rawRoute = is_string($adminPageHook['route'] ?? null) ? trim($adminPageHook['route']) : '';
+                if ($rawRoute !== '' && preg_match('#^/[a-z0-9/_-]{1,120}$#D', $rawRoute) === 1
+                    && !str_contains($rawRoute, '..') && !str_starts_with($rawRoute, '//')
+                    && ($source === 'official' || $rawRoute === '/plugins/' . $slug)) {
+                    $settingsUrl = $rawRoute;
+                } else {
+                    $settingsUrl = '/plugins/' . $slug;
+                }
+            } elseif (!empty($m['settings_schema']) || $service !== null) {
+                $settingsUrl = '/plugins/' . $slug;
+            }
 
             $rawAuthorUrl = trim((string)($m['author_url'] ?? ''));
             $authorUrl = (preg_match('#^https?://#i', $rawAuthorUrl) === 1) ? $rawAuthorUrl : '';
@@ -334,6 +355,24 @@ final class PluginManager
         return isset($installed[$slug]) && !empty($installed[$slug]['enabled']);
     }
 
+    private static function withPluginLock(string $slug, callable $fn): mixed
+    {
+        $customDir = self::customDir();
+        is_dir($customDir) || @mkdir($customDir, 0750, true);
+        $lock = @fopen($customDir . '/.install-' . preg_replace('/[^a-z0-9-]/', '', $slug) . '.lock', 'c');
+        if (is_resource($lock)) {
+            @flock($lock, LOCK_EX);
+        }
+        try {
+            return $fn();
+        } finally {
+            if (is_resource($lock)) {
+                @flock($lock, LOCK_UN);
+                @fclose($lock);
+            }
+        }
+    }
+
     /**
      * Install and enable a plugin from the catalog or custom directory.
      *
@@ -342,78 +381,87 @@ final class PluginManager
     public static function enable(string $slug, string $csrfToken): array
     {
         return PBXHelper::handleAction($csrfToken, function () use ($slug) {
-            $manifests = self::discoverManifests();
-            $m = $manifests[$slug] ?? null;
-            if (!$m) {
-                throw new \Exception(sprintf(t('plugins.err_not_found', 'Plugin "%s" not found in catalog.'), $slug));
-            }
-            if (array_key_exists('service', $m)) {
-                self::validateServiceManifest($m, (string)($m['dir'] ?? ''));
-            }
+            return self::withPluginLock($slug, function () use ($slug): string {
+                self::resetCache();
+                $manifests = self::discoverManifests();
+                $m = $manifests[$slug] ?? null;
+                if (!$m) {
+                    throw new \Exception(sprintf(t('plugins.err_not_found', 'Plugin "%s" not found in catalog.'), $slug));
+                }
+                if (array_key_exists('service', $m)) {
+                    self::validateServiceManifest($m, (string)($m['dir'] ?? ''));
+                }
 
-            $db = getDB();
-            $stmt = $db->prepare(
-                "INSERT INTO sys_plugins (slug, name, version, source, enabled, worker_enabled, config_version, installed_at, updated_at)
-                 VALUES (?, ?, ?, ?, 1, ?, 1, NOW(), NOW())
-                 ON DUPLICATE KEY UPDATE name = VALUES(name), version = VALUES(version), enabled = 1,
-                 worker_enabled = VALUES(worker_enabled), updated_at = NOW()"
-            );
-            $hasWorker = !empty($m['hooks']['worker']) ? 1 : 0;
-            $stmt->execute([
-                $slug,
-                (string)($m['name'] ?? $slug),
-                (string)($m['version'] ?? '1.0.0'),
-                (string)($m['source'] ?? 'official'),
-                $hasWorker,
-            ]);
+                $db = getDB();
+                $stmt = $db->prepare(
+                    "INSERT INTO sys_plugins (slug, name, version, source, enabled, worker_enabled, config_version, installed_at, updated_at)
+                     VALUES (?, ?, ?, ?, 1, ?, 1, NOW(), NOW())
+                     ON DUPLICATE KEY UPDATE name = VALUES(name), version = VALUES(version), enabled = 1,
+                     worker_enabled = VALUES(worker_enabled), updated_at = NOW()"
+                );
+                $hasWorker = !empty($m['hooks']['worker']) ? 1 : 0;
+                $source = (string)($m['source'] ?? 'official');
+                $stmt->execute([
+                    $slug,
+                    (string)($m['name'] ?? $slug),
+                    (string)($m['version'] ?? '1.0.0'),
+                    $source,
+                    $hasWorker,
+                ]);
 
-            // Seed default settings from settings_schema if not already set
-            if (!empty($m['settings_schema']) && is_array($m['settings_schema'])) {
-                foreach ($m['settings_schema'] as $field) {
-                    $k = (string)($field['key'] ?? '');
-                    if ($k === '' || !isset($field['default'])) {
-                        continue;
-                    }
-                    $existing = DBHelper::fetchColumn(
-                        'SELECT setting_value FROM sys_plugin_settings WHERE plugin_slug = ? AND setting_key = ?',
-                        [$slug, $k]
-                    );
-                    if ($existing === false) {
-                        self::setSetting($slug, $k, (string)$field['default'], !empty($field['secret']));
+                // Seed default settings from settings_schema if not already set
+                if (!empty($m['settings_schema']) && is_array($m['settings_schema'])) {
+                    foreach ($m['settings_schema'] as $field) {
+                        $k = (string)($field['key'] ?? '');
+                        if ($k === '' || !isset($field['default'])) {
+                            continue;
+                        }
+                        $existing = DBHelper::fetchColumn(
+                            'SELECT setting_value FROM sys_plugin_settings WHERE plugin_slug = ? AND setting_key = ?',
+                            [$slug, $k]
+                        );
+                        if ($existing === false) {
+                            self::setSetting($slug, $k, (string)$field['default'], !empty($field['secret']));
+                        }
                     }
                 }
-            }
 
-            // Issue scoped loopback API token if the plugin uses a background worker or scopes
-            if ($hasWorker || !empty($m['scopes'])) {
-                $scopes = is_array($m['scopes'] ?? null) ? $m['scopes'] : [];
-                $rawToken = ApiTokenService::issuePluginToken($slug, (string)($m['name'] ?? $slug), $scopes);
-                self::setSetting($slug, '_worker_api_token', $rawToken, true);
-            }
-
-            self::resetCache();
-
-            // Apply plugin database schema (schema.sql -> plg_* tables only)
-            if (!empty($m['dir'])) {
-                self::applyPluginSchema($slug, (string)$m['dir']);
-            }
-
-            if (array_key_exists('service', $m)) {
-                try {
-                    self::runServiceLifecycleCommand($slug, 'enable');
-                } catch (\Throwable $e) {
-                    $db->prepare('UPDATE sys_plugins SET enabled = 0, worker_enabled = 0, updated_at = NOW() WHERE slug = ?')
-                        ->execute([$slug]);
-                    self::resetCache();
-                    throw $e;
+                // Issue scoped loopback API token only when the plugin declares a worker or custom API scopes
+                // (bundled official plugins without a worker don't use _worker_api_token).
+                if ($hasWorker || ($source !== 'official' && !empty($m['scopes']))) {
+                    $scopes = is_array($m['scopes'] ?? null) ? $m['scopes'] : [];
+                    $rawToken = PluginTokenStore::issuePluginToken($slug, (string)($m['name'] ?? $slug), $scopes, $source === 'official');
+                    self::setSetting($slug, '_worker_api_token', $rawToken, true);
                 }
-            }
 
-            // If plugin defines an Asterisk sync_domain hook, mark it pending
-            self::markPluginSyncDomain(is_array($m['hooks'] ?? null) ? $m['hooks'] : [], $slug, "Plugin enabled: {$m['name']}");
+                self::resetCache();
 
-            writeAuditLog('plugins', 'plugin', $slug, "Plugin enabled: {$m['name']} (v{$m['version']})", 'update', $_SESSION['user_id'] ?? null);
-            return sprintf(t('plugins.msg_enabled', 'Plugin "%s" has been installed and enabled.'), (string)($m['name'] ?? $slug));
+                // Apply plugin database schema (schema.sql -> plg_* tables only)
+                if (!empty($m['dir'])) {
+                    self::applyPluginSchema($slug, (string)$m['dir']);
+                }
+
+                if (array_key_exists('service', $m)) {
+                    try {
+                        self::runServiceLifecycleCommand($slug, 'enable');
+                    } catch (\Throwable $e) {
+                        $db->prepare('UPDATE sys_plugins SET enabled = 0, worker_enabled = 0, updated_at = NOW() WHERE slug = ?')
+                            ->execute([$slug]);
+                        self::resetCache();
+                        throw $e;
+                    }
+                }
+
+                if (class_exists('PortalHooks')) {
+                    PortalHooks::emit('plugin.enabled', ['slug' => $slug, 'source' => $source]);
+                }
+
+                // If plugin defines an Asterisk sync_domain hook, mark it pending
+                self::markPluginSyncDomain(is_array($m['hooks'] ?? null) ? $m['hooks'] : [], $slug, "Plugin enabled: {$m['name']}");
+
+                writeAuditLog('plugins', 'plugin', $slug, "Plugin enabled: {$m['name']} (v{$m['version']})", 'update', $_SESSION['user_id'] ?? null);
+                return sprintf(t('plugins.msg_enabled', 'Plugin "%s" has been installed and enabled.'), (string)($m['name'] ?? $slug));
+            });
         });
     }
 
@@ -425,26 +473,29 @@ final class PluginManager
     public static function disable(string $slug, string $csrfToken): array
     {
         return PBXHelper::handleAction($csrfToken, function () use ($slug) {
-            $p = self::getPlugin($slug);
-            if (!$p) {
-                throw new \Exception(t('common.not_found', 'Plugin not found.'));
-            }
+            return self::withPluginLock($slug, function () use ($slug): string {
+                self::resetCache();
+                $p = self::getPlugin($slug);
+                if (!$p) {
+                    throw new \Exception(t('common.not_found', 'Plugin not found.'));
+                }
 
-            getDB()->prepare('UPDATE sys_plugins SET enabled = 0, worker_enabled = 0, updated_at = NOW() WHERE slug = ?')
-                ->execute([$slug]);
-            getDB()->prepare("DELETE FROM sys_plugin_settings WHERE plugin_slug = ? AND setting_key = '_worker_api_token'")
-                ->execute([$slug]);
-            ApiTokenService::revokePluginWorkerTokens($slug);
-            self::cleanupPluginAsteriskConf($slug);
-            if (!empty($p['is_isolated'])) {
-                self::runServiceLifecycleCommand($slug, 'disable');
-            }
-            self::resetCache();
+                getDB()->prepare('UPDATE sys_plugins SET enabled = 0, worker_enabled = 0, updated_at = NOW() WHERE slug = ?')
+                    ->execute([$slug]);
+                getDB()->prepare("DELETE FROM sys_plugin_settings WHERE plugin_slug = ? AND setting_key = '_worker_api_token'")
+                    ->execute([$slug]);
+                PluginTokenStore::revokePluginWorkerTokens($slug);
+                self::cleanupPluginAsteriskConf($slug);
+                if (!empty($p['is_isolated'])) {
+                    self::runServiceLifecycleCommand($slug, 'disable');
+                }
+                self::resetCache();
 
-            self::markPluginSyncDomain(is_array($p['hooks'] ?? null) ? $p['hooks'] : [], $slug, "Plugin disabled: {$p['name']}");
+                self::markPluginSyncDomain(is_array($p['hooks'] ?? null) ? $p['hooks'] : [], $slug, "Plugin disabled: {$p['name']}");
 
-            writeAuditLog('plugins', 'plugin', $slug, "Plugin disabled: {$p['name']}", 'update', $_SESSION['user_id'] ?? null);
-            return sprintf(t('plugins.msg_disabled', 'Plugin "%s" has been disabled.'), $p['name']);
+                writeAuditLog('plugins', 'plugin', $slug, "Plugin disabled: {$p['name']}", 'update', $_SESSION['user_id'] ?? null);
+                return sprintf(t('plugins.msg_disabled', 'Plugin "%s" has been disabled.'), $p['name']);
+            });
         });
     }
 
@@ -458,39 +509,42 @@ final class PluginManager
     public static function uninstall(string $slug, string $csrfToken): array
     {
         return PBXHelper::handleAction($csrfToken, function () use ($slug) {
-            $p = self::getPlugin($slug);
-            if (!$p) {
-                throw new \Exception(t('common.not_found', 'Plugin not found.'));
-            }
-
-            $manifests = self::discoverManifests();
-            $m = $manifests[$slug] ?? [];
-
-            $db = getDB();
-            $db->prepare('DELETE FROM sys_plugins WHERE slug = ?')->execute([$slug]);
-            $db->prepare('DELETE FROM sys_plugin_settings WHERE plugin_slug = ?')->execute([$slug]);
-            self::clearLegacyConfigSettings($m['hooks']['configures'] ?? null);
-            $db->prepare('DELETE FROM sys_plugin_kv WHERE plugin_slug = ?')->execute([$slug]);
-            $db->prepare('DELETE FROM sys_webhook_queue WHERE plugin_slug = ?')->execute([$slug]);
-            ApiTokenService::revokePluginTokens($slug);
-            self::cleanupPluginAsteriskConf($slug);
-            self::dropPluginTables($slug, $m);
-            if (!empty($p['is_isolated']) || array_key_exists('service', $m)) {
-                self::runServiceLifecycleCommand($slug, 'remove');
-            }
-
-            if ($p['source'] === 'custom') {
-                $customPath = self::customDir() . '/' . $slug;
-                if (is_dir($customPath)) {
-                    self::removeDirectoryRecursive($customPath);
+            return self::withPluginLock($slug, function () use ($slug): string {
+                self::resetCache();
+                $p = self::getPlugin($slug);
+                if (!$p) {
+                    throw new \Exception(t('common.not_found', 'Plugin not found.'));
                 }
-            }
 
-            self::resetCache();
-            $hooks = is_array($p['hooks'] ?? null) ? $p['hooks'] : (is_array($m['hooks'] ?? null) ? $m['hooks'] : []);
-            self::markPluginSyncDomain($hooks, $slug, "Plugin uninstalled: {$p['name']}", 'delete');
-            writeAuditLog('plugins', 'plugin', $slug, "Plugin uninstalled: {$p['name']}", 'delete', $_SESSION['user_id'] ?? null);
-            return sprintf(t('plugins.msg_uninstalled', 'Plugin "%s" has been uninstalled.'), $p['name']);
+                $manifests = self::discoverManifests();
+                $m = $manifests[$slug] ?? [];
+
+                $db = getDB();
+                $db->prepare('DELETE FROM sys_plugins WHERE slug = ?')->execute([$slug]);
+                $db->prepare('DELETE FROM sys_plugin_settings WHERE plugin_slug = ?')->execute([$slug]);
+                self::clearLegacyConfigSettings($m['hooks']['configures'] ?? null);
+                $db->prepare('DELETE FROM sys_plugin_kv WHERE plugin_slug = ?')->execute([$slug]);
+                $db->prepare('DELETE FROM sys_webhook_queue WHERE plugin_slug = ?')->execute([$slug]);
+                PluginTokenStore::revokePluginTokens($slug);
+                self::cleanupPluginAsteriskConf($slug);
+                self::dropPluginTables($slug, $m);
+                if (!empty($p['is_isolated']) || array_key_exists('service', $m)) {
+                    self::runServiceLifecycleCommand($slug, 'remove');
+                }
+
+                if ($p['source'] === 'custom') {
+                    $customPath = self::customDir() . '/' . $slug;
+                    if (is_dir($customPath)) {
+                        self::removeDirectoryRecursive($customPath);
+                    }
+                }
+
+                self::resetCache();
+                $hooks = is_array($p['hooks'] ?? null) ? $p['hooks'] : (is_array($m['hooks'] ?? null) ? $m['hooks'] : []);
+                self::markPluginSyncDomain($hooks, $slug, "Plugin uninstalled: {$p['name']}", 'delete');
+                writeAuditLog('plugins', 'plugin', $slug, "Plugin uninstalled: {$p['name']}", 'delete', $_SESSION['user_id'] ?? null);
+                return sprintf(t('plugins.msg_uninstalled', 'Plugin "%s" has been uninstalled.'), $p['name']);
+            });
         });
     }
 
@@ -532,11 +586,10 @@ final class PluginManager
             static function (): void { self::resetCache(); },
             static function (string $slug, string $op): void { self::runServiceLifecycleCommand($slug, $op); },
             static function (string $slug, string $name, array $scopes): string {
-                require_once dirname(__DIR__) . '/services/ApiTokenService.php';
-                return ApiTokenService::issuePluginToken($slug, $name, $scopes);
+                return PluginTokenStore::issuePluginToken($slug, $name, $scopes, false);
             },
             static function (string $syncDomain, string $slug, string $label): void {
-                require_once dirname(__DIR__) . '/asterisk_sync.php';
+                require_once dirname(__DIR__) . '/pending_sync.php';
                 $targetDom = defined('PENDING_SYNC_DOMAIN_MAP') && isset(PENDING_SYNC_DOMAIN_MAP[$syncDomain])
                     ? $syncDomain
                     : 'general_dialplan';
@@ -598,11 +651,29 @@ final class PluginManager
     public static function installFromCatalog(string $slug, string $csrfToken): array
     {
         return PBXHelper::handleAction($csrfToken, static function () use ($slug): string {
-            $entry = self::communityCatalog()[$slug] ?? null;
-            if ($entry === null) {
-                throw new \Exception(t('plugins.err_catalog_missing'));
+            $customDir = self::customDir();
+            is_dir($customDir) || @mkdir($customDir, 0750, true);
+            $lock = @fopen($customDir . '/.catalog-update.lock', 'c');
+            if (is_resource($lock)) {
+                @flock($lock, LOCK_EX);
             }
-            return self::installCatalogEntry($slug, $entry);
+            try {
+                $entry = self::communityCatalog()[$slug] ?? null;
+                if ($entry === null) {
+                    throw new \Exception(t('plugins.err_catalog_missing'));
+                }
+                $existing = self::getPlugin($slug);
+                if ($existing !== null && !empty($existing['installed']) && ($existing['source'] ?? '') === 'custom'
+                    && version_compare((string) $entry['version'], (string) ($existing['version'] ?? '0.0.0'), '<')) {
+                    throw new \Exception('Refusing to downgrade an installed plugin from the catalog.');
+                }
+                return self::installCatalogEntry($slug, $entry);
+            } finally {
+                if (is_resource($lock)) {
+                    @flock($lock, LOCK_UN);
+                    @fclose($lock);
+                }
+            }
         });
     }
 
@@ -621,7 +692,10 @@ final class PluginManager
         }
         is_dir(self::customDir()) || @mkdir(self::customDir(), 0750, true);
         $zipPath = self::customDir() . '/.download-' . bin2hex(random_bytes(8)) . '.zip';
-        file_put_contents($zipPath, $data);
+        if (@file_put_contents($zipPath, $data) !== strlen($data)) {
+            @unlink($zipPath);
+            throw new \RuntimeException('Failed to write downloaded plugin archive.');
+        }
         try {
             return self::installArchive($zipPath, 'installed from the catalog', $slug, (string) $entry['version']);
         } finally {
@@ -868,7 +942,38 @@ final class PluginManager
                 if (!array_key_exists($key, $input)) {
                     continue;
                 }
+                if (is_array($input[$key])) {
+                    throw new \InvalidArgumentException("Invalid value for setting {$key}.");
+                }
                 $rawVal = trim((string)$input[$key]);
+                if (strlen($rawVal) > 65536) {
+                    throw new \InvalidArgumentException("Setting {$key} exceeds maximum allowed length.");
+                }
+                if ($type === 'select' && is_array($field['options'] ?? null) && $field['options'] !== []) {
+                    $allowedOpts = [];
+                    foreach ($field['options'] as $optKey => $optVal) {
+                        if (is_array($optVal) && array_key_exists('value', $optVal)) {
+                            $allowedOpts[] = (string)$optVal['value'];
+                        } elseif (is_string($optKey)) {
+                            $allowedOpts[] = $optKey;
+                        } else {
+                            $allowedOpts[] = (string)$optVal;
+                        }
+                    }
+                    if ($rawVal !== '' && !in_array($rawVal, $allowedOpts, true)) {
+                        throw new \InvalidArgumentException("Invalid option for setting {$key}.");
+                    }
+                } elseif ($type === 'number' && $rawVal !== '') {
+                    if (!is_numeric($rawVal)) {
+                        throw new \InvalidArgumentException("Setting {$key} must be numeric.");
+                    }
+                    if (isset($field['min']) && is_numeric($field['min']) && (float)$rawVal < (float)$field['min']) {
+                        throw new \InvalidArgumentException("Setting {$key} is below the minimum value.");
+                    }
+                    if (isset($field['max']) && is_numeric($field['max']) && (float)$rawVal > (float)$field['max']) {
+                        throw new \InvalidArgumentException("Setting {$key} exceeds the maximum value.");
+                    }
+                }
                 if ($isSecret && $rawVal === '') {
                     // Empty password/secret field on form submit preserves existing secret unless clear_secret is requested
                     if (!empty($input['clear_' . $key])) {
@@ -927,7 +1032,7 @@ final class PluginManager
             return;
         }
         try {
-            require_once dirname(__DIR__) . '/asterisk_sync.php';
+            require_once dirname(__DIR__) . '/pending_sync.php';
             $dom = (string) $hooks['sync_domain'];
             $targetDom = defined('PENDING_SYNC_DOMAIN_MAP') && isset(PENDING_SYNC_DOMAIN_MAP[$dom])
                 ? $dom
@@ -1108,7 +1213,6 @@ final class PluginManager
      */
     public static function syncAllEnabledPlugins(): void
     {
-        require_once dirname(__DIR__) . '/asterisk_sync.php';
         $manifests = self::discoverManifests();
         foreach (self::allPlugins() as $p) {
             if (!$p['enabled']) {
@@ -1161,7 +1265,7 @@ final class PluginManager
                     ->execute([$slug]);
                 getDB()->prepare("DELETE FROM sys_plugin_settings WHERE plugin_slug = ? AND setting_key = '_worker_api_token'")
                     ->execute([$slug]);
-                ApiTokenService::revokePluginWorkerTokens($slug);
+                PluginTokenStore::revokePluginWorkerTokens($slug);
                 self::cleanupPluginAsteriskConf($slug);
                 $m = self::discoverManifests()[$slug] ?? null;
                 if ($m && array_key_exists('service', $m)) {
@@ -1192,11 +1296,19 @@ final class PluginManager
         $manifests = self::discoverManifests();
         $m = $manifests[$slug] ?? null;
         if ($oauthMetadata) {
-            $subPath = $m['hooks']['oauth_resource_metadata'] ?? '';
-            if (!is_string($subPath) || $subPath === '') {
+            $metaSubPath = $m['hooks']['oauth_resource_metadata'] ?? '';
+            if (!is_string($metaSubPath) || $metaSubPath === '') {
                 http_response_code(404);
                 return;
             }
+            $subPath = '__oauth_metadata__';
+        } elseif ($subPath === '__oauth_metadata__'
+            || (is_string($m['hooks']['oauth_resource_metadata'] ?? null)
+                && $m['hooks']['oauth_resource_metadata'] !== ''
+                && $subPath === $m['hooks']['oauth_resource_metadata'])) {
+            // Serve RFC 9728 metadata strictly via /.well-known/oauth-protected-resource/...
+            http_response_code(404);
+            return;
         }
         $handlerFile = ($m && !empty($m['dir'])) ? $m['dir'] . '/public/handler.php' : '';
         $svc = ($m !== null) ? self::normalizeServiceConfig($m['service'] ?? null) : null;
@@ -1643,6 +1755,9 @@ final class PluginManager
             if (!$p || empty($p['service'])) {
                 throw new \Exception(t('plugins.err_not_isolated', 'Plugin does not run an isolated systemd service.'));
             }
+            if (empty($p['installed']) || empty($p['enabled'])) {
+                throw new \Exception(t('plugins.err_service_disabled', 'Enable the plugin before restarting its service.'));
+            }
             PluginServiceBridge::runServiceLifecycleCommand($slug, 'restart');
             writeAuditLog('plugins', 'plugin_service', $slug, "Isolated plugin service restarted: {$p['name']}", 'update', $_SESSION['user_id'] ?? null);
             return sprintf(t('plugins.msg_service_restarted', 'Service for "%s" restarted.'), (string)$p['name']);
@@ -1664,7 +1779,8 @@ final class PluginManager
                 self::recordPluginSuccess($slug);
             },
             static function (\Throwable $e) use ($slug): void {
-                self::recordPluginError($slug, 'public_endpoint', $e);
+                // Do not let unauthenticated external proxy timeouts trip the permanent Safe-Mode kill switch.
+                error_log("Plugin public proxy error ({$slug}): " . $e->getMessage());
             }
         );
     }

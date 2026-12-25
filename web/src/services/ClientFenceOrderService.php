@@ -242,6 +242,9 @@ final class ClientFenceOrderService
             if ($mapping['state'] !== 'active' || !$account['is_active']) {
                 throw new DomainException('This SIP service is not active.', 409);
             }
+            // Revoke prior unused QR pairing tokens for this account before issuing a fresh link.
+            getDB()->prepare('DELETE FROM sys_user_qr_tokens WHERE user_id = ? AND used_at IS NULL')
+                ->execute([(int) $account['id']]);
             $pairing = MobilePairingService::issueForUserId((int) $account['id']);
             if (!$pairing['success']) {
                 throw new DomainException((string) ($pairing['error'] ?? 'Mobile pairing is unavailable.'), $pairing['status']);

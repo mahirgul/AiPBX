@@ -77,27 +77,66 @@ final class PbxMcpOAuth
 
     public static function authenticate(string $token, array $config): array
     {
-        $slot = self::acquireIntrospectionSlot();
-        try {
-            $claims = self::introspect($token, $config);
-        } finally {
-            fclose($slot);
+        $clientIp = function_exists('getClientIP') ? getClientIP() : 'unknown';
+        $cacheKey = self::tokenCacheKey($token, $config['issuer']);
+        $cached = self::readTokenCache($cacheKey);
+        if ($cached !== null) {
+            if (($cached['active'] ?? false) !== true) {
+                ApiRequestContext::rateLimitClient('mcp-oauth-fail:' . $clientIp, 15, false, 'mcp_ip');
+                self::challenge(401, 'invalid_token');
+            }
+            $claims = is_array($cached['claims'] ?? null) ? $cached['claims'] : [];
+        } else {
+            // Limit per-IP in-flight introspection so one abusive IP cannot starve all global slots.
+            $ipSlot = self::acquirePerIpIntrospectionSlot($clientIp);
+            try {
+                $slot = self::acquireIntrospectionSlot();
+                try {
+                    $claims = self::introspect($token, $config);
+                } finally {
+                    fclose($slot);
+                }
+            } finally {
+                fclose($ipSlot);
+            }
         }
-        $principal = self::principal($claims, $config, time());
+        $now = time();
+        $principal = self::principal($claims, $config, $now);
         if ($principal === null) {
+            self::writeTokenCache($cacheKey, ['active' => false], 20);
+            ApiRequestContext::rateLimitClient('mcp-oauth-fail:' . $clientIp, 15, false, 'mcp_ip');
             self::challenge(401, 'invalid_token');
         }
-        ApiRequestContext::rateLimitClient('mcp-oauth-user:' . $principal['user_id'], 120, true, 'oauth');
+        if ($cached === null) {
+            $ttl = max(5, min(30, ((int) ($claims['exp'] ?? ($now + 30))) - $now));
+            self::writeTokenCache($cacheKey, ['active' => true, 'claims' => $claims], $ttl);
+        }
+        ApiRequestContext::rateLimitClient('mcp-oauth-user:' . $principal['user_id'], 100, true, 'oauth');
         if (!$principal['read'] || !self::isActiveAdmin($principal['user_id'])) {
             self::challenge(403, 'insufficient_scope');
         }
         return $principal;
     }
 
+    private static function acquirePerIpIntrospectionSlot(string $clientIp)
+    {
+        $dir = ApiRequestContext::rateLimitDirectory();
+        $bucket = substr(hash('sha256', 'mcp-ip-slot:' . $clientIp), 0, 16);
+        $fp = @fopen($dir . '/mcp-introspect-ip-' . $bucket . '.lock', 'c');
+        if ($fp !== false && flock($fp, LOCK_EX | LOCK_NB)) {
+            return $fp;
+        }
+        if ($fp !== false) {
+            fclose($fp);
+        }
+        header('Retry-After: 1');
+        ApiResponse::error('OAUTH_BUSY', 'MCP authorization is busy. Retry shortly.', 503);
+    }
+
     private static function acquireIntrospectionSlot()
     {
         $dir = ApiRequestContext::rateLimitDirectory();
-        for ($i = 0; $i < 4; $i++) {
+        for ($i = 0; $i < 8; $i++) {
             $fp = @fopen($dir . '/mcp-introspection-' . $i . '.lock', 'c');
             if ($fp !== false) {
                 if (flock($fp, LOCK_EX | LOCK_NB)) {
@@ -110,8 +149,58 @@ final class PbxMcpOAuth
         ApiResponse::error('OAUTH_BUSY', 'MCP authorization is busy. Retry shortly.', 503);
     }
 
+    private static function tokenCacheKey(string $token, string $issuer): string
+    {
+        $secret = (string) (portalEnv('APP_KEY', '') ?: portalEnv('JWT_SECRET', '') ?: portalEnv('CHAT_JWT_SECRET', '') ?: (defined('DB_PASS') ? constant('DB_PASS') : __FILE__));
+        return hash_hmac('sha256', $issuer . "\0" . $token, $secret);
+    }
+
+    /** @return array<string, mixed>|null */
+    private static function readTokenCache(string $key): ?array
+    {
+        $path = ApiRequestContext::rateLimitDirectory() . '/mcp-tok-' . substr($key, 0, 24) . '.json';
+        if (is_link($path) || !is_file($path)) {
+            return null;
+        }
+        $raw = @file_get_contents($path, false, null, 0, 16384);
+        $data = is_string($raw) ? json_decode($raw, true) : null;
+        if (!is_array($data) || ($data['key'] ?? '') !== $key || !is_int($data['expires'] ?? null) || $data['expires'] <= time()) {
+            return null;
+        }
+        return $data;
+    }
+
+    /** @param array<string, mixed> $entry */
+    private static function writeTokenCache(string $key, array $entry, int $ttl): void
+    {
+        $dir = ApiRequestContext::rateLimitDirectory();
+        $path = $dir . '/mcp-tok-' . substr($key, 0, 24) . '.json';
+        if (is_link($path)) {
+            return;
+        }
+        $payload = json_encode($entry + ['key' => $key, 'expires' => time() + max(1, $ttl)], JSON_UNESCAPED_SLASHES);
+        if (!is_string($payload)) {
+            return;
+        }
+        $tmp = $path . '.tmp.' . bin2hex(random_bytes(4));
+        if (@file_put_contents($tmp, $payload, LOCK_EX) === strlen($payload)) {
+            @chmod($tmp, 0640);
+            if (!@rename($tmp, $path)) {
+                @unlink($tmp);
+            }
+        } else {
+            @unlink($tmp);
+        }
+    }
+
     private static function introspect(string $token, array $config): array
     {
+        require_once dirname(__DIR__, 2) . '/web/src/services/ai/AiEndpointGuard.php';
+        $allowPrivate = portalEnv('AIPBX_MCP_OAUTH_ALLOW_PRIVATE', '0') === '1';
+        $resolved = AiEndpointGuard::validatedResolve((string) $config['endpoint'], $allowPrivate, false);
+        if ($resolved === null) {
+            ApiResponse::error('OAUTH_UNAVAILABLE', 'The MCP authorization server endpoint is invalid or blocked.', 503);
+        }
         $curl = curl_init($config['endpoint']);
         if ($curl === false) {
             ApiResponse::error('OAUTH_UNAVAILABLE', 'The MCP authorization server is unavailable.', 503);
@@ -120,6 +209,8 @@ final class PbxMcpOAuth
         curl_setopt_array($curl, [
             CURLOPT_PROTOCOLS => CURLPROTO_HTTPS, CURLOPT_FOLLOWLOCATION => false, CURLOPT_PROXY => '',
             CURLOPT_SSL_VERIFYPEER => true, CURLOPT_SSL_VERIFYHOST => 2,
+            CURLOPT_SSLVERSION => CURL_SSLVERSION_TLSv1_2,
+            CURLOPT_RESOLVE => $resolved['resolve'],
             CURLOPT_CONNECTTIMEOUT_MS => 1000, CURLOPT_TIMEOUT_MS => 2000, CURLOPT_HTTPAUTH => CURLAUTH_BASIC,
             CURLOPT_USERPWD => urlencode($config['client']) . ':' . urlencode($config['secret']),
             CURLOPT_POSTFIELDS => http_build_query(['token' => $token, 'token_type_hint' => 'access_token']),
@@ -144,13 +235,24 @@ final class PbxMcpOAuth
         $audience = $claims['aud'] ?? [];
         $subject = $claims['sub'] ?? null;
         $ttl = $claims['exp'] ?? 0;
+        $maxTtl = max(60, (int) portalEnv('AIPBX_MCP_OAUTH_MAX_TTL', '86400'));
         if (($claims['active'] ?? false) !== true
             || !is_string($claims['iss'] ?? null) || !hash_equals($config['issuer'], $claims['iss'])
             || (isset($claims['token_type']) && (!is_string($claims['token_type']) || strcasecmp($claims['token_type'], 'Bearer') !== 0))
-            || !is_int($ttl) || $ttl <= $now || (isset($claims['nbf']) && (!is_int($claims['nbf']) || $claims['nbf'] > $now))
+            || !is_int($ttl) || $ttl <= $now || ($ttl - $now) > $maxTtl
+            || (isset($claims['nbf']) && (!is_int($claims['nbf']) || $claims['nbf'] > $now))
             || !in_array($config['resource'], is_array($audience) ? $audience : [$audience], true)
             || !is_string($subject) || $subject === '') {
             return null;
+        }
+        $allowedClientsRaw = trim((string) portalEnv('AIPBX_MCP_OAUTH_ALLOWED_CLIENTS', ''));
+        if ($allowedClientsRaw !== '') {
+            $allowedClients = array_values(array_filter(array_map('trim', explode(',', $allowedClientsRaw))));
+            $tokenClient = is_string($claims['client_id'] ?? null) ? $claims['client_id']
+                : (is_string($claims['azp'] ?? null) ? $claims['azp'] : '');
+            if ($tokenClient === '' || !in_array($tokenClient, $allowedClients, true)) {
+                return null;
+            }
         }
         $userId = $config['subjects'][$subject] ?? null;
         if (!is_int($userId) || $userId <= 0) {

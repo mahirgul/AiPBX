@@ -72,13 +72,15 @@ final class PbxMcpAdmin
         unset($_SESSION[self::NONCE]);
         $lifetime = $post['lifetime'] ?? '30';
         $days = in_array($lifetime, ['7', '30', '90'], true) ? (int) $lifetime : 30;
+        $rawRate = filter_var($post['rate_limit'] ?? null, FILTER_VALIDATE_INT);
+        $rateLimit = ($rawRate !== false) ? max(10, min(120, (int) $rawRate)) : 30;
         $result = ApiTokenService::create([
             'csrf_token' => $csrf,
             'name' => is_string($post['name'] ?? null) ? $post['name'] : '',
             'scopes' => self::postedScopes($post),
             'allowed_ips' => is_string($post['allowed_ips'] ?? null) ? $post['allowed_ips'] : '',
             'expires_at' => date('Y-m-d H:i:s', time() + 86400 * $days),
-            'rate_limit_per_min' => filter_var($post['rate_limit'] ?? null, FILTER_VALIDATE_INT) ?: 30,
+            'rate_limit_per_min' => $rateLimit,
         ], PbxMcpAccess::additionalScopes(), $slug);
         self::$newToken = (string) ($result['raw_token'] ?? '');
         if (self::$newToken !== '') {
@@ -148,16 +150,18 @@ final class PbxMcpAdmin
         $list = '{"jsonrpc":"2.0","id":1,"method":"tools/list"}';
         $curl = curl_init(self::endpoint());
         $body = '';
-        curl_setopt_array($curl, [
-            CURLOPT_CONNECT_TO => ['::127.0.0.1:443'],
+        $httpsPort = (int) getSystemSetting('portal_https_port', '443');
+        if ($httpsPort < 1 || $httpsPort > 65535) {
+            $httpsPort = 443;
+        }
+        $caFile = '/etc/ssl/aipbx/active.crt';
+        $curlOpts = [
+            CURLOPT_CONNECT_TO => ['::127.0.0.1:' . $httpsPort],
             CURLOPT_PROXY => '',
             CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
             CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_CONNECTTIMEOUT => 2,
             CURLOPT_TIMEOUT => 4,
-            // This probe sends no credential and connects only to the local TLS listener.
-            CURLOPT_SSL_VERIFYPEER => false,
-            CURLOPT_SSL_VERIFYHOST => 0,
             CURLOPT_POSTFIELDS => $list,
             CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Accept: application/json, text/event-stream'],
             CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$body): int {
@@ -167,7 +171,17 @@ final class PbxMcpAdmin
                 $body .= $chunk;
                 return strlen($chunk);
             },
-        ]);
+        ];
+        if (is_readable($caFile)) {
+            $curlOpts[CURLOPT_CAINFO] = $caFile;
+            $curlOpts[CURLOPT_SSL_VERIFYPEER] = true;
+            $curlOpts[CURLOPT_SSL_VERIFYHOST] = 0; // loopback probe uses portal domain or active self-signed cert
+        } else {
+            // Fallback when cert file is absent in dev/container setups: probe sends no credentials.
+            $curlOpts[CURLOPT_SSL_VERIFYPEER] = false;
+            $curlOpts[CURLOPT_SSL_VERIFYHOST] = 0;
+        }
+        curl_setopt_array($curl, $curlOpts);
         $transport = curl_exec($curl);
         $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
         $reply = json_decode($body, true);

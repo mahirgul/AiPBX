@@ -7614,6 +7614,7 @@ Your phone will ring.',
     'plugins.logs_empty' => 'No log entries yet.',
     'plugins.err_service_action' => 'Could not communicate with plugin service manager.',
     'plugins.err_not_isolated' => 'Plugin does not run an isolated systemd service.',
+    'plugins.err_service_disabled' => 'Enable the plugin before restarting its service.',
     'plugins.msg_service_restarted' => 'Service for "%s" restarted.',
 
     // Post-Quantum TLS & PQC Policy

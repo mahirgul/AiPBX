@@ -7608,6 +7608,7 @@ return [
     'plugins.logs_empty' => 'Δεν υπάρχουν ακόμη καταχωρίσεις στο αρχείο καταγραφής.',
     'plugins.err_service_action' => 'Δεν ήταν δυνατή η επικοινωνία με τη διαχείριση υπηρεσιών πρόσθετων.',
     'plugins.err_not_isolated' => 'Το πρόσθετο δεν εκτελεί απομονωμένη υπηρεσία systemd.',
+    'plugins.err_service_disabled' => 'Ενεργοποιήστε το πρόσθετο πριν επανεκκινήσετε την υπηρεσία του.',
     'plugins.msg_service_restarted' => 'Η υπηρεσία για το "%s" επανεκκινήθηκε.',
     'asterisk_settings.tls_method_tlsv1_2' => 'TLSv1.2 (Προεπιλογή)',
     'asterisk_settings.tls_method_tlsv1_2_3' => 'TLSv1.2 + TLSv1.3',

@@ -26,9 +26,9 @@ return static function (string $slug, array $settings): array {
         return ['error' => sprintf(t('oidc.err_discovery_failed', 'OIDC Discovery failed: %s'), $lastErr ?: 'Invalid or unreachable discovery document')];
     }
 
-    $authEp = htmlspecialchars($discovery['authorization_endpoint']);
-    $tokenEp = htmlspecialchars($discovery['token_endpoint'] ?? 'N/A');
-    $userinfoEp = htmlspecialchars($discovery['userinfo_endpoint'] ?? 'N/A');
+    $authEp = (string) $discovery['authorization_endpoint'];
+    $tokenEp = (string) ($discovery['token_endpoint'] ?? 'N/A');
+    $userinfoEp = (string) ($discovery['userinfo_endpoint'] ?? 'N/A');
 
     return [
         'message' => sprintf(

@@ -7608,6 +7608,7 @@ return [
     'plugins.logs_empty' => 'Записів журналу ще немає.',
     'plugins.err_service_action' => 'Не вдалося зв’язатися з менеджером служб плагінів.',
     'plugins.err_not_isolated' => 'Плагін не запускає ізольовану службу systemd.',
+    'plugins.err_service_disabled' => 'Увімкніть плагін перед перезапуском його служби.',
     'plugins.msg_service_restarted' => 'Службу для "%s" перезапущено.',
     'asterisk_settings.tls_method_tlsv1_2' => 'TLSv1.2 (за замовчуванням)',
     'asterisk_settings.tls_method_tlsv1_2_3' => 'TLSv1.2 + TLSv1.3',

@@ -67,8 +67,8 @@ final class PbxMcpServer
         try {
             $result = match ($request->method) {
                 'initialize' => self::initialize($params),
-                'ping' => new stdClass(),
-                'tools/list' => ['tools' => array_values($tools)],
+                'ping' => self::ping($params),
+                'tools/list' => self::listTools($params, $tools),
                 'tools/call' => self::call($params, $tools, $principal, $grantedScopes, $callerIdentity),
                 default => null,
             };
@@ -131,6 +131,26 @@ final class PbxMcpServer
         return $tools;
     }
 
+    private static function ping(stdClass $params): stdClass
+    {
+        if (array_diff_key(get_object_vars($params), ['_meta' => true]) !== []) {
+            throw new InvalidArgumentException('Unexpected parameter');
+        }
+        return new stdClass();
+    }
+
+    /**
+     * @param array<string, array<string, mixed>> $tools
+     * @return array<string, mixed>
+     */
+    private static function listTools(stdClass $params, array $tools): array
+    {
+        if (array_diff_key(get_object_vars($params), ['cursor' => true, '_meta' => true]) !== []) {
+            throw new InvalidArgumentException('Unexpected parameter');
+        }
+        return ['tools' => array_values($tools)];
+    }
+
     /**
      * @param array<string, array<string, mixed>> $tools
      * @param array<string, mixed>|null $principal
@@ -139,6 +159,9 @@ final class PbxMcpServer
      */
     private static function call(stdClass $params, array $tools, ?array $principal, ?array $grantedScopes, string $callerIdentity): array
     {
+        if (array_diff_key(get_object_vars($params), ['name' => true, 'arguments' => true, '_meta' => true]) !== []) {
+            throw new InvalidArgumentException('Unexpected parameter');
+        }
         $name = $params->name ?? null;
         $arguments = property_exists($params, 'arguments') ? $params->arguments : new stdClass();
         if (!is_string($name) || !isset($tools[$name]) || !$arguments instanceof stdClass) {

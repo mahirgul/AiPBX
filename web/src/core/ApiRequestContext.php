@@ -132,6 +132,21 @@ final class ApiRequestContext
         }
         $scopes = is_array($decodedScopes) ? array_values(array_map('strval', $decodedScopes)) : [];
 
+        // Dedicated single-purpose tokens (e.g. mcp:*, clientfence:write) must never authenticate
+        // against general /api/v1/* routes or populate an in-memory admin session.
+        if ($bearerOnlyScope === null && $scopes !== []) {
+            $allDedicated = true;
+            foreach ($scopes as $sc) {
+                if (!str_starts_with($sc, 'mcp:') && !str_starts_with($sc, 'mcp-') && $sc !== 'clientfence:write') {
+                    $allDedicated = false;
+                    break;
+                }
+            }
+            if ($allDedicated) {
+                ApiResponse::error('FORBIDDEN_SCOPE', 'Dedicated-endpoint API tokens cannot be used on this route.', 403);
+            }
+        }
+
         if (!self::isIpAllowed($clientIp, (string)($row['allowed_ips'] ?? ''))) {
             ApiResponse::error('IP_NOT_ALLOWED', "Client IP ({$clientIp}) is not in the token's allowlist.", 403);
         }
@@ -152,7 +167,8 @@ final class ApiRequestContext
 
         self::$tokenRow = $row;
         self::$scopes = $scopes;
-        if (!empty($row['plugin_slug'])) {
+        $isWorkerToken = !empty($row['plugin_slug']) && in_array('plugin:' . $row['plugin_slug'], $scopes, true);
+        if ($isWorkerToken) {
             $GLOBALS['AIPBX_AUDIT_ACTOR'] = '[Plugin: ' . $row['plugin_slug'] . ']';
         } else {
             $GLOBALS['AIPBX_AUDIT_ACTOR'] = '[API: ' . $row['name'] . ']';
@@ -190,7 +206,7 @@ final class ApiRequestContext
             'FORBIDDEN_SCOPE',
             "API token lacks the required scope: {$requiredScope}",
             403,
-            ['required_scope' => $requiredScope, 'granted_scopes' => self::$scopes]
+            ['required_scope' => $requiredScope]
         );
     }
 

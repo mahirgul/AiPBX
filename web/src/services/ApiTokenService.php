@@ -220,30 +220,10 @@ class ApiTokenService
      *
      * @param list<string> $scopes
      */
-    public static function issuePluginToken(string $pluginSlug, string $pluginName, array $scopes = []): string
+    public static function issuePluginToken(string $pluginSlug, string $pluginName, array $scopes = [], bool $isOfficial = false): string
     {
-        self::revokePluginWorkerTokens($pluginSlug);
-
-        $finalScopes = array_values(array_unique(array_merge(['plugin:' . $pluginSlug], $scopes)));
-        $rawToken = self::generateRawToken();
-        $prefix = substr($rawToken, 0, 13) . '…';
-        $hash = hash('sha256', $rawToken);
-
-        DBHelper::insert('sys_api_tokens', [
-            'name'               => 'Plugin Worker: ' . mb_substr($pluginName, 0, 90),
-            'token_prefix'       => $prefix,
-            'token_hash'         => $hash,
-            'scopes_json'        => json_encode($finalScopes),
-            'allowed_ips'        => '127.0.0.1, ::1',
-            'rate_limit_per_min' => 600,
-            'expires_at'         => null,
-            'created_by'         => $_SESSION['user_id'] ?? null,
-            'plugin_slug'        => $pluginSlug,
-            'is_active'          => 1,
-            'created_at'         => date('Y-m-d H:i:s'),
-        ]);
-
-        return $rawToken;
+        require_once dirname(__DIR__) . '/core/PluginTokenStore.php';
+        return PluginTokenStore::issuePluginToken($pluginSlug, $pluginName, $scopes, $isOfficial);
     }
 
     /** Replace a dedicated key in place so ClientFence keeps the same order owner. */
@@ -321,12 +301,14 @@ class ApiTokenService
 
     public static function revokePluginWorkerTokens(string $pluginSlug): void
     {
-        getDB()->prepare("DELETE FROM sys_api_tokens WHERE plugin_slug = ? AND name LIKE 'Plugin Worker:%'")->execute([$pluginSlug]);
+        require_once dirname(__DIR__) . '/core/PluginTokenStore.php';
+        PluginTokenStore::revokePluginWorkerTokens($pluginSlug);
     }
 
     public static function revokePluginTokens(string $pluginSlug): void
     {
-        getDB()->prepare('DELETE FROM sys_api_tokens WHERE plugin_slug = ?')->execute([$pluginSlug]);
+        require_once dirname(__DIR__) . '/core/PluginTokenStore.php';
+        PluginTokenStore::revokePluginTokens($pluginSlug);
     }
 
     /**

@@ -217,7 +217,8 @@ cat > /etc/apache2/conf-available/aipbx-routing.conf << 'ROUTING'
     Require all denied
 </Directory>
 # Server-side only: templates ran as PHP on their own, the docs told outsiders the stack.
-<DirectoryMatch "^/var/www/html/(templates|config|lang|docs|etc|modules|\..+)(/|$)">
+# Keep /.well-known (RFC 9728 OAuth protected resource metadata & ACME challenges) routable.
+<DirectoryMatch "^/var/www/html/(templates|config|lang|docs|etc|modules|\.(?!well-known(?:/|$)).+)(/|$)">
     Options -Indexes
     AllowOverride None
     Require all denied
