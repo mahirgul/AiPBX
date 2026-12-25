@@ -26,10 +26,50 @@ require_once dirname(__DIR__) . '/src/services/AgiScriptService.php';
 
 const AGI_RUN_DIR = '/run/aipbx-agi';
 const AGI_MAX_ENV = 16384;
+const AGI_ENV_TIMEOUT_SEC = 5.0;
+const AGI_MAX_CHILDREN = 32;
+const AGI_MAX_CMD_LINE = 8192;
 
 function agiLog(string $msg): void
 {
     fwrite(STDERR, $msg . "\n");
+}
+
+function agiSanitizeName(string $name): string
+{
+    return (string) preg_replace('/[^a-z0-9_-]/', '', strtolower($name));
+}
+
+/**
+ * Reliable write helper for non-blocking pipes/sockets with bounded deadline.
+ *
+ * @param resource $stream
+ */
+function agiWriteAll($stream, string $data, float $timeoutSec = 2.0): bool
+{
+    $len = strlen($data);
+    $written = 0;
+    $deadline = microtime(true) + $timeoutSec;
+    while ($written < $len) {
+        $n = @fwrite($stream, substr($data, $written));
+        if ($n === false) {
+            return false;
+        }
+        if ($n === 0) {
+            if (microtime(true) >= $deadline) {
+                return false;
+            }
+            $r = null;
+            $w = [$stream];
+            $e = null;
+            if (@stream_select($r, $w, $e, 0, 100000) === false) {
+                return false;
+            }
+            continue;
+        }
+        $written += $n;
+    }
+    return true;
 }
 
 /** A root-owned folder of the given mode; null when it is not one (a link, someone else's). */
@@ -74,7 +114,17 @@ function agiWorkDir(int $id): ?string
 function agiReadEnv($conn): ?string
 {
     $env = '';
-    while (($line = fgets($conn, 4096)) !== false) {
+    $deadline = microtime(true) + AGI_ENV_TIMEOUT_SEC;
+    stream_set_timeout($conn, (int) ceil(AGI_ENV_TIMEOUT_SEC));
+    while (microtime(true) < $deadline) {
+        $remaining = max(0.05, $deadline - microtime(true));
+        $sec = (int) floor($remaining);
+        $usec = (int) (($remaining - $sec) * 1_000_000);
+        stream_set_timeout($conn, $sec, $usec);
+        $line = fgets($conn, 4096);
+        if ($line === false) {
+            return null;
+        }
         $env .= $line;
         if (strlen($env) > AGI_MAX_ENV) {
             return null;
@@ -105,16 +155,15 @@ function agiScriptName(string $env): string
  */
 function agiHandle($conn): void
 {
-    stream_set_timeout($conn, 10);
     $env = agiReadEnv($conn);
     if ($env === null) {
         return;
     }
-    $name = agiScriptName($env);
+    $name = agiSanitizeName(agiScriptName($env));
     $script = $name === '' ? null : AgiScriptService::findActiveByName($name);
     if (!$script) {
         agiLog("unknown or inactive script: {$name}");
-        fwrite($conn, "VERBOSE \"aipbx-agi: no active script {$name}\" 1\n");
+        agiWriteAll($conn, "VERBOSE \"aipbx-agi: no active script {$name}\" 1\n");
         return;
     }
     $problem = ScheduledTaskRunner::sandboxProblem();
@@ -126,10 +175,22 @@ function agiHandle($conn): void
     }
     $ext = ['php' => 'php', 'python' => 'py'][$script['language']] ?? 'sh';
     $file = $runDir . '/' . bin2hex(random_bytes(16)) . '.' . $ext;
-    if (file_put_contents($file, (string) $script['content']) === false) {
+    $fh = @fopen($file, 'x');
+    if ($fh === false) {
         return;
     }
-    @chmod($file, 0444);
+    $wrote = fwrite($fh, (string) $script['content']);
+    fclose($fh);
+    if ($wrote === false) {
+        @unlink($file);
+        return;
+    }
+    if (@chgrp($file, ScheduledTaskRunner::USER)) {
+        @chmod($file, 0440);
+    } else {
+        @chmod($file, 0444);
+    }
+
     $task = [
         'id' => (int) $script['id'], 'timeout_sec' => (int) $script['timeout_sec'], 'memory_limit_mb' => (int) $script['memory_mb'],
         'cpu_limit_pct' => 50, 'network_access' => (int) $script['network_access'],
@@ -141,40 +202,58 @@ function agiHandle($conn): void
         @unlink($file);
         return;
     }
-    fwrite($pipes[0], $env);
-    agiPump($conn, $pipes, (int) $script['timeout_sec'] + 5);
-    foreach ($pipes as $p) {
-        if (is_resource($p)) {
-            fclose($p);
+
+    $exit = -1;
+    try {
+        agiWriteAll($pipes[0], $env, 2.0);
+        agiPump($conn, $pipes, (int) $script['timeout_sec'] + 5, $name);
+    } finally {
+        foreach ($pipes as $p) {
+            if (is_resource($p)) {
+                @fclose($p);
+            }
         }
+        $status = proc_get_status($proc);
+        if (!empty($status['running'])) {
+            @proc_terminate($proc, 15);
+            usleep(100000);
+            $status = proc_get_status($proc);
+            if (!empty($status['running'])) {
+                @proc_terminate($proc, 9);
+            }
+        }
+        $exit = proc_close($proc);
+        @unlink($file);
     }
-    $exit = proc_close($proc);
-    @unlink($file);
     if ($exit !== 0) {
         agiLog("{$name} exited with {$exit}");
     }
 }
 
 /**
- * Bytes both ways until the script ends, Asterisk hangs up, or time is up.
- * The script's stderr goes to this service's log (journal), at most 4 KB per call.
+ * Line-buffered AGI command proxy enforcing AgiScriptService::isCommandAllowed()
+ * so a sandboxed script cannot escape into Asterisk (EXEC System, GET FULL VARIABLE,
+ * SET CONTEXT, DATABASE PUT, etc.).
  *
  * @param resource $conn
- * @param array<int, resource> $pipes
+ * @param array<int, resource|null> $pipes
  */
-function agiPump($conn, array $pipes, int $limitSec): void
+function agiPump($conn, array &$pipes, int $limitSec, string $scriptName = ''): void
 {
     stream_set_blocking($conn, false);
-    foreach ([1, 2] as $i) {
-        stream_set_blocking($pipes[$i], false);
+    foreach ([0, 1, 2] as $i) {
+        if (isset($pipes[$i]) && is_resource($pipes[$i])) {
+            stream_set_blocking($pipes[$i], false);
+        }
     }
     $end = time() + $limitSec;
     $logged = 0;
     $open = [1 => true, 2 => true];
+    $outBuf = '';
     while ($open[1] && time() < $end) {
         $read = [$conn];
         foreach ($open as $i => $on) {
-            if ($on) {
+            if ($on && isset($pipes[$i]) && is_resource($pipes[$i])) {
                 $read[] = $pipes[$i];
             }
         }
@@ -187,22 +266,44 @@ function agiPump($conn, array $pipes, int $limitSec): void
             if ($r === $conn) {
                 if ($chunk === '' || $chunk === false) {
                     if (feof($conn)) {
-                        // Asterisk hung up: the script reads end of input.
-                        fclose($pipes[0]);
-                        $pipes[0] = null;
+                        if (is_resource($pipes[0] ?? null)) {
+                            @fclose($pipes[0]);
+                            $pipes[0] = null;
+                        }
                         return;
                     }
                     continue;
                 }
                 if (is_resource($pipes[0] ?? null)) {
-                    fwrite($pipes[0], $chunk);
+                    agiWriteAll($pipes[0], $chunk, 2.0);
                 }
-            } elseif ($r === $pipes[1]) {
+            } elseif ($r === ($pipes[1] ?? null)) {
                 if ($chunk === '' || $chunk === false) {
                     $open[1] = !feof($r);
                     continue;
                 }
-                fwrite($conn, $chunk);
+                $outBuf .= $chunk;
+                if (strlen($outBuf) > AGI_MAX_CMD_LINE * 2) {
+                    agiLog("{$scriptName}: exceeded AGI command line limit; terminating");
+                    return;
+                }
+                while (($nl = strpos($outBuf, "\n")) !== false) {
+                    $line = rtrim(substr($outBuf, 0, $nl), "\r");
+                    $outBuf = substr($outBuf, $nl + 1);
+                    if ($line === '') {
+                        continue;
+                    }
+                    if (!AgiScriptService::isCommandAllowed($line)) {
+                        agiLog("{$scriptName}: blocked disallowed AGI command: " . substr($line, 0, 80));
+                        if (is_resource($pipes[0] ?? null)) {
+                            agiWriteAll($pipes[0], "510 Invalid or unknown command\n", 1.0);
+                        }
+                        continue;
+                    }
+                    if (!agiWriteAll($conn, $line . "\n", 2.0)) {
+                        return;
+                    }
+                }
             } else {
                 if ($chunk === '' || $chunk === false) {
                     $open[2] = !feof($r);
@@ -222,22 +323,43 @@ if (!$server) {
     agiLog("listen failed: {$errstr}");
     exit(1);
 }
+/** @var array<int, true> $children */
+$children = [];
+$reapChildren = static function () use (&$children): void {
+    while (($done = pcntl_waitpid(-1, $status, WNOHANG)) > 0) {
+        unset($children[$done]);
+    }
+};
 pcntl_async_signals(true);
-pcntl_signal(SIGCHLD, SIG_IGN);
-pcntl_signal(SIGTERM, fn () => exit(0));
+pcntl_signal(SIGCHLD, static function () use ($reapChildren): void {
+    $reapChildren();
+});
+pcntl_signal(SIGTERM, static function () use (&$children): void {
+    foreach (array_keys($children) as $childPid) {
+        @posix_kill($childPid, SIGTERM);
+    }
+    exit(0);
+});
 agiLog('aipbx-agi listening on ' . AgiScriptService::HOST . ':' . AgiScriptService::PORT);
 
 while (true) {
-    $conn = @stream_socket_accept($server, -1);
+    $reapChildren();
+    $conn = @stream_socket_accept($server, 1);
     if ($conn === false) {
+        continue;
+    }
+    $reapChildren();
+    if (count($children) >= AGI_MAX_CHILDREN) {
+        agiLog('concurrency limit reached (' . AGI_MAX_CHILDREN . '); rejecting connection');
+        @fwrite($conn, "VERBOSE \"aipbx-agi: busy\" 1\n");
+        @fclose($conn);
         continue;
     }
     $pid = pcntl_fork();
     if ($pid === 0) {
         fclose($server);
-        // The parent ignores SIGCHLD so finished children are reaped by themselves; a child that
-        // kept that, could not wait for its script and proc_close() gave -1 for every call.
         pcntl_signal(SIGCHLD, SIG_DFL);
+        pcntl_signal(SIGTERM, SIG_DFL);
         // Each child opens its own database connection.
         try {
             agiHandle($conn);
@@ -246,6 +368,9 @@ while (true) {
         }
         @fclose($conn);
         exit(0);
+    }
+    if ($pid > 0) {
+        $children[$pid] = true;
     }
     fclose($conn);
 }

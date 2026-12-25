@@ -45,7 +45,7 @@ fi
 cat > "$AIPBX_CRON_TARGET" << 'CRON'
 # AI PBX Automated Maintenance & Synchronization Crons
 # Asterisk Queue Log to MariaDB DB Synchronization
-* * * * * root /usr/local/bin/sync_queue_logs.php >/dev/null 2>&1
+* * * * * www-data /usr/local/bin/sync_queue_logs.php >/dev/null 2>&1
 
 # Dispatch pending automatic queue callbacks
 * * * * * asterisk /usr/local/bin/queue_callback.php dispatch >/dev/null

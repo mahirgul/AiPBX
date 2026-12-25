@@ -77,7 +77,10 @@ function __syncPjsipAclBody(): bool
              WHERE is_active = 1 AND (expires_at IS NULL OR expires_at > NOW())
              ORDER BY id ASC"
         )->fetchAll(PDO::FETCH_ASSOC) ?: [];
-    } catch (\Throwable $e) {
+    } catch (\PDOException $e) {
+        if ($e->getCode() !== '42S02' && ($e->errorInfo[1] ?? null) !== 1146) {
+            throw $e;
+        }
         $blocks = [];
     }
 

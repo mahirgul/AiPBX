@@ -346,6 +346,37 @@ class TestClassify(unittest.TestCase):
         self.assertIsNotNone(hep.parse_event(pkt, auth_key="aipbx"))
         self.assertIsNone(hep.parse_event(pkt, auth_key="wrong-key"))
 
+    def test_pep690_oversized_rtcp_type_does_not_raise(self):
+        payload = json.dumps({"ssrc": 1, "type": "9" * 5000}).encode()
+        event = hep.parse_event(hep_packet(payload, family=1))
+        self.assertIsNotNone(event)
+        self.assertEqual("rtcp", event["proto"])
+        self.assertEqual("RTCP", event["method"])
+
+    def test_trailing_junk_past_hep_total_len_is_ignored(self):
+        pkt = hep_packet(INVITE.encode())
+        # Append a fake TLV after declared total_len
+        spoof_tlv = tlv(hep.HEP_CALL_ID, b"spoofed-trailing-call-id")
+        event = hep.parse_event(pkt + spoof_tlv)
+        self.assertIsNotNone(event)
+        self.assertEqual("88cc0c5b-ef95-4d22-b8a9-b381b8dc152f", event["call_id"])
+
+    def test_sip_body_cannot_spoof_headers_and_compact_headers_work(self):
+        msg = (
+            "INVITE sip:101@192.0.2.20 SIP/2.0\r\n"
+            "f: <sip:201@192.0.2.10>;tag=a1\r\n"
+            "t: <sip:101@192.0.2.20>\r\n"
+            "i: real-compact-id\r\n"
+            "\r\n"
+            "v=0\r\n"
+            "From: <sip:999@evil.invalid>\r\n"
+            "Call-ID: spoofed-body-id\r\n"
+        )
+        event = hep.parse_event(hep_packet(msg.encode()))
+        self.assertIsNotNone(event)
+        self.assertEqual("real-compact-id", event["call_id"])
+        self.assertIn("201@192.0.2.10", event["from_uri"])
+
 
 if __name__ == "__main__":
     unittest.main()

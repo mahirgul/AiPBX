@@ -10,7 +10,7 @@
  */
 
 require_once dirname(__DIR__) . '/helpers.php';
-require_once dirname(__DIR__) . '/asterisk_sync.php';
+require_once dirname(__DIR__) . '/pending_sync.php';
 
 class AsteriskAclService
 {
@@ -20,11 +20,13 @@ class AsteriskAclService
     /**
      * Pure parser extracting failed-registration event counts keyed by source IP
      * for log lines matching InvalidAccountID|ChallengeResponseFailed|InvalidPassword|FailedACL
-     * at or after $cutoffEpoch.
+     * at or after $cutoffEpoch. Optional per-IP minimum cutoff overrides let
+     * enforcement ignore stale events predating a manual unblock.
      *
+     * @param array<string, int> $perIpMinEpoch
      * @return array<string, int> ip => failure count (sorted descending by count)
      */
-    public static function parseFailedRegistrationsByIp(string $logContent, int $cutoffEpoch): array
+    public static function parseFailedRegistrationsByIp(string $logContent, int $cutoffEpoch, array $perIpMinEpoch = []): array
     {
         if (trim($logContent) === '') {
             return [];
@@ -49,8 +51,11 @@ class AsteriskAclService
             if (!preg_match('/RemoteAddress="IPV[46]\/(?:UDP|TCP|TLS|WS|WSS)\/([^\/"]+)\/[0-9]+"/', $line, $ipMatch)) {
                 continue;
             }
-            $ip = trim($ipMatch[1], " \t[]");
+            $ip = self::normalizeMappedIpv4(trim($ipMatch[1], " \t[]"));
             if (filter_var($ip, FILTER_VALIDATE_IP) === false) {
+                continue;
+            }
+            if (isset($perIpMinEpoch[$ip]) && $ts <= $perIpMinEpoch[$ip]) {
                 continue;
             }
             $counts[$ip] = ($counts[$ip] ?? 0) + 1;
@@ -60,9 +65,25 @@ class AsteriskAclService
         return $counts;
     }
 
+    /** Normalizes IPv4-mapped IPv6 addresses (::ffff:a.b.c.d) to canonical IPv4. */
+    private static function normalizeMappedIpv4(string $addr): string
+    {
+        $bin = @inet_pton($addr);
+        if ($bin === false || strlen($bin) !== 16) {
+            return $addr;
+        }
+        if (substr($bin, 0, 12) === "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff") {
+            $v4 = @inet_ntop(substr($bin, 12, 4));
+            if (is_string($v4)) {
+                return $v4;
+            }
+        }
+        return $addr;
+    }
+
     /**
      * Validates and normalizes a block IP or CIDR for manual or automatic ACL entries.
-     * Rejects invalid syntax, wildcards (0.0.0.0/0, ::/0), and overly broad prefixes (<8 IPv4, <32 IPv6).
+     * Rejects invalid syntax, wildcards (0.0.0.0/0, ::/0, ::ffff:0:0/96), and overly broad prefixes (<8 IPv4, <32 IPv6).
      */
     public static function validateBlockIpOrCidr(string $raw): string
     {
@@ -72,7 +93,13 @@ class AsteriskAclService
         }
 
         $parts = explode('/', $val, 2);
-        $addr = trim($parts[0], " \t[]");
+        $rawAddr = trim($parts[0], " \t[]");
+        $wasMappedV4 = false;
+        $rawBin = @inet_pton($rawAddr);
+        if ($rawBin !== false && strlen($rawBin) === 16 && substr($rawBin, 0, 12) === "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff") {
+            $wasMappedV4 = true;
+        }
+        $addr = self::normalizeMappedIpv4($rawAddr);
         $isV6 = str_contains($addr, ':');
         $flag = $isV6 ? FILTER_FLAG_IPV6 : FILTER_FLAG_IPV4;
 
@@ -89,6 +116,14 @@ class AsteriskAclService
             throw new \Exception(t('srv_acl.err_cidr_invalid'));
         }
         $prefix = (int) $maskRaw;
+        if ($wasMappedV4) {
+            // Convert ::ffff:a.b.c.d/96..128 to equivalent IPv4 prefix 0..32 (rejecting /96 -> /0 wildcard)
+            $prefix -= 96;
+            if ($prefix < 8 || $prefix > 32) {
+                throw new \Exception(sprintf(t('srv_acl.err_cidr_range'), 8, 32));
+            }
+            return "{$addr}/{$prefix}";
+        }
         $max = $isV6 ? 128 : 32;
         $min = $isV6 ? 32 : 8;
         if ($prefix < $min || $prefix > $max) {
@@ -103,7 +138,7 @@ class AsteriskAclService
      */
     public static function ipMatchesCidr(string $ip, string $cidr): bool
     {
-        $ipAddr = trim(explode('/', trim($ip), 2)[0], " \t[]");
+        $ipAddr = self::normalizeMappedIpv4(trim(explode('/', trim($ip), 2)[0], " \t[]"));
         $ipBin = @inet_pton($ipAddr);
         if ($ipBin === false) {
             return false;
@@ -115,7 +150,11 @@ class AsteriskAclService
         }
 
         $parts = explode('/', $cidr, 2);
-        $netAddr = trim($parts[0], " \t[]");
+        $rawNet = trim($parts[0], " \t[]");
+        $rawNetBin = @inet_pton($rawNet);
+        $netWasMappedV4 = $rawNetBin !== false && strlen($rawNetBin) === 16
+            && substr($rawNetBin, 0, 12) === "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff";
+        $netAddr = self::normalizeMappedIpv4($rawNet);
         $netBin = @inet_pton($netAddr);
         if ($netBin === false || strlen($ipBin) !== strlen($netBin)) {
             return false;
@@ -127,7 +166,7 @@ class AsteriskAclService
         if (isset($parts[1])) {
             $maskStr = trim($parts[1]);
             if (preg_match('/^\d{1,3}$/', $maskStr)) {
-                $prefix = (int) $maskStr;
+                $prefix = (int) $maskStr - ($netWasMappedV4 ? 96 : 0);
             } elseif (strlen($netBin) === 4 && filter_var($maskStr, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false) {
                 $prefix = self::dottedNetmaskToPrefix($maskStr);
                 if ($prefix === null) {
@@ -207,14 +246,21 @@ class AsteriskAclService
                 }
             }
 
-            // 2. Active SIP trunk endpoints
-            $trunkHosts = $conn->query(
-                "SELECT ip_address FROM pbx_trunks WHERE is_active = 1 AND ip_address IS NOT NULL AND ip_address <> ''"
-            )->fetchAll(PDO::FETCH_COLUMN) ?: [];
-            foreach ($trunkHosts as $host) {
-                $host = trim((string) $host);
-                if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
-                    $entries[] = $host;
+            // 2. Active SIP trunk endpoints (both primary ip_address and match_hosts IPs/CIDRs)
+            $trunkRows = $conn->query(
+                "SELECT ip_address, match_hosts FROM pbx_trunks WHERE is_active = 1"
+            )->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            foreach ($trunkRows as $tr) {
+                $primary = trim((string) ($tr['ip_address'] ?? ''));
+                if ($primary !== '' && filter_var($primary, FILTER_VALIDATE_IP) !== false) {
+                    $entries[] = $primary;
+                }
+                foreach (preg_split('/[\s,;]+/', (string) ($tr['match_hosts'] ?? '')) ?: [] as $mh) {
+                    $mh = trim($mh);
+                    $mhAddr = trim(explode('/', $mh, 2)[0], " \t[]");
+                    if ($mh !== '' && filter_var($mhAddr, FILTER_VALIDATE_IP) !== false) {
+                        $entries[] = $mh;
+                    }
                 }
             }
         } catch (\Throwable $e) {
@@ -239,18 +285,20 @@ class AsteriskAclService
             // Best-effort local interface inspection
         }
 
-        // 4. Fail2ban ignoreip entries from portal override / jail files (read-only)
+        // 4. Fail2ban ignoreip entries from portal override / jail files (read-only, supports multi-line continuations)
         foreach (['/etc/fail2ban/jail.d/zz-ai-pbx.local', '/etc/fail2ban/jail.local'] as $f2bFile) {
             if (!is_readable($f2bFile)) {
                 continue;
             }
             $raw = @file_get_contents($f2bFile);
-            if (is_string($raw) && preg_match('/^\s*ignoreip\s*=\s*(.+)$/m', $raw, $m)) {
-                foreach (preg_split('/[\s,]+/', trim($m[1])) ?: [] as $tok) {
-                    $tok = trim($tok);
-                    $addr = explode('/', $tok, 2)[0];
-                    if ($tok !== '' && filter_var($addr, FILTER_VALIDATE_IP) !== false) {
-                        $entries[] = $tok;
+            if (is_string($raw) && preg_match_all('/^\s*ignoreip\s*=\s*(.+(?:\r?\n[ \t]+\S.*)*)/m', $raw, $matches)) {
+                foreach ($matches[1] as $val) {
+                    foreach (preg_split('/[\s,]+/', trim($val)) ?: [] as $tok) {
+                        $tok = trim($tok);
+                        $addr = trim(explode('/', $tok, 2)[0], " \t[]");
+                        if ($tok !== '' && filter_var($addr, FILTER_VALIDATE_IP) !== false) {
+                            $entries[] = $tok;
+                        }
                     }
                 }
             }
@@ -573,7 +621,25 @@ class AsteriskAclService
             $logContent = self::readSecurityLogTail();
         }
 
-        $counts = self::parseFailedRegistrationsByIp($logContent, $now - 900);
+        $db = getDB();
+        $existingStmt = $db->query(
+            "SELECT ip_cidr, is_active, source, failed_count, updated_at FROM sys_asterisk_acl_blocks"
+        );
+        $existingByIp = [];
+        $perIpMinEpoch = [];
+        foreach ($existingStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $ipKey = (string) $row['ip_cidr'];
+            $existingByIp[$ipKey] = $row;
+            // Respect manual unblock/disable timestamps so stale FailedACL entries do not immediately re-ban.
+            if ((int) ($row['is_active'] ?? 0) === 0 && !empty($row['updated_at'])) {
+                $unblockTs = strtotime((string) $row['updated_at']);
+                if ($unblockTs !== false) {
+                    $perIpMinEpoch[$ipKey] = $unblockTs;
+                }
+            }
+        }
+
+        $counts = self::parseFailedRegistrationsByIp($logContent, $now - 900, $perIpMinEpoch);
         if (empty($counts)) {
             return [
                 'enabled' => true,
@@ -584,14 +650,6 @@ class AsteriskAclService
         }
 
         $safelist ??= self::safelistEntries();
-        $db = getDB();
-        $existingStmt = $db->query(
-            "SELECT ip_cidr, is_active, source, failed_count FROM sys_asterisk_acl_blocks"
-        );
-        $existingByIp = [];
-        foreach ($existingStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $existingByIp[(string) $row['ip_cidr']] = $row;
-        }
 
         $expiresAt = date('Y-m-d H:i:s', $now + $durationMin * 60);
         $upsert = $db->prepare(

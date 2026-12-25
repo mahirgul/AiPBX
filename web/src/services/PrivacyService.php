@@ -531,12 +531,14 @@ final class PrivacyService
             $pbPath = function_exists('asteriskSoundPlaybackPath')
                 ? asteriskSoundPlaybackPath($filePath)
                 : preg_replace('/\.[a-zA-Z0-9]+$/', '', $filePath);
-            if (empty($pbPath)) {
+            require_once dirname(__DIR__) . '/file_helper.php';
+            $pbPath = FileHelper::sanitizeAudioPath((string) $pbPath);
+            if ($pbPath === '') {
                 return null;
             }
             return [
                 'mode'           => $mode,
-                'sound_path'     => (string)$pbPath,
+                'sound_path'     => $pbPath,
                 'optout_digit'   => self::validOptoutDigit((string)getSystemSetting('privacy_optout_digit', '9')),
                 'optout_timeout' => max(1, min(10, (int)getSystemSetting('privacy_optout_timeout', '3'))),
             ];

@@ -31,7 +31,10 @@ function permissionPatternToRegex(string $pattern, bool $isExact): string
         if ($c === '[') {
             $j = strpos($pattern, ']', $i + 1);
             if ($j !== false) {
-                $out .= substr($pattern, $i, $j - $i + 1);
+                $inner = preg_replace('/[^0-9A-Za-z*#+-]/', '', substr($pattern, $i + 1, $j - $i - 1)) ?? '';
+                if ($inner !== '') {
+                    $out .= '[' . $inner . ']';
+                }
                 $i = $j;
                 continue;
             }

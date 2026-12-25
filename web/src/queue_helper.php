@@ -5,6 +5,7 @@
  */
 
 require_once __DIR__ . '/../config.php';
+require_once __DIR__ . '/asterisk_helper.php';
 
 class QueueHelper {
 
@@ -35,12 +36,29 @@ class QueueHelper {
      */
     public static function setDetails($q_name, array $pairs, $flags = 0) {
         $db = getDB();
-        $stmt = $db->prepare("INSERT INTO queues_details (id, keyword, data, flags) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE data = VALUES(data), flags = VALUES(flags)");
-        foreach ($pairs as $key => $val) {
-            if ($val === null) continue;
-            $stmt->execute([$q_name, (string)$key, (string)$val, (int)$flags]);
+        $startedTx = !$db->inTransaction();
+        if ($startedTx) {
+            $db->beginTransaction();
         }
-        return true;
+        try {
+            $stmt = $db->prepare("INSERT INTO queues_details (id, keyword, data, flags) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE data = VALUES(data), flags = VALUES(flags)");
+            foreach ($pairs as $key => $val) {
+                if ($val === null) continue;
+                $stmt->execute([$q_name, (string)$key, (string)$val, (int)$flags]);
+            }
+            if ($startedTx) {
+                $db->commit();
+            }
+            return true;
+        } catch (\Throwable $e) {
+            if ($startedTx) {
+                try {
+                    $db->rollBack();
+                } catch (\Throwable $_) {
+                }
+            }
+            throw $e;
+        }
     }
 
     /**
@@ -128,7 +146,7 @@ class QueueHelper {
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$row) return false;
         $members = json_decode($row['members_json'] ?? '[]', true) ?: [];
-        return in_array((string)$ext, array_map('strval', $members));
+        return in_array((string)$ext, array_map('strval', $members), true);
     }
 
     /**
@@ -199,13 +217,13 @@ class QueueHelper {
         // record is closed together with the login).
         if (self::isStaticMember($ext, $queue_name)) {
             if (!$join) return false;
-            @exec("asterisk -rx " . escapeshellarg("queue unpause member Local/$ext@from-internal-pbx/n queue $queue_name"));
+            AsteriskHelper::execCLI("queue unpause member Local/$ext@from-internal-pbx/n queue $queue_name");
             self::refreshLamps();
             return true;
         }
 
         if ($join) {
-            @exec("asterisk -rx " . escapeshellarg("queue add member Local/$ext@from-internal-pbx/n to $queue_name penalty " . self::memberLevel($ext, $queue_name) . " as \"Agent $ext\" state_interface hint:$ext@from-internal-pbx"));
+            AsteriskHelper::execCLI("queue add member Local/$ext@from-internal-pbx/n to $queue_name penalty " . self::memberLevel($ext, $queue_name) . " as \"Agent $ext\" state_interface hint:$ext@from-internal-pbx");
             $is_paused = false;
             try {
                 $chk = getDB()->prepare("SELECT 1 FROM cc_pause_logs WHERE agent_extension = ? AND status = 'PAUSED' LIMIT 1");
@@ -214,13 +232,13 @@ class QueueHelper {
             } catch (\Throwable $e) {
             }
             if ($is_paused) {
-                @exec("asterisk -rx " . escapeshellarg("queue pause member Local/$ext@from-internal-pbx/n queue $queue_name"));
+                AsteriskHelper::execCLI("queue pause member Local/$ext@from-internal-pbx/n queue $queue_name");
             } else {
-                @exec("asterisk -rx " . escapeshellarg("queue unpause member Local/$ext@from-internal-pbx/n queue $queue_name"));
+                AsteriskHelper::execCLI("queue unpause member Local/$ext@from-internal-pbx/n queue $queue_name");
             }
         } else {
-            @exec("asterisk -rx " . escapeshellarg("queue remove member Local/$ext@from-internal-pbx/n from $queue_name"));
-            @exec("asterisk -rx " . escapeshellarg("queue remove member PJSIP/$ext from $queue_name"));
+            AsteriskHelper::execCLI("queue remove member Local/$ext@from-internal-pbx/n from $queue_name");
+            AsteriskHelper::execCLI("queue remove member PJSIP/$ext from $queue_name");
         }
         self::refreshLamps();
         try {
@@ -265,11 +283,28 @@ class QueueHelper {
         $agent_name = $stmt_user->fetchColumn() ?: "Agent $ext";
 
         // Record it in cc_pause_logs
-        $stmt_close = $db->prepare("UPDATE cc_pause_logs SET end_time = NOW(), duration = TIMESTAMPDIFF(SECOND, start_time, NOW()), status = 'COMPLETED' WHERE agent_extension = ? AND status = 'PAUSED'");
-        $stmt_close->execute([$ext]);
+        $startedTx = !$db->inTransaction();
+        if ($startedTx) {
+            $db->beginTransaction();
+        }
+        try {
+            $stmt_close = $db->prepare("UPDATE cc_pause_logs SET end_time = NOW(), duration = TIMESTAMPDIFF(SECOND, start_time, NOW()), status = 'COMPLETED' WHERE agent_extension = ? AND status = 'PAUSED'");
+            $stmt_close->execute([$ext]);
 
-        $stmt_insert = $db->prepare("INSERT INTO cc_pause_logs (agent_extension, agent_name, pause_reason, start_time, status) VALUES (?, ?, ?, NOW(), 'PAUSED')");
-        $stmt_insert->execute([$ext, $agent_name, $reason_cli]);
+            $stmt_insert = $db->prepare("INSERT INTO cc_pause_logs (agent_extension, agent_name, pause_reason, start_time, status) VALUES (?, ?, ?, NOW(), 'PAUSED')");
+            $stmt_insert->execute([$ext, $agent_name, $reason_cli]);
+            if ($startedTx) {
+                $db->commit();
+            }
+        } catch (\Throwable $e) {
+            if ($startedTx) {
+                try {
+                    $db->rollBack();
+                } catch (\Throwable $_) {
+                }
+            }
+            throw $e;
+        }
 
         self::refreshLamps();
         try {
@@ -313,11 +348,13 @@ class QueueHelper {
             }
         }
 
-        @exec("asterisk -rx " . escapeshellarg("queue pause member Local/$ext@from-internal-pbx/n"));
-        @exec("asterisk -rx " . escapeshellarg("queue pause member PJSIP/$ext"));
+        AsteriskHelper::execCLI("queue pause member Local/$ext@from-internal-pbx/n");
+        AsteriskHelper::execCLI("queue pause member PJSIP/$ext");
         foreach ($target_queues as $qn) {
-            @exec("asterisk -rx " . escapeshellarg("queue pause member Local/$ext@from-internal-pbx/n queue $qn reason \"$reason_cli\""));
-            @exec("asterisk -rx " . escapeshellarg("queue pause member PJSIP/$ext queue $qn reason \"$reason_cli\""));
+            $qn = preg_replace('/[^a-zA-Z0-9_-]/', '', (string) $qn);
+            if ($qn === '') continue;
+            AsteriskHelper::execCLI("queue pause member Local/$ext@from-internal-pbx/n queue $qn reason \"$reason_cli\"");
+            AsteriskHelper::execCLI("queue pause member PJSIP/$ext queue $qn reason \"$reason_cli\"");
         }
     }
 
@@ -335,16 +372,35 @@ class QueueHelper {
         $db = getDB();
         if (!empty($queue_name)) {
             $qn = preg_replace('/[^a-zA-Z0-9_-]/', '', $queue_name);
-            @exec("asterisk -rx " . escapeshellarg("queue unpause member Local/$ext@from-internal-pbx/n queue $qn"));
-            @exec("asterisk -rx " . escapeshellarg("queue unpause member PJSIP/$ext queue $qn"));
+            if ($qn !== '') {
+                AsteriskHelper::execCLI("queue unpause member Local/$ext@from-internal-pbx/n queue $qn");
+                AsteriskHelper::execCLI("queue unpause member PJSIP/$ext queue $qn");
+            }
         } else {
-            @exec("asterisk -rx " . escapeshellarg("queue unpause member Local/$ext@from-internal-pbx/n"));
-            @exec("asterisk -rx " . escapeshellarg("queue unpause member PJSIP/$ext"));
+            AsteriskHelper::execCLI("queue unpause member Local/$ext@from-internal-pbx/n");
+            AsteriskHelper::execCLI("queue unpause member PJSIP/$ext");
         }
 
         // Close the cc_pause_logs record
-        $stmt_close = $db->prepare("UPDATE cc_pause_logs SET end_time = NOW(), duration = TIMESTAMPDIFF(SECOND, start_time, NOW()), status = 'COMPLETED' WHERE agent_extension = ? AND status = 'PAUSED'");
-        $stmt_close->execute([$ext]);
+        $startedTx = !$db->inTransaction();
+        if ($startedTx) {
+            $db->beginTransaction();
+        }
+        try {
+            $stmt_close = $db->prepare("UPDATE cc_pause_logs SET end_time = NOW(), duration = TIMESTAMPDIFF(SECOND, start_time, NOW()), status = 'COMPLETED' WHERE agent_extension = ? AND status = 'PAUSED'");
+            $stmt_close->execute([$ext]);
+            if ($startedTx) {
+                $db->commit();
+            }
+        } catch (\Throwable $e) {
+            if ($startedTx) {
+                try {
+                    $db->rollBack();
+                } catch (\Throwable $_) {
+                }
+            }
+            throw $e;
+        }
 
         self::refreshLamps();
         try {

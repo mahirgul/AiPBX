@@ -47,6 +47,19 @@ if [[ -f /etc/asterisk/res_odbc.conf && ! -L /etc/asterisk/res_odbc.conf ]]; the
     chmod 600 /etc/asterisk/res_odbc.conf
 fi
 
+# Per-install HEPv3 shared auth key between Asterisk res_hep and aipbx-signaling.
+if [[ -f /etc/ai-pbx.env && ! -L /etc/ai-pbx.env ]]; then
+    HEP_AUTH_KEY="$(sed -n 's/^HEP_AUTH_KEY=//p' /etc/ai-pbx.env | head -n1 | tr -d "\"'\r\n")"
+    if [[ -z "$HEP_AUTH_KEY" ]]; then
+        HEP_AUTH_KEY="$(openssl rand -hex 24)"
+        printf '\nHEP_AUTH_KEY=%s\n' "$HEP_AUTH_KEY" >> /etc/ai-pbx.env
+    fi
+    if [[ -f /etc/asterisk/hep.conf && ! -L /etc/asterisk/hep.conf ]]; then
+        escaped_hep_key="$(printf '%s\n' "$HEP_AUTH_KEY" | sed 's/[&/\]/\\&/g')"
+        sed -i -E "s|^([[:space:]]*capture_password[[:space:]]*=[[:space:]]*)[^;[:space:]]+|\1${escaped_hep_key}|" /etc/asterisk/hep.conf
+    fi
+fi
+
 # ODBC data source "asterisk" used by res_odbc.conf (MariaDB Connector/ODBC).
 cat > /etc/odbc.ini << 'ODBCINI'
 [asterisk]
@@ -73,7 +86,7 @@ port = 5038
 [${AMI_USER}]
 secret = ${AMI_PASS}
 deny = 0.0.0.0/0.0.0.0
-permit = 127.0.0.1/255.255.255.0
+permit = 127.0.0.1/255.255.255.255
 read = originate,call,agent,user
 write = originate,call,agent
 writetimeout = 5000
@@ -317,7 +330,12 @@ if [[ -f /etc/asterisk/cli_permissions.conf && ! -L /etc/asterisk/cli_permission
     chown root:asterisk /etc/asterisk/cli_permissions.conf
     chmod 0640 /etc/asterisk/cli_permissions.conf
 fi
-for secret_conf in /etc/asterisk/manager.conf /etc/asterisk/res_odbc.conf /etc/asterisk/ari.conf /etc/asterisk/keys/privkey.pem /etc/asterisk/keys/asterisk.key /etc/asterisk/keys/asterisk.pem; do
+# Keep asterisk.conf root-owned so asterisk cannot redirect astmoddir before root codec installers run.
+if [[ -f /etc/asterisk/asterisk.conf && ! -L /etc/asterisk/asterisk.conf ]]; then
+    chown root:asterisk /etc/asterisk/asterisk.conf
+    chmod 0640 /etc/asterisk/asterisk.conf
+fi
+for secret_conf in /etc/asterisk/manager.conf /etc/asterisk/res_odbc.conf /etc/asterisk/ari.conf /etc/asterisk/hep.conf /etc/asterisk/keys/privkey.pem /etc/asterisk/keys/asterisk.key /etc/asterisk/keys/asterisk.pem; do
     if [[ -f "$secret_conf" && ! -L "$secret_conf" ]]; then
         chown asterisk:root "$secret_conf"
         chmod 600 "$secret_conf"
@@ -454,7 +472,7 @@ fi
 if [ -d /etc/apt/apt.conf.d ]; then
     cat > /etc/apt/apt.conf.d/90aipbx-codecs <<'APT_HOOK'
 DPkg::Post-Invoke {
-    "if [ -x /usr/local/sbin/aipbx-codec-reconcile ] && /usr/local/sbin/aipbx-codec-reconcile --check && command -v systemd-run >/dev/null 2>&1 && systemctl is-system-running >/dev/null 2>&1; then systemd-run --no-block --quiet --collect --unit=aipbx-codec-reconcile /usr/local/sbin/aipbx-codec-reconcile >/dev/null 2>&1 || true; fi";
+    "if [ -x /usr/local/sbin/aipbx-codec-reconcile ] && /usr/local/sbin/aipbx-codec-reconcile --check && command -v systemd-run >/dev/null 2>&1 && systemctl is-system-running >/dev/null 2>&1; then systemd-run --no-block --quiet --collect --unit=aipbx-codec-reconcile /usr/local/sbin/aipbx-codec-reconcile --async >/dev/null 2>&1 || true; fi";
 };
 APT_HOOK
     chmod 0644 /etc/apt/apt.conf.d/90aipbx-codecs

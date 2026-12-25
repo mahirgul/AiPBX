@@ -402,4 +402,133 @@ final class PortRegistry
         }
         return self::isPortalPortUsable($port) ? $port : 443;
     }
+
+    /**
+     * Selectable SIP transports for desk-phone provisioning and phone regions
+     * (built-in UDP/TCP/TLS plus custom rows from pbx_transports).
+     *
+     * @return list<array{value: string, name: string, protocol: string, port: int, custom: bool, enabled: bool, label: string}>
+     */
+    public static function sipChoices(bool $onlyEnabled = false, string $includeValue = ''): array
+    {
+        $choices = [];
+        foreach (self::builtinTransports() as $b) {
+            if (!in_array($b['protocol'], ['udp', 'tcp', 'tls'], true)) {
+                continue;
+            }
+            $value = $b['key'];
+            $port = $b['port'] > 0 ? $b['port'] : ($b['protocol'] === 'tls' ? 5061 : 5060);
+            if ($onlyEnabled && !$b['enabled'] && $value !== $includeValue) {
+                continue;
+            }
+            $choices[] = [
+                'value' => $value,
+                'name' => $b['name'],
+                'protocol' => $b['protocol'],
+                'port' => $port,
+                'custom' => false,
+                'enabled' => $b['enabled'],
+                'label' => sprintf('%s (:%d)', strtoupper($b['protocol']), $port),
+            ];
+        }
+        foreach (self::customTransports() as $c) {
+            $name = (string) ($c['name'] ?? '');
+            $protocol = (string) ($c['protocol'] ?? '');
+            if ($name === '' || !in_array($protocol, ['udp', 'tcp', 'tls'], true)) {
+                continue;
+            }
+            $value = 'custom:' . $name;
+            $enabled = !empty($c['is_active']);
+            $port = (int) ($c['port'] ?? 0);
+            if ($onlyEnabled && !$enabled && $value !== $includeValue) {
+                continue;
+            }
+            $choices[] = [
+                'value' => $value,
+                'name' => $name,
+                'protocol' => $protocol,
+                'port' => $port > 0 ? $port : ($protocol === 'tls' ? 5061 : 5060),
+                'custom' => true,
+                'enabled' => $enabled,
+                'label' => sprintf('%s (%s :%d)', $name, strtoupper($protocol), $port),
+            ];
+        }
+        return $choices;
+    }
+
+    /**
+     * Resolves a stored choice ('udp'|'tcp'|'tls'|'custom:<name>') into protocol + port.
+     * Falls back safely to built-in UDP if an unknown or inactive custom transport is referenced.
+     *
+     * @return array{value: string, name: string, protocol: string, port: int, custom: bool, label: string, found: bool}
+     */
+    public static function resolveSipChoice(string $choice): array
+    {
+        $choice = trim($choice);
+        if (in_array($choice, ['udp', 'tcp', 'tls'], true)) {
+            foreach (self::sipChoices(false) as $item) {
+                if ($item['value'] === $choice) {
+                    return [
+                        'value' => $item['value'],
+                        'name' => $item['name'],
+                        'protocol' => $item['protocol'],
+                        'port' => $item['port'],
+                        'custom' => false,
+                        'label' => $item['label'],
+                        'found' => true,
+                    ];
+                }
+            }
+        }
+        if (str_starts_with($choice, 'custom:')) {
+            $name = substr($choice, 7);
+            foreach (self::sipChoices(true) as $item) {
+                if ($item['custom'] && $item['name'] === $name) {
+                    return [
+                        'value' => $item['value'],
+                        'name' => $item['name'],
+                        'protocol' => $item['protocol'],
+                        'port' => $item['port'],
+                        'custom' => true,
+                        'label' => $item['label'],
+                        'found' => true,
+                    ];
+                }
+            }
+        }
+        $udp = self::sipChoices(false)[0] ?? [
+            'value' => 'udp', 'name' => 'transport-udp', 'protocol' => 'udp', 'port' => 5060, 'label' => 'UDP (:5060)',
+        ];
+        return [
+            'value' => 'udp',
+            'name' => (string) $udp['name'],
+            'protocol' => 'udp',
+            'port' => (int) $udp['port'],
+            'custom' => false,
+            'label' => (string) $udp['label'],
+            'found' => false,
+        ];
+    }
+
+    /** Whether $choice is a valid desk-phone SIP transport choice. */
+    public static function isValidSipChoice(string $choice, bool $allowEmpty = false): bool
+    {
+        $choice = trim($choice);
+        if ($choice === '') {
+            return $allowEmpty;
+        }
+        if (in_array($choice, ['udp', 'tcp', 'tls'], true)) {
+            return true;
+        }
+        if (!str_starts_with($choice, 'custom:')) {
+            return false;
+        }
+        $name = substr($choice, 7);
+        if ($name === '') {
+            return false;
+        }
+        $stmt = getDB()->prepare('SELECT 1 FROM pbx_transports WHERE name = ? AND is_active = 1 LIMIT 1');
+        $stmt->execute([$name]);
+        return $stmt->fetchColumn() !== false;
+    }
 }

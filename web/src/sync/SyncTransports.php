@@ -115,18 +115,29 @@ function __syncTransportsBody() {
     $bind_tcp = $cleanAddr((string)($settings['tcp_bindaddr'] ?? ''));
     $bind_tcp_port = $cleanPort($settings['tcp_bindport'] ?? '');
 
+    $cleanFilePath = static function (string $v, bool $strictPath = false): string {
+        $v = trim((string) preg_replace('/[\x00-\x1F\x7F;]+/', '', $v));
+        if ($v === '' || str_contains($v, '..')) {
+            return '';
+        }
+        if ($strictPath && !preg_match('/^[A-Za-z0-9_.\/-]+$/D', $v)) {
+            return '';
+        }
+        return $v;
+    };
+
     $tls_enabled = !empty($settings['tls_enabled']) && $settings['tls_enabled'] !== '0' && strtolower($settings['tls_enabled']) !== 'no';
     $bind_tls = $cleanAddr((string)($settings['tls_bindaddr'] ?? ''));
     $bind_tls_port = $cleanPort($settings['tls_bindport'] ?? '');
-    $tls_cert = preg_replace('/[\r\n]+/', '', (string)($settings['tls_cert_file'] ?? ''));
-    $tls_priv_key = preg_replace('/[\r\n]+/', '', (string)($settings['tls_priv_key_file'] ?? ''));
+    $tls_cert = $cleanFilePath((string)($settings['tls_cert_file'] ?? ''));
+    $tls_priv_key = $cleanFilePath((string)($settings['tls_priv_key_file'] ?? ''));
 
     // The name phones are told to register against, e.g. sip-tls.example.com.
     // A transport's `domain` is the default domain PJSIP uses for URIs on that
     // transport, so a contact addressed to that name lands on the TLS transport
     // instead of whichever UDP transport happens to answer first. Empty keeps
     // the previous behaviour exactly: no domain= line at all.
-    $tls_domain = trim(preg_replace('/[\r\n]+/', '', (string)($settings['tls_domain'] ?? '')));
+    $tls_domain = preg_replace('/[^A-Za-z0-9.:_-]/', '', (string)($settings['tls_domain'] ?? '')) ?? '';
 
     // Asterisk 22 PJSIP accepts single method tokens (e.g. default, tlsv1_2, tlsv1_3)
     // and rejects comma-separated lists like "tlsv1_2,tlsv1_3". Legacy stored
@@ -156,10 +167,24 @@ function __syncTransportsBody() {
     // Local networks: read from the dynamic localnet_* / netmask_* records in the DB
     $local_nets = [];
     for ($i = 0; isset($settings["localnet_{$i}"]); $i++) {
-        $net = trim($settings["localnet_{$i}"]);
-        if ($net === '') continue;
-        $mask = isset($settings["netmask_{$i}"]) && trim($settings["netmask_{$i}"]) !== '' ? trim($settings["netmask_{$i}"]) : '255.255.255.0';
-        $local_nets[] = $net . '/' . $mask;
+        $net = trim((string) $settings["localnet_{$i}"]);
+        if ($net === '' || filter_var($net, FILTER_VALIDATE_IP) === false) {
+            continue;
+        }
+        $isV6 = str_contains($net, ':');
+        $mask = isset($settings["netmask_{$i}"]) && trim((string) $settings["netmask_{$i}"]) !== ''
+            ? trim((string) $settings["netmask_{$i}"])
+            : ($isV6 ? '64' : '255.255.255.0');
+        $maskOk = false;
+        if (preg_match('/^\d{1,3}$/D', $mask)) {
+            $prefixLen = (int) $mask;
+            $maskOk = $prefixLen >= 0 && $prefixLen <= ($isV6 ? 128 : 32);
+        } elseif (!$isV6 && filter_var($mask, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false) {
+            $maskOk = true;
+        }
+        if ($maskOk) {
+            $local_nets[] = $net . '/' . $mask;
+        }
     }
 
     // The networks of the server's own cards are local whether listed or not.
@@ -176,7 +201,7 @@ function __syncTransportsBody() {
     $conf .= "; ==========================================================\n\n";
 
     // The [global] and [system] sections are generated here (Roadmap 2.5):
-    $user_agent = toCleanAscii(getSystemSetting('pjsip_user_agent', 'Asterisk PBX'));
+    $user_agent = confValue(toCleanAscii(getSystemSetting('pjsip_user_agent', 'Asterisk PBX')));
     $max_forwards = max(1, min(255, intval(getSystemSetting('pjsip_max_forwards', '70'))));
     $timer_t1 = max(50, min(10000, intval(getSystemSetting('pjsip_timer_t1', '500'))));
     $timer_b = max(500, min(64000, intval(getSystemSetting('pjsip_timer_b', '32000'))));
@@ -234,7 +259,7 @@ function __syncTransportsBody() {
         if ($tls_domain !== '') {
             $conf .= "domain={$tls_domain}\n";
         }
-        $tls_ca_file = trim((string)($settings['tls_ca_file'] ?? ''));
+        $tls_ca_file = $cleanFilePath((string)($settings['tls_ca_file'] ?? ''), true);
         if (!empty($tls_ca_file)) {
             $conf .= "ca_list_file={$tls_ca_file}\n";
         } elseif (is_file('/etc/ssl/certs/ca-certificates.crt')) {

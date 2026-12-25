@@ -37,9 +37,10 @@ function buildCustomDialplanConf(array $entries): string
             continue;
         }
         // The portal refuses these when saving; a row from a restored backup or from
-        // SQL never went through it, and a file directive runs as Asterisk.
-        if (preg_match('/^\s*#\s*(include|tryinclude|exec|tryexec)\b/im', (string) ($e['dialplan_content'] ?? ''))
-            || in_array(strtolower($cName), CustomDialplanService::RESERVED_CONTEXTS, true)) {
+        // SQL never went through it, and a file directive or dangerous app runs as Asterisk.
+        $rawContent = (string) ($e['dialplan_content'] ?? '');
+        $validation = CustomDialplanService::validateSyntax($rawContent);
+        if (CustomDialplanService::isReservedContext($cName) || !$validation['valid']) {
             $allowedEntries[] = ['skipped' => true, 'context_name' => $cName];
             continue;
         }

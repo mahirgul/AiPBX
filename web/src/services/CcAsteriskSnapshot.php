@@ -32,7 +32,14 @@ final class CcAsteriskSnapshot
         if (!isset(self::COMMANDS[$command])) {
             throw new InvalidArgumentException('Not a snapshot command: ' . $command);
         }
-        $file = self::dir() . '/' . self::COMMANDS[$command] . '.json';
+        $dir = self::dir();
+        if (is_link($dir)) {
+            return self::run($command)[0];
+        }
+        $file = $dir . '/' . self::COMMANDS[$command] . '.json';
+        if (is_link($file) || is_link($file . '.lock')) {
+            return self::run($command)[0];
+        }
         $fresh = self::read($file);
         if ($fresh !== null) {
             return $fresh;
@@ -57,9 +64,11 @@ final class CcAsteriskSnapshot
             }
             $started = microtime(true);
             [$lines, $exit] = self::run($command);
-            if ($held && $exit === 0) {
-                $tmp = $file . '.' . getmypid() . '.tmp';
+            clearstatcache(true, $file);
+            if ($held && $exit === 0 && !is_link($file)) {
+                $tmp = $file . '.' . bin2hex(random_bytes(6)) . '.tmp';
                 if (@file_put_contents($tmp, json_encode(['t' => $started, 'lines' => $lines])) !== false) {
+                    @chmod($tmp, 0660);
                     @rename($tmp, $file);
                 }
             }
@@ -72,19 +81,32 @@ final class CcAsteriskSnapshot
     /** Forget the answers: the next read asks Asterisk again. */
     public static function invalidate(): void
     {
-        $marker = self::dir() . '/invalidated';
-        $tmp = $marker . '.' . getmypid() . '.tmp';
-        if (@file_put_contents($tmp, sprintf('%.6F', microtime(true))) !== false) {
-            @rename($tmp, $marker);
+        $dir = self::dir();
+        if (is_link($dir)) {
+            return;
+        }
+        $marker = $dir . '/invalidated';
+        if (!is_link($marker)) {
+            $tmp = $marker . '.' . bin2hex(random_bytes(6)) . '.tmp';
+            if (@file_put_contents($tmp, sprintf('%.6F', microtime(true))) !== false) {
+                @chmod($tmp, 0660);
+                @rename($tmp, $marker);
+            }
         }
         foreach (self::COMMANDS as $name) {
-            @unlink(self::dir() . '/' . $name . '.json');
+            $target = $dir . '/' . $name . '.json';
+            if (!is_link($target)) {
+                @unlink($target);
+            }
         }
     }
 
     /** @return list<string>|null the kept lines, or null when there are none or they are too old */
     private static function read(string $file): ?array
     {
+        if (is_link($file)) {
+            return null;
+        }
         $raw = @file_get_contents($file);
         $data = $raw === false ? null : json_decode($raw, true);
         if (!is_array($data) || !isset($data['t'], $data['lines']) || !is_array($data['lines'])) {
@@ -92,7 +114,8 @@ final class CcAsteriskSnapshot
         }
         $started = (float) $data['t'];
         $age = microtime(true) - $started;
-        $invalidated = (float) @file_get_contents(dirname($file) . '/invalidated');
+        $invPath = dirname($file) . '/invalidated';
+        $invalidated = is_link($invPath) ? 0.0 : (float) @file_get_contents($invPath);
         return ($started > $invalidated && $age >= 0 && $age < self::LIFETIME) ? $data['lines'] : null;
     }
 
@@ -102,9 +125,12 @@ final class CcAsteriskSnapshot
         if (self::$runner !== null) {
             return (self::$runner)($command);
         }
+        if (getenv('AIPBX_NO_ASTERISK')) {
+            return [[], 0];
+        }
         $lines = [];
         $exit = 1;
-        @exec('asterisk -rx ' . escapeshellarg($command), $lines, $exit);
+        @exec('timeout -k 2 5 asterisk -rx ' . escapeshellarg($command), $lines, $exit);
         return [$lines, $exit];
     }
 

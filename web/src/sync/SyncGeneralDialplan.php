@@ -151,18 +151,26 @@ function buildGeneralDialplanConf(PDO $db): string {
     try {
         $bs_stmt = $db->query("SELECT * FROM pbx_boss_secretary_groups WHERE is_active = 1");
         foreach ($bs_stmt->fetchAll(PDO::FETCH_ASSOC) as $bg) {
-            $boss_ext = trim($bg['boss_extension']);
+            $boss_ext = preg_replace('/[^0-9]/', '', trim((string) ($bg['boss_extension'] ?? '')));
             if ($boss_ext !== '') {
                 $bs_groups[$boss_ext] = $bg;
             }
         }
-    } catch (\Exception $e) {
+    } catch (\PDOException $e) {
+        if ($e->getCode() !== '42S02' && ($e->errorInfo[1] ?? null) !== 1146) {
+            throw $e;
+        }
         $bs_groups = [];
     }
 
+    $seenExts = [];
     if (!empty($active_exts)) {
         foreach ($active_exts as $e) {
-            $ext = trim($e['extension']);
+            $ext = preg_replace('/[^0-9]/', '', trim((string) ($e['extension'] ?? '')));
+            if ($ext === '' || isset($seenExts[$ext])) {
+                continue;
+            }
+            $seenExts[$ext] = true;
             $name = dialplanText($e['full_name']);
             // Without a hint, the device state of a queue member
             // "Local/{$ext}@from-internal-pbx" calling this extension ALWAYS
@@ -197,8 +205,9 @@ function buildGeneralDialplanConf(PDO $db): string {
                     if ($ac_clean !== '') {
                         $pjsipPrefix = "PJSIP/{$ac_clean}-";
                         $pjsipLen = strlen($pjsipPrefix);
-                        $condParts[] = "\"\${CALLERID(num)}\" = \"{$ac_clean}\"";
-                        $condParts[] = "\"\${REDIRECTING(from-num)}\" = \"{$ac_clean}\"";
+                        // Require an internal (non-trunk) caller when matching CallerID so external callers cannot spoof a boss/secretary extension.
+                        $condParts[] = "(\"\${CDR(inbound_trunk)}\" = \"\" & \"\${FILTER(0-9+,\${CALLERID(num)})}\" = \"{$ac_clean}\")";
+                        $condParts[] = "(\"\${CDR(inbound_trunk)}\" = \"\" & \"\${FILTER(0-9+,\${REDIRECTING(from-num)})}\" = \"{$ac_clean}\")";
                         $condParts[] = "\"\${BLINDTRANSFER:0:{$pjsipLen}}\" = \"{$pjsipPrefix}\"";
                     }
                 }
@@ -333,6 +342,13 @@ function buildGeneralDialplanConf(PDO $db): string {
     $conf .= "include => from-internal-web\n";
     $conf .= "include => from-internal-pbx\n\n";
 
+    // Transfer sandbox for external/inbound callers (set via TRANSFER_CONTEXT on trunk/widget entry)
+    $conf .= "; Transfer denial context for untrusted external/inbound callers\n";
+    $conf .= "[aipbx-transfer-denied]\n";
+    $conf .= buildCatchAllExtensions('NoOp(External transfer denied to ${EXTEN})', " same => n,Hangup(21)\n");
+    $conf .= "exten => s,1,NoOp(External transfer denied)\n";
+    $conf .= " same => n,Hangup(21)\n\n";
+
     // Native Incoming FAX Context
     $conf .= "; Native Incoming FAX Context\n";
     $conf .= "[from-trunk-fax]\n";
@@ -344,7 +360,9 @@ function buildGeneralDialplanConf(PDO $db): string {
     $conf .= "exten => default,1,Goto(from-trunk-fax,0,1)\n";
     $conf .= "exten => _X!,1,NoOp(Incoming FAX processing for \${EXTEN} from \${CALLERID(num)})\n";
     // In the h extension ${EXTEN} is "h": keep the number for the fax e-mail.
-    $conf .= " same => n,ExecIf(\$[\"\${FAX_RX_EXTEN}\" = \"\"]?Set(FAX_RX_EXTEN=\${EXTEN}))\n";
+    $conf .= " same => n,GotoIf(\$[\${LEN(\${FAX_RX_EXTEN})} > 0]?fax_rx_set)\n";
+    $conf .= " same => n,Set(FAX_RX_EXTEN=\${FILTER(0-9+,\${EXTEN})})\n";
+    $conf .= " same => n(fax_rx_set),NoOp()\n";
     // The channel must be answered EXPLICITLY and the media path given time to settle.
     //
     // There was no Answer() here; ReceiveFAX tried to answer the channel

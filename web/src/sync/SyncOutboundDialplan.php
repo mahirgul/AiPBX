@@ -25,7 +25,8 @@ function syncOutboundDialplan() {
 /** Forwarding can return through a trunk, but an ordinary transit call cannot. */
 function outboundTrunkHairpinLine(string $trunk, string $refused): string
 {
-    $hp = preg_quote($trunk, '/');
+    $cleanTrunk = preg_replace('/[^a-zA-Z0-9_-]/', '', $trunk) ?? '';
+    $hp = (string) preg_replace('/([.^$*+?()|{\[\\\\])/', '\\\\$1', $cleanTrunk);
     return " same => n,GotoIf(\$[\"\${CF_HOPS}\" = \"\" & \${REGEX(\"^PJSIP/{$hp}-[0-9a-f]+\$\" \${CHANNEL(name)})}]?{$refused})\n";
 }
 
@@ -98,22 +99,26 @@ function __syncOutboundDialplanBody() {
     $trunk_headers = [];
     $trunk_monthly = [];
     foreach (getDB()->query("SELECT * FROM pbx_trunks")->fetchAll(PDO::FETCH_ASSOC) as $tm) {
+        $tName = preg_replace('/[^a-zA-Z0-9_-]/', '', (string) ($tm['trunk_name'] ?? '')) ?? '';
+        if ($tName === '') continue;
         // Monthly limit that refuses calls (TrunkUsageService sets astdb trunkmonth/<trunk>).
-        $trunk_monthly[$tm['trunk_name']] = TrunkUsageService::limited($tm) && !empty($tm['monthly_block']);
+        $trunk_monthly[$tName] = TrunkUsageService::limited($tm) && !empty($tm['monthly_block']);
     }
     foreach (getDB()->query("SELECT trunk_name, max_channels, max_calls_per_minute, cid_keep_last, cid_prepend, carrier_strip_prefix, carrier_add_prefix, carrier_e164_country, custom_sip_headers FROM pbx_trunks WHERE is_active = 1")->fetchAll(PDO::FETCH_ASSOC) as $tl) {
-        $trunk_limits[$tl['trunk_name']] = intval($tl['max_channels']);
-        $trunk_rates[$tl['trunk_name']] = intval($tl['max_calls_per_minute'] ?? 0);
-        $trunk_cid_norm[$tl['trunk_name']] = [
+        $tName = preg_replace('/[^a-zA-Z0-9_-]/', '', (string) ($tl['trunk_name'] ?? '')) ?? '';
+        if ($tName === '') continue;
+        $trunk_limits[$tName] = intval($tl['max_channels']);
+        $trunk_rates[$tName] = intval($tl['max_calls_per_minute'] ?? 0);
+        $trunk_cid_norm[$tName] = [
             'keep_last' => max(0, min(20, intval($tl['cid_keep_last'] ?? 0))),
             'prepend' => preg_replace('/[^0-9+]/', '', (string)($tl['cid_prepend'] ?? '')),
         ];
-        $trunk_carrier_norm[$tl['trunk_name']] = [
+        $trunk_carrier_norm[$tName] = [
             'strip' => preg_replace('/[^0-9+*#]/', '', (string)($tl['carrier_strip_prefix'] ?? '')),
             'add' => preg_replace('/[^0-9+*#]/', '', (string)($tl['carrier_add_prefix'] ?? '')),
             'e164' => trunkE164Plan((string)($tl['carrier_e164_country'] ?? '')),
         ];
-        $trunk_headers[$tl['trunk_name']] = TrunkService::parseSipHeaders((string)($tl['custom_sip_headers'] ?? ''))['lines'];
+        $trunk_headers[$tName] = TrunkService::parseSipHeaders((string)($tl['custom_sip_headers'] ?? ''))['lines'];
     }
 
     $db = getDB();
@@ -174,6 +179,9 @@ function __syncOutboundDialplanBody() {
         foreach ($routes as $r) {
             $name = dialplanText($r['route_name']);
             $pattern = preg_replace('/[^0-9NXZnxz.\[\]_!*#+-]/', '', trim($r['match_pattern']));
+            if ($pattern === '') {
+                continue;
+            }
             $prepend = cleanRoutePrefix((string)($r['prepend'] ?? ''));
             $append = preg_replace('/[^0-9]/', '', trim($r['append'] ?? ''));
             $strip_front = intval($r['strip_front'] ?? 0);
@@ -193,8 +201,10 @@ function __syncOutboundDialplanBody() {
             $trunks_raw = json_decode((string) ($r['trunks_json'] ?? ''), true);
             $trunk_chain = [];
             foreach (is_array($trunks_raw) ? $trunks_raw : [] as $trunk) {
-                $tn = $trunk['trunk_name'] ?? '';
-                if (!is_string($tn) || !isset($trunk_limits[$tn])) continue;
+                $tn = is_string($trunk['trunk_name'] ?? null)
+                    ? (preg_replace('/[^a-zA-Z0-9_-]/', '', $trunk['trunk_name']) ?? '')
+                    : '';
+                if ($tn === '' || !isset($trunk_limits[$tn])) continue;
                 $trunk_chain[] = ['trunk_name' => $tn, 'callerid_override' => trim($trunk['callerid_override'] ?? ''), 'max_channels' => $trunk_limits[$tn]];
             }
 
@@ -338,7 +348,8 @@ function __syncOutboundDialplanBody() {
             $route_blocks[(int)$r['id']] = [$pattern, substr($conf, $block_start)];
         }
     } else {
-        $fallback_trunk = $hasConfiguredRoutes ? null : AsteriskHelper::getPrimaryTrunkName();
+        $rawFallback = $hasConfiguredRoutes ? null : AsteriskHelper::getPrimaryTrunkName();
+        $fallback_trunk = is_string($rawFallback) ? (preg_replace('/[^a-zA-Z0-9_-]/', '', $rawFallback) ?: null) : null;
         $conf .= "; Fallback Outbound Route\n";
         if ($fallback_trunk === null) {
             $conf .= "; No eligible route or trunk - outbound calling is disabled.\n";
@@ -372,14 +383,6 @@ function __syncOutboundDialplanBody() {
         }
     }
     } // end of the group loop
-
-    // Remove stale outbound route pinset files no longer referenced by any active PIN-protected route
-    $existingPinFiles = glob(ASTERISK_PBX_DIR . '/pinsets/route_*.conf') ?: [];
-    foreach ($existingPinFiles as $pinFile) {
-        if (!isset($activePinFiles[$pinFile])) {
-            FileHelper::deleteFile($pinFile);
-        }
-    }
 
     foreach ($route_blocks as $route_id => [$pattern, $block]) {
         $conf .= "[outbound-route-{$route_id}]\n";
@@ -446,9 +449,19 @@ function __syncOutboundDialplanBody() {
     $conf .= " same => n,Hangup(16)\n\n";
     $conf .= "exten => h,1,NoOp(Outbound Channel Hangup Complete)\n\n";
 
-    return writeConfWithRollback('extensions_outbound.conf', $conf, function() {
+    $ok = writeConfWithRollback('extensions_outbound.conf', $conf, function() {
         AsteriskHelper::assertReloadsOk([AsteriskHelper::reloadDialplan()], t('sync.ctx_outbound'));
     }, t('sync.ctx_outbound'));
+
+    // Remove stale outbound route pinset files only after the new dialplan reloaded cleanly.
+    $existingPinFiles = glob(ASTERISK_PBX_DIR . '/pinsets/route_*.conf') ?: [];
+    foreach ($existingPinFiles as $pinFile) {
+        if (!isset($activePinFiles[$pinFile])) {
+            FileHelper::deleteFile($pinFile);
+        }
+    }
+
+    return $ok;
 }
 
 /**

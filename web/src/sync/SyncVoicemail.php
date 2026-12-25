@@ -38,49 +38,43 @@ function __syncVoicemailBody() {
     }
     $users = $unique;
 
-    // 1. Ensure /etc/asterisk/voicemail.conf includes pbx/voicemail_pbx.conf
+    // 1. Ensure /etc/asterisk/voicemail.conf includes pbx/voicemail_pbx.conf atomically
+    require_once dirname(__DIR__) . '/file_helper.php';
     $main_vm_conf = ASTERISK_CONF_DIR . '/voicemail.conf';
-    if (is_file($main_vm_conf)) {
-        $vm_content = @file_get_contents($main_vm_conf);
-        if ($vm_content !== false && strpos($vm_content, 'voicemail_pbx.conf') === false) {
-            // Put include right after [default]
-            if (preg_match('/^\[default\]/m', $vm_content)) {
-                $vm_content = preg_replace('/^\[default\]/m', "[default]\n#include \"pbx/voicemail_pbx.conf\"", $vm_content, 1);
-            } else {
-                $vm_content .= "\n[default]\n#include \"pbx/voicemail_pbx.conf\"\n";
+    if (is_file($main_vm_conf) && !is_link($main_vm_conf)) {
+        $vm_orig = @file_get_contents($main_vm_conf);
+        if ($vm_orig !== false) {
+            $vm_content = $vm_orig;
+            if (strpos($vm_content, 'voicemail_pbx.conf') === false) {
+                // Put include right after [default]
+                if (preg_match('/^\[default\]/m', $vm_content)) {
+                    $vm_content = (string) preg_replace('/^\[default\]/m', "[default]\n#include \"pbx/voicemail_pbx.conf\"", $vm_content, 1);
+                } else {
+                    $vm_content .= "\n[default]\n#include \"pbx/voicemail_pbx.conf\"\n";
+                }
             }
-            @file_put_contents($main_vm_conf, $vm_content);
-        }
-        // Voicemail e-mails come from the "voicemail" e-mail template
-        // (bin/voicemail_mail.php). The include goes right after [general]:
-        // Asterisk takes the first value of a key, so ours win over the stock file.
-        $vm_content = @file_get_contents($main_vm_conf);
-        if ($vm_content !== false && strpos($vm_content, 'voicemail_general.conf') === false && preg_match('/^\[general\][^\n]*$/m', $vm_content)) {
-            $vm_content = preg_replace('/^\[general\][^\n]*$/m', "$0\n#include \"pbx/voicemail_general.conf\"", $vm_content, 1);
-            @file_put_contents($main_vm_conf, $vm_content);
-        }
-        // The stock file ships sample mailboxes (1234, PIN 4242, in [default]):
-        $vm_content = @file_get_contents($main_vm_conf);
-        if ($vm_content !== false && strpos($vm_content, 'voicemail_custom.conf') === false) {
-            $vm_content = rtrim($vm_content) . "\n\n#tryinclude \"pbx/voicemail_custom.conf\"\n";
-            @file_put_contents($main_vm_conf, $vm_content);
-        }
-        // anyone allowed the general voicemail code could log in to it.
-        $vm_content = @file_get_contents($main_vm_conf);
-        if ($vm_content !== false) {
+            // Voicemail e-mails come from the "voicemail" e-mail template
+            // (bin/voicemail_mail.php). The include goes right after [general]:
+            // Asterisk takes the first value of a key, so ours win over the stock file.
+            if (strpos($vm_content, 'voicemail_general.conf') === false && preg_match('/^\[general\][^\n]*$/m', $vm_content)) {
+                $vm_content = (string) preg_replace('/^\[general\][^\n]*$/m', "$0\n#include \"pbx/voicemail_general.conf\"", $vm_content, 1);
+            }
+            if (strpos($vm_content, 'voicemail_custom.conf') === false) {
+                $vm_content = rtrim($vm_content) . "\n\n#tryinclude \"pbx/voicemail_custom.conf\"\n";
+            }
+            // The stock file ships sample mailboxes (1234, PIN 4242, in [default]):
+            // anyone allowed the general voicemail code could log in to it.
             $samples = '/^(1234 => 4242,Example Mailbox,root@localhost|1234@devices => 1234@default|1234 => 5678,Company2 User,root@localhost)\s*$/m';
-            $cleaned = preg_replace($samples, ';$1 ; sample mailbox, disabled by AiPBX', $vm_content);
+            $vm_content = (string) preg_replace($samples, ';$1 ; sample mailbox, disabled by AiPBX', $vm_content);
             // Asterisk app_voicemail warns if maxsilence >= minsecs:
             // ensure stock voicemail.conf entries do not conflict (minsecs=3, maxsilence=2).
-            $cleaned = preg_replace('/^[; ]*minsecs\s*=.*/m', 'minsecs=3', $cleaned);
-            $cleaned = preg_replace('/^[; ]*maxsilence\s*=.*/m', 'maxsilence=2', $cleaned);
-            if ($cleaned !== $vm_content) {
-                @file_put_contents($main_vm_conf, $cleaned);
+            $vm_content = (string) preg_replace('/^[; ]*minsecs\s*=.*/m', 'minsecs=3', $vm_content);
+            $vm_content = (string) preg_replace('/^[; ]*maxsilence\s*=.*/m', 'maxsilence=2', $vm_content);
+            if ($vm_content !== $vm_orig) {
+                FileHelper::writeFile($main_vm_conf, $vm_content, 'asterisk', 'asterisk', 0640);
             }
         }
     }
-    require_once dirname(__DIR__) . '/file_helper.php';
-    FileHelper::writeFile(ASTERISK_PBX_DIR . '/voicemail_general.conf', voicemailGeneralConf());
 
     // 2. Generate voicemail_pbx.conf
     $conf = "; Native Voicemail Mailboxes (Auto-generated by AI PBX)\n";
@@ -104,10 +98,9 @@ function __syncVoicemailBody() {
             $db->prepare('UPDATE sys_users SET voicemail_pin = ? WHERE id = ?')->execute([$pin, (int) $u['id']]);
         }
 
-        // One line per mailbox, fields split by commas: a comma or line break
-        // in a value shifted the fields or added lines of its own (e.g. a
-        // [general] mailcmd, which runs a command).
-        $name = str_replace(',', ' ', toCleanAscii($u['full_name']));
+        // One line per mailbox, fields split by commas: a comma, semicolon or line break
+        // in a value shifted the fields, truncated the line or added lines of its own.
+        $name = str_replace([',', ';'], ' ', toCleanAscii($u['full_name']));
         $email = trim($u['voicemail_email'] ?? '') ?: trim($u['email'] ?? '');
         if ($email !== '' && (filter_var($email, FILTER_VALIDATE_EMAIL) === false || preg_match('/[,|\s]/', $email))) {
             $email = '';
@@ -130,12 +123,16 @@ function __syncVoicemailBody() {
              WHERE g.is_active = 1
              ORDER BY g.id ASC"
         )->fetchAll(PDO::FETCH_ASSOC);
-    } catch (\Throwable $e) {
+    } catch (\PDOException $e) {
+        if ($e->getCode() !== '42S02' && ($e->errorInfo[1] ?? null) !== 1146) {
+            throw $e;
+        }
         $blastGroups = [];
     }
     $vmblastConf = buildVoicemailBlastConf($blastGroups, array_values($activeMailboxes));
 
     return writeConfsWithRollback([
+        'voicemail_general.conf' => voicemailGeneralConf(),
         'voicemail_pbx.conf' => $conf,
         'extensions_vmblast.conf' => $vmblastConf,
     ], function() {

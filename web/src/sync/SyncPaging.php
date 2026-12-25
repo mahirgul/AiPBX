@@ -94,7 +94,10 @@ function __syncPagingBody(): bool
         $groups = getDB()->query(
             "SELECT * FROM pbx_paging_groups WHERE is_active = 1 ORDER BY id ASC"
         )->fetchAll(PDO::FETCH_ASSOC);
-    } catch (\Throwable $e) {
+    } catch (\PDOException $e) {
+        if ($e->getCode() !== '42S02' && ($e->errorInfo[1] ?? null) !== 1146) {
+            throw $e;
+        }
         $groups = [];
     }
 

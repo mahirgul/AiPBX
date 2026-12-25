@@ -91,7 +91,8 @@ function buildDestinationLines($dest_type, $dest_id, $orig_did = '', $depth = 0)
                 $q = $q_row->fetch();
             }
             $sanitized_dest = preg_replace('/[^a-zA-Z0-9_-]/', '', (string)$dest_id);
-            $q_name = $q['queue_name'] ?? ($sanitized_dest !== '' ? $sanitized_dest : 'queue_cc');
+            $raw_q_name = preg_replace('/[^a-zA-Z0-9_-]/', '', (string) ($q['queue_name'] ?? ''));
+            $q_name = $raw_q_name !== '' ? $raw_q_name : ($sanitized_dest !== '' ? $sanitized_dest : 'queue_cc');
             $qId = (int) ($q['id'] ?? 0);
             $preAiId = (int) ($q['pre_queue_ai_app_id'] ?? 0);
             if ($qId > 0 && $preAiId > 0) {
@@ -153,8 +154,13 @@ function buildDestinationLines($dest_type, $dest_id, $orig_did = '', $depth = 0)
             if ($join_file !== '') {
                 $lines[] = " same => n,Playback({$join_file})";
             }
-            $lines[] = " same => n,ExecIf(\$[\"\${AI_SUMMARY}\" != \"\"]?Set(AIPBX_AI_HANDOVER=\${FILTER(A-Za-z0-9 ._:,\${AI_SUMMARY})}))";
-            $lines[] = " same => n,ExecIf(\$[\"\${AIPBX_AI_HANDOVER}\" != \"\"]?Set(CALLERID(name)=\${CALLERID(name)} | \${AIPBX_AI_HANDOVER:0:60}))";
+            static $ai_ho_seq = 0;
+            $aiSkip = 'q_ai_ho_' . (++$ai_ho_seq);
+            $lines[] = " same => n,GotoIf(\$[\${LEN(\${AI_SUMMARY})} = 0]?{$aiSkip})";
+            $lines[] = " same => n,Set(AIPBX_AI_HANDOVER=\${FILTER(A-Za-z0-9 ._:,\${AI_SUMMARY})})";
+            $lines[] = " same => n,GotoIf(\$[\${LEN(\${AIPBX_AI_HANDOVER})} = 0]?{$aiSkip})";
+            $lines[] = " same => n,Set(CALLERID(name)=\${CALLERID(name)} | \${AIPBX_AI_HANDOVER:0:60})";
+            $lines[] = " same => n({$aiSkip}),NoOp()";
             $queueAgi = $recordQueue ? ",/usr/local/bin/queue_record.php" : '';
             // After-call survey: with "c" the caller stays when the agent hangs up and is asked to rate.
             $survey = !empty($q['survey_enabled']) ? FileHelper::sanitizeAudioPath((string) ($q['survey_announce'] ?? '')) : '';

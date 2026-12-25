@@ -18,6 +18,40 @@ function syncFeatureCodes() {
     return withSyncLock('featurecodes', '__syncFeatureCodesBody');
 }
 
+/**
+ * Derives the caller's extension from the authenticated PJSIP endpoint name
+ * (<ext>-sip, <ext>-webrtc, <ext>-mob-webrtc) rather than spoofable CALLERID(num).
+ */
+function featureCodeAuthExtLines(string $denyLabel): string
+{
+    return " same => n,GotoIf(\$[\"\${CHANNEL(channeltype)}\" != \"PJSIP\"]?{$denyLabel})\n"
+        . " same => n,GotoIf(\$[\${REGEX(\"^[0-9]+-(sip|webrtc|mob-webrtc)\$\" \${CHANNEL(endpoint)})} = 0]?{$denyLabel})\n"
+        . " same => n,Set(FC_EXT=\${FILTER(0-9,\${CUT(CHANNEL(endpoint),-,1)})})\n"
+        . " same => n,GotoIf(\$[\"\${FC_EXT}\" = \"\"]?{$denyLabel})\n";
+}
+
+/** Role-gate dialplan block; safe when allowed_roles sanitizes to empty. */
+function featureCodeRoleGateLines(string $allowed, string $allowLabel, string $denyPrompt = 'beep', bool $waitTwo = false): string
+{
+    $roles = array_values(array_filter(array_map(
+        static fn(string $r): string => preg_replace('/[^a-zA-Z0-9_]/', '', trim($r)) ?? '',
+        explode(',', $allowed)
+    )));
+    if ($roles === []) {
+        return '';
+    }
+    $conds = array_map(static fn(string $r): string => "\"\${USER_ROLE}\" = \"{$r}\"", $roles);
+    $out = " same => n,GotoIf(\$[" . implode(' | ', $conds) . "]?{$allowLabel})\n";
+    $out .= " same => n,Answer()\n";
+    $out .= " same => n,Playback({$denyPrompt})\n";
+    if ($waitTwo) {
+        $out .= " same => n,Wait(2)\n";
+    }
+    $out .= " same => n,Hangup()\n";
+    $out .= " same => n({$allowLabel}),NoOp(Permission verified: \${USER_ROLE})\n";
+    return $out;
+}
+
 function __syncFeatureCodesBody() {
     $db = getDB();
     $codes = $db->query("SELECT * FROM pbx_feature_codes WHERE is_active = 1 ORDER BY id ASC")->fetchAll(PDO::FETCH_ASSOC);
@@ -36,6 +70,7 @@ function __syncFeatureCodesBody() {
 
         if ($key === 'conference_join') {
             $base_code = rtrim(ltrim($code, '_'), '.X');
+            if ($base_code === '') continue;
             $pattern_code = '_' . $base_code . '.';
             $prefix_len = strlen($base_code);
 
@@ -43,13 +78,7 @@ function __syncFeatureCodesBody() {
             $conf .= "; " . toCleanAscii($c['title']) . " ({$key} - interactive room prompt)\n";
             $conf .= "exten => {$base_code},1,NoOp(Conference Room Prompt ({$base_code}) by \${CALLERID(num)})\n";
             if ($gated) {
-                $roles = array_filter(array_map(function ($r) { return preg_replace('/[^a-zA-Z0-9_]/', '', trim($r)); }, explode(',', $allowed)));
-                $conds = array_map(function ($r) { return "\"\${USER_ROLE}\" = \"{$r}\""; }, $roles);
-                $conf .= " same => n,GotoIf(\$[" . implode(' | ', $conds) . "]?allowed_{$key}_base)\n";
-                $conf .= " same => n,Answer()\n";
-                $conf .= " same => n,Playback(conf-invalid)\n";
-                $conf .= " same => n,Hangup()\n";
-                $conf .= " same => n(allowed_{$key}_base),NoOp(Permission verified: \${USER_ROLE})\n";
+                $conf .= featureCodeRoleGateLines($allowed, "allowed_{$key}_base", 'conf-invalid');
             }
             $conf .= " same => n,Answer()\n";
             $conf .= " same => n,Read(CONF_TARGET,conf-getchannel,10,,3,10)\n";
@@ -63,13 +92,7 @@ function __syncFeatureCodesBody() {
             $conf .= "; " . toCleanAscii($c['title']) . " ({$key} - direct room)\n";
             $conf .= "exten => {$pattern_code},1,NoOp(Conference Direct Dial \${EXTEN} by \${CALLERID(num)})\n";
             if ($gated) {
-                $roles = array_filter(array_map(function ($r) { return preg_replace('/[^a-zA-Z0-9_]/', '', trim($r)); }, explode(',', $allowed)));
-                $conds = array_map(function ($r) { return "\"\${USER_ROLE}\" = \"{$r}\""; }, $roles);
-                $conf .= " same => n,GotoIf(\$[" . implode(' | ', $conds) . "]?allowed_{$key}_pat)\n";
-                $conf .= " same => n,Answer()\n";
-                $conf .= " same => n,Playback(conf-invalid)\n";
-                $conf .= " same => n,Hangup()\n";
-                $conf .= " same => n(allowed_{$key}_pat),NoOp(Permission verified: \${USER_ROLE})\n";
+                $conf .= featureCodeRoleGateLines($allowed, "allowed_{$key}_pat", 'conf-invalid');
             }
             $conf .= " same => n,Set(CONF_TARGET=\${FILTER(0-9,\${EXTEN:{$prefix_len}})})\n";
             $conf .= " same => n,GotoIf(\$[\"\${CONF_TARGET}\" = \"\"]?{$key}_pat_empty)\n";
@@ -81,56 +104,49 @@ function __syncFeatureCodesBody() {
 
         if ($key === 'queue_login' || $key === 'queue_logout') {
             $base_code = rtrim(ltrim($code, '_'), '.X');
+            if ($base_code === '') continue;
             $pattern_code = '_' . $base_code . '.';
             $prefix_len = strlen($base_code);
             $action = ($key === 'queue_login') ? 'queue_login' : 'queue_logout';
 
             // 1. Code dialed alone (*81 / *80): log in/out of all queues the agent is assigned to
             $conf .= "; " . toCleanAscii($c['title']) . " ({$key} - all queues)\n";
-            $conf .= "exten => {$base_code},1,NoOp(Feature Code {$key} (all queues) by \${CALLERID(num)})\n";
+            $conf .= "exten => {$base_code},1,NoOp(Feature Code {$key} (all queues) by \${CHANNEL(endpoint)})\n";
             if ($gated) {
-                $roles = array_filter(array_map(function ($r) { return preg_replace('/[^a-zA-Z0-9_]/', '', trim($r)); }, explode(',', $allowed)));
-                $conds = array_map(function ($r) { return "\"\${USER_ROLE}\" = \"{$r}\""; }, $roles);
-                $conf .= " same => n,GotoIf(\$[" . implode(' | ', $conds) . "]?allowed_{$key}_base)\n";
-                $conf .= " same => n,Answer()\n";
-                $conf .= " same => n,Playback(beep)\n";
-                $conf .= " same => n,Hangup()\n";
-                $conf .= " same => n(allowed_{$key}_base),NoOp(Permission verified: \${USER_ROLE})\n";
+                $conf .= featureCodeRoleGateLines($allowed, "allowed_{$key}_base");
             }
-            $conf .= " same => n,System(/usr/local/bin/feature_code_action.php {$action} \${FILTER(0-9,\${CALLERID(num)})} all &)\n";
+            $conf .= featureCodeAuthExtLines("{$key}_base_deny");
+            $conf .= " same => n,System(/usr/local/bin/feature_code_action.php {$action} \${FC_EXT} all &)\n";
             $conf .= " same => n,Answer()\n";
             if ($key === 'queue_login') {
                 $conf .= " same => n,Playback(queue-agentlogin-success)\n";
                 $conf .= " same => n,GotoIf(\$[\"\${PLAYBACKSTATUS}\" = \"SUCCESS\"]?login_all_done)\n";
                 $conf .= " same => n,Playback(beep)\n";
                 $conf .= " same => n(login_all_done),Wait(2)\n";
-                $conf .= " same => n,Hangup()\n\n";
+                $conf .= " same => n,Hangup()\n";
             } else {
                 $conf .= " same => n,Playback(beep)\n";
                 $conf .= " same => n,Wait(0.2)\n";
                 $conf .= " same => n,Playback(beep)\n";
                 $conf .= " same => n,Wait(2)\n";
-                $conf .= " same => n,Hangup()\n\n";
+                $conf .= " same => n,Hangup()\n";
             }
+            $conf .= " same => n({$key}_base_deny),Answer()\n";
+            $conf .= " same => n,Playback(beep&beep)\n";
+            $conf .= " same => n,Hangup()\n\n";
 
             // 2. A specific queue no/id dialed (*81<queue> / *80<queue>): log in/out of that queue
             $conf .= "; " . toCleanAscii($c['title']) . " ({$key} - specific queue)\n";
-            $conf .= "exten => {$pattern_code},1,NoOp(Feature Code {$key} by \${CALLERID(num)})\n";
+            $conf .= "exten => {$pattern_code},1,NoOp(Feature Code {$key} by \${CHANNEL(endpoint)})\n";
             if ($gated) {
-                $roles = array_filter(array_map(function ($r) { return preg_replace('/[^a-zA-Z0-9_]/', '', trim($r)); }, explode(',', $allowed)));
-                $conds = array_map(function ($r) { return "\"\${USER_ROLE}\" = \"{$r}\""; }, $roles);
-                $conf .= " same => n,GotoIf(\$[" . implode(' | ', $conds) . "]?allowed_{$key}_pat)\n";
-                $conf .= " same => n,Answer()\n";
-                $conf .= " same => n,Playback(beep)\n";
-                $conf .= " same => n,Wait(2)\n";
-                $conf .= " same => n,Hangup()\n";
-                $conf .= " same => n(allowed_{$key}_pat),NoOp(Permission verified: \${USER_ROLE})\n";
+                $conf .= featureCodeRoleGateLines($allowed, "allowed_{$key}_pat", 'beep', true);
             }
+            $conf .= featureCodeAuthExtLines("{$key}_empty");
             // Digits only: "." also matches other characters, and the value goes
             // into a shell command (System). Same for every value passed below.
             $conf .= " same => n,Set(QID=\${FILTER(0-9,\${EXTEN:{$prefix_len}})})\n";
             $conf .= " same => n,GotoIf(\$[\"\${QID}\" = \"\"]?{$key}_empty)\n";
-            $conf .= " same => n,System(/usr/local/bin/feature_code_action.php {$action} \${FILTER(0-9,\${CALLERID(num)})} \${QID} &)\n";
+            $conf .= " same => n,System(/usr/local/bin/feature_code_action.php {$action} \${FC_EXT} \${QID} &)\n";
             $conf .= " same => n,Answer()\n";
             if ($key === 'queue_login') {
                 $conf .= " same => n,Playback(queue-agentlogin-success)\n";
@@ -153,48 +169,45 @@ function __syncFeatureCodesBody() {
 
         if ($key === 'queue_pause') {
             $base_code = rtrim(ltrim($code, '_'), '.X');
+            if ($base_code === '') continue;
             $pattern_code = '_' . $base_code . '.';
             $prefix_len = strlen($base_code);
 
             // 1. Code dialed alone (*22): the default pause type (pause 1)
             $conf .= "; " . toCleanAscii($c['title']) . " ({$key} - default)\n";
-            $conf .= "exten => {$base_code},1,NoOp(Feature Code {$key} (default) by \${CALLERID(num)})\n";
+            $conf .= "exten => {$base_code},1,NoOp(Feature Code {$key} (default) by \${CHANNEL(endpoint)})\n";
             if ($gated) {
-                $roles = array_filter(array_map(function ($r) { return preg_replace('/[^a-zA-Z0-9_]/', '', trim($r)); }, explode(',', $allowed)));
-                $conds = array_map(function ($r) { return "\"\${USER_ROLE}\" = \"{$r}\""; }, $roles);
-                $conf .= " same => n,GotoIf(\$[" . implode(' | ', $conds) . "]?allowed_{$key}_base)\n";
-                $conf .= " same => n,Answer()\n";
-                $conf .= " same => n,Playback(beep)\n";
-                $conf .= " same => n,Hangup()\n";
-                $conf .= " same => n(allowed_{$key}_base),NoOp(Permission verified: \${USER_ROLE})\n";
+                $conf .= featureCodeRoleGateLines($allowed, "allowed_{$key}_base");
             }
-            $conf .= " same => n,System(/usr/local/bin/feature_code_action.php queue_pause \${FILTER(0-9,\${CALLERID(num)})} 1 &)\n";
+            $conf .= featureCodeAuthExtLines("{$key}_base_deny");
+            $conf .= " same => n,System(/usr/local/bin/feature_code_action.php queue_pause \${FC_EXT} 1 &)\n";
             $conf .= " same => n,Answer()\n";
             $conf .= " same => n,Playback(beep)\n";
             $conf .= " same => n,Wait(0.2)\n";
             $conf .= " same => n,Playback(beep)\n";
             $conf .= " same => n,Wait(1)\n";
+            $conf .= " same => n,Hangup()\n";
+            $conf .= " same => n({$key}_base_deny),Answer()\n";
+            $conf .= " same => n,Playback(beep&beep)\n";
             $conf .= " same => n,Hangup()\n\n";
 
             // 2. Dialed with a pause ID (*22<pause_id>, e.g. *221, *222):
             $conf .= "; " . toCleanAscii($c['title']) . " ({$key} - with pause id)\n";
-            $conf .= "exten => {$pattern_code},1,NoOp(Feature Code {$key} by \${CALLERID(num)})\n";
+            $conf .= "exten => {$pattern_code},1,NoOp(Feature Code {$key} by \${CHANNEL(endpoint)})\n";
             if ($gated) {
-                $roles = array_filter(array_map(function ($r) { return preg_replace('/[^a-zA-Z0-9_]/', '', trim($r)); }, explode(',', $allowed)));
-                $conds = array_map(function ($r) { return "\"\${USER_ROLE}\" = \"{$r}\""; }, $roles);
-                $conf .= " same => n,GotoIf(\$[" . implode(' | ', $conds) . "]?allowed_{$key}_pat)\n";
-                $conf .= " same => n,Answer()\n";
-                $conf .= " same => n,Playback(beep)\n";
-                $conf .= " same => n,Hangup()\n";
-                $conf .= " same => n(allowed_{$key}_pat),NoOp(Permission verified: \${USER_ROLE})\n";
+                $conf .= featureCodeRoleGateLines($allowed, "allowed_{$key}_pat");
             }
+            $conf .= featureCodeAuthExtLines("{$key}_pat_deny");
             $conf .= " same => n,Set(REASON_ID=\${FILTER(0-9,\${EXTEN:{$prefix_len}})})\n";
-            $conf .= " same => n,System(/usr/local/bin/feature_code_action.php queue_pause \${FILTER(0-9,\${CALLERID(num)})} \${REASON_ID} &)\n";
+            $conf .= " same => n,System(/usr/local/bin/feature_code_action.php queue_pause \${FC_EXT} \${REASON_ID} &)\n";
             $conf .= " same => n,Answer()\n";
             $conf .= " same => n,Playback(beep)\n";
             $conf .= " same => n,Wait(0.2)\n";
             $conf .= " same => n,Playback(beep)\n";
             $conf .= " same => n,Wait(1)\n";
+            $conf .= " same => n,Hangup()\n";
+            $conf .= " same => n({$key}_pat_deny),Answer()\n";
+            $conf .= " same => n,Playback(beep&beep)\n";
             $conf .= " same => n,Hangup()\n\n";
             continue;
         }
@@ -210,13 +223,7 @@ function __syncFeatureCodesBody() {
             $conf .= "; " . toCleanAscii($c['title']) . " ({$key})\n";
             $conf .= "exten => {$pattern_code},1,NoOp(Feature Code {$key} to \${EXTEN} by \${CALLERID(num)})\n";
             if ($gated) {
-                $roles = array_filter(array_map(function ($r) { return preg_replace('/[^a-zA-Z0-9_]/', '', trim($r)); }, explode(',', $allowed)));
-                $conds = array_map(function ($r) { return "\"\${USER_ROLE}\" = \"{$r}\""; }, $roles);
-                $conf .= " same => n,GotoIf(\$[" . implode(' | ', $conds) . "]?allowed_{$key})\n";
-                $conf .= " same => n,Answer()\n";
-                $conf .= " same => n,Playback(beep)\n";
-                $conf .= " same => n,Hangup()\n";
-                $conf .= " same => n(allowed_{$key}),NoOp(Permission verified: \${USER_ROLE})\n";
+                $conf .= featureCodeRoleGateLines($allowed, "allowed_{$key}");
             }
             $conf .= " same => n,Set(INTERCOM_TARGET=\${FILTER(0-9,\${EXTEN:{$prefix_len}})})\n";
             $conf .= " same => n,GotoIf(\$[\"\${INTERCOM_TARGET}\" = \"\"]?intercom_done)\n";
@@ -252,13 +259,7 @@ function __syncFeatureCodesBody() {
             }
             $conf .= "exten => dnt_toggle_run,1,NoOp(Feature Code {$key} TC \${TC_ID} by \${CALLERID(num)})\n";
             if ($gated) {
-                $roles = array_filter(array_map(function ($r) { return preg_replace('/[^a-zA-Z0-9_]/', '', trim($r)); }, explode(',', $allowed)));
-                $conds = array_map(function ($r) { return "\"\${USER_ROLE}\" = \"{$r}\""; }, $roles);
-                $conf .= " same => n,GotoIf(\$[" . implode(' | ', $conds) . "]?allowed_{$key})\n";
-                $conf .= " same => n,Answer()\n";
-                $conf .= " same => n,Playback(beep)\n";
-                $conf .= " same => n,Hangup()\n";
-                $conf .= " same => n(allowed_{$key}),NoOp(Permission verified: \${USER_ROLE})\n";
+                $conf .= featureCodeRoleGateLines($allowed, "allowed_{$key}");
             }
             $conf .= " same => n,GotoIf(\$[\"\${TC_ID}\" = \"\"]?dnt_done)\n";
             $conf .= " same => n,GotoIf(\$[\${DIALPLAN_EXISTS(app-tc-toggle-\${TC_ID},s,1)}]?app-tc-toggle-\${TC_ID},s,1)\n";
@@ -268,34 +269,33 @@ function __syncFeatureCodesBody() {
         }
 
         $conf .= "; " . toCleanAscii($c['title']) . " ({$key})\n";
-        $conf .= "exten => {$code},1,NoOp(Feature Code {$key} by \${CALLERID(num)})\n";
+        $conf .= "exten => {$code},1,NoOp(Feature Code {$key} by \${CHANNEL(endpoint)})\n";
 
         if ($gated) {
-            $roles = array_filter(array_map(function ($r) { return preg_replace('/[^a-zA-Z0-9_]/', '', trim($r)); }, explode(',', $allowed)));
-            $conds = array_map(function ($r) { return "\"\${USER_ROLE}\" = \"{$r}\""; }, $roles);
-            $conf .= " same => n,GotoIf(\$[" . implode(' | ', $conds) . "]?allowed_{$key})\n";
-            $conf .= " same => n,Answer()\n";
-            $conf .= " same => n,Playback(beep)\n";
-            $conf .= " same => n,Hangup()\n";
-            $conf .= " same => n(allowed_{$key}),NoOp(Permission verified: \${USER_ROLE})\n";
+            $conf .= featureCodeRoleGateLines($allowed, "allowed_{$key}");
         }
 
         switch ($key) {
             case 'dnd_toggle':
-                $conf .= " same => n,System(/usr/local/bin/feature_code_action.php dnd_toggle \${FILTER(0-9,\${CALLERID(num)})} &)\n";
+                $conf .= featureCodeAuthExtLines('dnd_deny');
+                $conf .= " same => n,System(/usr/local/bin/feature_code_action.php dnd_toggle \${FC_EXT} &)\n";
                 $conf .= " same => n,Answer()\n";
                 $conf .= " same => n,Playback(beep)\n";
+                $conf .= " same => n,Hangup()\n";
+                $conf .= " same => n(dnd_deny),Answer()\n";
+                $conf .= " same => n,Playback(beep&beep)\n";
                 $conf .= " same => n,Hangup()\n";
                 break;
 
             case 'cf_set':
+                $conf .= featureCodeAuthExtLines('cfset_empty');
                 $conf .= " same => n,Answer()\n";
                 // Up to 20 digits: a Turkish mobile number is 11 (0532…), with a trunk prefix 12;
                 // the old limit of 10 cut it off and saved a wrong forwarding number.
                 $conf .= " same => n,Read(CFTARGET,,20,,3,10)\n";
                 $conf .= " same => n,Set(CFTARGET=\${FILTER(0-9,\${CFTARGET})})\n";
                 $conf .= " same => n,GotoIf(\$[\"\${CFTARGET}\" = \"\"]?cfset_empty)\n";
-                $conf .= " same => n,System(/usr/local/bin/feature_code_action.php cf_set \${FILTER(0-9,\${CALLERID(num)})} \${CFTARGET} &)\n";
+                $conf .= " same => n,System(/usr/local/bin/feature_code_action.php cf_set \${FC_EXT} \${CFTARGET} &)\n";
                 $conf .= " same => n,Playback(beep)\n";
                 $conf .= " same => n,Hangup()\n";
                 $conf .= " same => n(cfset_empty),Playback(beep)\n";
@@ -303,9 +303,13 @@ function __syncFeatureCodesBody() {
                 break;
 
             case 'cf_cancel':
-                $conf .= " same => n,System(/usr/local/bin/feature_code_action.php cf_cancel \${FILTER(0-9,\${CALLERID(num)})} &)\n";
+                $conf .= featureCodeAuthExtLines('cfcancel_deny');
+                $conf .= " same => n,System(/usr/local/bin/feature_code_action.php cf_cancel \${FC_EXT} &)\n";
                 $conf .= " same => n,Answer()\n";
                 $conf .= " same => n,Playback(beep)\n";
+                $conf .= " same => n,Hangup()\n";
+                $conf .= " same => n(cfcancel_deny),Answer()\n";
+                $conf .= " same => n,Playback(beep&beep)\n";
                 $conf .= " same => n,Hangup()\n";
                 break;
 
@@ -327,10 +331,13 @@ function __syncFeatureCodesBody() {
                 $conf .= " same => n,Hangup()\n";
                 $conf .= " same => n(pickdir_empty),Playback(beep)\n";
                 $conf .= " same => n,Hangup()\n";
-                $codeLen = strlen($code);
-                $conf .= "exten => _{$code}X.,1,NoOp(Directed pickup of \${EXTEN:{$codeLen}} by \${CALLERID(num)} (BLF key))\n";
-                $conf .= " same => n,Set(PICKTARGET=\${FILTER(0123456789,\${EXTEN:{$codeLen}})})\n";
-                $conf .= " same => n,Goto({$code},1)\n";
+                $cleanPickupCode = ltrim($code, '_');
+                $codeLen = strlen($cleanPickupCode);
+                if ($cleanPickupCode !== '') {
+                    $conf .= "exten => _{$cleanPickupCode}X.,1,NoOp(Directed pickup of \${EXTEN:{$codeLen}} by \${CALLERID(num)} (BLF key))\n";
+                    $conf .= " same => n,Set(PICKTARGET=\${FILTER(0123456789,\${EXTEN:{$codeLen}})})\n";
+                    $conf .= " same => n,Goto({$code},1)\n";
+                }
                 break;
 
 
@@ -368,8 +375,12 @@ function __syncFeatureCodesBody() {
                 break;
 
             case 'voicemail_my':
+                $conf .= featureCodeAuthExtLines('vm_my_deny');
                 $conf .= " same => n,Answer()\n";
-                $conf .= " same => n,VoiceMailMain(\${CALLERID(num)}@default,s)\n";
+                $conf .= " same => n,VoiceMailMain(\${FC_EXT}@default,s)\n";
+                $conf .= " same => n,Hangup()\n";
+                $conf .= " same => n(vm_my_deny),Answer()\n";
+                $conf .= " same => n,Playback(beep&beep)\n";
                 $conf .= " same => n,Hangup()\n";
                 break;
 
@@ -380,10 +391,14 @@ function __syncFeatureCodesBody() {
                 break;
 
             case 'queue_unpause':
-                $conf .= " same => n,System(/usr/local/bin/feature_code_action.php queue_unpause \${FILTER(0-9,\${CALLERID(num)})} &)\n";
+                $conf .= featureCodeAuthExtLines('qunpause_deny');
+                $conf .= " same => n,System(/usr/local/bin/feature_code_action.php queue_unpause \${FC_EXT} &)\n";
                 $conf .= " same => n,Answer()\n";
                 $conf .= " same => n,Playback(beep)\n";
                 $conf .= " same => n,Wait(1)\n";
+                $conf .= " same => n,Hangup()\n";
+                $conf .= " same => n(qunpause_deny),Answer()\n";
+                $conf .= " same => n,Playback(beep&beep)\n";
                 $conf .= " same => n,Hangup()\n";
                 break;
 
@@ -400,8 +415,9 @@ function __syncFeatureCodesBody() {
     }
 
     $conf .= "[aipbx-wakeup-setup]\n";
-    $conf .= "exten => s,1,NoOp(Wake-up Self-Service by \${CALLERID(num)})\n";
-    $conf .= " same => n,Set(WAKEUP_EXT=\${FILTER(0-9,\${CALLERID(num)})})\n";
+    $conf .= "exten => s,1,NoOp(Wake-up Self-Service by \${CHANNEL(endpoint)})\n";
+    $conf .= featureCodeAuthExtLines('wakeup_err');
+    $conf .= " same => n,Set(WAKEUP_EXT=\${FC_EXT})\n";
     $conf .= " same => n,Answer()\n";
     $conf .= " same => n,Wait(0.5)\n";
     $conf .= " same => n,Playback(beep)\n";

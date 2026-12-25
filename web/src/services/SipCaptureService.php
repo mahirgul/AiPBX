@@ -15,7 +15,7 @@ require_once __DIR__ . '/../helpers.php';
 final class SipCaptureService
 {
     public const DIR = '/var/lib/aipbx/sip-capture';
-    private const NAME = '/^sip-(\d{8}-\d{6})(?:_(\d{8}-\d{6}))?\.pcap$/';
+    private const NAME = '/^sip-(\d{8}-\d{6})(?:_(\d{8}-\d{6}))?(?:-\d{1,6})?\.pcap$/D';
     /** At most this many messages are read for one page. */
     public const MAX_MESSAGES = 20000;
 
@@ -85,15 +85,24 @@ final class SipCaptureService
     public static function files(string $dir = self::DIR): array
     {
         $out = [];
+        $realDir = realpath($dir);
+        if ($realDir === false) {
+            return [];
+        }
         foreach (glob($dir . '/sip-*.pcap') ?: [] as $path) {
-            if (!preg_match(self::NAME, basename($path), $m)) {
+            $base = basename($path);
+            if (!preg_match(self::NAME, $base, $m) || is_link($path) || !is_file($path)) {
+                continue;
+            }
+            $realPath = realpath($path);
+            if ($realPath === false || !str_starts_with($realPath, $realDir . DIRECTORY_SEPARATOR)) {
                 continue;
             }
             // The name is in the server's local time, which may not be the portal's time zone:
             // the first packet gives the real start, the name only the length of the file.
             $open = empty($m[2]);
             $start = self::firstPacketTime($path) ?? self::stampToTime($m[1]);
-            $out[] = ['name' => basename($path), 'start' => $start,
+            $out[] = ['name' => $base, 'start' => $start,
                 'end' => $open ? (int) @filemtime($path) : $start + self::stampToTime($m[2]) - self::stampToTime($m[1]),
                 'size' => (int) @filesize($path), 'open' => $open];
         }
@@ -121,10 +130,16 @@ final class SipCaptureService
     /** A file of DIR by its name; throws for anything else. */
     public static function path(string $name, string $dir = self::DIR): string
     {
-        if (!preg_match(self::NAME, $name) || !is_file($dir . '/' . $name)) {
+        $candidate = $dir . '/' . $name;
+        if (!preg_match(self::NAME, $name) || is_link($candidate) || !is_file($candidate)) {
             throw new \Exception(t('siptrace.err_no_file'));
         }
-        return $dir . '/' . $name;
+        $realDir = realpath($dir);
+        $realFile = realpath($candidate);
+        if ($realDir === false || $realFile === false || !str_starts_with($realFile, $realDir . DIRECTORY_SEPARATOR)) {
+            throw new \Exception(t('siptrace.err_no_file'));
+        }
+        return $candidate;
     }
 
     // ----------------------------------------------------------------- reading
@@ -222,20 +237,30 @@ final class SipCaptureService
     /** A raw IP + UDP packet -> source, destination and the parsed SIP message. */
     public static function packet(string $pkt): ?array
     {
-        $v = ord($pkt[0] ?? "\0") >> 4;
+        $pktLen = strlen($pkt);
+        if ($pktLen < 28) {
+            return null;
+        }
+        $v = ord($pkt[0]) >> 4;
         if ($v === 4) {
             $ihl = (ord($pkt[0]) & 0x0F) * 4;
+            if ($ihl < 20 || $pktLen < $ihl + 8) {
+                return null;
+            }
             $src = inet_ntop(substr($pkt, 12, 4));
             $dst = inet_ntop(substr($pkt, 16, 4));
             $udp = substr($pkt, $ihl);
         } elseif ($v === 6) {
+            if ($pktLen < 48) {
+                return null;
+            }
             $src = self::ip6(substr($pkt, 8, 16));
             $dst = self::ip6(substr($pkt, 24, 16));
             $udp = substr($pkt, 40);
         } else {
             return null;
         }
-        if (strlen($udp) < 8) {
+        if ($src === false || $dst === false || strlen($udp) < 8) {
             return null;
         }
         ['sp' => $sp, 'dp' => $dp] = unpack('nsp/ndp', $udp);
@@ -268,10 +293,32 @@ final class SipCaptureService
         return str_starts_with($ip, '::ffff:') && str_contains($ip, '.') ? substr($ip, 7) : $ip;
     }
 
+    /** Defense-in-depth redaction for SIP credentials and SDP SRTP/ICE keys. */
+    public static function redactSipText(string $text): string
+    {
+        $text = (string) preg_replace_callback(
+            '/^((?:Authorization|Proxy-Authorization)\s*:)([^\r\n]*)/mi',
+            static function (array $m): string {
+                $val = $m[2];
+                $masked = (string) preg_replace('/(\b(?:response|opaque|cnonce)\s*=\s*")[^"]*(")/i', '$1[REDACTED]$2', $val);
+                if ($masked === $val) {
+                    return $m[1] . ' [REDACTED]';
+                }
+                return $m[1] . $masked;
+            },
+            $text
+        );
+        $text = (string) preg_replace('/^((?:X-API-Key|Cookie|Set-Cookie)\s*:\s*)([^\r\n]+)/mi', '$1[REDACTED]', $text);
+        $text = (string) preg_replace('/^(a=crypto:[^\r\n]*?\binline:)([^\s|\r\n;]+)/mi', '$1[REDACTED]', $text);
+        $text = (string) preg_replace('/^(a=ice-pwd:)([^\r\n]+)/mi', '$1[REDACTED]', $text);
+        return $text;
+    }
+
     /** The parts of a SIP message the pages need, and the message itself. */
     public static function sip(string $text): ?array
     {
-        $first = strtok($text, "\r\n");
+        $head = preg_split('/\r\n\r\n|\n\n/', $text, 2)[0] ?? $text;
+        $first = strtok($head, "\r\n");
         if ($first === false) {
             return null;
         }
@@ -286,9 +333,9 @@ final class SipCaptureService
         } else {
             return null;
         }
-        $header = static function (array $names) use ($text): string {
+        $header = static function (array $names) use ($head): string {
             foreach ($names as $n) {
-                if (preg_match('/^' . $n . '\s*:\s*(.+?)\s*$/mi', $text, $m)) {
+                if (preg_match('/^' . $n . '\s*:\s*(.+?)\s*$/mi', $head, $m)) {
                     return $m[1];
                 }
             }
@@ -305,7 +352,7 @@ final class SipCaptureService
             'to' => self::party($header(['To', 't'])),
             'cseq' => $cseq,
             'ua' => $header(['User-Agent', 'Server']),
-            'text' => $text,
+            'text' => self::redactSipText($text),
         ];
     }
 

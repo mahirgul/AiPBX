@@ -20,6 +20,48 @@ final class AgiScriptService
     /** Saved versions kept per script. */
     public const KEEP_VERSIONS = 20;
     private const NAME_RE = '/^[a-z0-9][a-z0-9_-]{0,63}$/';
+    private const AGI_RESERVED_VARS = [
+        'PERMISSION_GROUP_ID',
+        'TRANSFER_CONTEXT',
+        'AIPBX_WIDGET_CALL',
+        'AIPBX_AUTH_EXT',
+        'OUTBOUND_GROUP',
+        'FAX_RX_EXTEN',
+        'SAVED_DST',
+    ];
+
+    /**
+     * Allowlist enforced by bin/agi_server.php on commands emitted by sandboxed
+     * AGI scripts before forwarding them to Asterisk.
+     *
+     * Blocks EXEC, GET FULL VARIABLE, SET CONTEXT/EXTENSION/PRIORITY, GOSUB,
+     * DATABASE *, and dialplan function evaluation via SET/GET VARIABLE
+     * (e.g., SET VARIABLE SHELL(...) or SET VARIABLE FILE(...)).
+     */
+    public static function isCommandAllowed(string $line): bool
+    {
+        if ($line === '' || strlen($line) > 8192 || strpbrk($line, "\r\n\0") !== false) {
+            return false;
+        }
+        $trimmed = ltrim($line);
+        if ($trimmed === '') {
+            return false;
+        }
+        if (preg_match('/^(?:ANSWER|HANGUP|NOOP|CHANNEL\s+STATUS)(?:\s+.*)?$/iD', $trimmed)) {
+            return true;
+        }
+        if (preg_match('/^(?:VERBOSE|WAIT\s+FOR\s+DIGIT|GET\s+DATA|GET\s+OPTION|STREAM\s+FILE|SAY\s+(?:DIGITS|NUMBER|ALPHA|PHONETIC|DATETIME|TIME|DATE)|RECEIVE\s+CHAR|SEND\s+TEXT|SET\s+CALLERID)\s+.+$/iD', $trimmed)) {
+            return true;
+        }
+        if (preg_match('/^GET\s+VARIABLE\s+("?)([A-Za-z_][A-Za-z0-9_]{0,63})\1\s*$/iD', $trimmed)) {
+            return true;
+        }
+        if (preg_match('/^SET\s+VARIABLE\s+("?)([A-Za-z_][A-Za-z0-9_]{0,63})\1(?:\s+.*)?$/iD', $trimmed, $m)) {
+            $baseVar = strtoupper(ltrim($m[2], '_'));
+            return !in_array($baseVar, self::AGI_RESERVED_VARS, true);
+        }
+        return false;
+    }
 
     /** @return list<array<string, mixed>> */
     public static function all(): array

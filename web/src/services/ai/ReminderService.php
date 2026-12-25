@@ -279,6 +279,8 @@ final class ReminderService
         return date('Y-m-d H:i:s', $next);
     }
 
+    private const UUID_RE = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iD';
+
     /**
      * @param array<string, mixed> $rem
      * @return array<string, string>
@@ -288,7 +290,7 @@ final class ReminderService
         $ext = (string) preg_replace('/[^0-9]/', '', (string) ($rem['extension'] ?? ''));
         $kind = (string) ($rem['kind'] ?? 'reminder');
         $callerId = ($kind === 'wakeup') ? 'Wakeup <*88>' : 'Reminder <*88>';
-        $useTts = strlen($ttsUuid) === 36;
+        $useTts = (bool) preg_match(self::UUID_RE, $ttsUuid);
 
         if ($kind === 'wakeup') {
             $vars = ['AIPBX_REMINDER_ID=' . (int) ($rem['id'] ?? 0)];
@@ -357,7 +359,7 @@ final class ReminderService
                 ],
             ]);
             $uuid = trim((string) @file_get_contents('http://127.0.0.1:8790/v1/calls/start', false, $ctx));
-            return strlen($uuid) === 36 ? $uuid : '';
+            return preg_match(self::UUID_RE, $uuid) ? $uuid : '';
         } catch (\Throwable $e) {
             return '';
         }
@@ -374,6 +376,9 @@ final class ReminderService
         $fields = self::buildOriginateFields($rem, $ttsUuid);
         $cmd = '';
         foreach ($fields as $k => $v) {
+            if (strpbrk((string) $k, "\r\n\0:") !== false || strpbrk((string) $v, "\r\n\0") !== false) {
+                return false;
+            }
             $cmd .= "{$k}: {$v}\r\n";
         }
         $raw = self::sendAmiOriginate($cmd . "\r\n", 30);
@@ -396,7 +401,7 @@ final class ReminderService
         }
 
         stream_set_timeout($fp, 3);
-        fwrite($fp, "Action: Login\r\nUsername: {$user}\r\nSecret: {$pass}\r\n\r\n");
+        fwrite($fp, "Action: Login\r\nUsername: {$user}\r\nSecret: {$pass}\r\nEvents: off\r\n\r\n");
 
         $authenticated = false;
         $start = time();

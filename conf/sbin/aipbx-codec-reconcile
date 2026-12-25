@@ -14,6 +14,7 @@
 # (Opus stamp exists; G.729 reports "outdated*").
 
 set -uo pipefail
+umask 022
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export LC_ALL=C.UTF-8
 
@@ -22,10 +23,13 @@ export LC_ALL=C.UTF-8
 LOCK_FILE=/run/aipbx-codec-reconcile.lock
 OPUS_STAMP=/var/lib/aipbx-system/codec-opus-version
 APT_WAIT="${APT_LOCK_WAIT:-120}"
+[[ "$APT_WAIT" =~ ^[0-9]+$ ]] || { echo "aipbx-codec-reconcile: invalid APT_LOCK_WAIT: $APT_WAIT" >&2; exit 1; }
 
 needs_opus() {
-    [ -x /usr/local/sbin/aipbx-codec-opus ] && [ -f "$OPUS_STAMP" ] && [ ! -L "$OPUS_STAMP" ] \
-        && [ "$(/usr/local/sbin/aipbx-codec-opus status 2>/dev/null || echo stock)" != "installed" ]
+    local st
+    [ -x /usr/local/sbin/aipbx-codec-opus ] && [ -f "$OPUS_STAMP" ] && [ ! -L "$OPUS_STAMP" ] || return 1
+    st="$(/usr/local/sbin/aipbx-codec-opus status 2>/dev/null || echo stock)"
+    [[ "$st" != installed* ]]
 }
 
 needs_g729() {
@@ -33,13 +37,29 @@ needs_g729() {
         && [[ "$(/usr/local/sbin/aipbx-codec-g729 status 2>/dev/null || echo 'not installed')" == outdated* ]]
 }
 
-if [ "${1:-}" = "--check" ]; then
-    needs_opus || needs_g729
-    exit $?
-fi
+async_mode=0
+case "${1:-}" in
+    --check)
+        needs_opus || needs_g729
+        exit $?
+        ;;
+    --async)
+        async_mode=1
+        ;;
+    "")
+        ;;
+    *)
+        echo "usage: aipbx-codec-reconcile [--check|--async]" >&2
+        exit 2
+        ;;
+esac
 
+[ ! -L "$LOCK_FILE" ] || { echo "aipbx-codec-reconcile: refusing symlink lock file: $LOCK_FILE" >&2; exit 1; }
 exec 8>"$LOCK_FILE" || exit 1
-flock -w "$APT_WAIT" 8 || { echo "aipbx-codec-reconcile: another reconcile is running" >&2; exit 0; }
+if ! flock -w "$APT_WAIT" 8; then
+    echo "aipbx-codec-reconcile: another reconcile is running" >&2
+    (( async_mode == 1 )) && exit 0 || exit 1
+fi
 
 rc=0
 
