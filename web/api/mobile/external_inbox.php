@@ -3,7 +3,7 @@
  * Mobile External Inbox API (Bearer-authenticated).
  *
  * Bridges mobile clients to all enabled external messaging plugins that declare
- * `hooks.mobile_inbox: true` and ship `user/mobile_inbox.php` (WhatsApp,
+ * `hooks.user_page` and ship `user/mobile_inbox.php` (WhatsApp,
  * Telegram, Messenger, SMS, or future community inbox plugins).
  *
  *   GET  ?op=list[&channel=<slug>]
