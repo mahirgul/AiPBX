@@ -50,6 +50,17 @@ active_call_count() {
     awk '/active call/ { print $1; exit }' <<<"$out"
 }
 
+restore_voicemail_permissions() {
+    # Debian/Ubuntu asterisk.postinst runs `chmod 750` on every directory under
+    # /var/spool/asterisk without a dpkg-statoverride, stripping g+w from
+    # dynamic voicemail mailboxes so www-data (group asterisk) cannot move or
+    # delete messages. Never follow symlinks (-P default, no -L).
+    if [[ -d /var/spool/asterisk/voicemail && ! -L /var/spool/asterisk/voicemail ]]; then
+        find /var/spool/asterisk/voicemail -maxdepth 6 -type d \
+            -exec chgrp asterisk {} + -exec chmod g+rwx {} + 2>/dev/null || true
+    fi
+}
+
 verify_sha256() {
     local dir="$1" fname="$2" line
     line="$(awk -v f="$fname" \
@@ -199,6 +210,8 @@ cmd_install() {
         -o "DPkg::Lock::Timeout=$apt_wait" \
         "${debs[@]}" || die "apt-get install of patched Asterisk packages failed"
 
+    restore_voicemail_permissions
+
     if [[ -x /usr/local/sbin/aipbx-codec-reconcile ]]; then
         APT_LOCK_WAIT="$apt_wait" /usr/local/sbin/aipbx-codec-reconcile || true
     fi
@@ -250,6 +263,8 @@ cmd_revert() {
         -o Dpkg::Options::=--force-confold \
         -o "DPkg::Lock::Timeout=$apt_wait" \
         "${specs[@]}" || die "apt-get downgrade to stock Asterisk failed"
+
+    restore_voicemail_permissions
 
     if [[ -x /usr/local/sbin/aipbx-codec-reconcile ]]; then
         APT_LOCK_WAIT="$apt_wait" /usr/local/sbin/aipbx-codec-reconcile || true

@@ -337,6 +337,9 @@ EOF
 fi
 chgrp -R asterisk /var/spool/asterisk/voicemail /var/spool/asterisk/monitor 2>/dev/null || true
 chmod -R g+rX /var/spool/asterisk/voicemail /var/spool/asterisk/monitor 2>/dev/null || true
+if [[ -d /var/spool/asterisk/voicemail && ! -L /var/spool/asterisk/voicemail ]]; then
+    find /var/spool/asterisk/voicemail -maxdepth 6 -type d -exec chmod g+rwx {} + 2>/dev/null || true
+fi
 # Root owns the directory; only this individual file is writable by the portal.
 # Its ownership is restored on rotation too (aipbx-web Fail2ban jail).
 cat > /etc/logrotate.d/aipbx << 'ROT'
