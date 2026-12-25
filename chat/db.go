@@ -1,12 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"net"
+	"path"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -71,10 +73,8 @@ type Message struct {
 	SystemMeta     string `json:"system_meta,omitempty"`
 	CreatedAt      string `json:"created_at"`
 	IsMe           bool   `json:"is_me,omitempty"`
-	// Own messages only: "sent", "delivered" or "read" (see GetReceipts).
-	Status string `json:"status,omitempty"`
-	// Deleted by its sender: text and attachment are cleared (message_delete.go).
-	IsDeleted bool `json:"is_deleted,omitempty"`
+	Status         string `json:"status,omitempty"`
+	IsDeleted      bool   `json:"is_deleted,omitempty"`
 }
 
 type Contact struct {
@@ -85,12 +85,6 @@ type Contact struct {
 	UnreadCount int    `json:"unread_count"`
 }
 
-// Timestamps are written to the DB with NOW(), i.e. in MariaDB's system
-// timezone; the chat service runs on the same machine as the DB, so loc=Local
-// reads them correctly (UTC on a UTC system, local time on a Europe/Istanbul
-// system — existing data needs no conversion). The text sent to the clients
-// is produced in the portal's TIMEZONE: with a UTC system the chat times used
-// to show 3 hours behind the portal.
 const timeLayout = "2006-01-02 15:04:05"
 
 var displayLoc = time.Local
@@ -99,10 +93,6 @@ func fmtTime(t time.Time) string {
 	return t.In(displayLoc).Format(timeLayout)
 }
 
-// truncateRunes shortens s to at most max characters, ending with "..." when
-// it was cut. It counts runes, not bytes: a byte cut could split a multi-byte
-// character (ş, ğ, emoji) and strict MariaDB rejects the invalid UTF-8, which
-// failed the whole message. VARCHAR(n) on utf8mb4 also counts characters.
 func truncateRunes(s string, max int) string {
 	if utf8.RuneCountInString(s) <= max {
 		return s
@@ -114,7 +104,6 @@ func truncateRunes(s string, max int) string {
 	return string(r[:max-3]) + "..."
 }
 
-// clipRunes shortens s to at most max characters without a marker.
 func clipRunes(s string, max int) string {
 	if utf8.RuneCountInString(s) <= max {
 		return s
@@ -122,14 +111,70 @@ func clipRunes(s string, max int) string {
 	return string([]rune(s)[:max])
 }
 
-// systemMeta builds the system_meta JSON of a system message. Values come from
-// users (group titles), so they must be encoded, not formatted into a string.
-func systemMeta(fields map[string]string) string {
-	b, err := json.Marshal(fields)
-	if err != nil {
+func marshalNoHTMLEscape(v interface{}) string {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
 		return "{}"
 	}
-	return string(b)
+	return strings.TrimSuffix(buf.String(), "\n")
+}
+
+// systemMeta builds valid JSON without HTML-escaping expansion (<, >, &).
+func systemMeta(fields map[string]string) string {
+	return boundedSystemMeta(fields, 250)
+}
+
+// boundedSystemMeta builds valid JSON guaranteed to fit within maxRunes by
+// shortening variable-length values BEFORE encoding (never slicing raw JSON).
+func boundedSystemMeta(fields map[string]string, maxRunes int) string {
+	copied := make(map[string]string, len(fields))
+	for k, v := range fields {
+		copied[k] = stripNUL(v)
+	}
+	encoded := marshalNoHTMLEscape(copied)
+	if utf8.RuneCountInString(encoded) <= maxRunes {
+		return encoded
+	}
+	for _, shrinkKey := range []string{"target", "value"} {
+		if val, ok := copied[shrinkKey]; ok && val != "" {
+			for limit := min(utf8.RuneCountInString(val), maxRunes); limit >= 0; limit -= 10 {
+				copied[shrinkKey] = clipRunes(val, limit)
+				encoded = marshalNoHTMLEscape(copied)
+				if utf8.RuneCountInString(encoded) <= maxRunes {
+					return encoded
+				}
+			}
+			copied[shrinkKey] = ""
+			encoded = marshalNoHTMLEscape(copied)
+			if utf8.RuneCountInString(encoded) <= maxRunes {
+				return encoded
+			}
+		}
+	}
+	if actor, ok := copied["actor"]; ok {
+		return marshalNoHTMLEscape(map[string]string{"actor": clipRunes(actor, 32)})
+	}
+	return "{}"
+}
+
+func writeChatAuditLog(userID int, actorName, entityType, entityID, action, label string) {
+	if db == nil {
+		return
+	}
+	label = clipRunes(stripNUL(label), 255)
+	actorName = clipRunes(stripNUL(actorName), 100)
+	var uid interface{}
+	if userID > 0 {
+		uid = userID
+	}
+	if _, err := db.Exec(
+		"INSERT INTO sys_audit_log (domain, entity_type, entity_id, entity_label, action, user_id, username, created_at) VALUES ('chat', ?, ?, ?, ?, ?, ?, NOW())",
+		entityType, entityID, label, action, uid, actorName,
+	); err != nil {
+		log.Printf("[Audit] Failed writing sys_audit_log (%s/%s/%s): %v", entityType, entityID, action, err)
+	}
 }
 
 func dbAddr(cfg *Config) string {
@@ -239,8 +284,8 @@ func GetContacts(currentExt string) ([]Contact, error) {
 	query := `
 		SELECT u.extension, COALESCE(u.full_name, u.username), u.role,
 		       COALESCE((
-		           SELECT COUNT(m.id) 
-		           FROM chat_participants p 
+		           SELECT COUNT(m.id)
+		           FROM chat_participants p
 		           JOIN chat_conversations c ON c.id = p.conversation_id AND c.type = 'direct' AND c.is_deleted = 0
 		           JOIN chat_participants p2 ON p2.conversation_id = c.id AND p2.extension = u.extension
 		           JOIN chat_messages m ON m.conversation_id = c.id AND m.id > p.last_read_message_id AND m.sender_ext = u.extension AND m.is_deleted = 0
@@ -249,6 +294,7 @@ func GetContacts(currentExt string) ([]Contact, error) {
 		FROM v_chat_users u
 		WHERE u.is_active = 1 AND u.is_device = 0 AND u.extension IS NOT NULL AND u.extension != '' AND u.extension != ? AND u.role != 'fax_user'
 		ORDER BY (u.extension REGEXP '^[0-9]+$') DESC, CAST(u.extension AS UNSIGNED) ASC, u.extension ASC
+		LIMIT 5000
 	`
 	rows, err := db.Query(query, currentExt, currentExt)
 	if err != nil {
@@ -284,6 +330,7 @@ func GetConversations(ext string) ([]Conversation, error) {
 		JOIN chat_participants p ON c.id = p.conversation_id
 		WHERE p.extension = ? AND p.left_at IS NULL AND c.is_deleted = 0
 		ORDER BY COALESCE(c.last_message_at, c.created_at) DESC
+		LIMIT 500
 	`
 	rows, err := db.Query(query, ext)
 	if err != nil {
@@ -319,10 +366,9 @@ func GetConversations(ext string) ([]Conversation, error) {
 	return convs, nil
 }
 
-// errNotChatUser: the other side of a direct chat is not an active chat user.
 var errNotChatUser = errors.New("Invalid or inactive user extension")
+var errNotParticipant = errors.New("not an active participant")
 
-// userError marks a validation error whose message is safe to return to the client.
 type userError string
 
 func (e userError) Error() string { return string(e) }
@@ -332,8 +378,6 @@ func GetOrCreateDirectConversation(ext1, ext2, creatorExt string) (*Conversation
 		return nil, userError("You cannot start a conversation with yourself")
 	}
 
-	// Validate both participants are active chat users (not inactive or fax_user)
-	// before returning an existing conversation or creating a new one (CH-G2 / YÜKSEK-8b).
 	for _, ext := range []string{ext1, ext2} {
 		u, err := GetUserByExt(ext)
 		if err != nil || u == nil || !u.IsActive || u.Role == "fax_user" {
@@ -346,7 +390,6 @@ func GetOrCreateDirectConversation(ext1, ext2, creatorExt string) (*Conversation
 		directKey = ext2 + ":" + ext1
 	}
 
-	// Try find existing
 	var cv Conversation
 	var lastMsgAt sql.NullTime
 	var createdAt time.Time
@@ -360,7 +403,6 @@ func GetOrCreateDirectConversation(ext1, ext2, creatorExt string) (*Conversation
 		&cv.LastMessageText, &lastMsgAt, &createdAt)
 
 	if err == nil {
-		// Ensure both participants are active (left_at is cleared)
 		_, _ = db.Exec("UPDATE chat_participants SET left_at = NULL WHERE conversation_id = ? AND extension IN (?, ?)", cv.ID, ext1, ext2)
 
 		cv.CreatedAt = fmtTime(createdAt)
@@ -381,7 +423,6 @@ func GetOrCreateDirectConversation(ext1, ext2, creatorExt string) (*Conversation
 		return &cv, nil
 	}
 
-	// Create in a transaction
 	tx, err := db.Begin()
 	if err != nil {
 		return nil, err
@@ -393,7 +434,6 @@ func GetOrCreateDirectConversation(ext1, ext2, creatorExt string) (*Conversation
 		VALUES ('direct', ?, ?, NOW(), NOW(), 0)
 	`, directKey, creatorExt)
 	if err != nil {
-		// Both sides opened the chat at the same moment: the other request made it.
 		tx.Rollback()
 		var exists int
 		if db.QueryRow("SELECT 1 FROM chat_conversations WHERE direct_key = ? AND is_deleted = 0 LIMIT 1", directKey).Scan(&exists) == nil {
@@ -506,7 +546,6 @@ func GetMessages(convID int, limit int, beforeID int64) ([]Message, error) {
 		return nil, err
 	}
 
-	// Reverse to chronological order (oldest to newest)
 	for i, j := 0, len(list)-1; i < j; i, j = i+1, j-1 {
 		list[i], list[j] = list[j], list[i]
 	}
@@ -521,11 +560,24 @@ func SaveMessage(convID int, senderExt, msgType, message, attachmentURL, fileNam
 	}
 	defer tx.Rollback()
 
-	clippedName := clipRunes(fileName, 250)
+	// Canonical lock #1: conversation row (serializes with DeleteMessage / group mutations).
+	var isDeleted int
+	if err := tx.QueryRow("SELECT is_deleted FROM chat_conversations WHERE id = ? FOR UPDATE", convID).Scan(&isDeleted); err != nil || isDeleted != 0 {
+		return nil, errNotParticipant
+	}
+	if ok, perr := isParticipantQ(tx, convID, senderExt); perr != nil || !ok {
+		return nil, errNotParticipant
+	}
+
+	clippedName := clipRunes(stripNUL(fileName), 250)
+	clippedMime := clipRunes(stripNUL(mimeType), 100)
+	if fileSize < 0 {
+		fileSize = 0
+	}
 	res, err := tx.Exec(`
 		INSERT INTO chat_messages (conversation_id, sender_ext, msg_type, message, attachment_url, file_name, file_size, mime_type, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())
-	`, convID, senderExt, msgType, message, attachmentURL, clippedName, fileSize, mimeType)
+	`, convID, senderExt, msgType, message, attachmentURL, clippedName, fileSize, clippedMime)
 	if err != nil {
 		return nil, err
 	}
@@ -536,15 +588,10 @@ func SaveMessage(convID int, senderExt, msgType, message, attachmentURL, fileNam
 	}
 
 	lastPreview := message
-	// User-visible texts stored in the database (conversation preview, group system
-	// messages below) are still Turkish: the apps and the web chat show them as they are.
-	// Translating them needs the clients to render a structured event in their own
-	// language; until then they stay as they are (changing them would show English to
-	// Turkish users).
 	if msgType == "image" {
 		lastPreview = "📷 [Fotoğraf]"
 	} else if msgType == "file" {
-		lastPreview = "📎 [Dosya] " + fileName
+		lastPreview = "📎 [Dosya] " + clippedName
 	} else if msgType == "audio" {
 		lastPreview = "🎤 [Ses Kaydı]"
 	}
@@ -559,20 +606,17 @@ func SaveMessage(convID int, senderExt, msgType, message, attachmentURL, fileNam
 		return nil, err
 	}
 
-	// Sender automatically marks their own sent message as read
+	// Monotonic cursor update so concurrent sends cannot regress last_read_message_id.
 	_, _ = tx.Exec(`
 		UPDATE chat_participants
-		SET last_read_message_id = ?
+		SET last_read_message_id = GREATEST(last_read_message_id, ?),
+		    last_delivered_message_id = GREATEST(last_delivered_message_id, ?)
 		WHERE conversation_id = ? AND extension = ?
-	`, msgID, convID, senderExt)
+	`, msgID, msgID, convID, senderExt)
 
+	senderName := getUserNameTx(tx, senderExt)
 	if err := tx.Commit(); err != nil {
 		return nil, err
-	}
-
-	senderName := senderExt
-	if u, _ := GetUserByExt(senderExt); u != nil {
-		senderName = u.FullName
 	}
 
 	return &Message{
@@ -583,17 +627,22 @@ func SaveMessage(convID int, senderExt, msgType, message, attachmentURL, fileNam
 		MsgType:        msgType,
 		Message:        message,
 		AttachmentURL:  attachmentURL,
-		FileName:       fileName,
+		FileName:       clippedName,
 		FileSize:       fileSize,
-		MimeType:       mimeType,
+		MimeType:       clippedMime,
 		CreatedAt:      fmtTime(time.Now()),
 	}, nil
 }
 
-func MarkConversationAsRead(convID int, ext string, lastMsgID int64) error {
-	if lastMsgID <= 0 {
-		// Get max message id in conversation
-		_ = db.QueryRow("SELECT COALESCE(MAX(id), 0) FROM chat_messages WHERE conversation_id = ?", convID).Scan(&lastMsgID)
+// MarkConversationAsRead clamps lastMsgID to [0, MAX(id)] so a client cannot
+// poison unread/read markers by sending MaxInt64. Returns the clamped ID.
+func MarkConversationAsRead(convID int, ext string, lastMsgID int64) (int64, error) {
+	var maxID int64
+	if err := db.QueryRow("SELECT COALESCE(MAX(id), 0) FROM chat_messages WHERE conversation_id = ?", convID).Scan(&maxID); err != nil {
+		return 0, err
+	}
+	if lastMsgID <= 0 || lastMsgID > maxID {
+		lastMsgID = maxID
 	}
 
 	_, err := db.Exec(`
@@ -602,10 +651,9 @@ func MarkConversationAsRead(convID int, ext string, lastMsgID int64) error {
 		    last_delivered_message_id = GREATEST(last_delivered_message_id, ?)
 		WHERE conversation_id = ? AND extension = ?
 	`, lastMsgID, lastMsgID, convID, ext)
-	return err
+	return lastMsgID, err
 }
 
-// MarkDelivered records that messages up to msgID reached one of ext's devices.
 func MarkDelivered(convID int, ext string, msgID int64) error {
 	_, err := db.Exec(`
 		UPDATE chat_participants
@@ -615,12 +663,12 @@ func MarkDelivered(convID int, ext string, msgID int64) error {
 	return err
 }
 
-// MarkAllDelivered is called when ext connects: everything sent to it so far
-// has now been delivered. Returns the conversations whose marker moved.
+// MarkAllDelivered marks messages delivered across active (non-deleted) conversations only.
 func MarkAllDelivered(ext string) ([]int, error) {
 	rows, err := db.Query(`
 		SELECT p.conversation_id, MAX(m.id)
 		FROM chat_participants p
+		JOIN chat_conversations c ON c.id = p.conversation_id AND c.is_deleted = 0
 		JOIN chat_messages m ON m.conversation_id = p.conversation_id AND m.id > p.last_delivered_message_id
 		WHERE p.extension = ? AND p.left_at IS NULL
 		GROUP BY p.conversation_id
@@ -650,8 +698,81 @@ func MarkAllDelivered(ext string) ([]int, error) {
 	return changed, nil
 }
 
-// GetReceipts returns, from viewerExt's point of view, up to which message id
-// every other active participant has read and has received.
+// GetAllReceipts computes (readUpto, deliveredUpto) for EVERY active participant
+// in convID using a SINGLE SQL query (O(N) in memory instead of N+1 queries).
+func GetAllReceipts(convID int) (map[string][2]int64, error) {
+	if db == nil {
+		return nil, fmt.Errorf("database not connected")
+	}
+	rows, err := db.Query(`
+		SELECT extension, last_read_message_id, last_delivered_message_id
+		FROM chat_participants
+		WHERE conversation_id = ? AND left_at IS NULL
+	`, convID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	type row struct {
+		ext  string
+		read int64
+		del  int64
+	}
+	var all []row
+	for rows.Next() {
+		var r row
+		if err := rows.Scan(&r.ext, &r.read, &r.del); err != nil {
+			return nil, err
+		}
+		all = append(all, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	out := make(map[string][2]int64, len(all))
+	if len(all) <= 1 {
+		for _, r := range all {
+			out[r.ext] = [2]int64{0, 0}
+		}
+		return out, nil
+	}
+
+	// Track smallest & second-smallest across all active members for read & delivered.
+	minR1, minR2, idxR1 := all[0].read, int64(0), 0
+	minD1, minD2, idxD1 := all[0].del, int64(0), 0
+	hasR2, hasD2 := false, false
+	for i := 1; i < len(all); i++ {
+		if all[i].read < minR1 {
+			minR2, hasR2 = minR1, true
+			minR1, idxR1 = all[i].read, i
+		} else if !hasR2 || all[i].read < minR2 {
+			minR2, hasR2 = all[i].read, true
+		}
+
+		if all[i].del < minD1 {
+			minD2, hasD2 = minD1, true
+			minD1, idxD1 = all[i].del, i
+		} else if !hasD2 || all[i].del < minD2 {
+			minD2, hasD2 = all[i].del, true
+		}
+	}
+
+	for i, r := range all {
+		readOther := minR1
+		if i == idxR1 {
+			readOther = minR2
+		}
+		delOther := minD1
+		if i == idxD1 {
+			delOther = minD2
+		}
+		out[r.ext] = [2]int64{readOther, delOther}
+	}
+	return out, nil
+}
+
 func GetReceipts(convID int, viewerExt string) (readUpto, deliveredUpto int64, err error) {
 	var r, d sql.NullInt64
 	err = db.QueryRow(`
@@ -662,7 +783,6 @@ func GetReceipts(convID int, viewerExt string) (readUpto, deliveredUpto int64, e
 	return r.Int64, d.Int64, err
 }
 
-// MessageStatus maps an own message id to its receipt state.
 func MessageStatus(id, readUpto, deliveredUpto int64) string {
 	switch {
 	case readUpto > 0 && id <= readUpto:
@@ -695,9 +815,6 @@ func GetParticipants(convID int) ([]string, error) {
 	return exts, nil
 }
 
-// IsParticipant verifies whether the given extension belongs to the conversation (CH-1, CH-2, CH-G6).
-// A deleted conversation has no participants: deleting a group only sets
-// is_deleted, so without this check its members could still read and post.
 func IsParticipant(convID int, ext string) (bool, error) {
 	if db == nil {
 		return false, nil
@@ -705,15 +822,10 @@ func IsParticipant(convID int, ext string) (bool, error) {
 	return isParticipantQ(db, convID, ext)
 }
 
-// rowQuerier is *sql.DB or *sql.Tx.
 type rowQuerier interface {
 	QueryRow(query string, args ...any) *sql.Row
 }
 
-// isParticipantQ runs the participant check on q: inside a transaction it must
-// use that transaction's connection. Asking the pool for a second one while the
-// transaction holds the first deadlocks once every pooled connection sits in
-// such a transaction (review of 2026-10-16).
 func isParticipantQ(q rowQuerier, convID int, ext string) (bool, error) {
 	if convID <= 0 || ext == "" {
 		return false, nil
@@ -733,24 +845,16 @@ func isParticipantQ(q rowQuerier, convID int, ext string) (bool, error) {
 	return true, nil
 }
 
-// CanAccessAttachment: does the file name (the thumbnail's original name) appear
-// as a message attachment or group picture in a chat this extension is an active
-// participant of? attachment_url/avatar_url look like "/chat/media/<subdir>/<name>".
-func CanAccessAttachment(filename, ext string) (bool, error) {
-	if filename == "" || ext == "" || db == nil {
+func isGroupAdminQ(q rowQuerier, convID int, ext string) (bool, error) {
+	if convID <= 0 || ext == "" {
 		return false, nil
 	}
-	var one int
-	err := db.QueryRow(`
-		SELECT 1 FROM chat_messages m
-		JOIN chat_participants p ON p.conversation_id = m.conversation_id AND p.extension = ? AND p.left_at IS NULL
-		JOIN chat_conversations mc ON mc.id = m.conversation_id AND mc.is_deleted = 0
-		WHERE m.is_deleted = 0 AND SUBSTRING_INDEX(m.attachment_url, '/', -1) = ?
-		UNION ALL
-		SELECT 1 FROM chat_conversations c
-		JOIN chat_participants p ON p.conversation_id = c.id AND p.extension = ? AND p.left_at IS NULL
-		WHERE c.is_deleted = 0 AND SUBSTRING_INDEX(c.avatar_url, '/', -1) = ?
-		LIMIT 1`, ext, filename, ext, filename).Scan(&one)
+	var exists int
+	err := q.QueryRow(`
+		SELECT 1 FROM chat_participants p
+		JOIN chat_conversations c ON c.id = p.conversation_id AND c.type = 'group' AND c.is_deleted = 0
+		WHERE p.conversation_id = ? AND p.extension = ? AND p.role = 'admin' AND p.left_at IS NULL
+		LIMIT 1`, convID, ext).Scan(&exists)
 	if err == sql.ErrNoRows {
 		return false, nil
 	}
@@ -758,6 +862,81 @@ func CanAccessAttachment(filename, ext string) (bool, error) {
 		return false, err
 	}
 	return true, nil
+}
+
+// CanAccessAttachment checks whether the media key (e.g. "images/1_a.jpg" or
+// "thumbs/1_a_thumb.jpg") or bare filename belongs to an active conversation of ext.
+// Uses sargable exact IN (...) URL matching so idx_chat_msg_attachment is used.
+func CanAccessAttachment(keyOrName, ext string) (bool, error) {
+	if keyOrName == "" || ext == "" || db == nil {
+		return false, nil
+	}
+	var msgURLs, avatarURLs []string
+	if strings.Contains(keyOrName, "/") && validMediaKey(keyOrName) {
+		dir, name := path.Split(keyOrName)
+		dir = strings.TrimSuffix(dir, "/")
+		switch dir {
+		case "images", "docs":
+			msgURLs = []string{"/chat/media/" + dir + "/" + name, "/media/" + dir + "/" + name}
+		case "avatars":
+			avatarURLs = []string{"/chat/media/avatars/" + name, "/media/avatars/" + name}
+		case "thumbs":
+			orig := strings.Replace(name, "_thumb.", ".", 1)
+			msgURLs = []string{"/chat/media/images/" + orig, "/media/images/" + orig}
+			avatarURLs = []string{"/chat/media/avatars/" + orig, "/media/avatars/" + orig}
+		}
+	} else {
+		orig := strings.Replace(keyOrName, "_thumb.", ".", 1)
+		msgURLs = []string{
+			"/chat/media/images/" + orig, "/media/images/" + orig,
+			"/chat/media/docs/" + orig, "/media/docs/" + orig,
+		}
+		avatarURLs = []string{
+			"/chat/media/avatars/" + orig, "/media/avatars/" + orig,
+		}
+	}
+
+	var one int
+	if len(msgURLs) > 0 {
+		ph := "?" + strings.Repeat(",?", len(msgURLs)-1)
+		args := make([]any, 0, len(msgURLs)+1)
+		args = append(args, ext)
+		for _, u := range msgURLs {
+			args = append(args, u)
+		}
+		err := db.QueryRow(`
+			SELECT 1 FROM chat_messages m
+			JOIN chat_participants p ON p.conversation_id = m.conversation_id AND p.extension = ? AND p.left_at IS NULL
+			JOIN chat_conversations mc ON mc.id = m.conversation_id AND mc.is_deleted = 0
+			WHERE m.is_deleted = 0 AND m.attachment_url IN (`+ph+`)
+			LIMIT 1`, args...).Scan(&one)
+		if err == nil {
+			return true, nil
+		}
+		if err != sql.ErrNoRows {
+			return false, err
+		}
+	}
+	if len(avatarURLs) > 0 {
+		ph := "?" + strings.Repeat(",?", len(avatarURLs)-1)
+		args := make([]any, 0, len(avatarURLs)+1)
+		args = append(args, ext)
+		for _, u := range avatarURLs {
+			args = append(args, u)
+		}
+		err := db.QueryRow(`
+			SELECT 1 FROM chat_conversations c
+			JOIN chat_participants p ON p.conversation_id = c.id AND p.extension = ? AND p.left_at IS NULL
+			WHERE c.is_deleted = 0 AND c.avatar_url IN (`+ph+`)
+			LIMIT 1`, args...).Scan(&one)
+		if err == nil {
+			return true, nil
+		}
+		if err != sql.ErrNoRows {
+			return false, err
+		}
+	}
+	return false, nil
 }
 
 func GetConversationByID(convID int) (*Conversation, error) {
@@ -790,16 +969,15 @@ func GetConversationByID(convID int) (*Conversation, error) {
 
 // CreateGroupConversation creates a new group chat and seeds group_created system message
 func CreateGroupConversation(title, creatorExt, avatarURL, description string, members []string) (*Conversation, *Message, error) {
-	title = strings.TrimSpace(title)
+	title = strings.TrimSpace(stripNUL(title))
 	title = strings.ReplaceAll(title, "\r", "")
 	title = strings.ReplaceAll(title, "\n", "")
 	if title == "" {
 		return nil, nil, userError("The group name cannot be empty")
 	}
 	title = clipRunes(title, 100)
-	description = clipRunes(strings.TrimSpace(description), 255)
+	description = clipRunes(strings.TrimSpace(stripNUL(description)), 255)
 
-	// Clean and deduplicate members
 	memberMap := make(map[string]bool)
 	memberMap[creatorExt] = true
 	var cleanMembers []string
@@ -811,12 +989,10 @@ func CreateGroupConversation(title, creatorExt, avatarURL, description string, m
 		}
 	}
 
-	// CH-G3: at most 256 members
 	if len(memberMap) > 256 {
 		return nil, nil, userError("A group can have at most 256 members")
 	}
 
-	// CH-G2: v_chat_users validation
 	for m := range memberMap {
 		u, err := GetUserByExt(m)
 		if err != nil || u == nil || !u.IsActive || u.Role == "fax_user" {
@@ -843,7 +1019,6 @@ func CreateGroupConversation(title, creatorExt, avatarURL, description string, m
 	}
 	convID := int(convID64)
 
-	// The creator is added with the admin role
 	_, err = tx.Exec(`
 		INSERT INTO chat_participants (conversation_id, extension, role, joined_at)
 		VALUES (?, ?, 'admin', NOW())
@@ -852,7 +1027,6 @@ func CreateGroupConversation(title, creatorExt, avatarURL, description string, m
 		return nil, nil, err
 	}
 
-	// The other members are added
 	for _, m := range cleanMembers {
 		_, err = tx.Exec(`
 			INSERT INTO chat_participants (conversation_id, extension, role, added_by, joined_at)
@@ -863,10 +1037,9 @@ func CreateGroupConversation(title, creatorExt, avatarURL, description string, m
 		}
 	}
 
-	// Save a system message
 	creatorName := getUserNameTx(tx, creatorExt)
-	sysMsgText := clipRunes(fmt.Sprintf("%s \"%s\" grubunu oluşturdu", creatorName, title), 250)
-	sysMeta := clipRunes(systemMeta(map[string]string{"actor": creatorExt, "value": title}), 250)
+	sysMsgText := truncateRunes(fmt.Sprintf("%s \"%s\" grubunu oluşturdu", creatorName, title), 250)
+	sysMeta := boundedSystemMeta(map[string]string{"actor": creatorExt, "value": title}, 250)
 
 	sRes, err := tx.Exec(`
 		INSERT INTO chat_messages (conversation_id, sender_ext, msg_type, message, system_event, system_meta, created_at)
@@ -886,12 +1059,11 @@ func CreateGroupConversation(title, creatorExt, avatarURL, description string, m
 		return nil, nil, err
 	}
 
-	// The creator marks the system message as read
 	_, _ = tx.Exec(`
 		UPDATE chat_participants
-		SET last_read_message_id = ?
+		SET last_read_message_id = ?, last_delivered_message_id = ?
 		WHERE conversation_id = ? AND extension = ?
-	`, sysMsgID, convID, creatorExt)
+	`, sysMsgID, sysMsgID, convID, creatorExt)
 
 	if err := tx.Commit(); err != nil {
 		return nil, nil, err
@@ -925,7 +1097,6 @@ func CreateGroupConversation(title, creatorExt, avatarURL, description string, m
 	}, sysMsg, nil
 }
 
-// GetGroupDetails returns conversation metadata and active participant list
 func GetGroupDetails(convID int, requesterExt string) (*Conversation, error) {
 	conv, err := GetConversationByID(convID)
 	if err != nil {
@@ -973,42 +1144,30 @@ func GetGroupDetails(convID int, requesterExt string) (*Conversation, error) {
 	return conv, nil
 }
 
-// AddGroupMembers adds new members to a group
+// AddGroupMembers validates candidate count BEFORE querying DB (preventing 8000-query
+// amplification DoS) and acquires chat_conversations FOR UPDATE so the 256-member cap
+// and admin check cannot be bypassed by concurrent requests.
 func AddGroupMembers(convID int, actorExt string, exts []string) ([]string, *Message, error) {
-	isAdmin, err := IsGroupAdmin(convID, actorExt)
-	if err != nil || !isAdmin {
-		return nil, nil, userError("You must be a group admin to add members")
+	if len(exts) == 0 {
+		return nil, nil, userError("No valid new user to add")
+	}
+	if len(exts) > 256 {
+		return nil, nil, userError("A group can have at most 256 members")
 	}
 
-	var currentCount int
-	_ = db.QueryRow("SELECT COUNT(*) FROM chat_participants WHERE conversation_id = ? AND left_at IS NULL", convID).Scan(&currentCount)
-
-	seen := make(map[string]bool)
-	var validExts []string
+	// Deduplicate candidate extensions before hitting DB.
+	seen := make(map[string]bool, len(exts))
+	candidates := make([]string, 0, len(exts))
 	for _, e := range exts {
 		e = strings.TrimSpace(e)
 		if e == "" || seen[e] {
 			continue
 		}
 		seen[e] = true
-		u, err := GetUserByExt(e)
-		if err != nil || u == nil || !u.IsActive || u.Role == "fax_user" {
-			continue
-		}
-		var activeExists int
-		_ = db.QueryRow("SELECT 1 FROM chat_participants WHERE conversation_id = ? AND extension = ? AND left_at IS NULL", convID, e).Scan(&activeExists)
-		if activeExists == 1 {
-			continue
-		}
-		validExts = append(validExts, e)
+		candidates = append(candidates, e)
 	}
-
-	if len(validExts) == 0 {
+	if len(candidates) == 0 {
 		return nil, nil, userError("No valid new user to add")
-	}
-
-	if currentCount+len(validExts) > 256 {
-		return nil, nil, userError("A group can have at most 256 members")
 	}
 
 	tx, err := db.Begin()
@@ -1016,6 +1175,63 @@ func AddGroupMembers(convID int, actorExt string, exts []string) ([]string, *Mes
 		return nil, nil, err
 	}
 	defer tx.Rollback()
+
+	// Canonical lock #1: group conversation row.
+	var convType string
+	var isDeleted int
+	if err := tx.QueryRow("SELECT type, is_deleted FROM chat_conversations WHERE id = ? FOR UPDATE", convID).Scan(&convType, &isDeleted); err != nil || isDeleted != 0 || convType != "group" {
+		return nil, nil, userError("You must be a group admin to add members")
+	}
+	isAdmin, err := isGroupAdminQ(tx, convID, actorExt)
+	if err != nil || !isAdmin {
+		return nil, nil, userError("You must be a group admin to add members")
+	}
+
+	// Batch-resolve active eligible users in a single query.
+	ph := "?" + strings.Repeat(",?", len(candidates)-1)
+	args := make([]any, len(candidates))
+	for i, c := range candidates {
+		args[i] = c
+	}
+	uRows, err := tx.Query(`SELECT extension FROM v_chat_users WHERE extension IN (`+ph+`) AND is_active = 1 AND is_device = 0 AND role != 'fax_user'`, args...)
+	if err != nil {
+		return nil, nil, err
+	}
+	eligible := make(map[string]bool, len(candidates))
+	for uRows.Next() {
+		var ext string
+		if uRows.Scan(&ext) == nil {
+			eligible[ext] = true
+		}
+	}
+	uRows.Close()
+
+	// Load currently active participants under lock.
+	pRows, err := tx.Query("SELECT extension FROM chat_participants WHERE conversation_id = ? AND left_at IS NULL FOR UPDATE", convID)
+	if err != nil {
+		return nil, nil, err
+	}
+	activeSet := make(map[string]bool)
+	for pRows.Next() {
+		var ext string
+		if pRows.Scan(&ext) == nil {
+			activeSet[ext] = true
+		}
+	}
+	pRows.Close()
+
+	var validExts []string
+	for _, e := range candidates {
+		if eligible[e] && !activeSet[e] {
+			validExts = append(validExts, e)
+		}
+	}
+	if len(validExts) == 0 {
+		return nil, nil, userError("No valid new user to add")
+	}
+	if len(activeSet)+len(validExts) > 256 {
+		return nil, nil, userError("A group can have at most 256 members")
+	}
 
 	var lastMsgID int64
 	_ = tx.QueryRow(`SELECT COALESCE(MAX(id), 0) FROM chat_messages WHERE conversation_id = ?`, convID).Scan(&lastMsgID)
@@ -1039,14 +1255,13 @@ func AddGroupMembers(convID int, actorExt string, exts []string) ([]string, *Mes
 	}
 
 	actorName := getUserNameTx(tx, actorExt)
-
 	var targetNames []string
 	for _, ae := range added {
 		targetNames = append(targetNames, getUserNameTx(tx, ae))
 	}
 
-	sysMsgText := clipRunes(fmt.Sprintf("%s, %s kullanıcısını gruba ekledi", actorName, strings.Join(targetNames, ", ")), 250)
-	sysMeta := clipRunes(systemMeta(map[string]string{"actor": actorExt, "target": strings.Join(added, ",")}), 250)
+	sysMsgText := truncateRunes(fmt.Sprintf("%s, %s kullanıcısını gruba ekledi", actorName, strings.Join(targetNames, ", ")), 250)
+	sysMeta := boundedSystemMeta(map[string]string{"actor": actorExt, "target": strings.Join(added, ",")}, 250)
 
 	sRes, err := tx.Exec(`
 		INSERT INTO chat_messages (conversation_id, sender_ext, msg_type, message, system_event, system_meta, created_at)
@@ -1060,7 +1275,8 @@ func AddGroupMembers(convID int, actorExt string, exts []string) ([]string, *Mes
 	for _, ae := range added {
 		_, _ = tx.Exec(`
 			UPDATE chat_participants
-			SET last_read_message_id = ?, last_delivered_message_id = ?
+			SET last_read_message_id = GREATEST(last_read_message_id, ?),
+			    last_delivered_message_id = GREATEST(last_delivered_message_id, ?)
 			WHERE conversation_id = ? AND extension = ?
 		`, sysMsgID, sysMsgID, convID, ae)
 	}
@@ -1090,17 +1306,30 @@ func AddGroupMembers(convID int, actorExt string, exts []string) ([]string, *Mes
 	return added, sysMsg, nil
 }
 
-// RemoveGroupMember removes a member from group (soft removal via left_at)
+// RemoveGroupMember removes a member atomically under chat_conversations FOR UPDATE
+// so two admins removing each other concurrently can never leave a group with 0 admins.
 func RemoveGroupMember(convID int, actorExt, targetExt string) (*Message, error) {
-	isAdmin, err := IsGroupAdmin(convID, actorExt)
-	if err != nil || !isAdmin {
-		return nil, userError("You must be a group admin to remove members")
-	}
 	if actorExt == targetExt {
 		return nil, userError("You cannot remove yourself; use leave group instead")
 	}
 
-	res, err := db.Exec(`
+	tx, err := db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	var convType string
+	var isDeleted int
+	if err := tx.QueryRow("SELECT type, is_deleted FROM chat_conversations WHERE id = ? FOR UPDATE", convID).Scan(&convType, &isDeleted); err != nil || isDeleted != 0 || convType != "group" {
+		return nil, userError("You must be a group admin to remove members")
+	}
+	isAdmin, err := isGroupAdminQ(tx, convID, actorExt)
+	if err != nil || !isAdmin {
+		return nil, userError("You must be a group admin to remove members")
+	}
+
+	res, err := tx.Exec(`
 		UPDATE chat_participants
 		SET left_at = NOW()
 		WHERE conversation_id = ? AND extension = ? AND left_at IS NULL
@@ -1113,48 +1342,59 @@ func RemoveGroupMember(convID int, actorExt, targetExt string) (*Message, error)
 		return nil, userError("The user is not an active member of the group")
 	}
 
-	actorName := actorExt
-	if u, _ := GetUserByExt(actorExt); u != nil {
-		actorName = u.FullName
-	}
-	targetName := targetExt
-	if u, _ := GetUserByExt(targetExt); u != nil {
-		targetName = u.FullName
-	}
+	actorName := getUserNameTx(tx, actorExt)
+	targetName := getUserNameTx(tx, targetExt)
+	sysMsgText := truncateRunes(fmt.Sprintf("%s, %s kullanıcısını gruptan çıkardı", actorName, targetName), 250)
+	sysMeta := boundedSystemMeta(map[string]string{"actor": actorExt, "target": targetExt}, 250)
 
-	sysMsgText := fmt.Sprintf("%s, %s kullanıcısını gruptan çıkardı", actorName, targetName)
-	sysMeta := systemMeta(map[string]string{"actor": actorExt, "target": targetExt})
-	sysMsg, err := SaveSystemMessage(convID, "member_removed", actorExt, targetExt, sysMsgText, sysMeta)
+	sRes, err := tx.Exec(`
+		INSERT INTO chat_messages (conversation_id, sender_ext, msg_type, message, system_event, system_meta, created_at)
+		VALUES (?, ?, 'system', ?, 'member_removed', ?, NOW())
+	`, convID, actorExt, sysMsgText, sysMeta)
 	if err != nil {
 		return nil, err
 	}
+	sysMsgID, _ := sRes.LastInsertId()
+	if _, err := tx.Exec("UPDATE chat_conversations SET last_message_text = ?, last_message_at = NOW(), updated_at = NOW() WHERE id = ?", sysMsgText, convID); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
 
-	return sysMsg, nil
+	writeChatAuditLog(0, actorName, "chat_group_member", fmt.Sprintf("%d:%s", convID, targetExt), "delete",
+		fmt.Sprintf("Removed ext %s from group %d by ext %s", targetExt, convID, actorExt))
+
+	return &Message{
+		ID:             sysMsgID,
+		ConversationID: convID,
+		SenderExt:      actorExt,
+		SenderName:     actorName,
+		MsgType:        "system",
+		Message:        sysMsgText,
+		SystemEvent:    "member_removed",
+		SystemMeta:     sysMeta,
+		CreatedAt:      fmtTime(time.Now()),
+	}, nil
 }
 
-// LeaveGroup handles a member voluntarily leaving a group
+// LeaveGroup handles a member voluntarily leaving a group under canonical conversation lock.
 func LeaveGroup(convID int, ext string) (*Message, error) {
-	isPart, err := IsParticipant(convID, ext)
-	if err != nil || !isPart {
-		return nil, userError("You are not an active member of this group")
-	}
-	// Leaving is for groups only: on a direct chat the "no admin left" step
-	// below would make the other person admin of the private conversation.
-	if conv, err := GetConversationByID(convID); err != nil || conv.Type != "group" {
-		return nil, userError("This conversation is not a group")
-	}
-
 	tx, err := db.Begin()
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
 
-	// Two admins leaving at once would each still see the other as an admin (a
-	// plain read in a transaction sees its snapshot), nobody would be promoted and
-	// the group would stay without an admin for good. The lock on the group's rows
-	// comes first, so the second leaver waits and then counts what is left. It has
-	// to come before the UPDATE: locked after it, the two would deadlock.
+	var convType string
+	var isDeleted int
+	if err := tx.QueryRow("SELECT type, is_deleted FROM chat_conversations WHERE id = ? FOR UPDATE", convID).Scan(&convType, &isDeleted); err != nil || isDeleted != 0 {
+		return nil, userError("You are not an active member of this group")
+	}
+	if convType != "group" {
+		return nil, userError("This conversation is not a group")
+	}
+
 	lockRows, err := tx.Query("SELECT id FROM chat_participants WHERE conversation_id = ? FOR UPDATE", convID)
 	if err != nil {
 		return nil, err
@@ -1182,13 +1422,13 @@ func LeaveGroup(convID int, ext string) (*Message, error) {
 		if _, err := tx.Exec("UPDATE chat_conversations SET is_deleted = 1, updated_at = NOW() WHERE id = ?", convID); err != nil {
 			return nil, err
 		}
+		_, _ = tx.Exec("UPDATE chat_calls SET ended_at = NOW() WHERE conversation_id = ? AND ended_at IS NULL", convID)
 		if err := tx.Commit(); err != nil {
 			return nil, err
 		}
 		return nil, nil
 	}
 
-	// If the last admin leaves, make the oldest member admin
 	var adminCount int
 	if err := tx.QueryRow("SELECT COUNT(*) FROM chat_participants WHERE conversation_id = ? AND role = 'admin' AND left_at IS NULL FOR UPDATE", convID).Scan(&adminCount); err != nil {
 		return nil, err
@@ -1205,63 +1445,106 @@ func LeaveGroup(convID int, ext string) (*Message, error) {
 		}
 	}
 
+	userName := getUserNameTx(tx, ext)
+	sysMsgText := truncateRunes(fmt.Sprintf("%s gruptan ayrıldı", userName), 250)
+	sysMeta := boundedSystemMeta(map[string]string{"actor": ext}, 250)
+	sRes, err := tx.Exec(`
+		INSERT INTO chat_messages (conversation_id, sender_ext, msg_type, message, system_event, system_meta, created_at)
+		VALUES (?, ?, 'system', ?, 'member_left', ?, NOW())
+	`, convID, ext, sysMsgText, sysMeta)
+	if err != nil {
+		return nil, err
+	}
+	sysMsgID, _ := sRes.LastInsertId()
+	if _, err := tx.Exec("UPDATE chat_conversations SET last_message_text = ?, last_message_at = NOW(), updated_at = NOW() WHERE id = ?", sysMsgText, convID); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 
-	userName := ext
-	if u, _ := GetUserByExt(ext); u != nil {
-		userName = u.FullName
-	}
-	sysMsgText := fmt.Sprintf("%s gruptan ayrıldı", userName)
-	sysMeta := systemMeta(map[string]string{"actor": ext})
-	sysMsg, _ := SaveSystemMessage(convID, "member_left", ext, "", sysMsgText, sysMeta)
-
-	return sysMsg, nil
+	return &Message{
+		ID:             sysMsgID,
+		ConversationID: convID,
+		SenderExt:      ext,
+		SenderName:     userName,
+		MsgType:        "system",
+		Message:        sysMsgText,
+		SystemEvent:    "member_left",
+		SystemMeta:     sysMeta,
+		CreatedAt:      fmtTime(time.Now()),
+	}, nil
 }
 
-// UpdateGroupInfo updates group title, avatar, and description
+// UpdateGroupInfo updates group title, avatar, and description atomically.
 func UpdateGroupInfo(convID int, actorExt, title, avatarURL, description string) (*Message, error) {
-	isAdmin, err := IsGroupAdmin(convID, actorExt)
-	if err != nil || !isAdmin {
-		return nil, userError("You must be a group admin to update the group")
-	}
-
-	title = strings.TrimSpace(title)
+	title = strings.TrimSpace(stripNUL(title))
 	title = strings.ReplaceAll(title, "\r", "")
 	title = strings.ReplaceAll(title, "\n", "")
 	if title == "" {
 		return nil, userError("The group name cannot be empty")
 	}
 	title = clipRunes(title, 100)
-	description = clipRunes(strings.TrimSpace(description), 255)
+	description = clipRunes(strings.TrimSpace(stripNUL(description)), 255)
 
-	_, err = db.Exec(`
-		UPDATE chat_conversations
-		SET title = ?, avatar_url = ?, description = ?, updated_at = NOW()
-		WHERE id = ? AND is_deleted = 0
-	`, title, avatarURL, description, convID)
+	tx, err := db.Begin()
 	if err != nil {
 		return nil, err
 	}
+	defer tx.Rollback()
 
-	actorName := actorExt
-	if u, _ := GetUserByExt(actorExt); u != nil {
-		actorName = u.FullName
+	var convType string
+	var isDeleted int
+	if err := tx.QueryRow("SELECT type, is_deleted FROM chat_conversations WHERE id = ? FOR UPDATE", convID).Scan(&convType, &isDeleted); err != nil || isDeleted != 0 || convType != "group" {
+		return nil, userError("You must be a group admin to update the group")
 	}
-	sysMsgText := fmt.Sprintf("%s grup bilgilerini güncelledi", actorName)
-	sysMeta := systemMeta(map[string]string{"actor": actorExt, "value": title})
-	sysMsg, _ := SaveSystemMessage(convID, "group_updated", actorExt, "", sysMsgText, sysMeta)
+	isAdmin, err := isGroupAdminQ(tx, convID, actorExt)
+	if err != nil || !isAdmin {
+		return nil, userError("You must be a group admin to update the group")
+	}
 
-	return sysMsg, nil
+	if _, err := tx.Exec(`
+		UPDATE chat_conversations
+		SET title = ?, avatar_url = ?, description = ?, updated_at = NOW()
+		WHERE id = ? AND is_deleted = 0
+	`, title, avatarURL, description, convID); err != nil {
+		return nil, err
+	}
+
+	actorName := getUserNameTx(tx, actorExt)
+	sysMsgText := truncateRunes(fmt.Sprintf("%s grup bilgilerini güncelledi", actorName), 250)
+	sysMeta := boundedSystemMeta(map[string]string{"actor": actorExt, "value": title}, 250)
+	sRes, err := tx.Exec(`
+		INSERT INTO chat_messages (conversation_id, sender_ext, msg_type, message, system_event, system_meta, created_at)
+		VALUES (?, ?, 'system', ?, 'group_updated', ?, NOW())
+	`, convID, actorExt, sysMsgText, sysMeta)
+	if err != nil {
+		return nil, err
+	}
+	sysMsgID, _ := sRes.LastInsertId()
+	if _, err := tx.Exec("UPDATE chat_conversations SET last_message_text = ?, last_message_at = NOW(), updated_at = NOW() WHERE id = ?", sysMsgText, convID); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+
+	return &Message{
+		ID:             sysMsgID,
+		ConversationID: convID,
+		SenderExt:      actorExt,
+		SenderName:     actorName,
+		MsgType:        "system",
+		Message:        sysMsgText,
+		SystemEvent:    "group_updated",
+		SystemMeta:     sysMeta,
+		CreatedAt:      fmtTime(time.Now()),
+	}, nil
 }
 
-// UpdateGroupMemberRole updates an active participant's role (admin|member)
+// UpdateGroupMemberRole acquires chat_conversations FOR UPDATE first (canonical
+// lock order) to prevent AB-BA deadlocks and 0-admin races.
 func UpdateGroupMemberRole(convID int, actorExt, targetExt, newRole string) error {
-	isAdmin, err := IsGroupAdmin(convID, actorExt)
-	if err != nil || !isAdmin {
-		return userError("You must be a group admin to change roles")
-	}
 	if newRole != "admin" && newRole != "member" {
 		return userError(fmt.Sprintf("Invalid role: %s", newRole))
 	}
@@ -1271,6 +1554,16 @@ func UpdateGroupMemberRole(convID int, actorExt, targetExt, newRole string) erro
 		return err
 	}
 	defer tx.Rollback()
+
+	var convType string
+	var isDeleted int
+	if err := tx.QueryRow("SELECT type, is_deleted FROM chat_conversations WHERE id = ? FOR UPDATE", convID).Scan(&convType, &isDeleted); err != nil || isDeleted != 0 || convType != "group" {
+		return userError("You must be a group admin to change roles")
+	}
+	isAdmin, err := isGroupAdminQ(tx, convID, actorExt)
+	if err != nil || !isAdmin {
+		return userError("You must be a group admin to change roles")
+	}
 
 	var currentRole string
 	err = tx.QueryRow(`
@@ -1304,54 +1597,65 @@ func UpdateGroupMemberRole(convID int, actorExt, targetExt, newRole string) erro
 		}
 	}
 
-	_, err = tx.Exec(`
+	if _, err := tx.Exec(`
 		UPDATE chat_participants
 		SET role = ?
 		WHERE conversation_id = ? AND extension = ? AND left_at IS NULL
-	`, newRole, convID, targetExt)
+	`, newRole, convID, targetExt); err != nil {
+		return err
+	}
+	actorName := getUserNameTx(tx, actorExt)
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	writeChatAuditLog(0, actorName, "chat_group_member", fmt.Sprintf("%d:%s", convID, targetExt), "update",
+		fmt.Sprintf("Role of ext %s in group %d changed to %s by ext %s", targetExt, convID, newRole, actorExt))
+	return nil
+}
+
+// DeleteGroup soft-deletes a group conversation atomically and closes any open chat_calls.
+func DeleteGroup(convID int, actorExt string) error {
+	tx, err := db.Begin()
 	if err != nil {
 		return err
 	}
-	return tx.Commit()
-}
+	defer tx.Rollback()
 
-// DeleteGroup soft-deletes a group conversation
-func DeleteGroup(convID int, actorExt string) error {
-	isAdmin, err := IsGroupAdmin(convID, actorExt)
+	var convType string
+	var isDeleted int
+	if err := tx.QueryRow("SELECT type, is_deleted FROM chat_conversations WHERE id = ? FOR UPDATE", convID).Scan(&convType, &isDeleted); err != nil || isDeleted != 0 || convType != "group" {
+		return userError("You must be a group admin to delete the group")
+	}
+	isAdmin, err := isGroupAdminQ(tx, convID, actorExt)
 	if err != nil || !isAdmin {
 		return userError("You must be a group admin to delete the group")
 	}
 
-	_, err = db.Exec("UPDATE chat_conversations SET is_deleted = 1, updated_at = NOW() WHERE id = ?", convID)
-	return err
+	if _, err := tx.Exec("UPDATE chat_conversations SET is_deleted = 1, updated_at = NOW() WHERE id = ?", convID); err != nil {
+		return err
+	}
+	_, _ = tx.Exec("UPDATE chat_calls SET ended_at = NOW() WHERE conversation_id = ? AND ended_at IS NULL", convID)
+	actorName := getUserNameTx(tx, actorExt)
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	writeChatAuditLog(0, actorName, "chat_group", fmt.Sprintf("%d", convID), "delete",
+		fmt.Sprintf("Group %d deleted by ext %s", convID, actorExt))
+	return nil
 }
 
-// IsGroupAdmin verifies whether the extension is an active group admin (CH-G1).
-// Only a live group has admins: an admin row on a direct chat (left over from
-// before LeaveGroup checked the type) must not unlock the group operations,
-// or a third person could be added to a private conversation.
 func IsGroupAdmin(convID int, ext string) (bool, error) {
 	if convID <= 0 || ext == "" || db == nil {
 		return false, nil
 	}
-	var exists int
-	err := db.QueryRow(`
-		SELECT 1 FROM chat_participants p
-		JOIN chat_conversations c ON c.id = p.conversation_id AND c.type = 'group' AND c.is_deleted = 0
-		WHERE p.conversation_id = ? AND p.extension = ? AND p.role = 'admin' AND p.left_at IS NULL
-		LIMIT 1
-	`, convID, ext).Scan(&exists)
-	if err == sql.ErrNoRows {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return true, nil
+	return isGroupAdminQ(db, convID, ext)
 }
 
-// SaveSystemMessage records a system event in the chat stream
 func SaveSystemMessage(convID int, event, actorExt, targetExt, text, meta string) (*Message, error) {
+	text = truncateRunes(stripNUL(text), 250)
+	if utf8.RuneCountInString(meta) > 250 {
+		meta = boundedSystemMeta(map[string]string{"actor": actorExt}, 250)
+	}
 	res, err := db.Exec(`
 		INSERT INTO chat_messages (conversation_id, sender_ext, msg_type, message, system_event, system_meta, created_at)
 		VALUES (?, ?, 'system', ?, ?, ?, NOW())
@@ -1388,7 +1692,6 @@ func SaveSystemMessage(convID int, event, actorExt, targetExt, text, meta string
 	}, nil
 }
 
-// GetGroupMemberExtensions returns active member extensions in conversation
 func GetGroupMemberExtensions(convID int) ([]string, error) {
 	return GetParticipants(convID)
 }

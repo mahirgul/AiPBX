@@ -4,8 +4,19 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 )
+
+func unquoteEnvValue(v string) string {
+	v = strings.TrimSpace(v)
+	if len(v) >= 2 {
+		if (v[0] == '"' && v[len(v)-1] == '"') || (v[0] == '\'' && v[len(v)-1] == '\'') {
+			return v[1 : len(v)-1]
+		}
+	}
+	return v
+}
 
 type Config struct {
 	Port         string
@@ -40,7 +51,10 @@ func LoadConfig() (*Config, error) {
 
 	var chatJwtSecret string
 
-	envFile := "/etc/ai-pbx.env"
+	envFile := strings.TrimSpace(os.Getenv("AIPBX_ENV_FILE"))
+	if envFile == "" {
+		envFile = "/etc/ai-pbx.env"
+	}
 	f, err := os.Open(envFile)
 	if err == nil {
 		defer f.Close()
@@ -53,7 +67,7 @@ func LoadConfig() (*Config, error) {
 			parts := strings.SplitN(line, "=", 2)
 			if len(parts) == 2 {
 				k := strings.TrimSpace(parts[0])
-				v := strings.Trim(strings.TrimSpace(parts[1]), "\"'")
+				v := unquoteEnvValue(parts[1])
 				switch k {
 				case "DB_HOST":
 					cfg.DBHost = v
@@ -85,6 +99,9 @@ func LoadConfig() (*Config, error) {
 					}
 				}
 			}
+		}
+		if err := scanner.Err(); err != nil {
+			return nil, fmt.Errorf("failed reading %s: %w", envFile, err)
 		}
 	}
 
@@ -144,6 +161,11 @@ func LoadConfig() (*Config, error) {
 	if envPort := strings.TrimSpace(os.Getenv("CHAT_PORT")); envPort != "" {
 		cfg.Port = envPort
 	}
+	portNum, portErr := strconv.Atoi(cfg.Port)
+	if portErr != nil || portNum < 1 || portNum > 65535 {
+		return nil, fmt.Errorf("CHAT_PORT must be a valid port number (1-65535), got %q", cfg.Port)
+	}
+	cfg.Port = strconv.Itoa(portNum)
 
 	return cfg, nil
 }
