@@ -19,6 +19,9 @@ class WebWidgetController extends BaseController
                 http_response_code(404);
                 exit;
             }
+            if (function_exists('emitSecurityHeaders')) {
+                emitSecurityHeaders(false);
+            }
             static::render('web_widgets/try', ['widget' => $widget, 'embed' => WebWidgetService::embedCode($widget)]);
             exit;
         }
@@ -85,7 +88,11 @@ class WebWidgetController extends BaseController
         }
         $zip->close();
 
+        if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
         header('Content-Type: application/zip');
+        header('X-Content-Type-Options: nosniff');
         header('Content-Disposition: attachment; filename="aipbx-call-widget.zip"');
         header('Content-Length: ' . (string) filesize($tmpZip));
         header('Cache-Control: no-store, no-cache, must-revalidate');

@@ -76,7 +76,7 @@ function parseAsteriskQueuesOutput($raw_output) {
  */
 function findAgentCallDetails($ext, $lines = null): array
 {
-    $ext = preg_replace('/[^0-9]/', '', $ext);
+    $ext = (string) preg_replace('/[^0-9]/', '', (string) $ext);
     if ($ext === '') {
         return ['connected_number' => '', 'duration' => 0, 'duration_formatted' => '00:00', 'caller_channel' => ''];
     }
@@ -91,10 +91,10 @@ function findAgentCallDetails($ext, $lines = null): array
         $c = explode('!', $l);
         if (count($c) < 14 || $c[0] === '') continue;
         $chanData[$c[0]] = [
-            'callerid' => trim($c[7] ?? ''),
+            'callerid' => trim($c[7]),
             // 10 = amaflags (always 3), 11 = duration — 10 used to be read, so
             // every call showed "00:03" (verified with live output).
-            'duration' => intval($c[11] ?? 0),
+            'duration' => intval($c[11]),
         ];
     }
 

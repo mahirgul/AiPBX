@@ -19,7 +19,6 @@ if (!defined('CC_DISPATCH_ACTIVE')) {
 }
 require_once dirname(__DIR__, 2) . '/api/cc_actions/cc_lib.php';
 require_once dirname(__DIR__, 2) . '/api/cc_actions/agent_state.php';
-$action = '';
 require_once dirname(__DIR__, 2) . '/api/cc_actions/board.php';
 
 final class CallCenterAuditFixesTest extends TestCase

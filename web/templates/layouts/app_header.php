@@ -71,10 +71,10 @@ $user_ext_str = (string) ($user['extension'] ?? '');
 $is_cc_agent = !$is_read_only_viewer
     && (userHasRole('cc_agent') || ($user_ext_str !== '' && userExtensionInActiveQueue($user_ext_str)));
 $can_use_ami_phone = !$is_read_only_viewer
-    && (hasModulePermission('my_phone', 'edit')
+    && (hasNonReadOnlyModulePermission('my_phone', 'edit')
         || canOperateOwnCallCenterAgent($user_ext_str)
-        || hasModulePermission('queue_monitor', 'access')
-        || hasModulePermission('queue_monitor', 'edit'));
+        || hasNonReadOnlyModulePermission('queue_monitor', 'access')
+        || hasNonReadOnlyModulePermission('queue_monitor', 'edit'));
 ?>
 <!DOCTYPE html>
 <html lang="<?php echo htmlspecialchars(getUserLanguage()); ?>" data-theme="<?php echo htmlspecialchars($theme); ?>" data-theme-source="user" data-theme-locked="<?php echo portalThemeLocked() ? '1' : '0'; ?>" data-ui-theme="<?php echo htmlspecialchars($_ui_theme_id); ?>" data-icon-style="<?php echo htmlspecialchars($_ui_icon_style); ?>" data-menu-display="<?php echo htmlspecialchars($_ui_menu_display); ?>">

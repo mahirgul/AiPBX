@@ -89,7 +89,14 @@ async function registerNewPasskey() {
 
     try {
         // 1. Get the create options from the server
-        const optRes = await fetch('/api/passkey.php?action=register-options');
+        const optRes = await fetch('/api/passkey.php', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-Token': CSRF_TOKEN
+            },
+            body: JSON.stringify({ action: 'register-options', csrf_token: CSRF_TOKEN })
+        });
         const optData = await optRes.json();
         if (!optData.success) {
             alert(__('js.common.error_colon') + (optData.error || __('js.sec.options_failed')));

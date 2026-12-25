@@ -5,6 +5,8 @@ require_once __DIR__ . '/../src/services/CdrAiService.php';
 requireLogin();
 
 header('Content-Type: application/json; charset=utf-8');
+header('X-Content-Type-Options: nosniff');
+header('Cache-Control: private, no-store');
 
 $user = getCurrentUser();
 $role = userEffectiveRole();
@@ -34,10 +36,17 @@ if (!$cdr) {
 
 $userExt = (string) ($user['extension'] ?? '');
 $isOwnCall = ($userExt !== '' && ($cdr['agent_extension'] === $userExt || $cdr['caller_num'] === $userExt));
-$canListenAll = ($role === 'admin')
-    || (!empty($user['can_listen_recordings']) && (!empty($user['can_view_all_cdrs']) || userHasRole('cc_manager')));
+$canListenGlobal = ($role === 'admin')
+    || (!empty($user['can_listen_recordings']) && !empty($user['can_view_all_cdrs']));
+$canListenSupervised = false;
+if (!$canListenGlobal && !$isOwnCall && !empty($user['can_listen_recordings']) && userHasRole('cc_manager')) {
+    $supervisedExts = CcBoardRepository::supervisedMemberExtensions($user, $userExt);
+    $canListenSupervised = $supervisedExts === null
+        || in_array((string) ($cdr['agent_extension'] ?? ''), $supervisedExts, true)
+        || in_array((string) ($cdr['caller_num'] ?? ''), $supervisedExts, true);
+}
 
-if (!$canListenAll && !$isOwnCall) {
+if (!$canListenGlobal && !$canListenSupervised && !$isOwnCall) {
     http_response_code(403);
     echo json_encode(['ok' => false, 'error' => 'Access denied']);
     exit;

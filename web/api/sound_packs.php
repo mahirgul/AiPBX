@@ -8,7 +8,8 @@ require_once __DIR__ . '/_bootstrap.php';
 require_once __DIR__ . '/../src/services/SoundPackService.php';
 
 header('Content-Type: application/json; charset=utf-8');
-header('Cache-Control: no-store');
+header('X-Content-Type-Options: nosniff');
+header('Cache-Control: private, no-store');
 
 if (!userHasRole('admin')) {
     http_response_code(403);
@@ -19,6 +20,9 @@ if (!userHasRole('admin')) {
 $action = $_GET['action'] ?? $_POST['action'] ?? '';
 
 if ($action === 'status') {
+    if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_ACTIVE) {
+        session_write_close();
+    }
     echo json_encode([
         'success' => true,
         'installed' => SoundPackService::installed(),

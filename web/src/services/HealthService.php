@@ -137,6 +137,7 @@ class HealthService
             foreach ($v as $k => $val) {
                 $stmt->execute([$k, $val]);
             }
+            resetSystemSettingsCache();
 
             // Interval of each check (minutes; 0 = off).
             $up = $db->prepare('INSERT INTO health_checks (check_key, interval_min) VALUES (?, ?) ON DUPLICATE KEY UPDATE interval_min = VALUES(interval_min)');
@@ -187,6 +188,7 @@ class HealthService
     {
         return PBXHelper::handleAction($csrf, function () {
             getDB()->prepare("INSERT INTO sys_settings (setting_key, setting_value) VALUES ('health_run_all', '1') ON DUPLICATE KEY UPDATE setting_value = '1'")->execute();
+            resetSystemSettingsCache();
             return t('health.run_queued');
         });
     }
@@ -320,6 +322,7 @@ class HealthService
         if ((string) getSystemSetting('health_run_all', '0') === '1') {
             $all = true;
             $db->exec("UPDATE sys_settings SET setting_value = '0' WHERE setting_key = 'health_run_all'");
+            resetSystemSettingsCache();
         }
         $checks = self::checks();
         $repeat = (int) getSystemSetting('health_repeat_hours', '6') ?: 6;
@@ -416,6 +419,7 @@ class HealthService
             return;
         }
         getDB()->prepare("INSERT INTO sys_settings (setting_key, setting_value) VALUES ('health_last_summary', ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)")->execute([$today]);
+        resetSystemSettingsCache();
         self::sendSummary($now);
     }
 

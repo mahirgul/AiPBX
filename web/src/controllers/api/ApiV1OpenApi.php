@@ -10,6 +10,8 @@ final class ApiV1OpenApi
     public static function serve(): never
     {
         header('Content-Type: application/json; charset=utf-8');
+        header('X-Content-Type-Options: nosniff');
+        header('Cache-Control: no-store, private');
         $spec = [
             'openapi' => '3.1.0',
             'info'    => [

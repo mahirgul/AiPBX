@@ -3,9 +3,14 @@ require_once __DIR__ . '/auth_helper.php';
 mobileApiStart('GET, POST, DELETE, OPTIONS');
 
 require_once __DIR__ . '/../../src/core/BaseRepository.php';
-require_once __DIR__ . '/../../src/asterisk_sync.php';
+require_once __DIR__ . '/../../src/pending_sync.php';
 
 $user = requireMobileAuth();
+if (in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['POST', 'DELETE'], true)) {
+    requireMobilePermission($user, 'my_phone', 'edit');
+} else {
+    requireMobilePermission($user, 'my_phone', 'view');
+}
 $userId = (int)$user['id'];
 $extension = trim($user['extension'] ?? '');
 
@@ -39,6 +44,7 @@ $syncPushDialplanIfTransitioned = static function (PDO $db, array $beforeStates,
             $pending->execute([$changedExts[0]]);
             $row = $pending->fetch(PDO::FETCH_ASSOC);
             if ($row) {
+                require_once __DIR__ . '/../../src/asterisk_sync.php';
                 applyIsolatedGeneralDialplanChange((int) $row['id'], (int) $row['revision'], $actorUserId, 'Mobile push');
             }
         }
@@ -50,11 +56,12 @@ $syncPushDialplanIfTransitioned = static function (PDO $db, array $beforeStates,
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $json = mobileInput();
 
-    $fcmTokenRaw = trim($json['fcm_token'] ?? $_POST['fcm_token'] ?? '');
-    $deviceId = trim($json['device_id'] ?? $_POST['device_id'] ?? '');
-    $deviceName = trim($json['device_name'] ?? $_POST['device_name'] ?? '');
-    $platform = trim($json['platform'] ?? $_POST['platform'] ?? 'android');
-    $appVersion = trim($json['app_version'] ?? $_POST['app_version'] ?? '');
+    $fcmTokenRaw = mb_substr(trim((string) ($json['fcm_token'] ?? $_POST['fcm_token'] ?? '')), 0, 512);
+    $deviceId = mb_substr(trim((string) ($json['device_id'] ?? $_POST['device_id'] ?? '')), 0, 128);
+    $deviceName = mb_substr(trim((string) ($json['device_name'] ?? $_POST['device_name'] ?? '')), 0, 128);
+    $platformRaw = strtolower(trim((string) ($json['platform'] ?? $_POST['platform'] ?? 'android')));
+    $platform = in_array($platformRaw, ['android', 'ios'], true) ? $platformRaw : 'android';
+    $appVersion = mb_substr(trim((string) ($json['app_version'] ?? $_POST['app_version'] ?? '')), 0, 32);
 
     // Treat fake/test tokens or empty values as null
     $fcmToken = ($fcmTokenRaw === '' || str_starts_with($fcmTokenRaw, 'device_') || str_starts_with($fcmTokenRaw, 'test_')) ? null : $fcmTokenRaw;

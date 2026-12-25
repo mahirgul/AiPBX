@@ -6,14 +6,19 @@ require_once __DIR__ . '/_bootstrap.php';
 require_once __DIR__ . '/../src/asterisk_sync.php';
 
 header('Content-Type: application/json; charset=utf-8');
+header('X-Content-Type-Options: nosniff');
+header('Cache-Control: private, no-store');
 
-$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+$method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
 
 if ($method === 'GET') {
     if (!hasModulePermission('pending_sync', 'view') && !userHasRole('admin')) {
         http_response_code(403);
         echo json_encode(['success' => false, 'error' => t('api.err_no_permission')]);
         return;
+    }
+    if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_ACTIVE) {
+        session_write_close();
     }
     $action = $_GET['action'] ?? 'count';
     if ($action === 'count') {
@@ -38,8 +43,16 @@ if ($method === 'POST') {
         return;
     }
 
-    $rawInput = file_get_contents('php://input');
-    $input = json_decode($rawInput, true) ?: [];
+    $rawInput = (string) file_get_contents('php://input', false, null, 0, 16385);
+    if (strlen($rawInput) > 16384) {
+        http_response_code(413);
+        echo json_encode(['success' => false, 'error' => t('common.action_failed')]);
+        return;
+    }
+    $input = json_decode($rawInput, true);
+    if (!is_array($input)) {
+        $input = [];
+    }
 
     $csrf = $input['csrf_token'] ?? $_POST['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
     if (!verifyCSRFToken($csrf)) {
@@ -48,13 +61,19 @@ if ($method === 'POST') {
         return;
     }
 
-    if (!userHasRole('admin') && array_intersect(array_keys(getPendingSyncList()), ['readdress', 'transports', 'pjsip_acl', 'advanced_pjsip']) !== []) {
+    $adminOnlyDomains = ['readdress', 'transports', 'pjsip_acl', 'advanced_pjsip', 'trunks', 'outbound_dialplan', 'inbound_dialplan', 'widgets', 'ai_apps'];
+    if (!userHasRole('admin') && array_intersect(array_keys(getPendingSyncList()), $adminOnlyDomains) !== []) {
         http_response_code(403);
         echo json_encode(['success' => false, 'error' => t('api.err_no_permission')]);
         return;
     }
 
-    $applied_results = applyPendingSync($_SESSION['user_id'] ?? null);
+    $actorUserId = $_SESSION['user_id'] ?? null;
+    if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_ACTIVE) {
+        session_write_close();
+    }
+
+    $applied_results = applyPendingSync($actorUserId);
     $ok_count = count(array_filter($applied_results, fn($r) => $r['success']));
     $fail_count = count($applied_results) - $ok_count;
 
@@ -93,3 +112,7 @@ if ($method === 'POST') {
     ]);
     return;
 }
+
+http_response_code(405);
+echo json_encode(['success' => false, 'error' => t('api.err_post_only')]);
+return;

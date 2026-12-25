@@ -24,6 +24,7 @@ class WidgetApiController
         $publicId = (string) ($_GET['w'] ?? $_POST['w'] ?? '');
 
         header('Cache-Control: no-store');
+        header('X-Content-Type-Options: nosniff');
         header('X-Robots-Tag: noindex');
         header('Vary: Origin');
 

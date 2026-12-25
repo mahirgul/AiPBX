@@ -357,9 +357,11 @@ function __syncInboundDialplanBody() {
     $conf .= "; --- Caller name from the address book ---\n";
     $conf .= "[sub-phonebook-name]\n";
     $conf .= 'exten => s,1,GotoIf($[${LEN(${FILTER(0-9,${CALLERID(num)})})} < 5]?done)' . "\n";
+    require_once dirname(__DIR__) . '/core/LoopbackAuth.php';
+    $pbKey = LoopbackAuth::dialplanToken('phonebook_name');
     $conf .= " same => n,Set(CURLOPT(conntimeout)=1)\n";
     $conf .= " same => n,Set(CURLOPT(httptimeout)=1)\n";
-    $conf .= ' same => n,Set(PB_ANSWER=${CURL(http://127.0.0.1/api/phonebook_name.php?num=${URIENCODE(${CALLERID(num)})}&include_vip=1)})' . "\n";
+    $conf .= ' same => n,Set(PB_ANSWER=${CURL(http://127.0.0.1/api/phonebook_name.php?num=${URIENCODE(${CALLERID(num)})}&include_vip=1,_k=' . $pbKey . ')})' . "\n";
     // The prefix is required: an HTTP error page must never become a caller name.
     // FILTER strips quotes/punctuation from the slice so JSON/HTML errors cannot break $[...].
     // Its own Set line: a comma or bracket in a name would split an ExecIf().

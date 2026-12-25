@@ -274,7 +274,7 @@ if (!$cert['exists']) {
                     <div class="form-group">
                         <label class="form-label u-fw-600"><?php echo t('ms_teams.webhook_url'); ?></label>
                         <div class="u-flex-gap">
-                            <input type="url" name="teams_webhook_url" id="teamsWebhookUrlInput" class="form-control" value="<?php echo htmlspecialchars($settings['teams_webhook_url']); ?>" placeholder="<?php echo t('ms_teams.webhook_url_placeholder'); ?>" <?php echo !$can_edit ? 'disabled' : ''; ?>>
+                            <input type="url" name="teams_webhook_url" id="teamsWebhookUrlInput" class="form-control" value="" data-has-stored="<?php echo !empty($has_webhook_url) ? '1' : '0'; ?>" placeholder="<?php echo !empty($webhook_url_masked) ? htmlspecialchars((string)$webhook_url_masked) : t('ms_teams.webhook_url_placeholder'); ?>" <?php echo !$can_edit ? 'disabled' : ''; ?>>
                             <?php if ($can_edit): ?>
                                 <button type="button" class="btn btn-outline-secondary u-nowrap" id="btnTestWebhook" onclick="testTeamsWebhook()">
                                     <i class="fas fa-paper-plane"></i> <?php echo t('ms_teams.btn_test'); ?>

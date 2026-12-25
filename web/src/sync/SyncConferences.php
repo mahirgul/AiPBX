@@ -49,7 +49,9 @@ function __syncConferencesBody() {
     $conf .= " same => n,Set(MEET_TOKEN=\${FILTER(a-zA-Z0-9_,\${PJSIP_HEADER(read,X-Meeting-Token)})})\n";
     $conf .= " same => n,GotoIf(\$[\"\${MEET_TOKEN}\" = \"\"]?deny)\n";
     // The prefix is required: digits in an HTTP error page must never pass for a limit.
-    $conf .= " same => n,Set(MEET_CHECK=\${CURL(http://127.0.0.1/api/meeting_join_check.php?room=\${EXTEN}&token=\${MEET_TOKEN})})\n";
+    require_once dirname(__DIR__) . '/core/LoopbackAuth.php';
+    $meetKey = LoopbackAuth::dialplanToken('meeting_join_check');
+    $conf .= " same => n,Set(MEET_CHECK=\${CURL(http://127.0.0.1/api/meeting_join_check.php?room=\${EXTEN}&token=\${MEET_TOKEN},_k={$meetKey})})\n";
     $conf .= " same => n,GotoIf(\$[\"\${MEET_CHECK:0:5}\" != \"JOIN:\"]?deny)\n";
     $conf .= " same => n,Set(MEET_MAX=\${FILTER(0-9,\${MEET_CHECK:5})})\n";
     $conf .= " same => n,GotoIf(\$[\"\${MEET_MAX}\" = \"\"]?deny)\n";
@@ -145,7 +147,9 @@ function __syncConferencesBody() {
  */
 function chatCallsDialplan(): string
 {
+    require_once dirname(__DIR__) . '/core/LoopbackAuth.php';
     $check = 'http://127.0.0.1/api/chat_call_check.php';
+    $chatKey = LoopbackAuth::dialplanToken('chat_call_check');
     $c = "[chat-calls-pbx]\n";
     $c .= "exten => _ccX.,1,NoOp(Chat call room \${EXTEN:2} by \${CHANNEL(endpoint)})\n";
     $c .= " same => n,Set(CC_ROOM=\${FILTER(0-9,\${EXTEN:2})})\n";
@@ -153,7 +157,7 @@ function chatCallsDialplan(): string
     $c .= " same => n,Set(CC_EP=\${FILTER(a-zA-Z0-9_\\-,\${CHANNEL(endpoint)})})\n";
     $c .= " same => n,GotoIf(\$[\"\${CC_ROOM}\" = \"\" | \"\${CC_EP}\" = \"\"]?deny)\n";
     // The prefix is required: digits in an HTTP error page must never pass for a limit.
-    $c .= " same => n,Set(CC_CHECK=\${CURL({$check}?event=join&room=\${CC_ROOM}&endpoint=\${CC_EP})})\n";
+    $c .= " same => n,Set(CC_CHECK=\${CURL({$check}?event=join&room=\${CC_ROOM}&endpoint=\${CC_EP},_k={$chatKey})})\n";
     $c .= " same => n,GotoIf(\$[\"\${CC_CHECK:0:5}\" != \"JOIN:\"]?deny)\n";
     $c .= " same => n,Set(CC_MAX=\${FILTER(0-9,\${CUT(CC_CHECK,:,2)})})\n";
     $c .= " same => n,Set(CC_VIDEO=\${FILTER(a-z_,\${CUT(CC_CHECK,:,3)})})\n";
@@ -168,13 +172,13 @@ function chatCallsDialplan(): string
     $c .= " same => n,Set(CONFBRIDGE(user,announce_join_leave)=no)\n";
     $c .= " same => n,Set(CONFBRIDGE(user,quiet)=yes)\n";
     $c .= " same => n,Set(CHANNEL(hangup_handler_push)=chat-call-left,s,1(\${CC_ROOM}))\n";
-    $c .= " same => n,Set(CC_IN=\${CURL({$check}?event=parties&room=\${CC_ROOM}&parties=\$[0\${CONFBRIDGE_INFO(parties,chat\${CC_ROOM})} + 1])})\n";
+    $c .= " same => n,Set(CC_IN=\${CURL({$check}?event=parties&room=\${CC_ROOM}&parties=\$[0\${CONFBRIDGE_INFO(parties,chat\${CC_ROOM})} + 1],_k={$chatKey})})\n";
     $c .= " same => n,ConfBridge(chat\${CC_ROOM})\n";
     $c .= " same => n,Hangup()\n";
     $c .= " same => n(deny),Hangup(21)\n";
     $c .= " same => n(full),Hangup(34)\n\n";
     $c .= "[chat-call-left]\n";
-    $c .= "exten => s,1,Set(CC_LEFT=\${CURL({$check}?event=parties&room=\${FILTER(0-9,\${ARG1})}&parties=0\${CONFBRIDGE_INFO(parties,chat\${FILTER(0-9,\${ARG1})})})})\n";
+    $c .= "exten => s,1,Set(CC_LEFT=\${CURL({$check}?event=parties&room=\${FILTER(0-9,\${ARG1})}&parties=0\${CONFBRIDGE_INFO(parties,chat\${FILTER(0-9,\${ARG1})})},_k={$chatKey})})\n";
     $c .= " same => n,Return()\n\n";
     return $c;
 }

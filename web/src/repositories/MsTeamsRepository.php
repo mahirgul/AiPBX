@@ -100,6 +100,7 @@ class MsTeamsRepository extends BaseRepository
             }
         }
 
+        resetSystemSettingsCache();
         return true;
     }
 

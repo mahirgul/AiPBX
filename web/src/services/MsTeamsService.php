@@ -2,7 +2,7 @@
 
 require_once __DIR__ . '/../repositories/MsTeamsRepository.php';
 require_once __DIR__ . '/CertificateService.php';
-require_once __DIR__ . '/ForgotPasswordService.php';
+require_once __DIR__ . '/../../config.php';
 
 /**
  * Integration → Microsoft Teams: Direct Routing settings (SBC address, TLS
@@ -58,6 +58,10 @@ class MsTeamsService
             if ($bin === false) {
                 return false;
             }
+            $flags = FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE;
+            if (defined('FILTER_FLAG_GLOBAL_RANGE')) {
+                $flags |= FILTER_FLAG_GLOBAL_RANGE;
+            }
             if (strlen($bin) === 16) {
                 if (substr($bin, 0, 12) === "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff") {
                     $mapped = @inet_ntop(substr($bin, 12));
@@ -71,7 +75,7 @@ class MsTeamsService
                 if (($b0 & 0xFE) === 0xFC || ($b0 === 0xFE && ($b1 & 0xC0) === 0x80) || $b0 === 0xFF) {
                     return false;
                 }
-                return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
+                return filter_var($ip, FILTER_VALIDATE_IP, $flags) !== false;
             }
             $b = array_values(unpack('C4', $bin) ?: []);
             if (count($b) !== 4) {
@@ -89,7 +93,7 @@ class MsTeamsService
             ) {
                 return false;
             }
-            return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
+            return filter_var($ip, FILTER_VALIDATE_IP, $flags) !== false;
         };
 
         if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
@@ -136,6 +140,65 @@ class MsTeamsService
 
     public const ASTERISK_CERT_PATH = CertificateService::ASTERISK_CRT;
     public const ASTERISK_KEY_PATH = '/etc/asterisk/keys/privkey.pem';
+    private const ALLOWED_CUSTOM_CERT_DIRS = ['/etc/asterisk/keys/', '/etc/ssl/aipbx/'];
+
+    /**
+     * Confines custom TLS certificate/key paths to the managed Asterisk/AiPBX TLS
+     * directories and rejects traversal, control characters, and symlinks.
+     */
+    public static function isAllowedCustomCertPath(string $path): bool
+    {
+        if ($path === '') {
+            return true;
+        }
+        if (preg_match('/[\x00-\x1F\x7F]/', $path) || str_contains($path, '..')) {
+            return false;
+        }
+        $matched = false;
+        foreach (self::ALLOWED_CUSTOM_CERT_DIRS as $prefix) {
+            if (str_starts_with($path, $prefix) && strlen($path) > strlen($prefix)) {
+                $matched = true;
+                break;
+            }
+        }
+        if (!$matched || is_link($path)) {
+            return false;
+        }
+        if (file_exists($path)) {
+            $real = realpath($path);
+            if ($real === false) {
+                return false;
+            }
+            foreach (self::ALLOWED_CUSTOM_CERT_DIRS as $prefix) {
+                $realPrefix = realpath(rtrim($prefix, '/'));
+                if ($realPrefix !== false && str_starts_with($real, $realPrefix . '/')) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Returns a masked display string for a stored Teams webhook URL without exposing
+     * its secret path/token in rendered HTML.
+     */
+    public static function maskWebhookUrl(string $url): string
+    {
+        $url = trim($url);
+        if ($url === '') {
+            return '';
+        }
+        $parts = parse_url($url);
+        if (!is_array($parts) || empty($parts['host'])) {
+            return '••••••••';
+        }
+        $scheme = strtolower((string)($parts['scheme'] ?? 'https'));
+        $host = (string)$parts['host'];
+        $port = isset($parts['port']) ? ':' . (int)$parts['port'] : '';
+        return "{$scheme}://{$host}{$port}/••••••••";
+    }
 
     /**
      * Resolves the effective TLS certificate for Teams Direct Routing:
@@ -153,6 +216,14 @@ class MsTeamsService
         if ($source === 'custom') {
             $certPath = trim((string)($settings['teams_tls_cert_path'] ?? ''));
             $keyPath = trim((string)($settings['teams_tls_key_path'] ?? ''));
+            $cert = self::isAllowedCustomCertPath($certPath)
+                ? self::inspectTlsCert($certPath)
+                : [
+                    'exists'  => false,
+                    'message' => t('ms_teams.cert_invalid'),
+                    'color'   => 'danger',
+                    'details' => null,
+                ];
             return [
                 'source'             => 'custom',
                 'cert_path'          => $certPath,
@@ -161,7 +232,7 @@ class MsTeamsService
                 'system_domain'      => (string)($sys['domain'] ?? ''),
                 'system_extra_names' => is_array($sys['extra_names'] ?? null) ? $sys['extra_names'] : [],
                 'asterisk_synced'    => !empty($sys['copies']['asterisk']['same']),
-                'cert'               => self::inspectTlsCert($certPath),
+                'cert'               => $cert,
             ];
         }
 
@@ -207,7 +278,7 @@ class MsTeamsService
             $keyPath = self::ASTERISK_KEY_PATH;
         } else {
             foreach ([$certPath, $keyPath] as $customPath) {
-                if ($customPath !== '' && (preg_match('/[\x00-\x1F\x7F]/', $customPath) || str_contains($customPath, '..'))) {
+                if (!self::isAllowedCustomCertPath($customPath)) {
                     return ['success' => false, 'error' => t('ms_teams.cert_invalid')];
                 }
             }
@@ -251,7 +322,14 @@ class MsTeamsService
     public static function saveWebhookSettings(array $post): array
     {
         $enabled = !empty($post['teams_webhook_enabled']) ? '1' : '0';
-        $webhookUrl = trim($post['teams_webhook_url'] ?? '');
+        $webhookUrl = trim((string)($post['teams_webhook_url'] ?? ''));
+
+        if ($webhookUrl === '' && empty($post['clear_teams_webhook_url'])) {
+            $existingUrl = trim((string)(MsTeamsRepository::currentSettings()['teams_webhook_url'] ?? ''));
+            if ($existingUrl !== '') {
+                $webhookUrl = $existingUrl;
+            }
+        }
 
         if ($enabled === '1' && $webhookUrl === '') {
             return ['success' => false, 'error' => t('ms_teams.msg_err_webhook_required')];
@@ -281,6 +359,66 @@ class MsTeamsService
             'success' => true,
             'message' => t('ms_teams.msg_save_webhook_success'),
         ];
+    }
+
+    /**
+     * Creates or updates a Teams user mapping with audit logging.
+     *
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>
+     */
+    public static function saveUserMapping(array $post): array
+    {
+        $isUpdate = !empty($post['id']) && (int)$post['id'] > 0;
+        $res = MsTeamsRepository::saveUserMapping($post);
+        if (!empty($res['success'])) {
+            $id = (int)($res['id'] ?? ($post['id'] ?? 0));
+            $ext = trim((string)($post['extension'] ?? ''));
+            writeAuditLog(
+                'ms_teams',
+                'teams_user_mappings',
+                $id,
+                'MS Teams mapping ext ' . $ext,
+                $isUpdate ? 'update' : 'create',
+                $_SESSION['user_id'] ?? null
+            );
+        }
+        return $res;
+    }
+
+    /**
+     * Deletes a Teams user mapping with audit logging.
+     *
+     * @return array{success: bool, message: string}
+     */
+    public static function deleteUserMapping(int $id): array
+    {
+        if ($id <= 0) {
+            return ['success' => false, 'message' => t('ms_teams.msg_invalid_id')];
+        }
+        $existing = MsTeamsRepository::findUserMapping($id);
+        $ok = MsTeamsRepository::deleteUserMapping($id);
+        if ($ok) {
+            $label = is_array($existing) ? ('MS Teams mapping ext ' . (string)($existing['extension'] ?? $id)) : ('MS Teams mapping #' . $id);
+            writeAuditLog('ms_teams', 'teams_user_mappings', $id, $label, 'delete', $_SESSION['user_id'] ?? null);
+            return ['success' => true, 'message' => t('ms_teams.msg_delete_success')];
+        }
+        return ['success' => false, 'message' => t('ms_teams.msg_delete_error')];
+    }
+
+    /**
+     * Toggles direct_routing_enabled on a Teams user mapping with audit logging.
+     *
+     * @return array{success: bool, message?: string, error?: string, enabled?: bool}
+     */
+    public static function toggleUserMapping(int $id): array
+    {
+        $res = MsTeamsRepository::toggleUserMapping($id);
+        if (!empty($res['success'])) {
+            $state = !empty($res['enabled']) ? 'on' : 'off';
+            writeAuditLog('ms_teams', 'teams_user_mappings', $id, 'MS Teams mapping direct routing ' . $state, 'update', $_SESSION['user_id'] ?? null);
+        }
+        return $res;
     }
 
     /**
@@ -318,7 +456,7 @@ class MsTeamsService
                     '@type'   => 'OpenURI',
                     'name'    => t('ms_teams.title'),
                     'targets' => [
-                        ['os' => 'default', 'uri' => ForgotPasswordService::portalUrl() . '/ms-teams'],
+                        ['os' => 'default', 'uri' => portalBaseUrl() . '/ms-teams'],
                     ],
                 ],
             ],
@@ -427,12 +565,20 @@ class MsTeamsService
         $jsonPayload = (string) json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
         $ch = curl_init($webhookUrl);
+        if ($ch === false) {
+            return ['success' => false, 'error' => rtrim(t('ms_teams.msg_err_curl'), ': ')];
+        }
+        $responseBody = '';
+        $receivedBytes = 0;
+        $maxStoreBytes = 65536;
+        $maxTotalBytes = 262144;
         curl_setopt($ch, CURLOPT_CUSTOMREQUEST, 'POST');
         curl_setopt($ch, CURLOPT_POSTFIELDS, $jsonPayload);
-        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, false);
         curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
         curl_setopt($ch, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTPS);
         curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+        curl_setopt($ch, CURLOPT_PROXY, '');
         if (!empty($curlResolve)) {
             curl_setopt($ch, CURLOPT_RESOLVE, $curlResolve);
         }
@@ -444,8 +590,20 @@ class MsTeamsService
         curl_setopt($ch, CURLOPT_TIMEOUT, 10);
         curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
         curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+        curl_setopt($ch, CURLOPT_WRITEFUNCTION, static function ($handle, string $chunk) use (&$responseBody, &$receivedBytes, $maxStoreBytes, $maxTotalBytes): int {
+            $len = strlen($chunk);
+            $receivedBytes += $len;
+            if ($receivedBytes > $maxTotalBytes) {
+                return 0;
+            }
+            $rem = $maxStoreBytes - strlen($responseBody);
+            if ($rem > 0) {
+                $responseBody .= substr($chunk, 0, $rem);
+            }
+            return $len;
+        });
 
-        $response = curl_exec($ch);
+        curl_exec($ch);
         $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $curlErrno = curl_errno($ch);
 
@@ -533,8 +691,14 @@ class MsTeamsService
      */
     public static function generatePowerShellScript(array $settings, array $mappings): string
     {
-        $psSingleQuote = static fn(string $val): string => str_replace("'", "''", preg_replace('/[\x00-\x1F\x7F]+/', '', $val) ?? '');
-        $psComment = static fn(string $val): string => trim(preg_replace('/[\r\n\x00-\x1F\x7F]+/', ' ', $val) ?? '');
+        $psSingleQuote = static function (string $val): string {
+            $cleaned = preg_replace('/[\x00-\x1F\x7F\p{C}\x{0085}\x{2028}\x{2029}\x{2018}\x{2019}\x{201A}\x{201B}\x{2032}\x{FF07}]+/u', '', $val);
+            return str_replace("'", "''", is_string($cleaned) ? $cleaned : '');
+        };
+        $psComment = static function (string $val): string {
+            $cleaned = preg_replace('/[\r\n\x00-\x1F\x7F\p{C}\x{0085}\x{2028}\x{2029}]+/u', ' ', $val);
+            return trim(is_string($cleaned) ? $cleaned : '');
+        };
 
         $rawDomain = !empty($settings['teams_domain']) ? (string)$settings['teams_domain'] : 'sbc.aipbx.com';
         $domain = $psSingleQuote(preg_replace('/[^a-zA-Z0-9.\-]/', '', $rawDomain) ?: 'sbc.aipbx.com');

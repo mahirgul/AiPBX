@@ -1,4 +1,7 @@
 <?php
+require_once __DIR__ . '/../helpers.php';
+require_once __DIR__ . '/../sip_helper.php';
+require_once __DIR__ . '/../pending_sync.php';
 require_once __DIR__ . '/DialplanRuleService.php';
 require_once __DIR__ . '/AdvancedPjsipService.php';
 /**

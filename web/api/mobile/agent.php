@@ -5,8 +5,8 @@ declare(strict_types=1);
 require_once __DIR__ . '/auth_helper.php';
 mobileApiStart('GET, POST, OPTIONS');
 
-require_once __DIR__ . '/../../auth.php';
 require_once __DIR__ . '/../../src/core/BaseRepository.php';
+require_once __DIR__ . '/../../src/asterisk_helper.php';
 require_once __DIR__ . '/../../src/queue_helper.php';
 require_once __DIR__ . '/../../src/services/CcAsteriskSnapshot.php';
 require_once __DIR__ . '/../../src/services/CcLiveSignal.php';
@@ -18,29 +18,11 @@ require_once __DIR__ . '/../cc_actions/agent_state.php';
 
 $user = requireMobileAuth();
 $db = getDB();
-$userId = (int)($user['id'] ?? 0);
-$mainRole = (string)($user['role'] ?? '');
-$roles = $mainRole !== '' ? [$mainRole] : [];
-try {
-    $rStmt = $db->prepare('SELECT role_key FROM sys_user_roles WHERE user_id = ? ORDER BY role_key');
-    $rStmt->execute([$userId]);
-    foreach ($rStmt->fetchAll(PDO::FETCH_COLUMN) ?: [] as $sr) {
-        $sr = (string)$sr;
-        if ($sr !== '' && !in_array($sr, $roles, true)) {
-            $roles[] = $sr;
-        }
-    }
-} catch (Throwable) {
-}
-$userExt = preg_replace('/[^0-9]/', '', (string)($user['extension'] ?? ''));
-$_SESSION['user_id'] = $userId;
-$_SESSION['user_role'] = $mainRole;
-$_SESSION['user_roles'] = $roles;
-$_SESSION['extension'] = $userExt;
+$userExt = (string) preg_replace('/[^0-9]/', '', (string)($user['extension'] ?? ''));
 
 $userName = (string)($user['full_name'] ?? ('Agent ' . $userExt));
-$canOperate = canOperateOwnCallCenterAgent($userExt);
-$canView = $canOperate || hasModulePermission('cc_agent', 'view');
+$canOperate = MobileAuthService::canOperateOwnAgent($user, $userExt);
+$canView = $canOperate || MobileAuthService::userHasPermission($user, 'cc_agent', 'view');
 
 if (!$canView || $userExt === '') {
     mobileJson([
@@ -154,7 +136,10 @@ switch ($action) {
 
     case 'logout':
         $allQ = $db->query('SELECT queue_name FROM pbx_queues WHERE is_active = 1')->fetchAll(PDO::FETCH_COLUMN) ?: [];
-        $targetQ = preg_replace('/[^a-zA-Z0-9_-]/', '', (string)($input['queue_name'] ?? ''));
+        $targetQ = (string) preg_replace('/[^a-zA-Z0-9_-]/', '', (string)($input['queue_name'] ?? ''));
+        if ($targetQ !== '' && !in_array($targetQ, $allQ, true)) {
+            mobileJson(['success' => false, 'error' => t('api_cc.err_queue_ext')], 422);
+        }
         $staticQ = QueueHelper::staticQueuesOf($userExt);
         if ($targetQ !== '' && in_array($targetQ, $staticQ, true)) {
             mobileJson(['success' => false, 'error' => t('api_cc.err_static')], 422);
@@ -192,8 +177,8 @@ switch ($action) {
         break;
 
     case 'unpause':
-        @exec('asterisk -rx ' . escapeshellarg("queue unpause member Local/$userExt@from-internal-pbx/n"));
-        @exec('asterisk -rx ' . escapeshellarg("queue unpause member PJSIP/$userExt"));
+        AsteriskHelper::execCLI("queue unpause member Local/{$userExt}@from-internal-pbx/n");
+        AsteriskHelper::execCLI("queue unpause member PJSIP/{$userExt}");
         withAgentPauseLock($db, $userExt, static function () use ($db, $userExt): void {
             $db->prepare("UPDATE cc_pause_logs SET end_time = NOW(), duration = TIMESTAMPDIFF(SECOND, start_time, NOW()), status = 'COMPLETED' WHERE agent_extension = ? AND status = 'PAUSED'")
                ->execute([$userExt]);
@@ -213,9 +198,14 @@ switch ($action) {
         break;
 
     case 'toggle_queue':
-        $qName = preg_replace('/[^a-zA-Z0-9_-]/', '', (string)($input['queue_name'] ?? ''));
+        $qName = (string) preg_replace('/[^a-zA-Z0-9_-]/', '', (string)($input['queue_name'] ?? ''));
         $doLogin = !empty($input['login']);
         if ($qName === '') {
+            mobileJson(['success' => false, 'error' => t('api_cc.err_queue_ext')], 422);
+        }
+        $qCheck = $db->prepare('SELECT 1 FROM pbx_queues WHERE queue_name = ? AND is_active = 1 LIMIT 1');
+        $qCheck->execute([$qName]);
+        if (!$qCheck->fetchColumn()) {
             mobileJson(['success' => false, 'error' => t('api_cc.err_queue_ext')], 422);
         }
         if ($doLogin && !QueueHelper::isAssignedMember($userExt, $qName)) {

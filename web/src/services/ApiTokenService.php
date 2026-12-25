@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/helpers.php';
-require_once dirname(__DIR__) . '/core/ApiRequestContext.php';
+require_once dirname(__DIR__) . '/core/ApiTokenScopes.php';
 
 /**
  * Service for managing REST API (/api/v1/*) Bearer tokens (`sys_api_tokens`).
@@ -67,7 +67,7 @@ class ApiTokenService
         }
         if ($onlyScope !== null) {
             return array_values(array_filter($rows, static fn(array $row): bool => is_array($row['scopes'])
-                && ApiRequestContext::matchesDedicatedScopes($row['scopes'], $onlyScope, $additionalScopes)));
+                && ApiTokenScopes::matchesDedicatedScopes($row['scopes'], $onlyScope, $additionalScopes)));
         }
         return $rows;
     }
@@ -174,11 +174,16 @@ class ApiTokenService
             $allowedIps = self::validateAllowedIps((string)($data['allowed_ips'] ?? ''));
             $rateLimit = max(10, min(10000, (int)($data['rate_limit_per_min'] ?? 120)));
             $expiresAt = null;
-            if (!empty($data['expires_at'])) {
-                $ts = strtotime(trim((string)$data['expires_at']));
-                if ($ts !== false && $ts > time()) {
-                    $expiresAt = date('Y-m-d H:i:s', $ts);
+            if (isset($data['expires_at']) && trim((string) $data['expires_at']) !== '') {
+                $rawExpiry = trim((string) $data['expires_at']);
+                if (preg_match('/^\d{4}-\d{2}-\d{2}$/D', $rawExpiry) === 1) {
+                    $rawExpiry .= ' 23:59:59';
                 }
+                $ts = strtotime($rawExpiry);
+                if ($ts === false || $ts <= time()) {
+                    throw new \InvalidArgumentException('Expiration date must be a valid future date.');
+                }
+                $expiresAt = date('Y-m-d H:i:s', $ts);
             }
 
             $rawToken = self::generateRawToken();
@@ -369,7 +374,7 @@ class ApiTokenService
     {
         return PBXHelper::handleAction($csrfToken, function () use ($id, $onlyScope, $scopes, $additionalScopes) {
             $row = self::findManagedKey($id, $onlyScope, $additionalScopes);
-            if (!ApiRequestContext::matchesDedicatedScopes($scopes, $onlyScope, $additionalScopes)) {
+            if (!ApiTokenScopes::matchesDedicatedScopes($scopes, $onlyScope, $additionalScopes)) {
                 throw new \InvalidArgumentException(t('api_keys.err_scopes_required'));
             }
             $json = json_encode($scopes, JSON_THROW_ON_ERROR);
@@ -389,7 +394,7 @@ class ApiTokenService
     {
         $row = DBHelper::fetchOne('SELECT id, name, token_prefix, scopes_json FROM sys_api_tokens WHERE id = ?', [$id]);
         $scopes = json_decode((string) ($row['scopes_json'] ?? ''), true);
-        if (!$row || ($scope !== null && (!is_array($scopes) || !ApiRequestContext::matchesDedicatedScopes($scopes, $scope, $additionalScopes)))) {
+        if (!$row || ($scope !== null && (!is_array($scopes) || !ApiTokenScopes::matchesDedicatedScopes($scopes, $scope, $additionalScopes)))) {
             throw new \RuntimeException(t('common.not_found'));
         }
         return $row;

@@ -1,5 +1,6 @@
 <?php
-require_once __DIR__ . '/../asterisk_sync.php';
+require_once __DIR__ . '/../helpers.php';
+require_once __DIR__ . '/../audit_log.php';
 
 /**
  * User Invitation & Activation Mail Service

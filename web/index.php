@@ -44,10 +44,7 @@ if ($path === '/set-language') {
         $stmt = getDB()->prepare('UPDATE sys_users SET language_preference = ? WHERE id = ?');
         $stmt->execute([$lang, $_SESSION['user_id']]);
     }
-    $redirect = $_GET['redirect'] ?? '/';
-    if (!is_string($redirect) || $redirect === '' || $redirect[0] !== '/' || (isset($redirect[1]) && ($redirect[1] === '/' || $redirect[1] === '\\'))) {
-        $redirect = '/';
-    }
+    $redirect = safeLocalRedirect(is_string($_GET['redirect'] ?? null) ? $_GET['redirect'] : null, '/');
     header('Location: ' . $redirect);
     exit;
 }

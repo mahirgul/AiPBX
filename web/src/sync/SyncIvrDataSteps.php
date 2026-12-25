@@ -135,8 +135,10 @@ function buildIvrDataStepDialplanBlock(array $step): string
                 $expr = $n === 'input' ? '${DR_INPUT}' : (DataSourceService::DIALPLAN_VALUES[$n] ?? '${' . substr($n, 4) . '}');
                 $q .= '&' . $n . '=${URIENCODE(' . $expr . ')}';
             }
+            require_once dirname(__DIR__) . '/core/LoopbackAuth.php';
+            $drKey = LoopbackAuth::dialplanToken('ivr_data_lookup');
             $c .= " same => n,Set(CURLOPT(httptimeout)=3)\n";
-            $c .= " same => n,Set(DR_RAW=\${CURL(http://127.0.0.1/api/ivr_data_lookup.php?{$q})})\n";
+            $c .= " same => n,Set(DR_RAW=\${CURL(http://127.0.0.1/api/ivr_data_lookup.php?{$q},_k={$drKey})})\n";
             $c .= " same => n,Set(DR_STATUS=\${CUT(DR_RAW,|,1)})\n";
             $c .= " same => n,Set(DR_VALUE=\${CUT(DR_RAW,|,2)})\n";
             // Extra fields: DR_RAW = status|value|NAME=value|...
@@ -237,9 +239,11 @@ function buildIvrDataStepDialplanBlock(array $step): string
     $c .= buildDestinationLines((string) ($step['found_dest_type'] ?? 'hangup'), (string) ($step['found_dest_id'] ?? '')) . "\n";
     $c .= " same => n,Hangup()\n";
 
+    require_once dirname(__DIR__) . '/core/LoopbackAuth.php';
+    $drHitKey = LoopbackAuth::dialplanToken('ivr_data_lookup');
     foreach ($rules as $i => $r) {
         $c .= " same => n(rule{$i}),NoOp(Dynamic Routing {$id}: rule " . ($i + 1) . ")\n";
-        $c .= " same => n,Set(DR_HIT=\${CURL(http://127.0.0.1/api/ivr_data_lookup.php?step_id={$id}&hit=rule{$i})})\n";
+        $c .= " same => n,Set(DR_HIT=\${CURL(http://127.0.0.1/api/ivr_data_lookup.php?step_id={$id}&hit=rule{$i},_k={$drHitKey})})\n";
         $c .= buildDestinationLines($r['dest_type'], $r['dest_id']) . "\n";
         $c .= " same => n,Hangup()\n";
     }

@@ -16,6 +16,7 @@
 
 require_once dirname(__DIR__) . '/helpers.php';
 require_once dirname(__DIR__) . '/sip_helper.php';
+require_once dirname(__DIR__) . '/asterisk_helper.php';
 require_once dirname(__DIR__) . '/audit_log.php';
 require_once dirname(__DIR__) . '/secret_box.php';
 require_once dirname(__DIR__) . '/pending_sync.php';

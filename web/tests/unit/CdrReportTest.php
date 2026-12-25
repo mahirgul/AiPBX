@@ -24,6 +24,7 @@ final class CdrReportTest extends TestCase
         $db->prepare("INSERT INTO sys_users (username, password_hash, full_name, email, role, extension, is_active) 
             VALUES ('test_rep_2', 'pass', 'Temsilci Iki', 't2@example.com', 'user', '9932', 1)")->execute();
         self::$user2Id = (int)$db->lastInsertId();
+        CdrReportRepository::resetLookupMaps();
     }
 
     public static function tearDownAfterClass(): void
@@ -35,6 +36,7 @@ final class CdrReportTest extends TestCase
         if (self::$user2Id) {
             $db->exec("DELETE FROM sys_users WHERE id = " . self::$user2Id);
         }
+        CdrReportRepository::resetLookupMaps();
     }
 
     protected function setUp(): void

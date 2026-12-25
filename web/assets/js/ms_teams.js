@@ -103,11 +103,13 @@ function deleteMapping(id, ext) {
 }
 
 function testTeamsWebhook() {
-    const url = document.getElementById('teamsWebhookUrlInput').value.trim();
+    const input = document.getElementById('teamsWebhookUrlInput');
+    const url = input.value.trim();
+    const hasStored = input.dataset.hasStored === '1';
     const resBox = document.getElementById('webhookTestResult');
     const btn = document.getElementById('btnTestWebhook');
 
-    if (!url) {
+    if (!url && !hasStored) {
         alert(window.MS_TEAMS_I18N.enter_webhook_url);
         return;
     }

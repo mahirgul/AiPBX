@@ -8,7 +8,8 @@ require_once __DIR__ . '/_bootstrap.php';
 require_once __DIR__ . '/../src/services/QrLoginService.php';
 
 header('Content-Type: application/json; charset=utf-8');
-header('Cache-Control: no-store');
+header('X-Content-Type-Options: nosniff');
+header('Cache-Control: private, no-store');
 
 if (empty($_SESSION['user_id'])) {
     http_response_code(401);
@@ -37,6 +38,14 @@ if ($action === 'generate') {
         http_response_code(403);
         echo json_encode(['success' => false, 'error' => t('auth.permission_denied')], JSON_UNESCAPED_UNICODE);
         exit;
+    }
+    if ($targetUserId === $sessionUserId && !$isAdmin && (array_diff(userRoles(), ['read_only_admin']) === [] || !hasModulePermission('my_phone', 'view'))) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => t('auth.permission_denied')], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_ACTIVE) {
+        session_write_close();
     }
 
     $res = QrLoginService::generateQr($targetUserId, 600);
@@ -102,6 +111,9 @@ if ($action === 'generate') {
         http_response_code(403);
         echo json_encode(['success' => false, 'error' => t('auth.permission_denied')], JSON_UNESCAPED_UNICODE);
         exit;
+    }
+    if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_ACTIVE) {
+        session_write_close();
     }
 
     $status = QrLoginService::checkStatus($token, $targetUserId);
