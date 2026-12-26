@@ -132,7 +132,8 @@ function findAgentCallDetails($ext, $lines = null): array
  * Guarantees ATOMIC per-agent operations on cc_pause_logs.
  * Two concurrent requests for the same agent (two tabs/devices, a double
  * click) can race on the UPDATE+INSERT pair (TOCTOU) — serialized with a
- * MySQL named lock.
+ * MySQL named lock. Afterwards the extension's break state goes to Asterisk
+ * (LampService BREAK: busy for direct calls when the reason says so).
  */
 function withAgentPauseLock($db, $ext, callable $fn) {
     $lock_name = 'cc_pause_' . preg_replace('/[^0-9]/', '', $ext);
@@ -142,6 +143,8 @@ function withAgentPauseLock($db, $ext, callable $fn) {
         return $fn();
     } finally {
         $db->query("SELECT RELEASE_LOCK(" . $db->quote($lock_name) . ")");
+        require_once __DIR__ . '/../../src/services/LampService.php';
+        LampService::refreshBreak((string) preg_replace('/[^0-9]/', '', (string) $ext));
     }
 }
 

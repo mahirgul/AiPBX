@@ -59,6 +59,7 @@ function buildDndCfCheckLines($ext, $db) {
  * Generates all dialplan lines needed to call an extension:
  * 1. DND (do not disturb) check
  * 2. Always forward (unconditional - CFU) check
+ * 2.5 On a break that blocks direct calls: busy (read when the call comes, see LampService BREAK)
  * 3. Hop counter (prevents forwarding loops)
  * 4. Parallel dialing of the PJSIP contacts (SIP, WebRTC, mobile WebRTC)
  * 5. Post-Dial status routing:
@@ -152,6 +153,12 @@ function buildExtensionDialLines(string $ext, PDO $db, string $labelPrefix = '')
             'lines' => $lines
         ];
     }
+
+    // 3.1 On a break whose reason blocks direct calls (cc_pause_reasons.block_direct_calls):
+    // busy, as on a call — forward on busy, voicemail on busy or the busy tone. Read when the
+    // call comes (LampService keeps Custom:BREAK<ext>), so a break needs no dialplan reload.
+    // Before the recording and the mobile push, so nothing rings or wakes up.
+    $lines[] = " same => n,GotoIf(\$[\"\${DEVICE_STATE(Custom:BREAK{$ext})}\" = \"INUSE\"]?lbl_busy_{$lbl})";
 
     // 3.5 Recording by a user's choice ("always"): this extension's, or the calling user's
     // (AIPBX_REC_POLICY from their endpoint). Never over one already running, nor when the
