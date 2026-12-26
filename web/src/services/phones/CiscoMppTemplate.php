@@ -106,9 +106,14 @@ final class CiscoMppTemplate extends PhoneTemplate
     }
 
     /** A phone fresh from the box asks for its default profile (Cisco: /$PSN.xml), not for mpp<mac>.xml. */
+    /** The default profile names a Multiplatform phone asks for before it knows its server. */
+    private const DEFAULT_NAME_RE = '/^(?:CP-)?\d{4}[A-Z]{0,3}-3PCC\.(?:xml|cfg)$/D';
+
     public function bootstrapFor(string $file, string $userAgent, string $baseUrl): ?string
     {
-        if (!preg_match(self::UA_RE, $userAgent) || !preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,60}\.(?:xml|cfg)$/D', $file)) {
+        // Only Cisco's default names ($PSN.xml = 8841-3PCC.xml, and CP-8841-3PCC.cfg in older
+        // guides): any other name is not a phone looking for AiPBX and gets the usual 404.
+        if (!preg_match(self::UA_RE, $userAgent) || !preg_match(self::DEFAULT_NAME_RE, $file)) {
             return null;
         }
         return self::bootstrap($baseUrl);

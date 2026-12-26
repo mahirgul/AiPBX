@@ -90,6 +90,7 @@ final class CiscoMppTest extends TestCase
     {
         $this->db->prepare('INSERT INTO sys_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)')
             ->execute([$key, $value]);
+        resetSystemSettingsCache();
     }
 
     private function locale(string $name, string $content = '<dictionary/>'): void
@@ -356,15 +357,43 @@ final class CiscoMppTest extends TestCase
         // Not a Multiplatform phone, or a name that is no file: nothing.
         $this->assertSame(404, PhoneProvisionService::handleRequest(null, 'CP-8841-3PCC.xml', '192.0.2.10', 'Yealink SIP-T46U')['status']);
         $this->assertSame(404, PhoneProvisionService::handleRequest(null, 'x.php', '192.0.2.10', self::UA_8841)['status']);
+        // Only Cisco's default names: a dictionary that is not served is not a bootstrap either.
+        $this->assertSame(404, PhoneProvisionService::handleRequest(null, 'de-DE_88xx-11.3.7.0003.xml', '192.0.2.10', self::UA_8841)['status']);
+        $this->assertSame(404, PhoneProvisionService::handleRequest(null, 'anything.xml', '192.0.2.10', self::UA_8841)['status']);
+        $this->assertSame('bootstrap', PhoneProvisionService::handleRequest(null, 'CP-8841-3PCC.cfg', '192.0.2.10', self::UA_8841)['result']);
 
         // Its own file: unknown at first (waiting, recognised as MPP), then served once assigned.
         $this->assertSame(404, PhoneProvisionService::handleRequest(null, 'mpp00562b0a0b0c.xml', '192.0.2.10', self::UA_8841)['status']);
         $waiting = $this->db->query("SELECT vendor FROM pbx_phones_waiting WHERE mac = '00562b0a0b0c'")->fetchColumn();
         $this->assertSame('cisco-mpp', $waiting);
+        $this->setSetting('provision_language', 'it');
+        $this->locale('it-IT_88xx-11.3.7.0003.xml');
+        $this->locale('it-IT_88xx-12.0.1.0001.xml');
         PhoneProvisionService::upsertPhone(0, '00562b0a0b0c', 'cisco-mpp-8841', $this->userId);
         $own = PhoneProvisionService::handleRequest(null, 'mpp00562b0a0b0c.xml', '192.0.2.10', self::UA_8841);
         $this->assertSame(200, $own['status']);
-        $this->assertSame(self::EXT, $this->parse($own['body'])['User_ID_1_']);
+        $p = $this->parse($own['body']);
+        $this->assertSame(self::EXT, $p['User_ID_1_']);
+        // The very first file already matches the firmware the phone reports in this request.
+        $this->assertStringContainsString('x1=it-IT_88xx-11.3.7.0003.xml;', $p['Dictionary_Server_Script']);
+        // After a firmware upgrade the next request picks the newer dictionary.
+        $upgraded = PhoneProvisionService::handleRequest(null, 'mpp00562b0a0b0c.xml', '192.0.2.10', 'Cisco-CP-8841-3PCC/12.0.1 (00562b0a0b0c)');
+        $this->assertStringContainsString('x1=it-IT_88xx-12.0.1.0001.xml;', $this->parse($upgraded['body'])['Dictionary_Server_Script']);
+    }
+
+    public function testShowFileHidesThePasswordsEvenEscaped(): void
+    {
+        $id = PhoneProvisionService::upsertPhone(0, '00562b0a0b0c', 'cisco-mpp-8841', $this->userId);
+        $phone = PhoneProvisionService::getPhone($id);
+        $shown = PhoneProvisionService::previewFiles($phone);
+        $this->assertNotNull($shown);
+        $body = $shown[0]['content'];
+        $this->assertStringNotContainsString(htmlspecialchars(self::$sipPassword, ENT_XML1 | ENT_QUOTES), $body, 'the SIP password, escaped (it has & and <)');
+        $this->assertStringNotContainsString((string) $phone['admin_password'], $body);
+        $p = $this->parse($body);
+        $this->assertSame('••••••••', $p['Password_1_']);
+        $this->assertSame('••••••••', $p['Admin_Password']);
+        $this->assertSame(self::$sipPassword, $this->parse(PhoneProvisionService::previewFiles($phone, true)[0]['content'])['Password_1_']);
     }
 
     public function testNoBootstrapWhenEveryPhoneMustUseItsOwnUrl(): void

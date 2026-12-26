@@ -859,6 +859,11 @@ class PhoneProvisionService
             self::log((int) $phone['id'], $phone['mac'], $file, 'unassigned', $ip, $ua);
             return self::answer(404, 'unassigned');
         }
+        // What the phone says now (its firmware, after an upgrade) beats what it said last time:
+        // the Cisco MPP dictionary has to match the firmware of this very request.
+        if ($ua !== '') {
+            $phone['last_user_agent'] = $ua;
+        }
         $body = $tpl->renderFile($file, self::withConfigVersion($phone, $tpl, self::buildContext($phone, $user), true));
         getDB()->prepare('UPDATE pbx_phones SET last_fetch_at = NOW(), last_ip = ?, last_user_agent = ? WHERE id = ?')
             ->execute([$ip, $ua, $phone['id']]);
