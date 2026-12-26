@@ -638,7 +638,7 @@
                     const url = window.PluginActions && window.AiPBXChat
                         ? window.PluginActions.chatActionTarget(pa, miniMsgs.get(Number(pa.dataset.itemId)), window.AiPBXChat.ext)
                         : '';
-                    if (url) window.location.assign(url);
+                    if (url) window.PluginActions.navigate(url);
                     return;
                 }
                 const btn = e.target.closest('button[data-op]');

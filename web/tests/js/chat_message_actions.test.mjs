@@ -169,3 +169,20 @@ test('the operator panel mini chat shows the same actions and opens the same add
     assert.equal(assigned.length, 2);
     assert.equal(typeof listener, 'function');
 });
+
+test('PluginActions.navigate prefers loadSPAPage so active WebRTC calls survive', () => {
+    const spaCalls = [];
+    const fallbackCalls = [];
+    const c = loadScripts(['plugin_actions.js'], {
+        globals: {
+            URLSearchParams,
+            loadSPAPage: (u, push) => spaCalls.push([u, push]),
+            location: { assign: u => fallbackCalls.push(u) },
+        },
+    });
+    c.PluginActions.navigate('/apps/helpdesk-bridge?title=Hi');
+    assert.deepEqual(spaCalls, [['/apps/helpdesk-bridge?title=Hi', true]]);
+    assert.equal(fallbackCalls.length, 0);
+    c.PluginActions.navigate('');
+    assert.equal(spaCalls.length, 1);
+});
