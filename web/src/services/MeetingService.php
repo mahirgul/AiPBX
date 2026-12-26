@@ -401,6 +401,43 @@ class MeetingService
     }
 
     /**
+     * May this portal user change, cancel, invite to or export this meeting? An admin may manage
+     * any meeting, anyone else only those they host. (API v1 tokens are scoped by the admin who
+     * made them and do not come through here.)
+     *
+     * @param array<string, mixed> $meeting
+     */
+    public static function canManage(array $meeting, ?int $userId, bool $isAdmin): bool
+    {
+        if ($isAdmin) {
+            return true;
+        }
+        return $userId !== null && $userId > 0 && (int) ($meeting['host_user_id'] ?? 0) === $userId;
+    }
+
+    /**
+     * The meetings a portal user is shown: all of them for an admin or a read-only admin, else the
+     * ones they host. Another host's moderator PIN is shown to an admin only.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function meetingsVisibleTo(?int $userId, bool $isAdmin, bool $seesAll): array
+    {
+        $out = [];
+        foreach (self::getMeetings() as $m) {
+            $own = $userId !== null && $userId > 0 && (int) ($m['host_user_id'] ?? 0) === $userId;
+            if (!$own && !$isAdmin && !$seesAll) {
+                continue;
+            }
+            if (!$own && !$isAdmin) {
+                $m['host_pin'] = '';
+            }
+            $out[] = $m;
+        }
+        return $out;
+    }
+
+    /**
      * Add invite to a meeting and dispatch invitation email.
      *
      * @return array{success: bool, invite_id?: int, guest_token?: string, error?: string}
