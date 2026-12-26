@@ -159,64 +159,101 @@ function rankHeaderAutocompleteMatch(item, val) {
     return 3;
 }
 
+// Address book entries come from the same search as the transfer box
+// (api/phonebook_search.php), after the extensions, once two characters are typed.
+var headerQuickDialBookSeq = 0;
+var headerQuickDialBookTimer = null;
+
+function cancelHeaderQuickDialBookSearch() {
+    clearTimeout(headerQuickDialBookTimer);
+    headerQuickDialBookTimer = null;
+    headerQuickDialBookSeq++;
+}
+
 function handleHeaderQuickDialInput(val) {
     const dropdown = document.getElementById("header-autocomplete-dropdown");
     if (!dropdown) return;
 
     autocompleteUserMoved = false;
+    cancelHeaderQuickDialBookSearch();
+    const seq = headerQuickDialBookSeq;
     val = val.trim().toLowerCase();
     if (!val) {
         selectedAutocompleteIndex = -1;
         dropdown.style.display = "none";
         return;
     }
-    if (!window.SYSTEM_EXTENSIONS || !window.SYSTEM_EXTENSIONS.length) {
-        if (typeof window.ensureSystemExtensions === "function") {
-            window.ensureSystemExtensions().then((list) => {
-                const inp = document.getElementById("header-quick-dial-input");
-                if (inp && inp.value.trim().toLowerCase() === val && Array.isArray(list) && list.length) {
-                    handleHeaderQuickDialInput(inp.value);
-                }
-            });
-        }
-        selectedAutocompleteIndex = -1;
-        dropdown.style.display = "none";
-        return;
+    const list = window.SYSTEM_EXTENSIONS || [];
+    if (!list.length && typeof window.ensureSystemExtensions === "function") {
+        window.ensureSystemExtensions().then((loaded) => {
+            const inp = document.getElementById("header-quick-dial-input");
+            if (seq === headerQuickDialBookSeq && inp && inp.value.trim().toLowerCase() === val && Array.isArray(loaded) && loaded.length) {
+                handleHeaderQuickDialInput(inp.value);
+            }
+        });
     }
 
-    const matches = window.SYSTEM_EXTENSIONS.filter(item => {
+    const exts = list.filter(item => {
         const extMatch = item.extension && String(item.extension).toLowerCase().includes(val);
         const nameMatch = item.full_name && item.full_name.toLowerCase().includes(val);
         return extMatch || nameMatch;
     }).sort((a, b) => rankHeaderAutocompleteMatch(a, val) - rankHeaderAutocompleteMatch(b, val))
-      .slice(0, 8);
+      .slice(0, 8)
+      .map(item => ({ number: String(item.extension || "").trim(), name: String(item.full_name || item.extension || "").trim(), sub: "" }));
+    renderHeaderQuickDial(dropdown, exts, val);
 
-    if (matches.length === 0) {
+    if (val.length < 2 || typeof fetch !== "function") return;
+    headerQuickDialBookTimer = setTimeout(() => {
+        fetch("/api/phonebook_search.php?q=" + encodeURIComponent(val), { credentials: "same-origin" })
+            .then(r => (r && r.ok === false ? null : r.json()))
+            .then(data => {
+                const inp = document.getElementById("header-quick-dial-input");
+                if (seq !== headerQuickDialBookSeq || !inp || inp.value.trim().toLowerCase() !== val) return;
+                const seen = new Set(exts.map(e => e.number));
+                const book = [];
+                ((data && data.contacts) || []).forEach(c => (c.numbers || []).forEach(n => {
+                    const number = String(n.number || "").trim();
+                    if (!number || seen.has(number)) return;
+                    seen.add(number);
+                    book.push({ number, name: String(c.name || number), sub: [c.company, n.label].filter(Boolean).join(" · ") });
+                }));
+                if (book.length) renderHeaderQuickDial(dropdown, exts.concat(book.slice(0, 8)), val);
+            })
+            .catch(() => {});
+    }, 250);
+}
+
+function renderHeaderQuickDial(dropdown, items, val) {
+    if (items.length === 0) {
         selectedAutocompleteIndex = -1;
         dropdown.style.display = "none";
         return;
     }
-
-    const isDialable = /^[0-9+*#]+$/.test(val);
-    const hasExactMatch = String(matches[0].extension || "").toLowerCase() === val;
-    selectedAutocompleteIndex = (!isDialable || hasExactMatch) ? 0 : -1;
+    if (autocompleteUserMoved) {
+        selectedAutocompleteIndex = Math.min(selectedAutocompleteIndex, items.length - 1);
+    } else {
+        const isDialable = /^[0-9+*#]+$/.test(val);
+        const hasExactMatch = items[0].number.toLowerCase() === val;
+        selectedAutocompleteIndex = (!isDialable || hasExactMatch) ? 0 : -1;
+    }
     let html = "";
-    matches.forEach((item, idx) => {
-        const rawName = (item.full_name || item.extension || "").trim();
+    items.forEach((item, idx) => {
+        const rawName = item.name || item.number;
         const safeName = escapeHtml(rawName);
-        const safeExt = escapeJsAttr(item.extension);
+        const safeNum = escapeHtml(item.number);
         const parts = rawName.split(/\s+/).filter(Boolean);
         const initials = parts.length >= 2
             ? (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
             : rawName.slice(0, 2).toUpperCase();
         const safeInit = escapeHtml(initials || "#");
+        const sub = item.sub ? `<span class="header-autocomplete-sub">${escapeHtml(item.sub)}</span>` : "";
         const isSelected = idx === selectedAutocompleteIndex;
-        html += `<div class="header-autocomplete-item${isSelected ? ' selected' : ''}" role="option" aria-selected="${isSelected ? 'true' : 'false'}" data-ext="${safeExt}" data-idx="${idx}" onmouseenter="hoverHeaderAutocompleteItem(${idx})" onclick="selectHeaderAutocomplete('${safeExt}')">
+        html += `<div class="header-autocomplete-item${isSelected ? ' selected' : ''}" role="option" aria-selected="${isSelected ? 'true' : 'false'}" data-ext="${safeNum}" data-idx="${idx}" onmouseenter="hoverHeaderAutocompleteItem(${idx})" onclick="selectHeaderAutocomplete(this.dataset.ext)">
             <span class="header-autocomplete-main">
                 <span class="header-autocomplete-avatar">${safeInit}</span>
-                <span class="header-autocomplete-name">${safeName}</span>
+                <span class="header-autocomplete-text"><span class="header-autocomplete-name">${safeName}</span>${sub}</span>
             </span>
-            <span class="header-autocomplete-ext">${safeExt}</span>
+            <span class="header-autocomplete-ext">${safeNum}</span>
         </div>`;
     });
 
@@ -236,6 +273,7 @@ function hoverHeaderAutocompleteItem(idx) {
 function selectHeaderAutocomplete(ext) {
     const input = document.getElementById("header-quick-dial-input");
     const dropdown = document.getElementById("header-autocomplete-dropdown");
+    cancelHeaderQuickDialBookSearch();
     if (input) input.value = ext;
     if (dropdown) dropdown.style.display = "none";
     autocompleteUserMoved = false;
@@ -268,6 +306,7 @@ function handleHeaderQuickDialKeydown(e) {
             const targetExt = items[selectedAutocompleteIndex].getAttribute("data-ext");
             if (targetExt && input) {
                 e.preventDefault();
+                cancelHeaderQuickDialBookSearch();
                 input.value = targetExt;
                 dropdown.style.display = "none";
                 autocompleteUserMoved = false;
@@ -276,6 +315,7 @@ function handleHeaderQuickDialKeydown(e) {
         }
     } else if (e.key === "Enter") {
         e.preventDefault();
+        cancelHeaderQuickDialBookSearch();
         const input = document.getElementById("header-quick-dial-input");
         const rawVal = input ? input.value.trim() : "";
         const isDialable = /^[0-9+*#]+$/.test(rawVal);
@@ -295,6 +335,7 @@ function handleHeaderQuickDialKeydown(e) {
         selectedAutocompleteIndex = -1;
         headerQuickDialCall();
     } else if (e.key === "Escape") {
+        cancelHeaderQuickDialBookSearch();
         if (dropdown) dropdown.style.display = "none";
         autocompleteUserMoved = false;
         selectedAutocompleteIndex = -1;
