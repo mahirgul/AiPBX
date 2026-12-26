@@ -164,7 +164,7 @@ class PushSettingsService
         $apnsEnabled = (string)($post['push_apns_enabled'] ?? '0') === '1' ? '1' : '0';
         $apnsKeyId = strtoupper(trim($post['push_apns_key_id'] ?? ''));
         $apnsTeamId = strtoupper(trim($post['push_apns_team_id'] ?? ''));
-        $apnsBundleId = trim($post['push_apns_bundle_id'] ?? '') ?: 'com.mhrgl.AiPBX';
+        $apnsBundleId = trim($post['push_apns_bundle_id'] ?? '') ?: 'mhrgl.AiPBX.bid';
         $apnsEnvironment = ($post['push_apns_environment'] ?? '') === 'sandbox' ? 'sandbox' : 'production';
         $apnsKeyInput = trim($post['push_apns_key'] ?? '');
         if ($apnsKeyInput !== '') {
