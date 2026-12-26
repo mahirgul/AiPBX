@@ -164,7 +164,7 @@ $apns_on = ($settings['push_apns_enabled'] ?? '0') === '1';
                     </div>
                     <div class="form-group">
                         <label class="form-label"><?php echo t('push.apns_bundle_id'); ?></label>
-                        <input type="text" name="push_apns_bundle_id" class="form-control" value="<?php echo htmlspecialchars($settings['push_apns_bundle_id'] ?? 'com.mhrgl.AiPBX'); ?>" placeholder="com.mhrgl.AiPBX">
+                        <input type="text" name="push_apns_bundle_id" class="form-control" value="<?php echo htmlspecialchars($settings['push_apns_bundle_id'] ?? 'mhrgl.AiPBX.bid'); ?>" placeholder="mhrgl.AiPBX.bid">
                         <small class="u-hint"><?php echo t('push.apns_bundle_hint'); ?></small>
                     </div>
                     <div class="form-group">

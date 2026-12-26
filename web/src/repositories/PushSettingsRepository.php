@@ -26,7 +26,7 @@ class PushSettingsRepository extends BaseRepository
             'push_apns_enabled' => '0',
             'push_apns_key_id' => '',
             'push_apns_team_id' => '',
-            'push_apns_bundle_id' => 'com.mhrgl.AiPBX',
+            'push_apns_bundle_id' => 'mhrgl.AiPBX.bid',
             'push_apns_key' => '',
             'push_apns_environment' => 'production',
             'push_web_enabled' => '0',
