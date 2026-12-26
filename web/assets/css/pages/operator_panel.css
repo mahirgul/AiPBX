@@ -313,9 +313,12 @@
 .op-msg-text { font-size: 0.9286rem; white-space: pre-wrap; word-break: break-word; }
 .op-msg-time { font-size: 0.7143rem; color: var(--text-muted); text-align: right; }
 /* Plugin actions on a mini chat message (plugin_actions.js), e.g. "Open ticket": shown on hover, always on touch screens. */
-.op-msg-action { background: none; border: 0; color: inherit; padding: 0 2px; margin-right: 4px; font-size: 0.75rem; cursor: pointer; opacity: 0; transition: opacity 0.15s; }
-.op-msg:hover .op-msg-action, .op-msg-action:focus-visible { opacity: 0.85; }
-@media (hover: none) { .op-msg-action { opacity: 0.7; } }
+/* Plugin actions on a mini chat message ("Open ticket"): a 24px hit area (32px on touch), faintly visible, as on the chat page. */
+.op-msg-action { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; margin: -6px 4px -6px 0; padding: 0 4px; background: none; border: 0; border-radius: 6px; color: inherit; font-size: 13px; line-height: 1; cursor: pointer; opacity: 0.4; transition: opacity 0.15s, background-color 0.15s; }
+.op-msg:hover .op-msg-action, .op-msg-action:focus-visible { opacity: 0.9; }
+.op-msg-action:hover, .op-msg-action:focus-visible { opacity: 1; background: rgba(127, 127, 127, 0.2); }
+@media (hover: none) { .op-msg-action { opacity: 0.75; } }
+@media (pointer: coarse) { .op-msg-action { min-width: 32px; height: 32px; margin: -10px 4px -10px 0; font-size: 15px; } }
 .op-chat-input-row { display: flex; gap: 8px; margin-top: 8px; }
 .op-recent.has-unread { border-color: var(--danger); }
 
