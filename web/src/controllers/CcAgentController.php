@@ -23,7 +23,7 @@ class CcAgentController extends BaseController
 
         $page['extra_js'] = '<script>window.AGENT_EXT = ' . json_encode((string) $agent_ext) . ';'
             // Plugin actions on the mini chat's messages (PluginManager::chatMessageActions()).
-            . static::pluginActionsJs('CHAT_MESSAGE_ACTIONS', static fn (): array => PluginManager::chatMessageActions((array) $user))
+            . self::pluginActionsJs('CHAT_MESSAGE_ACTIONS', static fn (): array => PluginManager::chatMessageActions((array) $user))
             . '</script><script src="' . asset('/assets/js/plugin_actions.js') . '"></script>'
             . '<script src="' . asset('/assets/js/card_grid_layout.js') . '"></script>'
             . '<script src="' . asset('/assets/js/agent_ui.js') . '"></script>';

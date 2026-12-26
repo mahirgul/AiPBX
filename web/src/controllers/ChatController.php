@@ -55,7 +55,7 @@ class ChatController extends BaseController
             'is_admin' => $isAdmin,
             'delete_window' => ChatSettingsService::deleteWindowMinutes(),
             // Plugin actions on each message (PluginManager::chatMessageActions()).
-            'message_actions' => static::messageActions($user),
+            'message_actions' => self::messageActions($user),
             'call_max_audio' => ChatSettingsService::callMaxAudio(),
             'call_max_video' => ChatSettingsService::callMaxVideo(),
         ], ['title' => $page_title] + $notices);
