@@ -123,6 +123,21 @@ Turkish, Polish, Czech, Danish, Finnish, Greek, Croatian, Hungarian, Norwegian, 
 Ukrainian, Chinese (simplified, with its `.ttf`). Azerbaijani, Romanian and Serbian are not offered by Cisco:
 those phones stay in English.
 
+## Firmware
+
+AiPBX does not upgrade Multiplatform phones by itself. To move a fleet to another release, put
+Cisco's firmware files for the model (`sip88xx.12-0-7MPP0001-66.loads` and the files it lists) in the
+TFTP folder, then add to that model on the Phones page the extra setting
+
+```
+Upgrade_Rule = tftp://<PBX address>/sip88xx.12-0-7MPP0001-66.loads
+```
+
+(or an `http://` URL to a web server that has the files). The phones upgrade at their next resync (↻) and
+restart; the release they report afterwards picks the matching dictionary by itself. Use the release's
+locale package together with its firmware. Do not mix series: 6800 and 7800 use `sip68xx`/`sip78xx`
+files, the 8800 `sip88xx` (`sip8845_65` for the 8845/8865).
+
 ## Security
 
 - The per-phone file holds the SIP password: it is served only to the **allowed networks**, like every
