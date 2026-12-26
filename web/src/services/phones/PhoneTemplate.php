@@ -95,6 +95,18 @@ abstract class PhoneTemplate
         return [];
     }
 
+    /**
+     * The settings that keep this vendor's display lit ("Display always on" in Provisioning
+     * settings); [] when AiPBX does not know them. They go under the model's and the phone's own
+     * settings, so either can give another value.
+     *
+     * @return array<string, string>
+     */
+    public function alwaysOnDisplay(): array
+    {
+        return [];
+    }
+
     /** Can this vendor's file take "name = value" settings from the Phones page? */
     public function supportsExtraSettings(): bool
     {

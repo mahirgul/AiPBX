@@ -151,7 +151,7 @@ if (!isset($phonesTabs[$activePhonesTab])) {
                                             <button type="submit" name="regenerate_token" value="1" class="btn btn-icon btn-secondary btn-sm" title="<?php echo t('phones.new_url'); ?>" onclick="return confirm(<?php echo htmlspecialchars(json_encode(t('phones.new_url_confirm')), ENT_QUOTES); ?>);"><i class="fas fa-key"></i></button>
                                         </form>
                                         <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick="showPhoneAdminPassword(<?php echo (int) $p['id']; ?>)" title="<?php echo t('phones.admin_password'); ?>"><i class="fas fa-user-lock"></i></button>
-                                        <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick='openEditPhoneModal(<?php echo jsArg(['id' => (int) $p['id'], 'mac' => PhoneModels::formatMac($p['mac']), 'model' => $p['model'], 'user_id' => (int) $p['user_id'], 'notes' => $p['notes'], 'region_id' => (int) ($p['region_id'] ?? 0)]); ?>)' title="<?php echo t('common.edit'); ?>"><i class="fas fa-edit"></i></button>
+                                        <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick='openEditPhoneModal(<?php echo jsArg(['id' => (int) $p['id'], 'mac' => PhoneModels::formatMac($p['mac']), 'model' => $p['model'], 'user_id' => (int) $p['user_id'], 'notes' => $p['notes'], 'region_id' => (int) ($p['region_id'] ?? 0), 'extra_settings' => (string) ($p['extra_settings'] ?? '')]); ?>)' title="<?php echo t('common.edit'); ?>"><i class="fas fa-edit"></i></button>
                                     <?php endif; ?>
                                     <?php if (hasModulePermission('phones', 'delete')): ?>
                                         <form method="POST" class="u-inline" onsubmit="return confirm(<?php echo htmlspecialchars(json_encode(t('phones.delete_confirm')), ENT_QUOTES); ?>);">
@@ -369,6 +369,10 @@ $configuredModels = PhoneDiscoveryService::parseModels($discovery['provision_dis
                 <div class="form-group">
                     <label class="form-label"><?php echo t('phones.notes'); ?></label>
                     <input type="text" name="notes" id="phone_notes" class="form-control" maxlength="255">
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="phone_extra"><?php echo t('phones.own_settings'); ?><?php echo uiHint(t('phones.own_settings_help')); ?></label>
+                    <textarea name="extra_settings" id="phone_extra" class="form-control u-mono" rows="4" placeholder="Back_Light_Timer = Always On"></textarea>
                 </div>
                 <?php echo uiModalFooter("UIHelper.closeOverlayModal('phoneModal')", t('common.save'), '', 'fa-save'); ?>
             </form>
@@ -618,6 +622,9 @@ $configuredModels = PhoneDiscoveryService::parseModels($discovery['provision_dis
                         <label class="form-label"><?php echo t('phones.rate_limit'); ?></label>
                         <input type="number" name="provision_rate_limit" class="form-control" min="5" max="1000" value="<?php echo (int) $settings['provision_rate_limit']; ?>">
                     </div>
+                </div>
+                <div class="form-group">
+                    <label class="u-check-label"><input type="checkbox" class="u-accent" name="provision_display_always_on" value="1" <?php echo $settings['provision_display_always_on'] === '1' ? 'checked' : ''; ?>> <?php echo t('phones.display_always_on'); ?><?php echo uiHint(t('phones.display_always_on_help')); ?></label>
                 </div>
                 <!-- Addresses for the phones (SIP server, proxy, files, syslog, NTP) and the allowed
                      networks are on Provisioning -> Regions, as the general values the regions start from. -->

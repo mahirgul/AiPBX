@@ -46,6 +46,8 @@ class PhoneProvisionService
         'provision_ntp' => 'pool.ntp.org',
         'provision_timezone' => '',
         'provision_language' => 'en',
+        // Keep the display lit (PhoneTemplate::alwaysOnDisplay); '0' = the phone's own timer.
+        'provision_display_always_on' => '0',
         'provision_allowed_networks' => '',
         'provision_allow_http' => '0',
         // Opt-in hardening: when '1', refuse tokenless /provision/<file> MAC requests.
@@ -238,6 +240,7 @@ class PhoneProvisionService
                 'provision_codecs' => implode(',', $codecs),
                 'provision_timezone' => $tz,
                 'provision_language' => $lang,
+                'provision_display_always_on' => (string) PBXHelper::boolFlag($data, 'provision_display_always_on'),
                 'provision_rate_limit' => (string) $rate,
                 'provision_require_token' => (string) PBXHelper::boolFlag($data, 'provision_require_token'),
                 'provision_tftp_export' => !empty($data['provision_tftp_export']) ? '1' : '0',
@@ -357,6 +360,10 @@ class PhoneProvisionService
     public static function savePhone(array $data): array
     {
         return PBXHelper::handleAction($data['csrf_token'] ?? '', function () use ($data) {
+            // The phone's own settings are checked before anything is saved.
+            $own = array_key_exists('extra_settings', $data)
+                ? PhoneModelSettingsService::checkPhoneText((string) $data['extra_settings'], (string) ($data['model'] ?? ''))
+                : null;
             $id = self::upsertPhone(
                 (int) ($data['id'] ?? 0),
                 (string) ($data['mac'] ?? ''),
@@ -365,6 +372,9 @@ class PhoneProvisionService
                 (string) ($data['notes'] ?? ''),
                 isset($data['region_id']) ? (int) $data['region_id'] : null
             );
+            if ($own !== null) {
+                getDB()->prepare('UPDATE pbx_phones SET extra_settings = ? WHERE id = ?')->execute([$own === '' ? null : $own, $id]);
+            }
             self::exportTftpQuietly();
             return sprintf(t('phones.saved'), PhoneModels::formatMac((string) self::getPhone($id)['mac']));
         });
@@ -896,6 +906,8 @@ class PhoneProvisionService
             $offset = 0;
         }
         [$keys, $accounts] = self::lineAccounts(self::getKeys((int) $user['id']), (string) $phone['model'], $ext);
+        $tpl = PhoneTemplates::forModel((string) $phone['model']);
+        $extra = PhoneModelSettingsService::forPhone($phone, $s['provision_display_always_on'] === '1' && $tpl !== null ? $tpl->alwaysOnDisplay() : []);
         return [
             'mac' => $phone['mac'],
             'model' => $phone['model'],
@@ -929,8 +941,9 @@ class PhoneProvisionService
             // extensions of its line keys, listed in 'accounts' (index => extension, name, password).
             'keys' => $keys,
             'accounts' => $accounts,
-            'extra_settings' => PhoneModelSettingsService::forModel((string) $phone['model']),
-            'extra_attributes' => PhoneModelSettingsService::attributesForModel((string) $phone['model']),
+            // Display always on, then the model's settings, then the phone's own: the later wins.
+            'extra_settings' => $extra['settings'],
+            'extra_attributes' => $extra['attributes'],
         ];
     }
 
