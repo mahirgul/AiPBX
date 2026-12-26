@@ -1042,8 +1042,10 @@ document.addEventListener('invalid', function(e) {
     }, true);
 
     document.addEventListener('mouseover', (e) => {
+        // A tap fires mouseover too, right after its touch events: that is what lastTouchAt skips.
+        // No (hover: none) test here: Chrome reports it for a real mouse in remote desktop
+        // sessions and virtual machines, and the icon buttons then had no tooltip at all.
         if (Date.now() - lastTouchAt < 700) return;
-        if (window.matchMedia && window.matchMedia('(hover: none)').matches) return;
         const titled = e.target && e.target.closest ? e.target.closest(NATIVE_TITLE_SEL) : null;
         if (titled) promoteNativeTitle(titled);
         const target = e.target && e.target.closest ? e.target.closest('[data-tip]') : null;
