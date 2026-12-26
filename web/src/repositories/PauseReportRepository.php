@@ -237,22 +237,45 @@ class PauseReportRepository extends BaseRepository
         }
     }
 
+    /**
+     * @return list<array{agent_extension: string, agent_name: string}>
+     */
     public static function distinctAgents(): array
     {
-        try {
-            return static::db()->query(
-                "SELECT agent_extension, COALESCE(MAX(NULLIF(agent_name, '')), '') AS agent_name
-                 FROM (
-                     SELECT agent_extension, agent_name FROM cc_pause_logs WHERE agent_extension != ''
-                     UNION ALL
-                     SELECT agent_extension, agent_name FROM cc_agent_shifts WHERE agent_extension != ''
-                 ) a
-                 GROUP BY agent_extension
-                 ORDER BY agent_extension ASC"
-            )->fetchAll();
-        } catch (\PDOException $e) {
-            return static::db()->query("SELECT DISTINCT agent_extension, agent_name FROM cc_pause_logs WHERE agent_extension != '' ORDER BY agent_extension ASC")->fetchAll();
+        $byExt = [];
+        $rows = static::db()->query(
+            "SELECT agent_extension, COALESCE(MAX(NULLIF(agent_name, '')), '') AS agent_name
+             FROM cc_pause_logs
+             WHERE agent_extension != ''
+             GROUP BY agent_extension"
+        )->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($rows as $row) {
+            $ext = (string) $row['agent_extension'];
+            $byExt[$ext] = (string) ($row['agent_name'] ?? '');
         }
+        try {
+            $shiftRows = static::db()->query(
+                "SELECT agent_extension, COALESCE(MAX(NULLIF(agent_name, '')), '') AS agent_name
+                 FROM cc_agent_shifts
+                 WHERE agent_extension != ''
+                 GROUP BY agent_extension"
+            )->fetchAll(PDO::FETCH_ASSOC);
+            foreach ($shiftRows as $row) {
+                $ext = (string) $row['agent_extension'];
+                $name = (string) ($row['agent_name'] ?? '');
+                if (!isset($byExt[$ext]) || ($byExt[$ext] === '' && $name !== '')) {
+                    $byExt[$ext] = $name;
+                }
+            }
+        } catch (\PDOException $e) {
+            // Mid-upgrade before cc_agent_shifts migration.
+        }
+        ksort($byExt, SORT_STRING);
+        $out = [];
+        foreach ($byExt as $ext => $name) {
+            $out[] = ['agent_extension' => (string) $ext, 'agent_name' => $name];
+        }
+        return $out;
     }
 
     public static function distinctReasons(): array
