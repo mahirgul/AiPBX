@@ -56,7 +56,7 @@
                     </div>
                 </div>
             </div>
-            <div id="operator-incall-hint" class="op-hint op-hidden"><i class="fas fa-phone-volume"></i> <?php echo t('operator_panel.incall_hint'); ?></div>
+            <div id="operator-incall-hint" class="op-hint op-hidden"><i class="fas fa-phone-volume"></i> <?php echo t('operator_panel.incall_hint'); ?><span id="operator-incall-actions" class="op-actions op-incall-actions"></span></div>
             <div id="operator-favorites" class="op-favorites"></div>
         </div>
 

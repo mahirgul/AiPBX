@@ -237,6 +237,17 @@ connection by its id and never sees its host, user or password. Declare the scop
   manifest. Treat every parameter as untrusted input: check lengths and escape what you show.
   Label: `user_page.chat_action` in `lang/<code>.json`, then `label_i18n`, then `label`. Older cores
   ignore the key, so a plugin can declare it and still install on them.
+- **`user_page.call_action`** (AiPBX 1.87+): a button on calls in *Call Center → Operator* that opens the
+  plugin's user page with the call filled in, e.g. "Open ticket":
+  `"user_page": {"label": "Support", "call_action": {"label": "Open ticket", "icon": "fas fa-ticket-alt"}}`.
+  The button shows on the call in progress (the web phone's answered call) and on each recent call.
+  `plugin_actions.js` builds `/apps/<slug>?source=call&reference=call-<call id>&number=…&name=…&direction=in|out&queue=…&started_at=…&duration=…&call_id=…`:
+  `number` and `name` are the other party, `call_id` is the Asterisk unique id of a recent call
+  (the call in progress has none yet: its reference is `call-live-<start time in ms>`),
+  `started_at` is `YYYY-MM-DD HH:MM[:SS]`, `duration` (recent calls) is in seconds. Values that do
+  not look right are left out, the name is cut to 120 characters. Treat every parameter as
+  untrusted input: the caller chooses the name. Label: `user_page.call_action`, then `label_i18n`,
+  then `label`.
 - **Alerts in the bell** (AiPBX 1.50.8+): `NoticeService::raise($key, 'warn'|'fail', $title, $message, $link, $slug)`
   opens or updates one problem, `NoticeService::resolve($key)` ends it. Raise the same key on every pass
   while the problem lasts and resolve it when it is gone; the bell shows it to administrators until then,

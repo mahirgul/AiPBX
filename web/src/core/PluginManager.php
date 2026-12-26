@@ -1524,6 +1524,24 @@ final class PluginManager
     }
 
     /**
+     * Actions plugins add to calls on Call Center → Operator (AiPBX 1.87+), declared inside the user page
+     * hook: `"user_page": {"label": "Support", "call_action": {"label": "Open ticket", "icon": "fas fa-ticket-alt"}}`.
+     *
+     * A button on the call in progress (the web phone's call) and on each recent call opens the
+     * plugin's own user page (/apps/<slug>) with the call in the query string (number, name,
+     * direction, queue, started_at, duration, call_id, source=call, reference=call-<id>); the page's
+     * JavaScript (plugin_actions.js) builds that address, so no plugin code runs on the operator page
+     * and no address comes from the manifest. Label: `user_page.call_action` in the plugin's lang
+     * files, then `label_i18n`, then `label`.
+     *
+     * @return list<array{slug: string, label: string, icon: string, href: string}>
+     */
+    public static function callActions(array $user): array
+    {
+        return self::userPageActions($user, 'call_action', 'user_page.call_action', 'fas fa-share-square');
+    }
+
+    /**
      * The actions one kind of `user_page` sub-hook declares, for enabled plugins whose user page this
      * user may open (user/visible.php): a cut, control-character free label, a sanitized icon and
      * the plugin page as the only address.
