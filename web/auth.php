@@ -137,6 +137,11 @@ function establishUserSession(array $user, array $extra = []): void {
     }
 
     resetAuthRequestCache();
+
+    // Whatever the sign-in method (bootstrap_hooks.php: a call center agent's shift starts here).
+    if ($userId > 0) {
+        PortalHooks::emit('auth.session_established', ['user_id' => $userId]);
+    }
 }
 
 /**

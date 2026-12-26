@@ -101,7 +101,7 @@ $tile = function (string $label, string $value, string $sub, string $color = 'va
     <form class="u-d-flex u-gap-12 u-wrap u-ai-center u-bg-bg-input u-p-16-16 u-r-12 u-bd-1-solid-border-color" method="GET" autocomplete="off">
         <input type="hidden" name="tab" value="<?php echo h($tab); ?>">
         <select name="date_range" class="form-control form-control-sm u-w-auto" onchange="document.getElementById('qrCustom').style.display = this.value === 'custom' ? 'flex' : 'none'; if (this.value !== 'custom') this.form.submit();">
-            <?php foreach (['today', 'yesterday', 'week', 'month', 'custom'] as $r): ?>
+            <?php foreach (['today', 'yesterday', 'week', 'month', 'quarter', 'custom'] as $r): ?>
                 <option value="<?php echo $r; ?>" <?php echo $range === $r ? 'selected' : ''; ?>><?php echo t('cdr_reports.range_' . $r); ?></option>
             <?php endforeach; ?>
         </select>

@@ -45,6 +45,29 @@ nobody has returned yet — is a headline figure and a filter.
 The **queue log** page plays and downloads a call's recording with the same access rules as the call
 report.
 
+## Pause report and working time
+
+**Call Center → Pause Reports** shows the breaks for today, yesterday, the last 7, 30 or 90 days, or dates
+you choose (at most a year), and sets them against the agents' **working time**:
+
+- A **shift** starts when an agent signs in to the portal (any sign-in method) and ends when they sign
+  out. If the session runs out instead (the browser was closed, 60 minutes without activity) it ends
+  at the agent's last activity. Signing in again while a shift is open, on a second tab or device,
+  goes on with it. Shifts are kept for users assigned to an active queue, static or dynamic, and for
+  the Agent role.
+- **Time per reason** gives each break reason's count, total, average and share, and its share of the
+  working time. The agent table gives, per agent, the working time, the time on each reason (with its
+  share of the shift), the total on break, the share on break and the time available.
+- Shifts that cross midnight or the edges of the period count only the part inside it. Agents see
+  only their own figures. The export carries the same tables and the list of shifts.
+
+A colleague who stands in for an agent on holiday is added to the queue as a **dynamic** agent: she
+joins when she signs in to the portal (automatic queue login, *Call Center settings*), from the Agent
+Screen, with the queue login feature code or a phone key, and leaves when she signs out. Her calls,
+breaks and shifts are counted like anyone else's. A **static** agent stays in the queue while away and
+their phone keeps ringing if it is registered: make agents who go on holiday dynamic, or take them
+out of the queue for the time.
+
 ## PDF and Excel export
 
 Call reports, the Queue Report Centre, the queue log and pause reports have **PDF** and **Excel**
