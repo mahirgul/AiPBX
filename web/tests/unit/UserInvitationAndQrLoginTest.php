@@ -216,4 +216,36 @@ final class UserInvitationAndQrLoginTest extends TestCase
         $cnt->execute([$this->testUserId]);
         $this->assertSame(1, (int)$cnt->fetchColumn());
     }
+
+    public function testFirstLoginOnboardingQrSucceedsWhileMustResetPasswordIsSet(): void
+    {
+        $this->db->prepare('UPDATE sys_users SET must_reset_password = 1 WHERE id = ?')->execute([$this->testUserId]);
+
+        // Admin-issued onboarding QR (System Users -> Mobile QR) works on first login
+        // and cannot be inspected on the public /mobile-login page.
+        $adminQr = QrLoginService::generateQr($this->testUserId, 600, 'admin_qr');
+        $this->assertTrue($adminQr['success']);
+        $this->assertFalse(QrLoginService::inspectToken((string) $adminQr['qr_token'])['valid']);
+        $authAdmin = QrLoginService::authenticateMobile((string) $adminQr['qr_token'], 'Test-iPhone', '127.0.0.1');
+        $this->assertTrue($authAdmin['success'], $authAdmin['error'] ?? '');
+        $this->assertNotEmpty($authAdmin['response']['token'] ?? '');
+
+        // Invitation email QR/link also works while must_reset_password = 1.
+        $emailLink = QrLoginService::createEmailLink($this->testUserId);
+        $this->assertTrue($emailLink['success']);
+        parse_str((string) parse_url((string) $emailLink['url'], PHP_URL_QUERY), $q);
+        $authEmail = QrLoginService::authenticateMobile((string) ($q['token'] ?? ''), 'Test-iPhone', '127.0.0.1');
+        $this->assertTrue($authEmail['success'], $authEmail['error'] ?? '');
+
+        // Self-service screen QR and Google SSO code still enforce must_reset_password = 1.
+        $screenQr = QrLoginService::generateQr($this->testUserId, 600, 'screen');
+        $authScreen = QrLoginService::authenticateMobile((string) $screenQr['qr_token'], 'Test-iPhone', '127.0.0.1');
+        $this->assertFalse($authScreen['success']);
+        $this->assertSame(403, $authScreen['code'] ?? 0);
+
+        $googleCode = QrLoginService::createGoogleCode($this->testUserId);
+        $authGoogle = QrLoginService::authenticateMobile((string) $googleCode['token'], 'Test-iPhone', '127.0.0.1');
+        $this->assertFalse($authGoogle['success']);
+        $this->assertSame(403, $authGoogle['code'] ?? 0);
+    }
 }
