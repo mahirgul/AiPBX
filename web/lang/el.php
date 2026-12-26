@@ -4987,6 +4987,8 @@ return [
     'phones.result_mac_mismatch' => 'η MAC δεν ταιριάζει',
     'phones.result_not_found' => 'δεν υπάρχει το αρχείο',
     'phones.result_unassigned' => 'χωρίς εσωτερικό',
+    'phones.result_shared' => 'το αρχείο γλώσσας στάλθηκε',
+    'phones.result_bootstrap' => 'πρώτη επαφή: η διεύθυνση στάλθηκε',
     'phones.resync' => 'Επανάληψη παραμετροποίησης',
     'phones.resync_sent' => 'Το αίτημα επανάληψης παραμετροποίησης στάλθηκε στο τηλέφωνο.',
     'phones.saved' => 'Το τηλέφωνο %s αποθηκεύτηκε.',

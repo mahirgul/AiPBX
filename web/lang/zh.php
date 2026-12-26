@@ -4987,6 +4987,8 @@ return [
     'phones.result_mac_mismatch' => 'MAC 不匹配',
     'phones.result_not_found' => '无此文件',
     'phones.result_unassigned' => '无分机',
+    'phones.result_shared' => '已发送语言文件',
+    'phones.result_bootstrap' => '首次联系：已发送地址',
     'phones.resync' => '重新自动配置',
     'phones.resync_sent' => '已向话机发送重新自动配置请求。',
     'phones.saved' => '话机 %s 已保存。',

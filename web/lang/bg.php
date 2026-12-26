@@ -4987,6 +4987,8 @@ return [
     'phones.result_mac_mismatch' => 'MAC не съвпада',
     'phones.result_not_found' => 'няма такъв файл',
     'phones.result_unassigned' => 'няма вътрешен номер',
+    'phones.result_shared' => 'езиковият файл е изпратен',
+    'phones.result_bootstrap' => 'първи контакт: адресът е изпратен',
     'phones.resync' => 'Повторно провизиране',
     'phones.resync_sent' => 'Заявката за повторно провизиране е изпратена до телефона.',
     'phones.saved' => 'Телефонът %s е запазен.',

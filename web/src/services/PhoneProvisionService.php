@@ -593,6 +593,7 @@ class PhoneProvisionService
     public static function modelFromText(string $text): string
     {
         $norm = strtolower((string) preg_replace('/[^a-z0-9]/i', '', $text));
+        $norm = (string) preg_replace('/^(cp\d{4}[a-z]{0,3}3pcc)k9$/', '$1', $norm);
         if ($norm === '') {
             return '';
         }
@@ -607,7 +608,17 @@ class PhoneProvisionService
             $short = strtolower((string) preg_replace('/[^a-z0-9]/i', '', $shortKey));
             if ($norm === $keyNorm || $norm === $labelNorm || $norm === $short) {
                 $hits[] = $key;
+            } elseif ($m['vendor'] === 'cisco-mpp' && $norm === 'cp' . $short . '3pcc') {
+                // Cisco's part number as on the box: CP-8841-3PCC(-K9).
+                $hits[] = $key;
             }
+        }
+        if (count($hits) > 1) {
+            // A bare Cisco number (8861) is the same hardware under two firmwares: it keeps meaning
+            // the CallManager entry it always did; "MPP"/"3PCC" in the text picks Multiplatform.
+            $mpp = (bool) preg_match('/mpp|3pcc/', $norm);
+            $hits = array_values(array_filter($hits, static fn(string $k): bool
+                => (PhoneModels::vendorOf($k) === 'cisco-mpp') === $mpp));
         }
         return count($hits) === 1 ? $hits[0] : '';
     }
@@ -763,6 +774,21 @@ class PhoneProvisionService
                 return self::answer(404, 'not_found');
             }
 
+            // Vendor files without secrets (Cisco MPP language files): the same for every phone.
+            if ($token === null) {
+                foreach (PhoneTemplates::all() as $t) {
+                    $shared = $t->publicFile($file);
+                    if ($shared !== null) {
+                        $body = @file_get_contents($shared['path']);
+                        if (!is_string($body)) {
+                            break;
+                        }
+                        self::log(null, '', $file, 'shared', $ip, $ua);
+                        return ['status' => 200, 'body' => $body, 'type' => $shared['type'], 'result' => 'shared'];
+                    }
+                }
+            }
+
             if ($token !== null) {
                 $phone = preg_match('/^[0-9a-f]{40}$/D', $token) ? self::phoneBy('token', $token) : null;
                 if ($phone === null || !hash_equals((string) $phone['token'], $token)) {
@@ -793,6 +819,14 @@ class PhoneProvisionService
                 $mac = $mac ?: $t->macFromFile($file);
             }
             if ($mac === '') {
+                // A phone fresh from the box asking for its vendor's default file (Cisco MPP).
+                foreach (PhoneTemplates::all() as $t) {
+                    $boot = $t->bootstrapFor($file, $ua, self::baseUrl());
+                    if ($boot !== null) {
+                        self::log(null, '', $file, 'bootstrap', $ip, $ua);
+                        return ['status' => 200, 'body' => $boot, 'type' => $t->contentType(), 'result' => 'bootstrap'];
+                    }
+                }
                 self::log(null, '', $file, 'not_found', $ip, $ua);
                 return self::answer(404, 'not_found');
             }
@@ -878,6 +912,10 @@ class PhoneProvisionService
             'language' => $s['provision_language'],
             'voicemail' => self::VOICEMAIL_CODE,
             'pickup_prefix' => self::PICKUP_PREFIX,
+            // Where this phone fetches its files (Cisco MPP points its language files there) and
+            // what it last said it was (its firmware version, for the matching dictionary).
+            'provision_base' => self::baseUrl($phone),
+            'user_agent' => (string) ($phone['last_user_agent'] ?? ''),
             // Cisco CallManager-series phones only (CiscoCallManagerTemplate):
             // the model's own load first, else the single fallback field.
             'cisco_load' => PhoneFirmwareService::loadForPhoneFile($phone),
@@ -1125,11 +1163,21 @@ class PhoneProvisionService
     /** Phone web admin password: 16 characters without look-alikes. */
     private static function newPassword(): string
     {
-        $chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
-        $out = '';
-        for ($i = 0; $i < 16; $i++) {
-            $out .= $chars[random_int(0, strlen($chars) - 1)];
+        // Upper case, lower case and a digit, always: some phones (Cisco MPP) refuse an admin
+        // password with fewer than three kinds of characters.
+        $sets = ['ABCDEFGHJKLMNPQRSTUVWXYZ', 'abcdefghijkmnpqrstuvwxyz', '23456789'];
+        $all = implode('', $sets);
+        $chars = [];
+        foreach ($sets as $set) {
+            $chars[] = $set[random_int(0, strlen($set) - 1)];
         }
-        return $out;
+        while (count($chars) < 16) {
+            $chars[] = $all[random_int(0, strlen($all) - 1)];
+        }
+        for ($i = count($chars) - 1; $i > 0; $i--) {
+            $j = random_int(0, $i);
+            [$chars[$i], $chars[$j]] = [$chars[$j], $chars[$i]];
+        }
+        return implode('', $chars);
     }
 }

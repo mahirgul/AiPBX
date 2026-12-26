@@ -61,6 +61,40 @@ abstract class PhoneTemplate
         return '';
     }
 
+    /**
+     * A file without secrets that every phone of this vendor may download from /provision/
+     * (Cisco MPP: Cisco's language files), as ['path' => absolute path, 'type' => content type],
+     * or null. The implementation must confine the name to its own folder and never return a
+     * script or anything outside that folder.
+     *
+     * @return array{path: string, type: string}|null
+     */
+    public function publicFile(string $file): ?array
+    {
+        return null;
+    }
+
+    /**
+     * The answer to a phone that asks for a vendor-default file name before it knows its own
+     * (Cisco MPP out of the box), told apart by its User-Agent; null when not one. The answer
+     * must hold no secrets: it only points the phone at its per-phone file.
+     */
+    public function bootstrapFor(string $file, string $userAgent, string $baseUrl): ?string
+    {
+        return null;
+    }
+
+    /**
+     * Files without secrets written into the TFTP/FTP folder for phones that ask by a vendor
+     * default name before they know their own (name => content).
+     *
+     * @return array<string, string>
+     */
+    public function staticExportFiles(string $baseUrl): array
+    {
+        return [];
+    }
+
     /** Can this vendor's file take "name = value" settings from the Phones page? */
     public function supportsExtraSettings(): bool
     {
