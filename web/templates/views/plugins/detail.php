@@ -43,6 +43,9 @@ if ($custom_view_path !== null && is_file($custom_view_path)) {
     }
 }
 $showGenericSettings = !empty($schema) && !$pluginHideSettingsTab;
+// show_when: which fields depend on others, and which are shown for the saved values.
+$settingsConditions = $showGenericSettings && is_array($schema) ? PluginSettingsVisibility::conditions($schema) : [];
+$settingsShown = $settingsConditions !== [] ? PluginSettingsVisibility::visibleKeys($schema, is_array($settings ?? null) ? $settings : []) : [];
 if ($pluginTabs !== []) {
     if ($showGenericSettings) {
         $pluginTabs = ['plugin-settings' => ['label' => $pluginSettingsLabel, 'icon' => 'fa-cog']] + $pluginTabs;
@@ -241,7 +244,7 @@ $isolationHtml = ob_get_clean();
 
     <?php if ($showGenericSettings): ?>
         <?php if ($pluginTabs !== []): ?><section id="plugin-settings" class="u-pt-16"><?php endif; ?>
-        <form method="POST"<?= $pluginTabs === [] ? ' class="u-p-20"' : '' ?>>
+        <form method="POST"<?= $pluginTabs === [] ? ' class="u-p-20"' : '' ?><?= $settingsConditions !== [] ? ' data-plugin-settings-form' : '' ?>>
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
             <input type="hidden" name="save_plugin_settings" value="1">
 
@@ -257,7 +260,16 @@ $isolationHtml = ob_get_clean();
                     $curVal = (string)($settings[$fKey] ?? ($field['default'] ?? ''));
                     $maskedVal = (string)($masked_settings[$fKey] ?? '');
                     ?>
-                    <div class="form-group">
+                    <?php
+                    $fCondition = $settingsConditions[$fKey] ?? null;
+                    $fAttrs = '';
+                    if ($fCondition !== null) {
+                        $fAttrs = ' data-setting-key="' . htmlspecialchars($fKey, ENT_QUOTES) . '"'
+                            . ' data-show-when="' . htmlspecialchars((string) json_encode($fCondition, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE), ENT_QUOTES) . '"'
+                            . (($settingsShown[$fKey] ?? true) ? '' : ' hidden');
+                    }
+                    ?>
+                    <div class="form-group"<?= $fAttrs ?>>
                         <label class="form-label u-fw-600">
                             <?php echo htmlspecialchars($fLabel); ?>
                             <?php if ($isSecret && $maskedVal !== ''): ?>
@@ -356,4 +368,7 @@ $isolationHtml = ob_get_clean();
 
 <?php if ($pluginTabs !== []): ?>
     <script src="<?php echo asset('/assets/js/plugin-settings-tabs.js'); ?>" defer></script>
+<?php endif; ?>
+<?php if ($settingsConditions !== []): ?>
+    <script src="<?php echo asset('/assets/js/plugin-settings-show-when.js'); ?>" defer></script>
 <?php endif; ?>
