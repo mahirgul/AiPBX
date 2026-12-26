@@ -34,6 +34,17 @@ final class PluginArchiveInstaller
                 $icons[] = $hooks[$hookKey]['icon'];
             }
         }
+        // Optional keys inside user_page (AiPBX 1.87+): buttons on chat messages and calls, a card on
+        // Call Center -> Operator. Each must be an object, and its icon is checked like the others.
+        foreach (['chat_message_action', 'call_action', 'operator_summary'] as $subKey) {
+            $sub = is_array($hooks['user_page'] ?? null) ? ($hooks['user_page'][$subKey] ?? null) : null;
+            if ($sub !== null && !is_array($sub)) {
+                return false;
+            }
+            if (is_array($sub) && array_key_exists('icon', $sub) && $sub['icon'] !== null && $sub['icon'] !== '') {
+                $icons[] = $sub['icon'];
+            }
+        }
         foreach ($icons as $icon) {
             if (!is_string($icon)) {
                 return false;
