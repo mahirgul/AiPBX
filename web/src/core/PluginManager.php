@@ -1381,6 +1381,98 @@ final class PluginManager
         return $dir;
     }
 
+    /** A reference a plugin hands back for "open this item" (/apps/<slug>?focus=<ref>). */
+    public const FOCUS_REF_PATTERN = '/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/D';
+
+    /**
+     * Summary cards plugins show on Call Center → Operator (AiPBX 1.87+), declared inside the user
+     * page hook: `"user_page": {"operator_summary": {"label": "Open tickets", "icon": "fas fa-ticket-alt"}}`
+     * plus `user/summary.php`, which returns fn(string $slug, array $settings, array $user): array
+     * ['count' => int, 'items' => [['title' => …, 'subtitle' => …, 'badge' => …, 'focus' => ref]]].
+     *
+     * The page fetches /apps/<slug>?summary=1 (signed in, same checks as the user page) and draws the
+     * card with core JavaScript and textContent; every link is /apps/<slug> or /apps/<slug>?focus=<ref>,
+     * built here, never an address from the plugin. Label: `user_page.operator_summary` in the
+     * plugin's lang files, then `label_i18n`, then `label`.
+     *
+     * @return list<array{slug: string, label: string, icon: string, href: string, url: string}>
+     */
+    public static function operatorSummaryCards(array $user): array
+    {
+        $lang = function_exists('getUserLanguage') ? getUserLanguage() : 'en';
+        $cards = [];
+        foreach (self::allPlugins() as $p) {
+            $slug = (string) ($p['slug'] ?? '');
+            $page = $p['hooks']['user_page'] ?? null;
+            $hook = is_array($page) ? ($page['operator_summary'] ?? null) : null;
+            if (!$p['enabled'] || !is_array($hook) || preg_match('/^[a-z0-9][a-z0-9-]{1,48}$/D', $slug) !== 1) {
+                continue;
+            }
+            $dir = self::userPageDir($slug, $user);
+            if ($dir === null || !is_file($dir . '/user/summary.php')) {
+                continue;
+            }
+            $label = self::localizeText(
+                $slug,
+                'user_page.operator_summary',
+                is_array($hook['label_i18n'] ?? null) ? $hook['label_i18n'] : null,
+                is_string($hook['label'] ?? null) ? $hook['label'] : (string) $p['name'],
+                $lang
+            );
+            $label = trim((string) preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $label));
+            $cards[] = [
+                'slug'  => $slug,
+                'label' => mb_substr($label !== '' ? $label : (string) $p['name'], 0, 60),
+                'icon'  => self::sanitizeIcon(is_string($hook['icon'] ?? null) ? $hook['icon'] : '', 'fas fa-list-ul'),
+                'href'  => '/apps/' . $slug,
+                'url'   => '/apps/' . $slug . '?summary=1',
+            ];
+        }
+        return $cards;
+    }
+
+    /**
+     * The summary of one plugin for this user, cleaned for the page: at most 10 items, short plain
+     * strings, links built from the plugin's slug and a checked reference. Null when the plugin has
+     * no summary for this user.
+     *
+     * @return array{count: int, items: list<array{title: string, subtitle: string, badge: string, href: string}>}|null
+     */
+    public static function operatorSummary(string $slug, array $user): ?array
+    {
+        $p = self::getPlugin($slug);
+        $page = is_array($p) ? ($p['hooks']['user_page'] ?? null) : null;
+        if (!is_array($page) || !is_array($page['operator_summary'] ?? null)) {
+            return null;
+        }
+        $dir = self::userPageDir($slug, $user);
+        if ($dir === null || !is_file($dir . '/user/summary.php')) {
+            return null;
+        }
+        $fn = require $dir . '/user/summary.php';
+        $raw = is_callable($fn) ? $fn($slug, self::getAllSettings($slug, false), $user) : null;
+        if (!is_array($raw)) {
+            return null;
+        }
+        $text = static function (mixed $v, int $max): string {
+            $v = is_scalar($v) ? (string) $v : '';
+            return mb_substr(trim((string) preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $v)), 0, $max);
+        };
+        $items = [];
+        $rawItems = array_values(array_filter(is_array($raw['items'] ?? null) ? $raw['items'] : [], 'is_array'));
+        foreach (array_slice($rawItems, 0, 10) as $it) {
+            $ref = is_scalar($it['focus'] ?? null) ? (string) $it['focus'] : '';
+            $items[] = [
+                'title'    => $text($it['title'] ?? '', 120),
+                'subtitle' => $text($it['subtitle'] ?? '', 120),
+                'badge'    => $text($it['badge'] ?? '', 40),
+                'href'     => '/apps/' . $slug . (preg_match(self::FOCUS_REF_PATTERN, $ref) === 1 ? '?focus=' . rawurlencode($ref) : ''),
+            ];
+        }
+        $count = is_numeric($raw['count'] ?? null) ? max(0, min(1000000, (int) $raw['count'])) : count($items);
+        return ['count' => max($count, count($items)), 'items' => $items];
+    }
+
     /** Sidebar items of the plugins' user pages this user may open, filtered by menu group ('apps' or 'call_center'). */
     public static function userSidebarItems(array $user, string $group = 'apps'): array
     {

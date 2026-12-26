@@ -26,9 +26,17 @@ class CcAgentController extends BaseController
             . self::pluginActionsJs('CHAT_MESSAGE_ACTIONS', static fn (): array => PluginManager::chatMessageActions((array) $user))
             . '</script><script src="' . asset('/assets/js/plugin_actions.js') . '"></script>'
             . '<script src="' . asset('/assets/js/card_grid_layout.js') . '"></script>'
-            . '<script src="' . asset('/assets/js/agent_ui.js') . '"></script>';
+            . '<script src="' . asset('/assets/js/agent_ui.js') . '"></script>'
+            . '<script src="' . asset('/assets/js/plugin_summary_cards.js') . '"></script>';
 
-        static::renderPage('cc_agent/index', [], $page);
+        try {
+            // Plugins' summary cards (PluginManager::operatorSummaryCards()); a broken plugin never takes the page down.
+            $pluginCards = PluginManager::operatorSummaryCards((array) $user);
+        } catch (\Throwable $e) {
+            error_log('operator summary cards: ' . $e->getMessage());
+            $pluginCards = [];
+        }
+        static::renderPage('cc_agent/index', ['plugin_cards' => $pluginCards], $page);
     }
 
     /** ` window.<name> = [...];` with plugin actions for the page's scripts; a broken plugin never takes the page down. */
