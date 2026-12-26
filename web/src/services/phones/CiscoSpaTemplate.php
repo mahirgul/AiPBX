@@ -103,6 +103,10 @@ final class CiscoSpaTemplate extends CiscoFlatProfileTemplate
             'Resync_On_Reset' => 'Yes',
             // Until its own file arrives (it sets 3600): an unknown phone keeps asking while it waits.
             'Resync_Periodic' => '60',
+            // A failed fetch (404 while the phone waits to be assigned) is retried after this delay,
+            // not after Resync_Periodic: the factory value is 3600, an hour before an assigned phone
+            // got its file.
+            'Resync_Error_Retry_Delay' => '60',
         ];
         return self::document($p, 'AiPBX: where this phone finds its configuration. No settings, no passwords.');
     }
@@ -126,6 +130,8 @@ final class CiscoSpaTemplate extends CiscoFlatProfileTemplate
             'Provision_Enable' => 'Yes',
             'Resync_On_Reset' => 'Yes',
             'Resync_Periodic' => '3600',
+            // Back to the factory value after the bootstrap's 60.
+            'Resync_Error_Retry_Delay' => '3600',
             'Resync_From_SIP' => 'Yes',
             'Line_Enable_1_' => 'Yes',
             'Display_Name_1_' => self::xml($ctx['display_name']),

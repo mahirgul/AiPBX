@@ -319,7 +319,9 @@ final class CiscoSpaTest extends TestCase
         // HTTP even though the portal is HTTPS: SPA firmware trusts no public certificate authority.
         $this->assertSame('http://pbx.test.example/provision/spa$MA.xml', $p['Profile_Rule']);
         $this->assertSame($p['Profile_Rule'], $p['Profile_Rule_B']);
-        $this->assertSame(['Provision_Enable', 'Profile_Rule', 'Profile_Rule_B', 'Resync_On_Reset', 'Resync_Periodic'], array_keys($p));
+        // Assigned after this first contact: fetched again within a minute, not an hour.
+        $this->assertSame('60', $p['Resync_Error_Retry_Delay']);
+        $this->assertSame(['Provision_Enable', 'Profile_Rule', 'Profile_Rule_B', 'Resync_On_Reset', 'Resync_Periodic', 'Resync_Error_Retry_Delay'], array_keys($p));
         $this->assertStringNotContainsString(self::$sipPassword, $boot['body']);
         $this->assertSame('bootstrap', PhoneProvisionService::handleRequest(null, 'spa525G2.cfg', '192.0.2.10', 'Cisco/SPA525G2-7.6.2c (0022905bd7e6)')['result']);
         $this->assertSame('bootstrap', PhoneProvisionService::handleRequest(null, 'spa303.cfg', '192.0.2.10', 'Cisco/SPA303-7.6.2 (0022905bd7e6)')['result']);
@@ -341,6 +343,7 @@ final class CiscoSpaTest extends TestCase
         $this->assertSame(self::EXT, $p['User_ID_1_']);
         $this->assertSame('3600', $p['Resync_Periodic']);
         $this->assertSame('Yes', $p['Resync_From_SIP']);
+        $this->assertSame('3600', $p['Resync_Error_Retry_Delay']);
         $this->assertArrayNotHasKey('Profile_Rule', $p, 'the rule that brought the phone here stays');
     }
 

@@ -419,7 +419,7 @@ final class CiscoMppTest extends TestCase
         $this->assertCount(17, $files);
         $p = $this->parse($files['8841-3PCC.xml']);
         $this->assertSame('https://pbx.test.example/provision/mpp$MA.xml', $p['Profile_Rule']);
-        $this->assertSame(['Provision_Enable', 'Profile_Rule', 'Profile_Rule_B', 'Resync_On_Reset', 'Resync_Periodic'], array_keys($p));
+        $this->assertSame(['Provision_Enable', 'Profile_Rule', 'Profile_Rule_B', 'Resync_On_Reset', 'Resync_Periodic', 'Resync_Error_Retry_Delay'], array_keys($p));
 
         $this->setSetting('provision_tftp_export', '1');
         resetSystemSettingsCache();
