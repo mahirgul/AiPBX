@@ -31,6 +31,8 @@ OUI: dict[str, tuple[str, ...]] = {
 #: page) is in the portal's list even though its prefixes are not in OUI above —
 #: Cisco's prefixes cover routers and switches too, so a MAC cannot tell a 7962
 #: from a Catalyst, and the discovery sources would fill the list with the rack.
+#: 'cisco-mpp' (Multiplatform firmware) is the same: recognised by its file
+#: name and User-Agent when it asks for its configuration, never by its MAC.
 VENDORS: dict[str, str] = {
     "yealink": "Yealink",
     "grandstream": "Grandstream",
@@ -38,6 +40,7 @@ VENDORS: dict[str, str] = {
     "snom": "Snom",
     "cisco": "Cisco SPA",
     "cisco-cm": "Cisco (CallManager)",
+    "cisco-mpp": "Cisco MPP (3PCC)",
     "poly": "Poly",
     "nec": "NEC",
     "gigaset": "Gigaset",
