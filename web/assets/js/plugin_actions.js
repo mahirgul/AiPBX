@@ -2,8 +2,9 @@
  * Plugin actions on core pages: small buttons that open a plugin's own user page (/apps/<slug>)
  * with some data in the query string, e.g. "Open ticket" on a chat message.
  *
- * Shared by the chat page (chat_render.js) and the operator panel's mini chat (operator_panel.js).
- * The list of actions comes from the server (PluginManager::chatMessageActions()); this file keeps
+ * Shared by the chat page (chat_render.js) and the operator panel (operator_panel.js: mini chat and
+ * call in progress; agent_ui.js: recent calls). The lists of actions come from the server
+ * (PluginManager::chatMessageActions(), PluginManager::callActions()); this file keeps
  * only entries whose address is exactly /apps/<slug>, escapes label and icon, and builds the
  * address with URLSearchParams. No plugin code runs on these pages, and the data only ever goes
  * into a URL, never into HTML.
@@ -120,6 +121,63 @@
         }
     }
 
+    // ------------------------------------------------------------ call actions
+
+    const NUMBER_RE = /^[0-9A-Za-z+*#._@:-]{1,64}$/;
+    const CALL_ID_RE = /^[A-Za-z0-9._:-]{1,64}$/;
+    const DATETIME_RE = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/;
+
+    function callActions() {
+        return list(window.CALL_ACTIONS);
+    }
+
+    /** Buttons for one call (itemId: the call's row id, or 'live' for the call in progress). */
+    function callButtons(call, className, itemId) {
+        if (!call || !NUMBER_RE.test(String(call.number || '').trim())) return '';
+        return buttonsHtml(callActions(), className, itemId, 'fas fa-share-square');
+    }
+
+    /**
+     * /apps/<slug>?source=call&reference=call-<id>&number=…&name=…&direction=in|out&queue=…&started_at=…&duration=…&call_id=…
+     * number/name are the other party; values that do not look right are left out.
+     */
+    function callUrl(action, call) {
+        const number = String(call.number || '').trim();
+        const callId = String(call.call_id || '').trim();
+        const liveId = String(call.live_id || '').replace(/[^0-9]/g, '').slice(0, 16);
+        const startedAt = String(call.started_at || '').trim();
+        const duration = Number(call.duration);
+        let reference = '';
+        if (CALL_ID_RE.test(callId)) reference = 'call-' + callId;
+        else if (liveId !== '') reference = 'call-live-' + liveId;
+        return buildUrl(action.href, {
+            source: 'call',
+            reference: reference,
+            number: NUMBER_RE.test(number) ? number : '',
+            name: oneLine(call.name, 120),
+            direction: call.direction === 'out' ? 'out' : (call.direction === 'in' ? 'in' : ''),
+            queue: oneLine(call.queue, 80),
+            started_at: DATETIME_RE.test(startedAt) ? startedAt : '',
+            duration: Number.isInteger(duration) && duration >= 0 && duration <= 86400 ? String(duration) : '',
+            call_id: CALL_ID_RE.test(callId) ? callId : '',
+        }, '');
+    }
+
+    /** The address for a clicked call action button, or '' when the button or call is not valid. */
+    function callActionTarget(btn, call) {
+        const action = callActions()[Number(btn && btn.getAttribute ? btn.getAttribute('data-plugin-action') : NaN)];
+        if (!action || !call || !NUMBER_RE.test(String(call.number || '').trim())) return '';
+        return callUrl(action, call);
+    }
+
+    /** Local "YYYY-MM-DD HH:MM" for a time in milliseconds (the web phone's call start). */
+    function localDateTime(ms) {
+        const d = new Date(Number(ms));
+        if (!Number.isFinite(d.getTime())) return '';
+        const p = n => String(n).padStart(2, '0');
+        return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+    }
+
     window.PluginActions = {
         list: list,
         buttonsHtml: buttonsHtml,
@@ -131,5 +189,10 @@
         chatMessageUrl: chatMessageUrl,
         chatActionTarget: chatActionTarget,
         navigate: navigate,
+        callActions: callActions,
+        callButtons: callButtons,
+        callUrl: callUrl,
+        callActionTarget: callActionTarget,
+        localDateTime: localDateTime,
     };
 })();

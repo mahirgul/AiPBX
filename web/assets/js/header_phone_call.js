@@ -292,6 +292,23 @@ function headerPhoneCanTransfer() {
 }
 window.headerPhoneCanTransfer = headerPhoneCanTransfer;
 
+// For other pages (the operator panel's call actions): the answered call in progress, or null.
+// number/name are the other party as the web phone sees it; queue is the X-AiPBX-Queue header.
+function headerPhoneCurrentCall() {
+    const s = headerJsSipSession;
+    if (!s || s.isEnded() || typeof s.isEstablished !== "function" || !s.isEstablished()) return null;
+    const rid = s.remote_identity || null;
+    const incoming = s.direction === "incoming";
+    return {
+        number: rid && rid.uri ? String(rid.uri.user || "") : "",
+        name: rid ? String(rid.display_name || "") : "",
+        direction: incoming ? "in" : "out",
+        queue: incoming ? String(window.headerIncomingQueue || "") : "",
+        connectedAt: typeof headerCallConnectedAt === "number" ? headerCallConnectedAt : null,
+    };
+}
+window.headerPhoneCurrentCall = headerPhoneCurrentCall;
+
 function headerPhoneCallStateChanged() {
     document.dispatchEvent(new CustomEvent("phone:callstate", { detail: { canTransfer: headerPhoneCanTransfer() } }));
 }

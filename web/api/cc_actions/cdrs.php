@@ -2,6 +2,48 @@
 // The agent's call history (my_cdrs) and recent contacts (recent_contacts)
 if (!defined('CC_DISPATCH_ACTIVE')) { http_response_code(403); exit; }
 
+/**
+ * The other party of each call, for the operator panel's call actions (PluginManager::callActions()):
+ * `peer` (the caller, or the dialled number when this extension called), `peer_name` (the user of that
+ * extension or the phone book name), `direction` (in / out) and `queue_title` (only for a real queue).
+ *
+ * @param list<array<string, mixed>> $cdrs rows of the cdrs view (caller_num, agent_extension, queue_name)
+ * @return list<array<string, mixed>>
+ */
+function ccCdrCallParties(PDO $db, array $cdrs, string $userExt): array
+{
+    if ($cdrs === []) {
+        return $cdrs;
+    }
+    $extNames = [];
+    foreach ($db->query("SELECT extension, full_name FROM sys_users WHERE extension IS NOT NULL AND extension != '' AND is_active = 1")->fetchAll(PDO::FETCH_ASSOC) as $u) {
+        $extNames[(string) $u['extension']] = (string) ($u['full_name'] ?? '');
+    }
+    $queueTitles = [];
+    foreach ($db->query('SELECT queue_name, title FROM pbx_queues')->fetchAll(PDO::FETCH_ASSOC) as $q) {
+        $queueTitles[(string) $q['queue_name']] = (string) ($q['title'] ?: $q['queue_name']);
+    }
+    $external = [];
+    foreach ($cdrs as &$c) {
+        $caller = trim((string) ($c['caller_num'] ?? ''));
+        $out = $userExt !== '' && $caller === $userExt;
+        $c['direction'] = $out ? 'out' : 'in';
+        $c['peer'] = $out ? trim((string) ($c['agent_extension'] ?? '')) : $caller;
+        $c['queue_title'] = $queueTitles[(string) ($c['queue_name'] ?? '')] ?? '';
+        if ($c['peer'] !== '' && !isset($extNames[$c['peer']])) {
+            $external[] = $c['peer'];
+        }
+    }
+    unset($c);
+    $pbNames = $external !== [] && class_exists('PhonebookService') ? PhonebookService::namesFor(array_values(array_unique($external))) : [];
+    foreach ($cdrs as &$c) {
+        $peer = $c['peer'];
+        $c['peer_name'] = mb_substr(trim((string) ($extNames[$peer] ?? $pbNames[$peer] ?? '')), 0, 120);
+    }
+    unset($c);
+    return $cdrs;
+}
+
 /** @param array<string, mixed> $user */
 function ccHandleCdrAction(string $action, PDO $db, array $user, string $user_ext): never
 {
@@ -46,7 +88,7 @@ function ccHandleCdrAction(string $action, PDO $db, array $user, string $user_ex
             $total_pages = max(1, (int) ceil($total / $per_page));
             $page = min($page, $total_pages);
             $offset = ($page - 1) * $per_page;
-            $stmt = $db->prepare("SELECT id, call_id, start_time, caller_num, agent_extension, agent_name, duration, billsec, status, recording_path FROM cdrs ORDER BY start_time DESC LIMIT {$per_page} OFFSET {$offset}");
+            $stmt = $db->prepare("SELECT id, call_id, start_time, caller_num, agent_extension, agent_name, queue_name, duration, billsec, status, recording_path FROM cdrs ORDER BY start_time DESC LIMIT {$per_page} OFFSET {$offset}");
             $stmt->execute();
         } elseif ($user_ext === '') {
             echo json_encode([
@@ -67,7 +109,7 @@ function ccHandleCdrAction(string $action, PDO $db, array $user, string $user_ex
             $total_pages = max(1, (int) ceil($total / $per_page));
             $page = min($page, $total_pages);
             $offset = ($page - 1) * $per_page;
-            $stmt = $db->prepare("SELECT id, call_id, start_time, caller_num, agent_extension, agent_name, duration, billsec, status, recording_path FROM cdrs WHERE (agent_extension = ? OR caller_num = ?) ORDER BY start_time DESC LIMIT {$per_page} OFFSET {$offset}");
+            $stmt = $db->prepare("SELECT id, call_id, start_time, caller_num, agent_extension, agent_name, queue_name, duration, billsec, status, recording_path FROM cdrs WHERE (agent_extension = ? OR caller_num = ?) ORDER BY start_time DESC LIMIT {$per_page} OFFSET {$offset}");
             $stmt->execute([$user_ext, $user_ext]);
         }
         $cdrs = $stmt->fetchAll();
@@ -97,6 +139,7 @@ function ccHandleCdrAction(string $action, PDO $db, array $user, string $user_ex
             }
         }
         unset($c);
+        $cdrs = ccCdrCallParties($db, $cdrs, $user_ext);
 
         echo json_encode([
             'success' => true,
