@@ -136,6 +136,13 @@ final class DayNightAndPinRouteTest extends TestCase
         $this->assertTrue(syncGeneralDialplan());
         $genConf = (string) file_get_contents(ASTERISK_PBX_DIR . '/extensions_general.conf');
         $this->assertStringContainsString("include => app-tc-toggle-{$tcId}", $genConf);
+
+        // The included context holds only the hint: nothing an extension can dial switches
+        // day/night past the feature code's role gate.
+        $this->assertMatchesRegularExpression("/\\[app-tc-toggle-{$tcId}\\]\\nexten => TC{$tcId},hint,Custom:TC{$tcId}\\n\\n\\[app-tc-toggle-run-{$tcId}\\]\\nexten => s,1,/", $tcConf);
+        $this->assertStringNotContainsString("include => app-tc-toggle-run-", $genConf);
+        $this->assertStringContainsString("app-tc-toggle-run-\${TC_ID},s,1", $fcConf);
+        $this->assertStringNotContainsString("app-tc-toggle-\${TC_ID},s,1", $fcConf);
     }
 
     public function testInvalidOverrideModeThrowsException(): void
