@@ -51,6 +51,7 @@ Administrator documentation for AiPBX on Ubuntu Server 26.04 LTS or later on amd
 | ☎️ [Desk phones](phones.md) | Provisioning Yealink, Grandstream, Fanvil, Snom, Gigaset, Cisco SPA and Poly phones over HTTPS, CSV import, waiting phones, phones found on the network, key layouts (BLF, speed dial, park), re-provision, regions, SIP over TLS on port 443 |
 | 📒 [Phonebook](phonebook.md) | Shared company contacts, VIP queue priority, LDAP phonebook, Active Directory and OpenLDAP contacts |
 | 🔵 [Cisco 7841 / 7900 / 8800](cisco-callmanager.md) | Enterprise CallManager firmware, model-specific TFTP configuration and the usecallmanager.nz Asterisk patch |
+| 🔵 [Cisco Multiplatform (MPP / 3PCC)](cisco-mpp.md) | 6800, 7800 and 8800 series with Cisco's firmware for third-party SIP: zero touch, keys, daylight saving, display languages |
 | 🖧 [Network settings](network-settings.md) | The server's network cards, and moving every address after an IP change in one step |
 | 🔐 [VPN server, client and Tailscale](vpn.md) | WireGuard, OpenVPN or Tailscale: let phones and laptops reach the PBX through a tunnel (including Yealink OpenVPN `.tar` packages with `vpn.cnf` + keys), and connect the PBX to another network by uploading a profile |
 | 🛡️ [Reverse proxy setup](reverse-proxy.md) | Deploying behind Nginx, Caddy, Traefik, HAProxy, Apache; WebRTC WebSocket proxying, trusted proxies, and SIP/RTP bypass |
