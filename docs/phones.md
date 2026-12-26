@@ -103,14 +103,18 @@ is the phone's:
 | Grandstream | `cfg<mac>.xml` (or `cfg<mac>`) | `cfg.xml` |
 | Fanvil | `<mac>.cfg` | `f0<model>.cfg` |
 | Snom | `snom<model>-<MAC>.htm` (plug and play) or `snom-<mac>.xml` (setting URL) | `snom<model>.htm` |
-| Cisco SPA | `spa<mac>.xml` | `spa<model>.cfg` |
+| Cisco SPA | `spa<mac>.xml` | `spa<model>.cfg` (e.g. `spa514G.cfg`), a bootstrap without secrets (also in the TFTP folder) |
 | Cisco MPP (3PCC) | `mpp<mac>.xml` (also asked as `Cisco/CP-<model>-3PCC/<mac>.cfg`) | `<model>-3PCC.xml`, a bootstrap without secrets (also in the TFTP folder); language files from the Locales folder |
 | Poly | `<mac>.cfg` (master file, names the next one) and `phone<mac>.cfg` (settings) | `000000000000.cfg` |
 | Cisco 79xx/88xx | `SEP<MAC>.cnf.xml` | `SIPDefault.cnf.xml`, `Softkeys.xml`, `DialTemplate.xml` |
 | NEC | `dt-<mac>.cfg` (master), `dt-<mac>-phone.cfg`, `dt-<mac>-local.cfg` | `dt-000000000000.cfg`, `dt-sip.cfg` |
 
-Cisco SPA phones only ask for a MAC-based name when their Profile Rule says so, so zero touch
-(below) needs the Profile Rule set once.
+A Cisco SPA fresh from the box asks for `spa<model>.cfg` (its factory Profile Rule is
+`/spa$PSN.cfg`) and gets a bootstrap that points its Profile Rule at `spa$MA.xml`, its own file.
+SPA firmware trusts no public certificate authority, so it fetches over HTTP: turn on **Allow legacy HTTP provisioning**
+and give it the full URL in DHCP **option 160** (or 66), e.g. `http://pbx.example.com/provision/spa514G.cfg`
+(the model name in the URL does not matter, every SPA gets the same answer). With option 66 = the PBX
+address and *Export to the TFTP folder* on, the same bootstrap is in the TFTP folder for each model.
 
 **Zero touch (DHCP option 66).** Fill **Allowed networks** in *Provisioning → Regions* with your
 phone networks (e.g. `192.168.10.0/24`) and hand out `https://<portal>/provision/` (or the
@@ -279,6 +283,8 @@ Limits in this first version:
     `Language_Selection`; without the files the phone gets English and its file says why in a comment.
     The files are served from `/provision/` without a token, like the Multiplatform ones, and only names
     of this form are.
+  - *Provisioning:* the file keeps the phone asking for it every hour and on the PBX's NOTIFY; the
+    Profile Rule stays the one that brought the phone (the copied URL, or the bootstrap above).
 - **Poly:** keys use line key reassignment; BLF keys watch the number, speed dial and park keys
   are *automata* entries of the same list (they dial without a lamp). Expansion module keys follow
   the phone's own keys.

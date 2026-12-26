@@ -308,4 +308,59 @@ final class CiscoSpaTest extends TestCase
         $this->assertStringNotContainsString((string) $phone['admin_password'], $body);
         $this->assertSame('••••••••', $this->parse($body)['Password_1_']);
     }
+
+    public function testFreshSpaFromDhcpGetsTheBootstrapAndThenItsOwnFile(): void
+    {
+        // Factory Profile Rule /spa$PSN.cfg, server from DHCP option 66/160.
+        $boot = PhoneProvisionService::handleRequest(null, 'spa514G.cfg', '192.0.2.10', self::UA_514);
+        $this->assertSame(200, $boot['status']);
+        $this->assertSame('bootstrap', $boot['result']);
+        $p = $this->parse($boot['body']);
+        // HTTP even though the portal is HTTPS: SPA firmware trusts no public certificate authority.
+        $this->assertSame('http://pbx.test.example/provision/spa$MA.xml', $p['Profile_Rule']);
+        $this->assertSame($p['Profile_Rule'], $p['Profile_Rule_B']);
+        $this->assertSame(['Provision_Enable', 'Profile_Rule', 'Profile_Rule_B', 'Resync_On_Reset', 'Resync_Periodic'], array_keys($p));
+        $this->assertStringNotContainsString(self::$sipPassword, $boot['body']);
+        $this->assertSame('bootstrap', PhoneProvisionService::handleRequest(null, 'spa525G2.cfg', '192.0.2.10', 'Cisco/SPA525G2-7.6.2c (0022905bd7e6)')['result']);
+        $this->assertSame('bootstrap', PhoneProvisionService::handleRequest(null, 'spa303.cfg', '192.0.2.10', 'Cisco/SPA303-7.6.2 (0022905bd7e6)')['result']);
+
+        // Not a SPA, not its default name, or outside the allowed networks: nothing.
+        $this->assertSame(404, PhoneProvisionService::handleRequest(null, 'spa514G.cfg', '192.0.2.10', 'Yealink SIP-T46U 66.86.0.15')['status']);
+        foreach (['spa514G.xml', 'spa514G.cfg.php', 'spa5140G.cfg', '../spa514G.cfg', 'x.cfg'] as $name) {
+            $this->assertSame(404, PhoneProvisionService::handleRequest(null, $name, '192.0.2.10', self::UA_514)['status'], $name);
+        }
+        $this->assertSame(403, PhoneProvisionService::handleRequest(null, 'spa514G.cfg', '198.51.100.7', self::UA_514)['status']);
+
+        // Its own file: unknown at first (waiting), then served once assigned, with the resync settings.
+        $this->assertSame(404, PhoneProvisionService::handleRequest(null, 'spa' . self::MAC . '.xml', '192.0.2.10', self::UA_514)['status']);
+        $this->assertSame('cisco', $this->db->query("SELECT vendor FROM pbx_phones_waiting WHERE mac = '" . self::MAC . "'")->fetchColumn());
+        PhoneProvisionService::upsertPhone(0, self::MAC, 'cisco-spa514g', $this->userId);
+        $own = PhoneProvisionService::handleRequest(null, 'spa' . self::MAC . '.xml', '192.0.2.10', self::UA_514);
+        $this->assertSame(200, $own['status']);
+        $p = $this->parse($own['body']);
+        $this->assertSame(self::EXT, $p['User_ID_1_']);
+        $this->assertSame('3600', $p['Resync_Periodic']);
+        $this->assertSame('Yes', $p['Resync_From_SIP']);
+        $this->assertArrayNotHasKey('Profile_Rule', $p, 'the rule that brought the phone here stays');
+    }
+
+    public function testNoSpaBootstrapWhenEveryPhoneMustUseItsOwnUrl(): void
+    {
+        $this->setSetting('provision_require_token', '1');
+        $this->assertSame(403, PhoneProvisionService::handleRequest(null, 'spa514G.cfg', '192.0.2.10', self::UA_514)['status']);
+    }
+
+    public function testTftpBootstrapFilesPerSpaModelWithoutSecrets(): void
+    {
+        $files = (new CiscoSpaTemplate())->staticExportFiles('https://pbx.test.example');
+        $this->assertSame(['spa303.cfg', 'spa501G.cfg', 'spa502G.cfg', 'spa504G.cfg', 'spa508G.cfg', 'spa509G.cfg', 'spa512G.cfg', 'spa514G.cfg', 'spa525G2.cfg'], array_keys($files));
+        $this->assertSame('http://pbx.test.example/provision/spa$MA.xml', $this->parse($files['spa514G.cfg'])['Profile_Rule']);
+
+        $this->setSetting('provision_tftp_export', '1');
+        PhoneProvisionService::exportTftp($this->tftp);
+        $this->assertFileExists($this->tftp . '/spa514G.cfg');
+        $this->setSetting('provision_tftp_export', '0');
+        PhoneProvisionService::exportTftp($this->tftp);
+        $this->assertFileDoesNotExist($this->tftp . '/spa514G.cfg', 'removed with the export');
+    }
 }
