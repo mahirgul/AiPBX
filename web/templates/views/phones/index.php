@@ -63,6 +63,7 @@ if (!isset($phonesTabs[$activePhonesTab])) {
                 <button type="button" class="btn btn-secondary btn-sm" onclick="UIHelper.openOverlayModal('provisionSettingsModal')" title="<?php echo t('phones.settings_title'); ?>"><i class="fas fa-sliders-h"></i> <?php echo t('phones.settings_title'); ?></button>
                 <a href="/phone-regions" class="btn btn-secondary btn-sm" title="<?php echo t('phones.region_title'); ?>"><i class="fas fa-map-marker-alt"></i> <?php echo t('phones.region_title'); ?></a>
                 <button type="button" class="btn btn-secondary btn-sm" onclick="UIHelper.openOverlayModal('modelSettingsModal'); phonesShowModelSettings();" title="<?php echo t('phones.extra_title'); ?>"><i class="fas fa-cogs"></i> <?php echo t('phones.extra_title'); ?></button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="UIHelper.openOverlayModal('phoneLocalesModal')" data-tip="<?php echo h(t('phones.locales_title')); ?>" aria-label="<?php echo h(t('phones.locales_title')); ?>"><i class="fas fa-language"></i> <?php echo t('phones.locales_title'); ?></button>
                 <button type="button" class="btn btn-secondary btn-sm" onclick="UIHelper.openOverlayModal('phoneImportModal')" title="<?php echo t('phones.import_title'); ?>"><i class="fas fa-file-csv"></i> <?php echo t('phones.import_title'); ?></button>
                 <button type="button" class="btn btn-primary btn-sm" onclick="openCreatePhoneModal()" title="<?php echo t('phones.add'); ?>"><i class="fas fa-plus-circle"></i> <?php echo t('phones.add'); ?></button>
             <?php endif; ?>
@@ -405,6 +406,58 @@ $configuredModels = PhoneDiscoveryService::parseModels($discovery['provision_dis
     </div>
 </div>
 <script>window.PHONE_MODEL_SETTINGS = <?php echo json_encode($extraTexts, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;</script>
+
+<!-- Modal: Cisco language files (PhoneLocaleService) -->
+<?php $canDeleteLocale = hasModulePermission('phones', 'delete'); ?>
+<div class="modal-overlay" id="phoneLocalesModal">
+    <div class="modal-card u-maxw-640">
+        <div class="modal-header">
+            <h3 class="u-title"><i class="fas fa-language u-primary"></i> <?php echo t('phones.locales_title'); ?><?php echo uiHint(t('phones.locales_help')); ?></h3>
+            <button type="button" class="btn btn-icon btn-secondary u-btn-pad" onclick="UIHelper.closeOverlayModal('phoneLocalesModal')" data-tip="<?php echo h(t('common.close')); ?>" aria-label="<?php echo h(t('common.close')); ?>"><i class="fas fa-times"></i></button>
+        </div>
+        <div class="modal-body">
+            <?php if ($localeFiles === []): ?>
+                <p class="text-muted u-fs-12"><i class="fas fa-info-circle"></i> <?php echo h(t('phones.locales_none')); ?></p>
+            <?php else: ?>
+                <?php
+                $localeCols = [t('phones.locales_col_file'), t('phones.locales_col_phones'), t('phones.locales_col_version')];
+                if ($canDeleteLocale) {
+                    $localeCols[] = ['label' => t('common.actions'), 'class' => 'text-right'];
+                }
+                echo uiTableOpen($localeCols, ['search' => false]);
+                ?>
+                    <?php foreach ($localeFiles as $lf): ?>
+                        <tr>
+                            <td class="u-mono"><?php echo h($lf['name']); ?></td>
+                            <td><?php echo $lf['kind'] === 'spa' ? 'Cisco SPA' : 'Cisco Multiplatform'; ?></td>
+                            <td><?php echo h($lf['version']); ?></td>
+                            <?php if ($canDeleteLocale): ?>
+                            <td class="text-right">
+                                <div class="table-actions-cell">
+                                    <form method="POST" class="u-inline">
+                                        <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
+                                        <input type="hidden" name="file" value="<?php echo h($lf['name']); ?>">
+                                        <button type="submit" name="delete_locale" value="1" class="btn btn-icon btn-compact-icon btn-danger" data-tip="<?php echo h(t('common.delete')); ?>" aria-label="<?php echo h(t('common.delete')); ?>"><i class="fas fa-trash-alt"></i></button>
+                                    </form>
+                                </div>
+                            </td>
+                            <?php endif; ?>
+                        </tr>
+                    <?php endforeach; ?>
+                <?php echo uiTableClose(); ?>
+            <?php endif; ?>
+            <form method="POST" enctype="multipart/form-data">
+                <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
+                <input type="hidden" name="upload_locales" value="1">
+                <div class="form-group">
+                    <label class="form-label"><?php echo h(sprintf(t('phones.locales_files'), $uploadLimit)); ?><?php echo uiHint(t('phones.locales_then_language')); ?></label>
+                    <input type="file" name="locale_files[]" accept=".zip,.xml,.ttf" multiple class="form-control" required>
+                </div>
+                <?php echo uiModalFooter("UIHelper.closeOverlayModal('phoneLocalesModal')", t('phones.locales_upload'), '', 'fa-upload'); ?>
+            </form>
+        </div>
+    </div>
+</div>
 
 <div class="modal-overlay" id="phoneImportModal">
     <div class="modal-card u-maxw-560">
