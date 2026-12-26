@@ -19,10 +19,6 @@
     const TEXT_MAX = 2000;
     const AUTHOR_MAX = 120;
 
-    function esc(s) {
-        return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-    }
 
     /** Only server-shaped actions: a plain slug and href === /apps/<slug>. */
     function list(raw) {
@@ -34,9 +30,9 @@
     /** One <button> per action; data-plugin-action is the index in list(), data-item-id the item. */
     function buttonsHtml(actions, className, itemId, fallbackIcon) {
         return actions.map(function (a, i) {
-            const label = esc(Array.from(String(a.label || a.slug)).slice(0, 60).join(''));
+            const label = escapeHtml(Array.from(String(a.label || a.slug)).slice(0, 60).join(''));
             const icon = ICON_RE.test(String(a.icon || '')) ? a.icon : fallbackIcon;
-            return `<button type="button" class="${esc(className)}" data-plugin-action="${i}" data-item-id="${esc(itemId)}" title="${label}" aria-label="${label}"><i class="${esc(icon)}"></i></button>`;
+            return `<button type="button" class="${escapeHtml(className)}" data-plugin-action="${i}" data-item-id="${escapeHtml(itemId)}" title="${label}" aria-label="${label}"><i class="${escapeHtml(icon)}"></i></button>`;
         }).join('');
     }
 
