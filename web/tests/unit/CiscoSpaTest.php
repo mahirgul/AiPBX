@@ -366,4 +366,25 @@ final class CiscoSpaTest extends TestCase
         PhoneProvisionService::exportTftp($this->tftp);
         $this->assertFileDoesNotExist($this->tftp . '/spa514G.cfg', 'removed with the export');
     }
+
+    public function testModelSettingsAddToTheFileOrReplaceAiPbxValues(): void
+    {
+        $this->assertArrayHasKey('cisco-spa514g', PhoneModelSettingsService::supportedModels());
+        $p = $this->render('cisco-spa514g', ['extra_settings' => [
+            'Back_Light_Timer' => 'Always On',
+            'dial_plan_1_' => '(1xx|*xx|0xxxxxxxxx|[3]xxxxxxxxx)',
+            'Station_Name' => 'a<b>&"c',
+            'xmlBad' => 'x',
+            '1abc' => 'x',
+            'Bad Name' => 'x',
+        ]]);
+        $this->assertSame('Always On', $p['Back_Light_Timer']);
+        // Same setting, other case: AiPBX's name is kept, with the administrator's value, once.
+        $this->assertSame('(1xx|*xx|0xxxxxxxxx|[3]xxxxxxxxx)', $p['Dial_Plan_1_']);
+        $this->assertArrayNotHasKey('dial_plan_1_', $p);
+        $this->assertSame('a<b>&"c', $p['Station_Name'], 'escaped in the XML, read back as written');
+        foreach (['xmlBad', '1abc', 'Bad Name'] as $bad) {
+            $this->assertArrayNotHasKey($bad, $p);
+        }
+    }
 }
