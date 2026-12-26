@@ -339,7 +339,9 @@ function ensureCcAgentLayout() {
             colsWrapId: 'cc-layout-cols',
             listId: 'cc-order-list',
             defaultCols: 2,
-            defaultOrder: ['queues', 'favorites', 'recent_contacts', 'recent_chats', 'live_monitor', 'callbacks', 'recent_calls'],
+            // Plugins' summary cards (data-plugin-card) follow the built-in ones, so the layout keeps them.
+            defaultOrder: ['queues', 'favorites', 'recent_contacts', 'recent_chats', 'live_monitor', 'callbacks', 'recent_calls']
+                .concat(Array.from(document.querySelectorAll('#cc-agent-cards [data-plugin-card]')).map(el => el.dataset.cardId).filter(Boolean)),
             defaultSpans: { queues: 2, favorites: 1, recent_contacts: 1, recent_chats: 1, live_monitor: 2, callbacks: 2, recent_calls: 2 },
             onSave: () => {
                 if (typeof refreshAgentState === 'function') refreshAgentState();
