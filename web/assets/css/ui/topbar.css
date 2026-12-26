@@ -233,6 +233,22 @@
     text-overflow: ellipsis;
 }
 
+.header-autocomplete-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.25;
+}
+
+.header-autocomplete-sub {
+    font-size: 0.7857rem;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+}
+
 .header-autocomplete-ext {
     font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
     font-size: 0.8571rem;
