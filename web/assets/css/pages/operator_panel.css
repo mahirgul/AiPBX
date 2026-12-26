@@ -309,6 +309,10 @@
 .op-msg.is-mine { align-self: flex-end; background: rgba(59, 130, 246, 0.15); }
 .op-msg-text { font-size: 0.9286rem; white-space: pre-wrap; word-break: break-word; }
 .op-msg-time { font-size: 0.7143rem; color: var(--text-muted); text-align: right; }
+/* Plugin actions on a mini chat message (plugin_actions.js), e.g. "Open ticket": shown on hover, always on touch screens. */
+.op-msg-action { background: none; border: 0; color: inherit; padding: 0 2px; margin-right: 4px; font-size: 0.75rem; cursor: pointer; opacity: 0; transition: opacity 0.15s; }
+.op-msg:hover .op-msg-action, .op-msg-action:focus-visible { opacity: 0.85; }
+@media (hover: none) { .op-msg-action { opacity: 0.7; } }
 .op-chat-input-row { display: flex; gap: 8px; margin-top: 8px; }
 .op-recent.has-unread { border-color: var(--danger); }
 

@@ -54,6 +54,7 @@
     const canChat = () => !!window.AiPBXChat;
     let chatUnread = {};   // extension -> unread messages from that colleague
     let mini = null;       // open mini chat: { ext, name, convId, lastId }
+    let miniMsgs = new Map(); // id -> message shown in the mini chat (for plugin actions)
     let recentChats = [];  // direct conversations, unread first, then the latest
     let sendingMini = false;
 
@@ -436,7 +437,11 @@
         const el = document.createElement('div');
         el.className = 'op-msg' + (mine ? ' is-mine' : '');
         if (m.id) el.dataset.msgId = String(m.id);
-        el.innerHTML = `<div class="op-msg-text">${escapeHtml(text)}</div><div class="op-msg-time">${escapeHtml(time)}</div>`;
+        // Plugin actions on the message ("Open ticket"), the same as on the chat page (plugin_actions.js).
+        const msg = Object.assign({}, m, { sender_name: m.sender_name || nameOf(m.sender_ext) });
+        if (m.id) miniMsgs.set(Number(m.id), msg);
+        const actions = window.PluginActions ? window.PluginActions.chatMessageButtons(msg, 'op-msg-action') : '';
+        el.innerHTML = `<div class="op-msg-text">${escapeHtml(text)}</div><div class="op-msg-time">${actions}${escapeHtml(time)}</div>`;
         list.appendChild(el);
         list.scrollTop = list.scrollHeight;
         if (mini && m.id) mini.lastId = Math.max(mini.lastId || 0, Number(m.id));
@@ -447,6 +452,7 @@
         const box = document.getElementById('operator-chat');
         if (!box) return;
         mini = { ext: String(ext), name: nameOf(ext), convId: null, lastId: 0 };
+        miniMsgs = new Map();
         box.classList.remove('op-hidden');
         document.getElementById('op-chat-title').textContent = __('js.operator.chat_with', mini.name + ' (' + mini.ext + ')');
         const list = document.getElementById('op-chat-list');
@@ -475,6 +481,7 @@
 
     function closeMini() {
         mini = null;
+        miniMsgs = new Map();
         if (window.AiPBXChat) window.AiPBXChat.setViewing(null);
         const box = document.getElementById('operator-chat');
         if (box) box.classList.add('op-hidden');
@@ -625,6 +632,15 @@
         if (!host.dataset.bound) {
             host.dataset.bound = '1';
             host.addEventListener('click', (e) => {
+                const pa = e.target.closest('.op-msg-action');
+                if (pa) {
+                    e.preventDefault();
+                    const url = window.PluginActions && window.AiPBXChat
+                        ? window.PluginActions.chatActionTarget(pa, miniMsgs.get(Number(pa.dataset.itemId)), window.AiPBXChat.ext)
+                        : '';
+                    if (url) window.location.assign(url);
+                    return;
+                }
                 const btn = e.target.closest('button[data-op]');
                 if (!btn) return;
                 if (btn.dataset.op === 'page') {

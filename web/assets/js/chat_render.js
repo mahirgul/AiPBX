@@ -172,6 +172,7 @@ function appendMessageToUI(msg, replaceEl) {
             ${senderHeader}
             ${contentHtml}
             <div class="u-d-flex u-ai-center u-jc-flex-end u-gap-4 u-mt-4 u-fs-10-5 u-opacity-0-8">
+                ${chatMessageActionButtons(msg)}
                 ${isMe && !msg.is_deleted && msg.id && withinDeleteWindow ? `<button type="button" class="chat-msg-delete" title="${escapeHtml(__('js.chat.delete_msg'))}" aria-label="${escapeHtml(__('js.chat.delete_msg'))}" onclick="deleteChatMessage(${Number(msg.id)})"><i class="fas fa-trash-alt"></i></button>` : ''}
                 <span>${formatTime(msg.created_at)}</span>
                 ${isMe && !msg.is_deleted ? `<span class="msg-tick" data-msg-id="${Number(msg.id)}">${tickHtml(msg.status || statusFromReceipts(msg.id))}</span>` : ''}
@@ -189,6 +190,27 @@ function appendMessageToUI(msg, replaceEl) {
     }
 }
 
+
+// ---------------------------------------------------------------- plugin message actions
+// window.CHAT_MESSAGE_ACTIONS comes from the server (PluginManager::chatMessageActions()):
+// [{slug, label, icon, href}]. plugin_actions.js (shared with the operator panel's mini chat)
+// checks the list and builds the address: the plugin's own page with the message in the query
+// string. No plugin code runs here.
+function chatMessageActionButtons(msg) {
+    return window.PluginActions ? window.PluginActions.chatMessageButtons(msg, 'chat-msg-action') : '';
+}
+
+if (!window.__chatMessageActionsBound) {
+    window.__chatMessageActionsBound = true;
+    document.addEventListener('click', function (ev) {
+        const btn = ev.target && ev.target.closest ? ev.target.closest('.chat-msg-action') : null;
+        if (!btn || !window.PluginActions) return;
+        ev.preventDefault();
+        const msg = typeof chatMessagesById !== 'undefined' ? chatMessagesById[Number(btn.getAttribute('data-item-id'))] : null;
+        const url = window.PluginActions.chatActionTarget(btn, msg, window.MY_EXT);
+        if (url) window.location.assign(url);
+    });
+}
 
 function showMessageDeleted(msgId) {
     const el = document.getElementById(`chat-msg-${msgId}`);
