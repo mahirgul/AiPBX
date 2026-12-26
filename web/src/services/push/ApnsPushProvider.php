@@ -17,7 +17,7 @@ require_once __DIR__ . '/../../secret_box.php';
  * Mobile Notifications page:
  *   - push_apns_key_id      10-character Key ID of the .p8 key
  *   - push_apns_team_id     10-character Apple Developer Team ID
- *   - push_apns_bundle_id   the app's bundle id (default com.mhrgl.AiPBX)
+ *   - push_apns_bundle_id   the app's bundle id (default mhrgl.AiPBX.bid)
  *   - push_apns_key         contents of AuthKey_XXXXXXXXXX.p8
  *   - push_apns_environment 'production' (App Store / TestFlight / ad hoc / enterprise)
  *                           or 'sandbox' (builds signed with a development profile)
@@ -49,7 +49,7 @@ class ApnsPushProvider implements PushProviderInterface
     ) {
         $this->keyId = strtoupper(trim($keyId ?: (string)getSystemSetting('push_apns_key_id', '')));
         $this->teamId = strtoupper(trim($teamId ?: (string)getSystemSetting('push_apns_team_id', '')));
-        $this->bundleId = trim($bundleId ?: (string)getSystemSetting('push_apns_bundle_id', 'com.mhrgl.AiPBX'));
+        $this->bundleId = trim($bundleId ?: (string)getSystemSetting('push_apns_bundle_id', 'mhrgl.AiPBX.bid'));
         $rawKey = trim($privateKey ?: (string)getSystemSetting('push_apns_key', ''));
         if (str_starts_with($rawKey, 'sb1:')) {
             $rawKey = \SecretBox::decrypt($rawKey);
