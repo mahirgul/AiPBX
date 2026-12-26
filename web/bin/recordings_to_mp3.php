@@ -13,6 +13,7 @@ if (PHP_SAPI !== 'cli') {   // cron/dialplan tool; never over HTTP
     exit;
 }
 require_once dirname(__DIR__) . '/config.php';
+require_once dirname(__DIR__) . '/src/core/SpoolFile.php';
 require_once dirname(__DIR__) . '/src/services/privacy/PrivacyRecordingRemoval.php';
 require_once dirname(__DIR__) . '/src/services/WebhookService.php';
 if (is_file(dirname(__DIR__) . '/src/core/PluginManager.php')) {
@@ -128,34 +129,37 @@ try {
             continue;
         }
 
+        // The staging file sits next to the recording (rename must stay on one file system) in a
+        // directory asterisk owns: its metadata is set through the open descriptor and the final
+        // name is checked to be the same file (SpoolFile), never by name, which could be swapped
+        // for a symlink while this runs as root.
         $staging = dirname($mp3) . '/.' . basename($mp3) . '.' . bin2hex(random_bytes(8)) . '.part';
         $sfh = @fopen($staging, 'xb');
         $wfh = @fopen($tmpWork, 'rb');
-        $copied = ($sfh !== false && $wfh !== false && stream_copy_to_stream($wfh, $sfh) !== false);
+        $copied = ($sfh !== false && $wfh !== false && stream_copy_to_stream($wfh, $sfh) !== false && fflush($sfh));
         if (is_resource($wfh)) {
             fclose($wfh);
         }
-        if (is_resource($sfh)) {
-            fflush($sfh);
-            fclose($sfh);
-        }
         @unlink($tmpWork);
-
-        if (!$copied || is_link($staging) || !is_file($staging) || filesize($staging) === 0) {
-            @unlink($staging);
+        $st = is_resource($sfh) ? @fstat($sfh) : false;
+        if (!$copied || $st === false || $st['size'] === 0) {
+            if (is_resource($sfh)) {
+                fclose($sfh);
+            }
+            if (!is_link($staging)) {
+                @unlink($staging);
+            }
             $failed++;
             fwrite(STDERR, "recordings_to_mp3: staging write failed: {$wav}\n");
             continue;
         }
 
-        @lchown($staging, $f->getOwner());
-        @lchgrp($staging, $f->getGroup());
-        @chmod($staging, $f->getPerms() & 0666);
-        @touch($staging, $f->getMTime());
-        if (is_link($mp3) || !@rename($staging, $mp3)) {
-            @unlink($staging);
+        $done = SpoolFile::finalize($sfh, $staging, $mp3, (int) $f->getOwner(), (int) $f->getGroup(), (int) $f->getPerms(), (int) $f->getMTime());
+        fclose($sfh);
+        if (!$done) {
+            @unlink($staging);   // unlink never follows a link
             $failed++;
-            fwrite(STDERR, "recordings_to_mp3: rename failed (preserving WAV): {$wav}\n");
+            fwrite(STDERR, "recordings_to_mp3: finalize/rename refused (preserving WAV): {$wav}\n");
             continue;
         }
         if (!$updateCdr->execute([$mp3, $wav])) {
@@ -182,11 +186,16 @@ try {
             AND NOT EXISTS (SELECT 1 FROM privacy_recording_removals WHERE path_hash = SHA2(asteriskcdr.userfield, 256))
             ORDER BY id DESC LIMIT " . (MAX_UPLOADS_PER_RUN * 5));
         $rows->execute([$root . '/%']);
+        $realRoot = realpath($root);
         foreach ($rows->fetchAll(PDO::FETCH_COLUMN) as $mp3) {
             if ($uploaded >= MAX_UPLOADS_PER_RUN) {
                 break;
             }
             if (isset($queued[$mp3]) || is_link($mp3) || !is_file($mp3) || filemtime($mp3) > $cutoff) {
+                continue;
+            }
+            $realMp3 = realpath($mp3);
+            if ($realRoot === false || $realMp3 === false || !str_starts_with($realMp3, $realRoot . '/')) {
                 continue;
             }
             $key = RecordingStorage::keyFor($mp3);

@@ -45,14 +45,18 @@ else
 fi
 
 # 2. Stray temporary files left in the spool (unarchived/uncleaned leftovers)
+# The spool is group-writable for asterisk (www-data is in that group) and this runs as root:
+# find itself deletes (-delete works relative to the directory it opened, -P never follows a
+# link), so swapping a directory for a symlink between listing and deleting cannot point rm at
+# files elsewhere. A directory that is itself a link (or under a symlinked fax root) is skipped.
 SPOOL_REMOVED=0
-for DIR in /var/spool/asterisk/fax /var/spool/asterisk/fax/incoming /var/spool/asterisk/fax/outgoing; do
-    [ -d "$DIR" ] || continue
-    while IFS= read -r -d '' f; do
-        rm -f "$f"
-        SPOOL_REMOVED=$((SPOOL_REMOVED + 1))
-    done < <(find "$DIR" -maxdepth 1 -type f \( -name '*.tif' -o -name '*.pdf' -o -name '*.call' \) -mtime "+${SPOOL_DAYS}" -print0 2>/dev/null)
-done
+if [ -d /var/spool/asterisk/fax ] && [ ! -L /var/spool/asterisk/fax ]; then
+    for DIR in /var/spool/asterisk/fax /var/spool/asterisk/fax/incoming /var/spool/asterisk/fax/outgoing; do
+        [ -d "$DIR" ] && [ ! -L "$DIR" ] || continue
+        N=$(find -P "$DIR" -maxdepth 1 -type f \( -name '*.tif' -o -name '*.pdf' -o -name '*.call' \) -mtime "+${SPOOL_DAYS}" -print -delete 2>/dev/null | wc -l)
+        SPOOL_REMOVED=$((SPOOL_REMOVED + N))
+    done
+fi
 log "Spool cleanup: $SPOOL_REMOVED files removed (>${SPOOL_DAYS}d)"
 
 log "=== Cleanup complete ==="
