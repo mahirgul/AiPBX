@@ -169,6 +169,12 @@ final class YealinkTemplate extends PhoneTemplate
         return $lines;
     }
 
+    /** 0: the backlight never turns off. */
+    public function alwaysOnDisplay(): array
+    {
+        return ['phone_setting.backlight_time' => '0'];
+    }
+
     public function supportsExtraSettings(): bool
     {
         return true;

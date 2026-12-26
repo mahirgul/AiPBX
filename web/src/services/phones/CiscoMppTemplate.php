@@ -77,6 +77,11 @@ final class CiscoMppTemplate extends CiscoFlatProfileTemplate
         return 'linksys-cold-restart';
     }
 
+    public function alwaysOnDisplay(): array
+    {
+        return ['Back_Light_Timer' => 'Always On'];
+    }
+
     public function supportsExtraSettings(): bool
     {
         return true;

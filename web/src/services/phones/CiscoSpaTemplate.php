@@ -111,6 +111,11 @@ final class CiscoSpaTemplate extends CiscoFlatProfileTemplate
         return self::document($p, 'AiPBX: where this phone finds its configuration. No settings, no passwords.');
     }
 
+    public function alwaysOnDisplay(): array
+    {
+        return ['Back_Light_Timer' => 'Always On'];
+    }
+
     public function supportsExtraSettings(): bool
     {
         return true;
