@@ -576,6 +576,7 @@ document.addEventListener("click", function(e) {
     const wrapper = document.querySelector(".header-quick-dial-wrapper");
     const dropdown = document.getElementById("header-autocomplete-dropdown");
     if (dropdown && wrapper && !wrapper.contains(e.target)) {
+        if (typeof cancelHeaderQuickDialBookSearch === "function") cancelHeaderQuickDialBookSearch();
         dropdown.style.display = "none";
     }
 
