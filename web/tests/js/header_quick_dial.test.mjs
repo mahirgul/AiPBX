@@ -4,13 +4,14 @@ import { loadScripts, fakeElement } from './harness.mjs';
 
 // The header's "Number/name + Enter" box: extensions at once, then the address book
 // entries from the transfer box's own search (api/phonebook_search.php).
-function setup(contacts) {
+function setup(contacts, devices = null) {
     const dropdown = fakeElement();
     dropdown.querySelectorAll = () => [];
     const input = fakeElement();
     input.value = '';
     const fetched = [];
     const replies = [];
+    const ccAsked = [];
     const ctx = loadScripts(['header_phone_video.js'], {
         elements: { 'header-autocomplete-dropdown': dropdown, 'header-quick-dial-input': input },
         globals: {
@@ -19,6 +20,8 @@ function setup(contacts) {
                 { extension: '1002', full_name: 'Giulia Bianchi' },
             ],
             escapeJsAttr: s => String(s).replace(/[^0-9A-Za-z+*#]/g, ''),
+            __: k => k,
+            UIHelper: { ccGet: action => { ccAsked.push(action); return Promise.resolve(devices ? { success: true, devices } : { success: false }); } },
             fetch(url) {
                 fetched.push(url);
                 return new Promise(resolve => replies.push(() => resolve({ json: () => ({ success: true, contacts }) })));
@@ -28,7 +31,7 @@ function setup(contacts) {
     const type = value => { input.value = value; ctx.handleHeaderQuickDialInput(value); };
     const runTimers = () => ctx.__timers.filter(t => !t.cleared && !t.ran).forEach(t => { t.ran = true; t.fn(); });
     const settle = async () => { replies.splice(0).forEach(r => r()); for (let i = 0; i < 5; i++) await Promise.resolve(); };
-    return { ctx, dropdown, fetched, type, runTimers, settle };
+    return { ctx, dropdown, input, fetched, ccAsked, type, runTimers, settle };
 }
 
 const BOOK = [
@@ -91,4 +94,36 @@ test('Escape cancels a pending or in-flight address book search so the dropdown 
     ctx.handleHeaderQuickDialKeydown({ key: 'Escape' });
     await settle();
     assert.equal(dropdown.style.display, 'none', 'in-flight reply does not reopen dismissed dropdown');
+});
+
+test('with a desk phone or the app, each result offers one icon per available device', async () => {
+    const { ctx, dropdown, ccAsked, type, runTimers, settle } = setup([BOOK[0]], { web: true, sip: true, mob: false });
+    type('Ma');
+    runTimers();
+    await settle();
+    assert.deepEqual(ccAsked, ['own_devices']);
+    const row = dropdown.innerHTML.slice(dropdown.innerHTML.indexOf('data-ext="3330000001"'));
+    assert.match(row, /headerPhoneCallFrom\('web', this\.closest\('\.header-autocomplete-item'\)\.dataset\.ext\)/);
+    assert.match(row, /headerPhoneCallFrom\('sip', this\.closest\('\.header-autocomplete-item'\)\.dataset\.ext\)/);
+    assert.doesNotMatch(dropdown.innerHTML, /headerPhoneCallFrom\('[a-z]+', '/, 'the number never goes into the handler code');
+    assert.doesNotMatch(dropdown.innerHTML, /headerPhoneCallFrom\('mob'/, 'no app: no app icon');
+    assert.match(dropdown.innerHTML, /fa-phone-alt/);
+
+    const calls = [];
+    ctx.headerPhoneMakeCallAMI = (target, device) => calls.push(['ami', target, device]);
+    ctx.headerPhoneMakeCall = (video, mode) => calls.push(['web', video, mode]);
+    ctx.headerPhoneCallFrom('sip', '333 000 0001');
+    ctx.headerPhoneCallFrom('web', '3330000001');
+    ctx.headerPhoneCallFrom('mob', '3330000001');
+    ctx.headerPhoneCallFrom('evil', '3330000001');
+    assert.deepEqual(calls, [['ami', '3330000001', 'sip'], ['web', false, 'webrtc'], ['ami', '3330000001', 'mob']]);
+    assert.equal(dropdown.style.display, 'none');
+});
+
+test('with only the web phone, results stay as before (no icons)', async () => {
+    const { dropdown, type, runTimers, settle } = setup([BOOK[0]], { web: true, sip: false, mob: false });
+    type('Ma');
+    runTimers();
+    await settle();
+    assert.doesNotMatch(dropdown.innerHTML, /header-autocomplete-from/);
 });

@@ -1,5 +1,5 @@
 <?php
-// Call actions: originate, originate_callback, hangup, transfer, hold, pickup_call
+// Call actions: originate, originate_callback, own_devices, hangup, transfer, hold, pickup_call
 if (!defined('CC_DISPATCH_ACTIVE')) { http_response_code(403); exit; }
 
 /** @param array<string, mixed> $user */
@@ -23,8 +23,20 @@ function ccHandleCallAction(string $action, PDO $db, array $user, string $user_e
             exit;
         }
 
+        // Which of the user's devices rings first ('' all, 'sip' the desk phone, 'mob' the app).
+        $device = $callbackId > 0 ? '' : (string) ($_POST['device'] ?? '');
+        if (!in_array($device, CALL_FROM_DEVICES, true)) {
+            echo json_encode(['success' => false, 'error' => t('api_cc.err_target')]);
+            exit;
+        }
+        if ($device !== '' && !userAllowedCallDevice($db, (int) ($user['id'] ?? 0), $device)) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'error' => t('api.err_no_permission')]);
+            exit;
+        }
+
         [$outbound_context, $perm_grp] = agentDialScope($user, $db);
-        $cmd = buildOriginateCommand($user_ext, $to, $outbound_context, $perm_grp);
+        $cmd = buildOriginateCommand($user_ext, $to, $outbound_context, $perm_grp, 0, 0, $device);
 
         $res = sendAMICommand($cmd);
         if (!$res || strpos($res, 'Response: Success') === false) {
@@ -39,6 +51,14 @@ function ccHandleCallAction(string $action, PDO $db, array $user, string $user_e
         }
 
         echo json_encode(['success' => true, 'message' => sprintf(t('api_cc.calling'), $user_ext, $to)]);
+        exit;
+    }
+
+    if ($action === 'own_devices') {
+        require_once __DIR__ . '/../../src/asterisk_helper.php';
+        $devices = $user_ext === '' ? ['web' => false, 'sip' => false, 'mob' => false]
+            : ownCallDevices($db, (int) ($user['id'] ?? 0), $user_ext, AsteriskHelper::getPJSIPStatuses());
+        echo json_encode(['success' => true, 'devices' => $devices]);
         exit;
     }
 

@@ -64,6 +64,70 @@ final class AgentCallControlTest extends TestCase
         }
     }
 
+    public function testBuildOriginateCommandRingsOnlyTheChosenDevice(): void
+    {
+        $all = buildOriginateCommand('3001', '05321112233', 'from-internal-web', 1);
+        $this->assertStringNotContainsString('Timeout:', $all, 'Every device: unchanged command');
+
+        $desk = buildOriginateCommand('3001', '05321112233', 'from-internal-web', 1, 0, 0, 'sip');
+        $this->assertStringContainsString("Channel: Local/sip-3001@cc-device\r\n", $desk);
+        $this->assertStringContainsString("Context: from-internal-web\r\n", $desk);
+        $this->assertStringContainsString("Variable: __PERMISSION_GROUP_ID=1\r\n", $desk);
+        $this->assertStringContainsString("Timeout: 65000\r\n", $desk);
+
+        $app = buildOriginateCommand('3001', '05321112233', 'from-internal-web', 1, 0, 0, 'mob');
+        $this->assertStringContainsString("Channel: Local/mob-3001@cc-device\r\n", $app);
+
+        // An automatic queue callback keeps its own channel whatever the device.
+        $cb = buildOriginateCommand('3001', '05321112233', 'from-internal-web', 1, 42, 1, 'sip');
+        $this->assertStringNotContainsString('cc-device', $cb);
+
+        foreach (['webrtc', 'SIP', "sip\r\nAction: Command", '../x', 'sip-3002'] as $bad) {
+            try {
+                buildOriginateCommand('3001', '100', 'from-internal-web', 1, 0, 0, $bad);
+                $this->fail('An unknown device must be refused: ' . json_encode($bad));
+            } catch (\InvalidArgumentException $e) {
+                $this->assertStringContainsString('Unknown device', $e->getMessage());
+            }
+        }
+    }
+
+    public function testCallFromDeviceContextDialsOneEndpointOnly(): void
+    {
+        require_once dirname(__DIR__, 2) . '/src/sync/DialplanBuilders.php';
+        $conf = buildCallFromDeviceContext(getDB());
+        $this->assertStringContainsString('[cc-device]', $conf);
+        $this->assertStringContainsString('exten => _sip-X.,1,', $conf);
+        $this->assertStringContainsString('exten => _mob-X.,1,', $conf);
+        $this->assertStringContainsString('${PJSIP_DIAL_CONTACTS(${EXTEN:4}-sip)}', $conf);
+        $this->assertStringContainsString('${PJSIP_DIAL_CONTACTS(${EXTEN:4}-mob-webrtc)}', $conf);
+        $this->assertStringNotContainsString('-webrtc)}&', $conf);
+        $this->assertDoesNotMatchRegularExpression('/PJSIP_DIAL_CONTACTS\(\$\{EXTEN:4\}-webrtc\)/', $conf,
+            'The browser phone is never rung by a call placed from the desk phone or the app');
+    }
+
+    public function testUserAllowedCallDeviceEnforcesAllowedPhoneMode(): void
+    {
+        $db = getDB();
+        $db->exec("DELETE FROM sys_users WHERE username IN ('ccdev_webonly', 'ccdev_sipmob')");
+        $db->prepare("INSERT INTO sys_users (username, password_hash, full_name, email, role, extension, extension_type, sip_password, allowed_phone_mode, is_active) VALUES (?, '', ?, ?, 'user', ?, 'sip', 'Secret123!', ?, 1)")
+            ->execute(['ccdev_webonly', 'Web Only', 'ccdev_webonly@example.com', '7891', 'web']);
+        $webOnlyId = (int) $db->lastInsertId();
+        $db->prepare("INSERT INTO sys_users (username, password_hash, full_name, email, role, extension, extension_type, sip_password, allowed_phone_mode, is_active) VALUES (?, '', ?, ?, 'user', ?, 'sip', 'Secret123!', ?, 1)")
+            ->execute(['ccdev_sipmob', 'Sip Mob', 'ccdev_sipmob@example.com', '7892', 'web,sip,mobil']);
+        $sipMobId = (int) $db->lastInsertId();
+        try {
+            $this->assertTrue(userAllowedCallDevice($db, $webOnlyId, ''));
+            $this->assertFalse(userAllowedCallDevice($db, $webOnlyId, 'sip'));
+            $this->assertFalse(userAllowedCallDevice($db, $webOnlyId, 'mob'));
+            $this->assertTrue(userAllowedCallDevice($db, $sipMobId, 'sip'));
+            $this->assertTrue(userAllowedCallDevice($db, $sipMobId, 'mob'));
+            $this->assertFalse(userAllowedCallDevice($db, $sipMobId, 'evil'));
+        } finally {
+            $db->exec("DELETE FROM sys_users WHERE username IN ('ccdev_webonly', 'ccdev_sipmob')");
+        }
+    }
+
     public function testFindAgentChannelsMatchesExactExtensionAcrossAllEndpoints(): void
     {
         $lines = [
