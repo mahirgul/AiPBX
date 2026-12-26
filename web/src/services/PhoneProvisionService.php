@@ -48,6 +48,7 @@ class PhoneProvisionService
         'provision_language' => 'en',
         // Keep the display lit (PhoneTemplate::alwaysOnDisplay); '0' = the phone's own timer.
         'provision_display_always_on' => '0',
+        'provision_phonebook' => '0',
         'provision_allowed_networks' => '',
         'provision_allow_http' => '0',
         // Opt-in hardening: when '1', refuse tokenless /provision/<file> MAC requests.
@@ -241,6 +242,7 @@ class PhoneProvisionService
                 'provision_timezone' => $tz,
                 'provision_language' => $lang,
                 'provision_display_always_on' => (string) PBXHelper::boolFlag($data, 'provision_display_always_on'),
+                'provision_phonebook' => (string) PBXHelper::boolFlag($data, 'provision_phonebook'),
                 'provision_rate_limit' => (string) $rate,
                 'provision_require_token' => (string) PBXHelper::boolFlag($data, 'provision_require_token'),
                 'provision_tftp_export' => !empty($data['provision_tftp_export']) ? '1' : '0',
@@ -907,7 +909,13 @@ class PhoneProvisionService
         }
         [$keys, $accounts] = self::lineAccounts(self::getKeys((int) $user['id']), (string) $phone['model'], $ext);
         $tpl = PhoneTemplates::forModel((string) $phone['model']);
-        $extra = PhoneModelSettingsService::forPhone($phone, $s['provision_display_always_on'] === '1' && $tpl !== null ? $tpl->alwaysOnDisplay() : []);
+        $vendor = [];
+        if ($tpl !== null) {
+            $vendor = $s['provision_display_always_on'] === '1' ? $tpl->alwaysOnDisplay() : [];
+            $book = self::ldapPhonebook($phone, $s);
+            $vendor += $book !== null ? $tpl->ldapPhonebook($book) : [];
+        }
+        $extra = PhoneModelSettingsService::forPhone($phone, $vendor);
         return [
             'mac' => $phone['mac'],
             'model' => $phone['model'],
@@ -941,9 +949,44 @@ class PhoneProvisionService
             // extensions of its line keys, listed in 'accounts' (index => extension, name, password).
             'keys' => $keys,
             'accounts' => $accounts,
-            // Display always on, then the model's settings, then the phone's own: the later wins.
+            // Display always on and the LDAP phonebook, then the model's settings, then the phone's own: the later wins.
             'extra_settings' => $extra['settings'],
             'extra_attributes' => $extra['attributes'],
+        ];
+    }
+
+    /**
+     * The AiPBX LDAP phonebook as this phone reaches it, when "Phonebook on the phone" is on and
+     * the phonebook is served over LDAP (Phonebook page); else null. The host is the one the phone
+     * fetches its files from (its region's address first); the words are in the phone's language.
+     *
+     * @param array<string, mixed> $s the settings with the phone's region applied
+     * @return array{host: string, base: string, bind_dn: string, password: string, name: string, work: string, mobile: string, other: string}|null
+     */
+    public static function ldapPhonebook(array $phone, array $s): ?array
+    {
+        if (($s['provision_phonebook'] ?? '0') !== '1') {
+            return null;
+        }
+        require_once __DIR__ . '/PhonebookService.php';
+        $ldap = PhonebookService::ldapSettings();
+        $host = (string) parse_url(self::baseUrl($phone), PHP_URL_HOST);
+        if (!$ldap['enabled'] || $ldap['password'] === '' || $host === '') {
+            return null;
+        }
+        $lang = (string) ($s['provision_language'] ?? 'en');
+        $words = preg_match('/^[a-z]{2,3}$/D', $lang) && is_file(__DIR__ . '/../../lang/' . $lang . '.php') ? langStrings($lang) : [];
+        $en = langStrings('en');
+        $word = static fn(string $key): string => (string) ($words[$key] ?? $en[$key] ?? '');
+        return [
+            'host' => trim($host, '[]'),
+            'base' => PhonebookService::BASE_DN,
+            'bind_dn' => PhonebookService::BIND_DN,
+            'password' => $ldap['password'],
+            'name' => $word('phonebook.title'),
+            'work' => $word('phonebook.label_work'),
+            'mobile' => $word('phonebook.label_mobile'),
+            'other' => $word('phonebook.label_other'),
         ];
     }
 

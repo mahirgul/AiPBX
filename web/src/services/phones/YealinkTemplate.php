@@ -175,6 +175,33 @@ final class YealinkTemplate extends PhoneTemplate
         return ['phone_setting.backlight_time' => '0'];
     }
 
+    /**
+     * Yealink's LDAP phonebook: the Directory key searches it, and an incoming or dialled number
+     * found in it shows the name (call_in_lookup).
+     */
+    public function ldapPhonebook(array $book): array
+    {
+        return [
+            'ldap.enable' => '1',
+            'ldap.customize_label' => self::ldapLabel($book['name']) ?: 'AiPBX',
+            'ldap.host' => $book['host'],
+            'ldap.port' => '389',
+            'ldap.tls_mode' => '0',
+            'ldap.version' => '3',
+            'ldap.base' => $book['base'],
+            'ldap.user' => $book['bind_dn'],
+            'ldap.password' => $book['password'],
+            'ldap.name_filter' => '(|(cn=*%*)(sn=*%*))',
+            'ldap.number_filter' => '(|(telephoneNumber=%)(mobile=%)(homePhone=%))',
+            'ldap.name_attr' => 'cn',
+            'ldap.numb_attr' => 'telephoneNumber mobile homePhone',
+            'ldap.display_name' => '%cn',
+            'ldap.max_hits' => '50',
+            'ldap.ldap_sort' => '1',
+            'ldap.call_in_lookup' => '1',
+        ];
+    }
+
     public function supportsExtraSettings(): bool
     {
         return true;
