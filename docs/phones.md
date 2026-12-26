@@ -374,6 +374,10 @@ Tried on a live installation (v1.71.1): a Snom desk phone registers over 443 wit
 
 **Provisioning → Phones → Model settings** adds settings to the files of every phone of one model, one `name = value` per line; `#` starts a comment. A setting AiPBX also writes takes the value given here, whatever its case, and the file holds only that value. On Snom, `name.2` means idx 2 of a setting and `fkey.0` sets a function key. They are kept in the database, so updates keep them. Available for NEC, Yealink, Grandstream, Poly, Snom, Cisco Multiplatform and Cisco SPA. On a Cisco SPA or Multiplatform phone the name is the label on its web page with underscores: `Back_Light_Timer = Always On`.
 
+**Settings of one phone** (the phone's edit window) take the same lines for that phone only. The file gets, from first to last, AiPBX's own settings, *Display always on*, the model's settings, then the phone's; a later one replaces an earlier one of the same name, whatever its case (the earlier spelling is kept). Lines are checked like the model's, and a phone saved with a wrong line is not saved at all; a model that takes no extra settings takes none here either. The CSV import and the waiting list leave a phone's own settings as they are.
+
+**Display always on** (Provisioning settings) keeps the display lit on Cisco SPA and Multiplatform (`Back_Light_Timer = Always On`) and Yealink (`phone_setting.backlight_time = 0`) phones; on other vendors use their own setting in Model settings.
+
 Snom models also take Snom's own XML, single lines or a whole file, so you can paste from Snom's documentation. Attributes such as `perm` and a key's `label` reach the phone:
 
 ```xml
