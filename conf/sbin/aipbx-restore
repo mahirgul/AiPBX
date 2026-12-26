@@ -211,7 +211,7 @@ def is_parent(path):
     return any(a == path or a.startswith(path + '/') for a in ROOTS + FILES)
 
 
-def members(tar):
+def members(tar, untrusted=False):
     total = 0
     for m in tar:
         if '\x00' in m.name or '\x00' in m.linkname:
@@ -244,6 +244,13 @@ def members(tar):
             target = os.path.normpath(os.path.join(os.path.dirname(path), m.linkname))
             if m.linkname.startswith('/') or not (target == root or target.startswith(root + '/')):
                 die(f'refused: link {path} leads out of its folder')
+            # The check above is lexical: it cannot see links made by earlier members, so
+            # "keys/l1 -> ." followed by "keys/x -> l1/l1/../../profile.d/zz.sh" passes it yet
+            # points at /etc/profile.d on disk, where root later writes through it. In an
+            # uploaded archive a link may not climb at all ('..'), except the exact certbot
+            # live -> archive links checked above.
+            if untrusted and root != 'etc/letsencrypt' and '..' in m.linkname.split('/'):
+                die(f'refused: link {path} climbs with ..')
         total += m.size
         if total > MAX_CONFIG:
             die('refused: config.tgz unpacks to too much')
@@ -314,7 +321,7 @@ def check_backup(folder, untrusted):
     cfg_total = 0
     try:
         with tarfile.open(os.path.join(folder, 'config.tgz'), 'r:gz') as tar:
-            for m, path in members(tar):
+            for m, path in members(tar, untrusted):
                 cfg_total += m.size
                 if cfg_total > max_cfg:
                     die('refused: config.tgz unpacks to too much')
@@ -491,7 +498,7 @@ def _safe_extract_member(tar, m, path, ids):
 def extract_config(folder, untrusted):
     ids = _lookup_ids()
     with tarfile.open(os.path.join(folder, 'config.tgz'), 'r:gz') as tar:
-        all_members = list(members(tar))
+        all_members = list(members(tar, untrusted))
         has_canonical_key = any(p == 'etc/aipbx/settings.key' and m.isfile() for m, p in all_members)
         for m, path in all_members:
             if untrusted and (
