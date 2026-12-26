@@ -28,24 +28,17 @@ class PauseReportController extends BaseController
         // The page lists the latest 500; an export respects each format's row limit.
         $logs = PauseReportRepository::search($start_date, $end_date, $can_view_all, $user_ext, $agent_filter, $reason_filter, $format !== null ? ReportExport::rowLimit($format) : 500);
 
-        // Statistics calculation
-        $total_breaks = count($logs);
-        $total_sec = 0;
-        $reasons_count = [];
-        $active_breaks = 0;
-
-        foreach ($logs as $l) {
-            $total_sec += intval($l['duration_sec']);
-            $r = $l['pause_reason'] ?: t('pause_reports.other');
-            $reasons_count[$r] = ($reasons_count[$r] ?? 0) + 1;
-            if ($l['status'] === 'PAUSED') {
-                $active_breaks++;
-            }
-        }
+        // Statistics: from the whole period (summary()), not from the listed rows, which stop at 500.
+        $summary = PauseReportRepository::summary($start_date, $end_date, $can_view_all, $user_ext, $agent_filter, $reason_filter);
+        $total_breaks = $summary['count'];
+        $total_sec = $summary['seconds'];
+        $active_breaks = $summary['active_agents'];
+        $reasons_count = array_map(static fn(array $r): int => $r['count'], $summary['by_reason']);
 
         $avg_sec = $total_breaks > 0 ? round($total_sec / $total_breaks) : 0;
         arsort($reasons_count);
         $top_reason_raw = !empty($reasons_count) ? (string) array_key_first($reasons_count) : '-';
+        $top_reason_raw = $top_reason_raw === '' ? t('pause_reports.other') : $top_reason_raw;
         $reason_meta_map = class_exists('PauseReasonRepository') ? PauseReasonRepository::mapByName() : [];
         $top_reason = ($top_reason_raw !== '-' && class_exists('PauseReasonRepository'))
             ? PauseReasonRepository::displayNameForRaw($top_reason_raw, $reason_meta_map)
@@ -58,7 +51,7 @@ class PauseReportController extends BaseController
             ReportExport::send(static::exportDoc($logs, $start_date, $end_date, array_filter([
                 t('pause_reports.field_agent_filter') => $agent_filter,
                 t('pause_reports.field_reason_filter') => $filter_reason_label,
-            ]), compact('total_breaks', 'total_sec', 'avg_sec', 'active_breaks', 'top_reason'), $reason_meta_map), $format, 'pause-report');
+            ]), compact('total_breaks', 'total_sec', 'avg_sec', 'active_breaks', 'top_reason'), $reason_meta_map, $summary), $format, 'pause-report');
         }
 
         $agents = $can_view_all ? PauseReportRepository::distinctAgents() : [];
@@ -80,13 +73,14 @@ class PauseReportController extends BaseController
             'reasons_list' => $reasons_list,
             'reason_meta_map' => $reason_meta_map,
             'logs' => $logs,
+            'summary' => $summary,
         ], ['title' => $page_title]);
     }
 
     /**
      * @param array<string, array<string, mixed>> $reasonMetaMap
      */
-    protected static function exportDoc(array $logs, string $startDate, string $endDate, array $filters, array $st, array $reasonMetaMap = []): array
+    protected static function exportDoc(array $logs, string $startDate, string $endDate, array $filters, array $st, array $reasonMetaMap = [], ?array $summary = null): array
     {
         $other = t('pause_reports.other');
         $labelFor = static function (string $raw) use ($other, $reasonMetaMap): string {
@@ -99,11 +93,17 @@ class PauseReportController extends BaseController
         };
         $byReason = [];
         $byAgent = [];
-        foreach ($logs as $l) {
-            $r = $labelFor((string) ($l['pause_reason'] ?? ''));
-            $byReason[$r] = ['count' => ($byReason[$r]['count'] ?? 0) + 1, 'sec' => ($byReason[$r]['sec'] ?? 0) + (int) $l['duration_sec']];
-            $a = (string) $l['agent_extension'];
-            $byAgent[$a] = ['name' => $l['agent_name'], 'count' => ($byAgent[$a]['count'] ?? 0) + 1, 'sec' => ($byAgent[$a]['sec'] ?? 0) + (int) $l['duration_sec']];
+        // The whole period (summary rows); without one, the listed rows as before.
+        $rows = $summary !== null ? $summary['rows'] : array_map(static fn(array $l): array => [
+            'ext' => (string) $l['agent_extension'], 'name' => (string) ($l['agent_name'] ?? ''),
+            'reason' => (string) ($l['pause_reason'] ?? ''), 'count' => 1, 'seconds' => (int) $l['duration_sec'],
+        ], $logs);
+        foreach ($rows as $row) {
+            $r = $labelFor($row['reason']);
+            $byReason[$r] = ['count' => ($byReason[$r]['count'] ?? 0) + $row['count'], 'sec' => ($byReason[$r]['sec'] ?? 0) + $row['seconds']];
+            $a = $row['ext'];
+            $byAgent[$a] = ['name' => ($byAgent[$a]['name'] ?? '') !== '' ? $byAgent[$a]['name'] : $row['name'],
+                'count' => ($byAgent[$a]['count'] ?? 0) + $row['count'], 'sec' => ($byAgent[$a]['sec'] ?? 0) + $row['seconds']];
         }
         uasort($byReason, fn($x, $y) => $y['sec'] <=> $x['sec']);
         uasort($byAgent, fn($x, $y) => $y['sec'] <=> $x['sec']);
@@ -130,6 +130,12 @@ class PauseReportController extends BaseController
                     'title' => t('export.by_reason'),
                     'columns' => [[t('pause_reports.col_reason'), 'text'], [t('export.col_count'), 'int'], [t('pause_reports.col_total_duration'), 'dur']],
                     'rows' => array_map(fn($r, $v) => [$r, $v['count'], $v['sec']], array_keys($byReason), array_values($byReason)),
+                ],
+                [
+                    'title' => t('pause_reports.summary_by_agent'),
+                    'columns' => [[t('pause_reports.col_extension'), 'text'], [t('pause_reports.col_agent'), 'text'], [t('pause_reports.col_reason'), 'text'],
+                        [t('export.col_count'), 'int'], [t('pause_reports.col_total_duration'), 'dur']],
+                    'rows' => array_map(fn(array $row) => [$row['ext'], $row['name'], $labelFor($row['reason']), $row['count'], $row['seconds']], $rows),
                 ],
                 [
                     'title' => t('pause_reports.title'),
