@@ -19,6 +19,9 @@ class LogoutController extends BaseController
             require_once __DIR__ . '/../queue_helper.php';
             try {
                 $db = getDB();
+                // A call center agent's working time ends here.
+                require_once __DIR__ . '/../services/AgentShiftService.php';
+                AgentShiftService::end($db, (string) $ext);
                 $stmt = $db->query("SELECT queue_name FROM pbx_queues WHERE is_active = 1");
                 if ($stmt) {
                     foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $qn) {
