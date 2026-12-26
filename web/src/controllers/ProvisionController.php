@@ -12,8 +12,22 @@ require_once __DIR__ . '/../services/PhoneProvisionService.php';
  */
 class ProvisionController
 {
+    /**
+     * Vendor default paths that are the same as a per-phone file: Cisco MPP fresh from the box,
+     * given a URL by DHCP option 159/160, also asks for <url>/Cisco/CP-<model>-3PCC/<mac>.cfg,
+     * which is its own mpp<mac>.xml. Every other path is returned unchanged.
+     */
+    public static function vendorPath(string $path): string
+    {
+        if (preg_match('#^/provision/+Cisco/CP-\d{4}[A-Z]{0,3}-3PCC/([0-9a-fA-F]{12})\.cfg$#D', $path, $m)) {
+            return '/provision/mpp' . strtolower($m[1]) . '.xml';
+        }
+        return $path;
+    }
+
     public static function serve(string $path): void
     {
+        $path = self::vendorPath($path);
         $parts = explode('/', trim(substr($path, strlen('/provision')), '/'));
         if (count($parts) === 2) {
             [$token, $file] = $parts;

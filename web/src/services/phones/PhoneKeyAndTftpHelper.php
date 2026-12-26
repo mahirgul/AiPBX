@@ -146,6 +146,35 @@ final class PhoneKeyAndTftpHelper
 
             $new = [];
             $written = 0;
+            // One file into the folder, atomically, never through a link; unchanged files are left alone.
+            $write = static function (string $name, string $body) use ($dir, &$new, &$written): void {
+                if (!preg_match('/^[A-Za-z0-9_][A-Za-z0-9._-]{0,119}$/D', $name) || str_contains($name, '..')) {
+                    return;
+                }
+                $new[] = $name;
+                $path = $dir . '/' . $name;
+                if (is_link($path) || (is_file($path) && @file_get_contents($path) === $body)) {
+                    return;
+                }
+                $tmp = $dir . '/.' . $name . '.' . bin2hex(random_bytes(8)) . '.tmp';
+                $fh = @fopen($tmp, 'xb');
+                if ($fh === false) {
+                    return;
+                }
+                $bytes = @fwrite($fh, $body);
+                @fclose($fh);
+                if ($bytes === strlen($body) && @chmod($tmp, 0644)) {
+                    if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+                        @chown($tmp, 'www-data');
+                        @chgrp($tmp, 'www-data');
+                    }
+                    if (@rename($tmp, $path)) {
+                        $written++;
+                        return;
+                    }
+                }
+                @unlink($tmp);
+            };
             if ($exportEnabled) {
                 $phones = $db->query('SELECT * FROM pbx_phones WHERE user_id IS NOT NULL')->fetchAll(PDO::FETCH_ASSOC);
                 foreach ($phones as $phone) {
@@ -156,38 +185,14 @@ final class PhoneKeyAndTftpHelper
                     }
                     $ctx = PhoneProvisionService::withConfigVersion($phone, $tpl, PhoneProvisionService::buildContext($phone, $user), true);
                     foreach ($tpl->exportFiles((string) $phone['mac'], (string) $phone['model']) as $name) {
-                        if (!preg_match('/^[A-Za-z0-9_][A-Za-z0-9._-]{0,119}$/D', $name) || str_contains($name, '..')) {
-                            continue;
-                        }
-                        $new[] = $name;
-                        $body = $tpl->renderFile($name, $ctx);
-                        $path = $dir . '/' . $name;
-                        if (is_link($path)) {
-                            continue;
-                        }
-                        if (is_file($path) && @file_get_contents($path) === $body) {
-                            continue;
-                        }
-                        $tmp = $dir . '/.' . $name . '.' . bin2hex(random_bytes(8)) . '.tmp';
-                        $fh = @fopen($tmp, 'xb');
-                        if ($fh === false) {
-                            continue;
-                        }
-                        $bytes = @fwrite($fh, $body);
-                        @fclose($fh);
-                        if ($bytes === strlen($body) && @chmod($tmp, 0644)) {
-                            if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
-                                @chown($tmp, 'www-data');
-                                @chgrp($tmp, 'www-data');
-                            }
-                            if (@rename($tmp, $path)) {
-                                $written++;
-                            } else {
-                                @unlink($tmp);
-                            }
-                        } else {
-                            @unlink($tmp);
-                        }
+                        $write($name, $tpl->renderFile($name, $ctx));
+                    }
+                }
+                // Files without secrets that phones fresh from the box ask for by a vendor
+                // default name (Cisco MPP over TFTP: <model>-3PCC.xml, pointing at its own file).
+                foreach (PhoneTemplates::all() as $tpl) {
+                    foreach ($tpl->staticExportFiles(PhoneProvisionService::baseUrl()) as $name => $body) {
+                        $write((string) $name, (string) $body);
                     }
                 }
             }

@@ -153,7 +153,7 @@ class PhoneLogService
             $rows = [];
             foreach (PhoneProvisionService::recentLog(500) as $r) {
                 $rows[] = ['time' => date('c', strtotime((string) $r['created_at'])), 'ip' => (string) $r['ip'],
-                    'mac' => (string) $r['mac'], 'result' => (string) $r['result'], 'ok' => $r['result'] === 'served',
+                    'mac' => (string) $r['mac'], 'result' => (string) $r['result'], 'ok' => in_array($r['result'], ['served', 'shared', 'bootstrap'], true),
                     'file' => (string) $r['file'], 'detail' => (string) ($r['user_agent'] ?? '')];
             }
         } else {

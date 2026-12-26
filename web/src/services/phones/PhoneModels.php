@@ -188,6 +188,28 @@ final class PhoneModels
         'cisco-cm-8851' => ['vendor' => 'cisco-cm', 'label' => 'Cisco 8851', 'keys' => 5, 'exp_keys' => 0, 'exp_max' => 0],
         'cisco-cm-8861' => ['vendor' => 'cisco-cm', 'label' => 'Cisco 8861', 'keys' => 5, 'exp_keys' => 0, 'exp_max' => 0],
         'cisco-cm-8865' => ['vendor' => 'cisco-cm', 'label' => 'Cisco 8865', 'keys' => 5, 'exp_keys' => 0, 'exp_max' => 0],
+        // Cisco Multiplatform (MPP / 3PCC) firmware: the same hardware as the CallManager entries above,
+        // with Cisco's firmware for third-party SIP platforms (CiscoMppTemplate). Line keys as on Cisco's
+        // data sheets and Cisco's MPP sample profile (Extension_1_..10_ on the 8800); key expansion
+        // modules: 6851 one, 8851 two, 8861/8865 three; 28 keys each (14 x 2 pages, the dual-screen
+        // module; the single-screen module's keys 29-36 stay unconfigured).
+        'cisco-mpp-6821' => ['vendor' => 'cisco-mpp', 'label' => 'Cisco 6821 MPP', 'keys' => 2, 'exp_keys' => 0, 'exp_max' => 0],
+        'cisco-mpp-6841' => ['vendor' => 'cisco-mpp', 'label' => 'Cisco 6841 MPP', 'keys' => 4, 'exp_keys' => 0, 'exp_max' => 0],
+        'cisco-mpp-6851' => ['vendor' => 'cisco-mpp', 'label' => 'Cisco 6851 MPP', 'keys' => 4, 'exp_keys' => 28, 'exp_max' => 1],
+        'cisco-mpp-6861' => ['vendor' => 'cisco-mpp', 'label' => 'Cisco 6861 MPP', 'keys' => 4, 'exp_keys' => 0, 'exp_max' => 0],
+        'cisco-mpp-6871' => ['vendor' => 'cisco-mpp', 'label' => 'Cisco 6871 MPP', 'keys' => 6, 'exp_keys' => 0, 'exp_max' => 0],
+        'cisco-mpp-7811' => ['vendor' => 'cisco-mpp', 'label' => 'Cisco 7811 MPP', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
+        'cisco-mpp-7821' => ['vendor' => 'cisco-mpp', 'label' => 'Cisco 7821 MPP', 'keys' => 2, 'exp_keys' => 0, 'exp_max' => 0],
+        'cisco-mpp-7841' => ['vendor' => 'cisco-mpp', 'label' => 'Cisco 7841 MPP', 'keys' => 4, 'exp_keys' => 0, 'exp_max' => 0],
+        'cisco-mpp-7861' => ['vendor' => 'cisco-mpp', 'label' => 'Cisco 7861 MPP', 'keys' => 16, 'exp_keys' => 0, 'exp_max' => 0],
+        'cisco-mpp-7832' => ['vendor' => 'cisco-mpp', 'label' => 'Cisco 7832 MPP', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
+        'cisco-mpp-8811' => ['vendor' => 'cisco-mpp', 'label' => 'Cisco 8811 MPP', 'keys' => 10, 'exp_keys' => 0, 'exp_max' => 0],
+        'cisco-mpp-8841' => ['vendor' => 'cisco-mpp', 'label' => 'Cisco 8841 MPP', 'keys' => 10, 'exp_keys' => 0, 'exp_max' => 0],
+        'cisco-mpp-8845' => ['vendor' => 'cisco-mpp', 'label' => 'Cisco 8845 MPP', 'keys' => 10, 'exp_keys' => 0, 'exp_max' => 0],
+        'cisco-mpp-8851' => ['vendor' => 'cisco-mpp', 'label' => 'Cisco 8851 MPP', 'keys' => 10, 'exp_keys' => 28, 'exp_max' => 2],
+        'cisco-mpp-8861' => ['vendor' => 'cisco-mpp', 'label' => 'Cisco 8861 MPP', 'keys' => 10, 'exp_keys' => 28, 'exp_max' => 3],
+        'cisco-mpp-8865' => ['vendor' => 'cisco-mpp', 'label' => 'Cisco 8865 MPP', 'keys' => 10, 'exp_keys' => 28, 'exp_max' => 3],
+        'cisco-mpp-8832' => ['vendor' => 'cisco-mpp', 'label' => 'Cisco 8832 MPP', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
         // Poly (VVX Color Expansion Module: 28 keys x 3 pages, numbered after the phone's keys)
         'poly-vvx250' => ['vendor' => 'poly', 'label' => 'Poly VVX 250', 'keys' => 4, 'exp_keys' => 0, 'exp_max' => 0],
         'poly-vvx350' => ['vendor' => 'poly', 'label' => 'Poly VVX 350', 'keys' => 6, 'exp_keys' => 0, 'exp_max' => 0],
@@ -219,7 +241,7 @@ final class PhoneModels
 
     public const VENDORS = [
         'yealink' => 'Yealink', 'grandstream' => 'Grandstream', 'fanvil' => 'Fanvil',
-        'snom' => 'Snom', 'cisco' => 'Cisco SPA', 'cisco-cm' => 'Cisco (CallManager)',
+        'snom' => 'Snom', 'cisco' => 'Cisco SPA', 'cisco-cm' => 'Cisco (CallManager)', 'cisco-mpp' => 'Cisco MPP (3PCC)',
         'poly' => 'Poly', 'nec' => 'NEC', 'gigaset' => 'Gigaset',
     ];
 
@@ -293,6 +315,7 @@ final class PhoneModels
         'gigaset-n510' => 6, 'gigaset-n670' => 20, 'gigaset-n720' => 20, 'gigaset-n870' => 20,
         'gigaset-maxwell-basic' => 4, 'gigaset-maxwell-2' => 6, 'gigaset-maxwell-3' => 6,
         'gigaset-maxwell-4' => 6, 'gigaset-maxwell-10' => 12, 'gigaset-c530ip' => 6, 'gigaset-dx800a' => 6,
+        'cisco-mpp-6821' => 2, 'cisco-mpp-6841' => 4, 'cisco-mpp-6851' => 4, 'cisco-mpp-6861' => 4, 'cisco-mpp-6871' => 6, 'cisco-mpp-7811' => 1, 'cisco-mpp-7821' => 2, 'cisco-mpp-7841' => 4, 'cisco-mpp-7861' => 16, 'cisco-mpp-7832' => 1, 'cisco-mpp-8811' => 10, 'cisco-mpp-8841' => 10, 'cisco-mpp-8845' => 10, 'cisco-mpp-8851' => 10, 'cisco-mpp-8861' => 10, 'cisco-mpp-8865' => 10, 'cisco-mpp-8832' => 1,
     ];
 
     /**
@@ -350,6 +373,13 @@ final class PhoneModels
     /** Vendor of an unknown phone: its file/User-Agent first, the MAC prefix second ('' when unsure). */
     public static function guessVendor(string $mac, string $userAgent, string $file = ''): string
     {
+        // Multiplatform first: its User-Agent also starts with Cisco-CP and a model number.
+        if (
+            ($file !== '' && preg_match('/^mpp[0-9a-fA-F]{12}\.xml$/i', $file))
+            || preg_match('/Cisco[-\/ ]?CP-?\d{4}[A-Z]{0,3}-3PCC|Cisco.{0,40}MPP/i', $userAgent)
+        ) {
+            return 'cisco-mpp';
+        }
         if (
             ($file !== '' && preg_match('/^SEP[0-9a-fA-F]{12}\.cnf\.xml$/i', $file))
             || preg_match('/Cisco-CP[ -]?(?:7841|79|88)/i', $userAgent)

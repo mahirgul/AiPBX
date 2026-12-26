@@ -2,7 +2,8 @@
 
 **Provisioning → Phones** sets up SIP desk phones without typing anything on them: the phone fetches its
 configuration over HTTPS from AiPBX and registers with the right extension, keys and settings.
-Supported: **Yealink**, **Grandstream**, **Fanvil**, **Snom** (including the D865), **Gigaset**, **Cisco SPA**, **Poly** and **NEC** DT700/DT800/DT900 (`185` models listed on the page).
+Supported: **Yealink**, **Grandstream**, **Fanvil**, **Snom** (including the D865), **Gigaset**, **Cisco SPA**, **Cisco Multiplatform (MPP / 3PCC)**, **Poly** and **NEC** DT700/DT800/DT900 (`202` models listed on the page).
+Cisco's 6800/7800/8800 phones with **Multiplatform** firmware work out of the box: see [Cisco Multiplatform (MPP / 3PCC)](cisco-mpp.md).
 Cisco's enterprise **7900/8800 series** (CallManager firmware) are supported too, but they need firmware, an
 Asterisk patch and a folder of shared files that AiPBX cannot ship: see [Cisco 7900 / 8800 series](cisco-callmanager.md).
 A 7900 that is still running SCCP firmware is switched to Cisco's SIP load as part of provisioning — name the
@@ -82,6 +83,7 @@ server in the phone's web interface:
 | Fanvil | *Maintenance → Auto Provision → Server Address* (HTTPS) |
 | Snom | *Setup → Advanced → Update → Setting URL*: the copied URL |
 | Cisco SPA | *Admin login → Advanced → Voice → Provisioning → Profile Rule*: the copied URL |
+| Cisco MPP (3PCC) | *Advanced → Voice → Provisioning → Profile Rule*: the copied URL (it ends in `mpp$MA.xml`), or zero touch: [Cisco Multiplatform](cisco-mpp.md) |
 | Poly | *Settings → Provisioning Server*: server type HTTPS, the copied URL as server address |
 | NEC | The phone's file (configuration) server setting, or DHCP option 66: the copied URL |
 | Cisco 79xx/88xx (CallManager) | Not a URL: these phones ask their server for `SEP<MAC>.cnf.xml` by name, so they are pointed at the PBX by DHCP **option 150** and read the file from the TFTP folder. See [Cisco 7900 / 8800 series](cisco-callmanager.md). |
@@ -102,6 +104,7 @@ is the phone's:
 | Fanvil | `<mac>.cfg` | `f0<model>.cfg` |
 | Snom | `snom<model>-<MAC>.htm` (plug and play) or `snom-<mac>.xml` (setting URL) | `snom<model>.htm` |
 | Cisco SPA | `spa<mac>.xml` | `spa<model>.cfg` |
+| Cisco MPP (3PCC) | `mpp<mac>.xml` (also asked as `Cisco/CP-<model>-3PCC/<mac>.cfg`) | `<model>-3PCC.xml`, a bootstrap without secrets (also in the TFTP folder); language files from the Locales folder |
 | Poly | `<mac>.cfg` (master file, names the next one) and `phone<mac>.cfg` (settings) | `000000000000.cfg` |
 | Cisco 79xx/88xx | `SEP<MAC>.cnf.xml` | `SIPDefault.cnf.xml`, `Softkeys.xml`, `DialTemplate.xml` |
 | NEC | `dt-<mac>.cfg` (master), `dt-<mac>-phone.cfg`, `dt-<mac>-local.cfg` | `dt-000000000000.cfg`, `dt-sip.cfg` |
@@ -188,6 +191,7 @@ registered.
 | Fanvil | `fanvil-check-cfg` | `fanvil-reboot` |
 | Snom | `snom-check-cfg` | `snom-reboot` |
 | Cisco SPA | `sipura-check-cfg` (`resync`) | `linksys-cold-restart` |
+| Cisco MPP (3PCC) | `sipura-check-cfg` (`resync`) | `linksys-cold-restart` (`reboot_now`) |
 | Poly | `polycom-check-cfg` | — (restarts by itself when the new settings need it) |
 | NEC | `nec-check-sync` (the phone restarts and reads its file) | — |
 
