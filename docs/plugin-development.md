@@ -216,6 +216,19 @@ connection by its id and never sees its host, user or password. Declare the scop
   and the health check *Other alerts* e-mails it to the health recipients.
   Prefix keys with your slug, pass your slug as the last argument (a disabled plugin's alerts are hidden),
   and check `class_exists('NoticeService')` for older AiPBX versions.
+- **`user_page.operator_summary`** (AiPBX 1.87+): a card on *Call Center → Operator* with the user's items
+  to handle, e.g. open tickets:
+  `"user_page": {"label": "Support", "operator_summary": {"label": "Open tickets", "icon": "fas fa-ticket-alt"}}`.
+  `user/summary.php` returns `function (string $slug, array $settings, array $user): array` with
+  `['count' => 12, 'items' => [['title' => …, 'subtitle' => …, 'badge' => …, 'focus' => 'ref'], …]]`.
+  The page asks for it at `/apps/<slug>?summary=1` (signed in, the same `visible.php` check) every
+  minute while it is visible, keeps at most 10 items, cuts the texts (120/120/40 characters) and
+  draws them as plain text. Each item links to `/apps/<slug>?focus=<ref>` (`ref`: letters, digits,
+  `.`, `_`, `:`, `-`, at most 64): the core builds the link, so a plugin cannot send the user
+  elsewhere. Every operator's page asks once a minute, so keep `summary.php` fast: read what the
+  plugin stored and refresh remote data in `worker/tick.php`, never call a remote service from it.
+  Label: `user_page.operator_summary`, then `label_i18n`, then `label`. The card joins the
+  page's layout settings (show, hide, order) like the built-in ones.
 
 ---
 

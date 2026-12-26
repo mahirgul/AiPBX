@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/../core/PluginManager.php';
+
 class CcAgentController extends BaseController
 {
     public static function index(): void
@@ -21,8 +23,16 @@ class CcAgentController extends BaseController
 
         $page['extra_js'] = '<script>window.AGENT_EXT = ' . json_encode((string) $agent_ext) . ';</script>'
             . '<script src="' . asset('/assets/js/card_grid_layout.js') . '"></script>'
-            . '<script src="' . asset('/assets/js/agent_ui.js') . '"></script>';
+            . '<script src="' . asset('/assets/js/agent_ui.js') . '"></script>'
+            . '<script src="' . asset('/assets/js/plugin_summary_cards.js') . '"></script>';
 
-        static::renderPage('cc_agent/index', [], $page);
+        try {
+            // Plugins' summary cards (PluginManager::operatorSummaryCards()); a broken plugin never takes the page down.
+            $pluginCards = PluginManager::operatorSummaryCards((array) $user);
+        } catch (\Throwable $e) {
+            error_log('operator summary cards: ' . $e->getMessage());
+            $pluginCards = [];
+        }
+        static::renderPage('cc_agent/index', ['plugin_cards' => $pluginCards], $page);
     }
 }

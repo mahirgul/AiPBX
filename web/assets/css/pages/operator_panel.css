@@ -467,3 +467,8 @@
 .cc-layout-modal-card {
     max-width: 560px;
 }
+
+/* Plugin summary cards (plugin_summary_cards.js): each item is a link to the plugin's page. */
+a.op-plugin-item { color: inherit; text-decoration: none; }
+a.op-plugin-item:hover { border-color: var(--primary); }
+a.op-plugin-item .badge { flex: none; }
