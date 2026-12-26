@@ -254,6 +254,15 @@ connection by its id and never sees its host, user or password. Declare the scop
   and the health check *Other alerts* e-mails it to the health recipients.
   Prefix keys with your slug, pass your slug as the last argument (a disabled plugin's alerts are hidden),
   and check `class_exists('NoticeService')` for older AiPBX versions.
+- **Chat notices** (AiPBX 1.87+): `PluginChat::notice($slug, $extension, $text, $focus = '')` tells one
+  user something in the chat, e.g. "Your ticket #42 was answered". Declare `"scopes": ["chat.notice"]`.
+  - **Where it lands.** Each plugin has its own conversation with each user, opened by the first notice and titled with the user page label (else the plugin's name).
+  - **Reading only.** Nobody can write or call there. The notice is unread until seen, and it is pushed to the mobile app.
+  - **Opting out.** A user who leaves the conversation gets no more notices from that plugin: `notice()` then returns `false`, as it does for an unknown or inactive extension, too many notices, or the chat service not running.
+  - **Text.** Plain text, at most 250 characters.
+  - **Link.** With a user page, the notice has an *Open* link to `/apps/<slug>`. A `$focus` reference (letters, digits, `.`, `_`, `:`, `-`, at most 64) makes it `/apps/<slug>?focus=<ref>`. The core builds that address, so a plugin cannot send the user elsewhere.
+  - **Limits.** The chat service accepts 20 notices at once per plugin and user, then one every 30 seconds. Send what changed, not every poll.
+  - **Calling it.** `PluginChat::notice()` throws when the plugin is disabled or did not declare the scope. Check `class_exists('PluginChat')` for older AiPBX versions.
 - **`user_page.operator_summary`** (AiPBX 1.87+): a card on *Call Center → Operator* with the user's items
   to handle, e.g. open tickets:
   `"user_page": {"label": "Support", "operator_summary": {"label": "Open tickets", "icon": "fas fa-ticket-alt"}}`.

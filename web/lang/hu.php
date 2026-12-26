@@ -4420,6 +4420,8 @@ return [
     'js.chat.members' => 'tag',
     'js.chat.err_start' => 'Nem sikerült elindítani a csevegést: %s',
     'js.chat.click_group_info' => 'Kattintson a csoport adataiért',
+    'js.chat.app_notice_only' => 'Egy alkalmazás értesítései: az itteni válaszokat senki sem olvassa. Lépjen ki a beszélgetésből, ha nem kéri őket.',
+    'js.chat.app_notice_open' => 'Megnyitás',
     'js.chat.online' => 'Online',
     'js.chat.call_started_voice' => '%s hanghívást indított',
     'js.chat.call_started_video' => '%s videohívást indított',

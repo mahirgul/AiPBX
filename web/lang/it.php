@@ -4420,6 +4420,8 @@ return [
     'js.chat.members' => 'membri',
     'js.chat.err_start' => 'Impossibile avviare la chat: %s',
     'js.chat.click_group_info' => 'Clicchi per le info del gruppo',
+    'js.chat.app_notice_only' => 'Avvisi da un\'app: qui le risposte non vengono lette. Esca dalla conversazione per non riceverli più.',
+    'js.chat.app_notice_open' => 'Apri',
     'js.chat.online' => 'Online',
     'js.chat.call_started_voice' => '%s ha avviato una chiamata vocale',
     'js.chat.call_started_video' => '%s ha avviato una videochiamata',

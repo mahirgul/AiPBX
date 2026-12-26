@@ -114,12 +114,13 @@
 
     // ---- new messages ------------------------------------------------------
     function preview(m) {
-        if (m.msg_type === 'text' || !m.msg_type) return String(m.message || '').slice(0, 120);
+        if (m.msg_type === 'text' || !m.msg_type || m.system_event === 'app_notice') return String(m.message || '').slice(0, 120);
         return __('js.chat_global.attachment') + (m.file_name ? ' ' + m.file_name : '');
     }
 
     function onMessage(m) {
-        if (!m || String(m.sender_ext) === st.ext || m.msg_type === 'system') {
+        // System messages stay quiet, except a notice from an app (PluginChat::notice).
+        if (!m || String(m.sender_ext) === st.ext || (m.msg_type === 'system' && m.system_event !== 'app_notice')) {
             refreshUnreadSoon();
             return;
         }
@@ -144,7 +145,8 @@
 
     function openChat(m) {
         const conv = m && m.conversation_id ? st.convs.find(c => c.id === m.conversation_id) : null;
-        const isDirect = !conv || conv.type === 'direct';
+        const isAppNotice = !!(m && m.system_event === 'app_notice');
+        const isDirect = !isAppNotice && (!conv || conv.type === 'direct');
         // A page that can answer in place (the operator panel's mini chat) goes first for direct chats.
         if (isDirect && m && m.sender_ext && window.AiPBXChat && typeof window.AiPBXChat.openHandler === 'function'
             && window.AiPBXChat.openHandler(String(m.sender_ext))) return;
