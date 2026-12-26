@@ -24,7 +24,11 @@ class PauseReasonsController extends BaseController
                 $isActive = !empty($_POST['is_active']) ? 1 : 0;
                 $warnOnExceed = !empty($_POST['warn_on_exceed']) ? 1 : 0;
                 $autoUnpause = !empty($_POST['auto_unpause']) ? 1 : 0;
-                PauseReasonRepository::saveReason($id, $code, $name, $icon, $maxMinutes, $sortOrder, $isActive, $warnOnExceed, $autoUnpause);
+                $blockDirectCalls = !empty($_POST['block_direct_calls']) ? 1 : 0;
+                PauseReasonRepository::saveReason($id, $code, $name, $icon, $maxMinutes, $sortOrder, $isActive, $warnOnExceed, $autoUnpause, $blockDirectCalls);
+                // Agents already on this break: their extension becomes busy (or free) now.
+                require_once __DIR__ . '/../services/LampService.php';
+                LampService::refresh();
                 return t('common.saved', 'Saved.');
             }),
             'toggle_status' => static fn () => PBXHelper::handleAction($token, static function (): string {
@@ -33,6 +37,8 @@ class PauseReasonsController extends BaseController
             }),
             'delete_reason' => static fn () => PBXHelper::handleAction($token, static function (): string {
                 PauseReasonRepository::deleteById((int) ($_POST['reason_id'] ?? 0));
+                require_once __DIR__ . '/../services/LampService.php';
+                LampService::refresh();
                 return t('common.deleted', 'Deleted.');
             }),
         ]);

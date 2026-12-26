@@ -46,6 +46,72 @@
     </div>
 </div>
 
+<?php
+// Time per reason and per agent over the whole period (PauseReportRepository::summary()).
+$summary = $summary ?? ['by_reason' => [], 'by_agent' => [], 'seconds' => 0];
+$sumMeta = $reason_meta_map ?? (class_exists('PauseReasonRepository') ? PauseReasonRepository::mapByName() : []);
+$sumLabel = static function (string $raw) use ($sumMeta): string {
+    if ($raw === '') {
+        return (string) t('pause_reports.other');
+    }
+    $label = class_exists('PauseReasonRepository') ? PauseReasonRepository::displayNameForRaw($raw, $sumMeta) : $raw;
+    $icon = !empty($sumMeta[$raw]['icon']) ? (string) $sumMeta[$raw]['icon'] . ' ' : '';
+    return $icon . $label;
+};
+$sumReasons = array_keys($summary['by_reason']);
+?>
+<?php if ($summary['by_reason'] !== []): ?>
+<div class="card">
+    <h3 class="u-fs-16 u-fw-700 u-mb-6"><i class="fas fa-chart-pie"></i> <?php echo htmlspecialchars(t('pause_reports.summary_by_reason')); ?></h3>
+    <p class="u-muted u-fs-12 u-mb-12"><?php echo htmlspecialchars(t('pause_reports.summary_note')); ?></p>
+    <?php echo uiTableOpen([
+        t('pause_reports.col_reason'),
+        t('export.col_count'),
+        t('pause_reports.col_total_duration'),
+        t('pause_reports.col_avg'),
+        t('pause_reports.col_share'),
+    ], ['search' => false]); ?>
+        <?php foreach ($summary['by_reason'] as $raw => $v):
+            $share = $summary['seconds'] > 0 ? round($v['seconds'] * 100 / $summary['seconds'], 1) : 0.0;
+        ?>
+            <tr>
+                <td class="u-fw-700"><?php echo htmlspecialchars($sumLabel((string) $raw)); ?></td>
+                <td><?php echo (int) $v['count']; ?></td>
+                <td class="u-fw-700"><?php echo htmlspecialchars(PauseReportRepository::formatSeconds((int) $v['seconds'])); ?></td>
+                <td><?php echo htmlspecialchars(PauseReportRepository::formatSeconds($v['count'] > 0 ? intdiv((int) $v['seconds'], (int) $v['count']) : 0)); ?></td>
+                <td data-order="<?php echo htmlspecialchars((string) $share); ?>">
+                    <progress max="100" value="<?php echo htmlspecialchars((string) $share); ?>"></progress>
+                    <?php echo htmlspecialchars(number_format($share, 1)); ?>%
+                </td>
+            </tr>
+        <?php endforeach; ?>
+    <?php echo uiTableClose(); ?>
+
+    <h3 class="u-fs-16 u-fw-700 u-mt-20 u-mb-12"><i class="fas fa-user-clock"></i> <?php echo htmlspecialchars(t('pause_reports.summary_by_agent')); ?></h3>
+    <?php
+    $agentCols = [t('pause_reports.col_agent'), t('pause_reports.col_extension')];
+    foreach ($sumReasons as $raw) {
+        $agentCols[] = htmlspecialchars($sumLabel((string) $raw));   // uiTableOpen() writes labels as HTML
+    }
+    $agentCols[] = t('pause_reports.col_total');
+    echo uiTableOpen($agentCols);
+    ?>
+        <?php foreach ($summary['by_agent'] as $ext => $a): ?>
+            <tr>
+                <td class="u-fw-700"><?php echo htmlspecialchars($a['name'] !== '' ? $a['name'] : '-'); ?></td>
+                <td><span class="badge badge-info"><i class="fas fa-phone"></i> <?php echo htmlspecialchars((string) $ext); ?></span></td>
+                <?php foreach ($sumReasons as $raw):
+                    $sec = (int) ($a['reasons'][$raw] ?? 0);
+                ?>
+                    <td data-order="<?php echo $sec; ?>"><?php echo $sec > 0 ? htmlspecialchars(PauseReportRepository::formatSeconds($sec)) : '<span class="u-muted">–</span>'; ?></td>
+                <?php endforeach; ?>
+                <td class="u-fw-700" data-order="<?php echo (int) $a['seconds']; ?>"><?php echo htmlspecialchars(PauseReportRepository::formatSeconds((int) $a['seconds'])); ?></td>
+            </tr>
+        <?php endforeach; ?>
+    <?php echo uiTableClose(); ?>
+</div>
+<?php endif; ?>
+
 <div class="card">
 
     <!-- Filter Form -->

@@ -41,6 +41,9 @@ try {
     } catch (\Throwable $e) {
         $appendLog('/var/log/asterisk/sync_queue_logs_error.log', date('[Y-m-d H:i:s] ') . 'auto_unpause: ' . $e->getMessage() . "\n");
     }
+    // Breaks that make the extension busy for direct calls (LampService BREAK states).
+    require_once dirname(__DIR__) . '/src/services/LampService.php';
+    LampService::refreshBreaks();
 
     $inserted = QueueLogSyncService::syncFromAsterisk($db);
     if ($inserted > 0) {

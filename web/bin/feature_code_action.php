@@ -16,6 +16,7 @@ if (PHP_SAPI !== 'cli') {   // cron/dialplan tool; never over HTTP
 require_once dirname(__DIR__) . '/config.php';
 require_once dirname(__DIR__) . '/src/asterisk_sync.php';
 require_once dirname(__DIR__) . '/src/queue_helper.php';
+require_once dirname(__DIR__) . '/src/services/LampService.php';
 require_once dirname(__DIR__) . '/src/internal_dispatch.php';
 
 $action = $argv[1] ?? '';
@@ -99,6 +100,7 @@ switch ($action) {
         if ($join) {
             $stmt_close_pause = $db->prepare("UPDATE cc_pause_logs SET end_time = NOW(), duration = TIMESTAMPDIFF(SECOND, start_time, NOW()), status = 'COMPLETED' WHERE agent_extension = ? AND status = 'PAUSED'");
             $stmt_close_pause->execute([$ext]);
+            LampService::refreshBreak((string) $ext);
         }
 
         foreach ($targetQueues as $q_name) {
@@ -129,6 +131,7 @@ switch ($action) {
             }
             $stmt_close_pause = $db->prepare("UPDATE cc_pause_logs SET end_time = NOW(), duration = TIMESTAMPDIFF(SECOND, start_time, NOW()), status = 'COMPLETED' WHERE agent_extension = ? AND status = 'PAUSED'");
             $stmt_close_pause->execute([$ext]);
+            LampService::refreshBreak((string) $ext);
         }
         break;
 

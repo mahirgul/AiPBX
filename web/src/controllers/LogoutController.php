@@ -29,6 +29,8 @@ class LogoutController extends BaseController
                 if (empty(QueueHelper::staticQueuesOf($ext))) {
                     $stmt_pause = $db->prepare("UPDATE cc_pause_logs SET end_time = NOW(), duration = TIMESTAMPDIFF(SECOND, start_time, NOW()), status = 'COMPLETED' WHERE agent_extension = ? AND status = 'PAUSED'");
                     $stmt_pause->execute([$ext]);
+                    require_once __DIR__ . '/../services/LampService.php';
+                    LampService::refreshBreak((string) $ext);
                 }
             } catch (\Throwable $e) {
                 error_log("Logout queue cleanup failed: " . $e->getMessage());

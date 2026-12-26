@@ -37,6 +37,9 @@
                                 <span class="badge badge-success u-fs-11" title="<?php echo h(t('pause_reasons.auto_unpause')); ?>"><i class="fas fa-rotate-left"></i></span>
                             <?php endif; ?>
                         <?php endif; ?>
+                        <?php if (!empty($r['block_direct_calls'])): ?>
+                            <span class="badge badge-danger u-fs-11 u-ml-6" title="<?php echo h(t('pause_reasons.block_direct_calls')); ?>"><i class="fas fa-phone-slash"></i></span>
+                        <?php endif; ?>
                     </td>
                     <td class="text-right">
                         <div class="table-actions-cell">
@@ -100,6 +103,10 @@
                         <input type="checkbox" name="auto_unpause" id="pr_auto_unpause" value="1" class="u-check">
                         <span><?php echo h(t('pause_reasons.auto_unpause_label')); ?></span>
                     </label>
+                    <label class="u-check-label u-mb-6">
+                        <input type="checkbox" name="block_direct_calls" id="pr_block_direct" value="1" class="u-check">
+                        <span><?php echo h(t('pause_reasons.block_direct_calls_label')); ?></span>
+                    </label>
                     <label class="u-check-label">
                         <input type="checkbox" name="is_active" id="pr_active" value="1" class="u-check" checked>
                         <span><?php echo h(t('common.active')); ?></span>
@@ -121,6 +128,7 @@ window.openPauseReasonModal = function (row) {
     document.getElementById('pr_sort').value = row ? (row.sort_order ?? 10) : 10;
     document.getElementById('pr_warn').checked = row ? Number(row.warn_on_exceed ?? 1) === 1 : true;
     document.getElementById('pr_auto_unpause').checked = row ? Number(row.auto_unpause ?? 0) === 1 : false;
+    document.getElementById('pr_block_direct').checked = row ? Number(row.block_direct_calls ?? 0) === 1 : false;
     document.getElementById('pr_active').checked = row ? Number(row.is_active) === 1 : true;
     UIHelper.openOverlayModal('pauseReasonModal');
 };
