@@ -1988,6 +1988,7 @@ return [
     'softphone_drawer.close_tooltip' => 'Stäng',
     'softphone_drawer.clear_tooltip' => 'Rensa',
     'softphone_drawer.clear_label' => 'Rensa',
+    'softphone_drawer.voice_call_tooltip' => 'Röstsamtal',
     'pending_sync.title' => 'Väntande ändringar',
     'pending_sync.auto_apply' => 'Tillämpa ändringar direkt',
     'pending_sync.auto_apply_hint' => 'Efter varje sparande skrivs ändringarna till Asterisk omedelbart. Om tillämpningen misslyckas stannar ändringen på denna lista. En ändring av serveradressen väntar alltid här.',

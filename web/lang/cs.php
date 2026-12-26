@@ -1988,6 +1988,7 @@ return [
     'softphone_drawer.close_tooltip' => 'Zavřít',
     'softphone_drawer.clear_tooltip' => 'Vymazat',
     'softphone_drawer.clear_label' => 'Vymazat',
+    'softphone_drawer.voice_call_tooltip' => 'Hlasový hovor',
     'pending_sync.title' => 'Čekající změny',
     'pending_sync.auto_apply' => 'Použít změny okamžitě',
     'pending_sync.auto_apply_hint' => 'Po každém uložení se změny ihned zapíší do Asterisku. Pokud aplikace selže, změna zůstane v tomto seznamu. Změna adresy serveru zde čeká vždy.',

@@ -1988,6 +1988,7 @@ return [
     'softphone_drawer.close_tooltip' => 'Sulje',
     'softphone_drawer.clear_tooltip' => 'Tyhjennä',
     'softphone_drawer.clear_label' => 'Tyhjennä',
+    'softphone_drawer.voice_call_tooltip' => 'Äänipuhelu',
     'pending_sync.title' => 'Odottavat muutokset',
     'pending_sync.auto_apply' => 'Ota muutokset käyttöön heti',
     'pending_sync.auto_apply_hint' => 'Jokaisen tallennuksen jälkeen muutokset kirjoitetaan Asteriskiin välittömästi. Jos käyttöönotto epäonnistuu, muutos jää tähän luetteloon. Palvelinosoitteen muutos odottaa aina tässä.',

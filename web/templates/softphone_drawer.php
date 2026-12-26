@@ -29,12 +29,21 @@
         <button type="button" class="header-phone-key" onclick="headerPhonePressKey('#')">#</button>
     </div>
 
+    <?php
+    $drawerVideoEnabled = isset($videoCallsEnabled)
+        ? (bool) $videoCallsEnabled
+        : (getSystemSetting('video_calls_enabled', '0') === '1'
+            && in_array('video', parsePhoneModes($user['allowed_phone_mode'] ?? 'both'), true));
+    ?>
     <div class="header-phone-drawer-foot">
         <button type="button" class="btn btn-secondary header-phone-drawer-clear" onclick="headerPhoneClear()" data-tip="<?php echo htmlspecialchars(t('softphone_drawer.clear_tooltip'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('softphone_drawer.clear_tooltip'), ENT_QUOTES); ?>">
-            <i class="fas fa-backspace" aria-hidden="true"></i> <?php echo t('softphone_drawer.clear_label'); ?>
+            <i class="fas fa-backspace" aria-hidden="true"></i>
         </button>
-        <button type="button" id="header-phone-drawer-call" class="btn btn-success header-phone-drawer-call" onclick="headerPhoneDrawerCall()" data-tip="<?php echo htmlspecialchars(t('my_phone.btn_call'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('my_phone.btn_call'), ENT_QUOTES); ?>">
+        <button type="button" id="header-phone-drawer-call" class="btn btn-success header-phone-drawer-call" onclick="headerPhoneDrawerCall(false)" data-tip="<?php echo htmlspecialchars(t('softphone_drawer.voice_call_tooltip'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('softphone_drawer.voice_call_tooltip'), ENT_QUOTES); ?>">
             <i class="fas fa-phone" aria-hidden="true"></i>
+        </button>
+        <button type="button" id="header-phone-drawer-video-call" class="btn btn-primary header-phone-drawer-call header-phone-drawer-video-call" onclick="headerPhoneDrawerCall(true)" data-tip="<?php echo htmlspecialchars(t('topbar.video_call_tooltip'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('topbar.video_call_tooltip'), ENT_QUOTES); ?>"<?php echo $drawerVideoEnabled ? '' : ' style="display: none;"'; ?>>
+            <i class="fas fa-video" aria-hidden="true"></i>
         </button>
     </div>
 </div>

@@ -1988,6 +1988,7 @@ return [
     'softphone_drawer.close_tooltip' => 'Zamknij',
     'softphone_drawer.clear_tooltip' => 'Wyczyść',
     'softphone_drawer.clear_label' => 'Wyczyść',
+    'softphone_drawer.voice_call_tooltip' => 'Rozmowa głosowa',
     'pending_sync.title' => 'Oczekujące zmiany',
     'pending_sync.auto_apply' => 'Zastosuj zmiany natychmiast',
     'pending_sync.auto_apply_hint' => 'Po każdym zapisaniu zmiany są od razu zapisywane w Asterisku. Jeśli zastosowanie się nie powiedzie, zmiana pozostaje na tej liście. Zmiana adresu serwera zawsze oczekuje tutaj.',
