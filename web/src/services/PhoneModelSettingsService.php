@@ -39,6 +39,95 @@ class PhoneModelSettingsService
         return self::parse(self::all()[$model] ?? '', $model)['settings'];
     }
 
+    /**
+     * What one phone's file gets: $base (settings AiPBX derives from its own options, such as an
+     * always-on display), then its model's settings, then the phone's own (pbx_phones.extra_settings).
+     * A later one replaces an earlier one of the same name, whatever its case.
+     *
+     * @param array<string, string> $base
+     * @return array{settings: array<string, string>, attributes: array<string, array<string, string>>}
+     */
+    public static function forPhone(array $phone, array $base = []): array
+    {
+        $model = (string) ($phone['model'] ?? '');
+        $modelParsed = self::parse(self::all()[$model] ?? '', $model);
+        $own = self::parse((string) ($phone['extra_settings'] ?? ''), $model);
+        $settings = self::overlay(self::overlay($base, $modelParsed['settings']), $own['settings']);
+        $attributes = self::overlayAttributes($modelParsed['attributes'], $own['attributes'], array_keys($settings));
+        return ['settings' => $settings, 'attributes' => $attributes];
+    }
+
+    /**
+     * $under with $over on top. A name of $over that $under has in another case keeps $under's
+     * spelling (as PhoneTemplate::settingName does), so the file holds the setting once.
+     *
+     * @param array<string, string> $under
+     * @param array<string, string> $over
+     * @return array<string, string>
+     */
+    private static function overlay(array $under, array $over): array
+    {
+        foreach ($over as $name => $value) {
+            $key = (string) $name;
+            foreach (array_keys($under) as $existing) {
+                if (strcasecmp((string) $existing, $key) === 0) {
+                    $key = (string) $existing;
+                    break;
+                }
+            }
+            $under[$key] = $value;
+        }
+        return $under;
+    }
+
+    /**
+     * Merges Snom XML element attributes case-insensitively, keyed by the winning setting spelling
+     * so templates find phone-level attribute overrides under the same key as the setting value.
+     *
+     * @param array<string, array<string, string>> $under
+     * @param array<string, array<string, string>> $over
+     * @param list<int|string> $canonicalKeys
+     * @return array<string, array<string, string>>
+     */
+    private static function overlayAttributes(array $under, array $over, array $canonicalKeys): array
+    {
+        $canonical = [];
+        foreach ($canonicalKeys as $k) {
+            $canonical[strtolower((string) $k)] = (string) $k;
+        }
+        $merged = [];
+        foreach ($under as $name => $attrs) {
+            $key = $canonical[strtolower((string) $name)] ?? (string) $name;
+            $merged[$key] = $attrs;
+        }
+        foreach ($over as $name => $attrs) {
+            $key = $canonical[strtolower((string) $name)] ?? (string) $name;
+            $merged[$key] = isset($merged[$key]) ? array_merge($merged[$key], $attrs) : $attrs;
+        }
+        return $merged;
+    }
+
+    /**
+     * The text of one phone's own settings, checked like a model's: '' clears them.
+     *
+     * @throws \Exception with the reason, when a line is wrong or the model takes no extra settings
+     */
+    public static function checkPhoneText(string $text, string $model): string
+    {
+        $text = trim(str_replace("\r\n", "\n", $text));
+        if ($text === '') {
+            return '';
+        }
+        if (!isset(self::supportedModels()[$model])) {
+            throw new \Exception(t('phones.own_err_model'));
+        }
+        $parsed = self::parse($text, $model);
+        if ($parsed['errors'] !== []) {
+            throw new \Exception(implode(' ', $parsed['errors']));
+        }
+        return $text;
+    }
+
     /** @return array<string, array<string, string>> name => attributes given in Snom XML (perm, label …) */
     public static function attributesForModel(string $model): array
     {
