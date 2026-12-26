@@ -15,7 +15,7 @@ final class CreateCcAgentShifts extends AbstractMigration
         if ($this->hasTable('cc_agent_shifts')) {
             return;
         }
-        $this->table('cc_agent_shifts', ['id' => true])
+        $this->table('cc_agent_shifts', ['id' => true, 'encoding' => 'utf8mb4', 'collation' => 'utf8mb4_general_ci'])
             ->addColumn('user_id', 'integer', ['null' => false])
             ->addColumn('agent_extension', 'string', ['limit' => 20, 'null' => false])
             ->addColumn('agent_name', 'string', ['limit' => 100, 'null' => true, 'default' => null])
