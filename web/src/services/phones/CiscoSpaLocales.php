@@ -32,8 +32,11 @@ final class CiscoSpaLocales
     /** A dictionary is some tens of KB; anything bigger is not one. */
     public const MAX_BYTES = 1048576;
 
-    /** AiPBX's language code → the two letters in Cisco's file names, where they differ. */
-    private const FILE_CODES = ['nb' => 'no'];
+    /**
+     * AiPBX's language code → the two letters in Cisco's file names, where they differ
+     * (Cisco's own packages: spa50x_30x_dk_v749.xml, _se_, _no_, and _cz_ for Czech).
+     */
+    private const FILE_CODES = ['nb' => 'no', 'da' => 'dk', 'sv' => 'se', 'cs' => 'cz'];
 
     /** Languages Cisco's SPA dictionaries do not cover the same way (Chinese needs a font the SPA cannot load from a script). */
     private const UNSUPPORTED = ['zh' => true];
