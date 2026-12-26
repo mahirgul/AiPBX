@@ -18,8 +18,9 @@ class PauseReportController extends BaseController
         $user_ext = $user['extension'] ?? '';
         $can_view_all = ($role === 'admin' || !empty($user['can_view_all_cdrs']));
 
-        $start_date = trim($_GET['start_date'] ?? date('Y-m-d'));
-        $end_date = trim($_GET['end_date'] ?? date('Y-m-d'));
+        // Today, yesterday, the last 7/30/90 days or custom dates (old links with only dates: custom).
+        $rangeIn = trim((string) ($_GET['date_range'] ?? (isset($_GET['start_date']) ? 'custom' : 'today')));
+        [$start_date, $end_date, $date_range] = PauseReportRepository::period($rangeIn, trim((string) ($_GET['start_date'] ?? '')), trim((string) ($_GET['end_date'] ?? '')));
         $agent_filter = trim($_GET['agent_filter'] ?? '');
         $reason_filter = trim($_GET['reason_filter'] ?? '');
 
@@ -51,7 +52,8 @@ class PauseReportController extends BaseController
             ReportExport::send(static::exportDoc($logs, $start_date, $end_date, array_filter([
                 t('pause_reports.field_agent_filter') => $agent_filter,
                 t('pause_reports.field_reason_filter') => $filter_reason_label,
-            ]), compact('total_breaks', 'total_sec', 'avg_sec', 'active_breaks', 'top_reason'), $reason_meta_map, $summary), $format, 'pause-report');
+            ]), compact('total_breaks', 'total_sec', 'avg_sec', 'active_breaks', 'top_reason'), $reason_meta_map, $summary,
+                PauseReportRepository::shifts($start_date, $end_date, $can_view_all, $user_ext, $agent_filter, ReportExport::rowLimit($format))), $format, 'pause-report');
         }
 
         $agents = $can_view_all ? PauseReportRepository::distinctAgents() : [];
@@ -61,6 +63,8 @@ class PauseReportController extends BaseController
         static::renderPage('pause_reports/index', [
             'start_date' => $start_date,
             'end_date' => $end_date,
+            'date_range' => $date_range,
+            'shifts' => PauseReportRepository::shifts($start_date, $end_date, $can_view_all, $user_ext, $agent_filter),
             'agent_filter' => $agent_filter,
             'reason_filter' => $reason_filter,
             'can_view_all' => $can_view_all,
@@ -77,10 +81,20 @@ class PauseReportController extends BaseController
         ], ['title' => $page_title]);
     }
 
+    /** How a shift ended, for the list and the export. */
+    public static function shiftEndLabel(array $shift): string
+    {
+        return match ((string) ($shift['status'] ?? '') === 'OPEN' ? 'open' : (string) ($shift['end_reason'] ?? '')) {
+            'open' => t('pause_reports.shift_open'),
+            'idle' => t('pause_reports.shift_idle'),
+            default => t('pause_reports.shift_logout'),
+        };
+    }
+
     /**
      * @param array<string, array<string, mixed>> $reasonMetaMap
      */
-    protected static function exportDoc(array $logs, string $startDate, string $endDate, array $filters, array $st, array $reasonMetaMap = [], ?array $summary = null): array
+    protected static function exportDoc(array $logs, string $startDate, string $endDate, array $filters, array $st, array $reasonMetaMap = [], ?array $summary = null, array $shifts = []): array
     {
         $other = t('pause_reports.other');
         $labelFor = static function (string $raw) use ($other, $reasonMetaMap): string {
@@ -121,7 +135,13 @@ class PauseReportController extends BaseController
                 [t('pause_reports.stat_top_reason'), (string) $st['top_reason'], ''],
             ],
             'sections' => [
-                [
+                $summary !== null ? [
+                    'title' => t('export.by_agent'),
+                    'columns' => [[t('pause_reports.col_extension'), 'text'], [t('pause_reports.col_agent'), 'text'], [t('pause_reports.col_shift'), 'dur'],
+                        [t('export.col_count'), 'int'], [t('pause_reports.col_break_total'), 'dur'], [t('pause_reports.col_available'), 'dur']],
+                    'rows' => array_map(fn($ext, $v) => [(string) $ext, $v['name'], $v['shift_seconds'], $v['count'], $v['seconds'], max(0, $v['shift_seconds'] - $v['seconds'])],
+                        array_keys($summary['by_agent']), array_values($summary['by_agent'])),
+                ] : [
                     'title' => t('export.by_agent'),
                     'columns' => [[t('pause_reports.col_extension'), 'text'], [t('pause_reports.col_agent'), 'text'], [t('export.col_count'), 'int'], [t('pause_reports.col_total_duration'), 'dur']],
                     'rows' => array_map(fn($ext, $v) => [(string) $ext, $v['name'], $v['count'], $v['sec']], array_keys($byAgent), array_values($byAgent)),
@@ -130,6 +150,13 @@ class PauseReportController extends BaseController
                     'title' => t('export.by_reason'),
                     'columns' => [[t('pause_reports.col_reason'), 'text'], [t('export.col_count'), 'int'], [t('pause_reports.col_total_duration'), 'dur']],
                     'rows' => array_map(fn($r, $v) => [$r, $v['count'], $v['sec']], array_keys($byReason), array_values($byReason)),
+                ],
+                [
+                    'title' => t('pause_reports.shifts_title'),
+                    'columns' => [[t('pause_reports.col_extension'), 'text'], [t('pause_reports.col_agent'), 'text'], [t('pause_reports.col_shift_start'), 'datetime'],
+                        [t('pause_reports.col_shift_end'), 'datetime'], [t('pause_reports.col_shift'), 'dur'], [t('pause_reports.col_shift_end_reason'), 'text']],
+                    'rows' => array_map(fn(array $s) => [(string) $s['agent_extension'], (string) ($s['agent_name'] ?? ''), strtotime((string) $s['start_time']),
+                        $s['end_time'] ? strtotime((string) $s['end_time']) : '', (int) $s['duration_sec'], static::shiftEndLabel($s)], $shifts),
                 ],
                 [
                     'title' => t('pause_reports.summary_by_agent'),
