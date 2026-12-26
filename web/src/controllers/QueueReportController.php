@@ -96,6 +96,8 @@ class QueueReportController extends BaseController
                 return [$today - 6 * 86400, $today + 86399, $range, $startDate, $endDate];
             case 'month':
                 return [$today - 29 * 86400, $today + 86399, $range, $startDate, $endDate];
+            case 'quarter':
+                return [$today - 89 * 86400, $today + 86399, $range, $startDate, $endDate];
             case 'custom':
                 $s = strtotime($startDate);
                 $e = strtotime($endDate);

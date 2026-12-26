@@ -24,6 +24,18 @@ PortalHooks::on('auth.before_login_success', 'login_alert', static function (arr
     }
 });
 
+PortalHooks::on('auth.session_established', 'agent_shift', static function (array $payload): void {
+    // A call center agent's working time starts when they sign in to the portal.
+    require_once __DIR__ . '/services/AgentShiftService.php';
+    $db = getDB();
+    $st = $db->prepare('SELECT id, username, full_name, extension, role FROM sys_users WHERE id = ?');
+    $st->execute([(int) ($payload['user_id'] ?? 0)]);
+    $user = $st->fetch(PDO::FETCH_ASSOC);
+    if (is_array($user)) {
+        AgentShiftService::start($db, $user);
+    }
+});
+
 PortalHooks::on('auth.login_failed', 'webhook_login_failed', static function (array $payload): void {
     $file = __DIR__ . '/services/WebhookService.php';
     if (!class_exists('WebhookService', false) && is_file($file)) {
