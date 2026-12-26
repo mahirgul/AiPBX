@@ -2,7 +2,7 @@
 
 **Provisioning → Phones** sets up SIP desk phones without typing anything on them: the phone fetches its
 configuration over HTTPS from AiPBX and registers with the right extension, keys and settings.
-Supported: **Yealink**, **Grandstream**, **Fanvil**, **Snom** (including the D865), **Gigaset**, **Cisco SPA**, **Cisco Multiplatform (MPP / 3PCC)**, **Poly** and **NEC** DT700/DT800/DT900 (`202` models listed on the page).
+Supported: **Yealink**, **Grandstream**, **Fanvil**, **Snom** (including the D865), **Gigaset**, **Cisco SPA**, **Cisco Multiplatform (MPP / 3PCC)**, **Poly** and **NEC** DT700/DT800/DT900 (`206` models listed on the page).
 Cisco's 6800/7800/8800 phones with **Multiplatform** firmware work out of the box: see [Cisco Multiplatform (MPP / 3PCC)](cisco-mpp.md).
 Cisco's enterprise **7900/8800 series** (CallManager firmware) are supported too, but they need firmware, an
 Asterisk patch and a folder of shared files that AiPBX cannot ship: see [Cisco 7900 / 8800 series](cisco-callmanager.md).
@@ -261,7 +261,24 @@ Limits in this first version:
 - **Snom:** keys are one list (`fkey` 0…): the D7 module keys follow the phone's own keys. Park
   keys are `orbit` keys.
 - **Cisco SPA:** line keys use *Extended Function* (`fnc=blf+sd+cp`, `sd`, `prk`, `dnd`), SPA500S
-  keys `Unit_<n>_Key_<k>`. Three preferred codecs at most; Opus is not offered.
+  keys `Unit_<n>_Key_<k>`. Three preferred codecs at most; Opus is not offered. Models: SPA303,
+  SPA501G, SPA502G, SPA504G, SPA508G, SPA509G, SPA512G, SPA514G and SPA525G2.
+  - *Dial plan:* the factory plan is American, and its `0` rule dials as soon as 0 is pressed, so an
+    Italian number (0…) could never be dialled. AiPBX writes `([x*#].)`: the phone dials 3 seconds after
+    the last digit, or at once with the Dial key, and Asterisk decides what the number is.
+  - *Time and tones:* the same as on the Multiplatform phones: the region's time zone with its daylight
+    saving rule (the phone changes the hour by itself), 24-hour clock and day/month outside North
+    America, Italian tones for Italy and the ETSI 425 Hz tones for the rest of continental Europe.
+  - *Display language:* like the Multiplatform phones, a SPA shows English until it gets Cisco's
+    dictionaries; the language setting alone changes nothing. Cisco publishes them per firmware
+    release: `spa50x_30x_<language>_v<release>.xml` (SPA303, SPA50x, SPA51x) and
+    `spa525_<language>_v<release>.xml` (SPA525G2), e.g. `spa50x_30x_it_v762.xml` for firmware 7.6.2.
+    Put the language **and the English file of the same release** (`spa50x_30x_en_v762.xml`) into
+    `/var/lib/aipbx/tftp/Locales/`, the folder of the Multiplatform files. AiPBX picks the release
+    closest to the firmware the phone reports and writes `Dictionary_Server_Script` and
+    `Language_Selection`; without the files the phone gets English and its file says why in a comment.
+    The files are served from `/provision/` without a token, like the Multiplatform ones, and only names
+    of this form are.
 - **Poly:** keys use line key reassignment; BLF keys watch the number, speed dial and park keys
   are *automata* entries of the same list (they dial without a lamp). Expansion module keys follow
   the phone's own keys.

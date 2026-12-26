@@ -163,9 +163,13 @@ final class PhoneModels
         'snom-c620' => ['vendor' => 'snom', 'label' => 'Snom C620', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
         // Cisco SPA (Linksys-style XML; SPA500S: 32 keys per module)
         'cisco-spa303' => ['vendor' => 'cisco', 'label' => 'Cisco SPA303', 'keys' => 3, 'exp_keys' => 0, 'exp_max' => 0],
+        'cisco-spa501g' => ['vendor' => 'cisco', 'label' => 'Cisco SPA501G', 'keys' => 8, 'exp_keys' => 32, 'exp_max' => 2],
+        'cisco-spa502g' => ['vendor' => 'cisco', 'label' => 'Cisco SPA502G', 'keys' => 1, 'exp_keys' => 32, 'exp_max' => 2],
         'cisco-spa504g' => ['vendor' => 'cisco', 'label' => 'Cisco SPA504G', 'keys' => 4, 'exp_keys' => 32, 'exp_max' => 2],
         'cisco-spa508g' => ['vendor' => 'cisco', 'label' => 'Cisco SPA508G', 'keys' => 8, 'exp_keys' => 32, 'exp_max' => 2],
         'cisco-spa509g' => ['vendor' => 'cisco', 'label' => 'Cisco SPA509G', 'keys' => 12, 'exp_keys' => 32, 'exp_max' => 2],
+        'cisco-spa512g' => ['vendor' => 'cisco', 'label' => 'Cisco SPA512G', 'keys' => 1, 'exp_keys' => 32, 'exp_max' => 2],
+        'cisco-spa514g' => ['vendor' => 'cisco', 'label' => 'Cisco SPA514G', 'keys' => 4, 'exp_keys' => 32, 'exp_max' => 2],
         'cisco-spa525g' => ['vendor' => 'cisco', 'label' => 'Cisco SPA525G2', 'keys' => 5, 'exp_keys' => 32, 'exp_max' => 2],
         // Cisco CallManager-series phones running Cisco's SIP firmware (the "enterprise"
         // 7900/8800 sets, not the SPA/Linksys line above). Their keys are the programmable
