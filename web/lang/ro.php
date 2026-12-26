@@ -1988,6 +1988,7 @@ return [
     'softphone_drawer.close_tooltip' => 'Închidere',
     'softphone_drawer.clear_tooltip' => 'Ștergere',
     'softphone_drawer.clear_label' => 'Ștergere',
+    'softphone_drawer.voice_call_tooltip' => 'Apel vocal',
     'pending_sync.title' => 'Modificări în așteptare',
     'pending_sync.auto_apply' => 'Aplică modificările imediat',
     'pending_sync.auto_apply_hint' => 'După fiecare salvare, modificările sunt scrise imediat în Asterisk. Dacă aplicarea eșuează, modificarea rămâne în această listă. Modificarea adresei serverului așteaptă întotdeauna aici.',

@@ -1988,6 +1988,7 @@ return [
     'softphone_drawer.close_tooltip' => 'Close',
     'softphone_drawer.clear_tooltip' => 'Clear',
     'softphone_drawer.clear_label' => 'Clear',
+    'softphone_drawer.voice_call_tooltip' => 'Voice call',
     'pending_sync.title' => 'Pending Changes',
     'pending_sync.auto_apply' => 'Apply changes at once',
     'pending_sync.auto_apply_hint' => 'After every save the changes are written to Asterisk straight away. If applying fails, the change stays on this list. A change of the server address always waits here.',

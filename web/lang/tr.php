@@ -1988,6 +1988,7 @@ return [
     'softphone_drawer.close_tooltip' => 'Kapat',
     'softphone_drawer.clear_tooltip' => 'Temizle',
     'softphone_drawer.clear_label' => 'Temizle',
+    'softphone_drawer.voice_call_tooltip' => 'Sesli ara',
     'pending_sync.title' => 'Bekleyen Değişiklikler',
     'pending_sync.auto_apply' => 'Değişiklikleri hemen uygula',
     'pending_sync.auto_apply_hint' => 'Her kayıttan sonra değişiklikler anında Asterisk\'e yazılır. Uygulama başarısız olursa değişiklik bu listede kalır. Sunucu adresi değişikliği her zaman burada bekler.',

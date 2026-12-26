@@ -1988,6 +1988,7 @@ return [
     'softphone_drawer.close_tooltip' => 'Cerrar',
     'softphone_drawer.clear_tooltip' => 'Borrar',
     'softphone_drawer.clear_label' => 'Borrar',
+    'softphone_drawer.voice_call_tooltip' => 'Llamada de voz',
     'pending_sync.title' => 'Cambios pendientes',
     'pending_sync.auto_apply' => 'Aplicar cambios de inmediato',
     'pending_sync.auto_apply_hint' => 'Tras cada guardado, los cambios se envían de inmediato a Asterisk. Si falla la aplicación, el cambio permanece en esta lista. Un cambio en la dirección del servidor siempre espera aquí.',

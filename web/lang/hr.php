@@ -1988,6 +1988,7 @@ return [
     'softphone_drawer.close_tooltip' => 'Zatvori',
     'softphone_drawer.clear_tooltip' => 'Očisti',
     'softphone_drawer.clear_label' => 'Očisti',
+    'softphone_drawer.voice_call_tooltip' => 'Glasovni poziv',
     'pending_sync.title' => 'Promjene na čekanju',
     'pending_sync.auto_apply' => 'Primijeni promjene odmah',
     'pending_sync.auto_apply_hint' => 'Nakon svakog spremanja promjene se odmah zapisuju u Asterisk. Ako primjena ne uspije, promjena ostaje na ovom popisu. Promjena adrese poslužitelja uvijek čeka ovdje.',

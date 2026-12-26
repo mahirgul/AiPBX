@@ -1988,6 +1988,7 @@ return [
     'softphone_drawer.close_tooltip' => 'Chiudi',
     'softphone_drawer.clear_tooltip' => 'Cancella',
     'softphone_drawer.clear_label' => 'Cancella',
+    'softphone_drawer.voice_call_tooltip' => 'Chiamata vocale',
     'pending_sync.title' => 'Modifiche in sospeso',
     'pending_sync.auto_apply' => 'Applica subito le modifiche',
     'pending_sync.auto_apply_hint' => 'Dopo ogni salvataggio le modifiche vengono scritte immediatamente su Asterisk. Se l\'applicazione non riesce, la modifica rimane in questo elenco. Una modifica all\'indirizzo del server attende sempre qui.',

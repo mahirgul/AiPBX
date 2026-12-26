@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fakeElement, loadScripts } from './harness.mjs';
 
-function loadPhoneHarness() {
+function loadPhoneHarness(opts = {}) {
     const elements = {
         'header-idle-controls': fakeElement(),
         'header-incoming-controls': fakeElement(),
@@ -13,13 +13,20 @@ function loadPhoneHarness() {
         'header-phone-status-pill': fakeElement(),
         'header-call-timer': fakeElement(),
         'header-phone-drawer-call': fakeElement(),
+        'header-phone-drawer-video-call': fakeElement(),
+        'header-video-call-btn': fakeElement(),
+        'header-quick-dial-input': fakeElement(),
+        'headerSoftphoneDrawer': fakeElement(),
         'my-phone-webrtc-text': fakeElement(),
         'my-phone-webrtc-pill': fakeElement(),
     };
     elements['header-idle-controls'].style.display = 'flex';
     elements['header-incoming-controls'].style.display = 'none';
     elements['header-active-controls'].style.display = 'none';
+    elements['header-quick-dial-input'].value = '';
+    elements['headerSoftphoneDrawer'].style.display = 'none';
 
+    const quickDialCalls = [];
     const intervals = [];
     let nowMs = 1_700_000_000_000;
     const FakeDate = class extends Date {
@@ -31,6 +38,7 @@ function loadPhoneHarness() {
         globals: {
             Date: FakeDate,
             CURRENT_USER_EXT: '1001',
+            VIDEO_CALLS: { enabled: opts.videoEnabled ?? true },
             headerSipRegistered: true,
             headerJsSipSession: null,
             headerConsult: null,
@@ -46,6 +54,7 @@ function loadPhoneHarness() {
             applyRingVolume() {},
             applySavedSpeakerDevice() {},
             syncAgentAutoLogin() {},
+            headerQuickDialCall(withVideo) { quickDialCalls.push(!!withVideo); },
         },
     });
 
@@ -53,6 +62,7 @@ function loadPhoneHarness() {
         ctx,
         elements,
         intervals,
+        quickDialCalls,
         advanceMs(delta) { nowMs += delta; },
     };
 }
@@ -166,4 +176,59 @@ test('PBX AMI call state resets cleanly on hangup', () => {
     assert.equal(ctx.headerHasActiveCall(), false);
     assert.equal(elements['header-idle-controls'].style.display, 'flex');
     assert.equal(elements['header-active-controls'].style.display, 'none');
+});
+
+test('keypad drawer supports separate voice and video call buttons and respects video/call state', () => {
+    const { ctx, elements, quickDialCalls } = loadPhoneHarness({ videoEnabled: true });
+
+    // Opening drawer while idle shows both voice and video buttons when video is enabled
+    ctx.toggleHeaderSoftphoneDrawer();
+    assert.equal(elements['headerSoftphoneDrawer'].style.display, 'flex');
+    assert.equal(elements['header-phone-drawer-call'].style.display, '');
+    assert.equal(elements['header-phone-drawer-video-call'].style.display, '');
+
+    // Voice call button dials audio and closes drawer
+    elements['header-quick-dial-input'].value = '2001';
+    ctx.headerPhoneDrawerCall(false);
+    assert.deepEqual(quickDialCalls, [false]);
+    assert.equal(elements['headerSoftphoneDrawer'].style.display, 'none');
+
+    // Video call button dials with video and closes drawer
+    ctx.toggleHeaderSoftphoneDrawer();
+    elements['header-quick-dial-input'].value = '2002';
+    ctx.headerPhoneDrawerCall(true);
+    assert.deepEqual(quickDialCalls, [false, true]);
+    assert.equal(elements['headerSoftphoneDrawer'].style.display, 'none');
+
+    // During an active call, both drawer call buttons hide (DTMF-only mode)
+    ctx.updateHeaderPhoneStatus('in_call_pbx', 'var(--success)');
+    assert.equal(elements['header-phone-drawer-call'].style.display, 'none');
+    assert.equal(elements['header-phone-drawer-video-call'].style.display, 'none');
+
+    // After hangup, both restore
+    ctx.headerPhoneResetUI();
+    assert.equal(elements['header-phone-drawer-call'].style.display, '');
+    assert.equal(elements['header-phone-drawer-video-call'].style.display, '');
+
+    // Switching to SIP mode hides both topbar and drawer video buttons
+    ctx.localStorage.setItem('phone_mode', 'sip');
+    ctx.updateHeaderPhoneModeUI();
+    assert.equal(elements['header-phone-drawer-video-call'].style.display, 'none');
+    assert.equal(elements['header-video-call-btn'].style.display, 'none');
+
+    // Even if called directly while video is disallowed, video flag downgrades to false
+    elements['header-quick-dial-input'].value = '2003';
+    ctx.headerPhoneDrawerCall(true);
+    assert.deepEqual(quickDialCalls, [false, true, false]);
+});
+
+test('keypad drawer hides video call button when server video calls are disabled', () => {
+    const { ctx, elements, quickDialCalls } = loadPhoneHarness({ videoEnabled: false });
+    ctx.toggleHeaderSoftphoneDrawer();
+    assert.equal(elements['header-phone-drawer-call'].style.display, '');
+    assert.equal(elements['header-phone-drawer-video-call'].style.display, 'none');
+
+    elements['header-quick-dial-input'].value = '2004';
+    ctx.headerPhoneDrawerCall(true);
+    assert.deepEqual(quickDialCalls, [false]);
 });

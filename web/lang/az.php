@@ -1988,6 +1988,7 @@ return [
     'softphone_drawer.close_tooltip' => 'Bağla',
     'softphone_drawer.clear_tooltip' => 'Təmizlə',
     'softphone_drawer.clear_label' => 'Təmizlə',
+    'softphone_drawer.voice_call_tooltip' => 'Səsli zəng',
     'pending_sync.title' => 'Gözləyən dəyişikliklər',
     'pending_sync.auto_apply' => 'Dəyişiklikləri dərhal tətbiq et',
     'pending_sync.auto_apply_hint' => 'Hər yadda saxlamadan sonra dəyişikliklər dərhal Asterisk-ə yazılır. Tətbiq etmək uğursuz olarsa, dəyişiklik bu siyahıda qalır. Server ünvanının dəyişdirilməsi həmişə burada gözləyir.',

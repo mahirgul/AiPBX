@@ -1988,6 +1988,7 @@ return [
     'softphone_drawer.close_tooltip' => 'Затвори',
     'softphone_drawer.clear_tooltip' => 'Изчисти',
     'softphone_drawer.clear_label' => 'Изчисти',
+    'softphone_drawer.voice_call_tooltip' => 'Гласово обаждане',
     'pending_sync.title' => 'Чакащи промени',
     'pending_sync.auto_apply' => 'Прилагане на промените веднага',
     'pending_sync.auto_apply_hint' => 'След всяко запазване промените се записват в Asterisk незабавно. Ако прилагането не успее, промяната остава в този списък. Промяната на адреса на сървъра винаги изчаква тук.',

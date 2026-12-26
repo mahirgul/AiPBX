@@ -1988,6 +1988,7 @@ return [
     'softphone_drawer.close_tooltip' => '关闭',
     'softphone_drawer.clear_tooltip' => '清除',
     'softphone_drawer.clear_label' => '清除',
+    'softphone_drawer.voice_call_tooltip' => '语音通话',
     'pending_sync.title' => '待处理的更改',
     'pending_sync.auto_apply' => '立即应用更改',
     'pending_sync.auto_apply_hint' => '每次保存后，更改会立即写入 Asterisk。如果应用失败，更改将保留在此列表中。服务器地址的更改始终在此等待。',
