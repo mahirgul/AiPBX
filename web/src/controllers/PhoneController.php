@@ -4,6 +4,7 @@ require_once __DIR__ . '/../helpers.php';
 require_once __DIR__ . '/../services/PhoneProvisionService.php';
 require_once __DIR__ . '/../services/NetworkServicesService.php';
 require_once __DIR__ . '/../services/PhoneDiscoveryService.php';
+require_once __DIR__ . '/../services/PhoneLocaleService.php';
 
 /** PBX → Phones: phone list, waiting phones, phones found on the network, provisioning settings. */
 class PhoneController extends BaseController
@@ -58,6 +59,8 @@ class PhoneController extends BaseController
             'import_csv' => fn() => PhoneProvisionService::importCsvAction(self::uploadedCsv(), $csrf),
             'save_settings' => fn() => PhoneProvisionService::saveSettings($_POST),
             'save_model_settings' => fn() => PhoneModelSettingsService::save($_POST),
+            'upload_locales' => fn() => PhoneLocaleService::installAction(self::uploadedLocaleFiles(), $csrf),
+            'delete_locale' => fn() => PhoneLocaleService::deleteAction((string) ($_POST['file'] ?? ''), $csrf),
             // The discovery switches are their own form (their own modal): they
             // are read by a different service and a different process.
             'save_discovery_settings' => fn() => PhoneDiscoveryService::saveSettingsAction($_POST, $csrf),
@@ -99,6 +102,8 @@ class PhoneController extends BaseController
             'defaultRegion' => PhoneRegionService::defaultId(),
             'extraModels' => PhoneModelSettingsService::supportedModels(),
             'extraTexts' => PhoneModelSettingsService::all(),
+            'localeFiles' => PhoneLocaleService::installed(),
+            'uploadLimit' => (string) ini_get('upload_max_filesize'),
             // Phones the discovery engine (cron, every 5 minutes) found on the
             // network, plus the switches that decide what may happen to them.
             'discovered' => PhoneDiscoveryService::listDiscovered(),
@@ -108,6 +113,27 @@ class PhoneController extends BaseController
             'discoveryEngine' => PhoneDiscoveryService::engineStatus(),
             'macBaseUrl' => portalBaseUrl() . '/provision/',
         ], ['title' => t('phones.title')] + $notices);
+    }
+
+    /**
+     * The files of the language upload form: their own name and where PHP stored them.
+     *
+     * @return list<array{name: string, path: string}>
+     */
+    private static function uploadedLocaleFiles(): array
+    {
+        $f = $_FILES['locale_files'] ?? null;
+        if (!is_array($f) || !is_array($f['name'] ?? null)) {
+            return [];
+        }
+        $out = [];
+        foreach ($f['name'] as $i => $name) {
+            $tmp = (string) ($f['tmp_name'][$i] ?? '');
+            if ((int) ($f['error'][$i] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK && $tmp !== '' && is_uploaded_file($tmp)) {
+                $out[] = ['name' => (string) $name, 'path' => $tmp];
+            }
+        }
+        return $out;
     }
 
     /** CSV from the uploaded file, or from the text area. */

@@ -97,8 +97,11 @@ release. The encoding gives the accented letters (è, à, ù) of Italian and the
 
 1. Download from Cisco (software.cisco.com, the phone series → *Multiplatform firmware* → the release your
    phones run) the **locale package** for that release.
-2. Extract the files into the **Locales** folder inside the TFTP/FTP folder
-   (default `/var/lib/aipbx/tftp/Locales`), without renaming them:
+2. Upload the package on **PBX → Phones → Cisco phone languages**: the zip as it comes from Cisco,
+   or the `.xml` and `.ttf` files in it. AiPBX keeps only the files named like Cisco's language files,
+   checks that each is a well-formed dictionary or a font, and puts them into the **Locales** folder
+   inside the TFTP/FTP folder (default `/var/lib/aipbx/tftp/Locales`); the rest of the archive is
+   skipped. The same window lists the files and deletes them. Or copy them by hand, without renaming them:
    ```sh
    sudo install -d -o www-data -g www-data /var/lib/aipbx/tftp/Locales
    sudo cp en-US_88xx-*.xml it-IT_88xx-*.xml en-US_78xx_68xx-*.xml it-IT_78xx_68xx-*.xml /var/lib/aipbx/tftp/Locales/

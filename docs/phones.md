@@ -277,8 +277,9 @@ Limits in this first version:
     dictionaries; the language setting alone changes nothing. Cisco publishes them per firmware
     release: `spa50x_30x_<language>_v<release>.xml` (SPA303, SPA50x, SPA51x) and
     `spa525_<language>_v<release>.xml` (SPA525G2), e.g. `spa50x_30x_it_v762.xml` for firmware 7.6.2.
-    Put the language **and the English file of the same release** (`spa50x_30x_en_v762.xml`) into
-    `/var/lib/aipbx/tftp/Locales/`, the folder of the Multiplatform files. AiPBX picks the release
+    Upload the language **and the English file of the same release** (`spa50x_30x_en_v762.xml`) on
+    *Cisco phone languages* (the zip as Cisco publishes it will do: only these files are kept), or copy
+    them into `/var/lib/aipbx/tftp/Locales/`, the folder of the Multiplatform files. AiPBX picks the release
     closest to the firmware the phone reports and writes `Dictionary_Server_Script` and
     `Language_Selection`; without the files the phone gets English and its file says why in a comment.
     The files are served from `/provision/` without a token, like the Multiplatform ones, and only names
