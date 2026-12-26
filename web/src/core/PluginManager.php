@@ -9,6 +9,7 @@ require_once __DIR__ . '/PluginServiceBridge.php';
 require_once __DIR__ . '/PluginKeyValueStore.php';
 require_once __DIR__ . '/PluginCatalogClient.php';
 require_once __DIR__ . '/PluginSchemaValidator.php';
+require_once __DIR__ . '/PluginSettingsVisibility.php';
 require_once __DIR__ . '/PluginArchiveInstaller.php';
 
 /**

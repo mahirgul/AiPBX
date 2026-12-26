@@ -109,6 +109,21 @@ statements; it is not a general plugin migration engine.
 ### Automatic Settings Form & Encryption
 - You do **not** need to write HTML forms for your plugin's settings: `settings_schema` is automatically rendered on `/plugins/<slug>`.
 - Supported field types: `text`, `number`, `password`, `boolean` (`checkbox`), `select` (`"options": {"k": "Label"}`), and `textarea`.
+- **Conditional fields (`show_when`).** A field can be shown only for some values of another field of the same schema. This keeps one form readable when a plugin has several modes:
+
+  ```json
+  { "key": "connector", "type": "select", "options": { "glpi": "GLPI", "zammad": "Zammad", "custom": "Custom HTTP" } },
+  { "key": "app_token", "type": "password", "secret": true, "show_when": { "connector": "glpi" } },
+  { "key": "base_url", "type": "text", "show_when": { "connector": ["glpi", "zammad"] } },
+  { "key": "group", "type": "text", "show_when": { "connector": "zammad", "enabled": true } }
+  ```
+
+  - Each key of `show_when` names another field. Its value is one value or a list of values (text, numbers or `true`/`false`). Several keys must all match.
+  - Checkboxes compare as `"1"` / `"0"`; `true` and `false` are accepted for them. Other fields compare as their trimmed text.
+  - A field is hidden as well when a field it depends on is hidden (`A → B → C`).
+  - Hiding changes only what is shown: a hidden field stays in the form, is posted and keeps its saved value. The page hides fields for the saved values when it loads and updates them as the administrator changes values.
+  - A field cannot depend on itself, on an unknown field or on a secret / password field (whether a field is shown would reveal something about the secret). Conditions that form a cycle are not allowed either. A `show_when` that breaks these rules is ignored and the field is always shown: `PluginSettingsVisibility::errors($schema)` lists the reasons.
+  - Older AiPBX versions ignore `show_when` and show every field, so a plugin can use it without raising `requires_aipbx`.
 - Any field with `"secret": true` is automatically encrypted at rest using `SecretBox` (AES-256-GCM / Sodium) in `sys_plugin_settings` and masked in the UI.
 - When `"scopes"` are declared, `PluginManager::enable()` automatically issues a dedicated loopback Bearer API key (`_worker_api_token`) and revokes it when the plugin is disabled or uninstalled.
 

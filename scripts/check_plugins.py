@@ -520,6 +520,61 @@ class PluginValidator:
                 if not options or not isinstance(options, (list, dict)):
                     self.add_error(f"settings_schema[{key}]: type 'select' requires an 'options' list or map")
 
+        self._validate_show_when([item for item in schema if isinstance(item, dict)])
+
+    def _validate_show_when(self, schema: list[dict]) -> None:
+        """Mirror of PluginSettingsVisibility: the core ignores a broken show_when, the catalog rejects it."""
+        fields = {item["key"]: item for item in schema if isinstance(item.get("key"), str)}
+        graph: dict[str, list[str]] = {}
+        for key, item in fields.items():
+            if "show_when" not in item:
+                continue
+            rule = item["show_when"]
+            if not isinstance(rule, dict) or not rule:
+                self.add_error(f"settings_schema[{key}]: 'show_when' must be an object of field => value(s)")
+                continue
+            if len(rule) > 10:
+                self.add_error(f"settings_schema[{key}]: 'show_when' may name at most 10 fields")
+                continue
+            ok = True
+            for controller, want in rule.items():
+                if controller == key:
+                    self.add_error(f"settings_schema[{key}]: 'show_when' cannot depend on the field itself")
+                elif controller not in fields:
+                    self.add_error(f"settings_schema[{key}]: 'show_when' names unknown field '{controller}'")
+                elif fields[controller].get("secret") or fields[controller].get("type") == "password":
+                    self.add_error(f"settings_schema[{key}]: 'show_when' cannot depend on secret field '{controller}'")
+                else:
+                    values = want if isinstance(want, list) else [want]
+                    if not values or len(values) > 50 or any(
+                        isinstance(v, (dict, list)) or v is None or len(str(v)) > 200 for v in values
+                    ):
+                        self.add_error(
+                            f"settings_schema[{key}]: 'show_when' values for '{controller}' must be 1-50 texts, numbers or true/false"
+                        )
+                    else:
+                        continue
+                ok = False
+            if ok:
+                graph[key] = list(rule.keys())
+
+        state: dict[str, int] = {}
+
+        def walk(node: str, path: list[str]) -> None:
+            if state.get(node) == 2:
+                return
+            if state.get(node) == 1:
+                cycle = path[path.index(node):] + [node]
+                self.add_error(f"settings_schema: 'show_when' conditions form a cycle: {' -> '.join(cycle)}")
+                return
+            state[node] = 1
+            for nxt in graph.get(node, []):
+                walk(nxt, path + [node])
+            state[node] = 2
+
+        for node in list(graph):
+            walk(node, [])
+
     def _validate_settings_usage_in_code(self) -> None:
         """Scan PHP files in this plugin for reads of $settings['key'] and ensure they are declared."""
         for root_dir, _, files in os.walk(self.plugin_dir):
