@@ -140,7 +140,9 @@ function headerPhoneHangup() {
     headerPhoneResetUI();
 }
 
-function headerPhoneMakeCall(withVideo) {
+// forceMode "webrtc" places the call from this browser whatever the saved phone mode
+// (the web phone icon of a search result).
+function headerPhoneMakeCall(withVideo, forceMode) {
     if (headerCallInProgress) return;
     withVideo = !!withVideo && headerVideoAllowed();
 
@@ -155,7 +157,7 @@ function headerPhoneMakeCall(withVideo) {
     headerCallInProgress = true;
     setTimeout(function () { headerCallInProgress = false; }, 3000);
 
-    const phoneMode = localStorage.getItem("phone_mode") || "webrtc";
+    const phoneMode = forceMode || localStorage.getItem("phone_mode") || "webrtc";
     if (phoneMode === "sip") {
         headerPhoneMakeCallAMI(target);
         return;
@@ -198,19 +200,23 @@ function headerPhoneMakeCall(withVideo) {
     }
 }
 
-function headerPhoneMakeCallAMI(target) {
+// device: "" rings every device of the user's extension, "sip" only the desk phone,
+// "mob" only the mobile app; the PBX calls the number once that device answers.
+function headerPhoneMakeCallAMI(target, device) {
     if (window.CAN_USE_AMI_CALL_CONTROL === false) {
         if (window.notify) window.notify.error(__('js.phone.err_call_short'));
         return;
     }
+    device = device === "sip" || device === "mob" ? device : "";
     updateHeaderPhoneStatus("calling", "var(--warning)");
 
-    UIHelper.ccPost('originate', { to: target })
+    UIHelper.ccPost('originate', device ? { to: target, device } : { to: target })
     .then(data => {
         if (data.success) {
             updateHeaderPhoneStatus("in_call_pbx", "var(--success)");
             if (window.notify) {
-                window.notify.success(__("js.phone.pbx_calling", target));
+                const key = device === "sip" ? "js.phone.ringing_desk" : device === "mob" ? "js.phone.ringing_app" : "js.phone.pbx_calling";
+                window.notify.success(__(key, target));
             }
         } else {
             if (window.notify) {
