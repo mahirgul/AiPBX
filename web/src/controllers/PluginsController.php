@@ -186,6 +186,19 @@ class PluginsController extends BaseController
             static::renderPage('errors/404', [], ['title' => '404']);
             return;
         }
+        if (!static::isPost() && ($_GET['summary'] ?? '') === '1') {
+            // The plugin's card on Call Center → Operator (PluginManager::operatorSummary()).
+            try {
+                $summary = PluginManager::operatorSummary($slug, $user);
+            } catch (\Throwable $e) {
+                error_log("plugin {$slug} user/summary.php: " . $e->getMessage());
+                $summary = null;
+            }
+            if ($summary === null) {
+                static::json(['success' => false], 404);
+            }
+            static::json(['success' => true] + $summary);
+        }
         $settings = PluginManager::getAllSettings($slug, false);
         $message = $error = '';
         if (static::isPost() && is_file($dir . '/user/action.php')) {

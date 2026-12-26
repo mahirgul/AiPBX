@@ -91,6 +91,24 @@
             <div id="operator-recent" class="op-favorites"></div>
         </div>
 
+        <?php foreach (($plugin_cards ?? []) as $pc): ?>
+        <!-- Plugin summary card (PluginManager::operatorSummaryCards(), drawn by plugin_summary_cards.js) -->
+        <div class="card cc-agent-card u-p-16-20" data-card-id="<?php echo h('plugin_' . $pc['slug']); ?>" data-card-label="<?php echo h($pc['label']); ?>" data-plugin-card data-plugin-slug="<?php echo h($pc['slug']); ?>" data-summary-url="<?php echo h($pc['url']); ?>" data-plugin-href="<?php echo h($pc['href']); ?>">
+            <div class="cc-card-head-row">
+                <span class="cc-card-ico" data-tip="<?php echo h($pc['label']); ?>" aria-label="<?php echo h($pc['label']); ?>"><i class="<?php echo h($pc['icon']); ?>"></i></span>
+                <div class="cc-card-head-right">
+                    <span class="badge badge-warning op-hidden" data-plugin-count></span>
+                    <a class="btn btn-icon btn-secondary btn-xs" href="<?php echo h($pc['href']); ?>" data-tip="<?php echo h(t('operator_panel.plugin_summary_open')); ?>" aria-label="<?php echo h(t('operator_panel.plugin_summary_open')); ?>"><i class="fas fa-external-link-alt"></i></a>
+                </div>
+            </div>
+            <div class="op-favorites op-plugin-summary" data-plugin-list>
+                <div class="u-muted u-p-4 u-fs-12"><?php echo t('common.loading'); ?></div>
+            </div>
+            <template data-plugin-empty><?php echo h(t('operator_panel.plugin_summary_empty')); ?></template>
+            <template data-plugin-error><?php echo h(t('operator_panel.plugin_summary_error')); ?></template>
+        </div>
+        <?php endforeach; ?>
+
         <!-- 5. Live Monitor: Queue Waiting Calls & Active Calls -->
         <div class="card cc-agent-card u-p-16-20" data-card-id="live_monitor" data-card-label="<?php echo h(t('cc_agent.card_live_monitor')); ?>">
             <div class="u-d-grid u-gtc-1fr u-gap-16">
