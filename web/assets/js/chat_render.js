@@ -208,7 +208,7 @@ if (!window.__chatMessageActionsBound) {
         ev.preventDefault();
         const msg = typeof chatMessagesById !== 'undefined' ? chatMessagesById[Number(btn.getAttribute('data-item-id'))] : null;
         const url = window.PluginActions.chatActionTarget(btn, msg, window.MY_EXT);
-        if (url) window.location.assign(url);
+        if (url) window.PluginActions.navigate(url);
     });
 }
 

@@ -110,6 +110,16 @@
         return chatMessageUrl(action, msg, myExt);
     }
 
+    /** Open a plugin user page via SPA when available so active WebRTC calls stay connected. */
+    function navigate(url) {
+        if (!url) return;
+        if (typeof window.loadSPAPage === 'function') {
+            window.loadSPAPage(url, true);
+        } else {
+            window.location.assign(url);
+        }
+    }
+
     window.PluginActions = {
         list: list,
         buttonsHtml: buttonsHtml,
@@ -120,5 +130,6 @@
         chatMessageButtons: chatMessageButtons,
         chatMessageUrl: chatMessageUrl,
         chatActionTarget: chatActionTarget,
+        navigate: navigate,
     };
 })();
