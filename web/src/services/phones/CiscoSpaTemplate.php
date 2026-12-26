@@ -146,6 +146,9 @@ final class CiscoSpaTemplate extends CiscoFlatProfileTemplate
             'Auth_ID_1_' => self::xml($ctx['extension']),
             'Proxy_1_' => self::xml(self::hostPort((string) $ctx['server'], $port), 262),
             'Register_1_' => 'Yes',
+            // The phone otherwise challenges the PBX's resync/reboot NOTIFY (401), which Asterisk
+            // cannot answer, and the Resync and Reboot buttons of the Phones page do nothing.
+            'Auth_Resync-Reboot_1_' => 'No',
             'Use_Outbound_Proxy_1_' => $ctx['proxy'] !== '' ? 'Yes' : 'No',
             'Outbound_Proxy_1_' => $ctx['proxy'] !== '' ? self::xml(self::hostPort((string) $ctx['proxy'], $port), 262) : '',
             'SIP_Transport_1_' => strtoupper($transport),
@@ -241,7 +244,10 @@ final class CiscoSpaTemplate extends CiscoFlatProfileTemplate
         if ($firmware !== '' && $pick['version'] !== $firmware) {
             $notes[] = $pick['name'] . ': dictionary ' . $pick['version'] . ' for firmware ' . $firmware . ' (no exact match in the Locales folder).';
         }
-        $script = 'serv=' . rtrim($base, '/') . '/provision/;d0=English;x0=' . $pick['english']
+        // Plain HTTP, like the bootstrap: a SPA trusts no public certificate authority, so it cannot
+        // fetch over HTTPS. The dictionaries hold no secrets.
+        $base = 'http://' . preg_replace('~^https?://~i', '', rtrim($base, '/'));
+        $script = 'serv=' . $base . '/provision/;d0=English;x0=' . $pick['english']
             . ';d1=' . $pick['name'] . ';x1=' . $pick['dictionary'] . ';';
         return [
             'Dictionary_Server_Script' => self::xml($script, 1024),
