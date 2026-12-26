@@ -45,6 +45,34 @@ function outboundTrunkLimitLines(string $trunk, int $limit, int $rate, bool $mon
  *
  * @return list<string>
  */
+/**
+ * [sub-callee-name] (ARG1 = the number called): the address book name of an outside number
+ * (Dashboard -> Address Book, the same lookup as an inbound caller's name, api/phonebook_name.php)
+ * goes to the caller's phone as the connected line: desk phones show it while the call rings
+ * and once it is answered. Fail-open: no answer within a second leaves the display as it was.
+ */
+function outboundCalleeNameSub(): string
+{
+    require_once dirname(__DIR__) . '/core/LoopbackAuth.php';
+    $key = LoopbackAuth::dialplanToken('phonebook_name');
+    $c = "; ---- Address book name of the number called, on the caller's display ----\n";
+    $c .= "[sub-callee-name]\n";
+    $c .= "exten => s,1,Set(AIPBX_CL_KEEP=)\n";
+    $c .= ' same => n,GotoIf($[${LEN(${FILTER(0-9,${ARG1})})} < 5]?done)' . "\n";
+    $c .= " same => n,Set(CURLOPT(conntimeout)=1)\n";
+    $c .= " same => n,Set(CURLOPT(httptimeout)=1)\n";
+    $c .= ' same => n,Set(PB_ANSWER=${CURL(http://127.0.0.1/api/phonebook_name.php?num=${URIENCODE(${FILTER(0-9+,${ARG1})})},_k=' . $key . ')})' . "\n";
+    // The prefix is required: an HTTP error page must never reach a display.
+    $c .= ' same => n,GotoIf($["${FILTER(A-Z:,${PB_ANSWER:0:5})}" != "NAME:"]?done)' . "\n";
+    $c .= ' same => n,Set(CONNECTEDLINE(num,i)=${FILTER(0-9+*#,${ARG1})})' . "\n";
+    $c .= ' same => n,Set(CONNECTEDLINE(name)=${PB_ANSWER:5})' . "\n";
+    $c .= " same => n,Set(AIPBX_CL_KEEP=I)\n";
+    $c .= " same => n(done),Set(CURLOPT(conntimeout)=5)\n";
+    $c .= " same => n,Set(CURLOPT(httptimeout)=5)\n";
+    $c .= " same => n,Return()\n\n";
+    return $c;
+}
+
 function decryptOutboundRoutePins(?string $encrypted): array
 {
     $encrypted = trim((string) $encrypted);
@@ -254,6 +282,11 @@ function __syncOutboundDialplanBody() {
                 $core = ($strip_back > 0) ? "\${EXTEN:{$strip_front}:-{$strip_back}}" : "\${EXTEN:{$strip_front}}";
             }
             $dial_num = $prepend . $core . $append;
+            // The address book name of the number called, on the caller's display (not for a fax
+            // or an emergency call: nothing may delay those).
+            if (!$is_emergency) {
+                $conf .= " same => n,GosubIf(\$[\"\${AIPBX_FAX}\" != \"1\"]?sub-callee-name,s,1(\${EXTEN}))\n";
+            }
             $conf .= " same => n,Set(AIPBX_DIAL_TARGET={$dial_num})\n";
             // The number after this route's strip and prefix, before any trunk's carrier format:
             // bin/call_events.php (AMI class "user") reports it as the callee of the call.
@@ -325,7 +358,9 @@ function __syncOutboundDialplanBody() {
                     $header_sub = !empty($trunk_headers[$t['trunk_name']]) ? 'sub-trunk-headers-' . preg_replace('/[^a-zA-Z0-9_-]/', '', $t['trunk_name']) : '';
                     $conf .= " same => n,Set(__AIPBX_TRUNK_HEADERS={$header_sub})\n";
                 }
-                $conf .= " same => n,Dial(PJSIP/\${AIPBX_TRUNK_DIAL}@{$t['trunk_name']},{$external_dial_timeout},Tb(sub-callee-jb^s^1)U(aipbx-callback-answered^\${FILTER(0-9+,\${EXTEN})}^\${FILTER(0-9,\${AIPBX_SRC_CID})}))\n";
+                // ${AIPBX_CL_KEEP} is "I" once sub-callee-name has put the address book name on the
+                // caller's display: the trunk's own connected line (the bare number) does not replace it.
+                $conf .= " same => n,Dial(PJSIP/\${AIPBX_TRUNK_DIAL}@{$t['trunk_name']},{$external_dial_timeout},Tb(sub-callee-jb^s^1)U(aipbx-callback-answered^\${FILTER(0-9+,\${EXTEN})}^\${FILTER(0-9,\${AIPBX_SRC_CID})})\${AIPBX_CL_KEEP})\n";
                 if ($limited) {
                     $conf .= " same => n,Goto(afterdial{$step})\n";
                     $conf .= " same => n(trunkfull{$step}),NoOp(Trunk {$t['trunk_name']} over its limit: \${TRUNK_LIMIT})\n";
@@ -418,6 +453,8 @@ function __syncOutboundDialplanBody() {
             $conf .= " same => n,Return()\n\n";
         }
     }
+
+    $conf .= outboundCalleeNameSub();
 
     // Outbound call termination and status handling (D-1 / D-2)
     // BUSY -> 486 Busy Here, CONGESTION -> 503, NOANSWER -> 480, CHANUNAVAIL -> HANGUPCAUSE (e.g. 404/603)

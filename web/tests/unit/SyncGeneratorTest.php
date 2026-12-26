@@ -797,6 +797,49 @@ SH;
         $this->assertLessThan(strpos($block, 'Dial(PJSIP/'), strpos($block, $line));
     }
 
+    public function testOutboundRouteShowsTheAddressBookNameOfTheNumberCalled(): void
+    {
+        syncOutboundDialplan();
+        $conf = (string) file_get_contents(ASTERISK_PBX_DIR . '/extensions_outbound.conf');
+        $block = substr($conf, strpos($conf, 'exten => _05XXXXXXXXX,1'));
+        $block = substr($block, 0, strpos($block, "\n\n"));
+        $gosub = ' same => n,GosubIf($["${AIPBX_FAX}" != "1"]?sub-callee-name,s,1(${EXTEN}))';
+        $this->assertStringContainsString($gosub, $block, 'the name lookup runs on every outside call but a fax');
+        // After the permission check (a barred number gets no lookup), before the trunk is dialled.
+        $this->assertLessThan(strpos($block, $gosub), strpos($block, 'sub-check-dial-permission'));
+        $this->assertLessThan(strpos($block, 'Dial(PJSIP/'), strpos($block, $gosub));
+        $this->assertMatchesRegularExpression('/Dial\(PJSIP\/[^\n]*\)\$\{AIPBX_CL_KEEP\}\)\n/', $block,
+            'once the name is shown, the trunk\'s bare number does not replace it');
+
+        $sub = substr($conf, strpos($conf, "[sub-callee-name]\n"));
+        $sub = substr($sub, 0, strpos($sub, "\n\n"));
+        $this->assertStringContainsString('exten => s,1,Set(AIPBX_CL_KEEP=)', $sub, 'stale connected-line keep flag is cleared on entry');
+        $this->assertStringContainsString('http://127.0.0.1/api/phonebook_name.php?num=${URIENCODE(${FILTER(0-9+,${ARG1})})},_k=', $sub);
+        $this->assertStringContainsString('Set(CURLOPT(httptimeout)=1)', $sub, 'fail-open within a second');
+        $this->assertStringContainsString('GotoIf($["${FILTER(A-Z:,${PB_ANSWER:0:5})}" != "NAME:"]?done)', $sub,
+            'an error page never reaches a display');
+        $this->assertLessThan(strpos($sub, 'CONNECTEDLINE(name)'), strpos($sub, 'CONNECTEDLINE(num,i)'));
+        $this->assertStringNotContainsString('CALLERID(', $sub, 'the caller\'s own caller ID is left alone');
+        $this->assertStringContainsString(' same => n(done),Set(CURLOPT(conntimeout)=5)', $sub, 'the next CURL() calls get their usual timeouts back');
+    }
+
+    public function testEmergencyRouteSkipsTheCalleeNameLookup(): void
+    {
+        $db = getDB();
+        $db->prepare("INSERT INTO pbx_outbound_routes (route_name, match_pattern, is_active, is_emergency, route_group, trunks_json) VALUES ('Emerg', '_11[2358]', 1, 1, 1, ?)")
+           ->execute([json_encode([['trunk_name' => Fixtures::TRUNK_NAME, 'callerid_override' => '']])]);
+        try {
+            syncOutboundDialplan();
+            $conf = (string) file_get_contents(ASTERISK_PBX_DIR . '/extensions_outbound.conf');
+            $block = substr($conf, strpos($conf, 'exten => _11[2358],1'));
+            $block = substr($block, 0, strpos($block, "\n\n"));
+            $this->assertStringContainsString('Dial(PJSIP/', $block);
+            $this->assertStringNotContainsString('sub-callee-name', $block);
+        } finally {
+            $db->exec("DELETE FROM pbx_outbound_routes WHERE route_name = 'Emerg'");
+        }
+    }
+
     public function testCallFromATrunkIsNotSentBackThroughIt(): void
     {
         // A number the PBX behind a trunk routes to us and we route back looped
