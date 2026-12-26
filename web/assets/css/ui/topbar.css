@@ -249,6 +249,38 @@
     min-width: 0;
 }
 
+/* Room for the name next to the "call from" icons. */
+.header-autocomplete-dropdown.header-autocomplete-wide {
+    min-width: 380px;
+}
+
+.header-autocomplete-devices {
+    display: inline-flex;
+    gap: 2px;
+    flex-shrink: 0;
+}
+
+.header-autocomplete-from {
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-muted);
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+}
+
+.header-autocomplete-from:hover,
+.header-autocomplete-from:focus-visible {
+    color: var(--primary);
+    border-color: var(--border-color);
+    background: var(--bg-input);
+}
+
 .header-autocomplete-ext {
     font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
     font-size: 0.8571rem;
