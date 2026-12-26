@@ -151,6 +151,42 @@ final class PluginCallActionsTest extends TestCase
         }
     }
 
+    public function testRecentCallsShowEachCallOnceWithTheAnsweredLeg(): void
+    {
+        $db = getDB();
+        $db->beginTransaction();
+        try {
+            $ins = $db->prepare("INSERT INTO asteriskcdr (calldate, clid, src, dst, dcontext, channel, dstchannel, lastapp, lastdata, duration, billsec, disposition, amaflags, accountcode, uniqueid, userfield, peeraccount, linkedid)
+                VALUES (?, '', ?, ?, 'from-internal-pbx', ?, ?, 'Dial', '', ?, ?, ?, 3, '', ?, '', '', ?)");
+            // One call that rang the desk phone and the web phone: two legs, one answered.
+            $ins->execute(['2026-03-12 10:00:00', '78951', '78950', 'PJSIP/78951-sip-1', 'PJSIP/78950-sip-2', 2, 0, 'NO ANSWER', '7895.1', '7895.1']);
+            $ins->execute(['2026-03-12 10:00:00', '78951', '78950', 'PJSIP/78951-sip-1', 'PJSIP/78950-webrtc-3', 84, 82, 'ANSWERED', '7895.1', '7895.1']);
+            // A missed call that rang two devices: one row, the longer leg.
+            $ins->execute(['2026-03-12 11:00:00', '78952', '78950', 'PJSIP/78952-sip-4', 'PJSIP/78950-sip-5', 3, 0, 'NO ANSWER', '7895.2', '7895.2']);
+            $ins->execute(['2026-03-12 11:00:00', '78952', '78950', 'PJSIP/78952-sip-4', 'PJSIP/78950-webrtc-6', 5, 0, 'NO ANSWER', '7895.2', '7895.2']);
+            // Another extension's call is not listed for 78950.
+            $ins->execute(['2026-03-12 12:00:00', '78953', '78954', 'PJSIP/78953-sip-7', 'PJSIP/78954-sip-8', 9, 7, 'ANSWERED', '7895.3', '7895.3']);
+
+            $p = ccRecentCallsPage($db, '78950', 1, 10);
+            self::assertSame(2, $p['total'], 'calls, not legs');
+            self::assertSame(1, $p['total_pages']);
+            self::assertSame(['7895.2', '7895.1'], array_column($p['rows'], 'call_id'), 'newest first, once each');
+            self::assertSame(['NO ANSWER', 5], [$p['rows'][0]['status'], (int) $p['rows'][0]['duration']], 'the longer missed leg');
+            self::assertSame(['ANSWERED', 82], [$p['rows'][1]['status'], (int) $p['rows'][1]['billsec']], 'the answered leg wins');
+
+            $second = ccRecentCallsPage($db, '78950', 2, 1);
+            self::assertSame(['7895.1'], array_column($second['rows'], 'call_id'), 'pages count calls');
+            self::assertSame(2, $second['total_pages']);
+
+            $all = ccRecentCallsPage($db, null, 1, 50);
+            $ids = array_column($all['rows'], 'call_id');
+            self::assertContains('7895.3', $ids, 'every call for someone who sees all');
+            self::assertSame(1, count(array_keys($ids, '7895.1', true)));
+        } finally {
+            $db->rollBack();
+        }
+    }
+
     public function testOperatorPagePassesCallActionsAsInertJson(): void
     {
         $m = new ReflectionMethod(CcAgentController::class, 'pluginActionsJs');

@@ -255,7 +255,7 @@ function loadCdrs(page) {
                 html += `
                     <tr>
                         <td class="u-fs-12">${escapeHtml(cdr.start_time)}</td>
-                        <td class="u-fw-700 u-text-main">${escapeHtml(cdr.caller_num)}</td>
+                        <td class="u-fw-700 u-text-main">${agentCdrPartyHtml(cdr)}</td>
                         <td>${escapeHtml(cdr.duration)} ${__('js.common.sec')}</td>
                         <td>${statusBadge}</td>
                         <td class="u-text-right">${audioBtn}</td>
@@ -268,6 +268,20 @@ function loadCdrs(page) {
         .catch(e => {
             tbody.innerHTML = '<tr><td colspan="6" class="u-text-center u-muted u-p-20">' + __('js.agent.cdr_load_failed') + '</td></tr>';
         });
+}
+
+/**
+ * The other party of a recent call: the colleague's or phone book name above the number when
+ * there is one (my_cdrs gives peer / peer_name), with an arrow for calls this extension made.
+ */
+function agentCdrPartyHtml(cdr) {
+    const number = String(cdr.peer || cdr.caller_num || '');
+    const name = String(cdr.peer_name || '').trim();
+    const arrow = cdr.direction === 'out'
+        ? `<i class="fas fa-arrow-up u-muted u-fs-10" title="${escapeHtml(__('js.agent.outgoing'))}" aria-label="${escapeHtml(__('js.agent.outgoing'))}"></i> `
+        : '';
+    if (name === '' || name === number) return arrow + escapeHtml(number);
+    return `${arrow}${escapeHtml(name)}<div class="u-fs-11 u-muted u-fw-400">${escapeHtml(number)}</div>`;
 }
 
 /** A recent call as plugin call actions read it: the other party, direction, queue, time and id. */

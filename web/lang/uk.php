@@ -4614,6 +4614,7 @@ return [
     'js.agent.no_cdr' => 'Записів про дзвінки немає.',
     'js.agent.answered' => 'Прийнятий',
     'js.agent.missed' => 'Пропущений',
+    'js.agent.outgoing' => 'Вихідні',
     'js.agent.none' => 'Немає',
     'js.agent.note_title' => 'Примітка до дзвінка',
     'js.agent.cdr_load_failed' => 'Не вдалося завантажити дані CDR.',

@@ -4614,6 +4614,7 @@ return [
     'js.agent.no_cdr' => 'Δεν υπάρχουν εγγραφές κλήσεων.',
     'js.agent.answered' => 'Απαντήθηκε',
     'js.agent.missed' => 'Αναπάντητη',
+    'js.agent.outgoing' => 'Εξερχόμενες',
     'js.agent.none' => 'Καμία',
     'js.agent.note_title' => 'Σημείωση κλήσης',
     'js.agent.cdr_load_failed' => 'Δεν ήταν δυνατή η φόρτωση των δεδομένων CDR.',

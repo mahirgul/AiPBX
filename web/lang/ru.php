@@ -4614,6 +4614,7 @@ return [
     'js.agent.no_cdr' => 'Нет записей о вызовах.',
     'js.agent.answered' => 'Отвечен',
     'js.agent.missed' => 'Пропущен',
+    'js.agent.outgoing' => 'Исходящие',
     'js.agent.none' => 'Нет',
     'js.agent.note_title' => 'Заметка к вызову',
     'js.agent.cdr_load_failed' => 'Не удалось загрузить данные CDR.',
