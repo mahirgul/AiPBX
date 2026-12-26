@@ -128,6 +128,31 @@ class PluginValidator:
     def add_warning(self, message: str) -> None:
         self.warnings.append(f"[{self.slug}] WARN: {message}")
 
+    # Optional keys inside hooks.user_page (AiPBX 1.87+; older cores ignore them): buttons the core draws on
+    # chat messages and calls, and a card on Call Center -> Operator. Each is {"label", "icon", "label_i18n"}.
+    USER_PAGE_ACTION_KEYS = ("chat_message_action", "call_action", "operator_summary")
+
+    def validate_user_page_actions(self, user_page: dict) -> None:
+        for sub in self.USER_PAGE_ACTION_KEYS:
+            if sub not in user_page:
+                continue
+            sub_val = user_page[sub]
+            if not isinstance(sub_val, dict):
+                self.add_error(f"hooks.user_page.{sub} must be an object (e.g. {{'label': 'Open ticket', 'icon': 'fas fa-ticket-alt'}})")
+                continue
+            label = sub_val.get("label")
+            if not isinstance(label, str) or not label.strip() or len(label) > 60:
+                self.add_error(f"hooks.user_page.{sub}.label must be a non-empty string of at most 60 characters")
+            icon = sub_val.get("icon", "")
+            if icon and (not isinstance(icon, str) or not re.match(r"^[a-zA-Z0-9 _-]{1,120}$", icon)):
+                self.add_error(f"hooks.user_page.{sub}.icon may contain only letters, digits, spaces, '_' and '-'")
+            if "label_i18n" in sub_val:
+                li18n = sub_val["label_i18n"]
+                if not isinstance(li18n, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in li18n.items()):
+                    self.add_error(f"hooks.user_page.{sub}.label_i18n must be an object mapping language codes to strings")
+        if "operator_summary" in user_page and not os.path.isfile(os.path.join(self.plugin_dir, "user", "summary.php")):
+            self.add_error("hooks.user_page.operator_summary specified, but user/summary.php was not found")
+
     def validate(self) -> bool:
         if not os.path.isdir(self.plugin_dir):
             self.add_error(f"Plugin directory not found: {self.plugin_dir}")
@@ -434,6 +459,8 @@ class PluginValidator:
                     self.add_error("hooks.user_page must be an object (e.g. {'label': 'Messages', 'icon': 'fas fa-comment-sms'})")
                 elif not os.path.isfile(os.path.join(self.plugin_dir, "user", "page.php")):
                     self.add_error("hooks.user_page specified, but user/page.php was not found")
+                else:
+                    self.validate_user_page_actions(hook_val)
 
             elif hook_name == "sync_domain":
                 if not isinstance(hook_val, str) or not hook_val.strip():
