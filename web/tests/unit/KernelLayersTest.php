@@ -27,6 +27,7 @@ final class KernelLayersTest extends TestCase
         'src/core/ProxyTrust.php',
         'src/core/PortalHooks.php',
         'src/core/PortalSecrets.php',
+        'src/core/SpoolFile.php',
     ];
 
     /** @var list<string> */
