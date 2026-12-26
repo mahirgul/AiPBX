@@ -241,7 +241,10 @@ final class CiscoSpaTemplate extends CiscoFlatProfileTemplate
         if ($firmware !== '' && $pick['version'] !== $firmware) {
             $notes[] = $pick['name'] . ': dictionary ' . $pick['version'] . ' for firmware ' . $firmware . ' (no exact match in the Locales folder).';
         }
-        $script = 'serv=' . rtrim($base, '/') . '/provision/;d0=English;x0=' . $pick['english']
+        // Plain HTTP, like the bootstrap: a SPA trusts no public certificate authority, so it cannot
+        // fetch over HTTPS. The dictionaries hold no secrets.
+        $base = 'http://' . preg_replace('~^https?://~i', '', rtrim($base, '/'));
+        $script = 'serv=' . $base . '/provision/;d0=English;x0=' . $pick['english']
             . ';d1=' . $pick['name'] . ';x1=' . $pick['dictionary'] . ';';
         return [
             'Dictionary_Server_Script' => self::xml($script, 1024),

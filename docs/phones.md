@@ -282,7 +282,8 @@ Limits in this first version:
     closest to the firmware the phone reports and writes `Dictionary_Server_Script` and
     `Language_Selection`; without the files the phone gets English and its file says why in a comment.
     The files are served from `/provision/` without a token, like the Multiplatform ones, and only names
-    of this form are.
+    of this form are. The phone fetches them over plain HTTP, like its own file (it trusts no public
+    certificate authority), so "Allow legacy HTTP provisioning" must be on.
   - *Provisioning:* the file keeps the phone asking for it every hour and on the PBX's NOTIFY; the
     Profile Rule stays the one that brought the phone (the copied URL, or the bootstrap above).
 - **Poly:** keys use line key reassignment; BLF keys watch the number, speed dial and park keys

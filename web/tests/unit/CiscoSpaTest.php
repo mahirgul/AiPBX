@@ -227,7 +227,7 @@ final class CiscoSpaTest extends TestCase
         $out = (new CiscoSpaTemplate())->render($this->context('cisco-spa514g'));
         $p = $this->parse($out);
         $this->assertSame('Italian', $p['Language_Selection'], 'the same name as d1');
-        $this->assertSame('serv=https://pbx.test.example/provision/;d0=English;x0=spa50x_30x_en_v762.xml;d1=Italian;x1=spa50x_30x_it_v762.xml;', $p['Dictionary_Server_Script'], 'the phone runs 7.6.2');
+        $this->assertSame('serv=http://pbx.test.example/provision/;d0=English;x0=spa50x_30x_en_v762.xml;d1=Italian;x1=spa50x_30x_it_v762.xml;', $p['Dictionary_Server_Script'], 'the phone runs 7.6.2, and fetches over plain HTTP: it trusts no public CA');
         $this->assertStringNotContainsString('stays in English', $out);
 
         // An older firmware gets the release closest to it, and the file notes the mismatch.
@@ -298,6 +298,7 @@ final class CiscoSpaTest extends TestCase
         $this->assertSame(self::EXT, $p['User_ID_1_']);
         $this->assertSame(self::$sipPassword, $p['Password_1_']);
         $this->assertSame('Italian', $p['Language_Selection']);
+        $this->assertStringStartsWith('serv=http://', $p['Dictionary_Server_Script']);
         $this->assertStringContainsString('/provision/;d0=English;x0=spa50x_30x_en_v762.xml;d1=Italian;x1=spa50x_30x_it_v762.xml;', $p['Dictionary_Server_Script']);
 
         $phone = PhoneProvisionService::getPhone($id);
