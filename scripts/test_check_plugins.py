@@ -164,6 +164,36 @@ class PluginValidatorTests(unittest.TestCase):
             v = PluginValidator(path, slug=slug, check_php_syntax=False)
             self.assertTrue(v.validate(), v.errors)
 
+    def test_user_page_action_keys(self):
+        slug = "sample-plugin"
+        page = {"label": "Support",
+                "chat_message_action": {"label": "Open ticket", "icon": "fas fa-ticket-alt", "label_i18n": {"it": "Apri ticket"}},
+                "call_action": {"label": "Open ticket", "icon": "fas fa-ticket-alt"},
+                "operator_summary": {"label": "Open tickets", "icon": "fas fa-list"}}
+        files = {"plugin.json": valid_manifest(slug, hooks={"user_page": page}),
+                 "user/page.php": "<?php echo 'Hello'; ?>", "user/summary.php": "<?php return static fn () => [];"}
+        with TempPluginTree(slug, files) as path:
+            v = PluginValidator(path, slug=slug, check_php_syntax=False)
+            self.assertTrue(v.validate(), v.errors)
+
+    def test_user_page_action_keys_refused(self):
+        slug = "sample-plugin"
+        cases = (
+            ({"chat_message_action": "Open ticket"}, "chat_message_action must be an object"),
+            ({"call_action": {"label": ""}}, "call_action.label must be a non-empty string"),
+            ({"call_action": {"label": "x" * 61}}, "call_action.label must be a non-empty string"),
+            ({"chat_message_action": {"label": "Open", "icon": "x\" onclick=\"alert(1)"}}, "chat_message_action.icon may contain only"),
+            ({"operator_summary": {"label": "Open", "label_i18n": ["it"]}}, "operator_summary.label_i18n must be an object"),
+            ({"operator_summary": {"label": "Open tickets"}}, "user/summary.php was not found"),
+        )
+        for extra, needle in cases:
+            files = {"plugin.json": valid_manifest(slug, hooks={"user_page": {"label": "Support", **extra}}),
+                     "user/page.php": "<?php echo 'Hello'; ?>"}
+            with TempPluginTree(slug, files) as path:
+                v = PluginValidator(path, slug=slug, check_php_syntax=False)
+                self.assertFalse(v.validate(), extra)
+                self.assertTrue(any(needle in e for e in v.errors), (needle, v.errors))
+
     def test_requires_aipbx_must_be_a_version(self):
         slug = "sample-plugin"
         for value, ok in (("1.71.0", True), ("1.72", True), ("latest", False), (171, False)):
