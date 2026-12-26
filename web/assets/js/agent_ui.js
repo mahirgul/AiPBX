@@ -8,6 +8,7 @@ var agentVisibilityBound;
 var agentCdrPage = 1;
 var agentCdrTotalPages = 1;
 var ccAgentLayout = null;
+var agentCdrById = {}; // id -> recent call shown, for plugin call actions
 
 function renderAgentCallbacks(data) {
     const body = document.getElementById('callbacks-tbody');
@@ -43,6 +44,10 @@ function callCallback(id, button) {
 
 function renderAgentQueues(data, container) {
     let html = '';
+    // Queue titles for the call in progress (operator_panel.js: plugin call actions).
+    const titles = {};
+    data.queues.forEach(q => { if (q && q.queue_name) titles[String(q.queue_name)] = String(q.title || q.queue_name); });
+    window.CC_QUEUE_TITLES = titles;
 
     data.queues.forEach(q => {
         if (!q.assigned) return; // Only show queues assigned to this agent
@@ -215,6 +220,7 @@ function loadCdrs(page) {
             }
 
             let html = '';
+            agentCdrById = {};
             data.cdrs.forEach(cdr => {
                 const isAnswered = cdr.status === 'ANSWERED';
                 const statusBadge = isAnswered
@@ -238,6 +244,13 @@ function loadCdrs(page) {
                 if (cdr.call_id) {
                     noteBtn = `<button class="btn btn-secondary btn-xs" onclick="openNoteModal('${escapeJsAttr(cdr.call_id)}')" title="${__('js.agent.note_title')}"><i class="fas fa-sticky-note"></i></button>`;
                 }
+                // Plugin actions on the call ("Open ticket"), built by plugin_actions.js.
+                const call = agentCdrCall(cdr);
+                const callBtns = window.PluginActions && cdr.id ? window.PluginActions.callButtons(call, 'btn btn-secondary btn-xs cc-call-action', Number(cdr.id)) : '';
+                if (callBtns) {
+                    agentCdrById[Number(cdr.id)] = call;
+                    noteBtn = callBtns + ' ' + noteBtn;
+                }
 
                 html += `
                     <tr>
@@ -255,6 +268,30 @@ function loadCdrs(page) {
         .catch(e => {
             tbody.innerHTML = '<tr><td colspan="6" class="u-text-center u-muted u-p-20">' + __('js.agent.cdr_load_failed') + '</td></tr>';
         });
+}
+
+/** A recent call as plugin call actions read it: the other party, direction, queue, time and id. */
+function agentCdrCall(cdr) {
+    return {
+        number: String(cdr.peer || cdr.caller_num || ''),
+        name: String(cdr.peer_name || ''),
+        direction: cdr.direction === 'out' ? 'out' : 'in',
+        queue: String(cdr.queue_title || ''),
+        started_at: String(cdr.start_time || ''),
+        duration: Number(cdr.duration),
+        call_id: String(cdr.call_id || ''),
+    };
+}
+
+if (!window.__ccCallActionsBound) {
+    window.__ccCallActionsBound = true;
+    document.addEventListener('click', function (ev) {
+        const btn = ev.target && ev.target.closest ? ev.target.closest('.cc-call-action') : null;
+        if (!btn || !window.PluginActions) return;
+        ev.preventDefault();
+        const url = window.PluginActions.callActionTarget(btn, agentCdrById[Number(btn.getAttribute('data-item-id'))]);
+        if (url) window.PluginActions.navigate(url);
+    });
 }
 
 function playAudio(url) {

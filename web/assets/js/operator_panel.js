@@ -185,12 +185,35 @@
         return html;
     }
 
+    // Plugin actions on the call in progress ("Open ticket"), from the web phone (plugin_actions.js).
+    function currentCall() {
+        const c = inCall() && typeof window.headerPhoneCurrentCall === 'function' ? window.headerPhoneCurrentCall() : null;
+        if (!c) return null;
+        const titles = window.CC_QUEUE_TITLES || {};
+        return {
+            number: c.number,
+            name: c.name || (contactByExt[c.number] ? contactByExt[c.number].name : ''),
+            direction: c.direction,
+            queue: (c.queue && Object.prototype.hasOwnProperty.call(titles, c.queue) ? titles[c.queue] : c.queue) || '',
+            started_at: c.connectedAt ? window.PluginActions.localDateTime(c.connectedAt) : '',
+            live_id: c.connectedAt ? String(c.connectedAt) : '',
+        };
+    }
+
+    function renderCallActions() {
+        const box = document.getElementById('operator-incall-actions');
+        if (!box) return;
+        const call = window.PluginActions ? currentCall() : null;
+        box.innerHTML = call ? window.PluginActions.callButtons(call, 'op-btn op-call-action', 'live') : '';
+    }
+
     // ---- favourites with presence ----------------------------------------
     function renderFavorites() {
         const box = document.getElementById('operator-favorites');
         if (!box) return;
         const hint = document.getElementById('operator-incall-hint');
         if (hint) hint.classList.toggle('op-hidden', !inCall());
+        renderCallActions();
         if (!favorites.length && !externalFavorites.length) {
             paginateItems('fav', []);
             box.innerHTML = `<div class="op-empty">${escapeHtml(__('js.operator.no_favorites'))}</div>`;
@@ -632,6 +655,13 @@
         if (!host.dataset.bound) {
             host.dataset.bound = '1';
             host.addEventListener('click', (e) => {
+                const ca = e.target.closest('.op-call-action');
+                if (ca) {
+                    e.preventDefault();
+                    const url = window.PluginActions ? window.PluginActions.callActionTarget(ca, currentCall()) : '';
+                    if (url) window.PluginActions.navigate(url);
+                    return;
+                }
                 const pa = e.target.closest('.op-msg-action');
                 if (pa) {
                     e.preventDefault();
