@@ -4614,6 +4614,7 @@ return [
     'js.agent.no_cdr' => 'Няма записи за разговори.',
     'js.agent.answered' => 'Отговорен',
     'js.agent.missed' => 'Пропуснат',
+    'js.agent.outgoing' => 'Изходящ',
     'js.agent.none' => 'Няма',
     'js.agent.note_title' => 'Бележка за разговора',
     'js.agent.cdr_load_failed' => 'CDR данните не можаха да бъдат заредени.',

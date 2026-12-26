@@ -4614,6 +4614,7 @@ return [
     'js.agent.no_cdr' => '没有通话记录。',
     'js.agent.answered' => '已接听',
     'js.agent.missed' => '未接',
+    'js.agent.outgoing' => '去电',
     'js.agent.none' => '无',
     'js.agent.note_title' => '通话备注',
     'js.agent.cdr_load_failed' => '无法加载 CDR 数据。',

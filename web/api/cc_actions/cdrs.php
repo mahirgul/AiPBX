@@ -44,6 +44,35 @@ function ccCdrCallParties(PDO $db, array $cdrs, string $userExt): array
     return $cdrs;
 }
 
+/**
+ * One page of recent calls, one row per call. Asterisk writes a CDR per device that rang (desk
+ * phone, web phone, app, ring group members) with the same uniqueid, so a call showed two or three
+ * times (a 2 s "missed" leg next to the answered one). The answered leg wins, then the longest.
+ * $ext limits it to calls of that extension; null is every call.
+ *
+ * @return array{rows: list<array<string, mixed>>, total: int, page: int, total_pages: int}
+ */
+function ccRecentCallsPage(PDO $db, ?string $ext, int $page, int $perPage): array
+{
+    $perPage = max(1, min(50, $perPage));
+    $callKey = "COALESCE(NULLIF(call_id, ''), CONCAT('id:', id))";
+    $where = $ext === null ? '' : 'WHERE (agent_extension = ? OR caller_num = ?)';
+    $params = $ext === null ? [] : [$ext, $ext];
+    $cnt = $db->prepare("SELECT COUNT(DISTINCT {$callKey}) FROM cdrs {$where}");
+    $cnt->execute($params);
+    $total = (int) $cnt->fetchColumn();
+    $totalPages = max(1, (int) ceil($total / $perPage));
+    $page = min(max(1, $page), $totalPages);
+    $offset = ($page - 1) * $perPage;
+    $stmt = $db->prepare("SELECT id, call_id, start_time, caller_num, agent_extension, agent_name, queue_name, duration, billsec, status, recording_path FROM (
+            SELECT id, call_id, start_time, caller_num, agent_extension, agent_name, queue_name, duration, billsec, status, recording_path,
+                   ROW_NUMBER() OVER (PARTITION BY {$callKey} ORDER BY (status = 'ANSWERED') DESC, billsec DESC, duration DESC, id DESC) AS leg
+            FROM cdrs {$where}
+        ) legs WHERE leg = 1 ORDER BY start_time DESC, id DESC LIMIT {$perPage} OFFSET {$offset}");
+    $stmt->execute($params);
+    return ['rows' => $stmt->fetchAll(PDO::FETCH_ASSOC), 'total' => $total, 'page' => $page, 'total_pages' => $totalPages];
+}
+
 /** @param array<string, mixed> $user */
 function ccHandleCdrAction(string $action, PDO $db, array $user, string $user_ext): never
 {
@@ -83,14 +112,7 @@ function ccHandleCdrAction(string $action, PDO $db, array $user, string $user_ex
             }
         }
 
-        if ($can_view_all) {
-            $total = (int) $db->query('SELECT COUNT(*) FROM cdrs')->fetchColumn();
-            $total_pages = max(1, (int) ceil($total / $per_page));
-            $page = min($page, $total_pages);
-            $offset = ($page - 1) * $per_page;
-            $stmt = $db->prepare("SELECT id, call_id, start_time, caller_num, agent_extension, agent_name, queue_name, duration, billsec, status, recording_path FROM cdrs ORDER BY start_time DESC LIMIT {$per_page} OFFSET {$offset}");
-            $stmt->execute();
-        } elseif ($user_ext === '') {
+        if (!$can_view_all && $user_ext === '') {
             echo json_encode([
                 'success' => true,
                 'cdrs' => [],
@@ -102,17 +124,9 @@ function ccHandleCdrAction(string $action, PDO $db, array $user, string $user_ex
                 'can_view_all_cdrs' => false,
             ]);
             exit;
-        } else {
-            $cnt = $db->prepare('SELECT COUNT(*) FROM cdrs WHERE (agent_extension = ? OR caller_num = ?)');
-            $cnt->execute([$user_ext, $user_ext]);
-            $total = (int) $cnt->fetchColumn();
-            $total_pages = max(1, (int) ceil($total / $per_page));
-            $page = min($page, $total_pages);
-            $offset = ($page - 1) * $per_page;
-            $stmt = $db->prepare("SELECT id, call_id, start_time, caller_num, agent_extension, agent_name, queue_name, duration, billsec, status, recording_path FROM cdrs WHERE (agent_extension = ? OR caller_num = ?) ORDER BY start_time DESC LIMIT {$per_page} OFFSET {$offset}");
-            $stmt->execute([$user_ext, $user_ext]);
         }
-        $cdrs = $stmt->fetchAll();
+        ['rows' => $cdrs, 'total' => $total, 'page' => $page, 'total_pages' => $total_pages]
+            = ccRecentCallsPage($db, $can_view_all ? null : $user_ext, $page, $per_page);
 
         $supervisedExts = ($can_listen && !$can_view_all && userHasRole('cc_manager'))
             ? CcBoardRepository::supervisedMemberExtensions($user, $user_ext)
