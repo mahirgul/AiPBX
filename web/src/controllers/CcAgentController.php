@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/../core/PluginManager.php';
+
 class CcAgentController extends BaseController
 {
     public static function index(): void
@@ -19,10 +21,26 @@ class CcAgentController extends BaseController
             return;
         }
 
-        $page['extra_js'] = '<script>window.AGENT_EXT = ' . json_encode((string) $agent_ext) . ';</script>'
+        $page['extra_js'] = '<script>window.AGENT_EXT = ' . json_encode((string) $agent_ext) . ';'
+            // Plugin actions on the mini chat's messages (PluginManager::chatMessageActions()).
+            . self::pluginActionsJs('CHAT_MESSAGE_ACTIONS', static fn (): array => PluginManager::chatMessageActions((array) $user))
+            . '</script><script src="' . asset('/assets/js/plugin_actions.js') . '"></script>'
             . '<script src="' . asset('/assets/js/card_grid_layout.js') . '"></script>'
             . '<script src="' . asset('/assets/js/agent_ui.js') . '"></script>';
 
         static::renderPage('cc_agent/index', [], $page);
+    }
+
+    /** ` window.<name> = [...];` with plugin actions for the page's scripts; a broken plugin never takes the page down. */
+    private static function pluginActionsJs(string $name, callable $list): string
+    {
+        try {
+            $actions = array_values($list());
+        } catch (\Throwable $e) {
+            error_log('operator panel ' . $name . ': ' . $e->getMessage());
+            $actions = [];
+        }
+        return ' window.' . $name . ' = '
+            . json_encode($actions, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) . ';';
     }
 }
