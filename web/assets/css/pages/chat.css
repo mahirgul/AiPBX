@@ -205,7 +205,8 @@
 }
 
 /* Deleting a message: the button shows on your own bubble on hover (always on touch screens). */
-.chat-msg-delete {
+.chat-msg-delete,
+.chat-msg-action {
     background: none;
     border: 0;
     color: inherit;
@@ -216,11 +217,14 @@
     transition: opacity 0.15s;
 }
 #chat-messages-scroll [id^="chat-msg-"]:hover .chat-msg-delete,
-.chat-msg-delete:focus-visible {
+#chat-messages-scroll [id^="chat-msg-"]:hover .chat-msg-action,
+.chat-msg-delete:focus-visible,
+.chat-msg-action:focus-visible {
     opacity: 0.85;
 }
 @media (hover: none) {
-    .chat-msg-delete { opacity: 0.7; }
+    .chat-msg-delete,
+    .chat-msg-action { opacity: 0.7; }
 }
 .chat-msg-deleted {
     font-size: 0.9286rem;

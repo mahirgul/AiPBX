@@ -361,8 +361,11 @@ window.MY_EXT = <?= json_encode($ext, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APO
 window.MY_NAME = <?= json_encode($user['full_name'] ?? $user['username'] ?? '', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
 // Minutes after sending a message can be deleted (0 = always); the chat service enforces it.
 window.CHAT_DELETE_WINDOW = <?= $delete_window ?>;
+// Plugin actions on each message: [{slug, label, icon, href}], built by the server; plugin_actions.js only adds the message to href.
+window.CHAT_MESSAGE_ACTIONS = <?= json_encode(array_values($message_actions ?? []), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?>;
 </script>
 <script src="<?php echo asset('/assets/js/chat_ws.js'); ?>"></script>
+<script src="<?php echo asset('/assets/js/plugin_actions.js'); ?>"></script>
 <script src="<?php echo asset('/assets/js/chat_render.js'); ?>"></script>
 <script src="<?php echo asset('/assets/js/chat.js'); ?>"></script>
 <script src="<?php echo asset('/assets/js/chat_groups.js'); ?>"></script>
