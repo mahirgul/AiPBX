@@ -112,6 +112,19 @@ final class PhoneLocaleServiceTest extends TestCase
         $this->assertSame('spa50x_30x_en_v749.xml', $pick['english']);
     }
 
+    public function testCiscosOwnLanguageCodesAreFound(): void
+    {
+        $en = str_replace('Italian', 'English_United_States', self::DICT);
+        $zip = $this->zip(['spa50x_30x_en_v749.xml' => $en, 'spa50x_30x_dk_v749.xml' => self::DICT,
+            'spa50x_30x_se_v749.xml' => self::DICT, 'spa50x_30x_no_v749.xml' => self::DICT, 'spa50x_30x_cz_v749.xml' => self::DICT]);
+        PhoneLocaleService::install([['name' => 'x.zip', 'path' => $zip]], $this->dir);
+        foreach (['da' => 'dk', 'sv' => 'se', 'nb' => 'no', 'cs' => 'cz'] as $lang => $cisco) {
+            $pick = CiscoSpaLocales::pick($lang, 'cisco-spa504g', '7.4.9', $this->dir);
+            $this->assertSame('ready', $pick['state'], $lang);
+            $this->assertSame('spa50x_30x_' . $cisco . '_v749.xml', $pick['dictionary'], $lang);
+        }
+    }
+
     public function testPathsInTheArchiveNeverLeaveTheFolder(): void
     {
         $zip = $this->zip([
