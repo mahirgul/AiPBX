@@ -48,7 +48,8 @@ if ($action === 'generate') {
         session_write_close();
     }
 
-    $res = QrLoginService::generateQr($targetUserId, 600);
+    $isAdminModal = $isAdmin && isset($_POST['user_id']) && (int) $_POST['user_id'] > 0;
+    $res = QrLoginService::generateQr($targetUserId, 600, $isAdminModal ? 'admin_qr' : 'screen');
     if (!$res['success']) {
         http_response_code(400);
     } elseif ($targetUserId !== $sessionUserId && function_exists('writeAuditLog')) {

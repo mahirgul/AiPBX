@@ -20,23 +20,26 @@ class QrLoginService
 {
     /** Purpose of the code → lifetime (seconds). */
     const TTL = [
-        'screen' => 600,        // QR on the web "My Phone" screen
-        'email'  => 7 * 86400,  // mobile sign-in link in the invitation email
-        'google' => 120,        // Google sign-in → code handed back to the app
+        'screen'   => 600,      // QR on the web "My Phone" screen
+        'admin_qr' => 600,      // QR issued by an admin from System Users -> Mobile QR
+        'email'    => 7 * 86400,// mobile sign-in link in the invitation email
+        'google'   => 120,      // Google sign-in → code handed back to the app
     ];
 
     const ANDROID_PACKAGE = 'com.mhrgl.AiPBX';
 
     /**
-     * Issues a new mobile QR pairing code and QR image for the signed-in user.
+     * Issues a new mobile QR pairing code and QR image for a user.
      *
      * @param int $userId user ID in sys_users
      * @param int $ttlSeconds QR code lifetime (default 600 seconds = 10 minutes)
+     * @param string $purpose 'screen' (self-service My Phone) or 'admin_qr' (admin-issued onboarding QR)
      * @return array{success: bool, qr_token?: string, qr_data_uri?: string, payload?: array<string, mixed>, expires_at?: string, expires_in?: int, server_url?: string, error?: string}
      */
-    public static function generateQr(int $userId, int $ttlSeconds = 600): array
+    public static function generateQr(int $userId, int $ttlSeconds = 600, string $purpose = 'screen'): array
     {
-        $res = self::createToken($userId, 'screen', $ttlSeconds);
+        $resolvedPurpose = in_array($purpose, ['screen', 'admin_qr'], true) ? $purpose : 'screen';
+        $res = self::createToken($userId, $resolvedPurpose, $ttlSeconds);
         if (!$res['success']) {
             return $res;
         }
@@ -437,9 +440,10 @@ class QrLoginService
             return ['success' => false, 'error' => t('mobile_api.no_extension_assigned'), 'code' => 400];
         }
 
-        // Invitation email links are intended for initial onboarding even while must_reset_password=1,
-        // whereas screen/google tokens must not bypass a forced password reset.
-        if (!empty($record['must_reset_password']) && ($record['purpose'] ?? '') !== 'email') {
+        // Invitation email links and admin-issued onboarding QRs are intended for initial
+        // mobile pairing even while must_reset_password=1 (no temporary web password is used),
+        // whereas self-service screen/google tokens must not bypass a forced password reset.
+        if (!empty($record['must_reset_password']) && !in_array(($record['purpose'] ?? ''), ['email', 'admin_qr'], true)) {
             return ['success' => false, 'error' => t('mobile_api.must_reset_password'), 'code' => 403];
         }
 
