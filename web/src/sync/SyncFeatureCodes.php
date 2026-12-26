@@ -262,7 +262,7 @@ function __syncFeatureCodesBody() {
                 $conf .= featureCodeRoleGateLines($allowed, "allowed_{$key}");
             }
             $conf .= " same => n,GotoIf(\$[\"\${TC_ID}\" = \"\"]?dnt_done)\n";
-            $conf .= " same => n,GotoIf(\$[\${DIALPLAN_EXISTS(app-tc-toggle-\${TC_ID},s,1)}]?app-tc-toggle-\${TC_ID},s,1)\n";
+            $conf .= " same => n,GotoIf(\$[\${DIALPLAN_EXISTS(app-tc-toggle-run-\${TC_ID},s,1)}]?app-tc-toggle-run-\${TC_ID},s,1)\n";
             $conf .= " same => n(dnt_done),Playback(beep)\n";
             $conf .= " same => n,Hangup()\n\n";
             continue;

@@ -192,11 +192,14 @@ function __syncTimeConditionBody($tc_id) {
 
     $conf .= " same => n,Hangup()\n\n";
 
-    // Phone Day/Night BLF subscription hint + toggle target context.
-    // Dialed toggle codes (*28<id> and custom override_code) live exclusively in
-    // [featurecodes-pbx] so day_night_toggle is_active & allowed_roles are enforced.
+    // Phone Day/Night BLF subscription hint. [app-tc-toggle-<id>] is included in every
+    // extension's dialplan (SyncGeneralDialplan), so it holds the hint and nothing that can be
+    // dialled: the toggle itself is [app-tc-toggle-run-<id>], which no context includes and only
+    // [featurecodes-pbx] reaches, after the day_night_toggle is_active & allowed_roles gate
+    // (*28<id> and the custom override_code). An "s" here let any extension switch day/night.
     $conf .= "[app-tc-toggle-{$tc_id}]\n";
-    $conf .= "exten => TC{$tc_id},hint,Custom:TC{$tc_id}\n";
+    $conf .= "exten => TC{$tc_id},hint,Custom:TC{$tc_id}\n\n";
+    $conf .= "[app-tc-toggle-run-{$tc_id}]\n";
     $conf .= "exten => s,1,NoOp(Toggle Day/Night Time Condition {$tc_id})\n";
     $conf .= " same => n,Answer()\n";
     $conf .= " same => n,Set(TC_NEW_MODE=\${FILTER(a-z_,\${SHELL(/usr/local/bin/feature_code_action.php tc_toggle {$tc_id})})})\n";
