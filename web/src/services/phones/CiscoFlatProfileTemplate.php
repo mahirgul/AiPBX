@@ -139,6 +139,32 @@ abstract class CiscoFlatProfileTemplate extends PhoneTemplate
      * @param array<string, string> $p
      * @param list<string> $notes
      */
+    /**
+     * The same LDAP settings on both families (SPA admin guide 7.5, MPP admin guide 11.3
+     * "Parameters for LDAP Directory"). Searches match anywhere in the name, so "rossi" finds the
+     * extension "Mario Rossi" too (an extension's sn is its whole name). The first number the entry
+     * has is the one dialled: the extension or work number, then the mobile, then the other.
+     */
+    public function ldapPhonebook(array $book): array
+    {
+        $attrs = [];
+        foreach (['telephoneNumber' => 'work', 'mobile' => 'mobile', 'homePhone' => 'other'] as $attr => $word) {
+            $attrs[] = 'a=' . $attr . ',n=' . (self::ldapLabel($book[$word]) ?: $attr) . ',t=p';
+        }
+        return [
+            'LDAP_Dir_Enable' => 'Yes',
+            'LDAP_Corp_Dir_Name' => mb_substr(self::ldapLabel($book['name']), 0, 63) ?: 'AiPBX',
+            'LDAP_Server' => $book['host'],
+            'LDAP_Auth_Method' => 'Simple',
+            'LDAP_Client_DN' => $book['bind_dn'],
+            'LDAP_Password' => $book['password'],
+            'LDAP_Search_Base' => $book['base'],
+            'LDAP_Last_Name_Filter' => 'sn:(sn=*$VALUE*)',
+            'LDAP_First_Name_Filter' => 'cn:(cn=*$VALUE*)',
+            'LDAP_Display_Attrs' => 'a=cn;' . implode(';', $attrs),
+        ];
+    }
+
     protected static function document(array $p, string $comment, array $notes = []): string
     {
         $xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
