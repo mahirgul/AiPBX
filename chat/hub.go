@@ -900,6 +900,9 @@ func (h *Hub) SendMessage(user *User, in *InMessage) (*Message, *sendError) {
 	if isPart, err := IsParticipant(convID, user.Extension); err != nil || !isPart {
 		return nil, &sendError{http.StatusForbidden, "You may not send messages to this conversation."}
 	}
+	if isAppNoticeConversation(convID) {
+		return nil, &sendError{http.StatusForbidden, "This conversation only receives notices from an app."}
+	}
 
 	saved, err := SaveMessage(convID, user.Extension, msgType, textMsg, attachmentURL, fileName, fileSize, mimeType)
 	if err != nil {

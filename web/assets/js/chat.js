@@ -252,6 +252,10 @@ async function openConversation(conv, pushHistory = true) {
     currentConv = conv;
     currentTargetExt = conv.target_ext || '';
     const isGroup = conv.type === 'group';
+    const isApp = isAppNoticeConversation(conv);
+    const inputBar = document.querySelector('.chat-input-bar');
+    if (inputBar) inputBar.style.display = isApp ? 'none' : '';
+    if (isApp) cancelUploadPreview();
 
     // Switch to the conversation view on mobile
     const cardWrapper = document.querySelector('.chat-card-wrapper');
@@ -287,7 +291,7 @@ async function openConversation(conv, pushHistory = true) {
                 avatarBox.style.background = 'transparent';
                 avatarBox.innerHTML = `<img src="${escapeHtml(sanitizeAttachmentUrl(conv.avatar_url))}" class="chat-avatar-image">`;
             } else {
-                avatarBox.innerHTML = `<i class="fas fa-users u-fs-18"></i>`;
+                avatarBox.innerHTML = `<i class="fas ${isApp ? 'fa-bell' : 'fa-users'} u-fs-18"></i>`;
                 avatarBox.style.background = 'linear-gradient(135deg, #6366f1, #8b5cf6)';
             }
         }
@@ -299,12 +303,12 @@ async function openConversation(conv, pushHistory = true) {
             extEl.style.color = '#6366f1';
         }
         if (statusText) {
-            statusText.textContent = __('js.chat.click_group_info');
+            statusText.textContent = isApp ? __('js.chat.app_notice_only') : __('js.chat.click_group_info');
             statusText.style.color = 'var(--text-muted)';
         }
         if (callBtn) callBtn.style.display = 'none';
         if (groupInfoBtn) groupInfoBtn.style.display = 'inline-flex';
-        setGroupCallButtons(true);
+        setGroupCallButtons(!isApp);
 
         fetchGroupDetails(conv.id);
     } else {
@@ -340,7 +344,7 @@ async function openConversation(conv, pushHistory = true) {
     renderConversationsList();
 
     // Focus the textarea on desktop (only > 768px, so the keyboard does not pop up and cover the screen on mobile)
-    if (window.innerWidth > 768) {
+    if (!isApp && window.innerWidth > 768) {
         const inputEl = document.getElementById('chat-input-textarea');
         if (inputEl) inputEl.focus();
     }

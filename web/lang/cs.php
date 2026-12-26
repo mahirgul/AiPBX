@@ -4420,6 +4420,8 @@ return [
     'js.chat.members' => 'členů',
     'js.chat.err_start' => 'Chat se nepodařilo zahájit: %s',
     'js.chat.click_group_info' => 'Klikněte pro informace o skupině',
+    'js.chat.app_notice_only' => 'Oznámení z aplikace: odpovědi se zde nečtou. Opusťte konverzaci, pokud je nechcete dostávat.',
+    'js.chat.app_notice_open' => 'Otevřít',
     'js.chat.online' => 'Online',
     'js.chat.call_started_voice' => '%s zahájil(a) hlasový hovor',
     'js.chat.call_started_video' => '%s zahájil(a) videohovor',

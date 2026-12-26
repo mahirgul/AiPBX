@@ -4420,6 +4420,8 @@ return [
     'js.chat.members' => 'miembros',
     'js.chat.err_start' => 'No se pudo iniciar el chat: %s',
     'js.chat.click_group_info' => 'Haga clic para ver la información del grupo',
+    'js.chat.app_notice_only' => 'Avisos de una aplicación: aquí no se leen respuestas. Salga de la conversación para dejar de recibirlos.',
+    'js.chat.app_notice_open' => 'Abrir',
     'js.chat.online' => 'En línea',
     'js.chat.call_started_voice' => '%s inició una llamada de voz',
     'js.chat.call_started_video' => '%s inició una videollamada',

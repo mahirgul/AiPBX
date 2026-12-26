@@ -4420,6 +4420,8 @@ return [
     'js.chat.members' => 'jäsentä',
     'js.chat.err_start' => 'Keskustelua ei voitu aloittaa: %s',
     'js.chat.click_group_info' => 'Näytä ryhmän tiedot napsauttamalla',
+    'js.chat.app_notice_only' => 'Sovelluksen ilmoitukset: vastauksia ei lueta täällä. Poistu keskustelusta, jos et halua niitä.',
+    'js.chat.app_notice_open' => 'Avaa',
     'js.chat.online' => 'Verkossa',
     'js.chat.call_started_voice' => '%s aloitti äänipuhelun',
     'js.chat.call_started_video' => '%s aloitti videopuhelun',
