@@ -386,7 +386,7 @@ class GoogleAuthService
      */
     public static function loginUser(array $user, string $clientIp = '127.0.0.1', string $provider = 'Google'): string
     {
-        if (session_status() === PHP_SESSION_NONE && !headers_sent()) {
+        if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE && !headers_sent()) {
             @session_start();
         }
 
