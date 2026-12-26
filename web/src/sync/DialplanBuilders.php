@@ -256,6 +256,9 @@ function buildCallFromDeviceContext(PDO $db): string
     $pushOn = (string) getSystemSetting('push_enabled', '0') === '1'
         && ((string) getSystemSetting('push_provider', 'none') !== 'none' || (string) getSystemSetting('push_apns_enabled', '0') === '1');
     if ($pushOn) {
+        $pushOn = (bool) $db->query("SELECT 1 FROM sys_mobile_devices WHERE is_active = 1 AND ((fcm_token IS NOT NULL AND fcm_token <> '') OR voip_token IS NOT NULL) AND push_type <> 'none' LIMIT 1")->fetchColumn();
+    }
+    if ($pushOn) {
         $wait = max(3, min(30, intval(getSystemSetting('push_wait_seconds', '8'))));
         $c .= " same => n,GotoIf(\$[\"\${C_DEV}\" != \"\"]?dial)\n";
         $c .= " same => n,System(/usr/local/bin/push_dispatcher.php \${FILTER(0-9,\${EXTEN:4})} \"\${FILTER(0-9+,\${CALLERID(num)})}\" \"\${FILTER(a-zA-Z0-9 ._+-,\${CALLERID(name)})}\" &)\n";
