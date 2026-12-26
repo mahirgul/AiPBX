@@ -267,6 +267,49 @@ class PluginValidatorTests(unittest.TestCase):
             self.assertFalse(v.validate())
             self.assertTrue(any("requires an 'options' list" in e for e in v.errors))
 
+    def test_show_when_valid_conditions_pass(self):
+        slug = "sample-plugin"
+        manifest = valid_manifest(
+            slug,
+            settings_schema=[
+                {"key": "connector", "type": "select", "options": {"a": "A", "b": "B"}},
+                {"key": "enabled", "type": "boolean"},
+                {"key": "url", "type": "text", "show_when": {"connector": ["a", "b"]}},
+                {"key": "token", "type": "password", "secret": True, "show_when": {"connector": "a", "enabled": True}},
+                {"key": "extra", "type": "text", "show_when": {"url": "x"}},
+            ],
+        )
+        with TempPluginTree(slug, {"plugin.json": manifest}) as path:
+            v = PluginValidator(path, slug=slug, check_php_syntax=False)
+            v.validate()
+            self.assertFalse(any("show_when" in e for e in v.errors), v.errors)
+
+    def test_show_when_invalid_conditions_rejected(self):
+        slug = "sample-plugin"
+        manifest = valid_manifest(
+            slug,
+            settings_schema=[
+                {"key": "connector", "type": "select", "options": {"a": "A"}},
+                {"key": "secret_key", "type": "password", "secret": True},
+                {"key": "self_ref", "type": "text", "show_when": {"self_ref": "x"}},
+                {"key": "unknown", "type": "text", "show_when": {"nope": "x"}},
+                {"key": "on_secret", "type": "text", "show_when": {"secret_key": "x"}},
+                {"key": "as_list", "type": "text", "show_when": ["connector"]},
+                {"key": "nested", "type": "text", "show_when": {"connector": [["a"]]}},
+                {"key": "empty", "type": "text", "show_when": {"connector": []}},
+                {"key": "cyc_a", "type": "text", "show_when": {"cyc_b": "1"}},
+                {"key": "cyc_b", "type": "text", "show_when": {"cyc_a": "1"}},
+            ],
+        )
+        with TempPluginTree(slug, {"plugin.json": manifest}) as path:
+            v = PluginValidator(path, slug=slug, check_php_syntax=False)
+            self.assertFalse(v.validate())
+            joined = "\n".join(v.errors)
+            for needle in ("itself", "unknown field 'nope'", "secret field 'secret_key'", "must be an object",
+                           "values for 'connector'", "form a cycle"):
+                self.assertIn(needle, joined)
+            self.assertEqual(sum("values for 'connector'" in e for e in v.errors), 2)
+
     def test_code_reads_undeclared_setting(self):
         slug = "sample-plugin"
         manifest = valid_manifest(
