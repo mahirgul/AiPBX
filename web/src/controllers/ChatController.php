@@ -2,6 +2,7 @@
 
 require_once __DIR__ . '/../services/MobileAuthService.php';
 require_once __DIR__ . '/../services/ChatSettingsService.php';
+require_once __DIR__ . '/../core/PluginManager.php';
 
 /**
  * Chat page (/chat).
@@ -53,8 +54,21 @@ class ChatController extends BaseController
             'page_title' => $page_title,
             'is_admin' => $isAdmin,
             'delete_window' => ChatSettingsService::deleteWindowMinutes(),
+            // Plugin actions on each message (PluginManager::chatMessageActions()).
+            'message_actions' => static::messageActions($user),
             'call_max_audio' => ChatSettingsService::callMaxAudio(),
             'call_max_video' => ChatSettingsService::callMaxVideo(),
         ], ['title' => $page_title] + $notices);
+    }
+
+    /** Plugin actions on chat messages; a broken plugin never takes the chat page down. */
+    private static function messageActions(array $user): array
+    {
+        try {
+            return PluginManager::chatMessageActions($user);
+        } catch (\Throwable $e) {
+            error_log('chat message actions: ' . $e->getMessage());
+            return [];
+        }
     }
 }

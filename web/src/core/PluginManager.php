@@ -1414,6 +1414,60 @@ final class PluginManager
     }
 
     /**
+     * Actions plugins add to each chat message (AiPBX 1.87+), declared inside the user page hook:
+     * `"user_page": {"label": "Support", "chat_message_action": {"label": "Open ticket", "icon": "fas fa-ticket-alt"}}`.
+     *
+     * Kept inside `user_page` so older cores and validators ignore it. An action always opens the
+     * plugin's own user page (/apps/<slug>) with the message in the query string; the page's
+     * JavaScript (plugin_actions.js) builds that address, so no plugin code runs on the chat page and
+     * no address comes from the manifest. Shown on the chat page and in the operator panel's mini
+     * chat. Label: `user_page.chat_action` in the plugin's lang files, then `label_i18n`, then `label`.
+     *
+     * @return list<array{slug: string, label: string, icon: string, href: string}>
+     */
+    public static function chatMessageActions(array $user): array
+    {
+        return self::userPageActions($user, 'chat_message_action', 'user_page.chat_action', 'fas fa-share-square');
+    }
+
+    /**
+     * The actions one kind of `user_page` sub-hook declares, for enabled plugins whose user page this
+     * user may open (user/visible.php): a cut, control-character free label, a sanitized icon and
+     * the plugin page as the only address.
+     *
+     * @return list<array{slug: string, label: string, icon: string, href: string}>
+     */
+    private static function userPageActions(array $user, string $hookKey, string $langKey, string $fallbackIcon): array
+    {
+        $lang = function_exists('getUserLanguage') ? getUserLanguage() : 'en';
+        $actions = [];
+        foreach (self::allPlugins() as $p) {
+            $slug = (string) ($p['slug'] ?? '');
+            $page = $p['hooks']['user_page'] ?? null;
+            $hook = is_array($page) ? ($page[$hookKey] ?? null) : null;
+            if (!$p['enabled'] || !is_array($hook) || preg_match('/^[a-z0-9][a-z0-9_-]{0,63}$/D', $slug) !== 1
+                || self::userPageDir($slug, $user) === null) {
+                continue;
+            }
+            $label = self::localizeText(
+                $slug,
+                $langKey,
+                is_array($hook['label_i18n'] ?? null) ? $hook['label_i18n'] : null,
+                is_string($hook['label'] ?? null) ? $hook['label'] : (string) $p['name'],
+                $lang
+            );
+            $label = trim((string) preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $label));
+            $actions[] = [
+                'slug'  => $slug,
+                'label' => mb_substr($label !== '' ? $label : (string) $p['name'], 0, 40),
+                'icon'  => self::sanitizeIcon(is_string($hook['icon'] ?? null) ? $hook['icon'] : '', $fallbackIcon),
+                'href'  => '/apps/' . $slug,
+            ];
+        }
+        return $actions;
+    }
+
+    /**
      * Return dynamic sidebar items for enabled custom/catalog plugins that do
      * not already have a dedicated built-in route in `sidebar_menu.php`.
      *

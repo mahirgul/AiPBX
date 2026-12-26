@@ -210,6 +210,18 @@ connection by its id and never sees its host, user or password. Declare the scop
   CSRF token and runs `user/action.php`, `function (string $slug, array $settings, array $user): array`;
   return `['message' => ...]` or `['error' => ...]` for a form, or `['json' => [...]]` to answer a script.
   Check what the user may touch yourself: the page is open to every signed-in user `visible.php` lets in.
+  `"group": "call_center"` puts the line under *Call Center* instead of the apps group (AiPBX 1.81+).
+- **`user_page.chat_message_action`** (AiPBX 1.87+): a button on every chat message that opens the
+  plugin's user page with the message filled in, e.g. "Open ticket":
+  `"user_page": {"label": "Support", "chat_message_action": {"label": "Open ticket", "icon": "fas fa-ticket-alt"}}`.
+  The button shows on the chat page and in the mini chat of *Call Center → Operator*. The core's
+  `plugin_actions.js` builds the address `/apps/<slug>?title=…&description=…&source=chat&reference=chat-msg-<id>`
+  (plus `&author=<name> (<extension>)` when someone else wrote the message): the title is the first line
+  (at most 120 characters), the description the text (at most 2000 characters, less when the address
+  would pass 6000 characters). No plugin code runs on these pages and no address comes from the
+  manifest. Treat every parameter as untrusted input: check lengths and escape what you show.
+  Label: `user_page.chat_action` in `lang/<code>.json`, then `label_i18n`, then `label`. Older cores
+  ignore the key, so a plugin can declare it and still install on them.
 - **Alerts in the bell** (AiPBX 1.50.8+): `NoticeService::raise($key, 'warn'|'fail', $title, $message, $link, $slug)`
   opens or updates one problem, `NoticeService::resolve($key)` ends it. Raise the same key on every pass
   while the problem lasts and resolve it when it is gone; the bell shows it to administrators until then,
