@@ -49,7 +49,7 @@ if ($action === 'audio') {
 
 if ($action === 'voices' && $_SERVER['REQUEST_METHOD'] === 'GET') {
     if (!PluginState::isEnabled('ai-tts')) {
-        aiTtsJson(['success' => false, 'error' => t('ai_tts.plugin_disabled')], 403);
+        aiTtsJson(['success' => false, 'plugin_disabled' => true, 'error' => t('ai_tts.plugin_disabled')]);
     }
     session_write_close();
     try {
