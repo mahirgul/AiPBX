@@ -222,6 +222,10 @@ func (s *Server) HandleCall(w http.ResponseWriter, r *http.Request, user *User) 
 		return
 	}
 
+	if isAppNoticeConversation(body.ConversationID) {
+		writeJSONError(w, http.StatusForbidden, "This conversation only receives notices from an app.")
+		return
+	}
 	call, created, err := OpenChatCall(body.ConversationID, user.Extension, body.Video)
 	if err != nil {
 		writeActionError(w, "Could not start the call", err)

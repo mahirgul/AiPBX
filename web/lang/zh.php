@@ -4420,6 +4420,8 @@ return [
     'js.chat.members' => '名成员',
     'js.chat.err_start' => '无法开始聊天：%s',
     'js.chat.click_group_info' => '点击查看群组信息',
+    'js.chat.app_notice_only' => '来自应用的通知：此处的回复不会被阅读。退出此会话即可不再接收。',
+    'js.chat.app_notice_open' => '打开',
     'js.chat.online' => '在线',
     'js.chat.call_started_voice' => '%s 发起了语音通话',
     'js.chat.call_started_video' => '%s 发起了视频通话',

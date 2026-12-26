@@ -40,6 +40,7 @@ final class PluginTokenStore
         'users:read',
         'external_db.read',
         'external_db.write',
+        'chat.notice',
     ];
 
     /** Additional scopes permitted only for bundled official plugins shipped in-repo. */

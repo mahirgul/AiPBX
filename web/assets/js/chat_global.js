@@ -114,12 +114,13 @@
 
     // ---- new messages ------------------------------------------------------
     function preview(m) {
-        if (m.msg_type === 'text' || !m.msg_type) return String(m.message || '').slice(0, 120);
+        if (m.msg_type === 'text' || !m.msg_type || m.system_event === 'app_notice') return String(m.message || '').slice(0, 120);
         return __('js.chat_global.attachment') + (m.file_name ? ' ' + m.file_name : '');
     }
 
     function onMessage(m) {
-        if (!m || String(m.sender_ext) === st.ext || m.msg_type === 'system') {
+        // System messages stay quiet, except a notice from an app (PluginChat::notice).
+        if (!m || String(m.sender_ext) === st.ext || (m.msg_type === 'system' && m.system_event !== 'app_notice')) {
             refreshUnreadSoon();
             return;
         }

@@ -4420,6 +4420,8 @@ return [
     'js.chat.members' => 'membri',
     'js.chat.err_start' => 'Conversația nu a putut fi începută: %s',
     'js.chat.click_group_info' => 'Faceți clic pentru informații despre grup',
+    'js.chat.app_notice_only' => 'Notificări de la o aplicație: răspunsurile nu sunt citite aici. Părăsiți conversația pentru a nu le mai primi.',
+    'js.chat.app_notice_open' => 'Deschide',
     'js.chat.online' => 'Online',
     'js.chat.call_started_voice' => '%s a început un apel vocal',
     'js.chat.call_started_video' => '%s a început un apel video',

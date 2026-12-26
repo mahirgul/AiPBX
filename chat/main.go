@@ -107,6 +107,7 @@ func main() {
 	mux.HandleFunc("/api/internal/browser-call-notices", server.handleInternalBrowserCallNotices)
 	mux.HandleFunc("/api/internal/cc-live", server.handleCcLiveSignal)
 	mux.HandleFunc("/api/internal/call/ended", server.HandleInternalCallEnded)
+	mux.HandleFunc("/api/internal/app-notice", server.HandleInternalAppNotice)
 	mux.HandleFunc("/api/internal/files", server.HandlePbxFiles)
 	mux.HandleFunc("/api/internal/storage/test", server.HandleStorageTest)
 	mux.HandleFunc("/api/internal/storage/migrate", server.HandleStorageMigrate)

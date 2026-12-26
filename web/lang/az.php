@@ -4420,6 +4420,8 @@ return [
     'js.chat.members' => 'üzv',
     'js.chat.err_start' => 'Söhbət başladıla bilmədi: %s',
     'js.chat.click_group_info' => 'Qrup məlumatı üçün klikləyin',
+    'js.chat.app_notice_only' => 'Tətbiqdən bildirişlər: buradakı cavablar oxunmur. Almamaq üçün söhbətdən çıxın.',
+    'js.chat.app_notice_open' => 'Aç',
     'js.chat.online' => 'Onlayn',
     'js.chat.call_started_voice' => '%s səsli zəng başlatdı',
     'js.chat.call_started_video' => '%s video zəng başlatdı',

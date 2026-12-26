@@ -13,6 +13,7 @@ function renderConversationsList() {
     conversations.forEach(c => {
         const isSelected = currentConvId === c.id;
         const isGroup = c.type === 'group';
+        const isApp = isAppNoticeConversation(c);
         const item = document.createElement('div');
         item.className = isSelected ? 'chat-list-item is-selected' : 'chat-list-item';
         item.onclick = () => openConversation(c);
@@ -24,7 +25,7 @@ function renderConversationsList() {
             } else {
                 avatarHtml = `
                     <div class="u-w-40 u-h-40 u-r-50pc u-bg-linear-gradient-135deg-6366f1-8b5cf6 u-c-fff u-d-flex u-ai-center u-jc-center u-fs-16 u-flex-shrink-0">
-                        <i class="fas fa-users"></i>
+                        <i class="fas ${isApp ? 'fa-bell' : 'fa-users'}"></i>
                     </div>
                 `;
             }
@@ -46,7 +47,7 @@ function renderConversationsList() {
             <div class="u-flex-1 u-minw-0">
                 <div class="u-d-flex u-jc-space-between u-ai-baseline">
                     <span class="u-fs-13-5 u-fw-600 u-text-main u-nowrap u-of-hidden u-text-overflow-ellipsis u-d-flex u-ai-center u-gap-6">
-                        ${isGroup ? '<i class="fas fa-users u-fs-11 u-c-6366f1"></i> ' : ''}${escapeHtml(titleText)}
+                        ${isGroup ? `<i class="fas ${isApp ? 'fa-bell' : 'fa-users'} u-fs-11 u-c-6366f1"></i> ` : ''}${escapeHtml(titleText)}
                     </span>
                     <span class="u-fs-11 u-muted u-ml-6 u-flex-shrink-0">
                         ${c.last_message_at ? formatTime(c.last_message_at) : ''}
@@ -107,7 +108,7 @@ function appendMessageToUI(msg, replaceEl) {
         const sysRow = document.createElement('div');
         sysRow.id = `chat-msg-${msg.id}`;
         sysRow.className = 'chat-system-message';
-        sysRow.innerHTML = chatCallCardHtml(msg) || `<i class="fas fa-info-circle u-mr-4"></i> ${escapeHtml(msg.message)}`;
+        sysRow.innerHTML = chatCallCardHtml(msg) || appNoticeHtml(msg) || `<i class="fas fa-info-circle u-mr-4"></i> ${escapeHtml(msg.message)}`;
         scrollEl.appendChild(sysRow);
         markEndedChatCalls();
         return;
@@ -294,6 +295,26 @@ function setGroupCallButtons(show) {
     const video = document.getElementById('active-group-video-btn');
     if (voice) voice.style.display = show ? 'inline-flex' : 'none';
     if (video) video.style.display = show && typeof headerVideoAllowed === 'function' && headerVideoAllowed() ? 'inline-flex' : 'none';
+}
+
+// An app's notice conversation (PluginChat::notice): the user only reads there.
+function isAppNoticeConversation(conv) {
+    return !!conv && conv.type === 'group' && String(conv.direct_key || '').startsWith('app:');
+}
+
+// A notice from an app, with a link to the app's page when it has one (and to the item, with a
+// reference). The address is built here from a checked slug and reference, never taken from the message.
+function appNoticeHtml(msg) {
+    if (msg.system_event !== 'app_notice') return '';
+    const meta = chatCallMeta(msg);
+    const app = String(meta.app || '');
+    const focus = String(meta.focus || '');
+    let link = '';
+    if (meta.page === '1' && /^[a-z0-9][a-z0-9-]{1,47}$/.test(app)) {
+        const href = '/apps/' + app + (/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/.test(focus) ? '?focus=' + encodeURIComponent(focus) : '');
+        link = ` <a href="${escapeHtml(href)}" class="u-fw-600 u-ml-6">${escapeHtml(__('js.chat.app_notice_open'))}</a>`;
+    }
+    return `<i class="fas fa-bell u-mr-4"></i> ${escapeHtml(msg.message)}${link}`;
 }
 
 function chatCallMeta(msg) {

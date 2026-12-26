@@ -4420,6 +4420,8 @@ return [
     'js.chat.members' => 'članova',
     'js.chat.err_start' => 'Nije moguće započeti ćaskanje: %s',
     'js.chat.click_group_info' => 'Kliknite za informacije o grupi',
+    'js.chat.app_notice_only' => 'Обавештења апликације: одговори се овде не читају. Напустите разговор да их више не добијате.',
+    'js.chat.app_notice_open' => 'Отвори',
     'js.chat.online' => 'Na mreži',
     'js.chat.call_started_voice' => '%s је започео/ла гласовни позив',
     'js.chat.call_started_video' => '%s је започео/ла видео позив',

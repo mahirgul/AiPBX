@@ -4420,6 +4420,8 @@ return [
     'js.chat.members' => 'membres',
     'js.chat.err_start' => 'Impossible de démarrer la discussion : %s',
     'js.chat.click_group_info' => 'Cliquez pour les infos du groupe',
+    'js.chat.app_notice_only' => 'Avis d\'une application : les réponses ne sont pas lues ici. Quittez la conversation pour ne plus les recevoir.',
+    'js.chat.app_notice_open' => 'Ouvrir',
     'js.chat.online' => 'En ligne',
     'js.chat.call_started_voice' => '%s a démarré un appel vocal',
     'js.chat.call_started_video' => '%s a démarré un appel vidéo',

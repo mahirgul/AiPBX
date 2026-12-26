@@ -4420,6 +4420,8 @@ return [
     'js.chat.members' => 'членове',
     'js.chat.err_start' => 'Чатът не можа да бъде започнат: %s',
     'js.chat.click_group_info' => 'Щракнете за информация за групата',
+    'js.chat.app_notice_only' => 'Известия от приложение: отговорите тук не се четат. Напуснете разговора, за да спрете да ги получавате.',
+    'js.chat.app_notice_open' => 'Отвори',
     'js.chat.online' => 'Онлайн',
     'js.chat.call_started_voice' => '%s започна гласово обаждане',
     'js.chat.call_started_video' => '%s започна видео обаждане',

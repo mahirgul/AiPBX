@@ -4420,6 +4420,8 @@ return [
     'js.chat.members' => 'μέλη',
     'js.chat.err_start' => 'Δεν ήταν δυνατή η έναρξη της συνομιλίας: %s',
     'js.chat.click_group_info' => 'Κάντε κλικ για πληροφορίες ομάδας',
+    'js.chat.app_notice_only' => 'Ειδοποιήσεις από εφαρμογή: οι απαντήσεις εδώ δεν διαβάζονται. Αποχωρήστε από τη συνομιλία για να μην τις λαμβάνετε.',
+    'js.chat.app_notice_open' => 'Άνοιγμα',
     'js.chat.online' => 'Σε σύνδεση',
     'js.chat.call_started_voice' => 'Ο/Η %s ξεκίνησε φωνητική κλήση',
     'js.chat.call_started_video' => 'Ο/Η %s ξεκίνησε βιντεοκλήση',
