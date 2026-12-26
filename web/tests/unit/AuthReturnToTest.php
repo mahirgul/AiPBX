@@ -22,6 +22,7 @@ final class AuthReturnToTest extends TestCase
         PortalHooks::reset();
         PluginState::resetCache();
         resetAuthRequestCache();
+        getRolePermissionsMap(null, true);
     }
 
     protected function tearDown(): void
@@ -33,6 +34,7 @@ final class AuthReturnToTest extends TestCase
         PortalHooks::reset();
         PluginState::resetCache();
         resetAuthRequestCache();
+        getRolePermissionsMap(null, true);
     }
 
     public function testSanitizeAcceptsKnownPortalRoutesAndCleansQuery(): void

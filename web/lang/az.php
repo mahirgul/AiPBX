@@ -3415,6 +3415,7 @@ return [
     'roles.group_ai' => 'Süni intellekt',
     'roles.module_ai_tts' => 'Bulud TTS',
     'ai_tts.title' => 'Bulud TTS (mətndən nitqə)',
+    'ai_tts.plugin_disabled' => 'AI TTS Studio qoşması (ai-tts) hazırda söndürülüb. Səs yaratmaq üçün İdarəetmə → Qoşmalar bölməsindən aktiv edin.',
     'ai_tts.help_title' => 'Bulud TTS bələdçisi',
     'ai_tts.help_body' => 'Bulud xidmətləri (Google, Amazon Polly, Azure, ElevenLabs, OpenAI) vasitəsilə mətni təbii nitqə çevirir. Nəticəni dinləyin, MP3 kimi endirin və ya bir kliklə <b>elan</b> kimi saxlayın: o, Asterisk formatına (8 kHz WAV) çevrilir və IVR-lər, daxil olan marşrutlar və vaxt şərtləri üçün Səslər &amp; Elanlar bölməsinə əlavə olunur (Tətbiq et-dən sonra qüvvəyə minir). <b>Bu xidmətlər ödənişlidir</b> və simvol başına hesablanır; hər sintez simvol sayı ilə birlikdə tarixçədə saxlanılır. Giriş açarları hər provayderin konsolundan alınır, şifrələnmiş şəkildə saxlanılır və səhifədə bir daha göstərilmir.',
     'ai_tts.not_configured' => 'Qurulmayıb',

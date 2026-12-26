@@ -1374,8 +1374,15 @@ document.addEventListener('invalid', function(e) {
         const btn = e.target && e.target.closest ? e.target.closest('button.ui-tab[data-tab]') : null;
         if (!btn || btn.disabled) return;
         if (window.location && window.location.pathname && window.location.pathname.indexOf('/ui-kit') === 0) return;
-        if (btn.closest('form, .modal-card, #chat-sidebar, #contacts-page')) return;
+        if (btn.closest('form, .modal-card, #chat-sidebar, #contacts-page, [data-no-tab-refresh]')) return;
         if (btn.hasAttribute('data-no-tab-refresh')) return;
+        const tabBar = btn.closest('.ui-tabs');
+        const tabBarParent = tabBar && tabBar.parentElement;
+        const hasServerPanes = !!(tabBarParent && (
+            tabBarParent.querySelector(':scope > [data-tab-pane]')
+            || (tabBarParent.parentElement && tabBarParent.parentElement.querySelector(':scope > [data-tab-pane]'))
+        ));
+        if (!hasServerPanes) return;
         if (typeof window.loadSPAPage !== 'function') return;
         if (document.querySelector('.content-area form[data-ui-dirty="1"]')) return;
 

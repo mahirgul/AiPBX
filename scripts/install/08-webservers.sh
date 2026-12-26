@@ -406,9 +406,15 @@ fi
 mkdir -p /etc/nginx/aipbx-stream.d /etc/systemd/system/nginx.service.d
 install -d -o root -g www-data -m 0750 /run/aipbx-sip443
 rm -f /run/aipbx-sip443.sock
+cat > /etc/tmpfiles.d/aipbx-sip443.conf << 'SIP443TMP'
+d /run/aipbx-sip443 0750 root www-data -
+SIP443TMP
+systemd-tmpfiles --create /etc/tmpfiles.d/aipbx-sip443.conf 2>/dev/null || true
 cat > /etc/systemd/system/nginx.service.d/aipbx-sip443.conf << 'NGINXSIP443'
 [Service]
-ExecStartPre=+/usr/bin/install -d -o root -g www-data -m 0750 /run/aipbx-sip443
+# ExecCondition runs strictly before vendor ExecStartPre= (distro nginx -t),
+# while /etc/tmpfiles.d/aipbx-sip443.conf ensures the directory exists at boot (#286).
+ExecCondition=+/usr/bin/install -d -o root -g www-data -m 0750 /run/aipbx-sip443
 NGINXSIP443
 cat > /etc/nginx/aipbx-stream.conf << 'STREAM'
 # AI PBX edge multiplexer on 443 (managed by install.sh)
