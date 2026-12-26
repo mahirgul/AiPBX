@@ -1988,6 +1988,7 @@ return [
     'softphone_drawer.close_tooltip' => 'Sluiten',
     'softphone_drawer.clear_tooltip' => 'Wissen',
     'softphone_drawer.clear_label' => 'Wissen',
+    'softphone_drawer.voice_call_tooltip' => 'Spraakoproep',
     'pending_sync.title' => 'Openstaande wijzigingen',
     'pending_sync.auto_apply' => 'Wijzigingen direct toepassen',
     'pending_sync.auto_apply_hint' => 'Na elke opslag worden de wijzigingen direct naar Asterisk geschreven. Als het toepassen mislukt, blijft de wijziging in deze lijst staan. Een wijziging van het serveradres wacht hier altijd.',

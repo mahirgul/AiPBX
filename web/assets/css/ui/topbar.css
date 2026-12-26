@@ -605,18 +605,22 @@
 
 .header-phone-drawer-call {
     flex: 1;
+    min-width: 0;
+    padding: 0 8px;
     justify-content: center;
-    height: 34px;
-    min-height: 34px;
+    height: 36px;
+    min-height: 36px;
 }
 
 .header-phone-drawer-clear {
     flex: 1;
+    min-width: 0;
+    padding: 0 8px;
     justify-content: center;
     gap: 6px;
-    font-size: 0.8571rem;
-    height: 34px;
-    min-height: 34px;
+    font-size: 0.9286rem;
+    height: 36px;
+    min-height: 36px;
 }
 
 /* ===== Footer Status & Notification Bar ===== */

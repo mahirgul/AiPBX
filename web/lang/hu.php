@@ -1988,6 +1988,7 @@ return [
     'softphone_drawer.close_tooltip' => 'Bezárás',
     'softphone_drawer.clear_tooltip' => 'Törlés',
     'softphone_drawer.clear_label' => 'Törlés',
+    'softphone_drawer.voice_call_tooltip' => 'Hanghívás',
     'pending_sync.title' => 'Függő módosítások',
     'pending_sync.auto_apply' => 'Módosítások azonnali alkalmazása',
     'pending_sync.auto_apply_hint' => 'Minden mentés után a változtatások azonnal beíródnak az Asteriskbe. Ha az alkalmazás meghiúsul, a változtatás ezen a listán marad. A szerver címének módosítása mindig itt várakozik.',

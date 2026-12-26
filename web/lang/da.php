@@ -1988,6 +1988,7 @@ return [
     'softphone_drawer.close_tooltip' => 'Luk',
     'softphone_drawer.clear_tooltip' => 'Ryd',
     'softphone_drawer.clear_label' => 'Ryd',
+    'softphone_drawer.voice_call_tooltip' => 'Taleopkald',
     'pending_sync.title' => 'Afventende ændringer',
     'pending_sync.auto_apply' => 'Anvend ændringer med det samme',
     'pending_sync.auto_apply_hint' => 'Efter hver lagring skrives ændringerne straks til Asterisk. Hvis anvendelsen mislykkes, bliver ændringen på denne liste. En ændring af serveradressen venter altid her.',

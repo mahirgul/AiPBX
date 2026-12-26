@@ -1988,6 +1988,7 @@ return [
     'softphone_drawer.close_tooltip' => 'Κλείσιμο',
     'softphone_drawer.clear_tooltip' => 'Εκκαθάριση',
     'softphone_drawer.clear_label' => 'Εκκαθάριση',
+    'softphone_drawer.voice_call_tooltip' => 'Φωνητική κλήση',
     'pending_sync.title' => 'Εκκρεμείς αλλαγές',
     'pending_sync.auto_apply' => 'Άμεση εφαρμογή αλλαγών',
     'pending_sync.auto_apply_hint' => 'Μετά από κάθε αποθήκευση οι αλλαγές εγγράφονται αμέσως στο Asterisk. Εάν η εφαρμογή αποτύχει, η αλλαγή παραμένει σε αυτή τη λίστα. Η αλλαγή της διεύθυνσης διακομιστή περιμένει πάντα εδώ.',
