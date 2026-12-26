@@ -2,7 +2,7 @@
 
 **Provisioning → Phones** sets up SIP desk phones without typing anything on them: the phone fetches its
 configuration over HTTPS from AiPBX and registers with the right extension, keys and settings.
-Supported: **Yealink**, **Grandstream**, **Fanvil**, **Snom** (including the D865), **Gigaset**, **Cisco SPA**, **Cisco Multiplatform (MPP / 3PCC)**, **Poly** and **NEC** DT700/DT800/DT900 (`202` models listed on the page).
+Supported: **Yealink**, **Grandstream**, **Fanvil**, **Snom** (including the D865), **Gigaset**, **Cisco SPA**, **Cisco Multiplatform (MPP / 3PCC)**, **Poly** and **NEC** DT700/DT800/DT900 (`206` models listed on the page).
 Cisco's 6800/7800/8800 phones with **Multiplatform** firmware work out of the box: see [Cisco Multiplatform (MPP / 3PCC)](cisco-mpp.md).
 Cisco's enterprise **7900/8800 series** (CallManager firmware) are supported too, but they need firmware, an
 Asterisk patch and a folder of shared files that AiPBX cannot ship: see [Cisco 7900 / 8800 series](cisco-callmanager.md).
@@ -103,14 +103,18 @@ is the phone's:
 | Grandstream | `cfg<mac>.xml` (or `cfg<mac>`) | `cfg.xml` |
 | Fanvil | `<mac>.cfg` | `f0<model>.cfg` |
 | Snom | `snom<model>-<MAC>.htm` (plug and play) or `snom-<mac>.xml` (setting URL) | `snom<model>.htm` |
-| Cisco SPA | `spa<mac>.xml` | `spa<model>.cfg` |
+| Cisco SPA | `spa<mac>.xml` | `spa<model>.cfg` (e.g. `spa514G.cfg`), a bootstrap without secrets (also in the TFTP folder) |
 | Cisco MPP (3PCC) | `mpp<mac>.xml` (also asked as `Cisco/CP-<model>-3PCC/<mac>.cfg`) | `<model>-3PCC.xml`, a bootstrap without secrets (also in the TFTP folder); language files from the Locales folder |
 | Poly | `<mac>.cfg` (master file, names the next one) and `phone<mac>.cfg` (settings) | `000000000000.cfg` |
 | Cisco 79xx/88xx | `SEP<MAC>.cnf.xml` | `SIPDefault.cnf.xml`, `Softkeys.xml`, `DialTemplate.xml` |
 | NEC | `dt-<mac>.cfg` (master), `dt-<mac>-phone.cfg`, `dt-<mac>-local.cfg` | `dt-000000000000.cfg`, `dt-sip.cfg` |
 
-Cisco SPA phones only ask for a MAC-based name when their Profile Rule says so, so zero touch
-(below) needs the Profile Rule set once.
+A Cisco SPA fresh from the box asks for `spa<model>.cfg` (its factory Profile Rule is
+`/spa$PSN.cfg`) and gets a bootstrap that points its Profile Rule at `spa$MA.xml`, its own file.
+SPA firmware trusts no public certificate authority, so it fetches over HTTP: turn on **Allow legacy HTTP provisioning**
+and give it the full URL in DHCP **option 160** (or 66), e.g. `http://pbx.example.com/provision/spa514G.cfg`
+(the model name in the URL does not matter, every SPA gets the same answer). With option 66 = the PBX
+address and *Export to the TFTP folder* on, the same bootstrap is in the TFTP folder for each model.
 
 **Zero touch (DHCP option 66).** Fill **Allowed networks** in *Provisioning → Regions* with your
 phone networks (e.g. `192.168.10.0/24`) and hand out `https://<portal>/provision/` (or the
@@ -261,7 +265,26 @@ Limits in this first version:
 - **Snom:** keys are one list (`fkey` 0…): the D7 module keys follow the phone's own keys. Park
   keys are `orbit` keys.
 - **Cisco SPA:** line keys use *Extended Function* (`fnc=blf+sd+cp`, `sd`, `prk`, `dnd`), SPA500S
-  keys `Unit_<n>_Key_<k>`. Three preferred codecs at most; Opus is not offered.
+  keys `Unit_<n>_Key_<k>`. Three preferred codecs at most; Opus is not offered. Models: SPA303,
+  SPA501G, SPA502G, SPA504G, SPA508G, SPA509G, SPA512G, SPA514G and SPA525G2.
+  - *Dial plan:* the factory plan is American, and its `0` rule dials as soon as 0 is pressed, so an
+    Italian number (0…) could never be dialled. AiPBX writes `([x*#].)`: the phone dials 3 seconds after
+    the last digit, or at once with the Dial key, and Asterisk decides what the number is.
+  - *Time and tones:* the same as on the Multiplatform phones: the region's time zone with its daylight
+    saving rule (the phone changes the hour by itself), 24-hour clock and day/month outside North
+    America, Italian tones for Italy and the ETSI 425 Hz tones for the rest of continental Europe.
+  - *Display language:* like the Multiplatform phones, a SPA shows English until it gets Cisco's
+    dictionaries; the language setting alone changes nothing. Cisco publishes them per firmware
+    release: `spa50x_30x_<language>_v<release>.xml` (SPA303, SPA50x, SPA51x) and
+    `spa525_<language>_v<release>.xml` (SPA525G2), e.g. `spa50x_30x_it_v762.xml` for firmware 7.6.2.
+    Put the language **and the English file of the same release** (`spa50x_30x_en_v762.xml`) into
+    `/var/lib/aipbx/tftp/Locales/`, the folder of the Multiplatform files. AiPBX picks the release
+    closest to the firmware the phone reports and writes `Dictionary_Server_Script` and
+    `Language_Selection`; without the files the phone gets English and its file says why in a comment.
+    The files are served from `/provision/` without a token, like the Multiplatform ones, and only names
+    of this form are.
+  - *Provisioning:* the file keeps the phone asking for it every hour and on the PBX's NOTIFY; the
+    Profile Rule stays the one that brought the phone (the copied URL, or the bootstrap above).
 - **Poly:** keys use line key reassignment; BLF keys watch the number, speed dial and park keys
   are *automata* entries of the same list (they dial without a lamp). Expansion module keys follow
   the phone's own keys.
@@ -346,7 +369,7 @@ Tried on a live installation (v1.71.1): a Snom desk phone registers over 443 wit
 
 ## Model settings
 
-**Provisioning → Phones → Model settings** adds settings to the files of every phone of one model, one `name = value` per line; `#` starts a comment. A setting AiPBX also writes takes the value given here, whatever its case, and the file holds only that value. On Snom, `name.2` means idx 2 of a setting and `fkey.0` sets a function key. They are kept in the database, so updates keep them. Available for NEC, Yealink, Grandstream and Poly.
+**Provisioning → Phones → Model settings** adds settings to the files of every phone of one model, one `name = value` per line; `#` starts a comment. A setting AiPBX also writes takes the value given here, whatever its case, and the file holds only that value. On Snom, `name.2` means idx 2 of a setting and `fkey.0` sets a function key. They are kept in the database, so updates keep them. Available for NEC, Yealink, Grandstream, Poly, Snom, Cisco Multiplatform and Cisco SPA. On a Cisco SPA or Multiplatform phone the name is the label on its web page with underscores: `Back_Light_Timer = Always On`.
 
 Snom models also take Snom's own XML, single lines or a whole file, so you can paste from Snom's documentation. Attributes such as `perm` and a key's `label` reach the phone:
 
