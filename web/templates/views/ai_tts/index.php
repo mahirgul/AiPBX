@@ -1,5 +1,6 @@
 <?php
-/** @var string $active_tab @var array $providers @var array $history @var string $csrf_token @var bool $can_edit @var bool $can_delete @var int $max_text */
+/** @var bool $plugin_enabled @var string $active_tab @var array $providers @var array $history @var string $csrf_token @var bool $can_edit @var bool $can_delete @var int $max_text */
+$plugin_enabled ??= true;
 $moh_classes ??= [];
 $prompt_templates ??= [];
 $music_presets ??= [];
@@ -25,6 +26,16 @@ $tabs = [
     <?php echo uiHelpBoxOpen('ttsHelpBox', t('ai_tts.help_title')); ?>
         <?php echo t('ai_tts.help_body'); ?>
     <?php echo uiHelpBoxClose(); ?>
+
+    <?php if (!$plugin_enabled): ?>
+        <div class="alert alert-warning u-mb-12">
+            <i class="fas fa-plug-circle-xmark"></i>
+            <?php echo h(t('ai_tts.plugin_disabled')); ?>
+            <?php if (userHasRole('admin')): ?>
+                <a href="/plugins" class="u-ml-6 u-fw-600"><?php echo h(t('sidebar.item_plugins')); ?></a>
+            <?php endif; ?>
+        </div>
+    <?php endif; ?>
 
     <div data-tab-pane="tts"<?php echo $active_tab === 'tts' ? '' : ' hidden'; ?>>
         <?php if (!$configured): ?>
@@ -239,6 +250,7 @@ $tabs = [
 
 <script>
 window.TTS = {
+    pluginEnabled: <?php echo $plugin_enabled ? 'true' : 'false'; ?>,
     csrf: <?php echo jsValue($csrf_token); ?>,
     lang: <?php echo jsValue(getUserLanguage()); ?>,
     templates: <?php echo jsValue($prompt_templates); ?>,

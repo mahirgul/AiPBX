@@ -204,7 +204,9 @@
                     }
                 });
             }
-            window.ttsLoadVoices(false);
+            if (T.pluginEnabled !== false) {
+                window.ttsLoadVoices(false);
+            }
             updateCount();
         }
         if ($('musicPrompt')) {

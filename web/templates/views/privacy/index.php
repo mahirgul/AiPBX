@@ -185,7 +185,9 @@ $activeProfileCode = $profiles[$settings['jurisdiction_profile']]['code'] ?? 'GD
 
             <div class="u-d-flex u-gap-8 u-wrap">
                 <a href="/sounds" class="btn btn-secondary btn-sm"><i class="fas fa-music"></i> <?php echo htmlspecialchars(t('sidebar.item_sounds')); ?></a>
+                <?php if (hasModulePermission('ai_tts', 'view') && PluginState::isEnabled('ai-tts')): ?>
                 <a href="/ai-tts" class="btn btn-secondary btn-sm"><i class="fas fa-comment-dots"></i> <?php echo htmlspecialchars(t('sidebar.item_ai_tts')); ?></a>
+                <?php endif; ?>
             </div>
         </div>
     </div>

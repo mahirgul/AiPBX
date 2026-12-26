@@ -3415,6 +3415,7 @@ return [
     'roles.group_ai' => 'AI',
     'roles.module_ai_tts' => 'Cloud TTS',
     'ai_tts.title' => 'Cloud TTS (pretvaranje teksta u govor)',
+    'ai_tts.plugin_disabled' => 'Dodatak AI TTS Studio (ai-tts) je trenutno onemogućen. Omogućite ga u Administracija → Dodaci za sintezu govora.',
     'ai_tts.help_title' => 'Vodič za Cloud TTS',
     'ai_tts.help_body' => 'Pretvara tekst u prirodan govor pomoću servisa u oblaku (Google, Amazon Polly, Azure, ElevenLabs, OpenAI). Preslušajte rezultat, preuzmite ga kao MP3 ili ga jednim klikom sačuvajte kao <b>najavu</b>: konvertuje se u Asterisk format (8 kHz WAV) i dodaje u Zvuke &amp; najave za IVR, dolazne rute i vremenske uslove (stupa na snagu nakon primene). <b>Ovi servisi se plaćaju</b> i naplaćuju po znaku; svaka sinteza čuva se u istoriji sa brojem znakova. Pristupni ključevi dobijaju se u konzoli svakog dobavljača, čuvaju se šifrovano i nikada se ponovo ne prikazuju na stranici.',
     'ai_tts.not_configured' => 'Nije podešeno',

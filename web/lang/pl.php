@@ -3415,6 +3415,7 @@ return [
     'roles.group_ai' => 'AI',
     'roles.module_ai_tts' => 'Cloud TTS',
     'ai_tts.title' => 'Cloud TTS (synteza mowy)',
+    'ai_tts.plugin_disabled' => 'Wtyczka AI TTS Studio (ai-tts) jest obecnie wyłączona. Włącz ją w sekcji Administracja → Wtyczki, aby syntezować mowę.',
     'ai_tts.help_title' => 'Przewodnik Cloud TTS',
     'ai_tts.help_body' => 'Zamienia tekst na naturalną mowę za pomocą usług chmurowych (Google, Amazon Polly, Azure, ElevenLabs, OpenAI). Odsłuchaj wynik, pobierz go jako MP3 lub zapisz jednym kliknięciem jako <b>komunikat</b>: zostanie przekonwertowany do formatu Asterisk (8 kHz WAV) i dodany do Dźwięki &amp; komunikaty do użycia w IVR, trasach przychodzących i warunkach czasowych (działa po zastosowaniu). <b>Te usługi są płatne</b> i rozliczane za znak; każda synteza jest zapisywana w historii wraz z liczbą znaków. Klucze dostępu pochodzą z konsoli każdego dostawcy, są przechowywane w postaci zaszyfrowanej i nigdy nie są ponownie wyświetlane na stronie.',
     'ai_tts.not_configured' => 'Nieskonfigurowany',

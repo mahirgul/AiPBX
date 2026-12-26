@@ -3415,6 +3415,7 @@ return [
     'roles.group_ai' => 'AI',
     'roles.module_ai_tts' => '云 TTS',
     'ai_tts.title' => '云 TTS（文本转语音）',
+    'ai_tts.plugin_disabled' => 'AI TTS Studio 插件（ai-tts）当前已禁用。请在管理 → 插件中启用后再合成语音或等待音乐。',
     'ai_tts.help_title' => '云 TTS 指南',
     'ai_tts.help_body' => '使用云服务（Google、Amazon Polly、Azure、ElevenLabs、OpenAI）将文本转换为自然语音。可以试听结果、下载为 MP3，或一键保存为<b>公告</b>：它会被转换为 Asterisk 的格式（8 kHz WAV），并添加到“声音与公告”中，供 IVR、入站路由和时间条件使用（应用后生效）。<b>这些服务是付费的</b>，按字符计费；每次合成都连同其字符数保存在历史记录中。访问密钥来自各提供商的控制台，加密存储，且不会再次在页面上显示。',
     'ai_tts.not_configured' => '未设置',

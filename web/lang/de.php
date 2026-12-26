@@ -3415,6 +3415,7 @@ return [
     'roles.group_ai' => 'KI',
     'roles.module_ai_tts' => 'Cloud-TTS',
     'ai_tts.title' => 'Cloud-TTS (Text-to-Speech)',
+    'ai_tts.plugin_disabled' => 'Das Plugin AI TTS Studio (ai-tts) ist derzeit deaktiviert. Aktivieren Sie es unter Verwaltung → Plugins, um Sprache zu erzeugen.',
     'ai_tts.help_title' => 'Hilfe zu Cloud-TTS',
     'ai_tts.help_body' => 'Wandelt Text mit Cloud-Diensten (Google, Amazon Polly, Azure, ElevenLabs, OpenAI) in natürliche Sprache um. Hören Sie das Ergebnis an, laden Sie es als MP3 herunter oder speichern Sie es mit einem Klick als <b>Ansage</b>: Es wird in das Asterisk-Format (8 kHz WAV) umgewandelt und unter Ansagen &amp; Sounds für IVRs, eingehende Routen und Zeitsteuerungen hinzugefügt (wirksam nach Übernehmen). <b>Diese Dienste sind kostenpflichtig</b> und rechnen pro Zeichen ab; jede Synthese wird mit ihrer Zeichenzahl im Verlauf gespeichert. Zugangsschlüssel stammen aus der Konsole des jeweiligen Anbieters, werden verschlüsselt gespeichert und nie wieder auf der Seite angezeigt.',
     'ai_tts.not_configured' => 'Nicht eingerichtet',

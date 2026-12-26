@@ -14,12 +14,15 @@ class AiTtsController extends BaseController
         requireLogin();
         static::requireModule('ai_tts', 'view');
 
+        $pluginEnabled = PluginState::isEnabled('ai-tts');
         $message = '';
         $error = '';
 
         if (static::isPost()) {
             if (!static::verifyCsrf()) {
                 $error = t('common.invalid_csrf');
+            } elseif (!$pluginEnabled) {
+                $error = t('ai_tts.plugin_disabled');
             } else {
                 try {
                     if (isset($_POST['delete_tts_id'])) {
@@ -41,6 +44,7 @@ class AiTtsController extends BaseController
         }
 
         static::renderPage('ai_tts/index', [
+            'plugin_enabled' => $pluginEnabled,
             'active_tab' => $activeTab,
             'providers' => AiTtsService::providersForPage(),
             'history' => AiTtsService::history(100),
@@ -50,8 +54,8 @@ class AiTtsController extends BaseController
             'music_models' => ElevenLabsTts::MUSIC_MODELS,
             'max_music_prompt' => AiTtsService::MAX_MUSIC_PROMPT,
             'csrf_token' => getCSRFToken(),
-            'can_edit' => hasModulePermission('ai_tts', 'edit'),
-            'can_delete' => hasModulePermission('ai_tts', 'delete'),
+            'can_edit' => $pluginEnabled && hasModulePermission('ai_tts', 'edit'),
+            'can_delete' => $pluginEnabled && hasModulePermission('ai_tts', 'delete'),
             'max_text' => AiTtsService::MAX_TEXT,
         ], ['title' => t('ai_tts.title'), 'message' => $message, 'error' => $error]);
     }

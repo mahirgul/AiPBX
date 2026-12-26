@@ -3415,6 +3415,7 @@ return [
     'roles.group_ai' => 'AI',
     'roles.module_ai_tts' => 'Cloud TTS',
     'ai_tts.title' => 'Cloud TTS (text în vorbire)',
+    'ai_tts.plugin_disabled' => 'Pluginul AI TTS Studio (ai-tts) este dezactivat momentan. Activați-l din Administrare → Pluginuri pentru a sintetiza voce.',
     'ai_tts.help_title' => 'Ghid Cloud TTS',
     'ai_tts.help_body' => 'Transformă textul în vorbire naturală cu servicii cloud (Google, Amazon Polly, Azure, ElevenLabs, OpenAI). Ascultați rezultatul, descărcați-l ca MP3 sau salvați-l ca <b>anunț</b> cu un singur clic: este convertit în formatul Asterisk (WAV 8 kHz) și adăugat în Sunete &amp; anunțuri pentru IVR-uri, rute de intrare și condiții de timp (intră în vigoare după Aplicare). <b>Aceste servicii sunt plătite</b> și se facturează pe caracter; fiecare sinteză este păstrată în istoric cu numărul de caractere. Cheile de acces provin din consola fiecărui furnizor, sunt stocate criptat și nu mai sunt afișate niciodată pe pagină.',
     'ai_tts.not_configured' => 'Neconfigurat',

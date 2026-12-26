@@ -3415,6 +3415,7 @@ return [
     'roles.group_ai' => 'AI',
     'roles.module_ai_tts' => 'Cloud TTS',
     'ai_tts.title' => 'Cloud TTS (sintesi vocale)',
+    'ai_tts.plugin_disabled' => 'Il plugin AI TTS Studio (ai-tts) è attualmente disabilitato. Abilitalo in Amministrazione → Plugin per sintetizzare la voce.',
     'ai_tts.help_title' => 'Guida a Cloud TTS',
     'ai_tts.help_body' => 'Trasforma il testo in voce naturale tramite servizi cloud (Google, Amazon Polly, Azure, ElevenLabs, OpenAI). Ascolti il risultato, lo scarichi in MP3 o lo salvi come <b>annuncio</b> con un clic: viene convertito nel formato di Asterisk (WAV 8 kHz) e aggiunto a Suoni &amp; annunci per IVR, rotte in ingresso e condizioni orarie (attivo dopo Applica). <b>Questi servizi sono a pagamento</b> e fatturano per carattere; ogni sintesi viene conservata nella cronologia con il numero di caratteri. Le chiavi di accesso si ottengono dalla console di ciascun fornitore, sono memorizzate cifrate e non vengono più mostrate nella pagina.',
     'ai_tts.not_configured' => 'Non configurato',
