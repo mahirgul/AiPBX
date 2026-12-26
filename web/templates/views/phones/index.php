@@ -626,6 +626,12 @@ $configuredModels = PhoneDiscoveryService::parseModels($discovery['provision_dis
                 <div class="form-group">
                     <label class="u-check-label"><input type="checkbox" class="u-accent" name="provision_display_always_on" value="1" <?php echo $settings['provision_display_always_on'] === '1' ? 'checked' : ''; ?>> <?php echo t('phones.display_always_on'); ?><?php echo uiHint(t('phones.display_always_on_help')); ?></label>
                 </div>
+                <div class="form-group">
+                    <label class="u-check-label"><input type="checkbox" class="u-accent" name="provision_phonebook" value="1" <?php echo $settings['provision_phonebook'] === '1' ? 'checked' : ''; ?>> <?php echo t('phones.phonebook_on_phone'); ?><?php echo uiHint(t('phones.phonebook_on_phone_help')); ?></label>
+                    <?php if (empty($phonebookLdapOn)): ?>
+                        <div class="u-fs-11 u-mt-2"><i class="fas fa-exclamation-triangle text-warning"></i> <?php echo h(t('phones.phonebook_ldap_off')); ?> <a href="/phonebook?tab=ldap"><?php echo h(t('phonebook.title')); ?></a></div>
+                    <?php endif; ?>
+                </div>
                 <!-- Addresses for the phones (SIP server, proxy, files, syslog, NTP) and the allowed
                      networks are on Provisioning -> Regions, as the general values the regions start from. -->
                 <div class="alert alert-info u-fs-12 u-m-8-0-12"><i class="fas fa-map-marker-alt"></i> <?php echo t('phones.addresses_on_regions'); ?>

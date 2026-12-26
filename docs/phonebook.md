@@ -86,3 +86,5 @@ service when the certificate changes). The page shows the values to enter on the
 - Reading without a password (anonymous) is off unless you allow it.
 - The ports are closed by the firewall until you open them; open them on the **Firewall** page only
   for the network the phones are in.
+- Cisco SPA, Cisco Multiplatform and Yealink phones get these values by provisioning: turn on
+  **Phonebook on the phone** in **Phones → Provisioning settings** ([Phones](phones.md)).
