@@ -85,6 +85,19 @@ MDNS
 fi
 
 # Generate Asterisk DTLS certificate (WebRTC)
+# A restored backup could leave links under these names; root writes and chowns them below, so
+# a link is removed first and never followed.
+if [[ -L /etc/asterisk/keys ]]; then
+    warn "Removing symlink /etc/asterisk/keys"
+    rm -f /etc/asterisk/keys
+    install -d -o root -g asterisk -m 0750 /etc/asterisk/keys 2>/dev/null || mkdir -p /etc/asterisk/keys
+fi
+for _k in asterisk.pem asterisk.key asterisk.crt; do
+    if [[ -L "/etc/asterisk/keys/$_k" ]]; then
+        warn "Removing symlink /etc/asterisk/keys/$_k"
+        rm -f "/etc/asterisk/keys/$_k"
+    fi
+done
 if [[ ! -f /etc/asterisk/keys/asterisk.pem ]]; then
     info "Generating Asterisk DTLS certificate..."
     openssl req -x509 -nodes -days 3650 \
@@ -98,7 +111,7 @@ if [[ ! -f /etc/asterisk/keys/asterisk.pem ]]; then
             > /etc/asterisk/keys/asterisk.pem
     )
     chmod 640 /etc/asterisk/keys/asterisk.pem /etc/asterisk/keys/asterisk.key
-    chown asterisk:asterisk /etc/asterisk/keys/asterisk.pem \
+    chown -h asterisk:asterisk /etc/asterisk/keys/asterisk.pem \
         /etc/asterisk/keys/asterisk.key 2>/dev/null || true
     ok "Asterisk DTLS certificate generated"
 fi
