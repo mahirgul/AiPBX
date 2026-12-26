@@ -5,6 +5,7 @@ require_once __DIR__ . '/FanvilTemplate.php';
 require_once __DIR__ . '/SnomTemplate.php';
 require_once __DIR__ . '/CiscoSpaTemplate.php';
 require_once __DIR__ . '/CiscoCallManagerTemplate.php';
+require_once __DIR__ . '/CiscoMppTemplate.php';
 require_once __DIR__ . '/PolyTemplate.php';
 require_once __DIR__ . '/NecTemplate.php';
 require_once __DIR__ . '/GigasetTemplate.php';
@@ -21,6 +22,7 @@ final class PhoneTemplates
             'snom' => new SnomTemplate(),
             'cisco' => new CiscoSpaTemplate(),
             'cisco-cm' => new CiscoCallManagerTemplate(),
+            'cisco-mpp' => new CiscoMppTemplate(),
             'poly' => new PolyTemplate(),
             'nec' => new NecTemplate(),
             'gigaset' => new GigasetTemplate(),

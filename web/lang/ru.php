@@ -4988,6 +4988,8 @@ return [
     'phones.result_mac_mismatch' => 'MAC не совпадает',
     'phones.result_not_found' => 'файл не найден',
     'phones.result_unassigned' => 'нет внутр. номера',
+    'phones.result_shared' => 'файл языка отправлен',
+    'phones.result_bootstrap' => 'первый контакт: адрес отправлен',
     'phones.resync' => 'Перенастроить',
     'phones.resync_sent' => 'Запрос повторной автонастройки отправлен на телефон.',
     'phones.saved' => 'Телефон %s сохранён.',
