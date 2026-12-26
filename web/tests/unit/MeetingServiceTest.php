@@ -388,4 +388,50 @@ final class MeetingServiceTest extends TestCase
         $html = (string)ob_get_clean();
         $this->assertStringNotContainsString('<script>alert(1)', $html);
     }
+
+    public function testOnlyTheHostOrAnAdminManagesAMeetingAndSeesItsHostPin(): void
+    {
+        $ins = $this->db->prepare("INSERT INTO sys_users (username, password_hash, full_name, extension, sip_password, sip_auth_digest, extension_type, is_active, role, outbound_group)
+                VALUES (?, '', ?, ?, ?, 1, 'sip', 1, 'user', 1)");
+        $users = [];
+        try {
+            foreach (['7981', '7982'] as $ext) {
+                $ins->execute(["mt_{$ext}", "Meeting {$ext}", $ext, "Pass{$ext}!"]);
+                $users[$ext] = (int) $this->db->lastInsertId();
+            }
+            $res = MeetingService::saveMeeting([
+                'title' => 'Host only', 'starts_at' => date('Y-m-d H:i:s', time() + 3600),
+                'room_number' => '8994', 'host_pin' => '4242',
+            ], $users['7981']);
+            $this->assertTrue($res['success'], (string) ($res['error'] ?? ''));
+            $this->createdMeetingIds[] = (int) $res['meeting_id'];
+            $m = MeetingService::getMeeting((int) $res['meeting_id']);
+            $this->assertNotNull($m);
+
+            $this->assertTrue(MeetingService::canManage($m, $users['7981'], false), 'the host');
+            $this->assertFalse(MeetingService::canManage($m, $users['7982'], false), 'another user');
+            $this->assertFalse(MeetingService::canManage($m, null, false), 'no user');
+            $this->assertTrue(MeetingService::canManage($m, $users['7982'], true), 'an admin');
+
+            $ids = static fn(array $list): array => array_map(static fn(array $r): int => (int) $r['id'], $list);
+            $pinOf = static function (array $list, int $id): ?string {
+                foreach ($list as $r) {
+                    if ((int) $r['id'] === $id) {
+                        return (string) ($r['host_pin'] ?? '');
+                    }
+                }
+                return null;
+            };
+            $id = (int) $m['id'];
+            $this->assertContains($id, $ids(MeetingService::meetingsVisibleTo($users['7981'], false, false)));
+            $this->assertSame('4242', $pinOf(MeetingService::meetingsVisibleTo($users['7981'], false, false), $id), 'the host sees their PIN');
+            $this->assertNotContains($id, $ids(MeetingService::meetingsVisibleTo($users['7982'], false, false)), 'another user does not see it');
+            $this->assertSame('', $pinOf(MeetingService::meetingsVisibleTo($users['7982'], false, true), $id), 'a read-only admin sees it without the host PIN');
+            $this->assertSame('4242', $pinOf(MeetingService::meetingsVisibleTo($users['7982'], true, true), $id), 'an admin sees the PIN');
+        } finally {
+            if ($users !== []) {
+                $this->db->exec('DELETE FROM sys_users WHERE id IN (' . implode(',', $users) . ')');
+            }
+        }
+    }
 }
