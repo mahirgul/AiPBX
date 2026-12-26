@@ -107,6 +107,26 @@ abstract class PhoneTemplate
         return [];
     }
 
+    /**
+     * The settings that point this vendor's phone at the AiPBX LDAP phonebook ("Phonebook on the
+     * phone" in Provisioning settings); [] when AiPBX does not know them. Like alwaysOnDisplay(),
+     * they go under the model's and the phone's own settings.
+     *
+     * @param array{host: string, base: string, bind_dn: string, password: string, name: string, work: string, mobile: string, other: string} $book
+     *        the server as the phone reaches it, and the words shown on the phone in its language
+     * @return array<string, string>
+     */
+    public function ldapPhonebook(array $book): array
+    {
+        return [];
+    }
+
+    /** A word for a phone's LDAP display list: no separators of that list in it. */
+    protected static function ldapLabel(string $word): string
+    {
+        return trim((string) preg_replace('/[;,=:()\x00-\x1F\x7F]+/u', ' ', $word));
+    }
+
     /** Can this vendor's file take "name = value" settings from the Phones page? */
     public function supportsExtraSettings(): bool
     {

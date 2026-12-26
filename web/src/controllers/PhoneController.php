@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../services/PhoneRegionService.php';
 require_once __DIR__ . '/../helpers.php';
 require_once __DIR__ . '/../services/PhoneProvisionService.php';
+require_once __DIR__ . '/../services/PhonebookService.php';
 require_once __DIR__ . '/../services/NetworkServicesService.php';
 require_once __DIR__ . '/../services/PhoneDiscoveryService.php';
 require_once __DIR__ . '/../services/PhoneLocaleService.php';
@@ -100,6 +101,7 @@ class PhoneController extends BaseController
             'waiting' => PhoneProvisionService::listWaiting(),
             'users' => PhoneProvisionService::assignableUsers(),
             'settings' => $settings,
+            'phonebookLdapOn' => PhonebookService::ldapSettings()['enabled'],
             'sipTransports' => TransportService::sipChoices(true, (string) ($settings['provision_transport'] ?? 'udp')),
             'regions' => PhoneRegionService::all(),
             'defaultRegion' => PhoneRegionService::defaultId(),
