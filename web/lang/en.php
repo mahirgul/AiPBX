@@ -3415,6 +3415,7 @@ return [
     'roles.group_ai' => 'AI',
     'roles.module_ai_tts' => 'Cloud TTS',
     'ai_tts.title' => 'Cloud TTS (Text to Speech)',
+    'ai_tts.plugin_disabled' => 'AI TTS Studio plugin (ai-tts) is currently disabled. Enable it in Admin → Plugins to synthesize speech or hold music.',
     'ai_tts.help_title' => 'Cloud TTS guide',
     'ai_tts.help_body' => 'Turns text into natural speech with cloud services (Google, Amazon Polly, Azure, ElevenLabs, OpenAI). Listen to the result, download it as MP3, or save it as an <b>announcement</b> in one click: it is converted to Asterisk\'s format (8 kHz WAV) and added to Sounds &amp; Announcements for IVRs, inbound routes and time conditions (takes effect after Apply). <b>These services are paid</b> and bill per character; every synthesis is kept in the history with its character count. Access keys come from each provider\'s console, are stored encrypted and are never shown on the page again.',
     'ai_tts.not_configured' => 'Not set up',

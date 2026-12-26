@@ -48,6 +48,9 @@ if ($action === 'audio') {
 }
 
 if ($action === 'voices' && $_SERVER['REQUEST_METHOD'] === 'GET') {
+    if (!PluginState::isEnabled('ai-tts')) {
+        aiTtsJson(['success' => false, 'error' => t('ai_tts.plugin_disabled')], 403);
+    }
     session_write_close();
     try {
         $prov = AiTtsService::resolveProvider((string) ($_GET['provider'] ?? ''));
@@ -72,7 +75,7 @@ if (!hasModulePermission('ai_tts', 'edit')) {
 if (is_file(__DIR__ . '/../src/core/PluginManager.php')) {
     require_once __DIR__ . '/../src/core/PluginManager.php';
     if (!PluginManager::isEnabled('ai-tts')) {
-        aiTtsJson(['success' => false, 'error' => 'AI TTS plugin is disabled.'], 403);
+        aiTtsJson(['success' => false, 'error' => t('ai_tts.plugin_disabled')], 403);
     }
 }
 session_write_close();

@@ -24,7 +24,7 @@
             <div class="card-title"><i class="fas fa-volume-up u-primary"></i> <?php echo t('sounds.announcements_title'); ?></div>
             <div class="u-flex-gap">
                 <?php echo uiHelpButton('soundHelpBox'); ?>
-                <?php if (hasModulePermission('ai_tts', 'view')): ?>
+                <?php if (hasModulePermission('ai_tts', 'view') && PluginState::isEnabled('ai-tts')): ?>
                     <a href="/ai-tts" class="btn btn-secondary btn-sm">
                         <i class="fas fa-wand-magic-sparkles"></i> <?php echo t('sounds.btn_ai_tts'); ?>
                     </a>
@@ -116,7 +116,7 @@
             </div>
             <div class="u-flex-gap">
                 <?php echo uiHelpButton('mohHelpBox'); ?>
-                <?php if (hasModulePermission('ai_tts', 'view')): ?>
+                <?php if (hasModulePermission('ai_tts', 'view') && PluginState::isEnabled('ai-tts')): ?>
                     <a href="/ai-tts?tab=music" class="btn btn-secondary btn-sm">
                         <i class="fas fa-wand-magic-sparkles"></i> <?php echo t('sounds.btn_ai_moh'); ?>
                     </a>
