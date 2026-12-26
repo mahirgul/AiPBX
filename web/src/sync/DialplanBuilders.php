@@ -232,3 +232,46 @@ function dialPermissionCheckLines(): string
     return " same => n,GotoIf(\$[\${LEN(\${FILTER(0-9*#+,\${EXTEN})})} != \${LEN(\${EXTEN})}]?sub-permission-denied,s,1)\n"
         . " same => n,Gosub(sub-check-dial-permission,s,1(\${EXTEN}))\n";
 }
+
+/**
+ * [cc-device]: the first leg of a click-to-call that rings one device of the user's own
+ * extension (buildOriginateCommand with $device): sip-<ext> only the desk phone, mob-<ext> only
+ * the mobile app. An app that is not registered is woken by push first and given the same wait
+ * as an incoming call (push_wait_seconds), when push is on and some app can receive it. The
+ * device shows the number about to be called.
+ */
+function buildCallFromDeviceContext(PDO $db): string
+{
+    $c = "; Click-to-call from one device of the user's own extension\n";
+    $c .= "[cc-device]\n";
+    $c .= "exten => _sip-X.,1,NoOp(Click-to-call from the desk phone of \${EXTEN:4})\n";
+    $c .= " same => n,ExecIf(\$[\"\${SAVED_DST}\" != \"\"]?Set(CALLERID(all)=\${FILTER(0-9+*#,\${SAVED_DST})} <\${FILTER(0-9+*#,\${SAVED_DST})}>))\n";
+    $c .= " same => n,Set(C_DEV=\${PJSIP_DIAL_CONTACTS(\${EXTEN:4}-sip)})\n";
+    $c .= " same => n,GotoIf(\$[\"\${C_DEV}\" = \"\"]?none)\n";
+    $c .= " same => n,Dial(\${C_DEV},30)\n";
+    $c .= " same => n(none),Hangup()\n";
+    $c .= "exten => _mob-X.,1,NoOp(Click-to-call from the mobile app of \${EXTEN:4})\n";
+    $c .= " same => n,ExecIf(\$[\"\${SAVED_DST}\" != \"\"]?Set(CALLERID(all)=\${FILTER(0-9+*#,\${SAVED_DST})} <\${FILTER(0-9+*#,\${SAVED_DST})}>))\n";
+    $c .= " same => n,Set(C_DEV=\${PJSIP_DIAL_CONTACTS(\${EXTEN:4}-mob-webrtc)})\n";
+    $pushOn = (string) getSystemSetting('push_enabled', '0') === '1'
+        && ((string) getSystemSetting('push_provider', 'none') !== 'none' || (string) getSystemSetting('push_apns_enabled', '0') === '1');
+    if ($pushOn) {
+        $pushOn = (bool) $db->query("SELECT 1 FROM sys_mobile_devices WHERE is_active = 1 AND ((fcm_token IS NOT NULL AND fcm_token <> '') OR voip_token IS NOT NULL) AND push_type <> 'none' LIMIT 1")->fetchColumn();
+    }
+    if ($pushOn) {
+        $wait = max(3, min(30, intval(getSystemSetting('push_wait_seconds', '8'))));
+        $c .= " same => n,GotoIf(\$[\"\${C_DEV}\" != \"\"]?dial)\n";
+        $c .= " same => n,System(/usr/local/bin/push_dispatcher.php \${FILTER(0-9,\${EXTEN:4})} \"\${FILTER(0-9+,\${CALLERID(num)})}\" \"\${FILTER(a-zA-Z0-9 ._+-,\${CALLERID(name)})}\" &)\n";
+        $c .= " same => n,Set(PUSH_WAIT={$wait})\n";
+        $c .= " same => n(wait),GotoIf(\$[0\${PUSH_WAIT} <= 0]?dial)\n";
+        $c .= " same => n,Wait(1)\n";
+        $c .= " same => n,Set(C_DEV=\${PJSIP_DIAL_CONTACTS(\${EXTEN:4}-mob-webrtc)})\n";
+        $c .= " same => n,GotoIf(\$[\"\${C_DEV}\" != \"\"]?dial)\n";
+        $c .= " same => n,Set(PUSH_WAIT=\$[0\${PUSH_WAIT} - 1])\n";
+        $c .= " same => n,Goto(wait)\n";
+    }
+    $c .= " same => n(dial),GotoIf(\$[\"\${C_DEV}\" = \"\"]?none)\n";
+    $c .= " same => n,Dial(\${C_DEV},30)\n";
+    $c .= " same => n(none),Hangup()\n\n";
+    return $c;
+}

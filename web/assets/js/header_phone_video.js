@@ -164,6 +164,57 @@ function rankHeaderAutocompleteMatch(item, val) {
 var headerQuickDialBookSeq = 0;
 var headerQuickDialBookTimer = null;
 
+// Which of the user's own devices can place a call ({web, sip, mob}), asked again after 20 s.
+// With a desk phone or the app available, each result offers one icon per device.
+var headerOwnDevices = null;
+var headerOwnDevicesAt = 0;
+var headerOwnDevicesAsking = null;
+
+function headerLoadOwnDevices() {
+    if (headerOwnDevices && Date.now() - headerOwnDevicesAt < 20000) return Promise.resolve(headerOwnDevices);
+    if (headerOwnDevicesAsking) return headerOwnDevicesAsking;
+    // UIHelper is a top-level const (ui_helper.js), not a window property.
+    if (typeof UIHelper === "undefined" || typeof UIHelper.ccGet !== "function" || window.CAN_USE_AMI_CALL_CONTROL === false) {
+        return Promise.resolve(null);
+    }
+    headerOwnDevicesAsking = UIHelper.ccGet("own_devices")
+        .then(data => {
+            headerOwnDevices = data && data.success && data.devices ? data.devices : null;
+            headerOwnDevicesAt = Date.now();
+            return headerOwnDevices;
+        })
+        .catch(() => null)
+        .finally(() => { headerOwnDevicesAsking = null; });
+    return headerOwnDevicesAsking;
+}
+
+/** The devices a result offers: none unless the desk phone or the app can place the call. */
+function headerCallFromChoices() {
+    const d = headerOwnDevices;
+    if (!d || !(d.sip || d.mob)) return [];
+    return [["web", "fa-desktop", "js.phone.call_from_web"], ["sip", "fa-phone-alt", "js.phone.call_from_desk"], ["mob", "fa-mobile-alt", "js.phone.call_from_app"]]
+        .filter(c => d[c[0]]);
+}
+
+function headerPhoneCallFrom(device, number) {
+    const target = String(number || "").replace(/[^0-9+*#]/g, "");
+    const input = document.getElementById("header-quick-dial-input");
+    const dropdown = document.getElementById("header-autocomplete-dropdown");
+    cancelHeaderQuickDialBookSearch();
+    if (dropdown) dropdown.style.display = "none";
+    autocompleteUserMoved = false;
+    selectedAutocompleteIndex = -1;
+    if (!target) return;
+    if (input) input.value = target;
+    const display = document.getElementById("header-phone-display");
+    if (display) display.value = target;
+    if (device === "web") {
+        headerPhoneMakeCall(false, "webrtc");
+    } else if (device === "sip" || device === "mob") {
+        headerPhoneMakeCallAMI(target, device);
+    }
+}
+
 function cancelHeaderQuickDialBookSearch() {
     clearTimeout(headerQuickDialBookTimer);
     headerQuickDialBookTimer = null;
@@ -201,6 +252,14 @@ function handleHeaderQuickDialInput(val) {
       .slice(0, 8)
       .map(item => ({ number: String(item.extension || "").trim(), name: String(item.full_name || item.extension || "").trim(), sub: "" }));
     renderHeaderQuickDial(dropdown, exts, val);
+    if (!headerOwnDevices || Date.now() - headerOwnDevicesAt >= 20000) {
+        headerLoadOwnDevices().then(() => {
+            const inp = document.getElementById("header-quick-dial-input");
+            if (seq === headerQuickDialBookSeq && inp && inp.value.trim().toLowerCase() === val && headerCallFromChoices().length) {
+                renderHeaderQuickDial(dropdown, headerQuickDialItems.length ? headerQuickDialItems : exts, val);
+            }
+        });
+    }
 
     if (val.length < 2 || typeof fetch !== "function") return;
     headerQuickDialBookTimer = setTimeout(() => {
@@ -223,7 +282,10 @@ function handleHeaderQuickDialInput(val) {
     }, 250);
 }
 
+var headerQuickDialItems = [];
+
 function renderHeaderQuickDial(dropdown, items, val) {
+    headerQuickDialItems = items;
     if (items.length === 0) {
         selectedAutocompleteIndex = -1;
         dropdown.style.display = "none";
@@ -236,11 +298,18 @@ function renderHeaderQuickDial(dropdown, items, val) {
         const hasExactMatch = items[0].number.toLowerCase() === val;
         selectedAutocompleteIndex = (!isDialable || hasExactMatch) ? 0 : -1;
     }
+    const choices = headerCallFromChoices();
+    if (dropdown.classList) dropdown.classList.toggle("header-autocomplete-wide", choices.length > 0);
     let html = "";
     items.forEach((item, idx) => {
         const rawName = item.name || item.number;
         const safeName = escapeHtml(rawName);
         const safeNum = escapeHtml(item.number);
+        // The number is read back from the row's data-ext, like selectHeaderAutocomplete(); the
+        // device is one of the three fixed words above.
+        const icons = choices.map(([device, icon, title]) =>
+            `<button type="button" class="header-autocomplete-from" title="${escapeHtml(__(title))}" aria-label="${escapeHtml(__(title))}" onclick="event.stopPropagation(); headerPhoneCallFrom('${device}', this.closest('.header-autocomplete-item').dataset.ext)"><i class="fas ${icon}"></i></button>`
+        ).join("");
         const parts = rawName.split(/\s+/).filter(Boolean);
         const initials = parts.length >= 2
             ? (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
@@ -253,6 +322,7 @@ function renderHeaderQuickDial(dropdown, items, val) {
                 <span class="header-autocomplete-avatar">${safeInit}</span>
                 <span class="header-autocomplete-text"><span class="header-autocomplete-name">${safeName}</span>${sub}</span>
             </span>
+            ${icons ? `<span class="header-autocomplete-devices">${icons}</span>` : ""}
             <span class="header-autocomplete-ext">${safeNum}</span>
         </div>`;
     });

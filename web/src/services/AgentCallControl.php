@@ -1,6 +1,41 @@
 <?php
 /** Shared AMI call control for authenticated phone and agent actions. */
 
+/** The devices a click-to-call can start from: '' every device of the extension, 'sip' the desk phone, 'mob' the app. */
+const CALL_FROM_DEVICES = ['', 'sip', 'mob'];
+
+/**
+ * Which of the user's own devices can place a call now, for the web phone's "call from" icons:
+ * the browser phone when the user may use it, the desk phone when it is registered, the app
+ * when it is registered or push can wake it. Each needs its phone mode (My Phone, System Users).
+ *
+ * @param array<string, string> $statuses AsteriskHelper::getPJSIPStatuses()
+ * @return array{web: bool, sip: bool, mob: bool}
+ */
+function ownCallDevices(PDO $db, int $userId, string $ext, array $statuses): array
+{
+    require_once dirname(__DIR__) . '/helpers.php';
+    require_once dirname(__DIR__) . '/asterisk_helper.php';
+    $st = $db->prepare('SELECT allowed_phone_mode FROM sys_users WHERE id = ?');
+    $st->execute([$userId]);
+    $modes = parsePhoneModes(($m = $st->fetchColumn()) === false ? null : (string) $m);
+    $ep = AsteriskHelper::endpointStatuses($statuses, $ext);
+    $up = static fn(?string $raw): bool => in_array(AsteriskHelper::classifyStatus($raw), ['idle', 'busy'], true);
+    $mob = in_array('mobil', $modes, true) && $up($ep['mobile']);
+    if (!$mob && in_array('mobil', $modes, true) && $ext !== ''
+        && (string) getSystemSetting('push_enabled', '0') === '1'
+        && ((string) getSystemSetting('push_provider', 'none') !== 'none' || (string) getSystemSetting('push_apns_enabled', '0') === '1')) {
+        $d = $db->prepare("SELECT 1 FROM sys_mobile_devices WHERE extension = ? AND is_active = 1 AND ((fcm_token IS NOT NULL AND fcm_token <> '') OR voip_token IS NOT NULL) AND push_type <> 'none' LIMIT 1");
+        $d->execute([$ext]);
+        $mob = (bool) $d->fetchColumn();
+    }
+    return [
+        'web' => in_array('web', $modes, true),
+        'sip' => in_array('sip', $modes, true) && $up($ep['sip']),
+        'mob' => $mob,
+    ];
+}
+
 /**
  * Where a call started by this agent goes out and what it may dial: the context of
  * the agent's outbound route group and the agent's permission group. A call made
@@ -28,9 +63,16 @@ function agentDialScope(array $user, PDO $db): array
  * permission group must travel as an inheriting (__-prefixed) variable:
  * without it sub-check-dial-permission saw an empty group and let every
  * restricted extension call barred destinations through this API.
+ *
+ * $device chooses which of the user's own devices rings first: '' all of them (the extension,
+ * as dialled from another phone), 'sip' only the desk phone, 'mob' only the mobile app, woken
+ * by push when it is asleep (context cc-device, SyncGeneralDialplan).
  */
-function buildOriginateCommand(string $user_ext, string $to, string $outbound_context, int $perm_group, int $automaticCallbackId = 0, int $automaticAttempt = 0): string
+function buildOriginateCommand(string $user_ext, string $to, string $outbound_context, int $perm_group, int $automaticCallbackId = 0, int $automaticAttempt = 0, string $device = ''): string
 {
+    if (!in_array($device, CALL_FROM_DEVICES, true)) {
+        throw new InvalidArgumentException('Unknown device for an originated call');
+    }
     foreach ([$user_ext, $to, $outbound_context] as $field) {
         if (strpbrk($field, "\r\n\0") !== false) {
             throw new InvalidArgumentException('Control characters are not allowed in AMI Originate fields');
@@ -42,7 +84,7 @@ function buildOriginateCommand(string $user_ext, string $to, string $outbound_co
         $channel = 'Local/' . $automaticCallbackId . '-' . $user_ext . '@' . QueueCallbackService::AUTO_AGENT_CONTEXT . '/n';
         $context = QueueCallbackService::AUTO_OUTBOUND_CONTEXT;
     } else {
-        $channel = "Local/$user_ext@cc-internal";
+        $channel = $device === '' ? "Local/$user_ext@cc-internal" : "Local/$device-$user_ext@cc-device";
         $context = $outbound_context;
     }
     return "Action: Originate\r\n" .
@@ -52,6 +94,8 @@ function buildOriginateCommand(string $user_ext, string $to, string $outbound_co
            "Priority: 1\r\n" .
            "Async: true\r\n" .
            ($automaticCallbackId > 0 ? "Timeout: 25000\r\n" : '') .
+           // One device rings up to 30 s, the app after up to 30 s of push wake-up (cc-device).
+           ($automaticCallbackId === 0 && $device !== '' ? "Timeout: 65000\r\n" : '') .
            "CallerID: Agent $user_ext <$user_ext>\r\n" .
            "Variable: __SAVED_DST=$to\r\n" .
            "Variable: __PERMISSION_GROUP_ID=$perm_group\r\n" .
