@@ -284,7 +284,8 @@ Limits in this first version:
     The files are served from `/provision/` without a token, like the Multiplatform ones, and only names
     of this form are. The phone fetches them over plain HTTP, like its own file (it trusts no public
     certificate authority), so "Allow legacy HTTP provisioning" must be on.
-  - *Provisioning:* the file keeps the phone asking for it every hour and on the PBX's NOTIFY; the
+  - *Provisioning:* the file keeps the phone asking for it every hour and on the PBX's NOTIFY (it turns
+    off the phone's challenge of that NOTIFY, which Asterisk cannot answer); the
     Profile Rule stays the one that brought the phone (the copied URL, or the bootstrap above).
 - **Poly:** keys use line key reassignment; BLF keys watch the number, speed dial and park keys
   are *automata* entries of the same list (they dial without a lamp). Expansion module keys follow

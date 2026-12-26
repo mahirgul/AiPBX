@@ -344,6 +344,7 @@ final class CiscoSpaTest extends TestCase
         $this->assertSame(self::EXT, $p['User_ID_1_']);
         $this->assertSame('3600', $p['Resync_Periodic']);
         $this->assertSame('Yes', $p['Resync_From_SIP']);
+        $this->assertSame('No', $p['Auth_Resync-Reboot_1_'], 'or the phone answers the NOTIFY with 401');
         $this->assertSame('3600', $p['Resync_Error_Retry_Delay']);
         $this->assertArrayNotHasKey('Profile_Rule', $p, 'the rule that brought the phone here stays');
     }

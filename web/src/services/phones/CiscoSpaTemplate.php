@@ -146,6 +146,9 @@ final class CiscoSpaTemplate extends CiscoFlatProfileTemplate
             'Auth_ID_1_' => self::xml($ctx['extension']),
             'Proxy_1_' => self::xml(self::hostPort((string) $ctx['server'], $port), 262),
             'Register_1_' => 'Yes',
+            // The phone otherwise challenges the PBX's resync/reboot NOTIFY (401), which Asterisk
+            // cannot answer, and the Resync and Reboot buttons of the Phones page do nothing.
+            'Auth_Resync-Reboot_1_' => 'No',
             'Use_Outbound_Proxy_1_' => $ctx['proxy'] !== '' ? 'Yes' : 'No',
             'Outbound_Proxy_1_' => $ctx['proxy'] !== '' ? self::xml(self::hostPort((string) $ctx['proxy'], $port), 262) : '',
             'SIP_Transport_1_' => strtoupper($transport),
