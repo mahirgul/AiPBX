@@ -615,7 +615,7 @@ if [ -d "$INSTALL_DIR/engine" ]; then
     install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-phone-discovery" /usr/local/sbin/aipbx-phone-discovery
     chmod 755 "$INSTALL_DIR/engine"
     # The CLI the wrapper and an operator both call, next to the other bin scripts.
-    for script in aipbx_phone_discovery.php aipbx_cisco_firmware.php aipbx_cisco_mpp_locales.php; do
+    for script in aipbx_phone_discovery.php aipbx_cisco_firmware.php; do
         if [ -f "$INSTALL_DIR/web/bin/$script" ]; then
             chmod 755 "$INSTALL_DIR/web/bin/$script"
             ln -sf "$INSTALL_DIR/web/bin/$script" "/usr/local/bin/$script"

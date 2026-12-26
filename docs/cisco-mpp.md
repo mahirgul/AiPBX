@@ -112,7 +112,7 @@ the newest older one. The phones download the dictionary from AiPBX over HTTPS l
 (only from the *allowed networks*). Check what each phone gets:
 
 ```sh
-sudo -u www-data aipbx_cisco_mpp_locales.php
+sudo -u www-data php /opt/aipbx/web/bin/aipbx_cisco_mpp_locales.php
 ```
 
 It lists the files found and, per phone, the language and file it gets or why it stays in English; the
