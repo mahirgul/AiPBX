@@ -879,7 +879,7 @@ final class PluginManager
                     continue;
                 }
                 $needs = (string) ($entry['requires_aipbx'] ?? '');
-                if ($needs !== '' && AIPBX_VERSION !== 'dev' && version_compare(AIPBX_VERSION, $needs, '<')) {
+                if (!PluginCatalogClient::satisfiesRequiresAipbx($needs)) {
                     $skipped[] = [
                         'slug'           => $slug,
                         'from'           => $currentVersion,
