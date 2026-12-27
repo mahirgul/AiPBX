@@ -6912,6 +6912,7 @@ return [
     'phonebook.ldap_new_password' => 'Δημιουργία νέου κωδικού πρόσβασης (τα τηλέφωνα με τον παλιό δεν θα βρίσκουν πλέον ονόματα)',
     'phonebook.ldap_listening' => 'ακούει',
     'phonebook.ldap_not_listening' => 'δεν ακούει ακόμη',
+    'phonebook.ldap_clients' => 'Μπορούν να συνδεθούν μόνο τηλέφωνα από τα δίκτυα που επιτρέπονται στην αυτόματη ρύθμιση τηλεφώνων (ή, αν δεν έχει οριστεί κανένα, από ιδιωτικά δίκτυα).',
     'phonebook.ldap_setting' => 'Ρύθμιση τηλεφώνου',
     'phonebook.ldap_value' => 'Τιμή',
     'phonebook.ldap_server' => 'Διακομιστής',

@@ -6912,6 +6912,7 @@ return [
     'phonebook.ldap_new_password' => 'Създаване на нова парола (телефоните със старата ще спрат да намират имена)',
     'phonebook.ldap_listening' => 'слуша',
     'phonebook.ldap_not_listening' => 'още не слуша',
+    'phonebook.ldap_clients' => 'Могат да се свързват само телефони от мрежите, разрешени в автоматичната настройка на телефоните (или, ако няма зададени, от частни мрежи).',
     'phonebook.ldap_setting' => 'Настройка на телефона',
     'phonebook.ldap_value' => 'Стойност',
     'phonebook.ldap_server' => 'Сървър',

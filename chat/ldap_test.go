@@ -10,6 +10,7 @@ import (
 	"encoding/pem"
 	"math/big"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -468,5 +469,45 @@ func TestLdapStartTLSResetsPriorAuthAndRequireTLS(t *testing.T) {
 	}
 	if err := c2.Bind(ldapBindDN, "s3cret"); err != nil {
 		t.Fatalf("bind after StartTLS with LDAP_REQUIRE_TLS=1: %v", err)
+	}
+}
+
+// Who may talk to the phonebook: this host always; with phone networks set only those;
+// without, only private, CGNAT, ULA and link-local addresses.
+func TestLdapClientsOnlyFromThePhoneNetworks(t *testing.T) {
+	nets := parseLdapNetworks("192.168.10.0/24, 10.1.2.3\n2001:db8:5::/48 bogus 300.1.1.1/8")
+	if len(nets) != 3 {
+		t.Fatalf("parsed %v", nets)
+	}
+	set := ldapSettings{Networks: nets}
+	none := ldapSettings{}
+	cases := []struct {
+		ip       string
+		withNets bool
+		withNone bool
+	}{
+		{"127.0.0.1", true, true},
+		{"::1", true, true},
+		{"192.168.10.77", true, true},
+		{"::ffff:192.168.10.77", true, true},
+		{"10.1.2.3", true, true},
+		{"10.1.2.4", false, true},
+		{"2001:db8:5::9", true, false},
+		{"172.16.20.13", false, true},
+		{"100.64.1.1", false, true},
+		{"fd00::5", false, true},
+		{"fe80::1", false, true},
+		{"8.8.8.8", false, false},
+		{"203.0.113.5", false, false},
+		{"2a01:4f8::1", false, false},
+	}
+	for _, c := range cases {
+		a := netip.MustParseAddr(c.ip)
+		if got := clientAllowed(set, a); got != c.withNets {
+			t.Errorf("%s with phone networks: %v, want %v", c.ip, got, c.withNets)
+		}
+		if got := clientAllowed(none, a); got != c.withNone {
+			t.Errorf("%s without phone networks: %v, want %v", c.ip, got, c.withNone)
+		}
 	}
 }

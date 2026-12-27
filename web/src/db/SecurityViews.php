@@ -32,6 +32,8 @@ final class SecurityViews
         'ldap_server_enabled',
         'ldap_server_password',
         'ldap_server_anonymous',
+        // The phone networks: the chat's LDAP phonebook answers only them (chat/ldap.go clientAllowed).
+        'provision_allowed_networks',
         'storage_backend',
         'storage_s3_endpoint',
         'storage_s3_region',

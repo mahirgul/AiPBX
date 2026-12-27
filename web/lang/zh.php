@@ -6912,6 +6912,7 @@ return [
     'phonebook.ldap_new_password' => '生成新密码（使用旧密码的电话将不再找到姓名）',
     'phonebook.ldap_listening' => '监听中',
     'phonebook.ldap_not_listening' => '未监听',
+    'phonebook.ldap_clients' => '只有话机配置中允许的网络（如未设置，则为私有网络）中的话机可以连接。',
     'phonebook.ldap_setting' => '电话设置',
     'phonebook.ldap_value' => '值',
     'phonebook.ldap_server' => '服务器',
