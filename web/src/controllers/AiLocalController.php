@@ -4,8 +4,8 @@ require_once __DIR__ . '/../services/ai/AiBindingService.php';
 require_once __DIR__ . '/../services/LocalAiService.php';
 
 /**
- * /ai-local — AI -> Local TTS (admin / ai_local RBAC): one table of the voices and detectors that run on the PBX
- * itself (EMA, Piper, Kokoro, Silero VAD, Smart Turn); downloaded here, chosen by the features that speak.
+ * /ai-local — AI -> Local AI (admin / ai_local RBAC): one table of the local TTS voices (EMA, Piper, Kokoro, TinyVoca),
+ * local STT models (TinyASR), and call detectors (Silero VAD, Smart Turn) that run on the PBX itself.
  */
 class AiLocalController extends BaseController
 {
@@ -21,6 +21,6 @@ class AiLocalController extends BaseController
             'status'         => LocalAiService::status(),
             'dependencies'   => AiBindingService::dependenciesForScope('local'),
             'csrf_token'     => getCSRFToken(),
-        ], ['title' => t('ai_local.title', 'Local TTS')]);
+        ], ['title' => t('ai_local.title', 'Local AI')]);
     }
 }

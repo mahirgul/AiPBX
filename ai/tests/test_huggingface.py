@@ -82,8 +82,8 @@ class DownloadShaTest(unittest.TestCase):
 
 
 class RegistryTest(unittest.TestCase):
-    def test_only_voices_and_call_detectors_are_local(self):
-        self.assertEqual({s.kind for s in models.REGISTRY}, {"tts", "vad", "turn"})
+    def test_only_voices_stt_and_call_detectors_are_local(self):
+        self.assertEqual({s.kind for s in models.REGISTRY}, {"tts", "stt", "vad", "turn"})
         self.assertFalse([s.id for s in models.REGISTRY if s.id.startswith(("whisper", "vosk", "e5"))])
 
 

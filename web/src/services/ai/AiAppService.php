@@ -221,7 +221,9 @@ class AiAppService
             return $v;
         };
         $stt = (string) ($d['stt_model'] ?? '');
-        if (!str_starts_with($stt, 'cloud:') || !in_array(substr($stt, 6), CloudAiService::withCap('stt'), true)) {
+        $validLocalStt = str_starts_with($stt, 'local:') && isset(AiBindingService::options('stt')[$stt]);
+        $validCloudStt = str_starts_with($stt, 'cloud:') && in_array(substr($stt, 6), CloudAiService::withCap('stt'), true);
+        if (!$validLocalStt && !$validCloudStt) {
             throw new \Exception(t('ai_apps.err_stt'));
         }
         $sttLang = CloudAiService::language((string) ($d['stt_lang'] ?? ''));
@@ -352,7 +354,7 @@ class AiAppService
             $rawValue = 'local:' . $rawValue;                      // a bare id is a local voice
         }
         if (str_starts_with($rawValue, 'local:')) {
-            return $task === 'tts' && self::isScopeEnabled('local') ? substr($rawValue, 6) : '';
+            return in_array($task, ['tts', 'stt'], true) && self::isScopeEnabled('local') ? substr($rawValue, 6) : '';
         }
         if (str_starts_with($rawValue, 'cloud:') && $allowCloud && self::isScopeEnabled('cloud')) {
             $account = substr($rawValue, 6);

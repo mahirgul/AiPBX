@@ -84,7 +84,7 @@
                     toast((res && res.error) || 'Error', 'danger');
                 } else {
                     if (res.message) toast(res.message, 'success');
-                    if (res.runtime_installing && ['model_install', 'add_piper', 'model_run'].includes(action)) {
+                    if (res.runtime_installing && ['model_install', 'add_piper', 'add_tinyasr', 'model_run'].includes(action)) {
                         pendingAfterRuntime = { action: action, extra: extra || {}, at: Date.now() / 1000 };
                         startRuntimePolling();
                     } else if (action === 'runtime_install') {
@@ -152,6 +152,7 @@
     };
 
     let piperVoices = null;
+    let tinyasrCatalog = null;
     const HF_TXT = {
         recommended: D.t_badge_recommended, download: D.t_btn_download, cancel: D.t_btn_cancel_download, run: D.t_btn_run, stop: D.t_btn_stop,
         remove: D.t_confirm_model_remove, license: D.t_license,
@@ -161,8 +162,14 @@
     };
 
     window.ailLoad = function (refresh) {
-        fetch('/api/ai_models.php?action=piper_catalog', { credentials: 'same-origin' }).then(r => r.json()).catch(() => null)
-            .then(res => { piperVoices = (res && res.success) ? (res.voices || []) : []; ailRender(); });
+        Promise.all([
+            fetch('/api/ai_models.php?action=piper_catalog', { credentials: 'same-origin' }).then(r => r.json()).catch(() => null),
+            fetch('/api/ai_models.php?action=tinyasr_catalog', { credentials: 'same-origin' }).then(r => r.json()).catch(() => null),
+        ]).then(([pRes, tRes]) => {
+            piperVoices = (pRes && pRes.success) ? (pRes.voices || []) : [];
+            tinyasrCatalog = (tRes && tRes.success) ? (tRes.models || []) : [];
+            ailRender();
+        });
     };
 
     // All voices support speed. Some engines also let the user set speaker and pause.
@@ -214,25 +221,39 @@
         };
         const rows = [];
         for (const m of localModels) {
-            if (!['tts', 'vad', 'turn'].includes(m.kind)) continue;
+            if (!['tts', 'stt', 'vad', 'turn'].includes(m.kind)) continue;
             const st = m.state || 'absent';
-                        const licUrl = safeHttpUrl(m.license_url);
+            const licUrl = safeHttpUrl(m.license_url);
             const sub = escapeHtml(HF_TXT.license) + ': ' + (licUrl ? `<a href="${escapeHtml(licUrl)}" target="_blank" rel="noopener">${escapeHtml(m.license || '?')}</a>` : escapeHtml(m.license || '?'))
                 + (m.commercial === false ? ' <span class="badge badge-warning u-fs-10">' + escapeHtml(HF_TXT.noncommercial) + '</span>' : '')
                 + (m.kind !== 'tts' ? `<div class="u-fs-11 u-muted">${escapeHtml(m.note || '')}</div>` : '');
             const order = st === 'ready' || st === 'loading' ? 0 : (st === 'installed' || st === 'downloading' ? 1 : (st === 'error' ? 2 : 3));
+            const statsParts = [];
+            if (m.measured?.memory_mb) statsParts.push('RAM: ' + escapeHtml(m.measured.memory_mb) + ' MB');
+            if (m.measured?.realtime_factor) statsParts.push(escapeHtml(m.measured.realtime_factor) + '× RT');
             rows.push({ order, html: `<tr>
                 <td><strong>${escapeHtml(m.title || m.id)}</strong><div class="u-fs-11 u-muted">${sub}</div>${ailTtsSettings(m)}</td>
                 <td class="u-fs-12">${escapeHtml(String(m.kind).toUpperCase())}</td>
                 <td class="u-fs-12">${escapeHtml((m.languages || []).join(', '))}</td>
-                <td class="u-fs-12 u-mono">${escapeHtml((st === 'absent' ? m.download_mb : (m.disk_mb || m.download_mb)) + ' MB')}${m.measured?.memory_mb ? '<div class="u-fs-11 u-muted">Measured RAM: ' + escapeHtml(m.measured.memory_mb) + ' MB</div>' : ''}</td>
+                <td class="u-fs-12 u-mono">${escapeHtml((st === 'absent' ? m.download_mb : (m.disk_mb || m.download_mb)) + ' MB')}${statsParts.length ? '<div class="u-fs-11 u-muted">' + statsParts.join(' · ') + '</div>' : ''}</td>
                 <td>${stateBadge(st)}${st === 'downloading' ? ' ' + escapeHtml((m.progress || 0) + '%') : ''}${st === 'error' && m.error ? '<div class="u-fs-11 u-danger">' + escapeHtml(m.error) + '</div>' : ''}</td>
                 <td class="u-text-right u-nowrap">${ailModelActions(m)}</td></tr>` });
+        }
+        for (const t of tinyasrCatalog || []) {
+            if (t.registered) continue;
+            const licUrl = safeHttpUrl(t.license_url);
+            rows.push({ order: 4, html: `<tr>
+                <td><strong>${escapeHtml(t.title || t.id)}</strong><div class="u-fs-11 u-muted">${escapeHtml(HF_TXT.license)}: ${licUrl ? `<a href="${escapeHtml(licUrl)}" target="_blank" rel="noopener">${escapeHtml(t.license || 'GPL-3.0-or-later')}</a>` : escapeHtml(t.license || 'GPL-3.0-or-later')}</div></td>
+                <td class="u-fs-12">STT</td>
+                <td class="u-fs-12">${escapeHtml(t.language_names || (t.languages || []).join(', '))}</td>
+                <td class="u-fs-12 u-mono">${escapeHtml(t.size_mb + ' MB')}</td>
+                <td>${stateBadge('absent')}</td>
+                <td class="u-text-right"><button type="button" class="btn btn-primary btn-xs" data-ail-action="add_tinyasr" data-key="${escapeHtml(t.key)}"><i class="fas fa-download"></i> ${escapeHtml(HF_TXT.download)}</button></td></tr>` });
         }
         for (const v of piperVoices || []) {
             if (v.registered) continue;
             const cardUrl = safeHttpUrl(v.card_url);
-            rows.push({ order: 4, html: `<tr>
+            rows.push({ order: 5, html: `<tr>
                 <td><strong>Piper ${escapeHtml(v.name)}</strong> <span class="u-fs-11 u-muted">${escapeHtml(v.quality)}</span>${cardUrl ? `<div class="u-fs-11"><a href="${escapeHtml(cardUrl)}" target="_blank" rel="noopener">${escapeHtml(HF_TXT.license)}</a></div>` : ''}</td>
                 <td class="u-fs-12">TTS</td>
                 <td class="u-fs-12">${escapeHtml(v.language_name)}${v.country ? ' (' + escapeHtml(v.country) + ')' : ''}</td>
@@ -268,6 +289,7 @@
                 });
             }
             else if (act === 'add_piper') ailApi('add_piper', { key: btn.dataset.key || '', accept_license: 1 });
+            else if (act === 'add_tinyasr') ailApi('add_tinyasr', { key: btn.dataset.key || '', accept_license: 1 });
         });
     }
     ailLoad(false);

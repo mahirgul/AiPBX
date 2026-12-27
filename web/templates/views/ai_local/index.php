@@ -3,7 +3,7 @@
 $csrf = '<input type="hidden" name="csrf_token" value="' . h($csrf_token) . '">';
 ?>
 <div class="card">
-    <?php echo uiPageHeaderOpen('fa-microchip', t('ai_local.title', 'Local TTS'), 'aiLocalHelpBox'); ?>
+    <?php echo uiPageHeaderOpen('fa-microchip', t('ai_local.title', 'Local AI'), 'aiLocalHelpBox'); ?>
         <?php
         $rtState = (string) ($status['runtime']['state'] ?? 'absent');
         $rtStatusCls = match ($rtState) {
@@ -28,7 +28,7 @@ $csrf = '<input type="hidden" name="csrf_token" value="' . h($csrf_token) . '">'
         <button type="button" class="btn btn-primary btn-sm" onclick="ailApi('runtime_install')"><i class="fas fa-download"></i> <?php echo h(t('ai_models.btn_runtime_install', 'Install Runtime')); ?></button>
         <button type="button" class="btn btn-danger btn-sm" onclick="if(confirm(<?php echo jsArg(t('ai_local.confirm_remove_runtime', 'Remove runtime and models?')); ?>)) ailApi('runtime_remove')"><i class="fas fa-trash"></i> <?php echo h(t('ai_models.btn_runtime_remove', 'Remove Runtime')); ?></button>
     <?php echo uiPageHeaderClose(); ?>
-        <?php echo uiHelpBoxOpen('aiLocalHelpBox', t('ai_local.title', 'Local TTS')); ?>
+        <?php echo uiHelpBoxOpen('aiLocalHelpBox', t('ai_local.title', 'Local AI')); ?>
         <?php echo h(t('ai_local.help_body')); ?>
         <p class="u-mt-8 u-mb-0"><strong><?php echo h(t('ai_local.help_gpu_title', 'GPU or CPU')); ?>:</strong>
             <?php echo h(t('ai_local.help_gpu', 'The models use an NVIDIA GPU when the server has one, otherwise the CPU. Install the NVIDIA driver first (nvidia-smi must list the GPU), then install the runtime: the GPU packages (a few GB) are added automatically. If the GPU is added or the driver installed later, click Install Runtime again (your models are kept). If the GPU does not work, the models fall back to the CPU. To force the CPU, run systemctl edit aipbx-ai, add Environment=AIPBX_AI_DEVICE=cpu under [Service], and restart the service.')); ?></p>

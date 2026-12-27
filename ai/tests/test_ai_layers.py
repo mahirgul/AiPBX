@@ -47,6 +47,7 @@ LAYERS = {
     "gateway": 3,
     "kokoro_backend": 3,
     "tiny_voca_backend": 3,
+    "tinyasr_backend": 3,
     "cloud_tts": 4,
     "models": 4,
     "custom": 5,
