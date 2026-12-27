@@ -445,7 +445,8 @@ class Tailscale(unittest.TestCase):
     def test_the_pbx_keeps_its_own_dns_routes_and_firewall(self):
         flags = self.connect()
         for flag in ('--accept-dns=false', '--accept-routes=false', '--netfilter-mode=off', '--ssh=false',
-                     '--advertise-exit-node=false', '--advertise-routes=', '--exit-node=', '--reset', '--auto-update=false'):
+                     '--advertise-exit-node=false', '--advertise-routes=', '--exit-node=', '--reset',
+                     '--auto-update=false', '--webclient=false'):
             self.assertIn(flag, flags)
 
     def test_key_is_not_kept_nor_passed_on_the_command_line(self):
@@ -534,6 +535,9 @@ class Tailscale(unittest.TestCase):
         self.assertIn(f'--state={self.dir.name}/ts/tailscaled.state', args)
         self.assertIn('--encrypt-state=false', args)
         self.assertIn('--no-logs-no-support', args)
+        env = vpn._ts.daemon_env(vpn.priv, {})
+        self.assertEqual(env['TS_LOGS_DIR'], f'{self.dir.name}/run/ts')
+        self.assertEqual(env['TS_SSH_DISABLE_FORWARDING'], '1')
 
     def test_status_summary(self):
         out = vpn._ts.summarize({'BackendState': 'Running', 'TailscaleIPs': ['100.64.0.2', 'fd7a::2'],

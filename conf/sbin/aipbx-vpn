@@ -1003,10 +1003,11 @@ def cmd_ts_connect(args):
         done = _ts.client(priv, *_ts.up_args(key_path, ts))
         if done.returncode:
             raise Refused('Tailscale: ' + (done.stderr or done.stdout).replace(key, '***').strip()[-300:])
-        # Set by hand, or the tailnet's own default applies: updates are apt's job.
-        auto_upd = _ts.client(priv, 'set', '--auto-update=false')
+        # Set by hand, or the tailnet's own default applies: updates are apt's job and the
+        # built-in web client (port 5252) stays off alongside firewalld's aipbx-vpnt zone.
+        auto_upd = _ts.client(priv, 'set', '--auto-update=false', '--webclient=false')
         if auto_upd.returncode:
-            raise Refused('Tailscale: could not disable auto-update: ' + (auto_upd.stderr or auto_upd.stdout).strip()[-200:])
+            raise Refused('Tailscale: could not apply daemon safety settings: ' + (auto_upd.stderr or auto_upd.stdout).strip()[-200:])
     except BaseException as e:
         state['tailscale'] = before
         if before is None:
