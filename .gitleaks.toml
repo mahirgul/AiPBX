@@ -1,0 +1,28 @@
+title = "AiPBX secret scanning policy"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Synthetic test fixtures, showcase demos, RFC examples, and historical removed files"
+paths = [
+    '''(^|/)tests/''',
+    '''_test\.go$''',
+    '''Test\.php$''',
+    '''^scripts/test_.*\.py$''',
+    '''^scripts/e2e/''',
+    '''^scripts/showcase/''',
+    '''^android/app/src/main/java/com/mhrgl/aipbx/util/DisclaimerPrompt\.kt$''',
+]
+
+[[allowlists]]
+description = "SAML plugin settings schema field identifier (not a secret)"
+paths = ['''^plugins/saml-auth/plugin\.json$''']
+regexTarget = "line"
+regexes = ['''"key":\s*"idp_x509_cert"''']
+
+[[allowlists]]
+description = "Intentionally public Ed25519 community plugin catalog verification key"
+paths = ['''^web/src/core/PluginManager\.php$''']
+regexTarget = "line"
+regexes = ['''\$catalogKey\s*=\s*'zHUKaO/y9dxwJhPqfYOXA\+S0Apw4Fu4oUPN5Jpyd6Bc='''']
