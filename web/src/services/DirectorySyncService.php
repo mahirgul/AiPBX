@@ -417,6 +417,12 @@ final class DirectorySyncService
         $deactivateMissing = !array_key_exists('deactivate_missing', $options) || !empty($options['deactivate_missing']);
         $groupRoleMap = is_array($options['group_role_map'] ?? null) ? $options['group_role_map'] : [];
         $validRoles = is_array($options['valid_roles'] ?? null) ? array_map('strval', $options['valid_roles']) : null;
+        // Users another directory source already manages: this source never adopts them. Two
+        // directories (two AD domains, for example) can each have an "mrossi" who are different people.
+        $otherSourceUserIds = [];
+        foreach ((array)($options['other_source_user_ids'] ?? []) as $otherId) {
+            $otherSourceUserIds[(int)$otherId] = true;
+        }
 
         if ($validRoles !== null && !in_array($defaultRole, $validRoles, true)) {
             $defaultRole = 'user';
@@ -543,6 +549,13 @@ final class DirectorySyncService
                         $skipped[] = ['external_id' => $extId, 'username' => $username, 'reason' => 'already_linked_other'];
                         continue;
                     }
+                    if (isset($otherSourceUserIds[(int)$candidate['id']])) {
+                        // The same address in another directory: most likely the same person with a
+                        // second account. Neither directory may take the other's user over.
+                        $skipped[] = ['external_id' => $extId, 'username' => $username, 'reason' => 'linked_other_source'];
+                        $warnings[] = ['external_id' => $extId, 'username' => $username, 'code' => 'linked_other_source', 'detail' => $email];
+                        continue;
+                    }
                     $matchedUser = $candidate;
                 } elseif (isset($usersByUsername[$username])) {
                     $candidate = $usersByUsername[$username];
@@ -550,7 +563,11 @@ final class DirectorySyncService
                         $skipped[] = ['external_id' => $extId, 'username' => $username, 'reason' => 'username_linked_other'];
                         continue;
                     }
-                    $matchedUser = $candidate;
+                    // A user of another directory who only shares the name is someone else: this
+                    // one gets a new account under a free name (mrossi_1) below.
+                    if (!isset($otherSourceUserIds[(int)$candidate['id']])) {
+                        $matchedUser = $candidate;
+                    }
                 }
             }
 
@@ -856,6 +873,9 @@ final class DirectorySyncService
         $linkStmt = $db->prepare('SELECT * FROM sys_directory_links WHERE source_id = ?');
         $linkStmt->execute([$sourceId]);
         $links = $linkStmt->fetchAll(PDO::FETCH_ASSOC);
+        $otherStmt = $db->prepare('SELECT DISTINCT user_id FROM sys_directory_links WHERE source_id <> ?');
+        $otherStmt->execute([$sourceId]);
+        $otherSourceUserIds = array_map('intval', $otherStmt->fetchAll(PDO::FETCH_COLUMN));
 
         $plan = self::planSync($existingUsers, $links, $upstreamUsers, [
             'default_role' => (string)$rawSource['default_role'],
@@ -863,6 +883,7 @@ final class DirectorySyncService
             'deactivate_missing' => !empty($rawSource['deactivate_missing']),
             'group_role_map' => is_array($config['group_role_map'] ?? null) ? $config['group_role_map'] : [],
             'valid_roles' => self::validRoleKeys(),
+            'other_source_user_ids' => $otherSourceUserIds,
         ]);
 
         if ($dryRun) {
