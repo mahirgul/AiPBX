@@ -13,6 +13,10 @@ class FaxSentController extends BaseController
 {
     public static function index(): void
     {
+        // The session first: hasModulePermission() only reads the roles kept in it, and the POST
+        // actions below run before renderPage() would check it (a signed-out, disabled or
+        // demoted account could still send, delete or resend one fax).
+        static::requireLogin();
         // A role an administrator made for fax users opens these pages too.
         if (!hasModulePermission('fax_sent', 'access')) {
             static::requireRole(['admin', 'fax_user']);
