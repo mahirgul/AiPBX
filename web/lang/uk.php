@@ -6129,6 +6129,7 @@ return [
     'plugins.btn_install_enable' => 'Встановити та увімкнути',
     'plugins.btn_disable' => 'Вимкнути',
     'plugins.confirm_uninstall' => 'Видалити цей плагін та стерти його збережені налаштування?',
+    'plugins.confirm_catalog_replace_upload' => 'Цей плагін установлено не з каталогу. Плагін із каталогу з такою самою назвою може бути іншим плагіном: замінити його версією з каталогу?',
     'plugins.btn_uninstall' => 'Видалити',
     'plugins.back_to_catalog' => 'Назад до каталогу плагінів',
     'plugins.err_not_found' => 'Плагін не знайдено в каталозі.',

@@ -316,6 +316,8 @@ final class PluginManager
                 'icon'            => $icon,
                 'icon_style'      => $iconStyle,
                 'source'          => (string)($m['source'] ?? $dbRow['source'] ?? 'official'),
+                // 'catalog', 'upload' or '' (installed before this was recorded): see runInstalledCatalogUpdates().
+                'origin'          => (string)($dbRow['origin'] ?? ''),
                 'installed'       => $dbRow !== null,
                 'enabled'         => $dbRow !== null && !empty($dbRow['enabled']),
                 // A manifest that declares a worker is the source of truth: rows installed
@@ -865,7 +867,10 @@ final class PluginManager
                 $checked++;
                 $slug = (string) ($p['slug'] ?? '');
                 $entry = $catalog[$slug] ?? null;
-                if ($entry === null) {
+                // Only a plugin that came from the catalog follows it by itself: an uploaded one
+                // with the same slug may be a different, private plugin. The administrator can still
+                // update it on the plugins page, after a warning.
+                if ($entry === null || ($p['origin'] ?? '') !== 'catalog') {
                     continue;
                 }
                 $currentVersion = (string) ($p['version'] ?? '0.0.0');
