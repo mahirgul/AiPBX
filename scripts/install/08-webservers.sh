@@ -243,12 +243,15 @@ ROUTING
 # disclosure). Referrer-Policy uses setifempty so pages that send their own
 # stricter policy (e.g. /mobile-login: no-referrer) are not overridden.
 # Ubuntu's security.conf is loaded after ours and would override these two.
+# connect-src 'self': every WebSocket of the portal (chat, web phone /ws, meetings, call centre
+# live view) goes to the page's own host, which 'self' covers (CSP3); "wss: ws:" let a script
+# injected into a page send data to any host.
 sed -i 's/^ServerTokens .*/ServerTokens Prod/; s/^ServerSignature .*/ServerSignature Off/' /etc/apache2/conf-available/security.conf 2>/dev/null || true
 cat > /etc/apache2/conf-available/aipbx-security.conf << 'SECHDR'
 <IfModule mod_headers.c>
     Header always set X-Content-Type-Options "nosniff"
     Header always setifempty X-Frame-Options "SAMEORIGIN"
-    Header setifempty Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://www.gravatar.com https://secure.gravatar.com https://gravatar.com; font-src 'self' data:; media-src 'self' blob:; connect-src 'self' wss: ws:; worker-src 'self'; form-action 'self'; frame-ancestors 'self'; base-uri 'self'; object-src 'none'"
+    Header setifempty Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://www.gravatar.com https://secure.gravatar.com https://gravatar.com; font-src 'self' data:; media-src 'self' blob:; connect-src 'self'; worker-src 'self'; form-action 'self'; frame-ancestors 'self'; base-uri 'self'; object-src 'none'"
     Header setifempty Referrer-Policy "strict-origin-when-cross-origin"
     Header setifempty Permissions-Policy "camera=(self), microphone=(self), geolocation=(), payment=(), usb=()"
     # Brand files uploaded by the admin (may be SVG): the regex clean-up can be
