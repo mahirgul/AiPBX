@@ -144,7 +144,13 @@ final class AiEndpointGuard
         return strtolower(rtrim($host, '.'));
     }
 
-    private static function isNonCanonicalIpv4(string $host): bool
+    /**
+     * An IPv4 address written in a form PHP's resolvers do not see as one (0x7f000001, 0x7f.1,
+     * 0177.0.0.1, 2130706433, 127.1) while the C library's inet_aton() still connects to it:
+     * never a real host name, so a host check refuses it. Also used by the external database,
+     * LDAP and SFTP checks.
+     */
+    public static function isNonCanonicalIpv4(string $host): bool
     {
         if (filter_var($host, FILTER_VALIDATE_IP) !== false || str_contains($host, ':')) {
             return false;

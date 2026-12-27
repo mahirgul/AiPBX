@@ -610,6 +610,10 @@ class ExternalDbService
             $checkIp($clean);
             return $clean;
         }
+        // 0x7f000001 and the like: no address for gethostbynamel(), 127.0.0.1 for the driver.
+        if (AiEndpointGuard::isNonCanonicalIpv4($lower)) {
+            throw new InvalidArgumentException(t('external_dbs.err_host'));
+        }
 
         if (!$resolveDns) {
             return $clean;
@@ -628,10 +632,14 @@ class ExternalDbService
                 }
             }
         }
+        // A name with no address here is not checked, so it is not connected to either.
+        if ($ips === []) {
+            throw new InvalidArgumentException(t('external_dbs.err_host'));
+        }
         foreach ($ips as $ip) {
             $checkIp($ip);
         }
-        return $ips[0] ?? $clean;
+        return $ips[0];
     }
 
     /**
