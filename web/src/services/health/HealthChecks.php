@@ -784,9 +784,13 @@ final class HealthChecks
         if (!is_array($j) || empty($j['ok'])) {
             return ['info', t('health.msg_update_unknown')];
         }
+        $current = (string) ($j['current'] ?? '?');
+        if (($j['channel'] ?? 'stable') === 'next' && !empty($j['current_commit'])) {
+            $current .= ' (next@' . $j['current_commit'] . ')';
+        }
         return !empty($j['available'])
-            ? ['info', sprintf(t('health.msg_update_available'), $j['current'] ?? '?', $j['latest'] ?? '?')]
-            : ['ok', sprintf(t('health.msg_update_current'), $j['current'] ?? '?')];
+            ? ['info', sprintf(t('health.msg_update_available'), $current, $j['latest'] ?? '?')]
+            : ['ok', sprintf(t('health.msg_update_current'), $current)];
     }
 
     // ------------------------------------------------------------------ helpers

@@ -13,6 +13,7 @@ class SystemUpdateService
 {
     public const CHECK_FILE = '/var/lib/aipbx-system/update-check.json';
     public const STATUS_FILE = '/var/lib/aipbx-system/update-status.json';
+    public const CHANNEL_FILE = '/var/lib/aipbx-system/update-channel';
     public const APT_STATUS_FILE = '/var/lib/aipbx-system/apt-upgrade-status.json';
     public const POLICY_FILE = '/var/lib/aipbx-system/update-policy.json';
     public const AUTO_STATUS_FILE = '/var/lib/aipbx-system/auto-update-status.json';
@@ -24,6 +25,52 @@ class SystemUpdateService
     public static function currentVersion(): string
     {
         return AIPBX_VERSION;
+    }
+
+    /** Active release channel: 'stable' (default) or 'next' (nightly). */
+    public static function channel(?string $file = null): string
+    {
+        $path = $file ?? self::CHANNEL_FILE;
+        if (!is_file($path) || is_link($path) || !is_readable($path)) {
+            return 'stable';
+        }
+        $val = trim((string) @file_get_contents($path));
+        return $val === 'next' ? 'next' : 'stable';
+    }
+
+    /** Validate a requested update channel. */
+    public static function validateChannel(mixed $channel): ?string
+    {
+        if (!is_string($channel)) {
+            return null;
+        }
+        $c = trim($channel);
+        return ($c === 'stable' || $c === 'next') ? $c : null;
+    }
+
+    /** Switch the release channel ('stable' | 'next') via aipbx-priv and refresh check state. */
+    public static function setChannel(string $channel): array
+    {
+        $valid = self::validateChannel($channel);
+        if ($valid === null) {
+            return ['success' => false, 'error' => t('system_update.channel_invalid')];
+        }
+        if (self::isRunning() || self::isAptRunning() || self::isAutoRunning()) {
+            return ['success' => false, 'error' => t('system_update.already_running')];
+        }
+        $res = PrivHelper::run(['update', 'channel', $valid]);
+        if (!$res['success']) {
+            return ['success' => false, 'error' => $res['output'] ?: t('system_update.channel_invalid')];
+        }
+        writeAuditLog(null, 'system', 'update_channel', 'Update channel changed to ' . $valid, 'update', $_SESSION['user_id'] ?? null);
+        $checkRes = self::check();
+        return [
+            'success' => true,
+            'channel' => $valid,
+            'message' => t('system_update.channel_saved'),
+            'check'   => $checkRes['check'] ?? self::lastCheck(),
+            'check_warning' => $checkRes['success'] ? '' : (string) ($checkRes['error'] ?? ''),
+        ];
     }
 
     /** Result of the last version check (daily cron or "Check for updates"). */

@@ -221,6 +221,9 @@ $renderPluginCategoryTables = static function (array $listByCat) use ($categorie
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
             <input type="hidden" name="community_catalog" value="1">
             <label class="u-fs-13"><input type="checkbox" name="catalog_on" value="1" onchange="this.form.submit()" <?php echo $catalog_on ? 'checked' : ''; ?>> <?php echo htmlspecialchars(t('plugins.catalog_label')); ?></label>
+            <?php if ($catalog_on && ($catalog_channel ?? 'stable') === 'next'): ?>
+                <span class="badge badge-warning"><?php echo htmlspecialchars(t('system_update.channel_badge_next')); ?></span>
+            <?php endif; ?>
             <small class="u-hint"><?php echo htmlspecialchars(t('plugins.catalog_help')); ?></small>
         </form>
         <?php $renderPluginCategoryTables($catalogGrouped); ?>

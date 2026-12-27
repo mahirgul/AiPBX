@@ -12,6 +12,19 @@ require_once dirname(__DIR__) . '/helpers.php';
  */
 final class PluginCatalogClient
 {
+    public const UPDATE_CHANNEL_FILE = '/var/lib/aipbx-system/update-channel';
+
+    /** Read active system update channel ('stable' or 'next') without coupling to SystemUpdateService. */
+    public static function readUpdateChannel(?string $channelFile = null): string
+    {
+        $path = $channelFile ?? self::UPDATE_CHANNEL_FILE;
+        if (!is_file($path) || is_link($path) || !is_readable($path)) {
+            return 'stable';
+        }
+        $val = trim((string) @file_get_contents($path));
+        return $val === 'next' ? 'next' : 'stable';
+    }
+
     /**
      * Fetch (or read cached) signed community plugin catalog entries.
      *
@@ -22,13 +35,16 @@ final class PluginCatalogClient
         string $catalogKey,
         string $customDir,
         bool $refresh = false,
-        ?\Closure $fetchOverride = null
+        ?\Closure $fetchOverride = null,
+        string $cacheFile = '.catalog.json',
+        string $watermarkKey = 'plugins_catalog_min_generated',
+        string $expectedChannel = 'stable'
     ): array {
-        $cache = $customDir . '/.catalog.json';
+        $cache = $customDir . '/' . $cacheFile;
         $cached = is_file($cache) ? (string) @file_get_contents($cache) : '';
         $cachedPayload = self::extractVerifiedCache($cached, $catalogKey);
         if ($refresh || $cachedPayload === null || time() - (int) @filemtime($cache) > 3600) {
-            $verified = self::downloadCatalog($catalogBase, $catalogKey, $cache, $fetchOverride);
+            $verified = self::downloadCatalog($catalogBase, $catalogKey, $cache, $fetchOverride, $watermarkKey, $expectedChannel);
             // Only when missing: the page test counts a warning even behind @.
             is_dir(dirname($cache)) || @mkdir(dirname($cache), 0750, true);
             if ($verified !== null) {
@@ -235,8 +251,14 @@ final class PluginCatalogClient
     }
 
     /** @return array{json: string, envelope: string}|null */
-    private static function downloadCatalog(string $catalogBase, string $catalogKey, string $cache, ?\Closure $fetchOverride): ?array
-    {
+    private static function downloadCatalog(
+        string $catalogBase,
+        string $catalogKey,
+        string $cache,
+        ?\Closure $fetchOverride,
+        string $watermarkKey = 'plugins_catalog_min_generated',
+        string $expectedChannel = 'stable'
+    ): ?array {
         $size = 1024 * 1024;
         $signed = self::download($catalogBase . 'catalog.signed.json', 2 * $size, 4, $fetchOverride);
         if ($signed !== null) {
@@ -245,7 +267,7 @@ final class PluginCatalogClient
             $signature = $envelope['signature'] ?? null;
             $json = is_string($payload) ? base64_decode($payload, true) : false;
             return is_string($json) && strlen($json) <= $size && is_string($signature)
-                && self::catalogIsGenuine($json, $signature, $catalogKey, $cache)
+                && self::catalogIsGenuine($json, $signature, $catalogKey, $cache, $watermarkKey, $expectedChannel)
                 ? ['json' => $json, 'envelope' => $signed]
                 : null;
         }
@@ -253,7 +275,7 @@ final class PluginCatalogClient
         // Compatibility with a catalog published before the signed envelope.
         $json = self::download($catalogBase . 'catalog.json', $size, 8, $fetchOverride);
         $signature = $json === null ? null : self::download($catalogBase . 'catalog.json.sig', 1024, 8, $fetchOverride);
-        if ($json !== null && $signature !== null && self::catalogIsGenuine($json, $signature, $catalogKey, $cache)) {
+        if ($json !== null && $signature !== null && self::catalogIsGenuine($json, $signature, $catalogKey, $cache, $watermarkKey, $expectedChannel)) {
             $wrapped = json_encode(['payload' => base64_encode($json), 'signature' => trim($signature)], JSON_UNESCAPED_SLASHES) ?: $json;
             return ['json' => $json, 'envelope' => $wrapped];
         }
@@ -295,11 +317,18 @@ final class PluginCatalogClient
     }
 
     /**
-     * Is this catalog.json signed by the catalog's key, and not older than the one in use?
-     * An unsigned or altered list is refused (and recorded); the last good list stays in use.
+     * Is this catalog.json signed by the catalog's key, matches the expected channel (when tagged),
+     * and not older than the one in use? An unsigned or altered list is refused (and recorded);
+     * the last good list stays in use.
      */
-    private static function catalogIsGenuine(string $json, string $signature, string $catalogKey, string $cache): bool
-    {
+    private static function catalogIsGenuine(
+        string $json,
+        string $signature,
+        string $catalogKey,
+        string $cache,
+        string $watermarkKey = 'plugins_catalog_min_generated',
+        string $expectedChannel = 'stable'
+    ): bool {
         $sig = base64_decode(trim($signature), true);
         $key = base64_decode($catalogKey, true);
         $signed = is_string($sig) && strlen($sig) === SODIUM_CRYPTO_SIGN_BYTES
@@ -308,18 +337,22 @@ final class PluginCatalogClient
 
         $decoded = $signed ? json_decode($json, true) : null;
         $expired = $signed && self::isCatalogExpired($json);
+        $payloadChannel = is_array($decoded) && isset($decoded['channel']) ? (string) $decoded['channel'] : '';
+        $channelMismatch = $signed && $payloadChannel !== '' && $payloadChannel !== $expectedChannel;
 
         // A list signed earlier than the one in use could bring back an old plugin version.
         $age = is_array($decoded) ? (int) ($decoded['generated'] ?? 0) : 0;
         $cachedJson = is_file($cache) ? self::extractVerifiedCache((string) @file_get_contents($cache), $catalogKey) : null;
         $cachedAge = $cachedJson !== null ? (int) (json_decode($cachedJson, true)['generated'] ?? 0) : 0;
-        $storedWatermark = (int) getSystemSetting('plugins_catalog_min_generated', '0');
-        $fresh = $signed && !$expired && $age >= max($cachedAge, $storedWatermark);
+        $storedWatermark = (int) getSystemSetting($watermarkKey, '0');
+        $fresh = $signed && !$expired && !$channelMismatch && $age >= max($cachedAge, $storedWatermark);
         if ($fresh && $age > $storedWatermark) {
-            setSystemSetting('plugins_catalog_min_generated', (string) $age);
+            setSystemSetting($watermarkKey, (string) $age);
         }
         if (!$fresh) {
-            $reason = !$signed ? 'no valid signature' : ($expired ? 'expired' : 'older than the list in use');
+            $reason = !$signed
+                ? 'no valid signature'
+                : ($expired ? 'expired' : ($channelMismatch ? 'channel mismatch' : 'older than the list in use'));
             writeAuditLog('plugins', 'plugin', 'catalog', 'Community plugin catalog refused: ' . $reason, 'error', null);
         }
         return $fresh;

@@ -15,6 +15,7 @@ final class SystemUpdateServiceTest extends TestCase
     private string|false $customDirBefore = false;
     private string $catalogSettingBefore = '0';
     private string $catalogWatermarkBefore = '0';
+    private string $catalogNextWatermarkBefore = '0';
     private string $secretKey = '';
     /** @var array<string, string|null> */
     private array $files = [];
@@ -26,7 +27,10 @@ final class SystemUpdateServiceTest extends TestCase
         $this->customDirBefore = getenv('AIPBX_CUSTOM_PLUGINS_DIR');
         $this->catalogSettingBefore = (string) getSystemSetting('plugins_community_catalog', '0');
         $this->catalogWatermarkBefore = (string) getSystemSetting('plugins_catalog_min_generated', '0');
+        $this->catalogNextWatermarkBefore = (string) getSystemSetting('plugins_catalog_next_min_generated', '0');
         setSystemSetting('plugins_catalog_min_generated', '0');
+        setSystemSetting('plugins_catalog_next_min_generated', '0');
+        PluginManager::$catalogChannelOverride = null;
         $this->keyBefore = PluginManager::$catalogKey;
 
         $pair = sodium_crypto_sign_keypair();
@@ -39,10 +43,12 @@ final class SystemUpdateServiceTest extends TestCase
     protected function tearDown(): void
     {
         PluginManager::$fetch = null;
+        PluginManager::$catalogChannelOverride = null;
         PluginManager::$catalogKey = $this->keyBefore;
         PrivHelper::$fake = null;
         setSystemSetting('plugins_community_catalog', $this->catalogSettingBefore);
         setSystemSetting('plugins_catalog_min_generated', $this->catalogWatermarkBefore);
+        setSystemSetting('plugins_catalog_next_min_generated', $this->catalogNextWatermarkBefore);
         putenv($this->customDirBefore === false ? 'AIPBX_CUSTOM_PLUGINS_DIR' : 'AIPBX_CUSTOM_PLUGINS_DIR=' . $this->customDirBefore);
         PluginManager::resetCache();
         try {
@@ -289,5 +295,101 @@ final class SystemUpdateServiceTest extends TestCase
             $this->assertStringContainsString('Skipped 1 requiring a newer AiPBX version: cli-sample-future (AiPBX >= 99.99.99)', (string) ($partial['message'] ?? ''));
             $this->assertStringContainsString('Failed to update 1 plugin(s): cli-sample-broken:', (string) ($partial['error'] ?? ''));
         }
+    }
+
+    public function testUpdateChannelValidationPersistenceAndPrivDispatch(): void
+    {
+        $this->assertSame('stable', SystemUpdateService::validateChannel('stable'));
+        $this->assertSame('next', SystemUpdateService::validateChannel(' next '));
+        foreach (['', 'main', 'nightly', '../next', 'next;id', 'STABLE'] as $bad) {
+            $this->assertNull(SystemUpdateService::validateChannel($bad), $bad);
+        }
+
+        // Missing file -> stable
+        $missing = $this->tmpDir . '/no-channel';
+        $this->assertSame('stable', SystemUpdateService::channel($missing));
+
+        // Regular file with next -> next; garbage -> stable
+        $chFile = $this->tmpDir . '/update-channel';
+        file_put_contents($chFile, "next\n");
+        $this->assertSame('next', SystemUpdateService::channel($chFile));
+        file_put_contents($chFile, "other\n");
+        $this->assertSame('stable', SystemUpdateService::channel($chFile));
+
+        // Symlink refused -> falls back to stable
+        $symTarget = $this->tmpDir . '/sym-target';
+        file_put_contents($symTarget, "next\n");
+        $symFile = $this->tmpDir . '/update-channel-link';
+        symlink($symTarget, $symFile);
+        $this->assertSame('stable', SystemUpdateService::channel($symFile));
+
+        // setChannel dispatches update channel + check via PrivHelper
+        $calls = [];
+        PrivHelper::$fake = static function (array $args) use (&$calls): array {
+            $calls[] = $args;
+            return ['success' => true, 'output' => 'ok'];
+        };
+        $badRes = SystemUpdateService::setChannel('invalid');
+        $this->assertFalse($badRes['success']);
+        $this->assertSame([], $calls);
+
+        $okRes = SystemUpdateService::setChannel('next');
+        $this->assertTrue($okRes['success']);
+        $this->assertSame('next', $okRes['channel']);
+        $this->assertSame(['update', 'channel', 'next'], $calls[0]);
+        $this->assertSame(['update', 'check'], $calls[1]);
+    }
+
+    public function testCommunityCatalogSeparatesStableAndNextChannelsAndWatermarks(): void
+    {
+        $customDir = $this->tmpDir . '/custom-ch';
+        mkdir($customDir, 0750, true);
+        putenv('AIPBX_CUSTOM_PLUGINS_DIR=' . $customDir);
+        setSystemSetting('plugins_community_catalog', '1');
+        PluginManager::resetCache();
+
+        $sign = function (array $payload): string {
+            $json = (string) json_encode($payload);
+            $sig = base64_encode(sodium_crypto_sign_detached($json, $this->secretKey));
+            return (string) json_encode(['payload' => base64_encode($json), 'signature' => $sig]);
+        };
+
+        $shaA = hash('sha256', 'stable-zip');
+        $shaB = hash('sha256', 'next-zip');
+        $byUrl = [
+            PluginManager::CATALOG_BASE . 'catalog.signed.json' => $sign([
+                'generated' => 500,
+                'channel'   => 'stable',
+                'plugins'   => [['slug' => 'cli-sample', 'name' => 'Stable Sample', 'version' => '1.0.0', 'sha256' => $shaA, 'asset' => "cli-sample-{$shaA}.zip"]],
+            ]),
+            PluginManager::CATALOG_NEXT_BASE . 'catalog.signed.json' => $sign([
+                'generated' => 900,
+                'channel'   => 'next',
+                'plugins'   => [['slug' => 'cli-sample', 'name' => 'Next Sample', 'version' => '1.1.0', 'sha256' => $shaB, 'asset' => "cli-sample-{$shaB}.zip"]],
+            ]),
+        ];
+        PluginManager::$fetch = static fn(string $url): ?string => $byUrl[$url] ?? null;
+
+        // Fetch next catalog first (higher generated timestamp = 900)
+        PluginManager::$catalogChannelOverride = 'next';
+        $nextCat = PluginManager::communityCatalog(true);
+        $this->assertArrayHasKey('cli-sample', $nextCat);
+        $this->assertSame('1.1.0', $nextCat['cli-sample']['version']);
+
+        // Switching back to stable (lower generated = 500) must NOT be blocked by next's watermark
+        PluginManager::$catalogChannelOverride = 'stable';
+        $stableCat = PluginManager::communityCatalog(true);
+        $this->assertArrayHasKey('cli-sample', $stableCat);
+        $this->assertSame('1.0.0', $stableCat['cli-sample']['version']);
+
+        // Cross-channel replay: serving a next-signed payload on the stable URL MUST be refused
+        $byUrl[PluginManager::CATALOG_BASE . 'catalog.signed.json'] = $sign([
+            'generated' => 1200,
+            'channel'   => 'next',
+            'plugins'   => [['slug' => 'cli-sample', 'name' => 'Replayed Next', 'version' => '2.0.0', 'sha256' => $shaB, 'asset' => "cli-sample-{$shaB}.zip"]],
+        ]);
+        $afterReplay = PluginManager::communityCatalog(true);
+        // Refused replay falls back to cached verified stable catalog (1.0.0), never 2.0.0
+        $this->assertSame('1.0.0', $afterReplay['cli-sample']['version']);
     }
 }

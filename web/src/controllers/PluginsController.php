@@ -62,9 +62,10 @@ class PluginsController extends BaseController
 
         static::renderPage('plugins/index', [
             // Every visit asks for the current catalog; the cached list is the fallback when GitHub is unreachable.
-            'plugins'    => PluginManager::withCatalog(PluginManager::allPlugins(), true),
-            'catalog_on' => PluginManager::communityCatalogOn(),
-            'csrf_token' => getCSRFToken(),
+            'plugins'         => PluginManager::withCatalog(PluginManager::allPlugins(), true),
+            'catalog_on'      => PluginManager::communityCatalogOn(),
+            'catalog_channel' => PluginManager::catalogChannel(),
+            'csrf_token'      => getCSRFToken(),
             'new_token'  => $newToken,
         ], [
             'title'   => t('plugins.title', 'Plugin Catalog & Manager'),

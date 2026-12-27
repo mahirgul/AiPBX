@@ -15,6 +15,7 @@ class SystemUpdateController extends BaseController
 
         static::renderPage('system_update/index', [
             'current' => SystemUpdateService::currentVersion(),
+            'channel' => SystemUpdateService::channel(),
             'check' => SystemUpdateService::lastCheck(),
             'status' => SystemUpdateService::status(),
             'apt_status' => SystemUpdateService::aptStatus(),

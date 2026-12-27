@@ -4,6 +4,8 @@
 <?php
 $latest = $check['latest'] ?? '';
 $available = !empty($check['available']);
+$activeChannel = ($channel ?? SystemUpdateService::channel()) === 'next' ? 'next' : 'stable';
+$currentCommit = (string) ($check['current_commit'] ?? '');
 // Older updaters did not say; then the update restarts Asterisk.
 $restart = !array_key_exists('restart', $check ?? []) || !empty($check['restart']);
 $state = $status['state'] ?? '';
@@ -41,8 +43,14 @@ if (!isset($suTabs[$activeSuTab])) {
     <div data-tab-pane="update"<?php echo $activeSuTab === 'update' ? '' : ' hidden'; ?>>
         <div class="u-grid-2 u-mb-20">
             <div class="card u-p-16">
-                <div class="u-muted u-fs-12"><?php echo t('system_update.current'); ?></div>
+                <div class="u-muted u-fs-12 u-flex-gap u-ai-center">
+                    <span><?php echo t('system_update.current'); ?></span>
+                    <span class="badge badge-warning" id="su-channel-badge"<?php echo $activeChannel === 'next' ? '' : ' hidden'; ?>><?php echo htmlspecialchars(t('system_update.channel_badge_next')); ?></span>
+                </div>
                 <div class="u-fs-24 u-fw-800" id="su-current">v<?php echo htmlspecialchars($current); ?></div>
+                <div class="u-muted u-fs-11" id="su-current-commit"<?php echo ($activeChannel === 'next' && $currentCommit !== '') ? '' : ' hidden'; ?>>
+                    <?php if ($activeChannel === 'next' && $currentCommit !== ''): ?>next@<?php echo htmlspecialchars($currentCommit); ?><?php endif; ?>
+                </div>
             </div>
             <div class="card u-p-16">
                 <div class="u-muted u-fs-12"><?php echo t('system_update.latest'); ?></div>
@@ -57,7 +65,14 @@ if (!isset($suTabs[$activeSuTab])) {
             </div>
         </div>
 
-        <div class="u-flex-gap u-wrap u-ai-center u-mb-16">
+        <div class="u-flex-gap u-wrap u-ai-flex-end u-mb-16">
+            <div class="form-group u-m-0">
+                <label class="form-label" for="su-channel"><?php echo htmlspecialchars(t('system_update.channel')); ?> <?php echo uiHint(t('system_update.channel_help')); ?></label>
+                <select class="form-control" id="su-channel" name="channel" <?php echo $anyRunning ? 'disabled' : ''; ?>>
+                    <option value="stable" <?php echo $activeChannel === 'stable' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('system_update.channel_stable')); ?></option>
+                    <option value="next" <?php echo $activeChannel === 'next' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('system_update.channel_next')); ?></option>
+                </select>
+            </div>
             <button type="button" class="btn btn-secondary" id="su-check-btn" onclick="suCheck()">
                 <i class="fas fa-rotate"></i> <?php echo t('system_update.btn_check'); ?>
             </button>
@@ -152,6 +167,13 @@ if (!isset($suTabs[$activeSuTab])) {
                         <option value="wait" <?php echo $policyData['calls_policy'] === 'wait' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('system_update.auto_calls_wait')); ?></option>
                     </select>
                 </div>
+                <div class="form-group u-m-0">
+                    <label class="form-label" for="su-auto-channel"><?php echo htmlspecialchars(t('system_update.channel')); ?> <?php echo uiHint(t('system_update.channel_help')); ?></label>
+                    <select class="form-control" id="su-auto-channel" <?php echo $anyRunning ? 'disabled' : ''; ?>>
+                        <option value="stable" <?php echo $activeChannel === 'stable' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('system_update.channel_stable')); ?></option>
+                        <option value="next" <?php echo $activeChannel === 'next' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('system_update.channel_next')); ?></option>
+                    </select>
+                </div>
             </div>
             <div class="u-flex-gap u-wrap u-mb-12">
                 <label class="u-check-label">
@@ -205,6 +227,7 @@ window.SYSTEM_UPDATE_PAGE = {
     apt_running: <?php echo jsValue($aptState === 'running'); ?>,
     auto_running: <?php echo jsValue($autoState === 'running'); ?>,
     restart: <?php echo jsValue($restart); ?>,
+    channel: <?php echo jsValue($activeChannel); ?>,
     text: {
     running: <?php echo jsValue(t('system_update.state_running')); ?>,
     done: <?php echo jsValue(t('system_update.state_done')); ?>,
@@ -220,6 +243,9 @@ window.SYSTEM_UPDATE_PAGE = {
     auto_started: <?php echo jsValue(t('system_update.auto_started')); ?>,
     policy_saved: <?php echo jsValue(t('system_update.auto_policy_saved')); ?>,
     policy_invalid: <?php echo jsValue(t('system_update.auto_policy_invalid')); ?>,
+    channel_saved: <?php echo jsValue(t('system_update.channel_saved')); ?>,
+    channel_invalid: <?php echo jsValue(t('system_update.channel_invalid')); ?>,
+    channel_confirm_next: <?php echo jsValue(t('system_update.channel_confirm_next')); ?>,
     restart_yes: <?php echo jsValue(t('system_update.restart_yes')); ?>,
     restart_no: <?php echo jsValue(t('system_update.restart_no')); ?>,
     up_to_date: <?php echo jsValue(t('system_update.up_to_date')); ?>,

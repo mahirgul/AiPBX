@@ -2,7 +2,8 @@
 /**
  * System Update API (admin only).
  *   GET  ?action=status  → state + log tail (the page polls progress)
- *   POST action=check    → is a newer release available on GitHub
+ *   POST action=check       → is a newer release available on GitHub
+ *   POST action=set_channel → switch release channel (stable | next) and re-check
  *   POST action=start       → start the update in the background (calls=wait or calls=end)
  *   POST action=apt_upgrade → start apt update && apt upgrade in the background
  *   POST action=save_policy → save scheduled automatic update policy
@@ -31,6 +32,7 @@ if ($action === 'status') {
     echo json_encode([
         'success' => true,
         'current' => SystemUpdateService::currentVersion(),
+        'channel' => SystemUpdateService::channel(),
         'status' => SystemUpdateService::status(),
         'apt_status' => SystemUpdateService::aptStatus(),
         'apt_log' => SystemUpdateService::aptLogTail(),
@@ -56,6 +58,10 @@ if (!verifyCSRFToken($_POST['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? ''
 
 if ($action === 'check') {
     echo json_encode(SystemUpdateService::check(), JSON_UNESCAPED_UNICODE);
+    exit;
+}
+if ($action === 'set_channel') {
+    echo json_encode(SystemUpdateService::setChannel((string) ($_POST['channel'] ?? '')), JSON_UNESCAPED_UNICODE);
     exit;
 }
 if ($action === 'start') {
