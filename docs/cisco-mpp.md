@@ -141,6 +141,30 @@ restart; the release they report afterwards picks the matching dictionary by its
 locale package together with its firmware. Do not mix series: 6800 and 7800 use `sip68xx`/`sip78xx`
 files, the 8800 `sip88xx` (`sip8845_65` for the 8845/8865).
 
+## Wallpaper and ringtones
+
+**Wallpaper.** *Phones → Cisco 8800 wallpaper* takes one JPEG or PNG for the colour Multiplatform phones
+(8841, 8845, 8851, 8861, 8865). AiPBX does not serve the upload: it decodes it, crops it to fill the
+800×480 screen and writes a new JPEG under Cisco's 625 KB limit into `/var/lib/aipbx/tftp/Wallpapers/`,
+named after its content (`wallpaper-<hash>.jpg`). The phones' files then say
+
+```
+Phone_Background = Download Picture
+Picture_Download_URL = https://<portal>/provision/wallpaper-<hash>.jpg
+```
+
+and the phones show it after their next resync (↻). A new picture replaces the old one (the name changes,
+so the phones download it again); *Remove* puts `Phone_Background = Default` back. The picture is served
+from `/provision/` without a token, only to the allowed networks and only under that name, like the
+language files; it holds nothing secret. The 6800 and 7800 series and the 8811 have no colour screen and
+their files are not touched. Uploading needs the Phones page's *edit* permission, removing *delete*.
+
+**Ringtones.** The Multiplatform firmware plays its built-in rings only: Cisco's phones do not load a
+ringtone from a server (their ring scripts only point inside the phone). The ring of each line is
+*Default Ring (n)* under *User → Audio* on the phone's web page; to set it for a whole model, use Model
+settings with the name the phone itself writes for it in its exported configuration (*Voice → Provisioning*,
+the label with underscores). Users can still pick another ring on the phone.
+
 ## Security
 
 - The per-phone file holds the SIP password: it is served only to the **allowed networks**, like every
