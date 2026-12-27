@@ -7057,6 +7057,8 @@ return [
     'ai_local.plugin_disabled' => 'Плагін локального ШІ вимкнено.',
     'ai_local.help_body' => 'Керуйте локальними моделями мовлення, TTS, ембедингів та мовними моделями Ollama на цьому сервері.',
     'ai_local.active_deps' => 'Активні споживачі',
+    'ai_local.tab_tts' => 'Озвучення (TTS)',
+    'ai_local.tab_stt' => 'Розпізнавання мови (STT)',
     'ai_cloud.plugin_disabled' => 'Плагін хмарного ШІ вимкнено.',
     'ai_cloud.active_deps' => 'Активні споживачі',
     'ai_cloud.provider' => 'Постачальник',

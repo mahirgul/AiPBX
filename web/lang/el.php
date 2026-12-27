@@ -7057,6 +7057,8 @@ return [
     'ai_local.plugin_disabled' => 'Το πρόσθετο Τοπικού AI είναι απενεργοποιημένο.',
     'ai_local.help_body' => 'Διαχειριστείτε τοπικά μοντέλα ομιλίας, TTS, ενσωμάτωσης και γλωσσικά μοντέλα Ollama σε αυτόν τον διακομιστή.',
     'ai_local.active_deps' => 'Ενεργοί καταναλωτές',
+    'ai_local.tab_tts' => 'Φωνή (TTS)',
+    'ai_local.tab_stt' => 'Αναγνώριση ομιλίας (STT)',
     'ai_cloud.plugin_disabled' => 'Το πρόσθετο Cloud AI είναι απενεργοποιημένο.',
     'ai_cloud.active_deps' => 'Ενεργοί καταναλωτές',
     'ai_cloud.provider' => 'Πάροχος',

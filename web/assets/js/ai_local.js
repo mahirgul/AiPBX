@@ -1,12 +1,17 @@
-// Local AI page (/ai-local): models, Ollama and Hugging Face lists. Data: window.AI_LOCAL (the view).
+// Local AI page (/ai-local): separate TTS and STT tabs. Data: window.AI_LOCAL (the view).
 (function () {
     const D = window.AI_LOCAL || {};
     const CSRF = D.csrf;
+    const TAB_STORAGE_KEY = 'ail_active_tab';
     const safeHttpUrl = u => /^https?:\/\//i.test(String(u || '').trim()) ? String(u).trim() : '';
     const toast = (m, t) => { if (window.showFooterToast) window.showFooterToast(m, t || 'info'); };
     let localModels = D.models;
     let lastModelsSnap = JSON.stringify(Array.isArray(localModels) ? localModels : []);
     let pendingAfterRuntime = null;
+
+    function pageAlive() {
+        return Boolean(document.getElementById('ail-tts-tbody') || document.getElementById('ail-stt-tbody'));
+    }
 
     function stopRuntimePolling() {
         if (window._ailRuntimePollTimer) {
@@ -16,13 +21,13 @@
     }
 
     function startRuntimePolling() {
-        if (!document.getElementById('ail-tbody')) {
+        if (!pageAlive()) {
             stopRuntimePolling();
             return;
         }
         if (window._ailRuntimePollTimer) return;
         window._ailRuntimePollTimer = setInterval(() => {
-            if (!document.getElementById('ail-tbody')) {
+            if (!pageAlive()) {
                 stopRuntimePolling();
                 return;
             }
@@ -38,7 +43,7 @@
         document.removeEventListener('spa:pageLoaded', window._ailSpaCleanup);
     }
     window._ailSpaCleanup = function () {
-        if (!document.getElementById('ail-tbody')) {
+        if (!pageAlive()) {
             stopRuntimePolling();
             document.removeEventListener('spa:pageLoaded', window._ailSpaCleanup);
             window._ailSpaCleanup = null;
@@ -98,7 +103,7 @@
     };
 
     window.ailRefreshStatus = function () {
-        if (!document.getElementById('ail-tbody')) {
+        if (!pageAlive()) {
             stopRuntimePolling();
             return;
         }
@@ -106,7 +111,7 @@
             .then(r => r.json())
             .then(s => {
                 if (!s || !s.success) return;
-                if (!document.getElementById('ail-tbody')) {
+                if (!pageAlive()) {
                     stopRuntimePolling();
                     return;
                 }
@@ -117,6 +122,8 @@
                         lastModelsSnap = snap;
                         ailRender();
                     }
+                    const busy = s.models.some(m => m.state === 'downloading' || m.state === 'loading');
+                    if (busy) startRuntimePolling();
                 }
                 const rt = document.getElementById('ail-runtime-badge');
                 if (s.runtime) {
@@ -131,11 +138,10 @@
                         const icon = rt.querySelector('i');
                         if (icon) icon.className = 'fas ' + rIcon;
                     }
-                    // Right after the request the background setup may not have written its state yet: an
-                    // "absent", or a "failed" from an earlier attempt, is stale until the new attempt shows up.
                     const pend = pendingAfterRuntime;
                     const fresh = pend && Number(s.runtime.started || 0) >= pend.at - 5;
-                    if (rst === 'installing' || (pend && rst !== 'installed' && !fresh && Date.now() / 1000 - pend.at < 90)) {
+                    const anyBusy = Array.isArray(s.models) && s.models.some(m => m.state === 'downloading' || m.state === 'loading');
+                    if (rst === 'installing' || anyBusy || (pend && rst !== 'installed' && !fresh && Date.now() / 1000 - pend.at < 90)) {
                         startRuntimePolling();
                     } else {
                         stopRuntimePolling();
@@ -161,7 +167,7 @@
         save: D.t_btn_save, noncommercial: D.t_noncommercial, none: D.t_no_records
     };
 
-    window.ailLoad = function (refresh) {
+    window.ailLoad = function () {
         Promise.all([
             fetch('/api/ai_models.php?action=piper_catalog', { credentials: 'same-origin' }).then(r => r.json()).catch(() => null),
             fetch('/api/ai_models.php?action=tinyasr_catalog', { credentials: 'same-origin' }).then(r => r.json()).catch(() => null),
@@ -172,7 +178,6 @@
         });
     };
 
-    // All voices support speed. Some engines also let the user set speaker and pause.
     function ailTtsSettings(m) {
         if (m.kind !== 'tts' || !m.tts || !['installed', 'ready', 'loading'].includes(m.state)) return '';
         const speakers = m.speakers || [];
@@ -211,38 +216,73 @@
             + `<button type="button" class="btn btn-danger btn-xs" data-ail-action="model_remove" data-id="${id}"><i class="fas fa-trash"></i></button>`;
     }
 
-    // One table: the voices and detectors of the service plus the whole Piper catalogue (not added yet).
+    function stateBadge(st) {
+        const cls = { ready: 'badge-success', installed: 'badge-success', downloading: 'badge-info', loading: 'badge-info', error: 'badge-danger' }[st] || 'badge-secondary';
+        return `<span class="badge ${cls} u-fs-10">${escapeHtml(st)}</span>`;
+    }
+
+    function sortOrder(st) {
+        return st === 'ready' || st === 'loading' ? 0 : (st === 'installed' || st === 'downloading' ? 1 : (st === 'error' ? 2 : 3));
+    }
+
+    function statsLine(m) {
+        const parts = [];
+        if (m.measured?.memory_mb) parts.push('RAM: ' + escapeHtml(m.measured.memory_mb) + ' MB');
+        if (m.measured?.realtime_factor) parts.push(escapeHtml(m.measured.realtime_factor) + '× RT');
+        return parts.length ? '<div class="u-fs-11 u-muted">' + parts.join(' · ') + '</div>' : '';
+    }
+
     window.ailRender = function () {
-        const tbody = document.getElementById('ail-tbody');
-        if (!tbody) return;
-        const stateBadge = (st) => {
-            const cls = { ready: 'badge-success', installed: 'badge-success', downloading: 'badge-info', loading: 'badge-info', error: 'badge-danger' }[st] || 'badge-secondary';
-            return `<span class="badge ${cls} u-fs-10">${escapeHtml(st)}</span>`;
-        };
-        const rows = [];
-        for (const m of localModels) {
-            if (!['tts', 'stt', 'vad', 'turn'].includes(m.kind)) continue;
+        const ttsBody = document.getElementById('ail-tts-tbody');
+        const sttBody = document.getElementById('ail-stt-tbody');
+        if (!ttsBody && !sttBody) return;
+
+        const ttsRows = [];
+        const sttRows = [];
+
+        for (const m of localModels || []) {
             const st = m.state || 'absent';
             const licUrl = safeHttpUrl(m.license_url);
             const sub = escapeHtml(HF_TXT.license) + ': ' + (licUrl ? `<a href="${escapeHtml(licUrl)}" target="_blank" rel="noopener">${escapeHtml(m.license || '?')}</a>` : escapeHtml(m.license || '?'))
                 + (m.commercial === false ? ' <span class="badge badge-warning u-fs-10">' + escapeHtml(HF_TXT.noncommercial) + '</span>' : '')
                 + (m.kind !== 'tts' ? `<div class="u-fs-11 u-muted">${escapeHtml(m.note || '')}</div>` : '');
-            const order = st === 'ready' || st === 'loading' ? 0 : (st === 'installed' || st === 'downloading' ? 1 : (st === 'error' ? 2 : 3));
-            const statsParts = [];
-            if (m.measured?.memory_mb) statsParts.push('RAM: ' + escapeHtml(m.measured.memory_mb) + ' MB');
-            if (m.measured?.realtime_factor) statsParts.push(escapeHtml(m.measured.realtime_factor) + '× RT');
-            rows.push({ order, html: `<tr>
-                <td><strong>${escapeHtml(m.title || m.id)}</strong><div class="u-fs-11 u-muted">${sub}</div>${ailTtsSettings(m)}</td>
-                <td class="u-fs-12">${escapeHtml(String(m.kind).toUpperCase())}</td>
-                <td class="u-fs-12">${escapeHtml((m.languages || []).join(', '))}</td>
-                <td class="u-fs-12 u-mono">${escapeHtml((st === 'absent' ? m.download_mb : (m.disk_mb || m.download_mb)) + ' MB')}${statsParts.length ? '<div class="u-fs-11 u-muted">' + statsParts.join(' · ') + '</div>' : ''}</td>
-                <td>${stateBadge(st)}${st === 'downloading' ? ' ' + escapeHtml((m.progress || 0) + '%') : ''}${st === 'error' && m.error ? '<div class="u-fs-11 u-danger">' + escapeHtml(m.error) + '</div>' : ''}</td>
-                <td class="u-text-right u-nowrap">${ailModelActions(m)}</td></tr>` });
+            const order = sortOrder(st);
+            const sizeCell = `<td class="u-fs-12 u-mono">${escapeHtml((st === 'absent' ? m.download_mb : (m.disk_mb || m.download_mb)) + ' MB')}${statsLine(m)}</td>`;
+            const stateCell = `<td>${stateBadge(st)}${st === 'downloading' ? ' ' + escapeHtml((m.progress || 0) + '%') : ''}${st === 'error' && m.error ? '<div class="u-fs-11 u-danger">' + escapeHtml(m.error) + '</div>' : ''}</td>`;
+
+            if (m.kind === 'tts') {
+                ttsRows.push({ order, html: `<tr>
+                    <td><strong>${escapeHtml(m.title || m.id)}</strong><div class="u-fs-11 u-muted">${sub}</div>${ailTtsSettings(m)}</td>
+                    <td class="u-fs-12">${escapeHtml((m.languages || []).join(', '))}</td>
+                    ${sizeCell}
+                    ${stateCell}
+                    <td class="u-text-right u-nowrap">${ailModelActions(m)}</td></tr>` });
+            } else if (['stt', 'vad', 'turn'].includes(m.kind)) {
+                sttRows.push({ order, html: `<tr>
+                    <td><strong>${escapeHtml(m.title || m.id)}</strong><div class="u-fs-11 u-muted">${sub}</div></td>
+                    <td class="u-fs-12">${escapeHtml(String(m.kind).toUpperCase())}</td>
+                    <td class="u-fs-12">${escapeHtml((m.languages || []).join(', '))}</td>
+                    ${sizeCell}
+                    ${stateCell}
+                    <td class="u-text-right u-nowrap">${ailModelActions(m)}</td></tr>` });
+            }
         }
+
+        for (const v of piperVoices || []) {
+            if (v.registered) continue;
+            const cardUrl = safeHttpUrl(v.card_url);
+            ttsRows.push({ order: 4, html: `<tr>
+                <td><strong>Piper ${escapeHtml(v.name)}</strong> <span class="u-fs-11 u-muted">${escapeHtml(v.quality)}</span>${cardUrl ? `<div class="u-fs-11"><a href="${escapeHtml(cardUrl)}" target="_blank" rel="noopener">${escapeHtml(HF_TXT.license)}</a></div>` : ''}</td>
+                <td class="u-fs-12">${escapeHtml(v.language_name)}${v.country ? ' (' + escapeHtml(v.country) + ')' : ''}</td>
+                <td class="u-fs-12 u-mono">${escapeHtml(v.size_mb + ' MB')}</td>
+                <td>${stateBadge('absent')}</td>
+                <td class="u-text-right"><button type="button" class="btn btn-primary btn-xs" data-ail-action="add_piper" data-key="${escapeHtml(v.key)}"><i class="fas fa-download"></i> ${escapeHtml(HF_TXT.download)}</button></td></tr>` });
+        }
+
         for (const t of tinyasrCatalog || []) {
             if (t.registered) continue;
             const licUrl = safeHttpUrl(t.license_url);
-            rows.push({ order: 4, html: `<tr>
+            sttRows.push({ order: 4, html: `<tr>
                 <td><strong>${escapeHtml(t.title || t.id)}</strong><div class="u-fs-11 u-muted">${escapeHtml(HF_TXT.license)}: ${licUrl ? `<a href="${escapeHtml(licUrl)}" target="_blank" rel="noopener">${escapeHtml(t.license || 'GPL-3.0-or-later')}</a>` : escapeHtml(t.license || 'GPL-3.0-or-later')}</div></td>
                 <td class="u-fs-12">STT</td>
                 <td class="u-fs-12">${escapeHtml(t.language_names || (t.languages || []).join(', '))}</td>
@@ -250,25 +290,22 @@
                 <td>${stateBadge('absent')}</td>
                 <td class="u-text-right"><button type="button" class="btn btn-primary btn-xs" data-ail-action="add_tinyasr" data-key="${escapeHtml(t.key)}"><i class="fas fa-download"></i> ${escapeHtml(HF_TXT.download)}</button></td></tr>` });
         }
-        for (const v of piperVoices || []) {
-            if (v.registered) continue;
-            const cardUrl = safeHttpUrl(v.card_url);
-            rows.push({ order: 5, html: `<tr>
-                <td><strong>Piper ${escapeHtml(v.name)}</strong> <span class="u-fs-11 u-muted">${escapeHtml(v.quality)}</span>${cardUrl ? `<div class="u-fs-11"><a href="${escapeHtml(cardUrl)}" target="_blank" rel="noopener">${escapeHtml(HF_TXT.license)}</a></div>` : ''}</td>
-                <td class="u-fs-12">TTS</td>
-                <td class="u-fs-12">${escapeHtml(v.language_name)}${v.country ? ' (' + escapeHtml(v.country) + ')' : ''}</td>
-                <td class="u-fs-12 u-mono">${escapeHtml(v.size_mb + ' MB')}</td>
-                <td>${stateBadge('absent')}</td>
-                <td class="u-text-right"><button type="button" class="btn btn-primary btn-xs" data-ail-action="add_piper" data-key="${escapeHtml(v.key)}"><i class="fas fa-download"></i> ${escapeHtml(HF_TXT.download)}</button></td></tr>` });
+
+        if (ttsBody) {
+            ttsRows.sort((x, y) => x.order - y.order);
+            ttsBody.innerHTML = ttsRows.length ? ttsRows.map(r => r.html).join('') : emptyRowHtml(5, HF_TXT.none);
+            ailReenhanceTable('ail-tts-table');
         }
-        rows.sort((x, y) => x.order - y.order);
-        tbody.innerHTML = rows.length ? rows.map(r => r.html).join('') : emptyRowHtml(6, HF_TXT.none);
-        ailReenhanceTable('ail-table');
+        if (sttBody) {
+            sttRows.sort((x, y) => x.order - y.order);
+            sttBody.innerHTML = sttRows.length ? sttRows.map(r => r.html).join('') : emptyRowHtml(6, HF_TXT.none);
+            ailReenhanceTable('ail-stt-table');
+        }
     };
 
-    const tbody = document.getElementById('ail-tbody');
-    if (tbody) {
-        tbody.addEventListener('click', (e) => {
+    const card = document.getElementById('ail-card');
+    if (card) {
+        card.addEventListener('click', (e) => {
             const btn = e.target.closest('button[data-ail-action]');
             if (!btn) return;
             const act = btn.dataset.ailAction;
@@ -291,6 +328,26 @@
             else if (act === 'add_piper') ailApi('add_piper', { key: btn.dataset.key || '', accept_license: 1 });
             else if (act === 'add_tinyasr') ailApi('add_tinyasr', { key: btn.dataset.key || '', accept_license: 1 });
         });
+
+        card.addEventListener('tabchange', (e) => {
+            if (e.detail === 'tts' || e.detail === 'stt') {
+                try { sessionStorage.setItem(TAB_STORAGE_KEY, e.detail); } catch (_) {}
+            }
+        });
+
+        // Restore last active tab when no explicit ?tab= parameter was passed.
+        if (!D.explicit_tab) {
+            try {
+                const saved = sessionStorage.getItem(TAB_STORAGE_KEY);
+                if (saved === 'stt' || saved === 'tts') {
+                    const tabBtn = card.querySelector(`.ui-tabs .ui-tab[data-tab="${saved}"]`);
+                    if (tabBtn && window.UIHelper && typeof window.UIHelper.selectTab === 'function') {
+                        window.UIHelper.selectTab(tabBtn);
+                    }
+                }
+            } catch (_) {}
+        }
     }
-    ailLoad(false);
+
+    ailLoad();
 })();

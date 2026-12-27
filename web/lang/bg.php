@@ -7057,6 +7057,8 @@ return [
     'ai_local.plugin_disabled' => 'Плъгинът за локален AI е деактивиран.',
     'ai_local.help_body' => 'Управлявайте локални модели за реч, TTS, ембединги и Ollama езикови модели на този сървър.',
     'ai_local.active_deps' => 'Активни консуматори',
+    'ai_local.tab_tts' => 'Синтез на реч (TTS)',
+    'ai_local.tab_stt' => 'Разпознаване на реч (STT)',
     'ai_cloud.plugin_disabled' => 'Плъгинът за облачен AI е деактивиран.',
     'ai_cloud.active_deps' => 'Активни консуматори',
     'ai_cloud.provider' => 'Доставчик',
