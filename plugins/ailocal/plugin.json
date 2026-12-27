@@ -1,18 +1,18 @@
 {
     "slug": "ailocal",
-    "name": "Local TTS",
+    "name": "Local AI",
     "name_i18n": {
-        "tr": "Yerel TTS",
-        "en": "Local TTS"
+        "tr": "Yerel AI",
+        "en": "Local AI"
     },
     "version": "1.0.0",
     "author": "AiPBX Official Team",
     "category": "ai",
     "icon": "fas fa-microchip u-success",
-    "description": "Local text-to-speech voices and small call detectors that run on this server.",
+    "description": "Local text-to-speech voices (EMA, TinyVoca, Piper, Kokoro), local speech-to-text (TinyASR), and call detectors that run on this server.",
     "description_i18n": {
-        "tr": "Bu sunucuda çalışan yerel metinden sese (TTS) sesleri ve küçük çağrı algılayıcıları.",
-        "en": "Local text-to-speech voices and small call detectors that run on this server."
+        "tr": "Bu sunucuda çalışan yerel seslendirme (TTS), konuşma tanıma (TinyASR STT) ve çağrı algılayıcı modelleri.",
+        "en": "Local text-to-speech voices (EMA, TinyVoca, Piper, Kokoro), local speech-to-text (TinyASR), and call detectors that run on this server."
     },
     "scopes": [
         "calls:read",

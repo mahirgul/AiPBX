@@ -64,7 +64,7 @@ S: Yapay zekâ ile telefona cevap veren bir asistan nasıl kurulur?
 C: AI Uygulamaları → Uygulamalar sayfasında bir uygulama oluşturun: bilgiyi okuyan anons, arayanın isteğini anlayıp yönlendiren sesli talep, sesle yönlendirme ya da bulut dil modeliyle konuşma modu. Sonra uygulamayı gelen rotada hedef olarak seçin.
 
 S: Yerel sesler ya da bulut AI hesapları nereden ayarlanır?
-C: AI Ayarları → Yerel TTS bu sunucuda çalışan seslendirme modellerini (EMA, Piper, Kokoro) ve küçük çağrı algılayıcılarını (Silero VAD, Smart Turn) yönetir. AI Ayarları → Bulut AI ise OpenAI, Gemini, Claude, Deepgram, Azure, ElevenLabs veya Ollama/OpenAI uyumlu sunucu hesaplarını bağlar; her ajan ya da özellik kullanacağı hesabı doğrudan seçer.
+C: AI Ayarları → Yerel AI bu sunucuda çalışan yerel seslendirme modellerini (EMA, TinyVoca, Piper, Kokoro), yerel konuşma tanıma modellerini (TinyASR, 75 dil) ve küçük çağrı algılayıcılarını (Silero VAD, Smart Turn) yönetir. AI Ayarları → Bulut AI ise OpenAI, Gemini, Claude, Deepgram, Azure, ElevenLabs veya Ollama/OpenAI uyumlu sunucu hesaplarını bağlar; her ajan ya da özellik kullanacağı hesabı doğrudan seçer.
 
 S: Sesli mesajlar yazıya dökülebilir mi?
 C: Evet. AI Ayarları → Sesli Mesaj AI sayfasında yazıya dökme ve özet açılır; metin e-postada ve uygulamada görünür.

@@ -7057,6 +7057,8 @@ return [
     'ai_local.plugin_disabled' => 'Плагин локального ИИ отключен.',
     'ai_local.help_body' => 'Управление локальными моделями распознавания речи, TTS, эмбеддингов и языковыми моделями Ollama на этом сервере.',
     'ai_local.active_deps' => 'Активные потребители',
+    'ai_local.tab_tts' => 'Озвучивание (TTS)',
+    'ai_local.tab_stt' => 'Распознавание речи (STT)',
     'ai_cloud.plugin_disabled' => 'Плагин облачного ИИ отключен.',
     'ai_cloud.active_deps' => 'Активные потребители',
     'ai_cloud.provider' => 'Провайдер',

@@ -1,8 +1,13 @@
 <?php
 /** @var bool $plugin_enabled @var array $local_models @var array $status @var array $dependencies @var string $csrf_token */
 $csrf = '<input type="hidden" name="csrf_token" value="' . h($csrf_token) . '">';
+$activeTab = (($_GET['tab'] ?? '') === 'stt') ? 'stt' : 'tts';
+$ailTabs = [
+    'tts' => ['label' => t('ai_local.tab_tts', 'Voice (TTS)'), 'icon' => 'fa-volume-up'],
+    'stt' => ['label' => t('ai_local.tab_stt', 'Speech (STT)'), 'icon' => 'fa-microphone'],
+];
 ?>
-<div class="card">
+<div class="card" id="ail-card">
     <?php echo uiPageHeaderOpen('fa-microchip', t('ai_local.title', 'Local AI'), 'aiLocalHelpBox'); ?>
         <?php
         $rtState = (string) ($status['runtime']['state'] ?? 'absent');
@@ -43,6 +48,21 @@ $csrf = '<input type="hidden" name="csrf_token" value="' . h($csrf_token) . '">'
     </div>
 <?php endif; ?>
 
+<?php echo uiTabs($ailTabs, $activeTab); ?>
+
+<div data-tab-pane="tts" class="u-mt-12"<?php echo $activeTab === 'tts' ? '' : ' hidden'; ?>>
+<?php echo uiTableOpen([
+    ['label' => t('ai_models.col_model', 'Model')],
+    ['label' => t('ai_local.col_language', 'Language')],
+    ['label' => t('ai_models.col_size', 'Size')],
+    ['label' => t('ai_models.col_state', 'State')],
+    ['label' => t('ai_models.col_actions', 'Actions'), 'class' => 'u-text-right'],
+], ['id' => 'ail-tts-table', 'body_id' => 'ail-tts-tbody', 'attrs' => 'data-no-dt="true"']); ?>
+<?php echo uiTableEmptyRow(5, t('common.loading', 'Loading...'), 'fa-spinner fa-spin'); ?>
+<?php echo uiTableClose(); ?>
+</div>
+
+<div data-tab-pane="stt" class="u-mt-12"<?php echo $activeTab === 'stt' ? '' : ' hidden'; ?>>
 <?php echo uiTableOpen([
     ['label' => t('ai_models.col_model', 'Model')],
     ['label' => t('ai_models.col_type', 'Type')],
@@ -50,9 +70,10 @@ $csrf = '<input type="hidden" name="csrf_token" value="' . h($csrf_token) . '">'
     ['label' => t('ai_models.col_size', 'Size')],
     ['label' => t('ai_models.col_state', 'State')],
     ['label' => t('ai_models.col_actions', 'Actions'), 'class' => 'u-text-right'],
-], ['id' => 'ail-table', 'body_id' => 'ail-tbody', 'attrs' => 'data-no-dt="true"']); ?>
+], ['id' => 'ail-stt-table', 'body_id' => 'ail-stt-tbody', 'attrs' => 'data-no-dt="true"']); ?>
 <?php echo uiTableEmptyRow(6, t('common.loading', 'Loading...'), 'fa-spinner fa-spin'); ?>
 <?php echo uiTableClose(); ?>
+</div>
 </div>
 
 <?php if (!empty($dependencies)): ?>
@@ -69,6 +90,7 @@ $csrf = '<input type="hidden" name="csrf_token" value="' . h($csrf_token) . '">'
 <script>window.AI_LOCAL = <?php echo json_encode([
     'csrf' => $csrf_token,
     'models' => array_values($local_models),
+    'explicit_tab' => isset($_GET['tab']) && in_array($_GET['tab'], ['tts', 'stt'], true) ? $_GET['tab'] : '',
     't_no_records' => t('common.no_records', 'No records'),
     't_badge_recommended' => t('ai_local.badge_recommended', 'Recommended'),
     't_btn_download' => t('ai_models.btn_download', 'Download'),
