@@ -259,6 +259,18 @@ class CdrAiService
             return ['', ''];
         }
         try {
+            if (str_starts_with($selection, 'local:')) {
+                if ($fromBinding && !self::scopePluginEnabled('local')) {
+                    self::$lastErrorReason = 'plugin_disabled';
+                    return ['', ''];
+                }
+                require_once __DIR__ . '/LocalAiService.php';
+                $text = trim(LocalAiService::stt(substr($selection, 6), $wav, $lang)['text']);
+                if ($text === '') {
+                    self::$lastErrorReason = 'empty_transcript';
+                }
+                return [$text, $selection];
+            }
             if (str_starts_with($selection, 'cloud:')) {
                 $providerId = substr($selection, 6);
                 if ($fromBinding && !self::scopePluginEnabled('cloud')) {

@@ -22,10 +22,17 @@ from dataclasses import asdict
 from pathlib import Path
 
 from . import hf
-from .models import ModelSpec
+from .models import ModelSpec, TINYASR_NOTE
 from .piper_backend import PiperBackend
+from .tinyasr_backend import (
+    TINYASR_HOMEPAGE,
+    TINYASR_LICENSE_URL,
+    TINYASR_REPO,
+    TINYASR_REVISION,
+    TinyAsrBackend,
+)
 
-_CUSTOM_BACKENDS = {"piper": PiperBackend}
+_CUSTOM_BACKENDS = {"piper": PiperBackend, "tinyasr": TinyAsrBackend}
 
 log = logging.getLogger("aipbx_ai.custom")
 
@@ -34,6 +41,24 @@ PIPER_REPO = "rhasspy/piper-voices"
 INDEX_MAX_AGE = 24 * 3600
 _ID_OK = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 _KEY_OK = re.compile(r"^[A-Za-z]{2,3}_[A-Za-z]{2}-[A-Za-z0-9_]+-(x_low|low|medium|high)$")
+_TINYASR_KEY_OK = re.compile(r"^[a-z]{2,3}(?:-[a-z]{2,3}){0,7}$")
+_TINYASR_LANG_NAMES = {
+    "af": "Afrikaans", "am": "Amharic", "ar": "Arabic", "as": "Assamese", "az": "Azerbaijani",
+    "ba": "Bashkir", "be": "Belarusian", "bg": "Bulgarian", "bn": "Bengali", "bs": "Bosnian",
+    "cs": "Czech", "da": "Danish", "de": "German", "el": "Greek", "en": "English",
+    "es": "Spanish", "et": "Estonian", "fa": "Persian", "fi": "Finnish", "fr": "French",
+    "gu": "Gujarati", "he": "Hebrew", "hi": "Hindi", "hr": "Croatian", "hu": "Hungarian",
+    "hy": "Armenian", "id": "Indonesian", "is": "Icelandic", "it": "Italian", "ja": "Japanese",
+    "ka": "Georgian", "kk": "Kazakh", "km": "Khmer", "kn": "Kannada", "ko": "Korean",
+    "ku": "Kurdish", "ky": "Kyrgyz", "lo": "Lao", "lt": "Lithuanian", "lv": "Latvian",
+    "mk": "Macedonian", "ml": "Malayalam", "mn": "Mongolian", "mr": "Marathi", "ms": "Malay",
+    "my": "Burmese", "nl": "Dutch", "no": "Norwegian", "or": "Odia", "pa": "Punjabi",
+    "pl": "Polish", "pt": "Portuguese", "ro": "Romanian", "ru": "Russian", "si": "Sinhala",
+    "sk": "Slovak", "sl": "Slovenian", "sq": "Albanian", "sr": "Serbian", "sv": "Swedish",
+    "ta": "Tamil", "te": "Telugu", "tg": "Tajik", "th": "Thai", "tk": "Turkmen",
+    "tr": "Turkish", "tt": "Tatar", "uk": "Ukrainian", "ur": "Urdu", "uz": "Uzbek",
+    "vi": "Vietnamese", "yue": "Cantonese", "zh": "Chinese",
+}
 _VDIR_OK = re.compile(r"^[A-Za-z]{2,3}/[A-Za-z0-9_/-]{1,120}$")
 _REV_OK = re.compile(r"^[0-9a-fA-F]{6,64}$")
 _SHA_OK = re.compile(r"^[0-9a-f]{64}$")
@@ -80,6 +105,8 @@ class Catalog:
         self._mu = threading.Lock()
         self._index = None
         self._index_time = 0.0
+        self._tinyasr_tree = None
+        self._tinyasr_time = 0.0
 
     # ---- Piper index ---------------------------------------------------
 
@@ -189,6 +216,109 @@ class Catalog:
             custom=True,
         )
 
+    # ---- TinyASR index -------------------------------------------------
+
+    def _tinyasr_index(self):
+        with self._mu:
+            cache = self.data_dir / "cache" / "tinyasr-models.json"
+            now = time.time()
+            if self._tinyasr_tree is not None and now - self._tinyasr_time < INDEX_MAX_AGE:
+                return self._tinyasr_tree
+            try:
+                if cache.is_file() and now - cache.stat().st_mtime < INDEX_MAX_AGE:
+                    cached = json.loads(cache.read_text())
+                    if isinstance(cached, list):
+                        self._tinyasr_tree = cached
+                        self._tinyasr_time = cache.stat().st_mtime
+                        return self._tinyasr_tree
+            except (OSError, ValueError):
+                pass
+            try:
+                raw = self.fetch(f"{HUB}/api/models/{TINYASR_REPO}/tree/{TINYASR_REVISION}/models")
+                tree = json.loads(raw)
+                if not isinstance(tree, list):
+                    raise ValueError("unexpected tree format")
+            except Exception as e:  # noqa: BLE001
+                raise CatalogError(f"the TinyASR model list could not be loaded: {e}") from None
+            try:
+                _atomic_write_bytes(cache, raw)
+            except OSError:
+                pass
+            self._tinyasr_tree, self._tinyasr_time = tree, now
+            return tree
+
+    def tinyasr_models(self, known=None):
+        """All TinyASR language bundles at the pinned revision; `known` maps repo path -> model id."""
+        known = known or {}
+        out = []
+        for item in sorted(self._tinyasr_index(), key=lambda x: str(x.get("path") or "")):
+            path = str(item.get("path") or "")
+            if not path.startswith("models/") or not path.endswith(".tzf.gz"):
+                continue
+            key = path[len("models/"):-len(".tzf.gz")]
+            if not _TINYASR_KEY_OK.match(key):
+                continue
+            oid = str((item.get("lfs") or {}).get("oid") or "")
+            if not _SHA_OK.match(oid):
+                continue
+            size = int(item.get("size") or 0)
+            langs = key.split("-")
+            lang_names = [_TINYASR_LANG_NAMES.get(code, code.upper()) for code in langs]
+            mid = known.get(path, tinyasr_model_id_for(key))
+            out.append({
+                "key": key,
+                "id": mid,
+                "title": "TinyASR " + " / ".join(lang_names),
+                "languages": langs,
+                "language_names": ", ".join(lang_names),
+                "size_mb": max(1, -(-size // (1024 * 1024))),
+                "registered": path in known,
+                "model_id": mid,
+                "license": "GPL-3.0-or-later",
+                "license_url": TINYASR_LICENSE_URL,
+            })
+        return out
+
+    def tinyasr_spec(self, key):
+        """A ModelSpec for one TinyASR language bundle at the pinned revision."""
+        if not isinstance(key, str) or not _TINYASR_KEY_OK.match(key):
+            raise CatalogError("unknown TinyASR model")
+        rel_path = f"models/{key}.tzf.gz"
+        entry = next((x for x in self._tinyasr_index() if x.get("path") == rel_path), None)
+        if not entry:
+            raise CatalogError("unknown TinyASR model")
+        oid = str((entry.get("lfs") or {}).get("oid") or "")
+        size = int(entry.get("size") or 0)
+        if not _SHA_OK.match(oid) or size <= 0:
+            raise CatalogError("invalid TinyASR checksum")
+        langs = tuple(key.split("-"))
+        lang_names = [_TINYASR_LANG_NAMES.get(code, code.upper()) for code in langs]
+        return ModelSpec(
+            id=tinyasr_model_id_for(key),
+            title="TinyASR " + " / ".join(lang_names),
+            kind="stt",
+            languages=langs,
+            license="GPL-3.0-or-later",
+            license_url=TINYASR_LICENSE_URL,
+            homepage=TINYASR_HOMEPAGE,
+            download_mb=max(1, -(-size // (1024 * 1024))),
+            backend=TinyAsrBackend,
+            engine="tinyasr",
+            commercial=True,
+            measured={"realtime_factor": 25.0, "memory_mb": 74, "load_s": 0.2},
+            note=TINYASR_NOTE,
+            source={
+                "repo": TINYASR_REPO,
+                "revision": TINYASR_REVISION,
+                "model": {
+                    "path": rel_path,
+                    "gz_bytes": size,
+                    "gz_sha256": oid,
+                },
+            },
+            custom=True,
+        )
+
     # ---- manifests -----------------------------------------------------
 
     def save(self, spec):
@@ -219,6 +349,11 @@ class Catalog:
 
 def model_id_for(key):
     mid = "piper-" + re.sub(r"[^a-z0-9.-]+", "-", key.lower()).strip("-")
+    return mid[:64]
+
+
+def tinyasr_model_id_for(key):
+    mid = "tinyasr-" + re.sub(r"[^a-z0-9.-]+", "-", key.lower()).strip("-")
     return mid[:64]
 
 

@@ -610,8 +610,11 @@ final class BuiltinAiAgentService
                     $out['stt_model'] = $stt;
                     $out['stt_cloud'] = AiAppService::cloudSttPayload($sttId, $lang);
                 }
+            } elseif (str_starts_with($stt, 'local:') && AiAppService::isScopeEnabled('local')) {
+                $out['stt_model'] = substr($stt, 6);
             }
-            if (($out['stt_cloud']['provider'] ?? '') === 'deepgram' && isset($out['stt_cloud'])) {
+            if ((($out['stt_cloud']['provider'] ?? '') === 'deepgram' && isset($out['stt_cloud']))
+                || ($out['stt_model'] !== '' && !str_starts_with($out['stt_model'], 'cloud:'))) {
                 $out['stt_keyterms'] = self::keyterms($c, $sources);
             }
             $llm = (string) ($c['understand'] ?? '');
@@ -638,10 +641,15 @@ final class BuiltinAiAgentService
                     $out['llm_cloud'] = $llmCfg;
                 }
             }
-        } elseif ($mode === 'cascade') {          // cloud blocked or off: only a local voice can still speak
+        } elseif ($mode === 'cascade') {          // cloud blocked or off: local voices and local STT still work
             $tts = (string) ($app['model_id'] ?? '');
             if (str_starts_with($tts, 'local:') && AiAppService::isScopeEnabled('local')) {
                 $out['tts_model'] = substr($tts, 6);
+            }
+            $stt = (string) ($c['stt_model'] ?? '');
+            if (str_starts_with($stt, 'local:') && AiAppService::isScopeEnabled('local')) {
+                $out['stt_model'] = substr($stt, 6);
+                $out['stt_keyterms'] = self::keyterms($c, $sources);
             }
         }
         if (!$resolveCredentials) {

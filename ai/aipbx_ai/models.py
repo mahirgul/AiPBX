@@ -37,6 +37,13 @@ from .ema import EmaLightningBackend
 from .kokoro_backend import KokoroBackend
 from .piper_backend import PiperBackend
 from .tiny_voca_backend import TinyVocaBackend
+from .tinyasr_backend import (
+    TINYASR_HOMEPAGE,
+    TINYASR_LICENSE_URL,
+    TINYASR_REPO,
+    TINYASR_REVISION,
+    TinyAsrBackend,
+)
 from .onnx_models import SileroBackend, SmartTurnBackend
 
 log = logging.getLogger("aipbx_ai.models")
@@ -51,7 +58,7 @@ ABSENT, DOWNLOADING, INSTALLED, LOADING, READY, ERROR = (
 class ModelSpec:
     id: str
     title: str
-    kind: str              # "tts"; "vad" and "turn" (optional call detectors)
+    kind: str              # "tts", "stt", "vad", or "turn"
     languages: tuple
     license: str
     license_url: str
@@ -177,6 +184,41 @@ def _tiny_voca_de(id, title, voice, gender):
     )
 
 
+TINYASR_NOTE = (
+    "On-device INT4 speech-to-text with punctuation and VAD (runs in isolated aipbx-tinyasr process, GPL-3.0-or-later). "
+    "Audio never leaves the PBX and works with Cross-Border Cloud AI Lock enabled."
+)
+
+
+def _tinyasr(bundle, title, languages, gz_bytes, gz_sha256, raw_sha256, measured=None):
+    mb = max(1, -(-gz_bytes // (1024 * 1024)))
+    return ModelSpec(
+        id=f"tinyasr-{bundle}",
+        title=title,
+        kind="stt",
+        languages=languages,
+        license="GPL-3.0-or-later",
+        license_url=TINYASR_LICENSE_URL,
+        homepage=TINYASR_HOMEPAGE,
+        download_mb=mb,
+        backend=TinyAsrBackend,
+        engine="tinyasr",
+        commercial=True,
+        measured=measured or {"realtime_factor": 25.0, "memory_mb": 74, "load_s": 0.2},
+        note=TINYASR_NOTE,
+        source={
+            "repo": TINYASR_REPO,
+            "revision": TINYASR_REVISION,
+            "model": {
+                "path": f"models/{bundle}.tzf.gz",
+                "gz_bytes": gz_bytes,
+                "gz_sha256": gz_sha256,
+                "raw_sha256": raw_sha256,
+            },
+        },
+    )
+
+
 REGISTRY = (
     ModelSpec(
         id="ema-lightning",
@@ -246,6 +288,27 @@ REGISTRY = (
                    "them off and a finished sentence does not wait a full 800 ms. Trained on 16 kHz speech; "
                    "how well it does on your lines is yours to try (it is off until an agent selects it).",
               source={"repo": SMART_TURN["repo"], "revision": SMART_TURN["revision"], "files": SMART_TURN["files"]}),
+    # Local Speech-to-Text (TinyASR, isolated GPL-3.0-or-later worker; 33 more bundles via /v1/catalog/tinyasr).
+    _tinyasr("tr-az", "TinyASR Turkish / Azerbaijani", ("tr", "az"), 31313496,
+             "8c24de3262e4615cb0734a32be7ebf9e48eaddf60d9a9bfd4f95d16bb0691a78",
+             "7026d94521e77c9a85daa14a24a5b255cb27fce9455de2bb4d1c92a3ff2cd3e6",
+             measured={"realtime_factor": 24.5, "memory_mb": 72, "load_s": 0.2}),
+    _tinyasr("en-es-it-pt", "TinyASR English / Spanish / Italian / Portuguese", ("en", "es", "it", "pt"), 32201841,
+             "7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20",
+             "93d31b5893148bc52012611ad0075fd84d1b51eee5b32bac8fca39fa1c8afdf3",
+             measured={"realtime_factor": 29.9, "memory_mb": 75, "load_s": 0.2}),
+    _tinyasr("fr-de", "TinyASR German / French", ("de", "fr"), 32274593,
+             "bad824503ae2250abab9004e36e863746e540209e01200a2294314e185a6b226",
+             "18d414e8063fc51930fde88790432d1072043f8a23962c494371471d3cdbb4dc",
+             measured={"realtime_factor": 26.0, "memory_mb": 74, "load_s": 0.2}),
+    _tinyasr("en-ru-uk", "TinyASR English / Russian / Ukrainian", ("en", "ru", "uk"), 33400935,
+             "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53",
+             "78ab8bfdf294829dcc804ec9403283bb9ce4e69483ea59812c49ea5934b7ee69",
+             measured={"realtime_factor": 26.0, "memory_mb": 76, "load_s": 0.2}),
+    _tinyasr("ar", "TinyASR Arabic", ("ar",), 31288180,
+             "ab77dcb6a17fd2b4b0d0ecf1534f6b1147ab28dbabcd6e5a4c4340bdd5eeb4e3",
+             "9d7104277ee5cb5e6e2b66ad135ea1eea841ea43b1eb4108227e1ad47bcfaf41",
+             measured={"realtime_factor": 25.0, "memory_mb": 72, "load_s": 0.2}),
 )
 
 
@@ -589,7 +652,12 @@ class ModelManager:
 
     def source_files(self, model_id):
         """Paths of the model's files in its source repository (to spot duplicates)."""
-        return list((self._entry(model_id).spec.source or {}).get("files", {}))
+        src = self._entry(model_id).spec.source or {}
+        files = list(src.get("files", {}))
+        model_entry = src.get("model")
+        if isinstance(model_entry, dict) and isinstance(model_entry.get("path"), str):
+            files.append(model_entry["path"])
+        return files
 
     def remove(self, model_id):
         entry = self._entry(model_id)
@@ -643,7 +711,9 @@ class ModelManager:
                 entry.backend.load()
                 with self._mu:
                     entry.state = READY
-                    entry.memory_mb = max(0, sysinfo.rss_mb() - before)
+                    delta = max(0, sysinfo.rss_mb() - before)
+                    child_mb = int(getattr(entry.backend, "memory_mb", 0) or 0)
+                    entry.memory_mb = max(delta, child_mb)
             log.info("%s: ready in %.1f s", spec_id, time.monotonic() - started)
         except Cancelled:
             log.info("%s: download cancelled", spec_id)
@@ -717,8 +787,17 @@ class ModelManager:
             return backend.synthesize(text, speed, sample_rate)
         return self._run_job(model_id, "tts", job)
 
+    def transcribe(self, model_id, wav_bytes, lang="", keyterms=(), beam=4):
+        """Transcribe WAV audio with a ready local STT model."""
+        def job(backend):
+            return backend.transcribe(wav_bytes, lang=lang, keyterms=keyterms, beam=beam)
+        return self._run_job(model_id, "stt", job)
+
     def benchmark(self, model_id, text, sample_rate):
-        """Speed test: the seconds of audio made per second of work."""
+        """Speed test: the seconds of audio made/processed per second of work."""
+        entry = self._entry(model_id)
+        if entry.spec.kind == "stt":
+            return self._benchmark_stt(model_id, entry.spec.languages, text, sample_rate)
         def job(backend):
             first = []
             start = time.perf_counter()
@@ -735,6 +814,64 @@ class ModelManager:
                 "realtime_factor": round(audio_seconds / seconds, 2) if seconds > 0 else 0.0,
             }
         return self._run_job(model_id, "tts", job)
+
+    def _benchmark_stt(self, model_id, languages, text, sample_rate):
+        import io
+        import math
+        import struct
+        import wave
+
+        lang = str(languages[0]) if languages else "en"
+        wav_data = None
+        # Prefer synthesising a real speech sample if a matching local TTS voice is already running.
+        for candidate in self._snapshot():
+            if candidate.spec.kind != "tts":
+                continue
+            c_langs = {str(x).split("-")[0].lower() for x in (candidate.spec.languages or ())}
+            if lang.split("-")[0].lower() not in c_langs:
+                continue
+            try:
+                pcm = self.synthesize(candidate.spec.id, text, 1.0, sample_rate)
+                buf = io.BytesIO()
+                with wave.open(buf, "wb") as wf:
+                    wf.setnchannels(1)
+                    wf.setsampwidth(2)
+                    wf.setframerate(sample_rate)
+                    wf.writeframes(pcm)
+                wav_data = buf.getvalue()
+                break
+            except Exception:  # noqa: BLE001
+                continue
+        if wav_data is None:
+            # Deterministic 4.0 s speech-band synthetic WAV so STT benchmark works with zero TTS loaded.
+            n_frames = sample_rate * 4
+            pcm = bytearray(n_frames * 2)
+            for i in range(n_frames):
+                t = i / sample_rate
+                env = 0.5 * (1.0 - math.cos(2.0 * math.pi * (t % 1.0))) if (t % 1.0) < 0.7 else 0.0
+                sig = 0.35 * math.sin(2.0 * math.pi * 220.0 * t) + 0.25 * math.sin(2.0 * math.pi * 660.0 * t)
+                struct.pack_into("<h", pcm, i * 2, int(max(-1.0, min(1.0, env * sig)) * 28000))
+            buf = io.BytesIO()
+            with wave.open(buf, "wb") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)
+                wf.setframerate(sample_rate)
+                wf.writeframes(bytes(pcm))
+            wav_data = buf.getvalue()
+
+        def job(backend):
+            start = time.perf_counter()
+            res = backend.transcribe(wav_data, lang=lang)
+            seconds = time.perf_counter() - start
+            audio_seconds = float(res.get("audio_seconds") or 4.0)
+            return {
+                "audio_seconds": round(audio_seconds, 3),
+                "first_audio_ms": int(res.get("elapsed_ms") or round(seconds * 1000)),
+                "seconds": round(seconds, 3),
+                "realtime_factor": round(audio_seconds / seconds, 2) if seconds > 0 else 0.0,
+                "text": str(res.get("text") or ""),
+            }
+        return self._run_job(model_id, "stt", job)
 
 
 def _short(error):

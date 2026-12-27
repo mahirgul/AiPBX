@@ -71,6 +71,8 @@ def main():
         audiosocket.shutdown()
         server.calls.close()
         server.server_close()
+        from .tinyasr_backend import shutdown_worker
+        shutdown_worker()
     return 0
 
 

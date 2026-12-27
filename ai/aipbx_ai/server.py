@@ -8,6 +8,8 @@ the dialplan calls with CURL(): it carries the dialplan key (an HMAC of the
 token, see calls.py) instead and always answers 200 with the call's UUID or
 an empty body. See the package docstring for the endpoints.
 """
+import base64
+import binascii
 import hmac
 import json
 import logging
@@ -26,12 +28,15 @@ from .models import (ERROR, INSTALLED, LOADING, READY, DiskLimit, ModelBusy,
                      NotReady, ServiceBusy, UnknownModel, WrongKind)
 from .custom import CatalogError
 from .custom import model_id_for as catalog_model_id
+from .custom import tinyasr_model_id_for as catalog_tinyasr_id
+from .tinyasr_backend import MAX_WAV_BYTES, tinyasr_available
 from .voice_requests import public as public_app_config
 from .wav import wav_bytes
 
 log = logging.getLogger("aipbx_ai.server")
 
 MAX_BODY = 128 * 1024          # 5000 characters, even fully \u-escaped, fit
+MAX_STT_JSON_BODY = 36 * 1024 * 1024  # up to 24 MiB WAV base64-encoded + metadata
 MAX_TEXT = 5000
 SAMPLE_RATES = (8000, 16000, 24000, 48000)
 SPEED_MIN, SPEED_MAX = 0.5, 2.0
@@ -302,6 +307,8 @@ class Handler(BaseHTTPRequestHandler):
                                                   "disk": self.server.manager.disk()})
             if method == "POST" and path == "/v1/tts":
                 return self._tts(self._body())
+            if method == "POST" and path == "/v1/stt":
+                return self._stt()
             if method == "POST" and path == "/v1/tts-cache/clear":
                 self._authorize()
                 calls = self.server.calls
@@ -321,12 +328,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(HTTPStatus.OK, self.server.calls.drain(bool(body.get("drain", True))))
             if method == "GET" and path == "/v1/catalog/piper":
                 return self._piper_catalog()
+            if method == "GET" and path == "/v1/catalog/tinyasr":
+                return self._tinyasr_catalog()
             if method == "POST" and path == "/v1/models/add":
                 return self._add_model(self._body())
             m = _MODEL_ACTION.match(path)
             if m and method == "POST":
                 return self._model_action(m.group(1), m.group(2), self._body())
-            if path in ("/v1/health", "/v1/models", "/v1/tts", "/v1/calls", "/v1/calls/start", "/v1/apps", "/v1/calls/log", "/v1/tts-cache/clear") or m:
+            if path in ("/v1/health", "/v1/models", "/v1/tts", "/v1/stt", "/v1/calls", "/v1/calls/start", "/v1/apps", "/v1/calls/log", "/v1/tts-cache/clear", "/v1/catalog/piper", "/v1/catalog/tinyasr") or m:
                 raise ApiError(HTTPStatus.METHOD_NOT_ALLOWED, "method not allowed")
             raise ApiError(HTTPStatus.NOT_FOUND, "not found")
         except (BrokenPipeError, ConnectionResetError):
@@ -361,6 +370,7 @@ class Handler(BaseHTTPRequestHandler):
             "version": __version__,
             "python": platform.python_version(),
             "onnxruntime": sysinfo.runtime_version(),
+            "tinyasr": tinyasr_available(),
             "cpu": {"cores": os.cpu_count() or 1, "model": sysinfo.cpu_model()},
             "ram": {"total_mb": total, "available_mb": available},
             "process": {"rss_mb": sysinfo.rss_mb(), "cpu_percent": self.server.cpu.percent()},
@@ -383,6 +393,16 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(HTTPStatus.BAD_GATEWAY, str(e)) from None
         return self._json(HTTPStatus.OK, {"voices": voices})
 
+    def _tinyasr_catalog(self):
+        catalog = self.server.catalog
+        if catalog is None:
+            raise ApiError(HTTPStatus.NOT_FOUND, "not found")
+        try:
+            models = catalog.tinyasr_models(self._known_files())
+        except CatalogError as e:
+            raise ApiError(HTTPStatus.BAD_GATEWAY, str(e)) from None
+        return self._json(HTTPStatus.OK, {"models": models})
+
     def _add_model(self, body):
         catalog, manager = self.server.catalog, self.server.manager
         if catalog is None:
@@ -402,8 +422,20 @@ class Handler(BaseHTTPRequestHandler):
             known = self._known_files()
             if any(path in known for path in spec.source["files"]) or manager.has(spec.id):
                 raise ApiError(HTTPStatus.CONFLICT, "this voice is already in the list")
+        elif engine == "tinyasr":
+            key = body.get("key")
+            if isinstance(key, str) and (catalog_tinyasr_id(key) in self._known_files().values() or manager.has(catalog_tinyasr_id(key))):
+                raise ApiError(HTTPStatus.CONFLICT, "this model is already in the list")
+            try:
+                spec = catalog.tinyasr_spec(key)
+            except CatalogError as e:
+                bad_req = str(e) == "unknown TinyASR model"
+                raise ApiError(HTTPStatus.BAD_REQUEST if bad_req else HTTPStatus.BAD_GATEWAY, str(e)) from None
+            known = self._known_files()
+            if spec.source["model"]["path"] in known or manager.has(spec.id):
+                raise ApiError(HTTPStatus.CONFLICT, "this model is already in the list")
         else:
-            raise ApiError(HTTPStatus.BAD_REQUEST, "engine must be piper")
+            raise ApiError(HTTPStatus.BAD_REQUEST, "engine must be piper or tinyasr")
         try:
             state = manager.add(spec, persist=catalog.save)
         except ValueError as e:
@@ -498,6 +530,72 @@ class Handler(BaseHTTPRequestHandler):
             log.exception("synthesis failed (%d characters)", len(text))
             raise ApiError(HTTPStatus.INTERNAL_SERVER_ERROR, "synthesis failed") from None
         self._send(HTTPStatus.OK, wav_bytes(pcm, rate), "audio/wav")
+
+    def _stt(self):
+        ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+        if ctype in ("audio/wav", "audio/x-wav", "application/octet-stream"):
+            if self.headers.get("Transfer-Encoding"):
+                raise ApiError(HTTPStatus.BAD_REQUEST, "chunked bodies are not supported")
+            length = (self.headers.get("Content-Length") or "").strip()
+            if not length.isdigit():
+                raise ApiError(HTTPStatus.BAD_REQUEST, "invalid Content-Length")
+            n = int(length)
+            if n <= 44 or n > MAX_WAV_BYTES:
+                if n > MAX_WAV_BYTES:
+                    self.close_connection = True
+                    raise ApiError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "audio too large")
+                raise ApiError(HTTPStatus.BAD_REQUEST, "invalid WAV body")
+            q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            model_id = (q.get("model") or [""])[0].strip()
+            lang = (q.get("lang") or [""])[0].strip()
+            try:
+                beam = int((q.get("beam") or ["4"])[0])
+            except ValueError:
+                beam = 4
+            keyterms = [k.strip() for k in (q.get("keyterm") or []) if k.strip()][:32]
+            wav_data = self.rfile.read(n)
+        else:
+            body = self._body(limit=MAX_STT_JSON_BODY)
+            model_id = body.get("model") if isinstance(body.get("model"), str) else ""
+            lang = body.get("lang") if isinstance(body.get("lang"), str) else ""
+            raw_beam = body.get("beam", 4)
+            beam = int(raw_beam) if isinstance(raw_beam, int) and not isinstance(raw_beam, bool) else 4
+            raw_kt = body.get("keyterms")
+            keyterms = [str(k).strip()[:64] for k in raw_kt if isinstance(k, str) and k.strip()][:32] if isinstance(raw_kt, list) else []
+            audio_b64 = body.get("audio_b64")
+            if not isinstance(audio_b64, str) or not audio_b64.strip():
+                raise ApiError(HTTPStatus.BAD_REQUEST, "audio_b64 is required")
+            try:
+                wav_data = base64.b64decode(audio_b64, validate=True)
+            except (binascii.Error, ValueError):
+                raise ApiError(HTTPStatus.BAD_REQUEST, "invalid base64 audio") from None
+            if len(wav_data) > MAX_WAV_BYTES:
+                raise ApiError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "audio too large")
+
+        if not model_id:
+            raise ApiError(HTTPStatus.BAD_REQUEST, "model is required")
+        if len(wav_data) < 44 or not wav_data.startswith(b"RIFF") or wav_data[8:12] != b"WAVE":
+            raise ApiError(HTTPStatus.BAD_REQUEST, "audio must be a valid WAV file")
+        try:
+            result = self.server.manager.transcribe(
+                model_id,
+                wav_data,
+                lang=lang[:16],
+                keyterms=tuple(keyterms),
+                beam=max(1, min(8, beam)),
+            )
+        except NotReady:
+            raise ApiError(HTTPStatus.CONFLICT, "model not ready") from None
+        except WrongKind:
+            raise ApiError(HTTPStatus.BAD_REQUEST, "model is not a speech-to-text model") from None
+        except ServiceBusy:
+            raise ApiError(HTTPStatus.SERVICE_UNAVAILABLE, "too many requests waiting") from None
+        except UnknownModel:
+            raise
+        except Exception:  # noqa: BLE001
+            log.exception("transcription failed (%d bytes)", len(wav_data))
+            raise ApiError(HTTPStatus.INTERNAL_SERVER_ERROR, "transcription failed") from None
+        return self._json(HTTPStatus.OK, result)
 
     def _ari_dtmf(self, body):
         from .ari import AriError, MAX_DTMF_LENGTH

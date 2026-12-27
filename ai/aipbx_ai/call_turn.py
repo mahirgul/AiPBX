@@ -272,13 +272,25 @@ class CallTurn:
         from .wav import wav_bytes
 
         box = {}
+        stt_model = str(self.config.get("stt_model") or "")
 
         def run():
             try:
-                from . import cloud_stt
-                from .wav import pcm16_from_wav
-                pcm16k, _ = pcm16_from_wav(wav_bytes(pcm, SAMPLE_RATE))   # 16 kHz: what every provider takes
-                box["text"] = cloud_stt.transcribe(self.stt_config(), wav_bytes(pcm16k, 16000))
+                if stt_model and not stt_model.startswith("cloud:"):
+                    lang = self.session.lang or self.config.get("language") or ""
+                    keyterms = tuple(self.config.get("stt_keyterms") or ())
+                    res = self.registry.manager.transcribe(
+                        stt_model,
+                        wav_bytes(pcm, SAMPLE_RATE),
+                        lang=lang,
+                        keyterms=keyterms,
+                    )
+                    box["text"] = res.get("text", "") if isinstance(res, dict) else str(res or "")
+                else:
+                    from . import cloud_stt
+                    from .wav import pcm16_from_wav
+                    pcm16k, _ = pcm16_from_wav(wav_bytes(pcm, SAMPLE_RATE))   # 16 kHz: what every provider takes
+                    box["text"] = cloud_stt.transcribe(self.stt_config(), wav_bytes(pcm16k, 16000))
             except Exception as e:  # noqa: BLE001
                 box["error"] = type(e).__name__
         started = time.monotonic()

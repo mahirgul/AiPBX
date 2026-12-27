@@ -72,8 +72,9 @@ final class AiBindingService
         $options = ['llm' => [], 'stt' => [], 'tts' => []];
         if ($localEnabled) {
             foreach (LocalAiService::models() as $model) {
-                if (($model['kind'] ?? '') === 'tts' && in_array($model['state'] ?? '', ['ready', 'installed', 'loading'], true)) {
-                    $options['tts']['local:' . $model['id']] = (string) $model['title'];
+                $kind = (string) ($model['kind'] ?? '');
+                if (in_array($kind, ['tts', 'stt'], true) && in_array($model['state'] ?? '', ['ready', 'installed', 'loading'], true)) {
+                    $options[$kind]['local:' . $model['id']] = (string) $model['title'];
                 }
             }
         }
