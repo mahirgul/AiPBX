@@ -36,12 +36,39 @@ final class MobileAuthService
      */
     public static function generateToken(array|int|string $user, int $ttl = 2592000): string
     {
+        return self::signToken($user, $ttl, self::tokenSecret());
+    }
+
+    /**
+     * Key of the web chat's tokens (the chat page and the portal's chat widget). The chat
+     * service accepts them like a mobile token; the mobile API (validateToken()) does not, so a
+     * web chat token cannot be renewed into a 30-day mobile token through /api/mobile/refresh.php
+     * nor read the SIP password.
+     */
+    public static function chatWebSecret(): string
+    {
+        return hash_hmac('sha256', 'chat-web', self::tokenSecret());
+    }
+
+    /**
+     * A token for the web chat only (see chatWebSecret()).
+     *
+     * @param array<string, mixed>|int|string $user
+     */
+    public static function generateChatToken(array|int|string $user, int $ttl = 86400): string
+    {
+        return self::signToken($user, $ttl, self::chatWebSecret());
+    }
+
+    /** @param array<string, mixed>|int|string $user */
+    private static function signToken(array|int|string $user, int $ttl, string $secret): string
+    {
         $userId = is_array($user) ? (int) ($user['id'] ?? 0) : (int) $user;
         $stmt = getDB()->prepare('SELECT token_epoch FROM sys_users WHERE id = ?');
         $stmt->execute([$userId]);
         $epoch = (int) $stmt->fetchColumn();
         $expiresAt = time() + $ttl;
-        $sig = hash_hmac('sha256', self::tokenPayload($userId, $expiresAt, $epoch), self::tokenSecret());
+        $sig = hash_hmac('sha256', self::tokenPayload($userId, $expiresAt, $epoch), $secret);
         return base64_encode($userId . ':' . $expiresAt . ':' . $sig);
     }
 
@@ -250,7 +277,20 @@ final class MobileAuthService
             $st->execute([(int) $user['id']]);
             $user['allowed_phone_mode'] = $st->fetchColumn() ?: null;
         }
-        $mobilAllowed = in_array('mobil', parsePhoneModes($user['allowed_phone_mode'] ?? null), true);
+        // A viewer-only account (read_only_admin) gets no SIP credentials, as on the web phone
+        // (api/sip_credentials.php): the app signs in for chat and directory only.
+        $roles = self::rolesOf($user);
+        if (!is_array($user['roles'] ?? null)) {
+            try {
+                $st = getDB()->prepare('SELECT role_key FROM sys_user_roles WHERE user_id = ?');
+                $st->execute([(int) ($user['id'] ?? 0)]);
+                $roles = array_values(array_unique(array_merge($roles, array_map('strval', $st->fetchAll(PDO::FETCH_COLUMN) ?: []))));
+            } catch (\Throwable $e) {
+                // Minimal schema: the primary role alone.
+            }
+        }
+        $viewerOnly = $roles !== [] && array_diff($roles, ['read_only_admin']) === [];
+        $mobilAllowed = !$viewerOnly && in_array('mobil', parsePhoneModes($user['allowed_phone_mode'] ?? null), true);
 
         // Prefer configured canonical portal domain over untrusted Host header so an attacker
         // cannot poison ws_url / sip.domain via Host header spoofing.

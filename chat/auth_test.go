@@ -135,3 +135,30 @@ func TestValidateBearerTokenHMACAndAuthorization(t *testing.T) {
 		}
 	})
 }
+
+// A web chat token (signed with the key derived for "chat-web", MobileAuthService::generateChatToken)
+// works on the chat service; a token signed with any other key does not.
+func TestWebChatTokenIsAcceptedByTheChatService(t *testing.T) {
+	const secret = "test-chat-secret-key-32bytes-min"
+	exp := time.Now().Add(10 * time.Minute).Unix()
+	user := &User{ID: 43, Username: "bob", Extension: "1002", Role: "user", TokenEpoch: 3}
+	loader := func(id int) (*User, error) {
+		if id == user.ID {
+			return user, nil
+		}
+		return nil, fmt.Errorf("not found")
+	}
+	webKey := hex.EncodeToString(hmacSHA256([]byte(secret), "chat-web"))
+	resetAuthCacheForTest()
+	if u, err := validateBearerTokenWithLoader(signTestToken(user.ID, exp, 3, webKey), secret, loader); err != nil || u.ID != user.ID {
+		t.Fatalf("web chat token: %v", err)
+	}
+	resetAuthCacheForTest()
+	if _, err := validateBearerTokenWithLoader(signTestToken(user.ID, exp, 3, "another-key"), secret, loader); err == nil {
+		t.Fatal("a token signed with another key must be refused")
+	}
+	resetAuthCacheForTest()
+	if _, err := validateBearerTokenWithLoader(signTestToken(user.ID, exp, 2, webKey), secret, loader); err == nil {
+		t.Fatal("a web chat token of an old epoch must be refused")
+	}
+}

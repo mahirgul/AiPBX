@@ -37,7 +37,7 @@ class ChatController extends BaseController
             ])
             : ['message' => '', 'error' => ''];
 
-        $token = MobileAuthService::generateToken($user, 86400); // valid for 24 hours for the web chat session
+        $token = MobileAuthService::generateChatToken($user, 86400); // 24 hours, web chat only (not a mobile token)
         setcookie('chat_token', $token, [
             'expires' => time() + 86400,
             'path' => '/',
