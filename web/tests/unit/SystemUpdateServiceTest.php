@@ -31,6 +31,7 @@ final class SystemUpdateServiceTest extends TestCase
         setSystemSetting('plugins_catalog_min_generated', '0');
         setSystemSetting('plugins_catalog_next_min_generated', '0');
         PluginManager::$catalogChannelOverride = null;
+        PluginCatalogClient::$installedNextBuildOverride = null;
         $this->keyBefore = PluginManager::$catalogKey;
 
         $pair = sodium_crypto_sign_keypair();
@@ -44,6 +45,7 @@ final class SystemUpdateServiceTest extends TestCase
     {
         PluginManager::$fetch = null;
         PluginManager::$catalogChannelOverride = null;
+        PluginCatalogClient::$installedNextBuildOverride = null;
         PluginManager::$catalogKey = $this->keyBefore;
         PrivHelper::$fake = null;
         setSystemSetting('plugins_community_catalog', $this->catalogSettingBefore);
@@ -116,7 +118,7 @@ final class SystemUpdateServiceTest extends TestCase
         $this->assertFalse(SystemUpdateService::isAbandoned(['state' => 'done', 'updated_at' => date('c', $now - 9000)], $now, false));
     }
 
-    private function buildSignedPluginZip(string $slug, string $version): string
+    private function buildSignedPluginZip(string $slug, string $version, ?string $requiresAipbx = null): string
     {
         $zipFile = $this->tmpDir . "/{$slug}-{$version}.zip";
         $zip = new ZipArchive();
@@ -129,6 +131,9 @@ final class SystemUpdateServiceTest extends TestCase
             'type'        => 'community',
             'description' => 'Sample plugin for scheduled catalog upgrade test.',
         ];
+        if ($requiresAipbx !== null && $requiresAipbx !== '') {
+            $manifest['requires_aipbx'] = $requiresAipbx;
+        }
         $zip->addFromString("{$slug}/plugin.json", json_encode($manifest, JSON_PRETTY_PRINT));
         $zip->close();
         return (string) file_get_contents($zipFile);
@@ -514,5 +519,93 @@ final class SystemUpdateServiceTest extends TestCase
         $goRes = SystemUpdateService::rebootNow($realFlag);
         $this->assertTrue($goRes['success']);
         $this->assertSame(['update', 'reboot'], $calls[1]);
+    }
+
+    public function testInstalledNextBuildSatisfiesNextMinorRequiresAipbx(): void
+    {
+        $chanFile = $this->tmpDir . '/update-channel';
+        $statusFile = $this->tmpDir . '/update-status.json';
+        $checkFile = $this->tmpDir . '/update-check.json';
+
+        // Stable channel is never treated as a next build
+        file_put_contents($chanFile, "stable\n");
+        file_put_contents($statusFile, json_encode(['state' => 'done', 'to' => 'next@abc12345']));
+        $this->assertFalse(PluginCatalogClient::isInstalledNextBuild($chanFile, $statusFile, $checkFile));
+
+        // Switched to next channel but still on stable core (not yet updated) -> false
+        file_put_contents($chanFile, "next\n");
+        file_put_contents($statusFile, json_encode(['state' => 'done', 'to' => 'v1.86.0']));
+        file_put_contents($checkFile, json_encode([
+            'ok' => true, 'channel' => 'next', 'available' => true, 'current_commit' => '11111111', 'latest' => 'next@22222222',
+        ]));
+        $this->assertFalse(PluginCatalogClient::isInstalledNextBuild($chanFile, $statusFile, $checkFile));
+
+        // Actually upgraded to next@<sha> -> true
+        file_put_contents($statusFile, json_encode(['state' => 'done', 'to' => 'next@d7e486b9']));
+        $this->assertTrue(PluginCatalogClient::isInstalledNextBuild($chanFile, $statusFile, $checkFile));
+
+        // Manual git checkout next + check shows up to date on next@<commit> -> true even without status file
+        unlink($statusFile);
+        file_put_contents($checkFile, json_encode([
+            'ok' => true, 'channel' => 'next', 'available' => false, 'current_commit' => 'd7e486b9', 'latest' => 'next@d7e486b9',
+        ]));
+        $this->assertTrue(PluginCatalogClient::isInstalledNextBuild($chanFile, $statusFile, $checkFile));
+
+        // Effective version math: 1.86.0 on next satisfies up to 1.87.0, never 1.88.0 / 99.99.99
+        $this->assertFalse(PluginCatalogClient::satisfiesRequiresAipbx('1.87.0', '1.86.0', false));
+        $this->assertTrue(PluginCatalogClient::satisfiesRequiresAipbx('1.86.0', '1.86.0', false));
+        $this->assertTrue(PluginCatalogClient::satisfiesRequiresAipbx('1.87.0', '1.86.0', true));
+        $this->assertTrue(PluginCatalogClient::satisfiesRequiresAipbx('1.86.9', '1.86.0', true));
+        $this->assertFalse(PluginCatalogClient::satisfiesRequiresAipbx('1.88.0', '1.86.0', true));
+        $this->assertFalse(PluginCatalogClient::satisfiesRequiresAipbx('99.99.99', '1.86.0', true));
+
+        // End-to-end catalog upgrade on an installed next build when plugin requires the upcoming minor
+        if (preg_match('/^(\d+)\.(\d+)\.\d+/', AIPBX_VERSION, $m)) {
+            $nextMinor = $m[1] . '.' . ((int) $m[2] + 1) . '.0';
+            $customDir = $this->tmpDir . '/custom';
+            mkdir($customDir . '/cli-sample', 0750, true);
+            file_put_contents($customDir . '/cli-sample/plugin.json', json_encode([
+                'slug' => 'cli-sample', 'name' => 'CLI Sample Plugin', 'version' => '1.0.0', 'author' => 'Test',
+            ]));
+            getDB()->prepare(
+                "INSERT INTO sys_plugins (slug, name, version, source, origin, enabled) VALUES ('cli-sample', 'CLI Sample Plugin', '1.0.0', 'custom', 'catalog', 1)"
+            )->execute();
+            putenv('AIPBX_CUSTOM_PLUGINS_DIR=' . $customDir);
+            setSystemSetting('plugins_community_catalog', '1');
+            PluginManager::$catalogChannelOverride = 'next';
+            PluginManager::resetCache();
+
+            $zipNext = $this->buildSignedPluginZip('cli-sample', '1.1.0', $nextMinor);
+            $shaNext = hash('sha256', $zipNext);
+            $assetNext = "cli-sample-{$shaNext}.zip";
+            $this->files[$assetNext] = $zipNext;
+            $payload = json_encode(['generated' => 500, 'channel' => 'next', 'plugins' => [[
+                'slug'           => 'cli-sample',
+                'name'           => 'CLI Sample Plugin',
+                'version'        => '1.1.0',
+                'requires_aipbx' => $nextMinor,
+                'sha256'         => $shaNext,
+                'asset'          => $assetNext,
+            ]]]);
+            $sig = base64_encode(sodium_crypto_sign_detached((string) $payload, $this->secretKey));
+            $this->files['catalog.signed.json'] = json_encode(['payload' => base64_encode((string) $payload), 'signature' => $sig]);
+
+            // Before upgrading core to next: skipped & flagged in UI
+            PluginCatalogClient::$installedNextBuildOverride = false;
+            $mergedBefore = array_column(PluginCatalogClient::mergeWithCatalog(PluginManager::allPlugins(), PluginManager::communityCatalog(true)), null, 'slug');
+            $this->assertSame($nextMinor, $mergedBefore['cli-sample']['catalog_update_requires_aipbx'] ?? null);
+            $skipRes = PluginManager::updateInstalledCatalogPluginsCli(true);
+            $this->assertCount(1, $skipRes['skipped']);
+
+            // On an installed next build: not flagged in UI and upgrades cleanly through PluginArchiveInstaller
+            PluginCatalogClient::$installedNextBuildOverride = true;
+            $mergedNext = array_column(PluginCatalogClient::mergeWithCatalog(PluginManager::allPlugins(), PluginManager::communityCatalog(true)), null, 'slug');
+            $this->assertArrayNotHasKey('catalog_update_requires_aipbx', $mergedNext['cli-sample']);
+            $upRes = PluginManager::updateInstalledCatalogPluginsCli(true);
+            $this->assertSame([], $upRes['errors']);
+            $this->assertSame([], $upRes['skipped']);
+            $this->assertCount(1, $upRes['updated']);
+            $this->assertSame('1.1.0', $upRes['updated'][0]['to']);
+        }
     }
 }

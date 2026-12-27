@@ -13,6 +13,11 @@ require_once dirname(__DIR__) . '/helpers.php';
 final class PluginCatalogClient
 {
     public const UPDATE_CHANNEL_FILE = '/var/lib/aipbx-system/update-channel';
+    public const UPDATE_STATUS_FILE  = '/var/lib/aipbx-system/update-status.json';
+    public const UPDATE_CHECK_FILE   = '/var/lib/aipbx-system/update-check.json';
+
+    /** Optional test override for whether the running server is on an installed `next@<sha>` build. */
+    public static ?bool $installedNextBuildOverride = null;
 
     /** Read active system update channel ('stable' or 'next') without coupling to SystemUpdateService. */
     public static function readUpdateChannel(?string $channelFile = null): string
@@ -23,6 +28,82 @@ final class PluginCatalogClient
         }
         $val = trim((string) @file_get_contents($path));
         return $val === 'next' ? 'next' : 'stable';
+    }
+
+    /**
+     * Whether this installation is actively running a nightly `next@<sha>` build (not merely
+     * configured for the `next` channel before actually upgrading core).
+     */
+    public static function isInstalledNextBuild(
+        ?string $channelFile = null,
+        ?string $statusFile = null,
+        ?string $checkFile = null
+    ): bool {
+        if (self::$installedNextBuildOverride !== null
+            && $channelFile === null && $statusFile === null && $checkFile === null) {
+            return self::$installedNextBuildOverride;
+        }
+        if (self::readUpdateChannel($channelFile) !== 'next') {
+            return false;
+        }
+        $statusPath = $statusFile ?? self::UPDATE_STATUS_FILE;
+        if (is_file($statusPath) && !is_link($statusPath) && is_readable($statusPath)) {
+            $status = json_decode((string) @file_get_contents($statusPath), true);
+            if (is_array($status)
+                && ($status['state'] ?? '') === 'done'
+                && str_starts_with((string) ($status['to'] ?? ''), 'next@')) {
+                return true;
+            }
+        }
+        $checkPath = $checkFile ?? self::UPDATE_CHECK_FILE;
+        if (is_file($checkPath) && !is_link($checkPath) && is_readable($checkPath)) {
+            $check = json_decode((string) @file_get_contents($checkPath), true);
+            $commit = is_array($check) && is_string($check['current_commit'] ?? null) ? trim($check['current_commit']) : '';
+            if (is_array($check)
+                && ($check['ok'] ?? false) === true
+                && ($check['channel'] ?? '') === 'next'
+                && ($check['available'] ?? true) === false
+                && $commit !== ''
+                && ($check['latest'] ?? '') === 'next@' . $commit) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Effective AiPBX version for plugin `requires_aipbx` compatibility checks.
+     *
+     * On the `next` branch, `VERSION` stays at the last published tag (e.g. `1.86.0`) until
+     * release day while plugins on `catalog-next` target the upcoming minor (`1.87.0`). When
+     * the server is actually running an installed `next@<sha>` build, treat it as satisfying up
+     * to the upcoming minor `X.(Y+1).0`.
+     */
+    public static function effectiveVersion(?string $baseVersion = null, ?bool $runningNext = null): string
+    {
+        $ver = $baseVersion ?? (defined('AIPBX_VERSION') ? (string) AIPBX_VERSION : 'dev');
+        if ($ver === '' || $ver === 'dev') {
+            return 'dev';
+        }
+        $isNext = $runningNext ?? self::isInstalledNextBuild();
+        if ($isNext && preg_match('/^(\d+)\.(\d+)\.\d+/', $ver, $m)) {
+            return $m[1] . '.' . ((int) $m[2] + 1) . '.0';
+        }
+        return $ver;
+    }
+
+    /** Whether this AiPBX installation satisfies a plugin's `requires_aipbx` constraint. */
+    public static function satisfiesRequiresAipbx(string $needs, ?string $baseVersion = null, ?bool $runningNext = null): bool
+    {
+        $needs = trim($needs);
+        if ($needs === '') {
+            return true;
+        }
+        $effective = self::effectiveVersion($baseVersion, $runningNext);
+        if ($effective === 'dev') {
+            return true;
+        }
+        return version_compare($effective, $needs, '>=');
     }
 
     /**
@@ -98,7 +179,7 @@ final class PluginCatalogClient
                 // Not installed from the catalog: the entry may be another plugin with the same slug.
                 $p['catalog_update_unverified'] = ($p['origin'] ?? '') !== 'catalog';
                 $needs = (string) ($c['requires_aipbx'] ?? '');
-                if ($needs !== '' && AIPBX_VERSION !== 'dev' && version_compare(AIPBX_VERSION, $needs, '<')) {
+                if (!self::satisfiesRequiresAipbx($needs)) {
                     $p['catalog_update_requires_aipbx'] = $needs;
                 }
             }
