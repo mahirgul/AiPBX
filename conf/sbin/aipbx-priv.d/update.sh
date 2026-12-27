@@ -113,6 +113,38 @@ priv_update() {
             priv_update_check_idle
             exec /usr/local/sbin/aipbx-system-state update-channel "$1"
             ;;
+        reboot-policy)
+            [ $# -eq 5 ] || die "usage: update reboot-policy MODE HOUR MIN WDAY CALLS"
+            match "$1" '^(disabled|once|daily|weekly)$'
+            match "$2" '^[0-9]{1,2}$'
+            match "$3" '^[0-9]{1,2}$'
+            match "$4" '^[0-6]$'
+            match "$5" '^(skip|wait)$'
+            exec /usr/local/sbin/aipbx-system-state reboot-policy "$@"
+            ;;
+        reboot)
+            [ $# -eq 0 ] || die "usage: update reboot"
+            [ -f /var/run/reboot-required ] || die "server reboot is not currently required"
+            priv_update_check_idle
+            if systemctl is-active --quiet aipbx-backup.service || ! priv_lock_check /run/aipbx-backup.lock; then
+                die "a backup is currently running"
+            fi
+            if systemctl is-active --quiet aipbx-reboot.service; then
+                die "a server reboot is already scheduled"
+            fi
+            /usr/local/sbin/aipbx-system-state reboot-status rebooting "Server reboot initiated" manual
+            systemctl reset-failed aipbx-reboot.service >/dev/null 2>&1 || true
+            exec systemd-run --quiet --collect --on-active=3 --unit=aipbx-reboot \
+                --description="AiPBX server reboot" \
+                /bin/bash -c '
+                    if command -v asterisk >/dev/null 2>&1 && systemctl is-active --quiet asterisk; then
+                        timeout 15 asterisk -rx "channel request hangup all" >/dev/null 2>&1 || true
+                        sleep 2
+                    fi
+                    sync
+                    exec systemctl reboot
+                '
+            ;;
         auto-run)
             [ $# -eq 0 ] || die "usage: update auto-run"
             priv_update_check_idle

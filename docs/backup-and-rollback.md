@@ -193,6 +193,8 @@ sudo aipbx-update --allow-calls   # if Asterisk must restart: end the calls
 
 **Release channels.** By default AiPBX tracks **Stable** (`vX.Y.Z` release tags). To test upcoming features early — or pull nightly updates automatically — switch **Release channel** to **Nightly (`next` branch)** under **System → System Update** (also applies to **Scheduled Automatic Updates** and the signed `catalog-next` community plugin feed). See [Testing Preview Features (`next` / Nightly)](testing-next.md).
 
+**Server reboots after OS updates.** When Debian/Ubuntu kernel or core library upgrades create `/var/run/reboot-required`, **System → System Update** displays a banner listing the triggering packages and a **Reboot Server** button (only enabled when a reboot is actually required and no update or backup is running). Administrators can also opt in to **Scheduled Automatic Reboot** under **System → System Update → Scheduled Automatic Updates** (*Once*, *Daily*, or *Weekly* at a chosen hour, off by default); scheduled reboots only fire when `/var/run/reboot-required` is present, never overlap with running updates or backups, and never force-drop active calls (*skip* or *wait up to 60 minutes*).
+
 **Calls.** Asterisk restarts only when the release needs it (the release notes say so); otherwise it
 is reloaded and calls stay up. When a restart is needed, you choose: wait for the calls to end or end
 them. While it waits, the System Update page offers *End the calls now* and *Cancel the update*.

@@ -368,5 +368,44 @@ class SystemStateTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 state.update_channel(bad)
 
+    def test_reboot_policy_schedule_disarm_and_status(self):
+        self.prepare()
+        sunday = datetime(2026, 12, 6, 4, 0)
+        # Opt-in disabled by default even when reboot_required=True.
+        self.assertFalse(state.reboot_due(sunday, self.root, reboot_required=True))
+
+        # Weekly schedule: never fires unless reboot_required=True.
+        weekly = state.reboot_policy(['weekly', '04', '00', '0', 'wait'])
+        state.save_reboot_policy(weekly, os.getgid(), self.root)
+        self.assertFalse(state.reboot_due(sunday, self.root, reboot_required=False))
+        self.assertTrue(state.reboot_due(sunday, self.root, reboot_required=True))
+        self.assertFalse(state.reboot_due(sunday.replace(day=7), self.root, reboot_required=True))
+
+        # One-shot schedule fires at chosen hour:minute and disarms cleanly preserving time.
+        once = state.reboot_policy(['once', '03', '45', '2', 'skip'])
+        state.save_reboot_policy(once, os.getgid(), self.root)
+        self.assertTrue(state.reboot_due(datetime(2026, 12, 7, 3, 45), self.root, reboot_required=True))
+        state.disarm_reboot_policy(os.getgid(), self.root)
+        disarmed = json.loads((self.root / state.REBOOT_POLICY).read_text())
+        self.assertEqual('disabled', disarmed['mode'])
+        self.assertEqual(3, disarmed['hour'])
+        self.assertEqual(45, disarmed['minute'])
+
+        # Status sanitization and validation.
+        state.save_reboot_status(['waiting', 'Waiting\nfor calls', 'scheduled'], os.getgid(), self.root)
+        st = json.loads((self.root / state.REBOOT_STATUS).read_text())
+        self.assertEqual('waiting', st['state'])
+        self.assertEqual('Waiting for calls', st['step'])
+        self.assertEqual('scheduled', st['triggered_by'])
+        with self.assertRaises(ValueError):
+            state.save_reboot_status(['bogus', 'msg', 'manual'], os.getgid(), self.root)
+
+        valid = ['daily', '04', '00', '0', 'skip']
+        for idx, bad in [(0, 'monthly'), (1, '24'), (2, '60'), (3, '7'), (4, 'force')]:
+            invalid = valid.copy()
+            invalid[idx] = bad
+            with self.assertRaises(ValueError):
+                state.reboot_policy(invalid)
+
 
 if __name__ == '__main__': unittest.main()
