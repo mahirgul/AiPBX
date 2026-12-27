@@ -213,9 +213,10 @@ connection by its id and never sees its host, user or password. Declare the scop
 - **`public/handler.php`** (`"public_endpoints": true`): returns `function (string $subPath, array $settings)`
   for `/api/plugins/<slug>/<subPath>`. **There is no sign-in on this URL**; check the caller yourself.
   Plain HTTP is accepted only from `127.0.0.1` (Asterisk `CURL()`), everyone else is redirected to HTTPS.
-- **`admin/action.php`**: returns `function (string $slug, array $settings): array`, run on every request
-  to `/plugins/<slug>` before the page is drawn. Check CSRF (`verifyCSRFToken($_POST['csrf_token'])`) for
-  your own forms; return `['message' => ...]`, `['error' => ...]` or `[]`.
+- **`admin/action.php`**: returns `function (string $slug, array $settings): array`, run on CSRF-verified
+  `POST` requests to `/plugins/<slug>` when the plugin is enabled, before the page is drawn. Check your own
+  action parameters (and keep `verifyCSRFToken($_POST['csrf_token'])` defensively); return `['message' => ...]`,
+  `['error' => ...]` or `[]`.
 - **`user_page`** (AiPBX 1.71+): a page for signed-in users, not only administrators, at `/apps/<slug>`,
   with a line in the sidebar under the dashboard group. Declare it in `hooks`:
   `"user_page": {"label": "Messages", "label_i18n": {"tr": "Mesajlar"}, "icon": "fas fa-comment-sms"}`.

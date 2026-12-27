@@ -242,4 +242,61 @@ final class PbxMcpOAuthTest extends TestCase
         self::assertIsInt($decoded['window'] ?? null);
         self::assertIsArray($decoded['counts'] ?? null);
     }
+
+    public function testIntrospectClaimsPinsValidatedDnsAndFailsClosedOnBlockedEndpoints(): void
+    {
+        require_once dirname(__DIR__, 2) . '/src/services/ai/AiEndpointGuard.php';
+
+        $config = [
+            'issuer' => 'https://issuer.example/oauth',
+            'endpoint' => 'https://issuer.example/introspect',
+            'client' => 'mcp-client',
+            'secret' => 'mcp-secret',
+            'resource' => 'https://pbx.example/api/plugins/pbx-mcp',
+            'subjects' => ['tester' => 1],
+        ];
+        $prevAllowPrivate = getenv('AIPBX_MCP_OAUTH_ALLOW_PRIVATE');
+        putenv('AIPBX_MCP_OAUTH_ALLOW_PRIVATE=0');
+
+        try {
+            $capturedResolve = null;
+            AiEndpointGuard::$resolver = static fn(string $host): array => $host === 'issuer.example' ? ['93.184.216.34'] : [];
+            PbxMcpOAuth::$introspectTransport = static function (string $url, array $resolve, array $cfg, string $tok) use (&$capturedResolve): array {
+                $capturedResolve = $resolve;
+                return ['status' => 200, 'body' => json_encode(['active' => true, 'sub' => 'tester']) ?: '{}'];
+            };
+
+            $ok = PbxMcpOAuth::introspectClaims('tok-1', $config);
+            self::assertTrue($ok['ok']);
+            self::assertSame(['issuer.example:443:93.184.216.34'], $capturedResolve);
+            self::assertSame(['active' => true, 'sub' => 'tester'], $ok['claims']);
+
+            // Blocked loopback / IMDS / unresolved targets must fail closed with 503 without calling transport.
+            $transportCalled = false;
+            PbxMcpOAuth::$introspectTransport = static function () use (&$transportCalled): array {
+                $transportCalled = true;
+                return ['status' => 200, 'body' => '{"active":true}'];
+            };
+            foreach ([['127.0.0.1'], ['169.254.169.254'], ['10.0.0.5'], []] as $badIps) {
+                AiEndpointGuard::$resolver = static fn(string $host): array => $badIps;
+                $blocked = PbxMcpOAuth::introspectClaims('tok-2', $config);
+                self::assertFalse($blocked['ok']);
+                self::assertSame(503, $blocked['status']);
+                self::assertSame('OAUTH_UNAVAILABLE', $blocked['code']);
+            }
+            self::assertFalse($transportCalled);
+
+            // Upstream non-200 response returns 503 OAUTH_UNAVAILABLE.
+            AiEndpointGuard::$resolver = static fn(string $host): array => ['93.184.216.34'];
+            PbxMcpOAuth::$introspectTransport = static fn(): array => ['status' => 502, 'body' => 'bad gateway'];
+            $unavailable = PbxMcpOAuth::introspectClaims('tok-3', $config);
+            self::assertFalse($unavailable['ok']);
+            self::assertSame(503, $unavailable['status']);
+            self::assertSame('OAUTH_UNAVAILABLE', $unavailable['code']);
+        } finally {
+            AiEndpointGuard::$resolver = null;
+            PbxMcpOAuth::$introspectTransport = null;
+            putenv($prevAllowPrivate === false ? 'AIPBX_MCP_OAUTH_ALLOW_PRIVATE' : 'AIPBX_MCP_OAUTH_ALLOW_PRIVATE=' . $prevAllowPrivate);
+        }
+    }
 }
