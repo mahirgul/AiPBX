@@ -51,7 +51,8 @@ class PhoneProvisionService
         'provision_phonebook' => '0',
         'provision_allowed_networks' => '',
         'provision_allow_http' => '0',
-        // Opt-in hardening: when '1', refuse tokenless /provision/<file> MAC requests.
+        // Opt-in hardening (Phone regions → settings): when '1', refuse tokenless /provision/<file>
+        // MAC requests. A phone that has used its own URL is refused by MAC name in any case.
         'provision_require_token' => '0',
         'provision_rate_limit' => '60',
         // Addresses written to the phones; empty = the installation's domain.
@@ -483,7 +484,8 @@ class PhoneProvisionService
             if ($phone === null) {
                 throw new \Exception(t('phones.err_not_found'));
             }
-            getDB()->prepare('UPDATE pbx_phones SET token = ? WHERE id = ?')->execute([self::newToken(), $id]);
+            // A new URL: until the phone uses it, its MAC file name works again.
+            getDB()->prepare('UPDATE pbx_phones SET token = ?, token_used_at = NULL WHERE id = ?')->execute([self::newToken(), $id]);
             writeAuditLog('phones', 'phone', $id, PhoneModels::formatMac($phone['mac']), 'new_url', $_SESSION['user_id'] ?? null);
             return t('phones.url_regenerated');
         });
@@ -817,6 +819,11 @@ class PhoneProvisionService
                     self::log((int) $phone['id'], $mac, $file, 'mac_mismatch', $ip, $ua);
                     return self::answer(404, 'mac_mismatch');
                 }
+                // From now on this phone is served only through its own URL (see below). Not when a
+                // browser opens the URL (an administrator trying it): the phone may still use its MAC name.
+                if (empty($phone['token_used_at']) && !preg_match('~^Mozilla/5\.0 \((?:Windows|Macintosh|X11|Linux|iPhone|iPad)~', $ua)) {
+                    getDB()->prepare('UPDATE pbx_phones SET token_used_at = NOW() WHERE id = ? AND token_used_at IS NULL')->execute([(int) $phone['id']]);
+                }
                 return self::serve($phone, $tpl, $file, $ip, $ua);
             }
 
@@ -847,6 +854,11 @@ class PhoneProvisionService
                 self::recordWaiting($mac, PhoneModels::guessVendor($mac, $ua, $file), $ip, $ua);
                 self::log(null, $mac, $file, 'unknown', $ip, $ua);
                 return self::answer(404, 'unknown');
+            }
+            // A phone that uses its own URL is not served by MAC name: the MAC is no secret.
+            if (!empty($phone['token_used_at'])) {
+                self::log((int) $phone['id'], $mac, $file, 'token_only', $ip, $ua);
+                return self::answer(403, 'denied');
             }
             $tpl = PhoneTemplates::forModel($phone['model']);
             if ($tpl === null || $tpl->macFromFile($file) !== $mac) {
