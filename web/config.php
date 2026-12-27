@@ -545,6 +545,39 @@ function normalizeLoginThrottleKey($username): string {
     return mb_substr(trim((string) $username), 0, 100, 'UTF-8');
 }
 
+/**
+ * Keys of the sign-in flows without a username (QR, passkey, SSO recovery, Google on the app):
+ * only the per-IP limit applies to them. Counting them as a username let anyone lock every
+ * user's QR or passkey sign-in, from a few addresses, by typing the key as a username.
+ */
+const LOGIN_FLOW_THROTTLE_KEYS = ['qr_login', 'passkey_login', 'sso_recovery', 'google_mobile', 'google_nonce'];
+
+/**
+ * What the per-account limit counts for a typed login: the text itself plus the username,
+ * extension and e-mail of the account it resolves to (findLoginUser()), so that trying the
+ * three aliases adds up on one counter instead of three.
+ *
+ * @return list<string>
+ */
+function loginThrottleAliases(string $normUser): array
+{
+    $aliases = [$normUser];
+    try {
+        $u = findLoginUser($normUser, 'username, extension, email');
+        if (is_array($u)) {
+            foreach (['username', 'extension', 'email'] as $col) {
+                $alias = normalizeLoginThrottleKey($u[$col] ?? '');
+                if ($alias !== '') {
+                    $aliases[] = $alias;
+                }
+            }
+        }
+    } catch (\Throwable $e) {
+        // No users table yet (installer): the typed text alone.
+    }
+    return array_values(array_unique($aliases));
+}
+
 function checkBruteForceLockout($ip, $username) {
     $db = getDB();
     $normUser = normalizeLoginThrottleKey($username);
@@ -561,12 +594,22 @@ function checkBruteForceLockout($ip, $username) {
     // 5 wrong attempts in a row, without any authentication (the same risk
     // applies to a shared IP behind a campus NAT) — so a much higher threshold
     // is used (found in the 2026-08-21 audit).
-    if ($normUser === '') {
+    if ($normUser === '' || in_array(mb_strtolower($normUser, 'UTF-8'), LOGIN_FLOW_THROTTLE_KEYS, true)) {
         return false;
     }
-    $stmt = $db->prepare("SELECT COUNT(*) FROM sys_login_logs WHERE username = ? AND status = 'FAILED' AND created_at > DATE_SUB(NOW(), INTERVAL 15 MINUTE)");
-    $stmt->execute([$normUser]);
-    return $stmt->fetchColumn() >= 20;
+    $aliases = loginThrottleAliases($normUser);
+    $in = implode(',', array_fill(0, count($aliases), '?'));
+    $stmt = $db->prepare("SELECT COUNT(*) FROM sys_login_logs WHERE username IN ({$in}) AND status = 'FAILED' AND created_at > DATE_SUB(NOW(), INTERVAL 15 MINUTE)");
+    $stmt->execute($aliases);
+    if ($stmt->fetchColumn() < 20) {
+        return false;
+    }
+    // Failures from elsewhere do not lock the account out of a place it signed in from in the
+    // last 30 days (that address keeps its own limit of 5 above): an attacker can no longer keep
+    // a known user, an administrator included, out of the PBX indefinitely.
+    $stmt = $db->prepare("SELECT 1 FROM sys_login_logs WHERE ip_address = ? AND status = 'SUCCESS' AND username IN ({$in}) AND created_at > DATE_SUB(NOW(), INTERVAL 30 DAY) LIMIT 1");
+    $stmt->execute(array_merge([$ip], $aliases));
+    return $stmt->fetchColumn() === false;
 }
 
 function logLoginAttempt($ip, $username, $status) {
