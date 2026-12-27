@@ -392,4 +392,87 @@ final class SystemUpdateServiceTest extends TestCase
         // Refused replay falls back to cached verified stable catalog (1.0.0), never 2.0.0
         $this->assertSame('1.0.0', $afterReplay['cli-sample']['version']);
     }
+
+    public function testRebootPolicyValidationDetectionAndPrivDispatch(): void
+    {
+        $valid = SystemUpdateService::validateRebootPolicy([
+            'mode'         => 'once',
+            'time'         => '04:15',
+            'weekday'      => '3',
+            'calls_policy' => 'wait',
+        ]);
+        $this->assertSame([
+            'mode'         => 'once',
+            'hour'         => 4,
+            'minute'       => 15,
+            'weekday'      => 3,
+            'calls_policy' => 'wait',
+        ], $valid);
+
+        $base = SystemUpdateService::defaultRebootPolicy();
+        foreach ([
+            ['mode' => 'monthly'],
+            ['mode' => 'immediate'],
+            ['calls_policy' => 'force'],
+            ['hour' => '24'],
+            ['minute' => '60'],
+            ['weekday' => '7'],
+            ['time' => '25:00'],
+        ] as $override) {
+            $input = array_replace($base, $override);
+            if (isset($override['time'])) {
+                unset($input['hour'], $input['minute']);
+            }
+            $this->assertNull(SystemUpdateService::validateRebootPolicy($input), (string) json_encode($override));
+        }
+
+        // Reboot required file detection rejects missing and symlinks
+        $missing = $this->tmpDir . '/no-reboot';
+        $this->assertFalse(SystemUpdateService::rebootRequired($missing));
+        $realFlag = $this->tmpDir . '/reboot-required';
+        file_put_contents($realFlag, "*** System restart required ***\n");
+        $this->assertTrue(SystemUpdateService::rebootRequired($realFlag));
+        $symFlag = $this->tmpDir . '/reboot-symlink';
+        symlink($realFlag, $symFlag);
+        $this->assertFalse(SystemUpdateService::rebootRequired($symFlag));
+
+        // Package list sanitization and deduplication
+        $pkgsFile = $this->tmpDir . '/reboot-required.pkgs';
+        file_put_contents($pkgsFile, "linux-image-6.14.0-1-generic\nlibc6\nlibc6\n../evil pkg\n;id\nopenssl\n");
+        $this->assertSame(['linux-image-6.14.0-1-generic', 'libc6', 'openssl'], SystemUpdateService::rebootPackages($pkgsFile));
+
+        // Pre-boot stale reboot-status is ignored; post-boot status is returned
+        $stFile = $this->tmpDir . '/reboot-status.json';
+        $bootEpoch = 1765001000;
+        file_put_contents($stFile, json_encode(['state' => 'rebooting', 'step' => 'Old', 'updated_at' => date('c', $bootEpoch - 60)]));
+        $this->assertNull(SystemUpdateService::rebootStatus($stFile, $bootEpoch));
+        file_put_contents($stFile, json_encode(['state' => 'waiting', 'step' => 'Waiting', 'updated_at' => date('c', $bootEpoch + 60)]));
+        $this->assertSame('waiting', SystemUpdateService::rebootStatus($stFile, $bootEpoch)['state'] ?? null);
+
+        // saveRebootPolicy and rebootNow dispatch through PrivHelper
+        $calls = [];
+        PrivHelper::$fake = static function (array $args) use (&$calls): array {
+            $calls[] = $args;
+            return ['success' => true, 'output' => 'ok'];
+        };
+
+        $saveOk = SystemUpdateService::saveRebootPolicy([
+            'mode'         => 'daily',
+            'hour'         => '4',
+            'minute'       => '30',
+            'weekday'      => '0',
+            'calls_policy' => 'wait',
+        ]);
+        $this->assertTrue($saveOk['success']);
+        $this->assertSame(['update', 'reboot-policy', 'daily', '4', '30', '0', 'wait'], $calls[0]);
+
+        // rebootNow refuses when flag absent, dispatches when present
+        $noNeed = SystemUpdateService::rebootNow($missing);
+        $this->assertFalse($noNeed['success']);
+        $this->assertCount(1, $calls);
+
+        $goRes = SystemUpdateService::rebootNow($realFlag);
+        $this->assertTrue($goRes['success']);
+        $this->assertSame(['update', 'reboot'], $calls[1]);
+    }
 }

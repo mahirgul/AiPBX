@@ -381,6 +381,11 @@ class PrivilegeIsolationTest(unittest.TestCase):
         self.assertIn('/usr/local/sbin/aipbx-system-state update-policy', update_sh)
         self.assertIn('/usr/local/sbin/aipbx-system-state update-channel', update_sh)
         self.assertIn("'^(stable|next)$'", update_sh)
+        self.assertIn('/usr/local/sbin/aipbx-system-state reboot-policy', update_sh)
+        self.assertIn("'^(disabled|once|daily|weekly)$'", update_sh)
+        self.assertIn('[ -f /var/run/reboot-required ]', update_sh)
+        self.assertIn('/run/aipbx-backup.lock', update_sh)
+        self.assertIn('aipbx-reboot', update_sh)
         self.assertIn('/usr/local/sbin/aipbx-auto-update --run-now', update_sh)
 
         # aipbx-update enforces SSH signer verification on both release tags and nightly branch commits
