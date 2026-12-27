@@ -66,6 +66,10 @@ function destroySessionAndCookie(): void {
             'httponly' => (bool) $params['httponly'],
             'samesite' => (string) $params['samesite'],
         ]);
+        // The web chat's token cookie (ChatController) goes with the session.
+        if (isset($_COOKIE['chat_token'])) {
+            setcookie('chat_token', '', ['expires' => time() - 42000, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax', 'secure' => true]);
+        }
     }
     if (session_status() === PHP_SESSION_ACTIVE) {
         session_destroy();

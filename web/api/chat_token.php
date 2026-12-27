@@ -42,7 +42,7 @@ if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_ACTIVE) {
     session_write_close();
 }
 
-$token = MobileAuthService::generateToken($user, 86400);
+$token = MobileAuthService::generateChatToken($user, 86400); // web chat only, refused by the mobile API
 
 echo json_encode([
     'success' => true,
