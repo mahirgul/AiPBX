@@ -52,8 +52,9 @@ class AuditLogRepository extends BaseRepository
         }
         if ($searchQuery !== '') {
             $sql .= " AND (entity_label LIKE ? OR username LIKE ?)";
-            $params[] = "%$searchQuery%";
-            $params[] = "%$searchQuery%";
+            $like = '%' . addcslashes($searchQuery, '%_\\') . '%'; // % and _ are searched as typed
+            $params[] = $like;
+            $params[] = $like;
         }
 
         $sql .= " ORDER BY created_at DESC, id DESC LIMIT 500";
@@ -91,8 +92,9 @@ class AuditLogRepository extends BaseRepository
         }
         if ($searchQuery !== '') {
             $sql .= " AND (username LIKE ? OR ip_address LIKE ?)";
-            $params[] = "%$searchQuery%";
-            $params[] = "%$searchQuery%";
+            $like = '%' . addcslashes($searchQuery, '%_\\') . '%'; // % and _ are searched as typed
+            $params[] = $like;
+            $params[] = $like;
         }
 
         $sql .= " ORDER BY created_at DESC, id DESC LIMIT 500";
