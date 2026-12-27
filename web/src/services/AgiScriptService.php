@@ -19,6 +19,8 @@ final class AgiScriptService
     public const AGI_BIN = '/var/lib/asterisk/agi-bin';
     /** Saved versions kept per script. */
     public const KEEP_VERSIONS = 20;
+    /** The only account whose connections bin/agi_server.php serves: Asterisk's. */
+    public const PEER_USER = 'asterisk';
     private const NAME_RE = '/^[a-z0-9][a-z0-9_-]{0,63}$/';
     private const AGI_RESERVED_VARS = [
         'PERMISSION_GROUP_ID',
@@ -29,6 +31,67 @@ final class AgiScriptService
         'FAX_RX_EXTEN',
         'SAVED_DST',
     ];
+
+    /**
+     * The uid owning the client end of a loopback TCP connection, read from the kernel's socket
+     * table (/proc/net/tcp, /proc/net/tcp6): what SO_PEERCRED gives for a Unix socket. PHP
+     * has no getsockopt() for it on TCP. $peer and $local are stream_socket_get_name() of the
+     * accepted connection (true and false). Null when the connection is not found.
+     *
+     * @param list<string> $tables contents of the socket tables (for tests); empty = read /proc
+     */
+    public static function peerUid(string $peer, string $local, array $tables = []): ?int
+    {
+        $p = self::procAddress($peer);
+        $l = self::procAddress($local);
+        if ($p === null || $l === null) {
+            return null;
+        }
+        if ($tables === []) {
+            foreach (['/proc/net/tcp', '/proc/net/tcp6'] as $f) {
+                $t = @file_get_contents($f);
+                if (is_string($t)) {
+                    $tables[] = $t;
+                }
+            }
+        }
+        foreach ($tables as $table) {
+            foreach (explode("\n", $table) as $line) {
+                $f = preg_split('/\s+/', trim($line)) ?: [];
+                // sl local_address rem_address st tx:rx tr:when retrnsmt uid ...
+                if (count($f) >= 8 && strcasecmp($f[1], $p) === 0 && strcasecmp($f[2], $l) === 0 && ctype_digit($f[7])) {
+                    return (int) $f[7];
+                }
+            }
+        }
+        return null;
+    }
+
+    /** "127.0.0.1:4573" or "[::1]:4573" as the kernel prints it in /proc/net/tcp{,6}. */
+    private static function procAddress(string $name): ?string
+    {
+        if (!preg_match('/^\[?([0-9a-fA-F:.]+)\]?:(\d{1,5})$/D', $name, $m)) {
+            return null;
+        }
+        $bin = @inet_pton($m[1]);
+        if ($bin === false || (int) $m[2] > 65535) {
+            return null;
+        }
+        // Each 32-bit word in host byte order, as the kernel prints it ("%08X").
+        $hex = '';
+        foreach (str_split($bin, 4) as $word) {
+            $hex .= sprintf('%08X', unpack('L', $word)[1]);
+        }
+        return $hex . ':' . sprintf('%04X', (int) $m[2]);
+    }
+
+    /** Does this accepted connection come from Asterisk? Anything else is closed unserved. */
+    public static function peerIsAsterisk(string $peer, string $local): bool
+    {
+        $uid = self::peerUid($peer, $local);
+        $pw = function_exists('posix_getpwnam') ? posix_getpwnam(self::PEER_USER) : false;
+        return $uid !== null && is_array($pw) && $uid === (int) $pw['uid'];
+    }
 
     /**
      * Allowlist enforced by bin/agi_server.php on commands emitted by sandboxed
