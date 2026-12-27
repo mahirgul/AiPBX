@@ -10,7 +10,9 @@ if [[ -f "$INSTALL_DIR/chat/main.go" ]]; then
     # -buildvcs=false: when the install dir belongs to another user (dev
     # installs such as /home/pbx), git refuses the repo as "dubious ownership"
     # and VCS stamping would fail the whole build.
-    if build_out="$(CGO_ENABLED=0 go build -buildvcs=false -o aipbx-chat . 2>&1)"; then
+    # GOTOOLCHAIN=auto: build with at least the toolchain named in go.mod (security fixes the
+    # distribution's Go may lack), even where go.env says "local"; an explicit choice wins.
+    if build_out="$(GOTOOLCHAIN="${GOTOOLCHAIN:-auto}" CGO_ENABLED=0 go build -buildvcs=false -o aipbx-chat . 2>&1)"; then
         chat_built=true
     else
         chat_built=false
