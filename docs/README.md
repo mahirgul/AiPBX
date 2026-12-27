@@ -22,6 +22,7 @@ Administrator documentation for AiPBX on Ubuntu Server 26.04 LTS or later on amd
 | 🖥️ [Portal basics](portal.md) | Sidebar layout and appearance, customizable masonry card layouts (`Show card titles`), per-user `/my-phone?tab=appearance` & profile photo upload, logo subtitle tooltip, the *Apply* workflow, edit dialogs, ordering lists, copying records |
 | 🎨 [Theme & slot layout architecture](theme-and-slot-architecture.md) | 16-slot CMS shell, Classic/Minimal presets, monochrome icons, per-user `/my-phone?tab=appearance` overrides, profile photo upload, and `theme.json` export/import |
 | 💾 [Backups, recovery & rollback](backup-and-rollback.md) | Reproducible daily backups (`aipbx-backup`), disaster recovery restore commands, and zero-downtime automated upgrade rollback (`aipbx-update`) |
+| 🧪 [Testing preview features (`next` / Nightly)](testing-next.md) | Opt-in Nightly (`next`) update channel in the portal & CLI, preview community plugins (`catalog-next`), and returning to Stable |
 | 🔄 [High availability & standby](high-availability.md) | Managed Active/Standby (`aipbx-ha`) with forced-command SSH replication, fencing, watchdog & optional Keepalived VRRP VIP, plus Hypervisor HA and Warm-Standby |
 | 🛠️ [CLI & Server commands](cli.md) | Terminal utilities (`aipbx-update`, `aipbx-backup`, `aipbx-restore`, `aipbx-selftest`, `aipbx-ha`, `aipbx-codec-opus`, `aipbx-plugin-unit`, `aipbx-cert`, SSO recovery) |
 | 🏗️ [Architecture](../ARCHITECTURE.md) | Components, traffic flow, security model |
