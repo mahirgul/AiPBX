@@ -14,6 +14,11 @@ declare(strict_types=1);
  * service passes the bytes both ways until either side closes.
  *
  * Request: agi://127.0.0.1:4573/<name>[?ignored], arguments as usual.
+ *
+ * Only Asterisk may connect (AgiScriptService::peerIsAsterisk(), the connecting socket's owner
+ * as the kernel reports it): any other local process (a compromised www-data, a plugin) is
+ * closed before a child is forked, so it can neither start scripts with a forged caller ID or
+ * arguments nor take the 32 slots.
  */
 
 if (PHP_SAPI !== 'cli') {
@@ -349,6 +354,11 @@ while (true) {
         continue;
     }
     $reapChildren();
+    if (!AgiScriptService::peerIsAsterisk((string) stream_socket_get_name($conn, true), (string) stream_socket_get_name($conn, false))) {
+        agiLog('connection not from ' . AgiScriptService::PEER_USER . '; closed');
+        @fclose($conn);
+        continue;
+    }
     if (count($children) >= AGI_MAX_CHILDREN) {
         agiLog('concurrency limit reached (' . AGI_MAX_CHILDREN . '); rejecting connection');
         @fwrite($conn, "VERBOSE \"aipbx-agi: busy\" 1\n");
