@@ -64,6 +64,7 @@ if (!isset($phonesTabs[$activePhonesTab])) {
                 <a href="/phone-regions" class="btn btn-secondary btn-sm" title="<?php echo t('phones.region_title'); ?>"><i class="fas fa-map-marker-alt"></i> <?php echo t('phones.region_title'); ?></a>
                 <button type="button" class="btn btn-secondary btn-sm" onclick="UIHelper.openOverlayModal('modelSettingsModal'); phonesShowModelSettings();" title="<?php echo t('phones.extra_title'); ?>"><i class="fas fa-cogs"></i> <?php echo t('phones.extra_title'); ?></button>
                 <button type="button" class="btn btn-secondary btn-sm" onclick="UIHelper.openOverlayModal('phoneLocalesModal')" data-tip="<?php echo h(t('phones.locales_title')); ?>" aria-label="<?php echo h(t('phones.locales_title')); ?>"><i class="fas fa-language"></i> <?php echo t('phones.locales_title'); ?></button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="UIHelper.openOverlayModal('phoneWallpaperModal')" data-tip="<?php echo h(t('phones.wallpaper_title')); ?>" aria-label="<?php echo h(t('phones.wallpaper_title')); ?>"><i class="fas fa-image"></i> <?php echo t('phones.wallpaper_title'); ?></button>
                 <button type="button" class="btn btn-secondary btn-sm" onclick="UIHelper.openOverlayModal('phoneImportModal')" title="<?php echo t('phones.import_title'); ?>"><i class="fas fa-file-csv"></i> <?php echo t('phones.import_title'); ?></button>
                 <button type="button" class="btn btn-primary btn-sm" onclick="openCreatePhoneModal()" title="<?php echo t('phones.add'); ?>"><i class="fas fa-plus-circle"></i> <?php echo t('phones.add'); ?></button>
             <?php endif; ?>
@@ -462,6 +463,40 @@ $configuredModels = PhoneDiscoveryService::parseModels($discovery['provision_dis
         </div>
     </div>
 </div>
+
+<?php if ($canEdit): ?>
+<div class="modal-overlay" id="phoneWallpaperModal">
+    <div class="modal-card u-maxw-560">
+        <div class="modal-header">
+            <h3 class="u-title"><i class="fas fa-image u-primary"></i> <?php echo t('phones.wallpaper_title'); ?><?php echo uiHint(t('phones.wallpaper_help')); ?></h3>
+            <button type="button" class="btn btn-icon btn-secondary u-btn-pad" onclick="UIHelper.closeOverlayModal('phoneWallpaperModal')" data-tip="<?php echo h(t('common.close')); ?>" aria-label="<?php echo h(t('common.close')); ?>"><i class="fas fa-times"></i></button>
+        </div>
+        <div class="modal-body">
+            <?php if (($wallpaper ?? '') === ''): ?>
+                <p class="text-muted u-fs-12"><i class="fas fa-info-circle"></i> <?php echo h(t('phones.wallpaper_none')); ?></p>
+            <?php else: ?>
+                <p><img src="/phones?wallpaper=preview&amp;v=<?php echo h($wallpaper); ?>" alt="<?php echo h(t('phones.wallpaper_preview')); ?>" width="400" height="240" class="u-maxw-560"></p>
+                <?php if (hasModulePermission('phones', 'delete')): ?>
+                <form method="POST" class="u-mb-12">
+                    <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
+                    <button type="submit" name="remove_wallpaper" value="1" class="btn btn-danger btn-sm"><i class="fas fa-trash-alt"></i> <?php echo h(t('phones.wallpaper_remove')); ?></button>
+                </form>
+                <?php endif; ?>
+            <?php endif; ?>
+            <form method="POST" enctype="multipart/form-data">
+                <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
+                <input type="hidden" name="upload_wallpaper" value="1">
+                <div class="form-group">
+                    <label class="form-label"><?php echo h(sprintf(t('phones.wallpaper_file'), $uploadLimit)); ?></label>
+                    <input type="file" name="wallpaper" accept=".jpg,.jpeg,.png,image/jpeg,image/png" class="form-control" required>
+                    <div class="text-muted u-fs-11"><?php echo h(t('phones.wallpaper_help')); ?></div>
+                </div>
+                <?php echo uiModalFooter("UIHelper.closeOverlayModal('phoneWallpaperModal')", t('phones.wallpaper_upload'), '', 'fa-upload'); ?>
+            </form>
+        </div>
+    </div>
+</div>
+<?php endif; ?>
 
 <div class="modal-overlay" id="phoneImportModal">
     <div class="modal-card u-maxw-560">

@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/CiscoFlatProfileTemplate.php';
+require_once __DIR__ . '/CiscoMppWallpaper.php';
 require_once __DIR__ . '/CiscoMppLocales.php';
 
 /**
@@ -87,11 +88,15 @@ final class CiscoMppTemplate extends CiscoFlatProfileTemplate
         return true;
     }
 
-    /** Cisco's language files (dictionaries and fonts) from the Locales folder: no secrets. */
+    /** Cisco's language files (dictionaries and fonts) from the Locales folder, and the wallpaper: no secrets. */
     public function publicFile(string $file): ?array
     {
         $path = CiscoMppLocales::servablePath($file);
-        return $path === null ? null : ['path' => $path, 'type' => CiscoMppLocales::contentType($file)];
+        if ($path !== null) {
+            return ['path' => $path, 'type' => CiscoMppLocales::contentType($file)];
+        }
+        $path = CiscoMppWallpaper::servablePath($file);
+        return $path === null ? null : ['path' => $path, 'type' => 'image/jpeg'];
     }
 
     /**
@@ -183,6 +188,10 @@ final class CiscoMppTemplate extends CiscoFlatProfileTemplate
 
         $p += self::time($ctx, $notes);
         $p += self::language($ctx, $notes);
+        // Colour 8800 models: the wallpaper of the Phones page, or the phone's default.
+        foreach (CiscoMppWallpaper::settingsFor((string) $ctx['model'], (string) ($ctx['provision_base'] ?? '')) as $name => $value) {
+            $p[$name] = self::xml($value, 255);
+        }
         $p += self::tones((string) ($ctx['timezone'] ?? ''));
 
         if ((string) ($ctx['syslog'] ?? '') !== '') {
