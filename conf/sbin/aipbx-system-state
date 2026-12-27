@@ -265,6 +265,7 @@ def backup_due(now, root=ROOT, previous_minute=None):
 
 
 UPDATE_POLICY = 'update-policy.json'
+UPDATE_CHANNEL = 'update-channel'
 DEFAULT_UPDATE_POLICY = {
     'frequency': 'disabled',
     'hour': 3,
@@ -305,6 +306,20 @@ def save_update_policy(policy, gid, root=ROOT):
     with (root / 'private' / 'update-policy.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         atomic(path, json.dumps(policy).encode(), gid)
+
+
+def update_channel(value):
+    if value not in ('stable', 'next'):
+        raise ValueError('invalid update channel')
+    return value
+
+
+def save_update_channel(channel, gid, root=ROOT):
+    channel = update_channel(channel)
+    path = root / UPDATE_CHANNEL
+    with (root / 'private' / 'update-channel.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        atomic(path, f"{channel}\n".encode(), gid)
 
 
 def update_due(now, root=ROOT, previous_minute=None):
@@ -444,6 +459,10 @@ def main():
         policy = update_policy(args[1:])
         prepare()
         save_update_policy(policy, grp.getgrnam('www-data').gr_gid)
+    elif len(args) == 2 and args[0] == 'update-channel':
+        channel = update_channel(args[1])
+        prepare()
+        save_update_channel(channel, grp.getgrnam('www-data').gr_gid)
     elif args == ['update-due']:
         now = int(time.time()) // 60 * 60
         due = update_due(datetime.fromtimestamp(now), previous_minute=datetime.fromtimestamp(now - 60))

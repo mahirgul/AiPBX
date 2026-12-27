@@ -182,13 +182,16 @@ sudo aipbx-backup-storage extract-recordings SNAPSHOT_ID /root/recovered-aipbx-r
 Update from **System → System Update** or on the server:
 
 ```
-sudo aipbx-update                 # the latest release (asks first)
-sudo aipbx-update --to v1.72.2    # a given release
-sudo aipbx-update --check         # is a newer release out?
+sudo aipbx-update                 # the latest release on the active channel (asks first)
+sudo aipbx-update --channel next  # preview build from the nightly next branch
+sudo aipbx-update --to v1.72.2    # a given release tag
+sudo aipbx-update --check         # is a newer release/build out?
 sudo aipbx-update --yes           # no question (automation); add one of the two below
 sudo aipbx-update --wait-calls    # if Asterisk must restart: wait until the calls end
 sudo aipbx-update --allow-calls   # if Asterisk must restart: end the calls
 ```
+
+**Release channels.** By default AiPBX tracks **Stable** (`vX.Y.Z` release tags). To test upcoming features early — or pull nightly updates automatically — switch **Release channel** to **Nightly (`next` branch)** under **System → System Update** (also applies to **Scheduled Automatic Updates** and the signed `catalog-next` community plugin feed). See [Testing Preview Features (`next` / Nightly)](testing-next.md).
 
 **Calls.** Asterisk restarts only when the release needs it (the release notes say so); otherwise it
 is reloaded and calls stay up. When a restart is needed, you choose: wait for the calls to end or end

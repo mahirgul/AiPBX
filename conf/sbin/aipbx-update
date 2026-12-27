@@ -1,9 +1,11 @@
 #!/bin/bash
-# aipbx-update — updates AiPBX to a published release (git tag vX.Y.Z).
+# aipbx-update — updates AiPBX to a published release (stable) or nightly build (next).
 #
-#   aipbx-update --check              is a newer release available? (writes a status file for the portal)
-#   aipbx-update                      update to the latest release (asks for confirmation)
-#   aipbx-update --to v2.1.0          update to a specific release
+#   aipbx-update --check              is a newer release/build available? (writes a status file for the portal)
+#   aipbx-update                      update on the active channel (asks for confirmation)
+#   aipbx-update --channel next       update (or --check) against the nightly next branch
+#   aipbx-update --channel stable     update (or --check) against official vX.Y.Z release tags
+#   aipbx-update --to v2.1.0          update to a specific release tag
 #   aipbx-update --yes                no confirmation (portal / automation)
 #   aipbx-update --allow-calls        when a restart is needed: end the calls in progress
 #   aipbx-update --wait-calls         when a restart is needed: wait until the calls have ended
@@ -40,21 +42,25 @@ INSTALL_DIR="${AIPBX_INSTALL_DIR:-/opt/aipbx}"
 STATE_DIR=/var/lib/aipbx-system
 STATUS_FILE="$STATE_DIR/update-status.json"   # read by the portal (www-data)
 CHECK_FILE="$STATE_DIR/update-check.json"     # read by the portal (www-data)
+CHANNEL_FILE="$STATE_DIR/update-channel"      # read by the portal (www-data): stable | next
 LOG_FILE=/var/log/aipbx/update.log
 BACKUP_ROOT=/var/backups/aipbx
 KEEP_BACKUPS=5
 
-MODE=update; TARGET=""; ASSUME_YES=false; ALLOW_CALLS=false; WAIT_CALLS=false
+MODE=update; TARGET=""; CHANNEL_OVERRIDE=""; ASSUME_YES=false; ALLOW_CALLS=false; WAIT_CALLS=false
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --check) MODE=check ;;
+        --channel)
+            [[ $# -ge 2 && ( "${2:-}" == stable || "${2:-}" == next ) ]] || { echo "--channel requires stable or next" >&2; exit 64; }
+            CHANNEL_OVERRIDE="$2"; shift ;;
         --to)
             [[ $# -ge 2 && -n "${2:-}" && "${2:-}" != -* ]] || { echo "--to requires a release tag" >&2; exit 64; }
             TARGET="$2"; shift ;;
         --yes|-y) ASSUME_YES=true ;;
         --allow-calls) ALLOW_CALLS=true ;;
         --wait-calls) WAIT_CALLS=true ;;
-        -h|--help) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "Unknown argument: $1 (--help)" >&2; exit 64 ;;
     esac
     shift
@@ -124,6 +130,24 @@ ver_lt() { [[ "$(ver_of "$1")" != "$(ver_of "$2")" && "$(printf '%s\n%s\n' "$(ve
 
 CURRENT="v$(tr -d '[:space:]' < "$INSTALL_DIR/VERSION" 2>/dev/null || echo 0.0.0)"
 CURRENT_COMMIT="$(git_in rev-parse HEAD)"
+CURRENT_SHORT="${CURRENT_COMMIT:0:8}"
+
+read_channel() {
+    local ch=""
+    if [[ -n "$TARGET" ]]; then
+        echo stable
+        return
+    fi
+    if [[ -n "$CHANNEL_OVERRIDE" ]]; then
+        echo "$CHANNEL_OVERRIDE"
+        return
+    fi
+    if [[ -f "$CHANNEL_FILE" && ! -L "$CHANNEL_FILE" ]]; then
+        ch="$(tr -d '[:space:]' < "$CHANNEL_FILE" 2>/dev/null || true)"
+    fi
+    [[ "$ch" == next ]] && echo next || echo stable
+}
+CHANNEL="$(read_channel)"
 
 # ---------------------------------------------------------------- fetch releases
 # --prune-tags: a release tag deleted on GitHub (e.g. when versioning was reset
@@ -131,12 +155,29 @@ CURRENT_COMMIT="$(git_in rev-parse HEAD)"
 # "update" and would have moved the installation back to old code.
 if ! git_in fetch --quiet --no-recurse-submodules --tags --force --prune --prune-tags origin 2>>"$LOG_FILE"; then
     log "ERROR: could not reach GitHub (git fetch)"
-    [[ "$MODE" == check ]] && printf '{"ok":false,"error":"GitHub unreachable","current":%s,"checked_at":%s}\n' \
-        "$(json_str "$CURRENT")" "$(json_str "$(date -Iseconds)")" | write_check_file
+    [[ "$MODE" == check ]] && printf '{"ok":false,"error":"GitHub unreachable","channel":%s,"current":%s,"current_commit":%s,"checked_at":%s}\n' \
+        "$(json_str "$CHANNEL")" "$(json_str "$CURRENT")" "$(json_str "$CURRENT_SHORT")" "$(json_str "$(date -Iseconds)")" | write_check_file
     exit 2
+fi
+if [[ "$CHANNEL" == next ]]; then
+    if ! git_in fetch --quiet --no-recurse-submodules --force origin '+refs/heads/next:refs/remotes/origin/next' 2>>"$LOG_FILE"; then
+        log "ERROR: could not fetch nightly next branch from GitHub"
+        [[ "$MODE" == check ]] && printf '{"ok":false,"error":"Nightly branch unreachable","channel":"next","current":%s,"current_commit":%s,"checked_at":%s}\n' \
+            "$(json_str "$CURRENT")" "$(json_str "$CURRENT_SHORT")" "$(json_str "$(date -Iseconds)")" | write_check_file
+        exit 2
+    fi
 fi
 release_tags() {
     git_in tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/'
+}
+check_signers_file() {
+    local release_signers=/etc/aipbx-release-signers
+    [[ -e "$release_signers" || -L "$release_signers" ]] || return 1
+    if [[ -z "$(find "$release_signers" -maxdepth 0 -type f -uid 0 ! -perm /022 -print -quit)" ]]; then
+        printf '%s: expected a root-owned regular file writable only by root\n' "$release_signers" >&2
+        return 2
+    fi
+    return 0
 }
 release_commit() {
     [[ "$1" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
@@ -144,11 +185,11 @@ release_commit() {
     tag_object="$(git_in rev-parse --verify "$tag_ref")" || return 1
     # Operators can require release signatures using an independently provisioned SSH trust file.
     local release_signers=/etc/aipbx-release-signers
-    if [[ -e "$release_signers" || -L "$release_signers" ]]; then
-        if [[ -z "$(find "$release_signers" -maxdepth 0 -type f -uid 0 ! -perm /022 -print -quit)" ]]; then
-            printf '%s: expected a root-owned regular file writable only by root\n' "$release_signers" >&2
-            return 1
-        fi
+    check_signers_file
+    local sig_rc=$?
+    if [[ $sig_rc -eq 2 ]]; then
+        return 1
+    elif [[ $sig_rc -eq 0 ]]; then
         git_in -c gpg.format=ssh -c gpg.ssh.allowedSignersFile="$release_signers" verify-tag "$tag_object" >&2 || return 1
         local tag_header tag_type="" tag_name="" line
         tag_header="$(git_in cat-file tag "$tag_object")" || return 1
@@ -166,6 +207,19 @@ release_commit() {
     fi
     git_in rev-parse --verify "${tag_object}^{commit}"
 }
+next_commit() {
+    local commit
+    commit="$(git_in rev-parse --verify 'refs/remotes/origin/next^{commit}')" || return 1
+    local release_signers=/etc/aipbx-release-signers
+    check_signers_file
+    local sig_rc=$?
+    if [[ $sig_rc -eq 2 ]]; then
+        return 1
+    elif [[ $sig_rc -eq 0 ]]; then
+        git_in -c gpg.format=ssh -c gpg.ssh.allowedSignersFile="$release_signers" verify-commit "$commit" >&2 || return 1
+    fi
+    printf '%s\n' "$commit"
+}
 mapfile -t RELEASE_TAGS < <(release_tags)
 LATEST="${RELEASE_TAGS[0]:-}"
 
@@ -178,45 +232,77 @@ restart_needed() {
 }
 
 if [[ "$MODE" == check ]]; then
-    available=false; notes=""
-    if [[ -n "$LATEST" ]] && ver_lt "$CURRENT" "$LATEST"; then
-        available=true
-        # Notes of every release newer than the installed one (tag messages).
-        for t in "${RELEASE_TAGS[@]}"; do
-            ver_lt "$CURRENT" "$t" || continue
-            notes+="## ${t}"$'\n'"$(git_in tag -l --format='%(contents)' "$t")"$'\n\n'
-        done
-    fi
-    restart=true; restart_reason=""
-    if [[ "$available" == true ]]; then
-        if latest_commit="$(release_commit "$LATEST" 2>>"$LOG_FILE")"; then
-            r="$(restart_needed "$latest_commit")"
-        else
-            r="yes: release commit unavailable"
+    available=false; notes=""; restart=true; restart_reason=""; latest_display="${LATEST:-}"; latest_commit=""
+    if [[ "$CHANNEL" == next ]]; then
+        if ! latest_commit="$(next_commit 2>>"$LOG_FILE")"; then
+            log "ERROR: nightly next branch unavailable or commit signature verification failed"
+            printf '{"ok":false,"error":"Nightly branch unavailable or signature verification failed","channel":"next","current":%s,"current_commit":%s,"checked_at":%s}\n' \
+                "$(json_str "$CURRENT")" "$(json_str "$CURRENT_SHORT")" "$(json_str "$(date -Iseconds)")" | write_check_file
+            exit 2
         fi
-        [[ "$r" == no ]] && restart=false || restart_reason="${r#yes: }"
+        latest_short="${latest_commit:0:8}"
+        latest_display="next@${latest_short}"
+        if [[ "$CURRENT_COMMIT" != "$latest_commit" ]] && ! git_in merge-base --is-ancestor "$latest_commit" "$CURRENT_COMMIT" 2>/dev/null; then
+            available=true
+            commit_log="$(git_in log --no-merges --pretty=format:'- %h %s (%cs)' "${CURRENT_COMMIT}..${latest_commit}" -n 30 2>/dev/null || true)"
+            if [[ -z "$commit_log" ]]; then
+                commit_log="$(git_in log --no-merges --pretty=format:'- %h %s (%cs)' "$latest_commit" -n 20 2>/dev/null || true)"
+            fi
+            notes="## Nightly (next @ ${latest_short})"$'\n'"${commit_log}"$'\n'
+            r="$(restart_needed "$latest_commit")"
+            [[ "$r" == no ]] && restart=false || restart_reason="${r#yes: }"
+        fi
+    else
+        if [[ -n "$LATEST" ]] && ver_lt "$CURRENT" "$LATEST"; then
+            available=true
+            # Notes of every release newer than the installed one (tag messages).
+            for t in "${RELEASE_TAGS[@]}"; do
+                ver_lt "$CURRENT" "$t" || continue
+                notes+="## ${t}"$'\n'"$(git_in tag -l --format='%(contents)' "$t")"$'\n\n'
+            done
+        fi
+        if [[ "$available" == true ]]; then
+            if latest_commit="$(release_commit "$LATEST" 2>>"$LOG_FILE")"; then
+                r="$(restart_needed "$latest_commit")"
+            else
+                r="yes: release commit unavailable"
+            fi
+            [[ "$r" == no ]] && restart=false || restart_reason="${r#yes: }"
+        fi
     fi
-    printf '{"ok":true,"current":%s,"latest":%s,"available":%s,"restart":%s,"restart_reason":%s,"notes":%s,"checked_at":%s}\n' \
-        "$(json_str "$CURRENT")" "$(json_str "${LATEST:-}")" "$available" "$restart" "$(json_str "$restart_reason")" \
-        "$(json_str "$notes")" "$(json_str "$(date -Iseconds)")" | write_check_file
-    echo "Installed: $CURRENT   Latest: ${LATEST:-none}   $([[ $available == true ]] && echo 'UPDATE AVAILABLE' || echo 'up to date')"
+    printf '{"ok":true,"channel":%s,"current":%s,"current_commit":%s,"latest":%s,"latest_commit":%s,"available":%s,"restart":%s,"restart_reason":%s,"notes":%s,"checked_at":%s}\n' \
+        "$(json_str "$CHANNEL")" "$(json_str "$CURRENT")" "$(json_str "$CURRENT_SHORT")" \
+        "$(json_str "$latest_display")" "$(json_str "${latest_commit:0:8}")" "$available" "$restart" \
+        "$(json_str "$restart_reason")" "$(json_str "$notes")" "$(json_str "$(date -Iseconds)")" | write_check_file
+    echo "Channel: $CHANNEL   Installed: $CURRENT ($CURRENT_SHORT)   Latest: ${latest_display:-none}   $([[ $available == true ]] && echo 'UPDATE AVAILABLE' || echo 'up to date')"
     exit 0
 fi
 
 # ------------------------------------------------------------------ target release
-[[ -n "$TARGET" ]] || TARGET="$LATEST"
-[[ "$TARGET" == v* ]] || TARGET="v$TARGET"
-if ! TARGET_COMMIT="$(release_commit "$TARGET" 2>>"$LOG_FILE")"; then
-    echo "Release unavailable or signature verification failed: ${TARGET:-(no tags)}" >&2; exit 1
-fi
-if ! ver_lt "$CURRENT" "$TARGET"; then
-    echo "Installed version ($CURRENT) is already $TARGET or newer."; exit 0
+FINAL_TARGET=""
+FINAL_CHANNEL=""
+if [[ "$CHANNEL" == next ]]; then
+    if ! TARGET_COMMIT="$(next_commit 2>>"$LOG_FILE")"; then
+        echo "Nightly next branch unavailable or commit signature verification failed." >&2; exit 1
+    fi
+    TARGET="next@${TARGET_COMMIT:0:8}"
+    if [[ "$CURRENT_COMMIT" == "$TARGET_COMMIT" ]] || git_in merge-base --is-ancestor "$TARGET_COMMIT" "$CURRENT_COMMIT" 2>/dev/null; then
+        echo "Installed version ($CURRENT @ $CURRENT_SHORT) is already up to date with $TARGET."; exit 0
+    fi
+else
+    [[ -n "$TARGET" ]] || TARGET="$LATEST"
+    [[ "$TARGET" == v* ]] || TARGET="v$TARGET"
+    if ! TARGET_COMMIT="$(release_commit "$TARGET" 2>>"$LOG_FILE")"; then
+        echo "Release unavailable or signature verification failed: ${TARGET:-(no tags)}" >&2; exit 1
+    fi
+    if ! ver_lt "$CURRENT" "$TARGET"; then
+        echo "Installed version ($CURRENT) is already $TARGET or newer."; exit 0
+    fi
 fi
 
 # Bridge release: a release with an UPGRADE_FROM file applies only to that
 # version or newer (install.sh --upgrade refuses older ones). An older
 # installation goes to the bridge release first, then on to the target.
-FINAL_TARGET=""
 need_from="$(git_in show "$TARGET_COMMIT:UPGRADE_FROM" 2>/dev/null | tr -d '[:space:]')"
 if [[ -n "$need_from" && ! "$need_from" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     echo "$TARGET has an invalid UPGRADE_FROM version." >&2; exit 1
@@ -226,7 +312,11 @@ if [[ -n "$need_from" ]] && ver_lt "$CURRENT" "v$need_from"; then
         echo "$TARGET needs AiPBX $need_from first, but release v$need_from was unavailable or its signature could not be verified." >&2; exit 1
     fi
     log "$TARGET needs $need_from or newer: updating to the bridge release v$need_from first"
-    FINAL_TARGET="$TARGET"
+    if [[ "$CHANNEL" == next ]]; then
+        FINAL_CHANNEL="next"
+    else
+        FINAL_TARGET="$TARGET"
+    fi
     TARGET="v$need_from"
 fi
 
@@ -545,9 +635,14 @@ echo "AiPBX updated to $TARGET. Backup: $BACKUP_DIR"
 
 # Continue from the bridge release to the requested one with the bridge's own
 # (just installed) updater.
-if [[ -n "$FINAL_TARGET" ]]; then
-    log "Bridge release $TARGET installed, continuing to $FINAL_TARGET"
-    next=(--to "$FINAL_TARGET" --yes)
+if [[ -n "$FINAL_TARGET" || -n "$FINAL_CHANNEL" ]]; then
+    if [[ -n "$FINAL_CHANNEL" ]]; then
+        log "Bridge release $TARGET installed, continuing on channel $FINAL_CHANNEL"
+        next=(--channel "$FINAL_CHANNEL" --yes)
+    else
+        log "Bridge release $TARGET installed, continuing to $FINAL_TARGET"
+        next=(--to "$FINAL_TARGET" --yes)
+    fi
     [[ "$ALLOW_CALLS" == true ]] && next+=(--allow-calls)
     [[ "$WAIT_CALLS" == true && "$ALLOW_CALLS" != true ]] && next+=(--wait-calls)
     rm -f "${AIPBX_UPDATE_REEXEC:-}"

@@ -17,6 +17,20 @@ function suRender(d) {
     const ck = d.check || {};
     document.getElementById('su-current').textContent = 'v' + d.current;
     document.getElementById('su-latest').textContent = ck.latest || '—';
+    const ch = d.channel === 'next' ? 'next' : 'stable';
+    window.SYSTEM_UPDATE_PAGE.channel = ch;
+    const chSel = document.getElementById('su-channel');
+    const autoChSel = document.getElementById('su-auto-channel');
+    if (chSel) chSel.value = ch;
+    if (autoChSel) autoChSel.value = ch;
+    const chBadge = document.getElementById('su-channel-badge');
+    if (chBadge) chBadge.hidden = ch !== 'next';
+    const curCommitEl = document.getElementById('su-current-commit');
+    if (curCommitEl) {
+        const showCommit = ch === 'next' && ck.current_commit;
+        curCommitEl.hidden = !showCommit;
+        curCommitEl.textContent = showCommit ? ('next@' + ck.current_commit) : '';
+    }
     const stateEl = document.getElementById('su-state');
     if (st.state) {
         const color = { running: 'var(--info, #0ea5e9)', done: 'var(--success)', failed: 'var(--danger)', rolled_back: 'var(--warning)' }[st.state] || 'inherit';
@@ -31,6 +45,8 @@ function suRender(d) {
     const anyRunning = running || aptRunning || autoRunning;
     document.getElementById('su-start-btn').disabled = anyRunning || !ck.available;
     document.getElementById('su-check-btn').disabled = anyRunning;
+    if (chSel) chSel.disabled = anyRunning;
+    if (autoChSel) autoChSel.disabled = anyRunning;
     const aptBtn = document.getElementById('su-apt-btn');
     if (aptBtn) aptBtn.disabled = anyRunning;
     const autoRunBtn = document.getElementById('su-auto-run-btn');
@@ -48,9 +64,10 @@ function suRender(d) {
     const waiting = document.getElementById('su-waiting');
     if (waiting) waiting.style.display = running && st.waiting_calls > 0 ? '' : 'none';
     window.SYSTEM_UPDATE_PAGE.restart = restart;
-    if (ck.notes) {
-        document.getElementById('su-notes').textContent = ck.notes;
-        document.getElementById('su-notes-box').style.display = ck.available ? '' : 'none';
+    const notesBox = document.getElementById('su-notes-box');
+    if (notesBox) {
+        document.getElementById('su-notes').textContent = ck.notes || '';
+        notesBox.style.display = (ck.available && ck.notes) ? '' : 'none';
     }
     if (d.log) {
         const logEl = document.getElementById('su-log');
@@ -105,6 +122,43 @@ function suRefresh() {
 }
 function suPoll() { if (!suPollTimer) suPollTimer = setInterval(suRefresh, 3000); }
 function suStopPoll() { if (suPollTimer) { clearInterval(suPollTimer); suPollTimer = null; } }
+
+function suSetChannel(newChannel) {
+    const prev = window.SYSTEM_UPDATE_PAGE.channel || 'stable';
+    const chSel = document.getElementById('su-channel');
+    const autoChSel = document.getElementById('su-auto-channel');
+    if (newChannel === prev) return;
+    if (newChannel === 'next' && !confirm(SU_TEXT.channel_confirm_next)) {
+        if (chSel) chSel.value = prev;
+        if (autoChSel) autoChSel.value = prev;
+        return;
+    }
+    const checkBtn = document.getElementById('su-check-btn');
+    const startBtn = document.getElementById('su-start-btn');
+    if (chSel) chSel.disabled = true;
+    if (autoChSel) autoChSel.disabled = true;
+    if (checkBtn) checkBtn.disabled = true;
+    if (startBtn) startBtn.disabled = true;
+    suPost('set_channel', { channel: newChannel }).then(res => {
+        if (!res.success) {
+            if (chSel) chSel.value = prev;
+            if (autoChSel) autoChSel.value = prev;
+            suToast(res.error || SU_TEXT.channel_invalid, 'error');
+            return;
+        }
+        window.SYSTEM_UPDATE_PAGE.channel = res.channel || newChannel;
+        suToast(res.check_warning ? (res.message + ' (' + res.check_warning + ')') : (res.message || SU_TEXT.channel_saved), res.check_warning ? 'warning' : 'success');
+        suRefresh();
+    }).catch(() => {
+        if (chSel) chSel.value = prev;
+        if (autoChSel) autoChSel.value = prev;
+        suToast(SU_TEXT.unreachable, 'error');
+    }).finally(() => {
+        if (chSel) chSel.disabled = false;
+        if (autoChSel) autoChSel.disabled = false;
+        if (checkBtn) checkBtn.disabled = false;
+    });
+}
 
 function suCheck() {
     const btn = document.getElementById('su-check-btn');
@@ -169,6 +223,15 @@ function suAptUpgrade() {
             if (md) md.hidden = event.target.value !== 'monthly';
         });
     }
+
+    ['su-channel', 'su-auto-channel'].forEach(function (id) {
+        const el = document.getElementById(id);
+        if (el) {
+            el.addEventListener('change', function (event) {
+                suSetChannel(event.target.value);
+            });
+        }
+    });
 
     const policyForm = document.getElementById('su-policy-form');
     if (policyForm) {

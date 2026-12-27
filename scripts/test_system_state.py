@@ -354,5 +354,19 @@ class SystemStateTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 state.update_policy(invalid)
 
+    def test_update_channel_validates_and_persists_atomically(self):
+        self.prepare()
+        state.save_update_channel('next', os.getgid(), self.root)
+        path = self.root / state.UPDATE_CHANNEL
+        self.assertEqual('next\n', path.read_text())
+        self.assertEqual(0o640, path.stat().st_mode & 0o777)
+
+        state.save_update_channel('stable', os.getgid(), self.root)
+        self.assertEqual('stable\n', path.read_text())
+
+        for bad in ('', 'main', 'nightly', '../next', 'next;id', 'STABLE'):
+            with self.assertRaises(ValueError):
+                state.update_channel(bad)
+
 
 if __name__ == '__main__': unittest.main()

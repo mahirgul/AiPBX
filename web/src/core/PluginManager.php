@@ -610,9 +610,26 @@ final class PluginManager
     // merely from whoever could replace a file on the release.
 
     public const CATALOG_BASE = 'https://github.com/mahirgul/aipbx-plugins/releases/download/catalog/';
+    public const CATALOG_NEXT_BASE = 'https://github.com/mahirgul/aipbx-plugins/releases/download/catalog-next/';
 
     /** Ed25519 public key of the catalog (base64); tests replace it. */
     public static string $catalogKey = 'zHUKaO/y9dxwJhPqfYOXA+S0Apw4Fu4oUPN5Jpyd6Bc=';
+
+    /** Optional test override for active catalog channel ('stable' | 'next'). */
+    public static ?string $catalogChannelOverride = null;
+
+    public static function catalogChannel(): string
+    {
+        if (self::$catalogChannelOverride === 'next' || self::$catalogChannelOverride === 'stable') {
+            return self::$catalogChannelOverride;
+        }
+        return PluginCatalogClient::readUpdateChannel();
+    }
+
+    public static function catalogBase(): string
+    {
+        return self::catalogChannel() === 'next' ? self::CATALOG_NEXT_BASE : self::CATALOG_BASE;
+    }
 
     public static function communityCatalogOn(): bool
     {
@@ -628,12 +645,17 @@ final class PluginManager
         if (!self::communityCatalogOn()) {
             return [];
         }
+        $channel = self::catalogChannel();
+        $isNext = $channel === 'next';
         return PluginCatalogClient::fetchCatalog(
-            self::CATALOG_BASE,
+            $isNext ? self::CATALOG_NEXT_BASE : self::CATALOG_BASE,
             self::$catalogKey,
             self::customDir(),
             $refresh,
-            self::$fetch
+            self::$fetch,
+            $isNext ? '.catalog-next.json' : '.catalog.json',
+            $isNext ? 'plugins_catalog_next_min_generated' : 'plugins_catalog_min_generated',
+            $channel
         );
     }
 
@@ -643,6 +665,7 @@ final class PluginManager
         return PBXHelper::handleAction($csrfToken, static function () use ($on): string {
             setSystemSetting('plugins_community_catalog', $on ? '1' : '0');
             @unlink(self::customDir() . '/.catalog.json');
+            @unlink(self::customDir() . '/.catalog-next.json');
             writeAuditLog('plugins', 'plugin', 'catalog', 'Community plugin catalog ' . ($on ? 'on' : 'off'), 'update', $_SESSION['user_id'] ?? null);
             return $on ? t('plugins.catalog_on') : t('plugins.catalog_off');
         });
@@ -687,7 +710,7 @@ final class PluginManager
     {
         $expectedAsset = $slug . '-' . $entry['sha256'] . '.zip';
         $asset = ($entry['asset'] ?? null) === $expectedAsset ? $expectedAsset : $slug . '.zip';
-        $data = self::download(self::CATALOG_BASE . rawurlencode($asset), self::MAX_ZIP_BYTES);
+        $data = self::download(self::catalogBase() . rawurlencode($asset), self::MAX_ZIP_BYTES);
         if ($data === null || !hash_equals((string) $entry['sha256'], hash('sha256', $data))) {
             throw new \Exception(t('plugins.err_catalog_download'));
         }

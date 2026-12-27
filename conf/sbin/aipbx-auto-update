@@ -158,14 +158,17 @@ if [[ "$UPD_AIPBX" == 1 ]]; then
     write_status running "Checking for AiPBX updates"
     log "[AiPBX] Checking for release updates..."
     if /usr/local/sbin/aipbx-update --check >> "$LOG" 2>&1; then
-        IFS=$'\t' read -r CHK_AVAIL CHK_RESTART CHK_LATEST < <(
+        IFS=$'\t' read -r CHK_AVAIL CHK_RESTART CHK_LATEST CHK_CHANNEL < <(
             python3 -c '
 import json, sys
 try:
     d = json.load(open(sys.argv[1]))
-    print("1" if d.get("available") else "0", "1" if d.get("restart", True) else "0", d.get("latest", ""), sep="\t")
+    ch = d.get("channel", "stable")
+    if ch not in ("stable", "next"):
+        ch = "stable"
+    print("1" if d.get("available") else "0", "1" if d.get("restart", True) else "0", d.get("latest", ""), ch, sep="\t")
 except Exception:
-    print("0\t1\t")
+    print("0\t1\t\tstable")
 ' "$CHECK_FILE"
         )
         if [[ "$CHK_AVAIL" == 1 ]]; then
@@ -176,10 +179,14 @@ except Exception:
                 ANY_DEFERRED=1
             else
                 upd_args=(--yes)
-                [[ -n "$CHK_LATEST" ]] && upd_args+=(--to "$CHK_LATEST")
+                if [[ "$CHK_CHANNEL" == next ]]; then
+                    upd_args+=(--channel next)
+                elif [[ -n "$CHK_LATEST" ]]; then
+                    upd_args+=(--to "$CHK_LATEST")
+                fi
                 [[ "$CALLS_POLICY" == wait ]] && upd_args+=(--wait-calls)
                 write_status running "Updating AiPBX core (${CHK_LATEST})"
-                log "[AiPBX] Updating to ${CHK_LATEST} (${upd_args[*]})..."
+                log "[AiPBX] Updating to ${CHK_LATEST} (channel=${CHK_CHANNEL}, ${upd_args[*]})..."
                 /usr/local/sbin/aipbx-update "${upd_args[@]}" 8>&- >> "$LOG" 2>&1
                 rc=$?
                 if [[ $rc -eq 0 ]]; then

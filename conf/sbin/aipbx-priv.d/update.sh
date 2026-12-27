@@ -107,6 +107,12 @@ priv_update() {
             match "${10}" '^[01]$'
             exec /usr/local/sbin/aipbx-system-state update-policy "$@"
             ;;
+        channel)
+            [ $# -eq 1 ] || die "usage: update channel stable|next"
+            match "$1" '^(stable|next)$'
+            priv_update_check_idle
+            exec /usr/local/sbin/aipbx-system-state update-channel "$1"
+            ;;
         auto-run)
             [ $# -eq 0 ] || die "usage: update auto-run"
             priv_update_check_idle

@@ -379,7 +379,14 @@ class PrivilegeIsolationTest(unittest.TestCase):
         self.assertIn('priv_update_check_idle', update_sh)
         self.assertIn('/run/aipbx-auto-update.lock', update_sh)
         self.assertIn('/usr/local/sbin/aipbx-system-state update-policy', update_sh)
+        self.assertIn('/usr/local/sbin/aipbx-system-state update-channel', update_sh)
+        self.assertIn("'^(stable|next)$'", update_sh)
         self.assertIn('/usr/local/sbin/aipbx-auto-update --run-now', update_sh)
+
+        # aipbx-update enforces SSH signer verification on both release tags and nightly branch commits
+        updater_sh = (ROOT_DIR / 'conf/sbin/aipbx-update').read_text()
+        self.assertIn('verify-tag', updater_sh)
+        self.assertIn('verify-commit', updater_sh)
 
         # ai subcommands dispatch through aipbx-priv.d/ai.sh
         self.assertRegex(priv_sh, r'\n    ai\)\n        load ai\n')
