@@ -53,7 +53,7 @@ final class SystemUpdateServiceTest extends TestCase
         PluginManager::resetCache();
         try {
             $db = getDB();
-            $db->prepare("DELETE FROM sys_plugins WHERE slug IN ('cli-sample', 'cli-sample-two', 'cli-sample-broken', 'cli-sample-future')")->execute();
+            $db->prepare("DELETE FROM sys_plugins WHERE slug IN ('cli-sample', 'cli-sample-two', 'cli-sample-three', 'cli-sample-broken', 'cli-sample-future')")->execute();
             $db->prepare("DELETE FROM sys_plugin_settings WHERE plugin_slug IN ('cli-sample', 'cli-sample-two', 'cli-sample-broken', 'cli-sample-future')")->execute();
         } catch (\Throwable $e) {
         }
@@ -152,7 +152,7 @@ final class SystemUpdateServiceTest extends TestCase
             'slug' => 'cli-sample', 'name' => 'CLI Sample Plugin', 'version' => '1.0.0', 'author' => 'Test',
         ]));
         getDB()->prepare(
-            "INSERT INTO sys_plugins (slug, name, version, source, enabled) VALUES ('cli-sample', 'CLI Sample Plugin', '1.0.0', 'custom', 1)"
+            "INSERT INTO sys_plugins (slug, name, version, source, origin, enabled) VALUES ('cli-sample', 'CLI Sample Plugin', '1.0.0', 'custom', 'catalog', 1)"
         )->execute();
         putenv('AIPBX_CUSTOM_PLUGINS_DIR=' . $customDir);
         PluginManager::resetCache();
@@ -204,6 +204,46 @@ final class SystemUpdateServiceTest extends TestCase
         }
     }
 
+    public function testCatalogDoesNotReplaceAPluginThatWasNotInstalledFromIt(): void
+    {
+        $customDir = $this->tmpDir . '/custom';
+        foreach (['cli-sample' => 'upload', 'cli-sample-two' => '', 'cli-sample-three' => 'catalog'] as $slug => $origin) {
+            mkdir($customDir . '/' . $slug, 0750, true);
+            file_put_contents($customDir . '/' . $slug . '/plugin.json', json_encode([
+                'slug' => $slug, 'name' => 'Plugin ' . $slug, 'version' => '1.0.0', 'author' => 'Test',
+            ]));
+            getDB()->prepare("INSERT INTO sys_plugins (slug, name, version, source, origin, enabled) VALUES (?, ?, '1.0.0', 'custom', ?, 1)")
+                ->execute([$slug, 'Plugin ' . $slug, $origin]);
+        }
+        putenv('AIPBX_CUSTOM_PLUGINS_DIR=' . $customDir);
+        setSystemSetting('plugins_community_catalog', '1');
+        PluginManager::resetCache();
+        $entries = [];
+        foreach (['cli-sample', 'cli-sample-two', 'cli-sample-three'] as $slug) {
+            $zip = $this->buildSignedPluginZip($slug, '2.0.0');
+            $sha = hash('sha256', $zip);
+            $this->files["{$slug}-{$sha}.zip"] = $zip;
+            $entries[] = ['slug' => $slug, 'name' => 'Same slug, other author', 'version' => '2.0.0', 'sha256' => $sha, 'asset' => "{$slug}-{$sha}.zip"];
+        }
+        $this->publishCatalog($entries, 300);
+
+        $res = PluginManager::updateInstalledCatalogPluginsCli(true);
+        $this->assertSame([], $res['errors']);
+        $this->assertSame(['cli-sample-three'], array_column($res['updated'], 'slug'), 'only the plugin that came from the catalog follows it');
+        $versions = getDB()->query("SELECT slug, version FROM sys_plugins WHERE slug LIKE 'cli-sample%' ORDER BY slug")->fetchAll(PDO::FETCH_KEY_PAIR);
+        $this->assertSame('1.0.0', $versions['cli-sample']);
+        $this->assertSame('1.0.0', $versions['cli-sample-two']);
+        $this->assertSame('2.0.0', $versions['cli-sample-three']);
+        $this->assertSame('catalog', getDB()->query("SELECT origin FROM sys_plugins WHERE slug = 'cli-sample-three'")->fetchColumn());
+
+        // The plugins page still offers the update, flagged so that it asks first.
+        $merged = PluginCatalogClient::mergeWithCatalog(PluginManager::allPlugins(), PluginManager::communityCatalog());
+        $bySlug = array_column($merged, null, 'slug');
+        $this->assertSame('2.0.0', $bySlug['cli-sample']['catalog_update'] ?? null);
+        $this->assertTrue($bySlug['cli-sample']['catalog_update_unverified'] ?? false);
+        $this->assertTrue($bySlug['cli-sample-two']['catalog_update_unverified'] ?? false);
+    }
+
     public function testUpdateAllFromCatalogUpgradesAllInstalledPluginsAndReportsPartialResults(): void
     {
         $customDir = $this->tmpDir . '/custom';
@@ -213,7 +253,7 @@ final class SystemUpdateServiceTest extends TestCase
                 'slug' => $slug, 'name' => 'Plugin ' . $slug, 'version' => '1.0.0', 'author' => 'Test',
             ]));
             getDB()->prepare(
-                "INSERT INTO sys_plugins (slug, name, version, source, enabled) VALUES (?, ?, '1.0.0', 'custom', 1)"
+                "INSERT INTO sys_plugins (slug, name, version, source, origin, enabled) VALUES (?, ?, '1.0.0', 'custom', 'catalog', 1)"
             )->execute([$slug, 'Plugin ' . $slug]);
         }
         putenv('AIPBX_CUSTOM_PLUGINS_DIR=' . $customDir);
@@ -261,7 +301,7 @@ final class SystemUpdateServiceTest extends TestCase
                 'slug' => 'cli-sample-future', 'name' => 'Plugin cli-sample-future', 'version' => '1.0.0', 'author' => 'Test',
             ]));
             getDB()->prepare(
-                "INSERT INTO sys_plugins (slug, name, version, source, enabled) VALUES ('cli-sample-future', 'Plugin cli-sample-future', '1.0.0', 'custom', 1)"
+                "INSERT INTO sys_plugins (slug, name, version, source, origin, enabled) VALUES ('cli-sample-future', 'Plugin cli-sample-future', '1.0.0', 'custom', 'catalog', 1)"
             )->execute();
             PluginManager::resetCache();
 

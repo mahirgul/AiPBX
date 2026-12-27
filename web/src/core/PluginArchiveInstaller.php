@@ -365,12 +365,14 @@ final class PluginArchiveInstaller
                 $ownTransaction = true;
             }
             $hasWorker = !empty($manifest['hooks']['worker']) ? 1 : 0;
+            // The catalog passes the slug it expects; an upload does not. See runInstalledCatalogUpdates().
+            $origin = $expectSlug !== '' ? 'catalog' : 'upload';
             $db->prepare(
-                "INSERT INTO sys_plugins (slug, name, version, source, enabled, worker_enabled, config_version, installed_at, updated_at)
-                 VALUES (?, ?, ?, 'custom', 1, ?, 1, NOW(), NOW())
-                 ON DUPLICATE KEY UPDATE name = VALUES(name), version = VALUES(version), source = 'custom',
+                "INSERT INTO sys_plugins (slug, name, version, source, origin, enabled, worker_enabled, config_version, installed_at, updated_at)
+                 VALUES (?, ?, ?, 'custom', ?, 1, ?, 1, NOW(), NOW())
+                 ON DUPLICATE KEY UPDATE name = VALUES(name), version = VALUES(version), source = 'custom', origin = VALUES(origin),
                  worker_enabled = IF(enabled = 1, VALUES(worker_enabled), 0), updated_at = NOW()"
-            )->execute([$slug, $name, $version, $hasWorker]);
+            )->execute([$slug, $name, $version, $origin, $hasWorker]);
             $enabled = (int) DBHelper::fetchColumn('SELECT enabled FROM sys_plugins WHERE slug = ?', [$slug]) === 1;
 
             $settingsSchema = $manifest['settings_schema'] ?? [];

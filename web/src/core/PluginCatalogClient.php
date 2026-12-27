@@ -95,6 +95,8 @@ final class PluginCatalogClient
             $c = $catalog[$p['slug']] ?? null;
             if ($c !== null && $p['source'] === 'custom' && version_compare((string) $c['version'], (string) $p['version'], '>')) {
                 $p['catalog_update'] = (string) $c['version'];
+                // Not installed from the catalog: the entry may be another plugin with the same slug.
+                $p['catalog_update_unverified'] = ($p['origin'] ?? '') !== 'catalog';
                 $needs = (string) ($c['requires_aipbx'] ?? '');
                 if ($needs !== '' && AIPBX_VERSION !== 'dev' && version_compare(AIPBX_VERSION, $needs, '<')) {
                     $p['catalog_update_requires_aipbx'] = $needs;

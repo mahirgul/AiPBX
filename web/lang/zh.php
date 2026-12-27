@@ -6129,6 +6129,7 @@ return [
     'plugins.btn_install_enable' => '安装并启用',
     'plugins.btn_disable' => '禁用',
     'plugins.confirm_uninstall' => '卸载此插件并删除其存储的设置？',
+    'plugins.confirm_catalog_replace_upload' => '此插件并非从目录安装。目录中同名的插件可能是另一个插件：要用目录版本替换它吗？',
     'plugins.btn_uninstall' => '卸载',
     'plugins.back_to_catalog' => '返回插件目录',
     'plugins.err_not_found' => '在目录中未找到插件。',
