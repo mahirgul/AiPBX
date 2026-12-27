@@ -128,7 +128,7 @@ class PluginsController extends BaseController
             }
         }
 
-        if ($csrfValid && !empty($manifest['dir']) && is_file($manifest['dir'] . '/admin/action.php')) {
+        if (static::isPost() && $csrfValid && !empty($plugin['enabled']) && !empty($manifest['dir']) && is_file($manifest['dir'] . '/admin/action.php')) {
             try {
                 $actionFn = require $manifest['dir'] . '/admin/action.php';
                 if (is_callable($actionFn)) {

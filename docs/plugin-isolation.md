@@ -136,7 +136,20 @@ Portal PHP code calls isolated services using `PluginSocketClient` (zero-depende
 
 ### Existing in-process plugins
 
-Existing plugins that omit `"service"` continue operating as legacy in-process PHP plugins—no rewrite or manifest edit is needed. When a plugin *does* add `"service"`, `PluginManager` keeps handling installation schemas (`migrations`), navigation tabs, permissions, settings schemas, and declarative Asterisk configs while delegating declared runtime `hooks`, worker ticks, event delivery, and optional `public_http` routes across the Unix socket.
+Existing plugins that omit `"service"` continue operating as legacy in-process PHP plugins—no rewrite or manifest edit is needed. When a plugin *does* add `"service"`, `PluginManager` keeps handling installation schemas (`migrations`), navigation tabs, permissions, settings schemas, and declarative Asterisk configs while delegating declared runtime `hooks`, worker ticks, event delivery, and optional `public_http` / `public_ws` routes across the Unix socket.
+
+### Current isolation boundary (what runs isolated vs. in-process)
+
+A `"service"` block isolates the plugin's declared **service runtime and hooks** inside `aipbx-plugin-<slug>.service` (`DynamicUser=yes`, `ProtectSystem=strict`, `InaccessiblePaths`, and the configured `network` profile). It does **not** currently forbid optional PHP integration files inside the same plugin archive. When present, the following files still run in-process as `www-data` (inside Apache or the PHP worker):
+
+| Optional file in plugin archive | Execution context |
+| --- | --- |
+| `admin/page.php`, `admin/action.php`, `admin/validate-settings.php` | In-process as `www-data` (portal admin pages) |
+| `user/*` | In-process as `www-data` (portal `/apps/<slug>` pages) |
+| `public/handler.php` | In-process as `www-data` (when a plugin uses legacy PHP public handlers instead of `public_http` socket proxying) |
+| `events/handler.php`, `sync/Sync.php`, `worker/tick.php` | In-process as `www-data` (when present alongside or instead of socket hooks) |
+
+> **Security note:** Because optional PHP UI/adapter files still execute under `www-data`, the current `"service"` mode isolates the service process (e.g., Python/PHP/binary daemon, memory/CPU limits, network egress, and crash containment) rather than confining an untrusted plugin's arbitrary PHP files. Only install plugins from trusted or reviewed sources; a future `"service": {"strict": true}` mode is planned to reject in-process PHP files outside the isolated service runtime.
 
 ### Portal controls (`/plugins` & `/plugins/<slug>`)
 

@@ -193,26 +193,63 @@ final class PbxMcpOAuth
         }
     }
 
-    private static function introspect(string $token, array $config): array
+    /**
+     * Optional HTTP transport hook for offline unit tests:
+     * `fn(string $url, list<string> $resolve, array<string, mixed> $config, string $token): ?array{status: int, body: string}`
+     *
+     * @var (callable(string, list<string>, array<string, mixed>, string): ?array{status: int, body: string})|null
+     */
+    public static $introspectTransport = null;
+
+    /**
+     * Resolve and call the configured RFC 7662 introspection endpoint with DNS pinning.
+     *
+     * @param array<string, mixed> $config
+     * @return array{ok: true, claims: array<string, mixed>}|array{ok: false, code: string, message: string, status: int}
+     */
+    public static function introspectClaims(string $token, array $config): array
     {
         require_once dirname(__DIR__, 2) . '/web/src/services/ai/AiEndpointGuard.php';
         $allowPrivate = portalEnv('AIPBX_MCP_OAUTH_ALLOW_PRIVATE', '0') === '1';
-        $resolved = AiEndpointGuard::validatedResolve((string) $config['endpoint'], $allowPrivate, false);
-        if ($resolved === null) {
-            ApiResponse::error('OAUTH_UNAVAILABLE', 'The MCP authorization server endpoint is invalid or blocked.', 503);
+        try {
+            $resolve = AiEndpointGuard::validatedResolve((string) $config['endpoint'], $allowPrivate, false);
+        } catch (CloudAiException) {
+            return [
+                'ok' => false,
+                'code' => 'OAUTH_UNAVAILABLE',
+                'message' => 'The MCP authorization server endpoint is invalid or blocked.',
+                'status' => 503,
+            ];
         }
-        $curl = curl_init($config['endpoint']);
+        if (self::$introspectTransport !== null) {
+            $response = (self::$introspectTransport)((string) $config['endpoint'], $resolve, $config, $token);
+            if ($response === null || ($response['status'] ?? 0) !== 200) {
+                return [
+                    'ok' => false,
+                    'code' => 'OAUTH_UNAVAILABLE',
+                    'message' => 'The MCP authorization server is unavailable.',
+                    'status' => 503,
+                ];
+            }
+            $claims = json_decode((string) ($response['body'] ?? ''), true);
+            return ['ok' => true, 'claims' => is_array($claims) ? $claims : []];
+        }
+        $curl = curl_init((string) $config['endpoint']);
         if ($curl === false) {
-            ApiResponse::error('OAUTH_UNAVAILABLE', 'The MCP authorization server is unavailable.', 503);
+            return [
+                'ok' => false,
+                'code' => 'OAUTH_UNAVAILABLE',
+                'message' => 'The MCP authorization server is unavailable.',
+                'status' => 503,
+            ];
         }
         $body = '';
-        curl_setopt_array($curl, [
+        $opts = [
             CURLOPT_PROTOCOLS => CURLPROTO_HTTPS, CURLOPT_FOLLOWLOCATION => false, CURLOPT_PROXY => '',
             CURLOPT_SSL_VERIFYPEER => true, CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_SSLVERSION => CURL_SSLVERSION_TLSv1_2,
-            CURLOPT_RESOLVE => $resolved['resolve'],
             CURLOPT_CONNECTTIMEOUT_MS => 1000, CURLOPT_TIMEOUT_MS => 2000, CURLOPT_HTTPAUTH => CURLAUTH_BASIC,
-            CURLOPT_USERPWD => urlencode($config['client']) . ':' . urlencode($config['secret']),
+            CURLOPT_USERPWD => urlencode((string) $config['client']) . ':' . urlencode((string) $config['secret']),
             CURLOPT_POSTFIELDS => http_build_query(['token' => $token, 'token_type_hint' => 'access_token']),
             CURLOPT_HTTPHEADER => ['Content-Type: application/x-www-form-urlencoded', 'Accept: application/json'],
             CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$body): int {
@@ -222,12 +259,31 @@ final class PbxMcpOAuth
                 $body .= $chunk;
                 return strlen($chunk);
             },
-        ]);
+        ];
+        if ($resolve !== []) {
+            $opts[CURLOPT_RESOLVE] = $resolve;
+        }
+        curl_setopt_array($curl, $opts);
         if (curl_exec($curl) !== true || curl_getinfo($curl, CURLINFO_RESPONSE_CODE) !== 200) {
-            ApiResponse::error('OAUTH_UNAVAILABLE', 'The MCP authorization server is unavailable.', 503);
+            return [
+                'ok' => false,
+                'code' => 'OAUTH_UNAVAILABLE',
+                'message' => 'The MCP authorization server is unavailable.',
+                'status' => 503,
+            ];
         }
         $claims = json_decode($body, true);
-        return is_array($claims) ? $claims : [];
+        return ['ok' => true, 'claims' => is_array($claims) ? $claims : []];
+    }
+
+    /** @return array<string, mixed> */
+    private static function introspect(string $token, array $config): array
+    {
+        $result = self::introspectClaims($token, $config);
+        if (!$result['ok']) {
+            ApiResponse::error($result['code'], $result['message'], $result['status']);
+        }
+        return $result['claims'];
     }
 
     public static function principal(array $claims, array $config, int $now): ?array
