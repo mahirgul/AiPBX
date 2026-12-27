@@ -354,7 +354,17 @@ class AiAppService
             $rawValue = 'local:' . $rawValue;                      // a bare id is a local voice
         }
         if (str_starts_with($rawValue, 'local:')) {
-            return in_array($task, ['tts', 'stt'], true) && self::isScopeEnabled('local') ? substr($rawValue, 6) : '';
+            $localId = substr($rawValue, 6);
+            if (!self::isScopeEnabled('local')) {
+                return '';
+            }
+            if ($task === 'tts') {
+                return $localId;
+            }
+            if ($task === 'stt' && str_starts_with($localId, 'tinyasr-')) {
+                return $localId;
+            }
+            return '';
         }
         if (str_starts_with($rawValue, 'cloud:') && $allowCloud && self::isScopeEnabled('cloud')) {
             $account = substr($rawValue, 6);
