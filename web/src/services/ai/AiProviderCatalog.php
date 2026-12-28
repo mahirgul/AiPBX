@@ -44,6 +44,8 @@ final class AiProviderCatalog
                        'url' => 'https://console.groq.com/keys', 'free' => true],
             'openrouter' => ['title' => 'OpenRouter', 'caps' => ['llm'], 'fields' => $key,
                              'url' => 'https://openrouter.ai/keys', 'free' => true],
+            'trustedrouter' => ['title' => 'TrustedRouter', 'caps' => ['llm'], 'fields' => $key,
+                                'url' => 'https://trustedrouter.com/console/api-keys?utm_source=aipbx', 'free' => false],
             'claude' => ['title' => 'Anthropic Claude', 'caps' => ['llm'],
                          'fields' => [$key[0], $model(AiProviderManifest::llmModel('claude'))],
                          'url' => 'https://console.anthropic.com/settings/keys', 'free' => false],

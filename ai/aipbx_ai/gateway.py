@@ -105,7 +105,10 @@ def chat(connection, prompt, max_tokens, deadline, post=post_json):
         return text, tokens
     if adapter != 'openai':
         raise GatewayError('capability_unsupported')
-    result = post(connection['url'], {'Authorization': 'Bearer ' + key} if key else {},
+    headers = dict(connection.get('headers') or {})
+    if key:
+        headers['Authorization'] = 'Bearer ' + key
+    result = post(connection['url'], headers,
                   {'model': connection['model'], 'messages': [{'role': 'user', 'content': prompt}],
                    'temperature': 0, 'max_tokens': max_tokens}, deadline, connection.get('allow_private', False))
     return result['choices'][0]['message']['content'], result.get('usage', {}).get('total_tokens', 0)
