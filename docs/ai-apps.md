@@ -354,7 +354,7 @@ the routing application's destination can be the IVR.
 |---------|-------------------------------|
 | **Keywords + local sentence meaning** (default) | Keywords and the letters of the examples, and — when the model *Sentence meaning: multilingual-e5-small* runs on *AI → Local models* — the **meaning** of the example sentences, so "can I pay by credit card?" finds *Accounting* without the word "invoice". |
 | **Keywords only** | Keywords and letters, no model. |
-| **Cloud model: …** | A language model of a provider set up on *AI → Cloud services* (Google AI / Gemini, OpenAI, Groq, OpenRouter) reads the destinations and the caller's words and answers which one — or **none**. If it does not answer within 6 s, the local matching decides. |
+| **Cloud model: …** | A language model of a provider set up on *AI → Cloud services* (Google AI / Gemini, OpenAI, Groq, OpenRouter, TrustedRouter) reads the destinations and the caller's words and answers which one — or **none**. If it does not answer within 6 s, the local matching decides. |
 
 The local model is small on purpose (118 MB, about 3 ms per sentence): large models are not run on
 the PBX. It is good at choosing between the configured destinations, but it rarely says "none of

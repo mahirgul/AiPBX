@@ -63,6 +63,18 @@ final class AiProviderManifest
         return str_replace('{model}', rawurlencode($model), (string) (((array) (self::provider($type)['llm'] ?? []))['endpoint'] ?? ''));
     }
 
+    /** @return array<string, string> extra headers of the provider's chat requests */
+    public static function llmHeaders(string $type): array
+    {
+        return array_map('strval', (array) (((array) (self::provider($type)['llm'] ?? []))['headers'] ?? []));
+    }
+
+    /** The public address of the provider's model list, asked without the account's key; '' when it has none. */
+    public static function llmModelList(string $type): string
+    {
+        return (string) (((array) (self::provider($type)['llm'] ?? []))['model_list'] ?? '');
+    }
+
     /** The speech-to-text model used when an account names none. */
     public static function sttModel(string $type): string
     {

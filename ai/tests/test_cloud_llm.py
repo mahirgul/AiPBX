@@ -102,6 +102,18 @@ class CloudLlmTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cloud_llm.validate(bad)
 
+    def test_trustedrouter_names_the_program(self):
+        seen = []
+        t = cloud_llm.validate({"provider": "trustedrouter", "api_key": "sk-tr-1234567890"})
+        cloud_llm.classify(t, "arıza", INTENTS, post=fake('{"intent": "destek"}', seen))
+        url, headers, body = seen[-1]
+        self.assertEqual(url, "https://api.trustedrouter.com/v1/chat/completions")
+        self.assertEqual(headers, {"X-Title": "AiPBX", "Authorization": "Bearer sk-tr-1234567890"})
+        self.assertEqual(body["model"], "google/gemini-3.5-flash-lite")
+        self.assertNotIn("response_format", body)          # not every model has JSON mode
+        cloud_llm.classify(CFG, "arıza", INTENTS, post=fake('{"intent": "destek"}', seen))
+        self.assertNotIn("X-Title", seen[-1][1])
+
     def test_prompt_lists_requests(self):
         p = cloud_llm.prompt("merhaba", INTENTS)
         self.assertIn('id "muhasebe"', p)

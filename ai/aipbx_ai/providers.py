@@ -19,6 +19,8 @@ def _llm(name):
 # Language models: provider -> chat address (None: the administrator gives it) and the model used when an account names none.
 LLM_ENDPOINTS = {name: _llm(name).get("endpoint") for name, p in CATALOGUE.items() if "llm" in p}
 LLM_MODELS = {name: _llm(name)["model"] for name, p in CATALOGUE.items() if "llm" in p and _llm(name).get("model")}
+# Extra headers of a provider's chat requests, for the providers that have some.
+LLM_HEADERS = {name: _llm(name)["headers"] for name in CATALOGUE if _llm(name).get("headers")}
 # Providers that take response_format {"type": "json_object"}; for the others the prompt asks for JSON.
 JSON_MODE = tuple(name for name, p in CATALOGUE.items() if _llm(name).get("json_mode"))
 # Providers whose address the administrator may give, those whose address may be on the local network, those that need no key.

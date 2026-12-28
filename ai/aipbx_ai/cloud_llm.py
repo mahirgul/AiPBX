@@ -282,7 +282,9 @@ def _answer_text(cfg, text, post, system=None):
         body["max_tokens"] = cfg["max_tokens"]
     if provider in JSON_MODE:
         body["response_format"] = {"type": "json_object"}
-    req_headers = {"Authorization": "Bearer " + cfg["api_key"]} if cfg["api_key"] else {}
+    req_headers = dict(providers.LLM_HEADERS.get(provider, {}))
+    if cfg["api_key"]:
+        req_headers["Authorization"] = "Bearer " + cfg["api_key"]
     if post is _post:
         d = _post(url, req_headers, body, allow_private=(ALLOW_PRIVATE_URLS or provider in providers.PRIVATE_OK))
     else:
