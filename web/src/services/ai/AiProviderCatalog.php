@@ -46,6 +46,8 @@ final class AiProviderCatalog
                              'url' => 'https://openrouter.ai/keys', 'free' => true],
             'trustedrouter' => ['title' => 'TrustedRouter', 'caps' => ['llm'], 'fields' => $key,
                                 'url' => 'https://trustedrouter.com/console/api-keys?utm_source=aipbx', 'free' => false],
+            'martllm' => ['title' => 'MartLLM', 'caps' => ['llm'], 'fields' => $key,
+                          'url' => 'https://martllm.com/signup?ref=agent:aipbx&next=/dashboard/keys', 'free' => false],
             'claude' => ['title' => 'Anthropic Claude', 'caps' => ['llm'],
                          'fields' => [$key[0], $model(AiProviderManifest::llmModel('claude'))],
                          'url' => 'https://console.anthropic.com/settings/keys', 'free' => false],

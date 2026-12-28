@@ -34,7 +34,7 @@ final class CloudAiServiceTest extends TestCase
         foreach ($this->before as $k => $v) {
             $st->execute([$k, $v]);
         }
-        $db->exec("DELETE FROM ai_cloud_usage WHERE provider LIKE 'test%' OR provider IN ('deepgram', 'groq', 'openai', 'nvidia', 'qwen', 'openai_compat', 'trustedrouter')");
+        $db->exec("DELETE FROM ai_cloud_usage WHERE provider LIKE 'test%' OR provider IN ('deepgram', 'groq', 'openai', 'nvidia', 'qwen', 'openai_compat', 'trustedrouter', 'martllm')");
     }
 
     private function fake(array $answer): void
@@ -404,6 +404,26 @@ final class CloudAiServiceTest extends TestCase
         $this->assertSame(['anthropic/claude-haiku-5.5', 'z-ai/glm-5.3'], $r['models']);
         $c = end($this->calls);
         $this->assertSame('https://api.trustedrouter.com/v1/models?output_modalities=text&view=compact', $c['url']);
+        $this->assertArrayNotHasKey('Authorization', $c['headers'], 'the list is public');
+    }
+
+    public function testMartLlmChatsAndListsItsModelsWithoutTheKey(): void
+    {
+        CloudAiService::save('martllm', ['api_key' => 'mart_test_123456']);
+        $this->fake(['choices' => [['message' => ['content' => 'ok']]]]);
+        CloudAiService::chat('martllm', 'hi');
+        $c = end($this->calls);
+        $this->assertSame('https://api.martllm.com/v1/chat/completions', $c['url']);
+        $this->assertSame('Bearer mart_test_123456', $c['headers']['Authorization']);
+        $this->assertSame('AiPBX', $c['headers']['X-Title']);
+        $this->assertSame('google/gemini-3.5-flash-lite', json_decode($c['body'], true)['model']);
+        $this->assertSame(['X-Title' => 'AiPBX'], CloudAiService::gatewayConfig('martllm')['headers']);
+
+        $this->fake(['object' => 'list', 'data' => [['id' => 'z-ai/glm-5.3'], ['id' => 'google/gemini-3.5-flash-lite']]]);
+        $r = CloudAiService::discoverModels('martllm', [], true);
+        $this->assertSame(['google/gemini-3.5-flash-lite', 'z-ai/glm-5.3'], $r['models']);
+        $c = end($this->calls);
+        $this->assertSame('https://api.martllm.com/v1/models', $c['url']);
         $this->assertArrayNotHasKey('Authorization', $c['headers'], 'the list is public');
     }
 

@@ -23,6 +23,7 @@ chooses, for each job and language, which engine AI features use: a local model 
 | Groq | | ✓ (Whisper large v3 turbo) | ✓ (Llama, Gemma, …) | | ✓ |
 | OpenRouter | | | ✓ (hundreds of models) | | some models |
 | TrustedRouter | | | ✓ (models of many providers) | | |
+| MartLLM | | | ✓ (models of many providers) | | |
 | NVIDIA NIM (build.nvidia.com) | | | ✓ (Llama, Nemotron, Qwen, DeepSeek …) | | trial credits |
 | Qwen (Alibaba Cloud Model Studio) | | | ✓ (qwen-plus, qwen-turbo, qwen-max …) | | ✓ (new accounts) |
 | OpenAI-compatible (own address) | | | ✓ (any service with the OpenAI chat API) | | — |

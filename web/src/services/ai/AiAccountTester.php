@@ -44,6 +44,10 @@ final class AiAccountTester
             case 'trustedrouter':
                 $d = AiProviderClient::json(TtsHttp::request('GET', 'https://api.trustedrouter.com/v1/key', ['Authorization' => 'Bearer ' . $k], null, 20), $id);
                 return t('ai_cloud.test_ok') . (isset($d['data']['limit_remaining']) ? ' · ' . $d['data']['limit_remaining'] : '');
+            case 'martllm':
+                // The prepaid balance the key can spend now.
+                $d = AiProviderClient::json(TtsHttp::request('GET', 'https://api.martllm.com/v1/balance', ['Authorization' => 'Bearer ' . $k], null, 20), $id);
+                return t('ai_cloud.test_ok') . (isset($d['available_usd']) ? ' · $' . number_format((float) $d['available_usd'], 2) : '');
             case 'nvidia':
             case 'nvidia_local':
             case 'qwen':

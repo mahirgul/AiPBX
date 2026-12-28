@@ -114,6 +114,16 @@ class CloudLlmTest(unittest.TestCase):
         cloud_llm.classify(CFG, "arıza", INTENTS, post=fake('{"intent": "destek"}', seen))
         self.assertNotIn("X-Title", seen[-1][1])
 
+    def test_martllm_names_the_program(self):
+        seen = []
+        t = cloud_llm.validate({"provider": "martllm", "api_key": "mart_1234567890ab"})
+        cloud_llm.classify(t, "arıza", INTENTS, post=fake('{"intent": "destek"}', seen))
+        url, headers, body = seen[-1]
+        self.assertEqual(url, "https://api.martllm.com/v1/chat/completions")
+        self.assertEqual(headers, {"X-Title": "AiPBX", "Authorization": "Bearer mart_1234567890ab"})
+        self.assertEqual(body["model"], "google/gemini-3.5-flash-lite")
+        self.assertNotIn("response_format", body)
+
     def test_prompt_lists_requests(self):
         p = cloud_llm.prompt("merhaba", INTENTS)
         self.assertIn('id "muhasebe"', p)
