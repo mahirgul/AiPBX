@@ -141,7 +141,7 @@ final class SystemUpdateServiceTest extends TestCase
 
     private function publishCatalog(array $plugins, int $generated): void
     {
-        $payload = json_encode(['generated' => $generated, 'plugins' => $plugins]);
+        $payload = json_encode(['generated' => $generated, 'expires' => time() + 86400, 'plugins' => $plugins]);
         $sig = base64_encode(sodium_crypto_sign_detached((string) $payload, $this->secretKey));
         $this->files['catalog.signed.json'] = json_encode([
             'payload'   => base64_encode((string) $payload),
@@ -404,11 +404,13 @@ final class SystemUpdateServiceTest extends TestCase
         $byUrl = [
             PluginManager::CATALOG_BASE . 'catalog.signed.json' => $sign([
                 'generated' => 500,
+                'expires'   => time() + 86400,
                 'channel'   => 'stable',
                 'plugins'   => [['slug' => 'cli-sample', 'name' => 'Stable Sample', 'version' => '1.0.0', 'sha256' => $shaA, 'asset' => "cli-sample-{$shaA}.zip"]],
             ]),
             PluginManager::CATALOG_NEXT_BASE . 'catalog.signed.json' => $sign([
                 'generated' => 900,
+                'expires'   => time() + 86400,
                 'channel'   => 'next',
                 'plugins'   => [['slug' => 'cli-sample', 'name' => 'Next Sample', 'version' => '1.1.0', 'sha256' => $shaB, 'asset' => "cli-sample-{$shaB}.zip"]],
             ]),
@@ -430,6 +432,7 @@ final class SystemUpdateServiceTest extends TestCase
         // Cross-channel replay: serving a next-signed payload on the stable URL MUST be refused
         $byUrl[PluginManager::CATALOG_BASE . 'catalog.signed.json'] = $sign([
             'generated' => 1200,
+            'expires'   => time() + 86400,
             'channel'   => 'next',
             'plugins'   => [['slug' => 'cli-sample', 'name' => 'Replayed Next', 'version' => '2.0.0', 'sha256' => $shaB, 'asset' => "cli-sample-{$shaB}.zip"]],
         ]);
@@ -579,7 +582,7 @@ final class SystemUpdateServiceTest extends TestCase
             $shaNext = hash('sha256', $zipNext);
             $assetNext = "cli-sample-{$shaNext}.zip";
             $this->files[$assetNext] = $zipNext;
-            $payload = json_encode(['generated' => 500, 'channel' => 'next', 'plugins' => [[
+            $payload = json_encode(['generated' => 500, 'expires' => time() + 86400, 'channel' => 'next', 'plugins' => [[
                 'slug'           => 'cli-sample',
                 'name'           => 'CLI Sample Plugin',
                 'version'        => '1.1.0',

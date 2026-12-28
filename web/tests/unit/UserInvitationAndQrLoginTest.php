@@ -6,6 +6,7 @@ require_once __DIR__ . '/../bootstrap.php';
 require_once __DIR__ . '/../../src/services/UserInvitationService.php';
 require_once __DIR__ . '/../../src/services/QrLoginService.php';
 require_once __DIR__ . '/../../src/repositories/ResetPasswordRepository.php';
+require_once dirname(__DIR__, 2) . '/api/mobile/auth_helper.php';
 
 final class UserInvitationAndQrLoginTest extends TestCase
 {
@@ -247,5 +248,47 @@ final class UserInvitationAndQrLoginTest extends TestCase
         $authGoogle = QrLoginService::authenticateMobile((string) $googleCode['token'], 'Test-iPhone', '127.0.0.1');
         $this->assertFalse($authGoogle['success']);
         $this->assertSame(403, $authGoogle['code'] ?? 0);
+    }
+
+    /** @return array{0: string, 1: string} the app token from an admin onboarding QR, and the link token of a fresh invitation */
+    private function appTokenThenInvitation(bool $isNew): array
+    {
+        $adminQr = QrLoginService::generateQr($this->testUserId, 600, 'admin_qr');
+        $auth = QrLoginService::authenticateMobile((string) $adminQr['qr_token'], 'Test-iPhone', '127.0.0.1');
+        $this->assertTrue($auth['success'], $auth['error'] ?? '');
+        $appToken = (string) ($auth['response']['token'] ?? '');
+        $this->assertNotNull(validateMobileToken($appToken));
+
+        $res = UserInvitationService::sendInvitationEmail($this->testUserId, $isNew);
+        $this->assertTrue($res['success'], $res['error'] ?? '');
+        $link = $this->db->prepare("SELECT token FROM sys_user_qr_tokens WHERE user_id = ? AND purpose = 'email' AND used_at IS NULL");
+        $link->execute([$this->testUserId]);
+        $this->assertNotFalse($link->fetchColumn(), 'the invitation carries a mobile sign-in link');
+        return [$appToken, (string) ($res['token'] ?? '')];
+    }
+
+    public function testReinvitingAnExistingAccountEndsItsAppSessions(): void
+    {
+        [$appToken] = $this->appTokenThenInvitation(false);
+        // must_reset_password=1 does not stop /api/mobile/refresh (onboarding), so a token taken
+        // before the account was put back to "set your password" must not stay alive with it.
+        $this->assertNull(validateMobileToken($appToken), 'a session signed in before the new invitation is over');
+        $flag = $this->db->prepare('SELECT must_reset_password FROM sys_users WHERE id = ?');
+        $flag->execute([$this->testUserId]);
+        $this->assertSame(1, (int) $flag->fetchColumn());
+    }
+
+    public function testTheSignInLinkOfTheNewInvitationStillWorks(): void
+    {
+        $this->appTokenThenInvitation(false);
+        $row = $this->db->prepare('SELECT q.token_epoch = u.token_epoch FROM sys_user_qr_tokens q JOIN sys_users u ON u.id = q.user_id WHERE q.user_id = ? AND q.purpose = \'email\' AND q.used_at IS NULL');
+        $row->execute([$this->testUserId]);
+        $this->assertSame(1, (int) $row->fetchColumn(), 'the link in the latest e-mail belongs to the current epoch');
+    }
+
+    public function testTheFirstInvitationOfANewUserKeepsAnOnboardingSession(): void
+    {
+        [$appToken] = $this->appTokenThenInvitation(true);
+        $this->assertNotNull(validateMobileToken($appToken), 'onboarding a new user does not sign the app out');
     }
 }

@@ -96,7 +96,19 @@ class UserInvitationService
         $mailOk = $res['success'];
 
         if ($mailOk) {
-            $db->prepare('UPDATE sys_users SET must_reset_password = 1 WHERE id = ?')->execute([$userId]);
+            if ($isNew) {
+                $db->prepare('UPDATE sys_users SET must_reset_password = 1 WHERE id = ?')->execute([$userId]);
+            } else {
+                // A new invitation puts an existing account back to "set your password": the app
+                // sessions signed in so far end (token_epoch), since the mobile refresh allows
+                // must_reset_password=1 for onboarding and completing this reset keeps the epoch.
+                // The sign-in link in this e-mail moves to the new epoch and keeps working.
+                $db->prepare('UPDATE sys_users SET must_reset_password = 1, token_epoch = token_epoch + 1 WHERE id = ?')->execute([$userId]);
+                if ($createdMobileToken !== null) {
+                    $db->prepare('UPDATE sys_user_qr_tokens SET token_epoch = token_epoch + 1 WHERE user_id = ? AND token = ? AND used_at IS NULL')
+                        ->execute([$userId, hash('sha256', $createdMobileToken)]);
+                }
+            }
             writeAuditLog(null, 'system_users', $userId, "Activation/sign-in e-mail sent: {$user['username']} ({$email})", 'mail_sent', $_SESSION['user_id'] ?? null);
             return [
                 'success' => true,
