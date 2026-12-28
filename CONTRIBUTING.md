@@ -110,7 +110,7 @@ and a restore brings the data back and keeps a safety backup.
 ## 📋 Contribution Guidelines
 
 ### 1. Branch Naming
-Create a feature branch from `main`:
+Create a feature branch from `next` (`main` is reserved for the weekly releases):
 - `feat/feature-name` (e.g., `feat/webrtc-screen-sharing`)
 - `fix/bug-description` (e.g., `fix/pjsip-nat-contact`)
 - `docs/documentation-update` (e.g., `docs/install-guide`)
@@ -216,7 +216,7 @@ asked to be split.
    ```bash
    git push origin feat/your-feature
    ```
-3. Open a Pull Request against the `main` branch of [mahirgul/AiPBX](https://github.com/mahirgul/AiPBX).
+3. Open a Pull Request against the `next` branch of [mahirgul/AiPBX](https://github.com/mahirgul/AiPBX).
 4. Provide a clear description of:
    - What problem this PR solves
    - How it was tested (include screenshots or CLI output if applicable)
