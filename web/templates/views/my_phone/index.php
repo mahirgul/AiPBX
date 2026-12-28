@@ -666,7 +666,7 @@ $alwaysShowKeypad = LayoutThemeService::userPrefFlag('always_show_keypad');
             <div class="card u-p-24 u-r-12">
                 <h3 class="u-fs-16 u-fw-700 u-mb-20 u-text-main u-d-flex u-ai-center u-jc-space-between u-wrap u-gap-8">
                     <span class="u-flex-center">
-                        <i class="fab fa-android u-c-3ddc84"></i> <?php echo t('my_phone.mobile_app_info'); ?>
+                        <i class="fas fa-mobile-alt u-primary"></i> <?php echo t('my_phone.mobile_app_info'); ?>
                     </span>
                     <div class="u-flex-center">
                         <a href="<?php echo htmlspecialchars(ANDROID_PLAY_URL); ?>" target="_blank" rel="noopener" class="btn btn-xs btn-primary">
@@ -700,19 +700,34 @@ $alwaysShowKeypad = LayoutThemeService::userPrefFlag('always_show_keypad');
                 <?php else: ?>
                     <div class="u-d-flex u-col u-gap-12">
                         <?php foreach ($mobileDevices as $md): ?>
+                            <?php $isIosDevice = strtolower((string) ($md['platform'] ?? '')) === 'ios'; ?>
                             <div class="u-fs-13 u-bg-bg-input u-p-16-16 u-r-12 u-bd-1-solid-border-color u-d-flex u-col u-gap-8">
-                                <div class="u-flex-between">
+                                <div class="u-flex-between u-gap-8">
                                     <strong class="u-fs-13 u-text-main">
-                                        <i class="fas fa-mobile-alt u-mr-6 u-primary"></i>
-                                        <?php echo htmlspecialchars($md['device_name'] ?: 'Android'); ?>
+                                        <i class="<?php echo $isIosDevice ? 'fab fa-apple' : 'fab fa-android u-c-3ddc84'; ?> u-mr-6"></i>
+                                        <?php echo htmlspecialchars($md['device_name'] ?: ($isIosDevice ? 'iPhone' : 'Android')); ?>
                                     </strong>
-                                    <span class="badge badge-success u-fs-10 u-p-4-8">
-                                        v<?php echo htmlspecialchars($md['app_version'] ?: '1.0'); ?>
-                                    </span>
+                                    <div class="u-d-flex u-ai-center u-gap-8">
+                                        <span class="badge badge-success u-fs-10 u-p-4-8">
+                                            v<?php echo htmlspecialchars($md['app_version'] ?: '1.0'); ?>
+                                        </span>
+                                        <?php if (hasModulePermission('my_phone', 'edit')): ?>
+                                        <form method="POST" action="/my-phone" class="u-m-0">
+                                            <input type="hidden" name="action" value="remove_mobile_device">
+                                            <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
+                                            <input type="hidden" name="device_id" value="<?php echo (int) $md['id']; ?>">
+                                            <button type="submit" class="btn btn-danger btn-icon btn-compact-icon"
+                                                data-tip="<?php echo htmlspecialchars(t('common.delete')); ?>"
+                                                aria-label="<?php echo htmlspecialchars(t('common.delete')); ?>">
+                                                <i class="fas fa-trash" aria-hidden="true"></i>
+                                            </button>
+                                        </form>
+                                        <?php endif; ?>
+                                    </div>
                                 </div>
                                 <div class="u-d-flex u-jc-space-between u-muted u-fs-11-5">
                                     <span><?php echo t('my_phone.platform'); ?>:</span>
-                                    <span><?php echo htmlspecialchars(ucfirst($md['platform'])); ?></span>
+                                    <span><?php echo $isIosDevice ? 'iOS' : htmlspecialchars(ucfirst((string) ($md['platform'] ?: 'android'))); ?></span>
                                 </div>
                                 <div class="u-d-flex u-jc-space-between u-muted u-fs-11-5">
                                     <span><?php echo t('my_phone.last_sync'); ?>:</span>

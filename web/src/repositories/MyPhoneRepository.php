@@ -600,18 +600,35 @@ class MyPhoneRepository extends BaseRepository
     }
 
     /**
-     * Get active mobile devices registered for user
+     * Get active mobile devices registered for user (excluding expired >45d rows)
      */
     public static function getUserMobileDevices(int $userId): array
     {
         $stmt = static::db()->prepare(
             "SELECT id, device_id, device_name, platform, app_version, is_active, updated_at
              FROM sys_mobile_devices
-             WHERE user_id = ? AND is_active = 1
+             WHERE user_id = ? AND is_active = 1 AND updated_at >= (NOW() - INTERVAL 45 DAY)
              ORDER BY updated_at DESC"
         );
         $stmt->execute([$userId]);
         return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    }
+
+    /**
+     * Deactivate a single mobile device owned by the given user.
+     */
+    public static function deactivateMobileDevice(int $userId, int $deviceRowId): bool
+    {
+        if ($userId <= 0 || $deviceRowId <= 0) {
+            return false;
+        }
+        $stmt = static::db()->prepare(
+            "UPDATE sys_mobile_devices
+             SET is_active = 0, voip_token = NULL, updated_at = NOW()
+             WHERE id = ? AND user_id = ? AND is_active = 1"
+        );
+        $stmt->execute([$deviceRowId, $userId]);
+        return $stmt->rowCount() > 0;
     }
 
     /**

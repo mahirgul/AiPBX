@@ -66,6 +66,9 @@ class PushSettingsRepository extends BaseRepository
             FROM sys_mobile_devices d
             LEFT JOIN sys_users u ON u.id = d.user_id
             WHERE d.is_active = 1
+              AND d.updated_at >= (NOW() - INTERVAL 45 DAY)
+              AND d.push_type <> 'none'
+              AND ((d.fcm_token IS NOT NULL AND d.fcm_token <> '') OR (d.voip_token IS NOT NULL AND d.voip_token <> ''))
             ORDER BY d.updated_at DESC
         ");
         return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
