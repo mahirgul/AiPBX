@@ -59,10 +59,10 @@
 
 ```bash
 # 1. Standard install on Ubuntu Server 26.04 LTS+ (x86_64 or arm64)
-curl -fsSL aipbx.bid/i | sudo bash
+curl -fsSL https://aipbx.bid/i | sudo bash
 
 # Optional hardened install (keeps SIP 5060/5061 closed and hides credentials from stdout)
-curl -fsSL aipbx.bid/i | sudo bash -s -- --secure
+curl -fsSL https://aipbx.bid/i | sudo bash -s -- --secure
 
 # 2. View generated admin credentials (root:root 600)
 sudo cat /root/aipbx-credentials.txt
