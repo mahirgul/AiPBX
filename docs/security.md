@@ -22,7 +22,7 @@ The installer configures **firewalld** (ufw is disabled) and opens the ports lis
 - **Opened by other pages:** a new transport port ([Transports](transports.md)) and the TFTP/FTP,
   NTP and syslog services ([Network services](network-services.md)) open what they need.
 
-**Recommended:** SIP (5060/udp+tcp, 5061/tcp) is scanned constantly on the internet. For hardened deployments, install with `--secure` (`curl -fsSL aipbx.bid/i | sudo bash -s -- --secure` or `AIPBX_SECURE=1`), which keeps direct SIP ports (`5060`/`5061`) closed until you explicitly allowlist trusted peers and keeps generated credentials out of terminal stdout (writing them only to `/root/aipbx-credentials.txt`, `0600`). On an existing server, if only your carrier and local phones use SIP, remove the open ports and allow the sources instead:
+**Recommended:** SIP (5060/udp+tcp, 5061/tcp) is scanned constantly on the internet. For hardened deployments, install with `--secure` (`curl -fsSL https://aipbx.bid/i | sudo bash -s -- --secure` or `AIPBX_SECURE=1`), which keeps direct SIP ports (`5060`/`5061`) closed until you explicitly allowlist trusted peers and keeps generated credentials out of terminal stdout (writing them only to `/root/aipbx-credentials.txt`, `0600`). On an existing server, if only your carrier and local phones use SIP, remove the open ports and allow the sources instead:
 
 ```bash
 for src in 203.0.113.10 10.0.0.0/8; do            # carrier IP, internal networks
