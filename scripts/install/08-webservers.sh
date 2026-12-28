@@ -142,9 +142,14 @@ cat > /etc/apache2/sites-available/aipbx.conf << VHOST
     IncludeOptional /etc/apache2/aipbx/plugins/*.conf
     Header always set Strict-Transport-Security "max-age=31536000"
 
-    # Strip client-supplied X-Forwarded-Host/Proto so mod_proxy_http sets authoritative values.
+    # Strip client-supplied X-Forwarded-Host/Proto so local PHP loopback endpoints
+    # never see forged proxy headers, and assert X-Forwarded-Proto: https only on
+    # reverse-proxied backend locations (Go chat, Asterisk WS, isolated plugins).
     RequestHeader unset X-Forwarded-Host
-    RequestHeader set X-Forwarded-Proto "https"
+    RequestHeader unset X-Forwarded-Proto
+    <LocationMatch "^/(?:chat/|ws(?:/|$)|api/plugins/)">
+        RequestHeader set X-Forwarded-Proto "https"
+    </LocationMatch>
 
     # Never proxy internal-only Go chat endpoints from external HTTPS requests.
     ProxyPass /chat/api/internal/ !

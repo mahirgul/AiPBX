@@ -37,9 +37,23 @@ final class LoopbackAuth
             return false;
         }
         foreach (self::PROXY_HEADERS as $header) {
-            if (!empty($s[$header])) {
-                return false;
+            if (empty($s[$header])) {
+                continue;
             }
+            // Apache's native TLS vhost (127.0.0.1:8443) may inject an internal
+            // X-Forwarded-Proto: https header for proxied backends. On a direct
+            // TLS loopback connection with zero forwarding address/hop headers,
+            // that self-asserted header does not indicate an external proxy;
+            // plain HTTP (HTTPS off), non-'https' values, and any other proxy
+            // header remain strictly rejected.
+            if (
+                $header === 'HTTP_X_FORWARDED_PROTO'
+                && in_array(strtolower((string) ($s['HTTPS'] ?? '')), ['on', '1'], true)
+                && strtolower(trim((string) $s[$header])) === 'https'
+            ) {
+                continue;
+            }
+            return false;
         }
         return true;
     }

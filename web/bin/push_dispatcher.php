@@ -41,7 +41,10 @@ if (internalDispatchIsPortalUser()) {
     }
     $provider->sendToExtension($ext, $payload);
 } else {
-    internalDispatchCall('push', ['ext' => $ext, 'data' => $payload], 10);
+    $resp = internalDispatchCall('push', ['ext' => $ext, 'data' => $payload], 10);
+    if ($resp === null || empty($resp['ok'])) {
+        error_log('push_dispatcher.php: internal dispatch failed for ext ' . $ext);
+    }
 }
 
 exit(0);

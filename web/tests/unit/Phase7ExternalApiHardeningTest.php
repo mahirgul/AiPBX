@@ -616,4 +616,77 @@ final class Phase7ExternalApiHardeningTest extends TestCase
         $tokenSvc = (string) file_get_contents($webRoot . '/src/services/ApiTokenService.php');
         $this->assertStringNotContainsString('ApiRequestContext', $tokenSvc);
     }
+
+    public function testLoopbackAuthHandlesNativeTlsVhostAndApacheScopesForwardedProto(): void
+    {
+        // Direct TLS loopback where an Apache 8443 vhost sets X-Forwarded-Proto: https
+        $this->assertTrue(LoopbackAuth::isStrictLoopback([
+            'REMOTE_ADDR' => '127.0.0.1',
+            'HTTPS' => 'on',
+            'HTTP_X_FORWARDED_PROTO' => 'https',
+        ]));
+        $this->assertTrue(LoopbackAuth::isStrictLoopback([
+            'REMOTE_ADDR' => '::1',
+            'HTTPS' => '1',
+            'HTTP_X_FORWARDED_PROTO' => 'HTTPS',
+        ]));
+
+        // Plain HTTP behind a reverse proxy asserting X-Forwarded-Proto: https must stay rejected
+        $this->assertFalse(LoopbackAuth::isStrictLoopback([
+            'REMOTE_ADDR' => '127.0.0.1',
+            'HTTP_X_FORWARDED_PROTO' => 'https',
+        ]));
+        $this->assertFalse(LoopbackAuth::isStrictLoopback([
+            'REMOTE_ADDR' => '127.0.0.1',
+            'HTTPS' => 'off',
+            'HTTP_X_FORWARDED_PROTO' => 'https',
+        ]));
+
+        // Non-'https' or multi-hop values on TLS remain rejected
+        $this->assertFalse(LoopbackAuth::isStrictLoopback([
+            'REMOTE_ADDR' => '127.0.0.1',
+            'HTTPS' => 'on',
+            'HTTP_X_FORWARDED_PROTO' => 'http',
+        ]));
+        $this->assertFalse(LoopbackAuth::isStrictLoopback([
+            'REMOTE_ADDR' => '127.0.0.1',
+            'HTTPS' => 'on',
+            'HTTP_X_FORWARDED_PROTO' => 'https, http',
+        ]));
+
+        // Any forwarding hop header alongside TLS + X-Forwarded-Proto remains rejected
+        foreach (['HTTP_X_FORWARDED_FOR', 'HTTP_X_FORWARDED_HOST', 'HTTP_X_REAL_IP', 'HTTP_FORWARDED', 'HTTP_VIA'] as $hdr) {
+            $this->assertFalse(LoopbackAuth::isStrictLoopback([
+                'REMOTE_ADDR' => '127.0.0.1',
+                'HTTPS' => 'on',
+                'HTTP_X_FORWARDED_PROTO' => 'https',
+                $hdr => '203.0.113.5',
+            ]), "{$hdr} must still reject loopback auth on TLS");
+        }
+
+        // Installer TLS vhost must unset X-Forwarded-Proto globally and set it only on proxied backends
+        $webservers = (string) file_get_contents(dirname(__DIR__, 3) . '/scripts/install/08-webservers.sh');
+        $this->assertStringContainsString('RequestHeader unset X-Forwarded-Proto', $webservers);
+        $this->assertMatchesRegularExpression(
+            '#<LocationMatch\s+"\^/\(\?:chat/\|ws\(\?:/\|\$\)\|api/plugins/\)">\s*RequestHeader set X-Forwarded-Proto "https"\s*</LocationMatch>#',
+            $webservers
+        );
+    }
+
+    public function testQueueControllerAndServiceLoadQueueHelper(): void
+    {
+        $webRoot = dirname(__DIR__, 2);
+        foreach (['src/controllers/QueueController.php', 'src/services/QueueService.php'] as $rel) {
+            $src = (string) file_get_contents($webRoot . '/' . $rel);
+            $this->assertStringContainsString("require_once __DIR__ . '/../queue_helper.php';", $src, "{$rel} must load QueueHelper");
+        }
+
+        // Fresh subprocess check: requiring QueueService alone defines QueueHelper
+        $cmd = escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg(
+            'require ' . var_export($webRoot . '/src/services/QueueService.php', true)
+            . '; echo class_exists("QueueHelper") ? "OK" : "MISSING";'
+        );
+        $out = trim((string) shell_exec($cmd));
+        $this->assertSame('OK', $out);
+    }
 }

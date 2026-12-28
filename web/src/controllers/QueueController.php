@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../helpers.php';
+require_once __DIR__ . '/../queue_helper.php';
 
 /**
  * Queues page (/queues).

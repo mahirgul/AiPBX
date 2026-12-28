@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../internal_numbers.php';
+require_once __DIR__ . '/../queue_helper.php';
 require_once dirname(__DIR__, 2) . '/modules/destinations/DestinationRegistry.php';
 /**
  * Call Center Queue Service

@@ -92,6 +92,13 @@ try {
                 exit;
             }
             $result = $provider->sendToExtension($ext, $cleanData);
+            if ((int) ($result['failed'] ?? 0) > 0) {
+                $errSummary = implode('; ', array_slice(array_map('strval', (array) ($result['errors'] ?? [])), 0, 3));
+                error_log('internal_dispatch [push] ext=' . $ext . ' action=' . $pushAction
+                    . ' delivered=' . (int) ($result['delivered'] ?? 0)
+                    . ' failed=' . (int) ($result['failed'] ?? 0)
+                    . ($errSummary !== '' ? ' errors=' . mb_substr($errSummary, 0, 300) : ''));
+            }
             echo json_encode(['ok' => true, 'result' => $result], JSON_UNESCAPED_UNICODE);
             exit;
 
