@@ -17,10 +17,13 @@ import gzip
 import hashlib
 import json
 import logging
+import collections
 import os
+import select
 import shutil
 import subprocess
 import threading
+import time
 from pathlib import Path
 
 from . import hf
@@ -51,6 +54,10 @@ SHARED_PARA = {
 
 MAX_TZF_RAW_BYTES = 96 * 1024 * 1024
 MAX_WAV_BYTES = 24 * 1024 * 1024
+# One NDJSON reply line from the worker; anything longer is not a reply.
+MAX_REPLY_BYTES = 4 * 1024 * 1024
+# What is kept of the worker's stderr, for the error shown when it dies.
+STDERR_TAIL_BYTES = 2048
 SHARED_DIR = Path("_shared") / "tinyasr"
 
 _shared_fs_lock = threading.Lock()
@@ -110,12 +117,46 @@ def _gunzip_bounded(gz_path: Path, out_path: Path, max_bytes: int) -> str:
     return h.hexdigest()
 
 
+def _worker_timeout() -> float:
+    """Seconds a single request (load, transcribe, unload) may take before the worker is killed."""
+    raw = os.environ.get("AIPBX_TINYASR_TIMEOUT", "").strip()
+    if raw.isdigit():
+        return float(max(1, min(1800, int(raw))))
+    return 120.0
+
+
+class WorkerTimeout(RuntimeError):
+    """The worker did not answer in time; it has been killed and is not retried."""
+
+
 def _worker_threads() -> int:
     raw = os.environ.get("AIPBX_TINYASR_THREADS", "").strip()
     if raw.isdigit():
         return max(1, min(16, int(raw)))
     cpus = os.cpu_count() or 2
     return max(1, min(4, max(2, cpus // 2)))
+
+
+_WORKER_ENV_ALLOWLIST = (
+    "PATH",
+    "HOME",
+    "TMPDIR",
+    "LANG",
+    "LC_ALL",
+    "LD_LIBRARY_PATH",
+    "OMP_NUM_THREADS",
+    "OPENBLAS_NUM_THREADS",
+    "MKL_NUM_THREADS",
+    "ORT_LOGGING_LEVEL",
+)
+
+
+def _worker_env() -> dict[str, str]:
+    """Minimal environment for the TinyASR worker so service secrets and CREDENTIALS_DIRECTORY are not inherited."""
+    env = {k: os.environ[k] for k in _WORKER_ENV_ALLOWLIST if k in os.environ}
+    env.setdefault("PATH", "/usr/local/bin:/usr/bin:/bin")
+    env.setdefault("LC_ALL", "C.UTF-8")
+    return env
 
 
 class _TinyAsrWorker:
@@ -129,6 +170,9 @@ class _TinyAsrWorker:
         self._io_lock = threading.Lock()
         self._loaded: dict[str, Path] = {}
         self.last_rss_mb: int = 0
+        self._rbuf = b""
+        self._stderr_tail: collections.deque[bytes] = collections.deque()
+        self._stderr_lock = threading.Lock()
 
     def _spawn(self) -> None:
         if self._proc is not None and self._proc.poll() is None:
@@ -143,16 +187,25 @@ class _TinyAsrWorker:
         ]
         if self.para_path is not None and self.para_path.is_file():
             cmd.extend(["--para", str(self.para_path)])
+        # Binary pipes read and written with deadlines: a worker that stops reading or answering
+        # must not hold _io_lock (and every later STT turn, and "Stop model") for ever.
         self._proc = subprocess.Popen(
             cmd,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            bufsize=1,
+            bufsize=0,
             close_fds=True,
+            env=_worker_env(),
         )
+        self._rbuf = b""
+        with self._stderr_lock:
+            self._stderr_tail.clear()
+        os.set_blocking(self._proc.stdin.fileno(), False)
+        # stderr is drained all the time: left unread, a full pipe (64 KiB) stops the worker.
+        threading.Thread(
+            target=self._drain_stderr, args=(self._proc.stderr,), name="tinyasr-stderr", daemon=True
+        ).start()
         # Re-hydrate any previously loaded models after an unexpected worker crash.
         for mid, mpath in list(self._loaded.items()):
             resp = self._send_raw({"cmd": "load", "model": mid, "path": str(mpath)})
@@ -160,29 +213,96 @@ class _TinyAsrWorker:
                 log.warning("tinyasr worker failed to reload %s: %s", mid, resp.get("error"))
                 self._loaded.pop(mid, None)
 
-    def _send_raw(self, payload: dict) -> dict:
+    def _drain_stderr(self, pipe) -> None:
+        """Reads the worker's stderr until it closes, keeping only the last STDERR_TAIL_BYTES."""
+        size = 0
+        try:
+            while True:
+                chunk = pipe.read(8192)
+                if not chunk:
+                    return
+                with self._stderr_lock:
+                    self._stderr_tail.append(chunk)
+                    size += len(chunk)
+                    while size > STDERR_TAIL_BYTES and len(self._stderr_tail) > 1:
+                        size -= len(self._stderr_tail.popleft())
+        except (OSError, ValueError):
+            return
+        finally:
+            try:
+                pipe.close()
+            except OSError:
+                pass
+
+    def _stderr_text(self) -> str:
+        with self._stderr_lock:
+            tail = b"".join(self._stderr_tail)[-STDERR_TAIL_BYTES:]
+        return tail.decode("utf-8", "replace").strip()[-200:]
+
+    def _write_all(self, proc, data: bytes, deadline: float) -> None:
+        fd = proc.stdin.fileno()
+        view = memoryview(data)
+        while view:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise WorkerTimeout("tinyasr worker stopped reading its input")
+            _, writable, _ = select.select([], [fd], [], remaining)
+            if not writable:
+                continue
+            try:
+                n = os.write(fd, view)
+            except BlockingIOError:
+                continue
+            view = view[n:]
+
+    def _read_line(self, proc, deadline: float) -> bytes:
+        """One reply line (without the newline), or b"" when the worker closed its output."""
+        fd = proc.stdout.fileno()
+        while b"\n" not in self._rbuf:
+            if len(self._rbuf) > MAX_REPLY_BYTES:
+                raise RuntimeError("tinyasr worker reply is too long")
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise WorkerTimeout("tinyasr worker did not answer in time")
+            readable, _, _ = select.select([fd], [], [], remaining)
+            if not readable:
+                continue
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                return b""
+            self._rbuf += chunk
+        line, _, self._rbuf = self._rbuf.partition(b"\n")
+        return line
+
+    def _send_raw(self, payload: dict, timeout: float | None = None) -> dict:
         proc = self._proc
         if proc is None or proc.poll() is not None or proc.stdin is None or proc.stdout is None:
             raise RuntimeError("tinyasr worker process is not running")
-        line = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+        line = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
+        deadline = time.monotonic() + (timeout if timeout is not None else _worker_timeout())
         try:
-            proc.stdin.write(line + "\n")
-            proc.stdin.flush()
-            reply = proc.stdout.readline()
+            self._write_all(proc, line, deadline)
+            reply = self._read_line(proc, deadline)
+        except WorkerTimeout:
+            log.warning("tinyasr worker timed out on %s; killing it", payload.get("cmd"))
+            self._kill_unlocked()
+            raise
         except OSError as e:
             self._kill_unlocked()
             raise RuntimeError(f"tinyasr worker I/O error: {e}") from None
+        except RuntimeError:
+            self._kill_unlocked()
+            raise
         if not reply:
-            stderr_msg = ""
             try:
-                if proc.stderr is not None:
-                    stderr_msg = (proc.stderr.read() or "").strip()[:200]
-            except OSError:
+                proc.wait(timeout=1)
+            except subprocess.TimeoutExpired:
                 pass
+            stderr_msg = self._stderr_text()
             self._kill_unlocked()
             raise RuntimeError(f"tinyasr worker exited unexpectedly{': ' + stderr_msg if stderr_msg else ''}")
         try:
-            data = json.loads(reply)
+            data = json.loads(reply.decode("utf-8"))
         except ValueError:
             self._kill_unlocked()
             raise RuntimeError("tinyasr worker returned invalid JSON") from None
@@ -193,9 +313,11 @@ class _TinyAsrWorker:
     def _kill_unlocked(self) -> None:
         proc = self._proc
         self._proc = None
+        self._rbuf = b""
         if proc is None:
             return
-        for pipe in (proc.stdin, proc.stdout, proc.stderr):
+        # stderr stays with its drain thread, which ends when the process is gone.
+        for pipe in (proc.stdin, proc.stdout):
             if pipe is not None:
                 try:
                     pipe.close()
@@ -240,13 +362,13 @@ class _TinyAsrWorker:
                 proc = self._proc
                 try:
                     if proc is not None and proc.poll() is None:
-                        self._send_raw({"cmd": "shutdown"})
+                        self._send_raw({"cmd": "shutdown"}, timeout=5)
                         proc.wait(timeout=3)
                 except Exception:  # noqa: BLE001
                     self._kill_unlocked()
                 finally:
                     if proc is not None:
-                        for pipe in (proc.stdin, proc.stdout, proc.stderr):
+                        for pipe in (proc.stdin, proc.stdout):
                             if pipe is not None:
                                 try:
                                     pipe.close()
@@ -291,6 +413,8 @@ class _TinyAsrWorker:
                         "realtime_factor": float(resp.get("realtime_factor") or 0.0),
                         "words_count": int(resp.get("words_count") or 0),
                     }
+                except WorkerTimeout:
+                    raise
                 except RuntimeError:
                     if attempt == 0 and model_id in self._loaded:
                         continue

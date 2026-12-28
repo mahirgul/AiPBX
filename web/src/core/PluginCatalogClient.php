@@ -400,8 +400,8 @@ final class PluginCatalogClient
     }
 
     /**
-     * Is this catalog.json signed by the catalog's key, matches the expected channel (when tagged),
-     * and not older than the one in use? An unsigned or altered list is refused (and recorded);
+     * Is this catalog.json signed by the catalog's key, bounded by "expires", meant for this channel
+     * (the next channel needs the "next" tag) and not older than the one in use? An unsigned or altered list is refused (and recorded);
      * the last good list stays in use.
      */
     private static function catalogIsGenuine(
@@ -421,21 +421,28 @@ final class PluginCatalogClient
         $decoded = $signed ? json_decode($json, true) : null;
         $expired = $signed && self::isCatalogExpired($json);
         $payloadChannel = is_array($decoded) && isset($decoded['channel']) ? (string) $decoded['channel'] : '';
-        $channelMismatch = $signed && $payloadChannel !== '' && $payloadChannel !== $expectedChannel;
+        // Lists signed before "channel" existed carry no tag: they may only ever be stable lists, so
+        // the next channel takes nothing but a list tagged "next".
+        $channelMismatch = $signed && ($expectedChannel === 'next'
+            ? $payloadChannel !== 'next'
+            : ($payloadChannel !== '' && $payloadChannel !== $expectedChannel));
+        // Every list the builder signs carries "expires"; one without it predates that and is too old
+        // to trust, even on an installation that has no watermark yet.
+        $noExpiry = $signed && !(is_array($decoded) && is_numeric($decoded['expires'] ?? null) && (int) $decoded['expires'] > 0);
 
         // A list signed earlier than the one in use could bring back an old plugin version.
         $age = is_array($decoded) ? (int) ($decoded['generated'] ?? 0) : 0;
         $cachedJson = is_file($cache) ? self::extractVerifiedCache((string) @file_get_contents($cache), $catalogKey) : null;
         $cachedAge = $cachedJson !== null ? (int) (json_decode($cachedJson, true)['generated'] ?? 0) : 0;
         $storedWatermark = (int) getSystemSetting($watermarkKey, '0');
-        $fresh = $signed && !$expired && !$channelMismatch && $age >= max($cachedAge, $storedWatermark);
+        $fresh = $signed && !$expired && !$noExpiry && !$channelMismatch && $age >= max($cachedAge, $storedWatermark);
         if ($fresh && $age > $storedWatermark) {
             setSystemSetting($watermarkKey, (string) $age);
         }
         if (!$fresh) {
             $reason = !$signed
                 ? 'no valid signature'
-                : ($expired ? 'expired' : ($channelMismatch ? 'channel mismatch' : 'older than the list in use'));
+                : ($expired ? 'expired' : ($noExpiry ? 'no expiry' : ($channelMismatch ? 'channel mismatch' : 'older than the list in use')));
             writeAuditLog('plugins', 'plugin', 'catalog', 'Community plugin catalog refused: ' . $reason, 'error', null);
         }
         return $fresh;

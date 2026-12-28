@@ -51,6 +51,9 @@ sudo /usr/local/sbin/aipbx-backup --label before-next
 
 ### 2. Upgrade AiPBX core to `next`
 
+> [!NOTE]
+> A manual `git checkout -B next origin/next` skips the release-signer verification (`/etc/aipbx-release-signers`) that `aipbx-update` performs automatically. Once you are on `next`, prefer `aipbx-update` (or the portal **System → System Update** page) for subsequent updates.
+
 ```bash
 sudo git -c safe.directory=/opt/aipbx -C /opt/aipbx fetch --tags --force --prune origin
 sudo git -c safe.directory=/opt/aipbx -C /opt/aipbx checkout -B next origin/next
@@ -66,7 +69,7 @@ Once this finishes, your server also has the built-in **Release channel** select
 You can update plugins in either of two ways (all existing plugin settings and chat/campaign data are preserved):
 
 - **Automatic via Nightly Catalog:** In **System → System Update**, set **Release channel** to **Nightly (`next` branch)**. Then open **System → Plugins → Catalog** (make sure the community catalog is turned on) and click **Update** next to `whatsapp`, `telegram`, or any other updated plugin (or click **Update all**).
-- **Direct ZIP upload:** Download the signed pre-built `.zip` archives directly from the [`catalog-next` prerelease](https://github.com/mahirgul/AiPBX-plugins/releases/tag/catalog-next) (for example `whatsapp.zip` and `telegram.zip`), then upload them under **System → Plugins → Upload `.zip`**.
+- **Direct ZIP upload:** Download pre-built `.zip` archives directly from the [`catalog-next` prerelease](https://github.com/mahirgul/AiPBX-plugins/releases/tag/catalog-next) (for example `whatsapp.zip` and `telegram.zip`), compare each archive's `sha256sum` against the Ed25519-signed `catalog.json` (the catalog is signed and binds each `.zip` by its SHA-256 hash), and then upload it under **System → Plugins → Upload `.zip`**.
 
 ### 4. Verify health
 

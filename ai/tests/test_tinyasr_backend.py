@@ -11,6 +11,7 @@ import struct
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import wave
 from pathlib import Path
@@ -332,6 +333,119 @@ class TinyAsrServerAndVoiceRequestsTests(unittest.TestCase):
         self.assertEqual(cfg["stt_model"], "tinyasr-tr-az")
         self.assertNotIn("stt_cloud", cfg)
 
+
+
+def _write_misbehaving_worker(path: Path, mode: str) -> None:
+    """A worker that floods stderr on every request, never answers, or stops reading its input."""
+    script = """#!%s
+import json, sys, time
+mode = %r
+if mode == "deaf":
+    time.sleep(3600)
+for line in sys.stdin:
+    req = json.loads(line)
+    cmd = req.get("cmd")
+    if mode == "mute" and cmd == "transcribe":
+        time.sleep(3600)
+    if mode == "noisy":
+        sys.stderr.write("x" * (1024 * 1024))
+        sys.stderr.flush()
+    if cmd == "shutdown":
+        sys.stdout.write(json.dumps({"ok": True}) + "\\n")
+        sys.stdout.flush()
+        break
+    resp = {"ok": True, "model": req.get("model"), "rss_mb": 8.0, "text": "ok", "words_count": 1}
+    sys.stdout.write(json.dumps(resp) + "\\n")
+    sys.stdout.flush()
+""" % (sys.executable, mode)
+    path.write_text(script, encoding="utf-8")
+    path.chmod(stat.S_IRWXU)
+
+
+class TinyAsrWorkerIoTests(unittest.TestCase):
+    """The worker is a child process: whatever it does, it must not hang the AI service."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.workers = []
+
+    def tearDown(self):
+        for w in self.workers:
+            with w._io_lock:
+                w._loaded.clear()
+                w._kill_unlocked()
+        self.tmp.cleanup()
+
+    def _worker(self, mode: str):
+        binary = self.root / f"worker-{mode}"
+        _write_misbehaving_worker(binary, mode)
+        w = tinyasr_backend._TinyAsrWorker(str(binary), self.root / "vad.onnx", None)
+        self.workers.append(w)
+        return w
+
+    def test_a_worker_writing_lots_to_stderr_keeps_answering(self):
+        w = self._worker("noisy")
+        w.load_model("m", self.root / "m.tzf")
+        wav = _make_wav()
+        for _ in range(50):  # 50 MiB of stderr in all, far past the 64 KiB a pipe holds
+            self.assertEqual(w.transcribe("m", wav)["text"], "ok")
+        self.assertLessEqual(len(w._stderr_text()), 200)
+
+    def test_a_silent_worker_is_killed_after_the_timeout_and_stop_model_returns(self):
+        w = self._worker("mute")
+        w.load_model("m", self.root / "m.tzf")
+        with mock.patch.dict(os.environ, {"AIPBX_TINYASR_TIMEOUT": "1"}):
+            started = time.monotonic()
+            with self.assertRaises(tinyasr_backend.WorkerTimeout):
+                w.transcribe("m", _make_wav())
+            self.assertLess(time.monotonic() - started, 10, "a timed out request is not retried")
+        self.assertIsNone(w._proc, "the stuck worker is gone")
+        done = threading.Event()
+        threading.Thread(target=lambda: (w.unload_model("m"), done.set()), daemon=True).start()
+        self.assertTrue(done.wait(5), "Stop model does not wait on the stuck worker")
+
+    def test_a_worker_that_stops_reading_cannot_block_a_large_request(self):
+        w = self._worker("deaf")
+        w._spawn()
+        w._loaded["m"] = self.root / "m.tzf"
+        wav = _make_wav(frames=1_000_000)  # ~2.7 MiB of base64, far more than a pipe holds
+        with mock.patch.dict(os.environ, {"AIPBX_TINYASR_TIMEOUT": "1"}):
+            with self.assertRaises(tinyasr_backend.WorkerTimeout):
+                w.transcribe("m", wav)
+        self.assertIsNone(w._proc)
+
+    def test_worker_does_not_inherit_service_secrets_or_credentials_directory(self):
+        binary = self.root / "worker-env"
+        binary.write_text(
+            f"""#!{sys.executable}
+import json, os, sys
+for line in sys.stdin:
+    req = json.loads(line)
+    if req.get("cmd") == "shutdown":
+        sys.stdout.write(json.dumps({{"ok": True}}) + "\\n")
+        sys.stdout.flush()
+        break
+    leaked = [k for k in ("CREDENTIALS_DIRECTORY", "OPENAI_API_KEY", "DB_PASS") if k in os.environ]
+    sys.stdout.write(json.dumps({{"ok": True, "model": req.get("model"), "rss_mb": 4.0, "text": ",".join(leaked), "words_count": len(leaked)}}) + "\\n")
+    sys.stdout.flush()
+""",
+            encoding="utf-8",
+        )
+        binary.chmod(stat.S_IRWXU)
+        w = tinyasr_backend._TinyAsrWorker(str(binary), self.root / "vad.onnx", None)
+        self.workers.append(w)
+        with mock.patch.dict(
+            os.environ,
+            {
+                "CREDENTIALS_DIRECTORY": "/run/credentials/aipbx-ai.service",
+                "OPENAI_API_KEY": "sk-test-secret",
+                "DB_PASS": "db-test-secret",
+            },
+        ):
+            w.load_model("m", self.root / "m.tzf")
+            res = w.transcribe("m", _make_wav())
+        self.assertEqual(res["text"], "", "Worker must not inherit CREDENTIALS_DIRECTORY or service secrets")
 
 if __name__ == "__main__":
     unittest.main()
