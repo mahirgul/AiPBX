@@ -1,15 +1,21 @@
 /* Page script of templates/views/push_settings/index.php */
 
 function togglePushFields() {
-    var provider = document.getElementById('pushProviderSelect').value;
+    var providerEl = document.getElementById('pushProviderSelect');
+    var provider = providerEl ? providerEl.value : 'none';
     var fcmSection = document.getElementById('fcmConfigSection');
     if (fcmSection) {
         fcmSection.style.display = (provider === 'fcm') ? 'block' : 'none';
     }
-    var apnsSelect = document.getElementById('pushApnsEnabledSelect');
+    var apnsModeEl = document.getElementById('pushApnsModeSelect');
+    var apnsMode = apnsModeEl ? apnsModeEl.value : 'none';
     var apnsSection = document.getElementById('apnsConfigSection');
-    if (apnsSelect && apnsSection) {
-        apnsSection.style.display = (apnsSelect.value === '1') ? 'block' : 'none';
+    if (apnsSection) {
+        apnsSection.style.display = (apnsMode === 'direct') ? 'block' : 'none';
+    }
+    var relaySection = document.getElementById('relayConfigSection');
+    if (relaySection) {
+        relaySection.style.display = (provider === 'relay' || apnsMode === 'relay') ? 'block' : 'none';
     }
 }
 
