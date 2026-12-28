@@ -358,21 +358,21 @@ final class PluginManager
         return isset($installed[$slug]) && !empty($installed[$slug]['enabled']);
     }
 
-    private static function withPluginLock(string $slug, callable $fn): mixed
+    /** Valid sidebar menu groups that a plugin admin page may target. */
+    public const ADMIN_SIDEBAR_GROUPS = ['dashboard', 'call_center', 'ai', 'integrations', 'security'];
+
+    private static function withPluginLock(string $slug, callable $fn, bool $removeLockOnSuccess = false): mixed
     {
         $customDir = self::customDir();
-        is_dir($customDir) || @mkdir($customDir, 0750, true);
-        $lock = @fopen($customDir . '/.install-' . preg_replace('/[^a-z0-9-]/', '', $slug) . '.lock', 'c');
-        if (is_resource($lock)) {
-            @flock($lock, LOCK_EX);
-        }
+        $lockPath = PluginArchiveInstaller::lockPath($customDir, $slug);
+        $lock = PluginArchiveInstaller::acquirePluginLock($customDir, $slug);
+        $succeeded = false;
         try {
-            return $fn();
+            $result = $fn();
+            $succeeded = true;
+            return $result;
         } finally {
-            if (is_resource($lock)) {
-                @flock($lock, LOCK_UN);
-                @fclose($lock);
-            }
+            PluginArchiveInstaller::releasePluginLock($lock, $lockPath, $removeLockOnSuccess && $succeeded);
         }
     }
 
@@ -547,7 +547,7 @@ final class PluginManager
                 self::markPluginSyncDomain($hooks, $slug, "Plugin uninstalled: {$p['name']}", 'delete');
                 writeAuditLog('plugins', 'plugin', $slug, "Plugin uninstalled: {$p['name']}", 'delete', $_SESSION['user_id'] ?? null);
                 return sprintf(t('plugins.msg_uninstalled', 'Plugin "%s" has been uninstalled.'), $p['name']);
-            });
+            }, true);
         });
     }
 
@@ -1607,6 +1607,35 @@ final class PluginManager
     }
 
     /**
+     * Resolve the effective admin-page sidebar group for a plugin.
+     *
+     * Supports an optional manifest-declared `hooks.admin_page.group_setting` key whose saved
+     * plugin setting overrides `hooks.admin_page.group` when it matches `ADMIN_SIDEBAR_GROUPS`.
+     *
+     * @param array<string, mixed> $plugin
+     */
+    public static function resolveAdminSidebarGroup(array $plugin): string
+    {
+        $adminHook = is_array($plugin['hooks']['admin_page'] ?? null) ? $plugin['hooks']['admin_page'] : [];
+        $manifestGroup = is_string($adminHook['group'] ?? null) ? trim($adminHook['group']) : '';
+        $fallbackGroup = in_array($manifestGroup, self::ADMIN_SIDEBAR_GROUPS, true)
+            ? $manifestGroup
+            : ((string) ($plugin['category'] ?? '') === 'ai' ? 'ai' : 'integrations');
+
+        $groupSettingKey = is_string($adminHook['group_setting'] ?? null) ? trim($adminHook['group_setting']) : '';
+        if ($groupSettingKey !== '' && preg_match('/^[a-zA-Z0-9_-]{1,64}$/D', $groupSettingKey) === 1) {
+            $slug = (string) ($plugin['slug'] ?? '');
+            if ($slug !== '') {
+                $override = trim(self::getSetting($slug, $groupSettingKey, ''));
+                if ($override !== '' && in_array($override, self::ADMIN_SIDEBAR_GROUPS, true)) {
+                    return $override;
+                }
+            }
+        }
+        return $fallbackGroup;
+    }
+
+    /**
      * Return dynamic sidebar items for enabled custom/catalog plugins that do
      * not already have a dedicated built-in route in `sidebar_menu.php`.
      *
@@ -1629,9 +1658,7 @@ final class PluginManager
             if (is_array($adminHook) && !empty($adminHook['route']) && $adminHook['route'] !== $genericRoute) {
                 continue;
             }
-            $pluginGroup = is_array($adminHook) && !empty($adminHook['group'])
-                ? (string)$adminHook['group']
-                : ($p['category'] === 'ai' ? 'ai' : 'integrations');
+            $pluginGroup = self::resolveAdminSidebarGroup($p);
             if ($pluginGroup !== $targetGroup) {
                 continue;
             }

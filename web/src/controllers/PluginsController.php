@@ -108,6 +108,7 @@ class PluginsController extends BaseController
         }
 
         $csrfValid = true;
+        $prevSidebarGroup = PluginManager::resolveAdminSidebarGroup($plugin);
         if (static::isPost()) {
             if ($_POST === [] && $_FILES === [] && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
                 $csrfValid = false;
@@ -121,6 +122,10 @@ class PluginsController extends BaseController
                     $res = PluginManager::savePluginSettings($slug, $_POST, $csrf);
                     ['message' => $message, 'error' => $error] = static::notices($res);
                     $plugin = PluginManager::getPlugin($slug) ?? $plugin;
+                    if (!empty($res['success']) && PluginManager::resolveAdminSidebarGroup($plugin) !== $prevSidebarGroup) {
+                        PluginManager::$menuChanged = true;
+                        $prevSidebarGroup = PluginManager::resolveAdminSidebarGroup($plugin);
+                    }
                 } elseif (isset($_POST['restart_plugin_service'])) {
                     $res = PluginManager::restartService($slug, $csrf);
                     ['message' => $message, 'error' => $error] = static::notices($res);
@@ -141,6 +146,9 @@ class PluginsController extends BaseController
                             $error = (string)$actionRes['error'];
                         }
                     }
+                }
+                if (PluginManager::resolveAdminSidebarGroup($plugin) !== $prevSidebarGroup) {
+                    PluginManager::$menuChanged = true;
                 }
             } catch (\Throwable $e) {
                 $error = $e->getMessage();

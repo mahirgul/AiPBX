@@ -143,11 +143,11 @@
                         <div class="form-group">
                             <label class="form-label"><?php echo t('trunks.field_transport'); ?></label>
                             <select name="transport" id="modal_transport" class="form-control">
-                                <option value="udp">UDP (5060 Standard)</option>
-                                <option value="tcp">TCP (5060)</option>
-                                <option value="tls">TLS (5061 Encrypted SIP)</option>
-                                <option value="wss">WSS (Secure WebSocket)</option>
-                                <option value="ws">WS (WebSocket)</option>
+                                <option value="udp"><?php echo htmlspecialchars(t('trunks.transport_udp')); ?></option>
+                                <option value="tcp"><?php echo htmlspecialchars(t('trunks.transport_tcp')); ?></option>
+                                <option value="tls"><?php echo htmlspecialchars(t('trunks.transport_tls')); ?></option>
+                                <option value="wss"><?php echo htmlspecialchars(t('trunks.transport_wss')); ?></option>
+                                <option value="ws"><?php echo htmlspecialchars(t('trunks.transport_ws')); ?></option>
                             </select>
                         </div>
 
