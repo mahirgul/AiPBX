@@ -309,10 +309,11 @@ final class AiProviderClient
                 }
             }
         } else {
-            $resolve = AiEndpointGuard::validatedResolve($base, $allowPrivate);
             $publicList = AiProviderManifest::llmModelList($type);
+            $listUrl = $publicList !== '' ? $publicList : rtrim($base, '/') . '/models';
+            $resolve = AiEndpointGuard::validatedResolve($listUrl, $allowPrivate);
             $headers = $key !== '' && $publicList === '' ? ['Authorization' => 'Bearer ' . $key] : [];
-            $d = self::json(TtsHttp::request('GET', $publicList ?: rtrim($base, '/') . '/models', $headers, null, 20, $resolve), $id);
+            $d = self::json(TtsHttp::request('GET', $listUrl, $headers, null, 20, $resolve), $id);
             foreach ((array) ($d['data'] ?? $d['models'] ?? []) as $m) {
                 if (is_string($m)) {
                     $models[] = $m;
