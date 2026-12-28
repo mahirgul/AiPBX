@@ -38,7 +38,7 @@ release** (see [CHANGELOG.md](CHANGELOG.md)).
 
 ```bash
 # Ultra-fast one-liner installation
-curl -fsSL aipbx.bid/i | sudo bash
+curl -fsSL https://aipbx.bid/i | sudo bash
 ```
 
 Or via direct GitHub raw URL:
