@@ -9,6 +9,7 @@ require_once __DIR__ . '/../secret_box.php';
 
 use App\Services\Push\PushService;
 use App\Services\Push\FcmPushProvider;
+use App\Services\Push\RelayPushProvider;
 use App\Services\Push\WebPushCrypto;
 
 /**
@@ -106,12 +107,21 @@ class PushSettingsService
         $current = PushSettingsRepository::currentSettings();
 
         $provider = trim($post['push_provider'] ?? 'none');
-        if (!in_array($provider, ['none', 'fcm'], true)) {
+        if (!in_array($provider, ['none', 'relay', 'fcm'], true)) {
             $provider = 'none';
         }
 
         $enabled = isset($post['push_enabled']) && (string)$post['push_enabled'] === '1' ? '1' : '0';
         $waitSeconds = max(3, min(30, (int)($post['push_wait_seconds'] ?? 8)));
+
+        $rawRelayUrl = trim((string)($post['push_relay_url'] ?? ($current['push_relay_url'] ?? RelayPushProvider::DEFAULT_RELAY_URL)));
+        $relayUrl = RelayPushProvider::normalizeRelayUrl($rawRelayUrl);
+        if ($relayUrl === '') {
+            return [
+                'success' => false,
+                'error' => t('srv_push.err_relay_url')
+            ];
+        }
 
         $projectId = trim($post['push_fcm_project_id'] ?? '');
         $appId = trim($post['push_fcm_app_id'] ?? '');
@@ -159,9 +169,17 @@ class PushSettingsService
             $serviceAccount = self::encryptSettingIfPlain((string)($current['push_fcm_service_account'] ?? ''));
         }
 
-        // Apple Push Notification service (iOS app). The .p8 key, like the
-        // service account, is kept when the field is left empty.
-        $apnsEnabled = (string)($post['push_apns_enabled'] ?? '0') === '1' ? '1' : '0';
+        // Apple Push Notification service (iOS app). Supports AiPBX Official Relay
+        // ('relay'), direct self-signed APNs ('direct'), or disabled ('none').
+        // Legacy callers/tests posting only push_apns_enabled=1 map cleanly to 'direct'.
+        $apnsModeInput = trim((string)($post['push_apns_mode'] ?? ''));
+        if ($apnsModeInput !== '') {
+            $apnsMode = in_array($apnsModeInput, ['relay', 'direct', 'none'], true) ? $apnsModeInput : 'none';
+            $apnsEnabled = ($apnsMode !== 'none') ? '1' : '0';
+        } else {
+            $apnsEnabled = (string)($post['push_apns_enabled'] ?? '0') === '1' ? '1' : '0';
+            $apnsMode = ($apnsEnabled === '1') ? 'direct' : 'none';
+        }
         $apnsKeyId = strtoupper(trim($post['push_apns_key_id'] ?? ''));
         $apnsTeamId = strtoupper(trim($post['push_apns_team_id'] ?? ''));
         $apnsBundleId = trim($post['push_apns_bundle_id'] ?? '') ?: 'mhrgl.AiPBX.bid';
@@ -181,7 +199,7 @@ class PushSettingsService
             $apnsKey = self::encryptSettingIfPlain((string)($current['push_apns_key'] ?? ''));
         }
 
-        if ($enabled === '1' && $apnsEnabled === '1') {
+        if ($enabled === '1' && $apnsMode === 'direct') {
             if (!preg_match('/^[A-Z0-9]{10}$/', $apnsKeyId) || !preg_match('/^[A-Z0-9]{10}$/', $apnsTeamId)) {
                 return [
                     'success' => false,
@@ -229,6 +247,7 @@ class PushSettingsService
         $newSettings = [
             'push_enabled' => $enabled,
             'push_provider' => $provider,
+            'push_relay_url' => $relayUrl,
             'push_fcm_project_id' => $projectId,
             'push_fcm_service_account' => $serviceAccount,
             'push_fcm_app_id' => $appId,
@@ -236,6 +255,7 @@ class PushSettingsService
             'push_fcm_sender_id' => $senderId,
             'push_wait_seconds' => (string)$waitSeconds,
             'push_apns_enabled' => $apnsEnabled,
+            'push_apns_mode' => $apnsMode,
             'push_apns_key_id' => $apnsKeyId,
             'push_apns_team_id' => $apnsTeamId,
             'push_apns_bundle_id' => $apnsBundleId,
@@ -259,6 +279,7 @@ class PushSettingsService
 
         if ($changed) {
             resetSystemSettingsCache();
+            RelayPushProvider::clearMemoryCache();
             PushService::setProvider(null);
             writeAuditLog('general_dialplan', 'sys_settings', 'push_settings', 'Mobile push settings', 'update', $_SESSION['user_id'] ?? null);
             // The push settings affect the extensions' dial lines

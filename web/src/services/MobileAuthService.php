@@ -339,14 +339,29 @@ final class MobileAuthService
             // Keep default 5060 when pjsipsettings is unavailable.
         }
 
-        $pushConfig = [
-            'enabled'        => getSystemSetting('push_enabled', '0') === '1',
-            'provider'       => getSystemSetting('push_provider', 'none'),
-            'fcm_project_id' => getSystemSetting('push_fcm_project_id', ''),
-            'fcm_app_id'     => getSystemSetting('push_fcm_app_id', ''),
-            'fcm_api_key'    => getSystemSetting('push_fcm_api_key', ''),
-            'fcm_sender_id'  => getSystemSetting('push_fcm_sender_id', ''),
-        ];
+        $pushEnabled = getSystemSetting('push_enabled', '0') === '1';
+        $rawProvider = (string) getSystemSetting('push_provider', 'none');
+        if ($pushEnabled && $rawProvider === 'relay') {
+            require_once __DIR__ . '/push/RelayPushProvider.php';
+            $relayFcm = \App\Services\Push\RelayPushProvider::fetchFcmClientConfig();
+            $pushConfig = [
+                'enabled'        => $relayFcm !== null,
+                'provider'       => $relayFcm !== null ? 'fcm' : 'none',
+                'fcm_project_id' => (string) ($relayFcm['project_id'] ?? ''),
+                'fcm_app_id'     => (string) ($relayFcm['app_id'] ?? ''),
+                'fcm_api_key'    => (string) ($relayFcm['api_key'] ?? ''),
+                'fcm_sender_id'  => (string) ($relayFcm['sender_id'] ?? ''),
+            ];
+        } else {
+            $pushConfig = [
+                'enabled'        => $pushEnabled,
+                'provider'       => $rawProvider === 'fcm' ? 'fcm' : 'none',
+                'fcm_project_id' => getSystemSetting('push_fcm_project_id', ''),
+                'fcm_app_id'     => getSystemSetting('push_fcm_app_id', ''),
+                'fcm_api_key'    => getSystemSetting('push_fcm_api_key', ''),
+                'fcm_sender_id'  => getSystemSetting('push_fcm_sender_id', ''),
+            ];
+        }
 
         return [
             'success' => true,
