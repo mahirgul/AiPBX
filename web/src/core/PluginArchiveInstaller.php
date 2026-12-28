@@ -88,7 +88,88 @@ final class PluginArchiveInstaller
                 return false;
             }
         }
+        if (is_array($hooks['admin_page'] ?? null) && array_key_exists('group_setting', $hooks['admin_page'])
+            && $hooks['admin_page']['group_setting'] !== null && $hooks['admin_page']['group_setting'] !== '') {
+            if (!is_string($hooks['admin_page']['group_setting'])
+                || preg_match('/^[a-zA-Z0-9_-]{1,64}$/D', trim($hooks['admin_page']['group_setting'])) !== 1) {
+                return false;
+            }
+        }
         return true;
+    }
+
+    public static function lockPath(string $customDir, string $slug): string
+    {
+        $safeSlug = (string) preg_replace('/[^a-z0-9-]/', '', $slug);
+        return rtrim($customDir, '/') . '/.install-' . $safeSlug . '.lock';
+    }
+
+    /**
+     * Acquire an exclusive installation/lifecycle lock for `$slug`.
+     *
+     * Recovers cleanly from a stale non-writable lock file (e.g. left owned by root after
+     * a CLI install) when `$customDir` itself is writable by the current user, and surfaces
+     * distinct actionable errors for open/permission failures vs active lock contention.
+     *
+     * @return resource
+     */
+    public static function acquirePluginLock(string $customDir, string $slug)
+    {
+        if (!is_dir($customDir)) {
+            @mkdir($customDir, 0750, true);
+        }
+        $lockPath = self::lockPath($customDir, $slug);
+        if (is_link($lockPath)) {
+            if (!is_writable($customDir) || !@unlink($lockPath)) {
+                throw new \RuntimeException(
+                    "Refusing to use symlink plugin lock file ({$lockPath}). Remove it and retry."
+                );
+            }
+        }
+
+        $lock = @fopen($lockPath, 'c');
+        if ($lock === false && file_exists($lockPath) && !is_link($lockPath) && !is_writable($lockPath) && is_writable($customDir)) {
+            // Unix directory write permission lets www-data replace a stale root-owned lock file.
+            if (@unlink($lockPath)) {
+                $lock = @fopen($lockPath, 'c');
+            }
+        }
+        if ($lock === false) {
+            throw new \RuntimeException(
+                "Could not open plugin lock file ({$lockPath}): permission denied. Ensure {$customDir} is writable by the web server user or remove the stale lock file."
+            );
+        }
+
+        // Prevent root-run CLI installs from creating a root:root 0644 lock file that blocks portal uploads.
+        if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+            @chmod($lockPath, 0664);
+            @chown($lockPath, 'www-data');
+            @chgrp($lockPath, 'www-data');
+        }
+
+        if (!flock($lock, LOCK_EX)) {
+            @fclose($lock);
+            throw new \RuntimeException(
+                "Could not acquire installation lock for plugin \"{$slug}\" (another installation or uninstall is currently in progress)."
+            );
+        }
+        return $lock;
+    }
+
+    /**
+     * Release an installation/lifecycle lock and optionally unlink the lock file.
+     *
+     * @param mixed $lock
+     */
+    public static function releasePluginLock(mixed $lock, string $lockPath, bool $removeFile = false): void
+    {
+        if ($removeFile && !is_link($lockPath) && file_exists($lockPath)) {
+            @unlink($lockPath);
+        }
+        if (is_resource($lock)) {
+            @flock($lock, LOCK_UN);
+            @fclose($lock);
+        }
     }
 
     /**
@@ -334,10 +415,7 @@ final class PluginArchiveInstaller
                 $validateServiceManifest($manifest, $stageDir);
             }
 
-            $lock = fopen($customDir . '/.install-' . $slug . '.lock', 'c');
-            if ($lock === false || !flock($lock, LOCK_EX)) {
-                throw new \RuntimeException('Could not lock the plugin for installation.');
-            }
+            $lock = self::acquirePluginLock($customDir, $slug);
 
             if (is_dir($targetDir)) {
                 $prevManifestRaw = @file_get_contents($targetDir . '/plugin.json');
@@ -442,10 +520,7 @@ final class PluginArchiveInstaller
                 self::removeDirectoryRecursive($oldDir);
             }
             $resetCache();
-            if (is_resource($lock)) {
-                @flock($lock, LOCK_UN);
-                fclose($lock);
-            }
+            self::releasePluginLock($lock, self::lockPath($customDir, $slug));
         }
 
         if ($enabled && !empty($manifest['hooks']['sync_domain'])) {

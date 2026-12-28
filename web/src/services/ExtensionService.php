@@ -360,6 +360,7 @@ class ExtensionService {
                     QueueHelper::setMembership($old_ext, $qn, false);
                 }
             }
+            QueueHelper::closeAgentPauseIfNotInAnyQueue($db, (string) $old_ext, [], false);
             $uid = $_SESSION['user_id'] ?? null;
             markPendingSync('extensions', 'extension', $old_ext, "Extension: {$old_ext} (removed)", 'delete', $uid);
             markPendingSync('general_dialplan', 'general_dialplan', 'dialplan', "Extension dialplan ({$old_ext} removed)", 'update', $uid);

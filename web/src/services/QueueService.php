@@ -229,9 +229,21 @@ class QueueService {
             ] + self::improvementColumns($data, $selected_members);
 
             $is_new = ($queue_id <= 0);
+            $prevQueueRow = $is_new
+                ? null
+                : DBHelper::fetchOne('SELECT queue_name, members_json, static_members_json, is_active FROM pbx_queues WHERE id = ?', [$queue_id]);
             $id = DBHelper::save('pbx_queues', $q_data);
             $q_data['id'] = $id;
             QueueHelper::syncQueueToDetails($q_data);
+
+            if (is_array($prevQueueRow)) {
+                $prevMembers = self::decodeMemberList($prevQueueRow['members_json'] ?? null, $prevQueueRow['static_members_json'] ?? null);
+                $removedMembers = ($is_active === 0)
+                    ? $prevMembers
+                    : array_values(array_diff($prevMembers, $selected_members));
+                $prevQueueName = (string) ($prevQueueRow['queue_name'] ?? $queue_name);
+                self::reconcileRemovedMembersPauseLogs($removedMembers, $prevQueueName);
+            }
 
             // Not pushed to Asterisk right away — it waits until the admin
             // presses Apply on the "Apply" page (2026-08-24, deferred reload
@@ -241,6 +253,49 @@ class QueueService {
 
             return sprintf(t('srv_queue.saved'), $title, $queue_name);
         });
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function decodeMemberList(mixed $membersJson, mixed $staticMembersJson): array
+    {
+        $all = [];
+        foreach ([$membersJson, $staticMembersJson] as $raw) {
+            $decoded = is_string($raw) ? json_decode($raw, true) : null;
+            if (!is_array($decoded)) {
+                continue;
+            }
+            foreach ($decoded as $ext) {
+                $clean = (string) preg_replace('/[^0-9]/', '', (string) $ext);
+                if ($clean !== '' && !in_array($clean, $all, true)) {
+                    $all[] = $clean;
+                }
+            }
+        }
+        return $all;
+    }
+
+    /**
+     * Close open `cc_pause_logs` records for extensions removed from a queue (or belonging
+     * to a disabled/deleted queue) when they are no longer a member of any remaining queue.
+     *
+     * @param list<string> $extensions
+     */
+    private static function reconcileRemovedMembersPauseLogs(array $extensions, string $excludeQueueName = ''): void
+    {
+        if ($extensions === []) {
+            return;
+        }
+        $db = getDB();
+        $exclude = $excludeQueueName !== '' ? $excludeQueueName : null;
+        foreach (array_values(array_unique($extensions)) as $ext) {
+            $clean = (string) preg_replace('/[^0-9]/', '', (string) $ext);
+            if ($clean === '') {
+                continue;
+            }
+            QueueHelper::closeAgentPauseIfNotInAnyQueue($db, $clean, null, true, null, $exclude);
+        }
     }
 
     private static function markQueueDialplanSync(string|int $ref, string $label, string $action, mixed $uid, bool $includeAiApps): void
@@ -263,13 +318,19 @@ class QueueService {
     {
         return PBXHelper::handleAction($csrf_token, function () use ($queue_id) {
             $id = (int) $queue_id;
-            $row = DBHelper::fetchOne('SELECT queue_name, title, is_active, internal_number, pre_queue_ai_app_id FROM pbx_queues WHERE id = ?', [$id]);
+            $row = DBHelper::fetchOne('SELECT queue_name, title, is_active, internal_number, pre_queue_ai_app_id, members_json, static_members_json FROM pbx_queues WHERE id = ?', [$id]);
             if (!$row || $row['is_active'] === null) {
                 throw new \Exception(t('common.not_found'));
             }
 
             $active = (int) $row['is_active'] !== 1;
             DBHelper::update('pbx_queues', ['is_active' => (int) $active], 'id', $id);
+            if (!$active) {
+                self::reconcileRemovedMembersPauseLogs(
+                    self::decodeMemberList($row['members_json'] ?? null, $row['static_members_json'] ?? null),
+                    (string) ($row['queue_name'] ?? '')
+                );
+            }
             $status = t($active ? 'common.active' : 'common.passive');
             $label = $row['title'] ?: $id;
             $ref = !empty($row['queue_name']) ? (string) $row['queue_name'] : $id;
@@ -289,7 +350,7 @@ class QueueService {
     public static function deleteQueue($queue_id, $csrf_token) {
         return PBXHelper::handleAction($csrf_token, function() use ($queue_id) {
             $queue_id = intval($queue_id);
-            $q_row = DBHelper::fetchOne("SELECT queue_name, title, internal_number, pre_queue_ai_app_id FROM pbx_queues WHERE id = ?", [$queue_id]);
+            $q_row = DBHelper::fetchOne("SELECT queue_name, title, internal_number, pre_queue_ai_app_id, members_json, static_members_json FROM pbx_queues WHERE id = ?", [$queue_id]);
             $q_name = $q_row['queue_name'] ?? null;
             if (!empty($q_name)) {
                 $refs = \PBX\Destinations\DestinationRegistry::usageCount('queue', [$q_name, (string) $queue_id]);
@@ -300,6 +361,12 @@ class QueueService {
             }
             getDB()->prepare('DELETE FROM cc_callbacks WHERE queue_id = ?')->execute([$queue_id]);
             DBHelper::delete('pbx_queues', 'id', $queue_id);
+            if (is_array($q_row)) {
+                self::reconcileRemovedMembersPauseLogs(
+                    self::decodeMemberList($q_row['members_json'] ?? null, $q_row['static_members_json'] ?? null),
+                    (string) ($q_name ?? '')
+                );
+            }
             self::markQueueDialplanSync($q_name ?: ('id_' . $queue_id), (string) ($q_row['title'] ?? $q_name ?? $queue_id) . ' (deleted)', 'delete', $_SESSION['user_id'] ?? null, !empty($q_row['pre_queue_ai_app_id']));
 
             return t('srv_queue.deleted');

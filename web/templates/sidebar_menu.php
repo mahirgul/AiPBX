@@ -39,6 +39,7 @@ return [
             ['href' => '/meetings', 'icon' => 'fas fa-video', 'label' => 'sidebar.item_meetings', 'show' => $can('meetings'), 'pages' => ['meetings.php'], 'uri' => '/meetings'],
             ['href' => '/cdr-reports', 'icon' => 'fas fa-file-audio', 'label' => 'sidebar.item_cdr_reports', 'show' => $can('cdr_reports') || $can('cc_reports'), 'pages' => ['cdr_reports.php', 'reports.php']],
             ['href' => '/phonebook', 'icon' => 'fas fa-address-book', 'label' => 'sidebar.item_phonebook', 'show' => $can('phonebook'), 'pages' => ['phonebook.php']],
+            ...PluginManager::dynamicSidebarItems($isAdmin, 'dashboard'),
             ...PluginManager::userSidebarItems((array) ($user ?? [])),
         ],
     ],

@@ -14,6 +14,18 @@ function closeExtensionModal() {
     UIHelper.closeOverlayModal('extensionModal');
 }
 
+function openExtensionImportModal() {
+    const modal = document.getElementById('extensionImportModal');
+    if (modal) {
+        modal.style.display = 'flex';
+        modal.classList.add('active');
+    }
+}
+
+function closeExtensionImportModal() {
+    UIHelper.closeOverlayModal('extensionImportModal');
+}
+
 function switchExtensionTab(tabKey, btn) {
     const panes = document.querySelectorAll('.ext-tab-pane');
     panes.forEach(pane => {
