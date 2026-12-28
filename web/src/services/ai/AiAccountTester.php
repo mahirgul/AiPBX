@@ -41,6 +41,9 @@ final class AiAccountTester
             case 'openrouter':
                 $d = AiProviderClient::json(TtsHttp::request('GET', 'https://openrouter.ai/api/v1/key', ['Authorization' => 'Bearer ' . $k], null, 20), $id);
                 return t('ai_cloud.test_ok') . (isset($d['data']['limit_remaining']) ? ' · ' . $d['data']['limit_remaining'] : '');
+            case 'trustedrouter':
+                $d = AiProviderClient::json(TtsHttp::request('GET', 'https://api.trustedrouter.com/v1/key', ['Authorization' => 'Bearer ' . $k], null, 20), $id);
+                return t('ai_cloud.test_ok') . (isset($d['data']['limit_remaining']) ? ' · ' . $d['data']['limit_remaining'] : '');
             case 'nvidia':
             case 'nvidia_local':
             case 'qwen':

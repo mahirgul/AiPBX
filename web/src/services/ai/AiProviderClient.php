@@ -158,7 +158,7 @@ final class AiProviderClient
             return '';
         }
         $resolve = AiEndpointGuard::validatedResolve($base, $allowPrivate);
-        $headers = ['Content-Type' => 'application/json'];
+        $headers = ['Content-Type' => 'application/json'] + AiProviderManifest::llmHeaders($type);
         if ($key !== '') {
             $headers['Authorization'] = 'Bearer ' . $key;
         }
@@ -254,8 +254,9 @@ final class AiProviderClient
                 'api_key' => $key, 'allow_private' => false];
         }
         $path = $operation === 'embed' ? '/embeddings' : '/chat/completions';
+        $headers = AiProviderManifest::llmHeaders($type);
         return ['adapter' => 'openai', 'model' => $model, 'url' => $base . $path,
-            'api_key' => $key, 'allow_private' => AiProviderManifest::privateOk($type)];
+            'api_key' => $key, 'allow_private' => AiProviderManifest::privateOk($type)] + ($headers !== [] ? ['headers' => $headers] : []);
     }
 
     /**
@@ -309,8 +310,9 @@ final class AiProviderClient
             }
         } else {
             $resolve = AiEndpointGuard::validatedResolve($base, $allowPrivate);
-            $headers = $key !== '' ? ['Authorization' => 'Bearer ' . $key] : [];
-            $d = self::json(TtsHttp::request('GET', rtrim($base, '/') . '/models', $headers, null, 20, $resolve), $id);
+            $publicList = AiProviderManifest::llmModelList($type);
+            $headers = $key !== '' && $publicList === '' ? ['Authorization' => 'Bearer ' . $key] : [];
+            $d = self::json(TtsHttp::request('GET', $publicList ?: rtrim($base, '/') . '/models', $headers, null, 20, $resolve), $id);
             foreach ((array) ($d['data'] ?? $d['models'] ?? []) as $m) {
                 if (is_string($m)) {
                     $models[] = $m;

@@ -34,7 +34,7 @@ final class CloudAiServiceTest extends TestCase
         foreach ($this->before as $k => $v) {
             $st->execute([$k, $v]);
         }
-        $db->exec("DELETE FROM ai_cloud_usage WHERE provider LIKE 'test%' OR provider IN ('deepgram', 'groq', 'openai', 'nvidia', 'qwen', 'openai_compat')");
+        $db->exec("DELETE FROM ai_cloud_usage WHERE provider LIKE 'test%' OR provider IN ('deepgram', 'groq', 'openai', 'nvidia', 'qwen', 'openai_compat', 'trustedrouter')");
     }
 
     private function fake(array $answer): void
@@ -384,6 +384,27 @@ final class CloudAiServiceTest extends TestCase
         $this->assertArrayNotHasKey('Authorization', $c['headers']);
         $this->assertEqualsCanonicalizing(['provider' => 'openai_compat', 'api_key' => '', 'model' => 'qwen2.5:7b', 'base_url' => 'http://10.0.0.5:11434/v1'],
             CloudAiService::llmSettings('openai_compat'));
+    }
+
+    public function testTrustedRouterChatsAndListsItsModelsWithoutTheKey(): void
+    {
+        CloudAiService::save('trustedrouter', ['api_key' => 'sk-tr-test-123']);
+        $this->fake(['choices' => [['message' => ['content' => 'ok']]]]);
+        CloudAiService::chat('trustedrouter', 'hi');
+        $c = end($this->calls);
+        $this->assertSame('https://api.trustedrouter.com/v1/chat/completions', $c['url']);
+        $this->assertSame('Bearer sk-tr-test-123', $c['headers']['Authorization']);
+        $this->assertSame('AiPBX', $c['headers']['X-Title']);
+        $this->assertSame('google/gemini-3.5-flash-lite', json_decode($c['body'], true)['model']);
+        $this->assertSame(['X-Title' => 'AiPBX'], CloudAiService::gatewayConfig('trustedrouter')['headers']);
+        $this->assertArrayNotHasKey('headers', CloudAiService::gatewayConfig('nvidia', ['api_key' => 'nvapi-test-123']));
+
+        $this->fake(['data' => [['id' => 'z-ai/glm-5.3'], ['id' => 'anthropic/claude-haiku-5.5'], ['name' => 'no id']]]);
+        $r = CloudAiService::discoverModels('trustedrouter', [], true);
+        $this->assertSame(['anthropic/claude-haiku-5.5', 'z-ai/glm-5.3'], $r['models']);
+        $c = end($this->calls);
+        $this->assertSame('https://api.trustedrouter.com/v1/models?output_modalities=text&view=compact', $c['url']);
+        $this->assertArrayNotHasKey('Authorization', $c['headers'], 'the list is public');
     }
 
     public function testOpenAiSpeechModelIsNotTheLanguageModel(): void
