@@ -151,6 +151,24 @@ class MyPhoneController extends BaseController
             return;
         }
 
+        if (static::isPost() && ($_POST['action'] ?? '') === 'remove_mobile_device') {
+            if (!static::verifyCsrf()) {
+                static::notifyError(t('my_phone.msg_csrf_error'));
+            } elseif (!hasModulePermission('my_phone', 'edit')) {
+                static::notifyError(t('roles.read_only_badge'));
+            } else {
+                $deviceRowId = (int) ($_POST['device_id'] ?? 0);
+                if (MyPhoneRepository::deactivateMobileDevice($userId, $deviceRowId)) {
+                    writeAuditLog('general_dialplan', 'mobile_device', (string) $deviceRowId, 'Removed mobile device registration', 'delete', $userId);
+                    static::notifySuccess(t('mobile_api.device_deactivated'));
+                } else {
+                    static::notifyError(t('common.action_failed'));
+                }
+            }
+            static::redirect('/my-phone?tab=settings');
+            return;
+        }
+
         if (static::isPost() && in_array($_POST['action'] ?? '', ['save_appearance', 'reset_appearance', 'upload_avatar', 'remove_avatar'], true)) {
             if (!static::verifyCsrf()) {
                 static::notifyError(t('my_phone.msg_csrf_error'));
