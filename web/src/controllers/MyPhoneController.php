@@ -159,6 +159,13 @@ class MyPhoneController extends BaseController
             } else {
                 $deviceRowId = (int) ($_POST['device_id'] ?? 0);
                 if (MyPhoneRepository::deactivateMobileDevice($userId, $deviceRowId)) {
+                    markPendingSync('general_dialplan', 'mobile_device', (string) $deviceRowId, 'Removed mobile device registration', 'delete', $userId);
+                    try {
+                        require_once dirname(__DIR__) . '/sync/SyncGeneralDialplan.php';
+                        syncGeneralDialplan();
+                    } catch (\Throwable $e) {
+                        // Pending sync marker remains set if immediate dialplan apply fails.
+                    }
                     writeAuditLog('general_dialplan', 'mobile_device', (string) $deviceRowId, 'Removed mobile device registration', 'delete', $userId);
                     static::notifySuccess(t('mobile_api.device_deactivated'));
                 } else {

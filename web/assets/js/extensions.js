@@ -15,11 +15,7 @@ function closeExtensionModal() {
 }
 
 function openExtensionImportModal() {
-    const modal = document.getElementById('extensionImportModal');
-    if (modal) {
-        modal.style.display = 'flex';
-        modal.classList.add('active');
-    }
+    UIHelper.openOverlayModal('extensionImportModal');
 }
 
 function closeExtensionImportModal() {

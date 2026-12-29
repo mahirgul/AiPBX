@@ -378,7 +378,8 @@ final class LdapDirectoryProvider implements DirectoryProviderInterface
             return;
         }
         // 0x7f000001 and the like: no address for gethostbynamel(), 127.0.0.1 for libldap.
-        if (AiEndpointGuard::isNonCanonicalIpv4($lower)) {
+        require_once dirname(__DIR__, 2) . '/core/ProxyTrust.php';
+        if (ProxyTrust::isNonCanonicalIpv4($lower)) {
             throw new InvalidArgumentException('Loopback, unspecified, and cloud metadata hosts are blocked for LDAP directory sync.');
         }
 

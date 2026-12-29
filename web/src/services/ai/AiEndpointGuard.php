@@ -152,27 +152,8 @@ final class AiEndpointGuard
      */
     public static function isNonCanonicalIpv4(string $host): bool
     {
-        if (filter_var($host, FILTER_VALIDATE_IP) !== false || str_contains($host, ':')) {
-            return false;
-        }
-        // Reject integer (2852039166), hex (0x7f000001), octal (0177.0.0.1), and short dotted (127.1) IPv4 forms.
-        if (preg_match('/^(?:0x[0-9a-f]+|\d+)$/iD', $host)) {
-            return true;
-        }
-        $parts = explode('.', $host);
-        if (count($parts) >= 2 && count($parts) <= 4) {
-            $allNum = true;
-            foreach ($parts as $part) {
-                if ($part === '' || !preg_match('/^(?:0x[0-9a-f]+|0[0-7]+|\d+)$/iD', $part)) {
-                    $allNum = false;
-                    break;
-                }
-            }
-            if ($allNum) {
-                return true;
-            }
-        }
-        return false;
+        require_once dirname(__DIR__, 2) . '/core/ProxyTrust.php';
+        return ProxyTrust::isNonCanonicalIpv4($host);
     }
 
     private static function isLocalHostname(string $host): bool

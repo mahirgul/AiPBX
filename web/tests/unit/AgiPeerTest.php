@@ -63,4 +63,27 @@ TXT;
         $this->assertNotFalse($fork);
         $this->assertLessThan($fork, $check);
     }
+
+    public function testPortalTestAuthVerifiesFreshSignedGreetingAndStripsInternalHeaders(): void
+    {
+        $secret = 'test-secret-key-0123456789abcdef';
+        $now = 1800000000;
+        $hmac = AgiScriptService::signTestAuth('lookup_crm', $now, $secret);
+        $env = "agi_network: yes\n"
+            . "agi_network_script: lookup_crm\n"
+            . "agi_context: aipbx-test\n"
+            . "agi_version: aipbx-test\n"
+            . "agi_aipbx_test_ts: {$now}\n"
+            . "agi_aipbx_test_hmac: {$hmac}\n\n";
+
+        $this->assertTrue(AgiScriptService::verifyTestAuth($env, $now + 5, $secret));
+        $this->assertFalse(AgiScriptService::verifyTestAuth($env, $now + 120, $secret), 'expired timestamp rejected');
+        $this->assertFalse(AgiScriptService::verifyTestAuth(str_replace('lookup_crm', 'other_script', $env), $now, $secret), 'script swap rejected');
+        $this->assertFalse(AgiScriptService::verifyTestAuth(str_replace('aipbx-test', 'from-internal', $env), $now, $secret), 'non-test context rejected');
+
+        $stripped = AgiScriptService::stripTestAuthHeaders($env);
+        $this->assertStringNotContainsString('agi_aipbx_test_ts', $stripped);
+        $this->assertStringNotContainsString('agi_aipbx_test_hmac', $stripped);
+        $this->assertStringContainsString('agi_network_script: lookup_crm', $stripped);
+    }
 }

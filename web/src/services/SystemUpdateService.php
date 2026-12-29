@@ -59,7 +59,7 @@ class SystemUpdateService
         if ($valid === null) {
             return ['success' => false, 'error' => t('system_update.channel_invalid')];
         }
-        if (self::isRunning() || self::isAptRunning() || self::isAutoRunning()) {
+        if (self::isRunning() || self::isAptRunning() || self::isAutoRunning() || self::isRebootActive()) {
             return ['success' => false, 'error' => t('system_update.already_running')];
         }
         $res = PrivHelper::run(['update', 'channel', $valid]);
@@ -422,13 +422,20 @@ class SystemUpdateService
         return $status;
     }
 
+    /** Whether a scheduled or manual server reboot is currently waiting for calls or executing. */
+    public static function isRebootActive(?string $rebootStatusFile = null): bool
+    {
+        $st = self::rebootStatus($rebootStatusFile);
+        return is_array($st) && in_array((string) ($st['state'] ?? ''), ['waiting', 'rebooting'], true);
+    }
+
     /** Trigger an immediate server reboot when /var/run/reboot-required is present. */
     public static function rebootNow(?string $rebootFile = null): array
     {
         if (!self::rebootRequired($rebootFile)) {
             return ['success' => false, 'error' => t('system_update.reboot_not_required')];
         }
-        if (self::isRunning() || self::isAptRunning() || self::isAutoRunning()) {
+        if (self::isRunning() || self::isAptRunning() || self::isAutoRunning() || self::isRebootActive()) {
             return ['success' => false, 'error' => t('system_update.already_running')];
         }
         $res = PrivHelper::run(['update', 'reboot']);
@@ -490,7 +497,7 @@ class SystemUpdateService
     /** Starts the update in the background. */
     public static function start(string $calls = 'wait'): array
     {
-        if (self::isRunning() || self::isAptRunning() || self::isAutoRunning()) {
+        if (self::isRunning() || self::isAptRunning() || self::isAutoRunning() || self::isRebootActive()) {
             return ['success' => false, 'error' => t('system_update.already_running')];
         }
         $args = ['update', 'start'];
@@ -506,7 +513,7 @@ class SystemUpdateService
     /** Starts OS package upgrade (apt-get update && apt-get upgrade) in the background. */
     public static function startAptUpgrade(): array
     {
-        if (self::isRunning() || self::isAptRunning() || self::isAutoRunning()) {
+        if (self::isRunning() || self::isAptRunning() || self::isAutoRunning() || self::isRebootActive()) {
             return ['success' => false, 'error' => t('system_update.already_running')];
         }
         $res = PrivHelper::run(['update', 'apt-upgrade']);
@@ -520,7 +527,7 @@ class SystemUpdateService
     /** Starts configured scheduled updates immediately in the background. */
     public static function startAutoRun(): array
     {
-        if (self::isRunning() || self::isAptRunning() || self::isAutoRunning()) {
+        if (self::isRunning() || self::isAptRunning() || self::isAutoRunning() || self::isRebootActive()) {
             return ['success' => false, 'error' => t('system_update.already_running')];
         }
         $res = PrivHelper::run(['update', 'auto-run']);

@@ -106,13 +106,13 @@ func (s *Server) HandleInternalAppNotice(w http.ResponseWriter, r *http.Request)
 		writeJSONError(w, http.StatusServiceUnavailable, "Chat database unavailable.")
 		return
 	}
-	// External messaging channels (mobile_inbox) allow higher interactive throughput
-	// (burst 30, then 1 every 3s per app/user); general app notices stay at burst 20, 1/30s.
-	rlRate, rlBurst := 1.0/30, 20
+	// External messaging channels (mobile_inbox) use a separate higher-throughput bucket
+	// (burst 30, then 1 every 3s per app/user) so general notices never throttle inbox replies.
+	rlAction, rlRate, rlBurst := "app-notice", 1.0/30, 20
 	if in.MobileInbox {
-		rlRate, rlBurst = 1.0/3, 30
+		rlAction, rlRate, rlBurst = "app-notice-inbox", 1.0/3, 30
 	}
-	if !s.allowUserAction("app-notice", in.App+":"+in.Extension, rlRate, rlBurst) {
+	if !s.allowUserAction(rlAction, in.App+":"+in.Extension, rlRate, rlBurst) {
 		writeJSONError(w, http.StatusTooManyRequests, "Too many notices.")
 		return
 	}

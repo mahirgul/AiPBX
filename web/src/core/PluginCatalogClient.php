@@ -12,9 +12,10 @@ require_once dirname(__DIR__) . '/helpers.php';
  */
 final class PluginCatalogClient
 {
-    public const UPDATE_CHANNEL_FILE = '/var/lib/aipbx-system/update-channel';
-    public const UPDATE_STATUS_FILE  = '/var/lib/aipbx-system/update-status.json';
-    public const UPDATE_CHECK_FILE   = '/var/lib/aipbx-system/update-check.json';
+    public const UPDATE_CHANNEL_FILE  = '/var/lib/aipbx-system/update-channel';
+    public const UPDATE_STATUS_FILE   = '/var/lib/aipbx-system/update-status.json';
+    public const UPDATE_CHECK_FILE    = '/var/lib/aipbx-system/update-check.json';
+    public const INSTALLED_BUILD_FILE = '/var/lib/aipbx-system/installed-build.json';
 
     /** Optional test override for whether the running server is on an installed `next@<sha>` build. */
     public static ?bool $installedNextBuildOverride = null;
@@ -37,10 +38,11 @@ final class PluginCatalogClient
     public static function isInstalledNextBuild(
         ?string $channelFile = null,
         ?string $statusFile = null,
-        ?string $checkFile = null
+        ?string $checkFile = null,
+        ?string $buildFile = null
     ): bool {
         if (self::$installedNextBuildOverride !== null
-            && $channelFile === null && $statusFile === null && $checkFile === null) {
+            && $channelFile === null && $statusFile === null && $checkFile === null && $buildFile === null) {
             return self::$installedNextBuildOverride;
         }
         if (self::readUpdateChannel($channelFile) !== 'next') {
@@ -53,6 +55,17 @@ final class PluginCatalogClient
                 && ($status['state'] ?? '') === 'done'
                 && str_starts_with((string) ($status['to'] ?? ''), 'next@')) {
                 return true;
+            }
+        }
+        $buildPath = $buildFile ?? ($statusFile !== null ? dirname($statusFile) . '/installed-build.json' : self::INSTALLED_BUILD_FILE);
+        if (is_file($buildPath) && !is_link($buildPath) && is_readable($buildPath)) {
+            $build = json_decode((string) @file_get_contents($buildPath), true);
+            if (is_array($build) && ($build['is_next'] ?? false) === true) {
+                $baseVer = is_string($build['base_version'] ?? null) ? trim($build['base_version']) : '';
+                $runningVer = defined('AIPBX_VERSION') ? (string) AIPBX_VERSION : '';
+                if ($baseVer === '' || $runningVer === '' || $runningVer === 'dev' || $baseVer === $runningVer) {
+                    return true;
+                }
             }
         }
         $checkPath = $checkFile ?? self::UPDATE_CHECK_FILE;

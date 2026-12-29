@@ -554,6 +554,21 @@ final class SystemUpdateServiceTest extends TestCase
         ]));
         $this->assertTrue(PluginCatalogClient::isInstalledNextBuild($chanFile, $statusFile, $checkFile));
 
+        // Manual git checkout next + install.sh --upgrade persists installed-build.json: stays true even after origin/next advances
+        $buildFile = $this->tmpDir . '/installed-build.json';
+        file_put_contents($checkFile, json_encode([
+            'ok' => true, 'channel' => 'next', 'available' => true, 'current_commit' => 'd7e486b9', 'latest' => 'next@99999999',
+        ]));
+        $this->assertFalse(PluginCatalogClient::isInstalledNextBuild($chanFile, $statusFile, $checkFile, $buildFile));
+        file_put_contents($buildFile, json_encode([
+            'base_version' => AIPBX_VERSION, 'commit' => 'd7e486b9', 'is_next' => true,
+        ]));
+        $this->assertTrue(PluginCatalogClient::isInstalledNextBuild($chanFile, $statusFile, $checkFile, $buildFile));
+        file_put_contents($chanFile, "stable\n");
+        $this->assertFalse(PluginCatalogClient::isInstalledNextBuild($chanFile, $statusFile, $checkFile, $buildFile));
+        file_put_contents($chanFile, "next\n");
+        unlink($buildFile);
+
         // Effective version math: 1.86.0 on next satisfies up to 1.87.0, never 1.88.0 / 99.99.99
         $this->assertFalse(PluginCatalogClient::satisfiesRequiresAipbx('1.87.0', '1.86.0', false));
         $this->assertTrue(PluginCatalogClient::satisfiesRequiresAipbx('1.86.0', '1.86.0', false));

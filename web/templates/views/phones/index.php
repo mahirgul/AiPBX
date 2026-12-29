@@ -489,7 +489,6 @@ $configuredModels = PhoneDiscoveryService::parseModels($discovery['provision_dis
                 <div class="form-group">
                     <label class="form-label"><?php echo h(sprintf(t('phones.wallpaper_file'), $uploadLimit)); ?></label>
                     <input type="file" name="wallpaper" accept=".jpg,.jpeg,.png,image/jpeg,image/png" class="form-control" required>
-                    <div class="text-muted u-fs-11"><?php echo h(t('phones.wallpaper_help')); ?></div>
                 </div>
                 <?php echo uiModalFooter("UIHelper.closeOverlayModal('phoneWallpaperModal')", t('phones.wallpaper_upload'), '', 'fa-upload'); ?>
             </form>

@@ -15,6 +15,36 @@ final class ProxyTrust
     public const DEFAULT_TRUSTED_PROXIES = '127.0.0.1, ::1';
 
     /**
+     * An IPv4 address written in a non-canonical form PHP's validators do not treat as IP
+     * (0x7f000001, 0x7f.1, 0177.0.0.1, 2130706433, 127.1) while C resolvers (inet_aton) still
+     * dial it: L0 network primitive shared across AI, DB, LDAP, and SFTP guards without
+     * introducing cross-domain L3 coupling.
+     */
+    public static function isNonCanonicalIpv4(string $host): bool
+    {
+        if (filter_var($host, FILTER_VALIDATE_IP) !== false || str_contains($host, ':')) {
+            return false;
+        }
+        if (preg_match('/^(?:0x[0-9a-f]+|\d+)$/iD', $host)) {
+            return true;
+        }
+        $parts = explode('.', $host);
+        if (count($parts) >= 2 && count($parts) <= 4) {
+            $allNum = true;
+            foreach ($parts as $part) {
+                if ($part === '' || !preg_match('/^(?:0x[0-9a-f]+|0[0-7]+|\d+)$/iD', $part)) {
+                    $allNum = false;
+                    break;
+                }
+            }
+            if ($allNum) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Unwraps IPv4-mapped IPv6 addresses (::ffff:a.b.c.d / ::ffff:xxxx:xxxx) to
      * canonical IPv4 strings so dual-stack listeners match IPv4 allowlists and
      * trusted-proxy rules consistently.

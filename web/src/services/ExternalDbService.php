@@ -611,7 +611,8 @@ class ExternalDbService
             return $clean;
         }
         // 0x7f000001 and the like: no address for gethostbynamel(), 127.0.0.1 for the driver.
-        if (AiEndpointGuard::isNonCanonicalIpv4($lower)) {
+        require_once dirname(__DIR__) . '/core/ProxyTrust.php';
+        if (ProxyTrust::isNonCanonicalIpv4($lower)) {
             throw new InvalidArgumentException(t('external_dbs.err_host'));
         }
 

@@ -803,7 +803,8 @@ final class SftpArchiveDriver
             return self::isRestrictedIp($bare);
         }
         // 0x7f000001 and the like: no address for PHP's resolvers, 127.0.0.1 for ssh.
-        return AiEndpointGuard::isNonCanonicalIpv4($bare);
+        require_once dirname(__DIR__) . '/core/ProxyTrust.php';
+        return ProxyTrust::isNonCanonicalIpv4($bare);
     }
 
     public static function isRestrictedIp(string $ip): bool

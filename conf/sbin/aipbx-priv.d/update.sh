@@ -124,12 +124,12 @@ priv_update() {
             ;;
         reboot)
             [ $# -eq 0 ] || die "usage: update reboot"
-            [ -f /var/run/reboot-required ] || die "server reboot is not currently required"
+            [ -f /var/run/reboot-required ] && [ ! -L /var/run/reboot-required ] || die "server reboot is not currently required"
             priv_update_check_idle
             if systemctl is-active --quiet aipbx-backup.service || ! priv_lock_check /run/aipbx-backup.lock; then
                 die "a backup is currently running"
             fi
-            if systemctl is-active --quiet aipbx-reboot.service; then
+            if systemctl is-active --quiet aipbx-reboot.service || systemctl is-active --quiet aipbx-reboot.timer; then
                 die "a server reboot is already scheduled"
             fi
             /usr/local/sbin/aipbx-system-state reboot-status rebooting "Server reboot initiated" manual

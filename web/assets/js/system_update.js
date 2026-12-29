@@ -189,10 +189,12 @@ function suSetChannel(newChannel) {
     }
     const checkBtn = document.getElementById('su-check-btn');
     const startBtn = document.getElementById('su-start-btn');
+    const wasStartDisabled = startBtn ? startBtn.disabled : false;
     if (chSel) chSel.disabled = true;
     if (autoChSel) autoChSel.disabled = true;
     if (checkBtn) checkBtn.disabled = true;
     if (startBtn) startBtn.disabled = true;
+    let channelChanged = false;
     suPost('set_channel', { channel: newChannel }).then(res => {
         if (!res.success) {
             if (chSel) chSel.value = prev;
@@ -200,6 +202,7 @@ function suSetChannel(newChannel) {
             suToast(res.error || SU_TEXT.channel_invalid, 'error');
             return;
         }
+        channelChanged = true;
         window.SYSTEM_UPDATE_PAGE.channel = res.channel || newChannel;
         suToast(res.check_warning ? (res.message + ' (' + res.check_warning + ')') : (res.message || SU_TEXT.channel_saved), res.check_warning ? 'warning' : 'success');
         suRefresh();
@@ -211,6 +214,7 @@ function suSetChannel(newChannel) {
         if (chSel) chSel.disabled = false;
         if (autoChSel) autoChSel.disabled = false;
         if (checkBtn) checkBtn.disabled = false;
+        if (startBtn && !channelChanged) startBtn.disabled = wasStartDisabled;
     });
 }
 

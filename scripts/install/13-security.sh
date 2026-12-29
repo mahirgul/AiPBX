@@ -176,9 +176,24 @@ ok "firewall and fail2ban configured"
 # /var/lib/aipbx keeps its 1755 sticky bit from 04-directories.sh; write atomically
 # under root-owned /var/lib/aipbx-system.
 ver_tmp="$(mktemp /var/lib/aipbx-system/.installed-version.XXXXXX)"
-tr -d '[:space:]' < "$INSTALL_DIR/VERSION" > "$ver_tmp"
+installed_ver="$(tr -d '[:space:]' < "$INSTALL_DIR/VERSION")"
+printf '%s\n' "$installed_ver" > "$ver_tmp"
 chmod 0644 "$ver_tmp"
 mv -f "$ver_tmp" /var/lib/aipbx-system/installed-version
+
+# Record whether the checked-out tree is a nightly `next` build so manual
+# `git checkout next && install.sh --upgrade` stays recognized after origin/next advances.
+build_commit="$(git -c safe.directory="$INSTALL_DIR" -C "$INSTALL_DIR" rev-parse --short=8 HEAD 2>/dev/null || true)"
+build_branch="$(git -c safe.directory="$INSTALL_DIR" -C "$INSTALL_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
+tag_commit="$(git -c safe.directory="$INSTALL_DIR" -C "$INSTALL_DIR" rev-parse --short=8 "v${installed_ver}^{commit}" 2>/dev/null || true)"
+build_is_next="false"
+if [[ "$build_branch" == "next" ]] || [[ -n "$build_commit" && -n "$tag_commit" && "$build_commit" != "$tag_commit" ]]; then
+    build_is_next="true"
+fi
+build_tmp="$(mktemp /var/lib/aipbx-system/.installed-build.XXXXXX)"
+printf '{"base_version":"%s","commit":"%s","is_next":%s}\n' "$installed_ver" "$build_commit" "$build_is_next" > "$build_tmp"
+chmod 0644 "$build_tmp"
+mv -f "$build_tmp" /var/lib/aipbx-system/installed-build.json
 
 if is_upgrade; then
     echo ""

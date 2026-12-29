@@ -19,8 +19,11 @@ final class AgiScriptService
     public const AGI_BIN = '/var/lib/asterisk/agi-bin';
     /** Saved versions kept per script. */
     public const KEEP_VERSIONS = 20;
-    /** The only account whose connections bin/agi_server.php serves: Asterisk's. */
+    /** The primary account whose connections bin/agi_server.php serves: Asterisk's. */
     public const PEER_USER = 'asterisk';
+    /** The portal account allowed to run HMAC-authenticated admin test invocations. */
+    public const TEST_PEER_USER = 'www-data';
+    public const TEST_AUTH_TTL = 30;
     private const NAME_RE = '/^[a-z0-9][a-z0-9_-]{0,63}$/';
     private const AGI_RESERVED_VARS = [
         'PERMISSION_GROUP_ID',
@@ -85,12 +88,64 @@ final class AgiScriptService
         return $hex . ':' . sprintf('%04X', (int) $m[2]);
     }
 
-    /** Does this accepted connection come from Asterisk? Anything else is closed unserved. */
+    /** Does this accepted connection come from Asterisk? */
     public static function peerIsAsterisk(string $peer, string $local): bool
     {
         $uid = self::peerUid($peer, $local);
         $pw = function_exists('posix_getpwnam') ? posix_getpwnam(self::PEER_USER) : false;
         return $uid !== null && is_array($pw) && $uid === (int) $pw['uid'];
+    }
+
+    /** Does this accepted connection come from the portal (www-data) for an admin AGI test? */
+    public static function peerIsPortal(string $peer, string $local): bool
+    {
+        $uid = self::peerUid($peer, $local);
+        $pw = function_exists('posix_getpwnam') ? posix_getpwnam(self::TEST_PEER_USER) : false;
+        return $uid !== null && is_array($pw) && $uid === (int) $pw['uid'];
+    }
+
+    /** Signs a short-lived HMAC proof for a portal admin AGI test invocation. */
+    public static function signTestAuth(string $scriptName, int $timestamp, ?string $secret = null): string
+    {
+        require_once dirname(__DIR__) . '/core/PortalSecrets.php';
+        $key = $secret ?? PortalSecrets::mobileTokenSecret();
+        return hash_hmac('sha256', 'agi-test|' . strtolower($scriptName) . '|' . $timestamp, $key);
+    }
+
+    /**
+     * Verifies a portal test AGI greeting block: requires aipbx-test context/version
+     * and a fresh HMAC-SHA256 signature bound to the script name.
+     */
+    public static function verifyTestAuth(string $env, ?int $now = null, ?string $secret = null): bool
+    {
+        if (!preg_match('/^agi_context:\s*aipbx-test\r?$/m', $env)
+            || !preg_match('/^agi_version:\s*aipbx-test\r?$/m', $env)) {
+            return false;
+        }
+        if (!preg_match('/^agi_network_script:\s*([^\s?\/]+)\r?$/m', $env, $sm)) {
+            return false;
+        }
+        if (!preg_match('/^agi_aipbx_test_ts:\s*(\d{9,12})\r?$/m', $env, $tm)
+            || !preg_match('/^agi_aipbx_test_hmac:\s*([0-9a-f]{64})\r?$/mi', $env, $hm)) {
+            return false;
+        }
+        $ts = (int) $tm[1];
+        $refNow = $now ?? time();
+        if (abs($refNow - $ts) > self::TEST_AUTH_TTL) {
+            return false;
+        }
+        try {
+            $expected = self::signTestAuth($sm[1], $ts, $secret);
+        } catch (\Throwable) {
+            return false;
+        }
+        return hash_equals($expected, strtolower($hm[1]));
+    }
+
+    /** Removes internal portal test auth headers before forwarding AGI env to the sandboxed script. */
+    public static function stripTestAuthHeaders(string $env): string
+    {
+        return (string) preg_replace('/^agi_aipbx_test_(?:ts|hmac):[^\r\n]*\r?\n/m', '', $env);
     }
 
     /**
@@ -361,6 +416,7 @@ final class AgiScriptService
             }
         }
         ksort($args);
+        $ts = time();
         $env = [
             'agi_network' => 'yes', 'agi_network_script' => $name, 'agi_request' => "agi://{$host}/{$name}",
             'agi_channel' => 'Local/test-00000001;1', 'agi_language' => $vars['lang'] ?? 'en', 'agi_type' => 'Local',
@@ -368,6 +424,8 @@ final class AgiScriptService
             'agi_calleridname' => $vars['caller_name'] ?? '', 'agi_dnid' => $vars['did'] ?? '', 'agi_context' => 'aipbx-test',
             'agi_extension' => $vars['exten'] ?? 's', 'agi_priority' => '1', 'agi_enhanced' => '0.0', 'agi_accountcode' => '',
             'agi_threadid' => '1',
+            'agi_aipbx_test_ts' => (string) $ts,
+            'agi_aipbx_test_hmac' => self::signTestAuth($name, $ts),
         ];
         $block = '';
         foreach ($env as $k => $v) {
@@ -383,6 +441,11 @@ final class AgiScriptService
             if ($line === '' || ++$commands > 500) {
                 continue;
             }
+            if (preg_match('/^VERBOSE\s+"aipbx-agi:\s*([^"]+)"\s+1$/', $line, $errMatch)) {
+                $out['log'][] = mb_substr($line, 0, 300);
+                $out['error'] = trim($errMatch[1]);
+                break;
+            }
             $out['log'][] = mb_substr($line, 0, 300);
             [$reply, $hangup] = self::answer($line, $vars, $out['set']);
             fwrite($sock, $reply . "\n");
@@ -393,6 +456,9 @@ final class AgiScriptService
         $meta = stream_get_meta_data($sock);
         fclose($sock);
         $out['ms'] = (int) ((hrtime(true) - $t0) / 1e6);
+        if ($out['error'] !== '') {
+            return $out;
+        }
         if (!empty($meta['timed_out'])) {
             $out['error'] = t('agi_scripts.err_timeout');
             return $out;

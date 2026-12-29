@@ -1,4 +1,4 @@
 {
-  "name": "Lokales TTS",
-  "description": "Lokale Text-to-Speech-Stimmen und leichtgewichtige Anrufdetektoren, die direkt auf diesem Server laufen."
+  "name": "Lokale KI",
+  "description": "Lokale Text-to-Speech-Stimmen (EMA, TinyVoca, Piper, Kokoro), lokale Spracherkennung (TinyASR) und leichtgewichtige Anrufdetektoren direkt auf diesem Server."
 }

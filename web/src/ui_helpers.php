@@ -95,7 +95,8 @@ function uiResolveShortPageTitle(string $title): array {
     ];
 
     if ($path !== '' && isset($routeShortKey[$path]) && function_exists('t')) {
-        $skip = ($path === '/system-users' && $plain !== trim(html_entity_decode(strip_tags((string) t('system_users.title')), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+        $skip = ($path === '/system-users' && $plain !== trim(html_entity_decode(strip_tags((string) t('system_users.title')), ENT_QUOTES | ENT_HTML5, 'UTF-8')))
+            || ($path === '/extensions' && $plain !== trim(html_entity_decode(strip_tags((string) t('extensions.title')), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
         if (!$skip) {
             $key = $routeShortKey[$path];
             $short = trim((string) t($key));

@@ -33,7 +33,7 @@
         return actions.map(function (a, i) {
             const label = escapeHtml(Array.from(String(a.label || a.slug)).slice(0, 60).join(''));
             const icon = ICON_RE.test(String(a.icon || '')) ? a.icon : fallbackIcon;
-            return `<button type="button" class="${escapeHtml(className)}" data-plugin-action="${i}" data-item-id="${escapeHtml(itemId)}" title="${label}" aria-label="${label}"><i class="${escapeHtml(icon)}"></i></button>`;
+            return `<button type="button" class="${escapeHtml(className)}" data-plugin-action="${i}" data-item-id="${escapeHtml(itemId)}" data-tip="${label}" aria-label="${label}"><i class="${escapeHtml(icon)}"></i></button>`;
         }).join('');
     }
 

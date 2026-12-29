@@ -645,7 +645,20 @@ type ldapSettings struct {
 	Password  string
 	Anonymous bool
 	// The phone networks of Phone provisioning (provision_allowed_networks); see clientAllowed.
-	Networks []netip.Prefix
+	Networks              []netip.Prefix
+	HasConfiguredNetworks bool
+}
+
+func ldapNetworksEqual(a, b ldapSettings) bool {
+	if a.HasConfiguredNetworks != b.HasConfiguredNetworks || len(a.Networks) != len(b.Networks) {
+		return false
+	}
+	for i := range a.Networks {
+		if a.Networks[i] != b.Networks[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // parseLdapNetworks reads provision_allowed_networks as PhoneProvisionService::parseNetworks()
@@ -674,6 +687,14 @@ func clientAllowed(s ldapSettings, ip netip.Addr) bool {
 	}
 	if ip.IsLoopback() {
 		return true
+	}
+	if s.HasConfiguredNetworks {
+		for _, p := range s.Networks {
+			if p.Contains(ip) {
+				return true
+			}
+		}
+		return false
 	}
 	if len(s.Networks) > 0 {
 		for _, p := range s.Networks {
@@ -709,6 +730,7 @@ func loadLdapSettings(d *sql.DB, envKey string) ldapSettings {
 		case "ldap_server_password":
 			s.Password = openSecretWithContext(v, "sys_settings:ldap_server_password", settingsKey(envKey))
 		case "provision_allowed_networks":
+			s.HasConfiguredNetworks = strings.TrimSpace(v) != ""
 			s.Networks = parseLdapNetworks(v)
 		}
 	}
@@ -1348,15 +1370,28 @@ func RunLdapDirectory(ctx context.Context, d *sql.DB, envKey string) {
 	}
 	syncState := func() {
 		s := loadLdapSettings(d, envKey)
+		var revokedConns []net.Conn
 		l.mu.Lock()
 		prev := l.settings
 		l.settings = s
 		running := len(l.listeners) > 0
-		if s.Password != prev.Password || (!s.Anonymous && prev.Anonymous) {
+		networksChanged := !ldapNetworksEqual(prev, s)
+		if s.Password != prev.Password || (!s.Anonymous && prev.Anonymous) || networksChanged {
 			l.authGen++
 			l.bound = map[string]bool{}
 		}
+		if networksChanged && len(l.conns) > 0 {
+			for c := range l.conns {
+				addr, err := netip.ParseAddr(remoteIPKey(c.RemoteAddr()))
+				if err != nil || !clientAllowed(s, addr) {
+					revokedConns = append(revokedConns, c)
+				}
+			}
+		}
 		l.mu.Unlock()
+		for _, c := range revokedConns {
+			_ = c.Close()
+		}
 		switch {
 		case s.Enabled && !running:
 			l.start()

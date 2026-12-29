@@ -510,4 +510,14 @@ func TestLdapClientsOnlyFromThePhoneNetworks(t *testing.T) {
 			t.Errorf("%s without phone networks: %v, want %v", c.ip, got, c.withNone)
 		}
 	}
+
+	// Non-empty provision_allowed_networks with all-invalid entries must fail closed
+	// for non-loopback addresses rather than falling back to all private ranges.
+	typo := ldapSettings{HasConfiguredNetworks: true, Networks: parseLdapNetworks("192.168.1.0/33 bogus")}
+	if !clientAllowed(typo, netip.MustParseAddr("127.0.0.1")) {
+		t.Fatal("loopback must stay allowed even when provision_allowed_networks has typos")
+	}
+	if clientAllowed(typo, netip.MustParseAddr("192.168.1.10")) {
+		t.Fatal("all-invalid provision_allowed_networks must fail closed, not fall back to RFC1918")
+	}
 }
