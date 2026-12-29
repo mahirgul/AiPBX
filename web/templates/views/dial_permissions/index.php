@@ -201,7 +201,7 @@ $canEdit = hasModulePermission('dial_permissions', 'edit');
             t('dial_permissions.col_type'),
             t('dial_permissions.col_action'),
             t('dial_permissions.col_desc'),
-            ['label' => t('dial_permissions.col_actions'), 'class' => 'text-right u-w-100-2'],
+            ['label' => t('common.actions'), 'class' => 'text-right u-w-100-2'],
         ]); ?>
                     <?php if (empty($rules)): ?>
                         <?php echo uiTableEmptyRow(6, t('dial_permissions.no_rules'), 'fa-filter'); ?>

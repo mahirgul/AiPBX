@@ -20,7 +20,7 @@
         t('fax_settings.col_numbers'),
         ['label' => t('fax_settings.col_login'), 'class' => 'col-hide-mobile'],
         t('fax_settings.col_email'),
-        ['label' => t('fax_settings.col_actions'), 'class' => 'text-right'],
+        ['label' => t('common.actions'), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($accounts)): ?>
                     <?php echo uiTableEmptyRow(5, t('fax_settings.empty'), 'fa-building'); ?>

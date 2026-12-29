@@ -4,10 +4,10 @@
 ?>
 <!-- WaveSurfer Audio Player Modal Dialog -->
 <div class="modal-overlay" id="cdrAudioModal">
-    <div class="modal-card" style="max-width: 620px;">
+    <div class="modal-card u-maxw-620">
         <div class="modal-header">
-            <div style="display: flex; align-items: center; gap: 10px;">
-                <div style="width: 36px; height: 36px; border-radius: 10px; background: rgba(0, 242, 254, 0.12); color: var(--primary); display: flex; align-items: center; justify-content: center; font-size: 18px;">
+            <div class="u-d-flex u-ai-center u-gap-10">
+                <div class="cdr-player-icon">
                     <i class="fas fa-file-audio"></i>
                 </div>
                 <div>
@@ -19,17 +19,17 @@
         </div>
         <div class="modal-body u-p-20">
             <!-- Waveform Visualizer Canvas Container -->
-            <div style="background: rgba(0, 0, 0, 0.04); padding: 16px; border-radius: 12px; border: 1px solid var(--border-color); margin-bottom: 16px; position: relative;">
-                <div id="cdrWaveform" style="width: 100%; min-height: 90px;"></div>
-                <div id="cdrWaveformLoading" style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(255, 255, 255, 0.85); border-radius: 12px; font-size: 13px; color: var(--primary); gap: 8px; font-weight: 600; z-index: 5;">
+            <div class="cdr-waveform-box">
+                <div id="cdrWaveform" class="u-w-100 u-minh-90"></div>
+                <div id="cdrWaveformLoading" class="cdr-waveform-loading">
                     <i class="fas fa-spinner fa-spin"></i> <?php echo t('cdr_reports.loading_recording'); ?>
                 </div>
             </div>
 
             <!-- Controls bar -->
-            <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+            <div class="u-d-flex u-ai-center u-jc-space-between u-gap-12 u-wrap">
                 <div class="u-flex-center">
-                    <button class="btn btn-primary" id="cdrWavePlayBtn" onclick="toggleCdrWavePlay()" style="min-width: 44px;" title="<?php echo t('cdr_reports.play_pause_tooltip'); ?>">
+                    <button class="btn btn-primary cdr-play-btn" id="cdrWavePlayBtn" onclick="toggleCdrWavePlay()" title="<?php echo t('cdr_reports.play_pause_tooltip'); ?>">
                         <i class="fas fa-play"></i>
                     </button>
                     <button class="btn btn-secondary btn-sm" onclick="cdrWaveSkip(-5)" title="<?php echo t('cdr_reports.back5s_tooltip'); ?>">
@@ -44,16 +44,16 @@
                 </div>
 
                 <!-- Time indicator -->
-                <div style="font-family: monospace; font-size: 14px; font-weight: 700; color: var(--primary); background: rgba(0, 242, 254, 0.1); padding: 6px 14px; border-radius: 8px;">
+                <div class="cdr-time-pill">
                     <span id="cdrCurrentTime">00:00</span> / <span id="cdrTotalDuration">00:00</span>
                 </div>
 
                 <!-- Volume slider -->
                 <div class="u-flex-center">
-                    <button class="btn btn-secondary btn-sm" id="cdrMuteBtn" onclick="toggleCdrMute()" style="padding: 6px 10px;" title="<?php echo t('cdr_reports.mute_tooltip'); ?>">
+                    <button class="btn btn-secondary btn-sm cdr-mute-btn" id="cdrMuteBtn" onclick="toggleCdrMute()" title="<?php echo t('cdr_reports.mute_tooltip'); ?>">
                         <i class="fas fa-volume-up" id="cdrMuteIcon"></i>
                     </button>
-                    <input type="range" id="cdrVolumeSlider" min="0" max="1" step="0.05" value="1" style="width: 80px; cursor: pointer;" oninput="setCdrVolume(this.value)">
+                    <input type="range" id="cdrVolumeSlider" class="u-w-80 u-pointer" min="0" max="1" step="0.05" value="1" oninput="setCdrVolume(this.value)">
                 </div>
             </div>
 

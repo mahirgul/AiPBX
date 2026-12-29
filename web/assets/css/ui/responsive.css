@@ -13,10 +13,6 @@
 }
 
 @media (max-width: 900px) {
-    .mobile-menu-btn {
-        display: inline-flex;
-    }
-
     .sidebar {
         position: fixed;
         top: 0;

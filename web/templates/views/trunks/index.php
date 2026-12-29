@@ -26,7 +26,7 @@
         ['label' => t('trunks.col_codecs'), 'class' => 'col-hide-mobile'],
         ['label' => t('trunks.col_t38'), 'class' => 'col-hide-mobile'],
         t('trunks.col_connection'),
-        ['label' => t('trunks.col_actions'), 'class' => 'text-right'],
+        ['label' => t('common.actions'), 'class' => 'text-right'],
     ], ['id' => 'trunksTable']); ?>
                 <?php if (empty($trunks)): ?>
                     <?php echo uiTableEmptyRow(8, t('trunks.empty'), 'fa-server'); ?>

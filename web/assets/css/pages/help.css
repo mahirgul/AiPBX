@@ -2,7 +2,6 @@
 .help-layout { display: grid; grid-template-columns: 260px 1fr; gap: 16px; align-items: start; }
 .help-nav { padding: 14px; position: sticky; top: 12px; max-height: calc(100vh - 120px); overflow: auto; }
 .help-search { margin-bottom: 8px; }
-.help-note { margin-bottom: 10px; }
 .help-link { display: block; padding: 6px 8px; border-radius: 6px; color: var(--text-main); text-decoration: none; font-size: 0.9286rem; }
 .help-link:hover { background: var(--bg-input); }
 .help-link.active { background: var(--primary-light, rgba(59,130,246,.12)); color: var(--primary); font-weight: 600; }

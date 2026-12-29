@@ -4,11 +4,6 @@
 
 /* Sidebar & Main Layout styles are centrally managed in layout.css */
 
-.page-header h1 {
-    font-size: 1.4286rem;
-    font-weight: 700;
-}
-
 .topbar-btn {
     padding: 6px 12px;
     border-radius: 10px;
@@ -34,12 +29,6 @@
     background: var(--nav-hover-bg);
     transform: translateY(-1px);
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
-}
-
-.topbar-btn-danger {
-    color: var(--danger);
-    border-color: rgba(239, 68, 68, 0.3);
-    background: rgba(239, 68, 68, 0.08);
 }
 
 .user-badge {
@@ -105,26 +94,6 @@
     flex-shrink: 0;
     transition: transform 0.2s ease;
 }
-
-
-.role-tag {
-    display: inline-flex;
-    align-items: center;
-    font-size: 0.7143rem;
-    padding: 2px 6px;
-    border-radius: 4px;
-    font-weight: 700;
-    text-transform: uppercase;
-    /* Fallback for custom roles with no dedicated color below (e.g. new sys_roles entries) */
-    background: rgba(100, 116, 139, 0.15);
-    color: var(--text-muted);
-}
-
-.role-admin { background: rgba(245, 158, 11, 0.2); color: var(--warning); }
-.role-read_only_admin { background: rgba(2, 132, 199, 0.2); color: var(--primary); }
-.role-fax_user { background: rgba(59, 130, 246, 0.2); color: var(--secondary); }
-.role-cc_agent { background: rgba(16, 185, 129, 0.2); color: var(--success); }
-.role-cc_manager { background: rgba(167, 139, 250, 0.2); color: var(--purple); }
 
 .content-area {
     padding: 15px 15px 24px 15px;
@@ -286,12 +255,10 @@
         text-align: center;
         gap: 8px;
     }
-    .portal-tab-btn,
     .ui-tab,
-.teams-tab-btn,
-.fax-compose-tab-btn,
-.tab-btn,
-.sub-tab-btn,
+    .fax-compose-tab-btn,
+    .tab-btn,
+    .sub-tab-btn,
     .settings-tab-btn,
     .modal-tab-btn,
     .trunk-tab-btn {
@@ -301,9 +268,7 @@
 }
 
 /* Tab Navigation System (Single-Line Fixed Non-Wrapping Tabs) */
-.portal-tabs,
 .ui-tabs,
-.teams-tabs,
 .fax-compose-tabs,
 .tabs-nav,
 .sub-tab-nav,
@@ -326,7 +291,6 @@
     -webkit-overflow-scrolling: touch;
 }
 
-.portal-tabs::-webkit-scrollbar,
 .ui-tabs::-webkit-scrollbar,
 .sub-tab-nav::-webkit-scrollbar,
 .settings-tabs::-webkit-scrollbar,
@@ -334,7 +298,6 @@
     height: 3px;
 }
 
-.portal-tabs::-webkit-scrollbar-thumb,
 .ui-tabs::-webkit-scrollbar-thumb,
 .sub-tab-nav::-webkit-scrollbar-thumb,
 .settings-tabs::-webkit-scrollbar-thumb,
@@ -343,9 +306,7 @@
     border-radius: 3px;
 }
 
-.portal-tab-btn,
 .ui-tab,
-.teams-tab-btn,
 .fax-compose-tab-btn,
 .tab-btn,
 .sub-tab-btn,
@@ -372,9 +333,7 @@
     white-space: nowrap;
 }
 
-.portal-tab-btn:focus-visible,
 .ui-tab:focus-visible,
-.teams-tab-btn:focus-visible,
 .fax-compose-tab-btn:focus-visible,
 .tab-btn:focus-visible,
 .sub-tab-btn:focus-visible,
@@ -385,9 +344,7 @@
     outline-offset: -2px;
 }
 
-.portal-tab-btn:hover,
 .ui-tab:hover,
-.teams-tab-btn:hover,
 .fax-compose-tab-btn:hover,
 .tab-btn:hover,
 .sub-tab-btn:hover,
@@ -398,9 +355,7 @@
     background: rgba(125, 125, 125, 0.05);
 }
 
-.portal-tab-btn.active,
 .ui-tab.active,
-.teams-tab-btn.active,
 .fax-compose-tab-btn.active,
 .tab-btn.active,
 .sub-tab-btn.active,
@@ -415,7 +370,6 @@
     border-top-color: var(--primary);
 }
 
-.portal-tab-pane,
 .tab-pane,
 .settings-tab-pane,
 .modal-tab-pane,
@@ -423,73 +377,11 @@
     display: none;
 }
 
-.portal-tab-pane.active,
 .tab-pane.active,
 .settings-tab-pane.active,
 .modal-tab-pane.active,
 .trunk-tab-pane.active {
     display: block;
-}
-
-.ext-badge-num {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    white-space: nowrap;
-    font-size: 1rem;
-    font-weight: 700;
-    padding: 4px 10px;
-    background: var(--nav-active-bg);
-    color: var(--primary);
-    border-radius: 6px;
-    border: 1px solid var(--border-glow);
-}
-
-.dest-preview-tag {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 0.8571rem;
-    font-weight: 600;
-    padding: 4px 8px;
-    border-radius: 6px;
-    background: var(--bg-input);
-    border: 1px solid var(--border-color);
-}
-
-.route-pattern-code {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.9286rem;
-    font-weight: 700;
-    color: var(--primary);
-}
-
-.status-online {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    white-space: nowrap;
-    color: var(--success);
-    background: rgba(16, 185, 129, 0.15);
-    border: 1px solid rgba(16, 185, 129, 0.3);
-    padding: 3px 8px;
-    border-radius: 6px;
-    font-size: 0.7857rem;
-    font-weight: 700;
-}
-
-.status-offline {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    white-space: nowrap;
-    color: var(--text-muted);
-    background: var(--bg-input);
-    border: 1px solid var(--border-color);
-    padding: 3px 8px;
-    border-radius: 6px;
-    font-size: 0.7857rem;
-    font-weight: 700;
 }
 
 .btn .btn-label {
@@ -506,7 +398,6 @@
 .sub-tab-nav ~ .tab-pane > .card:first-child,
 .sub-tab-nav ~ .card,
 .settings-tabs ~ .settings-tab-pane > .card:first-child,
-.teams-tabs ~ .card,
 .tabs-nav ~ .card {
     margin-top: 0;
     border-top-left-radius: 0;
@@ -518,7 +409,6 @@
 .card .settings-tabs,
 .card .sub-tab-nav,
 .card .tabs-nav,
-.card .teams-tabs,
 .card .fax-compose-tabs,
 .modal-card .ui-tabs,
 .modal-card .settings-tabs,

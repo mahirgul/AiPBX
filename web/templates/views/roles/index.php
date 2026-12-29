@@ -22,7 +22,7 @@ $group_slugs = RoleRepository::groupSlugs();
         ['label' => t('roles.col_description'), 'class' => 'col-hide-mobile'],
         t('roles.col_users'),
         ['label' => t('roles.col_type'), 'class' => 'col-hide-mobile'],
-        ['label' => t('roles.col_actions'), 'class' => 'text-right'],
+        ['label' => t('common.actions'), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($roles)): ?>
                     <?php echo uiTableEmptyRow(6, t('roles.empty'), 'fa-user-shield'); ?>

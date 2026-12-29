@@ -158,7 +158,7 @@
         t('system_users.col_extension'),
         ['label' => t('system_users.col_permissions'), 'class' => 'col-hide-mobile'],
         '2FA',
-        ['label' => t('system_users.col_actions'), 'class' => 'text-right'],
+        ['label' => t('common.actions'), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($users)): ?>
                     <?php echo uiTableEmptyRow(9, t('system_users.empty'), 'fa-users-cog'); ?>

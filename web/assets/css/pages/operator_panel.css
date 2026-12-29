@@ -49,6 +49,18 @@
         grid-column: span 1;
         grid-row-end: auto !important;
     }
+    :is(#cc-board-cards, #dash-cards).cc-agent-grid:is(.cc-cols-2, .cc-cols-3, .cc-cols-4) {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-auto-rows: auto;
+        row-gap: 10px;
+        column-gap: 10px;
+    }
+    :is(#cc-board-cards, #dash-cards) .cc-agent-card.cc-card-span-1 {
+        grid-column: span 1;
+    }
+    :is(#cc-board-cards, #dash-cards) .cc-agent-card:is(.cc-card-span-2, .cc-card-span-3, .cc-card-span-4) {
+        grid-column: span 2;
+    }
 }
 
 .cc-agent-card {
@@ -304,7 +316,6 @@
 /* Mini chat with one colleague */
 .op-btn-chat { position: relative; }
 .op-chat-dot { position: absolute; top: -5px; right: -5px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--danger); color: #fff; font-size: 0.7143rem; line-height: 16px; text-align: center; }
-.op-chat { margin-top: 14px; border: 1px solid var(--border-color); border-radius: 10px; padding: 10px 12px; }
 .op-chat-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
 .op-chat-title { flex: 1; min-width: 0; font-weight: 600; font-size: 0.9286rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .op-chat-list { max-height: 240px; min-height: 80px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 4px 2px; }

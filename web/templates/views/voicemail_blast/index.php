@@ -29,7 +29,7 @@
         t('vmblast.col_members'),
         t('vmblast.col_announcement'),
         t('vmblast.col_mode'),
-        ['label' => t('my_phone.col_actions'), 'class' => 'text-right'],
+        ['label' => t('common.actions'), 'class' => 'text-right'],
     ]); ?>
         <?php if (empty($groups)): ?>
             <?php echo uiTableEmptyRow(6, t('vmblast.empty'), 'fa-inbox'); ?>

@@ -169,7 +169,7 @@ $alwaysShowKeypad = LayoutThemeService::userPrefFlag('always_show_keypad');
                 ['label' => t('my_phone.col_device'), 'class' => 'col-hide-mobile'],
                 t('my_phone.col_duration'),
                 t('my_phone.col_status'),
-                ['label' => t('my_phone.col_actions'), 'class' => 'text-right'],
+                ['label' => t('common.actions'), 'class' => 'text-right'],
             ], [
                 'id' => 'myPhoneHistoryTable',
                 'attrs' => 'data-dt-server-form="myPhoneFilterForm" data-dt-server-q="' . htmlspecialchars($search, ENT_QUOTES) . '"',
@@ -1008,7 +1008,7 @@ $alwaysShowKeypad = LayoutThemeService::userPrefFlag('always_show_keypad');
                 t('my_phone.col_folder'),
                 t('my_phone.col_duration'),
                 t('my_phone.col_audio'),
-                ['label' => t('my_phone.col_actions'), 'class' => 'text-right'],
+                ['label' => t('common.actions'), 'class' => 'text-right'],
             ], ['body_id' => 'voicemailMessagesList']); ?>
                         <?php if (empty($vmMessages)): ?>
                             <?php echo uiTableEmptyRow(7, t('my_phone.vm_empty'), 'fa-inbox'); ?>

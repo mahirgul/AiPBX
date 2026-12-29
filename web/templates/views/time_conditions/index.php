@@ -39,7 +39,7 @@
             t('tc.col_rules'),
             ['label' => t('tc.col_default_target'), 'class' => 'col-hide-mobile'],
             t('tc.col_override'),
-            ['label' => t('tc.col_actions'), 'class' => 'text-right'],
+            ['label' => t('common.actions'), 'class' => 'text-right'],
         ]); ?>
                     <?php if (empty($tcs)): ?>
                         <?php echo uiTableEmptyRow(6, t('tc.empty'), 'fa-clock'); ?>
@@ -158,7 +158,7 @@
             t('tc.col_hours'),
             ['label' => t('tc.col_days'), 'class' => 'col-hide-mobile'],
             ['label' => t('tc.col_holidays'), 'class' => 'col-hide-mobile'],
-            ['label' => t('tc.col_actions'), 'class' => 'text-right'],
+            ['label' => t('common.actions'), 'class' => 'text-right'],
         ]); ?>
                     <?php if (empty($time_groups)): ?>
                         <?php echo uiTableEmptyRow(5, t('tc.groups_empty'), 'fa-calendar-alt'); ?>
@@ -223,7 +223,7 @@
             t('holidays.col_days'),
             ['label' => t('holidays.col_next'), 'class' => 'col-hide-mobile'],
             ['label' => t('holidays.col_source'), 'class' => 'col-hide-mobile'],
-            ['label' => t('tc.col_actions'), 'class' => 'text-right'],
+            ['label' => t('common.actions'), 'class' => 'text-right'],
         ]); ?>
             <?php if (empty($holiday_calendars)): ?>
                 <?php echo uiTableEmptyRow(5, t('holidays.empty'), 'fa-umbrella-beach'); ?>

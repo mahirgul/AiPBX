@@ -337,4 +337,5 @@ window.SECURITY_PAGE = {
     }
 };
 </script>
+<script src="<?php echo asset('/assets/js/passkey_common.js'); ?>"></script>
 <script src="<?php echo asset('/assets/js/security.js'); ?>"></script>

@@ -24,7 +24,7 @@
         ['label' => t('outbound.col_transform'), 'class' => 'col-hide-mobile'],
         t('outbound.col_trunks'),
         ['label' => t('outbound.col_type'), 'class' => 'col-hide-mobile'],
-        ['label' => t('outbound.col_actions'), 'class' => 'text-right'],
+        ['label' => t('common.actions'), 'class' => 'text-right'],
     ], ['id' => 'routesTable']); ?>
                 <?php if (empty($routes)): ?>
                     <?php echo uiTableEmptyRow(6, t('outbound.empty'), 'fa-sign-out-alt'); ?>

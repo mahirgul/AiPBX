@@ -89,7 +89,7 @@ if (!isset($phonesTabs[$activePhonesTab])) {
         t('phones.col_region'),
         t('phones.col_last_fetch'),
         t('phones.col_url'),
-        ['label' => t('phones.col_actions'), 'class' => 'text-right'],
+        ['label' => t('common.actions'), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($phones)): ?>
                     <?php echo uiTableEmptyRow(7, t('phones.empty'), 'fa-phone'); ?>

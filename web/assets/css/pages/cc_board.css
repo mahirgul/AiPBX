@@ -29,17 +29,6 @@
 }
 
 /* Unified cc-agent-style cards & KPI cards on /cc-board */
-.cc-kpi-card {
-    padding: 14px 16px;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-}
-.cc-kpi-top {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
 .cc-card-ico.is-danger {
     background: rgba(239, 68, 68, 0.14);
     color: var(--danger);
@@ -57,28 +46,4 @@
     flex: 1 1 130px;
     min-width: 110px;
     max-width: 210px;
-}
-.cc-board-kpi-wrap {
-    padding: 0;
-    background: transparent;
-    border: none;
-    box-shadow: none;
-}
-@media (max-width: 480px) {
-    #cc-board-cards.cc-agent-grid.cc-cols-2,
-    #cc-board-cards.cc-agent-grid.cc-cols-3,
-    #cc-board-cards.cc-agent-grid.cc-cols-4 {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        grid-auto-rows: auto;
-        row-gap: 10px;
-        column-gap: 10px;
-    }
-    #cc-board-cards .cc-agent-card.cc-card-span-1 {
-        grid-column: span 1;
-    }
-    #cc-board-cards .cc-agent-card.cc-card-span-2,
-    #cc-board-cards .cc-agent-card.cc-card-span-3,
-    #cc-board-cards .cc-agent-card.cc-card-span-4 {
-        grid-column: span 2;
-    }
 }

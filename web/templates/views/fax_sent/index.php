@@ -16,7 +16,7 @@
         ['label' => t('fax_sent.col_pages'), 'class' => 'col-hide-mobile'],
         t('fax_sent.col_status'),
         ['label' => t('fax_sent.col_detail'), 'class' => 'col-hide-mobile'],
-        ['label' => t('fax_sent.col_actions'), 'class' => 'text-right'],
+        ['label' => t('common.actions'), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($sent_faxes)): ?>
                     <?php echo uiTableEmptyRow(8, t('fax_sent.empty'), 'fa-paper-plane'); ?>

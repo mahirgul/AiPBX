@@ -32,7 +32,7 @@
         t('conferences.col_features'),
         t('conferences.col_capacity'),
         t('conferences.col_recording'),
-        ['label' => t('my_phone.col_actions'), 'class' => 'text-right'],
+        ['label' => t('common.actions'), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($conferences)): ?>
                     <?php echo uiTableEmptyRow(7, t('conferences.empty'), 'fa-users-rectangle'); ?>

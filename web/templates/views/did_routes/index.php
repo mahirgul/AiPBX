@@ -24,7 +24,7 @@ $destOptionsCache = [];
         t('did.col_target'),
         t('did.col_detail'),
         ['label' => t('did.col_recording'), 'class' => 'col-hide-mobile'],
-        ['label' => t('did.col_actions'), 'class' => 'text-right'],
+        ['label' => t('common.actions'), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($routes)): ?>
                     <?php echo uiTableEmptyRow(6, t('did.empty'), 'fa-route'); ?>

@@ -1,24 +1,4 @@
 /* ===== Topbar Quick Controls & User Dropdown ===== */
-.mobile-menu-btn {
-    display: none;
-    align-items: center;
-    justify-content: center;
-    width: 36px;
-    height: 36px;
-    background: transparent;
-    border: 1px solid var(--border-color);
-    border-radius: 10px;
-    color: var(--text-main);
-    cursor: pointer;
-    font-size: 1.1429rem;
-    transition: all 0.15s ease;
-}
-
-.mobile-menu-btn:hover {
-    border-color: var(--primary);
-    color: var(--primary);
-}
-
 /* Every control of the top bar / header slots is as high as the sidebar button and has its corners (the phone layout makes them
    square as well, see responsive.css). */
 :root {
@@ -144,6 +124,12 @@
     position: relative;
     display: flex;
     align-items: center;
+}
+
+.header-call-controls {
+    display: flex;
+    align-items: center;
+    gap: 6px;
 }
 
 .header-quick-dial-input {
@@ -343,32 +329,6 @@
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
     z-index: 1200;
     overflow: hidden;
-}
-
-
-
-.user-dropdown-item {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    width: 100%;
-    padding: 11px 16px;
-    background: transparent;
-    border: none;
-    font-size: 0.9286rem;
-    font-weight: 600;
-    color: var(--text-main);
-    cursor: pointer;
-    text-decoration: none;
-    transition: background 0.15s ease;
-}
-
-.user-dropdown-item:hover {
-    background: var(--bg-card-hover);
-}
-
-.user-dropdown-item.text-danger {
-    color: var(--danger);
 }
 
 /* ===== Header Top Bar Right & Pending Sync (Uygula) ===== */
@@ -645,74 +605,6 @@
     font-size: 0.8571rem;
     font-weight: 600;
     color: var(--text-muted);
-}
-
-/* ===== CC Agent Softphone ===== */
-.softphone-card {
-    max-width: 420px;
-}
-
-.phone-display {
-    background: var(--bg-body);
-    border: 1px solid var(--border-color);
-    border-radius: 14px;
-    padding: 18px;
-    margin-bottom: 16px;
-    text-align: center;
-}
-
-.phone-status {
-    font-size: 0.7857rem;
-    font-weight: 700;
-    letter-spacing: 1px;
-    color: var(--text-muted);
-    text-transform: uppercase;
-    margin-bottom: 4px;
-}
-
-.phone-number {
-    font-size: 1.7143rem;
-    font-weight: 800;
-    letter-spacing: 2px;
-    color: var(--primary);
-    font-family: 'Courier New', monospace;
-    min-height: 32px;
-    line-height: 32px;
-}
-
-.keypad {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 10px;
-    margin-bottom: 16px;
-}
-
-.key-btn {
-    height: 54px;
-    background: var(--bg-card-hover);
-    border: 1px solid var(--border-color);
-    border-radius: 14px;
-    color: var(--text-main);
-    font-size: 1.2857rem;
-    font-weight: 700;
-    cursor: pointer;
-    transition: all 0.15s ease;
-}
-
-.key-btn:hover {
-    background: var(--primary-glow);
-    border-color: var(--primary);
-    color: var(--primary);
-    transform: scale(1.04);
-}
-
-.key-btn:active {
-    transform: scale(0.95);
-}
-
-.phone-actions {
-    display: flex;
-    gap: 10px;
 }
 
 .header-incoming-icon {

@@ -14,7 +14,7 @@
         t('fc.col_title'),
         t('fc.col_code'),
         ['label' => t('fc.col_allowed_roles'), 'class' => 'col-hide-mobile'],
-        ['label' => t('fc.col_actions'), 'class' => 'text-right'],
+        ['label' => t('common.actions'), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($codes)): ?>
                     <?php echo uiTableEmptyRow(4, t('fc.empty'), 'fa-hashtag'); ?>

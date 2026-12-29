@@ -56,7 +56,7 @@ $ailTabs = [
     ['label' => t('ai_local.col_language', 'Language')],
     ['label' => t('ai_models.col_size', 'Size')],
     ['label' => t('ai_models.col_state', 'State')],
-    ['label' => t('ai_models.col_actions', 'Actions'), 'class' => 'u-text-right'],
+    ['label' => t('common.actions', 'Actions'), 'class' => 'u-text-right'],
 ], ['id' => 'ail-tts-table', 'body_id' => 'ail-tts-tbody', 'attrs' => 'data-no-dt="true"']); ?>
 <?php echo uiTableEmptyRow(5, t('common.loading', 'Loading...'), 'fa-spinner fa-spin'); ?>
 <?php echo uiTableClose(); ?>
@@ -69,7 +69,7 @@ $ailTabs = [
     ['label' => t('ai_local.col_language', 'Language')],
     ['label' => t('ai_models.col_size', 'Size')],
     ['label' => t('ai_models.col_state', 'State')],
-    ['label' => t('ai_models.col_actions', 'Actions'), 'class' => 'u-text-right'],
+    ['label' => t('common.actions', 'Actions'), 'class' => 'u-text-right'],
 ], ['id' => 'ail-stt-table', 'body_id' => 'ail-stt-tbody', 'attrs' => 'data-no-dt="true"']); ?>
 <?php echo uiTableEmptyRow(6, t('common.loading', 'Loading...'), 'fa-spinner fa-spin'); ?>
 <?php echo uiTableClose(); ?>

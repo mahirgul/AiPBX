@@ -364,16 +364,38 @@ html:not([data-theme="light"]) .brand-logo-dark { display: block !important; }
     gap: 16px;
 }
 
-.page-header h1 {
-    font-size: 1.4286rem;
-    font-weight: 700;
-}
-
 /* The .content-area definition moved to style.css (this file loads before
    ui/*.css, so the rule here never took effect — see the note in
    style.css). Removed so it does not linger here as dead code. */
 
 /* Sidebar menu search (templates/sidebar.php, assets/js/sidebar_search.js) */
+.sidebar-pending-sync-badge {
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    margin: 0 12px 12px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--warning);
+    color: #1a1a1a;
+    font-weight: 700;
+    font-size: 0.9286rem;
+    text-decoration: none;
+}
+.sidebar-other-admin-notice {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    margin: 0 12px 12px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--nav-active-bg);
+    color: var(--primary);
+    font-weight: 700;
+    font-size: 0.8571rem;
+    text-align: center;
+}
 .sidebar-search-wrap { padding: 5px 8px 8px; }
 .sidebar.collapsed .sidebar-search-wrap { display: none; }
 .sidebar-section-switcher { padding: 0 8px 8px; }

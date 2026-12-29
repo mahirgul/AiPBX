@@ -20,7 +20,7 @@
         ['label' => t('internal_number.col'), 'class' => 'col-hide-mobile'],
         t('end_call.col_action'),
         ['label' => t('end_call.col_announcement'), 'class' => 'col-hide-mobile'],
-        ['label' => t('end_call.col_actions'), 'class' => 'text-right'],
+        ['label' => t('common.actions'), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($actions)): ?>
                     <?php echo uiTableEmptyRow(6, t('end_call.empty'), 'fa-phone-slash'); ?>

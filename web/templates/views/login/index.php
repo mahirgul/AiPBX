@@ -161,8 +161,8 @@ $brand_html = ob_get_clean();
     <div class="footer-toast-container" id="footer-toast-container"></div>
     <script src="<?php echo asset('/assets/js/theme.js'); ?>"></script>
     <script src="<?php echo asset('/assets/js/footer_notify.js'); ?>"></script>
-
-<script src="<?php echo asset('/assets/js/login.js'); ?>"></script>
+    <script src="<?php echo asset('/assets/js/passkey_common.js'); ?>"></script>
+    <script src="<?php echo asset('/assets/js/login.js'); ?>"></script>
 
     <?php if ($error): ?>
     <script>

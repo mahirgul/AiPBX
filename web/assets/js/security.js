@@ -46,43 +46,13 @@ function closeRegenCodesModal() {
 }
 
 // --- WEBAUTHN PASSKEY KAYDI ---
-function base64urlToUint8Array(base64url) {
-    if (!base64url) return new Uint8Array(0);
-    if (base64url instanceof Uint8Array) return base64url;
-    if (base64url instanceof ArrayBuffer) return new Uint8Array(base64url);
-    let str = String(base64url).trim();
-    if (str.startsWith('=?BINARY?B?') && str.endsWith('?=')) {
-        str = str.substring(11, str.length - 2);
-    }
-    let base64 = str.replace(/-/g, '+').replace(/_/g, '/');
-    while (base64.length % 4) {
-        base64 += '=';
-    }
-    const raw = window.atob(base64);
-    const bytes = new Uint8Array(raw.length);
-    for (let i = 0; i < raw.length; i++) {
-        bytes[i] = raw.charCodeAt(i);
-    }
-    return bytes;
-}
-
-function arrayBufferToBase64(buffer) {
-    if (!buffer) return '';
-    if (typeof buffer === 'string') return buffer;
-    let binary = '';
-    const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
-    for (let i = 0; i < bytes.byteLength; i++) {
-        binary += String.fromCharCode(bytes[i]);
-    }
-    return window.btoa(binary);
-}
-
 async function registerNewPasskey() {
     if (!window.PublicKeyCredential) {
         alert(window.SECURITY_PAGE.i18n.webauthn_not_supported);
         return;
     }
 
+    const pk = window.PasskeyCommon;
     const deviceName = prompt(
         window.SECURITY_PAGE.i18n.prompt_device_name,
         "Passkey (" + (navigator.platform || __('js.sec.device')) + ")"
@@ -91,33 +61,25 @@ async function registerNewPasskey() {
 
     try {
         // 1. Get the create options from the server
-        const optRes = await fetch('/api/passkey.php', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'X-CSRF-Token': CSRF_TOKEN
-            },
-            body: JSON.stringify({ action: 'register-options', csrf_token: CSRF_TOKEN })
-        });
-        const optData = await optRes.json();
+        const optData = await pk.postJson({ action: 'register-options', csrf_token: CSRF_TOKEN }, CSRF_TOKEN);
         if (!optData.success) {
             alert(__('js.common.error_colon') + (optData.error || __('js.sec.options_failed')));
             return;
         }
 
         const makeArgs = optData.options;
-        makeArgs.challenge = base64urlToUint8Array(makeArgs.challenge);
-        makeArgs.user.id = base64urlToUint8Array(makeArgs.user.id);
+        makeArgs.challenge = pk.base64urlToUint8Array(makeArgs.challenge);
+        makeArgs.user.id = pk.base64urlToUint8Array(makeArgs.user.id);
 
         if (makeArgs.excludeCredentials && Array.isArray(makeArgs.excludeCredentials)) {
             makeArgs.excludeCredentials.forEach(c => {
-                c.id = base64urlToUint8Array(c.id);
+                c.id = pk.base64urlToUint8Array(c.id);
             });
         }
 
         // With an IP address, rp.id does not count as a domain under the W3C
         // standard; rp.id is removed so the browser does not fail and the origin is used by default.
-        if (makeArgs.rp && makeArgs.rp.id && /^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$/.test(makeArgs.rp.id)) {
+        if (makeArgs.rp && pk.isIpv4Host(makeArgs.rp.id)) {
             delete makeArgs.rp.id;
         }
 
@@ -133,17 +95,12 @@ async function registerNewPasskey() {
             action: 'register-verify',
             csrf_token: CSRF_TOKEN,
             deviceName: deviceName.trim() || 'Passkey',
-            id: credential.id || (credential.rawId ? arrayBufferToBase64(credential.rawId) : ''),
-            clientDataJSON: arrayBufferToBase64(credential.response.clientDataJSON),
-            attestationObject: arrayBufferToBase64(credential.response.attestationObject),
+            id: credential.id || (credential.rawId ? pk.arrayBufferToBase64(credential.rawId) : ''),
+            clientDataJSON: pk.arrayBufferToBase64(credential.response.clientDataJSON),
+            attestationObject: pk.arrayBufferToBase64(credential.response.attestationObject),
         };
 
-        const verifyRes = await fetch('/api/passkey.php', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-        });
-        const verifyData = await verifyRes.json();
+        const verifyData = await pk.postJson(payload);
 
         if (verifyData.success) {
             if (window.notify) window.notify.success(window.SECURITY_PAGE.i18n.passkey_added_success);
@@ -163,16 +120,11 @@ async function deletePasskey(passkeyId, deviceName) {
     }
 
     try {
-        const res = await fetch('/api/passkey.php', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                action: 'delete',
-                passkey_id: passkeyId,
-                csrf_token: CSRF_TOKEN
-            })
+        const data = await window.PasskeyCommon.postJson({
+            action: 'delete',
+            passkey_id: passkeyId,
+            csrf_token: CSRF_TOKEN
         });
-        const data = await res.json();
         if (data.success) {
             if (window.notify) window.notify.success(window.SECURITY_PAGE.i18n.passkey_deleted_success);
             setTimeout(() => window.location.reload(), 800);

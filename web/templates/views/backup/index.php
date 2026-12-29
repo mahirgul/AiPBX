@@ -45,7 +45,7 @@ if (!isset($bkTabs[$activeBkTab])) {
             t('backup.col_date'),
             t('backup.col_size'),
             t('backup.col_version'),
-            t('backup.col_actions'),
+            t('common.actions'),
         ], ['body_id' => 'bk-rows', 'search' => false, 'frame' => 'u-mb-24']); ?>
                     <?php foreach ($backups as $b): ?>
                         <tr data-name="<?php echo htmlspecialchars($b['name']); ?>">

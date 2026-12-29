@@ -22,7 +22,7 @@
         ['label' => t('queues.col_supervisor'), 'class' => 'col-hide-mobile'],
         ['label' => t('queues.col_timings'), 'class' => 'col-hide-mobile'],
         t('queues.col_agent'),
-        ['label' => t('queues.col_actions'), 'class' => 'text-right'],
+        ['label' => t('common.actions'), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($queues)): ?>
                     <?php echo uiTableEmptyRow(8, t('queues.empty'), 'fa-layer-group'); ?>

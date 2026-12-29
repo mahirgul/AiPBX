@@ -25,7 +25,7 @@
             ['label' => t('fax_inbox.col_pages'), 'class' => 'col-hide-mobile'],
             ['label' => t('fax_inbox.col_size'), 'class' => 'col-hide-mobile'],
             ['label' => t('fax_inbox.col_status'), 'class' => 'col-hide-mobile'],
-            ['label' => t('fax_inbox.col_actions'), 'class' => 'text-right'],
+            ['label' => t('common.actions'), 'class' => 'text-right'],
         ], ['search' => false]); ?>
                 <?php if (empty($faxes)): ?>
                     <?php echo uiTableEmptyRow(7, t('fax_inbox.empty'), 'fa-inbox'); ?>
