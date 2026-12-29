@@ -124,6 +124,37 @@ class ExtensionService {
                 $vm_always = 0;
             }
 
+            $commonCols = [
+                'full_name' => $full_name,
+                'extension' => $extension,
+                'sip_password' => $extension_type === 'sip' ? $sip_password : '',
+                'sip_auth_digest' => $sip_auth_digest,
+                'sip_send_pai' => $sip_send_pai,
+                'extension_type' => $extension_type,
+                'outbound_group' => $outbound_group,
+                'permission_group_id' => $permission_group_id,
+                'boss_secretary_group_id' => $boss_secretary_group_id,
+                'boss_secretary_role' => $boss_secretary_role,
+                'voicemail_enabled' => $voicemail_enabled,
+                'voicemail_pin' => $voicemail_pin,
+                'voicemail_email' => $voicemail_email,
+                'voicemail_email_notify' => $voicemail_email_notify,
+                'voicemail_attach_audio' => $voicemail_attach_audio,
+                'vm_on_noanswer' => $vm_on_noanswer,
+                'vm_on_busy' => $vm_on_busy,
+                'vm_on_unavail' => $vm_on_unavail,
+                'vm_always' => $vm_always,
+                'cid_internal' => $cid_internal,
+                'cid_external' => $cid_external,
+                'pickup_group' => $pickup_group !== '' ? $pickup_group : null,
+                'dnd_enabled' => $dnd_enabled,
+                'call_forward_number' => $call_forward_number !== '' ? $call_forward_number : null,
+                'cf_busy_number' => $cf_busy_number !== '' ? $cf_busy_number : null,
+                'cf_noanswer_number' => $cf_noanswer_number !== '' ? $cf_noanswer_number : null,
+                'cf_noanswer_timeout' => $cf_noanswer_timeout,
+                'is_active' => $is_active,
+            ] + self::deviceColumns($is_device) + self::followMeColumns($data);
+
             // Save/Update Extension
             if ($user_id > 0) {
                 $old_role = DBHelper::fetchColumn('SELECT role FROM sys_users WHERE id = ?', [$user_id]);
@@ -149,39 +180,14 @@ class ExtensionService {
                 }
                 // Existing record: clean up the old extension file too (the number may change)
                 $old_ext = DBHelper::fetchColumn('SELECT extension FROM sys_users WHERE id = ?', [$user_id]);
-                DBHelper::update('sys_users', [
-                    'full_name' => $full_name,
-                    'extension' => $extension,
-                    'sip_password' => $extension_type === 'sip' ? $sip_password : '',
-                    'sip_auth_digest' => $sip_auth_digest,
-                    'sip_send_pai' => $sip_send_pai,
-                    'extension_type' => $extension_type,
-                    'outbound_group' => $outbound_group,
-                    'permission_group_id' => $permission_group_id,
-                    'boss_secretary_group_id' => $boss_secretary_group_id,
-                    'boss_secretary_role' => $boss_secretary_role,
-                    'voicemail_enabled' => $voicemail_enabled,
-                    'voicemail_pin' => $voicemail_pin,
-                    'voicemail_email' => $voicemail_email,
-                    'voicemail_email_notify' => $voicemail_email_notify,
-                    'voicemail_attach_audio' => $voicemail_attach_audio,
-                    'vm_on_noanswer' => $vm_on_noanswer,
-                    'vm_on_busy' => $vm_on_busy,
-                    'vm_on_unavail' => $vm_on_unavail,
-                    'vm_always' => $vm_always,
-                    'cid_internal' => $cid_internal,
-                    'cid_external' => $cid_external,
-                    'pickup_group' => $pickup_group !== '' ? $pickup_group : null,
-                    'dnd_enabled' => $dnd_enabled,
-                    'call_forward_number' => $call_forward_number !== '' ? $call_forward_number : null,
-                    'cf_busy_number' => $cf_busy_number !== '' ? $cf_busy_number : null,
-                    'cf_noanswer_number' => $cf_noanswer_number !== '' ? $cf_noanswer_number : null,
-                    'cf_noanswer_timeout' => $cf_noanswer_timeout,
-                    'is_active' => $is_active
-                ] + self::deviceColumns($is_device)
-                  // Only when the form sends them: the API and imports leave a user's choice as it is.
-                  + array_intersect_key(['pbx_language' => $pbx_language, 'record_policy' => $record_policy], $data)
-                  + self::followMeColumns($data), 'id', $user_id);
+                DBHelper::update(
+                    'sys_users',
+                    $commonCols
+                    // Only when the form sends them: the API and imports leave a user's choice as it is.
+                    + array_intersect_key(['pbx_language' => $pbx_language, 'record_policy' => $record_policy], $data),
+                    'id',
+                    $user_id
+                );
                 if ($is_device === 1 || $is_active === 0 || ($old_ext !== false && (string) $old_ext !== $extension)) {
                     // Sessions and mobile tokens of the user end when deactivated, converted to device-only, or reassigned extension.
                     getDB()->prepare('UPDATE sys_users SET token_epoch = token_epoch + 1 WHERE id = ?')->execute([$user_id]);
@@ -233,40 +239,12 @@ class ExtensionService {
                 DBHelper::insert('sys_users', [
                     'username' => $username,
                     'password_hash' => '',
-                    'full_name' => $full_name,
                     'email' => '',
                     'role' => 'user',
-                    'extension' => $extension,
-                    'sip_password' => $extension_type === 'sip' ? $sip_password : '',
-                    'sip_auth_digest' => $sip_auth_digest,
-                    'sip_send_pai' => $sip_send_pai,
-                    'extension_type' => $extension_type,
-                    'outbound_group' => $outbound_group,
-                    'permission_group_id' => $permission_group_id,
-                    'boss_secretary_group_id' => $boss_secretary_group_id,
-                    'boss_secretary_role' => $boss_secretary_role,
-                    'voicemail_enabled' => $voicemail_enabled,
-                    'voicemail_pin' => $voicemail_pin,
-                    'voicemail_email' => $voicemail_email,
-                    'voicemail_email_notify' => $voicemail_email_notify,
-                    'voicemail_attach_audio' => $voicemail_attach_audio,
-                    'vm_on_noanswer' => $vm_on_noanswer,
-                    'vm_on_busy' => $vm_on_busy,
-                    'vm_on_unavail' => $vm_on_unavail,
-                    'vm_always' => $vm_always,
-                    'cid_internal' => $cid_internal,
-                    'cid_external' => $cid_external,
-                    'pickup_group' => $pickup_group !== '' ? $pickup_group : null,
                     'pbx_language' => $pbx_language,
                     'record_policy' => $record_policy,
-                    'dnd_enabled' => $dnd_enabled,
-                    'call_forward_number' => $call_forward_number !== '' ? $call_forward_number : null,
-                    'cf_busy_number' => $cf_busy_number !== '' ? $cf_busy_number : null,
-                    'cf_noanswer_number' => $cf_noanswer_number !== '' ? $cf_noanswer_number : null,
-                    'cf_noanswer_timeout' => $cf_noanswer_timeout,
-                    'is_active' => $is_active,
-                    'created_at' => date('Y-m-d H:i:s')
-                ] + self::deviceColumns($is_device) + self::followMeColumns($data));
+                    'created_at' => date('Y-m-d H:i:s'),
+                ] + $commonCols);
                 SIPHelper::syncExtensionToSIP($extension, $full_name, $sip_password, $sip_auth_digest);
                 if ($extension_type === 'sip') {
                     ExtensionSipOptions::save($extension, $data);

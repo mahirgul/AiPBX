@@ -5,12 +5,6 @@ declare(strict_types=1);
 /** Offline transition for an already installed bundled plugin. Never enables a fresh install. */
 final class BundledPluginMigrationService
 {
-    public static function migrateVoicemail(PDO $db, string $customDir): void
-    {
-        self::migrate($db, $customDir, 'ai-voicemail', '9ad926398581a2cf6752516fd9c00dedb613c05aa07238b0d49fd718ad56ccbc',
-            ['plugin.json', 'admin/page.php', 'events/handler.php']);
-    }
-
     public static function retireCommunityVoicemail(PDO $db, string $customDir): void
     {
         $target = rtrim($customDir, '/') . '/ai-voicemail';

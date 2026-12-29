@@ -393,12 +393,6 @@ class AiAppService
         return is_array($c) ? $c : [];
     }
 
-    /** The speech-to-text model a voice-requests application uses now. */
-    public static function resolveSttModel(string $model, string $lang = 'tr'): string
-    {
-        return self::resolveTaskBinding(0, 'stt', $model, $lang, !self::isPrivacyCloudBlocked());
-    }
-
     /** Whether a cloud account's provider can speak in a call (CLOUD_TTS_PROVIDERS). */
     public static function isCloudTtsAccount(string $account): bool
     {
@@ -581,12 +575,6 @@ class AiAppService
             . " WHERE (a.app_type IS NULL OR a.app_type <> 'builtin_agent')"
             . ($openOnly ? ' AND r.handled_at IS NULL' : '') . ' ORDER BY r.id DESC LIMIT ' . max(1, min(500, $limit));
         return getDB()->query($sql)->fetchAll(PDO::FETCH_ASSOC);
-    }
-
-    public static function markHandled(int $id, bool $handled): void
-    {
-        getDB()->prepare('UPDATE ai_requests SET handled_at = ' . ($handled ? 'NOW()' : 'NULL') . ', handled_by = ? WHERE id = ?')
-            ->execute([$handled ? ($_SESSION['user_id'] ?? null) : null, $id]);
     }
 
     /** The voice model an application uses now ("local:<voice>" / "cloud:<account>"). */

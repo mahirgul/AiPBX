@@ -325,27 +325,14 @@ final class PluginCatalogClient
     /** @return list<string> */
     private static function resolvePublicIps(string $host): array
     {
-        $ips = [];
-        $records = @dns_get_record($host, DNS_A | DNS_AAAA);
-        if (is_array($records)) {
-            foreach ($records as $r) {
-                $cand = (string) ($r['ip'] ?? $r['ipv6'] ?? '');
-                if ($cand !== '' && filter_var($cand, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false) {
-                    $ips[] = $cand;
-                }
+        require_once __DIR__ . '/OutboundUrlGuard.php';
+        $out = [];
+        foreach (OutboundUrlGuard::resolveDnsIps($host) as $cand) {
+            if (!OutboundUrlGuard::isBlockedIp($cand, false, false)) {
+                $out[] = $cand;
             }
         }
-        if ($ips === []) {
-            $fallback = @gethostbynamel($host);
-            if (is_array($fallback)) {
-                foreach ($fallback as $cand) {
-                    if (filter_var($cand, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false) {
-                        $ips[] = $cand;
-                    }
-                }
-            }
-        }
-        return array_values(array_unique($ips));
+        return $out;
     }
 
     /** @return array{json: string, envelope: string}|null */

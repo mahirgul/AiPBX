@@ -499,21 +499,6 @@ final class BuiltinAiAgentService
         return $out;
     }
 
-    /** The agents that transfer to a destination (deleting it is refused while they do): their titles. @return list<string> */
-    public static function agentsUsing(string $type, array $ids): array
-    {
-        $out = [];
-        foreach (AiAppService::all(true) as $agent) {
-            foreach ((array) (AiAppService::config($agent)['transfers'] ?? []) as $t) {
-                if (($t['type'] ?? '') === $type && in_array((string) ($t['target'] ?? ''), array_map('strval', $ids), true)) {
-                    $out[] = (string) $agent['title'];
-                    break;
-                }
-            }
-        }
-        return $out;
-    }
-
     /** The knowledge bases an agent may search: [{id, name, description}], the model chooses one by its description. */
     public static function knowledgeSources(array $c): array
     {

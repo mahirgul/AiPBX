@@ -25,6 +25,8 @@ final class KernelLayersTest extends TestCase
     private const L0_FILES = [
         'config.php',
         'src/core/ProxyTrust.php',
+        'src/core/OutboundUrlGuard.php',
+        'src/core/OutboundHttpClient.php',
         'src/core/PortalHooks.php',
         'src/core/PortalSecrets.php',
         'src/core/SpoolFile.php',

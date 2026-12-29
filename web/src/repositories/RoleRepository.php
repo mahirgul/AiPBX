@@ -103,22 +103,6 @@ class RoleRepository extends BaseRepository
         ];
     }
 
-    /**
-     * Maps RBAC module keys to their corresponding plugin slug in `sys_plugins`.
-     *
-     * @return array<string, string>
-     */
-    public static function pluginModuleMap(): array
-    {
-        $map = [];
-        foreach (self::modulesDefinition() as $key => $info) {
-            if (!empty($info['plugin'])) {
-                $map[$key] = (string)$info['plugin'];
-            }
-        }
-        return $map;
-    }
-
     /** Module keys only the admin role can use (must match auth.php's circuit breaker). */
     public static function adminOnlyModules(): array
     {

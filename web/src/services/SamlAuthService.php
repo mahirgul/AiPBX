@@ -698,24 +698,8 @@ XML;
      */
     public static function findUserByEmail(string $email): ?array
     {
-        $cleanEmail = trim(mb_strtolower($email));
-        if (empty($cleanEmail)) {
-            return null;
-        }
-
-        $db = getDB();
-        $stmt = $db->prepare('
-            SELECT id, username, full_name, email, role, extension, extension_type,
-                   sip_password, allowed_phone_mode, theme_preference, language_preference, is_active,
-                   is_device, must_reset_password, two_factor_enabled, token_epoch
-            FROM sys_users
-            WHERE LOWER(TRIM(email)) = ? AND is_device = 0
-            LIMIT 2
-        ');
-        $stmt->execute([$cleanEmail]);
-        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
-
-        return count($rows) === 1 ? $rows[0] : null;
+        require_once dirname(__DIR__) . '/repositories/SystemUserRepository.php';
+        return SystemUserRepository::findUniqueByEmail($email, false);
     }
 
     /**

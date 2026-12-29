@@ -32,4 +32,32 @@ class SystemUserRepository extends BaseRepository
     {
         return localizeRoles(static::db()->query("SELECT * FROM sys_roles ORDER BY id ASC")->fetchAll());
     }
+
+    /**
+     * Looks up a unique non-device user by normalized email in sys_users
+     * (failing closed when zero or multiple rows match).
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function findUniqueByEmail(string $email, bool $requireActive = false): ?array
+    {
+        $cleanEmail = trim(mb_strtolower($email));
+        if ($cleanEmail === '') {
+            return null;
+        }
+
+        $activeSql = $requireActive ? ' AND is_active = 1' : '';
+        $stmt = static::db()->prepare("
+            SELECT id, username, full_name, email, role, extension, extension_type,
+                   sip_password, allowed_phone_mode, theme_preference, language_preference, is_active,
+                   is_device, must_reset_password, two_factor_enabled, token_epoch
+            FROM sys_users
+            WHERE LOWER(TRIM(email)) = ?{$activeSql} AND is_device = 0
+            LIMIT 2
+        ");
+        $stmt->execute([$cleanEmail]);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        return count($rows) === 1 ? $rows[0] : null;
+    }
 }

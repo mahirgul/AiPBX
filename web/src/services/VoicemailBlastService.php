@@ -7,12 +7,7 @@
  * for Apply Changes; never calls Asterisk sync directly.
  */
 
-require_once dirname(__DIR__) . '/helpers.php';
-require_once dirname(__DIR__) . '/internal_numbers.php';
-require_once dirname(__DIR__) . '/pending_sync.php';
-require_once dirname(__DIR__, 2) . '/modules/destinations/DestinationRegistry.php';
-
-use PBX\Destinations\DestinationRegistry;
+require_once __DIR__ . '/ExtensionGroupHelper.php';
 
 class VoicemailBlastService
 {
@@ -72,41 +67,13 @@ class VoicemailBlastService
     /** Decodes JSON members list into clean deduplicated extension numbers. */
     public static function decodeMembers(string $json): array
     {
-        $decoded = json_decode($json, true);
-        if (!is_array($decoded)) {
-            return [];
-        }
-        return self::normalizeMembers($decoded);
+        return ExtensionGroupHelper::decodeMembers($json);
     }
 
     /** Normalizes array, JSON array string, or delimiter-separated string of extension numbers. */
     public static function normalizeMembers(mixed $raw): array
     {
-        if (is_string($raw)) {
-            $trimmed = trim($raw);
-            if ($trimmed === '') {
-                return [];
-            }
-            if ($trimmed[0] === '[') {
-                $decoded = json_decode($trimmed, true);
-                $items = is_array($decoded) ? $decoded : [];
-            } else {
-                $items = preg_split('/[\s,;]+/', $trimmed) ?: [];
-            }
-        } elseif (is_array($raw)) {
-            $items = $raw;
-        } else {
-            return [];
-        }
-
-        $out = [];
-        foreach ($items as $entry) {
-            $ext = preg_replace('/[^0-9]/', '', trim((string) $entry));
-            if ($ext !== '') {
-                $out[$ext] = $ext;
-            }
-        }
-        return array_values($out);
+        return ExtensionGroupHelper::normalizeMembers($raw);
     }
 
     /** Creates or updates a voicemail blast group and marks pending sync domains. */
@@ -119,15 +86,11 @@ class VoicemailBlastService
                 throw new \Exception(t('srv_vmblast.err_name'));
             }
 
-            $rawInternal = trim((string) ($data['internal_number'] ?? ''));
-            $internal_number = internalNumberSanitize($rawInternal);
-            if ($rawInternal !== '' && $internal_number === '') {
-                throw new \Exception(sprintf(t('internal_number.err_length'), $rawInternal));
-            }
-            if ($internal_number !== '') {
-                assertInternalNumberAvailable($internal_number, 'voicemail_blast', $id);
-                internalNumberValidate($internal_number, 'voicemail_blast', $id);
-            }
+            $internal_number = ExtensionGroupHelper::validateOptionalInternalNumber(
+                (string) ($data['internal_number'] ?? ''),
+                'voicemail_blast',
+                $id
+            );
 
             $rawMembers = $data['members'] ?? ($data['members_json'] ?? ($data['members_list'] ?? []));
             $members = self::normalizeMembers($rawMembers);
@@ -210,61 +173,31 @@ class VoicemailBlastService
     /** Toggles is_active and marks 'voicemail' + 'internal_numbers' pending sync. */
     public static function toggleStatus(int $id, string $csrf_token = ''): array
     {
-        return PBXHelper::handleAction($csrf_token, function () use ($id) {
-            if ($id <= 0) {
-                throw new \Exception(t('common.not_found'));
-            }
-            $row = self::getGroup($id);
-            if (!$row) {
-                throw new \Exception(t('common.not_found'));
-            }
-            $newStatus = ((int) $row['is_active'] === 1) ? 0 : 1;
-            $stmt = getDB()->prepare("UPDATE pbx_voicemail_blast_groups SET is_active = ? WHERE id = ?");
-            $stmt->execute([$newStatus, $id]);
-
-            $label = !empty($row['internal_number']) ? "{$row['name']} ({$row['internal_number']})" : $row['name'];
-            markPendingSync('voicemail', 'voicemail_blast', $id, $label, 'update', $_SESSION['user_id'] ?? null);
-            markPendingSync('internal_numbers', 'voicemail_blast', $id, $label, 'update', $_SESSION['user_id'] ?? null);
-
-            $statusText = $newStatus === 1 ? t('common.active') : t('common.passive');
-            return sprintf(t('common.status_set_apply'), $statusText);
-        });
+        return ExtensionGroupHelper::toggleGroupStatus(
+            'pbx_voicemail_blast_groups',
+            $id > 0 ? self::getGroup($id) : null,
+            $id,
+            'voicemail',
+            'voicemail_blast',
+            $csrf_token
+        );
     }
 
     /** Deletes a voicemail blast group after checking polymorphic destination references. */
     public static function deleteGroup(int $id, string $csrf_token = ''): array
     {
-        return PBXHelper::handleAction($csrf_token, function () use ($id) {
-            $db = getDB();
-            $refs = [];
-
-            $dids = $db->prepare("SELECT did_number FROM pbx_dids WHERE dest_type = 'voicemail_blast' AND dest_id = ?");
-            $dids->execute([(string) $id]);
-            if ($didList = $dids->fetchAll(PDO::FETCH_COLUMN)) {
-                $refs[] = t('vmblast.ref_dids') . ' (' . implode(', ', $didList) . ')';
-            }
-
-            $count = DestinationRegistry::usageCount('voicemail_blast', (string) $id, ['pbx_dids' => null]);
-            if ($count > 0) {
-                $refs[] = sprintf(t('vmblast.ref_destinations'), $count);
-            }
-
-            if (!empty($refs)) {
-                throw new \Exception(sprintf(t('srv_vmblast.err_in_use'), implode(', ', $refs)));
-            }
-
-            $row = self::getGroup($id);
-            $label = $row
-                ? (!empty($row['internal_number']) ? "{$row['name']} ({$row['internal_number']})" : $row['name'])
-                : "Voicemail Blast #{$id}";
-
-            $del = $db->prepare("DELETE FROM pbx_voicemail_blast_groups WHERE id = ?");
-            $del->execute([$id]);
-
-            markPendingSync('voicemail', 'voicemail_blast', $id, $label, 'delete', $_SESSION['user_id'] ?? null);
-            markPendingSync('internal_numbers', 'voicemail_blast', $id, $label, 'delete', $_SESSION['user_id'] ?? null);
-
-            return t('srv_vmblast.deleted');
-        });
+        return ExtensionGroupHelper::deleteGroupIfUnused(
+            'pbx_voicemail_blast_groups',
+            static fn (int $gid): ?array => self::getGroup($gid),
+            $id,
+            'voicemail_blast',
+            'voicemail',
+            'Voicemail Blast',
+            'vmblast.ref_dids',
+            'vmblast.ref_destinations',
+            'srv_vmblast.err_in_use',
+            'srv_vmblast.deleted',
+            $csrf_token
+        );
     }
 }

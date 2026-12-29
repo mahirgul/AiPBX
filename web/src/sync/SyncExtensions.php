@@ -84,10 +84,6 @@ function pjsipIdentifyHosts(): array
     return array_values(array_unique(array_filter($hosts)));
 }
 
-function syncExtension($ext) {
-    return syncAllExtensions();
-}
-
 /** Audio codecs of a stored codec list (the WebRTC list also holds the chosen video codecs). */
 function pbxAudioCodecs(string $list, array $fallback = []): array {
     return CodecPriority::audioOnly($list, $fallback);

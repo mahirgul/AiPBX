@@ -19,122 +19,17 @@ class MsTeamsService
      */
     public static function validatePublicWebhookUrl(string $webhookUrl, ?array &$curlResolve = null, bool $requireDnsResolution = true): bool
     {
+        require_once dirname(__DIR__) . '/core/OutboundUrlGuard.php';
         $curlResolve = [];
-        if ($webhookUrl === '' || !str_starts_with($webhookUrl, 'https://') || !filter_var($webhookUrl, FILTER_VALIDATE_URL)) {
+        $resolved = OutboundUrlGuard::validateEndpoint($webhookUrl, [
+            'schemes' => ['https'],
+            'require_dns' => $requireDnsResolution,
+            'require_fqdn' => true,
+        ]);
+        if ($resolved === null) {
             return false;
         }
-        $parts = parse_url($webhookUrl);
-        if (!is_array($parts) || strtolower((string)($parts['scheme'] ?? '')) !== 'https') {
-            return false;
-        }
-        $rawHost = (string)($parts['host'] ?? '');
-        if (str_starts_with($rawHost, '[') && str_ends_with($rawHost, ']')) {
-            $rawHost = substr($rawHost, 1, -1);
-        }
-        $host = rtrim($rawHost, '.');
-        if ($host === '' || isset($parts['user']) || isset($parts['pass'])) {
-            return false;
-        }
-        $lowerHost = strtolower($host);
-        if (
-            $lowerHost === 'localhost'
-            || $lowerHost === 'localhost.localdomain'
-            || $lowerHost === 'metadata.google.internal'
-            || $lowerHost === 'metadata.goog'
-            || str_ends_with($lowerHost, '.localhost')
-            || str_ends_with($lowerHost, '.local')
-            || str_ends_with($lowerHost, '.internal')
-        ) {
-            return false;
-        }
-        $port = isset($parts['port']) ? (int)$parts['port'] : 443;
-        if ($port < 1) {
-            return false;
-        }
-
-        $isPublicIp = null;
-        $isPublicIp = static function (string $ip) use (&$isPublicIp): bool {
-            $bin = @inet_pton($ip);
-            if ($bin === false) {
-                return false;
-            }
-            $flags = FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE;
-            if (defined('FILTER_FLAG_GLOBAL_RANGE')) {
-                $flags |= FILTER_FLAG_GLOBAL_RANGE;
-            }
-            if (strlen($bin) === 16) {
-                if (substr($bin, 0, 12) === "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff") {
-                    $mapped = @inet_ntop(substr($bin, 12));
-                    return is_string($mapped) && $isPublicIp($mapped);
-                }
-                if ($bin === str_repeat("\x00", 16) || $bin === (str_repeat("\x00", 15) . "\x01")) {
-                    return false;
-                }
-                $b0 = ord($bin[0]);
-                $b1 = ord($bin[1]);
-                if (($b0 & 0xFE) === 0xFC || ($b0 === 0xFE && ($b1 & 0xC0) === 0x80) || $b0 === 0xFF) {
-                    return false;
-                }
-                return filter_var($ip, FILTER_VALIDATE_IP, $flags) !== false;
-            }
-            $b = array_values(unpack('C4', $bin) ?: []);
-            if (count($b) !== 4) {
-                return false;
-            }
-            if (
-                $b[0] === 0
-                || $b[0] === 10
-                || ($b[0] === 100 && ($b[1] & 0xC0) === 64)
-                || $b[0] === 127
-                || ($b[0] === 169 && $b[1] === 254)
-                || ($b[0] === 172 && $b[1] >= 16 && $b[1] <= 31)
-                || ($b[0] === 192 && $b[1] === 168)
-                || $b[0] >= 224
-            ) {
-                return false;
-            }
-            return filter_var($ip, FILTER_VALIDATE_IP, $flags) !== false;
-        };
-
-        if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
-            return $isPublicIp($host);
-        }
-
-        if (!preg_match('/^[a-zA-Z0-9][a-zA-Z0-9\-\.]+\.[a-zA-Z]{2,}$/', $host)) {
-            return false;
-        }
-
-        $ips = [];
-        $records = @dns_get_record($host, DNS_A + DNS_AAAA);
-        if (is_array($records)) {
-            foreach ($records as $rec) {
-                if (!empty($rec['ip']) && is_string($rec['ip'])) {
-                    $ips[] = $rec['ip'];
-                } elseif (!empty($rec['ipv6']) && is_string($rec['ipv6'])) {
-                    $ips[] = $rec['ipv6'];
-                }
-            }
-        }
-        if (empty($ips)) {
-            $v4s = @gethostbynamel($host);
-            if (is_array($v4s)) {
-                $ips = $v4s;
-            }
-        }
-        if (empty($ips)) {
-            return !$requireDnsResolution;
-        }
-        foreach ($ips as $ip) {
-            if (!$isPublicIp($ip)) {
-                return false;
-            }
-        }
-        $pinHost = strtolower($rawHost);
-        $formattedIps = array_map(
-            static fn(string $ip): string => str_contains($ip, ':') ? "[{$ip}]" : $ip,
-            array_values(array_unique($ips))
-        );
-        $curlResolve = ["{$pinHost}:{$port}:" . implode(',', $formattedIps)];
+        $curlResolve = $resolved;
         return true;
     }
 

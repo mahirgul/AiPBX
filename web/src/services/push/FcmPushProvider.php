@@ -178,47 +178,21 @@ class FcmPushProvider implements PushProviderInterface
             ]
         ];
 
-        $ch = curl_init($url);
-        if ($ch === false) {
-            return [
-                'success' => false,
-                'message' => 'Failed to initialize cURL.',
-                'error' => 'NETWORK_ERROR'
-            ];
-        }
-        $response = '';
-        $receivedBytes = 0;
-        $maxBytes = 65536;
-        curl_setopt_array($ch, [
-            CURLOPT_POST => true,
-            CURLOPT_HTTPHEADER => [
+        require_once dirname(__DIR__, 2) . '/core/OutboundHttpClient.php';
+        $http = \OutboundHttpClient::request('POST', $url, [
+            'headers' => [
                 'Authorization: Bearer ' . $accessToken,
-                'Content-Type: application/json; charset=UTF-8'
+                'Content-Type: application/json; charset=UTF-8',
             ],
-            CURLOPT_POSTFIELDS => json_encode($msgBody, JSON_UNESCAPED_UNICODE),
-            CURLOPT_RETURNTRANSFER => false,
-            CURLOPT_FOLLOWLOCATION => false,
-            CURLOPT_PROXY => '',
-            CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
-            CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_SSL_VERIFYHOST => 2,
-            CURLOPT_TIMEOUT => 10,
-            CURLOPT_CONNECTTIMEOUT => 5,
-            CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$response, &$receivedBytes, $maxBytes): int {
-                $len = strlen($chunk);
-                $receivedBytes += $len;
-                if ($receivedBytes > $maxBytes) {
-                    return 0;
-                }
-                $response .= $chunk;
-                return $len;
-            },
+            'body' => json_encode($msgBody, JSON_UNESCAPED_UNICODE),
+            'timeout' => 10,
+            'connect_timeout' => 5,
+            'max_bytes' => 65536,
         ]);
-
-        $ok = curl_exec($ch);
-        $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $curlErr = curl_error($ch);
+        $ok = $http['ok'];
+        $httpCode = $http['status'];
+        $curlErr = $http['error'];
+        $response = $http['body'];
 
         if ($ok === false) {
             return [

@@ -42,11 +42,6 @@ class RelayPushProvider implements PushProviderInterface
         return $this->channel;
     }
 
-    public function getRelayUrl(): string
-    {
-        return $this->relayUrl;
-    }
-
     public static function normalizeRelayUrl(string $url): string
     {
         $clean = rtrim(trim($url), '/');
@@ -217,52 +212,25 @@ class RelayPushProvider implements PushProviderInterface
         }
 
         $body = $this->buildRelayBody($token, $payload, $voip);
-        $ch = curl_init($endpoint);
-        if ($ch === false) {
-            return ['success' => false, 'message' => 'Failed to initialize cURL.', 'error' => 'NETWORK_ERROR'];
-        }
-
-        $response = '';
-        $receivedBytes = 0;
-        $maxBytes = 16384;
-        $opts = [
-            CURLOPT_POST => true,
-            CURLOPT_HTTPHEADER => [
+        require_once dirname(__DIR__, 2) . '/core/OutboundHttpClient.php';
+        $http = \OutboundHttpClient::request('POST', $endpoint, [
+            'headers' => [
                 'Content-Type: application/json; charset=UTF-8',
                 'Accept: application/json',
                 'User-Agent: AiPBX-PushClient/1.0',
             ],
-            CURLOPT_POSTFIELDS => json_encode($body, JSON_UNESCAPED_UNICODE),
-            CURLOPT_RETURNTRANSFER => false,
-            CURLOPT_FOLLOWLOCATION => false,
-            CURLOPT_PROXY => '',
-            CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
-            CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_SSL_VERIFYHOST => 2,
-            CURLOPT_TIMEOUT => 10,
-            CURLOPT_CONNECTTIMEOUT => 5,
-            CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$response, &$receivedBytes, $maxBytes): int {
-                $len = strlen($chunk);
-                $receivedBytes += $len;
-                if ($receivedBytes > $maxBytes) {
-                    return 0;
-                }
-                $response .= $chunk;
-                return $len;
-            },
-        ];
-        if ($resolve !== []) {
-            $opts[CURLOPT_RESOLVE] = $resolve;
-        }
-        curl_setopt_array($ch, $opts);
-        $ok = curl_exec($ch);
-        $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $curlErr = curl_error($ch);
+            'body' => json_encode($body, JSON_UNESCAPED_UNICODE),
+            'timeout' => 10,
+            'connect_timeout' => 5,
+            'max_bytes' => 16384,
+            'resolve' => $resolve,
+        ]);
 
-        if ($ok === false) {
-            return ['success' => false, 'message' => 'Push relay network error: ' . $curlErr, 'error' => 'NETWORK_ERROR'];
+        if (!$http['ok']) {
+            return ['success' => false, 'message' => 'Push relay network error: ' . $http['error'], 'error' => 'NETWORK_ERROR'];
         }
+        $httpCode = $http['status'];
+        $response = $http['body'];
 
         $json = json_decode((string)$response, true);
         if (!is_array($json)) {
@@ -375,47 +343,17 @@ class RelayPushProvider implements PushProviderInterface
             ] : null;
         }
 
-        $ch = curl_init($endpoint);
-        if ($ch === false) {
-            return $dbCached !== null ? [
-                'project_id' => $dbCached['project_id'],
-                'app_id' => $dbCached['app_id'],
-                'api_key' => $dbCached['api_key'],
-                'sender_id' => $dbCached['sender_id'],
-            ] : null;
-        }
-
-        $response = '';
-        $receivedBytes = 0;
-        $maxBytes = 16384;
-        $opts = [
-            CURLOPT_HTTPGET => true,
-            CURLOPT_HTTPHEADER => ['Accept: application/json', 'User-Agent: AiPBX-PushClient/1.0'],
-            CURLOPT_RETURNTRANSFER => false,
-            CURLOPT_FOLLOWLOCATION => false,
-            CURLOPT_PROXY => '',
-            CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
-            CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_SSL_VERIFYHOST => 2,
-            CURLOPT_TIMEOUT => 4,
-            CURLOPT_CONNECTTIMEOUT => 3,
-            CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$response, &$receivedBytes, $maxBytes): int {
-                $len = strlen($chunk);
-                $receivedBytes += $len;
-                if ($receivedBytes > $maxBytes) {
-                    return 0;
-                }
-                $response .= $chunk;
-                return $len;
-            },
-        ];
-        if ($resolve !== []) {
-            $opts[CURLOPT_RESOLVE] = $resolve;
-        }
-        curl_setopt_array($ch, $opts);
-        $ok = curl_exec($ch);
-        $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        require_once dirname(__DIR__, 2) . '/core/OutboundHttpClient.php';
+        $http = \OutboundHttpClient::request('GET', $endpoint, [
+            'headers' => ['Accept: application/json', 'User-Agent: AiPBX-PushClient/1.0'],
+            'timeout' => 4,
+            'connect_timeout' => 3,
+            'max_bytes' => 16384,
+            'resolve' => $resolve,
+        ]);
+        $ok = $http['ok'];
+        $httpCode = $http['status'];
+        $response = $http['body'];
 
         if ($ok !== false && $httpCode === 200) {
             $json = json_decode($response, true);

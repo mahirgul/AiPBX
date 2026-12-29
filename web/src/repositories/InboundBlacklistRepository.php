@@ -83,14 +83,4 @@ class InboundBlacklistRepository extends BaseRepository
         $stmt = static::db()->prepare('UPDATE pbx_inbound_blacklist SET is_active = IF(is_active = 1, 0, 1), updated_at = NOW() WHERE id = ?');
         return $stmt->execute([$id]);
     }
-
-    public static function recordHit(string $number): bool
-    {
-        $stmt = static::db()->prepare(
-            'UPDATE pbx_inbound_blacklist 
-             SET hit_count = hit_count + 1, last_blocked_at = NOW() 
-             WHERE number = ?'
-        );
-        return $stmt->execute([$number]);
-    }
 }

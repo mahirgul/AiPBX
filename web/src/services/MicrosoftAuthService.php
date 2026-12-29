@@ -94,28 +94,18 @@ class MicrosoftAuthService
         if ($codeVerifier !== '') {
             $postFields['code_verifier'] = $codeVerifier;
         }
+        require_once dirname(__DIR__) . '/core/OutboundHttpClient.php';
         $url = 'https://login.microsoftonline.com/' . rawurlencode(self::getTenant()) . '/oauth2/v2.0/token';
-        $ch = curl_init($url);
-        if ($ch === false) {
-            return null;
-        }
-        curl_setopt_array($ch, [
-            CURLOPT_POST            => true,
-            CURLOPT_RETURNTRANSFER  => true,
-            CURLOPT_FOLLOWLOCATION  => false,
-            CURLOPT_PROTOCOLS       => CURLPROTO_HTTPS,
-            CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
-            CURLOPT_SSL_VERIFYPEER  => true,
-            CURLOPT_SSL_VERIFYHOST  => 2,
-            CURLOPT_TIMEOUT         => 12,
-            CURLOPT_POSTFIELDS      => http_build_query($postFields),
+        $http = OutboundHttpClient::request('POST', $url, [
+            'body' => http_build_query($postFields),
+            'timeout' => 12,
+            'connect_timeout' => 5,
+            'max_bytes' => 262144,
         ]);
-        $raw = curl_exec($ch);
-        $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        if (!is_string($raw) || $httpCode < 200 || $httpCode >= 300) {
+        if (!$http['ok'] || $http['status'] < 200 || $http['status'] >= 300 || $http['body'] === '') {
             return null;
         }
-        $data = json_decode($raw, true);
+        $data = json_decode($http['body'], true);
         return is_array($data) ? $data : null;
     }
 

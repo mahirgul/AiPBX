@@ -87,11 +87,6 @@ class BackupService
         return ['success' => true, 'message' => t('backup.deleted')];
     }
 
-    public static function keepDays(): int
-    {
-        return self::policy()['days'];
-    }
-
     private static function legacyKeepDays(): int
     {
         $v = is_readable(self::KEEP_FILE) ? (int) trim((string) file_get_contents(self::KEEP_FILE)) : 0;

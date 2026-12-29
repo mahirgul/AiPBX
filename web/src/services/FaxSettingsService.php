@@ -6,46 +6,6 @@ require_once __DIR__ . '/../asterisk_sync.php';
  * Fax settings (fax units / DID mapping) service
  */
 class FaxSettingsService {
-    public static function saveDidMapping(array $data): array
-    {
-        if (!verifyCSRFToken($data['csrf_token'] ?? '')) {
-            return ['success' => false, 'error' => t('common.invalid_csrf')];
-        }
-
-        $did_id = intval($data['did_id'] ?? 0);
-        $dept = trim($data['department_name'] ?? '');
-        $email = trim($data['notification_email'] ?? '');
-        $did_extension = trim($data['did_extension'] ?? '');
-        $assigned_user_id = intval($data['assigned_user_id'] ?? 0) ?: null;
-        $is_active = isset($data['is_active']) ? intval($data['is_active']) : 1;
-
-        if (empty($dept)) {
-            return ['success' => false, 'error' => t('srv_fax.err_dept')];
-        }
-        $error = self::didExtensionError($did_extension);
-        if ($error !== null) {
-            return ['success' => false, 'error' => $error];
-        }
-
-        try {
-            $db = getDB();
-            $uid = $_SESSION['user_id'] ?? null;
-            if ($did_id > 0) {
-                $stmt = $db->prepare('UPDATE sys_did_mappings SET department_name = ?, notification_email = ?, did_extension = ?, assigned_user_id = ?, is_active = ? WHERE id = ?');
-                $stmt->execute([$dept, $email, $did_extension ?: null, $assigned_user_id, $is_active, $did_id]);
-                markPendingSync('general_dialplan', 'did_mapping', $did_id, "Fax unit: {$dept}", 'update', $uid);
-                return ['success' => true, 'message' => sprintf(t('srv_fax.dept_updated'), $dept)];
-            }
-            $stmt = $db->prepare('INSERT INTO sys_did_mappings (department_name, notification_email, did_extension, assigned_user_id, is_active) VALUES (?, ?, ?, ?, ?)');
-            $stmt->execute([$dept, $email, $did_extension ?: null, $assigned_user_id, $is_active]);
-            $new_id = $db->lastInsertId();
-            markPendingSync('general_dialplan', 'did_mapping', $new_id, "Fax unit: {$dept}", 'create', $uid);
-            return ['success' => true, 'message' => sprintf(t('srv_fax.dept_added'), $dept)];
-        } catch (\PDOException $e) {
-            return ['success' => false, 'error' => sprintf(t('common.error_colon'), $e->getMessage())];
-        }
-    }
-
     public static function deleteDidMapping($didId, $csrfToken): array
     {
         if (!verifyCSRFToken($csrfToken)) {

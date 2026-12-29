@@ -70,12 +70,6 @@ abstract class BaseRepository
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
-    public static function findOneWhere(string $where, array $params = []): ?array
-    {
-        $rows = static::findWhere($where, $params);
-        return $rows[0] ?? null;
-    }
-
     public static function count(string $where = '1=1', array $params = []): int
     {
         $table = static::assertIdentifier(static::$table);

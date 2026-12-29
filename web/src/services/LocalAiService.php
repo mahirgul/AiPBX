@@ -512,27 +512,6 @@ class LocalAiService
         }
     }
 
-    /**
-     * Enables or disables draining on the local AI live-call service:
-     * when draining, new calls are refused while active calls finish naturally.
-     *
-     * @return array<string, mixed>
-     */
-    public static function drainCalls(bool $drain = true): array
-    {
-        return self::callJson('POST', '/v1/calls/drain', ['drain' => $drain], 3);
-    }
-
-    /** The caller's recording of a voice-requests call ('' when the service no longer has it). */
-    public static function callAudio(string $uuid): string
-    {
-        if (!preg_match('/^[0-9a-f-]{36}$/', $uuid)) {
-            return '';
-        }
-        $r = self::call('GET', '/v1/calls/' . $uuid . '/audio', null, 10);
-        return $r['status'] === 200 && str_starts_with($r['body'], 'RIFF') ? $r['body'] : '';
-    }
-
     /** WAV → MP3 (what Cloud TTS keeps and plays), with lame. */
     public static function wavToMp3(string $wav): string
     {

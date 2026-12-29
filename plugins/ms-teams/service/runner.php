@@ -12,25 +12,57 @@ declare(strict_types=1);
  *
  * @param array<int, string> $curlResolve Populated with host:port:ip pinning entry
  */
-function msTeamsRunnerValidatePublicUrl(string $webhookUrl, array &$curlResolve = []): bool
+/**
+ * Isolated standalone SSRF validator for the DynamicUser service runner
+ * (no access to web/src/* at runtime; kept in strict parity with OutboundUrlGuard).
+ *
+ * @param array<int, string> $curlResolve
+ * @param (callable(string): list<string>)|null $resolver
+ */
+function msTeamsRunnerValidatePublicUrl(string $webhookUrl, array &$curlResolve = [], ?callable $resolver = null): bool
 {
     $curlResolve = [];
-    if ($webhookUrl === '' || !str_starts_with($webhookUrl, 'https://') || !filter_var($webhookUrl, FILTER_VALIDATE_URL)) {
+    if (
+        $webhookUrl === ''
+        || str_contains($webhookUrl, "\0")
+        || str_contains($webhookUrl, "\r")
+        || str_contains($webhookUrl, "\n")
+        || !str_starts_with(strtolower($webhookUrl), 'https://')
+        || filter_var($webhookUrl, FILTER_VALIDATE_URL) === false
+    ) {
         return false;
     }
-    $parts = parse_url($webhookUrl);
-    if (!is_array($parts) || strtolower((string)($parts['scheme'] ?? '')) !== 'https') {
+    if (preg_match('~^[a-z][a-z0-9+.-]*://[^/?#]+:0(?:$|[/?#])~i', $webhookUrl) === 1
+        || parse_url($webhookUrl, PHP_URL_PORT) === false) {
         return false;
     }
-    $host = trim((string)($parts['host'] ?? ''), '[]');
-    if ($host === '' || isset($parts['user']) || isset($parts['pass'])) {
+    $parts = @parse_url($webhookUrl);
+    if (!is_array($parts) || strtolower((string)($parts['scheme'] ?? '')) !== 'https' || isset($parts['user']) || isset($parts['pass'])) {
         return false;
     }
-    $lowerHost = strtolower($host);
-    if ($lowerHost === 'localhost'
-        || str_ends_with($lowerHost, '.localhost')
-        || str_ends_with($lowerHost, '.local')
-        || str_ends_with($lowerHost, '.internal')
+    $rawHost = (string)($parts['host'] ?? '');
+    if (str_starts_with($rawHost, '[') && str_ends_with($rawHost, ']')) {
+        $rawHost = substr($rawHost, 1, -1);
+    }
+    $host = strtolower(rtrim($rawHost, '.'));
+    if ($host === '') {
+        return false;
+    }
+    $nonCanonicalIpv4 = (preg_match('/^(?:0x[0-9a-f]+|[0-9]+)(?:\.(?:0x[0-9a-f]+|[0-9]+)){0,3}$/i', $host) === 1
+        && filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false);
+    if (
+        $nonCanonicalIpv4
+        || $host === 'localhost'
+        || $host === 'localhost.localdomain'
+        || $host === 'metadata.google.internal'
+        || str_ends_with($host, '.metadata.google.internal')
+        || $host === 'metadata.goog'
+        || str_ends_with($host, '.metadata.goog')
+        || $host === 'instance-data'
+        || $host === 'instance-data.ec2.internal'
+        || str_ends_with($host, '.localhost')
+        || str_ends_with($host, '.local')
+        || str_ends_with($host, '.internal')
     ) {
         return false;
     }
@@ -39,75 +71,106 @@ function msTeamsRunnerValidatePublicUrl(string $webhookUrl, array &$curlResolve 
         return false;
     }
 
-    $isPublicIp = static function (string $ip): bool {
-        $bin = @inet_pton($ip);
-        if ($bin === false) {
+    $isPublicIp = null;
+    $isPublicIp = static function (string $ip) use (&$isPublicIp): bool {
+        if ($ip === '') {
             return false;
+        }
+        $packed = @inet_pton($ip);
+        if ($packed === false) {
+            return false;
+        }
+        if (strlen($packed) === 16 && substr($packed, 0, 12) === "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff") {
+            $packed = substr($packed, 12);
         }
         $flags = FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE;
         if (defined('FILTER_FLAG_GLOBAL_RANGE')) {
             $flags |= FILTER_FLAG_GLOBAL_RANGE;
         }
-        if (strlen($bin) === 16) {
-            if (substr($bin, 0, 12) === "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff") {
+        if (strlen($packed) === 4) {
+            $b0 = ord($packed[0]);
+            $b1 = ord($packed[1]);
+            $b2 = ord($packed[2]);
+            if (
+                $b0 === 0
+                || $b0 === 10
+                || ($b0 === 100 && ($b1 & 0xC0) === 64)
+                || $b0 === 127
+                || ($b0 === 169 && $b1 === 254)
+                || ($b0 === 172 && $b1 >= 16 && $b1 <= 31)
+                || ($b0 === 192 && $b1 === 168)
+                || $b0 >= 224
+                || ($b0 === 192 && $b1 === 0 && ($b2 === 0 || $b2 === 2))
+                || ($b0 === 198 && ($b1 === 18 || $b1 === 19))
+                || ($b0 === 198 && $b1 === 51 && $b2 === 100)
+                || ($b0 === 203 && $b1 === 0 && $b2 === 113)
+            ) {
                 return false;
             }
-            if ($bin === str_repeat("\x00", 16) || $bin === (str_repeat("\x00", 15) . "\x01")) {
-                return false;
-            }
-            $b0 = ord($bin[0]);
-            $b1 = ord($bin[1]);
-            // Reject fc00::/7 (includes fd00:ec2::/32), fe80::/10, ff00::/8
-            if (($b0 & 0xFE) === 0xFC || ($b0 === 0xFE && ($b1 & 0xC0) === 0x80) || $b0 === 0xFF) {
-                return false;
-            }
-            return filter_var($ip, FILTER_VALIDATE_IP, $flags) !== false;
+            $norm = @inet_ntop($packed);
+            return $norm !== false && filter_var($norm, FILTER_VALIDATE_IP, $flags) !== false;
         }
-        $b = array_values(unpack('C4', $bin) ?: []);
-        if (count($b) !== 4) {
+
+        if ($packed === str_repeat("\x00", 15) . "\x01") {
             return false;
         }
+        $b0 = ord($packed[0]);
+        $b1 = ord($packed[1]);
         if (
-            $b[0] === 0
-            || $b[0] === 10
-            || ($b[0] === 100 && ($b[1] & 0xC0) === 64)
-            || $b[0] === 127
-            || ($b[0] === 169 && $b[1] === 254)
-            || ($b[0] === 172 && $b[1] >= 16 && $b[1] <= 31)
-            || ($b[0] === 192 && $b[1] === 168)
-            || $b[0] >= 224
+            substr($packed, 0, 12) === str_repeat("\x00", 12)
+            || substr($packed, 0, 12) === "\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff\x00\x00"
+            || ($b0 & 0xFE) === 0xFC
+            || ($b0 === 0xFE && ($b1 & 0xC0) === 0x80)
+            || ($b0 === 0xFE && ($b1 & 0xC0) === 0xC0)
+            || $b0 === 0xFF
+            || substr($packed, 0, 8) === "\x01\x00\x00\x00\x00\x00\x00\x00"
+            || substr($packed, 0, 4) === "\x20\x01\x0d\xb8"
+            || substr($packed, 0, 4) === "\x20\x01\x00\x00"
+            || substr($packed, 0, 2) === "\x20\x02"
+            || substr($packed, 0, 12) === "\x00\x64\xff\x9b\x00\x00\x00\x00\x00\x00\x00\x00"
+            || substr($packed, 0, 6) === "\x00\x64\xff\x9b\x00\x01"
         ) {
             return false;
         }
-        return filter_var($ip, FILTER_VALIDATE_IP, $flags) !== false;
+        $norm = @inet_ntop($packed);
+        return $norm !== false && filter_var($norm, FILTER_VALIDATE_IP, $flags) !== false;
     };
 
     if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
         return $isPublicIp($host);
     }
 
-    if (!preg_match('/^[a-zA-Z0-9][a-zA-Z0-9\-\.]+\.[a-zA-Z]{2,}$/', $host)) {
+    if (preg_match('/^[a-zA-Z0-9][a-zA-Z0-9\-\.]+\.[a-zA-Z]{2,}$/', $host) !== 1) {
         return false;
     }
 
     $ips = [];
-    $records = @dns_get_record($host, DNS_A + DNS_AAAA);
-    if (is_array($records)) {
-        foreach ($records as $rec) {
-            if (!empty($rec['ip']) && is_string($rec['ip'])) {
-                $ips[] = $rec['ip'];
-            } elseif (!empty($rec['ipv6']) && is_string($rec['ipv6'])) {
-                $ips[] = $rec['ipv6'];
+    if ($resolver !== null) {
+        foreach ($resolver($host) as $ip) {
+            if (is_string($ip) && $ip !== '') {
+                $ips[] = $ip;
+            }
+        }
+    } else {
+        $records = @dns_get_record($host, DNS_A + DNS_AAAA);
+        if (is_array($records)) {
+            foreach ($records as $rec) {
+                if (!empty($rec['ip']) && is_string($rec['ip'])) {
+                    $ips[] = $rec['ip'];
+                } elseif (!empty($rec['ipv6']) && is_string($rec['ipv6'])) {
+                    $ips[] = $rec['ipv6'];
+                }
+            }
+        }
+        if ($ips === []) {
+            $v4s = @gethostbynamel($host);
+            if (is_array($v4s)) {
+                $ips = $v4s;
             }
         }
     }
-    if (empty($ips)) {
-        $v4s = @gethostbynamel($host);
-        if (is_array($v4s)) {
-            $ips = $v4s;
-        }
-    }
-    if (empty($ips)) {
+    $ips = array_values(array_unique($ips));
+    if ($ips === []) {
         return false;
     }
     foreach ($ips as $ip) {
@@ -115,8 +178,12 @@ function msTeamsRunnerValidatePublicUrl(string $webhookUrl, array &$curlResolve 
             return false;
         }
     }
-    $pinned = str_contains($ips[0], ':') ? ('[' . $ips[0] . ']') : $ips[0];
-    $curlResolve = ["{$host}:{$port}:{$pinned}"];
+    $pinHost = strtolower($rawHost);
+    $formattedIps = array_map(
+        static fn(string $ip): string => str_contains($ip, ':') ? "[{$ip}]" : $ip,
+        $ips
+    );
+    $curlResolve = ["{$pinHost}:{$port}:" . implode(',', $formattedIps)];
     return true;
 }
 

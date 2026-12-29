@@ -91,33 +91,6 @@ final class ProxyTrust
     }
 
     /**
-     * Reads minimal proxy trust settings directly from PDO without loading
-     * ReverseProxyService or domain services.
-     *
-     * @return array{enabled: bool, trusted_proxies: string}
-     */
-    public static function readSettings(PDO $db): array
-    {
-        try {
-            $stmt = $db->prepare(
-                "SELECT setting_key, setting_value FROM sys_settings WHERE setting_key IN ('proxy_enabled', 'proxy_trusted_proxies')"
-            );
-            $stmt->execute();
-            /** @var array<string, string> $pairs */
-            $pairs = $stmt->fetchAll(PDO::FETCH_KEY_PAIR) ?: [];
-            return [
-                'enabled' => ($pairs['proxy_enabled'] ?? '0') === '1',
-                'trusted_proxies' => $pairs['proxy_trusted_proxies'] ?? self::DEFAULT_TRUSTED_PROXIES,
-            ];
-        } catch (\Throwable $e) {
-            return [
-                'enabled' => false,
-                'trusted_proxies' => self::DEFAULT_TRUSTED_PROXIES,
-            ];
-        }
-    }
-
-    /**
      * Resolves the real client IP address.
      *
      * Fail-closed right-to-left traversal of X-Forwarded-For:

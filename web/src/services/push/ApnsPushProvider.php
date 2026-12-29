@@ -249,45 +249,22 @@ class ApnsPushProvider implements PushProviderInterface
             $httpHeaders[] = $k . ': ' . $v;
         }
 
+        require_once dirname(__DIR__, 2) . '/core/OutboundHttpClient.php';
         $host = $this->environment === 'sandbox' ? self::HOST_SANDBOX : self::HOST_PRODUCTION;
-        $ch = curl_init($host . '/3/device/' . $token);
-        if ($ch === false) {
-            return ['success' => false, 'message' => 'Failed to initialize cURL.', 'error' => 'NETWORK_ERROR'];
-        }
-        $response = '';
-        $receivedBytes = 0;
-        $maxBytes = 65536;
-        curl_setopt_array($ch, [
-            CURLOPT_POST => true,
-            CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_2_0,
-            CURLOPT_HTTPHEADER => $httpHeaders,
-            CURLOPT_POSTFIELDS => json_encode($body, JSON_UNESCAPED_UNICODE),
-            CURLOPT_RETURNTRANSFER => false,
-            CURLOPT_FOLLOWLOCATION => false,
-            CURLOPT_PROXY => '',
-            CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
-            CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_SSL_VERIFYHOST => 2,
-            CURLOPT_TIMEOUT => 10,
-            CURLOPT_CONNECTTIMEOUT => 5,
-            CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$response, &$receivedBytes, $maxBytes): int {
-                $len = strlen($chunk);
-                $receivedBytes += $len;
-                if ($receivedBytes > $maxBytes) {
-                    return 0;
-                }
-                $response .= $chunk;
-                return $len;
-            },
+        $http = \OutboundHttpClient::request('POST', $host . '/3/device/' . $token, [
+            'http_version' => CURL_HTTP_VERSION_2_0,
+            'headers' => $httpHeaders,
+            'body' => json_encode($body, JSON_UNESCAPED_UNICODE),
+            'timeout' => 10,
+            'connect_timeout' => 5,
+            'max_bytes' => 65536,
         ]);
-        $ok = curl_exec($ch);
-        $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $curlErr = curl_error($ch);
 
-        if ($ok === false) {
-            return ['success' => false, 'message' => 'CURL network error: ' . $curlErr, 'error' => 'NETWORK_ERROR'];
+        if (!$http['ok']) {
+            return ['success' => false, 'message' => 'CURL network error: ' . $http['error'], 'error' => 'NETWORK_ERROR'];
         }
+        $httpCode = $http['status'];
+        $response = $http['body'];
         if ($httpCode === 200) {
             return ['success' => true, 'message' => 'APNs message delivered successfully.'];
         }

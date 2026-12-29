@@ -128,12 +128,6 @@ class PhoneModelSettingsService
         return $text;
     }
 
-    /** @return array<string, array<string, string>> name => attributes given in Snom XML (perm, label …) */
-    public static function attributesForModel(string $model): array
-    {
-        return self::parse(self::all()[$model] ?? '', $model)['attributes'];
-    }
-
     /**
      * Snom's own format, one element per line or a whole file: <language perm="RW">Deutsch</language>.
      * idx becomes "name.idx" like the plain form, and the wrappers (settings, phone-settings,
