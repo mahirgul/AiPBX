@@ -628,6 +628,45 @@ class PluginValidatorTests(unittest.TestCase):
                 v = PluginValidator(path, slug=slug, check_php_syntax=False)
                 self.assertFalse(v.validate(), f"Expected rejection for bad ai_provider case {idx}: {bad}")
 
+    def test_filesystem_hygiene_symlinks_and_cruft(self):
+        slug = "hygiene-plugin"
+        with TempPluginTree(slug, {"plugin.json": valid_manifest(slug), ".DS_Store": "junk"}) as path:
+            v = PluginValidator(path, slug=slug, check_php_syntax=False)
+            self.assertFalse(v.validate())
+            self.assertTrue(any("stray editor/OS artifact" in e for e in v.errors), v.errors)
+
+        # Broken symlink rejected
+        with TempPluginTree(slug, {"plugin.json": valid_manifest(slug)}) as path:
+            os.symlink("/nonexistent/target.php", os.path.join(path, "broken.php"))
+            v = PluginValidator(path, slug=slug, check_php_syntax=False)
+            self.assertFalse(v.validate())
+            self.assertTrue(any("broken or non-regular symlink" in e for e in v.errors), v.errors)
+
+        # Escaping symlink outside plugin and plugins/shared rejected
+        with tempfile.NamedTemporaryFile("w", suffix=".php", delete=False) as ext_file:
+            ext_file.write("<?php\n")
+            ext_path = ext_file.name
+        try:
+            with TempPluginTree(slug, {"plugin.json": valid_manifest(slug)}) as path:
+                os.symlink(ext_path, os.path.join(path, "escape.php"))
+                v = PluginValidator(path, slug=slug, check_php_syntax=False)
+                self.assertFalse(v.validate())
+                self.assertTrue(any("escapes plugin and plugins/shared" in e for e in v.errors), v.errors)
+        finally:
+            os.unlink(ext_path)
+
+        # Symlink into sibling shared/ directory is allowed (community plugins/shared/* convention)
+        with TempPluginTree(slug, {"plugin.json": valid_manifest(slug)}) as path:
+            shared_dir = os.path.join(os.path.dirname(path), "shared")
+            os.makedirs(shared_dir, exist_ok=True)
+            shared_helper = os.path.join(shared_dir, "helper.php")
+            with open(shared_helper, "w", encoding="utf-8") as fh:
+                fh.write("<?php\n")
+            os.makedirs(os.path.join(path, "lib"), exist_ok=True)
+            os.symlink("../../shared/helper.php", os.path.join(path, "lib", "helper.php"))
+            v = PluginValidator(path, slug=slug, check_php_syntax=False)
+            self.assertTrue(v.validate(), v.errors)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -292,6 +292,7 @@ class PluginValidator:
         self._validate_database_schema()
         self._validate_view_markup()
         self._validate_lang_files()
+        self._validate_filesystem_hygiene()
 
         if self.check_php_syntax:
             self._validate_php_syntax()
@@ -1033,6 +1034,48 @@ class PluginValidator:
                         tag = m.group(0)
                         if not re.search(r'\brel\s*=\s*["\'][^"\']*\b(?:noopener|noreferrer)\b[^"\']*["\']', tag, re.IGNORECASE):
                             self.add_error(f'{rel}: target="_blank" link without rel="noopener" or rel="noreferrer"')
+
+    def _validate_filesystem_hygiene(self) -> None:
+        """Reject broken/escaping symlinks and stray editor/OS artifacts inside a plugin."""
+        plugin_real = os.path.realpath(self.plugin_dir)
+        allowed_shared_roots = (
+            os.path.realpath(os.path.join(os.path.dirname(self.plugin_dir), "shared")),
+            os.path.realpath(os.path.join(os.path.dirname(os.path.dirname(self.plugin_dir)), "shared")),
+        )
+        cache_dirs = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
+
+        for root_dir, dirs, files in os.walk(self.plugin_dir):
+            kept_dirs: list[str] = []
+            for d in dirs:
+                d_full = os.path.join(root_dir, d)
+                rel_d = os.path.relpath(d_full, self.plugin_dir)
+                if os.path.islink(d_full):
+                    self.add_error(f"{rel_d}: directory symlinks are not allowed inside a plugin")
+                    continue
+                if d in cache_dirs:
+                    continue
+                kept_dirs.append(d)
+            dirs[:] = kept_dirs
+
+            for file_name in files:
+                f_full = os.path.join(root_dir, file_name)
+                rel_f = os.path.relpath(f_full, self.plugin_dir)
+                if os.path.islink(f_full):
+                    target_real = os.path.realpath(f_full)
+                    if not os.path.exists(f_full) or not os.path.isfile(target_real):
+                        self.add_error(f"{rel_f}: broken or non-regular symlink inside plugin")
+                        continue
+                    in_plugin = target_real.startswith(plugin_real + os.sep)
+                    in_shared = any(
+                        os.path.isdir(sr) and target_real.startswith(sr + os.sep)
+                        for sr in allowed_shared_roots
+                    )
+                    if not in_plugin and not in_shared:
+                        self.add_error(f"{rel_f}: symlink target escapes plugin and plugins/shared directory")
+                    continue
+
+                if file_name in (".DS_Store", "Thumbs.db") or file_name.endswith((".swp", ".orig", ".rej", "~")):
+                    self.add_error(f"{rel_f}: stray editor/OS artifact must not be inside a plugin")
 
     def _validate_php_syntax(self) -> None:
         """Run php -l on every PHP file in this plugin."""
