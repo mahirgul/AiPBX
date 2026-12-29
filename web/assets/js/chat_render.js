@@ -131,6 +131,12 @@ function appendMessageToUI(msg, replaceEl) {
             </div>
             ${msg.message ? `<div class="u-mt-6 u-fs-13-5">${escapeHtml(msg.message)}</div>` : ''}
         `;
+    } else if (msg.msg_type === 'audio') {
+        const safeUrl = sanitizeAttachmentUrl(msg.attachment_url);
+        contentHtml = `
+            <audio controls preload="metadata" src="${escapeHtml(safeUrl)}" class="chat-audio"></audio>
+            ${msg.message ? `<div class="u-mt-6 u-fs-13-5">${escapeHtml(msg.message)}</div>` : ''}
+        `;
     } else if (msg.msg_type === 'file') {
         const fileSizeStr = formatFileSize(msg.file_size);
         const safeUrl = sanitizeAttachmentUrl(msg.attachment_url);
