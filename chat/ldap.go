@@ -797,10 +797,14 @@ func (l *LdapDirectory) currentWithGen() (ldapSettings, uint64, bool) {
 	return l.settings, l.authGen, !l.stopped
 }
 
-func (l *LdapDirectory) invalidateAuth() {
-	l.mu.Lock()
+func (l *LdapDirectory) invalidateAuthLocked() {
 	l.authGen++
 	l.bound = map[string]bool{}
+}
+
+func (l *LdapDirectory) invalidateAuth() {
+	l.mu.Lock()
+	l.invalidateAuthLocked()
 	l.mu.Unlock()
 }
 
@@ -1330,8 +1334,7 @@ func (l *LdapDirectory) start() {
 func (l *LdapDirectory) stop() {
 	l.mu.Lock()
 	l.stopped = true
-	l.authGen++
-	l.bound = map[string]bool{}
+	l.invalidateAuthLocked()
 	l.bindFailures = map[string]ldapBindFailureState{}
 	listeners := l.listeners
 	l.listeners = nil
@@ -1377,8 +1380,7 @@ func RunLdapDirectory(ctx context.Context, d *sql.DB, envKey string) {
 		running := len(l.listeners) > 0
 		networksChanged := !ldapNetworksEqual(prev, s)
 		if s.Password != prev.Password || (!s.Anonymous && prev.Anonymous) || networksChanged {
-			l.authGen++
-			l.bound = map[string]bool{}
+			l.invalidateAuthLocked()
 		}
 		if networksChanged && len(l.conns) > 0 {
 			for c := range l.conns {

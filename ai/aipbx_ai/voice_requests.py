@@ -569,19 +569,7 @@ def public(config):
     return out
 
 
-def _atomic_write(path, data):
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-    # 0600: an app config may hold a cloud provider's key.
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, path)
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
+from .fsutil import atomic_write_bytes as _atomic_write
 
 
 def trim_edge_silence(pcm, trim_start=True, trim_end=True, threshold=SILENCE_TRIM_RMS):

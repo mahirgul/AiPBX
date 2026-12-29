@@ -80,12 +80,7 @@ def tinyasr_available() -> bool:
     return tinyasr_binary() is not None
 
 
-def _sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for block in iter(lambda: f.read(1 << 20), b""):
-            h.update(block)
-    return h.hexdigest()
+from .fsutil import sha256_file as _sha256
 
 
 def _gunzip_bounded(gz_path: Path, out_path: Path, max_bytes: int) -> str:

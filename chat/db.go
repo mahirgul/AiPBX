@@ -1691,7 +1691,3 @@ func SaveSystemMessage(convID int, event, actorExt, targetExt, text, meta string
 		CreatedAt:      fmtTime(time.Now()),
 	}, nil
 }
-
-func GetGroupMemberExtensions(convID int) ([]string, error) {
-	return GetParticipants(convID)
-}

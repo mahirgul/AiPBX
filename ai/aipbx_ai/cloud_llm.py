@@ -45,10 +45,6 @@ _MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$")
 ALLOW_PRIVATE_URLS = False
 
 
-def _is_forbidden_ip(ip, allow_private=False, allow_loopback=False):
-    return net.is_forbidden_ip(ip, allow_private=allow_private, allow_loopback=allow_loopback)
-
-
 def assert_public_url(url, *, resolve=True, allow_private=False, allow_loopback=False):
     """Validates an http(s) URL and rejects loopback, link-local, reserved, or public cleartext hosts."""
     try:

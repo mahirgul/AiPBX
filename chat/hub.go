@@ -132,10 +132,6 @@ func effectivePort(scheme, rawPort string) string {
 	return "80"
 }
 
-func isSameHostOrigin(r *http.Request, origin string) bool {
-	return isSameHostOriginForDomain(r, origin, "")
-}
-
 func isSameHostOriginForDomain(r *http.Request, origin, portalDomain string) bool {
 	u, ok := parseHTTPOrigin(origin)
 	if !ok {
@@ -603,12 +599,6 @@ func (h *Hub) GetOnlineExtensions() []string {
 		}
 	}
 	return list
-}
-
-func (h *Hub) BroadcastToAll(msg []byte) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	h.broadcastToAllLocked(msg)
 }
 
 func (h *Hub) broadcastToAllLocked(msg []byte) {

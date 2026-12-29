@@ -13,15 +13,14 @@ registered again on every start; removing the model deletes the folder.
 import hashlib
 import json
 import logging
-import os
 import re
-import tempfile
 import threading
 import time
 from dataclasses import asdict
 from pathlib import Path
 
 from . import hf
+from .fsutil import atomic_write_bytes as _atomic_write_bytes
 from .models import ModelSpec, TINYASR_NOTE
 from .piper_backend import PiperBackend
 from .tinyasr_backend import (
@@ -80,22 +79,6 @@ UNSUPPORTED_PIPER_KEYS = frozenset((
 
 class CatalogError(Exception):
     pass
-
-
-def _atomic_write_bytes(path: Path, data: bytes) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
-    try:
-        os.chmod(fd, 0o600)
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-        os.replace(tmp_name, path)
-    except BaseException:
-        try:
-            os.unlink(tmp_name)
-        except OSError:
-            pass
-        raise
 
 
 class Catalog:

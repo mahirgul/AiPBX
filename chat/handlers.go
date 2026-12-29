@@ -89,10 +89,6 @@ func (s *Server) allowUserAction(action, key string, ratePerSec float64, burst i
 	return b.allow(time.Now())
 }
 
-func setSameHostCORS(w http.ResponseWriter, r *http.Request) {
-	setSameHostCORSForDomain(w, r, "")
-}
-
 func setSameHostCORSForDomain(w http.ResponseWriter, r *http.Request, portalDomain string) {
 	w.Header().Set("Vary", "Origin")
 	origin := strings.TrimSpace(r.Header.Get("Origin"))

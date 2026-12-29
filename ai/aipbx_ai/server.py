@@ -153,16 +153,6 @@ class Handler(BaseHTTPRequestHandler):
         if scheme.lower() != "bearer" or not hmac.compare_digest(given.strip().encode(), self.server.token):
             raise ApiError(HTTPStatus.UNAUTHORIZED, "missing or invalid token")
 
-    def _authorize_or_key(self):
-        if self._forwarded():
-            raise ApiError(HTTPStatus.FORBIDDEN, "forwarded requests are not accepted")
-        if self.headers.get("Authorization") is not None:
-            return self._authorize()
-        from urllib.parse import parse_qs, urlsplit
-        key = (parse_qs(urlsplit(self.path).query).get("key") or [""])[0]
-        if not key or not self.server.calls.key_ok(key):
-            raise ApiError(HTTPStatus.UNAUTHORIZED, "missing or invalid token")
-
     def _body(self, limit=MAX_BODY):
         length = self.headers.get("Content-Length")
         if self.headers.get("Transfer-Encoding"):

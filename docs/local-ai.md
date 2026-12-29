@@ -208,8 +208,7 @@ After a reboot or a service restart every installed model is loaded again automa
   `Forwarded` are refused. The token is created once by install.sh and never rotated by an update.
 - The portal (www-data) installs and removes the runtime through the root helper:
   `aipbx-priv ai runtime-install` (runs `aipbx-ai-setup install` in its own unit,
-  `aipbx-ai-setup.service`, and returns at once), `ai runtime-remove`, `ai runtime-status`,
-  `ai restart`.
+  `aipbx-ai-setup.service`, and returns at once), `ai runtime-remove`, and `ai runtime-status`.
 - An update keeps the runtime. When a release needs other Python packages
   (`ai/requirements.txt` changed), the update refreshes the runtime in the background.
 - One synthesis runs at a time per model; up to 4 more requests wait, further ones are refused

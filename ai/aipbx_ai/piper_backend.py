@@ -9,7 +9,6 @@ installed with the runtime); Chinese "pinyin" voices use pypinyin instead
 (a pip package in requirements.txt).
 """
 import gc
-import hashlib
 import json
 import os
 import re
@@ -17,6 +16,7 @@ import shutil
 from pathlib import Path
 
 from . import hf
+from .fsutil import sha256_file as _sha256
 
 REPO_URL = "https://huggingface.co/rhasspy/piper-voices/resolve/"
 WARMUP_TEXT = "Hallo."
@@ -25,14 +25,6 @@ _REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 _REV_RE = re.compile(r"^[0-9a-fA-F]{6,64}$")
 _SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 _REMOTE_RE = re.compile(r"^[A-Za-z0-9_./-]+$")
-
-
-def _sha256(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for block in iter(lambda: f.read(1 << 20), b""):
-            h.update(block)
-    return h.hexdigest()
 
 
 def _local_name(remote):

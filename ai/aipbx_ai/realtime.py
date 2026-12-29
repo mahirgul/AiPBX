@@ -84,10 +84,6 @@ def _audio_stats(pcm: bytes) -> tuple[float, bool]:
     return rms, clipped
 
 
-def _rms(pcm: bytes) -> float:
-    return _audio_stats(pcm)[0]
-
-
 def pcm16_to_ulaw(pcm: bytes) -> bytes:
     """Converts 16-bit signed LE PCM bytes to 8-bit G.711 mu-law bytes."""
     n = len(pcm) // 2
