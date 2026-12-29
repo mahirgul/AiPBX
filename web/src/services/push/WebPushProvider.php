@@ -385,34 +385,51 @@ class WebPushProvider implements PushProviderInterface
         $callerNumber = (string)($payload['caller_number'] ?? $payload['caller_id'] ?? '');
         $callerName = trim((string)($payload['caller_name'] ?? ''));
         $caller = $callerName !== '' ? $callerName : $callerNumber;
-        $title = (string)($payload['title'] ?? match ($type) {
-            'incoming_call' => $caller !== '' ? 'Incoming call: ' . $caller : 'Incoming call',
-            'chat_message'  => (string)($payload['sender_name'] ?? 'New message'),
-            'voicemail'     => 'New voicemail',
-            default         => 'AiPBX',
+        $isChatLike = in_array($type, ['chat_message', 'new_message', 'external_message', 'group_created', 'group_member_added'], true);
+        $title = (string)($payload['title'] ?? match (true) {
+            $type === 'incoming_call' => $caller !== '' ? 'Incoming call: ' . $caller : 'Incoming call',
+            $isChatLike               => (string)($payload['sender_name'] ?? 'New message'),
+            $type === 'voicemail'     => 'New voicemail',
+            default                   => 'AiPBX',
         });
-        $body = (string)($payload['body'] ?? match ($type) {
-            'incoming_call' => $callerNumber !== '' ? $callerNumber : 'Tap to answer in AiPBX',
-            'chat_message'  => (string)($payload['preview'] ?? 'New chat message'),
-            'voicemail'     => $callerNumber !== '' ? $callerNumber : 'New voicemail message',
-            default         => (string)($payload['message'] ?? ''),
+        $body = (string)($payload['body'] ?? match (true) {
+            $type === 'incoming_call' => $callerNumber !== '' ? $callerNumber : 'Tap to answer in AiPBX',
+            $isChatLike               => (string)($payload['preview'] ?? 'New chat message'),
+            $type === 'voicemail'     => $callerNumber !== '' ? $callerNumber : 'New voicemail message',
+            default                   => (string)($payload['message'] ?? ''),
         });
 
-        $defaultUrl = match ($type) {
-            'chat_message' => '/chat',
-            'voicemail'    => '/my-phone',
-            default        => '/my-phone',
-        };
+        $appSlug = trim((string)($payload['app_slug'] ?? $payload['external_channel'] ?? ($type === 'external_message' ? ($payload['channel'] ?? '') : '')));
+        $appFocus = trim((string)($payload['app_focus'] ?? $payload['external_thread_id'] ?? ($type === 'external_message' ? ($payload['thread_id'] ?? '') : '')));
+        $convId = (int)($payload['conversation_id'] ?? 0);
+
+        if ($appSlug !== '' && preg_match('/^[a-z0-9][a-z0-9-]{1,47}$/D', $appSlug) === 1) {
+            $defaultUrl = '/apps/' . $appSlug;
+            if ($appFocus !== '' && preg_match('/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/D', $appFocus) === 1) {
+                $defaultUrl .= '?focus=' . rawurlencode($appFocus);
+            }
+        } elseif ($isChatLike) {
+            $defaultUrl = '/chat';
+        } else {
+            $defaultUrl = '/my-phone';
+        }
         $rawUrl = trim((string)($payload['url'] ?? ''));
         $safeUrl = ($rawUrl !== '' && preg_match('#^/(?!/)[^\x00-\x1f\x7f\\\\]*$#D', $rawUrl) === 1)
             ? $rawUrl
             : $defaultUrl;
 
+        $defaultTag = $type;
+        if ($appSlug !== '' && $appFocus !== '') {
+            $defaultTag = 'ext_' . preg_replace('/[^A-Za-z0-9._:-]/', '_', $appSlug . '_' . $appFocus);
+        } elseif ($convId > 0) {
+            $defaultTag = 'chat_' . $convId;
+        }
+
         return [
             'type'  => $type,
             'title' => $title,
             'body'  => $body,
-            'tag'   => (string)($payload['tag'] ?? $type),
+            'tag'   => (string)($payload['tag'] ?? $defaultTag),
             'url'   => $safeUrl,
         ];
     }

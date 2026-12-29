@@ -62,7 +62,7 @@ try {
             $ext = preg_replace('/[^0-9]/', '', (string) ($payload['ext'] ?? ''));
             $data = is_array($payload['data'] ?? null) ? $payload['data'] : [];
             $pushAction = (string) ($data['action'] ?? '');
-            $allowedPushActions = ['incoming_call', 'voicemail', 'new_message', 'group_created', 'group_member_added'];
+            $allowedPushActions = ['incoming_call', 'voicemail', 'new_message', 'external_message', 'group_created', 'group_member_added'];
             if ($ext === '' || !in_array($pushAction, $allowedPushActions, true)) {
                 http_response_code(400);
                 echo '{"ok":false,"error":"invalid_push"}';
@@ -73,6 +73,7 @@ try {
                 'caller', 'duration', 'new_count', 'text',
                 'conversation_id', 'sender_ext', 'sender_name', 'msg_id', 'msg_type',
                 'conversation_type', 'group_title', 'system_event', 'call_id', 'call_video',
+                'channel', 'thread_id', 'external_channel', 'external_thread_id', 'app_slug', 'app_focus',
             ];
             $cleanData = [];
             foreach ($allowedKeys as $k) {

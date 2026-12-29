@@ -40,12 +40,13 @@ var (
 )
 
 type appNoticeRequest struct {
-	Extension string `json:"extension"`
-	App       string `json:"app"`
-	Title     string `json:"title"`
-	Text      string `json:"text"`
-	Focus     string `json:"focus"`
-	Page      bool   `json:"page"` // the app has a user page: the notice links to it
+	Extension   string `json:"extension"`
+	App         string `json:"app"`
+	Title       string `json:"title"`
+	Text        string `json:"text"`
+	Focus       string `json:"focus"`
+	Page        bool   `json:"page"`         // the app has a user page: the notice links to it
+	MobileInbox bool   `json:"mobile_inbox"` // the app implements user/mobile_inbox.php (deep-linkable on iOS/Android)
 }
 
 // appNoticeKey is the direct_key of one app's notice conversation with one extension: at most
@@ -80,6 +81,7 @@ func cleanAppNotice(in appNoticeRequest) (appNoticeRequest, bool) {
 	if !out.Page || !appNoticeFocusPattern.MatchString(out.Focus) {
 		out.Focus = ""
 	}
+	out.MobileInbox = in.MobileInbox && out.Page && out.Focus != ""
 	return out, true
 }
 
@@ -104,8 +106,13 @@ func (s *Server) HandleInternalAppNotice(w http.ResponseWriter, r *http.Request)
 		writeJSONError(w, http.StatusServiceUnavailable, "Chat database unavailable.")
 		return
 	}
-	// 20 at once, then one every 30 s, per app and user: a notice is not a message stream.
-	if !s.allowUserAction("app-notice", in.App+":"+in.Extension, 1.0/30, 20) {
+	// External messaging channels (mobile_inbox) allow higher interactive throughput
+	// (burst 30, then 1 every 3s per app/user); general app notices stay at burst 20, 1/30s.
+	rlRate, rlBurst := 1.0/30, 20
+	if in.MobileInbox {
+		rlRate, rlBurst = 1.0/3, 30
+	}
+	if !s.allowUserAction("app-notice", in.App+":"+in.Extension, rlRate, rlBurst) {
 		writeJSONError(w, http.StatusTooManyRequests, "Too many notices.")
 		return
 	}
@@ -127,7 +134,11 @@ func (s *Server) HandleInternalAppNotice(w http.ResponseWriter, r *http.Request)
 	if in.Page {
 		page = "1"
 	}
-	meta := systemMeta(map[string]string{"app": in.App, "page": page, "focus": in.Focus})
+	metaFields := map[string]string{"app": in.App, "page": page, "focus": in.Focus}
+	if in.MobileInbox {
+		metaFields["mobile_inbox"] = "1"
+	}
+	meta := systemMeta(metaFields)
 	msg, err := SaveSystemMessage(convID, "app_notice", appNoticeSender, "", in.Text, meta)
 	if err != nil {
 		writeInternalError(w, "Could not save the notice", err)
@@ -146,15 +157,23 @@ func (s *Server) HandleInternalAppNotice(w http.ResponseWriter, r *http.Request)
 	if delivered {
 		_ = MarkDelivered(convID, in.Extension, msg.ID)
 	}
-	TriggerFcmPush(in.Extension, in.Title, truncateRunes(in.Text, 100), "new_message", map[string]string{
+	pushExtra := map[string]string{
 		"conversation_id":   strconv.Itoa(convID),
 		"sender_ext":        appNoticeSender,
 		"sender_name":       in.Title,
 		"msg_id":            strconv.FormatInt(msg.ID, 10),
 		"msg_type":          "system",
+		"system_event":      "app_notice",
 		"conversation_type": "group",
 		"group_title":       in.Title,
-	})
+		"app_slug":          in.App,
+		"app_focus":         in.Focus,
+	}
+	if in.MobileInbox && in.Focus != "" {
+		pushExtra["external_channel"] = in.App
+		pushExtra["external_thread_id"] = in.Focus
+	}
+	TriggerFcmPush(in.Extension, in.Title, truncateRunes(in.Text, 100), "new_message", pushExtra)
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"success":         true,
 		"delivered":       delivered,

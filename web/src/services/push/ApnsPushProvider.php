@@ -198,11 +198,26 @@ class ApnsPushProvider implements PushProviderInterface
 
         $aps['alert'] = ['title' => $title, 'body' => $body];
 
+        $extChannel = trim((string)($payload['external_channel'] ?? ($action === 'external_message' ? ($payload['channel'] ?? '') : '')));
+        $extThreadId = trim((string)($payload['external_thread_id'] ?? ($action === 'external_message' ? ($payload['thread_id'] ?? '') : '')));
+        $systemEvent = trim((string)($payload['system_event'] ?? ''));
+
         $convId = (int)($payload['conversation_id'] ?? 0);
-        if ($convId > 0) {
-            // Same category and thread as ChatNotifications.swift, so the
-            // Reply action works from the lock screen.
-            $aps['category'] = 'CHAT_MESSAGE';
+        if ($extChannel !== '' && $extThreadId !== '') {
+            $aps['category'] = 'EXTERNAL_MESSAGE';
+            $aps['thread-id'] = 'ext_' . preg_replace('/[^a-zA-Z0-9._:-]/', '_', $extChannel . '_' . $extThreadId);
+            $custom['external_channel'] = $extChannel;
+            $custom['external_thread_id'] = $extThreadId;
+            if ($convId > 0) {
+                $custom['conversation_id'] = $convId;
+            }
+            $custom['chat_title'] = $title;
+        } elseif ($convId > 0) {
+            if ($systemEvent !== 'app_notice') {
+                // Same category and thread as ChatNotifications.swift, so the
+                // Reply action works from the lock screen.
+                $aps['category'] = 'CHAT_MESSAGE';
+            }
             $aps['thread-id'] = 'conv_' . $convId;
             $headers['apns-collapse-id'] = 'chat_' . $convId;
             $custom['conversation_id'] = $convId;

@@ -76,6 +76,41 @@ final class ApnsPushProviderTest extends TestCase
         $this->assertSame('Ali', $body['chat_title']);
     }
 
+    public function testExternalInboxPushUsesExternalCategoryAndThreadWithoutCollapse(): void
+    {
+        [$headers, $body] = $this->provider()->buildRequest([
+            'action' => 'new_message',
+            'title' => 'WhatsApp',
+            'body' => 'Jane: Need help',
+            'conversation_id' => '99',
+            'system_event' => 'app_notice',
+            'external_channel' => 'whatsapp',
+            'external_thread_id' => '42',
+        ], false);
+
+        $this->assertArrayNotHasKey('apns-collapse-id', $headers);
+        $this->assertSame('EXTERNAL_MESSAGE', $body['aps']['category']);
+        $this->assertSame('ext_whatsapp_42', $body['aps']['thread-id']);
+        $this->assertSame('whatsapp', $body['external_channel']);
+        $this->assertSame('42', $body['external_thread_id']);
+        $this->assertSame(99, $body['conversation_id']);
+    }
+
+    public function testReadOnlyAppNoticeOmitsChatReplyCategory(): void
+    {
+        [$headers, $body] = $this->provider()->buildRequest([
+            'action' => 'new_message',
+            'title' => 'Support',
+            'body' => 'Ticket #42 updated',
+            'conversation_id' => '55',
+            'system_event' => 'app_notice',
+        ], false);
+
+        $this->assertSame('chat_55', $headers['apns-collapse-id']);
+        $this->assertArrayNotHasKey('category', $body['aps']);
+        $this->assertSame('conv_55', $body['aps']['thread-id']);
+    }
+
     public function testIncomingCallGoesAsVoipPushToTheVoipTopic(): void
     {
         [$headers, $body] = $this->provider()->buildRequest([

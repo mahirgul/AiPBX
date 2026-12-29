@@ -61,7 +61,13 @@ var (
 			MaxIdleConnsPerHost:   pushWorkers,
 			// The portal certificate is issued for PORTAL_DOMAIN, not 127.0.0.1;
 			// authentication is enforced by loopback + X-AiPBX-Internal HMAC.
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12},
+			// Advertise http/1.1 via ALPN so nginx stream ssl_preread routes the
+			// connection to Apache (127.0.0.1:8443) rather than TURNS (empty ALPN).
+			TLSClientConfig: &tls.Config{
+				InsecureSkipVerify: true,
+				MinVersion:         tls.VersionTLS12,
+				NextProtos:         []string{"http/1.1"},
+			},
 		},
 	}
 )

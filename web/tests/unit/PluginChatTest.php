@@ -97,9 +97,29 @@ final class PluginChatTest extends TestCase
         $s = $this->sent[0];
         self::assertMatchesRegularExpression('#^http://127\.0\.0\.1:\d+/api/internal/app-notice$#', $s['url']);
         self::assertSame(hash_hmac('sha256', 'chat-internal:app-notice', PortalSecrets::mobileTokenSecret()), $s['token']);
-        self::assertSame(['1001', self::SLUG, 'Support', true, 'ticket:42'], [$s['payload']['extension'], $s['payload']['app'], $s['payload']['title'], $s['payload']['page'], $s['payload']['focus']]);
+        self::assertSame(['1001', self::SLUG, 'Support', true, 'ticket:42', false], [
+            $s['payload']['extension'],
+            $s['payload']['app'],
+            $s['payload']['title'],
+            $s['payload']['page'],
+            $s['payload']['focus'],
+            $s['payload']['mobile_inbox'],
+        ]);
         self::assertStringStartsWith('Ticket #42 answered', $s['payload']['text']);
         self::assertSame(PluginChat::MAX_TEXT, mb_strlen($s['payload']['text']));
+    }
+
+    public function testExternalInboxPluginSetsMobileInboxFlag(): void
+    {
+        $this->plugin(['chat.notice'], ['label' => 'WhatsApp']);
+        file_put_contents($this->tmpDir . '/' . self::SLUG . '/user/mobile_inbox.php', '<?php');
+        self::assertTrue(PluginChat::notice(self::SLUG, '1001', 'Jane: Hello', '42'));
+        self::assertCount(1, $this->sent);
+        self::assertTrue($this->sent[0]['payload']['mobile_inbox']);
+        self::assertSame('42', $this->sent[0]['payload']['focus']);
+
+        self::assertTrue(PluginChat::notice(self::SLUG, '1001', 'No focus', ''));
+        self::assertFalse($this->sent[1]['payload']['mobile_inbox']);
     }
 
     public function testBadInputIsNotSent(): void

@@ -27,13 +27,14 @@ self.addEventListener("push", (event) => {
     }
     const title = typeof data.title === "string" && data.title ? data.title : "AiPBX";
     const isIncoming = data.type === "incoming_call";
+    const isMessage = data.type === "new_message" || data.type === "external_message" || data.type === "chat_message";
     const targetUrl = safeSameOriginUrl(data.url).pathname + safeSameOriginUrl(data.url).search;
     const options = {
         body: typeof data.body === "string" ? data.body : "",
         tag: typeof data.tag === "string" && data.tag ? data.tag : (isIncoming ? "aipbx-incoming-call" : "aipbx-alert"),
         icon: "/assets/images/icon-192.png",
         badge: "/assets/images/icon-192.png",
-        renotify: isIncoming,
+        renotify: isIncoming || isMessage,
         requireInteraction: isIncoming,
         data: { url: targetUrl },
     };

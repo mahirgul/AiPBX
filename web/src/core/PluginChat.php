@@ -51,13 +51,16 @@ final class PluginChat
         if (!$hasPage || preg_match(PluginManager::FOCUS_REF_PATTERN, $focus) !== 1) {
             $focus = '';
         }
+        $pluginDir = (string) (PluginManager::discoverManifests()[$slug]['dir'] ?? '');
+        $hasMobileInbox = $hasPage && $focus !== '' && $pluginDir !== '' && is_file($pluginDir . '/user/mobile_inbox.php');
         $payload = json_encode([
-            'extension' => $extension,
-            'app'       => $slug,
-            'title'     => self::title($plugin),
-            'text'      => mb_substr($text, 0, self::MAX_TEXT),
-            'page'      => $hasPage,
-            'focus'     => $focus,
+            'extension'    => $extension,
+            'app'          => $slug,
+            'title'        => self::title($plugin),
+            'text'         => mb_substr($text, 0, self::MAX_TEXT),
+            'page'         => $hasPage,
+            'focus'        => $focus,
+            'mobile_inbox' => $hasMobileInbox,
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         if ($payload === false) {
             return false;

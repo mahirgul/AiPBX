@@ -61,8 +61,33 @@ func TestCleanAppNoticeRefusesWhatDoesNotLookRight(t *testing.T) {
 		t.Fatalf("a focus starting with punctuation is dropped, got %q", out.Focus)
 	}
 	in.Focus, in.Page = "ticket:42", false
-	if out, _ := cleanAppNotice(in); out.Focus != "" || out.Page {
+	if out, _ := cleanAppNotice(in); out.Focus != "" || out.Page || out.MobileInbox {
 		t.Fatalf("no user page, nothing to link to: %+v", out)
+	}
+	in.Focus, in.Page, in.MobileInbox = "42", true, true
+	if out, ok := cleanAppNotice(in); !ok || !out.MobileInbox || out.Focus != "42" {
+		t.Fatalf("valid mobile inbox notice should keep mobile_inbox=true: %+v", out)
+	}
+	in.Focus, in.Page, in.MobileInbox = "", true, true
+	if out, ok := cleanAppNotice(in); !ok || out.MobileInbox {
+		t.Fatalf("empty focus must clear mobile_inbox: %+v", out)
+	}
+}
+
+func TestPushClientAdvertisesHttp11Alpn(t *testing.T) {
+	tr, ok := pushClient.Transport.(*http.Transport)
+	if !ok || tr == nil || tr.TLSClientConfig == nil {
+		t.Fatal("pushClient must configure a TLS transport")
+	}
+	found := false
+	for _, proto := range tr.TLSClientConfig.NextProtos {
+		if proto == "http/1.1" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("pushClient TLSClientConfig.NextProtos must include http/1.1 so nginx stream routes to Apache instead of TURNS; got %v", tr.TLSClientConfig.NextProtos)
 	}
 }
 
