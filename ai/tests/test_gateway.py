@@ -146,7 +146,7 @@ class GatewayTest(unittest.TestCase):
         def fake_post(url, headers, body, deadline, allow_private=False):
             seen.append(headers)
             return {'choices': [{'message': {'content': 'OK'}}], 'usage': {'total_tokens': 2}}
-        connection = {'adapter': 'openai', 'url': 'https://api.trustedrouter.com/v1/chat/completions', 'model': 'm', 'api_key': 'sk-tr-123'}
+        connection = {'adapter': 'openai', 'url': 'https://api.router.example/v1/chat/completions', 'model': 'm', 'api_key': 'sk-tr-123'}
         g.chat({**connection, 'headers': {'X-Title': 'AiPBX'}}, 'Hello', 100, 9999999999.0, post=fake_post)
         g.chat(connection, 'Hello', 100, 9999999999.0, post=fake_post)
         self.assertEqual(seen, [{'X-Title': 'AiPBX', 'Authorization': 'Bearer sk-tr-123'}, {'Authorization': 'Bearer sk-tr-123'}])

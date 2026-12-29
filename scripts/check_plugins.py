@@ -20,11 +20,13 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 import os
 import re
 import subprocess
 import sys
+import urllib.parse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -108,6 +110,114 @@ SETTINGS_CHAINED_READ = re.compile(
 SETTINGS_VAR_ASSIGN = re.compile(
     r"\$([a-zA-Z0-9_]+)\s*=\s*[^;]*?getAllSettings\(\s*['\"]([^'\"]+)['\"]"
 )
+
+AI_PROVIDER_ALLOWED_TOP_KEYS = {"id", "title", "url", "free", "caps", "llm", "models", "test"}
+AI_PROVIDER_ALLOWED_CAPS = {"llm", "embed"}
+AI_PROVIDER_ALLOWED_LLM_KEYS = {"endpoint", "model", "headers", "model_list", "json_mode"}
+AI_PROVIDER_ALLOWED_MODELS_KEYS = {"llm"}
+AI_PROVIDER_ALLOWED_TEST_KEYS = {"url", "auth", "display_field", "display_prefix", "display_decimals"}
+AI_PROVIDER_FORBIDDEN_HEADER_PREFIXES = (
+    "x-forwarded-",
+    "x-original-",
+    "x-rewrite-",
+    "x-real-",
+    "x-api-key",
+    "x-auth",
+    "proxy-",
+)
+AI_PROVIDER_BLOCKED_HOSTS = frozenset({
+    "localhost",
+    "localhost.localdomain",
+    "metadata.goog",
+    "metadata.google.internal",
+    "instance-data",
+    "instance-data.ec2.internal",
+})
+AI_PROVIDER_BLOCKED_SUFFIXES = (
+    ".localhost",
+    ".local",
+    ".localdomain",
+    ".internal",
+    ".metadata.goog",
+    ".metadata.google.internal",
+    ".home.arpa",
+    ".lan",
+    ".corp",
+    ".intranet",
+)
+AI_PROVIDER_BUILTIN_RESERVED = frozenset({
+    "azure",
+    "claude",
+    "deepgram",
+    "elevenlabs",
+    "google",
+    "google_ai",
+    "groq",
+    "nvidia_local",
+    "ollama",
+    "openai",
+    "openai_compat",
+    "polly",
+    "qwen",
+})
+
+
+def _load_builtin_ai_provider_ids() -> set[str]:
+    ids = set(AI_PROVIDER_BUILTIN_RESERVED)
+    providers_json = os.path.join(ROOT, "ai", "aipbx_ai", "providers.json")
+    try:
+        with open(providers_json, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        if isinstance(data, dict) and isinstance(data.get("providers"), dict):
+            ids.update(str(k) for k in data["providers"])
+    except (OSError, ValueError):
+        pass
+    return ids
+
+
+def _is_non_canonical_ipv4(host: str) -> bool:
+    parts = host.split(".")
+    if not 1 <= len(parts) <= 4:
+        return False
+    for part in parts:
+        if not part:
+            return False
+        if re.fullmatch(r"0[xX][0-9a-fA-F]+", part) or re.fullmatch(r"0[0-7]+", part) or re.fullmatch(r"[0-9]+", part):
+            continue
+        return False
+    return True
+
+
+def _is_safe_public_https_url(url: object, allow_query: bool, max_len: int) -> bool:
+    if not isinstance(url, str):
+        return False
+    url = url.strip()
+    if not url or len(url) > max_len or any(c in url for c in " \t\r\n#\\@") or any(ord(c) < 32 or ord(c) == 127 for c in url):
+        return False
+    if not allow_query and "?" in url:
+        return False
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme != "https" or parts.username or parts.password or parts.fragment:
+        return False
+    try:
+        port = parts.port
+    except ValueError:
+        return False
+    if port is not None and port != 443:
+        return False
+    host = (parts.hostname or "").rstrip(".").lower()
+    if not host or not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+", host):
+        return False
+    if _is_non_canonical_ipv4(host):
+        return False
+    try:
+        ipaddress.ip_address(host)
+        return False
+    except ValueError:
+        pass
+    if host in AI_PROVIDER_BLOCKED_HOSTS or any(host.endswith(suf) for suf in AI_PROVIDER_BLOCKED_SUFFIXES):
+        return False
+    return True
 
 
 class PluginValidator:
@@ -481,6 +591,128 @@ class PluginValidator:
                     self.add_error("hooks.settings_validate must be a boolean")
                 elif hook_val and not os.path.isfile(os.path.join(self.plugin_dir, "admin", "validate-settings.php")):
                     self.add_error("hooks.settings_validate is enabled, but admin/validate-settings.php was not found")
+
+            elif hook_name == "ai_provider":
+                self._validate_ai_provider_hook(hook_val, is_official)
+
+    def _validate_ai_provider_hook(self, hook_val: object, is_official: bool) -> None:
+        if hook_val is True:
+            if not is_official:
+                self.add_error("hooks.ai_provider boolean flag is reserved for official bundled plugins; community plugins must provide a declarative provider object")
+            return
+        if not isinstance(hook_val, dict):
+            self.add_error("hooks.ai_provider must be a JSON object describing the cloud LLM provider")
+            return
+
+        for key in hook_val:
+            if key not in AI_PROVIDER_ALLOWED_TOP_KEYS:
+                self.add_error(f"hooks.ai_provider: unknown key '{key}'")
+
+        pid = hook_val.get("id")
+        if not isinstance(pid, str) or not re.fullmatch(r"[a-z][a-z_]{1,17}", pid):
+            self.add_error("hooks.ai_provider.id must match ^[a-z][a-z_]{1,17}$")
+        elif pid in _load_builtin_ai_provider_ids():
+            self.add_error(f"hooks.ai_provider.id '{pid}' collides with a built-in core provider")
+
+        title = hook_val.get("title")
+        if not isinstance(title, str) or not title.strip() or len(title.strip()) > 60 or re.search(r"[\x00-\x1F\x7F]", title):
+            self.add_error("hooks.ai_provider.title must be a non-empty printable string (1-60 chars)")
+
+        if not _is_safe_public_https_url(hook_val.get("url"), True, 250):
+            self.add_error("hooks.ai_provider.url must be a valid public https:// URL")
+
+        if "free" in hook_val and type(hook_val["free"]) is not bool:
+            self.add_error("hooks.ai_provider.free must be a boolean")
+
+        if "caps" in hook_val:
+            caps = hook_val["caps"]
+            if (
+                not isinstance(caps, list)
+                or not (1 <= len(caps) <= 2)
+                or not all(isinstance(c, str) and c in AI_PROVIDER_ALLOWED_CAPS for c in caps)
+                or "llm" not in caps
+            ):
+                self.add_error("hooks.ai_provider.caps must be a list containing 'llm' (and optionally 'embed')")
+
+        llm = hook_val.get("llm")
+        if not isinstance(llm, dict):
+            self.add_error("hooks.ai_provider.llm must be a JSON object")
+            return
+        for key in llm:
+            if key not in AI_PROVIDER_ALLOWED_LLM_KEYS:
+                self.add_error(f"hooks.ai_provider.llm: unknown key '{key}'")
+
+        endpoint = llm.get("endpoint")
+        if not _is_safe_public_https_url(endpoint, False, 200):
+            self.add_error("hooks.ai_provider.llm.endpoint must be a valid public https:// URL (no query or fragment)")
+        elif not urllib.parse.urlsplit(str(endpoint).strip()).path.endswith("/chat/completions"):
+            self.add_error("hooks.ai_provider.llm.endpoint path must end with /chat/completions")
+
+        model = llm.get("model")
+        if not isinstance(model, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}", model):
+            self.add_error("hooks.ai_provider.llm.model must be a valid model identifier")
+
+        if "headers" in llm:
+            headers = llm["headers"]
+            if not isinstance(headers, dict) or len(headers) > 5:
+                self.add_error("hooks.ai_provider.llm.headers must be an object with at most 5 headers")
+            else:
+                for hk, hv in headers.items():
+                    if not isinstance(hk, str) or not isinstance(hv, str) or not re.fullmatch(r"[\x20-\x7E]{1,120}", hv):
+                        self.add_error(f"hooks.ai_provider.llm.headers contains disallowed header '{hk}'")
+                        continue
+                    low = hk.lower()
+                    if low == "http-referer":
+                        continue
+                    if not re.fullmatch(r"X-[A-Za-z0-9-]{1,40}", hk) or any(low.startswith(p) for p in AI_PROVIDER_FORBIDDEN_HEADER_PREFIXES):
+                        self.add_error(f"hooks.ai_provider.llm.headers contains disallowed header '{hk}'")
+
+        if "model_list" in llm and llm["model_list"] != "":
+            if not _is_safe_public_https_url(llm["model_list"], True, 250):
+                self.add_error("hooks.ai_provider.llm.model_list must be a valid public https:// URL")
+
+        if "json_mode" in llm and type(llm["json_mode"]) is not bool:
+            self.add_error("hooks.ai_provider.llm.json_mode must be a boolean")
+
+        if "models" in hook_val:
+            models = hook_val["models"]
+            if not isinstance(models, dict):
+                self.add_error("hooks.ai_provider.models must be a JSON object")
+            else:
+                for mk in models:
+                    if mk not in AI_PROVIDER_ALLOWED_MODELS_KEYS:
+                        self.add_error(f"hooks.ai_provider.models: unknown key '{mk}'")
+                if "llm" in models:
+                    mlist = models["llm"]
+                    if not isinstance(mlist, list) or not (1 <= len(mlist) <= 50) or not all(
+                        isinstance(m, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}", m) for m in mlist
+                    ):
+                        self.add_error("hooks.ai_provider.models.llm must be a list of 1-50 valid model names")
+
+        if "test" in hook_val:
+            test_cfg = hook_val["test"]
+            if not isinstance(test_cfg, dict):
+                self.add_error("hooks.ai_provider.test must be a JSON object")
+            else:
+                for tk in test_cfg:
+                    if tk not in AI_PROVIDER_ALLOWED_TEST_KEYS:
+                        self.add_error(f"hooks.ai_provider.test: unknown key '{tk}'")
+                if not _is_safe_public_https_url(test_cfg.get("url"), True, 250):
+                    self.add_error("hooks.ai_provider.test.url must be a valid public https:// URL")
+                if test_cfg.get("auth", "bearer") != "bearer":
+                    self.add_error("hooks.ai_provider.test.auth must be 'bearer'")
+                if "display_field" in test_cfg and test_cfg["display_field"] != "":
+                    df = test_cfg["display_field"]
+                    if not isinstance(df, str) or not re.fullmatch(r"[a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+){0,3}", df):
+                        self.add_error("hooks.ai_provider.test.display_field must be a dotted field path (e.g. data.limit_remaining)")
+                if "display_prefix" in test_cfg and test_cfg["display_prefix"] != "":
+                    dp = test_cfg["display_prefix"]
+                    if not isinstance(dp, str) or len(dp) > 16 or re.search(r"[\x00-\x1F\x7F]", dp):
+                        self.add_error("hooks.ai_provider.test.display_prefix must be a printable string (max 16 chars)")
+                if "display_decimals" in test_cfg:
+                    dd = test_cfg["display_decimals"]
+                    if type(dd) is not int or not (0 <= dd <= 6):
+                        self.add_error("hooks.ai_provider.test.display_decimals must be an integer between 0 and 6")
 
     def _validate_settings_schema(self) -> None:
         data = self.manifest_data

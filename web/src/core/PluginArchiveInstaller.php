@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/helpers.php';
 require_once __DIR__ . '/PluginCatalogClient.php';
+require_once __DIR__ . '/PluginAiProviderRegistry.php';
 
 /**
  * Plugin Archive Installer (ZIP inspection, staging, PHP lint, atomic swap, DB registration & rollback).
@@ -286,6 +287,12 @@ final class PluginArchiveInstaller
         if (!self::hasSafeManifestPresentation($manifest)) {
             $zip->close();
             throw new \Exception(t('plugins.err_manifest_fields', 'plugin.json must define a valid "slug" (lowercase alphanumeric + hyphens) and "name".'));
+        }
+
+        $aiProviderErrors = PluginAiProviderRegistry::validateManifestHook($manifest, false);
+        if ($aiProviderErrors !== []) {
+            $zip->close();
+            throw new \Exception('Invalid ai_provider hook: ' . $aiProviderErrors[0]);
         }
 
         // "requires_aipbx": "1.71.0" — a plugin that needs a newer AiPBX says so instead of failing later.

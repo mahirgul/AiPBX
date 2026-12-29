@@ -12,6 +12,7 @@ require_once __DIR__ . '/PluginChat.php';
 require_once __DIR__ . '/PluginSchemaValidator.php';
 require_once __DIR__ . '/PluginSettingsVisibility.php';
 require_once __DIR__ . '/PluginArchiveInstaller.php';
+require_once __DIR__ . '/PluginAiProviderRegistry.php';
 
 /**
  * First-Class Plugin Manager for AiPBX.
@@ -83,6 +84,9 @@ final class PluginManager
         self::$userPageCache = [];
         if (class_exists('PluginState', false)) {
             PluginState::resetCache();
+        }
+        if (class_exists('AiProviderManifest', false)) {
+            AiProviderManifest::resetCache();
         }
     }
 
@@ -300,6 +304,8 @@ final class PluginManager
                 }
             } elseif (!empty($m['settings_schema']) || $service !== null) {
                 $settingsUrl = '/plugins/' . $slug;
+            } elseif (is_array($hooks['ai_provider'] ?? null)) {
+                $settingsUrl = '/ai-cloud';
             }
 
             $rawAuthorUrl = trim((string)($m['author_url'] ?? ''));
@@ -395,6 +401,10 @@ final class PluginManager
                 if (array_key_exists('service', $m)) {
                     self::validateServiceManifest($m, (string)($m['dir'] ?? ''));
                 }
+                $aiProviderErrors = PluginAiProviderRegistry::validateManifestHook($m, (string)($m['source'] ?? 'official') === 'official');
+                if ($aiProviderErrors !== []) {
+                    throw new \Exception('Invalid ai_provider hook: ' . $aiProviderErrors[0]);
+                }
 
                 $db = getDB();
                 $stmt = $db->prepare(
@@ -460,6 +470,8 @@ final class PluginManager
                     PortalHooks::emit('plugin.enabled', ['slug' => $slug, 'source' => $source]);
                 }
 
+                self::syncAiProvidersRegistry();
+
                 // If plugin defines an Asterisk sync_domain hook, mark it pending
                 self::markPluginSyncDomain(is_array($m['hooks'] ?? null) ? $m['hooks'] : [], $slug, "Plugin enabled: {$m['name']}");
 
@@ -494,6 +506,7 @@ final class PluginManager
                     self::runServiceLifecycleCommand($slug, 'disable');
                 }
                 self::resetCache();
+                self::syncAiProvidersRegistry();
 
                 self::markPluginSyncDomain(is_array($p['hooks'] ?? null) ? $p['hooks'] : [], $slug, "Plugin disabled: {$p['name']}");
 
@@ -544,6 +557,7 @@ final class PluginManager
                 }
 
                 self::resetCache();
+                self::syncAiProvidersRegistry();
                 $hooks = is_array($p['hooks'] ?? null) ? $p['hooks'] : (is_array($m['hooks'] ?? null) ? $m['hooks'] : []);
                 self::markPluginSyncDomain($hooks, $slug, "Plugin uninstalled: {$p['name']}", 'delete');
                 writeAuditLog('plugins', 'plugin', $slug, "Plugin uninstalled: {$p['name']}", 'delete', $_SESSION['user_id'] ?? null);
@@ -578,7 +592,7 @@ final class PluginManager
      */
     private static function installArchive(string $zipPath, string $how, string $expectSlug = '', string $expectVersion = ''): string
     {
-        return PluginArchiveInstaller::installArchive(
+        $msg = PluginArchiveInstaller::installArchive(
             $zipPath,
             $how,
             self::catalogDir(),
@@ -602,6 +616,8 @@ final class PluginManager
             $expectSlug,
             $expectVersion
         );
+        self::syncAiProvidersRegistry();
+        return $msg;
     }
 
     // --- Community catalog (github.com/mahirgul/aipbx-plugins) ---
@@ -1305,6 +1321,7 @@ final class PluginManager
                     }
                 }
                 self::resetCache();
+                self::syncAiProvidersRegistry();
                 writeAuditLog('plugins', 'plugin_safe_mode', $slug, "Plugin auto-disabled (Safe Mode) after 5 consecutive errors: {$msg}", 'update', null);
             }
         } catch (\Throwable $ignore) {
@@ -1732,6 +1749,41 @@ final class PluginManager
                     @fwrite(STDERR, "[WARN] Plugin schema sync failed for '{$slug}': " . $e->getMessage() . "\n");
                 }
             }
+        }
+        self::syncAiProvidersRegistry();
+    }
+
+    /**
+     * Collect all enabled declarative `hooks.ai_provider` plugin definitions and write the shared
+     * JSON registry consumed by AiProviderManifest (PHP) and ai/aipbx_ai/providers.py (Python).
+     */
+    public static function syncAiProvidersRegistry(): void
+    {
+        $reserved = PluginAiProviderRegistry::reservedProviderIds();
+        $providers = [];
+        $all = self::allPlugins();
+        usort($all, static fn(array $a, array $b): int => strcmp((string) ($a['slug'] ?? ''), (string) ($b['slug'] ?? '')));
+        foreach ($all as $p) {
+            if (empty($p['enabled'])) {
+                continue;
+            }
+            $raw = $p['hooks']['ai_provider'] ?? null;
+            if (!is_array($raw)) {
+                continue;
+            }
+            $norm = PluginAiProviderRegistry::normalizeProvider($raw, $reserved);
+            if ($norm === null) {
+                continue;
+            }
+            $id = (string) $norm['id'];
+            if (isset($providers[$id])) {
+                continue;
+            }
+            $providers[$id] = $norm;
+        }
+        PluginAiProviderRegistry::writeRegistry($providers);
+        if (class_exists('AiProviderManifest', false)) {
+            AiProviderManifest::resetCache();
         }
     }
 

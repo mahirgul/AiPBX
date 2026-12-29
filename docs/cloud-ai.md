@@ -21,11 +21,14 @@ chooses, for each job and language, which engine AI features use: a local model 
 | ElevenLabs | ✓ (TTS & Music) | ✓ (Scribe) | | | ✓ |
 | Deepgram | | ✓ (Nova-3) | | | ✓ |
 | Groq | | ✓ (Whisper large v3 turbo) | ✓ (Llama, Gemma, …) | | ✓ |
-| OpenRouter | | | ✓ (hundreds of models) | | some models |
-| TrustedRouter | | | ✓ (models of many providers) | | |
-| NVIDIA NIM (build.nvidia.com) | | | ✓ (Llama, Nemotron, Qwen, DeepSeek …) | | trial credits |
-| Qwen (Alibaba Cloud Model Studio) | | | ✓ (qwen-plus, qwen-turbo, qwen-max …) | | ✓ (new accounts) |
-| OpenAI-compatible (own address) | | | ✓ (any service with the OpenAI chat API) | | — |
+| Qwen (Alibaba Cloud Model Studio) | | ✓ (Qwen-Audio ASR) | ✓ (qwen-plus, qwen-turbo, qwen-max …) | | ✓ (new accounts) |
+| Ollama (Local or Cloud API) | | | ✓ (local/self-hosted) | ✓ | ✓ |
+| OpenAI-compatible (own address) | ✓ | ✓ | ✓ (any service with the OpenAI chat API) | ✓ | — |
+
+Additional OpenAI-compatible AI providers and routers (**OpenRouter**, **NVIDIA NIM**, **Mistral AI**,
+**Cohere**, **TrustedRouter**, **MartLLM**, and future community providers) are available as zero-code
+community plugins under **Integrations → Plugins** (`AiPBX-plugins`). Enabling a provider plugin adds
+it to the **Add** dialog here automatically without cluttering installations that do not use it.
 
 **Services** lists the accounts that are set up: what each can do, this month's use (minutes of
 audio turned into text, characters spoken, language-model tokens; table `ai_cloud_usage`) and
@@ -94,15 +97,14 @@ from the providers above. They are used by:
   ([AI applications](ai-apps.md#understanding)),
 - **voicemail as text** — the one-sentence summary (below).
 
-The model of Google AI, OpenAI, Groq and OpenRouter is fixed (a small, fast one: gemini-2.5-flash,
-gpt-4.1-mini, llama-3.3-70b-versatile, google/gemini-2.5-flash). For the three providers below the
-card has a **Model** field; *Test* sends one tiny chat request, so a wrong model name shows at once.
+The default model of Google AI, OpenAI, and Groq can be changed in the account's advanced fields
+(and any provider plugin's models are discovered automatically). For providers with a custom address:
 
 | Provider | Address | Model (default) |
 |----------|---------|-----------------|
-| NVIDIA NIM | `https://integrate.api.nvidia.com/v1` | `meta/llama-3.3-70b-instruct`; any model of build.nvidia.com, e.g. `qwen/qwen3-235b-a22b` |
 | Qwen (Alibaba Cloud Model Studio) | international `https://dashscope-intl.aliyuncs.com/compatible-mode/v1` (default); mainland China `https://dashscope.aliyuncs.com/compatible-mode/v1` | `qwen-plus` |
-| OpenAI-compatible | your address ending in `/v1`, e.g. `https://api.deepseek.com/v1`, `https://api.mistral.ai/v1`, `http://10.0.0.5:11434/v1` (Ollama on another server) | required; the key is optional |
+| Ollama | `http://127.0.0.1:11434/v1` (local) or remote URL | `llama3.2` |
+| OpenAI-compatible | your address ending in `/v1`, e.g. `https://api.deepseek.com/v1`, `http://10.0.0.5:11434/v1` | required; the key is optional |
 
 ## Voicemail as text
 

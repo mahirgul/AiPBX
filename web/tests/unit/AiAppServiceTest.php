@@ -256,7 +256,7 @@ final class AiAppServiceTest extends TestCase
             $this->assertSame('cloud:deepgram', $cfg['stt_model']);
             $this->assertSame(['provider' => 'deepgram', 'secret_ref' => 'app:1:stt:deepgram'], $cfg['stt_cloud']);
             $this->expectException(\Exception::class);
-            AiAppService::validate(self::requestsForm(['stt_model' => 'cloud:openrouter']));   // no speech to text
+            AiAppService::validate(self::requestsForm(['stt_model' => 'cloud:claude']));   // no speech to text
         } finally {
             $db->exec("DELETE FROM sys_settings WHERE setting_key LIKE 'ai_tts.deepgram.%'");
             $st = $db->prepare('INSERT INTO sys_settings (setting_key, setting_value) VALUES (?, ?)');

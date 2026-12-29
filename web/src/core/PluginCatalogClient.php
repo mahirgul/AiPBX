@@ -209,7 +209,9 @@ final class PluginCatalogClient
                 'author' => trim((string) ($c['author'] ?? '')),
                 'author_url' => preg_match('#^https://#', (string) ($c['author_url'] ?? '')) ? (string) $c['author_url'] : '',
                 'type' => 'community',
-                'category' => 'integration',
+                'category' => in_array((string) ($c['category'] ?? ''), ['ai', 'integration', 'security', 'telephony'], true)
+                    ? (string) $c['category']
+                    : 'integration',
                 'icon' => (preg_match('/^[a-zA-Z0-9 _-]{1,120}$/D', trim((string) ($c['icon'] ?? ''))) === 1)
                     ? trim((string) ($c['icon'] ?? ''))
                     : 'fas fa-puzzle-piece',

@@ -4,7 +4,9 @@ use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../bootstrap.php';
 require_once __DIR__ . '/../../src/services/ai/CloudAiService.php';
+require_once __DIR__ . '/../../src/services/ai/AiAccountTester.php';
 require_once __DIR__ . '/../../src/services/ai/BuiltinAiAgentService.php';
+require_once __DIR__ . '/../../src/core/PluginAiProviderRegistry.php';
 
 /**
  * AI → Cloud services: speech to text request shapes per provider (fake
@@ -14,18 +16,27 @@ final class CloudAiServiceTest extends TestCase
 {
     private array $calls = [];
     private array $before = [];
+    private string $pluginRegistryFile = '';
 
     protected function setUp(): void
     {
         $this->before = getDB()->query("SELECT setting_key, setting_value FROM sys_settings WHERE setting_key LIKE 'ai_tts.%' OR setting_key LIKE 'ai_engine.%' OR setting_key LIKE 'ai_limit.%' OR setting_key LIKE 'ai_use.%' OR setting_key = 'ai_languages' OR setting_key = 'ai_cloud_accounts' OR setting_key LIKE 'ai_cloud_cache.%'")->fetchAll(PDO::FETCH_KEY_PAIR);
         $_SESSION['user_id'] = null;
         AiEndpointGuard::$resolver = static fn (string $host): array => ['93.184.216.34'];
+        $this->pluginRegistryFile = sys_get_temp_dir() . '/aipbx_cloud_ai_test_plugins_' . bin2hex(random_bytes(6)) . '.json';
+        putenv('AIPBX_PLUGIN_AI_PROVIDERS_FILE=' . $this->pluginRegistryFile);
+        AiProviderManifest::resetCache();
     }
 
     protected function tearDown(): void
     {
         TtsHttp::$transport = null;
         AiEndpointGuard::$resolver = null;
+        putenv('AIPBX_PLUGIN_AI_PROVIDERS_FILE');
+        if ($this->pluginRegistryFile !== '' && is_file($this->pluginRegistryFile)) {
+            @unlink($this->pluginRegistryFile);
+        }
+        AiProviderManifest::resetCache();
         $ref = new ReflectionProperty(LocalAiService::class, 'modelsCache');
         $ref->setValue(null, null);
         $db = getDB();
@@ -34,7 +45,7 @@ final class CloudAiServiceTest extends TestCase
         foreach ($this->before as $k => $v) {
             $st->execute([$k, $v]);
         }
-        $db->exec("DELETE FROM ai_cloud_usage WHERE provider LIKE 'test%' OR provider IN ('deepgram', 'groq', 'openai', 'nvidia', 'qwen', 'openai_compat', 'trustedrouter')");
+        $db->exec("DELETE FROM ai_cloud_usage WHERE provider LIKE 'test%' OR provider IN ('deepgram', 'groq', 'openai', 'nvidia', 'qwen', 'openai_compat', 'trustedrouter', 'martllm', 'openrouter', 'mistral', 'cohere')");
     }
 
     private function fake(array $answer): void
@@ -115,7 +126,7 @@ final class CloudAiServiceTest extends TestCase
     public function testProviderWithoutSttOrKeyIsRefused(): void
     {
         $this->expectException(CloudAiException::class);
-        CloudAiService::stt('openrouter', self::wav(1), 'tr');
+        CloudAiService::stt('claude', self::wav(1), 'tr');
     }
 
     public function testQwenSttUsesTheNativeDashScopeApi(): void
@@ -359,20 +370,13 @@ final class CloudAiServiceTest extends TestCase
 
     public function testOpenAiCompatibleChats(): void
     {
-        // NVIDIA: fixed address, model from the account (default when empty).
-        CloudAiService::save('nvidia', ['api_key' => 'nvapi-test-123']);
-        $this->fake(['choices' => [['message' => ['content' => ' Merhaba ']]], 'usage' => ['total_tokens' => 7]]);
-        $this->assertSame('Merhaba', CloudAiService::chat('nvidia', 'hi'));
-        $c = end($this->calls);
-        $this->assertSame('https://integrate.api.nvidia.com/v1/chat/completions', $c['url']);
-        $this->assertSame('Bearer nvapi-test-123', $c['headers']['Authorization']);
-        $this->assertSame('meta/llama-3.3-70b-instruct', json_decode($c['body'], true)['model']);
-
         // Qwen: the default (international) endpoint and the model typed in.
         CloudAiService::save('qwen', ['api_key' => 'sk-qwen-123', 'model' => 'qwen-turbo']);
-        CloudAiService::chat('qwen', 'hi');
+        $this->fake(['choices' => [['message' => ['content' => ' Merhaba ']]], 'usage' => ['total_tokens' => 7]]);
+        $this->assertSame('Merhaba', CloudAiService::chat('qwen', 'hi'));
         $c = end($this->calls);
         $this->assertSame(AiProviderManifest::llmBase('qwen') . '/chat/completions', $c['url']);
+        $this->assertSame('Bearer sk-qwen-123', $c['headers']['Authorization']);
         $this->assertSame('qwen-turbo', json_decode($c['body'], true)['model']);
 
         // Own address without a key (e.g. Ollama): no Authorization header.
@@ -386,8 +390,69 @@ final class CloudAiServiceTest extends TestCase
             CloudAiService::llmSettings('openai_compat'));
     }
 
-    public function testTrustedRouterChatsAndListsItsModelsWithoutTheKey(): void
+    public function testDeclarativePluginProvidersChatDiscoverTestAndSurviveDisable(): void
     {
+        // Community router/provider plugins are not built into core by default; they appear only when enabled.
+        foreach (['trustedrouter', 'martllm', 'openrouter', 'nvidia', 'mistral', 'cohere'] as $pid) {
+            $this->assertArrayNotHasKey($pid, AiProviderCatalog::providers());
+        }
+
+        $tr = PluginAiProviderRegistry::normalizeProvider([
+            'id'     => 'trustedrouter',
+            'title'  => 'TrustedRouter',
+            'url'    => 'https://trustedrouter.com/console/api-keys?utm_source=aipbx',
+            'free'   => false,
+            'llm'    => [
+                'endpoint'   => 'https://api.trustedrouter.com/v1/chat/completions',
+                'model'      => 'google/gemini-3.5-flash-lite',
+                'headers'    => ['X-Title' => 'AiPBX'],
+                'model_list' => 'https://api.trustedrouter.com/v1/models?output_modalities=text&view=compact',
+            ],
+            'models' => ['llm' => ['google/gemini-3.5-flash-lite']],
+            'test'   => [
+                'url'           => 'https://api.trustedrouter.com/v1/key',
+                'display_field' => 'data.limit_remaining',
+            ],
+        ]);
+        $mart = PluginAiProviderRegistry::normalizeProvider([
+            'id'     => 'martllm',
+            'title'  => 'MartLLM',
+            'url'    => 'https://martllm.com/signup?ref=agent:aipbx&next=/dashboard/keys',
+            'free'   => false,
+            'llm'    => [
+                'endpoint'   => 'https://api.martllm.com/v1/chat/completions',
+                'model'      => 'google/gemini-3.5-flash-lite',
+                'headers'    => ['X-Title' => 'AiPBX'],
+                'model_list' => 'https://api.martllm.com/v1/models',
+            ],
+            'models' => ['llm' => ['google/gemini-3.5-flash-lite']],
+            'test'   => [
+                'url'              => 'https://api.martllm.com/v1/balance',
+                'display_field'    => 'available_usd',
+                'display_prefix'   => '$',
+                'display_decimals' => 2,
+            ],
+        ]);
+        $mistral = PluginAiProviderRegistry::normalizeProvider([
+            'id'     => 'mistral',
+            'title'  => 'Mistral AI',
+            'url'    => 'https://console.mistral.ai/api-keys',
+            'free'   => true,
+            'caps'   => ['llm', 'embed'],
+            'llm'    => [
+                'endpoint'  => 'https://api.mistral.ai/v1/chat/completions',
+                'model'     => 'mistral-small-latest',
+                'json_mode' => true,
+            ],
+            'models' => ['llm' => ['mistral-small-latest', 'mistral-medium-latest']],
+        ]);
+        $this->assertNotNull($tr);
+        $this->assertNotNull($mart);
+        $this->assertNotNull($mistral);
+        PluginAiProviderRegistry::writeRegistry(['trustedrouter' => $tr, 'martllm' => $mart, 'mistral' => $mistral]);
+        AiProviderManifest::resetCache();
+
+        // TrustedRouter chat, headers, public model list, and key test.
         CloudAiService::save('trustedrouter', ['api_key' => 'sk-tr-test-123']);
         $this->fake(['choices' => [['message' => ['content' => 'ok']]]]);
         CloudAiService::chat('trustedrouter', 'hi');
@@ -397,7 +462,7 @@ final class CloudAiServiceTest extends TestCase
         $this->assertSame('AiPBX', $c['headers']['X-Title']);
         $this->assertSame('google/gemini-3.5-flash-lite', json_decode($c['body'], true)['model']);
         $this->assertSame(['X-Title' => 'AiPBX'], CloudAiService::gatewayConfig('trustedrouter')['headers']);
-        $this->assertArrayNotHasKey('headers', CloudAiService::gatewayConfig('nvidia', ['api_key' => 'nvapi-test-123']));
+        $this->assertArrayNotHasKey('headers', CloudAiService::gatewayConfig('qwen', ['api_key' => 'sk-qwen-123']));
 
         $this->fake(['data' => [['id' => 'z-ai/glm-5.3'], ['id' => 'anthropic/claude-haiku-5.5'], ['name' => 'no id']]]);
         $r = CloudAiService::discoverModels('trustedrouter', [], true);
@@ -405,6 +470,45 @@ final class CloudAiServiceTest extends TestCase
         $c = end($this->calls);
         $this->assertSame('https://api.trustedrouter.com/v1/models?output_modalities=text&view=compact', $c['url']);
         $this->assertArrayNotHasKey('Authorization', $c['headers'], 'the list is public');
+
+        $this->fake(['data' => ['limit_remaining' => 42.5]]);
+        $this->assertSame(t('ai_cloud.test_ok') . ' · 42.5', AiAccountTester::test('trustedrouter'));
+
+        // Mistral declarative caps: ['llm', 'embed'] + embedding gateway URL derivation.
+        CloudAiService::save('mistral', ['api_key' => 'mis-test-123']);
+        $this->assertSame(['llm', 'embed'], CloudAiService::provider('mistral')['caps']);
+        $this->assertSame('https://api.mistral.ai/v1/embeddings', AiProviderClient::gatewayConfig('mistral', [], 'embed')['url']);
+
+        // MartLLM account, chat, public model list, and formatted USD balance test.
+        $martId = CloudAiService::addAccount('martllm', 'Mart Primary', ['api_key' => 'mart_test_123456']);
+        $this->assertSame('martllm', $martId);
+        $this->fake(['choices' => [['message' => ['content' => 'ok']]]]);
+        CloudAiService::chat('martllm', 'hi');
+        $c = end($this->calls);
+        $this->assertSame('https://api.martllm.com/v1/chat/completions', $c['url']);
+        $this->assertSame('Bearer mart_test_123456', $c['headers']['Authorization']);
+        $this->assertSame('AiPBX', $c['headers']['X-Title']);
+        $this->assertSame('google/gemini-3.5-flash-lite', json_decode($c['body'], true)['model']);
+        $this->assertSame(['X-Title' => 'AiPBX'], CloudAiService::gatewayConfig('martllm')['headers']);
+
+        $this->fake(['object' => 'list', 'data' => [['id' => 'z-ai/glm-5.3'], ['id' => 'google/gemini-3.5-flash-lite']]]);
+        $r = CloudAiService::discoverModels('martllm', [], true);
+        $this->assertSame(['google/gemini-3.5-flash-lite', 'z-ai/glm-5.3'], $r['models']);
+        $c = end($this->calls);
+        $this->assertSame('https://api.martllm.com/v1/models', $c['url']);
+        $this->assertArrayNotHasKey('Authorization', $c['headers'], 'the list is public');
+
+        $this->fake(['available_usd' => 12.5]);
+        $this->assertSame(t('ai_cloud.test_ok') . ' · $12.50', AiAccountTester::test('martllm'));
+
+        // Disabling the plugin hides the provider without crashing /ai-cloud or erasing saved accounts.
+        PluginAiProviderRegistry::writeRegistry([]);
+        AiProviderManifest::resetCache();
+        $this->assertArrayNotHasKey('martllm', CloudAiService::accounts());
+        CloudAiService::renameAccount('openai', 'OpenAI Primary'); // triggers saveRegistry() while martllm is disabled
+        PluginAiProviderRegistry::writeRegistry(['martllm' => $mart]);
+        AiProviderManifest::resetCache();
+        $this->assertSame('Mart Primary', CloudAiService::label('martllm'));
     }
 
     public function testOpenAiSpeechModelIsNotTheLanguageModel(): void

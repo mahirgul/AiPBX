@@ -53,6 +53,18 @@ final class AiAccountStore
 
     private static function saveRegistry(array $reg): void
     {
+        // Preserve accounts belonging to temporarily disabled AI provider plugins so editing
+        // another provider does not erase them while their plugin is off.
+        $raw = function_exists('getSystemSetting') ? json_decode((string) getSystemSetting(self::ACCOUNTS_SETTING, ''), true) : null;
+        if (is_array($raw)) {
+            $types = AiProviderCatalog::providers();
+            foreach ($raw as $id => $entry) {
+                if (!isset($reg[$id]) && is_string($id) && preg_match('/^[a-z_]{2,20}$/', $id) && is_array($entry)
+                    && is_string($entry['type'] ?? null) && !isset($types[$entry['type']])) {
+                    $reg[$id] = $entry;
+                }
+            }
+        }
         setSystemSetting(self::ACCOUNTS_SETTING, (string) json_encode($reg, JSON_UNESCAPED_UNICODE));
         self::$cacheVersion++;
     }

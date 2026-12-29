@@ -14,7 +14,7 @@ final class AiProviderCatalog
 {
     public const CAPS = ['tts', 'stt', 'llm', 'embed'];
     /** Accounts whose Model / address fields are for their language model (OpenAI's and ElevenLabs' Model is their speech model). */
-    public const LLM_FIELDS_OWN = ['nvidia', 'qwen', 'openai_compat', 'ollama', 'nvidia_local', 'claude', 'mistral', 'cohere'];
+    public const LLM_FIELDS_OWN = ['qwen', 'openai_compat', 'ollama', 'nvidia_local', 'claude'];
 
     /**
      * Providers: title, capabilities, settings fields, sign-up page.
@@ -42,23 +42,10 @@ final class AiProviderCatalog
                            'url' => 'https://console.deepgram.com/', 'free' => true],
             'groq' => ['title' => 'Groq', 'caps' => ['stt', 'llm'], 'fields' => $key,
                        'url' => 'https://console.groq.com/keys', 'free' => true],
-            'openrouter' => ['title' => 'OpenRouter', 'caps' => ['llm'], 'fields' => $key,
-                             'url' => 'https://openrouter.ai/keys', 'free' => true],
-            'trustedrouter' => ['title' => 'TrustedRouter', 'caps' => ['llm'], 'fields' => $key,
-                                'url' => 'https://trustedrouter.com/console/api-keys?utm_source=aipbx', 'free' => false],
             'claude' => ['title' => 'Anthropic Claude', 'caps' => ['llm'],
                          'fields' => [$key[0], $model(AiProviderManifest::llmModel('claude'))],
                          'url' => 'https://console.anthropic.com/settings/keys', 'free' => false],
-            'mistral' => ['title' => 'Mistral AI', 'caps' => ['llm', 'embed'],
-                          'fields' => [$key[0], $model(AiProviderManifest::llmModel('mistral'))],
-                          'url' => 'https://console.mistral.ai/api-keys', 'free' => true],
-            'cohere' => ['title' => 'Cohere', 'caps' => ['llm', 'embed'],
-                         'fields' => [$key[0], $model(AiProviderManifest::llmModel('cohere'))],
-                         'url' => 'https://dashboard.cohere.com/api-keys', 'free' => true],
             // OpenAI-compatible chat APIs (cloud_llm.py in the AI service talks to them).
-            'nvidia' => ['title' => 'NVIDIA NIM (build.nvidia.com)', 'caps' => ['llm'],
-                         'fields' => [$key[0], $model(AiProviderManifest::llmModel('nvidia'))],
-                         'url' => 'https://build.nvidia.com/settings/api-keys', 'free' => true],
             'qwen' => ['title' => 'Qwen (Alibaba Cloud Model Studio)', 'caps' => ['llm', 'stt'],
                        'fields' => [$key[0], $model(AiProviderManifest::llmModel('qwen')),
                                     ['key' => 'base_url', 'label' => 'Endpoint', 'secret' => false, 'optional' => true,
@@ -83,6 +70,21 @@ final class AiProviderCatalog
                                              ['key' => 'api_key', 'label' => 'API key', 'secret' => true, 'optional' => true]],
                                 'url' => 'https://platform.openai.com/docs/api-reference/chat', 'free' => false],
         ];
+        foreach (AiProviderManifest::pluginProviders() as $type => $plugin) {
+            if (isset($providers[$type])) {
+                continue;
+            }
+            $caps = is_array($plugin['caps'] ?? null) && $plugin['caps'] !== []
+                ? array_values(array_map('strval', $plugin['caps']))
+                : ['llm'];
+            $providers[$type] = [
+                'title'  => (string) ($plugin['title'] ?? $type),
+                'caps'   => $caps,
+                'fields' => $key,
+                'url'    => (string) ($plugin['url'] ?? ''),
+                'free'   => !empty($plugin['free']),
+            ];
+        }
         // The settings of one account that most people never change (marked advanced: the dialog folds them).
         foreach ($providers as $type => &$p) {
             $own = array_column($p['fields'], 'key');

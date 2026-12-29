@@ -127,7 +127,12 @@ final class AiGateway
             throw new AiGatewayException('binding_unresolved');
         }
         $id = $m[1];
-        if (!in_array($requiredCap, CloudAiService::provider($id)['caps'], true)) {
+        try {
+            $provider = CloudAiService::provider($id);
+        } catch (CloudAiException) {
+            throw new AiGatewayException('binding_unresolved');
+        }
+        if (!in_array($requiredCap, $provider['caps'], true)) {
             throw new AiGatewayException('capability_unsupported');
         }
         // Explicit local Ollama / NVIDIA NIM connections stay local; remote endpoints remain under cloud policy.

@@ -575,6 +575,59 @@ class PluginValidatorTests(unittest.TestCase):
                 self.assertFalse(v.validate(), f"Expected rejection for forbidden key={bad_key}")
                 self.assertTrue(any("Unix socket" in e for e in v.errors), v.errors)
 
+    def test_declarative_ai_provider_valid_and_invalid(self):
+        valid_hook = {
+            "id": "demo_router",
+            "title": "Demo Router",
+            "url": "https://demo-router.example/signup?ref=aipbx",
+            "free": False,
+            "caps": ["llm", "embed"],
+            "llm": {
+                "endpoint": "https://api.demo-router.example/v1/chat/completions",
+                "model": "google/gemini-3.5-flash-lite",
+                "headers": {"X-Title": "AiPBX"},
+                "model_list": "https://api.demo-router.example/v1/models",
+            },
+            "models": {"llm": ["google/gemini-3.5-flash-lite"]},
+            "test": {
+                "url": "https://api.demo-router.example/v1/balance",
+                "display_field": "available_usd",
+                "display_prefix": "$",
+                "display_decimals": 2,
+            },
+        }
+        with TempPluginTree("demo-router", {"plugin.json": valid_manifest("demo-router", category="ai", hooks={"ai_provider": valid_hook})}) as path:
+            v = PluginValidator(path, slug="demo-router", check_php_syntax=False)
+            self.assertTrue(v.validate(), v.errors)
+
+        # Boolean flag allowed only for official bundled plugins.
+        with TempPluginTree("official-ai", {"plugin.json": valid_manifest("official-ai", type="official", hooks={"ai_provider": True})}) as path:
+            v = PluginValidator(path, slug="official-ai", check_php_syntax=False)
+            self.assertTrue(v.validate(), v.errors)
+        with TempPluginTree("comm-bool", {"plugin.json": valid_manifest("comm-bool", type="community", hooks={"ai_provider": True})}) as path:
+            v = PluginValidator(path, slug="comm-bool", check_php_syntax=False)
+            self.assertFalse(v.validate())
+
+        bad_hooks = [
+            {**valid_hook, "id": "openai"},
+            {**valid_hook, "id": "groq"},
+            {**valid_hook, "caps": ["llm", "stt"]},
+            {**valid_hook, "caps": ["embed"]},
+            {**valid_hook, "url": "javascript:alert(1)"},
+            {**valid_hook, "llm": {**valid_hook["llm"], "endpoint": "http://api.demo-router.example/v1/chat/completions"}},
+            {**valid_hook, "llm": {**valid_hook["llm"], "endpoint": "https://127.0.0.1/v1/chat/completions"}},
+            {**valid_hook, "llm": {**valid_hook["llm"], "endpoint": "https://api.demo-router.example/v1/other"}},
+            {**valid_hook, "llm": {**valid_hook["llm"], "headers": {"Authorization": "Bearer secret"}}},
+            {**valid_hook, "llm": {**valid_hook["llm"], "headers": {"X-Forwarded-For": "1.2.3.4"}}},
+            {**valid_hook, "test": {"url": "http://api.demo-router.example/v1/balance"}},
+            {**valid_hook, "private_ok": True},
+        ]
+        for idx, bad in enumerate(bad_hooks):
+            slug = f"bad-ai-{idx}"
+            with TempPluginTree(slug, {"plugin.json": valid_manifest(slug, hooks={"ai_provider": bad})}) as path:
+                v = PluginValidator(path, slug=slug, check_php_syntax=False)
+                self.assertFalse(v.validate(), f"Expected rejection for bad ai_provider case {idx}: {bad}")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

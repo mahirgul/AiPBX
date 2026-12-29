@@ -104,25 +104,25 @@ def validate(cfg):
         out = validate_reference(cfg, "llm")
         if cfg.get("model"):
             out["model"] = check_model(cfg["model"], "llm_cloud")
-        if cfg.get("base_url") and cfg["provider"] in OWN_ADDRESS:
+        if cfg.get("base_url") and providers.is_own_address(cfg["provider"]):
             out["base_url"] = _check_base(cfg["base_url"], cfg["provider"])
         return {**out, **_settings(cfg)}
     provider = cfg.get("provider")
-    if provider not in PROVIDERS:
+    if not providers.has_llm(provider):
         raise ValueError("llm_cloud.provider is not supported")
     key = cfg.get("api_key") or ""
-    keyless = provider in providers.KEYLESS
+    keyless = providers.is_keyless(provider)
     if not isinstance(key, str) or any(c in key for c in "\r\n") or len(key.strip()) > 400 \
             or (not keyless and len(key.strip()) < 8):
         raise ValueError("llm_cloud.api_key is missing")
-    model = cfg.get("model") or DEFAULT_MODELS.get(provider)
+    model = cfg.get("model") or providers.llm_model(provider)
     if not isinstance(model, str) or not _MODEL.match(model):
         raise ValueError("llm_cloud.model is not valid")
     out = {"provider": provider, "api_key": key.strip(), "model": model, **_settings(cfg)}
     base = cfg.get("base_url")
-    if provider in OWN_ADDRESS and base:
+    if providers.is_own_address(provider) and base:
         out["base_url"] = _check_base(base, provider)
-    elif provider in providers.KEYLESS:
+    elif providers.is_keyless(provider):
         raise ValueError("llm_cloud.base_url is missing")
     return out
 
@@ -130,7 +130,7 @@ def validate(cfg):
 def _check_base(base, provider):
     if not isinstance(base, str) or len(base) > 200 or not _BASE_URL.match(base.rstrip("/")):
         raise ValueError("llm_cloud.base_url is not valid")
-    allow = ALLOW_PRIVATE_URLS or provider in providers.PRIVATE_OK
+    allow = ALLOW_PRIVATE_URLS or providers.is_private_ok(provider)
     try:
         assert_public_url(base.rstrip("/"), resolve=False, allow_private=allow, allow_loopback=allow)
     except ValueError:
@@ -263,30 +263,30 @@ def _answer_text(cfg, text, post, system=None):
         payload = {"contents": [{"parts": [{"text": text}]}], "generationConfig": generation}
         if system:
             payload["systemInstruction"] = {"parts": [{"text": system}]}
-        d = post(ENDPOINTS[provider].format(model=urllib.parse.quote(model, safe="")), {"x-goog-api-key": cfg["api_key"]}, payload)
+        d = post(providers.llm_endpoint(provider).format(model=urllib.parse.quote(model, safe="")), {"x-goog-api-key": cfg["api_key"]}, payload)
         answer = gemini_text(d)
         if answer is None:
             raise CloudLlmError("no answer")
         return answer
     if provider == "claude":
-        d = post(ENDPOINTS[provider], {"x-api-key": cfg["api_key"], "anthropic-version": "2023-06-01"},
+        d = post(providers.llm_endpoint(provider), {"x-api-key": cfg["api_key"], "anthropic-version": "2023-06-01"},
                  claude_body(model, text, cfg.get("max_tokens") or 512, system=system))
         answer = claude_text(d)
         if answer is None:
             raise CloudLlmError("no answer")
         return answer
-    url = cfg["base_url"] + "/chat/completions" if cfg.get("base_url") else ENDPOINTS[provider]
+    url = cfg["base_url"] + "/chat/completions" if cfg.get("base_url") else providers.llm_endpoint(provider)
     messages = [{"role": "system", "content": system}, {"role": "user", "content": text}] if system else [{"role": "user", "content": text}]
     body = {"model": model, "temperature": temperature, "messages": messages}
     if cfg.get("max_tokens"):
         body["max_tokens"] = cfg["max_tokens"]
-    if provider in JSON_MODE:
+    if providers.is_json_mode(provider):
         body["response_format"] = {"type": "json_object"}
-    req_headers = dict(providers.LLM_HEADERS.get(provider, {}))
+    req_headers = providers.llm_headers(provider)
     if cfg["api_key"]:
         req_headers["Authorization"] = "Bearer " + cfg["api_key"]
     if post is _post:
-        d = _post(url, req_headers, body, allow_private=(ALLOW_PRIVATE_URLS or provider in providers.PRIVATE_OK))
+        d = _post(url, req_headers, body, allow_private=(ALLOW_PRIVATE_URLS or providers.is_private_ok(provider)))
     else:
         d = post(url, req_headers, body)
     try:

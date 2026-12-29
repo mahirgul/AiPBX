@@ -55,33 +55,6 @@
     ]
    }
   },
-  "openrouter": {
-   "llm": {
-    "endpoint": "https://openrouter.ai/api/v1/chat/completions",
-    "model": "google/gemini-2.5-flash",
-    "json_mode": true
-   },
-   "models": {
-    "llm": [
-     "google/gemini-2.5-flash"
-    ]
-   }
-  },
-  "trustedrouter": {
-   "llm": {
-    "endpoint": "https://api.trustedrouter.com/v1/chat/completions",
-    "model": "google/gemini-3.5-flash-lite",
-    "headers": {
-     "X-Title": "AiPBX"
-    },
-    "model_list": "https://api.trustedrouter.com/v1/models?output_modalities=text&view=compact"
-   },
-   "models": {
-    "llm": [
-     "google/gemini-3.5-flash-lite"
-    ]
-   }
-  },
   "google_ai": {
    "llm": {
     "endpoint": "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
@@ -111,42 +84,6 @@
      "claude-haiku-5-5",
      "claude-sonnet-5-5",
      "claude-opus-5-5"
-    ]
-   }
-  },
-  "mistral": {
-   "llm": {
-    "endpoint": "https://api.mistral.ai/v1/chat/completions",
-    "model": "mistral-small-latest",
-    "json_mode": true
-   },
-   "models": {
-    "llm": [
-     "mistral-small-latest",
-     "mistral-medium-latest",
-     "mistral-large-latest"
-    ]
-   }
-  },
-  "cohere": {
-   "llm": {
-    "endpoint": "https://api.cohere.com/compatibility/v1/chat/completions",
-    "model": "command-a-03-2025"
-   },
-   "models": {
-    "llm": [
-     "command-a-03-2025"
-    ]
-   }
-  },
-  "nvidia": {
-   "llm": {
-    "endpoint": "https://integrate.api.nvidia.com/v1/chat/completions",
-    "model": "meta/llama-3.3-70b-instruct"
-   },
-   "models": {
-    "llm": [
-     "meta/llama-3.3-70b-instruct"
     ]
    }
   },

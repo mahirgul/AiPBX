@@ -277,6 +277,46 @@ connection by its id and never sees its host, user or password. Declare the scop
   plugin stored and refresh remote data in `worker/tick.php`, never call a remote service from it.
   Label: `user_page.operator_summary`, then `label_i18n`, then `label`. The card joins the
   page's layout settings (show, hide, order) like the built-in ones.
+- **`hooks.ai_provider` — Zero-Code Cloud LLM Provider Plugin** (AiPBX 1.87+): community plugins can
+  register an OpenAI-compatible Cloud AI language model provider directly from `plugin.json` with
+  zero PHP or Python code. When enabled, the provider appears in **AI → Cloud services → Add** and
+  is synced automatically to `/var/lib/aipbx/plugin-ai-providers.json` so `aipbx-ai` picks it up
+  without restarting:
+
+  ```json
+  "hooks": {
+    "ai_provider": {
+      "id": "example_router",
+      "title": "Example Router",
+      "url": "https://example-router.com/dashboard/keys",
+      "free": false,
+      "caps": ["llm"],
+      "llm": {
+        "endpoint": "https://api.example-router.com/v1/chat/completions",
+        "model": "google/gemini-3.5-flash-lite",
+        "headers": { "X-Title": "AiPBX" },
+        "model_list": "https://api.example-router.com/v1/models"
+      },
+      "models": {
+        "llm": ["google/gemini-3.5-flash-lite"]
+      },
+      "test": {
+        "url": "https://api.example-router.com/v1/balance",
+        "display_field": "available_usd",
+        "display_prefix": "$",
+        "display_decimals": 2
+      }
+    }
+  }
+  ```
+
+  - **Security rules** (enforced by `scripts/check_plugins.py`, `PluginArchiveInstaller`, `PluginManager`,
+    and `ai/aipbx_ai/providers.py`): `id` must match `^[a-z][a-z_]{1,17}$` and cannot collide with any
+    built-in provider; all URLs must be public `https://` hostnames on port 443 (no HTTP, no IP
+    literals, no loopback/LAN/metadata hosts, no credentials or fragments); `llm.endpoint` must end
+    with `/chat/completions`; `llm.headers` allows at most 5 safe custom headers (`HTTP-Referer` or
+    `X-*`, excluding `X-Forwarded-*`, `X-Real-*`, `X-Api-Key`, `X-Auth*`, `Proxy-*`); `test` is
+    optional (if omitted, **Test** runs a short chat check through the AI Gateway).
 
 ---
 
