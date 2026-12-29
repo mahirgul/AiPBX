@@ -201,6 +201,7 @@ function submitAipbxLicenseAccept(btn) {
 <?php $chatUser = $user ?? getCurrentUser(); if (!empty($chatUser['extension']) && (hasModulePermission('chat', 'access') || hasModulePermission('chat', 'view'))): ?><script src="<?php echo asset('/assets/js/chat_global.js'); ?>"></script><?php endif; ?>
 <?php if (userHasRole('admin')): ?><script src="<?php echo asset('/assets/js/notices.js'); ?>"></script><?php endif; ?>
 <script src="<?php echo asset('/assets/js/datatable_enhancer.js'); ?>"></script>
+<script src="<?php echo asset('/assets/js/plugin-settings-tabs.js'); ?>"></script>
 
 <?php if (!empty($all_notifications)): ?>
 <script>

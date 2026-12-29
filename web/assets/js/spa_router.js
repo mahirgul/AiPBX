@@ -266,6 +266,12 @@
     window.handleSessionExpired = handleSessionExpired;
     window._buildExpiredLoginUrl = buildExpiredLoginUrl;
     window._spaCheckSessionStatus = checkSessionStatus;
+    window._spaSyncCurrentUrl = function(rawUrl) {
+        try {
+            const parsed = new URL(rawUrl, currentOrigin() || 'http://localhost');
+            lastPathAndSearch = parsed.pathname + parsed.search;
+        } catch (_) {}
+    };
     window._spaResetSessionStateForTest = function() {
         sessionRedirecting = false;
         pendingSessionExpired = null;
@@ -628,6 +634,55 @@
         });
     }
 
+    function ensurePageStylesheets(newContent) {
+        if (!document.head || !newContent || typeof newContent.querySelectorAll !== 'function') {
+            return null;
+        }
+        const links = Array.from(newContent.querySelectorAll('link[rel="stylesheet"][href]'));
+        if (links.length === 0) {
+            return null;
+        }
+        const orig = currentOrigin() || 'http://localhost';
+        const existing = new Set();
+        document.head.querySelectorAll('link[rel="stylesheet"][href]').forEach((el) => {
+            try {
+                existing.add(new URL(el.getAttribute('href'), orig).href);
+            } catch (_) {}
+        });
+        const pending = [];
+        links.forEach((lnk) => {
+            const rawHref = lnk.getAttribute('href') || '';
+            let absHref = '';
+            try {
+                absHref = new URL(rawHref, orig).href;
+            } catch (_) {
+                return;
+            }
+            if (existing.has(absHref)) {
+                lnk.remove();
+                return;
+            }
+            existing.add(absHref);
+            const headLink = document.createElement('link');
+            headLink.rel = 'stylesheet';
+            headLink.href = rawHref;
+            pending.push(new Promise((resolve) => {
+                let done = false;
+                const finish = () => {
+                    if (done) return;
+                    done = true;
+                    resolve();
+                };
+                headLink.addEventListener('load', finish, { once: true });
+                headLink.addEventListener('error', finish, { once: true });
+                setTimeout(finish, 150);
+            }));
+            document.head.appendChild(headLink);
+            lnk.remove();
+        });
+        return pending.length > 0 ? Promise.all(pending) : null;
+    }
+
     function renderSPAPage(html, url, pushHistory, mySeq) {
         const seq = typeof mySeq === 'number' ? mySeq : requestSeq;
         const contentArea = document.querySelector('.content-area');
@@ -665,65 +720,82 @@
             document.title = doc.title;
         }
 
-        // Atomic DOM Swap
-        requestAnimationFrame(() => {
-            if (seq !== requestSeq) return;
-            runSpaCleanups(url);
-            contentArea.innerHTML = newContent.innerHTML;
-
-            if (pushHistory && isSameOriginNavUrl(url)) {
-                window.history.pushState({ url: url }, '', url);
-            }
-            try {
-                const parsedUrl = new URL(url, window.location.origin);
-                lastPathAndSearch = parsedUrl.pathname + parsedUrl.search;
-            } catch (_) {
-                lastPathAndSearch = (window.location.pathname || '') + (window.location.search || '');
-            }
-
-            // Apply pending tab restore, UI polish, and DataTable enhancement synchronously
-            // before first paint so SPA page/tab transitions never flash raw/wrong-tab DOM.
-            if (window._pendingTabRestore && window._pendingTabRestore.path === window.location.pathname) {
-                const targetTab = window._pendingTabRestore.tab;
-                window._pendingTabRestore = null;
-                const escTab = (window.CSS && CSS.escape) ? CSS.escape(targetTab) : targetTab;
-                const tabBtn = contentArea.querySelector('button.ui-tab[data-tab="' + escTab + '"]');
-                if (tabBtn && !tabBtn.classList.contains('active')) {
-                    tabBtn.click();
-                }
-            }
-            if (typeof window.applySystemUiPolish === 'function') {
-                window.applySystemUiPolish(contentArea);
-            }
-            if (typeof window.enhanceAllDataTables === 'function') {
-                window.enhanceAllDataTables();
-            }
-
-            completeProgress();
-            window.scrollTo({ top: 0, behavior: 'instant' });
-
-            setTimeout(() => {
+        const commitSwap = () => {
+            // Atomic DOM Swap
+            requestAnimationFrame(() => {
                 if (seq !== requestSeq) return;
-                updateActiveSidebarNav(url);
-                updatePendingSyncBadge(pageData);
-                // The user's own extension changed and was applied: the web phone moves to it.
-                if (pageData && pageData.getAttribute('data-pending-sync-count') === '0' && typeof headerPhoneFollowExtension === 'function') {
-                    headerPhoneFollowExtension(pageData.getAttribute('data-user-ext') || '');
+                const prevPathname = (window.location && window.location.pathname) ? window.location.pathname : '';
+                let nextPathname = prevPathname;
+                try {
+                    nextPathname = new URL(url, currentOrigin() || 'http://localhost').pathname;
+                } catch (_) {}
+
+                runSpaCleanups(url);
+                contentArea.innerHTML = newContent.innerHTML;
+
+                if (pushHistory && isSameOriginNavUrl(url)) {
+                    window.history.pushState({ url: url }, '', url);
                 }
-                if (pageData && pageData.getAttribute('data-auto-apply') === '1' && typeof executeDirectPendingSync === 'function') {
-                    executeDirectPendingSync(null, true);
-                }
-                if (pageData && pageData.getAttribute('data-menu-changed') === '1') {
-                    refreshSidebarMenu(url);
+                try {
+                    const parsedUrl = new URL(url, window.location.origin);
+                    lastPathAndSearch = parsedUrl.pathname + parsedUrl.search;
+                } catch (_) {
+                    lastPathAndSearch = (window.location.pathname || '') + (window.location.search || '');
                 }
 
-                // Wait for injected page scripts before firing spa:pageLoaded, dropping stale navigations.
-                executePageScripts(contentArea).then(() => {
+                // Initialize plugin tabs, enhance DataTables, and polish UI synchronously
+                // before first paint so headers merge and tabs lock without flashing.
+                if (typeof window.initPluginSettingsTabs === 'function') {
+                    window.initPluginSettingsTabs(contentArea);
+                }
+                if (typeof window.enhanceAllDataTables === 'function') {
+                    window.enhanceAllDataTables(contentArea);
+                }
+                if (typeof window.applySystemUiPolish === 'function') {
+                    window.applySystemUiPolish(contentArea);
+                }
+
+                completeProgress();
+                if (prevPathname !== nextPathname) {
+                    if (typeof contentArea.scrollTo === 'function') {
+                        contentArea.scrollTo({ top: 0, behavior: 'instant' });
+                    }
+                    window.scrollTo({ top: 0, behavior: 'instant' });
+                }
+
+                setTimeout(() => {
                     if (seq !== requestSeq) return;
-                    document.dispatchEvent(new CustomEvent('spa:pageLoaded', { detail: { url: url } }));
-                });
-            }, 0);
-        });
+                    updateActiveSidebarNav(url);
+                    updatePendingSyncBadge(pageData);
+                    // The user's own extension changed and was applied: the web phone moves to it.
+                    if (pageData && pageData.getAttribute('data-pending-sync-count') === '0' && typeof headerPhoneFollowExtension === 'function') {
+                        headerPhoneFollowExtension(pageData.getAttribute('data-user-ext') || '');
+                    }
+                    if (pageData && pageData.getAttribute('data-auto-apply') === '1' && typeof executeDirectPendingSync === 'function') {
+                        executeDirectPendingSync(null, true);
+                    }
+                    if (pageData && pageData.getAttribute('data-menu-changed') === '1') {
+                        refreshSidebarMenu(url);
+                    }
+
+                    // Wait for injected page scripts before firing spa:pageLoaded, dropping stale navigations.
+                    executePageScripts(contentArea).then(() => {
+                        if (seq !== requestSeq) return;
+                        document.dispatchEvent(new CustomEvent('spa:pageLoaded', { detail: { url: url } }));
+                    });
+                }, 0);
+            });
+        };
+
+        const cssReady = ensurePageStylesheets(newContent);
+        if (cssReady) {
+            cssReady.then(() => {
+                if (seq !== requestSeq) return;
+                commitSwap();
+            });
+        } else {
+            commitSwap();
+        }
     }
 
     // The SPA response carries only .content-area, so a page that changes the

@@ -314,9 +314,20 @@ const UIHelper = {
         if (panes.length === 0 && root && root.parentElement) {
             panes = Array.from(root.parentElement.querySelectorAll(':scope > [data-tab-pane]'));
         }
+        let activePane = null;
         panes.forEach((pane) => {
-            pane.hidden = pane.getAttribute('data-tab-pane') !== btn.getAttribute('data-tab');
+            const hide = pane.getAttribute('data-tab-pane') !== btn.getAttribute('data-tab');
+            pane.hidden = hide;
+            if (!hide) activePane = pane;
         });
+        if (activePane) {
+            if (typeof window.enhanceAllDataTables === 'function') {
+                window.enhanceAllDataTables(activePane);
+            }
+            if (typeof window.applySystemUiPolish === 'function') {
+                window.applySystemUiPolish(activePane);
+            }
+        }
         // A page that does more on a tab (remember it, load data) listens for this.
         bar.dispatchEvent(new CustomEvent('tabchange', { bubbles: true, detail: btn.getAttribute('data-tab') }));
     },
@@ -747,6 +758,12 @@ function switchSettingsTab(tabKey, btn) {
     if (target) {
         target.classList.add('active');
         target.style.display = 'block';
+        if (typeof window.enhanceAllDataTables === 'function') {
+            window.enhanceAllDataTables(target);
+        }
+        if (typeof window.applySystemUiPolish === 'function') {
+            window.applySystemUiPolish(target);
+        }
     }
 
     try {
@@ -1445,7 +1462,7 @@ document.addEventListener('invalid', function(e) {
         const btn = e.target && e.target.closest ? e.target.closest('button.ui-tab[data-tab]') : null;
         if (!btn || btn.disabled) return;
         if (window.location && window.location.pathname && window.location.pathname.indexOf('/ui-kit') === 0) return;
-        if (btn.closest('form, .modal-card, #chat-sidebar, #contacts-page, [data-no-tab-refresh]')) return;
+        if (btn.closest('form, .modal-card, #chat-sidebar, #contacts-page, [data-plugin-settings-tabs], [data-messaging-admin], [data-admin-tabs], [data-no-tab-refresh]')) return;
         if (btn.hasAttribute('data-no-tab-refresh')) return;
         const tabBar = btn.closest('.ui-tabs');
         const tabBarParent = tabBar && tabBar.parentElement;
@@ -1454,8 +1471,6 @@ document.addEventListener('invalid', function(e) {
             || (tabBarParent.parentElement && tabBarParent.parentElement.querySelector(':scope > [data-tab-pane]'))
         ));
         if (!hasServerPanes) return;
-        if (typeof window.loadSPAPage !== 'function') return;
-        if (document.querySelector('.content-area form[data-ui-dirty="1"]')) return;
 
         const tabKey = (btn.getAttribute('data-tab') || '').trim();
         if (!tabKey) return;
@@ -1464,8 +1479,9 @@ document.addEventListener('invalid', function(e) {
         url.searchParams.set('tab', tabKey);
         const targetUrl = url.pathname + url.search + url.hash;
         window.history.replaceState({ url: targetUrl }, '', targetUrl);
-        window._pendingTabRestore = { path: url.pathname, tab: tabKey };
-        window.loadSPAPage(targetUrl, false);
+        if (typeof window._spaSyncCurrentUrl === 'function') {
+            window._spaSyncCurrentUrl(targetUrl);
+        }
     });
 
     window.compactFormHints = compactFormHints;
@@ -1482,15 +1498,6 @@ document.addEventListener('invalid', function(e) {
         }
         hideTooltip();
         applySystemUiPolish(document);
-        if (window._pendingTabRestore && window._pendingTabRestore.path === window.location.pathname) {
-            const targetTab = window._pendingTabRestore.tab;
-            window._pendingTabRestore = null;
-            const escTab = (window.CSS && CSS.escape) ? CSS.escape(targetTab) : targetTab;
-            const tabBtn = document.querySelector('.content-area button.ui-tab[data-tab="' + escTab + '"]');
-            if (tabBtn && !tabBtn.classList.contains('active')) {
-                tabBtn.click();
-            }
-        }
     });
 })();
 

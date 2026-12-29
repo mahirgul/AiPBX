@@ -408,7 +408,7 @@
 .modal-tab-btn.active,
 .trunk-tab-btn.active {
     color: var(--primary);
-    font-weight: 700;
+    font-weight: 600;
     /* The colour of the page below, so the tab and the page read as one piece. */
     background: var(--bg-card);
     border-color: var(--border-color);

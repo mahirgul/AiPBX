@@ -410,11 +410,12 @@
     }
 
     // Global Initializer Function
-    window.enhanceAllDataTables = function() {
-        const tables = document.querySelectorAll('table.data-table, table.portal-table');
+    window.enhanceAllDataTables = function(root) {
+        const scope = (root && typeof root.querySelectorAll === 'function') ? root : document;
+        const tables = scope.querySelectorAll('table.data-table, table.portal-table');
         tables.forEach(table => initTableEnhancer(table));
         if (typeof window.mergeTabHeaderIntoTableToolbar === 'function') {
-            window.mergeTabHeaderIntoTableToolbar(document);
+            window.mergeTabHeaderIntoTableToolbar(scope);
         }
     };
 

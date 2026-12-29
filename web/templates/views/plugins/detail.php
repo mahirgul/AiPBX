@@ -239,11 +239,11 @@ $isolationHtml = ob_get_clean();
     <?php echo uiHelpBoxClose(); ?>
 
     <?php if ($pluginTabs !== []): ?>
-        <template data-plugin-tab-bar><?php echo uiTabs($pluginTabs, $initialPluginTab); ?></template>
+        <div data-plugin-tab-bar><?php echo uiTabs($pluginTabs, $initialPluginTab); ?></div>
     <?php endif; ?>
 
     <?php if ($showGenericSettings): ?>
-        <?php if ($pluginTabs !== []): ?><section id="plugin-settings" class="u-pt-16"><?php endif; ?>
+        <?php if ($pluginTabs !== []): ?><section id="plugin-settings" class="u-pt-16" data-tab-pane="plugin-settings" role="tabpanel"<?= $initialPluginTab === 'plugin-settings' ? '' : ' hidden' ?>><?php endif; ?>
         <form method="POST"<?= $pluginTabs === [] ? ' class="u-p-20"' : '' ?><?= $settingsConditions !== [] ? ' data-plugin-settings-form' : '' ?>>
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
             <input type="hidden" name="save_plugin_settings" value="1">
@@ -327,8 +327,31 @@ $isolationHtml = ob_get_clean();
         <?php if ($pluginTabs !== []): ?></section><?php endif; ?>
     <?php endif; ?>
     <?php if ($pluginTabs !== []): ?>
-        <?= $customContent ?>
-        <section id="plugin-isolation" class="u-pt-16">
+        <?php
+        $preparedCustomContent = (string) preg_replace_callback(
+            '/<section\b([^>]*\bid=(["\'])([A-Za-z0-9_-]+)\2[^>]*)>/i',
+            static function (array $m) use ($pluginTabs, $initialPluginTab): string {
+                $attrs = $m[1];
+                $secId = $m[3];
+                if (!isset($pluginTabs[$secId])) {
+                    return $m[0];
+                }
+                if (stripos($attrs, 'data-tab-pane=') === false) {
+                    $attrs .= ' data-tab-pane="' . htmlspecialchars($secId, ENT_QUOTES) . '"';
+                }
+                if (stripos($attrs, 'role=') === false) {
+                    $attrs .= ' role="tabpanel"';
+                }
+                if ($secId !== $initialPluginTab && preg_match('/\bhidden\b/i', $attrs) !== 1) {
+                    $attrs .= ' hidden';
+                }
+                return '<section' . $attrs . '>';
+            },
+            $customContent
+        );
+        ?>
+        <?= $preparedCustomContent ?>
+        <section id="plugin-isolation" class="u-pt-16" data-tab-pane="plugin-isolation" role="tabpanel"<?= $initialPluginTab === 'plugin-isolation' ? '' : ' hidden' ?>>
             <?= $isolationHtml ?>
         </section>
     <?php endif; ?>
@@ -366,9 +389,6 @@ $isolationHtml = ob_get_clean();
     </div>
 <?php endif; ?>
 
-<?php if ($pluginTabs !== []): ?>
-    <script src="<?php echo asset('/assets/js/plugin-settings-tabs.js'); ?>" defer></script>
-<?php endif; ?>
 <?php if ($settingsConditions !== []): ?>
     <script src="<?php echo asset('/assets/js/plugin-settings-show-when.js'); ?>" defer></script>
 <?php endif; ?>
