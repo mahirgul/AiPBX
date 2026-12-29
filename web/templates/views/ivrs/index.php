@@ -110,13 +110,15 @@
 
                 <div class="u-grid-2">
                     <div class="form-group">
-                        <label class="form-label"><?php echo t('ivr.field_prompt'); ?></label>
-                        <select name="prompt_file" id="modal_prompt_file" class="form-control" required>
-                            <option value="custom/welcome"><?php echo t('ivr.default_prompt'); ?></option>
-                            <?php foreach ($announcements as $anc): ?>
-                                <option value="<?php echo htmlspecialchars($anc['audio_file']); ?>"><?php echo htmlspecialchars($anc['title']); ?> (<?php echo htmlspecialchars($anc['audio_file']); ?>)</option>
-                            <?php endforeach; ?>
-                        </select>
+                        <label class="form-label" for="modal_prompt_file"><?php echo t('ivr.field_prompt'); ?></label>
+                        <?php echo uiAudioPicker([
+                            'name' => 'prompt_file',
+                            'id' => 'modal_prompt_file',
+                            'announcements' => $announcements ?? [],
+                            'default_option' => ['value' => 'custom/welcome', 'label' => t('ivr.default_prompt')],
+                            'show_audio_path' => true,
+                            'required' => true,
+                        ]); ?>
                     </div>
                     <div class="form-group">
                         <label class="form-label"><?php echo t('ivr.field_timeout_sec'); ?></label>

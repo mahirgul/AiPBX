@@ -143,6 +143,7 @@ $ACTION_FILES = [
     'get_supervisor_agents' => 'queues.php',
     'get_live_calls'        => 'agent_state.php',
     'get_board_stats'       => 'board.php',
+    'set_sla_threshold'     => 'board.php',
     'my_cdrs'               => 'cdrs.php',
     'recent_contacts'       => 'cdrs.php',
     'get_call_note'         => 'notes.php',

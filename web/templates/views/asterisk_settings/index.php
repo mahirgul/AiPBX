@@ -710,6 +710,17 @@ $activeTab = in_array((string) ($active_tab ?? 'pjsip'), $allowedAstTabs, true) 
                     <small class="u-hint"><?php echo t('asterisk_settings.night_window_end_help'); ?></small>
                 </div>
             </div>
+
+            <!-- Call Center SLA Threshold -->
+            <h4 class="u-fs-14 u-fw-700 u-m-24-0-12 u-text-main">
+                <i class="fas fa-bullseye u-primary"></i> <?php echo t('asterisk_settings.sec_call_center'); ?>
+            </h4>
+            <div class="u-grid-2">
+                <div class="form-group">
+                    <label class="form-label" for="cc_sla_threshold_seconds"><?php echo t('cc_board.sla_field_label'); ?> <?php echo uiHint(t('cc_board.sla_field_help')); ?></label>
+                    <input type="number" id="cc_sla_threshold_seconds" name="cc_sla_threshold_seconds" class="form-control" value="<?php echo (int) ($s['cc_sla_threshold_seconds'] ?? 20); ?>" min="5" max="300" required>
+                </div>
+            </div>
         </div>
     </div>
 

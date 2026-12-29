@@ -93,6 +93,53 @@ function resetCcBoardLayoutModal() {
     if (l) l.resetModal();
 }
 
+function openBoardSlaModal() {
+    const input = document.getElementById('board-sla-input');
+    const current = document.getElementById('board-sla-threshold');
+    if (input && current) {
+        const parsed = parseInt(current.textContent || '20', 10);
+        input.value = isFinite(parsed) && parsed >= 5 && parsed <= 300 ? String(parsed) : '20';
+    }
+    UIHelper.openOverlayModal('ccBoardSlaModal');
+    if (input) input.focus();
+}
+
+function closeBoardSlaModal() {
+    UIHelper.closeOverlayModal('ccBoardSlaModal');
+}
+
+function saveBoardSlaThreshold(ev) {
+    if (ev) ev.preventDefault();
+    const input = document.getElementById('board-sla-input');
+    const btn = document.getElementById('board-sla-save-btn');
+    if (!input) return;
+    const val = parseInt(input.value, 10);
+    if (!isFinite(val) || val < 5 || val > 300) {
+        if (window.showFooterToast) window.showFooterToast(__('js.cc.err_sla_range', 5, 300), 'error');
+        return;
+    }
+    if (btn) btn.disabled = true;
+    UIHelper.ccPost('set_sla_threshold', { sla_threshold: String(val) })
+        .then(data => {
+            if (!data || !data.success) {
+                if (window.showFooterToast) window.showFooterToast((data && data.error) || __('js.cc.action_failed'), 'error');
+                return;
+            }
+            const threshEl = document.getElementById('board-sla-threshold');
+            if (threshEl) threshEl.innerText = String(data.sla_threshold);
+            closeBoardSlaModal();
+            if (window.showFooterToast) window.showFooterToast(data.message || '', 'success');
+            if (boardState) boardState.historyAt = 0;
+            loadAllBoardData();
+        })
+        .catch(() => {
+            if (window.showFooterToast) window.showFooterToast(__('js.cc.action_failed'), 'error');
+        })
+        .finally(() => {
+            if (btn) btn.disabled = false;
+        });
+}
+
 function formatBoardSeconds(secs) {
     secs = Math.max(0, parseInt(secs, 10) || 0);
     const m = Math.floor(secs / 60);

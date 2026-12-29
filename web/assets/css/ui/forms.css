@@ -153,3 +153,38 @@ select.form-control optgroup {
     color: var(--text-muted);
     margin-inline-end: 2px;
 }
+
+/* Unified audio announcement picker (uiAudioPicker) */
+.ui-audio-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.ui-audio-picker-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+}
+
+.ui-audio-picker-row > .form-control {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.ui-audio-picker-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    padding-top: 2px;
+}
+
+.ui-audio-picker-random {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.8571rem;
+    cursor: pointer;
+    color: var(--text-muted);
+}

@@ -109,9 +109,12 @@
         <div class="card cc-agent-card u-mb-0 u-p-16-20" data-card-id="kpi_sla" data-card-label="SLA">
             <div class="u-flex-between u-ai-center u-gap-10">
                 <span class="cc-card-ico" data-tip="SLA" data-tip-tap="1" aria-label="SLA"><i class="fas fa-bullseye" aria-hidden="true"></i></span>
-                <div class="u-ws-nowrap" data-tip="SLA" data-tip-tap="1">
+                <div class="u-ws-nowrap u-d-flex u-ai-center u-gap-6" data-tip="SLA" data-tip-tap="1">
                     <span class="cc-board-val-compact u-c-6366f1" id="board-sla-pct"><?php echo htmlspecialchars(formatPct(0)); ?></span>
-                    <span class="u-fs-13 u-fw-600 u-muted">/ <span id="board-sla-threshold">20</span><?php echo t('common.sec_short'); ?></span>
+                    <span class="u-fs-13 u-fw-600 u-muted">/ <span id="board-sla-threshold"><?php echo (int) ($sla_threshold ?? QueueStats::SLA_DEFAULT_SECONDS); ?></span><?php echo t('common.sec_short'); ?></span>
+                    <?php if (!empty($can_edit_sla)): ?>
+                        <button type="button" class="btn btn-icon btn-secondary btn-xs" onclick="openBoardSlaModal()" data-tip="<?php echo h(t('cc_board.sla_edit_tooltip')); ?>" aria-label="<?php echo h(t('cc_board.sla_edit_tooltip')); ?>"><i class="fas fa-edit" aria-hidden="true"></i></button>
+                    <?php endif; ?>
                 </div>
             </div>
         </div>
@@ -247,6 +250,33 @@
         ); ?>
     </div>
 </div>
+
+<?php if (!empty($can_edit_sla)): ?>
+<!-- Board SLA Threshold Modal -->
+<div class="modal-overlay" id="ccBoardSlaModal">
+    <div class="modal-card u-maxw-420">
+        <div class="modal-header">
+            <h3 class="u-title"><i class="fas fa-bullseye u-primary"></i> <?php echo h(t('cc_board.sla_modal_title')); ?></h3>
+            <button type="button" class="btn btn-icon btn-secondary u-btn-pad" onclick="closeBoardSlaModal()" data-tip="<?php echo h(t('common.close')); ?>" aria-label="<?php echo h(t('common.close')); ?>"><i class="fas fa-times" aria-hidden="true"></i></button>
+        </div>
+        <form onsubmit="saveBoardSlaThreshold(event)" autocomplete="off">
+            <div class="modal-body">
+                <div class="form-group u-mb-0">
+                    <label class="form-label" for="board-sla-input"><?php echo h(t('cc_board.sla_field_label')); ?> <?php echo uiHint(t('cc_board.sla_field_help')); ?></label>
+                    <input type="number" id="board-sla-input" name="sla_threshold" class="form-control" min="<?php echo QueueStats::SLA_MIN_SECONDS; ?>" max="<?php echo QueueStats::SLA_MAX_SECONDS; ?>" value="<?php echo (int) ($sla_threshold ?? QueueStats::SLA_DEFAULT_SECONDS); ?>" required>
+                </div>
+            </div>
+            <?php echo uiModalFooter(
+                'closeBoardSlaModal()',
+                false,
+                '',
+                'fa-save',
+                '<button type="submit" class="btn btn-primary" id="board-sla-save-btn"><i class="fas fa-save" aria-hidden="true"></i><span class="btn-label">' . h(t('common.save')) . '</span></button>'
+            ); ?>
+        </form>
+    </div>
+</div>
+<?php endif; ?>
 
 <script>
 // Listen / whisper / barge (api/cc.php spy_call allows only admin/cc_manager).

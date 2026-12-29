@@ -215,6 +215,7 @@ final class ApiV1Controller
 
         if ($sub === 'settings' && $method === 'GET') {
             ApiRequestContext::requireScope('system:read');
+            require_once dirname(__DIR__) . '/services/QueueStats.php';
             $allowedKeys = [
                 'site_title', 'brand_title', 'brand_sub', 'site_logo_type',
                 'site_logo_icon', 'site_logo_image', 'site_logo_image_dark',
@@ -227,6 +228,7 @@ final class ApiV1Controller
                 'pjsip_external_dial_timeout', 'rtp_start', 'rtp_end',
                 'udptl_start', 'udptl_end', 'udptl_checksums',
                 'google_oauth_enabled', 'teams_enabled', 'teams_domain',
+                'cc_sla_threshold_seconds',
             ];
             $placeholders = implode(',', array_fill(0, count($allowedKeys), '?'));
             $rows = DBHelper::fetchAll(
@@ -239,7 +241,35 @@ final class ApiV1Controller
             foreach ($rows as $r) {
                 $settings[$r['setting_key']] = $r['setting_value'];
             }
+            $settings['cc_sla_threshold_seconds'] = (string) QueueStats::slaThreshold();
             ApiResponse::success($settings);
+        }
+
+        if ($sub === 'settings' && in_array($method, ['PATCH', 'PUT'], true)) {
+            ApiRequestContext::requireScope('system:write');
+            require_once dirname(__DIR__) . '/services/QueueStats.php';
+            $body = ApiRequestContext::jsonBody();
+            $updated = [];
+            if (array_key_exists('cc_sla_threshold_seconds', $body)) {
+                $val = filter_var($body['cc_sla_threshold_seconds'], FILTER_VALIDATE_INT);
+                if ($val === false) {
+                    ApiResponse::error(
+                        'VALIDATION_ERROR',
+                        sprintf('cc_sla_threshold_seconds must be an integer between %d and %d.', QueueStats::SLA_MIN_SECONDS, QueueStats::SLA_MAX_SECONDS),
+                        422
+                    );
+                }
+                try {
+                    $saved = QueueStats::saveSlaThreshold((int) $val);
+                } catch (\InvalidArgumentException $e) {
+                    ApiResponse::error('VALIDATION_ERROR', $e->getMessage(), 422);
+                }
+                $updated['cc_sla_threshold_seconds'] = (string) $saved;
+            }
+            if ($updated === []) {
+                ApiResponse::error('VALIDATION_ERROR', 'No supported writable settings provided (supported: cc_sla_threshold_seconds).', 422);
+            }
+            ApiResponse::success($updated);
         }
 
         ApiResponse::error('NOT_FOUND', "Unknown system endpoint: /api/v1/system/{$sub}", 404);

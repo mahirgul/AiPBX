@@ -69,6 +69,38 @@ function ccBoardLiveStats(array $dbQueues, array $parsedQueues, ?array $selected
 /** @param array<string, mixed> $user */
 function ccHandleBoardAction(string $action, PDO $db, array $user, string $user_ext): never
 {
+    if ($action === 'set_sla_threshold') {
+        require_once dirname(__DIR__, 2) . '/src/services/QueueStats.php';
+        if (!userHasRole('admin')) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'error' => t('api.err_no_permission')]);
+            exit;
+        }
+        $raw = $_POST['sla_threshold'] ?? $_POST['cc_sla_threshold_seconds'] ?? null;
+        $val = filter_var($raw, FILTER_VALIDATE_INT);
+        if ($val === false) {
+            http_response_code(422);
+            echo json_encode([
+                'success' => false,
+                'error' => sprintf(t('cc_board.err_sla_range'), QueueStats::SLA_MIN_SECONDS, QueueStats::SLA_MAX_SECONDS),
+            ]);
+            exit;
+        }
+        try {
+            $saved = QueueStats::saveSlaThreshold((int) $val);
+        } catch (\InvalidArgumentException $e) {
+            http_response_code(422);
+            echo json_encode(['success' => false, 'error' => $e->getMessage()]);
+            exit;
+        }
+        echo json_encode([
+            'success' => true,
+            'sla_threshold' => $saved,
+            'message' => sprintf(t('cc_board.sla_saved'), $saved),
+        ]);
+        exit;
+    }
+
     if ($action !== 'get_board_stats') {
         http_response_code(400);
         echo json_encode(['success' => false, 'error' => t('api.err_invalid_action')]);
@@ -123,9 +155,8 @@ function ccBoardHistory(PDO $db, ?array $selected_queues, string $range): array
             $since = date('Y-m-d 00:00:00');
     }
 
-    // SLA threshold (seconds) — configurable in the panel, 20 s when undefined
-    $sla_threshold = (int) getSystemSetting('cc_sla_threshold_seconds', 20);
-    if ($sla_threshold <= 0) $sla_threshold = 20;
+    // SLA threshold (seconds) — stored in sys_settings.cc_sla_threshold_seconds (5–300 s, default 20 s)
+    $sla_threshold = QueueStats::slaThreshold();
 
     $sinceTs = (int) strtotime($since);
     $nowTs = time();

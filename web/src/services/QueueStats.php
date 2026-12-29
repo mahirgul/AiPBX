@@ -20,8 +20,65 @@ require_once __DIR__ . '/../core/QueueCallHelpers.php';
 final class QueueStats
 {
     public const SHORT_ABANDON = 5;
+    public const SLA_MIN_SECONDS = 5;
+    public const SLA_MAX_SECONDS = 300;
+    public const SLA_DEFAULT_SECONDS = 20;
     /** Upper bounds (seconds) of the wait-time buckets; the last one is open. */
     public const WAIT_BUCKETS = [10, 20, 30, 60, 120, 300];
+
+    /**
+     * Normalize an SLA threshold (seconds) into the valid 5–300 s range.
+     * Non-positive values fall back to SLA_DEFAULT_SECONDS (20 s).
+     */
+    public static function clampSlaThreshold(int $seconds): int
+    {
+        if ($seconds <= 0) {
+            return self::SLA_DEFAULT_SECONDS;
+        }
+        return max(self::SLA_MIN_SECONDS, min(self::SLA_MAX_SECONDS, $seconds));
+    }
+
+    /**
+     * Effective system-wide call center SLA threshold in seconds
+     * (`sys_settings.cc_sla_threshold_seconds`, default 20 s).
+     */
+    public static function slaThreshold(): int
+    {
+        $raw = function_exists('getSystemSetting')
+            ? getSystemSetting('cc_sla_threshold_seconds', (string) self::SLA_DEFAULT_SECONDS)
+            : self::SLA_DEFAULT_SECONDS;
+        return self::clampSlaThreshold((int) $raw);
+    }
+
+    /**
+     * Validate and persist the system-wide call center SLA threshold (5–300 s).
+     *
+     * @throws \InvalidArgumentException when out of range
+     */
+    public static function saveSlaThreshold(int $seconds): int
+    {
+        if ($seconds < self::SLA_MIN_SECONDS || $seconds > self::SLA_MAX_SECONDS) {
+            throw new \InvalidArgumentException(
+                sprintf(
+                    function_exists('t') ? t('cc_board.err_sla_range') : 'SLA threshold must be between %d and %d seconds.',
+                    self::SLA_MIN_SECONDS,
+                    self::SLA_MAX_SECONDS
+                )
+            );
+        }
+        setSystemSetting('cc_sla_threshold_seconds', (string) $seconds);
+        if (function_exists('writeAuditLog')) {
+            writeAuditLog(
+                'cc_board',
+                'system_setting',
+                'cc_sla_threshold_seconds',
+                "Call center SLA threshold updated to {$seconds}s",
+                'update',
+                $_SESSION['user_id'] ?? null
+            );
+        }
+        return $seconds;
+    }
 
     public static function agentExt(string $agent): string
     {

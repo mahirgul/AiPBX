@@ -103,13 +103,14 @@
                     </div>
 
                     <div class="form-group">
-                        <label class="form-label"><?php echo t('end_call.field_announcement'); ?></label>
-                        <select name="announcement_id" id="modal_announcement_id" class="form-control">
-                            <option value=""><?php echo t('end_call.no_announcement_option'); ?></option>
-                            <?php foreach ($announcements as $anc): ?>
-                                <option value="<?php echo $anc['id']; ?>"><?php echo htmlspecialchars($anc['title']); ?></option>
-                            <?php endforeach; ?>
-                        </select>
+                        <label class="form-label" for="modal_announcement_id"><?php echo t('end_call.field_announcement'); ?></label>
+                        <?php echo uiAudioPicker([
+                            'name' => 'announcement_id',
+                            'id' => 'modal_announcement_id',
+                            'announcements' => $announcements ?? [],
+                            'value_field' => 'id',
+                            'empty_option' => t('end_call.no_announcement_option'),
+                        ]); ?>
                     </div>
                 </div>
 

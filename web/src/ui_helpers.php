@@ -457,3 +457,104 @@ function uiTableEmptyRow($colspan = 1, $message = null, $icon = 'fa-inbox') {
                '</div>' .
            '</td></tr>';
 }
+
+/**
+ * Unified audio announcement picker (single or multi-select) with inline audio preview
+ * and an optional quick link to /sounds to upload or manage announcements.
+ *
+ * @param array<string, mixed> $config
+ */
+function uiAudioPicker(array $config): string {
+    $name = (string) ($config['name'] ?? '');
+    $id = (string) ($config['id'] ?? '');
+    $mode = (($config['mode'] ?? 'single') === 'multiple') ? 'multiple' : 'single';
+    $valueField = (string) ($config['value_field'] ?? 'audio_file');
+    $announcements = is_array($config['announcements'] ?? null) ? $config['announcements'] : [];
+    $selectedRaw = $config['selected'] ?? ($mode === 'multiple' ? [] : '');
+    if (is_array($selectedRaw)) {
+        $selectedList = array_map('strval', $selectedRaw);
+    } elseif ((string) $selectedRaw !== '') {
+        $selectedList = [(string) $selectedRaw];
+    } else {
+        $selectedList = [];
+    }
+    $selectClass = trim('form-control ' . (string) ($config['select_class'] ?? ''));
+    $requiredAttr = !empty($config['required']) ? ' required' : '';
+    $onchangeAttr = !empty($config['onchange']) ? ' onchange="' . h((string) $config['onchange']) . '"' : '';
+    $multipleAttr = $mode === 'multiple'
+        ? ' multiple size="' . max(2, min(10, (int) ($config['size'] ?? 4))) . '"'
+        : '';
+
+    $optionsHtml = '';
+    if ($mode === 'single' && isset($config['empty_option'])) {
+        $emptyVal = (string) ($config['empty_value'] ?? '');
+        $isSel = in_array($emptyVal, $selectedList, true) ? ' selected' : '';
+        $optionsHtml .= '<option value="' . h($emptyVal) . '" data-audio-file=""' . $isSel . '>'
+            . h((string) $config['empty_option']) . '</option>';
+    }
+    if ($mode === 'single' && is_array($config['default_option'] ?? null)) {
+        $defVal = (string) ($config['default_option']['value'] ?? '');
+        $defLbl = (string) ($config['default_option']['label'] ?? $defVal);
+        $defAudio = (string) preg_replace('/\.wav$/i', '', str_replace('custom/', '', $defVal));
+        $isSel = in_array($defVal, $selectedList, true) ? ' selected' : '';
+        $optionsHtml .= '<option value="' . h($defVal) . '" data-audio-file="' . h($defAudio) . '"' . $isSel . '>'
+            . h($defLbl) . '</option>';
+    }
+    $showPath = !empty($config['show_audio_path']);
+    foreach ($announcements as $anc) {
+        $audioFile = (string) ($anc['audio_file'] ?? '');
+        $cleanAudio = (string) preg_replace('/\.wav$/i', '', str_replace('custom/', '', $audioFile));
+        $optVal = match ($valueField) {
+            'id' => (string) ($anc['id'] ?? ''),
+            'basename' => $cleanAudio,
+            default => $audioFile,
+        };
+        $optLabel = (string) ($anc['title'] ?? $audioFile);
+        if ($showPath && $audioFile !== '') {
+            $optLabel .= ' (' . $audioFile . ')';
+        }
+        $isSel = in_array($optVal, $selectedList, true) ? ' selected' : '';
+        $optionsHtml .= '<option value="' . h($optVal) . '" data-audio-file="' . h($cleanAudio) . '"' . $isSel . '>'
+            . h($optLabel) . '</option>';
+    }
+
+    $previewTip = h(t('sounds.listen_tooltip'));
+    $manageTip = h(t('sounds.manage_sounds_tooltip'));
+    $showManage = ($config['show_manage_link'] ?? true)
+        && function_exists('hasModulePermission')
+        && hasModulePermission('sounds', 'view');
+
+    $actionsHtml = '<div class="ui-audio-picker-actions">'
+        . '<button type="button" class="btn btn-icon btn-secondary btn-sm" onclick="UIHelper.toggleAudioPickerPreview(' . jsArg($id) . ', this)" data-tip="' . $previewTip . '" aria-label="' . $previewTip . '">'
+        . '<i class="fas fa-play" aria-hidden="true"></i>'
+        . '</button>';
+    if ($showManage) {
+        $actionsHtml .= '<a href="/sounds" class="btn btn-icon btn-secondary btn-sm" data-tip="' . $manageTip . '" aria-label="' . $manageTip . '">'
+            . '<i class="fas fa-folder-open" aria-hidden="true"></i>'
+            . '</a>';
+    }
+    $actionsHtml .= '</div>';
+
+    $randomHtml = '';
+    if ($mode === 'multiple' && !empty($config['random_name'])) {
+        $rndName = h((string) $config['random_name']);
+        $rndIdAttr = !empty($config['random_id']) ? ' id="' . h((string) $config['random_id']) . '"' : '';
+        $rndChecked = !empty($config['random_checked']) ? ' checked' : '';
+        $rndLabel = h((string) ($config['random_label'] ?? ''));
+        $randomHtml = '<label class="ui-audio-picker-random">'
+            . '<input type="hidden" name="' . $rndName . '" value="0">'
+            . '<input type="checkbox" name="' . $rndName . '"' . $rndIdAttr . ' value="1" class="u-accent"' . $rndChecked . '>'
+            . '<span>' . $rndLabel . '</span>'
+            . '</label>';
+    }
+
+    return '<div class="ui-audio-picker" data-audio-picker>'
+        . '<div class="ui-audio-picker-row">'
+        . '<select name="' . h($name) . '" id="' . h($id) . '" class="' . h($selectClass) . '"' . $multipleAttr . $requiredAttr . $onchangeAttr . '>'
+        . $optionsHtml
+        . '</select>'
+        . $actionsHtml
+        . '</div>'
+        . $randomHtml
+        . '</div>';
+}

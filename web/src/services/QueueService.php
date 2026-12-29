@@ -1,12 +1,15 @@
 <?php
 require_once __DIR__ . '/../internal_numbers.php';
 require_once __DIR__ . '/../queue_helper.php';
+require_once __DIR__ . '/AudioSelectionHelper.php';
 require_once dirname(__DIR__, 2) . '/modules/destinations/DestinationRegistry.php';
 /**
  * Call Center Queue Service
  */
 
 class QueueService {
+    /** Canonical timeout fallback actions supported by both QueueService and DialplanDestinationBuilder. */
+    public const FALLBACK_ACTIONS = ['hangup', 'announcement', 'forward'];
     /**
      * Merge a partial edit from the API or Assistant into the queue form shape.
      * Use the stored ID even when the edit supplies a different form ID.
@@ -35,6 +38,12 @@ class QueueService {
         if (array_key_exists('record_mode', $changes)) {
             unset($data['record_enabled']);
         }
+        if (!array_key_exists('fallback_announcements', $changes) && !array_key_exists('fallback_announcements_json', $changes)) {
+            $data['fallback_announcements'] = AudioSelectionHelper::decodeList($queue['fallback_announcements_json'] ?? null);
+        }
+        if (!array_key_exists('fallback_random', $changes) && array_key_exists('fallback_random', $queue)) {
+            $data['fallback_random'] = (int) $queue['fallback_random'];
+        }
         return $data;
     }
 
@@ -61,27 +70,12 @@ class QueueService {
             // 0 = no periodic announcement; otherwise 15–600 s.
             $periodic_frequency = intval($data['periodic_frequency'] ?? 45);
             $periodic_frequency = $periodic_frequency <= 0 ? 0 : max(15, min(600, $periodic_frequency));
-            // Only an announcement that exists may be played ('' = none / built-in).
-            $join_announce = trim((string) ($data['join_announce'] ?? ''));
-            if ($join_announce !== '' && !DBHelper::fetchColumn('SELECT 1 FROM pbx_announcements WHERE audio_file = ?', [$join_announce])) {
-                $join_announce = '';
-            }
+            // Only announcements that exist in Sounds (pbx_announcements) may be played.
+            $join_announce = AudioSelectionHelper::validateSingle($data['join_announce'] ?? '', false);
             // Played to the agent who answers (Dial U() gosub via _AIPBX_AGENT_ANNOUNCE), never to the caller.
-            $agent_announce = is_string($data['agent_announce'] ?? null) ? trim($data['agent_announce']) : '';
-            if ($agent_announce !== '' && !DBHelper::fetchColumn('SELECT 1 FROM pbx_announcements WHERE audio_file = ?', [$agent_announce])) {
-                $agent_announce = '';
-            }
+            $agent_announce = AudioSelectionHelper::validateSingle($data['agent_announce'] ?? '', false);
             // Several periodic announcements, played in turn (or at random); only ones that exist.
-            $periodic_list = [];
-            foreach ((array) ($data['periodic_announce'] ?? []) as $pa) {
-                foreach (explode(',', (string) $pa) as $one) {
-                    $one = trim($one);
-                    if ($one !== '' && !in_array($one, $periodic_list, true) && count($periodic_list) < 10
-                        && DBHelper::fetchColumn('SELECT 1 FROM pbx_announcements WHERE audio_file = ?', [$one])) {
-                        $periodic_list[] = $one;
-                    }
-                }
-            }
+            $periodic_list = AudioSelectionHelper::validateMultiple($data['periodic_announce'] ?? [], 10, false);
             $periodic_announce = implode(',', $periodic_list);
             $joinempty = trim($data['joinempty'] ?? 'yes');
             if (!in_array($joinempty, ['yes', 'no', 'strict', 'loose', 'penalty,paused,invalid,unavailable,inuse,ringing'], true)) {
@@ -94,11 +88,27 @@ class QueueService {
             $ringinuse = ($data['ringinuse'] ?? 'no') === 'yes' ? 'yes' : 'no';
             $max_wait_seconds = max(1, intval($data['max_wait_seconds'] ?? 300) ?: 300);
             $default_priority = max(0, min(100, intval($data['default_priority'] ?? 0)));
-            $fallback_action = trim($data['fallback_action'] ?? 'hangup');
-            if (!in_array($fallback_action, ['hangup', 'forward', 'voicemail', 'announcement', 'ivr', 'queue'], true)) {
+            $raw_fallback_action = trim((string) ($data['fallback_action'] ?? 'hangup'));
+            $is_legacy_closed_msg = ($raw_fallback_action === 'closed_msg');
+            $fallback_action = $is_legacy_closed_msg ? 'announcement' : $raw_fallback_action;
+            if (!in_array($fallback_action, self::FALLBACK_ACTIONS, true)) {
                 $fallback_action = 'hangup';
             }
-            $fallback_target = preg_replace('/[^0-9]/', '', trim($data['fallback_target'] ?? '')) ?: null;
+            $fallback_target = preg_replace('/[^0-9]/', '', trim((string) ($data['fallback_target'] ?? ''))) ?: null;
+            $raw_fallback_announcements = $data['fallback_announcements'] ?? ($data['fallback_announcements_json'] ?? []);
+            $fallback_announcements = AudioSelectionHelper::validateMultiple($raw_fallback_announcements, 10, true);
+            if ($is_legacy_closed_msg && $fallback_announcements === []) {
+                $legacyClosed = AudioSelectionHelper::validateSingle('custom/closed', true);
+                if ($legacyClosed !== '') {
+                    $fallback_announcements = [$legacyClosed];
+                }
+            }
+            $fallback_announcements_json = ($fallback_action === 'announcement')
+                ? AudioSelectionHelper::encodeList($fallback_announcements)
+                : null;
+            $fallback_random = ($fallback_action === 'announcement')
+                ? PBXHelper::boolFlag($data, 'fallback_random', 0)
+                : 0;
             // One list on the form: off, from the agent's answer, from entering the queue.
             $record_mode = (string) ($data['record_mode'] ?? 'answer');
             $record_enabled = in_array($record_mode, ['answer', 'enter'], true)
@@ -112,10 +122,7 @@ class QueueService {
             $is_active = PBXHelper::boolFlag($data, 'is_active', 1);
             $callback_enabled = PBXHelper::boolFlag($data, 'callback_enabled', 0);
             $callback_auto_enabled = $callback_enabled && PBXHelper::boolFlag($data, 'callback_auto_enabled', 0) ? 1 : 0;
-            $callback_announce = trim((string) ($data['callback_announce'] ?? ''));
-            if ($callback_announce !== '' && !DBHelper::fetchColumn('SELECT 1 FROM pbx_announcements WHERE audio_file = ? AND is_active = 1', [$callback_announce])) {
-                $callback_announce = '';
-            }
+            $callback_announce = AudioSelectionHelper::validateSingle($data['callback_announce'] ?? '', true);
             if ($callback_enabled && ($periodic_announce === '' || $periodic_frequency <= 0)) {
                 throw new \Exception(t('queues.callback_needs_announcement'));
             }
@@ -134,6 +141,9 @@ class QueueService {
 
             if ($fallback_action === 'forward' && empty($fallback_target)) {
                 throw new \Exception(t('srv_queue.err_timeout_ext'));
+            }
+            if ($fallback_action === 'announcement' && $fallback_announcements === []) {
+                throw new \Exception(t('srv_queue.err_timeout_announcement'));
             }
             // A class that does not exist left the caller in silence (Asterisk only warns).
             if ($musicclass !== 'default' && !DBHelper::fetchColumn('SELECT 1 FROM pbx_moh_classes WHERE name = ? AND is_active = 1', [$musicclass])) {
@@ -214,6 +224,8 @@ class QueueService {
                 'default_priority' => $default_priority,
                 'fallback_action' => $fallback_action,
                 'fallback_target' => $fallback_target,
+                'fallback_announcements_json' => $fallback_announcements_json,
+                'fallback_random' => $fallback_random,
                 'record_enabled' => $record_enabled,
                 'record_format' => $record_format,
                 'record_mode' => $record_mode,
@@ -401,10 +413,7 @@ class QueueService {
         }
         if (array_key_exists('survey_enabled', $data)) {
             $on = PBXHelper::boolFlag($data, 'survey_enabled', 0);
-            $file = trim((string) ($data['survey_announce'] ?? ''));
-            if ($file !== '' && !DBHelper::fetchColumn('SELECT 1 FROM pbx_announcements WHERE audio_file = ?', [$file])) {
-                $file = '';
-            }
+            $file = AudioSelectionHelper::validateSingle($data['survey_announce'] ?? '', false);
             if ($on && $file === '') {
                 throw new \Exception(t('queues.survey_needs_announcement'));
             }

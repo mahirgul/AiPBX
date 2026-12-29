@@ -39,10 +39,13 @@ class CcBoardController extends BaseController
             return;
         }
 
+        require_once __DIR__ . '/../services/QueueStats.php';
         static::renderPage('cc_board/index', [
             'my_queues' => $my_queues,
             // The same rule as api/cc.php spy_call
             'can_spy' => array_intersect(userRoles(), ['admin', 'cc_manager']) !== [],
+            'sla_threshold' => QueueStats::slaThreshold(),
+            'can_edit_sla' => userHasRole('admin'),
         ], $page);
     }
 }

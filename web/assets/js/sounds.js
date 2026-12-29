@@ -182,18 +182,15 @@ function closeMohUploadModal() {
 }
 
 /**
- * WaveSurfer 7 Audio Player & Modal Visualizer
+ * WaveSurfer 7 Audio Player & Modal Visualizer (shared by Announcements & MOH tracks)
  */
-function playAnnouncement(soundFile, title) {
-    const cleanName = soundFile.replace('custom/', '').replace('.wav', '');
-    const audioUrl = '/api/sound_play.php?file=' + encodeURIComponent(cleanName);
-
-    document.getElementById('playerModalTitle').innerText = title || cleanName;
-    document.getElementById('playerModalFile').innerText = 'custom/' + cleanName + '.wav';
+function openWaveSurferPlayer(audioUrl, downloadUrl, title, subtitle) {
+    document.getElementById('playerModalTitle').innerText = title || '';
+    document.getElementById('playerModalFile').innerText = subtitle || '';
 
     const dlBtn = document.getElementById('waveDownloadBtn');
     if (dlBtn) {
-        dlBtn.href = '/api/sound_play.php?file=' + encodeURIComponent(cleanName) + '&download=1';
+        dlBtn.href = downloadUrl || '#';
     }
 
     const modal = document.getElementById('audioPlayerModal');
@@ -212,7 +209,7 @@ function playAnnouncement(soundFile, title) {
         wavesurfer = null;
     }
 
-    currentPlayingFile = cleanName;
+    currentPlayingFile = subtitle || title || '';
 
     // Detect theme primary colors dynamically
     const primaryColor = getComputedStyle(document.documentElement).getPropertyValue('--primary').trim() || '#4f46e5';
@@ -272,6 +269,137 @@ function playAnnouncement(soundFile, title) {
     }
 }
 
+function playAnnouncement(soundFile, title) {
+    const cleanName = soundFile.replace('custom/', '').replace('.wav', '');
+    const audioUrl = '/api/sound_play.php?file=' + encodeURIComponent(cleanName);
+    const downloadUrl = '/api/sound_play.php?file=' + encodeURIComponent(cleanName) + '&download=1';
+    openWaveSurferPlayer(audioUrl, downloadUrl, title || cleanName, 'custom/' + cleanName + '.wav');
+}
+
+function playMohTrack(playUrl, downloadUrl, fileName, className) {
+    openWaveSurferPlayer(playUrl, downloadUrl, fileName, (className || 'default') + '/' + fileName);
+}
+
+var currentMohTracksClass = '';
+
+function formatMohSize(bytes) {
+    const n = Number(bytes || 0);
+    if (!isFinite(n) || n <= 0) return '0 B';
+    if (n < 1024) return n + ' B';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+    return (n / (1024 * 1024)).toFixed(2) + ' MB';
+}
+
+function updateMohClassCountBadge(className, count) {
+    document.querySelectorAll('[data-moh-count-text]').forEach(el => {
+        if (el.getAttribute('data-moh-count-text') === className) {
+            el.textContent = String(count) + ' ' + (window.SOUNDS_MOH_TRACK_SUFFIX || '');
+        }
+    });
+    document.querySelectorAll('[data-moh-count-btn]').forEach(btn => {
+        if (btn.getAttribute('data-moh-count-btn') !== className) return;
+        btn.classList.toggle('btn-secondary', count > 0);
+        btn.classList.toggle('btn-outline-warning', count <= 0);
+        const ico = btn.querySelector('i');
+        if (ico) ico.className = 'fas ' + (count > 0 ? 'fa-music' : 'fa-exclamation-triangle');
+    });
+}
+
+function renderMohTracksTable(className, tracks) {
+    const tbody = document.getElementById('mohTracksTbody');
+    if (!tbody) return;
+    if (!Array.isArray(tracks) || tracks.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="4"><div class="empty-table-box"><i class="fas fa-music"></i><span>' + escapeHtml(__('js.sounds.moh_tracks_empty')) + '</span></div></td></tr>';
+        return;
+    }
+    const canDelete = Boolean(window.SOUNDS_MOH_CAN_DELETE);
+    let html = '';
+    tracks.forEach(tr => {
+        const name = String(tr.name || '');
+        const dur = (tr.duration !== null && tr.duration !== undefined && isFinite(Number(tr.duration)))
+            ? formatTime(Number(tr.duration))
+            : '—';
+        const playBtn = tr.playable
+            ? `<button type="button" class="btn btn-icon btn-secondary btn-sm" onclick="playMohTrack('${escapeJsAttr(tr.play_url)}', '${escapeJsAttr(tr.download_url)}', '${escapeJsAttr(name)}', '${escapeJsAttr(className)}')" data-tip="${escapeHtml(__('js.sounds.moh_play_tip'))}" aria-label="${escapeHtml(__('js.sounds.moh_play_tip'))}"><i class="fas fa-play" aria-hidden="true"></i></button>`
+            : `<button type="button" class="btn btn-icon btn-secondary btn-sm" disabled data-tip="${escapeHtml(__('js.sounds.moh_preview_unsupported'))}" aria-label="${escapeHtml(__('js.sounds.moh_preview_unsupported'))}"><i class="fas fa-play" aria-hidden="true"></i></button>`;
+        const dlBtn = `<a href="${escapeHtml(tr.download_url)}" class="btn btn-icon btn-secondary btn-sm" data-tip="${escapeHtml(__('js.sounds.moh_download_tip'))}" aria-label="${escapeHtml(__('js.sounds.moh_download_tip'))}"><i class="fas fa-download" aria-hidden="true"></i></a>`;
+        const delBtn = canDelete
+            ? `<button type="button" class="btn btn-icon btn-danger btn-sm" onclick="deleteMohTrack('${escapeJsAttr(className)}', '${escapeJsAttr(name)}')" data-tip="${escapeHtml(__('js.sounds.moh_delete_tip'))}" aria-label="${escapeHtml(__('js.sounds.moh_delete_tip'))}"><i class="fas fa-trash-alt" aria-hidden="true"></i></button>`
+            : '';
+        html += `<tr>
+            <td class="u-fw-600"><i class="fas fa-file-audio u-primary u-mr-6" aria-hidden="true"></i> <code>${escapeHtml(name)}</code></td>
+            <td class="col-hide-mobile u-fs-12 u-muted">${escapeHtml(formatMohSize(tr.size))}</td>
+            <td class="col-hide-mobile u-fs-12 u-mono u-muted">${escapeHtml(dur)}</td>
+            <td class="u-text-right u-nowrap"><div class="table-actions-cell">${playBtn}${dlBtn}${delBtn}</div></td>
+        </tr>`;
+    });
+    tbody.innerHTML = html;
+}
+
+function openMohTracksModal(className) {
+    currentMohTracksClass = String(className || 'default');
+    const titleEl = document.getElementById('mohTracksModalTitle');
+    if (titleEl) {
+        titleEl.textContent = __('js.sounds.moh_tracks_title', currentMohTracksClass);
+    }
+    const tbody = document.getElementById('mohTracksTbody');
+    if (tbody) {
+        tbody.innerHTML = '<tr><td colspan="4" class="u-ta-center u-muted u-p-14"><i class="fas fa-spinner fa-spin u-mr-6"></i> ' + escapeHtml(__('js.common.loading')) + '</td></tr>';
+    }
+    UIHelper.openOverlayModal('mohTracksModal');
+    fetch('/api/moh_tracks.php?class=' + encodeURIComponent(currentMohTracksClass), { cache: 'no-store' })
+        .then(r => r.json())
+        .then(data => {
+            if (!data || !data.success) {
+                throw new Error((data && data.error) || __('js.sounds.moh_load_failed'));
+            }
+            renderMohTracksTable(currentMohTracksClass, data.tracks || []);
+            updateMohClassCountBadge(currentMohTracksClass, Number(data.count || 0));
+        })
+        .catch(err => {
+            if (tbody) {
+                tbody.innerHTML = '<tr><td colspan="4" class="u-ta-center u-danger u-p-14">' + escapeHtml(err.message || __('js.sounds.moh_load_failed')) + '</td></tr>';
+            }
+        });
+}
+
+function closeMohTracksModal() {
+    UIHelper.closeOverlayModal('mohTracksModal');
+}
+
+function openMohUploadFromTracksModal() {
+    const cls = currentMohTracksClass || 'default';
+    closeMohTracksModal();
+    openMohUploadModal(cls);
+}
+
+function deleteMohTrack(className, fileName) {
+    if (!confirm(__('js.sounds.moh_delete_confirm', fileName))) return;
+    const body = new URLSearchParams({
+        action: 'delete',
+        csrf_token: window.CSRF_TOKEN || '',
+        moh_class: className,
+        file: fileName
+    });
+    fetch('/api/moh_tracks.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: body.toString()
+    })
+        .then(r => r.json())
+        .then(data => {
+            if (!data || !data.success) {
+                throw new Error((data && data.error) || __('js.sounds.moh_delete_failed'));
+            }
+            renderMohTracksTable(className, data.tracks || []);
+            updateMohClassCountBadge(className, Number(data.count || 0));
+            if (window.showFooterToast) window.showFooterToast(data.message || '', 'success');
+        })
+        .catch(err => {
+            if (window.showFooterToast) window.showFooterToast(err.message || __('js.sounds.moh_delete_failed'), 'error');
+        });
+}
+
 function toggleWavePlay() {
     if (!wavesurfer) return;
     wavesurfer.playPause();
@@ -281,11 +409,11 @@ function updateWavePlayButton(isPlaying) {
     const btn = document.getElementById('wavePlayBtn');
     if (!btn) return;
     if (isPlaying) {
-        btn.innerHTML = '<i class="fas fa-pause"></i> Durdur';
+        btn.innerHTML = '<i class="fas fa-pause"></i> ' + escapeHtml(__('js.sounds.pause'));
         btn.classList.add('btn-warning');
         btn.classList.remove('btn-primary');
     } else {
-        btn.innerHTML = '<i class="fas fa-play"></i> Oynat';
+        btn.innerHTML = '<i class="fas fa-play"></i> ' + escapeHtml(__('js.sounds.play'));
         btn.classList.add('btn-primary');
         btn.classList.remove('btn-warning');
     }

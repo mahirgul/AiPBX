@@ -71,6 +71,9 @@ function openCreateQueueModal() {
     if (maxWaitEl) maxWaitEl.value = 300;
     if (fbActionEl) fbActionEl.value = 'hangup';
     if (fbTargetEl) fbTargetEl.value = '';
+    queueSetFallbackAnnouncements([]);
+    const fbRandEl = document.getElementById('modal_fallback_random');
+    if (fbRandEl) fbRandEl.checked = false;
     if (recModeEl) recModeEl.value = 'answer';
     toggleQueueFallbackTarget();
     const actCb = document.getElementById('modal_is_active');
@@ -147,8 +150,17 @@ function openEditQueueModal(item) {
     if (ringEl) ringEl.value = item.ringinuse || 'no';
     if (supEl) supEl.value = item.supervisor_extension || '';
     if (maxWaitEl) maxWaitEl.value = (item.max_wait_seconds !== undefined && item.max_wait_seconds !== null) ? item.max_wait_seconds : 300;
-    if (fbActionEl) fbActionEl.value = item.fallback_action || 'hangup';
+    const normFbAction = item.fallback_action === 'closed_msg' ? 'announcement' : (item.fallback_action || 'hangup');
+    if (fbActionEl) fbActionEl.value = normFbAction;
     if (fbTargetEl) fbTargetEl.value = item.fallback_target || '';
+    let fbList = [];
+    try {
+        const parsedFb = JSON.parse(item.fallback_announcements_json || '[]');
+        if (Array.isArray(parsedFb)) fbList = parsedFb.map(String);
+    } catch (e) { fbList = []; }
+    queueSetFallbackAnnouncements(fbList);
+    const fbRandEl = document.getElementById('modal_fallback_random');
+    if (fbRandEl) fbRandEl.checked = parseInt(item.fallback_random || 0, 10) === 1;
     if (recModeEl) recModeEl.value = (item.record_enabled !== undefined && item.record_enabled !== null && parseInt(item.record_enabled) !== 1) ? 'off' : (item.record_mode === 'enter' ? 'enter' : 'answer');
     const preAiEl = document.getElementById('modal_pre_queue_ai_app_id');
     if (preAiEl) preAiEl.value = (item.pre_queue_ai_app_id && parseInt(item.pre_queue_ai_app_id) > 0) ? String(item.pre_queue_ai_app_id) : '0';
@@ -190,11 +202,19 @@ function openEditQueueModal(item) {
     UIHelper.openOverlayModal('queueModal');
 }
 
+function queueSetFallbackAnnouncements(list) {
+    const picked = Array.isArray(list) ? list.map(String) : [];
+    const sel = document.getElementById('modal_fallback_announcements');
+    if (sel) Array.from(sel.options).forEach(o => { o.selected = picked.includes(o.value); });
+}
+
 function toggleQueueFallbackTarget() {
     const actionEl = document.getElementById('modal_fallback_action');
-    const group = document.getElementById('modal_fallback_target_group');
-    if (!actionEl || !group) return;
-    group.style.display = (actionEl.value === 'forward') ? 'block' : 'none';
+    const targetGroup = document.getElementById('modal_fallback_target_group');
+    const annGroup = document.getElementById('modal_fallback_announcements_group');
+    if (!actionEl) return;
+    if (targetGroup) targetGroup.style.display = (actionEl.value === 'forward') ? 'block' : 'none';
+    if (annGroup) annGroup.style.display = (actionEl.value === 'announcement') ? 'block' : 'none';
 }
 
 function closeQueueModal() {

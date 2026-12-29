@@ -330,11 +330,80 @@ const UIHelper = {
     },
 
     closeOverlayModal(modalId) {
+        this.stopAudioPickerPreview();
         const modal = typeof modalId === 'string' ? document.getElementById(modalId) : modalId;
         if (modal) {
             modal.style.display = 'none';
             modal.classList.remove('active');
         }
+    },
+
+    _audioPickerAudio: null,
+    _audioPickerBtn: null,
+    _audioPickerSelectId: null,
+    _audioPickerQueue: [],
+
+    stopAudioPickerPreview() {
+        if (this._audioPickerAudio) {
+            try {
+                this._audioPickerAudio.pause();
+                this._audioPickerAudio.currentTime = 0;
+            } catch (e) {}
+            this._audioPickerAudio = null;
+        }
+        if (this._audioPickerBtn) {
+            const icon = this._audioPickerBtn.querySelector('i');
+            if (icon) icon.className = 'fas fa-play';
+            this._audioPickerBtn.classList.remove('btn-primary');
+            this._audioPickerBtn.classList.add('btn-secondary');
+        }
+        this._audioPickerBtn = null;
+        this._audioPickerSelectId = null;
+        this._audioPickerQueue = [];
+    },
+
+    toggleAudioPickerPreview(selectId, btn) {
+        if (this._audioPickerAudio && this._audioPickerSelectId === selectId) {
+            this.stopAudioPickerPreview();
+            return;
+        }
+        this.stopAudioPickerPreview();
+        const sel = document.getElementById(selectId);
+        if (!sel) return;
+        const files = Array.from(sel.selectedOptions || [])
+            .map(o => String(o.getAttribute('data-audio-file') || '').trim())
+            .filter(Boolean);
+        if (!files.length) {
+            if (window.showFooterToast) {
+                window.showFooterToast(__('js.sounds.picker_select_first'), 'warning');
+            }
+            return;
+        }
+        this._audioPickerBtn = btn || null;
+        this._audioPickerSelectId = selectId;
+        this._audioPickerQueue = files.slice();
+        if (this._audioPickerBtn) {
+            const icon = this._audioPickerBtn.querySelector('i');
+            if (icon) icon.className = 'fas fa-stop';
+            this._audioPickerBtn.classList.remove('btn-secondary');
+            this._audioPickerBtn.classList.add('btn-primary');
+        }
+        const playNext = () => {
+            if (!this._audioPickerQueue.length || this._audioPickerSelectId !== selectId) {
+                this.stopAudioPickerPreview();
+                return;
+            }
+            const nextFile = this._audioPickerQueue.shift();
+            const audio = new Audio('/api/sound_play.php?file=' + encodeURIComponent(nextFile));
+            this._audioPickerAudio = audio;
+            audio.addEventListener('ended', playNext);
+            audio.addEventListener('error', () => this.stopAudioPickerPreview());
+            const p = audio.play();
+            if (p && typeof p.catch === 'function') {
+                p.catch(() => this.stopAudioPickerPreview());
+            }
+        };
+        playNext();
     }
 };
 
@@ -1408,6 +1477,9 @@ document.addEventListener('invalid', function(e) {
         applySystemUiPolish(document);
     }
     document.addEventListener('spa:pageLoaded', () => {
+        if (window.UIHelper && typeof window.UIHelper.stopAudioPickerPreview === 'function') {
+            window.UIHelper.stopAudioPickerPreview();
+        }
         hideTooltip();
         applySystemUiPolish(document);
         if (window._pendingTabRestore && window._pendingTabRestore.path === window.location.pathname) {

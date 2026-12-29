@@ -14,6 +14,33 @@ if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_ACTIVE) {
     session_write_close();
 }
 
+// Music on Hold track playback / download (?moh=<class>&file=<filename>[&download=1])
+$mohClass = trim((string) ($_GET['moh'] ?? ''));
+if ($mohClass !== '') {
+    require_once __DIR__ . '/../src/services/SoundService.php';
+    $mohFile = trim((string) ($_GET['file'] ?? ''));
+    $resolved = SoundService::resolveMohTrackFile($mohClass, $mohFile);
+    if ($resolved === null) {
+        http_response_code(404);
+        die('Sound file not found');
+    }
+    $ext = strtolower(pathinfo($resolved, PATHINFO_EXTENSION));
+    $mime = match ($ext) {
+        'wav' => 'audio/wav',
+        'mp3' => 'audio/mpeg',
+        default => 'application/octet-stream',
+    };
+    $safeDownloadName = basename($resolved);
+    if (isset($_GET['download']) && $_GET['download'] == 1) {
+        header('Content-Disposition: attachment; filename="' . $safeDownloadName . '"');
+    }
+    header('X-Content-Type-Options: nosniff');
+    header('Content-Type: ' . $mime);
+    header('Content-Length: ' . filesize($resolved));
+    readfile($resolved);
+    exit;
+}
+
 $file = preg_replace('/[^a-zA-Z0-9_-]/', '', $_GET['file'] ?? '');
 if (empty($file)) {
     http_response_code(400);

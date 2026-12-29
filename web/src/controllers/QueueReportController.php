@@ -22,7 +22,9 @@ class QueueReportController extends BaseController
         if (!isset($queues[$queue])) {
             $queue = '';
         }
-        $sl = max(5, min(300, intval($_GET['sl'] ?? 20)));
+        $sl = (isset($_GET['sl']) && trim((string) $_GET['sl']) !== '')
+            ? QueueStats::clampSlaThreshold((int) $_GET['sl'])
+            : QueueStats::slaThreshold();
         $tab = in_array($_GET['tab'] ?? '', self::TABS, true) ? $_GET['tab'] : 'overview';
 
         $calls = QueueReportRepository::calls($from, $to, $queue !== '' ? [$queue] : []);

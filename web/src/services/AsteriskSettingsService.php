@@ -109,6 +109,9 @@ class AsteriskSettingsService {
 
             // 10-Minute SIP Debug
             'sip_debug_until' => '0',
+
+            // Call Center SLA target (seconds; 5–300 s, default 20 s)
+            'cc_sla_threshold_seconds' => '20',
         ];
     }
 
@@ -278,6 +281,10 @@ class AsteriskSettingsService {
         }
         // Ring & status tone settings now live under /sounds (?tab=ring);
         // only persist them here when explicitly submitted to avoid resetting them on save.
+        if (array_key_exists('cc_sla_threshold_seconds', $post)) {
+            require_once __DIR__ . '/QueueStats.php';
+            $new_settings['cc_sla_threshold_seconds'] = (string) QueueStats::clampSlaThreshold((int) $post['cc_sla_threshold_seconds']);
+        }
         if (array_key_exists('webrtc_ring_incoming', $post) || array_key_exists('webrtc_ring_outgoing', $post)) {
             $new_settings['webrtc_ring_incoming'] = preg_replace('/[^a-zA-Z0-9_-]/', '', trim((string)($post['webrtc_ring_incoming'] ?? '')));
             $new_settings['webrtc_ring_outgoing'] = preg_replace('/[^a-zA-Z0-9_-]/', '', trim((string)($post['webrtc_ring_outgoing'] ?? '')));
