@@ -68,8 +68,8 @@ final class GrandstreamSettingsTest extends TestCase
             $this->assertStringStartsWith('grandstream-dp75', $model);
             return; // see testTheDp750KeepsServerAndAccountApart
         }
-        $dect = str_starts_with($model, 'grandstream-dp');
-        $this->assertSame($dect ? 1 : $template['accounts'], PhoneModels::accountCount($model));
+        $dectSingle = in_array($model, ['grandstream-dp750', 'grandstream-dp752'], true);
+        $this->assertSame($dectSingle ? 1 : $template['accounts'], PhoneModels::accountCount($model));
         $table = self::templates()['tables'][$template['table']];
         $written = self::render($model);
         $allowed = array_map(strval(...), array_keys($template['settings']));

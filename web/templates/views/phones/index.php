@@ -110,8 +110,18 @@ if (!isset($phonesTabs[$activePhonesTab])) {
                             </td>
                             <td>
                                 <?php if ($p['extension'] !== null): ?>
-                                    <span class="badge badge-info"><?php echo htmlspecialchars($p['extension']); ?></span>
-                                    <?php echo htmlspecialchars((string) $p['full_name']); ?>
+                                    <div class="badge-stack">
+                                        <span><span class="badge badge-info"><?php echo htmlspecialchars($p['extension']); ?></span> <?php echo htmlspecialchars((string) $p['full_name']); ?></span>
+                                        <?php if (!empty($p['extra_accounts'])): ?>
+                                            <?php
+                                            $extraLabels = array_map(
+                                                static fn(array $ea): string => $ea['extension'] . ($ea['full_name'] !== '' ? ' — ' . $ea['full_name'] : ''),
+                                                $p['extra_accounts']
+                                            );
+                                            ?>
+                                            <span class="badge badge-secondary u-fs-11" data-tip="<?php echo h(implode(', ', $extraLabels)); ?>" data-tip-tap="1">+<?php echo count($p['extra_accounts']); ?> SIP</span>
+                                        <?php endif; ?>
+                                    </div>
                                 <?php else: ?>
                                     <span class="badge badge-warning"><?php echo t('phones.unassigned'); ?></span>
                                 <?php endif; ?>
@@ -152,7 +162,7 @@ if (!isset($phonesTabs[$activePhonesTab])) {
                                             <button type="submit" name="regenerate_token" value="1" class="btn btn-icon btn-secondary btn-sm" title="<?php echo t('phones.new_url'); ?>" onclick="return confirm(<?php echo htmlspecialchars(json_encode(t('phones.new_url_confirm')), ENT_QUOTES); ?>);"><i class="fas fa-key"></i></button>
                                         </form>
                                         <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick="showPhoneAdminPassword(<?php echo (int) $p['id']; ?>)" title="<?php echo t('phones.admin_password'); ?>"><i class="fas fa-user-lock"></i></button>
-                                        <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick='openEditPhoneModal(<?php echo jsArg(['id' => (int) $p['id'], 'mac' => PhoneModels::formatMac($p['mac']), 'model' => $p['model'], 'user_id' => (int) $p['user_id'], 'notes' => $p['notes'], 'region_id' => (int) ($p['region_id'] ?? 0), 'extra_settings' => (string) ($p['extra_settings'] ?? '')]); ?>)' title="<?php echo t('common.edit'); ?>"><i class="fas fa-edit"></i></button>
+                                        <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick='openEditPhoneModal(<?php echo jsArg(['id' => (int) $p['id'], 'mac' => PhoneModels::formatMac($p['mac']), 'model' => $p['model'], 'user_id' => (int) $p['user_id'], 'extra_user_ids' => $p['extra_user_ids'] ?? [], 'notes' => $p['notes'], 'region_id' => (int) ($p['region_id'] ?? 0), 'extra_settings' => (string) ($p['extra_settings'] ?? '')]); ?>)' title="<?php echo t('common.edit'); ?>"><i class="fas fa-edit"></i></button>
                                     <?php endif; ?>
                                     <?php if (hasModulePermission('phones', 'delete')): ?>
                                         <form method="POST" class="u-inline" onsubmit="return confirm(<?php echo htmlspecialchars(json_encode(t('phones.delete_confirm')), ENT_QUOTES); ?>);">
@@ -345,18 +355,26 @@ $configuredModels = PhoneDiscoveryService::parseModels($discovery['provision_dis
             <form method="POST" autocomplete="off">
                 <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                 <input type="hidden" name="save_phone" value="1">
+                <input type="hidden" name="has_extra_accounts" value="1">
                 <input type="hidden" name="id" id="phone_id" value="0">
                 <div class="form-group">
-                    <label class="form-label"><?php echo t('phones.col_mac'); ?></label>
-                    <input type="text" name="mac" id="phone_mac" class="form-control" placeholder="00:15:65:AA:BB:CC" required>
+                    <label class="form-label" for="phone_mac"><?php echo t('phones.col_mac'); ?></label>
+                    <input type="text" name="mac" id="phone_mac" class="form-control" placeholder="00:15:65:AA:BB:CC" autocorrect="off" autocapitalize="none" spellcheck="false" required>
                 </div>
                 <div class="form-group">
-                    <label class="form-label"><?php echo t('phones.col_model'); ?></label>
-                    <select name="model" id="phone_model" class="form-control" required><?php echo $modelOptions('yealink-t46u'); ?></select>
+                    <label class="form-label" for="phone_model"><?php echo t('phones.col_model'); ?></label>
+                    <select name="model" id="phone_model" class="form-control" onchange="syncPhoneAccountCapacity()" required><?php echo $modelOptions('yealink-t46u'); ?></select>
                 </div>
                 <div class="form-group">
-                    <label class="form-label"><?php echo t('phones.col_extension'); ?></label>
+                    <label class="form-label" for="phone_user"><?php echo t('phones.col_extension'); ?></label>
                     <select name="user_id" id="phone_user" class="form-control"><?php echo $userOptions(); ?></select>
+                </div>
+                <div class="form-group" id="phoneExtraAccountsGroup" hidden>
+                    <div class="u-flex-between u-ai-center u-mb-6">
+                        <span class="form-label u-m-0"><?php echo h(t('phones.extra_accounts')); ?><?php echo uiHint(t('phones.extra_accounts_help')); ?> <span class="badge badge-secondary u-fs-11" id="phone_accounts_cap"></span></span>
+                        <button type="button" class="btn btn-icon btn-secondary btn-sm" id="phone_add_account_btn" onclick="addPhoneAccountRow()" data-tip="<?php echo h(t('phones.add_account')); ?>" aria-label="<?php echo h(t('phones.add_account')); ?>"><i class="fas fa-plus" aria-hidden="true"></i></button>
+                    </div>
+                    <div id="phone_extra_accounts" class="phone-extra-accounts"></div>
                 </div>
                 <div class="form-group">
                     <label class="form-label"><?php echo t('phones.col_region'); ?></label>
@@ -410,7 +428,11 @@ $configuredModels = PhoneDiscoveryService::parseModels($discovery['provision_dis
         </div>
     </div>
 </div>
-<script>window.PHONE_MODEL_SETTINGS = <?php echo json_encode($extraTexts, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;</script>
+<script>
+window.PHONE_MODEL_SETTINGS = <?php echo json_encode($extraTexts, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+window.PHONE_MODEL_ACCOUNTS = <?php echo json_encode(PhoneModels::accountCapacities(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+</script>
+<template id="phoneAccountOptionTpl"><?php echo $userOptions(); ?></template>
 
 <!-- Modal: Cisco language files (PhoneLocaleService) -->
 <?php $canDeleteLocale = hasModulePermission('phones', 'delete'); ?>
@@ -510,7 +532,8 @@ $configuredModels = PhoneDiscoveryService::parseModels($discovery['provision_dis
                 <p class="text-muted u-fs-12"><?php echo t('phones.import_desc'); ?></p>
                 <pre class="u-fs-11">mac,model,extension
 00:15:65:aa:bb:cc,yealink-t46u,1001
-000b82112233,Grandstream GXP2170,1002</pre>
+000b82112233,Grandstream GXP2170,1002
+00:15:65:11:22:33,yealink-w80b,1001-1010</pre>
                 <div class="form-group">
                     <input type="file" name="csv_file" accept=".csv,text/csv,text/plain" class="form-control">
                 </div>

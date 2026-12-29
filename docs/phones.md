@@ -17,7 +17,7 @@ SIP password of the extension.
 | Way | How |
 |-----|-----|
 | One phone | **+** → MAC address (any format: `00:15:65:AA:BB:CC`, `001565aabbcc`), model, extension |
-| Many phones | **CSV import**: one phone per line, `mac,model,extension` (`;` or tab also work, a header line is skipped). Model is the name on the page (`Yealink T46U`), its short name (`T46U`) or its key (`yealink-t46u`). A known MAC is updated. |
+| Many phones | **CSV import**: one phone per line, `mac,model,extension` (`;` or tab also work, a header line is skipped). Multi-account devices and DECT base stations also take multiple extensions (`1001+1002+1003`, numeric ranges like `1001-1025`, or extra columns). Model is the name on the page (`Yealink T46U`), its short name (`T46U`) or its key (`yealink-t46u`). A known MAC is updated. |
 | Waiting phones | A phone that asked by MAC address but is not known yet (see *Zero touch* below) is listed under **Waiting phones** with its MAC, vendor, IP and User-Agent; pick a model and an extension and press ✓. |
 | Found on the network | The discovery engine (*Phones found on the network*, below) records phones it sees on the network without asking anybody; press ✓, ignore them, or let an extension pool provision them. |
 
@@ -213,18 +213,31 @@ a number and a label:
 | Do not disturb | — | toggles DND |
 | Line | — or a device-only extension | the account's line key (usually key 1); with a device-only extension, one more account on that key |
 
-**A second number on the phone.** A Line key may name a [device-only extension](extensions.md#the-form)
-(a shared line, the lobby number). The phone then registers that extension as one more account next
-to the user's own line: calls to it ring on that key, and pressing the key calls out from it. The same
-extension can sit on several phones; all of them ring. Only device-only extensions can be put on a
-key, so a key cannot make a phone register as another person. The web phone and the mobile app stay
-on the user's own number.
+## Multiple accounts and DECT base stations
+
+DECT base stations, multi-cell DECT managers and multi-line SIP phones can register **multiple active SIP extensions** (both regular user extensions and device-only extensions) on a single MAC address:
+
+- **In the Add / Edit Phone modal (*Provisioning → Phones*):** choose the primary extension (**Account 1**), then press **+** under **Additional SIP accounts** to add **Account 2..N** (each new row automatically pre-selects the next unassigned extension for fast sequential assignment).
+- **Via CSV import:** pass a `+`-separated list (`00:15:65:11:22:33,yealink-w80b,1001+1002+1003`), a numeric extension range (`00:15:65:11:22:33,yealink-w80b,1001-1025`), or extra columns (`mac,model,1001,1002,1003`).
+
+| Vendor / DECT family | Models & account capacity | What is written |
+|----------------------|---------------------------|-----------------|
+| **Yealink DECT** | W60B (`8`), W70B (`10`), W80B / W80DM (`100`), W90B / W90DM (`250`) | `account.1.*` .. `account.N.*` plus 1-to-1 handset line routing (`handset.N.name`, `incoming_lines`, `dial_out_lines`, `dial_out_default_line`) when 2+ accounts are assigned, without overwriting paired handset IPEIs |
+| **Snom DECT** | M400 (`20`), M700 (`40`), M900 (`100`) | `<phone-settings>` identities `idx="1"` .. `idx="N"` (`user_name`, `user_pass`, `user_realname`, `user_host`, `user_outbound`, SRTP, codecs), leaving paired `<subscr_dect_ipui>` entries intact |
+| **Gigaset PRO DECT** | N510 IP PRO (`6`), N670 IP PRO (`20`), N720 IP PRO (`30`), N870 IP PRO (`60`) | `<Account_1>` .. `<Account_N>` inside `<prov_file>` |
+| **Grandstream DECT** | DP755 (`20`); DP750 & DP752 (`1`) | DP755 writes accounts 1–20 on their GDMS P-values (`P271`, `P401..P601`, `P1701..P1801`, `P50601..P51501`, `P30901..P31201`); DP750/DP752 keep a single shared account ringing all handsets |
+| **Multi-line desk phones** | Yealink T-series (up to `16`), Snom D-series (up to `12`), Grandstream GRP/GXP/GXV (up to `16`), Gigaset Maxwell (up to `12`), Cisco MPP 6800/7800/8800 (up to `16`) | Accounts `1..N` in the vendor's configuration file |
+
+**A second number via a DSS Line key.** On desk phones with programmable keys, a user's **Line** key may also name a [device-only extension](extensions.md#the-form)
+(a shared line, the lobby number). The phone registers that extension in the next free account slot and binds the key to it; only device-only extensions can be put on a user-editable key layout, whereas administrators on *Provisioning → Phones* can assign any active SIP extension to accounts `2..N`.
 
 | Vendor | Written | Accounts |
 |--------|---------|----------|
 | Yealink | `account.N.*`, the key's `line = N` | 2 (T31G), 4 (T33G), 12 or 16 on the larger models |
 | Snom | identity `idx="N"`, the key's `context="N"` | 4 (D315, D715), 12 on the others |
 | Grandstream | accounts 2 and up (P401…, P501…), and the account of the line key | 1 (GXP1610, GXP1615) to 16 (GRP2615, GRP2616, GRP2636, GRP2650, GRP2670, GXV) |
+| Cisco MPP | `Line_Enable_N_`, `User_ID_N_`, `Password_N_` | 2 (6821, 7821) to 16 (7861), 10 on 88xx |
+| Gigaset | `<Account_N>` | 4–12 on Maxwell, 6–60 on N-series DECT |
 
 A key beyond what the model registers, or one whose extension is no longer device only, falls back
 to the user's own line. Other vendors keep a single account. The Grandstream P-values are from the
@@ -249,8 +262,7 @@ Limits in this first version:
 - **Grandstream hotel phones (GHP):** speed dial only. The programmable keys come first; the last 10 positions are the
   phone's speed dial list. The WP phones other than the WP856 and the GAC conference phones get no keys: the *Quick
   Access* list of the WP816, WP826 and WP836 holds shortcuts from the factory that would be lost.
-- **Grandstream DECT bases (DP750, DP752, DP755):** one extension per base, which rings on all its handsets at
-  once. Assign other extensions to single handsets on the base's own page.
+- **Grandstream DECT bases (DP750, DP752, DP755):** the DP755 supports up to 20 provisioned SIP accounts; the DP750 and DP752 write one shared extension per base, which rings on all its handsets at once (assign further extensions to individual handsets on the base's own web page if needed).
 - **Grandstream language and time:** a display language the model lacks becomes English. The DECT bases, the GAC2570 and
   the GHP61x/62x have no such setting. The GXV phones, WP820, WP856 and GAC2570 only take a time zone from their own list: another zone
   becomes one with the same time all year, and UTC, which has none, is not written.

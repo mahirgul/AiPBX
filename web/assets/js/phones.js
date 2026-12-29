@@ -9,6 +9,7 @@ function openCreatePhoneModal() {
     document.getElementById('phone_extra').value = '';
     const region = document.getElementById('phone_region');
     region.value = region.dataset.default;
+    setPhoneExtraAccounts([]);
     UIHelper.openOverlayModal('phoneModal');
 }
 
@@ -22,7 +23,120 @@ function openEditPhoneModal(p) {
     document.getElementById('phone_extra').value = p.extra_settings || '';
     const region = document.getElementById('phone_region');
     region.value = String(p.region_id || region.dataset.default);
+    setPhoneExtraAccounts(Array.isArray(p.extra_user_ids) ? p.extra_user_ids : []);
     UIHelper.openOverlayModal('phoneModal');
+}
+
+function phoneMaxAccounts() {
+    const model = document.getElementById('phone_model');
+    if (!model) return 1;
+    return Number((window.PHONE_MODEL_ACCOUNTS || {})[model.value] || 1);
+}
+
+function setPhoneExtraAccounts(userIds) {
+    const container = document.getElementById('phone_extra_accounts');
+    if (!container) return;
+    container.replaceChildren();
+    for (const uid of userIds) {
+        if (Number(uid) > 0) {
+            addPhoneAccountRow(String(uid), true);
+        }
+    }
+    syncPhoneAccountCapacity();
+}
+
+function nextAvailablePhoneUserValue() {
+    const primary = document.getElementById('phone_user');
+    const container = document.getElementById('phone_extra_accounts');
+    if (!primary || !container) return '0';
+    const used = new Set();
+    if (primary.value && primary.value !== '0') {
+        used.add(primary.value);
+    }
+    const selects = Array.from(container.querySelectorAll('select'));
+    for (const sel of selects) {
+        if (sel.value && sel.value !== '0') {
+            used.add(sel.value);
+        }
+    }
+    const lastVal = selects.length > 0 ? selects[selects.length - 1].value : primary.value;
+    const opts = Array.from(primary.options).filter(o => o.value !== '0');
+    const lastIdx = opts.findIndex(o => o.value === lastVal);
+    if (lastIdx >= 0) {
+        for (let i = lastIdx + 1; i < opts.length; i++) {
+            if (!used.has(opts[i].value)) return opts[i].value;
+        }
+    }
+    for (const o of opts) {
+        if (!used.has(o.value)) return o.value;
+    }
+    return '0';
+}
+
+function addPhoneAccountRow(selectedUserId, skipSync) {
+    const container = document.getElementById('phone_extra_accounts');
+    const tpl = document.getElementById('phoneAccountOptionTpl');
+    if (!container || !tpl) return;
+    const max = phoneMaxAccounts();
+    if (!skipSync && container.children.length >= Math.max(0, max - 1)) {
+        return;
+    }
+    const initialValue = selectedUserId !== undefined ? String(selectedUserId) : nextAvailablePhoneUserValue();
+    const row = document.createElement('div');
+    row.className = 'phone-account-row';
+
+    const badge = document.createElement('span');
+    badge.className = 'badge badge-secondary phone-account-slot';
+
+    const select = document.createElement('select');
+    select.name = 'extra_user_ids[]';
+    select.className = 'form-control form-control-sm';
+    select.innerHTML = tpl.innerHTML;
+    select.value = initialValue;
+
+    const removeLabel = __('js.phones.remove_account');
+    const removeBtn = document.createElement('button');
+    removeBtn.type = 'button';
+    removeBtn.className = 'btn btn-icon btn-danger btn-sm';
+    removeBtn.setAttribute('data-tip', removeLabel);
+    removeBtn.setAttribute('aria-label', removeLabel);
+    removeBtn.innerHTML = '<i class="fas fa-trash-alt" aria-hidden="true"></i>';
+    removeBtn.addEventListener('click', () => {
+        row.remove();
+        syncPhoneAccountCapacity();
+    });
+
+    row.append(badge, select, removeBtn);
+    container.appendChild(row);
+    if (!skipSync) {
+        syncPhoneAccountCapacity();
+    }
+}
+
+function syncPhoneAccountCapacity() {
+    const group = document.getElementById('phoneExtraAccountsGroup');
+    const container = document.getElementById('phone_extra_accounts');
+    const cap = document.getElementById('phone_accounts_cap');
+    const addBtn = document.getElementById('phone_add_account_btn');
+    if (!group || !container) return;
+    const max = phoneMaxAccounts();
+    group.hidden = max <= 1;
+    if (cap) {
+        cap.textContent = __('js.phones.accounts_max').replace('%d', String(max));
+    }
+    const rows = Array.from(container.children);
+    rows.forEach((row, idx) => {
+        const slot = idx + 2;
+        const badge = row.querySelector('.phone-account-slot');
+        const select = row.querySelector('select');
+        if (badge) badge.textContent = '#' + slot;
+        if (select) select.setAttribute('aria-label', __('js.phones.account_slot').replace('%d', String(slot)));
+        row.hidden = slot > max;
+        if (select) select.disabled = slot > max;
+    });
+    if (addBtn) {
+        addBtn.disabled = rows.filter(r => !r.hidden).length >= Math.max(0, max - 1);
+    }
 }
 
 function copyProvisionUrl(btn) {
